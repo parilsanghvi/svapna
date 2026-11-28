@@ -28,6 +28,7 @@ This document is expected to keep evolving. Change it through PRs, so git histor
 - Every thread runs its own **Fable reviewer**, which also reviews that thread's implementation plan.
 - Before a question goes to Paril, the thread gives the reviewer the full context and asks it. The reviewer resolves what it can; only what it says genuinely needs Paril reaches him.
 - A question that does reach Paril stands on its own: which part of svapna, why it came up, the options, and the reviewer's recommendation.
+- Fable is expensive, so it reviews plans and specs and answers would-be-Paril questions only, never code or output. Each thread reuses one Fable session rather than starting new ones.
 
 ## Where work runs
 
