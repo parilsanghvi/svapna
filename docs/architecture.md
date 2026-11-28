@@ -2,7 +2,7 @@
 
 > svapna (Sanskrit: "dream") is an agentic AI coding harness that dreams at night to improve itself alongside its human.
 
-**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md). Open questions are listed at the end.
+**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md), [task orchestrator](deep-dives/orchestrator.md). Open questions are listed at the end.
 
 This document covers the **harness (the product)**. How we build it is a separate document: [development-process.md](development-process.md).
 
@@ -68,6 +68,7 @@ This document covers the **harness (the product)**. How we build it is a separat
   - The worktree starts from the branch the user's checkout is on when the chat starts, with their uncommitted changes and new non-ignored files copied in, so the agent sees what the user sees. Ignored files (such as `.env`) are copied only if listed at onboarding.
   - Worktrees live in their own short folder, outside svapna's data folder.
   - Each finished task is a commit in the worktree. That commit is the checkpoint. It covers files only: installs, migrations, pushes and writes outside the folder are not rolled back.
+  - A task the orchestrator splits across child chats still lands as one commit: the children are merged into the parent's worktree and the result is the task's commit ([task orchestrator](deep-dives/orchestrator.md)).
   - After human review, an explicit **"apply to my checkout"** step brings the result back onto that same branch. If the user changed the same files meanwhile, it stops and asks.
   - Isolation is a **policy knob**. The alternative is working in place with a checkpoint commit or stash.
   - The worktree is deleted when the chat is cleared.
@@ -116,6 +117,7 @@ All seven layers ship in v1.
   4. In v1, if the next task touches a file the last task changed while that label is provisional, it counts as a **correction** and downgrades the label. Otherwise it is a new task. Stage A's reading of the messages only breaks ties. (Line-level overlap can replace file-level later without changing anything else.)
   5. The chat shows a divider at each task boundary. Merging and splitting tasks come later if real chats show they're needed.
   6. Dreams score only tasks whose labels are final.
+  7. A task the orchestrator splits across child chats is still one task with one record, owned by the parent chat. The children's retries, checks and declared memories roll up into it.
 - **Named stores, each with its own retention:**
   - **Chat store:** the visible conversation.
   - **Task-record store:** the harness, not the model, records each task's start and end, outcome label, gate results, review verdict and the memories the agent declared it applied.
@@ -294,5 +296,5 @@ These findings are settled in direction but decided in their component deep dive
 19. **Self-assessment exit.** Define "self-caused" for reward as well as for evidence.
 20. **Scope rule.** Evidence from one project gives project scope unless the user said otherwise.
 21. **Project identity.** Not by path, since worktrees and moved repos differ.
-22. **Parallel chats on one project.** *Decided:* allowed with no cap; overlapping files show up at apply. An AI orchestrator for tasks that need parallel work is designed separately.
+22. **Parallel chats on one project.** *Decided:* allowed with no cap and no scheduler. Quota goes to whichever chat asks first, and overlapping files show up at apply. When one task needs parallel work, the agent can propose splitting it across child chats, and nothing splits until the user accepts ([task orchestrator](deep-dives/orchestrator.md)).
 23. **Deep-dive order.** Suggested start: the wake loop and records, which don't depend on the parked taxonomy.

@@ -62,7 +62,7 @@ When the model returns an unknown tool, bad JSON or arguments that fail the sche
 - **svapna owns the usage meter**, not the task record.
 - **The quota is optional.** The user sets it per provider when adding the provider. If they don't, svapna never asks.
 - svapna doesn't guess a quota from errors. When the provider says the limit is reached, the task stops.
-- **Parallel chats** run on their own with no cap. Quota goes to whichever chat asks first, and overlapping files show up only at apply. An AI orchestrator, designed separately, is used only when a task needs parallel work.
+- **Parallel chats** run on their own with no cap. Quota goes to whichever chat asks first, and overlapping files show up only at apply. When one task needs parallel work, the [task orchestrator](orchestrator.md) can split it across child chats once the user accepts. Its plan and merge calls count as the parent chat's usage.
 - **Dreams** stay under 20% of a set quota, then stop and notify the user. Nothing reserves that share: if the day's quota is gone, the dream is skipped and the morning note says why.
 
 ## Still open
