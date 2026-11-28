@@ -32,7 +32,8 @@ Read file, edit file (exact string replace), write file, list and glob, search (
   - Reads inside the chat's worktree are allowed. Reads anywhere else ask.
   - **Secret files** (`.env`, `~/.ssh`, key files, credential stores) are **denied by default, even inside the worktree**. Only the user can unblock one, in settings.
   - **Writes to svapna's data folder, permission settings and gate settings always ask the user, even in Auto**, so the agent can never loosen its own rules.
-- **Modes:** svapna has an Auto mode like Claude Code's. The UI work proposes four modes: Ask, Accept edits, Plan and Auto. In Auto, actions that would ask are decided by a built-in high-risk list plus an independent safety check. Deny rules always hold, and the gate and review floor don't change. The safety check's backend gets its own design.
+- **Modes:** svapna has an Auto mode like Claude Code's. The UI work proposes four modes: Ask, Accept edits, Plan and Auto. In Auto, an ask rule the user wrote still asks the user. Built-in default asks are decided by two fixed high-risk groups and an independent safety check. Commands that are not fully parsed, and code the agent wrote or changed, ask the user until the safety check has passed its test bar for that kind of input. Deny rules always hold, and the gate and review floor don't change. The safety check's backend has its own design.
+- **Allow rules and agent-written code:** outside Auto, an allow rule the user wrote runs as written, even when it runs a script the agent just created or changed. Only Auto is stricter there. The rules screen warns when a rule covers an interpreter broadly, such as `python *`.
 
 ## Shell
 
@@ -40,7 +41,7 @@ Read file, edit file (exact string replace), write file, list and glob, search (
 - **Commands the parser can't fully parse fail closed:**
   1. They never match an allow rule. In compound commands (`&&`, pipes, substitutions) every segment is matched and the strictest result wins.
   2. Deny and always-ask-the-human checks also run on the raw text. A deny pattern or secret path anywhere in it means deny. A mention of svapna's data folder, permission settings or gate settings means the user is asked, in every mode.
-  3. Anything else becomes ask. In Auto that goes to the high-risk list and safety check, with a "not fully parsed" flag.
+  3. Anything else becomes ask. In Auto it asks the user until the safety check has passed its test bar for unparsed input; after that it goes to the check with a "not fully parsed" flag.
 - The parser extracts path arguments, best effort, because the read, secret-file and data-folder defaults are path-based. If v1 has only a bash parser, every PowerShell command counts as not fully parsed.
 
 ## Worktrees
