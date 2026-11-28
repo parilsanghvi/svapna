@@ -19,7 +19,7 @@ This document is expected to keep evolving. Change it through PRs, so git histor
 - Tests are written by a **separate agent that knows the business use case**, never by the agent that wrote the code.
 - The test agent **first writes all test cases without seeing the code**. Only then does it read the code and write the automation tests.
 - The business use case or spec for a task is part of this process, written before the coding starts.
-  - The planning agent drafts it, never the coding agent, and the thread's Fable reviewer checks it.
+  - The planning agent drafts it, never the coding agent. The thread's Fable reviewer checks the specs where a mistake becomes a security hole or a persisted contract (in the first slice: protocol and pipe security, on-disk storage, the permission engine and shell parser, the permission flow); an Opus reviewer at maximum effort checks the rest. The Fable reviewer sees only plans and questions that would otherwise reach Paril, never code or routine output.
   - Only the test agent fixes a wrong test. A dispute between a test and the code is settled against the spec, with the Fable reviewer as tiebreak.
 - svapna's own core (especially the dream pipeline) is also tested with a **golden set**: recorded or synthetic chats, each with the learnings it should produce.
 
