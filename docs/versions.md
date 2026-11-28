@@ -30,7 +30,7 @@ Source for each: `https://registry.npmjs.org/<package>`, `dist-tags.latest`, wit
 | --- | --- | --- | --- | --- |
 | react | 19.3.1 | dependency | 2026-11-28 | |
 | react-dom | 19.3.1 | dependency | 2026-11-28 | |
-| @tauri-apps/cli | 2.13.0 | dev | 2026-11-28 | |
+| @tauri-apps/cli | 2.13.0 | dev | 2026-11-28 | Published 2026-11-28 15:00 UTC, inside pnpm's 24-hour minimum release age; exact-version exception, see Tracked items |
 | @types/react | 19.3.3 | dev | 2026-11-28 | |
 | @types/react-dom | 19.3.0 | dev | 2026-11-28 | |
 | vite | 8.4.0 | dev | 2026-11-28 | |
@@ -52,3 +52,9 @@ Pinned by full commit SHA. Source for each: the GitHub API, `repos/<action>/rele
 | actions/checkout | v7.0.1 | 3d3c42e5aac5ba805825da76410c181273ba90b1 | 2026-11-28 |
 | pnpm/action-setup | v6.1.1 | 73e46992e05b19abd31f2f3c20e0e7370d762115 | 2026-11-28 |
 | actions/setup-node | v7.1.0 | 949feb2413d6458794dcd2491c4babbbce0c15c1 | 2026-11-28 |
+
+## Tracked items
+
+| Item | Due | Action |
+| --- | --- | --- |
+| pnpm minimum-release-age exceptions for `@tauri-apps/cli` 2.13.0 and its platform packages (`app/pnpm-workspace.yaml`) | after 2026-11-29 15:01 UTC | Remove the `minimumReleaseAgeExclude` block and confirm `pnpm install --frozen-lockfile` still passes |

@@ -1,8 +1,12 @@
-# pnpm wrote these exclusions itself on 2026-11-28: @tauri-apps/cli 2.13.0
-# (the latest, matching the tauri crate 2.13.0) was published that day, inside
-# pnpm's minimum release age. Remove them once that window has passed.
-# Open question for Paril in the P1.0 report.
+# Exact-version exceptions to pnpm's minimum release age (Fable ruling, 28 Nov
+# 2026). @tauri-apps/cli 2.13.0, the latest and matching the tauri crate
+# 2.13.0, was published 2026-11-28 15:00 UTC, inside pnpm's default 24-hour
+# window. pnpm checks every lockfile entry, including the other platforms'
+# optional packages, so each 2.13.0 platform package is listed, all at exact
+# versions. Remove this block after 2026-11-29 15:01 UTC (tracked in
+# docs/versions.md). Paril's call on a general age rule is pending.
 minimumReleaseAgeExclude:
+  - '@tauri-apps/cli@2.13.0'
   - '@tauri-apps/cli-darwin-arm64@2.13.0'
   - '@tauri-apps/cli-darwin-x64@2.13.0'
   - '@tauri-apps/cli-linux-arm-gnueabihf@2.13.0'
@@ -14,4 +18,3 @@ minimumReleaseAgeExclude:
   - '@tauri-apps/cli-win32-arm64-msvc@2.13.0'
   - '@tauri-apps/cli-win32-ia32-msvc@2.13.0'
   - '@tauri-apps/cli-win32-x64-msvc@2.13.0'
-  - '@tauri-apps/cli@2.13.0'
