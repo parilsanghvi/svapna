@@ -19,7 +19,15 @@ This document is expected to keep evolving. Change it through PRs, so git histor
 - Tests are written by a **separate agent that knows the business use case**, never by the agent that wrote the code.
 - The test agent **first writes all test cases without seeing the code**. Only then does it read the code and write the automation tests.
 - The business use case or spec for a task is part of this process, written before the coding starts.
+  - The planning agent drafts it, never the coding agent, and the thread's Fable reviewer checks it.
+  - Only the test agent fixes a wrong test. A dispute between a test and the code is settled against the spec, with the Fable reviewer as tiebreak.
 - svapna's own core (especially the dream pipeline) is also tested with a **golden set**: recorded or synthetic chats, each with the learnings it should produce.
+
+## Fable reviewer gate
+
+- Every thread runs its own **Fable reviewer**, which also reviews that thread's implementation plan.
+- Before a question goes to Paril, the thread gives the reviewer the full context and asks it. The reviewer resolves what it can; only what it says genuinely needs Paril reaches him.
+- A question that does reach Paril stands on its own: which part of svapna, why it came up, the options, and the reviewer's recommendation.
 
 ## Where work runs
 
@@ -28,4 +36,4 @@ This document is expected to keep evolving. Change it through PRs, so git histor
 ## Validation before commit
 
 - Treat every AI output as untrusted. Code must pass validation against the agreed constraints before it is committed.
-- That validation is **real checks in the repo**: pre-commit hooks locally and CI on every PR. Which checks run is decided when the first code lands.
+- That validation is **real checks in the repo**: pre-commit hooks locally and CI on every PR. The checks are set in the [first build slice](deep-dives/first-slice.md#checks): formatting and lint before each commit, clippy, tests and type checks before each push, and all of them plus licence and generated-types checks in Windows CI.
