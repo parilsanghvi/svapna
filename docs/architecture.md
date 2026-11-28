@@ -2,7 +2,7 @@
 
 > svapna (Sanskrit: "dream") is an agentic AI coding harness that dreams at night to improve itself alongside its human.
 
-**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation. Open questions are listed at the end.
+**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md). Open questions are listed at the end.
 
 This document covers the **harness (the product)**. How we build it is a separate document: [development-process.md](development-process.md).
 
@@ -26,7 +26,7 @@ This document covers the **harness (the product)**. How we build it is a separat
  ┌──────────── WAKE (one worktree per chat) ─────────────────────────────────────────────────────┐
  │ Desktop UI ──chat──► Agent loop (owned by svapna) ◄── context: root profile + memory graph      │
  │                        │   ▲                              (navigated on demand)                │
- │          model call ───┘   └── [1] output-shape check        provider self-meters usage        │
+ │          model call ───┘   └── [1] output-shape check        svapna meters usage              │
  │                        │                                                                       │
  │          tool action ──► [2] action safety (allow / ask / deny rules) ──► execute              │
  │                        │                                                                       │
@@ -51,8 +51,9 @@ This document covers the **harness (the product)**. How we build it is a separat
 
 - svapna is a **full coding agent**. It edits files and runs commands directly. It does not propose diffs for a human to apply.
 - **Interface:** a desktop GUI similar to the Claude Code app.
+- **Stack:** a Rust daemon owns the loop, the stores and the dreams, and keeps running when the window closes. The desktop app is Tauri 2 with a strict TypeScript frontend, talking to the daemon over local IPC. Details in [the wake loop deep dive](deep-dives/wake-loop.md).
 - **svapna owns the agent loop and every tool.** The only thing that leaves the machine is model API calls (plus whatever MCP servers, connectors and commands the user's permission rules allow).
-- **Model-agnostic:** models sit behind one provider interface from day one. The first provider is the **Gemini free-tier API**. The provider **meters its own usage** (calls, tokens, budget), because free-tier quotas can't be queried.
+- **Model-agnostic:** models sit behind one provider interface from day one. The first provider is the **Gemini free-tier API**. **svapna meters usage itself** (calls, tokens), because free-tier quotas can't be queried. A quota is optional: the user sets one per provider when adding it, and svapna never asks. When the provider says the limit is reached, the task stops.
 - **No stack restriction.** svapna is not tied to any stack.
 
 ### Workspace and safety
@@ -60,8 +61,12 @@ This document covers the **harness (the product)**. How we build it is a separat
 - **svapna's data lives in its own home folder** (like `~/.claude`): memory repo, project configs, knobs, chat, task-record and log stores. It is outside every project workspace.
   - **Accepted risk:** an agent command could still reach that folder, and other people with access to the machine can edit memory. Both are the user's decision.
 - **Commands are governed by permission rules** (allow / ask / deny), the same approach Claude Code uses. Layer 2 enforces them before each action.
+  - Reads inside the chat's worktree are allowed; reads elsewhere ask. Secret files (`.env`, `~/.ssh`, keys, credential stores) are denied by default, even in the worktree, and only the user can unblock one.
+  - Writes to svapna's data folder, permission settings and gate settings **always ask the user, even in Auto mode**.
+  - On Windows the shell is Git Bash by default, with PowerShell as the fallback.
 - **One git worktree per chat, one commit per task.**
-  - The worktree starts from the branch the user's checkout is on when the chat starts, with their uncommitted changes copied in, so the agent sees exactly what the user sees.
+  - The worktree starts from the branch the user's checkout is on when the chat starts, with their uncommitted changes and new non-ignored files copied in, so the agent sees what the user sees. Ignored files (such as `.env`) are copied only if listed at onboarding.
+  - Worktrees live in their own short folder, outside svapna's data folder.
   - Each finished task is a commit in the worktree. That commit is the checkpoint. It covers files only: installs, migrations, pushes and writes outside the folder are not rolled back.
   - After human review, an explicit **"apply to my checkout"** step brings the result back onto that same branch. If the user changed the same files meanwhile, it stops and asks.
   - Isolation is a **policy knob**. The alternative is working in place with a checkpoint commit or stash.
@@ -133,6 +138,7 @@ All seven layers ship in v1.
   - Runs nightly during machine idle time. A missed night is caught up the next time svapna runs.
   - **One dream at a time**, held by a lock. It **pauses when the user becomes active.**
   - If the budget is over 90% used, the dream is deferred to the next cycle.
+  - When the user set a quota, a dream stays under 20% of it, then stops and notifies the user. Nothing reserves that share: if the day's quota is gone, the dream is skipped and the morning note says why.
   - It is **checkpointed and resumable**, so a crash or a closed laptop never double-counts work.
 - **Input:** the dream agent reads chats from their watermark. It reads tool-call logs only when it needs the detail.
 - **It learns from both sides:** the human's corrections, and the AI's own mistakes, loops and wasted retries.
@@ -261,24 +267,24 @@ These findings are settled in direction but decided in their component deep dive
 | N11 | Scoring, git | Which git events count as hard evidence, the window, and the owner | Only explicit reverts and edits to the agent's lines within a short window are hard; later edits are weak; agent commits carry a task id; a git check at dream start writes late outcomes |
 | N12 | Validation | The completion judge's inputs; block or advise; an off switch | Inputs: every user message in the task, the diff, layer 3 and 4 output, read-only repo; a disputed verdict goes to human review, not a retry loop; skip when criteria are empty; a judge verdict weighs less than a test result |
 | N13 | Records, dream | Keep chats with live candidates; snippet rules; pool expiry; how Stage B narrows comparisons | Code copies snippets with context; keep chats that still have candidates, or accept snippet-only checks; expire a candidate after some active days without a second source; bucket by project, scope and type before any LLM merge; a user chat delete offers to purge what came from it |
-| N14 | Provider, dream | Budget unit, period and owner; the dream's share and cap; what a short-budget dream does first | A user-set daily cap with a reserved dream share; the dream works in value order (Stage A, scoring, then debate on the most-recurring candidates) and stops cleanly; the morning note shows its cost |
-| N15 | Wake safety | The two absolute claims (only the user loosens permissions; nothing enters memory directly) against the accepted data-folder risk | Built-in file tools deny the data folder; shell commands that name it default to "ask"; check memory and config integrity at wake start and before each dream, warn on mismatch (detection only) |
+| N14 | Provider, dream | Budget unit, period and owner; the dream's share and cap; what a short-budget dream does first | **Decided (wake loop):** the quota is optional and user-set per provider; dreams stay under 20% of it, with no reserved share. Still open: what the dream does first; the original suggestion was that the dream works in value order (Stage A, scoring, then debate on the most-recurring candidates) and stops cleanly; the morning note shows its cost |
+| N15 | Wake safety | The two absolute claims (only the user loosens permissions; nothing enters memory directly) against the accepted data-folder risk | **Partly decided (wake loop):** writes to the data folder, permission settings and gate settings always ask the user, even in Auto. Still open: the integrity checks. The original suggestion: built-in file tools deny the data folder; shell commands that name it default to "ask"; check memory and config integrity at wake start and before each dream, warn on mismatch (detection only) |
 | N16 | Dream | Is a user rejection a block on old evidence, or standing counter-evidence? | Store a rejection as a user-typed statement against the claim; the skeptic always receives it; re-learning needs clearly more new evidence, and the morning note says "you rejected this before" |
 
 ## Open questions (for the deep dives)
 
 1. **What dreams extract, and for which scope.** Parked by Paril. Taxonomy v0 for the memory deep dive (provisional): user preference, behavior, project convention, project pointer, AI failure, self-assessment; scopes user and project.
 2. **Code references and immunity for facts.** Not final; Paril is unsure. The current lean is in section 6 (learnings plus pointers, staleness against the default branch, AI-immune facts only if code-verified or user-stated).
-3. **Large-repo cost.** A worktree per task may be expensive for huge repos (for example, dependencies installed per worktree).
+3. **Large-repo cost.** A worktree per task may be expensive for huge repos (for example, dependencies installed per worktree). v1 runs the project's install command when needed; revisit with the first real large repo.
 4. **Memory graph structure.** Node format, link types, and how a tree node becomes a shared node.
 5. **Scoring details.** The outcome-label taxonomy, reward, penalty and decay rates per tier, bench durations, the drop threshold, the recurrence threshold, and the regression window for auto-revert.
 6. **Storage technology** for the stores in section 5.
 7. **Policy knobs.** The exact knob set, their defaults, and how the onboarding session collects them.
 8. **Human review levels.** What the levels are, and how blast radius is computed.
-9. **Desktop UI stack** and how it talks to the agent loop.
-10. **Provider interface contract.** Streaming, tool-call format, self-metering and rate-limit handling for the Gemini free tier.
+9. **Desktop UI stack** and how it talks to the agent loop. *Decided:* Tauri 2 with strict TypeScript over local IPC; SolidJS or React still to pick.
+10. **Provider interface contract.** *Decided* in the wake loop deep dive.
 11. **Deletion bench visibility.** "Rescued by use" needs a benched memory to stay visible; a learning benched for stale code shouldn't be rescued by use.
-12. **Process model.** Daemon or the app? Idle detection needs a running process.
+12. **Process model.** *Decided:* a Rust daemon plus the Tauri app.
 13. **Retrieval misses.** How to measure them, and how to repair a bad "when to open" hint.
 14. **Golden set.** A meaning-level matcher, a fake clock for bench and decay, re-runs on model changes too; it depends on the parked taxonomy.
 15. **CI and model calls.** Recorded model output for CI; live golden runs locally.
@@ -288,5 +294,5 @@ These findings are settled in direction but decided in their component deep dive
 19. **Self-assessment exit.** Define "self-caused" for reward as well as for evidence.
 20. **Scope rule.** Evidence from one project gives project scope unless the user said otherwise.
 21. **Project identity.** Not by path, since worktrees and moved repos differ.
-22. **Parallel chats on one project.** Allowed or not, and how their worktrees merge.
+22. **Parallel chats on one project.** *Decided:* allowed with no cap; overlapping files show up at apply. An AI orchestrator for tasks that need parallel work is designed separately.
 23. **Deep-dive order.** Suggested start: the wake loop and records, which don't depend on the parked taxonomy.
