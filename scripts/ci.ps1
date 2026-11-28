@@ -232,6 +232,7 @@ Invoke-Step 'lint policy check' {
 
 # 3-5. npm dependencies.
 Invoke-Step 'pnpm install --frozen-lockfile' { & pnpm --dir app install --frozen-lockfile }
+Invoke-Step 'test agent static checks' { & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/tests/static.ps1') }
 Invoke-Step 'pnpm audit (high and critical)' { & pnpm --dir app audit --audit-level high }
 Invoke-Step 'npm licences (production)' { Test-NpmLicenses }
 
