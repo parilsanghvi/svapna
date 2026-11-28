@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# svapna pre-commit hook (P1.0 M6, C2): cargo fmt --check on the whole
+# working tree, then ESLint and Prettier on the working-copy content of the
+# staged frontend files only.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+. .githooks/lib.sh
+
+require_tool cargo "Install Rust with rustup; rust-toolchain.toml selects the version."
+require_frontend
+
+run cargo fmt --all --check
+
+# Staged files that still exist (added, copied, modified, renamed).
+staged="$(git diff --cached --name-only --diff-filter=ACMR | frontend_filter)"
+if [ -z "$staged" ]; then
+    exit 0
+fi
+
+# The tools run inside app/, so strip the app/ prefix.
+mapfile -t prettier_files < <(printf '%s\n' "$staged" | sed 's|^app/||')
+mapfile -t eslint_files < <(printf '%s\n' "${prettier_files[@]}" | eslint_filter)
+
+run pnpm --dir app exec prettier --check -- "${prettier_files[@]}"
+if [ "${#eslint_files[@]}" -gt 0 ]; then
+    run pnpm --dir app exec eslint --max-warnings 0 -- "${eslint_files[@]}"
+fi
