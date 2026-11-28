@@ -31,7 +31,7 @@
         "default-src": "'self'",
         "script-src": "'self' 'unsafe-inline'",
         "style-src": "'self' 'unsafe-inline'",
-        "connect-src": "http://ipc.localhost http://tauri.localhost",
+        "connect-src": "http://ipc.localhost http://tauri.localhost ws://localhost:1420",
         "object-src": "'none'",
         "base-uri": "'none'",
         "frame-ancestors": "'none'",
