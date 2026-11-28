@@ -2,7 +2,7 @@
 
 > svapna (Sanskrit: "dream") is an agentic AI coding harness that dreams at night to improve itself alongside its human.
 
-**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md), [task orchestrator](deep-dives/orchestrator.md). Open questions are listed at the end.
+**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md), [task orchestrator](deep-dives/orchestrator.md), [first build slice](deep-dives/first-slice.md). Open questions are listed at the end.
 
 This document covers the **harness (the product)**. How we build it is a separate document: [development-process.md](development-process.md).
 
@@ -131,7 +131,7 @@ All seven layers ship in v1.
   - It **only deletes chats the dreams have fully processed.** Users can **pin** a chat so it is never deleted.
   - If un-dreamt plus pinned chats alone exceed the limit, the job **stops and warns the user** instead of looping.
   - Learnings keep a **snippet, hash and date** of their evidence, so they stay checkable after the chat is deleted.
-- **Storage technology is not chosen yet.** These are abstract stores. A vector store has been ruled out for memory.
+- **Storage is files and folders inside svapna's home folder** (decided in the [first build slice](deep-dives/first-slice.md)): a folder per chat with append-only records. A vector store has been ruled out for memory. How the dream stores meet N9 on plain files is decided in the dream deep dive.
 
 ## 6. Sleep phase (dreams)
 
@@ -280,10 +280,10 @@ These findings are settled in direction but decided in their component deep dive
 3. **Large-repo cost.** A worktree per chat may be expensive for huge repos (for example, dependencies installed per worktree). v1 runs the project's install command when needed; revisit with the first real large repo.
 4. **Memory graph structure.** Node format, link types, and how a tree node becomes a shared node.
 5. **Scoring details.** The outcome-label taxonomy, reward, penalty and decay rates per tier, bench durations, the drop threshold, the recurrence threshold, and the regression window for auto-revert.
-6. **Storage technology** for the stores in section 5.
+6. **Storage technology** for the stores in section 5. *Decided:* files and folders in svapna's home folder (first build slice).
 7. **Policy knobs.** The exact knob set, their defaults, and how the onboarding session collects them.
 8. **Human review levels.** What the levels are, and how blast radius is computed.
-9. **Desktop UI stack** and how it talks to the agent loop. *Decided:* Tauri 2 with strict TypeScript over local IPC; SolidJS or React still to pick.
+9. **Desktop UI stack** and how it talks to the agent loop. *Decided:* Tauri 2 with strict TypeScript over local IPC; React (first build slice).
 10. **Provider interface contract.** *Decided* in the wake loop deep dive.
 11. **Deletion bench visibility.** "Rescued by use" needs a benched memory to stay visible; a learning benched for stale code shouldn't be rescued by use.
 12. **Process model.** *Decided:* a Rust daemon plus the Tauri app.
@@ -295,6 +295,6 @@ These findings are settled in direction but decided in their component deep dive
 18. **Root profile.** How an entry leaves the always-loaded set.
 19. **Self-assessment exit.** Define "self-caused" for reward as well as for evidence.
 20. **Scope rule.** Evidence from one project gives project scope unless the user said otherwise.
-21. **Project identity.** Not by path, since worktrees and moved repos differ.
+21. **Project identity.** Not by path, since worktrees and moved repos differ. *Decided:* a svapna id kept in its home folder, matched by the repo's root commit, with the last-known path as fallback; it asks when they disagree (first build slice). First-class projects come later.
 22. **Parallel chats on one project.** *Decided:* allowed with no cap and no scheduler. Quota goes to whichever chat asks first, and overlapping files show up at apply. When one task needs parallel work, the agent can propose splitting it across child chats, and nothing splits until the user accepts ([task orchestrator](deep-dives/orchestrator.md)).
 23. **Deep-dive order.** Suggested start: the wake loop and records, which don't depend on the parked taxonomy.

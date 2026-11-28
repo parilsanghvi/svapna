@@ -57,10 +57,12 @@ When the model returns an unknown tool, bad JSON or arguments that fail the sche
 ## Provider interface
 
 - **One normalised format** for messages, tool calls and streaming events.
+  - Parts keep their order and each carries an opaque provider field, so provider data such as Gemini's thought signatures is sent back unchanged.
+  - svapna makes its own tool call ids, because Gemini's are optional. A tool call is emitted only once its streamed arguments are complete.
 - **Capability flags:** context size, tools, images.
 - **Typed errors:** rate limit with retry-after, quota exhausted, transient, invalid request.
 - **Usage is reported on every call.**
-- **Gemini:** there's no official Rust SDK, so the provider calls the REST API directly behind the provider trait. Each role (wake, judge, each dream side) has its own model in config, so the debate can use two models. 429s back off with jitter and honour retry-after.
+- **Gemini:** there's no official Rust SDK, so the provider calls the REST API directly behind the provider trait. Each role (wake, judge, each dream side) has its own model in config, so the debate can use two models. 429s back off with jitter and honour a retry delay when the error gives one. The key goes in the `x-goog-api-key` header, never the URL.
 
 ## Usage and quota
 
