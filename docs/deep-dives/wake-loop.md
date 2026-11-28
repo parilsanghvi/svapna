@@ -37,6 +37,11 @@ Read file, edit file (exact string replace), write file, list and glob, search (
 ## Shell
 
 - **Git Bash by default on Windows, PowerShell as the fallback.** Bash elsewhere. Models write bash far more reliably, and git is already required.
+- **Commands the parser can't fully parse fail closed:**
+  1. They never match an allow rule. In compound commands (`&&`, pipes, substitutions) every segment is matched and the strictest result wins.
+  2. Deny and always-ask-the-human checks also run on the raw text. A deny pattern or secret path anywhere in it means deny. A mention of svapna's data folder, permission settings or gate settings means the user is asked, in every mode.
+  3. Anything else becomes ask. In Auto that goes to the high-risk list and safety check, with a "not fully parsed" flag.
+- The parser extracts path arguments, best effort, because the read, secret-file and data-folder defaults are path-based. If v1 has only a bash parser, every PowerShell command counts as not fully parsed.
 
 ## Worktrees
 
@@ -60,12 +65,21 @@ When the model returns an unknown tool, bad JSON or arguments that fail the sche
 ## Usage and quota
 
 - **svapna owns the usage meter**, not the task record.
-- **The quota is optional.** The user sets it per provider when adding the provider. If they don't, svapna never asks.
+- **The quota is optional.** The user sets it per provider when adding the provider. If they don't, svapna never asks. It has two fields, **calls per day** and **tokens per day**, both optional; whichever is hit first counts. It resets when the provider's day resets.
 - svapna doesn't guess a quota from errors. When the provider says the limit is reached, the task stops.
+  - Gemini returns 429 for both kinds of limit. The provider reads the error body: a per-minute limit is a rate limit and backs off; a per-day limit is quota exhausted and stops the task. If it can't tell, it backs off a bounded number of times, then stops.
+  - A task stopped by quota or by running out of layer-1 retries has had no gate run, so it stays open and the user can continue it in the same chat. It gets no outcome label, so it gives no reward or penalty signal.
+- **Every model call gets a meter row** with provider, model, calls, tokens, a role and an owner:
+  - The task owns its agent turns, layer-1 re-asks, context summaries, the separate test writer, the completion judge and the Auto safety check.
+  - Orchestrator child chats are owned by the parent's task, with the child chat id kept.
+  - Dream calls are owned by the dream run. The 20% cap counts those rows, per provider.
+  - Meter rows have their own retention, at least as per-task totals, because the metrics outlive the chat.
+- **"Model calls per task"** (a dream-effectiveness metric) counts the roles memory can influence: agent turns, re-asks, summaries, test writer and children. Judge and safety-check calls are charged to the task but shown as a separate line, so switching to Auto doesn't look like a dream regression.
 - **Parallel chats** run on their own with no cap. Quota goes to whichever chat asks first, and overlapping files show up only at apply. When one task needs parallel work, the [task orchestrator](orchestrator.md) can split it across child chats once the user accepts. Its plan and merge calls count as the parent chat's usage.
-- **Dreams** stay under 20% of a set quota, then stop and notify the user. Nothing reserves that share: if the day's quota is gone, the dream is skipped and the morning note says why.
+- **Dreams** stay under 20% of a set quota (of each field that is set), then stop and notify the user. Nothing reserves that share: if the day's quota is gone, the dream is skipped and the morning note says why.
 
 ## Still open
 
-- **Which task pays for helper calls** that have no task of their own, such as the judge and the Auto safety check. Claude's suggestion, not yet decided: the meter tags each call with what it was for, so these calls count against the task they check.
-- **Commands the parser can't fully parse.** Suggested in review: fall back to ask.
+Nothing in this deep dive. Noted for other work:
+
+- **Dream and records:** whether Stage A reads orchestrator child chats as separate inputs or only through the parent.
