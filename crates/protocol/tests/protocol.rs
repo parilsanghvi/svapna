@@ -1,0 +1,267 @@
+//! P1.1 protocol type cases (T-P1.1-43, 73, 75, 76), written by the test
+//! agent from docs/specs/p1.1-protocol-tests.md.
+
+use serde_json::{Value, json};
+use svapna_protocol::{
+    BuildVersion, ChatEvent, ChatEventParams, ErrorCode, ErrorObject, HelloParams, HelloResult,
+    JsonRpcVersion, PROTOCOL_VERSION, ProviderSetKeyParams, Request, RequestId, Response, Secret,
+    ShutdownParams, ShutdownReason, SpanOrigin, StopAllTasksParams, StopAllTasksResult,
+    UserMessageSpan, method,
+};
+
+const MKEY: &str = "MKEY-43-secret-key-marker";
+const MTOKEN: &str = "MTOKEN-43-token-marker";
+const BUILD: &str = "0123456789abcdef0123456789abcdef01234567";
+
+fn fixture(name: &str) -> Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join(name);
+    serde_json::from_str(&std::fs::read_to_string(&path).expect("fixture")).expect("fixture JSON")
+}
+
+fn build() -> BuildVersion {
+    BuildVersion {
+        semver: "0.0.0".to_owned(),
+        build_id: BUILD.to_owned(),
+    }
+}
+
+fn hello_result() -> HelloResult {
+    HelloResult {
+        protocol_version: 1,
+        daemon_version: build(),
+        running_tasks: 0,
+    }
+}
+
+fn request(id: i64, method: &str, params: Value) -> Value {
+    serde_json::to_value(Request {
+        jsonrpc: JsonRpcVersion::V2,
+        id: RequestId::Number(id),
+        method: method.to_owned(),
+        params: Some(params),
+    })
+    .expect("serialize request")
+}
+
+/// T-P1.1-43: secret types redact in Debug and Display (P1, N2, K27).
+#[test]
+fn t43_secrets_redact() {
+    let key = Secret::new(MKEY.to_owned());
+    let set_key = ProviderSetKeyParams {
+        provider: "gemini".to_owned(),
+        key: key.clone(),
+    };
+    let hello = HelloParams {
+        protocol_version: PROTOCOL_VERSION,
+        client_version: build(),
+        token: Secret::new(MTOKEN.to_owned()),
+    };
+    let printed = [
+        format!("{key:?}"),
+        format!("{key:#?}"),
+        format!("{key}"),
+        format!("{set_key:?}"),
+        format!("{set_key:#?}"),
+        format!("{hello:?}"),
+        format!("{hello:#?}"),
+    ];
+    for p in &printed {
+        assert!(p.contains("[redacted]"), "not redacted: {p}");
+        assert!(
+            !p.contains(MKEY) && !p.contains(MTOKEN),
+            "secret printed: {p}"
+        );
+    }
+    let wire = serde_json::to_value(&set_key).expect("serialize");
+    assert_eq!(wire["key"], json!(MKEY), "the key must cross the wire");
+    assert_eq!(
+        serde_json::from_value::<ProviderSetKeyParams>(wire).expect("parse"),
+        set_key
+    );
+    let wire = serde_json::to_value(&hello).expect("serialize");
+    assert_eq!(wire["token"], json!(MTOKEN));
+    assert_eq!(
+        serde_json::from_value::<HelloParams>(wire).expect("parse"),
+        hello
+    );
+}
+
+/// T-P1.1-73: error code constants (W4, P1).
+#[test]
+fn t73_error_codes() {
+    let want = [
+        (ErrorCode::ParseError, -32700),
+        (ErrorCode::InvalidRequest, -32600),
+        (ErrorCode::MethodNotFound, -32601),
+        (ErrorCode::InvalidParams, -32602),
+        (ErrorCode::InternalError, -32603),
+        (ErrorCode::HandshakeRequired, -32001),
+        (ErrorCode::HandshakeRejected, -32002),
+        (ErrorCode::ProtocolMismatch, -32003),
+        (ErrorCode::CallerRefused, -32004),
+        (ErrorCode::ReplaceRefused, -32005),
+    ];
+    for (c, n) in want {
+        assert_eq!(c.code(), n, "{c:?}");
+        assert_eq!(ErrorCode::from_code(n), Some(c));
+    }
+    assert_eq!(ErrorCode::ALL.len(), want.len());
+    assert_eq!(method::HELLO, "daemon.hello");
+    assert_eq!(method::SHUTDOWN, "daemon.shutdown");
+    assert_eq!(method::STOP_ALL_TASKS, "daemon.stopAllTasks");
+    assert_eq!(method::PROVIDER_SET_KEY, "provider.setKey");
+    assert_eq!(method::CHAT_EVENT, "chat.event");
+}
+
+/// T-P1.1-75: wire shapes of the shared types (P1, K26, K11).
+#[test]
+fn t75_wire_shapes() {
+    let kinds = [
+        (ChatEvent::MessageStarted {}, "messageStarted"),
+        (ChatEvent::TextDelta {}, "textDelta"),
+        (ChatEvent::ToolCall {}, "toolCall"),
+        (ChatEvent::ToolResult {}, "toolResult"),
+        (ChatEvent::Error {}, "error"),
+    ];
+    for (event, tag) in kinds {
+        let params = ChatEventParams {
+            chat_id: "c1".to_owned(),
+            seq: 1,
+            event: event.clone(),
+        };
+        let v = serde_json::to_value(&params).expect("serialize");
+        assert_eq!(
+            v,
+            json!({ "chatId": "c1", "seq": 1, "event": { "type": tag } })
+        );
+        assert_eq!(
+            serde_json::from_value::<ChatEventParams>(v)
+                .expect("parse")
+                .event,
+            event
+        );
+    }
+    let with_extra =
+        json!({ "chatId": "c1", "seq": 2, "event": { "type": "textDelta" }, "futureField": 1 });
+    assert!(
+        serde_json::from_value::<ChatEventParams>(with_extra).is_ok(),
+        "unknown field not ignored"
+    );
+
+    let span = UserMessageSpan {
+        text: "hi".to_owned(),
+        origin: SpanOrigin::Pasted,
+    };
+    assert_eq!(
+        serde_json::to_value(&span).expect("span"),
+        json!({ "text": "hi", "origin": "pasted" })
+    );
+    assert_eq!(
+        serde_json::to_value(SpanOrigin::Typed).expect("origin"),
+        json!("typed")
+    );
+    assert!(serde_json::from_value::<SpanOrigin>(json!("auto")).is_err());
+
+    assert_eq!(
+        serde_json::from_value::<ShutdownReason>(json!("userQuit")).expect("r"),
+        ShutdownReason::UserQuit
+    );
+    assert_eq!(
+        serde_json::from_value::<ShutdownReason>(json!("replace")).expect("r"),
+        ShutdownReason::Replace
+    );
+    assert!(serde_json::from_value::<ShutdownReason>(json!("UserQuit")).is_err());
+    assert_eq!(
+        serde_json::to_value(build()).expect("v"),
+        json!({ "semver": "0.0.0", "buildId": BUILD })
+    );
+}
+
+fn assert_error_matches(got: &Value, want: &Value) {
+    assert_eq!(got["jsonrpc"], want["jsonrpc"]);
+    assert_eq!(got["id"], want["id"]);
+    assert_eq!(got["error"]["code"], want["error"]["code"]);
+    assert!(got["error"]["message"].is_string());
+    assert_eq!(got["error"].get("data"), want["error"].get("data"));
+    let mut keys: Vec<&String> = got["error"].as_object().expect("error").keys().collect();
+    keys.sort();
+    let mut want_keys: Vec<&String> = want["error"].as_object().expect("error").keys().collect();
+    want_keys.sort();
+    assert_eq!(keys, want_keys, "error object members");
+}
+
+/// T-P1.1-76: golden fixtures freeze `daemon.hello`, `daemon.shutdown` and
+/// `daemon.stopAllTasks` (H1, H5, K1, K13, R3-1).
+#[test]
+fn t76_golden_fixtures() {
+    let token = "00ff".repeat(16);
+    let hello = HelloParams {
+        protocol_version: 1,
+        client_version: build(),
+        token: Secret::new(token),
+    };
+    let params = serde_json::to_value(&hello).expect("hello");
+    assert_eq!(
+        request(1, method::HELLO, params),
+        fixture("hello_request.json")
+    );
+    let parsed: HelloParams =
+        serde_json::from_value(fixture("hello_request.json")["params"].clone()).expect("parse");
+    assert_eq!(parsed, hello);
+
+    let result = serde_json::to_value(hello_result()).expect("result");
+    let ok =
+        serde_json::to_value(Response::success(RequestId::Number(1), result)).expect("response");
+    assert_eq!(ok, fixture("hello_result.json"));
+    let parsed: HelloResult =
+        serde_json::from_value(fixture("hello_result.json")["result"].clone()).expect("parse");
+    assert_eq!(parsed, hello_result());
+
+    for (c, name) in [
+        (
+            ErrorCode::HandshakeRequired,
+            "error_handshake_required.json",
+        ),
+        (
+            ErrorCode::HandshakeRejected,
+            "error_handshake_rejected.json",
+        ),
+    ] {
+        let got = serde_json::to_value(Response::error(
+            Some(RequestId::Number(1)),
+            ErrorObject::new(c),
+        ))
+        .expect("error");
+        assert_error_matches(&got, &fixture(name));
+    }
+    let data = serde_json::to_value(hello_result()).expect("data");
+    let got = serde_json::to_value(Response::error(
+        Some(RequestId::Number(1)),
+        ErrorObject::with_data(ErrorCode::ProtocolMismatch, data),
+    ))
+    .expect("error");
+    assert_error_matches(&got, &fixture("error_protocol_mismatch.json"));
+
+    let shutdown = ShutdownParams {
+        reason: ShutdownReason::Replace,
+        client_version: build(),
+    };
+    let params = serde_json::to_value(&shutdown).expect("shutdown");
+    assert_eq!(
+        request(2, method::SHUTDOWN, params),
+        fixture("shutdown_request.json")
+    );
+
+    let params = serde_json::to_value(StopAllTasksParams {}).expect("params");
+    assert_eq!(
+        request(3, method::STOP_ALL_TASKS, params),
+        fixture("stop_all_tasks_request.json")
+    );
+    let result = serde_json::to_value(StopAllTasksResult { stopped: 0 }).expect("result");
+    let ok =
+        serde_json::to_value(Response::success(RequestId::Number(3), result)).expect("response");
+    assert_eq!(ok, fixture("stop_all_tasks_result.json"));
+}

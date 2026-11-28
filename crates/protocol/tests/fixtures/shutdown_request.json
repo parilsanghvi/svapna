@@ -1,0 +1,9 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "daemon.shutdown",
+  "params": {
+    "reason": "replace",
+    "clientVersion": { "semver": "0.0.0", "buildId": "0123456789abcdef0123456789abcdef01234567" }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "error": {
+    "code": -32003,
+    "message": "Protocol version mismatch",
+    "data": {
+      "protocolVersion": 1,
+      "daemonVersion": { "semver": "0.0.0", "buildId": "0123456789abcdef0123456789abcdef01234567" },
+      "runningTasks": 0
+    }
+  }
+}

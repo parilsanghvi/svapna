@@ -80,7 +80,8 @@ if (Select-Case 'T-P1.0-69') {
         foreach ($need in @('lint policy check', 'pnpm install --frozen-lockfile', 'pnpm audit', 'npm licences', 'prettier --check', 'eslint', 'tsc --noEmit', 'vitest run', 'vite build', 'cargo fmt --check', 'cargo clippy', 'cargo test', 'gen-types', 'cargo deny', 'tauri build --no-bundle', 'clean tree')) {
             if (-not ($steps | Where-Object { $_ -match [regex]::Escape($need) })) { "step '$need' did not run" }
         }
-        if ($r.Text -notmatch 'types freshness: OK \(0 generated files') { 'freshness step did not report an empty set (T-P1.0-37)' }
+        # P1.0 had no generated types (T-P1.0-37); from P1.1 on there are some.
+        if ($r.Text -notmatch 'types freshness: OK \(\d+ generated files') { 'freshness step did not report OK (T-P1.0-37)' }
         if ($r.Text -match '(?i)(unmet|incorrect|missing) peer') { 'pnpm reported peer dependency problems (T-P1.0-46)' }
         $st = Invoke-Git $f @('status', '--porcelain')
         if ($st.Text.Trim() -ne '') { "tree not clean after ci.ps1: $($st.Text)" }
@@ -94,6 +95,10 @@ $protoLib = Join-Path $c 'crates/protocol/src/lib.rs'
 
 $pedanticFn = "`n/// Truncates a number (test seed).`n#[must_use]`npub fn truncate() -> u8 {`n    let x = std::hint::black_box(300_u32);`n    x as u8`n}`n"
 $failingTest = "`n#[cfg(test)]`nmod tests {`n    #[test]`n    fn fails() {`n        assert_eq!(std::hint::black_box(1), 2);`n    }`n}`n"
+
+function Copy-StaticScript {
+    Write-Utf8 (Join-Path $c 'scripts/tests/static.ps1') ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'static.ps1')))
+}
 
 $seeded = @(
     @('T-P1.0-30', 'misformatted Rust file', { Add-Utf8 $protoLib "`nfn   x( ){}`n" }, '^cargo fmt --check$', @('Diff in')),
@@ -111,7 +116,11 @@ $seeded = @(
     @('T-P1.0-66d', 'crate-level group escape (A15)', { Write-Utf8 $protoLib ("#![expect(clippy::pedantic, reason = `"x`")]`n" + [System.IO.File]::ReadAllText($protoLib)) }, '^lint policy check$', @('clippy::pedantic')),
     @('T-P1.0-72', 'crate drops [lints] workspace = true (A14)', { $p = Join-Path $c 'crates/store/Cargo.toml'; Write-Utf8 $p ([System.IO.File]::ReadAllText($p) -replace '(?ms)^\[lints\]\s*\r?\nworkspace = true\s*', '') }, '^lint policy check$', @('lints')),
     @('T-P1.0-48a', 'package.json changed without the lockfile', { $p = Join-Path $c 'app/package.json'; Write-Utf8 $p ([System.IO.File]::ReadAllText($p) -replace '"react": "\^', "`"left-pad`": `"^1.3.0`",`n    `"react`": `"^") }, '^pnpm install --frozen-lockfile$', @()),
-    @('T-P1.0-48b', 'Cargo.toml changed without Cargo.lock', { Add-RustDep $c 'svapna-winsys = { path = "../winsys" }' }, '^lint policy check$|cargo', @('lock'))
+    @('T-P1.0-48b', 'Cargo.toml changed without Cargo.lock', { Add-RustDep $c 'svapna-winsys = { path = "../winsys" }' }, '^lint policy check$|cargo', @('lock')),
+    # P1.1 seeds (docs/specs/p1.1-protocol-tests.md). Each also copies in the
+    # working tree's static.ps1, so an uncommitted test-agent update applies.
+    @('T-P1.1-82e', 'windows-sys added to svapna-ipc (K28)', { Copy-StaticScript; $p = Join-Path $c 'crates/ipc/Cargo.toml'; Write-Utf8 $p ([System.IO.File]::ReadAllText($p) -replace '(?m)^\[dependencies\]\r?\n', "[dependencies]`nwindows-sys = `"0.61.2`"`n"); Update-Lock $c }, '^lint policy check$', @('windows-sys')),
+    @('T-P1.1-52', 'P1.1 protocol type changed without regenerating the types', { Copy-StaticScript; Write-Utf8 $protoLib ([System.IO.File]::ReadAllText($protoLib).Replace('/// How many tasks were stopped.', '/// How many tasks were stopped (seed).')) }, 'gen-types', @('stale: app/src/generated/StopAllTasksResult\.ts'))
 )
 foreach ($s in $seeded) {
     if (-not (Select-Case $s[0])) { continue }
