@@ -24,14 +24,16 @@ run() {
     "$@" || fail "check failed: $*"
 }
 
-# C15: the frontend files that Prettier checks, as paths relative to the repo
-# root. Keep this filter in step with Get-FrontendFiles in scripts/ci.ps1.
-frontend_filter() {
-    grep -E '^app/.+\.(ts|tsx|js|css|json|html)$' |
-        grep -Ev '(^|/)node_modules/|^app/dist/|^app/src/generated/|^app/src-tauri/gen/|^app/src-tauri/target/' || true
+# C15: is "$1" (a path relative to the repo root) a frontend file that
+# Prettier checks? Keep this filter in step with Get-FrontendFiles in
+# scripts/ci.ps1.
+is_frontend_file() {
+    [[ "$1" =~ ^app/.+\.(ts|tsx|js|css|json|html)$ ]] || return 1
+    [[ "$1" =~ (^|/)node_modules/|^app/dist/|^app/src/generated/|^app/src-tauri/gen/|^app/src-tauri/target/ ]] && return 1
+    return 0
 }
 
-# The subset of frontend files that ESLint lints.
-eslint_filter() {
-    grep -E '\.(ts|tsx|js)$' || true
+# Is "$1" one of the files ESLint lints?
+is_eslint_file() {
+    [[ "$1" =~ \.(ts|tsx|js)$ ]]
 }

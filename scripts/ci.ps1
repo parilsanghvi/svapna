@@ -32,6 +32,10 @@ $ErrorActionPreference = 'Stop'
 
 $readmeHint = 'See "Building svapna" in README.md for the setup steps.'
 
+# Invoke-NativeUtf8 and Get-GitRecords: UTF-8 tool output and unquoted,
+# NUL-separated git path lists, so non-ASCII file names arrive whole.
+. (Join-Path $PSScriptRoot 'common.ps1')
+
 function Stop-Ci([string]$Message) {
     Write-Host ''
     Write-Host "ci.ps1: $Message"
@@ -73,9 +77,10 @@ function Assert-Tool([string]$Tool, [string]$Hint) {
 }
 
 # C15: the frontend files Prettier checks, relative to app/. Keep this filter
-# in step with frontend_filter in .githooks/lib.sh.
+# in step with is_frontend_file in .githooks/lib.sh.
 function Get-FrontendFiles {
-    $all = Get-NativeOutput 'git ls-files' { & git ls-files --cached --others --exclude-standard -- app }
+    try { $all = Get-GitRecords @('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'app') }
+    catch { Stop-Ci $_.Exception.Message }
     @($all |
         Where-Object { $_ -match '^app/.+\.(ts|tsx|js|css|json|html)$' } |
         Where-Object { $_ -notmatch '(^|/)node_modules/|^app/dist/|^app/src/generated/|^app/src-tauri/gen/|^app/src-tauri/target/' } |
@@ -139,8 +144,10 @@ function Test-SpdxAllowed([string]$Expression, [string[]]$Allowed) {
 
 function Test-NpmLicenses {
     $allowed = Get-AllowedLicenses
-    $json = Get-NativeOutput 'pnpm licenses list' { & pnpm --dir app licenses list --json --prod }
-    $text = ($json -join "`n").Trim()
+    # Read as UTF-8: package descriptions may hold non-ASCII text.
+    $r = Invoke-NativeUtf8 'pnpm' @('--dir', 'app', 'licenses', 'list', '--json', '--prod')
+    if ($r.Code -ne 0) { Stop-Ci "pnpm licenses list --json --prod failed (exit code $($r.Code))." }
+    $text = $r.Out.Trim()
     if ($text -eq '' -or $text -eq '{}') { Write-Host 'npm licences: no production dependencies.'; return }
     $byLicense = $text | ConvertFrom-Json
     $bad = @()
@@ -178,9 +185,11 @@ function Test-TypesFresh {
             $want[$repoPath] = "$hash".Trim()
         }
         $have = @{}
-        $tree = Get-NativeOutput 'git ls-tree' { & git ls-tree -r HEAD -- app/src/generated }
-        foreach ($line in @($tree)) {
-            if ($line -match '^\d+ blob ([0-9a-f]+)\t(.+)$') { $have[$Matches[2]] = $Matches[1] }
+        try { $tree = Get-GitRecords @('ls-tree', '-r', '-z', 'HEAD', '--', 'app/src/generated') }
+        catch { Stop-Ci $_.Exception.Message }
+        foreach ($record in $tree) {
+            if ($record -match '(?s)^\d+ blob ([0-9a-f]+)\t(.+)$') { $have[$Matches[2]] = $Matches[1] }
+            else { Stop-Ci "unexpected git ls-tree entry under app/src/generated: $record" }
         }
         $problems = @()
         foreach ($p in $want.Keys) {

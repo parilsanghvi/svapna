@@ -11,15 +11,23 @@ require_frontend
 
 run cargo fmt --all --check
 
-# Staged files that still exist (added, copied, modified, renamed).
-staged="$(git diff --cached --name-only --diff-filter=ACMR | frontend_filter)"
-if [ -z "$staged" ]; then
+# Staged files that still exist (added, copied, modified, renamed), read
+# NUL-separated (-z prints paths verbatim, never quoted) so that names with
+# spaces or non-ASCII characters arrive whole.
+prettier_files=()
+eslint_files=()
+while IFS= read -r -d '' path; do
+    is_frontend_file "$path" || continue
+    # The tools run inside app/, so strip the app/ prefix.
+    prettier_files+=("${path#app/}")
+    if is_eslint_file "$path"; then
+        eslint_files+=("${path#app/}")
+    fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+if [ "${#prettier_files[@]}" -eq 0 ]; then
     exit 0
 fi
-
-# The tools run inside app/, so strip the app/ prefix.
-mapfile -t prettier_files < <(printf '%s\n' "$staged" | sed 's|^app/||')
-mapfile -t eslint_files < <(printf '%s\n' "${prettier_files[@]}" | eslint_filter)
 
 run pnpm --dir app exec prettier --check -- "${prettier_files[@]}"
 if [ "${#eslint_files[@]}" -gt 0 ]; then

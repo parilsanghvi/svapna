@@ -5,19 +5,23 @@
     by scripts/ci.ps1.
 
 .DESCRIPTION
-    Three checks, all plain text matches that fail closed:
-
     1. Unsafe escapes: no allow(...), expect(...) or warn(...) lint list names
        unsafe_code in any .rs file outside crates/winsys/, in any attribute
-       form (outer #[...], inner #![...], inside cfg_attr(...)).
+       form (outer #[...], inner #![...], inside cfg_attr(...)). A plain text
+       match: it also flags comments and strings, which fails closed.
     2. Group escapes: no allow(...), expect(...) or warn(...) lint list in any
        .rs file names a lint group (clippy::pedantic, warnings, unused, ...).
        Inline escapes must name single lints (C1).
-    3. Lint config: every workspace member's Cargo.toml has exactly
-       `[lints] workspace = true` and no lint table of its own; the root
-       [workspace.lints.*] tables set nothing to allow or warn; no
-       .cargo/config(.toml) passes lint-lowering flags (-A, -W, --allow,
-       --warn, --force-warn, --cap-lints); no workflow sets RUSTFLAGS with them.
+    3. Lint config, read with a small TOML reader (any quoting, dotted keys,
+       inline tables); anything it cannot read fails:
+       - every workspace member's Cargo.toml has `[lints] workspace = true`
+         and nothing else under `lints`;
+       - the root Cargo.toml sets the agreed workspace lints at deny
+         (rust unsafe_code; clippy pedantic, allow_attributes,
+         allow_attributes_without_reason) and sets no lint below deny;
+       - no .cargo/config(.toml) passes lint-lowering flags (-A, -W, --allow,
+         --warn, --force-warn, --cap-lints), and no workflow sets RUSTFLAGS
+         with them.
 #>
 [CmdletBinding()]
 param()
@@ -25,9 +29,11 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$root = (& git rev-parse --show-toplevel)
-if ($LASTEXITCODE -ne 0) { Write-Host 'check-lint-policy: not inside a git work tree.'; exit 1 }
-$root = $root.Trim()
+. (Join-Path $PSScriptRoot 'common.ps1')
+
+$top = Invoke-NativeUtf8 'git' @('rev-parse', '--show-toplevel')
+if ($top.Code -ne 0) { Write-Host 'check-lint-policy: not inside a git work tree.'; exit 1 }
+$root = $top.Out.Trim()
 Set-Location -LiteralPath $root
 
 function Read-Text([string]$Path) {
@@ -38,8 +44,188 @@ function Get-LineNumber([string]$Text, [int]$Index) {
     ($Text.Substring(0, $Index) -split "`n").Count
 }
 
-$files = @(& git ls-files --cached --others --exclude-standard)
-if ($LASTEXITCODE -ne 0) { Write-Host 'check-lint-policy: git ls-files failed.'; exit 1 }
+# ---------------------------------------------------------------- TOML reader
+# Reads the TOML subset Cargo manifests use into a flat list of entries
+# @{ Path = <key segments from the document root>; Value; IsString; Line }.
+# Arrays are kept as raw text. Throws on anything it cannot read.
+
+function Split-TomlStatement([string]$Text) {
+    $statements = New-Object System.Collections.Generic.List[object]
+    $sb = New-Object System.Text.StringBuilder
+    $n = $Text.Length
+    $i = 0; $line = 1; $startLine = 1; $depth = 0; $str = ''
+    while ($i -lt $n) {
+        $c = $Text[$i]
+        if ($str -ne '') {
+            if ($str.Length -eq 1 -and $c -eq "`n") { throw "line ${line}: unterminated string" }
+            if (($str -ceq '"' -or $str -ceq '"""') -and $c -eq '\' -and $i + 1 -lt $n) {
+                [void]$sb.Append($Text, $i, 2); $i += 2; continue
+            }
+            if ($i + $str.Length -le $n -and $Text.Substring($i, $str.Length) -ceq $str) {
+                [void]$sb.Append($str); $i += $str.Length; $str = ''; continue
+            }
+            if ($c -eq "`n") { $line++ }
+            [void]$sb.Append($c); $i++; continue
+        }
+        if ($c -eq '#') {
+            while ($i -lt $n -and $Text[$i] -ne "`n") { $i++ }
+            continue
+        }
+        if ($c -eq "`r") { $i++; continue }
+        if ($c -eq "`n") {
+            $line++; $i++
+            if ($depth -eq 0) {
+                $s = $sb.ToString().Trim()
+                if ($s -ne '') { $statements.Add(@{ Text = $s; Line = $startLine }) }
+                [void]$sb.Clear()
+            }
+            else { [void]$sb.Append(' ') }
+            continue
+        }
+        if ($sb.ToString().Trim() -eq '' -and -not [char]::IsWhiteSpace($c)) { $startLine = $line }
+        if ($c -eq '"' -or $c -eq "'") {
+            $q = [string]$c
+            if ($i + 3 -le $n -and $Text.Substring($i, 3) -ceq ($q * 3)) { $str = $q * 3 } else { $str = $q }
+            [void]$sb.Append($str); $i += $str.Length; continue
+        }
+        if ($c -eq '[' -or $c -eq '{') { $depth++ }
+        if ($c -eq ']' -or $c -eq '}') { $depth-- }
+        [void]$sb.Append($c); $i++
+    }
+    if ($str -ne '') { throw "line ${line}: unterminated string" }
+    if ($depth -ne 0) { throw "line ${line}: unbalanced brackets" }
+    $s = $sb.ToString().Trim()
+    if ($s -ne '') { $statements.Add(@{ Text = $s; Line = $startLine }) }
+    $statements
+}
+
+function Skip-TomlSpace([string]$S, [ref]$Pos) {
+    while ($Pos.Value -lt $S.Length -and [char]::IsWhiteSpace($S[$Pos.Value])) { $Pos.Value++ }
+}
+
+function Read-TomlString([string]$S, [ref]$Pos) {
+    $q = [string]$S[$Pos.Value]
+    $triple = $Pos.Value + 3 -le $S.Length -and $S.Substring($Pos.Value, 3) -ceq ($q * 3)
+    $close = if ($triple) { $q * 3 } else { $q }
+    $Pos.Value += $close.Length
+    $sb = New-Object System.Text.StringBuilder
+    while ($true) {
+        if ($Pos.Value -ge $S.Length) { throw 'unterminated string' }
+        if ($Pos.Value + $close.Length -le $S.Length -and $S.Substring($Pos.Value, $close.Length) -ceq $close) {
+            $Pos.Value += $close.Length; break
+        }
+        $c = $S[$Pos.Value]
+        if ($q -ceq '"' -and $c -eq '\') {
+            $e = $S[$Pos.Value + 1]
+            switch -CaseSensitive ([string]$e) {
+                'n' { [void]$sb.Append("`n"); $Pos.Value += 2 }
+                't' { [void]$sb.Append("`t"); $Pos.Value += 2 }
+                'r' { [void]$sb.Append("`r"); $Pos.Value += 2 }
+                '"' { [void]$sb.Append('"'); $Pos.Value += 2 }
+                '\' { [void]$sb.Append('\'); $Pos.Value += 2 }
+                'u' { [void]$sb.Append([char][Convert]::ToInt32($S.Substring($Pos.Value + 2, 4), 16)); $Pos.Value += 6 }
+                'U' { [void]$sb.Append([char]::ConvertFromUtf32([Convert]::ToInt32($S.Substring($Pos.Value + 2, 8), 16))); $Pos.Value += 10 }
+                default { throw "unsupported escape \$e" }
+            }
+            continue
+        }
+        [void]$sb.Append($c); $Pos.Value++
+    }
+    $v = $sb.ToString()
+    if ($triple -and $v.StartsWith("`n")) { $v = $v.Substring(1) }
+    $v
+}
+
+function Read-TomlKey([string]$S, [ref]$Pos) {
+    $segments = @()
+    while ($true) {
+        Skip-TomlSpace $S $Pos
+        if ($Pos.Value -ge $S.Length) { throw 'expected a key' }
+        $c = $S[$Pos.Value]
+        if ($c -eq '"' -or $c -eq "'") { $segments += Read-TomlString $S $Pos }
+        else {
+            $m = [regex]::Match($S.Substring($Pos.Value), '^[A-Za-z0-9_-]+')
+            if (-not $m.Success) { throw "bad key at '$($S.Substring($Pos.Value))'" }
+            $segments += $m.Value; $Pos.Value += $m.Length
+        }
+        Skip-TomlSpace $S $Pos
+        if ($Pos.Value -lt $S.Length -and $S[$Pos.Value] -eq '.') { $Pos.Value++; continue }
+        break
+    }
+    , $segments
+}
+
+function Read-TomlValue([string]$S, [ref]$Pos, [string[]]$Prefix, $Out, [int]$Line) {
+    Skip-TomlSpace $S $Pos
+    if ($Pos.Value -ge $S.Length) { throw 'expected a value' }
+    $c = $S[$Pos.Value]
+    if ($c -eq '"' -or $c -eq "'") {
+        $Out.Add(@{ Path = $Prefix; Value = (Read-TomlString $S $Pos); IsString = $true; Line = $Line })
+        return
+    }
+    if ($c -eq '{') {
+        $Pos.Value++
+        while ($true) {
+            Skip-TomlSpace $S $Pos
+            if ($Pos.Value -ge $S.Length) { throw 'unterminated inline table' }
+            if ($S[$Pos.Value] -eq '}') { $Pos.Value++; return }
+            $key = Read-TomlKey $S $Pos
+            if ($Pos.Value -ge $S.Length -or $S[$Pos.Value] -ne '=') { throw "expected '=' in inline table" }
+            $Pos.Value++
+            Read-TomlValue $S $Pos ($Prefix + $key) $Out $Line
+            Skip-TomlSpace $S $Pos
+            if ($Pos.Value -lt $S.Length -and $S[$Pos.Value] -eq ',') { $Pos.Value++ }
+            elseif ($Pos.Value -ge $S.Length -or $S[$Pos.Value] -ne '}') { throw "expected ',' or '}' in inline table" }
+        }
+    }
+    $start = $Pos.Value
+    $depth = 0
+    while ($Pos.Value -lt $S.Length) {
+        $ch = $S[$Pos.Value]
+        if ($ch -eq '"' -or $ch -eq "'") { [void](Read-TomlString $S $Pos); continue }
+        if ($ch -eq '[' -or $ch -eq '{') { $depth++ }
+        elseif ($ch -eq ']' -or $ch -eq '}') {
+            if ($depth -eq 0) { break }
+            $depth--
+            if ($depth -eq 0 -and $c -eq '[') { $Pos.Value++; break }
+        }
+        elseif ($ch -eq ',' -and $depth -eq 0) { break }
+        $Pos.Value++
+    }
+    $Out.Add(@{ Path = $Prefix; Value = $S.Substring($start, $Pos.Value - $start).Trim(); IsString = $false; Line = $Line })
+}
+
+function Read-TomlEntry([string]$Rel) {
+    $out = New-Object System.Collections.Generic.List[object]
+    $table = @()
+    foreach ($st in (Split-TomlStatement (Read-Text $Rel))) {
+        $s = $st.Text
+        try {
+            $pos = 0
+            if ($s.StartsWith('[[')) {
+                $pos = 2; $table = Read-TomlKey $s ([ref]$pos)
+                if ($s.Substring($pos).Trim() -cne ']]') { throw 'bad array-of-tables header' }
+            }
+            elseif ($s.StartsWith('[')) {
+                $pos = 1; $table = Read-TomlKey $s ([ref]$pos)
+                if ($s.Substring($pos).Trim() -cne ']') { throw 'bad table header' }
+            }
+            else {
+                $key = Read-TomlKey $s ([ref]$pos)
+                if ($pos -ge $s.Length -or $s[$pos] -ne '=') { throw "expected '='" }
+                $pos++
+                Read-TomlValue $s ([ref]$pos) ($table + $key) $out $st.Line
+                if ($s.Substring($pos).Trim() -ne '') { throw "unexpected text '$($s.Substring($pos).Trim())'" }
+            }
+        }
+        catch { throw "${Rel} line $($st.Line): could not read TOML ($($_.Exception.Message))" }
+    }
+    $out
+}
+
+# ------------------------------------------------------------------- checks
+
+$files = Get-GitRecords @('ls-files', '-z', '--cached', '--others', '--exclude-standard')
 $files = @($files | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
 $rustFiles = @($files | Where-Object { $_ -match '\.rs$' })
 
@@ -82,47 +268,63 @@ foreach ($file in $rustFiles) {
     }
 }
 
-# 3a: member manifests.
-$metadataJson = & cargo metadata --no-deps --format-version 1 --locked
-if ($LASTEXITCODE -ne 0) { Write-Host 'check-lint-policy: cargo metadata failed.'; exit 1 }
-$metadata = ($metadataJson -join "`n") | ConvertFrom-Json
+# 3a: member manifests inherit the workspace lints and add nothing.
+$meta = Invoke-NativeUtf8 'cargo' @('metadata', '--no-deps', '--format-version', '1', '--locked')
+if ($meta.Code -ne 0) { Write-Host 'check-lint-policy: cargo metadata failed.'; exit 1 }
+$metadata = $meta.Out | ConvertFrom-Json
 $rootPrefix = ($root -replace '/', '\').TrimEnd('\') + '\'
 foreach ($pkg in $metadata.packages) {
-    $manifest = $pkg.manifest_path -replace '/', '\'
-    $rel = $manifest.Substring($rootPrefix.Length).Replace('\', '/')
-    $lines = @(Read-Text $rel) -split "`r?`n"
-    $section = ''
-    $lintsBody = $null
-    foreach ($raw in $lines) {
-        $l = ($raw -replace '#.*$', '').Trim()
-        if ($l -eq '') { continue }
-        if ($l -match '^\[\s*([^\]]+?)\s*\]$') {
-            $section = $Matches[1]
-            if ($section -eq 'lints') { $lintsBody = New-Object System.Collections.Generic.List[string] }
-            elseif ($section -like 'lints.*') { $problems.Add("${rel}: has its own [$section] table; members only inherit the workspace lints (M2)") }
-            continue
+    $rel = ($pkg.manifest_path -replace '/', '\').Substring($rootPrefix.Length).Replace('\', '/')
+    try { $entries = @(Read-TomlEntry $rel) }
+    catch { $problems.Add("$($_.Exception.Message) (M2)"); continue }
+    $inherits = $false
+    foreach ($e in $entries) {
+        if ($e.Path.Count -eq 0 -or $e.Path[0] -cne 'lints') { continue }
+        if ($e.Path.Count -eq 2 -and $e.Path[1] -ceq 'workspace' -and -not $e.IsString -and $e.Value -ceq 'true') {
+            $inherits = $true
         }
-        if ($l -match '^lints\s*[.=]') { $problems.Add("${rel}: sets lints inline ('$l'); use [lints] workspace = true (M2)") }
-        if ($section -eq 'lints') { $lintsBody.Add(($l -replace '\s+', '')) }
+        else {
+            $problems.Add("${rel} line $($e.Line): sets '$($e.Path -join '.')'; members only have [lints] workspace = true (M2)")
+        }
     }
-    if ($null -eq $lintsBody) {
-        $problems.Add("${rel}: missing [lints] workspace = true (M2)")
-    }
-    elseif ($lintsBody.Count -ne 1 -or $lintsBody[0] -ne 'workspace=true') {
-        $problems.Add("${rel}: [lints] must hold only 'workspace = true' (M2)")
-    }
+    if (-not $inherits) { $problems.Add("${rel}: missing [lints] workspace = true (M2)") }
 }
 
-# 3b: the root workspace lint tables set nothing to allow or warn.
-$rootLines = (Read-Text 'Cargo.toml') -split "`r?`n"
-$section = ''
-foreach ($raw in $rootLines) {
-    $l = ($raw -replace '#.*$', '').Trim()
-    if ($l -match '^\[\s*([^\]]+?)\s*\]$') { $section = $Matches[1]; continue }
-    if ($section -like 'workspace.lints*' -and $l -match '"(allow|warn|expect|force-warn)"') {
-        $problems.Add("Cargo.toml: [$section] lowers a lint: '$l' (M2)")
+# 3b: the root workspace lints are present at deny, and none is lower.
+$required = @{
+    'rust.unsafe_code'                       = 'deny'
+    'clippy.pedantic'                        = 'deny'
+    'clippy.allow_attributes'                = 'deny'
+    'clippy.allow_attributes_without_reason' = 'deny'
+}
+try {
+    $levels = @{}
+    foreach ($e in (Read-TomlEntry 'Cargo.toml')) {
+        if ($e.Path.Count -lt 2 -or $e.Path[0] -cne 'workspace' -or $e.Path[1] -cne 'lints') { continue }
+        $p = @($e.Path | Select-Object -Skip 2)
+        if ($p.Count -eq 2 -and $e.IsString) { $level = $e.Value }
+        elseif ($p.Count -eq 3 -and $p[2] -ceq 'level' -and $e.IsString) { $level = $e.Value }
+        elseif ($p.Count -eq 3 -and $p[2] -ceq 'priority' -and -not $e.IsString) { continue }
+        else {
+            $problems.Add("Cargo.toml line $($e.Line): unexpected workspace lint setting '$($e.Path -join '.')' (M2)")
+            continue
+        }
+        $name = "$($p[0]).$($p[1].Replace('-', '_'))"
+        $levels[$name] = $level
+        if ($level -cne 'deny' -and $level -cne 'forbid') {
+            $problems.Add("Cargo.toml line $($e.Line): workspace lint '$name' is '$level'; workspace lints are deny (M2, M3)")
+        }
+    }
+    foreach ($name in $required.Keys) {
+        if (-not $levels.ContainsKey($name)) {
+            $problems.Add("Cargo.toml: the workspace lint '$name' is missing; it must be '$($required[$name])' (M2, M3, C1)")
+        }
+        elseif ($levels[$name] -cne $required[$name]) {
+            $problems.Add("Cargo.toml: the workspace lint '$name' is '$($levels[$name])'; it must be '$($required[$name])' (M2, M3, C1)")
+        }
     }
 }
+catch { $problems.Add("$($_.Exception.Message) (M2)") }
 
 # 3c: cargo config and workflow rustflags.
 $lowering = '(?<![\w-])(-A|-W|--allow|--warn|--force-warn|--cap-lints)'

@@ -19,7 +19,7 @@ publish = false
 
 [workspace.lints.rust]
 # M2: every crate denies unsafe code. Only winsys overrides this, with an
-# inner allow attribute in its lib.rs. scripts/check-unsafe-escapes.ps1 fails
+# inner allow attribute in its lib.rs. scripts/check-lint-policy.ps1 fails
 # if any other crate tries the same (C1, C18).
 unsafe_code = "deny"
 
