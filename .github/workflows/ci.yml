@@ -1,0 +1,43 @@
+# svapna CI (P1.0 M9, N4, C3, C8, C14, C23). Windows only. Every check lives
+# in scripts/ci.ps1; this workflow only prepares the toolchains and runs it
+# under Windows PowerShell 5.1. Actions are pinned by full commit SHA with the
+# release tag in a comment. Versions and sources: docs/versions.md.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: windows-2025-vs2026
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # pnpm version from "packageManager" in app/package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: app/package.json
+
+      # Newest Node LTS at its latest patch (C23).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+
+      # Installs the toolchain named in rust-toolchain.toml.
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --version 0.22.2 --locked
+
+      - name: Run CI checks
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1

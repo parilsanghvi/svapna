@@ -1,0 +1,23 @@
+[package]
+name = "svapna-app"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# The library and binary target names differ: on Windows a same-name pair
+# clashes on the PDB file (P1.0 in-scope item 1).
+[lib]
+name = "svapna_app_lib"
+
+[[bin]]
+name = "svapna-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.0", features = [] }
+
+[lints]
+workspace = true
