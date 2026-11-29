@@ -179,8 +179,8 @@ fn is_month(s: &str) -> bool {
             .all(|(i, c)| i == 4 || c.is_ascii_digit())
 }
 
-fn rows_of(file: &Path) -> Result<Vec<MeterRow>, StoreError> {
-    let parsed = jsonl::load(file)?;
+fn rows_of(checked: &jsonl::Checked, file: &Path) -> Result<Vec<MeterRow>, StoreError> {
+    let parsed = jsonl::load(checked, file)?;
     parsed
         .lines
         .into_iter()
@@ -204,7 +204,7 @@ impl Store {
     pub fn meter_rows(&self) -> Result<Vec<MeterRow>, StoreError> {
         let mut rows = Vec::new();
         for file in meter_files(self.root())? {
-            rows.extend(rows_of(&file)?);
+            rows.extend(rows_of(&self.checked, &file)?);
         }
         Ok(rows)
     }
@@ -212,7 +212,7 @@ impl Store {
     /// The provider's last meter row id, searching from the newest month.
     fn last_row_id(&self, provider: Provider) -> Result<Option<String>, StoreError> {
         for file in meter_files(self.root())?.iter().rev() {
-            if let Some(row) = rows_of(file)?
+            if let Some(row) = rows_of(&self.checked, file)?
                 .into_iter()
                 .rev()
                 .find(|r| r.provider == provider.as_str())

@@ -300,7 +300,7 @@ impl Store {
             });
         };
         let mut meta = decode_meta(&meta_file, id, &bytes)?;
-        let parsed = jsonl::load(&messages_file)?;
+        let parsed = jsonl::load(&self.checked, &messages_file)?;
         meta.last_seq = message_seqs(&messages_file, &parsed)?;
         Ok((meta, parsed))
     }
@@ -651,7 +651,7 @@ impl Store {
         if !chat_dir(self.root(), id).is_dir() {
             return Err(StoreError::ChatNotFound(id.clone()));
         }
-        let parsed = jsonl::load(&tasks_path(self.root(), id))?;
+        let parsed = jsonl::load(&self.checked, &tasks_path(self.root(), id))?;
         Ok(parsed.lines.into_iter().map(|l| l.record).collect())
     }
 
@@ -664,7 +664,7 @@ impl Store {
         let slot = self.chat_slot(id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
         self.ensure_loaded(&mut slot, id)?;
-        let parsed = jsonl::load(&log_path(self.root(), id))?;
+        let parsed = jsonl::load(&self.checked, &log_path(self.root(), id))?;
         Ok(parsed.lines.into_iter().map(|l| l.record).collect())
     }
 

@@ -133,15 +133,17 @@ pub(crate) fn parse(file: &Path, bytes: &[u8]) -> Result<Parsed, StoreError> {
 }
 
 /// Loads `file`. A missing file is empty. A torn last line is skipped with
-/// a diagnostics warning naming the file (R3).
-pub(crate) fn load(file: &Path) -> Result<Parsed, StoreError> {
+/// a diagnostics warning naming the file (R3). A load that fails on a bad
+/// record makes the store forget the file's checked length, so the next
+/// append checks it in full and fails the same way (S5).
+pub(crate) fn load(checked: &Checked, file: &Path) -> Result<Parsed, StoreError> {
     let Some(bytes) = fsx::read_file(file)? else {
         return Ok(Parsed {
             lines: Vec::new(),
             tail: Tail::Clean,
         });
     };
-    let parsed = parse(file, &bytes)?;
+    let parsed = parse(file, &bytes).inspect_err(|_| checked.forget(file))?;
     if matches!(parsed.tail, Tail::Torn { .. }) {
         tracing::warn!(file = %file.display(), "skipped a torn last line");
     }
