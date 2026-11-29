@@ -305,6 +305,10 @@ if (Select-Case 'static-self-test') {
         @('T-P1.0-77', 'pre-push without --passWithNoTests', '.githooks/pre-push', 'vitest run --passWithNoTests', 'vitest run'),
         @('T-P1.0-16', 'lint-staged added', 'app/package.json', '"prettier": "^3.10.1",', '"prettier": "^3.10.1",`n    "lint-staged": "^16.0.0",'),
         @('ESLint T-P1.0-53a jsx', 'ban rule removed', 'app/eslint.config.js', "selector: `"JSXIdentifier[name='dangerouslySetInnerHTML']`"", "selector: `"JSXIdentifier[name='notTheRealOne']`""),
+        @('T-P1.0-80', 'workflow_dispatch with inputs (C24.8)', '.github/workflows/ci.yml', '  workflow_dispatch:`n', '  workflow_dispatch:`n    inputs:`n      mode:`n        type: string`n'),
+        @('T-P1.0-28', 'the PR step also runs on workflow_dispatch (C24.8)', '.github/workflows/ci.yml', "if: github.event_name == 'pull_request'`n        shell: cmd", "if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'`n        shell: cmd"),
+        @('T-P1.0-28', 'advisories step on workflow_dispatch (C24.8)', '.github/workflows/ci.yml', "if: github.event_name == 'schedule' && steps.daily.outputs.skip == 'true'", "if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.daily.outputs.skip == 'true'"),
+        @('T-P1.0-83', 'a cache restore on workflow_dispatch (C24.8)', '.github/workflows/ci.yml', "- name: Restore the pnpm store`n        if: github.event_name == 'pull_request'", "- name: Restore the pnpm store`n        if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.daily.outputs.skip != 'true'"),
         @('T-P1.0-62', 'hook reads a skip variable', '.githooks/pre-push', "set -euo pipefail`n", "set -euo pipefail`n[ -n `"`${SKIP_CHECKS:-}`" ] && exit 0`n")
     )
     foreach ($m in $mutations) {
