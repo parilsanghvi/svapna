@@ -789,9 +789,7 @@ if (Select-Step $plan 'vite' 'vite build') { Invoke-Step 'vite build' { & pnpm -
 # (P1.3 K5, F2), so a second clippy pass lints them with every Rust change.
 if (Select-Step $plan 'fmt' 'cargo fmt --check') { Invoke-Step 'cargo fmt --check' { & cargo fmt --all --check } }
 if (Select-Step $plan 'rust' 'cargo clippy') { Invoke-Step 'cargo clippy' { & cargo clippy --workspace --all-targets --locked -- -D warnings } }
-if (Select-Step $plan 'rust' 'cargo clippy (svapna-provider, devtools)') {
-    Invoke-Step 'cargo clippy (svapna-provider, devtools)' { & cargo clippy -p svapna-provider --features devtools --all-targets --locked -- -D warnings }
-}
+if (Select-Step $plan 'rust' 'cargo clippy (svapna-provider, devtools)') { Invoke-Step 'cargo clippy (svapna-provider, devtools)' { & cargo clippy -p svapna-provider --features devtools --all-targets --locked -- -D warnings } }
 $runTests = Select-Step $plan 'rust' 'cargo test'
 if ($runTests) {
     $script:stepWhy = $plan['testWhy']
