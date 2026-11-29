@@ -3733,6 +3733,8 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "svapna-agent",
+ "svapna-daemon",
  "svapna-ipc",
  "svapna-protocol",
  "tauri",

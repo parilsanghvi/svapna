@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    The test agent's fast static checks for P1.0 and P1.1 (C14, C17). scripts/ci.ps1
+    The test agent's fast static checks for P1.0 to P1.6 (C14, C17). scripts/ci.ps1
     calls this once, after `pnpm install`; it can also be run on its own:
 
       powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/static.ps1
@@ -771,12 +771,8 @@ Test-Case 'T-P1.0-51' 'production and dev CSP (M13, C7)' {
     }
 }
 
-Test-Case 'T-P1.0-52' 'no capabilities, no plugins (M13, C7)' {
-    $conf = (Read-Text 'app/src-tauri/tauri.conf.json') | ConvertFrom-Json
-    $caps = $conf.app.security.PSObject.Properties['capabilities']
-    if ($null -ne $caps -and @($caps.Value).Count -gt 0) { "app.security.capabilities is not empty: $(@($caps.Value) | ConvertTo-Json -Compress -Depth 5)" }
-    $capFiles = @(& git ls-files 'app/src-tauri/capabilities') + @(Get-ChildItem -LiteralPath 'app/src-tauri' -Recurse -File -Include '*.json', '*.toml' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\capabilities\\' } | ForEach-Object { $_.FullName })
-    foreach ($f in ($capFiles | Sort-Object -Unique)) { "capability file present: $f" }
+# T-P1.0-52 was "no capabilities" for P1.0's empty window; from P1.6 the window holds exactly A2's commands (A4, checked in T-P1.6-96), so only the no-plugins half stays here.
+Test-Case 'T-P1.0-52' 'no Tauri plugins (M13, C7; capabilities per P1.6 A4 in T-P1.6-96)' {
     foreach ($d in (Get-RustDeps)) { if ($d.Name -like 'tauri-plugin-*') { "Rust plugin dependency: $($d.Name)" } }
     if ((Read-Text 'Cargo.lock') -match 'name = "(tauri-plugin-[^"]+)"') { "Cargo.lock has a plugin: $($Matches[1])" }
     foreach ($kind in @('dependencies', 'devDependencies')) { foreach ($d in (Get-NpmDeps $kind)) { if ($d.Name -like '@tauri-apps/plugin-*') { "npm plugin dependency: $($d.Name)" } } }
@@ -864,8 +860,9 @@ Test-Case 'T-P1.0-64' 'every dependency is recorded for the crate that uses it; 
             if (-not ($users.ContainsKey($name) -and $users[$name].Contains($pkg[0]))) { "docs/versions.md names $u as a user of $name, but it does not depend on it" }
         }
     }
-    $prodAllowed = @('react', 'react-dom', '@tauri-apps/api')
-    $devAllowed = @('@tauri-apps/cli', 'vite', '@vitejs/plugin-react', 'typescript', 'eslint', '@eslint/js', 'typescript-eslint', '@eslint-community/eslint-plugin-eslint-comments', 'prettier', 'vitest', '@types/react', '@types/react-dom')
+    # P1.6 adds the markdown renderer, GFM, the virtualiser (S4) and the test agent's component test tools (C16).
+    $prodAllowed = @('react', 'react-dom', '@tauri-apps/api', 'react-markdown', 'remark-gfm', '@tanstack/react-virtual')
+    $devAllowed = @('@tauri-apps/cli', 'vite', '@vitejs/plugin-react', 'typescript', 'eslint', '@eslint/js', 'typescript-eslint', '@eslint-community/eslint-plugin-eslint-comments', 'prettier', 'vitest', '@types/react', '@types/react-dom', '@testing-library/react', '@testing-library/dom', 'jsdom')
     foreach ($d in (Get-NpmDeps 'dependencies')) { if ($prodAllowed -notcontains $d.Name) { "npm dependency $($d.Name) is not on the scaffold allowlist" } }
     foreach ($d in (Get-NpmDeps 'devDependencies')) { if ($devAllowed -notcontains $d.Name) { "npm devDependency $($d.Name) is not on the allowlist" } }
     foreach ($k in @('optionalDependencies', 'peerDependencies')) { foreach ($d in (Get-NpmDeps $k)) { "npm $k $($d.Name)" } }
@@ -1175,6 +1172,105 @@ Test-Case 'T-P1.2-01 (static)' 'P1.2 tests never point a store or daemon at the 
         if ($t -match 'Store::open\s*\(\s*(svapna_ipc::home::)?default_home') { "${f}: opens a store on the default home" }
         if ($t -match 'set_var\s*\(\s*"SVAPNA_HOME"') { "${f}: sets SVAPNA_HOME on the test process" }
     }
+}
+
+$a2Commands = @('daemon_request', 'set_key', 'daemon_status', 'attach_events', 'ack_events', 'daemon_restart', 'quit_old_daemon', 'open_diagnostics_log', 'pick_folder', 'open_url')
+
+function Get-QuotedList([string]$Text, [string]$Pattern) {
+    $m = [regex]::Match($Text, $Pattern)
+    if (-not $m.Success) { return $null }
+    return @([regex]::Matches($m.Groups[1].Value, '"([a-z_]+)"') | ForEach-Object { $_.Groups[1].Value })
+}
+
+function Get-AppSources {
+    @(& git ls-files --cached --others --exclude-standard 'app/src' | Where-Object { $_ -match '\.(ts|tsx)$' -and $_ -notmatch '^app/src/(generated|tests)/' })
+}
+
+Test-Case 'T-P1.6-96' 'the window is granted exactly the relay commands; CSP as P1.0 C7 (A2, A4, C3, C26)' {
+    $want = ($a2Commands | Sort-Object) -join ','
+    $conf = (Read-Text 'app/src-tauri/tauri.conf.json') | ConvertFrom-Json
+    $caps = @($conf.app.security.capabilities)
+    if (($caps -join ',') -ne 'main') { "app.security.capabilities is '$($caps -join ', ')', expected only main" }
+    $capFiles = @(& git ls-files --cached --others --exclude-standard 'app/src-tauri/capabilities')
+    if (($capFiles -join ',') -ne 'app/src-tauri/capabilities/main.json') { "capability files: $($capFiles -join ', ')" }
+    $main = (Read-Text 'app/src-tauri/capabilities/main.json') | ConvertFrom-Json
+    if ((@($main.windows) -join ',') -ne 'main') { "main.json windows: $(@($main.windows) -join ', ')" }
+    $perms = @($main.permissions | ForEach-Object { "$_" })
+    foreach ($p in $perms) { if ($p -match ':') { "main.json grants a core or plugin permission: $p" } }
+    $granted = @($perms | ForEach-Object { if ($_ -match '^allow-([a-z-]+)$') { $Matches[1].Replace('-', '_') } else { "not-a-command:$_" } } | Sort-Object)
+    if (($granted -join ',') -ne $want) { "main.json grants '$($granted -join ', ')', expected '$want'" }
+    $declared = Get-QuotedList (Read-Text 'app/src-tauri/build.rs') '(?s)const COMMANDS: &\[&str\] = &\[(.*?)\];'
+    if ($null -eq $declared -or (($declared | Sort-Object) -join ',') -ne $want) { "build.rs COMMANDS is '$($declared -join ', ')', expected '$want'" }
+    $lib = Read-Text 'app/src-tauri/src/lib.rs'
+    $libCmds = Get-QuotedList $lib '(?s)pub const COMMANDS: \[&str; \d+\] = \[(.*?)\];'
+    if ($null -eq $libCmds -or (($libCmds | Sort-Object) -join ',') -ne $want) { "lib.rs COMMANDS is '$($libCmds -join ', ')'" }
+    $handler = [regex]::Match($lib, '(?s)generate_handler!\[(.*?)\]\)').Groups[1].Value
+    $handler = $handler -replace '#\[cfg\(feature = "test-seam"\)\]\s*test_drop_connection,?', ''
+    $handled = @([regex]::Matches($handler, '([a-z_]+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+    if (($handled -join ',') -ne $want) { "generate_handler! registers '$($handled -join ', ')' outside the test-seam feature" }
+    if ($lib -notmatch '#\[cfg\(feature = "test-seam"\)\]\s*app\.add_capability') { 'the test-seam capability is not added only under the test-seam feature' }
+    $seam = (Read-Text 'app/src-tauri/test-seam-capability.json') | ConvertFrom-Json
+    if ((@($seam.permissions) -join ',') -ne 'allow-test-drop-connection') { "test-seam capability grants $(@($seam.permissions) -join ', ')" }
+    $csp = $conf.app.security.csp
+    $expect = [ordered]@{ 'default-src' = "'self'"; 'script-src' = "'self'"; 'object-src' = "'none'"; 'base-uri' = "'none'"; 'frame-ancestors' = "'none'"; 'form-action' = "'none'"; 'connect-src' = 'http://ipc.localhost http://tauri.localhost' }
+    foreach ($k in $expect.Keys) {
+        $v = $csp.PSObject.Properties[$k]
+        $got = if ($null -ne $v) { "$($v.Value)" } else { '' }
+        if ($got -ne $expect[$k]) { "production CSP $k is '$got', expected '$($expect[$k])'" }
+    }
+}
+
+Test-Case 'T-P1.6-172' 'no raw HTML paths in the frontend; markdown with raw HTML off and GFM on (N1, S4)' {
+    foreach ($f in (Get-AppSources)) {
+        $t = Read-Text $f
+        foreach ($bad in @('dangerouslySetInnerHTML', '.innerHTML', '.outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'new Function(', 'rehype-raw', 'allowDangerousHtml', 'skipHtml={false}')) {
+            if ($t.Contains($bad)) { "${f}: uses $bad" }
+        }
+        if ($t -match 'set(Timeout|Interval)\(\s*["''`]') { "${f}: string setTimeout or setInterval" }
+    }
+    $md = Read-Text 'app/src/ui/Markdown.tsx'
+    if ($md -notmatch '\bskipHtml\b') { 'Markdown.tsx does not set skipHtml (raw HTML off)' }
+    if ($md -notmatch 'remarkGfm') { 'Markdown.tsx does not use remark-gfm' }
+    if ((Read-Text 'app/index.html') -match '<script[^>]+src\s*=\s*["'']https?:') { 'index.html loads a remote script' }
+    foreach ($d in (Get-NpmDeps 'dependencies')) { if ($d.Name -in @('rehype-raw', 'rehype-react')) { "raw HTML renderer dependency: $($d.Name)" } }
+}
+
+Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs (N2, A2, A7)' {
+    foreach ($f in (Get-AppSources)) {
+        $t = Read-Text $f
+        foreach ($m in [regex]::Matches($t, 'invoke(<[^>]*>)?\(\s*"([^"]+)"')) {
+            if ($a2Commands -notcontains $m.Groups[2].Value) { "${f}: invokes $($m.Groups[2].Value)" }
+        }
+        if ($t -match '@tauri-apps/plugin-') { "${f}: imports a Tauri plugin" }
+        if ($t -match '@tauri-apps/api/(event|window|webview|path|app|menu|tray)') { "${f}: imports a Tauri API beyond core invoke and Channel" }
+        if ($t -match '"chat\.get"') { "${f}: names chat.get (A7)" }
+        if ($t -match '"daemon\.shutdown"|"provider\.setKey"') { "${f}: names a method outside the allow-list" }
+    }
+    $want = (@('chat.cancel', 'chat.create', 'chat.list', 'chat.queue', 'chat.resume', 'chat.send', 'chat.subscribe', 'chat.toolResult', 'chat.unqueue', 'chat.unsubscribe', 'project.answer', 'project.resolve', 'provider.hasKey') | Sort-Object) -join ','
+    $types = Read-Text 'app/src/relay/types.ts'
+    $allowed = @([regex]::Matches([regex]::Match($types, '(?s)ALLOWED_METHODS = \[(.*?)\]').Groups[1].Value, '"([a-zA-Z.]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+    if (($allowed -join ',') -ne $want) { "types.ts ALLOWED_METHODS is '$($allowed -join ', ')'" }
+    $rust = Read-Text 'app/src-tauri/src/relay.rs'
+    $rustList = [regex]::Match($rust, '(?s)pub const ALLOWED_METHODS: \[&str; (\d+)\] = \[(.*?)\];')
+    if (-not $rustList.Success -or $rustList.Groups[1].Value -ne '13') { 'relay.rs ALLOWED_METHODS is not a 13-method list' }
+    elseif ($rustList.Groups[2].Value -match 'SHUTDOWN|SET_KEY|CHAT_GET|HELLO') { 'relay.rs ALLOWED_METHODS holds a forbidden method' }
+}
+
+Test-Case 'T-P1.6-55' 'each P1.6 addition has its own tests in its own crate (A14)' {
+    $where = [ordered]@{
+        'I1' = 'crates/ipc/tests'; 'I2' = 'crates/ipc/tests'; 'I3' = 'crates/ipc/tests'
+        'I4' = 'crates/daemon/tests/p1_6'; 'I5' = 'crates/daemon/tests/p1_6'; 'I6' = 'crates/daemon/tests/p1_6'; 'I7' = 'crates/daemon/tests/p1_6'; 'I8' = 'crates/daemon/tests/p1_6'
+        'I9' = 'crates/protocol/tests'
+        'Q1' = 'crates/daemon/tests/p1_6'; 'Q2' = 'crates/daemon/tests/p1_6'; 'Q3' = 'crates/daemon/tests/p1_6'; 'Q4' = 'crates/daemon/tests/p1_6'; 'Q5' = 'crates/daemon/tests/p1_6'; 'Q6' = 'crates/daemon/tests/p1_6'; 'Q7' = 'crates/daemon/tests/p1_6'; 'Q8' = 'crates/daemon/tests/p1_6'
+        'Q9' = 'app/src/tests'
+    }
+    foreach ($rule in $where.Keys) {
+        $files = @(& git ls-files --cached --others --exclude-standard $where[$rule] | Where-Object { $_ -match '\.(rs|ts|tsx)$' })
+        $hit = $false
+        foreach ($f in $files) { if ((Read-Text $f) -match "\b$rule\b") { $hit = $true; break } }
+        if (-not $hit) { "$rule has no test in $($where[$rule])" }
+    }
+    if ((Read-Text 'docs/specs/p1.6-app.md') -notmatch 'Q10 Live check') { 'Q10 (the live check) is no longer in the spec' }
 }
 
 Write-Host ''

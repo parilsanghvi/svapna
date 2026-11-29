@@ -308,7 +308,8 @@ fn t76_golden_fixtures() {
 /// up by one, from 1 (P1.5 T4, A6).
 #[test]
 fn t_p15_62_protocol_version_and_methods() {
-    assert_eq!(PROTOCOL_VERSION, 2);
+    // P1.6 I9 raised it again, to 3.
+    assert_eq!(PROTOCOL_VERSION, 3);
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("fixtures");

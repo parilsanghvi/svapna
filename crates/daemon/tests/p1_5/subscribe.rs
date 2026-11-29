@@ -436,7 +436,8 @@ async fn t72_slow_client_events() {
     let marks = d.daemon.outbox_high_water();
     for (conn, events, bytes) in &marks {
         assert!(
-            *events <= 1_001,
+            // P1.6 A3: latest-only notifications sit past the bound, one per key (usage, two chats × state and queue).
+            *events <= 1_001 + 5,
             "W12: connection {conn} queued {events} events"
         );
         assert!(

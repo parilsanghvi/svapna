@@ -12,6 +12,8 @@ Every toolchain, direct dependency and CI action that svapna pins, with where th
 | pnpm | 12.23.0 | `app/package.json` `packageManager` | https://registry.npmjs.org/pnpm `dist-tags.latest` | 2026-11-28 | |
 | cargo-deny | 0.22.2 | `.github/workflows/ci.yml` (`CARGO_DENY_VERSION`); the release binary `cargo-deny-0.22.2-x86_64-pc-windows-msvc.tar.gz`, SHA-256 `da696b3647f5a661d599807cadb13ed120e56fb421ee3ef113082c274194572c` in `scripts/tool-checksums.txt` (C24.4) | https://crates.io/api/v1/crates/cargo-deny `max_stable_version` (2026-11-28); https://api.github.com/repos/EmbarkStudios/cargo-deny/releases/latest (tag 0.22.2, commit a3bae08d718f3ae263ebaccc58672c1694101819); the checksum from the release asset's `digest` field, matching the release's own `.sha256` asset | 2026-11-29 | |
 | GitHub runner image | windows-2025-vs2026 | `.github/workflows/ci.yml` `runs-on` | https://github.com/actions/runner-images README (newest named Windows x64 image) | 2026-11-28 | |
+| tauri-driver | 2.1.0 | test-only, on demand: `cargo install tauri-driver --version 2.1.0 --locked --root E:\svapna-work\tools\tauri-driver-2.1.0` for `scripts/tests/p1.6-e2e.ps1` (P1.0 C16, Paril approved); licence Apache-2.0 OR MIT; never in the workspace or CI | https://crates.io/api/v1/crates/tauri-driver (2.1.0 published 2026-09-26) | 2026-11-29 | 2.2.0 (published 2026-11-28 13:33 UTC) was under two days old; 2.1.0 is the newest at least a few days old |
+| msedgedriver | 158.0.4370.45 | test-only, on demand: `E:\svapna-work\tools\msedgedriver-158.0.4370.45\` for `scripts/tests/p1.6-e2e.ps1` (P1.0 C20); signed by Microsoft Corporation; never committed | matches installed WebView2 (158.0.4370.45 from the EdgeUpdate client key); https://msedgedriver.microsoft.com/158.0.4370.45/edgedriver_win64.zip | 2026-11-29 | Exempt from the latest-version rule (C20) |
 
 ## Rust crates
 
@@ -69,6 +71,9 @@ Source for each: `https://registry.npmjs.org/<package>`, `dist-tags.latest`, wit
 | typescript-eslint | 8.74.0 | dev | 2026-11-28 | |
 | @eslint-community/eslint-plugin-eslint-comments | 4.8.1 | dev | 2026-11-28 | |
 | prettier | 3.10.1 | dev | 2026-11-28 | |
+| @testing-library/react | 16.3.3 | dev (test agent's P1.6 component tests, P1.0 C16); licence MIT; published 2026-08-27; peers React 18 or 19 and @testing-library/dom ^10 | 2026-11-29 | |
+| @testing-library/dom | 10.4.2 | dev (peer of @testing-library/react, P1.0 C16); licence MIT; published 2026-09-13 | 2026-11-29 | |
+| jsdom | 31.0.1 | dev (Vitest's DOM for the P1.6 component tests, P1.0 C16); licence MIT; published 2026-11-13 | 2026-11-29 | Latest. Its `engines.node` is `^22.22.2 \|\| ^24.15.0 \|\| >=26.0.0` (so is 30.x), narrower than the app's `>=24.11.1` floor: fine on CI's and this PC's Node 26.13.1, but a Node 24.11 to 24.14 machine would need jsdom 29.x |
 
 ## CI actions (`.github/workflows/ci.yml`)
 
