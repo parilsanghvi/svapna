@@ -768,6 +768,36 @@ Test-Case 'T-P1.1-51 (static)' 'generated TypeScript types exist for every P1.1 
     if ((Test-Path -LiteralPath $seqFile) -and (Read-Text $seqFile) -notmatch '\bseq:\s*number') { 'ChatEventParams.seq is not a TypeScript number' }
 }
 
+# --- P1.2 static checks (docs/specs/p1.2-storage-tests.md) -----------------
+
+Test-Case 'T-P1.2-100' 'no database engine in the dependency graph (N4)' {
+    $engines = @('rusqlite', 'libsqlite3-sys', 'sqlx', 'diesel', 'sea-orm', 'sled', 'redb', 'rocksdb', 'librocksdb-sys', 'lmdb', 'lmdb-rkv', 'heed', 'duckdb', 'surrealdb', 'fjall', 'native_db', 'polodb')
+    $lock = Read-Text 'Cargo.lock'
+    foreach ($e in $engines) {
+        if ($lock -match ('(?m)^name = "' + [regex]::Escape($e) + '"\r?$')) { "Cargo.lock has the database crate $e" }
+    }
+}
+
+Test-Case 'T-P1.2-86 (static)' 'generated TypeScript types exist for every P1.2 wire type (S1, S28, S37, S43)' {
+    $need = @('ProjectResolveParams', 'ProjectResolveResult', 'ProjectAskParams', 'ProjectCandidate', 'ProjectAnswerParams', 'ProjectAnswerResult', 'ProjectWarningParams', 'ProjectWarningReason', 'FolderGitState', 'ConfigWarningParams', 'InvalidParamsData', 'InvalidParamsReason', 'StoreDamagedData', 'StoreDamagedReason')
+    foreach ($n in $need) {
+        if (-not (Test-Path -LiteralPath "app/src/generated/$n.ts")) { "app/src/generated/$n.ts is missing" }
+    }
+    $d = 'app/src/generated/StoreDamagedData.ts'
+    if ((Test-Path -LiteralPath $d) -and (Read-Text $d) -notmatch '\breason\b') { 'StoreDamagedData has no reason field (S43)' }
+    $c = 'app/src/generated/ConfigWarningParams.ts'
+    if ((Test-Path -LiteralPath $c) -and (Read-Text $c) -notmatch '\bunreadable\b') { 'ConfigWarningParams has no unreadable field (S43)' }
+}
+
+Test-Case 'T-P1.2-01 (static)' 'P1.2 tests never point a store or daemon at the real svapna home' {
+    foreach ($f in (Get-RustFiles 'crates/store/tests/') + (Get-RustFiles 'crates/daemon/tests/p1_2/')) {
+        $t = Read-Text $f
+        if ($t -match 'current_home\s*\(') { "${f}: resolves the current home (could be the real one)" }
+        if ($t -match 'Store::open\s*\(\s*(svapna_ipc::home::)?default_home') { "${f}: opens a store on the default home" }
+        if ($t -match 'set_var\s*\(\s*"SVAPNA_HOME"') { "${f}: sets SVAPNA_HOME on the test process" }
+    }
+}
+
 Write-Host ''
 if ($script:failures.Count -gt 0) {
     Write-Host "static.ps1: $($script:failures.Count) failed, $($script:passed) passed:"
