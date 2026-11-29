@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-quit-old-daemon"
+description = "Enables the quit_old_daemon command without any pre-configured scope."
+commands.allow = ["quit_old_daemon"]
+
+[[permission]]
+identifier = "deny-quit-old-daemon"
+description = "Denies the quit_old_daemon command without any pre-configured scope."
+commands.deny = ["quit_old_daemon"]

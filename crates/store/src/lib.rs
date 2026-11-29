@@ -26,12 +26,13 @@ mod ids;
 mod jsonl;
 pub mod layout;
 mod project;
+mod queue;
 mod store;
 mod usage;
 
 pub use chat::{
-    ChatMeta, ChatState, DELETED_TASKS_RETENTION, LoadedChat, USER_MESSAGE_TYPE, UserMessageError,
-    user_message_from_wire,
+    ChatMeta, ChatState, DELETED_TASKS_RETENTION, LoadedChat, QUEUE_ID_FIELD, USER_MESSAGE_TYPE,
+    UserMessageError, user_message_from_wire,
 };
 pub use clock::{Clock, SystemClock, rfc3339_utc};
 pub use config::{
@@ -49,5 +50,6 @@ pub use project::{
     AnswerError, Ask, Candidate, GitStatus, NEW_PROJECT_CHOICE, Project, ProjectResolver,
     Resolution, ResolveError, canonical_path,
 };
+pub use queue::{ChatQueue, QueueEntry};
 pub use store::{STALE_TEMP_AGE, Store};
-pub use usage::{MeterRow, ModelCall, RoleTotals, UsageTotals};
+pub use usage::{MeterRow, ModelCall, RoleTotals, UsageListener, UsageTotals};

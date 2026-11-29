@@ -16,8 +16,29 @@ path = "src/main.rs"
 [build-dependencies]
 tauri-build = { version = "2.8.0", features = [] }
 
+[features]
+# P1.6 C26: a test build for end-to-end runs (a recording opener and a connection-drop command). Never in a shipped build.
+test-seam = []
+
 [dependencies]
+# Opens http(s) links and the diagnostics log with the system's default handler (P1.6 A5, A2).
+open = "5.4.5"
+# The native folder picker and confirmations, run in Rust (P1.6 A2, A6).
+rfd = { version = "0.18.0", default-features = false }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+svapna-ipc = { path = "../../crates/ipc" }
+svapna-protocol = { path = "../../crates/protocol" }
 tauri = { version = "2.13.0", features = [] }
+tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
+
+[dev-dependencies]
+# The relay tests (P1.6 C26) run an in-process daemon through the test-only constructor.
+svapna-agent = { path = "../../crates/agent" }
+svapna-daemon = { path = "../../crates/daemon", features = ["test-support"] }
+tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
 [lints]
 workspace = true

@@ -1,0 +1,176 @@
+// The chat's rows, virtualised with finished rows memoised, sticking to the bottom while the reader is there (P1.6 S4, A10).
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type Row, isWorking } from "../model/chat";
+import { retryCopy, retryDoneCopy } from "../model/copy";
+import { type AppStore, useAppState } from "../model/store";
+import { MarkdownText } from "./Markdown";
+
+function Countdown({ row }: { row: Extract<Row, { kind: "retry" }> }) {
+  const remaining = () =>
+    Math.max(
+      0,
+      Math.ceil(row.waitSeconds - (performance.now() - row.arrivedAt) / 1000),
+    );
+  const [left, setLeft] = useState(remaining);
+  useEffect(() => {
+    if (left <= 0) {
+      return undefined;
+    }
+    const timer = window.setInterval(() => {
+      setLeft(remaining());
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  });
+  return <div className="row quiet">{retryCopy(row.reason, left)}</div>;
+}
+
+function ToolLine({
+  row,
+  chatId,
+  store,
+}: {
+  row: Extract<Row, { kind: "tool" }>;
+  chatId: string;
+  store: AppStore;
+}) {
+  const [open, setOpen] = useState(false);
+  const key =
+    row.resultSeq === null ? null : `${chatId}:${String(row.resultSeq)}`;
+  const result = useAppState(store, (s) =>
+    key === null ? undefined : s.toolResults[key],
+  );
+  const toggle = () => {
+    setOpen(!open);
+    if (!open && row.resultSeq !== null) {
+      void store.fetchToolResult(chatId, row.resultSeq);
+    }
+  };
+  const label = row.display ?? `${row.name}…`;
+  return (
+    <div className={`row tool ${row.outcome ?? "pending"}`}>
+      <button
+        type="button"
+        className="tool-line"
+        onClick={toggle}
+        aria-expanded={open}
+      >
+        <span className="caret">{open ? "▾" : "▸"}</span> {label}
+      </button>
+      {open && (
+        <div className="tool-detail">
+          <pre>{JSON.stringify(row.args, null, 2)}</pre>
+          {row.resultSeq !== null && <pre>{result ?? "Loading…"}</pre>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const RowView = memo(function RowView({
+  row,
+  live,
+  chatId,
+  store,
+}: {
+  row: Row;
+  live: boolean;
+  chatId: string;
+  store: AppStore;
+}) {
+  switch (row.kind) {
+    case "user":
+      return (
+        <div className="row user">
+          <div className="bubble">{row.spans.map((s) => s.text).join("")}</div>
+        </div>
+      );
+    case "text":
+      return (
+        <div className="row model">
+          <MarkdownText text={row.text} onLink={store.openUrl} />
+        </div>
+      );
+    case "tool":
+      return <ToolLine row={row} chatId={chatId} store={store} />;
+    case "retry":
+      return live ? (
+        <Countdown row={row} />
+      ) : (
+        <div className="row quiet">{retryDoneCopy(row.reason)}</div>
+      );
+    case "note":
+      return <div className="row quiet">{row.text}</div>;
+    case "stop":
+      return <div className="row stop">{row.message}</div>;
+  }
+});
+
+export function ChatRows({
+  store,
+  chatId,
+}: {
+  store: AppStore;
+  chatId: string;
+}) {
+  const view = useAppState(store, (s) => s.views[chatId]);
+  const state = useAppState(
+    store,
+    (s) => s.sidebar[chatId]?.info.state ?? null,
+  );
+  const parent = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  const rows = view?.rows ?? [];
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => parent.current,
+    estimateSize: () => 44,
+    overscan: 8,
+    getItemKey: (i) => rows[i]?.id ?? i,
+  });
+  const total = virtualizer.getTotalSize();
+  const working = view !== undefined && isWorking(view, state === "running");
+  useLayoutEffect(() => {
+    const el = parent.current;
+    if (el !== null && atBottom.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [rows, total, working]);
+  const lastSeq = view?.lastSeq ?? 0;
+  return (
+    <div
+      ref={parent}
+      className="rows"
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        atBottom.current =
+          el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+      }}
+    >
+      <div className="rows-inner" style={{ height: total }}>
+        {virtualizer.getVirtualItems().map((item) => {
+          const row = rows[item.index];
+          if (row === undefined) {
+            return null;
+          }
+          const live =
+            row.kind === "retry" && row.seq === lastSeq && state === "running";
+          return (
+            <div
+              key={item.key}
+              data-index={item.index}
+              ref={virtualizer.measureElement}
+              className="row-slot"
+              style={{ transform: `translateY(${String(item.start)}px)` }}
+            >
+              <RowView row={row} live={live} chatId={chatId} store={store} />
+            </div>
+          );
+        })}
+      </div>
+      {working && <div className="row quiet working">Working…</div>}
+    </div>
+  );
+}

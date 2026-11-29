@@ -303,6 +303,132 @@ pub enum SubscriptionEndedReason {
     /// The connection's outbound queue overflowed; subscribe again with the
     /// last seq received.
     SlowClient,
+    /// Synthetic, from the client library: its own notification queue overflowed (P1.6 I2).
+    SlowConsumer,
+}
+
+/// Why a task resumed (P1.6 I8); absent on a resume after a restart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ResumeCause {
+    /// A resume after a daemon restart (P1.5 R3).
+    Restart,
+    /// A `chat.resume` after a provider-error stop (P1.6 I8).
+    ProviderError,
+}
+
+/// A message held in a chat's queue (P1.6 Q2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct QueuedMessage {
+    /// The entry's id.
+    pub queue_id: String,
+    /// The spans exactly as composed.
+    pub spans: Vec<UserMessageSpan>,
+}
+
+/// Params of `chat.queue` (P1.6 Q1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatQueueParams {
+    /// The chat.
+    pub chat_id: String,
+    /// The message, validated like `chat.send`'s.
+    pub spans: Vec<UserMessageSpan>,
+}
+
+/// Result of `chat.queue` (P1.6 Q1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatQueueResult {
+    /// The entry's id, also stamped on its user message record.
+    pub queue_id: String,
+    /// True when it was delivered at once, as `chat.send` would.
+    pub delivered: bool,
+}
+
+/// Params of `chat.unqueue` (P1.6 Q1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatUnqueueParams {
+    /// The chat.
+    pub chat_id: String,
+    /// The pending or returned entry to remove.
+    pub queue_id: String,
+}
+
+/// Result of `chat.unqueue` (P1.6 Q1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatUnqueueResult {
+    /// The removed entry's spans.
+    pub spans: Vec<UserMessageSpan>,
+}
+
+/// Params of the `chat.queueChanged` notification (P1.6 Q4, Q2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatQueueChangedParams {
+    /// The chat.
+    pub chat_id: String,
+    /// Waiting for the next tool-call boundary, in order.
+    pub pending: Vec<QueuedMessage>,
+    /// Returned by a stop, for a client to take back with `chat.unqueue`.
+    pub returned: Vec<QueuedMessage>,
+    /// A one-time notice, in the first change after the queue file was set aside (P1.6 C15).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<QueueNotice>,
+}
+
+/// A notice carried once by `chat.queueChanged` (P1.6 C15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum QueueNotice {
+    /// The chat's queue file was damaged or newer and was set aside.
+    QueueUnreadable,
+}
+
+/// Params of the `chat.stateChanged` notification (P1.6 I7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatStateChangedParams {
+    /// The chat.
+    pub chat_id: String,
+    /// Its new state.
+    pub state: ChatState,
+    /// The chat's highest stored seq when the change was stored.
+    #[ts(type = "number")]
+    pub last_seq: u64,
+}
+
+/// Params of `chat.toolResult` (P1.6 I5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatToolResultParams {
+    /// The chat.
+    pub chat_id: String,
+    /// The seq of a `toolResult` event.
+    #[ts(type = "number")]
+    pub seq: u64,
+}
+
+/// Result of `chat.toolResult` (P1.6 I5).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatToolResultResult {
+    /// The result exactly as given to the model.
+    pub model_copy: Value,
 }
 
 /// Params of the `chat.subscriptionEnded` notification (P1.5 P5).
@@ -433,6 +559,9 @@ pub enum ChatEvent {
     Resumed {
         /// The task resumed.
         task_id: String,
+        /// Why it resumed; absent for a restart (P1.6 I8).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<ResumeCause>,
     },
     /// A note from svapna to the model, not from the user (P1.5 W4: the
     /// resume note).

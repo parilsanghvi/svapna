@@ -19,6 +19,7 @@ mod conn;
 pub mod log;
 mod outbox;
 mod token;
+mod usage;
 
 #[cfg(feature = "test-support")]
 pub mod test_support;
@@ -327,6 +328,7 @@ fn make_shared(
         config,
         chats: Arc::new(chats::ChatHub::default()),
         outboxes: std::sync::Mutex::new(std::collections::HashMap::new()),
+        drop_all: watch::channel(0).0,
     });
     (listener, shared)
 }
@@ -346,6 +348,19 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
     })
     .await
     .unwrap_or_default();
+    // P1.6 I4: every recorded model call kicks the usage push.
+    let kick = Arc::new(tokio::sync::Notify::new());
+    let listener_kick = Arc::clone(&kick);
+    shared
+        .store
+        .set_usage_listener(Arc::new(move || listener_kick.notify_one()));
+    tokio::spawn(usage::push_loop(
+        Arc::clone(&shared.store),
+        Arc::clone(&shared.services.clock),
+        Arc::clone(&shared.chats),
+        kick,
+        shared.shutdown.subscribe(),
+    ));
     tokio::spawn(chats::start_resumes(Arc::clone(&shared), resumes));
     let mut connections = JoinSet::new();
     let mut next_conn: u64 = 1;

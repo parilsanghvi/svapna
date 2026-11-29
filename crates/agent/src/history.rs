@@ -48,6 +48,9 @@ pub struct ChatHistory {
 /// W4).
 pub const RESUME_NOTE: &str = "[svapna harness note, not from the user] The previous answer was cut off by a restart. Continue from where it stopped.";
 
+/// The harness note a widened `chat.resume` stores after a provider-error stop (P1.6 I8).
+pub const PROVIDER_ERROR_NOTE: &str = "[svapna harness note, not from the user] The previous request stopped on a provider error. Continue the task from where it stopped.";
+
 /// How every harness note begins (H1).
 pub const HARNESS_NOTE_PREFIX: &str = "[svapna harness note, not from the user]";
 

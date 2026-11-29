@@ -584,7 +584,8 @@ async fn t82_resume_refused() {
     let _ = d.send(&mut c, &running, "hold").await;
     wait_record(&d, &running, "messageStarted", Duration::from_secs(5)).await;
     let requests = d.tt.requests().len();
-    for chat in [&fresh, &ra.chat, &rs.chat, &rq.chat, &running, &queued.chat] {
+    // P1.6 I8: a quota stop (rq) is now resumable, so it left this list (T-P1.6-85 covers it).
+    for chat in [&fresh, &ra.chat, &rs.chat, &running, &queued.chat] {
         let before = d.messages(chat);
         let res = c.call("chat.resume", json!({ "chatId": chat })).await;
         assert_eq!(reason(&res), Some("notResumable"), "{chat}: {res}");

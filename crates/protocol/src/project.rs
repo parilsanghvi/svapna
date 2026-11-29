@@ -160,6 +160,10 @@ pub enum InvalidParamsReason {
     NotResumable,
     /// `chat.send` after a `replace` shutdown was accepted (P1.5 T2).
     ShuttingDown,
+    /// `chat.unqueue`: no pending or returned entry has that id (P1.6 Q1).
+    NotQueued,
+    /// `chat.toolResult`: the seq is not a `toolResult` event (P1.6 I5).
+    NotToolResult,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).

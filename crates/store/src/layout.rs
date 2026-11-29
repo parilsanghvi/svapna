@@ -49,6 +49,12 @@ pub fn deleted_path(root: &Path, chat: &ChatId) -> PathBuf {
     chat_dir(root, chat).join(DELETED_FILE)
 }
 
+/// `chats\<chatId>\queue.json`: messages queued mid-answer (P1.6 Q2).
+#[must_use]
+pub fn queue_path(root: &Path, chat: &ChatId) -> PathBuf {
+    chat_dir(root, chat).join(QUEUE_FILE)
+}
+
 /// `usage\`.
 #[must_use]
 pub fn usage_dir(root: &Path) -> PathBuf {
@@ -103,3 +109,4 @@ pub(crate) const LOG_FILE: &str = "log.jsonl";
 pub(crate) const META_FILE: &str = "meta.json";
 pub(crate) const FOLDERS_FILE: &str = "folders.json";
 pub(crate) const DELETED_FILE: &str = "deleted.json";
+pub(crate) const QUEUE_FILE: &str = "queue.json";

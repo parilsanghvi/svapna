@@ -1,0 +1,1390 @@
+//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177). Nothing touches the real home, the Credential Manager or the network.
+
+#![expect(
+    clippy::format_collect,
+    clippy::format_push_string,
+    clippy::many_single_char_names,
+    clippy::too_many_lines,
+    reason = "test cases favour short local names, plain formatting and one case per function"
+)]
+
+#[expect(
+    dead_code,
+    reason = "the fixture module is shared with the agent's P1.4 tests"
+)]
+#[path = "../../../crates/agent/tests/p1_4/fixture.rs"]
+mod fixture;
+#[expect(dead_code, reason = "the relay tests use part of the harness")]
+#[path = "../../../crates/daemon/tests/p1_4/support.rs"]
+mod support;
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use svapna_app_lib::relay::{
+    BoxFuture, Clock, Connector, Dialogs, EventSink, Opener, QuitOutcome, Relay, RelayParts,
+};
+use svapna_daemon_lib::provider::{KeyStore as _, MemoryKeyStore, TokioClock};
+use svapna_daemon_lib::test_support::{TestDaemon, TestParts};
+use svapna_ipc::{ClientConfig, ConnectError, Connection};
+use svapna_protocol::{BuildVersion, HelloResult, Secret};
+use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::net::windows::named_pipe::ServerOptions;
+use tokio::sync::watch;
+
+use support::{D, F0, NoJitter, Root, Step, canary_key, gate, say};
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn app_version() -> BuildVersion {
+    BuildVersion {
+        semver: env!("CARGO_PKG_VERSION").to_owned(),
+        build_id: env!("SVAPNA_BUILD_ID").to_owned(),
+    }
+}
+
+/// The connector: real ipc calls for the temp home, every call recorded; scripted errors first when given.
+struct TestConnector {
+    home: PathBuf,
+    calls: Mutex<Vec<&'static str>>,
+    start_errors: Mutex<VecDeque<ConnectError>>,
+    existing_errors: Mutex<VecDeque<ConnectError>>,
+}
+
+impl TestConnector {
+    fn new(home: &Path) -> Arc<Self> {
+        Arc::new(Self {
+            home: home.to_path_buf(),
+            calls: Mutex::new(Vec::new()),
+            start_errors: Mutex::new(VecDeque::new()),
+            existing_errors: Mutex::new(VecDeque::new()),
+        })
+    }
+
+    fn config(&self) -> ClientConfig {
+        let mut c = ClientConfig::new(app_version());
+        c.home = Some(self.home.clone());
+        c
+    }
+
+    fn calls(&self) -> Vec<&'static str> {
+        lock(&self.calls).clone()
+    }
+}
+
+impl Connector for TestConnector {
+    fn connect_or_start(&self) -> BoxFuture<'_, Result<Connection, ConnectError>> {
+        lock(&self.calls).push("start");
+        let scripted = lock(&self.start_errors).pop_front();
+        let config = self.config();
+        Box::pin(async move {
+            if let Some(e) = scripted {
+                return Err(e);
+            }
+            svapna_ipc::connect_or_start(config).await
+        })
+    }
+
+    fn connect_existing(&self) -> BoxFuture<'_, Result<Connection, ConnectError>> {
+        lock(&self.calls).push("existing");
+        let scripted = lock(&self.existing_errors).pop_front();
+        let config = self.config();
+        Box::pin(async move {
+            if let Some(e) = scripted {
+                return Err(e);
+            }
+            svapna_ipc::connect_existing(config).await
+        })
+    }
+
+    fn quit_mismatched(&self) -> BoxFuture<'_, Result<HelloResult, ConnectError>> {
+        lock(&self.calls).push("quit");
+        let config = self.config();
+        Box::pin(svapna_ipc::quit_mismatched(config))
+    }
+}
+
+/// A clock that moves only when the test advances it.
+#[derive(Clone)]
+struct TestClock(Arc<watch::Sender<Duration>>);
+
+impl TestClock {
+    fn new() -> Self {
+        Self(Arc::new(watch::channel(Duration::ZERO).0))
+    }
+
+    fn advance(&self, by: Duration) {
+        self.0.send_modify(|t| *t += by);
+    }
+}
+
+impl Clock for TestClock {
+    fn now(&self) -> Duration {
+        *self.0.borrow()
+    }
+
+    fn sleep(&self, duration: Duration) -> BoxFuture<'static, ()> {
+        let mut rx = self.0.subscribe();
+        let deadline = *rx.borrow() + duration;
+        Box::pin(async move {
+            loop {
+                if *rx.borrow_and_update() >= deadline {
+                    return;
+                }
+                if rx.changed().await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            }
+        })
+    }
+}
+
+struct RealClock(tokio::time::Instant);
+
+impl Clock for RealClock {
+    fn now(&self) -> Duration {
+        self.0.elapsed()
+    }
+
+    fn sleep(&self, duration: Duration) -> BoxFuture<'static, ()> {
+        Box::pin(tokio::time::sleep(duration))
+    }
+}
+
+#[derive(Default)]
+struct TestDialogs {
+    answers: Mutex<VecDeque<bool>>,
+    asked: Mutex<Vec<(String, String)>>,
+    folder: Mutex<Option<String>>,
+}
+
+impl Dialogs for TestDialogs {
+    fn confirm(&self, title: String, message: String) -> BoxFuture<'_, bool> {
+        lock(&self.asked).push((title, message));
+        let answer = lock(&self.answers).pop_front().unwrap_or(false);
+        Box::pin(async move { answer })
+    }
+
+    fn pick_folder(&self) -> BoxFuture<'_, Option<String>> {
+        let f = lock(&self.folder).clone();
+        Box::pin(async move { f })
+    }
+}
+
+#[derive(Default)]
+struct TestOpener {
+    urls: Mutex<Vec<String>>,
+    paths: Mutex<Vec<PathBuf>>,
+}
+
+impl Opener for TestOpener {
+    fn open_url(&self, url: &str) -> std::io::Result<()> {
+        lock(&self.urls).push(url.to_owned());
+        Ok(())
+    }
+
+    fn open_path(&self, path: &Path) -> std::io::Result<()> {
+        lock(&self.paths).push(path.to_path_buf());
+        Ok(())
+    }
+}
+
+/// The window's stand-in: records batches, and acknowledges each one (C3) unless told not to.
+struct Sink {
+    batches: Mutex<Vec<Value>>,
+    auto_ack: Mutex<bool>,
+    relay: Mutex<Weak<Relay>>,
+}
+
+impl Sink {
+    fn new(auto_ack: bool) -> Arc<Self> {
+        Arc::new(Self {
+            batches: Mutex::new(Vec::new()),
+            auto_ack: Mutex::new(auto_ack),
+            relay: Mutex::new(Weak::new()),
+        })
+    }
+
+    fn items(&self) -> Vec<Value> {
+        lock(&self.batches)
+            .iter()
+            .flat_map(|b| b["items"].as_array().cloned().unwrap_or_default())
+            .collect()
+    }
+
+    fn states(&self) -> Vec<String> {
+        self.items()
+            .iter()
+            .filter(|i| i["kind"] == "connection")
+            .filter_map(|i| i["state"].as_str().map(str::to_owned))
+            .collect()
+    }
+
+    fn notes(&self, method: &str) -> Vec<Value> {
+        self.items()
+            .iter()
+            .filter(|i| i["kind"] == "notification" && i["method"] == method)
+            .map(|i| i["params"].clone())
+            .collect()
+    }
+}
+
+impl EventSink for Sink {
+    fn send(&self, batch: Value) -> bool {
+        let id = batch["batchId"].as_u64().unwrap_or(0);
+        lock(&self.batches).push(batch);
+        if *lock(&self.auto_ack)
+            && let Some(relay) = lock(&self.relay).upgrade()
+        {
+            tokio::spawn(async move { relay.ack(id) });
+        }
+        true
+    }
+}
+
+struct Rig {
+    relay: Arc<Relay>,
+    connector: Arc<TestConnector>,
+    dialogs: Arc<TestDialogs>,
+    opener: Arc<TestOpener>,
+    sink: Arc<Sink>,
+}
+
+fn rig_with(home: &Path, clock: Arc<dyn Clock>, auto_ack: bool) -> Rig {
+    let connector = TestConnector::new(home);
+    let dialogs = Arc::new(TestDialogs::default());
+    let opener = Arc::new(TestOpener::default());
+    let relay = Relay::new(RelayParts {
+        connector: connector.clone(),
+        clock,
+        dialogs: dialogs.clone(),
+        opener: opener.clone(),
+        data_folder: (home.to_path_buf(), false),
+        daemon_log: home.join("logs").join("daemon.log"),
+    });
+    let sink = Sink::new(auto_ack);
+    *lock(&sink.relay) = Arc::downgrade(&relay);
+    relay.attach(sink.clone());
+    Rig {
+        relay,
+        connector,
+        dialogs,
+        opener,
+        sink,
+    }
+}
+
+fn rig(home: &Path) -> Rig {
+    rig_with(home, Arc::new(RealClock(tokio::time::Instant::now())), true)
+}
+
+fn run(r: &Rig) {
+    tokio::spawn(Arc::clone(&r.relay).run());
+}
+
+async fn until(what: &str, mut cond: impl FnMut() -> bool) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    while !cond() {
+        assert!(tokio::time::Instant::now() < deadline, "never: {what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+async fn connected(r: &Rig) {
+    until("connected", || {
+        r.relay.status()["connection"]["state"] == "connected"
+    })
+    .await;
+}
+
+fn daemon_on(home: &Path, tt: &support::Tt, keys: &MemoryKeyStore) -> TestDaemon {
+    TestDaemon::start(
+        home,
+        TestParts {
+            keys: Arc::new(keys.clone()),
+            transport: Arc::new(tt.clone()),
+            clock: Arc::new(TokioClock::new()),
+            jitter: Arc::new(NoJitter),
+            options: svapna_daemon_lib::provider::GeminiOptions::default(),
+            resume_gate: None,
+            tool_hook: None,
+        },
+    )
+    .expect("start")
+}
+
+fn preseed(d: &D) {
+    let entry = svapna_daemon_lib::gemini_entry(d.home()).expect("entry");
+    d.keys
+        .set(&entry, &Secret::new(d.key.clone()))
+        .expect("preseed");
+}
+
+async fn create(r: &Rig, folder: &Path) -> String {
+    let v = r
+        .relay
+        .request(
+            "chat.create",
+            json!({ "folder": folder.display().to_string() }),
+        )
+        .await
+        .expect("chat.create");
+    v["chatId"].as_str().expect("chatId").to_owned()
+}
+
+async fn send(r: &Rig, chat: &str, text: &str) -> Value {
+    r.relay
+        .request(
+            "chat.send",
+            json!({ "chatId": chat, "message": [{ "text": text, "origin": "typed" }] }),
+        )
+        .await
+        .expect("chat.send")
+}
+
+fn seqs(sink: &Sink, chat: &str) -> Vec<u64> {
+    sink.notes("chat.event")
+        .iter()
+        .filter(|p| p["chatId"] == chat)
+        .filter_map(|p| p["seq"].as_u64())
+        .collect()
+}
+
+fn ended(sink: &Sink, chat: &str) -> bool {
+    sink.notes("chat.event").iter().any(|p| {
+        p["chatId"] == chat && p["event"]["type"] == "taskState" && p["event"]["state"] != "running"
+    })
+}
+
+/// T-P1.6-18, 22 (A4, S9, I1): after a dropped connection the relay retries with `connect_existing` only and reconnects; a re-subscribe from the last seq gives every later seq once.
+#[tokio::test]
+async fn t18_reconnect_catch_up() {
+    let d = D::start("p16r18");
+    preseed(&d);
+    let f = F0::new("p16r18");
+    let g = gate();
+    d.tt.push(say("a").with_step(1, Step::Gate(g.clone())));
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    assert_eq!(r.connector.calls(), ["start"]);
+    assert_eq!(
+        r.sink.states().first().map(String::as_str),
+        Some("connecting")
+    );
+    let chat = create(&r, &f.repo).await;
+    let _ = send(&r, &chat, "hi").await;
+    until("first events", || seqs(&r.sink, &chat).len() >= 3).await;
+    d.daemon.drop_all_connections();
+    until("reconnected", || {
+        let s = r.sink.states();
+        s.iter().filter(|x| *x == "connected").count() == 2
+    })
+    .await;
+    let states = r.sink.states();
+    let at = states
+        .iter()
+        .position(|x| x == "reconnecting")
+        .expect("reconnecting");
+    assert_eq!(states[at + 1], "connected", "{states:?}");
+    assert!(
+        r.connector.calls()[1..].iter().all(|c| *c == "existing"),
+        "{:?}",
+        r.connector.calls()
+    );
+    let last = seqs(&r.sink, &chat).into_iter().max().unwrap_or(0);
+    let v = r
+        .relay
+        .request(
+            "chat.subscribe",
+            json!({ "chatId": chat, "afterSeq": last }),
+        )
+        .await
+        .expect("resubscribe");
+    assert!(v["lastSeq"].as_u64().is_some());
+    g.add_permits(1);
+    until("run ended", || ended(&r.sink, &chat)).await;
+    let got = seqs(&r.sink, &chat);
+    let stored = d.messages(&chat).len() as u64;
+    assert_eq!(got, (1..=stored).collect::<Vec<_>>(), "every seq once");
+}
+
+/// T-P1.6-22 (S9, S10, I1, A6): a vanished daemon gives a growing `connect_existing` back-off (never above 5 s), the died state only after 10 s on the relay's clock, no retries after it, and `connect_or_start` only on Restart.
+#[tokio::test]
+async fn t22_died_after_grace() {
+    let d = D::start("p16r22");
+    let clock = TestClock::new();
+    let r = rig_with(d.home(), Arc::new(clock.clone()), true);
+    run(&r);
+    connected(&r).await;
+    let D {
+        daemon,
+        tt,
+        keys,
+        home,
+        key,
+    } = d;
+    let _ = daemon.stop().await.expect("stop");
+    until("reconnecting", || {
+        r.sink.states().last().is_some_and(|s| s == "reconnecting")
+    })
+    .await;
+    let mut elapsed = Duration::ZERO;
+    while elapsed < Duration::from_millis(9_900) {
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        clock.advance(Duration::from_millis(250));
+        elapsed += Duration::from_millis(250);
+        assert_ne!(
+            r.relay.status()["connection"]["state"],
+            "died",
+            "died before 10 s, at {elapsed:?}"
+        );
+    }
+    for _ in 0..30 {
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        clock.advance(Duration::from_millis(250));
+    }
+    until("died", || r.relay.status()["connection"]["state"] == "died").await;
+    let calls = r.connector.calls();
+    assert!(
+        !calls[1..].contains(&"start"),
+        "never connect_or_start before Restart: {calls:?}"
+    );
+    let tries = calls.len();
+    assert!((4..=12).contains(&tries), "back-off grew: {tries} tries");
+    clock.advance(Duration::from_secs(60));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(r.connector.calls().len(), tries, "retries stop once died");
+    let d = D {
+        daemon: daemon_on(&home.path, &tt, &keys),
+        tt,
+        keys,
+        home,
+        key,
+    };
+    let status = r.relay.restart();
+    assert_eq!(status["connection"]["state"], "died");
+    connected(&r).await;
+    assert_eq!(r.connector.calls().last(), Some(&"start"));
+    assert_eq!(
+        r.connector
+            .calls()
+            .iter()
+            .filter(|c| **c == "start")
+            .count(),
+        2
+    );
+    drop(d);
+}
+
+/// T-P1.6-30 (A8, A2, N2, C26): methods outside the allow-list are refused with -32601 "method not allowed" and never reach the daemon; allowed ones answer as the daemon does.
+#[tokio::test]
+async fn t30_allow_list() {
+    let d = D::start("p16r30");
+    let f = F0::new("p16r30");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    let canary = canary_key();
+    for m in [
+        "daemon.shutdown",
+        "provider.setKey",
+        "chat.get",
+        "daemon.hello",
+        "daemon.stopAllTasks",
+        "foo.bar",
+        "Chat.Send",
+        "chat.send ",
+        "",
+        "chat.send\n",
+    ] {
+        let e = r
+            .relay
+            .request(m, json!({ "reason": "userQuit", "provider": "gemini", "key": canary, "clientVersion": app_version() }))
+            .await
+            .expect_err(m);
+        assert_eq!(
+            (e.code, e.message.as_str()),
+            (-32601, "method not allowed"),
+            "{m:?}"
+        );
+        assert!(e.data.is_none(), "{m:?}");
+    }
+    assert!(d.daemon.is_running(), "daemon.shutdown never reached it");
+    let entry = svapna_daemon_lib::gemini_entry(d.home()).expect("entry");
+    assert!(
+        d.keys.get(&entry).expect("get").is_none(),
+        "provider.setKey never reached it"
+    );
+    let chat = create(&r, &f.repo).await;
+    let mut raw = d.client().await;
+    for (m, p) in [
+        ("chat.list", json!({})),
+        ("chat.resume", json!({ "chatId": chat })),
+        ("chat.unqueue", json!({ "chatId": chat, "queueId": "x" })),
+        ("chat.toolResult", json!({ "chatId": chat, "seq": 1 })),
+        ("provider.hasKey", json!({ "provider": "gemini" })),
+        ("chat.cancel", json!({ "chatId": chat })),
+        (
+            "project.answer",
+            json!({ "askId": "nope", "choice": "new" }),
+        ),
+    ] {
+        let via = r.relay.request(m, p.clone()).await;
+        let direct = raw.call(m, p.clone()).await;
+        match via {
+            Ok(v) => assert_eq!(v, direct["result"], "{m}"),
+            Err(e) => {
+                assert_eq!(json!(e.code), direct["error"]["code"], "{m}");
+                assert_eq!(e.data, direct["error"].get("data").cloned(), "{m}");
+            }
+        }
+    }
+}
+
+/// T-P1.6-32 (A6, A8, S13, S10, C24, PQ1): Quit confirms with the running count from a fresh list, sends `userQuit` only on OK, then never reconnects; no confirmation with nothing running.
+#[tokio::test]
+async fn t32_quit_daemon() {
+    let d = D::start("p16r32");
+    preseed(&d);
+    let f = F0::new("p16r32");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    let g = gate();
+    d.tt.push(say("x").with_step(0, Step::Gate(g.clone())));
+    d.tt.push(say("y").with_step(0, Step::Gate(g.clone())));
+    let c1 = create(&r, &f.repo).await;
+    let c2 = create(&r, &f.repo).await;
+    let _ = send(&r, &c1, "a").await;
+    let _ = send(&r, &c2, "b").await;
+    lock(&r.dialogs.answers).push_back(false);
+    assert_eq!(r.relay.quit_daemon().await, QuitOutcome::Cancelled);
+    let asked = lock(&r.dialogs.asked).clone();
+    assert_eq!(asked.len(), 1);
+    assert!(
+        asked[0].1.contains("Quitting stops 2 running answers"),
+        "{asked:?}"
+    );
+    assert!(d.daemon.is_running());
+    lock(&r.dialogs.answers).push_back(true);
+    let before = r.connector.calls().len();
+    assert_eq!(r.relay.quit_daemon().await, QuitOutcome::Quit);
+    until("daemon gone", || !d.daemon.is_running()).await;
+    until("quit state", || {
+        r.sink.states().last().is_some_and(|s| s == "quit")
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        r.connector.calls().len(),
+        before,
+        "no retry after our own Quit"
+    );
+    assert!(
+        !r.sink
+            .states()
+            .iter()
+            .any(|s| s == "reconnecting" || s == "died")
+    );
+    assert!(!r.relay.quit_available());
+    assert_eq!(
+        r.relay.quit_daemon().await,
+        QuitOutcome::Unavailable,
+        "C24: unavailable while disconnected"
+    );
+
+    let d2 = D::start("p16r32b");
+    let r2 = rig(d2.home());
+    run(&r2);
+    connected(&r2).await;
+    assert_eq!(r2.relay.quit_daemon().await, QuitOutcome::Quit);
+    assert!(
+        lock(&r2.dialogs.asked).is_empty(),
+        "nothing running: no confirmation"
+    );
+}
+
+/// T-P1.6-90 (A5, A7, N1): `open_url` refuses every non-http(s) scheme and never calls the opener for them.
+#[tokio::test]
+async fn t90_open_url_refusals() {
+    let home = Root::new("p16r90");
+    let r = rig(&home.path);
+    for url in [
+        "file:///C:/Windows/win.ini",
+        "FILE:///C:/x",
+        r"\\host\share\x",
+        "//host/share",
+        r"\\?\C:\x",
+        "javascript:alert(1)",
+        " JavaScript:alert(1)",
+        "search-ms:query=x",
+        "ms-settings:display",
+        "ms-msdt:/id",
+        "ms-word:ofe|u|https://x",
+        "mailto:a@b.c",
+        "data:text/html,<b>x</b>",
+        "blob:https://x/1",
+        "vbscript:x",
+        "about:blank",
+        "tauri://localhost",
+        "svapna://x",
+        "ftp://x",
+        r"C:\Windows\notepad.exe",
+        "notepad.exe",
+        "",
+        "not a url",
+        "http//missing-colon",
+    ] {
+        let e = r.relay.open_url(url).expect_err(url);
+        assert_eq!(e.data, Some(json!({ "relay": "refused" })), "{url:?}");
+    }
+    assert!(
+        lock(&r.opener.urls).is_empty(),
+        "{:?}",
+        lock(&r.opener.urls)
+    );
+}
+
+/// T-P1.6-91 (A5): http and https links reach the opener once each, parsed.
+#[tokio::test]
+async fn t91_open_url_accepts() {
+    let home = Root::new("p16r91");
+    let r = rig(&home.path);
+    let long = format!("https://example.invalid/{}", "a".repeat(4_000));
+    for url in [
+        "https://example.invalid/a?b=c#d",
+        "HTTP://EXAMPLE.INVALID/",
+        "http://www.example.invalid",
+        "https://user@example.invalid/",
+        r"https:\\example.invalid\x",
+        "https://xn--bcher-kva.example/",
+        long.as_str(),
+    ] {
+        r.relay
+            .open_url(url)
+            .unwrap_or_else(|e| panic!("{url}: {e:?}"));
+    }
+    let urls = lock(&r.opener.urls).clone();
+    assert_eq!(urls.len(), 7);
+    assert!(
+        urls.iter()
+            .all(|u| u.starts_with("http://") || u.starts_with("https://")),
+        "{urls:?}"
+    );
+    assert_eq!(urls[1], "http://example.invalid/");
+    assert_eq!(urls[4], "https://example.invalid/x");
+}
+
+/// T-P1.6-20 (A5, S10, A2): `open_diagnostics_log` opens exactly the daemon's log.
+#[tokio::test]
+async fn t20_open_log() {
+    let home = Root::new("p16r20");
+    let r = rig(&home.path);
+    r.relay.open_diagnostics_log().expect("open");
+    assert_eq!(
+        *lock(&r.opener.paths),
+        [home.path.join("logs").join("daemon.log")]
+    );
+}
+
+/// T-P1.6-92, 177 (A3, C3): notifications reach the window only through the sink, batched, in order, with one batch in flight until acknowledged.
+#[tokio::test]
+async fn t92_t177_batches() {
+    let d = D::start("p16r92");
+    preseed(&d);
+    let f = F0::new("p16r92");
+    let r = rig_with(
+        d.home(),
+        Arc::new(RealClock(tokio::time::Instant::now())),
+        false,
+    );
+    run(&r);
+    until("first batch", || !lock(&r.sink.batches).is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        lock(&r.sink.batches).len(),
+        1,
+        "nothing more before the ack"
+    );
+    r.relay.ack(999);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(
+        lock(&r.sink.batches).len(),
+        1,
+        "an unknown batchId changes nothing"
+    );
+    let first = lock(&r.sink.batches)[0]["batchId"].as_u64().expect("id");
+    *lock(&r.sink.auto_ack) = true;
+    r.relay.ack(first);
+    until("more batches", || {
+        lock(&r.sink.batches).len() >= 2 || r.relay.status()["connection"]["state"] == "connected"
+    })
+    .await;
+    connected(&r).await;
+    let parts: Vec<Value> = (0..50)
+        .map(|i| support::chunk(&[support::text(&format!("w{i} "))], None))
+        .collect();
+    let mut values = parts;
+    values.push(support::chunk(&[], Some("STOP")));
+    d.tt.push(support::Reply::sse(&values));
+    let chat = create(&r, &f.repo).await;
+    let _ = send(&r, &chat, "go").await;
+    until("run ended", || ended(&r.sink, &chat)).await;
+    let got = seqs(&r.sink, &chat);
+    let stored = d.messages(&chat).len() as u64;
+    assert_eq!(got, (1..=stored).collect::<Vec<_>>());
+    let batches = lock(&r.sink.batches).clone();
+    let items: usize = batches
+        .iter()
+        .map(|b| b["items"].as_array().map_or(0, Vec::len))
+        .sum();
+    assert!(
+        batches.len() < items,
+        "{} batches for {items} items",
+        batches.len()
+    );
+    let ids: Vec<u64> = batches
+        .iter()
+        .filter_map(|b| b["batchId"].as_u64())
+        .collect();
+    assert!(ids.windows(2).all(|w| w[1] > w[0]), "{ids:?}");
+}
+
+/// T-P1.6-93, 94 (A2, C27, S12, P1.2 S42, S43): a later attach replaces the sink and its first batch carries the connection state, the latest usage and the cached config warning; `daemon_status` reports the same.
+#[tokio::test]
+async fn t93_t94_attach_and_status() {
+    let d = D::with_config("p16r93", "[agent]\nlayer1_retries = 99\n");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    until("usage", || !r.sink.notes("usage.totals").is_empty()).await;
+    let status = r.relay.status();
+    assert_eq!(status["connection"]["state"], "connected");
+    assert_eq!(
+        status["daemon"]["daemonVersion"]["semver"],
+        json!(env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(
+        status["dataFolder"]["path"],
+        json!(d.home().display().to_string())
+    );
+    assert_eq!(status["dataFolder"]["isDefault"], json!(false));
+    assert_eq!(
+        status["configWarning"]["keys"],
+        json!(["agent.layer1_retries"])
+    );
+    assert_eq!(status["usage"]["providers"][0]["provider"], json!("gemini"));
+    assert_eq!(status["notices"], json!([]));
+    let second = Sink::new(true);
+    *lock(&second.relay) = Arc::downgrade(&r.relay);
+    let before = lock(&r.sink.batches).len();
+    r.relay.attach(second.clone());
+    until("first batch on the new sink", || {
+        !lock(&second.batches).is_empty()
+    })
+    .await;
+    let first = lock(&second.batches)[0]["items"].clone();
+    let items = first.as_array().expect("items");
+    assert_eq!(items[0]["kind"], "connection");
+    assert_eq!(items[0]["state"], "connected");
+    assert!(
+        items.iter().any(|i| i["method"] == "usage.totals"),
+        "{first}"
+    );
+    assert!(
+        items.iter().any(|i| i["method"] == "daemon.configWarning"),
+        "{first}"
+    );
+    let _ = r.relay.request("chat.list", json!({})).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        lock(&r.sink.batches).len(),
+        before,
+        "the old sink gets nothing more"
+    );
+}
+
+/// T-P1.6-95, 102 (A2, A8, N3, P1.3 K2, V17): `set_key` stores the key and logs only the method and outcome; invalid keys come back as the daemon's -32602; no log line holds a param, the key or event text.
+#[tokio::test]
+async fn t95_t102_set_key_and_logs() {
+    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let writer = {
+        let buf = Arc::clone(&buf);
+        move || LogWriter(Arc::clone(&buf))
+    };
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(writer)
+        .with_max_level(tracing::Level::TRACE)
+        .finish();
+    // Other tests run on other threads, so only a global subscriber sees the relay's tasks reliably.
+    tracing::subscriber::set_global_default(subscriber).expect("the only global subscriber");
+    let d = D::start("p16r95");
+    let f = F0::new("p16r95");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    let key = canary_key();
+    let ok = r
+        .relay
+        .set_key("gemini".to_owned(), Secret::new(key.clone()))
+        .await
+        .expect("set");
+    assert_eq!(ok, json!({}));
+    let entry = svapna_daemon_lib::gemini_entry(d.home()).expect("entry");
+    assert_eq!(
+        d.keys
+            .get(&entry)
+            .expect("get")
+            .map(|s| s.expose().to_owned()),
+        Some(key.clone())
+    );
+    for (p, k) in [("gemini", "  "), ("gemini", "kéy"), ("openai", "abc")] {
+        let e = r
+            .relay
+            .set_key(p.to_owned(), Secret::new(k.to_owned()))
+            .await
+            .expect_err(k);
+        assert_eq!(e.code, -32602, "{p} {k}");
+    }
+    let marker = "CANARY-PARAM-7f3a";
+    let folder = f.repo.display().to_string();
+    let chat = create(&r, &f.repo).await;
+    d.tt.push(say(marker));
+    let _ = send(&r, &chat, marker).await;
+    until("run ended", || ended(&r.sink, &chat)).await;
+    let _ = r
+        .relay
+        .request(
+            "chat.queue",
+            json!({ "chatId": chat, "spans": [{ "text": marker, "origin": "typed" }] }),
+        )
+        .await;
+    let _ = r
+        .relay
+        .open_url(&format!("https://example.invalid/{marker}"));
+    let _ = r.relay.open_url(&format!("file:///{marker}"));
+    let _ = r.relay.request("foo.bar", json!({ "x": marker })).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let text = String::from_utf8_lossy(&lock(&buf)).into_owned();
+    assert!(text.contains("provider.setKey"), "{text}");
+    assert!(text.contains("chat.send"), "{text}");
+    assert!(!text.contains(&key), "the key is in the log");
+    assert!(
+        !text.contains(marker),
+        "a param or event text is in the log"
+    );
+    assert!(!text.contains(&folder), "a folder param is in the log");
+    support::sweep(d.home(), &key, &d.tt.requests());
+}
+
+struct LogWriter(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogWriter {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        lock(&self.0).extend_from_slice(b);
+        Ok(b.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// T-P1.6-100 (A6, C24): `daemon_restart` while connected does nothing and returns the status; the running answer goes on.
+#[tokio::test]
+async fn t100_restart_while_connected() {
+    let d = D::start("p16r100");
+    preseed(&d);
+    let f = F0::new("p16r100");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    let g = gate();
+    d.tt.push(say("x").with_step(1, Step::Gate(g.clone())));
+    let chat = create(&r, &f.repo).await;
+    let _ = send(&r, &chat, "go").await;
+    let status = r.relay.restart();
+    assert_eq!(status["connection"]["state"], "connected");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(r.connector.calls(), ["start"]);
+    assert!(d.daemon.is_running());
+    g.add_permits(1);
+    until("run ended", || ended(&r.sink, &chat)).await;
+}
+
+/// T-P1.6-166 (S9, S11, C1, C23): a reconnect failure other than `NotRunning` stops retrying and shows that error's state at once; never `connect_or_start`.
+#[tokio::test]
+async fn t166_reconnect_errors() {
+    for (i, e) in [
+        ConnectError::HandshakeRejected,
+        ConnectError::ReplaceNeeded {
+            daemon: hello("0.0.0-alpha", 0),
+        },
+        ConnectError::NewerDaemonIncompatible {
+            daemon: hello("99.0.0", 0),
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let d = D::start(&format!("p16r166-{i}"));
+        let r = rig(d.home());
+        run(&r);
+        connected(&r).await;
+        let want = match &e {
+            ConnectError::HandshakeRejected => "handshakeRejected",
+            ConnectError::ReplaceNeeded { .. } => "replaceNeeded",
+            _ => "newerDaemonIncompatible",
+        };
+        lock(&r.connector.existing_errors).push_back(e);
+        d.daemon.drop_all_connections();
+        until("error state", || {
+            r.relay.status()["connection"]["state"] == "error"
+        })
+        .await;
+        assert_eq!(
+            r.relay.status()["connection"]["detail"]["error"],
+            json!(want)
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(r.connector.calls(), ["start", "existing"], "{want}");
+    }
+}
+
+fn hello(semver: &str, running: u32) -> HelloResult {
+    serde_json::from_value(json!({ "protocolVersion": 2, "daemonVersion": { "semver": semver, "buildId": "x" }, "runningTasks": running })).expect("hello")
+}
+
+/// T-P1.6-169 (S11, A2, A3): each `ConnectError` at start-up maps to the error state with its own kind and the details the card needs.
+#[tokio::test]
+async fn t169_error_kinds() {
+    let rows: Vec<(ConnectError, &str)> = vec![
+        (
+            ConnectError::NewerDaemonIncompatible {
+                daemon: hello("99.0.0", 0),
+            },
+            "newerDaemonIncompatible",
+        ),
+        (
+            ConnectError::OlderDaemonBusyIncompatible {
+                daemon: hello("0.0.0-alpha", 3),
+            },
+            "olderDaemonBusyIncompatible",
+        ),
+        (ConnectError::HandshakeRejected, "handshakeRejected"),
+        (ConnectError::HandshakeTimedOut, "handshakeTimedOut"),
+        (
+            ConnectError::TokenUnreadable(std::io::Error::other("x")),
+            "tokenUnreadable",
+        ),
+        (
+            ConnectError::DaemonBinaryMissing(PathBuf::from("x")),
+            "daemonBinaryMissing",
+        ),
+        (
+            ConnectError::SpawnFailed(std::io::Error::other("x")),
+            "spawnFailed",
+        ),
+        (ConnectError::ConnectTimedOut, "connectTimedOut"),
+        (ConnectError::ReplaceTimedOut, "replaceTimedOut"),
+        (
+            ConnectError::VersionMismatchAfterReplace {
+                daemon: hello("0.0.0-alpha", 0),
+            },
+            "versionMismatchAfterReplace",
+        ),
+        (ConnectError::InvalidVersion, "invalidVersion"),
+    ];
+    let mut kinds = Vec::new();
+    for (e, want) in rows {
+        let home = Root::new("p16r169");
+        let r = rig(&home.path);
+        lock(&r.connector.start_errors).push_back(e);
+        run(&r);
+        until("error", || {
+            r.relay.status()["connection"]["state"] == "error"
+        })
+        .await;
+        let detail = r.relay.status()["connection"]["detail"].clone();
+        assert_eq!(detail["error"], json!(want), "{detail}");
+        assert!(detail["message"].as_str().is_some_and(|m| !m.is_empty()));
+        if want == "olderDaemonBusyIncompatible" {
+            assert_eq!(detail["daemon"]["runningTasks"], json!(3));
+        }
+        let items = r.sink.items();
+        assert!(
+            items
+                .iter()
+                .any(|i| i["kind"] == "connection" && i["state"] == "error"),
+            "{items:?}"
+        );
+        kinds.push(want);
+    }
+    let mut unique = kinds.clone();
+    unique.dedup();
+    assert_eq!(unique.len(), kinds.len());
+}
+
+/// T-P1.6-174 (N5, S5): after chat.unsubscribe answers, the window gets no chat.event for that chat, only state changes.
+#[tokio::test]
+async fn t174_unsubscribed_chat_is_quiet() {
+    let d = D::start("p16r174");
+    preseed(&d);
+    let f = F0::new("p16r174");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    let chat = create(&r, &f.repo).await;
+    let mut other = d.client().await;
+    let _ = r
+        .relay
+        .request("chat.subscribe", json!({ "chatId": chat, "afterSeq": 0 }))
+        .await
+        .expect("sub");
+    let _ = r
+        .relay
+        .request("chat.unsubscribe", json!({ "chatId": chat }))
+        .await
+        .expect("unsub");
+    let mark = r.sink.notes("chat.event").len();
+    d.tt.push(say("x"));
+    let res = other
+        .call(
+            "chat.send",
+            json!({ "chatId": chat, "message": [{ "text": "hi", "origin": "typed" }] }),
+        )
+        .await;
+    assert!(res.get("result").is_some(), "{res}");
+    until("idle state", || {
+        r.sink
+            .notes("chat.stateChanged")
+            .iter()
+            .any(|s| s["chatId"] == chat && s["state"] == "idle")
+    })
+    .await;
+    assert_eq!(
+        r.sink.notes("chat.event").len(),
+        mark,
+        "no chat.event after the unsubscribe"
+    );
+}
+
+/// T-P1.6-53 (A13, A3, I2, C3): withholding acks overflows the relay's queue; the chat's queued events are dropped and ended with `slowConsumer`; after acks and a re-subscribe every seq arrives once; state notifications arrive latest-only.
+#[tokio::test]
+async fn t53_relay_overflow() {
+    let d = D::start("p16r53");
+    preseed(&d);
+    let f = F0::new("p16r53");
+    let mut c = d.client().await;
+    let chat = d.create(&mut c, &f.repo).await;
+    d.tt.push(say("x"));
+    let _ = d.run(&mut c, &chat, "hi").await;
+    d.wait_idle(&chat).await;
+    let D {
+        daemon,
+        tt,
+        keys,
+        home,
+        key,
+    } = d;
+    let _ = daemon.stop().await.expect("stop");
+    let path = home.path.join("chats").join(&chat).join("messages.jsonl");
+    let lines: Vec<Value> = std::fs::read_to_string(&path)
+        .expect("messages")
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("json"))
+        .collect();
+    let delta = lines
+        .iter()
+        .find(|l| l["type"] == "textDelta")
+        .cloned()
+        .expect("delta");
+    let at = lines
+        .iter()
+        .position(|l| l["type"] == "textDelta")
+        .expect("delta");
+    let mut out: Vec<Value> = lines[..at].to_vec();
+    for _ in 0..5_000 {
+        out.push(delta.clone());
+    }
+    out.extend(lines[at + 1..].iter().cloned());
+    let text: String = out
+        .iter_mut()
+        .enumerate()
+        .map(|(i, l)| {
+            l["seq"] = json!(i + 1);
+            format!("{l}\n")
+        })
+        .collect();
+    std::fs::write(&path, text).expect("write");
+    let total = out.len() as u64;
+    let d = D {
+        daemon: daemon_on(&home.path, &tt, &keys),
+        tt,
+        keys,
+        home,
+        key,
+    };
+    let r = rig_with(
+        d.home(),
+        Arc::new(RealClock(tokio::time::Instant::now())),
+        false,
+    );
+    run(&r);
+    until("first batch", || !lock(&r.sink.batches).is_empty()).await;
+    let first = lock(&r.sink.batches)[0]["batchId"].as_u64().expect("id");
+    r.relay.ack(first);
+    until("connected", || {
+        r.sink.states().iter().any(|s| s == "connected")
+            || r.relay.status()["connection"]["state"] == "connected"
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let pending = lock(&r.sink.batches)
+        .last()
+        .and_then(|b| b["batchId"].as_u64());
+    let sub = r
+        .relay
+        .request("chat.subscribe", json!({ "chatId": chat, "afterSeq": 0 }))
+        .await
+        .expect("sub");
+    assert_eq!(sub["lastSeq"], json!(total));
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    *lock(&r.sink.auto_ack) = true;
+    if let Some(id) = pending {
+        r.relay.ack(id);
+    }
+    until("synthetic end", || {
+        r.sink
+            .notes("chat.subscriptionEnded")
+            .iter()
+            .any(|p| p["chatId"] == chat)
+    })
+    .await;
+    let ends = r.sink.notes("chat.subscriptionEnded");
+    assert_eq!(ends.len(), 1);
+    assert_eq!(ends[0]["reason"], json!("slowConsumer"));
+    let delivered = seqs(&r.sink, &chat);
+    assert!((delivered.len() as u64) < total, "events were dropped");
+    let last = delivered.iter().copied().max().unwrap_or(0);
+    let mark = delivered.len();
+    let _ = r
+        .relay
+        .request(
+            "chat.subscribe",
+            json!({ "chatId": chat, "afterSeq": last }),
+        )
+        .await
+        .expect("resub");
+    until("all seqs", || {
+        seqs(&r.sink, &chat).iter().copied().max() == Some(total)
+    })
+    .await;
+    let after: Vec<u64> = seqs(&r.sink, &chat)[mark..].to_vec();
+    assert_eq!(
+        after,
+        (last + 1..=total).collect::<Vec<_>>(),
+        "every later seq once"
+    );
+}
+
+/// A fake daemon on a home's pipe answering hello with -32003 (other protocol) and recording each message per connection.
+struct OldFake {
+    log: Arc<Mutex<Vec<(usize, Value, std::time::Instant)>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for OldFake {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+fn old_fake(home: &Path, running: u32) -> OldFake {
+    let pipe = svapna_ipc::home::pipe_name_for_home(home).expect("pipe");
+    std::fs::create_dir_all(home.join("daemon")).expect("dir");
+    std::fs::write(home.join("daemon").join("token"), "fake-token").expect("token");
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut server = ServerOptions::new()
+        .first_pipe_instance(true)
+        .create(&pipe)
+        .expect("pipe");
+    let task_log = Arc::clone(&log);
+    let stop = Arc::new(tokio::sync::Notify::new());
+    let task = tokio::spawn(async move {
+        let mut n = 0usize;
+        loop {
+            let ok = tokio::select! {
+                r = server.connect() => r.is_ok(),
+                () = stop.notified() => false,
+            };
+            if !ok {
+                return;
+            }
+            let Ok(next) = ServerOptions::new().create(&pipe) else {
+                return;
+            };
+            let conn = std::mem::replace(&mut server, next);
+            n += 1;
+            let id = n;
+            let log = Arc::clone(&task_log);
+            let stop = Arc::clone(&stop);
+            tokio::spawn(async move {
+                let (read, mut write) = tokio::io::split(conn);
+                let mut lines = BufReader::new(read).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let Ok(msg) = serde_json::from_str::<Value>(&line) else {
+                        continue;
+                    };
+                    lock(&log).push((id, msg.clone(), std::time::Instant::now()));
+                    let rid = msg["id"].clone();
+                    let (reply, quit) = match msg["method"].as_str() {
+                        Some("daemon.hello") => (
+                            json!({ "jsonrpc": "2.0", "id": rid, "error": { "code": -32003, "message": "protocol version mismatch", "data": { "protocolVersion": 2, "daemonVersion": { "semver": "0.0.0-alpha", "buildId": "old" }, "runningTasks": running } } }),
+                            false,
+                        ),
+                        Some("daemon.shutdown") => {
+                            (json!({ "jsonrpc": "2.0", "id": rid, "result": {} }), true)
+                        }
+                        _ => (
+                            json!({ "jsonrpc": "2.0", "id": rid, "error": { "code": -32003, "message": "protocol version mismatch" } }),
+                            false,
+                        ),
+                    };
+                    let mut bytes = reply.to_string().into_bytes();
+                    bytes.push(b'\n');
+                    let _ = write.write_all(&bytes).await;
+                    let _ = write.flush().await;
+                    if quit {
+                        stop.notify_one();
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    OldFake { log, task }
+}
+
+fn methods(log: &Mutex<Vec<(usize, Value, std::time::Instant)>>) -> Vec<String> {
+    lock(log)
+        .iter()
+        .map(|(_, m, _)| {
+            format!(
+                "{} {}",
+                m["method"].as_str().unwrap_or_default(),
+                m["params"]["reason"].as_str().unwrap_or_default()
+            )
+            .trim_end()
+            .to_owned()
+        })
+        .collect()
+}
+
+/// T-P1.6-89, 99, 104 (I9, S11, A6, C24, PQ2, I3, P1.1 C3, K4): an older busy daemon on another protocol gives K4's state with its count and nothing v3; Quit old daemon confirms natively with the count, sends `userQuit` on the -32003 connection within a second, then calls `connect_or_start`; outside K4 it is refused; the hello carries the app's build.
+#[tokio::test]
+async fn t89_t99_older_incompatible() {
+    let home = Root::new("p16r89");
+    let fake = old_fake(&home.path, 3);
+    let r = rig(&home.path);
+    run(&r);
+    until("K4 state", || {
+        r.relay.status()["connection"]["state"] == "error"
+    })
+    .await;
+    let detail = r.relay.status()["connection"]["detail"].clone();
+    assert_eq!(detail["error"], json!("olderDaemonBusyIncompatible"));
+    assert_eq!(detail["daemon"]["runningTasks"], json!(3));
+    let hello = lock(&fake.log)[0].1.clone();
+    assert_eq!(
+        hello["params"]["clientVersion"],
+        json!(app_version()),
+        "T-104"
+    );
+    assert!(
+        methods(&fake.log).iter().all(|m| m == "daemon.hello"),
+        "{:?}",
+        methods(&fake.log)
+    );
+    lock(&r.dialogs.answers).push_back(false);
+    let _ = r.relay.quit_old_daemon().await.expect("cancelled is ok");
+    assert!(
+        lock(&r.dialogs.asked)[0]
+            .1
+            .contains("Quitting stops 3 running answers"),
+        "{:?}",
+        lock(&r.dialogs.asked)
+    );
+    assert!(
+        !methods(&fake.log)
+            .iter()
+            .any(|m| m.starts_with("daemon.shutdown"))
+    );
+    lock(&r.dialogs.answers).push_back(true);
+    let starts_before = r
+        .connector
+        .calls()
+        .iter()
+        .filter(|c| **c == "start")
+        .count();
+    let _ = r.relay.quit_old_daemon().await;
+    let log = lock(&fake.log).clone();
+    let shut = log
+        .iter()
+        .find(|(_, m, _)| m["method"] == "daemon.shutdown")
+        .expect("shutdown");
+    assert_eq!(shut.1["params"]["reason"], json!("userQuit"));
+    let hello_same = log
+        .iter()
+        .rfind(|(c, m, _)| *c == shut.0 && m["method"] == "daemon.hello")
+        .expect("hello on that connection");
+    assert!(shut.2.duration_since(hello_same.2) < Duration::from_secs(1));
+    until("connect_or_start after the quit", || {
+        r.connector
+            .calls()
+            .iter()
+            .filter(|c| **c == "start")
+            .count()
+            > starts_before
+    })
+    .await;
+
+    let d = D::start("p16r99b");
+    let r2 = rig(d.home());
+    run(&r2);
+    connected(&r2).await;
+    let e = r2
+        .relay
+        .quit_old_daemon()
+        .await
+        .expect_err("refused while connected");
+    assert_eq!(e.data, Some(json!({ "relay": "unavailable" })));
+    assert!(lock(&r2.dialogs.asked).is_empty(), "no dialog outside K4");
+}
+
+/// T-P1.6-89 (a) (I9, P1.1 C3): an idle older daemon on another protocol is replaced, and the app never calls a v3 method on it.
+#[tokio::test]
+async fn t89_idle_older_replaced() {
+    let home = Root::new("p16r89a");
+    let fake = old_fake(&home.path, 0);
+    let r = rig(&home.path);
+    run(&r);
+    until("an outcome", || {
+        r.relay.status()["connection"]["state"] == "error"
+    })
+    .await;
+    let m = methods(&fake.log);
+    assert!(m.contains(&"daemon.shutdown replace".to_owned()), "{m:?}");
+    assert!(
+        m.iter()
+            .all(|x| x.starts_with("daemon.hello") || x.starts_with("daemon.shutdown")),
+        "{m:?}"
+    );
+}

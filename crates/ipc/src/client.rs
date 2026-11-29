@@ -21,13 +21,14 @@ use svapna_protocol::{
 use svapna_winsys::pipe::{CLIENT_SECURITY_QOS_FLAGS, is_pipe_busy, is_pipe_not_found};
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::framing::{LineReader, write_message};
 use crate::home::{HOME_ENV, canonical_home, pipe_name, resolve_home, token_path};
 use crate::owner::{CurrentUserOwnerCheck, OwnerCheckError, PipeOwnerCheck};
+use crate::queue::NotificationQueue;
 
 /// The daemon binary's file name, next to the client's executable (K22).
 pub const DAEMON_EXE_NAME: &str = "svapna-daemon.exe";
@@ -153,6 +154,13 @@ pub enum ConnectError {
     Disconnected,
     /// Any other pipe error.
     Io(io::Error),
+    /// `connect_existing` and `quit_mismatched`: no daemon serves the pipe (P1.6 I1).
+    NotRunning,
+    /// `connect_existing`: an older idle daemon is running, which only `connect_or_start` may replace (P1.6 C1).
+    ReplaceNeeded {
+        /// What the daemon reported.
+        daemon: HelloResult,
+    },
 }
 
 impl fmt::Display for ConnectError {
@@ -184,6 +192,10 @@ impl fmt::Display for ConnectError {
             Self::Protocol(what) => write!(f, "invalid answer from the daemon: {what}"),
             Self::Disconnected => f.write_str("the daemon closed the connection"),
             Self::Io(e) => write!(f, "pipe error: {e}"),
+            Self::NotRunning => f.write_str("no daemon is running"),
+            Self::ReplaceNeeded { .. } => {
+                f.write_str("an older daemon is running and must be replaced")
+            }
         }
     }
 }
@@ -227,7 +239,7 @@ pub async fn connect_or_start(config: ClientConfig) -> Result<Connection, Connec
     let ctx = Context::new(config)?;
     let mut replaced = false;
     loop {
-        match ctx.connect_and_hello().await? {
+        match ctx.connect_and_hello(true).await? {
             Hello::Ready { stream, daemon } => {
                 let age = ctx.age(&daemon)?;
                 match age {
@@ -290,6 +302,61 @@ pub async fn connect_or_start(config: ClientConfig) -> Result<Connection, Connec
             }
         }
     }
+}
+
+/// Connects and handshakes like [`connect_or_start`] but never starts or replaces a daemon (P1.6 I1, C1).
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "see ConnectError; NotRunning and ReplaceNeeded are its own"
+)]
+pub async fn connect_existing(config: ClientConfig) -> Result<Connection, ConnectError> {
+    let ctx = Context::new(config)?;
+    match ctx.connect_and_hello(false).await? {
+        Hello::Ready { stream, daemon } => match ctx.age(&daemon)? {
+            DaemonAge::Same | DaemonAge::Newer => Ok(ctx.connection(stream, daemon, None)),
+            DaemonAge::Older if daemon.running_tasks > 0 => {
+                Ok(ctx.connection(stream, daemon, Some(ConnectNotice::OlderDaemonBusy)))
+            }
+            DaemonAge::Older => Err(ConnectError::ReplaceNeeded { daemon }),
+        },
+        Hello::Mismatch { stream, daemon } => {
+            drop(stream);
+            Err(match ctx.age(&daemon)? {
+                DaemonAge::Newer => ConnectError::NewerDaemonIncompatible { daemon },
+                DaemonAge::Same => ConnectError::IncompatibleDaemon { daemon },
+                DaemonAge::Older if daemon.running_tasks > 0 => {
+                    ConnectError::OlderDaemonBusyIncompatible { daemon }
+                }
+                DaemonAge::Older => ConnectError::ReplaceNeeded { daemon },
+            })
+        }
+    }
+}
+
+/// Sends `daemon.shutdown { userQuit }` to a daemon whose handshake answers -32003, on that same connection, then waits for its pipe to go (P1.6 I3, C24).
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "see ConnectError; a matching protocol is ConnectError::Protocol"
+)]
+pub async fn quit_mismatched(config: ClientConfig) -> Result<HelloResult, ConnectError> {
+    let ctx = Context::new(config)?;
+    let Hello::Mismatch { mut stream, daemon } = ctx.connect_and_hello(false).await? else {
+        return Err(ConnectError::Protocol("the daemon's protocol matches"));
+    };
+    let params = ShutdownParams {
+        reason: ShutdownReason::UserQuit,
+        client_version: ctx.client_version.clone(),
+    };
+    match stream.call(method::SHUTDOWN, &params).await {
+        Ok(Response::Success(_)) => {}
+        Ok(Response::Error(err)) => return Err(ConnectError::Rpc(err.error)),
+        Err(StreamError::Closed) => return Err(ConnectError::Disconnected),
+        Err(StreamError::Invalid) => return Err(ConnectError::Protocol("unreadable answer")),
+        Err(StreamError::Io(e)) => return Err(ConnectError::Io(e)),
+    }
+    drop(stream);
+    ctx.wait_until_gone().await?;
+    Ok(daemon)
 }
 
 /// The resolved inputs of one `connect_or_start` call.
@@ -387,13 +454,16 @@ impl Context {
 
     /// Opens the pipe (starting the daemon if none is listening), checks its
     /// owner, and sends `daemon.hello`.
-    async fn connect_and_hello(&self) -> Result<Hello, ConnectError> {
+    async fn connect_and_hello(&self, may_start: bool) -> Result<Hello, ConnectError> {
         let call_start = Instant::now();
         let mut started: Option<Instant> = None;
         loop {
             let in_window = started.is_some_and(|t| t.elapsed() < START_WINDOW);
             let pipe = match self.open() {
                 Ok(pipe) => pipe,
+                Err(e) if is_pipe_not_found(&e) && !may_start => {
+                    return Err(ConnectError::NotRunning);
+                }
                 Err(e) if is_pipe_not_found(&e) => {
                     match started {
                         None => {
@@ -635,6 +705,9 @@ type Pending = HashMap<i64, oneshot::Sender<Response>>;
 struct Shared {
     /// `None` once the pipe has closed.
     pending: Mutex<Option<Pending>>,
+    /// Incoming notifications, bounded (P1.6 I2), and whether the pipe has closed.
+    notes: Mutex<(NotificationQueue, bool)>,
+    noted: Notify,
 }
 
 /// A handshaken connection to the daemon: request/response calls and a
@@ -660,14 +733,14 @@ impl Client {
     fn start(stream: Stream, client_version: BuildVersion) -> Self {
         let shared = Arc::new(Shared {
             pending: Mutex::new(Some(HashMap::new())),
+            ..Shared::default()
         });
-        let (tx, rx) = mpsc::unbounded_channel();
-        let reader = tokio::spawn(read_loop(stream.reader, Arc::clone(&shared), tx));
+        let reader = tokio::spawn(read_loop(stream.reader, Arc::clone(&shared)));
         Self {
+            notifications: Some(Notifications(Arc::clone(&shared))),
             shared,
             writer: tokio::sync::Mutex::new(stream.writer),
             next_id: AtomicI64::new(stream.next_id),
-            notifications: Some(Notifications(rx)),
             reader,
             version: client_version,
         }
@@ -686,6 +759,17 @@ impl Client {
     {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let params = serde_json::to_value(params).map_err(|_| CallError::InvalidParams)?;
+        if method == method::CHAT_SUBSCRIBE
+            && let Some(chat) = params.get("chatId").and_then(Value::as_str)
+        {
+            // P1.6 C2: dropping that chat's events stops once it is subscribed again.
+            self.shared
+                .notes
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .0
+                .resubscribed(chat);
+        }
         let (tx, rx) = oneshot::channel();
         {
             let mut guard = self
@@ -761,25 +845,43 @@ impl Client {
     }
 }
 
-/// Notifications from the daemon. Ends when the pipe closes (K29).
+/// Notifications from the daemon, bounded per P1.6 I2. Ends when the pipe closes (K29).
 #[derive(Debug)]
-pub struct Notifications(mpsc::UnboundedReceiver<Notification>);
+pub struct Notifications(Arc<Shared>);
 
 impl Notifications {
-    /// The next notification, or `None` once the pipe has closed.
+    /// The next notification, or `None` once the pipe has closed and everything queued was taken.
     pub async fn next(&mut self) -> Option<Notification> {
-        self.0.recv().await
+        loop {
+            let wake = self.0.noted.notified();
+            {
+                let mut notes = self.0.notes.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some(n) = notes.0.pop() {
+                    return Some(n);
+                }
+                if notes.1 {
+                    return None;
+                }
+            }
+            wake.await;
+        }
+    }
+
+    /// The next queued notification, without waiting.
+    pub fn try_next(&mut self) -> Option<Notification> {
+        self.0
+            .notes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .0
+            .pop()
     }
 }
 
 /// Reads lines until the pipe closes, routing responses to waiting calls and
 /// notifications to the stream. On close, every pending call fails with
 /// [`CallError::Disconnected`] and the stream ends (K29).
-async fn read_loop(
-    mut reader: LineReader<ReadHalf<NamedPipeClient>>,
-    shared: Arc<Shared>,
-    notifications: mpsc::UnboundedSender<Notification>,
-) {
+async fn read_loop(mut reader: LineReader<ReadHalf<NamedPipeClient>>, shared: Arc<Shared>) {
     while let Ok(Some(line)) = reader.next_line().await {
         match parse_incoming(&line) {
             Some(Incoming::Response(response)) => {
@@ -799,7 +901,13 @@ async fn read_loop(
             }
             Some(Incoming::Notification(n)) => {
                 tracing::debug!(dir = "in", method = n.method.as_str(), "ipc");
-                let _ = notifications.send(n);
+                shared
+                    .notes
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0
+                    .push(n);
+                shared.noted.notify_one();
             }
             None => {}
         }
@@ -810,4 +918,10 @@ async fn read_loop(
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .take();
+    shared
+        .notes
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .1 = true;
+    shared.noted.notify_one();
 }

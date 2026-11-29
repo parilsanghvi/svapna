@@ -27,6 +27,7 @@ pub struct Store {
     pub(crate) checked: Checked,
     pub(crate) chats: Mutex<HashMap<ChatId, Arc<Mutex<ChatSlot>>>>,
     pub(crate) usage: Mutex<HashMap<Provider, UsageTotals>>,
+    pub(crate) usage_listener: Mutex<Option<crate::usage::UsageListener>>,
 }
 
 impl std::fmt::Debug for Store {
@@ -55,6 +56,7 @@ impl Store {
             checked: Checked::default(),
             chats: Mutex::new(HashMap::new()),
             usage: Mutex::new(HashMap::new()),
+            usage_listener: Mutex::new(None),
         }
     }
 

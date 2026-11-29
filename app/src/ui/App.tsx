@@ -1,0 +1,144 @@
+// The window: sidebar, the open chat, the status line, and the cards (P1.6 S1).
+import { useEffect } from "react";
+import { type AppStore, useAppState } from "../model/store";
+import { ConnectionCards, KeyCard, ProjectAskCard } from "./Cards";
+import { Sidebar, StatusLine } from "./Chrome";
+import { Composer } from "./Composer";
+import { ChatRows } from "./Rows";
+
+const GIT_WARNING: Record<string, string> = {
+  gitMissing:
+    "git isn't installed, so svapna treats this folder as a plain folder.",
+  gitRefused: "git refused this folder, so svapna treats it as a plain folder.",
+};
+
+function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
+  const info = useAppState(store, (s) => s.sidebar[chatId]?.info);
+  const warning = useAppState(store, (s) =>
+    info === undefined ? undefined : s.folderWarnings[info.folder],
+  );
+  const queueNotice = useAppState(
+    store,
+    (s) => s.views[chatId]?.queueNotice ?? false,
+  );
+  const state = info?.state ?? null;
+
+  // S6: Esc anywhere in the chat stops a running answer; an open card handles Esc first.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) {
+        return;
+      }
+      if (state === "running" || state === "interrupted") {
+        void store.cancel(chatId);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [store, chatId, state]);
+
+  return (
+    <section className="chat">
+      <header className="chat-header">
+        <span className="mono">{info?.folder ?? ""}</span>
+        {warning !== undefined && (
+          <span className="header-notice">
+            {GIT_WARNING[warning.state] ?? ""}
+          </span>
+        )}
+      </header>
+      {queueNotice && (
+        <div className="notice">
+          Queued messages for this chat couldn't be read and were set aside.
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={() => {
+              store.dismissQueueNotice(chatId);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+      <ChatRows store={store} chatId={chatId} />
+      <Composer key={chatId} store={store} chatId={chatId} />
+    </section>
+  );
+}
+
+export function App({ store }: { store: AppStore }) {
+  const open = useAppState(store, (s) => s.openChatId);
+  const connection = useAppState(store, (s) => s.connection);
+  const banner = useAppState(store, (s) => s.banner);
+
+  useEffect(() => {
+    void store.start();
+  }, [store]);
+
+  // Ctrl+N starts a new chat (S2); the store ignores it while not connected.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.ctrlKey &&
+        !e.shiftKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === "n"
+      ) {
+        e.preventDefault();
+        void store.newChat();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [store]);
+
+  return (
+    <div className="app">
+      <Sidebar store={store} />
+      <main className="main">
+        {connection === "reconnecting" && (
+          <div className="banner">Reconnecting…</div>
+        )}
+        {banner !== null && (
+          <div className="banner error">
+            {banner}
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => {
+                store.dismissBanner();
+              }}
+            >
+              ×
+            </button>
+          </div>
+        )}
+        {open === null ? (
+          <div className="empty">
+            <p>Pick a folder to start a chat about it.</p>
+            <button
+              type="button"
+              disabled={connection !== "connected"}
+              onClick={() => {
+                void store.newChat();
+              }}
+            >
+              New chat
+            </button>
+          </div>
+        ) : (
+          <ChatPane store={store} chatId={open} />
+        )}
+      </main>
+      <StatusLine store={store} />
+      <ConnectionCards store={store} />
+      <KeyCard store={store} />
+      <ProjectAskCard store={store} />
+    </div>
+  );
+}

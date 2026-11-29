@@ -1,0 +1,6 @@
+{
+  "identifier": "test-seam",
+  "description": "Test builds only: the connection-drop seam (P1.6 C26).",
+  "windows": ["main"],
+  "permissions": ["allow-test-drop-connection"]
+}

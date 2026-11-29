@@ -18,12 +18,16 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use svapna_protocol::{
-    ChatEvent, MessageRole, RetryingReason, StopReason, TaskRunState, ToolResultOutcome,
+    ChatEvent, MessageRole, ResumeCause, RetryingReason, StopReason, TaskRunState,
+    ToolResultOutcome,
 };
 use svapna_provider::{
     CallRequest, Clock, Event, Provider, ProviderError, RetryReason, ToolOutcome, Usage,
 };
-use svapna_store::{ChatId, ChatState, ContextBudgets, ModelCall, Store, StoreError, rfc3339_utc};
+use svapna_store::{
+    ChatId, ChatState, ContextBudgets, ModelCall, QUEUE_ID_FIELD, QueueEntry, Store, StoreError,
+    rfc3339_utc,
+};
 
 use crate::cancel::CancelToken;
 use crate::context::{Slots, check_budgets, system_instruction};
@@ -60,6 +64,33 @@ pub trait EventSink: Send + Sync {
     /// to it can send at once (the daemon releases the chat here).
     fn finish(&self, chat_id: &ChatId) {
         let _ = chat_id;
+    }
+
+    /// As [`EventSink::finish`], with the chat state the final record leaves (P1.6 Q5, Q7).
+    fn run_ended(&self, chat_id: &ChatId, state: ChatState) {
+        let _ = state;
+        self.finish(chat_id);
+    }
+
+    /// Takes the chat's pending queued messages at a boundary, in queue order (P1.6 Q5).
+    fn take_queued(&self, chat_id: &ChatId) -> Vec<QueueEntry> {
+        let _ = chat_id;
+        Vec::new()
+    }
+
+    /// Puts taken messages back at the front of the pending queue, unrecorded (P1.6 C13).
+    fn restore_queued(&self, chat_id: &ChatId, entries: Vec<QueueEntry>) {
+        let _ = (chat_id, entries);
+    }
+
+    /// The taken messages are recorded, so the queue file may drop them (P1.6 Q3). Blocking.
+    fn queue_delivered(&self, chat_id: &ChatId) {
+        let _ = chat_id;
+    }
+
+    /// The chat's state was written after the record that goes with it (P1.6 I7).
+    fn state_changed(&self, chat_id: &ChatId, state: ChatState, last_seq: u64) {
+        let _ = (chat_id, state, last_seq);
     }
 
     /// The chat's write lock, held across each append and its publish, so
@@ -112,8 +143,8 @@ pub struct TaskRun {
     pub history: ChatHistory,
     /// The run's Stop signal (P1.5 S1).
     pub cancel: Arc<CancelToken>,
-    /// Whether the run resumes a task cut off by a restart (P1.5 R3).
-    pub resumed: bool,
+    /// Set when the run resumes a task, with why (P1.5 R3, P1.6 I8).
+    pub resume: Option<ResumeCause>,
     /// A test-only hook for the tools (P1.5 W15); `None` in a shipped run.
     pub tool_hook: Option<ToolHook>,
 }
@@ -339,17 +370,23 @@ impl Recorder {
                 Ok(seq) => seq,
                 Err(e) => return (Err(e), body),
             };
+            let mut written = None;
             if let Some(state) = state {
-                if let Err(e) = store.set_chat_state(&chat, state) {
-                    log_state_error(&e);
+                match store.set_chat_state(&chat, state) {
+                    // P1.6 C7: `running` was announced with the run-start record.
+                    Ok(()) => written = (state != ChatState::Running).then_some(state),
+                    Err(e) => log_state_error(&e),
                 }
             } else if flush && let Err(e) = store.flush_meta(&chat) {
                 log_state_error(&e);
             }
-            if terminal {
-                sink.finish(&chat);
+            if let (true, Some(state)) = (terminal, state) {
+                sink.run_ended(&chat, state);
             }
             sink.publish(&chat, seq, &event);
+            if let Some(state) = written {
+                sink.state_changed(&chat, state, seq);
+            }
             (Ok(Some(seq)), body)
         })
         .await
@@ -370,6 +407,44 @@ impl Recorder {
         body.insert("seq".to_owned(), Value::from(seq));
         self.history.apply(&body);
         Ok(Some(seq))
+    }
+
+    /// Stores one queued message as its own user message record with its `queueId`, then publishes it (P1.6 Q3, Q5).
+    async fn queued_message(&mut self, entry: QueueEntry) -> Result<(), Fault> {
+        let store = Arc::clone(&self.store);
+        let sink = Arc::clone(&self.sink);
+        let chat = self.chat_id.clone();
+        let message_id = new_message_id();
+        let stored = blocking(move || -> Result<(u64, Map<String, Value>), StoreError> {
+            let lock = sink.write_lock(&chat);
+            let _guard = lock
+                .as_ref()
+                .map(|l| l.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+            let seq = store.record_queued_user_message(
+                &chat,
+                &message_id,
+                Some(&entry.queue_id),
+                &entry.spans,
+            )?;
+            let event = ChatEvent::UserMessage {
+                message_id,
+                spans: entry.spans,
+            };
+            let mut stored_only = Map::new();
+            stored_only.insert(QUEUE_ID_FIELD.to_owned(), Value::String(entry.queue_id));
+            let mut body = record_body(&event, stored_only);
+            body.insert("seq".to_owned(), Value::from(seq));
+            sink.publish(&chat, seq, &event);
+            Ok((seq, body))
+        })
+        .await
+        .ok_or(Fault)?;
+        let (_, body) = stored.map_err(|e| {
+            tracing::error!(chat = %self.chat_id, error = %e, "a queued message could not be stored; the run stops");
+            Fault
+        })?;
+        self.history.apply(&body);
+        Ok(())
     }
 
     /// Appends a `log.jsonl` record. A failure is a diagnostics warning,
@@ -517,7 +592,7 @@ fn error_kind(error: &ProviderError) -> String {
 struct Loop {
     rec: Recorder,
     cancel: Arc<CancelToken>,
-    resumed: bool,
+    resume: Option<ResumeCause>,
     tool_hook: Option<ToolHook>,
     provider: Arc<dyn Provider>,
     clock: Arc<dyn Clock>,
@@ -866,23 +941,82 @@ impl Loop {
         Ok(run.ok)
     }
 
+    /// The request for the next model call, from the history so far.
+    fn request(
+        &self,
+        system: &str,
+        declarations: &[svapna_provider::ToolDeclaration],
+    ) -> CallRequest {
+        CallRequest {
+            model: self.settings.model.clone(),
+            system: system.to_owned(),
+            messages: self.rec.history.messages().to_vec(),
+            tools: declarations.to_vec(),
+        }
+    }
+
+    /// A boundary (P1.6 Q5): every pending queued message, taken in order; `None` when there is none.
+    fn take_queued(&self) -> Option<Vec<QueueEntry>> {
+        if self.cancel.is_cancelled() {
+            return None;
+        }
+        let entries = self.rec.sink.take_queued(&self.rec.chat_id);
+        (!entries.is_empty()).then_some(entries)
+    }
+
+    /// The conversation as it would be with `entries` recorded after it (P1.6 C13).
+    fn messages_with(&self, entries: &[QueueEntry]) -> Vec<svapna_provider::Message> {
+        let mut preview = self.rec.history.clone();
+        for entry in entries {
+            let event = ChatEvent::UserMessage {
+                message_id: String::new(),
+                spans: entry.spans.clone(),
+            };
+            preview.apply(&record_body(&event, Map::new()));
+        }
+        preview.messages().to_vec()
+    }
+
+    /// Records the taken queued messages, in order, then lets the queue file drop them (P1.6 Q3, Q5).
+    async fn deliver_queued(&mut self, entries: Vec<QueueEntry>) -> Result<(), Fault> {
+        for entry in entries {
+            self.rec.queued_message(entry).await?;
+        }
+        let sink = Arc::clone(&self.rec.sink);
+        let chat = self.rec.chat_id.clone();
+        let _ = blocking(move || sink.queue_delivered(&chat)).await;
+        Ok(())
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "the loop's turn order (G3) reads best as one sequence"
     )]
     async fn run(&mut self) -> Result<RunOutcome, Fault> {
-        if self.resumed {
-            // P1.5 R3, W21: the run-start record of a resume, mirrored in
-            // tasks.jsonl.
-            self.rec
+        if let Some(cause) = self.resume {
+            // P1.5 R3, W21, P1.6 I8, C11: the resume's run-start record, mirrored in tasks.jsonl, with its cause.
+            let cause = (cause == ResumeCause::ProviderError).then_some(cause);
+            let seq = self
+                .rec
                 .put(
                     ChatEvent::Resumed {
                         task_id: self.rec.task_id.clone(),
+                        cause,
                     },
                     Map::new(),
                 )
                 .await?;
-            let record = crate::resumed_record(&self.rec.task_id, &self.rec.now_rfc3339());
+            // P1.6 C7: the chat is running from its run-start record.
+            self.rec
+                .sink
+                .state_changed(&self.rec.chat_id, ChatState::Running, seq);
+            let mut record = crate::resumed_record(&self.rec.task_id, &self.rec.now_rfc3339());
+            if let Some(cause) = cause {
+                record.insert(
+                    "cause".to_owned(),
+                    serde_json::to_value(cause).unwrap_or(Value::Null),
+                );
+            }
             let store = Arc::clone(&self.rec.store);
             let chat = self.rec.chat_id.clone();
             if let Some(Err(e)) = blocking(move || store.append_task(&chat, &record)).await {
@@ -890,13 +1024,17 @@ impl Loop {
             }
         }
         self.rec.task_state(TaskRunState::Running, None).await?;
-        if self.resumed {
+        if let Some(cause) = self.resume {
             // W4: the note, so the request never ends on a model turn.
+            let text = match cause {
+                ResumeCause::Restart => crate::history::RESUME_NOTE,
+                ResumeCause::ProviderError => crate::history::PROVIDER_ERROR_NOTE,
+            };
             self.rec
                 .put(
                     ChatEvent::HarnessNote {
                         task_id: self.rec.task_id.clone(),
-                        text: crate::history::RESUME_NOTE.to_owned(),
+                        text: text.to_owned(),
                     },
                     Map::new(),
                 )
@@ -911,31 +1049,39 @@ impl Loop {
             .context_tokens;
         let mut reasks: u32 = 0;
         let mut repeat = RepeatGuard::default();
+        // P1.6 Q5: the run's start and every finished tool turn are boundaries; a re-ask is not.
+        let mut at_boundary = true;
+        let prompt = self.system_prompt.clone();
+        let budgets = self.settings.budgets;
         loop {
             if self.cancel.is_cancelled() {
                 return self.user_stop(&[]).await;
             }
-            let request = CallRequest {
-                model: self.settings.model.clone(),
-                system: system.clone(),
-                messages: self.rec.history.messages().to_vec(),
-                tools: declarations.clone(),
-            };
+            let mut request = self.request(&system, &declarations);
             // C5, H9, H10: over budget stops before any call.
-            if check_budgets(
-                &self.system_prompt,
-                &slots,
-                &request,
-                &self.settings.budgets,
-                context_tokens,
-            )
-            .is_err()
-            {
+            let over = |request: &CallRequest| {
+                check_budgets(&prompt, &slots, request, &budgets, context_tokens).is_err()
+            };
+            if over(&request) {
                 return self
                     .rec
                     .stop(StopReason::ContextLimit, copy::CONTEXT_LIMIT.to_owned())
                     .await;
             }
+            // P1.6 C13: queued messages go in only right before a call that is made.
+            if at_boundary && let Some(entries) = self.take_queued() {
+                request.messages = self.messages_with(&entries);
+                if over(&request) {
+                    self.rec.sink.restore_queued(&self.rec.chat_id, entries);
+                    return self
+                        .rec
+                        .stop(StopReason::ContextLimit, copy::CONTEXT_LIMIT.to_owned())
+                        .await;
+                }
+                self.deliver_queued(entries).await?;
+                request = self.request(&system, &declarations);
+            }
+            at_boundary = false;
             let started_at = self.rec.now_rfc3339();
             let turn = self.model_call(request).await?;
             self.account(&turn, started_at).await;
@@ -1070,6 +1216,7 @@ impl Loop {
                         .await;
                 }
             }
+            at_boundary = true;
         }
     }
 }
@@ -1092,7 +1239,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         settings,
         history,
         cancel,
-        resumed,
+        resume,
         tool_hook,
     } = run;
     let set_state = |state: ChatState| {
@@ -1130,7 +1277,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         settings,
         system_prompt,
         cancel,
-        resumed,
+        resume,
         tool_hook,
         tools: Arc::new(ToolContext {
             sandbox,
@@ -1142,8 +1289,12 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
     // off: the repair before the next `chat.send`, or at the next start,
     // completes its records (P1.5 R2, H38). meta.json says `stopped` until
     // then, so nothing shows it as running.
-    if !agent.rec.finished {
-        let _ = set_state(ChatState::Stopped).await;
+    if !agent.rec.finished && set_state(ChatState::Stopped).await {
+        let last = store.last_seq(&chat_id).unwrap_or(0);
+        agent
+            .rec
+            .sink
+            .state_changed(&chat_id, ChatState::Stopped, last);
     }
     RunEnd {
         outcome,

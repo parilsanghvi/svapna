@@ -22,11 +22,13 @@ mod version;
 
 pub use chat::{
     ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult, ChatEvent,
-    ChatGetParams, ChatGetResult, ChatInfo, ChatListParams, ChatListResult, ChatResumeParams,
-    ChatResumeResult, ChatSendParams, ChatSendResult, ChatState, ChatSubscribeParams,
-    ChatSubscribeResult, ChatUnsubscribeParams, ChatUnsubscribeResult, MessageRole, RetryingReason,
-    StopReason, StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskRunState,
-    ToolResultOutcome,
+    ChatGetParams, ChatGetResult, ChatInfo, ChatListParams, ChatListResult, ChatQueueChangedParams,
+    ChatQueueParams, ChatQueueResult, ChatResumeParams, ChatResumeResult, ChatSendParams,
+    ChatSendResult, ChatState, ChatStateChangedParams, ChatSubscribeParams, ChatSubscribeResult,
+    ChatToolResultParams, ChatToolResultResult, ChatUnqueueParams, ChatUnqueueResult,
+    ChatUnsubscribeParams, ChatUnsubscribeResult, MessageRole, QueueNotice, QueuedMessage,
+    ResumeCause, RetryingReason, StopReason, StoredChatEvent, SubscriptionEndedParams,
+    SubscriptionEndedReason, TaskRunState, ToolResultOutcome,
 };
 pub use envelope::{
     ErrorObject, ErrorResponse, JsonRpcVersion, Notification, Request, RequestId, Response,
@@ -45,9 +47,8 @@ pub use version::{BuildVersion, DaemonAge, daemon_age};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version: a single integer, raised on any incompatible wire
-/// change. 2 since P1.5 removed `daemon.stopAllTasks` (T4).
-pub const PROTOCOL_VERSION: u32 = 2;
+/// The protocol version, raised on any incompatible wire change: 3 since P1.6 (I9).
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// The longest line either side accepts, in bytes, not counting the `\n`
 /// (W2, K12): 16 MiB.
@@ -93,6 +94,70 @@ pub mod method {
     /// The notification for config warnings, after the handshake (P1.2 C3,
     /// S14).
     pub const CONFIG_WARNING: &str = "daemon.configWarning";
+    /// Queues a message mid-answer, or delivers it at once (P1.6 Q1).
+    pub const CHAT_QUEUE: &str = "chat.queue";
+    /// Removes a pending or returned queue entry (P1.6 Q1).
+    pub const CHAT_UNQUEUE: &str = "chat.unqueue";
+    /// The notification that a chat's queue changed (P1.6 Q4).
+    pub const CHAT_QUEUE_CHANGED: &str = "chat.queueChanged";
+    /// The notification that a chat's state changed (P1.6 I7).
+    pub const CHAT_STATE_CHANGED: &str = "chat.stateChanged";
+    /// Reads the stored model copy of one tool result (P1.6 I5).
+    pub const CHAT_TOOL_RESULT: &str = "chat.toolResult";
+    /// Says whether a provider key is stored (P1.6 I6).
+    pub const PROVIDER_HAS_KEY: &str = "provider.hasKey";
+    /// The notification with today's usage totals (P1.6 I4).
+    pub const USAGE_TOTALS: &str = "usage.totals";
+}
+
+/// Params of `provider.hasKey` (P1.6 I6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProviderHasKeyParams {
+    /// The provider; only `gemini`.
+    pub provider: String,
+}
+
+/// Result of `provider.hasKey` (P1.6 I6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProviderHasKeyResult {
+    /// Whether a key is stored; nothing else about it.
+    pub has_key: bool,
+}
+
+/// One provider's totals for the day in `usage.totals` (P1.6 I4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProviderUsage {
+    /// The provider's name.
+    pub provider: String,
+    /// Logical model calls.
+    #[ts(type = "number")]
+    pub calls: u64,
+    /// Input tokens.
+    #[ts(type = "number")]
+    pub input_tokens: u64,
+    /// The part of the input tokens served from the provider's cache.
+    #[ts(type = "number")]
+    pub cached_input_tokens: u64,
+    /// Output tokens.
+    #[ts(type = "number")]
+    pub output_tokens: u64,
+}
+
+/// Params of the `usage.totals` notification (P1.6 I4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UsageTotalsParams {
+    /// The local calendar day, `YYYY-MM-DD`.
+    pub day: String,
+    /// Each provider's totals for that day.
+    pub providers: Vec<ProviderUsage>,
 }
 
 /// Params of `daemon.hello` (H1). Frozen across protocol versions.

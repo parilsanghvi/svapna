@@ -273,7 +273,12 @@ impl Raw {
         loop {
             if let Some(i) = self.buf.iter().position(|b| *b == b'\n') {
                 let line: Vec<u8> = self.buf.drain(..=i).collect();
-                return Some(serde_json::from_slice(&line).expect("json line"));
+                let v: Value = serde_json::from_slice(&line).expect("json line");
+                // P1.6 I4 pushes usage.totals after every hello; P1.3's cases don't concern it.
+                if v.get("id").is_none() && v["method"] == "usage.totals" {
+                    continue;
+                }
+                return Some(v);
             }
             let mut chunk = [0_u8; 4096];
             let left = deadline.saturating_duration_since(Instant::now());

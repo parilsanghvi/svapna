@@ -785,8 +785,8 @@ if ((Select-Step $plan 'frontend' 'eslint') -and $eslintFiles.Count -gt 0) {
 }
 $script:stepWhy = ''
 if (Select-Step $plan 'frontend' 'tsc --noEmit') { Invoke-Step 'tsc --noEmit' { & pnpm --dir app exec tsc --noEmit } }
-# C19: --passWithNoTests until the first frontend test exists.
-if (Select-Step $plan 'frontend' 'vitest run') { Invoke-Step 'vitest run' { & pnpm --dir app exec vitest run --passWithNoTests } }
+# C19: the frontend tests exist (P1.6), so no --passWithNoTests.
+if (Select-Step $plan 'frontend' 'vitest run') { Invoke-Step 'vitest run' { & pnpm --dir app exec vitest run } }
 if (Select-Step $plan 'vite' 'vite build') { Invoke-Step 'vite build' { & pnpm --dir app exec vite build } }
 
 # 9. Rust. cargo test covers the whole workspace, or in changed mode the
