@@ -15,12 +15,23 @@ Every toolchain, direct dependency and CI action that svapna pins, with where th
 
 ## Rust crates
 
-The workspace crates under `crates/` have no dependencies yet.
+Licences were checked against the `deny.toml` allow list on the same day, from the crates.io version record.
 
 | Crate | Version | Used by | Source | Checked | Why not latest |
 | --- | --- | --- | --- | --- | --- |
 | tauri | 2.13.0 | `app/src-tauri` | https://crates.io/api/v1/crates/tauri `max_stable_version` | 2026-11-28 | |
 | tauri-build | 2.8.0 | `app/src-tauri` (build) | https://crates.io/api/v1/crates/tauri-build `max_stable_version` | 2026-11-28 | |
+| getrandom | 0.4.3 | `svapna-daemon` (handshake token, H2); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/getrandom `max_stable_version` | 2026-11-29 | |
+| semver | 1.0.28 | `svapna-protocol` (version rule, C3, L3); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/semver `max_stable_version` | 2026-11-29 | |
+| serde | 1.0.229 | `svapna-protocol`, `svapna-ipc`; licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/serde `max_stable_version` | 2026-11-29 | |
+| serde_json | 1.0.154 | `svapna-protocol`, `svapna-ipc`, `svapna-daemon`; licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/serde_json `max_stable_version` | 2026-11-29 | |
+| sha2 | 0.11.2 | `svapna-ipc` (pipe name, S1); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/sha2 `max_stable_version` | 2026-11-29 | |
+| subtle | 2.6.1 | `svapna-daemon` (constant-time token compare, H3); licence BSD-3-Clause | https://crates.io/api/v1/crates/subtle `max_stable_version` | 2026-11-29 | |
+| tokio | 1.54.1 | `svapna-winsys`, `svapna-ipc`, `svapna-daemon`; licence MIT | https://crates.io/api/v1/crates/tokio `max_stable_version` | 2026-11-29 | |
+| tracing | 0.1.44 | `svapna-ipc`, `svapna-daemon` (L5); licence MIT | https://crates.io/api/v1/crates/tracing `max_stable_version` | 2026-11-29 | |
+| tracing-subscriber | 0.3.23 | `svapna-daemon` (diagnostics log, K25); licence MIT | https://crates.io/api/v1/crates/tracing-subscriber `max_stable_version` | 2026-11-29 | |
+| ts-rs | 12.0.1 | `svapna-protocol` (TypeScript types, P2); licence MIT | https://crates.io/api/v1/crates/ts-rs `max_stable_version` | 2026-11-29 | |
+| windows-sys | 0.61.2 | `svapna-winsys` only (K28); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/windows-sys `max_stable_version` | 2026-11-29 | |
 
 ## npm packages (`app/package.json`)
 

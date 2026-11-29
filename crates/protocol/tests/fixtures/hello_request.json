@@ -1,0 +1,10 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "daemon.hello",
+  "params": {
+    "protocolVersion": 1,
+    "clientVersion": { "semver": "0.0.0", "buildId": "0123456789abcdef0123456789abcdef01234567" },
+    "token": "00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff"
+  }
+}

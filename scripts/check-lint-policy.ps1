@@ -22,6 +22,9 @@
        - no .cargo/config(.toml) passes lint-lowering flags (-A, -W, --allow,
          --warn, --force-warn, --cap-lints), and no workflow sets RUSTFLAGS
          with them.
+    4. Windows API dependency rule (P1.1 K28): only svapna-winsys depends
+       directly on windows-sys or windows, in any dependency kind (normal,
+       dev, build), renamed or not.
 #>
 [CmdletBinding()]
 param()
@@ -341,6 +344,18 @@ foreach ($file in $files) {
             if ($line -match 'RUSTFLAGS' -and $line -match $lowering) {
                 $problems.Add("${file}: a workflow passes lint-lowering RUSTFLAGS: '$($line.Trim())' (M2)")
             }
+        }
+    }
+}
+
+# 4: only winsys depends directly on the Windows API crates (P1.1 K28).
+$windowsCrates = @('windows-sys', 'windows')
+foreach ($pkg in $metadata.packages) {
+    if ($pkg.name -ceq 'svapna-winsys') { continue }
+    foreach ($dep in @($pkg.dependencies)) {
+        if ($windowsCrates -contains $dep.name) {
+            $kind = if ($dep.kind) { $dep.kind } else { 'normal' }
+            $problems.Add("$($pkg.name): depends directly on '$($dep.name)' ($kind); only svapna-winsys may (P1.1 K28)")
         }
     }
 }

@@ -1,0 +1,549 @@
+//! `connect_or_start` cases run through the `ClientExe` stand-in: P1.1-A5, A9,
+//! A15, A17, A18 and C1 to C3, K2, K4, K5, K7, K20 to K22, N5
+//! (T-P1.1-19, 20, 22 to 26, 32 to 38, 58, 59, 64 to 66, 89, 91, 93, 94).
+
+use std::process::Stdio;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use super::fake::{Event, FakeConfig, FakeDaemon, ReplaceMode};
+use super::support::{
+    BUILD_ID, ClientLayout, PROTO, Raw, SEMVER, TempDir, TestDaemon, alive_started_from,
+    decoy_markers, field, kill_in_dir, log_lines, log_text, path_with_first, pipe_exists, pipe_for,
+    process_path, read_token, s3_reasons, stand_in_exe, started_pids, this_version, wait_for,
+};
+
+/// "At once" for a client run as its own process: the 2 s of the harness
+/// conventions plus process start-up under a fully parallel test run. Still
+/// far below the 10 s retry window it must be told apart from.
+const AT_ONCE_PROCESS: Duration = Duration::from_millis(3_500);
+
+/// The daemons a layout's client started that are still alive.
+fn alive_started(layout: &ClientLayout) -> Vec<u32> {
+    alive_started_from(&layout.home.path, &layout.dir.join("svapna-daemon.exe"))
+}
+
+fn count_lines(layout: &ClientLayout, message: &str) -> usize {
+    log_lines(&layout.home.path)
+        .iter()
+        .filter(|l| field(l, "message").and_then(Value::as_str) == Some(message))
+        .count()
+}
+
+/// T-P1.1-19: `connect_or_start` starts the daemon, which outlives the client (A5, C1, C2, L2).
+#[tokio::test]
+async fn t19_start_on_demand() {
+    let layout = ClientLayout::new(true);
+    let run = layout.run_default();
+    assert_eq!(run.status.code(), Some(0), "client failed: {}", run.result);
+    assert!(run.elapsed < Duration::from_secs(10));
+    let ok = run.ok().expect("ok");
+    assert_eq!(
+        ok["daemon"],
+        json!({ "protocolVersion": PROTO, "daemonVersion": this_version(), "runningTasks": 0 })
+    );
+    let alive = alive_started(&layout);
+    assert_eq!(alive.len(), 1, "daemons alive after client exit: {alive:?}");
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let mut raw = Raw::open(&pipe_for(&layout.home.path)).await;
+    let r = raw
+        .hello(&read_token(&layout.home.path).expect("token in temp home"))
+        .await;
+    assert!(r.get("result").is_some(), "{r}");
+}
+
+/// T-P1.1-20 (a, b): the started daemon holds no client handles and survives
+/// the client being killed (C1, K21).
+#[tokio::test]
+async fn t20_detached() {
+    let layout = ClientLayout::new(true);
+    let mut cmd = layout.command();
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let out = super::support::blocking(move || cmd.output().expect("run")).await;
+    assert!(out.status.success());
+    assert_eq!(
+        alive_started(&layout).len(),
+        1,
+        "daemon not alive after piped run"
+    );
+
+    let layout = ClientLayout::new(true);
+    let mut cmd = layout.command();
+    cmd.env("SVAPNA_TEST_CLIENT_HOLD", "1");
+    let mut child = cmd.spawn().expect("spawn");
+    assert!(wait_for(Duration::from_secs(15), || layout
+        .dir
+        .join("result.json")
+        .exists()));
+    child.kill().expect("kill client");
+    let _ = child.wait();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        alive_started(&layout).len(),
+        1,
+        "daemon died with the client"
+    );
+    let mut raw = Raw::open(&pipe_for(&layout.home.path)).await;
+    assert!(
+        raw.hello(&read_token(&layout.home.path).expect("token"))
+            .await
+            .get("result")
+            .is_some()
+    );
+}
+
+/// T-P1.1-22: a running daemon of the same build is reused (C1, C3, K2, N5).
+#[tokio::test]
+async fn t22_reuse_same_build() {
+    let layout = ClientLayout::new(true);
+    let mut d = TestDaemon::start(&layout.home.path);
+    for _ in 0..2 {
+        let run = layout.run_default();
+        assert!(run.ok().is_some(), "{}", run.result);
+    }
+    assert!(d.running());
+    assert_eq!(started_pids(&layout.home.path), vec![d.pid()]);
+    assert_eq!(count_lines(&layout, "shutdown requested"), 0);
+}
+
+/// T-P1.1-23: concurrent `connect_or_start` calls leave one daemon (C1, L1, S3).
+#[tokio::test]
+async fn t23_concurrent_clients() {
+    for round in 0..3 {
+        let layout = ClientLayout::new(true);
+        let mut children: Vec<_> = (0..4)
+            .map(|i| {
+                let mut c = layout.command();
+                c.env(
+                    "SVAPNA_TEST_RESULT",
+                    layout.dir.join(&format!("result{i}.json")),
+                );
+                c.spawn().expect("spawn")
+            })
+            .collect();
+        for c in &mut children {
+            assert!(
+                c.wait().expect("wait").success(),
+                "round {round}: a client failed"
+            );
+        }
+        let alive = alive_started(&layout);
+        assert_eq!(alive.len(), 1, "round {round}: alive daemons {alive:?}");
+        let mut raw = Raw::open(&pipe_for(&layout.home.path)).await;
+        assert!(
+            raw.hello(&read_token(&layout.home.path).expect("token"))
+                .await
+                .get("result")
+                .is_some()
+        );
+        let spawned_failures = s3_reasons(&layout.home.path).len();
+        let starts = started_pids(&layout.home.path).len();
+        assert_eq!(
+            starts, 1,
+            "round {round}: more than one daemon got past S3 ({spawned_failures} refused)"
+        );
+    }
+}
+
+/// T-P1.1-24: a stale token from a killed daemon does not break start-up (C1, K20, H2).
+#[tokio::test]
+async fn t24_stale_token() {
+    let layout = ClientLayout::new(true);
+    drop(TestDaemon::start(&layout.home.path)); // force-killed, token stays
+    for i in 0..10 {
+        let stale = read_token(&layout.home.path).expect("stale token");
+        let pipe = pipe_for(&layout.home.path);
+        assert!(wait_for(Duration::from_secs(5), || !pipe_exists(&pipe)));
+        let run = layout.run_default();
+        assert!(run.ok().is_some(), "cycle {i}: {}", run.result);
+        assert!(run.elapsed < Duration::from_secs(10));
+        let fresh = read_token(&layout.home.path).expect("token");
+        assert_ne!(fresh, stale, "cycle {i}: token unchanged");
+        kill_in_dir(&layout.dir.path);
+    }
+}
+
+/// T-P1.1-25: token problems with an already-running daemon fail at once (C1, K20).
+#[tokio::test]
+async fn t25_token_problems_running_daemon() {
+    for (variant, want) in [
+        ("a", "HandshakeRejected"),
+        ("b", "TokenUnreadable"),
+        ("c", "TokenUnreadable"),
+    ] {
+        let layout = ClientLayout::new(true);
+        let mut d = TestDaemon::start(&layout.home.path);
+        let token = super::support::token_path(&layout.home.path);
+        match variant {
+            "a" => std::fs::write(&token, "cd".repeat(32)).expect("overwrite"),
+            "b" => std::fs::remove_file(&token).expect("delete"),
+            _ => {
+                std::fs::remove_file(&token).expect("delete");
+                std::fs::create_dir(&token).expect("dir");
+            }
+        }
+        let hellos_before = hello_lines(&layout);
+        let run = layout.run_default();
+        assert_eq!(run.err(), Some(want), "variant {variant}: {}", run.result);
+        assert!(
+            run.elapsed < AT_ONCE_PROCESS,
+            "variant {variant}: took {:?}",
+            run.elapsed
+        );
+        if variant == "a" {
+            assert_eq!(
+                hello_lines(&layout) - hellos_before,
+                1,
+                "more than one hello attempt"
+            );
+        }
+        assert!(d.running());
+        assert_eq!(started_pids(&layout.home.path), vec![d.pid()]);
+    }
+}
+
+fn hello_lines(layout: &ClientLayout) -> usize {
+    log_lines(&layout.home.path)
+        .iter()
+        .filter(|l| {
+            field(l, "method").and_then(Value::as_str) == Some("daemon.hello")
+                && field(l, "dir").and_then(Value::as_str) == Some("in")
+        })
+        .count()
+}
+
+/// T-P1.1-26: a missing binary fails at once; a dying binary within 10 s (C1, K22).
+#[tokio::test]
+async fn t26_binary_missing_or_dying() {
+    let layout = ClientLayout::new(false);
+    let run = layout.run_default();
+    assert_eq!(run.err(), Some("DaemonBinaryMissing"), "{}", run.result);
+    assert!(run.elapsed < AT_ONCE_PROCESS, "took {:?}", run.elapsed);
+
+    let layout = ClientLayout::new(false);
+    std::fs::copy(stand_in_exe(), layout.dir.join("svapna-daemon.exe")).expect("decoy");
+    let run = layout.run_default();
+    assert_eq!(run.err(), Some("ConnectTimedOut"), "{}", run.result);
+    // 10 s window plus process start-up under a fully parallel test run.
+    assert!(
+        run.elapsed <= Duration::from_millis(13_500),
+        "took {:?}",
+        run.elapsed
+    );
+    assert!(
+        !decoy_markers(&layout.dir.path).is_empty(),
+        "the binary at the fixed path never ran"
+    );
+}
+
+/// Runs the layout's client against an in-process fake.
+async fn run_against(
+    fake_cfg: FakeConfig,
+    client_version: Option<&str>,
+) -> (ClientLayout, FakeDaemon, super::support::ClientRun) {
+    let layout = ClientLayout::new(true);
+    let fake = FakeDaemon::start(&layout.home.path, fake_cfg);
+    let mut cmd = layout.command();
+    if let Some(v) = client_version {
+        cmd.env("SVAPNA_TEST_CLIENT_VERSION", v);
+    }
+    let run = layout.run_async(cmd).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    (layout, fake, run)
+}
+
+/// T-P1.1-32: newer daemon, same protocol: used, never stopped (A9, C3, N5).
+#[tokio::test]
+async fn t32_newer_same_protocol() {
+    for semver in ["0.0.1", "1.0.0"] {
+        let (layout, fake, run) = run_against(FakeConfig::ready(semver, "fake", 0), None).await;
+        let ok = run.ok().unwrap_or_else(|| panic!("{}", run.result));
+        assert_eq!(ok["daemon"]["daemonVersion"]["semver"], json!(semver));
+        assert_eq!(fake.shutdowns(), Vec::<Value>::new());
+        assert!(
+            log_text(&layout.home.path).is_empty(),
+            "a daemon was spawned"
+        );
+    }
+}
+
+/// T-P1.1-33: newer daemon, protocol mismatch: close at once, "update the app" (A9, N5, K6, K7).
+#[tokio::test]
+async fn t33_newer_mismatch() {
+    let (layout, fake, run) =
+        run_against(FakeConfig::mismatch(PROTO + 1, "1.0.0", "fake", 0), None).await;
+    assert_eq!(run.err(), Some("NewerDaemonIncompatible"), "{}", run.result);
+    assert_eq!(fake.shutdowns(), Vec::<Value>::new());
+    let events = fake.events();
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, Event::BytesAfterMismatch)),
+        "bytes after -32003: {events:?}"
+    );
+    let closed = events.iter().find_map(|e| match e {
+        Event::Closed(Some(t)) => Some(*t),
+        _ => None,
+    });
+    assert!(
+        closed.is_some_and(|t| t < Duration::from_secs(1)),
+        "not closed at once: {events:?}"
+    );
+    assert!(
+        log_text(&layout.home.path).is_empty(),
+        "a daemon was spawned"
+    );
+}
+
+/// T-P1.1-34: older idle daemon, same protocol: replaced (A9, C3, K5).
+#[tokio::test]
+async fn t34_older_idle_replaced() {
+    let (layout, fake, run) = run_against(FakeConfig::ready("0.0.0-alpha", "fake", 0), None).await;
+    let ok = run.ok().unwrap_or_else(|| panic!("{}", run.result));
+    assert_eq!(ok["daemon"]["daemonVersion"], this_version());
+    let shutdowns = fake.shutdowns();
+    assert_eq!(shutdowns.len(), 1);
+    assert_eq!(
+        shutdowns[0],
+        json!({ "reason": "replace", "clientVersion": this_version() })
+    );
+    assert_eq!(alive_started(&layout).len(), 1);
+}
+
+/// T-P1.1-35: older busy daemon: used, "older daemon busy" (A9, C3).
+#[tokio::test]
+async fn t35_older_busy() {
+    let (layout, fake, run) = run_against(FakeConfig::ready("0.0.0-alpha", "fake", 2), None).await;
+    let ok = run.ok().unwrap_or_else(|| panic!("{}", run.result));
+    assert_eq!(ok["notice"], json!("OlderDaemonBusy"));
+    assert_eq!(fake.shutdowns(), Vec::<Value>::new());
+    assert_eq!(log_text(&layout.home.path), "", "a daemon was spawned");
+}
+
+/// T-P1.1-36: an older daemon refusing with -32005 is treated as busy (C3).
+#[tokio::test]
+async fn t36_refused_is_busy() {
+    let mut cfg = FakeConfig::ready("0.0.0-alpha", "fake", 0);
+    cfg.replace = ReplaceMode::Refuse;
+    let (layout, fake, run) = run_against(cfg, None).await;
+    let ok = run.ok().unwrap_or_else(|| panic!("{}", run.result));
+    assert_eq!(ok["notice"], json!("OlderDaemonBusy"));
+    assert_eq!(fake.shutdowns().len(), 1);
+    assert_eq!(log_text(&layout.home.path), "", "a daemon was spawned");
+}
+
+/// T-P1.1-37: an old daemon that never exits: "replace timed out" at about 6 s (C3, K5).
+#[tokio::test]
+async fn t37_replace_timed_out() {
+    let mut cfg = FakeConfig::ready("0.0.0-alpha", "fake", 0);
+    cfg.replace = ReplaceMode::AcceptStay;
+    let (layout, _fake, run) = run_against(cfg, None).await;
+    assert_eq!(run.err(), Some("ReplaceTimedOut"), "{}", run.result);
+    assert!(
+        run.elapsed >= Duration::from_secs(6) && run.elapsed <= Duration::from_millis(8_500),
+        "took {:?}",
+        run.elapsed
+    );
+    assert!(
+        log_text(&layout.home.path).is_empty(),
+        "a daemon was spawned"
+    );
+}
+
+/// T-P1.1-38: at most one replace: "version mismatch after replace" (C3, K5).
+#[tokio::test]
+async fn t38_one_replace_only() {
+    let layout = ClientLayout::new(false);
+    std::fs::copy(stand_in_exe(), layout.dir.join("svapna-daemon.exe")).expect("fake exe");
+    let fake = FakeDaemon::start(
+        &layout.home.path,
+        FakeConfig::ready("0.0.0-alpha", "fake", 0),
+    );
+    let mut cmd = layout.command();
+    cmd.env("SVAPNA_TEST_DAEMON_ROLE", "fake-older");
+    let run = layout.run_async(cmd).await;
+    assert_eq!(
+        run.err(),
+        Some("VersionMismatchAfterReplace"),
+        "{}",
+        run.result
+    );
+    assert_eq!(fake.shutdowns().len(), 1);
+    let second =
+        std::fs::read_to_string(layout.home.join("standin-methods.log")).unwrap_or_default();
+    assert!(
+        second.contains("daemon.hello"),
+        "the second daemon got no hello: {second}"
+    );
+    assert!(
+        !second.contains("daemon.shutdown"),
+        "the second daemon got a shutdown: {second}"
+    );
+}
+
+/// T-P1.1-58: the client replaces an idle older daemon after -32003 (A15, C3, H4).
+#[tokio::test]
+async fn t58_mismatch_older_replaced() {
+    let (layout, fake, run) = run_against(
+        FakeConfig::mismatch(PROTO - 1, "0.0.0-alpha", "fake", 0),
+        None,
+    )
+    .await;
+    assert!(run.ok().is_some(), "{}", run.result);
+    let msgs = fake.methods();
+    assert_eq!(
+        msgs,
+        ["daemon.hello", "daemon.shutdown"],
+        "replace not sent on the -32003 connection"
+    );
+    assert_eq!(fake.shutdowns()[0]["reason"], json!("replace"));
+    assert_eq!(alive_started(&layout).len(), 1);
+}
+
+/// T-P1.1-59: older, busy and incompatible: typed error, not stopped (C3, K4).
+#[tokio::test]
+async fn t59_mismatch_older_busy() {
+    let (layout, fake, run) = run_against(
+        FakeConfig::mismatch(PROTO - 1, "0.0.0-alpha", "fake", 2),
+        None,
+    )
+    .await;
+    assert_eq!(
+        run.err(),
+        Some("OlderDaemonBusyIncompatible"),
+        "{}",
+        run.result
+    );
+    assert_eq!(fake.shutdowns(), Vec::<Value>::new());
+    assert_eq!(log_text(&layout.home.path), "", "a daemon was spawned");
+}
+
+/// T-P1.1-64: the client replaces an idle daemon of the same semver but another build (A17, C3, K3).
+#[tokio::test]
+async fn t64_same_semver_other_build() {
+    let (layout, fake, run) = run_against(FakeConfig::ready(SEMVER, "other-build", 0), None).await;
+    assert!(run.ok().is_some(), "{}", run.result);
+    assert_eq!(fake.shutdowns().len(), 1);
+    assert_eq!(alive_started(&layout).len(), 1);
+}
+
+/// T-P1.1-89: replace waits for the old daemon's pipe to disappear (C3, K5).
+#[tokio::test]
+async fn t89_waits_for_pipe_to_go() {
+    let mut cfg = FakeConfig::ready("0.0.0-alpha", "fake", 0);
+    cfg.replace = ReplaceMode::AcceptStop(Duration::from_secs(3));
+    let (layout, fake, run) = run_against(cfg, None).await;
+    assert!(run.ok().is_some(), "{}", run.result);
+    assert!(run.elapsed >= Duration::from_secs(3) && run.elapsed < Duration::from_secs(13));
+    assert!(fake.stopped_at().is_some());
+    let refused = s3_reasons(&layout.home.path).len();
+    assert_eq!(
+        refused,
+        0,
+        "a daemon was started while the old pipe still existed:
+{}",
+        log_text(&layout.home.path)
+    );
+    assert_eq!(started_pids(&layout.home.path).len(), 1);
+}
+
+/// T-P1.1-65 and 66: PATH and working-directory hijack is ignored (A18, C1, K22).
+#[tokio::test]
+async fn t65_t66_path_hijack() {
+    for with_real in [true, false] {
+        let layout = ClientLayout::new(with_real);
+        let dir_p = TempDir::new("decoy-path");
+        let dir_w = TempDir::new("decoy-cwd");
+        for d in [&dir_p, &dir_w] {
+            std::fs::copy(stand_in_exe(), d.join("svapna-daemon.exe")).expect("decoy");
+        }
+        let mut cmd = layout.command();
+        cmd.env("PATH", path_with_first(&dir_p.path))
+            .current_dir(&dir_w.path);
+        let run = layout.run(&mut cmd);
+        if with_real {
+            assert!(run.ok().is_some(), "{}", run.result);
+            let pid = *started_pids(&layout.home.path).first().expect("started");
+            let path = process_path(pid).expect("path");
+            assert!(
+                path.eq_ignore_ascii_case(&layout.dir.join("svapna-daemon.exe").to_string_lossy()),
+                "{path}"
+            );
+        } else {
+            assert_eq!(run.err(), Some("DaemonBinaryMissing"), "{}", run.result);
+            assert!(run.elapsed < AT_ONCE_PROCESS, "took {:?}", run.elapsed);
+        }
+        assert!(
+            decoy_markers(&dir_p.path).is_empty() && decoy_markers(&dir_w.path).is_empty(),
+            "a decoy ran"
+        );
+    }
+}
+
+/// T-P1.1-91: buildId is the git commit, shared by client and daemon (K2, H5).
+#[tokio::test]
+async fn t91_build_id_is_git_commit() {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..");
+    let head = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .expect("git");
+    let head = String::from_utf8_lossy(&head.stdout).trim().to_owned();
+    let (hash, rest) = BUILD_ID.split_at(BUILD_ID.len().min(40));
+    assert!(
+        hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
+        "buildId {BUILD_ID}"
+    );
+    assert!(rest.is_empty() || rest == "-dirty", "buildId {BUILD_ID}");
+    assert_eq!(hash, head, "buildId is not HEAD");
+    // The client stand-in (same build) and the daemon agree: a running daemon is reused.
+    let layout = ClientLayout::new(true);
+    let run = layout.run_default();
+    let ok = run.ok().unwrap_or_else(|| panic!("{}", run.result));
+    assert_eq!(ok["clientVersion"], ok["daemon"]["daemonVersion"]);
+    assert_eq!(ok["daemon"]["daemonVersion"]["buildId"], json!(BUILD_ID));
+}
+
+/// T-P1.1-93: a real daemon newer than the client is used, never stopped (N5, C3, K22).
+#[tokio::test]
+async fn t93_real_newer_daemon() {
+    let layout = ClientLayout::new(true);
+    let mut d = TestDaemon::start(&layout.home.path);
+    let mut cmd = layout.command();
+    cmd.env("SVAPNA_TEST_CLIENT_VERSION", "0.0.0-alpha|old");
+    let run = layout.run(&mut cmd);
+    assert!(run.ok().is_some(), "{}", run.result);
+    assert!(d.running());
+    assert_eq!(count_lines(&layout, "shutdown requested"), 0);
+}
+
+/// T-P1.1-94: a real daemon older than the client: one replace, then mismatch (K5, C3, L3).
+#[tokio::test]
+async fn t94_real_older_daemon() {
+    let layout = ClientLayout::new(true);
+    let mut d = TestDaemon::start(&layout.home.path);
+    let mut cmd = layout.command();
+    cmd.env("SVAPNA_TEST_CLIENT_VERSION", format!("0.0.1|{BUILD_ID}"));
+    let run = layout.run(&mut cmd);
+    assert_eq!(
+        run.err(),
+        Some("VersionMismatchAfterReplace"),
+        "{}",
+        run.result
+    );
+    let status = d
+        .wait_exit(Duration::from_secs(5))
+        .expect("first daemon still running");
+    assert_eq!(status.code(), Some(0));
+    assert_eq!(
+        started_pids(&layout.home.path).len(),
+        2,
+        "no second daemon started"
+    );
+    assert_eq!(count_lines(&layout, "shutdown requested"), 1);
+}

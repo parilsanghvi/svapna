@@ -7,7 +7,8 @@
     Runs under Windows PowerShell 5.1. Every native tool's exit code is
     checked, and the script stops at the first failure. In order:
        1. tool check (C12)
-       2. lint policy: unsafe and group escapes, lint config (M2, C1, C18)
+       2. lint policy: unsafe and group escapes, lint config (M2, C1, C18),
+          and the Windows API dependency rule (P1.1 K28)
        3. pnpm install --frozen-lockfile
        4. pnpm audit, failing on high and critical (C22)
        5. pnpm licenses of production dependencies against deny.toml's allow list (C22)

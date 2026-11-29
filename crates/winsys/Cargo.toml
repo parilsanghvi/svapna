@@ -4,5 +4,20 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[dependencies]
+# K28: winsys is the only crate that depends on windows-sys directly.
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
+# The pipe-creation wrapper hands back a tokio named-pipe server (S2, S3).
+tokio = { version = "1.54.1", features = ["net"] }
+
 [lints]
 workspace = true

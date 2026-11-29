@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    The test agent's fast static checks for P1.0 (C14, C17). scripts/ci.ps1
+    The test agent's fast static checks for P1.0 and P1.1 (C14, C17). scripts/ci.ps1
     calls this once, after `pnpm install`; it can also be run on its own:
 
       powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/static.ps1
@@ -606,11 +606,47 @@ Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C3)' {
     if ($ciPs1 -match "SilentlyContinue" -and ([regex]::Matches($ciPs1, 'SilentlyContinue').Count -ne @([regex]::Matches($ciPs1, 'Get-Command \$Tool -ErrorAction SilentlyContinue')).Count)) { 'ci.ps1 uses SilentlyContinue outside the tool check' }
 }
 
-Test-Case 'T-P1.0-64' 'no dependency beyond the scaffold (N3)' {
-    $rustAllowed = @('tauri', 'tauri-build')
+# T-P1.0-64 was written for P1.0's own scope (N3: only the Tauri crate had
+# dependencies). From P1.1 on, N3 is checked as: every direct Rust dependency
+# is recorded in docs/versions.md, whose "Used by" column names the crate that
+# uses it, and every crate named there really depends on it. No Tauri
+# plugins. The npm allowlist is unchanged.
+function Get-VersionsRustRows {
+    $rows = @{}
+    $inRust = $false
+    foreach ($l in ((Read-Text 'docs/versions.md') -split "`r?`n")) {
+        if ($l -match '^##\s') { $inRust = ($l -match '^##\s+Rust crates'); continue }
+        if (-not $inRust -or $l -notmatch '^\|') { continue }
+        $cells = @($l.Trim().Trim('|').Split('|') | ForEach-Object { $_.Trim() })
+        if ($cells.Count -lt 3 -or $cells[0] -eq 'Crate' -or $cells[0] -match '^-+$') { continue }
+        $rows[$cells[0]] = @([regex]::Matches($cells[2], '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value })
+    }
+    return $rows
+}
+
+Test-Case 'T-P1.0-64' 'every dependency is recorded for the crate that uses it; no Tauri plugins (N3, C7)' {
+    $rows = Get-VersionsRustRows
+    $alias = @{}
+    foreach ($p in (Get-CargoMetadata).packages) {
+        $dir = (Split-Path (Get-RelPath $p.manifest_path) -Parent).Replace('\', '/')
+        $alias[$p.name] = @($p.name, $dir)
+    }
+    $users = @{}
     foreach ($d in (Get-RustDeps)) {
-        if ($rustAllowed -notcontains $d.Name) { "Rust dependency $($d.Name) in $($d.Crate) is not on the scaffold allowlist" }
-        elseif ($d.Crate -ne 'svapna-app') { "Rust dependency $($d.Name) in $($d.Crate): only the Tauri crate has dependencies in P1.0" }
+        if ($d.Path) { continue }
+        if ($d.Name -like 'tauri-plugin-*') { "Tauri plugin $($d.Name) in $($d.Crate)"; continue }
+        if (-not $users.ContainsKey($d.Name)) { $users[$d.Name] = New-Object System.Collections.Generic.List[string] }
+        $users[$d.Name].Add($d.Crate)
+        if (-not $rows.ContainsKey($d.Name)) { "Rust dependency $($d.Name) of $($d.Crate) has no row in docs/versions.md"; continue }
+        $named = @($rows[$d.Name] | Where-Object { $alias[$d.Crate] -contains $_ })
+        if ($named.Count -eq 0) { "docs/versions.md does not name $($d.Crate) as a user of $($d.Name) (Used by: $($rows[$d.Name] -join ', '))" }
+    }
+    foreach ($name in $rows.Keys) {
+        foreach ($u in $rows[$name]) {
+            $pkg = @($alias.Keys | Where-Object { $alias[$_] -contains $u })
+            if ($pkg.Count -eq 0) { continue }
+            if (-not ($users.ContainsKey($name) -and $users[$name].Contains($pkg[0]))) { "docs/versions.md names $u as a user of $name, but it does not depend on it" }
+        }
     }
     $prodAllowed = @('react', 'react-dom', '@tauri-apps/api')
     $devAllowed = @('@tauri-apps/cli', 'vite', '@vitejs/plugin-react', 'typescript', 'eslint', '@eslint/js', 'typescript-eslint', '@eslint-community/eslint-plugin-eslint-comments', 'prettier', 'vitest', '@types/react', '@types/react-dom')
@@ -676,6 +712,60 @@ Test-Case 'T-P1.0-77' 'Vitest --passWithNoTests only while no frontend test exis
         if ($tests.Count -eq 0 -and -not $has -and $pair[1] -match 'vitest') { "$($pair[0]) runs Vitest without --passWithNoTests while there are no tests" }
         if ($tests.Count -gt 0 -and $has) { "$($pair[0]) still passes --passWithNoTests although $($tests.Count) frontend test file(s) exist (C19)" }
     }
+}
+
+# --- P1.1 static checks (docs/specs/p1.1-protocol-tests.md) -----------------
+
+function Get-RustFiles([string]$Under = '') {
+    $all = @(& git ls-files --cached --others --exclude-standard -- '*.rs')
+    @($all | Where-Object { $_ -and ($Under -eq '' -or $_.StartsWith($Under)) -and (Test-Path -LiteralPath $_) })
+}
+
+Test-Case 'T-P1.1-82' 'unsafe and the Windows API crates stay in winsys (S5, N4, K28)' {
+    foreach ($f in (Get-RustFiles | Where-Object { -not $_.StartsWith('crates/winsys/') })) {
+        $lines = (Read-Text $f) -split "`r?`n"
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            $l = $lines[$i]
+            if ($l.TrimStart().StartsWith('//')) { continue }
+            if ($l -match '\bunsafe\s*(\{|fn\b|impl\b|trait\b|extern\b)') { "${f}:$($i + 1): unsafe outside winsys" }
+        }
+    }
+    foreach ($f in (Get-RustFiles 'crates/winsys/src/')) {
+        $lines = (Read-Text $f) -split "`r?`n"
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^\s*pub\s+unsafe\s+(fn|trait)\b') { "${f}:$($i + 1): public unsafe API in winsys (S5)" }
+        }
+    }
+    foreach ($p in (Get-CargoMetadata).packages) {
+        if ($p.name -eq 'svapna-winsys') { continue }
+        foreach ($d in $p.dependencies) {
+            if ($d.name -in @('windows-sys', 'windows')) { "$($p.name) depends directly on $($d.name) (K28)" }
+        }
+    }
+    $policy = Read-Text 'scripts/check-lint-policy.ps1'
+    if ($policy -notmatch 'windows-sys' -or $policy -notmatch 'svapna-winsys') { 'check-lint-policy.ps1 has no Windows API dependency rule (K28)' }
+    if ($ciPs1 -notmatch 'check-lint-policy\.ps1') { 'ci.ps1 does not run check-lint-policy.ps1 (K28)' }
+}
+
+Test-Case 'T-P1.1-90 (static)' 'no network listener in the daemon, ipc, protocol or winsys code or dependencies (N3)' {
+    foreach ($dir in @('crates/daemon/src/', 'crates/ipc/src/', 'crates/protocol/src/', 'crates/winsys/src/')) {
+        foreach ($f in (Get-RustFiles $dir)) {
+            if ((Read-Text $f) -match '\b(TcpListener|UdpSocket|TcpStream)\b') { "${f}: uses $($Matches[1])" }
+        }
+    }
+    $servers = @('hyper', 'hyper-util', 'axum', 'warp', 'actix-web', 'tiny_http', 'rocket', 'poem', 'salvo', 'tide', 'tower-http')
+    foreach ($d in (Get-RustDeps)) {
+        if ($d.Crate -in @('svapna-daemon', 'svapna-ipc', 'svapna-protocol', 'svapna-winsys') -and $servers -contains $d.Name) { "$($d.Crate) depends on the server crate $($d.Name)" }
+    }
+}
+
+Test-Case 'T-P1.1-51 (static)' 'generated TypeScript types exist for every P1.1 wire type (P2)' {
+    $need = @('BuildVersion', 'HelloParams', 'HelloResult', 'ShutdownParams', 'ShutdownReason', 'ShutdownResult', 'StopAllTasksParams', 'StopAllTasksResult', 'ChatEventParams', 'ChatEvent', 'UserMessageSpan', 'SpanOrigin', 'ProviderSetKeyParams', 'Secret')
+    foreach ($n in $need) {
+        if (-not (Test-Path -LiteralPath "app/src/generated/$n.ts")) { "app/src/generated/$n.ts is missing" }
+    }
+    $seqFile = 'app/src/generated/ChatEventParams.ts'
+    if ((Test-Path -LiteralPath $seqFile) -and (Read-Text $seqFile) -notmatch '\bseq:\s*number') { 'ChatEventParams.seq is not a TypeScript number' }
 }
 
 Write-Host ''

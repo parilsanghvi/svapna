@@ -1,0 +1,451 @@
+//! One client connection: framing, the handshake, and the methods of this
+//! package (W1 to W4, H1 to H6, L3, N1, K8 to K13, K34, K35, R3-1).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use svapna_ipc::framing::{FrameError, LineReader, write_message};
+use svapna_protocol::{
+    BuildVersion, DaemonAge, ErrorCode, ErrorObject, HelloParams, HelloResult, PROTOCOL_VERSION,
+    RequestId, Response, Secret, ShutdownParams, ShutdownReason, ShutdownResult,
+    StopAllTasksResult, daemon_age, method,
+};
+use tokio::io::{ReadHalf, WriteHalf};
+use tokio::net::windows::named_pipe::NamedPipeServer;
+use tokio::sync::watch;
+use tokio::time::{Instant, sleep_until, timeout};
+
+/// A connection must complete the handshake within this time (H6).
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A connection that got -32003 closes this long after it (K8, K34).
+const MISMATCH_GRACE: Duration = Duration::from_secs(5);
+
+/// How long the connection that asked for shutdown is kept open so the
+/// client can read the `{}` answer.
+const SHUTDOWN_LINGER: Duration = Duration::from_secs(1);
+
+/// What every connection shares.
+pub struct Shared {
+    /// The token clients must present (H2).
+    pub token: Secret,
+    /// This daemon's build (H5).
+    pub version: BuildVersion,
+    /// Set to true to stop the daemon (L3).
+    pub shutdown: watch::Sender<bool>,
+}
+
+impl Shared {
+    /// The handshake answer, also the -32003 data (H4, H5, K13).
+    fn info(&self) -> HelloResult {
+        HelloResult {
+            protocol_version: PROTOCOL_VERSION,
+            daemon_version: self.version.clone(),
+            running_tasks: running_tasks(),
+        }
+    }
+}
+
+/// How many tasks are running. A stub until P1.5 (H5).
+const fn running_tasks() -> u32 {
+    0
+}
+
+/// Serves one connection until it closes, then logs why.
+pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: Option<u32>) {
+    let mut shutdown = shared.shutdown.subscribe();
+    let (read, write) = tokio::io::split(pipe);
+    let mut connection = Connection {
+        shared,
+        conn,
+        pid,
+        reader: LineReader::new(read),
+        writer: write,
+        state: State::AwaitHello,
+        deadline: Some(Instant::now() + HANDSHAKE_TIMEOUT),
+        write_failed: false,
+    };
+    let reason = if *shutdown.borrow_and_update() {
+        "daemon shutting down"
+    } else {
+        connection.run(&mut shutdown).await
+    };
+    tracing::info!(conn, pid, reason, "connection closed");
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    /// Nothing but `daemon.hello` yet (H1, N1).
+    AwaitHello,
+    /// Got -32003: only control calls work (H4, R3-1).
+    Mismatch,
+    /// Handshake done.
+    Ready,
+}
+
+/// What to do after a message.
+enum Flow {
+    Continue,
+    Close(&'static str),
+    Shutdown,
+}
+
+/// One incoming message, classified.
+enum Message {
+    Batch,
+    /// Not a valid request or notification; the id if one could be read.
+    Invalid(Option<RequestId>),
+    Notification(String),
+    Request {
+        id: RequestId,
+        method: String,
+        params: Option<Value>,
+    },
+}
+
+struct Connection {
+    shared: Arc<Shared>,
+    conn: u64,
+    pid: Option<u32>,
+    reader: LineReader<ReadHalf<NamedPipeServer>>,
+    writer: WriteHalf<NamedPipeServer>,
+    state: State,
+    deadline: Option<Instant>,
+    write_failed: bool,
+}
+
+impl Connection {
+    async fn run(&mut self, shutdown: &mut watch::Receiver<bool>) -> &'static str {
+        loop {
+            let deadline = self.deadline;
+            let next = tokio::select! {
+                line = self.reader.next_line() => line,
+                () = wait_until(deadline) => {
+                    return if self.state == State::Mismatch { "protocol mismatch timeout" } else { "handshake timeout" };
+                }
+                _ = shutdown.changed() => return "daemon shutting down",
+            };
+            let line = match next {
+                Ok(Some(line)) => line,
+                Ok(None) => return "closed by client",
+                Err(FrameError::Io(_)) => return "pipe error",
+                Err(FrameError::TooLong | FrameError::InvalidUtf8) => {
+                    // W2, K12: -32700 with a null id, then close.
+                    self.log(Direction::In, None, None);
+                    self.reply_error(None, None, ErrorCode::ParseError).await;
+                    return "invalid frame";
+                }
+            };
+            let flow = self.handle(&line).await;
+            if self.write_failed {
+                return "pipe error";
+            }
+            match flow {
+                Flow::Continue => {}
+                Flow::Close(reason) => return reason,
+                Flow::Shutdown => {
+                    let _ = self.shared.shutdown.send(true);
+                    // Give the client a moment to read the answer and close.
+                    let _ = timeout(SHUTDOWN_LINGER, async {
+                        while let Ok(Some(_)) = self.reader.next_line().await {}
+                    })
+                    .await;
+                    return "shutdown";
+                }
+            }
+        }
+    }
+
+    async fn handle(&mut self, line: &str) -> Flow {
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            self.log(Direction::In, None, None);
+            self.reply_error(None, None, ErrorCode::ParseError).await;
+            // K9: before the handshake it closes; K10: after, it stays.
+            return if self.state == State::AwaitHello {
+                Flow::Close("invalid JSON")
+            } else {
+                Flow::Continue
+            };
+        };
+        let message = classify(value);
+        match &message {
+            Message::Request { id, method, .. } => self.log(Direction::In, Some(method), Some(id)),
+            Message::Notification(method) => self.log(Direction::In, Some(method), None),
+            Message::Invalid(id) => self.log(Direction::In, None, id.as_ref()),
+            Message::Batch => self.log(Direction::In, None, None),
+        }
+        match self.state {
+            State::AwaitHello => self.handle_first(message).await,
+            State::Mismatch => self.handle_mismatch(message).await,
+            State::Ready => self.handle_ready(message).await,
+        }
+    }
+
+    /// The first message (H1, K9).
+    async fn handle_first(&mut self, message: Message) -> Flow {
+        match message {
+            Message::Invalid(id) => {
+                self.reply_error(id, None, ErrorCode::HandshakeRequired)
+                    .await;
+                Flow::Close("handshake required")
+            }
+            Message::Notification(m) if m == method::HELLO => {
+                Flow::Close("hello sent as a notification")
+            }
+            Message::Batch | Message::Notification(_) => {
+                self.reply_error(None, None, ErrorCode::HandshakeRequired)
+                    .await;
+                Flow::Close("handshake required")
+            }
+            Message::Request { id, method, params } => {
+                if method == method::HELLO {
+                    self.hello(id, params).await
+                } else {
+                    self.reply_error(Some(id), Some(&method), ErrorCode::HandshakeRequired)
+                        .await;
+                    Flow::Close("handshake required")
+                }
+            }
+        }
+    }
+
+    /// A connection that got -32003 (H4, K8, K34, R3-1).
+    async fn handle_mismatch(&mut self, message: Message) -> Flow {
+        match message {
+            Message::Batch => {
+                self.reply_error(None, None, ErrorCode::InvalidRequest)
+                    .await;
+            }
+            Message::Invalid(id) => self.reply_error(id, None, ErrorCode::InvalidRequest).await,
+            Message::Notification(_) => {}
+            Message::Request { id, method, params } => match method.as_str() {
+                method::HELLO => return self.hello(id, params).await,
+                method::STOP_ALL_TASKS => self.stop_all_tasks(id, params).await,
+                method::SHUTDOWN => return self.shutdown(id, params).await,
+                _ => {
+                    let data = info_value(&self.shared);
+                    self.reply(
+                        Some(id),
+                        Some(&method),
+                        Err(ErrorObject::with_data(ErrorCode::ProtocolMismatch, data)),
+                    )
+                    .await;
+                }
+            },
+        }
+        Flow::Continue
+    }
+
+    /// After the handshake (W1, K8, K10, P1).
+    async fn handle_ready(&mut self, message: Message) -> Flow {
+        match message {
+            Message::Batch => {
+                self.reply_error(None, None, ErrorCode::InvalidRequest)
+                    .await;
+            }
+            Message::Invalid(id) => self.reply_error(id, None, ErrorCode::InvalidRequest).await,
+            Message::Notification(_) => {}
+            Message::Request { id, method, params } => match method.as_str() {
+                method::HELLO => {
+                    self.reply_error(Some(id), Some(&method), ErrorCode::InvalidRequest)
+                        .await;
+                }
+                method::STOP_ALL_TASKS => self.stop_all_tasks(id, params).await,
+                method::SHUTDOWN => return self.shutdown(id, params).await,
+                // provider.setKey arrives in P1.3; until then -32601.
+                _ => {
+                    self.reply_error(Some(id), Some(&method), ErrorCode::MethodNotFound)
+                        .await;
+                }
+            },
+        }
+        Flow::Continue
+    }
+
+    /// `daemon.hello`, validated in the order of K35: token, params shape,
+    /// protocol version.
+    async fn hello(&mut self, id: RequestId, params: Option<Value>) -> Flow {
+        let m = Some(method::HELLO);
+        let token_ok = params
+            .as_ref()
+            .and_then(|p| p.get("token"))
+            .and_then(Value::as_str)
+            .is_some_and(|t| crate::token::matches(&self.shared.token, t));
+        if !token_ok {
+            // H3: no version information.
+            self.reply_error(Some(id), m, ErrorCode::HandshakeRejected)
+                .await;
+            return Flow::Close("handshake rejected");
+        }
+        let hello = params
+            .filter(Value::is_object)
+            .and_then(|p| serde_json::from_value::<HelloParams>(p).ok())
+            .filter(|h| h.client_version.has_valid_semver());
+        let Some(hello) = hello else {
+            self.reply_error(Some(id), m, ErrorCode::InvalidParams)
+                .await;
+            return Flow::Close("invalid hello params");
+        };
+        let data = info_value(&self.shared);
+        if hello.protocol_version != PROTOCOL_VERSION {
+            self.reply(
+                Some(id),
+                m,
+                Err(ErrorObject::with_data(ErrorCode::ProtocolMismatch, data)),
+            )
+            .await;
+            if self.state != State::Mismatch {
+                self.state = State::Mismatch;
+                self.deadline = Some(Instant::now() + MISMATCH_GRACE);
+            }
+            return Flow::Continue;
+        }
+        self.reply(Some(id), m, Ok(data)).await;
+        self.state = State::Ready;
+        self.deadline = None;
+        Flow::Continue
+    }
+
+    /// `daemon.shutdown` (L3, K6, A16).
+    async fn shutdown(&mut self, id: RequestId, params: Option<Value>) -> Flow {
+        let m = Some(method::SHUTDOWN);
+        let Some(params) = params
+            .filter(Value::is_object)
+            .and_then(|p| serde_json::from_value::<ShutdownParams>(p).ok())
+        else {
+            self.reply_error(Some(id), m, ErrorCode::InvalidParams)
+                .await;
+            return Flow::Continue;
+        };
+        if params.reason == ShutdownReason::Replace {
+            match daemon_age(&self.shared.version, &params.client_version) {
+                Err(_) => {
+                    self.reply_error(Some(id), m, ErrorCode::InvalidParams)
+                        .await;
+                    return Flow::Continue;
+                }
+                Ok(DaemonAge::Older) if running_tasks() == 0 => {}
+                Ok(_) => {
+                    self.reply_error(Some(id), m, ErrorCode::ReplaceRefused)
+                        .await;
+                    return Flow::Continue;
+                }
+            }
+        }
+        let reason = match params.reason {
+            ShutdownReason::UserQuit => "userQuit",
+            ShutdownReason::Replace => "replace",
+        };
+        tracing::info!(conn = self.conn, reason, "shutdown requested");
+        let result = serde_json::to_value(ShutdownResult {}).unwrap_or_else(|_| json!({}));
+        self.reply(Some(id), m, Ok(result)).await;
+        Flow::Shutdown
+    }
+
+    /// `daemon.stopAllTasks` (R3-1). Stops nothing until P1.5.
+    async fn stop_all_tasks(&mut self, id: RequestId, params: Option<Value>) {
+        let m = Some(method::STOP_ALL_TASKS);
+        if !matches!(params, None | Some(Value::Object(_))) {
+            self.reply_error(Some(id), m, ErrorCode::InvalidParams)
+                .await;
+            return;
+        }
+        let result = serde_json::to_value(StopAllTasksResult { stopped: 0 })
+            .unwrap_or_else(|_| json!({ "stopped": 0 }));
+        self.reply(Some(id), m, Ok(result)).await;
+    }
+
+    async fn reply_error(&mut self, id: Option<RequestId>, method: Option<&str>, code: ErrorCode) {
+        self.reply(id, method, Err(ErrorObject::new(code))).await;
+    }
+
+    /// Sends a response and logs it (method and id only, L5).
+    async fn reply(
+        &mut self,
+        id: Option<RequestId>,
+        method: Option<&str>,
+        outcome: Result<Value, ErrorObject>,
+    ) {
+        self.log(Direction::Out, method, id.as_ref());
+        let response = match (outcome, id) {
+            (Ok(result), Some(id)) => Response::success(id, result),
+            (Ok(_), None) => Response::error(None, ErrorObject::new(ErrorCode::InternalError)),
+            (Err(error), id) => Response::error(id, error),
+        };
+        if write_message(&mut self.writer, &response).await.is_err() {
+            self.write_failed = true;
+        }
+    }
+
+    /// One IPC log line: connection, client pid, direction, method, id (L5,
+    /// K25). Never params or results.
+    fn log(&self, dir: Direction, method: Option<&str>, id: Option<&RequestId>) {
+        let (conn, pid, dir) = (self.conn, self.pid, dir.as_str());
+        match id {
+            Some(RequestId::Number(n)) => tracing::info!(conn, pid, dir, method, id = *n, "ipc"),
+            Some(RequestId::String(s)) => {
+                tracing::info!(conn, pid, dir, method, id = s.as_str(), "ipc");
+            }
+            None => tracing::info!(conn, pid, dir, method, id = tracing::field::Empty, "ipc"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Direction {
+    In,
+    Out,
+}
+
+impl Direction {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::In => "in",
+            Self::Out => "out",
+        }
+    }
+}
+
+fn info_value(shared: &Shared) -> Value {
+    serde_json::to_value(shared.info()).unwrap_or(Value::Null)
+}
+
+/// Waits until `deadline`, or forever without one.
+async fn wait_until(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Classifies one parsed message (W1, W3, K9, K10, K11).
+fn classify(value: Value) -> Message {
+    let Value::Object(mut obj) = value else {
+        return if value.is_array() {
+            Message::Batch
+        } else {
+            Message::Invalid(None)
+        };
+    };
+    let id_present = obj.contains_key("id");
+    let id = obj.get("id").and_then(parse_id);
+    let version_ok = obj.get("jsonrpc").and_then(Value::as_str) == Some("2.0");
+    let method = obj.get("method").and_then(Value::as_str).map(str::to_owned);
+    let params = obj.remove("params");
+    let params_ok = matches!(params, None | Some(Value::Object(_) | Value::Array(_)));
+    match (version_ok && params_ok, method, id_present, id) {
+        (true, Some(method), false, _) => Message::Notification(method),
+        (true, Some(method), true, Some(id)) => Message::Request { id, method, params },
+        (_, _, _, id) => Message::Invalid(id),
+    }
+}
+
+/// A request id: a string, or a number that fits in an `i64`.
+fn parse_id(value: &Value) -> Option<RequestId> {
+    match value {
+        Value::String(s) => Some(RequestId::String(s.clone())),
+        Value::Number(n) => n.as_i64().map(RequestId::Number),
+        _ => None,
+    }
+}

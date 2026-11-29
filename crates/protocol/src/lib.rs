@@ -1,1 +1,188 @@
-//! IPC types shared by the daemon and the app. Stub until P1.1.
+//! Every wire type of svapna's daemon protocol (P1.1 P1): the JSON-RPC 2.0
+//! envelope, the error codes, the handshake, `daemon.shutdown`,
+//! `daemon.stopAllTasks`, and the shared types later packages build on (the
+//! chat event envelope, user message spans, `provider.setKey`).
+//!
+//! The TypeScript types in `app/src/generated/` are generated from these with
+//! ts-rs (P2): run `scripts/gen-types.ps1`.
+//!
+//! The shapes of `daemon.hello` ([`HelloParams`], [`HelloResult`], and the
+//! -32003 error data, which is a [`HelloResult`]), `daemon.shutdown` and
+//! `daemon.stopAllTasks` are frozen: they never change across protocol
+//! versions (H1, R3-1).
+
+mod envelope;
+mod error;
+mod secret;
+mod version;
+
+pub use envelope::{
+    ErrorObject, ErrorResponse, JsonRpcVersion, Notification, Request, RequestId, Response,
+    SuccessResponse,
+};
+pub use error::ErrorCode;
+pub use secret::Secret;
+pub use version::{BuildVersion, DaemonAge, daemon_age};
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// The protocol version: a single integer, raised on any incompatible wire
+/// change.
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// The longest line either side accepts, in bytes, not counting the `\n`
+/// (W2, K12): 16 MiB.
+pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Method and notification names.
+pub mod method {
+    /// The handshake request; the first message on every connection (H1).
+    pub const HELLO: &str = "daemon.hello";
+    /// Stops the daemon (L3).
+    pub const SHUTDOWN: &str = "daemon.shutdown";
+    /// Stops every running task (R3-1).
+    pub const STOP_ALL_TASKS: &str = "daemon.stopAllTasks";
+    /// Stores a provider key (P1, handled from P1.3).
+    pub const PROVIDER_SET_KEY: &str = "provider.setKey";
+    /// The chat event notification (P1, emitted from P1.4).
+    pub const CHAT_EVENT: &str = "chat.event";
+}
+
+/// Params of `daemon.hello` (H1). Frozen across protocol versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HelloParams {
+    /// The client's protocol version.
+    pub protocol_version: u32,
+    /// The client's own build (K1).
+    pub client_version: BuildVersion,
+    /// The token from `<svapna home>\daemon\token` (H2, K27).
+    pub token: Secret,
+}
+
+/// Result of a successful `daemon.hello` (H5), and the error data of -32003
+/// (H4, K13). Frozen across protocol versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HelloResult {
+    /// The daemon's protocol version.
+    pub protocol_version: u32,
+    /// The daemon's build.
+    pub daemon_version: BuildVersion,
+    /// How many tasks the daemon is running.
+    pub running_tasks: u32,
+}
+
+/// Why a client asks the daemon to stop (L3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ShutdownReason {
+    /// The user quit svapna; always honoured (L3, K6).
+    UserQuit,
+    /// A newer client replaces an idle older daemon (L3, C3).
+    Replace,
+}
+
+/// Params of `daemon.shutdown` (L3). Frozen across protocol versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ShutdownParams {
+    /// Why the client asks.
+    pub reason: ShutdownReason,
+    /// The client's own build, compared with the daemon's for `replace`.
+    pub client_version: BuildVersion,
+}
+
+/// Result of an honoured `daemon.shutdown`: the empty object `{}` (L3).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ShutdownResult {}
+
+/// Params of `daemon.stopAllTasks`: the empty object `{}` (R3-1).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct StopAllTasksParams {}
+
+/// Result of `daemon.stopAllTasks` (R3-1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StopAllTasksResult {
+    /// How many tasks were stopped.
+    pub stopped: u32,
+}
+
+/// Params of the `chat.event` notification: one event of one chat (P1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatEventParams {
+    /// The chat the event belongs to.
+    pub chat_id: String,
+    /// The per-chat sequence number, starting at 1.
+    #[ts(type = "number")]
+    pub seq: u64,
+    /// The event.
+    pub event: ChatEvent,
+}
+
+/// A chat event, tagged with `type` (K26). P1.4 fills in the fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export)]
+pub enum ChatEvent {
+    /// A message started.
+    MessageStarted {},
+    /// A piece of streamed text.
+    TextDelta {},
+    /// The agent called a tool.
+    ToolCall {},
+    /// A tool returned its result.
+    ToolResult {},
+    /// The turn failed.
+    Error {},
+}
+
+/// Where a span of a user message came from (P1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SpanOrigin {
+    /// Typed by the user.
+    Typed,
+    /// Pasted by the user.
+    Pasted,
+}
+
+/// One span of a user message (P1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UserMessageSpan {
+    /// The span's text.
+    pub text: String,
+    /// Typed or pasted.
+    pub origin: SpanOrigin,
+}
+
+/// A user message: a list of spans (P1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct UserMessage(pub Vec<UserMessageSpan>);
+
+/// Params of `provider.setKey` (P1). The handler arrives in P1.3; until then
+/// the daemon answers -32601.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProviderSetKeyParams {
+    /// The provider the key is for.
+    pub provider: String,
+    /// The key; never printed or logged.
+    pub key: Secret,
+}
