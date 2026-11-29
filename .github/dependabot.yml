@@ -1,0 +1,42 @@
+# Dependabot (Paril, 29 Nov 2026). Weekly, grouped, with a cooldown so new
+# releases age a few days before they are proposed (Paril's versions rule:
+# latest stable that is at least a few days old). Security updates are not
+# delayed by the cooldown. Each update PR still has to pass CI, including the
+# docs/versions.md checks, so the build agent adds the versions.md rows to it.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 3
+    groups:
+      cargo:
+        patterns: ["*"]
+    open-pull-requests-limit: 2
+
+  - package-ecosystem: npm
+    directory: /app
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 3
+    groups:
+      npm:
+        patterns: ["*"]
+    open-pull-requests-limit: 2
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns: ["*"]
+    open-pull-requests-limit: 1
