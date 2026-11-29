@@ -4,9 +4,9 @@
 use serde_json::{Value, json};
 use svapna_protocol::{
     BuildVersion, ChatEvent, ChatEventParams, ErrorCode, ErrorObject, HelloParams, HelloResult,
-    JsonRpcVersion, PROTOCOL_VERSION, ProviderSetKeyParams, Request, RequestId, Response, Secret,
-    ShutdownParams, ShutdownReason, SpanOrigin, StopAllTasksParams, StopAllTasksResult,
-    UserMessageSpan, method,
+    JsonRpcVersion, MessageRole, PROTOCOL_VERSION, ProviderSetKeyParams, Request, RequestId,
+    Response, Secret, ShutdownParams, ShutdownReason, SpanOrigin, StopAllTasksParams,
+    StopAllTasksResult, StopReason, ToolResultOutcome, UserMessageSpan, method,
 };
 
 const MKEY: &str = "MKEY-43-secret-key-marker";
@@ -121,12 +121,50 @@ fn t73_error_codes() {
 /// T-P1.1-75: wire shapes of the shared types (P1, K26, K11).
 #[test]
 fn t75_wire_shapes() {
+    // P1.4 M5 filled the P1.1 event kinds with fields; the tag rules of
+    // K26 are unchanged (test fix, P1.4 test agent).
     let kinds = [
-        (ChatEvent::MessageStarted {}, "messageStarted"),
-        (ChatEvent::TextDelta {}, "textDelta"),
-        (ChatEvent::ToolCall {}, "toolCall"),
-        (ChatEvent::ToolResult {}, "toolResult"),
-        (ChatEvent::Error {}, "error"),
+        (
+            ChatEvent::MessageStarted {
+                message_id: "m1".to_owned(),
+                role: MessageRole::Model,
+            },
+            "messageStarted",
+        ),
+        (
+            ChatEvent::TextDelta {
+                message_id: "m1".to_owned(),
+                part_index: 0,
+                text: "hi".to_owned(),
+            },
+            "textDelta",
+        ),
+        (
+            ChatEvent::ToolCall {
+                message_id: "m1".to_owned(),
+                part_index: 1,
+                call_id: "call_1".to_owned(),
+                name: "list".to_owned(),
+                args: serde_json::Map::new(),
+            },
+            "toolCall",
+        ),
+        (
+            ChatEvent::ToolResult {
+                call_id: "call_1".to_owned(),
+                name: "list".to_owned(),
+                outcome: ToolResultOutcome::Ok,
+                display: "list . (0 entries)".to_owned(),
+            },
+            "toolResult",
+        ),
+        (
+            ChatEvent::Error {
+                kind: StopReason::Transient,
+                message: "x".to_owned(),
+            },
+            "error",
+        ),
     ];
     for (event, tag) in kinds {
         let params = ChatEventParams {
@@ -135,10 +173,10 @@ fn t75_wire_shapes() {
             event: event.clone(),
         };
         let v = serde_json::to_value(&params).expect("serialize");
-        assert_eq!(
-            v,
-            json!({ "chatId": "c1", "seq": 1, "event": { "type": tag } })
-        );
+        let mut want = serde_json::to_value(&event).expect("event");
+        assert_eq!(want["type"], json!(tag), "{want}");
+        want = json!({ "chatId": "c1", "seq": 1, "event": want });
+        assert_eq!(v, want);
         assert_eq!(
             serde_json::from_value::<ChatEventParams>(v)
                 .expect("parse")
@@ -146,8 +184,7 @@ fn t75_wire_shapes() {
             event
         );
     }
-    let with_extra =
-        json!({ "chatId": "c1", "seq": 2, "event": { "type": "textDelta" }, "futureField": 1 });
+    let with_extra = json!({ "chatId": "c1", "seq": 2, "event": { "type": "textDelta", "messageId": "m1", "partIndex": 0, "text": "x", "futureEventField": 1 }, "futureField": 1 });
     assert!(
         serde_json::from_value::<ChatEventParams>(with_extra).is_ok(),
         "unknown field not ignored"
