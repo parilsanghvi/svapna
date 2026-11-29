@@ -354,7 +354,9 @@ impl CallDriver {
             drop(redact_key);
             let classified = match sent {
                 Sent::Stream(response, first) => {
-                    return self.stream(response, first, estimate, counted).await;
+                    return self
+                        .stream(response, first, name, body_value, estimate, counted)
+                        .await;
                 }
                 Sent::Network => Classified::Retry {
                     class: RetryClass::Transient,
@@ -368,15 +370,12 @@ impl CallDriver {
                     limit,
                     server_delay,
                 } => {
-                    let input = match counted {
-                        Some(count) => count,
-                        None => match self.count_tokens(name, body_value).await {
-                            Ok(count) => {
-                                counted = Some(count);
-                                count
-                            }
-                            Err(_) => estimate,
-                        },
+                    let input = match self
+                        .input_for_limit(name, body_value, estimate, &mut counted)
+                        .await
+                    {
+                        Ok(input) => input,
+                        Err(e) => return Ending::Error(e),
                     };
                     if limit < input {
                         return too_large(input, limit);
@@ -519,14 +518,40 @@ impl CallDriver {
         }
     }
 
+    /// The request's input for an input-token limit (E3 after the fact,
+    /// V12): the pre-send count if there was one, else a `countTokens` call
+    /// made now, else the estimate. A `countTokens` 401, 403 or 404 (or no
+    /// key) ends the call.
+    async fn input_for_limit(
+        &self,
+        name: &str,
+        body_value: &Value,
+        estimate: u64,
+        counted: &mut Option<u64>,
+    ) -> Result<u64, ProviderError> {
+        if let Some(count) = *counted {
+            return Ok(count);
+        }
+        match self.count_tokens(name, body_value).await {
+            Ok(count) => {
+                *counted = Some(count);
+                Ok(count)
+            }
+            Err(CountFailure::End(e)) => Err(e),
+            Err(CountFailure::Failed) => Ok(estimate),
+        }
+    }
+
     /// Reads a 2xx stream after its first byte. Nothing here is retried
     /// (E4, N3).
     async fn stream(
         &mut self,
         mut body: Box<dyn ResponseBody>,
         first: Vec<u8>,
+        name: &str,
+        body_value: &Value,
         estimate: u64,
-        counted: Option<u64>,
+        mut counted: Option<u64>,
     ) -> Ending {
         let mut sse = SseReader::new();
         let mut assembler = Assembler::new();
@@ -544,6 +569,7 @@ impl CallDriver {
             };
             let mut events = Vec::new();
             let mut ended = None;
+            let mut stream_error = None;
             for data in datas {
                 let result = match serde_json::from_slice::<Value>(&data) {
                     Ok(value) => assembler.chunk(&value, &mut events),
@@ -557,17 +583,16 @@ impl CallDriver {
                         break;
                     }
                     ChunkResult::StreamError(error) => {
-                        // The key is read again only to redact it (V30).
-                        let key = self.read_key().ok();
-                        let key_text = key.as_ref().map_or("", Secret::expose);
-                        ended = Some(Ending::Error(stream_error(
-                            &error,
-                            key_text,
-                            counted.unwrap_or(estimate),
-                        )));
+                        stream_error = Some(error);
                         break;
                     }
                 }
+            }
+            if let Some(error) = stream_error {
+                let error = self
+                    .stream_error(&error, name, body_value, estimate, &mut counted)
+                    .await;
+                ended = Some(Ending::Error(error));
             }
             self.publish_usage(&assembler);
             for event in events {
@@ -592,6 +617,48 @@ impl CallDriver {
             .unwrap_or(Ending::Error(ProviderError::Transient))
     }
 
+    /// An error object inside the stream, mapped like the equivalent HTTP
+    /// error but never retried (G4, E4). An input-token limit is checked
+    /// against the request's input as for an HTTP 429 (E3).
+    async fn stream_error(
+        &self,
+        error: &Value,
+        name: &str,
+        body_value: &Value,
+        estimate: u64,
+        counted: &mut Option<u64>,
+    ) -> ProviderError {
+        // The key is read again only to redact it (V30).
+        let classified = {
+            let key = self.read_key().ok();
+            errors::classify_stream_error(error, key.as_ref().map_or("", Secret::expose))
+        };
+        match classified {
+            Classified::Final(e) => e,
+            Classified::InputTokenLimit {
+                limit,
+                server_delay,
+            } => match self
+                .input_for_limit(name, body_value, estimate, counted)
+                .await
+            {
+                Err(e) => e,
+                Ok(input) if limit < input => ProviderError::RequestTooLarge {
+                    limit: TooLargeLimit::AccountTokensPerMinute,
+                    input_tokens: input,
+                    max: limit,
+                },
+                Ok(_) => ProviderError::RateLimited {
+                    retry_after_seconds: server_delay,
+                },
+            },
+            Classified::Retry {
+                class,
+                server_delay,
+            } => give_up(class, server_delay),
+        }
+    }
+
     fn publish_usage(&self, assembler: &Assembler) {
         let (input, output, total) = assembler.usage().tokens();
         let version = assembler.model_version().map(str::to_owned);
@@ -605,28 +672,6 @@ impl CallDriver {
             }
             u.complete = complete;
         });
-    }
-}
-
-/// An error object inside the stream, mapped like the equivalent HTTP error
-/// but never retried (G4, E4).
-fn stream_error(error: &Value, key: &str, input: u64) -> ProviderError {
-    match errors::classify_stream_error(error, key) {
-        Classified::Final(e) => e,
-        Classified::InputTokenLimit { limit, .. } if limit < input => {
-            ProviderError::RequestTooLarge {
-                limit: TooLargeLimit::AccountTokensPerMinute,
-                input_tokens: input,
-                max: limit,
-            }
-        }
-        Classified::InputTokenLimit { server_delay, .. } => ProviderError::RateLimited {
-            retry_after_seconds: server_delay,
-        },
-        Classified::Retry {
-            class,
-            server_delay,
-        } => give_up(class, server_delay),
     }
 }
 
