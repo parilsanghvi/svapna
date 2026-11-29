@@ -36,6 +36,7 @@ This document is expected to keep evolving. Change it through PRs, so git histor
 ## Where work runs
 
 - Build work runs **locally on Paril's PC** (the checkout at `C:\Claude\svapna`), not in cloud sessions, unless Paril asks for cloud.
+- **Code that runs elevated on Paril's PC** (anything behind a UAC prompt) is reviewed line by line by an Opus reviewer at maximum effort before the prompt appears, and the thread's Fable reviewer reviews the plan for it. Every prompt is announced in the thread first, saying what it runs and why.
 
 ## Validation before commit
 

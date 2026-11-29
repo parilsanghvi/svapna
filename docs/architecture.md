@@ -254,7 +254,7 @@ All seven layers ship in v1.
 - **Data-folder reach:** agent commands or other people on the machine can reach svapna's data folder. The user's decision.
 - **Single device:** memory lives on one machine and one memory repo serves all projects.
 - **Cold start:** nothing is learned in the first days, by design.
-- **Agent code runs before review (Auto mode, v1):** code the agent writes can run with the user's rights before they review it, for example through the project's test or build command. Such code can also use the network without a stop. Onboarding says so when it offers Auto. An OS sandbox, the next safety deep dive, is what closes this.
+- **Agent code runs before review (Auto mode, v1):** code the agent writes can run with the user's rights before they review it, for example through the project's test or build command. Such code can also use the network without a stop. Onboarding says so when it offers Auto. The OS sandbox deep dive (Windows first) is under way but has not yet found a design that contains this code without admin rights or an always-running system service, which v1 rules out. Until a sandbox passes its spike, this risk stays open and nothing in Auto is relaxed because of a sandbox.
 
 ---
 
