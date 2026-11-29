@@ -523,6 +523,38 @@ function Test-NpmLicenses {
     Write-Host "npm licences: OK ($count production packages)."
 }
 
+# P2.1 N1: svapna-policy's normal dependencies, on both Windows targets; each was read for I/O before it was listed.
+$policyAllowedCrates = @(
+    'svapna-policy', 'brush-parser', 'serde', 'serde_core', 'serde_derive', 'uuid',
+    'ahash', 'allocator-api2', 'arrayvec', 'bon', 'bon-macros', 'cached', 'cached_proc_macro',
+    'cached_proc_macro_types', 'cfg-if', 'darling', 'darling_core', 'darling_macro', 'equivalent',
+    'fnv', 'foldhash', 'hashbrown', 'ident_case', 'indenter', 'lock_api', 'once_cell', 'parking_lot',
+    'parking_lot_core', 'peg', 'peg-macros', 'peg-runtime', 'pin-project-lite', 'prettyplease',
+    'proc-macro2', 'quote', 'scopeguard', 'smallvec', 'strsim', 'syn', 'thiserror', 'thiserror-impl',
+    'tracing', 'tracing-attributes', 'tracing-core', 'unicode-ident', 'utf8-chars', 'web-time',
+    'windows-link', 'zerocopy'
+)
+
+# P2.1 N1: a crate outside the allow list fails; adding one needs it read for I/O first.
+function Test-PolicyPurity {
+    $found = New-Object System.Collections.Generic.HashSet[string]
+    foreach ($target in @('x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc')) {
+        $r = Invoke-NativeUtf8 'cargo' @('tree', '-p', 'svapna-policy', '-e', 'normal', '--locked', '--prefix', 'none', '--format', '{p}', '--target', $target)
+        if ($r.Code -ne 0) { Stop-Ci "cargo tree -p svapna-policy --target $target failed (exit code $($r.Code))." }
+        foreach ($line in ($r.Out -split "`r?`n")) {
+            $name = ($line.Trim() -split '\s+')[0]
+            if ($name) { [void]$found.Add($name) }
+        }
+    }
+    if ($found.Count -eq 0) { Stop-Ci 'cargo tree listed no crates for svapna-policy.' }
+    $bad = @($found | Where-Object { $policyAllowedCrates -cnotcontains $_ } | Sort-Object)
+    if ($bad.Count -gt 0) {
+        $bad | ForEach-Object { Write-Host "  $_" }
+        Stop-Ci 'svapna-policy depends on crates outside its no-I/O allow list (P2.1 N1). Read each one for I/O before listing it in scripts/ci.ps1.'
+    }
+    Write-Host "policy purity: OK ($($found.Count) crates, all on the allow list)."
+}
+
 # M10, C13: compares a fresh generation with the committed app/src/generated, including files no longer generated.
 function Test-TypesFresh {
     $fresh = Join-Path $root ('target/ts-fresh-' + [guid]::NewGuid().ToString('N'))
@@ -651,6 +683,9 @@ if (Select-Step $plan 'lint' 'lint policy check') {
     Invoke-Step 'lint policy check' {
         & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/check-lint-policy.ps1')
     }
+}
+if (Select-Step $plan 'lint' 'policy purity check (P2.1 N1)') {
+    Invoke-Step 'policy purity check (P2.1 N1)' { Test-PolicyPurity }
 }
 # P1.3 F3: no key, project path or project number in any fixture.
 if (Select-Step $plan 'fixtures' 'fixture check (F3)') {
