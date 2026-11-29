@@ -193,15 +193,9 @@ async fn t02_stop_keeps_partial_usage() {
 /// T-P1.5-03, 10: Stop before the first byte: no part; the empty message
 /// is kept and left out of the next request (G2).
 ///
-/// Fails against 93ee903: the loop stores `messageStarted` only when the
-/// provider yields its first event, so a call that sent its request and is
-/// waiting for the first byte (up to 300 s of thinking, P1.3 G7) has no
-/// message record: P1.4 M7 and H3 give every call that sent a request a
-/// `messageStarted`, and S3 a `messageEnded interruptedByUser`. After a
-/// kill in that window, repair finds no open message and writes no repair
-/// meter row (R2, W8), so the meter misses a call (L5).
+/// Found bug B1 at 93ee903 (no `messageStarted` until the first stream
+/// event; P1.4 M7, H3, S3, L5 with W8); fixed in 6e2610b.
 #[tokio::test]
-#[ignore = "code bug: no messageStarted before the first stream event (see the doc comment)"]
 async fn t03_stop_before_first_byte() {
     let f = F0::new("p15t03");
     let d = start("p15t03", &Opts::default());
@@ -531,14 +525,9 @@ async fn t08_cancel_errors() {
 /// `taskState`, and an accepted cancel (`{}`) ends the run `stopped
 /// userStopped`.
 ///
-/// Fails against 93ee903: when the stream's last chunk races the cancel,
-/// `cancelRequested` is stored and `{}` answered, but the loop never checks
-/// the Stop signal after a finished turn with no tool call, so the run ends
-/// `messageEnded STOP`, `taskState waiting`: an accepted Stop is ignored
-/// (S2, S4, W1), and the records hold a `cancelRequested` inside a run that
-/// finished.
+/// Found bug B2 at 93ee903 (an accepted cancel racing the stream's end was
+/// ignored and the run ended `waiting`); fixed in 6e2610b.
 #[tokio::test]
-#[ignore = "code bug: an accepted cancel racing the stream's end is ignored (see the doc comment)"]
 async fn t09_double_cancel_and_race() {
     let f = F0::new("p15t09");
     let d = start("p15t09", &Opts::default());
@@ -675,4 +664,62 @@ async fn t12_stop_does_not_block_others() {
         .collect();
     let want: String = (0..40).map(|i| format!("q{i} ")).collect();
     assert_eq!(text, want);
+}
+
+/// T-P1.5-89: a cancel or a Quit that arrives just after a run's final
+/// record (before or after the claim is released) answers `notRunning` and
+/// stores nothing; Quit skips the chat (S1, W1, the late-cancel race).
+#[tokio::test]
+async fn t89_late_cancel_and_quit() {
+    let f = F0::new("p15t89");
+    let d = start("p15t89", &Opts::default());
+    let mut a = d.client().await;
+    let mut b = d.client().await;
+    for i in 0..20 {
+        let chat = d.create(&mut a, &f.repo).await;
+        d.tt.push(say("done"));
+        let r = d.send(&mut a, &chat, "go").await;
+        assert!(r.get("result").is_some(), "{r}");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !d
+            .messages(&chat)
+            .last()
+            .is_some_and(|x| x["type"] == "taskState" && x["state"] == "waiting")
+        {
+            assert!(
+                Instant::now() < deadline,
+                "iteration {i}: the run did not end"
+            );
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let before = d.messages(&chat);
+        let r = cancel(&mut b, &chat).await;
+        assert_eq!(reason(&r), Some("notRunning"), "iteration {i}: {r}");
+        assert_eq!(
+            d.messages(&chat),
+            before,
+            "iteration {i}: a late cancel stored a record"
+        );
+        forget(&mut a, &chat);
+    }
+    for i in 0..5 {
+        let d = start(&format!("p15t89q{i}"), &Opts::default());
+        let mut a = d.client().await;
+        let chat = d.create(&mut a, &f.repo).await;
+        d.tt.push(say("done"));
+        let _ = d.send(&mut a, &chat, "go").await;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !d
+            .messages(&chat)
+            .last()
+            .is_some_and(|x| x["type"] == "taskState" && x["state"] == "waiting")
+        {
+            assert!(Instant::now() < deadline);
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let before = d.messages(&chat);
+        let (home, _, _, _) = stop(d).await;
+        let after = jsonl(&home.path.join("chats").join(&chat).join("messages.jsonl"));
+        assert_eq!(after, before, "Quit {i}: a late Quit stored a record");
+    }
 }

@@ -149,28 +149,8 @@ impl Proc {
         }
     }
 
-    /// `daemon.shutdown userQuit` once `runningTasks` is 0 (a Quit in the
-    /// instant between a run's final record and its release stores a stray
-    /// `cancelRequested`, the race of T-P1.5-09), then waits for the exit.
+    /// `daemon.shutdown userQuit`, then waits for the exit.
     async fn quit(&mut self, c: &mut Client) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            let mut probe =
-                Client::open(&svapna_ipc::home::pipe_name_for_home(&self.home.path).expect("pipe"))
-                    .await;
-            let t = std::fs::read_to_string(self.home.path.join("daemon").join("token"))
-                .expect("token");
-            let r = probe
-                .call(
-                    "daemon.hello",
-                    json!({ "protocolVersion": PROTO, "clientVersion": { "semver": env!("CARGO_PKG_VERSION"), "buildId": env!("SVAPNA_BUILD_ID") }, "token": t.trim() }),
-                )
-                .await;
-            if r["result"]["runningTasks"] == 0 || Instant::now() > deadline {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
         let _ = c
             .try_call(
                 "daemon.shutdown",
