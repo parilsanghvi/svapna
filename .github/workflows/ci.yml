@@ -1,24 +1,78 @@
-# svapna CI (P1.0 M9, N4, C3, C8, C14, C23). Windows only. Every check lives
-# in scripts/ci.ps1; this workflow only prepares the toolchains and runs it
-# under Windows PowerShell 5.1. Actions are pinned by full commit SHA with the
-# release tag in a comment. Versions and sources: docs/versions.md.
+# svapna CI (P1.0 M9, N4, C8, C14, C23, C24). Windows only. Every check lives
+# in scripts/ci.ps1; this workflow only prepares the toolchains, restores
+# caches and runs it under Windows PowerShell 5.1. Actions are pinned by full
+# commit SHA with the release tag in a comment. Versions and sources:
+# docs/versions.md.
+#
+# Modes (C24.1): a pull request runs ci.ps1 in changed mode against the PR's
+# base commit with a debug app build; the daily scheduled run is a full run
+# with the release app build, restoring no cache. CI does not run on pushes to
+# main (Paril, 29 Nov). There are no path filters: the single "ci" job always
+# reports, and the selection happens inside ci.ps1. Never use
+# pull_request_target here.
 name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  schedule:
+    # Daily full run at 02:41 UTC: night in Europe and the Americas, off the
+    # top of the hour, when GitHub's scheduler is busiest.
+    - cron: '41 2 * * *'
 
+# One run at a time per pull request: a new push to the PR cancels its
+# running check. The daily run gets a group of its own (the run id), so it is
+# never cancelled or queued behind another run.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-{1}-{2}', github.workflow, github.event_name, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# actions: read lets the daily run read this workflow's earlier runs.
 permissions:
   contents: read
+  actions: read
 
 jobs:
   ci:
     runs-on: windows-2025-vs2026
     steps:
+      # Daily run only: if main's HEAD already passed a scheduled run, skip
+      # the full run and run only the advisory checks (pnpm audit and cargo
+      # deny advisories), so new advisories still surface on an idle main;
+      # the job summary says what was skipped and why. A scheduled run only
+      # skips when an earlier one passed on the same commit, so the first
+      # passing run for a commit is always a full one. If the API cannot be
+      # read, the full run goes ahead (fail closed).
+      - name: Daily run gate
+        id: daily
+        if: github.event_name == 'schedule'
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $skip = 'false'
+          try {
+            $workflow = ($env:GITHUB_WORKFLOW_REF -split '@')[0] -replace '^.*/', ''
+            $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=schedule&status=success&head_sha=$env:GITHUB_SHA&per_page=1"
+            $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+            $runs = Invoke-RestMethod -UseBasicParsing -Uri $uri -Headers $headers
+            if ($runs.total_count -gt 0) {
+              $prev = @($runs.workflow_runs)[0]
+              $text = "## svapna CI`n`n- **Daily full run:** skipped; only the advisory checks run (below)`n- **Why:** main's HEAD ``$env:GITHUB_SHA`` already passed a full scheduled run: $($prev.html_url) ($($prev.created_at)).`n"
+              [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $text)
+              Write-Host "Skipping the full run: $env:GITHUB_SHA already passed scheduled run $($prev.html_url). The advisory checks still run."
+              $skip = 'true'
+            }
+          }
+          catch { Write-Host "Could not read earlier runs, so the full run goes ahead: $($_.Exception.Message)" }
+          [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "skip=$skip`n")
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Full history, so ci.ps1 can diff against the PR base commit
+          # (C24.1).
+          fetch-depth: 0
 
       # pnpm version from "packageManager" in app/package.json.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -35,9 +89,122 @@ jobs:
       - name: Install Rust toolchain
         run: rustup toolchain install
 
+      # cargo-deny from its pinned release binary (C24.4), not compiled. The
+      # archive must match the SHA-256 committed in scripts/tool-checksums.txt.
+      # Installed outside ~/.cargo/bin, which is never cached.
       - name: Install cargo-deny
-        run: cargo install cargo-deny --version 0.22.2 --locked
+        shell: powershell
+        env:
+          CARGO_DENY_VERSION: 0.22.2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $asset = "cargo-deny-$env:CARGO_DENY_VERSION-x86_64-pc-windows-msvc.tar.gz"
+          $lines = @(Get-Content -LiteralPath scripts/tool-checksums.txt | Where-Object { $_ -match ('^[0-9a-f]{64}  ' + [regex]::Escape($asset) + '$') })
+          if ($lines.Count -ne 1) { throw "scripts/tool-checksums.txt has no single SHA-256 line for $asset." }
+          $want = $lines[0].Substring(0, 64)
+          $dir = Join-Path $env:RUNNER_TEMP 'cargo-deny'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $archive = Join-Path $dir $asset
+          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/EmbarkStudios/cargo-deny/releases/download/$env:CARGO_DENY_VERSION/$asset" -OutFile $archive
+          $have = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+          if ($have -cne $want) { throw "SHA-256 mismatch for ${asset}: downloaded $have, expected $want." }
+          & "$env:SystemRoot\System32\tar.exe" -xzf $archive -C $dir
+          if ($LASTEXITCODE -ne 0) { throw "tar failed (exit code $LASTEXITCODE)." }
+          $exe = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter cargo-deny.exe)
+          if ($exe.Count -ne 1) { throw "expected one cargo-deny.exe in $asset, found $($exe.Count)." }
+          [System.IO.File]::AppendAllText($env:GITHUB_PATH, $exe[0].DirectoryName + "`n")
+          & $exe[0].FullName --version
+          if ($LASTEXITCODE -ne 0) { throw "cargo-deny --version failed (exit code $LASTEXITCODE)." }
 
-      - name: Run CI checks
+      # Caches (C24.4): pull requests only restore them; the daily run
+      # restores none, builds from scratch and, when it passes, saves fresh
+      # ones. Keys: runner image, toolchain, lockfile hashes and the cargo
+      # config that could carry rustflags (this workflow sets none), then the
+      # run id, so every daily save is a new entry; a pull request restores
+      # the newest entry with a matching prefix. Keep "windows-2025-vs2026"
+      # in step with runs-on.
+      - name: Find the pnpm store
+        id: pnpm-store
+        if: steps.daily.outputs.skip != 'true'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = "$(pnpm --dir app store path)".Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $path) { throw "pnpm store path failed (exit code $LASTEXITCODE)." }
+          [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "path=$path`n")
+
+      - name: Restore the pnpm store
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-windows-2025-vs2026-${{ hashFiles('app/package.json', 'app/pnpm-lock.yaml') }}-${{ github.run_id }}
+          restore-keys: |
+            pnpm-store-windows-2025-vs2026-${{ hashFiles('app/package.json', 'app/pnpm-lock.yaml') }}-
+            pnpm-store-windows-2025-vs2026-
+
+      - name: Restore the cargo registry
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: cargo-registry-windows-2025-vs2026-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            cargo-registry-windows-2025-vs2026-${{ hashFiles('Cargo.lock') }}-
+            cargo-registry-windows-2025-vs2026-
+
+      # The target folder is only restored from a build with the same
+      # toolchain, lockfile and cargo config.
+      - name: Restore the target folder
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/
+          key: cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-${{ github.run_id }}
+          restore-keys: cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-
+
+      - name: Run CI checks (pull request, changed files, debug app build)
+        if: github.event_name == 'pull_request'
         shell: cmd
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1
+        env:
+          CI_BASE: ${{ github.event.pull_request.base.sha }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode changed -Base %CI_BASE% -AppBuild debug
+
+      - name: Run CI checks (daily, full, release app build, no cache restored)
+        if: github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode full -AppBuild release
+
+      - name: Run CI checks (daily, full run skipped, advisory checks only)
+        if: github.event_name == 'schedule' && steps.daily.outputs.skip == 'true'
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode advisories
+
+      # Daily run only, after it passed: fresh caches for pull requests.
+      - name: Save the pnpm store
+        if: github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-windows-2025-vs2026-${{ hashFiles('app/package.json', 'app/pnpm-lock.yaml') }}-${{ github.run_id }}
+
+      - name: Save the cargo registry
+        if: github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: cargo-registry-windows-2025-vs2026-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+
+      - name: Save the target folder
+        if: github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/
+          key: cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-${{ github.run_id }}
