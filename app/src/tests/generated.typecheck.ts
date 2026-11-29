@@ -76,6 +76,8 @@ export const badCount: HelloResult = {
   runningTasks: 1n,
 };
 
+// P1.5 W1, W4 and W21 added cancelRequested, resumed and harnessNote (test
+// fix, P1.5 test agent).
 export function isTextDelta(e: ChatEvent): boolean {
   switch (e.type) {
     case "textDelta":
@@ -90,7 +92,6 @@ export function isTextDelta(e: ChatEvent): boolean {
     case "layer1Reask":
     case "taskState":
     case "error":
-    // P1.5 W1, W4, W21 (test fix, P1.5 test agent).
     case "cancelRequested":
     case "resumed":
     case "harnessNote":

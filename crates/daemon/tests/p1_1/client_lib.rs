@@ -145,10 +145,7 @@ async fn t97e_stop_all_tasks_library() {
     let conn = connect_or_start(config(&home.path, Arc::new(CurrentUserOwnerCheck)))
         .await
         .expect("connect");
-    let r: Result<Value, CallError> = conn
-        .client
-        .request("daemon.stopAllTasks", &json!({}))
-        .await;
+    let r: Result<Value, CallError> = conn.client.request("daemon.stopAllTasks", &json!({})).await;
     assert!(
         matches!(&r, Err(CallError::Rpc(e)) if e.code == -32601),
         "{r:?}"

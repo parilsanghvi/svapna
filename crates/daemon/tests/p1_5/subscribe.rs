@@ -11,7 +11,9 @@ use crate::h::*;
 /// apart plus a `list` call, then `say("end")`.
 fn long_script(tt: &Tt, turns: usize) {
     for n in 0..turns {
-        let mut values: Vec<Value> = (0..5).map(|i| chunk(&[text(&format!("t{n}.{i} "))], None)).collect();
+        let mut values: Vec<Value> = (0..5)
+            .map(|i| chunk(&[text(&format!("t{n}.{i} "))], None))
+            .collect();
         values.push(chunk(&[call("list", &json!({}))], None));
         values.push(chunk(&[], Some("STOP")));
         let mut r = Reply::sse(&values);
@@ -29,7 +31,10 @@ async fn finish_sub(d: &D, c: &mut Client, chat: &str, after: u64, label: &str) 
     let recs = d.messages(chat);
     let got = events_upto(c, chat, recs.len() as u64).await;
     check_sub(&recs, &got, after, label);
-    assert!(c.quiet(chat, Duration::from_millis(200)).await, "{label}: an extra event");
+    assert!(
+        c.quiet(chat, Duration::from_millis(200)).await,
+        "{label}: an extra event"
+    );
     got
 }
 
@@ -46,16 +51,29 @@ async fn t13_reconnect_catches_up() {
     assert!(r.get("result").is_some());
     let mut s = 0;
     while s < 15 {
-        s = next(&mut a, &chat, Duration::from_secs(10)).await["seq"].as_u64().expect("seq");
+        s = next(&mut a, &chat, Duration::from_secs(10)).await["seq"]
+            .as_u64()
+            .expect("seq");
     }
     a.close();
     tokio::time::sleep(Duration::from_millis(200)).await;
     let mut a2 = d.client().await;
     let r = subscribe(&mut a2, &chat, s).await;
-    assert!(r["result"]["lastSeq"].as_u64().expect("lastSeq") >= s, "{r}");
-    assert_eq!(early_events(&a2, &chat), 0, "P1: an event before the answer");
+    assert!(
+        r["result"]["lastSeq"].as_u64().expect("lastSeq") >= s,
+        "{r}"
+    );
+    assert_eq!(
+        early_events(&a2, &chat),
+        0,
+        "P1: an event before the answer"
+    );
     let _ = finish_sub(&d, &mut a2, &chat, s, "t13").await;
-    let lists = d.log(&chat).iter().filter(|l| l["type"] == "toolCall").count();
+    let lists = d
+        .log(&chat)
+        .iter()
+        .filter(|l| l["type"] == "toolCall")
+        .count();
     assert_eq!(lists, 10, "H31: every tool ran once");
 }
 
@@ -95,9 +113,15 @@ async fn t14_subscribe_races_production() {
                 lists.push(got);
             }
         }
-        assert!(lists.windows(2).all(|w| w[0] == w[1]), "T-P1.5-15: connections differ");
+        assert!(
+            lists.windows(2).all(|w| w[0] == w[1]),
+            "T-P1.5-15: connections differ"
+        );
         let sender = d.collect(&mut a, &chat).await;
-        assert_eq!(sender.last().map(|e| e.1["state"].clone()), Some(json!("waiting")));
+        assert_eq!(
+            sender.last().map(|e| e.1["state"].clone()),
+            Some(json!("waiting"))
+        );
     }
 }
 
@@ -120,9 +144,14 @@ async fn t16_resubscribe_replaces() {
     forget(&mut b, &chat);
     let mut seen = 0;
     for _ in 0..5 {
-        seen = next(&mut b, &chat, Duration::from_secs(10)).await["seq"].as_u64().expect("seq");
+        seen = next(&mut b, &chat, Duration::from_secs(10)).await["seq"]
+            .as_u64()
+            .expect("seq");
     }
-    assert_eq!(seen, 10, "after a re-subscribe from 5, the events start at 6");
+    assert_eq!(
+        seen, 10,
+        "after a re-subscribe from 5, the events start at 6"
+    );
     let r = subscribe(&mut b, &chat, seen).await;
     assert!(r.get("result").is_some(), "{r}");
     forget(&mut b, &chat);
@@ -186,11 +215,17 @@ async fn t18_seq_ahead() {
     }
     d.tt.push(say("again"));
     let _ = d.run(&mut a, &chat, "again").await;
-    assert!(b.quiet(&chat, Duration::from_millis(300)).await, "a refused subscription got events");
+    assert!(
+        b.quiet(&chat, Duration::from_millis(300)).await,
+        "a refused subscription got events"
+    );
     let now = d.messages(&chat).len() as u64;
     let r = subscribe(&mut b, &chat, now).await;
     assert_eq!(r["result"]["lastSeq"], json!(now));
-    assert!(b.quiet(&chat, Duration::from_millis(300)).await, "a replay from lastSeq sent something");
+    assert!(
+        b.quiet(&chat, Duration::from_millis(300)).await,
+        "a replay from lastSeq sent something"
+    );
     d.tt.push(say("live"));
     let _ = d.send(&mut a, &chat, "live").await;
     let _ = finish_sub(&d, &mut b, &chat, now, "t18 live").await;
@@ -206,7 +241,11 @@ async fn t19_power_loss() {
     let mut c = d.client().await;
     let res = subscribe(&mut c, &r.chat, 16).await;
     assert_eq!(reason(&res), Some("seqAhead"), "{res}");
-    assert_eq!(res["error"]["data"]["lastSeq"], json!(12), "R8 after repair: {res}");
+    assert_eq!(
+        res["error"]["data"]["lastSeq"],
+        json!(12),
+        "R8 after repair: {res}"
+    );
     let res = subscribe(&mut c, &r.chat, 0).await;
     assert_eq!(res["result"]["lastSeq"], json!(12));
     let got = events_upto(&mut c, &r.chat, 12).await;
@@ -225,12 +264,16 @@ async fn t20_unsubscribe_and_many_chats() {
     let x = d.create(&mut a, &f.repo).await;
     let y = d.create(&mut a, &f.repo).await;
     d.tt.route(|body| {
-        let parts = body["contents"].as_array()?.last()?["parts"].as_array()?.clone();
+        let parts = body["contents"].as_array()?.last()?["parts"]
+            .as_array()?
+            .clone();
         let first = parts.first()?;
         if first.get("functionResponse").is_some() {
             return Some(say("end"));
         }
-        let mut values: Vec<Value> = (0..5).map(|i| chunk(&[text(&format!("c{i} "))], None)).collect();
+        let mut values: Vec<Value> = (0..5)
+            .map(|i| chunk(&[text(&format!("c{i} "))], None))
+            .collect();
         values.push(chunk(&[call("list", &json!({}))], None));
         values.push(chunk(&[], Some("STOP")));
         let mut r = Reply::sse(&values);
@@ -253,7 +296,10 @@ async fn t20_unsubscribe_and_many_chats() {
     forget(&mut b, &x);
     let _ = finish_sub(&d, &mut b, &y, 0, "t20 y").await;
     settle(&d, &x).await;
-    assert!(b.quiet(&x, Duration::from_millis(300)).await, "an event after unsubscribe");
+    assert!(
+        b.quiet(&x, Duration::from_millis(300)).await,
+        "an event after unsubscribe"
+    );
     let r = b.call("chat.unsubscribe", json!({ "chatId": x })).await;
     assert_eq!(r["result"], json!({}), "W10: not subscribed: {r}");
     let mut c = d.client().await;
@@ -274,7 +320,9 @@ async fn t21_subscribe_errors() {
     let unknown = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
     let r = subscribe(&mut a, unknown, 0).await;
     assert_eq!(reason(&r), Some("unknownChat"), "{r}");
-    let r = a.call("chat.unsubscribe", json!({ "chatId": unknown })).await;
+    let r = a
+        .call("chat.unsubscribe", json!({ "chatId": unknown }))
+        .await;
     assert_eq!(reason(&r), Some("unknownChat"), "{r}");
     for params in [
         json!({ "chatId": "NOT-A-UUID", "afterSeq": 0 }),
@@ -289,7 +337,10 @@ async fn t21_subscribe_errors() {
         assert!(r["error"]["data"]["reason"].is_null(), "H40: {params}: {r}");
     }
     let r = a
-        .call("chat.subscribe", json!({ "chatId": chat, "afterSeq": 0, "future": 1 }))
+        .call(
+            "chat.subscribe",
+            json!({ "chatId": chat, "afterSeq": 0, "future": 1 }),
+        )
         .await;
     assert_eq!(r["result"], json!({ "lastSeq": 0 }), "K11: {r}");
 }
@@ -299,22 +350,34 @@ async fn t21_subscribe_errors() {
 async fn t22_replay_strips_stored_only() {
     let f = F0::new("p15t22");
     let d = start("p15t22", &Opts::default());
-    d.tt.push(turn(&[call_signed("list", &json!({}), "SIG-S1", "GID-G1")], "STOP"));
+    d.tt.push(turn(
+        &[call_signed("list", &json!({}), "SIG-S1", "GID-G1")],
+        "STOP",
+    ));
     d.tt.push(Reply::fixture("synthetic-text-signed-final"));
     let mut a = d.client().await;
     let chat = d.create(&mut a, &f.repo).await;
     let _ = d.run(&mut a, &chat, "hi").await;
     settle(&d, &chat).await;
     let recs = d.messages(&chat);
-    assert!(recs.iter().any(|r| r["provider"].to_string().contains("SIG-S1")));
+    assert!(
+        recs.iter()
+            .any(|r| r["provider"].to_string().contains("SIG-S1"))
+    );
     let mut b = d.client().await;
     let _ = subscribe(&mut b, &chat, 0).await;
     let got = events_upto(&mut b, &chat, recs.len() as u64).await;
     check_sub(&recs, &got, 0, "t22");
     for e in &got {
         let s = e.to_string();
-        assert!(!s.contains("SIG-S1") && !s.contains("GID-G1"), "a signature was replayed: {s}");
-        assert!(!s.contains("\"author\"") && !s.contains("\"modelCopy\""), "{s}");
+        assert!(
+            !s.contains("SIG-S1") && !s.contains("GID-G1"),
+            "a signature was replayed: {s}"
+        );
+        assert!(
+            !s.contains("\"author\"") && !s.contains("\"modelCopy\""),
+            "{s}"
+        );
     }
 }
 
@@ -372,10 +435,19 @@ async fn t72_slow_client_events() {
     );
     let marks = d.daemon.outbox_high_water();
     for (conn, events, bytes) in &marks {
-        assert!(*events <= 1_001, "W12: connection {conn} queued {events} events");
-        assert!(*bytes <= 8 * 1024 * 1024 + 4096, "W12: connection {conn} queued {bytes} bytes");
+        assert!(
+            *events <= 1_001,
+            "W12: connection {conn} queued {events} events"
+        );
+        assert!(
+            *bytes <= 8 * 1024 * 1024 + 4096,
+            "W12: connection {conn} queued {bytes} bytes"
+        );
     }
-    assert!(marks.iter().any(|(_, e, _)| *e >= 900), "the slow client never filled its queue: {marks:?}");
+    assert!(
+        marks.iter().any(|(_, e, _)| *e >= 900),
+        "the slow client never filled its queue: {marks:?}"
+    );
     let recs = d.messages(&chat);
     let fast_got = fast_task.await.expect("fast");
     check_sub(&recs, &fast_got, 0, "t72 fast");
@@ -387,7 +459,10 @@ async fn t72_slow_client_events() {
             break;
         };
         if line["method"] == "chat.subscriptionEnded" {
-            assert_eq!(line["params"], json!({ "chatId": chat, "reason": "slowClient" }));
+            assert_eq!(
+                line["params"],
+                json!({ "chatId": chat, "reason": "slowClient" })
+            );
             ended = true;
             break;
         }
@@ -395,12 +470,19 @@ async fn t72_slow_client_events() {
             got.push(line["params"].clone());
         }
     }
-    assert!(ended, "no chat.subscriptionEnded after {} events", got.len());
+    assert!(
+        ended,
+        "no chat.subscriptionEnded after {} events",
+        got.len()
+    );
     let n = got.len() as u64;
     assert!(n < recs.len() as u64);
     let seqs: Vec<u64> = got.iter().filter_map(|e| e["seq"].as_u64()).collect();
     assert_eq!(seqs, (1..=n).collect::<Vec<_>>(), "a prefix, in order");
-    assert!(s.quiet(&chat, Duration::from_millis(300)).await, "events after subscriptionEnded");
+    assert!(
+        s.quiet(&chat, Duration::from_millis(300)).await,
+        "events after subscriptionEnded"
+    );
     let r = subscribe(&mut s, &chat, n).await;
     assert!(r.get("result").is_some(), "{r}");
     let rest = events_upto(&mut s, &chat, recs.len() as u64).await;

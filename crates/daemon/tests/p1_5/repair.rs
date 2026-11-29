@@ -21,7 +21,12 @@ fn cat(a: Vec<String>, b: Vec<String>) -> Vec<String> {
 async fn expect_repair(r: &Ref, k: usize, usage: Usage, want: &[String], label: &str) -> D {
     let d = seeded(r, k, usage, &Opts::no_resume());
     repaired(&d).await;
-    assert_eq!(appended(&d, &r.chat, k), want, "{label}: {:#?}", d.messages(&r.chat));
+    assert_eq!(
+        appended(&d, &r.chat, k),
+        want,
+        "{label}: {:#?}",
+        d.messages(&r.chat)
+    );
     ri(&d, &r.chat);
     let d = idem(d, label).await;
     assert_eq!(appended(&d, &r.chat, k), want, "{label} after IDEM");
@@ -66,9 +71,13 @@ async fn t24_cut_after_user_message() {
     let r = ref_ra("p15t24").await;
     let want = cat(s(&["taskState running"]), cutoff());
     let d = expect_repair(&r, 1, Usage::Dropped, &want, "t24").await;
-    assert!(meter_of(&d, &r.chat).is_empty());
+    assert_eq!(meter_of(&d, &r.chat), Vec::<Value>::new());
     let task = d.tasks(&r.chat)[0]["taskId"].clone();
-    assert!(d.messages(&r.chat)[1..].iter().all(|x| x["taskId"].is_null() || x["taskId"] == task));
+    assert!(
+        d.messages(&r.chat)[1..]
+            .iter()
+            .all(|x| x["taskId"].is_null() || x["taskId"] == task)
+    );
 }
 
 /// T-P1.5-25: cut after `taskState running`.
@@ -76,7 +85,7 @@ async fn t24_cut_after_user_message() {
 async fn t25_cut_after_running() {
     let r = ref_ra("p15t25").await;
     let d = expect_repair(&r, 2, Usage::Dropped, &cutoff(), "t25").await;
-    assert!(meter_of(&d, &r.chat).is_empty());
+    assert_eq!(meter_of(&d, &r.chat), Vec::<Value>::new());
 }
 
 /// T-P1.5-26, 27: cut after `messageStarted`: `messageEnded
@@ -88,7 +97,11 @@ async fn t26_t27_cut_after_message_started() {
     let want = cat(s(&["messageEnded interruptedByRestart"]), cutoff());
     let d = expect_repair(&r, 3, Usage::Dropped, &want, "t26").await;
     let rows = meter_of(&d, &r.chat);
-    assert_eq!(rows.len(), 1, "one repair row, not two after IDEM: {rows:#?}");
+    assert_eq!(
+        rows.len(),
+        1,
+        "one repair row, not two after IDEM: {rows:#?}"
+    );
     repair_row(&rows[0], 1);
     let totals: Value = serde_json::from_str(
         &std::fs::read_to_string(d.home().join("usage").join("gemini.json")).expect("totals"),
@@ -100,8 +113,15 @@ async fn t26_t27_cut_after_message_started() {
     assert_eq!(wake["unknownTokenCalls"], 1, "S40: {totals}");
     let d2 = expect_repair(&r, 3, Usage::Kept, &want, "t27").await;
     let rows = meter_of(&d2, &r.chat);
-    assert_eq!(rows.len(), 1, "W8: usage was logged, no repair row: {rows:#?}");
-    assert!(!rows[0]["inputTokens"].is_null(), "the kept row is the call's own");
+    assert_eq!(
+        rows.len(),
+        1,
+        "W8: usage was logged, no repair row: {rows:#?}"
+    );
+    assert!(
+        !rows[0]["inputTokens"].is_null(),
+        "the kept row is the call's own"
+    );
 }
 
 /// T-P1.5-28: cut during a back-off: the repair row's attempts are 1 plus
@@ -118,7 +138,10 @@ async fn t28_cut_during_backoff() {
     wait_record(&d, &chat, "retrying", Duration::from_secs(5)).await;
     let r = snapshot_ref(d, f, &chat).await;
     let k = r.records().len();
-    assert_eq!(rtypes(&r.records()), ["userMessage", "taskState", "messageStarted", "retrying"]);
+    assert_eq!(
+        rtypes(&r.records()),
+        ["userMessage", "taskState", "messageStarted", "retrying"]
+    );
     let want = cat(s(&["messageEnded interruptedByRestart"]), cutoff());
     let d = expect_repair(&r, k, Usage::Dropped, &want, "t28").await;
     let rows = meter_of(&d, &r.chat);
@@ -142,7 +165,10 @@ async fn t29_t31_cut_mid_text() {
     )
     .await;
     let pe = &d.messages(&r.chat)[4];
-    assert!(pe.get("provider").is_none_or(Value::is_null), "no signature: {pe}");
+    assert!(
+        pe.get("provider").is_none_or(Value::is_null),
+        "no signature: {pe}"
+    );
     for (k, text) in [(12, "It says"), (13, "It says hi.")] {
         let d = expect_repair(
             &r,
@@ -169,14 +195,28 @@ async fn t32_t35_tool_calls() {
         &r,
         6,
         Usage::Dropped,
-        &cat(vec!["messageEnded interruptedByRestart".to_owned(), nr.clone()], cutoff()),
+        &cat(
+            vec!["messageEnded interruptedByRestart".to_owned(), nr.clone()],
+            cutoff(),
+        ),
         "t32",
     )
     .await;
     assert!(!d.log(&r.chat).iter().any(|l| l["type"] == "toolCall"));
-    let _ = expect_repair(&r, 8, Usage::Dropped, &cat(vec![nr.clone(), nr.clone()], cutoff()), "t33").await;
+    let _ = expect_repair(
+        &r,
+        8,
+        Usage::Dropped,
+        &cat(vec![nr.clone(), nr.clone()], cutoff()),
+        "t33",
+    )
+    .await;
     let d = expect_repair(&r, 9, Usage::Dropped, &cat(vec![nr], cutoff()), "t34").await;
-    let logs: Vec<Value> = d.log(&r.chat).into_iter().filter(|l| l["type"] == "toolCall").collect();
+    let logs: Vec<Value> = d
+        .log(&r.chat)
+        .into_iter()
+        .filter(|l| l["type"] == "toolCall")
+        .collect();
     assert_eq!(logs.len(), 1, "{logs:#?}");
     let _ = expect_repair(&r, 10, Usage::Dropped, &cutoff(), "t35").await;
 }
@@ -201,14 +241,28 @@ async fn t36_finished_turn() {
 async fn t37_t39_provider_errors() {
     let rq = ref_rq("p15t37").await;
     let _ = expect_repair(&rq, 4, Usage::Dropped, &cutoff(), "t37").await;
-    let d = expect_repair(&rq, 5, Usage::Dropped, &s(&["taskState stopped quotaExhausted"]), "t38 quota").await;
+    let d = expect_repair(
+        &rq,
+        5,
+        Usage::Dropped,
+        &s(&["taskState stopped quotaExhausted"]),
+        "t38 quota",
+    )
+    .await;
     assert_eq!(d.meta(&rq.chat)["state"], "stopped");
     let d = restart(d, &Opts::default()).await;
     repaired(&d).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(d.tt.requests().is_empty(), "R4: a quota stop resumed");
     let re = ref_re("p15t38").await;
-    let _ = expect_repair(&re, 7, Usage::Dropped, &s(&["taskState stopped transient"]), "t38 transient").await;
+    let _ = expect_repair(
+        &re,
+        7,
+        Usage::Dropped,
+        &s(&["taskState stopped transient"]),
+        "t38 transient",
+    )
+    .await;
     let nr = format!("toolResult notRun {NOT_RUN_RESTART}");
     let _ = expect_repair(&re, 5, Usage::Dropped, &cat(vec![nr], cutoff()), "t39 at 5").await;
     let _ = expect_repair(&re, 6, Usage::Dropped, &cutoff(), "t39 at 6").await;
@@ -232,13 +286,20 @@ async fn t40_cut_during_a_stop() {
             repaired(&d).await;
             tokio::time::sleep(Duration::from_millis(300)).await;
             let after = d.messages(&r.chat);
-            assert!(!after.iter().any(|x| x["type"] == "resumed"), "N3 at {k}: {after:#?}");
+            assert!(
+                !after.iter().any(|x| x["type"] == "resumed"),
+                "N3 at {k}: {after:#?}"
+            );
             assert!(d.tt.requests().is_empty(), "N3 at {k}: a model call");
             let tail = briefs(&after[after.len() - 2..]);
             if k < recs.len() {
                 assert_eq!(tail, user_end(), "W1 at {k}: {after:#?}");
             }
-            assert_eq!(after.iter().filter(|x| x["type"] == "error").count(), 1, "at {k}");
+            assert_eq!(
+                after.iter().filter(|x| x["type"] == "error").count(),
+                1,
+                "at {k}"
+            );
             for x in &after[k..] {
                 if x["type"] == "toolResult" {
                     assert_eq!(x["modelCopy"]["message"], NOT_RUN_USER, "W1 at {k}: {x}");
@@ -255,7 +316,11 @@ async fn t40_cut_during_a_stop() {
         let d = start_seed(before, &r, &Opts::no_resume());
         repaired(&d).await;
         let after = d.messages(&r.chat);
-        assert_eq!(briefs(&after[after.len() - 2..]), cutoff(), "before the marker: an ordinary cut-off");
+        assert_eq!(
+            briefs(&after[after.len() - 2..]),
+            cutoff(),
+            "before the marker: an ordinary cut-off"
+        );
     }
 }
 
@@ -276,7 +341,11 @@ async fn t41_cut_after_layer1() {
     }
     let r = snapshot_ref(d, f, &chat).await;
     let recs = r.records();
-    let reask = recs.iter().position(|x| x["type"] == "layer1Reask").expect("reask") + 1;
+    let reask = recs
+        .iter()
+        .position(|x| x["type"] == "layer1Reask")
+        .expect("reask")
+        + 1;
     let _ = expect_repair(&r, reask, Usage::Dropped, &cutoff(), "t41 reask").await;
     let d = expect_repair(
         &r,
@@ -301,8 +370,12 @@ async fn t42_store_failure() {
     let d = start("p15t42", &Opts::default());
     let g = gate();
     d.tt.push(
-        Reply::sse(&[chunk(&[text("a")], None), chunk(&[text("b")], None), chunk(&[], Some("STOP"))])
-            .with_step(1, Step::Gate(std::sync::Arc::clone(&g))),
+        Reply::sse(&[
+            chunk(&[text("a")], None),
+            chunk(&[text("b")], None),
+            chunk(&[], Some("STOP")),
+        ])
+        .with_step(1, Step::Gate(std::sync::Arc::clone(&g))),
     );
     let mut c = d.client().await;
     let chat = d.create(&mut c, &f.repo).await;
@@ -316,7 +389,10 @@ async fn t42_store_failure() {
     g.add_permits(1);
     let deadline = Instant::now() + Duration::from_secs(10);
     while d.daemon.running_tasks() != 0 {
-        assert!(Instant::now() < deadline, "W19: the failed run still counts");
+        assert!(
+            Instant::now() < deadline,
+            "W19: the failed run still counts"
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let r = cancel(&mut c, &chat).await;
@@ -334,10 +410,20 @@ async fn t42_store_failure() {
     let r = d.send(&mut c, &chat, "again").await;
     assert!(r.get("result").is_some(), "{r}");
     let recs = d.messages(&chat);
-    let user = recs[k..].iter().position(|x| x["type"] == "userMessage").expect("user") + k;
+    let user = recs[k..]
+        .iter()
+        .position(|x| x["type"] == "userMessage")
+        .expect("user")
+        + k;
     let repair = briefs(&recs[k..user]);
-    assert!(repair.ends_with(&cutoff()), "R2 before the send: {repair:?}");
-    assert!(repair.contains(&"messageEnded interruptedByRestart".to_owned()), "{repair:?}");
+    assert!(
+        repair.ends_with(&cutoff()),
+        "R2 before the send: {repair:?}"
+    );
+    assert!(
+        repair.contains(&"messageEnded interruptedByRestart".to_owned()),
+        "{repair:?}"
+    );
     settle(&d, &chat).await;
     ri(&d, &chat);
     assert_eq!(d.tasks(&chat).last().expect("task")["type"], "continued");
@@ -347,7 +433,11 @@ async fn t42_store_failure() {
 /// without a torn next line) repairs to the invariants, idempotently.
 #[tokio::test]
 async fn t43_prefix_sweep() {
-    let refs = [ref_ra("p15t43").await, ref_rq("p15t43").await, ref_re("p15t43").await];
+    let refs = [
+        ref_ra("p15t43").await,
+        ref_rq("p15t43").await,
+        ref_re("p15t43").await,
+    ];
     for r in &refs {
         let n = r.records().len();
         for k in 1..=n {
@@ -356,7 +446,11 @@ async fn t43_prefix_sweep() {
                 repaired(&d).await;
                 ri(&d, &r.chat);
                 let recs = d.messages(&r.chat);
-                assert_eq!(rtypes(&recs[..k]), rtypes(&r.records()[..k]), "the seeded prefix changed at {k}");
+                assert_eq!(
+                    rtypes(&recs[..k]),
+                    rtypes(&r.records()[..k]),
+                    "the seeded prefix changed at {k}"
+                );
                 if torn && k < n {
                     let torn_file = d.chat_dir(&r.chat).join("messages.jsonl.torn");
                     assert!(torn_file.exists(), "P1.2 R3-1: no .torn at {k}");
@@ -384,14 +478,20 @@ async fn t85_repair_before_methods() {
     let d = start_seed(home, &ra, &Opts::no_resume());
     let mut c = d.client().await;
     let list = c.call("chat.list", json!({})).await;
-    let chats = list["result"]["chats"].as_array().cloned().unwrap_or_default();
+    let chats = list["result"]["chats"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     assert_eq!(chats.len(), 13, "{list}");
     for x in &chats {
         assert_eq!(x["state"], "stopped", "{x}");
     }
     for r in &others {
         let got = c.call("chat.get", json!({ "chatId": r.chat })).await;
-        let events = got["result"]["events"].as_array().cloned().unwrap_or_default();
+        let events = got["result"]["events"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
         let last = events.last().expect("events");
         assert_eq!(last["event"]["reason"], "interruptedByRestart", "{got}");
         let r2 = cancel(&mut c, &r.chat).await;

@@ -200,7 +200,10 @@ pub async fn settle(d: &D, chat: &str) {
         let done = recs.last().is_some_and(|r| {
             r["type"] == "taskState" && (r["state"] == "waiting" || r["state"] == "stopped")
         });
-        let state = d.meta(chat)["state"].as_str().unwrap_or_default().to_owned();
+        let state = d.meta(chat)["state"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         if done && d.daemon.running_tasks() == 0 && (state == "idle" || state == "stopped") {
             return;
         }
@@ -224,7 +227,11 @@ pub fn check_sub(records: &[Value], got: &[Value], after: u64, label: &str) {
     for e in got {
         let seq = e["seq"].as_u64().expect("seq");
         let rec = &records[usize::try_from(seq - 1).expect("index")];
-        assert_eq!(e["event"], as_event(rec), "{label}: seq {seq} differs from its record");
+        assert_eq!(
+            e["event"],
+            as_event(rec),
+            "{label}: seq {seq} differs from its record"
+        );
         assert!(
             !holds_stored_only(&e["event"]),
             "{label}: stored-only field sent: {e}"
@@ -280,12 +287,26 @@ pub async fn cancel(c: &mut Client, chat: &str) -> Value {
 /// (e) at most one `toolCall` log record per call id.
 #[track_caller]
 pub fn ri(d: &D, chat: &str) {
-    let recs = d.messages(chat);
+    ri_at(d.home(), chat);
+}
+
+/// RI on a home's files (a killed daemon's home included).
+#[track_caller]
+pub fn ri_at(home: &Path, chat: &str) {
+    let dir = home.join("chats").join(chat);
+    let recs = jsonl(&dir.join("messages.jsonl"));
+    let meta: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("meta.json")).expect("meta"))
+            .expect("meta json");
     for (i, r) in recs.iter().enumerate() {
-        assert_eq!(r["seq"].as_u64(), Some(i as u64 + 1), "RI(d): seq at {i}: {r}");
+        assert_eq!(
+            r["seq"].as_u64(),
+            Some(i as u64 + 1),
+            "RI(d): seq at {i}: {r}"
+        );
     }
     assert_eq!(
-        d.meta(chat)["lastSeq"].as_u64(),
+        meta["lastSeq"].as_u64(),
         Some(recs.len() as u64),
         "RI(d): meta.lastSeq"
     );
@@ -316,7 +337,11 @@ pub fn ri(d: &D, chat: &str) {
                     r["partIndex"].as_u64().unwrap_or_default(),
                 );
                 if let Some(text) = deltas.remove(&k) {
-                    assert_eq!(r["text"].as_str(), Some(text.as_str()), "RI(b): partEnd text");
+                    assert_eq!(
+                        r["text"].as_str(),
+                        Some(text.as_str()),
+                        "RI(b): partEnd text"
+                    );
                 }
             }
             "toolCall" => {
@@ -330,7 +355,10 @@ pub fn ri(d: &D, chat: &str) {
                 }
             }
             "toolResult" => {
-                assert!(open.is_none(), "RI(a): a result inside a message: {recs:#?}");
+                assert!(
+                    open.is_none(),
+                    "RI(a): a result inside a message: {recs:#?}"
+                );
                 let id = r["callId"].as_str().unwrap_or_default().to_owned();
                 assert!(
                     calls.iter().any(|(c, ended)| *c == id && *ended),
@@ -342,9 +370,16 @@ pub fn ri(d: &D, chat: &str) {
         }
     }
     assert!(open.is_none(), "RI(b): a message never ended: {recs:#?}");
-    assert!(deltas.is_empty(), "RI(b): text parts with no partEnd: {deltas:?}");
+    assert!(
+        deltas.is_empty(),
+        "RI(b): text parts with no partEnd: {deltas:?}"
+    );
     for (c, _) in &calls {
-        assert_eq!(results.get(c), Some(&1), "RI(a): call {c} results: {recs:#?}");
+        assert_eq!(
+            results.get(c),
+            Some(&1),
+            "RI(a): call {c} results: {recs:#?}"
+        );
     }
     let last = recs.last().expect("records");
     assert!(
@@ -352,7 +387,7 @@ pub fn ri(d: &D, chat: &str) {
         "RI(c): the last run has no terminal taskState: {last}"
     );
     let mut seen = HashSet::new();
-    for l in d.log(chat) {
+    for l in jsonl(&dir.join("log.jsonl")) {
         if l["type"] == "toolCall" {
             let id = l["callId"].as_str().unwrap_or_default().to_owned();
             assert!(seen.insert(id.clone()), "RI(e): tool call {id} ran twice");
@@ -365,7 +400,9 @@ pub fn snapshot(home: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut out = BTreeMap::new();
     for sub in ["chats", "usage"] {
         for (p, bytes) in all_files(&home.join(sub)) {
-            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let name = p
+                .file_name()
+                .map_or_default(|n| n.to_string_lossy().to_string());
             if name.contains(".tmp.") {
                 continue;
             }
@@ -388,7 +425,10 @@ pub async fn idem(d: D, label: &str) -> D {
         .chain(after.keys())
         .filter(|p| before.get(*p) != after.get(*p))
         .collect();
-    assert!(diff.is_empty(), "{label}: IDEM: a second start changed {diff:?}");
+    assert!(
+        diff.is_empty(),
+        "{label}: IDEM: a second start changed {diff:?}"
+    );
     start_on(home, tt, keys, key, &opts)
 }
 
@@ -418,7 +458,11 @@ pub fn c3(a: &Value, b: &Value, label: &str) {
     let cb = b["contents"].as_array().expect("contents");
     assert!(ca.len() <= cb.len(), "{label}: C3: the history shrank");
     for (i, (x, y)) in ca.iter().zip(cb).enumerate() {
-        assert_eq!(x.to_string(), y.to_string(), "{label}: C3: contents[{i}] changed");
+        assert_eq!(
+            x.to_string(),
+            y.to_string(),
+            "{label}: C3: contents[{i}] changed"
+        );
     }
 }
 
@@ -439,7 +483,10 @@ pub fn last_text(body: &Value) -> (String, String) {
         .unwrap_or(Value::Null);
     (
         last["role"].as_str().unwrap_or_default().to_owned(),
-        last["parts"][0]["text"].as_str().unwrap_or_default().to_owned(),
+        last["parts"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
     )
 }
 
@@ -456,10 +503,16 @@ pub fn brief(r: &Value) -> String {
     let t = r["type"].as_str().unwrap_or_default();
     match t {
         "taskState" => match r["reason"].as_str() {
-            Some(reason) => format!("taskState {} {reason}", r["state"].as_str().unwrap_or_default()),
+            Some(reason) => format!(
+                "taskState {} {reason}",
+                r["state"].as_str().unwrap_or_default()
+            ),
             None => format!("taskState {}", r["state"].as_str().unwrap_or_default()),
         },
-        "messageEnded" => format!("messageEnded {}", r["finishReason"].as_str().unwrap_or_default()),
+        "messageEnded" => format!(
+            "messageEnded {}",
+            r["finishReason"].as_str().unwrap_or_default()
+        ),
         "toolResult" => format!(
             "toolResult {} {}",
             r["outcome"].as_str().unwrap_or_default(),
@@ -544,7 +597,10 @@ pub enum Usage {
 
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("dir");
-    for e in std::fs::read_dir(from).expect("read dir").filter_map(Result::ok) {
+    for e in std::fs::read_dir(from)
+        .expect("read dir")
+        .filter_map(Result::ok)
+    {
         let p = e.path();
         let target = to.join(e.file_name());
         if p.is_dir() {
@@ -646,8 +702,7 @@ pub fn cut(r: &Ref, k: usize, usage: Usage, torn: bool) -> Root {
     let tasks: Vec<Value> = jsonl(&dir.join("tasks.jsonl"))
         .into_iter()
         .filter(|t| {
-            t["type"] == "resumed"
-                || t["requestSeq"].as_u64().is_none_or(|s| s <= k as u64)
+            t["type"] == "resumed" || t["requestSeq"].as_u64().is_none_or(|s| s <= k as u64)
         })
         .collect();
     write_jsonl(&dir.join("tasks.jsonl"), &tasks);
@@ -664,7 +719,13 @@ fn jsonl_one(p: &Path) -> Value {
 
 /// Starts a daemon on a seed with a fresh transport.
 pub fn start_seed(home: Root, r: &Ref, opts: &Opts) -> D {
-    start_on(home, Tt::default(), MemoryKeyStore::new(), r.key.clone(), opts)
+    start_on(
+        home,
+        Tt::default(),
+        MemoryKeyStore::new(),
+        r.key.clone(),
+        opts,
+    )
 }
 
 /// RA (two tool calls, then text in two deltas): records 1 to 16.
@@ -855,9 +916,7 @@ pub async fn ref_rt(label: &str) -> Ref {
     let f = F0::new(&format!("{label}-rt"));
     let clock = ManualClock::default();
     let d = start(&format!("{label}-rt"), &Opts::clock(&clock));
-    d.tt.push(
-        Reply::sse(&[chunk(&[text("Hel")], None)]).with_step(1, Step::Gate(gate())),
-    );
+    d.tt.push(Reply::sse(&[chunk(&[text("Hel")], None)]).with_step(1, Step::Gate(gate())));
     let mut c = d.client().await;
     let chat = d.create(&mut c, &f.repo).await;
     let r = d.send(&mut c, &chat, "hi").await;

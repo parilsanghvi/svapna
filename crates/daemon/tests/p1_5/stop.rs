@@ -17,7 +17,11 @@ async fn timed_cancel(
     let t0 = Instant::now();
     let r = cancel(b, chat).await;
     assert_eq!(r["result"], json!({}), "chat.cancel: {r}");
-    assert!(t0.elapsed() < Duration::from_secs(1), "S1: the answer took {:?}", t0.elapsed());
+    assert!(
+        t0.elapsed() < Duration::from_secs(1),
+        "S1: the answer took {:?}",
+        t0.elapsed()
+    );
     let ev = d.collect(a, chat).await;
     let took = t0.elapsed();
     (took, ev)
@@ -53,10 +57,17 @@ async fn continue_after_stop(d: &D, c: &mut Client, chat: &str, label: &str) {
     let before = bodies(d);
     d.tt.push(say("ok"));
     let r = d.send(c, chat, "go on").await;
-    assert_eq!(r["result"]["taskId"], json!(task), "{label}: F4 continues the task: {r}");
+    assert_eq!(
+        r["result"]["taskId"],
+        json!(task),
+        "{label}: F4 continues the task: {r}"
+    );
     let ev = d.collect(c, chat).await;
     grammar(&ev);
-    assert_eq!(ev.last().map(|e| e.1["state"].clone()), Some(json!("waiting")));
+    assert_eq!(
+        ev.last().map(|e| e.1["state"].clone()),
+        Some(json!("waiting"))
+    );
     let last_task = d.tasks(chat).last().cloned().expect("tasks");
     assert_eq!(last_task["type"], "continued", "{label}: H7: {last_task}");
     assert_eq!(last_task["taskId"], json!(task));
@@ -98,13 +109,19 @@ async fn t01_stop_while_streaming() {
         "the delta was stored before its window closed"
     );
     let (took, ev) = timed_cancel(&d, &mut a, &mut b, &chat).await;
-    assert!(took < Duration::from_secs(1), "S2: the run took {took:?} to stop");
+    assert!(
+        took < Duration::from_secs(1),
+        "S2: the run took {took:?} to stop"
+    );
     grammar(&ev);
     let recs = d.messages(&chat);
     let mut got = after_started(&recs);
     // W1: `cancelRequested` is stored first; the pending delta may be
     // flushed just before or just after it (both satisfy S3).
-    let at = got.iter().position(|t| t == "cancelRequested").expect("W1: cancelRequested");
+    let at = got
+        .iter()
+        .position(|t| t == "cancelRequested")
+        .expect("W1: cancelRequested");
     got.remove(at);
     let mut want = vec![
         "textDelta Hello".to_owned(),
@@ -113,19 +130,35 @@ async fn t01_stop_while_streaming() {
     ];
     want.extend(stop_end());
     assert_eq!(got, want, "S3, S4: {recs:#?}");
-    assert!(at <= 1, "cancelRequested came after the Stop's records: {recs:#?}");
-    let cr = recs.iter().find(|r| r["type"] == "cancelRequested").expect("cr");
-    assert_eq!(cr["taskId"], ev[1].1["taskId"], "W1: cancelRequested names the task");
+    assert!(
+        at <= 1,
+        "cancelRequested came after the Stop's records: {recs:#?}"
+    );
+    let cr = recs
+        .iter()
+        .find(|r| r["type"] == "cancelRequested")
+        .expect("cr");
+    assert_eq!(
+        cr["taskId"], ev[1].1["taskId"],
+        "W1: cancelRequested names the task"
+    );
     assert_eq!(d.meta(&chat)["state"], "stopped", "M2");
     let rows = meter_of(&d, &chat);
     assert_eq!(rows.len(), 1, "L5: {rows:#?}");
     let row = &rows[0];
     assert_eq!(row["attempts"], 1);
     assert_eq!(row["calls"], 1);
-    assert!(row["inputTokens"].is_null() && row["outputTokens"].is_null(), "{row}");
+    assert!(
+        row["inputTokens"].is_null() && row["outputTokens"].is_null(),
+        "{row}"
+    );
     assert!(row["cachedInputTokens"].is_null(), "C1: {row}");
     assert_eq!(row["tokensComplete"], false);
-    let calls: Vec<Value> = d.log(&chat).into_iter().filter(|l| l["type"] == "modelCall").collect();
+    let calls: Vec<Value> = d
+        .log(&chat)
+        .into_iter()
+        .filter(|l| l["type"] == "modelCall")
+        .collect();
     assert_eq!(calls.len(), 1, "L6");
     assert_eq!(d.tt.model_requests().len(), 1);
     d.check_all(&chat, &ev);
@@ -189,7 +222,9 @@ async fn t03_stop_before_first_byte() {
     }
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(
-        d.messages(&chat).iter().any(|r| r["type"] == "messageStarted"),
+        d.messages(&chat)
+            .iter()
+            .any(|r| r["type"] == "messageStarted"),
         "M7, H3: the request was sent but no messageStarted is stored: {:#?}",
         d.messages(&chat)
     );
@@ -213,7 +248,11 @@ async fn t03_stop_before_first_byte() {
         .iter()
         .map(|c| c["role"].as_str().unwrap_or_default())
         .collect();
-    assert_eq!(roles, ["user", "user"], "G2, W5: the empty message is left out");
+    assert_eq!(
+        roles,
+        ["user", "user"],
+        "G2, W5: the empty message is left out"
+    );
 }
 
 /// T-P1.5-04, 10: Stop during a back-off wait, the clock frozen: the retry
@@ -235,7 +274,10 @@ async fn t04_stop_during_backoff() {
     assert!(took < Duration::from_secs(1), "S2: {took:?}");
     grammar(&ev);
     let recs = d.messages(&chat);
-    let at = recs.iter().position(|r| r["type"] == "retrying").expect("retrying");
+    let at = recs
+        .iter()
+        .position(|r| r["type"] == "retrying")
+        .expect("retrying");
     let mut want = vec![
         "cancelRequested".to_owned(),
         "messageEnded interruptedByUser".to_owned(),
@@ -244,8 +286,16 @@ async fn t04_stop_during_backoff() {
     assert_eq!(briefs(&recs[at + 1..]), want);
     clock.advance(Duration::from_secs(120));
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(d.tt.model_requests().len(), 1, "the retry was sent after the Stop");
-    assert_eq!(d.messages(&chat).len(), recs.len(), "a record was added after the Stop");
+    assert_eq!(
+        d.tt.model_requests().len(),
+        1,
+        "the retry was sent after the Stop"
+    );
+    assert_eq!(
+        d.messages(&chat).len(),
+        recs.len(),
+        "a record was added after the Stop"
+    );
     let rows = meter_of(&d, &chat);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["attempts"], 1);
@@ -286,10 +336,17 @@ async fn t05_stop_during_search() {
     let hits = hg.hits();
     hg.release();
     let ev = d.collect(&mut a, &chat).await;
-    assert!(t0.elapsed() < Duration::from_secs(1), "S2: {:?}", t0.elapsed());
+    assert!(
+        t0.elapsed() < Duration::from_secs(1),
+        "S2: {:?}",
+        t0.elapsed()
+    );
     grammar(&ev);
     let recs = d.messages(&chat);
-    let at = recs.iter().position(|r| r["type"] == "messageEnded").expect("ended");
+    let at = recs
+        .iter()
+        .position(|r| r["type"] == "messageEnded")
+        .expect("ended");
     let mut want = vec![
         "cancelRequested".to_owned(),
         format!("toolResult error {INTERRUPTED}"),
@@ -303,7 +360,11 @@ async fn t05_stop_during_search() {
         "S2: the search went on after the Stop ({} checks, {hits} before)",
         hg.hits()
     );
-    let tool_logs: Vec<Value> = d.log(&chat).into_iter().filter(|l| l["type"] == "toolCall").collect();
+    let tool_logs: Vec<Value> = d
+        .log(&chat)
+        .into_iter()
+        .filter(|l| l["type"] == "toolCall")
+        .collect();
     assert_eq!(tool_logs.len(), 1, "the list call ran: {tool_logs:#?}");
     assert_eq!(tool_logs[0]["name"], "search");
     for e in of_type(&ev, "toolResult") {
@@ -336,7 +397,13 @@ async fn t06_stop_between_turns() {
     let chat = d.create(&mut a, &f.repo).await;
     let _ = d.send(&mut a, &chat, "hi").await;
     let deadline = Instant::now() + Duration::from_secs(5);
-    while d.messages(&chat).iter().filter(|r| r["type"] == "messageStarted").count() < 2 {
+    while d
+        .messages(&chat)
+        .iter()
+        .filter(|r| r["type"] == "messageStarted")
+        .count()
+        < 2
+    {
         assert!(Instant::now() < deadline);
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
@@ -353,7 +420,10 @@ async fn t06_stop_between_turns() {
     ];
     want.extend(stop_end());
     assert_eq!(got, want);
-    assert!(recs.iter().any(|r| brief(r) == "toolResult ok "), "the first result stays");
+    assert!(
+        recs.iter().any(|r| brief(r) == "toolResult ok "),
+        "the first result stays"
+    );
     assert!(!recs.iter().any(|r| r["outcome"] == "notRun"));
 }
 
@@ -375,7 +445,13 @@ async fn t07_stop_with_open_calls() {
     let chat = d.create(&mut a, &f.repo).await;
     let _ = d.send(&mut a, &chat, "hi").await;
     let deadline = Instant::now() + Duration::from_secs(5);
-    while d.messages(&chat).iter().filter(|r| r["type"] == "toolCall").count() < 2 {
+    while d
+        .messages(&chat)
+        .iter()
+        .filter(|r| r["type"] == "toolCall")
+        .count()
+        < 2
+    {
         assert!(Instant::now() < deadline, "{:#?}", d.messages(&chat));
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
@@ -383,7 +459,10 @@ async fn t07_stop_with_open_calls() {
     assert!(took < Duration::from_secs(1));
     grammar(&ev);
     let recs = d.messages(&chat);
-    let at = recs.iter().rposition(|r| r["type"] == "toolCall").expect("call");
+    let at = recs
+        .iter()
+        .rposition(|r| r["type"] == "toolCall")
+        .expect("call");
     let mut want = vec![
         "cancelRequested".to_owned(),
         "messageEnded interruptedByUser".to_owned(),
@@ -420,7 +499,10 @@ async fn t08_cancel_errors() {
         assert_eq!(code(&r), Some(-32602), "{r}");
         assert_eq!(reason(&r), Some("notRunning"), "{r}");
         assert_eq!(d.messages(chat), before);
-        assert!(!r.to_string().contains(chat.as_str()), "W4: params in the error");
+        assert!(
+            !r.to_string().contains(chat.as_str()),
+            "W4: params in the error"
+        );
     }
     let unknown = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
     let r = cancel(&mut a, unknown).await;
@@ -438,7 +520,10 @@ async fn t08_cancel_errors() {
     let r = cancel(&mut other, &w).await;
     assert_eq!(r["result"], json!({}));
     let ev = d.collect(&mut a, &w).await;
-    assert_eq!(ev.last().map(|e| e.1["reason"].clone()), Some(json!("userStopped")));
+    assert_eq!(
+        ev.last().map(|e| e.1["reason"].clone()),
+        Some(json!("userStopped"))
+    );
 }
 
 /// T-P1.5-09 (a): two cancels at once: both `{}`, one set of Stop records
@@ -472,9 +557,15 @@ async fn t09_double_cancel_and_race() {
     );
     let _ = d.collect(&mut a, &chat).await;
     let recs = d.messages(&chat);
-    assert_eq!(recs.iter().filter(|r| r["type"] == "error").count(), 1, "{recs:#?}");
     assert_eq!(
-        recs.iter().filter(|r| r["type"] == "taskState" && r["state"] == "stopped").count(),
+        recs.iter().filter(|r| r["type"] == "error").count(),
+        1,
+        "{recs:#?}"
+    );
+    assert_eq!(
+        recs.iter()
+            .filter(|r| r["type"] == "taskState" && r["state"] == "stopped")
+            .count(),
         1
     );
     for i in 0..15u64 {
@@ -484,7 +575,10 @@ async fn t09_double_cancel_and_race() {
         wait_record(&d, &ch, "messageStarted", Duration::from_secs(5)).await;
         tokio::time::sleep(Duration::from_millis(i % 5 * 4)).await;
         let r = cancel(&mut b, &ch).await;
-        assert!(r["result"] == json!({}) || reason(&r) == Some("notRunning"), "{r}");
+        assert!(
+            r["result"] == json!({}) || reason(&r) == Some("notRunning"),
+            "{r}"
+        );
         settle(&d, &ch).await;
         let recs = d.messages(&ch);
         let terminal = recs
@@ -493,7 +587,11 @@ async fn t09_double_cancel_and_race() {
             .count();
         assert_eq!(terminal, 1, "iteration {i}: {recs:#?}");
         if r["result"] == json!({}) {
-            assert_eq!(recs.last().map(|r| r["state"].clone()), Some(json!("stopped")), "{recs:#?}");
+            assert_eq!(
+                recs.last().map(|r| r["state"].clone()),
+                Some(json!("stopped")),
+                "{recs:#?}"
+            );
         }
         forget(&mut a, &ch);
     }
@@ -537,13 +635,17 @@ async fn t12_stop_does_not_block_others() {
     d.tt.route(|body| {
         let last = body["contents"].as_array()?.last()?["parts"][0]["text"].as_str()?;
         if last == "slow" {
-            let chunks: Vec<Value> = (0..40).map(|i| chunk(&[text(&format!("q{i} "))], None)).collect();
+            let chunks: Vec<Value> = (0..40)
+                .map(|i| chunk(&[text(&format!("q{i} "))], None))
+                .collect();
             let mut r = Reply::sse(&chunks);
             let n = r.steps.len();
             for i in (1..n).rev() {
                 r.steps.insert(i, Step::Wait(Duration::from_millis(20)));
             }
-            r.steps.push(Step::Chunk(format!("data: {}\r\n\r\n", chunk(&[], Some("STOP"))).into_bytes()));
+            r.steps.push(Step::Chunk(
+                format!("data: {}\r\n\r\n", chunk(&[], Some("STOP"))).into_bytes(),
+            ));
             Some(r)
         } else {
             Some(say("x").with_step(1, Step::Gate(gate())))
@@ -558,9 +660,15 @@ async fn t12_stop_does_not_block_others() {
     assert_eq!(r["result"], json!({}));
     let ev = d.collect(&mut a, &p).await;
     assert!(t0.elapsed() < Duration::from_secs(1));
-    assert_eq!(ev.last().map(|e| e.1["reason"].clone()), Some(json!("userStopped")));
+    assert_eq!(
+        ev.last().map(|e| e.1["reason"].clone()),
+        Some(json!("userStopped"))
+    );
     let ev = d.collect(&mut b, &q).await;
-    assert_eq!(ev.last().map(|e| e.1["state"].clone()), Some(json!("waiting")));
+    assert_eq!(
+        ev.last().map(|e| e.1["state"].clone()),
+        Some(json!("waiting"))
+    );
     let text: String = of_type(&ev, "textDelta")
         .iter()
         .map(|e| e["text"].as_str().unwrap_or_default())

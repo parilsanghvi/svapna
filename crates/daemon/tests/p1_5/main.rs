@@ -12,7 +12,6 @@
     clippy::format_push_string,
     clippy::many_single_char_names,
     clippy::similar_names,
-    clippy::too_many_lines,
     reason = "test cases favour short local names, plain formatting and one case per function"
 )]
 

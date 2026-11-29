@@ -36,7 +36,9 @@ async fn hello_tasks(d: &D) -> u64 {
             }),
         )
         .await;
-    r["result"]["runningTasks"].as_u64().unwrap_or_else(|| panic!("hello: {r}"))
+    r["result"]["runningTasks"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("hello: {r}"))
 }
 
 async fn state_in_list(c: &mut Client, chat: &str) -> Value {
@@ -44,8 +46,7 @@ async fn state_in_list(c: &mut Client, chat: &str) -> Value {
     list["result"]["chats"]
         .as_array()
         .and_then(|cs| cs.iter().find(|x| x["chatId"] == chat))
-        .map(|x| x["state"].clone())
-        .unwrap_or(Value::Null)
+        .map_or(Value::Null, |x| x["state"].clone())
 }
 
 /// Checks a finished resume of RA cut at 10 that answered `say(text)`.
@@ -63,19 +64,38 @@ fn check_resumed(d: &D, r: &Ref, k: usize, text: &str, label: &str) {
     let note = &recs[k + 4];
     assert_eq!(note["text"], NOTE, "W4: {note}");
     let tasks = d.tasks(&r.chat);
-    assert_eq!(tasks.last().expect("tasks")["type"], "resumed", "W21: {tasks:#?}");
+    assert_eq!(
+        tasks.last().expect("tasks")["type"],
+        "resumed",
+        "W21: {tasks:#?}"
+    );
     assert_eq!(tasks.last().expect("tasks")["taskId"], task);
-    assert_eq!(tasks.iter().filter(|t| t["type"].is_null()).count(), 1, "no new task");
+    assert_eq!(
+        tasks.iter().filter(|t| t["type"].is_null()).count(),
+        1,
+        "no new task"
+    );
     let reqs = bodies(d);
     assert_eq!(reqs.len(), 1, "{label}");
     let (role, last) = last_text(&reqs[0]);
-    assert_eq!((role.as_str(), last.as_str()), ("user", NOTE), "R3: the request ends on the note");
+    assert_eq!(
+        (role.as_str(), last.as_str()),
+        ("user", NOTE),
+        "R3: the request ends on the note"
+    );
     pairing(&reqs[0]).unwrap_or_else(|e| panic!("{label}: PV: {e}"));
     for prev in &r.reqs {
-        c3(prev, &reqs[0], &format!("{label}: C3 against the reference"));
+        c3(
+            prev,
+            &reqs[0],
+            &format!("{label}: C3 against the reference"),
+        );
     }
     assert_eq!(
-        d.log(&r.chat).iter().filter(|l| l["type"] == "toolCall").count(),
+        d.log(&r.chat)
+            .iter()
+            .filter(|l| l["type"] == "toolCall")
+            .count(),
         2,
         "{label}: N1, no tool ran again"
     );
@@ -89,7 +109,13 @@ async fn t45_auto_resume() {
     let r = ref_ra("p15t45").await;
     let tt = Tt::default();
     tt.push(say("Done."));
-    let d = start_on(cut(&r, 10, Usage::Dropped, false), tt, svapna_daemon_lib::provider::MemoryKeyStore::new(), r.key.clone(), &Opts::default());
+    let d = start_on(
+        cut(&r, 10, Usage::Dropped, false),
+        tt,
+        svapna_daemon_lib::provider::MemoryKeyStore::new(),
+        r.key.clone(),
+        &Opts::default(),
+    );
     settle(&d, &r.chat).await;
     check_resumed(&d, &r, 10, "Done.", "t45");
     assert_eq!(d.meta(&r.chat)["state"], "idle");
@@ -97,7 +123,12 @@ async fn t45_auto_resume() {
     let r2 = subscribe(&mut c, &r.chat, 10).await;
     assert!(r2.get("result").is_some());
     let got = events_upto(&mut c, &r.chat, d.messages(&r.chat).len() as u64).await;
-    check_sub(&d.messages(&r.chat), &got, 10, "W4: resumed and harnessNote are events");
+    check_sub(
+        &d.messages(&r.chat),
+        &got,
+        10,
+        "W4: resumed and harnessNote are events",
+    );
 }
 
 /// T-P1.5-70: C3 holds inside a resumed run with a tool turn.
@@ -107,15 +138,27 @@ async fn t70_c3_inside_a_resume() {
     let tt = Tt::default();
     tt.push(turn(&[call("list", &json!({}))], "STOP"));
     tt.push(say("ok"));
-    let d = start_on(cut(&r, 4, Usage::Dropped, false), tt, svapna_daemon_lib::provider::MemoryKeyStore::new(), r.key.clone(), &Opts::default());
+    let d = start_on(
+        cut(&r, 4, Usage::Dropped, false),
+        tt,
+        svapna_daemon_lib::provider::MemoryKeyStore::new(),
+        r.key.clone(),
+        &Opts::default(),
+    );
     settle(&d, &r.chat).await;
     let reqs = bodies(&d);
     assert_eq!(reqs.len(), 2);
     c3(&r.reqs[0], &reqs[0], "t70: reference to resume");
-    c3_all(&reqs, "t70: inside the resume (W4: the note stays at its place)");
+    c3_all(
+        &reqs,
+        "t70: inside the resume (W4: the note stays at its place)",
+    );
     let first = &reqs[0]["contents"];
     assert_eq!(first[1]["role"], "model");
-    assert_eq!(first[1]["parts"][0]["text"], "Looking.", "the repaired part is history");
+    assert_eq!(
+        first[1]["parts"][0]["text"], "Looking.",
+        "the repaired part is history"
+    );
     assert_eq!(first[2]["parts"][0]["text"], NOTE);
     ri(&d, &r.chat);
 }
@@ -173,24 +216,53 @@ async fn t48_two_cut_offs() {
     let ra = ref_ra("p15t48").await;
     let tt = Tt::default();
     tt.push(say("partial").with_step(1, Step::Gate(gate())));
-    let d = start_on(cut(&ra, 10, Usage::Dropped, false), tt, svapna_daemon_lib::provider::MemoryKeyStore::new(), ra.key.clone(), &Opts::default());
+    let d = start_on(
+        cut(&ra, 10, Usage::Dropped, false),
+        tt,
+        svapna_daemon_lib::provider::MemoryKeyStore::new(),
+        ra.key.clone(),
+        &Opts::default(),
+    );
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !d.messages(&ra.chat).iter().any(|x| x["type"] == "textDelta" && x["text"] == "partial") {
+    while !d
+        .messages(&ra.chat)
+        .iter()
+        .any(|x| x["type"] == "textDelta" && x["text"] == "partial")
+    {
         assert!(Instant::now() < deadline, "{:#?}", d.messages(&ra.chat));
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let rr = snapshot_ref(d, ra.f, &ra.chat).await;
     let n = rr.records().len();
-    assert_eq!(rtypes(&rr.records()[12..]), ["resumed", "taskState", "harnessNote", "messageStarted", "textDelta"]);
+    assert_eq!(
+        rtypes(&rr.records()[12..]),
+        [
+            "resumed",
+            "taskState",
+            "harnessNote",
+            "messageStarted",
+            "textDelta"
+        ]
+    );
     let d = seeded(&rr, n, Usage::Dropped, &Opts::default());
     repaired(&d).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(
         appended(&d, &rr.chat, n),
-        [vec!["partEnd partial".to_owned(), "messageEnded interruptedByRestart".to_owned()], cutoff()].concat(),
+        [
+            vec![
+                "partEnd partial".to_owned(),
+                "messageEnded interruptedByRestart".to_owned()
+            ],
+            cutoff()
+        ]
+        .concat(),
         "repaired, not resumed"
     );
-    assert!(d.tt.requests().is_empty(), "R4: two cut-offs resumed by itself");
+    assert!(
+        d.tt.requests().is_empty(),
+        "R4: two cut-offs resumed by itself"
+    );
     assert_eq!(d.meta(&rr.chat)["state"], "stopped");
     let d = restart(d, &Opts::default()).await;
     repaired(&d).await;
@@ -217,7 +289,11 @@ async fn t48_two_cut_offs() {
     let r = d.send(&mut c, &rr.chat, "please continue").await;
     assert!(r.get("result").is_some(), "{r}");
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !d.messages(&rr.chat).iter().any(|x| x["type"] == "textDelta" && x["text"] == "sent") {
+    while !d
+        .messages(&rr.chat)
+        .iter()
+        .any(|x| x["type"] == "textDelta" && x["text"] == "sent")
+    {
         assert!(Instant::now() < deadline);
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -227,7 +303,13 @@ async fn t48_two_cut_offs() {
     let tt = Tt::default();
     tt.push(say("third"));
     let k = rc.records().len();
-    let d = start_on(cut(&rc, k, Usage::Dropped, false), tt, svapna_daemon_lib::provider::MemoryKeyStore::new(), rc.key.clone(), &Opts::default());
+    let d = start_on(
+        cut(&rc, k, Usage::Dropped, false),
+        tt,
+        svapna_daemon_lib::provider::MemoryKeyStore::new(),
+        rc.key.clone(),
+        &Opts::default(),
+    );
     settle(&d, &rc.chat).await;
     assert_eq!(bodies(&d).len(), 1, "a cut user run resumes again");
     ri(&d, &rc.chat);
@@ -242,8 +324,18 @@ async fn t49_send_takes_over_a_queued_resume() {
     let gate = ResumeGate::new();
     let tt = Tt::default();
     tt.push(say("ok"));
-    let d = start_on(cut(&r, 10, Usage::Dropped, false), tt, svapna_daemon_lib::provider::MemoryKeyStore::new(), r.key.clone(), &Opts::gated(&gate));
-    assert_eq!(hello_tasks(&d).await, 1, "W7: the first hello counts the queued resume");
+    let d = start_on(
+        cut(&r, 10, Usage::Dropped, false),
+        tt,
+        svapna_daemon_lib::provider::MemoryKeyStore::new(),
+        r.key.clone(),
+        &Opts::gated(&gate),
+    );
+    assert_eq!(
+        hello_tasks(&d).await,
+        1,
+        "W7: the first hello counts the queued resume"
+    );
     let mut c = d.client().await;
     assert_eq!(state_in_list(&mut c, &r.chat).await, "interrupted", "M1");
     assert_eq!(d.meta(&r.chat)["state"], "interrupted", "W14");
@@ -254,13 +346,19 @@ async fn t49_send_takes_over_a_queued_resume() {
     gate.open();
     tokio::time::sleep(Duration::from_millis(300)).await;
     let recs = d.messages(&r.chat);
-    assert!(!recs.iter().any(|x| x["type"] == "resumed"), "R5: it resumed too: {recs:#?}");
+    assert!(
+        !recs.iter().any(|x| x["type"] == "resumed"),
+        "R5: it resumed too: {recs:#?}"
+    );
     assert_eq!(d.tasks(&r.chat).last().expect("task")["type"], "continued");
     let reqs = bodies(&d);
     assert_eq!(reqs.len(), 1);
     let (role, last) = last_text(&reqs[0]);
     assert_eq!((role.as_str(), last.as_str()), ("user", "actually do X"));
-    assert!(!reqs[0].to_string().contains("svapna harness note"), "no note");
+    assert!(
+        !reqs[0].to_string().contains("svapna harness note"),
+        "no note"
+    );
     c3(&r.reqs[0], &reqs[0], "t71");
     assert_eq!(d.daemon.running_tasks(), 0);
     assert_eq!(d.meta(&r.chat)["state"], "idle");
@@ -295,7 +393,10 @@ async fn t50_t78_cancel_or_quit_a_queued_resume() {
         let d = restart(d, &Opts::default()).await;
         repaired(&d).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
-        assert!(d.tt.requests().is_empty(), "N3 after a restart (quit {quit})");
+        assert!(
+            d.tt.requests().is_empty(),
+            "N3 after a restart (quit {quit})"
+        );
         assert!(!d.messages(&r.chat).iter().any(|x| x["type"] == "resumed"));
     }
 }
@@ -323,7 +424,13 @@ async fn t51_parallel_resumes() {
     let tt = Tt::default();
     let g = std::sync::Arc::clone(&replies);
     tt.route(move |_| Some(say("x").with_step(1, Step::Gate(std::sync::Arc::clone(&g)))));
-    let d = start_on(home, tt, svapna_daemon_lib::provider::MemoryKeyStore::new(), main.key.clone(), &Opts::gated(&gate));
+    let d = start_on(
+        home,
+        tt,
+        svapna_daemon_lib::provider::MemoryKeyStore::new(),
+        main.key.clone(),
+        &Opts::gated(&gate),
+    );
     assert_eq!(hello_tasks(&d).await, 6);
     let mut c = d.client().await;
     for chat in &cut_off {
@@ -334,7 +441,11 @@ async fn t51_parallel_resumes() {
     gate.open();
     let deadline = Instant::now() + Duration::from_secs(10);
     while d.tt.model_requests().len() < 6 {
-        assert!(Instant::now() < deadline, "only {} resumes started at once", d.tt.model_requests().len());
+        assert!(
+            Instant::now() < deadline,
+            "only {} resumes started at once",
+            d.tt.model_requests().len()
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(d.daemon.running_tasks(), 6);
@@ -356,11 +467,25 @@ async fn t52_resume_meets_quota() {
     let r = ref_ra("p15t52").await;
     let tt = Tt::default();
     tt.push(Reply::fixture("synthetic-429-per-day"));
-    let d = start_on(cut(&r, 10, Usage::Dropped, false), tt, svapna_daemon_lib::provider::MemoryKeyStore::new(), r.key.clone(), &Opts::default());
+    let d = start_on(
+        cut(&r, 10, Usage::Dropped, false),
+        tt,
+        svapna_daemon_lib::provider::MemoryKeyStore::new(),
+        r.key.clone(),
+        &Opts::default(),
+    );
     settle(&d, &r.chat).await;
     let recs = d.messages(&r.chat);
     let tail = briefs(&recs[12..]);
-    assert_eq!(&tail[..4], ["resumed", "taskState running", "harnessNote", "messageStarted"]);
+    assert_eq!(
+        &tail[..4],
+        [
+            "resumed",
+            "taskState running",
+            "harnessNote",
+            "messageStarted"
+        ]
+    );
     assert_eq!(tail[4], "messageEnded error");
     assert_eq!(tail[6], "taskState stopped quotaExhausted");
     let d = restart(d, &Opts::default()).await;
@@ -389,7 +514,9 @@ async fn t53_invalid_setting() {
     let _ = c.call("chat.list", json!({})).await;
     let warned = c.notes.iter().any(|n| {
         n["method"] == "daemon.configWarning"
-            && n["params"]["keys"].to_string().contains("tasks.resume_after_restart")
+            && n["params"]["keys"]
+                .to_string()
+                .contains("tasks.resume_after_restart")
     });
     assert!(warned, "no config warning: {:?}", c.notes);
 }
@@ -443,7 +570,13 @@ async fn t82_resume_refused() {
     add_chat(&home, &rq, 6);
     add_chat(&home, &queued, 10);
     let gate = ResumeGate::new();
-    let d = start_on(home, Tt::default(), svapna_daemon_lib::provider::MemoryKeyStore::new(), ra.key.clone(), &Opts::gated(&gate));
+    let d = start_on(
+        home,
+        Tt::default(),
+        svapna_daemon_lib::provider::MemoryKeyStore::new(),
+        ra.key.clone(),
+        &Opts::gated(&gate),
+    );
     let mut c = d.client().await;
     let fresh = d.create(&mut c, &ra.f.repo).await;
     let running = d.create(&mut c, &ra.f.repo).await;
@@ -459,7 +592,10 @@ async fn t82_resume_refused() {
     }
     assert_eq!(d.tt.requests().len(), requests, "a refused resume ran");
     let res = c
-        .call("chat.resume", json!({ "chatId": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b" }))
+        .call(
+            "chat.resume",
+            json!({ "chatId": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b" }),
+        )
         .await;
     assert_eq!(reason(&res), Some("unknownChat"), "{res}");
     let res = c.call("chat.resume", json!({ "chatId": "nope" })).await;

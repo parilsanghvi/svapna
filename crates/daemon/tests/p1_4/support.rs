@@ -724,6 +724,25 @@ impl Client {
         }
     }
 
+    /// As [`Client::call`], but `None` when the pipe is closed before the
+    /// answer (P1.5 T2: a daemon closing after an accepted replace;
+    /// extension, P1.5 test agent).
+    pub async fn try_call(&mut self, method: &str, params: Value) -> Option<Value> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let line = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        let mut bytes = line.to_string().into_bytes();
+        bytes.push(b'\n');
+        self.pipe.as_mut()?.write_all(&bytes).await.ok()?;
+        loop {
+            let v = self.line(Duration::from_secs(20)).await?;
+            if v.get("id") == Some(&json!(id)) {
+                return Some(v);
+            }
+            self.notes.push_back(v);
+        }
+    }
+
     /// The next `chat.event` of `chat` (others are kept aside).
     pub async fn chat_event(&mut self, chat: &str, wait: Duration) -> Option<Value> {
         let is_ours = |v: &Value| v["method"] == "chat.event" && v["params"]["chatId"] == chat;

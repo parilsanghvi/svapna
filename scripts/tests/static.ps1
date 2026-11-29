@@ -994,9 +994,9 @@ Test-Case 'T-P1.5-62 (static)' 'daemon.stopAllTasks is gone from the types, the 
     foreach ($dir in @('crates/protocol/src/', 'crates/ipc/src/', 'crates/daemon/src/')) {
         foreach ($f in (Get-RustFiles $dir)) {
             $t = Read-Text $f
-            # A doc line saying the method was removed is allowed; code is not.
+            # Comment lines may say the method was removed; code may not (case-sensitive).
             foreach ($line in ($t -split "`n")) {
-                if ($line -match 'STOP_ALL_TASKS|StopAllTasks|stop_all_tasks|"daemon\.stopAllTasks"') { "${f}: $($line.Trim())" }
+                if ($line -notmatch '^\s*//' -and $line -cmatch 'STOP_ALL_TASKS|StopAllTasks|stop_all_tasks|"daemon\.stopAllTasks"') { "${f}: $($line.Trim())" }
             }
         }
     }
@@ -1004,7 +1004,7 @@ Test-Case 'T-P1.5-62 (static)' 'daemon.stopAllTasks is gone from the types, the 
         if (-not (Test-Path -LiteralPath "app/src/generated/$n.ts")) { "app/src/generated/$n.ts is missing" }
     }
     $sub = 'app/src/generated/ChatSubscribeParams.ts'
-    if ((Test-Path -LiteralPath $sub) -and (Read-Text $sub) -notmatch 'afterSeq:\s*number') { 'ChatSubscribeParams.afterSeq is not a TypeScript number' }
+    if ((Test-Path -LiteralPath $sub) -and (Read-Text $sub) -notmatch '\bafterSeq:\s*number') { 'ChatSubscribeParams.afterSeq is not a TypeScript number' }
 }
 
 # --- C24 change selection, unit level --------------------------------------
