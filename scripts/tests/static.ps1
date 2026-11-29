@@ -902,7 +902,7 @@ Test-Case 'T-P1.0-75/76 (static)' 'ci.ps1 runs pnpm audit (high) and the product
 }
 
 Test-Case 'T-P1.0-77' 'Vitest --passWithNoTests only while no frontend test exists (C19)' {
-    $tests = @(& git ls-files --cached --others --exclude-standard 'app' | Where-Object { $_ -match '\.(test|spec)\.(ts|tsx|js)$' -and $_ -notmatch 'node_modules' })
+    $tests = @(& git ls-files --cached --others --exclude-standard 'app' | Where-Object { $_ -match '\.(test|spec)\.[cm]?[jt]sx?$' -and $_ -notmatch 'node_modules' })
     foreach ($pair in @(@('ci.ps1', $ciPs1), @('pre-push', $prePush), @('package.json test script', "$($packageJson.scripts.test)"))) {
         $has = $pair[1] -match 'vitest[^\r\n]*--passWithNoTests'
         if ($tests.Count -eq 0 -and -not $has -and $pair[1] -match 'vitest') { "$($pair[0]) runs Vitest without --passWithNoTests while there are no tests" }
@@ -962,6 +962,134 @@ Test-Case 'T-P1.1-51 (static)' 'generated TypeScript types exist for every P1.1 
     }
     $seqFile = 'app/src/generated/ChatEventParams.ts'
     if ((Test-Path -LiteralPath $seqFile) -and (Read-Text $seqFile) -notmatch '\bseq:\s*number') { 'ChatEventParams.seq is not a TypeScript number' }
+}
+
+# --- C24 change selection, unit level --------------------------------------
+# ci.ps1's selection functions are loaded from its AST (nothing in ci.ps1 runs)
+# and called on synthetic changed-file records. Fast, so it runs in CI.
+$selectionNames = @('Get-PathClass', 'Test-FixturePath', 'Test-PrettierPath', 'Find-Crate', 'Get-WithDependents', 'Get-Selection', 'Get-Plan', 'Get-AdvisoriesPlan', 'Get-WorkspaceCrates')
+$selectionLoadError = $null
+try {
+    $ciAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'scripts/ci.ps1'), [ref]$null, [ref]$null)
+    $fnAsts = @($ciAst.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false))
+    foreach ($n in $selectionNames) {
+        $f = @($fnAsts | Where-Object { $_.Name -eq $n })
+        if ($f.Count -ne 1) { throw "ci.ps1 has $($f.Count) definitions of $n" }
+        . ([scriptblock]::Create($f[0].Extent.Text))
+    }
+    . (Join-Path $root 'scripts/common.ps1')
+}
+catch { $selectionLoadError = $_.Exception.Message }
+
+function New-Rec([string]$Path, [string]$Status = 'M', [string]$FormatOnly = '') {
+    @{ Path = $Path; Status = $Status; Class = (Get-PathClass $Path); FormatOnly = $FormatOnly }
+}
+# Which plan keys run, as a sorted comma list (test crates appended).
+function Get-PlanRuns($Plan) {
+    $keys = @('lint', 'npm', 'prettier', 'frontend', 'vite', 'fmt', 'rust', 'types', 'deny', 'app') | Where-Object { $Plan[$_].Run }
+    $t = if (@($Plan['testCrates']).Count) { ' test=' + ((@($Plan['testCrates']) | Sort-Object) -join '+') } else { '' }
+    (($keys | Sort-Object) -join ',') + $t
+}
+$synthCrates = @(
+    @{ Name = 'a'; Dir = 'crates/a/'; Edition = '2024'; Deps = @() },
+    @{ Name = 'b'; Dir = 'crates/b/'; Edition = '2024'; Deps = @('a') },
+    @{ Name = 'c'; Dir = 'crates/c/'; Edition = '2024'; Deps = @('b') },
+    @{ Name = 'd'; Dir = 'crates/d/'; Edition = '2024'; Deps = @() },
+    @{ Name = 'svapna-protocol'; Dir = 'crates/protocol/'; Edition = '2024'; Deps = @() },
+    @{ Name = 'svapna-app'; Dir = 'app/src-tauri/'; Edition = '2024'; Deps = @() }
+)
+
+Test-Case 'T-P1.0-89/90/91/92 (unit)' 'every file class, Markdown outside docs/ is code, unknown paths fail closed (C24.2)' {
+    if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
+    $table = @(
+        @('docs/x.md', 'docs'), @('docs/specs/p1.0-bootstrap.md', 'docs'), @('docs/img/a.png', 'docs'), @('README.md', 'docs'), @('CHANGELOG.md', 'docs'),
+        @('crates/store/README.md', 'Rust'), @('crates/protocol/src/lib.rs', 'Rust'), @('app/src-tauri/tauri.conf.json', 'Rust'), @('app/src-tauri/build.rs', 'Rust'),
+        @('app/NOTES.md', 'frontend'), @('app/src/main.tsx', 'frontend'), @('app/package.json', 'frontend'), @('app/pnpm-lock.yaml', 'frontend'), @('app/src/generated/X.ts', 'frontend'),
+        @('Cargo.toml', 'workspace-wide'), @('Cargo.lock', 'workspace-wide'), @('deny.toml', 'workspace-wide'), @('rust-toolchain.toml', 'workspace-wide'),
+        @('rustfmt.toml', 'workspace-wide'), @('.rustfmt.toml', 'workspace-wide'), @('clippy.toml', 'workspace-wide'), @('.clippy.toml', 'workspace-wide'),
+        @('.cargo/config.toml', 'workspace-wide'), @('.github/workflows/ci.yml', 'workspace-wide'), @('.githooks/pre-push', 'workspace-wide'),
+        @('scripts/ci.ps1', 'workspace-wide'), @('scripts/tests/static.ps1', 'workspace-wide'), @('.gitattributes', 'workspace-wide'),
+        @('.gitignore', 'unclassified'), @('LICENSE', 'unclassified'), @('NOTES.txt', 'unclassified'), @('Docs/x.md', 'unclassified'),
+        @('Crates/x/src/lib.rs', 'unclassified'), @('README.MD', 'unclassified'), @('sub/README.md', 'unclassified'), @('docs', 'unclassified')
+    )
+    foreach ($row in $table) {
+        $got = Get-PathClass $row[0]
+        if ($got -cne $row[1]) { "$($row[0]): class '$got', expected '$($row[1])'" }
+    }
+    foreach ($p in @('crates/a/tests/fixtures/x.rs', 'app/src/__fixtures__/a.ts', 'crates/a/testdata/y.json', 'app/src/__snapshots__/s.ts')) { if (-not (Test-FixturePath $p)) { "$p is not treated as a fixture (C24.3)" } }
+    foreach ($p in @('app/src/main.tsx', 'crates/a/src/lib.rs')) { if (Test-FixturePath $p) { "$p is treated as a fixture" } }
+}
+
+Test-Case 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)' {
+    if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
+    $script:AppBuild = 'debug'
+    $cases = @(
+        @('docs only', @((New-Rec 'docs/x.md'), (New-Rec 'README.md')), ''),
+        @('Markdown in a crate', @(New-Rec 'crates/d/NOTES.md' 'A'), 'app,fmt,lint,rust,vite test=d'),
+        @('Markdown under app/', @(New-Rec 'app/NOTES.md' 'A'), 'frontend,prettier,vite'),
+        @('leaf crate', @(New-Rec 'crates/d/src/lib.rs'), 'app,fmt,lint,rust,vite test=d'),
+        @('reverse dependencies', @(New-Rec 'crates/a/src/lib.rs'), 'app,fmt,lint,rust,vite test=a+b+c'),
+        @('middle crate', @(New-Rec 'crates/b/src/lib.rs'), 'app,fmt,lint,rust,vite test=b+c'),
+        @('deleted Rust file', @(New-Rec 'crates/d/src/old.rs' 'D'), 'app,fmt,lint,rust,vite test=d'),
+        @('crate manifest', @(New-Rec 'crates/d/Cargo.toml'), 'app,deny,fmt,lint,rust,vite test=d'),
+        @('Tauri config (Rust + Prettier)', @(New-Rec 'app/src-tauri/tauri.conf.json'), 'app,fmt,lint,prettier,rust,vite test=svapna-app'),
+        @('protocol (cross-language)', @(New-Rec 'crates/protocol/src/lib.rs'), 'app,fmt,frontend,lint,prettier,rust,types,vite test=svapna-protocol'),
+        @('generated types', @(New-Rec 'app/src/generated/X.ts'), 'frontend,prettier,types,vite'),
+        @('package.json', @(New-Rec 'app/package.json'), 'frontend,npm,prettier,vite'),
+        @('pnpm-lock.yaml', @(New-Rec 'app/pnpm-lock.yaml'), 'frontend,npm,prettier,vite'),
+        @('frontend', @(New-Rec 'app/src/main.tsx'), 'frontend,prettier,vite'),
+        @('formatting-only Rust', @(New-Rec 'crates/d/src/lib.rs' 'M' 'rustfmt'), 'fmt'),
+        @('formatting-only Prettier', @(New-Rec 'app/src/main.tsx' 'M' 'prettier'), 'prettier'),
+        @('mixed: formatting-only Rust + frontend', @((New-Rec 'crates/d/src/lib.rs' 'M' 'rustfmt'), (New-Rec 'app/src/main.tsx')), 'fmt,frontend,prettier,vite'),
+        @('mixed: docs + Rust', @((New-Rec 'docs/x.md'), (New-Rec 'crates/d/src/lib.rs')), 'app,fmt,lint,rust,vite test=d'),
+        @('Rust file outside every crate', @(New-Rec 'crates/README.md'), 'app,fmt,lint,rust,vite'),
+        @('odd status', @(New-Rec 'crates/d/src/lib.rs' 'X'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite'),
+        @('workspace-wide', @(New-Rec '.github/workflows/ci.yml'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite'),
+        @('unclassified', @(New-Rec 'NOTES.txt' 'A'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite')
+    )
+    foreach ($k in $cases) {
+        $plan = Get-Plan (Get-Selection $k[1] $synthCrates) ''
+        $got = Get-PlanRuns $plan
+        if ($got -cne $k[2]) { "$($k[0]): plan runs '$got', expected '$($k[2])'" }
+        if (-not $plan['pnpm'].Run -or -not $plan['static'].Run) { "$($k[0]): pnpm install or the static checks do not run" }
+    }
+    # Full mode and fail-closed: everything, whole-workspace tests.
+    $plan = Get-Plan $null 'full mode'
+    if ((Get-PlanRuns $plan) -cne 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite') { "full mode plan: $(Get-PlanRuns $plan)" }
+    # cargo metadata unavailable: Rust changes test the whole workspace.
+    $plan = Get-Plan (Get-Selection @(New-Rec 'crates/d/src/lib.rs') $null) ''
+    if (@($plan['testCrates']).Count -ne 0 -or -not $plan['rust'].Run) { 'without cargo metadata a Rust change does not test the whole workspace' }
+    # Release builds always build the app; debug only for Rust changes.
+    $script:AppBuild = 'release'
+    $plan = Get-Plan (Get-Selection @(New-Rec 'docs/x.md') $synthCrates) ''
+    if (-not $plan['app'].Run) { '-AppBuild release does not always build the app' }
+    $script:AppBuild = 'debug'
+    $adv = Get-AdvisoriesPlan
+    $runs = @($adv.Keys | Where-Object { $adv[$_] -is [hashtable] -and $adv[$_].Run } | Sort-Object)
+    if (($runs -join ',') -ne 'audit,deny') { "advisories plan runs '$($runs -join ', ')', expected audit and deny only (C24.7)" }
+}
+
+Test-Case 'T-P1.0-95 (unit)' 'reverse dependencies come from cargo metadata, all dependency kinds (C24.2)' {
+    if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
+    $crates = Get-WorkspaceCrates
+    if ($null -eq $crates) { 'Get-WorkspaceCrates returned nothing'; return }
+    $meta = Get-CargoMetadata
+    $names = @($meta.packages | ForEach-Object { $_.name })
+    foreach ($p in $meta.packages) {
+        # Independent closure: every workspace crate that depends on p, directly or not.
+        $want = New-Object System.Collections.Generic.HashSet[string]
+        [void]$want.Add($p.name)
+        do {
+            $grew = $false
+            foreach ($q in $meta.packages) {
+                if ($want.Contains($q.name)) { continue }
+                foreach ($d in $q.dependencies) { if ($names -contains $d.name -and $want.Contains($d.name)) { [void]$want.Add($q.name); $grew = $true; break } }
+            }
+        } while ($grew)
+        $got = @(Get-WithDependents @($p.name) $crates)
+        $w = @($want | Sort-Object)
+        if (($got -join ',') -ne ($w -join ',')) { "$($p.name): ci.ps1 tests '$($got -join ', ')', cargo metadata says '$($w -join ', ')'" }
+    }
 }
 
 Write-Host ''

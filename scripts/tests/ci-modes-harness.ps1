@@ -1,0 +1,492 @@
+<#
+.SYNOPSIS
+    On-demand harness for P1.0 C24 (faster CI): runs scripts/ci.ps1 in
+    changed and advisories mode on a scratch clone of the committed branch,
+    against seeded changes, and checks which steps ran, which were skipped,
+    and whether the run failed where it should. Also runs the workflow's
+    inline cargo-deny install (checksum) and daily gate steps locally.
+
+      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/ci-modes-harness.ps1 -WorkRoot <folder outside the repo>
+
+.DESCRIPTION
+    Each seed is a commit on top of the base commit, made with --no-verify,
+    and ci.ps1 runs as CI runs it on a pull request:
+    -Mode changed -Base <base> -AppBuild debug. The unit-level selection
+    tests live in static.ps1; this checks the same rules end to end. Some
+    cases need the network (pnpm audit, crates.io, GitHub releases, the
+    RustSec database); -Offline skips them. Nothing is pushed.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$WorkRoot,
+    [string[]]$Only = @(),
+    [switch]$Offline
+)
+
+. (Join-Path $PSScriptRoot 'harness-common.ps1')
+
+if (-not (Test-Path -LiteralPath $WorkRoot)) { New-Item -ItemType Directory -Force -Path $WorkRoot | Out-Null }
+$WorkRoot = (Resolve-Path -LiteralPath $WorkRoot).Path
+if ($WorkRoot.StartsWith($repoRoot, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'WorkRoot must be outside the repo.' }
+
+# -Only may arrive as one comma-separated string when run with -File.
+$Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+function Select-Case([string]$Id) { $Only.Count -eq 0 -or $Only -contains $Id }
+
+$summaryFile = Join-Path $WorkRoot 'step-summary.md'
+
+# Runs ci.ps1 and returns @{ Code; Text; Ran; Skipped; Summary; Secs }.
+function Invoke-CiMode([string]$Dir, [string[]]$CiArgs, [hashtable]$Env = @{}) {
+    if (Test-Path -LiteralPath $summaryFile) { Remove-Item -LiteralPath $summaryFile -Force }
+    $e = @{ GITHUB_STEP_SUMMARY = $summaryFile }
+    foreach ($k in $Env.Keys) { $e[$k] = $Env[$k] }
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $r = Invoke-Cmd powershell.exe (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/ci.ps1') + $CiArgs) -WorkDir $Dir -Env $e
+    $secs = [int]$clock.Elapsed.TotalSeconds
+    $ran = @([regex]::Matches($r.Text, '(?m)^==> (.+?)\s*$') | ForEach-Object { $_.Groups[1].Value })
+    $skipped = @([regex]::Matches($r.Text, '(?m)^--- skipped: (.+?) \(') | ForEach-Object { $_.Groups[1].Value })
+    $summary = if (Test-Path -LiteralPath $summaryFile) { [System.IO.File]::ReadAllText($summaryFile) } else { '' }
+    [pscustomobject]@{ Code = $r.Code; Text = $r.Text; Ran = $ran; Skipped = $skipped; Summary = $summary; Secs = $secs }
+}
+function Invoke-Changed([string]$Dir, [string]$BaseSha, [hashtable]$Env = @{}) {
+    Invoke-CiMode $Dir @('-Mode', 'changed', '-Base', $BaseSha, '-AppBuild', 'debug') $Env
+}
+function Test-Ran($r, [string]$Pattern) { [bool]($r.Ran | Where-Object { $_ -match $Pattern }) }
+
+# Step-name patterns.
+$S = @{
+    lint = '^lint policy check$'; pnpm = '^pnpm install'; static = '^test agent static checks$'
+    audit = '^pnpm audit'; licences = '^npm licences'; prettier = '^prettier --check'; eslint = '^eslint'
+    tsc = '^tsc --noEmit$'; vitest = '^vitest run$'; vite = '^vite build$'; fmt = '^cargo fmt --check$'
+    clippy = '^cargo clippy$'; test = '^cargo test'; types = '^scripts/gen-types\.ps1'; deny = '^cargo deny$'
+    advisories = '^cargo deny check advisories$'; appDebug = '^tauri build --debug --no-bundle$'; appRelease = '^tauri build --no-bundle$'
+    clean = '^clean tree$'
+}
+# Checks the outcome: $Pass ($true/$false), the steps that must and must not
+# run, and for a failure the step it must stop at.
+function Assert-Mode($r, [bool]$Pass, [string[]]$Must = @(), [string[]]$MustNot = @(), [string]$FailAt = '', [string[]]$Text = @()) {
+    $tail = Get-Tail $r.Text 15
+    if ($Pass -and $r.Code -ne 0) { "ci.ps1 failed (exit $($r.Code)); tail:`n      | $tail" }
+    if (-not $Pass -and $r.Code -eq 0) { 'ci.ps1 passed; a failure was expected' }
+    foreach ($k in $Must) { if (-not (Test-Ran $r $S[$k])) { "step '$k' did not run (ran: $($r.Ran -join '; '))" } }
+    foreach ($k in $MustNot) { if (Test-Ran $r $S[$k]) { "step '$k' ran but should have been skipped" } }
+    if ($FailAt) {
+        $last = if ($r.Ran.Count) { $r.Ran[-1] } else { '<none>' }
+        if ($last -notmatch $S[$FailAt]) { "failed at '$last', expected '$FailAt'; tail:`n      | $tail" }
+    }
+    foreach ($t in $Text) { if ($r.Text -notmatch $t) { "output lacks /$t/" } }
+}
+function Save-Seed([string]$Dir, [string]$Msg = 'seed') {
+    $null = Invoke-Git $Dir @('add', '-A')
+    $x = Invoke-Git $Dir @('commit', '--no-verify', '-q', '-m', $Msg)
+    if ($x.Code -ne 0) { throw "seed commit failed: $($x.Text)" }
+}
+function Edit-Text([string]$Path, [string]$From, [string]$To) {
+    $t = [System.IO.File]::ReadAllText($Path)
+    if ($t.IndexOf($From) -lt 0) { throw "anchor not found in ${Path}: $From" }
+    Write-Utf8 $Path ($t.Replace($From, $To))
+}
+
+$rustAll = @('lint', 'fmt', 'clippy', 'test', 'vite', 'appDebug')
+$frontAll = @('prettier', 'eslint', 'tsc', 'vitest', 'vite')
+$noDeps = @('audit', 'licences', 'deny')
+
+Write-Host "==> ci modes harness: cloning $repoRoot into $WorkRoot"
+$c = New-ScratchClone $WorkRoot 'modes'
+$base = Get-Head $c
+Write-Host "    base commit $base"
+$failingTest = "`n#[cfg(test)]`nmod harness_tests {`n    #[test]`n    fn fails() {`n        assert_eq!(std::hint::black_box(1), 2);`n    }`n}`n"
+
+# Warm-up: one changed-mode run with a Rust change builds the debug target,
+# so the timed cases below are warm like a cached PR run.
+if ($Only.Count -eq 0) {
+    Reset-Clone $c $base
+    Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') "`n// harness warm-up`n"
+    Save-Seed $c
+    $null = Invoke-Changed $c $base
+}
+
+$cases = @(
+    @('T-P1.0-89a', 'docs-only change under docs/', { Write-Utf8 (Join-Path $c 'docs/harness-note.md') "# Note`n" }, $true, @('pnpm', 'static', 'clean'), (@('lint') + $rustAll + $frontAll + $noDeps + @('types')), ''),
+    @('T-P1.0-89b', 'docs-only change to the root README.md', { Add-Utf8 (Join-Path $c 'README.md') "`nHarness line.`n" }, $true, @('static', 'clean'), (@('lint') + $rustAll + $frontAll + $noDeps), ''),
+    @('T-P1.0-90a', 'Markdown inside a crate is Rust code', { Write-Utf8 (Join-Path $c 'crates/store/NOTES.md') "# Notes`n" }, $true, $rustAll, ($frontAll[0..3] + $noDeps), ''),
+    @('T-P1.0-90b', 'Markdown under app/ is frontend code', { Write-Utf8 (Join-Path $c 'app/NOTES.md') "# Notes`n" }, $true, $frontAll, (@('lint', 'fmt', 'clippy', 'test', 'appDebug') + $noDeps), ''),
+    @('T-P1.0-91', 'workspace-wide change (.github/) runs everything, flagged in the summary', { Add-Utf8 (Join-Path $c '.github/workflows/ci.yml') "# harness comment`n" }, $true, (@('lint', 'audit', 'licences', 'types', 'deny') + $rustAll + $frontAll), @('appRelease'), ''),
+    @('T-P1.0-92', 'unclassified file fails closed (everything)', { Write-Utf8 (Join-Path $c 'NOTES.txt') "notes`n" }, $true, (@('lint', 'audit', 'licences', 'types', 'deny') + $rustAll + $frontAll), @(), ''),
+    @('T-P1.0-94', 'leaf crate change: Rust steps, that crate tested only', { Add-Utf8 (Join-Path $c 'crates/policy/src/lib.rs') "`n// harness: a real change`n" }, $true, $rustAll, ($frontAll[0..3] + $noDeps + @('types')), ''),
+    @('T-P1.0-96', 'Tauri crate change: Rust steps, debug build', { Add-Utf8 (Join-Path $c 'app/src-tauri/src/lib.rs') "`n// harness: a real change`n" }, $true, $rustAll, ($noDeps + @('appRelease')), ''),
+    @('T-P1.0-97a', 'frontend change: frontend steps only', { Add-Utf8 (Join-Path $c 'app/src/main.tsx') "`n// harness: a real change`n" }, $true, $frontAll, (@('lint', 'fmt', 'clippy', 'test', 'appDebug') + $noDeps + @('types')), ''),
+    @('T-P1.0-97b', 'frontend ESLint failure fails in changed mode', { Write-Utf8 (Join-Path $c 'app/src/bad.ts') "export {};`nfetch(`"x`");`n" }, $false, @(), @(), 'eslint'),
+    @('T-P1.0-98a', 'protocol change: Rust, types freshness and frontend', { Add-Utf8 (Join-Path $c 'crates/protocol/src/lib.rs') "`n// harness: a real change`n" }, $true, ($rustAll + $frontAll + @('types')), $noDeps, ''),
+    @('T-P1.0-98b', 'orphaned generated file fails at the freshness check', { Write-Utf8 (Join-Path $c 'app/src/generated/Orphan.ts') "export type Orphan = { a: string };`n" }, $false, @('types'), @(), 'types'),
+    @('T-P1.0-99d', 'crate manifest change runs cargo deny', { Edit-Text (Join-Path $c 'crates/store/Cargo.toml') "publish.workspace = true" "publish.workspace = true`ndescription = `"harness`"" }, $true, ($rustAll + @('deny')), @('audit', 'licences'), ''),
+    @('T-P1.0-100b', 'Rust file misformatted only: fmt runs and fails, nothing else', { }, $false, @('fmt'), @('lint', 'clippy', 'test', 'appDebug'), 'fmt'),
+    @('T-P1.0-101b', 'TS file misformatted only: Prettier runs and fails, nothing else', { $p = Join-Path $c 'app/src/main.tsx'; Write-Utf8 $p ([System.IO.File]::ReadAllText($p).Replace('const root = ', 'const root =   ')) }, $false, @('prettier'), @('eslint', 'tsc', 'vitest', 'lint', 'clippy'), 'prettier'),
+    @('T-P1.0-102a', 'whitespace-only change to a crate Cargo.toml is not formatting-only', { $p = Join-Path $c 'crates/store/Cargo.toml'; Write-Utf8 $p ([System.IO.File]::ReadAllText($p).Replace('[lints]', "`n[lints]")) }, $true, ($rustAll + @('deny')), @(), ''),
+    @('T-P1.0-102c', 'a fixture under tests/fixtures is never formatting-only', { }, $true, $rustAll, @(), ''),
+    @('T-P1.0-103', 'mixed: formatting-only Rust plus a frontend change', { }, $true, (@('fmt') + $frontAll), @('clippy', 'test', 'lint'), ''),
+    @('T-P1.0-114a', 'misformatted Rust with a real change fails at fmt', { Add-Utf8 (Join-Path $c 'crates/protocol/src/lib.rs') "`nfn   x( ){}`n" }, $false, @(), @(), 'fmt'),
+    @('T-P1.0-114b', 'clippy pedantic warning fails at clippy', { Add-Utf8 (Join-Path $c 'crates/policy/src/lib.rs') "`n/// Seed.`n#[must_use]`npub fn truncate() -> u8 {`n    let x = std::hint::black_box(300_u32);`n    x as u8`n}`n" }, $false, @(), @(), 'clippy'),
+    @('T-P1.0-114c', 'failing test in the changed crate fails at cargo test', { Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') $failingTest }, $false, @(), @(), 'test'),
+    @('T-P1.0-114d', 'TS type error fails at tsc', { Write-Utf8 (Join-Path $c 'app/src/bad-type.ts') "export const n: number = `"x`";`n" }, $false, @(), @(), 'tsc'),
+    @('T-P1.0-114e', 'failing Vitest test fails at vitest (with --passWithNoTests removed, C19)', { Remove-PassWithNoTests $c; Write-Utf8 (Join-Path $c 'app/src/fail.test.ts') "import { expect, test } from `"vitest`";`n`ntest(`"fails`", () => {`n  expect(1).toBe(2);`n});`n" }, $false, @(), @(), 'vitest'),
+    @('T-P1.0-114f', 'Prettier-failing new TS file fails at prettier', { Write-Utf8 (Join-Path $c 'app/src/ugly.ts') "export const a = {b:1};`n" }, $false, @(), @(), 'prettier')
+)
+
+foreach ($k in $cases) {
+    if (-not (Select-Case $k[0])) { continue }
+    Test-Case $k[0] "changed mode: $($k[1])" {
+        Reset-Clone $c $base
+        $seedBase = $base
+        if ($k[0] -eq 'T-P1.0-102c') {
+            # A fixture .rs file whose change is whitespace-only.
+            Write-Utf8 (Join-Path $c 'crates/policy/tests/fixtures/sample.rs') "fn main() {}`n"
+            Write-Utf8 (Join-Path $c 'crates/policy/tests/fixture_holder.rs') "//! Holds the fixture folder.`n"
+            Save-Seed $c 'fixture base'
+            $seedBase = Get-Head $c
+            Write-Utf8 (Join-Path $c 'crates/policy/tests/fixtures/sample.rs') "fn   main() {}`n"
+        }
+        elseif ($k[0] -eq 'T-P1.0-100b') {
+            $p = Join-Path $c 'crates/policy/src/lib.rs'
+            Add-Utf8 $p "`n/// Seed.`n#[must_use]`npub fn one() -> u8 {`n    1`n}`n"
+            Save-Seed $c 'formatted base'
+            $seedBase = Get-Head $c
+            Write-Utf8 $p ([System.IO.File]::ReadAllText($p).Replace('pub fn one() -> u8 {', 'pub fn one()->u8{'))
+        }
+        elseif ($k[0] -eq 'T-P1.0-103') {
+            $p = Join-Path $c 'crates/policy/src/lib.rs'
+            Add-Utf8 $p "`n/// Seed.`n#[must_use]`npub fn one() -> u8 {`n    1`n}`n"
+            Save-Seed $c 'formatted base'
+            $seedBase = Get-Head $c
+            Write-Utf8 $p ([System.IO.File]::ReadAllText($p).Replace('pub fn one() -> u8 {', 'pub fn one()->u8{'))
+            Add-Utf8 (Join-Path $c 'app/src/main.tsx') "`n// harness: a real change`n"
+        }
+        else { & $k[2] }
+        Save-Seed $c
+        $r = Invoke-Changed $c $seedBase
+        if ($k[0] -eq 'T-P1.0-103') {
+            # The formatting-only Rust file is reformatted wrongly on purpose
+            # (fmt fails); what matters is that clippy and test did not run.
+            Assert-Mode $r $false @('fmt', 'prettier', 'eslint') @('clippy', 'test', 'lint') 'fmt'
+            if ($r.Text -notmatch '\[Rust, formatting only\]') { 'the Rust file was not classified as formatting only' }
+        }
+        else { Assert-Mode $r $k[3] $k[4] $k[5] $k[6] }
+        if ($k[0] -eq 'T-P1.0-94' -and $r.Text -notmatch '(?m)^==> cargo test \(svapna-policy\)\s*$') { 'cargo test did not run for svapna-policy alone' }
+        if ($k[0] -eq 'T-P1.0-96' -and $r.Text -notmatch '(?m)^==> cargo test \(svapna-app\)\s*$') { 'cargo test did not run for svapna-app alone' }
+        if ($k[0] -eq 'T-P1.0-90a' -and $r.Text -notmatch '(?m)^==> cargo test \(svapna-store\)\s*$') { 'cargo test did not run for svapna-store alone' }
+        if ($k[0] -eq 'T-P1.0-98a' -and $r.Text -notmatch '(?m)^==> cargo test \(svapna-daemon, svapna-ipc, svapna-protocol\)\s*$') { 'cargo test did not cover protocol and its dependents (ipc, daemon)' }
+        if ($k[0] -in @('T-P1.0-91', 'T-P1.0-92') -and $r.Text -notmatch '(?m)^==> cargo test\s*$') { 'cargo test was not run on the whole workspace' }
+        if ($k[0] -eq 'T-P1.0-102c' -and $r.Text -match '\[Rust, formatting only\]') { 'the fixture change was treated as formatting only' }
+        if ($k[0] -eq 'T-P1.0-91') {
+            if ($r.Summary -notmatch '\.github/') { 'the job summary does not flag the .github/ change (C24.5)' }
+            if ($r.Summary -notmatch '(?i)warning') { 'the .github/ flag is not a warning in the summary' }
+        }
+        if ($k[0] -eq 'T-P1.0-89a') {
+            if ($r.Summary -notmatch '\| skipped \|') { 'the job summary lists no skipped steps (C24.5)' }
+            if ($r.Summary -notmatch 'no Rust or workspace-wide change') { 'the job summary gives no reason for a skipped step' }
+            if ($r.Summary -match '\.github/') { 'the summary flags .github/ although nothing there changed' }
+            Write-Host "    docs-only run took $($r.Secs) s (coder measured about 2 s)"
+        }
+        if ($k[0] -in @('T-P1.0-94', 'T-P1.0-97a')) { Write-Host "    run took $($r.Secs) s" }
+    }
+}
+
+if (Select-Case 'T-P1.0-95') {
+    Test-Case 'T-P1.0-95' 'reverse dependencies are tested; unrelated crates are not (C24.2)' {
+        Reset-Clone $c $base
+        Add-Utf8 (Join-Path $c 'crates/daemon/src/main.rs') $failingTest
+        Save-Seed $c 'failing test in svapna-daemon'
+        $b2 = Get-Head $c
+        Add-Utf8 (Join-Path $c 'crates/ipc/src/lib.rs') "`n// harness: a real change`n"
+        Save-Seed $c
+        $r = Invoke-Changed $c $b2
+        foreach ($p in (Assert-Mode $r $false @() @() 'test')) { "(a) ipc change: $p" }
+        if ($r.Text -notmatch '(?m)^==> cargo test \(svapna-daemon, svapna-ipc\)\s*$') { '(a) cargo test did not cover svapna-ipc and its dependent svapna-daemon' }
+        Reset-Clone $c $b2
+        Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') "`n// harness: a real change`n"
+        Save-Seed $c
+        $r = Invoke-Changed $c $b2
+        foreach ($p in (Assert-Mode $r $true $rustAll @())) { "(b) unrelated store change: $p" }
+        Reset-Clone $c $b2
+        Add-Utf8 (Join-Path $c 'crates/winsys/src/lib.rs') "`n// harness: a real change`n"
+        Save-Seed $c
+        $r = Invoke-Changed $c $b2
+        if ($r.Text -notmatch '(?m)^==> cargo test \(svapna-daemon, svapna-ipc, svapna-winsys\)\s*$') { '(c) a winsys change did not test winsys, ipc and daemon' }
+    }
+}
+
+if (Select-Case 'T-P1.0-100a') {
+    Test-Case 'T-P1.0-100a' 'formatting fix only (Rust): only fmt runs, and passes (C24.3)' {
+        Reset-Clone $c $base
+        $p = Join-Path $c 'crates/policy/src/lib.rs'
+        Add-Utf8 $p "`n/// Seed.`n#[must_use]`npub fn one()->u8{1}`n"
+        Save-Seed $c 'misformatted base'
+        $b2 = Get-Head $c
+        $r0 = Invoke-Cmd rustfmt @('--edition', '2024', 'crates/policy/src/lib.rs') -WorkDir $c
+        if ($r0.Code -ne 0) { "rustfmt failed: $($r0.Text)"; return }
+        Save-Seed $c 'format fix'
+        $r = Invoke-Changed $c $b2
+        Assert-Mode $r $true @('fmt') @('lint', 'clippy', 'test', 'appDebug', 'vite')
+        if ($r.Text -notmatch '\[Rust, formatting only\]') { 'not classified as formatting only' }
+    }
+}
+if (Select-Case 'T-P1.0-100c') {
+    Test-Case 'T-P1.0-100c' 'whitespace inside a string literal is a real change (C24.3)' {
+        Reset-Clone $c $base
+        $p = Join-Path $c 'crates/policy/src/lib.rs'
+        Add-Utf8 $p "`n/// Seed.`n#[must_use]`npub fn s() -> &'static str {`n    `"a b`"`n}`n"
+        Save-Seed $c 'string base'
+        $b2 = Get-Head $c
+        Edit-Text $p '"a b"' '"a  b"'
+        Save-Seed $c
+        $r = Invoke-Changed $c $b2
+        Assert-Mode $r $true $rustAll @()
+        if ($r.Text -match '\[Rust, formatting only\]') { 'a string-literal change was treated as formatting only' }
+    }
+}
+if (Select-Case 'T-P1.0-101a') {
+    Test-Case 'T-P1.0-101a' 'formatting fix only (Prettier): only Prettier runs, and passes (C24.3)' {
+        Reset-Clone $c $base
+        Write-Utf8 (Join-Path $c 'app/src/fmt.ts') "export const a = {b:1};`n"
+        Save-Seed $c 'misformatted base'
+        $b2 = Get-Head $c
+        Write-Utf8 (Join-Path $c 'app/src/fmt.ts') "export const a = { b: 1 };`n"
+        Save-Seed $c 'format fix'
+        $r = Invoke-Changed $c $b2
+        Assert-Mode $r $true @('prettier') @('eslint', 'tsc', 'vitest', 'lint', 'clippy', 'test')
+        # Prettier formatting-only is decided after pnpm install, so the console list printed earlier does not show it; the summary does.
+        if ($r.Summary -notmatch 'frontend, formatting only' -or $r.Text -notmatch 'Prettier file\(s\) changed in formatting only') { 'not classified as formatting only' }
+    }
+}
+
+if (Select-Case 'T-P1.0-93') {
+    Test-Case 'T-P1.0-93' 'a base that cannot be diffed fails closed to everything (C24.2)' {
+        Reset-Clone $c $base
+        Write-Utf8 (Join-Path $c 'docs/harness-note.md') "# Note`n"
+        Save-Seed $c
+        foreach ($b in @('0123456789abcdef0123456789abcdef01234567', 'not a commit', '')) {
+            $r = if ($b -eq '') { Invoke-CiMode $c @('-Mode', 'changed', '-AppBuild', 'debug') } else { Invoke-Changed $c $b }
+            $name = if ($b) { "base '$b'" } else { 'no -Base' }
+            foreach ($p in (Assert-Mode $r $true (@('lint', 'audit', 'licences', 'types', 'deny') + $rustAll + $frontAll) @())) { "${name}: $p" }
+            if ($r.Text -notmatch 'fail closed') { "${name}: output does not say it failed closed" }
+            if ($r.Summary -notmatch 'Fail closed') { "${name}: the job summary does not say it failed closed" }
+        }
+    }
+}
+
+if (Select-Case 'T-P1.0-105') {
+    Test-Case 'T-P1.0-105' 'parameters cannot skip checks (N2, C24.6)' {
+        Reset-Clone $c $base
+        foreach ($bad in @(@('-Mode', 'quick'), @('-Mode', 'none'), @('-AppBuild', 'none'), @('-SkipTests'), @('-Mode', 'changed', '-Base', 'HEAD', '-Skip', 'all'))) {
+            $r = Invoke-CiMode $c $bad
+            if ($r.Code -eq 0) { "ci.ps1 $($bad -join ' ') passed" }
+            if (Test-Ran $r $S.static) { "ci.ps1 $($bad -join ' ') started running checks" }
+        }
+        # Skip variables change nothing in changed mode either.
+        Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') "`nfn   x( ){}`n"
+        Save-Seed $c
+        $envs = @{ SKIP = '1'; HUSKY = '0'; CI = 'true'; NO_VERIFY = '1'; SVAPNA_SKIP_HOOKS = '1'; SKIP_CI = '1'; CI_MODE = 'docs' }
+        foreach ($p in (Assert-Mode (Invoke-Changed $c $base $envs) $false @() @() 'fmt')) { "skip variables: $p" }
+    }
+}
+
+if (Select-Case 'T-P1.0-108') {
+    Test-Case 'T-P1.0-108' 'changed mode still ends with the clean-tree check (M9a)' {
+        Reset-Clone $c $base
+        Write-Utf8 (Join-Path $c 'docs/harness-note.md') "# Note`n"
+        Save-Seed $c
+        Write-Utf8 (Join-Path $c 'docs/untracked-note.md') "# Untracked`n"
+        $r = Invoke-Changed $c $base
+        Assert-Mode $r $false @() @() 'clean' @('untracked-note\.md')
+    }
+}
+
+if (Select-Case 'T-P1.0-113') {
+    Test-Case 'T-P1.0-113' 'fresh clone, Rust-only change: the frontend is built before cargo (M9b)' {
+        $f = New-ScratchClone $WorkRoot 'modes-fresh'
+        if (Test-Path -LiteralPath (Join-Path $f 'app/dist')) { 'precondition: app/dist exists' }
+        $fb = Get-Head $f
+        Add-Utf8 (Join-Path $f 'crates/policy/src/lib.rs') "`n// harness: a real change`n"
+        Save-Seed $f
+        $r = Invoke-Changed $f $fb
+        Assert-Mode $r $true $rustAll ($frontAll[0..3])
+        $vi = [array]::IndexOf($r.Ran, 'vite build'); $fi = [array]::IndexOf($r.Ran, 'cargo fmt --check')
+        if ($vi -lt 0 -or $fi -lt 0 -or $vi -gt $fi) { 'vite build did not run before the cargo steps' }
+        Remove-Item -LiteralPath $f -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath "$f.remote.git" -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+if (Select-Case 'T-P1.0-107') {
+    Test-Case 'T-P1.0-107' 'the pre-push hook and the other hooks are unchanged by C24 (C24.6)' {
+        $mb = (Invoke-Git $repoRoot @('merge-base', 'HEAD', 'origin/main')).Text.Trim()
+        if (-not $mb) { 'no merge base with origin/main'; return }
+        $d = Invoke-Git $repoRoot @('diff', '--stat', $mb, 'HEAD', '--', '.githooks')
+        if ($d.Text.Trim()) { ".githooks changed on this branch: $($d.Text)" }
+    }
+}
+
+# --- advisories mode (C24.7) -------------------------------------------------
+if (-not $Offline -and (Select-Case 'T-P1.0-104')) {
+    Test-Case 'T-P1.0-104' 'advisories mode: pnpm audit and cargo deny advisories only; fails on a vulnerability (C24.7)' {
+        Reset-Clone $c $base
+        $r = Invoke-CiMode $c @('-Mode', 'advisories')
+        Assert-Mode $r $true @('audit', 'advisories', 'clean') @('lint', 'pnpm', 'static', 'licences', 'deny', 'appRelease', 'appDebug', 'test', 'clippy', 'prettier')
+        if ($r.Summary -notmatch 'advisories only') { 'the job summary does not name advisories mode' }
+        Write-Host "    clean advisories run took $($r.Secs) s (coder measured about 4 s)"
+        Reset-Clone $c $base
+        $p = Join-Path $c 'crates/store/Cargo.toml'
+        Write-Utf8 $p (([System.IO.File]::ReadAllText($p)).TrimEnd("`n") + "`n`n[dependencies]`nsmallvec = `"=0.6.13`"`n")
+        $u = Invoke-Cmd cargo @('metadata', '--format-version', '1') -WorkDir $c
+        if ($u.Code -ne 0) { "lock update failed: $(Get-Tail $u.Text 5)"; return }
+        Save-Seed $c
+        foreach ($x in (Assert-Mode (Invoke-CiMode $c @('-Mode', 'advisories')) $false @() @() 'advisories' @('RUSTSEC-'))) { "(cargo) $x" }
+        Reset-Clone $c $base
+        $a = Invoke-Cmd pnpm @('--dir', 'app', 'add', 'lodash@4.17.11') -WorkDir $c
+        if ($a.Code -ne 0) { "pnpm add failed: $(Get-Tail $a.Text 5)"; return }
+        Disable-StaticChecks $c
+        Save-Seed $c
+        foreach ($x in (Assert-Mode (Invoke-CiMode $c @('-Mode', 'advisories')) $false @() @() 'audit' @('lodash'))) { "(npm) $x" }
+        Reset-Clone $c $base
+        $null = Invoke-Cmd pnpm @('--dir', 'app', 'install', '--frozen-lockfile') -WorkDir $c
+    }
+}
+
+# --- dependency triggers (C24.2) ---------------------------------------------
+if (-not $Offline -and (Select-Case 'T-P1.0-99')) {
+    Test-Case 'T-P1.0-99' 'dependency changes trigger cargo deny, pnpm audit and the npm licence check (C24.2)' {
+        $npmSeed = Join-Path $WorkRoot 'seed-npm'
+        if (Test-Path -LiteralPath $npmSeed) { Remove-Item -LiteralPath $npmSeed -Recurse -Force }
+        Write-Utf8 (Join-Path $npmSeed 'package.json') "{ `"name`": `"harness-seed-npm`", `"version`": `"1.0.0`", `"license`": `"GPL-3.0-only`", `"main`": `"index.js`" }`n"
+        Write-Utf8 (Join-Path $npmSeed 'index.js') "module.exports = 1;`n"
+        Reset-Clone $c $base
+        $a = Invoke-Cmd pnpm @('--dir', 'app', 'add', "file:$($npmSeed.Replace('\', '/'))") -WorkDir $c
+        if ($a.Code -ne 0) { "pnpm add failed: $(Get-Tail $a.Text 5)"; return }
+        Disable-StaticChecks $c
+        Save-Seed $c
+        foreach ($x in (Assert-Mode (Invoke-Changed $c $base) $false @('audit') @() 'licences' @('harness-seed-npm'))) { "(a) npm GPL: $x" }
+        Reset-Clone $c $base
+        $a = Invoke-Cmd pnpm @('--dir', 'app', 'add', 'lodash@4.17.11') -WorkDir $c
+        if ($a.Code -ne 0) { "pnpm add failed: $(Get-Tail $a.Text 5)"; return }
+        Disable-StaticChecks $c
+        Save-Seed $c
+        foreach ($x in (Assert-Mode (Invoke-Changed $c $base) $false @() @() 'audit' @('lodash'))) { "(b) lodash: $x" }
+        Reset-Clone $c $base
+        $null = Invoke-Cmd pnpm @('--dir', 'app', 'install', '--frozen-lockfile') -WorkDir $c
+        $crate = Join-Path $WorkRoot 'seed-crate'
+        if (Test-Path -LiteralPath $crate) { Remove-Item -LiteralPath $crate -Recurse -Force }
+        Write-Utf8 (Join-Path $crate 'Cargo.toml') "[package]`nname = `"harness-seed-crate`"`nversion = `"0.1.0`"`nedition = `"2021`"`nlicense = `"GPL-3.0-only`"`n"
+        Write-Utf8 (Join-Path $crate 'src/lib.rs') "//! Seed crate.`n"
+        $p = Join-Path $c 'crates/store/Cargo.toml'
+        Write-Utf8 $p (([System.IO.File]::ReadAllText($p)).TrimEnd("`n") + "`n`n[dependencies]`nharness-seed-crate = { path = `"$($crate.Replace('\', '/'))`" }`n")
+        $u = Invoke-Cmd cargo @('metadata', '--format-version', '1') -WorkDir $c
+        if ($u.Code -ne 0) { "lock update failed: $(Get-Tail $u.Text 5)"; return }
+        Save-Seed $c
+        foreach ($x in (Assert-Mode (Invoke-Changed $c $base) $false @() @() 'deny' @('GPL-3\.0'))) { "(c) GPL crate: $x" }
+    }
+}
+
+# --- the workflow's inline steps, run locally (C24.4, C24.1) -----------------
+function Get-StepScript([string]$Name) {
+    $y = [System.IO.File]::ReadAllText((Join-Path $repoRoot '.github/workflows/ci.yml'))
+    $m = [regex]::Match($y, '(?ms)^\s{6}- name: ' + [regex]::Escape($Name) + '\s*\r?\n(.*?)^\s{8}run: \|\s*\r?\n(.*?)(?=^\s{0,9}\S|\z)')
+    if (-not $m.Success) { throw "workflow step '$Name' not found" }
+    (($m.Groups[2].Value -split "`r?`n") | ForEach-Object { if ($_.Length -ge 10) { $_.Substring(10) } else { $_.TrimStart() } }) -join "`n"
+}
+function Invoke-StepScript([string]$Script, [string]$WorkDir, [hashtable]$Env) {
+    $file = Join-Path $WorkRoot ('step-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.ps1')
+    Write-Utf8 $file $Script
+    try { Invoke-Cmd powershell.exe @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $file) -WorkDir $WorkDir -Env $Env }
+    finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+}
+
+if (-not $Offline -and (Select-Case 'T-P1.0-84')) {
+    Test-Case 'T-P1.0-84' 'workflow cargo-deny install: the committed checksum matches; a wrong one fails (C24.4)' {
+        $script = Get-StepScript 'Install cargo-deny'
+        $ver = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $repoRoot '.github/workflows/ci.yml')), 'CARGO_DENY_VERSION:\s*(\S+)').Groups[1].Value
+        foreach ($variant in @('good', 'bad')) {
+            $dir = Join-Path $WorkRoot "deny-$variant"
+            if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path (Join-Path $dir 'scripts'), (Join-Path $dir 'tmp') | Out-Null
+            $sums = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'scripts/tool-checksums.txt'))
+            if ($variant -eq 'bad') { $sums = [regex]::Replace($sums, '(?m)^[0-9a-f]{64}(?=  cargo-deny-)', ('0' * 64)) }
+            Write-Utf8 (Join-Path $dir 'scripts/tool-checksums.txt') $sums
+            $ghPath = Join-Path $dir 'github_path.txt'
+            Write-Utf8 $ghPath ''
+            $r = Invoke-StepScript $script $dir @{ CARGO_DENY_VERSION = $ver; RUNNER_TEMP = (Join-Path $dir 'tmp'); GITHUB_PATH = $ghPath }
+            if ($variant -eq 'good') {
+                if ($r.Code -ne 0) { "the install failed with the committed checksum: $(Get-Tail $r.Text 6)" }
+                elseif ($r.Text -notmatch "cargo-deny $([regex]::Escape($ver))") { "the installed binary does not report $ver" }
+                if ([System.IO.File]::ReadAllText($ghPath) -match '\.cargo[\\/]bin') { 'cargo-deny was added from ~/.cargo/bin' }
+            }
+            elseif ($r.Code -eq 0) { 'the install passed with a wrong checksum' }
+            elseif ($r.Text -notmatch 'SHA-256 mismatch') { "a wrong checksum failed, but not on the checksum: $(Get-Tail $r.Text 4)" }
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+if (Select-Case 'T-P1.0-85') {
+    Test-Case 'T-P1.0-85' 'daily gate: skips after a successful scheduled run of the same commit; fails closed (C24.1, C24.7)' {
+        $script = Get-StepScript 'Daily run gate'
+        $port = 18000 + (Get-Random -Maximum 2000)
+        foreach ($k in @(@('one success', '{"total_count":1,"workflow_runs":[{"html_url":"https://example.invalid/run/1","created_at":"2026-11-28T02:41:00Z"}]}', 'true'),
+                         @('no success', '{"total_count":0,"workflow_runs":[]}', 'false'),
+                         @('API error', $null, 'false'))) {
+            $job = $null
+            if ($null -ne $k[1]) {
+                $ready = Join-Path $WorkRoot "gate-ready-$port.txt"
+                Remove-Item -LiteralPath $ready -Force -ErrorAction SilentlyContinue
+                $job = Start-Job -ArgumentList $port, $k[1], $ready -ScriptBlock {
+                    param($Port, $Body, $Ready)
+                    $l = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Loopback), $Port
+                    $l.Start()
+                    [System.IO.File]::WriteAllText($Ready, 'ready')
+                    $client = $l.AcceptTcpClient()
+                    $s = $client.GetStream()
+                    $reader = New-Object System.IO.StreamReader $s
+                    $first = $reader.ReadLine()
+                    while (($line = $reader.ReadLine()) -ne '') { }
+                    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Body)
+                    $head = "HTTP/1.1 200 OK`r`nContent-Type: application/json`r`nContent-Length: $($bytes.Length)`r`nConnection: close`r`n`r`n"
+                    $hb = [System.Text.Encoding]::ASCII.GetBytes($head)
+                    $s.Write($hb, 0, $hb.Length); $s.Write($bytes, 0, $bytes.Length); $s.Flush()
+                    $client.Close(); $l.Stop()
+                    $first
+                }
+                for ($w = 0; $w -lt 100 -and -not (Test-Path -LiteralPath $ready); $w++) { Start-Sleep -Milliseconds 200 }
+            }
+            $out = Join-Path $WorkRoot 'gate-output.txt'; $sum = Join-Path $WorkRoot 'gate-summary.md'
+            Write-Utf8 $out ''; Write-Utf8 $sum ''
+            $api = if ($null -ne $k[1]) { "http://127.0.0.1:$port" } else { "http://127.0.0.1:1" }
+            $r = Invoke-StepScript $script $WorkRoot @{ GH_TOKEN = 'harness-not-a-token'; GITHUB_WORKFLOW_REF = 'owner/repo/.github/workflows/ci.yml@refs/heads/main'; GITHUB_API_URL = $api; GITHUB_REPOSITORY = 'owner/repo'; GITHUB_SHA = 'abc123'; GITHUB_OUTPUT = $out; GITHUB_STEP_SUMMARY = $sum }
+            $request = if ($job) { Receive-Job -Job $job -Wait -AutoRemoveJob } else { '' }
+            if ($r.Code -ne 0) { "$($k[0]): the gate step failed (exit $($r.Code)); it must never fail the job: $(Get-Tail $r.Text 4)" }
+            $o = [System.IO.File]::ReadAllText($out)
+            if ($o -notmatch "(?m)^skip=$($k[2])$") { "$($k[0]): GITHUB_OUTPUT is '$($o.Trim())', expected skip=$($k[2])" }
+            if ($k[2] -eq 'true' -and [System.IO.File]::ReadAllText($sum) -notmatch 'skipped') { "$($k[0]): the summary does not say the full run was skipped and why" }
+            if ($job) {
+                foreach ($q in @('event=schedule', 'status=success', 'head_sha=abc123', '/repos/owner/repo/actions/workflows/ci.yml/runs')) {
+                    if ("$request" -notmatch [regex]::Escape($q)) { "$($k[0]): the API request '$request' lacks $q" }
+                }
+            }
+        }
+    }
+}
+
+# --- full mode with and without parameters (C24.6) --------------------------
+if (Select-Case 'T-P1.0-88') {
+    Test-Case 'T-P1.0-88' 'no parameters equals -Mode full: every step, release build (C24.6)' {
+        Reset-Clone $c $base
+        $a = Invoke-CiMode $c @()
+        $b = Invoke-CiMode $c @('-Mode', 'full')
+        foreach ($p in (Assert-Mode $a $true (@('lint', 'pnpm', 'static', 'audit', 'licences', 'types', 'deny', 'appRelease', 'clean') + $frontAll + @('fmt', 'clippy', 'test')) @('appDebug', 'advisories'))) { "(no parameters) $p" }
+        if ($a.Text -notmatch '(?m)^==> cargo test\s*$') { 'full mode does not test the whole workspace' }
+        if ($a.Skipped.Count) { "full mode skipped: $($a.Skipped -join ', ')" }
+        if (($a.Ran -replace '\(\d+ files\)', '' -join '|') -ne ($b.Ran -replace '\(\d+ files\)', '' -join '|')) { "no parameters ran '$($a.Ran -join '; ')' but -Mode full ran '$($b.Ran -join '; ')'" }
+        if ($b.Code -ne 0) { "-Mode full failed: $(Get-Tail $b.Text 8)" }
+    }
+}
+
+Remove-Item -LiteralPath $summaryFile -Force -ErrorAction SilentlyContinue
+Write-Summary 'ci-modes-harness'
