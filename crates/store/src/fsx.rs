@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::error::StoreError;
 
 /// How long a sharing or lock violation is retried (R6).
-pub(crate) const RETRY_WINDOW: Duration = Duration::from_secs(2);
+pub const RETRY_WINDOW: Duration = Duration::from_secs(2);
 
 /// The first retry delay; it doubles up to [`MAX_DELAY`].
 const FIRST_DELAY: Duration = Duration::from_millis(10);
@@ -80,7 +80,7 @@ pub(crate) fn retry<T>(op: Op, mut f: impl FnMut() -> io::Result<T>) -> Result<T
                 if elapsed >= RETRY_WINDOW {
                     return Err(FsError::Locked);
                 }
-                std::thread::sleep(delay.min(RETRY_WINDOW - elapsed));
+                std::thread::sleep(delay.min(RETRY_WINDOW.saturating_sub(elapsed)));
                 delay = (delay * 2).min(MAX_DELAY);
             }
             Err(e) => return Err(FsError::Io(e)),
@@ -121,11 +121,11 @@ pub(crate) fn create_dir_all(dir: &Path) -> Result<(), StoreError> {
 /// `<file>.tmp.<pid>.<random>` (S21).
 fn temp_path(path: &Path) -> io::Result<PathBuf> {
     let mut random = [0u8; 8];
-    getrandom::fill(&mut random).map_err(|_| io::Error::other("the system random source failed"))?;
+    getrandom::fill(&mut random)
+        .map_err(|_| io::Error::other("the system random source failed"))?;
     let mut name = path
         .file_name()
-        .map(std::ffi::OsStr::to_os_string)
-        .unwrap_or_default();
+        .map_or_else(std::ffi::OsString::new, std::ffi::OsStr::to_os_string);
     name.push(format!(".tmp.{}.", std::process::id()));
     for byte in random {
         name.push(format!("{byte:02x}"));
@@ -144,7 +144,7 @@ pub(crate) fn is_temp_name(name: &str) -> bool {
         && !pid.is_empty()
         && pid.bytes().all(|b| b.is_ascii_digit())
         && rest.len() > ".tmp".len()
-        && rest.ends_with(".tmp")
+        && rest.as_bytes()[rest.len() - 4..].eq_ignore_ascii_case(b".tmp")
 }
 
 /// Writes `bytes` as the new content of `path` (R5, R3-2): into a temp file

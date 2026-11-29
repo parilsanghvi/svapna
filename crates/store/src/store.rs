@@ -13,7 +13,7 @@ use crate::jsonl::Checked;
 use crate::usage::UsageTotals;
 
 /// How old a leftover temp file must be before start-up deletes it (S21).
-pub const STALE_TEMP_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+pub const STALE_TEMP_AGE: Duration = Duration::from_hours(24);
 
 /// svapna's plain-file store, rooted at an explicit folder: svapna home for
 /// the daemon, any folder for tests. Nothing is written outside it (N1).
@@ -31,7 +31,9 @@ pub struct Store {
 
 impl std::fmt::Debug for Store {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Store").field("root", &self.root).finish_non_exhaustive()
+        f.debug_struct("Store")
+            .field("root", &self.root)
+            .finish_non_exhaustive()
     }
 }
 

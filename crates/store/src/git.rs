@@ -1,0 +1,344 @@
+//! The daemon's own read-only git calls for project identity (P1a, S24,
+//! S26 to S28, S31, S33, S34, S39).
+//!
+//! git is found by [`locate_git`], a pure function of the registry values
+//! and PATH, and launched by its absolute path, so Windows never searches
+//! for it. Each call has fixed arguments and no shell; fsmonitor is off;
+//! inherited `GIT_*` variables are cleared, then terminal prompts and
+//! optional locks are turned off. The user's own git config is kept (that is
+//! where `safe.directory` lives); svapna never overrides it. The process's
+//! working folder is never the picked folder (git gets `-C <folder>`). Each
+//! call runs in a kill-on-close Job Object and is killed with its whole tree
+//! when it hits its timeout.
+
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use svapna_winsys::job::spawn_in_job;
+use svapna_winsys::registry::{RegistryHive, read_string};
+
+/// The timeout of each git call (S27).
+pub const GIT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The registry key Git for Windows records its install folder under, in
+/// both the machine and the user hive (S27).
+pub const GIT_FOR_WINDOWS_KEY: &str = r"SOFTWARE\GitForWindows";
+
+/// The value holding the install folder.
+pub const GIT_FOR_WINDOWS_VALUE: &str = "InstallPath";
+
+/// The inputs of [`locate_git`] (S34).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GitLocatorInputs {
+    /// `InstallPath` under `HKEY_LOCAL_MACHINE\SOFTWARE\GitForWindows`.
+    pub machine_install_path: Option<OsString>,
+    /// `InstallPath` under `HKEY_CURRENT_USER\SOFTWARE\GitForWindows`.
+    pub user_install_path: Option<OsString>,
+    /// The value of PATH.
+    pub path: Option<OsString>,
+}
+
+impl GitLocatorInputs {
+    /// The inputs as this machine has them: both registry values and the
+    /// process's PATH. Unreadable values count as absent.
+    #[must_use]
+    pub fn from_system() -> Self {
+        let reg = |hive| {
+            read_string(hive, GIT_FOR_WINDOWS_KEY, GIT_FOR_WINDOWS_VALUE)
+                .ok()
+                .flatten()
+        };
+        Self {
+            machine_install_path: reg(RegistryHive::LocalMachine),
+            user_install_path: reg(RegistryHive::CurrentUser),
+            path: std::env::var_os("PATH"),
+        }
+    }
+}
+
+/// Every place git may be, in the order they are tried (S27): under the
+/// machine install folder, then the user install folder (`cmd\git.exe`,
+/// then `bin\git.exe`), then `git.exe` in each PATH folder. Relative
+/// folders are skipped. Pure.
+#[must_use]
+pub fn git_candidates(inputs: &GitLocatorInputs) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for install in [&inputs.machine_install_path, &inputs.user_install_path]
+        .into_iter()
+        .flatten()
+    {
+        let install = PathBuf::from(install);
+        if install.is_absolute() {
+            out.push(install.join("cmd").join("git.exe"));
+            out.push(install.join("bin").join("git.exe"));
+        }
+    }
+    if let Some(path) = &inputs.path {
+        for dir in std::env::split_paths(path) {
+            if dir.is_absolute() {
+                out.push(dir.join("git.exe"));
+            }
+        }
+    }
+    out
+}
+
+/// The first of [`git_candidates`] that is a file, or `None` when git is
+/// missing (S28).
+#[must_use]
+pub fn locate_git(inputs: &GitLocatorInputs) -> Option<PathBuf> {
+    git_candidates(inputs).into_iter().find(|p| p.is_file())
+}
+
+/// A failed git call.
+#[derive(Debug)]
+pub(crate) enum GitError {
+    /// git could not be started.
+    Missing,
+    /// The call hit its timeout and was killed with its tree (S33).
+    Timeout,
+}
+
+/// A finished git call.
+pub(crate) struct GitOutput {
+    pub(crate) success: bool,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+}
+
+/// Runs git with fixed arguments.
+#[derive(Debug, Clone)]
+pub(crate) struct Git {
+    pub(crate) exe: PathBuf,
+    pub(crate) work_dir: PathBuf,
+    pub(crate) timeout: Duration,
+}
+
+fn read_all(mut r: impl io::Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = r.read_to_end(&mut buf);
+        buf
+    })
+}
+
+impl Git {
+    /// `git --no-pager -c core.fsmonitor=false -C <folder> <args>`.
+    pub(crate) fn run(&self, folder: &Path, args: &[&str]) -> Result<GitOutput, GitError> {
+        let mut cmd = Command::new(&self.exe);
+        cmd.arg("--no-pager")
+            .args(["-c", "core.fsmonitor=false"])
+            .arg("-C")
+            .arg(folder)
+            .args(args)
+            .current_dir(&self.work_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (name, _) in std::env::vars_os() {
+            if name
+                .to_string_lossy()
+                .to_ascii_uppercase()
+                .starts_with("GIT_")
+            {
+                cmd.env_remove(name);
+            }
+        }
+        cmd.env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            // git's messages in English, so a refusal can be recognised.
+            .env("LC_ALL", "C");
+        let (mut child, job) = spawn_in_job(&mut cmd).map_err(|_| GitError::Missing)?;
+        let out = child.stdout.take().map(read_all);
+        let err = child.stderr.take().map(read_all);
+        let deadline = Instant::now() + self.timeout;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
+                Ok(None) | Err(_) => break None,
+            }
+        };
+        let Some(status) = status else {
+            let _ = job.terminate();
+            let _ = child.wait();
+            drop(job);
+            if let Some(h) = out {
+                let _ = h.join();
+            }
+            if let Some(h) = err {
+                let _ = h.join();
+            }
+            return Err(GitError::Timeout);
+        };
+        // Whatever the child started dies with the job, so the pipes close.
+        drop(job);
+        let text = |h: Option<thread::JoinHandle<Vec<u8>>>| {
+            h.and_then(|h| h.join().ok())
+                .map_or_else(String::new, |b| String::from_utf8_lossy(&b).into_owned())
+        };
+        Ok(GitOutput {
+            success: status.success(),
+            stdout: text(out),
+            stderr: text(err),
+        })
+    }
+}
+
+/// What git says about a folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Probe {
+    /// Not inside a repo.
+    NotRepo,
+    /// A bare repo or a `.git` folder: path-keyed (S26).
+    Bare,
+    /// git refused the folder or failed (S28, S33).
+    Refused {
+        /// It hit its timeout.
+        timeout: bool,
+    },
+    /// git could not be started (S28).
+    Missing,
+    /// A work tree.
+    Repo {
+        /// The folder path matching uses: git's top-level folder, or for a
+        /// linked worktree the main worktree's, in git's spelling with
+        /// backslashes (S26, S31).
+        key_path: String,
+        /// A linked worktree, which never updates `lastKnownPath` (S26).
+        linked_worktree: bool,
+        /// The root commits of HEAD and every local branch, or `None` when
+        /// unreliable or absent: shallow, or no commits (R3-4, S24).
+        roots: Option<BTreeSet<String>>,
+    },
+}
+
+fn backslashes(s: &str) -> String {
+    s.trim().replace('/', "\\")
+}
+
+fn refused(e: &GitError) -> Probe {
+    match e {
+        GitError::Missing => Probe::Missing,
+        GitError::Timeout => Probe::Refused { timeout: true },
+    }
+}
+
+impl Git {
+    /// Probes `folder` (an existing folder).
+    pub(crate) fn probe(&self, folder: &Path) -> Probe {
+        match self.probe_inner(folder) {
+            Ok(p) => p,
+            Err(e) => refused(&e),
+        }
+    }
+
+    fn probe_inner(&self, folder: &Path) -> Result<Probe, GitError> {
+        let info = self.run(
+            folder,
+            &[
+                "rev-parse",
+                "--is-bare-repository",
+                "--is-inside-work-tree",
+                "--is-shallow-repository",
+                "--path-format=absolute",
+                "--git-dir",
+                "--git-common-dir",
+            ],
+        )?;
+        if !info.success {
+            return Ok(if info.stderr.contains("not a git repository") {
+                Probe::NotRepo
+            } else {
+                Probe::Refused { timeout: false }
+            });
+        }
+        let lines: Vec<&str> = info.stdout.lines().map(str::trim).collect();
+        let [bare, inside, shallow, git_dir, common_dir] = lines[..] else {
+            return Ok(Probe::Refused { timeout: false });
+        };
+        if bare == "true" || inside != "true" {
+            return Ok(Probe::Bare);
+        }
+        let top = self.run(folder, &["rev-parse", "--show-toplevel"])?;
+        if !top.success || top.stdout.trim().is_empty() {
+            return Ok(Probe::Refused { timeout: false });
+        }
+        let mut key_path = backslashes(&top.stdout);
+        let linked_worktree = same_dir(git_dir, common_dir) == Some(false);
+        if linked_worktree {
+            let list = self.run(folder, &["worktree", "list", "--porcelain"])?;
+            if let Some(main) = list
+                .stdout
+                .lines()
+                .find_map(|l| l.strip_prefix("worktree "))
+                .filter(|_| list.success)
+            {
+                key_path = backslashes(main);
+            }
+        }
+        let roots = if shallow == "true" {
+            None
+        } else {
+            self.roots(folder)?
+        };
+        Ok(Probe::Repo {
+            key_path,
+            linked_worktree,
+            roots,
+        })
+    }
+
+    /// The root commits of HEAD and every local branch (S24), or `None` for
+    /// a repo with no commits.
+    fn roots(&self, folder: &Path) -> Result<Option<BTreeSet<String>>, GitError> {
+        let head = self
+            .run(
+                folder,
+                &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+            )?
+            .success;
+        let branches = self.run(
+            folder,
+            &[
+                "for-each-ref",
+                "--count=1",
+                "--format=%(refname)",
+                "refs/heads/",
+            ],
+        )?;
+        let has_branches = branches.success && !branches.stdout.trim().is_empty();
+        if !head && !has_branches {
+            return Ok(None);
+        }
+        let mut args = vec!["rev-list", "--max-parents=0"];
+        if head {
+            args.push("HEAD");
+        }
+        args.push("--branches");
+        let list = self.run(folder, &args)?;
+        if !list.success {
+            return Ok(None);
+        }
+        let roots: BTreeSet<String> = list
+            .stdout
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect();
+        Ok((!roots.is_empty()).then_some(roots))
+    }
+}
+
+/// Whether two git folders are the same folder, if both resolve.
+fn same_dir(a: &str, b: &str) -> Option<bool> {
+    let a = std::fs::canonicalize(backslashes(a)).ok()?;
+    let b = std::fs::canonicalize(backslashes(b)).ok()?;
+    Some(a == b)
+}

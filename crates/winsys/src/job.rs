@@ -43,8 +43,8 @@ impl KillOnCloseJob {
         // SAFETY: the struct is plain data; all-zero is a valid start.
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        let size = u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>())
-            .unwrap_or(u32::MAX);
+        let size =
+            u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()).unwrap_or(u32::MAX);
         // SAFETY: the handle is valid, and `info` is the struct the class
         // names, `size` bytes long, alive for the call.
         let ok = unsafe {
@@ -139,7 +139,9 @@ fn resume_threads(pid: u32) -> io::Result<()> {
         more = unsafe { Thread32Next(snapshot.as_raw_handle(), &raw mut entry) } != 0;
     }
     if resumed == 0 {
-        return Err(io::Error::other("the new process's thread could not be resumed"));
+        return Err(io::Error::other(
+            "the new process's thread could not be resumed",
+        ));
     }
     Ok(())
 }

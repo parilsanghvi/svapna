@@ -49,7 +49,9 @@ pub(crate) fn rfc3339_utc(at: SystemTime) -> String {
 
 /// Parses an RFC 3339 timestamp.
 pub(crate) fn parse_rfc3339(s: &str) -> Option<SystemTime> {
-    OffsetDateTime::parse(s, &Rfc3339).ok().map(SystemTime::from)
+    OffsetDateTime::parse(s, &Rfc3339)
+        .ok()
+        .map(SystemTime::from)
 }
 
 /// The UTC month of `at` as `YYYY-MM`: the meter file name (S10).
