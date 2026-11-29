@@ -209,6 +209,8 @@ struct PlainLine<'a> {
 #[derive(Debug, Default)]
 pub(crate) struct ChatSlot {
     meta: Option<ChatMeta>,
+    /// The held state is newer than `meta.json`'s, so a reload keeps it (P1.5 M2, W14).
+    state_unwritten: bool,
 }
 
 fn decode_meta(file: &Path, folder: &ChatId, bytes: &[u8]) -> Result<ChatMeta, StoreError> {
@@ -337,6 +339,7 @@ impl Store {
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
         self.write_meta(&meta)?;
         slot.meta = Some(meta.clone());
+        slot.state_unwritten = false;
         Ok(meta)
     }
 
@@ -346,7 +349,10 @@ impl Store {
     pub fn load_chat(&self, id: &ChatId) -> Result<LoadedChat, StoreError> {
         let slot = self.chat_slot(id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
-        let (meta, parsed) = self.read_chat(id)?;
+        let (mut meta, parsed) = self.read_chat(id)?;
+        if let Some(held) = slot.meta.as_ref().filter(|_| slot.state_unwritten) {
+            meta.state = held.state;
+        }
         slot.meta = Some(meta.clone());
         Ok(LoadedChat {
             meta,
@@ -417,6 +423,7 @@ impl Store {
         }
         targets.sort_by_key(|(p, _)| p.file_name().is_some_and(|n| n == META_FILE));
         slot.meta = None;
+        slot.state_unwritten = false;
         let mut remaining = Vec::new();
         for (path, is_dir) in targets {
             let removed = if is_dir {
@@ -534,7 +541,9 @@ impl Store {
         let slot = self.chat_slot(id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
         let meta = self.ensure_loaded(&mut slot, id)?.clone();
-        self.write_meta(&meta)
+        self.write_meta(&meta)?;
+        slot.state_unwritten = false;
+        Ok(())
     }
 
     fn append_message_inner(
@@ -565,7 +574,7 @@ impl Store {
         let meta = meta.clone();
         if !quiet {
             match self.write_meta(&meta) {
-                Ok(()) => {}
+                Ok(()) => slot.state_unwritten = false,
                 Err(e) => {
                     tracing::warn!(error = %e, "meta.json lastSeq not updated; the next load reconciles it");
                 }
@@ -782,6 +791,18 @@ impl Store {
         next.state = state;
         self.write_meta(&next)?;
         *meta = next;
+        slot.state_unwritten = false;
+        Ok(())
+    }
+
+    /// Sets the chat's state as the store holds it, leaving `meta.json` to the next write (P1.5 M2, M3, W14).
+    /// # Errors
+    /// As for [`Store::load_chat`].
+    pub fn hold_chat_state(&self, id: &ChatId, state: ChatState) -> Result<(), StoreError> {
+        let slot = self.chat_slot(id);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        self.ensure_loaded(&mut slot, id)?.state = state;
+        slot.state_unwritten = true;
         Ok(())
     }
 }

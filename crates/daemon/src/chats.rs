@@ -1474,7 +1474,7 @@ pub async fn tool_result(shared: &Shared, params: Option<&Value>) -> Result<Valu
     serde_json::to_value(ChatToolResultResult { model_copy }).map_err(|_| ChatError::Internal)
 }
 
-/// The blocking part of a send-like turn, under the chat's write lock: repair, the user messages, the task record (R2, T1, F4, H7, G3, W14, P1.6 Q3, Q6).
+/// The blocking part of a send-like turn, under the chat's write lock; a failure puts the chat's state back.
 fn store_send(
     store: &Store,
     hub: &ChatHub,
@@ -1486,11 +1486,33 @@ fn store_send(
 ) -> Result<Stored, StoreError> {
     let lock = hub.write_lock(chat);
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let before = store.chat_meta(chat)?.state;
+    let stored = store_send_held(store, hub, chat, claim, messages, took_pending, settings);
+    if stored.is_err()
+        && let Err(e) = store.hold_chat_state(chat, before)
+    {
+        tracing::warn!(chat = %chat, error = %e, "the chat's state could not be put back");
+    }
+    stored
+}
+
+/// Repair, the user messages, the task record (R2, T1, F4, H7, G3, W14, P1.5 M2, P1.6 Q3, Q6); the caller holds the write lock.
+fn store_send_held(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    claim: u64,
+    messages: &[Outgoing],
+    took_pending: bool,
+    settings: &RepairSettings,
+) -> Result<Stored, StoreError> {
     let meta = store.chat_meta(chat)?;
     let mut history = read_history(store, chat)?;
     for (seq, event) in repair_history(store, chat, &mut history, settings)? {
         hub.publish_event(chat, seq, &event);
     }
+    // P1.5 M2: running before the user message; meta.json follows the run's `taskState running` (W14).
+    store.hold_chat_state(chat, ChatState::Running)?;
     let continued = history
         .last_task()
         .filter(|mark| mark.state == TaskRunState::Stopped)
@@ -1860,7 +1882,8 @@ async fn start_resume(
             if from_queue && cause != ResumeCause::Restart {
                 return Ok(None);
             }
-            // The run writes meta.json as running after its `taskState running` (W14).
+            // P1.5 M2: running before `resumed`; meta.json follows the run's `taskState running` (W14).
+            store.hold_chat_state(&target, ChatState::Running)?;
             Ok(Some((history, PathBuf::from(&meta.folder), cause)))
         },
     )
