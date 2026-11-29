@@ -3950,6 +3950,7 @@ version = "0.0.0"
 dependencies = [
  "brush-parser",
  "serde",
+ "serde_json",
  "uuid",
 ]
 
