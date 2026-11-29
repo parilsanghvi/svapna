@@ -19,6 +19,9 @@ updates:
 
   - package-ecosystem: npm
     directory: /app
+    ignore:
+      - dependency-name: typescript
+        versions: [">=7.0.0"]  # typescript-eslint supports only <6.1; lift when it supports 7
     schedule:
       interval: weekly
       day: monday
