@@ -1,46 +1,21 @@
-//! The svapna daemon (P1.1). It runs in the background with no console or
-//! window (L4, K23), serves clients on its named pipe (S1 to S4), and runs
-//! until `daemon.shutdown` (L2, L3).
-//!
-//! Start-up order: resolve svapna home and create its folders (K15), open the
-//! diagnostics log (L5), create the pipe as first instance (S3), and only
-//! then write a fresh token (H2). A daemon that fails S3 logs the reason and
-//! exits non-zero without touching the token file.
+//! The svapna daemon binary (P1.1). It runs in the background with no
+//! console or window (L4, K23), serves clients on its named pipe (S1 to S4),
+//! and runs until `daemon.shutdown` (L2, L3). The daemon itself lives in the
+//! library (`svapna_daemon_lib`); this file prepares svapna home, opens the
+//! diagnostics log and starts it with the production services.
 #![windows_subsystem = "windows"]
 
-mod conn;
-mod log;
-mod token;
-
-use std::path::Path;
 use std::process::ExitCode;
-use std::sync::Arc;
-use std::time::Duration;
 
-use svapna_ipc::home::{current_home, daemon_dir, log_path, logs_dir, pipe_name_for_home};
-use svapna_ipc::server::PipeListener;
-use svapna_protocol::BuildVersion;
-use svapna_winsys::pipe::is_name_in_use;
-use tokio::sync::watch;
-use tokio::task::JoinSet;
-
-/// Exit code for a failed start-up before the pipe exists.
-const EXIT_STARTUP_FAILED: u8 = 1;
-
-/// Exit code when another process already holds the pipe name (S3, L1).
-const EXIT_PIPE_IN_USE: u8 = 2;
-
-/// How long shutdown waits for connections to close (L3: exit within 5 s).
-const CLOSE_WAIT: Duration = Duration::from_secs(3);
+use svapna_daemon_lib::{EXIT_STARTUP_FAILED, Services, log, prepare_home, run};
+use svapna_ipc::home::{current_home, log_path};
 
 fn main() -> ExitCode {
     let Ok(home) = current_home() else {
         return ExitCode::from(EXIT_STARTUP_FAILED);
     };
-    for dir in [home.clone(), daemon_dir(&home), logs_dir(&home)] {
-        if std::fs::create_dir_all(&dir).is_err() {
-            return ExitCode::from(EXIT_STARTUP_FAILED);
-        }
+    if prepare_home(&home).is_err() {
+        return ExitCode::from(EXIT_STARTUP_FAILED);
     }
     if log::init(&log_path(&home)).is_err() {
         return ExitCode::from(EXIT_STARTUP_FAILED);
@@ -50,6 +25,13 @@ fn main() -> ExitCode {
         let location = info.location().map(ToString::to_string);
         tracing::error!(location, "daemon panicked");
     }));
+    let services = match Services::production(&home) {
+        Ok(services) => services,
+        Err(e) => {
+            tracing::error!(error = %e, "the provider services could not start");
+            return ExitCode::from(EXIT_STARTUP_FAILED);
+        }
+    };
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -60,95 +42,5 @@ fn main() -> ExitCode {
             return ExitCode::from(EXIT_STARTUP_FAILED);
         }
     };
-    runtime.block_on(run(&home))
-}
-
-async fn run(home: &Path) -> ExitCode {
-    let version = BuildVersion {
-        semver: env!("CARGO_PKG_VERSION").to_owned(),
-        build_id: env!("SVAPNA_BUILD_ID").to_owned(),
-    };
-    let pipe = match pipe_name_for_home(home) {
-        Ok(pipe) => pipe,
-        Err(e) => {
-            tracing::error!(reason = "the pipe name could not be computed", error = %e, "daemon not started");
-            return ExitCode::from(EXIT_STARTUP_FAILED);
-        }
-    };
-
-    // S3: first instance, or exit without touching the token file.
-    let mut listener = match PipeListener::bind_first(&pipe) {
-        Ok(listener) => listener,
-        Err(e) if is_name_in_use(&e) => {
-            tracing::error!(
-                reason = "another process already holds the pipe name",
-                pipe = pipe.as_str(),
-                "daemon not started"
-            );
-            return ExitCode::from(EXIT_PIPE_IN_USE);
-        }
-        Err(e) => {
-            tracing::error!(reason = "the pipe could not be created", pipe = pipe.as_str(), error = %e, "daemon not started");
-            return ExitCode::from(EXIT_STARTUP_FAILED);
-        }
-    };
-
-    // H2: only after the pipe exists.
-    let token = match token::generate() {
-        Ok(token) => token,
-        Err(e) => {
-            tracing::error!(error = %e, "the token could not be generated");
-            return ExitCode::from(EXIT_STARTUP_FAILED);
-        }
-    };
-    if let Err(e) = token::write(home, &token) {
-        tracing::error!(error = %e, "the token file could not be written");
-        return ExitCode::from(EXIT_STARTUP_FAILED);
-    }
-
-    tracing::info!(
-        pid = std::process::id(),
-        semver = version.semver.as_str(),
-        build_id = version.build_id.as_str(),
-        pipe = pipe.as_str(),
-        "daemon started"
-    );
-
-    let (shutdown, mut stopping) = watch::channel(false);
-    let shared = Arc::new(conn::Shared {
-        token,
-        version,
-        shutdown,
-    });
-    let mut connections = JoinSet::new();
-    let mut next_conn: u64 = 1;
-    loop {
-        tokio::select! {
-            accepted = listener.accept() => match accepted {
-                Ok(accepted) => {
-                    let conn = next_conn;
-                    next_conn += 1;
-                    tracing::info!(conn, pid = accepted.client_pid, "connection accepted");
-                    connections.spawn(conn::serve(Arc::clone(&shared), accepted.pipe, conn, accepted.client_pid));
-                }
-                Err(e) => {
-                    tracing::warn!(error = %e, "a connection could not be accepted");
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                }
-            },
-            _ = stopping.changed() => break,
-            Some(_) = connections.join_next(), if !connections.is_empty() => {}
-        }
-    }
-
-    // L3: stop accepting, close every connection, delete the token, exit 0.
-    drop(listener);
-    let _ = tokio::time::timeout(CLOSE_WAIT, async {
-        while connections.join_next().await.is_some() {}
-    })
-    .await;
-    connections.abort_all();
-    token::remove(home);
-    tracing::info!("daemon stopped");
-    ExitCode::SUCCESS
+    runtime.block_on(run(&home, services))
 }

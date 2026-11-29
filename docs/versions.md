@@ -21,17 +21,21 @@ Licences were checked against the `deny.toml` allow list on the same day, from t
 | --- | --- | --- | --- | --- | --- |
 | tauri | 2.13.0 | `app/src-tauri` | https://crates.io/api/v1/crates/tauri `max_stable_version` | 2026-11-28 | |
 | tauri-build | 2.8.0 | `app/src-tauri` (build) | https://crates.io/api/v1/crates/tauri-build `max_stable_version` | 2026-11-28 | |
-| getrandom | 0.4.3 | `svapna-daemon` (handshake token, H2); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/getrandom `max_stable_version` | 2026-11-29 | |
+| getrandom | 0.4.3 | `svapna-daemon` (handshake token, H2), `svapna-provider` (back-off jitter, E2, V25); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/getrandom `max_stable_version` | 2026-11-29 | |
 | semver | 1.0.28 | `svapna-protocol` (version rule, C3, L3); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/semver `max_stable_version` | 2026-11-29 | |
-| serde | 1.0.229 | `svapna-protocol`, `svapna-ipc`; licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/serde `max_stable_version` | 2026-11-29 | |
-| serde_json | 1.0.154 | `svapna-protocol`, `svapna-ipc`, `svapna-daemon`; licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/serde_json `max_stable_version` | 2026-11-29 | |
+| serde | 1.0.229 | `svapna-protocol`, `svapna-ipc`, `svapna-provider`; licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/serde `max_stable_version` | 2026-11-29 | |
+| serde_json | 1.0.154 | `svapna-protocol`, `svapna-ipc`, `svapna-daemon`, `svapna-provider`; licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/serde_json `max_stable_version` | 2026-11-29 | |
 | sha2 | 0.11.2 | `svapna-ipc` (pipe name, S1); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/sha2 `max_stable_version` | 2026-11-29 | |
 | subtle | 2.6.1 | `svapna-daemon` (constant-time token compare, H3); licence BSD-3-Clause | https://crates.io/api/v1/crates/subtle `max_stable_version` | 2026-11-29 | |
-| tokio | 1.54.1 | `svapna-winsys`, `svapna-ipc`, `svapna-daemon`; licence MIT | https://crates.io/api/v1/crates/tokio `max_stable_version` | 2026-11-29 | |
-| tracing | 0.1.44 | `svapna-ipc`, `svapna-daemon` (L5); licence MIT | https://crates.io/api/v1/crates/tracing `max_stable_version` | 2026-11-29 | |
+| tokio | 1.54.1 | `svapna-winsys`, `svapna-ipc`, `svapna-daemon`, `svapna-provider`; licence MIT | https://crates.io/api/v1/crates/tokio `max_stable_version` | 2026-11-29 | |
+| tracing | 0.1.44 | `svapna-ipc`, `svapna-daemon` (L5), `svapna-provider` (diagnostics lines, E3); licence MIT | https://crates.io/api/v1/crates/tracing `max_stable_version` | 2026-11-29 | |
 | tracing-subscriber | 0.3.23 | `svapna-daemon` (diagnostics log, K25); licence MIT | https://crates.io/api/v1/crates/tracing-subscriber `max_stable_version` | 2026-11-29 | |
+| keyring-core | 1.1.0 | `svapna-provider` (the key store, K1); licence MIT OR Apache-2.0; published 2026-11-20 | https://crates.io/api/v1/crates/keyring-core `max_stable_version` and the version's `created_at` | 2026-11-29 | |
+| reqwest | 0.13.5 | `svapna-provider` (Gemini over HTTPS, G1), default features off, `rustls` on (rustls with the aws-lc-rs provider and the platform verifier); licence MIT OR Apache-2.0; published 2026-09-08 | https://crates.io/api/v1/crates/reqwest `max_stable_version` and the version's `created_at` | 2026-11-29 | |
 | ts-rs | 12.0.1 | `svapna-protocol` (TypeScript types, P2); licence MIT | https://crates.io/api/v1/crates/ts-rs `max_stable_version` | 2026-11-29 | |
+| uuid | 1.29.3 | `svapna-provider` (`call_` plus a UUIDv7, V19), feature `v7`; licence Apache-2.0 OR MIT; published 2026-11-17 | https://crates.io/api/v1/crates/uuid `max_stable_version` and the version's `created_at` | 2026-11-29 | |
 | windows-sys | 0.61.2 | `svapna-winsys` only (K28); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/windows-sys `max_stable_version` | 2026-11-29 | |
+| windows-native-keyring-store | 1.1.0 | `svapna-provider` (the Windows Credential Manager store for keyring-core, K1), default features off (no `search`); licence MIT OR Apache-2.0; published 2026-05-24. It depends on windows-sys itself; K28 limits direct dependencies of svapna's crates only | https://crates.io/api/v1/crates/windows-native-keyring-store `max_stable_version` and the version's `created_at` | 2026-11-29 | |
 
 ## npm packages (`app/package.json`)
 
@@ -64,6 +68,30 @@ Pinned by full commit SHA. Source for each: the GitHub API, `repos/<action>/rele
 | pnpm/action-setup | v6.1.1 | 73e46992e05b19abd31f2f3c20e0e7370d762115 | 2026-11-28 |
 | actions/setup-node | v7.1.0 | 949feb2413d6458794dcd2491c4babbbce0c15c1 | 2026-11-28 |
 
+## Models and provider build-time checks (P1.3)
+
+The P1.3 build-time checks (spec "Build-time checks"). The ones still to run need Paril's key, entered once with `svapna-set-key`, and a few calls of his free quota; nothing in this package has called Gemini yet.
+
+| What | Result | Source | Checked |
+| --- | --- | --- | --- |
+| Default wake model | `gemini-4-hydrogen`, unpinned: the model page lists no versioned pin, so each response's `modelVersion` is recorded instead (G6) | P1.3 spec G6 | 2026-11-29 |
+| `streamGenerateContent` label | Google's docs label this API "legacy" and recommend a newer one; the decided design keeps it for this slice (Fable, 29 Nov). The docs page URL is still to be recorded (below) | P1.3 spec G1 | 2026-11-29 |
+| reqwest's rustls backend builds on Windows with no extra tools | Yes: `reqwest` 0.13.5 with `rustls` (aws-lc-rs 1.19.0, aws-lc-sys 0.47.0) built on Paril's PC with neither CMake nor NASM on PATH (Visual Studio Build Tools only); CI confirms on the runner | local build, Rust 1.100.1 | 2026-11-29 |
+| eventsource-stream maintenance check (G4) | Fails: latest release 0.2.3 on 2022-02-17 and latest commit on 2022-02-17, more than 12 months ago. The SSE reader is hand-written (`crates/provider/src/sse.rs`) | https://crates.io/api/v1/crates/eventsource-stream and https://api.github.com/repos/jpopesculian/eventsource-stream/commits | 2026-11-29 |
+
+Still to check live (TODO). Each result goes into the table above, with its source and date:
+
+- The keyring store crates work: `svapna-set-key` writes and reads back (needs Paril at the console).
+- `x-goog-api-key` works for `streamGenerateContent`, and `gemini-4-hydrogen` is served on it, with thought signatures and function calling and no published shutdown date. If not, this goes back to the Fable reviewer with the evidence before any workaround.
+- The 429 body's field names: `QuotaFailure.violations[].quotaId`, `quotaMetric` and `quotaValue`, `RetryInfo.retryDelay`, and the window names the classifier looks for (`PerDay` or `per_day`, `PerMinute` or `per_minute`, `InputToken` or `input_token`, case-insensitive).
+- The shape of an error inside the stream; SSE line endings; whether function arguments arrive whole (V20); which chunk carries `usageMetadata`.
+- `countTokens` limits; whether `parametersJsonSchema` accepts schemars output; whether a 429 counts toward the daily request limit.
+- Time to first byte with default thinking, against the 300-second first-byte timeout (G7).
+- Whether thought signatures arrive on streamed function calls and on text.
+- The documented finish and block reasons (E6), including the missing-thought-signature literal (V21; the table uses `MISSING_THOUGHT_SIGNATURE` until confirmed): compare with `FINISH_REASONS` in `crates/provider/src/gemini/response.rs`.
+- `gemini-4-hydrogen`'s context size and free-tier TPM (Paril reads the limits in AI Studio), and whether Gemini's model metadata gives the context size (D4). Until they are filled in, the capability table in `crates/provider/src/gemini/model.rs` has both unknown, so no pre-send TPM check runs for it unless `providers.gemini.input_tpm."gemini-4-hydrogen"` is set.
+- The docs page that labels `streamGenerateContent` "legacy", and the date it was read (G1).
+- Deferred with summarising: whether summarising old turns invalidates signatures.
 ## Tracked items
 
 | Item | Due | Action |

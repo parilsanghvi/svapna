@@ -5,16 +5,37 @@ edition.workspace = true
 publish.workspace = true
 build = "build.rs"
 
+# The library holds the daemon; the binary only starts it. The two target
+# names differ, as in the Tauri crate (P1.0 in-scope item 1).
+[lib]
+name = "svapna_daemon_lib"
+path = "src/lib.rs"
+
+[[bin]]
+name = "svapna-daemon"
+path = "src/main.rs"
+
+[features]
+# The test-only constructor (P1.3 F1, V18): a daemon in the test process with
+# an injected key store, transport, clock and jitter. Never enabled in a
+# shipped build.
+test-support = []
+
 [dependencies]
 getrandom = "0.4.3"
 serde_json = "1.0.154"
 subtle = "2.6.1"
 svapna-ipc = { path = "../ipc" }
 svapna-protocol = { path = "../protocol" }
+svapna-provider = { path = "../provider" }
 svapna-winsys = { path = "../winsys" }
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "registry", "std"] }
+
+[dev-dependencies]
+# The daemon's own tests use the test-only constructor.
+svapna-daemon = { path = ".", features = ["test-support"] }
 
 [lints]
 workspace = true

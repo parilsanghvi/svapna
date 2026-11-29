@@ -1,0 +1,316 @@
+//! The normalised format shared by every provider (I2 to I4, I7, I8, E1):
+//! messages and their parts, tool declarations, stream events, usage and
+//! errors.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// Who a message is from (I2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Role {
+    /// The user (or svapna speaking for the user).
+    User,
+    /// The model.
+    Model,
+    /// Tool results going back to the model.
+    Tool,
+}
+
+/// One message of a conversation: a role and its parts, in order (I2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Message {
+    /// Who the message is from.
+    pub role: Role,
+    /// The parts, in the order they arrived or were written.
+    pub parts: Vec<Part>,
+}
+
+/// One part of a message (I2). Every part carries an optional opaque
+/// `provider` value that svapna stores and sends back unchanged and never
+/// interprets outside the provider. For Gemini it holds every field of the
+/// part other than its text or function-call content (V11): the
+/// `thoughtSignature`, the `thought` flag, Gemini's own function-call id
+/// (under `functionCall.id`) and any unknown future fields.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Part {
+    /// Text. An empty text part with a `provider` value is how a signature
+    /// that arrived on its own, or on a thought, is kept (G5, V10).
+    Text {
+        /// The text.
+        text: String,
+        /// Opaque provider data.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider: Option<Value>,
+    },
+    /// A complete tool call made by the model.
+    ToolCall {
+        /// svapna's own call id (I3, V19).
+        call_id: String,
+        /// The tool's name.
+        name: String,
+        /// The arguments: always a JSON object.
+        args: Map<String, Value>,
+        /// Opaque provider data.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider: Option<Value>,
+    },
+    /// The result of one tool call, going back to the model.
+    ToolResult {
+        /// The `callId` of the tool call this answers.
+        call_id: String,
+        /// The tool's name.
+        name: String,
+        /// What the tool produced.
+        outcome: ToolOutcome,
+        /// Opaque provider data.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider: Option<Value>,
+    },
+}
+
+/// What a tool call produced (I2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ToolOutcome {
+    /// The tool ran; `output` is any JSON value.
+    Ok {
+        /// The tool's output.
+        output: Value,
+    },
+    /// The tool failed.
+    Error {
+        /// What went wrong.
+        message: String,
+    },
+}
+
+/// A tool the model may call (I1, G2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolDeclaration {
+    /// The tool's name.
+    pub name: String,
+    /// What the tool does, for the model.
+    pub description: String,
+    /// The JSON schema of the tool's arguments, sent as given.
+    pub parameters: Value,
+}
+
+/// One model call (I1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CallRequest {
+    /// The model name, for example `gemini-4-hydrogen`.
+    pub model: String,
+    /// The system instruction. Left out of the request when empty (V27).
+    pub system: String,
+    /// The conversation, oldest first.
+    pub messages: Vec<Message>,
+    /// The tools the model may call. Left out of the request when empty
+    /// (V27).
+    pub tools: Vec<ToolDeclaration>,
+}
+
+/// Why a back-off started (I4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RetryReason {
+    /// A per-minute 429 (E2).
+    RateLimited,
+    /// A 429 that could not be classified (E2).
+    QuotaUnclear,
+    /// A 5xx, a network failure or a first-byte timeout (E4).
+    Transient,
+}
+
+/// Usage of one logical call (I4, I7, I8).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Usage {
+    /// `promptTokenCount` + `toolUsePromptTokenCount`; null if no
+    /// `usageMetadata` arrived.
+    pub input_tokens: Option<u64>,
+    /// `candidatesTokenCount` + `thoughtsTokenCount`; null if no
+    /// `usageMetadata` arrived.
+    pub output_tokens: Option<u64>,
+    /// `totalTokenCount`; null if no `usageMetadata` arrived.
+    pub total_tokens: Option<u64>,
+    /// HTTP requests actually sent for this call (V9). `countTokens`
+    /// requests are not counted (E3).
+    pub attempts: u32,
+    /// The response's `modelVersion`, if one arrived.
+    pub model_version: Option<String>,
+    /// False whenever Gemini's final chunk never arrived (V7).
+    pub complete: bool,
+}
+
+/// One event of a call's stream (I4). Order: text, part ends and tool calls
+/// as they arrive, with `retrying` before each back-off; then `usage`
+/// exactly once (unless no HTTP request was sent, V6); then exactly one
+/// `finished` or `error`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Event {
+    /// Text belonging to the model message's part number `part_index`.
+    TextDelta {
+        /// The part this text belongs to.
+        part_index: usize,
+        /// The text.
+        text: String,
+    },
+    /// Closes a text part and carries its `provider` value. A `partEnd`
+    /// with no `textDelta` before it is an empty text part (V10).
+    PartEnd {
+        /// The part being closed.
+        part_index: usize,
+        /// Opaque provider data for the part.
+        provider: Option<Value>,
+    },
+    /// A complete tool call; never partial arguments (N4).
+    ToolCall {
+        /// The part's position in the model message.
+        part_index: usize,
+        /// svapna's own call id.
+        call_id: String,
+        /// The tool's name.
+        name: String,
+        /// The arguments: always a JSON object.
+        args: Map<String, Value>,
+        /// Opaque provider data for the part.
+        provider: Option<Value>,
+    },
+    /// A back-off has started (V2).
+    Retrying {
+        /// The number of the attempt about to be sent (2 to 5).
+        attempt: u32,
+        /// How long the wait is, in seconds, to the millisecond.
+        wait_seconds: f64,
+        /// Why.
+        reason: RetryReason,
+    },
+    /// The call's usage, just before the final event.
+    Usage(Usage),
+    /// The call ended normally. `reason` is Gemini's raw finish reason (V21).
+    Finished {
+        /// The finish reason, as Gemini named it.
+        reason: String,
+    },
+    /// The call failed.
+    Error(ProviderError),
+}
+
+/// Why the key was not accepted (E1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AuthCause {
+    /// No key is stored (K4).
+    KeyMissing,
+    /// Gemini rejected the key (E5).
+    KeyRejected,
+}
+
+/// Which limit a too-large request hit (D4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TooLargeLimit {
+    /// The account's input tokens per minute for the model (TPM, I6).
+    AccountTokensPerMinute,
+}
+
+/// A call's error (E1, D4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ProviderError {
+    /// A per-minute rate limit (E2, V3).
+    RateLimited {
+        /// The server's delay in seconds, or null when no response gave one.
+        retry_after_seconds: Option<f64>,
+    },
+    /// The daily quota (or billing) is exhausted (E2, E5).
+    QuotaExhausted,
+    /// The request is too large for the limit named (E3, D4).
+    RequestTooLarge {
+        /// Which limit.
+        limit: TooLargeLimit,
+        /// The request's input tokens (counted, or estimated).
+        input_tokens: u64,
+        /// The limit's value.
+        max: u64,
+    },
+    /// A temporary failure (E4, V7, V26).
+    Transient,
+    /// Gemini (or svapna's pre-send checks) refused the request (E5).
+    InvalidRequest {
+        /// What was wrong; never the request body, never the key (V30).
+        message: String,
+    },
+    /// The key was missing or rejected (E1, K4).
+    AuthFailed {
+        /// Which.
+        cause: AuthCause,
+    },
+    /// The model or the prompt was blocked (E6).
+    Blocked {
+        /// Gemini's reason, as Gemini named it.
+        reason: String,
+    },
+    /// The model's tool call could not be used (E6, V20).
+    MalformedToolCall,
+    /// The model does not exist (E5).
+    ModelNotFound,
+}
+
+impl fmt::Display for ProviderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RateLimited { .. } => f.write_str("rate limited"),
+            Self::QuotaExhausted => f.write_str("quota exhausted"),
+            Self::RequestTooLarge {
+                input_tokens, max, ..
+            } => write!(
+                f,
+                "request too large: {input_tokens} input tokens, limit {max}"
+            ),
+            Self::Transient => f.write_str("temporary provider failure"),
+            Self::InvalidRequest { message } => write!(f, "invalid request: {message}"),
+            Self::AuthFailed {
+                cause: AuthCause::KeyMissing,
+            } => f.write_str("no API key is stored"),
+            Self::AuthFailed {
+                cause: AuthCause::KeyRejected,
+            } => f.write_str("the API key was rejected"),
+            Self::Blocked { reason } => write!(f, "blocked: {reason}"),
+            Self::MalformedToolCall => f.write_str("malformed tool call"),
+            Self::ModelNotFound => f.write_str("model not found"),
+        }
+    }
+}
+
+impl std::error::Error for ProviderError {}
+
+/// What a model supports, from the capability table (I6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelCapabilities {
+    /// Context size in tokens, if known.
+    pub context_tokens: Option<u64>,
+    /// Whether the model takes tool declarations.
+    pub tools: bool,
+    /// Whether the model takes image input.
+    pub images: bool,
+    /// Free-tier input tokens per minute, if known.
+    pub input_tpm: Option<u64>,
+}

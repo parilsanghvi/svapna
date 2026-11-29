@@ -8,16 +8,21 @@
     checked, and the script stops at the first failure. In order:
        1. tool check (C12)
        2. lint policy: unsafe and group escapes, lint config (M2, C1, C18),
-          and the Windows API dependency rule (P1.1 K28)
+          and the Windows API dependency rule (P1.1 K28); then the fixture
+          check: no key, project path or project number in any fixture
+          (P1.3 F3)
        3. pnpm install --frozen-lockfile
        4. pnpm audit, failing on high and critical (C22)
        5. pnpm licenses of production dependencies against deny.toml's allow list (C22)
        6. Prettier and ESLint on all frontend files (C15)
        7. tsc --noEmit, Vitest
        8. vite build, before any cargo step (M9b)
-       9. cargo fmt --check, clippy (pedantic, warnings denied, all targets), cargo test
+       9. cargo fmt --check, clippy (pedantic, warnings denied, all targets),
+          clippy again on svapna-provider with its devtools feature (the
+          dev-only tools, P1.3 K5, F2), cargo test
       10. generated-types freshness against git (M10, C13)
-      11. cargo deny
+      11. cargo deny, with the devtools feature on so the dev-only tools'
+          dependencies are checked too
       12. tauri build --no-bundle (C6)
       13. clean tree: git status --porcelain must be empty (M9a)
     There are no skip switches (N2).
@@ -239,6 +244,9 @@ if ($LASTEXITCODE -ne 0) {
 Invoke-Step 'lint policy check' {
     & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/check-lint-policy.ps1')
 }
+Invoke-Step 'fixture check (F3)' {
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/check-fixtures.ps1')
+}
 
 # 3-5. npm dependencies.
 Invoke-Step 'pnpm install --frozen-lockfile' { & pnpm --dir app install --frozen-lockfile }
@@ -267,13 +275,15 @@ Invoke-Step 'vite build' { & pnpm --dir app exec vite build }
 # 9. Rust.
 Invoke-Step 'cargo fmt --check' { & cargo fmt --all --check }
 Invoke-Step 'cargo clippy' { & cargo clippy --workspace --all-targets --locked -- -D warnings }
+# The dev-only tools are bins of svapna-provider behind its devtools feature.
+Invoke-Step 'cargo clippy (svapna-provider, devtools)' { & cargo clippy -p svapna-provider --features devtools --all-targets --locked -- -D warnings }
 Invoke-Step 'cargo test' { & cargo test --workspace --locked }
 
 # 10. Generated types.
 Test-TypesFresh
 
 # 11. Licences and advisories.
-Invoke-Step 'cargo deny' { & cargo deny --locked check }
+Invoke-Step 'cargo deny' { & cargo deny --locked --features svapna-provider/devtools check }
 
 # 12. App build without an installer.
 Invoke-Step 'tauri build --no-bundle' {
