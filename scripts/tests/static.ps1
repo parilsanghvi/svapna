@@ -1,0 +1,688 @@
+<#
+.SYNOPSIS
+    The test agent's fast static checks for P1.0 (C14, C17). scripts/ci.ps1
+    calls this once, after `pnpm install`; it can also be run on its own:
+
+      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/static.ps1
+
+.DESCRIPTION
+    Each check carries the test case id from the P1.0 test cases
+    (T-P1.0-NN). The script reads files, runs `cargo metadata`, `rustup`,
+    `git ls-files`, and runs ESLint and tsc on fixtures. tsc fixtures live in
+    the system temp folder; ESLint fixtures must sit under app/src for the
+    type-aware rules, so they go in a uniquely named folder there that is
+    always deleted. It exits 1 if any check fails.
+#>
+[CmdletBinding()]
+param()
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$OutputEncoding = New-Object System.Text.UTF8Encoding $false
+
+$root = (& git -C $PSScriptRoot rev-parse --show-toplevel)
+if ($LASTEXITCODE -ne 0) { Write-Host 'static.ps1: not inside a git work tree.'; exit 1 }
+$root = "$root".Trim()
+Set-Location -LiteralPath $root
+
+$script:failures = New-Object System.Collections.Generic.List[string]
+$script:passed = 0
+
+function Read-Text([string]$Path) {
+    [System.IO.File]::ReadAllText((Join-Path $root $Path))
+}
+
+# Runs a native tool with the given arguments (and optional stdin text) and
+# returns @{ Code; Out } with stdout lines only. Never throws on stderr.
+function Invoke-Native([string]$Exe, [string[]]$ArgList, [string]$InputText = $null, [string]$WorkDir = $root) {
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    Push-Location -LiteralPath $WorkDir
+    try {
+        $global:LASTEXITCODE = 0
+        if ($null -ne $InputText) { $out = $InputText | & $Exe @ArgList 2>$null }
+        else { $out = & $Exe @ArgList 2>$null }
+        $code = $LASTEXITCODE
+    }
+    finally {
+        Pop-Location
+        $ErrorActionPreference = $old
+    }
+    return @{ Code = $code; Out = @($out | ForEach-Object { "$_" }) }
+}
+
+# Runs one test case. The body returns a list of problem strings (empty or
+# nothing means pass). An exception counts as a failure.
+function Test-Case([string]$Id, [string]$Title, [scriptblock]$Body) {
+    $problems = @()
+    try { $problems = @(& $Body | Where-Object { $null -ne $_ -and "$_" -ne '' }) }
+    catch { $problems = @("exception: $($_.Exception.Message)") }
+    if ($problems.Count -eq 0) {
+        Write-Host "PASS $Id $Title"
+        $script:passed++
+    }
+    else {
+        Write-Host "FAIL $Id $Title"
+        foreach ($p in $problems) { Write-Host "     - $p" }
+        $script:failures.Add("$Id $Title")
+    }
+}
+
+# Lines of a TOML file grouped by [section] (comments stripped). Good enough
+# for the flat manifests in this repo; not a general TOML parser.
+function Get-TomlSections([string]$Path) {
+    $sections = [ordered]@{ '' = (New-Object System.Collections.Generic.List[string]) }
+    $current = ''
+    foreach ($raw in ((Read-Text $Path) -split "`r?`n")) {
+        $l = ($raw -replace '\s+#.*$', '' -replace '^#.*$', '').Trim()
+        if ($l -eq '') { continue }
+        if ($l -match '^\[\[?\s*([^\]]+?)\s*\]\]?$') {
+            $current = $Matches[1]
+            if (-not $sections.Contains($current)) { $sections[$current] = New-Object System.Collections.Generic.List[string] }
+            continue
+        }
+        $sections[$current].Add($l)
+    }
+    return $sections
+}
+
+function Get-VersionsMd { Read-Text 'docs/versions.md' }
+
+# True if versions.md has a table row whose first two cells are Name and Version.
+function Test-VersionRow([string]$Md, [string]$Name, [string]$Version) {
+    $pattern = '(?m)^\|\s*' + [regex]::Escape($Name) + '(\s*\([^|]*\))?\s*\|\s*' + [regex]::Escape($Version) + '\s*\|'
+    return [regex]::IsMatch($Md, $pattern)
+}
+
+$cargoMeta = $null
+function Get-CargoMetadata {
+    if ($null -eq $script:cargoMeta) {
+        $r = Invoke-Native 'cargo' @('metadata', '--no-deps', '--format-version', '1', '--locked')
+        if ($r.Code -ne 0) { throw "cargo metadata failed (exit $($r.Code))" }
+        $script:cargoMeta = ($r.Out -join "`n") | ConvertFrom-Json
+    }
+    return $script:cargoMeta
+}
+
+function Get-RelPath([string]$Abs) {
+    $prefix = ($root -replace '/', '\').TrimEnd('\') + '\'
+    return ($Abs -replace '/', '\').Substring($prefix.Length).Replace('\', '/')
+}
+
+$packageJson = (Read-Text 'app/package.json') | ConvertFrom-Json
+$ciPs1 = Read-Text 'scripts/ci.ps1'
+$preCommit = Read-Text '.githooks/pre-commit'
+$prePush = Read-Text '.githooks/pre-push'
+$hookLib = Read-Text '.githooks/lib.sh'
+$workflowFiles = @(& git ls-files '.github/workflows/*.yml' '.github/workflows/*.yaml')
+
+function Get-NpmDeps([string]$Kind) {
+    $o = $packageJson.PSObject.Properties[$Kind]
+    if ($null -eq $o) { return @() }
+    return @($o.Value.PSObject.Properties | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Spec = "$($_.Value)" } })
+}
+
+# Direct Rust dependencies of every workspace member: name, version requirement, is-path.
+function Get-RustDeps {
+    $deps = @()
+    foreach ($pkg in (Get-CargoMetadata).packages) {
+        foreach ($d in $pkg.dependencies) {
+            $deps += [pscustomobject]@{ Crate = $pkg.name; Name = $d.name; Req = "$($d.req)"; Path = ($null -ne $d.PSObject.Properties['path'] -and $null -ne $d.path) }
+        }
+    }
+    return $deps
+}
+
+function Get-CargoLockVersion([string]$Name) {
+    $m = [regex]::Matches((Read-Text 'Cargo.lock'), '(?m)^name = "' + [regex]::Escape($Name) + '"\r?\nversion = "([^"]+)"')
+    return @($m | ForEach-Object { $_.Groups[1].Value })
+}
+
+function Get-PnpmLockVersion([string]$Name) {
+    $lock = Read-Text 'app/pnpm-lock.yaml'
+    $q = "'?" + [regex]::Escape($Name) + "'?"
+    $m = [regex]::Match($lock, '(?m)^\s+' + $q + ':\r?\n\s+specifier:\s*\S+\r?\n\s+version:\s*([^\s(]+)')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return $null
+}
+
+function Get-CleanVersion([string]$Spec) { ($Spec -replace '^[\^~=<>v ]+', '').Trim() }
+
+$pinnedRust = $null
+$tc = Read-Text 'rust-toolchain.toml'
+if ($tc -match '(?m)^\s*channel\s*=\s*"([^"]+)"') { $pinnedRust = $Matches[1] }
+
+# ---------------------------------------------------------------------------
+Write-Host '==> P1.0 static checks (scripts/tests/static.ps1)'
+
+Test-Case 'T-P1.0-03' 'workspace members, names, publish, targets' {
+    $meta = Get-CargoMetadata
+    $expected = @('crates/protocol', 'crates/ipc', 'crates/provider', 'crates/store', 'crates/policy', 'crates/agent', 'crates/winsys', 'crates/daemon', 'app/src-tauri')
+    $dirs = @($meta.packages | ForEach-Object { (Split-Path (Get-RelPath $_.manifest_path) -Parent).Replace('\', '/') })
+    $missing = @($expected | Where-Object { $dirs -notcontains $_ })
+    $extra = @($dirs | Where-Object { $expected -notcontains $_ })
+    if ($missing.Count) { "missing members: $($missing -join ', ')" }
+    if ($extra.Count) { "unexpected members: $($extra -join ', ')" }
+    if (@($meta.workspace_members).Count -ne 9) { "expected 9 workspace members, got $(@($meta.workspace_members).Count)" }
+    foreach ($p in $meta.packages) {
+        $dir = (Split-Path (Get-RelPath $p.manifest_path) -Parent).Replace('\', '/')
+        if ($p.name -notlike 'svapna-*') { "$($p.name): name lacks the svapna- prefix" }
+        if ($null -eq $p.publish -or @($p.publish).Count -ne 0) { "$($p.name): publish is not false" }
+        $kinds = @($p.targets | ForEach-Object { $_.kind } | ForEach-Object { $_ })
+        if ($dir -eq 'crates/daemon') { if ($kinds -notcontains 'bin') { 'svapna-daemon has no bin target' } }
+        elseif ($dir -like 'crates/*') { if ($kinds -notcontains 'lib') { "$($p.name) has no lib target" } }
+        if ($dir -eq 'app/src-tauri') {
+            $lib = @($p.targets | Where-Object { @($_.kind) -contains 'lib' -or @($_.kind) -contains 'rlib' -or @($_.kind) -contains 'cdylib' -or @($_.kind) -contains 'staticlib' })
+            $bin = @($p.targets | Where-Object { @($_.kind) -contains 'bin' })
+            if ($lib.Count -eq 0 -or $bin.Count -eq 0) { 'Tauri crate needs a lib and a bin target' }
+            else {
+                $libNames = @($lib | ForEach-Object { $_.name.Replace('-', '_') })
+                foreach ($b in $bin) { if ($libNames -contains $b.name.Replace('-', '_')) { "Tauri lib and bin targets share the name '$($b.name)' (S1, PDB clash)" } }
+            }
+        }
+    }
+}
+
+Test-Case 'T-P1.0-04' 'rust-toolchain.toml pins an exact stable version with rustfmt and clippy' {
+    if ($null -eq $pinnedRust) { 'no channel in rust-toolchain.toml' }
+    elseif ($pinnedRust -notmatch '^\d+\.\d+\.\d+$') { "channel '$pinnedRust' is not an exact X.Y.Z version" }
+    if ($tc -notmatch '(?s)components\s*=\s*\[[^\]]*"rustfmt"') { 'components lacks rustfmt' }
+    if ($tc -notmatch '(?s)components\s*=\s*\[[^\]]*"clippy"') { 'components lacks clippy' }
+    if ($pinnedRust -and -not [regex]::IsMatch((Get-VersionsMd), '(?m)^\|\s*Rust[^|]*\|\s*' + [regex]::Escape($pinnedRust) + '\s*\|')) { "docs/versions.md has no Rust row for $pinnedRust" }
+}
+
+Test-Case 'T-P1.0-57' 'rustup selects the pinned toolchain in the repo' {
+    $r = Invoke-Native 'rustup' @('show', 'active-toolchain')
+    $line = ($r.Out -join ' ')
+    if ($r.Code -ne 0) { "rustup show active-toolchain failed ($($r.Code))" }
+    elseif ($line -notmatch ('^' + [regex]::Escape($pinnedRust) + '-')) { "active toolchain is '$line', expected $pinnedRust" }
+    elseif ($line -notmatch 'rust-toolchain\.toml') { "active toolchain is not selected by rust-toolchain.toml: '$line'" }
+    $v = Invoke-Native 'rustc' @('--version')
+    if (($v.Out -join ' ') -notmatch ('^rustc ' + [regex]::Escape($pinnedRust) + '\b')) { "rustc reports '$($v.Out -join ' ')'" }
+}
+
+Test-Case 'T-P1.0-05' 'README "Building svapna" section (presence parts)' {
+    $readme = Read-Text 'README.md'
+    $m = [regex]::Match($readme, '(?ms)^##\s+Building svapna\s*$(.*?)(?=^##\s|\z)')
+    if (-not $m.Success) { 'README.md has no "## Building svapna" section'; return }
+    $s = $m.Groups[1].Value
+    foreach ($need in @('Visual Studio Build Tools', 'C++', 'Windows SDK', 'rustup', 'Node', 'pnpm', 'Git for Windows', 'cargo-deny')) {
+        if ($s.IndexOf($need) -lt 0) { "prerequisites do not mention '$need' (S8)" }
+    }
+    if ($s -notmatch '(?m)^\s*git config core\.hooksPath \.githooks\s*$') { 'missing the exact line: git config core.hooksPath .githooks' }
+    if ($s -notmatch 'scripts/ci\.ps1') { 'does not name scripts/ci.ps1' }
+    if ($s -notmatch 'scripts/gen-types\.ps1') { 'does not name the ts-rs generation command (C13)' }
+}
+
+Test-Case 'T-P1.0-06' '.gitattributes forces LF; no CRLF in tracked text files (S9, A12)' {
+    $ga = Read-Text '.gitattributes'
+    if ($ga -notmatch '(?m)^\*\s+text(=auto)?\s+eol=lf\s*$') { '.gitattributes lacks "* text=auto eol=lf"' }
+    if ($ga -notmatch '(?m)^\*\.ico\s+binary') { '.gitattributes does not mark .ico as binary' }
+    if ($ga -notmatch '(?m)^\*\.png\s+binary') { '.gitattributes does not mark .png as binary' }
+    $r = Invoke-Native 'git' @('ls-files', '--eol')
+    foreach ($line in $r.Out) {
+        if ($line -match '^i/(\S+)\s+w/(\S+)\s+attr/(.*?)\t(.+)$') {
+            $i = $Matches[1]; $w = $Matches[2]; $path = $Matches[4]
+            if ($i -eq 'crlf' -or $i -eq 'mixed') { "committed with CRLF: $path" }
+            # The working copy is checked in a fresh clone by the hook harness
+            # (T-P1.0-06); an older checkout can keep CRLF files from before
+            # .gitattributes existed, which is local state, not repo content.
+            $null = $w
+        }
+    }
+}
+
+Test-Case 'T-P1.0-16' 'hooks are plain bash scripts; no hook helper package (M8, C10)' {
+    foreach ($h in @('.githooks/pre-commit', '.githooks/pre-push')) {
+        if (-not (Test-Path -LiteralPath $h)) { "$h is missing"; continue }
+        $first = ((Read-Text $h) -split "`n")[0]
+        if ($first -notmatch '^#!\s*(/usr/bin/env\s+(ba)?sh|/bin/(ba)?sh)\s*$') { "$h shebang is '$first'" }
+    }
+    $banned = @('husky', 'lefthook', 'simple-git-hooks', 'pre-commit', 'yorkie', 'lint-staged', 'nano-staged', 'ghooks', 'git-hooks')
+    foreach ($kind in @('dependencies', 'devDependencies', 'optionalDependencies')) {
+        foreach ($d in (Get-NpmDeps $kind)) { if ($banned -contains $d.Name) { "package.json $kind has hook helper '$($d.Name)'" } }
+    }
+    $scripts = $packageJson.PSObject.Properties['scripts']
+    if ($null -ne $scripts) {
+        foreach ($s in @('prepare', 'postinstall', 'preinstall', 'install')) {
+            if ($null -ne $scripts.Value.PSObject.Properties[$s]) { "package.json has a '$s' script" }
+        }
+    }
+    if ((Read-Text 'Cargo.lock') -match 'name = "cargo-husky"') { 'Cargo.lock has cargo-husky' }
+    if ($preCommit -notmatch 'git diff --cached') { 'pre-commit does not select staged files itself (C10)' }
+}
+
+Test-Case 'T-P1.0-23' 'tsconfig strict flags are on and tsc enforces them (M5)' {
+    $ts = (Read-Text 'app/tsconfig.json') | ConvertFrom-Json
+    foreach ($f in @('strict', 'noUncheckedIndexedAccess', 'exactOptionalPropertyTypes')) {
+        $p = $ts.compilerOptions.PSObject.Properties[$f]
+        if ($null -eq $p -or $p.Value -ne $true) { "compilerOptions.$f is not true" }
+    }
+    if ($null -ne $ts.PSObject.Properties['files'] -and @($ts.files).Count -eq 0 -and $null -eq $ts.PSObject.Properties['include']) { 'tsconfig is solution-style (files: [])' }
+    if ($null -eq $ts.PSObject.Properties['include'] -or @($ts.include) -notcontains 'src') { 'tsconfig include does not contain "src"' }
+    $tsc = Join-Path $root 'app/node_modules/typescript/bin/tsc'
+    if (-not (Test-Path -LiteralPath $tsc)) { 'app/node_modules/typescript is missing (run pnpm install first)'; return }
+    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('svapna-tsc-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    try {
+        $base = (Join-Path $root 'app/tsconfig.json').Replace('\', '/')
+        [System.IO.File]::WriteAllText((Join-Path $tmp 'tsconfig.json'), "{ `"extends`": `"$base`", `"include`": [`"*.ts`"] }")
+        [System.IO.File]::WriteAllText((Join-Path $tmp 'unchecked.ts'), "const a: number[] = [];`nexport const x: number = a[0];`n")
+        [System.IO.File]::WriteAllText((Join-Path $tmp 'exactopt.ts'), "type T = { p?: string };`nexport const t: T = { p: undefined };`n")
+        [System.IO.File]::WriteAllText((Join-Path $tmp 'plain.ts'), "export const n: number = `"x`";`n")
+        [System.IO.File]::WriteAllText((Join-Path $tmp 'ok.ts'), "export const ok: number = 1;`n")
+        $r = Invoke-Native 'node' @($tsc, '-p', (Join-Path $tmp 'tsconfig.json'), '--pretty', 'false') -WorkDir $tmp
+        $text = $r.Out -join "`n"
+        if ($r.Code -eq 0) { 'tsc passed on fixtures that must fail' }
+        foreach ($f in @('unchecked.ts', 'exactopt.ts', 'plain.ts')) {
+            if ($text -notmatch ([regex]::Escape($f) + '\(\d+,\d+\): error TS')) { "tsc did not report an error in $f" }
+        }
+        if ($text -match 'ok\.ts\(') { "tsc reported an error in the clean fixture: $text" }
+    }
+    finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# ESLint fixtures. typescript-eslint's project service only sees files on
+# disk that tsconfig includes, so the fixtures are written to a temporary
+# folder under app/src, linted in one ESLint run, and always deleted again.
+$fixtures = @(
+    # id, file (relative to the fixture folder), code, expectation: the rule id
+    # that must be reported, '' for "no errors at all", '*' for "any error"
+    @('control', 'ok.ts', "export const ok = 1;`n", ''),
+    @('T-P1.0-53a jsx', 'a.tsx', "export const A = () => <div dangerouslySetInnerHTML={{ __html: `"x`" }} />;`n", 'no-restricted-syntax'),
+    @('T-P1.0-53b nested', 'a/b/c.tsx', "export const A = () => <div dangerouslySetInnerHTML={{ __html: `"x`" }} />;`n", 'no-restricted-syntax'),
+    @('T-P1.0-53c createElement', 'ce.ts', "import { createElement } from `"react`";`n`nexport const e = createElement(`"div`", {`n  dangerouslySetInnerHTML: { __html: `"x`" },`n});`n", 'no-restricted-syntax'),
+    @('T-P1.0-53c string key', 'sk.ts', "import { createElement } from `"react`";`n`nexport const e = createElement(`"div`", {`n  `"dangerouslySetInnerHTML`": { __html: `"x`" },`n});`n", 'no-restricted-syntax'),
+    @('T-P1.0-53d js', 'js.js', "export const p = { dangerouslySetInnerHTML: { __html: `"x`" } };`n", 'no-restricted-syntax'),
+    @('T-P1.0-53e test file', 't.test.tsx', "export const A = () => <div dangerouslySetInnerHTML={{ __html: `"x`" }} />;`n", 'no-restricted-syntax'),
+    @('T-P1.0-54 unnecessary-condition', 'uc.ts', "export function f(s: `"a`"): number {`n  if (s) {`n    return 1;`n  }`n  return 0;`n}`n", '@typescript-eslint/no-unnecessary-condition'),
+    @('T-P1.0-54 non-null', 'nn.ts', "export function f(x: string | undefined): string {`n  return x!;`n}`n", '@typescript-eslint/no-non-null-assertion'),
+    @('T-P1.0-09 floating promise', 'fp.ts', "export {};`nfetch(`"x`");`n", '@typescript-eslint/no-floating-promises'),
+    @('T-P1.0-68 js eslint error', 'bad.js', "export function f() {`n  return undefinedThing;`n}`n", 'no-undef'),
+    @('T-P1.0-67a no description', 'd1.ts', "export {};`n// eslint-disable-next-line @typescript-eslint/no-floating-promises`nfetch(`"x`");`n", '@eslint-community/eslint-comments/require-description'),
+    @('T-P1.0-67b named + description', 'd2.ts', "export {};`n// eslint-disable-next-line @typescript-eslint/no-floating-promises -- fixture`nfetch(`"x`");`n", ''),
+    @('T-P1.0-67c blanket next-line', 'd3.ts', "export {};`n// eslint-disable-next-line -- fixture`nfetch(`"x`");`n", '@eslint-community/eslint-comments/no-unlimited-disable'),
+    @('T-P1.0-67c blanket file', 'd4.ts', "/* eslint-disable -- fixture */`nexport {};`nfetch(`"x`");`n", '@eslint-community/eslint-comments/no-unlimited-disable'),
+    @('T-P1.0-67c blanket file, no description', 'd4b.ts', "/* eslint-disable */`nexport {};`nfetch(`"x`");`n", '@eslint-community/eslint-comments/no-unlimited-disable'),
+    @('T-P1.0-67d disable the ban', 'd5.tsx', "// eslint-disable-next-line no-restricted-syntax -- fixture`nexport const A = () => <div dangerouslySetInnerHTML={{ __html: `"x`" }} />;`n", '@eslint-community/eslint-comments/no-restricted-disable'),
+    @('T-P1.0-67d disable the ban, block', 'd5b.tsx', "/* eslint-disable no-restricted-syntax -- fixture */`nexport const A = () => <div dangerouslySetInnerHTML={{ __html: `"x`" }} />;`n", '@eslint-community/eslint-comments/no-restricted-disable'),
+    @('T-P1.0-67d inline config', 'd6.tsx', "/* eslint no-restricted-syntax: `"off`" -- fixture */`nexport const A = () => <div dangerouslySetInnerHTML={{ __html: `"x`" }} />;`n", '*')
+)
+
+$fxDirName = '__svapna_static_fixtures_' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+$fxDir = Join-Path $root "app/src/$fxDirName"
+$fxResults = @{}
+$fxError = $null
+$eslintBin = Join-Path $root 'app/node_modules/eslint/bin/eslint.js'
+if (-not (Test-Path -LiteralPath $eslintBin)) { $fxError = 'app/node_modules/eslint is missing (run pnpm install first)' }
+else {
+    try {
+        foreach ($fx in $fixtures) {
+            $path = Join-Path $fxDir $fx[1]
+            New-Item -ItemType Directory -Force -Path (Split-Path $path -Parent) | Out-Null
+            [System.IO.File]::WriteAllText($path, $fx[2])
+        }
+        $r = Invoke-Native 'node' @($eslintBin, '--format', 'json', '--no-warn-ignored', "src/$fxDirName") -WorkDir (Join-Path $root 'app')
+        $json = ($r.Out -join "`n").Trim()
+        if ($json -eq '') { $fxError = "ESLint printed nothing (exit $($r.Code))" }
+        else {
+            $base = (Resolve-Path -LiteralPath $fxDir).Path.TrimEnd('\')
+            # PS 5.1 emits a JSON array as one object; assign it, then enumerate.
+            $parsed = $json | ConvertFrom-Json
+            foreach ($res in $parsed) {
+                $rel = $res.filePath.Substring($base.Length + 1).Replace('\', '/')
+                $fxResults[$rel] = @($res.messages)
+            }
+        }
+    }
+    catch { $fxError = $_.Exception.Message }
+    finally { if (Test-Path -LiteralPath $fxDir) { Remove-Item -LiteralPath $fxDir -Recurse -Force } }
+}
+
+foreach ($fx in $fixtures) {
+    $fxId = $fx[0]; $fxFile = $fx[1]; $fxWant = $fx[3]
+    Test-Case "ESLint $fxId" "($fxFile)" {
+        if ($fxError) { $fxError; return }
+        if (-not $fxResults.ContainsKey($fxFile)) { 'ESLint did not report on this file'; return }
+        $msgs = @($fxResults[$fxFile])
+        $fatal = @($msgs | Where-Object { $null -ne $_.PSObject.Properties['fatal'] -and $_.fatal })
+        if ($fatal.Count) { "parse error: $($fatal[0].message)"; return }
+        $rules = @($msgs | Where-Object { $_.severity -eq 2 } | ForEach-Object { if ($null -eq $_.ruleId) { '(no rule)' } else { $_.ruleId } })
+        if ($fxWant -eq '') { if ($rules.Count -gt 0) { "expected no errors, got: $($rules -join ', ')" } }
+        elseif ($fxWant -eq '*') { if ($rules.Count -eq 0) { 'expected an error, got none' } }
+        elseif ($rules -notcontains $fxWant) { "expected $fxWant, got: $(if ($rules.Count) { $rules -join ', ' } else { 'no errors' })" }
+    }
+}
+
+Test-Case 'T-P1.0-28' 'workflow: triggers, named Windows image, PS 5.1 ci.ps1, SHA pins (M9, N4, C3, C8)' {
+    if ($workflowFiles.Count -eq 0) { 'no workflow files' }
+    foreach ($wf in $workflowFiles) {
+        $y = Read-Text $wf
+        if ($y -notmatch '(?m)^\s{2}pull_request:') { "${wf}: no pull_request trigger" }
+        if ($y -notmatch '(?ms)^\s{2}push:\s*\r?\n\s+branches:\s*\[\s*main\s*\]') { "${wf}: no push trigger on main" }
+        if ($y -match '(?m)^\s+(paths|paths-ignore|branches-ignore):') { "${wf}: has a paths/branches filter (C3)" }
+        if ($y -match '(?ms)^\s{2}pull_request:\s*\r?\n\s{4}branches:') { "${wf}: pull_request trigger is limited to some branches" }
+        $runsOn = @([regex]::Matches($y, '(?m)^\s+runs-on:\s*(.+?)\s*$') | ForEach-Object { $_.Groups[1].Value })
+        if ($runsOn.Count -eq 0) { "${wf}: no runs-on" }
+        foreach ($ro in $runsOn) {
+            if ($ro -notmatch '^windows-[\w.-]+$') { "${wf}: runs-on '$ro' is not a named Windows image" }
+            if ($ro -eq 'windows-latest') { "${wf}: runs-on windows-latest is not pinned (M9)" }
+        }
+        if ($y -match '(?i)ubuntu|macos') { "${wf}: mentions ubuntu/macos (N4)" }
+        if ($y -match '(?m)^\s+matrix:') { "${wf}: uses a matrix" }
+        if ($y -match '(?m)^\s+uses:\s*\./') { "${wf}: uses a local reusable workflow or action" }
+        foreach ($u in [regex]::Matches($y, '(?m)^\s*-?\s*uses:\s*(\S+)(.*)$')) {
+            $ref = $u.Groups[1].Value
+            if ($ref -notmatch '@[0-9a-f]{40}$') { "${wf}: '$ref' is not pinned to a full commit SHA (C8)" }
+            if ($u.Groups[2].Value -notmatch '#\s*v?\d') { "${wf}: '$ref' has no tag comment (C8)" }
+        }
+        if ($y -match 'continue-on-error') { "${wf}: continue-on-error (N2)" }
+        if ($y -match '(?m)^\s+if:') { "${wf}: has an if: condition (N2)" }
+        if ($y -notmatch '(?m)^\s+run:\s*powershell(\.exe)?\s+-NoProfile\s+-ExecutionPolicy\s+Bypass\s+-File\s+scripts[\\/]ci\.ps1\s*$') { "${wf}: does not run 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci.ps1' (M9)" }
+        if ($y -match '(?m)^\s+shell:\s*pwsh') { "${wf}: uses pwsh, not Windows PowerShell 5.1" }
+        $deny = [regex]::Match($y, 'cargo install cargo-deny --version (\S+) --locked')
+        if (-not $deny.Success) { "${wf}: cargo-deny is not installed at a pinned version with --locked (M9)" }
+        elseif (-not (Test-VersionRow (Get-VersionsMd) 'cargo-deny' $deny.Groups[1].Value)) { "${wf}: cargo-deny $($deny.Groups[1].Value) is not the version in docs/versions.md" }
+    }
+}
+
+Test-Case 'T-P1.0-40' 'deny.toml: exact licence list, private ignore, Windows targets, advisories (M11, C9)' {
+    $d = Read-Text 'deny.toml'
+    $nc = [regex]::Replace($d, '(?m)#.*$', '')
+    $allowM = [regex]::Match($nc, '(?s)\[licenses\][^\[]*?\ballow\s*=\s*\[(.*?)\]')
+    $want = @('MIT', 'Apache-2.0', 'Apache-2.0 WITH LLVM-exception', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'Zlib', '0BSD', 'BSL-1.0', 'CC0-1.0', 'Unicode-3.0', 'Unicode-DFS-2016', 'MPL-2.0', 'CDLA-Permissive-2.0')
+    if (-not $allowM.Success) { 'no [licenses] allow list' }
+    else {
+        $have = @([regex]::Matches($allowM.Groups[1].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+        $miss = @($want | Where-Object { $have -cnotcontains $_ }); $extra = @($have | Where-Object { $want -cnotcontains $_ })
+        if ($miss.Count) { "allow list is missing: $($miss -join ', ')" }
+        if ($extra.Count) { "allow list has extra licences: $($extra -join ', ')" }
+        if ($have.Count -ne $want.Count) { "allow list has $($have.Count) entries, expected $($want.Count)" }
+    }
+    if ($nc -notmatch '(?s)\[licenses\.private\][^\[]*?\bignore\s*=\s*true') { '[licenses.private] ignore = true is missing (M11)' }
+    $t = [regex]::Match($nc, '(?s)\[graph\][^\[]*?\btargets\s*=\s*\[(.*?)\]')
+    if (-not $t.Success) { '[graph] targets is missing (M11)' }
+    else {
+        $tg = @([regex]::Matches($t.Groups[1].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+        if (($tg -join ',') -ne 'aarch64-pc-windows-msvc,x86_64-pc-windows-msvc') { "[graph] targets is '$($tg -join ', ')'" }
+    }
+    $adv = [regex]::Match($nc, '(?s)\[advisories\](.*?)(?=^\[|\z)', 'Multiline')
+    if (-not $adv.Success) { 'no [advisories] section' }
+    else {
+        $a = $adv.Groups[1].Value
+        if ($a -notmatch '(?m)^\s*unmaintained\s*=\s*"workspace"') { 'advisories.unmaintained is not "workspace" (C9)' }
+        if ($a -notmatch '(?m)^\s*yanked\s*=\s*"deny"') { 'advisories.yanked is not "deny" (C9)' }
+        if ($a -match '(?m)^\s*unsound\s*=\s*"(none)"') { 'advisories.unsound is "none" (C9)' }
+        if ($a -match '(?m)^\s*(vulnerability|notice)\s*=') { 'advisories sets a removed/lowering vulnerability or notice level' }
+        $ig = [regex]::Match($d, '(?s)\[advisories\].*?\bignore\s*=\s*\[(.*?)\]')
+        if ($ig.Success) {
+            foreach ($line in ($ig.Groups[1].Value -split "`n")) {
+                $l = $line.Trim()
+                if ($l -match '^"?\{?.*RUSTSEC' -and $l -notmatch '#|reason\s*=') { "advisory ignore entry without a reason: $l (C9)" }
+            }
+        }
+    }
+    if ($nc -match '(?m)^\s*exceptions\s*=\s*\[\s*\S') { 'deny.toml has licence exceptions: these go to the build agent (C9)' }
+    if ($nc -match '(?m)^\s*\[\[?licenses\.clarify') { 'deny.toml has licence clarify entries: these go to the build agent (C9)' }
+}
+
+Test-Case 'T-P1.0-44' 'docs/versions.md lists every pin with source and 2026 date (A7, C8, C23)' {
+    $md = Get-VersionsMd
+    foreach ($kind in @('dependencies', 'devDependencies')) {
+        foreach ($d in (Get-NpmDeps $kind)) {
+            $locked = Get-PnpmLockVersion $d.Name
+            $ver = if ($locked) { $locked } else { Get-CleanVersion $d.Spec }
+            if (-not (Test-VersionRow $md $d.Name $ver)) { "npm $($d.Name) $ver (locked) has no matching row" }
+            if ($locked -and (Get-CleanVersion $d.Spec) -ne $locked -and $d.Spec -match '^[\^~]') {
+                # caret ranges are allowed (C8); the lockfile version is the pin
+            }
+        }
+    }
+    foreach ($d in (Get-RustDeps | Where-Object { -not $_.Path })) {
+        $locked = @(Get-CargoLockVersion $d.Name)
+        $ver = if ($locked.Count -eq 1) { $locked[0] } else { Get-CleanVersion $d.Req }
+        if (-not (Test-VersionRow $md $d.Name $ver)) { "crate $($d.Name) $ver ($($d.Crate)) has no matching row" }
+    }
+    $pm = "$($packageJson.packageManager)"
+    if ($pm -notmatch '^pnpm@(\d+\.\d+\.\d+)') { "packageManager '$pm' does not pin pnpm" }
+    elseif (-not (Test-VersionRow $md 'pnpm' $Matches[1])) { "pnpm $($Matches[1]) has no row" }
+    $eng = $packageJson.PSObject.Properties['engines']
+    if ($null -eq $eng -or $null -eq $eng.Value.PSObject.Properties['node']) { 'package.json has no engines.node' }
+    elseif ("$($eng.Value.node)" -ne '>=24.11.1') { "engines.node is '$($eng.Value.node)', expected '>=24.11.1' (C23)" }
+    foreach ($wf in $workflowFiles) {
+        $y = Read-Text $wf
+        foreach ($u in [regex]::Matches($y, '(?m)uses:\s*([^@\s]+)@([0-9a-f]{40})\s*#\s*(\S+)')) {
+            $name = $u.Groups[1].Value; $sha = $u.Groups[2].Value; $tag = $u.Groups[3].Value
+            $pattern = '(?m)^\|\s*' + [regex]::Escape($name) + '\s*\|\s*' + [regex]::Escape($tag) + '\s*\|\s*' + $sha + '\s*\|'
+            if (-not [regex]::IsMatch($md, $pattern)) { "action $name $tag $sha has no matching row" }
+        }
+        $nv = [regex]::Match($y, 'node-version:\s*([\d.]+)')
+        if ($nv.Success) {
+            if (-not [regex]::IsMatch($md, '(?m)^\|\s*Node(\.js)?\s*\|\s*' + [regex]::Escape($nv.Groups[1].Value) + '\s*\|')) { "Node $($nv.Groups[1].Value) (workflow) has no row" }
+        }
+        else { "${wf}: no node-version" }
+        $img = [regex]::Match($y, 'runs-on:\s*(\S+)')
+        if ($img.Success -and $md.IndexOf($img.Groups[1].Value) -lt 0) { "runner image $($img.Groups[1].Value) is not in versions.md" }
+    }
+    if ($md -notmatch '(?i)gap[^|]*24\.11\.1|24\.11\.1[^|]*gap') { 'versions.md does not record the Node gap (C23)' }
+    # Every table row in the pin sections has a 2026 date.
+    $section = ''
+    foreach ($line in ($md -split "`r?`n")) {
+        if ($line -match '^##\s+(.+)$') { $section = $Matches[1]; continue }
+        if ($section -match 'Tracked') { continue }
+        if ($line -match '^\|' -and $line -notmatch '^\|\s*-' -and $line -notmatch '^\|\s*(What|Crate|Package|Action|Item)\s*\|') {
+            if ($line -notmatch '\|\s*2026-\d{2}-\d{2}\s*\|') { "row without a 2026-MM-DD date: $line" }
+            if ($section -match 'Toolchains|Rust crates' -and $line -notmatch 'https?://|`rustup|`cargo') { "row without a source: $line" }
+        }
+    }
+    foreach ($sec in @('npm packages', 'CI actions')) {
+        $m = [regex]::Match($md, '(?ms)^##\s+' + [regex]::Escape($sec) + '.*?(?=^##\s|\z)')
+        if (-not $m.Success) { "no '$sec' section" } elseif ($m.Value -notmatch 'Source') { "'$sec' section names no source" }
+    }
+    $msedge = [regex]::Match($md, '(?m)^\|\s*msedgedriver[^\n]*$')
+    if ($msedge.Success -and $msedge.Value -notmatch 'matches installed WebView2') { 'msedgedriver row does not say "matches installed WebView2" (C20)' }
+}
+
+Test-Case 'T-P1.0-46' 'no version overrides (M12a)' {
+    foreach ($k in @('resolutions', 'overrides')) { if ($null -ne $packageJson.PSObject.Properties[$k]) { "package.json has '$k'" } }
+    $pn = $packageJson.PSObject.Properties['pnpm']
+    if ($null -ne $pn) {
+        foreach ($k in @('overrides', 'peerDependencyRules', 'packageExtensions')) { if ($null -ne $pn.Value.PSObject.Properties[$k]) { "package.json pnpm.$k" } }
+    }
+    if (Test-Path -LiteralPath 'app/pnpm-workspace.yaml') {
+        $ws = Read-Text 'app/pnpm-workspace.yaml'
+        if ($ws -match '(?m)^(overrides|peerDependencyRules|packageExtensions|strictPeerDependencies:\s*false)') { 'pnpm-workspace.yaml overrides versions or peer rules' }
+    }
+    foreach ($m in @('Cargo.toml') + @((Get-CargoMetadata).packages | ForEach-Object { Get-RelPath $_.manifest_path })) {
+        if ((Read-Text $m) -match '(?m)^\s*\[(patch|replace)\b') { "${m}: has [patch] or [replace]" }
+    }
+}
+
+Test-Case 'T-P1.0-47' 'Tauri crate and CLI on the same 2.x major.minor' {
+    $t = @(Get-CargoLockVersion 'tauri')
+    $cli = Get-PnpmLockVersion '@tauri-apps/cli'
+    if ($t.Count -ne 1) { "Cargo.lock has $($t.Count) tauri versions" }
+    elseif ($t[0] -notmatch '^2\.') { "tauri $($t[0]) is not 2.x" }
+    if (-not $cli) { '@tauri-apps/cli not in pnpm-lock.yaml' }
+    elseif ($cli -notmatch '^2\.') { "@tauri-apps/cli $cli is not 2.x" }
+    if ($t.Count -eq 1 -and $cli) {
+        $a = ($t[0] -split '\.')[0..1] -join '.'; $b = ($cli -split '\.')[0..1] -join '.'
+        if ($a -ne $b) { "tauri $($t[0]) and @tauri-apps/cli $cli differ in major.minor" }
+    }
+    $api = Get-PnpmLockVersion '@tauri-apps/api'
+    if ($api -and $t.Count -eq 1 -and (($api -split '\.')[0..1] -join '.') -ne (($t[0] -split '\.')[0..1] -join '.')) { "@tauri-apps/api $api differs from tauri $($t[0])" }
+}
+
+Test-Case 'T-P1.0-48' 'lockfiles committed; hooks and ci.ps1 use --locked / --frozen-lockfile (C8)' {
+    $tracked = @(& git ls-files 'Cargo.lock' 'app/pnpm-lock.yaml')
+    if ($tracked -notcontains 'Cargo.lock') { 'Cargo.lock is not tracked' }
+    if ($tracked -notcontains 'app/pnpm-lock.yaml') { 'app/pnpm-lock.yaml is not tracked' }
+    foreach ($pair in @(@('scripts/ci.ps1', $ciPs1), @('.githooks/pre-push', $prePush))) {
+        foreach ($line in ($pair[1] -split "`n")) {
+            if ($line -match '^\s*#') { continue }
+            if ($line -cmatch '\bcargo\s+(clippy|test|build|deny)\b' -and $line -match "[&{]|^\s*run\s" -and $line -notmatch '--locked' -and $line -notmatch '--version') { "$($pair[0]): cargo call without --locked: $($line.Trim())" }
+            if ($line -cmatch 'pnpm\s[^\r\n]*\binstall\b' -and $line -notmatch '--frozen-lockfile' -and $line -notmatch '^\s*#|Write-Host|fail ') { "$($pair[0]): pnpm install without --frozen-lockfile: $($line.Trim())" }
+        }
+    }
+    if ($ciPs1 -notmatch 'install --frozen-lockfile') { 'ci.ps1 does not run pnpm install --frozen-lockfile' }
+}
+
+Test-Case 'T-P1.0-51' 'production and dev CSP (M13, C7)' {
+    $conf = (Read-Text 'app/src-tauri/tauri.conf.json') | ConvertFrom-Json
+    $sec = $conf.app.security
+    function ConvertTo-Csp($v) {
+        $h = @{}
+        if ($null -eq $v) { return $null }
+        if ($v -is [string]) {
+            foreach ($part in ($v -split ';')) { $p = $part.Trim(); if ($p) { $t = @($p -split '\s+'); $h[$t[0]] = @($t | Select-Object -Skip 1) } }
+        }
+        else { foreach ($pr in $v.PSObject.Properties) { $h[$pr.Name] = @("$($pr.Value)" -split '\s+' | Where-Object { $_ }) } }
+        return $h
+    }
+    $csp = ConvertTo-Csp $sec.csp
+    if ($null -eq $csp) { 'app.security.csp is not set'; return }
+    $need = @{ 'default-src' = "'self'"; 'script-src' = "'self'"; 'object-src' = "'none'"; 'base-uri' = "'none'"; 'frame-ancestors' = "'none'"; 'form-action' = "'none'" }
+    foreach ($k in $need.Keys) {
+        if (-not $csp.ContainsKey($k)) { "production CSP lacks $k" }
+        elseif (($csp[$k] -join ' ') -ne $need[$k]) { "production CSP $k is '$($csp[$k] -join ' ')', expected $($need[$k])" }
+    }
+    $ipc = @('ipc:', 'http://ipc.localhost', 'http://tauri.localhost')
+    if (-not $csp.ContainsKey('connect-src')) { 'production CSP lacks connect-src' }
+    else { foreach ($s in $csp['connect-src']) { if ($ipc -notcontains $s) { "production connect-src allows '$s'" } } }
+    $bad = @("'unsafe-inline'", "'unsafe-eval'", "'unsafe-hashes'", "'wasm-unsafe-eval'", '*', 'http:', 'https:', 'data:', 'blob:')
+    foreach ($k in @('script-src', 'default-src')) { if ($csp.ContainsKey($k)) { foreach ($s in $csp[$k]) { if ($bad -contains $s) { "production $k contains $s" } } } }
+    if ($null -ne $sec.PSObject.Properties['dangerousDisableAssetCspModification'] -and $sec.dangerousDisableAssetCspModification -ne $false) { 'dangerousDisableAssetCspModification is set' }
+    if ($null -ne $sec.PSObject.Properties['devCsp'] -and $null -ne $sec.devCsp) {
+        $dev = ConvertTo-Csp $sec.devCsp
+        $keys = @($csp.Keys) + @($dev.Keys) | Sort-Object -Unique
+        foreach ($k in $keys) {
+            if ($k -in @('script-src', 'style-src')) {
+                if ($dev.ContainsKey($k) -and $dev[$k] -contains '*') { "devCsp $k contains *" }
+                continue
+            }
+            $p = if ($csp.ContainsKey($k)) { ($csp[$k] | Sort-Object) -join ' ' } else { '<absent>' }
+            $dv = if ($dev.ContainsKey($k)) { @($dev[$k]) } else { @() }
+            if ($k -eq 'connect-src') { $dv = @($dv | Where-Object { $_ -ne 'ws://localhost:1420' }) }
+            $d = if ($dev.ContainsKey($k)) { ($dv | Sort-Object) -join ' ' } else { '<absent>' }
+            if ($p -ne $d) { "devCsp $k ('$d') differs from production ('$p') beyond what C7 allows" }
+        }
+    }
+}
+
+Test-Case 'T-P1.0-52' 'no capabilities, no plugins (M13, C7)' {
+    $conf = (Read-Text 'app/src-tauri/tauri.conf.json') | ConvertFrom-Json
+    $caps = $conf.app.security.PSObject.Properties['capabilities']
+    if ($null -ne $caps -and @($caps.Value).Count -gt 0) { "app.security.capabilities is not empty: $(@($caps.Value) | ConvertTo-Json -Compress -Depth 5)" }
+    $capFiles = @(& git ls-files 'app/src-tauri/capabilities') + @(Get-ChildItem -LiteralPath 'app/src-tauri' -Recurse -File -Include '*.json', '*.toml' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '\\capabilities\\' } | ForEach-Object { $_.FullName })
+    foreach ($f in ($capFiles | Sort-Object -Unique)) { "capability file present: $f" }
+    foreach ($d in (Get-RustDeps)) { if ($d.Name -like 'tauri-plugin-*') { "Rust plugin dependency: $($d.Name)" } }
+    if ((Read-Text 'Cargo.lock') -match 'name = "(tauri-plugin-[^"]+)"') { "Cargo.lock has a plugin: $($Matches[1])" }
+    foreach ($kind in @('dependencies', 'devDependencies')) { foreach ($d in (Get-NpmDeps $kind)) { if ($d.Name -like '@tauri-apps/plugin-*') { "npm plugin dependency: $($d.Name)" } } }
+}
+
+Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C3)' {
+    foreach ($pair in @(@('.githooks/pre-commit', $preCommit), @('.githooks/pre-push', $prePush), @('.githooks/lib.sh', $hookLib))) {
+        $name = $pair[0]
+        $lines = $pair[1] -split "`n"
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            $l = $lines[$i]
+            if ($l -match '^\s*#') { continue }
+            foreach ($v in [regex]::Matches($l, '\$\{?([A-Z][A-Z0-9_]*)')) {
+                if ($v.Groups[1].Value -notin @('TS_RS_EXPORT_DIR')) { "${name}:$($i+1): reads environment variable $($v.Groups[1].Value)" }
+            }
+            if ($l -match 'set\s+\+e') { "${name}:$($i+1): set +e" }
+            if ($l -match '\|\|\s*true' -and $l -notmatch '^\s*grep\s') { "${name}:$($i+1): '|| true' outside a grep filter" }
+            if ($l -match '\bgit\s+config\b') { "${name}:$($i+1): reads git config" }
+        }
+    }
+    if ($prePush -match '(?m)^\s*exit\s+0') { 'pre-push has an early exit 0' }
+    $exit0 = [regex]::Matches($preCommit, '(?m)^\s*exit\s+0')
+    if ($exit0.Count -gt 1) { 'pre-commit has more than one exit 0' }
+    elseif ($exit0.Count -eq 1 -and $preCommit.IndexOf('cargo fmt') -gt $exit0[0].Index) { 'pre-commit exits before cargo fmt' }
+    if ($ciPs1 -notmatch '(?ms)^param\(\s*\)') { 'ci.ps1 takes parameters (possible switches)' }
+    foreach ($v in [regex]::Matches($ciPs1, '\$env:([A-Za-z_]+)(\s*=)?')) {
+        if (-not $v.Groups[2].Success) { "ci.ps1 reads environment variable $($v.Groups[1].Value)" }
+    }
+    if ($ciPs1 -match "SilentlyContinue" -and ([regex]::Matches($ciPs1, 'SilentlyContinue').Count -ne @([regex]::Matches($ciPs1, 'Get-Command \$Tool -ErrorAction SilentlyContinue')).Count)) { 'ci.ps1 uses SilentlyContinue outside the tool check' }
+}
+
+Test-Case 'T-P1.0-64' 'no dependency beyond the scaffold (N3)' {
+    $rustAllowed = @('tauri', 'tauri-build')
+    foreach ($d in (Get-RustDeps)) {
+        if ($rustAllowed -notcontains $d.Name) { "Rust dependency $($d.Name) in $($d.Crate) is not on the scaffold allowlist" }
+        elseif ($d.Crate -ne 'svapna-app') { "Rust dependency $($d.Name) in $($d.Crate): only the Tauri crate has dependencies in P1.0" }
+    }
+    $prodAllowed = @('react', 'react-dom', '@tauri-apps/api')
+    $devAllowed = @('@tauri-apps/cli', 'vite', '@vitejs/plugin-react', 'typescript', 'eslint', '@eslint/js', 'typescript-eslint', '@eslint-community/eslint-plugin-eslint-comments', 'prettier', 'vitest', '@types/react', '@types/react-dom')
+    foreach ($d in (Get-NpmDeps 'dependencies')) { if ($prodAllowed -notcontains $d.Name) { "npm dependency $($d.Name) is not on the scaffold allowlist" } }
+    foreach ($d in (Get-NpmDeps 'devDependencies')) { if ($devAllowed -notcontains $d.Name) { "npm devDependency $($d.Name) is not on the allowlist" } }
+    foreach ($k in @('optionalDependencies', 'peerDependencies')) { foreach ($d in (Get-NpmDeps $k)) { "npm $k $($d.Name)" } }
+}
+
+Test-Case 'T-P1.0-72 (static)' 'workspace lints and member lint config on the clean tree (M2, M3, C1)' {
+    $rootToml = Get-TomlSections 'Cargo.toml'
+    $rust = if ($rootToml.Contains('workspace.lints.rust')) { $rootToml['workspace.lints.rust'] -join "`n" } else { '' }
+    $clippy = if ($rootToml.Contains('workspace.lints.clippy')) { $rootToml['workspace.lints.clippy'] -join "`n" } else { '' }
+    if ($rust -notmatch '(?m)^unsafe_code\s*=\s*["'']deny["'']') { 'workspace.lints.rust unsafe_code is not "deny" (M2)' }
+    if ($clippy -notmatch '(?m)^pedantic\s*=\s*\{[^}]*level\s*=\s*["''](deny|forbid)["''][^}]*priority\s*=\s*-1') { 'workspace.lints.clippy pedantic is not { level = "deny", priority = -1 } (M3)' }
+    foreach ($l in @('allow_attributes', 'allow_attributes_without_reason')) {
+        if ($clippy -notmatch ('(?m)^' + $l + '\s*=\s*["''](deny|forbid)["'']')) { "workspace.lints.clippy $l is not denied (C1)" }
+    }
+    foreach ($k in @($rootToml.Keys | Where-Object { $_ -like 'workspace.lints*' })) {
+        foreach ($l in $rootToml[$k]) { if ($l -match '["''](allow|warn|expect|force-warn)["'']') { "[$k] lowers a lint: $l" } }
+    }
+    foreach ($p in (Get-CargoMetadata).packages) {
+        $rel = Get-RelPath $p.manifest_path
+        $s = Get-TomlSections $rel
+        if (-not $s.Contains('lints')) { "${rel}: no [lints] table" }
+        elseif (($s['lints'] -join '|') -notmatch '^workspace\s*=\s*true$') { "${rel}: [lints] holds '$($s['lints'] -join '; ')'" }
+        foreach ($k in @($s.Keys | Where-Object { $_ -like 'lints.*' })) { "${rel}: own [$k] table" }
+    }
+    $cfg = @(& git ls-files --cached --others --exclude-standard | Where-Object { $_ -match '(^|/)\.cargo/config(\.toml)?$' })
+    foreach ($c in $cfg) { "cargo config file present: $c (check it lowers no lints)" }
+    $ws = Read-Text 'crates/winsys/src/lib.rs'
+    if ($ws -notmatch 'unsafe_code') { 'crates/winsys does not allow unsafe_code' }
+    if ($ciPs1 -notmatch 'check-lint-policy\.ps1') { 'ci.ps1 does not run the lint policy check' }
+    if ($prePush -notmatch 'check-lint-policy\.ps1') { 'pre-push does not run the lint policy check' }
+}
+
+Test-Case 'T-P1.0-73/74 (static)' 'ci.ps1 order and clean-tree step; hooks frontend first; C13 export dir (M9a, M9b, C13)' {
+    $vite = $ciPs1.IndexOf("Invoke-Step 'vite build'")
+    $firstCargo = ([regex]::Match($ciPs1, "Invoke-Step '[^']*' \{ & cargo")).Index
+    if ($vite -lt 0) { 'ci.ps1 has no vite build step' }
+    elseif ($firstCargo -gt 0 -and $vite -gt $firstCargo) { 'ci.ps1 runs a cargo step before vite build (M9b)' }
+    if ($ciPs1.IndexOf('check-lint-policy.ps1') -lt 0) { 'no lint policy step' }
+    $pv = $prePush.IndexOf('vite build'); $pc = $prePush.IndexOf('cargo clippy')
+    if ($pv -lt 0 -or $pc -lt 0 -or $pv -gt $pc) { 'pre-push does not build the frontend before cargo clippy (M9b)' }
+    $st = $ciPs1.LastIndexOf('git status --porcelain')
+    if ($st -lt 0) { 'ci.ps1 has no git status --porcelain check (M9a)' }
+    elseif ($st -lt $ciPs1.IndexOf('tauri build --no-bundle')) { 'the clean-tree check is not the last step (M9a)' }
+    foreach ($pair in @(@('ci.ps1', $ciPs1), @('pre-push', $prePush))) {
+        if ($pair[1] -notmatch 'TS_RS_EXPORT_DIR[^\r\n]*target') { "$($pair[0]) does not point TS_RS_EXPORT_DIR into target/ (C13)" }
+    }
+    if ($ciPs1 -notmatch 'tauri build --no-bundle') { 'ci.ps1 does not run tauri build --no-bundle (C6)' }
+}
+
+Test-Case 'T-P1.0-75/76 (static)' 'ci.ps1 runs pnpm audit (high) and the production licence check (C22)' {
+    if ($ciPs1 -notmatch 'pnpm[^\r\n]*\baudit\b[^\r\n]*--audit-level\s+high') { 'ci.ps1 does not run pnpm audit --audit-level high' }
+    if ($ciPs1 -match 'pnpm[^\r\n]*\baudit\b[^\r\n]*(--prod|-P\b|--production)') { 'pnpm audit is limited to production dependencies (C22 says all)' }
+    if ($ciPs1 -notmatch 'licenses list --json --prod') { 'ci.ps1 does not run pnpm licenses list --json --prod' }
+}
+
+Test-Case 'T-P1.0-77' 'Vitest --passWithNoTests only while no frontend test exists (C19)' {
+    $tests = @(& git ls-files --cached --others --exclude-standard 'app' | Where-Object { $_ -match '\.(test|spec)\.(ts|tsx|js)$' -and $_ -notmatch 'node_modules' })
+    foreach ($pair in @(@('ci.ps1', $ciPs1), @('pre-push', $prePush), @('package.json test script', "$($packageJson.scripts.test)"))) {
+        $has = $pair[1] -match 'vitest[^\r\n]*--passWithNoTests'
+        if ($tests.Count -eq 0 -and -not $has -and $pair[1] -match 'vitest') { "$($pair[0]) runs Vitest without --passWithNoTests while there are no tests" }
+        if ($tests.Count -gt 0 -and $has) { "$($pair[0]) still passes --passWithNoTests although $($tests.Count) frontend test file(s) exist (C19)" }
+    }
+}
+
+Write-Host ''
+if ($script:failures.Count -gt 0) {
+    Write-Host "static.ps1: $($script:failures.Count) failed, $($script:passed) passed:"
+    $script:failures | ForEach-Object { Write-Host "  $_" }
+    exit 1
+}
+Write-Host "static.ps1: all $($script:passed) checks passed."
+exit 0

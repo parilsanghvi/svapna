@@ -1,0 +1,6 @@
+dist/
+node_modules/
+src/generated/
+src-tauri/gen/
+src-tauri/target/
+pnpm-lock.yaml

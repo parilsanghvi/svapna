@@ -1,0 +1,322 @@
+<#
+.SYNOPSIS
+    On-demand CI-script harness for P1.0 (C14, C17): runs scripts/ci.ps1 on
+    scratch clones of the committed branch against seeded failures (A5, A10,
+    A13, A17, M9a, M9b, M10, M11, C8, C12, C13, C22, N2), plus self-tests that
+    show scripts/tests/static.ps1 catches what it claims to.
+
+      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/ci-harness.ps1 -WorkRoot <folder outside the repo>
+
+.DESCRIPTION
+    Seeds are committed in the clone with --no-verify, so ci.ps1 sees a clean
+    tree. A seeded run passes when ci.ps1 exits non-zero and the last step it
+    started is the expected one (ci.ps1 stops at the first failure). Some
+    cases need network access (pnpm audit, crates.io, the RustSec database);
+    -Offline skips them. Nothing is pushed; no PR is opened.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$WorkRoot,
+    [string[]]$Only = @(),
+    [switch]$Offline
+)
+
+. (Join-Path $PSScriptRoot 'harness-common.ps1')
+
+if (-not (Test-Path -LiteralPath $WorkRoot)) { New-Item -ItemType Directory -Force -Path $WorkRoot | Out-Null }
+$WorkRoot = (Resolve-Path -LiteralPath $WorkRoot).Path
+if ($WorkRoot.StartsWith($repoRoot, [System.StringComparison]::OrdinalIgnoreCase)) { throw 'WorkRoot must be outside the repo.' }
+
+# -Only may arrive as one comma-separated string when run with -File.
+$Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+function Select-Case([string]$Id) { $Only.Count -eq 0 -or $Only -contains $Id }
+
+$ciArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/ci.ps1')
+
+function Invoke-Ci([string]$Dir, [hashtable]$Env = @{}) {
+    Invoke-Cmd powershell.exe $ciArgs -WorkDir $Dir -Env $Env
+}
+function Get-Steps([string]$Text) {
+    @([regex]::Matches($Text, '(?m)^==> (.+?)\s*$') | ForEach-Object { $_.Groups[1].Value })
+}
+# ci.ps1 must fail, and the last step it started must match $Step.
+function Assert-CiFails($r, [string]$Step, [string[]]$MustContain = @()) {
+    $steps = @(Get-Steps $r.Text)
+    $last = if ($steps.Count) { $steps[-1] } else { '<none>' }
+    if ($r.Code -eq 0) { "ci.ps1 passed; expected a failure at '$Step'" ; return }
+    if ($last -notmatch $Step) { "ci.ps1 failed at '$last', expected '$Step'; tail:`n      | $(Get-Tail $r.Text 15)" }
+    foreach ($m in $MustContain) { if ($r.Text -notmatch $m) { "output lacks /$m/; tail:`n      | $(Get-Tail $r.Text 15)" } }
+}
+function Save-NoVerify([string]$Dir, [string]$Msg = 'seed') {
+    $null = Invoke-Git $Dir @('add', '-A')
+    $r = Invoke-Git $Dir @('commit', '--no-verify', '-q', '-m', $Msg)
+    if ($r.Code -ne 0) { throw "seed commit failed: $($r.Text)" }
+}
+# Refreshes Cargo.lock after a manifest seed (network unless offline works).
+function Update-Lock([string]$Dir) {
+    $r = Invoke-Cmd cargo @('metadata', '--format-version', '1') -WorkDir $Dir
+    if ($r.Code -ne 0) { throw "cargo metadata (lock update) failed: $(Get-Tail $r.Text 8)" }
+}
+function Add-RustDep([string]$Dir, [string]$Line) {
+    $p = Join-Path $Dir 'crates/store/Cargo.toml'
+    $t = [System.IO.File]::ReadAllText($p)
+    if ($t -notmatch '(?m)^\[dependencies\]') { $t = $t.TrimEnd("`n") + "`n`n[dependencies]`n" }
+    $t = $t -replace '(?m)^\[dependencies\]\r?\n', "[dependencies]`n$Line`n"
+    Write-Utf8 $p $t
+}
+
+# --- T-P1.0-69, 73a, 74, 37, 46: a full pass on a fresh clone ---------------
+if (Select-Case 'T-P1.0-69') {
+    Test-Case 'T-P1.0-69' 'ci.ps1 passes on a fresh clone; frontend first; tree clean after (M9, M9a, M9b, A17, C13)' {
+        $f = New-ScratchClone $WorkRoot 'ci-fresh' -NoInstall
+        if (Test-Path -LiteralPath (Join-Path $f 'app/dist')) { 'precondition: app/dist exists' }
+        $r = Invoke-Ci $f
+        if ($r.Code -ne 0) { "ci.ps1 failed (exit $($r.Code)); tail:`n      | $(Get-Tail $r.Text 25)"; return }
+        $steps = @(Get-Steps $r.Text)
+        $vite = [array]::IndexOf($steps, 'vite build')
+        $firstCargo = -1
+        for ($i = 0; $i -lt $steps.Count; $i++) { if ($steps[$i] -match '^cargo') { $firstCargo = $i; break } }
+        if ($vite -lt 0) { 'no vite build step' } elseif ($firstCargo -ge 0 -and $vite -gt $firstCargo) { 'a cargo step ran before vite build (M9b)' }
+        foreach ($need in @('lint policy check', 'pnpm install --frozen-lockfile', 'pnpm audit', 'npm licences', 'prettier --check', 'eslint', 'tsc --noEmit', 'vitest run', 'vite build', 'cargo fmt --check', 'cargo clippy', 'cargo test', 'gen-types', 'cargo deny', 'tauri build --no-bundle', 'clean tree')) {
+            if (-not ($steps | Where-Object { $_ -match [regex]::Escape($need) })) { "step '$need' did not run" }
+        }
+        if ($r.Text -notmatch 'types freshness: OK \(0 generated files') { 'freshness step did not report an empty set (T-P1.0-37)' }
+        if ($r.Text -match '(?i)(unmet|incorrect|missing) peer') { 'pnpm reported peer dependency problems (T-P1.0-46)' }
+        $st = Invoke-Git $f @('status', '--porcelain')
+        if ($st.Text.Trim() -ne '') { "tree not clean after ci.ps1: $($st.Text)" }
+    }
+}
+
+Write-Host "==> ci harness: cloning $repoRoot into $WorkRoot"
+$c = New-ScratchClone $WorkRoot 'ci'
+$base = Get-Head $c
+$protoLib = Join-Path $c 'crates/protocol/src/lib.rs'
+
+$pedanticFn = "`n/// Truncates a number (test seed).`n#[must_use]`npub fn truncate() -> u8 {`n    let x = std::hint::black_box(300_u32);`n    x as u8`n}`n"
+$failingTest = "`n#[cfg(test)]`nmod tests {`n    #[test]`n    fn fails() {`n        assert_eq!(std::hint::black_box(1), 2);`n    }`n}`n"
+
+$seeded = @(
+    @('T-P1.0-30', 'misformatted Rust file', { Add-Utf8 $protoLib "`nfn   x( ){}`n" }, '^cargo fmt --check$', @('Diff in')),
+    @('T-P1.0-31', 'TS file failing ESLint (also A13: later steps never start)', { Write-Utf8 (Join-Path $c 'app/src/bad.ts') "export {};`nfetch(`"x`");`n" }, '^eslint', @('no-floating-promises')),
+    @('T-P1.0-32a', 'TS file failing Prettier only', { Write-Utf8 (Join-Path $c 'app/src/ugly.ts') "export const a = {b:1};`n" }, '^prettier --check', @('ugly\.ts')),
+    @('T-P1.0-32b', 'css, json and html failing Prettier', { Write-Utf8 (Join-Path $c 'app/src/x.css') "a{color:red}`n"; Write-Utf8 (Join-Path $c 'app/x.json') "{`"a`":1}`n"; Write-Utf8 (Join-Path $c 'app/x.html') "<p>  <b>x</b></p>`n" }, '^prettier --check', @('x\.css', 'x\.json', 'x\.html')),
+    @('T-P1.0-32c', 'misformatted TS file with a non-ASCII name', { Write-Utf8 (Join-Path $c ('app/src/caf' + [char]0x00E9 + '.ts')) "export const a = {b:1};`n" }, '^prettier --check', @()),
+    @('T-P1.0-33a', 'clippy pedantic warning', { Add-Utf8 $protoLib $pedanticFn }, '^cargo clippy$', @('cast_possible_truncation')),
+    @('T-P1.0-33b', 'clippy pedantic warning in test-only code', { Add-Utf8 $protoLib "`n#[cfg(test)]`nmod tests {`n    #[test]`n    fn truncates() {`n        let x = std::hint::black_box(300_u32);`n        let _y = x as u8;`n    }`n}`n" }, '^cargo clippy$', @('cast_possible_truncation')),
+    @('T-P1.0-34', 'failing Rust test', { Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') $failingTest }, '^cargo test$', @('fails')),
+    @('T-P1.0-35', 'TS type error', { Write-Utf8 (Join-Path $c 'app/src/bad-type.ts') "export const n: number = `"x`";`n" }, '^tsc --noEmit$', @('TS2322')),
+    @('T-P1.0-36', 'failing Vitest test', { Write-Utf8 (Join-Path $c 'app/src/fail.test.ts') "import { expect, test } from `"vitest`";`n`ntest(`"fails`", () => {`n  expect(1).toBe(2);`n});`n" }, '^vitest run$', @('fail\.test\.ts')),
+    @('T-P1.0-38a', 'orphaned committed generated file', { Write-Utf8 (Join-Path $c 'app/src/generated/Orphan.ts') "export type Orphan = { a: string };`n" }, 'gen-types', @('orphaned \(no longer generated\): app/src/generated/Orphan\.ts')),
+    @('T-P1.0-27', 'unsafe escape outside winsys (lint policy in ci.ps1)', { Add-Utf8 $protoLib "`n#[allow(unsafe_code)]`npub fn u() {}`n" }, '^lint policy check$', @('unsafe_code')),
+    @('T-P1.0-66d', 'crate-level group escape (A15)', { Write-Utf8 $protoLib ("#![expect(clippy::pedantic, reason = `"x`")]`n" + [System.IO.File]::ReadAllText($protoLib)) }, '^lint policy check$', @('clippy::pedantic')),
+    @('T-P1.0-72', 'crate drops [lints] workspace = true (A14)', { $p = Join-Path $c 'crates/store/Cargo.toml'; Write-Utf8 $p ([System.IO.File]::ReadAllText($p) -replace '(?ms)^\[lints\]\s*\r?\nworkspace = true\s*', '') }, '^lint policy check$', @('lints')),
+    @('T-P1.0-48a', 'package.json changed without the lockfile', { $p = Join-Path $c 'app/package.json'; Write-Utf8 $p ([System.IO.File]::ReadAllText($p) -replace '"react": "\^', "`"left-pad`": `"^1.3.0`",`n    `"react`": `"^") }, '^pnpm install --frozen-lockfile$', @()),
+    @('T-P1.0-48b', 'Cargo.toml changed without Cargo.lock', { Add-RustDep $c 'svapna-winsys = { path = "../winsys" }' }, '^lint policy check$|cargo', @('lock'))
+)
+foreach ($s in $seeded) {
+    if (-not (Select-Case $s[0])) { continue }
+    Test-Case $s[0] "ci.ps1 fails on: $($s[1])" {
+        Reset-Clone $c $base
+        & $s[2]
+        Save-NoVerify $c
+        Assert-CiFails (Invoke-Ci $c) $s[3] $s[4]
+    }
+}
+
+if (Select-Case 'T-P1.0-73b') {
+    Test-Case 'T-P1.0-73b' 'ci.ps1 fails at the end when the tree is dirty (M9a)' {
+        Reset-Clone $c $base
+        Write-Utf8 (Join-Path $c 'stray.txt') "stray`n"
+        Assert-CiFails (Invoke-Ci $c) '^clean tree$' @('stray\.txt')
+    }
+}
+if (Select-Case 'T-P1.0-63') {
+    Test-Case 'T-P1.0-63' 'skip variables do not skip ci.ps1 steps (N2)' {
+        Reset-Clone $c $base
+        Add-Utf8 $protoLib "`nfn   x( ){}`n"
+        Save-NoVerify $c
+        $envs = @{ SKIP = '1'; HUSKY = '0'; CI = 'true'; NO_VERIFY = '1'; SVAPNA_SKIP_HOOKS = '1'; GIT_HOOKS_SKIP = '1'; SKIP_CI = '1' }
+        Assert-CiFails (Invoke-Ci $c $envs) '^cargo fmt --check$'
+    }
+}
+if (Select-Case 'T-P1.0-15') {
+    Test-Case 'T-P1.0-15' 'ci.ps1 stops at the tool check when pnpm is missing (C12)' {
+        Reset-Clone $c $base
+        $noPnpm = (($env:PATH -split ';') | Where-Object { $_ -and -not (Test-Path -LiteralPath (Join-Path $_ 'pnpm.cmd')) -and -not (Test-Path -LiteralPath (Join-Path $_ 'pnpm.exe')) -and -not (Test-Path -LiteralPath (Join-Path $_ 'pnpm.ps1')) }) -join ';'
+        Assert-CiFails (Invoke-Ci $c @{ PATH = $noPnpm }) '^tool check$' @("'pnpm' was not found", 'README')
+    }
+}
+
+# --- licences and advisories (A5, A10, M11, C9) -----------------------------
+$gplCrate = Join-Path $WorkRoot 'seed-crate'
+function New-SeedCrate([string]$License) {
+    if (Test-Path -LiteralPath $gplCrate) { Remove-Item -LiteralPath $gplCrate -Recurse -Force }
+    $lic = if ($License) { "license = `"$License`"`n" } else { '' }
+    Write-Utf8 (Join-Path $gplCrate 'Cargo.toml') "[package]`nname = `"harness-seed-crate`"`nversion = `"0.1.0`"`nedition = `"2021`"`n$lic"
+    Write-Utf8 (Join-Path $gplCrate 'src/lib.rs') "//! Seed crate for the licence check.`n"
+}
+if (Select-Case 'T-P1.0-39') {
+    Test-Case 'T-P1.0-39' 'ci.ps1 fails on a dependency with a denied licence (A5, M11)' {
+        Reset-Clone $c $base
+        New-SeedCrate 'GPL-3.0-only'
+        Add-RustDep $c "harness-seed-crate = { path = `"$($gplCrate.Replace('\', '/'))`" }"
+        Update-Lock $c
+        Save-NoVerify $c
+        Assert-CiFails (Invoke-Ci $c) '^cargo deny$' @('GPL-3\.0', 'harness-seed-crate')
+    }
+}
+if (Select-Case 'T-P1.0-41') {
+    Test-Case 'T-P1.0-41' 'cargo deny denies LGPL, AGPL and unlicensed crates (M11)' {
+        foreach ($lic in @('LGPL-2.1-only', 'AGPL-3.0-only', '')) {
+            Reset-Clone $c $base
+            New-SeedCrate $lic
+            Add-RustDep $c "harness-seed-crate = { path = `"$($gplCrate.Replace('\', '/'))`" }"
+            Update-Lock $c
+            $r = Invoke-Cmd cargo @('deny', '--locked', 'check', 'licenses') -WorkDir $c
+            $name = if ($lic) { $lic } else { '(no licence)' }
+            if ($r.Code -eq 0) { "${name}: cargo deny passed" }
+        }
+        Reset-Clone $c $base
+        $r = Invoke-Cmd cargo @('deny', '--locked', 'check', 'licenses') -WorkDir $c
+        if ($r.Code -ne 0) { "clean tree fails the licence check: $(Get-Tail $r.Text 8)" }
+    }
+}
+if (-not $Offline) {
+    if (Select-Case 'T-P1.0-55') {
+        Test-Case 'T-P1.0-55' 'a dependency with an open vulnerability fails cargo deny (A10)' {
+            # The first candidate that still resolves (yanked versions do not).
+            $picked = $null
+            foreach ($cand in @('smallvec = "=1.6.0"', 'smallvec = "=0.6.13"', 'time = "=0.2.22"')) {
+                Reset-Clone $c $base
+                Add-RustDep $c $cand
+                try { Update-Lock $c; $picked = $cand; break } catch { Write-Host "    candidate $cand did not resolve" }
+            }
+            if (-not $picked) { 'no vulnerable candidate crate resolved'; return }
+            Write-Host "    seeded $picked"
+            $r = Invoke-Cmd cargo @('deny', '--locked', 'check', 'advisories') -WorkDir $c
+            if ($r.Code -eq 0) { 'cargo deny check advisories passed' } elseif ($r.Text -notmatch 'RUSTSEC-\d{4}-\d{4}') { "failed without a RUSTSEC id: $(Get-Tail $r.Text 8)" }
+            Save-NoVerify $c
+            Assert-CiFails (Invoke-Ci $c) '^cargo deny$' @('RUSTSEC-')
+        }
+    }
+    if (Select-Case 'T-P1.0-56') {
+        Test-Case 'T-P1.0-56' 'unmaintained direct dependency and unsound advisory fail cargo deny (C9)' {
+            foreach ($dep in @(@('ansi_term = "=0.12.1"', 'unmaintained', 'RUSTSEC-2021-0139'), @('atty = "=0.2.14"', 'unsound', 'RUSTSEC-2021-0145'))) {
+                Reset-Clone $c $base
+                Add-RustDep $c $dep[0]
+                Update-Lock $c
+                $r = Invoke-Cmd cargo @('deny', '--locked', 'check', 'advisories') -WorkDir $c
+                if ($r.Code -eq 0) { "$($dep[1]) ($($dep[0])): cargo deny passed" } elseif ($r.Text -notmatch $dep[2]) { "$($dep[1]): failed without $($dep[2]): $(Get-Tail $r.Text 8)" }
+            }
+        }
+    }
+    if (Select-Case 'T-P1.0-75') {
+        Test-Case 'T-P1.0-75' 'ci.ps1 fails pnpm audit on a high advisory (C22)' {
+            Reset-Clone $c $base
+            $r = Invoke-Cmd pnpm @('--dir', 'app', 'add', 'lodash@4.17.11') -WorkDir $c
+            if ($r.Code -ne 0) { "pnpm add failed: $(Get-Tail $r.Text 8)"; return }
+            Save-NoVerify $c
+            Assert-CiFails (Invoke-Ci $c) '^pnpm audit' @('lodash')
+        }
+    }
+    if (Select-Case 'T-P1.0-38b') {
+        Test-Case 'T-P1.0-38b' 'ci.ps1 fails on stale generated types (ts-rs, M10)' {
+            Reset-Clone $c $base
+            $r = Invoke-Cmd cargo @('add', 'ts-rs', '--package', 'svapna-protocol') -WorkDir $c
+            if ($r.Code -ne 0) { "cargo add ts-rs failed: $(Get-Tail $r.Text 8)"; return }
+            Add-Utf8 $protoLib "`n/// A seed type for the freshness check.`n#[derive(ts_rs::TS)]`n#[ts(export)]`npub struct Seed {`n    /// A field.`n    pub a: u32,`n}`n"
+            $r = Invoke-Cmd powershell.exe @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/gen-types.ps1') -WorkDir $c
+            if ($r.Code -ne 0) { "gen-types failed: $(Get-Tail $r.Text 10)"; return }
+            $gen = Join-Path $c 'app/src/generated/Seed.ts'
+            if (-not (Test-Path -LiteralPath $gen)) { "gen-types wrote no Seed.ts: $(Get-Tail $r.Text 10)"; return }
+            Save-NoVerify $c 'seed with fresh types'
+            $fresh = Get-Head $c
+            # (b) hand-edit the committed file
+            Add-Utf8 $gen "// edited by hand`n"
+            Save-NoVerify $c 'hand edit'
+            $r1 = Invoke-Ci $c
+            foreach ($p in (Assert-CiFails $r1 'gen-types' @('stale: app/src/generated/Seed\.ts'))) { "(b) $p" }
+            # (c) change the Rust type without regenerating
+            Reset-Clone $c $fresh
+            Write-Utf8 $protoLib ([System.IO.File]::ReadAllText($protoLib) -replace 'pub a: u32,', "pub a: u32,`n    /// Another field.`n    pub b: u32,")
+            Save-NoVerify $c 'rust change'
+            $r2 = Invoke-Ci $c
+            foreach ($p in (Assert-CiFails $r2 'gen-types' @('stale: app/src/generated/Seed\.ts'))) { "(c) $p" }
+        }
+    }
+}
+if (Select-Case 'T-P1.0-76') {
+    Test-Case 'T-P1.0-76' 'npm production licences are checked; dev-only is not (C22)' {
+        $npmSeed = Join-Path $WorkRoot 'seed-npm'
+        if (Test-Path -LiteralPath $npmSeed) { Remove-Item -LiteralPath $npmSeed -Recurse -Force }
+        Write-Utf8 (Join-Path $npmSeed 'package.json') "{ `"name`": `"harness-seed-npm`", `"version`": `"1.0.0`", `"license`": `"GPL-3.0-only`", `"main`": `"index.js`" }`n"
+        Write-Utf8 (Join-Path $npmSeed 'index.js') "module.exports = 1;`n"
+        Reset-Clone $c $base
+        $r = Invoke-Cmd pnpm @('--dir', 'app', 'add', "file:$($npmSeed.Replace('\', '/'))") -WorkDir $c
+        if ($r.Code -ne 0) { "pnpm add (prod) failed: $(Get-Tail $r.Text 8)"; return }
+        Save-NoVerify $c
+        foreach ($p in (Assert-CiFails (Invoke-Ci $c) '^npm licences' @('harness-seed-npm', 'GPL-3\.0'))) { "(b) $p" }
+        Reset-Clone $c $base
+        $r = Invoke-Cmd pnpm @('--dir', 'app', 'add', '-D', "file:$($npmSeed.Replace('\', '/'))") -WorkDir $c
+        if ($r.Code -ne 0) { "pnpm add -D failed: $(Get-Tail $r.Text 8)"; return }
+        $prod = Invoke-Cmd pnpm @('--dir', 'app', 'licenses', 'list', '--json', '--prod') -WorkDir $c
+        if ($prod.Text -match 'harness-seed-npm') { '(c) a devDependency shows up in the production licence list' }
+        $all = Invoke-Cmd pnpm @('--dir', 'app', 'licenses', 'list', '--json') -WorkDir $c
+        if ($all.Text -notmatch 'harness-seed-npm') { '(c) sanity: the seed is missing from the full licence list, so the check above proves nothing' }
+        Reset-Clone $c $base
+        $null = Invoke-Cmd pnpm @('--dir', 'app', 'install', '--frozen-lockfile') -WorkDir $c
+    }
+}
+
+# --- static.ps1 self-tests: each mutation must make the named check fail ----
+if (Select-Case 'static-self-test') {
+    $staticSrc = Join-Path $PSScriptRoot 'static.ps1'
+    $mutations = @(
+        @('T-P1.0-28', 'runs-on windows-latest', '.github/workflows/ci.yml', 'runs-on: windows-2025-vs2026', 'runs-on: windows-latest'),
+        @('T-P1.0-28', 'paths-ignore filter', '.github/workflows/ci.yml', "  pull_request:`n", "  pull_request:`n    paths-ignore: ['docs/**']`n"),
+        @('T-P1.0-28', 'action pinned by tag', '.github/workflows/ci.yml', 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1', 'actions/checkout@v7'),
+        @('T-P1.0-28', 'pwsh instead of PowerShell 5.1', '.github/workflows/ci.yml', 'run: powershell -NoProfile', 'run: pwsh -NoProfile'),
+        @('T-P1.0-40', 'extra licence', 'deny.toml', '"MIT",', '"MIT",`n    "GPL-3.0-only",'),
+        @('T-P1.0-40', 'clarify entry', 'deny.toml', '[licenses.private]', "[[licenses.clarify]]`ncrate = `"x`"`nexpression = `"MIT`"`nlicense-files = []`n`n[licenses.private]"),
+        @('T-P1.0-40', 'Linux target', 'deny.toml', '"aarch64-pc-windows-msvc"]', '"aarch64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]'),
+        @('T-P1.0-51', "'unsafe-inline' in production script-src", 'app/src-tauri/tauri.conf.json', "`"script-src`": `"'self'`",`n        `"connect-src`": `"http://ipc.localhost http://tauri.localhost`",", "`"script-src`": `"'self' 'unsafe-inline'`",`n        `"connect-src`": `"http://ipc.localhost http://tauri.localhost`","),
+        @('T-P1.0-51', 'extra connect-src origin', 'app/src-tauri/tauri.conf.json', '"connect-src": "http://ipc.localhost http://tauri.localhost",', '"connect-src": "http://ipc.localhost http://tauri.localhost https://example.com",'),
+        @('T-P1.0-52', 'a capability', 'app/src-tauri/tauri.conf.json', '"capabilities": []', '"capabilities": ["main-capability"]'),
+        @('T-P1.0-64', 'extra npm dependency', 'app/package.json', '"react": "^19.3.1",', '"lodash": "^4.17.21",`n    "react": "^19.3.1",'),
+        @('T-P1.0-72 (static)', 'root drops pedantic', 'Cargo.toml', 'pedantic = { level = "deny", priority = -1 }', ''),
+        @('T-P1.0-72 (static)', "root pedantic level 'allow'", 'Cargo.toml', 'pedantic = { level = "deny", priority = -1 }', "pedantic = { level = 'allow', priority = -1 }"),
+        @('T-P1.0-23', 'noUncheckedIndexedAccess off', 'app/tsconfig.json', '"noUncheckedIndexedAccess": true', '"noUncheckedIndexedAccess": false'),
+        @('T-P1.0-44', 'versions.md loses the react row', 'docs/versions.md', '| react | 19.3.1 | dependency | 2026-11-28 | |', ''),
+        @('T-P1.0-03', 'Tauri lib and bin share a name', 'app/src-tauri/Cargo.toml', 'name = "svapna_app_lib"', 'name = "svapna_app"'),
+        @('T-P1.0-06', '.gitattributes without eol=lf', '.gitattributes', '* text=auto eol=lf', '* text=auto'),
+        @('T-P1.0-77', 'pre-push without --passWithNoTests', '.githooks/pre-push', 'vitest run --passWithNoTests', 'vitest run'),
+        @('T-P1.0-16', 'lint-staged added', 'app/package.json', '"prettier": "^3.10.1",', '"prettier": "^3.10.1",`n    "lint-staged": "^16.0.0",'),
+        @('ESLint T-P1.0-53a jsx', 'ban rule removed', 'app/eslint.config.js', "selector: `"JSXIdentifier[name='dangerouslySetInnerHTML']`"", "selector: `"JSXIdentifier[name='notTheRealOne']`""),
+        @('T-P1.0-62', 'hook reads a skip variable', '.githooks/pre-push', "set -euo pipefail`n", "set -euo pipefail`n[ -n `"`${SKIP_CHECKS:-}`" ] && exit 0`n")
+    )
+    foreach ($m in $mutations) {
+        Test-Case 'static-self-test' "$($m[0]) catches: $($m[1])" {
+            Reset-Clone $c $base
+            $dest = Join-Path $c 'scripts/tests/static.ps1'
+            Write-Utf8 $dest ([System.IO.File]::ReadAllText($staticSrc))
+            $file = Join-Path $c $m[2]
+            $text = [System.IO.File]::ReadAllText($file)
+            $find = $m[3] -replace '`n', "`n"
+            if ($text.IndexOf($find) -lt 0) { "mutation anchor not found in $($m[2]): $find"; return }
+            Write-Utf8 $file ($text.Replace($find, ($m[4] -replace '`n', "`n")))
+            $r = Invoke-Cmd powershell.exe @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $dest) -WorkDir $c
+            if ($r.Code -eq 0) { 'static.ps1 passed after the mutation' }
+            elseif ($r.Text -notmatch ('(?m)^FAIL ' + [regex]::Escape($m[0]) + '(\s|$)')) { "static.ps1 failed, but not in $($m[0]): $((@($r.Text -split "`n") | Where-Object { $_ -match '^FAIL' }) -join '; ')" }
+        }
+    }
+    Reset-Clone $c $base
+    Test-Case 'static-self-test' 'static.ps1 passes on the unmodified clone (control)' {
+        $dest = Join-Path $c 'scripts/tests/static.ps1'
+        Write-Utf8 $dest ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'static.ps1')))
+        $r = Invoke-Cmd powershell.exe @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $dest) -WorkDir $c
+        if ($r.Code -ne 0) { "static.ps1 failed on the clean clone: $((@($r.Text -split "`n") | Where-Object { $_ -match '^FAIL|^\s+-' }) -join '; ')" }
+        Remove-Item -LiteralPath $dest -Force
+    }
+}
+
+Write-Summary 'ci-harness'
