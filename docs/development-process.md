@@ -27,6 +27,9 @@ This document is expected to keep evolving. Change it through PRs, so git histor
 
 - Every thread runs its own **Fable reviewer**, which also reviews that thread's implementation plan.
 - Before a question goes to Paril, the thread gives the reviewer the full context and asks it. The reviewer resolves what it can; only what it says genuinely needs Paril reaches him.
+  - **The reviewer may settle by itself:** engineering defaults inside a design Paril decided, choices where one side only adds a stop or removes access, and contradictions between docs, which it resolves by Paril's latest decision.
+  - **Always for Paril:** anything that changes a line he decided, adds a component, store, knob or user-visible behaviour, accepts a risk, or changes scope or order.
+  - **Veto list:** every item the reviewer settles is listed for Paril, so he can veto it.
 - A question that does reach Paril stands on its own: which part of svapna, why it came up, the options, and the reviewer's recommendation.
 
 ## Where work runs
