@@ -1,7 +1,7 @@
 //! JSON-RPC error codes (W4).
 
 /// Every error code the daemon sends (W4): the standard JSON-RPC set plus
-/// svapna's range.
+/// svapna's range (P1.1 W4, P1.2 S37).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorCode {
     /// -32700: the line is not valid JSON, not UTF-8, or too long.
@@ -24,11 +24,14 @@ pub enum ErrorCode {
     CallerRefused,
     /// -32005: `daemon.shutdown` with `replace` was refused.
     ReplaceRefused,
+    /// -32010: a store file is damaged; `data.file` names it, relative to
+    /// svapna home (P1.2 S6, S37).
+    StoreDamaged,
 }
 
 impl ErrorCode {
     /// Every code, in the order above.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::ParseError,
         Self::InvalidRequest,
         Self::MethodNotFound,
@@ -39,6 +42,7 @@ impl ErrorCode {
         Self::ProtocolMismatch,
         Self::CallerRefused,
         Self::ReplaceRefused,
+        Self::StoreDamaged,
     ];
 
     /// The numeric code on the wire.
@@ -55,6 +59,7 @@ impl ErrorCode {
             Self::ProtocolMismatch => -32003,
             Self::CallerRefused => -32004,
             Self::ReplaceRefused => -32005,
+            Self::StoreDamaged => -32010,
         }
     }
 
@@ -78,6 +83,7 @@ impl ErrorCode {
             Self::ProtocolMismatch => "Protocol version mismatch",
             Self::CallerRefused => "Caller refused",
             Self::ReplaceRefused => "Replace refused",
+            Self::StoreDamaged => "Store damaged",
         }
     }
 }

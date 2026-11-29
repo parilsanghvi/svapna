@@ -1,0 +1,216 @@
+//! File operations: lock retries (R6, S8), whole-file writes through a
+//! flushed temp file and a rename (R5, R3-2, S21), and start-up temp-file
+//! cleanup (S21, S38).
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read as _, Write as _};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+
+use crate::error::StoreError;
+
+/// How long a sharing or lock violation is retried (R6).
+pub(crate) const RETRY_WINDOW: Duration = Duration::from_secs(2);
+
+/// The first retry delay; it doubles up to [`MAX_DELAY`].
+const FIRST_DELAY: Duration = Duration::from_millis(10);
+
+/// The longest single retry delay.
+const MAX_DELAY: Duration = Duration::from_millis(200);
+
+/// `ERROR_ACCESS_DENIED`.
+const ERROR_ACCESS_DENIED: i32 = 5;
+/// `ERROR_SHARING_VIOLATION`.
+const ERROR_SHARING_VIOLATION: i32 = 32;
+/// `ERROR_LOCK_VIOLATION`.
+const ERROR_LOCK_VIOLATION: i32 = 33;
+
+/// Which errors an operation retries (S8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Op {
+    /// Opening, reading or writing: sharing and lock violations.
+    Open,
+    /// Renaming or deleting: also access denied, which Windows reports
+    /// while another process holds the file open.
+    RenameOrDelete,
+}
+
+/// The outcome of a retried operation that still failed.
+#[derive(Debug)]
+pub(crate) enum FsError {
+    /// Still locked after the retry window.
+    Locked,
+    /// Any other error.
+    Io(io::Error),
+}
+
+impl FsError {
+    pub(crate) fn into_store(self, file: &Path) -> StoreError {
+        match self {
+            Self::Locked => StoreError::Locked {
+                file: file.to_path_buf(),
+            },
+            Self::Io(e) => StoreError::io(file, e),
+        }
+    }
+
+    pub(crate) fn is_not_found(&self) -> bool {
+        matches!(self, Self::Io(e) if e.kind() == io::ErrorKind::NotFound)
+    }
+}
+
+fn is_retryable(e: &io::Error, op: Op) -> bool {
+    match e.raw_os_error() {
+        Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION) => true,
+        Some(ERROR_ACCESS_DENIED) => op == Op::RenameOrDelete,
+        _ => false,
+    }
+}
+
+/// Runs `f`, retrying sharing and lock violations with backoff for up to
+/// [`RETRY_WINDOW`] (R6, S8).
+pub(crate) fn retry<T>(op: Op, mut f: impl FnMut() -> io::Result<T>) -> Result<T, FsError> {
+    let start = Instant::now();
+    let mut delay = FIRST_DELAY;
+    loop {
+        match f() {
+            Ok(v) => return Ok(v),
+            Err(e) if is_retryable(&e, op) => {
+                let elapsed = start.elapsed();
+                if elapsed >= RETRY_WINDOW {
+                    return Err(FsError::Locked);
+                }
+                std::thread::sleep(delay.min(RETRY_WINDOW - elapsed));
+                delay = (delay * 2).min(MAX_DELAY);
+            }
+            Err(e) => return Err(FsError::Io(e)),
+        }
+    }
+}
+
+/// Reads a whole file, retrying locks. A missing file is `Ok(None)`.
+pub(crate) fn read_file(path: &Path) -> Result<Option<Vec<u8>>, StoreError> {
+    match retry(Op::Open, || {
+        let mut file = File::open(path)?;
+        let mut buf = Vec::new();
+        file.read_to_end(&mut buf)?;
+        Ok(buf)
+    }) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.is_not_found() => Ok(None),
+        Err(e) => Err(e.into_store(path)),
+    }
+}
+
+/// Deletes a file, retrying locks and access denied (S8). A missing file
+/// is fine.
+pub(crate) fn remove_file(path: &Path) -> Result<(), StoreError> {
+    match retry(Op::RenameOrDelete, || fs::remove_file(path)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.is_not_found() => Ok(()),
+        Err(e) => Err(e.into_store(path)),
+    }
+}
+
+/// Creates `dir` and its parents.
+pub(crate) fn create_dir_all(dir: &Path) -> Result<(), StoreError> {
+    fs::create_dir_all(dir).map_err(|e| StoreError::io(dir, e))
+}
+
+/// The temp file name for a whole-file write of `path`:
+/// `<file>.tmp.<pid>.<random>` (S21).
+fn temp_path(path: &Path) -> io::Result<PathBuf> {
+    let mut random = [0u8; 8];
+    getrandom::fill(&mut random).map_err(|_| io::Error::other("the system random source failed"))?;
+    let mut name = path
+        .file_name()
+        .map(std::ffi::OsStr::to_os_string)
+        .unwrap_or_default();
+    name.push(format!(".tmp.{}.", std::process::id()));
+    for byte in random {
+        name.push(format!("{byte:02x}"));
+    }
+    Ok(path.with_file_name(name))
+}
+
+/// True if `name` has the temp-file form `<file>.tmp.<pid>.<random>` (S21).
+pub(crate) fn is_temp_name(name: &str) -> bool {
+    let mut parts = name.rsplitn(3, '.');
+    let (Some(random), Some(pid), Some(rest)) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    !random.is_empty()
+        && random.bytes().all(|b| b.is_ascii_hexdigit())
+        && !pid.is_empty()
+        && pid.bytes().all(|b| b.is_ascii_digit())
+        && rest.len() > ".tmp".len()
+        && rest.ends_with(".tmp")
+}
+
+/// Writes `bytes` as the new content of `path` (R5, R3-2): into a temp file
+/// in the same folder, flushed to disk, then renamed over `path`, so a
+/// reader sees the old or the new content, never a mix. Creates the folder
+/// if missing. Lock and sharing violations are retried (R6).
+pub(crate) fn write_whole_file(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
+    if let Some(dir) = path.parent() {
+        create_dir_all(dir)?;
+    }
+    let tmp = temp_path(path).map_err(|e| StoreError::io(path, e))?;
+    let written = retry(Op::Open, || {
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into_store(path));
+    }
+    if let Err(e) = retry(Op::RenameOrDelete, || fs::rename(&tmp, path)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into_store(path));
+    }
+    Ok(())
+}
+
+/// Deletes temp files (S21 form) anywhere under `root` (S38) whose last
+/// change is more than `max_age` before `now`. Links and junctions are not
+/// followed. Returns how many were deleted; failures are logged and
+/// skipped.
+pub(crate) fn clean_temp_files(root: &Path, now: SystemTime, max_age: Duration) -> usize {
+    let mut deleted = 0;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if kind.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if !kind.is_file() || !entry.file_name().to_str().is_some_and(is_temp_name) {
+                continue;
+            }
+            let old = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|m| now.duration_since(m).ok())
+                .is_some_and(|age| age > max_age);
+            if !old {
+                continue;
+            }
+            match fs::remove_file(&path) {
+                Ok(()) => deleted += 1,
+                Err(e) => {
+                    tracing::warn!(file = %path.display(), error = %e, "a stale temp file could not be deleted");
+                }
+            }
+        }
+    }
+    deleted
+}

@@ -11,14 +11,20 @@
 //! - [`process`]: starting the daemon detached, with breakaway from any Job
 //!   Object and no inherited handles (C1, K21, K23).
 //! - [`folders`]: the user profile folder from the Known Folder API (K15).
+//! - [`job`]: child processes in a kill-on-close Job Object, so a timed-out
+//!   git call dies with its whole process tree (P1.2 S33).
+//! - [`registry`]: registry string values, for Git for Windows' install path
+//!   (P1.2 S27).
 #![allow(
     unsafe_code,
     reason = "winsys is the one crate that may use unsafe code (P1.0 M2)"
 )]
 
 pub mod folders;
+pub mod job;
 pub mod pipe;
 pub mod process;
+pub mod registry;
 pub mod security;
 
 use std::ffi::OsStr;
