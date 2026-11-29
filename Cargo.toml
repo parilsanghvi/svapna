@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/protocol",
+    "crates/ipc",
+    "crates/provider",
+    "crates/store",
+    "crates/policy",
+    "crates/agent",
+    "crates/winsys",
+    "crates/daemon",
+    "app/src-tauri",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace.lints.rust]
+# M2: every crate denies unsafe code. Only winsys overrides this, with an
+# inner allow attribute in its lib.rs. scripts/check-lint-policy.ps1 fails
+# if any other crate tries the same (C1, C18).
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+# M3: the pedantic group is on and denied. The hooks and CI also pass
+# `-D warnings` so every other warning fails too.
+pedantic = { level = "deny", priority = -1 }
+# C1: inline lint escapes need #[expect(..., reason = "...")].
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"

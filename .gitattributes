@@ -1,0 +1,23 @@
+# Every text file is LF in the working tree on every machine (P1.0 in-scope
+# item 9). Git for Windows and GitHub's Windows runners default to
+# core.autocrlf=true, which would otherwise check files out as CRLF and break
+# the bash hooks, Prettier and the generated-types comparison.
+* text=auto eol=lf
+
+# Binary files: never converted.
+*.ico binary
+*.icns binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.exe binary
+*.dll binary
+*.pdb binary
+*.zip binary
+*.gz binary
