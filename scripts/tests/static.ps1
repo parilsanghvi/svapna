@@ -591,7 +591,8 @@ Test-Case 'T-P1.0-40' 'deny.toml: exact licence list, private ignore, Windows ta
     $d = Read-Text 'deny.toml'
     $nc = [regex]::Replace($d, '(?m)#.*$', '')
     $allowM = [regex]::Match($nc, '(?s)\[licenses\][^\[]*?\ballow\s*=\s*\[(.*?)\]')
-    $want = @('MIT', 'Apache-2.0', 'Apache-2.0 WITH LLVM-exception', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'Zlib', '0BSD', 'BSL-1.0', 'CC0-1.0', 'Unicode-3.0', 'Unicode-DFS-2016', 'MPL-2.0', 'CDLA-Permissive-2.0')
+    # MIT-0 added by the Fable reviewer, 29 Nov (P1.4: jsonschema -> ... -> borrow-or-share).
+    $want = @('MIT', 'MIT-0', 'Apache-2.0', 'Apache-2.0 WITH LLVM-exception', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'Zlib', '0BSD', 'BSL-1.0', 'CC0-1.0', 'Unicode-3.0', 'Unicode-DFS-2016', 'MPL-2.0', 'CDLA-Permissive-2.0')
     if (-not $allowM.Success) { 'no [licenses] allow list' }
     else {
         $have = @([regex]::Matches($allowM.Groups[1].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
