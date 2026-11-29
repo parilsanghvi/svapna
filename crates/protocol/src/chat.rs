@@ -220,6 +220,100 @@ pub enum StopReason {
     ContextLimit,
     /// The same tool call failed three times in a row (K2).
     RepeatedToolFailure,
+    /// The user stopped the answer, or quit the daemon (P1.5 S4, T3).
+    UserStopped,
+    /// The daemon was cut off mid-run and the run was repaired (P1.5 R2).
+    InterruptedByRestart,
+}
+
+/// Params of `chat.cancel` (P1.5 S1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatCancelParams {
+    /// The chat to stop.
+    pub chat_id: String,
+}
+
+/// Result of `chat.cancel`: the empty object `{}`, answered at once (S1).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ChatCancelResult {}
+
+/// Params of `chat.subscribe` (P1.5 P1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatSubscribeParams {
+    /// The chat.
+    pub chat_id: String,
+    /// The last seq the client has; every later event is sent, 0 for all.
+    #[ts(type = "number")]
+    pub after_seq: u64,
+}
+
+/// Result of `chat.subscribe` (P1.5 P1): sent before any replayed event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatSubscribeResult {
+    /// The highest stored seq when the subscription began; events up to it
+    /// are replayed, later ones are live.
+    #[ts(type = "number")]
+    pub last_seq: u64,
+}
+
+/// Params of `chat.unsubscribe` (P1.5 P4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatUnsubscribeParams {
+    /// The chat.
+    pub chat_id: String,
+}
+
+/// Result of `chat.unsubscribe`: the empty object `{}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ChatUnsubscribeResult {}
+
+/// Params of `chat.resume` (P1.5 R3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatResumeParams {
+    /// The chat whose cut-off task to resume.
+    pub chat_id: String,
+}
+
+/// Result of `chat.resume` (P1.5 R3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatResumeResult {
+    /// The task being resumed.
+    pub task_id: String,
+}
+
+/// Why a subscription was dropped (P1.5 P5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SubscriptionEndedReason {
+    /// The connection's outbound queue overflowed; subscribe again with the
+    /// last seq received.
+    SlowClient,
+}
+
+/// Params of the `chat.subscriptionEnded` notification (P1.5 P5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SubscriptionEndedParams {
+    /// The chat.
+    pub chat_id: String,
+    /// Why.
+    pub reason: SubscriptionEndedReason,
 }
 
 /// A chat event, tagged with `type` (P1.1 K26, P1.4 M5).
@@ -326,5 +420,26 @@ pub enum ChatEvent {
         kind: StopReason,
         /// What to tell the user.
         message: String,
+    },
+    /// The user asked to stop the task's answer (`chat.cancel` or Quit);
+    /// stored before the request is answered, so a restart treats the run
+    /// as stopped by the user (P1.5 W1).
+    CancelRequested {
+        /// The task.
+        task_id: String,
+    },
+    /// A resume after a restart starts: the run-start record of a resume
+    /// (P1.5 R3, W21).
+    Resumed {
+        /// The task resumed.
+        task_id: String,
+    },
+    /// A note from svapna to the model, not from the user (P1.5 W4: the
+    /// resume note).
+    HarnessNote {
+        /// The task.
+        task_id: String,
+        /// The note as the model gets it.
+        text: String,
     },
 }

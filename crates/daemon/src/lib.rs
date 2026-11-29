@@ -17,6 +17,7 @@
 mod chats;
 mod conn;
 pub mod log;
+mod outbox;
 mod token;
 
 #[cfg(feature = "test-support")]
@@ -62,6 +63,39 @@ pub struct Services {
     pub clock: Arc<dyn Clock>,
     /// The global git excludes file the read tools honour (P1.4 H22).
     pub global_excludes: Option<PathBuf>,
+    /// Test-only: queued resumes wait until it opens (P1.5 W6). `None` in a
+    /// shipped daemon.
+    pub resume_gate: Option<ResumeGate>,
+    /// Test-only: called by the tools at each file entry and 64 KB read
+    /// (P1.5 W15). `None` in a shipped daemon.
+    pub tool_hook: Option<svapna_agent::run::ToolHook>,
+}
+
+/// A gate queued resumes wait behind until it opens (P1.5 W6, test-only).
+#[derive(Debug, Clone, Default)]
+pub struct ResumeGate {
+    open: Arc<tokio::sync::watch::Sender<bool>>,
+}
+
+impl ResumeGate {
+    /// A closed gate.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            open: Arc::new(tokio::sync::watch::Sender::new(false)),
+        }
+    }
+
+    /// Opens the gate; waiting resumes start.
+    pub fn open(&self) {
+        self.open.send_replace(true);
+    }
+
+    /// Waits until the gate is open.
+    pub async fn wait(&self) {
+        let mut rx = self.open.subscribe();
+        let _ = rx.wait_for(|open| *open).await;
+    }
 }
 
 impl std::fmt::Debug for Services {
@@ -100,6 +134,8 @@ impl Services {
             provider: GeminiProvider::production(Arc::new(keys), entry, GeminiOptions::default()),
             clock: Arc::new(TokioClock::new()),
             global_excludes: svapna_agent::default_global_excludes(),
+            resume_gate: None,
+            tool_hook: None,
         })
     }
 }
@@ -140,7 +176,8 @@ pub async fn run(home: &Path, services: Services) -> ExitCode {
         ..services
     };
     let (shutdown, _) = watch::channel(false);
-    serve(home, bound, services, shutdown).await
+    let (listener, shared) = make_shared(bound, services, shutdown);
+    serve(home, listener, shared).await
 }
 
 /// This build's version (H5, K2).
@@ -259,14 +296,14 @@ fn bind(home: &Path) -> Result<Bound, StartFailure> {
     })
 }
 
-async fn serve(
-    home: &Path,
+/// The state every connection shares, built from a bound pipe.
+fn make_shared(
     bound: Bound,
     services: Services,
     shutdown: watch::Sender<bool>,
-) -> ExitCode {
+) -> (PipeListener, Arc<conn::Shared>) {
     let Bound {
-        mut listener,
+        listener,
         token,
         version,
         home: bound_home,
@@ -275,7 +312,6 @@ async fn serve(
         store,
         config,
     } = bound;
-    let mut stopping = shutdown.subscribe();
     let shared = Arc::new(conn::Shared {
         token,
         version,
@@ -287,7 +323,27 @@ async fn serve(
         store,
         config,
         chats: Arc::new(chats::ChatHub::default()),
+        outboxes: std::sync::Mutex::new(std::collections::HashMap::new()),
     });
+    (listener, shared)
+}
+
+/// Serves until shutdown. First, before any connection is accepted, every
+/// chat is repaired and the automatic resumes are queued (P1.5 R2, R3,
+/// W7); the resumes start once the pipe is being served.
+async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared>) -> ExitCode {
+    let mut stopping = shared.shutdown.subscribe();
+    let repair_shared = Arc::clone(&shared);
+    let resumes = tokio::task::spawn_blocking(move || {
+        chats::repair_all(
+            &repair_shared.store,
+            &repair_shared.chats,
+            &repair_shared.config,
+        )
+    })
+    .await
+    .unwrap_or_default();
+    tokio::spawn(chats::start_resumes(Arc::clone(&shared), resumes));
     let mut connections = JoinSet::new();
     let mut next_conn: u64 = 1;
     loop {

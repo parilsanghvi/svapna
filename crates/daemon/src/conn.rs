@@ -1,13 +1,16 @@
 //! One client connection: framing, the handshake, and the methods (W1 to
-//! W4, H1 to H6, L3, N1, K8 to K13, K34, K35, R3-1), plus project identity
-//! and config warnings (P1.2 S1, S14, S28, S37), `provider.setKey` (P1.3
-//! K2, V17), and chats (P1.4 M1 to M4).
+//! W4, H1 to H6, L3, N1, K8 to K13, K34, K35), plus project identity and
+//! config warnings (P1.2 S1, S14, S28, S37), `provider.setKey` (P1.3 K2,
+//! V17), chats (P1.4 M1 to M4), and stop, subscribe, resume and the real
+//! `runningTasks` (P1.5 S1, P1 to P5, R3, T1 to T4).
 //!
 //! Notifications reach a connection two ways: written directly after the
-//! answer they belong to, or through the connection's outbox, which the
-//! [`crate::chats::ChatHub`] fills with chat events. The outbox is drained
-//! between messages, so an answer is always written before any event queued
-//! while it was being handled (G3).
+//! answer they belong to, or through the connection's bounded outbox
+//! ([`crate::outbox`]), which the [`crate::chats::ChatHub`] and replays fill
+//! with chat events. The outbox is drained between messages, so an answer
+//! is always written before any event queued while it was being handled
+//! (G3, P1), and it is drained once more when the daemon stops, so Stop
+//! events reach subscribers before their pipes close (P1.5 W17).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,18 +24,20 @@ use svapna_protocol::{
     JsonRpcVersion, Notification, PROTOCOL_VERSION, ProjectAnswerParams, ProjectAnswerResult,
     ProjectAskParams, ProjectCandidate, ProjectResolveParams, ProjectResolveResult,
     ProjectWarningParams, ProjectWarningReason, ProviderSetKeyParams, ProviderSetKeyResult,
-    RequestId, Response, Secret, ShutdownParams, ShutdownReason, ShutdownResult,
-    StopAllTasksResult, StoreDamagedData, StoreDamagedReason, daemon_age, method,
+    RequestId, Response, Secret, ShutdownParams, ShutdownReason, ShutdownResult, StoreDamagedData,
+    StoreDamagedReason, daemon_age, method,
 };
 use svapna_provider::keychain::validate_key;
 use svapna_store::{
     AnswerError, Config, GitStatus, ProjectResolver, Resolution, ResolveError, Store, StoreError,
 };
+use tokio::io::AsyncWriteExt;
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::NamedPipeServer;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 
 use crate::chats::{self, ChatError, ChatHub};
+use crate::outbox::Outbox;
 use tokio::time::{Instant, sleep_until, timeout};
 
 /// A connection must complete the handshake within this time (H6).
@@ -65,8 +70,11 @@ pub struct Shared {
     pub store: Arc<Store>,
     /// The loaded config (P1.2 C1).
     pub config: Config,
-    /// Chat subscriptions and running loops (P1.4).
+    /// Chat subscriptions and running loops (P1.4, P1.5).
     pub chats: Arc<ChatHub>,
+    /// Every connection's outbox, for the test-only high-water mark
+    /// (P1.5 W12).
+    pub outboxes: std::sync::Mutex<std::collections::HashMap<u64, std::sync::Weak<Outbox>>>,
 }
 
 impl Shared {
@@ -75,29 +83,28 @@ impl Shared {
         HelloResult {
             protocol_version: PROTOCOL_VERSION,
             daemon_version: self.version.clone(),
-            running_tasks: running_tasks(),
+            running_tasks: self.chats.running_tasks(),
         }
     }
-}
-
-/// How many tasks are running. A stub until P1.5 (H5).
-const fn running_tasks() -> u32 {
-    0
 }
 
 /// Serves one connection until it closes, then logs why.
 pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: Option<u32>) {
     let mut shutdown = shared.shutdown.subscribe();
     let (read, write) = tokio::io::split(pipe);
-    let (outbox, outbox_rx) = mpsc::unbounded_channel();
+    let outbox = Arc::new(Outbox::new());
+    shared
+        .outboxes
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(conn, Arc::downgrade(&outbox));
     let mut connection = Connection {
-        shared,
+        shared: Arc::clone(&shared),
         conn,
         pid,
         reader: LineReader::new(read),
         writer: write,
-        outbox,
-        outbox_rx,
+        outbox: Arc::clone(&outbox),
         state: State::AwaitHello,
         deadline: Some(Instant::now() + HANDSHAKE_TIMEOUT),
         write_failed: false,
@@ -107,6 +114,14 @@ pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: O
     } else {
         connection.run(&mut shutdown).await
     };
+    // A dropped connection's subscriptions end with it (P4).
+    outbox.close();
+    shared.chats.drop_connection(conn);
+    shared
+        .outboxes
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&conn);
     tracing::info!(conn, pid, reason, "connection closed");
 }
 
@@ -146,9 +161,9 @@ struct Connection {
     pid: Option<u32>,
     reader: LineReader<ReadHalf<NamedPipeServer>>,
     writer: WriteHalf<NamedPipeServer>,
-    /// Where chat events for this connection are queued (P1.4 M4).
-    outbox: chats::Outbox,
-    outbox_rx: mpsc::UnboundedReceiver<Notification>,
+    /// Where chat events for this connection are queued (P1.4 M4, P1.5
+    /// P5).
+    outbox: Arc<Outbox>,
     state: State,
     deadline: Option<Instant>,
     write_failed: bool,
@@ -159,8 +174,8 @@ impl Connection {
         loop {
             let deadline = self.deadline;
             let next = tokio::select! {
-                Some(notification) = self.outbox_rx.recv() => {
-                    self.send_notification(notification).await;
+                () = self.outbox.ready() => {
+                    self.drain_outbox().await;
                     if self.write_failed {
                         return "pipe error";
                     }
@@ -170,7 +185,11 @@ impl Connection {
                 () = wait_until(deadline) => {
                     return if self.state == State::Mismatch { "protocol mismatch timeout" } else { "handshake timeout" };
                 }
-                _ = shutdown.changed() => return "daemon shutting down",
+                _ = shutdown.changed() => {
+                    // W17: what was queued (Stop events) goes out first.
+                    self.drain_outbox().await;
+                    return "daemon shutting down";
+                }
             };
             let line = match next {
                 Ok(Some(line)) => line,
@@ -192,6 +211,7 @@ impl Connection {
                 Flow::Close(reason) => return reason,
                 Flow::Shutdown => {
                     let _ = self.shared.shutdown.send(true);
+                    self.drain_outbox().await;
                     // Give the client a moment to read the answer and close.
                     let _ = timeout(SHUTDOWN_LINGER, async {
                         while let Ok(Some(_)) = self.reader.next_line().await {}
@@ -267,7 +287,6 @@ impl Connection {
             Message::Notification(_) => {}
             Message::Request { id, method, params } => match method.as_str() {
                 method::HELLO => return self.hello(id, params).await,
-                method::STOP_ALL_TASKS => self.stop_all_tasks(id, params).await,
                 method::SHUTDOWN => return self.shutdown(id, params).await,
                 _ => {
                     let data = info_value(&self.shared);
@@ -297,7 +316,6 @@ impl Connection {
                     self.reply_error(Some(id), Some(&method), ErrorCode::InvalidRequest)
                         .await;
                 }
-                method::STOP_ALL_TASKS => self.stop_all_tasks(id, params).await,
                 method::SHUTDOWN => return self.shutdown(id, params).await,
                 method::PROJECT_RESOLVE => self.project_resolve(id, params).await,
                 method::PROJECT_ANSWER => self.project_answer(id, params).await,
@@ -311,6 +329,20 @@ impl Connection {
                 method::CHAT_GET => {
                     let outcome = chats::get(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::CHAT_GET, outcome).await;
+                }
+                method::CHAT_CANCEL => {
+                    let outcome = chats::cancel(&self.shared, params.as_ref()).await;
+                    self.reply_chat(id, method::CHAT_CANCEL, outcome).await;
+                }
+                method::CHAT_SUBSCRIBE => self.chat_subscribe(id, params).await,
+                method::CHAT_UNSUBSCRIBE => {
+                    let outcome =
+                        chats::unsubscribe(&self.shared, self.conn, params.as_ref()).await;
+                    self.reply_chat(id, method::CHAT_UNSUBSCRIBE, outcome).await;
+                }
+                method::CHAT_RESUME => {
+                    let outcome = chats::resume(&self.shared, params.as_ref()).await;
+                    self.reply_chat(id, method::CHAT_RESUME, outcome).await;
                 }
                 _ => {
                     self.reply_error(Some(id), Some(&method), ErrorCode::MethodNotFound)
@@ -334,7 +366,7 @@ impl Connection {
                     Ok(accepted.result.clone()),
                 )
                 .await;
-                accepted.launch();
+                accepted.launch(&self.shared);
             }
             Err(e) => self.reply_chat(id, method::CHAT_SEND, Err(e)).await,
         }
@@ -363,6 +395,7 @@ impl Connection {
                 let data = InvalidParamsData {
                     reason: InvalidParamsReason::ProjectAskPending,
                     ask_id: Some(ask.ask_id),
+                    last_seq: None,
                 };
                 let data = serde_json::to_value(data).unwrap_or(Value::Null);
                 self.reply(
@@ -395,6 +428,38 @@ impl Connection {
         }
     }
 
+    /// `chat.subscribe` (P1.5 P1): the answer, then the replay.
+    async fn chat_subscribe(&mut self, id: RequestId, params: Option<Value>) {
+        let outcome =
+            chats::subscribe(&self.shared, self.conn, &self.outbox, params.as_ref()).await;
+        match outcome {
+            Ok((result, replay)) => {
+                self.reply(Some(id), Some(method::CHAT_SUBSCRIBE), Ok(result))
+                    .await;
+                replay.start(&self.shared);
+            }
+            Err(e) => self.reply_chat(id, method::CHAT_SUBSCRIBE, Err(e)).await,
+        }
+    }
+
+    /// Writes every queued notification and logs each (method only, L5).
+    async fn drain_outbox(&mut self) {
+        for queued in self.outbox.take_all() {
+            if self.write_failed {
+                return;
+            }
+            self.log(Direction::Out, Some(queued.method), None);
+            let mut line = queued.line.into_bytes();
+            line.push(b'\n');
+            if self.writer.write_all(&line).await.is_err() {
+                self.write_failed = true;
+            }
+        }
+        if !self.write_failed && self.writer.flush().await.is_err() {
+            self.write_failed = true;
+        }
+    }
+
     /// Answers a chat method (P1.4 M1 to M3, H33).
     async fn reply_chat(&mut self, id: RequestId, method: &str, outcome: Result<Value, ChatError>) {
         let m = Some(method);
@@ -405,23 +470,25 @@ impl Connection {
                     .await;
             }
             Err(ChatError::Reason(reason)) => self.reply_invalid(id, m, reason).await,
+            Err(ChatError::SeqAhead(last)) => {
+                let data = serde_json::to_value(InvalidParamsData {
+                    reason: InvalidParamsReason::SeqAhead,
+                    ask_id: None,
+                    last_seq: Some(last),
+                })
+                .unwrap_or(Value::Null);
+                self.reply(
+                    Some(id),
+                    m,
+                    Err(ErrorObject::with_data(ErrorCode::InvalidParams, data)),
+                )
+                .await;
+            }
             Err(ChatError::Store(e)) => self.reply_store_error(id, m, &e).await,
             Err(ChatError::Internal) => {
                 self.reply_error(Some(id), m, ErrorCode::InternalError)
                     .await;
             }
-        }
-    }
-
-    /// Writes a queued notification (a chat event) and logs it (method
-    /// only, L5).
-    async fn send_notification(&mut self, notification: Notification) {
-        self.log(Direction::Out, Some(&notification.method), None);
-        if write_message(&mut self.writer, &notification)
-            .await
-            .is_err()
-        {
-            self.write_failed = true;
         }
     }
 
@@ -631,6 +698,7 @@ impl Connection {
         let data = serde_json::to_value(InvalidParamsData {
             reason,
             ask_id: None,
+            last_seq: None,
         })
         .unwrap_or(Value::Null);
         self.reply(
@@ -704,7 +772,8 @@ impl Connection {
                         .await;
                     return Flow::Continue;
                 }
-                Ok(DaemonAge::Older) if running_tasks() == 0 => {}
+                // T2: decided under one lock with every run start.
+                Ok(DaemonAge::Older) if self.shared.chats.try_begin_replace() => {}
                 Ok(_) => {
                     self.reply_error(Some(id), m, ErrorCode::ReplaceRefused)
                         .await;
@@ -717,22 +786,15 @@ impl Connection {
             ShutdownReason::Replace => "replace",
         };
         tracing::info!(conn = self.conn, reason, "shutdown requested");
+        if params.reason == ShutdownReason::UserQuit {
+            // T3, W17: every answer stopped, its records stored, first.
+            chats::stop_all_for_quit(&self.shared).await;
+            // The Stop events this connection subscribes to go first.
+            self.drain_outbox().await;
+        }
         let result = serde_json::to_value(ShutdownResult {}).unwrap_or_else(|_| json!({}));
         self.reply(Some(id), m, Ok(result)).await;
         Flow::Shutdown
-    }
-
-    /// `daemon.stopAllTasks` (R3-1). Stops nothing until P1.5.
-    async fn stop_all_tasks(&mut self, id: RequestId, params: Option<Value>) {
-        let m = Some(method::STOP_ALL_TASKS);
-        if !matches!(params, None | Some(Value::Object(_))) {
-            self.reply_error(Some(id), m, ErrorCode::InvalidParams)
-                .await;
-            return;
-        }
-        let result = serde_json::to_value(StopAllTasksResult { stopped: 0 })
-            .unwrap_or_else(|_| json!({ "stopped": 0 }));
-        self.reply(Some(id), m, Ok(result)).await;
     }
 
     /// `provider.setKey` (P1.3 K2, V17): `provider` must be `gemini`; the

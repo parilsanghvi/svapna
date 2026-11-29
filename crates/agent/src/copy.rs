@@ -73,6 +73,8 @@ pub fn stop_phrase(reason: StopReason) -> &'static str {
         StopReason::Layer1RetriesExhausted => "the model's tool calls kept failing validation",
         StopReason::ContextLimit => "the chat is too long",
         StopReason::RepeatedToolFailure => "the same tool call failed three times in a row",
+        StopReason::UserStopped => "the user stopped it",
+        StopReason::InterruptedByRestart => "svapna was restarted",
     }
 }
 
@@ -96,6 +98,15 @@ pub fn not_run_invalid_turn(malformation: Option<&str>) -> String {
 /// The layer 1 error for a turn the provider reported as malformed (V1,
 /// E6, V20).
 pub const MALFORMED_TOOL_CALL: &str = "malformed tool call: Gemini could not read the call's name or arguments (for example, the arguments were not a JSON object)";
+
+/// The copy of a user's Stop (P1.5 S4, T3).
+pub const USER_STOPPED: &str = "You stopped this answer.";
+
+/// The `notRun` text for a call a Stop left unanswered (P1.5 S3, D21).
+pub const NOT_RUN_USER_STOPPED: &str = "not run: interrupted by the user";
+
+/// The `notRun` text for a call a restart left unanswered (P1.5 R2).
+pub const NOT_RUN_RESTART: &str = "not run: interrupted by a restart";
 
 /// The copy for the context limit (C5, H10).
 pub const CONTEXT_LIMIT: &str = "This chat is too long to continue. Start a new chat.";

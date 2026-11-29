@@ -16,7 +16,8 @@ pub struct Line<'a> {
     pub overflow: bool,
 }
 
-/// Reads every line of `reader`. For each line `wants(number)` decides
+/// Reads every line of `reader`, checking `stop` before each chunk (an
+/// `Interrupted` error when it says stop, P1.5 S2). For each line `wants(number)` decides
 /// whether its bytes are kept (at most `keep` of them) and handed to
 /// `on_line`; other lines are only counted. `on_line` can stop the scan.
 /// Returns the number of lines read.
@@ -27,6 +28,7 @@ pub struct Line<'a> {
 pub fn scan_lines(
     reader: &mut dyn BufRead,
     keep: usize,
+    stop: super::Stop<'_>,
     mut wants: impl FnMut(u64) -> bool,
     mut on_line: impl FnMut(Line<'_>) -> ControlFlow<()>,
 ) -> io::Result<u64> {
@@ -55,6 +57,11 @@ pub fn scan_lines(
             flow
         };
     loop {
+        // P1.5 S2: a Stop is seen at least once per chunk read (64 KB at
+        // most, the readers' buffer size).
+        if stop() {
+            return Err(io::Error::from(io::ErrorKind::Interrupted));
+        }
         let buf = reader.fill_buf()?;
         if buf.is_empty() {
             break;

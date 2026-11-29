@@ -130,4 +130,20 @@ kind: StopReason,
 /**
  * What to tell the user.
  */
-message: string, };
+message: string, } | { "type": "cancelRequested", 
+/**
+ * The task.
+ */
+taskId: string, } | { "type": "resumed", 
+/**
+ * The task resumed.
+ */
+taskId: string, } | { "type": "harnessNote", 
+/**
+ * The task.
+ */
+taskId: string, 
+/**
+ * The note as the model gets it.
+ */
+text: string, };

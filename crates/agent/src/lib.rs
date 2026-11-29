@@ -11,23 +11,33 @@
 //! - [`records`]: stored records and the events they carry (M5, M6, G1).
 //! - [`prompt`]: the system prompt and its version (C2).
 //! - [`copy`]: what the user is told when a run stops (L7).
-//! - Task records (T1, H7): [`task_record`], [`continued_record`].
+//! - [`cancel`]: a run's Stop signal (P1.5 S1, S2).
+//! - [`tail`] and [`repair`]: where a chat's last run stands, and the
+//!   repair of a cut-off run (P1.5 R1 to R4).
+//! - Task records (T1, H7, P1.5 R3): [`task_record`], [`continued_record`],
+//!   [`resumed_record`].
 
+pub mod cancel;
 pub mod context;
 pub mod copy;
 pub mod history;
 pub mod prompt;
 pub mod records;
+pub mod repair;
 pub mod run;
+pub mod tail;
 pub mod tools;
 
 use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 
-pub use history::{ChatHistory, TaskMark};
+pub use cancel::CancelToken;
+pub use history::{ChatHistory, RESUME_NOTE, TaskMark};
 pub use prompt::{SystemPrompt, system_prompt};
+pub use repair::{RepairSettings, repair_history, repair_tail, state_of};
 pub use run::{EventSink, RunEnd, RunOutcome, RunSettings, TaskRun, run_task};
+pub use tail::{RunStart, Tail};
 
 /// A new task id: a `UUIDv7` (T1).
 #[must_use]
@@ -67,6 +77,16 @@ pub fn continued_record(task_id: &str, request_seq: u64, at: &str) -> Map<String
         "type": "continued",
         "taskId": task_id,
         "requestSeq": request_seq,
+        "at": at,
+    }))
+}
+
+/// The `tasks.jsonl` record of a resume after a restart (P1.5 R3).
+#[must_use]
+pub fn resumed_record(task_id: &str, at: &str) -> Map<String, Value> {
+    to_map(json!({
+        "type": "resumed",
+        "taskId": task_id,
         "at": at,
     }))
 }

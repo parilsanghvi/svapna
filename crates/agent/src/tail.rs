@@ -1,0 +1,262 @@
+//! Where a chat's last run stands, from its records (P1.5 R1, R2, R4, M1,
+//! W1, W8, W21): what [`crate::repair`] needs to repair a cut-off run, and
+//! whether the chat's task can be resumed. Built by streaming the records
+//! once; it holds only the last run's open state, never the conversation.
+//!
+//! - **Run starts (R1, W21):** a `userMessage` (a new or continued task) or
+//!   a `resumed` record, in `seq` order.
+//! - **Terminal:** a `taskState` `waiting` or `stopped`; the latest decides
+//!   (W3).
+//! - A run whose start has no terminal `taskState` after it is cut off.
+//! - **User Stop markers (W1):** `cancelRequested`, a `messageEnded
+//!   interruptedByUser`, or a tool result "interrupted by the user".
+
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value};
+use svapna_protocol::{StopReason, TaskRunState};
+
+use crate::records::MODEL_COPY_FIELD;
+
+/// The `finishReason` of a message the user stopped (P1.5 S3).
+pub const INTERRUPTED_BY_USER: &str = "interruptedByUser";
+
+/// The text a tool result carries when a Stop interrupted it (S2, S3).
+pub const INTERRUPTED_TEXT: &str = "interrupted by the user";
+
+/// How the last run started (R1, R4, W21).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunStart {
+    /// A user message, at this seq.
+    User {
+        /// The user message's seq.
+        seq: u64,
+    },
+    /// A `resumed` record: a resume after a restart (R3).
+    Resume,
+}
+
+/// A model message started and not ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpenMessage {
+    /// Its id.
+    pub message_id: String,
+    /// Text parts with deltas and no `partEnd`: index to the text so far.
+    pub open_parts: BTreeMap<u32, String>,
+    /// How many `retrying` records it has (W8).
+    pub retries: u32,
+}
+
+/// The last run's state.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact the repair table reads"
+)]
+pub struct Tail {
+    /// How the last run started.
+    pub run_start: Option<RunStart>,
+    /// Whether `taskState running` was stored after the run start.
+    pub running_stored: bool,
+    /// The run's terminal `taskState`, if stored: state and reason.
+    pub terminal: Option<(TaskRunState, Option<StopReason>)>,
+    /// The task the last `taskState`, `resumed` or `cancelRequested` named.
+    pub task_id: Option<String>,
+    /// The task of the terminal `taskState` before the last user message,
+    /// when it was `stopped` (that message continued it, P1.4 F4).
+    pub continued_task: Option<String>,
+    /// A model message cut off mid-stream.
+    pub open_message: Option<OpenMessage>,
+    /// Tool calls of the run with no stored result, in order: call id and
+    /// name.
+    pub unanswered: Vec<(String, String)>,
+    /// The kind of the last `error` event with no `taskState` after it.
+    pub pending_error: Option<StopReason>,
+    /// The `type` of the last record.
+    pub last_type: Option<String>,
+    /// For the last `messageEnded`: its finish reason and whether its
+    /// message had tool calls.
+    pub last_ended: Option<(String, bool)>,
+    /// Whether the run carries a user Stop marker (W1).
+    pub user_stopped: bool,
+    /// The highest seq seen.
+    pub last_seq: u64,
+    tool_calls_in_open: bool,
+    user_since_terminal: bool,
+    last_terminal: Option<(TaskRunState, Option<String>)>,
+}
+
+fn reason_of(record: &Map<String, Value>, key: &str) -> Option<StopReason> {
+    record
+        .get(key)
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+}
+
+fn is_restart_stop(terminal: Option<(TaskRunState, Option<StopReason>)>) -> bool {
+    matches!(
+        terminal,
+        Some((
+            TaskRunState::Stopped,
+            Some(StopReason::InterruptedByRestart)
+        ))
+    )
+}
+
+fn part_index(record: &Map<String, Value>) -> u32 {
+    record
+        .get("partIndex")
+        .and_then(Value::as_u64)
+        .and_then(|i| u32::try_from(i).ok())
+        .unwrap_or(0)
+}
+
+impl Tail {
+    /// An empty tail.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether the last run was cut off (R1).
+    #[must_use]
+    pub fn is_cut_off(&self) -> bool {
+        self.run_start.is_some() && self.terminal.is_none()
+    }
+
+    /// Whether the task resumes by itself after a restart (R3, R4): its
+    /// latest terminal record is `stopped interruptedByRestart` and its run
+    /// was not itself a resume (two cut-offs in a row wait for the user).
+    #[must_use]
+    pub fn is_auto_resumable(&self) -> bool {
+        is_restart_stop(self.terminal) && matches!(self.run_start, Some(RunStart::User { .. }))
+    }
+
+    /// Whether `chat.resume` may resume the task (R3, W9): its latest
+    /// terminal record is `stopped interruptedByRestart`, a second cut-off
+    /// included.
+    #[must_use]
+    pub fn is_resumable(&self) -> bool {
+        is_restart_stop(self.terminal)
+    }
+
+    /// Applies one stored record.
+    pub fn apply(&mut self, record: &Map<String, Value>) {
+        if let Some(seq) = record.get("seq").and_then(Value::as_u64) {
+            self.last_seq = self.last_seq.max(seq);
+        }
+        let kind = record
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let text = |key: &str| record.get(key).and_then(Value::as_str).map(str::to_owned);
+        if let Some(task) = text("taskId") {
+            self.task_id = Some(task);
+        }
+        match kind.as_str() {
+            "userMessage" => {
+                self.continued_task = match &self.last_terminal {
+                    Some((TaskRunState::Stopped, task)) if !self.user_since_terminal => {
+                        task.clone()
+                    }
+                    _ => None,
+                };
+                self.start_run(RunStart::User {
+                    seq: record.get("seq").and_then(Value::as_u64).unwrap_or(0),
+                });
+                self.user_since_terminal = true;
+            }
+            "resumed" => {
+                self.continued_task = None;
+                self.start_run(RunStart::Resume);
+            }
+            "taskState" => self.apply_task_state(record),
+            "cancelRequested" => self.user_stopped = true,
+            "messageStarted" => {
+                self.open_message = Some(OpenMessage {
+                    message_id: text("messageId").unwrap_or_default(),
+                    ..OpenMessage::default()
+                });
+                self.tool_calls_in_open = false;
+            }
+            "retrying" => {
+                if let Some(open) = self.open_message.as_mut() {
+                    open.retries += 1;
+                }
+            }
+            "textDelta" => {
+                if let Some(open) = self.open_message.as_mut() {
+                    open.open_parts
+                        .entry(part_index(record))
+                        .or_default()
+                        .push_str(&text("text").unwrap_or_default());
+                }
+            }
+            "partEnd" => {
+                if let Some(open) = self.open_message.as_mut() {
+                    open.open_parts.remove(&part_index(record));
+                }
+            }
+            "toolCall" => {
+                if let (Some(call), Some(name)) = (text("callId"), text("name")) {
+                    self.unanswered.push((call, name));
+                }
+                self.tool_calls_in_open = true;
+            }
+            "messageEnded" => {
+                self.open_message = None;
+                let reason = text("finishReason").unwrap_or_default();
+                if reason == INTERRUPTED_BY_USER {
+                    self.user_stopped = true;
+                }
+                self.last_ended = Some((reason, self.tool_calls_in_open));
+            }
+            "toolResult" => {
+                if let Some(call) = text("callId") {
+                    self.unanswered.retain(|(c, _)| *c != call);
+                }
+                let interrupted = record
+                    .get(MODEL_COPY_FIELD)
+                    .and_then(|c| c.get("message"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|m| m.contains(INTERRUPTED_TEXT));
+                if interrupted {
+                    self.user_stopped = true;
+                }
+            }
+            "error" => self.pending_error = reason_of(record, "kind"),
+            _ => {}
+        }
+        self.last_type = Some(kind);
+    }
+
+    fn apply_task_state(&mut self, record: &Map<String, Value>) {
+        let state = record
+            .get("state")
+            .cloned()
+            .and_then(|v| serde_json::from_value::<TaskRunState>(v).ok());
+        match state {
+            Some(TaskRunState::Running) => self.running_stored = true,
+            Some(s @ (TaskRunState::Waiting | TaskRunState::Stopped)) => {
+                self.terminal = Some((s, reason_of(record, "reason")));
+                self.pending_error = None;
+                self.user_since_terminal = false;
+                self.last_terminal = Some((s, self.task_id.clone()));
+            }
+            None => {}
+        }
+    }
+
+    fn start_run(&mut self, start: RunStart) {
+        self.run_start = Some(start);
+        self.running_stored = false;
+        self.terminal = None;
+        self.open_message = None;
+        self.unanswered.clear();
+        self.pending_error = None;
+        self.last_ended = None;
+        self.tool_calls_in_open = false;
+        self.user_stopped = false;
+    }
+}

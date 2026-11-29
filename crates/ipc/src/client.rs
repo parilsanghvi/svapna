@@ -16,7 +16,7 @@ use serde_json::Value;
 use svapna_protocol::{
     BuildVersion, DaemonAge, ErrorCode, ErrorObject, HelloParams, HelloResult, JsonRpcVersion,
     Notification, PROTOCOL_VERSION, Request, RequestId, Response, Secret, ShutdownParams,
-    ShutdownReason, StopAllTasksParams, StopAllTasksResult, daemon_age, method,
+    ShutdownReason, daemon_age, method,
 };
 use svapna_winsys::pipe::{CLIENT_SECURITY_QOS_FLAGS, is_pipe_busy, is_pipe_not_found};
 use tokio::io::{ReadHalf, WriteHalf};
@@ -304,7 +304,8 @@ struct Context {
 enum Hello {
     /// The handshake succeeded.
     Ready { stream: Stream, daemon: HelloResult },
-    /// The daemon answered -32003; only control calls work (H4, R3-1).
+    /// The daemon answered -32003; only `daemon.hello` and `daemon.shutdown`
+    /// work (H4).
     Mismatch { stream: Stream, daemon: HelloResult },
 }
 
@@ -742,19 +743,6 @@ impl Client {
         };
         let _: Value = self.request(method::SHUTDOWN, &params).await?;
         Ok(())
-    }
-
-    /// Stops every running task (`daemon.stopAllTasks`, R3-1) and returns
-    /// how many were stopped.
-    ///
-    /// # Errors
-    ///
-    /// As [`Client::request`].
-    pub async fn stop_all_tasks(&self) -> Result<u32, CallError> {
-        let result: StopAllTasksResult = self
-            .request(method::STOP_ALL_TASKS, &StopAllTasksParams {})
-            .await?;
-        Ok(result.stopped)
     }
 
     /// Takes the notification stream. Only the first call returns it.

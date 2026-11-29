@@ -150,6 +150,16 @@ pub enum InvalidParamsReason {
     InvalidMessage,
     /// The chat's loop is running (P1.4 M2).
     ChatBusy,
+    /// `chat.cancel`: the chat is neither running nor queued (P1.5 S1).
+    NotRunning,
+    /// `chat.subscribe`: `afterSeq` is above the chat's last seq;
+    /// `data.lastSeq` gives it (P1.5 P3).
+    SeqAhead,
+    /// `chat.resume`: the chat has no task cut off by a restart waiting for
+    /// the user (P1.5 R3).
+    NotResumable,
+    /// `chat.send` after a `replace` shutdown was accepted (P1.5 T2).
+    ShuttingDown,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).
@@ -162,6 +172,10 @@ pub struct InvalidParamsData {
     /// The pending ask, for `projectAskPending` (P1.4 M1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask_id: Option<String>,
+    /// The chat's last seq, for `seqAhead` (P1.5 P3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number | null")]
+    pub last_seq: Option<u64>,
 }
 
 /// Why a store file could not be used, in a -32010 answer (S43).
