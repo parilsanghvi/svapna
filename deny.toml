@@ -1,0 +1,48 @@
+# cargo deny configuration (P1.0 M11, C9). Checked by scripts/ci.ps1 with
+# `cargo deny --locked check`. ci.ps1 also checks npm production licences
+# against the [licenses] allow list below.
+#
+# An advisory ignore entry needs a comment giving its reason and must be
+# called out in the PR. A licence exception or clarify entry in effect adds a
+# licence, so, like a change to the allow list, it goes to the build agent and
+# the Fable reviewer, never the coder.
+
+[graph]
+# Only the Windows MSVC targets count (P1.0 M11), so Linux- and macOS-only
+# crates in Tauri's tree are left out.
+targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
+
+[advisories]
+# Vulnerability and unsound advisories always fail; unsound is widened from
+# its default (direct dependencies only) to the whole graph.
+unsound = "all"
+# Unmaintained advisories fail for direct dependencies of workspace crates only.
+unmaintained = "workspace"
+# Yanked crate versions fail.
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Exactly the list agreed in P1.0 M11. Anything not listed is denied,
+# including the GPL family, and crates with no licence always fail.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
+]
+
+[licenses.private]
+# svapna's own crates are `publish = false` and carry no licence field; they
+# are left out of the licence check (P1.0 M11). Third-party crates are not.
+ignore = true
