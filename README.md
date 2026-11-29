@@ -1,3 +1,57 @@
 # svapna
 
 An agentic AI coding harness that dreams at night to improve itself alongside its human.
+
+## Building svapna
+
+svapna is built on Windows. Exact versions are in [docs/versions.md](docs/versions.md).
+
+### Prerequisites
+
+- **Git for Windows**, which also provides the bash the git hooks run under.
+- **Visual Studio Build Tools** with the "Desktop development with C++" workload and a Windows SDK.
+- **rustup.** `rust-toolchain.toml` pins the Rust toolchain; rustup installs and selects it on the first `cargo` command in the repo.
+- **Node.js**, at least the version in `app/package.json` `engines` (CI uses the version in docs/versions.md).
+- **pnpm**, the version in `app/package.json` `packageManager`.
+- **cargo-deny**, the version in docs/versions.md: `cargo install cargo-deny --version <version> --locked`.
+- **Windows PowerShell 5.1**, which ships with Windows.
+
+### Setup
+
+From the repo root:
+
+```sh
+git config core.hooksPath .githooks
+pnpm --dir app install --frozen-lockfile
+```
+
+The first line turns on the git hooks. Every hook and CI step stops with a message naming the tool if one of the prerequisites is missing.
+
+### Build
+
+```sh
+pnpm --dir app exec vite build                              # frontend; needed before the Tauri crate compiles
+cargo build --workspace --locked                            # daemon, crates and the Tauri app
+pnpm --dir app exec tauri build --no-bundle -- --locked     # release app, no installer
+pnpm --dir app exec tauri dev                               # run the app against the Vite dev server
+```
+
+### Checks
+
+| When | What runs |
+| --- | --- |
+| Pre-commit (`.githooks/pre-commit`) | `cargo fmt --all --check` on the whole tree; Prettier and ESLint on the staged frontend files |
+| Pre-push (`.githooks/pre-push`) | `scripts/check-lint-policy.ps1`; `vite build`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo test --workspace --locked`; `tsc --noEmit`; `vitest run --passWithNoTests` |
+| CI (`scripts/ci.ps1`, Windows only) | all of the above on all files, plus `pnpm audit`, the npm licence check, the generated-types freshness check, `cargo deny --locked check`, `tauri build --no-bundle`, and a final clean-tree check |
+
+Run CI locally on a clean checkout with:
+
+```sh
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci.ps1
+```
+
+TypeScript types generated from Rust by ts-rs live in `app/src/generated/`. Regenerate them with:
+
+```sh
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/gen-types.ps1
+```

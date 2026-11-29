@@ -65,7 +65,7 @@
 
 ## Checks
 
-- **Pre-commit:** `cargo fmt --check`, ESLint and Prettier on staged files. **Pre-push:** clippy, `cargo test`, `tsc --noEmit`, Vitest. **CI (Windows only):** all of these plus types freshness and `cargo deny`.
+- **Pre-commit:** `cargo fmt --check`, ESLint and Prettier on staged files. **Pre-push:** clippy, `cargo test`, `tsc --noEmit`, Vitest. **CI (Windows only):** all of these plus types freshness, `cargo deny`, `pnpm audit` (fails on high and critical) and `pnpm licenses` over production dependencies, checked against the allowed licences below.
 - **Hooks** are plain scripts in `.githooks/`, enabled with `core.hooksPath`.
 - **Licences allowed:** MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, 0BSD, BSL-1.0, CC0-1.0, Unicode, MPL-2.0, CDLA-Permissive-2.0. The GPL family is denied.
 - **Versions** of every toolchain, library and model are checked live when pinned, never taken from memory.
