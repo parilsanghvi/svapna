@@ -1,7 +1,8 @@
 //! Every wire type of svapna's daemon protocol (P1.1 P1): the JSON-RPC 2.0
 //! envelope, the error codes, the handshake, `daemon.shutdown`,
 //! `daemon.stopAllTasks`, and the shared types later packages build on (the
-//! chat event envelope, user message spans, `provider.setKey`).
+//! chat event envelope, user message spans, `provider.setKey`), plus project
+//! identity and config warnings (P1.2 S1).
 //!
 //! The TypeScript types in `app/src/generated/` are generated from these with
 //! ts-rs (P2): run `scripts/gen-types.ps1`.
@@ -13,6 +14,7 @@
 
 mod envelope;
 mod error;
+mod project;
 mod secret;
 mod version;
 
@@ -21,6 +23,12 @@ pub use envelope::{
     SuccessResponse,
 };
 pub use error::ErrorCode;
+pub use project::{
+    ANSWER_NEW_PROJECT, ConfigWarningParams, FolderGitState, InvalidParamsData,
+    InvalidParamsReason, ProjectAnswerParams, ProjectAnswerResult, ProjectAskParams,
+    ProjectCandidate, ProjectResolveParams, ProjectResolveResult, ProjectWarningParams,
+    ProjectWarningReason, StoreDamagedData, StoreDamagedReason,
+};
 pub use secret::Secret;
 pub use version::{BuildVersion, DaemonAge, daemon_age};
 
@@ -47,6 +55,18 @@ pub mod method {
     pub const PROVIDER_SET_KEY: &str = "provider.setKey";
     /// The chat event notification (P1, emitted from P1.4).
     pub const CHAT_EVENT: &str = "chat.event";
+    /// Resolves a picked folder to a project (P1.2 S1).
+    pub const PROJECT_RESOLVE: &str = "project.resolve";
+    /// Answers a pending project ask (P1.2 S1).
+    pub const PROJECT_ANSWER: &str = "project.answer";
+    /// The notification for a pending project ask (P1.2 P3, S1).
+    pub const PROJECT_ASK: &str = "project.ask";
+    /// The notification for a folder git is missing for or refused (P1.2
+    /// S28).
+    pub const PROJECT_WARNING: &str = "project.warning";
+    /// The notification for config warnings, after the handshake (P1.2 C3,
+    /// S14).
+    pub const CONFIG_WARNING: &str = "daemon.configWarning";
 }
 
 /// Params of `daemon.hello` (H1). Frozen across protocol versions.

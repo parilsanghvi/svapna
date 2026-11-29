@@ -1,0 +1,327 @@
+//! The usage meter (U1 to U4, D3, S10, S11, S40): one append-only meter row
+//! per model call in `usage\meter\<YYYY-MM>.jsonl` (the UTC month of the
+//! row), and running totals per provider in `usage\<provider>.json`, per
+//! local calendar day and per role.
+//!
+//! Meter rows are the truth. The totals name the last meter row they
+//! include; when the totals file is missing, unreadable, or names another
+//! row than the provider's last one, it is rebuilt from the rows (U3). A
+//! totals file with a higher `v` is a "newer format" error, never rebuilt
+//! (S7).
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+use std::sync::PoisonError;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::chat::whole_file_json;
+use crate::clock::{local_day, parse_rfc3339, rfc3339_utc, utc_month};
+use crate::error::StoreError;
+use crate::fsx;
+use crate::ids::{ChatId, Provider, new_uuid_v7};
+use crate::jsonl::{self, SCHEMA_VERSION};
+use crate::layout::{meter_dir, meter_path, usage_totals_path};
+use crate::store::Store;
+
+/// One logical model call, as the caller reports it (U1, S11, S40).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelCall {
+    /// The provider called.
+    pub provider: Provider,
+    /// The model name.
+    pub model: String,
+    /// Logical calls; 1 per logical call (S40).
+    pub calls: u64,
+    /// HTTP requests actually sent for it (S40).
+    pub attempts: u64,
+    /// Input tokens, or `None` when unknown (never written as 0, S40).
+    pub input_tokens: Option<u64>,
+    /// Output tokens, or `None` when unknown.
+    pub output_tokens: Option<u64>,
+    /// False when the stream was dropped before final usage (S40).
+    pub tokens_complete: bool,
+    /// The role the model played, for example `wake`.
+    pub role: String,
+    /// The task id or dream run id the call belongs to.
+    pub owner: String,
+    /// The chat, absent for a dream run (S11).
+    pub chat_id: Option<ChatId>,
+}
+
+/// One meter row as stored (U1, S11, S40).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeterRow {
+    /// The schema version.
+    pub v: u64,
+    /// The row id, a `UUIDv7` (S11).
+    pub id: String,
+    /// When it was recorded, RFC 3339 in UTC.
+    pub at: String,
+    /// The provider's name.
+    pub provider: String,
+    /// The model name.
+    pub model: String,
+    /// Logical calls.
+    pub calls: u64,
+    /// HTTP requests sent.
+    pub attempts: u64,
+    /// Input tokens, null when unknown.
+    pub input_tokens: Option<u64>,
+    /// Output tokens, null when unknown.
+    pub output_tokens: Option<u64>,
+    /// False when the stream was dropped before final usage.
+    pub tokens_complete: bool,
+    /// The role.
+    pub role: String,
+    /// The task id or dream run id.
+    pub owner: String,
+    /// The chat id; absent for a dream run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+}
+
+/// Totals for one role on one day (U1, S10, S40).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleTotals {
+    /// Logical calls.
+    pub calls: u64,
+    /// HTTP requests sent, summed separately (S40).
+    pub attempts: u64,
+    /// Input tokens; unknown counts count as 0 (S40).
+    pub input_tokens: u64,
+    /// Output tokens; unknown counts count as 0.
+    pub output_tokens: u64,
+    /// Calls whose input or output tokens are unknown (S40).
+    pub unknown_token_calls: u64,
+}
+
+/// A provider's running totals: `usage\<provider>.json` (U1).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageTotals {
+    /// The schema version.
+    pub v: u64,
+    /// The id of the last meter row included, or null for none.
+    pub last_row_id: Option<String>,
+    /// Totals by local calendar day (`YYYY-MM-DD`), then by role.
+    pub days: BTreeMap<String, BTreeMap<String, RoleTotals>>,
+}
+
+impl UsageTotals {
+    fn empty() -> Self {
+        Self {
+            v: SCHEMA_VERSION,
+            ..Self::default()
+        }
+    }
+
+    /// The totals for `role` on `day` (`YYYY-MM-DD`), zero if none.
+    #[must_use]
+    pub fn for_day(&self, day: &str, role: &str) -> RoleTotals {
+        self.days
+            .get(day)
+            .and_then(|roles| roles.get(role))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn add(&mut self, row: &MeterRow, day: String) {
+        let t = self
+            .days
+            .entry(day)
+            .or_default()
+            .entry(row.role.clone())
+            .or_default();
+        t.calls += row.calls;
+        t.attempts += row.attempts;
+        t.input_tokens += row.input_tokens.unwrap_or(0);
+        t.output_tokens += row.output_tokens.unwrap_or(0);
+        if row.input_tokens.is_none() || row.output_tokens.is_none() {
+            t.unknown_token_calls += row.calls;
+        }
+        self.last_row_id = Some(row.id.clone());
+    }
+}
+
+/// Every meter file, oldest month first.
+fn meter_files(root: &Path) -> Result<Vec<std::path::PathBuf>, StoreError> {
+    let dir = meter_dir(root);
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(StoreError::io(&dir, e)),
+    };
+    let mut files: Vec<_> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_suffix(".jsonl"))
+                .is_some_and(is_month)
+        })
+        .collect();
+    files.sort();
+    Ok(files)
+}
+
+fn is_month(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 7
+        && b[4] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || c.is_ascii_digit())
+}
+
+fn rows_of(checked: &jsonl::Checked, file: &Path) -> Result<Vec<MeterRow>, StoreError> {
+    let parsed = jsonl::load(checked, file)?;
+    parsed
+        .lines
+        .into_iter()
+        .map(|line| {
+            serde_json::from_value(Value::Object(line.record)).map_err(|_| {
+                StoreError::CorruptLine {
+                    file: file.to_path_buf(),
+                    line: line.number,
+                }
+            })
+        })
+        .collect()
+}
+
+impl Store {
+    /// Every stored meter row, oldest month first, in file order.
+    ///
+    /// # Errors
+    ///
+    /// Fails on a corrupt or newer-format meter file (R4, R1).
+    pub fn meter_rows(&self) -> Result<Vec<MeterRow>, StoreError> {
+        let mut rows = Vec::new();
+        for file in meter_files(self.root())? {
+            rows.extend(rows_of(&self.checked, &file)?);
+        }
+        Ok(rows)
+    }
+
+    /// The provider's last meter row id, searching from the newest month.
+    fn last_row_id(&self, provider: Provider) -> Result<Option<String>, StoreError> {
+        for file in meter_files(self.root())?.iter().rev() {
+            if let Some(row) = rows_of(&self.checked, file)?
+                .into_iter()
+                .rev()
+                .find(|r| r.provider == provider.as_str())
+            {
+                return Ok(Some(row.id));
+            }
+        }
+        Ok(None)
+    }
+
+    fn day_of(&self, row: &MeterRow) -> String {
+        let at = parse_rfc3339(&row.at).unwrap_or(std::time::UNIX_EPOCH);
+        local_day(at, self.clock().local_offset_seconds(at))
+    }
+
+    /// Rebuilds a provider's totals from its meter rows and writes them (U3).
+    fn rebuild_totals(&self, provider: Provider) -> Result<UsageTotals, StoreError> {
+        let mut totals = UsageTotals::empty();
+        for row in self.meter_rows()? {
+            if row.provider == provider.as_str() {
+                let day = self.day_of(&row);
+                totals.add(&row, day);
+            }
+        }
+        let file = usage_totals_path(self.root(), provider);
+        fsx::write_whole_file(&file, &whole_file_json(&totals))?;
+        tracing::warn!(file = %file.display(), "usage totals rebuilt from the meter rows");
+        Ok(totals)
+    }
+
+    /// Reads the totals file and checks it against the meter rows (U3, S7).
+    fn verified_totals(&self, provider: Provider) -> Result<UsageTotals, StoreError> {
+        let file = usage_totals_path(self.root(), provider);
+        let stored = match fsx::read_file(&file)? {
+            None => None,
+            Some(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+                Err(_) => None,
+                Ok(value) => {
+                    if let Some(v) = value.get("v").and_then(Value::as_u64)
+                        && v > SCHEMA_VERSION
+                    {
+                        return Err(StoreError::NewerFormat { file, version: v });
+                    }
+                    serde_json::from_value::<UsageTotals>(value)
+                        .ok()
+                        .filter(|t| t.v >= 1)
+                }
+            },
+        };
+        match stored {
+            Some(totals) if totals.last_row_id == self.last_row_id(provider)? => Ok(totals),
+            _ => self.rebuild_totals(provider),
+        }
+    }
+
+    /// A provider's running totals, as of its last meter row (U2, U3).
+    ///
+    /// # Errors
+    ///
+    /// Fails on a newer-format totals file (S7), a corrupt or newer-format
+    /// meter file, or a write failure while rebuilding.
+    pub fn usage_totals(&self, provider: Provider) -> Result<UsageTotals, StoreError> {
+        let mut cache = self.usage.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(totals) = cache.get(&provider) {
+            return Ok(totals.clone());
+        }
+        let totals = self.verified_totals(provider)?;
+        cache.insert(provider, totals.clone());
+        Ok(totals)
+    }
+
+    /// Records one model call (U1): appends a meter row to the file of the
+    /// row's UTC month, then updates the provider's totals for the row's
+    /// local calendar day. A crash between the two is repaired by the
+    /// rebuild of U3. Returns the stored row.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the meter row cannot be appended (the totals are then left
+    /// unchanged) or the totals cannot be written (the next read rebuilds
+    /// them).
+    pub fn record_model_call(&self, call: &ModelCall) -> Result<MeterRow, StoreError> {
+        let mut cache = self.usage.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut totals = match cache.remove(&call.provider) {
+            Some(totals) => totals,
+            None => self.verified_totals(call.provider)?,
+        };
+        let now = self.now();
+        let row = MeterRow {
+            v: SCHEMA_VERSION,
+            id: new_uuid_v7(now).map_err(|e| StoreError::io(self.root(), e))?,
+            at: rfc3339_utc(now),
+            provider: call.provider.as_str().to_owned(),
+            model: call.model.clone(),
+            calls: call.calls,
+            attempts: call.attempts,
+            input_tokens: call.input_tokens,
+            output_tokens: call.output_tokens,
+            tokens_complete: call.tokens_complete,
+            role: call.role.clone(),
+            owner: call.owner.clone(),
+            chat_id: call.chat_id.as_ref().map(|c| c.as_str().to_owned()),
+        };
+        let meter = meter_path(self.root(), &utc_month(now));
+        jsonl::append(&self.checked, &meter, &row, now)?;
+        totals.add(&row, local_day(now, self.clock().local_offset_seconds(now)));
+        let file = usage_totals_path(self.root(), call.provider);
+        fsx::write_whole_file(&file, &whole_file_json(&totals))?;
+        cache.insert(call.provider, totals);
+        Ok(row)
+    }
+}

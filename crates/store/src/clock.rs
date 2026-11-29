@@ -1,0 +1,69 @@
+//! The injectable clock and local-offset source (S10), and the time formats
+//! the store writes (S22: RFC 3339 in UTC).
+
+use std::time::SystemTime;
+
+use time::format_description::well_known::Rfc3339;
+use time::{OffsetDateTime, UtcOffset};
+
+/// Where the store gets the time and the local time zone's offset (S10).
+/// Tests pass their own; the daemon uses [`SystemClock`].
+pub trait Clock: Send + Sync {
+    /// The current time.
+    fn now(&self) -> SystemTime;
+
+    /// The local time zone's offset from UTC at `at`, in seconds east of
+    /// UTC. Usage totals bucket rows by the local calendar day (U1, U4).
+    fn local_offset_seconds(&self, at: SystemTime) -> i32;
+}
+
+/// The system clock and the system's time zone.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> SystemTime {
+        SystemTime::now()
+    }
+
+    fn local_offset_seconds(&self, at: SystemTime) -> i32 {
+        UtcOffset::local_offset_at(OffsetDateTime::from(at)).map_or(0, UtcOffset::whole_seconds)
+    }
+}
+
+/// `at` as RFC 3339 in UTC with millisecond precision, for example
+/// `2026-11-29T07:05:44.123Z` (S22).
+pub(crate) fn rfc3339_utc(at: SystemTime) -> String {
+    let t = OffsetDateTime::from(at);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        t.year(),
+        u8::from(t.month()),
+        t.day(),
+        t.hour(),
+        t.minute(),
+        t.second(),
+        t.millisecond()
+    )
+}
+
+/// Parses an RFC 3339 timestamp.
+pub(crate) fn parse_rfc3339(s: &str) -> Option<SystemTime> {
+    OffsetDateTime::parse(s, &Rfc3339)
+        .ok()
+        .map(SystemTime::from)
+}
+
+/// The UTC month of `at` as `YYYY-MM`: the meter file name (S10).
+pub(crate) fn utc_month(at: SystemTime) -> String {
+    let t = OffsetDateTime::from(at);
+    format!("{:04}-{:02}", t.year(), u8::from(t.month()))
+}
+
+/// The local calendar day of `at` as `YYYY-MM-DD`, for an offset in seconds
+/// east of UTC (U1, U4). An offset out of range counts as UTC.
+pub(crate) fn local_day(at: SystemTime, offset_seconds: i32) -> String {
+    let offset = UtcOffset::from_whole_seconds(offset_seconds).unwrap_or(UtcOffset::UTC);
+    let t = OffsetDateTime::from(at).to_offset(offset);
+    format!("{:04}-{:02}-{:02}", t.year(), u8::from(t.month()), t.day())
+}

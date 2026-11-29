@@ -1,0 +1,177 @@
+//! Project identity and config warnings on the wire (P1.2 S1, S14, S28,
+//! S33, S37).
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// Params of `project.resolve` (S1): the folder the user picked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProjectResolveParams {
+    /// The picked folder, as an absolute path.
+    pub folder: String,
+}
+
+/// Why a folder is path-keyed although it may be in a repo (S28, S39).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum FolderGitState {
+    /// No git binary was found.
+    GitMissing,
+    /// git refused the folder (dubious ownership), failed, or timed out.
+    GitRefused,
+}
+
+/// Result of `project.resolve` (S1, S17, S28): exactly one of `projectId`
+/// (the folder's project) or `askId` (a pending ask, see
+/// [`ProjectAskParams`]), plus `state` when git was missing or refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProjectResolveResult {
+    /// The project the folder resolved to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    /// The pending ask that must be answered first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask_id: Option<String>,
+    /// Set when git was missing or refused the folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<FolderGitState>,
+}
+
+/// One candidate project of an ask (S1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProjectCandidate {
+    /// The candidate's project id.
+    pub project_id: String,
+    /// Where svapna last saw it, for display.
+    pub last_known_path: String,
+}
+
+/// Params of the `project.ask` notification (P3, S1): a pending choice the
+/// daemon holds. The options are "same project as" each candidate, or
+/// `"new"`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProjectAskParams {
+    /// The ask, answered with `project.answer`.
+    pub ask_id: String,
+    /// The folder as picked.
+    pub folder: String,
+    /// The candidate projects.
+    pub candidates: Vec<ProjectCandidate>,
+}
+
+/// Params of `project.answer` (S1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProjectAnswerParams {
+    /// The ask being answered.
+    pub ask_id: String,
+    /// A candidate's project id, or `"new"` for a new project.
+    pub choice: String,
+}
+
+/// The `choice` of [`ProjectAnswerParams`] that makes a new project.
+pub const ANSWER_NEW_PROJECT: &str = "new";
+
+/// Result of `project.answer` (S1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProjectAnswerResult {
+    /// The project the folder now resolves to.
+    pub project_id: String,
+}
+
+/// Why git was refused, when svapna knows (S33).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ProjectWarningReason {
+    /// A git call hit its 10-second timeout.
+    Timeout,
+}
+
+/// Params of the `project.warning` notification (S28, S33).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProjectWarningParams {
+    /// The folder as picked.
+    pub folder: String,
+    /// `gitMissing` or `gitRefused`.
+    pub state: FolderGitState,
+    /// Why, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<ProjectWarningReason>,
+}
+
+/// Params of the `daemon.configWarning` notification (C3, S1, S14), sent
+/// after the handshake on every new connection while there are warnings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ConfigWarningParams {
+    /// The config keys whose values fell back to a default or were clamped.
+    pub keys: Vec<String>,
+    /// True when `config.toml` could not be read at all, so every default
+    /// applies (S12).
+    pub unreadable: bool,
+}
+
+/// The `data.reason` of a -32602 answer to `project.resolve` or
+/// `project.answer` (S37).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum InvalidParamsReason {
+    /// The picked folder does not exist.
+    FolderNotFound,
+    /// The picked path is not a folder.
+    NotAFolder,
+    /// No pending ask has that id.
+    UnknownAsk,
+    /// The choice is neither a candidate's project id nor `"new"`.
+    InvalidChoice,
+}
+
+/// The `data` of a -32602 answer that carries a reason (S37).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InvalidParamsData {
+    /// What was wrong.
+    pub reason: InvalidParamsReason,
+}
+
+/// Why a store file could not be used, in a -32010 answer (S43).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum StoreDamagedReason {
+    /// The file is missing, not valid JSON, or does not match its name (S6).
+    Damaged,
+    /// The file has a higher schema version than this build knows (R1).
+    NewerFormat,
+    /// The file stayed locked by another process for 2 seconds (R6).
+    Locked,
+}
+
+/// The `data` of a -32010 (store damaged) answer (S37, S43).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StoreDamagedData {
+    /// Why the file could not be used.
+    pub reason: StoreDamagedReason,
+    /// The file, relative to svapna home.
+    pub file: String,
+}

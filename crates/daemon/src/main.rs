@@ -5,7 +5,14 @@
 //! Start-up order: resolve svapna home and create its folders (K15), open the
 //! diagnostics log (L5), create the pipe as first instance (S3), and only
 //! then write a fresh token (H2). A daemon that fails S3 logs the reason and
-//! exits non-zero without touching the token file.
+//! exits non-zero without touching the token file. Then the store is
+//! opened (P1.2): stale temp files and expired task records of deleted
+//! chats are cleaned up (S21, S38, S41), `config.toml` is read (C1), and git
+//! is located for project identity (S27).
+//!
+//! `SVAPNA_HOME` must be an absolute path; otherwise the daemon logs the
+//! refusal in the default home's diagnostics log and exits non-zero (P1.2
+//! S42). The resolved home is logged at every start.
 #![windows_subsystem = "windows"]
 
 mod conn;
@@ -17,9 +24,12 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use svapna_ipc::home::{current_home, daemon_dir, log_path, logs_dir, pipe_name_for_home};
+use svapna_ipc::home::{
+    current_home, daemon_dir, default_home, log_path, logs_dir, pipe_name_for_home,
+};
 use svapna_ipc::server::PipeListener;
-use svapna_protocol::BuildVersion;
+use svapna_protocol::{BuildVersion, ConfigWarningParams};
+use svapna_store::{ConfigWarning, GitLocatorInputs, ProjectResolver, Store, locate_git};
 use svapna_winsys::pipe::is_name_in_use;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -34,8 +44,14 @@ const EXIT_PIPE_IN_USE: u8 = 2;
 const CLOSE_WAIT: Duration = Duration::from_secs(3);
 
 fn main() -> ExitCode {
-    let Ok(home) = current_home() else {
-        return ExitCode::from(EXIT_STARTUP_FAILED);
+    let home = match current_home() {
+        Ok(home) => home,
+        Err(e) => {
+            if e.kind() == std::io::ErrorKind::InvalidInput {
+                log_invalid_home();
+            }
+            return ExitCode::from(EXIT_STARTUP_FAILED);
+        }
     };
     for dir in [home.clone(), daemon_dir(&home), logs_dir(&home)] {
         if std::fs::create_dir_all(&dir).is_err() {
@@ -61,6 +77,39 @@ fn main() -> ExitCode {
         }
     };
     runtime.block_on(run(&home))
+}
+
+/// S42: a relative `SVAPNA_HOME` is refused, with a line in the default
+/// home's diagnostics log.
+fn log_invalid_home() {
+    let Ok(default) = default_home() else {
+        return;
+    };
+    if std::fs::create_dir_all(logs_dir(&default)).is_ok() && log::init(&log_path(&default)).is_ok()
+    {
+        let value =
+            std::env::var_os(svapna_ipc::home::HOME_ENV).map(|v| v.to_string_lossy().into_owned());
+        tracing::error!(
+            reason = "SVAPNA_HOME is not an absolute path",
+            svapna_home = value,
+            "daemon not started"
+        );
+    }
+}
+
+/// The config warnings as sent to clients after the handshake (C3, S14).
+fn config_warning_params(warnings: &[ConfigWarning]) -> Option<ConfigWarningParams> {
+    if warnings.is_empty() {
+        return None;
+    }
+    Some(ConfigWarningParams {
+        keys: warnings
+            .iter()
+            .filter_map(ConfigWarning::key)
+            .map(str::to_owned)
+            .collect(),
+        unreadable: warnings.contains(&ConfigWarning::Unreadable),
+    })
 }
 
 async fn run(home: &Path) -> ExitCode {
@@ -106,11 +155,22 @@ async fn run(home: &Path) -> ExitCode {
         return ExitCode::from(EXIT_STARTUP_FAILED);
     }
 
+    // P1.2: the store, its start-up cleanup, config and git.
+    let store = Arc::new(Store::open(home));
+    let stale = store.clean_stale_temp_files();
+    let expired = store.purge_expired_deleted_chats();
+    let config = store.load_config();
+    let git = locate_git(&GitLocatorInputs::from_system());
+
     tracing::info!(
         pid = std::process::id(),
         semver = version.semver.as_str(),
         build_id = version.build_id.as_str(),
         pipe = pipe.as_str(),
+        home = %home.display(),
+        git = git.as_ref().map(|g| g.display().to_string()),
+        stale_temp_files = stale,
+        expired_deleted_chats = expired,
         "daemon started"
     );
 
@@ -119,6 +179,9 @@ async fn run(home: &Path) -> ExitCode {
         token,
         version,
         shutdown,
+        home: home.to_path_buf(),
+        config_warning: config_warning_params(&config.warnings),
+        resolver: Arc::new(ProjectResolver::new(Arc::clone(&store), git)),
     });
     let mut connections = JoinSet::new();
     let mut next_conn: u64 = 1;

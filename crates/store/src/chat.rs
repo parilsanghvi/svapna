@@ -1,0 +1,686 @@
+//! Chats: one folder each, with `messages.jsonl`, `tasks.jsonl`,
+//! `log.jsonl` and `meta.json` (D, D5, R1 to R8, R3-3, S4 to S9, S19, S20,
+//! S22, S23).
+
+use std::fmt;
+use std::fs;
+use std::path::Path;
+use std::sync::PoisonError;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use svapna_protocol::{SpanOrigin, UserMessageSpan};
+
+use crate::clock::{parse_rfc3339, rfc3339_utc};
+use crate::error::StoreError;
+use crate::fsx::{self, Op, retry};
+use crate::ids::{ChatId, ProjectId};
+use crate::jsonl::{self, SCHEMA_VERSION};
+use crate::layout::{
+    DELETED_FILE, MESSAGES_FILE, META_FILE, TASKS_FILE, chat_dir, chats_dir, deleted_path,
+    log_path, messages_path, meta_path, tasks_path,
+};
+use crate::store::Store;
+
+/// A chat's state (D5). P1.5 gives them their behaviour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChatState {
+    /// Nothing running; a new chat starts here (S22).
+    Idle,
+    /// A task is running.
+    Running,
+    /// Stopped by the user.
+    Stopped,
+    /// Cut off by a daemon exit.
+    Interrupted,
+}
+
+/// A chat's `meta.json` (D, P4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatMeta {
+    /// The chat's id; also its folder name.
+    pub chat_id: ChatId,
+    /// The project the chat belongs to (P4).
+    pub project_id: ProjectId,
+    /// The folder the chat works in, as picked.
+    pub folder: String,
+    /// When the chat was created, RFC 3339 in UTC (S22).
+    pub created_at: String,
+    /// The chat's state (D5).
+    pub state: ChatState,
+    /// The highest `seq` stored in `messages.jsonl`; reconciled on load
+    /// (R8).
+    pub last_seq: u64,
+}
+
+/// The on-disk form of `meta.json`.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MetaFile {
+    v: u64,
+    chat_id: String,
+    project_id: String,
+    folder: String,
+    created_at: String,
+    state: ChatState,
+    last_seq: u64,
+}
+
+impl MetaFile {
+    fn from_meta(meta: &ChatMeta) -> Self {
+        Self {
+            v: SCHEMA_VERSION,
+            chat_id: meta.chat_id.as_str().to_owned(),
+            project_id: meta.project_id.as_str().to_owned(),
+            folder: meta.folder.clone(),
+            created_at: meta.created_at.clone(),
+            state: meta.state,
+            last_seq: meta.last_seq,
+        }
+    }
+}
+
+/// A loaded chat: its meta (with `last_seq` reconciled) and every stored
+/// `messages.jsonl` record, in order, exactly as stored.
+#[derive(Debug, Clone)]
+pub struct LoadedChat {
+    /// The chat's meta.
+    pub meta: ChatMeta,
+    /// The transcript records, each with its `v` and `seq`.
+    pub messages: Vec<Map<String, Value>>,
+}
+
+/// Why a user message was rejected (R7, S23).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserMessageError {
+    /// The message is not a list of spans.
+    NotAList,
+    /// The span list is empty.
+    NoSpans,
+    /// Span `index` (0-based) is not an object with a string `text`.
+    MalformedSpan {
+        /// The span's position.
+        index: usize,
+    },
+    /// Span `index` has an empty `text`.
+    EmptyText {
+        /// The span's position.
+        index: usize,
+    },
+    /// Span `index` has a missing or unknown `origin`.
+    UnknownOrigin {
+        /// The span's position.
+        index: usize,
+    },
+}
+
+impl fmt::Display for UserMessageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAList => f.write_str("a user message must be a list of spans"),
+            Self::NoSpans => f.write_str("a user message must have at least one span"),
+            Self::MalformedSpan { index } => write!(f, "span {index} is malformed"),
+            Self::EmptyText { index } => write!(f, "span {index} has empty text"),
+            Self::UnknownOrigin { index } => write!(f, "span {index} has an unknown origin"),
+        }
+    }
+}
+
+impl std::error::Error for UserMessageError {}
+
+/// Reads a user message as a client sent it (the wire form of
+/// `svapna_protocol::UserMessage`: a list of `{ text, origin }`). Unknown
+/// fields, including any `author`, are ignored (S23, P1.1 K11); `text` is
+/// kept exactly as sent.
+///
+/// # Errors
+///
+/// Fails for an empty list, an empty `text`, or an origin other than
+/// `typed` or `pasted` (R7, S23).
+pub fn user_message_from_wire(value: &Value) -> Result<Vec<UserMessageSpan>, UserMessageError> {
+    let Value::Array(items) = value else {
+        return Err(UserMessageError::NotAList);
+    };
+    let mut spans = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let Some(text) = item.get("text").and_then(Value::as_str) else {
+            return Err(UserMessageError::MalformedSpan { index });
+        };
+        let origin = match item.get("origin").and_then(Value::as_str) {
+            Some("typed") => SpanOrigin::Typed,
+            Some("pasted") => SpanOrigin::Pasted,
+            _ => return Err(UserMessageError::UnknownOrigin { index }),
+        };
+        spans.push(UserMessageSpan {
+            text: text.to_owned(),
+            origin,
+        });
+    }
+    check_spans(&spans)?;
+    Ok(spans)
+}
+
+fn check_spans(spans: &[UserMessageSpan]) -> Result<(), UserMessageError> {
+    if spans.is_empty() {
+        return Err(UserMessageError::NoSpans);
+    }
+    if let Some(index) = spans.iter().position(|s| s.text.is_empty()) {
+        return Err(UserMessageError::EmptyText { index });
+    }
+    Ok(())
+}
+
+/// Who wrote a user message record (R7). Only `user` exists in this slice.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Author {
+    User,
+}
+
+/// The `type` of a user message record in `messages.jsonl`.
+pub const USER_MESSAGE_TYPE: &str = "userMessage";
+
+#[derive(Serialize)]
+struct UserMessageRecord<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    author: Author,
+    spans: &'a [UserMessageSpan],
+}
+
+/// A `messages.jsonl` record: `v`, `seq`, then the body.
+#[derive(Serialize)]
+struct MessageLine<'a> {
+    v: u64,
+    seq: u64,
+    #[serde(flatten)]
+    body: &'a Map<String, Value>,
+}
+
+/// A `tasks.jsonl` or `log.jsonl` record: `v`, then the body (no `seq`,
+/// S9).
+#[derive(Serialize)]
+struct PlainLine<'a> {
+    v: u64,
+    #[serde(flatten)]
+    body: &'a Map<String, Value>,
+}
+
+/// What the store remembers about a chat it has touched.
+#[derive(Debug, Default)]
+pub(crate) struct ChatSlot {
+    meta: Option<ChatMeta>,
+}
+
+fn decode_meta(file: &Path, folder: &ChatId, bytes: &[u8]) -> Result<ChatMeta, StoreError> {
+    let value: Value =
+        serde_json::from_slice(bytes).map_err(|_| StoreError::damaged(file, "not valid JSON"))?;
+    match value.get("v").and_then(Value::as_u64) {
+        Some(v) if v > SCHEMA_VERSION => {
+            return Err(StoreError::NewerFormat {
+                file: file.to_path_buf(),
+                version: v,
+            });
+        }
+        Some(v) if v >= 1 => {}
+        _ => return Err(StoreError::damaged(file, "missing or invalid v")),
+    }
+    let raw: MetaFile = serde_json::from_value(value)
+        .map_err(|_| StoreError::damaged(file, "a field is missing or has the wrong type"))?;
+    let chat_id = ChatId::parse(&raw.chat_id)
+        .ok()
+        .filter(|id| id == folder)
+        .ok_or_else(|| StoreError::damaged(file, "chatId does not match its folder"))?;
+    let project_id = ProjectId::parse(&raw.project_id)
+        .map_err(|_| StoreError::damaged(file, "projectId is not a valid id"))?;
+    Ok(ChatMeta {
+        chat_id,
+        project_id,
+        folder: raw.folder,
+        created_at: raw.created_at,
+        state: raw.state,
+        last_seq: raw.last_seq,
+    })
+}
+
+/// Pretty JSON with a trailing newline, for whole files Paril can read.
+pub(crate) fn whole_file_json(value: &impl Serialize) -> Vec<u8> {
+    let mut bytes = serde_json::to_vec_pretty(value).unwrap_or_default();
+    bytes.push(b'\n');
+    bytes
+}
+
+/// The `seq` of every message record, checked (R8).
+fn message_seqs(file: &Path, parsed: &jsonl::Parsed) -> Result<u64, StoreError> {
+    let mut highest = 0;
+    for line in &parsed.lines {
+        match line.record.get("seq").and_then(Value::as_u64) {
+            Some(seq) if seq >= 1 => highest = highest.max(seq),
+            _ => {
+                return Err(StoreError::CorruptLine {
+                    file: file.to_path_buf(),
+                    line: line.number,
+                });
+            }
+        }
+    }
+    Ok(highest)
+}
+
+/// True for the files a chat delete keeps (R3-3, S4, S41).
+fn is_kept_on_delete(name: &str) -> bool {
+    name == TASKS_FILE || name == format!("{TASKS_FILE}.torn") || name == DELETED_FILE
+}
+
+/// How long a deleted chat's task records are kept (S41).
+pub const DELETED_TASKS_RETENTION: std::time::Duration = std::time::Duration::from_hours(30 * 24);
+
+/// The file beside a deleted chat's kept task records that records when the
+/// chat was deleted (S41).
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeletedFile {
+    v: u64,
+    deleted_at: String,
+}
+
+impl Store {
+    /// Reads a chat's meta from disk and reconciles `last_seq` with the
+    /// highest stored `seq` (R8, S6).
+    fn read_chat(&self, id: &ChatId) -> Result<(ChatMeta, jsonl::Parsed), StoreError> {
+        let root = self.root();
+        let meta_file = meta_path(root, id);
+        let messages_file = messages_path(root, id);
+        let Some(bytes) = fsx::read_file(&meta_file)? else {
+            return Err(if messages_file.exists() {
+                StoreError::damaged(&meta_file, "missing")
+            } else {
+                StoreError::ChatNotFound(id.clone())
+            });
+        };
+        let mut meta = decode_meta(&meta_file, id, &bytes)?;
+        let parsed = jsonl::load(&self.checked, &messages_file)?;
+        meta.last_seq = message_seqs(&messages_file, &parsed)?;
+        Ok((meta, parsed))
+    }
+
+    fn ensure_loaded<'a>(
+        &self,
+        slot: &'a mut ChatSlot,
+        id: &ChatId,
+    ) -> Result<&'a mut ChatMeta, StoreError> {
+        if slot.meta.is_none() {
+            slot.meta = Some(self.read_chat(id)?.0);
+        }
+        slot.meta
+            .as_mut()
+            .ok_or_else(|| StoreError::ChatNotFound(id.clone()))
+    }
+
+    fn write_meta(&self, meta: &ChatMeta) -> Result<(), StoreError> {
+        let file = meta_path(self.root(), &meta.chat_id);
+        fsx::write_whole_file(&file, &whole_file_json(&MetaFile::from_meta(meta)))
+    }
+
+    /// Creates a new chat in state `idle` (S22) for a project and folder.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the chat folder or `meta.json` cannot be written.
+    pub fn create_chat(&self, project: &ProjectId, folder: &str) -> Result<ChatMeta, StoreError> {
+        let now = self.now();
+        let chat_id = ChatId::generate(now).map_err(|e| StoreError::io(self.root(), e))?;
+        let meta = ChatMeta {
+            chat_id: chat_id.clone(),
+            project_id: project.clone(),
+            folder: folder.to_owned(),
+            created_at: rfc3339_utc(now),
+            state: ChatState::Idle,
+            last_seq: 0,
+        };
+        let slot = self.chat_slot(&chat_id);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        self.write_meta(&meta)?;
+        slot.meta = Some(meta.clone());
+        Ok(meta)
+    }
+
+    /// Loads a chat: its meta, with `last_seq` reconciled to the highest
+    /// stored `seq` (R8), and its transcript. A torn last line is skipped
+    /// (R3).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::ChatNotFound`] for an unknown or deleted chat (S20);
+    /// [`StoreError::Damaged`] for a damaged or missing `meta.json` (S6);
+    /// [`StoreError::CorruptLine`] or [`StoreError::NewerFormat`] for a bad
+    /// record (R4, R1).
+    pub fn load_chat(&self, id: &ChatId) -> Result<LoadedChat, StoreError> {
+        let slot = self.chat_slot(id);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let (meta, parsed) = self.read_chat(id)?;
+        slot.meta = Some(meta.clone());
+        Ok(LoadedChat {
+            meta,
+            messages: parsed.lines.into_iter().map(|l| l.record).collect(),
+        })
+    }
+
+    /// The chat's meta, as the store currently holds it.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Store::load_chat`].
+    pub fn chat_meta(&self, id: &ChatId) -> Result<ChatMeta, StoreError> {
+        let slot = self.chat_slot(id);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(self.ensure_loaded(&mut slot, id)?.clone())
+    }
+
+    /// Every chat that exists and is not deleted, in id order (S19, S20).
+    /// Folders under `chats\` that are not valid ids are skipped with a
+    /// diagnostics warning.
+    ///
+    /// # Errors
+    ///
+    /// Fails if `chats\` exists but cannot be read.
+    pub fn list_chats(&self) -> Result<Vec<ChatId>, StoreError> {
+        let dir = chats_dir(self.root());
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(StoreError::io(&dir, e)),
+        };
+        let mut ids = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|e| StoreError::io(&dir, e))?;
+            if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            let name = entry.file_name();
+            let Some(id) = name.to_str().and_then(|n| ChatId::parse(n).ok()) else {
+                tracing::warn!(folder = %entry.path().display(), "skipped a folder under chats that is not a chat id");
+                continue;
+            };
+            let path = entry.path();
+            if path.join(META_FILE).exists() || path.join(MESSAGES_FILE).exists() {
+                ids.push(id);
+            }
+        }
+        ids.sort();
+        Ok(ids)
+    }
+
+    /// Deletes a chat: every file in its folder except `tasks.jsonl` and
+    /// `tasks.jsonl.torn`, which feed metrics (R3-3, S4). Meter rows and
+    /// usage totals are kept (D3). `meta.json` goes last. When task records
+    /// are kept, `deleted.json` beside them records the delete time, and
+    /// [`Store::purge_expired_deleted_chats`] removes them 30 days later
+    /// (S41); with none, the folder goes too.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::ChatNotFound`] when there is nothing left to delete
+    /// (S20); [`StoreError::DeleteIncomplete`] when some files could not be
+    /// removed (S8): a repeat delete finishes the job.
+    pub fn delete_chat(&self, id: &ChatId) -> Result<(), StoreError> {
+        let slot = self.chat_slot(id);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let dir = chat_dir(self.root(), id);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(StoreError::ChatNotFound(id.clone()));
+            }
+            Err(e) => return Err(StoreError::io(&dir, e)),
+        };
+        let mut targets: Vec<_> = entries
+            .flatten()
+            .filter(|e| !e.file_name().to_str().is_some_and(is_kept_on_delete))
+            .map(|e| (e.path(), e.file_type().is_ok_and(|t| t.is_dir())))
+            .collect();
+        if targets.is_empty() {
+            return Err(StoreError::ChatNotFound(id.clone()));
+        }
+        targets.sort_by_key(|(p, _)| p.file_name().is_some_and(|n| n == META_FILE));
+        slot.meta = None;
+        let mut remaining = Vec::new();
+        for (path, is_dir) in targets {
+            let removed = if is_dir {
+                retry(Op::RenameOrDelete, || fs::remove_dir_all(&path)).is_ok()
+            } else {
+                fsx::remove_file(&path).is_ok()
+            };
+            if removed {
+                self.checked.forget(&path);
+            } else {
+                remaining.push(path);
+            }
+        }
+        if !remaining.is_empty() {
+            return Err(StoreError::DeleteIncomplete {
+                chat_id: id.clone(),
+                remaining,
+            });
+        }
+        let kept = [TASKS_FILE.to_owned(), format!("{TASKS_FILE}.torn")]
+            .iter()
+            .any(|n| dir.join(n).exists());
+        if kept {
+            // S41: the delete time beside the kept task records.
+            let deleted = DeletedFile {
+                v: SCHEMA_VERSION,
+                deleted_at: rfc3339_utc(self.now()),
+            };
+            fsx::write_whole_file(&deleted_path(self.root(), id), &whole_file_json(&deleted))
+        } else {
+            match retry(Op::RenameOrDelete, || fs::remove_dir_all(&dir)) {
+                Ok(()) => Ok(()),
+                Err(e) if e.is_not_found() => Ok(()),
+                Err(e) => Err(e.into_store(&dir)),
+            }
+        }
+    }
+
+    /// Removes the kept task records of chats deleted more than 30 days ago
+    /// (S41), with their folders. The daemon runs this at start. Folders
+    /// whose delete time cannot be read are left alone, with a diagnostics
+    /// warning. Returns how many folders were removed.
+    pub fn purge_expired_deleted_chats(&self) -> usize {
+        let Ok(entries) = fs::read_dir(chats_dir(self.root())) else {
+            return 0;
+        };
+        let now = self.now();
+        let mut removed = 0;
+        for entry in entries.flatten() {
+            let Some(id) = entry
+                .file_name()
+                .to_str()
+                .and_then(|n| ChatId::parse(n).ok())
+            else {
+                continue;
+            };
+            let file = deleted_path(self.root(), &id);
+            let Ok(Some(bytes)) = fsx::read_file(&file) else {
+                continue;
+            };
+            let at = serde_json::from_slice::<DeletedFile>(&bytes)
+                .ok()
+                .and_then(|d| parse_rfc3339(&d.deleted_at));
+            let Some(at) = at else {
+                tracing::warn!(file = %file.display(), "unreadable delete time; task records kept");
+                continue;
+            };
+            let expired = now
+                .duration_since(at)
+                .is_ok_and(|age| age > DELETED_TASKS_RETENTION);
+            let dir = chat_dir(self.root(), &id);
+            if expired && !dir.join(META_FILE).exists() && !dir.join(MESSAGES_FILE).exists() {
+                let slot = self.chat_slot(&id);
+                let _guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
+                match retry(Op::RenameOrDelete, || fs::remove_dir_all(&dir)) {
+                    Ok(()) => {
+                        removed += 1;
+                        for n in [TASKS_FILE, DELETED_FILE] {
+                            self.checked.forget(&dir.join(n));
+                        }
+                    }
+                    Err(e) => {
+                        let e = e.into_store(&dir);
+                        tracing::warn!(error = %e, "expired task records could not be removed");
+                    }
+                }
+            }
+        }
+        removed
+    }
+
+    /// Appends a record to `messages.jsonl` and returns the `seq` it was
+    /// given (R8, S9). The store sets `v` and `seq`; any `v` or `seq` in
+    /// `body` is replaced. `meta.lastSeq` is updated after the append; a
+    /// failure there is logged, since the next load reconciles it.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Store::load_chat`], plus write failures.
+    pub fn append_message(
+        &self,
+        id: &ChatId,
+        body: &Map<String, Value>,
+    ) -> Result<u64, StoreError> {
+        let slot = self.chat_slot(id);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let meta = self.ensure_loaded(&mut slot, id)?;
+        let seq = meta.last_seq + 1;
+        let mut body = body.clone();
+        body.remove("v");
+        body.remove("seq");
+        let line = MessageLine {
+            v: SCHEMA_VERSION,
+            seq,
+            body: &body,
+        };
+        jsonl::append(
+            &self.checked,
+            &messages_path(self.root(), id),
+            &line,
+            self.now(),
+        )?;
+        meta.last_seq = seq;
+        let meta = meta.clone();
+        if let Err(e) = self.write_meta(&meta) {
+            tracing::warn!(error = %e, "meta.json lastSeq not updated; the next load reconciles it");
+        }
+        Ok(seq)
+    }
+
+    /// Records a user message that arrived from a connected client (R7): the
+    /// store stamps `author: user` and keeps each span's text and origin
+    /// exactly as sent. Returns its `seq`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::InvalidUserMessage`] for an empty span list or an empty
+    /// span text (R7, S23); otherwise as for [`Store::append_message`].
+    pub fn record_user_message(
+        &self,
+        id: &ChatId,
+        spans: &[UserMessageSpan],
+    ) -> Result<u64, StoreError> {
+        check_spans(spans)?;
+        let record = UserMessageRecord {
+            kind: USER_MESSAGE_TYPE,
+            author: Author::User,
+            spans,
+        };
+        let Ok(Value::Object(body)) = serde_json::to_value(&record) else {
+            return Err(StoreError::io(
+                self.root(),
+                std::io::Error::other("a user message could not be serialised"),
+            ));
+        };
+        self.append_message(id, &body)
+    }
+
+    fn append_plain(
+        &self,
+        id: &ChatId,
+        file: &Path,
+        body: &Map<String, Value>,
+    ) -> Result<(), StoreError> {
+        let slot = self.chat_slot(id);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        self.ensure_loaded(&mut slot, id)?;
+        let mut body = body.clone();
+        body.remove("v");
+        let line = PlainLine {
+            v: SCHEMA_VERSION,
+            body: &body,
+        };
+        jsonl::append(&self.checked, file, &line, self.now())
+    }
+
+    /// Appends a task record to `tasks.jsonl` (no `seq`, S9). The store
+    /// sets `v`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Store::append_message`].
+    pub fn append_task(&self, id: &ChatId, body: &Map<String, Value>) -> Result<(), StoreError> {
+        self.append_plain(id, &tasks_path(self.root(), id), body)
+    }
+
+    /// Appends a record to the chat's product log, `log.jsonl` (no `seq`,
+    /// S9). The store sets `v`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Store::append_message`].
+    pub fn append_log(&self, id: &ChatId, body: &Map<String, Value>) -> Result<(), StoreError> {
+        self.append_plain(id, &log_path(self.root(), id), body)
+    }
+
+    /// The chat's task records. They outlive a chat delete (R3-3).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::ChatNotFound`] when the chat folder does not exist;
+    /// otherwise as for loading a JSONL file.
+    pub fn read_tasks(&self, id: &ChatId) -> Result<Vec<Map<String, Value>>, StoreError> {
+        if !chat_dir(self.root(), id).is_dir() {
+            return Err(StoreError::ChatNotFound(id.clone()));
+        }
+        let parsed = jsonl::load(&self.checked, &tasks_path(self.root(), id))?;
+        Ok(parsed.lines.into_iter().map(|l| l.record).collect())
+    }
+
+    /// The chat's product log records.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Store::load_chat`].
+    pub fn read_log(&self, id: &ChatId) -> Result<Vec<Map<String, Value>>, StoreError> {
+        let slot = self.chat_slot(id);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        self.ensure_loaded(&mut slot, id)?;
+        let parsed = jsonl::load(&self.checked, &log_path(self.root(), id))?;
+        Ok(parsed.lines.into_iter().map(|l| l.record).collect())
+    }
+
+    /// Sets the chat's state (D5) in `meta.json`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Store::load_chat`], plus write failures.
+    pub fn set_chat_state(&self, id: &ChatId, state: ChatState) -> Result<(), StoreError> {
+        let slot = self.chat_slot(id);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let meta = self.ensure_loaded(&mut slot, id)?;
+        let mut next = meta.clone();
+        next.state = state;
+        self.write_meta(&next)?;
+        *meta = next;
+        Ok(())
+    }
+}

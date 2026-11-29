@@ -131,17 +131,10 @@ async fn t28_path_spellings() {
             "variant {v} did not hit the same pipe"
         );
     }
-    // Relative path: run from the parent folder.
-    let status = std::process::Command::new(DAEMON_EXE)
-        .env("SVAPNA_HOME", "Home Dir")
-        .current_dir(&root.path)
-        .status()
-        .expect("run");
-    assert_eq!(
-        status.code(),
-        Some(2),
-        "relative path did not hit the same pipe"
-    );
+    // The relative-path variant is gone: P1.2 S42 refuses a relative
+    // SVAPNA_HOME, and S43 logs that refusal in the default home, so running
+    // it would write into the real %USERPROFILE%\.svapna. See
+    // docs/specs/p1.1-protocol-tests.md, "Case changes".
     assert!(d1.running());
     d1.ready().await;
     let _ = std::fs::remove_dir(&junction);

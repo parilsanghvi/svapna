@@ -1,16 +1,22 @@
 //! One client connection: framing, the handshake, and the methods of this
-//! package (W1 to W4, H1 to H6, L3, N1, K8 to K13, K34, K35, R3-1).
+//! package (W1 to W4, H1 to H6, L3, N1, K8 to K13, K34, K35, R3-1), plus
+//! project identity and config warnings (P1.2 S1, S14, S28, S37).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use svapna_ipc::framing::{FrameError, LineReader, write_message};
 use svapna_protocol::{
-    BuildVersion, DaemonAge, ErrorCode, ErrorObject, HelloParams, HelloResult, PROTOCOL_VERSION,
+    BuildVersion, ConfigWarningParams, DaemonAge, ErrorCode, ErrorObject, FolderGitState,
+    HelloParams, HelloResult, InvalidParamsData, InvalidParamsReason, JsonRpcVersion, Notification,
+    PROTOCOL_VERSION, ProjectAnswerParams, ProjectAnswerResult, ProjectAskParams, ProjectCandidate,
+    ProjectResolveParams, ProjectResolveResult, ProjectWarningParams, ProjectWarningReason,
     RequestId, Response, Secret, ShutdownParams, ShutdownReason, ShutdownResult,
-    StopAllTasksResult, daemon_age, method,
+    StopAllTasksResult, StoreDamagedData, StoreDamagedReason, daemon_age, method,
 };
+use svapna_store::{AnswerError, GitStatus, ProjectResolver, Resolution, ResolveError, StoreError};
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::sync::watch;
@@ -34,6 +40,12 @@ pub struct Shared {
     pub version: BuildVersion,
     /// Set to true to stop the daemon (L3).
     pub shutdown: watch::Sender<bool>,
+    /// svapna home, for naming damaged store files (S37).
+    pub home: PathBuf,
+    /// Config warnings, sent after every handshake while present (C3, S14).
+    pub config_warning: Option<ConfigWarningParams>,
+    /// Project identity, with its pending asks (P1 to P3).
+    pub resolver: Arc<ProjectResolver>,
 }
 
 impl Shared {
@@ -253,6 +265,8 @@ impl Connection {
                 }
                 method::STOP_ALL_TASKS => self.stop_all_tasks(id, params).await,
                 method::SHUTDOWN => return self.shutdown(id, params).await,
+                method::PROJECT_RESOLVE => self.project_resolve(id, params).await,
+                method::PROJECT_ANSWER => self.project_answer(id, params).await,
                 // provider.setKey arrives in P1.3; until then -32601.
                 _ => {
                     self.reply_error(Some(id), Some(&method), ErrorCode::MethodNotFound)
@@ -304,7 +318,203 @@ impl Connection {
         self.reply(Some(id), m, Ok(data)).await;
         self.state = State::Ready;
         self.deadline = None;
+        // C3, S14: config warnings on every new connection.
+        if let Some(warning) = self.shared.config_warning.clone() {
+            self.notify(
+                method::CONFIG_WARNING,
+                serde_json::to_value(warning).unwrap_or(Value::Null),
+            )
+            .await;
+        }
         Flow::Continue
+    }
+
+    /// `project.resolve` (S1, S17, S28, S37). git runs on the blocking pool,
+    /// so other connections keep being served.
+    async fn project_resolve(&mut self, id: RequestId, params: Option<Value>) {
+        let m = Some(method::PROJECT_RESOLVE);
+        let Some(params) = params
+            .filter(Value::is_object)
+            .and_then(|p| serde_json::from_value::<ProjectResolveParams>(p).ok())
+        else {
+            self.reply_error(Some(id), m, ErrorCode::InvalidParams)
+                .await;
+            return;
+        };
+        let resolver = Arc::clone(&self.shared.resolver);
+        let folder = params.folder.clone();
+        let outcome = tokio::task::spawn_blocking(move || resolver.resolve(&folder)).await;
+        let outcome = match outcome {
+            Ok(Ok(resolution)) => resolution,
+            Ok(Err(ResolveError::FolderNotFound)) => {
+                return self
+                    .reply_invalid(id, m, InvalidParamsReason::FolderNotFound)
+                    .await;
+            }
+            Ok(Err(ResolveError::NotAFolder)) => {
+                return self
+                    .reply_invalid(id, m, InvalidParamsReason::NotAFolder)
+                    .await;
+            }
+            Ok(Err(ResolveError::Store(e))) => return self.reply_store_error(id, m, &e).await,
+            Err(_) => {
+                return self
+                    .reply_error(Some(id), m, ErrorCode::InternalError)
+                    .await;
+            }
+        };
+        let (git, result) = match outcome {
+            Resolution::Project { project_id, git } => (
+                git,
+                ProjectResolveResult {
+                    project_id: Some(project_id.as_str().to_owned()),
+                    ask_id: None,
+                    state: git_state(git),
+                },
+            ),
+            Resolution::Ask { ask, git } => {
+                let notice = ProjectAskParams {
+                    ask_id: ask.ask_id.clone(),
+                    folder: ask.folder.clone(),
+                    candidates: ask
+                        .candidates
+                        .iter()
+                        .map(|c| ProjectCandidate {
+                            project_id: c.project_id.as_str().to_owned(),
+                            last_known_path: c.last_known_path.clone(),
+                        })
+                        .collect(),
+                };
+                self.notify(
+                    method::PROJECT_ASK,
+                    serde_json::to_value(notice).unwrap_or(Value::Null),
+                )
+                .await;
+                (
+                    git,
+                    ProjectResolveResult {
+                        project_id: None,
+                        ask_id: Some(ask.ask_id),
+                        state: git_state(git),
+                    },
+                )
+            }
+        };
+        if let Some(state) = git_state(git) {
+            let warning = ProjectWarningParams {
+                folder: params.folder,
+                state,
+                reason: matches!(git, GitStatus::Refused { timeout: true })
+                    .then_some(ProjectWarningReason::Timeout),
+            };
+            self.notify(
+                method::PROJECT_WARNING,
+                serde_json::to_value(warning).unwrap_or(Value::Null),
+            )
+            .await;
+        }
+        let value = serde_json::to_value(result).unwrap_or(Value::Null);
+        self.reply(Some(id), m, Ok(value)).await;
+    }
+
+    /// `project.answer` (S1, S37).
+    async fn project_answer(&mut self, id: RequestId, params: Option<Value>) {
+        let m = Some(method::PROJECT_ANSWER);
+        let Some(params) = params
+            .filter(Value::is_object)
+            .and_then(|p| serde_json::from_value::<ProjectAnswerParams>(p).ok())
+        else {
+            self.reply_error(Some(id), m, ErrorCode::InvalidParams)
+                .await;
+            return;
+        };
+        let resolver = Arc::clone(&self.shared.resolver);
+        let outcome =
+            tokio::task::spawn_blocking(move || resolver.answer(&params.ask_id, &params.choice))
+                .await;
+        match outcome {
+            Ok(Ok(project_id)) => {
+                let result = ProjectAnswerResult {
+                    project_id: project_id.as_str().to_owned(),
+                };
+                let value = serde_json::to_value(result).unwrap_or(Value::Null);
+                self.reply(Some(id), m, Ok(value)).await;
+            }
+            Ok(Err(AnswerError::UnknownAsk)) => {
+                self.reply_invalid(id, m, InvalidParamsReason::UnknownAsk)
+                    .await;
+            }
+            Ok(Err(AnswerError::InvalidChoice)) => {
+                self.reply_invalid(id, m, InvalidParamsReason::InvalidChoice)
+                    .await;
+            }
+            Ok(Err(AnswerError::Store(e))) => self.reply_store_error(id, m, &e).await,
+            Err(_) => {
+                self.reply_error(Some(id), m, ErrorCode::InternalError)
+                    .await;
+            }
+        }
+    }
+
+    /// -32602 with `data.reason` (S37).
+    async fn reply_invalid(
+        &mut self,
+        id: RequestId,
+        method: Option<&str>,
+        reason: InvalidParamsReason,
+    ) {
+        let data = serde_json::to_value(InvalidParamsData { reason }).unwrap_or(Value::Null);
+        self.reply(
+            Some(id),
+            method,
+            Err(ErrorObject::with_data(ErrorCode::InvalidParams, data)),
+        )
+        .await;
+    }
+
+    /// A damaged, newer-format or locked store file gives -32010 with
+    /// `data.reason` and `data.file` relative to svapna home (S37, S43);
+    /// anything else is -32603. The diagnostics line names the
+    /// store error, never the params.
+    async fn reply_store_error(&mut self, id: RequestId, method: Option<&str>, e: &StoreError) {
+        tracing::warn!(conn = self.conn, method, error = %e, "store error");
+        let reason = match e {
+            StoreError::Damaged { .. } => Some(StoreDamagedReason::Damaged),
+            StoreError::NewerFormat { .. } => Some(StoreDamagedReason::NewerFormat),
+            StoreError::Locked { .. } => Some(StoreDamagedReason::Locked),
+            _ => None,
+        };
+        let error = match (reason, e.file()) {
+            (Some(reason), Some(file)) => {
+                let rel = file.strip_prefix(&self.shared.home).unwrap_or(file);
+                let data = StoreDamagedData {
+                    reason,
+                    file: rel.display().to_string(),
+                };
+                ErrorObject::with_data(
+                    ErrorCode::StoreDamaged,
+                    serde_json::to_value(data).unwrap_or(Value::Null),
+                )
+            }
+            _ => ErrorObject::new(ErrorCode::InternalError),
+        };
+        self.reply(Some(id), method, Err(error)).await;
+    }
+
+    /// Sends a notification and logs it (method only, L5).
+    async fn notify(&mut self, name: &str, params: Value) {
+        self.log(Direction::Out, Some(name), None);
+        let notification = Notification {
+            jsonrpc: JsonRpcVersion::V2,
+            method: name.to_owned(),
+            params: Some(params),
+        };
+        if write_message(&mut self.writer, &notification)
+            .await
+            .is_err()
+        {
+            self.write_failed = true;
+        }
     }
 
     /// `daemon.shutdown` (L3, K6, A16).
@@ -404,6 +614,15 @@ impl Direction {
             Self::In => "in",
             Self::Out => "out",
         }
+    }
+}
+
+/// The `state` of a resolve result and warning (S28, S39).
+fn git_state(git: GitStatus) -> Option<FolderGitState> {
+    match git {
+        GitStatus::Ok => None,
+        GitStatus::Missing => Some(FolderGitState::GitMissing),
+        GitStatus::Refused { .. } => Some(FolderGitState::GitRefused),
     }
 }
 
