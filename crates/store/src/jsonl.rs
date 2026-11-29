@@ -153,8 +153,7 @@ pub(crate) fn load(file: &Path) -> Result<Parsed, StoreError> {
 pub fn torn_path(file: &Path) -> PathBuf {
     let mut name = file
         .file_name()
-        .map(std::ffi::OsStr::to_os_string)
-        .unwrap_or_default();
+        .map_or_else(std::ffi::OsString::new, std::ffi::OsStr::to_os_string);
     name.push(".torn");
     file.with_file_name(name)
 }
@@ -195,8 +194,8 @@ pub(crate) fn append(
     record: &impl serde::Serialize,
     now: SystemTime,
 ) -> Result<(), StoreError> {
-    let mut line = serde_json::to_vec(record)
-        .map_err(|e| StoreError::io(file, std::io::Error::other(e)))?;
+    let mut line =
+        serde_json::to_vec(record).map_err(|e| StoreError::io(file, std::io::Error::other(e)))?;
     line.push(b'\n');
     if let Some(dir) = file.parent() {
         fsx::create_dir_all(dir)?;

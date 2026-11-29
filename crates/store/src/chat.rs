@@ -11,14 +11,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use svapna_protocol::{SpanOrigin, UserMessageSpan};
 
-use crate::clock::rfc3339_utc;
+use crate::clock::{parse_rfc3339, rfc3339_utc};
 use crate::error::StoreError;
 use crate::fsx::{self, Op, retry};
 use crate::ids::{ChatId, ProjectId};
 use crate::jsonl::{self, SCHEMA_VERSION};
 use crate::layout::{
-    MESSAGES_FILE, META_FILE, TASKS_FILE, chat_dir, chats_dir, log_path, messages_path, meta_path,
-    tasks_path,
+    DELETED_FILE, MESSAGES_FILE, META_FILE, TASKS_FILE, chat_dir, chats_dir, deleted_path,
+    log_path, messages_path, meta_path, tasks_path,
 };
 use crate::store::Store;
 
@@ -268,9 +268,21 @@ fn message_seqs(file: &Path, parsed: &jsonl::Parsed) -> Result<u64, StoreError> 
     Ok(highest)
 }
 
-/// True for the files a chat delete keeps (R3-3, S4).
+/// True for the files a chat delete keeps (R3-3, S4, S41).
 fn is_kept_on_delete(name: &str) -> bool {
-    name == TASKS_FILE || name == format!("{TASKS_FILE}.torn")
+    name == TASKS_FILE || name == format!("{TASKS_FILE}.torn") || name == DELETED_FILE
+}
+
+/// How long a deleted chat's task records are kept (S41).
+pub const DELETED_TASKS_RETENTION: std::time::Duration = std::time::Duration::from_hours(30 * 24);
+
+/// The file beside a deleted chat's kept task records that records when the
+/// chat was deleted (S41).
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeletedFile {
+    v: u64,
+    deleted_at: String,
 }
 
 impl Store {
@@ -402,7 +414,10 @@ impl Store {
 
     /// Deletes a chat: every file in its folder except `tasks.jsonl` and
     /// `tasks.jsonl.torn`, which feed metrics (R3-3, S4). Meter rows and
-    /// usage totals are kept (D3). `meta.json` goes last.
+    /// usage totals are kept (D3). `meta.json` goes last. When task records
+    /// are kept, `deleted.json` beside them records the delete time, and
+    /// [`Store::purge_expired_deleted_chats`] removes them 30 days later
+    /// (S41); with none, the folder goes too.
     ///
     /// # Errors
     ///
@@ -443,14 +458,82 @@ impl Store {
                 remaining.push(path);
             }
         }
-        if remaining.is_empty() {
-            Ok(())
-        } else {
-            Err(StoreError::DeleteIncomplete {
+        if !remaining.is_empty() {
+            return Err(StoreError::DeleteIncomplete {
                 chat_id: id.clone(),
                 remaining,
-            })
+            });
         }
+        let kept = [TASKS_FILE.to_owned(), format!("{TASKS_FILE}.torn")]
+            .iter()
+            .any(|n| dir.join(n).exists());
+        if kept {
+            // S41: the delete time beside the kept task records.
+            let deleted = DeletedFile {
+                v: SCHEMA_VERSION,
+                deleted_at: rfc3339_utc(self.now()),
+            };
+            fsx::write_whole_file(&deleted_path(self.root(), id), &whole_file_json(&deleted))
+        } else {
+            match retry(Op::RenameOrDelete, || fs::remove_dir_all(&dir)) {
+                Ok(()) => Ok(()),
+                Err(e) if e.is_not_found() => Ok(()),
+                Err(e) => Err(e.into_store(&dir)),
+            }
+        }
+    }
+
+    /// Removes the kept task records of chats deleted more than 30 days ago
+    /// (S41), with their folders. The daemon runs this at start. Folders
+    /// whose delete time cannot be read are left alone, with a diagnostics
+    /// warning. Returns how many folders were removed.
+    pub fn purge_expired_deleted_chats(&self) -> usize {
+        let Ok(entries) = fs::read_dir(chats_dir(self.root())) else {
+            return 0;
+        };
+        let now = self.now();
+        let mut removed = 0;
+        for entry in entries.flatten() {
+            let Some(id) = entry
+                .file_name()
+                .to_str()
+                .and_then(|n| ChatId::parse(n).ok())
+            else {
+                continue;
+            };
+            let file = deleted_path(self.root(), &id);
+            let Ok(Some(bytes)) = fsx::read_file(&file) else {
+                continue;
+            };
+            let at = serde_json::from_slice::<DeletedFile>(&bytes)
+                .ok()
+                .and_then(|d| parse_rfc3339(&d.deleted_at));
+            let Some(at) = at else {
+                tracing::warn!(file = %file.display(), "unreadable delete time; task records kept");
+                continue;
+            };
+            let expired = now
+                .duration_since(at)
+                .is_ok_and(|age| age > DELETED_TASKS_RETENTION);
+            let dir = chat_dir(self.root(), &id);
+            if expired && !dir.join(META_FILE).exists() && !dir.join(MESSAGES_FILE).exists() {
+                let slot = self.chat_slot(&id);
+                let _guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
+                match retry(Op::RenameOrDelete, || fs::remove_dir_all(&dir)) {
+                    Ok(()) => {
+                        removed += 1;
+                        for n in [TASKS_FILE, DELETED_FILE] {
+                            self.checked.forget(&dir.join(n));
+                        }
+                    }
+                    Err(e) => {
+                        let e = e.into_store(&dir);
+                        tracing::warn!(error = %e, "expired task records could not be removed");
+                    }
+                }
+            }
+        }
+        removed
     }
 
     /// Appends a record to `messages.jsonl` and returns the `seq` it was
@@ -461,7 +544,11 @@ impl Store {
     /// # Errors
     ///
     /// As for [`Store::load_chat`], plus write failures.
-    pub fn append_message(&self, id: &ChatId, body: &Map<String, Value>) -> Result<u64, StoreError> {
+    pub fn append_message(
+        &self,
+        id: &ChatId,
+        body: &Map<String, Value>,
+    ) -> Result<u64, StoreError> {
         let slot = self.chat_slot(id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
         let meta = self.ensure_loaded(&mut slot, id)?;
@@ -474,7 +561,12 @@ impl Store {
             seq,
             body: &body,
         };
-        jsonl::append(&self.checked, &messages_path(self.root(), id), &line, self.now())?;
+        jsonl::append(
+            &self.checked,
+            &messages_path(self.root(), id),
+            &line,
+            self.now(),
+        )?;
         meta.last_seq = seq;
         let meta = meta.clone();
         if let Err(e) = self.write_meta(&meta) {
@@ -592,4 +684,3 @@ impl Store {
         Ok(())
     }
 }
-

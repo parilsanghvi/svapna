@@ -42,6 +42,13 @@ pub fn meta_path(root: &Path, chat: &ChatId) -> PathBuf {
     chat_dir(root, chat).join(META_FILE)
 }
 
+/// `chats\<chatId>\deleted.json`: when a chat whose task records are kept
+/// was deleted (S41).
+#[must_use]
+pub fn deleted_path(root: &Path, chat: &ChatId) -> PathBuf {
+    chat_dir(root, chat).join(DELETED_FILE)
+}
+
 /// `usage\`.
 #[must_use]
 pub fn usage_dir(root: &Path) -> PathBuf {
@@ -95,3 +102,4 @@ pub(crate) const TASKS_FILE: &str = "tasks.jsonl";
 pub(crate) const LOG_FILE: &str = "log.jsonl";
 pub(crate) const META_FILE: &str = "meta.json";
 pub(crate) const FOLDERS_FILE: &str = "folders.json";
+pub(crate) const DELETED_FILE: &str = "deleted.json";

@@ -28,16 +28,35 @@ pub fn resolve_home(svapna_home: Option<&OsStr>, profile_dir: &Path) -> PathBuf 
 
 /// Resolves svapna home for this process: `SVAPNA_HOME` from the environment
 /// and the profile folder from the Windows Known Folder API, through
-/// [`resolve_home`]. The result is made absolute.
+/// [`resolve_home`].
 ///
 /// # Errors
 ///
-/// Fails if the profile folder cannot be found or the path cannot be made
-/// absolute.
+/// Fails with [`io::ErrorKind::InvalidInput`] if `SVAPNA_HOME` is set but is
+/// not an absolute path (P1.2 S42), or if the profile folder cannot be
+/// found.
 pub fn current_home() -> io::Result<PathBuf> {
     let profile = svapna_winsys::folders::profile_dir()?;
     let env = std::env::var_os(HOME_ENV);
-    std::path::absolute(resolve_home(env.as_deref(), &profile))
+    let home = resolve_home(env.as_deref(), &profile);
+    if !home.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "SVAPNA_HOME is not an absolute path",
+        ));
+    }
+    Ok(home)
+}
+
+/// The default svapna home, `.svapna` in the user profile folder, ignoring
+/// `SVAPNA_HOME` (K15). The daemon logs there when `SVAPNA_HOME` is invalid
+/// (P1.2 S42).
+///
+/// # Errors
+///
+/// Fails if the profile folder cannot be found.
+pub fn default_home() -> io::Result<PathBuf> {
+    Ok(resolve_home(None, &svapna_winsys::folders::profile_dir()?))
 }
 
 /// `<home>\daemon`, which holds the token file.
