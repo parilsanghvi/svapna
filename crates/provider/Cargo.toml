@@ -42,5 +42,9 @@ uuid = { version = "1.29.3", features = ["v7"] }
 # K1: the Windows Credential Manager store for keyring-core.
 windows-native-keyring-store = { version = "1.1.0", default-features = false }
 
+[dev-dependencies]
+# Test-only (P1.0 C16): the P1.3 tests run on tokio's paused clock.
+tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "test-util", "time"] }
+
 [lints]
 workspace = true
