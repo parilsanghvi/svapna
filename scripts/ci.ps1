@@ -233,6 +233,9 @@ function Get-PathClass([string]$Path) {
     if ($Path -cmatch '^docs/' -or $Path -cmatch '^[^/]+\.md$') { return 'docs' }
     if ($Path -cmatch '^(Cargo\.toml|Cargo\.lock|deny\.toml|rust-toolchain\.toml|\.?rustfmt\.toml|\.?clippy\.toml|\.gitattributes)$' -or
         $Path -cmatch '^(\.cargo|\.github|\.githooks|scripts)/') { return 'workspace-wide' }
+    # C24.8: image files under app/, before the Rust rule, so an icon under
+    # app/src-tauri/ never runs the Rust steps.
+    if ($Path -cmatch '^app/' -and $Path -match '\.(ico|png|svg|jpg|jpeg|webp|gif)$') { return 'assets' }
     if ($Path -cmatch '^(crates|app/src-tauri)/') { return 'Rust' }
     if ($Path -cmatch '^app/') { return 'frontend' }
     return 'unclassified'
@@ -413,6 +416,9 @@ function Get-Selection($Records, $Crates) {
         if ($r.FormatOnly -eq 'prettier') { & $want 'Prettier' "formatting-only change: $p"; continue }
         switch ($r.Class) {
             'docs' { & $want 'Docs' "docs change: $p" }
+            # C24.8: the static checks only (they always run), plus the
+            # frontend steps for images the frontend build bundles.
+            'assets' { if ($p -cmatch '^app/(src|public)/') { & $want 'Frontend' "frontend asset change: $p" } }
             'Rust' {
                 & $want 'Rust' "Rust change: $p"
                 if ($p -cmatch '^crates/protocol/') { & $want 'Types' "cross-language change: $p"; & $want 'Frontend' "cross-language change: $p" }
