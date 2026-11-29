@@ -120,7 +120,8 @@ $seeded = @(
     # P1.1 seeds (docs/specs/p1.1-protocol-tests.md). Each also copies in the
     # working tree's static.ps1, so an uncommitted test-agent update applies.
     @('T-P1.1-82e', 'windows-sys added to svapna-ipc (K28)', { Copy-StaticScript; $p = Join-Path $c 'crates/ipc/Cargo.toml'; Write-Utf8 $p ([System.IO.File]::ReadAllText($p) -replace '(?m)^\[dependencies\]\r?\n', "[dependencies]`nwindows-sys = `"0.61.2`"`n"); Update-Lock $c }, '^lint policy check$', @('windows-sys')),
-    @('T-P1.1-52', 'P1.1 protocol type changed without regenerating the types', { Copy-StaticScript; Write-Utf8 $protoLib ([System.IO.File]::ReadAllText($protoLib).Replace('/// How many tasks were stopped.', '/// How many tasks were stopped (seed).')) }, 'gen-types', @('stale: app/src/generated/StopAllTasksResult\.ts'))
+    # P1.5 T4 removed StopAllTasksResult; the seed edits HelloResult instead (test fix, P1.5 test agent).
+    @('T-P1.1-52', 'P1.1 protocol type changed without regenerating the types', { Copy-StaticScript; Write-Utf8 $protoLib ([System.IO.File]::ReadAllText($protoLib).Replace('/// How many tasks the daemon is running.', '/// How many tasks the daemon is running (seed).')) }, 'gen-types', @('stale: app/src/generated/HelloResult\.ts'))
 )
 foreach ($s in $seeded) {
     if (-not (Select-Case $s[0])) { continue }

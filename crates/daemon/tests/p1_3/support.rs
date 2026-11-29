@@ -144,6 +144,9 @@ impl D {
                 clock: Arc::new(TokioClock::new()),
                 jitter: Arc::new(NoJitter),
                 options: GeminiOptions::default(),
+                // P1.5 W6, W15 (test fix, P1.5 test agent).
+                resume_gate: None,
+                tool_hook: None,
             },
         )
         .expect("start the test daemon");

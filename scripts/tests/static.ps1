@@ -976,12 +976,35 @@ Test-Case 'T-P1.1-90 (static)' 'no network listener in the daemon, ipc, protocol
 }
 
 Test-Case 'T-P1.1-51 (static)' 'generated TypeScript types exist for every P1.1 wire type (P2)' {
-    $need = @('BuildVersion', 'HelloParams', 'HelloResult', 'ShutdownParams', 'ShutdownReason', 'ShutdownResult', 'StopAllTasksParams', 'StopAllTasksResult', 'ChatEventParams', 'ChatEvent', 'UserMessageSpan', 'SpanOrigin', 'ProviderSetKeyParams', 'Secret')
+    # P1.5 T4 removed StopAllTasksParams and StopAllTasksResult (test fix,
+    # P1.5 test agent; T-P1.5-62 checks they are gone).
+    $need = @('BuildVersion', 'HelloParams', 'HelloResult', 'ShutdownParams', 'ShutdownReason', 'ShutdownResult', 'ChatEventParams', 'ChatEvent', 'UserMessageSpan', 'SpanOrigin', 'ProviderSetKeyParams', 'Secret')
     foreach ($n in $need) {
         if (-not (Test-Path -LiteralPath "app/src/generated/$n.ts")) { "app/src/generated/$n.ts is missing" }
     }
     $seqFile = 'app/src/generated/ChatEventParams.ts'
     if ((Test-Path -LiteralPath $seqFile) -and (Read-Text $seqFile) -notmatch '\bseq:\s*number') { 'ChatEventParams.seq is not a TypeScript number' }
+}
+
+Test-Case 'T-P1.5-62 (static)' 'daemon.stopAllTasks is gone from the types, the client and the daemon; the P1.5 wire types exist (T4, A6, P1.1 P2)' {
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'app/src/generated') -File)) {
+        if ($f.Name -like 'StopAllTasks*') { "app/src/generated/$($f.Name) is left" }
+        elseif ([System.IO.File]::ReadAllText($f.FullName) -match '(?i)stopAllTasks|stop_all_tasks') { "app/src/generated/$($f.Name) mentions stopAllTasks" }
+    }
+    foreach ($dir in @('crates/protocol/src/', 'crates/ipc/src/', 'crates/daemon/src/')) {
+        foreach ($f in (Get-RustFiles $dir)) {
+            $t = Read-Text $f
+            # A doc line saying the method was removed is allowed; code is not.
+            foreach ($line in ($t -split "`n")) {
+                if ($line -match 'STOP_ALL_TASKS|StopAllTasks|stop_all_tasks|"daemon\.stopAllTasks"') { "${f}: $($line.Trim())" }
+            }
+        }
+    }
+    foreach ($n in @('ChatCancelParams', 'ChatCancelResult', 'ChatSubscribeParams', 'ChatSubscribeResult', 'ChatUnsubscribeParams', 'ChatUnsubscribeResult', 'ChatResumeParams', 'ChatResumeResult', 'SubscriptionEndedParams', 'SubscriptionEndedReason')) {
+        if (-not (Test-Path -LiteralPath "app/src/generated/$n.ts")) { "app/src/generated/$n.ts is missing" }
+    }
+    $sub = 'app/src/generated/ChatSubscribeParams.ts'
+    if ((Test-Path -LiteralPath $sub) -and (Read-Text $sub) -notmatch 'afterSeq:\s*number') { 'ChatSubscribeParams.afterSeq is not a TypeScript number' }
 }
 
 # --- C24 change selection, unit level --------------------------------------

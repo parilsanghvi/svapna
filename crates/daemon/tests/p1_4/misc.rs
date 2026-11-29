@@ -15,9 +15,12 @@ fn repo_root() -> std::path::PathBuf {
         .join("..")
 }
 
+/// Waits for the run to settle: `idle`, or `stopped` (P1.5 M1, W19: a run
+/// ended by a store failure leaves the chat `stopped`; test fix, P1.5 test
+/// agent).
 async fn wait_idle(d: &D, chat: &str) {
     let deadline = Instant::now() + Duration::from_secs(15);
-    while d.meta(chat)["state"] != "idle" {
+    while !matches!(d.meta(chat)["state"].as_str(), Some("idle" | "stopped")) {
         assert!(Instant::now() < deadline, "the chat never went idle");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -191,7 +194,15 @@ async fn t153_store_failure() {
         assert!(Instant::now() < deadline, "the chat stayed claimed: {r}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    // P1.5 R2, W3, W19 (test fix, P1.5 test agent): the send first repairs
+    // the cut-off run: `partEnd`/`messageEnded` for the open message, then
+    // `error interruptedByRestart` and `taskState stopped`; then its own run.
+    let repair = d.collect(&mut c, &chat).await;
+    let last = &repair.last().expect("repair").1;
+    assert_eq!(last["state"], "stopped", "{repair:#?}");
+    assert_eq!(last["reason"], "interruptedByRestart", "{repair:#?}");
     let ev = d.collect(&mut c, &chat).await;
+    assert_eq!(ev[0].1["type"], "userMessage", "{ev:#?}");
     assert_eq!(
         ev.last().map(|e| e.1["state"].clone()),
         Some(json!("waiting"))

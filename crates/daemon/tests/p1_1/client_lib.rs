@@ -135,7 +135,9 @@ async fn t88_dropped_connection() {
     assert_eq!(fake.connections(), 1, "the library reconnected");
 }
 
-/// T-P1.1-97 (e): `stop_all_tasks` through the client library (A20).
+/// T-P1.1-97 (e), rewritten for P1.5 T4 (test fix, P1.5 test agent): the
+/// client library no longer has `stop_all_tasks`, and the method answers
+/// -32601 through it (T-P1.5-61).
 #[tokio::test]
 async fn t97e_stop_all_tasks_library() {
     let home = TempDir::new("t97e");
@@ -143,5 +145,12 @@ async fn t97e_stop_all_tasks_library() {
     let conn = connect_or_start(config(&home.path, Arc::new(CurrentUserOwnerCheck)))
         .await
         .expect("connect");
-    assert_eq!(conn.client.stop_all_tasks().await.expect("stopAllTasks"), 0);
+    let r: Result<Value, CallError> = conn
+        .client
+        .request("daemon.stopAllTasks", &json!({}))
+        .await;
+    assert!(
+        matches!(&r, Err(CallError::Rpc(e)) if e.code == -32601),
+        "{r:?}"
+    );
 }

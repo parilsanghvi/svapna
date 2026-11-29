@@ -382,6 +382,11 @@ pub struct Setup {
     pub clock: Option<Arc<dyn Clock>>,
     pub excludes: Option<PathBuf>,
     pub home: Option<PathBuf>,
+    /// P1.5 W6: holds queued resumes (test fix and extension, P1.5 test
+    /// agent).
+    pub resume_gate: Option<svapna_daemon_lib::ResumeGate>,
+    /// P1.5 W15: called by the tools at each file entry and 64 KB read.
+    pub tool_hook: Option<svapna_agent::run::ToolHook>,
 }
 
 impl D {
@@ -417,6 +422,8 @@ impl D {
                 clock,
                 jitter: Arc::new(NoJitter),
                 options: GeminiOptions::default(),
+                resume_gate: setup.resume_gate,
+                tool_hook: setup.tool_hook,
             },
             setup.excludes,
         )
@@ -454,6 +461,8 @@ impl D {
                 clock: Arc::new(TokioClock::new()),
                 jitter: Arc::new(NoJitter),
                 options: GeminiOptions::default(),
+                resume_gate: None,
+                tool_hook: None,
             },
         )
         .expect("restart");
@@ -499,11 +508,13 @@ impl D {
         c
     }
 
-    /// Waits (up to 5 s) for `meta.state` to be `idle`. The loop sets it
-    /// just after its last event (see T-P1.4-156 for that window).
+    /// Waits (up to 5 s) for `meta.state` to be `idle`, or `stopped` after a
+    /// stopped run (P1.5 M1, M2 amend P1.4 T2: test fix, P1.5 test agent).
+    /// The loop sets it with its last event (see T-P1.4-156 for that
+    /// window).
     pub async fn wait_idle(&self, chat: &str) {
         let deadline = Instant::now() + Duration::from_secs(5);
-        while self.meta(chat)["state"] != "idle" {
+        while !matches!(self.meta(chat)["state"].as_str(), Some("idle" | "stopped")) {
             assert!(Instant::now() < deadline, "the chat never went idle");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -730,6 +741,15 @@ impl Client {
         }
     }
 
+    /// The next line of any kind (set-aside ones first), for P1.5's
+    /// `chat.subscriptionEnded` checks (extension, P1.5 test agent).
+    pub async fn next_note(&mut self, wait: Duration) -> Option<Value> {
+        if let Some(v) = self.notes.pop_front() {
+            return Some(v);
+        }
+        self.line(wait).await
+    }
+
     /// Whether any chat event for `chat` arrives within `wait`.
     pub async fn quiet(&mut self, chat: &str, wait: Duration) -> bool {
         self.chat_event(chat, wait).await.is_none()
@@ -808,16 +828,27 @@ pub fn store_parity(records: &[Value], events: &[(u64, Value)]) {
     }
 }
 
-/// EG: the G3 grammar over one run's events.
+/// EG: the G3 grammar over one run's events. P1.5 extends it (test fix,
+/// P1.5 test agent): a run starts with `userMessage` or, for a resume,
+/// `resumed` (W21) followed after `taskState running` by its `harnessNote`
+/// (W4); a Stop's `cancelRequested` (W1) may come anywhere mid-run; and
+/// `messageEnded` may end `interruptedByUser` or `interruptedByRestart`.
 #[track_caller]
 pub fn grammar(events: &[(u64, Value)]) {
     let ev: Vec<&Value> = events.iter().map(|(_, e)| e).collect();
     let ty = |e: &Value| e["type"].as_str().unwrap_or_default().to_owned();
-    assert_eq!(ty(ev[0]), "userMessage", "{ev:#?}");
+    let resumed = ty(ev[0]) == "resumed";
+    assert!(ty(ev[0]) == "userMessage" || resumed, "{ev:#?}");
     assert!(
         ty(ev[1]) == "taskState" && ev[1]["state"] == "running",
         "{ev:#?}"
     );
+    let body_start = if resumed {
+        assert_eq!(ty(ev[2]), "harnessNote", "a resume's note: {ev:#?}");
+        3
+    } else {
+        2
+    };
     let last = ev[ev.len() - 1];
     assert_eq!(ty(last), "taskState");
     if last["state"] == "stopped" {
@@ -833,9 +864,10 @@ pub fn grammar(events: &[(u64, Value)]) {
     let mut answered = 0;
     let mut last_part: i64 = -1;
     let mut closed_parts: Vec<i64> = Vec::new();
-    for e in &ev[2..ev.len() - 1] {
+    for e in &ev[body_start..ev.len() - 1] {
         let t = ty(e);
         match t.as_str() {
+            "cancelRequested" => {}
             "messageStarted" => {
                 assert!(open.is_none(), "nested message: {ev:#?}");
                 assert_eq!(

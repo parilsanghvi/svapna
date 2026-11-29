@@ -484,34 +484,30 @@ async fn t78_second_hello() {
     assert_eq!(code(&r), Some(-32601));
 }
 
-/// T-P1.1-97 (a to d): `daemon.stopAllTasks` (A20, R3-1).
+/// T-P1.1-97 (a to d), rewritten for P1.5 T4 and W16 (test fix, P1.5 test
+/// agent; also T-P1.5-61): `daemon.stopAllTasks` is gone. A normal
+/// connection gets -32601; a -32003 connection gets -32003 (H4).
 #[tokio::test]
 async fn t97_stop_all_tasks() {
     let home = TempDir::new("t97");
     let mut d = TestDaemon::start(&home.path);
-    // (a) normal connection.
+    // (a) normal connection, with and without params.
     let mut raw = d.ready().await;
     let r = raw.call("daemon.stopAllTasks", json!({})).await;
-    assert_eq!(r["result"], json!({ "stopped": 0 }), "{r}");
-    // (d) malformed params, and an extra field. Scalar params make the
-    // request itself invalid in JSON-RPC 2.0 (-32600, as in T-P1.1-72).
-    let r = raw.call("daemon.stopAllTasks", json!([])).await;
-    assert_eq!(code(&r), Some(-32602), "[]: {r}");
-    let r = raw.call("daemon.stopAllTasks", json!("x")).await;
-    assert_eq!(code(&r), Some(-32600), "\"x\": {r}");
+    assert_eq!(code(&r), Some(-32601), "{r}");
     let r = raw
         .call("daemon.stopAllTasks", json!({ "futureField": 1 }))
         .await;
-    assert_eq!(r["result"], json!({ "stopped": 0 }), "{r}");
+    assert_eq!(code(&r), Some(-32601), "{r}");
     assert!(d.running());
-    // (b) on a -32003 connection.
+    // (b) on a -32003 connection (W16).
     let mut raw = d.raw().await;
     let r = raw
         .call("daemon.hello", hello_params(&d.token(), PROTO + 1))
         .await;
     assert_eq!(code(&r), Some(-32003));
     let r = raw.call("daemon.stopAllTasks", json!({})).await;
-    assert_eq!(r["result"], json!({ "stopped": 0 }), "{r}");
+    assert_eq!(code(&r), Some(-32003), "{r}");
     let r = raw.call("foo.bar", json!({})).await;
     assert_eq!(code(&r), Some(-32003));
     // (c) as the first message.

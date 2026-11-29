@@ -9,7 +9,8 @@ import type { ChatEventParams } from "../generated/ChatEventParams";
 import type { HelloParams } from "../generated/HelloParams";
 import type { HelloResult } from "../generated/HelloResult";
 import type { ProviderSetKeyParams } from "../generated/ProviderSetKeyParams";
-import type { StopAllTasksResult } from "../generated/StopAllTasksResult";
+import type { ChatSubscribeParams } from "../generated/ChatSubscribeParams";
+import type { ChatResumeResult } from "../generated/ChatResumeResult";
 
 export const event: ChatEventParams = {
   chatId: "c1",
@@ -49,7 +50,17 @@ export const helloParams: HelloParams = {
 
 export const setKey: ProviderSetKeyParams = { provider: "gemini", key: "k" };
 
-export const stopped: StopAllTasksResult = { stopped: 0 };
+// P1.5 T4 removed StopAllTasksResult (test fix, P1.5 test agent); the P1.5
+// types take its place.
+export const subscribe: ChatSubscribeParams = { chatId: "c1", afterSeq: 0 };
+
+export const badAfterSeq: ChatSubscribeParams = {
+  chatId: "c1",
+  // @ts-expect-error afterSeq is a number, never a bigint (P2).
+  afterSeq: 1n,
+};
+
+export const resumed: ChatResumeResult = { taskId: "t1" };
 
 export const badSeq: ChatEventParams = {
   chatId: "c1",
@@ -79,6 +90,10 @@ export function isTextDelta(e: ChatEvent): boolean {
     case "layer1Reask":
     case "taskState":
     case "error":
+    // P1.5 W1, W4, W21 (test fix, P1.5 test agent).
+    case "cancelRequested":
+    case "resumed":
+    case "harnessNote":
       return false;
   }
 }
