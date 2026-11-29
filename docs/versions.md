@@ -25,7 +25,7 @@ Licences were checked against the `deny.toml` allow list on the same day, from t
 | tauri-build | 2.8.0 | `app/src-tauri` (build) | https://crates.io/api/v1/crates/tauri-build `max_stable_version` | 2026-11-28 | |
 | getrandom | 0.4.3 | `svapna-daemon` (handshake token, H2), `svapna-store` (UUIDv7 ids, temp file names, P1.2 D1, S21), `svapna-provider` (back-off jitter, E2, V25); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/getrandom `max_stable_version` | 2026-11-29 | |
 | semver | 1.0.28 | `svapna-protocol` (version rule, C3, L3); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/semver `max_stable_version` | 2026-11-29 | |
-| serde | 1.0.229 | `svapna-protocol`, `svapna-ipc`, `svapna-store`, `svapna-provider`, `svapna-agent`, `svapna-app`; licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/serde `max_stable_version` | 2026-11-29 | |
+| serde | 1.0.229 | `svapna-protocol`, `svapna-ipc`, `svapna-store`, `svapna-provider`, `svapna-agent`, `svapna-app`, `svapna-policy` (rules and verdicts as JSON, P2.1 V2); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/serde `max_stable_version` | 2026-11-29 | |
 | serde_json | 1.0.154 | `svapna-protocol`, `svapna-ipc`, `svapna-daemon`, `svapna-store`, `svapna-provider`, `svapna-agent`, `svapna-app`; licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/serde_json `max_stable_version` | 2026-11-29 | |
 | sha2 | 0.11.2 | `svapna-ipc` (pipe name, S1); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/sha2 `max_stable_version` | 2026-11-29 | |
 | subtle | 2.6.1 | `svapna-daemon` (constant-time token compare, H3); licence BSD-3-Clause | https://crates.io/api/v1/crates/subtle `max_stable_version` | 2026-11-29 | |
@@ -37,7 +37,7 @@ Licences were checked against the `deny.toml` allow list on the same day, from t
 | keyring-core | 1.1.0 | `svapna-provider` (the key store, K1); licence MIT OR Apache-2.0; published 2026-11-20 | https://crates.io/api/v1/crates/keyring-core `max_stable_version` and the version's `created_at` | 2026-11-29 | |
 | reqwest | 0.13.5 | `svapna-provider` (Gemini over HTTPS, G1), default features off, `rustls` on (rustls with the aws-lc-rs provider and the platform verifier); licence MIT OR Apache-2.0; published 2026-09-08 | https://crates.io/api/v1/crates/reqwest `max_stable_version` and the version's `created_at` | 2026-11-29 | |
 | ts-rs | 12.0.1 | `svapna-protocol` (TypeScript types, P2); licence MIT | https://crates.io/api/v1/crates/ts-rs `max_stable_version` | 2026-11-29 | |
-| uuid | 1.29.3 | `svapna-provider` (`call_` plus a UUIDv7, V19), `svapna-agent` (message and task ids, P1.4 M5, T1), feature `v7`; licence Apache-2.0 OR MIT; published 2026-11-17 | https://crates.io/api/v1/crates/uuid `max_stable_version` and the version's `created_at` | 2026-11-29 | |
+| uuid | 1.29.3 | `svapna-provider` (`call_` plus a UUIDv7, V19), `svapna-agent` (message and task ids, P1.4 M5, T1), feature `v7`; `svapna-policy` (checking that a rule id is a UUID, P2.1 R6), default features off; licence Apache-2.0 OR MIT; published 2026-11-17 | https://crates.io/api/v1/crates/uuid `max_stable_version` and the version's `created_at` | 2026-11-29 | |
 | windows-sys | 0.61.2 | `svapna-winsys` only (K28); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/windows-sys `max_stable_version` | 2026-11-29 | |
 | ignore | 0.4.35 | `svapna-agent` (`list` and `search` walks with git's ignore rules and gitignore-style globs, P1.4 R1, R2, G7, G8, H22); licence Unlicense OR MIT; published 2026-11-22 | https://crates.io/api/v1/crates/ignore/versions (newest stable, and its `created_at`) | 2026-11-29 | |
 | jsonschema | 0.63.2 | `svapna-agent` (layer 1: tool arguments checked against their JSON Schema, P1.4 V1), default features off (no HTTP or file schema resolution); licence MIT; published 2026-11-26. Its chain jsonschema -> referencing 0.63.2 -> fluent-uri 0.4.1 (MIT) -> borrow-or-share 0.2.4 is MIT-0, added to the allow list by the Fable reviewer on 2026-11-29 (borrow-or-share is MIT-0 from 0.2.2; fluent-uri 0.4.1 requires 0.2.4 or later) | https://crates.io/api/v1/crates/jsonschema/versions (newest stable, and its `created_at`); https://crates.io/api/v1/crates/borrow-or-share/versions and fluent-uri 0.4.1's `Cargo.toml` for the chain | 2026-11-29 | |
@@ -46,6 +46,7 @@ Licences were checked against the `deny.toml` allow list on the same day, from t
 | rfd | 0.18.0 | `svapna-app` (the native folder picker and confirmations, run in Rust, P1.6 A2, A6), default features off (Linux portal and Wayland only); licence MIT; published 2026-11-07. It depends on windows-sys itself; K28 limits direct dependencies of svapna's crates only | https://crates.io/api/v1/crates/rfd `max_stable_version` and the version's `created_at` | 2026-11-29 | |
 | open | 5.4.5 | `svapna-app` (http(s) links and the diagnostics log opened with the system's default handler, P1.6 A5, A2); licence MIT; published 2026-10-22 | https://crates.io/api/v1/crates/open `max_stable_version` and the version's `created_at` | 2026-11-29 | |
 | windows-native-keyring-store | 1.1.0 | `svapna-provider` (the Windows Credential Manager store for keyring-core, K1), default features off (no `search`); licence MIT OR Apache-2.0; published 2026-05-24. It depends on windows-sys itself; K28 limits direct dependencies of svapna's crates only | https://crates.io/api/v1/crates/windows-native-keyring-store `max_stable_version` and the version's `created_at` | 2026-11-29 | |
+| brush-parser | 0.5.0 | `svapna-policy` (the bash parser behind svapna's own shell tree, P2.1 P1), default features off; licence MIT; published 2026-11-26. Its normal dependencies were read for I/O on Windows: none reads files, the environment, the registry or the network; `cached` brings `web-time`, a clock type used only by timed caches (the engine calls none of brush-parser's cached functions: it tokenizes uncached and parses tokens), `ahash` is built without `runtime-rng`, and `tracing` is a facade with no subscriber of its own. The list is pinned by the purity check in `scripts/ci.ps1` (P2.1 N1). Built with `opt-level = 3` in dev and test builds, with `peg-runtime` and `svapna-policy`, for P8's time and stack limits | https://crates.io/api/v1/crates/brush-parser (`max_stable_version` and the version's `created_at`, dependencies from `/0.5.0/dependencies`) | 2026-11-30 | |
 
 ## npm packages (`app/package.json`)
 
@@ -111,6 +112,13 @@ Still to check live (TODO). Each result goes into the table above, with its sour
 - `gemini-4-hydrogen`'s context size and free-tier TPM (Paril reads the limits in AI Studio), and whether Gemini's model metadata gives the context size (D4). Until they are filled in, the capability table in `crates/provider/src/gemini/model.rs` has both unknown, so no pre-send TPM check runs for it unless `providers.gemini.input_tpm."gemini-4-hydrogen"` is set.
 - The docs page that labels `streamGenerateContent` "legacy", and the date it was read (G1).
 - Deferred with summarising: whether summarising old turns invalidates signatures.
+## Policy build-time checks (P2.1)
+
+| What | Result | Source | Checked |
+| --- | --- | --- | --- |
+| brush-parser maintenance check (P1) | Passes: release 0.5.0 on 2026-11-26 and commits up to 2026-11-29 (`057d935`), within 12 months; no RustSec advisory (`cargo deny check advisories` passes); a clean build on Rust 1.100.1 | https://crates.io/api/v1/crates/brush-parser, https://api.github.com/repos/reubeno/brush/commits and `/releases`, `cargo deny --locked check` | 2026-11-30 |
+| brush-parser's dependency tree does no I/O (P1, N1) | Passes: `cargo tree -p svapna-policy -e normal` on both Windows targets lists 49 crates (svapna-policy included), each read for I/O; the parser reads only the in-memory text it is given | `cargo tree`, the crates' sources under `CARGO_HOME` | 2026-11-30 |
+
 ## Tracked items
 
 | Item | Due | Action |

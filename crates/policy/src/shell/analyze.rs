@@ -1,0 +1,789 @@
+//! Walking the shell tree: simple commands, wrappers, P4's lists, `cd` tracking and path arguments (P2 to P7, A1 to A5).
+
+use std::collections::HashMap;
+
+use super::issue;
+use super::tree::{
+    AndOr, Command, Compound, Joiner, Pipeline, RedirOp, Redirect, Script, Simple, Target, Timed,
+};
+use super::word::{self, Word, WordEnv};
+use crate::context::Resolver;
+use crate::model::{ParseCause, ParseIssue, PathProblem};
+use crate::path::{self, Flavor, NormPath, PathEnv, Resolved};
+use crate::secret;
+
+/// How a path is used by a command (A1, A3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum UseKind {
+    Argument,
+    ReadTarget,
+    WriteTarget,
+}
+
+/// A path resolved, or why it could not be.
+pub(crate) type Outcome = Result<Resolved, PathProblem>;
+
+/// One path a command touches.
+#[derive(Debug, Clone)]
+pub(crate) struct PathUse {
+    pub(crate) kind: UseKind,
+    pub(crate) text: String,
+    pub(crate) outcome: Result<Resolved, PathProblem>,
+    pub(crate) word_index: Option<usize>,
+}
+
+/// One simple command (or a compound's redirects) as understood.
+#[derive(Debug, Clone)]
+pub(crate) struct CommandFacts {
+    pub(crate) words: Vec<Word>,
+    pub(crate) effective: Option<usize>,
+    pub(crate) wrapping: Wrapping,
+    pub(crate) origin: Origin,
+    pub(crate) paths: Vec<PathUse>,
+    pub(crate) runs_file: Option<NormPath>,
+    pub(crate) secrets: Vec<String>,
+}
+
+/// Whether a command was unwrapped from P6's wrappers, and whether a wrapper was named by a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wrapping {
+    None,
+    Bare,
+    Path,
+}
+
+/// What a command entry stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Origin {
+    /// A simple command.
+    Simple,
+    /// `[[ … ]]` or `(( … ))`, which always ask (P2).
+    Test,
+    /// A compound command's redirects.
+    Redirects,
+}
+
+/// Where a list sits, for `cd` tracking (P7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    Top,
+    Subshell,
+    Nested,
+}
+
+const BUILTINS: [&str; 12] = [
+    "eval", "source", ".", "exec", "coproc", "alias", "trap", "set", "shopt", "enable", "hash",
+    "builtin",
+];
+const STATE_CHANGERS: [&str; 6] = ["export", "unset", "declare", "typeset", "local", "readonly"];
+const INTERPRETERS: [&str; 17] = [
+    "bash", "sh", "zsh", "dash", "ksh", "python", "python3", "py", "pypy", "node", "deno", "bun",
+    "perl", "ruby", "php", "lua", "rscript",
+];
+const ALWAYS_INLINE: [&str; 3] = ["pwsh", "powershell", "cmd"];
+const RUNNERS: [&str; 25] = [
+    "xargs", "parallel", "watch", "nohup", "setsid", "stdbuf", "winpty", "busybox", "sudo", "doas",
+    "gsudo", "runas", "start", "schtasks", "at", "wmic", "wsl", "explorer", "rundll32", "mshta",
+    "cscript", "wscript", "regsvr32", "env", "popd",
+];
+const FIND_EXEC: [&str; 4] = ["-exec", "-execdir", "-ok", "-okdir"];
+const GIT_GLOBAL_REFUSED: [&str; 6] = [
+    "-c",
+    "-C",
+    "--git-dir",
+    "--work-tree",
+    "--exec-path",
+    "--config-env",
+];
+const GIT_GLOBAL_WITH_VALUE: [&str; 3] = ["--namespace", "--super-prefix", "--attr-source"];
+
+/// A command name as P4 and the wrappers see it: its base name, lower-cased, `.exe`, `.cmd`, `.bat` or `.com` stripped (W15).
+pub(crate) fn command_key(word: &str) -> String {
+    let base = word.rsplit(path::is_sep).next().unwrap_or(word);
+    let lower = base.to_lowercase();
+    for ext in [".exe", ".cmd", ".bat", ".com"] {
+        if let Some(stem) = lower.strip_suffix(ext)
+            && !stem.is_empty()
+        {
+            return stem.to_owned();
+        }
+    }
+    lower
+}
+
+/// A bare name's comparison form for R3: lower-cased with the executable suffix stripped.
+pub(crate) fn bare_key(word: &str) -> String {
+    let lower = word.to_lowercase();
+    for ext in [".exe", ".cmd", ".bat", ".com"] {
+        if let Some(stem) = lower.strip_suffix(ext)
+            && !stem.is_empty()
+        {
+            return stem.to_owned();
+        }
+    }
+    lower
+}
+
+/// Whether a name is one of P4's interpreters, with versioned `python` and `pypy` names added.
+pub(crate) fn is_interpreter(name: &str) -> bool {
+    let versioned = |prefix: &str| {
+        name.strip_prefix(prefix).is_some_and(|rest| {
+            rest.starts_with(|c: char| c.is_ascii_digit())
+                && rest.chars().all(|c| c.is_ascii_digit() || c == '.')
+        })
+    };
+    INTERPRETERS.contains(&name) || versioned("python") || versioned("pypy") || name == "pythonw"
+}
+
+/// Whether a name is excluded from Always allow because P4 lists it unconditionally (L2, W18).
+pub(crate) fn is_unconditional_p4(name: &str) -> bool {
+    BUILTINS.contains(&name)
+        || STATE_CHANGERS.contains(&name)
+        || is_interpreter(name)
+        || ALWAYS_INLINE.contains(&name)
+        || RUNNERS.contains(&name)
+        || matches!(name, "time" | "nice" | "timeout" | "command")
+}
+
+/// Whether a word looks like a path (W1, W22).
+pub(crate) fn looks_like_path(text: &str) -> bool {
+    let mut chars = text.chars();
+    let starts_drive =
+        chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.next() == Some(':');
+    text.contains(path::is_sep) || text.starts_with('.') || text.starts_with('~') || starts_drive
+}
+
+/// A URL, an `@scope/name` package or a `name@version` spec, none of which is a path (A1).
+fn is_not_a_path(text: &str) -> bool {
+    let url = text.find("://").is_some_and(|i| {
+        i > 0
+            && text[..i].starts_with(|c: char| c.is_ascii_alphabetic())
+            && text[..i]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+    });
+    let scoped = text.strip_prefix('@').is_some_and(|rest| {
+        let mut parts = rest.split('/');
+        let (scope, name, extra) = (parts.next(), parts.next(), parts.next());
+        scope.is_some_and(|s| !s.is_empty() && !s.contains('\\'))
+            && name.is_some_and(|n| !n.is_empty() && !n.contains('\\'))
+            && extra.is_none()
+    });
+    let versioned = text.find('@').is_some_and(|i| {
+        i > 0
+            && !text[..i].contains(path::is_sep)
+            && !text[i + 1..].is_empty()
+            && !text[i + 1..].contains(path::is_sep)
+            && !text[i + 1..].contains('@')
+    });
+    url || scoped || versioned
+}
+
+/// `/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/stdin` and `NUL`: allowed, never resolved (A1).
+fn is_special_target(text: &str) -> bool {
+    matches!(
+        text,
+        "/dev/null" | "/dev/stdout" | "/dev/stderr" | "/dev/stdin"
+    ) || text.eq_ignore_ascii_case("nul")
+}
+
+/// Whether a short-option cluster (`-ix`, not `--x`) holds `letter`.
+fn short_cluster_has(word: &str, letter: char) -> bool {
+    word.strip_prefix('-')
+        .is_some_and(|rest| !rest.starts_with('-') && rest.contains(letter))
+}
+
+/// The git form that makes the action not fully parsed, if any (P4, W15, W22).
+fn git_form(args: &[Word]) -> Option<String> {
+    for a in args {
+        let name = a.text.split('=').next().unwrap_or("");
+        if matches!(name, "--upload-pack" | "--receive-pack") {
+            return Some(a.text.clone());
+        }
+    }
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].text.as_str();
+        if a == "--" {
+            i += 1;
+            break;
+        }
+        if !a.starts_with('-') {
+            break;
+        }
+        let name = a.split('=').next().unwrap_or("");
+        let attached = !a.starts_with("--") && (a.starts_with("-c") || a.starts_with("-C"));
+        if GIT_GLOBAL_REFUSED.contains(&name) || attached {
+            return Some(a.to_owned());
+        }
+        if GIT_GLOBAL_WITH_VALUE.contains(&a) {
+            i += 1;
+        }
+        i += 1;
+    }
+    let sub = args.get(i)?.text.to_lowercase();
+    let rest = &args[i + 1..];
+    let any = |f: &dyn Fn(&str) -> bool| rest.iter().find(|w| f(&w.text)).map(|w| w.text.clone());
+    let exec = |w: &str| w == "--exec" || w.starts_with("--exec=");
+    match sub.as_str() {
+        "config" => Some(sub),
+        "submodule" => any(&|w| w == "foreach"),
+        "bisect" => any(&|w| w == "run"),
+        "rebase" => any(&|w| exec(w) || short_cluster_has(w, 'x')),
+        "push" | "archive" => any(&exec),
+        "clone" | "fetch" | "pull" | "ls-remote" => any(&|w| short_cluster_has(w, 'u')),
+        _ => None,
+    }
+}
+
+/// Whether a word is a `nice -n` value.
+fn is_number(text: &str) -> bool {
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Whether a word is a `timeout` duration.
+fn is_duration(text: &str) -> bool {
+    let body = text.strip_suffix(['s', 'm', 'h', 'd']).unwrap_or(text);
+    let mut parts = body.splitn(2, '.');
+    let whole = parts.next().unwrap_or("");
+    let frac = parts.next();
+    let digits = |s: &str| s.chars().all(|c| c.is_ascii_digit());
+    match frac {
+        None => !whole.is_empty() && digits(whole),
+        Some(f) => (!whole.is_empty() || !f.is_empty()) && digits(whole) && digits(f),
+    }
+}
+
+/// Walks a parsed command, resolving paths through the caller's resolver.
+pub(crate) struct Walker<'a> {
+    pub(crate) env: &'a PathEnv,
+    pub(crate) words_env: &'a WordEnv,
+    pub(crate) resolver: &'a dyn Resolver,
+    pub(crate) commands: Vec<CommandFacts>,
+    pub(crate) issues: Vec<ParseIssue>,
+    pub(crate) header_secrets: Vec<String>,
+    state_changes: Vec<usize>,
+    resolved: HashMap<String, Vec<(NormPath, Outcome)>>,
+}
+
+impl<'a> Walker<'a> {
+    pub(crate) fn new(
+        env: &'a PathEnv,
+        words_env: &'a WordEnv,
+        resolver: &'a dyn Resolver,
+    ) -> Self {
+        Self {
+            env,
+            words_env,
+            resolver,
+            commands: Vec::new(),
+            issues: Vec::new(),
+            header_secrets: Vec::new(),
+            state_changes: Vec::new(),
+            resolved: HashMap::new(),
+        }
+    }
+
+    fn note(&mut self, cause: ParseCause, detail: &str) {
+        self.issues.push(ParseIssue {
+            cause,
+            detail: Some(detail.to_owned()),
+            path_problem: None,
+        });
+    }
+
+    fn note_path(&mut self, cause: ParseCause, detail: &str, problem: PathProblem) {
+        self.issues.push(ParseIssue {
+            cause,
+            detail: Some(detail.to_owned()),
+            path_problem: Some(problem),
+        });
+    }
+
+    fn eval(&self, raw: &str) -> Word {
+        word::evaluate(raw, self.words_env)
+    }
+
+    /// Resolves a word's text as a Git Bash path from `cwd` (A2), once per text and folder.
+    fn resolve(&mut self, text: &str, cwd: &NormPath) -> Result<Resolved, PathProblem> {
+        if let Some(known) = self
+            .resolved
+            .get(text)
+            .and_then(|seen| seen.iter().find(|(folder, _)| folder.keys() == cwd.keys()))
+        {
+            return known.1.clone();
+        }
+        let outcome = path::lexical(text, Flavor::Bash, cwd, self.env)
+            .and_then(|lex| path::resolve(&lex, self.resolver));
+        self.resolved
+            .entry(text.to_owned())
+            .or_default()
+            .push((cwd.clone(), outcome.clone()));
+        outcome
+    }
+
+    /// Walks the whole command from the start folder, then applies the export-before-command rule.
+    pub(crate) fn walk(&mut self, script: &Script, start: &NormPath) {
+        self.walk_script(script, start, Scope::Top);
+        let last = self.commands.len();
+        if self.state_changes.iter().any(|i| i + 1 < last) {
+            self.issues.push(issue(ParseCause::StateBeforeCommand));
+        }
+    }
+
+    fn walk_script(&mut self, script: &Script, cwd: &NormPath, scope: Scope) {
+        let n = script.items.len();
+        for (idx, item) in script.items.iter().enumerate() {
+            if item.background {
+                self.issues.push(issue(ParseCause::Background));
+            }
+            self.walk_and_or(&item.list, cwd, scope, idx + 1 == n && !item.background);
+        }
+    }
+
+    /// A pipeline that is a lone `cd` or `pushd`, the only form P7 may track.
+    fn cd_candidate<'p>(&self, p: &'p Pipeline) -> Option<&'p Simple> {
+        if p.bang || p.timed != Timed::No || p.commands.len() != 1 {
+            return None;
+        }
+        let Command::Simple(s) = &p.commands[0] else {
+            return None;
+        };
+        let first = self.eval(s.words.first()?);
+        (first.known && matches!(command_key(&first.text).as_str(), "cd" | "pushd")).then_some(s)
+    }
+
+    fn walk_and_or(&mut self, list: &AndOr, cwd: &NormPath, scope: Scope, is_last: bool) {
+        let all_and = list.rest.iter().all(|(j, _)| *j == Joiner::And);
+        let trackable = scope != Scope::Nested && all_and && is_last;
+        let mut cur = cwd.clone();
+        let pipelines = std::iter::once(&list.first).chain(list.rest.iter().map(|(_, p)| p));
+        for p in pipelines {
+            if let Some(simple) = self.cd_candidate(p) {
+                if let Some(next) = self.walk_cd(simple, &cur, trackable) {
+                    cur = next;
+                }
+            } else {
+                self.walk_pipeline(p, &cur);
+            }
+        }
+    }
+
+    /// A `cd` with no options and one known target that exists as a folder is tracked (P7).
+    fn walk_cd(&mut self, simple: &Simple, cwd: &NormPath, trackable: bool) -> Option<NormPath> {
+        let mut next = None;
+        if trackable
+            && simple.assignments.is_empty()
+            && simple.redirects.is_empty()
+            && simple.substitutions.is_empty()
+            && simple.words.len() == 2
+        {
+            let target = self.eval(&simple.words[1]);
+            if target.known
+                && !target.text.is_empty()
+                && !target.text.starts_with('-')
+                && let Ok(r) = self.resolve(&target.text, cwd)
+                && r.exists
+                && r.is_folder
+            {
+                next = Some(r.final_path);
+            }
+        }
+        self.analyse_simple(simple, cwd, next.is_some(), Wrapping::None);
+        next
+    }
+
+    fn walk_pipeline(&mut self, p: &Pipeline, cwd: &NormPath) {
+        if p.timed == Timed::Posix {
+            self.note(ParseCause::Wrapper, "time -p");
+        }
+        let wrapping = if p.timed == Timed::No {
+            Wrapping::None
+        } else {
+            Wrapping::Bare
+        };
+        for cmd in &p.commands {
+            self.walk_command(cmd, cwd, wrapping);
+        }
+    }
+
+    fn walk_command(&mut self, cmd: &Command, cwd: &NormPath, wrapping: Wrapping) {
+        match cmd {
+            Command::Simple(s) => self.analyse_simple(s, cwd, false, wrapping),
+            Command::Compound(c, redirects) => {
+                if !redirects.is_empty() {
+                    let mut facts = CommandFacts {
+                        words: Vec::new(),
+                        effective: None,
+                        wrapping,
+                        origin: Origin::Redirects,
+                        paths: Vec::new(),
+                        runs_file: None,
+                        secrets: Vec::new(),
+                    };
+                    self.redirects(redirects, cwd, &mut facts);
+                    self.commands.push(facts);
+                }
+                self.walk_compound(c, cwd);
+            }
+            Command::Function(body) => {
+                self.issues.push(issue(ParseCause::FunctionDefinition));
+                self.walk_command(body, cwd, Wrapping::None);
+            }
+        }
+    }
+
+    fn check_words(&mut self, words: &[Word]) {
+        for w in words {
+            if !w.known {
+                self.note(ParseCause::UnknownWord, &w.raw);
+            }
+            if w.substitution {
+                self.note(ParseCause::CommandSubstitution, &w.raw);
+            }
+        }
+    }
+
+    fn secrets_of(words: &[Word]) -> Vec<String> {
+        let mut hits = Vec::new();
+        for w in words {
+            for text in [&w.text, &w.raw] {
+                if let Some(hit) = secret::secret_in_word(text) {
+                    hits.push(hit);
+                    break;
+                }
+            }
+        }
+        hits
+    }
+
+    fn arithmetic(&mut self, text: &str) {
+        if text.contains('$') || text.contains('`') {
+            self.note(ParseCause::UnknownWord, text);
+        }
+    }
+
+    fn pseudo(&mut self, words: Vec<Word>) {
+        let secrets = Self::secrets_of(&words);
+        self.commands.push(CommandFacts {
+            effective: (!words.is_empty()).then_some(0),
+            words,
+            wrapping: Wrapping::None,
+            origin: Origin::Test,
+            paths: Vec::new(),
+            runs_file: None,
+            secrets,
+        });
+    }
+
+    fn walk_compound(&mut self, c: &Compound, cwd: &NormPath) {
+        match c {
+            Compound::Subshell(s) => self.walk_script(s, cwd, Scope::Subshell),
+            Compound::Group(s) => self.walk_script(s, cwd, Scope::Nested),
+            Compound::Block {
+                header,
+                arithmetic,
+                bodies,
+            } => {
+                let words: Vec<Word> = header.iter().map(|h| self.eval(h)).collect();
+                self.check_words(&words);
+                let secrets = Self::secrets_of(&words);
+                self.header_secrets.extend(secrets);
+                for a in arithmetic {
+                    self.arithmetic(a);
+                }
+                for b in bodies {
+                    self.walk_script(b, cwd, Scope::Nested);
+                }
+            }
+            Compound::Arithmetic(text) => {
+                self.arithmetic(text);
+                let words = vec![Word {
+                    raw: "((".to_owned(),
+                    text: "((".to_owned(),
+                    known: true,
+                    substitution: false,
+                }];
+                self.pseudo(words);
+            }
+            Compound::Test(raw) => {
+                let mut words = vec![Word {
+                    raw: "[[".to_owned(),
+                    text: "[[".to_owned(),
+                    known: true,
+                    substitution: false,
+                }];
+                words.extend(raw.iter().map(|w| self.eval(w)));
+                self.check_words(&words);
+                self.pseudo(words);
+            }
+            Compound::Coproc(inner) => {
+                self.note(ParseCause::ShellBuiltin, "coproc");
+                self.walk_command(inner, cwd, Wrapping::None);
+            }
+        }
+    }
+
+    /// Unwraps P6's wrappers in turn (W16) to the effective command; a wrapper named by a path blocks allow rules.
+    fn unwrap(&mut self, words: &[Word], facts: &mut CommandFacts) -> Option<usize> {
+        let mut e = 0;
+        loop {
+            let Some(w) = words.get(e) else {
+                self.note(ParseCause::Wrapper, "nothing to run");
+                return None;
+            };
+            if !w.known {
+                return Some(e);
+            }
+            let name = command_key(&w.text);
+            let arg = |k: usize| words.get(e + k).map(|w| w.text.as_str());
+            let is_option = |k: usize| arg(k).is_some_and(|a| a.starts_with('-'));
+            let step = match name.as_str() {
+                "time" | "command" => (!is_option(1)).then_some(1),
+                "nice" => {
+                    if arg(1) == Some("-n") && arg(2).is_some_and(is_number) {
+                        Some(3)
+                    } else {
+                        (!is_option(1)).then_some(1)
+                    }
+                }
+                "timeout" => arg(1).filter(|a| is_duration(a)).map(|_| 2),
+                "env" => None,
+                _ => return Some(e),
+            };
+            if w.text.contains(path::is_sep) {
+                facts.wrapping = Wrapping::Path;
+            } else if facts.wrapping == Wrapping::None {
+                facts.wrapping = Wrapping::Bare;
+            }
+            let Some(step) = step else {
+                self.note(ParseCause::Wrapper, &w.text);
+                return None;
+            };
+            e += step;
+        }
+    }
+
+    /// P4's command-name checks on the effective command; returns the interpreter's script word, if any.
+    fn command_checks(&mut self, words: &[Word], e: usize, cd_ok: bool) -> Option<usize> {
+        let name = command_key(&words[e].text);
+        let args = &words[e + 1..];
+        let mut script = None;
+        if BUILTINS.contains(&name.as_str()) {
+            self.note(ParseCause::ShellBuiltin, &name);
+        }
+        if STATE_CHANGERS.contains(&name.as_str()) {
+            self.state_changes.push(self.commands.len());
+        }
+        if is_interpreter(&name) {
+            match args.first() {
+                Some(first) if !first.text.starts_with('-') => script = Some(e + 1),
+                _ => self.note(ParseCause::Interpreter, &name),
+            }
+        }
+        if ALWAYS_INLINE.contains(&name.as_str()) {
+            self.note(ParseCause::Interpreter, &name);
+        }
+        if RUNNERS.contains(&name.as_str()) {
+            let cause = if name == "popd" {
+                ParseCause::WorkingFolder
+            } else {
+                ParseCause::Runner
+            };
+            self.note(cause, &name);
+        }
+        if name == "find"
+            && let Some(a) = args.iter().find(|a| FIND_EXEC.contains(&a.text.as_str()))
+        {
+            self.note(ParseCause::FindExec, &a.text);
+        }
+        if name == "git"
+            && let Some(form) = git_form(args)
+        {
+            self.note(ParseCause::GitForm, &form);
+        }
+        if matches!(name.as_str(), "cd" | "pushd") && !cd_ok {
+            self.note(ParseCause::WorkingFolder, &name);
+        }
+        script
+    }
+
+    /// Records a path problem as a parse issue when it makes the action not fully parsed.
+    fn path_issue(&mut self, kind: UseKind, text: &str, problem: PathProblem) {
+        if problem == PathProblem::RemoteLink {
+            return;
+        }
+        if kind == UseKind::Argument && problem.is_refused_form() {
+            self.note_path(ParseCause::RefusedForm, text, problem);
+        } else if kind == UseKind::Argument || !problem.is_refused_form() {
+            self.note_path(ParseCause::UnresolvablePath, text, problem);
+        }
+    }
+
+    /// A1: argument words that are not options, `--name=value` values that look like paths.
+    fn arguments(&mut self, words: &[Word], from: usize, cwd: &NormPath, facts: &mut CommandFacts) {
+        let mut after_dashes = false;
+        for (idx, w) in words.iter().enumerate().skip(from) {
+            if !w.known {
+                continue;
+            }
+            let t = w.text.as_str();
+            let candidate = if !after_dashes && t == "--" {
+                after_dashes = true;
+                continue;
+            } else if !after_dashes && t.starts_with('-') && t != "-" {
+                match t.split_once('=') {
+                    Some((_, v)) if looks_like_path(v) => v,
+                    _ => continue,
+                }
+            } else {
+                t
+            };
+            if candidate.is_empty()
+                || candidate == "-"
+                || is_not_a_path(candidate)
+                || is_special_target(candidate)
+            {
+                continue;
+            }
+            if !looks_like_path(candidate) && candidate.contains(':') {
+                continue;
+            }
+            let outcome = self.resolve(candidate, cwd);
+            if let Err(problem) = outcome {
+                self.path_issue(UseKind::Argument, candidate, problem);
+            }
+            facts.paths.push(PathUse {
+                kind: UseKind::Argument,
+                text: candidate.to_owned(),
+                outcome,
+                word_index: Some(idx),
+            });
+        }
+    }
+
+    fn redirects(&mut self, redirects: &[Redirect], cwd: &NormPath, facts: &mut CommandFacts) {
+        for r in redirects {
+            match (&r.op, &r.target) {
+                (_, Target::Body(body)) => {
+                    if body.contains("$(") || body.contains('`') {
+                        self.issues.push(issue(ParseCause::HeredocSubstitution));
+                    }
+                }
+                (_, Target::Fd) => {}
+                (_, Target::Substitution(script)) => {
+                    self.issues.push(issue(ParseCause::ProcessSubstitution));
+                    self.walk_script(script, cwd, Scope::Nested);
+                }
+                (RedirOp::HereString, Target::Word(raw)) => {
+                    let w = self.eval(raw);
+                    self.check_words(std::slice::from_ref(&w));
+                    facts
+                        .secrets
+                        .extend(Self::secrets_of(std::slice::from_ref(&w)));
+                }
+                (op, Target::Word(raw)) => {
+                    let w = self.eval(raw);
+                    self.check_words(std::slice::from_ref(&w));
+                    if !w.known {
+                        continue;
+                    }
+                    let t = w.text.as_str();
+                    let descriptor =
+                        t == "-" || (!t.is_empty() && t.chars().all(|c| c.is_ascii_digit()));
+                    if matches!(op, RedirOp::DupInput | RedirOp::DupOutput) && descriptor {
+                        continue;
+                    }
+                    facts
+                        .secrets
+                        .extend(Self::secrets_of(std::slice::from_ref(&w)));
+                    if is_special_target(t) {
+                        continue;
+                    }
+                    let kind = if matches!(op, RedirOp::Read | RedirOp::DupInput) {
+                        UseKind::ReadTarget
+                    } else {
+                        UseKind::WriteTarget
+                    };
+                    let outcome = if t.is_empty() {
+                        Err(PathProblem::ResolverError)
+                    } else {
+                        self.resolve(t, cwd)
+                    };
+                    if let Err(problem) = outcome {
+                        self.path_issue(kind, t, problem);
+                    }
+                    facts.paths.push(PathUse {
+                        kind,
+                        text: t.to_owned(),
+                        outcome,
+                        word_index: None,
+                    });
+                }
+            }
+        }
+    }
+
+    fn analyse_simple(&mut self, s: &Simple, cwd: &NormPath, cd_ok: bool, wrapping: Wrapping) {
+        let assignments: Vec<Word> = s.assignments.iter().map(|a| self.eval(a)).collect();
+        if let Some(first) = assignments.first() {
+            self.note(ParseCause::Assignment, &first.raw);
+        }
+        for sub in &s.substitutions {
+            self.issues.push(issue(ParseCause::ProcessSubstitution));
+            self.walk_script(sub, cwd, Scope::Nested);
+        }
+        let words: Vec<Word> = s.words.iter().map(|w| self.eval(w)).collect();
+        self.check_words(&words);
+        self.check_words(&assignments);
+        let mut secrets = Self::secrets_of(&words);
+        secrets.extend(Self::secrets_of(&assignments));
+        let mut facts = CommandFacts {
+            effective: None,
+            wrapping,
+            origin: Origin::Simple,
+            paths: Vec::new(),
+            runs_file: None,
+            secrets,
+            words: Vec::new(),
+        };
+        let mut script = None;
+        if words.first().is_some_and(|w| w.known) {
+            let effective = self.unwrap(&words, &mut facts);
+            facts.effective = effective;
+            if let Some(e) = effective
+                && words[e].known
+            {
+                script = self.command_checks(&words, e, cd_ok);
+                self.arguments(&words, e + 1, cwd, &mut facts);
+                let command = &words[e].text;
+                if command.contains(path::is_sep) {
+                    match self.resolve(command, cwd) {
+                        Ok(r) => facts.runs_file = Some(r.final_path),
+                        Err(problem) => {
+                            let cause = if problem.is_refused_form() {
+                                ParseCause::RefusedForm
+                            } else {
+                                ParseCause::UnresolvablePath
+                            };
+                            self.note_path(cause, command, problem);
+                        }
+                    }
+                }
+            }
+        }
+        self.redirects(&s.redirects, cwd, &mut facts);
+        if let Some(idx) = script {
+            let file = facts.paths.iter().find(|p| p.word_index == Some(idx));
+            if let Some(PathUse { outcome: Ok(r), .. }) = file
+                && r.exists
+                && !r.is_folder
+            {
+                facts.runs_file = Some(r.final_path.clone());
+            }
+        }
+        facts.words = words;
+        self.commands.push(facts);
+    }
+}
