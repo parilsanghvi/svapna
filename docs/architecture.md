@@ -2,7 +2,7 @@
 
 > svapna (Sanskrit: "dream") is an agentic AI coding harness that dreams at night to improve itself alongside its human.
 
-**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md), [task orchestrator](deep-dives/orchestrator.md), [first build slice](deep-dives/first-slice.md), [Auto mode safety check](deep-dives/auto-mode.md). Open questions are listed at the end.
+**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md), [task orchestrator](deep-dives/orchestrator.md), [first build slice](deep-dives/first-slice.md), [Auto mode safety check](deep-dives/auto-mode.md), [OS sandbox (parked)](deep-dives/os-sandbox.md). Open questions are listed at the end.
 
 This document covers the **harness (the product)**. How we build it is a separate document: [development-process.md](development-process.md).
 
@@ -254,7 +254,7 @@ All seven layers ship in v1.
 - **Data-folder reach:** agent commands or other people on the machine can reach svapna's data folder. The user's decision.
 - **Single device:** memory lives on one machine and one memory repo serves all projects.
 - **Cold start:** nothing is learned in the first days, by design.
-- **Agent code runs before review (Auto mode, v1):** code the agent writes can run with the user's rights before they review it, for example through the project's test or build command. Such code can also use the network without a stop. Onboarding says so when it offers Auto. The OS sandbox deep dive (Windows first) is under way but has not yet found a design that contains this code without admin rights or an always-running system service, which v1 rules out. Until a sandbox passes its spike, this risk stays open and nothing in Auto is relaxed because of a sandbox.
+- **Agent code runs before review (Auto mode, v1):** code the agent writes can run with the user's rights before they review it, for example through the project's test or build command. Such code can also use the network without a stop. Onboarding says so when it offers Auto. The [OS sandbox deep dive](deep-dives/os-sandbox.md) (Windows first) found a design that contains this code without admin rights or an always-running system service, which v1 rules out, so it is parked. Until a sandbox passes its spike, this risk stays open and nothing in Auto is relaxed because of a sandbox.
 
 ---
 

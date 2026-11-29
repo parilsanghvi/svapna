@@ -9,7 +9,7 @@
 - **Deny rules always win.** Dangerous actions **always reach the user, even in Auto** (group 1 below, and group 2 unless the user wrote a rule for that exact command).
 - **When the safety check can't run, svapna asks the user.** A short per-minute rate limit gets one retry within about 60 seconds first; a daily limit asks at once.
 - **Auto doesn't change the end-of-task gate or human review.** Auto is a project default only the user can set, overridable per chat with Shift+Tab.
-- **Auto ships in v1 before an OS sandbox exists**, with the risk accepted in writing (section 8 of the architecture). The OS sandbox is the next safety deep dive, Windows first.
+- **Auto ships in v1 before an OS sandbox exists**, with the risk accepted in writing (section 8 of the architecture). The OS sandbox was investigated and parked ([OS sandbox deep dive](os-sandbox.md)).
 - **Each chat works in a separate clone**, not a git worktree, because a worktree shares settings, hooks, branches and stash with the user's checkout (see [architecture section 2](../architecture.md)).
 - **Auto needs that isolated workspace.** A chat set to Auto while working in place behaves like Ask and says why.
 - **The agent is told not to write dangerous commands.** Its system prompt and tool descriptions name the classes below and tell it to ask the user in chat instead; every stop tells it which class it hit. This is the first line only: a planted instruction can override a prompt, so the checks in code stay the real guard.
@@ -70,6 +70,6 @@ These only add a stop, remove access, or are engineering detail inside the decid
 
 ## Later
 
-- **OS sandbox** for shell commands, Windows first (job objects, low integrity and AppContainer are the documented building blocks). Next safety deep dive.
-- **A local small classifier** (a Jev-style open-source model such as Kev) gets a measured trial beside the Gemini check on the labelled set, after the sandbox work. Jev itself is hosted and paid.
+- **OS sandbox** for shell commands, Windows first: investigated 2026-11-29, parked; see [the OS sandbox deep dive](os-sandbox.md).
+- **A local small classifier** (a Jev-style open-source model such as Kev) gets a measured trial beside the Gemini check once the labelled set exists. It no longer waits for the sandbox (Paril, 2026-11-29). Jev itself is hosted and paid.
 - **Recommended, not adopted:** a third review suggests the scripts rule (allow rules never cover a script the agent changed) in every mode. Paril kept it Auto-only for now.
