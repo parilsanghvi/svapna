@@ -16,6 +16,9 @@
 //! - [`registry`]: registry string values, for Git for Windows' install path
 //!   (P1.2 S27).
 //! - [`console`]: reading a secret from the console with no echo (P1.3 K5).
+//! - [`fsinfo`]: an entry's attributes and reparse tag, final paths and link
+//!   targets, for the read tools' containment and placeholder checks (P1.4
+//!   R3, G6 to G8).
 #![allow(
     unsafe_code,
     reason = "winsys is the one crate that may use unsafe code (P1.0 M2)"
@@ -23,6 +26,7 @@
 
 pub mod console;
 pub mod folders;
+pub mod fsinfo;
 pub mod job;
 pub mod pipe;
 pub mod process;

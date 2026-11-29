@@ -33,7 +33,8 @@ impl Clock for SystemClock {
 
 /// `at` as RFC 3339 in UTC with millisecond precision, for example
 /// `2026-11-29T07:05:44.123Z` (S22).
-pub(crate) fn rfc3339_utc(at: SystemTime) -> String {
+#[must_use]
+pub fn rfc3339_utc(at: SystemTime) -> String {
     let t = OffsetDateTime::from(at);
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",

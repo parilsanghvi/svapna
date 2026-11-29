@@ -2,7 +2,8 @@
 //! envelope, the error codes, the handshake, `daemon.shutdown`,
 //! `daemon.stopAllTasks`, and the shared types later packages build on (the
 //! chat event envelope, user message spans, `provider.setKey`), plus project
-//! identity and config warnings (P1.2 S1).
+//! identity and config warnings (P1.2 S1) and chats and their events (P1.4
+//! M1 to M8).
 //!
 //! The TypeScript types in `app/src/generated/` are generated from these with
 //! ts-rs (P2): run `scripts/gen-types.ps1`.
@@ -12,12 +13,18 @@
 //! `daemon.stopAllTasks` are frozen: they never change across protocol
 //! versions (H1, R3-1).
 
+mod chat;
 mod envelope;
 mod error;
 mod project;
 mod secret;
 mod version;
 
+pub use chat::{
+    ChatCreateParams, ChatCreateResult, ChatEvent, ChatGetParams, ChatGetResult, ChatInfo,
+    ChatListParams, ChatListResult, ChatSendParams, ChatSendResult, ChatState, MessageRole,
+    RetryingReason, StopReason, StoredChatEvent, TaskRunState, ToolResultOutcome,
+};
 pub use envelope::{
     ErrorObject, ErrorResponse, JsonRpcVersion, Notification, Request, RequestId, Response,
     SuccessResponse,
@@ -55,6 +62,14 @@ pub mod method {
     pub const PROVIDER_SET_KEY: &str = "provider.setKey";
     /// The chat event notification (P1, emitted from P1.4).
     pub const CHAT_EVENT: &str = "chat.event";
+    /// Creates a chat on a folder (P1.4 M1).
+    pub const CHAT_CREATE: &str = "chat.create";
+    /// Sends a user message to a chat and runs the agent (P1.4 M2).
+    pub const CHAT_SEND: &str = "chat.send";
+    /// Lists every chat (P1.4 M3).
+    pub const CHAT_LIST: &str = "chat.list";
+    /// Reads one chat's meta and stored events (P1.4 M3).
+    pub const CHAT_GET: &str = "chat.get";
     /// Resolves a picked folder to a project (P1.2 S1).
     pub const PROJECT_RESOLVE: &str = "project.resolve";
     /// Answers a pending project ask (P1.2 S1).
@@ -137,8 +152,9 @@ pub struct StopAllTasksResult {
     pub stopped: u32,
 }
 
-/// Params of the `chat.event` notification: one event of one chat (P1).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// Params of the `chat.event` notification: one event of one chat (P1,
+/// P1.4 M5).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ChatEventParams {
@@ -149,23 +165,6 @@ pub struct ChatEventParams {
     pub seq: u64,
     /// The event.
     pub event: ChatEvent,
-}
-
-/// A chat event, tagged with `type` (K26). P1.4 fills in the fields.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(tag = "type", rename_all = "camelCase")]
-#[ts(export)]
-pub enum ChatEvent {
-    /// A message started.
-    MessageStarted {},
-    /// A piece of streamed text.
-    TextDelta {},
-    /// The agent called a tool.
-    ToolCall {},
-    /// A tool returned its result.
-    ToolResult {},
-    /// The turn failed.
-    Error {},
 }
 
 /// Where a span of a user message came from (P1).

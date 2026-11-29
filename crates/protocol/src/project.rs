@@ -128,7 +128,7 @@ pub struct ConfigWarningParams {
 }
 
 /// The `data.reason` of a -32602 answer to `project.resolve` or
-/// `project.answer` (S37).
+/// `project.answer` (S37), or to a chat method (P1.4 M1, M2, M3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -141,6 +141,15 @@ pub enum InvalidParamsReason {
     UnknownAsk,
     /// The choice is neither a candidate's project id nor `"new"`.
     InvalidChoice,
+    /// `chat.create`: the folder has a pending project ask; `data.askId`
+    /// names it (P1.4 M1).
+    ProjectAskPending,
+    /// No chat has that id (P1.4 M2, M3).
+    UnknownChat,
+    /// The message is not a valid list of spans (P1.4 M2, P1.2 R7, S23).
+    InvalidMessage,
+    /// The chat's loop is running (P1.4 M2).
+    ChatBusy,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).
@@ -150,6 +159,9 @@ pub enum InvalidParamsReason {
 pub struct InvalidParamsData {
     /// What was wrong.
     pub reason: InvalidParamsReason,
+    /// The pending ask, for `projectAskPending` (P1.4 M1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask_id: Option<String>,
 }
 
 /// Why a store file could not be used, in a -32010 answer (S43).
