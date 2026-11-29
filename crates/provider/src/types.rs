@@ -141,6 +141,11 @@ pub struct Usage {
     pub output_tokens: Option<u64>,
     /// `totalTokenCount`; null if no `usageMetadata` arrived.
     pub total_tokens: Option<u64>,
+    /// `cachedContentTokenCount`: the part of `inputTokens` served from
+    /// the cache (P1.5 C1). 0 when `usageMetadata` arrived without it; null
+    /// if no `usageMetadata` arrived.
+    #[serde(default)]
+    pub cached_input_tokens: Option<u64>,
     /// HTTP requests actually sent for this call (V9). `countTokens`
     /// requests are not counted (E3).
     pub attempts: u32,

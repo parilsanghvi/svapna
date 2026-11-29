@@ -38,6 +38,7 @@ pub struct Call {
 #[derive(Debug, Clone, Default)]
 pub struct UsageHandle {
     usage: Arc<Mutex<Usage>>,
+    sent: Arc<tokio::sync::Notify>,
 }
 
 impl UsageHandle {
@@ -58,7 +59,30 @@ impl UsageHandle {
 
     /// Changes the usage.
     pub(crate) fn update(&self, change: impl FnOnce(&mut Usage)) {
-        change(&mut self.usage.lock().unwrap_or_else(PoisonError::into_inner));
+        let attempts = {
+            let mut usage = self.usage.lock().unwrap_or_else(PoisonError::into_inner);
+            change(&mut usage);
+            usage.attempts
+        };
+        if attempts > 0 {
+            self.sent.notify_waiters();
+        }
+    }
+
+    /// Completes once the call's first HTTP request is being sent (its
+    /// pre-send checks passed, P1.4 H3), at once if it already was. The
+    /// call only runs while its stream is polled, so a caller waits for
+    /// this alongside the stream (P1.5 B1: the model message starts here).
+    pub async fn sent(&self) {
+        loop {
+            let notified = self.sent.notified();
+            let mut notified = std::pin::pin!(notified);
+            notified.as_mut().enable();
+            if self.get().attempts > 0 {
+                return;
+            }
+            notified.await;
+        }
     }
 }
 

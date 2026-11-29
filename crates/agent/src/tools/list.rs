@@ -93,7 +93,12 @@ fn entry_line(entry: &WalkEntry) -> String {
     clippy::too_many_lines,
     reason = "the walk, the glob's ancestor folders and the notes share their counters"
 )]
-pub fn run(sandbox: &Sandbox, settings_in: &WalkSettings, args: &ListArgs) -> ToolRun {
+pub fn run(
+    sandbox: &Sandbox,
+    settings_in: &WalkSettings,
+    args: &ListArgs,
+    stop: super::Stop<'_>,
+) -> ToolRun {
     let input = args.path.as_deref().unwrap_or("");
     let shown_path = if input.is_empty() {
         ".".to_owned()
@@ -143,7 +148,7 @@ pub fn run(sandbox: &Sandbox, settings_in: &WalkSettings, args: &ListArgs) -> To
         body.push(line, *count);
         true
     };
-    let unreadable = walk(sandbox, &root, &settings, |entry| {
+    let unreadable = walk(sandbox, &root, &settings, stop, |entry| {
         let Some(glob) = &glob else {
             let line = entry_line(&entry);
             return if emit(&line, &mut body, &mut count, &mut more) {
@@ -175,6 +180,12 @@ pub fn run(sandbox: &Sandbox, settings_in: &WalkSettings, args: &ListArgs) -> To
             ControlFlow::Break(())
         }
     });
+    if stop() {
+        return ToolRun::error(
+            super::INTERRUPTED.to_owned(),
+            format!("list {shown_path}: interrupted"),
+        );
+    }
     let notes = |cut: Cut<'_>, full: bool| -> String {
         let mut out = cut.text.to_owned();
         let shown = cut.last_key.unwrap_or(0);

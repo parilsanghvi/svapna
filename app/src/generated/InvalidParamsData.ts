@@ -12,4 +12,8 @@ reason: InvalidParamsReason,
 /**
  * The pending ask, for `projectAskPending` (P1.4 M1).
  */
-askId?: string | null, };
+askId?: string | null, 
+/**
+ * The chat's last seq, for `seqAhead` (P1.5 P3).
+ */
+lastSeq?: number | null, };

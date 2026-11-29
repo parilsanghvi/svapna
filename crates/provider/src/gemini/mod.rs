@@ -670,12 +670,14 @@ impl CallDriver {
 
     fn publish_usage(&self, assembler: &Assembler) {
         let (input, output, total) = assembler.usage().tokens();
+        let cached = assembler.usage().cached_input_tokens();
         let version = assembler.model_version().map(str::to_owned);
         let complete = assembler.ending().is_some();
         self.usage.update(|u| {
             u.input_tokens = input;
             u.output_tokens = output;
             u.total_tokens = total;
+            u.cached_input_tokens = cached;
             if version.is_some() {
                 u.model_version = version;
             }

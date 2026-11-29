@@ -1,17 +1,17 @@
 //! Every wire type of svapna's daemon protocol (P1.1 P1): the JSON-RPC 2.0
-//! envelope, the error codes, the handshake, `daemon.shutdown`,
-//! `daemon.stopAllTasks`, and the shared types later packages build on (the
-//! chat event envelope, user message spans, `provider.setKey`), plus project
-//! identity and config warnings (P1.2 S1) and chats and their events (P1.4
-//! M1 to M8).
+//! envelope, the error codes, the handshake, `daemon.shutdown`, and the
+//! shared types later packages build on (the chat event envelope, user
+//! message spans, `provider.setKey`), plus project identity and config
+//! warnings (P1.2 S1), chats and their events (P1.4 M1 to M8), and stop,
+//! subscribe and resume (P1.5 S1, P1 to P5, R3).
 //!
 //! The TypeScript types in `app/src/generated/` are generated from these with
 //! ts-rs (P2): run `scripts/gen-types.ps1`.
 //!
 //! The shapes of `daemon.hello` ([`HelloParams`], [`HelloResult`], and the
-//! -32003 error data, which is a [`HelloResult`]), `daemon.shutdown` and
-//! `daemon.stopAllTasks` are frozen: they never change across protocol
-//! versions (H1, R3-1).
+//! -32003 error data, which is a [`HelloResult`]) and `daemon.shutdown` are
+//! frozen: they never change across protocol versions (H1). P1.5 T4 removed
+//! `daemon.stopAllTasks`.
 
 mod chat;
 mod envelope;
@@ -21,9 +21,12 @@ mod secret;
 mod version;
 
 pub use chat::{
-    ChatCreateParams, ChatCreateResult, ChatEvent, ChatGetParams, ChatGetResult, ChatInfo,
-    ChatListParams, ChatListResult, ChatSendParams, ChatSendResult, ChatState, MessageRole,
-    RetryingReason, StopReason, StoredChatEvent, TaskRunState, ToolResultOutcome,
+    ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult, ChatEvent,
+    ChatGetParams, ChatGetResult, ChatInfo, ChatListParams, ChatListResult, ChatResumeParams,
+    ChatResumeResult, ChatSendParams, ChatSendResult, ChatState, ChatSubscribeParams,
+    ChatSubscribeResult, ChatUnsubscribeParams, ChatUnsubscribeResult, MessageRole, RetryingReason,
+    StopReason, StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskRunState,
+    ToolResultOutcome,
 };
 pub use envelope::{
     ErrorObject, ErrorResponse, JsonRpcVersion, Notification, Request, RequestId, Response,
@@ -43,8 +46,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// The protocol version: a single integer, raised on any incompatible wire
-/// change.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// change. 2 since P1.5 removed `daemon.stopAllTasks` (T4).
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// The longest line either side accepts, in bytes, not counting the `\n`
 /// (W2, K12): 16 MiB.
@@ -56,8 +59,6 @@ pub mod method {
     pub const HELLO: &str = "daemon.hello";
     /// Stops the daemon (L3).
     pub const SHUTDOWN: &str = "daemon.shutdown";
-    /// Stops every running task (R3-1).
-    pub const STOP_ALL_TASKS: &str = "daemon.stopAllTasks";
     /// Stores a provider key (P1, handled from P1.3).
     pub const PROVIDER_SET_KEY: &str = "provider.setKey";
     /// The chat event notification (P1, emitted from P1.4).
@@ -70,6 +71,16 @@ pub mod method {
     pub const CHAT_LIST: &str = "chat.list";
     /// Reads one chat's meta and stored events (P1.4 M3).
     pub const CHAT_GET: &str = "chat.get";
+    /// Stops a chat's running answer or queued resume (P1.5 S1).
+    pub const CHAT_CANCEL: &str = "chat.cancel";
+    /// Subscribes to a chat's events after a seq, with replay (P1.5 P1).
+    pub const CHAT_SUBSCRIBE: &str = "chat.subscribe";
+    /// Ends a subscription (P1.5 P4).
+    pub const CHAT_UNSUBSCRIBE: &str = "chat.unsubscribe";
+    /// Resumes a task cut off by a restart (P1.5 R3).
+    pub const CHAT_RESUME: &str = "chat.resume";
+    /// The notification that a subscription was dropped (P1.5 P5).
+    pub const CHAT_SUBSCRIPTION_ENDED: &str = "chat.subscriptionEnded";
     /// Resolves a picked folder to a project (P1.2 S1).
     pub const PROJECT_RESOLVE: &str = "project.resolve";
     /// Answers a pending project ask (P1.2 S1).
@@ -137,20 +148,6 @@ pub struct ShutdownParams {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ShutdownResult {}
-
-/// Params of `daemon.stopAllTasks`: the empty object `{}` (R3-1).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct StopAllTasksParams {}
-
-/// Result of `daemon.stopAllTasks` (R3-1).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct StopAllTasksResult {
-    /// How many tasks were stopped.
-    pub stopped: u32,
-}
 
 /// Params of the `chat.event` notification: one event of one chat (P1,
 /// P1.4 M5).

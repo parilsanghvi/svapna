@@ -33,6 +33,13 @@ pub const LIST: &str = "list";
 /// `search`'s name.
 pub const SEARCH: &str = "search";
 
+/// A stop check the tools call at least once per file entry and per chunk
+/// read (64 KB at most), so a Stop interrupts them at once (P1.5 S2).
+pub type Stop<'a> = &'a (dyn Fn() -> bool + Sync);
+
+/// The result text of a tool a Stop interrupted (P1.5 S2).
+pub const INTERRUPTED: &str = "interrupted by the user";
+
 /// What a tool run produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolRun {
@@ -221,6 +228,19 @@ pub fn validate(name: &str, args: &Map<String, Value>) -> Result<(), String> {
 /// Runs one validated call. Blocking: callers run it off the async runtime.
 #[must_use]
 pub fn run(ctx: &ToolContext, name: &str, args: &Map<String, Value>) -> ToolRun {
+    run_with_stop(ctx, name, args, &|| false)
+}
+
+/// As [`run`], checking `stop` at least once per file entry and per chunk
+/// read; a stopped tool returns an error "interrupted by the user" (P1.5
+/// S2).
+#[must_use]
+pub fn run_with_stop(
+    ctx: &ToolContext,
+    name: &str,
+    args: &Map<String, Value>,
+    stop: Stop<'_>,
+) -> ToolRun {
     let value = Value::Object(args.clone());
     let settings = WalkSettings {
         include_ignored: false,
@@ -234,15 +254,15 @@ pub fn run(ctx: &ToolContext, name: &str, args: &Map<String, Value>) -> ToolRun 
     };
     match name {
         READ_FILE => match serde_json::from_value(value) {
-            Ok(args) => read_file::run(&ctx.sandbox, &args),
+            Ok(args) => read_file::run(&ctx.sandbox, &args, stop),
             Err(e) => bad(e),
         },
         LIST => match serde_json::from_value(value) {
-            Ok(args) => list::run(&ctx.sandbox, &settings, &args),
+            Ok(args) => list::run(&ctx.sandbox, &settings, &args, stop),
             Err(e) => bad(e),
         },
         SEARCH => match serde_json::from_value(value) {
-            Ok(args) => search::run(&ctx.sandbox, &settings, &args),
+            Ok(args) => search::run(&ctx.sandbox, &settings, &args, stop),
             Err(e) => bad(e),
         },
         _ => ToolRun::error(

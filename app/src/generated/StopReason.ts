@@ -4,4 +4,4 @@
  * Why a run stopped (L7, V3, C5, K2): the `reason` of `taskState stopped`
  * and the `kind` of the `error` event.
  */
-export type StopReason = "quotaExhausted" | "rateLimited" | "requestTooLarge" | "authFailed" | "modelNotFound" | "blocked" | "invalidRequest" | "transient" | "layer1RetriesExhausted" | "contextLimit" | "repeatedToolFailure";
+export type StopReason = "quotaExhausted" | "rateLimited" | "requestTooLarge" | "authFailed" | "modelNotFound" | "blocked" | "invalidRequest" | "transient" | "layer1RetriesExhausted" | "contextLimit" | "repeatedToolFailure" | "userStopped" | "interruptedByRestart";

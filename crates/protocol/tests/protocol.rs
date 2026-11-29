@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 use svapna_protocol::{
     BuildVersion, ChatEvent, ChatEventParams, ErrorCode, ErrorObject, HelloParams, HelloResult,
     JsonRpcVersion, MessageRole, PROTOCOL_VERSION, ProviderSetKeyParams, Request, RequestId,
-    Response, Secret, ShutdownParams, ShutdownReason, SpanOrigin, StopAllTasksParams,
-    StopAllTasksResult, StopReason, ToolResultOutcome, UserMessageSpan, method,
+    Response, Secret, ShutdownParams, ShutdownReason, SpanOrigin, StopReason, ToolResultOutcome,
+    UserMessageSpan, method,
 };
 
 const MKEY: &str = "MKEY-43-secret-key-marker";
@@ -113,7 +113,13 @@ fn t73_error_codes() {
     assert_eq!(ErrorCode::ALL.len(), want.len());
     assert_eq!(method::HELLO, "daemon.hello");
     assert_eq!(method::SHUTDOWN, "daemon.shutdown");
-    assert_eq!(method::STOP_ALL_TASKS, "daemon.stopAllTasks");
+    // P1.5 T4 removed `daemon.stopAllTasks` (test fix, P1.5 test agent);
+    // P1.5 S1, P1, P4, P5 and R3 added these.
+    assert_eq!(method::CHAT_CANCEL, "chat.cancel");
+    assert_eq!(method::CHAT_SUBSCRIBE, "chat.subscribe");
+    assert_eq!(method::CHAT_UNSUBSCRIBE, "chat.unsubscribe");
+    assert_eq!(method::CHAT_RESUME, "chat.resume");
+    assert_eq!(method::CHAT_SUBSCRIPTION_ENDED, "chat.subscriptionEnded");
     assert_eq!(method::PROVIDER_SET_KEY, "provider.setKey");
     assert_eq!(method::CHAT_EVENT, "chat.event");
 }
@@ -232,8 +238,11 @@ fn assert_error_matches(got: &Value, want: &Value) {
     assert_eq!(keys, want_keys, "error object members");
 }
 
-/// T-P1.1-76: golden fixtures freeze `daemon.hello`, `daemon.shutdown` and
-/// `daemon.stopAllTasks` (H1, H5, K1, K13, R3-1).
+/// T-P1.1-76: golden fixtures freeze `daemon.hello` and `daemon.shutdown`
+/// (H1, H5, K1, K13). The fixtures keep `protocolVersion: 1`: they freeze
+/// the shape, which never changes, whatever the current version (P1.5 T4
+/// raised it to 2 and removed `daemon.stopAllTasks` and its fixtures; test
+/// fix, P1.5 test agent).
 #[test]
 fn t76_golden_fixtures() {
     let token = "00ff".repeat(16);
@@ -293,14 +302,21 @@ fn t76_golden_fixtures() {
         request(2, method::SHUTDOWN, params),
         fixture("shutdown_request.json")
     );
+}
 
-    let params = serde_json::to_value(StopAllTasksParams {}).expect("params");
-    assert_eq!(
-        request(3, method::STOP_ALL_TASKS, params),
-        fixture("stop_all_tasks_request.json")
-    );
-    let result = serde_json::to_value(StopAllTasksResult { stopped: 0 }).expect("result");
-    let ok =
-        serde_json::to_value(Response::success(RequestId::Number(3), result)).expect("response");
-    assert_eq!(ok, fixture("stop_all_tasks_result.json"));
+/// T-P1.5-62: `daemon.stopAllTasks` is gone and the protocol version went
+/// up by one, from 1 (P1.5 T4, A6).
+#[test]
+fn t_p15_62_protocol_version_and_methods() {
+    assert_eq!(PROTOCOL_VERSION, 2);
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures");
+    for entry in std::fs::read_dir(&fixtures).expect("fixtures") {
+        let name = entry.expect("entry").file_name();
+        assert!(
+            !name.to_string_lossy().contains("stop_all_tasks"),
+            "{name:?} is left"
+        );
+    }
 }

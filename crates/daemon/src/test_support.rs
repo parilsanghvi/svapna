@@ -14,6 +14,12 @@
 //! the injected options on top (P1.4 L4). The read tools honour no global
 //! git excludes file unless one is given to
 //! [`TestDaemon::start_with_excludes`] (P1.4 H22).
+//!
+//! P1.5: queued resumes can be held behind [`TestParts::resume_gate`] (W6);
+//! the tools call [`TestParts::tool_hook`] at each file entry and 64 KB
+//! read (W15); [`TestDaemon::outbox_high_water`] gives each connection's
+//! queue high-water mark (W12); and [`TestDaemon::stop`] is Quit
+//! (`userQuit`, W18).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -26,7 +32,10 @@ use svapna_provider::{
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use crate::{Services, bind, gemini_entry, prepare_home, provider_options, serve};
+use crate::{
+    ResumeGate, Services, bind, chats, conn, gemini_entry, make_shared, prepare_home,
+    provider_options, serve,
+};
 
 /// The parts a test injects.
 #[derive(Clone)]
@@ -41,15 +50,27 @@ pub struct TestParts {
     pub jitter: Arc<dyn Jitter>,
     /// Plain provider configuration.
     pub options: GeminiOptions,
+    /// Holds queued resumes until opened (P1.5 W6); `None` starts them at
+    /// once.
+    pub resume_gate: Option<ResumeGate>,
+    /// Called by the tools at each file entry and 64 KB read (P1.5 W15).
+    pub tool_hook: Option<svapna_agent::run::ToolHook>,
 }
 
 /// A daemon running in the test process.
-#[derive(Debug)]
 pub struct TestDaemon {
     home: PathBuf,
     provider: GeminiProvider,
-    shutdown: watch::Sender<bool>,
+    shared: Arc<conn::Shared>,
     task: JoinHandle<ExitCode>,
+}
+
+impl std::fmt::Debug for TestDaemon {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TestDaemon")
+            .field("home", &self.home)
+            .finish_non_exhaustive()
+    }
 }
 
 impl TestDaemon {
@@ -99,16 +120,19 @@ impl TestDaemon {
             provider: provider.clone(),
             clock: parts.clock,
             global_excludes,
+            resume_gate: parts.resume_gate,
+            tool_hook: parts.tool_hook,
         };
+        let (listener, shared) = make_shared(bound, services, shutdown);
         let task = tokio::spawn({
             let home = home.to_path_buf();
-            let shutdown = shutdown.clone();
-            async move { serve(&home, bound, services, shutdown).await }
+            let shared = Arc::clone(&shared);
+            async move { serve(&home, listener, shared).await }
         });
         Ok(Self {
             home: home.to_path_buf(),
             provider,
-            shutdown,
+            shared,
             task,
         })
     }
@@ -131,13 +155,44 @@ impl TestDaemon {
         !self.task.is_finished()
     }
 
-    /// Stops the daemon as `daemon.shutdown` would and waits for it.
+    /// How many tasks run or wait to resume (P1.5 T1).
+    #[must_use]
+    pub fn running_tasks(&self) -> u32 {
+        self.shared.chats.running_tasks()
+    }
+
+    /// Each open connection's outbound queue high-water mark: connection
+    /// id, most events and most bytes ever queued at once (P1.5 W12).
+    #[must_use]
+    pub fn outbox_high_water(&self) -> Vec<(u64, usize, usize)> {
+        let outboxes = self
+            .shared
+            .outboxes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut out: Vec<(u64, usize, usize)> = outboxes
+            .iter()
+            .filter_map(|(conn, weak)| {
+                weak.upgrade().map(|o| {
+                    let (events, bytes) = o.high_water();
+                    (*conn, events, bytes)
+                })
+            })
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
+    /// Stops the daemon as `daemon.shutdown` with `userQuit` would (P1.5 T3,
+    /// W18): every running answer and queued resume is stopped and its
+    /// records stored, then the daemon stops; waits for it.
     ///
     /// # Errors
     ///
     /// Fails if the daemon's task panicked.
     pub async fn stop(self) -> io::Result<ExitCode> {
-        let _ = self.shutdown.send(true);
+        chats::stop_all_for_quit(&self.shared).await;
+        let _ = self.shared.shutdown.send_replace(true);
         self.task.await.map_err(io::Error::other)
     }
 }

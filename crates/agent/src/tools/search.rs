@@ -101,6 +101,7 @@ impl Skipped {
 
 struct Search<'a> {
     sandbox: &'a Sandbox,
+    stop: super::Stop<'a>,
     regex: Regex,
     max: u64,
     body: Body,
@@ -114,6 +115,9 @@ impl Search<'_> {
     /// Searches one file found inside the folder. Returns `Break` once the
     /// search is done.
     fn file(&mut self, path: &Path) -> ControlFlow<()> {
+        if (self.stop)() {
+            return ControlFlow::Break(());
+        }
         let Ok(opened) = fsinfo::open(path, true) else {
             self.skipped.unreadable += 1;
             return ControlFlow::Continue(());
@@ -156,9 +160,11 @@ impl Search<'_> {
         };
         let mut found_here = false;
         let mut done = false;
+        let stop = self.stop;
         let scanned = scan_lines(
             reader.as_mut(),
             usize::try_from(MAX_FILE_BYTES).unwrap_or(usize::MAX),
+            stop,
             |_| true,
             |line| {
                 let text = String::from_utf8_lossy(line.bytes);
@@ -182,6 +188,9 @@ impl Search<'_> {
             },
         );
         if scanned.is_err() {
+            if stop() {
+                return ControlFlow::Break(());
+            }
             self.skipped.unreadable += 1;
         }
         if found_here {
@@ -201,7 +210,12 @@ impl Search<'_> {
     clippy::too_many_lines,
     reason = "the checks, the walk and the notes share their counters"
 )]
-pub fn run(sandbox: &Sandbox, settings_in: &WalkSettings, args: &SearchArgs) -> ToolRun {
+pub fn run(
+    sandbox: &Sandbox,
+    settings_in: &WalkSettings,
+    args: &SearchArgs,
+    stop: super::Stop<'_>,
+) -> ToolRun {
     let shown_pattern = one_line(&args.pattern, 80);
     let display = |n: u64| {
         format!(
@@ -241,6 +255,7 @@ pub fn run(sandbox: &Sandbox, settings_in: &WalkSettings, args: &SearchArgs) -> 
     drop(resolved);
     let mut search = Search {
         sandbox,
+        stop,
         regex,
         max: u64::from(
             args.max_matches
@@ -259,7 +274,7 @@ pub fn run(sandbox: &Sandbox, settings_in: &WalkSettings, args: &SearchArgs) -> 
             include_ignored: args.include_ignored.unwrap_or(false),
             global_excludes: settings_in.global_excludes.clone(),
         };
-        unreadable = walk(sandbox, &root, &settings, |entry| {
+        unreadable = walk(sandbox, &root, &settings, stop, |entry| {
             if entry.kind != EntryKind::File || entry.secret {
                 return ControlFlow::Continue(());
             }
@@ -270,6 +285,12 @@ pub fn run(sandbox: &Sandbox, settings_in: &WalkSettings, args: &SearchArgs) -> 
         });
     } else {
         let _ = search.file(&root);
+    }
+    if stop() {
+        return ToolRun::error(
+            super::INTERRUPTED.to_owned(),
+            format!("search \"{shown_pattern}\": interrupted"),
+        );
     }
     search.skipped.unreadable += to_u64(unreadable);
     let max = search.max;

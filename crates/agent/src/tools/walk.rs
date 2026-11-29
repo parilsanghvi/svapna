@@ -85,6 +85,7 @@ pub fn walk(
     sandbox: &Sandbox,
     root: &Path,
     settings: &WalkSettings,
+    stop: super::Stop<'_>,
     mut visit: impl FnMut(WalkEntry) -> ControlFlow<()>,
 ) -> usize {
     let Some(folder) = sandbox.folder() else {
@@ -132,6 +133,10 @@ pub fn walk(
     });
     let mut unreadable = 0;
     for result in builder.build() {
+        // P1.5 S2: a Stop is seen at least once per entry.
+        if stop() {
+            break;
+        }
         let Ok(entry) = result else {
             unreadable += 1;
             continue;

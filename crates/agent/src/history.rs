@@ -14,12 +14,17 @@
 //!   consecutive results form one tool message, in stored order (L2).
 //! - `layer1Reask`: a harness note, sent as a user-role message that is
 //!   never a `userMessage` record (V2).
+//! - `harnessNote` (P1.5 W4): its text, as a user-role message at its
+//!   position; a resume stores one so its request never ends on a model
+//!   turn. Like every user-role message it is its own content, never merged
+//!   (W5), so a history rebuilt later is byte-identical (C3).
 
 use serde_json::{Map, Value};
 use svapna_protocol::TaskRunState;
 use svapna_provider::{Message, Part, Role, ToolOutcome};
 
 use crate::records::{MODEL_COPY_FIELD, PROVIDER_FIELD};
+use crate::tail::Tail;
 
 /// The last `taskState` stored in a chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +41,12 @@ pub struct ChatHistory {
     messages: Vec<Message>,
     open_model: Option<Vec<Part>>,
     last_task: Option<TaskMark>,
+    tail: Tail,
 }
+
+/// The harness note a resume stores after its `taskState running` (P1.5 R3,
+/// W4).
+pub const RESUME_NOTE: &str = "[svapna harness note, not from the user] The previous answer was cut off by a restart. Continue from where it stopped.";
 
 /// How every harness note begins (H1).
 pub const HARNESS_NOTE_PREFIX: &str = "[svapna harness note, not from the user]";
@@ -78,6 +88,12 @@ impl ChatHistory {
         self.last_task.as_ref()
     }
 
+    /// Where the last run stands (P1.5 R1).
+    #[must_use]
+    pub fn tail(&self) -> &Tail {
+        &self.tail
+    }
+
     fn close_model(&mut self) {
         if let Some(parts) = self.open_model.take()
             && !parts.is_empty()
@@ -116,6 +132,7 @@ impl ChatHistory {
 
     /// Applies one stored record (with or without `v` and `seq`).
     pub fn apply(&mut self, record: &Map<String, Value>) {
+        self.tail.apply(record);
         let text = |key: &str| record.get(key).and_then(Value::as_str).map(str::to_owned);
         let provider = record.get(PROVIDER_FIELD).filter(|v| !v.is_null()).cloned();
         match record.get("type").and_then(Value::as_str) {
@@ -176,6 +193,9 @@ impl ChatHistory {
                         provider: None,
                     });
                 }
+            }
+            Some("harnessNote") => {
+                self.push_user_text(text("text").unwrap_or_default());
             }
             Some("layer1Reask") => {
                 let error = text("error").unwrap_or_default();

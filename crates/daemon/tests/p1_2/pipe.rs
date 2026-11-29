@@ -424,7 +424,9 @@ async fn t122_store_damaged_reasons() {
         if before.is_some() {
             assert_eq!(std::fs::read(&file).ok(), before, "{kind}: file changed");
         }
-        let (_, r) = call(&mut raw, 3, "daemon.stopAllTasks", json!({})).await;
+        // P1.5 T4 removed `daemon.stopAllTasks`; `chat.list` proves the
+        // connection usable instead (test fix, P1.5 test agent).
+        let (_, r) = call(&mut raw, 3, "chat.list", json!({})).await;
         assert!(
             r.get("result").is_some(),
             "{kind}: connection unusable: {r}"

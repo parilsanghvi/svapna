@@ -139,6 +139,7 @@ pub struct UsageFields {
     candidates: Option<u64>,
     thoughts: Option<u64>,
     total: Option<u64>,
+    cached: Option<u64>,
 }
 
 impl UsageFields {
@@ -152,6 +153,14 @@ impl UsageFields {
         self.candidates = read("candidatesTokenCount").or(self.candidates);
         self.thoughts = read("thoughtsTokenCount").or(self.thoughts);
         self.total = read("totalTokenCount").or(self.total);
+        self.cached = read("cachedContentTokenCount").or(self.cached);
+    }
+
+    /// `cachedInputTokens` (P1.5 C1): `cachedContentTokenCount`, 0 when
+    /// `usageMetadata` arrived without it, null when none arrived.
+    #[must_use]
+    pub fn cached_input_tokens(&self) -> Option<u64> {
+        self.arrived.then(|| self.cached.unwrap_or(0))
     }
 
     /// `(inputTokens, outputTokens, totalTokens)` (I7): null when no

@@ -4,6 +4,8 @@
 
 use std::fmt;
 use std::fs;
+use std::io::{BufRead, BufReader};
+use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::PoisonError;
 
@@ -551,6 +553,44 @@ impl Store {
         id: &ChatId,
         body: &Map<String, Value>,
     ) -> Result<u64, StoreError> {
+        self.append_message_inner(id, body, false)
+    }
+
+    /// As [`Store::append_message`], but `meta.json` is not written: the
+    /// caller writes it when it chooses, with [`Store::flush_meta`] or
+    /// [`Store::set_chat_state`] (P1.5 M3). The records stay the truth:
+    /// `lastSeq` is reconciled on every load (R8).
+    ///
+    /// # Errors
+    ///
+    /// As for [`Store::append_message`].
+    pub fn append_message_quiet(
+        &self,
+        id: &ChatId,
+        body: &Map<String, Value>,
+    ) -> Result<u64, StoreError> {
+        self.append_message_inner(id, body, true)
+    }
+
+    /// Writes the chat's `meta.json` from what the store holds (its
+    /// `lastSeq` and state), for a caller that appends quietly (P1.5 M3).
+    ///
+    /// # Errors
+    ///
+    /// As for [`Store::load_chat`], plus write failures.
+    pub fn flush_meta(&self, id: &ChatId) -> Result<(), StoreError> {
+        let slot = self.chat_slot(id);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let meta = self.ensure_loaded(&mut slot, id)?.clone();
+        self.write_meta(&meta)
+    }
+
+    fn append_message_inner(
+        &self,
+        id: &ChatId,
+        body: &Map<String, Value>,
+        quiet: bool,
+    ) -> Result<u64, StoreError> {
         let slot = self.chat_slot(id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
         let meta = self.ensure_loaded(&mut slot, id)?;
@@ -571,10 +611,103 @@ impl Store {
         )?;
         meta.last_seq = seq;
         let meta = meta.clone();
-        if let Err(e) = self.write_meta(&meta) {
-            tracing::warn!(error = %e, "meta.json lastSeq not updated; the next load reconciles it");
+        if !quiet {
+            match self.write_meta(&meta) {
+                Ok(()) => {}
+                Err(e) => {
+                    tracing::warn!(error = %e, "meta.json lastSeq not updated; the next load reconciles it");
+                }
+            }
         }
         Ok(seq)
+    }
+
+    /// Reads a chat's `messages.jsonl` one record at a time, oldest first,
+    /// handing each to `visit` until it breaks (P1.5 P5, N5): the file is
+    /// streamed, never loaded whole. A torn last line is skipped (R3); a bad
+    /// line before the last fails with its line number (R4).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::ChatNotFound`] for an unknown chat;
+    /// [`StoreError::CorruptLine`] or [`StoreError::NewerFormat`] for a bad
+    /// record; I/O failures.
+    pub fn scan_messages(
+        &self,
+        id: &ChatId,
+        mut visit: impl FnMut(Map<String, Value>) -> ControlFlow<()>,
+    ) -> Result<(), StoreError> {
+        let file = messages_path(self.root(), id);
+        let handle = match retry(Op::Open, || fs::File::open(&file)) {
+            Ok(f) => f,
+            Err(e) if e.is_not_found() => {
+                return if meta_path(self.root(), id).exists() {
+                    Ok(())
+                } else {
+                    Err(StoreError::ChatNotFound(id.clone()))
+                };
+            }
+            Err(e) => return Err(e.into_store(&file)),
+        };
+        let mut reader = BufReader::with_capacity(64 * 1024, handle);
+        let mut line = Vec::new();
+        let mut number = 0usize;
+        // A bad line is only an error if a good line follows it (R3, R4).
+        let mut bad: Option<usize> = None;
+        loop {
+            line.clear();
+            let n = reader
+                .read_until(b'\n', &mut line)
+                .map_err(|e| StoreError::io(&file, e))?;
+            if n == 0 {
+                break;
+            }
+            number += 1;
+            let raw = line.strip_suffix(b"\n").unwrap_or(&line);
+            let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
+            if raw.iter().all(|&b| b == b' ' || b == b'\t') {
+                continue;
+            }
+            if let Some(at) = bad {
+                return Err(StoreError::CorruptLine {
+                    file: file.clone(),
+                    line: at,
+                });
+            }
+            let Ok(Value::Object(record)) = serde_json::from_slice::<Value>(raw) else {
+                bad = Some(number);
+                continue;
+            };
+            match record.get("v").and_then(Value::as_u64) {
+                Some(v) if v > SCHEMA_VERSION => {
+                    return Err(StoreError::NewerFormat {
+                        file: file.clone(),
+                        version: v,
+                    });
+                }
+                Some(v) if v >= 1 => {}
+                _ => {
+                    bad = Some(number);
+                    continue;
+                }
+            }
+            if visit(record).is_break() {
+                return Ok(());
+            }
+        }
+        if bad.is_some() {
+            tracing::warn!(file = %file.display(), "skipped a torn last line");
+        }
+        Ok(())
+    }
+
+    /// The chat's highest stored `seq`, as the store holds it (R8).
+    ///
+    /// # Errors
+    ///
+    /// As for [`Store::chat_meta`].
+    pub fn last_seq(&self, id: &ChatId) -> Result<u64, StoreError> {
+        Ok(self.chat_meta(id)?.last_seq)
     }
 
     /// Records a user message that arrived from a connected client (R7): the
@@ -627,7 +760,13 @@ impl Store {
                 std::io::Error::other("a user message could not be serialised"),
             ));
         };
-        self.append_message(id, &body)
+        if message_id.is_some() {
+            // P1.5 M3, W14: meta.json is written at the run's start, after
+            // its `taskState running`.
+            self.append_message_quiet(id, &body)
+        } else {
+            self.append_message(id, &body)
+        }
     }
 
     fn append_plain(

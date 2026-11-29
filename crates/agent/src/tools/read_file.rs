@@ -53,7 +53,7 @@ pub struct ReadFileArgs {
     clippy::too_many_lines,
     reason = "the checks, the scan and the notes share their counters"
 )]
-pub fn run(sandbox: &Sandbox, args: &ReadFileArgs) -> ToolRun {
+pub fn run(sandbox: &Sandbox, args: &ReadFileArgs, stop: super::Stop<'_>) -> ToolRun {
     let shown_path = one_line(&args.path, 120);
     let fail = |text: String| ToolRun::error(text, format!("read {shown_path}: failed"));
     let resolved = match sandbox.resolve(&args.path, true) {
@@ -101,6 +101,7 @@ pub fn run(sandbox: &Sandbox, args: &ReadFileArgs) -> ToolRun {
     let scanned = scan_lines(
         reader.as_mut(),
         MAX_LINE_BYTES,
+        stop,
         |n| full_open.get() && n >= offset && n < end,
         |line| {
             // A long line cut inside a character is not invalid UTF-8.
@@ -130,6 +131,12 @@ pub fn run(sandbox: &Sandbox, args: &ReadFileArgs) -> ToolRun {
     );
     let total = match scanned {
         Ok(total) => total,
+        Err(_) if stop() => {
+            return ToolRun::error(
+                super::INTERRUPTED.to_owned(),
+                format!("read {shown_path}: interrupted"),
+            );
+        }
         Err(e) => return fail(read_error(&e)),
     };
     if total == 0 && offset == 1 {

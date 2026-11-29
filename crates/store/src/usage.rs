@@ -41,6 +41,9 @@ pub struct ModelCall {
     pub input_tokens: Option<u64>,
     /// Output tokens, or `None` when unknown.
     pub output_tokens: Option<u64>,
+    /// The part of the input tokens served from the provider's cache, or
+    /// `None` when unknown (P1.5 C2).
+    pub cached_input_tokens: Option<u64>,
     /// False when the stream was dropped before final usage (S40).
     pub tokens_complete: bool,
     /// The role the model played, for example `wake`.
@@ -73,6 +76,10 @@ pub struct MeterRow {
     pub input_tokens: Option<u64>,
     /// Output tokens, null when unknown.
     pub output_tokens: Option<u64>,
+    /// Cached input tokens, null when unknown; older rows have none and
+    /// read it as null (P1.5 C2).
+    #[serde(default)]
+    pub cached_input_tokens: Option<u64>,
     /// False when the stream was dropped before final usage.
     pub tokens_complete: bool,
     /// The role.
@@ -96,6 +103,9 @@ pub struct RoleTotals {
     pub input_tokens: u64,
     /// Output tokens; unknown counts count as 0.
     pub output_tokens: u64,
+    /// Cached input tokens; unknown counts count as 0 (P1.5 C2).
+    #[serde(default)]
+    pub cached_input_tokens: u64,
     /// Calls whose input or output tokens are unknown (S40).
     pub unknown_token_calls: u64,
 }
@@ -141,6 +151,7 @@ impl UsageTotals {
         t.attempts += row.attempts;
         t.input_tokens += row.input_tokens.unwrap_or(0);
         t.output_tokens += row.output_tokens.unwrap_or(0);
+        t.cached_input_tokens += row.cached_input_tokens.unwrap_or(0);
         if row.input_tokens.is_none() || row.output_tokens.is_none() {
             t.unknown_token_calls += row.calls;
         }
@@ -311,6 +322,7 @@ impl Store {
             attempts: call.attempts,
             input_tokens: call.input_tokens,
             output_tokens: call.output_tokens,
+            cached_input_tokens: call.cached_input_tokens,
             tokens_complete: call.tokens_complete,
             role: call.role.clone(),
             owner: call.owner.clone(),
