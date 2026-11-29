@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# svapna pre-commit hook (P1.0 M6, C2): cargo fmt --check on the whole
-# working tree, then ESLint and Prettier on the working-copy content of the
+# svapna pre-commit hook (P1.0 M6, C2; P1.3 F3, V28): cargo fmt --check on
+# the whole working tree, the fixture check on the staged content of staged
+# fixtures, then ESLint and Prettier on the working-copy content of the
 # staged frontend files only.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 . .githooks/lib.sh
 
 require_tool cargo "Install Rust with rustup; rust-toolchain.toml selects the version."
+require_tool powershell.exe "The fixture check runs under Windows PowerShell."
 require_frontend
 
 run cargo fmt --all --check
+run powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/check-fixtures.ps1 -Staged
 
 # Staged files that still exist (added, copied, modified, renamed), read
 # NUL-separated (-z prints paths verbatim, never quoted) so that names with

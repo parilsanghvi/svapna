@@ -1,6 +1,7 @@
-//! One client connection: framing, the handshake, and the methods of this
-//! package (W1 to W4, H1 to H6, L3, N1, K8 to K13, K34, K35, R3-1), plus
-//! project identity and config warnings (P1.2 S1, S14, S28, S37).
+//! One client connection: framing, the handshake, and the methods (W1 to
+//! W4, H1 to H6, L3, N1, K8 to K13, K34, K35, R3-1), plus project identity
+//! and config warnings (P1.2 S1, S14, S28, S37) and `provider.setKey` (P1.3
+//! K2, V17).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,9 +14,11 @@ use svapna_protocol::{
     HelloParams, HelloResult, InvalidParamsData, InvalidParamsReason, JsonRpcVersion, Notification,
     PROTOCOL_VERSION, ProjectAnswerParams, ProjectAnswerResult, ProjectAskParams, ProjectCandidate,
     ProjectResolveParams, ProjectResolveResult, ProjectWarningParams, ProjectWarningReason,
-    RequestId, Response, Secret, ShutdownParams, ShutdownReason, ShutdownResult,
-    StopAllTasksResult, StoreDamagedData, StoreDamagedReason, daemon_age, method,
+    ProviderSetKeyParams, ProviderSetKeyResult, RequestId, Response, Secret, ShutdownParams,
+    ShutdownReason, ShutdownResult, StopAllTasksResult, StoreDamagedData, StoreDamagedReason,
+    daemon_age, method,
 };
+use svapna_provider::keychain::validate_key;
 use svapna_store::{AnswerError, GitStatus, ProjectResolver, Resolution, ResolveError, StoreError};
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::NamedPipeServer;
@@ -46,6 +49,8 @@ pub struct Shared {
     pub config_warning: Option<ConfigWarningParams>,
     /// Project identity, with its pending asks (P1 to P3).
     pub resolver: Arc<ProjectResolver>,
+    /// The provider services (P1.3).
+    pub services: crate::Services,
 }
 
 impl Shared {
@@ -267,7 +272,7 @@ impl Connection {
                 method::SHUTDOWN => return self.shutdown(id, params).await,
                 method::PROJECT_RESOLVE => self.project_resolve(id, params).await,
                 method::PROJECT_ANSWER => self.project_answer(id, params).await,
-                // provider.setKey arrives in P1.3; until then -32601.
+                method::PROVIDER_SET_KEY => self.set_key(id, params).await,
                 _ => {
                     self.reply_error(Some(id), Some(&method), ErrorCode::MethodNotFound)
                         .await;
@@ -564,6 +569,41 @@ impl Connection {
         let result = serde_json::to_value(StopAllTasksResult { stopped: 0 })
             .unwrap_or_else(|_| json!({ "stopped": 0 }));
         self.reply(Some(id), m, Ok(result)).await;
+    }
+
+    /// `provider.setKey` (P1.3 K2, V17): `provider` must be `gemini`; the
+    /// key is trimmed and must be non-empty printable ASCII of at most 512
+    /// bytes, else -32602. It is written to the home-scoped keychain entry
+    /// (K1) and the answer is `{}`. No network call. A store failure is
+    /// -32603. Neither the key nor the params are ever logged or echoed.
+    async fn set_key(&mut self, id: RequestId, params: Option<Value>) {
+        let m = Some(method::PROVIDER_SET_KEY);
+        let key = params
+            .filter(Value::is_object)
+            .and_then(|p| serde_json::from_value::<ProviderSetKeyParams>(p).ok())
+            .filter(|p| p.provider == "gemini")
+            .and_then(|p| validate_key(p.key.expose()).ok());
+        let Some(key) = key else {
+            self.reply_error(Some(id), m, ErrorCode::InvalidParams)
+                .await;
+            return;
+        };
+        let provider = &self.shared.services.provider;
+        let stored = provider.key_store().set(provider.key_entry(), &key);
+        drop(key);
+        match stored {
+            Ok(()) => {
+                tracing::info!(conn = self.conn, "provider key stored");
+                let result =
+                    serde_json::to_value(ProviderSetKeyResult {}).unwrap_or_else(|_| json!({}));
+                self.reply(Some(id), m, Ok(result)).await;
+            }
+            Err(e) => {
+                tracing::warn!(conn = self.conn, error = %e, "the provider key could not be stored");
+                self.reply_error(Some(id), m, ErrorCode::InternalError)
+                    .await;
+            }
+        }
     }
 
     async fn reply_error(&mut self, id: Option<RequestId>, method: Option<&str>, code: ErrorCode) {

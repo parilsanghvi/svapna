@@ -21,3 +21,9 @@
 *.pdb binary
 *.zip binary
 *.gz binary
+
+# Recorded-response fixtures (P1.3 F4): git never rewrites their line
+# endings, so replayed bodies stay byte for byte as recorded (CRLF in an SSE
+# body included). A fixture is any file under a fixtures/ folder, the same
+# set scripts/check-fixtures.ps1 scans (F3).
+**/fixtures/** -text

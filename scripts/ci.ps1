@@ -8,16 +8,21 @@
     checked, and the script stops at the first failure. In order:
        1. tool check (C12)
        2. lint policy: unsafe and group escapes, lint config (M2, C1, C18),
-          and the Windows API dependency rule (P1.1 K28)
+          and the Windows API dependency rule (P1.1 K28); then the fixture
+          check: no key, project path or project number in any fixture
+          (P1.3 F3)
        3. pnpm install --frozen-lockfile, then the test agent's static checks
        4. pnpm audit, failing on high and critical (C22)
        5. pnpm licenses of production dependencies against deny.toml's allow list (C22)
        6. Prettier and ESLint on all frontend files (C15)
        7. tsc --noEmit, Vitest
        8. vite build, before any cargo step (M9b)
-       9. cargo fmt --check, clippy (pedantic, warnings denied, all targets), cargo test
+       9. cargo fmt --check, clippy (pedantic, warnings denied, all targets),
+          clippy again on svapna-provider with its devtools feature (the
+          dev-only tools, P1.3 K5, F2), cargo test
       10. generated-types freshness against git (M10, C13)
-      11. cargo deny
+      11. cargo deny, with the devtools feature on so the dev-only tools'
+          dependencies are checked too (also in advisories mode)
       12. tauri build --no-bundle (C6), release or debug
       13. clean tree: git status --porcelain must be empty (M9a)
 
@@ -396,11 +401,13 @@ function Get-ChangedFiles([string]$BaseSha) {
 # A value is the first file that needs the group (for the summary), or $null.
 function Get-Selection($Records, $Crates) {
     $s = @{ All = $null; Docs = $null; Rust = $null; Fmt = $null; Prettier = $null; Frontend = $null
-        Types = $null; CargoDeps = $null; NpmDeps = $null; TestAll = $null; TestCrates = @() }
+        Types = $null; CargoDeps = $null; NpmDeps = $null; Fixtures = $null; TestAll = $null; TestCrates = @() }
     $want = { param($Key, $Why) if ($null -eq $s[$Key]) { $s[$Key] = $Why } }
     $direct = @()
     foreach ($r in @($Records)) {
         $p = $r.Path
+        # P1.3 F3: the fixture check scans every file under a fixtures/ folder.
+        if ($p -match '(^|/)fixtures/') { & $want 'Fixtures' "fixture change: $p" }
         if ($r.Status -cnotmatch '^[AMDT]$') { & $want 'All' "change of unexpected kind '$($r.Status)': $p"; continue }
         if ($r.FormatOnly -eq 'rustfmt') { & $want 'Fmt' "formatting-only change: $p"; continue }
         if ($r.FormatOnly -eq 'prettier') { & $want 'Prettier' "formatting-only change: $p"; continue }
@@ -448,6 +455,7 @@ function Get-Plan($Sel, [string]$FullWhy) {
     $a = if ($Sel) { $Sel.All } else { $null }
     $g = { param($k) if ($Sel) { $Sel[$k] } else { $null } }
     & $pick 'lint' @($a, (& $g 'Rust')) 'no Rust or workspace-wide change'
+    & $pick 'fixtures' @($a, (& $g 'Fixtures')) 'no fixture or fixture-check change'
     $plan['pnpm'] = @{ Run = $true; Why = 'always runs: the static checks and every frontend step need it' }
     $plan['static'] = @{ Run = $true; Why = 'always runs: the test agent''s static checks, which are also the docs check' }
     & $pick 'npm' @($a, (& $g 'NpmDeps')) 'no change to app/package.json or app/pnpm-lock.yaml'
@@ -485,7 +493,7 @@ function Get-Plan($Sel, [string]$FullWhy) {
 function Get-AdvisoriesPlan {
     $why = 'advisories mode: only the advisory checks run'
     $plan = @{}
-    foreach ($k in @('lint', 'pnpm', 'static', 'npm', 'licences', 'prettier', 'frontend', 'vite', 'fmt', 'rust', 'types', 'app')) {
+    foreach ($k in @('lint', 'fixtures', 'pnpm', 'static', 'npm', 'licences', 'prettier', 'frontend', 'vite', 'fmt', 'rust', 'types', 'app')) {
         $plan[$k] = @{ Run = $false; Why = $why }
     }
     $plan['audit'] = @{ Run = $true; Why = 'advisories mode: new npm advisories surface without a diff' }
@@ -717,6 +725,12 @@ if (Select-Step $plan 'lint' 'lint policy check') {
         & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/check-lint-policy.ps1')
     }
 }
+# P1.3 F3: no key, project path or project number in any fixture.
+if (Select-Step $plan 'fixtures' 'fixture check (F3)') {
+    Invoke-Step 'fixture check (F3)' {
+        & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/check-fixtures.ps1')
+    }
+}
 
 # 3-5. npm dependencies, and the static checks (which need node_modules).
 if (Select-Step $plan 'pnpm' 'pnpm install --frozen-lockfile') {
@@ -770,9 +784,14 @@ if (Select-Step $plan 'frontend' 'vitest run') { Invoke-Step 'vitest run' { & pn
 if (Select-Step $plan 'vite' 'vite build') { Invoke-Step 'vite build' { & pnpm --dir app exec vite build } }
 
 # 9. Rust. cargo test covers the whole workspace, or in changed mode the
-# changed crates plus every workspace crate that depends on them.
+# changed crates plus every workspace crate that depends on them. The
+# dev-only tools are bins of svapna-provider behind its devtools feature
+# (P1.3 K5, F2), so a second clippy pass lints them with every Rust change.
 if (Select-Step $plan 'fmt' 'cargo fmt --check') { Invoke-Step 'cargo fmt --check' { & cargo fmt --all --check } }
 if (Select-Step $plan 'rust' 'cargo clippy') { Invoke-Step 'cargo clippy' { & cargo clippy --workspace --all-targets --locked -- -D warnings } }
+if (Select-Step $plan 'rust' 'cargo clippy (svapna-provider, devtools)') {
+    Invoke-Step 'cargo clippy (svapna-provider, devtools)' { & cargo clippy -p svapna-provider --features devtools --all-targets --locked -- -D warnings }
+}
 $runTests = Select-Step $plan 'rust' 'cargo test'
 if ($runTests) {
     $script:stepWhy = $plan['testWhy']
@@ -790,12 +809,13 @@ if (Select-Step $plan 'types' 'types freshness') {
     Add-StepLog 'types freshness (compare with git)' 'ran' $null $plan['types'].Why
 }
 
-# 11. Licences and advisories.
-# Advisories mode checks only the RustSec advisories.
+# 11. Licences and advisories, with the devtools feature on so the dev-only
+# tools' dependencies are checked too. Advisories mode checks only the
+# RustSec advisories.
 if ($Mode -eq 'advisories') {
-    if (Select-Step $plan 'deny' 'cargo deny check advisories') { Invoke-Step 'cargo deny check advisories' { & cargo deny --locked check advisories } }
+    if (Select-Step $plan 'deny' 'cargo deny check advisories') { Invoke-Step 'cargo deny check advisories' { & cargo deny --locked --features svapna-provider/devtools check advisories } }
 }
-elseif (Select-Step $plan 'deny' 'cargo deny') { Invoke-Step 'cargo deny' { & cargo deny --locked check } }
+elseif (Select-Step $plan 'deny' 'cargo deny') { Invoke-Step 'cargo deny' { & cargo deny --locked --features svapna-provider/devtools check } }
 
 # 12. App build without an installer: release (tauri build --no-bundle) or
 # debug (tauri build --debug --no-bundle).
