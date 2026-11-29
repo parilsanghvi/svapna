@@ -393,10 +393,97 @@ fn t50_folder_picked_through_alias() {
     if let Some(short) = short_name(&t.f.repo) {
         picks.push(short);
     }
+    let via_alias = picks[0].join("README.md").display().to_string();
     for pick in picks {
         t.ctx = crate::support::context(&pick, &t.home.path, None);
         readme_ok(&t, "README.md");
+        // R3, H29: an absolute path through an alias of the folder is
+        // inside by its final path.
+        readme_ok(&t, &via_alias);
         refused_everywhere(&t, r"..\repo-x\secret.txt");
         refused_everywhere(&t, r"..\outside.txt");
     }
+}
+
+/// T-P1.4-157 (G6, H39): link chains are followed hop by hop: a chain of
+/// inside links works, a chain ending outside is refused, and a cycle ends
+/// with an error instead of hanging.
+#[test]
+fn t157_link_chains() {
+    let mut t = T::new("t157");
+    let src = t.f.at("src").display().to_string();
+    t.f.root.junction("repo/in2", &src);
+    let in2 = t.f.at("in2").display().to_string();
+    t.f.root.junction("repo/in1", &in2);
+    let root = t.f.root.path.display().to_string();
+    t.f.root.junction("repo/out2", &root);
+    let out2 = t.f.at("out2").display().to_string();
+    t.f.root.junction("repo/out1", &out2);
+    t.refresh(None);
+    let via = t.read(r"in1\main.rs");
+    assert!(via.ok, "{}", via.model_text);
+    assert_eq!(via.model_text, t.read(r"src\main.rs").model_text);
+    refused_everywhere(&t, r"out1\outside.txt");
+    refused_everywhere(&t, r"out1\repo-x\secret.txt");
+    // A cycle, c1 -> c2 -> c1, made with mklink (which writes a junction to
+    // a target that does not exist yet).
+    let c1 = t.f.at("c1");
+    let c2 = t.f.at("c2");
+    let mk = |link: &std::path::Path, target: &std::path::Path| {
+        std::process::Command::new(r"C:\Windows\System32\cmd.exe")
+            .args(["/d", "/c", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if mk(&c1, &c2) && mk(&c2, &c1) {
+        let started = Instant::now();
+        let run = t.read(r"c1\x.txt");
+        assert!(!run.ok, "{}", run.model_text);
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            started.elapsed()
+        );
+    } else {
+        eprintln!("T-P1.4-157 cycle row skipped: mklink could not make the junctions");
+    }
+    let _ = std::fs::remove_dir(&c1);
+    let _ = std::fs::remove_dir(&c2);
+}
+
+/// T-P1.4-158 (H39): the drive-type check. UNC paths are remote; local and
+/// `subst` drives are not. A real mapped network drive needs `net use` (a
+/// change to the user's session), so that row is manual.
+#[test]
+fn t158_remote_drive_check() {
+    use std::path::Path;
+    use svapna_winsys::fsinfo::is_on_remote_drive;
+    assert!(is_on_remote_drive(Path::new(r"\\localhost\c$\Windows")));
+    assert!(is_on_remote_drive(Path::new(r"\\server\share\x")));
+    assert!(!is_on_remote_drive(Path::new(r"C:\Windows")));
+    let t = T::new("t158");
+    let free = ('M'..='Z')
+        .rev()
+        .find(|l| !Path::new(&format!(r"{l}:\")).exists());
+    let Some(letter) = free else {
+        eprintln!("T-P1.4-158 subst row skipped: no free drive letter");
+        return;
+    };
+    let drive = format!("{letter}:");
+    let made = std::process::Command::new(r"C:\Windows\System32\subst.exe")
+        .arg(&drive)
+        .arg(&t.f.repo)
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !made {
+        eprintln!("T-P1.4-158 subst row skipped: subst failed");
+        return;
+    }
+    let local = !is_on_remote_drive(Path::new(&format!(r"{drive}\README.md")));
+    let _ = std::process::Command::new(r"C:\Windows\System32\subst.exe")
+        .args([drive.as_str(), "/d"])
+        .output();
+    assert!(local, "a subst drive is local");
 }

@@ -1,4 +1,4 @@
-//! The chat methods (P1.4 A10, M1 to M4, R7, S23, H33, H34, H38):
+//! The chat methods (P1.4 A10, M1 to M4, R7, S23, H33, H34, H38, H40):
 //! T-P1.4-113 to 121, 141, 155.
 
 use std::sync::Arc;
@@ -247,7 +247,10 @@ async fn t118_t155_chat_ids() {
                 .call(method, json!({ "chatId": bad, "message": msg }))
                 .await;
             assert_eq!(code(&r), Some(-32602), "{method} {bad}: {r}");
-            assert_ne!(reason(&r), Some("unknownChat"), "H33: {method} {bad}: {r}");
+            assert!(
+                r["error"].get("data").is_none_or(Value::is_null),
+                "H40: a plain -32602 with no data: {method} {bad}: {r}"
+            );
         }
     }
     assert!(
@@ -327,7 +330,6 @@ async fn t141_subscription() {
 /// (`taskState waiting`) has arrived, the chat is no longer running, so an
 /// immediate `chat.send` is accepted and `chat.list` shows `idle`.
 #[tokio::test]
-#[ignore = "T-P1.4-156 shows a timing window (meta.json and the chat claim are released after the last event is sent); it fails intermittently until fixed, so it runs on demand with --ignored"]
 async fn t156_free_after_last_event() {
     let f = F0::new("t156");
     let d = D::start("t156");

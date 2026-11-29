@@ -170,8 +170,9 @@ async fn t44_remote_link_targets() {
     }
     for path in ["hop", r"hop\win.ini"] {
         let r = run(&cx, "read_file", json!({ "path": path })).await;
+        // H39: the second hop is read and refused unopened.
         assert!(
-            !r.ok && !r.model_text.contains("[fonts]"),
+            r.model_text.starts_with("refused") && !r.model_text.contains("[fonts]"),
             "{path}: {}",
             r.model_text
         );
