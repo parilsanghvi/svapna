@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse"
+  },
+  "response": {
+    "status": 429,
+    "headers": [
+      [
+        "content-type",
+        "application/json; charset=UTF-8"
+      ]
+    ],
+    "chunks": [
+      "{\n  \"error\": {\n    \"code\": 429,\n    \"message\": \"Resource has been exh",
+      "austed (e.g. check quota).\",\n    \"status\": \"RESOURCE_EXHAUSTED\"\n  }\n}\n"
+    ]
+  }
+}
