@@ -9,14 +9,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "svapna",
-        "width": 1000,
-        "height": 700
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": {
         "default-src": "'self'",
@@ -37,7 +30,7 @@
         "frame-ancestors": "'none'",
         "form-action": "'none'"
       },
-      "capabilities": []
+      "capabilities": ["main"]
     }
   },
   "bundle": {

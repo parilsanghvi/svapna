@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The window's relay commands and nothing else (P1.6 A2, A4).",
+  "windows": ["main"],
+  "permissions": [
+    "allow-daemon-request",
+    "allow-set-key",
+    "allow-daemon-status",
+    "allow-attach-events",
+    "allow-ack-events",
+    "allow-daemon-restart",
+    "allow-quit-old-daemon",
+    "allow-open-diagnostics-log",
+    "allow-pick-folder",
+    "allow-open-url"
+  ]
+}

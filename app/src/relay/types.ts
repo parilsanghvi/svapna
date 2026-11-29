@@ -1,0 +1,102 @@
+// The window's only way to the daemon: the relay's commands (P1.6 A2). A fake relay for tests implements this interface.
+import type { ConfigWarningParams } from "../generated/ConfigWarningParams";
+import type { HelloResult } from "../generated/HelloResult";
+import type { UsageTotalsParams } from "../generated/UsageTotalsParams";
+
+export const ALLOWED_METHODS = [
+  "project.resolve",
+  "project.answer",
+  "chat.create",
+  "chat.send",
+  "chat.list",
+  "chat.cancel",
+  "chat.subscribe",
+  "chat.unsubscribe",
+  "chat.resume",
+  "chat.queue",
+  "chat.unqueue",
+  "chat.toolResult",
+  "provider.hasKey",
+] as const;
+
+export type AllowedMethod = (typeof ALLOWED_METHODS)[number];
+
+export type ConnectionState =
+  "connecting" | "connected" | "reconnecting" | "died" | "error" | "quit";
+
+export interface ConnectedDetail {
+  daemon: HelloResult;
+  notice: "olderDaemonBusy" | null;
+}
+
+export interface ErrorDetail {
+  error: string;
+  message: string;
+  daemon: HelloResult | null;
+}
+
+export interface ConnectionItem {
+  kind: "connection";
+  state: ConnectionState;
+  detail: ConnectedDetail | ErrorDetail | null;
+}
+
+export interface NotificationItem {
+  kind: "notification";
+  method: string;
+  params: unknown;
+}
+
+export type BatchItem = ConnectionItem | NotificationItem;
+
+export interface EventBatch {
+  batchId: number;
+  items: BatchItem[];
+}
+
+export interface DaemonStatus {
+  connection: { state: ConnectionState; detail: ConnectionItem["detail"] };
+  daemon: HelloResult | null;
+  dataFolder: { path: string; isDefault: boolean };
+  configWarning: ConfigWarningParams | null;
+  usage: UsageTotalsParams | null;
+  notices: string[];
+}
+
+// A daemon error as is, or the relay's own (refusal: -32601 "method not allowed"; data.relay tags the others).
+export interface RelayError {
+  code: number;
+  message: string;
+  data?: unknown;
+}
+
+export interface Relay {
+  daemonRequest(method: AllowedMethod, params: object): Promise<unknown>;
+  setKey(provider: string, key: string): Promise<void>;
+  daemonStatus(): Promise<DaemonStatus>;
+  attachEvents(onBatch: (batch: EventBatch) => void): Promise<void>;
+  ackEvents(batchId: number): Promise<void>;
+  daemonRestart(): Promise<DaemonStatus>;
+  quitOldDaemon(): Promise<DaemonStatus>;
+  openDiagnosticsLog(): Promise<void>;
+  pickFolder(): Promise<string | null>;
+  openUrl(url: string): Promise<void>;
+}
+
+export function isRelayError(e: unknown): e is RelayError {
+  return (
+    typeof e === "object" &&
+    e !== null &&
+    typeof (e as { code?: unknown }).code === "number" &&
+    typeof (e as { message?: unknown }).message === "string"
+  );
+}
+
+// The `data.reason` of a -32602 answer, if any.
+export function reasonOf(e: unknown): string | null {
+  if (!isRelayError(e) || typeof e.data !== "object" || e.data === null) {
+    return null;
+  }
+  const reason = (e.data as { reason?: unknown }).reason;
+  return typeof reason === "string" ? reason : null;
+}

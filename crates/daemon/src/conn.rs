@@ -23,9 +23,9 @@ use svapna_protocol::{
     ErrorObject, FolderGitState, HelloParams, HelloResult, InvalidParamsData, InvalidParamsReason,
     JsonRpcVersion, Notification, PROTOCOL_VERSION, ProjectAnswerParams, ProjectAnswerResult,
     ProjectAskParams, ProjectCandidate, ProjectResolveParams, ProjectResolveResult,
-    ProjectWarningParams, ProjectWarningReason, ProviderSetKeyParams, ProviderSetKeyResult,
-    RequestId, Response, Secret, ShutdownParams, ShutdownReason, ShutdownResult, StoreDamagedData,
-    StoreDamagedReason, daemon_age, method,
+    ProjectWarningParams, ProjectWarningReason, ProviderHasKeyParams, ProviderHasKeyResult,
+    ProviderSetKeyParams, ProviderSetKeyResult, RequestId, Response, Secret, ShutdownParams,
+    ShutdownReason, ShutdownResult, StoreDamagedData, StoreDamagedReason, daemon_age, method,
 };
 use svapna_provider::keychain::validate_key;
 use svapna_store::{
@@ -78,6 +78,8 @@ pub struct Shared {
     /// Every connection's outbox, for the test-only high-water mark
     /// (P1.5 W12).
     pub outboxes: std::sync::Mutex<std::collections::HashMap<u64, std::sync::Weak<Outbox>>>,
+    /// Bumped by the test-only `TestDaemon::drop_all_connections` (P1.6 C26); every open connection closes.
+    pub drop_all: watch::Sender<u64>,
 }
 
 impl Shared {
@@ -94,6 +96,7 @@ impl Shared {
 /// Serves one connection until it closes, then logs why.
 pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: Option<u32>) {
     let mut shutdown = shared.shutdown.subscribe();
+    let mut drop_all = shared.drop_all.subscribe();
     let (read, write) = tokio::io::split(pipe);
     let outbox = Arc::new(Outbox::new());
     shared
@@ -116,7 +119,7 @@ pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: O
     let reason = if *shutdown.borrow_and_update() {
         "daemon shutting down"
     } else {
-        connection.run(&mut shutdown).await
+        connection.run(&mut shutdown, &mut drop_all).await
     };
     // A dropped connection's subscriptions end with it (P4).
     outbox.close();
@@ -176,7 +179,11 @@ struct Connection {
 }
 
 impl Connection {
-    async fn run(&mut self, shutdown: &mut watch::Receiver<bool>) -> &'static str {
+    async fn run(
+        &mut self,
+        shutdown: &mut watch::Receiver<bool>,
+        drop_all: &mut watch::Receiver<u64>,
+    ) -> &'static str {
         loop {
             let deadline = self.deadline;
             let next = tokio::select! {
@@ -191,6 +198,7 @@ impl Connection {
                 () = wait_until(deadline) => {
                     return if self.state == State::Mismatch { "protocol mismatch timeout" } else { "handshake timeout" };
                 }
+                _ = drop_all.changed() => return "dropped by a test",
                 _ = shutdown.changed() => {
                     // W17: what was queued (Stop events) goes out first,
                     // within the drain budget.
@@ -354,6 +362,16 @@ impl Connection {
                     let outcome = chats::resume(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::CHAT_RESUME, outcome).await;
                 }
+                method::CHAT_QUEUE => self.chat_queue(id, params).await,
+                method::CHAT_UNQUEUE => {
+                    let outcome = chats::unqueue(&self.shared, params.as_ref()).await;
+                    self.reply_chat(id, method::CHAT_UNQUEUE, outcome).await;
+                }
+                method::CHAT_TOOL_RESULT => {
+                    let outcome = chats::tool_result(&self.shared, params.as_ref()).await;
+                    self.reply_chat(id, method::CHAT_TOOL_RESULT, outcome).await;
+                }
+                method::PROVIDER_HAS_KEY => self.has_key(id, params).await,
                 _ => {
                     self.reply_error(Some(id), Some(&method), ErrorCode::MethodNotFound)
                         .await;
@@ -379,6 +397,61 @@ impl Connection {
                 accepted.launch(&self.shared);
             }
             Err(e) => self.reply_chat(id, method::CHAT_SEND, Err(e)).await,
+        }
+    }
+
+    /// `chat.queue` (P1.6 Q1): the answer first, then any at-once run starts, as for `chat.send`.
+    async fn chat_queue(&mut self, id: RequestId, params: Option<Value>) {
+        let shared = Arc::clone(&self.shared);
+        match chats::queue(&shared, self.conn, &self.outbox, params.as_ref()).await {
+            Ok(accepted) => {
+                self.reply(
+                    Some(id),
+                    Some(method::CHAT_QUEUE),
+                    Ok(accepted.result.clone()),
+                )
+                .await;
+                accepted.launch(&self.shared);
+            }
+            Err(e) => self.reply_chat(id, method::CHAT_QUEUE, Err(e)).await,
+        }
+    }
+
+    /// `provider.hasKey` (P1.6 I6): whether the home-scoped entry holds a key, nothing else.
+    async fn has_key(&mut self, id: RequestId, params: Option<Value>) {
+        let m = Some(method::PROVIDER_HAS_KEY);
+        let valid = params
+            .filter(Value::is_object)
+            .and_then(|p| serde_json::from_value::<ProviderHasKeyParams>(p).ok())
+            .is_some_and(|p| p.provider == "gemini");
+        if !valid {
+            self.reply_error(Some(id), m, ErrorCode::InvalidParams)
+                .await;
+            return;
+        }
+        let provider = self.shared.services.provider.clone();
+        let read = tokio::task::spawn_blocking(move || {
+            provider
+                .key_store()
+                .get(provider.key_entry())
+                .map(|key| key.is_some())
+        })
+        .await;
+        match read {
+            Ok(Ok(has_key)) => {
+                let result =
+                    serde_json::to_value(ProviderHasKeyResult { has_key }).unwrap_or(Value::Null);
+                self.reply(Some(id), m, Ok(result)).await;
+            }
+            Ok(Err(e)) => {
+                tracing::warn!(conn = self.conn, error = %e, "the provider key store could not be read");
+                self.reply_error(Some(id), m, ErrorCode::InternalError)
+                    .await;
+            }
+            Err(_) => {
+                self.reply_error(Some(id), m, ErrorCode::InternalError)
+                    .await;
+            }
         }
     }
 
@@ -548,6 +621,18 @@ impl Connection {
             self.notify(
                 method::CONFIG_WARNING,
                 serde_json::to_value(warning).unwrap_or(Value::Null),
+            )
+            .await;
+        }
+        // P1.6 I4, I7, Q4: broadcasts reach this connection from now on; today's usage first.
+        self.shared.chats.add_listener(self.conn, &self.outbox);
+        let store = Arc::clone(&self.shared.store);
+        if let Ok(Some(usage)) =
+            tokio::task::spawn_blocking(move || crate::usage::usage_params(&store)).await
+        {
+            self.notify(
+                method::USAGE_TOTALS,
+                serde_json::to_value(usage).unwrap_or(Value::Null),
             )
             .await;
         }

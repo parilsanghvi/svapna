@@ -3,4 +3,4 @@
 /**
  * Why a subscription was dropped (P1.5 P5).
  */
-export type SubscriptionEndedReason = "slowClient";
+export type SubscriptionEndedReason = "slowClient" | "slowConsumer";

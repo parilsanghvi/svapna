@@ -191,7 +191,12 @@ struct UserMessageRecord<'a> {
     message_id: Option<&'a str>,
     author: Author,
     spans: &'a [UserMessageSpan],
+    #[serde(rename = "queueId", skip_serializing_if = "Option::is_none")]
+    queue_id: Option<&'a str>,
 }
+
+/// The stored-only field of a user message record that came from the queue (P1.6 Q3).
+pub const QUEUE_ID_FIELD: &str = "queueId";
 
 /// A `messages.jsonl` record: `v`, `seq`, then the body.
 #[derive(Serialize)]
@@ -723,7 +728,7 @@ impl Store {
         id: &ChatId,
         spans: &[UserMessageSpan],
     ) -> Result<u64, StoreError> {
-        self.record_user_message_inner(id, None, spans)
+        self.record_user_message_inner(id, None, None, spans)
     }
 
     /// As [`Store::record_user_message`], with svapna's id for the message
@@ -738,13 +743,26 @@ impl Store {
         message_id: &str,
         spans: &[UserMessageSpan],
     ) -> Result<u64, StoreError> {
-        self.record_user_message_inner(id, Some(message_id), spans)
+        self.record_user_message_inner(id, Some(message_id), None, spans)
+    }
+
+    /// As [`Store::record_user_message_with_id`], with the queue entry's id in `queueId` (P1.6 Q3).
+    #[expect(clippy::missing_errors_doc, reason = "as for record_user_message")]
+    pub fn record_queued_user_message(
+        &self,
+        id: &ChatId,
+        message_id: &str,
+        queue_id: Option<&str>,
+        spans: &[UserMessageSpan],
+    ) -> Result<u64, StoreError> {
+        self.record_user_message_inner(id, Some(message_id), queue_id, spans)
     }
 
     fn record_user_message_inner(
         &self,
         id: &ChatId,
         message_id: Option<&str>,
+        queue_id: Option<&str>,
         spans: &[UserMessageSpan],
     ) -> Result<u64, StoreError> {
         check_spans(spans)?;
@@ -753,6 +771,7 @@ impl Store {
             message_id,
             author: Author::User,
             spans,
+            queue_id,
         };
         let Ok(Value::Object(body)) = serde_json::to_value(&record) else {
             return Err(StoreError::io(

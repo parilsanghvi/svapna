@@ -33,11 +33,11 @@ use std::path::PathBuf;
 use serde_json::{Map, Value, json};
 
 pub use cancel::CancelToken;
-pub use history::{ChatHistory, RESUME_NOTE, TaskMark};
+pub use history::{ChatHistory, PROVIDER_ERROR_NOTE, RESUME_NOTE, TaskMark};
 pub use prompt::{SystemPrompt, system_prompt};
 pub use repair::{RepairSettings, repair_history, repair_tail, state_of};
 pub use run::{EventSink, RunEnd, RunOutcome, RunSettings, TaskRun, run_task};
-pub use tail::{RunStart, Tail};
+pub use tail::{RunStart, Tail, is_provider_error_stop};
 
 /// A new task id: a `UUIDv7` (T1).
 #[must_use]

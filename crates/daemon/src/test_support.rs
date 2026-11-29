@@ -183,6 +183,11 @@ impl TestDaemon {
         out
     }
 
+    /// Closes every open connection at once, as a dropped pipe would; the daemon keeps serving (P1.6 C26).
+    pub fn drop_all_connections(&self) {
+        self.shared.drop_all.send_modify(|n| *n += 1);
+    }
+
     /// Stops the daemon as `daemon.shutdown` with `userQuit` would (P1.5 T3,
     /// W18): every running answer and queued resume is stopped and its
     /// records stored, then the daemon stops; waits for it.

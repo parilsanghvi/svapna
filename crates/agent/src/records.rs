@@ -27,7 +27,7 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
         "partEnd" => &[PROVIDER_FIELD, TEXT_FIELD],
         "toolCall" => &[PROVIDER_FIELD],
         "toolResult" => &[MODEL_COPY_FIELD],
-        "userMessage" => &[AUTHOR_FIELD],
+        "userMessage" => &[AUTHOR_FIELD, svapna_store::QUEUE_ID_FIELD],
         _ => &[],
     }
 }

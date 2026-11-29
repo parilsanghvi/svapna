@@ -14,9 +14,25 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
-use svapna_protocol::{StopReason, TaskRunState};
+use svapna_protocol::{ResumeCause, StopReason, TaskRunState};
 
 use crate::records::MODEL_COPY_FIELD;
+
+/// The provider-error stops `chat.resume` also accepts (P1.6 I8).
+#[must_use]
+pub fn is_provider_error_stop(reason: StopReason) -> bool {
+    matches!(
+        reason,
+        StopReason::AuthFailed
+            | StopReason::QuotaExhausted
+            | StopReason::RateLimited
+            | StopReason::RequestTooLarge
+            | StopReason::ModelNotFound
+            | StopReason::Blocked
+            | StopReason::InvalidRequest
+            | StopReason::Transient
+    )
+}
 
 /// The `finishReason` of a message the user stopped (P1.5 S3).
 pub const INTERRUPTED_BY_USER: &str = "interruptedByUser";
@@ -32,8 +48,11 @@ pub enum RunStart {
         /// The user message's seq.
         seq: u64,
     },
-    /// A `resumed` record: a resume after a restart (R3).
-    Resume,
+    /// A `resumed` record, with its cause (R3, P1.6 I8).
+    Resume {
+        /// Restart for P1.5's resumes, provider error for a widened `chat.resume`.
+        cause: ResumeCause,
+    },
 }
 
 /// A model message started and not ended.
@@ -129,15 +148,34 @@ impl Tail {
     /// was not itself a resume (two cut-offs in a row wait for the user).
     #[must_use]
     pub fn is_auto_resumable(&self) -> bool {
-        is_restart_stop(self.terminal) && matches!(self.run_start, Some(RunStart::User { .. }))
+        is_restart_stop(self.terminal)
+            && matches!(
+                self.run_start,
+                Some(
+                    RunStart::User { .. }
+                        | RunStart::Resume {
+                            cause: ResumeCause::ProviderError
+                        }
+                )
+            )
     }
 
-    /// Whether `chat.resume` may resume the task (R3, W9): its latest
-    /// terminal record is `stopped interruptedByRestart`, a second cut-off
-    /// included.
+    /// Whether `chat.resume` may resume the task (R3, W9, P1.6 I8): a restart stop, a second cut-off included, or a provider-error stop.
     #[must_use]
     pub fn is_resumable(&self) -> bool {
-        is_restart_stop(self.terminal)
+        self.resume_cause().is_some()
+    }
+
+    /// The cause a `chat.resume` of the latest stop records (P1.6 I8), if it may resume.
+    #[must_use]
+    pub fn resume_cause(&self) -> Option<ResumeCause> {
+        match self.terminal {
+            _ if is_restart_stop(self.terminal) => Some(ResumeCause::Restart),
+            Some((TaskRunState::Stopped, Some(reason))) if is_provider_error_stop(reason) => {
+                Some(ResumeCause::ProviderError)
+            }
+            _ => None,
+        }
     }
 
     /// Applies one stored record.
@@ -155,6 +193,8 @@ impl Tail {
             self.task_id = Some(task);
         }
         match kind.as_str() {
+            // P1.6 C14: a user message is a run start only when no run is open.
+            "userMessage" if self.run_start.is_some() && self.terminal.is_none() => {}
             "userMessage" => {
                 self.continued_task = match &self.last_terminal {
                     Some((TaskRunState::Stopped, task)) if !self.user_since_terminal => {
@@ -169,7 +209,12 @@ impl Tail {
             }
             "resumed" => {
                 self.continued_task = None;
-                self.start_run(RunStart::Resume);
+                let cause = record
+                    .get("cause")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok())
+                    .unwrap_or(ResumeCause::Restart);
+                self.start_run(RunStart::Resume { cause });
             }
             "taskState" => self.apply_task_state(record),
             "cancelRequested" => self.user_stopped = true,

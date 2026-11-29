@@ -41,6 +41,8 @@ pub struct Queued {
     pub line: String,
     /// The subscription it belongs to (0 for none).
     sub: u64,
+    /// For a latest-only notification, its key (P1.6 A3).
+    key: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -100,7 +102,42 @@ impl Outbox {
         if state.queue.len() >= MAX_EVENTS || state.bytes + line.len() > MAX_BYTES {
             return Err(PushError::Full);
         }
-        state.push(Queued { method, line, sub });
+        state.push(Queued {
+            method,
+            line,
+            sub,
+            key: None,
+        });
+        drop(state);
+        self.ready.notify_one();
+        Ok(())
+    }
+
+    /// Queues a latest-only notification past the bound, replacing a queued one with the same key (P1.6 A3).
+    pub fn push_latest(
+        &self,
+        key: String,
+        method: &'static str,
+        line: String,
+    ) -> Result<(), PushError> {
+        let mut state = self.lock();
+        if state.closed {
+            return Err(PushError::Closed);
+        }
+        if let Some(pos) = state
+            .queue
+            .iter()
+            .position(|q| q.key.as_deref() == Some(key.as_str()))
+            && let Some(old) = state.queue.remove(pos)
+        {
+            state.bytes -= old.line.len();
+        }
+        state.push(Queued {
+            method,
+            line,
+            sub: 0,
+            key: Some(key),
+        });
         drop(state);
         self.ready.notify_one();
         Ok(())
@@ -128,6 +165,7 @@ impl Outbox {
             method,
             line,
             sub: 0,
+            key: None,
         });
         drop(state);
         self.ready.notify_one();

@@ -332,8 +332,59 @@ impl Store {
         jsonl::append(&self.checked, &meter, &row, now)?;
         totals.add(&row, local_day(now, self.clock().local_offset_seconds(now)));
         let file = usage_totals_path(self.root(), call.provider);
-        fsx::write_whole_file(&file, &whole_file_json(&totals))?;
-        cache.insert(call.provider, totals);
-        Ok(row)
+        let written = fsx::write_whole_file(&file, &whole_file_json(&totals));
+        if written.is_ok() {
+            cache.insert(call.provider, totals);
+        }
+        drop(cache);
+        self.notify_usage();
+        written.map(|()| row)
+    }
+
+    /// Calls `listener` after every recorded model call (P1.6 I4).
+    pub fn set_usage_listener(&self, listener: UsageListener) {
+        *self
+            .usage_listener
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(listener);
+    }
+
+    fn notify_usage(&self) {
+        let listener = self
+            .usage_listener
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(listener) = listener {
+            listener();
+        }
+    }
+
+    /// The current local day and each provider's totals for it, all roles summed (P1.6 I4).
+    #[expect(clippy::missing_errors_doc, reason = "as for usage_totals")]
+    pub fn usage_today(
+        &self,
+        providers: &[Provider],
+    ) -> Result<(String, Vec<(Provider, RoleTotals)>), StoreError> {
+        let now = self.now();
+        let day = local_day(now, self.clock().local_offset_seconds(now));
+        let mut out = Vec::new();
+        for &provider in providers {
+            let totals = self.usage_totals(provider)?;
+            let mut sum = RoleTotals::default();
+            for t in totals.days.get(&day).into_iter().flat_map(BTreeMap::values) {
+                sum.calls += t.calls;
+                sum.attempts += t.attempts;
+                sum.input_tokens += t.input_tokens;
+                sum.output_tokens += t.output_tokens;
+                sum.cached_input_tokens += t.cached_input_tokens;
+                sum.unknown_token_calls += t.unknown_token_calls;
+            }
+            out.push((provider, sum));
+        }
+        Ok((day, out))
     }
 }
+
+/// Called after every recorded model call (P1.6 I4).
+pub type UsageListener = std::sync::Arc<dyn Fn() + Send + Sync>;
