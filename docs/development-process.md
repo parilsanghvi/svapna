@@ -42,3 +42,7 @@ This document is expected to keep evolving. Change it through PRs, so git histor
 
 - Treat every AI output as untrusted. Code must pass validation against the agreed constraints before it is committed.
 - That validation is **real checks in the repo**: pre-commit hooks locally and CI on every PR. The checks are set in the [first build slice](deep-dives/first-slice.md#checks): formatting and lint before each commit, clippy, tests and type checks before each push, and all of them plus licence and generated-types checks in Windows CI.
+
+## Code comments
+
+- No multi-line comments, including multi-line doc comments. Code is the source of truth: at most a single-line comment, and only when the code can't say it.
