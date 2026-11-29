@@ -1,7 +1,13 @@
 //! One client connection: framing, the handshake, and the methods (W1 to
 //! W4, H1 to H6, L3, N1, K8 to K13, K34, K35, R3-1), plus project identity
-//! and config warnings (P1.2 S1, S14, S28, S37) and `provider.setKey` (P1.3
-//! K2, V17).
+//! and config warnings (P1.2 S1, S14, S28, S37), `provider.setKey` (P1.3
+//! K2, V17), and chats (P1.4 M1 to M4).
+//!
+//! Notifications reach a connection two ways: written directly after the
+//! answer they belong to, or through the connection's outbox, which the
+//! [`crate::chats::ChatHub`] fills with chat events. The outbox is drained
+//! between messages, so an answer is always written before any event queued
+//! while it was being handled (G3).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -10,19 +16,23 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use svapna_ipc::framing::{FrameError, LineReader, write_message};
 use svapna_protocol::{
-    BuildVersion, ConfigWarningParams, DaemonAge, ErrorCode, ErrorObject, FolderGitState,
-    HelloParams, HelloResult, InvalidParamsData, InvalidParamsReason, JsonRpcVersion, Notification,
-    PROTOCOL_VERSION, ProjectAnswerParams, ProjectAnswerResult, ProjectAskParams, ProjectCandidate,
-    ProjectResolveParams, ProjectResolveResult, ProjectWarningParams, ProjectWarningReason,
-    ProviderSetKeyParams, ProviderSetKeyResult, RequestId, Response, Secret, ShutdownParams,
-    ShutdownReason, ShutdownResult, StopAllTasksResult, StoreDamagedData, StoreDamagedReason,
-    daemon_age, method,
+    BuildVersion, ChatCreateParams, ChatCreateResult, ConfigWarningParams, DaemonAge, ErrorCode,
+    ErrorObject, FolderGitState, HelloParams, HelloResult, InvalidParamsData, InvalidParamsReason,
+    JsonRpcVersion, Notification, PROTOCOL_VERSION, ProjectAnswerParams, ProjectAnswerResult,
+    ProjectAskParams, ProjectCandidate, ProjectResolveParams, ProjectResolveResult,
+    ProjectWarningParams, ProjectWarningReason, ProviderSetKeyParams, ProviderSetKeyResult,
+    RequestId, Response, Secret, ShutdownParams, ShutdownReason, ShutdownResult,
+    StopAllTasksResult, StoreDamagedData, StoreDamagedReason, daemon_age, method,
 };
 use svapna_provider::keychain::validate_key;
-use svapna_store::{AnswerError, GitStatus, ProjectResolver, Resolution, ResolveError, StoreError};
+use svapna_store::{
+    AnswerError, Config, GitStatus, ProjectResolver, Resolution, ResolveError, Store, StoreError,
+};
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::NamedPipeServer;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
+
+use crate::chats::{self, ChatError, ChatHub};
 use tokio::time::{Instant, sleep_until, timeout};
 
 /// A connection must complete the handshake within this time (H6).
@@ -51,6 +61,12 @@ pub struct Shared {
     pub resolver: Arc<ProjectResolver>,
     /// The provider services (P1.3).
     pub services: crate::Services,
+    /// The store (P1.2), for chats.
+    pub store: Arc<Store>,
+    /// The loaded config (P1.2 C1).
+    pub config: Config,
+    /// Chat subscriptions and running loops (P1.4).
+    pub chats: Arc<ChatHub>,
 }
 
 impl Shared {
@@ -73,12 +89,15 @@ const fn running_tasks() -> u32 {
 pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: Option<u32>) {
     let mut shutdown = shared.shutdown.subscribe();
     let (read, write) = tokio::io::split(pipe);
+    let (outbox, outbox_rx) = mpsc::unbounded_channel();
     let mut connection = Connection {
         shared,
         conn,
         pid,
         reader: LineReader::new(read),
         writer: write,
+        outbox,
+        outbox_rx,
         state: State::AwaitHello,
         deadline: Some(Instant::now() + HANDSHAKE_TIMEOUT),
         write_failed: false,
@@ -127,6 +146,9 @@ struct Connection {
     pid: Option<u32>,
     reader: LineReader<ReadHalf<NamedPipeServer>>,
     writer: WriteHalf<NamedPipeServer>,
+    /// Where chat events for this connection are queued (P1.4 M4).
+    outbox: chats::Outbox,
+    outbox_rx: mpsc::UnboundedReceiver<Notification>,
     state: State,
     deadline: Option<Instant>,
     write_failed: bool,
@@ -137,6 +159,13 @@ impl Connection {
         loop {
             let deadline = self.deadline;
             let next = tokio::select! {
+                Some(notification) = self.outbox_rx.recv() => {
+                    self.send_notification(notification).await;
+                    if self.write_failed {
+                        return "pipe error";
+                    }
+                    continue;
+                }
                 line = self.reader.next_line() => line,
                 () = wait_until(deadline) => {
                     return if self.state == State::Mismatch { "protocol mismatch timeout" } else { "handshake timeout" };
@@ -273,6 +302,16 @@ impl Connection {
                 method::PROJECT_RESOLVE => self.project_resolve(id, params).await,
                 method::PROJECT_ANSWER => self.project_answer(id, params).await,
                 method::PROVIDER_SET_KEY => self.set_key(id, params).await,
+                method::CHAT_CREATE => self.chat_create(id, params).await,
+                method::CHAT_SEND => self.chat_send(id, params).await,
+                method::CHAT_LIST => {
+                    let outcome = chats::list(&self.shared).await;
+                    self.reply_chat(id, method::CHAT_LIST, outcome).await;
+                }
+                method::CHAT_GET => {
+                    let outcome = chats::get(&self.shared, params.as_ref()).await;
+                    self.reply_chat(id, method::CHAT_GET, outcome).await;
+                }
                 _ => {
                     self.reply_error(Some(id), Some(&method), ErrorCode::MethodNotFound)
                         .await;
@@ -280,6 +319,110 @@ impl Connection {
             },
         }
         Flow::Continue
+    }
+
+    /// `chat.send` (P1.4 M2, G3): the answer first, then the `userMessage`
+    /// event, then the loop starts.
+    async fn chat_send(&mut self, id: RequestId, params: Option<Value>) {
+        let shared = Arc::clone(&self.shared);
+        let outcome = chats::send(&shared, self.conn, &self.outbox, params.as_ref()).await;
+        match outcome {
+            Ok(accepted) => {
+                self.reply(
+                    Some(id),
+                    Some(method::CHAT_SEND),
+                    Ok(accepted.result.clone()),
+                )
+                .await;
+                accepted.launch();
+            }
+            Err(e) => self.reply_chat(id, method::CHAT_SEND, Err(e)).await,
+        }
+    }
+
+    /// `chat.create` (P1.4 M1): the folder resolves as for
+    /// `project.resolve`; a pending ask creates nothing and answers -32602
+    /// `projectAskPending` with the `askId` (the `project.ask` notification
+    /// is sent as `project.resolve` sends it).
+    async fn chat_create(&mut self, id: RequestId, params: Option<Value>) {
+        let m = Some(method::CHAT_CREATE);
+        let Some(params) = params
+            .filter(Value::is_object)
+            .and_then(|p| serde_json::from_value::<ChatCreateParams>(p).ok())
+        else {
+            self.reply_error(Some(id), m, ErrorCode::InvalidParams)
+                .await;
+            return;
+        };
+        let Some(resolution) = self.resolve_folder(&id, m, &params.folder).await else {
+            return;
+        };
+        let project_id = match resolution {
+            Resolution::Project { project_id, .. } => project_id,
+            Resolution::Ask { ask, .. } => {
+                let data = InvalidParamsData {
+                    reason: InvalidParamsReason::ProjectAskPending,
+                    ask_id: Some(ask.ask_id),
+                };
+                let data = serde_json::to_value(data).unwrap_or(Value::Null);
+                self.reply(
+                    Some(id),
+                    m,
+                    Err(ErrorObject::with_data(ErrorCode::InvalidParams, data)),
+                )
+                .await;
+                return;
+            }
+        };
+        let store = Arc::clone(&self.shared.store);
+        let folder = params.folder.clone();
+        let created =
+            tokio::task::spawn_blocking(move || store.create_chat(&project_id, &folder)).await;
+        match created {
+            Ok(Ok(meta)) => {
+                let result = ChatCreateResult {
+                    chat_id: meta.chat_id.as_str().to_owned(),
+                    project_id: meta.project_id.as_str().to_owned(),
+                };
+                let value = serde_json::to_value(result).unwrap_or(Value::Null);
+                self.reply(Some(id), m, Ok(value)).await;
+            }
+            Ok(Err(e)) => self.reply_store_error(id, m, &e).await,
+            Err(_) => {
+                self.reply_error(Some(id), m, ErrorCode::InternalError)
+                    .await;
+            }
+        }
+    }
+
+    /// Answers a chat method (P1.4 M1 to M3, H33).
+    async fn reply_chat(&mut self, id: RequestId, method: &str, outcome: Result<Value, ChatError>) {
+        let m = Some(method);
+        match outcome {
+            Ok(value) => self.reply(Some(id), m, Ok(value)).await,
+            Err(ChatError::InvalidParams) => {
+                self.reply_error(Some(id), m, ErrorCode::InvalidParams)
+                    .await;
+            }
+            Err(ChatError::Reason(reason)) => self.reply_invalid(id, m, reason).await,
+            Err(ChatError::Store(e)) => self.reply_store_error(id, m, &e).await,
+            Err(ChatError::Internal) => {
+                self.reply_error(Some(id), m, ErrorCode::InternalError)
+                    .await;
+            }
+        }
+    }
+
+    /// Writes a queued notification (a chat event) and logs it (method
+    /// only, L5).
+    async fn send_notification(&mut self, notification: Notification) {
+        self.log(Direction::Out, Some(&notification.method), None);
+        if write_message(&mut self.writer, &notification)
+            .await
+            .is_err()
+        {
+            self.write_failed = true;
+        }
     }
 
     /// `daemon.hello`, validated in the order of K35: token, params shape,
@@ -346,37 +489,62 @@ impl Connection {
                 .await;
             return;
         };
+        let Some(resolution) = self.resolve_folder(&id, m, &params.folder).await else {
+            return;
+        };
+        let result = match resolution {
+            Resolution::Project { project_id, git } => ProjectResolveResult {
+                project_id: Some(project_id.as_str().to_owned()),
+                ask_id: None,
+                state: git_state(git),
+            },
+            Resolution::Ask { ask, git } => ProjectResolveResult {
+                project_id: None,
+                ask_id: Some(ask.ask_id),
+                state: git_state(git),
+            },
+        };
+        let value = serde_json::to_value(result).unwrap_or(Value::Null);
+        self.reply(Some(id), m, Ok(value)).await;
+    }
+
+    /// Resolves a picked folder (P1 to P3, S28, S37) for `project.resolve`
+    /// and `chat.create`: sends `project.ask` for a pending ask and
+    /// `project.warning` when git is missing or refused, and answers the
+    /// request itself on an error (returning `None`).
+    async fn resolve_folder(
+        &mut self,
+        id: &RequestId,
+        m: Option<&str>,
+        folder: &str,
+    ) -> Option<Resolution> {
         let resolver = Arc::clone(&self.shared.resolver);
-        let folder = params.folder.clone();
-        let outcome = tokio::task::spawn_blocking(move || resolver.resolve(&folder)).await;
-        let outcome = match outcome {
+        let picked = folder.to_owned();
+        let outcome = tokio::task::spawn_blocking(move || resolver.resolve(&picked)).await;
+        let resolution = match outcome {
             Ok(Ok(resolution)) => resolution,
             Ok(Err(ResolveError::FolderNotFound)) => {
-                return self
-                    .reply_invalid(id, m, InvalidParamsReason::FolderNotFound)
+                self.reply_invalid(id.clone(), m, InvalidParamsReason::FolderNotFound)
                     .await;
+                return None;
             }
             Ok(Err(ResolveError::NotAFolder)) => {
-                return self
-                    .reply_invalid(id, m, InvalidParamsReason::NotAFolder)
+                self.reply_invalid(id.clone(), m, InvalidParamsReason::NotAFolder)
                     .await;
+                return None;
             }
-            Ok(Err(ResolveError::Store(e))) => return self.reply_store_error(id, m, &e).await,
+            Ok(Err(ResolveError::Store(e))) => {
+                self.reply_store_error(id.clone(), m, &e).await;
+                return None;
+            }
             Err(_) => {
-                return self
-                    .reply_error(Some(id), m, ErrorCode::InternalError)
+                self.reply_error(Some(id.clone()), m, ErrorCode::InternalError)
                     .await;
+                return None;
             }
         };
-        let (git, result) = match outcome {
-            Resolution::Project { project_id, git } => (
-                git,
-                ProjectResolveResult {
-                    project_id: Some(project_id.as_str().to_owned()),
-                    ask_id: None,
-                    state: git_state(git),
-                },
-            ),
+        let git = match &resolution {
+            Resolution::Project { git, .. } => *git,
             Resolution::Ask { ask, git } => {
                 let notice = ProjectAskParams {
                     ask_id: ask.ask_id.clone(),
@@ -395,19 +563,12 @@ impl Connection {
                     serde_json::to_value(notice).unwrap_or(Value::Null),
                 )
                 .await;
-                (
-                    git,
-                    ProjectResolveResult {
-                        project_id: None,
-                        ask_id: Some(ask.ask_id),
-                        state: git_state(git),
-                    },
-                )
+                *git
             }
         };
         if let Some(state) = git_state(git) {
             let warning = ProjectWarningParams {
-                folder: params.folder,
+                folder: folder.to_owned(),
                 state,
                 reason: matches!(git, GitStatus::Refused { timeout: true })
                     .then_some(ProjectWarningReason::Timeout),
@@ -418,8 +579,7 @@ impl Connection {
             )
             .await;
         }
-        let value = serde_json::to_value(result).unwrap_or(Value::Null);
-        self.reply(Some(id), m, Ok(value)).await;
+        Some(resolution)
     }
 
     /// `project.answer` (S1, S37).
@@ -468,7 +628,11 @@ impl Connection {
         method: Option<&str>,
         reason: InvalidParamsReason,
     ) {
-        let data = serde_json::to_value(InvalidParamsData { reason }).unwrap_or(Value::Null);
+        let data = serde_json::to_value(InvalidParamsData {
+            reason,
+            ask_id: None,
+        })
+        .unwrap_or(Value::Null);
         self.reply(
             Some(id),
             method,

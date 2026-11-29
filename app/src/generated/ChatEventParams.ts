@@ -2,7 +2,8 @@
 import type { ChatEvent } from "./ChatEvent";
 
 /**
- * Params of the `chat.event` notification: one event of one chat (P1).
+ * Params of the `chat.event` notification: one event of one chat (P1,
+ * P1.4 M5).
  */
 export type ChatEventParams = { 
 /**

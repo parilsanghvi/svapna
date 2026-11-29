@@ -1,4 +1,4 @@
-//! The svapna daemon (P1.1, P1.3). The binary (`svapna-daemon`) only
+//! The svapna daemon (P1.1 to P1.4). The binary (`svapna-daemon`) only
 //! prepares svapna home, opens the diagnostics log and calls [`run`] with
 //! the production [`Services`]; everything else lives here so the daemon's
 //! tests can start one in their own process with injected parts
@@ -11,8 +11,10 @@
 //! opened (P1.2): stale temp files and expired task records of deleted
 //! chats are cleaned up (S21, S38, S41), `config.toml` is read (C1), and git
 //! is located for project identity (S27). The resolved home is logged at
-//! every start (S42).
+//! every start (S42). The provider then takes config's TPM overrides (P1.4
+//! L4), and chats run their agent loops (P1.4, the `chats` module).
 
+mod chats;
 mod conn;
 pub mod log;
 mod token;
@@ -20,6 +22,7 @@ mod token;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -29,8 +32,10 @@ use std::time::Duration;
 use svapna_ipc::home::{daemon_dir, home_hash_for, logs_dir, pipe_name_for_home};
 use svapna_ipc::server::PipeListener;
 use svapna_protocol::{BuildVersion, ConfigWarningParams, Secret};
-use svapna_provider::{GeminiOptions, GeminiProvider, KeyEntry, WindowsKeyStore};
-use svapna_store::{ConfigWarning, GitLocatorInputs, ProjectResolver, Store, locate_git};
+use svapna_provider::{
+    Clock, GeminiOptions, GeminiProvider, KeyEntry, TokioClock, WindowsKeyStore,
+};
+use svapna_store::{Config, ConfigWarning, GitLocatorInputs, ProjectResolver, Store, locate_git};
 use svapna_winsys::pipe::is_name_in_use;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -48,11 +53,36 @@ pub const EXIT_PIPE_IN_USE: u8 = 2;
 const CLOSE_WAIT: Duration = Duration::from_secs(3);
 
 /// What the daemon serves besides the pipe protocol.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Services {
     /// The Gemini provider. Its key store and entry are where
     /// `provider.setKey` writes the key (K1, K2).
     pub provider: GeminiProvider,
+    /// The clock the agent loop's delta window runs on (P1.4 H30).
+    pub clock: Arc<dyn Clock>,
+    /// The global git excludes file the read tools honour (P1.4 H22).
+    pub global_excludes: Option<PathBuf>,
+}
+
+impl std::fmt::Debug for Services {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Services")
+            .field("provider", &self.provider)
+            .field("global_excludes", &self.global_excludes)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The provider options `config.toml` gives (P1.4 L4, P1.3 I6, V27).
+#[must_use]
+pub fn provider_options(config: &Config) -> GeminiOptions {
+    GeminiOptions {
+        input_tpm: config
+            .gemini_input_tpm()
+            .iter()
+            .map(|(model, tpm)| (model.clone(), *tpm))
+            .collect::<HashMap<_, _>>(),
+    }
 }
 
 impl Services {
@@ -68,6 +98,8 @@ impl Services {
         let keys = WindowsKeyStore::new().map_err(io::Error::other)?;
         Ok(Self {
             provider: GeminiProvider::production(Arc::new(keys), entry, GeminiOptions::default()),
+            clock: Arc::new(TokioClock::new()),
+            global_excludes: svapna_agent::default_global_excludes(),
         })
     }
 }
@@ -100,6 +132,13 @@ pub async fn run(home: &Path, services: Services) -> ExitCode {
         Ok(bound) => bound,
         Err(failure) => return ExitCode::from(failure.code),
     };
+    // P1.4 L4: the provider takes config's TPM overrides.
+    let services = Services {
+        provider: services
+            .provider
+            .with_options(provider_options(&bound.config)),
+        ..services
+    };
     let (shutdown, _) = watch::channel(false);
     serve(home, bound, services, shutdown).await
 }
@@ -121,6 +160,8 @@ struct Bound {
     home: PathBuf,
     config_warning: Option<ConfigWarningParams>,
     resolver: Arc<ProjectResolver>,
+    store: Arc<Store>,
+    config: Config,
 }
 
 /// The config warnings as sent to clients after the handshake (C3, S14).
@@ -213,6 +254,8 @@ fn bind(home: &Path) -> Result<Bound, StartFailure> {
         home: home.to_path_buf(),
         config_warning: config_warning_params(&config.warnings),
         resolver: Arc::new(ProjectResolver::new(Arc::clone(&store), git)),
+        store,
+        config: config.config,
     })
 }
 
@@ -229,6 +272,8 @@ async fn serve(
         home: bound_home,
         config_warning,
         resolver,
+        store,
+        config,
     } = bound;
     let mut stopping = shutdown.subscribe();
     let shared = Arc::new(conn::Shared {
@@ -239,6 +284,9 @@ async fn serve(
         config_warning,
         resolver,
         services,
+        store,
+        config,
+        chats: Arc::new(chats::ChatHub::default()),
     });
     let mut connections = JoinSet::new();
     let mut next_conn: u64 = 1;

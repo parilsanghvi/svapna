@@ -8,6 +8,12 @@
 //!
 //! It must be started inside a tokio runtime. It does not install the
 //! diagnostics log; a test that wants one calls [`crate::log::init`].
+//!
+//! Chats run their agent loops on the injected clock (P1.4 H30). The
+//! provider takes the TPM overrides of the test home's `config.toml`, with
+//! the injected options on top (P1.4 L4). The read tools honour no global
+//! git excludes file unless one is given to
+//! [`TestDaemon::start_with_excludes`] (P1.4 H22).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -20,7 +26,7 @@ use svapna_provider::{
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use crate::{Services, bind, gemini_entry, prepare_home, serve};
+use crate::{Services, bind, gemini_entry, prepare_home, provider_options, serve};
 
 /// The parts a test injects.
 #[derive(Clone)]
@@ -56,24 +62,43 @@ impl TestDaemon {
     /// Fails if the home cannot be prepared or the pipe cannot be created
     /// (for example because another daemon serves the same home).
     pub fn start(home: &Path, parts: TestParts) -> io::Result<Self> {
+        Self::start_with_excludes(home, parts, None)
+    }
+
+    /// As [`TestDaemon::start`], with a global git excludes file for the
+    /// read tools (P1.4 H22).
+    ///
+    /// # Errors
+    ///
+    /// As for [`TestDaemon::start`].
+    pub fn start_with_excludes(
+        home: &Path,
+        parts: TestParts,
+        global_excludes: Option<PathBuf>,
+    ) -> io::Result<Self> {
         prepare_home(home)?;
-        let provider = GeminiProvider::new(GeminiParts {
-            transport: parts.transport,
-            keys: parts.keys,
-            entry: gemini_entry(home)?,
-            clock: parts.clock,
-            jitter: parts.jitter,
-            options: parts.options,
-        });
+        let entry = gemini_entry(home)?;
         let bound = bind(home).map_err(|failure| {
             io::Error::other(format!(
                 "the test daemon could not start (exit code {})",
                 failure.code
             ))
         })?;
+        let mut options = provider_options(&bound.config);
+        options.input_tpm.extend(parts.options.input_tpm);
+        let provider = GeminiProvider::new(GeminiParts {
+            transport: parts.transport,
+            keys: parts.keys,
+            entry,
+            clock: Arc::clone(&parts.clock),
+            jitter: parts.jitter,
+            options,
+        });
         let (shutdown, _) = watch::channel(false);
         let services = Services {
             provider: provider.clone(),
+            clock: parts.clock,
+            global_excludes,
         };
         let task = tokio::spawn({
             let home = home.to_path_buf();

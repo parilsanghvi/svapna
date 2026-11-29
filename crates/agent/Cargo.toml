@@ -4,5 +4,27 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[dependencies]
+# Walking folders with git's ignore rules, and gitignore-style globs (P1.4
+# R1, R2, G7, G8).
+ignore = "0.4.35"
+# Layer 1: checking tool arguments against their JSON Schema (P1.4 V1).
+# Default features off: no remote or file schema resolution (N1).
+jsonschema = { version = "0.63.2", default-features = false }
+# `search` patterns (P1.4 R1).
+regex = "1.13.2"
+# The tools' JSON Schemas, also sent as `parametersJsonSchema` (P1.4 V1).
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+svapna-protocol = { path = "../protocol" }
+svapna-provider = { path = "../provider" }
+svapna-store = { path = "../store" }
+svapna-winsys = { path = "../winsys" }
+tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1.44"
+# Message ids are UUIDv7 (P1.4 M5).
+uuid = { version = "1.29.3", features = ["v7"] }
+
 [lints]
 workspace = true

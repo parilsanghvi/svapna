@@ -27,8 +27,76 @@ pub const DEFAULT_RESUME_AFTER_RESTART: bool = true;
 pub const DEFAULT_SHELL_TIMEOUT_SECONDS: u32 = 120;
 /// The default of `shell.max_timeout_seconds` (C2).
 pub const DEFAULT_SHELL_MAX_TIMEOUT_SECONDS: u32 = 600;
+/// The range of every `context.budget_tokens.<part>` (P1.4 C4).
+pub const BUDGET_TOKENS_RANGE: std::ops::RangeInclusive<i64> = 0..=2_000_000;
+/// The range of `providers.gemini.input_tpm."<model>"` (P1.3 V27, P1.4 L4).
+pub const INPUT_TPM_RANGE: std::ops::RangeInclusive<i64> = 1..=100_000_000;
+
+/// Token budgets per context part, `context.budget_tokens.<part>` (P1.4 C4,
+/// F1). Each is 0 to 2,000,000.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextBudgets {
+    /// `system`: the system prompt.
+    pub system: u64,
+    /// `root_profile`.
+    pub root_profile: u64,
+    /// `pending_list`.
+    pub pending_list: u64,
+    /// `project_config`.
+    pub project_config: u64,
+    /// `history`: the task history.
+    pub history: u64,
+}
+
+impl Default for ContextBudgets {
+    fn default() -> Self {
+        Self {
+            system: 4_000,
+            root_profile: 2_000,
+            pending_list: 1_000,
+            project_config: 2_000,
+            history: 200_000,
+        }
+    }
+}
+
+impl ContextBudgets {
+    /// The parts' config names, in C1's order.
+    pub const PARTS: [&'static str; 5] = [
+        "system",
+        "root_profile",
+        "pending_list",
+        "project_config",
+        "history",
+    ];
+
+    fn slot(&mut self, part: &str) -> Option<&mut u64> {
+        match part {
+            "system" => Some(&mut self.system),
+            "root_profile" => Some(&mut self.root_profile),
+            "pending_list" => Some(&mut self.pending_list),
+            "project_config" => Some(&mut self.project_config),
+            "history" => Some(&mut self.history),
+            _ => None,
+        }
+    }
+}
 
 const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
+
+/// Whether a model name is valid (P1.3 G1, V14, V29): non-empty, ASCII
+/// letters, digits, `.`, `-` and `_` only, not starting with `.`, and never
+/// containing `..`. An invalid `models.<role>` falls back with a warning
+/// (C3, S35).
+#[must_use]
+pub fn is_valid_model_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && !name.contains("..")
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
 
 /// The settings this package owns (C2), after defaults and fallbacks.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +106,8 @@ pub struct Config {
     resume_after_restart: bool,
     shell_timeout_seconds: u32,
     shell_max_timeout_seconds: u32,
+    budgets: ContextBudgets,
+    gemini_input_tpm: BTreeMap<String, u64>,
 }
 
 impl Default for Config {
@@ -48,6 +118,8 @@ impl Default for Config {
             resume_after_restart: DEFAULT_RESUME_AFTER_RESTART,
             shell_timeout_seconds: DEFAULT_SHELL_TIMEOUT_SECONDS,
             shell_max_timeout_seconds: DEFAULT_SHELL_MAX_TIMEOUT_SECONDS,
+            budgets: ContextBudgets::default(),
+            gemini_input_tpm: BTreeMap::new(),
         }
     }
 }
@@ -92,6 +164,19 @@ impl Config {
     #[must_use]
     pub fn shell_max_timeout_seconds(&self) -> u32 {
         self.shell_max_timeout_seconds
+    }
+
+    /// `context.budget_tokens.<part>` (P1.4 C4).
+    #[must_use]
+    pub fn context_budgets(&self) -> ContextBudgets {
+        self.budgets
+    }
+
+    /// `providers.gemini.input_tpm."<model>"`: the per-model TPM overrides
+    /// that are valid (P1.3 I6, V27; P1.4 L4). Unset by default (P1.3 D3).
+    #[must_use]
+    pub fn gemini_input_tpm(&self) -> &BTreeMap<String, u64> {
+        &self.gemini_input_tpm
     }
 }
 
@@ -202,7 +287,7 @@ fn load_inner(path: &Path) -> LoadedConfig {
     if let Some(models) = table(root, "models", &mut warn) {
         for (role, item) in models.iter() {
             match item.as_str() {
-                Some(name) if !name.is_empty() => {
+                Some(name) if is_valid_model_name(name) => {
                     config.models.insert(role.to_owned(), name.to_owned());
                 }
                 _ => warn(format!("models.{role}")),
@@ -230,6 +315,39 @@ fn load_inner(path: &Path) -> LoadedConfig {
             config.shell_max_timeout_seconds = v;
         }
     }
+    // P1.4 C4: context budgets.
+    if let Some(context) = table(root, "context", &mut warn)
+        && let Some(budgets) = sub_table(context, "context", "budget_tokens", &mut warn)
+    {
+        for part in ContextBudgets::PARTS {
+            if let Some(v) = int64(
+                budgets,
+                "context.budget_tokens",
+                part,
+                &BUDGET_TOKENS_RANGE,
+                &mut warn,
+            ) && let Some(slot) = config.budgets.slot(part)
+            {
+                *slot = v;
+            }
+        }
+    }
+    // P1.4 L4, P1.3 V27: per-model TPM overrides.
+    if let Some(providers) = table(root, "providers", &mut warn)
+        && let Some(gemini) = sub_table(providers, "providers", "gemini", &mut warn)
+        && let Some(tpm) = sub_table(gemini, "providers.gemini", "input_tpm", &mut warn)
+    {
+        for (model, item) in tpm.iter() {
+            match item.as_integer() {
+                Some(v) if INPUT_TPM_RANGE.contains(&v) => {
+                    if let Ok(v) = u64::try_from(v) {
+                        config.gemini_input_tpm.insert(model.to_owned(), v);
+                    }
+                }
+                _ => warn(format!("providers.gemini.input_tpm.\"{model}\"")),
+            }
+        }
+    }
     if config.shell_timeout_seconds > config.shell_max_timeout_seconds {
         config.shell_timeout_seconds = config.shell_max_timeout_seconds;
         warnings.push(ConfigWarning::Clamped {
@@ -252,6 +370,39 @@ fn table<'a>(
         warn(name.to_owned());
     }
     t
+}
+
+/// The table `name` inside `parent` (named `parent_key`): `None` when
+/// absent, or (with a warning naming it) when it is not a table.
+fn sub_table<'a>(
+    parent: &'a dyn TableLike,
+    parent_key: &str,
+    name: &str,
+    warn: &mut impl FnMut(String),
+) -> Option<&'a dyn TableLike> {
+    let item = parent.get(name)?;
+    let t = item.as_table_like();
+    if t.is_none() {
+        warn(format!("{parent_key}.{name}"));
+    }
+    t
+}
+
+fn int64(
+    t: &dyn TableLike,
+    table: &str,
+    key: &str,
+    range: &std::ops::RangeInclusive<i64>,
+    warn: &mut impl FnMut(String),
+) -> Option<u64> {
+    let item = t.get(key)?;
+    match item.as_integer() {
+        Some(v) if range.contains(&v) => u64::try_from(v).ok(),
+        _ => {
+            warn(format!("{table}.{key}"));
+            None
+        }
+    }
 }
 
 fn int(
@@ -342,7 +493,7 @@ fn check(key: &str, value: &ConfigValue) -> Result<(String, String), SetConfigEr
     let range = match (table, name) {
         ("models", _) => {
             return match value {
-                ConfigValue::String(s) if s.is_empty() => {
+                ConfigValue::String(s) if !is_valid_model_name(s) => {
                     Err(SetConfigError::OutOfRange { key: owned() })
                 }
                 ConfigValue::String(_) => Ok((table.to_owned(), name.to_owned())),

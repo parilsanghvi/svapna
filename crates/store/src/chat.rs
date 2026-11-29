@@ -185,6 +185,8 @@ pub const USER_MESSAGE_TYPE: &str = "userMessage";
 struct UserMessageRecord<'a> {
     #[serde(rename = "type")]
     kind: &'static str,
+    #[serde(rename = "messageId", skip_serializing_if = "Option::is_none")]
+    message_id: Option<&'a str>,
     author: Author,
     spans: &'a [UserMessageSpan],
 }
@@ -588,9 +590,34 @@ impl Store {
         id: &ChatId,
         spans: &[UserMessageSpan],
     ) -> Result<u64, StoreError> {
+        self.record_user_message_inner(id, None, spans)
+    }
+
+    /// As [`Store::record_user_message`], with svapna's id for the message
+    /// in the record's `messageId` (P1.4 M5).
+    ///
+    /// # Errors
+    ///
+    /// As for [`Store::record_user_message`].
+    pub fn record_user_message_with_id(
+        &self,
+        id: &ChatId,
+        message_id: &str,
+        spans: &[UserMessageSpan],
+    ) -> Result<u64, StoreError> {
+        self.record_user_message_inner(id, Some(message_id), spans)
+    }
+
+    fn record_user_message_inner(
+        &self,
+        id: &ChatId,
+        message_id: Option<&str>,
+        spans: &[UserMessageSpan],
+    ) -> Result<u64, StoreError> {
         check_spans(spans)?;
         let record = UserMessageRecord {
             kind: USER_MESSAGE_TYPE,
+            message_id,
             author: Author::User,
             spans,
         };

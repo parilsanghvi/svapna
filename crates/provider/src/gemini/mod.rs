@@ -148,6 +148,15 @@ impl GeminiProvider {
         })
     }
 
+    /// The same provider with other plain configuration values (the
+    /// daemon applies `config.toml`'s TPM overrides this way, P1.4 L4).
+    #[must_use]
+    pub fn with_options(&self, options: GeminiOptions) -> Self {
+        let mut parts = (*self.inner).clone();
+        parts.options = options;
+        Self::new(parts)
+    }
+
     /// The key store this provider reads from.
     #[must_use]
     pub fn key_store(&self) -> &Arc<dyn KeyStore> {
