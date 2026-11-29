@@ -119,6 +119,21 @@ function Invoke-Git([string]$Dir, [string[]]$GitArgs, [hashtable]$Env = @{}) {
 
 function Get-Head([string]$Dir) { (Invoke-Git $Dir @('rev-parse', 'HEAD')).Text.Trim() }
 
+# C19: the first frontend test removes --passWithNoTests (static.ps1's
+# T-P1.0-77 fails otherwise), as a real first-test change would.
+function Remove-PassWithNoTests([string]$Dir) {
+    foreach ($f in @('scripts/ci.ps1', '.githooks/pre-push', 'app/package.json')) {
+        $p = Join-Path $Dir $f
+        $t = [System.IO.File]::ReadAllText($p)
+        Write-Utf8 $p ($t.Replace(' --passWithNoTests', ''))
+    }
+}
+# static.ps1 (T-P1.0-44, T-P1.0-64) fails on any dependency that docs/versions.md
+# and the scaffold allowlist do not know, before ci.ps1 reaches its own
+# dependency steps. Seeds that test those steps stub it out (in the clone only).
+function Disable-StaticChecks([string]$Dir) {
+    Write-Utf8 (Join-Path $Dir 'scripts/tests/static.ps1') "Write-Host 'static.ps1 stubbed by the harness for a dependency seed'`nexit 0`n"
+}
 function Write-Summary([string]$Name) {
     $fail = @($script:results | Where-Object { -not $_.Pass })
     Write-Host ''

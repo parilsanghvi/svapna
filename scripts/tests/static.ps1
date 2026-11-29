@@ -354,14 +354,37 @@ foreach ($fx in $fixtures) {
     }
 }
 
-Test-Case 'T-P1.0-28' 'workflow: triggers, named Windows image, PS 5.1 ci.ps1, SHA pins (M9, N4, C3, C8)' {
+# The workflow's steps as text blocks (the lines from one "      - " to the
+# next), for the C24 checks below. Good enough for this repo's flat workflow.
+function Get-WorkflowSteps([string]$Yaml) {
+    $steps = @()
+    $cur = $null
+    foreach ($line in ($Yaml -split "`r?`n")) {
+        if ($line -match '^\s{6}-\s') { if ($null -ne $cur) { $steps += , $cur }; $cur = New-Object System.Collections.Generic.List[string] }
+        elseif ($line -match '^\S') { if ($null -ne $cur) { $steps += , $cur }; $cur = $null; continue }
+        if ($null -ne $cur) { $cur.Add($line) }
+    }
+    if ($null -ne $cur) { $steps += , $cur }
+    foreach ($s in $steps) {
+        $text = $s -join "`n"
+        $if = [regex]::Match($text, '(?m)^\s+if:\s*(.+?)\s*$')
+        $uses = [regex]::Match($text, '(?m)^\s+-?\s*uses:\s*(\S+)')
+        $name = [regex]::Match($text, '(?m)^\s+-?\s*name:\s*(.+?)\s*$')
+        [pscustomobject]@{
+            Text = $text
+            If   = if ($if.Success) { $if.Groups[1].Value } else { '' }
+            Uses = if ($uses.Success) { $uses.Groups[1].Value } else { '' }
+            Name = if ($name.Success) { $name.Groups[1].Value } else { '' }
+        }
+    }
+}
+
+# T-P1.0-28, rewritten for C24: the rules that still hold from M9, N4, C8.
+Test-Case 'T-P1.0-28' 'workflow: named Windows image, PS 5.1 ci.ps1, SHA pins, no path filters (M9, N4, C8, C24)' {
     if ($workflowFiles.Count -eq 0) { 'no workflow files' }
     foreach ($wf in $workflowFiles) {
         $y = Read-Text $wf
-        if ($y -notmatch '(?m)^\s{2}pull_request:') { "${wf}: no pull_request trigger" }
-        if ($y -notmatch '(?ms)^\s{2}push:\s*\r?\n\s+branches:\s*\[\s*main\s*\]') { "${wf}: no push trigger on main" }
-        if ($y -match '(?m)^\s+(paths|paths-ignore|branches-ignore):') { "${wf}: has a paths/branches filter (C3)" }
-        if ($y -match '(?ms)^\s{2}pull_request:\s*\r?\n\s{4}branches:') { "${wf}: pull_request trigger is limited to some branches" }
+        if ($y -match '(?m)^\s+(paths|paths-ignore|branches|branches-ignore|tags|tags-ignore):') { "${wf}: has a paths/branches filter (C24: the selection happens inside the job)" }
         $runsOn = @([regex]::Matches($y, '(?m)^\s+runs-on:\s*(.+?)\s*$') | ForEach-Object { $_.Groups[1].Value })
         if ($runsOn.Count -eq 0) { "${wf}: no runs-on" }
         foreach ($ro in $runsOn) {
@@ -377,12 +400,171 @@ Test-Case 'T-P1.0-28' 'workflow: triggers, named Windows image, PS 5.1 ci.ps1, S
             if ($u.Groups[2].Value -notmatch '#\s*v?\d') { "${wf}: '$ref' has no tag comment (C8)" }
         }
         if ($y -match 'continue-on-error') { "${wf}: continue-on-error (N2)" }
-        if ($y -match '(?m)^\s+if:') { "${wf}: has an if: condition (N2)" }
-        if ($y -notmatch '(?m)^\s+run:\s*powershell(\.exe)?\s+-NoProfile\s+-ExecutionPolicy\s+Bypass\s+-File\s+scripts[\\/]ci\.ps1\s*$') { "${wf}: does not run 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci.ps1' (M9)" }
         if ($y -match '(?m)^\s+shell:\s*pwsh') { "${wf}: uses pwsh, not Windows PowerShell 5.1" }
-        $deny = [regex]::Match($y, 'cargo install cargo-deny --version (\S+) --locked')
-        if (-not $deny.Success) { "${wf}: cargo-deny is not installed at a pinned version with --locked (M9)" }
-        elseif (-not (Test-VersionRow (Get-VersionsMd) 'cargo-deny' $deny.Groups[1].Value)) { "${wf}: cargo-deny $($deny.Groups[1].Value) is not the version in docs/versions.md" }
+        # Every if: may only test the event name and the daily gate's output,
+        # joined with &&; no status functions (always(), failure(), ...) and
+        # nothing a PR could set (labels, titles, commit messages, vars).
+        foreach ($m in [regex]::Matches($y, '(?m)^\s+if:\s*(.+?)\s*$')) {
+            $cond = $m.Groups[1].Value
+            $rest = $cond -replace "github\.event_name\s*==\s*'(pull_request|schedule)'", '' -replace "steps\.daily\.outputs\.skip\s*(==|!=)\s*'true'", '' -replace '&&', ''
+            if ($rest.Trim() -ne '') { "${wf}: if: condition outside the allowed mode/gate tests: '$cond' (N2)" }
+        }
+        # Every ci.ps1 call runs under Windows PowerShell 5.1.
+        $calls = @([regex]::Matches($y, '(?m)^\s+run:\s*(.*scripts[\\/]ci\.ps1.*?)\s*$') | ForEach-Object { $_.Groups[1].Value })
+        if ($calls.Count -eq 0) { "${wf}: never runs scripts/ci.ps1 (M9)" }
+        foreach ($call in $calls) {
+            if ($call -notmatch '^powershell(\.exe)?\s+-NoProfile\s+-ExecutionPolicy\s+Bypass\s+-File\s+scripts[\\/]ci\.ps1(\s|$)') { "${wf}: ci.ps1 is not run as 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci.ps1': $call (M9)" }
+        }
+    }
+}
+
+$ciYml = if (Test-Path -LiteralPath '.github/workflows/ci.yml') { Read-Text '.github/workflows/ci.yml' } else { '' }
+$ciSteps = @(Get-WorkflowSteps $ciYml)
+
+Test-Case 'T-P1.0-80' 'workflow triggers: pull_request and a daily schedule only (C24.1, C24.4)' {
+    if (-not $ciYml) { 'no .github/workflows/ci.yml'; return }
+    $on = [regex]::Match($ciYml, '(?ms)^on:\s*\r?\n(.*?)(?=^\S)')
+    if (-not $on.Success) { 'no on: block'; return }
+    $events = @([regex]::Matches($on.Groups[1].Value, '(?m)^\s{2}([a-z_]+):') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+    if (($events -join ',') -ne 'pull_request,schedule') { "triggers are '$($events -join ', ')', expected exactly pull_request and schedule" }
+    $crons = @([regex]::Matches($on.Groups[1].Value, "(?m)-\s*cron:\s*['""]?([^'""]+?)['""]?\s*$") | ForEach-Object { $_.Groups[1].Value })
+    if ($crons.Count -ne 1) { "expected one cron entry, found $($crons.Count)" }
+    elseif ($crons[0] -notmatch '^\d{1,2} \d{1,2} \* \* \*$') { "cron '$($crons[0])' is not once a day" }
+    foreach ($wf in $workflowFiles) {
+        $y = Read-Text $wf
+        foreach ($bad in @('pull_request_target', 'workflow_dispatch', 'workflow_run', 'repository_dispatch', 'workflow_call')) {
+            if ($y -match "(?m)^[^#]*\b$bad\b") { "${wf}: uses $bad (C24.1, C24.4)" }
+        }
+        if ($y -match '(?m)^\s{2}push:') { "${wf}: has a push trigger; CI does not run on pushes to main (C24.1)" }
+    }
+}
+
+Test-Case 'T-P1.0-81' 'a newer push to the same PR cancels the older run; the daily run is never cancelled (C24.1)' {
+    $c = [regex]::Match($ciYml, '(?ms)^concurrency:\s*\r?\n(.*?)(?=^\S)')
+    if (-not $c.Success) { 'no top-level concurrency block'; return }
+    $group = [regex]::Match($c.Groups[1].Value, '(?m)^\s+group:\s*(.+?)\s*$').Groups[1].Value
+    $cancel = [regex]::Match($c.Groups[1].Value, '(?m)^\s+cancel-in-progress:\s*(.+?)\s*$').Groups[1].Value
+    if ($group -notmatch 'github\.event\.pull_request\.number') { "concurrency group '$group' is not per pull request" }
+    if ($group -notmatch 'github\.run_id') { "concurrency group '$group' does not give scheduled runs a group of their own" }
+    if ($cancel -notmatch "^(true|\$\{\{\s*github\.event_name\s*==\s*'pull_request'\s*\}\})$") { "cancel-in-progress is '$cancel'" }
+}
+
+Test-Case 'T-P1.0-82' 'mode per event: PR changed against its base with a debug build; daily full release, or advisories when the gate skips (C24.1, C24.6, C24.7)' {
+    $run = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' })
+    $pr = @($run | Where-Object { $_.If -eq "github.event_name == 'pull_request'" })
+    $full = @($run | Where-Object { $_.If -eq "github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'" })
+    $adv = @($run | Where-Object { $_.If -eq "github.event_name == 'schedule' && steps.daily.outputs.skip == 'true'" })
+    if ($run.Count -ne 3) { "expected 3 ci.ps1 steps, found $($run.Count)" }
+    if ($pr.Count -ne 1) { 'no single pull_request ci.ps1 step' }
+    else {
+        $t = $pr[0].Text
+        if ($t -notmatch '-Mode changed') { 'the PR step does not use -Mode changed' }
+        if ($t -notmatch '-AppBuild debug') { 'the PR step does not build the app in debug' }
+        $baseVar = [regex]::Match($t, '-Base\s+(%(\w+)%|\$env:(\w+)|\$\{\{[^}]+\}\})')
+        if (-not $baseVar.Success) { 'the PR step passes no -Base' }
+        else {
+            $var = if ($baseVar.Groups[2].Success) { $baseVar.Groups[2].Value } elseif ($baseVar.Groups[3].Success) { $baseVar.Groups[3].Value } else { '' }
+            $src = if ($var) { [regex]::Match($t, "(?m)^\s+${var}:\s*(.+?)\s*$").Groups[1].Value } else { $baseVar.Value }
+            if ($src -notmatch 'github\.event\.pull_request\.base\.sha') { "-Base comes from '$src', not github.event.pull_request.base.sha" }
+        }
+    }
+    if ($full.Count -ne 1) { 'no single daily full ci.ps1 step gated on the daily gate' }
+    elseif ($full[0].Text -notmatch '-Mode full' -or $full[0].Text -notmatch '-AppBuild release' -or $full[0].Text -match '-Base') { 'the daily full step is not -Mode full -AppBuild release' }
+    if ($adv.Count -ne 1) { 'no single advisories ci.ps1 step for a skipped day (C24.7)' }
+    elseif ($adv[0].Text -notmatch '-Mode advisories') { 'the skipped-day step does not use -Mode advisories' }
+    $gate = @($ciSteps | Where-Object { $_.Text -match '(?m)^\s+id:\s*daily\s*$' })
+    if ($gate.Count -ne 1) { 'no daily gate step with id: daily' }
+    elseif ($gate[0].If -ne "github.event_name == 'schedule'") { "the daily gate runs on '$($gate[0].If)'" }
+    $co = @($ciSteps | Where-Object { $_.Uses -like 'actions/checkout@*' })
+    if ($co.Count -ne 1 -or $co[0].Text -notmatch 'fetch-depth:\s*0') { 'checkout does not fetch full history, so the PR base may be missing (C24.2)' }
+    if ($co.Count -eq 1 -and $co[0].Text -notmatch 'persist-credentials:\s*false') { 'checkout keeps credentials' }
+}
+
+Test-Case 'T-P1.0-83' 'caches: restore-only on PRs, save only from a passing daily run, safe paths, full keys (C24.4)' {
+    $cache = @($ciSteps | Where-Object { $_.Uses -like 'actions/cache*' })
+    if ($cache.Count -eq 0) { 'no actions/cache steps'; return }
+    $runIdx = -1
+    for ($i = 0; $i -lt $ciSteps.Count; $i++) { if ($ciSteps[$i].Text -match 'scripts[\\/]ci\.ps1') { $runIdx = $i } }
+    $image = [regex]::Match($ciYml, '(?m)^\s+runs-on:\s*(\S+)').Groups[1].Value
+    $paths = @{}
+    for ($i = 0; $i -lt $ciSteps.Count; $i++) {
+        $s = $ciSteps[$i]
+        if ($s.Uses -notlike 'actions/cache*') { continue }
+        $kind = if ($s.Uses -like 'actions/cache/restore@*') { 'restore' } elseif ($s.Uses -like 'actions/cache/save@*') { 'save' } else { 'both' }
+        if ($kind -eq 'both') { "$($s.Name): plain actions/cache restores and saves; use cache/restore and cache/save (C24.4)"; continue }
+        if ($kind -eq 'restore' -and $s.If -ne "github.event_name == 'pull_request'") { "$($s.Name): restores on '$($s.If)'; only pull requests restore (C24.4)" }
+        if ($kind -eq 'save') {
+            if ($s.If -notmatch "^github\.event_name == 'schedule'") { "$($s.Name): saves on '$($s.If)'; only the daily run saves" }
+            if ($s.If -match "skip == 'true'") { "$($s.Name): saves on a skipped day" }
+            if ($i -lt $runIdx) { "$($s.Name): saves before the checks ran" }
+        }
+        $p = [regex]::Match($s.Text, '(?ms)^\s+path:\s*(\|\s*\r?\n(.*?)(?=^\s+\w[\w-]*:)|(.+?)$)')
+        $pathText = if ($p.Groups[2].Success -and $p.Groups[2].Value) { $p.Groups[2].Value } else { $p.Groups[3].Value }
+        foreach ($bad in @('.cargo/bin', '.cargo\bin', 'credentials', '.git-credentials', '.npmrc', '.ssh', 'token')) {
+            if ($pathText -match [regex]::Escape($bad)) { "$($s.Name): caches '$bad' (C24.4)" }
+        }
+        if ($pathText -match '(?m)^\s*~/\.cargo/?\s*$') { "$($s.Name): caches all of ~/.cargo, which holds bin/ and credentials" }
+        $key = [regex]::Match($s.Text, '(?m)^\s+key:\s*(.+?)\s*$').Groups[1].Value
+        if ($image -and $key -notmatch [regex]::Escape($image)) { "$($s.Name): key '$key' does not include the runner image $image" }
+        $paths[$kind + ':' + ($pathText -replace '\s+', ' ').Trim()] = $key
+        if ($pathText -match '(?m)^\s*target/?\s*$') {
+            foreach ($need in @('rust-toolchain.toml', 'Cargo.lock', '.cargo/config')) { if ($key -notmatch [regex]::Escape($need)) { "$($s.Name): target key lacks $need" } }
+        }
+        if ($pathText -match 'registry' -and $key -notmatch 'Cargo\.lock') { "$($s.Name): registry key lacks Cargo.lock" }
+        if ($pathText -match 'pnpm-store' -and $key -notmatch 'pnpm-lock\.yaml') { "$($s.Name): pnpm store key lacks pnpm-lock.yaml" }
+    }
+    $all = ($paths.Keys -join "`n")
+    foreach ($need in @('target/', '.cargo/registry', 'pnpm-store')) {
+        if ($all -notmatch [regex]::Escape($need)) { "no cache covers $need" }
+    }
+    # Every restored cache is also saved with the same key.
+    foreach ($k in @($paths.Keys | Where-Object { $_ -like 'restore:*' })) {
+        $saveKey = 'save:' + $k.Substring(8)
+        if (-not $paths.ContainsKey($saveKey)) { "restored cache '$($k.Substring(8))' is never saved by the daily run" }
+        elseif ($paths[$saveKey] -ne $paths[$k]) { "cache '$($k.Substring(8))': save key differs from the restore key" }
+    }
+}
+
+Test-Case 'T-P1.0-84' 'cargo-deny from its pinned release binary, checked against a committed SHA-256 (C24.4, M9)' {
+    if ($ciYml -match 'cargo install cargo-deny') { 'cargo-deny is still compiled with cargo install' }
+    $step = @($ciSteps | Where-Object { $_.Name -match 'cargo-deny' })
+    if ($step.Count -ne 1) { "expected one cargo-deny install step, found $($step.Count)"; return }
+    $t = $step[0].Text
+    $ver = [regex]::Match($t, 'CARGO_DENY_VERSION:\s*(\S+)').Groups[1].Value
+    if (-not $ver) { 'no CARGO_DENY_VERSION'; return }
+    if (-not (Test-VersionRow (Get-VersionsMd) 'cargo-deny' $ver)) { "cargo-deny $ver is not the version in docs/versions.md" }
+    if ($t -notmatch 'https://github\.com/EmbarkStudios/cargo-deny/releases/download/') { 'the binary is not downloaded from the cargo-deny GitHub releases' }
+    if ($t -notmatch 'Get-FileHash\s+-Algorithm\s+SHA256') { 'the download is not hashed with SHA-256' }
+    if ($t -notmatch 'scripts/tool-checksums\.txt') { 'the step does not read scripts/tool-checksums.txt' }
+    if ($t -notmatch '(?s)-cne\s+\$want\)\s*\{\s*throw') { 'a checksum mismatch does not throw' }
+    $asset = "cargo-deny-$ver-x86_64-pc-windows-msvc.tar.gz"
+    if (-not (Test-Path -LiteralPath 'scripts/tool-checksums.txt')) { 'scripts/tool-checksums.txt is missing'; return }
+    $lines = @((Read-Text 'scripts/tool-checksums.txt') -split "`r?`n" | Where-Object { $_ -match ('^[0-9a-f]{64}  ' + [regex]::Escape($asset) + '$') })
+    if ($lines.Count -ne 1) { "scripts/tool-checksums.txt has $($lines.Count) lines for $asset, expected 1" }
+    elseif ((Get-VersionsMd).IndexOf($lines[0].Substring(0, 64)) -lt 0) { 'the checksum is not recorded in docs/versions.md' }
+    if ($t -match '\.cargo[\\/]bin') { 'cargo-deny is installed into ~/.cargo/bin' }
+}
+
+Test-Case 'T-P1.0-85 (static)' 'daily gate: skips only after a successful scheduled run of the same commit; fails closed (C24.1, C24.7)' {
+    $gate = @($ciSteps | Where-Object { $_.Text -match '(?m)^\s+id:\s*daily\s*$' })
+    if ($gate.Count -ne 1) { 'no daily gate step'; return }
+    $t = $gate[0].Text
+    foreach ($need in @('event=schedule', 'status=success', 'head_sha=$env:GITHUB_SHA', 'GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT')) {
+        if ($t.IndexOf($need) -lt 0) { "the gate does not use $need" }
+    }
+    if ($t -notmatch "(?s)\`$skip = 'false'.*try\s*\{.*\`$skip = 'true'.*\}\s*catch") { 'the gate does not default to the full run when the API cannot be read' }
+}
+
+Test-Case 'T-P1.0-87' 'permissions read-only; no secrets beyond the job token (C24.4)' {
+    $perm = [regex]::Match($ciYml, '(?ms)^permissions:\s*\r?\n(.*?)(?=^\S)')
+    if (-not $perm.Success) { 'no top-level permissions block' }
+    else {
+        $p = @([regex]::Matches($perm.Groups[1].Value, '(?m)^\s+([\w-]+):\s*(\w+)') | ForEach-Object { "$($_.Groups[1].Value)=$($_.Groups[2].Value)" } | Sort-Object)
+        if (($p -join ',') -ne 'actions=read,contents=read') { "permissions are '$($p -join ', ')', expected contents: read and actions: read" }
+    }
+    if ($ciYml -match '(?m)^\s+permissions:') { 'a job or step widens permissions' }
+    foreach ($m in [regex]::Matches($ciYml, '\$\{\{\s*([^}]+?)\s*\}\}')) {
+        if ($m.Groups[1].Value -match '\bsecrets\.') { "uses $($m.Groups[1].Value)" }
     }
 }
 
@@ -580,7 +762,7 @@ Test-Case 'T-P1.0-52' 'no capabilities, no plugins (M13, C7)' {
     foreach ($kind in @('dependencies', 'devDependencies')) { foreach ($d in (Get-NpmDeps $kind)) { if ($d.Name -like '@tauri-apps/plugin-*') { "npm plugin dependency: $($d.Name)" } } }
 }
 
-Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C3)' {
+Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C24.6)' {
     foreach ($pair in @(@('.githooks/pre-commit', $preCommit), @('.githooks/pre-push', $prePush), @('.githooks/lib.sh', $hookLib))) {
         $name = $pair[0]
         $lines = $pair[1] -split "`n"
@@ -599,9 +781,23 @@ Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C3)' {
     $exit0 = [regex]::Matches($preCommit, '(?m)^\s*exit\s+0')
     if ($exit0.Count -gt 1) { 'pre-commit has more than one exit 0' }
     elseif ($exit0.Count -eq 1 -and $preCommit.IndexOf('cargo fmt') -gt $exit0[0].Index) { 'pre-commit exits before cargo fmt' }
-    if ($ciPs1 -notmatch '(?ms)^param\(\s*\)') { 'ci.ps1 takes parameters (possible switches)' }
+    # C24.6 (replaces "param() is empty"): ci.ps1 takes only -Mode (full,
+    # changed, advisories), -Base and -AppBuild (debug, release), each a
+    # validated string, never a [switch]; the default is full mode.
+    $param = [regex]::Match($ciPs1, '(?ms)^param\((.*?)^\)')
+    if (-not $param.Success) { 'ci.ps1 has no param() block' }
+    else {
+        $pt = $param.Groups[1].Value
+        $names = @([regex]::Matches($pt, '\$(\w+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+        if (($names -join ',') -ne 'AppBuild,Base,Mode') { "ci.ps1 parameters are '$($names -join ', ')', expected Mode, Base and AppBuild (C24.6)" }
+        if ($pt -match '\[switch\]') { 'ci.ps1 has a [switch] parameter' }
+        if ($pt -notmatch "\[ValidateSet\('full',\s*'changed',\s*'advisories'\)\]\[string\]\`$Mode\s*=\s*'full'") { 'ci.ps1 -Mode is not ValidateSet(full, changed, advisories) with default full' }
+        if ($pt -notmatch "\[ValidateSet\('debug',\s*'release'\)\]\[string\]\`$AppBuild\s*=\s*'release'") { 'ci.ps1 -AppBuild is not ValidateSet(debug, release) with default release' }
+    }
+    # Only the job summary path may be read from the environment: it changes
+    # where the summary goes, never which checks run.
     foreach ($v in [regex]::Matches($ciPs1, '\$env:([A-Za-z_]+)(\s*=)?')) {
-        if (-not $v.Groups[2].Success) { "ci.ps1 reads environment variable $($v.Groups[1].Value)" }
+        if (-not $v.Groups[2].Success -and $v.Groups[1].Value -ne 'GITHUB_STEP_SUMMARY') { "ci.ps1 reads environment variable $($v.Groups[1].Value)" }
     }
     if ($ciPs1 -match "SilentlyContinue" -and ([regex]::Matches($ciPs1, 'SilentlyContinue').Count -ne @([regex]::Matches($ciPs1, 'Get-Command \$Tool -ErrorAction SilentlyContinue')).Count)) { 'ci.ps1 uses SilentlyContinue outside the tool check' }
 }
@@ -706,7 +902,7 @@ Test-Case 'T-P1.0-75/76 (static)' 'ci.ps1 runs pnpm audit (high) and the product
 }
 
 Test-Case 'T-P1.0-77' 'Vitest --passWithNoTests only while no frontend test exists (C19)' {
-    $tests = @(& git ls-files --cached --others --exclude-standard 'app' | Where-Object { $_ -match '\.(test|spec)\.(ts|tsx|js)$' -and $_ -notmatch 'node_modules' })
+    $tests = @(& git ls-files --cached --others --exclude-standard 'app' | Where-Object { $_ -match '\.(test|spec)\.[cm]?[jt]sx?$' -and $_ -notmatch 'node_modules' })
     foreach ($pair in @(@('ci.ps1', $ciPs1), @('pre-push', $prePush), @('package.json test script', "$($packageJson.scripts.test)"))) {
         $has = $pair[1] -match 'vitest[^\r\n]*--passWithNoTests'
         if ($tests.Count -eq 0 -and -not $has -and $pair[1] -match 'vitest') { "$($pair[0]) runs Vitest without --passWithNoTests while there are no tests" }
@@ -766,6 +962,134 @@ Test-Case 'T-P1.1-51 (static)' 'generated TypeScript types exist for every P1.1 
     }
     $seqFile = 'app/src/generated/ChatEventParams.ts'
     if ((Test-Path -LiteralPath $seqFile) -and (Read-Text $seqFile) -notmatch '\bseq:\s*number') { 'ChatEventParams.seq is not a TypeScript number' }
+}
+
+# --- C24 change selection, unit level --------------------------------------
+# ci.ps1's selection functions are loaded from its AST (nothing in ci.ps1 runs)
+# and called on synthetic changed-file records. Fast, so it runs in CI.
+$selectionNames = @('Get-PathClass', 'Test-FixturePath', 'Test-PrettierPath', 'Find-Crate', 'Get-WithDependents', 'Get-Selection', 'Get-Plan', 'Get-AdvisoriesPlan', 'Get-WorkspaceCrates')
+$selectionLoadError = $null
+try {
+    $ciAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'scripts/ci.ps1'), [ref]$null, [ref]$null)
+    $fnAsts = @($ciAst.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false))
+    foreach ($n in $selectionNames) {
+        $f = @($fnAsts | Where-Object { $_.Name -eq $n })
+        if ($f.Count -ne 1) { throw "ci.ps1 has $($f.Count) definitions of $n" }
+        . ([scriptblock]::Create($f[0].Extent.Text))
+    }
+    . (Join-Path $root 'scripts/common.ps1')
+}
+catch { $selectionLoadError = $_.Exception.Message }
+
+function New-Rec([string]$Path, [string]$Status = 'M', [string]$FormatOnly = '') {
+    @{ Path = $Path; Status = $Status; Class = (Get-PathClass $Path); FormatOnly = $FormatOnly }
+}
+# Which plan keys run, as a sorted comma list (test crates appended).
+function Get-PlanRuns($Plan) {
+    $keys = @('lint', 'npm', 'prettier', 'frontend', 'vite', 'fmt', 'rust', 'types', 'deny', 'app') | Where-Object { $Plan[$_].Run }
+    $t = if (@($Plan['testCrates']).Count) { ' test=' + ((@($Plan['testCrates']) | Sort-Object) -join '+') } else { '' }
+    (($keys | Sort-Object) -join ',') + $t
+}
+$synthCrates = @(
+    @{ Name = 'a'; Dir = 'crates/a/'; Edition = '2024'; Deps = @() },
+    @{ Name = 'b'; Dir = 'crates/b/'; Edition = '2024'; Deps = @('a') },
+    @{ Name = 'c'; Dir = 'crates/c/'; Edition = '2024'; Deps = @('b') },
+    @{ Name = 'd'; Dir = 'crates/d/'; Edition = '2024'; Deps = @() },
+    @{ Name = 'svapna-protocol'; Dir = 'crates/protocol/'; Edition = '2024'; Deps = @() },
+    @{ Name = 'svapna-app'; Dir = 'app/src-tauri/'; Edition = '2024'; Deps = @() }
+)
+
+Test-Case 'T-P1.0-89/90/91/92 (unit)' 'every file class, Markdown outside docs/ is code, unknown paths fail closed (C24.2)' {
+    if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
+    $table = @(
+        @('docs/x.md', 'docs'), @('docs/specs/p1.0-bootstrap.md', 'docs'), @('docs/img/a.png', 'docs'), @('README.md', 'docs'), @('CHANGELOG.md', 'docs'),
+        @('crates/store/README.md', 'Rust'), @('crates/protocol/src/lib.rs', 'Rust'), @('app/src-tauri/tauri.conf.json', 'Rust'), @('app/src-tauri/build.rs', 'Rust'),
+        @('app/NOTES.md', 'frontend'), @('app/src/main.tsx', 'frontend'), @('app/package.json', 'frontend'), @('app/pnpm-lock.yaml', 'frontend'), @('app/src/generated/X.ts', 'frontend'),
+        @('Cargo.toml', 'workspace-wide'), @('Cargo.lock', 'workspace-wide'), @('deny.toml', 'workspace-wide'), @('rust-toolchain.toml', 'workspace-wide'),
+        @('rustfmt.toml', 'workspace-wide'), @('.rustfmt.toml', 'workspace-wide'), @('clippy.toml', 'workspace-wide'), @('.clippy.toml', 'workspace-wide'),
+        @('.cargo/config.toml', 'workspace-wide'), @('.github/workflows/ci.yml', 'workspace-wide'), @('.githooks/pre-push', 'workspace-wide'),
+        @('scripts/ci.ps1', 'workspace-wide'), @('scripts/tests/static.ps1', 'workspace-wide'), @('.gitattributes', 'workspace-wide'),
+        @('.gitignore', 'unclassified'), @('LICENSE', 'unclassified'), @('NOTES.txt', 'unclassified'), @('Docs/x.md', 'unclassified'),
+        @('Crates/x/src/lib.rs', 'unclassified'), @('README.MD', 'unclassified'), @('sub/README.md', 'unclassified'), @('docs', 'unclassified')
+    )
+    foreach ($row in $table) {
+        $got = Get-PathClass $row[0]
+        if ($got -cne $row[1]) { "$($row[0]): class '$got', expected '$($row[1])'" }
+    }
+    foreach ($p in @('crates/a/tests/fixtures/x.rs', 'app/src/__fixtures__/a.ts', 'crates/a/testdata/y.json', 'app/src/__snapshots__/s.ts')) { if (-not (Test-FixturePath $p)) { "$p is not treated as a fixture (C24.3)" } }
+    foreach ($p in @('app/src/main.tsx', 'crates/a/src/lib.rs')) { if (Test-FixturePath $p) { "$p is treated as a fixture" } }
+}
+
+Test-Case 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)' {
+    if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
+    $script:AppBuild = 'debug'
+    $cases = @(
+        @('docs only', @((New-Rec 'docs/x.md'), (New-Rec 'README.md')), ''),
+        @('Markdown in a crate', @(New-Rec 'crates/d/NOTES.md' 'A'), 'app,fmt,lint,rust,vite test=d'),
+        @('Markdown under app/', @(New-Rec 'app/NOTES.md' 'A'), 'frontend,prettier,vite'),
+        @('leaf crate', @(New-Rec 'crates/d/src/lib.rs'), 'app,fmt,lint,rust,vite test=d'),
+        @('reverse dependencies', @(New-Rec 'crates/a/src/lib.rs'), 'app,fmt,lint,rust,vite test=a+b+c'),
+        @('middle crate', @(New-Rec 'crates/b/src/lib.rs'), 'app,fmt,lint,rust,vite test=b+c'),
+        @('deleted Rust file', @(New-Rec 'crates/d/src/old.rs' 'D'), 'app,fmt,lint,rust,vite test=d'),
+        @('crate manifest', @(New-Rec 'crates/d/Cargo.toml'), 'app,deny,fmt,lint,rust,vite test=d'),
+        @('Tauri config (Rust + Prettier)', @(New-Rec 'app/src-tauri/tauri.conf.json'), 'app,fmt,lint,prettier,rust,vite test=svapna-app'),
+        @('protocol (cross-language)', @(New-Rec 'crates/protocol/src/lib.rs'), 'app,fmt,frontend,lint,prettier,rust,types,vite test=svapna-protocol'),
+        @('generated types', @(New-Rec 'app/src/generated/X.ts'), 'frontend,prettier,types,vite'),
+        @('package.json', @(New-Rec 'app/package.json'), 'frontend,npm,prettier,vite'),
+        @('pnpm-lock.yaml', @(New-Rec 'app/pnpm-lock.yaml'), 'frontend,npm,prettier,vite'),
+        @('frontend', @(New-Rec 'app/src/main.tsx'), 'frontend,prettier,vite'),
+        @('formatting-only Rust', @(New-Rec 'crates/d/src/lib.rs' 'M' 'rustfmt'), 'fmt'),
+        @('formatting-only Prettier', @(New-Rec 'app/src/main.tsx' 'M' 'prettier'), 'prettier'),
+        @('mixed: formatting-only Rust + frontend', @((New-Rec 'crates/d/src/lib.rs' 'M' 'rustfmt'), (New-Rec 'app/src/main.tsx')), 'fmt,frontend,prettier,vite'),
+        @('mixed: docs + Rust', @((New-Rec 'docs/x.md'), (New-Rec 'crates/d/src/lib.rs')), 'app,fmt,lint,rust,vite test=d'),
+        @('Rust file outside every crate', @(New-Rec 'crates/README.md'), 'app,fmt,lint,rust,vite'),
+        @('odd status', @(New-Rec 'crates/d/src/lib.rs' 'X'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite'),
+        @('workspace-wide', @(New-Rec '.github/workflows/ci.yml'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite'),
+        @('unclassified', @(New-Rec 'NOTES.txt' 'A'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite')
+    )
+    foreach ($k in $cases) {
+        $plan = Get-Plan (Get-Selection $k[1] $synthCrates) ''
+        $got = Get-PlanRuns $plan
+        if ($got -cne $k[2]) { "$($k[0]): plan runs '$got', expected '$($k[2])'" }
+        if (-not $plan['pnpm'].Run -or -not $plan['static'].Run) { "$($k[0]): pnpm install or the static checks do not run" }
+    }
+    # Full mode and fail-closed: everything, whole-workspace tests.
+    $plan = Get-Plan $null 'full mode'
+    if ((Get-PlanRuns $plan) -cne 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite') { "full mode plan: $(Get-PlanRuns $plan)" }
+    # cargo metadata unavailable: Rust changes test the whole workspace.
+    $plan = Get-Plan (Get-Selection @(New-Rec 'crates/d/src/lib.rs') $null) ''
+    if (@($plan['testCrates']).Count -ne 0 -or -not $plan['rust'].Run) { 'without cargo metadata a Rust change does not test the whole workspace' }
+    # Release builds always build the app; debug only for Rust changes.
+    $script:AppBuild = 'release'
+    $plan = Get-Plan (Get-Selection @(New-Rec 'docs/x.md') $synthCrates) ''
+    if (-not $plan['app'].Run) { '-AppBuild release does not always build the app' }
+    $script:AppBuild = 'debug'
+    $adv = Get-AdvisoriesPlan
+    $runs = @($adv.Keys | Where-Object { $adv[$_] -is [hashtable] -and $adv[$_].Run } | Sort-Object)
+    if (($runs -join ',') -ne 'audit,deny') { "advisories plan runs '$($runs -join ', ')', expected audit and deny only (C24.7)" }
+}
+
+Test-Case 'T-P1.0-95 (unit)' 'reverse dependencies come from cargo metadata, all dependency kinds (C24.2)' {
+    if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
+    $crates = Get-WorkspaceCrates
+    if ($null -eq $crates) { 'Get-WorkspaceCrates returned nothing'; return }
+    $meta = Get-CargoMetadata
+    $names = @($meta.packages | ForEach-Object { $_.name })
+    foreach ($p in $meta.packages) {
+        # Independent closure: every workspace crate that depends on p, directly or not.
+        $want = New-Object System.Collections.Generic.HashSet[string]
+        [void]$want.Add($p.name)
+        do {
+            $grew = $false
+            foreach ($q in $meta.packages) {
+                if ($want.Contains($q.name)) { continue }
+                foreach ($d in $q.dependencies) { if ($names -contains $d.name -and $want.Contains($d.name)) { [void]$want.Add($q.name); $grew = $true; break } }
+            }
+        } while ($grew)
+        $got = @(Get-WithDependents @($p.name) $crates)
+        $w = @($want | Sort-Object)
+        if (($got -join ',') -ne ($w -join ',')) { "$($p.name): ci.ps1 tests '$($got -join ', ')', cargo metadata says '$($w -join ', ')'" }
+    }
 }
 
 Write-Host ''

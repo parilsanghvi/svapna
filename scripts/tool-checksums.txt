@@ -1,0 +1,5 @@
+# SHA-256 checksums of the tool binaries CI downloads (P1.0 C24.4), in
+# sha256sum format: <64 lowercase hex digits>, two spaces, the asset name.
+# .github/workflows/ci.yml checks each download against its line here.
+# Source and date for each: docs/versions.md.
+da696b3647f5a661d599807cadb13ed120e56fb421ee3ef113082c274194572c  cargo-deny-0.22.2-x86_64-pc-windows-msvc.tar.gz

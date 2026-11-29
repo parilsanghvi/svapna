@@ -110,7 +110,7 @@ $seeded = @(
     @('T-P1.0-33b', 'clippy pedantic warning in test-only code', { Add-Utf8 $protoLib "`n#[cfg(test)]`nmod tests {`n    #[test]`n    fn truncates() {`n        let x = std::hint::black_box(300_u32);`n        let _y = x as u8;`n    }`n}`n" }, '^cargo clippy$', @('cast_possible_truncation')),
     @('T-P1.0-34', 'failing Rust test', { Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') $failingTest }, '^cargo test$', @('fails')),
     @('T-P1.0-35', 'TS type error', { Write-Utf8 (Join-Path $c 'app/src/bad-type.ts') "export const n: number = `"x`";`n" }, '^tsc --noEmit$', @('TS2322')),
-    @('T-P1.0-36', 'failing Vitest test', { Write-Utf8 (Join-Path $c 'app/src/fail.test.ts') "import { expect, test } from `"vitest`";`n`ntest(`"fails`", () => {`n  expect(1).toBe(2);`n});`n" }, '^vitest run$', @('fail\.test\.ts')),
+    @('T-P1.0-36', 'failing Vitest test (with --passWithNoTests removed, C19)', { Remove-PassWithNoTests $c; Write-Utf8 (Join-Path $c 'app/src/fail.test.ts') "import { expect, test } from `"vitest`";`n`ntest(`"fails`", () => {`n  expect(1).toBe(2);`n});`n" }, '^vitest run$', @('fail\.test\.ts')),
     @('T-P1.0-38a', 'orphaned committed generated file', { Write-Utf8 (Join-Path $c 'app/src/generated/Orphan.ts') "export type Orphan = { a: string };`n" }, 'gen-types', @('orphaned \(no longer generated\): app/src/generated/Orphan\.ts')),
     @('T-P1.0-27', 'unsafe escape outside winsys (lint policy in ci.ps1)', { Add-Utf8 $protoLib "`n#[allow(unsafe_code)]`npub fn u() {}`n" }, '^lint policy check$', @('unsafe_code')),
     @('T-P1.0-66d', 'crate-level group escape (A15)', { Write-Utf8 $protoLib ("#![expect(clippy::pedantic, reason = `"x`")]`n" + [System.IO.File]::ReadAllText($protoLib)) }, '^lint policy check$', @('clippy::pedantic')),
@@ -204,6 +204,7 @@ if (-not $Offline) {
             Write-Host "    seeded $picked"
             $r = Invoke-Cmd cargo @('deny', '--locked', 'check', 'advisories') -WorkDir $c
             if ($r.Code -eq 0) { 'cargo deny check advisories passed' } elseif ($r.Text -notmatch 'RUSTSEC-\d{4}-\d{4}') { "failed without a RUSTSEC id: $(Get-Tail $r.Text 8)" }
+            Disable-StaticChecks $c
             Save-NoVerify $c
             Assert-CiFails (Invoke-Ci $c) '^cargo deny$' @('RUSTSEC-')
         }
@@ -224,6 +225,7 @@ if (-not $Offline) {
             Reset-Clone $c $base
             $r = Invoke-Cmd pnpm @('--dir', 'app', 'add', 'lodash@4.17.11') -WorkDir $c
             if ($r.Code -ne 0) { "pnpm add failed: $(Get-Tail $r.Text 8)"; return }
+            Disable-StaticChecks $c
             Save-NoVerify $c
             Assert-CiFails (Invoke-Ci $c) '^pnpm audit' @('lodash')
         }
@@ -238,6 +240,7 @@ if (-not $Offline) {
             if ($r.Code -ne 0) { "gen-types failed: $(Get-Tail $r.Text 10)"; return }
             $gen = Join-Path $c 'app/src/generated/Seed.ts'
             if (-not (Test-Path -LiteralPath $gen)) { "gen-types wrote no Seed.ts: $(Get-Tail $r.Text 10)"; return }
+            Disable-StaticChecks $c
             Save-NoVerify $c 'seed with fresh types'
             $fresh = Get-Head $c
             # (b) hand-edit the committed file
@@ -263,6 +266,7 @@ if (Select-Case 'T-P1.0-76') {
         Reset-Clone $c $base
         $r = Invoke-Cmd pnpm @('--dir', 'app', 'add', "file:$($npmSeed.Replace('\', '/'))") -WorkDir $c
         if ($r.Code -ne 0) { "pnpm add (prod) failed: $(Get-Tail $r.Text 8)"; return }
+        Disable-StaticChecks $c
         Save-NoVerify $c
         foreach ($p in (Assert-CiFails (Invoke-Ci $c) '^npm licences' @('harness-seed-npm', 'GPL-3\.0'))) { "(b) $p" }
         Reset-Clone $c $base
