@@ -152,11 +152,26 @@ pub struct InvalidParamsData {
     pub reason: InvalidParamsReason,
 }
 
-/// The `data` of a -32010 (store damaged) answer (S37).
+/// Why a store file could not be used, in a -32010 answer (S43).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum StoreDamagedReason {
+    /// The file is missing, not valid JSON, or does not match its name (S6).
+    Damaged,
+    /// The file has a higher schema version than this build knows (R1).
+    NewerFormat,
+    /// The file stayed locked by another process for 2 seconds (R6).
+    Locked,
+}
+
+/// The `data` of a -32010 (store damaged) answer (S37, S43).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct StoreDamagedData {
-    /// The damaged file, relative to svapna home.
+    /// Why the file could not be used.
+    pub reason: StoreDamagedReason,
+    /// The file, relative to svapna home.
     pub file: String,
 }

@@ -24,8 +24,9 @@ pub enum ErrorCode {
     CallerRefused,
     /// -32005: `daemon.shutdown` with `replace` was refused.
     ReplaceRefused,
-    /// -32010: a store file is damaged; `data.file` names it, relative to
-    /// svapna home (P1.2 S6, S37).
+    /// -32010: a store file is damaged, newer than this build, or locked;
+    /// `data.reason` says which and `data.file` names it, relative to svapna
+    /// home (P1.2 S6, S37, S43).
     StoreDamaged,
 }
 
