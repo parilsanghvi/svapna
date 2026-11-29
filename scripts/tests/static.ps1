@@ -406,8 +406,17 @@ Test-Case 'T-P1.0-28' 'workflow: named Windows image, PS 5.1 ci.ps1, SHA pins, n
         # nothing a PR could set (labels, titles, commit messages, vars).
         foreach ($m in [regex]::Matches($y, '(?m)^\s+if:\s*(.+?)\s*$')) {
             $cond = $m.Groups[1].Value
-            $rest = $cond -replace "github\.event_name\s*==\s*'(pull_request|schedule)'", '' -replace "steps\.daily\.outputs\.skip\s*(==|!=)\s*'true'", '' -replace '&&', ''
-            if ($rest.Trim() -ne '') { "${wf}: if: condition outside the allowed mode/gate tests: '$cond' (N2)" }
+            # C24.8: workflow_dispatch appears only together with schedule, on
+            # the daily path.
+            $allowedIf = @(
+                "github.event_name == 'pull_request'",
+                "github.event_name == 'schedule'",
+                "steps.daily.outputs.skip != 'true'",
+                "github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'",
+                "github.event_name == 'schedule' && steps.daily.outputs.skip == 'true'",
+                "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.daily.outputs.skip != 'true'"
+            )
+            if ($allowedIf -cnotcontains $cond) { "${wf}: if: condition outside the allowed mode/gate tests: '$cond' (N2, C24.8)" }
         }
         # Every ci.ps1 call runs under Windows PowerShell 5.1.
         $calls = @([regex]::Matches($y, '(?m)^\s+run:\s*(.*scripts[\\/]ci\.ps1.*?)\s*$') | ForEach-Object { $_.Groups[1].Value })
@@ -421,18 +430,27 @@ Test-Case 'T-P1.0-28' 'workflow: named Windows image, PS 5.1 ci.ps1, SHA pins, n
 $ciYml = if (Test-Path -LiteralPath '.github/workflows/ci.yml') { Read-Text '.github/workflows/ci.yml' } else { '' }
 $ciSteps = @(Get-WorkflowSteps $ciYml)
 
-Test-Case 'T-P1.0-80' 'workflow triggers: pull_request and a daily schedule only (C24.1, C24.4)' {
+Test-Case 'T-P1.0-80' 'workflow triggers: pull_request, a daily schedule and the one-time input-less dispatch (C24.1, C24.4, C24.8)' {
     if (-not $ciYml) { 'no .github/workflows/ci.yml'; return }
     $on = [regex]::Match($ciYml, '(?ms)^on:\s*\r?\n(.*?)(?=^\S)')
     if (-not $on.Success) { 'no on: block'; return }
     $events = @([regex]::Matches($on.Groups[1].Value, '(?m)^\s{2}([a-z_]+):') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
-    if (($events -join ',') -ne 'pull_request,schedule') { "triggers are '$($events -join ', ')', expected exactly pull_request and schedule" }
+    if (($events -join ',') -ne 'pull_request,schedule,workflow_dispatch') { "triggers are '$($events -join ', ')', expected exactly pull_request, schedule and workflow_dispatch (C24.8)" }
+    $wd = [regex]::Match($on.Groups[1].Value, '(?ms)^\s{2}workflow_dispatch:[ \t]*(\S[^\r\n]*)?\r?\n(.*?)(?=^\s{2}\S|\z)')
+    if ($wd.Success) {
+        $inline = $wd.Groups[1].Value.Trim()
+        $body = @(($wd.Groups[2].Value -split "`r?`n") | Where-Object { $_.Trim() -ne '' -and $_.Trim() -notmatch '^#' })
+        if ($inline -and $inline -notmatch '^#') { "workflow_dispatch has a value: '$inline' (C24.8: no inputs)" }
+        if ($body.Count -gt 0) { "workflow_dispatch has settings or inputs: $($body -join ' | ') (C24.8)" }
+    }
+    if ($ciYml -match '\binputs\.|github\.event\.inputs') { 'the workflow reads dispatch inputs (C24.8: none)' }
+    if ($ciYml -notmatch '(?i)one-time cache seed[^\r\n]*remove') { 'the dispatch trigger is not marked as one-time, to be removed (C24.8)' }
     $crons = @([regex]::Matches($on.Groups[1].Value, "(?m)-\s*cron:\s*['""]?([^'""]+?)['""]?\s*$") | ForEach-Object { $_.Groups[1].Value })
     if ($crons.Count -ne 1) { "expected one cron entry, found $($crons.Count)" }
     elseif ($crons[0] -notmatch '^\d{1,2} \d{1,2} \* \* \*$') { "cron '$($crons[0])' is not once a day" }
     foreach ($wf in $workflowFiles) {
         $y = Read-Text $wf
-        foreach ($bad in @('pull_request_target', 'workflow_dispatch', 'workflow_run', 'repository_dispatch', 'workflow_call')) {
+        foreach ($bad in @('pull_request_target', 'workflow_run', 'repository_dispatch', 'workflow_call')) {
             if ($y -match "(?m)^[^#]*\b$bad\b") { "${wf}: uses $bad (C24.1, C24.4)" }
         }
         if ($y -match '(?m)^\s{2}push:') { "${wf}: has a push trigger; CI does not run on pushes to main (C24.1)" }
@@ -452,7 +470,7 @@ Test-Case 'T-P1.0-81' 'a newer push to the same PR cancels the older run; the da
 Test-Case 'T-P1.0-82' 'mode per event: PR changed against its base with a debug build; daily full release, or advisories when the gate skips (C24.1, C24.6, C24.7)' {
     $run = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' })
     $pr = @($run | Where-Object { $_.If -eq "github.event_name == 'pull_request'" })
-    $full = @($run | Where-Object { $_.If -eq "github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'" })
+    $full = @($run | Where-Object { $_.If -eq "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.daily.outputs.skip != 'true'" })
     $adv = @($run | Where-Object { $_.If -eq "github.event_name == 'schedule' && steps.daily.outputs.skip == 'true'" })
     if ($run.Count -ne 3) { "expected 3 ci.ps1 steps, found $($run.Count)" }
     if ($pr.Count -ne 1) { 'no single pull_request ci.ps1 step' }
@@ -468,7 +486,8 @@ Test-Case 'T-P1.0-82' 'mode per event: PR changed against its base with a debug 
             if ($src -notmatch 'github\.event\.pull_request\.base\.sha') { "-Base comes from '$src', not github.event.pull_request.base.sha" }
         }
     }
-    if ($full.Count -ne 1) { 'no single daily full ci.ps1 step gated on the daily gate' }
+    foreach ($x in $run) { if ($x.If -match 'workflow_dispatch' -and $x.Text -notmatch '-Mode full') { "a ci.ps1 step other than full mode runs on workflow_dispatch: $($x.Name) (C24.8)" } }
+    if ($full.Count -ne 1) { 'no single daily full ci.ps1 step that runs on schedule or the one-time dispatch' }
     elseif ($full[0].Text -notmatch '-Mode full' -or $full[0].Text -notmatch '-AppBuild release' -or $full[0].Text -match '-Base') { 'the daily full step is not -Mode full -AppBuild release' }
     if ($adv.Count -ne 1) { 'no single advisories ci.ps1 step for a skipped day (C24.7)' }
     elseif ($adv[0].Text -notmatch '-Mode advisories') { 'the skipped-day step does not use -Mode advisories' }
@@ -494,7 +513,7 @@ Test-Case 'T-P1.0-83' 'caches: restore-only on PRs, save only from a passing dai
         if ($kind -eq 'both') { "$($s.Name): plain actions/cache restores and saves; use cache/restore and cache/save (C24.4)"; continue }
         if ($kind -eq 'restore' -and $s.If -ne "github.event_name == 'pull_request'") { "$($s.Name): restores on '$($s.If)'; only pull requests restore (C24.4)" }
         if ($kind -eq 'save') {
-            if ($s.If -notmatch "^github\.event_name == 'schedule'") { "$($s.Name): saves on '$($s.If)'; only the daily run saves" }
+            if ($s.If -cne "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.daily.outputs.skip != 'true'" -and $s.If -cne "github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'") { "$($s.Name): saves on '$($s.If)'; only the daily run (or the one-time seed) saves" }
             if ($s.If -match "skip == 'true'") { "$($s.Name): saves on a skipped day" }
             if ($i -lt $runIdx) { "$($s.Name): saves before the checks ran" }
         }
@@ -1010,7 +1029,11 @@ Test-Case 'T-P1.0-89/90/91/92 (unit)' 'every file class, Markdown outside docs/ 
         @('.cargo/config.toml', 'workspace-wide'), @('.github/workflows/ci.yml', 'workspace-wide'), @('.githooks/pre-push', 'workspace-wide'),
         @('scripts/ci.ps1', 'workspace-wide'), @('scripts/tests/static.ps1', 'workspace-wide'), @('.gitattributes', 'workspace-wide'),
         @('.gitignore', 'unclassified'), @('LICENSE', 'unclassified'), @('NOTES.txt', 'unclassified'), @('Docs/x.md', 'unclassified'),
-        @('Crates/x/src/lib.rs', 'unclassified'), @('README.MD', 'unclassified'), @('sub/README.md', 'unclassified'), @('docs', 'unclassified')
+        @('Crates/x/src/lib.rs', 'unclassified'), @('README.MD', 'unclassified'), @('sub/README.md', 'unclassified'), @('docs', 'unclassified'),
+        # C24.8 assets (T-P1.0-116): images under app/, any letter case.
+        @('app/src-tauri/icons/icon.ico', 'assets'), @('app/src-tauri/icons/128x128.png', 'assets'), @('app/src/a.PNG', 'assets'), @('app/src/img/b.Jpeg', 'assets'),
+        @('app/public/x.svg', 'assets'), @('app/public/y.webp', 'assets'), @('app/z.gif', 'assets'), @('app/logo.jpg', 'assets'),
+        @('docs/x.png', 'docs'), @('crates/x/a.png', 'Rust'), @('a.png', 'unclassified'), @('app/src-tauri/icons/notes.txt', 'Rust'), @('app/src/a.png.ts', 'frontend')
     )
     foreach ($row in $table) {
         $got = Get-PathClass $row[0]
@@ -1045,7 +1068,15 @@ Test-Case 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)
         @('Rust file outside every crate', @(New-Rec 'crates/README.md'), 'app,fmt,lint,rust,vite'),
         @('odd status', @(New-Rec 'crates/d/src/lib.rs' 'X'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite'),
         @('workspace-wide', @(New-Rec '.github/workflows/ci.yml'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite'),
-        @('unclassified', @(New-Rec 'NOTES.txt' 'A'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite')
+        @('unclassified', @(New-Rec 'NOTES.txt' 'A'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite'),
+        # C24.8 (T-P1.0-116): an icon under app/src-tauri/ runs the static
+        # checks only; an image the frontend bundles runs the frontend steps.
+        @('icon under app/src-tauri', @(New-Rec 'app/src-tauri/icons/icon.ico'), ''),
+        @('icon under app/src-tauri, upper case', @(New-Rec 'app/src-tauri/icons/ICON.PNG'), ''),
+        @('image under app/src', @(New-Rec 'app/src/a.png' 'A'), 'frontend,prettier,vite'),
+        @('image under app/public', @(New-Rec 'app/public/x.SVG' 'A'), 'frontend,prettier,vite'),
+        @('image elsewhere under app/', @(New-Rec 'app/logo.png' 'A'), ''),
+        @('icon plus a Rust change', @((New-Rec 'app/src-tauri/icons/icon.ico'), (New-Rec 'crates/d/src/lib.rs')), 'app,fmt,lint,rust,vite test=d')
     )
     foreach ($k in $cases) {
         $plan = Get-Plan (Get-Selection $k[1] $synthCrates) ''
