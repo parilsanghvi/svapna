@@ -116,7 +116,17 @@ fn t87_encoded_key_forms() {
     let key = canary_key();
     let json_u = super::support::json_escape_all(&key);
     let url_all = super::support::percent_all(&key);
-    for form in [json_u, url_all.clone(), url_all.to_lowercase()] {
+    // Mixed: only some bytes encoded, including unreserved ones (`-` as
+    // `%2D`, `_` as `%5f`), valid though not canonical (finding 2).
+    let mixed = key.replace('-', "%2D").replace('_', "%5f");
+    let mixed_alpha = format!("%{:02X}{}", key.as_bytes()[0], &key[1..]);
+    for form in [
+        json_u,
+        url_all.clone(),
+        url_all.to_lowercase(),
+        mixed,
+        mixed_alpha,
+    ] {
         let text = format!("{{\"message\":\"k={form}\"}}");
         assert!(contains_key(&text, &key), "not seen: {form}");
         let clean = scrub(&text, &key);
@@ -138,6 +148,12 @@ fn t88_refusal_check() {
     assert!(
         !contains_key("anything", ""),
         "an empty key matches everything"
+    );
+    // Finding 2: a partly percent-encoded key is refused too.
+    let mixed = key.replace('-', "%2D");
+    assert!(
+        contains_key(&format!("u={mixed}"), &key),
+        "mixed encoding not refused"
     );
 }
 

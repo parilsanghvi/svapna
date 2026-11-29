@@ -382,11 +382,9 @@ async fn t102_capabilities() {
     assert_eq!(h.requests().len(), 1);
 }
 
-/// Finding 3 (V12): a `countTokens` 401 made on an input-token 429 should
-/// end the call with `authFailed { keyRejected }`; the code falls back to
-/// the estimate instead.
+/// T-P1.3-30 (finding 3, fixed): a `countTokens` 401 made on an input-token
+/// 429 ends the call with `authFailed { keyRejected }` (V12).
 #[tokio::test(start_paused = true)]
-#[ignore = "BUG (finding 3): after an input-token 429, a countTokens 401 is treated as a failed count"]
 async fn bug_post_hoc_count_auth_error() {
     let h = H::new(vec![
         respond("synthetic-429-input-tokens"),
@@ -402,11 +400,10 @@ async fn bug_post_hoc_count_auth_error() {
     );
 }
 
-/// Finding 4 (E3, G4): an input-token limit inside the stream should be
-/// checked against a `countTokens` result made on it, as for the HTTP 429;
-/// the code uses the estimate and never calls `countTokens`.
+/// T-P1.3-32 and 42 (finding 4, fixed): an input-token limit inside the
+/// stream is checked against a `countTokens` result made on it, as for the
+/// HTTP 429 (E3, G4).
 #[tokio::test(start_paused = true)]
-#[ignore = "BUG (finding 4): an in-stream input-token error never calls countTokens"]
 async fn bug_in_stream_input_tokens_count() {
     let error = super::support::error_body("synthetic-429-input-tokens")["error"].clone();
     let h = H::new(vec![
