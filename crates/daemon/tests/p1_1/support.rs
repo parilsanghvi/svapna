@@ -26,6 +26,15 @@ pub const PROTO: u32 = svapna_protocol::PROTOCOL_VERSION;
 /// 16 MiB (W2, K12).
 pub const MIB16: usize = 16 * 1024 * 1024;
 
+/// A `provider` value the daemon rejects with -32602 before it touches the
+/// key store (P1.3 V17). Since P1.3 the daemon stores keys for real, and
+/// these tests spawn the real daemon binary, whose key store is the Windows
+/// Credential Manager; every `provider.setKey` sent here must therefore be
+/// one the daemon refuses before storage (P1.3 D2). Successful `setKey`
+/// calls are tested in the P1.3 tests with the in-process test daemon and
+/// an in-memory key store.
+pub const NOT_A_PROVIDER: &str = "p1-1-test-not-a-provider";
+
 /// This build as a `clientVersion` / `daemonVersion` JSON object.
 pub fn this_version() -> Value {
     json!({ "semver": SEMVER, "buildId": BUILD_ID })

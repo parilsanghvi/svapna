@@ -6,7 +6,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::support::{
-    MIB16, Read, TempDir, TestDaemon, code, powershell, request, shutdown_params, this_version,
+    MIB16, NOT_A_PROVIDER, Read, TempDir, TestDaemon, code, powershell, request, shutdown_params,
+    this_version,
 };
 
 /// A `foo.bar` request line padded with a string param to exactly `len`
@@ -239,7 +240,7 @@ async fn t70_one_response_each() {
             0 => ("foo.bar", json!({})),
             1 => (
                 "provider.setKey",
-                json!({ "provider": "gemini", "key": "k" }),
+                json!({ "provider": NOT_A_PROVIDER, "key": "k" }),
             ),
             _ => ("daemon.shutdown", json!({ "reason": "nope" })),
         };
@@ -327,20 +328,25 @@ async fn t72_invalid_after_handshake() {
     }
 }
 
-/// T-P1.1-74: `provider.setKey` answers -32601 until P1.3.
+/// T-P1.1-74 (revised for P1.3): `provider.setKey` now exists. A provider
+/// other than `gemini` gets -32602 (P1.3 V17) before anything is stored, the
+/// key is not echoed, and the connection stays usable. Storing a key is
+/// tested in the P1.3 tests against the in-memory key store (D2).
 #[tokio::test]
-async fn t74_set_key_not_found() {
+async fn t74_set_key_unknown_provider() {
     let home = TempDir::new("t74");
     let d = TestDaemon::start(&home.path);
     let mut raw = d.ready().await;
     let r = raw
         .call(
             "provider.setKey",
-            json!({ "provider": "gemini", "key": "MKEY-74" }),
+            json!({ "provider": NOT_A_PROVIDER, "key": "MKEY-74" }),
         )
         .await;
-    assert_eq!(code(&r), Some(-32601));
+    assert_eq!(code(&r), Some(-32602), "{r}");
     assert!(!r.to_string().contains("MKEY-74"));
+    let r = raw.call("foo.bar", json!({})).await;
+    assert_eq!(code(&r), Some(-32601), "connection not usable: {r}");
 }
 
 /// T-P1.1-86: responses are routed to the right client (L6).
@@ -359,11 +365,11 @@ async fn t86_routing() {
             .send_json(&request(
                 id,
                 "provider.setKey",
-                json!({ "provider": "p", "key": "k" }),
+                json!({ "provider": NOT_A_PROVIDER, "key": "k" }),
             ))
             .await;
     }
-    for (client, want) in [(&mut one, -32601), (&mut two, -32602), (&mut three, -32601)] {
+    for (client, want) in [(&mut one, -32601), (&mut two, -32602), (&mut three, -32602)] {
         for id in 1..=10 {
             let r = client.recv().await;
             assert_eq!((r["id"].clone(), code(&r)), (json!(id), Some(want)), "{r}");

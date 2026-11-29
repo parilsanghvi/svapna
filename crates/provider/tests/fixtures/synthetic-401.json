@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse"
+  },
+  "response": {
+    "status": 401,
+    "headers": [
+      [
+        "content-type",
+        "application/json; charset=UTF-8"
+      ]
+    ],
+    "chunks": [
+      "{\n  \"error\": {\n    \"code\": 401,\n    \"message\": \"Request had invalid authentication credentials.\",\n    \"status\": \"UNAUTHENTICATED\"\n  }\n}\n"
+    ]
+  }
+}

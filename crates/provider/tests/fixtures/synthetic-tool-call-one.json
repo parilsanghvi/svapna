@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse"
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "content-type",
+        "text/event-stream"
+      ]
+    ],
+    "chunks": [
+      "data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"read_file\",\"args\":{\"path\":\"src/main.rs\",\"lines\":[1,20]},\"id\":\"gfc-one\"}}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":40,\"candidatesTokenCount\":9,\"totalTokenCount\":49},\"modelVersion\":\"gemini-4-hydrogen-001\",\"responseId\":\"resp-1\"}\r\n\r\n"
+    ]
+  }
+}

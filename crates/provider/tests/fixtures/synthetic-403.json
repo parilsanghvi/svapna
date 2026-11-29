@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse"
+  },
+  "response": {
+    "status": 403,
+    "headers": [
+      [
+        "content-type",
+        "application/json; charset=UTF-8"
+      ]
+    ],
+    "chunks": [
+      "{\n  \"error\": {\n    \"code\": 403,\n    \"message\": \"Generative Language API has not been used in project 000000000000 before or it is disabled.\",\n    \"status\": \"PERMISSION_DENIED\",\n    \"details\": [\n      {\n        \"@type\": \"type.googleapis.com/google.rpc.ErrorInfo\",\n        \"reason\": \"SERVICE_DISABLED\",\n        \"domain\": \"googleapis.com\",\n        \"metadata\": {\n          \"consumer\": \"projects/000000000000\",\n          \"service\": \"generativelanguage.googleapis.com\"\n        }\n      }\n    ]\n  }\n}\n"
+    ]
+  }
+}
