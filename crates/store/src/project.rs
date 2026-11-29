@@ -525,7 +525,8 @@ impl ProjectResolver {
     /// A remembered answer for the folder that still applies (S16, S25,
     /// S30): its project exists and is a candidate, and the folder's roots
     /// still overlap both the roots seen when it was given and the
-    /// project's.
+    /// project's. An answer whose project's roots the folder's no longer
+    /// overlap is dropped from `projectsolders.json` (S25).
     fn remembered(
         &self,
         key: &Key,
@@ -542,9 +543,24 @@ impl ProjectResolver {
         let seen: BTreeSet<String> = answer.roots.iter().cloned().collect();
         let still = match &key.roots {
             None => seen.is_empty(),
-            Some(now) => overlaps(now, &seen) && overlaps(now, &project.root_commits),
+            Some(now) => {
+                if !overlaps(now, &project.root_commits) {
+                    self.drop_answer(folders, &key.canonical);
+                    return None;
+                }
+                overlaps(now, &seen)
+            }
         };
         still.then_some(id)
+    }
+
+    /// Removes the folder's remembered answer (S25). A failed write is
+    /// logged; the answer is ignored either way.
+    fn drop_answer(&self, mut folders: FoldersFile, canonical: &str) {
+        folders.folders.remove(canonical);
+        if let Err(e) = self.store.write_folders(&folders) {
+            tracing::warn!(error = %e, "a stale remembered answer could not be dropped");
+        }
     }
 
     fn ask(
