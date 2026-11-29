@@ -3,8 +3,7 @@ import type { JsonRpcVersion } from "./JsonRpcVersion";
 import type { JsonValue } from "./serde_json/JsonValue";
 
 /**
- * A notification: no id, never answered (W3). The daemon sends events this
- * way; clients' notifications are ignored (K10).
+ * A notification: no id, never answered (W3); clients' notifications are ignored (K10).
  */
 export type Notification = { 
 /**

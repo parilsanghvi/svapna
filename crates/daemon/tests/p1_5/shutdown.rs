@@ -1,5 +1,4 @@
-//! Running tasks, replace and Quit (P1.5-A5, A10, T1 to T3, N4, W7, W9,
-//! W17): T-P1.5-54 to 58, 60, 77, 79.
+//! Running tasks, replace and Quit (P1.5-A5, A10, T1 to T3, N4, W7, W9, W17): T-P1.5-54 to 58, 60, 77, 79.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -41,8 +40,7 @@ async fn hold(d: &D, c: &mut Client, f: &F0) -> (String, Arc<tokio::sync::Semaph
     (chat, g)
 }
 
-/// T-P1.5-54: `runningTasks` is the real count, in hello and in -32003's
-/// data (T1, R5, H4, K13).
+/// T-P1.5-54 (T1, R5, H4, K13): `runningTasks` is the real count, in hello and in -32003's data.
 #[tokio::test]
 async fn t54_running_tasks() {
     let f = F0::new("p15t54");
@@ -94,8 +92,7 @@ async fn settle_claim(d: &D, n: u32) {
     }
 }
 
-/// T-P1.5-55: a replace is refused while an answer runs, on a normal and a
-/// -32003 connection; the answer carries on (T2, N4).
+/// T-P1.5-55 (T2, N4): a replace is refused while an answer runs, on normal and -32003 connections; the answer carries on.
 #[tokio::test]
 async fn t55_replace_refused_while_running() {
     let f = F0::new("p15t55");
@@ -134,8 +131,7 @@ async fn t55_replace_refused_while_running() {
     );
 }
 
-/// T-P1.5-56: a replace is refused while a resume is queued; accepted once
-/// it has run (T2, R5, W6, W7).
+/// T-P1.5-56 (T2, R5, W6, W7): a replace is refused while a resume is queued, accepted once it has run.
 #[tokio::test]
 async fn t56_replace_refused_while_queued() {
     let r = ref_ra("p15t56").await;
@@ -162,9 +158,7 @@ async fn t56_replace_refused_while_queued() {
     assert_eq!(res["result"], json!({}), "{res}");
 }
 
-/// T-P1.5-57: replaced once idle; after the replace is accepted,
-/// `chat.send` gets `shuttingDown` (or a closed pipe) and `chat.resume`
-/// `shuttingDown` (T2, W9).
+/// T-P1.5-57 (T2, W9): after an idle replace is accepted, `chat.send` and `chat.resume` get `shuttingDown` (or a closed pipe).
 #[tokio::test]
 async fn t57_replace_then_shutting_down() {
     let r = ref_ra("p15t57").await;
@@ -211,8 +205,7 @@ async fn t57_replace_then_shutting_down() {
     assert!(d.tt.requests().is_empty());
 }
 
-/// T-P1.5-58: a replace and a `chat.send` sent together: never both
-/// accepted (T2, N4).
+/// T-P1.5-58 (T2, N4): a replace and a `chat.send` sent together are never both accepted.
 #[tokio::test]
 async fn t58_replace_races_send() {
     let f = F0::new("p15t58");
@@ -267,8 +260,7 @@ async fn t58_replace_races_send() {
     }
 }
 
-/// T-P1.5-60: the ipc client finds an older daemon busy with a real task
-/// and leaves it running (P1.1 C3, A9).
+/// T-P1.5-60 (P1.1 C3, A9): the ipc client leaves an older daemon busy with a real task running.
 #[tokio::test]
 async fn t60_client_sees_busy_daemon() {
     let f = F0::new("p15t60");
@@ -299,9 +291,7 @@ async fn t60_client_sees_busy_daemon() {
     );
 }
 
-/// T-P1.5-77, 79: Quit mid-answer stops every answer like Stop; `{}` comes
-/// after the Stop records; subscribers get them before their pipes close;
-/// the daemon exits within 5 s; after a restart nothing resumes (T3, W17).
+/// T-P1.5-77, 79 (T3, W17): Quit mid-answer stops like Stop before `{}` and the pipes close, exits within 5 s, and nothing resumes.
 #[tokio::test]
 #[expect(
     clippy::too_many_lines,

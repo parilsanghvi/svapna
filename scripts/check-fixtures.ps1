@@ -1,26 +1,4 @@
-<#
-.SYNOPSIS
-    The fixture check (P1.3 F3, V28): fails if any recorded-response fixture
-    holds a Google API key, a real-looking project path or a project number,
-    since the repo is public. Run by scripts/ci.ps1 on every fixture in the
-    working tree, and by the pre-commit hook (-Staged) on the staged content
-    of staged fixtures.
-
-.DESCRIPTION
-    A fixture is any file under a `fixtures/` folder anywhere in the repo.
-    A file fails if it contains:
-      - a Google API key pattern: `AIza` followed by 35 characters from
-        [0-9A-Za-z_-];
-      - `projects/` followed by digits other than the placeholder
-        000000000000;
-      - a `project_number` or `projectNumber` value other than the
-        placeholder 0 (in JSON, escaped JSON or message text).
-    Only the file and line of each finding are printed, never the matching
-    text (V28).
-
-    Run locally with:
-      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-fixtures.ps1 [-Staged]
-#>
+# Fixture check (P1.3 F3, V28): fails on an API key, real project path or project number in any fixtures/ file, printing only file and line; -Staged checks staged content.
 [CmdletBinding()]
 param(
     [switch]$Staged

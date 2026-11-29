@@ -14,9 +14,7 @@ use svapna_winsys::security::create_owner_only_file;
 const TOKEN_BYTES: usize = 32;
 
 /// A fresh random token, hex-encoded (H2).
-///
 /// # Errors
-///
 /// Fails if the system random source fails.
 pub fn generate() -> io::Result<Secret> {
     let mut bytes = [0u8; TOKEN_BYTES];
@@ -28,12 +26,8 @@ pub fn generate() -> io::Result<Secret> {
     Ok(Secret::new(hex))
 }
 
-/// Writes the token to `<home>\daemon\token`: into a temp file created with
-/// an access list that grants the current user only, before the token is
-/// written into it, then renamed over the token file (H2, K17).
-///
+/// Writes the token via an owner-only temp file renamed over `<home>\daemon\token` (H2, K17).
 /// # Errors
-///
 /// Fails if the temp file cannot be created, written or renamed.
 pub fn write(home: &Path, token: &Secret) -> io::Result<()> {
     let tmp = daemon_dir(home).join(format!("token.{}.tmp", std::process::id()));

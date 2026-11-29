@@ -1,15 +1,4 @@
-//! The daemon's own read-only git calls for project identity (P1a, S24,
-//! S26 to S28, S31, S33, S34, S39).
-//!
-//! git is found by [`locate_git`], a pure function of the registry values
-//! and PATH, and launched by its absolute path, so Windows never searches
-//! for it. Each call has fixed arguments and no shell; fsmonitor is off;
-//! inherited `GIT_*` variables are cleared, then terminal prompts and
-//! optional locks are turned off. The user's own git config is kept (that is
-//! where `safe.directory` lives); svapna never overrides it. The process's
-//! working folder is never the picked folder (git gets `-C <folder>`). Each
-//! call runs in a kill-on-close Job Object and is killed with its whole tree
-//! when it hits its timeout.
+//! Read-only git calls for project identity: absolute path, fixed args, no shell, user config kept, killed with its tree on timeout (P1a, S24, S26 to S28, S31, S33, S34, S39).
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -25,8 +14,7 @@ use svapna_winsys::registry::{RegistryHive, read_string};
 /// The timeout of each git call (S27).
 pub const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The registry key Git for Windows records its install folder under, in
-/// both the machine and the user hive (S27).
+/// Where Git for Windows records its install folder, in both hives (S27).
 pub const GIT_FOR_WINDOWS_KEY: &str = r"SOFTWARE\GitForWindows";
 
 /// The value holding the install folder.
@@ -44,8 +32,7 @@ pub struct GitLocatorInputs {
 }
 
 impl GitLocatorInputs {
-    /// The inputs as this machine has them: both registry values and the
-    /// process's PATH. Unreadable values count as absent.
+    /// Unreadable values count as absent.
     #[must_use]
     pub fn from_system() -> Self {
         let reg = |hive| {
@@ -61,10 +48,7 @@ impl GitLocatorInputs {
     }
 }
 
-/// Every place git may be, in the order they are tried (S27): under the
-/// machine install folder, then the user install folder (`cmd\git.exe`,
-/// then `bin\git.exe`), then `git.exe` in each PATH folder. Relative
-/// folders are skipped. Pure.
+/// Every place git may be, in try order: machine then user install folder, then PATH; relative folders skipped (S27).
 #[must_use]
 pub fn git_candidates(inputs: &GitLocatorInputs) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -88,8 +72,7 @@ pub fn git_candidates(inputs: &GitLocatorInputs) -> Vec<PathBuf> {
     out
 }
 
-/// The first of [`git_candidates`] that is a file, or `None` when git is
-/// missing (S28).
+/// `None` when git is missing (S28).
 #[must_use]
 pub fn locate_git(inputs: &GitLocatorInputs) -> Option<PathBuf> {
     git_candidates(inputs).into_iter().find(|p| p.is_file())
@@ -206,14 +189,11 @@ pub(crate) enum Probe {
     Missing,
     /// A work tree.
     Repo {
-        /// The folder path matching uses: git's top-level folder, or for a
-        /// linked worktree the main worktree's, in git's spelling with
-        /// backslashes (S26, S31).
+        /// Git's top-level folder, or a linked worktree's main one, with backslashes (S26, S31).
         key_path: String,
         /// A linked worktree, which never updates `lastKnownPath` (S26).
         linked_worktree: bool,
-        /// The root commits of HEAD and every local branch, or `None` when
-        /// unreliable or absent: shallow, or no commits (R3-4, S24).
+        /// `None` when unreliable or absent: shallow, or no commits (R3-4, S24).
         roots: Option<BTreeSet<String>>,
     },
 }
@@ -294,8 +274,7 @@ impl Git {
         })
     }
 
-    /// The root commits of HEAD and every local branch (S24), or `None` for
-    /// a repo with no commits.
+    /// The root commits of HEAD and every local branch, or `None` with no commits (S24).
     fn roots(&self, folder: &Path) -> Result<Option<BTreeSet<String>>, GitError> {
         let head = self
             .run(

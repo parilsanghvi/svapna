@@ -1,20 +1,4 @@
-<#
-.SYNOPSIS
-    On-demand P1.1 cases that do not fit in scripts/ci.ps1
-    (docs/specs/p1.1-protocol-tests.md, P1.0 C17):
-
-      T-P1.1-21  the client starts the daemon with breakaway from its Job
-                 Object, and falls back with a log line when refused (K21)
-      T-P1.1-96  buildId is `unknown` when the build has no git (K32)
-
-      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/p1.1-on-demand.ps1 -WorkRoot <folder outside the repo>
-
-.DESCRIPTION
-    Uses temp svapna homes only; never the real ~/.svapna. T-P1.1-96 builds
-    the daemon twice into fresh target folders under -WorkRoot (a few
-    minutes). The P1.1 seeded CI cases (T-P1.1-52, T-P1.1-82e) live in
-    ci-harness.ps1: run it with -Only T-P1.1-52,T-P1.1-82e.
-#>
+# On-demand P1.1 cases outside ci.ps1: T-P1.1-21 (breakaway, K21) and T-P1.1-96 (buildId unknown without git, K32); temp homes only.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$WorkRoot,
@@ -144,8 +128,7 @@ if (Select-Case 'T-P1.1-96') {
             $r = Invoke-Cmd cargo @('build', '-p', 'svapna-daemon', '--locked', '--offline') -WorkDir $repoRoot -Env $buildEnv
             if ($r.Code -ne 0) { "build failed (it must not, K32): $(Get-Tail $r.Text 10)"; return }
             $exe = Join-Path $target 'debug\svapna-daemon.exe'
-            # Windows PowerShell 5.1's Start-Process has no -Environment, so the
-            # child inherits SVAPNA_HOME from this process for the call.
+            # Windows PowerShell 5.1's Start-Process has no -Environment, so the child inherits SVAPNA_HOME from this process.
             $old = $env:SVAPNA_HOME
             $env:SVAPNA_HOME = $homeDir
             try { $p = Start-Process -FilePath $exe -PassThru } finally { $env:SVAPNA_HOME = $old }

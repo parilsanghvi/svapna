@@ -1,8 +1,4 @@
-//! T-P1.3-60 and 115 (A9, K3, N2, G6): with the daemon's real diagnostics
-//! log installed (a process-wide subscriber, so this test has its own test
-//! binary), a stored key never reaches any file under svapna home, any log
-//! line, any event or error text, or the environment. Runs the in-process
-//! test daemon with an in-memory key store (D2) and the fake transport.
+//! T-P1.3-60 and 115 (A9, K3, N2, G6): with the real log installed (its own binary), a stored key reaches no file, log, event, error or env var.
 
 #[expect(
     dead_code,

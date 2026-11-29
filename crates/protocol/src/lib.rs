@@ -1,17 +1,4 @@
-//! Every wire type of svapna's daemon protocol (P1.1 P1): the JSON-RPC 2.0
-//! envelope, the error codes, the handshake, `daemon.shutdown`, and the
-//! shared types later packages build on (the chat event envelope, user
-//! message spans, `provider.setKey`), plus project identity and config
-//! warnings (P1.2 S1), chats and their events (P1.4 M1 to M8), and stop,
-//! subscribe and resume (P1.5 S1, P1 to P5, R3).
-//!
-//! The TypeScript types in `app/src/generated/` are generated from these with
-//! ts-rs (P2): run `scripts/gen-types.ps1`.
-//!
-//! The shapes of `daemon.hello` ([`HelloParams`], [`HelloResult`], and the
-//! -32003 error data, which is a [`HelloResult`]) and `daemon.shutdown` are
-//! frozen: they never change across protocol versions (H1). P1.5 T4 removed
-//! `daemon.stopAllTasks`.
+//! Every wire type of svapna's daemon protocol (P1.1 P1); the TypeScript types are generated (P2).
 
 mod chat;
 mod envelope;
@@ -50,8 +37,7 @@ use ts_rs::TS;
 /// The protocol version, raised on any incompatible wire change: 3 since P1.6 (I9).
 pub const PROTOCOL_VERSION: u32 = 3;
 
-/// The longest line either side accepts, in bytes, not counting the `\n`
-/// (W2, K12): 16 MiB.
+/// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Method and notification names.
@@ -88,11 +74,9 @@ pub mod method {
     pub const PROJECT_ANSWER: &str = "project.answer";
     /// The notification for a pending project ask (P1.2 P3, S1).
     pub const PROJECT_ASK: &str = "project.ask";
-    /// The notification for a folder git is missing for or refused (P1.2
-    /// S28).
+    /// The notification for a folder git is missing for or refused (P1.2 S28).
     pub const PROJECT_WARNING: &str = "project.warning";
-    /// The notification for config warnings, after the handshake (P1.2 C3,
-    /// S14).
+    /// The notification for config warnings, after the handshake (P1.2 C3, S14).
     pub const CONFIG_WARNING: &str = "daemon.configWarning";
     /// Queues a message mid-answer, or delivers it at once (P1.6 Q1).
     pub const CHAT_QUEUE: &str = "chat.queue";
@@ -173,8 +157,7 @@ pub struct HelloParams {
     pub token: Secret,
 }
 
-/// Result of a successful `daemon.hello` (H5), and the error data of -32003
-/// (H4, K13). Frozen across protocol versions.
+/// Result of a successful `daemon.hello` (H5) and -32003's error data (H4, K13); frozen (H1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -214,8 +197,7 @@ pub struct ShutdownParams {
 #[ts(export)]
 pub struct ShutdownResult {}
 
-/// Params of the `chat.event` notification: one event of one chat (P1,
-/// P1.4 M5).
+/// Params of the `chat.event` notification: one event of one chat (P1, P1.4 M5).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -256,9 +238,7 @@ pub struct UserMessageSpan {
 #[ts(export)]
 pub struct UserMessage(pub Vec<UserMessageSpan>);
 
-/// Params of `provider.setKey` (P1; handled from P1.3, K2, V17). `provider`
-/// must be `gemini`, and the key, after trimming, must be non-empty printable
-/// ASCII of at most 512 bytes; anything else gets -32602.
+/// Params of `provider.setKey` (K2, V17): `gemini` and a printable ASCII key of 1 to 512 bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

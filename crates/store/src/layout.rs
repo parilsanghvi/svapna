@@ -1,6 +1,4 @@
-//! Where everything lives under svapna home (the layout table, D). Every
-//! function takes a validated id or provider (D4), so no path is built from
-//! an unchecked string.
+//! Where everything lives under svapna home (D); paths are built only from validated ids (D4).
 
 use std::path::{Path, PathBuf};
 
@@ -42,8 +40,7 @@ pub fn meta_path(root: &Path, chat: &ChatId) -> PathBuf {
     chat_dir(root, chat).join(META_FILE)
 }
 
-/// `chats\<chatId>\deleted.json`: when a chat whose task records are kept
-/// was deleted (S41).
+/// `chats\<chatId>\deleted.json` (S41).
 #[must_use]
 pub fn deleted_path(root: &Path, chat: &ChatId) -> PathBuf {
     chat_dir(root, chat).join(DELETED_FILE)

@@ -1,12 +1,4 @@
-//! File-system facts the read tools need (P1.4 R3, R4, G6 to G8, H14, H35):
-//! an entry's attributes, reparse tag and hard-link count; the final path of
-//! an opened handle; and a link's target read without opening the target.
-//!
-//! [`open`] opens a path once and answers everything from that handle, so
-//! the tools check and then read the same file: a swap between the check
-//! and the read cannot escape (H35). Opening never reads data, and a handle
-//! opened only for attributes (`FILE_READ_ATTRIBUTES`) does not download a
-//! cloud placeholder.
+//! File-system facts for the read tools, answered from one handle so a swap between check and read cannot escape (P1.4 R3, R4, G6 to G8, H14, H35).
 
 use std::fs::File;
 use std::io;
@@ -27,9 +19,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 
 use crate::wide;
 
-/// The name-surrogate bit of a reparse tag: set for junctions, symbolic
-/// links and other tags that point at another name
-/// (`IsReparseTagNameSurrogate`).
+/// The reparse tag's name-surrogate bit (`IsReparseTagNameSurrogate`).
 const NAME_SURROGATE_BIT: u32 = 0x2000_0000;
 
 /// An entry's attributes, reparse tag and hard-link count.
@@ -66,17 +56,14 @@ impl EntryInfo {
         self.reparse_tag.is_some()
     }
 
-    /// Whether the entry is a name-surrogate reparse point: a junction, a
-    /// symbolic link or another link to a different name (G6, G7).
+    /// A junction, symbolic link or other name-surrogate reparse point (G6, G7).
     #[must_use]
     pub fn is_name_surrogate(self) -> bool {
         self.reparse_tag
             .is_some_and(|tag| tag & NAME_SURROGATE_BIT != 0)
     }
 
-    /// Whether reading the file's data would download it first: an
-    /// online-only cloud placeholder (an "online-only" `OneDrive` file) or an offline
-    /// file (R1, G8). Never true for a folder.
+    /// Whether reading the data would download it first: a cloud placeholder or offline file (R1, G8); never a folder.
     #[must_use]
     pub fn is_online_only(self) -> bool {
         !self.is_directory()
@@ -84,8 +71,7 @@ impl EntryInfo {
                 != 0
     }
 
-    /// Whether the file has more than one hard link (H14). Never true for a
-    /// folder.
+    /// More than one hard link (H14); never true for a folder.
     #[must_use]
     pub fn is_hard_linked(self) -> bool {
         !self.is_directory() && self.links > 1
@@ -95,14 +81,8 @@ impl EntryInfo {
 /// `GetDriveTypeW`'s value for a network drive (`DRIVE_REMOTE`).
 const DRIVE_REMOTE: u32 = 4;
 
-/// The verbatim (`\\?\`) form of a path, so paths over 260 characters open
-/// (P1.4 list t100). The path is made absolute and normalised first
-/// (`GetFullPathNameW`, which touches no file), since a verbatim path is
-/// passed to the file system as written. A path already in verbatim or
-/// device form is left as it is.
-///
+/// The absolute, normalised verbatim (`\\?\`) form of a path, so paths over 260 characters open (P1.4 list t100).
 /// # Errors
-///
 /// Fails if the path cannot be made absolute.
 pub fn verbatim(path: &Path) -> io::Result<PathBuf> {
     let raw = path.as_os_str().to_string_lossy();
@@ -120,10 +100,7 @@ pub fn verbatim(path: &Path) -> io::Result<PathBuf> {
     Ok(PathBuf::from(format!(r"\\?\{full_raw}")))
 }
 
-/// Whether `path` sits on a network drive: a UNC path, or a drive letter
-/// whose type is remote (a mapped network drive, P1.4 H39). Only the drive
-/// root is asked about; nothing on it is opened. A relative path counts as
-/// not remote.
+/// A UNC path or a remote drive letter (P1.4 H39); only the drive root is asked, and a relative path is not remote.
 #[must_use]
 pub fn is_on_remote_drive(path: &Path) -> bool {
     let raw = path.as_os_str().to_string_lossy();
@@ -150,9 +127,7 @@ pub fn is_on_remote_drive(path: &Path) -> bool {
     kind == DRIVE_REMOTE
 }
 
-/// Opens `path` sharing everything. `read` asks for read access (to read
-/// the file's data later); otherwise attributes only. With `follow: false`
-/// a reparse point itself is opened, not its target. Folders open too.
+/// `follow: false` opens a reparse point itself rather than its target.
 fn open_handle(path: &Path, read: bool, follow: bool) -> io::Result<OwnedHandle> {
     let name = wide(verbatim(path)?.as_os_str());
     let mut flags = FILE_FLAG_BACKUP_SEMANTICS;
@@ -164,8 +139,7 @@ fn open_handle(path: &Path, read: bool, follow: bool) -> io::Result<OwnedHandle>
     } else {
         FILE_READ_ATTRIBUTES
     };
-    // SAFETY: `name` is NUL-terminated and outlives the call; a null
-    // security-attributes pointer and template handle are allowed.
+    // SAFETY: `name` is NUL-terminated and outlives the call; null security attributes and template are allowed.
     let handle: HANDLE = unsafe {
         CreateFileW(
             name.as_ptr(),
@@ -180,8 +154,7 @@ fn open_handle(path: &Path, read: bool, follow: bool) -> io::Result<OwnedHandle>
     if handle == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: `handle` is a valid handle just opened and owned by nobody
-    // else; `OwnedHandle` closes it once.
+    // SAFETY: `handle` was just opened and is owned by nobody else; `OwnedHandle` closes it once.
     Ok(unsafe { OwnedHandle::from_raw_handle(handle.cast()) })
 }
 
@@ -192,8 +165,7 @@ fn handle_info(handle: &OwnedHandle) -> io::Result<EntryInfo> {
         ReparseTag: 0,
     };
     let size = u32::try_from(size_of::<FILE_ATTRIBUTE_TAG_INFO>()).unwrap_or(u32::MAX);
-    // SAFETY: the handle is valid for the call; `tag` is a writable buffer
-    // of exactly the size passed, matching the information class.
+    // SAFETY: the handle is valid; `tag` is writable and exactly the size passed for this information class.
     let ok = unsafe {
         GetFileInformationByHandleEx(
             handle.as_raw_handle().cast(),
@@ -205,11 +177,9 @@ fn handle_info(handle: &OwnedHandle) -> io::Result<EntryInfo> {
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: an all-zero BY_HANDLE_FILE_INFORMATION is a valid value of
-    // this plain-data struct.
+    // SAFETY: an all-zero BY_HANDLE_FILE_INFORMATION is a valid plain-data value.
     let mut by_handle: BY_HANDLE_FILE_INFORMATION = unsafe { zeroed() };
-    // SAFETY: the handle is valid; `by_handle` is a writable struct of the
-    // type the call fills.
+    // SAFETY: the handle is valid; `by_handle` is a writable struct of the type the call fills.
     let ok =
         unsafe { GetFileInformationByHandle(handle.as_raw_handle().cast(), &raw mut by_handle) };
     if ok == 0 {
@@ -227,8 +197,7 @@ fn handle_final_path(handle: &OwnedHandle) -> io::Result<PathBuf> {
     let mut buf: Vec<u16> = vec![0; 512];
     loop {
         let cap = u32::try_from(buf.len()).unwrap_or(u32::MAX);
-        // SAFETY: the handle is valid; `buf` is writable for `cap` UTF-16
-        // units.
+        // SAFETY: the handle is valid; `buf` is writable for `cap` UTF-16 units.
         let len = unsafe {
             GetFinalPathNameByHandleW(
                 handle.as_raw_handle().cast(),
@@ -253,8 +222,7 @@ fn handle_final_path(handle: &OwnedHandle) -> io::Result<PathBuf> {
     ))))
 }
 
-/// `\\?\C:\x` to `C:\x` and `\\?\UNC\server\share` to `\\server\share`;
-/// anything else unchanged.
+/// `\\?\C:\x` to `C:\x` and `\\?\UNC\server\share` to `\\server\share`; anything else unchanged.
 fn strip_verbatim(raw: &str) -> String {
     if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{rest}")
@@ -265,30 +233,21 @@ fn strip_verbatim(raw: &str) -> String {
     }
 }
 
-/// The attributes, reparse tag and link count of `path` itself, without
-/// following a link (G6, G7, H14, H17).
-///
+/// The attributes, reparse tag and link count of `path` itself, links not followed (G6, G7, H14, H17).
 /// # Errors
-///
 /// Fails if the entry does not exist or cannot be opened for attributes.
 pub fn entry_info(path: &Path) -> io::Result<EntryInfo> {
     handle_info(&open_handle(path, false, false)?)
 }
 
-/// The final path `path` resolves to, links followed, with long names (8.3
-/// names expanded) and the drive-letter form: `C:\repo\src` rather than
-/// `\\?\C:\repo\src`. A path on a network share comes back as
-/// `\\server\share\...`. Opening for attributes only reads nothing.
-///
+/// The final path, links followed, with long names in drive-letter or `\\server\share` form; nothing is read.
 /// # Errors
-///
 /// Fails if the path does not exist or cannot be opened for attributes.
 pub fn final_path(path: &Path) -> io::Result<PathBuf> {
     handle_final_path(&open_handle(path, false, true)?)
 }
 
-/// A path opened once, links followed, with everything the checks need
-/// taken from the same handle (H35).
+/// A path opened once, links followed, with every checked fact taken from the same handle (H35).
 #[derive(Debug)]
 pub struct Opened {
     /// The handle, as a `File` (reading a folder's handle fails).
@@ -299,12 +258,8 @@ pub struct Opened {
     pub info: EntryInfo,
 }
 
-/// Opens `path`, links followed, and reads its final path and facts from
-/// the handle. `read` opens it for reading data; otherwise for attributes
-/// only. Nothing is read.
-///
+/// Opens `path`, links followed, for reading data when `read`, otherwise for attributes only; nothing is read.
 /// # Errors
-///
 /// Fails if the path does not exist or cannot be opened.
 pub fn open(path: &Path, read: bool) -> io::Result<Opened> {
     let handle = open_handle(path, read, true)?;
@@ -317,16 +272,10 @@ pub fn open(path: &Path, read: bool) -> io::Result<Opened> {
     })
 }
 
-/// The target a link at `path` names, read from the link itself without
-/// opening the target (G6). For a junction or an absolute symbolic link the
-/// target comes back in its user form (`C:\x`, or `\\server\share\x` for a
-/// network target); a relative symbolic link comes back relative.
-///
+/// The target a link names, read without opening it (G6); a relative symbolic link comes back relative.
 /// # Errors
-///
 /// Fails if `path` is not a link or cannot be read.
 pub fn link_target(path: &Path) -> io::Result<PathBuf> {
-    // std reads the reparse data with the link itself opened (it never
-    // opens the target).
+    // std reads the reparse data from the link itself and never opens the target.
     std::fs::read_link(path)
 }

@@ -2,9 +2,7 @@
 import type { ProjectCandidate } from "./ProjectCandidate";
 
 /**
- * Params of the `project.ask` notification (P3, S1): a pending choice the
- * daemon holds. The options are "same project as" each candidate, or
- * `"new"`.
+ * Params of the `project.ask` notification (P3, S1): one candidate's project, or `"new"`.
  */
 export type ProjectAskParams = { 
 /**

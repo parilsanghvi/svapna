@@ -1,18 +1,4 @@
-<#
-.SYNOPSIS
-    On-demand hook harness for P1.0 (C17): runs the pre-commit and pre-push
-    cases (A2, A3, A4, A12, A14, A15, C1, C2, C11, C12, C18, N2) on scratch
-    clones of the committed branch.
-
-      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/hook-harness.ps1 -WorkRoot <folder outside the repo>
-
-.DESCRIPTION
-    Each case resets the clone to the base commit, seeds one change, and runs
-    git commit, git push (to a local bare repo only), cargo or the lint
-    policy check, then checks the outcome. Pushes never leave the machine.
-    Takes several minutes: the first pre-push builds the frontend and the
-    workspace. -Only takes a list of case ids (for example T-P1.0-08).
-#>
+# On-demand hook harness for P1.0 (C17): pre-commit and pre-push cases on scratch clones; pushes go only to a local bare repo.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$WorkRoot,

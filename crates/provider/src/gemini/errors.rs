@@ -1,5 +1,4 @@
-//! Classifying Gemini's error responses and in-stream error objects (E2,
-//! E3 after the fact, E5, G4, V3 to V5, V13, V16, V30).
+//! Classifying Gemini's error responses and in-stream errors (E2, E3, E5, G4, V3 to V5, V13, V16, V30).
 
 use serde_json::Value;
 
@@ -38,9 +37,7 @@ pub enum Classified {
         /// The server's delay in seconds (`RetryInfo`, else `Retry-After`).
         server_delay: Option<f64>,
     },
-    /// A per-minute input-token 429 with a limit (E3 after the fact, V13):
-    /// `requestTooLarge` if the limit is below the request's input,
-    /// otherwise a per-minute rate limit.
+    /// A per-minute input-token 429 with a limit (E3 after the fact, V13), checked against the input.
     InputTokenLimit {
         /// The violation's quota value.
         limit: u64,
@@ -49,17 +46,14 @@ pub enum Classified {
     },
 }
 
-/// Classifies a non-2xx HTTP response (E2, E5, V5, V16). `retry_after` is
-/// the `Retry-After` header, `body` the full error body, `key` the key to
-/// redact from Gemini's text (V30).
+/// Classifies a non-2xx HTTP response (E2, E5, V5, V16); `key` is redacted from Gemini's text (V30).
 #[must_use]
 pub fn classify_http(status: u16, retry_after: Option<&str>, body: &[u8], key: &str) -> Classified {
     let error = parse_error_body(body);
     classify(status, error.as_ref(), retry_after, key)
 }
 
-/// Classifies an error object that arrived inside a stream (G4), by its
-/// `code`, or its `status` name when it has no code.
+/// Classifies an in-stream error object (G4) by its `code`, else its `status` name.
 #[must_use]
 pub fn classify_stream_error(error: &Value, key: &str) -> Classified {
     let status = error
@@ -90,8 +84,7 @@ fn status_for_name(name: &str) -> u16 {
     }
 }
 
-/// The error object of an error body: `{ "error": {...} }`, or the same
-/// inside a one-element array.
+/// The error object of `{ "error": {...} }`, or of the same inside a one-element array.
 fn parse_error_body(body: &[u8]) -> Option<Value> {
     let value: Value = serde_json::from_slice(body).ok()?;
     let value = match value {
@@ -107,8 +100,7 @@ fn classify(
     retry_after: Option<&str>,
     key: &str,
 ) -> Classified {
-    // A 3xx (no redirects are followed, V16) and any status not listed
-    // below are `invalidRequest` with the status code.
+    // A 3xx (no redirects are followed, V16) and any unlisted status are `invalidRequest`.
     match status {
         400 if has_reason(error, API_KEY_INVALID) => key_rejected(),
         400 => Classified::Final(ProviderError::InvalidRequest {
@@ -142,8 +134,7 @@ fn unexpected_status(status: u16) -> ProviderError {
     }
 }
 
-/// Replaces the key, literally or with any of its bytes encoded, with
-/// `[redacted]` (V30).
+/// Replaces the key, literally or with any of its bytes encoded, with `[redacted]` (V30).
 #[must_use]
 pub fn redact(text: &str, key: &str) -> String {
     scrub::replace_key(text, key, "[redacted]")
@@ -168,8 +159,7 @@ fn has_reason(error: Option<&Value>, reason: &str) -> bool {
     })
 }
 
-/// The server's delay: `RetryInfo.retryDelay` in the body, else the
-/// `Retry-After` header in seconds (V5).
+/// The server's delay: `RetryInfo.retryDelay` in the body, else `Retry-After` in seconds (V5).
 fn server_delay(error: Option<&Value>, retry_after: Option<&str>) -> Option<f64> {
     details(error)
         .filter(|d| detail_type(d) == Some(RETRY_INFO))
@@ -177,8 +167,7 @@ fn server_delay(error: Option<&Value>, retry_after: Option<&str>) -> Option<f64>
         .or_else(|| retry_after.and_then(parse_seconds))
 }
 
-/// A protobuf JSON duration such as `"1.5s"` or `"30s"`, in seconds to the
-/// millisecond (V2).
+/// A protobuf JSON duration such as `"1.5s"`, in seconds to the millisecond (V2).
 fn parse_duration(value: &Value) -> Option<f64> {
     match value {
         Value::String(s) => parse_seconds(s.trim().strip_suffix('s').unwrap_or(s)),
@@ -190,8 +179,7 @@ fn parse_duration(value: &Value) -> Option<f64> {
     }
 }
 
-/// A non-negative number of seconds, to the millisecond. HTTP dates are not
-/// read.
+/// Non-negative seconds to the millisecond; HTTP dates are not read.
 fn parse_seconds(text: &str) -> Option<f64> {
     text.trim()
         .parse::<f64>()
@@ -222,9 +210,7 @@ fn names_input_tokens(text: &str) -> bool {
     names(text, &["inputtoken", "input_token", "input-token"])
 }
 
-/// A 429 (E2, E3, V4, V13): per-day wins over per-minute; a per-minute
-/// input-token violation with a limit is checked against the request's
-/// input; a per-minute one backs off; anything else is unclear.
+/// A 429 (E2, E3, V4, V13): per-day beats per-minute; an input-token limit is checked against the input.
 fn classify_429(error: Option<&Value>, retry_after: Option<&str>) -> Classified {
     let delay = server_delay(error, retry_after);
     let mut per_day = false;

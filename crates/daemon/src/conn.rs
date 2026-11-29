@@ -1,16 +1,4 @@
-//! One client connection: framing, the handshake, and the methods (W1 to
-//! W4, H1 to H6, L3, N1, K8 to K13, K34, K35), plus project identity and
-//! config warnings (P1.2 S1, S14, S28, S37), `provider.setKey` (P1.3 K2,
-//! V17), chats (P1.4 M1 to M4), and stop, subscribe, resume and the real
-//! `runningTasks` (P1.5 S1, P1 to P5, R3, T1 to T4).
-//!
-//! Notifications reach a connection two ways: written directly after the
-//! answer they belong to, or through the connection's bounded outbox
-//! ([`crate::outbox`]), which the [`crate::chats::ChatHub`] and replays fill
-//! with chat events. The outbox is drained between messages, so an answer
-//! is always written before any event queued while it was being handled
-//! (G3, P1), and it is drained once more when the daemon stops, so Stop
-//! events reach subscribers before their pipes close (P1.5 W17).
+//! One client connection: framing, the handshake and every method; its outbox drains between messages, so an answer precedes events queued meanwhile (G3, P1).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -46,11 +34,7 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 /// A connection that got -32003 closes this long after it (K8, K34).
 const MISMATCH_GRACE: Duration = Duration::from_secs(5);
 
-/// When the daemon stops, each connection has at most this long to write
-/// what is queued for it (Stop events, W17) and, for the one that asked,
-/// for the client to read the `{}` answer; then it closes. With Quit's
-/// 2 seconds for the loops (`chats::QUIT_STOP_WAIT`) and the daemon's close
-/// wait, the exit stays within P1.1 L3's 5 seconds.
+/// Per-connection drain time at stop; with `chats::QUIT_STOP_WAIT` and the close wait, exit stays within P1.1 L3's 5 seconds.
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 
 /// What every connection shares.
@@ -75,8 +59,7 @@ pub struct Shared {
     pub config: Config,
     /// Chat subscriptions and running loops (P1.4, P1.5).
     pub chats: Arc<ChatHub>,
-    /// Every connection's outbox, for the test-only high-water mark
-    /// (P1.5 W12).
+    /// Every connection's outbox, for the test-only high-water mark (P1.5 W12).
     pub outboxes: std::sync::Mutex<std::collections::HashMap<u64, std::sync::Weak<Outbox>>>,
     /// Bumped by the test-only `TestDaemon::drop_all_connections` (P1.6 C26); every open connection closes.
     pub drop_all: watch::Sender<u64>,
@@ -168,8 +151,7 @@ struct Connection {
     pid: Option<u32>,
     reader: LineReader<ReadHalf<NamedPipeServer>>,
     writer: WriteHalf<NamedPipeServer>,
-    /// Where chat events for this connection are queued (P1.4 M4, P1.5
-    /// P5).
+    /// Where chat events for this connection are queued (P1.4 M4, P1.5 P5).
     outbox: Arc<Outbox>,
     state: State,
     deadline: Option<Instant>,
@@ -200,8 +182,7 @@ impl Connection {
                 }
                 _ = drop_all.changed() => return "dropped by a test",
                 _ = shutdown.changed() => {
-                    // W17: what was queued (Stop events) goes out first,
-                    // within the drain budget.
+                    // W17: queued Stop events go out first, within the drain budget.
                     let _ = timeout(SHUTDOWN_DRAIN, self.drain_outbox()).await;
                     return "daemon shutting down";
                 }
@@ -381,8 +362,7 @@ impl Connection {
         Flow::Continue
     }
 
-    /// `chat.send` (P1.4 M2, G3): the answer first, then the `userMessage`
-    /// event, then the loop starts.
+    /// `chat.send` (P1.4 M2, G3): the answer, then the `userMessage` event, then the loop.
     async fn chat_send(&mut self, id: RequestId, params: Option<Value>) {
         let shared = Arc::clone(&self.shared);
         let outcome = chats::send(&shared, self.conn, &self.outbox, params.as_ref()).await;
@@ -455,10 +435,7 @@ impl Connection {
         }
     }
 
-    /// `chat.create` (P1.4 M1): the folder resolves as for
-    /// `project.resolve`; a pending ask creates nothing and answers -32602
-    /// `projectAskPending` with the `askId` (the `project.ask` notification
-    /// is sent as `project.resolve` sends it).
+    /// `chat.create` (P1.4 M1): resolves as `project.resolve` does; a pending ask answers -32602 `projectAskPending`.
     async fn chat_create(&mut self, id: RequestId, params: Option<Value>) {
         let m = Some(method::CHAT_CREATE);
         let Some(params) = params
@@ -575,8 +552,7 @@ impl Connection {
         }
     }
 
-    /// `daemon.hello`, validated in the order of K35: token, params shape,
-    /// protocol version.
+    /// `daemon.hello`, validated in K35's order: token, params shape, protocol version.
     async fn hello(&mut self, id: RequestId, params: Option<Value>) -> Flow {
         let m = Some(method::HELLO);
         let token_ok = params
@@ -639,8 +615,7 @@ impl Connection {
         Flow::Continue
     }
 
-    /// `project.resolve` (S1, S17, S28, S37). git runs on the blocking pool,
-    /// so other connections keep being served.
+    /// `project.resolve` (S1, S17, S28, S37); git runs on the blocking pool.
     async fn project_resolve(&mut self, id: RequestId, params: Option<Value>) {
         let m = Some(method::PROJECT_RESOLVE);
         let Some(params) = params
@@ -670,10 +645,7 @@ impl Connection {
         self.reply(Some(id), m, Ok(value)).await;
     }
 
-    /// Resolves a picked folder (P1 to P3, S28, S37) for `project.resolve`
-    /// and `chat.create`: sends `project.ask` for a pending ask and
-    /// `project.warning` when git is missing or refused, and answers the
-    /// request itself on an error (returning `None`).
+    /// Resolves a picked folder (P1 to P3, S28, S37), sending its notices; on an error it answers itself and returns `None`.
     async fn resolve_folder(
         &mut self,
         id: &RequestId,
@@ -804,10 +776,7 @@ impl Connection {
         .await;
     }
 
-    /// A damaged, newer-format or locked store file gives -32010 with
-    /// `data.reason` and `data.file` relative to svapna home (S37, S43);
-    /// anything else is -32603. The diagnostics line names the
-    /// store error, never the params.
+    /// A damaged, newer or locked store file is -32010 with `data.reason` and `data.file` (S37, S43), else -32603; params never logged.
     async fn reply_store_error(&mut self, id: RequestId, method: Option<&str>, e: &StoreError) {
         tracing::warn!(conn = self.conn, method, error = %e, "store error");
         let reason = match e {
@@ -884,8 +853,7 @@ impl Connection {
         if params.reason == ShutdownReason::UserQuit {
             // T3, W17: every answer stopped, its records stored, first.
             chats::stop_all_for_quit(&self.shared).await;
-            // The Stop events this connection subscribes to go first, within
-            // the drain budget it shares with the answer.
+            // Subscribed Stop events go first, within the drain budget shared with the answer.
             let close_by = Instant::now() + SHUTDOWN_DRAIN;
             self.close_by = Some(close_by);
             let _ = timeout_at(close_by, self.drain_outbox()).await;
@@ -895,11 +863,7 @@ impl Connection {
         Flow::Shutdown
     }
 
-    /// `provider.setKey` (P1.3 K2, V17): `provider` must be `gemini`; the
-    /// key is trimmed and must be non-empty printable ASCII of at most 512
-    /// bytes, else -32602. It is written to the home-scoped keychain entry
-    /// (K1) and the answer is `{}`. No network call. A store failure is
-    /// -32603. Neither the key nor the params are ever logged or echoed.
+    /// `provider.setKey` (P1.3 K2, V17): validates the key and stores it in the keychain (K1); never logged or echoed.
     async fn set_key(&mut self, id: RequestId, params: Option<Value>) {
         let m = Some(method::PROVIDER_SET_KEY);
         let key = params
@@ -952,8 +916,7 @@ impl Connection {
         }
     }
 
-    /// One IPC log line: connection, client pid, direction, method, id (L5,
-    /// K25). Never params or results.
+    /// One IPC log line (L5, K25): never params or results.
     fn log(&self, dir: Direction, method: Option<&str>, id: Option<&RequestId>) {
         let (conn, pid, dir) = (self.conn, self.pid, dir.as_str());
         match id {

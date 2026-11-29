@@ -1,23 +1,4 @@
-//! The task history sent to the model (P1.4 C3, G1, G2, A9), rebuilt from
-//! `messages.jsonl` records.
-//!
-//! A chat's records are read once when a run starts; after that every record
-//! the run stores is applied here too, so the chat files are never re-read
-//! per turn.
-//!
-//! - `userMessage`: a user message, the span texts joined.
-//! - `messageStarted` to `messageEnded`: a model message, built from the
-//!   `partEnd` records (text with its full text, F6) and `toolCall` records,
-//!   each with its stored provider value, in stored order. Text deltas are
-//!   skipped. A model message with no parts is left out (G2).
-//! - `toolResult`: the result exactly as given to the model (`modelCopy`);
-//!   consecutive results form one tool message, in stored order (L2).
-//! - `layer1Reask`: a harness note, sent as a user-role message that is
-//!   never a `userMessage` record (V2).
-//! - `harnessNote` (P1.5 W4): its text, as a user-role message at its
-//!   position; a resume stores one so its request never ends on a model
-//!   turn. Like every user-role message it is its own content, never merged
-//!   (W5), so a history rebuilt later is byte-identical (C3).
+//! The task history sent to the model (P1.4 C3, G1, G2, A9), rebuilt byte-identically from records.
 
 use serde_json::{Map, Value};
 use svapna_protocol::TaskRunState;
@@ -44,8 +25,7 @@ pub struct ChatHistory {
     tail: Tail,
 }
 
-/// The harness note a resume stores after its `taskState running` (P1.5 R3,
-/// W4).
+/// The harness note a resume stores after its `taskState running` (P1.5 R3, W4).
 pub const RESUME_NOTE: &str = "[svapna harness note, not from the user] The previous answer was cut off by a restart. Continue from where it stopped.";
 
 /// The harness note a widened `chat.resume` stores after a provider-error stop (P1.6 I8).
@@ -54,8 +34,7 @@ pub const PROVIDER_ERROR_NOTE: &str = "[svapna harness note, not from the user] 
 /// How every harness note begins (H1).
 pub const HARNESS_NOTE_PREFIX: &str = "[svapna harness note, not from the user]";
 
-/// The harness note sent for a `layer1Reask` record (V2, H1): the prefix,
-/// then the validation errors.
+/// The harness note sent for a `layer1Reask` record (V2, H1): the prefix, then the errors.
 #[must_use]
 pub fn harness_note(error: &str) -> String {
     format!("{HARNESS_NOTE_PREFIX} {error}")
@@ -78,8 +57,7 @@ impl ChatHistory {
         history
     }
 
-    /// The conversation to send, oldest first. A model message still open
-    /// (between `messageStarted` and `messageEnded`) is not included.
+    /// The conversation to send, oldest first, without a model message still open.
     #[must_use]
     pub fn messages(&self) -> &[Message] {
         &self.messages

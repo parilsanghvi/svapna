@@ -1,6 +1,4 @@
-//! Chats: user messages, `seq`, meta, deletes and retention, schema versions
-//! and timestamps (T-P1.2-20 meta part, 21, 34 to 39, 46 (b), 49 to 52, 89
-//! (b), 92 to 98, 102, 103, 106, 120).
+//! Chats (T-P1.2-20 meta part, 21, 34 to 39, 46 (b), 49 to 52, 89 (b), 92 to 98, 102, 103, 106, 120).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,8 +30,7 @@ fn note(n: u64) -> serde_json::Map<String, Value> {
     obj(json!({ "type": "note", "n": n }))
 }
 
-/// T-P1.2-34: mixed typed and pasted spans are stored exactly as sent, with
-/// `author: user`, as one physical line (A5, R7).
+/// T-P1.2-34: mixed typed and pasted spans are stored exactly as sent, with `author: user`, as one line (A5, R7).
 #[test]
 fn t34_spans_stored_exactly() {
     let mut home = Home::new("t34");
@@ -62,8 +59,7 @@ fn t34_spans_stored_exactly() {
     assert_eq!(raw.matches('\n').count(), 1, "the record is not one line");
 }
 
-/// T-P1.2-35: a client cannot set the author; unknown fields are ignored
-/// (R7, S23, P1.1 K11).
+/// T-P1.2-35: a client cannot set the author; unknown fields are ignored (R7, S23, P1.1 K11).
 #[test]
 fn t35_client_cannot_set_author() {
     let mut home = Home::new("t35");
@@ -89,8 +85,7 @@ fn t35_client_cannot_set_author() {
     );
 }
 
-/// T-P1.2-36 and T-P1.2-39: an empty span list and an empty-text span are
-/// rejected, the file is unchanged, and no seq is used (R7, S23, S9).
+/// T-P1.2-36 and T-P1.2-39: empty span lists and empty-text spans are rejected, with no change and no seq used (R7, S23, S9).
 #[test]
 fn t36_t39_empty_spans_rejected() {
     let mut home = Home::new("t36");
@@ -162,8 +157,7 @@ fn t38_large_pasted_span() {
     assert_eq!(rec["spans"][0]["text"].as_str(), Some(text.as_str()));
 }
 
-/// Sets up a chat with records in every file, `.torn` files, a stale temp
-/// file and two meter rows owned by it.
+/// A chat with records in every file, `.torn` files, a stale temp file and two meter rows.
 fn full_chat(home: &mut Home) -> ChatId {
     let id = new_chat(home);
     home.store.append_message(&id, &note(1)).expect("msg");
@@ -194,9 +188,7 @@ fn full_chat(home: &mut Home) -> ChatId {
     id
 }
 
-/// T-P1.2-49: a delete keeps only `tasks.jsonl` and `tasks.jsonl.torn`, adds
-/// `deleted.json` with the delete time, and leaves the meter alone (A8,
-/// R3-3, S4, S41, S43, D3).
+/// T-P1.2-49: a delete keeps only the task records, adds `deleted.json`, and leaves the meter alone (A8, R3-3, S4, S41, S43, D3).
 #[test]
 fn t49_delete_keeps_task_records() {
     let mut home = Home::new("t49");
@@ -220,8 +212,7 @@ fn t49_delete_keeps_task_records() {
     assert_eq!(snapshot(&usage_dir(home.root())), usage, "meter changed");
 }
 
-/// T-P1.2-50: a deleted chat is neither listed nor loadable, before and after
-/// a restart; a repeat delete is not-found and keeps the task records (S20).
+/// T-P1.2-50: a deleted chat is neither listed nor loadable, also after a restart; a repeat delete is not-found (S20).
 #[test]
 fn t50_deleted_chat_not_listed() {
     let mut home = Home::new("t50");
@@ -238,8 +229,7 @@ fn t50_deleted_chat_not_listed() {
     assert!(tasks_path(home.root(), &id).is_file());
 }
 
-/// T-P1.2-51: a delete retries a held file; past 2 s it reports what is left,
-/// keeps what it removed removed, and a repeat delete finishes it (R6, S8).
+/// T-P1.2-51: a delete retries a held file; past 2 s it reports what is left and a repeat delete finishes it (R6, S8).
 #[test]
 fn t51_delete_under_lock() {
     // (a) held for 1 s: completes.
@@ -281,8 +271,7 @@ fn t51_delete_under_lock() {
     );
 }
 
-/// T-P1.2-52: deleting an unknown valid id is a typed not-found error and
-/// creates nothing (S20).
+/// T-P1.2-52: deleting an unknown valid id is a typed not-found error and creates nothing (S20).
 #[test]
 fn t52_delete_unknown_id() {
     let home = Home::new("t52");
@@ -299,8 +288,7 @@ fn set_meta_last_seq(home: &Home, id: &ChatId, last: u64) {
     write(&p, serde_json::to_vec(&v).expect("json"));
 }
 
-/// T-P1.2-92 and T-P1.2-93: `lastSeq` is reconciled to the highest stored
-/// `seq`, behind or ahead (A13, R8).
+/// T-P1.2-92 and T-P1.2-93: `lastSeq` is reconciled to the highest stored `seq`, behind or ahead (A13, R8).
 #[test]
 fn t92_t93_last_seq_reconciled() {
     for cached in [5, 10] {
@@ -315,9 +303,7 @@ fn t92_t93_last_seq_reconciled() {
     }
 }
 
-/// T-P1.2-95: seq starts at 1 and is per chat; the store assigns it; task
-/// and log records carry none; `meta.json` missing beside messages is
-/// damaged (R8, S9, S6).
+/// T-P1.2-95: seq starts at 1 per chat; task and log records carry none; missing `meta.json` is damaged (R8, S9, S6).
 #[test]
 fn t95_seq_rules() {
     let mut home = Home::new("t95");
@@ -364,8 +350,7 @@ fn is_v7(s: &str) -> bool {
         })
 }
 
-/// T-P1.2-96: chat and project ids are lowercase `UUIDv7`s; the chat folder
-/// is the id; the short form is the last 8 hex digits (D1, D2).
+/// T-P1.2-96: ids are lowercase `UUIDv7`s, the chat folder is the id, the short form is the last 8 hex digits (D1, D2).
 #[test]
 fn t96_id_forms() {
     let home = Home::new("t96");
@@ -391,8 +376,7 @@ fn t96_id_forms() {
     }
 }
 
-/// T-P1.2-97: `meta.json` has every field, starts `idle`, and every state
-/// round-trips (D, D5, S22).
+/// T-P1.2-97: `meta.json` has every field, starts `idle`, and every state round-trips (D, D5, S22).
 #[test]
 fn t97_meta_fields_and_states() {
     let mut home = Home::new("t97");
@@ -432,8 +416,7 @@ fn t97_meta_fields_and_states() {
     }
 }
 
-/// T-P1.2-98: append-only files are only ever appended to: the earlier bytes
-/// never change and the file is never replaced (N2).
+/// T-P1.2-98: append-only files are only ever appended to, never rewritten or replaced (N2).
 #[test]
 fn t98_append_only_never_rewritten() {
     use std::os::windows::fs::MetadataExt as _;
@@ -462,8 +445,7 @@ fn t98_append_only_never_rewritten() {
     }
 }
 
-/// T-P1.2-102: concurrent appends to one chat through one store never
-/// interleave, and seqs are unique and contiguous (R2, S9).
+/// T-P1.2-102: concurrent appends to one chat never interleave, and seqs are unique and contiguous (R2, S9).
 #[test]
 fn t102_one_writer_at_a_time() {
     let mut home = Home::new("t102");
@@ -499,9 +481,7 @@ fn t102_one_writer_at_a_time() {
 
 type MetaEdit = Box<dyn Fn(&mut Value)>;
 
-/// T-P1.2-103: a damaged `meta.json` fails that chat with a typed "damaged"
-/// error naming the file; appends fail; nothing is rebuilt; other chats are
-/// still listed (S6).
+/// T-P1.2-103: a damaged `meta.json` fails that chat with a typed error naming the file, never rebuilt; other chats still list (S6).
 #[test]
 fn t103_damaged_meta() {
     let variants: Vec<(&str, MetaEdit)> = vec![
@@ -561,8 +541,7 @@ fn t103_damaged_meta() {
     }
 }
 
-/// T-P1.2-20 (meta part): a `meta.json` with a higher `v` is "newer format"
-/// and is not rewritten (R1).
+/// T-P1.2-20 (meta part): a `meta.json` with a higher `v` is "newer format" and is not rewritten (R1).
 #[test]
 fn t20_meta_newer_format() {
     let mut home = Home::new("t20m");
@@ -582,9 +561,7 @@ fn t20_meta_newer_format() {
     assert_eq!(read(&p), before);
 }
 
-/// T-P1.2-120: a deleted chat's task records are purged 30 days after the
-/// delete, at start-up; live chats, the meter and unreadable or missing
-/// delete times are left alone (S41, S43).
+/// T-P1.2-120: deleted chats' task records are purged at start-up after 30 days; everything else is left alone (S41, S43).
 #[test]
 fn t120_purge_after_30_days() {
     let mut home = Home::new("t120");
@@ -622,8 +599,7 @@ fn t120_purge_after_30_days() {
     assert!(DELETED_TASKS_RETENTION >= Duration::from_hours(30 * 24));
 }
 
-/// Every JSON or JSONL file under `root` (not `.torn` files or
-/// `config.toml`).
+/// Every JSON or JSONL file under `root`, except `.torn` files and `config.toml`.
 fn store_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
     snapshot(root)
         .into_iter()
@@ -636,9 +612,7 @@ fn store_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
         .collect()
 }
 
-/// T-P1.2-21 and T-P1.2-106: everything svapna writes carries `v` = 1
-/// (except `config.toml`), and every timestamp is RFC 3339 in UTC (R1, S7,
-/// S22).
+/// T-P1.2-21 and T-P1.2-106: everything written carries `v` = 1 (except `config.toml`), timestamps RFC 3339 UTC (R1, S7, S22).
 #[test]
 fn t21_t106_versions_and_timestamps() {
     let mut home = Home::new("t21");
@@ -709,8 +683,7 @@ fn t21_t106_versions_and_timestamps() {
     }
 }
 
-/// T-P1.2-89 (b): a `projectId` in `meta.json` holding a path is never used
-/// to build a path (D4, S6).
+/// T-P1.2-89 (b): a `projectId` in `meta.json` holding a path is never used to build a path (D4, S6).
 #[test]
 fn t89b_hostile_project_id_in_meta() {
     let mut home = Home::new("t89b");
@@ -731,9 +704,7 @@ fn t89b_hostile_project_id_in_meta() {
     assert!(ProjectId::parse("..\\canary\\canary").is_err());
 }
 
-/// T-P1.2-46 (b): read sharing without delete sharing on `meta.json` blocks
-/// the rename of a whole-file write (access denied, S8); a 1 s hold is
-/// retried through.
+/// T-P1.2-46 (b): read sharing without delete sharing on `meta.json` blocks the rename (S8); a 1 s hold is retried through.
 #[test]
 fn t46b_meta_update_with_reader_holding_file() {
     let mut home = Home::new("t46b");

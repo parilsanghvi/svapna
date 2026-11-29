@@ -1,16 +1,4 @@
-//! The P1.5 crash harness (W18), written by the P1.5 test agent: a test
-//! binary that `cargo test` runs on its own and that does nothing then. The
-//! P1.5 crash tests (`tests/p1_5/crash.rs`) copy it as `svapna-daemon.exe`
-//! and run it with `SVAPNA_TEST_DAEMON_ROLE=scripted`: a real daemon process
-//! for `SVAPNA_HOME`, built with the test-only constructor, an in-memory key
-//! store holding `SVAPNA_TEST_KEY` and a transport that replays
-//! `<SVAPNA_HOME>\standin-script.json` (an array of replies, each
-//! `{ status, steps: [{ chunk } | { waitMs } | { hang: true } | { fail:
-//! true } | { gate: "<name>" }] }`, a gate waiting for
-//! `<SVAPNA_HOME>\control\<name>`), appending each request's path to
-//! `<SVAPNA_HOME>\standin-requests.log`. It never builds the real transport
-//! or the Credential Manager store; the test kills it. It is its own binary
-//! so the P1.1 stand-in stays small (it links the whole daemon).
+//! The P1.5 crash harness (W18): `tests/p1_5/crash.rs` runs a copy as a scripted real daemon process; alone it does nothing.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};

@@ -1,18 +1,4 @@
-//! The recorder's scrubber and refusal check (F2, V23), as pure functions.
-//!
-//! Before a fixture is saved, every account identifier is replaced with one
-//! fixed placeholder of the same shape:
-//!
-//! | What | Placeholder |
-//! | --- | --- |
-//! | the key, literal or with any mix of percent-encoded and JSON-escaped bytes | `REDACTED_API_KEY` |
-//! | `projects/<number>` | `projects/000000000000` |
-//! | a `project_number` or `projectNumber` value | `0` |
-//! | an email address | `redacted@example.invalid` |
-//! | a `consumer` value (error metadata) | `projects/000000000000` |
-//!
-//! Quota metric and quota id names are kept (Fable, 29 Nov). The recorder
-//! refuses to save a file that still holds the key ([`contains_key`]).
+//! The recorder's scrubber and refusal check (F2, V23); quota metric and id names are kept (Fable, 29 Nov).
 
 /// The key's placeholder.
 pub const KEY_PLACEHOLDER: &str = "REDACTED_API_KEY";
@@ -25,11 +11,7 @@ pub const PROJECT_NUMBER_PLACEHOLDER: &str = "0";
 /// The placeholder for email addresses.
 pub const EMAIL_PLACEHOLDER: &str = "redacted@example.invalid";
 
-/// Whether the key, with each of its bytes in any form the matcher accepts,
-/// starts at byte `start` of `text`; the end of the longest such match. A
-/// key byte may appear literally, percent-encoded (`%2D`, either case), as a
-/// JSON `\u` escape (`\u002d`, either case), or as its short JSON escape
-/// (`\/`, `\"`, `\\`), in any mix (V23).
+/// End of the longest key match at `start`, each byte literal, `%XX`, `\uXXXX` or a short JSON escape (V23).
 fn match_key_at(text: &[u8], start: usize, key: &[u8]) -> Option<usize> {
     let mut positions = vec![start];
     for &b in key {
@@ -81,9 +63,7 @@ fn hex_value(digits: Option<&[u8]>) -> Option<u32> {
     Some(value)
 }
 
-/// Every place the key appears in `text`, in any mix of the forms
-/// [`match_key_at`] accepts, as non-overlapping byte ranges, leftmost first.
-/// Empty for an empty key.
+/// Non-overlapping byte ranges of the key in `text` in any [`match_key_at`] form; empty for an empty key.
 #[must_use]
 pub fn key_ranges(text: &str, key: &str) -> Vec<(usize, usize)> {
     let (bytes, key) = (text.as_bytes(), key.as_bytes());
@@ -106,8 +86,7 @@ pub fn key_ranges(text: &str, key: &str) -> Vec<(usize, usize)> {
     ranges
 }
 
-/// Replaces every appearance of the key ([`key_ranges`]) with
-/// `replacement`.
+/// Replaces every appearance of the key ([`key_ranges`]) with `replacement`.
 #[must_use]
 pub fn replace_key(text: &str, key: &str, replacement: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -121,8 +100,7 @@ pub fn replace_key(text: &str, key: &str, replacement: &str) -> String {
     out
 }
 
-/// The refusal check (F2): whether `text` still holds the key, literally or
-/// with any of its bytes encoded ([`key_ranges`]).
+/// The refusal check (F2): whether `text` still holds the key in any form ([`key_ranges`]).
 #[must_use]
 pub fn contains_key(text: &str, key: &str) -> bool {
     !key_ranges(text, key).is_empty()
@@ -133,10 +111,7 @@ pub fn scrub(text: &str, key: &str) -> String {
     scrub_chunks(&[text.to_owned()], key).concat()
 }
 
-/// Scrubs a body stored as chunks (V22, V23). The chunks are scrubbed as
-/// one text, so an identifier split across two chunks is still caught; the
-/// chunk boundaries are kept, except that a replacement spanning a boundary
-/// goes wholly into the earlier chunk. Chunks left empty are dropped.
+/// Scrubs chunks as one text (V22, V23); a replacement across a boundary goes into the earlier chunk.
 #[must_use]
 pub fn scrub_chunks(chunks: &[String], key: &str) -> Vec<String> {
     let mut doc = Doc::new(chunks);
@@ -191,8 +166,7 @@ impl Doc {
         }
         text.push_str(&self.text[last..]);
         let map = |pos: usize| -> usize {
-            // Shift by every span before `pos`; a boundary inside a span
-            // moves to the end of its replacement.
+            // A boundary inside a span moves to the end of its replacement.
             let mut shifted = pos;
             for (start, end, replacement) in spans {
                 if *end <= pos {
@@ -231,9 +205,7 @@ const fn is_word(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-/// The values of the named fields, as they appear in JSON (`"name": "v"`,
-/// `"name": 123`), in JSON-escaped JSON (`\"name\":\"v\"`) and in message
-/// text (`name:v`, `name='v'`). The whole value is replaced.
+/// The named fields' values as JSON, JSON-escaped JSON, or message text (`name:v`, `name='v'`).
 fn field_spans(text: &str, names: &[&str], placeholder: &'static str) -> Vec<Span> {
     let bytes = text.as_bytes();
     let mut spans = Vec::new();
@@ -324,8 +296,7 @@ const fn is_domain(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')
 }
 
-/// Email addresses: a local part, `@`, and a domain with at least one dot
-/// and a final label of two or more letters.
+/// Email addresses whose domain has a dot and a final label of two or more letters.
 fn email_spans(text: &str) -> Vec<Span> {
     let bytes = text.as_bytes();
     let mut spans: Vec<Span> = Vec::new();

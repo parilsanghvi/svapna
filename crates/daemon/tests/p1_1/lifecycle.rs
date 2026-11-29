@@ -1,7 +1,4 @@
-//! Daemon lifecycle, pipe and token cases: P1.1-A1, A6 to A8, A12, A14, A16
-//! and S1 to S4, L1 to L5, H2, H5, K14, K15, K17, K23, N3
-//! (T-P1.1-01, 02, 27 to 31, 39, 50, 54 to 57, 60 to 63, 77, 79 to 81, 83,
-//! 84, 90).
+//! Lifecycle, pipe and token cases (T-P1.1-01, 02, 27 to 31, 39, 50, 54 to 57, 60 to 63, 77, 79 to 81, 83, 84, 90).
 
 use std::os::windows::io::AsHandle as _;
 use std::path::Path;
@@ -18,8 +15,7 @@ use super::support::{
     version, wait_for, whoami_sid,
 };
 
-/// T-P1.1-01 and 02: the pipe's DACL grants the current user only, on the
-/// first and on later instances (A1, S2, K17).
+/// T-P1.1-01 and 02: the pipe's DACL grants the current user only, on first and later instances (A1, S2, K17).
 #[tokio::test]
 async fn t01_t02_pipe_dacl() {
     let home = TempDir::new("t01");
@@ -40,8 +36,7 @@ async fn t01_t02_pipe_dacl() {
     assert!(acl.is_owner_only(&sid), "later instance DACL: {acl:?}");
 }
 
-/// T-P1.1-27: a second daemon for the same home exits non-zero; the first
-/// and its token are untouched; the log is appended to (A6, L1, S3, H2, K25).
+/// T-P1.1-27: a second daemon for the same home exits non-zero; the first and its token are untouched (A6, L1, S3, H2, K25).
 #[tokio::test]
 async fn t27_second_daemon() {
     let home = TempDir::new("t27");
@@ -131,17 +126,13 @@ async fn t28_path_spellings() {
             "variant {v} did not hit the same pipe"
         );
     }
-    // The relative-path variant is gone: P1.2 S42 refuses a relative
-    // SVAPNA_HOME, and S43 logs that refusal in the default home, so running
-    // it would write into the real %USERPROFILE%\.svapna. See
-    // docs/specs/p1.1-protocol-tests.md, "Case changes".
+    // No relative-path variant: P1.2 S42/S43 would log the refusal in the real %USERPROFILE%\.svapna.
     assert!(d1.running());
     d1.ready().await;
     let _ = std::fs::remove_dir(&junction);
 }
 
-/// T-P1.1-29: a pre-created pipe stops the daemon; the reason is logged and
-/// the token file is untouched (A7, S3, H2, K25).
+/// T-P1.1-29: a pre-created pipe stops the daemon; the reason is logged and the token file is untouched (A7, S3, H2, K25).
 #[tokio::test]
 async fn t29_squatter() {
     for (variant, plant) in [("i", true), ("ii", false)] {
@@ -578,8 +569,7 @@ async fn t79_pipe_name() {
     let _ = std::fs::remove_dir(&junction);
 }
 
-/// T-P1.1-80 (a): a missing home is created with inherited folders; only the
-/// token is restricted (K15).
+/// T-P1.1-80 (a): a missing home is created with inherited folders; only the token is restricted (K15).
 #[tokio::test]
 async fn t80_created_folders() {
     let root = TempDir::new("t80");
@@ -665,8 +655,7 @@ async fn t83_survives_disconnects() {
     d.ready().await;
 }
 
-/// T-P1.1-84: the daemon is a GUI-subsystem binary and shows no window or
-/// console, started by hand or by the client (L4, K23).
+/// T-P1.1-84: the daemon is a GUI-subsystem binary and shows no window or console (L4, K23).
 #[tokio::test]
 async fn t84_no_window() {
     assert_eq!(

@@ -1,20 +1,9 @@
-//! The one shared build-script helper that computes `buildId` (P1.1 K2, K32,
-//! K33). Every svapna binary's `build.rs` includes this file with
-//! `#[path = ".../crates/protocol/build_id.rs"] mod build_id;` and calls
-//! [`emit`], so the app and the daemon built from the same tree always agree.
-//! It is not part of the protocol crate's own build.
-//!
-//! `buildId` is the full git commit hash of the source tree, plus `-dirty`
-//! when the tree has uncommitted changes (including untracked files that git
-//! does not ignore). With no git, or no repository, it is `unknown` and the
-//! build does not fail. The binary reads it with `env!("SVAPNA_BUILD_ID")`.
+//! The shared `build.rs` helper that sets `SVAPNA_BUILD_ID` for every svapna binary (P1.1 K2, K32).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Computes `buildId` for the tree holding the calling crate, sets the
-/// `SVAPNA_BUILD_ID` compile-time variable, and tells cargo when to run the
-/// build script again.
+/// Sets the `SVAPNA_BUILD_ID` compile-time variable and tells cargo when to rerun the build script.
 pub fn emit() {
     let dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default());
     let id = build_id(&dir);
@@ -33,8 +22,7 @@ fn build_id(dir: &Path) -> String {
     if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
         return "unknown".to_owned();
     }
-    // --no-optional-locks keeps git status from rewriting the index, which
-    // would make the next build run this script again.
+    // --no-optional-locks keeps git status from rewriting the index and retriggering this script.
     match git(
         dir,
         &[
@@ -49,8 +37,7 @@ fn build_id(dir: &Path) -> String {
     }
 }
 
-/// What makes the build id change: git's HEAD, index and refs, and the
-/// tree's source folders. Best effort for dev builds (K33).
+/// What makes the build id change; best effort for dev builds (K33).
 fn rerun_paths(dir: &Path) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     let resolve = |args: &[&str]| {
@@ -81,8 +68,7 @@ fn rerun_paths(dir: &Path) -> Vec<PathBuf> {
     paths
 }
 
-/// Runs git in `dir` and returns its stdout, or `None` if git is missing or
-/// fails.
+/// Runs git in `dir` and returns its stdout, or `None` if git is missing or fails.
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
     let out = Command::new("git")
         .arg("-C")

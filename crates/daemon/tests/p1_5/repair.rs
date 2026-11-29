@@ -1,6 +1,4 @@
-//! Repair at start (P1.5-A3, R1, R2, W1 to W3, W8, W19): T-P1.5-23 to 43,
-//! 85. Every crash point is a seeded home: a reference run's files cut
-//! after record k, as a killed daemon leaves them.
+//! Repair at start on seeded homes cut after record k (P1.5-A3, R1, R2, W1 to W3, W8, W19): T-P1.5-23 to 43, 85.
 
 use std::time::{Duration, Instant};
 
@@ -16,8 +14,7 @@ fn cat(a: Vec<String>, b: Vec<String>) -> Vec<String> {
     a.into_iter().chain(b).collect()
 }
 
-/// Asserts a seeded start's appended records, RI and IDEM; returns the
-/// daemon (resume off).
+/// Asserts a seeded start's appended records, RI and IDEM; returns the daemon (resume off).
 async fn expect_repair(r: &Ref, k: usize, usage: Usage, want: &[String], label: &str) -> D {
     let d = seeded(r, k, usage, &Opts::no_resume());
     repaired(&d).await;
@@ -45,8 +42,7 @@ fn repair_row(row: &Value, attempts: u64) {
     assert_eq!(row["role"], "wake");
 }
 
-/// T-P1.5-23: a terminal record is stored but meta says running: meta is
-/// fixed, nothing is appended, nothing resumes.
+/// T-P1.5-23: a terminal record is stored but meta says running: meta is fixed, nothing appended or resumed.
 #[tokio::test]
 async fn t23_terminal_stored_meta_running() {
     let ra = ref_ra("p15t23").await;
@@ -64,8 +60,7 @@ async fn t23_terminal_stored_meta_running() {
     }
 }
 
-/// T-P1.5-24: cut after the user message: `taskState running` is stored,
-/// then the run is cut off; no meter row.
+/// T-P1.5-24: cut after the user message: `taskState running` stored, then cut off; no meter row.
 #[tokio::test]
 async fn t24_cut_after_user_message() {
     let r = ref_ra("p15t24").await;
@@ -88,9 +83,7 @@ async fn t25_cut_after_running() {
     assert_eq!(meter_of(&d, &r.chat), Vec::<Value>::new());
 }
 
-/// T-P1.5-26, 27: cut after `messageStarted`: `messageEnded
-/// interruptedByRestart`, cut off (W2), and a repair meter row only when no
-/// `modelCall` was logged for the message (W8).
+/// T-P1.5-26, 27: cut after `messageStarted`: `messageEnded interruptedByRestart`, cut off (W2); a repair meter row only without a logged `modelCall` (W8).
 #[tokio::test]
 async fn t26_t27_cut_after_message_started() {
     let r = ref_ra("p15t26").await;
@@ -124,8 +117,7 @@ async fn t26_t27_cut_after_message_started() {
     );
 }
 
-/// T-P1.5-28: cut during a back-off: the repair row's attempts are 1 plus
-/// the stored `retrying` records (W8).
+/// T-P1.5-28: cut during a back-off: the repair row's attempts are 1 plus the stored `retrying` records (W8).
 #[tokio::test]
 async fn t28_cut_during_backoff() {
     let f = F0::new("p15t28");
@@ -149,9 +141,7 @@ async fn t28_cut_during_backoff() {
     repair_row(&rows[0], 2);
 }
 
-/// T-P1.5-29, 30, 31: cut mid-deltas or after a `partEnd`: the open part
-/// gets a `partEnd` with every stored delta's text; the message ends
-/// `interruptedByRestart`.
+/// T-P1.5-29, 30, 31: cut mid-deltas or after a `partEnd`: the open part ends with every stored delta's text; `interruptedByRestart`.
 #[tokio::test]
 async fn t29_t31_cut_mid_text() {
     let r = ref_ra("p15t29").await;
@@ -185,8 +175,7 @@ async fn t29_t31_cut_mid_text() {
     let _ = expect_repair(&r, 5, Usage::Dropped, &cat(ended(), cutoff()), "t31").await;
 }
 
-/// T-P1.5-32 to 35: tool calls with no result get `notRun` "not run:
-/// interrupted by a restart"; no tool runs again (N1).
+/// T-P1.5-32 to 35: tool calls with no result get `notRun` "not run: interrupted by a restart"; no tool runs again (N1).
 #[tokio::test]
 async fn t32_t35_tool_calls() {
     let r = ref_ra("p15t32").await;
@@ -221,8 +210,7 @@ async fn t32_t35_tool_calls() {
     let _ = expect_repair(&r, 10, Usage::Dropped, &cutoff(), "t35").await;
 }
 
-/// T-P1.5-36: a `messageEnded` that maps to `waiting` with nothing after
-/// it: `taskState waiting`; not cut off, nothing resumes (W2).
+/// T-P1.5-36: a `messageEnded` mapping to `waiting` with nothing after it: `taskState waiting`, nothing resumes (W2).
 #[tokio::test]
 async fn t36_finished_turn() {
     let r = ref_ra("p15t36").await;
@@ -234,9 +222,7 @@ async fn t36_finished_turn() {
     assert!(d.tt.requests().is_empty(), "a finished run resumed");
 }
 
-/// T-P1.5-37, 38, 39: provider errors: a `messageEnded error` without its
-/// `error` is cut off (W2); an `error` with no `taskState` gets its
-/// matching stop and never resumes.
+/// T-P1.5-37, 38, 39: a `messageEnded error` without its `error` is cut off (W2); an `error` without `taskState` gets its stop, never resumed.
 #[tokio::test]
 async fn t37_t39_provider_errors() {
     let rq = ref_rq("p15t37").await;
@@ -268,9 +254,7 @@ async fn t37_t39_provider_errors() {
     let _ = expect_repair(&re, 6, Usage::Dropped, &cutoff(), "t39 at 6").await;
 }
 
-/// T-P1.5-40: a kill at every point of a user Stop: a cut holding
-/// `cancelRequested` (or another Stop marker) is finished as a user Stop
-/// and never resumes (W1, N3); a cut before it is an ordinary cut-off.
+/// T-P1.5-40: a kill at every point of a Stop: once a Stop marker is stored it finishes as a user Stop (W1, N3); before that, a cut-off.
 #[tokio::test]
 async fn t40_cut_during_a_stop() {
     for r in [ref_rs("p15t40").await, ref_rt("p15t40").await] {
@@ -360,9 +344,7 @@ async fn t41_cut_after_layer1() {
     repair_row(&rows[1], 1);
 }
 
-/// T-P1.5-42: a store failure mid-run (H38, W19): the chat becomes
-/// `stopped` (not running, not counted), and the next `chat.send` repairs
-/// the run before its own records.
+/// T-P1.5-42 (H38, W19): a store failure mid-run leaves the chat `stopped`; the next `chat.send` repairs it first.
 #[tokio::test]
 async fn t42_store_failure() {
     use std::os::windows::fs::OpenOptionsExt as _;
@@ -429,8 +411,7 @@ async fn t42_store_failure() {
     assert_eq!(d.tasks(&chat).last().expect("task")["type"], "continued");
 }
 
-/// T-P1.5-43: the prefix sweep: every cut of RA, RQ and RE (with and
-/// without a torn next line) repairs to the invariants, idempotently.
+/// T-P1.5-43: every cut of RA, RQ and RE, torn or not, repairs to the invariants, idempotently.
 #[tokio::test]
 async fn t43_prefix_sweep() {
     let refs = [
@@ -463,8 +444,7 @@ async fn t43_prefix_sweep() {
     }
 }
 
-/// T-P1.5-85: repair is done for every chat before any request is served
-/// (W7).
+/// T-P1.5-85: every chat is repaired before any request is served (W7).
 #[tokio::test]
 async fn t85_repair_before_methods() {
     let ra = ref_ra("p15t85").await;

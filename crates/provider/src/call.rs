@@ -1,5 +1,4 @@
-//! The provider trait (I1) and what a call returns: its event stream and
-//! its usage handle (I8).
+//! The provider trait (I1) and a call's event stream and usage handle (I8).
 
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
@@ -15,9 +14,7 @@ pub trait Provider: Send + Sync {
     /// What `model` supports (I6), with any configured TPM override.
     fn capabilities(&self, model: &str) -> ModelCapabilities;
 
-    /// Starts one logical call. Nothing happens until the stream is polled;
-    /// dropping the stream aborts the call at once, including during a
-    /// back-off wait (I1).
+    /// Starts one logical call; nothing runs until polled, and dropping the stream aborts it at once (I1).
     fn call(&self, request: CallRequest) -> Call;
 }
 
@@ -26,15 +23,11 @@ pub trait Provider: Send + Sync {
 pub struct Call {
     /// The events, in order (I4).
     pub events: EventStream,
-    /// The call's usage, readable at any time, also after the stream is
-    /// dropped (I8).
+    /// The call's usage, readable at any time, also after the stream is dropped (I8).
     pub usage: UsageHandle,
 }
 
-/// The usage of one call (I8). It holds the HTTP requests sent so far and
-/// the last usage values seen, with `complete` false until Gemini's final
-/// chunk arrives, so the caller can write the meter row even if the stream
-/// was dropped before its `usage` event. Cheap to clone.
+/// A call's usage so far (I8), so the meter row can be written even if the stream was dropped early.
 #[derive(Debug, Clone, Default)]
 pub struct UsageHandle {
     usage: Arc<Mutex<Usage>>,
@@ -69,10 +62,7 @@ impl UsageHandle {
         }
     }
 
-    /// Completes once the call's first HTTP request is being sent (its
-    /// pre-send checks passed, P1.4 H3), at once if it already was. The
-    /// call only runs while its stream is polled, so a caller waits for
-    /// this alongside the stream (P1.5 B1: the model message starts here).
+    /// Completes once the first HTTP request is being sent (P1.4 H3, P1.5 B1); await it alongside the stream.
     pub async fn sent(&self) {
         loop {
             let notified = self.sent.notified();
@@ -89,8 +79,7 @@ impl UsageHandle {
 /// A boxed call driver.
 type Driver = Pin<Box<dyn Future<Output = ()> + Send>>;
 
-/// A call's stream of events. The call runs as the stream is polled and is
-/// dropped with it, which aborts the HTTP request at once (I1, A11).
+/// A call's events; dropping the stream aborts the HTTP request at once (I1, A11).
 pub struct EventStream {
     events: mpsc::UnboundedReceiver<Event>,
     driver: Option<Driver>,

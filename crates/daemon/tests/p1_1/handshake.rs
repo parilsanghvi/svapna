@@ -1,5 +1,4 @@
-//! Handshake cases: P1.1-A3, A4, A20 and H1 to H6, K8, K9, K11, K13, K34,
-//! K35, R3-1 (T-P1.1-08 to 18, 78, 97).
+//! Handshake cases: P1.1-A3, A4, A20 and H1 to H6, K8, K9, K11, K13, K34, K35, R3-1 (T-P1.1-08 to 18, 78, 97).
 
 use std::time::{Duration, Instant};
 
@@ -221,8 +220,7 @@ fn expected_info() -> Value {
     json!({ "protocolVersion": PROTO, "daemonVersion": this_version(), "runningTasks": 0 })
 }
 
-/// T-P1.1-12: protocol mismatch gets -32003 with versions; only the control
-/// calls are accepted (H4, K13, R3-1).
+/// T-P1.1-12: protocol mismatch gets -32003 with versions; only the control calls are accepted (H4, K13, R3-1).
 #[tokio::test]
 async fn t12_protocol_mismatch() {
     let home = TempDir::new("t12");
@@ -243,10 +241,7 @@ async fn t12_protocol_mismatch() {
             .await;
         assert_eq!(code(&r), Some(-32003), "setKey on mismatch: {r}");
         assert!(!r.to_string().contains(MKEY));
-        // R3-1: hello "works" on a held-open connection and returns the
-        // daemon's info. The spec leaves open whether a hello with the right
-        // protocol completes the handshake there (open question in
-        // p1.1-protocol-tests.md); both readings return the info.
+        // R3-1: hello returns the daemon's info on a held-open connection; whether it completes the handshake is left open by the spec.
         let r = raw.call("daemon.hello", hello_params(&token, PROTO)).await;
         let info = r
             .get("result")
@@ -309,8 +304,7 @@ async fn t13_hello_validation() {
             "not closed after {p}"
         );
     }
-    // Params as an array: the token cannot be read, so the token check
-    // fails first (K35).
+    // Params as an array: the token cannot be read, so the token check fails first (K35).
     let mut raw = d.raw().await;
     raw.send_json(&request(1, "daemon.hello", json!([token])))
         .await;
@@ -484,9 +478,7 @@ async fn t78_second_hello() {
     assert_eq!(code(&r), Some(-32601));
 }
 
-/// T-P1.1-97 (a to d), rewritten for P1.5 T4 and W16 (test fix, P1.5 test
-/// agent; also T-P1.5-61): `daemon.stopAllTasks` is gone. A normal
-/// connection gets -32601; a -32003 connection gets -32003 (H4).
+/// T-P1.1-97 (a to d), rewritten for P1.5 T4, W16 (T-P1.5-61): `daemon.stopAllTasks` gives -32601, or -32003 on a -32003 connection (H4).
 #[tokio::test]
 async fn t97_stop_all_tasks() {
     let home = TempDir::new("t97");

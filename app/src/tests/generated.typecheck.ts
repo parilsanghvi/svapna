@@ -1,9 +1,4 @@
-// T-P1.1-53: the generated protocol types, checked by `tsc --noEmit` (P2,
-// K26). Sequence numbers and counts are plain numbers, secrets are strings,
-// and the chat event union narrows on `type`. This file only type-checks; it
-// is not imported by the app and has no runtime test. P1.4 (M5) filled the
-// event kinds with fields; the stored-only fields (G1, H13) are not in the
-// type (test fix, P1.4 test agent).
+// T-P1.1-53: the generated protocol types, checked only by `tsc --noEmit` (P2, K26; P1.4 M5 fields, stored-only G1, H13 excluded).
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatEventParams } from "../generated/ChatEventParams";
 import type { HelloParams } from "../generated/HelloParams";
@@ -50,8 +45,7 @@ export const helloParams: HelloParams = {
 
 export const setKey: ProviderSetKeyParams = { provider: "gemini", key: "k" };
 
-// P1.5 T4 removed StopAllTasksResult (test fix, P1.5 test agent); the P1.5
-// types take its place.
+// P1.5 T4 removed StopAllTasksResult; the P1.5 types take its place.
 export const subscribe: ChatSubscribeParams = { chatId: "c1", afterSeq: 0 };
 
 export const badAfterSeq: ChatSubscribeParams = {
@@ -76,8 +70,7 @@ export const badCount: HelloResult = {
   runningTasks: 1n,
 };
 
-// P1.5 W1, W4 and W21 added cancelRequested, resumed and harnessNote (test
-// fix, P1.5 test agent).
+// P1.5 W1, W4 and W21 added cancelRequested, resumed and harnessNote.
 export function isTextDelta(e: ChatEvent): boolean {
   switch (e.type) {
     case "textDelta":

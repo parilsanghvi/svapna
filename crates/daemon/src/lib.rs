@@ -1,18 +1,4 @@
-//! The svapna daemon (P1.1 to P1.4). The binary (`svapna-daemon`) only
-//! prepares svapna home, opens the diagnostics log and calls [`run`] with
-//! the production [`Services`]; everything else lives here so the daemon's
-//! tests can start one in their own process with injected parts
-//! (`test_support`, behind the `test-support` feature, P1.3 F1, V18).
-//!
-//! Start-up order: resolve svapna home and create its folders (K15), open the
-//! diagnostics log (L5), create the pipe as first instance (S3), and only
-//! then write a fresh token (H2). A daemon that fails S3 logs the reason and
-//! exits non-zero without touching the token file. Then the store is
-//! opened (P1.2): stale temp files and expired task records of deleted
-//! chats are cleaned up (S21, S38, S41), `config.toml` is read (C1), and git
-//! is located for project identity (S27). The resolved home is logged at
-//! every start (S42). The provider then takes config's TPM overrides (P1.4
-//! L4), and chats run their agent loops (P1.4, the `chats` module).
+//! The svapna daemon (P1.1 to P1.4); the binary only prepares home and the log and calls [`run`], so tests can start one in-process (P1.3 F1, V18).
 
 mod chats;
 mod conn;
@@ -51,27 +37,21 @@ pub const EXIT_STARTUP_FAILED: u8 = 1;
 /// Exit code when another process already holds the pipe name (S3, L1).
 pub const EXIT_PIPE_IN_USE: u8 = 2;
 
-/// How long shutdown waits for connections to close (L3: exit within 5 s).
-/// Connections drain within 1 second of the stop signal (conn's
-/// `SHUTDOWN_DRAIN`); this bounds the wait for them, so Quit's worst case
-/// (2 s for the loops, 1 s to drain, this) stays under 5 s.
+/// Bounds the wait for connections to close, so Quit's worst case (2 s loops, 1 s drain, this) stays under L3's 5 s.
 const CLOSE_WAIT: Duration = Duration::from_millis(1500);
 
 /// What the daemon serves besides the pipe protocol.
 #[derive(Clone)]
 pub struct Services {
-    /// The Gemini provider. Its key store and entry are where
-    /// `provider.setKey` writes the key (K1, K2).
+    /// The Gemini provider; `provider.setKey` writes to its key store and entry (K1, K2).
     pub provider: GeminiProvider,
     /// The clock the agent loop's delta window runs on (P1.4 H30).
     pub clock: Arc<dyn Clock>,
     /// The global git excludes file the read tools honour (P1.4 H22).
     pub global_excludes: Option<PathBuf>,
-    /// Test-only: queued resumes wait until it opens (P1.5 W6). `None` in a
-    /// shipped daemon.
+    /// Test-only: queued resumes wait until it opens (P1.5 W6).
     pub resume_gate: Option<ResumeGate>,
-    /// Test-only: called by the tools at each file entry and 64 KB read
-    /// (P1.5 W15). `None` in a shipped daemon.
+    /// Test-only: called by the tools at each file entry and 64 KB read (P1.5 W15).
     pub tool_hook: Option<svapna_agent::run::ToolHook>,
 }
 
@@ -124,13 +104,9 @@ pub fn provider_options(config: &Config) -> GeminiOptions {
 }
 
 impl Services {
-    /// The production services for `home`: the Windows Credential Manager
-    /// store, the home-scoped entry, and the real transport.
-    ///
+    /// The production services for `home`: Credential Manager, the home-scoped entry and the real transport.
     /// # Errors
-    ///
-    /// Fails if the home hash cannot be computed or the store cannot be
-    /// opened.
+    /// Fails if the home hash cannot be computed or the store cannot be opened.
     pub fn production(home: &Path) -> io::Result<Self> {
         let entry = gemini_entry(home)?;
         let keys = WindowsKeyStore::new().map_err(io::Error::other)?;
@@ -144,20 +120,15 @@ impl Services {
     }
 }
 
-/// The Gemini key's entry for `home` (K1): service `svapna`, user
-/// `gemini-<the 12-character home hash>`.
-///
+/// The Gemini key's entry for `home` (K1): service `svapna`, user `gemini-<home hash>`.
 /// # Errors
-///
 /// Fails if the home cannot be created or resolved.
 pub fn gemini_entry(home: &Path) -> io::Result<KeyEntry> {
     Ok(KeyEntry::gemini(&home_hash_for(home)?))
 }
 
 /// Creates svapna home, `daemon\` and `logs\` if missing (K15).
-///
 /// # Errors
-///
 /// Fails if a folder cannot be created.
 pub fn prepare_home(home: &Path) -> io::Result<()> {
     for dir in [home.to_path_buf(), daemon_dir(home), logs_dir(home)] {
@@ -192,8 +163,7 @@ fn this_version() -> BuildVersion {
     }
 }
 
-/// A pipe created as first instance, with its token written (S3, H2), and the
-/// store opened (P1.2).
+/// A pipe created as first instance, its token written (S3, H2), and the store opened (P1.2).
 struct Bound {
     listener: PipeListener,
     token: Secret,
@@ -333,9 +303,7 @@ fn make_shared(
     (listener, shared)
 }
 
-/// Serves until shutdown. First, before any connection is accepted, every
-/// chat is repaired and the automatic resumes are queued (P1.5 R2, R3,
-/// W7); the resumes start once the pipe is being served.
+/// Serves until shutdown; every chat is repaired and resumes queued before any connection is accepted (P1.5 R2, R3, W7).
 async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared>) -> ExitCode {
     let mut stopping = shared.shutdown.subscribe();
     let repair_shared = Arc::clone(&shared);
@@ -378,8 +346,7 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
             },
-            // `wait_for` also sees a stop sent before this task first ran
-            // (a test daemon stopped right after it starts).
+            // `wait_for` also sees a stop sent before this task first ran.
             () = async {
                 let _ = stopping.wait_for(|stop| *stop).await;
             } => break,

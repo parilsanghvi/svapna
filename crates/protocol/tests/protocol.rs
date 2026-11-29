@@ -1,5 +1,4 @@
-//! P1.1 protocol type cases (T-P1.1-43, 73, 75, 76), written by the test
-//! agent from docs/specs/p1.1-protocol-tests.md.
+//! P1.1 protocol type cases (T-P1.1-43, 73, 75, 76).
 
 use serde_json::{Value, json};
 use svapna_protocol::{
@@ -89,8 +88,7 @@ fn t43_secrets_redact() {
     );
 }
 
-/// T-P1.1-73: error code constants (W4, P1), plus -32010 "store damaged"
-/// from P1.2 S37.
+/// T-P1.1-73: error code constants (W4, P1), plus -32010 from P1.2 S37.
 #[test]
 fn t73_error_codes() {
     let want = [
@@ -113,8 +111,7 @@ fn t73_error_codes() {
     assert_eq!(ErrorCode::ALL.len(), want.len());
     assert_eq!(method::HELLO, "daemon.hello");
     assert_eq!(method::SHUTDOWN, "daemon.shutdown");
-    // P1.5 T4 removed `daemon.stopAllTasks` (test fix, P1.5 test agent);
-    // P1.5 S1, P1, P4, P5 and R3 added these.
+    // P1.5 T4 removed `daemon.stopAllTasks`; P1.5 S1, P1, P4, P5 and R3 added these.
     assert_eq!(method::CHAT_CANCEL, "chat.cancel");
     assert_eq!(method::CHAT_SUBSCRIBE, "chat.subscribe");
     assert_eq!(method::CHAT_UNSUBSCRIBE, "chat.unsubscribe");
@@ -127,8 +124,7 @@ fn t73_error_codes() {
 /// T-P1.1-75: wire shapes of the shared types (P1, K26, K11).
 #[test]
 fn t75_wire_shapes() {
-    // P1.4 M5 filled the P1.1 event kinds with fields; the tag rules of
-    // K26 are unchanged (test fix, P1.4 test agent).
+    // P1.4 M5 filled the event kinds with fields; K26's tag rules are unchanged.
     let kinds = [
         (
             ChatEvent::MessageStarted {
@@ -238,11 +234,7 @@ fn assert_error_matches(got: &Value, want: &Value) {
     assert_eq!(keys, want_keys, "error object members");
 }
 
-/// T-P1.1-76: golden fixtures freeze `daemon.hello` and `daemon.shutdown`
-/// (H1, H5, K1, K13). The fixtures keep `protocolVersion: 1`: they freeze
-/// the shape, which never changes, whatever the current version (P1.5 T4
-/// raised it to 2 and removed `daemon.stopAllTasks` and its fixtures; test
-/// fix, P1.5 test agent).
+/// T-P1.1-76: golden fixtures freeze the hello and shutdown shapes, so keep `protocolVersion: 1` (H1).
 #[test]
 fn t76_golden_fixtures() {
     let token = "00ff".repeat(16);
@@ -304,8 +296,7 @@ fn t76_golden_fixtures() {
     );
 }
 
-/// T-P1.5-62: `daemon.stopAllTasks` is gone and the protocol version went
-/// up by one, from 1 (P1.5 T4, A6).
+/// T-P1.5-62: `daemon.stopAllTasks` is gone and the protocol version went from 1 to 2 (P1.5 T4, A6).
 #[test]
 fn t_p15_62_protocol_version_and_methods() {
     // P1.6 I9 raised it again, to 3.

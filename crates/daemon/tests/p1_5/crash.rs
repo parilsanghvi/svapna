@@ -1,8 +1,4 @@
-//! Real kills (P1.5-A3, A8, N1, N3, N5, W13, W18): T-P1.5-44 and 74. The
-//! stand-in test binary runs as a real daemon process (`scripted` role:
-//! the test-only constructor, an in-memory key store, a scripted
-//! transport), with its own temp home; the test kills it with
-//! `TerminateProcess` and restarts it on the same home.
+//! Real kills of the stand-in daemon process, restarted on the same home (P1.5-A3, A8, N1, N3, N5, W13, W18): T-P1.5-44, 74.
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -244,8 +240,7 @@ fn ends_terminal(recs: &[Value]) -> bool {
         .is_some_and(|r| r["type"] == "taskState" && r["state"] != "running")
 }
 
-/// After a kill: repair with resume off (exact records, RI), IDEM over two
-/// more starts, then a start with resume on that resumes once.
+/// After a kill: repair with resume off (RI), IDEM over two more starts, then one resume with resume on.
 async fn repair_then_resume(p: &mut Proc, chat: &str, want: &[String], attempts: u64, label: &str) {
     let pre = p.messages(chat);
     let k = pre.len();
@@ -298,8 +293,7 @@ async fn repair_then_resume(p: &mut Proc, chat: &str, want: &[String], attempts:
     ri_at(&p.home.path, chat);
 }
 
-/// T-P1.5-44 (a), (b): kill mid-deltas and during a back-off; the restart
-/// repairs exactly, idempotently, and resumes once.
+/// T-P1.5-44 (a), (b): kill mid-deltas and during a back-off; the restart repairs exactly, idempotently, and resumes once.
 #[tokio::test]
 async fn t44_kill_mid_deltas_and_backoff() {
     let f = F0::new("p15t44");
@@ -345,8 +339,7 @@ async fn t44_kill_mid_deltas_and_backoff() {
     repair_then_resume(&mut p, &chat, &want, 2, "back-off").await;
 }
 
-/// T-P1.5-44 (d): kill at swept delays after a Stop: once
-/// `cancelRequested` reached the file, the task never resumes (W1, N3).
+/// T-P1.5-44 (d): kill at swept delays after a Stop: once `cancelRequested` is stored, the task never resumes (W1, N3).
 #[tokio::test]
 async fn t44_kill_after_stop() {
     let f = F0::new("p15t44d");
@@ -415,10 +408,7 @@ async fn t44_kill_after_stop() {
     }
 }
 
-/// T-P1.5-74 [OD]: replaying a 256 MB chat raises the daemon's private
-/// bytes by less than 32 MB, read fast or paused, and a Stop on another
-/// chat still lands within a second (P5, N5, W13). On demand: `cargo test
-/// -p svapna-daemon --test p1_5 -- --ignored t74`.
+/// T-P1.5-74 [OD]: replaying 256 MB adds under 32 MB of private bytes and a Stop elsewhere lands within 1 s (P5, N5, W13).
 #[tokio::test]
 #[ignore = "on demand (heavy): a 256 MB chat and memory sampling"]
 async fn t74_big_replay_memory() {

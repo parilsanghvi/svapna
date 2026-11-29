@@ -50,9 +50,7 @@ const RETRY_PAUSE: Duration = Duration::from_millis(50);
 pub struct ClientConfig {
     /// The client's own build (K22): its crate semver and `buildId`.
     pub client_version: BuildVersion,
-    /// svapna home. `None` (the app's case) resolves it from the environment
-    /// like the daemon does ([`crate::home::current_home`]). `Some` uses this
-    /// folder and passes it to a daemon this call starts as `SVAPNA_HOME`.
+    /// `None` resolves svapna home like the daemon; `Some` is passed to a started daemon as `SVAPNA_HOME`.
     pub home: Option<PathBuf>,
     /// The pipe-owner check run before the token is sent (C0, K18).
     pub owner_check: Arc<dyn PipeOwnerCheck>,
@@ -97,14 +95,12 @@ pub struct Connection {
     pub notice: Option<ConnectNotice>,
 }
 
-/// Why `connect_or_start` failed. No variant carries a token, key, params or
-/// results (N2).
+/// Why `connect_or_start` failed; no variant carries a token, key, params or results (N2).
 #[derive(Debug)]
 pub enum ConnectError {
     /// svapna home or the current user could not be resolved.
     Home(io::Error),
-    /// The pipe is served by another user's process, or that could not be
-    /// checked (C0, K18). No daemon is started.
+    /// Another user serves the pipe, or that could not be checked (C0, K18); no daemon is started.
     PipeOwnerRefused(OwnerCheckError),
     /// `svapna-daemon.exe` is not next to the client's executable (K22).
     DaemonBinaryMissing(PathBuf),
@@ -112,22 +108,18 @@ pub enum ConnectError {
     SpawnFailed(io::Error),
     /// No daemon answered within the retry window (C1).
     ConnectTimedOut,
-    /// The token file is missing or unreadable, and this call did not just
-    /// start the daemon (K20).
+    /// The token file is missing or unreadable and this call did not start the daemon (K20).
     TokenUnreadable(io::Error),
-    /// The daemon rejected the token (-32002), and this call did not just
-    /// start it (C1, K20).
+    /// The daemon rejected the token (-32002) and this call did not start it (C1, K20).
     HandshakeRejected,
     /// The daemon did not answer `daemon.hello` in time.
     HandshakeTimedOut,
-    /// A newer daemon with a different protocol is running: update the app
-    /// (C3, K7).
+    /// A newer daemon with a different protocol is running: update the app (C3, K7).
     NewerDaemonIncompatible {
         /// What the daemon reported.
         daemon: HelloResult,
     },
-    /// An older daemon with a different protocol is busy, so it can neither
-    /// be used nor replaced (K4).
+    /// An older daemon with a different protocol is busy, so it can't be used or replaced (K4).
     OlderDaemonBusyIncompatible {
         /// What the daemon reported.
         daemon: HelloResult,
@@ -202,8 +194,7 @@ impl fmt::Display for ConnectError {
 
 impl std::error::Error for ConnectError {}
 
-/// Why a call on a [`Client`] failed. No variant carries params or results
-/// (C4, N2).
+/// Why a call on a [`Client`] failed; no variant carries params or results (C4, N2).
 #[derive(Debug)]
 pub enum CallError {
     /// The pipe closed; pending calls fail with this (K29).
@@ -229,11 +220,8 @@ impl fmt::Display for CallError {
 
 impl std::error::Error for CallError {}
 
-/// Connects to the daemon for svapna home, starting it if none is running,
-/// performs the handshake, and applies the version rule (C1, C2, C3).
-///
+/// Connects to the daemon (starting it if needed), handshakes, applies the version rule (C1, C2, C3).
 /// # Errors
-///
 /// See [`ConnectError`].
 pub async fn connect_or_start(config: ClientConfig) -> Result<Connection, ConnectError> {
     let ctx = Context::new(config)?;
@@ -371,8 +359,7 @@ struct Context {
 enum Hello {
     /// The handshake succeeded.
     Ready { stream: Stream, daemon: HelloResult },
-    /// The daemon answered -32003; only `daemon.hello` and `daemon.shutdown`
-    /// work (H4).
+    /// The daemon answered -32003; only `daemon.hello` and `daemon.shutdown` work (H4).
     Mismatch { stream: Stream, daemon: HelloResult },
 }
 
@@ -452,8 +439,7 @@ impl Context {
         Ok(())
     }
 
-    /// Opens the pipe (starting the daemon if none is listening), checks its
-    /// owner, and sends `daemon.hello`.
+    /// Opens the pipe (starting the daemon if none listens), checks its owner, sends `daemon.hello`.
     async fn connect_and_hello(&self, may_start: bool) -> Result<Hello, ConnectError> {
         let call_start = Instant::now();
         let mut started: Option<Instant> = None;
@@ -710,9 +696,7 @@ struct Shared {
     noted: Notify,
 }
 
-/// A handshaken connection to the daemon: request/response calls and a
-/// stream of notifications (C4). It does not reconnect by itself (K29).
-/// Dropping it closes the connection.
+/// A handshaken daemon connection: calls and a notification stream (C4); it never reconnects (K29).
 #[derive(Debug)]
 pub struct Client {
     shared: Arc<Shared>,
@@ -747,11 +731,8 @@ impl Client {
     }
 
     /// Sends a request and waits for its response.
-    ///
     /// # Errors
-    ///
-    /// [`CallError::Disconnected`] if the pipe is closed or closes before the
-    /// answer (K29); [`CallError::Rpc`] for an error response.
+    /// [`CallError::Disconnected`] if the pipe closes first (K29); [`CallError::Rpc`] for an error reply.
     pub async fn request<P, R>(&self, method: &str, params: &P) -> Result<R, CallError>
     where
         P: Serialize + ?Sized,
@@ -813,13 +794,9 @@ impl Client {
         }
     }
 
-    /// Asks the daemon to stop (`daemon.shutdown`, L3), sending this client's
-    /// build.
-    ///
+    /// Asks the daemon to stop (`daemon.shutdown`, L3), sending this client's build.
     /// # Errors
-    ///
-    /// As [`Client::request`]; a refused replace is [`CallError::Rpc`] with
-    /// -32005.
+    /// As [`Client::request`]; a refused replace is [`CallError::Rpc`] with -32005.
     pub async fn shutdown(&self, reason: ShutdownReason) -> Result<(), CallError> {
         let params = ShutdownParams {
             reason,
@@ -878,9 +855,7 @@ impl Notifications {
     }
 }
 
-/// Reads lines until the pipe closes, routing responses to waiting calls and
-/// notifications to the stream. On close, every pending call fails with
-/// [`CallError::Disconnected`] and the stream ends (K29).
+/// Routes lines to waiting calls or the stream; on close, pending calls get `Disconnected` (K29).
 async fn read_loop(mut reader: LineReader<ReadHalf<NamedPipeClient>>, shared: Arc<Shared>) {
     while let Ok(Some(line)) = reader.next_line().await {
         match parse_incoming(&line) {

@@ -1,5 +1,4 @@
-//! `list` (P1.4 A8, R1, R2, G7, G8, H17, H18, H22 to H24, H36):
-//! T-P1.4-91 to 101.
+//! `list` (P1.4 A8, R1, R2, G7, G8, H17, H18, H22 to H24, H36): T-P1.4-91 to 101.
 
 use serde_json::json;
 
@@ -12,8 +11,7 @@ fn list_in(root: &Root, folder: &str, args: &serde_json::Value) -> Vec<String> {
     listed(&svapna_agent::tools::run(&ctx, "list", &obj(args)))
 }
 
-/// T-P1.4-91 (H24): recursive, folder-relative, forward slashes, folders
-/// with `/`, sorted component by component with case folding.
+/// T-P1.4-91 (H24): recursive, folder-relative, sorted component by component with case folding.
 #[test]
 fn t91_format_and_sort() {
     let root = Root::new("t91");
@@ -45,8 +43,7 @@ fn t91_format_and_sort() {
     );
 }
 
-/// T-P1.4-92 (H36): `path` lists below a folder, folder-relative; a file
-/// is an error.
+/// T-P1.4-92 (H36): `path` lists below a folder, folder-relative; a file is an error.
 #[test]
 fn t92_path_argument() {
     let t = T::new("t92");
@@ -78,8 +75,7 @@ fn t93_glob() {
         listed(&t.list(&json!({ "glob": "**/ci.yml" }))),
         [".github/", ".github/workflows/", ".github/workflows/ci.yml"]
     );
-    // R1 does not say what an odd glob does; it must not panic, and if it
-    // is accepted it must not list everything.
+    // R1 leaves odd globs open: no panic, and if accepted, not everything listed.
     let odd = t.list(&json!({ "glob": "[" }));
     assert!(
         !odd.ok || crate::support::listed(&odd).is_empty(),
@@ -141,8 +137,7 @@ fn git_fixture(label: &str) -> T {
     t
 }
 
-/// T-P1.4-95 and 98 (R2): ignore rules in a git repo; `.git/` always
-/// skipped; dotfiles shown; `includeIgnored` turns rules off.
+/// T-P1.4-95 and 98 (R2): git ignore rules, `.git/` skipped, dotfiles shown, `includeIgnored`.
 #[test]
 fn t95_t98_git_ignore_rules() {
     let t = git_fixture("t95");
@@ -202,8 +197,7 @@ fn t96_global_excludes() {
     );
 }
 
-/// T-P1.4-97 and 107 (R2, G8): `.gitignore` alone outside git; a parent
-/// repo's rules apply to a subfolder chat, and never reach the result.
+/// T-P1.4-97 and 107 (R2, G8): `.gitignore` alone outside git; parent repo rules apply, unshown.
 #[test]
 fn t97_t107_non_git_and_parent_rules() {
     let t = T::new("t97");

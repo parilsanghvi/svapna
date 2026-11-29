@@ -1,6 +1,4 @@
-//! How git is found and launched, through the seams of S34: the pure locator
-//! and the resolver's explicit git path (T-P1.2-111 to 116; P1a, S15, S27,
-//! S28, S33, S34, S39).
+//! How git is found and launched, through the seams of S34 (T-P1.2-111 to 116; P1a, S15, S27, S28, S33, S34, S39).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -16,10 +14,7 @@ use super::support::{
     Home, TempDir, powershell_out, read_str, real_git, repo, resolver, roots, s, write,
 };
 
-/// A recorder `git.cmd`: logs its arguments, working folder and part of the
-/// git environment to `calls.log` next to itself, then acts per `mode.txt`:
-/// `forward` (run the real git), `refuse` (git's dubious-ownership refusal),
-/// `sleep` (start a long-running child and wait for it).
+/// A recorder `git.cmd` that logs its calls to `calls.log`, then forwards, refuses or sleeps per `mode.txt`.
 struct Recorder {
     dir: TempDir,
 }
@@ -77,9 +72,7 @@ fn project(r: Resolution) -> ProjectId {
     }
 }
 
-/// T-P1.2-111: every git call has fixed arguments with fsmonitor off and the
-/// folder after `-C`, runs from the store root (never the picked folder),
-/// with prompts and optional locks off (P1a, S27, S34).
+/// T-P1.2-111: git calls have fixed arguments, fsmonitor off, `-C`, the store root as working folder, prompts and locks off (P1a, S27, S34).
 #[test]
 fn t111_git_launch_recorded() {
     let home = Home::new("t111");
@@ -128,8 +121,7 @@ fn t111_git_launch_recorded() {
     }
 }
 
-/// T-P1.2-112: the locator is a pure function of the registry values and
-/// PATH, in the order machine, user, PATH (S27, S34).
+/// T-P1.2-112: the locator is a pure function of the registry values and PATH, in the order machine, user, PATH (S27, S34).
 #[test]
 fn t112_locator_order() {
     let t = TempDir::new("t112");
@@ -161,8 +153,7 @@ fn t112_locator_order() {
         Some(on_path.join("git.exe"))
     );
     assert_eq!(locate_git(&inputs(None, None, None)), None);
-    // Relative entries are never candidates, so nothing is searched in the
-    // working folder; every candidate is absolute.
+    // Relative entries are never candidates, so nothing is searched in the working folder.
     let rel = OsString::from(format!(".;relative\\dir;{}", s(&on_path)));
     let cands = git_candidates(&inputs(
         Some(Path::new("relative-install")),
@@ -180,8 +171,7 @@ fn t112_locator_order() {
     );
 }
 
-/// T-P1.2-113: a git call that hits its timeout is killed with its whole tree
-/// and the folder resolves path-keyed as refused, reason timeout (S27, S33).
+/// T-P1.2-113: a timed-out git call is killed with its tree and the folder resolves path-keyed as refused (S27, S33).
 #[test]
 fn t113_git_timeout() {
     assert_eq!(GIT_TIMEOUT, Duration::from_secs(10));
@@ -219,8 +209,7 @@ fn t113_git_timeout() {
     );
 }
 
-/// T-P1.2-114: with git missing every pick is path-keyed and marked
-/// `gitMissing`, plain folders included (S28, S39).
+/// T-P1.2-114: with git missing every pick is path-keyed and marked `gitMissing` (S28, S39).
 #[test]
 fn t114_git_missing() {
     let home = Home::new("t114");
@@ -246,8 +235,7 @@ fn t114_git_missing() {
     }
 }
 
-/// T-P1.2-115 (a): git's dubious-ownership refusal makes the folder
-/// path-keyed and `gitRefused`; svapna never passes `safe.directory` (S28).
+/// T-P1.2-115 (a): a dubious-ownership refusal makes the folder `gitRefused`; svapna never passes `safe.directory` (S28).
 #[test]
 fn t115_git_refused() {
     let home = Home::new("t115");
@@ -269,9 +257,7 @@ fn t115_git_refused() {
     assert!(!rec.log().contains("safe.directory"));
 }
 
-/// T-P1.2-116: once git works again, a path-keyed folder's roots bind to its
-/// project (S15, S28). When another project already holds those roots, the
-/// pick is a commit-vs-path disagreement and asks, listing both (P2, S25).
+/// T-P1.2-116: once git works, a path-keyed folder's roots bind to its project, or ask when another holds them (S15, S28, P2, S25).
 #[test]
 fn t116_fixing_git_binds_roots() {
     let home = Home::new("t116");

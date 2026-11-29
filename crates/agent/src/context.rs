@@ -1,19 +1,11 @@
-//! The context of each model call (P1.4 C1, C4, C5, G9, H9, H10, H12).
-//!
-//! The system instruction is the system prompt, then the three slots (root
-//! profile, pending list, project config) as labelled sections, each left
-//! out when empty; all three are empty in this package. The conversation
-//! is the task history. Each part's size is estimated as P1.3 V12 does
-//! (UTF-8 bytes ÷ 3, rounded up) over exactly what is sent for it; a part
-//! over its budget stops the run with `contextLimit` before the call.
+//! The context of each model call (P1.4 C1, C4, C5, G9, H9, H10, H12); sizes estimated as P1.3 V12.
 
 use svapna_provider::CallRequest;
 use svapna_provider::gemini::estimate_tokens;
 use svapna_provider::gemini::request::request_body;
 use svapna_store::ContextBudgets;
 
-/// Tokens kept free for the answer when the model's context size is known
-/// (C4).
+/// Tokens kept free for the answer when the model's context size is known (C4).
 pub const ANSWER_RESERVE_TOKENS: u64 = 8_000;
 
 /// The three slots (C1). Empty in this package.
@@ -37,8 +29,7 @@ impl Slots {
     }
 }
 
-/// The system instruction: the prompt text (trailing whitespace trimmed,
-/// H12), then each non-empty slot as a labelled section, in C1's order.
+/// The prompt text (trailing whitespace trimmed, H12), then each non-empty slot in C1's order.
 #[must_use]
 pub fn system_instruction(prompt: &str, slots: &Slots) -> String {
     let mut out = prompt.trim_end().to_owned();
@@ -59,8 +50,7 @@ pub fn estimate_text(text: &str) -> u64 {
     estimate_tokens(text.len())
 }
 
-/// The estimate of a request's history: its JSON `contents` exactly as
-/// serialised (H9).
+/// The estimate of a request's history: its JSON `contents` exactly as serialised (H9).
 #[must_use]
 pub fn estimate_history(request: &CallRequest) -> u64 {
     let body = request_body(request);
@@ -82,12 +72,8 @@ pub enum OverBudget {
     History,
 }
 
-/// Checks every part against its budget (C4, C5, H9, H10). The history's
-/// budget is capped at the model's context size minus the other parts'
-/// estimated sizes and the answer reserve, when the size is known (G9).
-///
+/// Checks every part against its budget; history is also capped by the model's context size (G9).
 /// # Errors
-///
 /// The part that is over.
 pub fn check_budgets(
     prompt: &str,

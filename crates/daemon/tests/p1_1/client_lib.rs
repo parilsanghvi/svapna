@@ -1,5 +1,4 @@
-//! In-process client library cases: C0, C4, K18, K29, R3-1
-//! (T-P1.1-06, 87, 88, 97 e).
+//! In-process client library cases: C0, C4, K18, K29, R3-1 (T-P1.1-06, 87, 88, 97 e).
 
 use std::os::windows::io::BorrowedHandle;
 use std::sync::Arc;
@@ -61,8 +60,7 @@ async fn t06_owner_check() {
     }
 }
 
-/// T-P1.1-87: concurrent calls, out-of-order responses and the notification
-/// stream (C4).
+/// T-P1.1-87: concurrent calls, out-of-order responses and the notification stream (C4).
 #[tokio::test]
 async fn t87_concurrent_calls() {
     let home = TempDir::new("t87");
@@ -109,8 +107,7 @@ async fn t87_concurrent_calls() {
     }
 }
 
-/// T-P1.1-88: a dropped connection fails calls with "disconnected", ends the
-/// stream, and the library does not reconnect (C4, K29).
+/// T-P1.1-88: a dropped connection fails calls with "disconnected", ends the stream, and does not reconnect (C4, K29).
 #[tokio::test]
 async fn t88_dropped_connection() {
     let home = TempDir::new("t88");
@@ -135,9 +132,7 @@ async fn t88_dropped_connection() {
     assert_eq!(fake.connections(), 1, "the library reconnected");
 }
 
-/// T-P1.1-97 (e), rewritten for P1.5 T4 (test fix, P1.5 test agent): the
-/// client library no longer has `stop_all_tasks`, and the method answers
-/// -32601 through it (T-P1.5-61).
+/// T-P1.1-97 (e), rewritten for P1.5 T4: `stop_all_tasks` is gone and the method answers -32601 (T-P1.5-61).
 #[tokio::test]
 async fn t97e_stop_all_tasks_library() {
     let home = TempDir::new("t97e");

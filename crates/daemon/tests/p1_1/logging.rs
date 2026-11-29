@@ -1,5 +1,4 @@
-//! Log cases: P1.1-A10 and L5, C4, N2, K13, K25
-//! (T-P1.1-40, 41, 42, 92).
+//! Log cases: P1.1-A10 and L5, C4, N2, K13, K25 (T-P1.1-40, 41, 42, 92).
 
 use std::io::Write as _;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -71,8 +70,7 @@ async fn leaky_session(d: &TestDaemon) -> Vec<String> {
     lines
 }
 
-/// T-P1.1-40: key, token and params never reach the log, error messages or
-/// error data (A10, L5, N2, W4, K13).
+/// T-P1.1-40: key, token and params never reach the log, error messages or error data (A10, L5, N2, W4, K13).
 #[tokio::test]
 async fn t40_no_secrets_in_log() {
     let home = TempDir::new("t40");

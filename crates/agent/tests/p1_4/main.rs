@@ -1,8 +1,4 @@
-//! P1.4 agent tests (the read-only tools, containment, secrets, layer 1,
-//! the context builder and history), written by the test agent from
-//! p1.4-agent-loop-tests.md. Each test names its case ids (T-P1.4-NN).
-//! Folder fixtures are built under `%TEMP%` at run time; nothing touches
-//! the real svapna home, the Credential Manager or the network.
+//! P1.4 agent tests (T-P1.4-NN); fixtures live under `%TEMP%`, never the real home, keychain or network.
 
 #![expect(
     clippy::format_collect,

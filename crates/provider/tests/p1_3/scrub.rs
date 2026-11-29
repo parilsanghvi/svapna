@@ -1,6 +1,4 @@
-//! The recorder's scrubber and refusal check: P1.3-A15 and F2, V22, V23
-//! (T-P1.3-84 to 88). Every identifier is built at run time; none is a
-//! literal in this file (F3).
+//! The recorder's scrubber and refusal check (T-P1.3-84 to 88); identifiers are built at run time (F3).
 
 use svapna_provider::fixture::{ALLOWED_HEADERS, allowed_headers, utf8_chunks};
 use svapna_provider::scrub::{
@@ -116,8 +114,7 @@ fn t87_encoded_key_forms() {
     let key = canary_key();
     let json_u = super::support::json_escape_all(&key);
     let url_all = super::support::percent_all(&key);
-    // Mixed: only some bytes encoded, including unreserved ones (`-` as
-    // `%2D`, `_` as `%5f`), valid though not canonical (finding 2).
+    // Only some bytes encoded, unreserved ones included: valid though not canonical (finding 2).
     let mixed = key.replace('-', "%2D").replace('_', "%5f");
     let mixed_alpha = format!("%{:02X}{}", key.as_bytes()[0], &key[1..]);
     for form in [
@@ -138,8 +135,7 @@ fn t87_encoded_key_forms() {
     }
 }
 
-/// T-P1.3-88: the refusal check catches the literal key and no false
-/// positive (A15, V23).
+/// T-P1.3-88: the refusal check catches the literal key and no false positive (A15, V23).
 #[test]
 fn t88_refusal_check() {
     let key = canary_key();
@@ -157,8 +153,7 @@ fn t88_refusal_check() {
     );
 }
 
-/// The recorder's UTF-8 chunking keeps every byte and never splits a
-/// character (V22).
+/// The recorder's UTF-8 chunking keeps every byte and never splits a character (V22).
 #[test]
 fn t84_utf8_chunks() {
     let text = "café → 😀";

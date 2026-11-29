@@ -1,5 +1,4 @@
-//! Chat state and lazy `meta.json` writes (P1.5-A9, M1 to M3, W14):
-//! T-P1.5-75, 76, 83.
+//! Chat state and lazy `meta.json` writes (P1.5-A9, M1 to M3, W14): T-P1.5-75, 76, 83.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,8 +8,7 @@ use serde_json::{Value, json};
 
 use crate::h::*;
 
-/// META watcher: polls `meta.json` every 2 ms and keeps each distinct
-/// content (it can miss writes, so it only proves that none happened).
+/// META watcher: polls `meta.json` every 2 ms; it can miss writes, so it only proves that none happened.
 struct Watcher {
     seen: Arc<Mutex<Vec<Value>>>,
     stop: Arc<AtomicBool>,
@@ -56,9 +54,7 @@ impl Drop for Watcher {
     }
 }
 
-/// T-P1.5-75: with the injected clock still, `meta.json` is not written
-/// between the run-start write and the next clock second; once a second
-/// passes, the next record writes it; the run's end writes it (M3, W14).
+/// T-P1.5-75 (M3, W14): with a still clock, `meta.json` is written at run start, after the next clock second, and at the end.
 #[tokio::test]
 async fn t75_meta_at_most_once_a_second() {
     let f = F0::new("p15t75");
@@ -142,8 +138,7 @@ async fn t75_meta_at_most_once_a_second() {
     );
 }
 
-/// T-P1.5-76: the records are the truth (a stale meta is fixed from them,
-/// nothing resumes), and a Quit with nothing running writes nothing.
+/// T-P1.5-76: a stale meta is fixed from the records with nothing resumed; a Quit with nothing running writes nothing.
 #[tokio::test]
 async fn t76_records_are_truth_and_exit_writes_nothing() {
     let r = ref_ra("p15t76").await;

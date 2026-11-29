@@ -1,10 +1,4 @@
-//! `read_file { path, offset?, limit? }` (P1.4 R1, R3, R4, G8, H14, H25,
-//! H26, H35).
-//!
-//! The file is opened once, checked on that handle, and streamed once: the
-//! requested lines are kept (each cut to 2,000 characters, holding no more
-//! bytes of a long line than that needs), the rest only counted, so memory
-//! stays bounded whatever the file's size.
+//! `read_file { path, offset?, limit? }` (P1.4 R1, R3, R4, G8, H35): one open, one bounded stream.
 
 use std::fmt::Write as _;
 use std::ops::ControlFlow;
@@ -23,8 +17,7 @@ use super::{ToolRun, read_error};
 pub const MAX_LIMIT: u32 = 2_000;
 /// Lines longer than this many characters are cut (R1, H25).
 pub const MAX_LINE_CHARS: usize = 2_000;
-/// The most bytes of one line kept: enough for `MAX_LINE_CHARS` characters
-/// of up to 4 bytes, plus one more character to know the line was longer.
+/// `MAX_LINE_CHARS` characters of up to 4 bytes, plus one more to know the line was longer.
 const MAX_LINE_BYTES: usize = MAX_LINE_CHARS * 4 + 4;
 
 /// The text `read_file` gives for an online-only placeholder (G8).

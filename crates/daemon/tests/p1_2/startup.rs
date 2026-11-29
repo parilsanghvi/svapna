@@ -1,6 +1,4 @@
-//! Daemon start-up for P1.2: the resolved home is logged, stale temp files
-//! and expired task records are cleaned (T-P1.2-105, 120, 121; S21, S38,
-//! S41, S42, S43).
+//! Daemon start-up for P1.2 (T-P1.2-105, 120, 121; S21, S38, S41, S42, S43).
 
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -9,8 +7,7 @@ use serde_json::Value;
 
 use super::support::{TempDir, TestDaemon, field, log_lines, started_pids, wait_for};
 
-/// Waits until the daemon has logged its start line (written after the
-/// start-up clean-up), up to 5 s.
+/// Waits up to 5 s for the start line, written after the start-up clean-up.
 fn wait_started(home: &Path) {
     assert!(
         wait_for(Duration::from_secs(5), || !started_pids(home).is_empty()),
@@ -52,13 +49,7 @@ fn rfc3339(t: SystemTime) -> String {
     )
 }
 
-/// T-P1.2-121 (absolute part): an absolute `SVAPNA_HOME` starts, and the
-/// start line names the resolved home (S42).
-///
-/// The relative-home refusal is not run here: S43 logs it in the **default**
-/// home, which the daemon finds through the Known Folder API, so running it
-/// would write into the real `%USERPROFILE%\.svapna` (RQ13 in
-/// docs/specs/p1.2-storage-tests.md).
+/// T-P1.2-121 (absolute part, S42); the relative refusal would log into the real `%USERPROFILE%\.svapna` (RQ13).
 #[tokio::test]
 async fn t121_absolute_home_logged() {
     let home = TempDir::new("t121");
@@ -80,9 +71,7 @@ async fn t121_absolute_home_logged() {
     );
 }
 
-/// T-P1.2-105 and T-P1.2-120 at daemon start: old temp files anywhere under
-/// the home and task records deleted over 30 days ago are removed; recent
-/// ones stay (S21, S38, S41, S43).
+/// T-P1.2-105 and 120 at start: old temp files and task records deleted over 30 days ago are removed (S21, S38, S41, S43).
 #[tokio::test]
 async fn t105_t120_startup_cleanup() {
     let home = TempDir::new("t105d");

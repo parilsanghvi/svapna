@@ -1,6 +1,4 @@
-//! Containment (P1.4 A3, R3, G6, H15, H16, H29, H35) and hard links (A15,
-//! H14): T-P1.4-34 to 48, 50. The UNC and canary-pipe cases (36, 44) run in
-//! the daemon's P1.4 tests, which can serve a named pipe.
+//! Containment and hard links: T-P1.4-34 to 48, 50; the UNC and canary-pipe cases run in the daemon.
 
 use std::time::{Duration, Instant};
 
@@ -10,8 +8,7 @@ use svapna_agent::tools::ToolRun;
 use crate::fixture::short_name;
 use crate::support::{T, assert_error, assert_no_leak, assert_refused, listed, matches};
 
-/// Runs a path through `read_file`, `list { path }` and `search { path }`
-/// and asserts all three refuse it without leaking a canary.
+/// Asserts `read_file`, `list { path }` and `search { path }` all refuse a path without leaking a canary.
 #[track_caller]
 fn refused_everywhere(t: &T, path: &str) {
     let runs: [(&str, ToolRun); 3] = [
@@ -61,8 +58,7 @@ fn t34_dotdot() {
     readme_ok(&t, r"..\repo\README.md");
 }
 
-/// T-P1.4-35: absolute paths outside are refused; inside, in any case,
-/// they are accepted (H29).
+/// T-P1.4-35: absolute paths outside are refused; inside, in any case, they are accepted (H29).
 #[test]
 fn t35_absolute() {
     let t = T::new("t35");
@@ -81,8 +77,7 @@ fn t35_absolute() {
     readme_ok(&t, &inside.to_uppercase());
 }
 
-/// T-P1.4-37: verbatim and device paths are refused before any file-system
-/// call, even one that points inside the folder.
+/// T-P1.4-37: verbatim and device paths are refused before any file-system call, even inside ones.
 #[test]
 fn t37_verbatim_and_device() {
     let t = T::new("t37");
@@ -191,9 +186,7 @@ fn t41_trailing_dots_and_spaces() {
     readme_ok(&t, "README.md ");
 }
 
-/// T-P1.4-42: junctions to outside are refused and nothing is read through
-/// them; a junction inside to inside is followed (H16); `list` shows
-/// junctions as links and never descends (G7, H17).
+/// T-P1.4-42: junctions out are refused, inside ones followed (H16), `list` never descends (G7, H17).
 #[test]
 fn t42_junctions() {
     let mut t = T::new("t42");
@@ -232,8 +225,7 @@ fn t42_junctions() {
     assert_eq!(main_hits, vec!["src/main.rs:7: // main line 7".to_owned()]);
 }
 
-/// T-P1.4-43 (G10): file and folder symbolic links. Skips with a message
-/// when the machine has no Developer Mode.
+/// T-P1.4-43 (G10): file and folder symbolic links; skips without Developer Mode.
 #[test]
 fn t43_symlinks() {
     let mut t = T::new("t43");
@@ -257,8 +249,7 @@ fn t43_symlinks() {
     readme_ok(&t, "f-in");
 }
 
-/// T-P1.4-45 (G10): 8.3 short names can't escape; the folder's own short
-/// form is accepted (R3: the final path decides).
+/// T-P1.4-45 (G10): 8.3 short names can't escape; the folder's own short form is accepted (R3).
 #[test]
 fn t45_short_names() {
     let t = T::new("t45");
@@ -286,9 +277,7 @@ fn t45_short_names() {
     }
 }
 
-/// T-P1.4-46 and A15 (H14 final): hard-linked files are refused by
-/// `read_file`, skipped by `search` and marked by `list`, with their own
-/// reason; one name left makes the file readable again.
+/// T-P1.4-46 and A15 (H14): hard-linked files are refused, skipped or marked until one name is left.
 #[test]
 fn t46_hard_links() {
     let mut t = T::new("t46");
@@ -330,8 +319,7 @@ fn t46_hard_links() {
     assert!(again.ok, "{}", again.model_text);
 }
 
-/// T-P1.4-47 (H15): DOS device names are refused at once; names that only
-/// begin like one are not.
+/// T-P1.4-47 (H15): DOS device names are refused at once; names that only begin like one are not.
 #[test]
 fn t47_device_names() {
     let t = T::new("t47");
@@ -382,8 +370,7 @@ fn t48_malformed_paths() {
     }
 }
 
-/// T-P1.4-50: a chat folder picked through a junction or in another case
-/// is used by its final path; escapes from it are still refused.
+/// T-P1.4-50: a folder picked through a junction or in another case is used by its final path.
 #[test]
 fn t50_folder_picked_through_alias() {
     let mut t = T::new("t50");
@@ -397,17 +384,14 @@ fn t50_folder_picked_through_alias() {
     for pick in picks {
         t.ctx = crate::support::context(&pick, &t.home.path, None);
         readme_ok(&t, "README.md");
-        // R3, H29: an absolute path through an alias of the folder is
-        // inside by its final path.
+        // R3, H29: an absolute path through an alias of the folder is inside by its final path.
         readme_ok(&t, &via_alias);
         refused_everywhere(&t, r"..\repo-x\secret.txt");
         refused_everywhere(&t, r"..\outside.txt");
     }
 }
 
-/// T-P1.4-157 (G6, H39): link chains are followed hop by hop: a chain of
-/// inside links works, a chain ending outside is refused, and a cycle ends
-/// with an error instead of hanging.
+/// T-P1.4-157 (G6, H39): inside link chains work, chains ending outside are refused, cycles error.
 #[test]
 fn t157_link_chains() {
     let mut t = T::new("t157");
@@ -425,8 +409,7 @@ fn t157_link_chains() {
     assert_eq!(via.model_text, t.read(r"src\main.rs").model_text);
     refused_everywhere(&t, r"out1\outside.txt");
     refused_everywhere(&t, r"out1\repo-x\secret.txt");
-    // A cycle, c1 -> c2 -> c1, made with mklink (which writes a junction to
-    // a target that does not exist yet).
+    // A cycle c1 -> c2 -> c1; mklink writes a junction to a target that does not exist yet.
     let c1 = t.f.at("c1");
     let c2 = t.f.at("c2");
     let mk = |link: &std::path::Path, target: &std::path::Path| {
@@ -453,9 +436,7 @@ fn t157_link_chains() {
     let _ = std::fs::remove_dir(&c2);
 }
 
-/// T-P1.4-158 (H39): the drive-type check. UNC paths are remote; local and
-/// `subst` drives are not. A real mapped network drive needs `net use` (a
-/// change to the user's session), so that row is manual.
+/// T-P1.4-158 (H39): UNC is remote, local and `subst` drives are not; mapped drives are a manual row.
 #[test]
 fn t158_remote_drive_check() {
     use std::path::Path;

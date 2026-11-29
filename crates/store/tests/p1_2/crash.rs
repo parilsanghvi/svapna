@@ -1,9 +1,4 @@
-//! Crashes: a helper process killed at random points while it appends,
-//! rewrites whole files or records calls (T-P1.2-07 (b), 10, 24 (b), 40, 41,
-//! 43, 94, 101, 105; A6, A13, R2, R3, R5, R8, S4, S21, S38).
-//!
-//! The helper is this test binary re-run with a role ([`run_role`]); the
-//! parent kills it with `TerminateProcess` and then checks the files.
+//! Crashes: this test binary re-run as a helper role and killed at random (T-P1.2-07 (b), 10, 24 (b), 40, 41, 43, 94, 101, 105).
 
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::Path;
@@ -19,8 +14,7 @@ use super::support::{
     Home, Rng, TempDir, helper, json_file, obj, read, read_str, sweep_iterations, write,
 };
 
-/// Runs a helper role inside the child process. The loop roles never
-/// return; the parent kills the process.
+/// The loop roles never return; the parent kills the process.
 pub fn run_role(role: &str, root: &Path, arg: &str) {
     let store = svapna_store::Store::open(root);
     let out = std::io::stdout();
@@ -85,8 +79,7 @@ pub fn run_role(role: &str, root: &Path, arg: &str) {
     }
 }
 
-/// A helper process, killed when dropped so a failing test never leaves a
-/// looping helper behind.
+/// Killed when dropped, so a failing test never leaves a looping helper behind.
 struct Helper(Child);
 
 impl Drop for Helper {
@@ -108,8 +101,7 @@ fn spawn_cmd(mut cmd: std::process::Command) -> (Helper, Out) {
     (Helper(child), stdout)
 }
 
-/// Reads stdout until a line holds `prefix` (libtest may print it after its
-/// own "test ... " text on the same line) and returns it from `prefix` on.
+/// Returns the first stdout line holding `prefix`, from `prefix` on (libtest may print first on the same line).
 fn wait_line(r: &mut Out, prefix: &str) -> String {
     let mut line = String::new();
     loop {
@@ -148,10 +140,7 @@ fn stored_seqs(root: &Path, id: &ChatId) -> Vec<u64> {
         .collect()
 }
 
-/// T-P1.2-94 and T-P1.2-10: killed at random while appending (with a torn
-/// tail planted before every other run), the file never holds two
-/// half-lines, seqs stay 1..n, the next append gets n+1, and torn bytes are
-/// kept (A13, R2, R3, R3-1, R8, S4).
+/// T-P1.2-94 and T-P1.2-10: random kills while appending never leave two half-lines and seqs stay contiguous (A13, R2, R3, R3-1, R8, S4).
 #[test]
 fn t94_t10_kill_sweep_appends() {
     let mut home = Home::new("t94");
@@ -204,9 +193,7 @@ fn t94_t10_kill_sweep_appends() {
     }
 }
 
-/// T-P1.2-101: an append is with the operating system when it returns: a
-/// helper killed right after acknowledging a record always left it complete
-/// (R2).
+/// T-P1.2-101: a helper killed right after acknowledging a record always left it complete (R2).
 #[test]
 fn t101_acknowledged_append_survives_kill() {
     let mut home = Home::new("t101");
@@ -233,9 +220,7 @@ fn t101_acknowledged_append_survives_kill() {
     }
 }
 
-/// T-P1.2-41: killed at random while rewriting `meta.json` (about 1 MiB) and
-/// the usage totals, every target is always a complete old or new version
-/// (A6, R5).
+/// T-P1.2-41: random kills while rewriting `meta.json` and the totals always leave a complete old or new version (A6, R5).
 #[test]
 fn t41_kill_sweep_whole_files() {
     let mut home = Home::new("t41");
@@ -268,8 +253,7 @@ fn t41_kill_sweep_whole_files() {
     }
 }
 
-/// T-P1.2-24 (b): totals survive a process restart, also when the second
-/// process is killed right after its last call returned (A4, U2).
+/// T-P1.2-24 (b): totals survive a restart, also when the second process is killed right after its last call (A4, U2).
 #[test]
 fn t24b_totals_across_processes() {
     let home = Home::new("t24b");
@@ -291,8 +275,7 @@ fn t24b_totals_across_processes() {
     assert_eq!(store.meter_rows().expect("rows").len(), 8);
 }
 
-/// T-P1.2-07 (b): a meter file a killed helper may have left torn is
-/// repaired, and the totals agree with the meter (R3 for the meter, U3).
+/// T-P1.2-07 (b): a meter file a killed helper left torn is repaired, and the totals agree with it (R3, U3).
 #[test]
 fn t07b_killed_meter_writer() {
     let home = Home::new("t07b");
@@ -322,8 +305,7 @@ fn t07b_killed_meter_writer() {
         .expect("record after kills");
 }
 
-/// T-P1.2-40: a write interrupted before its rename leaves the old file; the
-/// stale temp file is ignored by loads (A6, R5, S21).
+/// T-P1.2-40: a write interrupted before its rename leaves the old file; loads ignore the stale temp file (A6, R5, S21).
 #[test]
 fn t40_interrupted_write_leaves_old_file() {
     let mut home = Home::new("t40");
@@ -350,8 +332,7 @@ fn set_age(p: &Path, age: Duration) {
     f.set_modified(SystemTime::now() - age).expect("set mtime");
 }
 
-/// T-P1.2-105: start-up deletes `<file>.tmp.<pid>.<random>` files older than
-/// a day anywhere under svapna home, and nothing else (S21, S38).
+/// T-P1.2-105: start-up deletes day-old `<file>.tmp.<pid>.<random>` files anywhere under svapna home, and nothing else (S21, S38).
 #[test]
 fn t105_stale_temp_cleanup() {
     let home = TempDir::new("t105");
@@ -403,8 +384,7 @@ fn t105_stale_temp_cleanup() {
     assert_eq!(line, format!("CLEANED {}", old.len()));
 }
 
-/// T-P1.2-43: whole-file writes need no `%TEMP%`, and the temp file is
-/// `<file>.tmp.<pid>.<random>` in the target's folder (R5, S21).
+/// T-P1.2-43: whole-file writes need no `%TEMP%`; the temp file sits in the target's folder (R5, S21).
 #[test]
 fn t43_temp_file_in_same_folder() {
     let mut home = Home::new("t43");

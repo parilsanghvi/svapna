@@ -1,8 +1,4 @@
-//! Reading a secret from the console with no echo (P1.3 K5).
-//!
-//! The text is read from the console itself (`CONIN$`), never from standard
-//! input, so redirected stdin is never read; the prompt goes to `CONOUT$`.
-//! A process with no console fails.
+//! Reading a secret with no echo from `CONIN$`, never stdin, prompting on `CONOUT$` (P1.3 K5).
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -25,8 +21,7 @@ const MAX_UNITS: usize = 4096;
 /// Opens one of the console devices (`CONIN$` or `CONOUT$`).
 fn open_console(name: &str) -> io::Result<OwnedHandle> {
     let path = wide(std::ffi::OsStr::new(name));
-    // SAFETY: `path` is a NUL-terminated UTF-16 string that outlives the
-    // call; null security attributes and template are allowed.
+    // SAFETY: `path` is a NUL-terminated UTF-16 string that outlives the call; null security attributes and template are allowed.
     let handle = unsafe {
         CreateFileW(
             path.as_ptr(),
@@ -56,8 +51,7 @@ fn write_console(out: &OwnedHandle, text: &str) -> io::Result<()> {
         let rest = &units[offset..];
         let len = u32::try_from(rest.len()).unwrap_or(u32::MAX);
         let mut written = 0u32;
-        // SAFETY: `rest` holds at least `len` initialised units; `written`
-        // is a valid out pointer; the reserved argument must be null.
+        // SAFETY: `rest` holds at least `len` initialised units; `written` is a valid out pointer; the reserved argument must be null.
         let ok =
             unsafe { WriteConsoleW(raw(out), rest.as_ptr(), len, &raw mut written, ptr::null()) };
         if ok == 0 || written == 0 {
@@ -81,21 +75,14 @@ impl Drop for ModeGuard<'_> {
     }
 }
 
-/// Shows `prompt` on the console, then reads one line from the console with
-/// echo off and returns it without its line ending. The console mode is
-/// restored afterwards, also on failure.
-///
+/// Prompts, then reads one console line with echo off, without its line ending; the mode is restored even on failure.
 /// # Errors
-///
-/// Fails if the process has no console, or the console cannot be read or
-/// written, or the line is longer than 4096 UTF-16 units, or the text is not
-/// valid UTF-16.
+/// Fails with no console, a console I/O error, a line over 4096 UTF-16 units, or invalid UTF-16.
 pub fn read_secret(prompt: &str) -> io::Result<String> {
     let input = open_console("CONIN$")?;
     let output = open_console("CONOUT$")?;
     let mut mode = 0u32;
-    // SAFETY: `input` is a valid console input handle; `mode` is a valid
-    // out pointer.
+    // SAFETY: `input` is a valid console input handle; `mode` is a valid out pointer.
     if unsafe { GetConsoleMode(raw(&input), &raw mut mode) } == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -114,8 +101,7 @@ pub fn read_secret(prompt: &str) -> io::Result<String> {
     loop {
         let mut read = 0u32;
         let len = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
-        // SAFETY: `buffer` has room for `len` units; `read` is a valid out
-        // pointer; no read control is passed.
+        // SAFETY: `buffer` has room for `len` units; `read` is a valid out pointer; no read control is passed.
         let ok = unsafe {
             ReadConsoleW(
                 raw(&input),

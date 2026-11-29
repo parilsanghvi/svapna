@@ -1,14 +1,4 @@
-//! Turning Gemini's streamed chunks into normalised events (I4, I5, I7, G5,
-//! E6, V7, V8, V10, V11, V20, V21).
-//!
-//! Part numbering: every part of the model message gets the next index,
-//! whether it is a text part, an empty signed part or a tool call. Text
-//! merges into the open text part until a chunk's part carries a provider-
-//! only field (a `thoughtSignature` or anything else but `text`) or a tool
-//! call arrives; either ends the part. A part flagged `thought` is never
-//! emitted as text: with a signature it becomes an empty part at its
-//! position (its `provider` value keeps `thought` and the signature), and
-//! without one it is dropped.
+//! Gemini's streamed chunks into normalised events (I4, I5, I7, G5, E6, V7, V8, V10, V11, V20, V21).
 
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -35,8 +25,7 @@ pub enum ChunkResult {
     End(Ending),
 }
 
-/// The missing-thought-signature finish reason (E6, V21). Its exact literal
-/// is confirmed at build time (TODO in `docs/versions.md`).
+/// The missing-thought-signature finish reason (E6, V21); literal unconfirmed (`docs/versions.md`).
 pub const MISSING_THOUGHT_SIGNATURE: &str = "MISSING_THOUGHT_SIGNATURE";
 
 /// The message for a missing thought signature (V21).
@@ -57,10 +46,7 @@ pub enum FinishClass {
     Transient,
 }
 
-/// Every documented finish reason and its class (E6). The list is checked
-/// at build time (TODO in `docs/versions.md`). `IMAGE_*` reasons not listed
-/// are blocked too; any other unknown reason is `finished` with its raw
-/// name.
+/// Documented finish reasons and classes (E6); other `IMAGE_*` are blocked, others `finished`.
 pub const FINISH_REASONS: &[(&str, FinishClass)] = &[
     ("FINISH_REASON_UNSPECIFIED", FinishClass::Finished),
     ("STOP", FinishClass::Finished),
@@ -156,15 +142,13 @@ impl UsageFields {
         self.cached = read("cachedContentTokenCount").or(self.cached);
     }
 
-    /// `cachedInputTokens` (P1.5 C1): `cachedContentTokenCount`, 0 when
-    /// `usageMetadata` arrived without it, null when none arrived.
+    /// `cachedInputTokens` (P1.5 C1): 0 when `usageMetadata` lacks it, null when none arrived.
     #[must_use]
     pub fn cached_input_tokens(&self) -> Option<u64> {
         self.arrived.then(|| self.cached.unwrap_or(0))
     }
 
-    /// `(inputTokens, outputTokens, totalTokens)` (I7): null when no
-    /// `usageMetadata` arrived; absent fields count as 0 otherwise.
+    /// `(inputTokens, outputTokens, totalTokens)` (I7): null with no `usageMetadata`, absent fields 0.
     #[must_use]
     pub fn tokens(&self) -> (Option<u64>, Option<u64>, Option<u64>) {
         if !self.arrived {
@@ -229,8 +213,7 @@ impl Assembler {
         self.model_version.as_deref()
     }
 
-    /// The ending decided by Gemini's final chunk (a `finishReason` or a
-    /// prompt block), once it has arrived (V7).
+    /// The ending decided by Gemini's final chunk, once it has arrived (V7).
     #[must_use]
     pub fn ending(&self) -> Option<&Ending> {
         self.ending.as_ref()
@@ -294,8 +277,7 @@ impl Assembler {
         ChunkResult::Continue
     }
 
-    /// Closes the open part: a text part gets its `partEnd`; a thought with
-    /// no signature is dropped (V10).
+    /// Closes the open part; a thought with no signature is dropped (V10).
     pub fn close(&mut self, out: &mut Vec<Event>) {
         if let Open::Text(index) = std::mem::replace(&mut self.open, Open::None) {
             out.push(Event::PartEnd {
@@ -345,9 +327,7 @@ impl Assembler {
             }
             return None;
         }
-        // A provider-only field ends the part (I5). A signature on an empty
-        // text part is its own part, never merged into the text before it
-        // (V10).
+        // A provider-only field ends the part (I5); a signature on empty text is its own part (V10).
         let index = if text.is_empty() {
             self.close(out);
             self.take_index()

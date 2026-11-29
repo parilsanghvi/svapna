@@ -1,12 +1,4 @@
-//! The svapna daemon binary (P1.1). It runs in the background with no
-//! console or window (L4, K23), serves clients on its named pipe (S1 to S4),
-//! and runs until `daemon.shutdown` (L2, L3). The daemon itself lives in the
-//! library (`svapna_daemon_lib`); this file prepares svapna home, opens the
-//! diagnostics log and starts it with the production services.
-//!
-//! `SVAPNA_HOME` must be an absolute path; otherwise the daemon logs the
-//! refusal in the default home's diagnostics log and exits non-zero (P1.2
-//! S42).
+//! The svapna daemon binary (P1.1): windowless (L4, K23); a relative `SVAPNA_HOME` is refused (P1.2 S42).
 #![windows_subsystem = "windows"]
 
 use std::process::ExitCode;
@@ -55,8 +47,7 @@ fn main() -> ExitCode {
     runtime.block_on(run(&home, services))
 }
 
-/// S42: a relative `SVAPNA_HOME` is refused, with a line in the default
-/// home's diagnostics log.
+/// S42: a relative `SVAPNA_HOME` is refused, with a line in the default home's diagnostics log.
 fn log_invalid_home() {
     let Ok(default) = default_home() else {
         return;

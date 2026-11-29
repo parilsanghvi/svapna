@@ -1,16 +1,4 @@
-//! The fake transport (F1): replays scripted exchanges, usually built from
-//! recorded fixtures, byte for byte and in the recorded chunks, and records
-//! every request it receives. All Gemini parsing runs on it exactly as on
-//! live traffic. It never touches the network.
-//!
-//! Each `send` takes the next scripted exchange, in order. When the script
-//! is empty, `send` fails as a refused connection. Requests are recorded
-//! either way, so a test can count attempts and read the key that was sent.
-//!
-//! A test can also script stalls (a response or a chunk that never comes,
-//! for the timeouts of G7) and mid-body failures, and can check with
-//! [`FakeTransport::in_flight`] that a dropped stream let go of the
-//! transport (A11).
+//! The fake transport (F1): replays scripted exchanges byte for byte and records every request.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -103,8 +91,7 @@ struct State {
     in_flight: usize,
 }
 
-/// The fake transport. Cheap to clone; clones share the script and the
-/// record.
+/// The fake transport; clones share the script and the record.
 #[derive(Debug, Clone, Default)]
 pub struct FakeTransport {
     state: Arc<Mutex<State>>,
@@ -149,8 +136,7 @@ impl FakeTransport {
         self.lock().script.len()
     }
 
-    /// How many requests are still held: a pending response or a body that
-    /// has not been dropped. Zero once a dropped stream has let go.
+    /// Requests still held (a pending response or undropped body); zero once a dropped stream let go (A11).
     #[must_use]
     pub fn in_flight(&self) -> usize {
         self.lock().in_flight

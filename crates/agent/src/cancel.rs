@@ -1,6 +1,4 @@
-//! The Stop signal of one run (P1.5 S1, S2): set once by `chat.cancel`
-//! (or Quit), seen by the loop at once and by the tools at least once per
-//! file entry and per 64 KB read.
+//! A run's Stop signal (P1.5 S1, S2); the tools check it at least once per entry and per 64 KB read.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

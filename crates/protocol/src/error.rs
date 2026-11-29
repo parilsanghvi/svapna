@@ -1,7 +1,6 @@
 //! JSON-RPC error codes (W4).
 
-/// Every error code the daemon sends (W4): the standard JSON-RPC set plus
-/// svapna's range (P1.1 W4, P1.2 S37).
+/// Every error code the daemon sends: JSON-RPC's set plus svapna's range (P1.1 W4, P1.2 S37).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorCode {
     /// -32700: the line is not valid JSON, not UTF-8, or too long.
@@ -24,9 +23,7 @@ pub enum ErrorCode {
     CallerRefused,
     /// -32005: `daemon.shutdown` with `replace` was refused.
     ReplaceRefused,
-    /// -32010: a store file is damaged, newer than this build, or locked;
-    /// `data.reason` says which and `data.file` names it, relative to svapna
-    /// home (P1.2 S6, S37, S43).
+    /// -32010: a store file is damaged, too new or locked; see `data.reason`, `data.file` (P1.2 S37).
     StoreDamaged,
 }
 

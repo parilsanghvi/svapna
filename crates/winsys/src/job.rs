@@ -1,5 +1,4 @@
-//! Child processes held in a kill-on-close Job Object, so a timed-out child
-//! is killed with its whole process tree (P1.2 S33).
+//! Child processes in a kill-on-close Job Object, so a timed-out child dies with its whole tree (P1.2 S33).
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -20,20 +19,16 @@ use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME,
 };
 
-/// An anonymous Job Object that kills every process in it when it is
-/// terminated or when its last handle closes (on drop).
+/// An anonymous Job Object that kills every process in it when terminated or when its last handle closes.
 #[derive(Debug)]
 pub struct KillOnCloseJob(OwnedHandle);
 
 impl KillOnCloseJob {
     /// Creates the job.
-    ///
     /// # Errors
-    ///
     /// Fails if the job cannot be created or configured.
     pub fn new() -> io::Result<Self> {
-        // SAFETY: null attributes and a null name create an anonymous job
-        // with default security; a null return is checked below.
+        // SAFETY: null attributes and name create an anonymous job with default security; a null return is checked below.
         let raw = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
         if raw.is_null() {
             return Err(io::Error::last_os_error());
@@ -45,8 +40,7 @@ impl KillOnCloseJob {
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         let size =
             u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()).unwrap_or(u32::MAX);
-        // SAFETY: the handle is valid, and `info` is the struct the class
-        // names, `size` bytes long, alive for the call.
+        // SAFETY: the handle is valid, and `info` is the struct the class names, `size` bytes long, alive for the call.
         let ok = unsafe {
             SetInformationJobObject(
                 job.0.as_raw_handle(),
@@ -62,9 +56,7 @@ impl KillOnCloseJob {
     }
 
     /// Kills every process in the job.
-    ///
     /// # Errors
-    ///
     /// Fails if the job cannot be terminated.
     pub fn terminate(&self) -> io::Result<()> {
         // SAFETY: the handle is a valid job handle for the call.
@@ -75,22 +67,14 @@ impl KillOnCloseJob {
     }
 }
 
-/// Spawns `command` with no window, inside a new [`KillOnCloseJob`], before
-/// it runs any code: the process starts suspended, is assigned to the job,
-/// then resumed, so every process it starts is in the job too. Callers set
-/// the program (an absolute path), arguments, environment, working folder
-/// and standard handles on `command` as usual; this sets the creation flags.
-///
+/// Spawns `command` windowless, suspended, assigned to a new [`KillOnCloseJob`] and then resumed, so every process it starts is in the job.
 /// # Errors
-///
-/// Fails if the process cannot be created, put in the job, or resumed; the
-/// process is killed in those cases.
+/// Fails if the process cannot be created, put in the job, or resumed; it is killed in those cases.
 pub fn spawn_in_job(command: &mut Command) -> io::Result<(Child, KillOnCloseJob)> {
     let job = KillOnCloseJob::new()?;
     command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
     let mut child = command.spawn()?;
-    // SAFETY: the child's process handle is valid while `child` lives, and
-    // the job handle is valid.
+    // SAFETY: the child's process handle is valid while `child` lives, and the job handle is valid.
     let assigned =
         unsafe { AssignProcessToJobObject(job.0.as_raw_handle(), child.as_raw_handle()) } != 0;
     let started = if assigned {
@@ -119,8 +103,7 @@ fn resume_threads(pid: u32) -> io::Result<()> {
     let mut entry: THREADENTRY32 = unsafe { std::mem::zeroed() };
     entry.dwSize = u32::try_from(size_of::<THREADENTRY32>()).unwrap_or(u32::MAX);
     let mut resumed = 0usize;
-    // SAFETY: the snapshot handle is valid and `entry` is a valid out
-    // pointer with its size set.
+    // SAFETY: the snapshot handle is valid and `entry` is a valid out pointer with its size set.
     let mut more = unsafe { Thread32First(snapshot.as_raw_handle(), &raw mut entry) } != 0;
     while more {
         if entry.th32OwnerProcessID == pid {

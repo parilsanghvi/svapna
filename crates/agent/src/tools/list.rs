@@ -1,5 +1,4 @@
-//! `list { path?, glob?, includeIgnored?, maxEntries? }` (P1.4 R1, R2, R4,
-//! H14, H17, H18, H23, H36).
+//! `list { path?, glob?, includeIgnored?, maxEntries? }` (P1.4 R1, R2, R4, H14, H17, H18, H23, H36).
 
 use std::fmt::Write as _;
 use std::ops::ControlFlow;
@@ -37,11 +36,8 @@ pub struct ListArgs {
     pub max_entries: Option<u32>,
 }
 
-/// A gitignore-style glob matcher for files, rooted at the chat folder,
-/// case-insensitive (R1).
-///
+/// A case-insensitive gitignore-style glob matcher for files, rooted at the chat folder (R1).
 /// # Errors
-///
 /// The glob's error text, for the model.
 pub fn glob_matcher(folder: &Path, glob: &str) -> Result<Gitignore, String> {
     let mut builder = GitignoreBuilder::new(folder);
@@ -54,8 +50,7 @@ pub fn glob_matcher(folder: &Path, glob: &str) -> Result<Gitignore, String> {
     builder.build().map_err(|e| format!("invalid glob: {e}"))
 }
 
-/// Whether a file at `path` matches the glob (a pattern matching one of its
-/// folders matches it too).
+/// Whether a file matches the glob, directly or through one of its folders.
 #[must_use]
 pub fn glob_matches(glob: &Gitignore, path: &Path) -> bool {
     glob.matched_path_or_any_parents(path, false).is_ignore()

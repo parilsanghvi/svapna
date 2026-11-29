@@ -2,9 +2,7 @@
 import type { FolderGitState } from "./FolderGitState";
 
 /**
- * Result of `project.resolve` (S1, S17, S28): exactly one of `projectId`
- * (the folder's project) or `askId` (a pending ask, see
- * [`ProjectAskParams`]), plus `state` when git was missing or refused.
+ * Result of `project.resolve` (S1, S17, S28): `projectId` or `askId`, plus `state` if git failed.
  */
 export type ProjectResolveResult = { 
 /**

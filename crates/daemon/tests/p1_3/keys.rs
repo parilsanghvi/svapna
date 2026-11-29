@@ -1,5 +1,4 @@
-//! `provider.setKey` and the stored key: P1.3-A9, A10 and K1 to K4, N5,
-//! V17, V18 (T-P1.3-02, 58, 59, 61, 63 to 65, 69, 131).
+//! `provider.setKey` and the stored key (T-P1.3-02, 58, 59, 61, 63 to 65, 69, 131).
 
 use serde_json::{Value, json};
 use svapna_daemon_lib::provider::{
@@ -27,8 +26,7 @@ async fn run(d: &D) -> Vec<Event> {
     d.daemon.provider().call(simple()).events.collect().await
 }
 
-/// T-P1.3-58, 59 and 02: setKey stores the trimmed key in the test-scoped
-/// entry; the next call sends it in the header only (A9, K1, K2, V18).
+/// T-P1.3-58, 59 and 02: setKey stores the trimmed key; the next call sends it in the header only (A9, K1, K2, V18).
 #[tokio::test]
 async fn t58_t59_set_key_then_call() {
     let d = D::start("t58", vec![fixture("synthetic-text-answer")]);
@@ -161,8 +159,7 @@ async fn t64_t65_set_key_validation() {
     assert!(d.fake.requests().is_empty(), "setKey made a network call");
 }
 
-/// T-P1.3-69 and 62: no key, then a removed key: `keyMissing` and no
-/// request; only the test entry is asked for (A10, K3, K4, N5).
+/// T-P1.3-69 and 62: no key, then a removed key: `keyMissing` and no request; only the test entry is read (A10, K3, K4, N5).
 #[tokio::test]
 async fn t69_t62_key_missing() {
     let d = D::start("t69", vec![fixture("synthetic-text-answer")]);

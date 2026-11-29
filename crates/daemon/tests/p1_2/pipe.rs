@@ -1,6 +1,4 @@
-//! `project.resolve`, `project.answer`, `project.ask`, `project.warning` and
-//! `daemon.configWarning` over the pipe (T-P1.2-47, 56, 59, 60, 65, 67, 79,
-//! 80, 82, 85, 86, 99, 118, 122; S1, S14, S17, S27, S37, S43).
+//! Project methods and config warnings over the pipe (T-P1.2-47, 56, 59, 60, 65, 67, 79, 80, 82, 85, 86, 99, 118, 122).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -13,8 +11,7 @@ use super::support::{
     wait_for,
 };
 
-/// The real git, for building fixtures (isolated from user and system
-/// config).
+/// The real git, for building fixtures, isolated from user and system config.
 fn git(dir: &Path, args: &[&str]) -> String {
     let exe = svapna_store::locate_git(&svapna_store::GitLocatorInputs::from_system())
         .expect("git is required");
@@ -114,9 +111,7 @@ async fn quit(raw: &mut Raw, d: &mut TestDaemon) {
     d.wait_exit(Duration::from_secs(5)).expect("exit");
 }
 
-/// T-P1.2-56: `daemon.configWarning { keys }` follows the hello response on
-/// every new connection, never before a handshake, and not at all for a
-/// clean config; it carries no values (C3, S1, S14, S43).
+/// T-P1.2-56: `daemon.configWarning { keys }` follows each hello, not for a clean config, never with values (C3, S1, S14, S43).
 #[tokio::test]
 async fn t56_config_warning_every_connection() {
     let home = TempDir::new("t56");
@@ -156,8 +151,7 @@ async fn t56_config_warning_every_connection() {
     );
 }
 
-/// T-P1.2-60 (b) over the pipe: an unreadable `config.toml` gives
-/// `unreadable: true` and no keys (S12, S43).
+/// T-P1.2-60 (b) over the pipe: an unreadable `config.toml` gives `unreadable: true` and no keys (S12, S43).
 #[tokio::test]
 async fn t60_unreadable_config_over_pipe() {
     let home = TempDir::new("t60");
@@ -197,8 +191,7 @@ async fn t59_config_after_restart() {
     );
 }
 
-/// T-P1.2-61, 65, 67, 82, 86 and 118 over the pipe: resolve results, the ask
-/// notification, answers and their errors (S1, S17, S37).
+/// T-P1.2-61, 65, 67, 82, 86 and 118 over the pipe: resolve results, the ask, answers and their errors (S1, S17, S37).
 #[tokio::test]
 async fn t65_ask_flow_over_pipe() {
     let home = TempDir::new("t65p");
@@ -301,8 +294,7 @@ async fn t65_ask_flow_over_pipe() {
     assert_eq!(r["result"]["projectId"], json!(x));
 }
 
-/// T-P1.2-85: a pending ask survives a dropped connection and can be
-/// answered from a new one, but not a daemon restart (S17).
+/// T-P1.2-85: a pending ask survives a dropped connection, but not a daemon restart (S17).
 #[tokio::test]
 async fn t85_pending_ask_across_connections() {
     let home = TempDir::new("t85p");
@@ -337,8 +329,7 @@ async fn t85_pending_ask_across_connections() {
     assert_ne!(new_ask, ask_id);
 }
 
-/// T-P1.2-118: project methods follow the P1.1 connection rules: refused
-/// before the handshake (-32001, closed) and on a -32003 connection (N1, H4).
+/// T-P1.2-118: project methods are refused before the handshake (-32001) and on a -32003 connection (N1, H4).
 #[tokio::test]
 async fn t118_project_methods_need_handshake() {
     let home = TempDir::new("t118");
@@ -369,9 +360,7 @@ async fn t118_project_methods_need_handshake() {
     assert_eq!(code(&r), Some(-32003), "{r}");
 }
 
-/// T-P1.2-122 and T-P1.2-104 over the pipe: a damaged, newer-format or
-/// locked project file answers -32010 with `data.reason` and `data.file`
-/// relative to svapna home; the connection stays usable (S37, S43).
+/// T-P1.2-122 and 104 over the pipe: a damaged, newer or locked project file answers -32010; the connection stays usable (S37, S43).
 #[tokio::test]
 async fn t122_store_damaged_reasons() {
     for (kind, want) in [
@@ -424,8 +413,7 @@ async fn t122_store_damaged_reasons() {
         if before.is_some() {
             assert_eq!(std::fs::read(&file).ok(), before, "{kind}: file changed");
         }
-        // P1.5 T4 removed `daemon.stopAllTasks`; `chat.list` proves the
-        // connection usable instead (test fix, P1.5 test agent).
+        // P1.5 T4 removed `daemon.stopAllTasks`; `chat.list` proves the connection usable instead.
         let (_, r) = call(&mut raw, 3, "chat.list", json!({})).await;
         assert!(
             r.get("result").is_some(),
@@ -434,8 +422,7 @@ async fn t122_store_damaged_reasons() {
     }
 }
 
-/// Copies `whoami.exe` as a fake `git.exe` into `dir`: if it were ever run
-/// as git, the resolve would come back refused with no roots.
+/// Copies `whoami.exe` as a fake `git.exe` into `dir`: if it ever ran as git, the resolve would come back refused.
 fn fake_git(dir: &Path) {
     std::fs::create_dir_all(dir).expect("dir");
     std::fs::copy(r"C:\Windows\System32\whoami.exe", dir.join("git.exe")).expect("copy whoami");
@@ -449,10 +436,7 @@ fn project_roots(home: &Path, id: &str) -> Vec<String> {
     serde_json::from_value(v["rootCommits"].clone()).expect("roots")
 }
 
-/// T-P1.2-79 and T-P1.2-80: a planted `git.exe` (in the picked folder, the
-/// daemon's working folder, and first on its PATH when the Git for Windows
-/// registry key exists) is never run, and inherited `GIT_*` variables never
-/// redirect git or run a hook (S27).
+/// T-P1.2-79 and 80: a planted `git.exe` is never run, and inherited `GIT_*` variables never redirect git or run a hook (S27).
 #[tokio::test]
 async fn t79_t80_git_binary_and_environment() {
     let inputs = svapna_store::GitLocatorInputs::from_system();
@@ -531,9 +515,7 @@ async fn t79_t80_git_binary_and_environment() {
     }
 }
 
-/// T-P1.2-99: no secret in anything under svapna home: a `provider.setKey`
-/// sentinel and the handshake token appear in no file but the token file
-/// (N3).
+/// T-P1.2-99: a `provider.setKey` sentinel and the token appear in no file under home but the token file (N3).
 #[tokio::test]
 async fn t99_no_secret_written() {
     let home = TempDir::new("t99");

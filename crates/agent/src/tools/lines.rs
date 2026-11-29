@@ -1,7 +1,4 @@
-//! Streaming a text file line by line (P1.4 R1, H25): `\n` ends a line, a
-//! final newline adds no line, a `\r` before the `\n` is dropped (CRLF is
-//! shown as LF), and a lone `\r` is not a line break. Only as many bytes of
-//! a line are held as the caller asks for.
+//! Streaming a text file line by line (P1.4 R1, H25): CRLF reads as LF, a lone `\r` is no line break.
 
 use std::io::{self, BufRead};
 use std::ops::ControlFlow;
@@ -16,15 +13,9 @@ pub struct Line<'a> {
     pub overflow: bool,
 }
 
-/// Reads every line of `reader`, checking `stop` before each chunk (an
-/// `Interrupted` error when it says stop, P1.5 S2). For each line `wants(number)` decides
-/// whether its bytes are kept (at most `keep` of them) and handed to
-/// `on_line`; other lines are only counted. `on_line` can stop the scan.
-/// Returns the number of lines read.
-///
+/// Reads every line, keeping at most `keep` bytes of each line `wants`; returns the line count.
 /// # Errors
-///
-/// Fails if reading fails.
+/// Fails if reading fails, or with `Interrupted` when `stop` says stop (P1.5 S2).
 pub fn scan_lines(
     reader: &mut dyn BufRead,
     keep: usize,
@@ -57,8 +48,7 @@ pub fn scan_lines(
             flow
         };
     loop {
-        // P1.5 S2: a Stop is seen at least once per chunk read (64 KB at
-        // most, the readers' buffer size).
+        // P1.5 S2: a Stop is seen at least once per chunk read (64 KB at most, the readers' buffer size).
         if stop() {
             return Err(io::Error::from(io::ErrorKind::Interrupted));
         }

@@ -1,6 +1,4 @@
-# On-demand end-to-end tests for P1.6 (layer 3: p1.6-app-tests.md "E2E harness"; P1.0 C16, C17, C20), run by the build agent before the PR, never in ci.ps1.
-# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/p1.6-e2e.ps1 -AppExe <test-seam svapna-app.exe> -StandIn <crash_stand_in test exe> -TauriDriver <tauri-driver.exe> -EdgeDriver <msedgedriver.exe> [-Only T-P1.6-01,...]
-# The app is the test-seam build (C26: recording opener, test_drop_connection); the daemon is the crash stand-in (P1.5 W18) copied as svapna-daemon.exe next to it, with an in-memory key store and a scripted transport, so nothing touches the network, the Credential Manager or the real svapna home.
+# On-demand P1.6 E2E tests (p1.6-app-tests.md; P1.0 C16, C17, C20): test-seam app with the crash stand-in daemon, so nothing touches the network, Credential Manager or real home.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$AppExe,

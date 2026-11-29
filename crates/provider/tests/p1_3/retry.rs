@@ -1,5 +1,4 @@
-//! Back-off and retries: P1.3-A4, A6 and E2, E4, G7, N3, V1 to V5, V9,
-//! V15 (T-P1.3-15 to 26, 37 to 45, 116, 118 to 121).
+//! Back-off and retries (T-P1.3-15 to 26, 37 to 45, 116, 118 to 121).
 
 use serde_json::{Value, json};
 use svapna_provider::{BodyStep, Event, FakeExchange, GeminiOptions, ProviderError, RetryReason};
@@ -42,8 +41,7 @@ fn rate_limited(after: Option<f64>) -> Event {
     })
 }
 
-/// T-P1.3-15: per-minute 429 with a server delay, to the attempt cap
-/// (A4, E2, V2).
+/// T-P1.3-15: per-minute 429 with a server delay, to the attempt cap (A4, E2, V2).
 #[tokio::test(start_paused = true)]
 async fn t15_per_minute_with_delay_to_cap() {
     let d = fixture_delay("synthetic-429-per-minute");
@@ -72,8 +70,7 @@ async fn t15_per_minute_with_delay_to_cap() {
     assert_eq!(h.fake.remaining(), 1);
 }
 
-/// T-P1.3-16: no server delay: full jitter within min(60, 2^n) (E2, V3,
-/// V25).
+/// T-P1.3-16: no server delay: full jitter within min(60, 2^n) (E2, V3, V25).
 #[tokio::test(start_paused = true)]
 async fn t16_full_jitter_bounds() {
     for fraction in [0.0, 1.0, 0.37] {
@@ -177,8 +174,7 @@ fn quota_body(violations: &[Value]) -> FakeExchange {
     )
 }
 
-/// T-P1.3-20 and 21: per-day wins over per-minute, in either order; the
-/// window may be named in the quota id or the metric (E2).
+/// T-P1.3-20 and 21: per-day wins over per-minute, the window named in the quota id or metric (E2).
 #[tokio::test(start_paused = true)]
 async fn t20_t21_classification() {
     let day_id = violation(
@@ -213,8 +209,7 @@ async fn t20_t21_classification() {
     }
 }
 
-/// T-P1.3-22: an unclassifiable 429 backs off, then quota exhausted (E2,
-/// V4).
+/// T-P1.3-22: an unclassifiable 429 backs off, then quota exhausted (E2, V4).
 #[tokio::test(start_paused = true)]
 async fn t22_unclassifiable() {
     let bodies: Vec<(&str, String)> = vec![
@@ -277,8 +272,7 @@ async fn t23_unclassifiable_with_delay() {
     assert_eq!(u.attempts, 1);
 }
 
-/// T-P1.3-24 and 25: a 429 then success; four 429s then success (A4, E2,
-/// I8).
+/// T-P1.3-24 and 25: a 429 then success; four 429s then success (A4, E2, I8).
 #[tokio::test(start_paused = true)]
 async fn t24_t25_then_success() {
     for n in [1_u32, 4] {
@@ -385,8 +379,7 @@ async fn t40_network_failures() {
     assert_eq!(u.attempts, 4);
 }
 
-/// T-P1.3-41: a stream cut after output, and a clean end with no
-/// finishReason (A6, E4, N3, V7).
+/// T-P1.3-41: a stream cut after output, and a clean end with no finishReason (A6, E4, N3, V7).
 #[tokio::test(start_paused = true)]
 async fn t41_stream_cut() {
     let cut = super::support::fixture("synthetic-stream-cut");
@@ -581,8 +574,7 @@ async fn t116_timeouts() {
     );
 }
 
-/// A transport whose one 200 body delivers each chunk after a delay (in
-/// paused-clock seconds), for the idle timeout.
+/// A transport whose one 200 body delivers each chunk after a paused-clock delay, for the idle timeout.
 struct GapTransport(std::sync::Mutex<Option<Vec<Delayed>>>);
 
 /// A chunk and the seconds before it arrives.
@@ -681,8 +673,7 @@ async fn t118_shared_counter() {
     }
 }
 
-/// T-P1.3-119: error bodies are read in full; a cut error body is retried
-/// (E4, V9).
+/// T-P1.3-119: error bodies are read in full; a cut error body is retried (E4, V9).
 #[tokio::test(start_paused = true)]
 async fn t119_error_bodies() {
     let body = error_body("synthetic-429-per-minute").to_string();

@@ -1,28 +1,4 @@
-//! Chats (P1.4 M1 to M5, T1, F4, H7, H31, H33; P1.5 M1 to M3, S1 to S5,
-//! P1 to P6, R1 to R5, T1 to T3): `chat.send`, `chat.cancel`,
-//! `chat.subscribe`, `chat.unsubscribe`, `chat.resume`, `chat.list` and
-//! `chat.get`; the subscriptions that carry chat events to clients; the
-//! agent loops; the start-up repair and the resumes. `chat.create` lives
-//! with project resolution in [`crate::conn`].
-//!
-//! - **Runs (L1, S1, R5, T1).** One loop per chat. A chat is claimed when a
-//!   run is accepted and released when its final event is stored, before
-//!   that event is sent. Each claim has its own number and Stop signal.
-//!   `runningTasks` counts running loops and queued resumes.
-//! - **Subscriptions (P1 to P5).** A subscription has a high-water mark: an
-//!   event is sent live only if its seq is above the last seq the
-//!   subscription was told about, and everything up to that mark is
-//!   replayed from the file. Events published while a replay runs wait in
-//!   the subscription's own bounded buffer. So every seq above `afterSeq`
-//!   arrives exactly once, in order (P2, N2), and no lock is held across
-//!   any file access.
-//! - **Repair (R2).** At start, every chat's records are streamed once and
-//!   a cut-off run is repaired, before the pipe accepts any connection
-//!   (W7); `chat.send` repairs a run cut off while the daemon ran (a
-//!   store failure, H38) before storing the user message.
-//! - **Reads (efficiency).** `chat.send` and resumes stream the chat's
-//!   records once, to rebuild the history; a replay streams the file with
-//!   backpressure and never holds the chat in memory (P5, N5).
+//! Chats: the chat methods, their subscriptions, the agent loops, start-up repair and resumes (P1.4 M1 to M5; P1.5 M1 to M3, S1 to S5, P1 to P6, R1 to R5, T1 to T3).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::ControlFlow;
@@ -61,9 +37,7 @@ const USER_STOPPED: &str = svapna_agent::copy::USER_STOPPED;
 enum Mode {
     /// Live events with a seq above `upto` go straight to the outbox.
     Live { upto: u64 },
-    /// A replay runs: events up to `upto` come from the file; later ones
-    /// wait here, in seq order. `upto` is unknown until the last seq is
-    /// read.
+    /// A replay runs: events up to `upto` come from the file, later ones wait here in seq order.
     Replay {
         upto: Option<u64>,
         buffer: VecDeque<(u64, String)>,
@@ -93,8 +67,7 @@ struct ChatRt {
     /// A queued resume, with its task (R3, R5).
     queued: Option<String>,
     subs: Vec<Sub>,
-    /// Held across each append to the chat's records and its publish, so
-    /// every writer's events reach subscribers in `seq` order (P2, W1).
+    /// Held across each append and its publish, so subscribers get events in `seq` order (P2, W1).
     write: Arc<Mutex<()>>,
     /// Messages queued mid-answer (P1.6 Q).
     queue: QueueState,
@@ -216,8 +189,7 @@ fn event_line(chat: &ChatId, seq: u64, event: &ChatEvent) -> String {
     notification_line(method::CHAT_EVENT, serde_json::to_value(params).ok())
 }
 
-/// Ends a subscription for a slow client (P5): the notice goes past the
-/// queue's bound.
+/// Ends a slow client's subscription (P5): the notice goes past the queue's bound.
 fn end_slow(chat: &ChatId, sub: &Sub) {
     let _ = sub
         .outbox
@@ -267,14 +239,12 @@ fn deliver(chat: &ChatId, sub: &mut Sub, seq: u64, line: &str) -> bool {
 
 /// How `chat.cancel` found the chat.
 enum Cancelled {
-    /// A loop runs: its Stop signal and its task, once known (the
-    /// `cancelRequested` record is stored before the signal is set, W1).
+    /// A loop runs; `cancelRequested` is stored before its Stop signal is set (W1).
     Running {
         claim: u64,
         cancel: Arc<CancelToken>,
     },
-    /// A queued resume was cancelled; the claim holds the chat while the
-    /// Stop's records are stored.
+    /// A cancelled queued resume; the claim holds the chat while the Stop's records are stored.
     Queued { claim: u64, task_id: String },
     /// Nothing to stop.
     NotRunning,
@@ -291,8 +261,7 @@ impl ChatHub {
         u32::try_from(self.lock().running_tasks()).unwrap_or(u32::MAX)
     }
 
-    /// `replace` (T2): accepted only with nothing running or queued, and
-    /// then, under the same lock as every run start, nothing more starts.
+    /// `replace` (T2): accepted only with nothing running or queued, and then nothing more starts.
     pub fn try_begin_replace(&self) -> bool {
         let mut state = self.lock();
         if state.running_tasks() == 0 {
@@ -534,9 +503,7 @@ impl ChatHub {
         }
     }
 
-    /// For a run that still holds its claim: its task, once known (W1).
-    /// `None` once the run's final record is stored (it releases the claim
-    /// under the chat's write lock).
+    /// A claimed run's task, once known; `None` once its final record is stored (W1).
     #[expect(
         clippy::option_option,
         reason = "outer: the claim still runs; inner: its task is known yet"
@@ -555,8 +522,7 @@ impl ChatHub {
         Arc::clone(&self.lock().chats.entry(chat.clone()).or_default().write)
     }
 
-    /// Claims a chat for a resume (R3). `from_queue` needs a queued resume
-    /// (start-up); otherwise none may be queued (`chat.resume`).
+    /// Claims a chat for a resume (R3); `from_queue` needs a queued resume, otherwise none may be queued.
     fn claim_resume(
         &self,
         chat: &ChatId,
@@ -623,9 +589,7 @@ impl ChatHub {
         Cancelled::NotRunning
     }
 
-    /// Quit (T3): nothing more starts; every running loop is stopped; every
-    /// queued resume is cancelled and returned (with a claim holding its
-    /// chat) for its Stop records.
+    /// Quit (T3): stops every running loop and returns every queued resume, with a claim, for its Stop records.
     #[expect(clippy::type_complexity, reason = "two plain lists, used once by Quit")]
     fn stop_everything(
         &self,
@@ -675,9 +639,7 @@ impl ChatHub {
         .await;
     }
 
-    /// Starts a subscription for a connection, replacing its old one for
-    /// the chat (P4). Returns its id; it waits in replay mode until
-    /// [`ChatHub::set_upto`].
+    /// Replaces the connection's subscription to the chat (P4); it replays until [`ChatHub::set_upto`].
     fn subscribe(&self, chat: &ChatId, conn: u64, outbox: &Arc<Outbox>) -> u64 {
         let mut state = self.lock();
         let id = state.next();
@@ -702,8 +664,7 @@ impl ChatHub {
         id
     }
 
-    /// Sets a replaying subscription's high-water mark: buffered events up
-    /// to it are dropped (the replay sends them).
+    /// Sets a replaying subscription's high-water mark, dropping buffered events up to it.
     fn set_upto(&self, chat: &ChatId, sub: u64, last: u64) {
         let mut state = self.lock();
         if let Some(s) = state
@@ -725,8 +686,7 @@ impl ChatHub {
         }
     }
 
-    /// Ends a replay: the buffered live events follow it, then the
-    /// subscription is live. False when the subscription is gone.
+    /// Ends a replay: buffered live events follow, then the subscription is live; false when it is gone.
     fn finish_replay(&self, chat: &ChatId, sub: u64) -> bool {
         let mut state = self.lock();
         let Some(rt) = state.chats.get_mut(chat) else {
@@ -798,8 +758,7 @@ impl ChatHub {
         }
     }
 
-    /// The sender of `chat.send` gets the chat's events from then on, unless
-    /// it is already subscribed (P4, P1.4 M4).
+    /// Subscribes the `chat.send` sender to the chat's events unless it already is (P4, P1.4 M4).
     fn ensure_live(&self, chat: &ChatId, conn: u64, outbox: &Arc<Outbox>) {
         let mut state = self.lock();
         let id = state.next();
@@ -837,9 +796,7 @@ impl ChatHub {
     }
 }
 
-/// One run's sink: events go to the chat's subscribers, and the chat is
-/// released as soon as the run's final event is stored, before that event
-/// is sent, so a client can send again at once.
+/// One run's sink: the chat is released once the final event is stored, before it is sent, so a client can send again at once.
 struct RunSink {
     hub: Arc<ChatHub>,
     store: Arc<Store>,
@@ -999,8 +956,7 @@ fn queue_changed_line(hub: &ChatHub, chat: &ChatId) -> Option<String> {
     ))
 }
 
-/// Appends events to a chat's records and sends each, under the chat's
-/// write lock (P2, W1). Blocking.
+/// Appends and sends events under the chat's write lock (P2, W1). Blocking.
 fn append_and_publish(
     store: &Store,
     hub: &ChatHub,
@@ -1016,8 +972,7 @@ fn append_and_publish(
     Ok(())
 }
 
-/// Releases a chat's claim when dropped (a run that ends without its final
-/// event, a panic included).
+/// Releases a chat's claim when dropped, a panic included.
 struct Release {
     hub: Arc<ChatHub>,
     chat: ChatId,
@@ -1033,8 +988,7 @@ impl Drop for Release {
 /// Why a chat method failed, for the connection to answer.
 #[derive(Debug)]
 pub enum ChatError {
-    /// -32602 with no reason: malformed params, or a `chatId` that is not a
-    /// lowercase UUID (H33, H40).
+    /// -32602 with no reason: malformed params, or a `chatId` that is not a lowercase UUID (H33, H40).
     InvalidParams,
     /// -32602 with a reason.
     Reason(InvalidParamsReason),
@@ -1095,8 +1049,7 @@ pub fn chat_info(meta: &ChatMeta) -> ChatInfo {
     }
 }
 
-/// `chat.list` (M3). A chat whose files cannot be read is left out, with a
-/// diagnostics warning.
+/// `chat.list` (M3); a chat whose files cannot be read is left out with a diagnostics warning.
 pub async fn list(shared: &Shared) -> Result<Value, ChatError> {
     let store = Arc::clone(&shared.store);
     let chats = blocking(move || -> Result<Vec<ChatInfo>, StoreError> {
@@ -1116,8 +1069,7 @@ pub async fn list(shared: &Shared) -> Result<Value, ChatError> {
     serde_json::to_value(ChatListResult { chats }).map_err(|_| ChatError::Internal)
 }
 
-/// `chat.get` (M3): the meta plus every stored event, stored-only fields
-/// removed (M6, G1, H13).
+/// `chat.get` (M3): the meta plus every stored event, stored-only fields removed (M6, G1, H13).
 pub async fn get(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
     let store = Arc::clone(&shared.store);
@@ -1599,9 +1551,7 @@ fn store_send(
     })
 }
 
-/// The records of a Stop for a chat with no loop running (a cancelled
-/// queued resume, S1, T3, W3): `error userStopped`, then a second
-/// `taskState stopped userStopped`.
+/// A Stop with no loop running (S1, T3, W3): `error userStopped`, then `taskState stopped userStopped`.
 fn queued_stop_events(task_id: &str) -> Vec<ChatEvent> {
     vec![
         ChatEvent::Error {
@@ -1616,8 +1566,7 @@ fn queued_stop_events(task_id: &str) -> Vec<ChatEvent> {
     ]
 }
 
-/// Stops a cancelled queued resume: its records sent, the chat `stopped`
-/// (W14), then its claim released.
+/// Stops a cancelled queued resume: its records sent, the chat `stopped` (W14), then its claim released.
 async fn stop_queued(shared: &Shared, chat: &ChatId, claim: u64, task_id: String) {
     let store = Arc::clone(&shared.store);
     let hub = Arc::clone(&shared.chats);
@@ -1641,9 +1590,7 @@ async fn stop_queued(shared: &Shared, chat: &ChatId, claim: u64, task_id: String
     }
 }
 
-/// Stops a running loop (S1, W1): the durable `cancelRequested` record
-/// first, then the Stop signal. False when the run had already stored its
-/// final record (the chat is no longer running).
+/// Stores `cancelRequested`, then signals Stop (S1, W1); false when the run already stored its final record.
 async fn stop_running(
     shared: &Shared,
     chat: &ChatId,
@@ -1654,9 +1601,7 @@ async fn stop_running(
     let hub = Arc::clone(&shared.chats);
     let target = chat.clone();
     let signal = Arc::clone(cancel);
-    // Decided under the chat's write lock, where the run stores its final
-    // record and releases its claim: a Stop is accepted only before that
-    // record, and then the run ends as the user's Stop (B2).
+    // Decided under the write lock where the run stores its final record, so a Stop is accepted only before it (B2).
     let accepted = blocking(move || -> Result<bool, StoreError> {
         let lock = hub.write_lock(&target);
         let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1700,8 +1645,7 @@ async fn known(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
     Ok(())
 }
 
-/// `chat.cancel` (S1, W1, W10): the Stop is made durable, then answered;
-/// the loop stops by itself (S2).
+/// `chat.cancel` (S1, W1, W10): the Stop is made durable, then answered; the loop stops by itself (S2).
 pub async fn cancel(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
     known(shared, &id).await?;
@@ -1717,17 +1661,12 @@ pub async fn cancel(shared: &Shared, params: Option<&Value>) -> Result<Value, Ch
     serde_json::to_value(ChatCancelResult {}).map_err(|_| ChatError::Internal)
 }
 
-/// Quit (T3, W1, W17): stops every running answer and every queued resume
-/// as `chat.cancel` does, all at once, and waits for the loops to store and
-/// send their final events, so the caller answers after them.
+/// Quit (T3, W1, W17): stops everything as `chat.cancel` does and waits for the loops' final events.
 pub async fn stop_all_for_quit(shared: &Shared) {
     let (running, queued) = shared.chats.stop_everything();
-    // P1.1 L3, W17: all of this takes at most QUIT_STOP_WAIT. A loop still
-    // not done by then is left to the next start's repair: its
-    // `cancelRequested` is stored, so W1 treats it as a user Stop.
+    // At most QUIT_STOP_WAIT (P1.1 L3, W17); a loop not done by then is repaired as a user Stop at the next start.
     let work = async {
-        // Each Stop's own records are one quick append; the loops then
-        // finish in parallel, each in its own task.
+        // One quick append per Stop; the loops then finish in parallel.
         for (chat, claim, cancel) in &running {
             let _ = stop_running(shared, chat, *claim, cancel).await;
         }
@@ -1735,8 +1674,7 @@ pub async fn stop_all_for_quit(shared: &Shared) {
             stop_queued(shared, &chat, claim, task).await;
         }
         shared.chats.wait_runs_done(QUIT_STOP_WAIT).await;
-        // A loop is released just before its final event is sent, under
-        // the chat's write lock: taking the lock once waits for that send.
+        // A loop is released under the write lock just before its final send, so taking the lock waits for that send.
         let hub = Arc::clone(&shared.chats);
         let store = Arc::clone(&shared.store);
         let chats: Vec<ChatId> = running.iter().map(|(chat, _, _)| chat.clone()).collect();
@@ -1759,8 +1697,7 @@ pub async fn stop_all_for_quit(shared: &Shared) {
     }
 }
 
-/// The longest Quit waits for the loops to store their Stop records (P1.1
-/// L3, W17).
+/// The longest Quit waits for the loops' Stop records (P1.1 L3, W17).
 pub const QUIT_STOP_WAIT: Duration = Duration::from_secs(2);
 
 /// A replay to start once the `chat.subscribe` answer is sent (P1).
@@ -1774,8 +1711,7 @@ pub struct Replay {
     queue_line: Option<String>,
 }
 
-/// `chat.subscribe` (P1 to P4): registers the subscription, reads the last
-/// seq, and answers it; the replay starts after the answer.
+/// `chat.subscribe` (P1 to P4): registers the subscription and answers the last seq; the replay starts after.
 pub async fn subscribe(
     shared: &Shared,
     conn: u64,
@@ -1826,9 +1762,7 @@ pub async fn subscribe(
 }
 
 impl Replay {
-    /// Streams the stored events `after < seq <= upto` into the outbox as
-    /// it drains, then turns the subscription live (P1, P5). Runs as its
-    /// own task, so it never blocks a loop or a Stop.
+    /// Streams stored events `after < seq <= upto` as the outbox drains, then goes live (P1, P5); runs as its own task.
     pub fn start(self, shared: &Shared) {
         let store = Arc::clone(&shared.store);
         let hub = Arc::clone(&shared.chats);
@@ -2059,8 +1993,7 @@ pub fn repair_all(store: &Store, hub: &ChatHub, config: &svapna_store::Config) -
     resumes
 }
 
-/// Starts the queued resumes once the pipe is listening, all at once (R3).
-/// A test may hold them behind a gate (W6).
+/// Starts the queued resumes once the pipe listens (R3); a test may gate them (W6).
 pub async fn start_resumes(shared: Arc<Shared>, resumes: Vec<ChatId>) {
     if let Some(gate) = &shared.services.resume_gate {
         gate.wait().await;

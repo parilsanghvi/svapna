@@ -1,5 +1,4 @@
-//! Streaming, records and turn order (P1.4 A1, M5 to M8, G1, G3, T2, H13,
-//! H30): T-P1.4-01 to 17.
+//! Streaming, records and turn order (P1.4 A1, M5 to M8, G1, G3, T2, H13, H30): T-P1.4-01 to 17.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,8 +19,7 @@ fn is_uuid_v7(s: &str) -> bool {
         && b[14] == b'7'
 }
 
-/// T-P1.4-01 and 07: a plain text answer, stored before it is sent, in the
-/// G3 order, with the answer first.
+/// T-P1.4-01, 07: a text answer is stored before it is sent, in G3 order.
 #[tokio::test]
 async fn t01_t07_plain_text() {
     let f = F0::new("t01");
@@ -74,8 +72,7 @@ async fn t01_t07_plain_text() {
     d.check_all(&chat, &ev);
 }
 
-/// T-P1.4-02: a three-turn tool loop: results after their message, then
-/// the next call, in G3's order; the history is sent back (L1, L2).
+/// T-P1.4-02: a three-turn tool loop in G3 order, with the history sent back (L1, L2).
 #[tokio::test]
 async fn t02_tool_loop() {
     let f = F0::new("t02");
@@ -130,8 +127,7 @@ async fn t02_tool_loop() {
     );
 }
 
-/// T-P1.4-03 and 126: two calls in one turn run in order; their results
-/// come together after the message, in one content, in call order.
+/// T-P1.4-03, 126: two calls in one turn run in order; their results come back together, in call order.
 #[tokio::test]
 async fn t03_two_calls_one_turn() {
     let f = F0::new("t03");
@@ -203,8 +199,7 @@ async fn t03_two_calls_one_turn() {
     );
 }
 
-/// T-P1.4-04 and 05: text and a call in one message; a signed final empty
-/// part closes with no delta and keeps its signature stored only.
+/// T-P1.4-04, 05: text and a call in one message; a signed final empty part sends no delta and its signature is stored only.
 #[tokio::test]
 async fn t04_t05_parts() {
     let f = F0::new("t04");
@@ -250,8 +245,7 @@ async fn t04_t05_parts() {
     assert!(model[1].get("functionCall").is_some());
 }
 
-/// T-P1.4-06: `chat.get` returns the events without stored-only fields;
-/// the file keeps them.
+/// T-P1.4-06: `chat.get` drops the stored-only fields the file keeps.
 #[tokio::test]
 async fn t06_chat_get() {
     let f = F0::new("t06");
@@ -305,8 +299,7 @@ async fn t06_chat_get() {
     assert_eq!(&tr["modelCopy"]["output"], &sent["output"]);
 }
 
-/// T-P1.4-08 and 09: `seq` runs on across tasks, per chat; message ids are
-/// distinct `UUIDv7`s.
+/// T-P1.4-08, 09: `seq` runs on across tasks, per chat; message ids are distinct `UUIDv7`s.
 #[tokio::test]
 async fn t08_t09_seq_and_ids() {
     let f = F0::new("t08");
@@ -353,9 +346,7 @@ async fn t08_t09_seq_and_ids() {
     d.check_all(&a, &all);
 }
 
-/// T-P1.4-10 and 11 (M8, P2, H30): deltas coalesce per 100 ms window on
-/// the injected clock, the window starting at the first pending delta; any
-/// other record flushes first; parts never merge.
+/// T-P1.4-10, 11 (M8, P2, H30): deltas coalesce per 100 ms window from the first pending one; other records flush first; parts never merge.
 #[tokio::test]
 async fn t10_t11_coalescing() {
     let f = F0::new("t10");

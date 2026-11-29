@@ -4,8 +4,7 @@ import type { JsonRpcVersion } from "./JsonRpcVersion";
 import type { RequestId } from "./RequestId";
 
 /**
- * An error response. `id` is null when the request's id could not be read
- * (W2, K12).
+ * An error response; `id` is null when the request's id could not be read (W2, K12).
  */
 export type ErrorResponse = { 
 /**

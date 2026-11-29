@@ -1,9 +1,4 @@
-//! Shared harness for the daemon's P1.4 tests (p1.4-agent-loop-tests.md,
-//! "Conventions"): the in-process `TestDaemon` with its own absolute temp
-//! `SVAPNA_HOME`, an in-memory key store, and a test-owned transport (TT)
-//! with timed steps, gates and routing; a manual clock; a pipe client that
-//! keeps notifications aside while it waits for an answer; and the shared
-//! end-of-case checks (EG, SP, N3, PV, CS).
+//! Shared harness for the P1.4 daemon tests (p1.4-agent-loop-tests.md, "Conventions": TT, EG, SP, N3, PV, CS).
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -121,9 +116,7 @@ struct TtState {
     requests: Vec<Req>,
 }
 
-/// The test-owned transport: scripted replies in order, or routed by the
-/// request body; records every request. An empty script refuses the
-/// connection, like the provider's fake.
+/// The test-owned transport (TT): replies in order or routed by request body; an empty script refuses the connection like the provider's fake.
 #[derive(Clone, Default)]
 pub struct Tt {
     state: Arc<Mutex<TtState>>,
@@ -245,8 +238,7 @@ pub fn usage_meta() -> Value {
     json!({ "promptTokenCount": 10, "candidatesTokenCount": 5, "totalTokenCount": 15 })
 }
 
-/// One stream chunk holding `parts`, with an optional finish reason (and
-/// then usage).
+/// One stream chunk holding `parts`, with an optional finish reason (and then usage).
 pub fn chunk(parts: &[Value], finish: Option<&str>) -> Value {
     let mut cand = json!({ "content": { "parts": parts, "role": "model" }, "index": 0 });
     let mut c = json!({ "modelVersion": MODEL_VERSION });
@@ -270,8 +262,7 @@ pub fn call_signed(name: &str, args: &Value, sig: &str, gid: &str) -> Value {
     json!({ "functionCall": { "name": name, "args": args, "id": gid }, "thoughtSignature": sig })
 }
 
-/// A whole turn: one chunk per part, then a final empty chunk carrying the
-/// finish reason and usage.
+/// A whole turn: one chunk per part, then a final empty chunk with the finish reason and usage.
 pub fn turn(parts: &[Value], finish: &str) -> Reply {
     let mut values: Vec<Value> = parts
         .iter()
@@ -382,8 +373,7 @@ pub struct Setup {
     pub clock: Option<Arc<dyn Clock>>,
     pub excludes: Option<PathBuf>,
     pub home: Option<PathBuf>,
-    /// P1.5 W6: holds queued resumes (test fix and extension, P1.5 test
-    /// agent).
+    /// P1.5 W6: holds queued resumes.
     pub resume_gate: Option<svapna_daemon_lib::ResumeGate>,
     /// P1.5 W15: called by the tools at each file entry and 64 KB read.
     pub tool_hook: Option<svapna_agent::run::ToolHook>,
@@ -441,8 +431,7 @@ impl D {
         self.daemon.home()
     }
 
-    /// Stops the daemon and starts a new one on the same home, keeping the
-    /// transport and the key store.
+    /// Restarts the daemon on the same home, keeping the transport and key store.
     pub async fn restart(self) -> Self {
         let Self {
             daemon,
@@ -508,10 +497,7 @@ impl D {
         c
     }
 
-    /// Waits (up to 5 s) for `meta.state` to be `idle`, or `stopped` after a
-    /// stopped run (P1.5 M1, M2 amend P1.4 T2: test fix, P1.5 test agent).
-    /// The loop sets it with its last event (see T-P1.4-156 for that
-    /// window).
+    /// Waits up to 5 s for `meta.state` `idle`, or `stopped` after a stopped run (P1.5 M1, M2; see T-P1.4-156).
     pub async fn wait_idle(&self, chat: &str) {
         let deadline = Instant::now() + Duration::from_secs(5);
         while !matches!(self.meta(chat)["state"].as_str(), Some("idle" | "stopped")) {
@@ -568,9 +554,7 @@ impl D {
             .to_owned()
     }
 
-    /// Sends one typed message and returns the answer, retrying for up to
-    /// 3 s while the chat is still claimed by a run that already sent its
-    /// last event (that window is T-P1.4-156's own case).
+    /// Sends one message, retrying for up to 3 s while a finished run still claims the chat (T-P1.4-156).
     pub async fn send(&self, c: &mut Client, chat: &str, message: &str) -> Value {
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
@@ -591,17 +575,14 @@ impl D {
         .await
     }
 
-    /// Sends and collects the run's events (checking N3 on each), asserting
-    /// the send was accepted.
+    /// Sends, asserts acceptance, and collects the run's events (N3 checked on each).
     pub async fn run(&self, c: &mut Client, chat: &str, message: &str) -> Vec<(u64, Value)> {
         let r = self.send(c, chat, message).await;
         assert!(r.get("result").is_some(), "chat.send: {r}");
         self.collect(c, chat).await
     }
 
-    /// Collects a chat's events until its run ends (`taskState` waiting or
-    /// stopped). After each event, the record with that `seq` must already
-    /// be stored (N3).
+    /// Collects a chat's events until `taskState` waiting or stopped; each `seq` must already be stored (N3).
     pub async fn collect(&self, c: &mut Client, chat: &str) -> Vec<(u64, Value)> {
         let mut out = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -626,8 +607,7 @@ impl D {
         }
     }
 
-    /// The shared end-of-case checks: store parity (SP), the pairing
-    /// validator over every model request (PV), and the key sweep (CS).
+    /// The shared end-of-case checks: store parity (SP), pairing validator (PV) and key sweep (CS).
     pub fn check_all(&self, chat: &str, events: &[(u64, Value)]) {
         store_parity(&self.messages(chat), events);
         for (i, r) in self.tt.model_requests().iter().enumerate() {
@@ -724,9 +704,7 @@ impl Client {
         }
     }
 
-    /// As [`Client::call`], but `None` when the pipe is closed before the
-    /// answer (P1.5 T2: a daemon closing after an accepted replace;
-    /// extension, P1.5 test agent).
+    /// As [`Client::call`], but `None` when the pipe closes before the answer (P1.5 T2).
     pub async fn try_call(&mut self, method: &str, params: Value) -> Option<Value> {
         let id = self.next_id;
         self.next_id += 1;
@@ -760,8 +738,7 @@ impl Client {
         }
     }
 
-    /// The next line of any kind (set-aside ones first), for P1.5's
-    /// `chat.subscriptionEnded` checks (extension, P1.5 test agent).
+    /// The next line of any kind, set-aside ones first (P1.5 `chat.subscriptionEnded` checks).
     pub async fn next_note(&mut self, wait: Duration) -> Option<Value> {
         if let Some(v) = self.notes.pop_front() {
             return Some(v);
@@ -813,9 +790,7 @@ pub fn as_event(record: &Value) -> Value {
     Value::Object(r)
 }
 
-/// SP: the stored records equal the notifications one to one, and `seq`
-/// runs 1, 2, 3, … with no gap (M5, S9). `events` may be the tail of the
-/// chat; it must match the last records.
+/// SP: stored records equal the notifications one to one and `seq` has no gap (M5, S9); `events` may be the chat's tail.
 #[track_caller]
 pub fn store_parity(records: &[Value], events: &[(u64, Value)]) {
     for (i, r) in records.iter().enumerate() {
@@ -847,11 +822,7 @@ pub fn store_parity(records: &[Value], events: &[(u64, Value)]) {
     }
 }
 
-/// EG: the G3 grammar over one run's events. P1.5 extends it (test fix,
-/// P1.5 test agent): a run starts with `userMessage` or, for a resume,
-/// `resumed` (W21) followed after `taskState running` by its `harnessNote`
-/// (W4); a Stop's `cancelRequested` (W1) may come anywhere mid-run; and
-/// `messageEnded` may end `interruptedByUser` or `interruptedByRestart`.
+/// EG: the G3 grammar over one run's events, with P1.5's `resumed` start, `cancelRequested` and interrupted ends (W1, W4, W21).
 #[track_caller]
 pub fn grammar(events: &[(u64, Value)]) {
     let ev: Vec<&Value> = events.iter().map(|(_, e)| e).collect();

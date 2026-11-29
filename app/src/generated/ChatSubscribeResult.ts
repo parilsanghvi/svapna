@@ -5,7 +5,6 @@
  */
 export type ChatSubscribeResult = { 
 /**
- * The highest stored seq when the subscription began; events up to it
- * are replayed, later ones are live.
+ * The highest stored seq at subscribe time; events up to it are replayed, later ones are live.
  */
 lastSeq: number, };

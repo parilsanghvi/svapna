@@ -1,5 +1,4 @@
-//! Subscribe and replay (P1.5-A2, A8, P1 to P6, W10 to W12): T-P1.5-13 to
-//! 22, 72, 73.
+//! Subscribe and replay (P1.5-A2, A8, P1 to P6, W10 to W12): T-P1.5-13 to 22, 72, 73.
 
 use std::time::{Duration, Instant};
 
@@ -7,8 +6,7 @@ use serde_json::{Value, json};
 
 use crate::h::*;
 
-/// A run of `turns` tool turns, each `say("t<n>")` in five chunks 20 ms
-/// apart plus a `list` call, then `say("end")`.
+/// A run of `turns` tool turns, each `say("t<n>")` in five chunks 20 ms apart plus a `list` call, then `say("end")`.
 fn long_script(tt: &Tt, turns: usize) {
     for n in 0..turns {
         let mut values: Vec<Value> = (0..5)
@@ -38,8 +36,7 @@ async fn finish_sub(d: &D, c: &mut Client, chat: &str, after: u64, label: &str) 
     got
 }
 
-/// T-P1.5-13: a connection drops mid-answer; a new one subscribes with its
-/// last seq and gets every later seq once, replay and live joined.
+/// T-P1.5-13: after a mid-answer drop, a new connection subscribes with its last seq and gets every later seq once.
 #[tokio::test]
 async fn t13_reconnect_catches_up() {
     let f = F0::new("p15t13");
@@ -77,8 +74,7 @@ async fn t13_reconnect_catches_up() {
     assert_eq!(lists, 10, "H31: every tool ran once");
 }
 
-/// T-P1.5-14, 15: many connections subscribe at staggered points of a
-/// running answer, from various seqs; each gets every later seq once.
+/// T-P1.5-14, 15: many connections subscribing at staggered points and seqs each get every later seq once.
 #[tokio::test]
 async fn t14_subscribe_races_production() {
     let f = F0::new("p15t14");
@@ -125,8 +121,7 @@ async fn t14_subscribe_races_production() {
     }
 }
 
-/// T-P1.5-16: subscribing again replaces the subscription; nothing of the
-/// old one arrives after the new answer (W11).
+/// T-P1.5-16 (W11): subscribing again replaces the subscription; nothing of the old one arrives after the new answer.
 #[tokio::test]
 async fn t16_resubscribe_replaces() {
     let f = F0::new("p15t16");
@@ -158,8 +153,7 @@ async fn t16_resubscribe_replaces() {
     let _ = finish_sub(&d, &mut b, &chat, seen, "t16").await;
 }
 
-/// T-P1.5-17: the sender of `chat.send` is subscribed once, whether it
-/// subscribed first or not (P4).
+/// T-P1.5-17 (P4): the sender of `chat.send` is subscribed once, whether it subscribed first or not.
 #[tokio::test]
 async fn t17_sender_subscribed_once() {
     let f = F0::new("p15t17");
@@ -231,8 +225,7 @@ async fn t18_seq_ahead() {
     let _ = finish_sub(&d, &mut b, &chat, now, "t18 live").await;
 }
 
-/// T-P1.5-19: after a power loss the client is ahead of the file: `seqAhead`
-/// with the repaired last seq, then a full replay including the repair.
+/// T-P1.5-19: after a power loss the client is ahead: `seqAhead` with the repaired last seq, then a full replay.
 #[tokio::test]
 async fn t19_power_loss() {
     let r = ref_ra("p15t19").await;
@@ -254,8 +247,7 @@ async fn t19_power_loss() {
     assert_eq!(got[11]["event"]["reason"], "interruptedByRestart");
 }
 
-/// T-P1.5-20: unsubscribe, several chats on one connection, a dropped
-/// connection (P4, W10).
+/// T-P1.5-20 (P4, W10): unsubscribe, several chats on one connection, a dropped connection.
 #[tokio::test]
 async fn t20_unsubscribe_and_many_chats() {
     let f = F0::new("p15t20");
@@ -381,17 +373,12 @@ async fn t22_replay_strips_stored_only() {
     }
 }
 
-/// T-P1.5-72: a client that stops reading overflows its bounded queue into
-/// `chat.subscriptionEnded slowClient`; the queue never passes 1,000 events
-/// (W12); the run isn't held up; the client catches up by subscribing
-/// again; another subscriber is unaffected.
+/// T-P1.5-72 (W12): a client that stops reading gets `slowClient` with its queue under 1,000, holding up no one, and catches up by resubscribing.
 #[tokio::test]
 async fn t72_slow_client_events() {
     let f = F0::new("p15t72");
     let d = start("p15t72", &Opts::default());
-    // 600 signed text parts of 1 KB: each its own part (P1.3 I5), so two
-    // records each, about 1,200 events from one model call; at 1 KB the
-    // pipe's own buffer holds only a few dozen of them.
+    // 600 signed 1 KB parts (P1.3 I5) make about 1,200 events, far more than the pipe buffer holds.
     let parts: Vec<Value> = (0..600)
         .map(|i| json!({ "text": format!("p{i:04}{}", "x".repeat(1000)), "thoughtSignature": format!("s{i}") }))
         .collect();

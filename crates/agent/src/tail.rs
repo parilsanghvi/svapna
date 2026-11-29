@@ -1,15 +1,4 @@
-//! Where a chat's last run stands, from its records (P1.5 R1, R2, R4, M1,
-//! W1, W8, W21): what [`crate::repair`] needs to repair a cut-off run, and
-//! whether the chat's task can be resumed. Built by streaming the records
-//! once; it holds only the last run's open state, never the conversation.
-//!
-//! - **Run starts (R1, W21):** a `userMessage` (a new or continued task) or
-//!   a `resumed` record, in `seq` order.
-//! - **Terminal:** a `taskState` `waiting` or `stopped`; the latest decides
-//!   (W3).
-//! - A run whose start has no terminal `taskState` after it is cut off.
-//! - **User Stop markers (W1):** `cancelRequested`, a `messageEnded
-//!   interruptedByUser`, or a tool result "interrupted by the user".
+//! Where a chat's last run stands, from one stream over its records (P1.5 R1, R2, R4, M1, W1, W8, W21).
 
 use std::collections::BTreeMap;
 
@@ -81,20 +70,17 @@ pub struct Tail {
     pub terminal: Option<(TaskRunState, Option<StopReason>)>,
     /// The task the last `taskState`, `resumed` or `cancelRequested` named.
     pub task_id: Option<String>,
-    /// The task of the terminal `taskState` before the last user message,
-    /// when it was `stopped` (that message continued it, P1.4 F4).
+    /// The stopped task the last user message continued (P1.4 F4).
     pub continued_task: Option<String>,
     /// A model message cut off mid-stream.
     pub open_message: Option<OpenMessage>,
-    /// Tool calls of the run with no stored result, in order: call id and
-    /// name.
+    /// Tool calls of the run with no stored result, in order: call id and name.
     pub unanswered: Vec<(String, String)>,
     /// The kind of the last `error` event with no `taskState` after it.
     pub pending_error: Option<StopReason>,
     /// The `type` of the last record.
     pub last_type: Option<String>,
-    /// For the last `messageEnded`: its finish reason and whether its
-    /// message had tool calls.
+    /// The last `messageEnded`'s finish reason, and whether its message had tool calls.
     pub last_ended: Option<(String, bool)>,
     /// Whether the run carries a user Stop marker (W1).
     pub user_stopped: bool,
@@ -143,9 +129,7 @@ impl Tail {
         self.run_start.is_some() && self.terminal.is_none()
     }
 
-    /// Whether the task resumes by itself after a restart (R3, R4): its
-    /// latest terminal record is `stopped interruptedByRestart` and its run
-    /// was not itself a resume (two cut-offs in a row wait for the user).
+    /// Whether the task resumes by itself (R3, R4): two cut-offs in a row wait for the user.
     #[must_use]
     pub fn is_auto_resumable(&self) -> bool {
         is_restart_stop(self.terminal)

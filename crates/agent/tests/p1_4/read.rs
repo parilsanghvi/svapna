@@ -61,8 +61,7 @@ fn t82_paging() {
     );
 }
 
-/// T-P1.4-83: long lines are cut at 2,000 characters (Unicode scalar
-/// values, H25), on character boundaries.
+/// T-P1.4-83: long lines are cut at 2,000 Unicode scalar values, on character boundaries (H25).
 #[test]
 fn t83_long_lines() {
     let t = T::new("t83");
@@ -144,8 +143,7 @@ fn t85_lossy() {
     assert!(!clean.model_text.contains("not valid UTF-8"));
 }
 
-/// T-P1.4-86: binary detection on the first 8 KB, and UTF-16 with a BOM
-/// (H26).
+/// T-P1.4-86: binary detection on the first 8 KB, and UTF-16 with a BOM (H26).
 #[test]
 fn t86_binary_and_utf16() {
     let t = T::new("t86");
@@ -282,8 +280,7 @@ fn t89_folders_missing_bom() {
     );
 }
 
-/// T-P1.4-108: `read_file` reads ignored files and `.git` contents (only
-/// walkers skip them).
+/// T-P1.4-108: `read_file` reads ignored files and `.git` contents (only walkers skip them).
 #[test]
 fn t108_read_ignores_ignore_rules() {
     let t = T::new("t108");

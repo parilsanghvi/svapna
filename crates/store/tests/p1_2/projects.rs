@@ -1,6 +1,4 @@
-//! Project identity with real temporary git repos (T-P1.2-20 project part,
-//! 61 to 78, 81 to 85, 87, 89 (c, d), 104, 107 to 110, 123; A10, A11, A16,
-//! P1 to P4, R3-4, S15 to S18, S24 to S26, S30 to S32).
+//! Project identity with real temporary git repos (T-P1.2-20 project part, 61 to 78, 81 to 85, 87, 89 (c, d), 104, 107 to 110, 123).
 #![expect(
     clippy::many_single_char_names,
     clippy::similar_names,
@@ -104,8 +102,7 @@ fn replace_repo(p: &Path, commits: &[&str]) {
     repo(p, commits);
 }
 
-/// T-P1.2-61: the same repo picked twice, and after a restart, gets the same
-/// id; one project file with the repo's roots and top level (A10, P1, P2).
+/// T-P1.2-61: the same repo picked twice, and after a restart, gets the same id and one project file (A10, P1, P2).
 #[test]
 fn t61_same_repo_twice() {
     let mut w = World::new("t61");
@@ -120,8 +117,7 @@ fn t61_same_repo_twice() {
     assert_eq!(canonical_path(&p.last_known_path), canonical_path(&s(&a)));
 }
 
-/// T-P1.2-62: a subfolder resolves to the repo's project, and
-/// `lastKnownPath` is git's top level with backslashes (P1, S31).
+/// T-P1.2-62: a subfolder resolves to the repo's project; `lastKnownPath` is git's top level with backslashes (P1, S31).
 #[test]
 fn t62_subfolder() {
     let w = World::new("t62");
@@ -133,8 +129,7 @@ fn t62_subfolder() {
     assert_eq!(load(w.store(), &id).last_known_path, toplevel(&a));
 }
 
-/// T-P1.2-63: a moved repo keeps its id and `lastKnownPath` follows it (A10,
-/// P2).
+/// T-P1.2-63: a moved repo keeps its id and `lastKnownPath` follows it (A10, P2).
 #[test]
 fn t63_moved_repo() {
     let w = World::new("t63");
@@ -147,8 +142,7 @@ fn t63_moved_repo() {
     assert_eq!(project_ids(w.store()).len(), 1);
 }
 
-/// T-P1.2-64: a second clone shares the project; `lastKnownPath` follows the
-/// latest pick (A10, P2).
+/// T-P1.2-64: a second clone shares the project; `lastKnownPath` follows the latest pick (A10, P2).
 #[test]
 fn t64_second_clone() {
     let w = World::new("t64");
@@ -165,9 +159,7 @@ fn t64_second_clone() {
     assert_eq!(load(w.store(), &id).last_known_path, toplevel(&a));
 }
 
-/// T-P1.2-65: a repo replaced at a known path produces an ask naming the
-/// folder and the old project; nothing changes until it is answered (A10,
-/// P2, P3, S17).
+/// T-P1.2-65: a repo replaced at a known path asks, and nothing changes until it is answered (A10, P2, P3, S17).
 #[test]
 fn t65_replaced_repo_asks() {
     let w = World::new("t65");
@@ -183,8 +175,7 @@ fn t65_replaced_repo_asks() {
     assert_eq!(ask(resolve(&w.r, &p)).ask_id, a.ask_id);
 }
 
-/// The T-P1.2-66 setup: X for repoA at P1, Y for repoB at P2, then a clone of
-/// repoA moved into P2.
+/// The T-P1.2-66 setup: X for repoA at P1, Y for repoB at P2, then a clone of repoA moved into P2.
 fn disagreement(w: &World) -> (PathBuf, ProjectId, ProjectId, Ask) {
     let p1 = w.repo("P1", &["a1", "a2"]);
     let p2 = w.repo("P2", &["b1"]);
@@ -199,8 +190,7 @@ fn disagreement(w: &World) -> (PathBuf, ProjectId, ProjectId, Ask) {
     (p2, x, y, a)
 }
 
-/// T-P1.2-66: a commit match and a path match on different projects produce
-/// an ask listing both (A10, P2, P3, S25).
+/// T-P1.2-66: a commit match and a path match on different projects produce an ask listing both (A10, P2, P3, S25).
 #[test]
 fn t66_commit_vs_path_asks() {
     let w = World::new("t66");
@@ -277,8 +267,7 @@ fn t67_answering() {
     assert_eq!(pid(resolve(&w.r, &p)), n);
 }
 
-/// T-P1.2-68: an answered ask is not asked again, also in another spelling
-/// and after a restart, until the folder's roots change (A16, S16, S25).
+/// T-P1.2-68: an answered ask is not asked again, in any spelling or after a restart, until the roots change (A16, S16, S25).
 #[test]
 fn t68_answer_remembered_until_roots_change() {
     let mut w = World::new("t68");
@@ -295,8 +284,7 @@ fn t68_answer_remembered_until_roots_change() {
     assert!(candidate_ids(&again).contains(x.as_str()));
 }
 
-/// T-P1.2-69: a new repo gets a new id and a complete project file (A10,
-/// D2, P2, R1, S22).
+/// T-P1.2-69: a new repo gets a new id and a complete project file (A10, D2, P2, R1, S22).
 #[test]
 fn t69_new_repo_new_id() {
     let w = World::new("t69");
@@ -349,8 +337,7 @@ fn file_url(p: &Path) -> String {
     format!("file:///{}", s(p).replace('\\', "/"))
 }
 
-/// T-P1.2-71 and T-P1.2-72: a shallow clone is keyed by path with no roots;
-/// unshallowed, its roots bind to that project (A16, R3-4, S15).
+/// T-P1.2-71 and T-P1.2-72: a shallow clone is path-keyed with no roots; unshallowed, its roots bind (A16, R3-4, S15).
 #[test]
 fn t71_t72_shallow_clone() {
     let w = World::new("t71");
@@ -379,8 +366,7 @@ fn t71_t72_shallow_clone() {
     assert_eq!(load(w.store(), &id).root_commits, roots(&a));
 }
 
-/// T-P1.2-71 (b): a shallow clone of a known repo is its own path-keyed
-/// project, never a commit match through its boundary commit.
+/// T-P1.2-71 (b): a shallow clone of a known repo is its own path-keyed project, never a match through its boundary commit.
 #[test]
 fn t71b_shallow_clone_of_known_repo() {
     let w = World::new("t71b");
@@ -396,8 +382,7 @@ fn t71b_shallow_clone_of_known_repo() {
     assert!(load(w.store(), &id).root_commits.is_empty());
 }
 
-/// T-P1.2-73: an empty repo is keyed by path; its first commit binds the
-/// root; a move is then followed (A10, A16, R3-4, S24, P4).
+/// T-P1.2-73: an empty repo is path-keyed; its first commit binds the root; a move is then followed (A10, A16, R3-4, S24, P4).
 #[test]
 fn t73_empty_repo_then_first_commit() {
     let w = World::new("t73");
@@ -421,8 +406,7 @@ fn orphan_branch(dir: &Path, name: &str, commit_name: &str) {
     git(dir, &["checkout", "-q", "-f", "main"]);
 }
 
-/// T-P1.2-74: roots come from HEAD and every local branch; switching
-/// branches or an unborn HEAD does not change the project (S24).
+/// T-P1.2-74: roots come from HEAD and every local branch; switching branches or an unborn HEAD keeps the project (S24).
 #[test]
 fn t74_branches_and_unborn_head() {
     let w = World::new("t74");
@@ -449,8 +433,7 @@ fn t74_branches_and_unborn_head() {
     assert_eq!(pid(resolve(&w.r, &c)), id, "a clone with only main local");
 }
 
-/// T-P1.2-75: several roots are stored and a match on any of them counts (P1,
-/// R3-4, S24).
+/// T-P1.2-75: several roots are stored and a match on any of them counts (P1, R3-4, S24).
 #[test]
 fn t75_several_roots() {
     let w = World::new("t75");
@@ -515,9 +498,7 @@ fn junction(link: &Path, target: &Path) {
     assert!(st.status.success(), "mklink /J failed");
 }
 
-/// T-P1.2-76: paths that differ in case or spelling match; `lastKnownPath` is
-/// git's top level for a repo and the folder as picked otherwise (A10, P1,
-/// S18, S31).
+/// T-P1.2-76: paths differing in case or spelling match; `lastKnownPath` is git's top level or the folder as picked (A10, P1, S18, S31).
 #[test]
 fn t76_spellings_match() {
     let w = World::new("t76");
@@ -610,8 +591,7 @@ fn t77_repo_config_hooks_do_not_run() {
     assert!(markers.is_empty(), "a repo hook ran: {markers:?}");
 }
 
-/// T-P1.2-78: hostile folder names are passed as one argument, never through
-/// a shell (P1a, S27).
+/// T-P1.2-78: hostile folder names are passed as one argument, never through a shell (P1a, S27).
 #[test]
 fn t78_hostile_folder_names() {
     let w = World::new("t78");
@@ -640,8 +620,7 @@ fn t78_hostile_folder_names() {
     }
 }
 
-/// T-P1.2-81: a linked worktree resolves to its main repo's project and never
-/// moves `lastKnownPath`; a submodule resolves as its own repo (S26, P4).
+/// T-P1.2-81: a linked worktree resolves to its main repo's project without moving `lastKnownPath`; a submodule is its own repo (S26, P4).
 #[test]
 fn t81_worktree_and_submodule() {
     let w = World::new("t81");
@@ -681,8 +660,7 @@ fn t81_worktree_and_submodule() {
     assert_eq!(load(w.store(), &sub_id).root_commits, roots(&sub));
 }
 
-/// T-P1.2-82: a path that does not exist, a file, or a relative path is a
-/// typed error and creates nothing (S18).
+/// T-P1.2-82: a missing path, a file, or a relative path is a typed error and creates nothing (S18).
 #[test]
 fn t82_bad_picks() {
     let w = World::new("t82");
@@ -704,8 +682,7 @@ fn t82_bad_picks() {
     assert_eq!(snapshot(w.home.root()), before);
 }
 
-/// T-P1.2-83: several commit matches: exactly one also path-matching is used
-/// silently; otherwise an ask lists them all (S25).
+/// T-P1.2-83: of several commit matches, the one also path-matching is used silently; otherwise an ask lists them all (S25).
 #[test]
 fn t83_several_commit_matches() {
     let w = World::new("t83");
@@ -730,8 +707,7 @@ fn names_of_projects(root: &Path) -> Vec<String> {
         .collect()
 }
 
-/// T-P1.2-84: project ids never change, and a chat keeps its project id
-/// across moves (P4, D2).
+/// T-P1.2-84: project ids never change, and a chat keeps its project id across moves (P4, D2).
 #[test]
 fn t84_ids_never_change() {
     let w = World::new("t84");
@@ -748,8 +724,7 @@ fn t84_ids_never_change() {
     assert_eq!(loaded.meta.project_id, id);
 }
 
-/// T-P1.2-85 (store level): a pending ask is re-sent for the same folder;
-/// it does not survive a restart, and the next pick asks again (S17).
+/// T-P1.2-85 (store level): a pending ask is re-sent for the same folder but does not survive a restart (S17).
 #[test]
 fn t85_pending_ask_and_restart() {
     let mut w = World::new("t85");
@@ -768,8 +743,7 @@ fn t85_pending_ask_and_restart() {
     assert_ne!(a2.ask_id, a1.ask_id);
 }
 
-/// T-P1.2-87: nothing is written inside the picked folder, for every kind of
-/// folder (A11, N1, S27).
+/// T-P1.2-87: nothing is written inside the picked folder, for every kind of folder (A11, N1, S27).
 #[test]
 fn t87_picked_folder_unchanged() {
     let w = World::new("t87");
@@ -820,8 +794,7 @@ fn t87_picked_folder_unchanged() {
     );
 }
 
-/// T-P1.2-89 (c, d): a project file whose inner id differs is damaged and
-/// never used; bad `folders.json` entries are ignored one by one (S6, S30).
+/// T-P1.2-89 (c, d): a project file with a different inner id is damaged; bad `folders.json` entries are ignored one by one (S6, S30).
 #[test]
 fn t89cd_mismatched_ids_on_disk() {
     let w = World::new("t89c");
@@ -856,8 +829,7 @@ fn t89cd_mismatched_ids_on_disk() {
 
 type ProjectEdit = Box<dyn Fn(&mut Value)>;
 
-/// T-P1.2-104: a damaged project file fails the resolve with a typed error
-/// naming it; it is never rewritten and no new project is made (S6).
+/// T-P1.2-104: a damaged project file fails the resolve with a typed error, is never rewritten, and no project is made (S6).
 #[test]
 fn t104_damaged_project_file() {
     let edits: [(&str, ProjectEdit); 3] = [
@@ -910,9 +882,7 @@ fn t104_damaged_project_file() {
     );
 }
 
-/// T-P1.2-20 (project and folders.json part): a project file with a higher
-/// `v` is "newer format" and untouched; a `folders.json` with a higher `v` is
-/// ignored with a warning (R1, S30).
+/// T-P1.2-20 (project and folders.json part): a higher `v` is "newer format" for a project file, a warning for `folders.json` (R1, S30).
 #[test]
 fn t20_project_and_folders_newer_format() {
     let w = World::new("t20p");
@@ -946,8 +916,7 @@ fn t20_project_and_folders_newer_format() {
     assert_eq!(json_file(&fp)["v"], json!(1), "not rewritten fresh");
 }
 
-/// T-P1.2-107: a matched project's roots grow to the union and never shrink
-/// (S24).
+/// T-P1.2-107: a matched project's roots grow to the union and never shrink (S24).
 #[test]
 fn t107_roots_union() {
     let w = World::new("t107");
@@ -998,8 +967,7 @@ fn t108_tags_and_remotes_are_not_roots() {
     assert!(!px.root_commits.contains(&tagged));
 }
 
-/// T-P1.2-109: the folder-to-project record: a whole file with `v`, never the
-/// source of `lastKnownPath`; a missing file is no error (S25, S16).
+/// T-P1.2-109: the folder-to-project record is a whole file with `v`, never the source of `lastKnownPath`; missing is fine (S25, S16).
 #[test]
 fn t109_folders_record() {
     let w = World::new("t109");
@@ -1041,8 +1009,7 @@ fn t110_bare_repo() {
     assert_ne!(pid(resolve(&w.r, &a)), id);
 }
 
-/// T-P1.2-123: a damaged `folders.json` is ignored with a warning, the ask
-/// comes back, and the next answer rewrites it fresh (S30).
+/// T-P1.2-123: a damaged `folders.json` is ignored with a warning, the ask comes back, and the next answer rewrites it (S30).
 #[test]
 fn t123_damaged_folders_record() {
     let w = World::new("t123");

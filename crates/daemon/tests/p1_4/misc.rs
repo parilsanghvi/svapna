@@ -1,5 +1,4 @@
-//! Other rules (P1.4 M4, N1, H31, H38, C2, P1.1 P2): T-P1.4-142 to 144,
-//! 148, 150, 151, 153.
+//! Other rules (P1.4 M4, N1, H31, H38, C2, P1.1 P2): T-P1.4-142 to 144, 148, 150, 151, 153.
 
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::sync::Arc;
@@ -15,9 +14,7 @@ fn repo_root() -> std::path::PathBuf {
         .join("..")
 }
 
-/// Waits for the run to settle: `idle`, or `stopped` (P1.5 M1, W19: a run
-/// ended by a store failure leaves the chat `stopped`; test fix, P1.5 test
-/// agent).
+/// Waits for the run to settle: `idle`, or `stopped` after a store failure (P1.5 M1, W19).
 async fn wait_idle(d: &D, chat: &str) {
     let deadline = Instant::now() + Duration::from_secs(15);
     while !matches!(d.meta(chat)["state"].as_str(), Some("idle" | "stopped")) {
@@ -26,8 +23,7 @@ async fn wait_idle(d: &D, chat: &str) {
     }
 }
 
-/// T-P1.4-142 (H31): the sender goes away mid-run; the loop finishes and
-/// stores everything.
+/// T-P1.4-142 (H31): the sender goes away mid-run; the loop finishes and stores everything.
 #[tokio::test]
 async fn t142_sender_disconnects() {
     let f = F0::new("t142");
@@ -141,8 +137,7 @@ async fn t148_restart() {
     assert_eq!(body["contents"][1]["parts"][0]["text"], "a1");
 }
 
-/// T-P1.4-153 (H38): a store failure mid-run ends the run with no final
-/// event; the daemon keeps serving.
+/// T-P1.4-153 (H38): a store failure mid-run ends the run with no final event; the daemon keeps serving.
 #[tokio::test]
 async fn t153_store_failure() {
     let f = F0::new("t153");
@@ -194,9 +189,7 @@ async fn t153_store_failure() {
         assert!(Instant::now() < deadline, "the chat stayed claimed: {r}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    // P1.5 R2, W3, W19 (test fix, P1.5 test agent): the send first repairs
-    // the cut-off run: `partEnd`/`messageEnded` for the open message, then
-    // `error interruptedByRestart` and `taskState stopped`; then its own run.
+    // P1.5 R2, W3, W19: the send first repairs the cut-off run, then runs its own.
     let repair = d.collect(&mut c, &chat).await;
     let last = &repair.last().expect("repair").1;
     assert_eq!(last["state"], "stopped", "{repair:#?}");
@@ -209,8 +202,7 @@ async fn t153_store_failure() {
     );
 }
 
-/// T-P1.4-144 [S] (N1): the tool code uses no process, network or write
-/// API.
+/// T-P1.4-144 [S] (N1): the tool code uses no process, network or write API.
 #[test]
 fn t144_tools_spawn_write_connect_nothing() {
     let dir = repo_root()
@@ -254,8 +246,7 @@ fn t144_tools_spawn_write_connect_nothing() {
     }
 }
 
-/// T-P1.4-150 [S]: every backticked tool or argument name in the system
-/// prompt is a declared tool or argument.
+/// T-P1.4-150 [S]: every backticked tool or argument name in the system prompt is declared.
 #[test]
 fn t150_prompt_names() {
     let source = std::fs::read_to_string(repo_root().join("crates/agent/prompts/system.md"))
@@ -279,8 +270,7 @@ fn t150_prompt_names() {
     }
 }
 
-/// T-P1.4-151 [S] (G1, H13): the generated event types carry no stored-only
-/// field.
+/// T-P1.4-151 [S] (G1, H13): the generated event types carry no stored-only field.
 #[test]
 fn t151_generated_types() {
     let ts = std::fs::read_to_string(repo_root().join("app/src/generated/ChatEvent.ts"))

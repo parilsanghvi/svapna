@@ -1,5 +1,4 @@
-//! Provider errors stop the task (P1.4 A6, L3, L7, G1, G3, F4, H3 to H7,
-//! N6): T-P1.4-71 to 75 and most of the pairing matrix (147).
+//! Provider errors stop the task (P1.4 A6, L3, L7, G1, G3, F4, H3 to H7, N6): T-P1.4-71 to 75 and most of 147.
 
 use serde_json::{Value, json};
 
@@ -140,8 +139,7 @@ fn rows() -> Vec<Row> {
     ]
 }
 
-/// Runs a stop, then a follow-up text answer; checks the stop's tail, that
-/// the follow-up continues the task (F4, H7) and that its request pairs.
+/// Runs a stop, then a follow-up answer that continues the task (F4, H7) with a paired request.
 async fn stop_then_continue(
     d: &D,
     c: &mut Client,
@@ -190,8 +188,7 @@ async fn stop_then_continue(
     ev
 }
 
-/// T-P1.4-71, 74 and 147 (first rows): each provider error kind stops the
-/// task with its reason and copy, and the task continues.
+/// T-P1.4-71, 74, 147 (first rows): each provider error kind stops the task with its reason and copy, and the task continues.
 #[tokio::test]
 async fn t71_t74_error_kinds() {
     let f = F0::new("t71");
@@ -211,8 +208,7 @@ async fn t71_t74_error_kinds() {
     }
 }
 
-/// T-P1.4-71 (zero-attempt rows, H3): no key, and a pre-send
-/// `requestTooLarge`, start no message.
+/// T-P1.4-71 (zero-attempt rows, H3): no key, and a pre-send `requestTooLarge`, start no message.
 #[tokio::test]
 async fn t71_zero_attempt_rows() {
     let f = F0::new("t71z");
@@ -262,8 +258,7 @@ async fn t71_zero_attempt_rows() {
     );
 }
 
-/// T-P1.4-72 and 147: a stop after stored calls answers each `notRun`,
-/// before the `error`; the follow-up sends them as errors with Gemini's ids.
+/// T-P1.4-72, 147: stored calls are answered `notRun` before the `error`; the follow-up sends them as errors with Gemini's ids.
 #[tokio::test]
 async fn t72_stop_after_calls() {
     let f = F0::new("t72");
@@ -346,8 +341,7 @@ async fn t72_stop_after_calls() {
     }
 }
 
-/// T-P1.4-73 (H4): a stream cut inside a text part stores a `partEnd` with
-/// the partial text, which goes back in history.
+/// T-P1.4-73 (H4): a stream cut inside a text part stores a `partEnd` with the partial text, which goes back in history.
 #[tokio::test]
 async fn t73_partial_text() {
     let f = F0::new("t73");
@@ -373,8 +367,7 @@ async fn t73_partial_text() {
     );
 }
 
-/// T-P1.4-74: after a continued task ends `waiting`, the next send opens a
-/// new task.
+/// T-P1.4-74: after a continued task ends `waiting`, the next send opens a new task.
 #[tokio::test]
 async fn t74_new_task_after_waiting() {
     let f = F0::new("t74");
@@ -393,8 +386,7 @@ async fn t74_new_task_after_waiting() {
     assert!(tasks[2].get("type").is_none(), "{}", tasks[2]);
 }
 
-/// T-P1.4-75 (V30): Gemini's message holding the key is redacted in the
-/// copy.
+/// T-P1.4-75 (V30): Gemini's message holding the key is redacted in the copy.
 #[tokio::test]
 async fn t75_redacted_copy() {
     let f = F0::new("t75");

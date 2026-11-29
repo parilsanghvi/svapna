@@ -131,8 +131,7 @@ fn text_body() -> String {
     .collect()
 }
 
-/// T-P1.3-53: splits at the awkward places, inside multi-byte characters
-/// too (G4).
+/// T-P1.3-53: splits at the awkward places, inside multi-byte characters too (G4).
 #[tokio::test(start_paused = true)]
 async fn t53_awkward_splits() {
     let body = text_body();
@@ -183,8 +182,7 @@ async fn t55_comments_and_fields() {
     assert_eq!(run_chunks(vec![noisy.into_bytes()]).await, want);
 }
 
-/// T-P1.3-56: joined, spanning and long events; `data:` without a space;
-/// two data lines in one event (A8, G4).
+/// T-P1.3-56: joined, spanning, long and multi-data-line events; `data:` without a space (A8, G4).
 #[tokio::test(start_paused = true)]
 async fn t56_joined_and_long_events() {
     let long = "y".repeat(1 << 20);
@@ -210,8 +208,7 @@ async fn t56_joined_and_long_events() {
     );
 }
 
-/// T-P1.3-57: an unterminated last event is dispatched; invalid JSON ends
-/// with `transient` and no retry (V26).
+/// T-P1.3-57: an unterminated last event is dispatched; invalid JSON is `transient`, no retry (V26).
 #[tokio::test(start_paused = true)]
 async fn t57_unterminated_and_invalid() {
     let one = chunk(&json!([{ "text": "a" }]), Some("STOP"), None).to_string();

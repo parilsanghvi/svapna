@@ -30,11 +30,8 @@ impl RegistryHive {
     }
 }
 
-/// Reads the `REG_SZ` value `value` of `hive\subkey` (the process's own
-/// registry view). A missing key or value is `Ok(None)`.
-///
+/// Reads a `REG_SZ` value in the process's own registry view; a missing key or value is `Ok(None)`.
 /// # Errors
-///
 /// Fails if the value exists but cannot be read as a string.
 pub fn read_string(hive: RegistryHive, subkey: &str, value: &str) -> io::Result<Option<OsString>> {
     let subkey = wide(subkey.as_ref());
@@ -42,8 +39,7 @@ pub fn read_string(hive: RegistryHive, subkey: &str, value: &str) -> io::Result<
     let mut buf: Vec<u16> = vec![0; 260];
     loop {
         let mut bytes = u32::try_from(buf.len() * 2).unwrap_or(u32::MAX);
-        // SAFETY: both names are NUL-terminated; `buf` holds `bytes` bytes;
-        // the type out pointer may be null.
+        // SAFETY: both names are NUL-terminated; `buf` holds `bytes` bytes; the type out pointer may be null.
         let status = unsafe {
             RegGetValueW(
                 hive.key(),

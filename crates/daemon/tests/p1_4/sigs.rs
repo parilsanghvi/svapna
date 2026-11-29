@@ -1,12 +1,10 @@
-//! Thought signatures and Gemini call ids (P1.4 A9, M6, P1.3 G5):
-//! T-P1.4-109 to 112, and the thought text (N4, T-P1.4-146).
+//! Thought signatures, Gemini call ids and thought text (P1.4 A9, M6, N4, P1.3 G5): T-P1.4-109 to 112, 146.
 
 use serde_json::{Value, json};
 
 use crate::support::{D, F0, Reply, all_files, call, call_signed, say, turn};
 
-/// T-P1.4-109 and 111: signed calls go back exactly, with Gemini's ids;
-/// a signature only on the first of two parallel calls stays there.
+/// T-P1.4-109, 111: signed calls go back exactly with Gemini's ids; a signature only on the first of two parallel calls stays there.
 #[tokio::test]
 async fn t109_t111_signed_calls() {
     let f = F0::new("t109");
@@ -42,8 +40,7 @@ async fn t109_t111_signed_calls() {
     assert!(resp[1]["functionResponse"].get("id").is_none());
 }
 
-/// T-P1.4-109 (fixture): the recorded signed call (an unknown tool here,
-/// so a layer 1 re-ask) still sends its signature back exactly.
+/// T-P1.4-109 (fixture): the recorded signed call, re-asked as an unknown tool, still sends its signature back exactly.
 #[tokio::test]
 async fn t109_fixture_signature_on_reask() {
     let f = F0::new("t109f");
@@ -80,8 +77,7 @@ async fn t110_signed_text_next_task() {
     );
 }
 
-/// T-P1.4-112: signatures survive a stop and a daemon restart (the history
-/// is rebuilt from disk).
+/// T-P1.4-112: signatures survive a stop and a restart that rebuilds the history from disk.
 #[tokio::test]
 async fn t112_after_restart() {
     let f = F0::new("t112");

@@ -13,9 +13,7 @@ fn secs(d: Duration) -> f64 {
     d.as_secs_f64()
 }
 
-/// T-P1.2-44 and T-P1.2-45: an append is retried while the file is locked;
-/// a 1 s lock succeeds once, a 4 s lock fails with a typed error after about
-/// 2 s and leaves the file unchanged (A7, R6).
+/// T-P1.2-44 and T-P1.2-45: appends retry a lock; 1 s succeeds, 4 s fails typed after about 2 s with the file unchanged (A7, R6).
 #[test]
 fn t44_t45_append_under_lock() {
     let mut home = Home::new("t44");
@@ -68,9 +66,7 @@ fn t44_t45_append_under_lock() {
         .expect("append after release");
 }
 
-/// T-P1.2-46: a whole-file write onto a held target, with no sharing or with
-/// read sharing but no delete sharing (rename gets access denied, S8): 1 s
-/// is retried through, 4 s fails typed with the old content intact (A7, R6).
+/// T-P1.2-46: whole-file writes onto a held target retry through 1 s and fail typed at 4 s, old content intact (A7, R6, S8).
 #[test]
 fn t46_whole_file_write_onto_held_target() {
     for share in [0, SHARE_READ | SHARE_WRITE] {
@@ -112,8 +108,7 @@ fn t46_whole_file_write_onto_held_target() {
     }
 }
 
-/// T-P1.2-47 (store reads): reads are retried under a lock; past 2 s they
-/// fail with a typed lock error (R6).
+/// T-P1.2-47 (store reads): reads are retried under a lock; past 2 s they fail with a typed lock error (R6).
 #[test]
 fn t47_reads_under_lock() {
     let mut home = Home::new("t47");
@@ -161,8 +156,7 @@ fn t47_reads_under_lock() {
     }
 }
 
-/// T-P1.2-48: errors that are not locks fail fast; a real permission error
-/// on rename is retried for about 2 s (accepted by S8).
+/// T-P1.2-48: non-lock errors fail fast; a real permission error on rename is retried for about 2 s (S8).
 #[test]
 fn t48_which_errors_are_retried() {
     // (a) messages.jsonl is a folder; (b) a missing project file.
@@ -185,8 +179,7 @@ fn t48_which_errors_are_retried() {
     assert!(start.elapsed() < Duration::from_millis(500));
     assert!(matches!(e, StoreError::Damaged { .. }), "{e:?}");
 
-    // (c) a read-only meta.json: replacing it by rename is access denied,
-    // which S8 retries for the whole window.
+    // (c) a read-only meta.json: replacing it by rename is access denied, which S8 retries for the whole window.
     let mut home = Home::new("t48c");
     let id = new_chat(&mut home);
     let meta = meta_path(home.root(), &id);
@@ -205,7 +198,5 @@ fn t48_which_errors_are_retried() {
     assert!(matches!(e, StoreError::Locked { .. }), "{e:?}");
     assert!(took >= Duration::from_millis(1900), "{}", secs(took));
     assert_eq!(read(&meta), old);
-    // A delete-time permission error is not set up here: std's remove_file
-    // deletes read-only files, and a deny ACE is overridden by the owner's
-    // rights on the folder. T-P1.2-51 covers delete retries with a held file.
+    // No delete-time permission case: remove_file deletes read-only files and owners override deny ACEs; T-P1.2-51 covers delete retries.
 }

@@ -1,18 +1,4 @@
-//! Walking a folder for `list` and `search` (P1.4 R2, G7, G8, H17, H18,
-//! H22, H24).
-//!
-//! - Ignore rules: inside a git repo, `.gitignore` files (the folder's and
-//!   its parents'), `.git/info/exclude` and the global excludes file; outside
-//!   one, `.gitignore` files alone. `includeIgnored` turns them all off.
-//!   Matching is case-insensitive, as git's is on Windows. Rules from
-//!   outside the folder are only applied, never shown (G8).
-//! - `.git` is always skipped; other dotfiles are not hidden.
-//! - Junctions and symbolic links are yielded as links and never followed
-//!   (G7); other reparse points (cloud placeholders) are walked normally.
-//! - Secret folders and svapna home are yielded once and not descended
-//!   into (H18).
-//! - The walk is lazy and in sorted order, component by component with case
-//!   folding (H24), so callers stop it as soon as their cap is reached.
+//! Walking a folder for `list` and `search` (P1.4 R2, G7, G8, H17, H18, H22, H24): lazy and sorted.
 
 use std::cmp::Ordering;
 use std::ffi::OsStr;
@@ -26,8 +12,7 @@ use super::paths::{Sandbox, is_secret_name};
 /// What a walk honours.
 #[derive(Debug, Clone, Default)]
 pub struct WalkSettings {
-    /// `includeIgnored`: turn every ignore rule off (`.git` is still
-    /// skipped).
+    /// `includeIgnored`: turn every ignore rule off (`.git` is still skipped).
     pub include_ignored: bool,
     /// The global git excludes file, when one applies (H22).
     pub global_excludes: Option<PathBuf>,
@@ -47,8 +32,7 @@ pub enum EntryKind {
 /// One entry of a walk.
 #[derive(Debug, Clone)]
 pub struct WalkEntry {
-    /// Its path: the walk root joined with names read from folders, so a
-    /// final path (the walk never crosses a link).
+    /// The walk root joined with names read from folders: a final path, as the walk crosses no link.
     pub path: PathBuf,
     /// Its path relative to the chat folder, with forward slashes.
     pub rel: String,
@@ -78,9 +62,7 @@ fn in_git_repo(folder: &Path) -> bool {
         .any(|dir| dir.join(".git").try_exists().unwrap_or(false))
 }
 
-/// Walks below `root` (a folder inside the sandbox, as a final path),
-/// calling `visit` for each entry in sorted order until it breaks. Entries
-/// that cannot be read are skipped; the count of them is returned.
+/// Walks below `root` in sorted order until `visit` breaks; returns the count of unreadable entries.
 pub fn walk(
     sandbox: &Sandbox,
     root: &Path,

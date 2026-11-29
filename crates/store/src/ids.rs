@@ -1,5 +1,4 @@
-//! Ids and names that become part of a path (D1, D2, D4, S19), validated
-//! before any path is built.
+//! Ids and names that become part of a path, validated before any path is built (D1, D2, D4, S19).
 
 use std::fmt;
 use std::io;
@@ -26,8 +25,7 @@ impl IdKind {
     }
 }
 
-/// An id or name outside its allowed form (D4). It never holds the rejected
-/// value, which may be anything a caller passed.
+/// It never holds the rejected value, which may be anything a caller passed (D4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidId {
     /// What was being validated.
@@ -42,8 +40,7 @@ impl fmt::Display for InvalidId {
 
 impl std::error::Error for InvalidId {}
 
-/// True if `s` is a UUID in lowercase hex with hyphens (8-4-4-4-12), any
-/// version (S19).
+/// A lowercase hyphenated UUID, any version (S19).
 #[must_use]
 pub fn is_lowercase_uuid(s: &str) -> bool {
     let b = s.as_bytes();
@@ -90,10 +87,8 @@ macro_rules! uuid_id {
         pub struct $name(String);
 
         impl $name {
-            /// Validates `s`: a lowercase hyphenated UUID (D4, S19).
-            ///
+            /// Validates a lowercase hyphenated UUID (D4, S19).
             /// # Errors
-            ///
             /// Fails for anything else, including path separators and `..`.
             pub fn parse(s: &str) -> Result<Self, InvalidId> {
                 if is_lowercase_uuid(s) {
@@ -135,8 +130,7 @@ uuid_id!(
 );
 
 impl ChatId {
-    /// The short form: the last 8 hex digits (D1), used later for branch
-    /// names.
+    /// The last 8 hex digits (D1), for branch names.
     #[must_use]
     pub fn short(&self) -> &str {
         &self.0[self.0.len() - 8..]
@@ -157,9 +151,7 @@ impl Provider {
     pub const ALL: [Self; 2] = [Self::Gemini, Self::Fake];
 
     /// Validates a provider name against the allow-list (D4).
-    ///
     /// # Errors
-    ///
     /// Fails for any name not on the list.
     pub fn parse(s: &str) -> Result<Self, InvalidId> {
         Self::ALL

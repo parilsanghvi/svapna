@@ -1,6 +1,4 @@
-//! Append-only files: torn last lines, `.torn` files, corrupt lines and
-//! schema versions (T-P1.2-02 to T-P1.2-19; A1 to A3, A15, R1, R3, R3-1, R4,
-//! S2 to S5, S29, S36).
+//! Append-only files (T-P1.2-02 to T-P1.2-19; A1 to A3, A15, R1, R3, R3-1, R4, S2 to S5, S29, S36).
 
 use std::path::{Path, PathBuf};
 
@@ -18,8 +16,7 @@ pub fn project() -> ProjectId {
     ProjectId::parse(PROJECT).expect("project id")
 }
 
-/// A chat created through the store, then the store reopened so the next
-/// operation starts from what is on disk.
+/// A chat created through the store, then the store reopened so the next step starts from disk.
 pub fn new_chat(home: &mut Home) -> ChatId {
     let meta = home
         .store
@@ -89,8 +86,7 @@ pub fn call(provider: Provider, role: &str, input: Option<u64>, output: Option<u
     }
 }
 
-/// T-P1.2-02: a torn last line is skipped on load, with a warning naming the
-/// file; the load does not change the file (A1, R3, S2).
+/// T-P1.2-02: a torn last line is skipped on load with a warning naming the file; the file is unchanged (A1, R3, S2).
 #[test]
 fn t02_torn_last_line_skipped() {
     let mut home = Home::new("t02");
@@ -110,9 +106,7 @@ fn t02_torn_last_line_skipped() {
     assert!(!torn_path(&file).exists(), ".torn written by a load");
 }
 
-/// T-P1.2-03: the next append cuts the torn bytes into `.torn` (after a UTC
-/// header) and leaves a valid file; the new record reuses seq 4 (A1, A15,
-/// R3-1, S4, S9, N2).
+/// T-P1.2-03: the next append cuts the torn bytes into `.torn`; the new record reuses seq 4 (A1, A15, R3-1, S4, S9, N2).
 #[test]
 fn t03_append_cuts_torn_line() {
     let mut home = Home::new("t03");
@@ -136,8 +130,7 @@ fn t03_append_cuts_torn_line() {
     );
 }
 
-/// T-P1.2-04: a valid last record missing only its `\n` is kept; the next
-/// append writes the `\n` first; no `.torn` (S2).
+/// T-P1.2-04: a valid last record missing only its `\n` is kept and gets it on the next append; no `.torn` (S2).
 #[test]
 fn t04_valid_last_record_without_newline_kept() {
     let mut home = Home::new("t04");
@@ -162,8 +155,7 @@ fn t04_valid_last_record_without_newline_kept() {
     assert!(!torn_path(&file).exists());
 }
 
-/// T-P1.2-05: a last line ending in `\n` that is not valid JSON is torn, not
-/// an R4 failure (S2, R3).
+/// T-P1.2-05: a last line ending in `\n` that is not valid JSON is torn, not an R4 failure (S2, R3).
 #[test]
 fn t05_invalid_last_line_with_newline_is_torn() {
     for (i, tail) in ["{\"v\":1,\"seq\":4,\n", "garbage\n", "garbage\r\n"]
@@ -198,8 +190,7 @@ fn t06_only_a_fragment() {
     assert!(read_str(&torn_path(&file)).contains("{\"v\":1,\"se"));
 }
 
-/// T-P1.2-07: torn handling for `tasks.jsonl`, `log.jsonl` and a meter file,
-/// whose `.torn` sits next to it (R3, R3-1, A15, S4).
+/// T-P1.2-07: torn handling for `tasks.jsonl`, `log.jsonl` and a meter file (R3, R3-1, A15, S4).
 #[test]
 fn t07_torn_in_every_append_only_file() {
     let mut home = Home::new("t07");
@@ -256,8 +247,7 @@ fn t07_torn_in_every_append_only_file() {
     );
 }
 
-/// T-P1.2-08: loading never changes a file, neither a torn tail nor a missing
-/// `\n` (R3-1, N2).
+/// T-P1.2-08: loading never changes a file (R3-1, N2).
 #[test]
 fn t08_load_alone_never_modifies() {
     for (i, content) in [
@@ -280,8 +270,7 @@ fn t08_load_alone_never_modifies() {
     }
 }
 
-/// T-P1.2-09: a second cut is appended to the existing `.torn` after its own
-/// header (S4).
+/// T-P1.2-09: a second cut is appended to the existing `.torn` after its own header (S4).
 #[test]
 fn t09_second_cut_appends_to_torn_file() {
     let mut home = Home::new("t09");
@@ -356,8 +345,7 @@ fn t11_blank_lines_and_crlf() {
     assert!(added.ends_with('\n') && !added.contains('\r'), "{added:?}");
 }
 
-/// T-P1.2-12: a torn tail cut inside a multi-byte UTF-8 character is torn,
-/// and `.torn` keeps the raw bytes (R3, S2).
+/// T-P1.2-12: a torn tail cut inside a multi-byte character is torn, and `.torn` keeps the raw bytes (R3, S2).
 #[test]
 fn t12_torn_inside_utf8() {
     let mut home = Home::new("t12");
@@ -377,8 +365,7 @@ fn t12_torn_inside_utf8() {
     );
 }
 
-/// T-P1.2-13: the warning names the file but never holds chat content (R3,
-/// R3-1).
+/// T-P1.2-13: the warning names the file but never holds chat content (R3, R3-1).
 #[test]
 fn t13_warning_holds_no_content() {
     let mut home = Home::new("t13");
@@ -399,9 +386,7 @@ fn t13_warning_holds_no_content() {
     );
 }
 
-/// T-P1.2-14: a corrupt middle line fails the load with the 1-based line
-/// number, appends fail the same way, and a fixed file works again (A2, R4,
-/// S5).
+/// T-P1.2-14: a corrupt middle line fails loads and appends with its 1-based number; a fixed file works again (A2, R4, S5).
 #[test]
 fn t14_corrupt_middle_line() {
     let mut home = Home::new("t14");
@@ -432,9 +417,7 @@ fn t14_corrupt_middle_line() {
     assert_eq!(home.store.append_message(&id, &note(6)).expect("append"), 6);
 }
 
-/// T-P1.2-14 (b): S5 also holds when a middle line is damaged after the store
-/// last appended and the file length did not change: once a load has failed
-/// with R4, appends fail too.
+/// T-P1.2-14 (b): once a load has failed with R4, appends fail too, even when the file length did not change (S5).
 #[test]
 fn t14b_corrupt_after_append_same_length() {
     let home = Home::new("t14b");
@@ -501,8 +484,7 @@ fn t15_corrupt_line_variants() {
     }
 }
 
-/// T-P1.2-16: a corrupt penultimate line is not masked by a torn tail (R3,
-/// R4, S5).
+/// T-P1.2-16: a corrupt penultimate line is not masked by a torn tail (R3, R4, S5).
 #[test]
 fn t16_corrupt_penultimate_and_torn_last() {
     let mut home = Home::new("t16");
@@ -544,8 +526,7 @@ fn t17_very_long_line() {
         .expect("append after");
 }
 
-/// T-P1.2-18: random bytes and mutations never panic a load (R3, R4, R1,
-/// S6).
+/// T-P1.2-18: random bytes and mutations never panic a load (R3, R4, R1, S6).
 #[test]
 fn t18_fuzzed_contents_never_panic() {
     let mut home = Home::new("t18");
@@ -587,9 +568,7 @@ fn t18_fuzzed_contents_never_panic() {
     }
 }
 
-/// T-P1.2-19: a record with a higher `v` fails as "newer format", in the
-/// middle or as the last line (never torn), and appends fail the same way
-/// (A3, R1, S29).
+/// T-P1.2-19: a higher `v` fails as "newer format", also as the last line, and appends fail the same way (A3, R1, S29).
 #[test]
 fn t19_newer_format_record() {
     let newer = "{\"v\":2,\"seq\":9,\"future\":true}\n";

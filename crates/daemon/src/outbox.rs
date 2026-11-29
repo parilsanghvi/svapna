@@ -1,13 +1,4 @@
-//! A connection's bounded outbound queue of notifications (P1.5 P5).
-//!
-//! Chat events and replayed events are queued here and written by the
-//! connection's own loop as the pipe drains. The queue holds at most
-//! [`MAX_EVENTS`] events or [`MAX_BYTES`] bytes; an event that does not fit
-//! is refused ([`PushError::Full`]) and the chat hub ends that
-//! subscription with `chat.subscriptionEnded`, which (like any control
-//! notification) is queued past the bound so the client always learns of
-//! it. A replay waits for room ([`Outbox::wait_room`]) instead of filling
-//! the queue, so it never overflows it by itself.
+//! A connection's bounded outbound notification queue (P1.5 P5); control notifications go past the bound.
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
@@ -84,11 +75,8 @@ impl Outbox {
     }
 
     /// Queues an event of subscription `sub`, within the bound.
-    ///
     /// # Errors
-    ///
-    /// [`PushError::Full`] at the bound, [`PushError::Closed`] once the
-    /// connection is gone.
+    /// [`PushError::Full`] at the bound, [`PushError::Closed`] once the connection is gone.
     pub fn push_event(
         &self,
         sub: u64,
@@ -152,9 +140,7 @@ impl Outbox {
     }
 
     /// Queues a control notification past the bound.
-    ///
     /// # Errors
-    ///
     /// [`PushError::Closed`] once the connection is gone.
     pub fn push_control(&self, method: &'static str, line: String) -> Result<(), PushError> {
         let mut state = self.lock();
@@ -203,8 +189,7 @@ impl Outbox {
         self.ready.notified().await;
     }
 
-    /// Waits until the queue has room for a replay to push more, or the
-    /// connection is gone (then false).
+    /// Waits for room for a replay to push more; false once the connection is gone.
     pub async fn wait_room(&self) -> bool {
         loop {
             let notified = self.drained.notified();

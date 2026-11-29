@@ -1,5 +1,4 @@
-//! The context builder, history and prompt at the unit level (P1.4 C1 to
-//! C5, G2, H9 to H12, K2): T-P1.4-78, 80, 81, 122 to 125, 128, 149.
+//! Context builder, history and prompt units (P1.4 C1 to C5): T-P1.4-78, 80, 81, 122 to 125, 128, 149.
 
 use serde_json::{Map, Value, json};
 use svapna_agent::context::{Slots, check_budgets, estimate_history, system_instruction};
@@ -32,9 +31,7 @@ fn user(text: &str) -> Message {
     }
 }
 
-/// T-P1.4-122, 149 and 134's version: the version line is parsed and never
-/// sent; the text is the rest, trailing whitespace trimmed (H12); no slot
-/// labels when the slots are empty.
+/// T-P1.4-122, 149 and 134's version: version line parsed and never sent, text trimmed (H12).
 #[test]
 fn t122_t149_system_prompt() {
     let first = SYSTEM_PROMPT_SOURCE.lines().next().unwrap_or_default();
@@ -64,8 +61,7 @@ fn t122_t149_system_prompt() {
     );
 }
 
-/// T-P1.4-123: slots follow the prompt as labelled sections, in C1's order,
-/// each left out when empty.
+/// T-P1.4-123: slots follow the prompt as labelled sections, in C1's order, each left out when empty.
 #[test]
 fn t123_slot_order() {
     let slots = Slots {
@@ -77,8 +73,7 @@ fn t123_slot_order() {
     assert_eq!(s, "P\n\n## Root profile\n\nR\n\n## Project config\n\nC");
 }
 
-/// T-P1.4-78 (H9): the history estimate is over the serialised `contents`,
-/// and the budget boundary is exact.
+/// T-P1.4-78 (H9): the history estimate is over the serialised `contents`; the boundary is exact.
 #[test]
 fn t78_budget_boundary() {
     let req = request(vec![user("hello there, this is a message")]);
@@ -97,8 +92,7 @@ fn t78_budget_boundary() {
     assert!(check_budgets("p", &Slots::default(), &req, &budgets, None).is_err());
 }
 
-/// T-P1.4-80 (C4, G9, H9): a known context size caps the history at size
-/// minus the other parts' actual sizes and 8,000; unknown means no cap.
+/// T-P1.4-80 (C4, G9, H9): a known context size caps the history; unknown means no cap.
 #[test]
 fn t80_context_size_cap() {
     let req = request(vec![user(&"x".repeat(3000))]);
@@ -133,9 +127,7 @@ fn t81_part_over_budget() {
     assert!(check_budgets("p", &slots, &req, &budgets, None).is_err());
 }
 
-/// T-P1.4-124 (C3, H11), 125 (G2) and 33 (H1): spans joined with no
-/// separator; model parts with their provider values; an empty model
-/// message left out; a re-ask as a prefixed user note.
+/// T-P1.4-124 (C3, H11), 125 (G2) and 33 (H1): how stored records become history.
 #[test]
 fn t124_t125_history() {
     let records = [

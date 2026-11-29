@@ -1,5 +1,4 @@
-//! `config.toml` (T-P1.2-47 config part, 53 to 60, 117; A9, C1 to C4, S7,
-//! S12, S13, S35, S43).
+//! `config.toml` (T-P1.2-47 config part, 53 to 60, 117; A9, C1 to C4, S7, S12, S13, S35, S43).
 
 use std::time::Duration;
 
@@ -24,8 +23,7 @@ fn keys(c: &LoadedConfig) -> Vec<String> {
         .collect()
 }
 
-/// T-P1.2-53: a missing file gives every default, no warning, and is not
-/// created (A9, C1, C2).
+/// T-P1.2-53: a missing file gives every default, no warning, and is not created (A9, C1, C2).
 #[test]
 fn t53_missing_config_defaults() {
     let dir = TempDir::new("t53");
@@ -44,8 +42,7 @@ fn t53_missing_config_defaults() {
     assert!(!p.exists(), "config.toml created");
 }
 
-/// T-P1.2-54: valid values apply, boundaries are accepted, any role name
-/// works, and an unset role falls back to `models.wake` (C2, S12).
+/// T-P1.2-54: valid and boundary values apply, any role name works, an unset role falls back to `models.wake` (C2, S12).
 #[test]
 fn t54_valid_values_and_roles() {
     let c = load(
@@ -69,8 +66,7 @@ fn t54_valid_values_and_roles() {
     assert_eq!(low.config.shell_timeout_seconds(), 1);
 }
 
-/// T-P1.2-55: an invalid value falls back to its default with a warning
-/// naming the key; other keys still apply (A9, C3, S12, S35).
+/// T-P1.2-55: an invalid value falls back with a warning naming the key; other keys still apply (A9, C3, S12, S35).
 #[test]
 fn t55_invalid_values_fall_back() {
     let cases = [
@@ -134,8 +130,7 @@ fn t55_invalid_values_fall_back() {
     }
 }
 
-/// T-P1.2-57: unknown keys are kept silently, also through a svapna write
-/// (C3, C4, S12).
+/// T-P1.2-57: unknown keys are kept silently, also through a svapna write (C3, C4, S12).
 #[test]
 fn t57_unknown_keys_silent_and_kept() {
     let dir = TempDir::new("t57");
@@ -160,9 +155,7 @@ fn t57_unknown_keys_silent_and_kept() {
     assert!(after.contains("layer1_retries = 4"), "{after}");
 }
 
-/// T-P1.2-58: "set config value" keeps comments, order, blank lines, unknown
-/// keys, spacing, quoting and CRLF endings; only the value changes (A9, C4,
-/// S13, R5).
+/// T-P1.2-58: "set config value" keeps comments, order, unknown keys, spacing, quoting and CRLF; only the value changes (A9, C4, S13, R5).
 #[test]
 fn t58_set_keeps_everything_else() {
     let dir = TempDir::new("t58");
@@ -198,8 +191,7 @@ fn t58_set_keeps_everything_else() {
     assert!(leftovers.is_empty(), "temp files left: {leftovers:?}");
 }
 
-/// T-P1.2-59 (store level): a loaded config does not change when the file
-/// changes; a new load sees the change (C1).
+/// T-P1.2-59 (store level): a loaded config does not change with the file; a new load sees the change (C1).
 #[test]
 fn t59_loaded_config_is_a_snapshot() {
     let dir = TempDir::new("t59");
@@ -211,9 +203,7 @@ fn t59_loaded_config_is_a_snapshot() {
     assert_eq!(load_config(&p).config.layer1_retries(), 4);
 }
 
-/// T-P1.2-60: a BOM is accepted and kept on write; a syntax error or a
-/// duplicate key gives all defaults and one "unreadable" warning; a timeout
-/// above the max is clamped, also when the timeout is the default (S12, S35).
+/// T-P1.2-60: a BOM is kept; syntax errors or duplicate keys give defaults and one warning; over-max timeouts clamp (S12, S35).
 #[test]
 fn t60_config_oddities() {
     // (a) BOM.
@@ -252,8 +242,7 @@ fn t60_config_oddities() {
     assert!(matches!(c.warnings[0], ConfigWarning::Clamped { .. }));
 }
 
-/// T-P1.2-47 (config part): `config.toml` locked past 2 s means all defaults
-/// plus one "unreadable" warning; a 1 s lock is retried through (S12, R6).
+/// T-P1.2-47 (config part): locked past 2 s means all defaults and one "unreadable" warning; 1 s is retried through (S12, R6).
 #[test]
 fn t47_locked_config() {
     let dir = TempDir::new("t47c");
@@ -277,10 +266,7 @@ fn t47_locked_config() {
     );
 }
 
-/// T-P1.2-117: "set config value" re-reads the file just before writing,
-/// creates a missing file with only that key, rejects bad values, and puts
-/// new keys at the end of their table or a new table at the end (S13, S35,
-/// C1).
+/// T-P1.2-117: "set config value" re-reads before writing, creates a missing file, rejects bad values, and places new keys (S13, S35, C1).
 #[test]
 fn t117_set_config_value_rules() {
     let dir = TempDir::new("t117");

@@ -1,6 +1,4 @@
-//! The system prompt (P1.4 C2, D22): `prompts/system.md`, compiled in. Its
-//! first line is `version: <n>`; that line is never sent, and the version
-//! goes into each task record (T1).
+//! The compiled-in system prompt (P1.4 C2, D22); its `version: <n>` line is never sent (T1).
 
 use std::fmt;
 
@@ -35,11 +33,8 @@ impl fmt::Display for PromptError {
 
 impl std::error::Error for PromptError {}
 
-/// Parses a prompt file: the first line must be `version: <n>`; the text is
-/// everything after that line.
-///
+/// Parses a prompt file whose first line must be `version: <n>`.
 /// # Errors
-///
 /// [`PromptError::NoVersionLine`] when the first line is anything else.
 pub fn parse_system_prompt(source: &str) -> Result<SystemPrompt<'_>, PromptError> {
     let (first, text) = source.split_once('\n').unwrap_or((source, ""));
@@ -53,9 +48,7 @@ pub fn parse_system_prompt(source: &str) -> Result<SystemPrompt<'_>, PromptError
 }
 
 /// The compiled-in system prompt.
-///
 /// # Errors
-///
 /// As for [`parse_system_prompt`]; only a broken build fails here.
 pub fn system_prompt() -> Result<SystemPrompt<'static>, PromptError> {
     parse_system_prompt(SYSTEM_PROMPT_SOURCE)

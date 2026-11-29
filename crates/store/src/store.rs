@@ -15,12 +15,7 @@ use crate::usage::UsageTotals;
 /// How old a leftover temp file must be before start-up deletes it (S21).
 pub const STALE_TEMP_AGE: Duration = Duration::from_hours(24);
 
-/// svapna's plain-file store, rooted at an explicit folder: svapna home for
-/// the daemon, any folder for tests. Nothing is written outside it (N1).
-///
-/// The daemon is the only writer under the root (D6). One `Store` per root
-/// serialises the writes that must not interleave: the records of one chat
-/// (R2) and the usage meter.
+/// svapna's plain-file store; the daemon is the only writer and one `Store` per root serialises a chat's records and the meter (N1, D6, R2).
 pub struct Store {
     root: PathBuf,
     clock: Arc<dyn Clock>,
@@ -39,15 +34,13 @@ impl std::fmt::Debug for Store {
 }
 
 impl Store {
-    /// A store rooted at `root`, with the system clock. Nothing is created
-    /// until something is written.
+    /// Nothing is created until something is written.
     #[must_use]
     pub fn open(root: impl Into<PathBuf>) -> Self {
         Self::with_clock(root, Arc::new(SystemClock))
     }
 
-    /// A store rooted at `root`, with an injected clock and local-offset
-    /// source (S10).
+    /// With an injected clock and local-offset source (S10).
     #[must_use]
     pub fn with_clock(root: impl Into<PathBuf>, clock: Arc<dyn Clock>) -> Self {
         Self {
@@ -76,9 +69,7 @@ impl Store {
         self.clock.now()
     }
 
-    /// Deletes leftover whole-file temp files (`<file>.tmp.<pid>.<random>`)
-    /// older than a day anywhere under the root (S21, S38). The daemon calls
-    /// this when it starts. Returns how many were deleted.
+    /// Deletes temp files older than a day under the root; the daemon calls this at start (S21, S38).
     pub fn clean_stale_temp_files(&self) -> usize {
         fsx::clean_temp_files(&self.root, self.now(), STALE_TEMP_AGE)
     }

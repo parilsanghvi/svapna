@@ -1,5 +1,4 @@
-//! Stream assembly: P1.3-A1, A2, A3 and I2 to I5, G5, N4, V10, V11, V19,
-//! V20 (T-P1.3-01, 03 to 07, 09 to 14, 101, 113, 114).
+//! Stream assembly (T-P1.3-01, 03 to 07, 09 to 14, 101, 113, 114).
 
 use serde_json::{Value, json};
 use svapna_provider::{Event, Message, Part, ProviderError, Role, ToolOutcome};
@@ -117,8 +116,7 @@ fn is_call_id(id: &str) -> bool {
         .is_some_and(|u| u.get_version_num() == 7)
 }
 
-/// T-P1.3-05: call ids are `call_` + a version 7 UUID, unique across turns and
-/// despite duplicate Gemini ids (I3, V19).
+/// T-P1.3-05: call ids are `call_` + a version 7 UUID, unique across turns and duplicate Gemini ids (I3).
 #[tokio::test(start_paused = true)]
 async fn t05_call_ids_unique() {
     let dup = sse_variant("synthetic-tool-call-two", |values| {
@@ -250,8 +248,7 @@ async fn t07_odd_function_calls() {
     }
 }
 
-/// Runs `name`, then a second call with the model message and ok results,
-/// and returns the first events and the second request's model content.
+/// Runs `name` then a follow-up call; returns the first events and the second request's model content.
 async fn echo(name: &str) -> (Vec<Event>, Value) {
     let h = H::new(vec![respond(name), respond("synthetic-text-answer")]);
     let (events, _) = h.run_simple().await;
@@ -265,8 +262,7 @@ async fn echo(name: &str) -> (Vec<Event>, Value) {
     (events, body["contents"][1].clone())
 }
 
-/// The fixture's model parts, in order, as Gemini sent them (thought parts
-/// included).
+/// The fixture's model parts as Gemini sent them, thought parts included.
 fn gemini_parts(name: &str) -> Vec<Value> {
     data_values(&fixture(name))
         .iter()
@@ -298,8 +294,7 @@ async fn t09_function_call_signature_echoed() {
     );
 }
 
-/// T-P1.3-10: a signature on a final empty-text part is its own part and is
-/// echoed in Gemini's position (A3, V10).
+/// T-P1.3-10: a signature on a final empty-text part is its own part, echoed in place (A3, V10).
 #[tokio::test(start_paused = true)]
 async fn t10_final_empty_part_signature() {
     let (events, content) = echo("synthetic-text-signed-final").await;
@@ -400,8 +395,7 @@ async fn t13_signature_bytes_survive_storage() {
     assert_eq!(echoed, json!(sig));
 }
 
-/// T-P1.3-14: unknown provider-only fields end the part and round-trip
-/// (I2, I5, V11).
+/// T-P1.3-14: unknown provider-only fields end the part and round-trip (I2, I5, V11).
 #[tokio::test(start_paused = true)]
 async fn t14_unknown_fields_round_trip() {
     let h = H::new(vec![
@@ -473,8 +467,7 @@ async fn t101_merging_rules() {
     );
 }
 
-/// T-P1.3-113: thought parts are never text; a signed thought is an empty
-/// part at its position, echoed with `thought: true` (G5, V10, V11).
+/// T-P1.3-113: thoughts are never text; a signed one is an empty part echoed with `thought: true` (G5).
 #[tokio::test(start_paused = true)]
 async fn t113_thought_never_text() {
     let (events, content) = echo("synthetic-thought-signed").await;

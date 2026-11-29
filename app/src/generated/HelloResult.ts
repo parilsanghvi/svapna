@@ -2,8 +2,7 @@
 import type { BuildVersion } from "./BuildVersion";
 
 /**
- * Result of a successful `daemon.hello` (H5), and the error data of -32003
- * (H4, K13). Frozen across protocol versions.
+ * Result of a successful `daemon.hello` (H5) and -32003's error data (H4, K13); frozen (H1).
  */
 export type HelloResult = { 
 /**

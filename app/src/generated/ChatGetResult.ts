@@ -3,8 +3,7 @@ import type { ChatState } from "./ChatState";
 import type { StoredChatEvent } from "./StoredChatEvent";
 
 /**
- * Result of `chat.get` (M3): the chat's meta plus every stored event, in
- * order.
+ * Result of `chat.get` (M3): the chat's meta plus every stored event, in order.
  */
 export type ChatGetResult = { 
 /**

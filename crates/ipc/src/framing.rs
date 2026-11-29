@@ -33,11 +33,7 @@ impl fmt::Display for FrameError {
 
 impl std::error::Error for FrameError {}
 
-/// Reads `\n`-terminated lines of at most a byte limit (16 MiB by default,
-/// not counting the `\n`).
-///
-/// [`LineReader::next_line`] is cancel safe: partial input stays buffered in
-/// the reader, so it can be used in `tokio::select!`.
+/// Reads `\n`-terminated lines up to a byte limit (16 MiB by default); `next_line` is cancel safe.
 #[derive(Debug)]
 pub struct LineReader<R> {
     inner: R,
@@ -62,15 +58,9 @@ impl<R: AsyncRead + Unpin> LineReader<R> {
         }
     }
 
-    /// The next line, without its `\n`. `Ok(None)` at end of input (a
-    /// partial last line without `\n` is dropped).
-    ///
+    /// The next line without its `\n`; `Ok(None)` at end of input, dropping a partial last line.
     /// # Errors
-    ///
-    /// [`FrameError::TooLong`] as soon as more than the limit is buffered
-    /// without a newline; [`FrameError::InvalidUtf8`] for a line that is not
-    /// UTF-8; [`FrameError::Io`] if the read fails. After an error the
-    /// connection should be closed.
+    /// [`FrameError`] when over the limit, not UTF-8, or the read fails; then close the connection.
     pub async fn next_line(&mut self) -> Result<Option<String>, FrameError> {
         loop {
             if let Some(rel) = self.buf[self.scanned..].iter().position(|&b| b == b'\n') {
@@ -105,8 +95,7 @@ impl<R: AsyncRead + Unpin> LineReader<R> {
     }
 }
 
-/// True for the errors a pipe reports when the other end has gone, which
-/// count as end of input.
+/// True for pipe errors meaning the other end has gone, which count as end of input.
 fn is_closed(e: &io::Error) -> bool {
     matches!(
         e.kind(),
@@ -117,9 +106,7 @@ fn is_closed(e: &io::Error) -> bool {
 }
 
 /// Writes one message as a JSON line and flushes it.
-///
 /// # Errors
-///
 /// Fails if the message cannot be serialised or the write fails.
 pub async fn write_message<W, T>(writer: &mut W, message: &T) -> io::Result<()>
 where

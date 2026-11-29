@@ -1,9 +1,4 @@
-//! Opening a file as text, streamed (P1.4 R1, H25, H26).
-//!
-//! The first 8 KB decide: a UTF-8 BOM is dropped; a UTF-16 BOM (either byte
-//! order) makes the file UTF-16 text, decoded to UTF-8 as it is read; with
-//! no BOM, a NUL byte in the first 8 KB makes the file binary. Bytes that
-//! are not valid UTF-8 are left for the line reader to decode lossily.
+//! Opening a file as text, streamed (P1.4 R1, H25, H26): BOMs decide, else a NUL in 8 KB means binary.
 
 use std::io::{self, BufRead, BufReader, Read};
 
@@ -26,9 +21,7 @@ fn read_head(reader: &mut impl Read, n: usize) -> io::Result<Vec<u8>> {
 }
 
 /// Opens `reader` as text (H25, H26).
-///
 /// # Errors
-///
 /// Fails if the first bytes cannot be read.
 pub fn open_text<R: Read + Send + 'static>(mut reader: R) -> io::Result<TextFile> {
     let head = read_head(&mut reader, BINARY_SNIFF_BYTES)?;

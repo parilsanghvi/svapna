@@ -1,13 +1,11 @@
-//! Layer 1 at the unit level (P1.4 V1, R1): T-P1.4-19 to 21, 30 and 31.
-//! The re-ask flow itself runs in the daemon's P1.4 tests.
+//! Layer 1 units (P1.4 V1, R1): T-P1.4-19 to 21, 30, 31; the re-ask flow runs in the daemon tests.
 
 use serde_json::{Value, json};
 use svapna_agent::tools::{declarations, schema, validate};
 
 use crate::support::obj;
 
-/// T-P1.4-31: exactly three declarations, each a strict object schema with
-/// R1's bounds; the same schema layer 1 checks.
+/// T-P1.4-31: three strict object schemas with R1's bounds, the same ones layer 1 checks.
 #[test]
 fn t31_declarations() {
     let decls = declarations();
@@ -68,8 +66,7 @@ fn t18_unknown_tools() {
     }
 }
 
-/// T-P1.4-19, 21 and 30: schema failures and unknown arguments fail with
-/// the validator's own text.
+/// T-P1.4-19, 21 and 30: schema failures and unknown arguments fail with the validator's own text.
 #[test]
 fn t19_t21_t30_schema_failures() {
     let rows: Vec<(&str, Value)> = vec![

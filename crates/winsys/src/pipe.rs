@@ -22,8 +22,7 @@ use crate::wide;
 /// Buffer size, in bytes, of each direction of a pipe instance.
 const PIPE_BUFFER_SIZE: u32 = 64 * 1024;
 
-/// The security quality-of-service flags a client passes when it opens the
-/// daemon's pipe: impersonation limited to identification (C0, K19).
+/// Impersonation limited to identification for clients opening the daemon's pipe (C0, K19).
 pub const CLIENT_SECURITY_QOS_FLAGS: u32 = SECURITY_IDENTIFICATION;
 
 /// The flags [`create_pipe_server`] passes to `CreateNamedPipeW` (K16).
@@ -42,17 +41,14 @@ impl PipeFlags {
         self.pipe_mode & PIPE_REJECT_REMOTE_CLIENTS != 0
     }
 
-    /// True if the instance must be the first with its name
-    /// (`FILE_FLAG_FIRST_PIPE_INSTANCE`).
+    /// Sets `FILE_FLAG_FIRST_PIPE_INSTANCE`.
     #[must_use]
     pub fn is_first_instance(self) -> bool {
         self.open_mode & FILE_FLAG_FIRST_PIPE_INSTANCE != 0
     }
 }
 
-/// The flags used to create a pipe instance (K16). Pure; the wrapper uses it.
-/// Remote clients are rejected on every instance; the first-instance flag is
-/// set only when `first_instance` is true.
+/// Pipe creation flags (K16): remote clients always rejected, first-instance only when asked.
 #[must_use]
 pub fn pipe_creation_flags(first_instance: bool) -> PipeFlags {
     let mut open_mode = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
@@ -65,25 +61,15 @@ pub fn pipe_creation_flags(first_instance: bool) -> PipeFlags {
     }
 }
 
-/// Creates one instance of the named pipe `name` (for example
-/// `\\.\pipe\svapna-...`), with an access list that grants the current user
-/// only (S2), remote clients rejected, and, when `first_instance` is true,
-/// the first-instance flag, so creation fails if any process already holds
-/// the name (S3). The flags come from [`pipe_creation_flags`].
-///
-/// Must be called from within a tokio runtime.
-///
+/// Creates a pipe instance granting the current user only (S2), first-instance when asked (S3); call within a tokio runtime.
 /// # Errors
-///
-/// Fails if the pipe cannot be created; with `first_instance`, a name that is
-/// already in use fails with an error for which [`is_name_in_use`] is true.
+/// Fails if the pipe cannot be created; a name in use with `first_instance` gives an error [`is_name_in_use`] accepts.
 pub fn create_pipe_server(name: &str, first_instance: bool) -> io::Result<NamedPipeServer> {
     let flags = pipe_creation_flags(first_instance);
     let sd = SecurityDescriptor::owner_only("GA")?;
     let attrs = sd.attributes();
     let wide_name = wide(name.as_ref());
-    // SAFETY: `wide_name` is NUL-terminated and `attrs` points at a
-    // descriptor that lives until after the call.
+    // SAFETY: `wide_name` is NUL-terminated and `attrs` points at a descriptor that outlives the call.
     let handle = unsafe {
         CreateNamedPipeW(
             wide_name.as_ptr(),
@@ -99,9 +85,7 @@ pub fn create_pipe_server(name: &str, first_instance: bool) -> io::Result<NamedP
     if handle == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: `handle` is a pipe handle we own, opened for overlapped I/O as
-    // tokio requires; ownership moves to the NamedPipeServer (which closes
-    // it, also when this call fails).
+    // SAFETY: we own `handle`, opened overlapped as tokio requires; NamedPipeServer takes it and closes it, also on failure.
     unsafe { NamedPipeServer::from_raw_handle(handle) }
 }
 
@@ -124,9 +108,7 @@ pub fn is_pipe_not_found(err: &io::Error) -> bool {
 }
 
 /// The process id of the client connected to a server pipe instance (S4).
-///
 /// # Errors
-///
 /// Fails if the handle is not a connected server end.
 pub fn pipe_client_process_id(server: BorrowedHandle<'_>) -> io::Result<u32> {
     let mut pid = 0u32;
@@ -138,9 +120,7 @@ pub fn pipe_client_process_id(server: BorrowedHandle<'_>) -> io::Result<u32> {
 }
 
 /// The process id of the server of a client pipe handle (C0).
-///
 /// # Errors
-///
 /// Fails if the handle is not a connected client end.
 pub fn pipe_server_process_id(client: BorrowedHandle<'_>) -> io::Result<u32> {
     let mut pid = 0u32;

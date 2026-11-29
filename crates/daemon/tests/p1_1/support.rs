@@ -1,7 +1,4 @@
-//! Shared fixtures for the P1.1 integration tests: the harness described in
-//! docs/specs/p1.1-protocol-tests.md ("Harness and conventions"). Every
-//! daemon runs with its own temp `SVAPNA_HOME`; nothing here touches the real
-//! `%USERPROFILE%\.svapna` or a real running daemon.
+//! Shared fixtures for the P1.1 integration tests; nothing here touches the real `%USERPROFILE%\.svapna` or a running daemon.
 
 use std::ffi::OsString;
 use std::io;
@@ -26,13 +23,7 @@ pub const PROTO: u32 = svapna_protocol::PROTOCOL_VERSION;
 /// 16 MiB (W2, K12).
 pub const MIB16: usize = 16 * 1024 * 1024;
 
-/// A `provider` value the daemon rejects with -32602 before it touches the
-/// key store (P1.3 V17). Since P1.3 the daemon stores keys for real, and
-/// these tests spawn the real daemon binary, whose key store is the Windows
-/// Credential Manager; every `provider.setKey` sent here must therefore be
-/// one the daemon refuses before storage (P1.3 D2). Successful `setKey`
-/// calls are tested in the P1.3 tests with the in-process test daemon and
-/// an in-memory key store.
+/// A `provider` the daemon rejects before touching the key store (P1.3 V17, D2): these tests run the real binary, whose store is Credential Manager.
 pub const NOT_A_PROVIDER: &str = "p1-1-test-not-a-provider";
 
 /// This build as a `clientVersion` / `daemonVersion` JSON object.
@@ -45,7 +36,6 @@ pub fn version(semver: &str, build_id: &str) -> Value {
     json!({ "semver": semver, "buildId": build_id })
 }
 
-// ---------------------------------------------------------------------------
 // Temp folders
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -128,11 +118,9 @@ pub async fn wait_for_async(limit: Duration, mut cond: impl FnMut() -> bool) -> 
     }
 }
 
-// ---------------------------------------------------------------------------
 // Pipe names
 
-/// The pipe name for `home`, through the product's helper (harness use; S1 is
-/// checked independently by T-P1.1-79).
+/// The pipe name for `home`, through the product's helper (S1 is checked independently by T-P1.1-79).
 pub fn pipe_for(home: &Path) -> String {
     svapna_ipc::home::pipe_name_for_home(home).expect("pipe name")
 }
@@ -159,8 +147,7 @@ pub fn whoami_sid() -> String {
     .clone()
 }
 
-/// SHA-256 of `bytes` as lower-case hex, computed independently by
-/// PowerShell / .NET.
+/// SHA-256 of `bytes` as lower-case hex, computed independently by PowerShell / .NET.
 pub fn sha256_hex_independent(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     let mut hex = String::new();
@@ -175,8 +162,7 @@ pub fn sha256_hex_independent(bytes: &[u8]) -> String {
     out
 }
 
-/// The canonical home of K14 / K30, computed independently: create, resolve
-/// the final path, strip `\\?\`, trim trailing separators, `to_lowercase`.
+/// The canonical home of K14 / K30, computed independently.
 pub fn canonical_independent(home: &Path) -> String {
     std::fs::create_dir_all(home).expect("create home");
     let resolved = std::fs::canonicalize(home).expect("canonicalize");
@@ -212,7 +198,6 @@ pub fn pipe_exists(full_name: &str) -> bool {
         .any(|p| p.to_ascii_lowercase() == short)
 }
 
-// ---------------------------------------------------------------------------
 // The daemon under test
 
 /// A daemon started with its own `SVAPNA_HOME` (`TestDaemon` in the harness).
@@ -308,7 +293,6 @@ pub fn spawn_daemon_exe(exe: &Path, home: &Path) -> Child {
         .expect("spawn daemon")
 }
 
-// ---------------------------------------------------------------------------
 // The raw client (RawClient in the harness)
 
 /// What a read produced.
@@ -446,7 +430,6 @@ pub fn code(r: &Value) -> Option<i64> {
         .and_then(Value::as_i64)
 }
 
-// ---------------------------------------------------------------------------
 // Logs and processes
 
 pub fn log_text(home: &Path) -> String {
@@ -509,8 +492,7 @@ pub fn process_path(pid: u32) -> Option<String> {
     (!p.is_empty()).then_some(p)
 }
 
-/// The daemons a home's log says were started that are still running from
-/// `exe` (the path check guards against a reused pid).
+/// Daemons a home's log says were started that still run from `exe` (the path check guards against a reused pid).
 pub fn alive_started_from(home: &Path, exe: &Path) -> Vec<u32> {
     started_pids(home)
         .into_iter()
@@ -532,15 +514,12 @@ pub fn s3_reasons(home: &Path) -> Vec<String> {
         .collect()
 }
 
-// ---------------------------------------------------------------------------
 // The client process (ClientExe) and the stand-in exe
 
-/// The stand-in test binary (`tests/stand_in.rs`), built by `cargo test`
-/// alongside this one.
+/// The stand-in test binary (`tests/stand_in.rs`), built by `cargo test` alongside this one.
 pub fn stand_in_exe() -> PathBuf {
     let exe = std::env::current_exe().expect("current exe");
-    // Test binaries live in target/debug/deps, or with cargo's newer build-dir
-    // layout in target/debug/build/<package>/<hash>/out: search near this one.
+    // Test binaries live in target/debug/deps or, with cargo's newer build-dir layout, under target/debug/build.
     let mut roots: Vec<PathBuf> = exe
         .ancestors()
         .skip(1)
@@ -586,8 +565,7 @@ fn find_stand_in(dir: &Path, depth: u32, best: &mut Option<(std::time::SystemTim
     }
 }
 
-/// A folder holding `client.exe` (the stand-in) and, optionally, the real
-/// daemon as `svapna-daemon.exe` next to it (K22), plus a temp home.
+/// A folder with `client.exe` and, optionally, the real daemon as `svapna-daemon.exe` beside it (K22), plus a temp home.
 pub struct ClientLayout {
     pub dir: TempDir,
     pub home: TempDir,
@@ -706,8 +684,7 @@ impl ClientRun {
     }
 }
 
-/// Runs a blocking closure on the blocking pool (so in-process fakes keep
-/// being served on the test's runtime).
+/// Runs a closure on the blocking pool, so in-process fakes keep being served.
 pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     tokio::task::spawn_blocking(f).await.expect("blocking task")
 }
@@ -725,8 +702,7 @@ pub fn pe_subsystem(exe: &Path) -> u16 {
     let bytes = std::fs::read(exe).expect("read exe");
     let pe = u32::from_le_bytes(bytes[0x3c..0x40].try_into().expect("e_lfanew")) as usize;
     assert_eq!(&bytes[pe..pe + 4], b"PE\0\0", "no PE signature");
-    // Optional header starts after the 4-byte signature and the 20-byte file header;
-    // Subsystem is at offset 68 in both PE32 and PE32+.
+    // The optional header follows the 4-byte signature and 20-byte file header; Subsystem is at offset 68 in PE32 and PE32+.
     let off = pe + 24 + 68;
     u16::from_le_bytes([bytes[off], bytes[off + 1]])
 }

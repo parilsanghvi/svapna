@@ -1,6 +1,4 @@
-//! The key in the provider: P1.3-A10 and K2 to K4, N2, V14, V17, V30
-//! (T-P1.3-61, 62, 64 to 67, 130; the daemon side is in the daemon's
-//! P1.3 tests).
+//! The key in the provider (T-P1.3-61, 62, 64 to 67, 130); the daemon side is in its P1.3 tests.
 
 use std::fmt::Write as _;
 
@@ -13,8 +11,7 @@ use svapna_provider::{
 
 use super::support::{Capture, H, MODEL, entry, last, leak, raw, respond, sse};
 
-/// T-P1.3-67: no key stored: `keyMissing`, nothing sent, no usage (A10,
-/// K4, V6).
+/// T-P1.3-67: no key stored: `keyMissing`, nothing sent, no usage (A10, K4, V6).
 #[tokio::test(start_paused = true)]
 async fn t67_no_key() {
     let mut options = GeminiOptions::default();
@@ -72,8 +69,7 @@ async fn t61_t62_key_per_call() {
     assert_eq!(h.requests().len(), 2);
 }
 
-/// T-P1.3-64 and 65: the key check `provider.setKey` and `svapna-set-key`
-/// share (K2, V17).
+/// T-P1.3-64 and 65: the key check `provider.setKey` and `svapna-set-key` share (K2, V17).
 #[test]
 fn t64_t65_validate_key() {
     for (raw_key, want) in [
@@ -147,8 +143,7 @@ async fn t66_formatting() {
     assert!(leak(&provider_debug, &h.key).is_none(), "{provider_debug}");
 }
 
-/// T-P1.3-130 (provider part): no key in any event, error text or log line
-/// across the error paths.
+/// T-P1.3-130 (provider part): no key in any event, error text or log line across the error paths.
 #[tokio::test(start_paused = true)]
 async fn t130_no_key_anywhere() {
     let capture = Capture::install();
