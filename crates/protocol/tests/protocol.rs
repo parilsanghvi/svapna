@@ -89,7 +89,8 @@ fn t43_secrets_redact() {
     );
 }
 
-/// T-P1.1-73: error code constants (W4, P1).
+/// T-P1.1-73: error code constants (W4, P1), plus -32010 "store damaged"
+/// from P1.2 S37.
 #[test]
 fn t73_error_codes() {
     let want = [
@@ -103,6 +104,7 @@ fn t73_error_codes() {
         (ErrorCode::ProtocolMismatch, -32003),
         (ErrorCode::CallerRefused, -32004),
         (ErrorCode::ReplaceRefused, -32005),
+        (ErrorCode::StoreDamaged, -32010),
     ];
     for (c, n) in want {
         assert_eq!(c.code(), n, "{c:?}");
