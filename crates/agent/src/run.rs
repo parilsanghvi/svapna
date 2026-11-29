@@ -43,6 +43,13 @@ pub const REPEAT_LIMIT: u32 = 3;
 pub trait EventSink: Send + Sync {
     /// Sends one stored event.
     fn publish(&self, chat_id: &ChatId, seq: u64, event: &ChatEvent);
+
+    /// The run's final `taskState` is stored and the chat is `idle` again;
+    /// called just before that event is published, so a client that reacts
+    /// to it can send at once (the daemon releases the chat here).
+    fn finish(&self, chat_id: &ChatId) {
+        let _ = chat_id;
+    }
 }
 
 /// The settings a run takes from config (L4, V3, C4).
@@ -232,6 +239,8 @@ struct Recorder {
     chat_id: ChatId,
     task_id: String,
     history: ChatHistory,
+    /// Whether the final `taskState` was stored (and the chat set idle).
+    finished: bool,
 }
 
 impl Recorder {
@@ -241,6 +250,18 @@ impl Recorder {
         &mut self,
         event: ChatEvent,
         stored_only: Map<String, Value>,
+    ) -> Result<u64, Fault> {
+        self.put_inner(event, stored_only, false).await
+    }
+
+    /// As [`Recorder::put`]; for the run's final event, the chat is set
+    /// `idle` and the sink told the run is over between storing and
+    /// publishing (T2).
+    async fn put_inner(
+        &mut self,
+        event: ChatEvent,
+        stored_only: Map<String, Value>,
+        last: bool,
     ) -> Result<u64, Fault> {
         let body = record_body(&event, stored_only);
         let store = Arc::clone(&self.store);
@@ -256,6 +277,17 @@ impl Recorder {
             Fault
         })?;
         self.history.apply(&body);
+        if last {
+            let store = Arc::clone(&self.store);
+            let chat = self.chat_id.clone();
+            if let Some(Err(e)) =
+                blocking(move || store.set_chat_state(&chat, ChatState::Idle)).await
+            {
+                log_state_error(&e);
+            }
+            self.finished = true;
+            self.sink.finish(&self.chat_id);
+        }
         self.sink.publish(&self.chat_id, seq, &event);
         Ok(seq)
     }
@@ -281,13 +313,15 @@ impl Recorder {
         state: TaskRunState,
         reason: Option<StopReason>,
     ) -> Result<(), Fault> {
-        self.put(
+        let last = state != TaskRunState::Running;
+        self.put_inner(
             ChatEvent::TaskState {
                 task_id: self.task_id.clone(),
                 state,
                 reason,
             },
             Map::new(),
+            last,
         )
         .await
         .map(|_| ())
@@ -872,6 +906,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         chat_id: chat_id.clone(),
         task_id,
         history,
+        finished: false,
     };
     if !set_state(ChatState::Running).await {
         return RunEnd {
@@ -894,7 +929,11 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         }),
     };
     let outcome = agent.run().await.unwrap_or(RunOutcome::Failed);
-    let _ = set_state(ChatState::Idle).await;
+    // A run that never stored its final event (a store failure) still
+    // leaves the chat idle.
+    if !agent.rec.finished {
+        let _ = set_state(ChatState::Idle).await;
+    }
     RunEnd {
         outcome,
         history: agent.rec.history,

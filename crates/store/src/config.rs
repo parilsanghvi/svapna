@@ -84,6 +84,20 @@ impl ContextBudgets {
 
 const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
 
+/// Whether a model name is valid (P1.3 G1, V14, V29): non-empty, ASCII
+/// letters, digits, `.`, `-` and `_` only, not starting with `.`, and never
+/// containing `..`. An invalid `models.<role>` falls back with a warning
+/// (C3, S35).
+#[must_use]
+pub fn is_valid_model_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && !name.contains("..")
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
 /// The settings this package owns (C2), after defaults and fallbacks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -273,7 +287,7 @@ fn load_inner(path: &Path) -> LoadedConfig {
     if let Some(models) = table(root, "models", &mut warn) {
         for (role, item) in models.iter() {
             match item.as_str() {
-                Some(name) if !name.is_empty() => {
+                Some(name) if is_valid_model_name(name) => {
                     config.models.insert(role.to_owned(), name.to_owned());
                 }
                 _ => warn(format!("models.{role}")),
@@ -479,7 +493,7 @@ fn check(key: &str, value: &ConfigValue) -> Result<(String, String), SetConfigEr
     let range = match (table, name) {
         ("models", _) => {
             return match value {
-                ConfigValue::String(s) if s.is_empty() => {
+                ConfigValue::String(s) if !is_valid_model_name(s) => {
                     Err(SetConfigError::OutOfRange { key: owned() })
                 }
                 ConfigValue::String(_) => Ok((table.to_owned(), name.to_owned())),

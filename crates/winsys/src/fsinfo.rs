@@ -21,7 +21,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO,
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
     FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
-    FILE_SHARE_WRITE, FileAttributeTagInfo, GetFileInformationByHandle,
+    FILE_SHARE_WRITE, FileAttributeTagInfo, GetDriveTypeW, GetFileInformationByHandle,
     GetFileInformationByHandleEx, GetFinalPathNameByHandleW, OPEN_EXISTING, VOLUME_NAME_DOS,
 };
 
@@ -92,11 +92,69 @@ impl EntryInfo {
     }
 }
 
+/// `GetDriveTypeW`'s value for a network drive (`DRIVE_REMOTE`).
+const DRIVE_REMOTE: u32 = 4;
+
+/// The verbatim (`\\?\`) form of a path, so paths over 260 characters open
+/// (P1.4 list t100). The path is made absolute and normalised first
+/// (`GetFullPathNameW`, which touches no file), since a verbatim path is
+/// passed to the file system as written. A path already in verbatim or
+/// device form is left as it is.
+///
+/// # Errors
+///
+/// Fails if the path cannot be made absolute.
+pub fn verbatim(path: &Path) -> io::Result<PathBuf> {
+    let raw = path.as_os_str().to_string_lossy();
+    if raw.starts_with(r"\\?\") || raw.starts_with(r"\\.\") || raw.starts_with(r"\??\") {
+        return Ok(path.to_path_buf());
+    }
+    let full = std::path::absolute(path)?;
+    let full_raw = full.as_os_str().to_string_lossy().into_owned();
+    if let Some(rest) = full_raw.strip_prefix(r"\\") {
+        if rest.starts_with(r"?\") || rest.starts_with(r".\") {
+            return Ok(full);
+        }
+        return Ok(PathBuf::from(format!(r"\\?\UNC\{rest}")));
+    }
+    Ok(PathBuf::from(format!(r"\\?\{full_raw}")))
+}
+
+/// Whether `path` sits on a network drive: a UNC path, or a drive letter
+/// whose type is remote (a mapped network drive, P1.4 H39). Only the drive
+/// root is asked about; nothing on it is opened. A relative path counts as
+/// not remote.
+#[must_use]
+pub fn is_on_remote_drive(path: &Path) -> bool {
+    let raw = path.as_os_str().to_string_lossy();
+    let raw = raw
+        .strip_prefix(r"\\?\")
+        .or_else(|| raw.strip_prefix(r"\??\"))
+        .unwrap_or(&raw);
+    if raw
+        .get(..4)
+        .is_some_and(|p| p.eq_ignore_ascii_case(r"UNC\"))
+    {
+        return true;
+    }
+    let mut chars = raw.chars();
+    let (Some(letter), Some(':')) = (chars.next(), chars.next()) else {
+        return raw.starts_with(r"\\") || raw.starts_with("//");
+    };
+    if !letter.is_ascii_alphabetic() {
+        return false;
+    }
+    let root = wide(std::ffi::OsStr::new(&format!(r"{letter}:\")));
+    // SAFETY: `root` is a NUL-terminated drive root that outlives the call.
+    let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+    kind == DRIVE_REMOTE
+}
+
 /// Opens `path` sharing everything. `read` asks for read access (to read
 /// the file's data later); otherwise attributes only. With `follow: false`
 /// a reparse point itself is opened, not its target. Folders open too.
 fn open_handle(path: &Path, read: bool, follow: bool) -> io::Result<OwnedHandle> {
-    let name = wide(path.as_os_str());
+    let name = wide(verbatim(path)?.as_os_str());
     let mut flags = FILE_FLAG_BACKUP_SEMANTICS;
     if !follow {
         flags |= FILE_FLAG_OPEN_REPARSE_POINT;

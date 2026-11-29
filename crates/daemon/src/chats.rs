@@ -15,7 +15,7 @@
 //!   rebuild the history and find the last task's state; the loop keeps the
 //!   history in memory while it runs and drops it when it ends.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -43,8 +43,10 @@ pub type Outbox = UnboundedSender<Notification>;
 struct HubState {
     /// Each chat's subscribers: connection id and outbox (M4).
     subscribers: HashMap<ChatId, Vec<(u64, Outbox)>>,
-    /// Chats whose loop is running (L1, M2).
-    running: HashSet<ChatId>,
+    /// Chats whose loop is running, each with its claim number (L1, M2).
+    running: HashMap<ChatId, u64>,
+    /// The next claim number.
+    next_claim: u64,
 }
 
 /// The chats' subscriptions and running loops.
@@ -68,14 +70,44 @@ impl ChatHub {
         }
     }
 
-    /// Claims a chat for a loop; false when one is running (M2).
-    fn claim(&self, chat: &ChatId) -> bool {
-        self.lock().running.insert(chat.clone())
+    /// Claims a chat for a loop: its claim number, or `None` when one is
+    /// running (M2).
+    fn claim(&self, chat: &ChatId) -> Option<u64> {
+        let mut state = self.lock();
+        if state.running.contains_key(chat) {
+            return None;
+        }
+        state.next_claim += 1;
+        let claim = state.next_claim;
+        state.running.insert(chat.clone(), claim);
+        Some(claim)
     }
 
-    /// Releases a chat after its loop.
-    fn release(&self, chat: &ChatId) {
-        self.lock().running.remove(chat);
+    /// Releases a chat's claim. A claim already released, and replaced by a
+    /// newer run's, is left alone.
+    fn release(&self, chat: &ChatId, claim: u64) {
+        let mut state = self.lock();
+        if state.running.get(chat) == Some(&claim) {
+            state.running.remove(chat);
+        }
+    }
+}
+
+/// One run's sink: events go to the chat's subscribers, and the chat is
+/// released as soon as the run's final event is stored and the chat is
+/// idle, before that event is sent, so a client can send again at once.
+struct RunSink {
+    hub: Arc<ChatHub>,
+    claim: u64,
+}
+
+impl EventSink for RunSink {
+    fn publish(&self, chat_id: &ChatId, seq: u64, event: &ChatEvent) {
+        self.hub.publish(chat_id, seq, event);
+    }
+
+    fn finish(&self, chat_id: &ChatId) {
+        self.hub.release(chat_id, self.claim);
     }
 }
 
@@ -218,6 +250,7 @@ pub struct Accepted {
     pub result: Value,
     run: TaskRun,
     hub: Arc<ChatHub>,
+    claim: u64,
     user_event: ChatEvent,
     seq: u64,
 }
@@ -229,6 +262,7 @@ impl Accepted {
         let Self {
             run,
             hub,
+            claim,
             user_event,
             seq,
             ..
@@ -236,7 +270,7 @@ impl Accepted {
         hub.publish(&run.chat_id, seq, &user_event);
         let chat = run.chat_id.clone();
         // The chat is released however the loop ends, a panic included.
-        let release = Release { hub, chat };
+        let release = Release { hub, chat, claim };
         tokio::spawn(async move {
             let end = run_task(run).await;
             tracing::info!(chat = %release.chat, outcome = ?end.outcome, "agent run ended");
@@ -249,11 +283,12 @@ impl Accepted {
 struct Release {
     hub: Arc<ChatHub>,
     chat: ChatId,
+    claim: u64,
 }
 
 impl Drop for Release {
     fn drop(&mut self) {
-        self.hub.release(&self.chat);
+        self.hub.release(&self.chat, self.claim);
     }
 }
 
@@ -290,9 +325,9 @@ pub async fn send(
     let spans = user_message_from_wire(&message)
         .map_err(|_| ChatError::Reason(InvalidParamsReason::InvalidMessage))?;
     let hub = Arc::clone(&shared.chats);
-    if !hub.claim(&id) {
+    let Some(claim) = hub.claim(&id) else {
         return Err(ChatError::Reason(InvalidParamsReason::ChatBusy));
-    }
+    };
     hub.subscribe(&id, conn, outbox);
     let store = Arc::clone(&shared.store);
     let model = shared.config.wake_model().to_owned();
@@ -302,11 +337,11 @@ pub async fn send(
     let stored = match stored {
         Ok(Ok(stored)) => stored,
         Ok(Err(e)) => {
-            hub.release(&id);
+            hub.release(&id, claim);
             return Err(e.into());
         }
         Err(e) => {
-            hub.release(&id);
+            hub.release(&id, claim);
             return Err(e);
         }
     };
@@ -314,12 +349,18 @@ pub async fn send(
         seq: stored.seq,
         task_id: stored.task_id.clone(),
     })
-    .map_err(|_| ChatError::Internal)?;
+    .map_err(|_| {
+        hub.release(&id, claim);
+        ChatError::Internal
+    })?;
     let config = &shared.config;
     let run = TaskRun {
         store: Arc::clone(&shared.store),
         provider: Arc::new(shared.services.provider.clone()),
-        sink: Arc::clone(&hub) as Arc<dyn EventSink>,
+        sink: Arc::new(RunSink {
+            hub: Arc::clone(&hub),
+            claim,
+        }),
         clock: Arc::clone(&shared.services.clock),
         chat_id: id,
         task_id: stored.task_id,
@@ -339,6 +380,7 @@ pub async fn send(
         result,
         run,
         hub,
+        claim,
         user_event: stored.user_event,
         seq: stored.seq,
     })

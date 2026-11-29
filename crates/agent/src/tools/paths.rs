@@ -7,17 +7,20 @@
 //!    root-relative (`\x`) paths, and alternate data streams (`:` after the
 //!    drive part) are refused. The rest is joined to the chat folder's final
 //!    path and normalised as Windows does (`.` and `..` collapsed, trailing
-//!    dots and spaces dropped); a result outside the folder is refused
-//!    without touching the file system.
-//! 2. **Links** (G6): each component below the folder is looked at without
-//!    following it. A name-surrogate reparse point (junction, symbolic link)
-//!    has its target read first: a remote, device or verbatim target is
-//!    refused without being opened; a local target is resolved to its final
-//!    path and refused if it is outside the folder.
-//! 3. **Final path** (R3, R4): the whole path is resolved to its final long
-//!    path (links followed, 8.3 names expanded), which must be inside the
-//!    folder, compared case-insensitively component by component, and must
-//!    be neither a secret (R4) nor inside svapna home (F3).
+//!    dots and spaces dropped). Secret and svapna-home names are refused
+//!    here too. A spelling outside the folder may still name a path inside
+//!    it (an 8.3 or junction spelling, H29), so it goes on to the final-path
+//!    check, but it can only ever be refused as outside, never "not found";
+//!    on a network drive it is refused unopened.
+//! 2. **Links** (G6, H39): each component is looked at without following
+//!    it. A name-surrogate reparse point (junction, symbolic link) has its
+//!    target read first, hop by hop along a chain: a remote target (UNC, a
+//!    device or non-drive verbatim form, or a drive whose type is remote) is
+//!    refused without being opened.
+//! 3. **Final path** (R3, R4, H35): the path, with no link left on it, is
+//!    opened once, and the handle's final long path (8.3 names expanded)
+//!    must be inside the folder, compared case-insensitively component by
+//!    component, and be neither a secret (R4) nor inside svapna home (F3).
 
 use std::fmt;
 use std::io;
@@ -190,6 +193,45 @@ pub fn is_secret_path(path: &Path) -> bool {
     names.iter().any(|n| is_secret_name(n))
 }
 
+/// The most link hops followed on one path; Windows' own limit is 63.
+const MAX_LINK_HOPS: usize = 63;
+
+/// The path for components whose first is a drive (`C:`).
+fn build(comps: &[String]) -> PathBuf {
+    let mut path = PathBuf::from(format!("{}\\", comps.first().map_or("", String::as_str)));
+    for c in comps.iter().skip(1) {
+        path.push(c);
+    }
+    path
+}
+
+/// Applies one path component as Windows does: `.` and empty skipped, `..`
+/// pops (never past the drive), trailing dots and spaces dropped.
+fn push_part(stack: &mut Vec<String>, part: &str) -> Result<(), PathError> {
+    match part {
+        "" | "." => {}
+        ".." => {
+            if stack.len() <= 1 {
+                return Err(PathError::Outside);
+            }
+            stack.pop();
+        }
+        other => stack.push(other.trim_end_matches([' ', '.']).to_owned()),
+    }
+    Ok(())
+}
+
+/// `\\?\C:\x` or `\??\C:\x` to `C:\x` (a local target, H16); anything else
+/// unchanged.
+fn strip_drive_verbatim(raw: &str) -> String {
+    for prefix in [r"\\?\", r"\??\", "//?/", "/??/"] {
+        if let Some(rest) = raw.strip_prefix(prefix) {
+            return rest.to_owned();
+        }
+    }
+    raw.to_owned()
+}
+
 /// Whether `c` is a path separator.
 const fn is_sep(c: char) -> bool {
     c == '\\' || c == '/'
@@ -344,20 +386,19 @@ impl Sandbox {
             .join("/")
     }
 
-    /// Step 1: the input's form, then the lexical join and normalisation.
-    /// Returns the joined path (inside the folder) and its components below
-    /// the folder.
-    fn lexical(&self, input: &str) -> Result<(PathBuf, Vec<String>), PathError> {
+    /// Step 1: the input's form, then the lexical join and normalisation
+    /// (as Windows does: `.` and `..` collapsed, trailing dots and spaces
+    /// dropped). Returns the components (the drive first) and whether the
+    /// spelling is inside the folder. A spelling outside it may still name
+    /// a path inside (an 8.3 or junction spelling, H29): the final path
+    /// decides.
+    fn lexical(&self, input: &str) -> Result<(Vec<String>, bool), PathError> {
         check_form(input)?;
         let folder = self.folder.as_ref().ok_or(PathError::FolderUnavailable)?;
         let absolute = input.len() >= 3 && input.as_bytes()[1] == b':';
         let mut stack: Vec<String> = Vec::new();
-        let mut base_len = 0;
         let parts: Vec<&str> = if absolute {
-            // Start from the drive root, then require the result to sit
-            // inside the folder.
             stack.push(input[..2].to_owned());
-            base_len = 1;
             input[3..].split(is_sep).collect()
         } else {
             for c in folder.components() {
@@ -369,34 +410,67 @@ impl Sandbox {
             input.split(is_sep).collect()
         };
         for part in parts {
-            match part {
-                "" | "." => {}
-                ".." => {
-                    if stack.len() <= base_len.max(1) {
-                        return Err(PathError::Outside);
-                    }
-                    stack.pop();
-                }
-                other => stack.push(other.trim_end_matches([' ', '.']).to_owned()),
-            }
+            push_part(&mut stack, part)?;
         }
-        let mut joined = PathBuf::from(format!("{}\\", stack.first().cloned().unwrap_or_default()));
-        for c in stack.iter().skip(1) {
-            joined.push(c);
-        }
-        if !self.contains(&joined) {
-            return Err(PathError::Outside);
-        }
-        let below = stack
-            .iter()
-            .skip(self.folder_key.len().saturating_sub(1))
-            .cloned()
-            .collect();
-        Ok((joined, below))
+        let inside = self.contains(&build(&stack));
+        Ok((stack, inside))
     }
 
-    /// Checks a tool path (R3, R4, G6, F3) and opens it, links followed:
-    /// for reading data when `read`, else for attributes only. Returns the
+    /// Step 2 (G6, H39): follows every link on the path hop by hop. Each
+    /// name-surrogate reparse point's target is read with `read_link` and
+    /// checked before it is followed: a remote target (UNC, a device form,
+    /// or a drive whose type is remote) is refused without being opened.
+    /// The first `known` components are known to hold no link. Returns the
+    /// path spelled with no link left on it.
+    fn follow_links(mut comps: Vec<String>, known: usize) -> Result<PathBuf, PathError> {
+        let mut i = known.max(1);
+        let mut hops = 0;
+        while i < comps.len() {
+            let current = build(&comps[..=i]);
+            let info = fsinfo::entry_info(&current).map_err(|e| io_error(&e))?;
+            if !info.is_name_surrogate() {
+                i += 1;
+                continue;
+            }
+            hops += 1;
+            if hops > MAX_LINK_HOPS {
+                return Err(PathError::Io(io::ErrorKind::Other));
+            }
+            let target = fsinfo::link_target(&current).map_err(|e| io_error(&e))?;
+            if let Some(refusal) = link_target_refusal(&target) {
+                return Err(refusal);
+            }
+            let target = strip_drive_verbatim(&target.to_string_lossy());
+            let mut next: Vec<String> = Vec::new();
+            let bytes = target.as_bytes();
+            let target_absolute = bytes.len() >= 2 && bytes[1] == b':';
+            let rest: &str = if target_absolute {
+                next.push(target[..2].to_owned());
+                &target[2..]
+            } else if target.starts_with(is_sep) {
+                // Root-relative: the link's own drive.
+                next.push(comps[0].clone());
+                &target
+            } else {
+                // Relative to the folder holding the link.
+                next.extend(comps[..i].iter().cloned());
+                &target
+            };
+            for part in rest.split(is_sep) {
+                push_part(&mut next, part)?;
+            }
+            if fsinfo::is_on_remote_drive(&build(&next)) {
+                return Err(PathError::Remote);
+            }
+            next.extend(comps[i + 1..].iter().cloned());
+            comps = next;
+            i = 1;
+        }
+        Ok(build(&comps))
+    }
+
+    /// Checks a tool path (R3, R4, G6, F3, H29, H39) and opens it: for
+    /// reading data when `read`, else for attributes only. Returns the
     /// handle with its final path (H35).
     ///
     /// # Errors
@@ -404,31 +478,31 @@ impl Sandbox {
     /// The [`PathError`] that refused it, or [`PathError::NotFound`] when
     /// nothing exists there.
     pub fn resolve(&self, input: &str, read: bool) -> Result<Resolved, PathError> {
-        let (joined, below) = self.lexical(input)?;
+        let (stack, inside) = self.lexical(input)?;
         // Secrets and svapna home by name too, before any file-system call
         // (fail closed; the final path is checked again below).
-        self.readable(&joined)?;
-        let folder = self.folder.as_ref().ok_or(PathError::FolderUnavailable)?;
-        // Step 2: links on the path, looked at without following them.
-        let mut current = folder.clone();
-        for component in &below {
-            current.push(component);
-            let info = fsinfo::entry_info(&current).map_err(|e| io_error(&e))?;
-            if info.is_name_surrogate() {
-                let target = fsinfo::link_target(&current).map_err(|e| io_error(&e))?;
-                if let Some(refusal) = link_target_refusal(&target) {
-                    return Err(refusal);
-                }
-                let resolved = fsinfo::final_path(&current).map_err(|e| io_error(&e))?;
-                if !self.contains(&resolved) {
-                    return Err(PathError::Outside);
-                }
-                current = resolved;
+        self.readable(&build(&stack))?;
+        // A spelling outside the folder that turns out not to exist, or that
+        // fails on the way, is refused as outside, never "not found".
+        let outside_error = |e: PathError| {
+            if inside || e.is_refusal() {
+                e
+            } else {
+                PathError::Outside
             }
-        }
+        };
+        let known = if inside {
+            self.folder_key.len().saturating_sub(1)
+        } else {
+            if fsinfo::is_on_remote_drive(&build(&stack[..1])) {
+                return Err(PathError::Remote);
+            }
+            1
+        };
+        let walked = Self::follow_links(stack, known).map_err(outside_error)?;
         // Step 3: open once; the final long path comes from the handle the
-        // caller then reads (H35).
-        let opened = fsinfo::open(&joined, read).map_err(|e| io_error(&e))?;
+        // caller then reads (H35), and decides (R3, H29).
+        let opened = fsinfo::open(&walked, read).map_err(|e| outside_error(io_error(&e)))?;
         self.check_opened(&opened)?;
         let rel = self.relative(&opened.final_path);
         Ok(Resolved {
