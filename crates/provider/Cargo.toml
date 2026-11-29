@@ -4,5 +4,43 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# The dev-only tools svapna-set-key and svapna-record-fixture (P1.3 K5, F2).
+# Off by default, so they are never built for, or bundled with, the app;
+# scripts/ci.ps1 lints them with this feature on.
+devtools = ["dep:svapna-ipc", "dep:svapna-winsys", "tokio/net", "tokio/rt"]
+
+[[bin]]
+name = "svapna-set-key"
+path = "src/bin/set_key.rs"
+required-features = ["devtools"]
+
+[[bin]]
+name = "svapna-record-fixture"
+path = "src/bin/record_fixture.rs"
+required-features = ["devtools"]
+
+[dependencies]
+# Jitter for the back-off (E2, V25).
+getrandom = "0.4.3"
+# The OS keychain behind the key store (K1).
+keyring-core = "1.1.0"
+# G1: HTTPS through rustls, no redirects, no default features.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+# devtools only: svapna home and its hash for the home-scoped entry (K1).
+svapna-ipc = { path = "../ipc", optional = true }
+# The redacting `Secret` type of P1.1 for the key.
+svapna-protocol = { path = "../protocol" }
+# devtools only: reading the key from the console with no echo (K5).
+svapna-winsys = { path = "../winsys", optional = true }
+tokio = { version = "1.54.1", features = ["sync", "time"] }
+tracing = "0.1.44"
+# V19: call ids are `call_` plus a UUIDv7.
+uuid = { version = "1.29.3", features = ["v7"] }
+# K1: the Windows Credential Manager store for keyring-core.
+windows-native-keyring-store = { version = "1.1.0", default-features = false }
+
 [lints]
 workspace = true

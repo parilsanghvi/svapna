@@ -2,8 +2,9 @@
 import type { Secret } from "./Secret";
 
 /**
- * Params of `provider.setKey` (P1). The handler arrives in P1.3; until then
- * the daemon answers -32601.
+ * Params of `provider.setKey` (P1; handled from P1.3, K2, V17). `provider`
+ * must be `gemini`, and the key, after trimming, must be non-empty printable
+ * ASCII of at most 512 bytes; anything else gets -32602.
  */
 export type ProviderSetKeyParams = { 
 /**

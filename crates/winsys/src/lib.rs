@@ -11,11 +11,13 @@
 //! - [`process`]: starting the daemon detached, with breakaway from any Job
 //!   Object and no inherited handles (C1, K21, K23).
 //! - [`folders`]: the user profile folder from the Known Folder API (K15).
+//! - [`console`]: reading a secret from the console with no echo (P1.3 K5).
 #![allow(
     unsafe_code,
     reason = "winsys is the one crate that may use unsafe code (P1.0 M2)"
 )]
 
+pub mod console;
 pub mod folders;
 pub mod pipe;
 pub mod process;

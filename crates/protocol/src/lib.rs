@@ -175,8 +175,9 @@ pub struct UserMessageSpan {
 #[ts(export)]
 pub struct UserMessage(pub Vec<UserMessageSpan>);
 
-/// Params of `provider.setKey` (P1). The handler arrives in P1.3; until then
-/// the daemon answers -32601.
+/// Params of `provider.setKey` (P1; handled from P1.3, K2, V17). `provider`
+/// must be `gemini`, and the key, after trimming, must be non-empty printable
+/// ASCII of at most 512 bytes; anything else gets -32602.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -186,3 +187,8 @@ pub struct ProviderSetKeyParams {
     /// The key; never printed or logged.
     pub key: Secret,
 }
+
+/// Result of `provider.setKey`: the empty object `{}` (P1.3 K2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ProviderSetKeyResult {}

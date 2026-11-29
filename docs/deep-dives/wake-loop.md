@@ -88,3 +88,4 @@ When the model returns an unknown tool, bad JSON or arguments that fail the sche
 Nothing in this deep dive. Noted for other work:
 
 - **Dream and records:** whether Stage A reads orchestrator child chats as separate inputs or only through the parent.
+- **Provider (from P1.3, 29 Nov):** Google's docs now label `streamGenerateContent` "legacy" and recommend a newer API. This slice keeps `streamGenerateContent` (Fable, 29 Nov); moving to the newer API is for later provider work. The label and its source are in [versions.md](../versions.md).
