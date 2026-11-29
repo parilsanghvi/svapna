@@ -1,0 +1,330 @@
+//! Chats on the wire (P1.4 M1 to M8, T2, G1 to G3): `chat.create`,
+//! `chat.send`, `chat.list`, `chat.get`, and the chat events sent as
+//! `chat.event` notifications.
+//!
+//! One stored `messages.jsonl` record is one event (M5). A record also holds
+//! fields that are never sent to clients (M6, G1, H13): `partEnd.provider`,
+//! `partEnd.text`, `toolCall.provider`, `toolResult.modelCopy` and
+//! `userMessage.author`.
+//! They are not part of these types, so they never reach a client, and
+//! `chat.get` strips them.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use ts_rs::TS;
+
+use crate::UserMessageSpan;
+
+/// Params of `chat.create` (M1): the folder the chat works in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatCreateParams {
+    /// The picked folder, as an absolute path.
+    pub folder: String,
+}
+
+/// Result of `chat.create` (M1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatCreateResult {
+    /// The new chat.
+    pub chat_id: String,
+    /// The project the folder resolved to.
+    pub project_id: String,
+}
+
+/// Params of `chat.send` (M2). The daemon validates `message` itself (P1.2
+/// R7, S23), so an invalid message gets `data.reason: "invalidMessage"`
+/// rather than a plain -32602.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatSendParams {
+    /// The chat to send to.
+    pub chat_id: String,
+    /// The user's message, as spans. A client cannot set `author` (S23).
+    pub message: Vec<UserMessageSpan>,
+}
+
+/// Result of `chat.send` (M2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatSendResult {
+    /// The `seq` of the stored user message.
+    #[ts(type = "number")]
+    pub seq: u64,
+    /// The task the message opened or continued (T1, F4).
+    pub task_id: String,
+}
+
+/// Params of `chat.list` (M3): the empty object `{}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ChatListParams {}
+
+/// A chat's state on the wire (P1.2 D5, P1.4 T2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ChatState {
+    /// Nothing running.
+    Idle,
+    /// The loop is running.
+    Running,
+    /// Stopped by the user (P1.5).
+    Stopped,
+    /// Cut off by a daemon exit (P1.5).
+    Interrupted,
+}
+
+/// One chat's meta (M3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatInfo {
+    /// The chat's id.
+    pub chat_id: String,
+    /// Its project.
+    pub project_id: String,
+    /// The folder it works in, as picked.
+    pub folder: String,
+    /// Its state.
+    pub state: ChatState,
+    /// When it was created, RFC 3339 in UTC.
+    pub created_at: String,
+    /// The highest stored `seq`.
+    #[ts(type = "number")]
+    pub last_seq: u64,
+}
+
+/// Result of `chat.list` (M3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatListResult {
+    /// Every chat, in id order.
+    pub chats: Vec<ChatInfo>,
+}
+
+/// Params of `chat.get` (M3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatGetParams {
+    /// The chat to read.
+    pub chat_id: String,
+}
+
+/// One stored event with its `seq` (M3, M5).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StoredChatEvent {
+    /// The event's sequence number.
+    #[ts(type = "number")]
+    pub seq: u64,
+    /// The event, without its stored-only fields (M6, G1).
+    pub event: ChatEvent,
+}
+
+/// Result of `chat.get` (M3): the chat's meta plus every stored event, in
+/// order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatGetResult {
+    /// The chat's meta.
+    #[serde(flatten)]
+    pub chat: ChatInfo,
+    /// Every stored event, in `seq` order.
+    pub events: Vec<StoredChatEvent>,
+}
+
+/// Who a started message is from (M5). Only the model's messages start
+/// this way; user messages are `userMessage` events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MessageRole {
+    /// The model.
+    Model,
+}
+
+/// How a tool call ended (M5, L3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ToolResultOutcome {
+    /// The tool ran and succeeded.
+    Ok,
+    /// The tool failed, or the call failed layer 1 (V2, V4).
+    Error,
+    /// The call never ran (L3, V2).
+    NotRun,
+}
+
+/// Why a back-off started (M5, passed through from P1.3 I4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RetryingReason {
+    /// A per-minute rate limit.
+    RateLimited,
+    /// A 429 that could not be classified.
+    QuotaUnclear,
+    /// A temporary failure.
+    Transient,
+}
+
+/// A task's state (T2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TaskRunState {
+    /// The loop is running.
+    Running,
+    /// The model ended its turn with no tool call.
+    Waiting,
+    /// The run stopped; `reason` says why.
+    Stopped,
+}
+
+/// Why a run stopped (L7, V3, C5, K2): the `reason` of `taskState stopped`
+/// and the `kind` of the `error` event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum StopReason {
+    /// Gemini's daily quota for the key is used up.
+    QuotaExhausted,
+    /// Gemini is rate-limiting the key.
+    RateLimited,
+    /// The request is over the account's per-minute token limit.
+    RequestTooLarge,
+    /// The key is missing or was rejected.
+    AuthFailed,
+    /// The configured model does not exist.
+    ModelNotFound,
+    /// Gemini blocked the response.
+    Blocked,
+    /// Gemini rejected the request.
+    InvalidRequest,
+    /// A temporary provider failure.
+    Transient,
+    /// Layer 1 re-asks ran out (V3).
+    Layer1RetriesExhausted,
+    /// The history is over its budget (C5).
+    ContextLimit,
+    /// The same tool call failed three times in a row (K2).
+    RepeatedToolFailure,
+}
+
+/// A chat event, tagged with `type` (P1.1 K26, P1.4 M5).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export)]
+pub enum ChatEvent {
+    /// The stored user message.
+    UserMessage {
+        /// svapna's id for the message (a `UUIDv7`).
+        message_id: String,
+        /// The spans exactly as stored.
+        spans: Vec<UserMessageSpan>,
+    },
+    /// A model message started.
+    MessageStarted {
+        /// svapna's id for the message (a `UUIDv7`).
+        message_id: String,
+        /// Always `model`.
+        role: MessageRole,
+    },
+    /// Streamed text of one part, coalesced into ~100 ms batches (M8).
+    TextDelta {
+        /// The message.
+        message_id: String,
+        /// The part the text belongs to.
+        part_index: u32,
+        /// The text.
+        text: String,
+    },
+    /// A text part is complete. Its record also stores the part's full
+    /// text (F6, H13), which is never sent: clients have the deltas.
+    PartEnd {
+        /// The message.
+        message_id: String,
+        /// The part.
+        part_index: u32,
+    },
+    /// The model called a tool.
+    ToolCall {
+        /// The message.
+        message_id: String,
+        /// The part.
+        part_index: u32,
+        /// svapna's call id.
+        call_id: String,
+        /// The tool's name.
+        name: String,
+        /// The arguments, always a JSON object.
+        args: Map<String, Value>,
+    },
+    /// A tool call's result.
+    ToolResult {
+        /// The call this answers.
+        call_id: String,
+        /// The tool's name.
+        name: String,
+        /// How it ended.
+        outcome: ToolResultOutcome,
+        /// A one-line summary for the collapsed tool line.
+        display: String,
+    },
+    /// A model message ended; `finishReason` is Gemini's raw reason, or
+    /// `error` (G3).
+    MessageEnded {
+        /// The message.
+        message_id: String,
+        /// Why it ended.
+        finish_reason: String,
+    },
+    /// The provider is backing off before another attempt (P1.3 I4).
+    Retrying {
+        /// The attempt about to be sent.
+        attempt: u32,
+        /// How long the wait is, in seconds.
+        wait_seconds: f64,
+        /// Why.
+        reason: RetryingReason,
+    },
+    /// The model's turn failed layer 1 and is asked again (V2).
+    Layer1Reask {
+        /// The re-ask number in a row, from 1.
+        attempt: u32,
+        /// The exact validation error.
+        error: String,
+    },
+    /// A task's state changed (T2).
+    TaskState {
+        /// The task.
+        task_id: String,
+        /// Its state.
+        state: TaskRunState,
+        /// Why it stopped, for `stopped`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<StopReason>,
+    },
+    /// The run failed; `message` is plain copy for the user (L7).
+    Error {
+        /// What failed.
+        kind: StopReason,
+        /// What to tell the user.
+        message: String,
+    },
+}

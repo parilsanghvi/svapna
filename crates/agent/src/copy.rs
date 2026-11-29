@@ -1,0 +1,117 @@
+//! What the user is told when a run stops (P1.4 L7, V3, C5, K2, H5, H6),
+//! and the reasons that go with it. `error.kind` always equals
+//! `taskState.reason` (H6).
+
+use svapna_protocol::StopReason;
+use svapna_provider::{AuthCause, ProviderError};
+
+/// The stop reason of a provider error (L7). `malformedToolCall` never
+/// stops a run (it goes to layer 1); it maps to `invalidRequest` only so the
+/// function is total.
+#[must_use]
+pub fn provider_reason(error: &ProviderError) -> StopReason {
+    match error {
+        ProviderError::QuotaExhausted => StopReason::QuotaExhausted,
+        ProviderError::RateLimited { .. } => StopReason::RateLimited,
+        ProviderError::RequestTooLarge { .. } => StopReason::RequestTooLarge,
+        ProviderError::AuthFailed { .. } => StopReason::AuthFailed,
+        ProviderError::ModelNotFound => StopReason::ModelNotFound,
+        ProviderError::Blocked { .. } => StopReason::Blocked,
+        ProviderError::InvalidRequest { .. } | ProviderError::MalformedToolCall => {
+            StopReason::InvalidRequest
+        }
+        ProviderError::Transient => StopReason::Transient,
+    }
+}
+
+/// The plain copy for a provider error (L7, H5). `model` is the model that
+/// was called.
+#[must_use]
+pub fn provider_copy(error: &ProviderError, model: &str) -> String {
+    match error {
+        ProviderError::QuotaExhausted => "Gemini's quota for this key is used up. A per-day limit resets at midnight Pacific time; try again later.".to_owned(),
+        ProviderError::RateLimited { .. } => {
+            "Gemini is rate-limiting this key. Wait a minute and send your message again.".to_owned()
+        }
+        ProviderError::RequestTooLarge {
+            input_tokens, max, ..
+        } => format!(
+            "This request is too big for your account's per-minute token limit ({input_tokens} tokens over {max}). Start a new chat or ask about a smaller part."
+        ),
+        ProviderError::AuthFailed {
+            cause: AuthCause::KeyMissing | AuthCause::KeyRejected,
+        } => "The Gemini key is missing or was rejected. Set it again.".to_owned(),
+        ProviderError::ModelNotFound => format!(
+            "Gemini doesn't know the model {model}. Check models.wake in your config."
+        ),
+        ProviderError::Blocked { reason } => format!("Gemini blocked this response ({reason})."),
+        ProviderError::InvalidRequest { message } => {
+            format!("Gemini rejected the request: {message}.")
+        }
+        ProviderError::MalformedToolCall => {
+            "Gemini rejected the request: malformed tool call.".to_owned()
+        }
+        ProviderError::Transient => {
+            "Gemini had a problem or the connection dropped. Send your message again.".to_owned()
+        }
+    }
+}
+
+/// A short phrase for a stop, for `notRun` results (L3): "not run: the task
+/// stopped because …".
+#[must_use]
+pub fn stop_phrase(reason: StopReason) -> &'static str {
+    match reason {
+        StopReason::QuotaExhausted => "Gemini's quota for this key is used up",
+        StopReason::RateLimited => "Gemini is rate-limiting this key",
+        StopReason::RequestTooLarge => "the request was too big",
+        StopReason::AuthFailed => "the Gemini key is missing or was rejected",
+        StopReason::ModelNotFound => "Gemini doesn't know the model",
+        StopReason::Blocked => "Gemini blocked the response",
+        StopReason::InvalidRequest => "Gemini rejected the request",
+        StopReason::Transient => "Gemini had a problem or the connection dropped",
+        StopReason::Layer1RetriesExhausted => "the model's tool calls kept failing validation",
+        StopReason::ContextLimit => "the chat is too long",
+        StopReason::RepeatedToolFailure => "the same tool call failed three times in a row",
+    }
+}
+
+/// The `notRun` text for a call left unanswered by a stop (L3).
+#[must_use]
+pub fn not_run_stopped(reason: StopReason) -> String {
+    format!("not run: the task stopped because {}", stop_phrase(reason))
+}
+
+/// The `notRun` text for a valid call of a turn that failed layer 1 (V2,
+/// G5). `malformation` is the provider's malformed-call error, when the
+/// turn had one.
+#[must_use]
+pub fn not_run_invalid_turn(malformation: Option<&str>) -> String {
+    match malformation {
+        Some(error) => format!("not run: another call in this turn was invalid ({error})"),
+        None => "not run: another call in this turn was invalid".to_owned(),
+    }
+}
+
+/// The layer 1 error for a turn the provider reported as malformed (V1,
+/// E6, V20).
+pub const MALFORMED_TOOL_CALL: &str = "malformed tool call: Gemini could not read the call's name or arguments (for example, the arguments were not a JSON object)";
+
+/// The copy for the context limit (C5, H10).
+pub const CONTEXT_LIMIT: &str = "This chat is too long to continue. Start a new chat.";
+
+/// The copy for layer 1 exhaustion, naming the last validation error (V3).
+#[must_use]
+pub fn layer1_exhausted(error: &str) -> String {
+    format!(
+        "The model's tool calls kept failing validation, so svapna stopped. The last error was: {error}. Send a message to try again."
+    )
+}
+
+/// The copy for the repeated-failure breaker, naming the call (K2).
+#[must_use]
+pub fn repeated_failure(name: &str, args: &str) -> String {
+    format!(
+        "The same tool call failed three times in a row ({name} {args}), so svapna stopped. Send a message to keep going."
+    )
+}

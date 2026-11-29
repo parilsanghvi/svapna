@@ -2,6 +2,6 @@
 
 /**
  * The `data.reason` of a -32602 answer to `project.resolve` or
- * `project.answer` (S37).
+ * `project.answer` (S37), or to a chat method (P1.4 M1, M2, M3).
  */
-export type InvalidParamsReason = "folderNotFound" | "notAFolder" | "unknownAsk" | "invalidChoice";
+export type InvalidParamsReason = "folderNotFound" | "notAFolder" | "unknownAsk" | "invalidChoice" | "projectAskPending" | "unknownChat" | "invalidMessage" | "chatBusy";

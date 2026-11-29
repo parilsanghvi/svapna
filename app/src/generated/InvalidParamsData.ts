@@ -8,4 +8,8 @@ export type InvalidParamsData = {
 /**
  * What was wrong.
  */
-reason: InvalidParamsReason, };
+reason: InvalidParamsReason, 
+/**
+ * The pending ask, for `projectAskPending` (P1.4 M1).
+ */
+askId?: string | null, };
