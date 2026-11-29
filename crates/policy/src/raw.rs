@@ -25,9 +25,14 @@ pub(crate) fn segments(text: &str) -> Vec<Vec<&str>> {
         .collect()
 }
 
-/// The pieces of a token R4 and A5 read: the token, and its parts split at `=`, `@`, `,` and `:`.
+/// The pieces of a token R4 and A5 read: the token, without a leading `\` before `$` or `~`, and its parts split at `=`, `@`, `,` and `:`.
 pub(crate) fn pieces(token: &str) -> Vec<&str> {
     let mut out = vec![token];
+    if let Some(unescaped) = token.strip_prefix('\\')
+        && unescaped.starts_with(['$', '~'])
+    {
+        out.push(unescaped);
+    }
     if token.contains(['=', '@', ',', ':']) {
         out.extend(
             token

@@ -169,8 +169,10 @@ pub(crate) fn parse_absolute(text: &str) -> Option<NormPath> {
 pub(crate) enum Flavor {
     /// A file tool or PowerShell path: a leading single separator is root-relative.
     Windows,
-    /// A Git Bash word: a leading `/` is a POSIX path mapped through the mount table (I3).
+    /// Git Bash raw text: a leading `/` is a POSIX path mapped through the mount table (I3).
     Bash,
+    /// A Git Bash word after quote removal: as `Bash`, but `~` and `$` are literal (bash already expanded them).
+    BashWord,
 }
 
 /// The folders path expansion needs, already parsed (I3, I4).
@@ -208,8 +210,11 @@ enum Var {
 }
 
 /// A known variable or `~` at the start of `text`, and the text after it.
-fn split_prefix(text: &str) -> Result<Option<(Var, &str)>, PathProblem> {
+fn split_prefix(text: &str, shell_vars: bool) -> Result<Option<(Var, &str)>, PathProblem> {
     let ends_component = |rest: &str| rest.is_empty() || rest.starts_with(is_sep);
+    if !shell_vars {
+        return percent_prefix(text, ends_component);
+    }
     if let Some(rest) = text.strip_prefix('~') {
         return if ends_component(rest) {
             Ok(Some((Var::Home, rest)))
@@ -230,9 +235,7 @@ fn split_prefix(text: &str) -> Result<Option<(Var, &str)>, PathProblem> {
             return Ok(Some((var, rest)));
         }
     }
-    let folded: [(&str, Var); 4] = [
-        ("%USERPROFILE%", Var::UserProfile),
-        ("%HOME%", Var::Home),
+    let folded: [(&str, Var); 2] = [
         ("$env:USERPROFILE", Var::UserProfile),
         ("$env:HOME", Var::Home),
     ];
@@ -245,17 +248,37 @@ fn split_prefix(text: &str) -> Result<Option<(Var, &str)>, PathProblem> {
             return Ok(Some((var, &text[name.len()..])));
         }
     }
-    if let Some(rest) = text.strip_prefix('%')
-        && let Some(end) = rest.find('%')
-        && end > 0
-        && rest[..end]
+    percent_prefix(text, ends_component)
+}
+
+/// A Windows `%NAME%` at the start of `text`: `%USERPROFILE%` and `%HOME%` are known, any other is not.
+fn percent_prefix(
+    text: &str,
+    ends_component: impl Fn(&str) -> bool,
+) -> Result<Option<(Var, &str)>, PathProblem> {
+    let Some(rest) = text.strip_prefix('%') else {
+        return Ok(None);
+    };
+    let Some(end) = rest.find('%') else {
+        return Ok(None);
+    };
+    let name = &rest[..end];
+    let after = &rest[end + 1..];
+    if end == 0
+        || !ends_component(after)
+        || !name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '(' | ')'))
-        && ends_component(&rest[end + 1..])
     {
-        return Err(PathProblem::UnknownVariable);
+        return Ok(None);
     }
-    Ok(None)
+    if name.eq_ignore_ascii_case("USERPROFILE") {
+        Ok(Some((Var::UserProfile, after)))
+    } else if name.eq_ignore_ascii_case("HOME") {
+        Ok(Some((Var::Home, after)))
+    } else {
+        Err(PathProblem::UnknownVariable)
+    }
 }
 
 /// Splits `rest` into parts, refusing streams and DOS device names (P5).
@@ -333,7 +356,7 @@ pub(crate) fn lexical(
     if text.chars().count() > MAX_CHARS {
         return Err(PathProblem::TooLong);
     }
-    let (root, rest) = if let Some((var, rest)) = split_prefix(text)? {
+    let (root, rest) = if let Some((var, rest)) = split_prefix(text, flavor != Flavor::BashWord)? {
         let value = match var {
             Var::Home => env.home.clone(),
             Var::UserProfile => env.user_profile_var.clone(),
@@ -359,7 +382,7 @@ pub(crate) fn lexical(
                 return Err(PathProblem::DriveRelative);
             }
             (NormPath::drive(letter), &text[2..])
-        } else if c0 == Some('/') && flavor == Flavor::Bash {
+        } else if c0 == Some('/') && flavor != Flavor::Windows {
             posix_root(text, env)?
         } else if c0.is_some_and(is_sep) {
             return Err(PathProblem::RootRelative);
@@ -429,9 +452,10 @@ fn looks_remote(text: &str) -> bool {
     chars.next().is_some_and(is_sep) && chars.next().is_some_and(is_sep)
 }
 
-/// Resolves a lexical path (A2): `..` only after a non-link, then the deepest existing ancestor.
+/// Resolves a lexical path (A2): `..` only when no link precedes it, then the deepest existing ancestor.
 pub(crate) fn resolve(lex: &Lexical, resolver: &dyn Resolver) -> Result<Resolved, PathProblem> {
     let mut path = lex.root.clone();
+    let mut checked = 1;
     for part in &lex.parts {
         match part {
             Part::Name(n) => path.push(n),
@@ -439,14 +463,17 @@ pub(crate) fn resolve(lex: &Lexical, resolver: &dyn Resolver) -> Result<Resolved
                 if path.len() <= 1 {
                     return Err(PathProblem::AboveRoot);
                 }
-                let (text, _) = resolver_text(&path);
-                let facts = resolver
-                    .facts(&text)
-                    .map_err(|_| PathProblem::ResolverError)?;
-                if facts.exists() && facts.is_link {
-                    return Err(PathProblem::LinkBeforeDotDot);
+                let (text, ends) = resolver_text(&path);
+                for k in checked + 1..=path.len() {
+                    let facts = resolver
+                        .facts(&text[..ends[k - 1]])
+                        .map_err(|_| PathProblem::ResolverError)?;
+                    if facts.exists() && facts.is_link {
+                        return Err(PathProblem::LinkBeforeDotDot);
+                    }
                 }
                 path.pop();
+                checked = path.len();
             }
         }
     }

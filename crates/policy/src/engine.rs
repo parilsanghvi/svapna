@@ -467,7 +467,9 @@ fn shell_offer(
     if RUNNER_SUBCOMMANDS.contains(&first.as_str()) {
         return Some(match texts.get(1) {
             None => shell(vec![first.clone()], true),
-            Some(second) if second.starts_with('-') || is_path_word(facts, 2) => shell(texts, true),
+            Some(second) if second.starts_with('-') || looks_like_path(second) => {
+                shell(texts, true)
+            }
             Some(second) => shell(vec![first.clone(), second.clone()], false),
         });
     }

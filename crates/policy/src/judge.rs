@@ -1,6 +1,6 @@
 //! E1 for each unit of an action: a file path, a shell path, a simple command, the raw text.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::engine::{Ctx, EngineOptions, Input};
 use crate::glob::{Bases, Glob};
@@ -42,18 +42,54 @@ fn name_matches_loosely(pattern: &str, word: &str) -> bool {
         || (pattern.contains(path::is_sep) && command_key(pattern) == command_key(word))
 }
 
-/// Whether `args` appear among `words` in order, case-insensitively (R4).
-fn appears_in_order<'w>(args: &[String], words: impl Iterator<Item = &'w str>) -> bool {
-    let mut want = args.iter().map(|a| a.to_lowercase()).peekable();
+/// Whether lower-cased `args` appear among lower-cased `words` in order (R4), in one pass.
+fn appears_in_order(args: &[String], words: &[String]) -> bool {
+    let mut want = args.iter().peekable();
     for w in words {
         let Some(next) = want.peek() else {
             break;
         };
-        if w.to_lowercase() == *next {
+        if w == *next {
             want.next();
         }
     }
     want.peek().is_none()
+}
+
+/// A rule's argument words, lower-cased once.
+fn lower_all(args: &[String]) -> Vec<String> {
+    args.iter().map(|a| a.to_lowercase()).collect()
+}
+
+/// A raw segment ready for R4's loose match in linear time: its tokens lower-cased, and where each name first appears.
+struct Segment {
+    lower: Vec<String>,
+    first: HashMap<String, usize>,
+}
+
+impl Segment {
+    fn new(tokens: &[&str]) -> Self {
+        let mut first = HashMap::new();
+        for (i, tok) in tokens.iter().enumerate() {
+            first.entry(bare_key(tok)).or_insert(i);
+            first.entry(command_key(tok)).or_insert(i);
+        }
+        Self {
+            lower: tokens.iter().map(|t| t.to_lowercase()).collect(),
+            first,
+        }
+    }
+
+    /// The earliest name match leaves the most words after it, so only it needs checking.
+    fn matches(&self, command: &str, args: &[String]) -> bool {
+        let mut start = self.first.get(&bare_key(command)).copied();
+        if command.contains(path::is_sep)
+            && let Some(i) = self.first.get(&command_key(command))
+        {
+            start = Some(start.map_or(*i, |s| s.min(*i)));
+        }
+        start.is_some_and(|i| appears_in_order(args, &self.lower[i + 1..]))
+    }
 }
 
 /// File action classes.
@@ -175,12 +211,27 @@ impl Judge<'_> {
     }
 
     /// The first user allow rule of `class` matching the final path.
-    fn allowing_rule(&self, classes: &'static [ToolClass], r: &Resolved) -> Option<String> {
+    fn allowing_rules(&self, classes: &'static [ToolClass], r: &Resolved) -> Vec<String> {
         let bases = self.bases();
-        let folder = Some(r.exists && r.is_folder);
+        let folder = r.exists && r.is_folder;
         self.path_rules(Decision::Allow, classes)
-            .find(|(_, glob)| glob.matches(&r.final_path, bases, folder))
+            .filter(|(_, glob)| glob.allows(&r.final_path, bases, folder))
             .map(|(id, _)| id.to_owned())
+            .collect()
+    }
+
+    /// One `userAllow` reason per allowing rule (F3, W11).
+    fn allow_reasons(ids: &[String], shown: Option<&str>) -> Vec<Reason> {
+        ids.iter()
+            .map(|id| {
+                reason(
+                    Decision::Allow,
+                    ReasonKind::UserAllow,
+                    Some(id),
+                    shown.map(str::to_owned),
+                )
+            })
+            .collect()
     }
 
     /// E1 step 1 for a file action: user deny rules and the never-unblocked built-ins.
@@ -287,16 +338,9 @@ impl Judge<'_> {
         if !asks.is_empty() {
             return (asks, false);
         }
-        if let Some(id) = self.allowing_rule(only(&class.tool()), r) {
-            return (
-                vec![reason(
-                    Decision::Allow,
-                    ReasonKind::UserAllow,
-                    Some(&id),
-                    seen.shown,
-                )],
-                false,
-            );
+        let allows = self.allowing_rules(only(&class.tool()), r);
+        if !allows.is_empty() {
+            return (Self::allow_reasons(&allows, seen.shown.as_deref()), false);
         }
         (vec![self.file_default(class, r, seen.shown)], true)
     }
@@ -353,23 +397,32 @@ impl Judge<'_> {
         let inside = self.ctx.inside_workspace(&r.final_path);
         let one = |d, k, rule: &str| vec![reason(d, k, Some(rule), shown.map(str::to_owned))];
         match kind {
-            UseKind::WriteTarget => match self.allowing_rule(&WRITE, r) {
-                Some(id) => one(Decision::Allow, ReasonKind::UserAllow, &id),
-                None if inside => one(Decision::Ask, ReasonKind::DefaultAsk, builtin::WRITE_INSIDE),
-                None => one(
-                    Decision::Ask,
-                    ReasonKind::OutsideWorkspace,
-                    builtin::WRITE_OUTSIDE,
-                ),
-            },
-            UseKind::ReadTarget if !inside => match self.allowing_rule(&READ, r) {
-                Some(id) => one(Decision::Allow, ReasonKind::UserAllow, &id),
-                None => one(
-                    Decision::Ask,
-                    ReasonKind::OutsideWorkspace,
-                    builtin::READ_OUTSIDE,
-                ),
-            },
+            UseKind::WriteTarget => {
+                let allows = self.allowing_rules(&WRITE, r);
+                if !allows.is_empty() {
+                    Self::allow_reasons(&allows, shown)
+                } else if inside {
+                    one(Decision::Ask, ReasonKind::DefaultAsk, builtin::WRITE_INSIDE)
+                } else {
+                    one(
+                        Decision::Ask,
+                        ReasonKind::OutsideWorkspace,
+                        builtin::WRITE_OUTSIDE,
+                    )
+                }
+            }
+            UseKind::ReadTarget if !inside => {
+                let allows = self.allowing_rules(&READ, r);
+                if allows.is_empty() {
+                    one(
+                        Decision::Ask,
+                        ReasonKind::OutsideWorkspace,
+                        builtin::READ_OUTSIDE,
+                    )
+                } else {
+                    Self::allow_reasons(&allows, shown)
+                }
+            }
             UseKind::ReadTarget | UseKind::Argument => Vec::new(),
         }
     }
@@ -435,14 +488,12 @@ impl Judge<'_> {
     /// E1 steps 1 and 4 for a command: user deny and ask shell rules, matched loosely on every unwrapped view (R4).
     fn loose_hits(&self, facts: &CommandFacts, summary: Option<&String>) -> Vec<Reason> {
         let shown: Vec<&str> = facts.words.iter().map(Word::shown).collect();
-        let last = facts
-            .effective
-            .unwrap_or(0)
-            .min(shown.len().saturating_sub(1));
-        let views: Vec<&[&str]> = (0..=last)
-            .map(|i| &shown[i..])
-            .filter(|v| !v.is_empty())
-            .collect();
+        let lower: Vec<String> = shown.iter().map(|w| w.to_lowercase()).collect();
+        let views = if shown.is_empty() {
+            0
+        } else {
+            facts.effective.unwrap_or(0).min(shown.len() - 1) + 1
+        };
         for (verdict, kind) in [
             (Decision::Deny, ReasonKind::UserDeny),
             (Decision::Ask, ReasonKind::UserAsk),
@@ -450,9 +501,10 @@ impl Judge<'_> {
             let hits: Vec<Reason> = self
                 .shell_rules(verdict)
                 .filter(|(_, command, args, _)| {
-                    views.iter().any(|v| {
-                        name_matches_loosely(command, v[0])
-                            && appears_in_order(args, v[1..].iter().copied())
+                    let args = lower_all(args);
+                    (0..views).any(|i| {
+                        name_matches_loosely(command, shown[i])
+                            && appears_in_order(&args, &lower[i + 1..])
                     })
                 })
                 .map(|(id, ..)| reason(verdict, kind, Some(id), summary.cloned()))
@@ -465,7 +517,7 @@ impl Judge<'_> {
     }
 
     /// E1 steps 5 and 6 for a command, with the scripts rule (S2).
-    fn allow_step(&self, facts: &CommandFacts, nfp: bool, summary: Option<String>) -> Reason {
+    fn allow_step(&self, facts: &CommandFacts, nfp: bool, summary: Option<String>) -> Vec<Reason> {
         let default = reason(
             Decision::Ask,
             ReasonKind::DefaultAsk,
@@ -476,21 +528,23 @@ impl Judge<'_> {
             .effective
             .filter(|_| facts.origin == Origin::Simple && facts.wrapping != Wrapping::Path && !nfp)
         else {
-            return default;
+            return vec![default];
         };
         let words = &facts.words[e..];
         if words.iter().any(|w| !w.known) {
-            return default;
+            return vec![default];
         }
         let runs_file = facts.runs_file.as_ref();
-        let Some((id, ..)) = self
+        let ids: Vec<&str> = self
             .shell_rules(Decision::Allow)
-            .find(|(_, command, args, exact)| {
+            .filter(|(_, command, args, exact)| {
                 self.allow_matches((command, args, *exact), words, runs_file)
             })
-        else {
-            return default;
-        };
+            .map(|(id, ..)| id)
+            .collect();
+        if ids.is_empty() {
+            return vec![default];
+        }
         let changed = runs_file.is_some_and(|f| {
             self.options.scripts_rule(self.input.mode)
                 && self
@@ -498,16 +552,18 @@ impl Judge<'_> {
                     .changed_by_agent
                     .is_some_and(|c| c.changed(&f.display()))
         });
-        if changed {
-            reason(
+        let (decision, kind, shown) = if changed {
+            (
                 Decision::Ask,
                 ReasonKind::ScriptChanged,
-                Some(id),
                 runs_file.map(NormPath::display),
             )
         } else {
-            reason(Decision::Allow, ReasonKind::UserAllow, Some(id), summary)
-        }
+            (Decision::Allow, ReasonKind::UserAllow, summary)
+        };
+        ids.into_iter()
+            .map(|id| reason(decision, kind, Some(id), shown.clone()))
+            .collect()
     }
 
     /// E1 for one simple command: its secret words, its paths and its command against shell rules.
@@ -541,7 +597,7 @@ impl Judge<'_> {
             .join(" ");
         let hits = self.loose_hits(facts, Some(&summary));
         if hits.is_empty() {
-            out.push(self.allow_step(facts, nfp, Some(summary)));
+            out.extend(self.allow_step(facts, nfp, Some(summary)));
         } else {
             out.extend(hits);
         }
@@ -550,17 +606,14 @@ impl Judge<'_> {
 
     /// R4's raw match of user deny and ask shell rules within one segment.
     fn raw_rule_hits(&self, seg: &[&str]) -> Vec<Reason> {
+        let indexed = Segment::new(seg);
         let mut out = Vec::new();
         for (verdict, kind) in [
             (Decision::Deny, ReasonKind::UserDeny),
             (Decision::Ask, ReasonKind::UserAsk),
         ] {
             for (id, command, args, _) in self.shell_rules(verdict) {
-                let hit = (0..seg.len()).any(|i| {
-                    name_matches_loosely(command, seg[i])
-                        && appears_in_order(args, seg[i + 1..].iter().copied())
-                });
-                if hit {
+                if indexed.matches(command, &lower_all(args)) {
                     out.push(reason(verdict, kind, Some(id), Some(seg.join(" "))));
                 }
             }

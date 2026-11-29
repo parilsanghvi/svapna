@@ -1,5 +1,6 @@
 //! Rule sets: validation, compiled patterns, built-in rule ids and the stable text form (R1 to R6, L4).
 
+use std::collections::HashSet;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -124,6 +125,8 @@ pub enum RuleProblem {
     PatternMismatch,
     /// A rule given as a project rule claims to be built in.
     BuiltinSource,
+    /// An earlier rule in the set has the same id.
+    DuplicateId,
 }
 
 /// A rule that is reported and never applied (R6).
@@ -213,8 +216,14 @@ impl RuleSet {
     pub fn new(rules: Vec<Rule>) -> Self {
         let mut compiled = Vec::new();
         let mut invalid = Vec::new();
+        let mut ids = HashSet::new();
         for rule in &rules {
-            match compile(rule) {
+            let checked = if ids.insert(rule.id.as_str()) {
+                compile(rule)
+            } else {
+                Err(RuleProblem::DuplicateId)
+            };
+            match checked {
                 Ok(c) => compiled.push(c),
                 Err(problem) => invalid.push(InvalidRule {
                     rule: rule.clone(),

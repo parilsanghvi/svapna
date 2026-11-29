@@ -152,9 +152,9 @@ fn component_matches(toks: &[Tok], key: &str) -> bool {
 }
 
 impl Glob {
-    /// Compiles a pattern; an empty one, an unclosed `[` or a `..` component does not compile.
+    /// Compiles a pattern; an empty one, a `!` negation, an unclosed `[` or a `..` component does not compile.
     pub(crate) fn compile(text: &str) -> Result<Self, GlobError> {
-        if text.is_empty() {
+        if text.is_empty() || text.starts_with('!') {
             return Err(GlobError);
         }
         let mut chars = text.chars();
@@ -268,6 +268,15 @@ impl Glob {
             return true;
         }
         row[n] && (!self.dir_only || is_folder != Some(false))
+    }
+
+    /// Whether an allow rule covers `path`: an anchored literal file rule names only that path (L3, N4).
+    pub(crate) fn allows(&self, path: &NormPath, bases: Bases<'_>, is_folder: bool) -> bool {
+        if self.is_anchored_literal() && !self.dir_only {
+            self.names_exactly(path, bases, is_folder)
+        } else {
+            self.matches(path, bases, Some(is_folder))
+        }
     }
 
     /// Whether an anchored literal pattern names exactly `path` (W5).

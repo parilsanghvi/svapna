@@ -68,7 +68,16 @@ pub(crate) enum Origin {
 enum Scope {
     Top,
     Subshell,
+    /// A `{ … }` group; `true` when nothing after it in the same shell sees its folder.
+    Group(bool),
     Nested,
+}
+
+impl Scope {
+    /// Whether a folder change at the end of this list is never seen by a later command.
+    fn ends_clean(self) -> bool {
+        matches!(self, Self::Top | Self::Subshell | Self::Group(true))
+    }
 }
 
 const BUILTINS: [&str; 12] = [
@@ -153,7 +162,7 @@ pub(crate) fn looks_like_path(text: &str) -> bool {
     text.contains(path::is_sep) || text.starts_with('.') || text.starts_with('~') || starts_drive
 }
 
-/// A URL, an `@scope/name` package or a `name@version` spec, none of which is a path (A1).
+/// A URL (`scheme://…` or scp-style `user@host:path`), an `@scope/name` package or a `name@version` spec: not paths (A1).
 fn is_not_a_path(text: &str) -> bool {
     let url = text.find("://").is_some_and(|i| {
         i > 0
@@ -176,7 +185,21 @@ fn is_not_a_path(text: &str) -> bool {
             && !text[i + 1..].contains(path::is_sep)
             && !text[i + 1..].contains('@')
     });
-    url || scoped || versioned
+    let scp = text.split_once(':').is_some_and(|(remote, _)| {
+        remote.split_once('@').is_some_and(|(user, host)| {
+            !user.is_empty()
+                && !host.is_empty()
+                && !remote.contains(path::is_sep)
+                && !host.contains('@')
+        })
+    });
+    url || scoped || versioned || scp
+}
+
+/// Whether an option word's `=~` is unquoted as written, so its value's `~` means home (A2).
+fn unquoted_tilde_value(raw: &str) -> bool {
+    raw.find("=~")
+        .is_some_and(|i| !raw[..i].contains(['\'', '"', '\\', '$']))
 }
 
 /// `/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/stdin` and `NUL`: allowed, never resolved (A1).
@@ -236,10 +259,9 @@ fn git_form(args: &[Word]) -> Option<String> {
     }
 }
 
-/// Whether a word is a `nice -n` value.
+/// Whether a word is a `nice -n` value: a non-negative number (P6).
 fn is_number(text: &str) -> bool {
-    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
-    !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
+    !text.is_empty() && text.chars().all(|c| c.is_ascii_digit())
 }
 
 /// Whether a word is a `timeout` duration.
@@ -314,7 +336,7 @@ impl<'a> Walker<'a> {
         {
             return known.1.clone();
         }
-        let outcome = path::lexical(text, Flavor::Bash, cwd, self.env)
+        let outcome = path::lexical(text, Flavor::BashWord, cwd, self.env)
             .and_then(|lex| path::resolve(&lex, self.resolver));
         self.resolved
             .entry(text.to_owned())
@@ -356,16 +378,18 @@ impl<'a> Walker<'a> {
 
     fn walk_and_or(&mut self, list: &AndOr, cwd: &NormPath, scope: Scope, is_last: bool) {
         let all_and = list.rest.iter().all(|(j, _)| *j == Joiner::And);
-        let trackable = scope != Scope::Nested && all_and && is_last;
+        let trackable = scope.ends_clean() && all_and && is_last;
         let mut cur = cwd.clone();
+        let count = list.rest.len() + 1;
         let pipelines = std::iter::once(&list.first).chain(list.rest.iter().map(|(_, p)| p));
-        for p in pipelines {
+        for (j, p) in pipelines.enumerate() {
             if let Some(simple) = self.cd_candidate(p) {
                 if let Some(next) = self.walk_cd(simple, &cur, trackable) {
                     cur = next;
                 }
             } else {
-                self.walk_pipeline(p, &cur);
+                let tail = scope.ends_clean() && is_last && j + 1 == count;
+                self.walk_pipeline(p, &cur, tail);
             }
         }
     }
@@ -387,14 +411,14 @@ impl<'a> Walker<'a> {
                 && r.exists
                 && r.is_folder
             {
-                next = Some(r.final_path);
+                next = Some(r.given);
             }
         }
         self.analyse_simple(simple, cwd, next.is_some(), Wrapping::None);
         next
     }
 
-    fn walk_pipeline(&mut self, p: &Pipeline, cwd: &NormPath) {
+    fn walk_pipeline(&mut self, p: &Pipeline, cwd: &NormPath, tail: bool) {
         if p.timed == Timed::Posix {
             self.note(ParseCause::Wrapper, "time -p");
         }
@@ -404,11 +428,11 @@ impl<'a> Walker<'a> {
             Wrapping::Bare
         };
         for cmd in &p.commands {
-            self.walk_command(cmd, cwd, wrapping);
+            self.walk_command(cmd, cwd, wrapping, tail || p.commands.len() > 1);
         }
     }
 
-    fn walk_command(&mut self, cmd: &Command, cwd: &NormPath, wrapping: Wrapping) {
+    fn walk_command(&mut self, cmd: &Command, cwd: &NormPath, wrapping: Wrapping, tail: bool) {
         match cmd {
             Command::Simple(s) => self.analyse_simple(s, cwd, false, wrapping),
             Command::Compound(c, redirects) => {
@@ -425,11 +449,11 @@ impl<'a> Walker<'a> {
                     self.redirects(redirects, cwd, &mut facts);
                     self.commands.push(facts);
                 }
-                self.walk_compound(c, cwd);
+                self.walk_compound(c, cwd, tail);
             }
             Command::Function(body) => {
                 self.issues.push(issue(ParseCause::FunctionDefinition));
-                self.walk_command(body, cwd, Wrapping::None);
+                self.walk_command(body, cwd, Wrapping::None, false);
             }
         }
     }
@@ -477,10 +501,10 @@ impl<'a> Walker<'a> {
         });
     }
 
-    fn walk_compound(&mut self, c: &Compound, cwd: &NormPath) {
+    fn walk_compound(&mut self, c: &Compound, cwd: &NormPath, tail: bool) {
         match c {
             Compound::Subshell(s) => self.walk_script(s, cwd, Scope::Subshell),
-            Compound::Group(s) => self.walk_script(s, cwd, Scope::Nested),
+            Compound::Group(s) => self.walk_script(s, cwd, Scope::Group(tail)),
             Compound::Block {
                 header,
                 arithmetic,
@@ -520,7 +544,7 @@ impl<'a> Walker<'a> {
             }
             Compound::Coproc(inner) => {
                 self.note(ParseCause::ShellBuiltin, "coproc");
-                self.walk_command(inner, cwd, Wrapping::None);
+                self.walk_command(inner, cwd, Wrapping::None, false);
             }
         }
     }
@@ -650,7 +674,12 @@ impl<'a> Walker<'a> {
             if !looks_like_path(candidate) && candidate.contains(':') {
                 continue;
             }
-            let outcome = self.resolve(candidate, cwd);
+            let outcome = if candidate.starts_with('~') && unquoted_tilde_value(&w.raw) {
+                path::lexical(candidate, Flavor::Bash, cwd, self.env)
+                    .and_then(|lex| path::resolve(&lex, self.resolver))
+            } else {
+                self.resolve(candidate, cwd)
+            };
             if let Err(problem) = outcome {
                 self.path_issue(UseKind::Argument, candidate, problem);
             }
