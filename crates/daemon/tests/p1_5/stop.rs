@@ -6,8 +6,7 @@ use serde_json::{Value, json};
 
 use crate::h::*;
 
-/// Cancels `chat` from `b` and reads `a`'s events until the run's stopped
-/// `taskState`: the time from the cancel to it, and the events.
+/// Cancels `chat` from `b` and reads `a`'s events until the stopped `taskState`: the time to it, and the events.
 async fn timed_cancel(
     d: &D,
     a: &mut Client,
@@ -44,8 +43,7 @@ fn stop_end() -> [String; 2] {
     ]
 }
 
-/// S5, P1.4 F4, H7, N6, C3: the next `chat.send` continues the stopped
-/// task with a history Gemini accepts.
+/// S5, P1.4 F4, H7, N6, C3: the next `chat.send` continues the stopped task with a history Gemini accepts.
 async fn continue_after_stop(d: &D, c: &mut Client, chat: &str, label: &str) {
     let task = d
         .messages(chat)
@@ -85,9 +83,7 @@ async fn continue_after_stop(d: &D, c: &mut Client, chat: &str, label: &str) {
     d.check_all(chat, &ev);
 }
 
-/// T-P1.5-01, 10: Stop while the model streams slowly; the pending delta,
-/// a `partEnd` with the text so far, `interruptedByUser`, the Stop records
-/// and a meter row; then the task continues.
+/// T-P1.5-01, 10: Stop mid-stream: pending delta, `partEnd` so far, `interruptedByUser`, Stop records, meter row; then the task continues.
 #[tokio::test]
 async fn t01_stop_while_streaming() {
     let f = F0::new("p15t01");
@@ -116,8 +112,7 @@ async fn t01_stop_while_streaming() {
     grammar(&ev);
     let recs = d.messages(&chat);
     let mut got = after_started(&recs);
-    // W1: `cancelRequested` is stored first; the pending delta may be
-    // flushed just before or just after it (both satisfy S3).
+    // W1: `cancelRequested` is stored first; the pending delta may flush either side of it (both satisfy S3).
     let at = got
         .iter()
         .position(|t| t == "cancelRequested")
@@ -165,8 +160,7 @@ async fn t01_stop_while_streaming() {
     continue_after_stop(&d, &mut a, &chat, "t01").await;
 }
 
-/// T-P1.5-02: a Stop after a chunk that carried usage keeps that usage in
-/// the meter row.
+/// T-P1.5-02: a Stop after a chunk that carried usage keeps that usage in the meter row.
 #[tokio::test]
 async fn t02_stop_keeps_partial_usage() {
     let f = F0::new("p15t02");
@@ -190,11 +184,7 @@ async fn t02_stop_keeps_partial_usage() {
     assert_eq!(rows[0]["attempts"], 1);
 }
 
-/// T-P1.5-03, 10: Stop before the first byte: no part; the empty message
-/// is kept and left out of the next request (G2).
-///
-/// Found bug B1 at 93ee903 (no `messageStarted` until the first stream
-/// event; P1.4 M7, H3, S3, L5 with W8); fixed in 6e2610b.
+/// T-P1.5-03, 10 (G2, bug B1): Stop before the first byte keeps an empty message, left out of the next request.
 #[tokio::test]
 async fn t03_stop_before_first_byte() {
     let f = F0::new("p15t03");
@@ -249,8 +239,7 @@ async fn t03_stop_before_first_byte() {
     );
 }
 
-/// T-P1.5-04, 10: Stop during a back-off wait, the clock frozen: the retry
-/// is never sent.
+/// T-P1.5-04, 10: Stop during a back-off wait on a frozen clock: the retry is never sent.
 #[tokio::test]
 async fn t04_stop_during_backoff() {
     let f = F0::new("p15t04");
@@ -298,8 +287,7 @@ async fn t04_stop_during_backoff() {
     continue_after_stop(&d, &mut a, &chat, "t04").await;
 }
 
-/// T-P1.5-05, 10: Stop during a search held on the tool hook (W15): the
-/// search ends `error "interrupted by the user"`, the next call `notRun`.
+/// T-P1.5-05, 10 (W15): Stop during a held search ends it `error "interrupted by the user"`, the next call `notRun`.
 #[tokio::test]
 async fn t05_stop_during_search() {
     let f = F0::new("p15t05");
@@ -421,8 +409,7 @@ async fn t06_stop_between_turns() {
     assert!(!recs.iter().any(|r| r["outcome"] == "notRun"));
 }
 
-/// T-P1.5-07, 10: Stop while the message with stored calls is still open:
-/// `messageEnded`, then a `notRun` for each call, in order.
+/// T-P1.5-07, 10: Stop while the message with stored calls is open: `messageEnded`, then a `notRun` per call, in order.
 #[tokio::test]
 async fn t07_stop_with_open_calls() {
     let f = F0::new("p15t07");
@@ -520,13 +507,7 @@ async fn t08_cancel_errors() {
     );
 }
 
-/// T-P1.5-09 (a): two cancels at once: both `{}`, one set of Stop records
-/// (W10). (b): a cancel racing the natural end: exactly one terminal
-/// `taskState`, and an accepted cancel (`{}`) ends the run `stopped
-/// userStopped`.
-///
-/// Found bug B2 at 93ee903 (an accepted cancel racing the stream's end was
-/// ignored and the run ended `waiting`); fixed in 6e2610b.
+/// T-P1.5-09 (W10, bug B2): two cancels make one set of Stop records; a cancel racing the natural end that got `{}` ends `stopped userStopped`.
 #[tokio::test]
 async fn t09_double_cancel_and_race() {
     let f = F0::new("p15t09");
@@ -666,9 +647,7 @@ async fn t12_stop_does_not_block_others() {
     assert_eq!(text, want);
 }
 
-/// T-P1.5-89: a cancel or a Quit that arrives just after a run's final
-/// record (before or after the claim is released) answers `notRunning` and
-/// stores nothing; Quit skips the chat (S1, W1, the late-cancel race).
+/// T-P1.5-89 (S1, W1): a cancel or Quit just after a run's final record answers `notRunning`, stores nothing, and Quit skips the chat.
 #[tokio::test]
 async fn t89_late_cancel_and_quit() {
     let f = F0::new("p15t89");

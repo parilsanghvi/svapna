@@ -1,0 +1,39 @@
+# CI: scripts/ci.ps1
+
+`scripts/ci.ps1` is svapna's single CI entry point (P1.0 M9, M9a, M9b, C14, C17, C24). GitHub Actions runs this script and nothing else; run it locally to reproduce CI. It runs under Windows PowerShell 5.1, checks every native tool's exit code, and stops at the first failure.
+
+## Steps, in order
+
+1. Tool check (C12).
+2. Lint policy: unsafe and group escapes, lint config (M2, C1, C18), and the Windows API dependency rule (P1.1 K28); then the fixture check: no key, project path or project number in any fixture (P1.3 F3).
+3. `pnpm install --frozen-lockfile`, then the test agent's static checks.
+4. `pnpm audit`, failing on high and critical (C22).
+5. `pnpm licenses` of production dependencies against deny.toml's allow list (C22).
+6. Prettier and ESLint on all frontend files (C15).
+7. `tsc --noEmit`, Vitest.
+8. `vite build`, before any cargo step (M9b).
+9. `cargo fmt --check`, clippy (pedantic, warnings denied, all targets), clippy again on svapna-provider with its devtools feature (the dev-only tools, P1.3 K5, F2), `cargo test`.
+10. Generated-types freshness against git (M10, C13).
+11. `cargo deny`, with the devtools feature on so the dev-only tools' dependencies are checked too (also in advisories mode).
+12. `tauri build --no-bundle` (C6), release or debug.
+13. Clean tree: `git status --porcelain` must be empty (M9a).
+
+## Modes (C24)
+
+- `-Mode full` (the default): every step above, `cargo test` on the whole workspace. A run with no parameters is a full run with the release app build, so a local run still checks everything.
+- `-Mode changed -Base <commit>`: only the steps the files changed between `<commit>` and the working tree need (C24.2, C24.3). An unclassified file, or a diff that cannot be computed, runs everything (fail closed). The tool check, the npm dependency install, the static checks and the clean-tree check always run.
+- `-Mode advisories`: only `pnpm audit` and cargo deny's advisory check, then the clean tree. The daily run uses it when its full run is skipped because main's HEAD already passed one, so new advisories still surface on an idle main.
+- `-AppBuild release` (the default): the release app build always runs.
+- `-AppBuild debug`: a debug app build, only when the changed files need it.
+
+When `GITHUB_STEP_SUMMARY` is set, a job summary (C24.5) lists what ran, what was skipped and why, and flags changes under `.github/`. There are no skip switches (N2): the parameters choose a mode, never a single check.
+
+## Running it locally
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci.ps1
+```
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci.ps1 -Mode changed -Base origin/main -AppBuild debug
+```

@@ -1,15 +1,4 @@
-//! Shared fixtures for the P1.2 store tests (docs/specs/p1.2-storage-tests.md,
-//! "Conventions for every case").
-//!
-//! - Every store is rooted at a fresh temp folder passed explicitly; the
-//!   tests never set `SVAPNA_HOME` and never touch the real
-//!   `%USERPROFILE%\.svapna` (T-P1.2-01 (a) is the guard in [`TempDir::new`]).
-//! - Time comes from [`TestClock`], the injectable clock of S10.
-//! - Git fixtures are real temporary repos built with an isolated git
-//!   environment ([`git`]); the resolver under test runs the real git found
-//!   by the product's locator, or a test double through the explicit git path
-//!   seam of S34.
-//! - Crash helpers re-run this test binary in a "helper role" ([`helper`]).
+//! Shared P1.2 fixtures; stores are rooted at fresh temp folders and never touch the real `%USERPROFILE%\.svapna` (T-P1.2-01 (a)).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -22,7 +11,6 @@ use std::time::{Duration, SystemTime};
 use serde_json::{Map, Value};
 use svapna_store::{Clock, GitLocatorInputs, ProjectResolver, Store, locate_git};
 
-// ---------------------------------------------------------------------------
 // Temp folders and the real-home guard (T-P1.2-01 (a))
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -32,8 +20,7 @@ pub fn real_home() -> PathBuf {
     svapna_ipc::home::default_home().expect("default home")
 }
 
-/// Asserts `path` is a test folder: under the OS temp folder and not the
-/// real svapna home (T-P1.2-01 (a)).
+/// Asserts `path` is under the OS temp folder and not the real svapna home (T-P1.2-01 (a)).
 pub fn assert_test_root(path: &Path) {
     let temp = std::fs::canonicalize(std::env::temp_dir()).expect("temp dir");
     let p = std::fs::canonicalize(path).expect("canonicalize test root");
@@ -125,11 +112,9 @@ fn clear_readonly(dir: &Path) {
     }
 }
 
-// ---------------------------------------------------------------------------
 // The injectable clock (S10)
 
-/// A clock the test sets by hand, with a local offset that may depend on the
-/// instant (for the DST case).
+/// A hand-set clock whose local offset may depend on the instant, for the DST case.
 pub struct TestClock {
     now: Mutex<SystemTime>,
     offset: Mutex<Box<dyn Fn(SystemTime) -> i32 + Send + Sync>>,
@@ -208,7 +193,6 @@ impl Home {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Records and files
 
 /// A JSON object from `json!`.
@@ -319,11 +303,9 @@ pub fn names(dir: &Path) -> Vec<String> {
     v
 }
 
-// ---------------------------------------------------------------------------
 // Diagnostics capture
 
-/// Captured diagnostics events, one string per event: the level and every
-/// field as `name=value`.
+/// Captured diagnostics events, one string per event: the level and every field as `name=value`.
 #[derive(Clone, Default)]
 struct Capture {
     events: Arc<Mutex<Vec<String>>>,
@@ -385,7 +367,6 @@ pub fn logged(events: &[String], needles: &[&str]) -> bool {
     events.iter().any(|e| needles.iter().all(|n| e.contains(n)))
 }
 
-// ---------------------------------------------------------------------------
 // Locks (R6)
 
 /// `FILE_SHARE_READ`.
@@ -393,8 +374,7 @@ pub const SHARE_READ: u32 = 1;
 /// `FILE_SHARE_WRITE`.
 pub const SHARE_WRITE: u32 = 2;
 
-/// Opens `path` with the given share mode and keeps it open for `hold` on a
-/// thread. The lock is in place when this returns.
+/// Holds `path` open with the given share mode for `hold` on a thread; the lock is in place on return.
 pub fn hold(path: &Path, share: u32, hold: Duration) -> std::thread::JoinHandle<()> {
     use std::os::windows::fs::OpenOptionsExt as _;
     let f = std::fs::OpenOptions::new()
@@ -408,7 +388,6 @@ pub fn hold(path: &Path, share: u32, hold: Duration) -> std::thread::JoinHandle<
     })
 }
 
-// ---------------------------------------------------------------------------
 // git
 
 /// The real git, found by the product's locator (as the daemon does).
@@ -420,17 +399,14 @@ pub fn real_git() -> PathBuf {
     .clone()
 }
 
-/// No user git config for fixtures: `NUL` reads as an empty file, so nothing
-/// is left behind in the temp folder. `git init -b main` names the branch.
+/// `NUL` reads as an empty config file, so nothing is left behind in the temp folder.
 fn fixture_git_config() -> PathBuf {
     PathBuf::from("NUL")
 }
 
 static COMMIT_CLOCK: AtomicU32 = AtomicU32::new(0);
 
-/// Runs the real git in `dir` for fixtures, with an isolated environment
-/// (no system or user config, fixed identity). Returns stdout; panics on
-/// failure.
+/// Runs the real git for fixtures with no system or user config and a fixed identity; panics on failure.
 pub fn git(dir: &Path, args: &[&str]) -> String {
     let out = git_output(dir, args);
     assert!(
@@ -467,8 +443,7 @@ pub fn git_output(dir: &Path, args: &[&str]) -> std::process::Output {
         .expect("run git")
 }
 
-/// `git init` in `dir` (created), then one commit per entry of `commits`
-/// (each writes a file named after the commit).
+/// `git init` in `dir`, then one commit per entry, each writing a file named after it.
 pub fn repo(dir: &Path, commits: &[&str]) {
     std::fs::create_dir_all(dir).expect("repo dir");
     git(dir, &["init", "-q", "-b", "main"]);
@@ -483,8 +458,7 @@ pub fn commit(dir: &Path, name: &str) {
     git(dir, &["commit", "-q", "-m", name]);
 }
 
-/// The root commits of HEAD and every local branch, computed by the test
-/// (S24), with plain `git rev-list`.
+/// The root commits of HEAD and every local branch, computed by the test with `git rev-list` (S24).
 pub fn roots(dir: &Path) -> BTreeSet<String> {
     let mut set = BTreeSet::new();
     let head = git_output(dir, &["rev-parse", "--verify", "--quiet", "HEAD"]);
@@ -530,7 +504,6 @@ pub fn s(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-// ---------------------------------------------------------------------------
 // Helper roles: this test binary re-run as a child process
 
 /// The environment variable that selects a helper role.
@@ -540,9 +513,7 @@ pub const ROOT_ENV: &str = "SVAPNA_P12_HELPER_ROOT";
 /// A role argument.
 pub const ARG_ENV: &str = "SVAPNA_P12_HELPER_ARG";
 
-/// A command that re-runs this test binary as the helper `role` on `root`.
-/// The helper is the test `support::helper_entry`, which does nothing
-/// without the role variable.
+/// Re-runs this test binary as the helper `role`, through `support::helper_entry`.
 pub fn helper(role: &str, root: &Path, arg: &str) -> Command {
     assert_test_root(root);
     let mut c = Command::new(std::env::current_exe().expect("current exe"));
@@ -576,8 +547,7 @@ impl Rng {
     }
 }
 
-/// How many kill-sweep iterations to run: 20 in CI, more on demand through
-/// `SVAPNA_P12_SWEEP` (scripts/tests/p1.2-on-demand.ps1).
+/// 20 in CI, more on demand through `SVAPNA_P12_SWEEP` (scripts/tests/p1.2-on-demand.ps1).
 pub fn sweep_iterations() -> u64 {
     std::env::var("SVAPNA_P12_SWEEP")
         .ok()
@@ -585,8 +555,7 @@ pub fn sweep_iterations() -> u64 {
         .unwrap_or(20)
 }
 
-/// The helper entry point. Without [`ROLE_ENV`] it does nothing, so it
-/// passes as an ordinary test.
+/// Without [`ROLE_ENV`] it does nothing, so it passes as an ordinary test.
 #[test]
 fn helper_entry() {
     let Ok(role) = std::env::var(ROLE_ENV) else {

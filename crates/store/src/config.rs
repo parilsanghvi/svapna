@@ -1,10 +1,4 @@
-//! `config.toml`: loading with per-key defaults and warnings (C1 to C3,
-//! S12, S35), and the "set config value" API that keeps the user's file as
-//! written (C4, S13, S35).
-//!
-//! The file is the user's: it carries no `v` (S7), svapna never creates it
-//! just to fill in defaults (C1), and unknown keys are ignored and kept
-//! (C3).
+//! `config.toml`, the user's file: per-key defaults and warnings, and edits that keep it as written (C1 to C4, S7, S12, S13, S35).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -32,8 +26,7 @@ pub const BUDGET_TOKENS_RANGE: std::ops::RangeInclusive<i64> = 0..=2_000_000;
 /// The range of `providers.gemini.input_tpm."<model>"` (P1.3 V27, P1.4 L4).
 pub const INPUT_TPM_RANGE: std::ops::RangeInclusive<i64> = 1..=100_000_000;
 
-/// Token budgets per context part, `context.budget_tokens.<part>` (P1.4 C4,
-/// F1). Each is 0 to 2,000,000.
+/// Token budgets per context part, each 0 to 2,000,000 (P1.4 C4, F1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContextBudgets {
     /// `system`: the system prompt.
@@ -84,10 +77,7 @@ impl ContextBudgets {
 
 const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
 
-/// Whether a model name is valid (P1.3 G1, V14, V29): non-empty, ASCII
-/// letters, digits, `.`, `-` and `_` only, not starting with `.`, and never
-/// containing `..`. An invalid `models.<role>` falls back with a warning
-/// (C3, S35).
+/// Whether a model name is valid; an invalid `models.<role>` falls back with a warning (P1.3 G1, V14, V29; C3, S35).
 #[must_use]
 pub fn is_valid_model_name(name: &str) -> bool {
     !name.is_empty()
@@ -133,8 +123,7 @@ impl Config {
             .map_or(DEFAULT_WAKE_MODEL, String::as_str)
     }
 
-    /// `models.<role>`; an unset or invalid role falls back to
-    /// `models.wake` (S12).
+    /// `models.<role>`; an unset or invalid role falls back to `models.wake` (S12).
     #[must_use]
     pub fn model_for(&self, role: &str) -> &str {
         self.models
@@ -172,8 +161,7 @@ impl Config {
         self.budgets
     }
 
-    /// `providers.gemini.input_tpm."<model>"`: the per-model TPM overrides
-    /// that are valid (P1.3 I6, V27; P1.4 L4). Unset by default (P1.3 D3).
+    /// The valid per-model TPM overrides, unset by default (P1.3 I6, V27, D3; P1.4 L4).
     #[must_use]
     pub fn gemini_input_tpm(&self) -> &BTreeMap<String, u64> {
         &self.gemini_input_tpm
@@ -183,22 +171,17 @@ impl Config {
 /// A warning from loading `config.toml` (C3, S12, S35).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigWarning {
-    /// The key's value has the wrong type or is out of range; its default
-    /// (or, for `models.<role>`, `models.wake`) applies. A key naming a
-    /// whole table (such as `shell`) means that table is not a table.
+    /// Wrong type or out of range, so the default applies; a key naming a whole table means that table is not a table.
     InvalidValue {
         /// The dotted key.
         key: String,
     },
-    /// `shell.timeout_seconds` exceeded the effective max and was clamped
-    /// to it (S12, S35).
+    /// `shell.timeout_seconds` exceeded the effective max and was clamped (S12, S35).
     Clamped {
         /// The dotted key: `shell.timeout_seconds`.
         key: String,
     },
-    /// The file could not be read (a TOML syntax error, a duplicate key,
-    /// not UTF-8, or still locked after 2 seconds): every default applies
-    /// (S12).
+    /// The file could not be read or stayed locked for 2 seconds, so every default applies (S12).
     Unreadable,
 }
 
@@ -222,8 +205,7 @@ pub struct LoadedConfig {
     pub warnings: Vec<ConfigWarning>,
 }
 
-/// Reads the file's text: `Ok(None)` when missing; `Err(())` when
-/// unreadable. A UTF-8 BOM is dropped (S12).
+/// `Ok(None)` when missing, `Err(())` when unreadable; a UTF-8 BOM is dropped (S12).
 fn read_text(path: &Path) -> Result<Option<(bool, String)>, ()> {
     let bytes = fsx::read_file(path).map_err(|_| ())?;
     let Some(bytes) = bytes else {
@@ -238,9 +220,7 @@ fn read_text(path: &Path) -> Result<Option<(bool, String)>, ()> {
         .map_err(|_| ())
 }
 
-/// Loads `config.toml` at `path` (C1, C3, S12, S35). A missing file gives
-/// every default and no warning. Each warning is also written to the
-/// diagnostics log, naming the key.
+/// Loads `config.toml` (C1, C3, S12, S35); a missing file gives every default and no warning.
 #[must_use]
 pub fn load_config(path: &Path) -> LoadedConfig {
     let loaded = load_inner(path);
@@ -357,8 +337,7 @@ fn load_inner(path: &Path) -> LoadedConfig {
     LoadedConfig { config, warnings }
 }
 
-/// The table `name` under the root: `None` when absent, or (with a warning
-/// naming it) when it is not a table.
+/// `None` when absent, or with a warning when it is not a table.
 fn table<'a>(
     root: &'a Table,
     name: &str,
@@ -372,8 +351,7 @@ fn table<'a>(
     t
 }
 
-/// The table `name` inside `parent` (named `parent_key`): `None` when
-/// absent, or (with a warning naming it) when it is not a table.
+/// `None` when absent, or with a warning when it is not a table.
 fn sub_table<'a>(
     parent: &'a dyn TableLike,
     parent_key: &str,
@@ -452,8 +430,7 @@ pub enum SetConfigError {
         /// The key.
         key: String,
     },
-    /// The file holds something other than a table or a plain value where
-    /// the key goes, so the change cannot be applied without rewriting it.
+    /// Something other than a table or plain value sits where the key goes, so the file would need rewriting.
     Conflict {
         /// The key or table that is in the way.
         key: String,
@@ -479,8 +456,7 @@ impl fmt::Display for SetConfigError {
 
 impl std::error::Error for SetConfigError {}
 
-/// Checks `key` and `value` against the keys of C2 and the ranges of S12
-/// and S35. Returns the table and key names.
+/// Checks `key` and `value` against C2 and the ranges of S12 and S35.
 fn check(key: &str, value: &ConfigValue) -> Result<(String, String), SetConfigError> {
     let owned = || key.to_owned();
     let mut parts = key.split('.');
@@ -526,8 +502,7 @@ fn toml_value(value: &ConfigValue) -> Value {
     }
 }
 
-/// Puts `value` in `slot`, keeping the old value's surrounding spacing and
-/// trailing comment.
+/// Keeps the old value's surrounding spacing and trailing comment.
 fn replace_value(slot: &mut Value, value: &ConfigValue) {
     let decor = slot.decor().clone();
     let mut new = toml_value(value);
@@ -535,20 +510,9 @@ fn replace_value(slot: &mut Value, value: &ConfigValue) {
     *slot = new;
 }
 
-/// Sets one config key in `config.toml` at `path` (S13, S35). The file is
-/// re-read just before writing and the change is applied to that content:
-/// comments, order, unknown keys, line endings, a BOM, and the spacing and
-/// quoting of untouched lines are kept. A new key goes at the end of its
-/// table; a missing table is created at the end of the file. The write is
-/// temp-then-rename (R5). The running daemon applies it after a restart
-/// (C1).
-///
+/// Sets one key in the freshly re-read file, keeping comments, order, unknown keys, endings and spacing; applies after a restart (S13, S35, R5, C1).
 /// # Errors
-///
-/// [`SetConfigError::UnknownKey`], [`SetConfigError::WrongType`] or
-/// [`SetConfigError::OutOfRange`] before the file is touched;
-/// [`SetConfigError::Unreadable`] or [`SetConfigError::Conflict`] when the
-/// existing file cannot take the change; [`SetConfigError::Store`] for I/O.
+/// [`SetConfigError::UnknownKey`], [`SetConfigError::WrongType`] or [`SetConfigError::OutOfRange`] before the file is touched; otherwise unreadable, conflict or I/O.
 pub fn set_config_value(path: &Path, key: &str, value: &ConfigValue) -> Result<(), SetConfigError> {
     let (table_name, name) = check(key, value)?;
     let (bom, original) = match fsx::read_file(path).map_err(SetConfigError::Store)? {
@@ -617,9 +581,7 @@ fn split_lines(text: &str) -> Vec<(&str, &str)> {
     out
 }
 
-/// The TOML editor writes `\n` everywhere. This puts back each untouched
-/// line's own ending (the lines before and after the one changed region)
-/// and gives changed or new lines the file's usual ending.
+/// The TOML editor writes `\n` everywhere, so untouched lines get their own endings back and changed lines the file's usual one.
 fn restore_line_endings(original: &str, edited: &str) -> String {
     if !original.contains('\r') {
         return edited.to_owned();
@@ -664,9 +626,7 @@ impl Store {
     }
 
     /// Sets one key in the store's `config.toml`. See [`set_config_value`].
-    ///
     /// # Errors
-    ///
     /// As for [`set_config_value`].
     pub fn set_config_value(&self, key: &str, value: &ConfigValue) -> Result<(), SetConfigError> {
         set_config_value(&config_path(self.root()), key, value)

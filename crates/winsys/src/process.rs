@@ -24,21 +24,12 @@ const SW_HIDE: u16 = 0;
 pub struct SpawnedProcess {
     /// The new process's id.
     pub pid: u32,
-    /// False if breakaway from the caller's Job Object was refused and the
-    /// process was started without it (K21).
+    /// False if Job Object breakaway was refused and the process started without it (K21).
     pub broke_away: bool,
 }
 
-/// Starts `exe` detached from the caller (K21, K23): with breakaway from any
-/// Job Object the caller runs in (falling back to a start without breakaway
-/// if that is refused), no console and no window, no inherited handles, and
-/// null standard handles. The working folder is `cwd`. `env_overrides` are
-/// set in the child's environment on top of the caller's; with none, the
-/// child inherits the caller's environment unchanged. The process and thread
-/// handles are closed at once; the child outlives the caller.
-///
+/// Starts `exe` detached (K21, K23): Job Object breakaway when allowed, no console, window or inherited handles; it outlives the caller.
 /// # Errors
-///
 /// Fails if the process cannot be created.
 pub fn spawn_detached(
     exe: &Path,
@@ -85,9 +76,7 @@ fn create(
     // SAFETY: PROCESS_INFORMATION is plain data filled in by the call.
     let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
 
-    // SAFETY: every string is NUL-terminated and lives until after the call;
-    // `cmdline` is a mutable buffer as CreateProcessW requires; handles are
-    // not inherited (bInheritHandles is FALSE).
+    // SAFETY: every string is NUL-terminated and outlives the call; `cmdline` is mutable as CreateProcessW requires; nothing is inherited.
     let ok = unsafe {
         CreateProcessW(
             app.as_ptr(),
@@ -105,8 +94,7 @@ fn create(
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: on success both handles are ours to close; OwnedHandle closes
-    // them on drop.
+    // SAFETY: on success both handles are ours; OwnedHandle closes them on drop.
     drop(unsafe { OwnedHandle::from_raw_handle(pi.hThread) });
     // SAFETY: as above.
     drop(unsafe { OwnedHandle::from_raw_handle(pi.hProcess) });
@@ -123,8 +111,7 @@ fn quoted_command_line(exe: &OsStr) -> Vec<u16> {
     v
 }
 
-/// The caller's environment with `overrides` applied (names compared without
-/// case, as Windows does), sorted by name, as a UTF-16 environment block.
+/// A UTF-16 environment block sorted by name, overrides matched case-insensitively as Windows does.
 fn environment_block(overrides: &[(OsString, OsString)]) -> Vec<u16> {
     let upper = |s: &OsStr| s.to_string_lossy().to_uppercase();
     let mut vars: Vec<(OsString, OsString)> = std::env::vars_os()

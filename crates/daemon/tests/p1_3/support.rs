@@ -1,8 +1,4 @@
-//! Shared harness for the daemon's P1.3 tests: the in-process test daemon
-//! (`test_support::TestDaemon`, V18) with its own temp `SVAPNA_HOME`, a
-//! recording in-memory key store (D2) and the fake transport, plus a raw
-//! pipe client. Nothing here spawns the real daemon binary or touches the
-//! Windows Credential Manager.
+//! Shared harness for the daemon's P1.3 tests (V18, D2); never spawns the real daemon or touches Credential Manager.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -178,8 +174,7 @@ impl D {
     }
 }
 
-/// The pipe name for a home, through the product's helper (S1 itself is
-/// tested in P1.1).
+/// The pipe name for a home, through the product's helper (S1 is tested in P1.1).
 pub fn pipe_name(home: &Path) -> String {
     svapna_ipc::home::pipe_name_for_home(home).expect("pipe name")
 }
@@ -192,8 +187,7 @@ pub fn hello_params(token: &str) -> Value {
     })
 }
 
-/// The K1 entry for `home`, with the hash computed independently of the
-/// product (P1.1 K14: canonical path, lower-cased, SHA-256 by PowerShell).
+/// The K1 entry for `home`, its hash computed independently (P1.1 K14).
 pub fn expected_entry(home: &Path) -> KeyEntry {
     let resolved = std::fs::canonicalize(home).expect("canonicalize");
     let s = resolved.to_string_lossy().to_string();
@@ -325,8 +319,7 @@ pub fn all_files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     out
 }
 
-/// The encodings of `key` the sweeps look for (raw, lower-case,
-/// percent-encoded, hex, UTF-16LE, JSON `\u`).
+/// The encodings of `key` the sweeps look for (raw, lower-case, percent, hex, UTF-16LE, JSON `\u`).
 pub fn encodings(key: &str) -> Vec<Vec<u8>> {
     use std::fmt::Write as _;
     let mut hex = String::new();

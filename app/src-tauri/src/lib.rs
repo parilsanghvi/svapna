@@ -333,9 +333,7 @@ fn build_window(app: &tauri::App, relay: &Arc<Relay>) -> tauri::Result<()> {
 }
 
 /// Starts the app and blocks until its window closes.
-///
 /// # Panics
-///
 /// Panics if Tauri fails to start.
 pub fn run() {
     let (home, is_default) = folders();

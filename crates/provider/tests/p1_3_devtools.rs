@@ -1,12 +1,4 @@
-//! T-P1.3-90 and 91 (A16, K5, D1): `svapna-set-key` refuses command-line
-//! arguments, never reads redirected stdin or the environment, and prints
-//! only its failure. Built only with `--features devtools` (run on demand:
-//! `cargo test -p svapna-provider --features devtools --test p1_3_devtools`).
-//!
-//! Safety (D2): the tool is started with no console at all
-//! (`DETACHED_PROCESS`), so its console read fails before any store access;
-//! and whatever reaches its stdin is a key `provider.setKey` would refuse
-//! (a control character), so even a broken console check stores nothing.
+//! T-P1.3-90 and 91: `svapna-set-key` refuses args, stdin and env; started detached so it stores nothing (D2).
 #![cfg(feature = "devtools")]
 
 use std::io::Write as _;

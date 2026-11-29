@@ -1,19 +1,4 @@
-<#
-.SYNOPSIS
-    On-demand CI-script harness for P1.0 (C14, C17): runs scripts/ci.ps1 on
-    scratch clones of the committed branch against seeded failures (A5, A10,
-    A13, A17, M9a, M9b, M10, M11, C8, C12, C13, C22, N2), plus self-tests that
-    show scripts/tests/static.ps1 catches what it claims to.
-
-      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/ci-harness.ps1 -WorkRoot <folder outside the repo>
-
-.DESCRIPTION
-    Seeds are committed in the clone with --no-verify, so ci.ps1 sees a clean
-    tree. A seeded run passes when ci.ps1 exits non-zero and the last step it
-    started is the expected one (ci.ps1 stops at the first failure). Some
-    cases need network access (pnpm audit, crates.io, the RustSec database);
-    -Offline skips them. Nothing is pushed; no PR is opened.
-#>
+# On-demand CI-script harness for P1.0 (C14, C17): ci.ps1 on scratch clones against seeded failures; -Offline skips network cases.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$WorkRoot,
@@ -117,8 +102,7 @@ $seeded = @(
     @('T-P1.0-72', 'crate drops [lints] workspace = true (A14)', { $p = Join-Path $c 'crates/store/Cargo.toml'; Write-Utf8 $p ([System.IO.File]::ReadAllText($p) -replace '(?ms)^\[lints\]\s*\r?\nworkspace = true\s*', '') }, '^lint policy check$', @('lints')),
     @('T-P1.0-48a', 'package.json changed without the lockfile', { $p = Join-Path $c 'app/package.json'; Write-Utf8 $p ([System.IO.File]::ReadAllText($p) -replace '"react": "\^', "`"left-pad`": `"^1.3.0`",`n    `"react`": `"^") }, '^pnpm install --frozen-lockfile$', @()),
     @('T-P1.0-48b', 'Cargo.toml changed without Cargo.lock', { Add-RustDep $c 'svapna-winsys = { path = "../winsys" }' }, '^lint policy check$|cargo', @('lock')),
-    # P1.1 seeds (docs/specs/p1.1-protocol-tests.md). Each also copies in the
-    # working tree's static.ps1, so an uncommitted test-agent update applies.
+    # P1.1 seeds; each copies in the working tree's static.ps1 so an uncommitted test-agent update applies.
     @('T-P1.1-82e', 'windows-sys added to svapna-ipc (K28)', { Copy-StaticScript; $p = Join-Path $c 'crates/ipc/Cargo.toml'; Write-Utf8 $p ([System.IO.File]::ReadAllText($p) -replace '(?m)^\[dependencies\]\r?\n', "[dependencies]`nwindows-sys = `"0.61.2`"`n"); Update-Lock $c }, '^lint policy check$', @('windows-sys')),
     # P1.5 T4 removed StopAllTasksResult; the seed edits HelloResult instead (test fix, P1.5 test agent).
     @('T-P1.1-52', 'P1.1 protocol type changed without regenerating the types', { Copy-StaticScript; Write-Utf8 $protoLib ([System.IO.File]::ReadAllText($protoLib).Replace('/// How many tasks the daemon is running.', '/// How many tasks the daemon is running (seed).')) }, 'gen-types', @('stale: app/src/generated/HelloResult\.ts'))

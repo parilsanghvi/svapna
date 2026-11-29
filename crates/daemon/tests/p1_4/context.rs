@@ -1,5 +1,4 @@
-//! Context limits and the context sent (P1.4 A7, A11, C1 to C5, G2, G9,
-//! H9 to H12): T-P1.4-76 to 81, 122, 124, 125.
+//! Context limits and the context sent (P1.4 A7, A11, C1 to C5, G2, G9, H9 to H12): T-P1.4-76 to 81, 122, 124, 125.
 
 use serde_json::{Value, json};
 
@@ -35,8 +34,7 @@ async fn t76_over_budget_first() {
     d.check_all(&chat, &ev);
 }
 
-/// T-P1.4-77 (C5, F4): a tool result pushes the history over; the run
-/// stops before the next call, and keeps stopping.
+/// T-P1.4-77 (C5, F4): a tool result pushes the history over; the run stops before the next call, and keeps stopping.
 #[tokio::test]
 async fn t77_over_budget_after_tool() {
     let f = F0::new("t77");
@@ -103,8 +101,7 @@ async fn t78_boundary() {
     }
 }
 
-/// T-P1.4-79: budget values; 0 stops every chat; invalid values fall back
-/// with a warning naming the key.
+/// T-P1.4-79: budget values; 0 stops every chat; invalid values fall back with a warning naming the key.
 #[tokio::test]
 async fn t79_budget_config() {
     let f = F0::new("t79");
@@ -149,8 +146,7 @@ async fn t79_budget_config() {
     );
 }
 
-/// T-P1.4-80 (G9): a model outside the capability table has no cap beyond
-/// the configured budget.
+/// T-P1.4-80 (G9): a model outside the capability table is capped only by the configured budget.
 #[tokio::test]
 async fn t80_unknown_model_no_cap() {
     let f = F0::new("t80");
@@ -184,8 +180,7 @@ async fn t81_system_over_budget() {
     assert!(d.tt.requests().is_empty());
 }
 
-/// T-P1.4-122 (C1, C2, H12): the system instruction is the prompt without
-/// its version line, trimmed, with no slot sections.
+/// T-P1.4-122 (C1, C2, H12): the system instruction is the prompt minus its version line, trimmed, with no slot sections.
 #[tokio::test]
 async fn t122_system_instruction() {
     let f = F0::new("t122");
@@ -213,8 +208,7 @@ async fn t122_system_instruction() {
     );
 }
 
-/// T-P1.4-124 (C3, H11): the whole conversation, oldest first; spans joined
-/// with no separator.
+/// T-P1.4-124 (C3, H11): the whole conversation, oldest first, spans joined with no separator.
 #[tokio::test]
 async fn t124_history() {
     let f = F0::new("t124");
@@ -245,8 +239,7 @@ async fn t124_history() {
     d.check_all(&chat, &ev);
 }
 
-/// T-P1.4-125 (G2): a model message with no parts is stored but left out
-/// of the history.
+/// T-P1.4-125 (G2): a model message with no parts is stored but left out of the history.
 #[tokio::test]
 async fn t125_empty_message() {
     let f = F0::new("t125");

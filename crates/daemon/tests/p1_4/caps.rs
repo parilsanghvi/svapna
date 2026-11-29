@@ -1,5 +1,4 @@
-//! The repeated-failure breaker (P1.4 A12, K2, G4, H7, H8) and no
-//! model-call cap (P3 final): T-P1.4-127 to 133.
+//! The repeated-failure breaker (P1.4 A12, K2, G4, H7, H8) and no model-call cap (P3 final): T-P1.4-127 to 133.
 
 use serde_json::{Value, json};
 
@@ -29,8 +28,7 @@ fn reason(ev: &[(u64, Value)]) -> Value {
     ev.last().map_or(Value::Null, |e| e.1["reason"].clone())
 }
 
-/// T-P1.4-127 and 128: three identical failing calls across turns stop the
-/// run, naming the call; arguments compare canonically.
+/// T-P1.4-127, 128: three identical failing calls across turns stop the run; arguments compare canonically.
 #[tokio::test]
 async fn t127_t128_breaker() {
     let f = F0::new("t127");
@@ -146,8 +144,7 @@ async fn t129_resets() {
     }
 }
 
-/// T-P1.4-130: three identical failures in one turn; the next call is
-/// `notRun`.
+/// T-P1.4-130: three identical failures in one turn; the next call is `notRun`.
 #[tokio::test]
 async fn t130_in_one_turn() {
     let (d, chat, ev) = run_script(
@@ -215,8 +212,7 @@ async fn t131_restart_on_continue() {
     );
 }
 
-/// T-P1.4-132 (P3 final): no model-call cap; the old key is an ignored
-/// unknown key.
+/// T-P1.4-132 (P3 final): no model-call cap; the old key is an ignored unknown key.
 #[tokio::test]
 async fn t132_no_cap() {
     let f = F0::new("t132");
@@ -250,8 +246,7 @@ async fn t132_no_cap() {
     assert!(cfg.contains("max_model_calls_per_task = 1"));
 }
 
-/// T-P1.4-133 [S]: no `modelCallCap` or `max_model_calls_per_task` is left
-/// in the code or the generated types.
+/// T-P1.4-133 [S]: no `modelCallCap` or `max_model_calls_per_task` is left in the code or the generated types.
 #[test]
 fn t133_no_cap_in_code() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

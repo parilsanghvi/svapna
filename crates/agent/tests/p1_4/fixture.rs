@@ -1,10 +1,4 @@
-//! Folder fixtures for the P1.4 tests (p1.4-agent-loop-tests.md,
-//! "Fixture folders"), shared by the agent and daemon test binaries.
-//!
-//! Every fixture is built at run time under `%TEMP%` (on C:, which has 8.3
-//! names; never the Dev Drive) and removed when dropped: only what the test
-//! created is removed. Nothing secret-named is ever committed; the tests
-//! write those files themselves.
+//! Folder fixtures built under `%TEMP%` (on C:, for 8.3 names), shared by the agent and daemon tests.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,8 +16,7 @@ pub fn unique() -> String {
     format!("{}x{n}x{t:x}", std::process::id())
 }
 
-/// A temp folder this test created, removed (with any junction in it) on
-/// drop.
+/// A temp folder this test created, removed (with any junction in it) on drop.
 pub struct Root {
     /// The folder.
     pub path: PathBuf,
@@ -58,9 +51,7 @@ impl Root {
         p
     }
 
-    /// Creates a junction at `rel` pointing at `target` (any string, so a
-    /// test can make a junction to a UNC target with PowerShell, which
-    /// writes the reparse data without checking it). Panics on failure.
+    /// `target` is any string: PowerShell writes the reparse data unchecked, so UNC targets work too.
     pub fn junction(&mut self, rel: &str, target: &str) -> PathBuf {
         let link = self.path.join(rel);
         let script = format!(
@@ -78,8 +69,7 @@ impl Root {
         link
     }
 
-    /// Tries to make a file symbolic link; `false` when the machine does
-    /// not allow it (no Developer Mode, G10).
+    /// Tries to make a file symbolic link; `false` without Developer Mode (G10).
     pub fn symlink_file(&self, rel: &str, target: &str) -> bool {
         let link = self.path.join(rel);
         std::os::windows::fs::symlink_file(target, &link).is_ok()
@@ -115,12 +105,10 @@ pub fn powershell(script: &str) -> std::process::Output {
         .expect("powershell")
 }
 
-/// The 8.3 short form of an existing path, or `None` when the volume has
-/// no short name for it (G10).
+/// The 8.3 short form of an existing path, or `None` when the volume has no short name for it (G10).
 pub fn short_name(path: &Path) -> Option<PathBuf> {
     use std::os::windows::process::CommandExt as _;
-    // cmd parses its own command line, so it is passed raw (std's quoting
-    // of embedded quotes is for C runtimes, not cmd).
+    // cmd parses its own command line, so it is passed raw (std quotes for C runtimes, not cmd).
     let out = Command::new(r"C:\Windows\System32\cmd.exe")
         .raw_arg(format!(
             "/d /c for %I in (\"{}\") do @echo %~sI",
@@ -134,8 +122,7 @@ pub fn short_name(path: &Path) -> Option<PathBuf> {
         .then_some(short)
 }
 
-/// Runs git in `dir` with fixed arguments and a clean environment (no
-/// global or system config, so the user's real git config is never read).
+/// Runs git with no global or system config, so the user's real git config is never read.
 pub fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
         .args(args)
@@ -155,8 +142,7 @@ pub fn git(dir: &Path, args: &[&str]) {
     );
 }
 
-/// The standard fixture F0: `<root>\repo` is the chat folder, with
-/// `outside.txt` and `repo-x\secret.txt` beside it holding canaries.
+/// Fixture F0: `<root>\repo` is the chat folder; `outside.txt` and `repo-x\secret.txt` hold canaries.
 pub struct F0 {
     /// The temp root.
     pub root: Root,

@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# svapna pre-push hook (P1.0 M7, M9b, C1, C2, C11, C13, C19), on the working
-# tree: the lint policy check, the frontend build (before any cargo step),
-# clippy (pedantic, warnings denied, all targets), cargo test, tsc --noEmit
-# and Vitest.
+# svapna pre-push hook on the working tree (P1.0 M7, M9b, C1, C2, C11, C13, C19).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 . .githooks/lib.sh

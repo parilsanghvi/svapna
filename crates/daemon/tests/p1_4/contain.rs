@@ -1,7 +1,4 @@
-//! Containment that needs a named pipe as a canary (P1.4 A3, R3, G6,
-//! H16): T-P1.4-36, 44 and 49, plus a refusal through the loop (A3 end to
-//! end). A canary pipe accepts remote clients, so any open of it, by any
-//! route, completes its connect.
+//! Containment with a remote-accepting canary pipe, so any open by any route connects (P1.4 A3, R3, G6, H16): T-P1.4-36, 44, 49.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -59,8 +56,7 @@ async fn run(ctx: &ToolContext, name: &str, args: Value) -> ToolRun {
         .expect("tool")
 }
 
-/// T-P1.4-36: UNC paths in every separator mix are refused and never
-/// opened; an unknown host is refused at once.
+/// T-P1.4-36: UNC paths in every separator mix are refused unopened; an unknown host is refused at once.
 #[tokio::test]
 async fn t36_unc_never_opened() {
     let f = F0::new("t36");
@@ -108,11 +104,7 @@ async fn t36_unc_never_opened() {
     assert!(canary.opened().await, "the canary does not detect opens");
 }
 
-/// T-P1.4-44 (G6, H16): junctions whose targets are remote are refused by
-/// their target, read without following them, in every separator form; a
-/// junction to one of them is refused too. (A junction cannot be made to a
-/// pipe that does not exist yet, so these target an existing share; the
-/// refusal text shows the target check fired before any final-path open.)
+/// T-P1.4-44 (G6, H16): junctions to a remote share (a junction needs a live target), and junctions to them, are refused by target.
 #[tokio::test]
 async fn t44_remote_link_targets() {
     let mut f = F0::new("t44");
@@ -150,8 +142,7 @@ async fn t44_remote_link_targets() {
             ] {
                 let started = Instant::now();
                 let r = run(&cx, tool, args).await;
-                // Refused by the target read first: as remote, or (for the
-                // `\??\` + UNC form PowerShell writes) as a device path.
+                // Refused by the target read: as remote, or as a device path for PowerShell's `\??\` + UNC form.
                 assert!(
                     [
                         "refused: network (UNC) paths are not allowed",
@@ -199,9 +190,7 @@ async fn t44_remote_link_targets() {
     }
 }
 
-/// T-P1.4-44 (G10, symbolic links): a link to a local link whose target is
-/// remote must not open the remote target (G6: every reparse point is read
-/// first). Skips without Developer Mode.
+/// T-P1.4-44 (G10, G6): a link to a local link with a remote target never opens it. Skips without Developer Mode.
 #[tokio::test]
 async fn t44_symlink_chain_to_remote() {
     let f = F0::new("t44s");
@@ -225,8 +214,7 @@ async fn t44_symlink_chain_to_remote() {
     );
 }
 
-/// T-P1.4-49: every file `search` opens passes the check; a junction to
-/// outside is never searched.
+/// T-P1.4-49: every file `search` opens passes the check; a junction to outside is never searched.
 #[tokio::test]
 async fn t49_search_opens_only_inside() {
     let mut f = F0::new("t49");
@@ -252,8 +240,7 @@ async fn t49_search_opens_only_inside() {
     }
 }
 
-/// A3 end to end: a refused read through the loop is an error result and
-/// no outside text reaches Gemini.
+/// A3 end to end: a refused read is an error result and no outside text reaches Gemini.
 #[tokio::test]
 async fn a3_refusal_through_the_loop() {
     let f = F0::new("a3");

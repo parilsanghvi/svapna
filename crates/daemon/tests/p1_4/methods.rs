@@ -1,5 +1,4 @@
-//! The chat methods (P1.4 A10, M1 to M4, R7, S23, H33, H34, H38, H40):
-//! T-P1.4-113 to 121, 141, 155.
+//! The chat methods (P1.4 A10, M1 to M4, R7, S23, H33, H34, H38, H40): T-P1.4-113 to 121, 141, 155.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,8 +17,7 @@ fn snapshot(dir: &std::path::Path) -> Vec<(String, u64)> {
     out
 }
 
-/// T-P1.4-113, 121 (H34): `chat.create` on a plain folder; `chat.list`'s
-/// fields; nothing written in the folder.
+/// T-P1.4-113, 121 (H34): `chat.create` on a plain folder writes nothing there; `chat.list`'s fields.
 #[tokio::test]
 async fn t113_t121_create_and_list() {
     let f = F0::new("t113");
@@ -148,8 +146,7 @@ async fn t115_bad_folders() {
     );
 }
 
-/// T-P1.4-116 (R7, S23): `author` is stamped by the daemon; client-sent
-/// authors are ignored; spans are stored exactly.
+/// T-P1.4-116 (R7, S23): the daemon stamps `author`, ignoring client-sent authors; spans are stored exactly.
 #[tokio::test]
 async fn t116_stamping() {
     let f = F0::new("t116");
@@ -218,8 +215,7 @@ async fn t117_invalid_messages() {
     assert_eq!(d.meta(&chat)["lastSeq"], 0);
 }
 
-/// T-P1.4-118 and 155 (H33, H38): unknown and malformed chat ids; an
-/// unknown chat is reported before an invalid message.
+/// T-P1.4-118, 155 (H33, H38): unknown and malformed chat ids; an unknown chat is reported before an invalid message.
 #[tokio::test]
 async fn t118_t155_chat_ids() {
     let d = D::start("t118");
@@ -259,8 +255,7 @@ async fn t118_t155_chat_ids() {
     );
 }
 
-/// T-P1.4-119: `chatBusy` while a run is going (a back-off included);
-/// another chat is free; the chat is free again after.
+/// T-P1.4-119: `chatBusy` while a run is going, back-off included; other chats are free, and this one after.
 #[tokio::test]
 async fn t119_busy() {
     let f = F0::new("t119");
@@ -326,9 +321,7 @@ async fn t141_subscription() {
     assert_eq!(ev[0].1["type"], "userMessage");
 }
 
-/// T-P1.4-156 (M2, T2; found while automating): once a run's last event
-/// (`taskState waiting`) has arrived, the chat is no longer running, so an
-/// immediate `chat.send` is accepted and `chat.list` shows `idle`.
+/// T-P1.4-156 (M2, T2): once `taskState waiting` arrives the chat is idle, so an immediate `chat.send` is accepted.
 #[tokio::test]
 async fn t156_free_after_last_event() {
     let f = F0::new("t156");

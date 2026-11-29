@@ -1,5 +1,4 @@
-//! Cached tokens and prefix stability (P1.5-A7, C1 to C3, W5, W20):
-//! T-P1.5-63 to 65, 68, 69.
+//! Cached tokens and prefix stability (P1.5-A7, C1 to C3, W5, W20): T-P1.5-63 to 65, 68, 69.
 
 use serde_json::{Value, json};
 
@@ -12,10 +11,7 @@ fn answer_with(usage: &Value) -> Reply {
     Reply::sse(&[chunk(&[text("ok")], None), fin])
 }
 
-/// T-P1.5-63, 64: `cachedContentTokenCount` maps to `cachedInputTokens` (a
-/// part of `inputTokens`), 0 when absent, null with no usage, merged per
-/// field across chunks (V8); it reaches the meter row, the `modelCall` log
-/// record and the totals, also after a rebuild.
+/// T-P1.5-63, 64: `cachedContentTokenCount` maps to `cachedInputTokens` (0 absent, null without usage, merged per field, V8) in meter, log and totals.
 #[tokio::test]
 async fn t63_t64_cached_tokens() {
     let f = F0::new("p15t63");
@@ -98,8 +94,7 @@ async fn t63_t64_cached_tokens() {
     );
 }
 
-/// T-P1.5-65: meter rows written before P1.5 (no field) read as null;
-/// totals count them as 0; new rows append to the same file (C2, W20).
+/// T-P1.5-65: pre-P1.5 meter rows read as null and total as 0; new rows append to the same file (C2, W20).
 #[tokio::test]
 async fn t65_old_rows() {
     let f = F0::new("p15t65");
@@ -177,8 +172,7 @@ async fn t65_old_rows() {
     assert_eq!(wake["cachedInputTokens"], 0);
 }
 
-/// T-P1.5-68: C3 across tool turns, a layer 1 re-ask and a malformed turn
-/// with no part (W5: the note is a new content, never merged).
+/// T-P1.5-68: C3 across tool turns, a layer 1 re-ask and a malformed turn with no part (W5: the note is a new content).
 #[tokio::test]
 async fn t68_c3_tool_turns_and_reasks() {
     let f = F0::new("p15t68");

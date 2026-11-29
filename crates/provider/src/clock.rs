@@ -1,7 +1,4 @@
-//! The injectable clock and jitter source (V15, V25). The provider measures
-//! the first-byte and idle timeouts (G7) and waits out back-offs (E2, E4) on
-//! the [`Clock`] it is given, and draws full jitter from the [`Jitter`] it
-//! is given, so tests can drive both.
+//! The injectable clock and jitter source (V15, V25), so tests can drive timeouts and back-offs.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -15,13 +12,11 @@ pub trait Clock: Send + Sync {
     /// The time since an arbitrary fixed origin. Never goes backwards.
     fn now(&self) -> Duration;
 
-    /// A future that completes once `duration` has passed on this clock.
-    /// Dropping it cancels the wait.
+    /// Completes once `duration` has passed on this clock; dropping it cancels the wait.
     fn sleep(&self, duration: Duration) -> BoxFuture<'static, ()>;
 }
 
-/// The real clock: tokio's timer. It also follows tokio's paused test time
-/// (`tokio::time::pause` and `advance`).
+/// The real clock: tokio's timer, which also follows tokio's paused test time.
 #[derive(Debug, Clone, Copy)]
 pub struct TokioClock {
     origin: tokio::time::Instant,
@@ -65,8 +60,7 @@ pub struct RandomJitter;
 
 impl Jitter for RandomJitter {
     fn sample(&self, max_seconds: f64) -> f64 {
-        // 53 random bits make a uniform value in [0, 1). If the system
-        // source fails, the wait is the full window: never shorter.
+        // 53 random bits give a uniform [0, 1); if the source fails, wait the full window, never shorter.
         let unit = getrandom::u64().map_or(1.0, |bits| {
             #[expect(
                 clippy::cast_precision_loss,

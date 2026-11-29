@@ -1,7 +1,4 @@
-//! Static checks on the repo for P1.3: E6's table, the dev tools, the
-//! test-only constructor, fixtures, dependencies and the recorded build-time
-//! checks (T-P1.3-50, 94, 111, 117, 123, 125, 127 to 129, 132). They read
-//! files only (and `git check-attr`).
+//! Static repo checks for P1.3 (T-P1.3-50, 94, 111, 117, 123, 125, 127 to 129, 132); files only.
 
 use std::path::{Path, PathBuf};
 
@@ -104,9 +101,7 @@ fn t94_dev_tools_gated() {
     }
 }
 
-/// T-P1.3-125: the test-only constructor is behind `test-support`, which
-/// only the daemon's own dev-dependency enables; nothing picks a transport
-/// from the environment.
+/// T-P1.3-125: the test-only constructor is behind `test-support`, enabled only by the daemon's tests.
 #[test]
 fn t125_test_constructor_gated() {
     let daemon = read("crates/daemon/Cargo.toml");
@@ -150,8 +145,7 @@ fn rust_files(dir: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// T-P1.3-123 and 131: no test but the keychain test names the Windows
-/// store; no P1.1 test stores a key in a spawned daemon (D2).
+/// T-P1.3-123 and 131: only the keychain test names the Windows store; no P1.1 test stores a key (D2).
 #[test]
 fn t123_tests_never_use_the_real_store() {
     for dir in [
@@ -246,8 +240,7 @@ fn t127_fixtures_not_text() {
     }
 }
 
-/// T-P1.3-111 and 129: rustls only; only the provider depends on an HTTP
-/// client (G1, N1).
+/// T-P1.3-111 and 129: rustls only; only the provider depends on an HTTP client (G1, N1).
 #[test]
 fn t111_t129_dependencies() {
     let lock = read("Cargo.lock");

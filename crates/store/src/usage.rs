@@ -1,13 +1,4 @@
-//! The usage meter (U1 to U4, D3, S10, S11, S40): one append-only meter row
-//! per model call in `usage\meter\<YYYY-MM>.jsonl` (the UTC month of the
-//! row), and running totals per provider in `usage\<provider>.json`, per
-//! local calendar day and per role.
-//!
-//! Meter rows are the truth. The totals name the last meter row they
-//! include; when the totals file is missing, unreadable, or names another
-//! row than the provider's last one, it is rebuilt from the rows (U3). A
-//! totals file with a higher `v` is a "newer format" error, never rebuilt
-//! (S7).
+//! The usage meter: meter rows per UTC month are the truth, and per-provider totals are rebuilt from them when stale (U1 to U4, D3, S7, S40).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -41,8 +32,7 @@ pub struct ModelCall {
     pub input_tokens: Option<u64>,
     /// Output tokens, or `None` when unknown.
     pub output_tokens: Option<u64>,
-    /// The part of the input tokens served from the provider's cache, or
-    /// `None` when unknown (P1.5 C2).
+    /// Cached input tokens, or `None` when unknown (P1.5 C2).
     pub cached_input_tokens: Option<u64>,
     /// False when the stream was dropped before final usage (S40).
     pub tokens_complete: bool,
@@ -76,8 +66,7 @@ pub struct MeterRow {
     pub input_tokens: Option<u64>,
     /// Output tokens, null when unknown.
     pub output_tokens: Option<u64>,
-    /// Cached input tokens, null when unknown; older rows have none and
-    /// read it as null (P1.5 C2).
+    /// Null when unknown, including older rows (P1.5 C2).
     #[serde(default)]
     pub cached_input_tokens: Option<u64>,
     /// False when the stream was dropped before final usage.
@@ -208,9 +197,7 @@ fn rows_of(checked: &jsonl::Checked, file: &Path) -> Result<Vec<MeterRow>, Store
 
 impl Store {
     /// Every stored meter row, oldest month first, in file order.
-    ///
     /// # Errors
-    ///
     /// Fails on a corrupt or newer-format meter file (R4, R1).
     pub fn meter_rows(&self) -> Result<Vec<MeterRow>, StoreError> {
         let mut rows = Vec::new();
@@ -280,11 +267,8 @@ impl Store {
     }
 
     /// A provider's running totals, as of its last meter row (U2, U3).
-    ///
     /// # Errors
-    ///
-    /// Fails on a newer-format totals file (S7), a corrupt or newer-format
-    /// meter file, or a write failure while rebuilding.
+    /// Fails on a newer-format totals file (S7), a bad meter file, or a write failure while rebuilding.
     pub fn usage_totals(&self, provider: Provider) -> Result<UsageTotals, StoreError> {
         let mut cache = self.usage.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(totals) = cache.get(&provider) {
@@ -295,16 +279,9 @@ impl Store {
         Ok(totals)
     }
 
-    /// Records one model call (U1): appends a meter row to the file of the
-    /// row's UTC month, then updates the provider's totals for the row's
-    /// local calendar day. A crash between the two is repaired by the
-    /// rebuild of U3. Returns the stored row.
-    ///
+    /// Records one model call: a meter row, then the day's totals; a crash between is repaired by the rebuild (U1, U3).
     /// # Errors
-    ///
-    /// Fails if the meter row cannot be appended (the totals are then left
-    /// unchanged) or the totals cannot be written (the next read rebuilds
-    /// them).
+    /// Fails if the meter row cannot be appended or the totals cannot be written.
     pub fn record_model_call(&self, call: &ModelCall) -> Result<MeterRow, StoreError> {
         let mut cache = self.usage.lock().unwrap_or_else(PoisonError::into_inner);
         let mut totals = match cache.remove(&call.provider) {

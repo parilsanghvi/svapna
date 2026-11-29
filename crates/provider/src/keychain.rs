@@ -1,13 +1,4 @@
-//! Where the Gemini key lives (K1 to K5, D2, V17): an injectable
-//! [`KeyStore`], with the Windows Credential Manager implementation
-//! ([`WindowsKeyStore`], through keyring-core and
-//! windows-native-keyring-store) and an in-memory one for tests
-//! ([`MemoryKeyStore`]).
-//!
-//! The entry's service is `svapna` and its user is `gemini-<the 12-character
-//! home hash>` (K1), so a daemon with its own `SVAPNA_HOME` never touches
-//! the real entry. Errors never carry the key or anything read from the
-//! store.
+//! Where the Gemini key lives (K1 to K5, D2, V17); errors never carry the key or anything read.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -18,8 +9,7 @@ use svapna_protocol::Secret;
 /// The keychain service name of every svapna entry (K1).
 pub const SERVICE: &str = "svapna";
 
-/// The Windows credential persistence: `Local` is `CRED_PERSIST_LOCAL_MACHINE`
-/// in windows-native-keyring-store, so the key never roams.
+/// `CRED_PERSIST_LOCAL_MACHINE` in windows-native-keyring-store, so the key never roams.
 pub const PERSISTENCE: &str = "Local";
 
 /// The longest key accepted, in bytes (V17).
@@ -44,8 +34,7 @@ impl KeyEntry {
         }
     }
 
-    /// The Gemini key's entry for a svapna home (K1): service `svapna`,
-    /// user `gemini-<home_hash>`.
+    /// The Gemini key's entry for a svapna home (K1): service `svapna`, user `gemini-<home_hash>`.
     #[must_use]
     pub fn gemini(home_hash: &str) -> Self {
         Self::new(SERVICE, &format!("gemini-{home_hash}"))
@@ -78,32 +67,22 @@ impl std::error::Error for KeyStoreError {}
 /// A place to keep keys.
 pub trait KeyStore: Send + Sync {
     /// The key in `entry`, or `None` when nothing is stored.
-    ///
     /// # Errors
-    ///
     /// Fails if the store cannot be read.
     fn get(&self, entry: &KeyEntry) -> Result<Option<Secret>, KeyStoreError>;
 
     /// Stores `key` in `entry`, replacing any key there.
-    ///
     /// # Errors
-    ///
     /// Fails if the store cannot be written.
     fn set(&self, entry: &KeyEntry, key: &Secret) -> Result<(), KeyStoreError>;
 
-    /// Deletes `entry`. Deleting a missing entry is not an error.
-    ///
+    /// Deletes `entry`; a missing entry is not an error.
     /// # Errors
-    ///
     /// Fails if the store cannot be written.
     fn delete(&self, entry: &KeyEntry) -> Result<(), KeyStoreError>;
 }
 
-/// The Windows Credential Manager, through keyring-core with the
-/// windows-native-keyring-store crate (K1). Each entry is a generic
-/// credential with the store's default target name (`<user>.<service>`),
-/// written with local-machine persistence (`CRED_PERSIST_LOCAL_MACHINE`, the
-/// store's `Local`), so the key never roams with a domain profile.
+/// The Windows Credential Manager via keyring-core (K1): generic credentials, local-machine persistence.
 #[derive(Clone)]
 pub struct WindowsKeyStore {
     store: Arc<keyring_core::CredentialStore>,
@@ -117,9 +96,7 @@ impl fmt::Debug for WindowsKeyStore {
 
 impl WindowsKeyStore {
     /// Opens the Windows store.
-    ///
     /// # Errors
-    ///
     /// Fails if the store cannot be created.
     pub fn new() -> Result<Self, KeyStoreError> {
         let store = windows_native_keyring_store::Store::new().map_err(map_error)?;
@@ -161,8 +138,7 @@ impl KeyStore for WindowsKeyStore {
     }
 }
 
-/// Maps a keyring error to fixed text. The error is dropped unformatted:
-/// some variants carry the raw stored bytes.
+/// Maps a keyring error to fixed text, unformatted: some variants carry the raw stored bytes.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "the error is consumed so its contents are dropped here"
@@ -254,13 +230,8 @@ impl fmt::Display for KeyRejection {
 
 impl std::error::Error for KeyRejection {}
 
-/// Checks a key as `provider.setKey` and `svapna-set-key` take it (K2, V17):
-/// surrounding whitespace (Unicode included) is trimmed; the result must be
-/// non-empty, printable ASCII only (`!` to `~`, and space), and at most 512
-/// bytes.
-///
+/// Trims a key and checks it is 1 to 512 bytes of printable ASCII (K2, V17).
 /// # Errors
-///
 /// Returns why the key was refused.
 pub fn validate_key(raw: &str) -> Result<Secret, KeyRejection> {
     let key = raw.trim();

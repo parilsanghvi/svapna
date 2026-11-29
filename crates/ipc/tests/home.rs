@@ -1,6 +1,4 @@
-//! P1.1 home resolution and pipe naming cases (T-P1.1-80 b, and the pure
-//! parts of T-P1.1-79), written by the test agent from
-//! docs/specs/p1.1-protocol-tests.md. None of these touch the real profile.
+//! P1.1 home resolution and pipe naming cases (T-P1.1-80 b, pure parts of T-P1.1-79).
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -47,8 +45,7 @@ fn t79_normalize_final_path() {
     assert_eq!(normalize_final_path("C:\\Stra\u{df}e"), "c:\\stra\u{df}e");
 }
 
-/// T-P1.1-79 (pure part): the pipe name format with a known SHA-256 vector
-/// (SHA-256("abc") starts with ba7816bf8f01).
+/// T-P1.1-79 (pure part): the pipe name format with a known vector (SHA-256("abc") starts ba7816bf8f01).
 #[test]
 fn t79_pipe_name_format() {
     assert_eq!(

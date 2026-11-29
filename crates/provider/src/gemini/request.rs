@@ -1,12 +1,4 @@
-//! Building Gemini requests from the normalised format (G2, G3, G5, I3,
-//! V19, V27).
-//!
-//! A part's `provider` value is the Gemini part minus the content svapna
-//! owns, so building a request puts it back: a text part is its `provider`
-//! object plus `text`; a tool call is its `provider` object plus a
-//! `functionCall` that merges `provider.functionCall` (Gemini's call id and
-//! any unknown fields) with `name` and `args`. Signatures and every other
-//! provider-only field go back exactly as received, in the same position.
+//! Building Gemini requests (G2, G3, G5, I3, V19, V27); each part's `provider` value goes back as received.
 
 use std::collections::HashMap;
 
@@ -29,8 +21,7 @@ pub fn count_tokens_path(model: &str) -> String {
     format!("{API_PREFIX}{model}:countTokens")
 }
 
-/// The `generateContent` request body for a call: `contents`, then
-/// `systemInstruction` and `tools` when they are not empty (V27).
+/// The `generateContent` body; `systemInstruction` and `tools` only when not empty (V27).
 #[must_use]
 pub fn request_body(request: &CallRequest) -> Value {
     let mut body = Map::new();
@@ -50,8 +41,7 @@ pub fn request_body(request: &CallRequest) -> Value {
     Value::Object(body)
 }
 
-/// The `countTokens` body: the same request, wrapped with its model, so the
-/// system instruction and tools are counted too (E3).
+/// The `countTokens` body, wrapped with its model so instruction and tools count too (E3).
 #[must_use]
 pub fn count_tokens_body(model: &str, body: &Value) -> Value {
     let mut inner = body.as_object().cloned().unwrap_or_default();
@@ -73,9 +63,7 @@ fn tools(tools: &[ToolDeclaration]) -> Value {
     json!([{ "functionDeclarations": declarations }])
 }
 
-/// The conversation as Gemini contents. Consecutive `tool` messages merge
-/// into one content with role `user`, in the given order (G3, V19).
-/// Messages with no parts are left out.
+/// Gemini contents; consecutive `tool` messages merge into one `user` content (G3, V19).
 fn contents(messages: &[Message]) -> Vec<Value> {
     let gemini_ids = gemini_call_ids(messages);
     let mut out: Vec<Value> = Vec::new();
@@ -106,8 +94,7 @@ fn contents(messages: &[Message]) -> Vec<Value> {
     out
 }
 
-/// svapna call id to Gemini's own function-call id, from the tool calls'
-/// `provider` values (I3).
+/// svapna call id to Gemini's function-call id, from the tool calls' `provider` values (I3).
 fn gemini_call_ids(messages: &[Message]) -> HashMap<&str, Value> {
     let mut ids = HashMap::new();
     for part in messages.iter().flat_map(|m| &m.parts) {

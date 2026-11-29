@@ -1,5 +1,4 @@
-//! Wire-format cases: P1.1-A11 and W1 to W4, K10, K12, L6, P1
-//! (T-P1.1-44 to 49, 68 to 72, 74, 86).
+//! Wire-format cases: P1.1-A11 and W1 to W4, K10, K12, L6, P1 (T-P1.1-44 to 49, 68 to 72, 74, 86).
 
 use std::time::Duration;
 
@@ -10,8 +9,7 @@ use super::support::{
     this_version,
 };
 
-/// A `foo.bar` request line padded with a string param to exactly `len`
-/// bytes (without the `\n`).
+/// A `foo.bar` request line padded with a string param to exactly `len` bytes, without the `\n`.
 fn padded_line(id: i64, len: usize, filler: &str) -> Vec<u8> {
     let head =
         format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":\"foo.bar\",\"params\":{{\"pad\":\"");
@@ -328,10 +326,7 @@ async fn t72_invalid_after_handshake() {
     }
 }
 
-/// T-P1.1-74 (revised for P1.3): `provider.setKey` now exists. A provider
-/// other than `gemini` gets -32602 (P1.3 V17) before anything is stored, the
-/// key is not echoed, and the connection stays usable. Storing a key is
-/// tested in the P1.3 tests against the in-memory key store (D2).
+/// T-P1.1-74 (revised for P1.3): a provider other than `gemini` gets -32602 (V17) before storing, no echo, connection usable.
 #[tokio::test]
 async fn t74_set_key_unknown_provider() {
     let home = TempDir::new("t74");

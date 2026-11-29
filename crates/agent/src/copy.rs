@@ -1,13 +1,9 @@
-//! What the user is told when a run stops (P1.4 L7, V3, C5, K2, H5, H6),
-//! and the reasons that go with it. `error.kind` always equals
-//! `taskState.reason` (H6).
+//! What the user is told when a run stops (P1.4 L7, V3, C5, K2, H5); `error.kind` = `taskState.reason`.
 
 use svapna_protocol::StopReason;
 use svapna_provider::{AuthCause, ProviderError};
 
-/// The stop reason of a provider error (L7). `malformedToolCall` never
-/// stops a run (it goes to layer 1); it maps to `invalidRequest` only so the
-/// function is total.
+/// The stop reason of a provider error (L7); `malformedToolCall` never stops a run, mapped for totality.
 #[must_use]
 pub fn provider_reason(error: &ProviderError) -> StopReason {
     match error {
@@ -24,8 +20,7 @@ pub fn provider_reason(error: &ProviderError) -> StopReason {
     }
 }
 
-/// The plain copy for a provider error (L7, H5). `model` is the model that
-/// was called.
+/// The plain copy for a provider error (L7, H5); `model` is the model that was called.
 #[must_use]
 pub fn provider_copy(error: &ProviderError, model: &str) -> String {
     match error {
@@ -57,8 +52,7 @@ pub fn provider_copy(error: &ProviderError, model: &str) -> String {
     }
 }
 
-/// A short phrase for a stop, for `notRun` results (L3): "not run: the task
-/// stopped because …".
+/// A short phrase for a stop, completing "not run: the task stopped because" (L3).
 #[must_use]
 pub fn stop_phrase(reason: StopReason) -> &'static str {
     match reason {
@@ -84,9 +78,7 @@ pub fn not_run_stopped(reason: StopReason) -> String {
     format!("not run: the task stopped because {}", stop_phrase(reason))
 }
 
-/// The `notRun` text for a valid call of a turn that failed layer 1 (V2,
-/// G5). `malformation` is the provider's malformed-call error, when the
-/// turn had one.
+/// The `notRun` text for a valid call of a turn that failed layer 1 (V2, G5).
 #[must_use]
 pub fn not_run_invalid_turn(malformation: Option<&str>) -> String {
     match malformation {
@@ -95,8 +87,7 @@ pub fn not_run_invalid_turn(malformation: Option<&str>) -> String {
     }
 }
 
-/// The layer 1 error for a turn the provider reported as malformed (V1,
-/// E6, V20).
+/// The layer 1 error for a turn the provider reported as malformed (V1, E6, V20).
 pub const MALFORMED_TOOL_CALL: &str = "malformed tool call: Gemini could not read the call's name or arguments (for example, the arguments were not a JSON object)";
 
 /// The copy of a user's Stop (P1.5 S4, T3).

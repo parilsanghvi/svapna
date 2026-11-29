@@ -1,11 +1,4 @@
-//! The three read-only tools (P1.4 R1 to R5, N1, N2) and their schemas
-//! (V1). The tools run in-process, spawn nothing, write nothing and make no
-//! network call (N1).
-//!
-//! Each tool's JSON Schema is generated from its argument type with
-//! schemars, with unknown argument names rejected. The same schema goes to
-//! the model as `parametersJsonSchema` and is checked with jsonschema
-//! before any call of a turn runs (layer 1, V1).
+//! The three read-only tools (P1.4 R1 to R5, N1, N2): in-process, no spawn, no write, no network.
 
 mod decode;
 mod lines;
@@ -33,8 +26,7 @@ pub const LIST: &str = "list";
 /// `search`'s name.
 pub const SEARCH: &str = "search";
 
-/// A stop check the tools call at least once per file entry and per chunk
-/// read (64 KB at most), so a Stop interrupts them at once (P1.5 S2).
+/// Called at least once per file entry and per chunk read (64 KB at most) (P1.5 S2).
 pub type Stop<'a> = &'a (dyn Fn() -> bool + Sync);
 
 /// The result text of a tool a Stop interrupted (P1.5 S2).
@@ -45,8 +37,7 @@ pub const INTERRUPTED: &str = "interrupted by the user";
 pub struct ToolRun {
     /// Whether the tool succeeded.
     pub ok: bool,
-    /// The result as given to the model (capped at 20,000 estimated tokens,
-    /// R1).
+    /// The result as given to the model (capped at 20,000 estimated tokens, R1).
     pub model_text: String,
     /// The uncapped result for the log, bounded to 1 MB (H32).
     pub full_text: String,
@@ -107,9 +98,7 @@ struct ToolSpec {
     validator: jsonschema::Validator,
 }
 
-/// Simplifies a schemars schema for the model and the validator: optional
-/// fields are plain types rather than `[type, "null"]` (they are optional by
-/// not being required), and integer `format` hints are dropped.
+/// Optional fields become plain types (optional by not being required); integer `format`s go.
 fn tidy(value: &mut Value) {
     match value {
         Value::Object(map) => {
@@ -188,13 +177,9 @@ pub fn schema(name: &str) -> Option<&'static Value> {
     SPECS.iter().find(|s| s.name == name).map(|s| &s.schema)
 }
 
-/// Layer 1 for one call (V1): the name must be one of the tools and the
-/// arguments must match its schema. The error is the exact text the model
-/// gets back.
-///
+/// Layer 1 for one call (V1): a known tool name and arguments matching its schema.
 /// # Errors
-///
-/// The validation error.
+/// The validation error, the exact text the model gets back.
 pub fn validate(name: &str, args: &Map<String, Value>) -> Result<(), String> {
     let Some(spec) = SPECS.iter().find(|s| s.name == name) else {
         return Err(format!(
@@ -231,9 +216,7 @@ pub fn run(ctx: &ToolContext, name: &str, args: &Map<String, Value>) -> ToolRun 
     run_with_stop(ctx, name, args, &|| false)
 }
 
-/// As [`run`], checking `stop` at least once per file entry and per chunk
-/// read; a stopped tool returns an error "interrupted by the user" (P1.5
-/// S2).
+/// As [`run`]; a stopped tool returns the error "interrupted by the user" (P1.5 S2).
 #[must_use]
 pub fn run_with_stop(
     ctx: &ToolContext,

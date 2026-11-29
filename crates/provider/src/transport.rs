@@ -1,10 +1,4 @@
-//! The HTTP transport the Gemini provider is given (F1): a small trait, the
-//! real reqwest-over-rustls implementation (G1, G7, V16), and the request
-//! and response shapes both it and the fake transport use.
-//!
-//! The key never goes into the request's path or headers list: it travels
-//! in [`HttpRequest::api_key`], and the real transport puts it only in the
-//! `x-goog-api-key` header, marked sensitive (G1, N2).
+//! The provider's HTTP transport (F1); the key only goes in a sensitive `x-goog-api-key` header (G1, N2).
 
 use std::fmt;
 use std::sync::OnceLock;
@@ -28,8 +22,7 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct HttpRequest {
     /// The method, for example `POST`.
     pub method: String,
-    /// The path and query, for example
-    /// `/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse`.
+    /// The path and query, e.g. `/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse`.
     pub path: String,
     /// The key, for the `x-goog-api-key` header only.
     pub api_key: Secret,
@@ -73,16 +66,14 @@ pub trait ResponseBody: Send {
     fn next_chunk(&mut self) -> BoxFuture<'_, Result<Option<Vec<u8>>, TransportError>>;
 }
 
-/// What went wrong in the transport. It carries no text from the request,
-/// so it can never hold the key.
+/// A transport failure; it carries no request text, so it can never hold the key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransportError {
     /// The connection could not be made (refused, DNS, TLS, connect timeout).
     Connect,
     /// The request or the body failed part way.
     Io,
-    /// The request could not be built (for example a key that is not a
-    /// valid header value).
+    /// The request could not be built (e.g. a key that is not a valid header value).
     Build,
 }
 
@@ -100,18 +91,14 @@ impl std::error::Error for TransportError {}
 
 /// Sends HTTP requests (F1).
 pub trait Transport: Send + Sync {
-    /// Sends one request and resolves when the response headers arrive.
-    /// Dropping the future aborts the request.
+    /// Sends one request and resolves when the response headers arrive; dropping it aborts the request.
     fn send(
         &self,
         request: HttpRequest,
     ) -> BoxFuture<'static, Result<HttpResponse, TransportError>>;
 }
 
-/// The real transport: reqwest over rustls, HTTPS only, no redirects
-/// (V16), no automatic retries (so `attempts` counts every request sent,
-/// V9), and a 30-second connect timeout (G7). The client is built on the
-/// first request.
+/// reqwest over rustls: HTTPS only, no redirects (V16), no retries (V9), 30 s connect timeout (G7).
 #[derive(Debug, Default)]
 pub struct ReqwestTransport {
     client: OnceLock<reqwest::Client>,

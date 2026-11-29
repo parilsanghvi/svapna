@@ -1,13 +1,4 @@
-<#
-.SYNOPSIS
-    Shared helpers for the on-demand P1.0 harnesses (hook-harness.ps1,
-    ci-harness.ps1). Dot-source it; it is not run on its own.
-
-.DESCRIPTION
-    The harnesses work on scratch clones of the committed branch, in a work
-    folder outside the repo. They never push anywhere except a local bare
-    repo created next to the clone, and never touch GitHub.
-#>
+# Shared helpers for the on-demand P1.0 harnesses; they work on scratch clones and never push beyond a local bare repo.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -15,8 +6,7 @@ $ErrorActionPreference = 'Stop'
 $script:repoRoot = "$(& git -C $PSScriptRoot rev-parse --show-toplevel)".Trim()
 $script:results = New-Object System.Collections.Generic.List[object]
 
-# Runs a native command and returns @{ Code; Text } with stdout and stderr
-# merged. $Env sets environment variables for this call only ($null removes).
+# Returns @{ Code; Text } with stdout and stderr merged; $Env applies to this call only ($null removes).
 function Invoke-Cmd {
     param(
         [Parameter(Mandatory)][string]$Exe,
@@ -77,8 +67,7 @@ function Get-Tail([string]$Text, [int]$Lines = 25) {
     ($all | Select-Object -Last $Lines) -join "`n      | "
 }
 
-# Creates a scratch clone with hooks on, a test identity, frontend deps, and a
-# local bare remote named testremote. Returns the clone path.
+# Hooks on, a test identity, frontend deps, and a local bare remote named testremote.
 function New-ScratchClone([string]$WorkRoot, [string]$Name, [switch]$AutoCrlf, [switch]$NoInstall) {
     $dir = Join-Path $WorkRoot $Name
     if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
@@ -104,7 +93,6 @@ function New-ScratchClone([string]$WorkRoot, [string]$Name, [switch]$AutoCrlf, [
     return $dir
 }
 
-# Puts the clone back on the base commit with no tracked or untracked changes.
 # Ignored build output (node_modules, dist, target) is kept for speed.
 function Reset-Clone([string]$Dir, [string]$Base) {
     foreach ($a in @(@('reset', '--quiet', '--hard', $Base), @('clean', '-fdq'))) {
@@ -119,8 +107,7 @@ function Invoke-Git([string]$Dir, [string[]]$GitArgs, [hashtable]$Env = @{}) {
 
 function Get-Head([string]$Dir) { (Invoke-Git $Dir @('rev-parse', 'HEAD')).Text.Trim() }
 
-# C19: the first frontend test removes --passWithNoTests (static.ps1's
-# T-P1.0-77 fails otherwise), as a real first-test change would.
+# C19: as a real first-test change would (static.ps1's T-P1.0-77 fails otherwise).
 function Remove-PassWithNoTests([string]$Dir) {
     foreach ($f in @('scripts/ci.ps1', '.githooks/pre-push', 'app/package.json')) {
         $p = Join-Path $Dir $f
@@ -128,9 +115,7 @@ function Remove-PassWithNoTests([string]$Dir) {
         Write-Utf8 $p ($t.Replace(' --passWithNoTests', ''))
     }
 }
-# static.ps1 (T-P1.0-44, T-P1.0-64) fails on any dependency that docs/versions.md
-# and the scaffold allowlist do not know, before ci.ps1 reaches its own
-# dependency steps. Seeds that test those steps stub it out (in the clone only).
+# static.ps1 (T-P1.0-44, T-P1.0-64) fails on unknown dependencies before ci.ps1's own dependency steps, so those seeds stub it (clone only).
 function Disable-StaticChecks([string]$Dir) {
     Write-Utf8 (Join-Path $Dir 'scripts/tests/static.ps1') "Write-Host 'static.ps1 stubbed by the harness for a dependency seed'`nexit 0`n"
 }

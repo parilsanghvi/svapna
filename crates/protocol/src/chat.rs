@@ -1,13 +1,4 @@
-//! Chats on the wire (P1.4 M1 to M8, T2, G1 to G3): `chat.create`,
-//! `chat.send`, `chat.list`, `chat.get`, and the chat events sent as
-//! `chat.event` notifications.
-//!
-//! One stored `messages.jsonl` record is one event (M5). A record also holds
-//! fields that are never sent to clients (M6, G1, H13): `partEnd.provider`,
-//! `partEnd.text`, `toolCall.provider`, `toolResult.modelCopy` and
-//! `userMessage.author`.
-//! They are not part of these types, so they never reach a client, and
-//! `chat.get` strips them.
+//! Chats on the wire (P1.4 M1 to M8); record-only fields are not in these types, so never sent (M6, G1).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -35,9 +26,7 @@ pub struct ChatCreateResult {
     pub project_id: String,
 }
 
-/// Params of `chat.send` (M2). The daemon validates `message` itself (P1.2
-/// R7, S23), so an invalid message gets `data.reason: "invalidMessage"`
-/// rather than a plain -32602.
+/// Params of `chat.send` (M2); an invalid message gets `invalidMessage`, not a plain -32602 (P1.2 S23).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -130,8 +119,7 @@ pub struct StoredChatEvent {
     pub event: ChatEvent,
 }
 
-/// Result of `chat.get` (M3): the chat's meta plus every stored event, in
-/// order.
+/// Result of `chat.get` (M3): the chat's meta plus every stored event, in order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -143,8 +131,7 @@ pub struct ChatGetResult {
     pub events: Vec<StoredChatEvent>,
 }
 
-/// Who a started message is from (M5). Only the model's messages start
-/// this way; user messages are `userMessage` events.
+/// Who a started message is from (M5); user messages are `userMessage` events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -192,8 +179,7 @@ pub enum TaskRunState {
     Stopped,
 }
 
-/// Why a run stopped (L7, V3, C5, K2): the `reason` of `taskState stopped`
-/// and the `kind` of the `error` event.
+/// Why a run stopped (L7, V3, C5, K2): `taskState stopped`'s `reason` and the `error` event's `kind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -257,8 +243,7 @@ pub struct ChatSubscribeParams {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ChatSubscribeResult {
-    /// The highest stored seq when the subscription began; events up to it
-    /// are replayed, later ones are live.
+    /// The highest stored seq at subscribe time; events up to it are replayed, later ones are live.
     #[ts(type = "number")]
     pub last_seq: u64,
 }
@@ -300,8 +285,7 @@ pub struct ChatResumeResult {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum SubscriptionEndedReason {
-    /// The connection's outbound queue overflowed; subscribe again with the
-    /// last seq received.
+    /// The connection's outbound queue overflowed; subscribe again from the last seq received.
     SlowClient,
     /// Synthetic, from the client library: its own notification queue overflowed (P1.6 I2).
     SlowConsumer,
@@ -474,8 +458,7 @@ pub enum ChatEvent {
         /// The text.
         text: String,
     },
-    /// A text part is complete. Its record also stores the part's full
-    /// text (F6, H13), which is never sent: clients have the deltas.
+    /// A text part is complete; its record also stores the full text, never sent (F6, H13).
     PartEnd {
         /// The message.
         message_id: String,
@@ -506,8 +489,7 @@ pub enum ChatEvent {
         /// A one-line summary for the collapsed tool line.
         display: String,
     },
-    /// A model message ended; `finishReason` is Gemini's raw reason, or
-    /// `error` (G3).
+    /// A model message ended; `finishReason` is Gemini's raw reason, or `error` (G3).
     MessageEnded {
         /// The message.
         message_id: String,
@@ -547,15 +529,12 @@ pub enum ChatEvent {
         /// What to tell the user.
         message: String,
     },
-    /// The user asked to stop the task's answer (`chat.cancel` or Quit);
-    /// stored before the request is answered, so a restart treats the run
-    /// as stopped by the user (P1.5 W1).
+    /// The user asked to stop (`chat.cancel` or Quit); stored first so a restart sees a user stop (W1).
     CancelRequested {
         /// The task.
         task_id: String,
     },
-    /// A resume after a restart starts: the run-start record of a resume
-    /// (P1.5 R3, W21).
+    /// A resume after a restart starts: a resume's run-start record (P1.5 R3, W21).
     Resumed {
         /// The task resumed.
         task_id: String,
@@ -563,8 +542,7 @@ pub enum ChatEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cause: Option<ResumeCause>,
     },
-    /// A note from svapna to the model, not from the user (P1.5 W4: the
-    /// resume note).
+    /// A note from svapna to the model, not from the user (P1.5 W4: the resume note).
     HarnessNote {
         /// The task.
         task_id: String,

@@ -1,8 +1,4 @@
-//! The P1.5 harness (p1.5-resume-tests.md, "Harness additions" and
-//! "Reference runs and seeded homes"), on top of P1.4's support: daemons
-//! with a pre-seeded key and the P1.5 seams (W6 resume gate, W15 tool hook),
-//! restarts, the SUB checker (P2, N2), the RI repair invariants, IDEM
-//! snapshots, the C3 prefix checker, reference runs and cut (seeded) homes.
+//! The P1.5 harness (p1.5-resume-tests.md, "Harness additions"): seams, restarts, SUB, RI, IDEM, C3 and seeded homes.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -64,8 +60,7 @@ impl Opts {
     }
 }
 
-/// Stores `key` in `keys` for `home`'s entry, so a daemon on that home can
-/// call the model before any client connects (a resume at start).
+/// Stores `key` for `home`'s entry, so a daemon there can call the model before any client connects.
 pub fn preseed(keys: &MemoryKeyStore, home: &Path, key: &str) {
     let entry = svapna_daemon_lib::gemini_entry(home).expect("entry");
     keys.set(&entry, &svapna_protocol::Secret::new(key.to_owned()))
@@ -116,8 +111,7 @@ pub fn start_on(home: Root, tt: Tt, keys: MemoryKeyStore, key: String, opts: &Op
     }
 }
 
-/// Stops the daemon (`userQuit`, W18) and starts a new one on the same home
-/// with the same transport and key store.
+/// Stops the daemon (`userQuit`, W18) and starts a new one on the same home, transport and key store.
 pub async fn restart(d: D, opts: &Opts) -> D {
     let D {
         daemon,
@@ -173,8 +167,7 @@ pub async fn events_upto(c: &mut Client, chat: &str, upto: u64) -> Vec<Value> {
     }
 }
 
-/// Waits until the event with a `type` (and a matching state, if given) is
-/// stored, for up to `wait`.
+/// Waits up to `wait` until an event of `type` (and `state`, if given) is stored.
 pub async fn wait_record(d: &D, chat: &str, kind: &str, wait: Duration) -> Value {
     let deadline = Instant::now() + wait;
     loop {
@@ -190,9 +183,7 @@ pub async fn wait_record(d: &D, chat: &str, kind: &str, wait: Duration) -> Value
     }
 }
 
-/// Waits until the chat's last stored record is a terminal `taskState`, the
-/// chat is not claimed (`running_tasks` 0) and `meta.json` is not
-/// `running`/`interrupted`.
+/// Waits for a terminal `taskState`, no claim on the chat, and `meta.json` neither `running` nor `interrupted`.
 pub async fn settle(d: &D, chat: &str) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -215,9 +206,7 @@ pub async fn settle(d: &D, chat: &str) {
     }
 }
 
-/// SUB (P2, N2): `got` (event params in arrival order) holds every seq
-/// from `after + 1` to the last stored record exactly once, in order, each
-/// equal to its stored record without the stored-only fields.
+/// SUB (P2, N2): `got` holds every seq after `after` once, in order, each equal to its stored record minus stored-only fields.
 #[track_caller]
 pub fn check_sub(records: &[Value], got: &[Value], after: u64, label: &str) {
     let last = records.len() as u64;
@@ -250,8 +239,7 @@ fn holds_stored_only(e: &Value) -> bool {
     }
 }
 
-/// Every `chat.event` for `chat` already set aside (arrived before the last
-/// answer).
+/// Every `chat.event` for `chat` already set aside (arrived before the last answer).
 pub fn early_events(c: &Client, chat: &str) -> usize {
     c.notes
         .iter()
@@ -278,13 +266,7 @@ pub async fn cancel(c: &mut Client, chat: &str) -> Value {
 
 // ------------------------------------------------------------ checks
 
-/// RI (repair invariants) over a chat's stored records and log, with
-/// nothing running: (a) every `toolCall` has exactly one later
-/// `toolResult`, after its `messageEnded`; (b) every `messageStarted` has a
-/// `messageEnded`, and every text part with deltas has one `partEnd` whose
-/// stored text is their join; (c) the last run ends with a terminal
-/// `taskState`; (d) seqs run 1, 2, 3, … and `meta.lastSeq` is the last;
-/// (e) at most one `toolCall` log record per call id.
+/// RI (repair invariants): calls answered once, messages and parts closed, a terminal `taskState`, gapless seqs, one `toolCall` log per id.
 #[track_caller]
 pub fn ri(d: &D, chat: &str) {
     ri_at(d.home(), chat);
@@ -437,9 +419,7 @@ pub fn bodies(d: &D) -> Vec<Value> {
     d.tt.model_requests().into_iter().map(|r| r.body).collect()
 }
 
-/// C3: request `b` follows request `a` of one chat: every field but
-/// `contents` is identical, and `a`'s contents are an element-by-element
-/// prefix of `b`'s.
+/// C3: request `b` equals request `a` but for `contents`, of which `a`'s are an element-wise prefix.
 #[track_caller]
 pub fn c3(a: &Value, b: &Value, label: &str) {
     let (ma, mb) = (obj(a), obj(b));
@@ -497,8 +477,7 @@ pub fn rtypes(recs: &[Value]) -> Vec<String> {
         .collect()
 }
 
-/// A one-line summary of a record (type and its key detail), for exact
-/// sequence assertions.
+/// A one-line summary of a record (type and key detail), for exact sequence assertions.
 pub fn brief(r: &Value) -> String {
     let t = r["type"].as_str().unwrap_or_default();
     match t {
@@ -543,8 +522,7 @@ pub fn meter_of(d: &D, chat: &str) -> Vec<Value> {
 
 // ------------------------------------------------------------ reference runs
 
-/// A finished reference run, its daemon stopped: the home to copy, the
-/// fixture folder the chat points at, and the chat.
+/// A finished reference run, its daemon stopped: the home to copy, the fixture folder and the chat.
 pub struct Ref {
     pub home: Root,
     pub f: F0,
@@ -616,12 +594,7 @@ fn write_jsonl(path: &Path, rows: &[Value]) {
     std::fs::write(path, text).expect("write jsonl");
 }
 
-/// A seeded home: the reference home with `messages.jsonl` cut after `k`
-/// records (byte prefix), `meta.json` as a running daemon left it
-/// (`running`, stale `lastSeq`), the log and meter rows of calls and tools
-/// that had not finished by then removed (`usage` decides for the open
-/// call), and the totals file removed (rebuilt from the rows, P1.2 U3).
-/// `torn` appends a partial copy of record k+1.
+/// A seeded home: the reference cut after `k` records as a running daemon left it, totals removed (P1.2 U3); `torn` adds half of record k+1.
 pub fn cut(r: &Ref, k: usize, usage: Usage, torn: bool) -> Root {
     let home = Root::new("seed");
     for sub in ["chats", "usage", "projects"] {
@@ -832,8 +805,7 @@ pub async fn ref_re(label: &str) -> Ref {
     finish_ref(d, f, &chat).await
 }
 
-/// A tool hook whose gate holds every tool at its first check until opened;
-/// counts the checks.
+/// A tool hook holding every tool at its first check until opened; counts the checks.
 #[derive(Clone)]
 pub struct HookGate {
     pub hits: Arc<std::sync::atomic::AtomicUsize>,
@@ -876,9 +848,7 @@ impl HookGate {
     }
 }
 
-/// RS (user Stop during a search): `say("Part")`, `search`, `list`; the
-/// search is held on its hook and the chat cancelled from a second
-/// connection.
+/// RS (user Stop during a search): `say("Part")`, `search`, `list`, cancelled from a second connection while held.
 pub async fn ref_rs(label: &str) -> Ref {
     let f = F0::new(&format!("{label}-rs"));
     let hg = HookGate::new();
@@ -910,8 +880,7 @@ pub async fn ref_rs(label: &str) -> Ref {
     finish_ref(d, f, &chat).await
 }
 
-/// RT (user Stop mid-text): `say("Hel")` then a hang, the delta window
-/// frozen on a manual clock; cancelled.
+/// RT (user Stop mid-text): `say("Hel")` then a hang on a frozen delta window; cancelled.
 pub async fn ref_rt(label: &str) -> Ref {
     let f = F0::new(&format!("{label}-rt"));
     let clock = ManualClock::default();
@@ -930,8 +899,7 @@ pub async fn ref_rt(label: &str) -> Ref {
     finish_ref(d, f, &chat).await
 }
 
-/// A reference taken from a live daemon, as a kill would leave its files:
-/// the home is copied while the run is held, then the daemon is stopped.
+/// A reference copied from a live daemon while the run is held, as a kill leaves it; then the daemon is stopped.
 pub async fn snapshot_ref(d: D, f: F0, chat: &str) -> Ref {
     let home = Root::new("live-ref");
     for sub in ["chats", "usage", "projects"] {
@@ -952,8 +920,7 @@ pub async fn snapshot_ref(d: D, f: F0, chat: &str) -> Ref {
     }
 }
 
-/// Adds the chat of `r`, cut after `k` records, to the seeded home `into`
-/// (several cut-off chats in one home).
+/// Adds `r`'s chat, cut after `k` records, to the seeded home `into`.
 pub fn add_chat(into: &Root, r: &Ref, k: usize) {
     let seed = cut(r, k, Usage::Dropped, false);
     copy_tree(
@@ -979,8 +946,7 @@ pub fn user_end() -> Vec<String> {
     ]
 }
 
-/// Starts a daemon on `r` cut after `k` and returns it with the records it
-/// appended.
+/// Starts a daemon on `r` cut after `k` and returns it with the records it appended.
 pub fn seeded(r: &Ref, k: usize, usage: Usage, opts: &Opts) -> D {
     start_seed(cut(r, k, usage, false), r, opts)
 }

@@ -1,6 +1,4 @@
-//! File operations: lock retries (R6, S8), whole-file writes through a
-//! flushed temp file and a rename (R5, R3-2, S21), and start-up temp-file
-//! cleanup (S21, S38).
+//! File operations: lock retries (R6, S8), temp-then-rename whole-file writes (R5, R3-2, S21), and temp-file cleanup (S38).
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read as _, Write as _};
@@ -30,8 +28,7 @@ const ERROR_LOCK_VIOLATION: i32 = 33;
 pub(crate) enum Op {
     /// Opening, reading or writing: sharing and lock violations.
     Open,
-    /// Renaming or deleting: also access denied, which Windows reports
-    /// while another process holds the file open.
+    /// Also access denied, which Windows reports while another process holds the file open.
     RenameOrDelete,
 }
 
@@ -67,8 +64,7 @@ fn is_retryable(e: &io::Error, op: Op) -> bool {
     }
 }
 
-/// Runs `f`, retrying sharing and lock violations with backoff for up to
-/// [`RETRY_WINDOW`] (R6, S8).
+/// Retries sharing and lock violations with backoff for up to [`RETRY_WINDOW`] (R6, S8).
 pub(crate) fn retry<T>(op: Op, mut f: impl FnMut() -> io::Result<T>) -> Result<T, FsError> {
     let start = Instant::now();
     let mut delay = FIRST_DELAY;
@@ -102,8 +98,7 @@ pub(crate) fn read_file(path: &Path) -> Result<Option<Vec<u8>>, StoreError> {
     }
 }
 
-/// Deletes a file, retrying locks and access denied (S8). A missing file
-/// is fine.
+/// Retries locks and access denied (S8); a missing file is fine.
 pub(crate) fn remove_file(path: &Path) -> Result<(), StoreError> {
     match retry(Op::RenameOrDelete, || fs::remove_file(path)) {
         Ok(()) => Ok(()),
@@ -117,7 +112,6 @@ pub(crate) fn create_dir_all(dir: &Path) -> Result<(), StoreError> {
     fs::create_dir_all(dir).map_err(|e| StoreError::io(dir, e))
 }
 
-/// The temp file name for a whole-file write of `path`:
 /// `<file>.tmp.<pid>.<random>` (S21).
 fn temp_path(path: &Path) -> io::Result<PathBuf> {
     let mut random = [0u8; 8];
@@ -147,10 +141,7 @@ pub(crate) fn is_temp_name(name: &str) -> bool {
         && rest.as_bytes()[rest.len() - 4..].eq_ignore_ascii_case(b".tmp")
 }
 
-/// Writes `bytes` as the new content of `path` (R5, R3-2): into a temp file
-/// in the same folder, flushed to disk, then renamed over `path`, so a
-/// reader sees the old or the new content, never a mix. Creates the folder
-/// if missing. Lock and sharing violations are retried (R6).
+/// Writes through a flushed temp file renamed over `path`, so readers never see a mix (R5, R3-2, R6).
 pub(crate) fn write_whole_file(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     if let Some(dir) = path.parent() {
         create_dir_all(dir)?;
@@ -172,10 +163,7 @@ pub(crate) fn write_whole_file(path: &Path, bytes: &[u8]) -> Result<(), StoreErr
     Ok(())
 }
 
-/// Deletes temp files (S21 form) anywhere under `root` (S38) whose last
-/// change is more than `max_age` before `now`. Links and junctions are not
-/// followed. Returns how many were deleted; failures are logged and
-/// skipped.
+/// Deletes temp files under `root` older than `max_age`, not following links; returns how many (S21, S38).
 pub(crate) fn clean_temp_files(root: &Path, now: SystemTime, max_age: Duration) -> usize {
     let mut deleted = 0;
     let mut stack = vec![root.to_path_buf()];

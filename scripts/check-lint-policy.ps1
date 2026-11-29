@@ -1,31 +1,4 @@
-<#
-.SYNOPSIS
-    Checks that nothing in the repo weakens the workspace lints
-    (P1.0 M2, C1, C18; acceptance A4, A14, A15). Run by the pre-push hook and
-    by scripts/ci.ps1.
-
-.DESCRIPTION
-    1. Unsafe escapes: no allow(...), expect(...) or warn(...) lint list names
-       unsafe_code in any .rs file outside crates/winsys/, in any attribute
-       form (outer #[...], inner #![...], inside cfg_attr(...)). A plain text
-       match: it also flags comments and strings, which fails closed.
-    2. Group escapes: no allow(...), expect(...) or warn(...) lint list in any
-       .rs file names a lint group (clippy::pedantic, warnings, unused, ...).
-       Inline escapes must name single lints (C1).
-    3. Lint config, read with a small TOML reader (any quoting, dotted keys,
-       inline tables); anything it cannot read fails:
-       - every workspace member's Cargo.toml has `[lints] workspace = true`
-         and nothing else under `lints`;
-       - the root Cargo.toml sets the agreed workspace lints at deny
-         (rust unsafe_code; clippy pedantic, allow_attributes,
-         allow_attributes_without_reason) and sets no lint below deny;
-       - no .cargo/config(.toml) passes lint-lowering flags (-A, -W, --allow,
-         --warn, --force-warn, --cap-lints), and no workflow sets RUSTFLAGS
-         with them.
-    4. Windows API dependency rule (P1.1 K28): only svapna-winsys depends
-       directly on windows-sys or windows, in any dependency kind (normal,
-       dev, build), renamed or not.
-#>
+# Fails if anything weakens the workspace lints or lets a crate other than svapna-winsys depend on windows-sys (P1.0 M2, C1, C18; P1.1 K28).
 [CmdletBinding()]
 param()
 
@@ -47,10 +20,7 @@ function Get-LineNumber([string]$Text, [int]$Index) {
     ($Text.Substring(0, $Index) -split "`n").Count
 }
 
-# ---------------------------------------------------------------- TOML reader
-# Reads the TOML subset Cargo manifests use into a flat list of entries
-# @{ Path = <key segments from the document root>; Value; IsString; Line }.
-# Arrays are kept as raw text. Throws on anything it cannot read.
+# TOML reader for the subset Cargo manifests use; throws on anything it cannot read.
 
 function Split-TomlStatement([string]$Text) {
     $statements = New-Object System.Collections.Generic.List[object]
@@ -234,13 +204,11 @@ $rustFiles = @($files | Where-Object { $_ -match '\.rs$' })
 
 $problems = New-Object System.Collections.Generic.List[string]
 
-# A lint list: allow( ... ), expect( ... ) or warn( ... ). Strings may hold
-# parentheses, so they are matched whole.
+# Strings may hold parentheses, so they are matched whole.
 $listPattern = '\b(allow|expect|warn)\s*\(((?:[^()"]|"(?:[^"\\]|\\.)*")*)\)'
 $reasonPattern = '\breason\s*=\s*"(?:[^"\\]|\\.)*"'
 
-# Lint groups, from `rustc -W help` and `cargo clippy -- -W help` on Rust
-# 1.100.1, plus the clippy::all and rustdoc::all aliases.
+# From `rustc -W help` and `cargo clippy -- -W help` on Rust 1.100.1, plus the clippy::all and rustdoc::all aliases.
 $groups = @(
     'warnings', 'deprecated_safe', 'future_incompatible', 'keyword_idents',
     'let_underscore', 'nonstandard_style', 'refining_impl_trait',

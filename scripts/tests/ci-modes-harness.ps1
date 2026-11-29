@@ -1,21 +1,4 @@
-<#
-.SYNOPSIS
-    On-demand harness for P1.0 C24 (faster CI): runs scripts/ci.ps1 in
-    changed and advisories mode on a scratch clone of the committed branch,
-    against seeded changes, and checks which steps ran, which were skipped,
-    and whether the run failed where it should. Also runs the workflow's
-    inline cargo-deny install (checksum) and daily gate steps locally.
-
-      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/ci-modes-harness.ps1 -WorkRoot <folder outside the repo>
-
-.DESCRIPTION
-    Each seed is a commit on top of the base commit, made with --no-verify,
-    and ci.ps1 runs as CI runs it on a pull request:
-    -Mode changed -Base <base> -AppBuild debug. The unit-level selection
-    tests live in static.ps1; this checks the same rules end to end. Some
-    cases need the network (pnpm audit, crates.io, GitHub releases, the
-    RustSec database); -Offline skips them. Nothing is pushed.
-#>
+# On-demand harness for P1.0 C24: ci.ps1 changed and advisories modes on seeded commits, checking which steps ran; -Offline skips network cases.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$WorkRoot,
@@ -62,8 +45,6 @@ $S = @{
     advisories = '^cargo deny check advisories$'; appDebug = '^tauri build --debug --no-bundle$'; appRelease = '^tauri build --no-bundle$'
     clean = '^clean tree$'
 }
-# Checks the outcome: $Pass ($true/$false), the steps that must and must not
-# run, and for a failure the step it must stop at.
 function Assert-Mode($r, [bool]$Pass, [string[]]$Must = @(), [string[]]$MustNot = @(), [string]$FailAt = '', [string[]]$Text = @()) {
     $tail = Get-Tail $r.Text 15
     if ($Pass -and $r.Code -ne 0) { "ci.ps1 failed (exit $($r.Code)); tail:`n      | $tail" }
@@ -93,16 +74,14 @@ $noDeps = @('audit', 'licences', 'deny')
 
 Write-Host "==> ci modes harness: cloning $repoRoot into $WorkRoot"
 $c = New-ScratchClone $WorkRoot 'modes'
-# The clone gets the working-tree copy of the test scripts, so uncommitted
-# test changes are what static.ps1 runs; product code stays as committed.
+# Uncommitted test changes are what static.ps1 runs; product code stays as committed.
 Copy-Item -Path (Join-Path $repoRoot 'scripts/tests/*') -Destination (Join-Path $c 'scripts/tests') -Force
 if ((Invoke-Git $c @('status', '--porcelain')).Text.Trim()) { Save-Seed $c 'tests: working-tree copy of scripts/tests' }
 $base = Get-Head $c
 Write-Host "    base commit $base"
 $failingTest = "`n#[cfg(test)]`nmod harness_tests {`n    #[test]`n    fn fails() {`n        assert_eq!(std::hint::black_box(1), 2);`n    }`n}`n"
 
-# Warm-up: one changed-mode run with a Rust change builds the debug target,
-# so the timed cases below are warm like a cached PR run.
+# Warm-up build so the timed cases below are warm like a cached PR run.
 if ($Only.Count -eq 0) {
     Reset-Clone $c $base
     Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') "`n// harness warm-up`n"
@@ -171,8 +150,7 @@ foreach ($k in $cases) {
         Save-Seed $c
         $r = Invoke-Changed $c $seedBase
         if ($k[0] -eq 'T-P1.0-103') {
-            # The formatting-only Rust file is reformatted wrongly on purpose
-            # (fmt fails); what matters is that clippy and test did not run.
+            # Reformatted wrongly on purpose (fmt fails); what matters is that clippy and test did not run.
             Assert-Mode $r $false @('fmt', 'prettier', 'eslint') @('clippy', 'test', 'lint') 'fmt'
             if ($r.Text -notmatch '\[Rust, formatting only\]') { 'the Rust file was not classified as formatting only' }
         }

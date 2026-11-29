@@ -1,19 +1,4 @@
-//! The Gemini provider (G1 to G7, E1 to E6, K3, K4).
-//!
-//! One logical call runs as:
-//! 1. pre-send checks, in the order of V14: the model name (G1), tool
-//!    support (V27), the key (K4), then the request-size check (E3, D22),
-//!    which may make one `countTokens` request (not an attempt);
-//! 2. attempts: each sends `streamGenerateContent` with `alt=sse`. Error
-//!    responses are read in full and may be retried with back-off (E2, E4);
-//!    a 2xx is retried only if it fails before its first body byte (E4, V9);
-//! 3. the stream: once a 2xx body byte has arrived nothing is retried
-//!    (N3). Chunks become events (I4, I5, G5) and Gemini's final chunk
-//!    decides how the call ends (E6, V7);
-//! 4. `usage` (unless nothing was sent, V6), then the final event.
-//!
-//! The key is read from the key store for each HTTP request and dropped
-//! once the request has been handed to the transport (K3).
+//! The Gemini provider (G1 to G7, E1 to E6, K3, K4); nothing is retried after a 2xx body byte (N3).
 
 pub mod errors;
 pub mod model;
@@ -48,8 +33,7 @@ pub const FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(300);
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 /// Attempts in total when the latest failure is a 429 (E2, V1).
 pub const MAX_ATTEMPTS_429: u32 = 5;
-/// Attempts in total when the latest failure is a 5xx or network failure
-/// (E4, V1).
+/// Attempts in total when the latest failure is a 5xx or network failure (E4, V1).
 pub const MAX_ATTEMPTS_TRANSIENT: u32 = 4;
 /// The longest server delay honoured, in seconds (E2).
 pub const MAX_SERVER_DELAY_SECONDS: f64 = 300.0;
@@ -60,40 +44,33 @@ pub const INPUT_TPM_RANGE: std::ops::RangeInclusive<u64> = 1..=100_000_000;
 /// Error bodies are read up to this size; the rest is dropped.
 const MAX_ERROR_BODY: usize = 1024 * 1024;
 
-/// The pre-send estimate of input tokens (E3, V12): the UTF-8 byte length
-/// of the request body as sent, divided by 3, rounded up.
+/// The pre-send input-token estimate (E3, V12): request body bytes divided by 3, rounded up.
 #[must_use]
 pub fn estimate_tokens(body_len: usize) -> u64 {
     u64::try_from(body_len.div_ceil(3)).unwrap_or(u64::MAX)
 }
 
-/// Whether the estimate is close enough to the TPM to ask `countTokens`
-/// (E3, V12): within 20% or above, inclusive (estimate >= 0.8 x TPM).
+/// Whether to ask `countTokens` (E3, V12): estimate >= 0.8 x TPM.
 #[must_use]
 pub fn needs_count(estimate: u64, tpm: u64) -> bool {
     u128::from(estimate) * 5 >= u128::from(tpm) * 4
 }
 
-/// The jittered back-off window for retry `n` (1 for the second attempt), in
-/// seconds: min(60, 2 x 2^(n-1)) (E2).
+/// The jittered back-off window in seconds for retry `n` (1 for the second attempt) (E2).
 #[must_use]
 pub fn backoff_window(retry: u32) -> f64 {
     let exponent = i32::try_from(retry.clamp(1, 16)).unwrap_or(16);
     (2.0_f64 * 2.0_f64.powi(exponent - 1)).min(MAX_BACKOFF_SECONDS)
 }
 
-/// Configuration the provider takes as plain values (until P1.2's config
-/// loader supplies them).
+/// Plain-value configuration (until P1.2's config loader supplies it).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GeminiOptions {
-    /// `providers.gemini.input_tpm."<model>"`: per-model TPM overrides (I6,
-    /// D3). Values outside 1 to 100,000,000 are ignored here; P1.2's loader
-    /// warns about them (V27).
+    /// Per-model TPM overrides (I6, D3); values outside 1 to 100,000,000 are ignored, P1.2 warns (V27).
     pub input_tpm: HashMap<String, u64>,
 }
 
-/// Everything the Gemini provider is built from. Tests inject a fake
-/// transport, an in-memory key store, a pausable clock and seeded jitter.
+/// Everything the Gemini provider is built from, so tests can inject fakes.
 #[derive(Clone)]
 pub struct GeminiParts {
     /// The HTTP transport (F1).
@@ -134,8 +111,7 @@ impl GeminiProvider {
         }
     }
 
-    /// The production provider: reqwest over rustls, tokio's clock and
-    /// system jitter, with the given key store and entry.
+    /// The production provider: reqwest over rustls, tokio's clock and system jitter.
     #[must_use]
     pub fn production(keys: Arc<dyn KeyStore>, entry: KeyEntry, options: GeminiOptions) -> Self {
         Self::new(GeminiParts {
@@ -148,8 +124,7 @@ impl GeminiProvider {
         })
     }
 
-    /// The same provider with other plain configuration values (the
-    /// daemon applies `config.toml`'s TPM overrides this way, P1.4 L4).
+    /// The same provider with other configuration (the daemon's TPM overrides, P1.4 L4).
     #[must_use]
     pub fn with_options(&self, options: GeminiOptions) -> Self {
         let mut parts = (*self.inner).clone();
@@ -268,8 +243,7 @@ impl CallDriver {
         self.parts.clock.as_ref()
     }
 
-    /// Reads the key for one request (K3, K4). A store failure is reported
-    /// in diagnostics and treated as no key.
+    /// Reads the key for one request (K3, K4); a store failure is logged and treated as no key.
     fn read_key(&self) -> Result<Secret, ProviderError> {
         let missing = ProviderError::AuthFailed {
             cause: AuthCause::KeyMissing,
@@ -429,8 +403,7 @@ impl CallDriver {
         }
     }
 
-    /// Sends one request and waits for its first body byte (2xx) or its
-    /// whole body (an error), within the first-byte timeout (G7, V9, V15).
+    /// Sends one request and waits for its first body byte (2xx) or whole error body (G7, V9, V15).
     async fn send_once(&self, request: HttpRequest, key: &Secret) -> Sent {
         let deadline = self.clock().now() + FIRST_BYTE_TIMEOUT;
         let remaining = |clock: &dyn Clock| deadline.saturating_sub(clock.now());
@@ -464,9 +437,7 @@ impl CallDriver {
         }
     }
 
-    /// Reads a whole (error or `countTokens`) body: the first byte by
-    /// `deadline`, then no gap longer than the idle timeout. `None` if it
-    /// fails or times out part way.
+    /// Reads a whole body within `deadline` and the idle timeout; `None` if it fails or times out.
     async fn read_body(&self, body: &mut dyn ResponseBody, deadline: Duration) -> Option<Vec<u8>> {
         let mut bytes = Vec::new();
         let mut first = true;
@@ -491,8 +462,7 @@ impl CallDriver {
         }
     }
 
-    /// `countTokens` for the request (E3, V12). Not a model call: no
-    /// attempt, no meter row, a diagnostics line only.
+    /// `countTokens` for the request (E3, V12): no attempt, no meter row, a diagnostics line only.
     async fn count_tokens(&self, name: &str, body_value: &Value) -> Result<u64, CountFailure> {
         let key = self.read_key().map_err(CountFailure::End)?;
         let Ok(body) = serde_json::to_vec(&request::count_tokens_body(name, body_value)) else {
@@ -527,10 +497,7 @@ impl CallDriver {
         }
     }
 
-    /// The request's input for an input-token limit (E3 after the fact,
-    /// V12): the pre-send count if there was one, else a `countTokens` call
-    /// made now, else the estimate. A `countTokens` 401, 403 or 404 (or no
-    /// key) ends the call.
+    /// The input for an input-token limit (E3, V12): pre-send count, else `countTokens` now, else the estimate.
     async fn input_for_limit(
         &self,
         name: &str,
@@ -551,8 +518,7 @@ impl CallDriver {
         }
     }
 
-    /// Reads a 2xx stream after its first byte. Nothing here is retried
-    /// (E4, N3).
+    /// Reads a 2xx stream after its first byte; nothing here is retried (E4, N3).
     async fn stream(
         &mut self,
         mut body: Box<dyn ResponseBody>,
@@ -626,9 +592,7 @@ impl CallDriver {
             .unwrap_or(Ending::Error(ProviderError::Transient))
     }
 
-    /// An error object inside the stream, mapped like the equivalent HTTP
-    /// error but never retried (G4, E4). An input-token limit is checked
-    /// against the request's input as for an HTTP 429 (E3).
+    /// An in-stream error, mapped like its HTTP equivalent but never retried (G4, E4, E3).
     async fn stream_error(
         &self,
         error: &Value,

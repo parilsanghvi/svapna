@@ -1,17 +1,4 @@
-//! A stand-in process for the P1.1 integration tests (`tests/p1_1`). Run by
-//! `cargo test` on its own it does nothing. The P1.1 tests copy this binary
-//! and run it in one of these roles:
-//!
-//! - as `client.exe` (any name but `svapna-daemon.exe`), with
-//!   `SVAPNA_TEST_RESULT` set: the `ClientExe` of the test cases. It calls
-//!   `ipc::connect_or_start` with the client version from
-//!   `SVAPNA_TEST_CLIENT_VERSION` (`semver|buildId`, default: this build) and
-//!   writes the outcome as JSON to the `SVAPNA_TEST_RESULT` file;
-//! - as `svapna-daemon.exe` with `SVAPNA_TEST_DAEMON_ROLE=fake-older`: a fake
-//!   daemon reporting an older idle build, recording every method it gets in
-//!   `<SVAPNA_HOME>\standin-methods.log`;
-//! - as `svapna-daemon.exe` otherwise: the Decoy. It writes a marker file
-//!   next to itself and exits 1.
+//! A stand-in for the P1.1 tests: alone it does nothing; copied, it is `client.exe`, a `fake-older` daemon, or the Decoy.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};

@@ -1,9 +1,4 @@
-//! P1.4 daemon integration tests (the agent loop end to end), written by
-//! the test agent from p1.4-agent-loop-tests.md. Each test names its case
-//! ids (T-P1.4-NN). Every daemon runs in this process through the test-only
-//! constructor with its own absolute temp `SVAPNA_HOME`, an in-memory key
-//! store and a test-owned transport; nothing spawns the real daemon,
-//! touches the Credential Manager or reaches the network.
+//! P1.4 daemon integration tests (T-P1.4-NN): in-process daemons only; no real daemon, Credential Manager or network.
 
 #![expect(
     clippy::format_collect,

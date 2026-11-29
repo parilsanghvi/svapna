@@ -1,20 +1,9 @@
-//! A hand-written server-sent events reader (G4, V26). The eventsource-stream
-//! crate failed the maintenance check (no release or commit since February
-//! 2022; see `docs/versions.md`), so svapna reads SSE itself.
-//!
-//! It takes the body in whatever chunks the network delivers and yields the
-//! `data` of each event. It handles events split across chunks, several
-//! events in one chunk, LF, CRLF and CR-only line endings (a CRLF split
-//! across two chunks counts once), comment and keep-alive lines, a UTF-8
-//! byte-order mark at the start, and a final event with no terminating
-//! blank line ([`SseReader::finish`]). Fields other than `data` (`event`,
-//! `id`, `retry`) are ignored.
+//! A hand-written SSE reader (G4, V26): eventsource-stream failed the maintenance check (`docs/versions.md`).
 
 /// A UTF-8 byte-order mark.
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
-/// One dispatched event's data, as raw bytes. The caller checks UTF-8 and
-/// treats invalid text like invalid JSON.
+/// One event's raw data; the caller checks UTF-8 and treats invalid text like invalid JSON.
 pub type SseData = Vec<u8>;
 
 /// Incremental SSE reader.
@@ -28,8 +17,7 @@ pub struct SseReader {
     data: Vec<u8>,
     /// Whether the current event has a `data` field yet.
     has_data: bool,
-    /// The last byte seen was a CR, so an LF straight after it belongs to
-    /// the same line ending.
+    /// The last byte was a CR, so an LF straight after it is the same line ending.
     after_cr: bool,
 }
 
@@ -52,8 +40,7 @@ impl SseReader {
         }
     }
 
-    /// Feeds one network chunk and returns the data of every event it
-    /// completed, in order.
+    /// Feeds one network chunk and returns the data of every event it completed, in order.
     pub fn feed(&mut self, chunk: &[u8]) -> Vec<SseData> {
         let mut events = Vec::new();
         if let Some(mut start) = self.start.take() {
@@ -70,8 +57,7 @@ impl SseReader {
         events
     }
 
-    /// Ends the stream and returns the data of the events it completes: a
-    /// final event with no terminating blank line is dispatched (V26).
+    /// Ends the stream, dispatching a final event with no terminating blank line (V26).
     pub fn finish(&mut self) -> Vec<SseData> {
         let mut events = Vec::new();
         if let Some(start) = self.start.take() {

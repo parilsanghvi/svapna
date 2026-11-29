@@ -7,39 +7,33 @@ use std::path::PathBuf;
 use crate::chat::UserMessageError;
 use crate::ids::{ChatId, InvalidId};
 
-/// Everything a store operation can fail with. Messages name store files
-/// and ids, never record content.
+/// Everything a store operation can fail with; messages never hold record content.
 #[derive(Debug)]
 pub enum StoreError {
-    /// An id or provider name outside its allowed form (D4). No file was
-    /// touched.
+    /// An id or provider name outside its allowed form, with no file touched (D4).
     InvalidId(InvalidId),
-    /// A record or whole file has a higher schema version `v` than this
-    /// build knows (R1, S7, S29).
+    /// A higher schema version `v` than this build knows (R1, S7, S29).
     NewerFormat {
         /// The file.
         file: PathBuf,
         /// The version found.
         version: u64,
     },
-    /// A line that is not the last line of an append-only file cannot be
-    /// read as a record (R4, S5). `line` is 1-based.
+    /// A bad line that is not the last of an append-only file; `line` is 1-based (R4, S5).
     CorruptLine {
         /// The file.
         file: PathBuf,
         /// The 1-based line number.
         line: usize,
     },
-    /// A whole file (`meta.json`, a project file) is missing, unreadable,
-    /// or does not match its name (S6). svapna never rebuilds it silently.
+    /// A whole file is missing, unreadable or misnamed; svapna never rebuilds it silently (S6).
     Damaged {
         /// The file.
         file: PathBuf,
         /// What is wrong, in a few words.
         reason: &'static str,
     },
-    /// The file stayed locked or shared by another process for the whole
-    /// 2-second retry window (R6, S8).
+    /// Still locked or shared after the 2-second retry window (R6, S8).
     Locked {
         /// The file.
         file: PathBuf,
@@ -53,8 +47,7 @@ pub enum StoreError {
     },
     /// No chat with that id exists, or it was deleted (S20).
     ChatNotFound(ChatId),
-    /// A chat delete stopped part way (S8). What it removed stays removed;
-    /// `remaining` lists what is left, and a repeat delete finishes it.
+    /// A chat delete stopped part way; a repeat delete finishes it (S8).
     DeleteIncomplete {
         /// The chat.
         chat_id: ChatId,

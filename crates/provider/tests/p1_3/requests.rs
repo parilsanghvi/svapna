@@ -1,5 +1,4 @@
-//! Request building: P1.3-A14 and I1, G1 to G3, V19, V27 (T-P1.3-79 to 83,
-//! 99, 109, 110).
+//! Request building (T-P1.3-79 to 83, 99, 109, 110).
 
 use serde_json::{Map, Value, json};
 use svapna_provider::{CallRequest, Message, Part, Role, ToolDeclaration, ToolOutcome};
@@ -56,8 +55,7 @@ fn tool(parts: Vec<Part>) -> Message {
     }
 }
 
-/// T-P1.3-79: two parallel results in one content, in call order, with
-/// Gemini's ids (A14, G3).
+/// T-P1.3-79: two parallel results in one content, in call order, with Gemini's ids (A14, G3).
 #[tokio::test(start_paused = true)]
 async fn t79_parallel_results() {
     let body = sent(
@@ -134,8 +132,7 @@ async fn t80_order_and_merge() {
     assert_eq!(contents[2]["parts"].as_array().expect("parts").len(), 2);
 }
 
-/// T-P1.3-81 and 82: no Gemini id means no `id` field; outputs of every
-/// JSON kind (G3, I2).
+/// T-P1.3-81 and 82: no Gemini id means no `id` field; outputs of every JSON kind (G3, I2).
 #[tokio::test(start_paused = true)]
 async fn t81_t82_outputs() {
     let big = "z".repeat(1 << 20);
@@ -175,8 +172,7 @@ async fn t81_t82_outputs() {
     );
 }
 
-/// T-P1.3-83 and 99: roles, part order, system instruction; empty system
-/// and tools left out (I1, I2, V19, V27).
+/// T-P1.3-83 and 99: roles, part order, system instruction; empty system and tools left out (V19, V27).
 #[tokio::test(start_paused = true)]
 async fn t83_t99_request_contents() {
     let tools = vec![ToolDeclaration {

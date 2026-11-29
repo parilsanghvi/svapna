@@ -1,19 +1,16 @@
-//! The injectable clock and local-offset source (S10), and the time formats
-//! the store writes (S22: RFC 3339 in UTC).
+//! The injectable clock and local-offset source (S10), and the store's RFC 3339 UTC time formats (S22).
 
 use std::time::SystemTime;
 
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 
-/// Where the store gets the time and the local time zone's offset (S10).
-/// Tests pass their own; the daemon uses [`SystemClock`].
+/// Where the store gets the time and the local offset (S10); the daemon uses [`SystemClock`].
 pub trait Clock: Send + Sync {
     /// The current time.
     fn now(&self) -> SystemTime;
 
-    /// The local time zone's offset from UTC at `at`, in seconds east of
-    /// UTC. Usage totals bucket rows by the local calendar day (U1, U4).
+    /// Seconds east of UTC at `at`; usage totals bucket rows by the local calendar day (U1, U4).
     fn local_offset_seconds(&self, at: SystemTime) -> i32;
 }
 
@@ -31,8 +28,7 @@ impl Clock for SystemClock {
     }
 }
 
-/// `at` as RFC 3339 in UTC with millisecond precision, for example
-/// `2026-11-29T07:05:44.123Z` (S22).
+/// `at` as RFC 3339 in UTC with milliseconds, e.g. `2026-11-29T07:05:44.123Z` (S22).
 #[must_use]
 pub fn rfc3339_utc(at: SystemTime) -> String {
     let t = OffsetDateTime::from(at);
@@ -61,8 +57,7 @@ pub(crate) fn utc_month(at: SystemTime) -> String {
     format!("{:04}-{:02}", t.year(), u8::from(t.month()))
 }
 
-/// The local calendar day of `at` as `YYYY-MM-DD`, for an offset in seconds
-/// east of UTC (U1, U4). An offset out of range counts as UTC.
+/// The local calendar day of `at` as `YYYY-MM-DD` (U1, U4); an out-of-range offset counts as UTC.
 pub(crate) fn local_day(at: SystemTime, offset_seconds: i32) -> String {
     let offset = UtcOffset::from_whole_seconds(offset_seconds).unwrap_or(UtcOffset::UTC);
     let t = OffsetDateTime::from(at).to_offset(offset);

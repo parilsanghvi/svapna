@@ -1,17 +1,4 @@
-<#
-.SYNOPSIS
-    Regenerates the TypeScript types that ts-rs derives from the Rust
-    protocol types (P1.0 C13). This is the one documented command for it.
-
-.DESCRIPTION
-    Empties the output folder, then runs the ts-rs export tests
-    (`cargo test export_bindings`) with TS_RS_EXPORT_DIR pointing at it.
-    With no ts-rs types in the workspace yet, it produces an empty folder.
-
-.PARAMETER OutDir
-    Where to write the types. Defaults to app/src/generated. The CI freshness
-    check passes a temporary folder.
-#>
+# Regenerates the ts-rs TypeScript types from the Rust protocol types (P1.0 C13); the CI freshness check passes a temporary -OutDir.
 [CmdletBinding()]
 param(
     [string]$OutDir

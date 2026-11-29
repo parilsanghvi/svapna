@@ -1,11 +1,4 @@
-//! P1.5 daemon integration tests (stop, replay and resume), written by the
-//! test agent from p1.5-resume-tests.md. Each test names its case ids
-//! (T-P1.5-NN). Every daemon runs in this process through the test-only
-//! constructor with its own absolute temp `SVAPNA_HOME`, an in-memory key
-//! store and a test-owned transport, except the crash cases, which run the
-//! stand-in test binary as a real daemon process (W18) with the same parts;
-//! nothing touches the Credential Manager, the real svapna home or the
-//! network.
+//! P1.5 daemon integration tests (T-P1.5-NN): in-process daemons, or the stand-in binary for crash cases (W18); no real home or network.
 
 #![expect(
     clippy::format_collect,

@@ -1,16 +1,4 @@
-<#
-.SYNOPSIS
-    On-demand window test for P1.0 A8 (T-P1.0-49, C16, C17): starts the built
-    app, checks that one main window titled "svapna" appears and the process
-    stays up, then closes it and checks the process ends cleanly.
-
-      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/window-test.ps1 [-ExePath <svapna-app.exe>]
-
-.DESCRIPTION
-    Build the app first (scripts/ci.ps1 does, with tauri build --no-bundle).
-    The runtime CSP case (T-P1.0-50) needs tauri-driver and msedgedriver,
-    which are not set up yet; it stays a manual check.
-#>
+# On-demand window test for P1.0 A8 (T-P1.0-49, C16, C17): one "svapna" window appears, stays up, and closes cleanly.
 [CmdletBinding()]
 param([string]$ExePath, [int]$TimeoutSeconds = 30)
 

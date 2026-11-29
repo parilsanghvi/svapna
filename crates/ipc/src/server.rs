@@ -6,8 +6,7 @@ use std::os::windows::io::AsHandle;
 use svapna_winsys::pipe::{create_pipe_server, pipe_client_process_id};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 
-/// Accepts connections on the daemon's pipe. There is always one listening
-/// instance, so several clients may connect at once (L6).
+/// Accepts connections on the daemon's pipe; one instance always listens, so clients can connect at once (L6).
 #[derive(Debug)]
 pub struct PipeListener {
     name: String,
@@ -24,14 +23,9 @@ pub struct Accepted {
 }
 
 impl PipeListener {
-    /// Creates the first instance of `name`, owner-only and rejecting remote
-    /// clients, with the first-instance flag (S2, S3). Must be called from
-    /// within a tokio runtime.
-    ///
+    /// Creates the first owner-only, remote-rejecting instance of `name` (S2, S3); needs a tokio runtime.
     /// # Errors
-    ///
-    /// Fails if the pipe cannot be created; if any process already holds the
-    /// name, [`svapna_winsys::pipe::is_name_in_use`] is true for the error.
+    /// Fails if the pipe cannot be created; [`svapna_winsys::pipe::is_name_in_use`] tells if the name is taken.
     pub fn bind_first(name: &str) -> io::Result<Self> {
         let listening = create_pipe_server(name, true)?;
         Ok(Self {
@@ -46,14 +40,9 @@ impl PipeListener {
         &self.name
     }
 
-    /// Waits for the next client. Before it returns, the next listening
-    /// instance is created (without the first-instance flag, still
-    /// owner-only and rejecting remote clients). Cancel safe.
-    ///
+    /// Waits for the next client, creating the next listening instance before it returns. Cancel safe.
     /// # Errors
-    ///
-    /// Fails if the connect or the next instance fails. The listener stays
-    /// usable when a new instance could be created.
+    /// Fails if the connect or the next instance fails; the listener stays usable if an instance was made.
     pub async fn accept(&mut self) -> io::Result<Accepted> {
         if let Err(e) = self.listening.connect().await {
             // Drop the failed instance and listen on a fresh one.

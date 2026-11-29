@@ -42,8 +42,7 @@ pub struct Request {
     pub params: Option<Value>,
 }
 
-/// A notification: no id, never answered (W3). The daemon sends events this
-/// way; clients' notifications are ignored (K10).
+/// A notification: no id, never answered (W3); clients' notifications are ignored (K10).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Notification {
@@ -68,8 +67,7 @@ pub struct SuccessResponse {
     pub result: Value,
 }
 
-/// An error response. `id` is null when the request's id could not be read
-/// (W2, K12).
+/// An error response; `id` is null when the request's id could not be read (W2, K12).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ErrorResponse {

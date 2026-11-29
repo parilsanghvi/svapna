@@ -1,12 +1,6 @@
-//! Shared limits and helpers for tool results (P1.4 R1, H32).
-//!
-//! A tool builds its result once, unit by unit (a line, an entry, a match),
-//! up to [`FULL_RESULT_BYTES`] for the log's `fullResult` (H32). The copy
-//! given to the model is the same text cut at the last whole unit under
-//! [`BODY_BYTES`], so it stays within 20,000 estimated tokens (R1).
+//! Tool result limits (P1.4 R1, H32): one full result for the log, cut at a whole unit for the model.
 
-/// Every result given to the model is capped at this many estimated tokens
-/// (R1, C4).
+/// Every result given to the model is capped at this many estimated tokens (R1, C4).
 pub const MAX_RESULT_TOKENS: usize = 20_000;
 
 /// The same cap in UTF-8 bytes, by C4's estimate (bytes ÷ 3, rounded up).
@@ -38,8 +32,7 @@ pub struct Body {
     full_capped: bool,
 }
 
-/// One cut of a body: its text, the key of its last unit, and whether units
-/// were left out.
+/// One cut of a body: its text, the key of its last unit, and whether units were left out.
 #[derive(Debug, Clone, Copy)]
 pub struct Cut<'a> {
     /// The text.
@@ -57,9 +50,7 @@ impl Body {
         Self::default()
     }
 
-    /// Adds one unit with a key (a line number, an entry count). Returns
-    /// false once the full result is at its bound: the caller stops
-    /// producing units.
+    /// Adds one unit with a key; false once the full result is at its bound.
     pub fn push(&mut self, unit: &str, key: u64) -> bool {
         if self.full_capped {
             return false;
@@ -124,8 +115,7 @@ pub fn cut_chars(s: &str, max: usize) -> (&str, bool) {
     }
 }
 
-/// A one-line form of `s` for a `display` summary: control characters as
-/// spaces, at most `max` characters.
+/// A one-line form of `s` for a `display` summary: control characters as spaces, at most `max` chars.
 #[must_use]
 pub fn one_line(s: &str, max: usize) -> String {
     let flat: String = s

@@ -1,5 +1,4 @@
-//! A tool harness: a fixture folder, a separate svapna home, and the tool
-//! context the loop would build for them.
+//! A tool harness: a fixture folder, a separate svapna home, and the loop's tool context for them.
 
 use std::path::{Path, PathBuf};
 

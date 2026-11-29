@@ -1,5 +1,4 @@
-//! Resume (P1.5-A4, A11, R3 to R5, W4, W6, W7, W9, W21): T-P1.5-45 to 53,
-//! 70, 71, 80 to 82.
+//! Resume (P1.5-A4, A11, R3 to R5, W4, W6, W7, W9, W21): T-P1.5-45 to 53, 70, 71, 80 to 82.
 
 use std::time::{Duration, Instant};
 
@@ -102,8 +101,7 @@ fn check_resumed(d: &D, r: &Ref, k: usize, text: &str, label: &str) {
     ri(d, &r.chat);
 }
 
-/// T-P1.5-45, 70: a cut-off chat resumes by itself; the request ends on
-/// the note; C3 holds; no tool runs again.
+/// T-P1.5-45, 70: a cut-off chat resumes by itself; the request ends on the note; C3 holds; no tool runs again.
 #[tokio::test]
 async fn t45_auto_resume() {
     let r = ref_ra("p15t45").await;
@@ -178,8 +176,7 @@ async fn t46_setting_off() {
     assert_eq!(state_in_list(&mut c, &r.chat).await, "stopped");
 }
 
-/// T-P1.5-47: no automatic resume after a user Stop, a quota stop, an
-/// error-only cut or a finished turn (R4).
+/// T-P1.5-47 (R4): no automatic resume after a user Stop, a quota stop, an error-only cut or a finished turn.
 #[tokio::test]
 async fn t47_not_resumed() {
     let rs = ref_rs("p15t47").await;
@@ -208,9 +205,7 @@ async fn t47_not_resumed() {
     }
 }
 
-/// T-P1.5-48: a resume itself cut off is not resumed again by itself (R4,
-/// W21); `chat.resume` accepts it (W9); a send continues it; a later cut of
-/// that user run resumes again.
+/// T-P1.5-48 (R4, W9, W21): a cut-off resume is not auto-resumed, but `chat.resume` or a send continues it; a later cut resumes again.
 #[tokio::test]
 async fn t48_two_cut_offs() {
     let ra = ref_ra("p15t48").await;
@@ -315,9 +310,7 @@ async fn t48_two_cut_offs() {
     ri(&d, &rc.chat);
 }
 
-/// T-P1.5-49, 71: a queued resume (held by the W6 gate) shows
-/// `interrupted`, counts in `runningTasks`, and a `chat.send` takes it
-/// over: the task continues with the message and never resumes.
+/// T-P1.5-49, 71: a queued resume (W6 gate) shows `interrupted`, counts in `runningTasks`, and a `chat.send` takes it over.
 #[tokio::test]
 async fn t49_send_takes_over_a_queued_resume() {
     let r = ref_ra("p15t49").await;
@@ -365,8 +358,7 @@ async fn t49_send_takes_over_a_queued_resume() {
     ri(&d, &r.chat);
 }
 
-/// T-P1.5-50, 78: cancelling a queued resume stops it as the user's Stop
-/// (W3) and it never resumes (N3); Quit does the same.
+/// T-P1.5-50, 78: cancelling a queued resume, or Quit, stops it as the user's Stop (W3), never resumed (N3).
 #[tokio::test]
 async fn t50_t78_cancel_or_quit_a_queued_resume() {
     for quit in [false, true] {
@@ -401,8 +393,7 @@ async fn t50_t78_cancel_or_quit_a_queued_resume() {
     }
 }
 
-/// T-P1.5-51: resumes start all at once (no cap), after repair, once
-/// listening (R3, W7).
+/// T-P1.5-51 (R3, W7): resumes start all at once (no cap), after repair, once listening.
 #[tokio::test]
 async fn t51_parallel_resumes() {
     let main = ref_ra("p15t51").await;
@@ -460,8 +451,7 @@ fn gate_reply() -> std::sync::Arc<tokio::sync::Semaphore> {
     gate()
 }
 
-/// T-P1.5-52: a resume that ends in a quota error stops with it and is
-/// not resumed again.
+/// T-P1.5-52: a resume that ends in a quota error stops with it and is not resumed again.
 #[tokio::test]
 async fn t52_resume_meets_quota() {
     let r = ref_ra("p15t52").await;
@@ -494,8 +484,7 @@ async fn t52_resume_meets_quota() {
     assert_eq!(bodies(&d).len(), 1, "a quota stop resumed");
 }
 
-/// T-P1.5-53: an invalid `resume_after_restart` falls back to true with a
-/// config warning (P1.2 C3).
+/// T-P1.5-53: an invalid `resume_after_restart` falls back to true with a config warning (P1.2 C3).
 #[tokio::test]
 async fn t53_invalid_setting() {
     let r = ref_ra("p15t53").await;
@@ -521,8 +510,7 @@ async fn t53_invalid_setting() {
     assert!(warned, "no config warning: {:?}", c.notes);
 }
 
-/// T-P1.5-80, 71: `chat.resume` resumes a cut-off task when automatic
-/// resume is off; a second one is refused.
+/// T-P1.5-80, 71: with automatic resume off, `chat.resume` resumes a cut-off task once.
 #[tokio::test]
 async fn t80_chat_resume() {
     let r = ref_ra("p15t80").await;
@@ -557,8 +545,7 @@ async fn t81_typing_continues() {
     assert!(!reqs[0].to_string().contains("svapna harness note"));
 }
 
-/// T-P1.5-82: `chat.resume` is refused on every other chat, and nothing
-/// runs (R3, W9, W10).
+/// T-P1.5-82 (R3, W9, W10): `chat.resume` is refused on every other chat, and nothing runs.
 #[tokio::test]
 async fn t82_resume_refused() {
     let ra = ref_ra("p15t82").await;

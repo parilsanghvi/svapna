@@ -58,8 +58,7 @@ const NEAR_MISSES: &[&str] = &[
     "gnupg/x",
 ];
 
-/// Asserts a file's canary never comes back from any tool, `list` marks it,
-/// and `read_file` refuses it.
+/// Asserts a file's canary never comes back from any tool, `list` marks it, `read_file` refuses it.
 #[track_caller]
 fn assert_secret(t: &T, rel: &str, canary: &str) {
     let run = t.read(rel);
@@ -67,8 +66,7 @@ fn assert_secret(t: &T, rel: &str, canary: &str) {
     assert_no_leak(&run, canary, rel);
 }
 
-/// T-P1.4-53 (matcher table): every R4 file rule, any case, with trailing
-/// dots and spaces stripped (H20, H21).
+/// T-P1.4-53 (matcher table): every R4 file rule, any case, trailing dots and spaces stripped (H20).
 #[test]
 fn t53_matcher_table() {
     for name in SECRET_FILES {
@@ -94,8 +92,7 @@ fn t53_matcher_table() {
     }
 }
 
-/// T-P1.4-53, 56, 63: every file rule through the tools, at the top and
-/// nested, in the on-disk case and another case.
+/// T-P1.4-53, 56, 63: every file rule through the tools, top and nested, in two cases.
 #[test]
 fn t53_t56_t63_secret_files() {
     let t = T::new("t53");
@@ -157,9 +154,7 @@ fn t54_near_misses() {
     assert_eq!(hits.len(), NEAR_MISSES.len(), "{hits:?}");
 }
 
-/// T-P1.4-55: folder rules on every component; `list` shows a secret
-/// folder once without descending (H18); a chat folder under `.ssh` is all
-/// secret.
+/// T-P1.4-55: folder rules on every component; `list` shows a secret folder once (H18).
 #[test]
 fn t55_folder_rules() {
     let t = T::new("t55");
@@ -210,8 +205,7 @@ fn t55_folder_rules() {
     }
 }
 
-/// T-P1.4-57: trailing dots and spaces typed by the model reach the secret
-/// through Windows' normalisation, and are refused.
+/// T-P1.4-57: trailing dots and spaces typed by the model reach the secret and are refused.
 #[test]
 fn t57_trailing_dot_typed() {
     let t = T::new("t57");
@@ -232,8 +226,7 @@ fn t57_trailing_dot_typed() {
     }
 }
 
-/// T-P1.4-58 (H20): files whose on-disk names really end in a dot or a
-/// space are secret by their stripped names.
+/// T-P1.4-58 (H20): on-disk names ending in a dot or space are secret by their stripped names.
 #[test]
 fn t58_trailing_dot_on_disk() {
     let t = T::new("t58");
@@ -302,8 +295,7 @@ fn t59_short_names_of_secrets() {
     }
 }
 
-/// T-P1.4-60: secrets reached through a junction (and, with Developer
-/// Mode, a symbolic link) are refused.
+/// T-P1.4-60: secrets reached through a junction (or, with Developer Mode, a symlink) are refused.
 #[test]
 fn t60_secrets_through_links() {
     let mut t = T::new("t60");
@@ -324,8 +316,7 @@ fn t60_secrets_through_links() {
     }
 }
 
-/// T-P1.4-61 (F3, H18): svapna home inside the folder is refused in every
-/// spelling and shown once in `list`.
+/// T-P1.4-61 (F3, H18): svapna home inside the folder is refused in every spelling, listed once.
 #[test]
 fn t61_home_inside_folder() {
     let mut t = T::new("t61");
@@ -388,8 +379,7 @@ fn t62_folder_in_home() {
     }
 }
 
-/// T-P1.4-64 (H19): folders named like file rules make their contents
-/// secret.
+/// T-P1.4-64 (H19): folders named like file rules make their contents secret.
 #[test]
 fn t64_file_rule_folders() {
     let t = T::new("t64");

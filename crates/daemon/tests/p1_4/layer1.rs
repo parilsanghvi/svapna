@@ -1,5 +1,4 @@
-//! Layer 1 end to end (P1.4 A2, V1 to V4, G5, H1, H2, H32): T-P1.4-18 to
-//! 33 and 154.
+//! Layer 1 end to end (P1.4 A2, V1 to V4, G5, H1, H2, H32): T-P1.4-18 to 33 and 154.
 
 use serde_json::{Value, json};
 
@@ -28,8 +27,7 @@ async fn setup(label: &str) -> (F0, D, Client, String) {
     (f, d, c, chat)
 }
 
-/// T-P1.4-18, 30 and 33: an unknown tool fails layer 1 with the exact
-/// error, is re-asked with a prefixed harness note, and runs nothing.
+/// T-P1.4-18, 30, 33: an unknown tool fails layer 1 with the exact error, is re-asked with a harness note, and runs nothing.
 #[tokio::test]
 async fn t18_t30_t33_unknown_tool() {
     let (_f, d, mut c, chat) = setup("t18").await;
@@ -106,8 +104,7 @@ async fn t18_t30_t33_unknown_tool() {
     assert_eq!(reasks.len(), names.len());
 }
 
-/// T-P1.4-19 and 21 end to end: schema failures and unknown argument names
-/// are re-asked with the validator's error.
+/// T-P1.4-19, 21 end to end: schema failures and unknown argument names are re-asked with the validator's error.
 #[tokio::test]
 async fn t19_t21_schema_failures() {
     let (_f, d, mut c, chat) = setup("t19").await;
@@ -137,9 +134,7 @@ async fn t19_t21_schema_failures() {
     }
 }
 
-/// T-P1.4-22 and 23 (H1): a malformed call with no usable call: the
-/// message ends in an error, no result, a re-ask; the empty message is
-/// left out of the history (G2).
+/// T-P1.4-22, 23 (H1, G2): a malformed call with no usable call ends in an error and a re-ask; the empty message stays out of the history.
 #[tokio::test]
 async fn t22_t23_malformed() {
     let (_f, d, mut c, chat) = setup("t22").await;
@@ -232,8 +227,7 @@ async fn t24_mixed_turn() {
     d.check_all(&chat, &ev);
 }
 
-/// T-P1.4-25 (G5): valid calls then a malformed part: each `notRun` names
-/// the malformation.
+/// T-P1.4-25 (G5): valid calls then a malformed part: each `notRun` names the malformation.
 #[tokio::test]
 async fn t25_valid_then_malformed() {
     let (_f, d, mut c, chat) = setup("t25").await;
@@ -267,9 +261,7 @@ async fn t25_valid_then_malformed() {
     d.check_all(&chat, &ev);
 }
 
-/// T-P1.4-26 (V3, H2, H7): two re-asks, then the stop; the exhausting turn
-/// gets its results and no re-ask; the next send continues the task and
-/// restarts the count.
+/// T-P1.4-26 (V3, H2, H7): two re-asks, then a stop with results and no re-ask; the next send continues the task and resets the count.
 #[tokio::test]
 async fn t26_exhaustion() {
     let (_f, d, mut c, chat) = setup("t26").await;
@@ -350,8 +342,7 @@ async fn t27_reset() {
     );
 }
 
-/// T-P1.4-28 (V3, S12): `agent.layer1_retries` 0 and 10; an invalid value
-/// falls back with a warning.
+/// T-P1.4-28 (V3, S12): `agent.layer1_retries` 0 and 10; an invalid value falls back with a warning.
 #[tokio::test]
 async fn t28_retries_config() {
     let f = F0::new("t28");
@@ -392,8 +383,7 @@ async fn t28_retries_config() {
     }
 }
 
-/// T-P1.4-29 (V4): a tool that runs and fails is an error result, not a
-/// layer 1 failure.
+/// T-P1.4-29 (V4): a tool that runs and fails is an error result, not a layer 1 failure.
 #[tokio::test]
 async fn t29_runtime_error() {
     let (_f, d, mut c, chat) = setup("t29").await;

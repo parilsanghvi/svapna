@@ -1,5 +1,4 @@
-//! Project identity and config warnings on the wire (P1.2 S1, S14, S28,
-//! S33, S37).
+//! Project identity and config warnings on the wire (P1.2 S1, S14, S28, S33, S37).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -24,9 +23,7 @@ pub enum FolderGitState {
     GitRefused,
 }
 
-/// Result of `project.resolve` (S1, S17, S28): exactly one of `projectId`
-/// (the folder's project) or `askId` (a pending ask, see
-/// [`ProjectAskParams`]), plus `state` when git was missing or refused.
+/// Result of `project.resolve` (S1, S17, S28): `projectId` or `askId`, plus `state` if git failed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -53,9 +50,7 @@ pub struct ProjectCandidate {
     pub last_known_path: String,
 }
 
-/// Params of the `project.ask` notification (P3, S1): a pending choice the
-/// daemon holds. The options are "same project as" each candidate, or
-/// `"new"`.
+/// Params of the `project.ask` notification (P3, S1): one candidate's project, or `"new"`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -114,21 +109,18 @@ pub struct ProjectWarningParams {
     pub reason: Option<ProjectWarningReason>,
 }
 
-/// Params of the `daemon.configWarning` notification (C3, S1, S14), sent
-/// after the handshake on every new connection while there are warnings.
+/// Params of `daemon.configWarning` (C3, S14), sent after each handshake while warnings exist.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ConfigWarningParams {
     /// The config keys whose values fell back to a default or were clamped.
     pub keys: Vec<String>,
-    /// True when `config.toml` could not be read at all, so every default
-    /// applies (S12).
+    /// True when `config.toml` could not be read at all, so every default applies (S12).
     pub unreadable: bool,
 }
 
-/// The `data.reason` of a -32602 answer to `project.resolve` or
-/// `project.answer` (S37), or to a chat method (P1.4 M1, M2, M3).
+/// The `data.reason` of a -32602 to `project.resolve`, `project.answer` or a chat method (S37).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -141,8 +133,7 @@ pub enum InvalidParamsReason {
     UnknownAsk,
     /// The choice is neither a candidate's project id nor `"new"`.
     InvalidChoice,
-    /// `chat.create`: the folder has a pending project ask; `data.askId`
-    /// names it (P1.4 M1).
+    /// `chat.create`: the folder has a pending project ask; `data.askId` names it (P1.4 M1).
     ProjectAskPending,
     /// No chat has that id (P1.4 M2, M3).
     UnknownChat,
@@ -152,11 +143,9 @@ pub enum InvalidParamsReason {
     ChatBusy,
     /// `chat.cancel`: the chat is neither running nor queued (P1.5 S1).
     NotRunning,
-    /// `chat.subscribe`: `afterSeq` is above the chat's last seq;
-    /// `data.lastSeq` gives it (P1.5 P3).
+    /// `chat.subscribe`: `afterSeq` is above the chat's last seq, given in `data.lastSeq` (P1.5 P3).
     SeqAhead,
-    /// `chat.resume`: the chat has no task cut off by a restart waiting for
-    /// the user (P1.5 R3).
+    /// `chat.resume`: the chat has no restart-interrupted task waiting for the user (P1.5 R3).
     NotResumable,
     /// `chat.send` after a `replace` shutdown was accepted (P1.5 T2).
     ShuttingDown,

@@ -1,55 +1,4 @@
-<#
-.SYNOPSIS
-    svapna's single CI entry point (P1.0 M9, M9a, M9b, C14, C17, C24). GitHub
-    Actions runs this script and nothing else; run it locally to reproduce CI.
-
-.DESCRIPTION
-    Runs under Windows PowerShell 5.1. Every native tool's exit code is
-    checked, and the script stops at the first failure. In order:
-       1. tool check (C12)
-       2. lint policy: unsafe and group escapes, lint config (M2, C1, C18),
-          and the Windows API dependency rule (P1.1 K28); then the fixture
-          check: no key, project path or project number in any fixture
-          (P1.3 F3)
-       3. pnpm install --frozen-lockfile, then the test agent's static checks
-       4. pnpm audit, failing on high and critical (C22)
-       5. pnpm licenses of production dependencies against deny.toml's allow list (C22)
-       6. Prettier and ESLint on all frontend files (C15)
-       7. tsc --noEmit, Vitest
-       8. vite build, before any cargo step (M9b)
-       9. cargo fmt --check, clippy (pedantic, warnings denied, all targets),
-          clippy again on svapna-provider with its devtools feature (the
-          dev-only tools, P1.3 K5, F2), cargo test
-      10. generated-types freshness against git (M10, C13)
-      11. cargo deny, with the devtools feature on so the dev-only tools'
-          dependencies are checked too (also in advisories mode)
-      12. tauri build --no-bundle (C6), release or debug
-      13. clean tree: git status --porcelain must be empty (M9a)
-
-    Modes (C24):
-      -Mode full (the default): every step above, cargo test on the whole
-          workspace. A run with no parameters is a full run with the release
-          app build, so a local run still checks everything.
-      -Mode changed -Base <commit>: only the steps the files changed between
-          <commit> and the working tree need (C24.2, C24.3). An unclassified
-          file, or a diff that cannot be computed, runs everything (fail
-          closed). The tool check, the npm dependency install, the static
-          checks and the clean-tree check always run.
-      -Mode advisories: only pnpm audit and cargo deny's advisory check, then
-          the clean tree. The daily run uses it when its full run is skipped
-          because main's HEAD already passed one, so new advisories still
-          surface on an idle main.
-      -AppBuild release (the default): the release app build always runs.
-      -AppBuild debug: a debug app build, only when the changed files need it.
-
-    When GITHUB_STEP_SUMMARY is set, a job summary (C24.5) lists what ran,
-    what was skipped and why, and flags changes under .github/. There are no
-    skip switches (N2): the parameters choose a mode, never a single check.
-
-    Run locally with:
-      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci.ps1
-      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci.ps1 -Mode changed -Base origin/main -AppBuild debug
-#>
+# svapna's single CI entry point (P1.0 M9, M9a, M9b, C14, C17, C24); steps, modes and usage are in docs/ci.md.
 [CmdletBinding()]
 param(
     [ValidateSet('full', 'changed', 'advisories')][string]$Mode = 'full',
@@ -62,8 +11,7 @@ $ErrorActionPreference = 'Stop'
 
 $readmeHint = 'See "Building svapna" in README.md for the setup steps.'
 
-# Invoke-NativeUtf8 and Get-GitRecords: UTF-8 tool output and unquoted,
-# NUL-separated git path lists, so non-ASCII file names arrive whole.
+# UTF-8 tool output and NUL-separated git path lists, so non-ASCII file names arrive whole.
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 # Job summary state (C24.5). Each step that ran or was skipped is logged.
@@ -77,8 +25,7 @@ function Add-StepLog([string]$Name, [string]$Status, $Seconds, [string]$Why) {
 
 function ConvertTo-MdCell([string]$Text) { $Text.Replace('|', '\|').Replace("`r", ' ').Replace("`n", ' ') }
 
-# Writes the job summary when GITHUB_STEP_SUMMARY is set. Never stops the
-# script itself: a summary that cannot be written is reported and ignored.
+# A summary that cannot be written is reported and ignored, never stopping the script.
 function Write-Summary {
     $path = $env:GITHUB_STEP_SUMMARY
     if (-not $path) { return }
@@ -142,11 +89,9 @@ function Stop-Ci([string]$Message) {
     exit 1
 }
 
-# Windows PowerShell 5.1 drops a bare -- before it reaches a native tool, so
-# the steps below pass it quoted as '--'.
+# Windows PowerShell 5.1 drops a bare -- before it reaches a native tool, so the steps below pass it quoted as '--'.
 
-# Runs one step. Native tools report failure through $LASTEXITCODE, which is
-# checked after the step; their stderr is never treated as a failure itself.
+# Native tools report failure through $LASTEXITCODE; their stderr is never a failure itself.
 function Invoke-Step([string]$Name, [scriptblock]$Command) {
     Write-Host ''
     Write-Host "==> $Name"
@@ -184,8 +129,7 @@ function Assert-Tool([string]$Tool, [string]$Hint) {
     }
 }
 
-# Runs a native tool with $Stdin as its standard input and returns
-# @{ Code; Bytes = <stdout, unchanged> }. Its stderr is read and dropped.
+# Returns @{ Code; Bytes = <stdout, unchanged> }; stderr is read and dropped.
 function Invoke-NativeBytes([string]$File, [string[]]$ArgumentList, [byte[]]$Stdin, [string]$WorkDir) {
     $exe = (Get-Command $File -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -208,8 +152,7 @@ function Invoke-NativeBytes([string]$File, [string[]]$ArgumentList, [byte[]]$Std
     @{ Code = $p.ExitCode; Bytes = $out.ToArray() }
 }
 
-# C15: is $Path (relative to the repo root) a frontend file Prettier checks?
-# Keep this filter in step with is_frontend_file in .githooks/lib.sh.
+# C15: keep this filter in step with is_frontend_file in .githooks/lib.sh.
 function Test-PrettierPath([string]$Path) {
     ($Path -match '^app/.+\.(ts|tsx|js|css|json|html)$') -and
     ($Path -notmatch '(^|/)node_modules/|^app/dist/|^app/src/generated/|^app/src-tauri/gen/|^app/src-tauri/target/')
@@ -227,14 +170,12 @@ function Get-FrontendFiles {
 
 # ------------------------------------------------------- change selection (C24)
 
-# C24.2: the class of one changed path. Directory names match exactly
-# (case-sensitive), so anything unexpected is unclassified and fails closed.
+# C24.2: directory names match case-sensitively, so anything unexpected is unclassified and fails closed.
 function Get-PathClass([string]$Path) {
     if ($Path -cmatch '^docs/' -or $Path -cmatch '^[^/]+\.md$') { return 'docs' }
     if ($Path -cmatch '^(Cargo\.toml|Cargo\.lock|deny\.toml|rust-toolchain\.toml|\.?rustfmt\.toml|\.?clippy\.toml|\.gitattributes)$' -or
         $Path -cmatch '^(\.cargo|\.github|\.githooks|scripts)/') { return 'workspace-wide' }
-    # C24.8: image files under app/, before the Rust rule, so an icon under
-    # app/src-tauri/ never runs the Rust steps.
+    # C24.8: before the Rust rule, so an icon under app/src-tauri/ never runs the Rust steps.
     if ($Path -cmatch '^app/' -and $Path -match '\.(ico|png|svg|jpg|jpeg|webp|gif)$') { return 'assets' }
     if ($Path -cmatch '^(crates|app/src-tauri)/') { return 'Rust' }
     if ($Path -cmatch '^app/') { return 'frontend' }
@@ -246,9 +187,7 @@ function Test-FixturePath([string]$Path) {
     $Path -match '(^|/)(fixtures?|__fixtures__|testdata|test-data|snapshots?|__snapshots__)/'
 }
 
-# The workspace crates from cargo metadata: @{ Name; Dir (repo-relative,
-# ending in /); Edition; Deps (names of workspace crates it depends on, in
-# any dependency kind) }. Returns $null if cargo metadata fails.
+# @{ Name; Dir; Edition; Deps } per workspace crate, or $null if cargo metadata fails.
 function Get-WorkspaceCrates {
     $r = Invoke-NativeUtf8 'cargo' @('metadata', '--format-version', '1', '--no-deps', '--locked')
     if ($r.Code -ne 0) { return $null }
@@ -279,8 +218,7 @@ function Find-Crate([string]$Path, $Crates) {
     return $best
 }
 
-# $Names plus every workspace crate that depends on one of them, directly or
-# not (C24.2).
+# C24.2: $Names plus every workspace crate that depends on one of them, directly or not.
 function Get-WithDependents([string[]]$Names, $Crates) {
     $set = New-Object System.Collections.Generic.HashSet[string]
     $queue = New-Object System.Collections.Generic.Queue[string]
@@ -294,8 +232,7 @@ function Get-WithDependents([string[]]$Names, $Crates) {
     @($set | Sort-Object)
 }
 
-# C24.3: is the rustfmt output of the old and new versions byte-identical?
-# Any failure (old version unreadable, either version not parseable) is no.
+# C24.3: any failure (old version unreadable, either version not parseable) is no.
 function Test-RustFormatOnly([string]$Path, [string]$Edition, [string]$BaseSha) {
     try {
         $old = Invoke-NativeBytes 'git' @('cat-file', 'blob', "${BaseSha}:$Path") $null $root
@@ -312,9 +249,7 @@ function Test-RustFormatOnly([string]$Path, [string]$Edition, [string]$BaseSha) 
     catch { return $false }
 }
 
-# C24.3: the subset of $Paths whose Prettier output is byte-identical for the
-# old and new versions. Uses app/node_modules' Prettier through its API, with
-# the same config and ignore files as the CLI. Any failure is no.
+# C24.3: uses app/node_modules' Prettier API with the CLI's config and ignore files; any failure is no.
 $prettierCompareJs = @'
 const fs = require('fs');
 const path = require('path');
@@ -370,8 +305,7 @@ function Get-PrettierFormatOnly([string[]]$Paths, [string]$BaseSha) {
         [System.IO.File]::WriteAllText($js, $prettierCompareJs, $utf8)
         $r = Invoke-NativeUtf8 'node' @($js, (Join-Path $root 'app'), $list, $out)
         if ($r.Code -ne 0 -or -not (Test-Path -LiteralPath $out)) { return , $result }
-        # Windows PowerShell 5.1's ConvertFrom-Json returns a JSON array as one
-        # object, so it is read with -InputObject and wrapped, not piped.
+        # Windows PowerShell 5.1's ConvertFrom-Json returns a JSON array as one object, so it is read with -InputObject and wrapped.
         $same = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($out, $utf8))
         foreach ($rel in @($same)) {
             if ($rel -is [string] -and $rel) { [void]$result.Add("app/$rel") }
@@ -384,9 +318,7 @@ function Get-PrettierFormatOnly([string[]]$Paths, [string]$BaseSha) {
     return , $result
 }
 
-# The changed files between $BaseSha and the working tree, untracked files
-# included: @{ Path; Status (A, M, D, T, ...); Class; FormatOnly }.
-# Throws if the diff cannot be computed.
+# Untracked files included; throws if the diff cannot be computed.
 function Get-ChangedFiles([string]$BaseSha) {
     $records = @()
     $diff = @(Get-GitRecords @('diff', '--name-status', '-z', '--no-renames', '--no-ext-diff', $BaseSha, '--'))
@@ -400,7 +332,6 @@ function Get-ChangedFiles([string]$BaseSha) {
     return , $records
 }
 
-# Turns the classified files into the reasons each group of checks must run.
 # A value is the first file that needs the group (for the summary), or $null.
 function Get-Selection($Records, $Crates) {
     $s = @{ All = $null; Docs = $null; Rust = $null; Fmt = $null; Prettier = $null; Frontend = $null
@@ -416,8 +347,7 @@ function Get-Selection($Records, $Crates) {
         if ($r.FormatOnly -eq 'prettier') { & $want 'Prettier' "formatting-only change: $p"; continue }
         switch ($r.Class) {
             'docs' { & $want 'Docs' "docs change: $p" }
-            # C24.8: the static checks only (they always run), plus the
-            # frontend steps for images the frontend build bundles.
+            # C24.8: static checks only, plus the frontend steps for images the frontend bundles.
             'assets' { if ($p -cmatch '^app/(src|public)/') { & $want 'Frontend' "frontend asset change: $p" } }
             'Rust' {
                 & $want 'Rust' "Rust change: $p"
@@ -447,8 +377,7 @@ function Get-Selection($Records, $Crates) {
     return $s
 }
 
-# The plan: for each step key, @{ Run; Why }. $FullWhy set means every step
-# runs (full mode, or changed mode failing closed).
+# $FullWhy set means every step runs (full mode, or changed mode failing closed).
 function Get-Plan($Sel, [string]$FullWhy) {
     $plan = @{}
     $pick = {
@@ -475,8 +404,7 @@ function Get-Plan($Sel, [string]$FullWhy) {
     & $pick 'deny' @($a, (& $g 'CargoDeps')) 'no change to a Cargo.toml, Cargo.lock or deny.toml'
     if ($AppBuild -eq 'release') { $plan['app'] = @{ Run = $true; Why = 'the release build always runs (-AppBuild release)' } }
     else { & $pick 'app' @($a, (& $g 'Rust')) 'no Rust change (debug build, -AppBuild debug)' }
-    # cargo test: the whole workspace (an empty list), or the changed crates
-    # and every workspace crate that depends on them.
+    # An empty list means the whole workspace.
     $plan['testCrates'] = @()
     $plan['testWhy'] = $plan['rust'].Why
     if ($plan['rust'].Run -and -not $FullWhy -and -not $a) {
@@ -494,8 +422,6 @@ function Get-Plan($Sel, [string]$FullWhy) {
     return $plan
 }
 
-# The plan for advisories mode: pnpm audit and cargo deny's advisory check
-# only.
 function Get-AdvisoriesPlan {
     $why = 'advisories mode: only the advisory checks run'
     $plan = @{}
@@ -509,8 +435,7 @@ function Get-AdvisoriesPlan {
     return $plan
 }
 
-# Logs a step as skipped (with its reason) and returns $false, or sets the
-# reason Invoke-Step logs and returns $true.
+# Logs a skipped step and returns $false, or sets the reason Invoke-Step logs and returns $true.
 function Select-Step($Plan, [string]$Key, [string]$Label) {
     $p = $Plan[$Key]
     if ($p.Run) { $script:stepWhy = $p.Why; return $true }
@@ -529,8 +454,7 @@ function Get-AllowedLicenses {
     @([regex]::Matches($m.Groups[1].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
 }
 
-# Evaluates an SPDX expression (AND, OR, WITH, parentheses) against the
-# allow list. Anything it cannot parse is not allowed.
+# Anything it cannot parse is not allowed.
 function Test-SpdxAllowed([string]$Expression, [string[]]$Allowed) {
     $tokens = @([regex]::Matches($Expression, '\(|\)|[^\s()]+') | ForEach-Object { $_.Value })
     $script:spdxPos = 0
@@ -599,9 +523,7 @@ function Test-NpmLicenses {
     Write-Host "npm licences: OK ($count production packages)."
 }
 
-# M10, C13: generate into a temporary folder and compare with the committed
-# app/src/generated in git (HEAD), failing on any difference, including a
-# committed file that is no longer generated.
+# M10, C13: compares a fresh generation with the committed app/src/generated, including files no longer generated.
 function Test-TypesFresh {
     $fresh = Join-Path $root ('target/ts-fresh-' + [guid]::NewGuid().ToString('N'))
     try {
@@ -724,8 +646,7 @@ else {
     }
 }
 
-# 2. Lint policy. Selected before the Prettier formatting-only check below
-# (which needs node_modules), so it counts every Prettier-covered file.
+# 2. Lint policy, selected before the Prettier formatting-only check so it counts every Prettier-covered file.
 if (Select-Step $plan 'lint' 'lint policy check') {
     Invoke-Step 'lint policy check' {
         & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/check-lint-policy.ps1')
@@ -789,10 +710,7 @@ if (Select-Step $plan 'frontend' 'tsc --noEmit') { Invoke-Step 'tsc --noEmit' { 
 if (Select-Step $plan 'frontend' 'vitest run') { Invoke-Step 'vitest run' { & pnpm --dir app exec vitest run } }
 if (Select-Step $plan 'vite' 'vite build') { Invoke-Step 'vite build' { & pnpm --dir app exec vite build } }
 
-# 9. Rust. cargo test covers the whole workspace, or in changed mode the
-# changed crates plus every workspace crate that depends on them. The
-# dev-only tools are bins of svapna-provider behind its devtools feature
-# (P1.3 K5, F2), so a second clippy pass lints them with every Rust change.
+# 9. Rust; the second clippy pass lints the dev-only tools behind svapna-provider's devtools feature (P1.3 K5, F2).
 if (Select-Step $plan 'fmt' 'cargo fmt --check') { Invoke-Step 'cargo fmt --check' { & cargo fmt --all --check } }
 if (Select-Step $plan 'rust' 'cargo clippy') { Invoke-Step 'cargo clippy' { & cargo clippy --workspace --all-targets --locked -- -D warnings } }
 if (Select-Step $plan 'rust' 'cargo clippy (svapna-provider, devtools)') { Invoke-Step 'cargo clippy (svapna-provider, devtools)' { & cargo clippy -p svapna-provider --features devtools --all-targets --locked -- -D warnings } }
@@ -813,16 +731,13 @@ if (Select-Step $plan 'types' 'types freshness') {
     Add-StepLog 'types freshness (compare with git)' 'ran' $null $plan['types'].Why
 }
 
-# 11. Licences and advisories, with the devtools feature on so the dev-only
-# tools' dependencies are checked too. Advisories mode checks only the
-# RustSec advisories.
+# 11. Licences and advisories, devtools on so the dev-only tools' dependencies are checked too.
 if ($Mode -eq 'advisories') {
     if (Select-Step $plan 'deny' 'cargo deny check advisories') { Invoke-Step 'cargo deny check advisories' { & cargo deny --locked --features svapna-provider/devtools check advisories } }
 }
 elseif (Select-Step $plan 'deny' 'cargo deny') { Invoke-Step 'cargo deny' { & cargo deny --locked --features svapna-provider/devtools check } }
 
-# 12. App build without an installer: release (tauri build --no-bundle) or
-# debug (tauri build --debug --no-bundle).
+# 12. App build without an installer.
 if ($AppBuild -eq 'release') {
     if (Select-Step $plan 'app' 'tauri build --no-bundle') {
         Invoke-Step 'tauri build --no-bundle' { & pnpm --dir app exec tauri build --no-bundle '--' --locked }

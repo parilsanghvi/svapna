@@ -1,11 +1,4 @@
-//! `search { pattern, path?, glob?, includeIgnored?, caseSensitive?,
-//! maxMatches? }` (P1.4 R1, R2, R3, R4, H14, H26, H27, H28, H35).
-//!
-//! Files are visited in `list` order. Each file is opened once and checked
-//! on that handle before it is streamed line by line; files over 10 MB,
-//! binary files, online-only placeholders and hard-linked files are skipped
-//! and counted, secrets skipped silently. The search stops as soon as one
-//! match past `maxMatches` shows that more remain.
+//! `search { pattern, path?, ... }` (P1.4 R1 to R4, H26 to H28, H35): stops once more matches remain.
 
 use std::fmt::Write as _;
 use std::ops::ControlFlow;
@@ -112,8 +105,7 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
-    /// Searches one file found inside the folder. Returns `Break` once the
-    /// search is done.
+    /// Searches one file found inside the folder; `Break` once the search is done.
     fn file(&mut self, path: &Path) -> ControlFlow<()> {
         if (self.stop)() {
             return ControlFlow::Break(());

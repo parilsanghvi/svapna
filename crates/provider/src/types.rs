@@ -1,6 +1,4 @@
-//! The normalised format shared by every provider (I2 to I4, I7, I8, E1):
-//! messages and their parts, tool declarations, stream events, usage and
-//! errors.
+//! The normalised format shared by every provider (I2 to I4, I7, I8, E1).
 
 use std::fmt;
 
@@ -28,12 +26,7 @@ pub struct Message {
     pub parts: Vec<Part>,
 }
 
-/// One part of a message (I2). Every part carries an optional opaque
-/// `provider` value that svapna stores and sends back unchanged and never
-/// interprets outside the provider. For Gemini it holds every field of the
-/// part other than its text or function-call content (V11): the
-/// `thoughtSignature`, the `thought` flag, Gemini's own function-call id
-/// (under `functionCall.id`) and any unknown future fields.
+/// One message part (I2); `provider` holds Gemini-only fields, stored and sent back unchanged (V11).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -41,8 +34,7 @@ pub struct Message {
     rename_all_fields = "camelCase"
 )]
 pub enum Part {
-    /// Text. An empty text part with a `provider` value is how a signature
-    /// that arrived on its own, or on a thought, is kept (G5, V10).
+    /// Text; an empty one with a `provider` value keeps a lone or thought signature (G5, V10).
     Text {
         /// The text.
         text: String,
@@ -112,8 +104,7 @@ pub struct CallRequest {
     pub system: String,
     /// The conversation, oldest first.
     pub messages: Vec<Message>,
-    /// The tools the model may call. Left out of the request when empty
-    /// (V27).
+    /// The tools the model may call; left out of the request when empty (V27).
     pub tools: Vec<ToolDeclaration>,
 }
 
@@ -133,21 +124,16 @@ pub enum RetryReason {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Usage {
-    /// `promptTokenCount` + `toolUsePromptTokenCount`; null if no
-    /// `usageMetadata` arrived.
+    /// `promptTokenCount` + `toolUsePromptTokenCount`; null if no `usageMetadata` arrived.
     pub input_tokens: Option<u64>,
-    /// `candidatesTokenCount` + `thoughtsTokenCount`; null if no
-    /// `usageMetadata` arrived.
+    /// `candidatesTokenCount` + `thoughtsTokenCount`; null if no `usageMetadata` arrived.
     pub output_tokens: Option<u64>,
     /// `totalTokenCount`; null if no `usageMetadata` arrived.
     pub total_tokens: Option<u64>,
-    /// `cachedContentTokenCount`: the part of `inputTokens` served from
-    /// the cache (P1.5 C1). 0 when `usageMetadata` arrived without it; null
-    /// if no `usageMetadata` arrived.
+    /// `cachedContentTokenCount` (P1.5 C1): 0 when `usageMetadata` lacks it, null if none arrived.
     #[serde(default)]
     pub cached_input_tokens: Option<u64>,
-    /// HTTP requests actually sent for this call (V9). `countTokens`
-    /// requests are not counted (E3).
+    /// HTTP requests sent for this call (V9), not counting `countTokens` (E3).
     pub attempts: u32,
     /// The response's `modelVersion`, if one arrived.
     pub model_version: Option<String>,
@@ -155,10 +141,7 @@ pub struct Usage {
     pub complete: bool,
 }
 
-/// One event of a call's stream (I4). Order: text, part ends and tool calls
-/// as they arrive, with `retrying` before each back-off; then `usage`
-/// exactly once (unless no HTTP request was sent, V6); then exactly one
-/// `finished` or `error`.
+/// A stream event (I4): text, part ends, tool calls, `retrying`; `usage` once (V6); one `finished` or `error`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -173,8 +156,7 @@ pub enum Event {
         /// The text.
         text: String,
     },
-    /// Closes a text part and carries its `provider` value. A `partEnd`
-    /// with no `textDelta` before it is an empty text part (V10).
+    /// Closes a text part with its `provider` value; with no `textDelta` first it is an empty part (V10).
     PartEnd {
         /// The part being closed.
         part_index: usize,

@@ -1,8 +1,4 @@
-//! Shared harness for the P1.3 provider tests (p1.3-provider-tests.md,
-//! "Conventions"): the fake transport with send times on tokio's paused
-//! clock, a scripted jitter source, an in-memory key store holding a fresh
-//! canary key, fixture loading and variants, and the event grammar check
-//! (EG). Nothing here touches the network or the Windows Credential Manager.
+//! Shared harness for the P1.3 provider tests; nothing here touches the network or the OS key store.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -75,8 +71,7 @@ pub fn sse(values: &[Value]) -> FakeExchange {
     raw(200, &refs)
 }
 
-/// A Gemini stream chunk with these parts, an optional finish reason and
-/// optional usage.
+/// A Gemini stream chunk with these parts, an optional finish reason and optional usage.
 pub fn chunk(parts: &Value, finish: Option<&str>, usage: Option<&Value>) -> Value {
     let mut candidate = json!({ "content": { "parts": parts, "role": "model" }, "index": 0 });
     if let Some(f) = finish {
@@ -89,8 +84,7 @@ pub fn chunk(parts: &Value, finish: Option<&str>, usage: Option<&Value>) -> Valu
     c
 }
 
-/// The `data` values of a fixture's SSE body, parsed independently of the
-/// provider's reader (split on blank lines, strip `data: `).
+/// A fixture's SSE `data` values, parsed independently of the provider's reader.
 pub fn data_values(fixture: &Fixture) -> Vec<Value> {
     fixture
         .body()
@@ -112,8 +106,7 @@ pub fn error_body(name: &str) -> Value {
     serde_json::from_str(&fixture(name).body()).expect("error body json")
 }
 
-/// A response with the fixture's status and its JSON body changed by
-/// `edit`, as one chunk (a variant, V24).
+/// The fixture's response with its JSON body changed by `edit`, as one chunk (V24).
 pub fn variant(name: &str, edit: impl FnOnce(&mut Value)) -> FakeExchange {
     let f = fixture(name);
     let mut body = error_body(name);
@@ -121,16 +114,14 @@ pub fn variant(name: &str, edit: impl FnOnce(&mut Value)) -> FakeExchange {
     raw(f.response.status, &[&body.to_string()])
 }
 
-/// A fixture's SSE body with its data values changed by `edit`, one chunk
-/// per value (a variant, V24).
+/// The fixture's SSE body with its data values changed by `edit`, one chunk per value (V24).
 pub fn sse_variant(name: &str, edit: impl FnOnce(&mut Vec<Value>)) -> FakeExchange {
     let mut values = data_values(&fixture(name));
     edit(&mut values);
     sse(&values)
 }
 
-/// A fresh key-shaped canary, assembled at run time so no key-shaped
-/// literal sits in any source file (F3, Conventions).
+/// A fresh key-shaped canary built at run time, so no key-shaped literal is in source (F3).
 pub fn canary_key() -> String {
     let a = uuid::Uuid::now_v7().simple().to_string();
     let b = uuid::Uuid::now_v7().simple().to_string();
@@ -162,8 +153,7 @@ pub fn key_encodings(key: &str) -> Vec<String> {
     out.push(hex_lower);
     out.push(utf16);
     out.push(json_u);
-    // base64 at the three byte offsets: the middle part of each encoding is
-    // stable whatever precedes it.
+    // base64 at all three byte offsets: each encoding's middle part is stable whatever precedes it.
     for offset in 0..3 {
         let padded = format!("{}{key}", "x".repeat(offset));
         let encoded = base64(padded.as_bytes());
@@ -201,8 +191,7 @@ pub fn entry() -> KeyEntry {
     KeyEntry::gemini("0123456789ab")
 }
 
-/// Jitter that returns a fixed fraction of each window and records the
-/// windows asked for.
+/// Jitter that returns a fixed fraction of each window and records the windows asked for.
 #[derive(Debug, Default)]
 pub struct ScriptJitter {
     fraction: Mutex<f64>,
@@ -235,8 +224,7 @@ impl Jitter for ScriptJitter {
     }
 }
 
-/// A transport that records the paused-clock time of each send, then hands
-/// the request to the fake.
+/// A transport that records the paused-clock time of each send, then hands the request to the fake.
 pub struct Timed {
     fake: FakeTransport,
     start: tokio::time::Instant,
@@ -267,8 +255,7 @@ pub struct H {
 }
 
 impl H {
-    /// A provider with a stored canary key, jitter at half the window, no
-    /// TPM overrides, answering with `script`.
+    /// A provider with a stored canary key, jitter at half the window, no TPM overrides.
     pub fn new(script: Vec<FakeExchange>) -> Self {
         Self::build(script, GeminiOptions::default(), true, 0.5)
     }
@@ -319,8 +306,7 @@ impl H {
         }
     }
 
-    /// Runs one call to the end; returns its events (EG-checked) and the
-    /// usage handle's final value.
+    /// Runs one call to the end; returns its EG-checked events and the final usage.
     pub async fn run(&self, request: CallRequest) -> (Vec<Event>, Usage) {
         let call = self.provider.call(request);
         let events = call.events.collect().await;
@@ -439,8 +425,7 @@ pub fn retries(events: &[Event]) -> Vec<(u32, f64, RetryReason)> {
         .collect()
 }
 
-/// The model message the events describe, parts in `partIndex` order, as
-/// P1.4 will build and store it.
+/// The model message the events describe, parts in `partIndex` order, as P1.4 stores it.
 pub fn model_message(events: &[Event]) -> Message {
     let mut parts: Vec<Part> = Vec::new();
     for e in events {
@@ -598,8 +583,7 @@ pub fn body_json(r: &RecordedRequest) -> Value {
     r.json().expect("request body is JSON")
 }
 
-/// A tracing subscriber for the current thread that keeps every event's
-/// fields as text, for the "no key in any log line" checks.
+/// A thread-local tracing subscriber keeping every field as text, for the no-key-in-logs checks.
 pub struct Capture {
     buf: Arc<Mutex<String>>,
     _guard: tracing::subscriber::DefaultGuard,

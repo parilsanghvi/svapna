@@ -1,25 +1,4 @@
-//! svapna's model providers (P1.3): the provider trait and normalised
-//! format, the Gemini provider, the key store, and the recorded-response
-//! tooling that lets tests and CI replay Gemini without calling it.
-//!
-//! - [`types`]: messages, parts, tool declarations, events, usage, errors
-//!   (I2 to I4, I7, E1).
-//! - [`call`]: the [`Provider`] trait, the event stream and the usage handle
-//!   (I1, I8).
-//! - [`gemini`]: the Gemini provider (G, E), its model table (I6), request
-//!   building, response assembly and error classification.
-//! - [`sse`]: the server-sent events reader (G4).
-//! - [`transport`]: the HTTP transport trait and the reqwest implementation
-//!   (F1, G1, G7).
-//! - [`fake`]: the fake transport that replays fixtures (F1).
-//! - [`fixture`]: the fixture file format (V22).
-//! - [`scrub`]: the recorder's scrubber and refusal check (F2, V23).
-//! - [`keychain`]: the key store trait, the Windows Credential Manager store
-//!   and the in-memory store (K1 to K5, D2).
-//! - [`clock`]: the injectable clock and jitter (V15, V25).
-//!
-//! Nothing but the provider makes a network call (N1), and the key never
-//! reaches a URL, a log, an error, a panic, a file or a fixture (N2).
+//! svapna's model providers (P1.3); only the provider calls the network (N1) and the key never leaks (N2).
 
 pub mod call;
 pub mod clock;

@@ -25,9 +25,7 @@ export default defineConfig([
       reportUnusedInlineConfigs: "error",
     },
     rules: {
-      // P1.0 C1: a disable comment names its rules and says why. Inline
-      // config comments such as `/* eslint some-rule: off */` are banned, so
-      // disable comments are the only escape.
+      // P1.0 C1: inline config comments are banned, so named, explained disable comments are the only escape.
       "@eslint-community/eslint-comments/no-unlimited-disable": "error",
       "@eslint-community/eslint-comments/require-description": "error",
       "@eslint-community/eslint-comments/no-use": [
@@ -41,9 +39,7 @@ export default defineConfig([
           ],
         },
       ],
-      // P1.0 M4, A9, C1: no raw HTML anywhere in the frontend, in JSX or in
-      // createElement props. no-restricted-syntax holds only this ban, and
-      // no comment may disable it.
+      // P1.0 M4, A9, C1: no raw HTML in JSX or createElement props; no-restricted-syntax holds only this ban and no comment may disable it.
       "@eslint-community/eslint-comments/no-restricted-disable": [
         "error",
         "no-restricted-syntax",

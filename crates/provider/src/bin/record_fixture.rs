@@ -1,25 +1,4 @@
-//! `svapna-record-fixture` (P1.3 F2, F5): makes one live Gemini call and
-//! saves it as a fixture (V22). Dev-only: a bin of svapna-provider built only
-//! with the `devtools` feature, never bundled.
-//!
-//! ```text
-//! svapna-record-fixture <request.json> <fixture.json> [--model <name>] [--count-tokens] [--invalid-key]
-//! ```
-//!
-//! - `request.json` is the raw Gemini request body to send.
-//! - `fixture.json` is where the fixture goes; an existing file is never
-//!   overwritten.
-//! - `--model` picks the model (default `gemini-4-hydrogen`); it must pass
-//!   the provider's name check (G1).
-//! - `--count-tokens` calls `countTokens` instead of `streamGenerateContent`.
-//! - `--invalid-key` sends a fixed invalid key instead of the stored one,
-//!   to record the invalid-key 400.
-//!
-//! The key is read from the home-scoped keychain entry, as the daemon reads
-//! it (K1), and goes only in the `x-goog-api-key` header through the
-//! provider's own transport. Before saving, the scrubber replaces every
-//! account identifier with its placeholder (V23), and the recorder refuses
-//! to save a file that still holds the key in any form.
+//! `svapna-record-fixture` (P1.3 F2, F5): records one scrubbed live Gemini call as a fixture; dev-only.
 
 use std::io::Write as _;
 use std::path::PathBuf;

@@ -5,9 +5,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// A secret string (the handshake token, a provider key). Its `Debug` and
-/// `Display` print `[redacted]`, so it never reaches a log, an error message
-/// or a panic message by formatting. On the wire it is a plain string.
+/// A secret (the token, a provider key) whose `Debug` and `Display` print `[redacted]`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Secret(String);

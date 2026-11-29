@@ -1,5 +1,4 @@
-//! Status and finish-reason mapping: P1.3-A7, A10, A13 and E1, E5, E6, V6,
-//! V16, V20, V21, V30 (T-P1.3-46 to 49, 51, 68, 78, 112).
+//! Status and finish-reason mapping (T-P1.3-46 to 49, 51, 68, 78, 112).
 
 use serde_json::{Value, json};
 use svapna_provider::{AuthCause, Event, KeyStore as _, ProviderError};
@@ -61,8 +60,7 @@ async fn t46_t68_statuses() {
     }
 }
 
-/// T-P1.3-47: `invalidRequest` never carries the request or the key (E5,
-/// N2, V30).
+/// T-P1.3-47: `invalidRequest` never carries the request or the key (E5, N2, V30).
 #[tokio::test(start_paused = true)]
 async fn t47_invalid_request_text() {
     let canary_text = "REQUEST-CANARY-5e1d";
@@ -247,8 +245,7 @@ async fn t48_finish_fixtures() {
     }
 }
 
-/// T-P1.3-49 and 78: blocked prompts and blocked answers report usage
-/// (A13, E6, I7).
+/// T-P1.3-49 and 78: blocked prompts and blocked answers report usage (A13, E6, I7).
 #[tokio::test(start_paused = true)]
 async fn t49_t78_blocked_usage() {
     let (events, _) = one(respond("synthetic-prompt-blocked")).await;
@@ -291,8 +288,7 @@ async fn t49_t78_blocked_usage() {
     assert_eq!((u.input_tokens, u.output_tokens), (None, None));
 }
 
-/// T-P1.3-51: a malformed-call finish suppresses the call in its chunk
-/// (V20, N4).
+/// T-P1.3-51: a malformed-call finish suppresses the call in its chunk (V20, N4).
 #[tokio::test(start_paused = true)]
 async fn t51_malformed_finish_suppresses_call() {
     let (events, _) = one(sse(&[
@@ -312,8 +308,7 @@ async fn t51_malformed_finish_suppresses_call() {
     );
 }
 
-/// T-P1.3-112: a 3xx is `invalidRequest` with its status, never followed
-/// (V16).
+/// T-P1.3-112: a 3xx is `invalidRequest` with its status, never followed (V16).
 #[tokio::test(start_paused = true)]
 async fn t112_redirects() {
     for status in [301_u16, 302, 307, 308] {

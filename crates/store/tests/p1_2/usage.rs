@@ -1,5 +1,4 @@
-//! The usage meter (T-P1.2-20 totals part, 22 to 33, 119; A4, A14, U1 to
-//! U4, D3, S7, S10, S11, S40).
+//! The usage meter (T-P1.2-20 totals part, 22 to 33, 119; A4, A14, U1 to U4, D3, S7, S10, S11, S40).
 
 use std::sync::Arc;
 
@@ -22,9 +21,7 @@ fn total_calls(t: &svapna_store::UsageTotals) -> u64 {
         .sum()
 }
 
-/// T-P1.2-22: a call writes a full meter row in the UTC month's file and
-/// updates the local day's totals, with calls and tokens kept apart (U1,
-/// S10, S11, S22, S40).
+/// T-P1.2-22: a call writes a full meter row in the UTC month's file and updates the local day's totals (U1, S10, S11, S22, S40).
 #[test]
 fn t22_record_writes_row_and_totals() {
     let mut home = Home::new("t22");
@@ -102,8 +99,7 @@ fn t23_totals_per_role() {
     assert_eq!((r.calls, r.input_tokens, r.output_tokens), (5, 15, 7));
 }
 
-/// T-P1.2-24: totals and meter rows survive a restart unchanged, and a
-/// consistent totals file is not rewritten on read (A4, U2).
+/// T-P1.2-24: totals and meter rows survive a restart, and consistent totals are not rewritten on read (A4, U2).
 #[test]
 fn t24_survive_restart() {
     let mut home = Home::new("t24");
@@ -134,8 +130,7 @@ fn t24_survive_restart() {
     );
 }
 
-/// T-P1.2-25 and T-P1.2-26: a missing or unreadable totals file is rebuilt
-/// from the meter rows (A4, U3).
+/// T-P1.2-25 and T-P1.2-26: a missing or unreadable totals file is rebuilt from the meter rows (A4, U3).
 #[test]
 fn t25_t26_rebuild_missing_or_unreadable() {
     let damages = [
@@ -169,8 +164,7 @@ fn t25_t26_rebuild_missing_or_unreadable() {
     }
 }
 
-/// T-P1.2-27: totals that disagree with the meter are rebuilt; tampered values
-/// with the right row id are kept as stored (A14, U3).
+/// T-P1.2-27: totals that disagree with the meter are rebuilt; tampered values with the right row id are kept (A14, U3).
 #[test]
 fn t27_disagreeing_totals() {
     let mut home = Home::new("t27");
@@ -206,8 +200,7 @@ fn t27_disagreeing_totals() {
     assert_eq!(t.for_day("2026-11-29", "wake").calls, 42);
 }
 
-/// T-P1.2-28: local calendar day bucketing, across midnight and a DST change;
-/// the UTC timestamps allow re-bucketing to Pacific time (U1, U4, S10).
+/// T-P1.2-28: local day bucketing across midnight and a DST change; UTC timestamps allow re-bucketing (U1, U4, S10).
 #[test]
 fn t28_local_day_bucketing() {
     let home = Home::new("t28");
@@ -245,8 +238,7 @@ fn t28_local_day_bucketing() {
     assert_eq!(pacific.get("2026-03-29"), Some(&1));
 }
 
-/// T-P1.2-29: meter files are per UTC month while totals use the local day;
-/// a rebuild reads every month (S10, U3).
+/// T-P1.2-29: meter files are per UTC month while totals use the local day; a rebuild reads every month (S10, U3).
 #[test]
 fn t29_utc_month_files() {
     let mut home = Home::new("t29");
@@ -332,8 +324,7 @@ fn t31_concurrent_recording() {
     );
 }
 
-/// T-P1.2-32: a corrupt middle meter row fails both the read and the record,
-/// and nothing is written from partial data (R4, S5, U3).
+/// T-P1.2-32: a corrupt middle meter row fails reads and records, and nothing is written from partial data (R4, S5, U3).
 #[test]
 fn t32_corrupt_meter_row() {
     let mut home = Home::new("t32");
@@ -371,8 +362,7 @@ fn t32_corrupt_meter_row() {
     assert_eq!(read(&meter), bad.as_bytes());
 }
 
-/// T-P1.2-33: row ids are unique `UUIDv7`s across restarts, even within one
-/// millisecond (U3, S11).
+/// T-P1.2-33: row ids are unique `UUIDv7`s across restarts, even within one millisecond (U3, S11).
 #[test]
 fn t33_row_ids_unique_across_restarts() {
     let mut home = Home::new("t33");
@@ -392,8 +382,7 @@ fn t33_row_ids_unique_across_restarts() {
     assert_eq!(total_calls(&t), 100);
 }
 
-/// T-P1.2-20 (totals part): a totals file with a higher `v` is "newer
-/// format", never rebuilt or overwritten (S7).
+/// T-P1.2-20 (totals part): a totals file with a higher `v` is "newer format", never rebuilt or overwritten (S7).
 #[test]
 fn t20_totals_newer_format() {
     let mut home = Home::new("t20t");

@@ -1,26 +1,4 @@
-<#
-.SYNOPSIS
-    On-demand P1.3 cases that do not fit in cargo test
-    (p1.3-provider-tests.md, P1.0 C17):
-
-      T-P1.3-74  the F3 patterns, on seeded fixture files
-      T-P1.3-75  scripts/check-fixtures.ps1 (as ci.ps1 runs it) fails on each
-                 seeded bad fixture, naming only file and line (V28), and
-                 passes when clean
-      T-P1.3-76  the pre-commit form (-Staged) checks staged content, not the
-                 working copy (V28), and the hook calls it
-      T-P1.3-90/91  svapna-set-key refusals:
-                 cargo test -p svapna-provider --features devtools --test p1_3_devtools
-
-      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/p1.3-on-demand.ps1 -WorkRoot <folder outside the repo>
-
-.DESCRIPTION
-    Each case runs the repo's check-fixtures.ps1 inside a throwaway git
-    repository under -WorkRoot (git init, the script and common.ps1 copied
-    in), so the real repo is never touched. Every key-shaped string and
-    project number is assembled at run time; none is a literal in this file
-    (F3 scans fixtures only, but the repo is public).
-#>
+# On-demand P1.3 cases T-P1.3-74 to 76 in a throwaway repo under -WorkRoot; key-shaped strings are assembled at run time, never literals.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$WorkRoot

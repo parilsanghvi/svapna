@@ -1,18 +1,4 @@
-//! Repairing a cut-off run from its records (P1.5 R1, R2, W1 to W3, W8).
-//! Idempotent: repairing a repaired chat stores nothing more. Blocking:
-//! callers run it off the async runtime.
-//!
-//! | Last records found | Repair |
-//! | --- | --- |
-//! | A terminal `taskState` | Nothing; the caller fixes `meta.json` from the records |
-//! | A user Stop marker (W1) | The S3 records still missing, then `error userStopped`, `taskState stopped userStopped`; never resumed |
-//! | User message, no `taskState running` | `taskState running` (and the task record if it is missing), then as below |
-//! | Text deltas with no `partEnd` | `partEnd` with the stored text |
-//! | `messageStarted` with no `messageEnded` | `messageEnded interruptedByRestart`, and a repair meter row if no usage was logged (W8) |
-//! | `messageEnded` that P1.4 T2 maps to `waiting`, nothing after (W2) | `taskState waiting` (the run had finished) |
-//! | Tool calls with no stored result | `notRun` "not run: interrupted by a restart"; never re-run |
-//! | An `error` with no `taskState` after | `taskState stopped` with that reason |
-//! | Anything else | `error interruptedByRestart` (W3), then `taskState stopped interruptedByRestart` |
+//! Repairing a cut-off run from its records (P1.5 R1, R2, W1 to W3, W8); idempotent and blocking.
 
 use serde_json::{Map, Value};
 use svapna_protocol::{ChatEvent, StopReason, TaskRunState, ToolResultOutcome};
@@ -27,8 +13,7 @@ use crate::tail::{INTERRUPTED_BY_USER, RunStart, Tail};
 /// The `finishReason` of a message cut off by a restart (R2).
 pub const INTERRUPTED_BY_RESTART: &str = "interruptedByRestart";
 
-/// The `error` message a repair stores before stopping a run as cut off
-/// (W3).
+/// The `error` message a repair stores before stopping a run as cut off (W3).
 pub const RESTART_COPY: &str = "svapna was restarted while answering.";
 
 /// What a repair needs besides the records.
@@ -64,14 +49,9 @@ impl Target<'_> {
     }
 }
 
-/// Stores the repair records of a cut-off run (R2) and applies each to
-/// `tail`. Returns the stored events with their seqs, in order, for the
-/// caller to send. Nothing is stored for a run that is not cut off.
-///
+/// Stores the repair records of a cut-off run (R2), applies each to `tail` and returns them.
 /// # Errors
-///
-/// A store failure; the records stored before it stay (a second repair
-/// finishes the job).
+/// A store failure; the records stored before it stay, and a second repair finishes the job.
 pub fn repair_tail(
     store: &Store,
     chat: &ChatId,
@@ -81,11 +61,8 @@ pub fn repair_tail(
     repair(store, chat, Target::Tail(tail), settings)
 }
 
-/// As [`repair_tail`], applying the records to a whole history (for
-/// `chat.send` onto a cut-off run, R2).
-///
+/// As [`repair_tail`], applying the records to a whole history (for `chat.send` onto a cut-off run).
 /// # Errors
-///
 /// As for [`repair_tail`].
 pub fn repair_history(
     store: &Store,
@@ -96,9 +73,7 @@ pub fn repair_history(
     repair(store, chat, Target::History(history), settings)
 }
 
-/// The chat state the records give (M1, M3): `idle` after `waiting` or with
-/// no run, `stopped` after `stopped`, `interrupted` for a task whose
-/// automatic resume is queued, `running` for a run not finished.
+/// The chat state the records give (M1, M3).
 #[must_use]
 pub fn state_of(tail: &Tail, queue_resume: bool) -> ChatState {
     match tail.terminal {
@@ -174,9 +149,7 @@ impl Repairer<'_> {
     }
 }
 
-/// The task a cut-off run belongs to: the one its records named since it
-/// started, else its `tasks.jsonl` record, else a record the repair adds
-/// now as `chat.send` would have (T1, F4, H7).
+/// The task a cut-off run belongs to, adding a `tasks.jsonl` record if none exists (T1, F4, H7).
 fn task_of_run(
     store: &Store,
     chat: &ChatId,
@@ -223,8 +196,7 @@ fn usage_logged(store: &Store, chat: &ChatId, message_id: &str) -> bool {
     })
 }
 
-/// The finish reasons P1.4 T2 maps to `waiting` when the turn had no tool
-/// call (W2): everything but an error or a Stop.
+/// The finish reasons P1.4 T2 maps to `waiting` when the turn had no tool call (W2).
 fn ends_waiting(reason: &str) -> bool {
     !matches!(
         reason,

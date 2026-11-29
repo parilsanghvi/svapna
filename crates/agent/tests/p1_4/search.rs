@@ -5,8 +5,7 @@ use serde_json::json;
 use crate::fixture::Root;
 use crate::support::{T, context, matches, obj};
 
-/// T-P1.4-102: `path:line: text`, case-insensitive by default, files in
-/// `list` order, CR dropped.
+/// T-P1.4-102: `path:line: text`, case-insensitive by default, `list` order, CR dropped.
 #[test]
 fn t102_format_case_order() {
     let t = T::new("t102");
@@ -72,8 +71,7 @@ fn t103_caps() {
     );
 }
 
-/// T-P1.4-104 (H27): files over 10 MiB and binary files are skipped and
-/// counted; exactly 10 MiB is searched.
+/// T-P1.4-104 (H27): files over 10 MiB and binary files are skipped and counted; exactly 10 MiB is searched.
 #[test]
 fn t104_skips() {
     let t = T::new("t104");

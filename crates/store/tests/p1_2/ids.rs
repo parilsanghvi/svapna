@@ -1,5 +1,4 @@
-//! Ids and provider names that become paths (T-P1.2-88 to 91; A12, D1, D4,
-//! S19).
+//! Ids and provider names that become paths (T-P1.2-88 to 91; A12, D1, D4, S19).
 
 use serde_json::json;
 use svapna_store::{ChatId, IdKind, ProjectId, Provider};
@@ -44,8 +43,7 @@ fn bad_uuids() -> Vec<String> {
     v
 }
 
-/// T-P1.2-88 and T-P1.2-89 (a): bad chat and project ids are refused before
-/// any path is built, and nothing on disk changes (A12, D4).
+/// T-P1.2-88 and T-P1.2-89 (a): bad ids are refused before any path is built, and nothing on disk changes (A12, D4).
 #[test]
 fn t88_t89_bad_ids_rejected() {
     let home = Home::new("t88");
@@ -109,9 +107,7 @@ fn hand_made_chat(home: &Home, id: &str) {
     write(&dir.join("messages.jsonl"), "{\"v\":1,\"seq\":1}\n");
 }
 
-/// T-P1.2-91: lowercase UUIDs of any version load and delete; folders under
-/// `chats\` that are not ids are skipped with a warning and never touched
-/// (S19).
+/// T-P1.2-91: UUIDs of any version load and delete; non-id folders under `chats\` are skipped with a warning (S19).
 #[test]
 fn t91_other_versions_and_foreign_folders() {
     let home = Home::new("t91");

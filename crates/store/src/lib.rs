@@ -1,20 +1,4 @@
-//! svapna's plain-file store (P1.2): chats, task records, the product log,
-//! the usage meter, `config.toml` and project identity, all under svapna
-//! home. No database engine (N4); nothing goes inside the user's repo (N1);
-//! no secret is ever written (N3).
-//!
-//! - [`Store`]: the handle, rooted at an explicit folder, with an injectable
-//!   [`Clock`] (S10).
-//! - Chats ([`Store::create_chat`], [`Store::append_message`],
-//!   [`Store::record_user_message`], [`Store::delete_chat`], ...): append-only
-//!   JSONL with schema versions, torn-line handling and `.torn` files (R1 to
-//!   R8, R3-1, R3-3, S2 to S9, S41).
-//! - Usage ([`Store::record_model_call`], [`Store::usage_totals`]): meter rows
-//!   and totals rebuilt from them (U1 to U4, S40).
-//! - Config ([`load_config`], [`set_config_value`]): C1 to C4, S12, S13, S35.
-//! - Project identity ([`ProjectResolver`], [`locate_git`]): P1 to P4, S15 to
-//!   S18, S24 to S34, S39.
-//! - [`layout`]: where every file lives (D).
+//! svapna's plain-file store (P1.2): no database engine, nothing in the user's repo, no secrets (N1, N3, N4).
 
 mod chat;
 mod clock;

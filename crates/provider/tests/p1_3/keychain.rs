@@ -1,7 +1,4 @@
-//! The one keychain test D2 allows (T-P1.3-124): the real Windows Credential
-//! Manager, on the fixed entry service `svapna`, user `gemini-test` only,
-//! deleted in teardown whether the test passes or fails. Every other test
-//! uses the in-memory store.
+//! The one real Credential Manager test D2 allows (T-P1.3-124), on `svapna`/`gemini-test` only.
 
 use svapna_protocol::Secret;
 use svapna_provider::{KeyEntry, KeyStore as _, WindowsKeyStore};
@@ -15,8 +12,7 @@ fn test_entry() -> KeyEntry {
 /// The credential's target name in the store: `<user>.<service>`.
 const TARGET: &str = "gemini-test.svapna";
 
-/// Deletes the fixed test entry when dropped, so a failing assertion still
-/// cleans up.
+/// Deletes the fixed test entry when dropped, so a failing assertion still cleans up.
 struct Teardown(WindowsKeyStore);
 
 impl Drop for Teardown {
@@ -33,8 +29,7 @@ fn cmdkey_list() -> String {
     String::from_utf8_lossy(&out.stdout).to_string()
 }
 
-/// T-P1.3-124: write, read back, overwrite, local-machine persistence,
-/// delete (K1, D2).
+/// T-P1.3-124: write, read back, overwrite, local-machine persistence, delete (K1, D2).
 #[test]
 fn t124_keychain_fixed_entry() {
     let store = WindowsKeyStore::new().expect("open the Windows store");

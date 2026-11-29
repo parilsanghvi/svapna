@@ -1,13 +1,4 @@
-//! The diagnostics log (L5, K25): JSON lines appended to
-//! `<svapna home>\logs\daemon.log`, written through `tracing`.
-//!
-//! Each event becomes one JSON object on one line, with `timestamp`,
-//! `level`, `target`, `message`, and every field the event declares (a field
-//! declared but not recorded, such as a `None`, is `null`). IPC lines carry
-//! `conn`, `pid`, `dir`, `method` and `id`; the S3 line carries `reason`.
-//! Every line is written to the file as it is logged (nothing is buffered in
-//! the process), and the file is opened for appending, so no daemon
-//! truncates it.
+//! The diagnostics log (L5, K25): unbuffered JSON lines appended to `<svapna home>\logs\daemon.log` through `tracing`.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write as _};
@@ -21,11 +12,8 @@ use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::time::{FormatTime, SystemTime};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
 
-/// Opens the log for appending and installs it as the global `tracing`
-/// subscriber. Events at `INFO` and above are written.
-///
+/// Opens the log for appending and installs it as the global `tracing` subscriber at `INFO`.
 /// # Errors
-///
 /// Fails if the file cannot be opened or a subscriber is already set.
 pub fn init(path: &Path) -> io::Result<()> {
     let file = OpenOptions::new().create(true).append(true).open(path)?;

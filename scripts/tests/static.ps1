@@ -1,18 +1,4 @@
-<#
-.SYNOPSIS
-    The test agent's fast static checks for P1.0 to P1.6 (C14, C17). scripts/ci.ps1
-    calls this once, after `pnpm install`; it can also be run on its own:
-
-      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/static.ps1
-
-.DESCRIPTION
-    Each check carries the test case id from the P1.0 test cases
-    (T-P1.0-NN). The script reads files, runs `cargo metadata`, `rustup`,
-    `git ls-files`, and runs ESLint and tsc on fixtures. tsc fixtures live in
-    the system temp folder; ESLint fixtures must sit under app/src for the
-    type-aware rules, so they go in a uniquely named folder there that is
-    always deleted. It exits 1 if any check fails.
-#>
+# The test agent's fast static checks for P1.0 to P1.6 (C14, C17), run by ci.ps1 after pnpm install; exits 1 if any check fails.
 [CmdletBinding()]
 param()
 
@@ -32,8 +18,7 @@ function Read-Text([string]$Path) {
     [System.IO.File]::ReadAllText((Join-Path $root $Path))
 }
 
-# Runs a native tool with the given arguments (and optional stdin text) and
-# returns @{ Code; Out } with stdout lines only. Never throws on stderr.
+# Returns @{ Code; Out } with stdout lines only; never throws on stderr.
 function Invoke-Native([string]$Exe, [string[]]$ArgList, [string]$InputText = $null, [string]$WorkDir = $root) {
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
@@ -51,8 +36,7 @@ function Invoke-Native([string]$Exe, [string[]]$ArgList, [string]$InputText = $n
     return @{ Code = $code; Out = @($out | ForEach-Object { "$_" }) }
 }
 
-# Runs one test case. The body returns a list of problem strings (empty or
-# nothing means pass). An exception counts as a failure.
+# The body returns problem strings (none means pass); an exception counts as a failure.
 function Test-Case([string]$Id, [string]$Title, [scriptblock]$Body) {
     $problems = @()
     try { $problems = @(& $Body | Where-Object { $null -ne $_ -and "$_" -ne '' }) }
@@ -68,8 +52,7 @@ function Test-Case([string]$Id, [string]$Title, [scriptblock]$Body) {
     }
 }
 
-# Lines of a TOML file grouped by [section] (comments stripped). Good enough
-# for the flat manifests in this repo; not a general TOML parser.
+# Good enough for this repo's flat manifests; not a general TOML parser.
 function Get-TomlSections([string]$Path) {
     $sections = [ordered]@{ '' = (New-Object System.Collections.Generic.List[string]) }
     $current = ''
@@ -224,9 +207,7 @@ Test-Case 'T-P1.0-06' '.gitattributes forces LF; no CRLF in tracked text files (
         if ($line -match '^i/(\S+)\s+w/(\S+)\s+attr/(.*?)\t(.+)$') {
             $i = $Matches[1]; $w = $Matches[2]; $path = $Matches[4]
             if ($i -eq 'crlf' -or $i -eq 'mixed') { "committed with CRLF: $path" }
-            # The working copy is checked in a fresh clone by the hook harness
-            # (T-P1.0-06); an older checkout can keep CRLF files from before
-            # .gitattributes existed, which is local state, not repo content.
+            # The hook harness checks the working copy in a fresh clone (T-P1.0-06); old checkouts can keep pre-.gitattributes CRLF files.
             $null = $w
         }
     }
@@ -282,12 +263,9 @@ Test-Case 'T-P1.0-23' 'tsconfig strict flags are on and tsc enforces them (M5)' 
     finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-# ESLint fixtures. typescript-eslint's project service only sees files on
-# disk that tsconfig includes, so the fixtures are written to a temporary
-# folder under app/src, linted in one ESLint run, and always deleted again.
+# typescript-eslint's project service only sees files tsconfig includes, so fixtures go in a temporary folder under app/src.
 $fixtures = @(
-    # id, file (relative to the fixture folder), code, expectation: the rule id
-    # that must be reported, '' for "no errors at all", '*' for "any error"
+    # Expectation: the rule id that must be reported, '' for no errors at all, '*' for any error.
     @('control', 'ok.ts', "export const ok = 1;`n", ''),
     @('T-P1.0-53a jsx', 'a.tsx', "export const A = () => <div dangerouslySetInnerHTML={{ __html: `"x`" }} />;`n", 'no-restricted-syntax'),
     @('T-P1.0-53b nested', 'a/b/c.tsx', "export const A = () => <div dangerouslySetInnerHTML={{ __html: `"x`" }} />;`n", 'no-restricted-syntax'),
@@ -354,8 +332,7 @@ foreach ($fx in $fixtures) {
     }
 }
 
-# The workflow's steps as text blocks (the lines from one "      - " to the
-# next), for the C24 checks below. Good enough for this repo's flat workflow.
+# Good enough for this repo's flat workflow.
 function Get-WorkflowSteps([string]$Yaml) {
     $steps = @()
     $cur = $null
@@ -401,13 +378,10 @@ Test-Case 'T-P1.0-28' 'workflow: named Windows image, PS 5.1 ci.ps1, SHA pins, n
         }
         if ($y -match 'continue-on-error') { "${wf}: continue-on-error (N2)" }
         if ($y -match '(?m)^\s+shell:\s*pwsh') { "${wf}: uses pwsh, not Windows PowerShell 5.1" }
-        # Every if: may only test the event name and the daily gate's output,
-        # joined with &&; no status functions (always(), failure(), ...) and
-        # nothing a PR could set (labels, titles, commit messages, vars).
+        # Only the event name and the daily gate's output, joined with &&; nothing a PR could set.
         foreach ($m in [regex]::Matches($y, '(?m)^\s+if:\s*(.+?)\s*$')) {
             $cond = $m.Groups[1].Value
-            # C24.8: workflow_dispatch appears only together with schedule, on
-            # the daily path.
+            # C24.8: workflow_dispatch appears only together with schedule, on the daily path.
             $allowedIf = @(
                 "github.event_name == 'pull_request'",
                 "github.event_name == 'schedule'",
@@ -797,9 +771,7 @@ Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C24.6)' 
     $exit0 = [regex]::Matches($preCommit, '(?m)^\s*exit\s+0')
     if ($exit0.Count -gt 1) { 'pre-commit has more than one exit 0' }
     elseif ($exit0.Count -eq 1 -and $preCommit.IndexOf('cargo fmt') -gt $exit0[0].Index) { 'pre-commit exits before cargo fmt' }
-    # C24.6 (replaces "param() is empty"): ci.ps1 takes only -Mode (full,
-    # changed, advisories), -Base and -AppBuild (debug, release), each a
-    # validated string, never a [switch]; the default is full mode.
+    # C24.6: only -Mode, -Base and -AppBuild, each a validated string, never a [switch]; default full.
     $param = [regex]::Match($ciPs1, '(?ms)^param\((.*?)^\)')
     if (-not $param.Success) { 'ci.ps1 has no param() block' }
     else {
@@ -810,19 +782,14 @@ Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C24.6)' 
         if ($pt -notmatch "\[ValidateSet\('full',\s*'changed',\s*'advisories'\)\]\[string\]\`$Mode\s*=\s*'full'") { 'ci.ps1 -Mode is not ValidateSet(full, changed, advisories) with default full' }
         if ($pt -notmatch "\[ValidateSet\('debug',\s*'release'\)\]\[string\]\`$AppBuild\s*=\s*'release'") { 'ci.ps1 -AppBuild is not ValidateSet(debug, release) with default release' }
     }
-    # Only the job summary path may be read from the environment: it changes
-    # where the summary goes, never which checks run.
+    # The summary path changes where the summary goes, never which checks run.
     foreach ($v in [regex]::Matches($ciPs1, '\$env:([A-Za-z_]+)(\s*=)?')) {
         if (-not $v.Groups[2].Success -and $v.Groups[1].Value -ne 'GITHUB_STEP_SUMMARY') { "ci.ps1 reads environment variable $($v.Groups[1].Value)" }
     }
     if ($ciPs1 -match "SilentlyContinue" -and ([regex]::Matches($ciPs1, 'SilentlyContinue').Count -ne @([regex]::Matches($ciPs1, 'Get-Command \$Tool -ErrorAction SilentlyContinue')).Count)) { 'ci.ps1 uses SilentlyContinue outside the tool check' }
 }
 
-# T-P1.0-64 was written for P1.0's own scope (N3: only the Tauri crate had
-# dependencies). From P1.1 on, N3 is checked as: every direct Rust dependency
-# is recorded in docs/versions.md, whose "Used by" column names the crate that
-# uses it, and every crate named there really depends on it. No Tauri
-# plugins. The npm allowlist is unchanged.
+# T-P1.0-64 from P1.1 on: every direct Rust dependency is in docs/versions.md with the crates that use it; no Tauri plugins.
 function Get-VersionsRustRows {
     $rows = @{}
     $inRust = $false
@@ -973,8 +940,7 @@ Test-Case 'T-P1.1-90 (static)' 'no network listener in the daemon, ipc, protocol
 }
 
 Test-Case 'T-P1.1-51 (static)' 'generated TypeScript types exist for every P1.1 wire type (P2)' {
-    # P1.5 T4 removed StopAllTasksParams and StopAllTasksResult (test fix,
-    # P1.5 test agent; T-P1.5-62 checks they are gone).
+    # P1.5 T4 removed StopAllTasksParams and StopAllTasksResult (T-P1.5-62 checks they are gone).
     $need = @('BuildVersion', 'HelloParams', 'HelloResult', 'ShutdownParams', 'ShutdownReason', 'ShutdownResult', 'ChatEventParams', 'ChatEvent', 'UserMessageSpan', 'SpanOrigin', 'ProviderSetKeyParams', 'Secret')
     foreach ($n in $need) {
         if (-not (Test-Path -LiteralPath "app/src/generated/$n.ts")) { "app/src/generated/$n.ts is missing" }
@@ -1004,9 +970,7 @@ Test-Case 'T-P1.5-62 (static)' 'daemon.stopAllTasks is gone from the types, the 
     if ((Test-Path -LiteralPath $sub) -and (Read-Text $sub) -notmatch '\bafterSeq:\s*number') { 'ChatSubscribeParams.afterSeq is not a TypeScript number' }
 }
 
-# --- C24 change selection, unit level --------------------------------------
-# ci.ps1's selection functions are loaded from its AST (nothing in ci.ps1 runs)
-# and called on synthetic changed-file records. Fast, so it runs in CI.
+# --- C24 change selection, unit level: ci.ps1's functions loaded from its AST, so nothing in ci.ps1 runs.
 $selectionNames = @('Get-PathClass', 'Test-FixturePath', 'Test-PrettierPath', 'Find-Crate', 'Get-WithDependents', 'Get-Selection', 'Get-Plan', 'Get-AdvisoriesPlan', 'Get-WorkspaceCrates')
 $selectionLoadError = $null
 try {
@@ -1090,8 +1054,7 @@ Test-Case 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)
         @('odd status', @(New-Rec 'crates/d/src/lib.rs' 'X'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite'),
         @('workspace-wide', @(New-Rec '.github/workflows/ci.yml'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite'),
         @('unclassified', @(New-Rec 'NOTES.txt' 'A'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite'),
-        # C24.8 (T-P1.0-116): an icon under app/src-tauri/ runs the static
-        # checks only; an image the frontend bundles runs the frontend steps.
+        # C24.8 (T-P1.0-116): an app/src-tauri icon runs static checks only; a bundled image runs the frontend steps.
         @('icon under app/src-tauri', @(New-Rec 'app/src-tauri/icons/icon.ico'), ''),
         @('icon under app/src-tauri, upper case', @(New-Rec 'app/src-tauri/icons/ICON.PNG'), ''),
         @('image under app/src', @(New-Rec 'app/src/a.png' 'A'), 'frontend,prettier,vite'),

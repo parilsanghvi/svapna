@@ -1,6 +1,4 @@
-//! `FakeDaemon`: a test-owned pipe server on the computed pipe name of a temp
-//! home (K24). It answers `daemon.hello` and `daemon.shutdown` as configured
-//! and records everything it receives.
+//! `FakeDaemon`: a test-owned pipe server for a temp home (K24) that answers as configured and records what it receives.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -39,8 +37,7 @@ pub enum ReplaceMode {
 pub enum OtherMode {
     /// -32601.
     NotFound,
-    /// Collect this many requests, push the notifications, then answer them
-    /// in reverse order with `{"echo": <params>}` (T-P1.1-87).
+    /// Collect this many requests, push the notifications, then answer in reverse with `{"echo": <params>}` (T-P1.1-87).
     EchoReversed(usize, Vec<Value>),
     /// Close the connection on the first such request (T-P1.1-88).
     Drop,

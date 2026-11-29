@@ -5,9 +5,7 @@ use std::cmp::Ordering;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// One build of a daemon or client (H5, K1): its crate semver and its
-/// `buildId`, the full git commit hash of the source tree at build time, plus
-/// `-dirty` for uncommitted changes, or `unknown` without git (K2, K32).
+/// One build (H5, K1): crate semver and `buildId`, the git hash plus `-dirty`, or `unknown` (K2).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -31,18 +29,14 @@ impl BuildVersion {
 pub enum DaemonAge {
     /// Same semver and same `buildId`.
     Same,
-    /// Lower semver, or the same semver with a different `buildId` (K3: two
-    /// such builds each count the other as older).
+    /// Lower semver, or the same semver with another `buildId` (K3: each counts the other older).
     Older,
     /// Higher semver.
     Newer,
 }
 
-/// Compares a daemon's build with a client's (C3, L3, K3). Semver order is
-/// semver precedence (build metadata ignored).
-///
+/// Compares a daemon's build with a client's by semver precedence (C3, L3, K3).
 /// # Errors
-///
 /// Fails if either semver string is not valid semver.
 pub fn daemon_age(
     daemon: &BuildVersion,

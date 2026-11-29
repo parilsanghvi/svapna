@@ -1,6 +1,4 @@
-//! Project identity (P1 to P4, R3-4, S15 to S18, S24 to S28, S30 to S34,
-//! S39): project files, the remembered answers in `projects\folders.json`,
-//! and the resolver that maps a picked folder to a project or an ask.
+//! Project identity: project files, remembered answers in `projects\folders.json`, and the folder resolver (P1 to P4, R3-4, S15 to S18, S24 to S28, S30 to S34, S39).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -27,8 +25,7 @@ use crate::store::Store;
 pub struct Project {
     /// The id; never changes once created (P4).
     pub project_id: ProjectId,
-    /// The repo's root commits seen so far (S24); empty for a path-keyed
-    /// project.
+    /// Root commits seen so far (S24); empty for a path-keyed project.
     pub root_commits: BTreeSet<String>,
     /// Where svapna last saw it, for display (S18, S31).
     pub last_known_path: String,
@@ -91,23 +88,16 @@ struct FoldersFile {
 
 impl Store {
     /// Loads one project file (S6).
-    ///
     /// # Errors
-    ///
-    /// [`StoreError::Damaged`] when it is missing, not valid JSON, has a
-    /// wrong-typed field, or its id does not match its name;
-    /// [`StoreError::NewerFormat`] for a higher `v`.
+    /// [`StoreError::Damaged`] when it is missing, invalid or misnamed; [`StoreError::NewerFormat`] for a higher `v`.
     pub fn load_project(&self, id: &ProjectId) -> Result<Project, StoreError> {
         let file = project_path(self.root(), id);
         let bytes = fsx::read_file(&file)?.ok_or_else(|| StoreError::damaged(&file, "missing"))?;
         decode_project(&file, id, &bytes)
     }
 
-    /// Every project, in id order. Files that are not `<projectId>.json`
-    /// are skipped (with a diagnostics warning for an invalid id).
-    ///
+    /// Every project, in id order; files that are not `<projectId>.json` are skipped.
     /// # Errors
-    ///
     /// As for [`Store::load_project`], for any project file.
     pub fn list_projects(&self) -> Result<Vec<Project>, StoreError> {
         let dir = projects_dir(self.root());
@@ -166,8 +156,7 @@ impl Store {
         Ok(project)
     }
 
-    /// The remembered answers. A damaged file is ignored with a warning and
-    /// treated as empty (S30).
+    /// A damaged file is ignored with a warning and treated as empty (S30).
     fn load_folders(&self) -> FoldersFile {
         let file = folders_path(self.root());
         let bytes = match fsx::read_file(&file) {
@@ -192,9 +181,7 @@ impl Store {
     }
 }
 
-/// The canonical form of a path for matching (S18; P1.1 K14, K30): fully
-/// resolved through the file system when it exists, case-insensitive. A
-/// path that no longer exists is compared by its text.
+/// Fully resolved and case-insensitive when it exists, else its text (S18; P1.1 K14, K30).
 #[must_use]
 pub fn canonical_path(path: &str) -> String {
     let p = path.replace('/', "\\");
@@ -211,8 +198,7 @@ pub enum GitStatus {
     Ok,
     /// No git binary: the folder is path-keyed.
     Missing,
-    /// git refused the folder (dubious ownership), failed, or timed out:
-    /// the folder is path-keyed.
+    /// git refused the folder, failed, or timed out, so it is path-keyed.
     Refused {
         /// A call hit its 10-second timeout (S33).
         timeout: bool,
@@ -228,8 +214,7 @@ pub struct Candidate {
     pub last_known_path: String,
 }
 
-/// A pending ask (P3, S17): held by the resolver until answered; survives a
-/// dropped connection, not a daemon restart.
+/// Held until answered; survives a dropped connection, not a daemon restart (P3, S17).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     /// The ask's id.
@@ -250,8 +235,7 @@ pub enum Resolution {
         /// How git fared.
         git: GitStatus,
     },
-    /// The user must choose first (P2 disagreement). Picking the same folder
-    /// again gives the same ask (S17).
+    /// The user must choose first; picking the same folder again gives the same ask (P2, S17).
     Ask {
         /// The ask.
         ask: Ask,
@@ -323,8 +307,7 @@ struct Pending {
     by_folder: HashMap<String, String>,
 }
 
-/// Resolves picked folders to projects (P1, P2), holding pending asks (P3,
-/// S17). Built with an explicit git path, or none for "git missing" (S34).
+/// Resolves picked folders to projects, holding pending asks; no git path means git is missing (P1 to P3, S17, S34).
 pub struct ProjectResolver {
     store: Arc<Store>,
     git: Option<Git>,
@@ -350,10 +333,7 @@ fn overlaps(a: &BTreeSet<String>, b: &BTreeSet<String>) -> bool {
 }
 
 impl ProjectResolver {
-    /// A resolver over `store`, running git from the absolute path `git`
-    /// (from [`crate::git::locate_git`] in the daemon; a test binary in
-    /// tests), or treating git as missing when `None`. git runs with the
-    /// store's root as its working folder.
+    /// `None` treats git as missing; git runs with the store's root as its working folder.
     #[must_use]
     pub fn new(store: Arc<Store>, git: Option<PathBuf>) -> Self {
         let work_dir = store.root().to_path_buf();
@@ -390,15 +370,9 @@ impl ProjectResolver {
         pending.by_id.values().map(|p| p.ask.clone()).collect()
     }
 
-    /// Resolves a picked folder (P1, P2, S15 to S18, S24 to S28, S31, S39).
-    /// Nothing is written inside the folder (N1). Runs git, so it blocks for
-    /// up to the git timeout per call.
-    ///
+    /// Resolves a picked folder, writing nothing inside it and blocking up to the git timeout (P1, P2, S15 to S18, S24 to S28, S31, S39, N1).
     /// # Errors
-    ///
-    /// [`ResolveError::FolderNotFound`] or [`ResolveError::NotAFolder`]
-    /// before anything is created (S18); [`ResolveError::Store`] when a
-    /// store file is damaged (S6) or cannot be written.
+    /// [`ResolveError::FolderNotFound`] or [`ResolveError::NotAFolder`] before anything is created (S18); [`ResolveError::Store`] for a damaged or unwritable file.
     pub fn resolve(&self, folder: &str) -> Result<Resolution, ResolveError> {
         let path = Path::new(folder);
         if !path.is_absolute() {
@@ -498,8 +472,7 @@ impl ProjectResolver {
         if commit_matches.is_empty() {
             return match path_matches[..] {
                 [] => Decision::Create,
-                // Non-git, shallow or empty repo, or roots seen for the first
-                // time on a path-keyed project (R3-4, S15).
+                // Non-git, shallow or empty repo, or roots seen first on a path-keyed project (R3-4, S15).
                 [p] if key.roots.is_none() || p.root_commits.is_empty() => {
                     Decision::Use(p.project_id.clone())
                 }
@@ -522,11 +495,7 @@ impl ProjectResolver {
         Decision::Ask(union())
     }
 
-    /// A remembered answer for the folder that still applies (S16, S25,
-    /// S30): its project exists and is a candidate, and the folder's roots
-    /// still overlap both the roots seen when it was given and the
-    /// project's. An answer whose project's roots the folder's no longer
-    /// overlap is dropped from `projectsolders.json` (S25).
+    /// A remembered answer that still applies; one whose roots no longer overlap is dropped (S16, S25, S30).
     fn remembered(
         &self,
         key: &Key,
@@ -554,8 +523,7 @@ impl ProjectResolver {
         still.then_some(id)
     }
 
-    /// Removes the folder's remembered answer (S25). A failed write is
-    /// logged; the answer is ignored either way.
+    /// A failed write is logged; the answer is ignored either way (S25).
     fn drop_answer(&self, mut folders: FoldersFile, canonical: &str) {
         folders.folders.remove(canonical);
         if let Err(e) = self.store.write_folders(&folders) {
@@ -605,9 +573,7 @@ impl ProjectResolver {
         Ok(ask)
     }
 
-    /// Makes the folder resolve to `id` (S24, S32): the folder's roots join
-    /// the project's, and its `lastKnownPath` moves to the folder unless it
-    /// is a linked worktree (S26).
+    /// The folder's roots join the project's; `lastKnownPath` moves unless it is a linked worktree (S24, S26, S32).
     fn adopt(&self, id: &ProjectId, key: &Key) -> Result<(), StoreError> {
         let mut project = self.store.load_project(id)?;
         let mut changed = false;
@@ -626,15 +592,9 @@ impl ProjectResolver {
         Ok(())
     }
 
-    /// Answers a pending ask (P3, S1, S25, S32): `choice` is a candidate's
-    /// project id or `"new"`. The answer is remembered for the folder in
-    /// `projects\folders.json` with the roots seen, so the folder is not
-    /// asked again while they hold.
-    ///
+    /// Answers a pending ask with a candidate's id or `"new"`, remembered with the roots seen (P3, S1, S25, S32).
     /// # Errors
-    ///
-    /// [`AnswerError::UnknownAsk`], [`AnswerError::InvalidChoice`], or
-    /// [`AnswerError::Store`].
+    /// [`AnswerError::UnknownAsk`], [`AnswerError::InvalidChoice`], or [`AnswerError::Store`].
     pub fn answer(&self, ask_id: &str, choice: &str) -> Result<ProjectId, AnswerError> {
         let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         let entry = pending.by_id.get(ask_id).ok_or(AnswerError::UnknownAsk)?;

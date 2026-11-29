@@ -2,9 +2,7 @@
 import type { UserMessageSpan } from "./UserMessageSpan";
 
 /**
- * Params of `chat.send` (M2). The daemon validates `message` itself (P1.2
- * R7, S23), so an invalid message gets `data.reason: "invalidMessage"`
- * rather than a plain -32602.
+ * Params of `chat.send` (M2); an invalid message gets `invalidMessage`, not a plain -32602 (P1.2 S23).
  */
 export type ChatSendParams = { 
 /**

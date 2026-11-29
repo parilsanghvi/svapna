@@ -1,9 +1,4 @@
-//! T-P1.4-135 (diagnostics half), 139 and 140 (P1.4 L6, A13, A14, N5, P1.1
-//! L5): with the daemon's real diagnostics log installed (a process-wide
-//! subscriber, so this test has its own binary), each model call has one
-//! diagnostics line with its ids and model version; no file under svapna
-//! home, no event and no request holds the key; the diagnostics log holds
-//! no chat content.
+//! T-P1.4-135, 139 and 140 (L6, A13, A14, N5, P1.1 L5): with the real log installed (its own binary), one line per call, no key, no chat content.
 
 #![expect(
     clippy::format_push_string,
@@ -51,8 +46,7 @@ async fn t135_t139_t140_diagnostics_and_canary() {
     all.extend(d.run(&mut c, &chat, "and again").await);
     let _ = c.call("chat.get", json!({ "chatId": chat })).await;
     let _ = c.call("chat.list", json!({})).await;
-    // The key: nowhere under home (daemon.log included), in no event or
-    // answer, in no request body.
+    // The key: nowhere under home (daemon.log included), in no event, answer or request body.
     d.check_all(&chat, &[]);
     for n in &c.notes {
         assert!(

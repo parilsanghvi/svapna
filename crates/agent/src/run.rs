@@ -1,15 +1,4 @@
-//! The agent loop (P1.4 L1 to L7, V1 to V4, C5, K2, M5 to M8, G1 to G5,
-//! H1 to H8, H30, H32).
-//!
-//! One loop per chat: check the context, call the provider, store and send
-//! each stream event, check the turn's tool calls (layer 1), run them one
-//! after another, store their results, and repeat until a turn has no tool
-//! call (`waiting`) or something stops the run.
-//!
-//! Every event is stored before it is sent (N3): [`Recorder::put`] appends
-//! the record, applies it to the in-memory history, then publishes it. The
-//! chat's files are read once, before the run; nothing is re-read per turn.
-//! Store and tool work runs on tokio's blocking pool.
+//! The agent loop (P1.4 L1 to L7, H1 to H8); every event is stored before it is sent (N3).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -36,32 +25,26 @@ use crate::history::ChatHistory;
 use crate::records::{MODEL_COPY_FIELD, PROVIDER_FIELD, TEXT_FIELD, record_body};
 use crate::tools::{self, Sandbox, ToolContext};
 
-/// Text deltas of one part are coalesced into one record per window (M8,
-/// H30).
+/// Text deltas of one part are coalesced into one record per window (M8, H30).
 pub const DELTA_WINDOW: Duration = Duration::from_millis(100);
 
 pub use crate::tail::INTERRUPTED_BY_USER;
 
-/// While a run is going, `meta.json` is written at most this often, on the
-/// run's clock (P1.5 M3, W14).
+/// While a run is going, `meta.json` is written at most this often, on the run's clock (P1.5 M3, W14).
 pub const META_WRITE_INTERVAL: Duration = Duration::from_secs(1);
 
-/// A test-only hook the tools call at each file entry and each 64 KB read
-/// (P1.5 W15).
+/// A test-only hook the tools call at each file entry and each 64 KB read (P1.5 W15).
 pub type ToolHook = Arc<dyn Fn() + Send + Sync>;
 
 /// K2: this many identical failing calls in a row stop the run.
 pub const REPEAT_LIMIT: u32 = 3;
 
-/// Where stored events go once they are stored: the daemon sends them to
-/// the chat's subscribers (M4, M5).
+/// Where stored events go: the daemon sends them to the chat's subscribers (M4, M5).
 pub trait EventSink: Send + Sync {
     /// Sends one stored event.
     fn publish(&self, chat_id: &ChatId, seq: u64, event: &ChatEvent);
 
-    /// The run's final `taskState` is stored and the chat is `idle` again;
-    /// called just before that event is published, so a client that reacts
-    /// to it can send at once (the daemon releases the chat here).
+    /// Called just before the final `taskState` is published, so a reacting client can send at once.
     fn finish(&self, chat_id: &ChatId) {
         let _ = chat_id;
     }
@@ -93,9 +76,7 @@ pub trait EventSink: Send + Sync {
         let _ = (chat_id, state, last_seq);
     }
 
-    /// The chat's write lock, held across each append and its publish, so
-    /// events from every writer of the chat (the loop, `chat.cancel`) reach
-    /// subscribers in `seq` order (P1.5 P2, W1).
+    /// Held across each append and its publish, so subscribers get every writer's events in `seq` order.
     fn write_lock(&self, chat_id: &ChatId) -> Option<Arc<Mutex<()>>> {
         let _ = chat_id;
         None
@@ -189,8 +170,7 @@ fn new_message_id() -> String {
     uuid::Uuid::now_v7().to_string()
 }
 
-/// Canonical JSON for comparing arguments (K2): object keys sorted at every
-/// level.
+/// Canonical JSON for comparing arguments (K2): object keys sorted at every level.
 #[must_use]
 pub fn canonical_json(value: &Value) -> String {
     let mut out = String::new();
@@ -230,8 +210,7 @@ fn write_canonical(value: &Value, out: &mut String) {
     }
 }
 
-/// The K2 breaker: identical failing calls in a row, counted only over
-/// calls that ran (G4, H8).
+/// The K2 breaker: identical failing calls in a row, counted only over calls that ran (G4, H8).
 #[derive(Debug, Default)]
 struct RepeatGuard {
     last: Option<(String, String)>,
@@ -239,8 +218,7 @@ struct RepeatGuard {
 }
 
 impl RepeatGuard {
-    /// Records one call that ran; true when it is the third identical
-    /// failure in a row.
+    /// True when this call is the third identical failure in a row.
     fn observe(&mut self, name: &str, args: &str, failed: bool) -> bool {
         if !failed {
             self.last = None;
@@ -301,16 +279,14 @@ struct Recorder {
     finished: bool,
     /// The run's clock, for the meta.json limit (W14).
     clock: Arc<dyn Clock>,
-    /// The run's Stop signal, checked under the write lock before a
-    /// terminal record (B2).
+    /// The run's Stop signal, checked under the write lock before a terminal record (B2).
     cancel: Arc<CancelToken>,
     /// When meta.json was last written, on that clock.
     meta_written: Option<Duration>,
 }
 
 impl Recorder {
-    /// Stores `event` (with its stored-only fields), then publishes it
-    /// (N3).
+    /// Stores `event` (with its stored-only fields), then publishes it (N3).
     async fn put(
         &mut self,
         event: ChatEvent,
@@ -321,12 +297,7 @@ impl Recorder {
             .map(|seq| seq.unwrap_or(0))
     }
 
-    /// As [`Recorder::put`]; for the run's final event, the chat is set
-    /// `idle` and the sink told the run is over between storing and
-    /// publishing (T2). With `guard`, the Stop signal is checked under the
-    /// chat's write lock first: if `chat.cancel` was accepted (its
-    /// `cancelRequested` stored under the same lock), nothing is stored and
-    /// `None` comes back, so the run ends as the user's Stop (P1.5 B2, W1).
+    /// With `guard`, `None` means an accepted Stop won under the write lock and nothing was stored (B2).
     async fn put_inner(
         &mut self,
         event: ChatEvent,
@@ -338,8 +309,7 @@ impl Recorder {
         let store = Arc::clone(&self.store);
         let sink = Arc::clone(&self.sink);
         let chat = self.chat_id.clone();
-        // P1.5 M3, W14: meta.json at the run's start (after `taskState
-        // running`), at its end, and at most once a second between.
+        // P1.5 M3, W14: meta.json at the run's start and end, and at most once a second between.
         let now = self.clock.now();
         let flush = last.is_none()
             && self
@@ -447,8 +417,7 @@ impl Recorder {
         Ok(())
     }
 
-    /// Appends a `log.jsonl` record. A failure is a diagnostics warning,
-    /// not a stop: the log is not the transcript.
+    /// A failure is a diagnostics warning, not a stop: the log is not the transcript.
     async fn log(&self, body: Value) {
         let store = Arc::clone(&self.store);
         let chat = self.chat_id.clone();
@@ -463,9 +432,7 @@ impl Recorder {
         rfc3339_utc(self.store.clock().now())
     }
 
-    /// Stores a `taskState`. A terminal one other than the user's Stop is
-    /// guarded (B2): false when a Stop was accepted first and nothing was
-    /// stored.
+    /// False when an accepted Stop guarded a terminal state and nothing was stored (B2).
     async fn task_state(
         &mut self,
         state: TaskRunState,
@@ -492,8 +459,7 @@ impl Recorder {
         .map(|seq| seq.is_some())
     }
 
-    /// The user's Stop as the run's end (S4): `error userStopped`, then
-    /// `taskState stopped userStopped`, never guarded.
+    /// The user's Stop as the run's end (S4), never guarded.
     async fn user_stopped(&mut self) -> Result<RunOutcome, Fault> {
         let reason = StopReason::UserStopped;
         self.put(
@@ -508,8 +474,7 @@ impl Recorder {
         Ok(RunOutcome::Stopped(reason))
     }
 
-    /// `error` then `taskState stopped` (G3, H6). A stop for another reason
-    /// that meets an accepted Stop ends as the user's Stop instead (B2).
+    /// A stop that meets an accepted Stop ends as the user's Stop instead (G3, H6, B2).
     async fn stop(&mut self, reason: StopReason, message: String) -> Result<RunOutcome, Fault> {
         if reason == StopReason::UserStopped {
             return self.user_stopped().await;
@@ -690,8 +655,7 @@ impl Loop {
                 event = events.next() => Some(event),
                 () = sleep => None,
                 () = self.cancel.cancelled() => break Ending::Cancelled,
-                // B1: the message starts when its request is sent, so a
-                // Stop or a kill before the first byte still finds it.
+                // B1: the message starts when its request is sent, so an early Stop or kill finds it.
                 () = handle.sent(), if message_id.is_none() => {
                     message_id = Some(self.start_message().await?);
                     continue;
@@ -796,8 +760,7 @@ impl Loop {
         drop(events);
         if let Some(id) = message_id.clone() {
             self.flush(&id, &mut pending).await?;
-            // H4: a part cut off by the end of the stream still gets its
-            // `partEnd`, with the text that arrived.
+            // H4: a part cut off by the end of the stream still gets its `partEnd`.
             for (part_index, text) in std::mem::take(&mut open_text) {
                 self.part_end(&id, part_index, text, None).await?;
             }
@@ -810,8 +773,7 @@ impl Loop {
         })
     }
 
-    /// The meter row, the `modelCall` log record and the diagnostics line
-    /// of one call (L5, L6, H3).
+    /// The meter row, the `modelCall` log record and the diagnostics line of one call (L5, L6, H3).
     async fn account(&self, turn: &Turn, started_at: String) {
         let usage = &turn.usage;
         let ended_with = match &turn.ending {
@@ -869,8 +831,7 @@ impl Loop {
         );
     }
 
-    /// Ends the run as the user's Stop (P1.5 S3, S4): `notRun` for each
-    /// unanswered call, then `error userStopped` and `taskState stopped`.
+    /// Ends the run as the user's Stop (P1.5 S3, S4), with `notRun` for each unanswered call.
     async fn user_stop(&mut self, unanswered: &[TurnCall]) -> Result<RunOutcome, Fault> {
         for call in unanswered {
             self.rec
@@ -1103,8 +1064,7 @@ impl Loop {
             }
             // Layer 1 (V1, V2, G5): every call of the turn is checked first.
             let failure = match &turn.ending {
-                // P1.5 S3, S4: what was produced stays; every unanswered call
-                // gets `notRun`.
+                // P1.5 S3, S4: what was produced stays; every unanswered call gets `notRun`.
                 Ending::Cancelled => return self.user_stop(&turn.calls).await,
                 Ending::Error(ProviderError::MalformedToolCall) => {
                     let errors = vec![copy::MALFORMED_TOOL_CALL.to_owned()];
@@ -1221,9 +1181,7 @@ impl Loop {
     }
 }
 
-/// Runs one task's loop to its end (L1). The caller has set the chat's
-/// state to `running` (P1.5 M2); the run's terminal `taskState` sets it to
-/// `idle` or `stopped` (M1).
+/// Runs one task's loop to its end (L1); the caller has already set the chat `running` (P1.5 M2).
 pub async fn run_task(run: TaskRun) -> RunEnd {
     let TaskRun {
         store,
@@ -1285,10 +1243,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         }),
     };
     let outcome = agent.run().await.unwrap_or(RunOutcome::Failed);
-    // A run that never stored its final event (a store failure) is cut
-    // off: the repair before the next `chat.send`, or at the next start,
-    // completes its records (P1.5 R2, H38). meta.json says `stopped` until
-    // then, so nothing shows it as running.
+    // A store failure leaves the run cut off for the next repair (P1.5 R2, H38); `stopped` until then.
     if !agent.rec.finished && set_state(ChatState::Stopped).await {
         let last = store.last_seq(&chat_id).unwrap_or(0);
         agent

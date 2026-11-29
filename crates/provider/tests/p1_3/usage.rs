@@ -1,13 +1,11 @@
-//! Usage and dropping the stream: P1.3-A11 and I1, I4, I7, I8, V6 to V9,
-//! V15 (T-P1.3-70 to 73, 103 to 107).
+//! Usage and dropping the stream (T-P1.3-70 to 73, 103 to 107).
 
 use serde_json::{Value, json};
 use svapna_provider::{BodyStep, Event, FakeExchange, GeminiOptions, Provider as _};
 
 use super::support::{H, MODEL, chunk, event, last, respond, simple, sse, steps, usage_event};
 
-/// T-P1.3-70: dropping mid-response lets go of the transport at once (A11,
-/// I1, V8).
+/// T-P1.3-70: dropping mid-response lets go of the transport at once (A11, I1, V8).
 #[tokio::test(start_paused = true)]
 async fn t70_drop_mid_response() {
     let a = event(&chunk(&json!([{ "text": "a" }]), None, None));
@@ -79,8 +77,7 @@ async fn t71_drop_during_backoff() {
     assert_eq!((u.attempts, u.complete, u.input_tokens), (1, false, None));
 }
 
-/// T-P1.3-72: dropping while waiting for headers, and during countTokens
-/// (I1, A11).
+/// T-P1.3-72: dropping while waiting for headers, and during countTokens (I1, A11).
 #[tokio::test(start_paused = true)]
 async fn t72_drop_waiting() {
     let h = H::new(vec![FakeExchange::Stall]);
@@ -105,8 +102,7 @@ async fn t72_drop_waiting() {
     assert_eq!(call.usage.get().attempts, 0);
 }
 
-/// T-P1.3-73: the usage handle after a normal finish, and before the first
-/// poll (I8).
+/// T-P1.3-73: the usage handle after a normal finish, and before the first poll (I8).
 #[tokio::test(start_paused = true)]
 async fn t73_usage_handle() {
     let h = H::new(vec![respond("synthetic-text-answer")]);

@@ -1,16 +1,4 @@
-<#
-.SYNOPSIS
-    On-demand check for P1.0 N1 and C14: commits whose subject starts with
-    `code:` contain no Rust or TypeScript test content, and code changes are
-    in commits prefixed `code:` or `tests:`.
-
-      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/commits-check.ps1 [-Base main]
-
-.DESCRIPTION
-    Looks at the commits in Base..HEAD. Commits with other prefixes (for
-    example `spec:`) are allowed only if they touch nothing outside docs/.
-    Exits 1 on any problem.
-#>
+# On-demand check for P1.0 N1, C14: `code:` commits hold no test content, code changes are in `code:` or `tests:` commits, other prefixes touch only docs/.
 [CmdletBinding()]
 param([string]$Base = 'main')
 

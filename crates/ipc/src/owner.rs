@@ -27,15 +27,10 @@ impl fmt::Display for OwnerCheckError {
 
 impl std::error::Error for OwnerCheckError {}
 
-/// Checks, before the token is sent, that the process serving a pipe runs as
-/// the current user (C0). Injectable so tests can fake another owner (K18).
-/// Any `Fn(BorrowedHandle<'_>) -> Result<(), OwnerCheckError>` closure is a
-/// check too.
+/// Checks the pipe's server runs as the current user before the token is sent (C0); injectable (K18).
 pub trait PipeOwnerCheck: Send + Sync {
     /// Checks the server of the connected client pipe `pipe`.
-    ///
     /// # Errors
-    ///
     /// Fails if the server is not the current user's, or cannot be checked.
     fn check(&self, pipe: BorrowedHandle<'_>) -> Result<(), OwnerCheckError>;
 }
@@ -49,8 +44,7 @@ where
     }
 }
 
-/// The real check: the server's process id from the pipe, that process's
-/// user SID, compared with the current user's SID.
+/// The real check: the pipe server's process user SID against the current user's SID.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CurrentUserOwnerCheck;
 

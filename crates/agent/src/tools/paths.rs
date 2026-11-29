@@ -1,26 +1,4 @@
-//! Path containment, secrets and svapna home (P1.4 R3, R4, G6, F3, N2).
-//!
-//! A tool path is checked in three steps:
-//! 1. **Lexical, before any file-system call** (R3): UNC paths (two leading
-//!    separators in any mix), device and verbatim paths (`\\?\`, `\\.\`, and
-//!    DOS device names such as `NUL`), drive-relative (`C:x`) and
-//!    root-relative (`\x`) paths, and alternate data streams (`:` after the
-//!    drive part) are refused. The rest is joined to the chat folder's final
-//!    path and normalised as Windows does (`.` and `..` collapsed, trailing
-//!    dots and spaces dropped). Secret and svapna-home names are refused
-//!    here too. A spelling outside the folder may still name a path inside
-//!    it (an 8.3 or junction spelling, H29), so it goes on to the final-path
-//!    check, but it can only ever be refused as outside, never "not found";
-//!    on a network drive it is refused unopened.
-//! 2. **Links** (G6, H39): each component is looked at without following
-//!    it. A name-surrogate reparse point (junction, symbolic link) has its
-//!    target read first, hop by hop along a chain: a remote target (UNC, a
-//!    device or non-drive verbatim form, or a drive whose type is remote) is
-//!    refused without being opened.
-//! 3. **Final path** (R3, R4, H35): the path, with no link left on it, is
-//!    opened once, and the handle's final long path (8.3 names expanded)
-//!    must be inside the folder, compared case-insensitively component by
-//!    component, and be neither a secret (R4) nor inside svapna home (F3).
+//! Path containment, secrets and svapna home (P1.4 R3, R4, G6, F3, N2): lexical, links, final path.
 
 use std::fmt;
 use std::io;
@@ -28,8 +6,7 @@ use std::path::{Component, Path, PathBuf};
 
 use svapna_winsys::fsinfo;
 
-/// Why a path was refused or could not be used. The text is what the model
-/// sees (V4).
+/// Why a path was refused or could not be used; the text is what the model sees (V4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PathError {
     /// A UNC path, or a link to one.
@@ -84,8 +61,7 @@ impl fmt::Display for PathError {
 impl std::error::Error for PathError {}
 
 impl PathError {
-    /// Whether this is a refusal (as opposed to nothing being there, or a
-    /// read failing), for the `display` line.
+    /// Whether this is a refusal (not a missing path or a failed read), for the `display` line.
     #[must_use]
     pub fn is_refusal(&self) -> bool {
         !matches!(self, Self::NotFound | Self::FolderUnavailable | Self::Io(_))
@@ -104,8 +80,7 @@ fn io_error(e: &io::Error) -> PathError {
 pub struct Resolved {
     /// The final long path.
     pub path: PathBuf,
-    /// The path relative to the chat folder, with forward slashes; empty for
-    /// the folder itself.
+    /// The path relative to the chat folder, with forward slashes; empty for the folder itself.
     pub rel: String,
     /// The handle the checks were made on, for the read (H35).
     pub opened: fsinfo::Opened,
@@ -146,14 +121,12 @@ fn has_suffix(name: &str, suffix: &str) -> bool {
             .is_some_and(|tail| tail.eq_ignore_ascii_case(suffix))
 }
 
-/// A name as secret matching sees it: lower-cased, with trailing dots and
-/// spaces stripped (H20).
+/// A name as secret matching sees it: lower-cased, trailing dots and spaces stripped (H20).
 fn match_form(name: &str) -> String {
     name.trim_end_matches([' ', '.']).to_lowercase()
 }
 
-/// Whether a name is a secret by R4's file rules (case-insensitive, H20,
-/// H21).
+/// Whether a name is a secret by R4's file rules (case-insensitive, H20, H21).
 #[must_use]
 pub fn is_secret_file_name(name: &str) -> bool {
     let n = match_form(name);
@@ -172,15 +145,13 @@ pub fn is_secret_folder_name(name: &str) -> bool {
     SECRET_FOLDERS.contains(&n.as_str())
 }
 
-/// Whether a name makes an entry, and everything under it, secret: a
-/// folder rule or a file rule (R4, H19).
+/// Whether a name makes an entry and everything under it secret, by a folder or file rule (R4, H19).
 #[must_use]
 pub fn is_secret_name(name: &str) -> bool {
     is_secret_folder_name(name) || is_secret_file_name(name)
 }
 
-/// Whether a final path is a secret (R4, H19): any component matches a
-/// folder rule or a file rule.
+/// Whether any component of a final path matches a folder or file rule (R4, H19).
 #[must_use]
 pub fn is_secret_path(path: &Path) -> bool {
     let names: Vec<String> = path
@@ -205,8 +176,7 @@ fn build(comps: &[String]) -> PathBuf {
     path
 }
 
-/// Applies one path component as Windows does: `.` and empty skipped, `..`
-/// pops (never past the drive), trailing dots and spaces dropped.
+/// Applies one component as Windows does; `..` never pops past the drive.
 fn push_part(stack: &mut Vec<String>, part: &str) -> Result<(), PathError> {
     match part {
         "" | "." => {}
@@ -221,8 +191,7 @@ fn push_part(stack: &mut Vec<String>, part: &str) -> Result<(), PathError> {
     Ok(())
 }
 
-/// `\\?\C:\x` or `\??\C:\x` to `C:\x` (a local target, H16); anything else
-/// unchanged.
+/// `\\?\C:\x` or `\??\C:\x` to `C:\x` (a local target, H16); anything else unchanged.
 fn strip_drive_verbatim(raw: &str) -> String {
     for prefix in [r"\\?\", r"\??\", "//?/", "/??/"] {
         if let Some(rest) = raw.strip_prefix(prefix) {
@@ -258,8 +227,7 @@ fn is_device_name(component: &str) -> bool {
         && matches!(tail.as_slice(), [c] if c.is_ascii_digit() || matches!(c, '\u{b9}' | '\u{b2}' | '\u{b3}'))
 }
 
-/// Whether a path string is remote, device or verbatim by its first
-/// characters (R3, G6): two leading separators in any mix.
+/// Whether a path is remote, device or verbatim by two leading separators in any mix (R3, G6).
 fn classify_leading(s: &str) -> Option<PathError> {
     let mut chars = s.chars();
     let (a, b) = (chars.next(), chars.next());
@@ -274,11 +242,7 @@ fn classify_leading(s: &str) -> Option<PathError> {
     None
 }
 
-/// Whether a link target is remote or a device path (G6, H16). A verbatim
-/// or NT-form target naming a drive (`\\?\C:\...`, `\??\C:\...`) is local
-/// and checked by its final path; `\\?\UNC\...` is remote; any other
-/// verbatim, NT or `\\.\` form (volume GUIDs, `GLOBALROOT`, devices) is
-/// refused unopened.
+/// Only verbatim or NT forms naming a drive are local; other such forms are refused unopened (G6, H16).
 fn link_target_refusal(target: &Path) -> Option<PathError> {
     let s = target.to_string_lossy();
     let verbatim = [r"\\?\", r"\??\", "//?/", "/??/"]
@@ -339,9 +303,7 @@ fn check_form(input: &str) -> Result<(), PathError> {
 }
 
 impl Sandbox {
-    /// A sandbox for a chat folder and svapna home, resolving both to final
-    /// paths. A folder that cannot be opened makes every tool call fail
-    /// with [`PathError::FolderUnavailable`].
+    /// A folder that cannot be opened makes every tool call fail with [`PathError::FolderUnavailable`].
     #[must_use]
     pub fn new(folder: &Path, home: &Path) -> Self {
         let folder = fsinfo::final_path(folder).ok();
@@ -371,8 +333,7 @@ impl Sandbox {
         !self.home_key.is_empty() && key(path).starts_with(&self.home_key)
     }
 
-    /// The folder-relative form of a path inside the folder, with forward
-    /// slashes.
+    /// The folder-relative form of a path inside the folder, with forward slashes.
     #[must_use]
     pub fn relative(&self, path: &Path) -> String {
         let Some(folder) = &self.folder else {
@@ -386,12 +347,7 @@ impl Sandbox {
             .join("/")
     }
 
-    /// Step 1: the input's form, then the lexical join and normalisation
-    /// (as Windows does: `.` and `..` collapsed, trailing dots and spaces
-    /// dropped). Returns the components (the drive first) and whether the
-    /// spelling is inside the folder. A spelling outside it may still name
-    /// a path inside (an 8.3 or junction spelling, H29): the final path
-    /// decides.
+    /// Step 1: an outside spelling may name an inside path (8.3, junction, H29); the final path decides.
     fn lexical(&self, input: &str) -> Result<(Vec<String>, bool), PathError> {
         check_form(input)?;
         let folder = self.folder.as_ref().ok_or(PathError::FolderUnavailable)?;
@@ -416,12 +372,7 @@ impl Sandbox {
         Ok((stack, inside))
     }
 
-    /// Step 2 (G6, H39): follows every link on the path hop by hop. Each
-    /// name-surrogate reparse point's target is read with `read_link` and
-    /// checked before it is followed: a remote target (UNC, a device form,
-    /// or a drive whose type is remote) is refused without being opened.
-    /// The first `known` components are known to hold no link. Returns the
-    /// path spelled with no link left on it.
+    /// Step 2 (G6, H39): each link target is checked before it is followed; remote ones are never opened.
     fn follow_links(mut comps: Vec<String>, known: usize) -> Result<PathBuf, PathError> {
         let mut i = known.max(1);
         let mut hops = 0;
@@ -469,21 +420,14 @@ impl Sandbox {
         Ok(build(&comps))
     }
 
-    /// Checks a tool path (R3, R4, G6, F3, H29, H39) and opens it: for
-    /// reading data when `read`, else for attributes only. Returns the
-    /// handle with its final path (H35).
-    ///
+    /// Checks a tool path (R3, R4, G6, F3, H29, H39) and opens it, for data when `read` (H35).
     /// # Errors
-    ///
-    /// The [`PathError`] that refused it, or [`PathError::NotFound`] when
-    /// nothing exists there.
+    /// The [`PathError`] that refused it, or [`PathError::NotFound`] when nothing exists there.
     pub fn resolve(&self, input: &str, read: bool) -> Result<Resolved, PathError> {
         let (stack, inside) = self.lexical(input)?;
-        // Secrets and svapna home by name too, before any file-system call
-        // (fail closed; the final path is checked again below).
+        // Secrets and svapna home by name too, before any file-system call (fail closed).
         self.readable(&build(&stack))?;
-        // A spelling outside the folder that turns out not to exist, or that
-        // fails on the way, is refused as outside, never "not found".
+        // An outside spelling that does not exist or fails is refused as outside, never "not found".
         let outside_error = |e: PathError| {
             if inside || e.is_refusal() {
                 e
@@ -500,8 +444,7 @@ impl Sandbox {
             1
         };
         let walked = Self::follow_links(stack, known).map_err(outside_error)?;
-        // Step 3: open once; the final long path comes from the handle the
-        // caller then reads (H35), and decides (R3, H29).
+        // Step 3: one open; the handle's final long path decides (R3, H29, H35).
         let opened = fsinfo::open(&walked, read).map_err(|e| outside_error(io_error(&e)))?;
         self.check_opened(&opened)?;
         let rel = self.relative(&opened.final_path);
@@ -512,11 +455,8 @@ impl Sandbox {
         })
     }
 
-    /// The checks on an opened handle's final path: inside the folder, not
-    /// in svapna home, not a secret (R3, R4, F3, H35).
-    ///
+    /// The checks on an opened handle's final path (R3, R4, F3, H35).
     /// # Errors
-    ///
     /// The [`PathError`] that refused it.
     pub fn check_opened(&self, opened: &fsinfo::Opened) -> Result<(), PathError> {
         let path = &opened.final_path;
@@ -526,12 +466,8 @@ impl Sandbox {
         self.readable(path)
     }
 
-    /// Whether a final path inside the folder may be read: neither a secret
-    /// nor inside svapna home. Used for entries found by a walk, which
-    /// never crosses a link (G7).
-    ///
+    /// Whether a final path inside the folder may be read; for walk entries, which cross no link (G7).
     /// # Errors
-    ///
     /// [`PathError::SvapnaHome`] or [`PathError::Secret`].
     pub fn readable(&self, path: &Path) -> Result<(), PathError> {
         if self.in_home(path) {

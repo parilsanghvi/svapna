@@ -1,5 +1,4 @@
-//! Request size, model names and capabilities: P1.3-A5, A17 and E3, G1,
-//! I6, V12 to V14, V27, D3, D4 (T-P1.3-27 to 36, 96, 97, 102).
+//! Request size, model names and capabilities (T-P1.3-27 to 36, 96, 97, 102).
 
 use serde_json::json;
 use svapna_provider::gemini::model::DEFAULT_WAKE_MODEL;
@@ -29,16 +28,14 @@ fn sized(bytes: usize) -> svapna_provider::CallRequest {
     request(vec![user(&"x".repeat(bytes))])
 }
 
-/// The body length the provider sends for `req`, measured on a run with no
-/// TPM (no pre-send check).
+/// The body length the provider sends for `req`, measured with no TPM (no pre-send check).
 async fn body_len(req: svapna_provider::CallRequest) -> usize {
     let h = H::new(vec![respond("synthetic-text-answer")]);
     let _ = h.run(req).await;
     h.requests()[0].body.len()
 }
 
-/// T-P1.3-27: counted input over the TPM: only countTokens is sent (A5,
-/// E3, D4, V6).
+/// T-P1.3-27: counted input over the TPM: only countTokens is sent (A5, E3, D4, V6).
 #[tokio::test(start_paused = true)]
 async fn t27_counted_over_tpm() {
     let capture = Capture::install();
@@ -111,8 +108,7 @@ async fn t29_count_strictly_above() {
     }
 }
 
-/// T-P1.3-30: countTokens fails: the estimate decides; 401/403/404 end the
-/// call (A5, V12).
+/// T-P1.3-30: countTokens fails: the estimate decides; 401/403/404 end the call (A5, V12).
 #[tokio::test(start_paused = true)]
 async fn t30_count_fails() {
     type Failure = (&'static str, fn() -> FakeExchange);
@@ -221,8 +217,7 @@ async fn t32_to_35_input_token_429() {
     let (events, _) = h.run(sized(6000)).await;
     let estimate = u64::try_from(h.stream_requests()[0].body.len().div_ceil(3)).expect("est");
     assert_eq!(last(&events), &too_large(estimate, 1000));
-    // 35: a limit not below the input is a per-minute rate limit; so is an
-    // input-token violation with no quota value.
+    // 35: a limit not below the input, or an input-token violation without a quota value, is a rate limit.
     let high = super::support::variant("synthetic-429-input-tokens", |b| {
         b["error"]["details"][1]["violations"][0]["quotaValue"] = json!("1000000");
     });
@@ -278,8 +273,7 @@ async fn t36_tpm_overrides() {
     }
 }
 
-/// T-P1.3-96: unsafe model names are rejected before any request (A17, G1,
-/// V14).
+/// T-P1.3-96: unsafe model names are rejected before any request (A17, G1, V14).
 #[tokio::test(start_paused = true)]
 async fn t96_unsafe_model_names() {
     let names = [
@@ -369,8 +363,7 @@ async fn t102_capabilities() {
     assert_eq!(h.provider.capabilities("gemini-9-unlisted"), unknown);
     let hydrogen = h.provider.capabilities(MODEL);
     assert!(hydrogen.tools);
-    // Tools on a model whose entry has tool support are sent; a no-tools
-    // model cannot be tested: no table entry has `tools: false` yet.
+    // Tools go out on a tool-capable model; no-tools is untestable: no entry has `tools: false` yet.
     let h = H::new(vec![respond("synthetic-text-answer")]);
     let mut req = simple();
     req.tools = vec![ToolDeclaration {
@@ -382,8 +375,7 @@ async fn t102_capabilities() {
     assert_eq!(h.requests().len(), 1);
 }
 
-/// T-P1.3-30 (finding 3, fixed): a `countTokens` 401 made on an input-token
-/// 429 ends the call with `authFailed { keyRejected }` (V12).
+/// T-P1.3-30 (finding 3): a `countTokens` 401 on an input-token 429 ends with `keyRejected` (V12).
 #[tokio::test(start_paused = true)]
 async fn bug_post_hoc_count_auth_error() {
     let h = H::new(vec![
@@ -400,9 +392,7 @@ async fn bug_post_hoc_count_auth_error() {
     );
 }
 
-/// T-P1.3-32 and 42 (finding 4, fixed): an input-token limit inside the
-/// stream is checked against a `countTokens` result made on it, as for the
-/// HTTP 429 (E3, G4).
+/// T-P1.3-32 and 42 (finding 4): an in-stream input-token limit is checked via `countTokens` (E3, G4).
 #[tokio::test(start_paused = true)]
 async fn bug_in_stream_input_tokens_count() {
     let error = super::support::error_body("synthetic-429-input-tokens")["error"].clone();

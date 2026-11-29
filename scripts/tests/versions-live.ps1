@@ -1,18 +1,4 @@
-<#
-.SYNOPSIS
-    On-demand live versions check for P1.0 A7, M12, M12a (T-P1.0-45, C17):
-    for every row in docs/versions.md, looks up the registry and checks the
-    pin was the newest stable release published on or before its "Checked"
-    date, or that the row gives a reason (M12a). Needs network access.
-
-      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/versions-live.ps1
-
-.DESCRIPTION
-    Sources: crates.io, registry.npmjs.org, nodejs.org/dist/index.json,
-    static.rust-lang.org, and the GitHub REST API (unauthenticated) for CI
-    actions, whose tag must also resolve to the pinned commit. The runner
-    image and the Rust edition are reported, not checked.
-#>
+# On-demand live versions check for P1.0 A7, M12, M12a (T-P1.0-45, C17): each docs/versions.md pin was the newest stable on its Checked date, or says why.
 [CmdletBinding()]
 param()
 
@@ -62,8 +48,7 @@ function Get-NewestNpm([string]$Name, [datetime]$Until) {
     foreach ($p in $doc.time.PSObject.Properties) {
         if (-not (Test-Stable $p.Name)) { continue }
         if ((ConvertTo-Utc $p.Value) -ge $Until) { continue }
-        # A version above dist-tags.latest is on a pre-release channel (for
-        # example pnpm's next-12), so it never counts as the latest stable.
+        # Above dist-tags.latest is a pre-release channel (e.g. pnpm's next-12), never the latest stable.
         if ((ConvertTo-Ver $p.Name) -gt $cap) { continue }
         if ($null -eq $best -or (ConvertTo-Ver $p.Name) -gt (ConvertTo-Ver $best)) { $best = $p.Name }
     }

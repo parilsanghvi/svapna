@@ -1,20 +1,4 @@
-//! Append-only JSONL files (R1 to R4, R3-1, S2 to S5, S29, S36).
-//!
-//! Reading: blank lines (only spaces or tabs) are skipped and a CRLF ending
-//! is accepted. Every record is a JSON object with an integer `v`. The last
-//! non-blank line is "torn" when it is not a valid JSON object; it is
-//! skipped, with a diagnostics warning naming the file. Any other bad line
-//! fails the whole file with its 1-based line number. A higher `v` than
-//! known fails as "newer format".
-//!
-//! Appending: before the first append to a file in this process (and again
-//! whenever the file changed behind the store's back), the whole file is
-//! checked as above, so an append to a corrupt or newer-format file fails
-//! with the same error. A torn last line is cut: its bytes go to
-//! `<file>.torn` after a header line with the UTC time, then the file is
-//! truncated to the last good newline. A valid last record missing only
-//! its `\n` gets it first. Each append writes one complete line ending in
-//! `\n` and hands it to the operating system before returning.
+//! Append-only JSONL: a torn last line is skipped on read and cut to `<file>.torn` before an append; other bad lines fail (R1 to R4, S2 to S5, S29, S36).
 
 use std::collections::HashMap;
 use std::fs::OpenOptions;
@@ -29,8 +13,7 @@ use crate::clock::rfc3339_utc;
 use crate::error::StoreError;
 use crate::fsx::{self, Op, retry};
 
-/// The schema version every record and whole file written by this build
-/// carries (R1).
+/// The schema version this build writes (R1).
 pub const SCHEMA_VERSION: u64 = 1;
 
 /// One record and its 1-based line number.
@@ -132,10 +115,7 @@ pub(crate) fn parse(file: &Path, bytes: &[u8]) -> Result<Parsed, StoreError> {
     Ok(Parsed { lines, tail })
 }
 
-/// Loads `file`. A missing file is empty. A torn last line is skipped with
-/// a diagnostics warning naming the file (R3). A load that fails on a bad
-/// record makes the store forget the file's checked length, so the next
-/// append checks it in full and fails the same way (S5).
+/// A missing file is empty; a failed load forgets the checked length so the next append fails the same way (R3, S5).
 pub(crate) fn load(checked: &Checked, file: &Path) -> Result<Parsed, StoreError> {
     let Some(bytes) = fsx::read_file(file)? else {
         return Ok(Parsed {
@@ -160,8 +140,7 @@ pub fn torn_path(file: &Path) -> PathBuf {
     file.with_file_name(name)
 }
 
-/// Remembers, per file, the length the store last left it at, so the full
-/// check runs only before the first append and after outside changes.
+/// Per file, the length the store last left it at, so the full check runs only first and after outside changes.
 #[derive(Debug, Default)]
 pub(crate) struct Checked(Mutex<HashMap<PathBuf, u64>>);
 
@@ -188,8 +167,7 @@ impl Checked {
     }
 }
 
-/// Appends `record` (serialised as one line) to `file`, creating it and its
-/// folder if missing, after the checks described in the module docs.
+/// Appends one line, creating the file and folder if missing, after the full check when needed.
 pub(crate) fn append(
     checked: &Checked,
     file: &Path,
@@ -241,9 +219,7 @@ pub(crate) fn append(
     Ok(())
 }
 
-/// Appends cut bytes to `<file>.torn` after a header line with the UTC time
-/// (S4). Written before the main file is truncated, so a crash in between
-/// at worst duplicates bytes there.
+/// Written before the main file is truncated, so a crash in between at worst duplicates bytes (S4).
 fn keep_torn_bytes(file: &Path, cut: &[u8], now: SystemTime) -> Result<(), StoreError> {
     let torn = torn_path(file);
     let mut out = format!("torn at {}\n", rfc3339_utc(now)).into_bytes();

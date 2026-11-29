@@ -1,5 +1,4 @@
-//! Meter rows, task records and logs (P1.4 A5, A13, L4 to L6, T1, R5, H3,
-//! H32): T-P1.4-65 to 70, 134 to 138.
+//! Meter rows, task records and logs (P1.4 A5, A13, L4 to L6, T1, R5, H3, H32): T-P1.4-65 to 70, 134 to 138.
 
 use serde_json::{Value, json};
 
@@ -9,8 +8,7 @@ fn is_rfc3339_utc(s: &str) -> bool {
     s.len() >= 20 && s.ends_with('Z') && s.as_bytes()[10] == b'T'
 }
 
-/// T-P1.4-65, 69 and 134: one row per call, with its fields; the task
-/// record carries the prompt version and model.
+/// T-P1.4-65, 69, 134: one row per call with its fields; the task record carries the prompt version and model.
 #[tokio::test]
 async fn t65_t69_t134_rows_and_task() {
     let f = F0::new("t65");
@@ -68,8 +66,7 @@ async fn t65_t69_t134_rows_and_task() {
     }
 }
 
-/// T-P1.4-66 and 68: attempts on retries; a cut stream's tokens are the
-/// last seen, or null.
+/// T-P1.4-66, 68: attempts on retries; a cut stream's tokens are the last seen, or null.
 #[tokio::test]
 async fn t66_t68_attempts_and_cuts() {
     let f = F0::new("t66");
@@ -122,8 +119,7 @@ async fn t66_t68_attempts_and_cuts() {
     }
 }
 
-/// T-P1.4-67 and 135 (H3): a zero-attempt call writes no row but logs a
-/// `modelCall` with `attempts: 0`.
+/// T-P1.4-67, 135 (H3): a zero-attempt call writes no row but logs a `modelCall` with `attempts: 0`.
 #[tokio::test]
 async fn t67_zero_attempts() {
     let f = F0::new("t67");
@@ -159,8 +155,7 @@ async fn t70_continued_owner() {
     assert!(rows.iter().all(|r| r["owner"] == ev[1].1["taskId"]));
 }
 
-/// T-P1.4-135 (L6): one `modelCall` log record per call, with ids, model
-/// version, attempts, usage and how it ended.
+/// T-P1.4-135 (L6): one `modelCall` log record per call, with ids, model version, attempts, usage and how it ended.
 #[tokio::test]
 async fn t135_model_call_records() {
     let f = F0::new("t135");
@@ -208,8 +203,7 @@ async fn t135_model_call_records() {
     }
 }
 
-/// T-P1.4-136 (L4, P1.3 V29): `models.wake` from config, and an invalid
-/// name falling back with a warning.
+/// T-P1.4-136 (L4, P1.3 V29): `models.wake` from config, and an invalid name falling back with a warning.
 #[tokio::test]
 async fn t136_wake_model() {
     let f = F0::new("t136");
@@ -227,8 +221,7 @@ async fn t136_wake_model() {
     assert_eq!(d.meter()[0]["model"], "gemini-test-model");
 }
 
-/// T-P1.4-136 (L4, P1.3 V29): an invalid `models.wake` falls back to the
-/// default with a config warning naming the key.
+/// T-P1.4-136 (L4, P1.3 V29): an invalid `models.wake` falls back to the default with a warning naming the key.
 #[tokio::test]
 async fn t136_invalid_wake_model() {
     let f = F0::new("t136b");
@@ -252,8 +245,7 @@ async fn t136_invalid_wake_model() {
     assert_eq!(d.tasks(&chat)[0]["model"], "gemini-4-hydrogen");
 }
 
-/// T-P1.4-137 (L4): invalid TPM overrides fall back with a warning, and no
-/// `countTokens` is made.
+/// T-P1.4-137 (L4): invalid TPM overrides fall back with a warning, and no `countTokens` is made.
 #[tokio::test]
 async fn t137_tpm_config() {
     let f = F0::new("t137");
@@ -283,8 +275,7 @@ async fn t137_tpm_config() {
     }
 }
 
-/// T-P1.4-138 (R5, H32): each tool call has a `toolCall` log record with
-/// the uncapped result and timing; messages hold the model's copy.
+/// T-P1.4-138 (R5, H32): each tool call logs a `toolCall` with the uncapped result and timing; messages hold the model's copy.
 #[tokio::test]
 async fn t138_tool_log() {
     let f = F0::new("t138");

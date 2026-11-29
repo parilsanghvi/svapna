@@ -1,25 +1,4 @@
-//! The test-only constructor (P1.3 F1, V18; behind the `test-support`
-//! feature, never in a shipped build): a daemon running inside the test
-//! process, serving its pipe for a test svapna home, with an injected key
-//! store, transport, clock and jitter. A test connects to it through the
-//! normal pipe protocol (for example to call `provider.setKey`) and makes
-//! model calls through [`TestDaemon::provider`], which reads the key the
-//! daemon stored.
-//!
-//! It must be started inside a tokio runtime. It does not install the
-//! diagnostics log; a test that wants one calls [`crate::log::init`].
-//!
-//! Chats run their agent loops on the injected clock (P1.4 H30). The
-//! provider takes the TPM overrides of the test home's `config.toml`, with
-//! the injected options on top (P1.4 L4). The read tools honour no global
-//! git excludes file unless one is given to
-//! [`TestDaemon::start_with_excludes`] (P1.4 H22).
-//!
-//! P1.5: queued resumes can be held behind [`TestParts::resume_gate`] (W6);
-//! the tools call [`TestParts::tool_hook`] at each file entry and 64 KB
-//! read (W15); [`TestDaemon::outbox_high_water`] gives each connection's
-//! queue high-water mark (W12); and [`TestDaemon::stop`] is Quit
-//! (`userQuit`, W18).
+//! The test-only daemon (P1.3 F1, V18): runs in the test process with an injected key store, transport, clock and jitter; needs a tokio runtime.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -50,8 +29,7 @@ pub struct TestParts {
     pub jitter: Arc<dyn Jitter>,
     /// Plain provider configuration.
     pub options: GeminiOptions,
-    /// Holds queued resumes until opened (P1.5 W6); `None` starts them at
-    /// once.
+    /// Holds queued resumes until opened (P1.5 W6); `None` starts them at once.
     pub resume_gate: Option<ResumeGate>,
     /// Called by the tools at each file entry and 64 KB read (P1.5 W15).
     pub tool_hook: Option<svapna_agent::run::ToolHook>,
@@ -74,23 +52,15 @@ impl std::fmt::Debug for TestDaemon {
 }
 
 impl TestDaemon {
-    /// Starts a daemon for `home` with the injected parts: prepares the
-    /// home, creates the pipe as first instance and writes the token, as the
-    /// real daemon does, then serves in a spawned task.
-    ///
+    /// Starts a daemon for `home` with the injected parts, as the real daemon does, serving in a spawned task.
     /// # Errors
-    ///
-    /// Fails if the home cannot be prepared or the pipe cannot be created
-    /// (for example because another daemon serves the same home).
+    /// Fails if the home cannot be prepared or the pipe cannot be created (another daemon serves the home).
     pub fn start(home: &Path, parts: TestParts) -> io::Result<Self> {
         Self::start_with_excludes(home, parts, None)
     }
 
-    /// As [`TestDaemon::start`], with a global git excludes file for the
-    /// read tools (P1.4 H22).
-    ///
+    /// As [`TestDaemon::start`], with a global git excludes file for the read tools (P1.4 H22).
     /// # Errors
-    ///
     /// As for [`TestDaemon::start`].
     pub fn start_with_excludes(
         home: &Path,
@@ -161,8 +131,7 @@ impl TestDaemon {
         self.shared.chats.running_tasks()
     }
 
-    /// Each open connection's outbound queue high-water mark: connection
-    /// id, most events and most bytes ever queued at once (P1.5 W12).
+    /// Each open connection's id with the most events and bytes ever queued at once (P1.5 W12).
     #[must_use]
     pub fn outbox_high_water(&self) -> Vec<(u64, usize, usize)> {
         let outboxes = self
@@ -188,12 +157,8 @@ impl TestDaemon {
         self.shared.drop_all.send_modify(|n| *n += 1);
     }
 
-    /// Stops the daemon as `daemon.shutdown` with `userQuit` would (P1.5 T3,
-    /// W18): every running answer and queued resume is stopped and its
-    /// records stored, then the daemon stops; waits for it.
-    ///
+    /// Stops the daemon as `daemon.shutdown` with `userQuit` would (P1.5 T3, W18) and waits for it.
     /// # Errors
-    ///
     /// Fails if the daemon's task panicked.
     pub async fn stop(self) -> io::Result<ExitCode> {
         chats::stop_all_for_quit(&self.shared).await;

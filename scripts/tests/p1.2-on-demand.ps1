@@ -1,19 +1,4 @@
-<#
-.SYNOPSIS
-    On-demand P1.2 cases that do not fit in scripts/ci.ps1
-    (docs/specs/p1.2-storage-tests.md, P1.0 C17):
-
-      T-P1.2-01 (b)        the real svapna home is unchanged by the P1.2 test suites
-      T-P1.2-10, 41, 94,   the kill sweeps at 200 iterations (CI runs 20)
-      101
-
-      powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/p1.2-on-demand.ps1 [-Iterations 200] [-Only T-P1.2-01,T-P1.2-sweeps]
-
-.DESCRIPTION
-    The tests themselves use temp svapna homes only; T-P1.2-01 (b) reads the
-    real home's top level (names and last-write times) before and after, and
-    never writes to it.
-#>
+# On-demand P1.2 cases outside ci.ps1: T-P1.2-01 (b) real home unchanged (read only), and the kill sweeps at 200 iterations.
 [CmdletBinding()]
 param(
     [int]$Iterations = 200,

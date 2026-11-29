@@ -1,6 +1,4 @@
-//! `connect_or_start` cases run through the `ClientExe` stand-in: P1.1-A5, A9,
-//! A15, A17, A18 and C1 to C3, K2, K4, K5, K7, K20 to K22, N5
-//! (T-P1.1-19, 20, 22 to 26, 32 to 38, 58, 59, 64 to 66, 89, 91, 93, 94).
+//! `connect_or_start` cases via the `ClientExe` stand-in (T-P1.1-19, 20, 22 to 26, 32 to 38, 58, 59, 64 to 66, 89, 91, 93, 94).
 
 use std::process::Stdio;
 use std::time::Duration;
@@ -14,9 +12,7 @@ use super::support::{
     process_path, read_token, s3_reasons, stand_in_exe, started_pids, this_version, wait_for,
 };
 
-/// "At once" for a client run as its own process: the 2 s of the harness
-/// conventions plus process start-up under a fully parallel test run. Still
-/// far below the 10 s retry window it must be told apart from.
+/// "At once" for a client process: 2 s plus start-up under a parallel run, still far below the 10 s retry window.
 const AT_ONCE_PROCESS: Duration = Duration::from_millis(3_500);
 
 /// The daemons a layout's client started that are still alive.
@@ -53,8 +49,7 @@ async fn t19_start_on_demand() {
     assert!(r.get("result").is_some(), "{r}");
 }
 
-/// T-P1.1-20 (a, b): the started daemon holds no client handles and survives
-/// the client being killed (C1, K21).
+/// T-P1.1-20 (a, b): the started daemon holds no client handles and survives the client being killed (C1, K21).
 #[tokio::test]
 async fn t20_detached() {
     let layout = ClientLayout::new(true);

@@ -1,13 +1,4 @@
-//! `svapna-set-key` (P1.3 K5, D1): stores the Gemini key before the app
-//! exists. Dev-only: a bin of svapna-provider built only with the `devtools`
-//! feature, never bundled.
-//!
-//! It refuses any command-line argument, prompts once on the console and
-//! reads the key from the console with no echo (never from the environment
-//! or redirected stdin). It honours `SVAPNA_HOME` only to choose which
-//! home-scoped entry it writes, as the daemon does (K1); checks the key as
-//! `provider.setKey` does (V17); writes it through the same keyring code as
-//! the daemon, reads it back, and prints only `stored` or the failure.
+//! `svapna-set-key` (P1.3 K5, D1): stores the Gemini key, read with no echo from the console; dev-only.
 
 use std::process::ExitCode;
 

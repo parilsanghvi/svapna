@@ -1,29 +1,11 @@
-//! The recorded-response fixture format (F1, V22).
-//!
-//! A fixture is one JSON file: the request's method and path (no headers,
-//! no body), the response status, an allow-list of response headers (never
-//! authentication ones), and the body as an ordered list of chunks, split
-//! as they arrived, each stored as UTF-8 text. Nothing is base64-encoded, so
-//! the F3 check can read every byte.
-//!
-//! ```json
-//! {
-//!   "request": { "method": "POST", "path": "/v1beta/models/m:streamGenerateContent?alt=sse" },
-//!   "response": {
-//!     "status": 200,
-//!     "headers": [["content-type", "text/event-stream"]],
-//!     "chunks": ["data: {...}\r\n\r\n", "data: {...}\r\n\r\n"]
-//!   }
-//! }
-//! ```
+//! The recorded-response fixture format (F1, V22): chunks stored as UTF-8 text so F3 can read every byte.
 
 use std::io;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-/// Response headers a fixture may keep (V22). Everything else is dropped
-/// when recording.
+/// Response headers a fixture may keep (V22); the recorder drops the rest.
 pub const ALLOWED_HEADERS: [&str; 2] = ["content-type", "retry-after"];
 
 /// One recorded exchange.
@@ -59,29 +41,22 @@ pub struct FixtureResponse {
 
 impl Fixture {
     /// Parses a fixture from its JSON text.
-    ///
     /// # Errors
-    ///
     /// Fails if the text is not a fixture.
     pub fn from_json(text: &str) -> serde_json::Result<Self> {
         serde_json::from_str(text)
     }
 
     /// Reads a fixture file.
-    ///
     /// # Errors
-    ///
     /// Fails if the file cannot be read or is not a fixture.
     pub fn load(path: &Path) -> io::Result<Self> {
         let text = std::fs::read_to_string(path)?;
         Self::from_json(&text).map_err(io::Error::other)
     }
 
-    /// The fixture as pretty JSON with a final newline, as the recorder
-    /// writes it.
-    ///
+    /// The fixture as pretty JSON with a final newline, as the recorder writes it.
     /// # Errors
-    ///
     /// Fails only if serialisation fails.
     pub fn to_json(&self) -> serde_json::Result<String> {
         let mut text = serde_json::to_string_pretty(self)?;
@@ -106,13 +81,8 @@ pub fn allowed_headers(headers: &[(String, String)]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Turns raw network chunks into UTF-8 text chunks (V22). A multi-byte
-/// character split across two network chunks is moved whole into the later
-/// chunk, so every stored chunk is valid UTF-8; chunk boundaries move by at
-/// most three bytes. Empty chunks are dropped.
-///
+/// Raw chunks to UTF-8 text chunks (V22): a split character moves whole into the later chunk.
 /// # Errors
-///
 /// Fails if the bytes are not valid UTF-8 as a whole.
 pub fn utf8_chunks(raw: &[Vec<u8>]) -> Result<Vec<String>, std::str::Utf8Error> {
     let mut out = Vec::new();
