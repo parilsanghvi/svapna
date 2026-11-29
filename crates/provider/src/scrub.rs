@@ -5,7 +5,7 @@
 //!
 //! | What | Placeholder |
 //! | --- | --- |
-//! | the key, literal, JSON-escaped or URL-encoded | `REDACTED_API_KEY` |
+//! | the key, literal or with any mix of percent-encoded and JSON-escaped bytes | `REDACTED_API_KEY` |
 //! | `projects/<number>` | `projects/000000000000` |
 //! | a `project_number` or `projectNumber` value | `0` |
 //! | an email address | `redacted@example.invalid` |
@@ -13,8 +13,6 @@
 //!
 //! Quota metric and quota id names are kept (Fable, 29 Nov). The recorder
 //! refuses to save a file that still holds the key ([`contains_key`]).
-
-use std::fmt::Write as _;
 
 /// The key's placeholder.
 pub const KEY_PLACEHOLDER: &str = "REDACTED_API_KEY";
@@ -27,63 +25,108 @@ pub const PROJECT_NUMBER_PLACEHOLDER: &str = "0";
 /// The placeholder for email addresses.
 pub const EMAIL_PLACEHOLDER: &str = "redacted@example.invalid";
 
-/// Every form of the key the scrubber looks for: the literal key, its JSON
-/// string escaping (with and without `\/`, and fully `\u`-escaped), and its
-/// URL encoding (only reserved bytes encoded, and every byte encoded, each
-/// in upper and lower case hex). Longest first; empty for an empty key.
-#[must_use]
-pub fn key_forms(key: &str) -> Vec<String> {
-    if key.is_empty() {
-        return Vec::new();
-    }
-    let mut forms = vec![key.to_owned()];
-    if let Ok(json) = serde_json::to_string(key) {
-        let inner = json[1..json.len() - 1].to_owned();
-        forms.push(inner.replace('/', "\\/"));
-        forms.push(inner);
-    }
-    for upper in [false, true] {
-        let mut all_u = String::new();
-        for unit in key.encode_utf16() {
-            if upper {
-                let _ = write!(all_u, "\\u{unit:04X}");
-            } else {
-                let _ = write!(all_u, "\\u{unit:04x}");
+/// Whether the key, with each of its bytes in any form the matcher accepts,
+/// starts at byte `start` of `text`; the end of the longest such match. A
+/// key byte may appear literally, percent-encoded (`%2D`, either case), as a
+/// JSON `\u` escape (`\u002d`, either case), or as its short JSON escape
+/// (`\/`, `\"`, `\\`), in any mix (V23).
+fn match_key_at(text: &[u8], start: usize, key: &[u8]) -> Option<usize> {
+    let mut positions = vec![start];
+    for &b in key {
+        let mut next = Vec::new();
+        for &i in &positions {
+            for end in byte_forms_at(text, i, b) {
+                if !next.contains(&end) {
+                    next.push(end);
+                }
             }
         }
-        forms.push(all_u);
-        forms.push(percent_encode(key, upper, false));
-        forms.push(percent_encode(key, upper, true));
+        if next.is_empty() {
+            return None;
+        }
+        positions = next;
     }
-    forms.sort_by_key(|f| std::cmp::Reverse(f.len()));
-    forms.dedup();
-    forms
+    positions.into_iter().max()
 }
 
-fn percent_encode(text: &str, upper: bool, every_byte: bool) -> String {
-    let mut out = String::new();
-    for byte in text.bytes() {
-        let unreserved = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~');
-        if unreserved && !every_byte {
-            out.push(char::from(byte));
-        } else if upper {
-            let _ = write!(out, "%{byte:02X}");
-        } else {
-            let _ = write!(out, "%{byte:02x}");
+/// The ends of every form of byte `b` that starts at `text[i]`.
+fn byte_forms_at(text: &[u8], i: usize, b: u8) -> Vec<usize> {
+    let mut ends = Vec::new();
+    let Some(&c) = text.get(i) else { return ends };
+    if c == b {
+        ends.push(i + 1);
+    }
+    if c == b'%' && hex_value(text.get(i + 1..i + 3)) == Some(u32::from(b)) {
+        ends.push(i + 3);
+    }
+    if c == b'\\' {
+        if text.get(i + 1) == Some(&b'u') && hex_value(text.get(i + 2..i + 6)) == Some(u32::from(b))
+        {
+            ends.push(i + 6);
+        }
+        if matches!(b, b'/' | b'"' | b'\\') && text.get(i + 1) == Some(&b) {
+            ends.push(i + 2);
         }
     }
+    ends
+}
+
+/// The value of a run of hex digits, if every byte is one.
+fn hex_value(digits: Option<&[u8]>) -> Option<u32> {
+    let digits = digits?;
+    let mut value = 0u32;
+    for d in digits {
+        value = value * 16 + char::from(*d).to_digit(16)?;
+    }
+    Some(value)
+}
+
+/// Every place the key appears in `text`, in any mix of the forms
+/// [`match_key_at`] accepts, as non-overlapping byte ranges, leftmost first.
+/// Empty for an empty key.
+#[must_use]
+pub fn key_ranges(text: &str, key: &str) -> Vec<(usize, usize)> {
+    let (bytes, key) = (text.as_bytes(), key.as_bytes());
+    let mut ranges = Vec::new();
+    if key.is_empty() {
+        return ranges;
+    }
+    let mut pos = 0;
+    while pos < bytes.len() {
+        if text.is_char_boundary(pos)
+            && let Some(end) = match_key_at(bytes, pos, key)
+            && text.is_char_boundary(end)
+        {
+            ranges.push((pos, end));
+            pos = end;
+        } else {
+            pos += 1;
+        }
+    }
+    ranges
+}
+
+/// Replaces every appearance of the key ([`key_ranges`]) with
+/// `replacement`.
+#[must_use]
+pub fn replace_key(text: &str, key: &str, replacement: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for (start, end) in key_ranges(text, key) {
+        out.push_str(&text[last..start]);
+        out.push_str(replacement);
+        last = end;
+    }
+    out.push_str(&text[last..]);
     out
 }
 
-/// The refusal check (F2): whether `text` still holds the key in any form
-/// of [`key_forms`].
+/// The refusal check (F2): whether `text` still holds the key, literally or
+/// with any of its bytes encoded ([`key_ranges`]).
 #[must_use]
 pub fn contains_key(text: &str, key: &str) -> bool {
-    key_forms(key)
-        .iter()
-        .any(|form| text.contains(form.as_str()))
+    !key_ranges(text, key).is_empty()
 }
-
 /// Scrubs one text (V23). See the module docs for what is replaced.
 #[must_use]
 pub fn scrub(text: &str, key: &str) -> String {
@@ -97,8 +140,11 @@ pub fn scrub(text: &str, key: &str) -> String {
 #[must_use]
 pub fn scrub_chunks(chunks: &[String], key: &str) -> Vec<String> {
     let mut doc = Doc::new(chunks);
-    let forms = key_forms(key);
-    doc.apply(&key_spans(&doc.text, &forms));
+    let keys: Vec<Span> = key_ranges(&doc.text, key)
+        .into_iter()
+        .map(|(start, end)| (start, end, KEY_PLACEHOLDER))
+        .collect();
+    doc.apply(&keys);
     doc.apply(&field_spans(&doc.text, &["consumer"], PROJECT_PLACEHOLDER));
     doc.apply(&field_spans(
         &doc.text,
@@ -179,27 +225,6 @@ impl Doc {
         }
         out
     }
-}
-
-/// Every occurrence of any key form, leftmost first, longest form first at
-/// the same position.
-fn key_spans(text: &str, forms: &[String]) -> Vec<Span> {
-    let mut spans = Vec::new();
-    let mut pos = 0;
-    while pos < text.len() {
-        let found = forms
-            .iter()
-            .filter_map(|form| {
-                text[pos..]
-                    .find(form.as_str())
-                    .map(|i| (pos + i, form.len()))
-            })
-            .min_by_key(|(at, len)| (*at, std::cmp::Reverse(*len)));
-        let Some((at, len)) = found else { break };
-        spans.push((at, at + len, KEY_PLACEHOLDER));
-        pos = at + len;
-    }
-    spans
 }
 
 const fn is_word(b: u8) -> bool {

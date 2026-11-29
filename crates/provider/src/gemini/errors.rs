@@ -142,14 +142,11 @@ fn unexpected_status(status: u16) -> ProviderError {
     }
 }
 
-/// Replaces the key, in any of its encoded forms, with `[redacted]` (V30).
+/// Replaces the key, literally or with any of its bytes encoded, with
+/// `[redacted]` (V30).
 #[must_use]
 pub fn redact(text: &str, key: &str) -> String {
-    let mut out = text.to_owned();
-    for form in scrub::key_forms(key) {
-        out = out.replace(form.as_str(), "[redacted]");
-    }
-    out
+    scrub::replace_key(text, key, "[redacted]")
 }
 
 fn details(error: Option<&Value>) -> impl Iterator<Item = &Value> {
