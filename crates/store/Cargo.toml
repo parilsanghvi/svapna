@@ -4,5 +4,16 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[dependencies]
+getrandom = "0.4.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+svapna-ipc = { path = "../ipc" }
+svapna-protocol = { path = "../protocol" }
+svapna-winsys = { path = "../winsys" }
+time = { version = "0.3.55", features = ["formatting", "local-offset", "parsing"] }
+toml_edit = "0.25.21"
+tracing = "0.1.44"
+
 [lints]
 workspace = true
