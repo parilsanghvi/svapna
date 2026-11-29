@@ -41,7 +41,7 @@ All three ran on Paril's PC (Windows 11 Home), throwaway, and everything they ad
 - **The local classifier trial no longer waits for the sandbox** (see [the Auto mode deep dive](auto-mode.md)).
 - If the sandbox continues, toolchains in admin-owned folders get a one-time, reviewed admin step that grants read to all app containers, as Git's installer already does. Parked with the rest.
 
-## Settled by the reviewer, open to Paril's veto
+## Settled by the reviewer; Paril moved these to v2 on 29 Nov (#41)
 
 - **Chat clones are made without hardlinks** (`git clone --no-hardlinks`). A local clone otherwise shares object files with the user's checkout, which is shared state whether or not a sandbox exists. It costs disk and clone time.
 - **Starting defaults if the work resumes:** one container per chat; one shared capability for toolchain reads, granted once in the background; the `.git` lock by withholding, including `.git` itself; MSVC variables set in the container's environment. The open point is new files directly inside `.git`.

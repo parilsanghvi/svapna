@@ -64,7 +64,7 @@ From Paril's idea that work should mostly go through scripts the model calls but
 - **Hidden exits:** the app never loads remote images or links in model output by itself. Provider calls carry only svapna's own tools, never provider-side web fetch or code execution.
 - **Review:** diffs ignore `.gitattributes`. Changes to attributes, manifests, lockfiles, CI, hooks and agent-instruction files are shown separately, and review lists what Auto allowed and blocked.
 
-## Settled by the reviewer, open to Paril's veto
+## Settled by the reviewer; Paril moved these to v2 on 29 Nov (#40)
 
 These only add a stop, remove access, or are engineering detail inside the decided design: hand-written ask rules always ask; no allow cache, batching or learning in v1; unparsed commands and agent-written code ask in Auto; MCP calls with no user rule ask; sticky denials; the short published safe list; the fresh shell and process-tree kill; what the check is shown; Jev stays out of v1.
 
