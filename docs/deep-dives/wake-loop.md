@@ -32,7 +32,7 @@ Read file, edit file (exact string replace), write file, list and glob, search (
   - Reads inside the chat's worktree are allowed. Reads anywhere else ask.
   - **Secret files** (`.env`, `~/.ssh`, key files, credential stores) are **denied by default, even inside the worktree**. Only the user can unblock one, in settings.
   - **Writes to svapna's data folder, permission settings and gate settings always ask the user, even in Auto**, so the agent can never loosen its own rules.
-- **Modes:** svapna has an Auto mode like Claude Code's. The UI work proposes four modes: Ask, Accept edits, Plan and Auto. In Auto, actions that would ask are decided by a built-in high-risk list plus an independent safety check. Deny rules always hold, and the gate and review floor don't change. The safety check's backend is decided in [the Auto mode deep dive](auto-mode.md).
+- **Modes:** svapna has an Auto mode like Claude Code's. The UI work proposes four modes: Ask, Accept edits, Plan and Auto. In Auto, actions that would ask are decided by a built-in high-risk list plus an independent safety check. Deny rules always hold, and the gate and review floor don't change. The safety check's backend gets its own design.
 
 ## Shell
 
