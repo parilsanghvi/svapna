@@ -50,6 +50,8 @@
 
 ## Worktrees and tasks (Phase 2)
 
+> Changed on 2026-11-29: Paril chose a separate clone per chat instead of `git worktree add`, with no remote pointing back at the user's checkout ([Auto mode deep dive](auto-mode.md)). The build adapts the workspace and the way work is brought back.
+
 - **Worktree:** `git worktree add` on branch `svapna/<short chat id>` under `~/svwt/`. Uncommitted and new non-ignored files are copied in, then a "svapna baseline" commit. No ignored files are copied in this slice. With no apply yet, the user brings work back by cherry-picking task commits.
 - **Non-git folders** get a read-only chat and an "initialise git here" offer when the agent first needs to edit.
 - **Closing a task:** the agent's `finish_task` call or the user's Mark done. One reminder when a turn ends with changed files and no `finish_task`. Close task ends a stopped task and labels it abandoned. Discard resets to the last commit and is recorded neutrally.

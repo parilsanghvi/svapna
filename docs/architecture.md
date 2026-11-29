@@ -2,7 +2,7 @@
 
 > svapna (Sanskrit: "dream") is an agentic AI coding harness that dreams at night to improve itself alongside its human.
 
-**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md), [task orchestrator](deep-dives/orchestrator.md), [first build slice](deep-dives/first-slice.md). Open questions are listed at the end.
+**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md), [task orchestrator](deep-dives/orchestrator.md), [first build slice](deep-dives/first-slice.md), [Auto mode safety check](deep-dives/auto-mode.md). Open questions are listed at the end.
 
 This document covers the **harness (the product)**. How we build it is a separate document: [development-process.md](development-process.md).
 
@@ -23,7 +23,7 @@ This document covers the **harness (the product)**. How we build it is a separat
           │ user sets: gate config, policy knobs, critical paths; stated prefs → probation bench  │
           └───────────────────────────────────────────┬────────────────────────────────────────────┘
                                                       ▼ project config (in svapna's own folder)
- ┌──────────── WAKE (one worktree per chat) ─────────────────────────────────────────────────────┐
+ ┌──────────── WAKE (one clone per chat) ────────────────────────────────────────────────────────┐
  │ Desktop UI ──chat──► Agent loop (owned by svapna) ◄── context: root profile + memory graph      │
  │                        │   ▲                              (navigated on demand)                │
  │          model call ───┘   └── [1] output-shape check        svapna meters usage              │
@@ -52,7 +52,7 @@ This document covers the **harness (the product)**. How we build it is a separat
 - svapna is a **full coding agent**. It edits files and runs commands directly. It does not propose diffs for a human to apply.
 - **Interface:** a desktop GUI similar to the Claude Code app.
 - **Stack:** a Rust daemon owns the loop, the stores and the dreams, and keeps running when the window closes. The desktop app is Tauri 2 with a strict TypeScript frontend, talking to the daemon over local IPC. Details in [the wake loop deep dive](deep-dives/wake-loop.md).
-- **svapna owns the agent loop and every tool.** The only thing that leaves the machine is model API calls (plus whatever MCP servers, connectors and commands the user's permission rules allow).
+- **svapna owns the agent loop and every tool.** The only thing that leaves the machine is model API calls (plus whatever MCP servers, connectors and commands the user's permission rules allow). In Auto mode, recognised ways of leaving the machine always stop and ask, unless a rule the user wrote allows that exact command; code running inside a test or build is not seen (section 8).
 - **Model-agnostic:** models sit behind one provider interface from day one. The first provider is the **Gemini free-tier API**. **svapna meters usage itself** (calls, tokens), because free-tier quotas can't be queried. A quota is optional: the user sets one per provider when adding it (calls per day and/or tokens per day, whichever is hit first), and svapna never asks. When the provider says the limit is reached, the task stops.
 - **No stack restriction.** svapna is not tied to any stack.
 
@@ -61,24 +61,25 @@ This document covers the **harness (the product)**. How we build it is a separat
 - **svapna's data lives in its own home folder** (like `~/.claude`): memory repo, project configs, knobs, chat, task-record and log stores. It is outside every project workspace.
   - **Accepted risk:** an agent command could still reach that folder, and other people with access to the machine can edit memory. Both are the user's decision.
 - **Commands are governed by permission rules** (allow / ask / deny), the same approach Claude Code uses. Layer 2 enforces them before each action.
-  - Reads inside the chat's worktree are allowed; reads elsewhere ask. Secret files (`.env`, `~/.ssh`, keys, credential stores) are denied by default, even in the worktree, and only the user can unblock one.
+  - Reads inside the chat's workspace are allowed; reads elsewhere ask. Secret files (`.env`, `~/.ssh`, keys, credential stores) are denied by default, even in the workspace, and only the user can unblock one.
   - Writes to svapna's data folder, permission settings and gate settings **always ask the user, even in Auto mode**.
   - On Windows the shell is Git Bash by default, with PowerShell as the fallback.
-- **One git worktree per chat, one commit per task.**
-  - The worktree starts from the branch the user's checkout is on when the chat starts, with their uncommitted changes and new non-ignored files copied in, so the agent sees what the user sees. Ignored files (such as `.env`) are copied only if listed at onboarding.
-  - Worktrees live in their own short folder, outside svapna's data folder.
-  - Each finished task is a commit in the worktree. That commit is the checkpoint. It covers files only: installs, migrations, pushes and writes outside the folder are not rolled back.
-  - A task the orchestrator splits across child chats still lands as one commit: the children are merged into the parent's worktree and the result is the task's commit ([task orchestrator](deep-dives/orchestrator.md)).
+  - **Auto mode** acts without asking, inside fixed limits: deny rules win, dangerous actions always reach the user, and an independent safety check decides only what no rule settles. Auto needs the chat's own clone. Details in [the Auto mode deep dive](deep-dives/auto-mode.md).
+- **One separate clone per chat, one commit per task.** (Changed from a git worktree on 2026-11-29: a worktree shares settings, hooks, branches and stash with the user's checkout.)
+  - The clone starts from the branch the user's checkout is on when the chat starts, with their uncommitted changes and new non-ignored files copied in, so the agent sees what the user sees. Ignored files (such as `.env`) are copied only if listed at onboarding.
+  - Clones live in their own short folder, outside svapna's data folder. A clone has no remote pointing back at the user's checkout; svapna fetches finished work from the user's side.
+  - Each finished task is a commit in the clone. That commit is the checkpoint. It covers files only: installs, migrations, pushes and writes outside the folder are not rolled back.
+  - A task the orchestrator splits across child chats still lands as one commit: the children are merged into the parent's clone and the result is the task's commit ([task orchestrator](deep-dives/orchestrator.md)).
   - After human review, an explicit **"apply to my checkout"** step brings the result back onto that same branch. If the user changed the same files meanwhile, it stops and asks.
-  - Isolation is a **policy knob**. The alternative is working in place with a checkpoint commit or stash.
-  - The worktree is deleted when the chat is cleared.
+  - Isolation is a **policy knob**. The alternative is working in place with a checkpoint commit or stash. Auto mode needs the clone; in place, a chat set to Auto behaves like Ask.
+  - The clone is deleted when the chat is cleared.
 
 ## 3. Project onboarding
 
 Each project starts with an **onboarding session** with the user. It writes a project config with:
 
 - **Gate config:** the project's test command(s), its architectural constraint rules, and its task-completion criteria (validations 3–5). Any of these can be empty; svapna doesn't force them.
-- **Policy knobs:** retries, escalation, plan review, permissions, isolation (worktree or in place), and an **optional separate test writer** (off by default). These are **independent knobs, not a single "mode"**. They act as project defaults that a single task can override.
+- **Policy knobs:** retries, escalation, plan review, permissions, isolation (own clone or in place), and an **optional separate test writer** (off by default). These are **independent knobs, not a single "mode"**. They act as project defaults that a single task can override.
 - **Critical paths:** files and areas the user marks as sensitive. They feed the human review floor (section 4).
 - **Memory seeds:** only what the user states or what is inferred in the session. Seeds still go to the probation bench like any other candidate. A slow cold start is accepted.
 
@@ -111,7 +112,7 @@ All seven layers ship in v1.
 
 - **Think at chat level.** A **chat** is the primary record. One chat can contain many tasks, and a chat may drift across many unrelated tasks. Chats are the dream agent's main input.
 - **Task boundaries live inside the chat, set by the harness:**
-  1. A user request opens a task. Each gate run closes the current task, and the task gets a commit in the chat's worktree.
+  1. A user request opens a task. Each gate run closes the current task, and the task gets a commit in the chat's clone.
   2. The next request opens a new task in the same chat. The chat itself never has to close.
   3. A task's outcome label stays **provisional** for some active days.
   4. In v1, if the next task touches a file the last task changed while that label is provisional, it counts as a **correction** and downgrades the label. Otherwise it is a new task. Stage A's reading of the messages only breaks ties. (Line-level overlap can replace file-level later without changing anything else.)
@@ -253,6 +254,7 @@ All seven layers ship in v1.
 - **Data-folder reach:** agent commands or other people on the machine can reach svapna's data folder. The user's decision.
 - **Single device:** memory lives on one machine and one memory repo serves all projects.
 - **Cold start:** nothing is learned in the first days, by design.
+- **Agent code runs before review (Auto mode, v1):** code the agent writes can run with the user's rights before they review it, for example through the project's test or build command. Such code can also use the network without a stop. Onboarding says so when it offers Auto. An OS sandbox, the next safety deep dive, is what closes this.
 
 ---
 
@@ -277,7 +279,7 @@ These findings are settled in direction but decided in their component deep dive
 
 1. **What dreams extract, and for which scope.** Parked by Paril. Taxonomy v0 for the memory deep dive (provisional): user preference, behavior, project convention, project pointer, AI failure, self-assessment; scopes user and project.
 2. **Code references and immunity for facts.** Not final; Paril is unsure. The current lean is in section 6 (learnings plus pointers, staleness against the default branch, AI-immune facts only if code-verified or user-stated).
-3. **Large-repo cost.** A worktree per chat may be expensive for huge repos (for example, dependencies installed per worktree). v1 runs the project's install command when needed; revisit with the first real large repo.
+3. **Large-repo cost.** A clone per chat may be expensive for huge repos (disk, start time, and dependencies installed per clone). v1 runs the project's install command when needed; revisit with the first real large repo.
 4. **Memory graph structure.** Node format, link types, and how a tree node becomes a shared node.
 5. **Scoring details.** The outcome-label taxonomy, reward, penalty and decay rates per tier, bench durations, the drop threshold, the recurrence threshold, and the regression window for auto-revert.
 6. **Storage technology** for the stores in section 5. *Decided:* files and folders in svapna's home folder (first build slice).
@@ -295,6 +297,6 @@ These findings are settled in direction but decided in their component deep dive
 18. **Root profile.** How an entry leaves the always-loaded set.
 19. **Self-assessment exit.** Define "self-caused" for reward as well as for evidence.
 20. **Scope rule.** Evidence from one project gives project scope unless the user said otherwise.
-21. **Project identity.** Not by path, since worktrees and moved repos differ. *Decided:* a svapna id kept in its home folder, matched by the repo's root commit, with the last-known path as fallback; it asks when they disagree (first build slice). First-class projects come later.
+21. **Project identity.** Not by path, since clones and moved repos differ. *Decided:* a svapna id kept in its home folder, matched by the repo's root commit, with the last-known path as fallback; it asks when they disagree (first build slice). First-class projects come later.
 22. **Parallel chats on one project.** *Decided:* allowed with no cap and no scheduler. Quota goes to whichever chat asks first, and overlapping files show up at apply. When one task needs parallel work, the agent can propose splitting it across child chats, and nothing splits until the user accepts ([task orchestrator](deep-dives/orchestrator.md)).
 23. **Deep-dive order.** Suggested start: the wake loop and records, which don't depend on the parked taxonomy.

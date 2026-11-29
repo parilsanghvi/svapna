@@ -46,6 +46,8 @@ Read file, edit file (exact string replace), write file, list and glob, search (
 
 ## Worktrees
 
+> Changed on 2026-11-29: each chat now gets a separate clone instead of a git worktree ([architecture section 2](../architecture.md), [Auto mode deep dive](auto-mode.md)). What is copied in and where it lives stay as below.
+
 - **What is copied in:** committed and uncommitted changes, plus new files git isn't ignoring.
 - **Ignored files** such as `.env` or `node_modules` are copied only if the user lists them during onboarding. The secret-file deny still applies after copying.
 - **Location:** worktrees live in their own short folder, outside svapna's protected data folder. This keeps them clear of the data-folder rule and of Windows' path-length limit.
