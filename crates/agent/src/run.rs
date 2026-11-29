@@ -78,6 +78,11 @@ pub trait EventSink: Send + Sync {
         Vec::new()
     }
 
+    /// Puts taken messages back at the front of the pending queue, unrecorded (P1.6 C13).
+    fn restore_queued(&self, chat_id: &ChatId, entries: Vec<QueueEntry>) {
+        let _ = (chat_id, entries);
+    }
+
     /// The taken messages are recorded, so the queue file may drop them (P1.6 Q3). Blocking.
     fn queue_delivered(&self, chat_id: &ChatId) {
         let _ = chat_id;
@@ -950,22 +955,37 @@ impl Loop {
         }
     }
 
-    /// A boundary (P1.6 Q5): every pending queued message is recorded, in order; true when any was.
-    async fn deliver_queued(&mut self) -> Result<bool, Fault> {
+    /// A boundary (P1.6 Q5): every pending queued message, taken in order; `None` when there is none.
+    fn take_queued(&self) -> Option<Vec<QueueEntry>> {
         if self.cancel.is_cancelled() {
-            return Ok(false);
+            return None;
         }
-        let sink = Arc::clone(&self.rec.sink);
-        let chat = self.rec.chat_id.clone();
-        let entries = sink.take_queued(&chat);
-        if entries.is_empty() {
-            return Ok(false);
+        let entries = self.rec.sink.take_queued(&self.rec.chat_id);
+        (!entries.is_empty()).then_some(entries)
+    }
+
+    /// The conversation as it would be with `entries` recorded after it (P1.6 C13).
+    fn messages_with(&self, entries: &[QueueEntry]) -> Vec<svapna_provider::Message> {
+        let mut preview = self.rec.history.clone();
+        for entry in entries {
+            let event = ChatEvent::UserMessage {
+                message_id: String::new(),
+                spans: entry.spans.clone(),
+            };
+            preview.apply(&record_body(&event, Map::new()));
         }
+        preview.messages().to_vec()
+    }
+
+    /// Records the taken queued messages, in order, then lets the queue file drop them (P1.6 Q3, Q5).
+    async fn deliver_queued(&mut self, entries: Vec<QueueEntry>) -> Result<(), Fault> {
         for entry in entries {
             self.rec.queued_message(entry).await?;
         }
+        let sink = Arc::clone(&self.rec.sink);
+        let chat = self.rec.chat_id.clone();
         let _ = blocking(move || sink.queue_delivered(&chat)).await;
-        Ok(true)
+        Ok(())
     }
 
     #[expect(
@@ -1049,14 +1069,17 @@ impl Loop {
                     .await;
             }
             // P1.6 C13: queued messages go in only right before a call that is made.
-            if at_boundary && self.deliver_queued().await? {
-                request = self.request(&system, &declarations);
+            if at_boundary && let Some(entries) = self.take_queued() {
+                request.messages = self.messages_with(&entries);
                 if over(&request) {
+                    self.rec.sink.restore_queued(&self.rec.chat_id, entries);
                     return self
                         .rec
                         .stop(StopReason::ContextLimit, copy::CONTEXT_LIMIT.to_owned())
                         .await;
                 }
+                self.deliver_queued(entries).await?;
+                request = self.request(&system, &declarations);
             }
             at_boundary = false;
             let started_at = self.rec.now_rfc3339();

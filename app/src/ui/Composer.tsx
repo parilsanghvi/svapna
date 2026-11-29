@@ -99,6 +99,7 @@ export function Composer({
   );
   const lastStop = useAppState(store, (s) => s.views[chatId]?.lastStop ?? null);
   const error = useAppState(store, (s) => s.composerError);
+  const connected = useAppState(store, (s) => s.connection === "connected");
   const running = state === "running" || state === "interrupted";
 
   useEffect(() => {
@@ -264,7 +265,8 @@ export function Composer({
             type="button"
             className="send"
             disabled={
-              draft.isBlank() && placeholder !== "Press Enter to resume"
+              !connected ||
+              (draft.isBlank() && placeholder !== "Press Enter to resume")
             }
             onClick={() => {
               void store.submit(chatId);

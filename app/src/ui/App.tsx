@@ -78,7 +78,7 @@ export function App({ store }: { store: AppStore }) {
     void store.start();
   }, [store]);
 
-  // Ctrl+N starts a new chat (S2).
+  // Ctrl+N starts a new chat (S2); the store ignores it while not connected.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
@@ -123,6 +123,7 @@ export function App({ store }: { store: AppStore }) {
             <p>Pick a folder to start a chat about it.</p>
             <button
               type="button"
+              disabled={connection !== "connected"}
               onClick={() => {
                 void store.newChat();
               }}

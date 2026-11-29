@@ -13,19 +13,27 @@ function Card({
   children: React.ReactNode;
   onClose?: () => void;
 }) {
+  // S6: an open card takes Esc before anything else in the window, wherever focus is.
+  useEffect(() => {
+    if (onClose === undefined) {
+      return undefined;
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) {
+        return;
+      }
+      e.stopImmediatePropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => {
+      window.removeEventListener("keydown", onKey, { capture: true });
+    };
+  }, [onClose]);
+
   return (
     <div className="overlay">
-      <div
-        className="card"
-        role="dialog"
-        aria-label={title}
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && onClose !== undefined) {
-            e.stopPropagation();
-            onClose();
-          }
-        }}
-      >
+      <div className="card" role="dialog" aria-label={title}>
         <h2>{title}</h2>
         {children}
       </div>

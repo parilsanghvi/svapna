@@ -388,6 +388,17 @@ impl ChatHub {
             .map_or_else(Vec::new, |rt| std::mem::take(&mut rt.queue.pending))
     }
 
+    /// Puts taken entries back at the front of the pending list, undelivered (P1.6 C13).
+    fn restore_pending(&self, chat: &ChatId, mut entries: Vec<QueueEntry>) {
+        if entries.is_empty() {
+            return;
+        }
+        let mut state = self.lock();
+        let rt = state.chats.entry(chat.clone()).or_default();
+        entries.append(&mut rt.queue.pending);
+        rt.queue.pending = entries;
+    }
+
     /// Removes a pending or returned entry (P1.6 Q1).
     fn unqueue(&self, chat: &ChatId, queue_id: &str) -> Option<Vec<UserMessageSpan>> {
         let mut state = self.lock();
@@ -854,6 +865,10 @@ impl EventSink for RunSink {
 
     fn take_queued(&self, chat_id: &ChatId) -> Vec<QueueEntry> {
         self.hub.take_pending(chat_id)
+    }
+
+    fn restore_queued(&self, chat_id: &ChatId, entries: Vec<QueueEntry>) {
+        self.hub.restore_pending(chat_id, entries);
     }
 
     fn queue_delivered(&self, chat_id: &ChatId) {

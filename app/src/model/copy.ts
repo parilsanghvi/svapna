@@ -35,9 +35,34 @@ export function connectErrorCopy(kind: string): string {
   }
 }
 
+function relayErrorCopy(tag: string): string {
+  switch (tag) {
+    case "disconnected":
+      return "svapna's daemon isn't connected. Try again once it reconnects.";
+    case "unavailable":
+      return "That isn't available right now.";
+    case "invalidParams":
+    case "invalidResult":
+      return "The app and svapna's daemon didn't understand each other. Try again.";
+    case "refused":
+      return "Only web links can be opened.";
+    case "openFailed":
+      return "That couldn't be opened.";
+    default:
+      return connectErrorCopy(tag);
+  }
+}
+
 export function requestErrorCopy(e: unknown): string {
   if (!isRelayError(e)) {
     return "Something went wrong.";
+  }
+  if (e.code === -32601) {
+    return "The app isn't allowed to do that.";
+  }
+  const tag = (e.data as { relay?: unknown } | undefined)?.relay;
+  if (typeof tag === "string") {
+    return relayErrorCopy(tag);
   }
   if (e.code === -32010) {
     const data = e.data as { file?: unknown; reason?: unknown } | undefined;

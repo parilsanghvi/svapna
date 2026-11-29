@@ -314,10 +314,14 @@ export class AppStore {
     });
   }
 
-  // S5: apply only seq == last + 1, ignore older, re-subscribe on a gap with one in flight.
+  // S5, N5: only the chat on screen applies events; seq == last + 1 only, older ignored, a gap re-subscribes with one in flight.
   private onChatEvent(p: ChatEventParams): void {
     const view = this.state.views[p.chatId];
-    if (view === undefined || p.seq <= view.lastSeq) {
+    if (
+      view === undefined ||
+      p.chatId !== this.state.openChatId ||
+      p.seq <= view.lastSeq
+    ) {
       return;
     }
     if (p.seq > view.lastSeq + 1) {
@@ -443,8 +447,11 @@ export class AppStore {
     }
   }
 
-  // S3: the native folder picker, then chat.create; a pending ask shows the project card.
+  // S3: the native folder picker, then chat.create; a pending ask shows the project card; nothing while not connected.
   async newChat(): Promise<void> {
+    if (this.state.connection !== "connected") {
+      return;
+    }
     const folder = await this.relay.pickFolder();
     if (folder === null) {
       return;
@@ -504,8 +511,11 @@ export class AppStore {
     }
   }
 
-  // S6, S7, Q9, C18: Enter sends, queues while running, or resumes a cut-off chat with an empty composer.
+  // S6, S7, Q9, C18: Enter sends, queues while running, or resumes a cut-off chat with an empty composer; the draft waits while not connected.
   async submit(chatId: string): Promise<void> {
+    if (this.state.connection !== "connected") {
+      return;
+    }
     const draft = this.draft(chatId);
     const state = this.chatState(chatId);
     const view = this.state.views[chatId];

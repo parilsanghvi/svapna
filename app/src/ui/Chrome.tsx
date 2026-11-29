@@ -24,6 +24,7 @@ function created(at: string): string {
 export function Sidebar({ store }: { store: AppStore }) {
   const sidebar = useAppState(store, (s) => s.sidebar);
   const open = useAppState(store, (s) => s.openChatId);
+  const connected = useAppState(store, (s) => s.connection === "connected");
   const entries: SidebarEntry[] = Object.values(sidebar).sort((a, b) =>
     b.info.createdAt.localeCompare(a.info.createdAt),
   );
@@ -32,6 +33,7 @@ export function Sidebar({ store }: { store: AppStore }) {
       <button
         type="button"
         className="new-chat"
+        disabled={!connected}
         onClick={() => {
           void store.newChat();
         }}
