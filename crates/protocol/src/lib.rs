@@ -27,7 +27,7 @@ pub use project::{
     ANSWER_NEW_PROJECT, ConfigWarningParams, FolderGitState, InvalidParamsData,
     InvalidParamsReason, ProjectAnswerParams, ProjectAnswerResult, ProjectAskParams,
     ProjectCandidate, ProjectResolveParams, ProjectResolveResult, ProjectWarningParams,
-    ProjectWarningReason, StoreDamagedData,
+    ProjectWarningReason, StoreDamagedData, StoreDamagedReason,
 };
 pub use secret::Secret;
 pub use version::{BuildVersion, DaemonAge, daemon_age};

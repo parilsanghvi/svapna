@@ -14,7 +14,7 @@ use svapna_protocol::{
     PROTOCOL_VERSION, ProjectAnswerParams, ProjectAnswerResult, ProjectAskParams, ProjectCandidate,
     ProjectResolveParams, ProjectResolveResult, ProjectWarningParams, ProjectWarningReason,
     RequestId, Response, Secret, ShutdownParams, ShutdownReason, ShutdownResult,
-    StopAllTasksResult, StoreDamagedData, daemon_age, method,
+    StopAllTasksResult, StoreDamagedData, StoreDamagedReason, daemon_age, method,
 };
 use svapna_store::{AnswerError, GitStatus, ProjectResolver, Resolution, ResolveError, StoreError};
 use tokio::io::{ReadHalf, WriteHalf};
@@ -472,15 +472,23 @@ impl Connection {
         .await;
     }
 
-    /// A damaged store file gives -32010 with `data.file` relative to svapna
-    /// home (S37); anything else is -32603. The diagnostics line names the
+    /// A damaged, newer-format or locked store file gives -32010 with
+    /// `data.reason` and `data.file` relative to svapna home (S37, S43);
+    /// anything else is -32603. The diagnostics line names the
     /// store error, never the params.
     async fn reply_store_error(&mut self, id: RequestId, method: Option<&str>, e: &StoreError) {
         tracing::warn!(conn = self.conn, method, error = %e, "store error");
-        let error = match e {
-            StoreError::Damaged { file, .. } => {
+        let reason = match e {
+            StoreError::Damaged { .. } => Some(StoreDamagedReason::Damaged),
+            StoreError::NewerFormat { .. } => Some(StoreDamagedReason::NewerFormat),
+            StoreError::Locked { .. } => Some(StoreDamagedReason::Locked),
+            _ => None,
+        };
+        let error = match (reason, e.file()) {
+            (Some(reason), Some(file)) => {
                 let rel = file.strip_prefix(&self.shared.home).unwrap_or(file);
                 let data = StoreDamagedData {
+                    reason,
                     file: rel.display().to_string(),
                 };
                 ErrorObject::with_data(
