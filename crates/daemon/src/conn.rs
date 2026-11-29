@@ -38,7 +38,7 @@ use tokio::sync::watch;
 
 use crate::chats::{self, ChatError, ChatHub};
 use crate::outbox::Outbox;
-use tokio::time::{Instant, sleep_until, timeout};
+use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 
 /// A connection must complete the handshake within this time (H6).
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -46,9 +46,12 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 /// A connection that got -32003 closes this long after it (K8, K34).
 const MISMATCH_GRACE: Duration = Duration::from_secs(5);
 
-/// How long the connection that asked for shutdown is kept open so the
-/// client can read the `{}` answer.
-const SHUTDOWN_LINGER: Duration = Duration::from_secs(1);
+/// When the daemon stops, each connection has at most this long to write
+/// what is queued for it (Stop events, W17) and, for the one that asked,
+/// for the client to read the `{}` answer; then it closes. With Quit's
+/// 2 seconds for the loops (`chats::QUIT_STOP_WAIT`) and the daemon's close
+/// wait, the exit stays within P1.1 L3's 5 seconds.
+const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 
 /// What every connection shares.
 pub struct Shared {
@@ -108,6 +111,7 @@ pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: O
         state: State::AwaitHello,
         deadline: Some(Instant::now() + HANDSHAKE_TIMEOUT),
         write_failed: false,
+        close_by: None,
     };
     let reason = if *shutdown.borrow_and_update() {
         "daemon shutting down"
@@ -167,6 +171,8 @@ struct Connection {
     state: State,
     deadline: Option<Instant>,
     write_failed: bool,
+    /// When this connection, having asked for shutdown, must close.
+    close_by: Option<Instant>,
 }
 
 impl Connection {
@@ -186,8 +192,9 @@ impl Connection {
                     return if self.state == State::Mismatch { "protocol mismatch timeout" } else { "handshake timeout" };
                 }
                 _ = shutdown.changed() => {
-                    // W17: what was queued (Stop events) goes out first.
-                    self.drain_outbox().await;
+                    // W17: what was queued (Stop events) goes out first,
+                    // within the drain budget.
+                    let _ = timeout(SHUTDOWN_DRAIN, self.drain_outbox()).await;
                     return "daemon shutting down";
                 }
             };
@@ -211,9 +218,12 @@ impl Connection {
                 Flow::Close(reason) => return reason,
                 Flow::Shutdown => {
                     let _ = self.shared.shutdown.send(true);
-                    self.drain_outbox().await;
+                    let close_by = self
+                        .close_by
+                        .unwrap_or_else(|| Instant::now() + SHUTDOWN_DRAIN);
+                    let _ = timeout_at(close_by, self.drain_outbox()).await;
                     // Give the client a moment to read the answer and close.
-                    let _ = timeout(SHUTDOWN_LINGER, async {
+                    let _ = timeout_at(close_by, async {
                         while let Ok(Some(_)) = self.reader.next_line().await {}
                     })
                     .await;
@@ -789,8 +799,11 @@ impl Connection {
         if params.reason == ShutdownReason::UserQuit {
             // T3, W17: every answer stopped, its records stored, first.
             chats::stop_all_for_quit(&self.shared).await;
-            // The Stop events this connection subscribes to go first.
-            self.drain_outbox().await;
+            // The Stop events this connection subscribes to go first, within
+            // the drain budget it shares with the answer.
+            let close_by = Instant::now() + SHUTDOWN_DRAIN;
+            self.close_by = Some(close_by);
+            let _ = timeout_at(close_by, self.drain_outbox()).await;
         }
         let result = serde_json::to_value(ShutdownResult {}).unwrap_or_else(|_| json!({}));
         self.reply(Some(id), m, Ok(result)).await;

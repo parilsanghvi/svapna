@@ -1032,27 +1032,41 @@ pub async fn cancel(shared: &Shared, params: Option<&Value>) -> Result<Value, Ch
 /// send their final events, so the caller answers after them.
 pub async fn stop_all_for_quit(shared: &Shared) {
     let (running, queued) = shared.chats.stop_everything();
-    // Each Stop's own records are one quick append; the loops then finish
-    // in parallel, each in its own task.
-    for (chat, cancel, task) in &running {
-        stop_running(shared, chat, cancel, task.clone()).await;
-    }
-    for (chat, claim, task) in queued {
-        stop_queued(shared, &chat, claim, task).await;
-    }
-    shared.chats.wait_runs_done(Duration::from_secs(3)).await;
-    // A loop is released just before its final event is sent, under the
-    // chat's write lock: taking the lock once waits for that send.
-    let hub = Arc::clone(&shared.chats);
-    let chats: Vec<ChatId> = running.into_iter().map(|(chat, _, _)| chat).collect();
-    let _ = blocking(move || {
-        for chat in chats {
-            let lock = hub.write_lock(&chat);
-            drop(lock.lock().unwrap_or_else(PoisonError::into_inner));
+    // P1.1 L3, W17: all of this takes at most QUIT_STOP_WAIT. A loop still
+    // not done by then is left to the next start's repair: its
+    // `cancelRequested` is stored, so W1 treats it as a user Stop.
+    let work = async {
+        // Each Stop's own records are one quick append; the loops then
+        // finish in parallel, each in its own task.
+        for (chat, cancel, task) in &running {
+            stop_running(shared, chat, cancel, task.clone()).await;
         }
-    })
-    .await;
+        for (chat, claim, task) in queued {
+            stop_queued(shared, &chat, claim, task).await;
+        }
+        shared.chats.wait_runs_done(QUIT_STOP_WAIT).await;
+        // A loop is released just before its final event is sent, under
+        // the chat's write lock: taking the lock once waits for that send.
+        let hub = Arc::clone(&shared.chats);
+        let chats: Vec<ChatId> = running.iter().map(|(chat, _, _)| chat.clone()).collect();
+        let _ = blocking(move || {
+            for chat in chats {
+                let lock = hub.write_lock(&chat);
+                drop(lock.lock().unwrap_or_else(PoisonError::into_inner));
+            }
+        })
+        .await;
+    };
+    let _ = tokio::time::timeout(QUIT_STOP_WAIT, work).await;
+    // Whatever happened above, every loop has its Stop signal.
+    for (_, cancel, _) in &running {
+        cancel.cancel();
+    }
 }
+
+/// The longest Quit waits for the loops to store their Stop records (P1.1
+/// L3, W17).
+pub const QUIT_STOP_WAIT: Duration = Duration::from_secs(2);
 
 /// A replay to start once the `chat.subscribe` answer is sent (P1).
 pub struct Replay {

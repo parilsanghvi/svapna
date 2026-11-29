@@ -51,7 +51,10 @@ pub const EXIT_STARTUP_FAILED: u8 = 1;
 pub const EXIT_PIPE_IN_USE: u8 = 2;
 
 /// How long shutdown waits for connections to close (L3: exit within 5 s).
-const CLOSE_WAIT: Duration = Duration::from_secs(3);
+/// Connections drain within 1 second of the stop signal (conn's
+/// `SHUTDOWN_DRAIN`); this bounds the wait for them, so Quit's worst case
+/// (2 s for the loops, 1 s to drain, this) stays under 5 s.
+const CLOSE_WAIT: Duration = Duration::from_millis(1500);
 
 /// What the daemon serves besides the pipe protocol.
 #[derive(Clone)]
