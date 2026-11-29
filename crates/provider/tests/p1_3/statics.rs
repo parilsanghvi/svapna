@@ -1,0 +1,302 @@
+//! Static checks on the repo for P1.3: E6's table, the dev tools, the
+//! test-only constructor, fixtures, dependencies and the recorded build-time
+//! checks (T-P1.3-50, 94, 111, 117, 123, 125, 127 to 129, 132). They read
+//! files only (and `git check-attr`).
+
+use std::path::{Path, PathBuf};
+
+use svapna_provider::gemini::response::{FINISH_REASONS, FinishClass, finish_class};
+
+use super::support::{fixture, fixtures_dir};
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .canonicalize()
+        .expect("repo root")
+}
+
+fn read(rel: &str) -> String {
+    std::fs::read_to_string(repo().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
+}
+
+/// The `[dependencies]` .. next table of a manifest.
+fn section<'a>(manifest: &'a str, name: &str) -> &'a str {
+    let header = format!("[{name}]");
+    let Some(start) = manifest.find(&header) else {
+        return "";
+    };
+    let rest = &manifest[start + header.len()..];
+    let end = rest.find("\n[").map_or(rest.len(), |i| i + 1);
+    &rest[..end]
+}
+
+/// T-P1.3-50: every E6 reason has an explicit entry of the right class.
+#[test]
+fn t50_finish_table() {
+    use FinishClass::{Blocked, Finished, MalformedToolCall, MissingThoughtSignature, Transient};
+    let want = [
+        ("STOP", Finished),
+        ("MAX_TOKENS", Finished),
+        ("MALFORMED_FUNCTION_CALL", MalformedToolCall),
+        ("UNEXPECTED_TOOL_CALL", MalformedToolCall),
+        ("TOO_MANY_TOOL_CALLS", MalformedToolCall),
+        ("MISSING_THOUGHT_SIGNATURE", MissingThoughtSignature),
+        ("SAFETY", Blocked),
+        ("RECITATION", Blocked),
+        ("BLOCKLIST", Blocked),
+        ("PROHIBITED_CONTENT", Blocked),
+        ("SPII", Blocked),
+        ("IMAGE_SAFETY", Blocked),
+        ("IMAGE_PROHIBITED_CONTENT", Blocked),
+        ("IMAGE_RECITATION", Blocked),
+        ("IMAGE_OTHER", Blocked),
+        ("LANGUAGE", Blocked),
+        ("NO_IMAGE", Blocked),
+        ("PUP_LIMITED_DISABLED", Blocked),
+        ("MALFORMED_RESPONSE", Transient),
+        ("CONTINUATION", Finished),
+        ("OTHER", Finished),
+        ("ESCALATION", Finished),
+        ("FINISH_REASON_UNSPECIFIED", Finished),
+    ];
+    for (reason, class) in want {
+        let entry = FINISH_REASONS.iter().find(|(n, _)| *n == reason);
+        assert_eq!(entry.map(|(_, c)| *c), Some(class), "{reason}");
+        assert_eq!(finish_class(reason), class);
+    }
+    assert_eq!(finish_class("ZZ_NEW_REASON"), Finished);
+}
+
+/// T-P1.3-94: the dev tools are feature-gated bins, never in the product.
+#[test]
+fn t94_dev_tools_gated() {
+    let manifest = read("crates/provider/Cargo.toml");
+    for bin in ["svapna-set-key", "svapna-record-fixture"] {
+        let at = manifest.find(&format!("name = \"{bin}\"")).expect(bin);
+        let block = &manifest[at..manifest[at..]
+            .find("\n\n")
+            .map_or(manifest.len(), |i| at + i)];
+        assert!(
+            block.contains("required-features = [\"devtools\"]"),
+            "{bin}: {block}"
+        );
+    }
+    let features = section(&manifest, "features");
+    assert!(
+        !features
+            .lines()
+            .any(|l| l.trim_start().starts_with("default")),
+        "a default feature list: {features}"
+    );
+    for crate_dir in [
+        "daemon", "agent", "ipc", "store", "policy", "protocol", "winsys",
+    ] {
+        let m = read(&format!("crates/{crate_dir}/Cargo.toml"));
+        assert!(!m.contains("devtools"), "{crate_dir} enables devtools");
+    }
+    let tauri = read("app/src-tauri/Cargo.toml");
+    assert!(!tauri.contains("devtools") || !tauri.contains("svapna-provider"));
+    let conf = read("app/src-tauri/tauri.conf.json");
+    for name in ["svapna-set-key", "svapna-record-fixture", "externalBin"] {
+        assert!(!conf.contains(name), "tauri.conf.json names {name}");
+    }
+}
+
+/// T-P1.3-125: the test-only constructor is behind `test-support`, which
+/// only the daemon's own dev-dependency enables; nothing picks a transport
+/// from the environment.
+#[test]
+fn t125_test_constructor_gated() {
+    let daemon = read("crates/daemon/Cargo.toml");
+    let deps = section(&daemon, "dependencies");
+    assert!(!deps.contains("test-support"));
+    let dev = section(&daemon, "dev-dependencies");
+    assert!(dev.contains("test-support"));
+    assert!(read("crates/daemon/src/lib.rs").contains("#[cfg(feature = \"test-support\")]"));
+    for (rel, text) in rust_files(&repo().join("crates/provider/src"))
+        .into_iter()
+        .chain(rust_files(&repo().join("crates/daemon/src")))
+    {
+        if rel.contains("bin") {
+            continue;
+        }
+        assert!(
+            !text.contains("env::var") || rel.ends_with("main.rs"),
+            "{rel} reads the environment"
+        );
+        assert!(
+            !text.contains("FakeTransport") || rel.ends_with("fake.rs") || rel.ends_with("lib.rs"),
+            "{rel}"
+        );
+    }
+}
+
+fn rust_files(dir: &Path) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).expect("dir").filter_map(Result::ok) {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                let text = std::fs::read_to_string(&p).expect("read");
+                out.push((p.to_string_lossy().replace('\\', "/"), text));
+            }
+        }
+    }
+    out
+}
+
+/// T-P1.3-123 and 131: no test but the keychain test names the Windows
+/// store; no P1.1 test stores a key in a spawned daemon (D2).
+#[test]
+fn t123_tests_never_use_the_real_store() {
+    for dir in [
+        "crates/provider/tests",
+        "crates/daemon/tests",
+        "crates/ipc/tests",
+    ] {
+        for (rel, text) in rust_files(&repo().join(dir)) {
+            let allowed = rel.ends_with("provider/tests/p1_3/keychain.rs")
+                || rel.ends_with("provider/tests/p1_3/statics.rs");
+            assert!(
+                allowed || !text.contains("WindowsKeyStore"),
+                "{rel} uses the Windows store"
+            );
+            if rel.contains("/p1_1/") {
+                assert!(
+                    !text.contains("\"provider\": \"gemini\""),
+                    "{rel} sends provider.setKey for gemini to a real daemon"
+                );
+            }
+        }
+    }
+}
+
+/// T-P1.3-128: the synthetic fixture inventory (F5, V22).
+#[test]
+fn t128_fixture_inventory() {
+    let required = [
+        "synthetic-429-per-day",
+        "synthetic-429-unclassifiable",
+        "synthetic-429-input-tokens",
+        "synthetic-503",
+        "synthetic-stream-cut",
+        "synthetic-in-stream-error",
+        "synthetic-401",
+        "synthetic-403",
+        "synthetic-404",
+        "synthetic-402",
+        "synthetic-418",
+        "synthetic-thought-signed",
+        "synthetic-count-tokens-ok",
+        "synthetic-count-tokens-failed",
+        "synthetic-finish-safety",
+        "synthetic-finish-malformed-function-call",
+        "synthetic-finish-missing-thought-signature",
+        "synthetic-finish-malformed-response",
+        "synthetic-finish-other",
+        "synthetic-prompt-blocked",
+    ];
+    for name in required {
+        let _ = fixture(name);
+    }
+    for e in std::fs::read_dir(fixtures_dir())
+        .expect("dir")
+        .filter_map(Result::ok)
+    {
+        let name = e.file_name().to_string_lossy().to_string();
+        let f = fixture(name.trim_end_matches(".json"));
+        assert!(
+            name.starts_with("synthetic-"),
+            "{name} is not labelled (no live fixtures yet)"
+        );
+        assert!(f.request.path.starts_with("/v1beta/models/"), "{name}");
+        for (h, _) in &f.response.headers {
+            assert!(
+                svapna_provider::fixture::ALLOWED_HEADERS.contains(&h.as_str()),
+                "{name}: header {h}"
+            );
+        }
+    }
+}
+
+/// T-P1.3-127: fixtures are `-text`, so git never rewrites them (F4).
+#[test]
+fn t127_fixtures_not_text() {
+    let out = std::process::Command::new("git")
+        .current_dir(repo())
+        .args([
+            "check-attr",
+            "text",
+            "--",
+            "crates/provider/tests/fixtures/synthetic-text-answer.json",
+            "crates/provider/tests/fixtures/new-probe.json",
+            "somewhere/else/fixtures/x.json",
+        ])
+        .output()
+        .expect("git");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(text.lines().count(), 3, "{text}");
+    for line in text.lines() {
+        assert!(line.ends_with(": text: unset"), "{line}");
+    }
+}
+
+/// T-P1.3-111 and 129: rustls only; only the provider depends on an HTTP
+/// client (G1, N1).
+#[test]
+fn t111_t129_dependencies() {
+    let lock = read("Cargo.lock");
+    for banned in [
+        "native-tls",
+        "openssl-sys",
+        "hyper-tls",
+        "eventsource-stream",
+    ] {
+        assert!(
+            !lock.contains(&format!("name = \"{banned}\"")),
+            "{banned} is in Cargo.lock"
+        );
+    }
+    assert!(lock.contains("name = \"rustls\""));
+    for crate_dir in [
+        "daemon", "agent", "ipc", "store", "policy", "protocol", "winsys",
+    ] {
+        let m = read(&format!("crates/{crate_dir}/Cargo.toml"));
+        for client in ["reqwest", "hyper", "ureq", "isahc", "surf", "attohttpc"] {
+            assert!(
+                !section(&m, "dependencies").contains(client),
+                "{crate_dir} depends on {client}"
+            );
+        }
+    }
+    assert!(read("app/src-tauri/Cargo.toml").find("reqwest").is_none());
+    let provider = read("crates/provider/Cargo.toml");
+    assert!(provider.contains("default-features = false, features = [\"rustls\"]"));
+}
+
+/// T-P1.3-117 and 132: the build-time results are recorded (presence).
+#[test]
+fn t117_t132_recorded() {
+    let versions = read("docs/versions.md");
+    for needle in [
+        "eventsource-stream",
+        "legacy",
+        "gemini-4-hydrogen",
+        "x-goog-api-key",
+        "countTokens",
+        "parametersJsonSchema",
+        "finish",
+    ] {
+        assert!(versions.contains(needle), "docs/versions.md lacks {needle}");
+    }
+    let wake = read("docs/deep-dives/wake-loop.md");
+    assert!(
+        wake.contains("legacy"),
+        "wake-loop.md lacks the legacy note"
+    );
+}

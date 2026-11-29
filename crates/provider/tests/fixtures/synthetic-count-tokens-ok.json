@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-hydrogen:countTokens"
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "content-type",
+        "application/json; charset=UTF-8"
+      ]
+    ],
+    "chunks": [
+      "{\n  \"totalTokens\": 1500,\n  \"promptTokensDetails\": [\n    {\n      \"modality\": \"TEXT\",\n      \"tokenCount\": 1500\n    }\n  ]\n}\n"
+    ]
+  }
+}

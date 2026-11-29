@@ -15,11 +15,13 @@
 //!   git call dies with its whole process tree (P1.2 S33).
 //! - [`registry`]: registry string values, for Git for Windows' install path
 //!   (P1.2 S27).
+//! - [`console`]: reading a secret from the console with no echo (P1.3 K5).
 #![allow(
     unsafe_code,
     reason = "winsys is the one crate that may use unsafe code (P1.0 M2)"
 )]
 
+pub mod console;
 pub mod folders;
 pub mod job;
 pub mod pipe;

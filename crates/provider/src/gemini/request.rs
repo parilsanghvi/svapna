@@ -1,0 +1,181 @@
+//! Building Gemini requests from the normalised format (G2, G3, G5, I3,
+//! V19, V27).
+//!
+//! A part's `provider` value is the Gemini part minus the content svapna
+//! owns, so building a request puts it back: a text part is its `provider`
+//! object plus `text`; a tool call is its `provider` object plus a
+//! `functionCall` that merges `provider.functionCall` (Gemini's call id and
+//! any unknown fields) with `name` and `args`. Signatures and every other
+//! provider-only field go back exactly as received, in the same position.
+
+use std::collections::HashMap;
+
+use serde_json::{Map, Value, json};
+
+use crate::types::{CallRequest, Message, Part, Role, ToolDeclaration, ToolOutcome};
+
+/// The API version path prefix.
+const API_PREFIX: &str = "/v1beta/models/";
+
+/// The streaming path for a (validated) model name (G1).
+#[must_use]
+pub fn stream_path(model: &str) -> String {
+    format!("{API_PREFIX}{model}:streamGenerateContent?alt=sse")
+}
+
+/// The `countTokens` path for a (validated) model name (E3).
+#[must_use]
+pub fn count_tokens_path(model: &str) -> String {
+    format!("{API_PREFIX}{model}:countTokens")
+}
+
+/// The `generateContent` request body for a call: `contents`, then
+/// `systemInstruction` and `tools` when they are not empty (V27).
+#[must_use]
+pub fn request_body(request: &CallRequest) -> Value {
+    let mut body = Map::new();
+    body.insert(
+        "contents".to_owned(),
+        Value::Array(contents(&request.messages)),
+    );
+    if !request.system.is_empty() {
+        body.insert(
+            "systemInstruction".to_owned(),
+            json!({ "parts": [{ "text": request.system }] }),
+        );
+    }
+    if !request.tools.is_empty() {
+        body.insert("tools".to_owned(), tools(&request.tools));
+    }
+    Value::Object(body)
+}
+
+/// The `countTokens` body: the same request, wrapped with its model, so the
+/// system instruction and tools are counted too (E3).
+#[must_use]
+pub fn count_tokens_body(model: &str, body: &Value) -> Value {
+    let mut inner = body.as_object().cloned().unwrap_or_default();
+    inner.insert("model".to_owned(), Value::String(format!("models/{model}")));
+    json!({ "generateContentRequest": Value::Object(inner) })
+}
+
+fn tools(tools: &[ToolDeclaration]) -> Value {
+    let declarations: Vec<Value> = tools
+        .iter()
+        .map(|t| {
+            json!({
+                "name": t.name,
+                "description": t.description,
+                "parametersJsonSchema": t.parameters,
+            })
+        })
+        .collect();
+    json!([{ "functionDeclarations": declarations }])
+}
+
+/// The conversation as Gemini contents. Consecutive `tool` messages merge
+/// into one content with role `user`, in the given order (G3, V19).
+/// Messages with no parts are left out.
+fn contents(messages: &[Message]) -> Vec<Value> {
+    let gemini_ids = gemini_call_ids(messages);
+    let mut out: Vec<Value> = Vec::new();
+    let mut last_was_tool = false;
+    for message in messages {
+        if message.parts.is_empty() {
+            continue;
+        }
+        let parts: Vec<Value> = message.parts.iter().map(|p| part(p, &gemini_ids)).collect();
+        let is_tool = message.role == Role::Tool;
+        if is_tool
+            && last_was_tool
+            && let Some(Value::Array(existing)) = out
+                .last_mut()
+                .and_then(|c| c.as_object_mut())
+                .and_then(|c| c.get_mut("parts"))
+        {
+            existing.extend(parts);
+            continue;
+        }
+        let role = match message.role {
+            Role::User | Role::Tool => "user",
+            Role::Model => "model",
+        };
+        out.push(json!({ "role": role, "parts": parts }));
+        last_was_tool = is_tool;
+    }
+    out
+}
+
+/// svapna call id to Gemini's own function-call id, from the tool calls'
+/// `provider` values (I3).
+fn gemini_call_ids(messages: &[Message]) -> HashMap<&str, Value> {
+    let mut ids = HashMap::new();
+    for part in messages.iter().flat_map(|m| &m.parts) {
+        if let Part::ToolCall {
+            call_id,
+            provider: Some(provider),
+            ..
+        } = part
+            && let Some(id) = provider.get("functionCall").and_then(|fc| fc.get("id"))
+        {
+            ids.insert(call_id.as_str(), id.clone());
+        }
+    }
+    ids
+}
+
+fn provider_object(provider: Option<&Value>) -> Map<String, Value> {
+    provider
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn part(part: &Part, gemini_ids: &HashMap<&str, Value>) -> Value {
+    match part {
+        Part::Text { text, provider } => {
+            let mut obj = provider_object(provider.as_ref());
+            obj.insert("text".to_owned(), Value::String(text.clone()));
+            Value::Object(obj)
+        }
+        Part::ToolCall {
+            name,
+            args,
+            provider,
+            ..
+        } => {
+            let mut obj = provider_object(provider.as_ref());
+            let mut call = match obj.remove("functionCall") {
+                Some(Value::Object(fc)) => fc,
+                _ => Map::new(),
+            };
+            call.insert("name".to_owned(), Value::String(name.clone()));
+            call.insert("args".to_owned(), Value::Object(args.clone()));
+            obj.insert("functionCall".to_owned(), Value::Object(call));
+            Value::Object(obj)
+        }
+        Part::ToolResult {
+            call_id,
+            name,
+            outcome,
+            provider,
+        } => {
+            let mut obj = provider_object(provider.as_ref());
+            let mut response = match obj.remove("functionResponse") {
+                Some(Value::Object(fr)) => fr,
+                _ => Map::new(),
+            };
+            response.insert("name".to_owned(), Value::String(name.clone()));
+            if let Some(id) = gemini_ids.get(call_id.as_str()) {
+                response.entry("id").or_insert_with(|| id.clone());
+            }
+            let result = match outcome {
+                ToolOutcome::Ok { output } => json!({ "output": output }),
+                ToolOutcome::Error { message } => json!({ "error": message }),
+            };
+            response.insert("response".to_owned(), result);
+            obj.insert("functionResponse".to_owned(), Value::Object(response));
+            Value::Object(obj)
+        }
+    }
+}

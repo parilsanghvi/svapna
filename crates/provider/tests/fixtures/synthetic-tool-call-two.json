@@ -1,0 +1,19 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse"
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "content-type",
+        "text/event-stream"
+      ]
+    ],
+    "chunks": [
+      "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Reading both files.\"}],\"role\":\"model\"},\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":50},\"modelVersion\":\"gemini-4-hydrogen-001\",\"responseId\":\"resp-1\"}\r\n\r\n",
+      "data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"read_file\",\"args\":{\"path\":\"a.txt\"},\"id\":\"gfc-a\"},\"thoughtSignature\":\"Q2lnLXNpZ25hdHVyZS1hbHBoYS0xMjM0NTY3ODkwKy89\"},{\"functionCall\":{\"name\":\"read_file\",\"args\":{\"path\":\"b.txt\"},\"id\":\"gfc-b\"}}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":50,\"candidatesTokenCount\":20,\"totalTokenCount\":70},\"modelVersion\":\"gemini-4-hydrogen-001\",\"responseId\":\"resp-1\"}\r\n\r\n"
+    ]
+  }
+}

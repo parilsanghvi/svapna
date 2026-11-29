@@ -1,0 +1,274 @@
+//! The svapna daemon (P1.1, P1.3). The binary (`svapna-daemon`) only
+//! prepares svapna home, opens the diagnostics log and calls [`run`] with
+//! the production [`Services`]; everything else lives here so the daemon's
+//! tests can start one in their own process with injected parts
+//! (`test_support`, behind the `test-support` feature, P1.3 F1, V18).
+//!
+//! Start-up order: resolve svapna home and create its folders (K15), open the
+//! diagnostics log (L5), create the pipe as first instance (S3), and only
+//! then write a fresh token (H2). A daemon that fails S3 logs the reason and
+//! exits non-zero without touching the token file. Then the store is
+//! opened (P1.2): stale temp files and expired task records of deleted
+//! chats are cleaned up (S21, S38, S41), `config.toml` is read (C1), and git
+//! is located for project identity (S27). The resolved home is logged at
+//! every start (S42).
+
+mod conn;
+pub mod log;
+mod token;
+
+#[cfg(feature = "test-support")]
+pub mod test_support;
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use svapna_ipc::home::{daemon_dir, home_hash_for, logs_dir, pipe_name_for_home};
+use svapna_ipc::server::PipeListener;
+use svapna_protocol::{BuildVersion, ConfigWarningParams, Secret};
+use svapna_provider::{GeminiOptions, GeminiProvider, KeyEntry, WindowsKeyStore};
+use svapna_store::{ConfigWarning, GitLocatorInputs, ProjectResolver, Store, locate_git};
+use svapna_winsys::pipe::is_name_in_use;
+use tokio::sync::watch;
+use tokio::task::JoinSet;
+
+/// The provider crate, for callers of the test-only constructor.
+pub use svapna_provider as provider;
+
+/// Exit code for a failed start-up before the pipe exists.
+pub const EXIT_STARTUP_FAILED: u8 = 1;
+
+/// Exit code when another process already holds the pipe name (S3, L1).
+pub const EXIT_PIPE_IN_USE: u8 = 2;
+
+/// How long shutdown waits for connections to close (L3: exit within 5 s).
+const CLOSE_WAIT: Duration = Duration::from_secs(3);
+
+/// What the daemon serves besides the pipe protocol.
+#[derive(Debug, Clone)]
+pub struct Services {
+    /// The Gemini provider. Its key store and entry are where
+    /// `provider.setKey` writes the key (K1, K2).
+    pub provider: GeminiProvider,
+}
+
+impl Services {
+    /// The production services for `home`: the Windows Credential Manager
+    /// store, the home-scoped entry, and the real transport.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the home hash cannot be computed or the store cannot be
+    /// opened.
+    pub fn production(home: &Path) -> io::Result<Self> {
+        let entry = gemini_entry(home)?;
+        let keys = WindowsKeyStore::new().map_err(io::Error::other)?;
+        Ok(Self {
+            provider: GeminiProvider::production(Arc::new(keys), entry, GeminiOptions::default()),
+        })
+    }
+}
+
+/// The Gemini key's entry for `home` (K1): service `svapna`, user
+/// `gemini-<the 12-character home hash>`.
+///
+/// # Errors
+///
+/// Fails if the home cannot be created or resolved.
+pub fn gemini_entry(home: &Path) -> io::Result<KeyEntry> {
+    Ok(KeyEntry::gemini(&home_hash_for(home)?))
+}
+
+/// Creates svapna home, `daemon\` and `logs\` if missing (K15).
+///
+/// # Errors
+///
+/// Fails if a folder cannot be created.
+pub fn prepare_home(home: &Path) -> io::Result<()> {
+    for dir in [home.to_path_buf(), daemon_dir(home), logs_dir(home)] {
+        std::fs::create_dir_all(&dir)?;
+    }
+    Ok(())
+}
+
+/// Runs the daemon for `home` until `daemon.shutdown` (L2, L3).
+pub async fn run(home: &Path, services: Services) -> ExitCode {
+    let bound = match bind(home) {
+        Ok(bound) => bound,
+        Err(failure) => return ExitCode::from(failure.code),
+    };
+    let (shutdown, _) = watch::channel(false);
+    serve(home, bound, services, shutdown).await
+}
+
+/// This build's version (H5, K2).
+fn this_version() -> BuildVersion {
+    BuildVersion {
+        semver: env!("CARGO_PKG_VERSION").to_owned(),
+        build_id: env!("SVAPNA_BUILD_ID").to_owned(),
+    }
+}
+
+/// A pipe created as first instance, with its token written (S3, H2), and the
+/// store opened (P1.2).
+struct Bound {
+    listener: PipeListener,
+    token: Secret,
+    version: BuildVersion,
+    home: PathBuf,
+    config_warning: Option<ConfigWarningParams>,
+    resolver: Arc<ProjectResolver>,
+}
+
+/// The config warnings as sent to clients after the handshake (C3, S14).
+fn config_warning_params(warnings: &[ConfigWarning]) -> Option<ConfigWarningParams> {
+    if warnings.is_empty() {
+        return None;
+    }
+    Some(ConfigWarningParams {
+        keys: warnings
+            .iter()
+            .filter_map(ConfigWarning::key)
+            .map(str::to_owned)
+            .collect(),
+        unreadable: warnings.contains(&ConfigWarning::Unreadable),
+    })
+}
+
+/// Why the daemon could not start; already logged.
+#[derive(Debug)]
+struct StartFailure {
+    code: u8,
+}
+
+fn bind(home: &Path) -> Result<Bound, StartFailure> {
+    let version = this_version();
+    let pipe = pipe_name_for_home(home).map_err(|e| {
+        tracing::error!(reason = "the pipe name could not be computed", error = %e, "daemon not started");
+        StartFailure {
+            code: EXIT_STARTUP_FAILED,
+        }
+    })?;
+
+    // S3: first instance, or exit without touching the token file.
+    let listener = match PipeListener::bind_first(&pipe) {
+        Ok(listener) => listener,
+        Err(e) if is_name_in_use(&e) => {
+            tracing::error!(
+                reason = "another process already holds the pipe name",
+                pipe = pipe.as_str(),
+                "daemon not started"
+            );
+            return Err(StartFailure {
+                code: EXIT_PIPE_IN_USE,
+            });
+        }
+        Err(e) => {
+            tracing::error!(reason = "the pipe could not be created", pipe = pipe.as_str(), error = %e, "daemon not started");
+            return Err(StartFailure {
+                code: EXIT_STARTUP_FAILED,
+            });
+        }
+    };
+
+    // H2: only after the pipe exists.
+    let token = token::generate().map_err(|e| {
+        tracing::error!(error = %e, "the token could not be generated");
+        StartFailure {
+            code: EXIT_STARTUP_FAILED,
+        }
+    })?;
+    if let Err(e) = token::write(home, &token) {
+        tracing::error!(error = %e, "the token file could not be written");
+        return Err(StartFailure {
+            code: EXIT_STARTUP_FAILED,
+        });
+    }
+
+    // P1.2: the store, its start-up cleanup, config and git.
+    let store = Arc::new(Store::open(home));
+    let stale = store.clean_stale_temp_files();
+    let expired = store.purge_expired_deleted_chats();
+    let config = store.load_config();
+    let git = locate_git(&GitLocatorInputs::from_system());
+
+    tracing::info!(
+        pid = std::process::id(),
+        semver = version.semver.as_str(),
+        build_id = version.build_id.as_str(),
+        pipe = pipe.as_str(),
+        home = %home.display(),
+        git = git.as_ref().map(|g| g.display().to_string()),
+        stale_temp_files = stale,
+        expired_deleted_chats = expired,
+        "daemon started"
+    );
+    Ok(Bound {
+        listener,
+        token,
+        version,
+        home: home.to_path_buf(),
+        config_warning: config_warning_params(&config.warnings),
+        resolver: Arc::new(ProjectResolver::new(Arc::clone(&store), git)),
+    })
+}
+
+async fn serve(
+    home: &Path,
+    bound: Bound,
+    services: Services,
+    shutdown: watch::Sender<bool>,
+) -> ExitCode {
+    let Bound {
+        mut listener,
+        token,
+        version,
+        home: bound_home,
+        config_warning,
+        resolver,
+    } = bound;
+    let mut stopping = shutdown.subscribe();
+    let shared = Arc::new(conn::Shared {
+        token,
+        version,
+        shutdown,
+        home: bound_home,
+        config_warning,
+        resolver,
+        services,
+    });
+    let mut connections = JoinSet::new();
+    let mut next_conn: u64 = 1;
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok(accepted) => {
+                    let conn = next_conn;
+                    next_conn += 1;
+                    tracing::info!(conn, pid = accepted.client_pid, "connection accepted");
+                    connections.spawn(conn::serve(Arc::clone(&shared), accepted.pipe, conn, accepted.client_pid));
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "a connection could not be accepted");
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            },
+            _ = stopping.changed() => break,
+            Some(_) = connections.join_next(), if !connections.is_empty() => {}
+        }
+    }
+
+    // L3: stop accepting, close every connection, delete the token, exit 0.
+    drop(listener);
+    let _ = tokio::time::timeout(CLOSE_WAIT, async {
+        while connections.join_next().await.is_some() {}
+    })
+    .await;
+    connections.abort_all();
+    token::remove(home);
+    tracing::info!("daemon stopped");
+    ExitCode::SUCCESS
+}

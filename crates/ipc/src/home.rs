@@ -112,17 +112,34 @@ pub fn canonical_home(home: &Path) -> io::Result<String> {
     Ok(normalize_final_path(&resolved.to_string_lossy()))
 }
 
-/// The pipe name for a user SID and a canonical home string (S1). Pure:
-/// `\\.\pipe\svapna-<SID>-<first 12 hex chars of SHA-256 of the UTF-8
-/// bytes of the canonical home>`.
+/// The home hash of a canonical home string (S1, K14): the first 12 hex
+/// characters of the SHA-256 of its UTF-8 bytes. Pure. It names the pipe
+/// (S1) and the home-scoped keychain entry (P1.3 K1).
 #[must_use]
-pub fn pipe_name(user_sid: &str, canonical_home: &str) -> String {
+pub fn home_hash(canonical_home: &str) -> String {
     let digest = Sha256::digest(canonical_home.as_bytes());
     let mut hex = String::with_capacity(12);
     for byte in digest.iter().take(6) {
         let _ = write!(hex, "{byte:02x}");
     }
-    format!(r"\\.\pipe\svapna-{user_sid}-{hex}")
+    hex
+}
+
+/// The home hash for `home` (K14), through [`canonical_home`] and
+/// [`home_hash`]. Creates the home folder if missing.
+///
+/// # Errors
+///
+/// Fails if the home cannot be created or resolved.
+pub fn home_hash_for(home: &Path) -> io::Result<String> {
+    Ok(home_hash(&canonical_home(home)?))
+}
+
+/// The pipe name for a user SID and a canonical home string (S1). Pure:
+/// `\\.\pipe\svapna-<SID>-<the home hash>`.
+#[must_use]
+pub fn pipe_name(user_sid: &str, canonical_home: &str) -> String {
+    format!(r"\\.\pipe\svapna-{user_sid}-{}", home_hash(canonical_home))
 }
 
 /// The pipe name for `home` and the current user (S1), through

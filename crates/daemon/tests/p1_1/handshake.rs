@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::support::{
-    PROTO, Read, SEMVER, TempDir, TestDaemon, code, hello_params, request, shutdown_params,
-    this_version, version,
+    NOT_A_PROVIDER, PROTO, Read, SEMVER, TempDir, TestDaemon, code, hello_params, request,
+    shutdown_params, this_version, version,
 };
 
 const MKEY: &str = "MKEY-8f2a61d0-key-marker";
@@ -27,7 +27,7 @@ async fn t08_request_before_hello() {
         request(
             2,
             "provider.setKey",
-            json!({ "provider": "gemini", "key": MKEY }),
+            json!({ "provider": NOT_A_PROVIDER, "key": MKEY }),
         ),
         request(3, "foo.bar", json!({ "x": MPARAM })),
     ];
@@ -238,7 +238,7 @@ async fn t12_protocol_mismatch() {
         let r = raw
             .call(
                 "provider.setKey",
-                json!({ "provider": "gemini", "key": MKEY }),
+                json!({ "provider": NOT_A_PROVIDER, "key": MKEY }),
             )
             .await;
         assert_eq!(code(&r), Some(-32003), "setKey on mismatch: {r}");

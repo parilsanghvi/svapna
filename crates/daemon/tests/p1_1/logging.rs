@@ -10,8 +10,8 @@ use svapna_ipc::{ClientConfig, CurrentUserOwnerCheck, connect_or_start};
 use svapna_protocol::BuildVersion;
 
 use super::support::{
-    BUILD_ID, MIB16, PROTO, Read, SEMVER, TempDir, TestDaemon, field, hello_params, log_lines,
-    log_text, request, shutdown_params, this_version,
+    BUILD_ID, MIB16, NOT_A_PROVIDER, PROTO, Read, SEMVER, TempDir, TestDaemon, field, hello_params,
+    log_lines, log_text, request, shutdown_params, this_version,
 };
 
 const MKEY: &str = "MKEY-40a1-secret-key-marker";
@@ -26,7 +26,7 @@ async fn leaky_session(d: &TestDaemon) -> Vec<String> {
     for (method, params) in [
         (
             "provider.setKey",
-            json!({ "provider": "gemini", "key": MKEY }),
+            json!({ "provider": NOT_A_PROVIDER, "key": MKEY }),
         ),
         ("foo.bar", json!({ "x": MPARAM })),
         (
@@ -48,7 +48,7 @@ async fn leaky_session(d: &TestDaemon) -> Vec<String> {
     p["clientVersion"] = json!(format!("{MPARAM}-cv"));
     lines.push(bad_cv.call("daemon.hello", p).await.to_string());
     let fragment = format!(
-        "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"provider.setKey\",\"params\":{{\"key\":\"{MKEY} {MRAW}"
+        "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"provider.setKey\",\"params\":{{\"provider\":\"{NOT_A_PROVIDER}\",\"key\":\"{MKEY} {MRAW}"
     );
     let utf8 = {
         let mut b = format!("{{\"x\":\"{MRAW}").into_bytes();
@@ -238,7 +238,7 @@ async fn t42_client_library_logs() {
         .client
         .request(
             "provider.setKey",
-            &json!({ "provider": "gemini", "key": MKEY }),
+            &json!({ "provider": NOT_A_PROVIDER, "key": MKEY }),
         )
         .await;
     assert!(r.is_err());
