@@ -210,8 +210,8 @@ enum Cancelled {
     /// A loop runs: its Stop signal and its task, once known (the
     /// `cancelRequested` record is stored before the signal is set, W1).
     Running {
+        claim: u64,
         cancel: Arc<CancelToken>,
-        task_id: Option<String>,
     },
     /// A queued resume was cancelled; the claim holds the chat while the
     /// Stop's records are stored.
@@ -278,6 +278,22 @@ impl ChatHub {
         }
     }
 
+    /// For a run that still holds its claim: its task, once known (W1).
+    /// `None` once the run's final record is stored (it releases the claim
+    /// under the chat's write lock).
+    #[expect(
+        clippy::option_option,
+        reason = "outer: the claim still runs; inner: its task is known yet"
+    )]
+    fn run_task(&self, chat: &ChatId, claim: u64) -> Option<Option<String>> {
+        self.lock()
+            .chats
+            .get(chat)
+            .and_then(|rt| rt.run.as_ref())
+            .filter(|r| r.claim == claim)
+            .map(|r| r.task_id.clone())
+    }
+
     /// The chat's write lock (P2, W1).
     fn write_lock(&self, chat: &ChatId) -> Arc<Mutex<()>> {
         Arc::clone(&self.lock().chats.entry(chat.clone()).or_default().write)
@@ -336,8 +352,8 @@ impl ChatHub {
         };
         if let Some(run) = &rt.run {
             return Cancelled::Running {
+                claim: run.claim,
                 cancel: Arc::clone(&run.cancel),
-                task_id: run.task_id.clone(),
             };
         }
         if let Some(task_id) = rt.queued.take() {
@@ -358,7 +374,7 @@ impl ChatHub {
     fn stop_everything(
         &self,
     ) -> (
-        Vec<(ChatId, Arc<CancelToken>, Option<String>)>,
+        Vec<(ChatId, u64, Arc<CancelToken>)>,
         Vec<(ChatId, u64, String)>,
     ) {
         let mut state = self.lock();
@@ -367,7 +383,7 @@ impl ChatHub {
         let mut queued = Vec::new();
         for (chat, rt) in &mut state.chats {
             if let Some(run) = &rt.run {
-                running.push((chat.clone(), Arc::clone(&run.cancel), run.task_id.clone()));
+                running.push((chat.clone(), run.claim, Arc::clone(&run.cancel)));
             } else if let Some(task_id) = rt.queued.take() {
                 queued.push((chat.clone(), task_id));
             }
@@ -593,7 +609,7 @@ fn append_and_publish(
     let lock = hub.write_lock(chat);
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
     for event in events {
-        let seq = store.append_message(chat, &records::record_body(&event, Map::new()))?;
+        let seq = store.append_message_quiet(chat, &records::record_body(&event, Map::new()))?;
         hub.publish_event(chat, seq, &event);
     }
     Ok(())
@@ -979,31 +995,54 @@ async fn stop_queued(shared: &Shared, chat: &ChatId, claim: u64, task_id: String
 }
 
 /// Stops a running loop (S1, W1): the durable `cancelRequested` record
-/// first, then the Stop signal.
+/// first, then the Stop signal. False when the run had already stored its
+/// final record (the chat is no longer running).
 async fn stop_running(
     shared: &Shared,
     chat: &ChatId,
-    cancel: &CancelToken,
-    task_id: Option<String>,
-) {
-    if let Some(task_id) = task_id {
-        let store = Arc::clone(&shared.store);
-        let hub = Arc::clone(&shared.chats);
-        let target = chat.clone();
-        let stored = blocking(move || {
-            append_and_publish(
-                &store,
-                &hub,
-                &target,
-                vec![ChatEvent::CancelRequested { task_id }],
-            )
-        })
-        .await;
-        if let Ok(Err(e)) = stored {
+    claim: u64,
+    cancel: &Arc<CancelToken>,
+) -> bool {
+    let store = Arc::clone(&shared.store);
+    let hub = Arc::clone(&shared.chats);
+    let target = chat.clone();
+    let signal = Arc::clone(cancel);
+    // Decided under the chat's write lock, where the run stores its final
+    // record and releases its claim: a Stop is accepted only before that
+    // record, and then the run ends as the user's Stop (B2).
+    let accepted = blocking(move || -> Result<bool, StoreError> {
+        let lock = hub.write_lock(&target);
+        let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(task_id) = hub.run_task(&target, claim) else {
+            return Ok(false);
+        };
+        if signal.is_cancelled() {
+            // A second cancel while the Stop finishes (W10).
+            return Ok(true);
+        }
+        if let Some(task_id) = task_id {
+            let event = ChatEvent::CancelRequested { task_id };
+            let seq =
+                store.append_message_quiet(&target, &records::record_body(&event, Map::new()))?;
+            hub.publish_event(&target, seq, &event);
+        }
+        signal.cancel();
+        Ok(true)
+    })
+    .await;
+    match accepted {
+        Ok(Ok(accepted)) => accepted,
+        Ok(Err(e)) => {
             tracing::warn!(chat = %chat, error = %e, "the cancel request could not be stored");
+            // The Stop still holds; only its durable record is missing.
+            cancel.cancel();
+            true
+        }
+        Err(_) => {
+            cancel.cancel();
+            true
         }
     }
-    cancel.cancel();
 }
 
 /// Fails with `unknownChat` for a chat that does not exist (W10).
@@ -1020,7 +1059,11 @@ pub async fn cancel(shared: &Shared, params: Option<&Value>) -> Result<Value, Ch
     let id = chat_id_param(params)?;
     known(shared, &id).await?;
     match shared.chats.cancel(&id) {
-        Cancelled::Running { cancel, task_id } => stop_running(shared, &id, &cancel, task_id).await,
+        Cancelled::Running { claim, cancel } => {
+            if !stop_running(shared, &id, claim, &cancel).await {
+                return Err(ChatError::Reason(InvalidParamsReason::NotRunning));
+            }
+        }
         Cancelled::Queued { claim, task_id } => stop_queued(shared, &id, claim, task_id).await,
         Cancelled::NotRunning => return Err(ChatError::Reason(InvalidParamsReason::NotRunning)),
     }
@@ -1038,8 +1081,8 @@ pub async fn stop_all_for_quit(shared: &Shared) {
     let work = async {
         // Each Stop's own records are one quick append; the loops then
         // finish in parallel, each in its own task.
-        for (chat, cancel, task) in &running {
-            stop_running(shared, chat, cancel, task.clone()).await;
+        for (chat, claim, cancel) in &running {
+            let _ = stop_running(shared, chat, *claim, cancel).await;
         }
         for (chat, claim, task) in queued {
             stop_queued(shared, &chat, claim, task).await;
@@ -1059,7 +1102,7 @@ pub async fn stop_all_for_quit(shared: &Shared) {
     };
     let _ = tokio::time::timeout(QUIT_STOP_WAIT, work).await;
     // Whatever happened above, every loop has its Stop signal.
-    for (_, cancel, _) in &running {
+    for (_, _, cancel) in &running {
         cancel.cancel();
     }
 }

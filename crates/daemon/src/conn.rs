@@ -217,7 +217,7 @@ impl Connection {
                 Flow::Continue => {}
                 Flow::Close(reason) => return reason,
                 Flow::Shutdown => {
-                    let _ = self.shared.shutdown.send(true);
+                    let _ = self.shared.shutdown.send_replace(true);
                     let close_by = self
                         .close_by
                         .unwrap_or_else(|| Instant::now() + SHUTDOWN_DRAIN);

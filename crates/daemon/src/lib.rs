@@ -363,7 +363,11 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
             },
-            _ = stopping.changed() => break,
+            // `wait_for` also sees a stop sent before this task first ran
+            // (a test daemon stopped right after it starts).
+            () = async {
+                let _ = stopping.wait_for(|stop| *stop).await;
+            } => break,
             Some(_) = connections.join_next(), if !connections.is_empty() => {}
         }
     }

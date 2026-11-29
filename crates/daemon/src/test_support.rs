@@ -192,7 +192,7 @@ impl TestDaemon {
     /// Fails if the daemon's task panicked.
     pub async fn stop(self) -> io::Result<ExitCode> {
         chats::stop_all_for_quit(&self.shared).await;
-        let _ = self.shared.shutdown.send(true);
+        let _ = self.shared.shutdown.send_replace(true);
         self.task.await.map_err(io::Error::other)
     }
 }

@@ -270,6 +270,9 @@ struct Recorder {
     finished: bool,
     /// The run's clock, for the meta.json limit (W14).
     clock: Arc<dyn Clock>,
+    /// The run's Stop signal, checked under the write lock before a
+    /// terminal record (B2).
+    cancel: Arc<CancelToken>,
     /// When meta.json was last written, on that clock.
     meta_written: Option<Duration>,
 }
@@ -282,18 +285,24 @@ impl Recorder {
         event: ChatEvent,
         stored_only: Map<String, Value>,
     ) -> Result<u64, Fault> {
-        self.put_inner(event, stored_only, None).await
+        self.put_inner(event, stored_only, None, false)
+            .await
+            .map(|seq| seq.unwrap_or(0))
     }
 
     /// As [`Recorder::put`]; for the run's final event, the chat is set
     /// `idle` and the sink told the run is over between storing and
-    /// publishing (T2).
+    /// publishing (T2). With `guard`, the Stop signal is checked under the
+    /// chat's write lock first: if `chat.cancel` was accepted (its
+    /// `cancelRequested` stored under the same lock), nothing is stored and
+    /// `None` comes back, so the run ends as the user's Stop (P1.5 B2, W1).
     async fn put_inner(
         &mut self,
         event: ChatEvent,
         stored_only: Map<String, Value>,
         last: Option<ChatState>,
-    ) -> Result<u64, Fault> {
+        guard: bool,
+    ) -> Result<Option<u64>, Fault> {
         let body = record_body(&event, stored_only);
         let store = Arc::clone(&self.store);
         let sink = Arc::clone(&self.sink);
@@ -317,11 +326,15 @@ impl Recorder {
             _ => None,
         };
         let terminal = last.is_some();
+        let cancel = Arc::clone(&self.cancel);
         let (seq, mut body) = blocking(move || {
             let lock = sink.write_lock(&chat);
             let _guard = lock
                 .as_ref()
                 .map(|l| l.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+            if guard && cancel.is_cancelled() {
+                return (Ok(None), body);
+            }
             let seq = match store.append_message_quiet(&chat, &body) {
                 Ok(seq) => seq,
                 Err(e) => return (Err(e), body),
@@ -337,7 +350,7 @@ impl Recorder {
                 sink.finish(&chat);
             }
             sink.publish(&chat, seq, &event);
-            (Ok(seq), body)
+            (Ok(Some(seq)), body)
         })
         .await
         .ok_or(Fault)?;
@@ -345,6 +358,9 @@ impl Recorder {
             tracing::error!(chat = %self.chat_id, error = %e, "a chat record could not be stored; the run stops");
             Fault
         })?;
+        let Some(seq) = seq else {
+            return Ok(None);
+        };
         if state.is_some() || flush {
             self.meta_written = Some(now);
         }
@@ -353,7 +369,7 @@ impl Recorder {
         }
         body.insert("seq".to_owned(), Value::from(seq));
         self.history.apply(&body);
-        Ok(seq)
+        Ok(Some(seq))
     }
 
     /// Appends a `log.jsonl` record. A failure is a diagnostics warning,
@@ -372,17 +388,21 @@ impl Recorder {
         rfc3339_utc(self.store.clock().now())
     }
 
+    /// Stores a `taskState`. A terminal one other than the user's Stop is
+    /// guarded (B2): false when a Stop was accepted first and nothing was
+    /// stored.
     async fn task_state(
         &mut self,
         state: TaskRunState,
         reason: Option<StopReason>,
-    ) -> Result<(), Fault> {
+    ) -> Result<bool, Fault> {
         // P1.5 M1: `waiting` leaves the chat idle, `stopped` stopped.
         let last = match state {
             TaskRunState::Running => None,
             TaskRunState::Waiting => Some(ChatState::Idle),
             TaskRunState::Stopped => Some(ChatState::Stopped),
         };
+        let guard = last.is_some() && reason != Some(StopReason::UserStopped);
         self.put_inner(
             ChatEvent::TaskState {
                 task_id: self.task_id.clone(),
@@ -391,22 +411,48 @@ impl Recorder {
             },
             Map::new(),
             last,
+            guard,
         )
         .await
-        .map(|_| ())
+        .map(|seq| seq.is_some())
     }
 
-    /// `error` then `taskState stopped` (G3, H6).
-    async fn stop(&mut self, reason: StopReason, message: String) -> Result<RunOutcome, Fault> {
+    /// The user's Stop as the run's end (S4): `error userStopped`, then
+    /// `taskState stopped userStopped`, never guarded.
+    async fn user_stopped(&mut self) -> Result<RunOutcome, Fault> {
+        let reason = StopReason::UserStopped;
         self.put(
             ChatEvent::Error {
                 kind: reason,
-                message,
+                message: copy::USER_STOPPED.to_owned(),
             },
             Map::new(),
         )
         .await?;
         self.task_state(TaskRunState::Stopped, Some(reason)).await?;
+        Ok(RunOutcome::Stopped(reason))
+    }
+
+    /// `error` then `taskState stopped` (G3, H6). A stop for another reason
+    /// that meets an accepted Stop ends as the user's Stop instead (B2).
+    async fn stop(&mut self, reason: StopReason, message: String) -> Result<RunOutcome, Fault> {
+        if reason == StopReason::UserStopped {
+            return self.user_stopped().await;
+        }
+        let stored = self
+            .put_inner(
+                ChatEvent::Error {
+                    kind: reason,
+                    message,
+                },
+                Map::new(),
+                None,
+                true,
+            )
+            .await?;
+        if stored.is_none() || !self.task_state(TaskRunState::Stopped, Some(reason)).await? {
+            return self.user_stopped().await;
+        }
         Ok(RunOutcome::Stopped(reason))
     }
 
@@ -525,6 +571,21 @@ impl Loop {
             .map(|_| ())
     }
 
+    /// Stores `messageStarted` for a new model message (M5, M7).
+    async fn start_message(&mut self) -> Result<String, Fault> {
+        let id = new_message_id();
+        self.rec
+            .put(
+                ChatEvent::MessageStarted {
+                    message_id: id.clone(),
+                    role: MessageRole::Model,
+                },
+                Map::new(),
+            )
+            .await?;
+        Ok(id)
+    }
+
     /// Runs one model call and stores its stream (M7, M8, H3, H4, H30).
     #[expect(
         clippy::too_many_lines,
@@ -554,6 +615,12 @@ impl Loop {
                 event = events.next() => Some(event),
                 () = sleep => None,
                 () = self.cancel.cancelled() => break Ending::Cancelled,
+                // B1: the message starts when its request is sent, so a
+                // Stop or a kill before the first byte still finds it.
+                () = handle.sent(), if message_id.is_none() => {
+                    message_id = Some(self.start_message().await?);
+                    continue;
+                }
             };
             let Some(event) = next else {
                 // The window closed with no new event (H30).
@@ -573,17 +640,7 @@ impl Loop {
                 {
                     break Ending::Error(e.clone());
                 }
-                let id = new_message_id();
-                self.rec
-                    .put(
-                        ChatEvent::MessageStarted {
-                            message_id: id.clone(),
-                            role: MessageRole::Model,
-                        },
-                        Map::new(),
-                    )
-                    .await?;
-                message_id = Some(id);
+                message_id = Some(self.start_message().await?);
             }
             let id = message_id.clone().unwrap_or_default();
             match event {
@@ -919,7 +976,10 @@ impl Loop {
                     return self.rec.stop(reason, message).await;
                 }
                 Ending::Finished(_) if turn.calls.is_empty() => {
-                    self.rec.task_state(TaskRunState::Waiting, None).await?;
+                    if !self.rec.task_state(TaskRunState::Waiting, None).await? {
+                        // B2: a Stop was accepted as the turn ended.
+                        return self.rec.user_stopped().await;
+                    }
                     return Ok(RunOutcome::Waiting);
                 }
                 Ending::Finished(_) => {
@@ -1058,6 +1118,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         finished: false,
         clock: Arc::clone(&clock),
         meta_written: None,
+        cancel: Arc::clone(&cancel),
     };
     let sandbox = blocking(move || Sandbox::new(&folder, &home))
         .await
