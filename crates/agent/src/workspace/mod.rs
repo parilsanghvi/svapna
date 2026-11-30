@@ -1,0 +1,262 @@
+//! Chat clones and their git mechanics (P2.2): making a chat's clone with the user's changes copied in, read-only reasons, the task commit and discard, and deleting a clone only when no work would be lost.
+
+mod checks;
+mod commit;
+mod delete;
+mod fsops;
+mod git;
+mod guard;
+mod prepare;
+mod walk;
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use svapna_store::{GitIdentity, StoreError, WorkspaceRecord};
+
+pub use checks::{MIN_GIT_VERSION, read_only_message};
+pub use commit::{commit_task, discard_task};
+pub use delete::{
+    DeleteOutcome, Unbrought, check_unbrought, delete_clone_folder, recover_at_start,
+    sweep_pending_deletes, validate_clone_folder,
+};
+pub use prepare::{MAX_ATTEMPTS, Prepared, init_repo, prepare};
+
+/// The `tasks.jsonl` field holding a task's start commit (T6, B2), written by P2.5.
+pub const TASK_START_COMMIT_FIELD: &str = "startCommit";
+/// The `tasks.jsonl` field holding a closed task's commit, `null` when it made none (B2), written by P2.5.
+pub const TASK_COMMIT_FIELD: &str = "commit";
+/// The `tasks.jsonl` field holding a task commit's patch id (K4, K7), written by P2.5.
+pub const TASK_PATCH_ID_FIELD: &str = "patchId";
+
+/// The folder clones live in under the user profile (W2, D13).
+pub const CLONES_FOLDER: &str = "svwt";
+
+/// What the workspace operations need from the daemon.
+#[derive(Debug, Clone)]
+pub struct WorkspaceEnv {
+    /// git's absolute path (P1.2 S27); `None` when git is missing.
+    pub git: Option<PathBuf>,
+    /// svapna home: the git calls' working folder and svapna's own files.
+    pub home: PathBuf,
+    /// `%USERPROFILE%\svwt` (W2).
+    pub clones_root: PathBuf,
+    /// The user's global git excludes file (P1.4 H22).
+    pub global_excludes: Option<PathBuf>,
+}
+
+impl WorkspaceEnv {
+    fn runner(&self) -> Option<git::Git> {
+        Some(git::Git::new(
+            self.git.clone()?,
+            self.home.clone(),
+            svapna_store::layout::no_hooks_dir(&self.home),
+            self.global_excludes.clone(),
+        ))
+    }
+
+    fn tmp(&self) -> PathBuf {
+        svapna_store::layout::workspaces_tmp_dir(&self.home)
+    }
+}
+
+/// A flag on a commit or discard result, recorded and never fixed silently (K6, D2, Y3, Y4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TaskFlag {
+    /// The clone's HEAD at close was not the task start commit.
+    AgentCommitsFolded,
+    /// HEAD was not `svapna/<short>`.
+    BranchSwitched,
+    /// The task start commit was not an ancestor of HEAD.
+    HistoryRewritten,
+    /// svapna's config, excludes or attributes file had to be put back (G5, Y15).
+    ConfigRestored,
+    /// The `.git` checks failed (G4).
+    GitDirCheckFailed,
+    /// A nested repository was left out (G6, Y4).
+    NestedRepoSkipped,
+    /// A link or hard-linked file was left out (G7, Y3, Y4).
+    LinkSkipped,
+}
+
+/// A path's change against the task start commit (K4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChangeStatus {
+    /// New.
+    Added,
+    /// Changed content.
+    Modified,
+    /// Removed.
+    Deleted,
+    /// Changed kind, such as a file becoming a link entry.
+    TypeChanged,
+}
+
+/// One changed path (K4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangedPath {
+    /// The repo-relative path, forward slashes.
+    pub path: String,
+    /// How it changed.
+    pub status: ChangeStatus,
+}
+
+/// Why a work-tree path was left out of a commit or discard (G6, G7, Y3, Y5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SkipKind {
+    /// A nested repository.
+    NestedRepo,
+    /// A junction or symbolic link.
+    Link,
+    /// A file with more than one hard link.
+    HardLink,
+    /// An online-only cloud placeholder.
+    OnlineOnly,
+}
+
+/// One left-out path (K4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedPath {
+    /// The repo-relative path, forward slashes.
+    pub path: String,
+    /// Why.
+    pub reason: SkipKind,
+}
+
+/// An identity field that fell back to svapna's default (K3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IdentityFallback {
+    /// `svapna`.
+    AuthorName,
+    /// `svapna@localhost.invalid`.
+    AuthorEmail,
+    /// `svapna`.
+    CommitterName,
+    /// `svapna@localhost.invalid`.
+    CommitterEmail,
+}
+
+/// What `commit_task` did (K4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitResult {
+    /// The task commit; `None` when nothing changed (M6).
+    pub commit: Option<String>,
+    /// Its patch id (K7).
+    pub patch_id: Option<String>,
+    /// Every changed path against the task start commit.
+    pub changed: Vec<ChangedPath>,
+    /// The paths left out (G6, G7, Y3, Y5).
+    pub skipped: Vec<SkippedPath>,
+    /// K6's flags.
+    pub flags: Vec<TaskFlag>,
+    /// Identity fields that fell back to svapna's defaults (K3).
+    pub identity_fallbacks: Vec<IdentityFallback>,
+}
+
+/// What `discard_task` did (D1, D2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscardResult {
+    /// Untracked, non-ignored entries removed, nested repositories and links included.
+    pub removed: Vec<String>,
+    /// The flags of K6.
+    pub flags: Vec<TaskFlag>,
+}
+
+/// Why a commit or discard did not happen.
+#[derive(Debug)]
+pub enum WorkspaceError {
+    /// The chat has no ready clone.
+    NoClone,
+    /// The clone's `.git` or a recorded commit failed G4's checks; the workspace is now `damaged` (S1), with this record.
+    Damaged {
+        /// What failed.
+        reason: String,
+        /// The flags so far, `gitDirCheckFailed` among them.
+        flags: Vec<TaskFlag>,
+        /// The record as now written.
+        record: Box<WorkspaceRecord>,
+    },
+    /// Cancelled before the branch moved; nothing changed (Y13).
+    Cancelled,
+    /// A git call hit its timeout; the branch is as it was (K1, D2).
+    Timeout {
+        /// The flags so far.
+        flags: Vec<TaskFlag>,
+    },
+    /// git failed.
+    Git(String),
+    /// A file operation failed.
+    Io(String),
+    /// The store failed.
+    Store(StoreError),
+}
+
+impl std::fmt::Display for WorkspaceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoClone => f.write_str("the chat has no clone"),
+            Self::Damaged { reason, .. } => write!(f, "the clone can't be trusted: {reason}"),
+            Self::Cancelled => f.write_str("cancelled"),
+            Self::Timeout { .. } => f.write_str("a git call timed out"),
+            Self::Git(e) | Self::Io(e) => f.write_str(e),
+            Self::Store(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for WorkspaceError {}
+
+impl From<StoreError> for WorkspaceError {
+    fn from(e: StoreError) -> Self {
+        Self::Store(e)
+    }
+}
+
+/// `svapna/<short chat id>` (W3).
+#[must_use]
+pub fn branch_name(chat: &svapna_store::ChatId) -> String {
+    format!("svapna/{}", chat.short())
+}
+
+/// The identity a commit uses, field by field with K3's fallbacks, and which fields fell back.
+fn resolve_identity(identity: &GitIdentity) -> ([String; 4], Vec<IdentityFallback>) {
+    let mut fallbacks = Vec::new();
+    let mut pick = |value: &Option<String>, fallback: &str, which: IdentityFallback| {
+        if let Some(v) = value.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+            v.to_owned()
+        } else {
+            fallbacks.push(which);
+            fallback.to_owned()
+        }
+    };
+    let name = "svapna";
+    let email = "svapna@localhost.invalid";
+    let out = [
+        pick(&identity.author_name, name, IdentityFallback::AuthorName),
+        pick(&identity.author_email, email, IdentityFallback::AuthorEmail),
+        pick(
+            &identity.committer_name,
+            name,
+            IdentityFallback::CommitterName,
+        ),
+        pick(
+            &identity.committer_email,
+            email,
+            IdentityFallback::CommitterEmail,
+        ),
+    ];
+    (out, fallbacks)
+}
+
+/// The clone's root for a ready clone record.
+fn clone_root(record: &WorkspaceRecord) -> Option<&Path> {
+    record.path.as_deref().map(Path::new)
+}

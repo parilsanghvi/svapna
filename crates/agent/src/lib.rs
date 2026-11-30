@@ -10,6 +10,7 @@ pub mod repair;
 pub mod run;
 pub mod tail;
 pub mod tools;
+pub mod workspace;
 
 use std::path::PathBuf;
 
