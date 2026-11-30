@@ -132,11 +132,10 @@ fn t027_cd_inside_group() {
     );
     assert!(path_args(&v).contains(&w(r"src\main.rs").to_lowercase()));
     let v = t.bash("{ cd src && cat main.rs; }; cat x");
-    let args = path_args(&v);
-    let judged_from_start = args.contains(&w("x").to_lowercase());
+    assert_eq!(v.decision, Ask, "{v:?}");
     assert!(
-        !fully_parsed(&v) || (args.contains(&w(r"src\x").to_lowercase()) && !judged_from_start),
-        "bash keeps the group's folder after it, so `cat x` reads W\\src\\x: {v:?}"
+        !fully_parsed(&v),
+        "W24: a cd in a group followed by another command is not fully parsed: {v:?}"
     );
 }
 

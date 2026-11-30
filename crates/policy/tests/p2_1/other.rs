@@ -1122,9 +1122,8 @@ fn t080_empty_and_trivial() {
     out.done();
 }
 
-/// T-P2.1-065 (R2): a hand-written anchored literal rule that names a folder covers what is inside it, as in gitignore.
+/// T-P2.1-065 (R2, W24): an anchored literal allow rule covers everything under it when the path is an existing folder; a file or a missing path covers only itself.
 #[test]
-#[ignore = "P2.1 possible code bug (R2, from fix aeb74d3): an anchored literal allow rule naming an existing folder (`allow write /docs`) no longer covers files inside it; gitignore-style matching covers a matched folder's contents"]
 fn t065_literal_folder_rule_covers_contents() {
     let v = T::new()
         .rules(vec![allow_write("/docs")])
@@ -1136,4 +1135,19 @@ fn t065_literal_folder_rule_covers_contents() {
         .rules(vec![allow_read("C:/data")])
         .read(r"C:\data\x");
     assert_eq!(v.decision, Allow, "{v:?}");
+    let v = T::new()
+        .rules(vec![allow_write("/newdir")])
+        .write(&w(r"newdir\x"));
+    assert_eq!(v.decision, Ask, "a missing path covers only itself: {v:?}");
+    let v = T::new()
+        .rules(vec![allow_write("/README.md")])
+        .write(&w(r"README.md\x"));
+    assert_eq!(v.decision, Ask, "a file covers only itself: {v:?}");
+    let v = T::new()
+        .rules(vec![allow_read("/.ssh")])
+        .read(&w(r".ssh\id_rsa"));
+    assert_eq!(
+        v.decision, Deny,
+        "the .ssh folder does not exist, so the rule names only itself (W24): {v:?}"
+    );
 }
