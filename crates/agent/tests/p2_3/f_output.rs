@@ -63,7 +63,7 @@ fn t58_utf8_split_across_reads() {
         assert_eq!(model_out(&r.model_text), want);
         assert!(!r.model_text.contains(LOSSY_NOTE));
     }
-    let many: Vec<u8> = "日".repeat(600).into_bytes();
+    let many: Vec<u8> = "日".repeat(300).into_bytes();
     let pieces: Vec<&[u8]> = many.chunks(1).collect();
     let cmd = pieces
         .iter()
@@ -71,7 +71,7 @@ fn t58_utf8_split_across_reads() {
         .collect::<Vec<_>>()
         .join(";");
     let r = spy_run(&lab, &spy, &cmd);
-    assert_eq!(r.log_text, "日".repeat(600));
+    assert_eq!(r.log_text, "日".repeat(300));
 }
 
 /// T-P2.3-59: invalid UTF-8 is replaced as `from_utf8_lossy` does and noted once (O1, A12, Q35).

@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use svapna_agent::shell::{
-    CommandRefusal, LEFTOVERS_NOTE, LOSSY_NOTE, MAX_COMMAND_LINE, Shell, check_command,
+    CommandRefusal, LEFTOVERS_NOTE, LOSSY_NOTE, MAX_BASH_COMMAND, Shell, check_command,
 };
 use svapna_policy::ShellKind;
 
@@ -497,52 +497,35 @@ fn boundary(shell: &Shell, prefix: &str, unit: &str) -> usize {
     lo
 }
 
-/// The UTF-16 length of the bash command line for `command` (the coder's MSYS quoting: `\` and `"` doubled by a backslash).
-fn bash_line_len(shell: &Shell, command: &str) -> usize {
-    let quoted: usize = command.encode_utf16().count()
-        + command.chars().filter(|c| *c == '\\' || *c == '"').count()
-        + 2;
-    shell.path.as_os_str().encode_wide_len() + 2 + " --noprofile --norc -c -- ".len() + quoted
+/// A command of exactly `units` UTF-16 units: `prefix`, then `unit` as often as fits, then `a`s.
+fn sized(prefix: &str, unit: &str, suffix: &str, units: usize) -> String {
+    let fixed = prefix.encode_utf16().count() + suffix.encode_utf16().count();
+    let each = unit.encode_utf16().count();
+    let n = (units - fixed) / each;
+    let pad = units - fixed - n * each;
+    let s = format!("{prefix}{}{}{suffix}", unit.repeat(n), "a".repeat(pad));
+    assert_eq!(s.encode_utf16().count(), units);
+    s
 }
 
-trait WideLen {
-    fn encode_wide_len(&self) -> usize;
-}
-
-impl WideLen for std::ffi::OsStr {
-    fn encode_wide_len(&self) -> usize {
-        use std::os::windows::ffi::OsStrExt as _;
-        self.encode_wide().count()
-    }
-}
-
-/// What X4's bash check reserves for Git Bash's launcher (Fable's ruling: 64).
-const LAUNCHER_RESERVE: usize = 64;
-
-/// T-P2.3-18: the length limit is on the final command line, with 64 characters kept for the launcher; at the limit it runs, one over is refused unrun (X4, A7).
+/// T-P2.3-18: Git Bash commands are limited to `MAX_BASH_COMMAND` (8,000) UTF-16 units of text, PowerShell's to the final command line; at the limit a command runs, one over is refused unrun (X4, A7, Fable's ruling on bug 1).
 #[test]
 fn t18_length_limit() {
     let lab = Lab::new("t18");
     let spy_dir = lab.root.join("spy");
     let spy = h::spy(&spy_dir, "bash.exe", ShellKind::Bash);
-    for (prefix, unit) in [(": ", "a"), (": ", "\""), (": x", "\\"), (": ", "😀")] {
-        let n = boundary(&spy, prefix, unit);
-        let at = format!("{prefix}{}", unit.repeat(n));
-        let over = format!("{prefix}{}", unit.repeat(n + 1));
-        let len = bash_line_len(&spy, &at) + 1;
-        assert!(len + LAUNCHER_RESERVE <= MAX_COMMAND_LINE, "{unit}: {len}");
-        assert!(
-            bash_line_len(&spy, &over) + 1 + LAUNCHER_RESERVE > MAX_COMMAND_LINE,
-            "{unit}: one more should not fit"
+    assert_eq!(MAX_BASH_COMMAND, 8_000);
+    for unit in ["a", "\"", "\\", "日", "😀"] {
+        let at = sized(": ", unit, "", MAX_BASH_COMMAND);
+        let over = sized(": ", unit, "", MAX_BASH_COMMAND + 1);
+        assert_eq!(check_command(&spy, &at), Ok(()), "{unit} at the limit");
+        assert_eq!(
+            check_command(&spy, &over),
+            Err(CommandRefusal::TooLongForBash {
+                length: MAX_BASH_COMMAND + 1
+            }),
+            "{unit} one over"
         );
-        assert!(
-            MAX_COMMAND_LINE - (len + LAUNCHER_RESERVE) < unit.encode_utf16().count() * 2 + 1,
-            "{unit}: the boundary is not the tightest"
-        );
-        match check_command(&spy, &over) {
-            Err(CommandRefusal::TooLong { .. }) => {}
-            other => panic!("{unit}: {other:?}"),
-        }
         let r = h::run_in(&spy, &lab, &over);
         assert!(!r.ok && r.exit_code.is_none());
         assert!(
@@ -556,19 +539,13 @@ fn t18_length_limit() {
         h::spy_reports(&spy_dir).is_empty(),
         "a refused command was launched"
     );
-    if let Some(bash) = h::bash() {
-        for (prefix, unit) in [(": ", "a"), (": ", "\""), (": x", "\\"), (": ", "😀")] {
-            let n = boundary(bash, prefix, unit);
-            let at = format!("{prefix}{}", unit.repeat(n));
-            let r = h::run_in(bash, &lab, &at);
-            assert_eq!(
-                r.exit_code,
-                Some(0),
-                "{unit} at the limit: {}",
-                r.model_text
-            );
-        }
-    }
+    let r = h::run_in(&spy, &lab, &sized(": ", "\"", "", MAX_BASH_COMMAND));
+    assert!(r.ok, "{}", r.model_text);
+    assert_eq!(
+        h::spy_reports(&spy_dir).len(),
+        1,
+        "the command at the limit was not launched"
+    );
     let ps = h::powershell();
     for unit in ["a", "日"] {
         let n = boundary(&ps, "#", unit);
@@ -580,6 +557,16 @@ fn t18_length_limit() {
             "PowerShell {unit} at the limit: {}",
             r.model_text
         );
+        if unit == "a" {
+            assert!(
+                n > MAX_BASH_COMMAND,
+                "PowerShell's limit is the command line's: {n}"
+            );
+        }
+        assert!(matches!(
+            check_command(&ps, &format!("#{}", unit.repeat(n + 1))),
+            Err(CommandRefusal::TooLong { .. })
+        ));
         let r = h::run_in(&ps, &lab, &format!("#{}", unit.repeat(n + 1)));
         assert!(
             !r.ok && r.model_text.contains("too long"),
@@ -1302,33 +1289,63 @@ fn t33_output_around_exit() {
     );
 }
 
-/// T-P2.3-15 (long rows): a bash command over 8,186 UTF-16 units arrives cut: the MSYS2 runtime behind Git Bash cuts such a long argument, and bash runs something else (seen: no output, exit 0) (X3, N7).
+/// T-P2.3-15 (long rows, regression for bug 1): at exactly 8,000 UTF-16 units a bash command arrives exact; at 8,001 it is refused and never run (X3, X4, N7, Fable's ruling).
 #[test]
-#[ignore = "P2.3 code bug (X3, N7), in review: every Git Bash command over 8,186 UTF-16 units is cut by the MSYS2 runtime, so bash runs something else"]
 fn t15_long_text() {
     let Some(bash) = h::bash() else { return };
     let lab = Lab::new("t15l");
+    let frame = "\nprintf '%s' \"$BASH_EXECUTION_STRING\"";
     let mixed = mixed_text();
-    for p in [
-        "a".repeat(8_200),
-        "a".repeat(30_000),
-        "a,".repeat(4_100),
-        "x]".repeat(4_100),
-        "{a,b}".repeat(2_000),
-        "[a]".repeat(3_000),
-        mixed,
-    ] {
-        let cmd = format!(
-            "# {p}
-printf '%s' \"$BASH_EXECUTION_STRING\""
-        );
-        let r = h::run_in(bash, &lab, &cmd);
-        assert_eq!(r.exit_code, Some(0));
+    let units = |units: usize, payload: &str| -> String {
+        let head = "# ";
+        let fixed = head.encode_utf16().count() + frame.encode_utf16().count();
+        let mut body = String::new();
+        let mut used = 0usize;
+        for c in payload.chars().cycle() {
+            if fixed + used + c.len_utf16() > units {
+                break;
+            }
+            body.push(c);
+            used += c.len_utf16();
+        }
+        while fixed + used < units {
+            body.push('a');
+            used += 1;
+        }
+        let cmd = format!("{head}{body}{frame}");
+        assert_eq!(cmd.encode_utf16().count(), units);
+        cmd
+    };
+    let rows = [
+        ("backslashes", "\\"),
+        ("quotes", "\""),
+        ("BMP non-ASCII", "日本語é\u{a0}\u{202e}\u{feff}"),
+        ("emoji", "😀"),
+        ("mixed", mixed.as_str()),
+    ];
+    for (name, payload) in rows {
+        let at = units(MAX_BASH_COMMAND, payload);
+        let r = h::run_in(bash, &lab, &at);
+        assert_eq!(r.exit_code, Some(0), "{name} at 8,000 units");
         assert!(
-            r.log_text == cmd,
-            "a {}-character command arrived changed",
-            cmd.chars().count()
+            r.log_text == at,
+            "{name}: an 8,000-unit command arrived changed"
         );
+        let over = units(MAX_BASH_COMMAND + 1, payload);
+        assert!(
+            matches!(
+                check_command(bash, &over),
+                Err(CommandRefusal::TooLongForBash { length: 8_001 })
+            ),
+            "{name}"
+        );
+        let r = h::run_in(bash, &lab, &over);
+        assert!(
+            !r.ok && r.exit_code.is_none() && r.log_text.contains("too long"),
+            "{name} at 8,001 units: {}",
+            r.model_text
+        );
+        assert!(r.display.starts_with("could not run: "));
     }
 }
 
