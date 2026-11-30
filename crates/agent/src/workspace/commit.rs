@@ -87,6 +87,16 @@ impl<'a> InClone<'a> {
         if record.state != WorkspaceState::Ready || record.clone_config.is_none() {
             return Err(WorkspaceError::NoClone);
         }
+        // G8, Y14 on Q38: a git that became too old refuses the operation without damaging the workspace.
+        match super::checks::git_version(&git) {
+            Some(v) if super::checks::new_enough(&v) => {}
+            Some(v) => {
+                return Err(WorkspaceError::Git(format!(
+                    "svapna needs git 2.45.2 or later; this is {v}"
+                )));
+            }
+            None => return Err(WorkspaceError::Git("git could not be run".to_owned())),
+        }
         Ok(Self {
             git,
             env,
@@ -100,11 +110,9 @@ impl<'a> InClone<'a> {
         })
     }
 
+    /// Every harness call in the clone uses svapna's own index, so the agent's `.git/index` never matters (G9).
     pub(crate) fn at(&self) -> At<'_> {
-        At::Clone {
-            root: &self.root,
-            index: None,
-        }
+        self.own()
     }
 
     fn own(&self) -> At<'_> {
@@ -271,12 +279,9 @@ impl<'a> InClone<'a> {
         &mut self,
         start: Option<&str>,
     ) -> Result<(String, Vec<SkippedPath>), WorkspaceError> {
-        let own_read = match start {
-            Some(s) => self.call(self.own(), Call::new(["read-tree", "--reset", s]))?,
-            None => self.call(self.own(), Call::new(["read-tree", "--empty"]))?,
-        };
-        if !own_read.ok {
-            let _ = std::fs::remove_file(&self.own_index);
+        // Y14 on Q36: svapna's index starts with no stat data, so every tracked file is hashed and a same-size edit with an old timestamp is not missed.
+        let _ = std::fs::remove_file(&self.own_index);
+        {
             let args: Vec<&str> = match start {
                 Some(s) => vec!["read-tree", s],
                 None => vec!["read-tree", "--empty"],
@@ -287,14 +292,14 @@ impl<'a> InClone<'a> {
                 "svapna's index could not be read",
             )?;
         }
-        let tracked = self
+        let tracked_paths = self
             .must(
                 self.own(),
                 Call::new(["ls-files", "-z"]),
                 "the index could not be listed",
             )?
             .nul_list();
-        let tracked = Tracked::new(&tracked);
+        let tracked = Tracked::new(&tracked_paths);
         let exclude = self.record.exclude.clone().unwrap_or_default();
         let found = walk(&self.root, &tracked, &exclude, self.deadline)
             .map_err(|e| WorkspaceError::Io(e.to_string()))?;
@@ -357,21 +362,24 @@ impl<'a> InClone<'a> {
         {
             self.flag(TaskFlag::LinkSkipped);
         }
-        let mut specs = vec![":/".to_owned()];
-        specs.extend(excludes.iter().map(|p| exclude_spec(p)));
-        let spec_file = TempFile::nul_list(&self.env.tmp(), &specs).map_err(|e| io_error(&e))?;
-        let mut pathspec = std::ffi::OsString::from("--pathspec-from-file=");
-        pathspec.push(spec_file.path());
-        self.must(
-            self.own(),
-            Call::new([
-                std::ffi::OsString::from("add"),
-                "-u".into(),
-                pathspec,
-                "--pathspec-file-nul".into(),
-            ]),
-            "the changed files could not be staged",
-        )?;
+        if !tracked_paths.is_empty() {
+            let mut specs = vec![":/".to_owned()];
+            specs.extend(excludes.iter().map(|p| exclude_spec(p)));
+            let spec_file =
+                TempFile::nul_list(&self.env.tmp(), &specs).map_err(|e| io_error(&e))?;
+            let mut pathspec = std::ffi::OsString::from("--pathspec-from-file=");
+            pathspec.push(spec_file.path());
+            self.must(
+                self.own(),
+                Call::new([
+                    std::ffi::OsString::from("add"),
+                    "-u".into(),
+                    pathspec,
+                    "--pathspec-file-nul".into(),
+                ]),
+                "the changed files could not be staged",
+            )?;
+        }
         if !adds.is_empty() {
             let list = TempFile::nul_list(&self.env.tmp(), &adds).map_err(|e| io_error(&e))?;
             self.must(
@@ -770,6 +778,36 @@ const IN_PROGRESS: [&str; 10] = [
     "sequencer",
 ];
 
+/// D1, Y14 on Q27: clears any merge, rebase, cherry-pick, revert or bisect the agent left in the clone.
+fn end_operations(op: &InClone<'_>) -> Result<(), WorkspaceError> {
+    let dot_git = op.root.join(".git");
+    for name in IN_PROGRESS {
+        super::fsops::remove_entry(&under(&dot_git, name)).map_err(|e| io_error(&e))?;
+    }
+    let bisect: Vec<std::path::PathBuf> = std::fs::read_dir(&dot_git)
+        .map_err(|e| io_error(&e))?
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with("BISECT_"))
+        .map(|e| e.path())
+        .chain([dot_git.join("refs").join("bisect")])
+        .collect();
+    for path in bisect {
+        super::fsops::remove_entry(&path).map_err(|e| io_error(&e))?;
+    }
+    let packed = op.call(
+        op.at(),
+        Call::new(["for-each-ref", "--format=%(refname)", "refs/bisect/"]),
+    )?;
+    for name in packed.text().lines().filter(|l| !l.is_empty()) {
+        op.must(
+            op.at(),
+            Call::new(["update-ref", "--no-deref", "-d", name]),
+            "a bisect ref could not be removed",
+        )?;
+    }
+    Ok(())
+}
+
 #[expect(
     clippy::missing_errors_doc,
     reason = "WorkspaceError's variants are the failures"
@@ -792,10 +830,7 @@ pub fn discard_task(
     if cancel.is_some_and(CancelToken::is_cancelled) {
         return Err(WorkspaceError::Cancelled);
     }
-    let dot_git = op.root.join(".git");
-    for name in IN_PROGRESS {
-        super::fsops::remove_entry(&under(&dot_git, name)).map_err(|e| io_error(&e))?;
-    }
+    end_operations(&op)?;
     let tracked = match task_start {
         Some(s) => op
             .must(
@@ -830,9 +865,25 @@ pub fn discard_task(
             removed.push(path.clone());
         }
     }
+    // A case-only rename the agent made is put back to the tracked spelling, children before their folders, since the reset sees the same file on a case-insensitive disk.
+    for (on_disk, spelled) in found.misspelled.iter().rev() {
+        let parent = on_disk.rsplit_once('/').map_or("", |(p, _)| p);
+        let name = spelled.rsplit('/').next().unwrap_or(spelled);
+        let target = if parent.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{parent}/{name}")
+        };
+        if super::fsops::first_link(&op.root, on_disk)
+            .map_err(|e| io_error(&e))?
+            .is_none()
+        {
+            std::fs::rename(under(&op.root, on_disk), under(&op.root, &target))
+                .map_err(|e| io_error(&e))?;
+        }
+    }
     // The clone's index becomes svapna's staged view of the work tree, which holds no path through a link, so the reset below removes and writes only inside the clone.
     let _ = op.stage(task_start)?;
-    op.adopt_own_index()?;
     let target = match task_start {
         Some(s) => s.to_owned(),
         None => op.tree_of(None)?,
@@ -842,6 +893,7 @@ pub fn discard_task(
         Call::new(["read-tree", "--reset", "-u", &target]),
         "the work tree could not be reset",
     )?;
+    op.adopt_own_index()?;
     op.point_branch(task_start)?;
     Ok(DiscardResult {
         removed,

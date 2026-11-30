@@ -1,6 +1,6 @@
 //! svapna's own walk of a clone's working tree, done before git reads it: links and nested repositories are found without going into them, so no harness call reads through one (P2.2 G6, G7, Y2 to Y5).
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::os::windows::fs::MetadataExt as _;
@@ -17,38 +17,46 @@ const DIRECTORY: u32 = 0x10;
 /// Deeper than this, the walk gives up rather than risk the daemon's stack.
 const MAX_DEPTH: usize = 400;
 
-/// Tracked paths, lower-cased, and every folder above one (the clone's `core.ignorecase` is true).
+/// Tracked paths and every folder above one, keyed lower-cased (the clone's `core.ignorecase` is true), each with its tracked spelling.
 #[derive(Debug, Default)]
 pub(crate) struct Tracked {
-    files: HashSet<String>,
-    dirs: HashSet<String>,
+    files: HashMap<String, String>,
+    dirs: HashMap<String, String>,
 }
 
 impl Tracked {
     pub(crate) fn new(paths: &[String]) -> Self {
-        let mut files = HashSet::with_capacity(paths.len());
-        let mut dirs = HashSet::new();
+        let mut files = HashMap::with_capacity(paths.len());
+        let mut dirs = HashMap::new();
         for path in paths {
             let lower = path.to_lowercase();
-            let mut end = lower.len();
-            while let Some(i) = lower[..end].rfind('/') {
-                if !dirs.insert(lower[..i].to_owned()) {
+            let mut end = path.len();
+            while let Some(i) = path[..end].rfind('/') {
+                if dirs
+                    .insert(lower[..i].to_owned(), path[..i].to_owned())
+                    .is_some()
+                {
                     break;
                 }
                 end = i;
             }
-            files.insert(lower);
+            files.insert(lower, path.clone());
         }
         Self { files, dirs }
     }
 
     pub(crate) fn is_file(&self, rel: &str) -> bool {
-        self.files.contains(&rel.to_lowercase())
+        self.files.contains_key(&rel.to_lowercase())
     }
 
     fn holds(&self, lower: &str) -> bool {
-        self.files.contains(lower) || self.dirs.contains(lower)
+        self.files.contains_key(lower) || self.dirs.contains_key(lower)
     }
+}
+
+/// The last component of a `/`-separated path.
+fn last(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
 }
 
 /// What the walk found, as repo-relative paths with forward slashes.
@@ -62,6 +70,8 @@ pub(crate) struct Walk {
     pub(crate) nested: Vec<String>,
     /// Online-only placeholders, which reading would download (Y5).
     pub(crate) online_only: Vec<String>,
+    /// Tracked files and folders spelled on disk with another case, with their tracked spelling, parents before children.
+    pub(crate) misspelled: Vec<(String, String)>,
 }
 
 impl Walk {
@@ -194,12 +204,24 @@ impl Walker<'_> {
                     }
                     continue;
                 }
-                if self.tracked.dirs.contains(&lower) || !self.ignored(&child_abs, true) {
+                if let Some(spelled) = self.tracked.dirs.get(&lower)
+                    && last(spelled) != name
+                {
+                    self.out
+                        .misspelled
+                        .push((child_rel.clone(), spelled.clone()));
+                }
+                if self.tracked.dirs.contains_key(&lower) || !self.ignored(&child_abs, true) {
                     subdirs.push((child_abs, child_rel));
                 }
                 continue;
             }
-            if self.tracked.files.contains(&lower) {
+            if let Some(spelled) = self.tracked.files.get(&lower) {
+                if last(spelled) != name {
+                    self.out
+                        .misspelled
+                        .push((child_rel.clone(), spelled.clone()));
+                }
                 if online_only(attributes) {
                     self.out.online_only.push(child_rel);
                 }
