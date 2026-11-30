@@ -35,6 +35,17 @@ pub struct TestParts {
     pub tool_hook: Option<svapna_agent::run::ToolHook>,
 }
 
+/// What else a test may give the daemon (P2.2 W2, P2.3 B3).
+#[derive(Debug, Clone, Default)]
+pub struct TestOptions {
+    /// The global git excludes file the read tools honour (P1.4 H22).
+    pub global_excludes: Option<PathBuf>,
+    /// Where chat clones go; `<home>\svwt` when absent.
+    pub clones_root: Option<PathBuf>,
+    /// The shell commands run in; the one found on the system when absent.
+    pub shell: Option<svapna_agent::shell::Shell>,
+}
+
 /// A daemon running in the test process.
 pub struct TestDaemon {
     home: PathBuf,
@@ -80,6 +91,32 @@ impl TestDaemon {
         global_excludes: Option<PathBuf>,
         clones_root: PathBuf,
     ) -> io::Result<Self> {
+        Self::start_with_options(
+            home,
+            parts,
+            TestOptions {
+                global_excludes,
+                clones_root: Some(clones_root),
+                shell: None,
+            },
+        )
+    }
+
+    /// As [`TestDaemon::start`], with [`TestOptions`].
+    /// # Errors
+    /// As for [`TestDaemon::start`].
+    pub fn start_with_options(
+        home: &Path,
+        parts: TestParts,
+        options: TestOptions,
+    ) -> io::Result<Self> {
+        let TestOptions {
+            global_excludes,
+            clones_root,
+            shell,
+        } = options;
+        let clones_root =
+            clones_root.unwrap_or_else(|| home.join(svapna_agent::workspace::CLONES_FOLDER));
         prepare_home(home)?;
         let entry = gemini_entry(home)?;
         let bound = bind(home).map_err(|failure| {
@@ -106,6 +143,7 @@ impl TestDaemon {
             resume_gate: parts.resume_gate,
             tool_hook: parts.tool_hook,
             clones_root,
+            shell: shell.map(Arc::new),
         };
         let (listener, shared) = make_shared(bound, services, shutdown);
         let task = tokio::spawn({
@@ -143,6 +181,19 @@ impl TestDaemon {
     #[must_use]
     pub fn store(&self) -> Arc<svapna_store::Store> {
         Arc::clone(&self.shared.store)
+    }
+
+    /// Whether process `pid` is inside this daemon's agent job, as the caller check asks (P2.3 J2, P2.4 C1).
+    /// # Errors
+    /// Fails if the process can't be opened or has exited.
+    pub fn is_agent_process(&self, pid: u32) -> io::Result<bool> {
+        self.shared.agent_job.contains_live(pid)
+    }
+
+    /// The shell this daemon's commands run in (P2.3 B3). Blocking.
+    #[must_use]
+    pub fn shell(&self) -> Arc<svapna_agent::shell::Shell> {
+        crate::conn::shell_of(&self.shared)
     }
 
     /// Whether the daemon is still serving.

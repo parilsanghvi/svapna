@@ -24,6 +24,12 @@ pub fn init(path: &Path) -> io::Result<()> {
         .map_err(|_| io::Error::other("a tracing subscriber is already set"))
 }
 
+/// Whether an event comes from `brush_parser`, whose events stay out of the diagnostics log (P2.4 L10).
+#[must_use]
+pub fn is_parser_target(target: &str) -> bool {
+    target == "brush_parser" || target.starts_with("brush_parser::")
+}
+
 /// Writes each event as one JSON line.
 struct JsonFileLayer {
     file: Mutex<File>,
@@ -31,7 +37,8 @@ struct JsonFileLayer {
 
 impl<S: Subscriber> Layer<S> for JsonFileLayer {
     fn enabled(&self, metadata: &Metadata<'_>, _ctx: Context<'_, S>) -> bool {
-        *metadata.level() <= Level::INFO
+        // P2.4 L10: the shell parser's own events can carry command text.
+        *metadata.level() <= Level::INFO && !is_parser_target(metadata.target())
     }
 
     fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {

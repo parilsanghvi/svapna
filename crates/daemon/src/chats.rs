@@ -8,24 +8,25 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 use svapna_agent::{
-    CancelToken, ChatHistory, EventSink, RepairSettings, RunSettings, Tail, TaskRun,
-    continued_record, new_message_id, new_task_id, records, repair_history, repair_tail, run_task,
-    state_of, system_prompt, task_record,
+    AnswerRequest, CancelToken, ChatHistory, EventSink, OpenAsk, RepairSettings, RulesError,
+    RunSettings, Tail, TaskRun, continued_record, new_message_id, new_task_id, records,
+    repair_history, repair_tail, run_task, state_of, system_prompt, task_record,
 };
 use svapna_protocol::{
     ChatCancelResult, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatEventParams,
-    ChatGetResult, ChatInfo, ChatListResult, ChatQueueChangedParams, ChatQueueResult,
-    ChatResumeResult, ChatSendResult, ChatStateChangedParams, ChatSubscribeResult,
-    ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult, InvalidParamsReason,
-    JsonRpcVersion, Notification, QueueNotice, QueuedMessage, ResumeCause, StopReason,
-    StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskRunState,
-    UserMessageSpan, method,
+    ChatGetResult, ChatInfo, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult,
+    ChatResumeResult, ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatStateChangedParams,
+    ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult,
+    InvalidParamsReason, JsonRpcVersion, Notification, PermissionAnswerParams, QueueNotice,
+    QueuedMessage, ResumeCause, RulesAcknowledgeParams, RulesAcknowledgeResult, RulesRemoveParams,
+    RulesRemoveResult, RulesStatusParams, StopReason, StoredChatEvent, SubscriptionEndedParams,
+    SubscriptionEndedReason, TaskRunState, UserMessageSpan, method,
 };
 use svapna_store::{
-    ChatId, ChatMeta, ChatQueue, ChatState, Provider as MeterProvider, QUEUE_ID_FIELD, QueueEntry,
-    Store, StoreError, rfc3339_utc, user_message_from_wire,
+    ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Provider as MeterProvider, QUEUE_ID_FIELD,
+    QueueEntry, Store, StoreError, rfc3339_utc, user_message_from_wire,
 };
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::conn::Shared;
 use crate::outbox::{MAX_BYTES, MAX_EVENTS, Outbox, PushError};
@@ -63,8 +64,21 @@ struct RunRt {
     task_id: Option<String>,
 }
 
+/// A prompt the running loop waits on (P2.4 A1, A2).
+#[derive(Debug)]
+struct PendingAsk {
+    ask_id: String,
+    always_allow: bool,
+    /// Taken by the first valid answer (A3).
+    tx: Option<oneshot::Sender<AnswerRequest>>,
+}
+
 #[derive(Debug, Default)]
 struct ChatRt {
+    /// The pending prompt or init offer, if any (P2.4 A2).
+    ask: Option<PendingAsk>,
+    /// The chat's mode from its records; `None` for a chat with no `modeChanged`, which is `ask` (P2.4 M1, M2).
+    mode: Option<ChatMode>,
     run: Option<RunRt>,
     /// A queued resume, with its task (R3, R5).
     queued: Option<String>,
@@ -478,18 +492,79 @@ impl ChatHub {
         }
     }
 
-    /// `chat.stateChanged` to every connection (P1.6 I7).
+    /// `chat.stateChanged` to every connection (P1.6 I7), with whether a prompt is pending (P2.4 A2).
     fn broadcast_state(&self, chat: &ChatId, state: ChatState, last_seq: u64) {
         let params = ChatStateChangedParams {
             chat_id: chat.as_str().to_owned(),
             state: wire_state(state),
             last_seq,
+            pending_ask: self.pending_ask(chat),
         };
         let line = notification_line(
             method::CHAT_STATE_CHANGED,
             serde_json::to_value(params).ok(),
         );
         self.broadcast(&state_key(chat), method::CHAT_STATE_CHANGED, &line);
+    }
+
+    /// Whether a prompt is pending in the chat (P2.4 A2).
+    fn pending_ask(&self, chat: &ChatId) -> bool {
+        self.lock()
+            .chats
+            .get(chat)
+            .is_some_and(|rt| rt.ask.is_some())
+    }
+
+    /// The chat's mode (P2.4 M1, M2).
+    fn mode(&self, chat: &ChatId) -> ChatMode {
+        self.lock()
+            .chats
+            .get(chat)
+            .and_then(|rt| rt.mode)
+            .unwrap_or_default()
+    }
+
+    fn set_mode(&self, chat: &ChatId, mode: ChatMode) {
+        self.lock().chats.entry(chat.clone()).or_default().mode = Some(mode);
+    }
+
+    /// Holds a prompt for `permission.answer` (P2.4 A1, A2).
+    fn open_ask(&self, chat: &ChatId, ask: OpenAsk) -> oneshot::Receiver<AnswerRequest> {
+        let (tx, rx) = oneshot::channel();
+        self.lock().chats.entry(chat.clone()).or_default().ask = Some(PendingAsk {
+            ask_id: ask.ask_id,
+            always_allow: ask.always_allow,
+            tx: Some(tx),
+        });
+        rx
+    }
+
+    fn close_ask(&self, chat: &ChatId, ask_id: &str) {
+        if let Some(rt) = self.lock().chats.get_mut(chat)
+            && rt.ask.as_ref().is_some_and(|a| a.ask_id == ask_id)
+        {
+            rt.ask = None;
+        }
+    }
+
+    /// The first valid answer takes the prompt's channel; later ones and unknown asks get `notPending`, an unoffered Always allow `notOffered` (P2.4 A3, N2).
+    fn take_answer(
+        &self,
+        chat: &ChatId,
+        ask_id: &str,
+        answer: svapna_protocol::PermissionAnswer,
+    ) -> Result<oneshot::Sender<AnswerRequest>, InvalidParamsReason> {
+        let mut state = self.lock();
+        let pending = state
+            .chats
+            .get_mut(chat)
+            .and_then(|rt| rt.ask.as_mut())
+            .filter(|a| a.ask_id == ask_id && a.tx.is_some())
+            .ok_or(InvalidParamsReason::NotPending)?;
+        if answer == svapna_protocol::PermissionAnswer::AlwaysAllow && !pending.always_allow {
+            return Err(InvalidParamsReason::NotOffered);
+        }
+        pending.tx.take().ok_or(InvalidParamsReason::NotPending)
     }
 
     /// Records the task of a claimed run (W1).
@@ -863,6 +938,24 @@ impl EventSink for RunSink {
     fn state_changed(&self, chat_id: &ChatId, state: ChatState, last_seq: u64) {
         self.hub.broadcast_state(chat_id, state, last_seq);
     }
+
+    fn mode(&self, chat_id: &ChatId) -> ChatMode {
+        self.hub.mode(chat_id)
+    }
+
+    fn open_ask(&self, chat_id: &ChatId, ask: OpenAsk) -> Option<oneshot::Receiver<AnswerRequest>> {
+        Some(self.hub.open_ask(chat_id, ask))
+    }
+
+    fn close_ask(&self, chat_id: &ChatId, ask_id: &str) {
+        self.hub.close_ask(chat_id, ask_id);
+    }
+
+    fn pending_ask_changed(&self, chat_id: &ChatId, pending: bool, last_seq: u64) {
+        let _ = pending;
+        self.hub
+            .broadcast_state(chat_id, ChatState::Running, last_seq);
+    }
 }
 
 /// Writes the chat's queue file from memory and tells every connection (P1.6 Q2, Q4); the caller holds the chat's write lock. Blocking.
@@ -1064,9 +1157,9 @@ fn wire_state(state: ChatState) -> svapna_protocol::ChatState {
     }
 }
 
-/// A chat's meta on the wire (M3).
+/// A chat's meta on the wire (M3), with its mode and whether a prompt is pending (P2.4 M2, A2).
 #[must_use]
-pub fn chat_info(meta: &ChatMeta) -> ChatInfo {
+pub fn chat_info(meta: &ChatMeta, hub: &ChatHub) -> ChatInfo {
     ChatInfo {
         chat_id: meta.chat_id.as_str().to_owned(),
         project_id: meta.project_id.as_str().to_owned(),
@@ -1075,6 +1168,8 @@ pub fn chat_info(meta: &ChatMeta) -> ChatInfo {
         created_at: meta.created_at.clone(),
         last_seq: meta.last_seq,
         workspace_state: None,
+        mode: hub.mode(&meta.chat_id),
+        pending_ask: hub.pending_ask(&meta.chat_id),
     }
 }
 
@@ -1082,12 +1177,13 @@ pub fn chat_info(meta: &ChatMeta) -> ChatInfo {
 pub async fn list(shared: &Shared) -> Result<Value, ChatError> {
     let store = Arc::clone(&shared.store);
     let hub = Arc::clone(&shared.workspaces);
+    let chat_hub = Arc::clone(&shared.chats);
     let chats = blocking(move || -> Result<Vec<ChatInfo>, StoreError> {
         let mut out = Vec::new();
         for id in store.list_chats()? {
             match store.chat_meta(&id) {
                 Ok(meta) => {
-                    let mut info = chat_info(&meta);
+                    let mut info = chat_info(&meta, &chat_hub);
                     info.workspace_state = workspaces::state_of(&hub, &store, &id);
                     out.push(info);
                 }
@@ -1124,7 +1220,7 @@ pub async fn get(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatE
             })
         })
         .collect();
-    let mut chat = chat_info(&loaded.meta);
+    let mut chat = chat_info(&loaded.meta, &shared.chats);
     chat.workspace_state = workspace_state;
     serde_json::to_value(ChatGetResult { chat, events }).map_err(|_| ChatError::Internal)
 }
@@ -1136,6 +1232,7 @@ struct RunPlan {
     task_id: String,
     history: ChatHistory,
     folder: PathBuf,
+    project_id: ProjectId,
     resume: Option<ResumeCause>,
 }
 
@@ -1149,32 +1246,17 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
     };
     let wait_cancel = Arc::clone(&plan.cancel);
     let wait_folder = plan.folder.to_string_lossy().into_owned();
-    let run = TaskRun {
-        store: Arc::clone(&shared.store),
-        provider: Arc::new(shared.services.provider.clone()),
-        sink: Arc::new(RunSink {
-            hub: Arc::clone(&hub),
-            store: Arc::clone(&shared.store),
-            claim: plan.claim,
-        }),
-        clock: Arc::clone(&shared.services.clock),
-        chat_id: chat.clone(),
-        task_id: plan.task_id,
-        folder: plan.folder,
-        home: shared.home.clone(),
-        global_excludes: shared.services.global_excludes.clone(),
-        system_prompt: prompt.text.to_owned(),
-        settings: RunSettings {
-            model: config.wake_model().to_owned(),
-            layer1_retries: config.layer1_retries(),
-            budgets: config.context_budgets(),
-            meter_provider: MeterProvider::Gemini,
-        },
-        history: plan.history,
-        cancel: plan.cancel,
-        resume: plan.resume,
-        tool_hook: shared.services.tool_hook.clone(),
+    let settings = RunSettings {
+        model: config.wake_model().to_owned(),
+        layer1_retries: config.layer1_retries(),
+        budgets: config.context_budgets(),
+        meter_provider: MeterProvider::Gemini,
     };
+    let sink = Arc::new(RunSink {
+        hub: Arc::clone(&hub),
+        store: Arc::clone(&shared.store),
+        claim: plan.claim,
+    });
     let release = Release {
         hub,
         chat,
@@ -1184,6 +1266,43 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
     tokio::spawn(async move {
         // P2.2 W1, N2: a run waits for the chat's clone; a Stop ends the wait and the run stops at once.
         workspaces::ensure_for_run(&shared, &release.chat, &wait_folder, &wait_cancel).await;
+        // P2.4 T5, N1: the run works in the workspace as it stands once the clone is made.
+        let inputs = {
+            let shared = Arc::clone(&shared);
+            let chat = release.chat.clone();
+            let project = plan.project_id.clone();
+            let folder = plan.folder.clone();
+            blocking(move || {
+                (
+                    workspaces::run_workspace(&shared.store, &chat, &project, &folder),
+                    workspaces::run_services(&shared),
+                )
+            })
+            .await
+        };
+        let Ok((workspace, services)) = inputs else {
+            tracing::error!(chat = %release.chat, "the run's workspace could not be read");
+            return;
+        };
+        let run = TaskRun {
+            store: Arc::clone(&shared.store),
+            provider: Arc::new(shared.services.provider.clone()),
+            sink,
+            clock: Arc::clone(&shared.services.clock),
+            chat_id: release.chat.clone(),
+            task_id: plan.task_id,
+            folder: plan.folder,
+            home: shared.home.clone(),
+            global_excludes: shared.services.global_excludes.clone(),
+            system_prompt: prompt.text.to_owned(),
+            settings,
+            history: plan.history,
+            cancel: plan.cancel,
+            resume: plan.resume,
+            tool_hook: shared.services.tool_hook.clone(),
+            workspace,
+            services,
+        };
         let end = run_task(run).await;
         tracing::info!(chat = %release.chat, outcome = ?end.outcome, "agent run ended");
         let chat = release.chat.clone();
@@ -1236,6 +1355,7 @@ struct Stored {
     task_id: String,
     history: ChatHistory,
     folder: PathBuf,
+    project_id: ProjectId,
 }
 
 fn repair_settings(shared: &Shared, prompt_version: u32) -> RepairSettings {
@@ -1326,6 +1446,7 @@ async fn store_turn(
         task_id: stored.task_id.clone(),
         history: stored.history.clone(),
         folder: stored.folder.clone(),
+        project_id: stored.project_id.clone(),
         resume: None,
     };
     Ok((stored, plan))
@@ -1612,6 +1733,7 @@ fn store_send_held(
         task_id,
         history,
         folder: PathBuf::from(&meta.folder),
+        project_id: meta.project_id.clone(),
     })
 }
 
@@ -1933,7 +2055,7 @@ async fn start_resume(
     let store = Arc::clone(&shared.store);
     let target = chat.clone();
     let loaded = blocking(
-        move || -> Result<Option<(ChatHistory, PathBuf, ResumeCause)>, StoreError> {
+        move || -> Result<Option<(ChatHistory, PathBuf, ProjectId, ResumeCause)>, StoreError> {
             let meta = store.chat_meta(&target)?;
             let history = read_history(&store, &target)?;
             let Some(cause) = history.tail().resume_cause() else {
@@ -1944,11 +2066,16 @@ async fn start_resume(
             }
             // P1.5 M2: running before `resumed`; meta.json follows the run's `taskState running` (W14).
             store.hold_chat_state(&target, ChatState::Running)?;
-            Ok(Some((history, PathBuf::from(&meta.folder), cause)))
+            Ok(Some((
+                history,
+                PathBuf::from(&meta.folder),
+                meta.project_id.clone(),
+                cause,
+            )))
         },
     )
     .await;
-    let (history, folder, cause) = match loaded {
+    let (history, folder, project_id, cause) = match loaded {
         Ok(Ok(Some(found))) => found,
         Ok(Ok(None)) => {
             hub.release(chat, claim);
@@ -1973,6 +2100,7 @@ async fn start_resume(
             task_id: task_id.clone(),
             history,
             folder,
+            project_id,
             resume: Some(cause),
         },
     );
@@ -1987,10 +2115,11 @@ pub async fn resume(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Valu
     serde_json::to_value(ChatResumeResult { task_id }).map_err(|_| ChatError::Internal)
 }
 
-/// One chat after its start-up repair: the task to resume by itself, and its queue when read.
+/// One chat after its start-up repair: the task to resume by itself, its queue when read, and its mode (P2.4 M2).
 struct Repaired {
     resume: Option<String>,
     queue: Option<(ChatQueue, bool)>,
+    mode: ChatMode,
 }
 
 /// Repairs one chat at start (R2, M3, W14; P1.6 Q2, Q3, Q8): records streamed once, the repair stored, `meta.json` written when needed, the queue reconciled, and pending entries returned unless the task resumes by itself.
@@ -2036,7 +2165,11 @@ fn repair_at_start(
             tracing::warn!(chat = %chat, error = %e, "the chat's queue could not be written");
         }
     }
-    Ok(Repaired { resume, queue })
+    Ok(Repaired {
+        resume,
+        queue,
+        mode: tail.mode,
+    })
 }
 
 /// At daemon start, before the pipe accepts connections (R2, R3, M3, W7): repairs every chat, loads its queue, and queues the automatic resumes, so the first `daemon.hello`'s `runningTasks` already counts them. Blocking.
@@ -2061,6 +2194,7 @@ pub fn repair_all(store: &Store, hub: &ChatHub, config: &svapna_store::Config) -
     for chat in ids {
         match repair_at_start(store, &chat, &settings, queue) {
             Ok(repaired) => {
+                hub.set_mode(&chat, repaired.mode);
                 if let Some((q, unreadable)) = repaired.queue {
                     hub.install_queue(&chat, q, unreadable);
                 }
@@ -2213,4 +2347,123 @@ pub async fn delete(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Valu
         &line,
     );
     serde_json::to_value(result).map_err(|_| ChatError::Internal)
+}
+
+/// `rules.status` to every connection, latest-only per project (P2.4 R7).
+pub fn broadcast_rules_status(hub: &ChatHub, status: &RulesStatusParams) {
+    let line = notification_line(method::RULES_STATUS, serde_json::to_value(status).ok());
+    hub.broadcast(
+        &format!("{}:{}", method::RULES_STATUS, status.project_id),
+        method::RULES_STATUS,
+        &line,
+    );
+}
+
+/// A method's params as `T`, or a plain -32602.
+fn params_as<T: serde::de::DeserializeOwned>(params: Option<&Value>) -> Result<T, ChatError> {
+    params
+        .filter(|p| p.is_object())
+        .cloned()
+        .and_then(|p| serde_json::from_value(p).ok())
+        .ok_or(ChatError::InvalidParams)
+}
+
+/// `permission.answer` (P2.4 A3, N2): the first valid answer goes to the waiting call, and the answer follows its new verdict and rule write.
+pub async fn permission_answer(
+    shared: &Shared,
+    params: Option<&Value>,
+) -> Result<Value, ChatError> {
+    let p: PermissionAnswerParams = params_as(params)?;
+    let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
+    known(shared, &id).await?;
+    let tx = shared
+        .chats
+        .take_answer(&id, &p.ask_id, p.answer)
+        .map_err(ChatError::Reason)?;
+    let (reply, result) = oneshot::channel();
+    tx.send(AnswerRequest {
+        answer: p.answer,
+        reply,
+    })
+    .map_err(|_| ChatError::Reason(InvalidParamsReason::NotPending))?;
+    let result = result
+        .await
+        .map_err(|_| ChatError::Reason(InvalidParamsReason::NotPending))?;
+    serde_json::to_value(result).map_err(|_| ChatError::Internal)
+}
+
+/// `chat.setMode` (P2.4 M2): a `modeChanged` record, then the next verdict uses it.
+pub async fn set_mode(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
+    let p: ChatSetModeParams = params_as(params)?;
+    let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
+    known(shared, &id).await?;
+    let store = Arc::clone(&shared.store);
+    let hub = Arc::clone(&shared.chats);
+    let mode = p.mode;
+    blocking(move || -> Result<(), StoreError> {
+        let lock = hub.write_lock(&id);
+        let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let event = ChatEvent::ModeChanged { mode };
+        let seq = store.append_message_quiet(&id, &records::record_body(&event, Map::new()))?;
+        hub.set_mode(&id, mode);
+        hub.publish_event(&id, seq, &event);
+        Ok(())
+    })
+    .await??;
+    serde_json::to_value(ChatSetModeResult {}).map_err(|_| ChatError::Internal)
+}
+
+/// A rules change refused, as the method answers it.
+fn rules_error(e: RulesError) -> ChatError {
+    match e {
+        RulesError::UnknownRule | RulesError::Unreadable => {
+            ChatError::Reason(InvalidParamsReason::UnknownRule)
+        }
+        RulesError::HashMismatch => ChatError::Reason(InvalidParamsReason::HashMismatch),
+        RulesError::Store(e) => ChatError::Store(e),
+    }
+}
+
+/// `rules.remove` (P2.4 AU3): exactly one allow rule out; from a prompt's Undo, `permissionRuleUndone` in its chat.
+pub async fn rules_remove(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
+    let p: RulesRemoveParams = params_as(params)?;
+    let project = ProjectId::parse(&p.project_id).map_err(|_| ChatError::InvalidParams)?;
+    let undo = match (&p.chat_id, &p.ask_id) {
+        (Some(chat), Some(ask)) => {
+            let chat = ChatId::parse(chat).map_err(|_| ChatError::InvalidParams)?;
+            known(shared, &chat).await?;
+            Some((chat, ask.clone()))
+        }
+        (None, None) => None,
+        _ => return Err(ChatError::InvalidParams),
+    };
+    let rules = Arc::clone(&shared.rules);
+    let rule_id = p.rule_id.clone();
+    blocking(move || rules.remove_allow(&project, &rule_id))
+        .await?
+        .map_err(rules_error)?;
+    if let Some((chat, ask_id)) = undo {
+        let store = Arc::clone(&shared.store);
+        let hub = Arc::clone(&shared.chats);
+        let event = ChatEvent::PermissionRuleUndone {
+            ask_id,
+            rule_id: p.rule_id,
+        };
+        blocking(move || append_and_publish(&store, &hub, &chat, vec![event])).await??;
+    }
+    serde_json::to_value(RulesRemoveResult {}).map_err(|_| ChatError::Internal)
+}
+
+/// `rules.acknowledge` (P2.4 R7): records the hash the user saw, only if it is still the file's.
+pub async fn rules_acknowledge(
+    shared: &Shared,
+    params: Option<&Value>,
+) -> Result<Value, ChatError> {
+    let p: RulesAcknowledgeParams = params_as(params)?;
+    let project = ProjectId::parse(&p.project_id).map_err(|_| ChatError::InvalidParams)?;
+    let rules = Arc::clone(&shared.rules);
+    blocking(move || rules.acknowledge(&project, p.hash.as_deref()))
+        .await?
+        .map_err(rules_error)?;
+    serde_json::to_value(RulesAcknowledgeResult {}).map_err(|_| ChatError::Internal)
 }
