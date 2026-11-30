@@ -2098,13 +2098,14 @@ fn delete_blocking(
     use svapna_agent::workspace::{
         DeleteOutcome, Unbrought, check_unbrought, delete_clone_folder, validate_clone_folder,
     };
-    use svapna_protocol::{WorkspaceKind, WorkspaceState};
+    use svapna_protocol::{KeptReason, WorkspaceKind, WorkspaceState};
     let record = store.read_workspace(chat)?;
     let mut result = ChatDeleteResult {
         clone_deleted: false,
         kept_path: None,
         unbrought_commits: None,
         uncommitted_changes: None,
+        kept_reason: None,
     };
     let mut doomed: Option<PathBuf> = None;
     let mut cancelled = false;
@@ -2119,12 +2120,14 @@ fn delete_blocking(
                     uncommitted,
                 } => {
                     result.kept_path = Some(path);
+                    result.kept_reason = Some(KeptReason::UnbroughtWork);
                     result.unbrought_commits = Some(commits);
                     result.uncommitted_changes = Some(uncommitted);
                 }
                 Unbrought::Unknown(why) => {
                     tracing::info!(chat = %chat, reason = %why, "the clone is kept: the unbrought-work check could not finish");
                     result.kept_path = Some(path);
+                    result.kept_reason = Some(KeptReason::CheckUnfinished);
                 }
             },
             WorkspaceState::Preparing => {
@@ -2134,6 +2137,7 @@ fn delete_blocking(
             WorkspaceState::Damaged | WorkspaceState::Failed | WorkspaceState::ReadOnly => {
                 tracing::info!(chat = %chat, "the clone is kept: its git state can't be trusted for the check");
                 result.kept_path = Some(path);
+                result.kept_reason = Some(KeptReason::Untrusted);
             }
         }
     }
@@ -2143,6 +2147,7 @@ fn delete_blocking(
         } else if let Err(why) = validate_clone_folder(env, &path) {
             tracing::warn!(chat = %chat, reason = %why, "the clone folder is not where svapna made it; it is kept");
             result.kept_path = Some(path.to_string_lossy().into_owned());
+            result.kept_reason = Some(KeptReason::UnexpectedPath);
         } else {
             store.add_pending_delete(&path.to_string_lossy())?;
             doomed = Some(path);
@@ -2158,6 +2163,7 @@ fn delete_blocking(
                 let _ = store.remove_pending_delete(&path.to_string_lossy());
                 result.clone_deleted = false;
                 result.kept_path = Some(path.to_string_lossy().into_owned());
+                result.kept_reason = Some(KeptReason::UnexpectedPath);
             }
         }
     }

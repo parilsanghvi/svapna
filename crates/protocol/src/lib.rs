@@ -33,7 +33,7 @@ pub use secret::Secret;
 pub use version::{BuildVersion, DaemonAge, daemon_age};
 pub use workspace::{
     ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatWorkspaceParams, CopyReport,
-    CopySkip, CopySkipReason, ReadOnlyReason, WorkspaceKind, WorkspaceState,
+    CopySkip, CopySkipReason, KeptReason, ReadOnlyReason, WorkspaceKind, WorkspaceState,
 };
 
 use serde::{Deserialize, Serialize};

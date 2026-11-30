@@ -172,6 +172,24 @@ pub struct ChatDeleteResult {
     /// Whether the kept clone has changes against the open task's start commit (X2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uncommitted_changes: Option<bool>,
+    /// Why the clone was kept, with `keptPath` (X2, X3, Y10, Y14 on Q13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_reason: Option<KeptReason>,
+}
+
+/// Why `chat.delete` kept a clone (X2, X3, Y10, Y14 on Q13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum KeptReason {
+    /// It holds task commits not brought back, or uncommitted changes (X2).
+    UnbroughtWork,
+    /// The unbrought-work check could not finish: the checkout is gone or refused, the base commit is missing, the scan is too long or timed out (X2).
+    CheckUnfinished,
+    /// Its git state can't be trusted for the check: the workspace is `damaged` (G4, S1).
+    Untrusted,
+    /// The folder is not a real folder directly under `svwt`, so svapna touches nothing there (Y10).
+    UnexpectedPath,
 }
 
 /// Params of the `chat.deleted` notification (P2.2 PR1).
