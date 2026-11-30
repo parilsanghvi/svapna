@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 
 use crate::h6::*;
 
-const S5: Duration = Duration::from_secs(5);
+// An upper bound for waits that end early; every run start now also waits for the workspace check (P2.2 W1, N2).
+const WAIT: Duration = Duration::from_secs(60);
 const LONG: Duration = Duration::from_secs(20);
 
 /// T-P1.6-56 (A15, Q1, Q3, Q4, Q5, P1.5 C3, W5, P1.2 R7): two messages queued mid-answer reach the model at the next tool boundary as separate user contents, in order.
@@ -21,7 +22,7 @@ async fn t56_two_queued_at_boundary() {
     let chat = d.create(&mut c, &f.repo).await;
     let r = d.send(&mut c, &chat, "hi").await;
     assert!(r.get("result").is_some(), "{r}");
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let qa = qid(&queue(&mut c, &chat, a()).await, false);
     assert_eq!(
         ids(queue_file(&d, &chat).as_ref(), "pending"),
@@ -115,7 +116,7 @@ async fn t58_stop_returns_queue() {
     let g = gate();
     d.tt.push(held_say(&g, "never"));
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let qa = qid(&queue(&mut c, &chat, a()).await, false);
     let qb = qid(&queue(&mut c, &chat, b()).await, false);
     let _ = pull(&mut other, Duration::from_millis(200)).await;
@@ -154,7 +155,7 @@ async fn t125_error_stop_returns_queue() {
     r.steps.push(Step::Fail);
     d.tt.push(r);
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let qa = qid(&queue(&mut c, &chat, a()).await, false);
     g.add_permits(1);
     settle(&d, &chat).await;
@@ -184,7 +185,7 @@ async fn t125_layer1_stop_returns_queue() {
     d.tt.push(turn(&[call("no_such_tool", &json!({}))], "STOP"));
     d.tt.push(turn(&[call("no_such_tool", &json!({}))], "STOP"));
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let qa = qid(&queue(&mut c, &chat, a()).await, false);
     g.add_permits(1);
     settle(&d, &chat).await;
@@ -216,7 +217,7 @@ async fn t121_k2_stop_returns_queue() {
     let g = gate();
     d.tt.push(turn(&[call("read_file", &missing)], "STOP").with_step(0, Step::Gate(g.clone())));
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_until(&d, &chat, S5, |r| {
+    wait_until(&d, &chat, WAIT, |r| {
         r.iter().filter(|x| x["type"] == "messageStarted").count() == 3
     })
     .await;
@@ -253,7 +254,7 @@ async fn t121_context_limit_returns_queue() {
             .with_step(0, Step::Gate(g.clone())),
     );
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let qa = qid(&queue(&mut c, &chat, a()).await, false);
     g.add_permits(1);
     settle(&d, &chat).await;
@@ -283,7 +284,7 @@ async fn t121_queued_message_over_budget_returns() {
     let g = gate();
     d.tt.push(turn(&[call("list", &json!({}))], "STOP").with_step(0, Step::Gate(g.clone())));
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let big = typed(&"y".repeat(6_000));
     let qa = qid(&queue(&mut c, &chat, big).await, false);
     g.add_permits(1);
@@ -314,7 +315,7 @@ async fn t58_quit_returns_queue() {
     let g = gate();
     d.tt.push(held_say(&g, "never"));
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let qa = qid(&queue(&mut c, &chat, a()).await, false);
     let qb = qid(&queue(&mut c, &chat, b()).await, false);
     let (home, tt, keys, key) = stop(d).await;
@@ -408,7 +409,7 @@ async fn t106_queue_or_deliver_by_state() {
 }
 
 async fn wait_record_n(d: &D, chat: &str, kind: &str, n: usize) {
-    wait_until(d, chat, S5, |r| {
+    wait_until(d, chat, WAIT, |r| {
         r.iter().filter(|x| x["type"] == kind).count() >= n
     })
     .await;
@@ -424,7 +425,7 @@ async fn t108_queue_validation() {
     let g = gate();
     d.tt.push(held_say(&g, "x"));
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     for bad in [
         json!([]),
         json!([{ "text": "", "origin": "typed" }]),
@@ -537,7 +538,7 @@ async fn t110_t113_stop_finishing() {
     assert_eq!(reason(&r), Some("chatBusy"), "running: {r}");
     let mut b2 = d.client().await;
     assert_eq!(cancel(&mut b2, &chat).await["result"], json!({}));
-    wait_record(&d, &chat, "cancelRequested", S5).await;
+    wait_record(&d, &chat, "cancelRequested", WAIT).await;
     let r = d.send_once(&mut c, &chat, "busy?").await;
     assert_eq!(reason(&r), Some("chatBusy"), "Stop finishing: {r}");
     assert!(queue_file(&d, &chat).is_none(), "chat.send never queues");
@@ -562,7 +563,7 @@ async fn t111_unqueue() {
     let g = gate();
     d.tt.push(held_say(&g, "never"));
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let qa = qid(&queue(&mut c, &chat, a()).await, false);
     let qb = qid(&queue(&mut c, &chat, b()).await, false);
     let _ = pull(&mut other, Duration::from_millis(200)).await;
@@ -614,7 +615,7 @@ async fn t112_unqueue_race() {
         let g = gate();
         push_qa(&d, &g);
         let _ = d.send(&mut c, &chat, "hi").await;
-        wait_record(&d, &chat, "messageStarted", S5).await;
+        wait_record(&d, &chat, "messageStarted", WAIT).await;
         let q = qid(&queue(&mut c, &chat, a()).await, false);
         g.add_permits(1);
         tokio::time::sleep(Duration::from_millis(i % 6)).await;
@@ -650,7 +651,7 @@ async fn t114_queue_file_shape() {
     let g = gate();
     d.tt.push(held_say(&g, "x"));
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let qa = qid(&queue(&mut c, &chat, a()).await, false);
     let qb = qid(&queue(&mut c, &chat, b()).await, false);
     let file = queue_file(&d, &chat).expect("queue.json");
@@ -687,7 +688,7 @@ async fn t116_no_client_loses_nothing() {
     let mut c = d.client().await;
     let chat = d.create(&mut c, &f.repo).await;
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let _ = qid(&queue(&mut c, &chat, a()).await, false);
     let _ = qid(&queue(&mut c, &chat, b()).await, false);
     c.close();
@@ -713,7 +714,7 @@ async fn t118_queue_changed() {
     let g = gate();
     d.tt.push(held_say(&g, "x"));
     let _ = d.send(&mut a1, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let _ = pull(&mut b1, Duration::from_millis(200)).await;
     let qa = qid(&queue(&mut a1, &chat, a()).await, false);
     let nb = pull(&mut b1, Duration::from_millis(300)).await;
@@ -771,7 +772,7 @@ async fn t119_reask_not_boundary() {
     d.tt.push(turn(&[call("list", &json!({}))], "STOP"));
     d.tt.push(say("ok"));
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let _ = qid(&queue(&mut c, &chat, a()).await, false);
     g.add_permits(1);
     settle(&d, &chat).await;
@@ -808,7 +809,7 @@ async fn t120_next_turn_at_once() {
     );
     d.tt.push(say("Got it."));
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let _ = pull(&mut other, Duration::from_millis(200)).await;
     let qa = qid(&queue(&mut c, &chat, a()).await, false);
     let qb = qid(&queue(&mut c, &chat, b()).await, false);
@@ -885,12 +886,12 @@ async fn t120_next_turn_state_changes() {
     d.tt.push(say("Hello").with_step(1, Step::Gate(g.clone())));
     d.tt.push(held_say(&g2, "Got it."));
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let mut watcher = d.client().await;
     let _ = pull(&mut watcher, Duration::from_millis(200)).await;
     let _ = qid(&queue(&mut c, &chat, a()).await, false);
     g.add_permits(1);
-    wait_until(&d, &chat, S5, |r| {
+    wait_until(&d, &chat, WAIT, |r| {
         r.iter().filter(|x| x["type"] == "messageStarted").count() == 2
     })
     .await;
@@ -938,7 +939,7 @@ async fn t123_two_boundaries() {
     d.tt.push(turn(&[call("list", &json!({}))], "STOP"));
     d.tt.push(say("end"));
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let _ = qid(&queue(&mut c, &chat, typed("A")).await, false);
     g1.add_permits(1);
     wait_record_n(&d, &chat, "messageStarted", 2).await;
@@ -973,7 +974,7 @@ async fn t126_two_clients_restore() {
     let g = gate();
     d.tt.push(held_say(&g, "never"));
     let _ = d.send(&mut x, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let qa = qid(&queue(&mut x, &chat, a()).await, false);
     let qb = qid(&queue(&mut x, &chat, b()).await, false);
     let _ = cancel(&mut x, &chat).await;

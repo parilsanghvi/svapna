@@ -586,11 +586,22 @@ async fn t98_delete_read_only() {
     assert!(plain.path.join("a.txt").is_file());
 }
 
-/// T-P2.2-99 (tracked file), daemon: a tracked file held open in a clone whose work is all brought back is retried, then left for the next start; the check doesn't give up on it (X2, X3, A9).
+/// T-P2.2-99 (tracked file, changed), daemon: a tracked file held open with no sharing and a changed last-write time can't be read, so X2's check can't finish: after about 2 s of retries the clone is kept as `checkUnfinished` and stays after a restart (X2, X3, A9, Fable's ruling on bug 21).
 #[tokio::test]
-#[ignore = "P2.2 code bug (X2, X3, A9): a tracked file held open whose stat changed makes the unbrought-work check give up (git can't read it), so the clone is kept as checkUnfinished instead of being retried and deleted at the next start"]
-async fn t99_locked_tracked_file() {
-    for round in 0..3 {
+#[ignore = "P2.2 code bug (X2, X3, Fable's ruling on bug 21): the check gives up on the locked tracked file at once (about 0.6 s) instead of retrying the locked read for X3's 2 seconds; the rest (kept, checkUnfinished, no pending entry, kept after a restart) holds"]
+async fn t99_locked_tracked_file_changed() {
+    locked_tracked_file(true).await;
+}
+
+/// T-P2.2-99 (tracked file, unchanged), daemon: with the held file's stat data unchanged the check passes; the delete is retried, left for the next start, and finished there (X2, X3, A9).
+#[tokio::test]
+#[ignore = "P2.2 code bug (X2, X3, A9): with the held tracked file's stat data unchanged the clone is still kept as checkUnfinished: the content compare (svapna's index dated 1970 so git reads every tracked file) fails on the locked file, though dirty_files says a locked file counts as its stat data say"]
+async fn t99_locked_tracked_file_unchanged() {
+    locked_tracked_file(false).await;
+}
+
+async fn locked_tracked_file(changed: bool) {
+    {
         let lab = Lab::new("d99t");
         let _ = lab.r1();
         let d = D::start("p22t99t");
@@ -599,26 +610,63 @@ async fn t99_locked_tracked_file() {
         let rec = wait_prepared(&d, &chat).await;
         let clone = PathBuf::from(rec.path.clone().expect("path"));
         let held = clone.join("g.txt");
-        // A new last-write time with the same bytes, so git's stat check has to read the file.
-        let later = std::time::SystemTime::now() + Duration::from_secs(3600);
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(&held)
-            .expect("open")
-            .set_modified(later)
-            .expect("set mtime");
+        if changed {
+            // A new last-write time with the same bytes, so git's stat check has to read the file.
+            let later = std::time::SystemTime::now() + Duration::from_secs(3600);
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&held)
+                .expect("open")
+                .set_modified(later)
+                .expect("set mtime");
+        }
         let f = std::fs::OpenOptions::new()
             .read(true)
             .share_mode(0)
             .open(&held)
             .expect("lock");
+        let start = Instant::now();
         let r = a.call("chat.delete", json!({ "chatId": chat })).await;
+        let took = start.elapsed();
+        let pending = d.daemon.store().read_pending_deletes().expect("pending");
         drop(f);
-        assert_eq!(r["result"]["cloneDeleted"], true, "round {round}: {r}");
-        assert!(
-            r["result"].get("keptReason").is_none(),
-            "round {round}: {r}"
-        );
+        if changed {
+            assert_eq!(r["result"]["cloneDeleted"], false, "changed: {r}");
+            assert_eq!(
+                r["result"]["keptPath"],
+                clone.display().to_string(),
+                "changed: {r}"
+            );
+            assert_eq!(r["result"]["keptReason"], "checkUnfinished", "changed: {r}");
+            assert_eq!(pending, Vec::<String>::new(), "changed");
+            assert!(
+                took >= Duration::from_millis(1800),
+                "changed: the locked read was not retried for X3's 2 seconds ({took:?})"
+            );
+        } else {
+            assert_eq!(r["result"]["cloneDeleted"], true, "unchanged: {r}");
+            assert!(r["result"].get("keptReason").is_none(), "unchanged: {r}");
+            assert_eq!(pending, [clone.display().to_string()], "unchanged");
+        }
+        let d = d.restart().await;
+        let mut c = d.client().await;
+        let _ = c.call("chat.list", json!({})).await;
+        if changed {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert!(
+                clone.join(".git").is_dir(),
+                "changed: the kept clone was swept"
+            );
+        } else {
+            let deadline = Instant::now() + LONG;
+            while std::fs::symlink_metadata(&clone).is_ok() {
+                assert!(
+                    Instant::now() < deadline,
+                    "unchanged: the start-up sweep left the clone"
+                );
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
     }
 }
 

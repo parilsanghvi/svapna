@@ -7,7 +7,8 @@ use svapna_daemon_lib::ResumeGate;
 
 use crate::h6::*;
 
-const S5: Duration = Duration::from_secs(5);
+// An upper bound for waits that end early; every run start now also waits for the workspace check (P2.2 W1, N2).
+const WAIT: Duration = Duration::from_secs(60);
 
 /// QA run to its end on its own daemon; returns the reference and its two queue ids.
 async fn qa_ref(label: &str) -> (Ref, String, String) {
@@ -18,7 +19,7 @@ async fn qa_ref(label: &str) -> (Ref, String, String) {
     let mut c = d.client().await;
     let chat = d.create(&mut c, &f.repo).await;
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let qa = qid(&queue(&mut c, &chat, a()).await, false);
     let qb = qid(&queue(&mut c, &chat, b()).await, false);
     g.add_permits(1);
@@ -136,7 +137,7 @@ async fn t60_queue_survives_kill() {
     let mut c = d.client().await;
     let chat = d.create(&mut c, &f.repo).await;
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", S5).await;
+    wait_record(&d, &chat, "messageStarted", WAIT).await;
     let qa = qid(&queue(&mut c, &chat, a()).await, false);
     let qb = qid(&queue(&mut c, &chat, b()).await, false);
     let r = snapshot_ref(d, f, &chat).await;
@@ -214,8 +215,11 @@ async fn t62_t124_positional_run_starts() {
     let g = gate_reply_held();
     d.tt.push(say("never").with_step(0, Step::Gate(g.clone())));
     gate.open();
-    wait_until(&d, &r.chat, S5, |x| x.iter().any(|y| y["queueId"] == "qx1")).await;
-    wait_until(&d, &r.chat, S5, |x| {
+    wait_until(&d, &r.chat, WAIT, |x| {
+        x.iter().any(|y| y["queueId"] == "qx1")
+    })
+    .await;
+    wait_until(&d, &r.chat, WAIT, |x| {
         x.last().is_some_and(|y| y["type"] == "messageStarted")
     })
     .await;
@@ -253,10 +257,10 @@ async fn t62_t124_positional_run_starts() {
     let mut c = d0.client().await;
     let chat = d0.create(&mut c, &f.repo).await;
     let _ = d0.send(&mut c, &chat, "hi").await;
-    wait_record(&d0, &chat, "messageStarted", S5).await;
+    wait_record(&d0, &chat, "messageStarted", WAIT).await;
     let _ = qid(&queue(&mut c, &chat, a()).await, false);
     g.add_permits(1);
-    wait_until(&d0, &chat, S5, |x| {
+    wait_until(&d0, &chat, WAIT, |x| {
         x.iter().any(|y| y["queueId"].is_string())
     })
     .await;
@@ -348,7 +352,7 @@ async fn t129_t178_startup_returns() {
     let mut c = d0.client().await;
     let chat = d0.create(&mut c, &f.repo).await;
     let _ = d0.send(&mut c, &chat, "hi").await;
-    wait_record(&d0, &chat, "messageStarted", S5).await;
+    wait_record(&d0, &chat, "messageStarted", WAIT).await;
     let _ = cancel(&mut c, &chat).await;
     settle(&d0, &chat).await;
     let user = finish_ref(d0, f, &chat).await;
@@ -473,7 +477,7 @@ async fn t106_seeded_states() {
     let g = gate_reply_held();
     d.tt.push(say("later").with_step(0, Step::Gate(g.clone())));
     gate.open();
-    wait_until(&d, &r.chat, S5, |x| {
+    wait_until(&d, &r.chat, WAIT, |x| {
         x.iter().any(|y| y["type"] == "harnessNote")
     })
     .await;
@@ -551,7 +555,7 @@ async fn t115_damaged_queue_file() {
         let g = gate();
         d.tt.push(held_say(&g, "x"));
         let _ = d.send(&mut c, &r.chat, "go").await;
-        wait_until(&d, &r.chat, S5, |x| {
+        wait_until(&d, &r.chat, WAIT, |x| {
             x.iter().filter(|y| y["type"] == "messageStarted").count() == 3
         })
         .await;
@@ -578,7 +582,11 @@ async fn t83_resume_state_changes() {
     assert_eq!(chat_state(&list, &r.chat), "interrupted");
     let _ = pull(&mut w, Duration::from_millis(100)).await;
     d.tt.push(say("ok"));
-    let reader = tokio::spawn(async move { pull(&mut w, Duration::from_millis(2_000)).await });
+    let watched = r.chat.clone();
+    let reader =
+        tokio::spawn(
+            async move { pull_until_settled(&mut w, &watched, Duration::from_secs(60)).await },
+        );
     gate.open();
     settle(&d, &r.chat).await;
     let notes = reader.await.expect("reader");
@@ -606,7 +614,7 @@ async fn t83_resume_state_changes() {
     let mut w = d.client().await;
     let _ = pull(&mut w, Duration::from_millis(100)).await;
     let _ = cancel(&mut c, &r.chat).await;
-    let notes = pull(&mut w, Duration::from_millis(400)).await;
+    let notes = pull_until_settled(&mut w, &r.chat, Duration::from_secs(60)).await;
     let s = of(&notes, "chat.stateChanged", Some(&r.chat));
     let n = d.messages(&r.chat).len();
     assert_eq!(
@@ -621,7 +629,11 @@ async fn t83_resume_state_changes() {
     let mut w = d.client().await;
     let _ = pull(&mut w, Duration::from_millis(100)).await;
     d.tt.push(say("ok"));
-    let reader = tokio::spawn(async move { pull(&mut w, Duration::from_millis(1_500)).await });
+    let watched = r.chat.clone();
+    let reader =
+        tokio::spawn(
+            async move { pull_until_settled(&mut w, &watched, Duration::from_secs(60)).await },
+        );
     let res = c.call("chat.resume", json!({ "chatId": r.chat })).await;
     assert!(res["result"]["taskId"].is_string(), "{res}");
     settle(&d, &r.chat).await;
@@ -655,7 +667,7 @@ async fn t87_provider_error_resume_cut_resumes() {
     d0.tt.push(say("never").with_step(0, Step::Gate(g.clone())));
     let res = c.call("chat.resume", json!({ "chatId": chat })).await;
     assert!(res.get("result").is_some(), "{res}");
-    wait_until(&d0, &chat, S5, |x| {
+    wait_until(&d0, &chat, WAIT, |x| {
         x.last().is_some_and(|y| y["type"] == "messageStarted")
     })
     .await;

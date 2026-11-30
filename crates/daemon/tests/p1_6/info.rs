@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 
 use crate::h6::*;
 
-const S5: Duration = Duration::from_secs(5);
+// An upper bound for waits that end early; every run start now also waits for the workspace check (P2.2 W1, N2).
+const WAIT: Duration = Duration::from_secs(60);
 
 fn usage_of(notes: &[Value]) -> Vec<Value> {
     of(notes, "usage.totals", None)
@@ -220,7 +221,7 @@ async fn t80_tool_result_while_running() {
     d.tt.push(turn(&[call("list", &json!({}))], "STOP"));
     d.tt.push(held_say(&g, "later"));
     let _ = d.send(&mut c, &chat, "go").await;
-    wait_until(&d, &chat, S5, |r| {
+    wait_until(&d, &chat, WAIT, |r| {
         r.iter().filter(|x| x["type"] == "messageStarted").count() == 2
     })
     .await;
@@ -270,7 +271,11 @@ async fn t81_has_key() {
 async fn watch_states(d: &D, chat: &str, run: impl std::future::Future<Output = ()>) -> Vec<Value> {
     let mut w = d.client().await;
     let _ = pull(&mut w, Duration::from_millis(100)).await;
-    let reader = tokio::spawn(async move { pull(&mut w, Duration::from_millis(2_500)).await });
+    let watched = chat.to_owned();
+    let reader =
+        tokio::spawn(
+            async move { pull_until_settled(&mut w, &watched, Duration::from_secs(60)).await },
+        );
     run.await;
     let notes = reader.await.expect("reader");
     of(&notes, "chat.stateChanged", Some(chat))
@@ -357,7 +362,7 @@ async fn t82_state_changed() {
 }
 
 async fn wait_record_after(d: &D, chat: &str, n: u64) {
-    wait_until(d, chat, S5, |r| {
+    wait_until(d, chat, WAIT, |r| {
         r.iter()
             .skip(usize::try_from(n).unwrap_or(0))
             .any(|x| x["type"] == "messageStarted")
@@ -555,7 +560,7 @@ async fn t86_resume_refused() {
     let g = gate();
     d.tt.push(held_say(&g, "never"));
     let _ = d.send(&mut c, &us, "hi").await;
-    wait_record(&d, &us, "messageStarted", S5).await;
+    wait_record(&d, &us, "messageStarted", WAIT).await;
     let _ = cancel(&mut c, &us).await;
     settle(&d, &us).await;
     chats.push(us);
@@ -563,7 +568,7 @@ async fn t86_resume_refused() {
     let g2 = gate();
     d.tt.push(held_say(&g2, "never"));
     let _ = d.send(&mut c, &running, "hold").await;
-    wait_record(&d, &running, "messageStarted", S5).await;
+    wait_record(&d, &running, "messageStarted", WAIT).await;
     chats.push(running.clone());
     let requests = d.tt.requests().len();
     for chat in &chats {
