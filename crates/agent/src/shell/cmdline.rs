@@ -11,6 +11,9 @@ use super::find::Shell;
 /// The longest command line Windows accepts, in UTF-16 units, its terminating NUL included (X4).
 pub const MAX_COMMAND_LINE: usize = 32_767;
 
+/// The longest Git Bash command text, in UTF-16 units: the MSYS2 runtime silently cuts a longer quoted argument, at 8,186 (X4).
+pub const MAX_BASH_COMMAND: usize = 8_000;
+
 /// Room reserved for Git Bash's launcher, which relaunches `<install>\bin\..\usr\bin\bash.exe` with a longer command line (X4).
 const LAUNCHER_EXTRA: usize = 64;
 
@@ -24,6 +27,11 @@ pub enum CommandRefusal {
     /// The command line would be `length` UTF-16 units, its NUL and, for Git Bash, the launcher's reserve included, over [`MAX_COMMAND_LINE`].
     TooLong {
         /// The command line's length, its NUL included.
+        length: usize,
+    },
+    /// The Git Bash command text is `length` UTF-16 units, over [`MAX_BASH_COMMAND`].
+    TooLongForBash {
+        /// The command text's length.
         length: usize,
     },
 }
@@ -44,11 +52,17 @@ impl fmt::Display for CommandRefusal {
                 crate::tools::text::thousands(crate::tools::text::to_u64(*length)),
                 crate::tools::text::thousands(crate::tools::text::to_u64(MAX_COMMAND_LINE)),
             ),
+            Self::TooLongForBash { length } => write!(
+                f,
+                "the command is too long to run in Git Bash: it is {} characters, over the limit of {}. {HINT}",
+                crate::tools::text::thousands(crate::tools::text::to_u64(*length)),
+                crate::tools::text::thousands(crate::tools::text::to_u64(MAX_BASH_COMMAND)),
+            ),
         }
     }
 }
 
-/// Whether `command` could ever run in `shell`: not empty, no NUL, and a final command line within Windows' limit (X4).
+/// Whether `command` could ever run in `shell`: not empty, no NUL, under Git Bash's own text limit, and a final command line within Windows' limit (X4).
 /// # Errors
 /// The reason it can't.
 pub fn check_command(shell: &Shell, command: &str) -> Result<(), CommandRefusal> {
@@ -66,6 +80,12 @@ pub(crate) fn command_line(
     }
     if command.contains('\0') {
         return Err(CommandRefusal::Nul);
+    }
+    if kind == ShellKind::Bash {
+        let length = command.encode_utf16().count();
+        if length > MAX_BASH_COMMAND {
+            return Err(CommandRefusal::TooLongForBash { length });
+        }
     }
     let mut line = String::new();
     line.push('"');
