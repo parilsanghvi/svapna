@@ -20,6 +20,8 @@ use crate::tools::text::thousands;
 
 /// How often the run checks for exit, Stop and its deadline (K1: Stop acts within one second).
 const POLL: Duration = Duration::from_millis(50);
+/// How long a terminated job must stay empty, so a process its dying parent was still starting is caught and terminated too (X11).
+const SETTLE: Duration = Duration::from_millis(100);
 /// How long the run waits for a terminated job to empty, and then for the pipe to close (X11).
 const CLEANUP: Duration = Duration::from_secs(5);
 /// Each read from the output pipe (O5).
@@ -286,16 +288,32 @@ pub fn run(req: &RunRequest<'_>) -> ShellRun {
     finished(req, limit, cut, end, sink.finish(), leftovers, ran_for)
 }
 
-/// Terminates the command's job, waits up to 5 s for it to empty, then reads the pipe to its end, waiting up to 5 s more (X11).
+/// Terminates the command's job, terminating again whatever joins it late, waits up to 5 s for it to stay empty and its processes to leave the process list, then reads the pipe to its end, waiting up to 5 s more (X11).
 fn wind_down(
     job: &KillOnCloseJob,
     rx: &Receiver<Vec<u8>>,
     sink: &mut OutputSink,
     mut pipe_open: bool,
 ) {
+    let mut seen: Vec<u32> = job.process_ids().unwrap_or_default();
     let _ = job.terminate();
     let empty_by = Instant::now() + CLEANUP;
-    while Instant::now() < empty_by && job.active_processes().is_ok_and(|n| n > 0) {
+    let mut empty_since: Option<Instant> = None;
+    while Instant::now() < empty_by {
+        match job.active_processes() {
+            Ok(0) => {
+                let since = *empty_since.get_or_insert_with(Instant::now);
+                if since.elapsed() >= SETTLE && all_gone(&seen) {
+                    break;
+                }
+            }
+            Ok(_) => {
+                empty_since = None;
+                seen.extend(job.process_ids().unwrap_or_default());
+                let _ = job.terminate();
+            }
+            Err(_) => break,
+        }
         if pipe_open {
             pipe_open = drain_once(rx, sink, Duration::from_millis(10));
         } else {
@@ -310,6 +328,11 @@ fn wind_down(
         }
         pipe_open = drain_once(rx, sink, left);
     }
+}
+
+/// Whether none of `pids` is still in the system's process list, so a terminated process has fully exited.
+fn all_gone(pids: &[u32]) -> bool {
+    process_exe_names().is_ok_and(|names| !names.iter().any(|(p, _)| pids.contains(p)))
 }
 
 /// Receives one chunk; false once the reader has finished.
