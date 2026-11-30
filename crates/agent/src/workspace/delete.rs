@@ -12,7 +12,9 @@ use svapna_winsys::fsinfo;
 use super::commit::{InClone, PATCH_DIFF};
 use super::fsops::{TempFile, is_link, path_key, remove_entry, same_path};
 use super::git::{At, Call};
-use super::{TASK_COMMIT_FIELD, TASK_PATCH_ID_FIELD, TASK_START_COMMIT_FIELD, WorkspaceEnv};
+use super::{
+    SkipKind, TASK_COMMIT_FIELD, TASK_PATCH_ID_FIELD, TASK_START_COMMIT_FIELD, WorkspaceEnv,
+};
 
 /// More commits than this in the checkout and the check gives up, keeping the clone (X2).
 const MAX_SCANNED_COMMITS: u64 = 10_000;
@@ -196,8 +198,17 @@ pub fn check_unbrought(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Unbr
         return Unbrought::Unknown(e.to_string());
     }
     let uncommitted = match op.stage(reference.as_deref()) {
-        Ok((tree, _)) => match op.tree_of(reference.as_deref()) {
-            Ok(reference_tree) => tree != reference_tree,
+        // Y14 on Q14: a link or nested repository left out of the tree is work the clone holds too.
+        Ok((tree, skipped)) => match op.tree_of(reference.as_deref()) {
+            Ok(reference_tree) => {
+                tree != reference_tree
+                    || skipped.iter().any(|s| {
+                        matches!(
+                            s.reason,
+                            SkipKind::NestedRepo | SkipKind::Link | SkipKind::HardLink
+                        )
+                    })
+            }
             Err(e) => return Unbrought::Unknown(e.to_string()),
         },
         Err(e) => return Unbrought::Unknown(e.to_string()),
