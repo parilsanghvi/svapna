@@ -130,7 +130,7 @@ fn crt_quote(arg: &str) -> String {
     out
 }
 
-/// svapna's fixed PowerShell text: UTF-8 output, the command decoded from base64 UTF-8 and run, then the exit code of X8.
+/// svapna's fixed PowerShell text: UTF-8 output, the command decoded from base64 UTF-8 and run in a child scope, so nothing it does to its own scope (strict mode, variables, functions) reaches this text, then the exit code of X8.
 fn powershell_stub(command: &str) -> String {
     let encoded = base64(command.as_bytes());
     format!(
@@ -138,10 +138,11 @@ fn powershell_stub(command: &str) -> String {
          $OutputEncoding=[Console]::OutputEncoding;\
          $Error.Clear();\
          $svapnaFailed=$false;\
-         try{{. ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{encoded}'))))|Out-Default}}\
-         catch{{$svapnaFailed=$true;$Host.UI.WriteErrorLine(($_|Out-String).TrimEnd())}};\
+         try{{& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{encoded}'))))|Microsoft.PowerShell.Core\\Out-Default}}\
+         catch{{$svapnaFailed=$true;$Host.UI.WriteErrorLine(($_|Microsoft.PowerShell.Utility\\Out-String).TrimEnd())}};\
+         Microsoft.PowerShell.Core\\Set-StrictMode -Off;\
          if($null -ne $global:LASTEXITCODE){{exit $global:LASTEXITCODE}};\
-         if($svapnaFailed -or $Error.Count -gt 0){{exit 1}};\
+         if($svapnaFailed -or $global:Error.Count -gt 0){{exit 1}};\
          exit 0"
     )
 }

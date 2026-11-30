@@ -1,7 +1,7 @@
 //! Running one command (X1, X5 to X11, J1 to J4, T1, T2, K1, R1, R2).
 
 use std::io::{self, Read};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -353,7 +353,7 @@ fn has_leftovers(job: &KillOnCloseJob, shell_pid: u32) -> bool {
 
 /// The workspace joined with the start folder's components; `None` if one would leave it (X5).
 fn working_folder(workspace: &Path, start_folder: &str) -> Option<PathBuf> {
-    let mut folder = workspace.to_path_buf();
+    let mut folder = plain_drive_path(workspace);
     for part in start_folder.split(['/', '\\']).filter(|p| !p.is_empty()) {
         let mut parts = Path::new(part).components();
         match (parts.next(), parts.next()) {
@@ -363,6 +363,20 @@ fn working_folder(workspace: &Path, start_folder: &str) -> Option<PathBuf> {
         }
     }
     Some(folder)
+}
+
+/// A verbatim `\\?\C:\…` path as the plain `C:\…` path, which programs such as `cmd` accept as a working folder (X5); any other path unchanged.
+fn plain_drive_path(path: &Path) -> PathBuf {
+    let mut parts = path.components();
+    let Some(Component::Prefix(prefix)) = parts.next() else {
+        return path.to_path_buf();
+    };
+    let Prefix::VerbatimDisk(letter) = prefix.kind() else {
+        return path.to_path_buf();
+    };
+    let mut plain = PathBuf::from(format!("{}:\\", char::from(letter)));
+    plain.extend(parts.filter(|c| !matches!(c, Component::RootDir)));
+    plain
 }
 
 fn empty_copies() -> Copies {
