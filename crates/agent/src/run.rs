@@ -847,7 +847,7 @@ impl Loop {
             tracing::info!(
                 chat = %self.rec.chat_id,
                 task = self.rec.task_id.as_str(),
-                message = turn.message_id.as_deref(),
+                message_id = turn.message_id.as_deref(),
                 model = self.settings.model.as_str(),
                 attempt = f.attempt,
                 http_status = %f.http_status.map_or_else(|| NETWORK.to_owned(), |s| s.to_string()),
@@ -860,7 +860,7 @@ impl Loop {
         tracing::info!(
             chat = %self.rec.chat_id,
             task = self.rec.task_id.as_str(),
-            message = turn.message_id.as_deref(),
+            message_id = turn.message_id.as_deref(),
             model = self.settings.model.as_str(),
             model_version = usage.model_version.as_deref(),
             attempts = usage.attempts,
