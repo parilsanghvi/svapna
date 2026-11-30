@@ -502,15 +502,16 @@ impl RulesBook {
         }
     }
 
-    /// Tells the listener when the status differs from the last one told; a first status that is `ok` is not told (R7).
+    /// Tells the listener when the state changes, or when a state that isn't `ok` shows a new hash or changes (R7, Q21); a first `ok` is not told.
     fn notify(&self, project: &ProjectId, p: &mut Project) {
         let status = self.status(project, p);
-        let first_ok = p.last_sent.is_none() && status.state == RulesState::Ok;
-        if p.last_sent.as_ref() == Some(&status) {
-            return;
-        }
+        let told = match &p.last_sent {
+            None => status.state != RulesState::Ok,
+            Some(last) if last.state != status.state => true,
+            Some(last) => status.state != RulesState::Ok && *last != status,
+        };
         p.last_sent = Some(status.clone());
-        if first_ok {
+        if !told {
             return;
         }
         let listener = lock(&self.listener).clone();

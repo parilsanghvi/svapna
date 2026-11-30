@@ -230,10 +230,10 @@ pub fn snippet(edited: &Edited) -> String {
         }
         for n in *lo..=*hi {
             let start = starts[n - 1];
-            let end = starts.get(n).map_or(text.len(), |&s| s - 1);
-            let line = text[start..end]
-                .strip_suffix('\r')
-                .unwrap_or(&text[start..end]);
+            let end = starts.get(n).copied().unwrap_or(text.len());
+            let raw = &text[start..end];
+            let raw = raw.strip_suffix('\n').unwrap_or(raw);
+            let line = raw.strip_suffix('\r').unwrap_or(raw);
             let (head, cut) = cut_chars(line, read_file::MAX_LINE_CHARS);
             if cut {
                 let _ = writeln!(
