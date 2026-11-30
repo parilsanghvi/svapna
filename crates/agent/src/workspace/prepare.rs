@@ -330,7 +330,7 @@ fn parse_status(stdout: &[u8], top: &Path) -> Result<Vec<Entry>, Fail> {
                     && parts.iter().skip(3).take(3).any(|mode| *mode == "160000");
                 if submodule {
                     out.push(Entry::Skip(path, CopySkipReason::Submodule));
-                } else if exists(&under(top, &path)) {
+                } else if file_as_spelled(top, &path) {
                     out.push(Entry::Copy(path));
                 } else {
                     out.push(Entry::Delete(path));
@@ -341,6 +341,64 @@ fn parse_status(stdout: &[u8], top: &Path) -> Result<Vec<Entry>, Fail> {
         }
     }
     Ok(out)
+}
+
+/// Whether `rel` is in the checkout as an entry that is not a folder, its last component spelled exactly so (a case-only rename leaves the old spelling resolvable on a case-insensitive disk).
+fn file_as_spelled(top: &Path, rel: &str) -> bool {
+    let path = under(top, rel);
+    let Ok(meta) = fs::symlink_metadata(&path) else {
+        return false;
+    };
+    if meta.is_dir() {
+        return false;
+    }
+    let (Some(parent), Some(name)) = (path.parent(), rel.rsplit('/').next()) else {
+        return false;
+    };
+    fs::read_dir(parent).is_ok_and(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .any(|e| e.file_name().to_string_lossy() == name)
+    })
+}
+
+/// The first folder above `rel` in the checkout holding a `.git` entry of any kind: a nested repository (C2, G6).
+fn nested_above(top: &Path, rel: &str, cache: &mut HashMap<String, bool>) -> Option<String> {
+    let parts: Vec<&str> = rel.split('/').collect();
+    for depth in 1..parts.len() {
+        let dir = parts[..depth].join("/");
+        let nested = *cache
+            .entry(dir.clone())
+            .or_insert_with(|| fs::symlink_metadata(under(top, &dir).join(".git")).is_ok());
+        if nested {
+            return Some(dir);
+        }
+    }
+    None
+}
+
+/// Staged submodule entries in the checkout's index, which status hides with `--ignore-submodules=all` (C2, C5).
+fn staged_gitlinks(m: &Making<'_>, top: &Path) -> Result<Vec<String>, Fail> {
+    let out = m.git.run(
+        At::Checkout(top),
+        Call::new(["ls-files", "-z", "--stage"]).cancel(Some(m.cancel)),
+    )?;
+    require(&out, "the checkout's index could not be listed")?;
+    Ok(out
+        .nul_list()
+        .into_iter()
+        .filter_map(|entry| {
+            let (meta, path) = entry.split_once('\t')?;
+            meta.starts_with("160000").then(|| path.to_owned())
+        })
+        .collect())
+}
+
+/// What copy-in did to the clone.
+struct CopyIn {
+    report: CopyReport,
+    copied: Vec<String>,
+    deleted: Vec<String>,
 }
 
 /// Why a source file can't be copied, if a skip rule applies (C2, C3, Y3, Y5).
@@ -403,11 +461,11 @@ fn copy_file(src: &Path, dst: &Path) -> Result<CopyOutcome, Fail> {
 }
 
 /// Copies the checkout's changes against the base commit into the clone (C1 to C5); returns the report and the paths it changed.
-fn copy_in(
-    m: &Making<'_>,
-    info: &CheckoutInfo,
-    deadline: Instant,
-) -> Result<(CopyReport, Vec<String>), Fail> {
+#[expect(
+    clippy::too_many_lines,
+    reason = "C1's entries and C2's skips in one pass"
+)]
+fn copy_in(m: &Making<'_>, info: &CheckoutInfo, deadline: Instant) -> Result<CopyIn, Fail> {
     let top = &info.top_path;
     let status = m.git.run(
         At::Checkout(top),
@@ -432,9 +490,20 @@ fn copy_in(
             "the checkout's HEAD moved while it was copied".to_owned(),
         ));
     }
-    let entries = parse_status(&status.stdout, top)?;
+    let mut entries = parse_status(&status.stdout, top)?;
+    for path in staged_gitlinks(m, top)? {
+        let listed = entries
+            .iter()
+            .any(|e| matches!(e, Entry::Skip(p, CopySkipReason::Submodule) if *p == path));
+        if !listed {
+            entries.push(Entry::Skip(path, CopySkipReason::Submodule));
+        }
+    }
     let mut report = CopyReport::default();
-    let mut changed = Vec::new();
+    let mut copied = Vec::new();
+    let mut deleted = Vec::new();
+    let mut nested: HashMap<String, bool> = HashMap::new();
+    let mut nested_listed: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut links: HashMap<String, Option<String>> = HashMap::new();
     let mut checkout_link = |rel: &str| -> Result<bool, Fail> {
         let parent = rel.rsplit_once('/').map_or("", |(p, _)| p).to_owned();
@@ -446,7 +515,7 @@ fn copy_in(
         links.insert(parent, found);
         Ok(link)
     };
-    let mut copies = Vec::new();
+    let mut to_copy = Vec::new();
     for entry in entries {
         match entry {
             Entry::Skip(path, reason) => report.skipped.push(CopySkip { path, reason }),
@@ -459,13 +528,13 @@ fn copy_in(
                 } else if remove_under(&m.root, &path)? {
                     prune_empty_parents(&m.root, &path);
                     report.deleted += 1;
-                    changed.push(path);
+                    deleted.push(path);
                 }
             }
-            Entry::Copy(path) => copies.push(path),
+            Entry::Copy(path) => to_copy.push(path),
         }
     }
-    for path in copies {
+    for path in to_copy {
         if m.cancel.is_cancelled() {
             return Err(Fail::Msg("cancelled".to_owned()));
         }
@@ -478,6 +547,15 @@ fn copy_in(
             path: path.clone(),
             reason,
         };
+        if let Some(dir) = nested_above(top, &path, &mut nested) {
+            if nested_listed.insert(dir.clone()) {
+                report.skipped.push(CopySkip {
+                    path: dir,
+                    reason: CopySkipReason::NestedRepo,
+                });
+            }
+            continue;
+        }
         if path.split('/').any(is_secret_name) {
             report.skipped.push(skip(CopySkipReason::Secret));
             continue;
@@ -490,12 +568,16 @@ fn copy_in(
             CopyOutcome::Copied(bytes) => {
                 report.copied += 1;
                 report.bytes += bytes;
-                changed.push(path);
+                copied.push(path);
             }
             CopyOutcome::Skipped(reason) => report.skipped.push(skip(reason)),
         }
     }
-    Ok((report, changed))
+    Ok(CopyIn {
+        report,
+        copied,
+        deleted,
+    })
 }
 
 /// Commits the copied changes as `svapna baseline` when the tree changed (C6, K3, M6); returns the baseline commit.
@@ -503,10 +585,10 @@ fn baseline(
     m: &Making<'_>,
     info: &CheckoutInfo,
     chat: &ChatId,
-    changed: &[String],
+    copied: &CopyIn,
     own_index: &Path,
 ) -> Result<Option<String>, Fail> {
-    if changed.is_empty() {
+    if copied.copied.is_empty() && copied.deleted.is_empty() {
         return Ok(info.base.clone());
     }
     let own = At::Clone {
@@ -519,15 +601,30 @@ fn baseline(
         None => m.git.read(own, &["read-tree", "--empty"])?,
     };
     require(&read, "the index could not be read")?;
-    let list = TempFile::nul_list(&m.env.tmp(), changed)?;
-    let out = m.git.run(
-        own,
-        Call::new(["update-index", "--add", "--remove", "-z", "--stdin"])
-            .stdin(list.path())
-            .timeout(WRITE_TIMEOUT)
-            .cancel(Some(m.cancel)),
-    )?;
-    require(&out, "the copied changes could not be staged")?;
+    // Deletions by name first, so a case-only rename's old spelling is removed though the disk still resolves it.
+    for (paths, args) in [
+        (
+            &copied.deleted,
+            &["update-index", "--force-remove", "-z", "--stdin"][..],
+        ),
+        (
+            &copied.copied,
+            &["update-index", "--add", "--remove", "-z", "--stdin"][..],
+        ),
+    ] {
+        if paths.is_empty() {
+            continue;
+        }
+        let list = TempFile::nul_list(&m.env.tmp(), paths)?;
+        let out = m.git.run(
+            own,
+            Call::new(args)
+                .stdin(list.path())
+                .timeout(WRITE_TIMEOUT)
+                .cancel(Some(m.cancel)),
+        )?;
+        require(&out, "the copied changes could not be staged")?;
+    }
     let tree = m.git.read(own, &["write-tree"])?;
     require(&tree, "the tree could not be written")?;
     let tree = tree.text();
@@ -751,8 +848,9 @@ pub fn prepare(
     let deadline = Instant::now() + COPY_TIMEOUT;
     let made = make_clone(&making, &info, chat, &exclude)
         .and_then(|()| copy_in(&making, &info, deadline))
-        .and_then(|(report, changed)| {
-            let baseline = baseline(&making, &info, chat, &changed, &own_index)?;
+        .and_then(|copied| {
+            let baseline = baseline(&making, &info, chat, &copied, &own_index)?;
+            let report = copied.report;
             sync_indexes(&making, baseline.as_deref(), &own_index)?;
             Ok((report, baseline))
         });
