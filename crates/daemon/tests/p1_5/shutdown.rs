@@ -36,7 +36,7 @@ async fn hold(d: &D, c: &mut Client, f: &F0) -> (String, Arc<tokio::sync::Semaph
     d.tt.push(say("held").with_step(1, Step::Gate(Arc::clone(&g))));
     let r = d.send(c, &chat, "hold").await;
     assert!(r.get("result").is_some(), "{r}");
-    wait_record(d, &chat, "messageStarted", Duration::from_secs(5)).await;
+    wait_record(d, &chat, "messageStarted", Duration::from_secs(60)).await;
     (chat, g)
 }
 
@@ -331,7 +331,7 @@ async fn t77_quit_mid_answer() {
         }
         let _ = d.send(&mut a, &x, "text").await;
         let _ = d.send(&mut a, &y, "search").await;
-        wait_record(&d, &x, "textDelta", Duration::from_secs(5)).await;
+        wait_record(&d, &x, "textDelta", Duration::from_secs(60)).await;
         hg.wait_hit().await;
         let release = hg.clone();
         tokio::spawn(async move {

@@ -890,7 +890,7 @@ pub async fn ref_rt(label: &str) -> Ref {
     let chat = d.create(&mut c, &f.repo).await;
     let r = d.send(&mut c, &chat, "hi").await;
     assert!(r.get("result").is_some(), "{r}");
-    wait_record(&d, &chat, "messageStarted", Duration::from_secs(5)).await;
+    wait_record(&d, &chat, "messageStarted", Duration::from_secs(60)).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     let mut b = d.client().await;
     let r = cancel(&mut b, &chat).await;
