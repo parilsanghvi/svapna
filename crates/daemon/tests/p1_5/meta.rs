@@ -180,13 +180,25 @@ async fn t83_states() {
     settle(&d, &chat).await;
     assert_eq!(d.meta(&chat)["state"], "idle");
     d.tt.push(say("y").with_step(1, Step::Gate(gate())));
-    let _ = d.send(&mut c, &chat, "two").await;
-    wait_record(&d, &chat, "textDelta", Duration::from_secs(5)).await;
+    let r = d.send(&mut c, &chat, "two").await;
+    let sent = r["result"]["seq"].as_u64().unwrap_or_else(|| panic!("{r}"));
+    // Stop only once this run streams, so its gated reply is taken and not left for the next run.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !d
+        .messages(&chat)
+        .iter()
+        .any(|m| m["type"] == "textDelta" && m["seq"].as_u64() > Some(sent))
+    {
+        assert!(Instant::now() < deadline, "the second run never streamed");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
     let mut b = d.client().await;
-    let _ = cancel(&mut b, &chat).await;
+    let r = cancel(&mut b, &chat).await;
+    assert!(r.get("result").is_some(), "chat.cancel: {r}");
     let _ = d.collect(&mut c, &chat).await;
     settle(&d, &chat).await;
     assert_eq!(d.meta(&chat)["state"], "stopped");
+    assert_eq!(d.tt.remaining(), 0, "a reply was left for the next run");
     d.tt.push(Reply::fixture("synthetic-429-per-day"));
     let _ = d.run(&mut c, &chat, "three").await;
     settle(&d, &chat).await;

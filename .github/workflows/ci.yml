@@ -18,13 +18,6 @@ on:
     # Daily full run at 02:41 UTC: night in Europe and the Americas, off the
     # top of the hour, when GitHub's scheduler is busiest.
     - cron: '41 2 * * *'
-  # ---- ONE-TIME CACHE SEED (C24.8): remove in the next CI change. ----
-  # A manual run, on main, that takes exactly the daily path: full mode, the
-  # release build, no cache restored, no daily gate, and cache saves after a
-  # pass. It has no inputs and can never run changed mode. It is not a
-  # full-run button for pull requests.
-  workflow_dispatch:
-  # ---- end one-time cache seed ----
 
 # One run at a time per pull request: a new push to the PR cancels its
 # running check. The daily run gets a group of its own (the run id), so it is
@@ -181,11 +174,8 @@ jobs:
           CI_BASE: ${{ github.event.pull_request.base.sha }}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode changed -Base %CI_BASE% -AppBuild debug
 
-      # Also the one-time cache seed (workflow_dispatch, C24.8): remove that
-      # event from this condition and the three save conditions below in the
-      # next CI change.
       - name: Run CI checks (daily, full, release app build, no cache restored)
-        if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.daily.outputs.skip != 'true'
+        if: github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode full -AppBuild release
 
@@ -194,17 +184,16 @@ jobs:
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode advisories
 
-      # Daily run (and the one-time seed) only, after it passed: fresh caches
-      # for pull requests.
+      # Daily run only, after it passed: fresh caches for pull requests.
       - name: Save the pnpm store
-        if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.daily.outputs.skip != 'true'
+        if: github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-windows-2025-vs2026-${{ hashFiles('app/package.json', 'app/pnpm-lock.yaml') }}-${{ github.run_id }}
 
       - name: Save the cargo registry
-        if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.daily.outputs.skip != 'true'
+        if: github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -214,7 +203,7 @@ jobs:
           key: cargo-registry-windows-2025-vs2026-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
 
       - name: Save the target folder
-        if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.daily.outputs.skip != 'true'
+        if: github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/

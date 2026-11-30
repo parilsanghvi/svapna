@@ -682,6 +682,16 @@ impl ClientRun {
     pub fn err(&self) -> Option<&str> {
         self.result.get("err").and_then(Value::as_str)
     }
+
+    /// How long `connect_or_start` took inside the client, without process start-up (C1, K22 bound this part).
+    pub fn connect(&self) -> Duration {
+        let ms = self
+            .result
+            .get("connectMs")
+            .and_then(Value::as_u64)
+            .unwrap_or_else(|| panic!("no connectMs in the client result: {}", self.result));
+        Duration::from_millis(ms)
+    }
 }
 
 /// Runs a closure on the blocking pool, so in-process fakes keep being served.

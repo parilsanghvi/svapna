@@ -381,14 +381,12 @@ Test-Case 'T-P1.0-28' 'workflow: named Windows image, PS 5.1 ci.ps1, SHA pins, n
         # Only the event name and the daily gate's output, joined with &&; nothing a PR could set.
         foreach ($m in [regex]::Matches($y, '(?m)^\s+if:\s*(.+?)\s*$')) {
             $cond = $m.Groups[1].Value
-            # C24.8: workflow_dispatch appears only together with schedule, on the daily path.
             $allowedIf = @(
                 "github.event_name == 'pull_request'",
                 "github.event_name == 'schedule'",
                 "steps.daily.outputs.skip != 'true'",
                 "github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'",
-                "github.event_name == 'schedule' && steps.daily.outputs.skip == 'true'",
-                "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.daily.outputs.skip != 'true'"
+                "github.event_name == 'schedule' && steps.daily.outputs.skip == 'true'"
             )
             if ($allowedIf -cnotcontains $cond) { "${wf}: if: condition outside the allowed mode/gate tests: '$cond' (N2, C24.8)" }
         }
@@ -404,21 +402,14 @@ Test-Case 'T-P1.0-28' 'workflow: named Windows image, PS 5.1 ci.ps1, SHA pins, n
 $ciYml = if (Test-Path -LiteralPath '.github/workflows/ci.yml') { Read-Text '.github/workflows/ci.yml' } else { '' }
 $ciSteps = @(Get-WorkflowSteps $ciYml)
 
-Test-Case 'T-P1.0-80' 'workflow triggers: pull_request, a daily schedule and the one-time input-less dispatch (C24.1, C24.4, C24.8)' {
+Test-Case 'T-P1.0-80' 'workflow triggers: pull_request and a daily schedule only, no dispatch (C24.1, C24.4, C24.8)' {
     if (-not $ciYml) { 'no .github/workflows/ci.yml'; return }
     $on = [regex]::Match($ciYml, '(?ms)^on:\s*\r?\n(.*?)(?=^\S)')
     if (-not $on.Success) { 'no on: block'; return }
     $events = @([regex]::Matches($on.Groups[1].Value, '(?m)^\s{2}([a-z_]+):') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
-    if (($events -join ',') -ne 'pull_request,schedule,workflow_dispatch') { "triggers are '$($events -join ', ')', expected exactly pull_request, schedule and workflow_dispatch (C24.8)" }
-    $wd = [regex]::Match($on.Groups[1].Value, '(?ms)^\s{2}workflow_dispatch:[ \t]*(\S[^\r\n]*)?\r?\n(.*?)(?=^\s{2}\S|\z)')
-    if ($wd.Success) {
-        $inline = $wd.Groups[1].Value.Trim()
-        $body = @(($wd.Groups[2].Value -split "`r?`n") | Where-Object { $_.Trim() -ne '' -and $_.Trim() -notmatch '^#' })
-        if ($inline -and $inline -notmatch '^#') { "workflow_dispatch has a value: '$inline' (C24.8: no inputs)" }
-        if ($body.Count -gt 0) { "workflow_dispatch has settings or inputs: $($body -join ' | ') (C24.8)" }
-    }
+    if (($events -join ',') -ne 'pull_request,schedule') { "triggers are '$($events -join ', ')', expected exactly pull_request and schedule (C24.8)" }
+    if ($ciYml -match '(?m)^[^#]*workflow_dispatch') { 'the workflow mentions workflow_dispatch (C24.8: removed)' }
     if ($ciYml -match '\binputs\.|github\.event\.inputs') { 'the workflow reads dispatch inputs (C24.8: none)' }
-    if ($ciYml -notmatch '(?i)one-time cache seed[^\r\n]*remove') { 'the dispatch trigger is not marked as one-time, to be removed (C24.8)' }
     $crons = @([regex]::Matches($on.Groups[1].Value, "(?m)-\s*cron:\s*['""]?([^'""]+?)['""]?\s*$") | ForEach-Object { $_.Groups[1].Value })
     if ($crons.Count -ne 1) { "expected one cron entry, found $($crons.Count)" }
     elseif ($crons[0] -notmatch '^\d{1,2} \d{1,2} \* \* \*$') { "cron '$($crons[0])' is not once a day" }
@@ -444,7 +435,7 @@ Test-Case 'T-P1.0-81' 'a newer push to the same PR cancels the older run; the da
 Test-Case 'T-P1.0-82' 'mode per event: PR changed against its base with a debug build; daily full release, or advisories when the gate skips (C24.1, C24.6, C24.7)' {
     $run = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' })
     $pr = @($run | Where-Object { $_.If -eq "github.event_name == 'pull_request'" })
-    $full = @($run | Where-Object { $_.If -eq "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.daily.outputs.skip != 'true'" })
+    $full = @($run | Where-Object { $_.If -eq "github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'" })
     $adv = @($run | Where-Object { $_.If -eq "github.event_name == 'schedule' && steps.daily.outputs.skip == 'true'" })
     if ($run.Count -ne 3) { "expected 3 ci.ps1 steps, found $($run.Count)" }
     if ($pr.Count -ne 1) { 'no single pull_request ci.ps1 step' }
@@ -460,8 +451,8 @@ Test-Case 'T-P1.0-82' 'mode per event: PR changed against its base with a debug 
             if ($src -notmatch 'github\.event\.pull_request\.base\.sha') { "-Base comes from '$src', not github.event.pull_request.base.sha" }
         }
     }
-    foreach ($x in $run) { if ($x.If -match 'workflow_dispatch' -and $x.Text -notmatch '-Mode full') { "a ci.ps1 step other than full mode runs on workflow_dispatch: $($x.Name) (C24.8)" } }
-    if ($full.Count -ne 1) { 'no single daily full ci.ps1 step that runs on schedule or the one-time dispatch' }
+    foreach ($x in $run) { if ($x.If -match 'workflow_dispatch') { "a ci.ps1 step runs on workflow_dispatch: $($x.Name) (C24.8)" } }
+    if ($full.Count -ne 1) { 'no single daily full ci.ps1 step that runs on schedule' }
     elseif ($full[0].Text -notmatch '-Mode full' -or $full[0].Text -notmatch '-AppBuild release' -or $full[0].Text -match '-Base') { 'the daily full step is not -Mode full -AppBuild release' }
     if ($adv.Count -ne 1) { 'no single advisories ci.ps1 step for a skipped day (C24.7)' }
     elseif ($adv[0].Text -notmatch '-Mode advisories') { 'the skipped-day step does not use -Mode advisories' }
@@ -487,7 +478,7 @@ Test-Case 'T-P1.0-83' 'caches: restore-only on PRs, save only from a passing dai
         if ($kind -eq 'both') { "$($s.Name): plain actions/cache restores and saves; use cache/restore and cache/save (C24.4)"; continue }
         if ($kind -eq 'restore' -and $s.If -ne "github.event_name == 'pull_request'") { "$($s.Name): restores on '$($s.If)'; only pull requests restore (C24.4)" }
         if ($kind -eq 'save') {
-            if ($s.If -cne "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.daily.outputs.skip != 'true'" -and $s.If -cne "github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'") { "$($s.Name): saves on '$($s.If)'; only the daily run (or the one-time seed) saves" }
+            if ($s.If -cne "github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'") { "$($s.Name): saves on '$($s.If)'; only the daily run saves" }
             if ($s.If -match "skip == 'true'") { "$($s.Name): saves on a skipped day" }
             if ($i -lt $runIdx) { "$($s.Name): saves before the checks ran" }
         }

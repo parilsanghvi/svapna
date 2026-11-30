@@ -1,7 +1,7 @@
 //! `connect_or_start` cases via the `ClientExe` stand-in (T-P1.1-19, 20, 22 to 26, 32 to 38, 58, 59, 64 to 66, 89, 91, 93, 94).
 
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -12,8 +12,10 @@ use super::support::{
     process_path, read_token, s3_reasons, stand_in_exe, started_pids, this_version, wait_for,
 };
 
-/// "At once" for a client process: 2 s plus start-up under a parallel run, still far below the 10 s retry window.
-const AT_ONCE_PROCESS: Duration = Duration::from_millis(3_500);
+/// "At once" (harness timing tolerance), measured on `connect_or_start` inside the client.
+const AT_ONCE: Duration = Duration::from_secs(2);
+/// "Within 10 s" is 10 s + 1.5 s (harness timing tolerance), measured the same way.
+const WITHIN_10_S: Duration = Duration::from_millis(11_500);
 
 /// The daemons a layout's client started that are still alive.
 fn alive_started(layout: &ClientLayout) -> Vec<u32> {
@@ -33,7 +35,7 @@ async fn t19_start_on_demand() {
     let layout = ClientLayout::new(true);
     let run = layout.run_default();
     assert_eq!(run.status.code(), Some(0), "client failed: {}", run.result);
-    assert!(run.elapsed < Duration::from_secs(10));
+    assert!(run.connect() <= WITHIN_10_S, "took {:?}", run.connect());
     let ok = run.ok().expect("ok");
     assert_eq!(
         ok["daemon"],
@@ -107,6 +109,7 @@ async fn t22_reuse_same_build() {
 async fn t23_concurrent_clients() {
     for round in 0..3 {
         let layout = ClientLayout::new(true);
+        let start = Instant::now();
         let mut children: Vec<_> = (0..4)
             .map(|i| {
                 let mut c = layout.command();
@@ -117,10 +120,24 @@ async fn t23_concurrent_clients() {
                 c.spawn().expect("spawn")
             })
             .collect();
-        for c in &mut children {
+        for (i, c) in children.iter_mut().enumerate() {
+            let status = c.wait().expect("wait");
+            let text = std::fs::read_to_string(layout.dir.join(&format!("result{i}.json")))
+                .unwrap_or_default();
+            let run = super::support::ClientRun {
+                status,
+                result: serde_json::from_str(&text).unwrap_or(Value::Null),
+                elapsed: start.elapsed(),
+            };
             assert!(
-                c.wait().expect("wait").success(),
-                "round {round}: a client failed"
+                status.success() && run.ok().is_some(),
+                "round {round}: client {i} failed: {}",
+                run.result
+            );
+            assert!(
+                run.connect() <= WITHIN_10_S,
+                "round {round}: client {i} took {:?}",
+                run.connect()
             );
         }
         let alive = alive_started(&layout);
@@ -152,7 +169,11 @@ async fn t24_stale_token() {
         assert!(wait_for(Duration::from_secs(5), || !pipe_exists(&pipe)));
         let run = layout.run_default();
         assert!(run.ok().is_some(), "cycle {i}: {}", run.result);
-        assert!(run.elapsed < Duration::from_secs(10));
+        assert!(
+            run.connect() <= WITHIN_10_S,
+            "cycle {i}: took {:?}",
+            run.connect()
+        );
         let fresh = read_token(&layout.home.path).expect("token");
         assert_ne!(fresh, stale, "cycle {i}: token unchanged");
         kill_in_dir(&layout.dir.path);
@@ -182,9 +203,9 @@ async fn t25_token_problems_running_daemon() {
         let run = layout.run_default();
         assert_eq!(run.err(), Some(want), "variant {variant}: {}", run.result);
         assert!(
-            run.elapsed < AT_ONCE_PROCESS,
+            run.connect() < AT_ONCE,
             "variant {variant}: took {:?}",
-            run.elapsed
+            run.connect()
         );
         if variant == "a" {
             assert_eq!(
@@ -214,18 +235,13 @@ async fn t26_binary_missing_or_dying() {
     let layout = ClientLayout::new(false);
     let run = layout.run_default();
     assert_eq!(run.err(), Some("DaemonBinaryMissing"), "{}", run.result);
-    assert!(run.elapsed < AT_ONCE_PROCESS, "took {:?}", run.elapsed);
+    assert!(run.connect() < AT_ONCE, "took {:?}", run.connect());
 
     let layout = ClientLayout::new(false);
     std::fs::copy(stand_in_exe(), layout.dir.join("svapna-daemon.exe")).expect("decoy");
     let run = layout.run_default();
     assert_eq!(run.err(), Some("ConnectTimedOut"), "{}", run.result);
-    // 10 s window plus process start-up under a fully parallel test run.
-    assert!(
-        run.elapsed <= Duration::from_millis(13_500),
-        "took {:?}",
-        run.elapsed
-    );
+    assert!(run.connect() <= WITHIN_10_S, "took {:?}", run.connect());
     assert!(
         !decoy_markers(&layout.dir.path).is_empty(),
         "the binary at the fixed path never ran"
@@ -467,7 +483,7 @@ async fn t65_t66_path_hijack() {
             );
         } else {
             assert_eq!(run.err(), Some("DaemonBinaryMissing"), "{}", run.result);
-            assert!(run.elapsed < AT_ONCE_PROCESS, "took {:?}", run.elapsed);
+            assert!(run.connect() < AT_ONCE, "took {:?}", run.connect());
         }
         assert!(
             decoy_markers(&dir_p.path).is_empty() && decoy_markers(&dir_w.path).is_empty(),
