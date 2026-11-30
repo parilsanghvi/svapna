@@ -839,7 +839,7 @@ fn cfg(lab: &Lab, clone: &Path, key: &str, value: &str) {
     );
 }
 
-/// T-P2.2-55 (t): `.git/config` as a symbolic link is deleted as a link (Developer Mode).
+/// T-P2.2-55 (t): `.git/config` as a symbolic link to a file outside: svapna either restores its config (the link deleted as a link) or refuses with `damaged`, both allowed by A10; the link's target is never written (Developer Mode).
 #[test]
 fn t55_config_symlink() {
     let lab = Lab::new("t55t");
@@ -855,14 +855,27 @@ fn t55_config_symlink() {
         return;
     }
     put(&clone, "src/a.txt", "edit\n");
-    let c = lab.commit(&chat, rec.baseline_commit.as_deref(), "x");
-    let c = c.expect("commit");
-    assert!(c.flags.contains(&TaskFlag::ConfigRestored));
-    assert_eq!(std::fs::read(&cfgp).expect("config"), config);
+    match lab.commit(&chat, rec.baseline_commit.as_deref(), "x") {
+        Ok(c) => {
+            assert!(c.flags.contains(&TaskFlag::ConfigRestored), "{:?}", c.flags);
+            assert_eq!(std::fs::read(&cfgp).expect("config"), config);
+        }
+        Err(WorkspaceError::Damaged { flags, .. }) => {
+            assert!(flags.contains(&TaskFlag::GitDirCheckFailed), "{flags:?}");
+            assert_eq!(lab.record(&chat).state, WorkspaceState::Damaged);
+        }
+        Err(e) => panic!("neither restored nor refused: {e:?}"),
+    }
     assert_eq!(
         std::fs::read(lab.victim.join("evil.gitconfig")).expect("evil"),
         evil
     );
+    let meta = std::fs::symlink_metadata(lab.victim.join("evil.gitconfig")).expect("evil");
+    assert!(
+        meta.is_file(),
+        "the link's target is no longer a plain file"
+    );
+    lab.no_marker();
 }
 
 /// T-P2.2-56: svapna's own calls and ordinary agent git never trip `configRestored` (G5, K6).

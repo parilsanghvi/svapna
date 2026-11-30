@@ -22,7 +22,11 @@ fn t03_folder_and_suffixes() {
     let rec = lab.prepare(&chat, &lab.repo);
     assert_eq!(rec.state, WorkspaceState::Ready, "{rec:?}");
     let clone = clone_of(&rec);
-    assert_eq!(clone, lab.svwt.join(format!("{short}-4")));
+    assert!(
+        same_place(&clone, &lab.svwt.join(format!("{short}-4"))),
+        "{}",
+        clone.display()
+    );
     assert_eq!(
         lab.hg(&clone, &["symbolic-ref", "HEAD"]),
         format!("refs/heads/svapna/{short}")

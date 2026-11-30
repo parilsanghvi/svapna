@@ -768,6 +768,18 @@ pub fn config_list(lab: &Lab, clone: &Path) -> Vec<String> {
     out.lines().map(str::to_owned).collect()
 }
 
+/// Whether two paths name the same place, compared as final paths (an 8.3 short `%TEMP%` and its long form match).
+pub fn same_place(a: &Path, b: &Path) -> bool {
+    let fin = |p: &Path| {
+        svapna_winsys::fsinfo::final_path(p)
+            .unwrap_or_else(|_| p.to_path_buf())
+            .display()
+            .to_string()
+            .to_lowercase()
+    };
+    fin(a) == fin(b)
+}
+
 /// The record's chat clone root.
 pub fn clone_of(rec: &WorkspaceRecord) -> PathBuf {
     PathBuf::from(rec.path.clone().expect("clone path"))
