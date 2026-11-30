@@ -59,6 +59,8 @@ pub struct Shared {
     pub config: Config,
     /// Chat subscriptions and running loops (P1.4, P1.5).
     pub chats: Arc<ChatHub>,
+    /// Clones being made (P2.2 W1).
+    pub workspaces: Arc<crate::workspaces::WorkspaceHub>,
     /// Every connection's outbox, for the test-only high-water mark (P1.5 W12).
     pub outboxes: std::sync::Mutex<std::collections::HashMap<u64, std::sync::Weak<Outbox>>>,
     /// Bumped by the test-only `TestDaemon::drop_all_connections` (P1.6 C26); every open connection closes.
@@ -353,6 +355,10 @@ impl Connection {
                     self.reply_chat(id, method::CHAT_TOOL_RESULT, outcome).await;
                 }
                 method::PROVIDER_HAS_KEY => self.has_key(id, params).await,
+                method::CHAT_DELETE => {
+                    let outcome = chats::delete(&self.shared, params.as_ref()).await;
+                    self.reply_chat(id, method::CHAT_DELETE, outcome).await;
+                }
                 _ => {
                     self.reply_error(Some(id), Some(&method), ErrorCode::MethodNotFound)
                         .await;
@@ -479,6 +485,8 @@ impl Connection {
                 };
                 let value = serde_json::to_value(result).unwrap_or(Value::Null);
                 self.reply(Some(id), m, Ok(value)).await;
+                // P2.2 W1: the answer first, then the clone in the background.
+                crate::workspaces::start(&self.shared, &meta.chat_id, &meta.folder, 0);
             }
             Ok(Err(e)) => self.reply_store_error(id, m, &e).await,
             Err(_) => {

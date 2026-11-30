@@ -13,12 +13,13 @@ use svapna_agent::{
     state_of, system_prompt, task_record,
 };
 use svapna_protocol::{
-    ChatCancelResult, ChatEvent, ChatEventParams, ChatGetResult, ChatInfo, ChatListResult,
-    ChatQueueChangedParams, ChatQueueResult, ChatResumeResult, ChatSendResult,
-    ChatStateChangedParams, ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult,
-    ChatUnsubscribeResult, InvalidParamsReason, JsonRpcVersion, Notification, QueueNotice,
-    QueuedMessage, ResumeCause, StopReason, StoredChatEvent, SubscriptionEndedParams,
-    SubscriptionEndedReason, TaskRunState, UserMessageSpan, method,
+    ChatCancelResult, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatEventParams,
+    ChatGetResult, ChatInfo, ChatListResult, ChatQueueChangedParams, ChatQueueResult,
+    ChatResumeResult, ChatSendResult, ChatStateChangedParams, ChatSubscribeResult,
+    ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult, InvalidParamsReason,
+    JsonRpcVersion, Notification, QueueNotice, QueuedMessage, ResumeCause, StopReason,
+    StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskRunState,
+    UserMessageSpan, method,
 };
 use svapna_store::{
     ChatId, ChatMeta, ChatQueue, ChatState, Provider as MeterProvider, QUEUE_ID_FIELD, QueueEntry,
@@ -28,6 +29,7 @@ use tokio::sync::{Notify, mpsc};
 
 use crate::conn::Shared;
 use crate::outbox::{MAX_BYTES, MAX_EVENTS, Outbox, PushError};
+use crate::workspaces;
 
 /// The copy and reason of a Stop (S4), also used for Quit (T3).
 const USER_STOPPED: &str = svapna_agent::copy::USER_STOPPED;
@@ -547,6 +549,32 @@ impl ChatHub {
         Ok((claim, cancel))
     }
 
+    /// Claims a chat for `chat.delete`: refused while a run goes or a resume is queued (P2.2 X1).
+    fn claim_delete(&self, chat: &ChatId) -> Result<u64, InvalidParamsReason> {
+        let mut state = self.lock();
+        let claim = state.next();
+        let rt = state.chats.entry(chat.clone()).or_default();
+        if rt.run.is_some() || rt.queued.is_some() {
+            return Err(InvalidParamsReason::ChatBusy);
+        }
+        rt.run = Some(RunRt {
+            claim,
+            cancel: Arc::new(CancelToken::new()),
+            task_id: None,
+        });
+        Ok(claim)
+    }
+
+    /// Drops a deleted chat's runs, subscriptions and queue.
+    fn forget(&self, chat: &ChatId) {
+        if let Some(rt) = self.lock().chats.remove(chat) {
+            for sub in &rt.subs {
+                sub.outbox.purge(sub.id);
+            }
+        }
+        self.runs_done.notify_waiters();
+    }
+
     /// Queues a resume (R3).
     fn queue_resume(&self, chat: &ChatId, task_id: String) {
         self.lock().chats.entry(chat.clone()).or_default().queued = Some(task_id);
@@ -1046,17 +1074,23 @@ pub fn chat_info(meta: &ChatMeta) -> ChatInfo {
         state: wire_state(meta.state),
         created_at: meta.created_at.clone(),
         last_seq: meta.last_seq,
+        workspace_state: None,
     }
 }
 
 /// `chat.list` (M3); a chat whose files cannot be read is left out with a diagnostics warning.
 pub async fn list(shared: &Shared) -> Result<Value, ChatError> {
     let store = Arc::clone(&shared.store);
+    let hub = Arc::clone(&shared.workspaces);
     let chats = blocking(move || -> Result<Vec<ChatInfo>, StoreError> {
         let mut out = Vec::new();
         for id in store.list_chats()? {
             match store.chat_meta(&id) {
-                Ok(meta) => out.push(chat_info(&meta)),
+                Ok(meta) => {
+                    let mut info = chat_info(&meta);
+                    info.workspace_state = workspaces::state_of(&hub, &store, &id);
+                    out.push(info);
+                }
                 Err(e) => {
                     tracing::warn!(chat = %id, error = %e, "a chat was left out of chat.list");
                 }
@@ -1073,7 +1107,13 @@ pub async fn list(shared: &Shared) -> Result<Value, ChatError> {
 pub async fn get(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
     let store = Arc::clone(&shared.store);
-    let loaded = blocking(move || store.load_chat(&id)).await??;
+    let hub = Arc::clone(&shared.workspaces);
+    let (loaded, workspace_state) = blocking(move || {
+        store
+            .load_chat(&id)
+            .map(|loaded| (loaded, workspaces::state_of(&hub, &store, &id)))
+    })
+    .await??;
     let events = loaded
         .messages
         .iter()
@@ -1084,11 +1124,9 @@ pub async fn get(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatE
             })
         })
         .collect();
-    serde_json::to_value(ChatGetResult {
-        chat: chat_info(&loaded.meta),
-        events,
-    })
-    .map_err(|_| ChatError::Internal)
+    let mut chat = chat_info(&loaded.meta);
+    chat.workspace_state = workspace_state;
+    serde_json::to_value(ChatGetResult { chat, events }).map_err(|_| ChatError::Internal)
 }
 
 /// What a run needs that `chat.send` and a resume each find.
@@ -1109,6 +1147,8 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
         hub.release(&chat, plan.claim);
         return;
     };
+    let wait_cancel = Arc::clone(&plan.cancel);
+    let wait_folder = plan.folder.to_string_lossy().into_owned();
     let run = TaskRun {
         store: Arc::clone(&shared.store),
         provider: Arc::new(shared.services.provider.clone()),
@@ -1142,6 +1182,8 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
     };
     let shared = Arc::clone(shared);
     tokio::spawn(async move {
+        // P2.2 W1, N2: a run waits for the chat's clone; a Stop ends the wait and the run stops at once.
+        workspaces::ensure_for_run(&shared, &release.chat, &wait_folder, &wait_cancel).await;
         let end = run_task(run).await;
         tracing::info!(chat = %release.chat, outcome = ?end.outcome, "agent run ended");
         let chat = release.chat.clone();
@@ -1731,6 +1773,8 @@ pub struct Replay {
     outbox: Arc<Outbox>,
     /// The chat's queue, sent once right after the answer (P1.6 Q4).
     queue_line: Option<String>,
+    /// The chat's workspace, sent once right after the answer (P2.2 S2).
+    workspace_line: Option<String>,
 }
 
 /// `chat.subscribe` (P1 to P4): registers the subscription and answers the last seq; the replay starts after.
@@ -1770,6 +1814,14 @@ pub async fn subscribe(
     let result = serde_json::to_value(ChatSubscribeResult { last_seq: last })
         .map_err(|_| ChatError::Internal)?;
     let queue_line = queue_changed_line(hub, &id);
+    let line_hub = Arc::clone(&shared.workspaces);
+    let line_store = Arc::clone(&shared.store);
+    let line_chat = id.clone();
+    let workspace_line =
+        blocking(move || workspaces::current_line(&line_hub, &line_store, &line_chat))
+            .await
+            .ok()
+            .flatten();
     Ok((
         result,
         Replay {
@@ -1779,6 +1831,7 @@ pub async fn subscribe(
             upto: last,
             outbox: Arc::clone(outbox),
             queue_line,
+            workspace_line,
         },
     ))
 }
@@ -1795,6 +1848,13 @@ impl Replay {
                 line.clone(),
             );
         }
+        if let Some(line) = &self.workspace_line {
+            let _ = self.outbox.push_latest(
+                workspaces::workspace_key(&self.chat),
+                method::CHAT_WORKSPACE,
+                line.clone(),
+            );
+        }
         tokio::spawn(async move {
             let Self {
                 chat,
@@ -1803,6 +1863,7 @@ impl Replay {
                 upto,
                 outbox,
                 queue_line: _,
+                workspace_line: _,
             } = self;
             if upto > after {
                 let (tx, mut rx) = mpsc::channel::<String>(64);
@@ -2026,4 +2087,112 @@ pub async fn start_resumes(shared: Arc<Shared>, resumes: Vec<ChatId>) {
             tracing::info!(chat = %chat, error = ?e, "a queued resume did not start");
         }
     }
+}
+
+/// `chat.delete`'s blocking part (P2.2 X1 to X3, Y9, Y10): the unbrought-work check, the clone recorded for deletion, the chat deleted, then the clone.
+fn delete_blocking(
+    env: &svapna_agent::workspace::WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+) -> Result<ChatDeleteResult, StoreError> {
+    use svapna_agent::workspace::{
+        DeleteOutcome, Unbrought, check_unbrought, delete_clone_folder, validate_clone_folder,
+    };
+    use svapna_protocol::{WorkspaceKind, WorkspaceState};
+    let record = store.read_workspace(chat)?;
+    let mut result = ChatDeleteResult {
+        clone_deleted: false,
+        kept_path: None,
+        unbrought_commits: None,
+        uncommitted_changes: None,
+    };
+    let mut doomed: Option<PathBuf> = None;
+    let mut cancelled = false;
+    if let Some(record) = record.filter(|r| r.kind == WorkspaceKind::Clone)
+        && let Some(path) = record.path.clone()
+    {
+        match record.state {
+            WorkspaceState::Ready => match check_unbrought(env, store, chat) {
+                Unbrought::Clear => doomed = Some(PathBuf::from(&path)),
+                Unbrought::Kept {
+                    commits,
+                    uncommitted,
+                } => {
+                    result.kept_path = Some(path);
+                    result.unbrought_commits = Some(commits);
+                    result.uncommitted_changes = Some(uncommitted);
+                }
+                Unbrought::Unknown(why) => {
+                    tracing::info!(chat = %chat, reason = %why, "the clone is kept: the unbrought-work check could not finish");
+                    result.kept_path = Some(path);
+                }
+            },
+            WorkspaceState::Preparing => {
+                cancelled = true;
+                doomed = Some(PathBuf::from(&path));
+            }
+            WorkspaceState::Damaged | WorkspaceState::Failed | WorkspaceState::ReadOnly => {
+                tracing::info!(chat = %chat, "the clone is kept: its git state can't be trusted for the check");
+                result.kept_path = Some(path);
+            }
+        }
+    }
+    if let Some(path) = doomed.take() {
+        if std::fs::symlink_metadata(&path).is_err() {
+            result.clone_deleted = true;
+        } else if let Err(why) = validate_clone_folder(env, &path) {
+            tracing::warn!(chat = %chat, reason = %why, "the clone folder is not where svapna made it; it is kept");
+            result.kept_path = Some(path.to_string_lossy().into_owned());
+        } else {
+            store.add_pending_delete(&path.to_string_lossy())?;
+            doomed = Some(path);
+        }
+    }
+    result.clone_deleted |= cancelled;
+    store.delete_chat(chat)?;
+    if let Some(path) = doomed {
+        match delete_clone_folder(env, store, &path) {
+            DeleteOutcome::Deleted | DeleteOutcome::Pending => result.clone_deleted = true,
+            DeleteOutcome::Refused(why) => {
+                tracing::warn!(chat = %chat, reason = %why, "the clone folder was not deleted; it is kept");
+                let _ = store.remove_pending_delete(&path.to_string_lossy());
+                result.clone_deleted = false;
+                result.kept_path = Some(path.to_string_lossy().into_owned());
+            }
+        }
+    }
+    Ok(result)
+}
+
+/// `chat.delete` (P2.2 X1, PR1): refused while the chat runs; a clone being made is cancelled first; every connection gets `chat.deleted`.
+pub async fn delete(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
+    let id = chat_id_param(params)?;
+    known(shared, &id).await?;
+    let hub = Arc::clone(&shared.chats);
+    let claim = hub.claim_delete(&id).map_err(ChatError::Reason)?;
+    let release = Release {
+        hub: Arc::clone(&hub),
+        chat: id.clone(),
+        claim,
+    };
+    shared.workspaces.cancel_and_wait(&id).await;
+    let env = workspaces::env(shared);
+    let store = Arc::clone(&shared.store);
+    let target = id.clone();
+    let result = blocking(move || delete_blocking(&env, &store, &target)).await??;
+    drop(release);
+    hub.forget(&id);
+    let line = notification_line(
+        method::CHAT_DELETED,
+        serde_json::to_value(ChatDeletedParams {
+            chat_id: id.as_str().to_owned(),
+        })
+        .ok(),
+    );
+    hub.broadcast(
+        &format!("{}:{}", method::CHAT_DELETED, id.as_str()),
+        method::CHAT_DELETED,
+        &line,
+    );
+    serde_json::to_value(result).map_err(|_| ChatError::Internal)
 }

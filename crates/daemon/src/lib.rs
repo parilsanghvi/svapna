@@ -6,6 +6,7 @@ pub mod log;
 mod outbox;
 mod token;
 mod usage;
+mod workspaces;
 
 #[cfg(feature = "test-support")]
 pub mod test_support;
@@ -53,6 +54,8 @@ pub struct Services {
     pub resume_gate: Option<ResumeGate>,
     /// Test-only: called by the tools at each file entry and 64 KB read (P1.5 W15).
     pub tool_hook: Option<svapna_agent::run::ToolHook>,
+    /// Where chat clones live: `%USERPROFILE%\svwt` (P2.2 W2).
+    pub clones_root: PathBuf,
 }
 
 /// A gate queued resumes wait behind until it opens (P1.5 W6, test-only).
@@ -87,6 +90,7 @@ impl std::fmt::Debug for Services {
         f.debug_struct("Services")
             .field("provider", &self.provider)
             .field("global_excludes", &self.global_excludes)
+            .field("clones_root", &self.clones_root)
             .finish_non_exhaustive()
     }
 }
@@ -116,6 +120,8 @@ impl Services {
             global_excludes: svapna_agent::default_global_excludes(),
             resume_gate: None,
             tool_hook: None,
+            clones_root: svapna_winsys::folders::profile_dir()?
+                .join(svapna_agent::workspace::CLONES_FOLDER),
         })
     }
 }
@@ -297,6 +303,7 @@ fn make_shared(
         store,
         config,
         chats: Arc::new(chats::ChatHub::default()),
+        workspaces: Arc::new(workspaces::WorkspaceHub::default()),
         outboxes: std::sync::Mutex::new(std::collections::HashMap::new()),
         drop_all: watch::channel(0).0,
     });
@@ -308,6 +315,14 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
     let mut stopping = shared.shutdown.subscribe();
     let repair_shared = Arc::clone(&shared);
     let resumes = tokio::task::spawn_blocking(move || {
+        // P2.2 Y9: a chat found preparing counts as a failed attempt, before any client sees it.
+        let failed = svapna_agent::workspace::recover_at_start(
+            &workspaces::env(&repair_shared),
+            &repair_shared.store,
+        );
+        if failed > 0 {
+            tracing::info!(chats = failed, "interrupted clones were marked failed");
+        }
         chats::repair_all(
             &repair_shared.store,
             &repair_shared.chats,
@@ -316,6 +331,14 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
     })
     .await
     .unwrap_or_default();
+    // P2.2 X3: clone folders left by an earlier delete, swept in the background.
+    let sweep_shared = Arc::clone(&shared);
+    tokio::task::spawn_blocking(move || {
+        svapna_agent::workspace::sweep_pending_deletes(
+            &workspaces::env(&sweep_shared),
+            &sweep_shared.store,
+        );
+    });
     // P1.6 I4: every recorded model call kicks the usage push.
     let kick = Arc::new(tokio::sync::Notify::new());
     let listener_kick = Arc::clone(&kick);

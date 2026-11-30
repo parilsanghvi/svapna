@@ -59,13 +59,26 @@ impl TestDaemon {
         Self::start_with_excludes(home, parts, None)
     }
 
-    /// As [`TestDaemon::start`], with a global git excludes file for the read tools (P1.4 H22).
+    /// As [`TestDaemon::start`], with a global git excludes file for the read tools (P1.4 H22); chat clones go to `<home>\svwt`.
     /// # Errors
     /// As for [`TestDaemon::start`].
     pub fn start_with_excludes(
         home: &Path,
         parts: TestParts,
         global_excludes: Option<PathBuf>,
+    ) -> io::Result<Self> {
+        let clones_root = home.join(svapna_agent::workspace::CLONES_FOLDER);
+        Self::start_with_clones(home, parts, global_excludes, clones_root)
+    }
+
+    /// As [`TestDaemon::start_with_excludes`], with the folder chat clones go to in place of `%USERPROFILE%\svwt` (P2.2 W2).
+    /// # Errors
+    /// As for [`TestDaemon::start`].
+    pub fn start_with_clones(
+        home: &Path,
+        parts: TestParts,
+        global_excludes: Option<PathBuf>,
+        clones_root: PathBuf,
     ) -> io::Result<Self> {
         prepare_home(home)?;
         let entry = gemini_entry(home)?;
@@ -92,6 +105,7 @@ impl TestDaemon {
             global_excludes,
             resume_gate: parts.resume_gate,
             tool_hook: parts.tool_hook,
+            clones_root,
         };
         let (listener, shared) = make_shared(bound, services, shutdown);
         let task = tokio::spawn({
@@ -117,6 +131,18 @@ impl TestDaemon {
     #[must_use]
     pub fn home(&self) -> &Path {
         &self.home
+    }
+
+    /// The inputs this daemon's workspace operations use, for calling them directly (P2.2 K, D, X).
+    #[must_use]
+    pub fn workspace_env(&self) -> svapna_agent::workspace::WorkspaceEnv {
+        crate::workspaces::env(&self.shared)
+    }
+
+    /// The daemon's store, for calling the workspace operations directly.
+    #[must_use]
+    pub fn store(&self) -> Arc<svapna_store::Store> {
+        Arc::clone(&self.shared.store)
     }
 
     /// Whether the daemon is still serving.
