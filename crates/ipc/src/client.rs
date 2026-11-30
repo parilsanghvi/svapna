@@ -6,7 +6,7 @@ use std::fmt;
 use std::io;
 use std::os::windows::io::AsHandle;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -93,6 +93,8 @@ pub struct Connection {
     pub daemon: HelloResult,
     /// A notice for the caller, if any.
     pub notice: Option<ConnectNotice>,
+    /// True when this call started the daemon and job-object breakaway was refused, so it may close with the client (K21, P1.6 F2).
+    pub breakaway_refused: bool,
 }
 
 /// Why `connect_or_start` failed; no variant carries a token, key, params or results (N2).
@@ -354,6 +356,7 @@ struct Context {
     pipe: String,
     token: PathBuf,
     env_overrides: Vec<(OsString, OsString)>,
+    breakaway_refused: AtomicBool,
 }
 
 enum Hello {
@@ -392,6 +395,7 @@ impl Context {
             pipe: pipe_name(&sid, &canonical),
             token: token_path(&home),
             env_overrides,
+            breakaway_refused: AtomicBool::new(false),
         })
     }
 
@@ -410,6 +414,7 @@ impl Context {
             client: Client::start(stream, self.client_version.clone()),
             daemon,
             notice,
+            breakaway_refused: self.breakaway_refused.load(Ordering::Relaxed),
         }
     }
 
@@ -429,6 +434,8 @@ impl Context {
         }
         let spawned = svapna_winsys::process::spawn_detached(&daemon, &dir, &self.env_overrides)
             .map_err(ConnectError::SpawnFailed)?;
+        self.breakaway_refused
+            .store(!spawned.broke_away, Ordering::Relaxed);
         if !spawned.broke_away {
             tracing::warn!(
                 pid = spawned.pid,

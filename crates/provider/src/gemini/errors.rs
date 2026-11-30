@@ -53,6 +53,34 @@ pub fn classify_http(status: u16, retry_after: Option<&str>, body: &[u8], key: &
     classify(status, error.as_ref(), retry_after, key)
 }
 
+/// The longest Gemini error message kept for diagnostics, in characters (P1.6 F1).
+const MAX_DETAIL_CHARS: usize = 1000;
+
+/// Gemini's error `status` and `message` from an error body, scrubbed (P1.6 F1, V23).
+#[must_use]
+pub fn http_error_detail(body: &[u8], key: &str) -> (Option<String>, Option<String>) {
+    error_detail(parse_error_body(body).as_ref(), key)
+}
+
+/// An error object's `status` and `message`, scrubbed (P1.6 F1, V23).
+#[must_use]
+pub fn error_detail(error: Option<&Value>, key: &str) -> (Option<String>, Option<String>) {
+    let field = |name: &str| {
+        error
+            .and_then(|e| e.get(name))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                let clean = scrub::scrub(s, key);
+                match clean.char_indices().nth(MAX_DETAIL_CHARS) {
+                    Some((cut, _)) => format!("{}…", &clean[..cut]),
+                    None => clean,
+                }
+            })
+    };
+    (field("status"), field("message"))
+}
+
 /// Classifies an in-stream error object (G4) by its `code`, else its `status` name.
 #[must_use]
 pub fn classify_stream_error(error: &Value, key: &str) -> Classified {

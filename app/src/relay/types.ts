@@ -26,7 +26,7 @@ export type ConnectionState =
 
 export interface ConnectedDetail {
   daemon: HelloResult;
-  notice: "olderDaemonBusy" | null;
+  notice: "olderDaemonBusy" | "daemonClosesWithApp" | null;
 }
 
 export interface ErrorDetail {

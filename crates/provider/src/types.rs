@@ -139,6 +139,67 @@ pub struct Usage {
     pub model_version: Option<String>,
     /// False whenever Gemini's final chunk never arrived (V7).
     pub complete: bool,
+    /// Each failed attempt, in order (P1.6 F1); for diagnostics only, never the window or the model.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failures: Vec<AttemptFailure>,
+}
+
+/// One failed HTTP attempt (P1.6 F1); its text has been through the scrubber (V23).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttemptFailure {
+    /// The attempt's number, from 1.
+    pub attempt: u32,
+    /// The response's HTTP status; `None` when no response arrived.
+    pub http_status: Option<u16>,
+    /// What failed when it was not an error response.
+    pub error_kind: Option<AttemptErrorKind>,
+    /// Gemini's error `status`, when the body had one.
+    pub gemini_status: Option<String>,
+    /// Gemini's error `message`, when the body had one.
+    pub gemini_message: Option<String>,
+}
+
+/// Why an attempt failed when no error response explains it (P1.6 F1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AttemptErrorKind {
+    /// The connection could not be made.
+    Connect,
+    /// The connection failed part way.
+    Io,
+    /// The request could not be built.
+    Build,
+    /// No response or first body byte within the first-byte timeout (G7).
+    FirstByteTimeout,
+    /// A 2xx whose body ended before its first byte.
+    EmptyBody,
+    /// No bytes for the idle timeout while streaming (G7).
+    IdleTimeout,
+    /// The stream ended before Gemini's final chunk (V7).
+    StreamCut,
+    /// A stream data line that was not JSON (V26).
+    BadStreamData,
+    /// An error object inside the stream (G4).
+    StreamError,
+}
+
+impl AttemptErrorKind {
+    /// The kind's wire name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Connect => "connect",
+            Self::Io => "io",
+            Self::Build => "build",
+            Self::FirstByteTimeout => "firstByteTimeout",
+            Self::EmptyBody => "emptyBody",
+            Self::IdleTimeout => "idleTimeout",
+            Self::StreamCut => "streamCut",
+            Self::BadStreamData => "badStreamData",
+            Self::StreamError => "streamError",
+        }
+    }
 }
 
 /// A stream event (I4): text, part ends, tool calls, `retrying`; `usage` once (V6); one `finished` or `error`.
