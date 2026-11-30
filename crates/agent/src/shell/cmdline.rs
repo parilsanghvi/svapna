@@ -6,6 +6,7 @@ use std::path::Path;
 
 use svapna_policy::ShellKind;
 
+use super::env::bash_msys;
 use super::find::Shell;
 
 /// The longest command line Windows accepts, in UTF-16 units, its terminating NUL included (X4).
@@ -53,7 +54,7 @@ pub fn check_command(shell: &Shell, command: &str) -> Result<(), CommandRefusal>
     command_line(shell.kind, &shell.path, command, user_msys.as_deref()).map(|_| ())
 }
 
-/// The whole command line for `command` (X2, X3), checked as X4 says; `user_msys` is the user's own `MSYS`, handed to bash in place of svapna's.
+/// The whole command line for `command` (X2, X3), checked as X4 says; `user_msys` is the user's own `MSYS`, which bash gets as Git's launcher would pass it (E1).
 pub(crate) fn command_line(
     kind: ShellKind,
     exe: &Path,
@@ -72,13 +73,11 @@ pub(crate) fn command_line(
     line.push('"');
     match kind {
         ShellKind::Bash => {
-            match user_msys {
-                Some(value) => {
-                    line.push(' ');
-                    line.push_str(&noglob_quote(&format!("MSYS={}", value.to_string_lossy())));
-                }
-                None => line.push_str(" -u MSYS"),
-            }
+            line.push(' ');
+            line.push_str(&noglob_quote(&format!(
+                "MSYS={}",
+                bash_msys(user_msys).to_string_lossy()
+            )));
             line.push_str(" /usr/bin/bash --noprofile --norc -c -- ");
             line.push_str(&noglob_quote(command));
         }

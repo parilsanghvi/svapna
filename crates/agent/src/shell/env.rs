@@ -1,6 +1,6 @@
 //! The child's environment (E1 to E4) and the command's redaction list (E3).
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 
 use svapna_protocol::Secret;
 
@@ -149,7 +149,7 @@ fn push_unique(list: &mut Vec<Redaction>, value: &str, name: &str) {
     }
 }
 
-/// What Git's `bin\bash.exe` launcher would add, since svapna starts bash without it (E1): `MSYSTEM`, `EXEPATH`, `PLINK_PROTOCOL` and `TERM` when unset, `HOME` as the launcher picks it when unset, and its folders at the front of `PATH`. `MSYS` becomes `noglob` for `env.exe` alone; the user's own value, if any, is returned for bash.
+/// What Git's `bin\bash.exe` launcher would add, since svapna starts bash without it (E1): `MSYSTEM`, `EXEPATH`, `PLINK_PROTOCOL` and `TERM` when unset, `HOME` as the launcher picks it when unset or empty, and its folders at the front of `PATH`. `MSYS` becomes `noglob` for `env.exe` alone; the user's own value, if any, is returned for [`bash_msys`].
 pub(crate) fn add_git_bash(
     vars: &mut Vec<(OsString, OsString)>,
     git_bash: &GitBash,
@@ -167,7 +167,7 @@ pub(crate) fn add_git_bash(
     if lookup(vars, "TERM").is_none() {
         set(vars, "TERM", OsString::from("xterm-256color"));
     }
-    if lookup(vars, "HOME").is_none()
+    if lookup(vars, "HOME").is_none_or(OsStr::is_empty)
         && let Some(home) = launcher_home(vars)
     {
         set(vars, "HOME", home);
@@ -186,6 +186,16 @@ pub(crate) fn add_git_bash(
     set(vars, "PATH", path);
     set(vars, "MSYS", OsString::from("noglob"));
     user_msys
+}
+
+/// The `MSYS` bash sees, as Git's launcher sets it: `disable_pcon`, followed by a space and the user's own value when they have one (E1).
+pub(crate) fn bash_msys(user: Option<&OsStr>) -> OsString {
+    let mut value = OsString::from("disable_pcon");
+    if let Some(user) = user {
+        value.push(" ");
+        value.push(user);
+    }
+    value
 }
 
 /// Removes a variable, name compared case-insensitively, and returns its value.
