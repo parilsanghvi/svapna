@@ -52,6 +52,42 @@ pub fn queue_path(root: &Path, chat: &ChatId) -> PathBuf {
     chat_dir(root, chat).join(QUEUE_FILE)
 }
 
+/// `chats\<chatId>\workspace.json`: the chat's clone or read-only reason (P2.2 B1).
+#[must_use]
+pub fn workspace_path(root: &Path, chat: &ChatId) -> PathBuf {
+    chat_dir(root, chat).join(WORKSPACE_FILE)
+}
+
+/// `chats\<chatId>\workspace.index`: svapna's own index for the chat's clone, outside it (P2.2 G9).
+#[must_use]
+pub fn workspace_index_path(root: &Path, chat: &ChatId) -> PathBuf {
+    chat_dir(root, chat).join(WORKSPACE_INDEX_FILE)
+}
+
+/// `workspaces\`: what svapna keeps about clones beyond one chat (P2.2 X3).
+#[must_use]
+pub fn workspaces_dir(root: &Path) -> PathBuf {
+    root.join("workspaces")
+}
+
+/// `workspaces\pending-delete.json`: clone folders to delete at the next daemon start (P2.2 X3, Y9).
+#[must_use]
+pub fn pending_delete_path(root: &Path) -> PathBuf {
+    workspaces_dir(root).join("pending-delete.json")
+}
+
+/// `workspaces\no-hooks\`: the empty folder `core.hooksPath` names in every harness call in a clone (P2.2 G3).
+#[must_use]
+pub fn no_hooks_dir(root: &Path) -> PathBuf {
+    workspaces_dir(root).join("no-hooks")
+}
+
+/// `workspaces\tmp\`: short-lived inputs for harness git calls, emptied at daemon start.
+#[must_use]
+pub fn workspaces_tmp_dir(root: &Path) -> PathBuf {
+    workspaces_dir(root).join("tmp")
+}
+
 /// `usage\`.
 #[must_use]
 pub fn usage_dir(root: &Path) -> PathBuf {
@@ -107,3 +143,5 @@ pub(crate) const META_FILE: &str = "meta.json";
 pub(crate) const FOLDERS_FILE: &str = "folders.json";
 pub(crate) const DELETED_FILE: &str = "deleted.json";
 pub(crate) const QUEUE_FILE: &str = "queue.json";
+pub(crate) const WORKSPACE_FILE: &str = "workspace.json";
+pub(crate) const WORKSPACE_INDEX_FILE: &str = "workspace.index";
