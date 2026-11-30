@@ -6,6 +6,7 @@ mod error;
 mod project;
 mod secret;
 mod version;
+mod workspace;
 
 pub use chat::{
     ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult, ChatEvent,
@@ -30,6 +31,10 @@ pub use project::{
 };
 pub use secret::Secret;
 pub use version::{BuildVersion, DaemonAge, daemon_age};
+pub use workspace::{
+    ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatWorkspaceParams, CopyReport,
+    CopySkip, CopySkipReason, ReadOnlyReason, WorkspaceKind, WorkspaceState,
+};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -92,6 +97,12 @@ pub mod method {
     pub const PROVIDER_HAS_KEY: &str = "provider.hasKey";
     /// The notification with today's usage totals (P1.6 I4).
     pub const USAGE_TOTALS: &str = "usage.totals";
+    /// The notification of a chat's workspace state (P2.2 S2).
+    pub const CHAT_WORKSPACE: &str = "chat.workspace";
+    /// Deletes a chat and its clone (P2.2 X1).
+    pub const CHAT_DELETE: &str = "chat.delete";
+    /// The notification that a chat was deleted (P2.2 PR1).
+    pub const CHAT_DELETED: &str = "chat.deleted";
 }
 
 /// Params of `provider.hasKey` (P1.6 I6).

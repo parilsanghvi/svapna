@@ -10,7 +10,7 @@ use svapna_protocol::{
 /// How many chat events a queue holds (I2).
 pub const NOTIFICATION_BOUND: usize = 4_096;
 
-/// Chat events bounded per I2 and C2 (overflow ends that chat's subscription until it re-subscribes); the three state notifications latest-only; the rest never dropped.
+/// Chat events bounded per I2 and C2 (overflow ends that chat's subscription until it re-subscribes); the state notifications (and `chat.workspace`, P2.2 S2) latest-only; the rest never dropped.
 #[derive(Debug)]
 pub struct NotificationQueue {
     items: VecDeque<Notification>,
@@ -32,7 +32,7 @@ fn chat_of(n: &Notification) -> Option<&str> {
 fn latest_key(n: &Notification) -> Option<String> {
     match n.method.as_str() {
         method::USAGE_TOTALS => Some(n.method.clone()),
-        method::CHAT_STATE_CHANGED | method::CHAT_QUEUE_CHANGED => {
+        method::CHAT_STATE_CHANGED | method::CHAT_QUEUE_CHANGED | method::CHAT_WORKSPACE => {
             Some(format!("{}:{}", n.method, chat_of(n)?))
         }
         _ => None,
