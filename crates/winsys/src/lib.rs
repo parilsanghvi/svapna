@@ -8,6 +8,7 @@ pub mod console;
 pub mod folders;
 pub mod fsinfo;
 pub mod job;
+pub mod launch;
 pub mod pipe;
 pub mod process;
 pub mod registry;
