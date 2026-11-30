@@ -80,7 +80,7 @@ struct Run {
     pattern: usize,
 }
 
-/// The redaction list applied as a stream in one pass (O4): every occurrence of every value, overlaps included, is found; each maximal run of covered text becomes one marker, named after the longest value matched in it (the first in list order on a tie).
+/// The redaction list applied as a stream in one pass (O4): every occurrence of every value, overlaps included, is found; each run of overlapping matches becomes one marker, named after the longest value matched in it (the first in list order on a tie).
 #[derive(Debug)]
 pub(crate) struct Redactor {
     finder: Option<AhoCorasick>,
@@ -123,7 +123,7 @@ impl Redactor {
         self.lens[a] > self.lens[b] || (self.lens[a] == self.lens[b] && a < b)
     }
 
-    /// The maximal covered runs of the held-back text, in order.
+    /// The runs of overlapping matches in the held-back text, in order; touching matches stay separate runs.
     fn runs(&self, finder: &AhoCorasick) -> Vec<Run> {
         let mut found: Vec<Run> = finder
             .find_overlapping_iter(self.carry.as_str())
@@ -144,7 +144,7 @@ impl Redactor {
         let mut runs: Vec<Run> = Vec::new();
         for m in found {
             match runs.last_mut() {
-                Some(last) if m.start <= last.end => {
+                Some(last) if m.start < last.end => {
                     last.end = last.end.max(m.end);
                     if self.better(m.pattern, last.pattern) {
                         last.pattern = m.pattern;
