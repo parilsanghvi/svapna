@@ -1,5 +1,7 @@
 //! Output as it streams (O1 to O5): UTF-8 decoding, redaction, the log's bounded copy and the model's cleaned head and tail, never the whole output in memory.
 
+use aho_corasick::AhoCorasick;
+
 use super::env::Redaction;
 use crate::tools::text::thousands;
 
@@ -67,82 +69,137 @@ impl Utf8Stream {
     }
 }
 
-/// Replaces every occurrence of one value as text streams through, holding back only what could still start one.
-#[derive(Debug)]
-struct Replacer {
-    value: String,
-    placeholder: String,
-    carry: String,
+/// Above this much held-back text, a covered run that is still growing is marked and released in parts, so memory stays bounded (O5).
+const CARRY_LIMIT: usize = 64 * 1024;
+
+/// One maximal stretch of text covered by matches, and the value its marker names.
+#[derive(Debug, Clone, Copy)]
+struct Run {
+    start: usize,
+    end: usize,
+    pattern: usize,
 }
 
-impl Replacer {
-    fn push(&mut self, text: &str, out: &mut String) {
-        self.carry.push_str(text);
-        let mut start = 0;
-        while let Some(pos) = self.carry[start..].find(&self.value) {
-            out.push_str(&self.carry[start..start + pos]);
-            out.push_str(&self.placeholder);
-            start += pos + self.value.len();
-        }
-        let hold = self.value.len().saturating_sub(1);
-        let mut keep_from = self.carry.len().saturating_sub(hold).max(start);
-        while !self.carry.is_char_boundary(keep_from) {
-            keep_from -= 1;
-        }
-        let keep_from = keep_from.max(start);
-        out.push_str(&self.carry[start..keep_from]);
-        self.carry.drain(..keep_from);
-    }
-
-    fn finish(&mut self, out: &mut String) {
-        out.push_str(&self.carry);
-        self.carry.clear();
-    }
-}
-
-/// The redaction list applied as a stream, longest values first (O4).
+/// The redaction list applied as a stream in one pass (O4): every occurrence of every value, overlaps included, is found; each maximal run of covered text becomes one marker, named after the longest value matched in it (the first in list order on a tie).
 #[derive(Debug)]
 pub(crate) struct Redactor {
-    stages: Vec<Replacer>,
+    finder: Option<AhoCorasick>,
+    placeholders: Vec<String>,
+    lens: Vec<usize>,
+    longest: usize,
+    carry: String,
+    continued: Option<(usize, usize)>,
 }
 
 impl Redactor {
     pub(crate) fn new(list: &[Redaction]) -> Self {
+        let values: Vec<&str> = list.iter().map(|r| r.value.as_str()).collect();
+        let finder = if values.is_empty() {
+            None
+        } else {
+            AhoCorasick::new(&values).ok()
+        };
         Self {
-            stages: list
-                .iter()
-                .map(|r| Replacer {
-                    value: r.value.clone(),
-                    placeholder: r.placeholder.clone(),
-                    carry: String::new(),
-                })
-                .collect(),
+            finder,
+            placeholders: list.iter().map(|r| r.placeholder.clone()).collect(),
+            lens: values.iter().map(|v| v.len()).collect(),
+            longest: values.iter().map(|v| v.len()).max().unwrap_or(0),
+            carry: String::new(),
+            continued: None,
         }
-    }
-
-    fn run(&mut self, text: &str, finish: bool) -> String {
-        let mut current = text.to_owned();
-        for stage in &mut self.stages {
-            let mut next = String::with_capacity(current.len());
-            stage.push(&current, &mut next);
-            if finish {
-                stage.finish(&mut next);
-            }
-            current = next;
-        }
-        current
     }
 
     fn push(&mut self, text: &str) -> String {
-        self.run(text, false)
+        self.carry.push_str(text);
+        self.flush(false)
     }
 
     fn finish(&mut self) -> String {
-        self.run("", true)
+        self.flush(true)
+    }
+
+    /// Whether pattern `a` names a run better than pattern `b`: longer, or as long and earlier in the list.
+    fn better(&self, a: usize, b: usize) -> bool {
+        self.lens[a] > self.lens[b] || (self.lens[a] == self.lens[b] && a < b)
+    }
+
+    /// The maximal covered runs of the held-back text, in order.
+    fn runs(&self, finder: &AhoCorasick) -> Vec<Run> {
+        let mut found: Vec<Run> = finder
+            .find_overlapping_iter(self.carry.as_str())
+            .map(|m| Run {
+                start: m.start(),
+                end: m.end(),
+                pattern: m.pattern().as_usize(),
+            })
+            .collect();
+        if let Some((end, pattern)) = self.continued {
+            found.push(Run {
+                start: 0,
+                end,
+                pattern,
+            });
+        }
+        found.sort_unstable_by_key(|r| r.start);
+        let mut runs: Vec<Run> = Vec::new();
+        for m in found {
+            match runs.last_mut() {
+                Some(last) if m.start <= last.end => {
+                    last.end = last.end.max(m.end);
+                    if self.better(m.pattern, last.pattern) {
+                        last.pattern = m.pattern;
+                    }
+                }
+                _ => runs.push(m),
+            }
+        }
+        runs
+    }
+
+    /// Releases the held-back text that no later read can change; all of it when `all`.
+    fn flush(&mut self, all: bool) -> String {
+        let Some(finder) = self.finder.clone() else {
+            return std::mem::take(&mut self.carry);
+        };
+        let runs = self.runs(&finder);
+        let len = self.carry.len();
+        let mut cut = if all {
+            len
+        } else {
+            let mut b = len.saturating_sub(self.longest.saturating_sub(1));
+            while !self.carry.is_char_boundary(b) {
+                b -= 1;
+            }
+            b
+        };
+        let mut split: Option<Run> = None;
+        if !all && let Some(r) = runs.iter().find(|r| r.start < cut && r.end >= cut) {
+            if r.start > 0 || len <= CARRY_LIMIT {
+                cut = r.start;
+            } else {
+                split = Some(*r);
+            }
+        }
+        if cut == 0 {
+            return String::new();
+        }
+        let mut out = String::with_capacity(cut);
+        let mut pos = 0;
+        for r in runs.iter().take_while(|r| r.start < cut) {
+            out.push_str(&self.carry[pos..r.start]);
+            if !(r.start == 0 && self.continued.is_some()) {
+                out.push_str(&self.placeholders[r.pattern]);
+            }
+            pos = r.end.min(cut);
+        }
+        out.push_str(&self.carry[pos..cut]);
+        self.carry.drain(..cut);
+        self.continued = split.map(|r| (r.end - cut, r.pattern));
+        out
     }
 }
 
-/// Redacts a whole text at once, longest values first (O4's second pass).
+/// Redacts a whole text at once, by the same one-pass rule (O4's second pass).
 pub(crate) fn redact_all(list: &[Redaction], text: &str) -> String {
     let mut r = Redactor::new(list);
     let mut out = r.push(text);
