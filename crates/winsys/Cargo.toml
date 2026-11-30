@@ -24,5 +24,10 @@ windows-sys = { version = "0.61.2", features = [
 # The pipe-creation wrapper hands back a tokio named-pipe server (S2, S3).
 tokio = { version = "1.54.1", features = ["net"] }
 
+# P2.3 tests: a copy of this binary started by `launch` reports its jobs, console and handles (test-only).
+[[test]]
+name = "p2_3_spy"
+harness = false
+
 [lints]
 workspace = true

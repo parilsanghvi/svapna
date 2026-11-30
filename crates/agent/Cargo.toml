@@ -33,5 +33,10 @@ uuid = { version = "1.29.3", features = ["v7"] }
 name = "git_spy"
 harness = false
 
+# P2.3 tests: a copy of this binary passed as the shell records how it was started and acts on the command's steps (test-only).
+[[test]]
+name = "shell_spy"
+harness = false
+
 [lints]
 workspace = true
