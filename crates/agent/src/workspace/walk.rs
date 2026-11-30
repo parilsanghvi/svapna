@@ -72,6 +72,8 @@ pub(crate) struct Walk {
     pub(crate) online_only: Vec<String>,
     /// Tracked files and folders spelled on disk with another case, with their tracked spelling, parents before children.
     pub(crate) misspelled: Vec<(String, String)>,
+    /// Tracked files last written in the first second of 1970, which git's racy check can never treat as racy (Y14 on Q36).
+    pub(crate) ancient: Vec<String>,
 }
 
 impl Walk {
@@ -189,7 +191,8 @@ impl Walker<'_> {
             let lower = child_rel.to_lowercase();
             let child_abs = entry.path();
             let kind = entry.file_type()?;
-            let attributes = entry.metadata()?.file_attributes();
+            let meta = entry.metadata()?;
+            let attributes = meta.file_attributes();
             let is_dir = attributes & DIRECTORY != 0;
             if kind.is_symlink() {
                 if self.tracked.holds(&lower) || !self.ignored(&child_abs, is_dir) {
@@ -221,6 +224,10 @@ impl Walker<'_> {
                     self.out
                         .misspelled
                         .push((child_rel.clone(), spelled.clone()));
+                }
+                let first_second = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1);
+                if meta.modified().is_ok_and(|t| t < first_second) {
+                    self.out.ancient.push(child_rel.clone());
                 }
                 if online_only(attributes) {
                     self.out.online_only.push(child_rel);

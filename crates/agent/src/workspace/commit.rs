@@ -340,7 +340,7 @@ impl<'a> InClone<'a> {
             ));
         }
         dirty_args.extend(exclude_args);
-        let (dirty, forced) = self.dirty_files(&dirty_args)?;
+        let (dirty, forced) = self.dirty_files(&dirty_args, &found.ancient)?;
         for path in &dirty {
             let abs = under(&self.root, path);
             if let Ok(info) = fsinfo::entry_info(&abs) {
@@ -435,6 +435,7 @@ impl<'a> InClone<'a> {
     fn dirty_files(
         &self,
         args: &[String],
+        ancient: &[String],
     ) -> Result<(Vec<String>, std::collections::HashSet<String>), WorkspaceError> {
         let list = |what| -> Result<Vec<String>, WorkspaceError> {
             Ok(self.must(self.own(), Call::new(args), what)?.nul_list())
@@ -449,9 +450,14 @@ impl<'a> InClone<'a> {
         let by_content = list("the changed files could not be compared");
         set_index_time(&self.own_index, checked_at)?;
         let by_content = by_content?;
-        let known: std::collections::HashSet<String> = by_stat.iter().cloned().collect();
+        let mut known: std::collections::HashSet<String> = by_stat.iter().cloned().collect();
         let mut out = by_stat;
         let mut forced = std::collections::HashSet::new();
+        let mut by_content = by_content;
+        known.extend(by_content.iter().cloned());
+        let unchecked: Vec<&String> = ancient.iter().filter(|p| !known.contains(*p)).collect();
+        by_content.extend(self.differing(&unchecked)?);
+        let known: std::collections::HashSet<String> = out.iter().cloned().collect();
         for path in by_content {
             if known.contains(&path) {
                 continue;
@@ -465,6 +471,55 @@ impl<'a> InClone<'a> {
             }
         }
         Ok((out, forced))
+    }
+
+    /// Of `paths` (tracked files git's racy check can't reach), those whose content differs from svapna's index, hashed read-only; a locked file counts as unchanged.
+    fn differing(&self, paths: &[&String]) -> Result<Vec<String>, WorkspaceError> {
+        let readable: Vec<&String> = paths
+            .iter()
+            .copied()
+            .filter(|p| {
+                !matches!(std::fs::File::open(under(&self.root, p)), Err(e) if super::fsops::is_locked(&e, false))
+            })
+            .collect();
+        if readable.is_empty() {
+            return Ok(Vec::new());
+        }
+        let staged: std::collections::HashMap<String, String> = self
+            .must(
+                self.own(),
+                Call::new(["ls-files", "-s", "-z"]),
+                "the index could not be listed",
+            )?
+            .nul_list()
+            .into_iter()
+            .filter_map(|entry| {
+                let (meta, path) = entry.split_once('\t')?;
+                Some((path.to_owned(), meta.split(' ').nth(1)?.to_owned()))
+            })
+            .collect();
+        let mut out = Vec::new();
+        for path in readable {
+            // Rare, so one call each: the file by its absolute path, its attributes by its repo path.
+            let mut attr_path = std::ffi::OsString::from("--path=");
+            attr_path.push(path.as_str());
+            let hash = self
+                .must(
+                    self.own(),
+                    Call::new([
+                        std::ffi::OsString::from("hash-object"),
+                        attr_path,
+                        "--".into(),
+                        under(&self.root, path).into_os_string(),
+                    ]),
+                    "a file could not be hashed",
+                )?
+                .text();
+            if staged.get(path.as_str()) != Some(&hash) {
+                out.push(path.clone());
+            }
+        }
+        Ok(out)
     }
 
     /// Drops the paths git ignores, as git itself decides (M4).
