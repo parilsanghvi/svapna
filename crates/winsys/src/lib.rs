@@ -13,6 +13,7 @@ pub mod pipe;
 pub mod process;
 pub mod registry;
 pub mod security;
+pub mod spawn;
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;

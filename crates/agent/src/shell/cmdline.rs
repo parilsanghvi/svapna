@@ -11,8 +11,8 @@ use super::find::Shell;
 /// The longest command line Windows accepts, in UTF-16 units, its terminating NUL included (X4).
 pub const MAX_COMMAND_LINE: usize = 32_767;
 
-/// What Git Bash's launcher adds when it starts the real bash: `<install>\bin\bash.exe` becomes `<install>\bin\..\usr\bin\bash.exe`, the rest of the line unchanged.
-const LAUNCHER_EXTRA: usize = r"..\usr\bin\".len();
+/// Room reserved for Git Bash's launcher, which relaunches `<install>\bin\..\usr\bin\bash.exe` with a longer command line (X4).
+const LAUNCHER_EXTRA: usize = 64;
 
 /// Why a command can never run (X4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,7 +21,7 @@ pub enum CommandRefusal {
     Empty,
     /// The command holds a NUL character.
     Nul,
-    /// The final command line, the one the real shell process gets, would be `length` UTF-16 units, its NUL included, over [`MAX_COMMAND_LINE`].
+    /// The command line would be `length` UTF-16 units, its NUL and, for Git Bash, the launcher's reserve included, over [`MAX_COMMAND_LINE`].
     TooLong {
         /// The command line's length, its NUL included.
         length: usize,

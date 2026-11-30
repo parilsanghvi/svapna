@@ -76,6 +76,7 @@ fn create(
     // SAFETY: PROCESS_INFORMATION is plain data filled in by the call.
     let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
 
+    let _guard = crate::spawn::hold();
     // SAFETY: every string is NUL-terminated and outlives the call; `cmdline` is mutable as CreateProcessW requires; nothing is inherited.
     let ok = unsafe {
         CreateProcessW(
