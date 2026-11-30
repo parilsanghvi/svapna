@@ -97,7 +97,7 @@ impl<'a> InClone<'a> {
             }
             None => return Err(WorkspaceError::Git("git could not be run".to_owned())),
         }
-        Ok(Self {
+        let mut op = Self {
             git,
             env,
             store,
@@ -107,7 +107,14 @@ impl<'a> InClone<'a> {
             own_index: svapna_store::layout::workspace_index_path(store.root(), chat),
             deadline: Instant::now() + WRITE_TIMEOUT,
             flags: Vec::new(),
-        })
+        };
+        // Y10: the recorded path must be a real folder directly under a real svwt before anything reads or writes there.
+        if let Err(why) = super::delete::validate_clone_folder(env, &op.root) {
+            return Err(op.damage(format!(
+                "the clone folder failed svapna's path check: {why}"
+            )));
+        }
+        Ok(op)
     }
 
     /// Every harness call in the clone uses svapna's own index, so the agent's `.git/index` never matters (G9).

@@ -2112,7 +2112,20 @@ fn delete_blocking(
     if let Some(record) = record.filter(|r| r.kind == WorkspaceKind::Clone)
         && let Some(path) = record.path.clone()
     {
+        let folder = PathBuf::from(&path);
+        let present = std::fs::symlink_metadata(&folder).is_ok();
+        // Y10: the recorded path is checked before anything reads or writes there.
+        let unexpected = present && validate_clone_folder(env, &folder).is_err();
         match record.state {
+            _ if !present => {
+                cancelled = record.state == WorkspaceState::Preparing;
+                tracing::info!(chat = %chat, "the recorded clone folder is gone; nothing to delete");
+            }
+            _ if unexpected => {
+                tracing::warn!(chat = %chat, "the recorded clone path is not a real folder directly under svwt; nothing there is touched");
+                result.kept_path = Some(path);
+                result.kept_reason = Some(KeptReason::UnexpectedPath);
+            }
             WorkspaceState::Ready => match check_unbrought(env, store, chat) {
                 Unbrought::Clear => doomed = Some(PathBuf::from(&path)),
                 Unbrought::Kept {
