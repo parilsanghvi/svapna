@@ -153,6 +153,8 @@ pub enum ConnectError {
         /// What the daemon reported.
         daemon: HelloResult,
     },
+    /// The daemon refused this process (-32004): it was started by svapna's agent; nothing is started, replaced or retried (P2.4 C1, C3).
+    CallerRefused,
 }
 
 impl fmt::Display for ConnectError {
@@ -187,6 +189,9 @@ impl fmt::Display for ConnectError {
             Self::NotRunning => f.write_str("no daemon is running"),
             Self::ReplaceNeeded { .. } => {
                 f.write_str("an older daemon is running and must be replaced")
+            }
+            Self::CallerRefused => {
+                f.write_str("the daemon refused this process because svapna's agent started it")
             }
         }
     }
@@ -503,6 +508,8 @@ impl Context {
                     return Ok(Hello::Ready { stream, daemon });
                 }
                 Ok(Response::Error(err)) => match err.error.error_code() {
+                    // P2.4 C1: never start, replace or retry.
+                    Some(ErrorCode::CallerRefused) => return Err(ConnectError::CallerRefused),
                     Some(ErrorCode::HandshakeRejected) if in_window => {
                         drop(stream);
                         sleep(RETRY_PAUSE).await;
@@ -621,15 +628,19 @@ impl Stream {
             params: Some(params),
         };
         tracing::debug!(dir = "out", method, id, "ipc");
-        write_message(&mut self.writer, &request)
-            .await
-            .map_err(|e| {
-                if is_gone(&e) {
-                    StreamError::Closed
-                } else {
-                    StreamError::Io(e)
-                }
-            })?;
+        if let Err(e) = write_message(&mut self.writer, &request).await {
+            if !is_gone(&e) {
+                return Err(StreamError::Io(e));
+            }
+            // P2.4 C1: a refusal written before the pipe closed is still there to read.
+            return match self.reader.next_line().await {
+                Ok(Some(line)) => match parse_incoming(&line) {
+                    Some(Incoming::Response(response)) if response.id().is_none() => Ok(response),
+                    _ => Err(StreamError::Closed),
+                },
+                _ => Err(StreamError::Closed),
+            };
+        }
         loop {
             let line = match self.reader.next_line().await {
                 Ok(Some(line)) => line,
