@@ -542,7 +542,6 @@ fn t11_home_matches_git_bash() {
 
 /// T-P2.3-11 (g): with `HOME` set but empty, the reported `HOME` is the folder bash's `$HOME` names (B3, E1, P2.1 I4).
 #[test]
-#[ignore = "P2.3 code bug (B3, E1): with HOME set but empty, B3 reports USERPROFILE as HOME but bash sees HOME as `=`, a relative path under the start folder"]
 fn t11_empty_home() {
     if h::is_child() {
         let Some(_) = h::bash() else { return };

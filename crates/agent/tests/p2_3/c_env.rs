@@ -706,7 +706,7 @@ fn t43_launcher_variables() {
     h::in_child("c_env::t43_launcher_variables", &set, &[]);
 }
 
-/// T-P2.3-43 (MSYS): `MSYS=noglob` is svapna's for `env.exe` alone; inside bash and its children `MSYS` is unset, or the user's own value (E1, X2; Paril's call D).
+/// T-P2.3-43 (MSYS): `MSYS=noglob` is svapna's for `env.exe` alone; inside bash and its children `MSYS` is what Git's launcher gives: `disable_pcon`, then a space and the user's own value when they have one (E1, X2).
 #[test]
 fn t43_msys_not_passed_on() {
     if h::is_child() {
@@ -717,7 +717,10 @@ fn t43_msys_not_passed_on() {
             &lab,
             "printf '%s\\n' \"${MSYS-unset}\"; cmd //c \"if defined MSYS (echo cmd=%MSYS%) else (echo cmd=unset)\"; bash -c 'printf \"%s\\n\" \"${MSYS-unset}\"'",
         );
-        let want = std::env::var("MSYS").unwrap_or_else(|_| "unset".to_owned());
+        let want = std::env::var("MSYS").map_or_else(
+            |_| "disable_pcon".to_owned(),
+            |v| format!("disable_pcon {v}").trim_end().to_owned(),
+        );
         let lines: Vec<&str> = r.log_text.lines().map(str::trim).collect();
         assert_eq!(
             lines,
@@ -732,6 +735,11 @@ fn t43_msys_not_passed_on() {
         return;
     }
     h::in_child("c_env::t43_msys_not_passed_on", &[], &["MSYS"]);
+    h::in_child(
+        "c_env::t43_msys_not_passed_on",
+        &h::vars(&[("MSYS", "")]),
+        &[],
+    );
     h::in_child(
         "c_env::t43_msys_not_passed_on",
         &h::vars(&[("MSYS", "winsymlinks:nativestrict \"x\"")]),
@@ -853,7 +861,7 @@ fn t67_overlaps_and_odd_values() {
             b,
             &lab.ws,
             &format!(
-                "echo abcdefgh12345678 abcdefgh; echo same-value-123; echo 'a.b*c+d?(x)[y]\\1' axb; echo {HK}; echo $GITHUB_TOKEN; printf 'a        b\\n'; echo $GITHUB_TOKEN | base64; echo session-value-abcdef"
+                "echo abcdefgh12345678 abcdefgh; echo same-value-123; echo 'a.b*c+d?(x)[y]\\1' axb; echo {HK}; echo $GITHUB_TOKEN; printf 'a        b\\n'; echo $GITHUB_TOKEN | base64; echo session-value-abcdef; echo xxxxxxxABCDEFGHIJyy; echo qrstuvwxyzQRSTUV"
             ),
             &o,
         );
@@ -867,13 +875,24 @@ fn t67_overlaps_and_odd_values() {
         assert!(t.contains("[redacted:svapna key]"), "{t}");
         assert!(t.contains("a[redacted:SP_PASSWORD]b"), "{t}");
         assert!(t.contains("[redacted:AWS_SESSION_TOKEN]"), "{t}");
+        for t in [&r.model_text, &r.log_text] {
+            assert!(
+                t.contains("\n[redacted:OV2_TOKEN]yy\n"),
+                "overlapping values unite: {t}"
+            );
+            assert!(!t.contains("xxxxxxx") && !t.contains("BCDEFGHIJ"), "{t}");
+            assert!(
+                t.contains("\n[redacted:TA_TOKEN][redacted:TB_TOKEN]\n"),
+                "touching values keep a marker each: {t}"
+            );
+        }
         for v in ["abcdefgh", "same-value-123", "a.b*c+d?(x)[y]", HK, GH] {
             assert!(
                 !r.model_text.contains(v) && !r.log_text.contains(v),
                 "{v} leaked"
             );
         }
-        let b64 = r.log_text.lines().rev().nth(1).unwrap_or_default();
+        let b64 = r.log_text.lines().rev().nth(3).unwrap_or_default();
         assert!(
             b64.len() > 40,
             "the base64 copy is not caught (O4 limit): {}",
@@ -894,6 +913,10 @@ fn t67_overlaps_and_odd_values() {
             ("SP_PASSWORD", "        "),
             ("TOKEN", "session-"),
             ("AWS_SESSION_TOKEN", "session-value-abcdef"),
+            ("OV1_TOKEN", "xxxxxxxA"),
+            ("OV2_TOKEN", "ABCDEFGHIJ"),
+            ("TA_TOKEN", "qrstuvwx"),
+            ("TB_TOKEN", "yzQRSTUV"),
             ("GITHUB_TOKEN_FILE", "C:\\tok.txt"),
         ]),
         &[],

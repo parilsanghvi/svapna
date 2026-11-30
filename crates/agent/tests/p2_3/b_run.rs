@@ -46,17 +46,17 @@ fn t12_exact_launch() {
         assert_eq!(
             &args[..7],
             [
-                "-u",
-                "MSYS",
+                "MSYS=disable_pcon",
                 "/usr/bin/bash",
                 "--noprofile",
                 "--norc",
                 "-c",
-                "--"
+                "--",
+                args[6]
             ],
             "{args:?}"
         );
-        assert_eq!(args.len(), 8, "{args:?}");
+        assert_eq!(args.len(), 7, "{args:?}");
     }
     let mut cmds: Vec<String> = reports
         .iter()
@@ -524,13 +524,14 @@ fn largest(shell: &Shell, make: &dyn Fn(usize) -> String) -> usize {
     lo
 }
 
-/// The UTF-16 length, NUL included, of the Git Bash command line for `command` (X2, X3, X4: `env.exe`, `-u MSYS` or the user's `MSYS`, each `"` written as five characters).
+/// The UTF-16 length, NUL included, of the Git Bash command line for `command` (X2, X3, X4, E1: `env.exe`, `"MSYS=disable_pcon[ <user value>]"`, each `"` written as five characters).
 fn bash_line_len(shell: &Shell, command: &str) -> usize {
     use std::os::windows::ffi::OsStrExt as _;
     let quoted = |s: &str| s.encode_utf16().count() + 4 * s.matches('"').count() + 2;
-    let msys = std::env::var_os("MSYS").map_or(" -u MSYS".len(), |v| {
-        1 + quoted(&format!("MSYS={}", v.to_string_lossy()))
-    });
+    let msys = 1 + quoted(&format!(
+        "MSYS=disable_pcon{}",
+        std::env::var_os("MSYS").map_or_else(String::new, |v| format!(" {}", v.to_string_lossy()))
+    ));
     shell.path.as_os_str().encode_wide().count()
         + 2
         + msys
