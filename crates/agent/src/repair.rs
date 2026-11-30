@@ -16,6 +16,13 @@ pub const INTERRUPTED_BY_RESTART: &str = "interruptedByRestart";
 /// The `error` message a repair stores before stopping a run as cut off (W3).
 pub const RESTART_COPY: &str = "svapna was restarted while answering.";
 
+/// The result of a shell command a restart cut off after its `started` record (P2.3 K2, P2.4 L8).
+pub const SHELL_INTERRUPTED: &str =
+    "interrupted by a restart while running; it may have partly run";
+
+/// The result of an edit or write a restart cut off after its `started` record (P2.4 L8, Q45).
+pub const FILE_INTERRUPTED: &str = "interrupted: the file may have been written; read it again";
+
 /// What a repair needs besides the records.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepairSettings {
@@ -128,6 +135,17 @@ impl Repairer<'_> {
     }
 
     fn not_run(&mut self, call_id: String, name: String, text: &str) -> Result<(), StoreError> {
+        self.result(call_id, name, text, ToolResultOutcome::NotRun, "not run")
+    }
+
+    fn result(
+        &mut self,
+        call_id: String,
+        name: String,
+        text: &str,
+        outcome: ToolResultOutcome,
+        what: &str,
+    ) -> Result<(), StoreError> {
         let mut stored = Map::new();
         stored.insert(
             MODEL_COPY_FIELD.to_owned(),
@@ -136,12 +154,12 @@ impl Repairer<'_> {
             })
             .unwrap_or(Value::Null),
         );
-        let display = format!("{}: not run", crate::tools::text::one_line(&name, 40));
+        let display = format!("{}: {what}", crate::tools::text::one_line(&name, 40));
         self.put(
             ChatEvent::ToolResult {
                 call_id,
                 name,
-                outcome: ToolResultOutcome::NotRun,
+                outcome,
                 display,
             },
             stored,
@@ -196,6 +214,31 @@ fn usage_logged(store: &Store, chat: &ChatId, message_id: &str) -> bool {
     })
 }
 
+/// What `started` records say of calls that began (P2.4 L8): call id to the temporary file's name and folder, `None` for a shell command.
+type Started = std::collections::HashMap<String, Option<(String, String)>>;
+
+fn started_calls(store: &Store, chat: &ChatId) -> Started {
+    let mut out = Started::new();
+    let Ok(log) = store.read_log(chat) else {
+        return out;
+    };
+    for r in log {
+        if r.get("type").and_then(Value::as_str) != Some("started") {
+            continue;
+        }
+        let Some(call) = r.get("callId").and_then(Value::as_str) else {
+            continue;
+        };
+        let temp = r.get("tempName").and_then(Value::as_str).map(str::to_owned);
+        let folder = r.get("folder").and_then(Value::as_str).map(str::to_owned);
+        out.insert(
+            call.to_owned(),
+            temp.map(|t| (t, folder.unwrap_or_default())),
+        );
+    }
+    out
+}
+
 /// The finish reasons P1.4 T2 maps to `waiting` when the turn had no tool call (W2).
 fn ends_waiting(reason: &str) -> bool {
     !matches!(
@@ -204,6 +247,10 @@ fn ends_waiting(reason: &str) -> bool {
     )
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "R2's repair table reads best as one sequence"
+)]
 fn repair(
     store: &Store,
     chat: &ChatId,
@@ -262,6 +309,10 @@ fn repair(
     if finished_turn {
         r.task_state(&task_id, TaskRunState::Waiting, None)?;
     } else {
+        // P2.4 A5: a prompt left pending is cancelled before its call's result.
+        if let Some(ask_id) = r.target.tail().pending_ask.clone() {
+            r.put(ChatEvent::PermissionCancelled { ask_id }, Map::new())?;
+        }
         // Never re-run a tool call (review 3, Rec 3).
         let unanswered = r.target.tail().unanswered.clone();
         let text = if user_stop {
@@ -269,8 +320,34 @@ fn repair(
         } else {
             copy::NOT_RUN_RESTART
         };
+        let started = if unanswered.is_empty() {
+            Started::new()
+        } else {
+            started_calls(store, chat)
+        };
         for (call_id, name) in unanswered {
-            r.not_run(call_id, name, text)?;
+            match started.get(&call_id) {
+                Some(Some((temp, folder))) => {
+                    crate::tools::files::remove_leftover(std::path::Path::new(folder), temp);
+                    r.result(
+                        call_id,
+                        name,
+                        FILE_INTERRUPTED,
+                        ToolResultOutcome::Error,
+                        "interrupted",
+                    )?;
+                }
+                Some(None) => {
+                    r.result(
+                        call_id,
+                        name,
+                        SHELL_INTERRUPTED,
+                        ToolResultOutcome::Error,
+                        "interrupted",
+                    )?;
+                }
+                None => r.not_run(call_id, name, text)?,
+            }
         }
         let pending = r.target.tail().pending_error;
         let reason = match pending {

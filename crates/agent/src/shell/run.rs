@@ -61,6 +61,13 @@ impl AgentJob {
     pub fn contains(&self, pid: u32) -> io::Result<bool> {
         self.0.contains_process(pid)
     }
+
+    /// Whether the live process `pid` is an agent process; one that has exited is an error (P2.4 C1).
+    /// # Errors
+    /// Fails if the process can't be opened, has exited, or the job can't be queried.
+    pub fn contains_live(&self, pid: u32) -> io::Result<bool> {
+        self.0.contains_live_process(pid)
+    }
 }
 
 /// The command's time limit inputs (T1).

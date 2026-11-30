@@ -1,4 +1,6 @@
-//! The agent loop (P1.4 L1 to L7, H1 to H8); every event is stored before it is sent (N3).
+//! The agent loop (P1.4 L1 to L7, H1 to H8; P2.4 L1 to L10, A1 to A7, N1 to N4); every event is stored before it is sent (N3).
+
+mod call;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -6,24 +8,28 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+use svapna_policy::Engine;
 use svapna_protocol::{
-    ChatEvent, MessageRole, ResumeCause, RetryingReason, StopReason, TaskRunState,
-    ToolResultOutcome,
+    ChatEvent, ChatMode, MessageRole, PermissionAnswer, PermissionAnswerResult, ReadOnlyReason,
+    ResumeCause, RetryingReason, Secret, StopReason, TaskRunState, ToolResultOutcome,
 };
 use svapna_provider::{
     CallRequest, Clock, Event, Provider, ProviderError, RetryReason, ToolOutcome, Usage,
 };
 use svapna_store::{
-    ChatId, ChatState, ContextBudgets, ModelCall, QUEUE_ID_FIELD, QueueEntry, Store, StoreError,
-    rfc3339_utc,
+    ChatId, ChatState, ContextBudgets, ModelCall, ProjectId, QUEUE_ID_FIELD, QueueEntry, Store,
+    StoreError, rfc3339_utc,
 };
+use tokio::sync::oneshot;
 
 use crate::cancel::CancelToken;
 use crate::context::{Slots, check_budgets, system_instruction};
 use crate::copy;
 use crate::history::ChatHistory;
 use crate::records::{MODEL_COPY_FIELD, PROVIDER_FIELD, TEXT_FIELD, record_body};
-use crate::tools::{self, Sandbox, ToolContext};
+use crate::rules::RulesBook;
+use crate::shell::{AgentJob, Shell};
+use crate::tools;
 
 /// Text deltas of one part are coalesced into one record per window (M8, H30).
 pub const DELTA_WINDOW: Duration = Duration::from_millis(100);
@@ -81,6 +87,120 @@ pub trait EventSink: Send + Sync {
         let _ = chat_id;
         None
     }
+
+    /// The chat's permission mode now, read before each verdict (P2.4 M2).
+    fn mode(&self, chat_id: &ChatId) -> ChatMode {
+        let _ = chat_id;
+        ChatMode::Ask
+    }
+
+    /// Holds a prompt so `permission.answer` can reach it (P2.4 A1, A2); `None` when nothing can answer.
+    fn open_ask(&self, chat_id: &ChatId, ask: OpenAsk) -> Option<oneshot::Receiver<AnswerRequest>> {
+        let _ = (chat_id, ask);
+        None
+    }
+
+    /// The prompt ended: answered, or cancelled by a Stop (P2.4 A3, A4).
+    fn close_ask(&self, chat_id: &ChatId, ask_id: &str) {
+        let _ = (chat_id, ask_id);
+    }
+
+    /// Whether a prompt is pending changed with the record at `last_seq` (P2.4 A2).
+    fn pending_ask_changed(&self, chat_id: &ChatId, pending: bool, last_seq: u64) {
+        let _ = (chat_id, pending, last_seq);
+    }
+}
+
+/// A prompt the daemon holds while the loop waits on it (P2.4 A1, A2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenAsk {
+    /// The prompt's id.
+    pub ask_id: String,
+    /// Whether Always allow is offered; `permission.answer` with it otherwise gets `notOffered`.
+    pub always_allow: bool,
+}
+
+/// The first valid answer to a prompt, with where its method result goes once the call is judged again (P2.4 A3).
+#[derive(Debug)]
+pub struct AnswerRequest {
+    /// The answer.
+    pub answer: PermissionAnswer,
+    /// The `permission.answer` result.
+    pub reply: oneshot::Sender<PermissionAnswerResult>,
+}
+
+/// Whether the chat's workspace takes edits, writes and shell commands (P2.4 N1 to N3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Writable {
+    /// A ready clone.
+    Yes,
+    /// Read-only, with the reason and its copy (P2.2 N1, W7, G4).
+    No {
+        /// The read-only reason; `None` for a failed or damaged clone.
+        reason: Option<ReadOnlyReason>,
+        /// The copy the call's error result gives.
+        message: String,
+    },
+}
+
+/// The chat's workspace for a run (P2.2 T2, T3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunWorkspace {
+    /// The chat's project, whose rules apply (P2.4 R1).
+    pub project_id: ProjectId,
+    /// The folder the user picked.
+    pub folder: PathBuf,
+    /// The clone's root, or the picked folder for a read-only chat.
+    pub root: PathBuf,
+    /// The start folder relative to `root`, `/`-separated, empty for the root.
+    pub start: String,
+    /// Whether edits, writes and shell commands may run.
+    pub writable: Writable,
+}
+
+/// The future [`InitGit::init_git`] returns.
+pub type InitFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<RunWorkspace, String>> + Send>>;
+
+/// `git init` and a clone for a chat on a folder that is not a git repo, after the user said yes (P2.4 N2, P2.2 N3).
+pub trait InitGit: Send + Sync {
+    /// Initialises git in the chat's folder, makes its clone and waits until it is ready; the error is the copy the call gets.
+    fn init_git(&self, chat: ChatId, folder: PathBuf) -> InitFuture;
+}
+
+/// Reads the keys svapna holds, for the shell's environment (P2.3 E2); `None` when the keychain can't be read.
+pub type HeldKeysSource = Arc<dyn Fn() -> Option<Vec<Secret>> + Send + Sync>;
+
+/// What the tools of a run use besides the store (P2.4 L1, T4).
+pub struct RunServices {
+    /// Every project's rules (R).
+    pub rules: Arc<RulesBook>,
+    /// The permission engine.
+    pub engine: Engine,
+    /// The shell found at daemon start or when the workspace became ready (P2.3 B3).
+    pub shell: Arc<Shell>,
+    /// The daemon's agent job (P2.3 J2).
+    pub agent_job: Arc<AgentJob>,
+    /// The keys svapna holds (P2.3 E2).
+    pub held_keys: HeldKeysSource,
+    /// `shell.timeout_seconds` as read when the daemon started.
+    pub shell_timeout: u32,
+    /// `shell.max_timeout_seconds` as read when the daemon started (T4, Q3).
+    pub shell_max_timeout: u32,
+    /// The user profile folder (P2.1 R2).
+    pub profile: PathBuf,
+    /// The init offer's yes (N2).
+    pub init_git: Arc<dyn InitGit>,
+}
+
+impl std::fmt::Debug for RunServices {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RunServices")
+            .field("shell", &self.shell)
+            .field("shell_timeout", &self.shell_timeout)
+            .field("shell_max_timeout", &self.shell_max_timeout)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The settings a run takes from config (L4, V3, C4).
@@ -128,6 +248,10 @@ pub struct TaskRun {
     pub resume: Option<ResumeCause>,
     /// A test-only hook for the tools (P1.5 W15); `None` in a shipped run.
     pub tool_hook: Option<ToolHook>,
+    /// The chat's workspace (P2.2, P2.4 T5, N).
+    pub workspace: RunWorkspace,
+    /// Rules, engine, shell and the init offer (P2.4).
+    pub services: Arc<RunServices>,
 }
 
 /// How a run ended.
@@ -563,7 +687,10 @@ struct Loop {
     clock: Arc<dyn Clock>,
     settings: RunSettings,
     system_prompt: String,
-    tools: Arc<ToolContext>,
+    home: PathBuf,
+    global_excludes: Option<PathBuf>,
+    workspace: RunWorkspace,
+    services: Arc<RunServices>,
 }
 
 impl Loop {
@@ -843,65 +970,6 @@ impl Loop {
             .await
     }
 
-    /// Runs one valid call and stores its result (L2, R5, H32).
-    async fn run_call(&mut self, call: &TurnCall) -> Result<bool, Fault> {
-        let started_at = self.rec.now_rfc3339();
-        let started = self.clock.now();
-        let tools = Arc::clone(&self.tools);
-        let (name, args) = (call.name.clone(), call.args.clone());
-        let cancel = Arc::clone(&self.cancel);
-        let hook = self.tool_hook.clone();
-        let run = blocking(move || {
-            let stop = || {
-                if let Some(hook) = &hook {
-                    hook();
-                }
-                cancel.is_cancelled()
-            };
-            tools::run_with_stop(&tools, &name, &args, &stop)
-        })
-        .await
-        .unwrap_or_else(|| {
-            tools::ToolRun::error(
-                "the tool failed unexpectedly".to_owned(),
-                format!("{}: failed", call.name),
-            )
-        });
-        let duration_ms =
-            u64::try_from(self.clock.now().saturating_sub(started).as_millis()).unwrap_or(u64::MAX);
-        let outcome = if run.ok {
-            ToolResultOutcome::Ok
-        } else {
-            ToolResultOutcome::Error
-        };
-        self.rec
-            .log(json!({
-                "type": "toolCall",
-                "taskId": self.rec.task_id,
-                "callId": call.call_id,
-                "name": call.name,
-                "args": call.args,
-                "outcome": outcome,
-                "fullResult": run.full_text,
-                "startedAt": started_at,
-                "durationMs": duration_ms,
-            }))
-            .await;
-        let model_copy = if run.ok {
-            ToolOutcome::Ok {
-                output: Value::String(run.model_text),
-            }
-        } else {
-            ToolOutcome::Error {
-                message: run.model_text,
-            }
-        };
-        self.rec
-            .result(call, outcome, &model_copy, run.display)
-            .await?;
-        Ok(run.ok)
-    }
-
     /// The request for the next model call, from the history so far.
     fn request(
         &self,
@@ -1001,7 +1069,8 @@ impl Loop {
                 )
                 .await?;
         }
-        let declarations = tools::declarations();
+        let declarations =
+            tools::declarations_with(self.services.shell_timeout, self.services.shell_max_timeout);
         let slots = Slots::default();
         let system = system_instruction(&self.system_prompt, &slots);
         let context_tokens = self
@@ -1157,7 +1226,10 @@ impl Loop {
                 if self.cancel.is_cancelled() {
                     return self.user_stop(&turn.calls[i..]).await;
                 }
-                let ok = self.run_call(call).await?;
+                let Some(ok) = self.run_call(call).await? else {
+                    // P2.4 A4: a Stop ended the call's prompt; the call gets `notRun`.
+                    return self.user_stop(&turn.calls[i..]).await;
+                };
                 if self.cancel.is_cancelled() {
                     return self.user_stop(&turn.calls[i + 1..]).await;
                 }
@@ -1199,6 +1271,8 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         cancel,
         resume,
         tool_hook,
+        workspace,
+        services,
     } = run;
     let set_state = |state: ChatState| {
         let store = Arc::clone(&store);
@@ -1225,22 +1299,20 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         meta_written: None,
         cancel: Arc::clone(&cancel),
     };
-    let sandbox = blocking(move || Sandbox::new(&folder, &home))
-        .await
-        .unwrap_or_else(|| Sandbox::new(std::path::Path::new(""), std::path::Path::new("")));
+    let _ = folder;
     let mut agent = Loop {
         rec,
+        cancel,
+        resume,
+        tool_hook,
         provider,
         clock,
         settings,
         system_prompt,
-        cancel,
-        resume,
-        tool_hook,
-        tools: Arc::new(ToolContext {
-            sandbox,
-            global_excludes,
-        }),
+        home,
+        global_excludes,
+        workspace,
+        services,
     };
     let outcome = agent.run().await.unwrap_or(RunOutcome::Failed);
     // A store failure leaves the run cut off for the next repair (P1.5 R2, H38); `stopped` until then.
