@@ -15,6 +15,10 @@ pub(crate) fn hold() -> MutexGuard<'static, ()> {
 /// Starts `command` under the process-start lock, held for the spawn call only.
 /// # Errors
 /// Fails as `Command::spawn` does.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the one permitted spawn, under the lock"
+)]
 pub fn spawn(command: &mut Command) -> io::Result<Child> {
     let _guard = hold();
     command.spawn()

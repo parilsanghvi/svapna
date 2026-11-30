@@ -1,0 +1,6 @@
+# P2.3 X10: every process svapna starts goes through svapna_winsys::spawn::spawn, under the lock a shell's inheritable handles are made under.
+disallowed-methods = [
+    { path = "std::process::Command::spawn", reason = "start processes with svapna_winsys::spawn::spawn, under the inheritance lock (P2.3 X10)" },
+    { path = "std::process::Command::output", reason = "start processes with svapna_winsys::spawn::spawn, under the inheritance lock (P2.3 X10)" },
+    { path = "std::process::Command::status", reason = "start processes with svapna_winsys::spawn::spawn, under the inheritance lock (P2.3 X10)" },
+]

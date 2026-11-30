@@ -69,6 +69,10 @@ fn rerun_paths(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Runs git in `dir` and returns its stdout, or `None` if git is missing or fails.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a build script, not a process the daemon starts"
+)]
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
     let out = Command::new("git")
         .arg("-C")
