@@ -2,8 +2,8 @@
 
 use serde_json::json;
 use svapna_protocol::{
-    ChatDeleteResult, ChatWorkspaceParams, CopyReport, CopySkip, CopySkipReason, PROTOCOL_VERSION,
-    ReadOnlyReason, WorkspaceKind, WorkspaceState, method,
+    ChatDeleteResult, ChatWorkspaceParams, CopyReport, CopySkip, CopySkipReason, KeptReason,
+    PROTOCOL_VERSION, ReadOnlyReason, WorkspaceKind, WorkspaceState, method,
 };
 
 /// T-P2.2-42: the new wire names, their camelCase shapes and the protocol version (PR1).
@@ -71,11 +71,20 @@ fn t42_protocol_additions() {
         kept_path: Some("k".into()),
         unbrought_commits: Some(vec!["c2".into()]),
         uncommitted_changes: Some(true),
+        kept_reason: Some(KeptReason::UnbroughtWork),
     };
     assert_eq!(
         serde_json::to_value(&kept).expect("json"),
-        json!({ "cloneDeleted": false, "keptPath": "k", "unbroughtCommits": ["c2"], "uncommittedChanges": true })
+        json!({ "cloneDeleted": false, "keptPath": "k", "unbroughtCommits": ["c2"], "uncommittedChanges": true, "keptReason": "unbroughtWork" })
     );
+    for (reason, wire) in [
+        (KeptReason::UnbroughtWork, "unbroughtWork"),
+        (KeptReason::CheckUnfinished, "checkUnfinished"),
+        (KeptReason::Untrusted, "untrusted"),
+        (KeptReason::UnexpectedPath, "unexpectedPath"),
+    ] {
+        assert_eq!(serde_json::to_value(reason).expect("json"), json!(wire));
+    }
     let generated = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")

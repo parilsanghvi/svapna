@@ -95,7 +95,6 @@ fn t84_discard_restores() {
 
 /// T-P2.2-84 (case): an agent's case-only rename is undone by discard (D1, A8).
 #[test]
-#[ignore = "P2.2 code bug (D1, A8): an agent's case-only rename (g.txt to G.txt) survives discard; read-tree -u leaves the on-disk spelling on a case-insensitive disk"]
 fn t84_case_rename_undone() {
     let lab = Lab::new("t84c");
     let _ = lab.r1();
@@ -168,7 +167,6 @@ fn t86_clears_operations() {
 
 /// T-P2.2-86 (bisect): discard ends a bisect the agent started (D1, Y14 on Q27).
 #[test]
-#[ignore = "P2.2 code bug (D1, Y14/Q27): discard leaves an agent's bisect running (BISECT_LOG and the other BISECT_* files stay)"]
 fn t86_ends_bisect() {
     ops(&["bisect"]);
 }

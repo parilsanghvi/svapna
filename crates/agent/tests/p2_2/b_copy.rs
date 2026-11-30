@@ -243,7 +243,6 @@ fn t24_renames() {
 
 /// T-P2.2-24 (b): a staged case-only rename arrives with the working tree's spelling (C1, Y14 on Q25).
 #[test]
-#[ignore = "P2.2 code bug (C1, Y14/Q25): a staged `git mv foo.txt Foo.txt` reaches the clone spelled foo.txt: copy-in copies the old path too, since it exists on a case-insensitive disk"]
 fn t24_case_only_rename() {
     let lab = Lab::new("t24b");
     let _ = lab.r1();
@@ -270,7 +269,6 @@ fn t24_case_only_rename() {
 
 /// T-P2.2-25: type changes: file to folder, folder to file, link blob to folder (C1).
 #[test]
-#[ignore = "P2.2 code bug (C1, W7): a tracked file replaced by a folder of the same name fails the whole clone (os error 183): copy-in treats the folder as a file to copy and never deletes the clone's file first"]
 fn t25_type_changes() {
     let lab = Lab::new("t25");
     let r = lab.r1();
@@ -531,7 +529,6 @@ fn t28_nested_repos() {
 
 /// T-P2.2-28 (stagedsub): a staged submodule entry is listed in the report (C2, C5).
 #[test]
-#[ignore = "P2.2 code bug (C2, C5): a staged gitlink is skipped silently: status runs with --ignore-submodules=all, so the entry never reaches the report's skipped list"]
 fn t28_staged_gitlink_listed() {
     let lab = Lab::new("t28s");
     let _ = lab.r1();
@@ -566,7 +563,6 @@ fn t28_staged_gitlink_listed() {
 
 /// T-P2.2-28 (wt2, odd): a folder holding a `.git` file or an empty `.git` folder counts as a nested repo (C2, G6).
 #[test]
-#[ignore = "P2.2 code bug (C2): copy-in relies on git's status to spot nested repos, so an untracked folder holding an invalid .git file (wt2/) or an empty .git folder (odd/) is copied; the clone-side walk treats both as nested repos"]
 fn t28_dot_git_file_and_empty_folder() {
     let lab = Lab::new("t28b");
     let _ = lab.r1();

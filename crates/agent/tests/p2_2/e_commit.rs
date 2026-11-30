@@ -172,7 +172,6 @@ pub fn patch_id(lab: &Lab, clone: &std::path::Path, parent: Option<&str>, commit
 
 /// T-P2.2-73 (c), 89-like: an empty repo's first task commit has no parent (K1).
 #[test]
-#[ignore = "P2.2 code bug (K1): an empty clone's first task commit fails: `git add -u :/` errors with \"pathspec ':/' did not match any file(s) known to git\" while svapna's index is empty"]
 fn t73_root_commit() {
     let lab = Lab::new("t73c");
     lab.hg(&lab.repo, &["init", "-q"]);

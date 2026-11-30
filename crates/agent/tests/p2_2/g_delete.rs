@@ -164,7 +164,6 @@ fn t94_uncommitted() {
 
 /// T-P2.2-94 (d): a new nested repo counts as an uncommitted change, so the clone is kept (X2, M5, Y14 on Q14).
 #[test]
-#[ignore = "P2.2 code bug (X2, M5, Y14/Q14): a nested repo the agent created is not counted as a change, so deleting the chat would delete it with the clone"]
 fn t94_nested_repo_keeps_clone() {
     let lab = Lab::new("t94d");
     let _ = lab.r1();
@@ -388,7 +387,6 @@ fn t100_windows_deletes() {
 
 /// T-P2.2-100 (names): files with reserved or trailing-dot names inside a clone are deleted with it (X3).
 #[test]
-#[ignore = "P2.2 code bug (X3): a clone holding files named CON, aux.txt, `a.` or `b ` (made through verbatim paths) can't be deleted: the delete ends Pending and the folder stays for ever"]
 fn t100_reserved_names() {
     let lab = Lab::new("t100r");
     let _ = lab.r1();
@@ -448,7 +446,6 @@ fn t101_sweep_validation() {
 
 /// T-P2.2-101 (Y10): a live chat's clone listed in another spelling is still skipped.
 #[test]
-#[ignore = "P2.2 code bug (X3, Y10): the sweep compares paths as strings, so a live chat's clone listed with forward slashes or a \\\\?\\ prefix passes validation and is deleted"]
 fn t101_live_clone_other_spelling() {
     let lab = Lab::new("t101b");
     let _ = lab.r1();

@@ -97,11 +97,23 @@ fn t04_clone_shape() {
     assert_eq!(read(&clone.join("link")), b"src/a.txt");
     let before = snap(&clone.join(".git"));
     let objects = lab.objects(&clone);
+    let refs = lab.hg(
+        &clone,
+        &["for-each-ref", "--format=%(objectname) %(refname)"],
+    );
     let push = lab.hg_out(&clone, &["push"]);
     assert!(!push.status.success(), "push succeeded");
     // git 2.45.2 exits 0 from a bare `git fetch` with no remote at all; what A2 needs is that it reaches nothing.
     let _ = lab.hg_out(&clone, &["fetch"]);
     assert_eq!(lab.objects(&clone), objects, "fetch brought objects");
+    assert_eq!(
+        lab.hg(
+            &clone,
+            &["for-each-ref", "--format=%(objectname) %(refname)"]
+        ),
+        refs,
+        "push or fetch changed a ref"
+    );
     let fetch_head = clone.join(".git").join("FETCH_HEAD");
     if fetch_head.exists() {
         assert!(read(&fetch_head).is_empty(), "fetch fetched something");
@@ -112,7 +124,6 @@ fn t04_clone_shape() {
 
 /// T-P2.2-04: no tag object reaches the clone (W3, A2).
 #[test]
-#[ignore = "P2.2 code bug (W3, A2): the annotated tag object v1 (on a commit in the base history) reaches the clone though --no-tags left no tag ref; W3 allows no object reachable only from a tag"]
 fn t04_no_tag_objects() {
     let lab = Lab::new("t04t");
     let _ = lab.r1();
@@ -128,7 +139,6 @@ fn t04_no_tag_objects() {
 
 /// T-P2.2-04 (Y14 on Q45): a `core.eol` the checkout never set is left out of the clone's config.
 #[test]
-#[ignore = "P2.2 code bug (W4, Y14/Q45): an unset core.eol is written as `eol = native` (and an unset autocrlf as `false`) instead of being left out"]
 fn t04_unset_eol_left_out() {
     let lab = Lab::new("t04u");
     let _ = lab.r1();
@@ -364,7 +374,6 @@ fn t11_start_folder() {
 
 /// T-P2.2-11 (Y14 on Q24): a nested start folder is written with `/`.
 #[test]
-#[ignore = "P2.2 code bug (T3, B1, Y14/Q24): startFolder is backslash-separated (`src\\deep\\er`); the confirmed reading is `/`"]
 fn t11_nested_start_folder_slashes() {
     let lab = Lab::new("t11n");
     let _ = lab.r1();
@@ -378,7 +387,6 @@ fn t11_nested_start_folder_slashes() {
 
 /// T-P2.2-11 (Y14 on Q24): an ignored picked folder becomes an empty start folder in the clone.
 #[test]
-#[ignore = "P2.2 code bug (T3, Y14/Q24): an ignored picked folder (not copied) is recorded as the start folder but not created in the clone"]
 fn t11_ignored_start_folder_created() {
     let lab = Lab::new("t11i");
     let _ = lab.r1();
@@ -504,7 +512,6 @@ fn t15_branch_name_non_ascii() {
 
 /// T-P2.2-15 (a): a checkout branch named `svapna` clashes with `svapna/<short>` (W3).
 #[test]
-#[ignore = "P2.2 code bug (W3): a checkout on branch `svapna` gives a failed clone: update-ref can't create refs/heads/svapna/<short> while the clone's default branch refs/heads/svapna exists (it is deleted only afterwards)"]
 fn t15_branch_named_svapna() {
     branch_row("svapna");
 }

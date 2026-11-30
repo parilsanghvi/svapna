@@ -280,7 +280,6 @@ pub fn lab_prepare(
 
 /// T-P2.2-49: after the clone exists, a git below 2.45.2 makes commit and discard refuse, without damage (G8, Y14 on Q38).
 #[test]
-#[ignore = "P2.2 code bug (G8, Y14/Q38): commit_task and discard_task never check the git version after the clone exists, so they run with git 2.44"]
 fn t49_version_drops_later() {
     let lab = Lab::new("t49");
     let _ = lab.r1();
@@ -394,7 +393,6 @@ fn t52_own_index() {
 
 /// T-P2.2-52 (corrupt index): the agent's corrupt `.git/index` doesn't fail K1 (G9).
 #[test]
-#[ignore = "P2.2 code bug (G9, K1): with the agent's .git/index overwritten by junk, commit_task fails (diff-tree reports `bad signature`); svapna's own index should make the agent's index irrelevant"]
 fn t52_corrupt_agent_index() {
     let lab = Lab::new("t52c");
     let _ = lab.r1();
@@ -409,7 +407,6 @@ fn t52_corrupt_agent_index() {
 
 /// T-P2.2-53: a same-size edit with its old timestamp is still committed (K1, G9, Y14 on Q36).
 #[test]
-#[ignore = "P2.2 code bug (K1, G9, Y14/Q36): a same-size edit whose last-write time is set back is missed: svapna's kept index trusts stat data, so the commit is not made"]
 fn t53_same_size_old_time() {
     let lab = Lab::new("t53");
     let _ = lab.r1();
@@ -437,6 +434,42 @@ fn t53_same_size_old_time() {
     let c = lab.commit(&chat, Some(&first), "two").expect("commit");
     let commit = c.commit.expect("the same-size edit was missed");
     assert_eq!(lab.tree(&clone, &commit)["g.txt"].1, lab.blob_id(b"i\n"));
+}
+
+/// T-P2.2-53 (1970): a same-size edit of a file dated in the first second of 1970, before and after, is still committed (K1, G9, Y14 on Q36).
+#[test]
+fn t53_epoch_dated_edit() {
+    let lab = Lab::new("t53e");
+    let _ = lab.r1();
+    let (chat, rec, clone) = lab.ready();
+    let s = rec.baseline_commit.clone().expect("baseline");
+    let path = clone.join("g.txt");
+    let epoch = std::time::UNIX_EPOCH + Duration::from_millis(500);
+    let set_time = |t| {
+        let f = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("open");
+        f.set_modified(t).expect("set mtime");
+    };
+    std::fs::write(&path, "h\n").expect("edit");
+    set_time(epoch);
+    let first = lab
+        .commit(&chat, Some(&s), "one")
+        .expect("commit")
+        .commit
+        .expect("c1");
+    assert_eq!(lab.tree(&clone, &first)["g.txt"].1, lab.blob_id(b"h\n"));
+    std::fs::write(&path, "i\n").expect("same size");
+    set_time(epoch);
+    let c = lab.commit(&chat, Some(&first), "two").expect("commit");
+    let commit = c.commit.expect("the epoch-dated edit was missed");
+    assert_eq!(lab.tree(&clone, &commit)["g.txt"].1, lab.blob_id(b"i\n"));
+    let none = lab.commit(&chat, Some(&commit), "three").expect("commit");
+    assert_eq!(
+        none.commit, None,
+        "an unchanged epoch-dated file made a commit"
+    );
 }
 
 /// One G4 row: plant, then commit and discard both refuse and the workspace is damaged; R1 and the victim are unchanged.

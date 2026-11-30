@@ -369,6 +369,7 @@ async fn t93_delete_keeps_unbrought() {
     assert_eq!(r["result"]["keptPath"], clone.display().to_string());
     assert_eq!(r["result"]["unbroughtCommits"], json!([c2]));
     assert_eq!(r["result"]["uncommittedChanges"], false);
+    assert_eq!(r["result"]["keptReason"], "unbroughtWork", "{r}");
     crate::h::same_snap(&before, &crate::h::snap(&clone), "kept clone");
     let pending = d.daemon.store().read_pending_deletes().expect("pending");
     assert!(pending.is_empty(), "{pending:?}");
@@ -378,9 +379,8 @@ async fn t93_delete_keeps_unbrought() {
     );
 }
 
-/// T-P2.2-93 (Y14 on Q13): a clone kept because the check couldn't finish says why.
+/// T-P2.2-96 (a), Y14 on Q13: a clone kept because the check couldn't finish says why (X1, X2).
 #[tokio::test]
-#[ignore = "P2.2 code bug (X1, Y14/Q13): ChatDeleteResult has no keptReason, so a clone kept because the check couldn't finish (checkout moved) carries only keptPath"]
 async fn t96_delete_says_why() {
     let lab = Lab::new("d96");
     let _ = lab.r1();
@@ -390,7 +390,112 @@ async fn t96_delete_says_why() {
     std::fs::rename(&lab.repo, lab.base().join("moved")).expect("move");
     let r = a.call("chat.delete", json!({ "chatId": chat })).await;
     assert_eq!(r["result"]["cloneDeleted"], false, "{r}");
-    assert!(r["result"]["keptReason"].is_string(), "{r}");
+    assert_eq!(r["result"]["keptReason"], "checkUnfinished", "{r}");
+    assert!(r["result"]["keptPath"].is_string(), "{r}");
+}
+
+/// T-P2.2-94 (a), daemon: an open task's uncommitted edit keeps the clone, as unbrought work (X2, M5, Y14 on Q13).
+#[tokio::test]
+async fn t94_delete_keeps_uncommitted() {
+    let lab = Lab::new("d94");
+    let _ = lab.r1();
+    let d = D::start("p22t94");
+    let mut a = d.client().await;
+    let chat = d.create(&mut a, &lab.repo).await;
+    let rec = wait_prepared(&d, &chat).await;
+    let clone = PathBuf::from(rec.path.clone().expect("path"));
+    let id = ChatId::parse(&chat).expect("id");
+    let open = json!({ "type": "task", "taskId": "t1", "startCommit": rec.baseline_commit });
+    d.daemon
+        .store()
+        .append_task(&id, open.as_object().expect("object"))
+        .expect("append");
+    put(&clone, "g.txt", "open task edit\n");
+    let r = a.call("chat.delete", json!({ "chatId": chat })).await;
+    assert_eq!(r["result"]["cloneDeleted"], false, "{r}");
+    assert_eq!(r["result"]["uncommittedChanges"], true, "{r}");
+    assert_eq!(r["result"]["unbroughtCommits"], json!([]), "{r}");
+    assert_eq!(r["result"]["keptReason"], "unbroughtWork", "{r}");
+    assert!(clone.join("g.txt").is_file());
+}
+
+/// T-P2.2-98 (damaged), daemon: a damaged chat's clone is kept as untrusted (X1, X2, S1, Y14 on Q44, Q13).
+#[tokio::test]
+async fn t98_delete_damaged() {
+    let lab = Lab::new("d98");
+    let _ = lab.r1();
+    let d = D::start("p22t98d");
+    let mut a = d.client().await;
+    let chat = d.create(&mut a, &lab.repo).await;
+    let rec = wait_prepared(&d, &chat).await;
+    let clone = PathBuf::from(rec.path.clone().expect("path"));
+    std::fs::remove_dir_all(clone.join(".git")).expect("rm .git");
+    let env = d.daemon.workspace_env();
+    let store = d.daemon.store();
+    let id = ChatId::parse(&chat).expect("id");
+    let r = svapna_agent::workspace::commit_task(
+        &env,
+        &store,
+        &id,
+        rec.baseline_commit.as_deref(),
+        "t",
+        "x",
+        None,
+    );
+    assert!(r.is_err(), "{r:?}");
+    assert_eq!(
+        store
+            .read_workspace(&id)
+            .expect("read")
+            .expect("record")
+            .state,
+        WorkspaceState::Damaged
+    );
+    drop(store);
+    let r = a.call("chat.delete", json!({ "chatId": chat })).await;
+    assert_eq!(r["result"]["cloneDeleted"], false, "{r}");
+    assert_eq!(r["result"]["keptPath"], clone.display().to_string(), "{r}");
+    assert_eq!(r["result"]["keptReason"], "untrusted", "{r}");
+    assert!(
+        clone.join("g.txt").is_file(),
+        "the damaged clone was deleted"
+    );
+}
+
+/// T-P2.2-102, daemon: a recorded clone path that is not a real folder directly under `svwt` (the victim folder, or the checkout itself) is kept, says so, and nothing there is touched (X1, X3, M1, Y10, Y14 on Q13).
+#[tokio::test]
+#[ignore = "P2.2 code bug (X1, Y10, M1): with workspace.json's path pointing at the checkout, chat.delete runs the unbrought-work check there first, and G5 rewrites the checkout's .git/config with the clone's; with it pointing at a plain folder the answer says checkUnfinished, not unexpectedPath"]
+async fn t102_delete_unexpected_path() {
+    for target in ["checkout", "victim"] {
+        let lab = Lab::new("d102");
+        let _ = lab.r1();
+        let d = D::start("p22t102");
+        let mut a = d.client().await;
+        let chat = d.create(&mut a, &lab.repo).await;
+        let _ = wait_prepared(&d, &chat).await;
+        let id = ChatId::parse(&chat).expect("id");
+        let store = d.daemon.store();
+        let mut record = store.read_workspace(&id).expect("read").expect("record");
+        let to = if target == "victim" {
+            &lab.victim
+        } else {
+            &lab.repo
+        };
+        record.path = Some(to.display().to_string());
+        store.write_workspace(&id, &record).expect("tamper");
+        drop(store);
+        let victim = crate::h::snap(&lab.victim);
+        let repo = crate::h::snap(&lab.repo);
+        let r = a.call("chat.delete", json!({ "chatId": chat })).await;
+        assert_eq!(r["result"]["cloneDeleted"], false, "{target}: {r}");
+        crate::h::same_snap(&victim, &crate::h::snap(&lab.victim), target);
+        crate::h::same_snap(&repo, &crate::h::snap(&lab.repo), target);
+        assert_eq!(
+            d.daemon.store().read_pending_deletes().expect("pending"),
+            Vec::<String>::new()
+        );
+        assert_eq!(r["result"]["keptReason"], "unexpectedPath", "{target}: {r}");
+    }
 }
 
 /// T-P2.2-97: a running chat is refused; unknown and invalid ids are errors (X1, A9, P1.4 H33).
