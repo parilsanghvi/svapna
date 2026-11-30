@@ -1,0 +1,569 @@
+//! Finding the shell (B1 to B3; A6): T-P2.3-01 to 11.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use svapna_agent::shell::{Shell, ShellLocatorInputs, git_bash_install, parse_fstab, read_mounts};
+use svapna_policy::ShellKind;
+
+use crate::h::{self, Lab};
+
+fn fake_install(root: &Path, name: &str, with_bash: bool) -> PathBuf {
+    let install = root.join(name);
+    let usr_bin = install.join("usr").join("bin");
+    std::fs::create_dir_all(&usr_bin).expect("fake install");
+    std::fs::create_dir_all(install.join("mingw64").join("bin")).expect("mingw64");
+    if with_bash {
+        std::fs::write(usr_bin.join("env.exe"), "MZ").expect("fake env");
+        std::fs::write(usr_bin.join("bash.exe"), "MZ").expect("fake bash");
+    }
+    install
+}
+
+fn usr_bin(install: &Path, exe: &str) -> PathBuf {
+    install.join("usr").join("bin").join(exe)
+}
+
+fn inputs(hklm: Option<&Path>, hkcu: Option<&Path>, exec: Option<&str>) -> ShellLocatorInputs {
+    ShellLocatorInputs {
+        machine_install_path: hklm.map(|p| p.as_os_str().to_owned()),
+        user_install_path: hkcu.map(|p| p.as_os_str().to_owned()),
+        git_exec_path: exec.map(OsString::from),
+        system_root: svapna_winsys::folders::system_windows_dir().ok(),
+        environment: Vec::new(),
+        temp_dir: Some(std::env::temp_dir()),
+    }
+}
+
+fn exec_of(install: &Path, arch: &str) -> String {
+    format!(
+        "{}/{arch}/libexec/git-core\n",
+        install.to_string_lossy().replace('\\', "/")
+    )
+}
+
+/// T-P2.3-01: the registry keys first (machine, then user), then `git --exec-path`; bad values are skipped (B1).
+#[test]
+fn t01_locator_order() {
+    let lab = Lab::new("t01");
+    let a = fake_install(&lab.root, "gA", true);
+    let b = fake_install(&lab.root, "gB", true);
+    let c = fake_install(&lab.root, "gC", true);
+    let a_empty = fake_install(&lab.root, "gA0", false);
+    let ec = exec_of(&c, "mingw64");
+    let file = lab.root.join("afile");
+    std::fs::write(&file, "x").expect("file");
+    let rows: Vec<(ShellLocatorInputs, Option<&Path>)> = vec![
+        (inputs(Some(&a), Some(&b), Some(&ec)), Some(&a)),
+        (inputs(Some(&a_empty), Some(&b), Some(&ec)), Some(&b)),
+        (inputs(None, Some(&b), Some(&ec)), Some(&b)),
+        (inputs(None, None, Some(&ec)), Some(&c)),
+        (inputs(None, None, None), None),
+        (inputs(Some(&a_empty), None, Some(&ec)), Some(&c)),
+        (inputs(Some(Path::new("Git")), None, Some(&ec)), Some(&c)),
+        (inputs(Some(Path::new("")), None, Some(&ec)), Some(&c)),
+        (inputs(Some(&file), None, Some(&ec)), Some(&c)),
+    ];
+    for (i, (inp, want)) in rows.iter().enumerate() {
+        let got = git_bash_install(inp);
+        assert_eq!(got.as_deref(), *want, "row {i}");
+        let shell = Shell::locate(inp);
+        match want {
+            Some(w) => {
+                assert_eq!(shell.kind, ShellKind::Bash, "row {i}");
+                assert_eq!(shell.path, usr_bin(w, "env.exe"), "row {i}");
+                let gb = shell.git_bash.as_ref().expect("git_bash");
+                assert_eq!(gb.install, *w, "row {i}");
+                assert_eq!(gb.msystem, "MINGW64", "row {i}");
+            }
+            None => assert_eq!(shell.kind, ShellKind::Powershell, "row {i}"),
+        }
+    }
+    let trailing = OsString::from(format!("{}\\", a.display()));
+    let mut inp = inputs(None, None, None);
+    inp.machine_install_path = Some(trailing);
+    let shell = Shell::locate(&inp);
+    assert_eq!(shell.kind, ShellKind::Bash);
+    assert!(!shell.path.to_string_lossy().contains(r"\\usr"));
+    assert!(shell.path.ends_with(r"usr\bin\env.exe"));
+    let mut inp = inputs(None, None, None);
+    inp.machine_install_path = Some(OsString::from(a.to_string_lossy().replace('\\', "/")));
+    assert_eq!(Shell::locate(&inp).kind, ShellKind::Bash, "forward slashes");
+    for (name, file) in [("onlyEnv", "env.exe"), ("onlyBash", "bash.exe")] {
+        let g = fake_install(&lab.root, name, false);
+        std::fs::write(usr_bin(&g, file), "MZ").expect("one exe");
+        assert!(
+            git_bash_install(&inputs(Some(&g), None, None)).is_none(),
+            "{name}"
+        );
+    }
+    let old = lab.root.join("oldLayout");
+    std::fs::create_dir_all(old.join("bin")).expect("bin");
+    std::fs::write(old.join("bin").join("bash.exe"), "MZ").expect("launcher only");
+    assert!(
+        git_bash_install(&inputs(Some(&old), None, None)).is_none(),
+        "the launcher alone is not enough"
+    );
+    let arm = fake_install(&lab.root, "gArm", true);
+    std::fs::remove_dir_all(arm.join("mingw64")).expect("no mingw64");
+    std::fs::create_dir_all(arm.join("clangarm64").join("bin")).expect("clangarm64");
+    let shell = Shell::locate(&inputs(Some(&arm), None, None));
+    assert_eq!(shell.git_bash.expect("git_bash").msystem, "CLANGARM64");
+}
+
+/// T-P2.3-02: reading `git --exec-path` (B1). The coder's reading: only `mingw64` and `clangarm64` layouts count.
+#[test]
+fn t02_exec_path_forms() {
+    let lab = Lab::new("t02");
+    let g = fake_install(&lab.root, "Git", true);
+    let odd = fake_install(&lab.root, "Gït & co! %x%", true);
+    let msys = lab.root.join("msys64");
+    std::fs::create_dir_all(msys.join("usr").join("bin")).expect("msys");
+    std::fs::write(msys.join("usr").join("bin").join("bash.exe"), "MZ").expect("msys bash");
+    let mingit = fake_install(&lab.root, "MinGit", false);
+    let gs = g.to_string_lossy().replace('\\', "/");
+    let rows: Vec<(String, Option<&Path>)> = vec![
+        (format!("{gs}/mingw64/libexec/git-core\n"), Some(&g)),
+        (format!("{gs}/mingw64/libexec/git-core\r\n"), Some(&g)),
+        (format!("{gs}/mingw64/libexec/git-core"), Some(&g)),
+        (format!("{gs}/clangarm64/libexec/git-core"), Some(&g)),
+        (format!("{gs}/MINGW64/LIBEXEC/GIT-CORE"), Some(&g)),
+        (format!("{gs}/mingw32/libexec/git-core"), None),
+        (exec_of(&odd, "mingw64"), Some(&odd)),
+        (
+            format!(
+                "{}/usr/lib/git-core",
+                msys.to_string_lossy().replace('\\', "/")
+            ),
+            None,
+        ),
+        (exec_of(&mingit, "mingw64"), None),
+        ("C:/git-core".to_owned(), None),
+        ("git-core".to_owned(), None),
+        (String::new(), None),
+        ("mingw64/libexec/git-core".to_owned(), None),
+        ("x".repeat(100_000), None),
+    ];
+    for (i, (exec, want)) in rows.iter().enumerate() {
+        let got = git_bash_install(&inputs(None, None, Some(exec)));
+        assert_eq!(got.as_deref(), *want, "row {i}: {}", exec.escape_debug());
+    }
+}
+
+/// T-P2.3-02 row 5: a Scoop-style install reached through a junction is found.
+#[test]
+fn t02_exec_path_through_junction() {
+    let lab = Lab::new("t02j");
+    let real = fake_install(&lab.root, "2.45.2", true);
+    let link = lab.root.join("current");
+    let ok = h::output(
+        Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(&link)
+            .arg(&real),
+    )
+    .is_ok_and(|o| o.status.success());
+    assert!(ok, "junction");
+    let got = git_bash_install(&inputs(None, None, Some(&exec_of(&link, "mingw64"))));
+    assert_eq!(got.as_deref(), Some(link.as_path()));
+    std::fs::remove_dir(&link).expect("remove junction");
+}
+
+/// T-P2.3-03: only regular files count as `usr\bin\env.exe` and `usr\bin\bash.exe` (B1). The coder's reading: a symbolic link is not a regular file.
+#[test]
+fn t03_regular_file_only() {
+    let lab = Lab::new("t03");
+    std::fs::write(lab.root.join("orig.exe"), "MZ").expect("orig");
+    std::fs::create_dir_all(lab.root.join("target")).expect("target");
+    let make = |name: &str, which: &str, how: &str| -> Option<PathBuf> {
+        let g = fake_install(&lab.root, name, true);
+        let p = usr_bin(&g, which);
+        std::fs::remove_file(&p).expect("remove");
+        let ok = match how {
+            "folder" => std::fs::create_dir_all(&p).is_ok(),
+            "junction" => h::output(
+                Command::new("cmd")
+                    .args(["/c", "mklink", "/J"])
+                    .arg(&p)
+                    .arg(lab.root.join("target")),
+            )
+            .is_ok_and(|o| o.status.success()),
+            "zero" => std::fs::write(&p, b"").is_ok(),
+            "hard" => std::fs::hard_link(lab.root.join("orig.exe"), &p).is_ok(),
+            _ => std::os::windows::fs::symlink_file(lab.root.join("orig.exe"), &p).is_ok(),
+        };
+        ok.then_some(g)
+    };
+    for which in ["bash.exe", "env.exe"] {
+        for (how, want) in [
+            ("folder", false),
+            ("junction", false),
+            ("zero", true),
+            ("hard", true),
+            ("symlink", false),
+        ] {
+            let Some(g) = make(&format!("g-{which}-{how}"), which, how) else {
+                assert_eq!(how, "symlink", "{how}");
+                println!("SKIPPED (symbolic-link row): needs Developer Mode or admin");
+                continue;
+            };
+            let got = git_bash_install(&inputs(Some(&g), None, None));
+            assert_eq!(got.is_some(), want, "{which} as {how}");
+            if how == "junction" {
+                std::fs::remove_dir(usr_bin(&g, which)).expect("remove junction");
+            }
+        }
+    }
+}
+
+/// T-P2.3-04: with a fake `bash.exe` first on PATH, the shell found and launched is still Git for Windows' launcher (B1, N4, A6).
+#[test]
+fn t04_never_bash_on_path() {
+    if h::is_child() {
+        let fakebin = PathBuf::from(std::env::var_os("P23_FAKEBIN").expect("fakebin"));
+        let shell = Shell::detect();
+        if shell.kind == ShellKind::Bash {
+            assert!(
+                !shell.path.starts_with(&fakebin),
+                "{}",
+                shell.path.display()
+            );
+            assert!(shell.path.ends_with(r"usr\bin\env.exe"));
+            assert!(
+                !shell
+                    .path
+                    .to_string_lossy()
+                    .to_ascii_lowercase()
+                    .contains("system32")
+            );
+        }
+        let lab = Lab::new("t04c");
+        let r = h::run_in(
+            &shell,
+            &lab,
+            if shell.kind == ShellKind::Bash {
+                "echo hi"
+            } else {
+                "Write-Output hi"
+            },
+        );
+        assert!(r.ok, "{}", r.model_text);
+        assert!(h::spy_reports(&fakebin).is_empty(), "the fake on PATH ran");
+        let mut none = ShellLocatorInputs::from_system();
+        none.machine_install_path = None;
+        none.user_install_path = None;
+        none.git_exec_path = None;
+        let ps = Shell::locate(&none);
+        assert_eq!(ps.kind, ShellKind::Powershell);
+        assert!(!ps.path.starts_with(&fakebin));
+        return;
+    }
+    let lab = Lab::new("t04");
+    let fakebin = lab.root.join("fakebin");
+    h::spy(&fakebin, "bash.exe", ShellKind::Bash);
+    std::fs::copy(fakebin.join("bash.exe"), fakebin.join("sh.exe")).expect("sh");
+    std::fs::copy(fakebin.join("bash.exe"), fakebin.join("wsl.exe")).expect("wsl");
+    std::fs::copy(fakebin.join("bash.exe"), fakebin.join("powershell.exe")).expect("ps");
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut new_path = fakebin.clone().into_os_string();
+    new_path.push(";");
+    new_path.push(path);
+    h::in_child(
+        "a_find::t04_never_bash_on_path",
+        &[
+            (OsString::from("PATH"), new_path),
+            (OsString::from("P23_FAKEBIN"), fakebin.into_os_string()),
+        ],
+        &[],
+    );
+}
+
+/// T-P2.3-05: with no Git Bash, Windows PowerShell from the system folder, reported as `powershell` (B2, A6, R1).
+#[test]
+fn t05_powershell_fallback() {
+    let ps = h::powershell();
+    assert_eq!(ps.kind, ShellKind::Powershell);
+    let sys = svapna_winsys::folders::system_windows_dir().expect("system folder");
+    assert_eq!(
+        ps.path,
+        sys.join("System32")
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe")
+    );
+    assert!(ps.mounts.is_none());
+    let lab = Lab::new("t05");
+    let r = h::run_in(&ps, &lab, "Write-Output ok");
+    assert!(r.ok, "{}", r.model_text);
+    assert!(
+        r.model_text.starts_with("ok\n[exit code 0, "),
+        "{}",
+        r.model_text
+    );
+    assert_eq!(r.log_fields()["shell"], "powershell");
+    if let Some(b) = h::bash() {
+        let r = h::run_in(b, &lab, "echo ok");
+        assert_eq!(r.log_fields()["shell"], "bash");
+    }
+}
+
+/// T-P2.3-06: the PowerShell path comes from the system folder input, never from `SystemRoot` or `windir` in the environment (B2).
+#[test]
+fn t06_powershell_path_not_from_environment() {
+    let lab = Lab::new("t06");
+    let fake = lab.root.join("fakeroot");
+    let inp = ShellLocatorInputs {
+        system_root: svapna_winsys::folders::system_windows_dir().ok(),
+        environment: h::vars(&[
+            ("SystemRoot", &fake.to_string_lossy()),
+            ("windir", &fake.to_string_lossy()),
+        ]),
+        ..ShellLocatorInputs::default()
+    };
+    let ps = Shell::locate(&inp);
+    assert!(!ps.path.starts_with(&fake));
+    assert!(ps.path.is_file(), "{}", ps.path.display());
+}
+
+/// T-P2.3-07: no shell at all is a plain error, never a panic (B2, R2).
+#[test]
+fn t07_no_shell() {
+    let shell = Shell::locate(&ShellLocatorInputs::default());
+    let lab = Lab::new("t07");
+    let r = h::run_in(&shell, &lab, "Write-Output ok");
+    assert!(!r.ok);
+    assert!(r.exit_code.is_none());
+    assert!(r.display.starts_with("could not run: "), "{}", r.display);
+    assert!(!r.model_text.contains("Os {"), "{}", r.model_text);
+}
+
+/// T-P2.3-08: a shell that disappears after it was found is a plain error, and nothing runs in another shell instead (B3, R2).
+#[test]
+fn t08_shell_disappears() {
+    let lab = Lab::new("t08");
+    let dir = lab.root.join("gone");
+    let shell = h::spy(&dir, "bash.exe", ShellKind::Bash);
+    std::fs::remove_file(&shell.path).expect("delete shell");
+    let r = h::run_in(&shell, &lab, "out=6869");
+    assert!(!r.ok);
+    assert!(r.display.starts_with("could not run: "), "{}", r.display);
+    assert!(r.model_text.contains("no longer there"), "{}", r.model_text);
+    assert!(h::spy_reports(&dir).is_empty());
+}
+
+fn norm(p: &str) -> String {
+    p.trim()
+        .trim_end_matches(['\\', '/'])
+        .replace('/', "\\")
+        .to_ascii_lowercase()
+}
+
+/// T-P2.3-09: the reported mount table agrees with Git Bash's own `cygpath` (B3, P2.1 I3).
+#[test]
+fn t09_mounts_match_cygpath() {
+    let Some(bash) = h::bash() else { return };
+    let mounts = bash.mounts.as_ref().expect("bash has mounts");
+    let lab = Lab::new("t09");
+    let r = h::run_in(
+        bash,
+        &lab,
+        "cygpath -w /; cygpath -w /bin; cygpath -w /usr/bin; cygpath -w /tmp; cygpath -w /c/Windows; cygpath -w /etc",
+    );
+    assert!(r.ok, "{}", r.model_text);
+    let lines: Vec<&str> = r.log_text.lines().collect();
+    assert_eq!(lines.len(), 6, "{}", r.log_text);
+    assert_eq!(norm(lines[0]), norm(&mounts.root.to_string_lossy()));
+    assert_eq!(norm(lines[1]), norm(&mounts.bin.to_string_lossy()));
+    assert_eq!(norm(lines[2]), norm(&mounts.bin.to_string_lossy()));
+    assert_eq!(
+        norm(&h::long(Path::new(lines[3].trim())).to_string_lossy()),
+        norm(&h::long(&mounts.temp).to_string_lossy())
+    );
+    assert_eq!(norm(lines[4]), r"c:\windows");
+    assert_eq!(
+        mounts.cygdrive, "/",
+        "Git for Windows' fstab maps drives at /"
+    );
+    let policy = bash.policy_mounts().expect("policy mounts");
+    assert_eq!(norm(&policy.git_root), norm(lines[0]));
+}
+
+/// T-P2.3-10: `etc\fstab` variants (B3, pending Q6).
+#[test]
+fn t10_fstab_variants() {
+    let lab = Lab::new("t10");
+    let install = lab.root.join("git");
+    let temp = lab.root.join("tmp dir");
+    let shipped = "# comment\n# DO NOT REMOVE NEXT LINE. It remove cygdrive prefix from path\nnone / cygdrive binary,posix=0,noacl,user 0 0\nnone /tmp usertemp binary,posix=0,noacl 0 0\n";
+    let m = parse_fstab(&install, Some(&temp), shipped);
+    assert_eq!(m.cygdrive, "/");
+    assert_eq!(m.temp, temp);
+    assert_eq!(m.root, install);
+    assert_eq!(m.bin, install.join("usr").join("bin"));
+    assert!(m.extra.is_empty());
+    let m = parse_fstab(&install, Some(&temp), "none /mnt cygdrive binary 0 0\n");
+    assert_eq!(m.cygdrive, "/mnt");
+    let m = parse_fstab(
+        &install,
+        Some(&temp),
+        "C:/work /work ntfs binary 0 0\nC:/my\\040dir /my\\040dir ntfs binary 0 0\n",
+    );
+    assert_eq!(m.extra.len(), 2);
+    assert_eq!(m.extra[0].posix, "/work");
+    assert_eq!(m.extra[0].windows, PathBuf::from(r"C:\work"));
+    assert_eq!(m.extra[1].posix, "/my dir");
+    assert_eq!(m.extra[1].windows, PathBuf::from(r"C:\my dir"));
+    let m = parse_fstab(
+        &install,
+        Some(&temp),
+        "\r\n  # c\r\n\tnone\t/\tcygdrive\tbinary 0 0\r\n",
+    );
+    assert_eq!(m.cygdrive, "/");
+    let m = parse_fstab(&install, Some(&temp), "garbage\nnone /x\n");
+    assert_eq!(m.cygdrive, "/cygdrive");
+    assert!(m.extra.is_empty());
+    let m = parse_fstab(&install, Some(&temp), "C:/t /tmp ntfs binary 0 0\n");
+    assert_eq!(m.temp, PathBuf::from(r"C:\t"));
+    let big = "none /a b c\n".repeat(90_000);
+    let m = parse_fstab(&install, Some(&temp), &big);
+    assert!(m.extra.is_empty());
+    let none = read_mounts(&lab.root.join("nofstab"), Some(&temp));
+    assert_eq!(none.cygdrive, "/cygdrive");
+    assert_eq!(none.temp, lab.root.join("nofstab").join("tmp"));
+    let locked_install = lab.root.join("locked");
+    std::fs::create_dir_all(locked_install.join("etc")).expect("etc");
+    std::fs::write(locked_install.join("etc").join("fstab"), shipped).expect("fstab");
+    let hold = {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(locked_install.join("etc").join("fstab"))
+            .expect("lock fstab")
+    };
+    let locked = read_mounts(&locked_install, Some(&temp));
+    assert_eq!(locked.cygdrive, "/cygdrive");
+    drop(hold);
+}
+
+/// T-P2.3-11 (rules): `HOME` as the launcher leaves it, else `HOMEDRIVE`+`HOMEPATH` when that folder exists, else `USERPROFILE` (B3, P2.1 I4; the coder's reading of the launcher).
+#[test]
+fn t11_home_rules() {
+    let lab = Lab::new("t11");
+    let hd = lab.root.join("hd");
+    std::fs::create_dir_all(&hd).expect("homedrive folder");
+    let hd_s = hd.to_string_lossy().into_owned();
+    let (drive, path) = hd_s.split_at(2);
+    let up = lab.root.join("up").to_string_lossy().into_owned();
+    let bash_in = |env: &[(&str, &str)]| {
+        let mut inp = inputs(None, None, None);
+        let g = fake_install(&lab.root, "g", true);
+        inp.machine_install_path = Some(g.into_os_string());
+        inp.environment = h::vars(env);
+        Shell::locate(&inp).env
+    };
+    let e = bash_in(&[("USERPROFILE", &up)]);
+    assert_eq!(e.home.as_deref(), Some(up.as_str()));
+    assert_eq!(e.user_profile.as_deref(), Some(up.as_str()));
+    let e = bash_in(&[
+        ("USERPROFILE", &up),
+        ("HOMEDRIVE", drive),
+        ("HOMEPATH", path),
+    ]);
+    assert_eq!(e.home.as_deref(), Some(hd_s.as_str()));
+    let e = bash_in(&[
+        ("USERPROFILE", &up),
+        ("HOMEDRIVE", drive),
+        ("HOMEPATH", r"\nope-missing"),
+    ]);
+    assert_eq!(e.home.as_deref(), Some(up.as_str()));
+    let e = bash_in(&[("HOME", r"C:\h"), ("USERPROFILE", &up)]);
+    assert_eq!(e.home.as_deref(), Some(r"C:\h"));
+    let e = bash_in(&[("home", "/c/h"), ("USERPROFILE", &up)]);
+    assert_eq!(e.home.as_deref(), Some("/c/h"));
+    let e = bash_in(&[("HOME", ""), ("USERPROFILE", &up)]);
+    assert_eq!(e.home.as_deref(), Some(up.as_str()));
+    let e = bash_in(&[]);
+    assert_eq!(e.home, None);
+    assert_eq!(e.user_profile, None);
+    let mut ps = inputs(None, None, None);
+    ps.environment = h::vars(&[("USERPROFILE", &up)]);
+    let e = Shell::locate(&ps).env;
+    assert_eq!(e.home, None);
+    assert_eq!(e.user_profile.as_deref(), Some(up.as_str()));
+}
+
+/// T-P2.3-11 (oracle): the reported `HOME` names the folder Git Bash's `$HOME` is, for the environment this process has.
+#[test]
+fn t11_home_matches_git_bash() {
+    if h::is_child() {
+        let Some(_) = h::bash() else { return };
+        let shell = Shell::detect();
+        let lab = Lab::new("t11c");
+        let r = h::run_in(
+            &shell,
+            &lab,
+            "cygpath -w \"$HOME\"; printf '%s\\n' \"$USERPROFILE\"",
+        );
+        assert!(r.ok, "{}", r.model_text);
+        let lines: Vec<&str> = r.log_text.lines().collect();
+        let home = shell.env.home.expect("home known");
+        assert_eq!(norm(lines[0]), norm(&home), "HOME");
+        assert_eq!(Some(lines[1].to_owned()), shell.env.user_profile);
+        return;
+    }
+    if h::bash().is_none() {
+        return;
+    }
+    let lab = Lab::new("t11o");
+    let hd = lab.root.join("homedrive home");
+    std::fs::create_dir_all(&hd).expect("folder");
+    let hd_s = hd.to_string_lossy().into_owned();
+    let (drive, path) = hd_s.split_at(2);
+    h::in_child(
+        "a_find::t11_home_matches_git_bash",
+        &h::vars(&[("HOMEDRIVE", drive), ("HOMEPATH", path)]),
+        &["HOME"],
+    );
+    let h2 = lab.root.join("h é");
+    std::fs::create_dir_all(&h2).expect("folder");
+    h::in_child(
+        "a_find::t11_home_matches_git_bash",
+        &h::vars(&[("HOME", &h2.to_string_lossy())]),
+        &[],
+    );
+    h::in_child(
+        "a_find::t11_home_matches_git_bash",
+        &[],
+        &["HOME", "HOMEDRIVE", "HOMEPATH"],
+    );
+}
+
+/// T-P2.3-11 (g): with `HOME` set but empty, the reported `HOME` is the folder bash's `$HOME` names (B3, E1, P2.1 I4).
+#[test]
+fn t11_empty_home() {
+    if h::is_child() {
+        let Some(_) = h::bash() else { return };
+        let shell = Shell::detect();
+        let lab = Lab::new("t11e");
+        let r = h::run_in(
+            &shell,
+            &lab,
+            "printf '[%s]\n' \"${HOME-unset}\"; cygpath -w \"$HOME\"",
+        );
+        let lines: Vec<&str> = r.log_text.lines().collect();
+        let home = shell.env.home.clone().expect("home known");
+        assert_eq!(
+            norm(lines[1]),
+            norm(&home),
+            "bash sees HOME as {}",
+            lines[0]
+        );
+        return;
+    }
+    if h::bash().is_none() {
+        return;
+    }
+    h::in_child("a_find::t11_empty_home", &h::vars(&[("HOME", "")]), &[]);
+}

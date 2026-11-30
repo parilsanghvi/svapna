@@ -6,17 +6,20 @@ use std::os::windows::process::CommandExt as _;
 use std::process::{Child, Command};
 use std::ptr;
 
-use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_PROCESS_ID_LIST,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOBOBJECTINFOCLASS, JobObjectBasicAccountingInformation,
+    JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
     SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION,
+    ResumeThread, THREAD_SUSPEND_RESUME,
 };
 
 /// An anonymous Job Object that kills every process in it when terminated or when its last handle closes.
@@ -65,6 +68,116 @@ impl KillOnCloseJob {
         }
         Ok(())
     }
+
+    /// How many processes are in the job now, nested jobs included.
+    /// # Errors
+    /// Fails if the job cannot be queried.
+    pub fn active_processes(&self) -> io::Result<u32> {
+        // SAFETY: plain data; all-zero is valid.
+        let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
+        query(
+            self,
+            JobObjectBasicAccountingInformation,
+            (&raw mut info).cast(),
+            size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>(),
+        )?;
+        Ok(info.ActiveProcesses)
+    }
+
+    /// The ids of the processes in the job now, nested jobs included.
+    /// # Errors
+    /// Fails if the job cannot be queried.
+    pub fn process_ids(&self) -> io::Result<Vec<u32>> {
+        let header = size_of::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() - size_of::<usize>();
+        let mut slots = 64usize;
+        loop {
+            let mut buf: Vec<usize> = vec![0; header.div_ceil(size_of::<usize>()) + slots];
+            let bytes = buf.len() * size_of::<usize>();
+            match query(
+                self,
+                JobObjectBasicProcessIdList,
+                buf.as_mut_ptr().cast(),
+                bytes,
+            ) {
+                Ok(()) => {
+                    let list: *const JOBOBJECT_BASIC_PROCESS_ID_LIST = buf.as_ptr().cast();
+                    // SAFETY: the buffer is aligned for the struct and the call filled its header.
+                    let count = unsafe { (*list).NumberOfProcessIdsInList } as usize;
+                    // SAFETY: the call wrote `count` ids, which fit in the buffer, from the list field on.
+                    let ids = unsafe {
+                        std::slice::from_raw_parts(
+                            (&raw const (*list).ProcessIdList).cast::<usize>(),
+                            count.min(slots),
+                        )
+                    };
+                    return Ok(ids
+                        .iter()
+                        .map(|&id| u32::try_from(id).unwrap_or(u32::MAX))
+                        .collect());
+                }
+                Err(e)
+                    if e.raw_os_error() == i32::try_from(ERROR_MORE_DATA).ok()
+                        && slots < 1 << 20 =>
+                {
+                    slots *= 4;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    /// Whether process `pid` is in this job or a job nested in it.
+    /// # Errors
+    /// Fails if the process cannot be opened, for example because it has gone.
+    pub fn contains_process(&self, pid: u32) -> io::Result<bool> {
+        // SAFETY: plain call; a null return is checked.
+        let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if raw.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `raw` is a valid process handle we own.
+        let process = unsafe { OwnedHandle::from_raw_handle(raw) };
+        let mut result = 0;
+        // SAFETY: both handles are valid for the call and `result` is a valid out pointer.
+        if unsafe {
+            IsProcessInJob(
+                process.as_raw_handle(),
+                self.0.as_raw_handle(),
+                &raw mut result,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(result != 0)
+    }
+
+    /// Adds a process to the job.
+    pub(crate) fn assign(&self, process: &OwnedHandle) -> io::Result<()> {
+        // SAFETY: both handles are valid for the call.
+        if unsafe { AssignProcessToJobObject(self.0.as_raw_handle(), process.as_raw_handle()) } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+/// `QueryInformationJobObject` into `len` bytes at `out`.
+fn query(
+    job: &KillOnCloseJob,
+    class: JOBOBJECTINFOCLASS,
+    out: *mut std::ffi::c_void,
+    len: usize,
+) -> io::Result<()> {
+    let len = u32::try_from(len).unwrap_or(u32::MAX);
+    // SAFETY: the handle is a valid job handle and `out` points to `len` writable bytes of the struct the class names.
+    if unsafe { QueryInformationJobObject(job.0.as_raw_handle(), class, out, len, ptr::null_mut()) }
+        == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// Spawns `command` windowless, suspended, assigned to a new [`KillOnCloseJob`] and then resumed, so every process it starts is in the job.
@@ -73,7 +186,7 @@ impl KillOnCloseJob {
 pub fn spawn_in_job(command: &mut Command) -> io::Result<(Child, KillOnCloseJob)> {
     let job = KillOnCloseJob::new()?;
     command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
-    let mut child = command.spawn()?;
+    let mut child = crate::spawn::spawn(command)?;
     // SAFETY: the child's process handle is valid while `child` lives, and the job handle is valid.
     let assigned =
         unsafe { AssignProcessToJobObject(job.0.as_raw_handle(), child.as_raw_handle()) } != 0;

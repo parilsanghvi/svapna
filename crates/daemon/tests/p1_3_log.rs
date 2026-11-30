@@ -1,4 +1,5 @@
 //! T-P1.3-60 and 115 (A9, K3, N2, G6): with the real log installed (its own binary), a stored key reaches no file, log, event, error or env var.
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 
 #[expect(
     dead_code,

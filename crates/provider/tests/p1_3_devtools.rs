@@ -1,5 +1,6 @@
 //! T-P1.3-90 and 91: `svapna-set-key` refuses args, stdin and env; started detached so it stores nothing (D2).
 #![cfg(feature = "devtools")]
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 
 use std::io::Write as _;
 use std::os::windows::process::CommandExt as _;

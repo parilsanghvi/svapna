@@ -1,4 +1,5 @@
 //! P1.2 store tests (docs/specs/p1.2-storage-tests.md); every store is rooted at its own temp folder, never the real `~/.svapna`.
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 
 mod support;
 
