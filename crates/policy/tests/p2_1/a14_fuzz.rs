@@ -494,6 +494,7 @@ const SAFE: [&str; 14] = [
 /// T-P2.1-054 (N2, N3, N4, E2, E3, E4, L4, V2, V3): sixteen properties over generated inputs.
 #[test]
 fn t054_properties() {
+    let _heavy = crate::support::fuzz_guard();
     let mut rng = Rng::new(seed() ^ 0x54);
     let mut out = Rows::new();
     let cases = 300;

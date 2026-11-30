@@ -94,6 +94,7 @@ fn child_probe(vars: &[(&str, &str)], dir: Option<&std::path::Path>) -> String {
 /// T-P2.1-056 (I1): the engine reads nothing from the process: other environment values and folder give the same verdicts.
 #[test]
 fn t056_reads_nothing_from_the_process() {
+    let _heavy = crate::support::fuzz_guard();
     let here = probe_json();
     let other_dir = std::env::temp_dir();
     let child = child_probe(
@@ -112,6 +113,7 @@ fn t056_reads_nothing_from_the_process() {
 /// T-P2.1-079 (V3): 50 evaluations in one process and one in a second process give byte-equal JSON.
 #[test]
 fn t079_determinism_across_processes() {
+    let _heavy = crate::support::fuzz_guard();
     let first = probe_json();
     for _ in 0..50 {
         assert_eq!(probe_json(), first);

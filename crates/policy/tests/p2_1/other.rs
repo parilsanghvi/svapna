@@ -148,7 +148,6 @@ fn t061_wrappers() {
 
 /// T-P2.1-061 (P6, W21 for Q22): `nice -n` with a negative value is not one of the forms P6 unwraps.
 #[test]
-#[ignore = "P2.1 code bug (P6, W21/Q22): `nice -n -5 npm test` is unwrapped and allowed by `allow shell npm test`; the confirmed reading is not fully parsed"]
 fn t061_nice_negative_not_unwrapped() {
     let v = T::new()
         .rules(vec![allow_sh("npm test")])
@@ -159,7 +158,6 @@ fn t061_nice_negative_not_unwrapped() {
 
 /// T-P2.1-062 (A1, W21 for Q44): `git@host:path` is a `name@version`-shaped word, not a path.
 #[test]
-#[ignore = "P2.1 code bug (A1, W21/Q44): `git clone git@github.com:x/y.git` is read as a path with a stream form, so it is not fully parsed and no allow rule covers an SSH clone"]
 fn t062_git_ssh_url_is_not_a_path() {
     let v = T::new()
         .rules(vec![allow_sh("git")])
@@ -413,7 +411,6 @@ fn t065_path_patterns() {
 
 /// T-P2.1-065 (R2, R6, W21 for Q38): a gitignore negation `!x` has no meaning for one rule and is reported invalid.
 #[test]
-#[ignore = "P2.1 code bug (R6, W21/Q38): the pattern `!x` compiles as a literal name instead of being reported invalid"]
 fn t065_negation_reported_invalid() {
     assert_eq!(RuleSet::new(vec![allow_write("!x")]).invalid().len(), 1);
 }
@@ -651,7 +648,6 @@ fn t069_rule_validation() {
 
 /// T-P2.1-069 (R6, W21): of two rules with the same id, the second is reported invalid.
 #[test]
-#[ignore = "P2.1 code bug (R6, W21): RuleSet::new accepts duplicate rule ids, so Undo by id removes both"]
 fn t069_duplicate_ids() {
     let a = allow_sh("ls");
     let b = Rule {
@@ -897,7 +893,6 @@ fn t073_reasons_name_rules() {
 
 /// T-P2.1-073 (a) (F3, W11): with two matching allow rules, both ids are listed.
 #[test]
-#[ignore = "P2.1 code bug (F3, W11 'every contributing reason'): only the first matching user allow rule is named"]
 fn t073_two_allow_rules_both_named() {
     let u1 = allow_sh("npm test");
     let u2 = allow_sh("npm");
@@ -1056,7 +1051,6 @@ fn t076_timing() {
 
 /// T-P2.1-076 (P8): the raw-text match of user deny rules stays linear and within the bound.
 #[test]
-#[ignore = "P2.1 code bug (P8): R4's raw-text match is quadratic in a segment's tokens: one user deny rule `w a b c d e f g h i` against 100,000 characters of `w a b c d e f g h ` takes about 6.5 s (10,000 characters: 79 ms); 100 non-matching deny rules take about 0.87 s"]
 fn t076_raw_text_rules_linear() {
     let _heavy = crate::support::timing_guard();
     let t = T::new();
@@ -1126,4 +1120,20 @@ fn t080_empty_and_trivial() {
     }
 
     out.done();
+}
+
+/// T-P2.1-065 (R2): a hand-written anchored literal rule that names a folder covers what is inside it, as in gitignore.
+#[test]
+#[ignore = "P2.1 possible code bug (R2, from fix aeb74d3): an anchored literal allow rule naming an existing folder (`allow write /docs`) no longer covers files inside it; gitignore-style matching covers a matched folder's contents"]
+fn t065_literal_folder_rule_covers_contents() {
+    let v = T::new()
+        .rules(vec![allow_write("/docs")])
+        .write(&w(r"docs\a.md"));
+    assert_eq!(v.decision, Allow, "{v:?}");
+    let fs = fs0().folder(r"C:\data").file(r"C:\data\x");
+    let v = T::new()
+        .fs(fs)
+        .rules(vec![allow_read("C:/data")])
+        .read(r"C:\data\x");
+    assert_eq!(v.decision, Allow, "{v:?}");
 }

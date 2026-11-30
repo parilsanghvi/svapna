@@ -770,7 +770,7 @@ impl Rows {
 pub use svapna_policy::Decision::{Allow, Ask, Deny};
 pub use svapna_policy::ReasonKind as K;
 
-/// Timing cases take this for writing and the time-boxed fuzz cases for reading, so a timing is never taken while fuzzing loads the machine.
+/// Timing cases take this for writing and the CPU-heavy cases (fuzz, properties, deep nesting, child processes) for reading, so a timing is never taken while they load the machine.
 pub static HEAVY: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 /// Holds `HEAVY` exclusively for a timing case.

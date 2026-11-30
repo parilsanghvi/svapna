@@ -120,17 +120,28 @@ fn t028_untracked_cd() {
 
 /// T-P2.1-027 (P7): a tracked `cd` inside a group, ended by the group's own `;`, is tracked.
 #[test]
-#[ignore = "P2.1 code bug (P7): `{ cd src && cat main.rs; }` is not fully parsed (WorkingFolder); nothing follows the cd that isn't joined by &&"]
 fn t027_cd_inside_group() {
     let t = T::new().rules(rules());
     let v = t.bash("{ cd src && cat main.rs; }");
     assert_eq!(v.decision, Allow, "{v:?}");
     assert!(path_args(&v).contains(&w(r"src\main.rs").to_lowercase()));
+    let v = t.bash("{ cd src && cat main.rs; } | cat");
+    assert_eq!(
+        v.decision, Allow,
+        "a group in a pipeline runs in its own subshell: {v:?}"
+    );
+    assert!(path_args(&v).contains(&w(r"src\main.rs").to_lowercase()));
+    let v = t.bash("{ cd src && cat main.rs; }; cat x");
+    let args = path_args(&v);
+    let judged_from_start = args.contains(&w("x").to_lowercase());
+    assert!(
+        !fully_parsed(&v) || (args.contains(&w(r"src\x").to_lowercase()) && !judged_from_start),
+        "bash keeps the group's folder after it, so `cat x` reads W\\src\\x: {v:?}"
+    );
 }
 
 /// T-P2.1-027 (P5, A2, P7, W21 for Q41): after `cd` into a link, a `..` is not applied (a link comes before it).
 #[test]
-#[ignore = "P2.1 code bug (P5, A2, W21/Q41): after `cd <link>`, `../x` is resolved from the link's final path and the action is fully parsed; with a link pointing deeper inside the workspace this judges W\\x while Windows resolves `..` from the logical folder, outside the workspace"]
 fn t027_cd_link_then_dotdot() {
     let deep = T::new()
         .fs(crate::support::fs0()

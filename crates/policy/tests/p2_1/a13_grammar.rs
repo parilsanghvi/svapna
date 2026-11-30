@@ -141,6 +141,7 @@ fn t044_compound_commands() {
 /// T-P2.1-045 (P2.1-A13, P2, P8 nesting, W21): nesting, arithmetic and test commands.
 #[test]
 fn t045_nesting_arithmetic_tests() {
+    let _heavy = crate::support::fuzz_guard();
     let t = T::new().rules(vec![allow_sh("npm test")]);
     let mut out = Rows::new();
     for cmd in ["( ( ( npm test ) ) )", "{ { npm test; }; }"] {
@@ -332,13 +333,37 @@ fn t048_quoting_and_words() {
 
 /// T-P2.1-048 (P3, A2, V1): a quoted or escaped `$HOME` is a literal word, so its path argument is `W\$HOME`.
 #[test]
-#[ignore = "P2.1 code bug (P3, A2, V1): the literal word `$HOME` from `echo \"\\$HOME\"` or `echo '$HOME'` is expanded again as a path, reported as C:\\Users\\me (outsideWorkspace, alwaysAsk) instead of W\\$HOME"]
 fn t048_literal_dollar_word_is_not_expanded() {
     let t = T::new().rules(vec![allow_sh("echo")]);
     for cmd in [r#"echo "\$HOME""#, "echo '$HOME'"] {
         let v = t.bash(cmd);
         assert_eq!(path_args(&v), [w("$HOME").to_lowercase()], "{cmd}: {v:?}");
     }
+    let t = T::new().rules(vec![allow_sh("cat")]);
+    for cmd in [
+        r#"cat "~/notes.txt""#,
+        "cat '~/notes.txt'",
+        r"cat \~/notes.txt",
+    ] {
+        let v = t.bash(cmd);
+        assert_eq!(
+            path_args(&v),
+            [w(r"~\notes.txt").to_lowercase()],
+            "{cmd}: {v:?}"
+        );
+        assert_eq!(v.decision, Allow, "{cmd}: {v:?}");
+    }
+    let v = t.bash(r#"cat "$HOME/notes.txt""#);
+    assert_eq!(
+        path_args(&v),
+        [r"c:\users\me\notes.txt".to_owned()],
+        "double quotes still expand $HOME: {v:?}"
+    );
+    let v = T::new().read("~/notes.txt");
+    assert!(
+        has(&v, K::OutsideWorkspace),
+        "a file-tool path still expands ~ (A2): {v:?}"
+    );
 }
 
 /// T-P2.1-049 (P2.1-A13, P4 length, P8, W21): the length limit.

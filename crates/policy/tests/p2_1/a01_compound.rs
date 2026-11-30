@@ -85,17 +85,19 @@ fn t004_every_form_split() {
     out.done();
 }
 
-/// T-P2.1-004 (P2): the body of a `select` loop is split and judged like the other loops.
+/// T-P2.1-004 (P2, W23): a `select` loop is not fully parsed, so no allow rule covers it.
 #[test]
-#[ignore = "P2.1 code bug (P2): `select` is a parser error, so a select loop is never fully parsed and an allow rule never covers its body"]
-fn t004_select_body_split() {
+fn t004_select_not_fully_parsed() {
     let npm = allow_sh("npm test");
     let rm = allow_sh("rm");
     let cmd = "select i in a; do npm test; rm -rf x; done";
-    let one = bash_with(std::slice::from_ref(&npm), cmd);
-    assert!(crate::support::fully_parsed(&one), "{one:?}");
-    assert_eq!(one.shell.as_ref().map(|s| s.commands.len()), Some(2));
-    assert_eq!(bash_with(&[npm, rm], cmd).decision, Allow);
+    for rules in [vec![npm.clone()], vec![npm, rm]] {
+        let v = bash_with(&rules, cmd);
+        assert_eq!(v.decision, Ask, "{v:?}");
+        assert!(!crate::support::fully_parsed(&v), "{v:?}");
+        assert!(crate::support::has(&v, K::NotFullyParsed), "{v:?}");
+        assert!(v.offer.is_none());
+    }
 }
 
 /// T-P2.1-005 (P2, E4): deny beats ask beats allow across parts.

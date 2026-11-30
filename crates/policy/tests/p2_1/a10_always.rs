@@ -22,7 +22,6 @@ fn fs_min() -> Fs {
 
 /// T-P2.1-035 (L2, A10): a runner's second argument doesn't make the rule exact; only the first argument does (W3).
 #[test]
-#[ignore = "P2.1 code deviation (L2, P2.1-A10): when the second word after a runner subcommand exists (W\\build), `npm run build` is offered as an exact rule; L2 gives the non-exact `npm run build`"]
 fn t035_runner_second_argument_not_exact() {
     let v = T::new().bash("npm run build");
     assert_eq!(
@@ -269,7 +268,6 @@ fn t037_file_offers() {
 
 /// T-P2.1-037 (a) (L3, N4): the single-file rule Always allow writes covers that one file, not paths below it.
 #[test]
-#[ignore = "P2.1 code bug (L3 'for that one file', N4): the offered rule /src/a.rs also allows writing src\\a.rs\\x (a glob that matches a path matches everything below it)"]
 fn t037_single_file_rule_covers_nothing_below() {
     let v = T::new().write(&w(r"src\a.rs"));
     let rule = v.offer.expect("offer").into_rule(new_id());
