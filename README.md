@@ -2,6 +2,22 @@
 
 An agentic AI coding harness that dreams at night to improve itself alongside its human.
 
+## Bringing a chat's work back
+
+Each chat on a git repo works in its own copy of the repo under `%USERPROFILE%\svwt\<short chat id>`, on the branch `svapna/<short chat id>`, with one commit per task. svapna writes nothing into your checkout, so you bring a task's work back yourself, in one of two ways. The chat header shows the copy's folder and branch.
+
+- **Fetch and cherry-pick.** In your checkout, fetch the chat's branch from its folder, then cherry-pick each task commit you want:
+
+  ```sh
+  git fetch "C:\Users\<you>\svwt\<short chat id>" svapna/<short chat id>
+  git cherry-pick <task commit>
+  ```
+
+  `git fetch` puts the branch in `FETCH_HEAD` only; no branch or remote is added to your checkout.
+- **Apply a patch.** In the chat's folder, write the task commit's diff with `git show --binary <task commit> > task.patch`, then in your checkout run `git apply task.patch` (add `--3way` to merge around your own changes).
+
+Deleting a chat deletes its copy, unless the copy holds a task commit you haven't brought back (matched by patch id against every branch in your checkout) or uncommitted changes; then the folder is kept, the answer says where, and you delete it when you're done.
+
 ## Building svapna
 
 svapna is built on Windows. Exact versions are in [docs/versions.md](docs/versions.md).

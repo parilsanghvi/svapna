@@ -13,6 +13,7 @@ mod project;
 mod queue;
 mod store;
 mod usage;
+mod workspace;
 
 pub use chat::{
     ChatMeta, ChatState, DELETED_TASKS_RETENTION, LoadedChat, QUEUE_ID_FIELD, USER_MESSAGE_TYPE,
@@ -37,3 +38,4 @@ pub use project::{
 pub use queue::{ChatQueue, QueueEntry};
 pub use store::{STALE_TEMP_AGE, Store};
 pub use usage::{MeterRow, ModelCall, RoleTotals, UsageListener, UsageTotals};
+pub use workspace::{CloneConfig, GitIdentity, WorkspaceRecord};

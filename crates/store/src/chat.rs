@@ -18,7 +18,7 @@ use crate::ids::{ChatId, ProjectId};
 use crate::jsonl::{self, SCHEMA_VERSION};
 use crate::layout::{
     DELETED_FILE, MESSAGES_FILE, META_FILE, TASKS_FILE, chat_dir, chats_dir, deleted_path,
-    log_path, messages_path, meta_path, tasks_path,
+    log_path, messages_path, meta_path, tasks_path, workspace_path,
 };
 use crate::store::Store;
 
@@ -298,6 +298,11 @@ impl Store {
             });
         };
         let mut meta = decode_meta(&meta_file, id, &bytes)?;
+        // P2.2 B1: a damaged or newer workspace record fails the chat's load too.
+        let workspace_file = workspace_path(root, id);
+        if let Some(bytes) = fsx::read_file(&workspace_file)? {
+            crate::workspace::decode_workspace(&workspace_file, &bytes)?;
+        }
         let parsed = jsonl::load(&self.checked, &messages_file)?;
         meta.last_seq = message_seqs(&messages_file, &parsed)?;
         Ok((meta, parsed))

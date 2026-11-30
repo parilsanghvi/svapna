@@ -64,7 +64,8 @@ async fn t113_t121_create_and_list() {
             "folder",
             "lastSeq",
             "projectId",
-            "state"
+            "state",
+            "workspaceState"
         ]
     );
     assert_eq!(chats[0]["lastSeq"], 0);
@@ -262,11 +263,20 @@ async fn t119_busy() {
     let d = D::start("t119");
     let g = gate();
     d.tt.push(say("held").with_step(1, Step::Gate(Arc::clone(&g))));
-    d.tt.push(say("other"));
     let mut c = d.ready().await;
     let a = d.create(&mut c, &f.repo).await;
     let b = d.create(&mut c, &f.repo).await;
     let _ = d.send(&mut c, &a, "one").await;
+    // P2.2 W1: a run start waits for the workspace check, so b's reply is queued only once a's run has taken the held one.
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while !d.messages(&a).iter().any(|m| m["type"] == "messageStarted") {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "a's run never started"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    d.tt.push(say("other"));
     let r = d.send_once(&mut c, &a, "two").await;
     assert_eq!(reason(&r), Some("chatBusy"), "{r}");
     let evb = d.run(&mut c, &b, "b").await;

@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 
 use crate::UserMessageSpan;
+use crate::workspace::WorkspaceState;
 
 /// Params of `chat.create` (M1): the folder the chat works in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -87,6 +88,9 @@ pub struct ChatInfo {
     /// The highest stored `seq`.
     #[ts(type = "number")]
     pub last_seq: u64,
+    /// Its workspace state (P2.2 PR1); absent for a chat that has none yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_state: Option<WorkspaceState>,
 }
 
 /// Result of `chat.list` (M3).

@@ -1,0 +1,515 @@
+//! Whether a picked folder can get a clone, and what the clone needs from the checkout: read only, with the user's own config (P2.2 N1, G2, G8, Y6 to Y8, K3, W4, T3).
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use svapna_protocol::ReadOnlyReason;
+use svapna_store::GitIdentity;
+use svapna_winsys::fsinfo;
+
+use super::WorkspaceEnv;
+use super::fsops::{is_within, same_path};
+use super::git::{At, Git, GitFail, parse_version};
+
+/// The minimum git version: 2.45.2, with 2.45.1's clone and ownership fixes and its regression fix (G8).
+pub const MIN_GIT_VERSION: (u32, u32, u32) = (2, 45, 2);
+
+/// Files in a checkout's git folder that mean an operation is in progress (N1).
+const IN_PROGRESS: [&str; 6] = [
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "rebase-merge",
+    "rebase-apply",
+    "sequencer",
+];
+
+/// The plain copy a read-only chat shows for its reason (N1, Y6, Y7).
+#[must_use]
+pub fn read_only_message(reason: ReadOnlyReason) -> &'static str {
+    match reason {
+        ReadOnlyReason::NotGit => {
+            "This folder isn't in a git repo, so svapna can read it but not change it."
+        }
+        ReadOnlyReason::GitMissing => {
+            "git wasn't found, so svapna can read this folder but not change it."
+        }
+        ReadOnlyReason::GitRefused => {
+            "git refused this repo, so svapna can read this folder but not change it."
+        }
+        ReadOnlyReason::GitTooOld => {
+            "svapna needs git 2.45.2 or later to copy this repo; update git, then start a new chat."
+        }
+        ReadOnlyReason::MidOperation => {
+            "Finish or abort the merge in your checkout, then start a new chat."
+        }
+        ReadOnlyReason::Submodules => {
+            "svapna can't copy a repo with submodules yet, so it can read this folder but not change it."
+        }
+        ReadOnlyReason::Filters => {
+            "svapna can't copy a repo that uses Git LFS or other filters, so it can read this folder but not change it."
+        }
+        ReadOnlyReason::ShallowOrPartial => {
+            "svapna can't copy a shallow or partial clone, so it can read this folder but not change it."
+        }
+        ReadOnlyReason::InsideClones => {
+            "This folder is inside a svapna chat's copy of a repo, so svapna can read it but not change it."
+        }
+        ReadOnlyReason::SafeDirectoryOnly => {
+            "svapna can't copy a repo that git trusts only through your safe.directory setting"
+        }
+        ReadOnlyReason::UnsupportedRepo => {
+            "svapna can't work in a bare repo or inside a .git folder, so it can read this folder but not change it."
+        }
+    }
+}
+
+/// A folder that gets no clone (N1).
+#[derive(Debug, Clone)]
+pub(crate) struct ReadOnly {
+    pub(crate) reason: ReadOnlyReason,
+    pub(crate) git_version: Option<String>,
+}
+
+/// What making the clone needs from the checkout.
+#[derive(Debug, Clone)]
+pub(crate) struct CheckoutInfo {
+    /// git's top-level folder, as git spells it with backslashes (T1).
+    pub(crate) top: String,
+    pub(crate) top_path: PathBuf,
+    pub(crate) common_dir: PathBuf,
+    pub(crate) start_folder: String,
+    pub(crate) source_branch: Option<String>,
+    pub(crate) base: Option<String>,
+    pub(crate) object_format: Option<String>,
+    pub(crate) version: String,
+    pub(crate) identity: GitIdentity,
+    pub(crate) autocrlf: Option<String>,
+    pub(crate) eol: Option<String>,
+}
+
+fn backslashes(s: &str) -> String {
+    s.trim().replace('/', "\\")
+}
+
+fn read_only(reason: ReadOnlyReason, version: Option<&str>) -> ReadOnly {
+    ReadOnly {
+        reason,
+        git_version: version.map(str::to_owned),
+    }
+}
+
+/// `git --version`'s text, if git runs.
+pub(crate) fn git_version(git: &Git) -> Option<String> {
+    git.read(At::Nowhere, &["--version"])
+        .ok()
+        .filter(|o| o.ok)
+        .map(|o| o.text())
+}
+
+/// Whether the version text is at least [`MIN_GIT_VERSION`] (G8).
+pub(crate) fn new_enough(version: &str) -> bool {
+    parse_version(version).is_some_and(|v| v >= MIN_GIT_VERSION)
+}
+
+/// Every `filter=<name>` an attributes text names.
+fn filters_named(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .flat_map(str::split_whitespace)
+        .filter_map(|token| token.strip_prefix("filter="))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The user's global attributes file, as git finds it.
+fn global_attributes(git: &Git, top: &Path) -> Option<PathBuf> {
+    if let Ok(out) = git.read(
+        At::Checkout(top),
+        &["config", "--path", "--get", "core.attributesFile"],
+    ) && out.ok
+        && !out.text().is_empty()
+    {
+        return Some(PathBuf::from(out.text()));
+    }
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(|h| PathBuf::from(h).join(".config"))
+        })?;
+    Some(base.join("git").join("attributes"))
+}
+
+/// The checkout's configured filter drivers, lower-cased.
+fn filter_drivers(git: &Git, top: &Path) -> HashSet<String> {
+    let Ok(out) = git.read(At::Checkout(top), &["config", "--get-regexp", r"^filter\."]) else {
+        return HashSet::new();
+    };
+    out.text()
+        .lines()
+        .filter_map(|line| {
+            let key = line.split_whitespace().next()?.strip_prefix("filter.")?;
+            let (name, field) = key.rsplit_once('.')?;
+            matches!(field, "clean" | "smudge" | "process").then(|| name.to_lowercase())
+        })
+        .collect()
+}
+
+/// Whether an attributes text names `lfs` or a configured driver (N1 `filters`).
+fn names_filter(text: &str, drivers: &HashSet<String>) -> bool {
+    filters_named(text).iter().any(|name| {
+        let lower = name.to_lowercase();
+        lower == "lfs" || drivers.contains(&lower)
+    })
+}
+
+/// The `filters` check over the base commit's and the working tree's attributes files (N1).
+fn uses_filters(git: &Git, info: &CheckoutInfo, attribute_paths: &[String]) -> Result<bool, ()> {
+    let top = &info.top_path;
+    let drivers = filter_drivers(git, top);
+    if let Some(base) = &info.base {
+        for path in attribute_paths {
+            let out = git
+                .read(
+                    At::Checkout(top),
+                    &["cat-file", "-p", &format!("{base}:{path}")],
+                )
+                .map_err(|_| ())?;
+            if out.ok && names_filter(&String::from_utf8_lossy(&out.stdout), &drivers) {
+                return Ok(true);
+            }
+        }
+    }
+    let untracked = git
+        .read(
+            At::Checkout(top),
+            &["ls-files", "-z", "--others", "--exclude-standard"],
+        )
+        .map_err(|_| ())?;
+    let mut on_disk: Vec<PathBuf> = attribute_paths
+        .iter()
+        .map(|p| super::fsops::under(top, p))
+        .collect();
+    on_disk.extend(
+        untracked
+            .nul_list()
+            .iter()
+            .filter(|p| is_attributes_file(p))
+            .map(|p| super::fsops::under(top, p)),
+    );
+    on_disk.push(info.common_dir.join("info").join("attributes"));
+    if let Some(global) = global_attributes(git, top) {
+        on_disk.push(global);
+    }
+    for file in on_disk {
+        if let Ok(bytes) = fs::read(&file)
+            && names_filter(&String::from_utf8_lossy(&bytes), &drivers)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn is_attributes_file(path: &str) -> bool {
+    path.rsplit('/')
+        .next()
+        .is_some_and(|n| n.eq_ignore_ascii_case(".gitattributes"))
+}
+
+/// The identity in the checkout's config (K3); `None` when git can't read it.
+pub(crate) fn read_identity(git: &Git, top: &Path) -> Option<GitIdentity> {
+    let out = git
+        .read(
+            At::Checkout(top),
+            &[
+                "config",
+                "--get-regexp",
+                r"^(author|committer|user)\.(name|email)$",
+            ],
+        )
+        .ok()?;
+    if !out.ok && out.code != Some(1) {
+        return None;
+    }
+    let mut values = std::collections::HashMap::new();
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        values.insert(key.to_lowercase(), value.to_owned());
+    }
+    let get = |a: &str, b: &str| values.get(a).or_else(|| values.get(b)).cloned();
+    Some(GitIdentity {
+        author_name: get("author.name", "user.name"),
+        author_email: get("author.email", "user.email"),
+        committer_name: get("committer.name", "user.name"),
+        committer_email: get("committer.email", "user.email"),
+    })
+}
+
+/// `core.autocrlf` and `core.eol` as the checkout sees them, checked against git's values (W4).
+fn line_endings(git: &Git, top: &Path) -> (Option<String>, Option<String>) {
+    let mut autocrlf = None;
+    let mut eol = None;
+    if let Ok(out) = git.read(
+        At::Checkout(top),
+        &["config", "--get-regexp", r"^core\.(autocrlf|eol)$"],
+    ) {
+        for line in out.text().lines() {
+            let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+            let value = value.trim().to_lowercase();
+            match key.to_lowercase().as_str() {
+                "core.autocrlf" => {
+                    autocrlf = Some(
+                        match value.as_str() {
+                            "true" | "yes" | "on" | "1" => "true",
+                            "input" => "input",
+                            _ => "false",
+                        }
+                        .to_owned(),
+                    );
+                }
+                "core.eol" => {
+                    eol = Some(
+                        match value.as_str() {
+                            "lf" => "lf",
+                            "crlf" => "crlf",
+                            _ => "native",
+                        }
+                        .to_owned(),
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+    (autocrlf, eol)
+}
+
+/// The picked folder relative to the top-level folder, `/`-separated in its on-disk spelling; empty for the top (T3, Y14 on Q24).
+fn start_folder(picked: &Path, top: &Path) -> String {
+    let (Ok(picked), Ok(top)) = (fsinfo::final_path(picked), fsinfo::final_path(top)) else {
+        return String::new();
+    };
+    if same_path(&picked, top.as_path()) || !is_within(&picked, &top) {
+        return String::new();
+    }
+    let depth = top.components().count();
+    picked
+        .components()
+        .skip(depth)
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn refused(e: &GitFail, version: &str) -> ReadOnly {
+    match e {
+        GitFail::Missing => read_only(ReadOnlyReason::GitMissing, Some(version)),
+        _ => read_only(ReadOnlyReason::GitRefused, Some(version)),
+    }
+}
+
+/// Checks a picked folder in N1's order; every check only reads the checkout.
+#[expect(
+    clippy::too_many_lines,
+    reason = "N1's checks in their order, each one short"
+)]
+pub(crate) fn check_folder(
+    env: &WorkspaceEnv,
+    git: Option<&Git>,
+    folder: &Path,
+) -> Result<CheckoutInfo, ReadOnly> {
+    if let (Ok(picked), Ok(root)) = (
+        fsinfo::final_path(folder),
+        fsinfo::final_path(&env.clones_root),
+    ) && is_within(&picked, &root)
+    {
+        return Err(read_only(ReadOnlyReason::InsideClones, None));
+    }
+    let Some(git) = git else {
+        return Err(read_only(ReadOnlyReason::GitMissing, None));
+    };
+    let Some(version) = git_version(git) else {
+        return Err(read_only(ReadOnlyReason::GitMissing, None));
+    };
+    let v = version.as_str();
+    if !new_enough(v) {
+        return Err(read_only(ReadOnlyReason::GitTooOld, Some(v)));
+    }
+    let probe = git
+        .read(
+            At::Checkout(folder),
+            &[
+                "rev-parse",
+                "--is-bare-repository",
+                "--is-inside-git-dir",
+                "--is-inside-work-tree",
+                "--path-format=absolute",
+                "--git-dir",
+                "--git-common-dir",
+            ],
+        )
+        .map_err(|e| refused(&e, v))?;
+    if !probe.ok {
+        return Err(if probe.stderr.contains("not a git repository") {
+            read_only(ReadOnlyReason::NotGit, Some(v))
+        } else {
+            read_only(ReadOnlyReason::GitRefused, Some(v))
+        });
+    }
+    let lines: Vec<String> = probe.text().lines().map(|l| l.trim().to_owned()).collect();
+    let [bare, in_git_dir, in_work_tree, git_dir, common_dir] = &lines[..] else {
+        return Err(read_only(ReadOnlyReason::GitRefused, Some(v)));
+    };
+    if bare == "true" || in_git_dir == "true" || in_work_tree != "true" {
+        return Err(read_only(ReadOnlyReason::UnsupportedRepo, Some(v)));
+    }
+    let git_dir = PathBuf::from(backslashes(git_dir));
+    let common_dir = PathBuf::from(backslashes(common_dir));
+    let top_out = git
+        .read(At::Checkout(folder), &["rev-parse", "--show-toplevel"])
+        .map_err(|e| refused(&e, v))?;
+    if !top_out.ok || top_out.text().is_empty() {
+        return Err(read_only(ReadOnlyReason::GitRefused, Some(v)));
+    }
+    let top = backslashes(&top_out.text());
+    let top_path = PathBuf::from(&top);
+    let trusted = git
+        .read(At::CheckoutNeutral(&top_path), &["rev-parse", "--git-dir"])
+        .map_err(|e| refused(&e, v))?;
+    if !trusted.ok {
+        return Err(if trusted.stderr.contains("dubious ownership") {
+            read_only(ReadOnlyReason::SafeDirectoryOnly, Some(v))
+        } else {
+            read_only(ReadOnlyReason::GitRefused, Some(v))
+        });
+    }
+    // Y8: shallow or partial, from files and config, before any object is read.
+    let partial = git
+        .read(
+            At::Checkout(&top_path),
+            &[
+                "config",
+                "--get-regexp",
+                r"^(extensions\.partialclone|remote\..*\.promisor|remote\..*\.partialclonefilter)$",
+            ],
+        )
+        .map_err(|e| refused(&e, v))?;
+    let partial = partial.ok
+        && partial.text().lines().any(|line| {
+            let value = line.split_once(' ').map_or("", |(_, v)| v).trim();
+            !value.is_empty() && !value.eq_ignore_ascii_case("false")
+        });
+    if partial || fs::symlink_metadata(common_dir.join("shallow")).is_ok() {
+        return Err(read_only(ReadOnlyReason::ShallowOrPartial, Some(v)));
+    }
+    if IN_PROGRESS
+        .iter()
+        .any(|name| fs::symlink_metadata(git_dir.join(name)).is_ok())
+    {
+        return Err(read_only(ReadOnlyReason::MidOperation, Some(v)));
+    }
+    let unmerged = git
+        .read(At::Checkout(&top_path), &["ls-files", "-u", "-z"])
+        .map_err(|e| refused(&e, v))?;
+    if !unmerged.ok {
+        return Err(read_only(ReadOnlyReason::GitRefused, Some(v)));
+    }
+    if !unmerged.stdout.is_empty() {
+        return Err(read_only(ReadOnlyReason::MidOperation, Some(v)));
+    }
+    let head = git
+        .read(
+            At::Checkout(&top_path),
+            &["rev-parse", "-q", "--verify", "HEAD^{commit}"],
+        )
+        .map_err(|e| refused(&e, v))?;
+    let head_commit = (head.ok && !head.text().is_empty()).then(|| head.text());
+    let branch = git
+        .read(
+            At::Checkout(&top_path),
+            &["symbolic-ref", "-q", "--short", "HEAD"],
+        )
+        .map_err(|e| refused(&e, v))?;
+    let source_branch = (branch.ok && !branch.text().is_empty()).then(|| branch.text());
+    let format = git
+        .read(
+            At::Checkout(&top_path),
+            &["rev-parse", "--show-object-format"],
+        )
+        .map_err(|e| refused(&e, v))?;
+    let object_format = (format.ok && format.text() == "sha256").then(|| "sha256".to_owned());
+    let mut attribute_paths = Vec::new();
+    if let Some(base) = &head_commit {
+        let tree = git
+            .read(
+                At::Checkout(&top_path),
+                &["ls-tree", "-r", "-z", "--full-tree", base],
+            )
+            .map_err(|e| refused(&e, v))?;
+        if !tree.ok {
+            return Err(read_only(ReadOnlyReason::GitRefused, Some(v)));
+        }
+        for entry in tree.nul_list() {
+            let Some((meta, path)) = entry.split_once('\t') else {
+                continue;
+            };
+            if meta.starts_with("160000") || path == ".gitmodules" {
+                return Err(read_only(ReadOnlyReason::Submodules, Some(v)));
+            }
+            if is_attributes_file(path) {
+                attribute_paths.push(path.to_owned());
+            }
+        }
+    }
+    let identity = read_identity(git, &top_path).unwrap_or_default();
+    let (autocrlf, eol) = line_endings(git, &top_path);
+    let info = CheckoutInfo {
+        start_folder: start_folder(folder, &top_path),
+        top,
+        top_path,
+        common_dir,
+        source_branch,
+        base: head_commit,
+        object_format,
+        version: version.clone(),
+        identity,
+        autocrlf,
+        eol,
+    };
+    match uses_filters(git, &info, &attribute_paths) {
+        Ok(false) => Ok(info),
+        Ok(true) => Err(read_only(ReadOnlyReason::Filters, Some(&version))),
+        Err(()) => Err(read_only(ReadOnlyReason::GitRefused, Some(&version))),
+    }
+}
+
+/// The checkout's global excludes then its `info/exclude`, so the checkout's own file wins (W4, Y1).
+pub(crate) fn exclude_text(env: &WorkspaceEnv, git: &Git, info: &CheckoutInfo) -> String {
+    let global = env.global_excludes.clone().or_else(|| {
+        git.read(
+            At::Checkout(&info.top_path),
+            &["config", "--path", "--get", "core.excludesFile"],
+        )
+        .ok()
+        .filter(|o| o.ok && !o.text().is_empty())
+        .map(|o| PathBuf::from(o.text()))
+    });
+    let mut text = String::new();
+    for file in global
+        .into_iter()
+        .chain([info.common_dir.join("info").join("exclude")])
+    {
+        if let Ok(bytes) = fs::read(&file) {
+            text.push_str(&String::from_utf8_lossy(&bytes));
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+        }
+    }
+    text
+}

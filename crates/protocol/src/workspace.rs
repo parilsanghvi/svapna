@@ -1,0 +1,202 @@
+//! Chat clones on the wire (P2.2 S1, S2, C5, N1, X1, PR1).
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// A chat's workspace state (P2.2 S1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum WorkspaceState {
+    /// The clone is being made; a run waits for it (W1).
+    Preparing,
+    /// The clone is made.
+    Ready,
+    /// The folder gets no clone; the chat works read-only on it (N1).
+    ReadOnly,
+    /// Making the clone failed; the chat works read-only on the picked folder (W7).
+    Failed,
+    /// The clone's git state can't be trusted any more (G4).
+    Damaged,
+}
+
+/// Whether a chat has a clone or works read-only on the picked folder (P2.2 B1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum WorkspaceKind {
+    /// The chat's own clone.
+    Clone,
+    /// The picked folder, read-only.
+    ReadOnly,
+}
+
+/// Why a folder gets no clone (P2.2 N1, Y6, Y7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ReadOnlyReason {
+    /// The folder is not in a git repo.
+    NotGit,
+    /// No git binary was found (P1.2 S28).
+    GitMissing,
+    /// git refused the repo (P1.2 S28).
+    GitRefused,
+    /// git is older than the minimum version (G8).
+    GitTooOld,
+    /// The checkout is mid-merge, mid-rebase, mid-cherry-pick or mid-revert, or has unmerged entries.
+    MidOperation,
+    /// The base commit has submodules.
+    Submodules,
+    /// The repo uses Git LFS or another filter driver.
+    Filters,
+    /// The checkout is a shallow or partial clone.
+    ShallowOrPartial,
+    /// The picked folder is inside a chat clone.
+    InsideClones,
+    /// git trusts the checkout only through the user's `safe.directory` (Y6).
+    SafeDirectoryOnly,
+    /// A bare repo, or a folder inside a `.git` folder (Y7).
+    UnsupportedRepo,
+}
+
+/// Why copy-in left an entry out (P2.2 C2, C3, Y3, Y5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CopySkipReason {
+    /// Its name matches a secret rule.
+    Secret,
+    /// A junction or symbolic link is in its path, on either side.
+    Link,
+    /// The file has more than one hard link.
+    HardLink,
+    /// A nested repository.
+    NestedRepo,
+    /// A staged submodule entry.
+    Submodule,
+    /// The file stayed locked for 2 seconds.
+    Locked,
+    /// An online-only cloud placeholder, which reading would download.
+    OnlineOnly,
+}
+
+/// One entry copy-in left out (P2.2 C2, C5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CopySkip {
+    /// The path relative to the checkout's top-level folder, with forward slashes.
+    pub path: String,
+    /// Why it was left out.
+    pub reason: CopySkipReason,
+}
+
+/// What copy-in did (P2.2 C5).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CopyReport {
+    /// Files copied from the checkout's working tree.
+    #[ts(type = "number")]
+    pub copied: u64,
+    /// Tracked files deleted in the clone because they are missing from the checkout.
+    #[ts(type = "number")]
+    pub deleted: u64,
+    /// Total bytes copied.
+    #[ts(type = "number")]
+    pub bytes: u64,
+    /// Every entry left out, with its reason.
+    pub skipped: Vec<CopySkip>,
+}
+
+/// Params of the `chat.workspace` notification (P2.2 S2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatWorkspaceParams {
+    /// The chat.
+    pub chat_id: String,
+    /// Its workspace state.
+    pub state: WorkspaceState,
+    /// A clone or the read-only picked folder.
+    pub kind: WorkspaceKind,
+    /// The clone's folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// The clone's branch, `svapna/<short chat id>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The picked folder's place in the clone, relative; empty for the clone's root (T3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_folder: Option<String>,
+    /// The checkout's branch when the clone was made; absent when detached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_branch: Option<String>,
+    /// The commit the clone was made at; absent for a repo with no commits (T4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_commit: Option<String>,
+    /// What copy-in did (C5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<CopyReport>,
+    /// Why the chat is read-only (N1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<ReadOnlyReason>,
+    /// Plain copy for the user: the read-only reason, the failure or the damage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// Params of `chat.delete` (P2.2 X1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatDeleteParams {
+    /// The chat to delete.
+    pub chat_id: String,
+}
+
+/// Result of `chat.delete` (P2.2 X1, X2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatDeleteResult {
+    /// True when the chat's clone was deleted, or will be at the next daemon start (X3).
+    pub clone_deleted: bool,
+    /// The clone kept because it holds work not brought back, or because the check could not finish (X2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_path: Option<String>,
+    /// The kept clone's task commits not found in the checkout (X2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unbrought_commits: Option<Vec<String>>,
+    /// Whether the kept clone has changes against the open task's start commit (X2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncommitted_changes: Option<bool>,
+    /// Why the clone was kept, with `keptPath` (X2, X3, Y10, Y14 on Q13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_reason: Option<KeptReason>,
+}
+
+/// Why `chat.delete` kept a clone (X2, X3, Y10, Y14 on Q13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum KeptReason {
+    /// It holds task commits not brought back, or uncommitted changes (X2).
+    UnbroughtWork,
+    /// The unbrought-work check could not finish: the checkout is gone or refused, the base commit is missing, the scan is too long or timed out (X2).
+    CheckUnfinished,
+    /// Its git state can't be trusted for the check: the workspace is `damaged` (G4, S1).
+    Untrusted,
+    /// The folder is not a real folder directly under `svwt`, so svapna touches nothing there (Y10).
+    UnexpectedPath,
+}
+
+/// Params of the `chat.deleted` notification (P2.2 PR1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatDeletedParams {
+    /// The deleted chat.
+    pub chat_id: String,
+}

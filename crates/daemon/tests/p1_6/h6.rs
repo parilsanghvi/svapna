@@ -61,6 +61,25 @@ pub fn ids(q: Option<&Value>, list: &str) -> Vec<String> {
     })
 }
 
+/// Every line until `chat`'s `chat.stateChanged` leaves `running` (or `wait` passes), set-aside notes first.
+pub async fn pull_until_settled(c: &mut Client, chat: &str, wait: Duration) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    let deadline = Instant::now() + wait;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Some(v) = c.next_note(left).await else {
+            return out;
+        };
+        let done = v["method"] == "chat.stateChanged"
+            && v["params"]["chatId"] == chat
+            && v["params"]["state"] != "running";
+        out.push(v);
+        if done {
+            return out;
+        }
+    }
+}
+
 /// Every line that arrives within `wait`, set-aside notes first.
 pub async fn pull(c: &mut Client, wait: Duration) -> Vec<Value> {
     let mut out: Vec<Value> = c.notes.drain(..).collect();

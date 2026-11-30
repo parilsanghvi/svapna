@@ -64,7 +64,7 @@ export function disconnected(): RelayFailure {
 }
 
 export const HELLO: HelloResult = {
-  protocolVersion: 3,
+  protocolVersion: 4,
   daemonVersion: { semver: "0.1.0", buildId: "abc1234def5678" },
   runningTasks: 0,
 };
