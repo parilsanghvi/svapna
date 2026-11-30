@@ -62,8 +62,8 @@ async fn t74_usage_after_hello() {
         )
         .await;
     assert_eq!(code(&r), Some(-32003), "{r}");
-    // P1.6 I9 raised it to 3; P2.2 PR1 raised it to 4.
-    assert_eq!(r["error"]["data"]["protocolVersion"], json!(4), "I9: {r}");
+    // P1.6 I9 raised it to 3; P2.2 PR1 to 4; P2.4 PR1 to 5.
+    assert_eq!(r["error"]["data"]["protocolVersion"], json!(5), "I9: {r}");
     let after = pull(&mut raw, Duration::from_millis(300)).await;
     assert!(usage_of(&after).is_empty(), "{after:?}");
 }
@@ -293,7 +293,7 @@ fn state_pairs(states: &[Value]) -> Vec<(String, u64)> {
         .collect()
 }
 
-/// T-P1.6-82, 84 (a) (I7, C7, P1.5 M2): `chat.stateChanged` reaches a connection that never subscribed, with the run start's seq for running and the final record's seq for the end; params are exactly `chatId`, state, `lastSeq`.
+/// T-P1.6-82, 84 (a) (I7, C7, P1.5 M2): `chat.stateChanged` reaches a connection that never subscribed, with the run start's seq for running and the final record's seq for the end; params are exactly `chatId`, state, `lastSeq` and, since P2.4 A2, `pendingAsk`.
 #[tokio::test]
 async fn t82_state_changed() {
     let f = F0::new("p16t82");
@@ -317,7 +317,8 @@ async fn t82_state_changed() {
         "{states:?}"
     );
     for s in &states {
-        assert_eq!(s.as_object().expect("o").len(), 3, "{s}");
+        assert_eq!(s.as_object().expect("o").len(), 4, "{s}");
+        assert_eq!(s["pendingAsk"], false, "P2.4 A2: {s}");
     }
     let list = c.call("chat.list", json!({})).await;
     let info = list["result"]["chats"]

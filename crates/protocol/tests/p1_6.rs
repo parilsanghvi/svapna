@@ -13,8 +13,8 @@ fn wire<T: serde::Serialize>(v: &T) -> Value {
 /// T-P1.6-88 (I9, I4 to I8, Q, C11, C15, C30): protocol 3 and every new wire name.
 #[test]
 fn t88_protocol_three_and_names() {
-    // P1.6 I9 raised it to 3; P2.2 PR1 raised it to 4.
-    assert_eq!(PROTOCOL_VERSION, 4);
+    // P1.6 I9 raised it to 3; P2.2 PR1 to 4; P2.4 PR1 to 5.
+    assert_eq!(PROTOCOL_VERSION, 5);
     let methods = [
         (method::USAGE_TOTALS, "usage.totals"),
         (method::CHAT_TOOL_RESULT, "chat.toolResult"),
@@ -56,7 +56,8 @@ fn t88_protocol_three_and_names() {
             .expect("state");
     assert_eq!(
         wire(&s),
-        json!({ "chatId": "c", "state": "interrupted", "lastSeq": 4 })
+        json!({ "chatId": "c", "state": "interrupted", "lastSeq": 4, "pendingAsk": false }),
+        "P2.4 A2 adds pendingAsk, false when absent"
     );
     let qc: ChatQueueChangedParams =
         serde_json::from_value(json!({ "chatId": "c", "pending": [], "returned": [] }))

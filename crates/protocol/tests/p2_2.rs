@@ -9,7 +9,8 @@ use svapna_protocol::{
 /// T-P2.2-42: the new wire names, their camelCase shapes and the protocol version (PR1).
 #[test]
 fn t42_protocol_additions() {
-    assert_eq!(PROTOCOL_VERSION, 4);
+    // P2.4 PR1 raised it to 5.
+    assert_eq!(PROTOCOL_VERSION, 5);
     assert_eq!(method::CHAT_WORKSPACE, "chat.workspace");
     assert_eq!(method::CHAT_DELETE, "chat.delete");
     assert_eq!(method::CHAT_DELETED, "chat.deleted");
