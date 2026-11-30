@@ -3884,6 +3884,7 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "svapna-policy",
  "svapna-protocol",
  "svapna-provider",
  "svapna-store",

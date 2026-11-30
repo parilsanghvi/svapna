@@ -1,4 +1,4 @@
-//! svapna's agent (P1.4): the loop, layer 1, the context builder and the three read-only tools.
+//! svapna's agent (P1.4): the loop, layer 1, the context builder and the three read-only tools; chat clones (P2.2) and shell execution (P2.3).
 
 pub mod cancel;
 pub mod context;
@@ -8,6 +8,7 @@ pub mod prompt;
 pub mod records;
 pub mod repair;
 pub mod run;
+pub mod shell;
 pub mod tail;
 pub mod tools;
 pub mod workspace;
