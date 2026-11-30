@@ -127,7 +127,7 @@ fn t19_t38_copy_in_u() {
     assert_eq!(raw["v"], 1);
     let checkout = raw["checkout"].as_str().expect("checkout");
     assert!(
-        checkout.eq_ignore_ascii_case(&lab.repo.display().to_string()),
+        same_place(std::path::Path::new(checkout), &lab.repo),
         "{checkout}"
     );
 }
