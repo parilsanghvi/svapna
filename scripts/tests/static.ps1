@@ -1,4 +1,4 @@
-# The test agent's fast static checks for P1.0 to P1.6 (C14, C17), run by ci.ps1 after pnpm install; exits 1 if any check fails.
+# The test agent's fast static checks for P1.0 to P1.6 and P2.1 (C14, C17), run by ci.ps1 after pnpm install; exits 1 if any check fails.
 [CmdletBinding()]
 param()
 
@@ -1225,6 +1225,59 @@ Test-Case 'T-P1.6-55' 'each P1.6 addition has its own tests in its own crate (A1
         if (-not $hit) { "$rule has no test in $($where[$rule])" }
     }
     if ((Read-Text 'docs/specs/p1.6-app.md') -notmatch 'Q10 Live check') { 'Q10 (the live check) is no longer in the spec' }
+}
+
+function Get-PolicySources {
+    @(& git ls-files --cached --others --exclude-standard 'crates/policy/src' | Where-Object { $_ -match '\.rs$' })
+}
+
+Test-Case 'T-P2.1-055' 'svapna-policy has no I/O dependency and calls no I/O API (N1, I1, P1)' {
+    $ci = Read-Text 'scripts/ci.ps1'
+    $list = [regex]::Match($ci, '(?s)\$policyAllowedCrates = @\((.*?)\)')
+    if (-not $list.Success) { 'ci.ps1 has no $policyAllowedCrates allow list' }
+    else {
+        $allowed = @([regex]::Matches($list.Groups[1].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value })
+        foreach ($io in @('tokio', 'mio', 'reqwest', 'hyper', 'windows', 'windows-sys', 'winreg', 'dirs', 'tempfile', 'walkdir', 'ignore', 'notify', 'socket2', 'getrandom')) {
+            if ($allowed -contains $io) { "the policy allow list holds the I/O crate $io" }
+        }
+    }
+    if ($ci -notmatch "Invoke-Step 'policy purity check \(P2\.1 N1\)' \{ Test-PolicyPurity \}") { 'ci.ps1 does not run Test-PolicyPurity as a step' }
+    $sections = Get-TomlSections 'crates/policy/Cargo.toml'
+    $deps = @($sections['dependencies'] | ForEach-Object { ($_ -split '=')[0].Trim() } | Where-Object { $_ })
+    $extra = @($deps | Where-Object { @('brush-parser', 'serde', 'uuid') -notcontains $_ })
+    if ($extra.Count -gt 0) { "svapna-policy has normal dependencies beyond brush-parser, serde and uuid: $($extra -join ', ')" }
+    $banned = 'std::fs|std::env|std::process|std::net|SystemTime::now|Instant::now|std::io::stdin|\bFile::|#\[link'
+    foreach ($f in Get-PolicySources) {
+        $hits = @((Read-Text $f) -split "`n" | Select-String -Pattern $banned)
+        foreach ($h in $hits) { "${f}: $($h.Line.Trim())" }
+    }
+    $md = Get-VersionsMd
+    $lock = @(Get-CargoLockVersion 'brush-parser')
+    if ($lock.Count -ne 1) { "Cargo.lock has $($lock.Count) brush-parser versions" }
+    elseif (-not (Test-VersionRow $md 'brush-parser' $lock[0])) { "docs/versions.md has no brush-parser $($lock[0]) row" }
+    if ($md -notmatch 'brush-parser maintenance check \(P1\)') { 'docs/versions.md has no brush-parser maintenance check row' }
+    if ($md -notmatch "brush-parser's dependency tree does no I/O") { 'docs/versions.md has no no-I/O row for brush-parser' }
+}
+
+Test-Case 'T-P2.1-077' 'nothing in svapna-policy claims to be a security boundary (N6)' {
+    foreach ($f in Get-PolicySources) {
+        $text = (Read-Text $f) -replace '(?i)not a security boundary', '' -replace '(?i)not a guarantee', ''
+        foreach ($claim in @('sandbox', 'security boundary', 'secure boundary', 'prevents all', 'guarantee')) {
+            if ($text -match ('(?i)' + [regex]::Escape($claim))) { "${f} says '$claim'" }
+        }
+    }
+}
+
+Test-Case 'T-P2.1-078' 'the bash parser stays behind svapna-policy''s own tree (P1)' {
+    $lib = Read-Text 'crates/policy/src/lib.rs'
+    foreach ($line in ($lib -split "`n" | Where-Object { $_ -match '^\s*pub\s+use' })) {
+        if ($line -match 'brush') { "lib.rs re-exports a parser item: $($line.Trim())" }
+    }
+    if ($lib -match '(?m)^\s*pub\s+mod\s+shell') { 'lib.rs makes the shell module public' }
+    foreach ($f in Get-PolicySources) {
+        $hits = @((Read-Text $f) -split "`n" | Where-Object { $_ -match '^\s*pub\s' -and $_ -match 'brush_parser' })
+        foreach ($h in $hits) { "${f}: public item names brush_parser: $($h.Trim())" }
+    }
 }
 
 Write-Host ''
