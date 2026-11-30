@@ -588,14 +588,12 @@ async fn t98_delete_read_only() {
 
 /// T-P2.2-99 (tracked file, changed), daemon: a tracked file held open with no sharing and a changed last-write time can't be read, so X2's check can't finish: after about 2 s of retries the clone is kept as `checkUnfinished` and stays after a restart (X2, X3, A9, Fable's ruling on bug 21).
 #[tokio::test]
-#[ignore = "P2.2 code bug (X2, X3, Fable's ruling on bug 21): the check gives up on the locked tracked file at once (about 0.6 s) instead of retrying the locked read for X3's 2 seconds; the rest (kept, checkUnfinished, no pending entry, kept after a restart) holds"]
 async fn t99_locked_tracked_file_changed() {
     locked_tracked_file(true).await;
 }
 
 /// T-P2.2-99 (tracked file, unchanged), daemon: with the held file's stat data unchanged the check passes; the delete is retried, left for the next start, and finished there (X2, X3, A9).
 #[tokio::test]
-#[ignore = "P2.2 code bug (X2, X3, A9): with the held tracked file's stat data unchanged the clone is still kept as checkUnfinished: the content compare (svapna's index dated 1970 so git reads every tracked file) fails on the locked file, though dirty_files says a locked file counts as its stat data say"]
 async fn t99_locked_tracked_file_unchanged() {
     locked_tracked_file(false).await;
 }
