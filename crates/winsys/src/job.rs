@@ -186,7 +186,7 @@ fn query(
 pub fn spawn_in_job(command: &mut Command) -> io::Result<(Child, KillOnCloseJob)> {
     let job = KillOnCloseJob::new()?;
     command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
-    let mut child = command.spawn()?;
+    let mut child = crate::spawn::spawn(command)?;
     // SAFETY: the child's process handle is valid while `child` lives, and the job handle is valid.
     let assigned =
         unsafe { AssignProcessToJobObject(job.0.as_raw_handle(), child.as_raw_handle()) } != 0;

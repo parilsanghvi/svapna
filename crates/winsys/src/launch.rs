@@ -7,7 +7,6 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::ptr;
-use std::sync::Mutex;
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
@@ -31,9 +30,6 @@ use windows_sys::Win32::System::Threading::{
 
 use crate::job::KillOnCloseJob;
 use crate::wide;
-
-/// Serialises the moments our two handles are inheritable, so two launches never overlap there.
-static INHERIT_LOCK: Mutex<()> = Mutex::new(());
 
 /// What to start.
 #[derive(Debug, Clone, Copy)]
@@ -96,9 +92,7 @@ pub fn launch(l: &Launch<'_>) -> io::Result<(LaunchedProcess, File)> {
     let dir = wide(l.current_dir.as_os_str());
     let env = environment_block(l.environment);
     let pi = {
-        let _guard = INHERIT_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = crate::spawn::hold();
         make_inheritable(&write)?;
         make_inheritable(&null)?;
         let created = create(
