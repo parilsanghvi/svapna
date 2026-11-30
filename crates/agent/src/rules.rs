@@ -12,7 +12,10 @@ use svapna_policy::{
     Decision, Rule, RuleDraft, RulePattern, RuleProblem, RuleSet, RuleSource, ToolClass,
 };
 use svapna_protocol::{RuleChange, RuleChangeKind, RulesState, RulesStatusParams};
-use svapna_store::{ProjectId, StoreError, layout, read_whole_file, rfc3339_utc, write_file_whole};
+use svapna_store::{
+    ProjectId, StoreError, layout, read_whole_file, restore_line_endings, rfc3339_utc,
+    write_file_whole,
+};
 use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike, Value as Toml};
 
 /// The rules file's format version (R1).
@@ -422,6 +425,15 @@ fn changes(before: &[(String, String)], after: &[(String, String)]) -> Vec<RuleC
     out
 }
 
+/// The edited file's text with the original's line endings kept: untouched lines their own, new lines the usual one (R4, P1.2 S13).
+fn rendered(original: Option<&str>, doc: &DocumentMut) -> String {
+    let edited = doc.to_string();
+    match original {
+        Some(text) => restore_line_endings(text, &edited),
+        None => edited,
+    }
+}
+
 /// The table one new allow rule becomes (R2).
 fn rule_table(id: &str, draft: &RuleDraft, created_at: &str) -> Table {
     let mut t = Table::new();
@@ -692,11 +704,13 @@ impl RulesBook {
                 let (bom, text) = text_of(b).ok_or(RulesError::Unreadable)?;
                 (
                     bom,
-                    text.parse::<DocumentMut>()
+                    text.replace("\r\n", "\n")
+                        .parse::<DocumentMut>()
                         .map_err(|_| RulesError::Unreadable)?,
                 )
             }
         };
+        let original = bytes.as_deref().and_then(text_of).map(|(_, t)| t);
         let id = uuid::Uuid::now_v7().to_string();
         let table = rule_table(&id, draft, &rfc3339_utc(SystemTime::now()));
         match doc.get_mut("rule") {
@@ -716,7 +730,7 @@ impl RulesBook {
         if bom {
             out.extend_from_slice(UTF8_BOM);
         }
-        out.extend_from_slice(doc.to_string().as_bytes());
+        out.extend_from_slice(rendered(original, &doc).as_bytes());
         self.commit(project, &mut p, &out, was_recorded)?;
         Ok(id)
     }
@@ -731,7 +745,9 @@ impl RulesBook {
         let (bytes, was_recorded) = self.reread(project, &mut p)?;
         let bytes = bytes.ok_or(RulesError::UnknownRule)?;
         let (bom, text) = text_of(&bytes).ok_or(RulesError::UnknownRule)?;
+        let original = Some(text);
         let mut doc = text
+            .replace("\r\n", "\n")
             .parse::<DocumentMut>()
             .map_err(|_| RulesError::UnknownRule)?;
         if doc.get("v").and_then(Item::as_integer) != Some(RULES_VERSION) {
@@ -780,7 +796,7 @@ impl RulesBook {
         if bom {
             out.extend_from_slice(UTF8_BOM);
         }
-        out.extend_from_slice(doc.to_string().as_bytes());
+        out.extend_from_slice(rendered(original, &doc).as_bytes());
         self.commit(project, &mut p, &out, was_recorded)
     }
 
