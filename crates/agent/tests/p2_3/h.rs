@@ -205,6 +205,7 @@ pub fn spy(dir: &Path, name: &str, kind: ShellKind) -> Shell {
     Shell {
         kind,
         path: to,
+        git_bash: None,
         mounts: None,
         env: svapna_policy::EnvVars::default(),
     }
@@ -294,8 +295,14 @@ pub fn is_child() -> bool {
 pub fn in_child(name: &str, set: &[(OsString, OsString)], remove: &[&str]) {
     let exe = std::env::current_exe().expect("current exe");
     let mut cmd = Command::new(exe);
-    cmd.args([name, "--exact", "--nocapture", "--test-threads=1"])
-        .env(CHILD, "1");
+    cmd.args([
+        name,
+        "--exact",
+        "--nocapture",
+        "--test-threads=1",
+        "--include-ignored",
+    ])
+    .env(CHILD, "1");
     for r in remove {
         cmd.env_remove(r);
     }

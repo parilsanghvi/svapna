@@ -11,11 +11,18 @@ use crate::h::{self, Lab};
 
 fn fake_install(root: &Path, name: &str, with_bash: bool) -> PathBuf {
     let install = root.join(name);
-    std::fs::create_dir_all(install.join("bin")).expect("fake install");
+    let usr_bin = install.join("usr").join("bin");
+    std::fs::create_dir_all(&usr_bin).expect("fake install");
+    std::fs::create_dir_all(install.join("mingw64").join("bin")).expect("mingw64");
     if with_bash {
-        std::fs::write(install.join("bin").join("bash.exe"), "MZ").expect("fake bash");
+        std::fs::write(usr_bin.join("env.exe"), "MZ").expect("fake env");
+        std::fs::write(usr_bin.join("bash.exe"), "MZ").expect("fake bash");
     }
     install
+}
+
+fn usr_bin(install: &Path, exe: &str) -> PathBuf {
+    install.join("usr").join("bin").join(exe)
 }
 
 fn inputs(hklm: Option<&Path>, hkcu: Option<&Path>, exec: Option<&str>) -> ShellLocatorInputs {
@@ -65,7 +72,10 @@ fn t01_locator_order() {
         match want {
             Some(w) => {
                 assert_eq!(shell.kind, ShellKind::Bash, "row {i}");
-                assert_eq!(shell.path, w.join("bin").join("bash.exe"), "row {i}");
+                assert_eq!(shell.path, usr_bin(w, "env.exe"), "row {i}");
+                let gb = shell.git_bash.as_ref().expect("git_bash");
+                assert_eq!(gb.install, *w, "row {i}");
+                assert_eq!(gb.msystem, "MINGW64", "row {i}");
             }
             None => assert_eq!(shell.kind, ShellKind::Powershell, "row {i}"),
         }
@@ -75,11 +85,31 @@ fn t01_locator_order() {
     inp.machine_install_path = Some(trailing);
     let shell = Shell::locate(&inp);
     assert_eq!(shell.kind, ShellKind::Bash);
-    assert!(!shell.path.to_string_lossy().contains(r"\\bin"));
-    assert!(shell.path.ends_with(r"bin\bash.exe"));
+    assert!(!shell.path.to_string_lossy().contains(r"\\usr"));
+    assert!(shell.path.ends_with(r"usr\bin\env.exe"));
     let mut inp = inputs(None, None, None);
     inp.machine_install_path = Some(OsString::from(a.to_string_lossy().replace('\\', "/")));
     assert_eq!(Shell::locate(&inp).kind, ShellKind::Bash, "forward slashes");
+    for (name, file) in [("onlyEnv", "env.exe"), ("onlyBash", "bash.exe")] {
+        let g = fake_install(&lab.root, name, false);
+        std::fs::write(usr_bin(&g, file), "MZ").expect("one exe");
+        assert!(
+            git_bash_install(&inputs(Some(&g), None, None)).is_none(),
+            "{name}"
+        );
+    }
+    let old = lab.root.join("oldLayout");
+    std::fs::create_dir_all(old.join("bin")).expect("bin");
+    std::fs::write(old.join("bin").join("bash.exe"), "MZ").expect("launcher only");
+    assert!(
+        git_bash_install(&inputs(Some(&old), None, None)).is_none(),
+        "the launcher alone is not enough"
+    );
+    let arm = fake_install(&lab.root, "gArm", true);
+    std::fs::remove_dir_all(arm.join("mingw64")).expect("no mingw64");
+    std::fs::create_dir_all(arm.join("clangarm64").join("bin")).expect("clangarm64");
+    let shell = Shell::locate(&inputs(Some(&arm), None, None));
+    assert_eq!(shell.git_bash.expect("git_bash").msystem, "CLANGARM64");
 }
 
 /// T-P2.3-02: reading `git --exec-path` (B1). The coder's reading: only `mingw64` and `clangarm64` layouts count.
@@ -140,53 +170,51 @@ fn t02_exec_path_through_junction() {
     std::fs::remove_dir(&link).expect("remove junction");
 }
 
-/// T-P2.3-03: only a regular file counts as `bash.exe` (B1). The coder's reading: a symbolic link is not a regular file.
+/// T-P2.3-03: only regular files count as `usr\bin\env.exe` and `usr\bin\bash.exe` (B1). The coder's reading: a symbolic link is not a regular file.
 #[test]
 fn t03_regular_file_only() {
     let lab = Lab::new("t03");
-    let folder = lab.root.join("gFolder");
-    std::fs::create_dir_all(folder.join("bin").join("bash.exe")).expect("folder bash");
-    let junction = lab.root.join("gJunction");
-    std::fs::create_dir_all(junction.join("bin")).expect("bin");
-    std::fs::create_dir_all(lab.root.join("target")).expect("target");
-    let ok = h::output(
-        Command::new("cmd")
-            .args(["/c", "mklink", "/J"])
-            .arg(junction.join("bin").join("bash.exe"))
-            .arg(lab.root.join("target")),
-    )
-    .is_ok_and(|o| o.status.success());
-    assert!(ok, "junction");
-    let zero = lab.root.join("gZero");
-    std::fs::create_dir_all(zero.join("bin")).expect("bin");
-    std::fs::write(zero.join("bin").join("bash.exe"), b"").expect("zero");
-    let hard = lab.root.join("gHard");
-    std::fs::create_dir_all(hard.join("bin")).expect("bin");
     std::fs::write(lab.root.join("orig.exe"), "MZ").expect("orig");
-    std::fs::hard_link(lab.root.join("orig.exe"), hard.join("bin").join("bash.exe"))
-        .expect("hard link");
-    for (dir, want) in [
-        (&folder, false),
-        (&junction, false),
-        (&zero, true),
-        (&hard, true),
-    ] {
-        let got = git_bash_install(&inputs(Some(dir), None, None));
-        assert_eq!(got.is_some(), want, "{}", dir.display());
+    std::fs::create_dir_all(lab.root.join("target")).expect("target");
+    let make = |name: &str, which: &str, how: &str| -> Option<PathBuf> {
+        let g = fake_install(&lab.root, name, true);
+        let p = usr_bin(&g, which);
+        std::fs::remove_file(&p).expect("remove");
+        let ok = match how {
+            "folder" => std::fs::create_dir_all(&p).is_ok(),
+            "junction" => h::output(
+                Command::new("cmd")
+                    .args(["/c", "mklink", "/J"])
+                    .arg(&p)
+                    .arg(lab.root.join("target")),
+            )
+            .is_ok_and(|o| o.status.success()),
+            "zero" => std::fs::write(&p, b"").is_ok(),
+            "hard" => std::fs::hard_link(lab.root.join("orig.exe"), &p).is_ok(),
+            _ => std::os::windows::fs::symlink_file(lab.root.join("orig.exe"), &p).is_ok(),
+        };
+        ok.then_some(g)
+    };
+    for which in ["bash.exe", "env.exe"] {
+        for (how, want) in [
+            ("folder", false),
+            ("junction", false),
+            ("zero", true),
+            ("hard", true),
+            ("symlink", false),
+        ] {
+            let Some(g) = make(&format!("g-{which}-{how}"), which, how) else {
+                assert_eq!(how, "symlink", "{how}");
+                println!("SKIPPED (symbolic-link row): needs Developer Mode or admin");
+                continue;
+            };
+            let got = git_bash_install(&inputs(Some(&g), None, None));
+            assert_eq!(got.is_some(), want, "{which} as {how}");
+            if how == "junction" {
+                std::fs::remove_dir(usr_bin(&g, which)).expect("remove junction");
+            }
+        }
     }
-    std::fs::remove_dir(junction.join("bin").join("bash.exe")).expect("remove junction");
-    let sym = lab.root.join("gSym");
-    std::fs::create_dir_all(sym.join("bin")).expect("bin");
-    if std::os::windows::fs::symlink_file(
-        lab.root.join("orig.exe"),
-        sym.join("bin").join("bash.exe"),
-    )
-    .is_err()
-    {
-        println!("SKIPPED (symbolic-link row): needs Developer Mode or admin");
-        return;
-    }
-    assert!(git_bash_install(&inputs(Some(&sym), None, None)).is_none());
 }
 
 /// T-P2.3-04: with a fake `bash.exe` first on PATH, the shell found and launched is still Git for Windows' launcher (B1, N4, A6).
@@ -201,7 +229,7 @@ fn t04_never_bash_on_path() {
                 "{}",
                 shell.path.display()
             );
-            assert!(shell.path.ends_with(r"bin\bash.exe"));
+            assert!(shell.path.ends_with(r"usr\bin\env.exe"));
             assert!(
                 !shell
                     .path
@@ -510,4 +538,33 @@ fn t11_home_matches_git_bash() {
         &[],
         &["HOME", "HOMEDRIVE", "HOMEPATH"],
     );
+}
+
+/// T-P2.3-11 (g): with `HOME` set but empty, the reported `HOME` is the folder bash's `$HOME` names (B3, E1, P2.1 I4).
+#[test]
+#[ignore = "P2.3 code bug (B3, E1): with HOME set but empty, B3 reports USERPROFILE as HOME but bash sees HOME as `=`, a relative path under the start folder"]
+fn t11_empty_home() {
+    if h::is_child() {
+        let Some(_) = h::bash() else { return };
+        let shell = Shell::detect();
+        let lab = Lab::new("t11e");
+        let r = h::run_in(
+            &shell,
+            &lab,
+            "printf '[%s]\n' \"${HOME-unset}\"; cygpath -w \"$HOME\"",
+        );
+        let lines: Vec<&str> = r.log_text.lines().collect();
+        let home = shell.env.home.clone().expect("home known");
+        assert_eq!(
+            norm(lines[1]),
+            norm(&home),
+            "bash sees HOME as {}",
+            lines[0]
+        );
+        return;
+    }
+    if h::bash().is_none() {
+        return;
+    }
+    h::in_child("a_find::t11_empty_home", &h::vars(&[("HOME", "")]), &[]);
 }

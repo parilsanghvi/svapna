@@ -86,7 +86,6 @@ const KEPT: &[&str] = &[
     "GIT_PREFIXES",
     "GIT_SSH_COMMAND",
     "GIT_EXEC_PATH",
-    "GIT_ASKPASS",
     "GIT_CONFIG_KEY_",
     "GIT_CONFIG_KEY_x",
     "GIT_CONFIG_VALUE_-1",
@@ -96,7 +95,7 @@ const KEPT: &[&str] = &[
     "EMPTY",
 ];
 
-/// T-P2.3-35, 36: the child's environment is the base minus E2's names (case-insensitively) plus `GIT_TERMINAL_PROMPT=0`, with no name twice (E1, E2, E4, F2; the coder's reading of `GIT_CONFIG_KEY_<n>`: digits only).
+/// T-P2.3-35, 36: the child's environment is the base minus E2's names (case-insensitively) plus E4's four variables, with no name twice (E1, E2, E4, F2; the coder's reading of `GIT_CONFIG_KEY_<n>`: digits only).
 #[test]
 fn t35_t36_child_environment() {
     if h::is_child() {
@@ -127,10 +126,9 @@ fn t35_t36_child_environment() {
             let want = base.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
             assert_eq!(h::spy_var(&rep, name), want, "{name}");
         }
-        assert_eq!(
-            h::spy_var(&rep, "GIT_TERMINAL_PROMPT").as_deref(),
-            Some("0")
-        );
+        for (name, value) in E4 {
+            assert_eq!(h::spy_var(&rep, name).as_deref(), Some(value), "{name}");
+        }
         assert_eq!(
             h::spy_var(&rep, "GREETING").as_deref(),
             Some("héllo 日本 😀")
@@ -139,7 +137,7 @@ fn t35_t36_child_environment() {
         for (k, v) in &base {
             let upper = k.to_ascii_uppercase();
             if REMOVED.iter().any(|r| r.eq_ignore_ascii_case(k))
-                || upper == "GIT_TERMINAL_PROMPT"
+                || E4.iter().any(|(n, _)| *n == upper)
                 || k == h::CHILD
             {
                 continue;
@@ -555,50 +553,62 @@ fn http_401_server() -> u16 {
     port
 }
 
-/// T-P2.3-42 (a to e): `GIT_TERMINAL_PROMPT=0` is set exactly once, git fails fast instead of prompting, and E4 adds nothing else (E4, N5).
+/// E4's variables and their fixed values (Paril's call A on Q31).
+const E4: [(&str, &str); 4] = [
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("GCM_INTERACTIVE", "never"),
+    ("GIT_ASKPASS", ""),
+    ("SSH_ASKPASS_REQUIRE", "never"),
+];
+
+/// T-P2.3-42 (a to f): E4's four variables are set exactly once with svapna's values whatever the user set, and git fails fast instead of prompting, with or without Git Credential Manager (E4, N5; Paril's call A on Q31).
 #[test]
-fn t42_terminal_prompt_off() {
+fn t42_prompts_fail_fast() {
     if h::is_child() {
         let (_, rep) = spy_run("t42c", "out=6f6b", &[]);
-        let all: Vec<(String, String)> = h::spy_env(&rep)
-            .into_iter()
-            .filter(|(k, _)| k.eq_ignore_ascii_case("GIT_TERMINAL_PROMPT"))
-            .collect();
-        assert_eq!(all, [("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned())]);
-        let keep = std::env::var("P23_KEEP").is_ok();
-        for n in ["GCM_INTERACTIVE", "GIT_ASKPASS", "SSH_ASKPASS_REQUIRE"] {
-            assert_eq!(h::spy_var(&rep, n), std::env::var(n).ok(), "{n}");
-            if !keep {
-                assert!(h::spy_var(&rep, n).is_none());
-            }
+        for (name, value) in E4 {
+            let all: Vec<(String, String)> = h::spy_env(&rep)
+                .into_iter()
+                .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+                .collect();
+            assert_eq!(all, [(name.to_owned(), value.to_owned())], "{name}");
         }
         if let Some(b) = h::bash() {
             let port = http_401_server();
             let lab = Lab::new("t42g");
-            let started = std::time::Instant::now();
-            let r = h::run_opts(
-                b,
-                &lab.ws,
-                &format!("git -c credential.helper= ls-remote http://127.0.0.1:{port}/x.git"),
-                &Opts {
-                    timeout: h::secs(30),
-                    ..Opts::default()
-                },
-            );
-            assert!(
-                started.elapsed() < std::time::Duration::from_secs(10),
-                "git waited"
-            );
-            assert!(
-                !r.ok && r.log_text.contains("terminal prompts disabled"),
-                "{}",
-                r.log_text
-            );
+            for cmd in [
+                format!("git -c credential.helper= ls-remote http://127.0.0.1:{port}/x.git"),
+                format!("git ls-remote http://127.0.0.1:{port}/x.git"),
+                format!(
+                    "git -c core.askPass=false-askpass-p23 ls-remote http://127.0.0.1:{port}/x.git"
+                ),
+            ] {
+                let started = std::time::Instant::now();
+                let r = h::run_opts(
+                    b,
+                    &lab.ws,
+                    &cmd,
+                    &Opts {
+                        timeout: h::secs(60),
+                        ..Opts::default()
+                    },
+                );
+                assert!(
+                    started.elapsed() < std::time::Duration::from_secs(20),
+                    "{cmd}: git waited {:?}",
+                    started.elapsed()
+                );
+                assert!(!r.ok && !r.timed_out, "{cmd}: {}", r.log_text);
+                assert!(
+                    !r.log_text.contains("false-askpass-p23"),
+                    "{cmd}: the askpass program ran"
+                );
+            }
         }
         return;
     }
     h::in_child(
-        "c_env::t42_terminal_prompt_off",
+        "c_env::t42_prompts_fail_fast",
         &[],
         &[
             "GIT_TERMINAL_PROMPT",
@@ -608,66 +618,65 @@ fn t42_terminal_prompt_off() {
         ],
     );
     h::in_child(
-        "c_env::t42_terminal_prompt_off",
-        &h::vars(&[("git_terminal_prompt", "1")]),
-        &[],
-    );
-    h::in_child(
-        "c_env::t42_terminal_prompt_off",
+        "c_env::t42_prompts_fail_fast",
         &h::vars(&[
-            ("GCM_INTERACTIVE", "always"),
+            ("git_terminal_prompt", "1"),
+            ("gcm_interactive", "always"),
             ("GIT_ASKPASS", "x.exe"),
             ("SSH_ASKPASS_REQUIRE", "force"),
-            ("P23_KEEP", "1"),
         ]),
         &[],
     );
 }
 
-/// T-P2.3-42 (f), pending Q31: the fail-fast option for sign-in prompts.
-#[test]
-#[ignore = "pending Q31 (Paril): whether E4 adds GCM_INTERACTIVE=never, an empty GIT_ASKPASS and SSH_ASKPASS_REQUIRE=never"]
-fn t42f_sign_in_prompts_fail_fast() {
-    let (_, rep) = spy_run("t42f", "out=6f6b", &[]);
-    assert_eq!(
-        h::spy_var(&rep, "GCM_INTERACTIVE").as_deref(),
-        Some("never")
-    );
-    assert_eq!(h::spy_var(&rep, "GIT_ASKPASS").as_deref(), Some(""));
-    assert_eq!(
-        h::spy_var(&rep, "SSH_ASKPASS_REQUIRE").as_deref(),
-        Some("never")
-    );
-}
-
-/// T-P2.3-43: Git Bash's launcher adds its own variables and tool folders (E1, A11).
+/// T-P2.3-43: svapna sets what Git's launcher would: `MSYSTEM`, `EXEPATH`, `PLINK_PROTOCOL`, `TERM` and `HOME` when unset, and the `PATH` prefix (E1; Paril's call D).
 #[test]
 fn t43_launcher_variables() {
     if h::is_child() {
         let Some(b) = h::bash() else { return };
+        let gb = b.git_bash.as_ref().expect("git_bash");
         let lab = Lab::new("t43c");
         let r = h::run_in(
             b,
             &lab,
-            "for n in MSYSTEM EXEPATH PLINK_PROTOCOL TERM HOME; do printf '%s=%s\\n' $n \"${!n}\"; done; echo \"$PATH\"",
+            "for n in MSYSTEM EXEPATH PLINK_PROTOCOL TERM; do printf '%s=%s\\n' $n \"${!n}\"; done; cygpath -w \"$HOME\"; echo \"$PATH\"",
         );
-        for n in ["MSYSTEM", "EXEPATH", "PLINK_PROTOCOL", "TERM", "HOME"] {
-            let line = r
-                .log_text
+        let get = |n: &str| {
+            r.log_text
                 .lines()
-                .find(|l| l.starts_with(&format!("{n}=")))
-                .expect("line");
-            assert!(line.len() > n.len() + 1, "{n} is empty: {}", r.log_text);
-        }
-        let path = r.log_text.lines().last().expect("PATH");
-        let mingw = path
-            .find("/mingw64/bin")
-            .or_else(|| path.find("/clangarm64/bin"))
-            .expect("tool folder");
+                .find_map(|l| l.strip_prefix(&format!("{n}=")))
+                .unwrap_or_default()
+                .to_owned()
+        };
+        assert_eq!(get("MSYSTEM"), gb.msystem);
+        assert_eq!(get("EXEPATH"), gb.install.join("bin").to_string_lossy());
+        let user_term = std::env::var("P23_TERM").ok();
+        assert_eq!(
+            get("PLINK_PROTOCOL"),
+            if user_term.is_some() { "plink" } else { "ssh" }
+        );
+        assert_eq!(
+            get("TERM"),
+            user_term.as_deref().unwrap_or("xterm-256color")
+        );
+        let lines: Vec<&str> = r.log_text.lines().collect();
+        let home = std::path::PathBuf::from(lines[4].trim());
+        let want_home = std::env::var_os("HOME").map_or_else(
+            || std::path::PathBuf::from(b.env.home.clone().expect("home known")),
+            std::path::PathBuf::from,
+        );
+        assert_eq!(h::long(&home), h::long(&want_home), "HOME");
+        let path = lines[5];
+        let msys_lower = gb.msystem.to_ascii_lowercase();
+        assert!(
+            path.starts_with(&format!("/{msys_lower}/bin:/usr/bin:")),
+            "{path}"
+        );
         let marker = path
             .find("svapna-p23-path-marker")
             .expect("base PATH entry");
-        assert!(mingw < marker, "{path}");
+        let home_bin = path.find("/bin:").expect("bin");
+        assert!(home_bin < marker, "{path}");
         return;
     }
     if h::bash().is_none() {
@@ -679,10 +688,54 @@ fn t43_launcher_variables() {
     let mut path = std::env::var_os("PATH").unwrap_or_default();
     path.push(";");
     path.push(&marker);
+    let p = (OsString::from("PATH"), path);
     h::in_child(
         "c_env::t43_launcher_variables",
-        &[(OsString::from("PATH"), path)],
-        &["HOME"],
+        std::slice::from_ref(&p),
+        &["HOME", "TERM", "PLINK_PROTOCOL"],
+    );
+    let home = lab.root.join("home é");
+    std::fs::create_dir_all(&home).expect("home");
+    let mut set = vec![p];
+    set.extend(h::vars(&[
+        ("HOME", &home.to_string_lossy()),
+        ("TERM", "dumb"),
+        ("P23_TERM", "dumb"),
+        ("PLINK_PROTOCOL", "plink"),
+    ]));
+    h::in_child("c_env::t43_launcher_variables", &set, &[]);
+}
+
+/// T-P2.3-43 (MSYS): `MSYS=noglob` is svapna's for `env.exe` alone; inside bash and its children `MSYS` is unset, or the user's own value (E1, X2; Paril's call D).
+#[test]
+fn t43_msys_not_passed_on() {
+    if h::is_child() {
+        let Some(b) = h::bash() else { return };
+        let lab = Lab::new("t43m");
+        let r = h::run_in(
+            b,
+            &lab,
+            "printf '%s\\n' \"${MSYS-unset}\"; cmd //c \"if defined MSYS (echo cmd=%MSYS%) else (echo cmd=unset)\"; bash -c 'printf \"%s\\n\" \"${MSYS-unset}\"'",
+        );
+        let want = std::env::var("MSYS").unwrap_or_else(|_| "unset".to_owned());
+        let lines: Vec<&str> = r.log_text.lines().map(str::trim).collect();
+        assert_eq!(
+            lines,
+            [want.as_str(), &format!("cmd={want}"), want.as_str()],
+            "{}",
+            r.log_text
+        );
+        assert!(!r.log_text.contains("noglob"));
+        return;
+    }
+    if h::bash().is_none() {
+        return;
+    }
+    h::in_child("c_env::t43_msys_not_passed_on", &[], &["MSYS"]);
+    h::in_child(
+        "c_env::t43_msys_not_passed_on",
+        &h::vars(&[("MSYS", "winsymlinks:nativestrict \"x\"")]),
+        &[],
     );
 }
 
