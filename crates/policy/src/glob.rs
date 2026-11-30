@@ -270,13 +270,25 @@ impl Glob {
         row[n] && (!self.dir_only || is_folder != Some(false))
     }
 
-    /// Whether an allow rule covers `path`: an anchored literal file rule names only that path (L3, N4).
-    pub(crate) fn allows(&self, path: &NormPath, bases: Bases<'_>, is_folder: bool) -> bool {
-        if self.is_anchored_literal() && !self.dir_only {
-            self.names_exactly(path, bases, is_folder)
-        } else {
-            self.matches(path, bases, Some(is_folder))
+    /// Whether an allow rule covers `path`; an anchored literal also covers what is under it only when it names an existing folder (R2, L3).
+    pub(crate) fn allows(
+        &self,
+        path: &NormPath,
+        bases: Bases<'_>,
+        is_folder: bool,
+        existing_folder: impl Fn(&NormPath) -> bool,
+    ) -> bool {
+        if !self.is_anchored_literal() || self.dir_only {
+            return self.matches(path, bases, Some(is_folder));
         }
+        let Some(rel) = self.relative(path, bases) else {
+            return false;
+        };
+        let m = self.segs.len();
+        if rel.len() < m || !self.prefix_matches(rel)[m] {
+            return false;
+        }
+        rel.len() == m || existing_folder(&path.prefix(path.len() - rel.len() + m))
     }
 
     /// Whether an anchored literal pattern names exactly `path` (W5).

@@ -53,7 +53,7 @@ impl NormPath {
     }
 
     /// The first `k` components (`k` at least 1).
-    fn prefix(&self, k: usize) -> Self {
+    pub(crate) fn prefix(&self, k: usize) -> Self {
         let k = k.clamp(1, self.comps.len());
         Self {
             comps: self.comps[..k].to_vec(),

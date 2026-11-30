@@ -215,7 +215,14 @@ impl Judge<'_> {
         let bases = self.bases();
         let folder = r.exists && r.is_folder;
         self.path_rules(Decision::Allow, classes)
-            .filter(|(_, glob)| glob.allows(&r.final_path, bases, folder))
+            .filter(|(_, glob)| {
+                glob.allows(&r.final_path, bases, folder, |p| {
+                    self.input
+                        .resolver
+                        .facts(&p.display())
+                        .is_ok_and(|f| f.is_folder())
+                })
+            })
             .map(|(id, _)| id.to_owned())
             .collect()
     }
