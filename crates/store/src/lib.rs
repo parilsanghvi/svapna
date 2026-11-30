@@ -27,7 +27,7 @@ pub use config::{
     SetConfigError, is_valid_model_name, load_config, set_config_value,
 };
 pub use error::StoreError;
-pub use fsx::RETRY_WINDOW;
+pub use fsx::{RETRY_WINDOW, read_whole_file, write_file_whole};
 pub use git::{GitLocatorInputs, git_candidates, locate_git};
 pub use ids::{ChatId, IdKind, InvalidId, ProjectId, Provider, is_lowercase_uuid};
 pub use jsonl::{SCHEMA_VERSION, torn_path};
