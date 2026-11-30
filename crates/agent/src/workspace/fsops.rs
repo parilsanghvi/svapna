@@ -101,6 +101,9 @@ fn clear_readonly(path: &Path, attributes: u32) {
 
 /// Removes one entry: a link as a link, a folder with everything in it (links inside as links), a file with its read-only attribute cleared (X3).
 pub(crate) fn remove_entry(path: &Path) -> io::Result<()> {
+    // Verbatim, so names Windows would otherwise treat as devices or trim (`CON`, `a.`, `b `) are deleted as files.
+    let verbatim = fsinfo::verbatim(path)?;
+    let path = verbatim.as_path();
     let meta = match fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
