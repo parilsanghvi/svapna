@@ -15,7 +15,7 @@ use super::{AnswerRequest, Fault, Loop, OpenAsk, RunWorkspace, TurnCall, Writabl
 use crate::permit::{self, INIT_DECLINED, TARGET_CHANGED, USER_DENIED};
 use crate::shell::{self, HeldKeys, RunRequest, Timeout};
 use crate::tools::files::Target;
-use crate::tools::paths::{Sandbox, is_secret_path};
+use crate::tools::paths::{PathError, Sandbox, is_secret_path};
 use crate::tools::{
     self, EDIT_FILE, LIST, READ_FILE, RUN_SHELL, SEARCH, ToolContext, ToolRun, WRITE_FILE, edit,
     write,
@@ -117,6 +117,36 @@ fn display_path(path: &Path, start: &Path) -> String {
     } else {
         rel.join("/")
     }
+}
+
+/// The sandbox a read tool runs in (T5, T6): `read_file` reaches only the final path judged; `list` and `search` the workspace, or the judged folder outside it.
+fn read_sandbox(
+    name: &str,
+    judged: Option<&Path>,
+    inside: bool,
+    ws: &RunWorkspace,
+    home: &Path,
+) -> Result<Sandbox, Done> {
+    let base = permit::start_folder(&ws.root, &ws.start);
+    let exists = judged.is_some_and(|p| svapna_winsys::fsinfo::final_path(p).is_ok());
+    Ok(match judged {
+        Some(p) if exists && name == READ_FILE => {
+            let sandbox = Sandbox::outside(p, &base, home);
+            if inside && is_secret_path(p) {
+                sandbox.exempt_secret(p)
+            } else {
+                sandbox
+            }
+        }
+        Some(p) if exists && !inside => Sandbox::outside(p, &base, home),
+        Some(_) if !inside => {
+            return Err(Done::of(ToolRun::error(
+                PathError::NotFound.to_string(),
+                format!("{name}: failed"),
+            )));
+        }
+        _ => Sandbox::with_base(&ws.root, &base, home),
+    })
 }
 
 impl Loop {
@@ -534,13 +564,9 @@ impl Loop {
             READ_FILE | LIST | SEARCH => {
                 let excludes = self.global_excludes.clone();
                 blocking(move || {
-                    let base = permit::start_folder(&ws.root, &ws.start);
-                    let sandbox = match &judged {
-                        Some(p) if !inside => Sandbox::outside(p, &base, &home),
-                        Some(p) if name == READ_FILE && is_secret_path(p) => {
-                            Sandbox::with_base(&ws.root, &base, &home).exempt_secret(p)
-                        }
-                        _ => Sandbox::with_base(&ws.root, &base, &home),
+                    let sandbox = match read_sandbox(&name, judged.as_deref(), inside, &ws, &home) {
+                        Ok(sandbox) => sandbox,
+                        Err(done) => return done,
                     };
                     let ctx = ToolContext {
                         sandbox,

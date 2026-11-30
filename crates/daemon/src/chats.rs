@@ -445,6 +445,8 @@ impl ChatHub {
         if let Some(rt) = state.chats.get_mut(chat)
             && rt.run.as_ref().is_some_and(|r| r.claim == claim)
         {
+            // P2.4 A2: a run that ends holds no prompt.
+            rt.ask = None;
             if ended == ChatState::Idle && !shutting_down && !rt.queue.pending.is_empty() {
                 rt.next_turn = Some(std::mem::take(&mut rt.queue.pending));
                 rt.run = Some(RunRt {
@@ -662,6 +664,7 @@ impl ChatHub {
             && rt.run.as_ref().is_some_and(|r| r.claim == claim)
         {
             rt.run = None;
+            rt.ask = None;
             rt.queue.return_pending();
         }
         drop(state);
