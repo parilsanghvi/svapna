@@ -6,7 +6,10 @@ use std::os::windows::process::CommandExt as _;
 use std::process::{Child, Command};
 use std::ptr;
 
-use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{
+    ERROR_MORE_DATA, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
+use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
@@ -19,7 +22,7 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION,
-    ResumeThread, THREAD_SUSPEND_RESUME,
+    ResumeThread, THREAD_SUSPEND_RESUME, WaitForSingleObject,
 };
 
 /// An anonymous Job Object that kills every process in it when terminated or when its last handle closes.
@@ -137,6 +140,38 @@ impl KillOnCloseJob {
         }
         // SAFETY: `raw` is a valid process handle we own.
         let process = unsafe { OwnedHandle::from_raw_handle(raw) };
+        let mut result = 0;
+        // SAFETY: both handles are valid for the call and `result` is a valid out pointer.
+        if unsafe {
+            IsProcessInJob(
+                process.as_raw_handle(),
+                self.0.as_raw_handle(),
+                &raw mut result,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(result != 0)
+    }
+
+    /// Whether the live process `pid` is in this job or a job nested in it; one that has exited is an error (P2.4 C1).
+    /// # Errors
+    /// Fails if the process can't be opened with limited query rights, has exited, or the job can't be queried.
+    pub fn contains_live_process(&self, pid: u32) -> io::Result<bool> {
+        // SAFETY: plain call; a null return is checked.
+        let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, 0, pid) };
+        if raw.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `raw` is a valid process handle we own.
+        let process = unsafe { OwnedHandle::from_raw_handle(raw) };
+        // SAFETY: the handle is valid and has SYNCHRONIZE access; a zero wait only polls.
+        match unsafe { WaitForSingleObject(process.as_raw_handle(), 0) } {
+            WAIT_TIMEOUT => {}
+            WAIT_OBJECT_0 => return Err(io::Error::other("the process has exited")),
+            _ => return Err(io::Error::last_os_error()),
+        }
         let mut result = 0;
         // SAFETY: both handles are valid for the call and `result` is a valid out pointer.
         if unsafe {
