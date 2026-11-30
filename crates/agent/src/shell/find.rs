@@ -54,13 +54,40 @@ impl ShellLocatorInputs {
     }
 }
 
+/// A Git for Windows install, which svapna starts bash from directly through `usr\bin\env.exe` (X2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitBash {
+    /// The install folder.
+    pub install: PathBuf,
+    /// The `MSYSTEM` Git's own `bin\bash.exe` launcher sets: `MINGW64`, or `CLANGARM64` on ARM64 (E1).
+    pub msystem: String,
+}
+
+impl GitBash {
+    /// `<install>\<mingw64 or clangarm64>\bin`, first on the launcher's `PATH`.
+    #[must_use]
+    pub fn native_bin(&self) -> PathBuf {
+        self.install
+            .join(self.msystem.to_ascii_lowercase())
+            .join("bin")
+    }
+
+    /// `<install>\usr\bin`, where git's Unix tools live.
+    #[must_use]
+    pub fn usr_bin(&self) -> PathBuf {
+        self.install.join("usr").join("bin")
+    }
+}
+
 /// The shell commands run in, found once at daemon start and again when a chat's workspace becomes ready (B3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shell {
     /// Git Bash or the PowerShell fallback (B2).
     pub kind: ShellKind,
-    /// The executable: `<install>\bin\bash.exe` or `powershell.exe` under the system's Windows folder.
+    /// The executable started: `<install>\usr\bin\env.exe`, which runs bash, or `powershell.exe` under the system's Windows folder.
     pub path: PathBuf,
+    /// The Git for Windows install under Git Bash; `None` under PowerShell.
+    pub git_bash: Option<GitBash>,
     /// Git Bash's mount table (P2.1 I3); `None` under PowerShell.
     pub mounts: Option<Mounts>,
     /// `HOME` and `USERPROFILE` as the shell will see them (P2.1 I4); `None` where they can't be known.
@@ -79,11 +106,17 @@ impl Shell {
     pub fn locate(inputs: &ShellLocatorInputs) -> Self {
         let vars = inputs.environment.as_slice();
         if let Some(install) = git_bash_install(inputs) {
-            let path = bash_exe(&install);
+            let path = env_exe(&install);
             let mounts = read_mounts(&install, inputs.temp_dir.as_deref());
+            let arm = !install.join("mingw64").is_dir() && install.join("clangarm64").is_dir();
+            let msystem = if arm { "CLANGARM64" } else { "MINGW64" };
             return Self {
                 kind: ShellKind::Bash,
                 path,
+                git_bash: Some(GitBash {
+                    install,
+                    msystem: msystem.to_owned(),
+                }),
                 mounts: Some(mounts),
                 env: EnvVars {
                     home: launcher_home(vars).map(lossy),
@@ -103,6 +136,7 @@ impl Shell {
         Self {
             kind: ShellKind::Powershell,
             path,
+            git_bash: None,
             mounts: None,
             env: EnvVars {
                 home: lookup(vars, "HOME").map(lossy),
@@ -118,7 +152,7 @@ impl Shell {
     }
 }
 
-/// The Git for Windows install folder whose `bin\bash.exe` is a regular file, in B1's order.
+/// The Git for Windows install folder whose `usr\bin\env.exe` and `usr\bin\bash.exe` are regular files, in B1's order.
 #[must_use]
 pub fn git_bash_install(inputs: &ShellLocatorInputs) -> Option<PathBuf> {
     let from_registry = [&inputs.machine_install_path, &inputs.user_install_path]
@@ -129,14 +163,16 @@ pub fn git_bash_install(inputs: &ShellLocatorInputs) -> Option<PathBuf> {
         .git_exec_path
         .as_deref()
         .and_then(install_from_exec_path);
-    from_registry
-        .chain(from_git)
-        .find(|install| install.is_absolute() && is_regular_file(&bash_exe(install)))
+    from_registry.chain(from_git).find(|install| {
+        install.is_absolute()
+            && is_regular_file(&env_exe(install))
+            && is_regular_file(&install.join("usr").join("bin").join("bash.exe"))
+    })
 }
 
-/// `<install>\bin\bash.exe`, the launcher that puts git's Unix tools on PATH.
-fn bash_exe(install: &Path) -> PathBuf {
-    install.join("bin").join("bash.exe")
+/// `<install>\usr\bin\env.exe`, the MSYS2 program svapna starts bash through (X2).
+fn env_exe(install: &Path) -> PathBuf {
+    install.join("usr").join("bin").join("env.exe")
 }
 
 fn is_regular_file(path: &Path) -> bool {
@@ -202,7 +238,7 @@ fn exec_path(git: &Path) -> Option<OsString> {
 }
 
 /// A variable's value, its name compared case-insensitively as Windows does.
-fn lookup<'a>(vars: &'a [(OsString, OsString)], name: &str) -> Option<&'a OsStr> {
+pub(crate) fn lookup<'a>(vars: &'a [(OsString, OsString)], name: &str) -> Option<&'a OsStr> {
     vars.iter()
         .find(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case(name))
         .map(|(_, v)| v.as_os_str())
@@ -213,7 +249,7 @@ fn lossy(s: impl AsRef<OsStr>) -> String {
 }
 
 /// `HOME` as Git Bash's launcher leaves it: as set, else `HOMEDRIVE` plus `HOMEPATH` when that is a folder, else `USERPROFILE`.
-fn launcher_home(vars: &[(OsString, OsString)]) -> Option<OsString> {
+pub(crate) fn launcher_home(vars: &[(OsString, OsString)]) -> Option<OsString> {
     if let Some(home) = lookup(vars, "HOME").filter(|h| !h.is_empty()) {
         return Some(home.to_owned());
     }

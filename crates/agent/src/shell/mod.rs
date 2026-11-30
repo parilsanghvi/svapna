@@ -7,9 +7,9 @@ mod mounts;
 mod output;
 mod run;
 
-pub use cmdline::{CommandRefusal, MAX_BASH_COMMAND, MAX_COMMAND_LINE, check_command};
+pub use cmdline::{CommandRefusal, MAX_COMMAND_LINE, check_command};
 pub use env::HeldKeys;
-pub use find::{Shell, ShellLocatorInputs, git_bash_install};
+pub use find::{GitBash, Shell, ShellLocatorInputs, git_bash_install};
 pub use mounts::{Mount, Mounts, parse_fstab, read_mounts};
 pub use output::{
     LOG_MAX_BYTES, LOG_PART_BYTES, MODEL_MAX_BYTES, MODEL_MAX_CHARS, MODEL_PART_BYTES,

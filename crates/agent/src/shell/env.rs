@@ -4,6 +4,8 @@ use std::ffi::OsString;
 
 use svapna_protocol::Secret;
 
+use super::find::{GitBash, launcher_home, lookup};
+
 /// The keys svapna holds, as the caller read them from the keychain (E2).
 #[derive(Debug, Clone, Copy)]
 pub enum HeldKeys<'a> {
@@ -65,8 +67,13 @@ const SECRET_SUFFIXES: &[&str] = &[
 /// The shortest value redacted for its name (E3).
 const MIN_SECRET_CHARS: usize = 8;
 
-/// The variables added to every child, replacing any of the same name (E4).
-const ADDED: &[(&str, &str)] = &[("GIT_TERMINAL_PROMPT", "0")];
+/// The variables added to every child, replacing any of the same name, so git and ssh fail instead of prompting (E4).
+const ADDED: &[(&str, &str)] = &[
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("GCM_INTERACTIVE", "never"),
+    ("GIT_ASKPASS", ""),
+    ("SSH_ASKPASS_REQUIRE", "never"),
+];
 
 /// One value to redact, and the name its placeholder shows (O4).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,6 +147,61 @@ fn push_unique(list: &mut Vec<Redaction>, value: &str, name: &str) {
             placeholder: format!("[redacted:{name}]"),
         });
     }
+}
+
+/// What Git's `bin\bash.exe` launcher would add, since svapna starts bash without it (E1): `MSYSTEM`, `EXEPATH`, `PLINK_PROTOCOL` and `TERM` when unset, `HOME` as the launcher picks it when unset, and its folders at the front of `PATH`. `MSYS` becomes `noglob` for `env.exe` alone; the user's own value, if any, is returned for bash.
+pub(crate) fn add_git_bash(
+    vars: &mut Vec<(OsString, OsString)>,
+    git_bash: &GitBash,
+) -> Option<OsString> {
+    let user_msys = take(vars, "MSYS");
+    set(vars, "MSYSTEM", OsString::from(&git_bash.msystem));
+    set(
+        vars,
+        "EXEPATH",
+        git_bash.install.join("bin").into_os_string(),
+    );
+    if lookup(vars, "PLINK_PROTOCOL").is_none() {
+        set(vars, "PLINK_PROTOCOL", OsString::from("ssh"));
+    }
+    if lookup(vars, "TERM").is_none() {
+        set(vars, "TERM", OsString::from("xterm-256color"));
+    }
+    if lookup(vars, "HOME").is_none()
+        && let Some(home) = launcher_home(vars)
+    {
+        set(vars, "HOME", home);
+    }
+    let mut path = git_bash.native_bin().into_os_string();
+    path.push(";");
+    path.push(git_bash.usr_bin());
+    path.push(";");
+    if let Some(home) = lookup(vars, "HOME") {
+        path.push(std::path::Path::new(home).join("bin"));
+        path.push(";");
+    }
+    if let Some(rest) = take(vars, "PATH") {
+        path.push(rest);
+    }
+    set(vars, "PATH", path);
+    set(vars, "MSYS", OsString::from("noglob"));
+    user_msys
+}
+
+/// Removes a variable, name compared case-insensitively, and returns its value.
+fn take(vars: &mut Vec<(OsString, OsString)>, name: &str) -> Option<OsString> {
+    let at = vars
+        .iter()
+        .position(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case(name))?;
+    let (_, value) = vars.remove(at);
+    vars.retain(|(k, _)| !k.to_string_lossy().eq_ignore_ascii_case(name));
+    Some(value)
+}
+
+/// Sets a variable, replacing any of the same name.
+fn set(vars: &mut Vec<(OsString, OsString)>, name: &str, value: OsString) {
+    vars.retain(|(k, _)| !k.to_string_lossy().eq_ignore_ascii_case(name));
+    vars.push((OsString::from(name), value));
 }
 
 /// Whether E2 removes the variable `name` by name.

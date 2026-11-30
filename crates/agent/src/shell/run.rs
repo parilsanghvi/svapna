@@ -11,8 +11,8 @@ use svapna_policy::ShellKind;
 use svapna_winsys::job::KillOnCloseJob;
 use svapna_winsys::launch::{Launch, launch, process_exe_names};
 
-use super::cmdline::command_line;
-use super::env::{HeldKeys, child_env};
+use super::cmdline::{check_command, command_line};
+use super::env::{HeldKeys, add_git_bash, child_env};
 use super::find::Shell;
 use super::output::{Copies, NO_OUTPUT, OutputSink};
 use crate::tools::Stop;
@@ -200,10 +200,9 @@ enum End {
 #[must_use]
 pub fn run(req: &RunRequest<'_>) -> ShellRun {
     let (limit, cut) = req.timeout.effective();
-    let line = match command_line(req.shell.kind, &req.shell.path, req.command) {
-        Ok(line) => line,
-        Err(refusal) => return not_run(req, &refusal.to_string()),
-    };
+    if let Err(refusal) = check_command(req.shell, req.command) {
+        return not_run(req, &refusal.to_string());
+    }
     let HeldKeys::Known(keys) = req.held_keys else {
         return not_run(req, KEYS_UNREADABLE);
     };
@@ -233,7 +232,21 @@ pub fn run(req: &RunRequest<'_>) -> ShellRun {
             "could not start the shell: the start folder is not inside the workspace",
         );
     };
-    let env = child_env(std::env::vars_os(), keys);
+    let mut env = child_env(std::env::vars_os(), keys);
+    let user_msys = req
+        .shell
+        .git_bash
+        .as_ref()
+        .and_then(|git_bash| add_git_bash(&mut env.vars, git_bash));
+    let line = match command_line(
+        req.shell.kind,
+        &req.shell.path,
+        req.command,
+        user_msys.as_deref(),
+    ) {
+        Ok(line) => line,
+        Err(refusal) => return not_run(req, &refusal.to_string()),
+    };
     let job = match KillOnCloseJob::new() {
         Ok(job) => job,
         Err(e) => return not_run(req, &format!("could not start the shell: {e}")),
