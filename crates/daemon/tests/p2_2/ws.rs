@@ -462,9 +462,38 @@ async fn t98_delete_damaged() {
     );
 }
 
+/// T-P2.2-102 (gone), daemon: a recorded clone folder that no longer exists answers `cloneDeleted: false` with no `keptPath`, and the chat is deleted (X1, Y10).
+#[tokio::test]
+async fn t102_delete_gone_folder() {
+    let lab = Lab::new("d102g");
+    let _ = lab.r1();
+    let d = D::start("p22t102g");
+    let mut a = d.client().await;
+    let chat = d.create(&mut a, &lab.repo).await;
+    let rec = wait_prepared(&d, &chat).await;
+    let clone = PathBuf::from(rec.path.clone().expect("path"));
+    std::fs::rename(&clone, lab.base().join("elsewhere")).expect("move the clone away");
+    let r = a.call("chat.delete", json!({ "chatId": chat })).await;
+    assert_eq!(r["result"], json!({ "cloneDeleted": false }), "{r}");
+    let list = a.call("chat.list", json!({})).await;
+    assert!(
+        list["result"]["chats"]
+            .as_array()
+            .is_some_and(Vec::is_empty),
+        "{list}"
+    );
+    assert!(
+        lab.base().join("elsewhere").join(".git").is_dir(),
+        "the moved folder was touched"
+    );
+    assert_eq!(
+        d.daemon.store().read_pending_deletes().expect("pending"),
+        Vec::<String>::new()
+    );
+}
+
 /// T-P2.2-102, daemon: a recorded clone path that is not a real folder directly under `svwt` (the victim folder, or the checkout itself) is kept, says so, and nothing there is touched (X1, X3, M1, Y10, Y14 on Q13).
 #[tokio::test]
-#[ignore = "P2.2 code bug (X1, Y10, M1): with workspace.json's path pointing at the checkout, chat.delete runs the unbrought-work check there first, and G5 rewrites the checkout's .git/config with the clone's; with it pointing at a plain folder the answer says checkUnfinished, not unexpectedPath"]
 async fn t102_delete_unexpected_path() {
     for target in ["checkout", "victim"] {
         let lab = Lab::new("d102");
@@ -557,6 +586,42 @@ async fn t98_delete_read_only() {
     assert!(plain.path.join("a.txt").is_file());
 }
 
+/// T-P2.2-99 (tracked file), daemon: a tracked file held open in a clone whose work is all brought back is retried, then left for the next start; the check doesn't give up on it (X2, X3, A9).
+#[tokio::test]
+#[ignore = "P2.2 code bug (X2, X3, A9): a tracked file held open whose stat changed makes the unbrought-work check give up (git can't read it), so the clone is kept as checkUnfinished instead of being retried and deleted at the next start"]
+async fn t99_locked_tracked_file() {
+    for round in 0..3 {
+        let lab = Lab::new("d99t");
+        let _ = lab.r1();
+        let d = D::start("p22t99t");
+        let mut a = d.client().await;
+        let chat = d.create(&mut a, &lab.repo).await;
+        let rec = wait_prepared(&d, &chat).await;
+        let clone = PathBuf::from(rec.path.clone().expect("path"));
+        let held = clone.join("g.txt");
+        // A new last-write time with the same bytes, so git's stat check has to read the file.
+        let later = std::time::SystemTime::now() + Duration::from_secs(3600);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&held)
+            .expect("open")
+            .set_modified(later)
+            .expect("set mtime");
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&held)
+            .expect("lock");
+        let r = a.call("chat.delete", json!({ "chatId": chat })).await;
+        drop(f);
+        assert_eq!(r["result"]["cloneDeleted"], true, "round {round}: {r}");
+        assert!(
+            r["result"].get("keptReason").is_none(),
+            "round {round}: {r}"
+        );
+    }
+}
+
 /// T-P2.2-99, 109 (daemon): a locked file defers the delete to the next start; a chat found `preparing` at start is `failed` (X3, A9, Y9).
 #[tokio::test]
 async fn t99_t109_deferred_delete_and_recovery() {
@@ -567,7 +632,8 @@ async fn t99_t109_deferred_delete_and_recovery() {
     let chat = d.create(&mut a, &lab.repo).await;
     let rec = wait_prepared(&d, &chat).await;
     let clone = PathBuf::from(rec.path.clone().expect("path"));
-    let held = clone.join("g.txt");
+    // An ignored file, which the unbrought-work check never reads, so only the folder delete meets the lock.
+    let held = put(&clone, "build/out.o", "held\n");
     let f = std::fs::OpenOptions::new()
         .read(true)
         .share_mode(0)
