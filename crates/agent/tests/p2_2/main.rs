@@ -1,5 +1,5 @@
 //! P2.2 workspace library tests (T-P2.2-NN), written by the test agent from p2.2-workspace-tests.md; real git, fixtures under `%TEMP%`, never the real profile, home or global git config.
-
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_push_string,
     clippy::similar_names,

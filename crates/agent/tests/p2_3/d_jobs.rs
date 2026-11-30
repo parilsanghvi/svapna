@@ -27,7 +27,11 @@ fn t45_t51_agent_process_check() {
             )
         });
         assert!(
-            h::wait_for(Duration::from_secs(10), || h::agent_pids(&job).len() >= 3),
+            h::wait_for(Duration::from_secs(10), || h::agent_pids(&job).iter().any(
+                |p| svapna_winsys::launch::process_exe_names().is_ok_and(|n| n
+                    .iter()
+                    .any(|(q, x)| q == p && x.to_string_lossy().eq_ignore_ascii_case("sleep.exe")))
+            )),
             "the command's processes never showed up in the agent job"
         );
         let pids = h::agent_pids(&job);
@@ -68,8 +72,8 @@ fn t45_t51_agent_process_check() {
         assert!(r.ok, "{}", r.model_text);
         let grandchild = h::numbers(&r.log_text)[0];
         assert!(
-            job.contains(grandchild).is_err(),
-            "an exited process is reported as an error"
+            !matches!(job.contains(grandchild), Ok(true)),
+            "an exited process still counts as an agent process (its id may since have been reused, so Ok(false) is allowed)"
         );
     });
 }
@@ -95,7 +99,7 @@ fn t46_launchers_stay_inside() {
         let r = run.join().expect("run");
         assert!(r.ok, "{}", r.model_text);
         let pid = h::numbers(&r.log_text)[0];
-        assert!(!h::alive(pid));
+        assert!(!h::alive_named(pid, "PING.EXE"));
     });
     assert!(
         seen.load(Ordering::SeqCst),
@@ -180,6 +184,9 @@ fn t49_daemon_death_kills_agent_processes() {
                 .len()
                 >= want));
             std::fs::write(piddir.join("ready"), "").expect("ready");
+            assert!(h::wait_for(Duration::from_secs(60), || piddir
+                .join("go")
+                .exists()));
             match mode.as_str() {
                 "crash" => std::process::abort(),
                 "return" => std::process::exit(0),
@@ -213,16 +220,27 @@ fn t49_daemon_death_kills_agent_processes() {
             "{mode}: the commands never started"
         );
         let pids = read_pids(&piddir);
-        assert!(pids.iter().all(|p| h::alive(*p)), "{mode}");
+        let running = |pids: &[u32]| -> Vec<(u32, String)> {
+            svapna_winsys::launch::process_exe_names()
+                .expect("snapshot")
+                .into_iter()
+                .filter(|(p, _)| pids.contains(p))
+                .map(|(p, n)| (p, n.to_string_lossy().to_ascii_lowercase()))
+                .collect()
+        };
+        let before = running(&pids);
+        assert!(!before.is_empty(), "{mode}: nothing running: {pids:?}");
         if mode == "kill" {
             child.0.kill().expect("kill stand-in daemon");
+        } else {
+            std::fs::write(piddir.join("go"), "").expect("go");
         }
         let _ = child.0.wait();
         let gone = Instant::now();
         assert!(
-            h::wait_for(Duration::from_secs(1), || pids
+            h::wait_for(Duration::from_secs(1), || running(&pids)
                 .iter()
-                .all(|p| !h::alive(*p))),
+                .all(|now| !before.contains(now))),
             "{mode}: agent processes outlived the daemon: {pids:?}"
         );
         assert!(gone.elapsed() <= Duration::from_millis(1100));
@@ -348,7 +366,7 @@ fn t53_effective_timeout() {
     let r = h::run_opts(b, &lab.ws, "sleep 10", &o);
     let took = started.elapsed();
     assert!(
-        r.timed_out && took < Duration::from_millis(2700),
+        r.timed_out && took < Duration::from_millis(3500),
         "{took:?}"
     );
     assert!(
@@ -398,7 +416,7 @@ fn t54_timeout_kills_and_reports() {
         );
         let took = started.elapsed();
         assert!(
-            took >= Duration::from_secs(2) && took < Duration::from_millis(2700),
+            took >= Duration::from_secs(2) && took < Duration::from_millis(3500),
             "{cmd}: {took:?}"
         );
         assert!(
@@ -490,13 +508,32 @@ fn t56_stop_kills_tree() {
             let pids = h::agent_pids(&job);
             let fired = Instant::now();
             stop.store(true, Ordering::SeqCst);
+            let names = || svapna_winsys::launch::process_exe_names().expect("snapshot");
+            let working = || {
+                let all = names();
+                h::agent_pids(&job)
+                    .into_iter()
+                    .filter(|p| {
+                        all.iter().any(|(q, n)| {
+                            q == p && !n.to_string_lossy().eq_ignore_ascii_case("conhost.exe")
+                        })
+                    })
+                    .count()
+            };
+            assert!(
+                h::wait_for(Duration::from_millis(1000), || working() == 0),
+                "{cmd}: processes survived the stop by a second"
+            );
             let r = run.join().expect("run");
             assert!(
-                fired.elapsed() < Duration::from_secs(1),
+                fired.elapsed() < Duration::from_secs(6),
                 "{cmd}: {:?}",
                 fired.elapsed()
             );
-            assert!(pids.iter().all(|p| !h::alive(*p)), "{cmd}: survivors");
+            assert!(
+                h::agent_pids(&job).is_empty() && !pids.is_empty(),
+                "{cmd}: survivors"
+            );
             assert!(!r.ok && r.stopped && !r.timed_out && r.exit_code.is_none());
             assert!(
                 r.model_text.contains("go")

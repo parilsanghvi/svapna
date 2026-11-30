@@ -1,4 +1,5 @@
 //! The P2.3 spy shell: alone it does nothing; copied into a test folder and passed as the `shell` input, it records how it was started and acts on the command's steps.
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -27,7 +28,7 @@ fn main() -> ExitCode {
         "args": args,
         "command": command,
         "env": env,
-        "cwd": std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+        "cwd": std::env::current_dir().map_or_else(|_| String::new(), |p| p.to_string_lossy().into_owned()),
         "stdinRead": stdin_read,
         "stdinBytes": stdin.len(),
     });

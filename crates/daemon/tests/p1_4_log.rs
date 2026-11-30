@@ -1,5 +1,5 @@
 //! T-P1.4-135, 139 and 140 (L6, A13, A14, N5, P1.1 L5): with the real log installed (its own binary), one line per call, no key, no chat content.
-
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_push_string,
     reason = "test fixtures build their text with plain formatting"

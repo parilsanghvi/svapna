@@ -1,5 +1,5 @@
 //! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177). Nothing touches the real home, the Credential Manager or the network.
-
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
     clippy::format_push_string,

@@ -1,4 +1,5 @@
 //! The P2.3 launch spy: alone it does nothing; copied next to a `spy.on` marker and launched, it records its jobs, console, standard handles and every other handle it holds, then acts on its steps.
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     unsafe_code,
     reason = "the spy inspects its own handles, jobs and console through Win32 (winsys tests may use unsafe, P1.0 M2)"
@@ -33,7 +34,7 @@ fn main() -> ExitCode {
     if !dir.join("spy.on").exists() {
         return ExitCode::SUCCESS;
     }
-    let steps = std::env::args().last().unwrap_or_default();
+    let steps = std::env::args().next_back().unwrap_or_default();
     let mut report: Vec<(String, String)> = inspect();
     let mut put = |k: &str, v: String| report.push((k.to_owned(), v));
     let mut code = 0u8;
@@ -48,7 +49,7 @@ fn main() -> ExitCode {
                     .spawn();
                 put(
                     "grandchild",
-                    started.map(|c| c.id().to_string()).unwrap_or_default(),
+                    started.map_or_else(|_| String::new(), |c| c.id().to_string()),
                 );
             }
             "breakaway" => {
@@ -67,10 +68,7 @@ fn main() -> ExitCode {
                 let plain = std::process::Command::new(&exe).arg("exit=0").spawn();
                 put(
                     "plain",
-                    plain
-                        .map(|mut c| c.wait().is_ok())
-                        .unwrap_or(false)
-                        .to_string(),
+                    plain.is_ok_and(|mut c| c.wait().is_ok()).to_string(),
                 );
             }
             "readstdin" => {
@@ -82,19 +80,18 @@ fn main() -> ExitCode {
             _ => {}
         }
     }
-    let text: String = report
-        .iter()
-        .map(|(k, v)| {
-            format!(
-                "{k}={v}
-"
-            )
-        })
-        .collect();
+    let text: String = report.iter().fold(String::new(), |mut t, (k, v)| {
+        t.push_str(k);
+        t.push('=');
+        t.push_str(v);
+        t.push('\n');
+        t
+    });
     let _ = std::fs::write(dir.join(format!("report-{}.txt", std::process::id())), text);
     ExitCode::from(code)
 }
 
+#[expect(clippy::too_many_lines, reason = "one probe of every handle kind")]
 fn inspect() -> Vec<(String, String)> {
     let mut in_job = 0;
     // SAFETY: the current-process pseudo handle, a null job meaning any job, and a valid out pointer.

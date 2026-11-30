@@ -1,4 +1,5 @@
 //! The P2.2 spy git: alone it does nothing; copied as `git.exe` next to a `spy.json`, it logs each call and runs the real git.
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};

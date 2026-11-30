@@ -1,5 +1,5 @@
 //! P2.2 daemon integration tests (T-P2.2-NN): chat clones made in the background, `chat.workspace`, `chat.delete` and the start-up recovery, in-process daemons only.
-
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_push_string,
     clippy::many_single_char_names,

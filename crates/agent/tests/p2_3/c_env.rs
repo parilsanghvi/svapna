@@ -201,12 +201,15 @@ fn t36_git_variables_ignored() {
     }
     let lab = Lab::new("t36");
     let other = lab.root.join("other");
+    std::fs::create_dir_all(&other).expect("other");
     for d in [&lab.ws, &other] {
-        let ok = std::process::Command::new("git")
-            .args(["init", "-q"])
-            .current_dir(d)
-            .output()
-            .is_ok_and(|o| o.status.success());
+        let ok = std::process::Command::new(
+            svapna_store::locate_git(&svapna_store::GitLocatorInputs::from_system()).expect("git"),
+        )
+        .args(["init", "-q"])
+        .current_dir(d)
+        .output()
+        .is_ok_and(|o| o.status.success());
         assert!(ok, "git init");
     }
     let markers = lab.root.join("markers.log");
@@ -460,8 +463,8 @@ fn t41_redaction_names() {
         let mut cmd = String::new();
         for n in REDACTED_NAMES.iter().chain(PLAIN_NAMES).chain(
             [
-                "X_TOKEN8",
-                "X_TOKEN7",
+                "X8_TOKEN",
+                "X7_TOKEN",
                 "FOO_TOKEN",
                 "CJK_TOKEN",
                 "SP_PASSWORD",
@@ -498,10 +501,10 @@ fn t41_redaction_names() {
                 );
             }
             assert!(
-                text.contains("X_TOKEN8=[redacted:X_TOKEN8]"),
+                text.contains("X8_TOKEN=[redacted:X8_TOKEN]"),
                 "8 characters"
             );
-            assert!(text.contains("X_TOKEN7=abcdefg"), "7 characters");
+            assert!(text.contains("X7_TOKEN=abcdefg"), "7 characters");
             assert!(text.contains("FOO_TOKEN=abc123"));
             assert!(text.contains("CJK_TOKEN=日本語漢"));
             assert!(
@@ -526,8 +529,8 @@ fn t41_redaction_names() {
         .map(|n| (OsString::from(n), OsString::from(value_for(n))))
         .collect();
     set.extend(h::vars(&[
-        ("X_TOKEN8", "abcdefgh"),
-        ("X_TOKEN7", "abcdefg"),
+        ("X8_TOKEN", "abcdefgh"),
+        ("X7_TOKEN", "abcdefg"),
         ("FOO_TOKEN", "abc123"),
         ("CJK_TOKEN", "日本語漢"),
         ("SP_PASSWORD", "        "),
@@ -707,12 +710,13 @@ fn t44_bash_code_variables_removed() {
             let r = h::run_in(
                 b,
                 &lab,
-                "echo hi; ls a.txt; echo *; echo \"${BASHOPTS-unset}|${PS4-unset}|${CDPATH-unset}|${GLOBIGNORE-unset}|${POSIXLY_CORRECT-unset}\"; case :$SHELLOPTS: in *:xtrace:*) echo TRACED;; esac; bash -c 'echo inner'",
+                "echo hi; ls a.txt; echo *; echo \"${PS4}|${CDPATH-unset}|${GLOBIGNORE-unset}|${POSIXLY_CORRECT-unset}\"; case :$SHELLOPTS: in *:xtrace:*) echo TRACED;; esac; case :$BASHOPTS: in *:failglob:*|*:extglob:*) echo OPTS;; esac; bash -c 'echo inner'",
             );
             let t = &r.log_text;
             assert!(t.starts_with("hi\na.txt\na.txt b.txt cmds.txt\n"), "{t}");
             assert!(
-                t.contains("|unset|unset|unset|unset\n")
+                t.contains("\n+ |unset|unset|unset\n")
+                    && !t.contains("OPTS")
                     && !t.contains("TRACED")
                     && !t.contains("+ echo"),
                 "{t}"

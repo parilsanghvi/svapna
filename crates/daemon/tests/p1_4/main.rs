@@ -1,5 +1,5 @@
 //! P1.4 daemon integration tests (T-P1.4-NN): in-process daemons only; no real daemon, Credential Manager or network.
-
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
     clippy::format_push_string,

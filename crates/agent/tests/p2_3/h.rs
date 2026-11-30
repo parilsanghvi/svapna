@@ -161,12 +161,12 @@ pub fn run_in(shell: &Shell, lab: &Lab, command: &str) -> ShellRun {
     run_opts(shell, &lab.ws, command, &Opts::default())
 }
 
-/// Whether a process with this id is running now.
-pub fn alive(pid: u32) -> bool {
+/// Whether a process with this id and executable name is running now (the name guards against a reused id).
+pub fn alive_named(pid: u32, exe: &str) -> bool {
     svapna_winsys::launch::process_exe_names()
         .expect("process snapshot")
         .iter()
-        .any(|(p, _)| *p == pid)
+        .any(|(p, n)| *p == pid && n.to_string_lossy().eq_ignore_ascii_case(exe))
 }
 
 /// The processes in the agent job now, by id.
@@ -230,19 +230,17 @@ pub fn spy_reports(dir: &Path) -> Vec<Value> {
 
 /// A spy report's environment as (name, value) pairs.
 pub fn spy_env(report: &Value) -> Vec<(String, String)> {
-    report["env"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .map(|p| {
-                    (
-                        p[0].as_str().unwrap_or_default().to_owned(),
-                        p[1].as_str().unwrap_or_default().to_owned(),
-                    )
-                })
-                .collect()
+    let Some(a) = report["env"].as_array() else {
+        return Vec::new();
+    };
+    a.iter()
+        .map(|p| {
+            (
+                p[0].as_str().unwrap_or_default().to_owned(),
+                p[1].as_str().unwrap_or_default().to_owned(),
+            )
         })
-        .unwrap_or_default()
+        .collect()
 }
 
 /// The value of `name` (case-insensitive) in a spy report's environment.

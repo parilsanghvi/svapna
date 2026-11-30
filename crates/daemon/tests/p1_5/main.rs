@@ -1,5 +1,5 @@
 //! P1.5 daemon integration tests (T-P1.5-NN): in-process daemons, or the stand-in binary for crash cases (W18); no real home or network.
-
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
     clippy::format_push_string,

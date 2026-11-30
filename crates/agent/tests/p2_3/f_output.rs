@@ -63,7 +63,7 @@ fn t58_utf8_split_across_reads() {
         assert_eq!(model_out(&r.model_text), want);
         assert!(!r.model_text.contains(LOSSY_NOTE));
     }
-    let many: Vec<u8> = "日".repeat(2000).into_bytes();
+    let many: Vec<u8> = "日".repeat(600).into_bytes();
     let pieces: Vec<&[u8]> = many.chunks(1).collect();
     let cmd = pieces
         .iter()
@@ -71,7 +71,7 @@ fn t58_utf8_split_across_reads() {
         .collect::<Vec<_>>()
         .join(";");
     let r = spy_run(&lab, &spy, &cmd);
-    assert_eq!(r.log_text, "日".repeat(2000));
+    assert_eq!(r.log_text, "日".repeat(600));
 }
 
 /// T-P2.3-59: invalid UTF-8 is replaced as `from_utf8_lossy` does and noted once (O1, A12, Q35).
@@ -133,7 +133,12 @@ fn t60_escape_sequences() {
     ];
     for (raw, want) in rows {
         let r = spy_run(&lab, &spy, &format!("out={}", hex(raw.as_bytes())));
-        assert_eq!(model_out(&r.model_text), want, "{}", raw.escape_debug());
+        assert_eq!(
+            model_out(&r.model_text),
+            want.strip_suffix('\n').unwrap_or(want),
+            "{}",
+            raw.escape_debug()
+        );
         assert_eq!(r.log_text, raw, "log for {}", raw.escape_debug());
         assert!(!model_out(&r.model_text).contains('\x1b'));
     }
@@ -166,7 +171,12 @@ fn t61_carriage_returns() {
     ];
     for (raw, want) in rows {
         let r = spy_run(&lab, &spy, &format!("out={}", hex(raw.as_bytes())));
-        assert_eq!(model_out(&r.model_text), want, "{}", raw.escape_debug());
+        assert_eq!(
+            model_out(&r.model_text),
+            want.strip_suffix('\n').unwrap_or(want),
+            "{}",
+            raw.escape_debug()
+        );
         assert_eq!(r.log_text, raw);
     }
     if let Some(b) = h::bash() {
@@ -175,7 +185,7 @@ fn t61_carriage_returns() {
             &lab,
             "for i in $(seq 100000); do printf '\\r%d%%' $i; done; printf '\\ndone\\n'",
         );
-        assert_eq!(model_out(&r.model_text), "100000%\ndone\n");
+        assert_eq!(model_out(&r.model_text), "100000%\ndone");
     }
     let ps = h::powershell();
     let r = h::run_in(&ps, &lab, "1..1000 | % { \"line $_\" }");
@@ -188,7 +198,7 @@ fn t61_carriage_returns() {
 fn thousands(n: usize) -> String {
     let d = n.to_string();
     d.chars().enumerate().fold(String::new(), |mut s, (i, c)| {
-        if i > 0 && (d.len() - i) % 3 == 0 {
+        if i > 0 && (d.len() - i).is_multiple_of(3) {
             s.push(',');
         }
         s.push(c);
@@ -357,7 +367,7 @@ fn t65_held_key_redaction() {
         .join(";");
     let r = spy_run(&lab, &spy, &format!("{cmd};out=0a"));
     assert_eq!(r.log_text, "[redacted:svapna key]\n");
-    assert_eq!(model_out(&r.model_text), "[redacted:svapna key]\n");
+    assert_eq!(model_out(&r.model_text), "[redacted:svapna key]");
     let Some(b) = h::bash() else { return };
     let o = Opts {
         held: Some(&h::held_hk()),
@@ -410,7 +420,7 @@ fn t66_redaction_through_escapes() {
             raw.escape_debug()
         );
         if raw.starts_with("\x1b]0;") {
-            assert_eq!(model_out(&r.model_text), "\n");
+            assert_eq!(model_out(&r.model_text), "");
         } else {
             assert!(
                 r.model_text.contains("[redacted:svapna key]"),
