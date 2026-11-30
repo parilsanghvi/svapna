@@ -21,6 +21,9 @@ use crate::tools::{
     write,
 };
 
+/// The `log.jsonl` record stored right before P2.2 N3 starts for a yes to the init offer (Q33).
+pub const INIT_STARTED: &str = "initStarted";
+
 /// A call's result and the fields its `toolCall` log record adds.
 struct Done {
     run: ToolRun,
@@ -234,21 +237,19 @@ impl Loop {
                 Writable::No {
                     reason: Some(ReadOnlyReason::NotGit),
                     ..
-                } if !self.rec.history.tail().init_offer_made() => {
-                    match self.offer_init(call).await? {
-                        Init::Ready(ws) => {
-                            note = Some(private_copy_note(&ws));
-                            self.workspace = ws;
-                        }
-                        Init::Declined => {
-                            return Ok(Some(failure(&name, INIT_DECLINED, "read-only")));
-                        }
-                        Init::Failed(message) => {
-                            return Ok(Some(failure(&name, &message, "failed")));
-                        }
-                        Init::Stopped => return Ok(None),
+                } if !self.init_offer_made().await => match self.offer_init(call).await? {
+                    Init::Ready(ws) => {
+                        note = Some(private_copy_note(&ws));
+                        self.workspace = ws;
                     }
-                }
+                    Init::Declined => {
+                        return Ok(Some(failure(&name, INIT_DECLINED, "read-only")));
+                    }
+                    Init::Failed(message) => {
+                        return Ok(Some(failure(&name, &message, "failed")));
+                    }
+                    Init::Stopped => return Ok(None),
+                },
                 Writable::No { message, .. } => {
                     return Ok(Some(failure(&name, &message, "read-only")));
                 }
@@ -489,6 +490,32 @@ impl Loop {
         Ok(Asked::Run(again))
     }
 
+    /// Whether an init offer was already made in this chat (N2, Q33): declined, or answered yes with P2.2 N3 started, as its `initStarted` log record shows.
+    async fn init_offer_made(&self) -> bool {
+        let tail = self.rec.history.tail();
+        if tail.init_declined() {
+            return true;
+        }
+        let yes: Vec<String> = tail.init_yes().to_vec();
+        if yes.is_empty() {
+            return false;
+        }
+        let store = Arc::clone(&self.rec.store);
+        let chat = self.rec.chat_id.clone();
+        blocking(move || {
+            store.read_log(&chat).is_ok_and(|log| {
+                log.iter().any(|r| {
+                    r.get("type").and_then(Value::as_str) == Some(INIT_STARTED)
+                        && r.get("askId")
+                            .and_then(Value::as_str)
+                            .is_some_and(|a| yes.iter().any(|y| y == a))
+                })
+            })
+        })
+        .await
+        .unwrap_or(true)
+    }
+
     /// The init offer for the first write call in a chat on a folder that is not a git repo (N2, Q33).
     async fn offer_init(&mut self, call: &TurnCall) -> Result<Init, Fault> {
         let ask_id = uuid::Uuid::now_v7().to_string();
@@ -522,6 +549,20 @@ impl Loop {
         let _ = request.reply.send(PermissionAnswerResult::default());
         if answer == PermissionAnswer::Deny {
             return Ok(Init::Declined);
+        }
+        // Q33: the yes counts as an offer made from here, as P2.2 N3 starts.
+        let mut marker = Map::new();
+        marker.insert("type".to_owned(), Value::from(INIT_STARTED));
+        marker.insert("askId".to_owned(), Value::from(ask_id.clone()));
+        let store = Arc::clone(&self.rec.store);
+        let chat = self.rec.chat_id.clone();
+        if !matches!(
+            blocking(move || store.append_log(&chat, &marker)).await,
+            Some(Ok(()))
+        ) {
+            return Ok(Init::Failed(
+                "svapna couldn't record that git init was starting, so it didn't run; this chat can only read for now".to_owned(),
+            ));
         }
         let init = self
             .services

@@ -90,9 +90,10 @@ pub struct Tail {
     pub pending_ask: Option<String>,
     /// The chat's mode from its last `modeChanged` record (P2.4 M2).
     pub mode: ChatMode,
-    /// Init offers made in this chat, and whether one was answered (P2.4 N2, Q33).
+    /// Init offers made in this chat, whether one was declined, and the ones answered yes (P2.4 N2, Q33).
     init_asks: Vec<String>,
-    init_answered: bool,
+    init_declined: bool,
+    init_yes: Vec<String>,
     tool_calls_in_open: bool,
     user_since_terminal: bool,
     last_terminal: Option<(TaskRunState, Option<String>)>,
@@ -130,10 +131,16 @@ impl Tail {
         Self::default()
     }
 
-    /// Whether an init offer was already made in this chat: answered, not cancelled (P2.4 N2, Q33).
+    /// Whether the user declined an init offer in this chat (P2.4 N2).
     #[must_use]
-    pub fn init_offer_made(&self) -> bool {
-        self.init_answered
+    pub fn init_declined(&self) -> bool {
+        self.init_declined
+    }
+
+    /// The init offers answered yes; each counts as made only once its `initStarted` record shows P2.2 N3 started (Q33).
+    #[must_use]
+    pub fn init_yes(&self) -> &[String] {
+        &self.init_yes
     }
 
     /// Whether the last run was cut off (R1).
@@ -282,9 +289,13 @@ impl Tail {
             "permissionAnswered" | "permissionCancelled" => {
                 let id = text("askId");
                 if kind == "permissionAnswered"
-                    && id.as_ref().is_some_and(|i| self.init_asks.contains(i))
+                    && let Some(i) = id.as_ref().filter(|i| self.init_asks.contains(i))
                 {
-                    self.init_answered = true;
+                    if record.get("answer").and_then(Value::as_str) == Some("deny") {
+                        self.init_declined = true;
+                    } else {
+                        self.init_yes.push(i.clone());
+                    }
                 }
                 if id.is_some() && self.pending_ask == id {
                     self.pending_ask = None;
