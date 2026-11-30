@@ -297,7 +297,7 @@ describe("spans (S6, A2)", () => {
       conn("reconnecting"),
       conn("connected", {
         daemon: s.fr.status.daemon ?? {
-          protocolVersion: 3,
+          protocolVersion: 4,
           daemonVersion: { semver: "0", buildId: "x" },
           runningTasks: 0,
         },

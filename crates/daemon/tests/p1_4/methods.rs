@@ -64,7 +64,8 @@ async fn t113_t121_create_and_list() {
             "folder",
             "lastSeq",
             "projectId",
-            "state"
+            "state",
+            "workspaceState"
         ]
     );
     assert_eq!(chats[0]["lastSeq"], 0);

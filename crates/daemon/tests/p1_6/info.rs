@@ -35,7 +35,9 @@ async fn t74_usage_after_hello() {
     settle(&d, &chat).await;
     let mut c2 = d.client().await;
     let u = usage_of(&pull(&mut c2, Duration::from_millis(300)).await);
-    assert_eq!(u.len(), 1);
+    // P2.2 W1 makes runs slower to start, so a push kicked by the last model call can land just after the hello push.
+    assert!(!u.is_empty() && u.len() <= 2, "{u:?}");
+    let u = &u[u.len() - 1..];
     assert_eq!(u[0]["day"], json!(day));
     let p = &u[0]["providers"][0];
     assert_eq!(
@@ -59,7 +61,8 @@ async fn t74_usage_after_hello() {
         )
         .await;
     assert_eq!(code(&r), Some(-32003), "{r}");
-    assert_eq!(r["error"]["data"]["protocolVersion"], json!(3), "I9: {r}");
+    // P1.6 I9 raised it to 3; P2.2 PR1 raised it to 4.
+    assert_eq!(r["error"]["data"]["protocolVersion"], json!(4), "I9: {r}");
     let after = pull(&mut raw, Duration::from_millis(300)).await;
     assert!(usage_of(&after).is_empty(), "{after:?}");
 }

@@ -26,5 +26,10 @@ tracing = "0.1.44"
 # Message ids are UUIDv7 (P1.4 M5).
 uuid = { version = "1.29.3", features = ["v7"] }
 
+# P2.2 tests: a copy of this binary named git.exe logs each harness git call, then runs the real git (test-only).
+[[test]]
+name = "git_spy"
+harness = false
+
 [lints]
 workspace = true

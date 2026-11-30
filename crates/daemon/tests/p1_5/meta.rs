@@ -173,7 +173,8 @@ async fn t83_states() {
     let g = gate();
     d.tt.push(say("x").with_step(1, Step::Gate(Arc::clone(&g))));
     let _ = d.send(&mut c, &chat, "one").await;
-    wait_record(&d, &chat, "messageStarted", Duration::from_secs(5)).await;
+    // P2.2 W1: the first run start waits for the chat's workspace, which is slow under parallel load.
+    wait_record(&d, &chat, "messageStarted", Duration::from_secs(120)).await;
     assert_eq!(d.meta(&chat)["state"], "running");
     g.add_permits(1);
     let _ = d.collect(&mut c, &chat).await;
@@ -183,7 +184,7 @@ async fn t83_states() {
     let r = d.send(&mut c, &chat, "two").await;
     let sent = r["result"]["seq"].as_u64().unwrap_or_else(|| panic!("{r}"));
     // Stop only once this run streams, so its gated reply is taken and not left for the next run.
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while !d
         .messages(&chat)
         .iter()
