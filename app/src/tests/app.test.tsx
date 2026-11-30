@@ -30,7 +30,6 @@ import {
   stateChanged,
   type,
   useComponentEnv,
-  disconnected,
 } from "./harness";
 
 useComponentEnv();
@@ -189,7 +188,7 @@ describe("connection (S9 to S11)", () => {
     expect(s.fr.requests("chat.list")).toHaveLength(lists + 1);
   });
 
-  test("T-P1.6-165 Reconnecting banner; the composer works; a failed send keeps the draft", async () => {
+  test("T-P1.6-165 Reconnecting banner; Send and New chat disabled, no request goes out, the draft is kept", async () => {
     const s = await withChat();
     await push(s, [conn("reconnecting")]);
     expect(
@@ -197,11 +196,22 @@ describe("connection (S9 to S11)", () => {
     ).toBeTruthy();
     const el = composer();
     type(el, "draft");
-    s.fr.on("chat.send", () => {
-      throw disconnected();
+    const send = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Send",
     });
+    const newChat = within(
+      screen.getByRole("navigation", { name: "Chats" }),
+    ).getByRole<HTMLButtonElement>("button", { name: /New chat/ });
+    expect(send.disabled).toBe(true);
+    expect(newChat.disabled).toBe(true);
+    fireEvent.click(send);
     fireEvent.keyDown(el, { key: "Enter" });
+    fireEvent.click(newChat);
+    fireEvent.keyDown(window, { key: "n", ctrlKey: true });
     await settle();
+    expect(s.fr.requests("chat.send")).toHaveLength(0);
+    expect(s.fr.requests("chat.create")).toHaveLength(0);
+    expect(s.fr.commands("pick_folder")).toHaveLength(0);
     expect(el.value).toBe("draft");
     await push(s, [CONNECTED]);
     expect(

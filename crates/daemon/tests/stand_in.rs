@@ -3,7 +3,7 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use svapna_ipc::{ClientConfig, ConnectNotice, CurrentUserOwnerCheck, connect_or_start};
@@ -67,8 +67,11 @@ fn client(result_file: &Path) -> ! {
     }
     let mut config = ClientConfig::new(version.clone());
     config.owner_check = Arc::new(CurrentUserOwnerCheck);
-    let outcome = runtime().block_on(connect_or_start(config));
-    let (value, code) = match outcome {
+    let rt = runtime();
+    let start = Instant::now();
+    let outcome = rt.block_on(connect_or_start(config));
+    let connect_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let (mut value, code) = match outcome {
         Ok(conn) => (
             json!({ "ok": {
                 "daemon": serde_json::to_value(&conn.daemon).unwrap_or(Value::Null),
@@ -86,6 +89,7 @@ fn client(result_file: &Path) -> ! {
             (json!({ "err": variant, "display": e.to_string() }), 3)
         }
     };
+    value["connectMs"] = json!(connect_ms);
     let _ = std::fs::write(result_file, value.to_string());
     let _ = std::io::stdout().flush();
     if std::env::var_os("SVAPNA_TEST_CLIENT_HOLD").is_some() {

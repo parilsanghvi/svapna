@@ -585,18 +585,17 @@ impl D {
     /// Collects a chat's events until `taskState` waiting or stopped; each `seq` must already be stored (N3).
     pub async fn collect(&self, c: &mut Client, chat: &str) -> Vec<(u64, Value)> {
         let mut out = Vec::new();
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut stored = StoredSeqs::new(self.chat_dir(chat).join("messages.jsonl"));
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
+            // A hang is 30 s with no event; a long run under load keeps going while it makes progress.
             let n = c
-                .chat_event(chat, left)
+                .chat_event(chat, Duration::from_secs(30))
                 .await
                 .unwrap_or_else(|| panic!("the run did not end; events so far: {out:#?}"));
             let seq = n["seq"].as_u64().expect("seq");
             let event = n["event"].clone();
-            let stored = self.messages(chat);
             assert!(
-                stored.iter().any(|r| r["seq"].as_u64() == Some(seq)),
+                stored.has(seq),
                 "N3: event {seq} {event} was sent before it was stored"
             );
             let end = event["type"] == "taskState" && event["state"] != "running";
@@ -614,6 +613,57 @@ impl D {
             pairing(&r.body).unwrap_or_else(|e| panic!("PV: request {i}: {e}\n{}", r.body));
         }
         sweep(self.home(), &self.key, &self.tt.requests());
+    }
+}
+
+/// The seqs stored in a `messages.jsonl`, read on from the last whole line so a long run is not re-read per event (N3).
+struct StoredSeqs {
+    path: PathBuf,
+    offset: u64,
+    seqs: std::collections::HashSet<u64>,
+}
+
+impl StoredSeqs {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            offset: 0,
+            seqs: std::collections::HashSet::new(),
+        }
+    }
+
+    fn has(&mut self, seq: u64) -> bool {
+        if !self.seqs.contains(&seq) {
+            self.read_on();
+        }
+        self.seqs.contains(&seq)
+    }
+
+    fn read_on(&mut self) {
+        use std::io::{Read as _, Seek as _, SeekFrom};
+        let Ok(mut file) = std::fs::File::open(&self.path) else {
+            return;
+        };
+        if file.metadata().is_ok_and(|m| m.len() < self.offset) {
+            self.offset = 0;
+            self.seqs.clear();
+        }
+        let mut bytes = Vec::new();
+        if file.seek(SeekFrom::Start(self.offset)).is_err() || file.read_to_end(&mut bytes).is_err()
+        {
+            return;
+        }
+        let Some(end) = bytes.iter().rposition(|b| *b == b'\n') else {
+            return;
+        };
+        for line in bytes[..end].split(|b| *b == b'\n') {
+            if let Ok(v) = serde_json::from_slice::<Value>(line)
+                && let Some(seq) = v["seq"].as_u64()
+            {
+                self.seqs.insert(seq);
+            }
+        }
+        self.offset += end as u64 + 1;
     }
 }
 
