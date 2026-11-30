@@ -1,4 +1,4 @@
-//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177). Nothing touches the real home, the Credential Manager or the network.
+//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177, 191). Nothing touches the real home, the Credential Manager or the network.
 
 #![expect(
     clippy::format_collect,
@@ -20,7 +20,7 @@ mod support;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -54,6 +54,7 @@ struct TestConnector {
     calls: Mutex<Vec<&'static str>>,
     start_errors: Mutex<VecDeque<ConnectError>>,
     existing_errors: Mutex<VecDeque<ConnectError>>,
+    refused_breakaway: Mutex<VecDeque<bool>>,
 }
 
 impl TestConnector {
@@ -63,6 +64,7 @@ impl TestConnector {
             calls: Mutex::new(Vec::new()),
             start_errors: Mutex::new(VecDeque::new()),
             existing_errors: Mutex::new(VecDeque::new()),
+            refused_breakaway: Mutex::new(VecDeque::new()),
         })
     }
 
@@ -81,12 +83,18 @@ impl Connector for TestConnector {
     fn connect_or_start(&self) -> BoxFuture<'_, Result<Connection, ConnectError>> {
         lock(&self.calls).push("start");
         let scripted = lock(&self.start_errors).pop_front();
+        let refused = lock(&self.refused_breakaway).pop_front();
         let config = self.config();
         Box::pin(async move {
             if let Some(e) = scripted {
                 return Err(e);
             }
-            svapna_ipc::connect_or_start(config).await
+            let mut c = svapna_ipc::connect_or_start(config).await?;
+            // T-P1.6-191: stands in for a start whose job-object breakaway was refused (P1.6 F2).
+            if let Some(refused) = refused {
+                c.breakaway_refused = refused;
+            }
+            Ok(c)
         })
     }
 
@@ -813,18 +821,7 @@ async fn t93_t94_attach_and_status() {
 /// T-P1.6-95, 102 (A2, A8, N3, P1.3 K2, V17): `set_key` stores the key and logs only the method and outcome; invalid keys come back as the daemon's -32602; no log line holds a param, the key or event text.
 #[tokio::test]
 async fn t95_t102_set_key_and_logs() {
-    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
-    let writer = {
-        let buf = Arc::clone(&buf);
-        move || LogWriter(Arc::clone(&buf))
-    };
-    let subscriber = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_writer(writer)
-        .with_max_level(tracing::Level::TRACE)
-        .finish();
-    // Other tests run on other threads, so only a global subscriber sees the relay's tasks reliably.
-    tracing::subscriber::set_global_default(subscriber).expect("the only global subscriber");
+    let buf = global_log();
     let d = D::start("p16r95");
     let f = F0::new("p16r95");
     let r = rig(d.home());
@@ -885,6 +882,25 @@ async fn t95_t102_set_key_and_logs() {
 }
 
 struct LogWriter(Arc<Mutex<Vec<u8>>>);
+
+/// The relay's log for the whole test binary; other tests run on other threads, so only a global subscriber sees the relay's tasks reliably.
+fn global_log() -> Arc<Mutex<Vec<u8>>> {
+    static LOG: OnceLock<Arc<Mutex<Vec<u8>>>> = OnceLock::new();
+    Arc::clone(LOG.get_or_init(|| {
+        let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let writer = {
+            let buf = Arc::clone(&buf);
+            move || LogWriter(Arc::clone(&buf))
+        };
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(writer)
+            .with_max_level(tracing::Level::TRACE)
+            .finish();
+        tracing::subscriber::set_global_default(subscriber).expect("the only global subscriber");
+        buf
+    }))
+}
 
 impl std::io::Write for LogWriter {
     fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
@@ -1387,4 +1403,120 @@ async fn t89_idle_older_replaced() {
             .all(|x| x.starts_with("daemon.hello") || x.starts_with("daemon.shutdown")),
         "{m:?}"
     );
+}
+
+fn closes_with_app_lines() -> usize {
+    String::from_utf8_lossy(&lock(&global_log()))
+        .matches("will close with the app")
+        .count()
+}
+
+fn first_connection_notice(sink: &Sink) -> Value {
+    lock(&sink.batches)[0]["items"]
+        .as_array()
+        .and_then(|items| items.iter().find(|i| i["kind"] == "connection").cloned())
+        .map_or(Value::Null, |i| i["detail"]["notice"].clone())
+}
+
+/// T-P1.6-191 (F2, P1.1 K21, A8, C27): a start whose breakaway was refused logs one line and reports `daemonClosesWithApp`, kept across a reconnect and a re-attach, cleared by a fresh start; a normal start reports nothing.
+#[tokio::test]
+async fn t191_breakaway_refused_notice() {
+    let control = D::start("p16r191c");
+    let c = rig(control.home());
+    lock(&c.connector.refused_breakaway).push_back(false);
+    run(&c);
+    connected(&c).await;
+    assert_eq!(c.relay.status()["notices"], json!([]));
+    assert_eq!(first_connection_notice(&c.sink), Value::Null);
+    let before = closes_with_app_lines();
+    let d = D::start("p16r191");
+    let clock = TestClock::new();
+    let r = rig_with(d.home(), Arc::new(clock.clone()), true);
+    lock(&r.connector.refused_breakaway).extend([true, false]);
+    run(&r);
+    connected(&r).await;
+    assert_eq!(r.relay.status()["notices"], json!(["daemonClosesWithApp"]));
+    let connected_items: Vec<Value> = r
+        .sink
+        .items()
+        .into_iter()
+        .filter(|i| i["kind"] == "connection" && i["state"] == "connected")
+        .collect();
+    assert_eq!(
+        connected_items
+            .last()
+            .map(|i| i["detail"]["notice"].clone()),
+        Some(json!("daemonClosesWithApp"))
+    );
+    until("the log line", || closes_with_app_lines() > before).await;
+    d.daemon.drop_all_connections();
+    until("reconnected", || {
+        r.sink.states().iter().filter(|x| *x == "connected").count() == 2
+    })
+    .await;
+    assert_eq!(r.connector.calls(), ["start", "existing"]);
+    assert_eq!(r.relay.status()["notices"], json!(["daemonClosesWithApp"]));
+    let second = Sink::new(true);
+    *lock(&second.relay) = Arc::downgrade(&r.relay);
+    r.relay.attach(second.clone());
+    until("first batch on the new sink", || {
+        !lock(&second.batches).is_empty()
+    })
+    .await;
+    assert_eq!(
+        first_connection_notice(&second),
+        json!("daemonClosesWithApp")
+    );
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        closes_with_app_lines(),
+        before + 1,
+        "one line, not one per reconnect"
+    );
+    let D {
+        daemon,
+        tt,
+        keys,
+        home,
+        key,
+    } = d;
+    let _ = daemon.stop().await.expect("stop");
+    until("reconnecting", || {
+        r.relay.status()["connection"]["state"] == "reconnecting"
+    })
+    .await;
+    for _ in 0..80 {
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        clock.advance(Duration::from_millis(250));
+        if r.relay.status()["connection"]["state"] == "died" {
+            break;
+        }
+    }
+    until("died", || r.relay.status()["connection"]["state"] == "died").await;
+    let d = D {
+        daemon: daemon_on(&home.path, &tt, &keys),
+        tt,
+        keys,
+        home,
+        key,
+    };
+    let _ = r.relay.restart();
+    until("connected after Restart", || {
+        r.relay.status()["connection"]["state"] == "connected"
+            && r.connector
+                .calls()
+                .iter()
+                .filter(|x| **x == "start")
+                .count()
+                == 2
+    })
+    .await;
+    assert_eq!(
+        r.relay.status()["notices"],
+        json!([]),
+        "a fresh start clears it"
+    );
+    assert_eq!(closes_with_app_lines(), before + 1);
+    drop(d);
+    drop(control);
 }

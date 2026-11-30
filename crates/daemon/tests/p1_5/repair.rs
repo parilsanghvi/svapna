@@ -127,7 +127,7 @@ async fn t28_cut_during_backoff() {
     let mut c = d.client().await;
     let chat = d.create(&mut c, &f.repo).await;
     let _ = d.send(&mut c, &chat, "hi").await;
-    wait_record(&d, &chat, "retrying", Duration::from_secs(5)).await;
+    wait_record(&d, &chat, "retrying", STORE_WAIT).await;
     let r = snapshot_ref(d, f, &chat).await;
     let k = r.records().len();
     assert_eq!(
@@ -318,7 +318,7 @@ async fn t41_cut_after_layer1() {
     let mut c = d.client().await;
     let chat = d.create(&mut c, &f.repo).await;
     let _ = d.send(&mut c, &chat, "hi").await;
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + STORE_WAIT;
     while !d.messages(&chat).iter().any(|x| x["type"] == "textDelta") {
         assert!(Instant::now() < deadline);
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -362,7 +362,7 @@ async fn t42_store_failure() {
     let mut c = d.client().await;
     let chat = d.create(&mut c, &f.repo).await;
     let _ = d.send(&mut c, &chat, "go").await;
-    wait_record(&d, &chat, "textDelta", Duration::from_secs(5)).await;
+    wait_record(&d, &chat, "textDelta", STORE_WAIT).await;
     let lock = std::fs::OpenOptions::new()
         .read(true)
         .share_mode(0)

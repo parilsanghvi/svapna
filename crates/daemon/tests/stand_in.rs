@@ -77,6 +77,7 @@ fn client(result_file: &Path) -> ! {
                 "daemon": serde_json::to_value(&conn.daemon).unwrap_or(Value::Null),
                 "notice": conn.notice.map(|n| match n { ConnectNotice::OlderDaemonBusy => "OlderDaemonBusy" }),
                 "clientVersion": serde_json::to_value(&version).unwrap_or(Value::Null),
+                "breakawayRefused": conn.breakaway_refused,
             }}),
             0,
         ),
