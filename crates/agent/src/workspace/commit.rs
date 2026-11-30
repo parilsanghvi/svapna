@@ -279,9 +279,12 @@ impl<'a> InClone<'a> {
         &mut self,
         start: Option<&str>,
     ) -> Result<(String, Vec<SkippedPath>), WorkspaceError> {
-        // Y14 on Q36: svapna's index starts with no stat data, so every tracked file is hashed and a same-size edit with an old timestamp is not missed.
-        let _ = std::fs::remove_file(&self.own_index);
-        {
+        let own_read = match start {
+            Some(s) => self.call(self.own(), Call::new(["read-tree", "--reset", s]))?,
+            None => self.call(self.own(), Call::new(["read-tree", "--empty"]))?,
+        };
+        if !own_read.ok {
+            let _ = std::fs::remove_file(&self.own_index);
             let args: Vec<&str> = match start {
                 Some(s) => vec!["read-tree", s],
                 None => vec!["read-tree", "--empty"],
@@ -337,22 +340,16 @@ impl<'a> InClone<'a> {
             ));
         }
         dirty_args.extend(exclude_args);
-        let dirty = self
-            .must(
-                self.own(),
-                Call::new(&dirty_args),
-                "the changed files could not be listed",
-            )?
-            .nul_list();
-        for path in dirty {
-            let abs = under(&self.root, &path);
+        let (dirty, forced) = self.dirty_files(&dirty_args)?;
+        for path in &dirty {
+            let abs = under(&self.root, path);
             if let Ok(info) = fsinfo::entry_info(&abs) {
                 if is_link(info) {
-                    skipped.push(skip(&path, SkipKind::Link));
-                    excludes.push(path);
+                    skipped.push(skip(path, SkipKind::Link));
+                    excludes.push(path.clone());
                 } else if info.is_hard_linked() {
-                    skipped.push(skip(&path, SkipKind::HardLink));
-                    excludes.push(path);
+                    skipped.push(skip(path, SkipKind::HardLink));
+                    excludes.push(path.clone());
                 }
             }
         }
@@ -362,23 +359,37 @@ impl<'a> InClone<'a> {
         {
             self.flag(TaskFlag::LinkSkipped);
         }
-        if !tracked_paths.is_empty() {
-            let mut specs = vec![":/".to_owned()];
-            specs.extend(excludes.iter().map(|p| exclude_spec(p)));
-            let spec_file =
-                TempFile::nul_list(&self.env.tmp(), &specs).map_err(|e| io_error(&e))?;
-            let mut pathspec = std::ffi::OsString::from("--pathspec-from-file=");
-            pathspec.push(spec_file.path());
-            self.must(
-                self.own(),
-                Call::new([
-                    std::ffi::OsString::from("add"),
-                    "-u".into(),
-                    pathspec,
-                    "--pathspec-file-nul".into(),
-                ]),
+        let mut removes = Vec::new();
+        let mut updates = Vec::new();
+        for path in dirty.into_iter().filter(|p| !excludes.contains(p)) {
+            match std::fs::symlink_metadata(under(&self.root, &path)) {
+                Ok(meta) if !meta.is_dir() => {
+                    // update-index trusts matching stat data, so an entry whose content alone changed is removed first and added fresh.
+                    if forced.contains(&path) {
+                        removes.push(path.clone());
+                    }
+                    updates.push(path);
+                }
+                _ => removes.push(path),
+            }
+        }
+        for (paths, args, what) in [
+            (
+                &removes,
+                &["update-index", "--force-remove", "-z", "--stdin"][..],
+                "the deleted files could not be staged",
+            ),
+            (
+                &updates,
+                &["update-index", "--add", "-z", "--stdin"][..],
                 "the changed files could not be staged",
-            )?;
+            ),
+        ] {
+            if paths.is_empty() {
+                continue;
+            }
+            let list = TempFile::nul_list(&self.env.tmp(), paths).map_err(|e| io_error(&e))?;
+            self.must(self.own(), Call::new(args).stdin(list.path()), what)?;
         }
         if !adds.is_empty() {
             let list = TempFile::nul_list(&self.env.tmp(), &adds).map_err(|e| io_error(&e))?;
@@ -418,6 +429,42 @@ impl<'a> InClone<'a> {
                 .text();
         }
         Ok((tree, skipped))
+    }
+
+    /// The tracked files whose content changed: those whose stat data differ, plus, for a same-size edit with its old timestamp put back (Y14 on Q36), those whose content differs though their stat data match; a file that stays locked counts as its stat data say.
+    fn dirty_files(
+        &self,
+        args: &[String],
+    ) -> Result<(Vec<String>, std::collections::HashSet<String>), WorkspaceError> {
+        let list = |what| -> Result<Vec<String>, WorkspaceError> {
+            Ok(self.must(self.own(), Call::new(args), what)?.nul_list())
+        };
+        let by_stat = list("the changed files could not be listed")?;
+        let checked_at = std::time::SystemTime::now();
+        // An index older than every file makes git compare each entry's content, reading only, writing no object.
+        set_index_time(
+            &self.own_index,
+            std::time::UNIX_EPOCH + Duration::from_secs(1),
+        )?;
+        let by_content = list("the changed files could not be compared");
+        set_index_time(&self.own_index, checked_at)?;
+        let by_content = by_content?;
+        let known: std::collections::HashSet<String> = by_stat.iter().cloned().collect();
+        let mut out = by_stat;
+        let mut forced = std::collections::HashSet::new();
+        for path in by_content {
+            if known.contains(&path) {
+                continue;
+            }
+            match std::fs::File::open(under(&self.root, &path)) {
+                Err(e) if super::fsops::is_locked(&e, false) => {}
+                _ => {
+                    forced.insert(path.clone());
+                    out.push(path);
+                }
+            }
+        }
+        Ok((out, forced))
     }
 
     /// Drops the paths git ignores, as git itself decides (M4).
@@ -626,6 +673,14 @@ impl<'a> InClone<'a> {
         let trailer = format!("svapna-task: {task_id}");
         Ok(parents_ok && head_tree == Some(tree) && message.lines().any(|l| l.trim() == trailer))
     }
+}
+
+fn set_index_time(index: &Path, time: std::time::SystemTime) -> Result<(), WorkspaceError> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(index)
+        .and_then(|f| f.set_modified(time))
+        .map_err(|e| io_error(&e))
 }
 
 fn skip(path: &str, reason: SkipKind) -> SkippedPath {
