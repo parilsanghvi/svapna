@@ -347,7 +347,7 @@ impl<'a> InClone<'a> {
             ));
         }
         dirty_args.extend(exclude_args);
-        let (dirty, forced) = self.dirty_files(&dirty_args, &found.ancient)?;
+        let (dirty, forced) = self.dirty_files(&dirty_args, &found.ancient, &tracked_paths)?;
         for path in &dirty {
             let abs = under(&self.root, path);
             if let Ok(info) = fsinfo::entry_info(&abs) {
@@ -380,6 +380,8 @@ impl<'a> InClone<'a> {
                 _ => removes.push(path),
             }
         }
+        self.wait_readable(&updates)?;
+        self.wait_readable(&adds)?;
         for (paths, args, what) in [
             (
                 &removes,
@@ -443,9 +445,27 @@ impl<'a> InClone<'a> {
         &self,
         args: &[String],
         ancient: &[String],
+        tracked: &[String],
     ) -> Result<(Vec<String>, std::collections::HashSet<String>), WorkspaceError> {
-        let list = |what| -> Result<Vec<String>, WorkspaceError> {
-            Ok(self.must(self.own(), Call::new(args), what)?.nul_list())
+        let mut locked: Option<Vec<String>> = None;
+        // git fails a whole listing on a file it can't read; a locked tracked file is then left out of it and counts as its stat data say (X2, X3).
+        let mut list = |what| -> Result<Vec<String>, WorkspaceError> {
+            let out = self.call(self.own(), Call::new(args))?;
+            if out.ok {
+                return Ok(out.nul_list());
+            }
+            let held = locked.get_or_insert_with(|| self.locked_files(tracked));
+            if held.is_empty() {
+                return Err(WorkspaceError::Git(format!(
+                    "{what}: {}",
+                    out.first_error()
+                )));
+            }
+            let mut retry_args = args.to_vec();
+            retry_args.extend(held.iter().map(|p| exclude_spec(p)));
+            Ok(self
+                .must(self.own(), Call::new(&retry_args), what)?
+                .nul_list())
         };
         let by_stat = list("the changed files could not be listed")?;
         let checked_at = std::time::SystemTime::now();
@@ -464,6 +484,18 @@ impl<'a> InClone<'a> {
         known.extend(by_content.iter().cloned());
         let unchecked: Vec<&String> = ancient.iter().filter(|p| !known.contains(*p)).collect();
         by_content.extend(self.differing(&unchecked)?);
+        // git lists a racy entry it can't read as changed; a locked file whose stat data match svapna's index counts as unchanged (X2, X3).
+        let held: Vec<String> = out
+            .iter()
+            .filter(|p| {
+                matches!(std::fs::File::open(under(&self.root, p)), Err(e) if super::fsops::is_locked(&e, false))
+            })
+            .cloned()
+            .collect();
+        if !held.is_empty() {
+            let unchanged = self.stat_matches(&held)?;
+            out.retain(|p| !unchanged.contains(p));
+        }
         let known: std::collections::HashSet<String> = out.iter().cloned().collect();
         for path in by_content {
             if known.contains(&path) {
@@ -478,6 +510,86 @@ impl<'a> InClone<'a> {
             }
         }
         Ok((out, forced))
+    }
+
+    /// Of `paths`, those whose size and last-write time on disk equal what svapna's index recorded, read without opening the files.
+    fn stat_matches(
+        &self,
+        paths: &[String],
+    ) -> Result<std::collections::HashSet<String>, WorkspaceError> {
+        let mut args = vec!["ls-files".to_owned(), "--debug".to_owned(), "--".to_owned()];
+        args.extend(paths.iter().map(|p| format!(":(top,literal){p}")));
+        let text = self
+            .must(
+                self.own(),
+                Call::new(&args),
+                "the index's stat data could not be read",
+            )?
+            .text();
+        let mut out = std::collections::HashSet::new();
+        let mut current: Option<String> = None;
+        let mut mtime: Option<(u64, u32)> = None;
+        for line in text.lines() {
+            if !line.starts_with(' ') {
+                current = Some(line.to_owned());
+                mtime = None;
+                continue;
+            }
+            let line = line.trim();
+            if let Some(value) = line.strip_prefix("mtime: ") {
+                let (sec, nsec) = value.split_once(':').unwrap_or((value, "0"));
+                mtime = sec.parse().ok().zip(nsec.parse().ok());
+            } else if let Some(rest) = line.strip_prefix("size: ") {
+                let size: Option<u64> = rest.split_whitespace().next().and_then(|v| v.parse().ok());
+                let (Some(path), Some((sec, nsec)), Some(size)) = (current.clone(), mtime, size)
+                else {
+                    continue;
+                };
+                let Ok(meta) = std::fs::symlink_metadata(under(&self.root, &path)) else {
+                    continue;
+                };
+                let Ok(on_disk) = meta
+                    .modified()
+                    .map(|t| t.duration_since(std::time::UNIX_EPOCH))
+                else {
+                    continue;
+                };
+                let Ok(on_disk) = on_disk else { continue };
+                let same_time =
+                    on_disk.as_secs() == sec && (nsec == 0 || on_disk.subsec_nanos() == nsec);
+                // git records size 0 for an entry it wrote while the file was racily clean; the last-write time still has to match.
+                if same_time && (meta.len() == size || size == 0) {
+                    out.insert(path);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The tracked files another process holds locked right now.
+    fn locked_files(&self, tracked: &[String]) -> Vec<String> {
+        tracked
+            .iter()
+            .filter(|p| {
+                matches!(std::fs::File::open(under(&self.root, p)), Err(e) if super::fsops::is_locked(&e, false))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Fails when a file svapna must read to stage it stays locked for X3's 2 seconds: it may hold work, so the operation can't finish (X2).
+    fn wait_readable(&self, paths: &[String]) -> Result<(), WorkspaceError> {
+        for path in paths {
+            match super::fsops::retry(false, || std::fs::File::open(under(&self.root, path))) {
+                Err(e) if super::fsops::is_locked(&e, false) => {
+                    return Err(WorkspaceError::Io(format!(
+                        "{path} stayed locked for 2 seconds, so its content can't be read"
+                    )));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// Of `paths` (tracked files git's racy check can't reach), those whose content differs from svapna's index, hashed read-only; a locked file counts as unchanged.
