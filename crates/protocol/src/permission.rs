@@ -1,0 +1,210 @@
+//! Permissions on the wire (P2.4 A1 to A7, AU3, R7, M1, M2, N2, PR1).
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// A chat's permission mode (P2.4 M1); a new chat starts in `ask`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ChatMode {
+    /// Every write and shell command asks unless a rule allows it.
+    #[default]
+    Ask,
+    /// Edits and writes inside the workspace are allowed (P2.1 E3).
+    AcceptEdits,
+}
+
+/// One kind of reason behind a verdict (P2.1 V1), as a prompt lists it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PermissionReason {
+    /// A user deny rule matched.
+    UserDeny,
+    /// A secret file name.
+    SecretFile,
+    /// A read inside svapna home.
+    SvapnaHome,
+    /// svapna home's `daemon\token`.
+    Token,
+    /// A `.git` path.
+    GitFolder,
+    /// A file with more than one hard link.
+    HardLink,
+    /// A refused or unresolvable path.
+    RefusedPath,
+    /// The always-ask set.
+    AlwaysAsk,
+    /// A user ask rule matched.
+    UserAsk,
+    /// A user allow rule matched.
+    UserAllow,
+    /// The path is inside the workspace.
+    InsideWorkspace,
+    /// The path is outside the workspace.
+    OutsideWorkspace,
+    /// The built-in default asks.
+    DefaultAsk,
+    /// Accept edits allowed a write inside the workspace.
+    AcceptEdits,
+    /// The shell command could not be read fully.
+    NotFullyParsed,
+    /// PowerShell commands are never fully parsed.
+    Powershell,
+    /// The scripts rule stopped an allow rule.
+    ScriptChanged,
+}
+
+/// The user's answer to a prompt (P2.4 A3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PermissionAnswer {
+    /// Run this call once; for an init offer, yes (N2).
+    AllowOnce,
+    /// Run it and write the offered rule (AU1).
+    AlwaysAllow,
+    /// Don't run it; for an init offer, no (N2).
+    Deny,
+}
+
+/// Params of `permission.answer` (P2.4 A3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PermissionAnswerParams {
+    /// The chat holding the prompt.
+    pub chat_id: String,
+    /// The prompt.
+    pub ask_id: String,
+    /// The answer.
+    pub answer: PermissionAnswer,
+}
+
+/// Result of `permission.answer` (P2.4 A3), sent once the call is judged again and any rule written.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PermissionAnswerResult {
+    /// For `alwaysAllow`: whether the rule was written; false means the call ran once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_saved: Option<bool>,
+}
+
+/// Params of `rules.remove` (P2.4 AU3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RulesRemoveParams {
+    /// The project whose rules file holds the rule.
+    pub project_id: String,
+    /// The allow rule to remove.
+    pub rule_id: String,
+    /// With `askId`: the chat whose prompt's Undo this is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    /// With `chatId`: the prompt that wrote the rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask_id: Option<String>,
+}
+
+/// Result of `rules.remove`: the empty object `{}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RulesRemoveResult {}
+
+/// Params of `rules.acknowledge` (P2.4 R7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RulesAcknowledgeParams {
+    /// The project.
+    pub project_id: String,
+    /// The hash `rules.status` showed; `null` for a missing file.
+    pub hash: Option<String>,
+}
+
+/// Result of `rules.acknowledge`: the empty object `{}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RulesAcknowledgeResult {}
+
+/// Params of `chat.setMode` (P2.4 M2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatSetModeParams {
+    /// The chat.
+    pub chat_id: String,
+    /// The new mode.
+    pub mode: ChatMode,
+}
+
+/// Result of `chat.setMode`: the empty object `{}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ChatSetModeResult {}
+
+/// A project's rules state (P2.4 R5 to R7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RulesState {
+    /// The file is the one svapna last wrote or the user acknowledged.
+    Ok,
+    /// The file changed outside the app; its allow rules wait for an acknowledge (R6).
+    ChangedOutside,
+    /// The file can't be read; every action asks (R5).
+    Unreadable,
+}
+
+/// How a rule differs from the acknowledged file (P2.4 R7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RuleChangeKind {
+    /// New since the acknowledged file.
+    Added,
+    /// Gone since the acknowledged file.
+    Removed,
+    /// Same id, different rule.
+    Changed,
+}
+
+/// One rule added, removed or changed since the acknowledged file (P2.4 R7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RuleChange {
+    /// What happened to it.
+    pub change: RuleChangeKind,
+    /// The rule's id.
+    pub rule_id: String,
+    /// The rule in P2.1 R6's display form; for `removed`, as it was.
+    pub rule: String,
+    /// For `changed`: the rule as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<String>,
+}
+
+/// Params of the `rules.status` notification (P2.4 R7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RulesStatusParams {
+    /// The project.
+    pub project_id: String,
+    /// Its rules state.
+    pub state: RulesState,
+    /// The file's SHA-256 in lowercase hex; `null` when the file is missing.
+    pub hash: Option<String>,
+    /// The rules file's absolute path.
+    pub file: String,
+    /// For `changedOutside`: every rule added, removed or changed since the acknowledged file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes: Option<Vec<RuleChange>>,
+    /// The ids of rules that are reported and ignored (invalid allow rules, R2).
+    #[serde(default)]
+    pub ignored_rule_ids: Vec<String>,
+}

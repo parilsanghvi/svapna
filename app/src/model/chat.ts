@@ -215,6 +215,12 @@ export function applyEvent(
       });
     case "messageStarted":
     case "cancelRequested":
+    case "permissionAsked":
+    case "permissionAnswered":
+    case "permissionCancelled":
+    case "permissionRuleUndone":
+    case "initGitOffered":
+    case "modeChanged":
       return v;
   }
 }
