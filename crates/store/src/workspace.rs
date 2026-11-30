@@ -37,10 +37,12 @@ pub struct GitIdentity {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloneConfig {
-    /// `core.autocrlf`, copied from the checkout's effective value: `true`, `false` or `input`.
-    pub autocrlf: String,
-    /// `core.eol`, copied from the checkout's effective value: `lf`, `crlf` or `native`.
-    pub eol: String,
+    /// `core.autocrlf`, copied from the checkout's effective value (`true`, `false` or `input`); `None` when the checkout sets none, and then left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autocrlf: Option<String>,
+    /// `core.eol`, copied from the checkout's effective value (`lf`, `crlf` or `native`); `None` when the checkout sets none, and then left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eol: Option<String>,
     /// `extensions.objectformat`, only for a SHA-256 repo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object_format: Option<String>,
@@ -60,7 +62,7 @@ pub struct WorkspaceRecord {
     /// The checkout's top-level folder, as git spells it (T1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkout: Option<String>,
-    /// The picked folder's place in the clone, relative, backslash-separated; empty for the root (T3).
+    /// The picked folder's place in the clone, relative, `/`-separated; empty for the root (T3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_folder: Option<String>,
     /// The checkout's branch at creation; `None` when detached.

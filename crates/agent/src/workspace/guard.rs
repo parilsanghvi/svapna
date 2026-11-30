@@ -18,13 +18,21 @@ const REDIRECTS: [&str; 5] = [
     "config.worktree",
 ];
 
-/// The clone's `.git/config`, exactly W4's keys (with Y12's `logallrefupdates = false`).
+/// The clone's `.git/config`, exactly W4's keys (with Y12's `logallrefupdates = false`); `autocrlf` and `eol` only when the checkout sets them (Y14 on Q45).
 pub(crate) fn config_text(config: &CloneConfig) -> String {
     let version = u8::from(config.object_format.is_some());
     let mut text = format!(
-        "[core]\n\trepositoryformatversion = {version}\n\tbare = false\n\tfilemode = false\n\tsymlinks = false\n\tignorecase = true\n\tlogallrefupdates = false\n\tlongpaths = true\n\tautocrlf = {}\n\teol = {}\n",
-        config.autocrlf, config.eol
+        "[core]\n\trepositoryformatversion = {version}\n\tbare = false\n\tfilemode = false\n\tsymlinks = false\n\tignorecase = true\n\tlogallrefupdates = false\n\tlongpaths = true\n"
     );
+    for (key, value) in [("autocrlf", &config.autocrlf), ("eol", &config.eol)] {
+        if let Some(value) = value {
+            text.push('\t');
+            text.push_str(key);
+            text.push_str(" = ");
+            text.push_str(value);
+            text.push('\n');
+        }
+    }
     if let Some(format) = &config.object_format {
         text.push_str("[extensions]\n\tobjectformat = ");
         text.push_str(format);

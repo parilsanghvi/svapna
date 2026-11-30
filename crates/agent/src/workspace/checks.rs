@@ -85,8 +85,8 @@ pub(crate) struct CheckoutInfo {
     pub(crate) object_format: Option<String>,
     pub(crate) version: String,
     pub(crate) identity: GitIdentity,
-    pub(crate) autocrlf: String,
-    pub(crate) eol: String,
+    pub(crate) autocrlf: Option<String>,
+    pub(crate) eol: Option<String>,
 }
 
 fn backslashes(s: &str) -> String {
@@ -251,9 +251,9 @@ pub(crate) fn read_identity(git: &Git, top: &Path) -> Option<GitIdentity> {
 }
 
 /// `core.autocrlf` and `core.eol` as the checkout sees them, checked against git's values (W4).
-fn line_endings(git: &Git, top: &Path) -> (String, String) {
-    let mut autocrlf = "false".to_owned();
-    let mut eol = "native".to_owned();
+fn line_endings(git: &Git, top: &Path) -> (Option<String>, Option<String>) {
+    let mut autocrlf = None;
+    let mut eol = None;
     if let Ok(out) = git.read(
         At::Checkout(top),
         &["config", "--get-regexp", r"^core\.(autocrlf|eol)$"],
@@ -263,20 +263,24 @@ fn line_endings(git: &Git, top: &Path) -> (String, String) {
             let value = value.trim().to_lowercase();
             match key.to_lowercase().as_str() {
                 "core.autocrlf" => {
-                    autocrlf.clear();
-                    autocrlf.push_str(match value.as_str() {
-                        "true" | "yes" | "on" | "1" => "true",
-                        "input" => "input",
-                        _ => "false",
-                    });
+                    autocrlf = Some(
+                        match value.as_str() {
+                            "true" | "yes" | "on" | "1" => "true",
+                            "input" => "input",
+                            _ => "false",
+                        }
+                        .to_owned(),
+                    );
                 }
                 "core.eol" => {
-                    eol.clear();
-                    eol.push_str(match value.as_str() {
-                        "lf" => "lf",
-                        "crlf" => "crlf",
-                        _ => "native",
-                    });
+                    eol = Some(
+                        match value.as_str() {
+                            "lf" => "lf",
+                            "crlf" => "crlf",
+                            _ => "native",
+                        }
+                        .to_owned(),
+                    );
                 }
                 _ => {}
             }
@@ -285,7 +289,7 @@ fn line_endings(git: &Git, top: &Path) -> (String, String) {
     (autocrlf, eol)
 }
 
-/// The picked folder relative to the top-level folder, backslash-separated; empty for the top (T3).
+/// The picked folder relative to the top-level folder, `/`-separated in its on-disk spelling; empty for the top (T3, Y14 on Q24).
 fn start_folder(picked: &Path, top: &Path) -> String {
     let (Ok(picked), Ok(top)) = (fsinfo::final_path(picked), fsinfo::final_path(top)) else {
         return String::new();
@@ -299,7 +303,7 @@ fn start_folder(picked: &Path, top: &Path) -> String {
         .skip(depth)
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect::<Vec<_>>()
-        .join("\\")
+        .join("/")
 }
 
 fn refused(e: &GitFail, version: &str) -> ReadOnly {

@@ -169,64 +169,63 @@ fn make_clone(
     exclude: &str,
 ) -> Result<(), Fail> {
     let root = &m.root;
-    let root_arg = root.as_os_str().to_owned();
+    let mut init: Vec<std::ffi::OsString> = [
+        "-c",
+        "init.defaultBranch=svapna-clone",
+        "init",
+        "--quiet",
+        "--template=",
+        "--ref-format=files",
+    ]
+    .iter()
+    .map(std::ffi::OsString::from)
+    .collect();
+    if let Some(format) = &info.object_format {
+        init.push(format!("--object-format={format}").into());
+    }
+    init.push("--".into());
+    init.push(root.as_os_str().to_owned());
+    let out = m
+        .git
+        .run(At::Nowhere, Call::new(init).cancel(Some(m.cancel)))?;
+    require(&out, "git init failed")?;
+    let branch = format!("refs/heads/{}", branch_name(chat));
     if let Some(base) = &info.base {
-        let mut args: Vec<std::ffi::OsString> = [
-            "-c",
-            "init.defaultBranch=svapna-clone",
-            "clone",
-            "--quiet",
-            "--no-local",
-            "--no-hardlinks",
-            "--single-branch",
-            "--no-tags",
-            "--no-checkout",
-            "--template=",
-            "--ref-format=files",
-            "--",
-        ]
-        .iter()
-        .map(std::ffi::OsString::from)
-        .collect();
-        args.push(info.top_path.as_os_str().to_owned());
-        args.push(root_arg);
+        // W3: the checkout's HEAD fetched over git's non-local transport straight into svapna's branch; no remote, no tags, no tag objects (include-tag is off with --no-tags).
+        let mut refspec = std::ffi::OsString::from("+HEAD:");
+        refspec.push(&branch);
+        let fetch: Vec<std::ffi::OsString> = vec![
+            "fetch".into(),
+            "--quiet".into(),
+            "--no-tags".into(),
+            "--no-write-fetch-head".into(),
+            "--no-recurse-submodules".into(),
+            "--no-auto-gc".into(),
+            "--".into(),
+            info.top_path.as_os_str().to_owned(),
+            refspec,
+        ];
         let out = m.git.run(
-            At::Nowhere,
-            Call::new(args)
+            m.at(),
+            Call::new(fetch)
                 .timeout(CLONE_TIMEOUT)
                 .cancel(Some(m.cancel)),
         )?;
         require(&out, "the clone failed")?;
         let tip = m.run(
-            &["rev-parse", "-q", "--verify", "HEAD^{commit}"],
-            "the clone has no HEAD",
+            &[
+                "rev-parse",
+                "-q",
+                "--verify",
+                &format!("{branch}^{{commit}}"),
+            ],
+            "the clone has no commit",
         )?;
         if tip.text() != *base {
             return Err(Fail::Msg(
                 "the checkout's HEAD moved while it was copied".to_owned(),
             ));
         }
-    } else {
-        let mut args: Vec<std::ffi::OsString> = [
-            "-c",
-            "init.defaultBranch=svapna-clone",
-            "init",
-            "--quiet",
-            "--template=",
-            "--ref-format=files",
-        ]
-        .iter()
-        .map(std::ffi::OsString::from)
-        .collect();
-        if let Some(format) = &info.object_format {
-            args.push(format!("--object-format={format}").into());
-        }
-        args.push("--".into());
-        args.push(root_arg);
-        let out = m
-            .git
-            .run(At::Nowhere, Call::new(args).cancel(Some(m.cancel)))?;
-        require(&out, "git init failed")?;
     }
     let config = CloneConfig {
         autocrlf: info.autocrlf.clone(),
@@ -239,13 +238,6 @@ fn make_clone(
     fs::write(dot_git.join("info").join("exclude"), exclude)?;
     for leftover in ["logs", "info/attributes", "FETCH_HEAD", "description"] {
         remove_entry(&under(&dot_git, leftover))?;
-    }
-    let branch = format!("refs/heads/{}", branch_name(chat));
-    if let Some(base) = &info.base {
-        m.run(
-            &["update-ref", "--no-deref", &branch, base],
-            "the branch could not be made",
-        )?;
     }
     m.run(&["symbolic-ref", "HEAD", &branch], "HEAD could not be set")?;
     let refs = m.run(
@@ -703,6 +695,18 @@ pub(crate) fn commit_tree(
     Ok(out.text())
 }
 
+/// Y14 on Q24: a start folder nothing was copied into (an ignored or empty folder) is made empty in the clone.
+fn make_start_folder(m: &Making<'_>, start: &str) -> Result<(), Fail> {
+    if start.is_empty() {
+        return Ok(());
+    }
+    if first_link(&m.root, start)?.is_some() {
+        return Err(Fail::Msg("the start folder's path holds a link".to_owned()));
+    }
+    fs::create_dir_all(under(&m.root, start))?;
+    Ok(())
+}
+
 /// Points the clone's own index at the baseline and gives svapna's index the same content (G9).
 fn sync_indexes(m: &Making<'_>, baseline: Option<&str>, own_index: &Path) -> Result<(), Fail> {
     let Some(baseline) = baseline else {
@@ -849,6 +853,7 @@ pub fn prepare(
     let made = make_clone(&making, &info, chat, &exclude)
         .and_then(|()| copy_in(&making, &info, deadline))
         .and_then(|copied| {
+            make_start_folder(&making, &info.start_folder)?;
             let baseline = baseline(&making, &info, chat, &copied, &own_index)?;
             let report = copied.report;
             sync_indexes(&making, baseline.as_deref(), &own_index)?;
