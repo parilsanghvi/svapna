@@ -278,11 +278,26 @@ pub fn run(req: &RunRequest<'_>) -> ShellRun {
     };
     let ran_for = started.elapsed();
     let leftovers = matches!(end, End::Exited(_)) && has_leftovers(&job, process.pid());
+    wind_down(&job, &rx, &mut sink, pipe_open);
+    drop(job);
+    if reader.is_finished() {
+        let _ = reader.join();
+    }
+    finished(req, limit, cut, end, sink.finish(), leftovers, ran_for)
+}
+
+/// Terminates the command's job, waits up to 5 s for it to empty, then reads the pipe to its end, waiting up to 5 s more (X11).
+fn wind_down(
+    job: &KillOnCloseJob,
+    rx: &Receiver<Vec<u8>>,
+    sink: &mut OutputSink,
+    mut pipe_open: bool,
+) {
     let _ = job.terminate();
     let empty_by = Instant::now() + CLEANUP;
     while Instant::now() < empty_by && job.active_processes().is_ok_and(|n| n > 0) {
         if pipe_open {
-            pipe_open = drain_once(&rx, &mut sink, Duration::from_millis(10));
+            pipe_open = drain_once(rx, sink, Duration::from_millis(10));
         } else {
             thread::sleep(Duration::from_millis(10));
         }
@@ -293,13 +308,8 @@ pub fn run(req: &RunRequest<'_>) -> ShellRun {
         if left.is_zero() {
             break;
         }
-        pipe_open = drain_once(&rx, &mut sink, left);
+        pipe_open = drain_once(rx, sink, left);
     }
-    drop(job);
-    if reader.is_finished() {
-        let _ = reader.join();
-    }
-    finished(req, limit, cut, end, sink.finish(), leftovers, ran_for)
 }
 
 /// Receives one chunk; false once the reader has finished.
