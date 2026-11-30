@@ -39,8 +39,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 3 since P1.6 (I9).
-pub const PROTOCOL_VERSION: u32 = 3;
+/// The protocol version, raised on any incompatible wire change: 4 since P2.2 (PR1).
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
