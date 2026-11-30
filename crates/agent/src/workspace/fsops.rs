@@ -222,3 +222,23 @@ impl Drop for TempFile {
         let _ = fs::remove_file(&self.0);
     }
 }
+
+/// A comparable key for a path in any spelling: its final path when it resolves, else its text with `\\?\` dropped, `/` as `\` and no trailing separator, lower-cased.
+pub(crate) fn path_key(path: &Path) -> String {
+    let text = fsinfo::final_path(path).map_or_else(
+        |_| path.to_string_lossy().into_owned(),
+        |p| p.to_string_lossy().into_owned(),
+    );
+    let text = text.replace('/', "\\");
+    let text = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = text
+        .strip_prefix(r"\\?\")
+        .or_else(|| text.strip_prefix(r"\??\"))
+    {
+        rest.to_owned()
+    } else {
+        text
+    };
+    text.trim_end_matches('\\').to_lowercase()
+}

@@ -10,7 +10,7 @@ use svapna_store::{ChatId, Store};
 use svapna_winsys::fsinfo;
 
 use super::commit::{InClone, PATCH_DIFF};
-use super::fsops::{TempFile, is_link, remove_entry, same_path};
+use super::fsops::{TempFile, is_link, path_key, remove_entry, same_path};
 use super::git::{At, Call};
 use super::{TASK_COMMIT_FIELD, TASK_PATCH_ID_FIELD, TASK_START_COMMIT_FIELD, WorkspaceEnv};
 
@@ -304,7 +304,7 @@ fn live_paths(store: &Store) -> Option<Vec<String>> {
     let mut out = Vec::new();
     for chat in store.list_chats().ok()? {
         match store.read_workspace(&chat) {
-            Ok(Some(record)) => out.extend(record.path),
+            Ok(Some(record)) => out.extend(record.path.map(|p| path_key(Path::new(&p)))),
             Ok(None) => {}
             Err(_) => return None,
         }
@@ -331,7 +331,7 @@ pub fn sweep_pending_deletes(env: &WorkspaceEnv, store: &Store) {
         return;
     };
     for path in paths {
-        if live.iter().any(|l| l.eq_ignore_ascii_case(&path)) {
+        if live.contains(&path_key(Path::new(&path))) {
             continue;
         }
         let folder = PathBuf::from(&path);
