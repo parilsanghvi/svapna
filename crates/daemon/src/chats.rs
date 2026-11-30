@@ -1746,10 +1746,9 @@ pub async fn stop_all_for_quit(shared: &Shared) {
             for chat in chats {
                 let lock = hub.write_lock(&chat);
                 drop(lock.lock().unwrap_or_else(PoisonError::into_inner));
-                // P1.6 Q7: Quit returns the queue.
-                if hub.take_queue_dirty(&chat) {
-                    persist_queue(&store, &hub, &chat);
-                }
+                // P1.6 Q7, P1.5 W17: Quit writes and sends the returned queue itself, whether or not the run's own after-run task claimed the dirty mark first, so it is stored and sent before the pipes close.
+                let _ = hub.take_queue_dirty(&chat);
+                persist_queue(&store, &hub, &chat);
             }
         })
         .await;
