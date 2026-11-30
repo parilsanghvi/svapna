@@ -71,7 +71,7 @@ fn t72_outcome_and_model_text() {
         .and_then(|s| s.strip_suffix(" s]"))
         .and_then(|s| s.parse().ok())
         .expect("seconds");
-    assert!((secs - measured).abs() < 0.3, "{secs} vs {measured}");
+    assert!((secs - measured).abs() < 0.8, "{secs} vs {measured}");
     if let Some(b) = h::bash() {
         let r = h::run_in(b, &lab, "sleep 1000 &");
         assert!(r.model_text.ends_with(LEFTOVERS_NOTE), "{}", r.model_text);

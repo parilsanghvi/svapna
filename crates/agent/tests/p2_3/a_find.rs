@@ -127,12 +127,13 @@ fn t02_exec_path_through_junction() {
     let lab = Lab::new("t02j");
     let real = fake_install(&lab.root, "2.45.2", true);
     let link = lab.root.join("current");
-    let ok = Command::new("cmd")
-        .args(["/c", "mklink", "/J"])
-        .arg(&link)
-        .arg(&real)
-        .output()
-        .is_ok_and(|o| o.status.success());
+    let ok = h::output(
+        Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(&link)
+            .arg(&real),
+    )
+    .is_ok_and(|o| o.status.success());
     assert!(ok, "junction");
     let got = git_bash_install(&inputs(None, None, Some(&exec_of(&link, "mingw64"))));
     assert_eq!(got.as_deref(), Some(link.as_path()));
@@ -148,12 +149,13 @@ fn t03_regular_file_only() {
     let junction = lab.root.join("gJunction");
     std::fs::create_dir_all(junction.join("bin")).expect("bin");
     std::fs::create_dir_all(lab.root.join("target")).expect("target");
-    let ok = Command::new("cmd")
-        .args(["/c", "mklink", "/J"])
-        .arg(junction.join("bin").join("bash.exe"))
-        .arg(lab.root.join("target"))
-        .output()
-        .is_ok_and(|o| o.status.success());
+    let ok = h::output(
+        Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(junction.join("bin").join("bash.exe"))
+            .arg(lab.root.join("target")),
+    )
+    .is_ok_and(|o| o.status.success());
     assert!(ok, "junction");
     let zero = lab.root.join("gZero");
     std::fs::create_dir_all(zero.join("bin")).expect("bin");

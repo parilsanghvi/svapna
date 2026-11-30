@@ -200,20 +200,21 @@ fn t49_daemon_death_kills_agent_processes() {
         let piddir = lab.root.join("pids");
         std::fs::create_dir_all(&piddir).expect("pid dir");
         let exe = std::env::current_exe().expect("exe");
-        let child = std::process::Command::new(exe)
-            .args([
-                "d_jobs::t49_daemon_death_kills_agent_processes",
-                "--exact",
-                "--nocapture",
-                "--test-threads=1",
-            ])
-            .env(h::CHILD, "1")
-            .env("P23_PIDS", &piddir)
-            .env("P23_MODE", mode)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .expect("stand-in daemon");
+        let child = svapna_winsys::spawn::spawn(
+            std::process::Command::new(exe)
+                .args([
+                    "d_jobs::t49_daemon_death_kills_agent_processes",
+                    "--exact",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env(h::CHILD, "1")
+                .env("P23_PIDS", &piddir)
+                .env("P23_MODE", mode)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null()),
+        )
+        .expect("stand-in daemon");
         let mut child = h::KillOnDrop(child);
         assert!(
             h::wait_for(Duration::from_secs(60), || piddir.join("ready").exists()),
@@ -261,14 +262,12 @@ fn t50_p2_3_heavy_no_handle_leak() {
     let Some(b) = h::bash() else { return };
     let lab = Lab::new("t50");
     let count = || {
-        let out = std::process::Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-Command",
-                &format!("(Get-Process -Id {}).HandleCount", std::process::id()),
-            ])
-            .output()
-            .expect("handle count");
+        let out = h::output(std::process::Command::new("powershell").args([
+            "-NoProfile",
+            "-Command",
+            &format!("(Get-Process -Id {}).HandleCount", std::process::id()),
+        ]))
+        .expect("handle count");
         String::from_utf8_lossy(&out.stdout)
             .trim()
             .parse::<i64>()

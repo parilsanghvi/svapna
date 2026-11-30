@@ -546,14 +546,12 @@ fn t70_p2_3_heavy_memory() {
     let Some(b) = h::bash() else { return };
     let lab = Lab::new("t70");
     let peak = || {
-        let out = std::process::Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-Command",
-                &format!("(Get-Process -Id {}).PeakWorkingSet64", std::process::id()),
-            ])
-            .output()
-            .expect("peak");
+        let out = h::output(std::process::Command::new("powershell").args([
+            "-NoProfile",
+            "-Command",
+            &format!("(Get-Process -Id {}).PeakWorkingSet64", std::process::id()),
+        ]))
+        .expect("peak");
         String::from_utf8_lossy(&out.stdout)
             .trim()
             .parse::<u64>()

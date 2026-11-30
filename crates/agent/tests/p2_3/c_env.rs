@@ -203,12 +203,14 @@ fn t36_git_variables_ignored() {
     let other = lab.root.join("other");
     std::fs::create_dir_all(&other).expect("other");
     for d in [&lab.ws, &other] {
-        let ok = std::process::Command::new(
-            svapna_store::locate_git(&svapna_store::GitLocatorInputs::from_system()).expect("git"),
+        let ok = h::output(
+            std::process::Command::new(
+                svapna_store::locate_git(&svapna_store::GitLocatorInputs::from_system())
+                    .expect("git"),
+            )
+            .args(["init", "-q"])
+            .current_dir(d),
         )
-        .args(["init", "-q"])
-        .current_dir(d)
-        .output()
         .is_ok_and(|o| o.status.success());
         assert!(ok, "git init");
     }

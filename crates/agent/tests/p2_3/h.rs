@@ -302,7 +302,7 @@ pub fn in_child(name: &str, set: &[(OsString, OsString)], remove: &[&str]) {
     for (k, v) in set {
         cmd.env(k, v);
     }
-    let out = cmd.output().expect("child test");
+    let out = output(&mut cmd).expect("child test");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
@@ -332,4 +332,12 @@ impl Drop for KillOnDrop {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+/// Runs `cmd` to the end with its output captured, started under winsys's process-start lock (X10), so it never inherits a running command's pipe.
+pub fn output(cmd: &mut Command) -> std::io::Result<std::process::Output> {
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    svapna_winsys::spawn::spawn(cmd)?.wait_with_output()
 }

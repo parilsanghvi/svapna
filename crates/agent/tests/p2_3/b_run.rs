@@ -731,12 +731,13 @@ fn t20_working_folder() {
     }
     let target = lab.root.join("elsewhere");
     std::fs::create_dir_all(&target).expect("elsewhere");
-    let ok = std::process::Command::new("cmd")
-        .args(["/c", "mklink", "/J"])
-        .arg(lab.ws.join("jct"))
-        .arg(&target)
-        .output()
-        .is_ok_and(|o| o.status.success());
+    let ok = h::output(
+        std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(lab.ws.join("jct"))
+            .arg(&target),
+    )
+    .is_ok_and(|o| o.status.success());
     assert!(ok);
     let r = h::run_opts(
         &ps,
@@ -813,18 +814,19 @@ fn t21_daemon_stdin_not_passed() {
         return;
     }
     let exe = std::env::current_exe().expect("exe");
-    let mut child = std::process::Command::new(exe)
-        .args([
-            "b_run::t21_daemon_stdin_not_passed",
-            "--exact",
-            "--nocapture",
-            "--test-threads=1",
-        ])
-        .env(h::CHILD, "1")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .expect("child");
+    let mut child = svapna_winsys::spawn::spawn(
+        std::process::Command::new(exe)
+            .args([
+                "b_run::t21_daemon_stdin_not_passed",
+                "--exact",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(h::CHILD, "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped()),
+    )
+    .expect("child");
     let mut stdin = child.stdin.take().expect("stdin");
     std::io::Write::write_all(&mut stdin, b"PWNED\n").expect("write");
     let out = child.wait_with_output().expect("child output");
@@ -1300,14 +1302,16 @@ fn t33_output_around_exit() {
     );
 }
 
-/// T-P2.3-15 (long rows): a bash command over 8,186 characters that holds `,` or `]` arrives changed: the MSYS2 runtime behind Git Bash drops or alters such a long argument, and bash runs something else (seen: no output, exit 0) (X3, N7).
+/// T-P2.3-15 (long rows): a bash command over 8,186 UTF-16 units arrives cut: the MSYS2 runtime behind Git Bash cuts such a long argument, and bash runs something else (seen: no output, exit 0) (X3, N7).
 #[test]
-#[ignore = "P2.3 code bug (X3, N7): a bash command over 8,186 characters holding `,` or `]` is not received as sent; bash runs something else and reports exit 0"]
-fn t15_long_text_with_commas_or_brackets() {
+#[ignore = "P2.3 code bug (X3, N7), in review: every Git Bash command over 8,186 UTF-16 units is cut by the MSYS2 runtime, so bash runs something else"]
+fn t15_long_text() {
     let Some(bash) = h::bash() else { return };
     let lab = Lab::new("t15l");
     let mixed = mixed_text();
     for p in [
+        "a".repeat(8_200),
+        "a".repeat(30_000),
         "a,".repeat(4_100),
         "x]".repeat(4_100),
         "{a,b}".repeat(2_000),
@@ -1330,11 +1334,10 @@ printf '%s' \"$BASH_EXECUTION_STRING\""
 
 /// T-P2.3-20 (g): a workspace given in verbatim form (as `std::fs::canonicalize` returns it) reaches the shell as is, so `cmd` falls back to the Windows folder (X5).
 #[test]
-#[ignore = "P2.3 code bug (X5): a verbatim workspace path becomes the shell's working folder as is; cmd.exe then runs in the Windows folder"]
 fn t20_verbatim_workspace() {
     let Some(b) = h::bash() else { return };
     let lab = Lab::new("t20v");
-    let verbatim = std::path::PathBuf::from(format!(r"\?\{}", lab.ws.display()));
+    let verbatim = std::path::PathBuf::from(format!(r"\\?\{}", lab.ws.display()));
     let r = h::run_opts(b, &verbatim, "pwd -W; cmd //c cd", &Opts::default());
     let lines: Vec<&str> = r.log_text.lines().collect();
     assert_eq!(
@@ -1354,7 +1357,6 @@ fn t20_verbatim_workspace() {
 
 /// T-P2.3-25 (strict mode row): a command that turns on strict mode breaks the stub's exit-code logic, so a successful command reports exit 1 and an error (X8, X2).
 #[test]
-#[ignore = "P2.3 code bug (X8): `Set-StrictMode -Version Latest; Write-Output ok` exits 1 with the stub's own error about $global:LASTEXITCODE"]
 fn t25_strict_mode_command() {
     let ps = h::powershell();
     let lab = Lab::new("t25s");
