@@ -60,3 +60,30 @@ The sidecar `binaries/svapna-daemon-x86_64-pc-windows-msvc.exe` installs as `$IN
 - **LA5** Under `dev-app.ps1` the daemon and app use `%USERPROFILE%\.svapna-dev`, a different pipe and a different WebView2 folder from the installed app's, and both windows open at once; an already-set `SVAPNA_HOME` is kept (T-P1.6-189 still passes).
 - **LA6** Neither installed exe imports a Visual C++ redistributable DLL or `WebView2Loader.dll`.
 - **LA7** `build-installer.ps1`, `update-app.ps1` and `dev-app.ps1` never read or write `%USERPROFILE%\.svapna` (static check); every app-launching script sets an isolated home (L10).
+
+## Clarifications (from the test agent's TQ1-TQ22)
+
+These override earlier wording where they differ.
+
+- **LC1** `build-installer.ps1` checks the two exes in its target folder (build ids, imports, no test seam); the installed payload is judged by the LA2 job's install.
+- **LC2** No NSIS cache: the download is small and hash-checked, and the daily run restores no caches (C24.1).
+- **LC3** "Launcher files changed" is judged against the commit of the last successful scheduled run, as the daily gate does; any change to `Cargo.lock`, `app/package.json` or `app/pnpm-lock.yaml` counts as a pin change; when the baseline can't be computed, LA2 runs (fail closed).
+- **LC4** LA3, LA4 and LA5's parts that need a real install or write `.svapna-dev` run in the same daily job and gate as LA2.
+- **LC5** `update-app.ps1` takes `-WorktreePath` and `-TargetDir`, defaulting to `E:\svapna-update` and its own target folder; the worktree is made from the repo the script runs from.
+- **LC6** For LA4 in CI it is enough that the installed exes were replaced by the update build's outputs (same hashes).
+- **LC7** `build-installer.ps1` and `update-app.ps1` run their work in a child `powershell` process, so no environment change leaks into the caller's session.
+- **LC8** The build always uses `target\installer` unless `-TargetDir` is given; an inherited `CARGO_TARGET_DIR` is ignored.
+- **LC9** `-C target-feature=+crt-static` is appended to any inherited `RUSTFLAGS`.
+- **LC10** The output folder is `<target dir>\setup\` (under the git-ignored target); when an LA1 or LA6 check fails, the setup file is deleted.
+- **LC11** No `dumpbin` found: the script fails (fail closed).
+- **LC12** A refusal under `/S` exits with code 2 (NSIS's abort code) and writes the message to the parent console when one is attached; a non-zero exit and the message on redirected output are enough for tests.
+- **LC13** `NSIS_HOOK_PREINSTALL` and `NSIS_HOOK_PREUNINSTALL` run before Tauri's own running-app check, so a running installed svapna is refused, never killed.
+- **LC14** `dev-app.ps1` treats an empty `SVAPNA_HOME` or `WEBVIEW2_USER_DATA_FOLDER` as unset.
+- **LC15** Dev's WebView2 folder is `%LOCALAPPDATA%\svapna-dev\webview2`.
+- **LC16** Only scripts that launch the app must set `WEBVIEW2_USER_DATA_FOLDER`; daemon-only scripts set `SVAPNA_HOME`. Rust test harnesses already use temp homes and are out of scope.
+- **LC17** `window-test.ps1` stops the daemon it caused by full path and removes its temp folders at the end.
+- **LC18** The installer refuses an install folder equal to or inside `%USERPROFILE%\.svapna` or `%USERPROFILE%\.svapna-dev`.
+- **LC19** The release config may carry `$schema`; its values are fixed as listed in L2 (`externalBin: ["binaries/svapna-daemon"]`, one hooks file, English only); `tauri.conf.json` does not change in this package.
+- **LC20** `update-app.ps1`'s "not installed" and "running" checks come before `git fetch`.
+- **LC21** In CI, `asInvoker` plus no HKLM key written is enough (runners run elevated); the HKLM places checked are both Uninstall views, `Software\svapna`, `Software\WOW6432Node\svapna` and App Paths. Paril's own install is the real no-admin proof.
+- **LC22** The installer build enables no cargo features, and L7 also checks the shipped `svapna.exe` contains no `test_drop_connection` string (P1.6 C26).

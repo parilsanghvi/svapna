@@ -1,0 +1,488 @@
+# Launcher: test cases (written from the spec, before any code)
+
+Test agent, 1 Dec 2026. Source: `docs/specs/launcher.md` on `feat/launcher` at 47d6b76 (L1 to L13, N1 to N3, LA1 to LA7). Also used: P1.0 C6 and C24 (change classes, daily run, caches), P1.1 K2 (build id), K15 (home resolution, empty `SVAPNA_HOME` counts as unset), K22 (daemon next to the client), C3 (semver and build id), S1 (pipe name per home), P1.3 K1 (Credential Manager entry, service `svapna`), P1.6 A9 and F2 (dev script, daemon outlives the window), C26 (test-seam feature never shipped). Patterns from the committed `scripts/tests/static.ps1` (`Test-Case`, `Read-Text`, `Invoke-Native`), `scripts/tests/p1.6-dev-app.ps1` (stub `pnpm.cmd` first on `PATH`, temp home, clean-up by exact path) and `scripts/tests/window-test.ps1`. No launcher implementation code was read.
+
+## Conventions
+
+### Where each case runs
+
+| Tag | Where | What it is |
+| --- | --- | --- |
+| **[S]** | `scripts/tests/static.ps1`, run by `ci.ps1` on every PR and daily | Reads repo files only. **[S-unit]**: calls a function from `ci.ps1` on fixture input in a temp folder, as T-P1.0-89 does. |
+| **[B]** | inside `scripts/build-installer.ps1`, every build (L7, L13) | The script's own LA1 and LA6 checks. Each [B] case is proved to fire by an [OD] case. |
+| **[OD]** | on demand, `scripts/tests/launcher-on-demand.ps1`, before the PR and on Paril's PC | Local-safe only (rules below). **[OD-stub]**: `build-installer.ps1` runs in a temp clone with stub `pnpm.cmd` and `cargo.cmd` first on `PATH` (seconds). **[OD-real]**: a real release build in a temp clone (minutes). |
+| **[CI]** | daily CI, the LA2 job, `scripts/tests/launcher-la2.ps1`, on a GitHub-hosted runner with no svapna, only when launcher files changed (L13) | Installs, updates and uninstalls for real. Never runs anywhere else (T-L-09). |
+| **[M]** | manual, Paril | Needs his PC, his real install or a GUI the harness can't read. |
+| **[V]** | review | Checked by reading the PR. |
+
+### Safety rules every case follows
+
+- No case installs, uninstalls, updates or launches anything against Paril's real profile on his PC. Every install, uninstall and `update-app.ps1` run is [CI] only, on a disposable runner, behind T-L-09's guard.
+- [OD] cases set a temp `SVAPNA_HOME` and a temp `WEBVIEW2_USER_DATA_FOLDER` (both under `%TEMP%`, removed at the end) before launching any exe; they never write `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\svapna`, the Start menu or the desktop, and never run an installer or uninstaller. They only read the HKCU uninstall key (to skip when needed) and the pipe list.
+- No local case reads, lists or writes `%USERPROFILE%\.svapna` or `%USERPROFILE%\.svapna-dev`, or touches the Credential Manager. Cases where `dev-app.ps1` would fall back to `.svapna-dev` run only in [CI].
+- [OD] builds run in a temp `git clone` of the repo, never in `E:\svapna` itself, so they never write `E:\svapna\target` or the working tree. The only shared writes are pnpm's store and Tauri's NSIS cache in `%LOCALAPPDATA%\tauri\` (the approved N3 download).
+- Clean-up stops only processes started by the case, matched by exact path.
+
+### Shared fixtures
+
+- **TC, temp clone.** `git clone --no-hardlinks <repo> %TEMP%\svapna-la-<id>\repo`, checked out at the commit under test; `origin` is the local repo.
+- **STUB.** `pnpm.cmd` and `cargo.cmd` in a temp folder first on `PATH`. Each call appends to a record file: its arguments, working folder, and `NSIS_PATH`, `PATH`, `RUSTFLAGS`, `CARGO_INCREMENTAL`, `CARGO_TARGET_DIR`, `SVAPNA_HOME`, `WEBVIEW2_USER_DATA_FOLDER`. `cargo build -p svapna-daemon` writes a fake daemon to `<CARGO_TARGET_DIR>\release\svapna-daemon.exe`; `pnpm tauri build` writes a fake `svapna.exe` and Tauri's `bundle\nsis\svapna_<version>_x64-setup.exe`. A fake exe is a small real PE (copied from a fixture built once at automation) with a chosen string appended, so the build-id scan and dumpbin both work on it. The scenario (which hash, which imports, whether to dirty the tree) is passed in an env var. The exact output paths the stub must produce are taken from the spec's facts and confirmed at automation.
+- **SNAP(folder).** Relative path, size, SHA-256 and last-write time of every file under a folder.
+- **REGSNAP.** Values of `HKCU\...\Uninstall\svapna`; subkey names under HKLM `...\Uninstall` (64- and 32-bit views), `HKLM\Software\svapna`, `HKLM\Software\WOW6432Node\svapna`, `HKLM\...\App Paths`.
+- **PIPE(home).** P1.1 S1's pipe name for a home, computed as `dev-app.ps1` does; "serving" means the pipe exists in `\\.\pipe\`.
+- **SEED ([CI] only).** A seeded `%USERPROFILE%\.svapna` (`chats\`, `logs\daemon.log`, `daemon\`, a few files with known content), a Credential Manager entry with service `svapna` and a fake value, and `%LOCALAPPDATA%\io.github.parilsanghvi.svapna\EBWebView\marker`.
+
+## LA1: one installer, exactly two exes, HEAD's build id
+
+**T-L-01 build-installer checks the build id of both exes before reporting success**
+- Verifies: LA1, L7 (build-id check), P1.1 K2.
+- Runs in: [B], every build; proved to fire by T-L-02, proved right by T-L-03.
+- Pre: a build has produced `svapna.exe` and `svapna-daemon.exe` under the script's target folder.
+- Steps: the script scans both exes for HEAD's 40-character hash and for `<hash>-dirty`.
+- Expected: success only when both contain the hash and neither contains `-dirty`; otherwise a non-zero exit naming the exe and what was wrong, and no success line.
+- Auto: yes (part of the script).
+
+**T-L-02 the build-id check fires**
+- Verifies: LA1, L7.
+- Runs in: [OD-stub].
+- Pre: TC clean; STUB.
+- Steps: four runs, the stub writing: (a) both exes with HEAD's hash; (b) the daemon with another 40-hex hash; (c) `svapna.exe` with `<HEAD>-dirty`; (d) `svapna.exe` with no hash.
+- Expected: (a) exit 0; (b), (c), (d) non-zero, the message names the failing exe, no "success" line and no installer path printed as the result.
+- Auto: yes.
+
+**T-L-03 a real build from a clean clone**
+- Verifies: LA1, L1, L3, L7.
+- Runs in: [OD-real].
+- Pre: TC clean at the commit under test; temp `SVAPNA_HOME` and `WEBVIEW2_USER_DATA_FOLDER` set for the run (nothing is launched, belt and braces).
+- Steps: run `build-installer.ps1` in TC. Then: `git status --porcelain --untracked-files=all` in TC; scan both exes for TC's HEAD hash; list the output folder; hash Tauri's `svapna_0.1.0_x64-setup.exe` and the copy; if 7-Zip is on the machine, list the installer's payload.
+- Expected: exit 0. The output prints the installer's full path, version `0.1.0` and build id equal to TC's 40-character HEAD. The output folder has `svapna-setup-0.1.0.exe`, byte-equal to Tauri's `svapna_0.1.0_x64-setup.exe`. Both exes contain TC's HEAD hash and no `-dirty`. The main exe is named `svapna.exe` (L1 `mainBinaryName`). `TC\target\release` does not exist (the build used its own target folder, default `target\installer`). TC is still clean. With 7-Zip: the payload is exactly `svapna.exe`, `svapna-daemon.exe` and `uninstall.exe` (NSIS's own `$PLUGINSDIR` entries aside); without 7-Zip that part is covered by T-L-11 (see TQ1).
+- Auto: yes, on demand (several minutes).
+
+**T-L-04 the staged sidecar is the daemon just built, and stays out of git**
+- Verifies: L7 (staging), L1, `.gitignore`.
+- Runs in: [OD-real], after T-L-03 in the same TC.
+- Steps: hash `<target>\release\svapna-daemon.exe` and `app\src-tauri\binaries\svapna-daemon-x86_64-pc-windows-msvc.exe`; `git check-ignore` the staged file.
+- Expected: equal hashes; the staged file is ignored by the `/app/src-tauri/binaries/` rule; `git status` clean.
+- Auto: yes.
+
+## LA6: no Visual C++ redistributable or WebView2Loader import
+
+**T-L-05 build-installer checks both exes' imports before reporting success**
+- Verifies: LA6, L4, L7.
+- Runs in: [B], every build; proved to fire by T-L-06, proved right by T-L-07.
+- Steps: the script finds `dumpbin` through `vswhere` and runs `dumpbin /dependents` on both exes, reading the normal and delay-load lists.
+- Expected: fails on `vcruntime140*`, `msvcp140*`, `concrt140`, `vccorlib140` or `WebView2Loader.dll` in either list; `api-ms-win-crt-*` and `ucrtbase` pass.
+- Auto: yes (part of the script).
+
+**T-L-06 the import check fires and fails closed**
+- Verifies: LA6, L7.
+- Runs in: [OD-stub].
+- Pre: TC clean; STUB; fixture exes built once at automation: one linked to the dynamic CRT (imports `vcruntime140.dll`), one that delay-loads `WebView2Loader.dll`.
+- Steps: (a) the stub's daemon is the dynamic-CRT exe; (b) the stub's `svapna.exe` is the delay-load exe; (c) good exes, but `PATH` and the environment arranged so `vswhere` finds no VC tools (a stub `vswhere.exe` returning nothing, if the script resolves it from `PATH`; otherwise decided at automation).
+- Expected: (a) and (b) non-zero, naming the exe and the DLL; (c) non-zero, saying dumpbin was not found (working reading, TQ11), never success with LA6 skipped.
+- Auto: yes.
+
+**T-L-07 independent import check of a real build**
+- Verifies: LA6, L4.
+- Runs in: [OD-real], after T-L-03.
+- Steps: run `dumpbin /dependents` (found by this script's own `vswhere` call) on both exes in the build's target folder.
+- Expected: no forbidden DLL in either the normal or the delay-load list; `api-ms-win-crt-*`/`ucrtbase` may appear.
+- Auto: yes.
+
+**T-L-08 the installed exes are the built exes**
+- Verifies: LA6, LA1, L1.
+- Runs in: [CI], after T-L-11.
+- Steps: hash the installed `svapna.exe` and `svapna-daemon.exe` against the build's target folder outputs; run the T-L-07 import check on the installed files.
+- Expected: equal hashes; no forbidden import.
+- Auto: yes.
+
+## LA2: install and uninstall on a runner with no svapna
+
+**T-L-09 the install job refuses to run outside a GitHub-hosted runner**
+- Verifies: the test suite's own safety (the rules above).
+- Runs in: [OD] (run locally to prove it refuses) and [CI] (passes the guard).
+- Steps: run `launcher-la2.ps1` on Paril's PC with no extra environment.
+- Expected: it exits non-zero at once, before building, installing or reading anything, saying it runs only in CI. Its guard requires `GITHUB_ACTIONS=true`, `RUNNER_ENVIRONMENT=github-hosted`, no `HKCU\...\Uninstall\svapna` key and no `%LOCALAPPDATA%\svapna` at start.
+- Auto: yes.
+
+**T-L-10 the installer and uninstaller ask for no elevation**
+- Verifies: LA2 (manifest `asInvoker`), L1, N1.
+- Runs in: [CI].
+- Steps: extract the manifest from `svapna-setup-0.1.0.exe` and, after T-L-11, from `uninstall.exe` (`mt.exe -inputresource:<exe>;#1`).
+- Expected: `requestedExecutionLevel level="asInvoker"` in both.
+- Auto: yes.
+
+**T-L-11 a silent install is per-user, with a Start menu entry and no desktop shortcut**
+- Verifies: LA2, L1, L3, L11, Facts.
+- Runs in: [CI].
+- Pre: REGSNAP; no `svapna.lnk` on the user's or public desktop; SEED done.
+- Steps: `Start-Process svapna-setup-0.1.0.exe -ArgumentList '/S' -Wait -PassThru`; REGSNAP again; SNAP the install folder.
+- Expected: exit 0. `%LOCALAPPDATA%\svapna` holds exactly `svapna.exe`, `svapna-daemon.exe`, `uninstall.exe`. `%APPDATA%\Microsoft\Windows\Start Menu\Programs\svapna.lnk` points at `%LOCALAPPDATA%\svapna\svapna.exe`. `HKCU\...\Uninstall\svapna` exists with `DisplayName` svapna, `DisplayVersion` 0.1.0, `Publisher` equal to the release config's `publisher`, `InstallLocation` equal to the folder (quotes stripped), `UninstallString` pointing at its `uninstall.exe`. No desktop `svapna.lnk` (user or public). Every HKLM part of REGSNAP is unchanged.
+- Auto: yes.
+
+**T-L-12 desktop shortcuts: a foreign one survives, passive mode adds none**
+- Verifies: L6 (`NSIS_HOOK_POSTINSTALL` deletes only a link to this install), L1, N1.
+- Runs in: [CI].
+- Steps: (a) uninstall, create `$DESKTOP\svapna.lnk` pointing at `notepad.exe`, install with `/S`; (b) remove it, uninstall, install with `/P`.
+- Expected: (a) the link still exists and still points at `notepad.exe`; (b) no desktop `svapna.lnk` after the passive install.
+- Auto: yes.
+
+**T-L-13 updates add no desktop shortcut and keep a custom install folder**
+- Verifies: L6, L8 (`/S /UPDATE`), Facts (`/D=` and folder reuse), L11 (publisher keys the folder).
+- Runs in: [CI].
+- Steps: uninstall; install with `/S /D=<runner temp>\Custom svapna`; run the same installer with `/S /UPDATE` (no `/D=`).
+- Expected: the files are in the custom folder and `InstallLocation` names it; after the update they are still there, rewritten (newer last-write times), nothing was created in `%LOCALAPPDATA%\svapna`, and no desktop `svapna.lnk` exists.
+- Auto: yes.
+
+**T-L-14 install refuses while the installed daemon or app runs, changing nothing**
+- Verifies: LA2, L6 (`NSIS_HOOK_PREINSTALL`, full path, message, `/S` exit code).
+- Runs in: [CI].
+- Pre: svapna installed (T-L-11); SNAP the install folder, REGSNAP, the Start menu link's bytes.
+- Steps: (a) start `<install>\svapna-daemon.exe` with a temp `SVAPNA_HOME`; run the installer with `/S`, capturing stdout and stderr. (b) Stop it; start `<install>\svapna.exe` with a temp `SVAPNA_HOME` and `WEBVIEW2_USER_DATA_FOLDER`, wait for its window; run the installer with `/S`. Stop everything by exact path between parts.
+- Expected: both runs exit non-zero; the output carries "Open svapna, choose Quit daemon, close it, then run this again." (see TQ12 on how it reaches a console); SNAP, REGSNAP and the link are unchanged; the daemon in (a) and the app in (b) are still running (nothing was killed, see TQ13).
+- Auto: yes.
+
+**T-L-15 uninstall refuses while the installed daemon or app runs, changing nothing**
+- Verifies: LA2, L6 (`NSIS_HOOK_PREUNINSTALL`).
+- Runs in: [CI].
+- Steps: as T-L-14, running `<install>\uninstall.exe /S` instead; because the uninstaller relaunches a temp copy, wait up to 60 s and judge by outcome.
+- Expected: after 60 s the three files, the folder, the link and the key are all still there and unchanged; the daemon or app is still running.
+- Auto: yes.
+
+**T-L-16 a same-named process from another folder doesn't block**
+- Verifies: L6 (matched by full path, never by name).
+- Runs in: [CI].
+- Steps: copy `svapna-daemon.exe` to `<runner temp>\elsewhere\` and start it with a temp `SVAPNA_HOME`; run the installer with `/S /UPDATE`; later, with it still running, the uninstall of T-L-17.
+- Expected: the install exits 0 and the uninstall completes; the copy in `elsewhere` is still running afterwards.
+- Auto: yes.
+
+**T-L-17 silent uninstall removes exactly the program; data and key stay**
+- Verifies: LA2, L5, L6 (`NSIS_HOOK_POSTUNINSTALL` with `/SD IDOK` doesn't block a silent run).
+- Runs in: [CI].
+- Pre: installed; SEED; SNAP of `.svapna`; the credential's value read back.
+- Steps: run `<install>\uninstall.exe /S /DELETEAPPDATA`; poll up to 60 s until the install folder is gone.
+- Expected: the install folder (with its three files), the Start menu link and `HKCU\...\Uninstall\svapna` are gone; no desktop link; nothing else in `%LOCALAPPDATA%` or `%APPDATA%` named svapna remains except what SEED made outside them. `.svapna`'s SNAP is identical (same files, hashes and times). The `svapna` credential still exists with the same value. `%LOCALAPPDATA%\io.github.parilsanghvi.svapna` (the app's browser cache) is removed (working reading of `/DELETEAPPDATA` plus L5's relabel). The job doesn't hang on a message box.
+- Auto: yes.
+
+**T-L-18 the data folder is untouched through the whole job**
+- Verifies: L5, LA7 (by outcome).
+- Runs in: [CI], as an invariant of the LA2 job.
+- Steps: SNAP `.svapna` and read the credential after SEED, then after each step: build, install, each refused run, update (T-L-27), uninstall.
+- Expected: identical every time.
+- Auto: yes.
+
+**T-L-19 the workflow runs the LA2 job only in the daily run, only when launcher files changed**
+- Verifies: L13, P1.0 C6 addendum, C24.1, C24.4.
+- Runs in: [S].
+- Steps: read `.github/workflows/ci.yml`, `docs/specs/p1.0-bootstrap.md`.
+- Expected: the launcher step runs only on `schedule`, after the full `ci.ps1` run passes, only when the launcher-change check says so, and calls `build-installer.ps1` then `launcher-la2.ps1`; no PR path builds an installer or runs `launcher-la2.ps1`; the NSIS cache (`%LOCALAPPDATA%\tauri\`) is saved by the daily run with a key that includes the Tauri CLI version, through the same SHA-pinned `actions/cache` (restore rule pending TQ2); P1.0 C6 has the one-line addendum recording the conditional bundling step.
+- Auto: yes.
+
+**T-L-20 the launcher-change check**
+- Verifies: L13 (which files count), C24.2 (fail closed).
+- Runs in: [S-unit].
+- Steps: feed the check lists of changed paths (and, for pins, changed lines).
+- Expected: true for each of `scripts/build-installer.ps1`, `scripts/update-app.ps1`, `scripts/tests/launcher-la2.ps1`, `app/src-tauri/tauri.conf.json`, `app/src-tauri/tauri.release.conf.json`, `app/src-tauri/installer-hooks.nsh`, the custom language file(s), and a change to the Tauri or bundler pins (scope pending TQ3); false for `docs/x.md` and `crates/agent/src/lib.rs` alone; true when the baseline can't be computed.
+- Auto: yes.
+
+## LA3: the installed app starts its daemon from the install folder; the daemon outlives the window
+
+**T-L-21 installed app, temp home**
+- Verifies: LA3, P1.1 C1, C2, K22, L1 (release build), L10.
+- Runs in: [CI], after T-L-11.
+- Steps: start `<install>\svapna.exe` with a temp `SVAPNA_HOME` (H) and `WEBVIEW2_USER_DATA_FOLDER` (W); wait up to 30 s for a window titled `svapna`; list `svapna-daemon` processes with paths; close the window with `CloseMainWindow`; wait 5 s.
+- Expected: the window opens; exactly one new daemon runs, from `<install>\svapna-daemon.exe`, and PIPE(H) is serving with `H\daemon\token` present; the app exits with code 0 within 15 s; 5 s later the daemon is still running and PIPE(H) still serving; `H\logs\app.log` has no "will close with the app" notice (P1.6 F2); W has WebView2 data and `%LOCALAPPDATA%\io.github.parilsanghvi.svapna` was not created. Clean-up stops the daemon by exact path.
+- Auto: yes.
+
+**T-L-22 the same from a real build, without installing**
+- Verifies: LA3 (local-safe stand-in), K22.
+- Runs in: [OD-real], after T-L-03.
+- Pre: copy the build's `svapna.exe` and `svapna-daemon.exe` to a temp folder; temp H and W; note whether PIPE(real home) is serving and by which process (pipe list and process list only; the real home's folder isn't read).
+- Steps: as T-L-21 with the temp folder in place of the install folder.
+- Expected: as T-L-21; also, PIPE(real home) is in the same state as before (same serving process, or still none).
+- Auto: yes.
+
+**T-L-23 Paril's check on Thunderer**
+- Verifies: LA3.
+- Runs in: [M].
+- Steps: Paril installs by hand, opens svapna from the Start menu, sends a message, closes the window, checks Task Manager for `svapna-daemon.exe` from the install folder, reopens svapna.
+- Expected: the daemon keeps running after the window closes; reopening connects to it with no notice.
+- Auto: no.
+
+## LA4: update to latest
+
+All [CI], on the runner from LA2, with the worktree path given to the script (TQ5).
+
+**T-L-24 refuses when svapna isn't installed, changing nothing**
+- Verifies: LA4, L8.
+- Pre: no `HKCU\...\Uninstall\svapna`; record `git for-each-ref`, `git worktree list`, the remote-tracking refs.
+- Steps: run `update-app.ps1`.
+- Expected: non-zero exit, a message that svapna isn't installed and the first install is done by hand; refs, worktrees and the update folder unchanged (nothing fetched, see TQ20); nothing installed.
+- Auto: yes.
+
+**T-L-25 refuses at the start while the installed app or daemon runs**
+- Verifies: LA4, L8 (first running check, full path).
+- Pre: installed; SNAP of the install folder; refs and worktrees recorded.
+- Steps: (a) start the installed daemon (temp home) and run `update-app.ps1`; (b) the same with the installed app (temp home and WebView2 folder).
+- Expected: non-zero; nothing fetched, built or installed; SNAP, refs and worktrees unchanged; the process still running.
+- Auto: yes.
+
+**T-L-26 refuses when the daemon starts after the first check**
+- Verifies: L8 (second running check, right before installing).
+- Steps: run `update-app.ps1`; once its build has started (the update target folder appears), start the installed daemon with a temp home.
+- Expected: non-zero; the installer was never run (install folder SNAP unchanged, the key unchanged); the daemon still running.
+- Auto: yes (timing-tolerant: the daemon starts long before the build ends).
+
+**T-L-27 a successful update**
+- Verifies: LA4, L8, L7 run in the worktree.
+- Pre: installed (custom folder from T-L-13, so `InstallLocation` is used); record the main checkout's HEAD, branch, index and `git status`; `git for-each-ref refs/heads`; the install folder's SNAP.
+- Steps: run `update-app.ps1`.
+- Expected: exit 0. The update worktree exists, is detached, and its HEAD equals `origin/main`. No branch ref moved; the main checkout's HEAD, index, status and `target` folder are unchanged. The build used the worktree's own target folder. Both installed exes in the custom folder contain `origin/main`'s 40-character hash and no `-dirty`, are newer than before and equal the update build's outputs (TQ6). The key's `DisplayVersion` is still 0.1.0.
+- Auto: yes.
+
+**T-L-28 a second update reuses the worktree and target folder**
+- Verifies: L8 (persistent worktree and target).
+- Steps: run `update-app.ps1` again.
+- Expected: exit 0; `git worktree list` still shows exactly one update worktree, same path; the target folder is the same one (it already held the first build's outputs).
+- Auto: yes.
+
+**T-L-29 a dirty update worktree stops the update**
+- Verifies: L8 with L7's clean test.
+- Steps: add an untracked file to the update worktree; run `update-app.ps1`.
+- Expected: non-zero from L7's clean check; nothing installed (SNAP unchanged).
+- Auto: yes.
+
+**T-L-30 update-app's shape**
+- Verifies: L8.
+- Runs in: [S].
+- Steps: read `scripts/update-app.ps1`.
+- Expected: reads `InstallLocation` from `HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\svapna` (never HKLM) and strips quotes; matches running processes by full path, never by name alone; `git fetch` and a detached checkout of `origin/main` in the update worktree, with no `git branch -f`, `git reset` on a branch, `git checkout <branch>`, `git push` or any git command against the main checkout's working tree; runs `build-installer.ps1` in the worktree; runs the installer with `Start-Process -Wait -PassThru` and `/S /UPDATE` and fails on a non-zero `ExitCode`; checks both installed exes' build ids afterwards.
+- Auto: yes. The installer's exit-code handling is also [V].
+
+## LA5: dev is separate
+
+**T-L-31 dev-app keeps a preset home and WebView2 folder**
+- Verifies: LA5, L9 ("only when not already set"), T-P1.6-189 still passes.
+- Runs in: [OD], extending `p1.6-dev-app.ps1`'s harness.
+- Pre: temp `SVAPNA_HOME` (H) and `WEBVIEW2_USER_DATA_FOLDER` (W) set; the stub `pnpm.cmd` also records those two variables; skipped as T-P1.6-189 is when a workspace daemon runs.
+- Steps: run `scripts/dev-app.ps1`; then run `p1.6-dev-app.ps1` unchanged.
+- Expected: the stub saw `SVAPNA_HOME`=H and `WEBVIEW2_USER_DATA_FOLDER`=W exactly; the daemon it started serves H (`H\daemon\token`); T-P1.6-189 passes.
+- Auto: yes.
+
+**T-L-32 with nothing set, dev uses `.svapna-dev` and its own WebView2 folder**
+- Verifies: LA5, L9, P1.1 K15, S1.
+- Runs in: [CI] (it writes `%USERPROFILE%\.svapna-dev`), in the LA2 job, with the stub `pnpm.cmd`.
+- Pre: SEED's `.svapna` SNAP.
+- Steps: (a) `SVAPNA_HOME` and `WEBVIEW2_USER_DATA_FOLDER` unset; run `dev-app.ps1`. (b) both set to empty strings; run again (working reading, TQ14).
+- Expected: the stub saw `SVAPNA_HOME` = `<profile>\.svapna-dev` (profile from the Known Folder API) and a `WEBVIEW2_USER_DATA_FOLDER` that is not inside `.svapna`, `.svapna-dev` or the install folder and is not `%LOCALAPPDATA%\io.github.parilsanghvi.svapna`; the daemon serves PIPE(`.svapna-dev`), which differs from PIPE(`.svapna`); PIPE(`.svapna`) was not created; `.svapna`'s SNAP unchanged. (c) With the installed daemon started on the runner's default home, both pipes serve at once and each daemon keeps running when the other stops.
+- Auto: yes.
+
+**T-L-33 dev-app's shape**
+- Verifies: L9, LA7, replaces T-P1.6-188's "never sets SVAPNA_HOME" rule.
+- Runs in: [S].
+- Expected: `dev-app.ps1` sets `$env:SVAPNA_HOME` only inside a guard for unset (or empty) and only to `.svapna-dev` under the profile; sets `$env:WEBVIEW2_USER_DATA_FOLDER` only inside a guard; both before the daemon start and before `& pnpm tauri dev`; the pipe computation reads the variable after it is set; T-P1.6-188's remaining rules (one hidden `Start-Process` of `$daemon`, order rebuild, serving check, start, pnpm) still hold.
+- Auto: yes.
+
+**T-L-34 installed and dev windows at once**
+- Verifies: LA5, L12 (dev starts empty, key set again).
+- Runs in: [M], Paril.
+- Steps: open the installed svapna; run `scripts/dev-app.ps1`; use both.
+- Expected: both windows open and work; dev shows no chats from the installed app and asks for the key; quitting one daemon doesn't affect the other.
+- Auto: no.
+
+## LA7 and L10: no script touches the real home; every launcher is isolated
+
+**T-L-35 the three scripts and the hooks never name the real data folder or the key**
+- Verifies: LA7, L5.
+- Runs in: [S].
+- Steps: read `build-installer.ps1`, `update-app.ps1`, `dev-app.ps1`, `installer-hooks.nsh`.
+- Expected: no `.svapna` not followed by `-dev`; no join of the profile path (or `$PROFILE`, `$env:USERPROFILE`, `GetFolderPath('UserProfile')`) with anything except `.svapna-dev` in `dev-app.ps1`; no `cmdkey`, `CredRead`, `CredWrite`, `CredDelete`, `Credential`, `keyring`, `vaultcmd`; the hooks file has no `$PROFILE`, no `.svapna`, and its only `Delete` is of `$DESKTOP\svapna.lnk`.
+- Auto: yes.
+
+**T-L-36 every script that launches the app or a daemon isolates it**
+- Verifies: L10, LA7.
+- Runs in: [S].
+- Steps: find every `.ps1` under `scripts/` that starts `svapna.exe`, `svapna-app.exe`, `svapna-daemon.exe` or `pnpm tauri dev` (by `Start-Process`, `&` or a `ProcessStartInfo`).
+- Expected: each sets `$env:SVAPNA_HOME` to a temp or `.svapna-dev` path and `$env:WEBVIEW2_USER_DATA_FOLDER` to a temp or dev folder before the launch (daemon-only scripts pending TQ16); `window-test.ps1` is among them.
+- Auto: yes.
+
+**T-L-37 window-test.ps1 no longer reaches the real home**
+- Verifies: L10.
+- Runs in: [OD].
+- Pre: a built `svapna-app.exe`; note PIPE(real home)'s state (pipe and process lists only).
+- Steps: run `scripts/tests/window-test.ps1`.
+- Expected: PASS T-P1.0-49; the daemon the app started served a temp home, not the real one; PIPE(real home) in the same state as before; no daemon from the exe's folder left running if window-test stops it (TQ17).
+- Auto: yes.
+
+## Rules that need their own cases
+
+**T-L-38 the release config's allow list (L2)**
+- Verifies: L2, L1, L4, L11, N1, N3 (zlib).
+- Runs in: [S].
+- Steps: parse `app/src-tauri/tauri.release.conf.json`.
+- Expected: top-level keys only `mainBinaryName` and `bundle` (`$schema` pending TQ19); `mainBinaryName` = `svapna`; `bundle` keys only `active` (true), `targets` (exactly `["nsis"]`), `externalBin` (exactly `["binaries/svapna-daemon"]`), `publisher`, `windows`; `windows` keys only `nsis` and `webviewInstallMode`; `nsis` keys only `installMode` (`currentUser`), `compression` (`zlib`), `installerHooks` (the hooks file), `customLanguageFiles`; `webviewInstallMode` = `{ "type": "downloadBootstrapper", "silent": true }`; the named hooks and language files exist.
+- Auto: yes.
+
+**T-L-39 ci.ps1's allow-list check rejects what L2 forbids**
+- Verifies: L2 ("a static check in `ci.ps1`").
+- Runs in: [S-unit].
+- Steps: run the check on the committed file, then on temp copies with one change each: `app.security.csp`; `bundle.resources`; `bundle.fileAssociations`; `targets: ["nsis","msi"]`; `installMode: "perMachine"` and `"both"`; `compression: "lzma"`; `nsis.template`; `windows.signCommand`; `windows.certificateThumbprint`; `createUpdaterArtifacts`; `plugins`; `identifier`; `build.beforeBuildCommand`; `webviewInstallMode.type: "embedBootstrapper"`; `mainBinaryName: "other"`.
+- Expected: the committed file passes; every variant fails, naming the key.
+- Auto: yes.
+
+**T-L-40 release-only: no Windows-merged config, one caller, base config unchanged**
+- Verifies: L2, L1, L7 (`.gitignore`).
+- Runs in: [S].
+- Expected: no `tauri.windows.conf.json`, `.json5` or `Tauri.windows.toml` under `app/src-tauri/`; among scripts and the workflow only `build-installer.ps1` names `tauri.release.conf.json`; `tauri.conf.json`'s `bundle` is still `active: false` with only `icon`, and its `app.security` is unchanged (T-P1.0-51 and T-P1.6-96 still pass; working reading, TQ19); `.gitignore` has `/app/src-tauri/binaries/`.
+- Auto: yes.
+
+**T-L-41 one version, 0.1.0 (L3)**
+- Verifies: L3.
+- Runs in: [S]; the installed side in T-L-11.
+- Expected: `[workspace.package] version = "0.1.0"`; every workspace package in `Cargo.lock` is at 0.1.0; neither Tauri config sets `version`; `app/package.json`'s `version`, if any, is 0.1.0 or unused by the bundler (decided at automation).
+- Auto: yes.
+
+**T-L-42 the build environment (L4, L7)**
+- Verifies: L4, L7, P1.6 C26.
+- Runs in: [S].
+- Expected: `build-installer.ps1` sets `RUSTFLAGS` containing `-C target-feature=+crt-static` and `CARGO_INCREMENTAL=0` before both cargo builds; never sets `STATIC_VCRUNTIME` to false; passes no `--features`, `test-seam`, `--debug`, `--no-bundle` or `--bundles`; uses `--frozen-lockfile` and `--locked` on every install and build; `app/src-tauri/build.rs` doesn't turn tauri-build's static VC runtime off.
+- Auto: yes.
+
+**T-L-43 build-installer's commands, order and environment (L7)**
+- Verifies: L7, L4.
+- Runs in: [OD-stub].
+- Pre: TC clean; STUB; `CARGO_TARGET_DIR` unset (inherited value pending TQ8).
+- Steps: run `build-installer.ps1`; read the record.
+- Expected: in order: `pnpm install --frozen-lockfile` (in `app`); `cargo build --release --locked -p svapna-daemon`; `pnpm tauri build --config tauri.release.conf.json -- --locked` (in `app`). Each call saw `CARGO_INCREMENTAL=0`, a `RUSTFLAGS` with `+crt-static` and `CARGO_TARGET_DIR` = `<TC>\target\installer`. The sidecar was staged after the daemon build and before `tauri build`.
+- Auto: yes.
+
+**T-L-44 refuses a dirty checkout before building (L7, K2)**
+- Verifies: L7.
+- Runs in: [OD-stub].
+- Steps: three runs on TC: an untracked file; a modified tracked file; a staged change.
+- Expected: each exits non-zero with the clean-test message; the stub record is empty (nothing ran); no installer in the output folder.
+- Auto: yes.
+
+**T-L-45 refuses when the build dirtied the checkout (L7)**
+- Verifies: L7 (clean test after the build).
+- Runs in: [OD-stub].
+- Steps: the stub's `tauri build` (a) modifies a tracked file, (b) creates an untracked, non-ignored file; otherwise good exes.
+- Expected: non-zero, naming the changed file; no success line.
+- Auto: yes.
+
+**T-L-46 Tauri always uses its own NSIS (L7, N3)**
+- Verifies: L7 (`NSIS_PATH`, `PATH`), N3.
+- Runs in: [OD-stub] and [OD-real].
+- Pre: `NSIS_PATH` set to a temp folder holding a fake `makensis.exe` that records being run; a second temp folder with the same fake, put on `PATH`.
+- Steps: (stub) run `build-installer.ps1`; (real) the same during T-L-03.
+- Expected: (stub) every pnpm/cargo call saw `NSIS_PATH` unset or empty and no `PATH` entry containing `makensis.exe`; the other `PATH` entries were kept in order. (real) the fake `makensis.exe` never ran; Tauri's cache under `%LOCALAPPDATA%\tauri\` holds NSIS 3.13. The caller's environment after the script is unchanged (TQ7).
+- Auto: yes.
+
+**T-L-47 the copied installer name and the success report (L1, L7)**
+- Verifies: L1, L7.
+- Runs in: [OD-stub].
+- Steps: run with good stub exes; then with a failing build-id scenario.
+- Expected: good run: `svapna-setup-0.1.0.exe` in the output folder, byte-equal to the stub's `svapna_0.1.0_x64-setup.exe`; the output prints its full path, `0.1.0` and TC's HEAD hash. Failing run: non-zero, no success report (what happens to the copied file pending TQ10).
+- Auto: yes.
+
+**T-L-48 the installer hooks (L6)**
+- Verifies: L6, L5, N1.
+- Runs in: [S].
+- Steps: read `app/src-tauri/installer-hooks.nsh`.
+- Expected: defines `NSIS_HOOK_PREINSTALL`, `NSIS_HOOK_PREUNINSTALL`, `NSIS_HOOK_PREFINISHPAGE`, `NSIS_HOOK_POSTINSTALL`, `NSIS_HOOK_POSTUNINSTALL`. Both PRE hooks check `$INSTDIR\svapna.exe` and `$INSTDIR\svapna-daemon.exe` by full path (no name-only `FindProcess`), show the exact message, and under `/S` write it to the console and quit with a non-zero code. No `KillProcess` or `taskkill` anywhere. POSTINSTALL deletes `$DESKTOP\svapna.lnk` only after checking its target is this install, only when silent or passive and not `/UPDATE`. POSTUNINSTALL's `MessageBox` has `/SD IDOK` and is skipped under `/UPDATE`.
+- Auto: yes.
+
+**T-L-49 the relabelled box and the after-uninstall message (L5)**
+- Verifies: L5.
+- Runs in: [S]; the wording also [V].
+- Expected: the custom language file overrides the "delete application data" label with text saying it removes only the app's browser cache; the POSTUNINSTALL text says the data folder (`.svapna`) and the key stay.
+- Auto: yes, presence; wording by review.
+
+**T-L-50 the GUI install and uninstall**
+- Verifies: L5, L6 (finish page), L12 (SmartScreen steps), L1.
+- Runs in: [M], Paril's first install by hand.
+- Steps: run the installer from Explorer; follow `docs/launcher.md` through SmartScreen; finish; later uninstall from Installed apps.
+- Expected: no admin prompt; SmartScreen's More info, Run anyway works as documented; the finish page has no desktop-shortcut box; svapna is in the Start menu; the uninstall dialog shows the relabelled box; afterwards the message says the data folder and key stay, and `.svapna` and the key are intact.
+- Auto: no.
+
+**T-L-51 WebView2 missing (L4)**
+- Verifies: L4 (silent bootstrapper; offline stop).
+- Runs in: [M] on a clean VM if one is available, otherwise [V] of T-L-38's setting.
+- Expected: online, the installer installs WebView2 per-user with no admin prompt; offline, it stops with a message and installs nothing.
+- Auto: no.
+
+**T-L-52 the publisher (L11)**
+- Verifies: L11.
+- Runs in: [S]; the installed side in T-L-11.
+- Expected: `bundle.publisher` is non-empty and not `github` (any case); once Paril decides, it equals his value.
+- Auto: yes.
+
+**T-L-53 the launcher guide (L12)**
+- Verifies: L12.
+- Runs in: [S] for presence, [V] for content.
+- Expected: `docs/launcher.md` covers `build-installer.ps1` and the `svapna-setup-` file, SmartScreen (More info, Run anyway, Smart App Control), update (Quit daemon, close, `update-app.ps1`), uninstall (Installed apps, data stays), dev's `.svapna-dev` (starts empty, key set again, older dev chats stay in `.svapna`), a built exe run directly uses the installed app's home, x64 only.
+- Auto: yes, presence.
+
+**T-L-54 no signing, updater, MSI or admin install (N1)**
+- Verifies: N1.
+- Runs in: [S].
+- Expected: no `signCommand`, `certificateThumbprint`, `timestampUrl`, `signtool`, `createUpdaterArtifacts`, `updater`, `msi`, `wix`, `perMachine` in the Tauri configs, the hooks or the launcher scripts; T-L-11 shows no desktop shortcut.
+- Auto: yes.
+
+**T-L-55 the package changes no daemon, protocol or window code and adds no dependency (N2, N3)**
+- Verifies: N2, N3.
+- Runs in: [OD], against the merge base with `main`; judged with [V].
+- Expected: no change under `crates/`, `app/src/`, `app/src-tauri/src/`, `app/src-tauri/capabilities/`, `app/src-tauri/permissions/`; `Cargo.lock` changes are only the workspace packages' version; `app/pnpm-lock.yaml` unchanged; `scripts/tests/window-test.ps1` changed only for L10.
+- Auto: yes.
+
+**T-L-56 the NSIS downloads are recorded (N3)**
+- Verifies: N3.
+- Runs in: [S].
+- Expected: `docs/versions.md` has rows for NSIS 3.13 and nsis_tauri_utils, each with version, URL, hash and algorithm, the cache folder `%LOCALAPPDATA%\tauri\`, "pinned by the CLI", and the licence (NSIS zlib/libpng; nsis_tauri_utils Apache-2.0 or MIT).
+- Auto: yes.
+
+## Existing cases this package changes
+
+- **T-P1.6-188** fails today when `dev-app.ps1` assigns `$env:SVAPNA_HOME`; its "changes the environment the daemon inherits" rule is replaced by T-L-33.
+- **T-P1.6-189** must keep passing (LA5); T-L-31 reruns it.
+- **T-P1.0-49** (`window-test.ps1`) now runs with a temp home and WebView2 folder (L10, T-L-37).
+- **T-P1.0-83** (cache paths and keys) must accept the NSIS cache (T-L-19).
+- **T-P1.0-44** (versions.md) must accept or require the two N3 rows (T-L-56).
+- **T-P1.0-48** (`--locked`, `--frozen-lockfile`) should cover the new scripts (T-L-42).
+- **T-P1.0-89..105** (classification): the new files must classify; `installer-hooks.nsh` and the language files under `app/src-tauri/` fall in the Rust class unless C24.2 says otherwise.
+
+## Counts
+
+| Layer | Cases |
+| --- | --- |
+| [S] static (including 2 [S-unit]) | 17: T-L-19, 20, 30, 33, 35, 36, 38, 39, 40, 41, 42, 48, 49, 52, 53, 54, 56 |
+| [B] build-time in build-installer.ps1 | 2: T-L-01, 05 |
+| [OD] on demand, local-safe | 15: T-L-02, 03, 04, 06, 07, 09, 22, 31, 37, 43, 44, 45, 46, 47, 55 |
+| [CI] daily LA2 job | 18: T-L-08, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 24, 25, 26, 27, 28, 29, 32 |
+| [M] manual | 4: T-L-23, 34, 50, 51 |
+| Total | 56 |
+
+## Spec questions
+
+- **TQ1 (LA1, L7).** How does `build-installer.ps1` verify that the payload is exactly `svapna.exe`, `svapna-daemon.exe` and the uninstaller without installing? 7-Zip isn't a pinned tool, and a trial install writes the HKCU key. Or is the payload part of LA1 judged only by the LA2 job's install (T-L-11)?
+- **TQ2 (L13, C24.4).** The daily run restores no cache and PRs never build the installer, so an NSIS cache saved by the daily run is never restored. Should the daily run restore the NSIS cache (an exception to C24.1's "no caches"), or is the cache dropped?
+- **TQ3 (L13).** "Only when launcher files changed": changed relative to what, in a full daily run (the last successful scheduled run's commit, the previous day's main, HEAD~1)? What counts as "the Tauri and bundler pins": any change to `Cargo.lock` and `app/package.json`, or only the lines for `tauri`, `tauri-build`, `tauri-bundler` and `@tauri-apps/cli`? When the baseline can't be computed, does LA2 run (fail closed, as C24.2)?
+- **TQ4 (L13).** Only LA2 is placed in the daily run. LA3, LA4 and LA5's unset-home part need an installed svapna or write `.svapna-dev`, so they can't run on Paril's PC. My reading: they run in the same daily job and gate as LA2. Confirm.
+- **TQ5 (L8).** `E:\svapna-update` is fixed, and GitHub runners have no E: drive. May `update-app.ps1` take the worktree path (and its target folder) as a parameter, defaulting to `E:\svapna-update`, so LA4 can run in CI? Is the worktree made from the repo the script runs from?
+- **TQ6 (LA4).** On the daily run the installed build and `origin/main` are the same commit, so "both installed exes carry origin/main's build id" is true before the update too. Is it enough to also check the installed files were replaced (newer, equal to the update build's outputs), or should the job first install from a different commit (a second release build)?
+- **TQ7 (L7).** "For its own process": run as `.\scripts\build-installer.ps1` from Paril's PowerShell session, the script shares that session's process, so clearing `NSIS_PATH` and editing `PATH`, `RUSTFLAGS`, `CARGO_TARGET_DIR` and `CARGO_INCREMENTAL` would persist in his terminal. Should the script restore them on exit, or relaunch itself in a child `powershell`?
+- **TQ8 (L7).** If the caller already has `CARGO_TARGET_DIR` set, does the script use it or always use `target\installer` (unless given a parameter)? Using an inherited one could build over that folder's release exe, which L7 means to avoid.
+- **TQ9 (L4, L7).** Does the script replace an inherited `RUSTFLAGS` or append `-C target-feature=+crt-static` to it?
+- **TQ10 (L7).** Where is "its output folder", and is it git-ignored? When an LA1 or LA6 check fails, is `svapna-setup-<version>.exe` deleted, or left there?
+- **TQ11 (L7, LA6).** When `vswhere` finds no `dumpbin` (no VC tools), does the script fail (my reading: fail closed, since the checks run "before reporting success") or skip LA6?
+- **TQ12 (L6).** "Under `/S` it goes to the console": the NSIS installer is a GUI-subsystem exe with no console of its own. Is the message expected on the parent's console (AttachConsole), or are a non-zero exit code and the message on redirected stdout enough? Which exit code?
+- **TQ13 (L6).** Tauri's template has its own running-app check that matches the main binary by name and, in silent mode, kills it. Does `NSIS_HOOK_PREINSTALL` always run before it, so a running installed `svapna.exe` is refused and never killed? T-L-14 expects refused, still running. Same for the uninstaller.
+- **TQ14 (L9, K15).** K15 treats an empty `SVAPNA_HOME` as unset, so with `SVAPNA_HOME=""` the dev daemon would use `.svapna`. Should `dev-app.ps1` treat empty as unset too (my reading: yes, it sets `.svapna-dev`)? Same for an empty `WEBVIEW2_USER_DATA_FOLDER`.
+- **TQ15 (L9).** What is the dev WebView2 folder's exact path? It must not be `%LOCALAPPDATA%\io.github.parilsanghvi.svapna` (the installed app's) and should not be under `%LOCALAPPDATA%\svapna` (the default install folder, which uninstall removes).
+- **TQ16 (L10).** Scripts that start only a daemon (`p1.1-on-demand.ps1`, `p1.6-dev-app.ps1`) never use WebView2. Must they also set `WEBVIEW2_USER_DATA_FOLDER`, or only `SVAPNA_HOME`? Does L10 cover Rust test harnesses that spawn daemons, or only scripts?
+- **TQ17 (L10).** The app `window-test.ps1` launches starts a daemon on the temp home that outlives the window. Should `window-test.ps1` stop that daemon by full path and remove its temp folders at the end?
+- **TQ18 (L5).** With `/D=%USERPROFILE%\.svapna\app` (or the home itself), uninstall removes an install folder inside the data folder. Should the installer refuse an install folder inside or equal to `.svapna`?
+- **TQ19 (L2).** May the release config carry `$schema`? Are the values fixed as T-L-38 assumes (`active: true`, `externalBin: ["binaries/svapna-daemon"]`, `installerHooks` the one hooks file, `customLanguageFiles` English only)? May `tauri.conf.json` change at all in this package? T-L-40 expects its `bundle` and `security` unchanged.
+- **TQ20 (L8).** "Refuses, changing nothing" when not installed or running at the start: do those checks come before `git fetch`, which changes remote-tracking refs? T-L-24 and T-L-25 expect nothing fetched.
+- **TQ21 (LA2).** GitHub runners run elevated, so an install there can't show that a standard user can install. Is the `asInvoker` manifest plus no HKLM key enough, with Paril's own install as the real proof? Which HKLM places count (T-L-11 uses Uninstall in both views, `Software\svapna`, `Software\WOW6432Node\svapna`, App Paths)?
+- **TQ22 (P1.6 C26).** Nothing in the spec says the installer build must not enable the `test-seam` feature ("never in a shipped build"). T-L-42 expects no `--features` in the build commands. Should L7 also check that the shipped `svapna.exe` has no `test_drop_connection` command string?
