@@ -1,6 +1,5 @@
 //! T-P1.6-180 to 187 (P1.6 F1, A17): with the real log installed (its own binary), every failed provider attempt is in `daemon.log` and the `modelCall` record, scrubbed, and nowhere else.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
-
 #![expect(
     clippy::too_many_lines,
     clippy::many_single_char_names,
