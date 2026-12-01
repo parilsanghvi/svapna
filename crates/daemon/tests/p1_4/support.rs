@@ -859,6 +859,8 @@ const STORED_ONLY: &[(&str, &[&str])] = &[
     ("toolCall", &["provider"]),
     ("toolResult", &["modelCopy"]),
     ("userMessage", &["author"]),
+    ("taskFinished", &["taskRecord"]),
+    ("taskDiscarded", &["taskRecord"]),
 ];
 
 /// A stored record as its event: `v`, `seq` and stored-only fields removed.
