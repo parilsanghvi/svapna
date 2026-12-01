@@ -1,4 +1,4 @@
-# Spec: launcher (svapna-setup.exe)
+# Spec: launcher (svapna installer)
 
 **Board:** #64. **Decided by Paril (1 Dec 2026):**
 - "we will need to prepare a launcher which will launch the app... ps script is not a good UX."
@@ -6,36 +6,57 @@
 - Signing: ship unsigned for now; the recipient clicks through Windows' SmartScreen once ("a is okay for signing").
 - "keep data folder and all separate. a script to update to latest code is okay"; "dev separate too".
 
-Fable reviewed the options; its notes are folded in below.
+Reviewed by Opus at max effort (12 fixes, folded in) and Fable (rulings on where checks run, the update checkout and compression). **[Paril]** marks what waits on him.
 
 ## What it delivers
 
-One file, `svapna-setup-<version>.exe`, that Paril can run himself or hand to anyone on Windows 10 or 11. Running it installs svapna for that user, with no admin rights, and adds svapna to the Start menu. From then on svapna opens like any app: a release build with the release CSP and no dev server. The app starts its daemon when needed, and the daemon outlives the window (P1.1 C1, C2), because an installed app has no dev job object. svapna's data never lives with the program files.
+One installer file that Paril can run himself or hand to anyone on Windows 10 or 11 (x64). It installs svapna for that user, with no admin rights, and adds svapna to the Start menu. From then on svapna opens like any app: a release build with the release CSP and no dev server. The app starts its daemon when needed, and the daemon outlives the window (P1.1 C1, C2), because an installed app has no dev job object. svapna's data never lives with the program files.
+
+## Facts confirmed for Tauri 2.13 (from the pinned CLI's NSIS template and bundler source)
+
+The sidecar `binaries/svapna-daemon-x86_64-pc-windows-msvc.exe` installs as `$INSTDIR\svapna-daemon.exe`, beside the app. The default folder is `%LOCALAPPDATA%\svapna`; a previous install's folder is reused, `/D=` overrides it, and the GUI lets the user change it. The Start menu entry is `%APPDATA%\Microsoft\Windows\Start Menu\Programs\svapna.lnk`. The installer runs with `RequestExecutionLevel user`.
 
 ## Rules (L)
 
-- **L1 Installer.** Tauri's bundler builds an NSIS installer, per-user (`installMode` current user, under Tauri's per-user default folder), with a Start menu entry and no desktop shortcut. It installs `svapna.exe` and `svapna-daemon.exe` side by side (P1.1 K22: the app finds the daemon beside itself, under exactly that name). The daemon is shipped as a Tauri sidecar (`externalBin`); the builder confirms live that Tauri 2.13 places it beside the app under the plain name.
-- **L2 Release-only config.** Bundling settings (`bundle.active: true`, the NSIS target, `externalBin`, the version) live in a release config file passed with `--config` only by the build script, so the base `tauri.conf.json`, CI's `tauri build --no-bundle` (P1.0 C6) and every cargo step stay unchanged and never need the sidecar file to exist.
-- **L3 Version.** The installer carries a real version; the first is `0.1.0`. The daemon's build id (P1.1 C3) is unchanged and still decides compatibility; the version is for people and for Windows' installed-apps list.
-- **L4 Runs on a plain PC.** Release builds link the C runtime statically, so the other PC needs no Visual C++ runtime. The installer uses Tauri's WebView2 bootstrapper, so a PC without WebView2 gets it during install.
-- **L5 Data apart.** Install, update and uninstall never touch svapna's data folder (`%USERPROFILE%\.svapna`), its Credential Manager entry, or logs. Uninstall removes the program files only and says the data folder stays.
-- **L6 Build command.** `scripts/build-installer.ps1` builds the release daemon and app with the release config, with `CARGO_INCREMENTAL=0`, and prints the installer's full path and the build id. It refuses to build from a checkout with uncommitted changes, so a shared installer always matches a commit.
-- **L7 Update to latest.** `scripts/update-app.ps1` refuses if the checkout has uncommitted changes or is not on `main`, fast-forwards `main` from `origin` (refusing anything else), builds the installer (L6), then installs it silently over the current install. Before installing it refuses, changing nothing, while the installed `svapna.exe` or `svapna-daemon.exe` is running (matched by full path), and tells Paril to use Quit daemon and close the app first, per his "close everything, update and restart" rule. It never stops a process and never discards or stashes local work.
-- **L8 Dev is separate.** `scripts/dev-app.ps1` sets `SVAPNA_HOME` to `%USERPROFILE%\.svapna-dev` for the daemon it starts and for `pnpm tauri dev`, so dev runs have their own chats, logs, key entry (P1.3 K1) and pipe, and run alongside the installed app. The installed app never sets `SVAPNA_HOME`. This widens P1.1's `SVAPNA_HOME` from a test seam to also "the dev launch's home". Dev and installed share Tauri's WebView2 profile, keyed by the app identifier; the builder checks the UI keeps nothing there that matters, and if it does, dev gets its own WebView2 data folder.
-- **L9 Docs.** `docs/launcher.md` covers: building and sharing the installer, the SmartScreen click-through for an unsigned file (More info, Run anyway; blocked outright where Smart App Control is on), updating (Quit daemon, close, run the update script), uninstalling (Windows' installed apps; data stays), and dev's separate data folder.
+- **L1 Installer.** Tauri's bundler builds one NSIS installer, per-user, target `nsis` only (no MSI, so no WiX download), with a Start menu entry and no desktop shortcut. It installs exactly `svapna.exe` and `svapna-daemon.exe` side by side, plus the uninstaller (P1.1 K22). The release config sets `"mainBinaryName": "svapna"`. The script copies Tauri's `svapna_<version>_x64-setup.exe` to `svapna-setup-<version>.exe` in its output folder.
+- **L2 Release-only config.** `app/src-tauri/tauri.release.conf.json` (never `tauri.windows.conf.json`, which Tauri merges into every Windows build) is passed with `--config` only by the build script. It may set only `mainBinaryName` and `bundle` keys: `active`, `targets: ["nsis"]`, `externalBin`, `publisher`, and `windows.nsis` (`installMode: "currentUser"`, `compression: "zlib"`, `installerHooks`, `customLanguageFiles`), and `windows.webviewInstallMode` `downloadBootstrapper` (silent). No `resources`, `fileAssociations` or security keys. A static check in `ci.ps1` enforces this allow list, so the release build can never change the CSP or capabilities.
+- **L3 Version.** `[workspace.package] version` becomes `0.1.0` (Cargo.lock updated in the same commit), so the installer, Installed apps, the handshake's semver (C3) and the status line (S12) all show one number. The build id still decides compatibility.
+- **L4 Runs on a plain PC.** Neither exe needs a Visual C++ redistributable: both release builds use `RUSTFLAGS=-C target-feature=+crt-static` alongside tauri-build's `staticVCRuntime`; the UCRT (part of Windows 10 and 11) stays dynamic. WebView2 uses the silent download bootstrapper: needs internet only when WebView2 is missing, installs it per-user without admin; offline with no WebView2, the installer stops with a message.
+- **L5 Data apart.** Install, update and uninstall never touch `%USERPROFILE%\.svapna`, its Credential Manager entry or logs. The uninstaller's "delete application data" box is relabelled to say it removes only the app's browser cache, and after uninstalling (except under `/UPDATE`) a message says the data folder and key stay.
+- **L6 Installer hooks.** `app/src-tauri/installer-hooks.nsh`, set only in the release config:
+  - `NSIS_HOOK_PREINSTALL` and `NSIS_HOOK_PREUNINSTALL` refuse, changing nothing, while `$INSTDIR\svapna.exe` or `$INSTDIR\svapna-daemon.exe` is running, matched by full path, never by name (dev's daemon has the same name). Message: "Open svapna, choose Quit daemon, close it, then run this again." Under `/S` it goes to the console with a non-zero exit.
+  - `NSIS_HOOK_PREFINISHPAGE` removes the finish page's desktop-shortcut box; `NSIS_HOOK_POSTINSTALL` deletes `$DESKTOP\svapna.lnk` when it points at this install, under `/S` or `/P` without `/UPDATE`.
+  - `NSIS_HOOK_POSTUNINSTALL` shows L5's message (`/SD IDOK`).
+- **L7 Build command.** `scripts/build-installer.ps1`:
+  - refuses unless the checkout passes P1.1 K2's clean test (no changes, untracked files included) before and after the build;
+  - clears `NSIS_PATH` and drops any PATH entry holding `makensis.exe` for its own process, so Tauri always uses its own hash-checked NSIS download;
+  - runs `pnpm install --frozen-lockfile`, then `cargo build --release --locked -p svapna-daemon` and `pnpm tauri build --config tauri.release.conf.json -- --locked`, with `CARGO_INCREMENTAL=0`, L4's `RUSTFLAGS`, and its own `CARGO_TARGET_DIR` (default `target\installer`) so it never rebuilds over `target\release` or renames the exe `scripts/tests/window-test.ps1` launches;
+  - stages the sidecar in a git-ignored folder (`/app/src-tauri/binaries/` added to `.gitignore`);
+  - then checks, before reporting success: both exes contain the 40-character HEAD hash and no `-dirty` (LA1), and neither imports or delay-imports `vcruntime140*`, `msvcp140*`, `concrt140`, `vccorlib140` or `WebView2Loader.dll` (`api-ms-win-crt-*` and `ucrtbase` allowed; `dumpbin /dependents` found with vswhere) (LA6);
+  - prints the installer's full path, version and build id.
+- **L8 Update to latest.** `scripts/update-app.ps1` builds in its own persistent worktree (`E:\svapna-update`, detached at `origin/main` after a fetch, never moving a branch) with its own persistent target folder, so it never touches threads' work in `E:\svapna`. It:
+  - reads the install folder from HKCU `Software\Microsoft\Windows\CurrentVersion\Uninstall\svapna` `InstallLocation` (quotes stripped) and refuses if svapna is not installed (the first install is done by hand);
+  - refuses, changing nothing, while the installed `svapna.exe` or `svapna-daemon.exe` is running (by full path), at the start and again right before installing;
+  - fetches, moves the worktree to `origin/main` (HEAD must equal `origin/main`), runs L7 there, then runs the installer with `/S /UPDATE` via `Start-Process -Wait -PassThru`, failing on a non-zero exit code;
+  - checks both installed exes carry the new build id.
+- **L9 Dev is separate.** `scripts/dev-app.ps1` sets, only when not already set, `SVAPNA_HOME` to `%USERPROFILE%\.svapna-dev` (P1.1 K15) and `WEBVIEW2_USER_DATA_FOLDER` to a dev folder outside any svapna home, for the daemon it starts and for `pnpm tauri dev`. Dev runs get their own chats, logs, key entry (P1.3 K1), pipe and browser process, and run alongside the installed app. This widens P1.1's `SVAPNA_HOME` from a test seam to also "the dev launch's home" (addendum in P1.1).
+- **L10 Every launcher of the app is isolated.** Any script that launches the app or a daemon sets a temp or dev `SVAPNA_HOME` and `WEBVIEW2_USER_DATA_FOLDER`; `scripts/tests/window-test.ps1` is fixed to do so, so no test ever connects to or replaces the installed daemon.
+- **L11 Publisher [Paril].** The release config's `publisher` (shown in Installed apps; it keys the remembered install folder). Not Tauri's default ("github"). Recommended: "Paril Sanghvi".
+- **L12 Docs.** `docs/launcher.md`: build and share the installer; the SmartScreen click-through for an unsigned file (More info, Run anyway; blocked outright where Smart App Control is on); update (Quit daemon, close, run update-app); uninstall (Installed apps; data stays); dev's separate data (starts empty, key set again; chats made in dev before this change stay in `.svapna`); running a built exe directly instead of through dev-app.ps1 uses the installed app's home; x64 only.
+- **L13 CI.** LA1 and LA6 run inside L7 on every build. LA2 runs in the daily CI run only when launcher files changed (the launcher scripts, `tauri.conf.json`, the release config, the hooks, the Tauri and bundler pins), using P1.0's change classes; a one-line addendum to P1.0 C6 records this conditional bundling step. The NSIS download is cached by the daily run like the other caches.
 
 ## Must nots
 
-- **N1** No code signing, auto-updater, desktop shortcut or admin install in this package.
-- **N2** No change to the daemon, the protocol or the window's behaviour, beyond `dev-app.ps1`'s home.
-- **N3** No new dependency beyond the NSIS toolchain Tauri's bundler downloads (approved); it is recorded in `docs/versions.md`.
+- **N1** No code signing, auto-updater, desktop shortcut, MSI or admin install in this package.
+- **N2** No change to the daemon, the protocol or the window's behaviour.
+- **N3** No new dependency beyond Tauri's pinned NSIS 3.13 and nsis_tauri_utils downloads (approved), recorded in `docs/versions.md` with version, URL, hash and algorithm, cache folder (`%LOCALAPPDATA%\tauri\`), "pinned by the CLI", and licences (NSIS zlib/libpng; nsis_tauri_utils Apache-2.0 or MIT). zlib compression, so no CPL-1.0 module is embedded.
 
 ## Acceptance checks
 
-- **LA1** `build-installer.ps1` on a clean checkout produces one installer whose install holds exactly `svapna.exe` and `svapna-daemon.exe` (plus the uninstaller), release builds matching the commit's build id.
-- **LA2** Installing into a temporary user profile or test folder needs no admin rights and adds the Start menu entry; uninstalling removes them and leaves a data folder untouched.
-- **LA3** The installed app starts its daemon from the install folder, and closing the window leaves the daemon running (manual for Paril on Thunderer, since it uses the real data folder).
-- **LA4** `update-app.ps1` refuses, changing nothing, when the tree is dirty, not on `main`, not a fast-forward, or the installed app or daemon is running.
-- **LA5** Under `dev-app.ps1` the daemon and app use `%USERPROFILE%\.svapna-dev` and a different pipe from the installed app's, so both run at once.
-- **LA6** The installed binaries depend on no Visual C++ runtime DLL (checked from the PE imports).
-- **LA7** No script reads or writes `%USERPROFILE%\.svapna` (static check, plus test runs with temp homes).
+- **LA1** On a clean checkout, `build-installer.ps1` produces one installer whose payload is exactly `svapna.exe`, `svapna-daemon.exe` and the uninstaller; both exes carry HEAD's build id with no `-dirty`.
+- **LA2** (daily CI, on a runner with no svapna): installing needs no admin (manifest `asInvoker`, no HKLM key written) and adds the Start menu entry and the uninstall key, with no desktop shortcut; install and uninstall each refuse while a daemon runs from the install folder; uninstall (`/S /DELETEAPPDATA`) removes exactly the two exes, the uninstaller, the folder, the Start menu entry and the uninstall key, and a seeded `%USERPROFILE%\.svapna` survives (judged by outcome, since the uninstaller relaunches a temp copy of itself).
+- **LA3** The installed app run with a temp `SVAPNA_HOME` and WebView2 folder starts its daemon from the install folder, and closing the window leaves it running (automatable; Paril also checks once on Thunderer).
+- **LA4** `update-app.ps1` refuses, changing nothing, when svapna isn't installed or the installed app or daemon is running; after a successful run both installed exes carry `origin/main`'s build id.
+- **LA5** Under `dev-app.ps1` the daemon and app use `%USERPROFILE%\.svapna-dev`, a different pipe and a different WebView2 folder from the installed app's, and both windows open at once; an already-set `SVAPNA_HOME` is kept (T-P1.6-189 still passes).
+- **LA6** Neither installed exe imports a Visual C++ redistributable DLL or `WebView2Loader.dll`.
+- **LA7** `build-installer.ps1`, `update-app.ps1` and `dev-app.ps1` never read or write `%USERPROFILE%\.svapna` (static check); every app-launching script sets an isolated home (L10).
