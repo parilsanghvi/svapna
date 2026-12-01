@@ -3876,7 +3876,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "svapna-agent"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "aho-corasick",
  "getrandom 0.4.3",
@@ -3900,7 +3900,7 @@ dependencies = [
 
 [[package]]
 name = "svapna-app"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "open",
  "rfd",
@@ -3919,7 +3919,7 @@ dependencies = [
 
 [[package]]
 name = "svapna-daemon"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "getrandom 0.4.3",
  "serde",
@@ -3940,7 +3940,7 @@ dependencies = [
 
 [[package]]
 name = "svapna-ipc"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3953,7 +3953,7 @@ dependencies = [
 
 [[package]]
 name = "svapna-policy"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "brush-parser",
  "serde",
@@ -3963,7 +3963,7 @@ dependencies = [
 
 [[package]]
 name = "svapna-protocol"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "semver",
  "serde",
@@ -3973,7 +3973,7 @@ dependencies = [
 
 [[package]]
 name = "svapna-provider"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "getrandom 0.4.3",
  "keyring-core",
@@ -3991,7 +3991,7 @@ dependencies = [
 
 [[package]]
 name = "svapna-store"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "getrandom 0.4.3",
  "serde",
@@ -4006,7 +4006,7 @@ dependencies = [
 
 [[package]]
 name = "svapna-winsys"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "tokio",
  "windows-sys 0.61.2",
