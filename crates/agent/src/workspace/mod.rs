@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use svapna_store::{GitIdentity, StoreError, WorkspaceRecord};
 
 pub use checks::{MIN_GIT_VERSION, read_only_message};
-pub use commit::{commit_task, discard_task};
+pub use commit::{commit_task, discard_task, has_changes};
 pub use delete::{
     DeleteOutcome, Unbrought, check_unbrought, delete_clone_folder, recover_at_start,
     sweep_pending_deletes, validate_clone_folder,
@@ -166,6 +166,8 @@ pub struct CommitResult {
 pub struct DiscardResult {
     /// Untracked, non-ignored entries removed, nested repositories and links included.
     pub removed: Vec<String>,
+    /// Every path the discard put back or removed against the task start commit, links and nested repositories left out (P2.5 X4).
+    pub changed: Vec<ChangedPath>,
     /// The flags of K6.
     pub flags: Vec<TaskFlag>,
 }
