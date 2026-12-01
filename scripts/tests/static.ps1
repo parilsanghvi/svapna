@@ -1301,8 +1301,10 @@ Test-Case 'T-P1.6-188' 'the dev script starts the workspace daemon itself, detac
     $iCheck = $dev.IndexOf('if (Test-DaemonServing')
     $iTauri = $dev.IndexOf('& pnpm tauri dev')
     if (-not ($iRebuild -ge 0 -and $iRebuild -lt $iCheck -and $iCheck -lt $iStart -and $iStart -lt $iTauri)) { "order is not rebuild, serving check, start, pnpm tauri dev ($iRebuild, $iCheck, $iStart, $iTauri)" }
-    if ($dev -match '\$env:SVAPNA_HOME\s*=' -or $dev -match 'Remove-Item\s+(-Path\s+)?env:') { 'dev-app.ps1 changes the environment the daemon inherits' }
-    if ($dev -notmatch '\$env:SVAPNA_HOME') { 'the serving check ignores SVAPNA_HOME' }
+    if ($dev -match 'Remove-Item\s+(-Path\s+|-LiteralPath\s+)?[''"]?env:') { 'dev-app.ps1 removes a variable the daemon inherits' }
+    # Launcher L9 sets SVAPNA_HOME and WEBVIEW2_USER_DATA_FOLDER only when unset; T-L-33 checks the guards.
+    foreach ($m in [regex]::Matches($dev, '(?m)^.*\$env:(?!SVAPNA_HOME\b|WEBVIEW2_USER_DATA_FOLDER\b)\w+\s*=(?!=).*$')) { "dev-app.ps1 changes the environment the daemon inherits: $($m.Value.Trim())" }
+    if ($dev -notmatch 'GetFullPath\(\$env:SVAPNA_HOME\)') { 'the serving check ignores SVAPNA_HOME' }
 }
 
 Test-Case 'T-P1.6-203' 'the e2e script writes only under the folders it creates; nothing names E:\svapna-test (F4, A20)' {
@@ -1320,6 +1322,387 @@ Test-Case 'T-P1.6-203' 'the e2e script writes only under the folders it creates;
         if ($line -match 'WriteAllText\(|New-Item\b|Copy-Item\b|Set-Content\b|Add-Content\b|Out-File\b|Move-Item\b' -and $line -notmatch '\$run\.') { "writes outside the run: $($line.Trim())" }
         if ($line -match 'Remove-Item\b' -and $line -notmatch '\$Run\.Base\b') { "removes something other than the run base: $($line.Trim())" }
     }
+}
+
+# --- Launcher (#64): the static cases of docs/specs/launcher-tests.md.
+function Get-JsonFile([string]$Path) { [System.IO.File]::ReadAllText((Join-Path $root $Path)) | ConvertFrom-Json }
+function Get-Prop($Obj, [string]$Name) {
+    if ($null -eq $Obj -or $Obj -isnot [System.Management.Automation.PSCustomObject]) { return $null }
+    $p = $Obj.PSObject.Properties[$Name]
+    if ($p) { , $p.Value } else { $null }
+}
+function Get-PropNames($Obj) {
+    if ($null -eq $Obj -or $Obj -isnot [System.Management.Automation.PSCustomObject]) { return @() }
+    @($Obj.PSObject.Properties | ForEach-Object { $_.Name })
+}
+function ConvertTo-JsonText($Value) { if ($null -eq $Value) { 'null' } else { ConvertTo-Json -InputObject $Value -Compress -Depth 10 } }
+# Problems for keys outside the allow list, case-sensitive as Tauri reads them.
+function Test-OnlyKeys($Obj, [string]$Where, [string[]]$Allowed) {
+    if ($Obj -isnot [System.Management.Automation.PSCustomObject]) { return "$Where is not an object" }
+    foreach ($k in (Get-PropNames $Obj)) { if ($Allowed -cnotcontains $k) { "$Where.$k is not allowed" } }
+}
+function Get-TauriCliText {
+    $pin = "$(Get-Prop (Get-Prop (Get-JsonFile 'app/package.json') 'devDependencies') '@tauri-apps/cli')".TrimStart('^', '~', '=')
+    $node = Join-Path $root "app/node_modules/.pnpm/@tauri-apps+cli-win32-x64-msvc@$pin/node_modules/@tauri-apps/cli-win32-x64-msvc/cli.win32-x64-msvc.node"
+    if (-not (Test-Path -LiteralPath $node)) { throw "the pinned Tauri CLI binary $node is not installed (pnpm install first)" }
+    [System.Text.Encoding]::GetEncoding(28591).GetString([System.IO.File]::ReadAllBytes($node))
+}
+$script:tauriCliText = $null
+function Get-CachedTauriCliText { if ($null -eq $script:tauriCliText) { $script:tauriCliText = Get-TauriCliText }; $script:tauriCliText }
+
+Test-Case 'T-L-38' 'the installer release config holds only the allowed keys and values (L2, L1, L4, LC19)' {
+    $c = Get-JsonFile 'app/src-tauri/tauri.release.conf.json'
+    Test-OnlyKeys $c 'release config' @('$schema', 'mainBinaryName', 'bundle')
+    $schema = Get-Prop $c '$schema'
+    if ($null -ne $schema -and $schema -isnot [string]) { '$schema is not a string' }
+    if ((ConvertTo-JsonText (Get-Prop $c 'mainBinaryName')) -cne '"svapna"') { 'mainBinaryName is not "svapna"' }
+    $b = Get-Prop $c 'bundle'
+    Test-OnlyKeys $b 'bundle' @('active', 'targets', 'externalBin', 'publisher', 'windows')
+    $want = [ordered]@{ active = 'true'; targets = '["nsis"]'; externalBin = '["binaries/svapna-daemon"]' }
+    foreach ($k in $want.Keys) { if ((ConvertTo-JsonText (Get-Prop $b $k)) -cne $want[$k]) { "bundle.$k is $(ConvertTo-JsonText (Get-Prop $b $k)), expected $($want[$k])" } }
+    $w = Get-Prop $b 'windows'
+    Test-OnlyKeys $w 'bundle.windows' @('webviewInstallMode', 'nsis')
+    $wv = Get-Prop $w 'webviewInstallMode'
+    Test-OnlyKeys $wv 'webviewInstallMode' @('type', 'silent')
+    if ((ConvertTo-JsonText (Get-Prop $wv 'type')) -cne '"downloadBootstrapper"') { 'webviewInstallMode.type is not "downloadBootstrapper"' }
+    if ((ConvertTo-JsonText (Get-Prop $wv 'silent')) -cne 'true') { 'webviewInstallMode.silent is not true' }
+    $n = Get-Prop $w 'nsis'
+    Test-OnlyKeys $n 'nsis' @('installMode', 'compression', 'installerHooks', 'customLanguageFiles')
+    $wantN = [ordered]@{ installMode = '"currentUser"'; compression = '"zlib"'; installerHooks = '"installer-hooks.nsh"'; customLanguageFiles = '{"English":"installer-english.nsh"}' }
+    foreach ($k in $wantN.Keys) { if ((ConvertTo-JsonText (Get-Prop $n $k)) -cne $wantN[$k]) { "nsis.$k is $(ConvertTo-JsonText (Get-Prop $n $k)), expected $($wantN[$k])" } }
+    foreach ($f in @('app/src-tauri/installer-hooks.nsh', 'app/src-tauri/installer-english.nsh')) { if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { "$f is missing" } }
+}
+
+# ci.ps1's Test-ReleaseConfig, loaded from its AST and run against fixture folders.
+$releaseCheckLoadError = $null
+try {
+    $ciAst2 = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'scripts/ci.ps1'), [ref]$null, [ref]$null)
+    $rc = @($ciAst2.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Test-ReleaseConfig' }, $false))
+    if ($rc.Count -ne 1) { throw "ci.ps1 has $($rc.Count) definitions of Test-ReleaseConfig" }
+    . ([scriptblock]::Create($rc[0].Extent.Text))
+}
+catch { $releaseCheckLoadError = $_.Exception.Message }
+
+# Runs Test-ReleaseConfig on a fixture app/src-tauri; returns 'pass' or 'fail: ...'.
+function Invoke-ReleaseConfigCheck($ConfigText, [string[]]$ExtraFiles = @()) {
+    $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('svapna-relcfg-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $src = Join-Path $dir 'app/src-tauri'
+    [void](New-Item -ItemType Directory -Force -Path $src)
+    try {
+        if ($null -ne $ConfigText) { [System.IO.File]::WriteAllText((Join-Path $src 'tauri.release.conf.json'), $ConfigText) }
+        foreach ($e in $ExtraFiles) { [System.IO.File]::WriteAllText((Join-Path $src $e), '{}') }
+        $root = $dir
+        function Stop-Ci([string]$Message) { throw "stop-ci: $Message" }
+        try { Test-ReleaseConfig 6>$null | Out-Null; 'pass' } catch { "fail: $($_.Exception.Message)" }
+    }
+    finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'T-L-39 (unit)' 'ci.ps1''s release config check passes the committed file and rejects what L2 forbids (L2, N1, LC19)' {
+    if ($releaseCheckLoadError) { "could not load Test-ReleaseConfig: $releaseCheckLoadError"; return }
+    $committed = Read-Text 'app/src-tauri/tauri.release.conf.json'
+    $r = Invoke-ReleaseConfigCheck $committed
+    if ($r -ne 'pass') { "the committed release config fails: $r" }
+    $add = { param($o, $name, $value) $o | Add-Member -NotePropertyName $name -NotePropertyValue $value -Force }
+    $variants = [ordered]@{
+        'app.security.csp'                      = { param($o) & $add $o 'app' ([pscustomobject]@{ security = [pscustomobject]@{ csp = $null } }) }
+        'bundle.resources'                      = { param($o) & $add $o.bundle 'resources' @('x.txt') }
+        'bundle.fileAssociations'               = { param($o) & $add $o.bundle 'fileAssociations' @() }
+        'targets nsis and msi'                  = { param($o) $o.bundle.targets = @('nsis', 'msi') }
+        'targets as a string'                   = { param($o) $o.bundle.targets = 'nsis' }
+        'installMode perMachine'                = { param($o) $o.bundle.windows.nsis.installMode = 'perMachine' }
+        'installMode both'                      = { param($o) $o.bundle.windows.nsis.installMode = 'both' }
+        'compression lzma'                      = { param($o) $o.bundle.windows.nsis.compression = 'lzma' }
+        'nsis.template'                         = { param($o) & $add $o.bundle.windows.nsis 'template' 'custom.nsi' }
+        'windows.signCommand'                   = { param($o) & $add $o.bundle.windows 'signCommand' 'sign.cmd %1' }
+        'windows.certificateThumbprint'         = { param($o) & $add $o.bundle.windows 'certificateThumbprint' 'ab' }
+        'bundle.createUpdaterArtifacts'         = { param($o) & $add $o.bundle 'createUpdaterArtifacts' $true }
+        'plugins'                               = { param($o) & $add $o 'plugins' ([pscustomobject]@{}) }
+        'identifier'                            = { param($o) & $add $o 'identifier' 'x.y' }
+        'build.beforeBuildCommand'              = { param($o) & $add $o 'build' ([pscustomobject]@{ beforeBuildCommand = 'calc' }) }
+        'webviewInstallMode embedBootstrapper'  = { param($o) $o.bundle.windows.webviewInstallMode.type = 'embedBootstrapper' }
+        'webviewInstallMode not silent'         = { param($o) $o.bundle.windows.webviewInstallMode.silent = $false }
+        'mainBinaryName other'                  = { param($o) $o.mainBinaryName = 'other' }
+        'active as a string'                    = { param($o) $o.bundle.active = 'true' }
+        'externalBin another binary'            = { param($o) $o.bundle.externalBin = @('binaries/svapna-daemon', 'binaries/other') }
+        'installerHooks another file'           = { param($o) $o.bundle.windows.nsis.installerHooks = 'other.nsh' }
+        'a second language file'                = { param($o) & $add $o.bundle.windows.nsis.customLanguageFiles 'French' 'fr.nsh' }
+        'empty publisher'                       = { param($o) $o.bundle.publisher = ' ' }
+        'version'                               = { param($o) & $add $o 'version' '9.9.9' }
+    }
+    foreach ($name in $variants.Keys) {
+        $o = $committed | ConvertFrom-Json
+        & $variants[$name] $o
+        $r = Invoke-ReleaseConfigCheck (ConvertTo-Json -InputObject $o -Depth 10)
+        if ($r -notlike 'fail:*') { "a release config with $name passes the check" }
+    }
+    if ((Invoke-ReleaseConfigCheck $null) -notlike 'fail:*') { 'a missing release config passes' }
+    if ((Invoke-ReleaseConfigCheck '{ not json') -notlike 'fail:*') { 'an invalid release config passes' }
+    foreach ($f in @('tauri.windows.conf.json', 'tauri.windows.conf.json5', 'Tauri.windows.toml')) {
+        if ((Invoke-ReleaseConfigCheck $committed @($f)) -notlike 'fail:*') { "a $f beside the release config passes" }
+    }
+}
+
+Test-Case 'T-L-40' 'release settings stay in the release config: no Windows-merged config, one --config caller, base config and .gitignore (L2, L7, LC19)' {
+    $tauriDir = Join-Path $root 'app/src-tauri'
+    foreach ($f in @(Get-ChildItem -LiteralPath $tauriDir -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\(gen|binaries|target)\\' -and $_.Name -imatch '^tauri\.windows\.conf\.json5?$|^tauri\.windows\.toml$' })) { "$($f.FullName) exists; Tauri merges it into every Windows build" }
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'scripts') -Filter '*.ps1' -Recurse -File)) {
+        if ($f.Name -in @('static.ps1', 'launcher-on-demand.ps1', 'launcher-la2.ps1')) { continue }
+        $t = [System.IO.File]::ReadAllText($f.FullName)
+        if ($f.Name -ne 'build-installer.ps1' -and $t -match 'tauri\s+build[^\r\n]*--config|--config[^\r\n]*tauri\.release') { "$($f.Name) passes a --config to tauri build; only build-installer.ps1 may" }
+    }
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root '.github') -File -Recurse)) { if ([System.IO.File]::ReadAllText($f.FullName) -match 'tauri\.release') { "$($f.Name) names the release config" } }
+    $pkg = Read-Text 'app/package.json'
+    if ($pkg -match 'tauri\.release|--config') { 'app/package.json passes a Tauri config' }
+    $base = Get-JsonFile 'app/src-tauri/tauri.conf.json'
+    Test-OnlyKeys $base 'tauri.conf.json' @('$schema', 'productName', 'identifier', 'build', 'app', 'bundle')
+    if ((ConvertTo-JsonText (Get-Prop $base 'bundle')) -cne '{"active":false,"icon":["icons/icon.ico"]}') { "tauri.conf.json bundle changed: $(ConvertTo-JsonText (Get-Prop $base 'bundle'))" }
+    if ((ConvertTo-JsonText (Get-Prop $base 'productName')) -cne '"svapna"') { 'tauri.conf.json productName is not svapna' }
+    if ((ConvertTo-JsonText (Get-Prop $base 'identifier')) -cne '"io.github.parilsanghvi.svapna"') { 'tauri.conf.json identifier changed' }
+    if (@((Read-Text '.gitignore') -split "`r?`n") -notcontains '/app/src-tauri/binaries/') { '.gitignore lacks /app/src-tauri/binaries/' }
+}
+
+Test-Case 'T-L-41' 'one version, 0.1.0, from the workspace (L3)' {
+    $ws = (Get-TomlSections 'Cargo.toml')['workspace.package']
+    if ($ws -notcontains 'version = "0.1.0"') { '[workspace.package] version is not "0.1.0"' }
+    $lock = Read-Text 'Cargo.lock'
+    $members = @([regex]::Matches($lock, '(?m)^name = "(svapna[^"]*)"\r?\nversion = "([^"]+)"\r?\n(?!source)'))
+    if ($members.Count -lt 5) { "found only $($members.Count) workspace packages in Cargo.lock" }
+    foreach ($m in $members) { if ($m.Groups[2].Value -ne '0.1.0') { "Cargo.lock has $($m.Groups[1].Value) at $($m.Groups[2].Value)" } }
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'crates') -Filter 'Cargo.toml' -Recurse -File) + @(Get-Item -LiteralPath (Join-Path $root 'app/src-tauri/Cargo.toml'))) {
+        $t = [System.IO.File]::ReadAllText($f.FullName)
+        if ($t -match '(?m)^\[package\]' -and $t -notmatch '(?m)^version\.workspace\s*=\s*true') { "$($f.FullName) does not take the workspace version" }
+    }
+    foreach ($f in @('app/src-tauri/tauri.conf.json', 'app/src-tauri/tauri.release.conf.json')) { if ($null -ne (Get-Prop (Get-JsonFile $f) 'version')) { "$f sets a version" } }
+}
+
+Test-Case 'T-L-42' 'build-installer.ps1''s environment, commands, order and checks (L7, L4, LC7-LC11, LC22, P1.6 C26)' {
+    $s = Read-Text 'scripts/build-installer.ps1'
+    $rules = [ordered]@{
+        'a child powershell (LC7)'                    = '-File\s*[''"]?,?\s*\$PSCommandPath[^\r\n]*-ChildProcess'
+        'CARGO_INCREMENTAL=0'                         = '\$env:CARGO_INCREMENTAL\s*=\s*[''"]0[''"]'
+        'crt-static appended to RUSTFLAGS (LC9)'      = '\$env:RUSTFLAGS\s*=[^\r\n]*\$env:RUSTFLAGS[^\r\n]*\+\s*[''"]\s*-C target-feature=\+crt-static'
+        'its own CARGO_TARGET_DIR (LC8)'              = '\$env:CARGO_TARGET_DIR\s*=\s*\$TargetDir\b'
+        'target\installer by default'                 = 'Join-Path\s+\$root\s+[''"]target\\installer[''"]'
+        'setup folder under the target (LC10)'        = '\$outDir\s*=\s*Join-Path\s+\$TargetDir\s+[''"]setup[''"]'
+        'NSIS_PATH cleared'                           = 'Remove-Item\s+-LiteralPath\s+[''"]Env:NSIS_PATH[''"]'
+        'makensis dropped from PATH'                  = '\$env:PATH\s*=[^\r\n]*Test-Makensis'
+        'pnpm install --frozen-lockfile'              = 'pnpm\s+--dir\s+app\s+install\s+--frozen-lockfile'
+        'cargo build --release --locked -p daemon'    = 'cargo\s+build\s+--release\s+--locked\s+-p\s+svapna-daemon\b'
+        'tauri build with the release config, locked' = 'tauri\s+build\s+--config\s+\$releaseConfig\s+[''"]--[''"]\s+--locked'
+        'dumpbin through vswhere (LC11)'              = 'vswhere\.exe[\s\S]*-find\s+[''"]VC\\Tools\\MSVC\\\*\*\\bin\\Hostx64\\x64\\dumpbin\.exe'
+        'dumpbin /dependents'                         = '/dependents'
+        'the test-seam string check (LC22)'           = 'test_drop_connection'
+        'the setup deleted on a failed check (LC10)'  = 'Remove-Item\s+-LiteralPath\s+\$tauriSetup'
+    }
+    foreach ($k in $rules.Keys) { if ($s -notmatch $rules[$k]) { "missing: $k" } }
+    foreach ($bad in @('--features', '--all-features', '--debug', '--no-bundle', '--bundles', 'STATIC_VCRUNTIME', 'tauri.windows')) { if ($s.Contains($bad)) { "build-installer.ps1 contains $bad" } }
+    if ($s -match '(?m)^[^#\r\n]*[''"\s]-F[''"\s]') { 'build-installer.ps1 passes cargo -F (features)' }
+    foreach ($m in [regex]::Matches($s, '(?m)^[^#\r\n]*\$env:CARGO_TARGET_DIR\b[^\r\n]*$')) { if ($m.Value -notmatch '^\s*\$env:CARGO_TARGET_DIR\s*=\s*\$TargetDir\s*$') { "reads an inherited CARGO_TARGET_DIR: $($m.Value.Trim())" } }
+    foreach ($dll in @('vcruntime140', 'msvcp140', 'concrt140', 'vccorlib140', 'webview2loader')) { if ($s -notmatch "$dll") { "the forbidden-import list lacks $dll" } }
+    $order = @("Assert-Clean 'before the build'", 'install --frozen-lockfile', 'cargo build --release', 'Copy-Item -LiteralPath $daemon -Destination $sidecar', 'exec tauri build', 'Test-BuildId $exe $hash', "Assert-Clean 'after the build'", 'Copy-Item -LiteralPath $tauriSetup -Destination $setup')
+    $at = @($order | ForEach-Object { $s.IndexOf($_) })
+    for ($i = 0; $i -lt $order.Count; $i++) {
+        if ($at[$i] -lt 0) { "missing step: $($order[$i])" }
+        elseif ($i -gt 0 -and $at[$i] -le $at[$i - 1]) { "step out of order: $($order[$i]) comes before $($order[$i - 1])" }
+    }
+    $build = Read-Text 'app/src-tauri/build.rs'
+    if ($build -match '(?i)static_vcruntime|STATIC_VCRUNTIME') { 'app/src-tauri/build.rs touches the static VC runtime setting' }
+}
+
+Test-Case 'T-L-30' 'update-app.ps1''s shape: HKCU install folder, full-path running checks before fetch, detached worktree, /S /UPDATE (L8, LC5, LC7, LC20)' {
+    $s = Read-Text 'scripts/update-app.ps1'
+    $rules = [ordered]@{
+        'WorktreePath defaults to E:\svapna-update (LC5)'  = '\[string\]\$WorktreePath\s*=\s*[''"]E:\\svapna-update[''"]'
+        'a TargetDir parameter (LC5)'                    = '\[string\]\$TargetDir\b'
+        'a child powershell (LC7)'                       = '\$PSCommandPath[^\r\n]*-ChildProcess'
+        'the HKCU uninstall key'                         = '[''"]HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\svapna[''"]'
+        'InstallLocation with quotes stripped'           = 'InstallLocation[\s\S]*Trim\([''"]{1}"[''"]{1}\)'
+        'running processes matched by full path'         = 'GetFullPath\(\$_\.Path\)'
+        'a detached worktree add'                        = '''worktree'',\s*''add'',\s*''--detach'''
+        'a detached checkout'                            = '''checkout'',\s*''--detach'''
+        'HEAD compared with origin/main'                 = '\$head\s+-ne\s+\$main'
+        'Start-Process /S /UPDATE -Wait -PassThru'       = 'Start-Process\s+-FilePath\s+\S+\s+-ArgumentList\s+''/S'',\s*''/UPDATE''\s+-Wait\s+-PassThru'
+        'a non-zero installer exit fails'                = '\.ExitCode\s+-ne\s+0'
+        'build-installer.ps1 run in the worktree'        = 'Join-Path\s+\$Worktree\s+[''"]scripts\\build-installer\.ps1[''"]'
+        'the new build id checked on both installed exes' = 'svapna\.exe[''"],\s*[''"]svapna-daemon\.exe[''"]\)\s*\|\s*ForEach-Object\s*\{\s*Get-BuildIdProblem'
+    }
+    foreach ($k in $rules.Keys) { if ($s -notmatch $rules[$k]) { "missing: $k" } }
+    if ($s -match '(?i)HKLM:') { 'update-app.ps1 reads HKLM' }
+    foreach ($bad in @('''push''', '''reset''', '''pull''', '''merge''', '''rebase''', '''switch''', '''branch''', '-f''', 'clean''')) { if ($s.Contains($bad)) { "update-app.ps1 runs git $bad" } }
+    foreach ($m in [regex]::Matches($s, "'checkout',\s*'([^']+)'")) { if ($m.Groups[1].Value -ne '--detach') { "a checkout that is not detached: $($m.Value)" } }
+    $order = @('$install = Get-InstallFolder', "Assert-NotRunning `$install 'now'", "'fetch', 'origin'", 'build-installer.ps1', "Assert-NotRunning `$install 'after the build'", 'Start-Process -FilePath')
+    $at = @($order | ForEach-Object { $s.IndexOf($_) })
+    for ($i = 0; $i -lt $order.Count; $i++) {
+        if ($at[$i] -lt 0) { "missing step: $($order[$i])" }
+        elseif ($i -gt 0 -and $at[$i] -le $at[$i - 1]) { "step out of order: $($order[$i]) comes before $($order[$i - 1])" }
+    }
+}
+
+Test-Case 'T-L-33' 'dev-app.ps1 sets its own home and WebView2 folder only when unset or empty, before the daemon and pnpm (L9, LC14, LC15)' {
+    $s = Read-Text 'scripts/dev-app.ps1'
+    $homeSets = @([regex]::Matches($s, '(?m)^.*\$env:SVAPNA_HOME\s*=(?!=).*$') | ForEach-Object { $_.Value.Trim() })
+    if ($homeSets.Count -ne 1 -or $homeSets[0] -notmatch '^if \(-not \$env:SVAPNA_HOME\) \{ \$env:SVAPNA_HOME = Join-Path \$profileDir ''\.svapna-dev'' \}$') { "SVAPNA_HOME is not set exactly once under an unset-or-empty guard to .svapna-dev: $($homeSets -join ' | ')" }
+    if ($s -notmatch '(?m)^\$profileDir = \[Environment\]::GetFolderPath\(''UserProfile''\)\s*$') { 'the profile folder does not come from the Known Folder API' }
+    $wvSets = @([regex]::Matches($s, '(?m)^.*\$env:WEBVIEW2_USER_DATA_FOLDER\s*=(?!=).*$') | ForEach-Object { $_.Value.Trim() })
+    if ($wvSets.Count -ne 1 -or $wvSets[0] -notmatch '^if \(-not \$env:WEBVIEW2_USER_DATA_FOLDER\) \{ \$env:WEBVIEW2_USER_DATA_FOLDER = Join-Path \(\[Environment\]::GetFolderPath\(''LocalApplicationData''\)\) ''svapna-dev\\webview2'' \}$') { "WEBVIEW2_USER_DATA_FOLDER is not set exactly once under a guard to %LOCALAPPDATA%\svapna-dev\webview2: $($wvSets -join ' | ')" }
+    $iHome = $s.IndexOf('$env:SVAPNA_HOME = ')
+    $iWv = $s.IndexOf('$env:WEBVIEW2_USER_DATA_FOLDER = ')
+    foreach ($later in @('dev-rebuild-daemon.ps1', 'function Get-DaemonPipeName', 'Start-Process', '& pnpm tauri dev')) {
+        $i = $s.IndexOf($later)
+        if ($i -lt 0) { "missing: $later" }
+        elseif ($i -lt $iHome -or $i -lt $iWv) { "$later comes before the home and WebView2 folder are set" }
+    }
+    if ($s -match 'Join-Path[^\r\n]*''\.svapna''') { 'the pipe computation still falls back to .svapna' }
+}
+
+Test-Case 'T-L-35' 'build-installer, update-app and dev-app never name the real data folder or the key; the hooks only refuse it (LA7, L5, LC18)' {
+    foreach ($f in @('scripts/build-installer.ps1', 'scripts/update-app.ps1', 'scripts/dev-app.ps1')) {
+        $t = Read-Text $f
+        $allowed = if ($f -like '*dev-app.ps1') { @('.svapna-dev') } else { @() }
+        foreach ($m in [regex]::Matches($t, '(?<![\w.])\.svapna[\w-]*')) { if ($allowed -notcontains $m.Value) { "${f} names $($m.Value)" } }
+        foreach ($m in [regex]::Matches($t, '(?i)cmdkey|CredRead|CredWrite|CredDelete|CredEnum|vaultcmd|keyring|Credential')) { "${f} mentions $($m.Value)" }
+        foreach ($m in [regex]::Matches($t, '(?im)^.*(\$env:USERPROFILE|\$HOME\b|\$PROFILE\b|GetFolderPath\(''UserProfile''\)|\$profileDir).*$')) {
+            $line = $m.Value.Trim()
+            $ok = $f -like '*dev-app.ps1' -and ($line -eq '$profileDir = [Environment]::GetFolderPath(''UserProfile'')' -or $line -match '\$profileDir\s+''\.svapna-dev''')
+            if (-not $ok) { "${f} uses the profile folder: $line" }
+        }
+    }
+    $h = Read-Text 'app/src-tauri/installer-hooks.nsh'
+    foreach ($line in ($h -split "`r?`n")) {
+        $l = $line.Trim()
+        if ($l -match '\.svapna' -and $l -notmatch '^!define SVAPNA_\w+_MESSAGE ' -and $l -notmatch '^!insertmacro SVAPNA_INSIDE "\$PROFILE\\\.svapna(-dev)?" \$R7$' -and $l -notmatch '^MessageBox ') { "the hooks use the data folder outside a message or the LC18 refusal: $l" }
+        if ($l -match '^(Delete|RMDir|RmDir)\b' -and $l -ne 'Delete "$DESKTOP\${PRODUCTNAME}.lnk"') { "the hooks delete something other than the desktop shortcut: $l" }
+        if ($l -match '(?i)^(WriteReg|DeleteReg)') { "the hooks write the registry: $l" }
+    }
+}
+
+# L10, LC16: every script that launches the app sets both variables; daemon-only scripts set SVAPNA_HOME; new launchers must be classified here.
+$launcherKinds = [ordered]@{
+    'dev-app.ps1' = 'app'; 'tests/window-test.ps1' = 'app'; 'tests/p1.6-e2e.ps1' = 'app'; 'tests/launcher-on-demand.ps1' = 'app'; 'tests/launcher-la2.ps1' = 'app'
+    'tests/p1.1-on-demand.ps1' = 'daemon'; 'tests/p1.6-dev-app.ps1' = 'daemon'
+    'update-app.ps1' = 'none'; 'ci.ps1' = 'none'; 'common.ps1' = 'none'; 'tests/static.ps1' = 'none'
+}
+Test-Case 'T-L-36' 'every script that launches the app or a daemon gives it an isolated home (L10, LC16, LC17)' {
+    $scripts = Join-Path $root 'scripts'
+    foreach ($f in @(Get-ChildItem -LiteralPath $scripts -Filter '*.ps1' -Recurse -File)) {
+        $rel = $f.FullName.Substring($scripts.Length + 1).Replace('\', '/')
+        $t = [System.IO.File]::ReadAllText($f.FullName)
+        if ($t -notmatch 'Start-Process|tauri dev|ProcessStartInfo') { continue }
+        if (-not $launcherKinds.Contains($rel)) { "scripts/$rel starts processes but is not classified in T-L-36 (app, daemon or none)"; continue }
+        $kind = $launcherKinds[$rel]
+        if ($kind -ne 'none' -and $t -notmatch 'SVAPNA_HOME\s*=') { "scripts/$rel launches the $kind without setting SVAPNA_HOME" }
+        if ($kind -eq 'app' -and $t -notmatch 'WEBVIEW2_USER_DATA_FOLDER\s*=') { "scripts/$rel launches the app without setting WEBVIEW2_USER_DATA_FOLDER" }
+    }
+    foreach ($rel in $launcherKinds.Keys) { if (-not (Test-Path -LiteralPath (Join-Path $scripts $rel))) { "scripts/$rel is classified but missing" } }
+    $w = Read-Text 'scripts/tests/window-test.ps1'
+    $iHome = $w.IndexOf('$env:SVAPNA_HOME = Join-Path $runDir')
+    $iWv = $w.IndexOf('$env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $runDir')
+    $iStart = $w.IndexOf('Start-Process -FilePath $ExePath')
+    if ($iHome -lt 0 -or $iWv -lt 0 -or $iStart -lt $iHome -or $iStart -lt $iWv) { 'window-test.ps1 does not set a temp home and WebView2 folder before launching the app' }
+    if ($w -notmatch '\$runDir\s*=\s*Join-Path\s+\(\[System\.IO\.Path\]::GetTempPath\(\)\)') { 'window-test.ps1''s run folder is not under the temp folder' }
+    if ($w -notmatch '-ieq\s+\$daemonPath' -or $w -notmatch 'Stop-Process -Id \$_\.Id') { 'window-test.ps1 does not stop the daemon it caused by full path (LC17)' }
+    if ($w -notmatch 'Remove-Item\s+-LiteralPath\s+\$runDir\s+-Recurse') { 'window-test.ps1 does not remove its temp folders (LC17)' }
+}
+
+Test-Case 'T-L-48' 'the installer hooks refuse by full path, kill nothing, and handle shortcuts and the message as L6 says (L6, L5, LC12, LC13, LC18)' {
+    $h = Read-Text 'app/src-tauri/installer-hooks.nsh'
+    $body = @{}
+    foreach ($m in [regex]::Matches($h, '(?ms)^!macro (\w+)[^\r\n]*\r?\n(.*?)^!macroend')) { $body[$m.Groups[1].Value] = $m.Groups[2].Value }
+    foreach ($k in @('NSIS_HOOK_PREINSTALL', 'NSIS_HOOK_PREUNINSTALL', 'NSIS_HOOK_PREFINISHPAGE', 'NSIS_HOOK_POSTINSTALL', 'NSIS_HOOK_POSTUNINSTALL')) { if (-not $body.ContainsKey($k)) { "$k is not defined" } }
+    if ($body.Count -lt 5) { return }
+    if ($body['NSIS_HOOK_PREINSTALL'] -notmatch 'SVAPNA_REFUSE_DATA_FOLDER' -or $body['NSIS_HOOK_PREINSTALL'] -notmatch 'SVAPNA_REFUSE_IF_RUNNING') { 'PREINSTALL does not refuse a data-folder install and a running svapna' }
+    if ($body['NSIS_HOOK_PREUNINSTALL'] -notmatch 'SVAPNA_REFUSE_IF_RUNNING') { 'PREUNINSTALL does not refuse a running svapna' }
+    if ($h -notmatch [regex]::Escape('!define SVAPNA_RUNNING_MESSAGE "Open svapna, choose Quit daemon, close it, then run this again."')) { 'the running message is not the spec''s' }
+    $run = "$($body['SVAPNA_REFUSE_IF_RUNNING'])"
+    foreach ($exe in @('"$INSTDIR\${MAINBINARYNAME}.exe"', '"$INSTDIR\svapna-daemon.exe"')) { if (-not $run.Contains("RestartManager_RegisterFile `$R9 $exe")) { "the running check does not register $exe by full path" } }
+    if ($run -notmatch 'RmGetList') { 'the running check does not ask the Restart Manager for processes' }
+    if ($h -match '(?i)FindProcess|KillProcess|taskkill|nsProcess|TerminateProcess') { 'the hooks find or kill processes by name' }
+    $refuse = "$($body['SVAPNA_REFUSE'])"
+    if ($refuse -notmatch '\$\{If\} \$\{Silent\}\s+!insertmacro WriteErrorToConsole' -or $refuse -notmatch 'SetErrorLevel 2' -or $refuse -notmatch '\bAbort\b') { 'a refusal does not write to the console under /S, exit 2 and abort (LC12)' }
+    $data = "$($body['SVAPNA_REFUSE_DATA_FOLDER'])"
+    foreach ($d in @('$PROFILE\.svapna"', '$PROFILE\.svapna-dev"')) { if (-not $data.Contains($d)) { "the data-folder refusal does not cover $d (LC18)" } }
+    $post = $body['NSIS_HOOK_POSTINSTALL']
+    if ($post -notmatch '(?s)\$\{If\} \$UpdateMode <> 1.*\$\{If\} \$PassiveMode = 1\s+\$\{OrIf\} \$\{Silent\}.*IsShortcutTarget "\$DESKTOP\\\$\{PRODUCTNAME\}\.lnk" "\$INSTDIR\\\$\{MAINBINARYNAME\}\.exe".*\$\{If\} \$ShortcutTargetMatches = 1\s+Delete "\$DESKTOP\\\$\{PRODUCTNAME\}\.lnk"') { 'POSTINSTALL does not delete only a desktop link to this install, only under /S or /P without /UPDATE' }
+    if ($body['NSIS_HOOK_PREFINISHPAGE'] -notmatch '!undef MUI_FINISHPAGE_SHOWREADME\b') { 'PREFINISHPAGE does not remove the finish page''s desktop-shortcut box' }
+    $postUn = $body['NSIS_HOOK_POSTUNINSTALL']
+    if ($postUn -notmatch '(?s)\$\{If\} \$UpdateMode <> 1\s+MessageBox [^\r\n]*/SD IDOK') { 'POSTUNINSTALL''s message is not skipped under /UPDATE or lacks /SD IDOK' }
+}
+
+Test-Case 'T-L-49' 'the relabelled box and the after-uninstall message; the other installer strings are Tauri''s own (L5)' {
+    $lang = Read-Text 'app/src-tauri/installer-english.nsh'
+    $ours = @{}
+    foreach ($m in [regex]::Matches($lang, '(?m)^LangString (\w+) \$\{LANG_ENGLISH\} "(.*)"\s*$')) { $ours[$m.Groups[1].Value] = $m.Groups[2].Value }
+    if (-not $ours.ContainsKey('deleteAppData')) { 'deleteAppData is not relabelled'; return }
+    if ($ours['deleteAppData'] -notmatch '(?i)browser cache') { "deleteAppData does not say it removes only the browser cache: $($ours['deleteAppData'])" }
+    $cli = Get-CachedTauriCliText
+    $theirs = @{}
+    foreach ($m in [regex]::Matches($cli, 'LangString (\w+) \$\{LANG_ENGLISH\} "([^"\r\n]*(?:\$\\"[^"\r\n]*)*)"')) { if (-not $theirs.ContainsKey($m.Groups[1].Value)) { $theirs[$m.Groups[1].Value] = $m.Groups[2].Value } }
+    if ($theirs.Count -lt 10) { "found only $($theirs.Count) English strings in the pinned Tauri CLI"; return }
+    foreach ($k in $theirs.Keys) {
+        if (-not $ours.ContainsKey($k)) { "installer-english.nsh lacks Tauri's $k" }
+        elseif ($k -ne 'deleteAppData' -and $ours[$k] -cne $theirs[$k]) { "installer-english.nsh changes Tauri's $k" }
+    }
+    foreach ($k in $ours.Keys) { if (-not $theirs.ContainsKey($k)) { "installer-english.nsh adds $k, which Tauri doesn't have" } }
+    $h = Read-Text 'app/src-tauri/installer-hooks.nsh'
+    $msg = [regex]::Match($h, '(?m)^\s*MessageBox MB_ICONINFORMATION "([^"]*)"')
+    if (-not $msg.Success -or $msg.Groups[1].Value -notmatch '\.svapna' -or $msg.Groups[1].Value -notmatch 'Credential Manager' -or $msg.Groups[1].Value -notmatch '(?i)kept|stay') { 'the after-uninstall message does not say the data folder and key stay' }
+}
+
+Test-Case 'T-L-52' 'the publisher is set and is not Tauri''s default (L11)' {
+    $p = Get-Prop (Get-Prop (Get-JsonFile 'app/src-tauri/tauri.release.conf.json') 'bundle') 'publisher'
+    if ($p -isnot [string] -or -not $p.Trim()) { 'bundle.publisher is not a non-empty string' }
+    elseif ($p.Trim() -ieq 'github') { 'bundle.publisher is Tauri''s default "github"' }
+    elseif ($p -cne 'svapna') { "bundle.publisher is '$p', not Paril's choice 'svapna'" }
+}
+
+Test-Case 'T-L-53' 'docs/launcher.md covers build, SmartScreen, update, uninstall, dev data and x64 (L12)' {
+    $d = Read-Text 'docs/launcher.md'
+    foreach ($w in @('build-installer.ps1', 'svapna-setup-', 'SmartScreen', 'More info', 'Run anyway', 'Smart App Control', 'Quit daemon', 'update-app.ps1', 'Installed apps', '%USERPROFILE%\.svapna', '.svapna-dev', 'key again', 'x64', 'svapna-app.exe', 'Credential Manager')) {
+        if (-not $d.Contains($w)) { "docs/launcher.md does not mention $w" }
+    }
+}
+
+Test-Case 'T-L-54' 'no signing, updater, MSI or per-machine install (N1)' {
+    foreach ($f in @('app/src-tauri/tauri.conf.json', 'app/src-tauri/tauri.release.conf.json', 'app/src-tauri/installer-hooks.nsh', 'scripts/build-installer.ps1', 'scripts/update-app.ps1')) {
+        $t = Read-Text $f
+        foreach ($m in [regex]::Matches($t, '(?i)signCommand|certificateThumbprint|timestampUrl|signtool|createUpdaterArtifacts|updater|\bmsi\b|\bwix\b|perMachine|RequestExecutionLevel\s+admin|UserInfo::GetAccountType')) { "${f} mentions $($m.Value)" }
+    }
+}
+
+Test-Case 'T-L-56' 'the NSIS downloads are recorded and match the pinned CLI (N3)' {
+    $md = Get-VersionsMd
+    $nsis = [regex]::Match($md, '(?m)^\| NSIS \| 3\.13 \|.*$').Value
+    $utils = [regex]::Match($md, '(?m)^\| nsis_tauri_utils \| ([0-9.]+) \|.*$')
+    if (-not $nsis) { 'versions.md has no NSIS 3.13 row' }
+    if (-not $utils.Success) { 'versions.md has no nsis_tauri_utils row' }
+    foreach ($row in @($nsis, $utils.Value) | Where-Object { $_ }) {
+        foreach ($w in @('pinned by the CLI', '%LOCALAPPDATA%\tauri\', 'https://github.com/tauri-apps/')) { if (-not $row.Contains($w)) { "a row lacks '$w': $($row.Substring(0, [Math]::Min(40, $row.Length)))" } }
+        if ($row -notmatch 'SHA-(1|256) `?[0-9A-Fa-f]{40,64}') { "a row lacks a hash with its algorithm: $($row.Substring(0, [Math]::Min(40, $row.Length)))" }
+    }
+    if ($nsis -and $nsis -notmatch 'zlib/libpng') { 'the NSIS row lacks its licence zlib/libpng' }
+    if ($utils.Success -and $utils.Value -notmatch '(?i)MIT OR Apache-2\.0|Apache-2\.0 OR MIT') { 'the nsis_tauri_utils row lacks its licence' }
+    $cli = Get-CachedTauriCliText
+    foreach ($url in [regex]::Matches(($nsis + $utils.Value), 'https://github\.com/tauri-apps/[^\s`,;)]+\.zip')) { if (-not $cli.Contains($url.Value)) { "the pinned CLI does not download $($url.Value)" } }
+    $nsisHash = [regex]::Match($nsis, 'SHA-1 `?([0-9A-Fa-f]{40})`? of the zip')
+    if ($nsisHash.Success -and -not $cli.ToUpperInvariant().Contains($nsisHash.Groups[1].Value.ToUpperInvariant())) { 'the NSIS zip hash in versions.md is not the pinned CLI''s' }
+    $utilsHash = [regex]::Match($utils.Value, 'SHA-256 `?([0-9A-Fa-f]{64})')
+    if ($utilsHash.Success -and -not $cli.ToUpperInvariant().Contains($utilsHash.Groups[1].Value.ToUpperInvariant())) { 'the nsis_tauri_utils hash in versions.md is not the pinned CLI''s' }
+}
+
+Test-Case 'T-L-19 (wiring pending)' 'the C6 addendum, no NSIS cache, no PR installer build; launcher-la2.ps1 refuses off CI (L13, LC2, LC3, LC4)' {
+    $p10 = Read-Text 'docs/specs/p1.0-bootstrap.md'
+    if ($p10 -notmatch '(?m)^- \*\*C6 \(launcher L13, LC3\):\*\*.*only when launcher files changed') { 'P1.0 lacks the C6 addendum for the conditional bundling step' }
+    $yml = Read-Text '.github/workflows/ci.yml'
+    if ($yml -match '(?i)\\tauri\\|NSIS-|LOCALAPPDATA') { 'the workflow caches the NSIS download (LC2 says no NSIS cache)' }
+    if ($yml -match 'build-installer\.ps1|launcher-la2\.ps1') {
+        if ($yml -notmatch "(?ms)if: github\.event_name == 'schedule'[^\r\n]*\r?\n[^\r\n]*run:[^\r\n]*launcher-la2\.ps1") { 'launcher-la2.ps1 runs outside a schedule-only step' }
+    }
+    else { Write-Host '     note: the daily LA2 step is not wired into the workflow yet (deferred to a follow-up PR)' }
+    $la2 = Read-Text 'scripts/tests/launcher-la2.ps1'
+    if ($la2 -notmatch '\$env:GITHUB_ACTIONS\s+-ne\s+''true''' -or $la2 -notmatch '\$env:RUNNER_ENVIRONMENT\s+-ne\s+''github-hosted''') { 'launcher-la2.ps1 lacks its GitHub-hosted runner guard' }
+    $top = @(($la2 -split "`r?`n") | Where-Object { $_ -match '^\S' -and $_ -notmatch '^(#|function |\}|\)|\[CmdletBinding\(\)\]|param\(|Set-StrictMode |\$ErrorActionPreference |\$OutputEncoding )' })
+    if ($top.Count -eq 0 -or $top[0] -ne 'Assert-GitHubHostedRunner') { "launcher-la2.ps1's first top-level statement is not its guard: $(if ($top.Count) { $top[0] })" }
 }
 
 Write-Host ''
