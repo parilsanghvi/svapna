@@ -1280,6 +1280,48 @@ Test-Case 'T-P2.1-078' 'the bash parser stays behind svapna-policy''s own tree (
     }
 }
 
+Test-Case 'T-P1.6-188' 'the dev script starts the workspace daemon itself, detached, before pnpm tauri dev, only when none serves (F2, A9, C29)' {
+    $dev = Read-Text 'scripts/dev-app.ps1'
+    $rebuild = Read-Text 'scripts/dev-rebuild-daemon.ps1'
+    foreach ($rule in @('$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root ''target'' }', '$daemon = [System.IO.Path]::GetFullPath((Join-Path $target ''debug\svapna-daemon.exe''))')) {
+        if (-not $dev.Contains($rule)) { "dev-app.ps1 does not build the daemon path as dev-rebuild-daemon.ps1 does: $rule" }
+        if (-not $rebuild.Contains($rule)) { "dev-rebuild-daemon.ps1 changed its daemon path rule: $rule" }
+    }
+    $starts = @([regex]::Matches($dev, '(?m)^.*Start-Process\b.*$') | ForEach-Object { $_.Value })
+    if ($starts.Count -ne 1) { "dev-app.ps1 has $($starts.Count) Start-Process lines, expected 1" }
+    foreach ($s in $starts) {
+        if ($s -notmatch '-FilePath\s+\$daemon\b') { "the daemon start is not of `$daemon: $s" }
+        foreach ($bad in @('-Wait', '-NoNewWindow', '-RedirectStandard', '-Environment', '-UseNewEnvironment', '-Credential')) {
+            if ($s -match [regex]::Escape($bad)) { "the daemon start uses ${bad}: $s" }
+        }
+        if ($s -notmatch '-WindowStyle\s+Hidden') { "the daemon start shows a window: $s" }
+    }
+    $iRebuild = $dev.IndexOf('dev-rebuild-daemon.ps1')
+    $iStart = $dev.IndexOf('Start-Process')
+    $iCheck = $dev.IndexOf('if (Test-DaemonServing')
+    $iTauri = $dev.IndexOf('& pnpm tauri dev')
+    if (-not ($iRebuild -ge 0 -and $iRebuild -lt $iCheck -and $iCheck -lt $iStart -and $iStart -lt $iTauri)) { "order is not rebuild, serving check, start, pnpm tauri dev ($iRebuild, $iCheck, $iStart, $iTauri)" }
+    if ($dev -match '\$env:SVAPNA_HOME\s*=' -or $dev -match 'Remove-Item\s+(-Path\s+)?env:') { 'dev-app.ps1 changes the environment the daemon inherits' }
+    if ($dev -notmatch '\$env:SVAPNA_HOME') { 'the serving check ignores SVAPNA_HOME' }
+}
+
+Test-Case 'T-P1.6-203' 'the e2e script writes only under the folders it creates; nothing names E:\svapna-test (F4, A20)' {
+    $e2e = Read-Text 'scripts/tests/p1.6-e2e.ps1'
+    if ($e2e -match '(?i)svapna-test') { 'p1.6-e2e.ps1 names svapna-test' }
+    $reads = @('C:\\Windows\\win.ini')
+    foreach ($m in [regex]::Matches($e2e, '(?i)(?<![A-Za-z])[A-Z]:\\[^''"\s)]*')) {
+        if ($reads -notcontains $m.Value) { "absolute path literal: $($m.Value)" }
+    }
+    if ($e2e -match '[''"]\\\\[A-Za-z]') { 'a UNC path literal' }
+    if ($e2e -notmatch '\$base\s*=\s*Join-Path\s+\$script:tempRoot\b') { 'the run base is not under the temp root' }
+    if ($e2e -notmatch '\$script:tempRoot\s*=\s*\[System\.IO\.Path\]::GetTempPath\(\)') { 'the temp root is not GetTempPath()' }
+    if ($e2e -notmatch 'F\s*=\s*Join-Path\s+\$base\b') { 'the chat folder is not under the run base' }
+    foreach ($line in ($e2e -split "`n")) {
+        if ($line -match 'WriteAllText\(|New-Item\b|Copy-Item\b|Set-Content\b|Add-Content\b|Out-File\b|Move-Item\b' -and $line -notmatch '\$run\.') { "writes outside the run: $($line.Trim())" }
+        if ($line -match 'Remove-Item\b' -and $line -notmatch '\$Run\.Base\b') { "removes something other than the run base: $($line.Trim())" }
+    }
+}
+
 Write-Host ''
 if ($script:failures.Count -gt 0) {
     Write-Host "static.ps1: $($script:failures.Count) failed, $($script:passed) passed:"

@@ -109,7 +109,7 @@ async fn t75_meta_at_most_once_a_second() {
     );
     clock.advance(Duration::from_millis(1100));
     g.add_permits(1);
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + STORE_WAIT;
     loop {
         let m = d.meta(&chat);
         if m["lastSeq"].as_u64().is_some_and(|s| s > start_seq) {

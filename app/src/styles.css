@@ -104,6 +104,27 @@ button:disabled {
   background: var(--border);
 }
 
+.chat-item {
+  display: flex;
+  align-items: flex-start;
+}
+
+.chat-item .chat-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.new-here {
+  border: none;
+  background: transparent;
+  padding: 2px 8px;
+  color: var(--muted);
+}
+
+.new-here:hover:enabled {
+  color: inherit;
+}
+
 .chat-folder {
   font-weight: 600;
 }

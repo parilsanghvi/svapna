@@ -21,6 +21,6 @@ pub use transport::{
     HttpRequest, HttpResponse, ReqwestTransport, ResponseBody, Transport, TransportError,
 };
 pub use types::{
-    AuthCause, CallRequest, Event, Message, ModelCapabilities, Part, ProviderError, RetryReason,
-    Role, TooLargeLimit, ToolDeclaration, ToolOutcome, Usage,
+    AttemptErrorKind, AttemptFailure, AuthCause, CallRequest, Event, Message, ModelCapabilities,
+    Part, ProviderError, RetryReason, Role, TooLargeLimit, ToolDeclaration, ToolOutcome, Usage,
 };

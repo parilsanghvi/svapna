@@ -36,7 +36,7 @@ async fn hold(d: &D, c: &mut Client, f: &F0) -> (String, Arc<tokio::sync::Semaph
     d.tt.push(say("held").with_step(1, Step::Gate(Arc::clone(&g))));
     let r = d.send(c, &chat, "hold").await;
     assert!(r.get("result").is_some(), "{r}");
-    wait_record(d, &chat, "messageStarted", Duration::from_secs(60)).await;
+    wait_record(d, &chat, "messageStarted", STORE_WAIT).await;
     (chat, g)
 }
 
@@ -81,7 +81,7 @@ async fn t54_running_tasks() {
 }
 
 async fn settle_claim(d: &D, n: u32) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + STORE_WAIT;
     while d.daemon.running_tasks() != n {
         assert!(
             Instant::now() < deadline,
@@ -331,7 +331,7 @@ async fn t77_quit_mid_answer() {
         }
         let _ = d.send(&mut a, &x, "text").await;
         let _ = d.send(&mut a, &y, "search").await;
-        wait_record(&d, &x, "textDelta", Duration::from_secs(60)).await;
+        wait_record(&d, &x, "textDelta", STORE_WAIT).await;
         hg.wait_hit().await;
         let release = hg.clone();
         tokio::spawn(async move {
