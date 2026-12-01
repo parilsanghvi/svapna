@@ -32,7 +32,7 @@ async fn setup(label: &str) -> (F0, D, Client, String) {
 async fn t18_t30_t33_unknown_tool() {
     let (_f, d, mut c, chat) = setup("t18").await;
     let names = [
-        "finish_task",
+        "finish_Task",
         "Read_File",
         "readFile",
         "read_file ",

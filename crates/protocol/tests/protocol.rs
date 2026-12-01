@@ -299,8 +299,8 @@ fn t76_golden_fixtures() {
 /// T-P1.5-62: `daemon.stopAllTasks` is gone and the protocol version went from 1 to 2 (P1.5 T4, A6).
 #[test]
 fn t_p15_62_protocol_version_and_methods() {
-    // P1.6 I9 raised it to 3, P2.2 PR1 to 4, P2.4 PR1 to 5.
-    assert_eq!(PROTOCOL_VERSION, 5);
+    // P1.6 I9 raised it to 3, P2.2 PR1 to 4, P2.4 PR1 to 5, P2.5 PR1 to 6.
+    assert_eq!(PROTOCOL_VERSION, 6);
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("fixtures");

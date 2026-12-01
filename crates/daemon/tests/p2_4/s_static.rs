@@ -56,10 +56,14 @@ fn t93_system_prompt() {
     );
 }
 
-/// T-P2.4-94 [S]: protocol 5 and every new wire name in the generated TypeScript (PR1).
+/// T-P2.4-94 [S]: protocol 5 (6 since P2.5) and every new wire name in the generated TypeScript (PR1).
 #[test]
 fn t94_protocol_additions() {
-    assert_eq!(svapna_protocol::PROTOCOL_VERSION, 5);
+    assert_eq!(
+        svapna_protocol::PROTOCOL_VERSION,
+        6,
+        "P2.4 raised it to 5, P2.5 to 6"
+    );
     let generated = repo().join("app").join("src").join("generated");
     for file in [
         "ChatMode",

@@ -64,6 +64,7 @@ async fn t113_t121_create_and_list() {
             "folder",
             "lastSeq",
             "mode",
+            "openTask",
             "pendingAsk",
             "projectId",
             "state",
@@ -72,6 +73,7 @@ async fn t113_t121_create_and_list() {
     );
     assert_eq!(chats[0]["mode"], "ask", "P2.4 M1");
     assert_eq!(chats[0]["pendingAsk"], false, "P2.4 A2");
+    assert_eq!(chats[0]["openTask"], false, "P2.5 PR1: no message yet");
     assert_eq!(chats[0]["lastSeq"], 0);
     assert_eq!(chats[0]["folder"], f.repo.display().to_string());
     assert!(

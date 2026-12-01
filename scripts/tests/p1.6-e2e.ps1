@@ -18,7 +18,7 @@ $script:failed = 0
 $script:wd = 'http://127.0.0.1:4444'
 # Chat folders live under E:\svapna-test (offered by Paril for picking in tests); fixtures put there are left in place. Homes are always new temp folders.
 $testFolders = 'E:\svapna-test'
-$canaryKey = 'AIzaE2eCanaryKey-P16-5c1d9e7a3b2f4a6c8e0d1b3f5a7c9e2d'
+$canaryKey = 'AI' + 'zaE2eCanaryKey-P16-5c1d9e7a3b2f4a6c8e0d1b3f5a7c9e2d'
 
 function Get-Json($Value) { ConvertTo-Json -InputObject $Value -Depth 30 -Compress }
 

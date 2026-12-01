@@ -367,7 +367,7 @@ async fn t73_partial_text() {
     );
 }
 
-/// T-P1.4-74: after a continued task ends `waiting`, the next send opens a new task.
+/// T-P1.4-74: after a continued task ends `waiting`, the next send continues it too (P2.5 O1; before P2.5 it opened a new task).
 #[tokio::test]
 async fn t74_new_task_after_waiting() {
     let f = F0::new("t74");
@@ -378,12 +378,12 @@ async fn t74_new_task_after_waiting() {
     let ev = stop_then_continue(&d, &mut c, &chat, "quotaExhausted", Some(Q), "quota").await;
     d.tt.push(say("fresh"));
     let r = d.send(&mut c, &chat, "new").await;
-    assert_ne!(r["result"]["taskId"], ev[1].1["taskId"]);
+    assert_eq!(r["result"]["taskId"], ev[1].1["taskId"]);
     let _ = d.collect(&mut c, &chat).await;
     let tasks = d.tasks(&chat);
     assert_eq!(tasks.len(), 3);
     assert_eq!(tasks[2]["taskId"], r["result"]["taskId"]);
-    assert!(tasks[2].get("type").is_none(), "{}", tasks[2]);
+    assert_eq!(tasks[2]["type"], "continued", "{}", tasks[2]);
 }
 
 /// T-P1.4-75 (V30): Gemini's message holding the key is redacted in the copy.

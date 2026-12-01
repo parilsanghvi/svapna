@@ -463,7 +463,7 @@ async fn t12_retrying() {
     d.check_all(&chat, &ev);
 }
 
-/// T-P1.4-13: every non-error finish ends `waiting` with its raw name.
+/// T-P1.4-13: every non-error finish ends `waiting` with its raw name; since P2.5 O1 the next send continues that task.
 #[tokio::test]
 async fn t13_finishes() {
     let f = F0::new("t13");
@@ -495,10 +495,16 @@ async fn t13_finishes() {
     tasks.dedup();
     assert_eq!(
         tasks.len(),
-        reasons.len(),
-        "each send after waiting opens a new task (T1)"
+        1,
+        "each send after waiting continues the open task (P2.5 O1)"
     );
-    assert_eq!(d.tasks(&chat).len(), reasons.len());
+    let records = d.tasks(&chat);
+    assert_eq!(records.len(), reasons.len());
+    assert!(records[0].get("type").is_none(), "{}", records[0]);
+    for r in &records[1..] {
+        assert_eq!(r["type"], "continued", "{r}");
+        assert_eq!(r["taskId"], tasks[0]);
+    }
 }
 
 /// T-P1.4-14: a tool call with a non-STOP finish still runs.
