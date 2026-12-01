@@ -564,10 +564,11 @@ impl Loop {
                 "svapna couldn't record that git init was starting, so it didn't run; this chat can only read for now".to_owned(),
             ));
         }
-        let init = self
-            .services
-            .init_git
-            .init_git(self.rec.chat_id.clone(), folder);
+        let init = self.services.init_git.init_git(
+            self.rec.chat_id.clone(),
+            folder,
+            self.rec.task_id.clone(),
+        );
         tokio::select! {
             biased;
             () = self.cancel.cancelled() => Ok(Init::Stopped),

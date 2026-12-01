@@ -3,4 +3,4 @@
 /**
  * A task's state (T2).
  */
-export type TaskRunState = "running" | "waiting" | "stopped";
+export type TaskRunState = "running" | "waiting" | "stopped" | "finished" | "discarded";

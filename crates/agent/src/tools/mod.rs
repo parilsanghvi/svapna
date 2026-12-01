@@ -3,6 +3,7 @@
 mod decode;
 pub mod edit;
 pub mod files;
+pub mod finish_task;
 mod lines;
 pub mod list;
 pub mod paths;
@@ -35,6 +36,8 @@ pub const EDIT_FILE: &str = "edit_file";
 pub const WRITE_FILE: &str = "write_file";
 /// `run_shell`'s name (P2.4 T4).
 pub const RUN_SHELL: &str = "run_shell";
+/// `finish_task`'s name (P2.5 F1).
+pub const FINISH_TASK: &str = "finish_task";
 
 /// Called at least once per file entry and per chunk read (64 KB at most) (P1.5 S2).
 pub type Stop<'a> = &'a (dyn Fn() -> bool + Sync);
@@ -165,6 +168,7 @@ static SPECS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
         spec::<edit::EditFileArgs>(EDIT_FILE),
         spec::<write::WriteFileArgs>(WRITE_FILE),
         spec::<run_shell::RunShellArgs>(RUN_SHELL),
+        spec::<finish_task::FinishTaskArgs>(FINISH_TASK),
     ]
     .into_iter()
     .flatten()
@@ -209,7 +213,7 @@ pub fn schema(name: &str) -> Option<&'static Value> {
 pub fn validate(name: &str, args: &Map<String, Value>) -> Result<(), String> {
     let Some(spec) = SPECS.iter().find(|s| s.name == name) else {
         return Err(format!(
-            "unknown tool \"{}\": the tools are {READ_FILE}, {LIST}, {SEARCH}, {EDIT_FILE}, {WRITE_FILE} and {RUN_SHELL}",
+            "unknown tool \"{}\": the tools are {READ_FILE}, {LIST}, {SEARCH}, {EDIT_FILE}, {WRITE_FILE}, {RUN_SHELL} and {FINISH_TASK}",
             text::one_line(name, 80)
         ));
     };

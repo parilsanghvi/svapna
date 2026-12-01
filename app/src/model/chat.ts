@@ -221,6 +221,8 @@ export function applyEvent(
     case "permissionRuleUndone":
     case "initGitOffered":
     case "modeChanged":
+    case "taskFinished":
+    case "taskDiscarded":
       return v;
   }
 }

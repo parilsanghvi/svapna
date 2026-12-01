@@ -24,7 +24,7 @@ use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::sync::watch;
 
-use crate::chats::{self, ChatError, ChatHub};
+use crate::chats::{self, ChatError, ChatHub, TaskAction};
 use crate::outbox::Outbox;
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 
@@ -415,6 +415,23 @@ impl Connection {
                     self.reply_chat(id, method::RULES_ACKNOWLEDGE, outcome)
                         .await;
                 }
+                method::TASK_MARK_DONE => {
+                    let outcome =
+                        chats::task_action(&self.shared, params.as_ref(), TaskAction::MarkDone)
+                            .await;
+                    self.reply_chat(id, method::TASK_MARK_DONE, outcome).await;
+                }
+                method::TASK_CLOSE => {
+                    let outcome =
+                        chats::task_action(&self.shared, params.as_ref(), TaskAction::Close).await;
+                    self.reply_chat(id, method::TASK_CLOSE, outcome).await;
+                }
+                method::TASK_DISCARD => {
+                    let outcome =
+                        chats::task_action(&self.shared, params.as_ref(), TaskAction::Discard)
+                            .await;
+                    self.reply_chat(id, method::TASK_DISCARD, outcome).await;
+                }
                 _ => {
                     self.reply_error(Some(id), Some(&method), ErrorCode::MethodNotFound)
                         .await;
@@ -518,6 +535,7 @@ impl Connection {
                     reason: InvalidParamsReason::ProjectAskPending,
                     ask_id: Some(ask.ask_id),
                     last_seq: None,
+                    message: None,
                 };
                 let data = serde_json::to_value(data).unwrap_or(Value::Null);
                 self.reply(
@@ -599,6 +617,22 @@ impl Connection {
                     reason: InvalidParamsReason::SeqAhead,
                     ask_id: None,
                     last_seq: Some(last),
+                    message: None,
+                })
+                .unwrap_or(Value::Null);
+                self.reply(
+                    Some(id),
+                    m,
+                    Err(ErrorObject::with_data(ErrorCode::InvalidParams, data)),
+                )
+                .await;
+            }
+            Err(ChatError::Failed(reason, message)) => {
+                let data = serde_json::to_value(InvalidParamsData {
+                    reason,
+                    ask_id: None,
+                    last_seq: None,
+                    message: Some(message),
                 })
                 .unwrap_or(Value::Null);
                 self.reply(
@@ -838,6 +872,7 @@ impl Connection {
             reason,
             ask_id: None,
             last_seq: None,
+            message: None,
         })
         .unwrap_or(Value::Null);
         self.reply(

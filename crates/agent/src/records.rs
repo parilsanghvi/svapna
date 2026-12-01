@@ -20,6 +20,7 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
         "toolCall" => &[PROVIDER_FIELD],
         "toolResult" => &[MODEL_COPY_FIELD],
         "userMessage" => &[AUTHOR_FIELD, svapna_store::QUEUE_ID_FIELD],
+        "taskFinished" | "taskDiscarded" => &[crate::task::MIRROR_FIELD],
         _ => &[],
     }
 }

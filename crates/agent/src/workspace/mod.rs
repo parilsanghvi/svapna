@@ -60,25 +60,7 @@ impl WorkspaceEnv {
     }
 }
 
-/// A flag on a commit or discard result, recorded and never fixed silently (K6, D2, Y3, Y4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum TaskFlag {
-    /// The clone's HEAD at close was not the task start commit.
-    AgentCommitsFolded,
-    /// HEAD was not `svapna/<short>`.
-    BranchSwitched,
-    /// The task start commit was not an ancestor of HEAD.
-    HistoryRewritten,
-    /// svapna's config, excludes or attributes file had to be put back (G5, Y15).
-    ConfigRestored,
-    /// The `.git` checks failed (G4).
-    GitDirCheckFailed,
-    /// A nested repository was left out (G6, Y4).
-    NestedRepoSkipped,
-    /// A link or hard-linked file was left out (G7, Y3, Y4).
-    LinkSkipped,
-}
+pub use svapna_protocol::TaskFlag;
 
 /// A path's change against the task start commit (K4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

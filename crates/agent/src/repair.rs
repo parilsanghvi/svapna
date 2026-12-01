@@ -8,7 +8,7 @@ use svapna_store::{ChatId, ChatState, ModelCall, Store, StoreError, rfc3339_utc}
 use crate::copy;
 use crate::history::ChatHistory;
 use crate::records::{MODEL_COPY_FIELD, TEXT_FIELD, record_body};
-use crate::tail::{INTERRUPTED_BY_USER, RunStart, Tail};
+use crate::tail::{INTERRUPTED_BY_USER, PendingClose, RunStart, Tail};
 
 /// The `finishReason` of a message cut off by a restart (R2).
 pub const INTERRUPTED_BY_RESTART: &str = "interruptedByRestart";
@@ -247,6 +247,66 @@ fn ends_waiting(reason: &str) -> bool {
     )
 }
 
+/// P2.5 C7: a stored `taskFinished` or `taskDiscarded` wins over every R2 row and over `cancelRequested`: its mirror, `finish_task`'s result and the `notRun` results after it, then its terminal `taskState`.
+fn repair_close(
+    store: &Store,
+    chat: &ChatId,
+    target: Target<'_>,
+    pending: &PendingClose,
+) -> Result<Vec<(u64, ChatEvent)>, StoreError> {
+    let tasks = store.read_tasks(chat)?;
+    if !crate::task::has_mirror(&tasks, &pending.task_id, pending.seq)
+        && let Some(mirror) = pending.mirror.clone()
+    {
+        store.append_task(chat, &crate::task::mirror_with_seq(mirror, pending.seq))?;
+    }
+    let mut r = Repairer {
+        store,
+        chat,
+        target,
+        stored: Vec::new(),
+    };
+    if pending.by_agent {
+        let unanswered = r.target.tail().unanswered.clone();
+        let mut answered = false;
+        for (call_id, name) in unanswered {
+            if !answered && name == crate::tools::FINISH_TASK {
+                answered = true;
+                let mut stored = Map::new();
+                stored.insert(
+                    MODEL_COPY_FIELD.to_owned(),
+                    serde_json::to_value(ToolOutcome::Ok {
+                        output: Value::String(crate::tools::finish_task::result_text(
+                            pending.commit.as_deref(),
+                        )),
+                    })
+                    .unwrap_or(Value::Null),
+                );
+                let files = usize::try_from(pending.files).unwrap_or(usize::MAX);
+                r.put(
+                    ChatEvent::ToolResult {
+                        call_id,
+                        name,
+                        outcome: ToolResultOutcome::Ok,
+                        display: crate::tools::finish_task::display(files),
+                    },
+                    stored,
+                )?;
+            } else {
+                r.not_run(call_id, name, crate::tools::finish_task::NOT_RUN_FINISHING)?;
+            }
+        }
+    }
+    r.task_state(&pending.task_id, pending.state, None)?;
+    if !pending.by_agent && !pending.note_stored {
+        r.put(
+            crate::task::user_action_note(&pending.task_id, pending.state),
+            Map::new(),
+        )?;
+    }
+    Ok(r.stored)
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "R2's repair table reads best as one sequence"
@@ -257,6 +317,20 @@ fn repair(
     target: Target<'_>,
     settings: &RepairSettings,
 ) -> Result<Vec<(u64, ChatEvent)>, StoreError> {
+    if let Some(pending) = target.tail().pending_close.clone() {
+        return repair_close(store, chat, target, &pending);
+    }
+    // Q7: a crash between a user's close and its note; the note is added once.
+    if let Some((task_id, state)) = target.tail().note_due.clone() {
+        let mut r = Repairer {
+            store,
+            chat,
+            target,
+            stored: Vec::new(),
+        };
+        r.put(crate::task::user_action_note(&task_id, state), Map::new())?;
+        return Ok(r.stored);
+    }
     if !target.tail().is_cut_off() {
         return Ok(Vec::new());
     }

@@ -69,6 +69,7 @@ pub fn stop_phrase(reason: StopReason) -> &'static str {
         StopReason::RepeatedToolFailure => "the same tool call failed three times in a row",
         StopReason::UserStopped => "the user stopped it",
         StopReason::InterruptedByRestart => "svapna was restarted",
+        StopReason::CommitFailed => "the task's commit failed",
     }
 }
 
@@ -98,6 +99,14 @@ pub const NOT_RUN_USER_STOPPED: &str = "not run: interrupted by the user";
 
 /// The `notRun` text for a call a restart left unanswered (P1.5 R2).
 pub const NOT_RUN_RESTART: &str = "not run: interrupted by a restart";
+
+/// The copy of a `finish_task` whose commit failed (P2.5 C5); the task stays open.
+#[must_use]
+pub fn commit_failed(reason: &str) -> String {
+    format!(
+        "svapna couldn't commit this task's changes ({reason}). The task is still open: use Mark done or Close task to try again."
+    )
+}
 
 /// The copy for the context limit (C5, H10).
 pub const CONTEXT_LIMIT: &str = "This chat is too long to continue. Start a new chat.";
