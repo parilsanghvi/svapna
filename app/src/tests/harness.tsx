@@ -96,6 +96,8 @@ export function chatInfo(
     state,
     createdAt,
     lastSeq,
+    mode: "ask",
+    pendingAsk: false,
   };
 }
 

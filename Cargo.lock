@@ -3879,18 +3879,21 @@ name = "svapna-agent"
 version = "0.0.0"
 dependencies = [
  "aho-corasick",
+ "getrandom 0.4.3",
  "ignore",
  "jsonschema",
  "regex",
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "sha2",
  "svapna-policy",
  "svapna-protocol",
  "svapna-provider",
  "svapna-store",
  "svapna-winsys",
  "tokio",
+ "toml_edit",
  "tracing",
  "uuid",
 ]
@@ -3919,11 +3922,13 @@ name = "svapna-daemon"
 version = "0.0.0"
 dependencies = [
  "getrandom 0.4.3",
+ "serde",
  "serde_json",
  "subtle",
  "svapna-agent",
  "svapna-daemon",
  "svapna-ipc",
+ "svapna-policy",
  "svapna-protocol",
  "svapna-provider",
  "svapna-store",

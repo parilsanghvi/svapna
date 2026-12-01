@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 
 use crate::UserMessageSpan;
+use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::workspace::WorkspaceState;
 
 /// Params of `chat.create` (M1): the folder the chat works in.
@@ -91,6 +92,12 @@ pub struct ChatInfo {
     /// Its workspace state (P2.2 PR1); absent for a chat that has none yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_state: Option<WorkspaceState>,
+    /// Its permission mode, from its records (P2.4 M2).
+    #[serde(default)]
+    pub mode: ChatMode,
+    /// Whether a permission prompt or init offer waits for an answer (P2.4 A2).
+    #[serde(default)]
+    pub pending_ask: bool,
 }
 
 /// Result of `chat.list` (M3).
@@ -396,6 +403,9 @@ pub struct ChatStateChangedParams {
     /// The chat's highest stored seq when the change was stored.
     #[ts(type = "number")]
     pub last_seq: u64,
+    /// Whether a permission prompt or init offer waits for an answer (P2.4 A2).
+    #[serde(default)]
+    pub pending_ask: bool,
 }
 
 /// Params of `chat.toolResult` (P1.6 I5).
@@ -552,5 +562,59 @@ pub enum ChatEvent {
         task_id: String,
         /// The note as the model gets it.
         text: String,
+    },
+    /// A tool call waits for the user's permission (P2.4 A1).
+    PermissionAsked {
+        /// The prompt, answered with `permission.answer`.
+        ask_id: String,
+        /// The call it holds.
+        call_id: String,
+        /// The tool's name.
+        tool: String,
+        /// The whole command, or for file tools the final normalised path judged.
+        summary: String,
+        /// Why it asks (P2.1 V1).
+        reasons: Vec<PermissionReason>,
+        /// For `run_shell`: the agent's own note of what the command does, carried verbatim.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        /// The rule Always allow would write, in P2.1 R6's display form; `null` when not offered.
+        always_allow: Option<String>,
+    },
+    /// A prompt or init offer was answered (P2.4 A3, N2).
+    PermissionAnswered {
+        /// The prompt.
+        ask_id: String,
+        /// The answer.
+        answer: PermissionAnswer,
+        /// The rule Always allow wrote, when it was written.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rule_id: Option<String>,
+    },
+    /// A prompt or init offer ended unanswered: a Stop, Quit or restart (P2.4 A4, A5).
+    PermissionCancelled {
+        /// The prompt.
+        ask_id: String,
+    },
+    /// The rule a prompt's Always allow wrote was removed by its Undo (P2.4 AU3).
+    PermissionRuleUndone {
+        /// The prompt.
+        ask_id: String,
+        /// The removed rule.
+        rule_id: String,
+    },
+    /// A write call in a chat on a folder that is not a git repo offers to initialise git (P2.4 N2).
+    InitGitOffered {
+        /// The offer, answered with `permission.answer`.
+        ask_id: String,
+        /// The call it holds.
+        call_id: String,
+        /// The folder git would be initialised in.
+        folder: String,
+    },
+    /// The chat's permission mode changed (P2.4 M2).
+    ModeChanged {
+        /// The new mode.
+        mode: ChatMode,
     },
 }

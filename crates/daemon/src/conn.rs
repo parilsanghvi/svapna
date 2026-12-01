@@ -65,6 +65,35 @@ pub struct Shared {
     pub outboxes: std::sync::Mutex<std::collections::HashMap<u64, std::sync::Weak<Outbox>>>,
     /// Bumped by the test-only `TestDaemon::drop_all_connections` (P1.6 C26); every open connection closes.
     pub drop_all: watch::Sender<u64>,
+    /// The daemon's agent job (P2.3 J2), the caller check's test (P2.4 C1).
+    pub agent_job: Arc<svapna_agent::shell::AgentJob>,
+    /// Every project's rules (P2.4 R).
+    pub rules: Arc<svapna_agent::RulesBook>,
+    /// The shell commands run in, found once at start and again when a workspace becomes ready (P2.3 B3).
+    pub shell: std::sync::Mutex<Option<Arc<svapna_agent::shell::Shell>>>,
+}
+
+/// The shell commands run in, found now if it was not yet (P2.3 B3). Blocking.
+pub fn shell_of(shared: &Shared) -> Arc<svapna_agent::shell::Shell> {
+    let mut shell = shared
+        .shell
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    Arc::clone(shell.get_or_insert_with(|| Arc::new(svapna_agent::shell::Shell::detect())))
+}
+
+/// Whether a connection's client may talk to the daemon: a live process outside the agent job (P2.4 C1); anything unknown refuses.
+fn caller_allowed(shared: &Shared, pid: Option<u32>) -> bool {
+    let Some(pid) = pid else {
+        return false;
+    };
+    match shared.agent_job.contains_live(pid) {
+        Ok(inside) => !inside,
+        Err(e) => {
+            tracing::info!(pid, error = %e, "the caller could not be checked; it is refused");
+            false
+        }
+    }
 }
 
 impl Shared {
@@ -82,7 +111,16 @@ impl Shared {
 pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: Option<u32>) {
     let mut shutdown = shared.shutdown.subscribe();
     let mut drop_all = shared.drop_all.subscribe();
-    let (read, write) = tokio::io::split(pipe);
+    let (read, mut write) = tokio::io::split(pipe);
+    // P2.4 C1: before anything is read, a caller inside the agent job gets -32004 and the pipe closes.
+    if !caller_allowed(&shared, pid) {
+        let response = Response::error(None, ErrorObject::new(ErrorCode::CallerRefused));
+        let _ = write_message(&mut write, &response).await;
+        let _ = write.flush().await;
+        tracing::info!(conn, pid, "caller refused");
+        drop(read);
+        return;
+    }
     let outbox = Arc::new(Outbox::new());
     shared
         .outboxes
@@ -359,6 +397,24 @@ impl Connection {
                     let outcome = chats::delete(&self.shared, params.as_ref()).await;
                     self.reply_chat(id, method::CHAT_DELETE, outcome).await;
                 }
+                method::PERMISSION_ANSWER => {
+                    let outcome = chats::permission_answer(&self.shared, params.as_ref()).await;
+                    self.reply_chat(id, method::PERMISSION_ANSWER, outcome)
+                        .await;
+                }
+                method::CHAT_SET_MODE => {
+                    let outcome = chats::set_mode(&self.shared, params.as_ref()).await;
+                    self.reply_chat(id, method::CHAT_SET_MODE, outcome).await;
+                }
+                method::RULES_REMOVE => {
+                    let outcome = chats::rules_remove(&self.shared, params.as_ref()).await;
+                    self.reply_chat(id, method::RULES_REMOVE, outcome).await;
+                }
+                method::RULES_ACKNOWLEDGE => {
+                    let outcome = chats::rules_acknowledge(&self.shared, params.as_ref()).await;
+                    self.reply_chat(id, method::RULES_ACKNOWLEDGE, outcome)
+                        .await;
+                }
                 _ => {
                     self.reply_error(Some(id), Some(&method), ErrorCode::MethodNotFound)
                         .await;
@@ -617,6 +673,14 @@ impl Connection {
             self.notify(
                 method::USAGE_TOTALS,
                 serde_json::to_value(usage).unwrap_or(Value::Null),
+            )
+            .await;
+        }
+        // P2.4 R7: every project whose known rules state isn't `ok`.
+        for status in self.shared.rules.known_not_ok() {
+            self.notify(
+                method::RULES_STATUS,
+                serde_json::to_value(status).unwrap_or(Value::Null),
             )
             .await;
         }

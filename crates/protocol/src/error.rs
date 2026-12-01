@@ -19,7 +19,7 @@ pub enum ErrorCode {
     HandshakeRejected,
     /// -32003: the protocol versions differ.
     ProtocolMismatch,
-    /// -32004: the caller was refused (reserved for P2.4).
+    /// -32004: the caller is a process svapna started (P2.4 C1).
     CallerRefused,
     /// -32005: `daemon.shutdown` with `replace` was refused.
     ReplaceRefused,

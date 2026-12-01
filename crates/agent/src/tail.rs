@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
-use svapna_protocol::{ResumeCause, StopReason, TaskRunState};
+use svapna_protocol::{ChatMode, ResumeCause, StopReason, TaskRunState};
 
 use crate::records::MODEL_COPY_FIELD;
 
@@ -86,6 +86,14 @@ pub struct Tail {
     pub user_stopped: bool,
     /// The highest seq seen.
     pub last_seq: u64,
+    /// A prompt or init offer of the run with no answer and no cancel (P2.4 A5).
+    pub pending_ask: Option<String>,
+    /// The chat's mode from its last `modeChanged` record (P2.4 M2).
+    pub mode: ChatMode,
+    /// Init offers made in this chat, whether one was declined, and the ones answered yes (P2.4 N2, Q33).
+    init_asks: Vec<String>,
+    init_declined: bool,
+    init_yes: Vec<String>,
     tool_calls_in_open: bool,
     user_since_terminal: bool,
     last_terminal: Option<(TaskRunState, Option<String>)>,
@@ -121,6 +129,18 @@ impl Tail {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether the user declined an init offer in this chat (P2.4 N2).
+    #[must_use]
+    pub fn init_declined(&self) -> bool {
+        self.init_declined
+    }
+
+    /// The init offers answered yes; each counts as made only once its `initStarted` record shows P2.2 N3 started (Q33).
+    #[must_use]
+    pub fn init_yes(&self) -> &[String] {
+        &self.init_yes
     }
 
     /// Whether the last run was cut off (R1).
@@ -163,6 +183,10 @@ impl Tail {
     }
 
     /// Applies one stored record.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one match over the record kinds reads best in one place"
+    )]
     pub fn apply(&mut self, record: &Map<String, Value>) {
         if let Some(seq) = record.get("seq").and_then(Value::as_u64) {
             self.last_seq = self.last_seq.max(seq);
@@ -255,6 +279,39 @@ impl Tail {
                 }
             }
             "error" => self.pending_error = reason_of(record, "kind"),
+            "permissionAsked" => self.pending_ask = text("askId"),
+            "initGitOffered" => {
+                self.pending_ask = text("askId");
+                if let Some(id) = text("askId") {
+                    self.init_asks.push(id);
+                }
+            }
+            "permissionAnswered" | "permissionCancelled" => {
+                let id = text("askId");
+                if kind == "permissionAnswered"
+                    && let Some(i) = id.as_ref().filter(|i| self.init_asks.contains(i))
+                {
+                    if record.get("answer").and_then(Value::as_str) == Some("deny") {
+                        self.init_declined = true;
+                    } else {
+                        self.init_yes.push(i.clone());
+                    }
+                }
+                if id.is_some() && self.pending_ask == id {
+                    self.pending_ask = None;
+                }
+            }
+            "modeChanged" => {
+                if let Some(mode) = record
+                    .get("mode")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok())
+                {
+                    self.mode = mode;
+                }
+                return;
+            }
+            "permissionRuleUndone" => return,
             _ => {}
         }
         self.last_type = Some(kind);
@@ -287,5 +344,6 @@ impl Tail {
         self.last_ended = None;
         self.tool_calls_in_open = false;
         self.user_stopped = false;
+        self.pending_ask = None;
     }
 }

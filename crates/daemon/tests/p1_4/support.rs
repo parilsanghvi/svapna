@@ -606,6 +606,47 @@ impl D {
         }
     }
 
+    /// As [`D::collect`], answering each prompt or init offer (P2.4 A1, N2) with what `answer` returns for its event; `None` leaves it waiting.
+    pub async fn collect_answering(
+        &self,
+        c: &mut Client,
+        chat: &str,
+        mut answer: impl FnMut(&Value) -> Option<&'static str>,
+    ) -> Vec<(u64, Value)> {
+        let mut out = Vec::new();
+        let mut stored = StoredSeqs::new(self.chat_dir(chat).join("messages.jsonl"));
+        loop {
+            let n = c
+                .chat_event(chat, Duration::from_secs(30))
+                .await
+                .unwrap_or_else(|| panic!("the run did not end; events so far: {out:#?}"));
+            let seq = n["seq"].as_u64().expect("seq");
+            let event = n["event"].clone();
+            assert!(
+                stored.has(seq),
+                "N3: event {seq} {event} was sent before it was stored"
+            );
+            let end = event["type"] == "taskState" && event["state"] != "running";
+            let asked = matches!(
+                event["type"].as_str(),
+                Some("permissionAsked" | "initGitOffered")
+            );
+            out.push((seq, event.clone()));
+            if end {
+                return out;
+            }
+            if asked && let Some(a) = answer(&event) {
+                let r = c
+                    .call(
+                        "permission.answer",
+                        json!({ "chatId": chat, "askId": event["askId"], "answer": a }),
+                    )
+                    .await;
+                assert!(r.get("result").is_some(), "permission.answer: {r}");
+            }
+        }
+    }
+
     /// The shared end-of-case checks: store parity (SP), pairing validator (PV) and key sweep (CS).
     pub fn check_all(&self, chat: &str, events: &[(u64, Value)]) {
         store_parity(&self.messages(chat), events);

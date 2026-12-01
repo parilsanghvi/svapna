@@ -63,11 +63,15 @@ async fn t113_t121_create_and_list() {
             "createdAt",
             "folder",
             "lastSeq",
+            "mode",
+            "pendingAsk",
             "projectId",
             "state",
             "workspaceState"
         ]
     );
+    assert_eq!(chats[0]["mode"], "ask", "P2.4 M1");
+    assert_eq!(chats[0]["pendingAsk"], false, "P2.4 A2");
     assert_eq!(chats[0]["lastSeq"], 0);
     assert_eq!(chats[0]["folder"], f.repo.display().to_string());
     assert!(

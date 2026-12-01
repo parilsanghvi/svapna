@@ -5,12 +5,22 @@ use svapna_agent::tools::{declarations, schema, validate};
 
 use crate::support::obj;
 
-/// T-P1.4-31: three strict object schemas with R1's bounds, the same ones layer 1 checks.
+/// T-P1.4-31: strict object schemas with R1's bounds, the same ones layer 1 checks; P2.4 T1 adds the three coding tools.
 #[test]
 fn t31_declarations() {
     let decls = declarations();
     let names: Vec<&str> = decls.iter().map(|d| d.name.as_str()).collect();
-    assert_eq!(names, ["read_file", "list", "search"]);
+    assert_eq!(
+        names,
+        [
+            "read_file",
+            "list",
+            "search",
+            "edit_file",
+            "write_file",
+            "run_shell"
+        ]
+    );
     for d in &decls {
         let p = &d.parameters;
         assert!(!d.description.is_empty(), "{}", d.name);
@@ -53,7 +63,7 @@ fn t31_declarations() {
 #[test]
 fn t18_unknown_tools() {
     for name in [
-        "write_file",
+        "finish_task",
         "Read_File",
         "readFile",
         "read_file ",

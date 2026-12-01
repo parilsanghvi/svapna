@@ -582,7 +582,8 @@ fn split_lines(text: &str) -> Vec<(&str, &str)> {
 }
 
 /// The TOML editor writes `\n` everywhere, so untouched lines get their own endings back and changed lines the file's usual one.
-fn restore_line_endings(original: &str, edited: &str) -> String {
+#[must_use]
+pub fn restore_line_endings(original: &str, edited: &str) -> String {
     if !original.contains('\r') {
         return edited.to_owned();
     }

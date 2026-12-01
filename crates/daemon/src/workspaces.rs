@@ -1,13 +1,15 @@
 //! Chat workspaces in the daemon: clones made in the background, the state each run start waits for, and `chat.workspace` to every connection (P2.2 W1, W7, N2, S1, S2, Y9).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use svapna_agent::CancelToken;
 use svapna_agent::workspace::{self, MAX_ATTEMPTS, Prepared, WorkspaceEnv};
+use svapna_agent::{
+    CancelToken, HeldKeysSource, InitFuture, InitGit, RunServices, RunWorkspace, Writable,
+};
 use svapna_protocol::{ChatWorkspaceParams, WorkspaceKind, WorkspaceState, method};
-use svapna_store::{ChatId, Store, WorkspaceRecord};
+use svapna_store::{ChatId, ProjectId, Store, WorkspaceRecord};
 use tokio::sync::watch;
 
 use crate::chats::notification_line;
@@ -179,6 +181,15 @@ pub fn start(shared: &Arc<Shared>, chat: &ChatId, folder: &str, attempts: u32) {
             Ok(Prepared::Done(record)) => {
                 tracing::info!(chat = %chat, state = ?record.state, "the chat's workspace is prepared");
                 broadcast(&shared, &params_of(&chat, &record));
+                // P2.3 B3: the shell is found again when a workspace becomes ready.
+                if record.state == WorkspaceState::Ready
+                    && shared.services.shell.is_none()
+                    && let Ok(shell) =
+                        tokio::task::spawn_blocking(svapna_agent::shell::Shell::detect).await
+                {
+                    *shared.shell.lock().unwrap_or_else(PoisonError::into_inner) =
+                        Some(Arc::new(shell));
+                }
             }
             Ok(Prepared::Cancelled) => {
                 tracing::info!(chat = %chat, "the chat's clone was cancelled");
@@ -241,4 +252,132 @@ pub fn state_of(hub: &WorkspaceHub, store: &Store, chat: &ChatId) -> Option<Work
         return Some(WorkspaceState::Preparing);
     }
     store.read_workspace(chat).ok().flatten().map(|r| r.state)
+}
+
+/// The copy a call gets in a chat whose workspace could not be read.
+const NO_WORKSPACE: &str =
+    "svapna couldn't prepare this chat's workspace, so it can read the folder but not change it.";
+
+/// A read-only workspace on the picked folder with no reason.
+pub fn read_only_workspace(project: &ProjectId, folder: &Path) -> RunWorkspace {
+    RunWorkspace {
+        project_id: project.clone(),
+        folder: folder.to_path_buf(),
+        root: folder.to_path_buf(),
+        start: String::new(),
+        writable: Writable::No {
+            reason: None,
+            message: NO_WORKSPACE.to_owned(),
+        },
+    }
+}
+
+/// The run's workspace from the chat's record (P2.2 T2, T3, N1, W7, G4; P2.4 T5, N1). Blocking.
+pub fn run_workspace(
+    store: &Store,
+    chat: &ChatId,
+    project: &ProjectId,
+    folder: &Path,
+) -> RunWorkspace {
+    let mut ws = read_only_workspace(project, folder);
+    let Ok(Some(record)) = store.read_workspace(chat) else {
+        return ws;
+    };
+    match (record.state, record.kind, &record.path) {
+        (WorkspaceState::Ready, WorkspaceKind::Clone, Some(path)) => {
+            ws.root = PathBuf::from(path);
+            ws.start = record.start_folder.clone().unwrap_or_default();
+            ws.writable = Writable::Yes;
+        }
+        (WorkspaceState::ReadOnly, _, _) => {
+            ws.writable = Writable::No {
+                reason: record.reason,
+                message: record.reason.map_or_else(
+                    || {
+                        record
+                            .message
+                            .clone()
+                            .unwrap_or_else(|| NO_WORKSPACE.to_owned())
+                    },
+                    |r| workspace::read_only_message(r).to_owned(),
+                ),
+            };
+        }
+        _ => {
+            ws.writable = Writable::No {
+                reason: None,
+                message: record
+                    .message
+                    .clone()
+                    .unwrap_or_else(|| NO_WORKSPACE.to_owned()),
+            };
+        }
+    }
+    ws
+}
+
+/// The tools' services for one run (P2.4 L1, T4). Blocking: the shell may be found now.
+pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
+    let provider = shared.services.provider.clone();
+    let held_keys: HeldKeysSource = Arc::new(move || {
+        provider
+            .key_store()
+            .get(provider.key_entry())
+            .ok()
+            .map(|key| key.into_iter().collect())
+    });
+    Arc::new(RunServices {
+        rules: Arc::clone(&shared.rules),
+        engine: svapna_policy::Engine::new(),
+        shell: crate::conn::shell_of(shared),
+        agent_job: Arc::clone(&shared.agent_job),
+        held_keys,
+        shell_timeout: shared.config.shell_timeout_seconds(),
+        shell_max_timeout: shared.config.shell_max_timeout_seconds(),
+        profile: svapna_winsys::folders::profile_dir().unwrap_or_default(),
+        init_git: Arc::new(DaemonInit {
+            shared: Arc::clone(shared),
+        }),
+    })
+}
+
+/// The init offer's yes in this daemon (P2.4 N2, P2.2 N3).
+struct DaemonInit {
+    shared: Arc<Shared>,
+}
+
+impl InitGit for DaemonInit {
+    fn init_git(&self, chat: ChatId, folder: PathBuf) -> InitFuture {
+        let shared = Arc::clone(&self.shared);
+        Box::pin(async move {
+            let env = env(&shared);
+            let init_folder = folder.clone();
+            let initialised =
+                tokio::task::spawn_blocking(move || workspace::init_repo(&env, &init_folder))
+                    .await
+                    .map_err(|_| "git init failed unexpectedly".to_owned())?;
+            if let Err(e) = initialised {
+                return Err(format!("git init failed, so this chat can only read: {e}"));
+            }
+            start(&shared, &chat, &folder.to_string_lossy(), 0);
+            if let Some((mut done, _)) = shared.workspaces.preparing(&chat) {
+                let _ = done.wait_for(|d| *d).await;
+            }
+            let store = Arc::clone(&shared.store);
+            let target = chat.clone();
+            let read = tokio::task::spawn_blocking(move || {
+                let project = store.chat_meta(&target).map(|m| m.project_id)?;
+                Ok::<_, svapna_store::StoreError>(run_workspace(&store, &target, &project, &folder))
+            })
+            .await
+            .map_err(|_| "the new clone could not be read".to_owned())?
+            .map_err(|e| format!("the new clone could not be read: {e}"))?;
+            match &read.writable {
+                Writable::Yes => Ok(read),
+                Writable::No { message, .. } => Err(format!(
+                    "git was initialised, but svapna couldn't make this chat's copy, so it can only read: {message}"
+                )),
+            }
+        })
+    }
 }

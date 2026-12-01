@@ -7,6 +7,7 @@
 pub mod console;
 pub mod folders;
 pub mod fsinfo;
+pub mod fswrite;
 pub mod job;
 pub mod launch;
 pub mod pipe;

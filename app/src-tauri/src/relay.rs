@@ -241,6 +241,7 @@ fn error_kind(e: &ConnectError) -> &'static str {
         ConnectError::Io(_) => "io",
         ConnectError::NotRunning => "notRunning",
         ConnectError::ReplaceNeeded { .. } => "replaceNeeded",
+        ConnectError::CallerRefused => "callerRefused",
     }
 }
 

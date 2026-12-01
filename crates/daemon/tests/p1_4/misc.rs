@@ -202,7 +202,7 @@ async fn t153_store_failure() {
     );
 }
 
-/// T-P1.4-144 [S] (N1): the tool code uses no process, network or write API.
+/// T-P1.4-144 [S] (N1): the tool code uses no process, network or write API; since P2.4 T2, T3 only `files.rs` writes, through a temporary file and one rename.
 #[test]
 fn t144_tools_spawn_write_connect_nothing() {
     let dir = repo_root()
@@ -234,6 +234,12 @@ fn t144_tools_spawn_write_connect_nothing() {
     ];
     for e in std::fs::read_dir(&dir).expect("tools dir").flatten() {
         let text = std::fs::read_to_string(e.path()).unwrap_or_default();
+        if e.file_name() == "files.rs" {
+            for f in &forbidden[..8] {
+                assert!(!text.contains(f), "{f} in {}", e.path().display());
+            }
+            continue;
+        }
         for f in forbidden {
             assert!(!text.contains(f), "{f} in {}", e.path().display());
         }

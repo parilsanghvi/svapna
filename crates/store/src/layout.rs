@@ -130,6 +130,24 @@ pub fn folders_path(root: &Path) -> PathBuf {
     projects_dir(root).join(FOLDERS_FILE)
 }
 
+/// `rules\`: each project's permission rules (P2.4 R1).
+#[must_use]
+pub fn rules_dir(root: &Path) -> PathBuf {
+    root.join("rules")
+}
+
+/// `rules\<projectId>.toml`: a project's user rules (P2.4 R1, R2).
+#[must_use]
+pub fn rules_path(root: &Path, project: &ProjectId) -> PathBuf {
+    rules_dir(root).join(format!("{}.toml", project.as_str()))
+}
+
+/// `rules\<projectId>.state.json`: the hash of the rules file svapna last wrote or the user acknowledged (P2.4 R6).
+#[must_use]
+pub fn rules_state_path(root: &Path, project: &ProjectId) -> PathBuf {
+    rules_dir(root).join(format!("{}.state.json", project.as_str()))
+}
+
 /// `config.toml`.
 #[must_use]
 pub fn config_path(root: &Path) -> PathBuf {

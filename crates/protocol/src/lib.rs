@@ -3,6 +3,7 @@
 mod chat;
 mod envelope;
 mod error;
+mod permission;
 mod project;
 mod secret;
 mod version;
@@ -23,6 +24,11 @@ pub use envelope::{
     SuccessResponse,
 };
 pub use error::ErrorCode;
+pub use permission::{
+    ChatMode, ChatSetModeParams, ChatSetModeResult, PermissionAnswer, PermissionAnswerParams,
+    PermissionAnswerResult, PermissionReason, RuleChange, RuleChangeKind, RulesAcknowledgeParams,
+    RulesAcknowledgeResult, RulesRemoveParams, RulesRemoveResult, RulesState, RulesStatusParams,
+};
 pub use project::{
     ANSWER_NEW_PROJECT, ConfigWarningParams, FolderGitState, InvalidParamsData,
     InvalidParamsReason, ProjectAnswerParams, ProjectAnswerResult, ProjectAskParams,
@@ -39,8 +45,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 4 since P2.2 (PR1).
-pub const PROTOCOL_VERSION: u32 = 4;
+/// The protocol version, raised on any incompatible wire change: 5 since P2.4 (PR1).
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -103,6 +109,16 @@ pub mod method {
     pub const CHAT_DELETE: &str = "chat.delete";
     /// The notification that a chat was deleted (P2.2 PR1).
     pub const CHAT_DELETED: &str = "chat.deleted";
+    /// Answers a pending permission prompt or init offer (P2.4 A3, N2).
+    pub const PERMISSION_ANSWER: &str = "permission.answer";
+    /// Removes one allow rule from a project's rules file (P2.4 AU3).
+    pub const RULES_REMOVE: &str = "rules.remove";
+    /// Acknowledges a rules file changed outside the app (P2.4 R7).
+    pub const RULES_ACKNOWLEDGE: &str = "rules.acknowledge";
+    /// Sets a chat's permission mode (P2.4 M2).
+    pub const CHAT_SET_MODE: &str = "chat.setMode";
+    /// The notification of a project's rules state (P2.4 R7).
+    pub const RULES_STATUS: &str = "rules.status";
 }
 
 /// Params of `provider.hasKey` (P1.6 I6).

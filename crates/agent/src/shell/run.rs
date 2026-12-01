@@ -20,6 +20,8 @@ use crate::tools::text::thousands;
 
 /// How often the run checks for exit, Stop and its deadline (K1: Stop acts within one second).
 const POLL: Duration = Duration::from_millis(50);
+/// How long a process still in the job when the shell exits may take to leave by itself before it counts as left running (X11).
+const LEFTOVER_GRACE: Duration = Duration::from_millis(250);
 /// How long a terminated job must stay empty, so a process its dying parent was still starting is caught and terminated too (X11).
 const SETTLE: Duration = Duration::from_millis(100);
 /// How long the run waits for a terminated job to empty, and then for the pipe to close (X11).
@@ -60,6 +62,13 @@ impl AgentJob {
     /// Fails if the process can't be opened, for example because it has exited.
     pub fn contains(&self, pid: u32) -> io::Result<bool> {
         self.0.contains_process(pid)
+    }
+
+    /// Whether the live process `pid` is an agent process; one that has exited is an error (P2.4 C1).
+    /// # Errors
+    /// Fails if the process can't be opened, has exited, or the job can't be queried.
+    pub fn contains_live(&self, pid: u32) -> io::Result<bool> {
+        self.0.contains_live_process(pid)
     }
 }
 
@@ -374,17 +383,39 @@ fn read_pipe(mut output: std::fs::File, tx: &SyncSender<Vec<u8>>) {
     }
 }
 
-/// Whether any process other than the shell and `conhost.exe` is still in the command's job (X11).
-fn has_leftovers(job: &KillOnCloseJob, shell_pid: u32) -> bool {
+/// The processes other than the shell and `conhost.exe` in the command's job now, by id and name.
+fn others_in_job(job: &KillOnCloseJob, shell_pid: u32) -> Vec<(u32, String)> {
     let (Ok(ids), Ok(names)) = (job.process_ids(), process_exe_names()) else {
-        return false;
+        return Vec::new();
     };
-    ids.into_iter().filter(|&pid| pid != shell_pid).any(|pid| {
-        names
-            .iter()
-            .find(|(p, _)| *p == pid)
-            .is_some_and(|(_, name)| !name.to_string_lossy().eq_ignore_ascii_case("conhost.exe"))
-    })
+    ids.into_iter()
+        .filter(|&pid| pid != shell_pid)
+        .filter_map(|pid| {
+            let (_, name) = names.iter().find(|(p, _)| *p == pid)?;
+            let name = name.to_string_lossy().into_owned();
+            (!name.eq_ignore_ascii_case("conhost.exe")).then_some((pid, name))
+        })
+        .collect()
+}
+
+/// Whether the command left processes running when its shell exited (X11): a process still in the job after a short grace counts; one that was already on its way out, such as a child the shell had just waited for, does not.
+fn has_leftovers(job: &KillOnCloseJob, shell_pid: u32) -> bool {
+    let first = others_in_job(job, shell_pid);
+    if first.is_empty() {
+        return false;
+    }
+    let grace_until = Instant::now() + LEFTOVER_GRACE;
+    let mut left = first.clone();
+    while !left.is_empty() && Instant::now() < grace_until {
+        thread::sleep(Duration::from_millis(10));
+        left = others_in_job(job, shell_pid);
+    }
+    tracing::debug!(
+        at_exit = ?first,
+        after_grace = ?left,
+        "processes in the command's job when its shell exited"
+    );
+    !left.is_empty()
 }
 
 /// The workspace joined with the start folder's components; `None` if one would leave it (X5).
