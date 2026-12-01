@@ -5,7 +5,7 @@
     "active": true,
     "targets": ["nsis"],
     "externalBin": ["binaries/svapna-daemon"],
-    "publisher": "Paril Sanghvi",
+    "publisher": "svapna",
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
       "nsis": {
