@@ -26,6 +26,18 @@ pub const MIB16: usize = 16 * 1024 * 1024;
 /// A `provider` the daemon rejects before touching the key store (P1.3 V17, D2): these tests run the real binary, whose store is Credential Manager.
 pub const NOT_A_PROVIDER: &str = "p1-1-test-not-a-provider";
 
+/// The workspace version with its patch raised by one, so just newer than this build (C3) whatever the workspace version is.
+pub fn next_patch() -> String {
+    let mut parts = SEMVER.splitn(3, '.');
+    let major = parts.next().expect("a major version");
+    let minor = parts.next().expect("a minor version");
+    let patch: u64 = parts
+        .next()
+        .and_then(|p| p.parse().ok())
+        .expect("a plain numeric patch version");
+    format!("{major}.{minor}.{}", patch + 1)
+}
+
 /// This build as a `clientVersion` / `daemonVersion` JSON object.
 pub fn this_version() -> Value {
     json!({ "semver": SEMVER, "buildId": BUILD_ID })
