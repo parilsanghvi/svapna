@@ -449,7 +449,6 @@ fn t62_write_keeps_the_file() {
 
 /// T-P2.4-62 (R4 through P1.2 S13, Q26): the same with CRLF line endings, which P1.2 S13's writer keeps.
 #[test]
-#[ignore = "P2.4 code bug (R4, P1.2 S13): an Always allow or Undo rewrites a CRLF rules file with LF line endings"]
 fn t62_crlf_kept() {
     write_keeps("t62c", "\r\n");
 }

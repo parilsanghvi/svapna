@@ -161,6 +161,17 @@ async fn t81_init_offer_yes() {
         w.plain.join(".git").exists(),
         "git init in the user's folder"
     );
+    let started: Vec<Value> = d
+        .log(&chat)
+        .into_iter()
+        .filter(|r| r["type"] == "initStarted")
+        .collect();
+    assert_eq!(
+        started.len(),
+        1,
+        "Q33: one initStarted record for the yes that ran"
+    );
+    assert_eq!(started[0]["askId"], offer["askId"]);
     assert!(
         same(
             Path::new(ask["summary"].as_str().expect("s")),
@@ -379,7 +390,6 @@ async fn t84_offer_cancelled_is_made_again() {
 
 /// T-P2.4-84 d: a yes stored before P2.2 N3 started (no clone, no `.git`) does not count as an offer made, so the next write call offers again (N2 as amended by Q33).
 #[tokio::test]
-#[ignore = "P2.4 code bug (N2, Q33): any stored answer to the offer counts as made, so a yes cut off before git init started leaves the chat read-only with no new offer"]
 async fn t84d_yes_before_init_offers_again() {
     let w = World::new("t84d");
     let d = start(&w, "t84d", &Opts::default());
