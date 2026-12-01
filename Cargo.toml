@@ -30,6 +30,8 @@ pedantic = { level = "deny", priority = -1 }
 # C1: inline lint escapes need #[expect(..., reason = "...")].
 allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
+# P2.3 X10: the methods clippy.toml lists start processes only inside svapna_winsys::spawn.
+disallowed_methods = "deny"
 
 # P2.1 P8: the shell parser and the policy engine run optimised in dev and test builds too, for the 100 ms budget and the parser's stack depth.
 [profile.dev.package.svapna-policy]

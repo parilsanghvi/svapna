@@ -16,4 +16,8 @@ state: ChatState,
 /**
  * The chat's highest stored seq when the change was stored.
  */
-lastSeq: number, };
+lastSeq: number, 
+/**
+ * Whether a permission prompt or init offer waits for an answer (P2.4 A2).
+ */
+pendingAsk: boolean, };

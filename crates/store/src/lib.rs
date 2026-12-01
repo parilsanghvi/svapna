@@ -24,10 +24,10 @@ pub use config::{
     BUDGET_TOKENS_RANGE, Config, ConfigValue, ConfigWarning, ContextBudgets,
     DEFAULT_LAYER1_RETRIES, DEFAULT_RESUME_AFTER_RESTART, DEFAULT_SHELL_MAX_TIMEOUT_SECONDS,
     DEFAULT_SHELL_TIMEOUT_SECONDS, DEFAULT_WAKE_MODEL, INPUT_TPM_RANGE, LoadedConfig,
-    SetConfigError, is_valid_model_name, load_config, set_config_value,
+    SetConfigError, is_valid_model_name, load_config, restore_line_endings, set_config_value,
 };
 pub use error::StoreError;
-pub use fsx::RETRY_WINDOW;
+pub use fsx::{RETRY_WINDOW, read_whole_file, write_file_whole};
 pub use git::{GitLocatorInputs, git_candidates, locate_git};
 pub use ids::{ChatId, IdKind, InvalidId, ProjectId, Provider, is_lowercase_uuid};
 pub use jsonl::{SCHEMA_VERSION, torn_path};

@@ -70,7 +70,7 @@ export const badCount: HelloResult = {
   runningTasks: 1n,
 };
 
-// P1.5 W1, W4 and W21 added cancelRequested, resumed and harnessNote.
+// P1.5 W1, W4 and W21 added cancelRequested, resumed and harnessNote; P2.4 PR1 the six permission events.
 export function isTextDelta(e: ChatEvent): boolean {
   switch (e.type) {
     case "textDelta":
@@ -88,6 +88,12 @@ export function isTextDelta(e: ChatEvent): boolean {
     case "cancelRequested":
     case "resumed":
     case "harnessNote":
+    case "permissionAsked":
+    case "permissionAnswered":
+    case "permissionCancelled":
+    case "permissionRuleUndone":
+    case "initGitOffered":
+    case "modeChanged":
       return false;
   }
 }

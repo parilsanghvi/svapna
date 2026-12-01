@@ -240,7 +240,7 @@ async fn t49_search_opens_only_inside() {
     }
 }
 
-/// A3 end to end: a refused read is an error result and no outside text reaches Gemini.
+/// A3 end to end, as P2.4 T5 changes it: a read outside the folder asks; denied, it is an error result and no outside text reaches Gemini.
 #[tokio::test]
 async fn a3_refusal_through_the_loop() {
     let f = F0::new("a3");
@@ -254,14 +254,19 @@ async fn a3_refusal_through_the_loop() {
     ]);
     let mut c = d.ready().await;
     let chat = d.create(&mut c, &f.repo).await;
-    let ev = d.run(&mut c, &chat, "go").await;
+    let r = d.send(&mut c, &chat, "go").await;
+    assert!(r.get("result").is_some(), "{r}");
+    let ev = d.collect_answering(&mut c, &chat, |_| Some("deny")).await;
+    let asked = of_type(&ev, "permissionAsked");
+    assert_eq!(asked.len(), 1, "P2.4 T5: outside the folder asks");
+    assert_eq!(asked[0]["reasons"], json!(["outsideWorkspace"]));
     let r = of_type(&ev, "toolResult");
     assert_eq!(r[0]["outcome"], "error");
     assert!(
         r[0]["display"]
             .as_str()
             .unwrap_or_default()
-            .contains("refused")
+            .contains("denied")
     );
     for req in d.tt.requests() {
         assert!(!String::from_utf8_lossy(&req.raw).contains(&f.outside_canary));

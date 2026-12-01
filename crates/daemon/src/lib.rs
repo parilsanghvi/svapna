@@ -56,6 +56,8 @@ pub struct Services {
     pub tool_hook: Option<svapna_agent::run::ToolHook>,
     /// Where chat clones live: `%USERPROFILE%\svwt` (P2.2 W2).
     pub clones_root: PathBuf,
+    /// Test-only: the shell commands run in, in place of the one found on the system (P2.3 B3).
+    pub shell: Option<Arc<svapna_agent::shell::Shell>>,
 }
 
 /// A gate queued resumes wait behind until it opens (P1.5 W6, test-only).
@@ -122,6 +124,7 @@ impl Services {
             tool_hook: None,
             clones_root: svapna_winsys::folders::profile_dir()?
                 .join(svapna_agent::workspace::CLONES_FOLDER),
+            shell: None,
         })
     }
 }
@@ -179,6 +182,7 @@ struct Bound {
     resolver: Arc<ProjectResolver>,
     store: Arc<Store>,
     config: Config,
+    agent_job: Arc<svapna_agent::shell::AgentJob>,
 }
 
 /// The config warnings as sent to clients after the handshake (C3, S14).
@@ -252,6 +256,13 @@ fn bind(home: &Path) -> Result<Bound, StartFailure> {
     let expired = store.purge_expired_deleted_chats();
     let config = store.load_config();
     let git = locate_git(&GitLocatorInputs::from_system());
+    // P2.3 J2: every agent process lives in this job, the single test of P2.4 C1's caller check.
+    let agent_job = svapna_agent::shell::AgentJob::new().map_err(|e| {
+        tracing::error!(error = %e, "the agent job could not be created");
+        StartFailure {
+            code: EXIT_STARTUP_FAILED,
+        }
+    })?;
 
     tracing::info!(
         pid = std::process::id(),
@@ -273,6 +284,7 @@ fn bind(home: &Path) -> Result<Bound, StartFailure> {
         resolver: Arc::new(ProjectResolver::new(Arc::clone(&store), git)),
         store,
         config: config.config,
+        agent_job: Arc::new(agent_job),
     })
 }
 
@@ -291,7 +303,15 @@ fn make_shared(
         resolver,
         store,
         config,
+        agent_job,
     } = bound;
+    let rules = Arc::new(svapna_agent::RulesBook::new(bound_home.clone()));
+    let fixed_shell = services.shell.clone();
+    let chats = Arc::new(chats::ChatHub::default());
+    let status_hub = Arc::clone(&chats);
+    rules.set_listener(Arc::new(move |status| {
+        chats::broadcast_rules_status(&status_hub, status);
+    }));
     let shared = Arc::new(conn::Shared {
         token,
         version,
@@ -302,10 +322,13 @@ fn make_shared(
         services,
         store,
         config,
-        chats: Arc::new(chats::ChatHub::default()),
+        chats,
         workspaces: Arc::new(workspaces::WorkspaceHub::default()),
         outboxes: std::sync::Mutex::new(std::collections::HashMap::new()),
         drop_all: watch::channel(0).0,
+        agent_job,
+        rules,
+        shell: std::sync::Mutex::new(fixed_shell),
     });
     (listener, shared)
 }
@@ -331,6 +354,11 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
     })
     .await
     .unwrap_or_default();
+    // P2.3 B3: the shell is found once when the daemon starts.
+    let shell_shared = Arc::clone(&shared);
+    tokio::task::spawn_blocking(move || {
+        let _ = conn::shell_of(&shell_shared);
+    });
     // P2.2 X3: clone folders left by an earlier delete, swept in the background.
     let sweep_shared = Arc::clone(&shared);
     tokio::task::spawn_blocking(move || {

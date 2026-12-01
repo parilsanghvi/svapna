@@ -31,7 +31,13 @@ async fn setup(label: &str) -> (F0, D, Client, String) {
 #[tokio::test]
 async fn t18_t30_t33_unknown_tool() {
     let (_f, d, mut c, chat) = setup("t18").await;
-    let names = ["write_file", "Read_File", "readFile", "read_file ", "shell"];
+    let names = [
+        "finish_task",
+        "Read_File",
+        "readFile",
+        "read_file ",
+        "shell",
+    ];
     for name in names {
         d.tt.push_all([
             turn(&[call(name, &json!({ "path": "README.md" }))], "STOP"),

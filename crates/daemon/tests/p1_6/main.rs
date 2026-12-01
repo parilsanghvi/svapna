@@ -1,5 +1,5 @@
 //! P1.6 daemon integration tests (queueing, usage push, tool results, key presence, state changes, wider resume), written by the test agent from p1.6-app-tests.md; each test names its case ids (T-P1.6-NN).
-
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
     clippy::format_push_string,

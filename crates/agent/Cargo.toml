@@ -5,6 +5,10 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+# One-pass redaction: every occurrence of every value, overlaps included (P2.3 O4).
+aho-corasick = "1.1.5"
+# Temporary file names for edits and writes (P2.4 L8).
+getrandom = "0.4.3"
 # Walking folders with git's ignore rules, and gitignore-style globs (P1.4
 # R1, R2, G7, G8).
 ignore = "0.4.35"
@@ -17,11 +21,17 @@ regex = "1.13.2"
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+# The rules file's hash (P2.4 R6) and the before and after hashes of edits and writes (T7).
+sha2 = "0.11.2"
+# The shell kind, mount table and environment values the engine takes (P2.3 B2, B3).
+svapna-policy = { path = "../policy" }
 svapna-protocol = { path = "../protocol" }
 svapna-provider = { path = "../provider" }
 svapna-store = { path = "../store" }
 svapna-winsys = { path = "../winsys" }
 tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "time"] }
+# Rules files kept as the user wrote them: comments, order and unknown keys (P2.4 R2, R4).
+toml_edit = "0.25.21"
 tracing = "0.1.44"
 # Message ids are UUIDv7 (P1.4 M5).
 uuid = { version = "1.29.3", features = ["v7"] }
@@ -29,6 +39,11 @@ uuid = { version = "1.29.3", features = ["v7"] }
 # P2.2 tests: a copy of this binary named git.exe logs each harness git call, then runs the real git (test-only).
 [[test]]
 name = "git_spy"
+harness = false
+
+# P2.3 tests: a copy of this binary passed as the shell records how it was started and acts on the command's steps (test-only).
+[[test]]
+name = "shell_spy"
 harness = false
 
 [lints]

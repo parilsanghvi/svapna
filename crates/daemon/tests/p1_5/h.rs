@@ -169,7 +169,7 @@ pub async fn events_upto(c: &mut Client, chat: &str, upto: u64) -> Vec<Value> {
 
 /// Waits up to `wait` until an event of `type` (and `state`, if given) is stored.
 /// How long a case waits for something to be stored; a bound for hangs, not a timing check, so it holds under full-CI load.
-pub const STORE_WAIT: Duration = Duration::from_secs(30);
+pub const STORE_WAIT: Duration = Duration::from_secs(60);
 
 pub async fn wait_record(d: &D, chat: &str, kind: &str, wait: Duration) -> Value {
     let deadline = Instant::now() + wait;

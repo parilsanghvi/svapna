@@ -1,5 +1,5 @@
 //! P1.4 agent tests (T-P1.4-NN); fixtures live under `%TEMP%`, never the real home, keychain or network.
-
+#![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
     clippy::format_push_string,

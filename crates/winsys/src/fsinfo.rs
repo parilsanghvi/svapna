@@ -159,7 +159,7 @@ fn open_handle(path: &Path, read: bool, follow: bool) -> io::Result<OwnedHandle>
 }
 
 /// The facts of an open handle.
-fn handle_info(handle: &OwnedHandle) -> io::Result<EntryInfo> {
+pub(crate) fn handle_info(handle: &OwnedHandle) -> io::Result<EntryInfo> {
     let mut tag = FILE_ATTRIBUTE_TAG_INFO {
         FileAttributes: 0,
         ReparseTag: 0,
@@ -193,7 +193,7 @@ fn handle_info(handle: &OwnedHandle) -> io::Result<EntryInfo> {
 }
 
 /// The final path of an open handle, in drive-letter form.
-fn handle_final_path(handle: &OwnedHandle) -> io::Result<PathBuf> {
+pub(crate) fn handle_final_path(handle: &OwnedHandle) -> io::Result<PathBuf> {
     let mut buf: Vec<u16> = vec![0; 512];
     loop {
         let cap = u32::try_from(buf.len()).unwrap_or(u32::MAX);

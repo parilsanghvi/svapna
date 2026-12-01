@@ -153,6 +153,14 @@ pub enum InvalidParamsReason {
     NotQueued,
     /// `chat.toolResult`: the seq is not a `toolResult` event (P1.6 I5).
     NotToolResult,
+    /// `permission.answer`: no prompt with that id is pending, or it was already answered (P2.4 A3).
+    NotPending,
+    /// `permission.answer`: `alwaysAllow` was not offered for that prompt (P2.4 A3, N2).
+    NotOffered,
+    /// `rules.remove`: the id is not an allow rule in the project's rules file (P2.4 AU3).
+    UnknownRule,
+    /// `rules.acknowledge`: the file's hash is no longer the one given (P2.4 R7).
+    HashMismatch,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).

@@ -1,13 +1,17 @@
-//! The three read-only tools (P1.4 R1 to R5, N1, N2): in-process, no spawn, no write, no network.
+//! The tools (P1.4 R1 to R5, P2.4 T1 to T7): the read tools in-process; edits and writes through a temporary file; shell commands through P2.3.
 
 mod decode;
+pub mod edit;
+pub mod files;
 mod lines;
 pub mod list;
 pub mod paths;
 pub mod read_file;
+pub mod run_shell;
 pub mod search;
 pub mod text;
 pub mod walk;
+pub mod write;
 
 use std::io;
 use std::path::PathBuf;
@@ -25,6 +29,12 @@ pub const READ_FILE: &str = "read_file";
 pub const LIST: &str = "list";
 /// `search`'s name.
 pub const SEARCH: &str = "search";
+/// `edit_file`'s name (P2.4 T2).
+pub const EDIT_FILE: &str = "edit_file";
+/// `write_file`'s name (P2.4 T3).
+pub const WRITE_FILE: &str = "write_file";
+/// `run_shell`'s name (P2.4 T4).
+pub const RUN_SHELL: &str = "run_shell";
 
 /// Called at least once per file entry and per chunk read (64 KB at most) (P1.5 S2).
 pub type Stop<'a> = &'a (dyn Fn() -> bool + Sync);
@@ -152,20 +162,36 @@ static SPECS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
         spec::<read_file::ReadFileArgs>(READ_FILE),
         spec::<list::ListArgs>(LIST),
         spec::<search::SearchArgs>(SEARCH),
+        spec::<edit::EditFileArgs>(EDIT_FILE),
+        spec::<write::WriteFileArgs>(WRITE_FILE),
+        spec::<run_shell::RunShellArgs>(RUN_SHELL),
     ]
     .into_iter()
     .flatten()
     .collect()
 });
 
-/// The tool declarations sent with every model call (G2), in a fixed order.
+/// The tool declarations sent with every model call (G2), in a fixed order, with `run_shell`'s default limits.
 #[must_use]
 pub fn declarations() -> Vec<ToolDeclaration> {
+    declarations_with(
+        svapna_store::DEFAULT_SHELL_TIMEOUT_SECONDS,
+        svapna_store::DEFAULT_SHELL_MAX_TIMEOUT_SECONDS,
+    )
+}
+
+/// As [`declarations`], with `run_shell`'s description stating the limits read from config when the daemon started (P2.4 T1, T4, Q3).
+#[must_use]
+pub fn declarations_with(default_seconds: u32, max_seconds: u32) -> Vec<ToolDeclaration> {
     SPECS
         .iter()
         .map(|s| ToolDeclaration {
             name: s.name.to_owned(),
-            description: s.description.clone(),
+            description: if s.name == RUN_SHELL {
+                run_shell::description(default_seconds, max_seconds)
+            } else {
+                s.description.clone()
+            },
             parameters: s.schema.clone(),
         })
         .collect()
@@ -183,7 +209,7 @@ pub fn schema(name: &str) -> Option<&'static Value> {
 pub fn validate(name: &str, args: &Map<String, Value>) -> Result<(), String> {
     let Some(spec) = SPECS.iter().find(|s| s.name == name) else {
         return Err(format!(
-            "unknown tool \"{}\": the tools are {READ_FILE}, {LIST} and {SEARCH}",
+            "unknown tool \"{}\": the tools are {READ_FILE}, {LIST}, {SEARCH}, {EDIT_FILE}, {WRITE_FILE} and {RUN_SHELL}",
             text::one_line(name, 80)
         ));
     };

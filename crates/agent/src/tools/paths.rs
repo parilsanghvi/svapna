@@ -93,12 +93,15 @@ fn key(path: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The folder a chat's tools work in, and svapna home, both as final paths.
+/// The folder a chat's tools may reach, where relative paths start, and svapna home, all as final paths.
 #[derive(Debug, Clone)]
 pub struct Sandbox {
     folder: Option<PathBuf>,
     folder_key: Vec<String>,
+    base: Option<PathBuf>,
+    base_key: Vec<String>,
     home_key: Vec<String>,
+    exempt_key: Option<Vec<String>>,
 }
 
 const SECRET_FOLDERS: [&str; 3] = [".ssh", ".aws", ".gnupg"];
@@ -302,17 +305,75 @@ fn check_form(input: &str) -> Result<(), PathError> {
     Ok(())
 }
 
+/// Follows every link on an absolute drive path as P1.4 does: each target checked before it is followed, remote and device targets refused unopened (G6, H39).
+/// # Errors
+/// The [`PathError`] that refused it, or [`PathError::NotFound`].
+pub fn follow_path(path: &Path) -> Result<PathBuf, PathError> {
+    let text = path.to_string_lossy();
+    let text = strip_drive_verbatim(&text);
+    let b = text.as_bytes();
+    if !(b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':') {
+        return Err(PathError::Device);
+    }
+    let mut stack = vec![text[..2].to_owned()];
+    for part in text[2..].split(is_sep) {
+        push_part(&mut stack, part)?;
+    }
+    if fsinfo::is_on_remote_drive(&build(&stack[..1])) {
+        return Err(PathError::Remote);
+    }
+    Sandbox::follow_links(stack, 1)
+}
+
 impl Sandbox {
     /// A folder that cannot be opened makes every tool call fail with [`PathError::FolderUnavailable`].
     #[must_use]
     pub fn new(folder: &Path, home: &Path) -> Self {
-        let folder = fsinfo::final_path(folder).ok();
+        Self::with_base(folder, folder, home)
+    }
+
+    /// A sandbox reaching `root` whose relative paths start at `base` (P2.2 T3); `base` outside `root` falls back to `root`.
+    #[must_use]
+    pub fn with_base(root: &Path, base: &Path, home: &Path) -> Self {
+        let folder = fsinfo::final_path(root).ok();
+        let folder_key = folder.as_deref().map_or_else(Vec::new, key);
+        let base = fsinfo::final_path(base)
+            .ok()
+            .filter(|b| !folder_key.is_empty() && key(b).starts_with(&folder_key))
+            .or_else(|| folder.clone());
         let home = fsinfo::final_path(home).unwrap_or_else(|_| home.to_path_buf());
         Self {
-            folder_key: folder.as_deref().map_or_else(Vec::new, key),
+            base_key: base.as_deref().map_or_else(Vec::new, key),
+            base,
+            folder_key,
             folder,
             home_key: key(&home),
+            exempt_key: None,
         }
+    }
+
+    /// A sandbox reaching only `target`, a final path the permission engine allowed outside the workspace (P2.4 T5); relative paths still start at `base`.
+    #[must_use]
+    pub fn outside(target: &Path, base: &Path, home: &Path) -> Self {
+        let mut sandbox = Self::with_base(target, target, home);
+        if let Ok(base) = fsinfo::final_path(base) {
+            sandbox.base_key = key(&base);
+            sandbox.base = Some(base);
+        }
+        sandbox
+    }
+
+    /// Lets this exact final path past the secret check, once a user rule unblocked it (P2.1 E1, P2.4 T5).
+    #[must_use]
+    pub fn exempt_secret(mut self, path: &Path) -> Self {
+        self.exempt_key = Some(key(path));
+        self
+    }
+
+    /// Where relative paths start.
+    #[must_use]
+    pub fn base(&self) -> Option<&Path> {
+        self.base.as_deref()
     }
 
     /// The chat folder's final path, if it could be opened.
@@ -333,13 +394,16 @@ impl Sandbox {
         !self.home_key.is_empty() && key(path).starts_with(&self.home_key)
     }
 
-    /// The folder-relative form of a path inside the folder, with forward slashes.
+    /// A path relative to where relative paths start, with forward slashes; a path elsewhere stays absolute.
     #[must_use]
     pub fn relative(&self, path: &Path) -> String {
-        let Some(folder) = &self.folder else {
+        let Some(base) = &self.base else {
             return String::new();
         };
-        let skip = folder.components().count();
+        if !key(path).starts_with(&self.base_key) {
+            return path.to_string_lossy().into_owned();
+        }
+        let skip = base.components().count();
         path.components()
             .skip(skip)
             .map(|c| c.as_os_str().to_string_lossy().into_owned())
@@ -350,14 +414,14 @@ impl Sandbox {
     /// Step 1: an outside spelling may name an inside path (8.3, junction, H29); the final path decides.
     fn lexical(&self, input: &str) -> Result<(Vec<String>, bool), PathError> {
         check_form(input)?;
-        let folder = self.folder.as_ref().ok_or(PathError::FolderUnavailable)?;
+        let base = self.base.as_ref().ok_or(PathError::FolderUnavailable)?;
         let absolute = input.len() >= 3 && input.as_bytes()[1] == b':';
         let mut stack: Vec<String> = Vec::new();
         let parts: Vec<&str> = if absolute {
             stack.push(input[..2].to_owned());
             input[3..].split(is_sep).collect()
         } else {
-            for c in folder.components() {
+            for c in base.components() {
                 match c {
                     Component::RootDir => {}
                     other => stack.push(other.as_os_str().to_string_lossy().into_owned()),
@@ -472,7 +536,7 @@ impl Sandbox {
     pub fn readable(&self, path: &Path) -> Result<(), PathError> {
         if self.in_home(path) {
             Err(PathError::SvapnaHome)
-        } else if is_secret_path(path) {
+        } else if is_secret_path(path) && self.exempt_key.as_ref() != Some(&key(path)) {
             Err(PathError::Secret)
         } else {
             Ok(())

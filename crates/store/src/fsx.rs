@@ -163,6 +163,20 @@ pub(crate) fn write_whole_file(path: &Path, bytes: &[u8]) -> Result<(), StoreErr
     Ok(())
 }
 
+/// Reads a whole file, retrying sharing and lock violations for up to [`RETRY_WINDOW`]; a missing file is `Ok(None)` (R6).
+/// # Errors
+/// [`StoreError::Locked`] when it stays locked, or the I/O error.
+pub fn read_whole_file(path: &Path) -> Result<Option<Vec<u8>>, StoreError> {
+    read_file(path)
+}
+
+/// Writes a whole file through a flushed temporary file renamed over it (R5, R3-2).
+/// # Errors
+/// [`StoreError::Locked`] when the file stays locked, or the I/O error.
+pub fn write_file_whole(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
+    write_whole_file(path, bytes)
+}
+
 /// Deletes temp files under `root` older than `max_age`, not following links; returns how many (S21, S38).
 pub(crate) fn clean_temp_files(root: &Path, now: SystemTime, max_age: Duration) -> usize {
     let mut deleted = 0;
