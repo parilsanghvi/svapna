@@ -25,7 +25,7 @@ The sidecar `binaries/svapna-daemon-x86_64-pc-windows-msvc.exe` installs as `$IN
 - **L5 Data apart.** Install, update and uninstall never touch `%USERPROFILE%\.svapna`, its Credential Manager entry or logs. The uninstaller's "delete application data" box is relabelled to say it removes only the app's browser cache, and after uninstalling (except under `/UPDATE`) a message says the data folder and key stay.
 - **L6 Installer hooks.** `app/src-tauri/installer-hooks.nsh`, set only in the release config:
   - `NSIS_HOOK_PREINSTALL` and `NSIS_HOOK_PREUNINSTALL` refuse, changing nothing, while `$INSTDIR\svapna.exe` or `$INSTDIR\svapna-daemon.exe` is running, matched by full path, never by name (dev's daemon has the same name). Message: "Open svapna, choose Quit daemon, close it, then run this again." Under `/S` it goes to the console with a non-zero exit.
-  - `NSIS_HOOK_PREFINISHPAGE` removes the finish page's desktop-shortcut box; `NSIS_HOOK_POSTINSTALL` deletes `$DESKTOP\svapna.lnk` when it points at this install, under `/S` or `/P` without `/UPDATE`.
+  - `NSIS_HOOK_PREFINISHPAGE` removes the finish page's desktop-shortcut box; `NSIS_HOOK_POSTINSTALL` deletes `$DESKTOP\svapna.lnk` when it points at this install, under `/S` or `/P` without `/UPDATE`. A pre-existing `$DESKTOP\svapna.lnk` (the user's own) is backed up in PREINSTALL and restored in POSTINSTALL, so it survives unchanged; `$NoShortcutMode` is not used because it also drops the Start menu entry.
   - `NSIS_HOOK_POSTUNINSTALL` shows L5's message (`/SD IDOK`).
 - **L7 Build command.** `scripts/build-installer.ps1`:
   - refuses unless the checkout passes P1.1 K2's clean test (no changes, untracked files included) before and after the build;

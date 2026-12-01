@@ -622,8 +622,7 @@ function Test-ReleaseConfig {
             if (-not (& $same (& $get $b 'active') $true)) { $bad.Add('bundle.active is not true') }
             if (-not (& $same (& $get $b 'targets') ([object[]]@('nsis')))) { $bad.Add('bundle.targets is not ["nsis"]') }
             if (-not (& $same (& $get $b 'externalBin') ([object[]]@('binaries/svapna-daemon')))) { $bad.Add('bundle.externalBin is not ["binaries/svapna-daemon"]') }
-            $publisher = & $get $b 'publisher'
-            if ($publisher -isnot [string] -or -not $publisher.Trim()) { $bad.Add('bundle.publisher is not a non-empty string') }
+            if (-not (& $same (& $get $b 'publisher') 'svapna')) { $bad.Add('bundle.publisher is not "svapna" (L11)') }
             $w = & $get $b 'windows'
             if (& $only $w 'bundle.windows' @('webviewInstallMode', 'nsis')) {
                 $wv = & $get $w 'webviewInstallMode'

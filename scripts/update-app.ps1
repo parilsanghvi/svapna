@@ -9,10 +9,11 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# LC7: the work runs in a child powershell, so no environment change reaches the caller's session.
+# LC7: the work runs in a child powershell, so no environment change reaches the caller's session; its stderr is never a failure, only its exit code.
 if (-not $ChildProcess) {
     $childArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-ChildProcess', '-WorktreePath', $WorktreePath)
     if ($TargetDir) { $childArgs += @('-TargetDir', $TargetDir) }
+    $ErrorActionPreference = 'Continue'
     & powershell @childArgs
     exit $LASTEXITCODE
 }
@@ -65,7 +66,9 @@ if (-not $install) { Stop-Update 'svapna is not installed for this user. Run the
 Write-Host "update-app: installed in $install"
 Assert-NotRunning $install 'now'
 
+$ErrorActionPreference = 'Continue'
 $repo = "$(& git -C $PSScriptRoot rev-parse --show-toplevel)".Trim()
+$ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE -ne 0 -or -not $repo) { Stop-Update 'not inside a git work tree.' }
 $Worktree = [System.IO.Path]::GetFullPath($WorktreePath)
 if (-not $TargetDir) { $TargetDir = Join-Path $Worktree 'target\installer' }
@@ -93,8 +96,11 @@ if ($head -ne $main) { Stop-Update "$Worktree is at $head, not origin/main ($mai
 Write-Host "update-app: building origin/main $main in $Worktree"
 
 $outDir = Join-Path $TargetDir 'setup'
+$ErrorActionPreference = 'Continue'
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Worktree 'scripts\build-installer.ps1') -TargetDir $TargetDir
-if ($LASTEXITCODE -ne 0) { Stop-Update "the installer build failed (exit code $LASTEXITCODE)." }
+$buildCode = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($buildCode -ne 0) { Stop-Update "the installer build failed (exit code $buildCode)." }
 $setups = @(Get-ChildItem -LiteralPath $outDir -Filter 'svapna-setup-*.exe' -File)
 if ($setups.Count -ne 1) { Stop-Update "expected one installer in $outDir, found $($setups.Count)." }
 

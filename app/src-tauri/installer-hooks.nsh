@@ -67,9 +67,32 @@
   ${EndIf}
 !macroend
 
+; Under /S or /P Tauri overwrites $DESKTOP\svapna.lnk before NSIS_HOOK_POSTINSTALL, so a copy of an existing one is kept in $PLUGINSDIR to put back.
+!macro SVAPNA_BACKUP_DESKTOP_SHORTCUT
+  ${If} $PassiveMode = 1
+  ${OrIf} ${Silent}
+    ${If} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
+      InitPluginsDir
+      CreateDirectory "$PLUGINSDIR\svapna-desktop"
+      CopyFiles /SILENT "$DESKTOP\${PRODUCTNAME}.lnk" "$PLUGINSDIR\svapna-desktop"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro SVAPNA_RESTORE_DESKTOP_SHORTCUT
+  ${If} $PassiveMode = 1
+  ${OrIf} ${Silent}
+    ${If} ${FileExists} "$PLUGINSDIR\svapna-desktop\${PRODUCTNAME}.lnk"
+      Delete "$DESKTOP\${PRODUCTNAME}.lnk"
+      CopyFiles /SILENT "$PLUGINSDIR\svapna-desktop\${PRODUCTNAME}.lnk" "$DESKTOP"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro SVAPNA_REFUSE_DATA_FOLDER
   !insertmacro SVAPNA_REFUSE_IF_RUNNING
+  !insertmacro SVAPNA_BACKUP_DESKTOP_SHORTCUT
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -82,7 +105,7 @@
   !undef MUI_FINISHPAGE_SHOWREADME_FUNCTION
 !macroend
 
-; Silent and passive installs skip the finish page, so Tauri makes a desktop shortcut for them; an update only keeps an existing one.
+; Silent and passive installs skip the finish page, so Tauri makes a desktop shortcut for them; ours is deleted and any shortcut the user had is put back.
 !macro NSIS_HOOK_POSTINSTALL
   ${If} $UpdateMode <> 1
     ${If} $PassiveMode = 1
@@ -94,6 +117,7 @@
       ${EndIf}
     ${EndIf}
   ${EndIf}
+  !insertmacro SVAPNA_RESTORE_DESKTOP_SHORTCUT
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

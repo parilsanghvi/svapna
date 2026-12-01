@@ -8,15 +8,18 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# LC7: the work runs in a child powershell, so no environment change reaches the caller's session.
+# LC7: the work runs in a child powershell, so no environment change reaches the caller's session; its stderr is never a failure, only its exit code.
 if (-not $ChildProcess) {
     $childArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-ChildProcess')
     if ($TargetDir) { $childArgs += @('-TargetDir', $TargetDir) }
+    $ErrorActionPreference = 'Continue'
     & powershell @childArgs
     exit $LASTEXITCODE
 }
 
+$ErrorActionPreference = 'Continue'
 $root = "$(& git -C $PSScriptRoot rev-parse --show-toplevel)".Trim()
+$ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE -ne 0 -or -not $root) { Write-Host 'build-installer: not inside a git work tree.'; exit 1 }
 $root = [System.IO.Path]::GetFullPath($root)
 if (-not $TargetDir) { $TargetDir = Join-Path $root 'target\installer' }
@@ -49,6 +52,7 @@ function Invoke-Native([string]$What, [scriptblock]$Command) {
 
 # P1.1 K2's clean test, the same git status the build id comes from.
 function Assert-Clean([string]$When) {
+    $ErrorActionPreference = 'Continue'
     $status = @(& git -C $root --no-optional-locks status --porcelain --untracked-files=normal)
     if ($LASTEXITCODE -ne 0) { Stop-Build "git status failed $When." }
     if ($status.Count -gt 0) {
@@ -61,6 +65,7 @@ function Assert-Clean([string]$When) {
 function Find-Dumpbin {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (-not (Test-Path -LiteralPath $vswhere)) { Stop-Build "vswhere.exe was not found at $vswhere; install the Visual Studio Build Tools (README)." }
+    $ErrorActionPreference = 'Continue'
     $found = @(& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Where-Object { $_ })
     if ($LASTEXITCODE -ne 0 -or $found.Count -eq 0) { Stop-Build 'dumpbin.exe was not found through vswhere; install the MSVC x64 build tools (README).' }
     @($found | Sort-Object)[-1]
@@ -84,6 +89,7 @@ function Test-BuildId([string]$Exe, [string]$Hash) {
 
 # LA6: no Visual C++ redistributable DLL or WebView2Loader.dll among the imports or delay imports.
 function Test-Imports([string]$Dumpbin, [string]$Exe) {
+    $ErrorActionPreference = 'Continue'
     $global:LASTEXITCODE = 0
     $lines = @(& $Dumpbin /nologo /dependents $Exe)
     if ($LASTEXITCODE -ne 0) { return @("dumpbin /dependents failed on $Exe (exit code $LASTEXITCODE)") }
@@ -100,7 +106,9 @@ if (-not (Test-Path -LiteralPath $releaseConfig)) { Stop-Build "$releaseConfig i
 $dumpbin = Find-Dumpbin
 
 Assert-Clean 'before the build'
+$ErrorActionPreference = 'Continue'
 $hash = "$(& git -C $root rev-parse --verify HEAD)".Trim()
+$ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE -ne 0 -or $hash -notmatch '^[0-9a-f]{40}$') { Stop-Build 'could not read the HEAD commit.' }
 
 # Tauri uses a makensis from NSIS_PATH or PATH before its own hash-checked NSIS download, so neither may offer one.
