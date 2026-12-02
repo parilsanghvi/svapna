@@ -230,6 +230,21 @@ export function Composer({
               e.preventDefault();
               void store.submit(chatId);
             } else if (
+              e.key === "Tab" &&
+              !e.shiftKey &&
+              !e.ctrlKey &&
+              !e.altKey &&
+              !e.metaKey
+            ) {
+              // P2.6 P3: Tab from the composer reaches a waiting card.
+              const button = document.querySelector<HTMLButtonElement>(
+                "[data-ask-live] button:enabled",
+              );
+              if (button !== null) {
+                e.preventDefault();
+                button.focus();
+              }
+            } else if (
               e.ctrlKey &&
               !e.shiftKey &&
               e.key.toLowerCase() === "z"

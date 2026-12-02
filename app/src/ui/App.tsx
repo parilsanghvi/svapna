@@ -93,9 +93,20 @@ export function App({ store }: { store: AppStore }) {
     void store.start();
   }, [store]);
 
-  // Ctrl+N starts a new chat (S2), Ctrl+Shift+N one in the open chat's folder (F3); the store ignores both while not connected.
+  // Ctrl+N starts a new chat (S2), Ctrl+Shift+N one in the open chat's folder (F3); the store ignores both while not connected. Ctrl+J opens the chat waiting longest (P2.6 P7), never WebView2's downloads.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (
+        e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.metaKey &&
+        e.key.toLowerCase() === "j"
+      ) {
+        e.preventDefault();
+        store.openLongestWaiting();
+        return;
+      }
       if (!e.ctrlKey || e.altKey || e.key.toLowerCase() !== "n") {
         return;
       }

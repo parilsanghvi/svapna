@@ -1,5 +1,5 @@
 // The sidebar of chats and the status line with its notices (P1.6 S1, S2, S11, S12, C28).
-import { compact } from "../model/copy";
+import { CARD_COPY, compact } from "../model/copy";
 import { type AppStore, type SidebarEntry, useAppState } from "../model/store";
 
 const STATE_LABEL: Record<string, string> = {
@@ -54,9 +54,13 @@ export function Sidebar({ store }: { store: AppStore }) {
               <span className="chat-folder">{folderName(info.folder)}</span>
               <span className="chat-meta">
                 {created(info.createdAt)}
-                <span className={`state ${info.state}`}>
-                  {STATE_LABEL[info.state] ?? info.state}
-                </span>
+                {info.pendingAsk ? (
+                  <span className="state waiting">{CARD_COPY.badge}</span>
+                ) : (
+                  <span className={`state ${info.state}`}>
+                    {STATE_LABEL[info.state] ?? info.state}
+                  </span>
+                )}
               </span>
             </button>
             <button

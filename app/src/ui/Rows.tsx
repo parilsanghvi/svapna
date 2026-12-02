@@ -1,9 +1,10 @@
 // The chat's rows, virtualised with finished rows memoised, sticking to the bottom while the reader is there (P1.6 S4, A10).
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type Row, isWorking } from "../model/chat";
-import { retryCopy, retryDoneCopy } from "../model/copy";
+import { type Row, isWorking, liveAsk } from "../model/chat";
+import { CARD_COPY, retryCopy, retryDoneCopy } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
+import { AskView, useAskKeys } from "./AskCard";
 import { MarkdownText } from "./Markdown";
 
 function Countdown({ row }: { row: Extract<Row, { kind: "retry" }> }) {
@@ -105,6 +106,8 @@ const RowView = memo(function RowView({
       return <div className="row quiet">{row.text}</div>;
     case "stop":
       return <div className="row stop">{row.message}</div>;
+    case "ask":
+      return <AskView store={store} chatId={chatId} row={row} />;
   }
 });
 
@@ -132,12 +135,27 @@ export function ChatRows({
   });
   const total = virtualizer.getTotalSize();
   const working = view !== undefined && isWorking(view, state === "running");
+  const waiting = useAppState(store, (s) => liveAsk(s.views[chatId]) !== null);
+  const reveal = useAppState(store, (s) => s.reveal === chatId);
+  useAskKeys(store, chatId, parent);
   useLayoutEffect(() => {
     const el = parent.current;
     if (el !== null && atBottom.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [rows, total, working]);
+  }, [rows, total, working, waiting]);
+  // P2.6 P7: Ctrl+J brings the waiting card into view once it is shown.
+  useEffect(() => {
+    if (!reveal) {
+      return;
+    }
+    const ask = liveAsk(store.getSnapshot().views[chatId]);
+    const at = ask === null ? -1 : rows.indexOf(ask);
+    if (at >= 0) {
+      virtualizer.scrollToIndex(at, { align: "center" });
+      store.revealed();
+    }
+  }, [reveal, rows, store, chatId, virtualizer]);
   const lastSeq = view?.lastSeq ?? 0;
   return (
     <div
@@ -170,7 +188,11 @@ export function ChatRows({
           );
         })}
       </div>
-      {working && <div className="row quiet working">Working…</div>}
+      {waiting ? (
+        <div className="row quiet working">{CARD_COPY.waiting}</div>
+      ) : (
+        working && <div className="row quiet working">Working…</div>
+      )}
     </div>
   );
 }
