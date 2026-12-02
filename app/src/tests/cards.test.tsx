@@ -630,7 +630,7 @@ describe("P2: what the card shows", () => {
     }
   });
 
-  test.skip('T-P2.6-10 g (code bug, P2 with Q7): an empty description "" shows the "The agent says:" label; Q7 says it counts as absent', async () => {
+  test('T-P2.6-10 g (P2 with Q7; was a code bug, fixed in e54d6a9): an empty description "" counts as absent: no label', async () => {
     await chat(pa({ description: "" }));
     expect(card()?.textContent).not.toContain(CARD_COPY.agentSays);
   });
@@ -806,7 +806,7 @@ describe("P2: what the card shows", () => {
     }
   });
 
-  test.skip('T-P2.6-14 (code bug, P2 with Q13): empty content shows "1 line" and a lone CR does not count as a break; Q13 says "0 lines" and a lone CR is a break', async () => {
+  test('T-P2.6-14 (P2 with Q13; was a code bug, fixed in e54d6a9): empty content is "0 lines" and a lone CR counts as a break', async () => {
     await chat(writeChat(""));
     expect(card()?.querySelector(".ask-count")?.textContent).toBe("0 lines");
     document.body.innerHTML = "";
@@ -1725,7 +1725,7 @@ describe("P7: waiting on you and Ctrl+J", () => {
     expect(s.store.getSnapshot().openChatId).toBe("c3");
   });
 
-  test.skip("T-P2.6-44 start-up row (code bug, P7 with Q27): of two chats already waiting in the first list, Ctrl+J opens the older one", async () => {
+  test("T-P2.6-44 start-up row (P7 with Q27; was a code bug, fixed in e54d6a9): of two chats already waiting in the first list, Ctrl+J opens the older one", async () => {
     const s = await setup((fr) => {
       fr.chats = [
         info("c2", {
