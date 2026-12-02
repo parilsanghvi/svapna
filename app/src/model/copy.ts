@@ -1,4 +1,6 @@
-// What the window says (P1.6 S3, S8, S11, S12, C6, C28).
+// What the window says (P1.6 S3, S8, S11, S12, C6, C28; P2.6 P2, P5, P8).
+import type { PermissionAnswer } from "../generated/PermissionAnswer";
+import type { PermissionReason } from "../generated/PermissionReason";
 import type { RetryingReason } from "../generated/RetryingReason";
 import { isRelayError, reasonOf } from "../relay/types";
 
@@ -94,6 +96,8 @@ export function requestErrorCopy(e: unknown): string {
       return "There is nothing to resume.";
     case "notRunning":
       return "Nothing is running.";
+    case "notOffered":
+      return "That choice isn't offered for this.";
     default:
       return e.message;
   }
@@ -134,4 +138,129 @@ export function compact(n: number): string {
   const text =
     value >= 100 ? value.toFixed(0) : value.toFixed(1).replace(/\.0$/, "");
   return `${text}${unit}`;
+}
+
+// The ask reasons a card explains, highest priority first (P2.6 P2).
+const REASON_ORDER: PermissionReason[] = [
+  "alwaysAsk",
+  "userAsk",
+  "scriptChanged",
+  "secretFile",
+  "notFullyParsed",
+  "powershell",
+  "outsideWorkspace",
+  "gitFolder",
+  "defaultAsk",
+];
+
+type ToolKind = "shell" | "write" | "read" | "other";
+
+export function toolKind(tool: string): ToolKind {
+  switch (tool) {
+    case "run_shell":
+      return "shell";
+    case "edit_file":
+    case "write_file":
+      return "write";
+    case "read_file":
+    case "list":
+    case "search":
+      return "read";
+    default:
+      return "other";
+  }
+}
+
+const REASON_COPY: Record<
+  ToolKind,
+  Partial<Record<PermissionReason, string>>
+> = {
+  shell: {
+    alwaysAsk:
+      "This command involves svapna's own data folder, so svapna always asks.",
+    userAsk: "One of your permission rules says to ask before this command.",
+    scriptChanged: "This runs a script the agent changed, so svapna asks.",
+    secretFile:
+      "This command names a file that may hold secrets, so svapna asks.",
+    notFullyParsed: "This command couldn't be fully read, so svapna asks.",
+    powershell: "svapna can't fully read PowerShell commands, so it asks.",
+    outsideWorkspace:
+      "This command uses a path outside the chat's copy of your repo.",
+    gitFolder: "This command uses the repo's .git folder.",
+    defaultAsk: "svapna asks before running a command no rule allows.",
+  },
+  write: {
+    alwaysAsk:
+      "This writes in svapna's own data folder, so svapna always asks.",
+    userAsk: "One of your permission rules says to ask before this change.",
+    secretFile: "This writes a file that may hold secrets, so svapna asks.",
+    outsideWorkspace: "This writes outside the chat's copy of your repo.",
+    gitFolder: "This writes in the repo's .git folder.",
+    defaultAsk: "svapna asks before changing files.",
+  },
+  read: {
+    alwaysAsk: "This reads svapna's own data folder, so svapna always asks.",
+    userAsk: "One of your permission rules says to ask before this read.",
+    secretFile: "This reads a file that may hold secrets, so svapna asks.",
+    outsideWorkspace: "This reads outside the chat's copy of your repo.",
+    gitFolder: "This reads the repo's .git folder.",
+    defaultAsk: "svapna asks before reading this.",
+  },
+  other: {
+    defaultAsk: "svapna asks before this action.",
+  },
+};
+
+// The highest-priority known reason's line; anything else shows defaultAsk's line for the tool.
+export function reasonCopy(tool: string, reasons: PermissionReason[]): string {
+  const copy = REASON_COPY[toolKind(tool)];
+  const fallback = copy.defaultAsk ?? "svapna asks before this action.";
+  const top = REASON_ORDER.find((r) => reasons.includes(r));
+  return top === undefined ? fallback : (copy[top] ?? fallback);
+}
+
+export const CARD_COPY = {
+  agentSays: "The agent says:",
+  rule: "Always allow adds this rule:",
+  cantShow: "svapna can't show this change, so you can only deny it.",
+  lines: (n: number) => (n === 1 ? "1 line" : `${String(n)} lines`),
+  allowOnce: "Allow once",
+  alwaysAllow: "Always allow",
+  deny: "Deny",
+  yes: "Yes",
+  no: "No",
+  undo: "Undo",
+  initQuestion:
+    "This folder isn't a git repository. svapna works on a private copy of your repo, which needs git. Initialise git here?",
+  initWhere: ["A ", ".git", " folder will be created in ", "."] as const,
+  waiting: "waiting for your answer",
+  badge: "waiting on you",
+  ruleRemoved: "Rule removed",
+  ruleGone: "That rule was already removed.",
+};
+
+export function foldCopy(
+  offer: "permission" | "init",
+  status:
+    | { state: "answered"; answer: PermissionAnswer; ruleId: string | null }
+    | { state: "cancelled" },
+): string {
+  if (status.state === "cancelled") {
+    return "Not answered (stopped)";
+  }
+  if (offer === "init") {
+    return status.answer === "deny"
+      ? "Kept read-only"
+      : "You chose to initialise git";
+  }
+  switch (status.answer) {
+    case "allowOnce":
+      return "Allowed once";
+    case "alwaysAllow":
+      return status.ruleId === null
+        ? "Allowed once (the rule couldn't be saved)"
+        : "Always allowed:";
+    case "deny":
+      return "Denied";
+  }
 }

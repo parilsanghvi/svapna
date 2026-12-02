@@ -1,5 +1,7 @@
 // One chat as the window shows it: rows built from its events, applied strictly in seq order (P1.6 S4, S5).
 import type { ChatEvent } from "../generated/ChatEvent";
+import type { PermissionAnswer } from "../generated/PermissionAnswer";
+import type { PermissionReason } from "../generated/PermissionReason";
 import type { QueuedMessage } from "../generated/QueuedMessage";
 import type { RetryingReason } from "../generated/RetryingReason";
 import type { StopReason } from "../generated/StopReason";
@@ -36,7 +38,31 @@ export type Row =
       arrivedAt: number;
     }
   | { kind: "note"; id: string; text: string }
-  | { kind: "stop"; id: string; reason: StopReason; message: string };
+  | { kind: "stop"; id: string; reason: StopReason; message: string }
+  | AskRow;
+
+export type AskStatus =
+  | { state: "waiting" }
+  | { state: "answered"; answer: PermissionAnswer; ruleId: string | null }
+  | { state: "cancelled" };
+
+// A permission prompt or an init offer, with the tool call's arguments when its toolCall is in the chat (P2.6 P2, P8).
+export interface AskRow {
+  kind: "ask";
+  id: string;
+  askId: string;
+  callId: string;
+  offer: "permission" | "init";
+  tool: string;
+  summary: string;
+  reasons: PermissionReason[];
+  description: string | null;
+  alwaysAllow: string | null;
+  folder: string;
+  call: Record<string, JsonValue | undefined> | null;
+  status: AskStatus;
+  undone: boolean;
+}
 
 export interface ChatView {
   chatId: string;
@@ -49,6 +75,7 @@ export interface ChatView {
   pending: QueuedMessage[];
   returned: QueuedMessage[];
   queueNotice: boolean;
+  replayTo: number | null;
 }
 
 export function emptyView(chatId: string): ChatView {
@@ -63,10 +90,12 @@ export function emptyView(chatId: string): ChatView {
     pending: [],
     returned: [],
     queueNotice: false,
+    replayTo: null,
   };
 }
 
 const HARNESS_PREFIX = "[svapna harness note, not from the user]";
+const REMINDER_LINE = "svapna reminded the agent to finish the task";
 
 function push(view: ChatView, key: string, row: Row): ChatView {
   return {
@@ -190,6 +219,9 @@ export function applyEvent(
         text: `The model's tool call was invalid, so svapna asked again: ${event.error}`,
       });
     case "harnessNote": {
+      if (event.kind === "reminder") {
+        return push(v, id, { kind: "note", id, text: REMINDER_LINE });
+      }
       const text = event.text.startsWith(HARNESS_PREFIX)
         ? event.text.slice(HARNESS_PREFIX.length).trim()
         : event.text;
@@ -213,18 +245,130 @@ export function applyEvent(
         reason: event.kind,
         message: event.message,
       });
+    case "permissionAsked":
+      return push(v, `a:${event.askId}`, {
+        kind: "ask",
+        id,
+        askId: event.askId,
+        callId: event.callId,
+        offer: "permission",
+        tool: event.tool,
+        summary: event.summary,
+        reasons: event.reasons,
+        description: event.description ?? null,
+        alwaysAllow: event.alwaysAllow,
+        folder: "",
+        call: callArgs(v, event.callId),
+        status: { state: "waiting" },
+        undone: false,
+      });
+    case "initGitOffered":
+      return push(v, `a:${event.askId}`, {
+        kind: "ask",
+        id,
+        askId: event.askId,
+        callId: event.callId,
+        offer: "init",
+        tool: "",
+        summary: "",
+        reasons: [],
+        description: null,
+        alwaysAllow: null,
+        folder: event.folder,
+        call: callArgs(v, event.callId),
+        status: { state: "waiting" },
+        undone: false,
+      });
+    case "permissionAnswered":
+      return update(v, `a:${event.askId}`, (row) =>
+        row.kind === "ask"
+          ? {
+              ...row,
+              status: {
+                state: "answered",
+                answer: event.answer,
+                ruleId: event.ruleId ?? null,
+              },
+            }
+          : row,
+      );
+    case "permissionCancelled":
+      return update(v, `a:${event.askId}`, (row) =>
+        row.kind === "ask" ? { ...row, status: { state: "cancelled" } } : row,
+      );
+    case "permissionRuleUndone":
+      return update(v, `a:${event.askId}`, (row) =>
+        row.kind === "ask" ? { ...row, undone: true } : row,
+      );
     case "messageStarted":
     case "cancelRequested":
-    case "permissionAsked":
-    case "permissionAnswered":
-    case "permissionCancelled":
-    case "permissionRuleUndone":
-    case "initGitOffered":
     case "modeChanged":
     case "taskFinished":
     case "taskDiscarded":
       return v;
   }
+}
+
+function callArgs(
+  view: ChatView,
+  callId: string,
+): Record<string, JsonValue | undefined> | null {
+  const at = view.index[`c:${callId}`];
+  const row = at === undefined ? undefined : view.rows[at];
+  return row?.kind === "tool" ? row.args : null;
+}
+
+export type AskChange =
+  | { kind: "edit"; oldString: string; newString: string }
+  | { kind: "write"; content: string }
+  | { kind: "none" }
+  | { kind: "missing" };
+
+// The change an edit or write ask holds, from its toolCall's arguments; missing when the toolCall isn't in the chat (P2.6 P2).
+export function changeOf(ask: AskRow): AskChange {
+  const a = ask.call;
+  if (ask.tool === "edit_file") {
+    return typeof a?.oldString === "string" && typeof a.newString === "string"
+      ? { kind: "edit", oldString: a.oldString, newString: a.newString }
+      : { kind: "missing" };
+  }
+  if (ask.tool === "write_file") {
+    return typeof a?.content === "string"
+      ? { kind: "write", content: a.content }
+      : { kind: "missing" };
+  }
+  return { kind: "none" };
+}
+
+// The answers a card offers: yes and no for an init offer, only Deny when the change can't be shown (P2.6 P2, P3, P8).
+export function choicesFor(ask: AskRow): PermissionAnswer[] {
+  if (ask.offer === "init") {
+    return ["allowOnce", "deny"];
+  }
+  if (changeOf(ask).kind === "missing") {
+    return ["deny"];
+  }
+  return ask.alwaysAllow === null
+    ? ["allowOnce", "deny"]
+    : ["allowOnce", "alwaysAllow", "deny"];
+}
+
+// The newest prompt still waiting, once the chat's events are applied up to the subscribe answer's lastSeq (P2.6 P1).
+export function liveAsk(view: ChatView | undefined): AskRow | null {
+  if (
+    view === undefined ||
+    view.replayTo === null ||
+    view.lastSeq < view.replayTo
+  ) {
+    return null;
+  }
+  for (let i = view.rows.length - 1; i >= 0; i -= 1) {
+    const row = view.rows[i];
+    if (row?.kind === "ask" && row.status.state === "waiting") {
+      return row;
+    }
+  }
+  return null;
 }
 
 // Whether the working indicator shows: the chat runs and no model text is streaming (S4, C22).

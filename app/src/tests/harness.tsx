@@ -316,11 +316,12 @@ export function stateChanged(
   chatId: string,
   state: ChatState,
   lastSeq: number,
+  pendingAsk = false,
 ): BatchItem {
   return {
     kind: "notification",
     method: "chat.stateChanged",
-    params: { chatId, state, lastSeq },
+    params: { chatId, state, lastSeq, pendingAsk },
   };
 }
 

@@ -10,8 +10,10 @@ import type { ChatStateChangedParams } from "../generated/ChatStateChangedParams
 import type { ChatSubscribeResult } from "../generated/ChatSubscribeResult";
 import type { ChatToolResultResult } from "../generated/ChatToolResultResult";
 import type { ChatUnqueueResult } from "../generated/ChatUnqueueResult";
+import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ConfigWarningParams } from "../generated/ConfigWarningParams";
 import type { HelloResult } from "../generated/HelloResult";
+import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { ProjectAskParams } from "../generated/ProjectAskParams";
 import type { ProjectWarningParams } from "../generated/ProjectWarningParams";
 import type { ProviderHasKeyResult } from "../generated/ProviderHasKeyResult";
@@ -27,7 +29,13 @@ import type {
   Relay,
 } from "../relay/types";
 import { reasonOf } from "../relay/types";
-import { type ChatView, applyEvent, emptyView } from "./chat";
+import {
+  type ChatView,
+  applyEvent,
+  choicesFor,
+  emptyView,
+  liveAsk,
+} from "./chat";
 import { requestErrorCopy } from "./copy";
 import { Draft } from "./draft";
 
@@ -35,6 +43,18 @@ export interface SidebarEntry {
   info: ChatInfo;
   // Which source set the state: a notification wins a tie with a list (S2).
   source: "list" | "note";
+}
+
+// A card's answer this window sent: pending until the daemon's event folds the card (P2.6 P4).
+export interface AnswerState {
+  choice: PermissionAnswer | null;
+  accepted: boolean;
+  error: string | null;
+}
+
+export interface UndoState {
+  phase: "idle" | "sending" | "done" | "gone";
+  error: string | null;
 }
 
 export interface AppState {
@@ -59,6 +79,10 @@ export interface AppState {
   keyCardClosedAt: string | null;
   keySaved: boolean;
   toolResults: Record<string, string>;
+  answers: Record<string, AnswerState>;
+  undos: Record<string, UndoState>;
+  workspacePaths: Record<string, string>;
+  reveal: string | null;
 }
 
 const initial: AppState = {
@@ -83,9 +107,14 @@ const initial: AppState = {
   keyCardClosedAt: null,
   keySaved: false,
   toolResults: {},
+  answers: {},
+  undos: {},
+  workspacePaths: {},
+  reveal: null,
 };
 
 const PROVIDER = "gemini";
+const DROPPED = { code: -32000, message: "", data: { relay: "disconnected" } };
 
 export class AppStore {
   private state: AppState = initial;
@@ -93,6 +122,8 @@ export class AppStore {
   private readonly drafts = new Map<string, Draft>();
   private readonly unqueueing = new Set<string>();
   private listInFlight = false;
+  private readonly waitingSince = new Map<string, number>();
+  private waitCounter = 0;
 
   constructor(readonly relay: Relay) {}
 
@@ -193,9 +224,34 @@ export class AppStore {
         patch.noticeDismissed = false;
       }
     }
+    if (item.state !== "connected" && was === "connected") {
+      patch.answers = this.revertUnsent();
+    }
     this.set(patch);
     if (item.state === "connected" && was !== "connected") {
       this.onConnected();
+    }
+  }
+
+  // P2.6 P4: a dropped connection sends a card that wasn't accepted back to waiting, with a one-line error.
+  private revertUnsent(): Record<string, AnswerState> {
+    const answers: Record<string, AnswerState> = {};
+    for (const [askId, a] of Object.entries(this.state.answers)) {
+      answers[askId] =
+        a.choice !== null && !a.accepted
+          ? { choice: null, accepted: false, error: requestErrorCopy(DROPPED) }
+          : a;
+    }
+    return answers;
+  }
+
+  // P2.6 P7: the order this window saw chats start waiting, for Ctrl+J.
+  private noteWaiting(chatId: string, pending: boolean): void {
+    if (!pending) {
+      this.waitingSince.delete(chatId);
+    } else if (!this.waitingSince.has(chatId)) {
+      this.waitCounter += 1;
+      this.waitingSince.set(chatId, this.waitCounter);
     }
   }
 
@@ -245,6 +301,17 @@ export class AppStore {
           sidebar[info.chatId] = { info, source: "list" };
         }
       }
+      for (const chatId of [...this.waitingSince.keys()]) {
+        if (sidebar[chatId] === undefined) {
+          this.waitingSince.delete(chatId);
+        }
+      }
+      const byAge = Object.values(sidebar).sort((a, b) =>
+        a.info.createdAt.localeCompare(b.info.createdAt),
+      );
+      for (const { info } of byAge) {
+        this.noteWaiting(info.chatId, info.pendingAsk);
+      }
       this.set({ sidebar });
     } catch {
       // The next connection or state change reloads it.
@@ -267,6 +334,18 @@ export class AppStore {
       case "chat.subscriptionEnded":
         this.onSubscriptionEnded(params as SubscriptionEndedParams);
         return;
+      case "chat.workspace": {
+        const w = params as ChatWorkspaceParams;
+        if (typeof w.path === "string") {
+          this.set({
+            workspacePaths: {
+              ...this.state.workspacePaths,
+              [w.chatId]: w.path,
+            },
+          });
+        }
+        return;
+      }
       case "usage.totals":
         this.set({ usage: params as UsageTotalsParams });
         return;
@@ -306,11 +385,17 @@ export class AppStore {
     if (p.lastSeq < known.info.lastSeq) {
       return;
     }
+    this.noteWaiting(p.chatId, p.pendingAsk);
     this.set({
       sidebar: {
         ...this.state.sidebar,
         [p.chatId]: {
-          info: { ...known.info, state: p.state, lastSeq: p.lastSeq },
+          info: {
+            ...known.info,
+            state: p.state,
+            lastSeq: p.lastSeq,
+            pendingAsk: p.pendingAsk,
+          },
           source: "note",
         },
       },
@@ -405,7 +490,7 @@ export class AppStore {
       resubscribeAgain: false,
     }));
     try {
-      await this.req<ChatSubscribeResult>("chat.subscribe", {
+      const r = await this.req<ChatSubscribeResult>("chat.subscribe", {
         chatId,
         afterSeq: view.lastSeq,
       });
@@ -414,6 +499,7 @@ export class AppStore {
         ...v,
         resubscribing: false,
         resubscribeAgain: false,
+        replayTo: r.lastSeq,
       }));
       if (again) {
         void this.subscribeChat(chatId);
@@ -444,7 +530,13 @@ export class AppStore {
       this.state.views[chatId] === undefined
         ? { ...this.state.views, [chatId]: emptyView(chatId) }
         : this.state.views;
-    this.set({ openChatId: chatId, views, composerError: null, banner: null });
+    this.set({
+      openChatId: chatId,
+      views,
+      composerError: null,
+      banner: null,
+      reveal: this.state.reveal === chatId ? chatId : null,
+    });
     if (this.state.connection === "connected") {
       void this.subscribeChat(chatId);
     }
@@ -598,6 +690,96 @@ export class AppStore {
     } finally {
       this.unqueueing.delete(queueId);
     }
+  }
+
+  // P2.6 P4, N1, L4: only from a key press or click; nothing while disconnected or while an answer is pending.
+  async answer(
+    chatId: string,
+    askId: string,
+    choice: PermissionAnswer,
+  ): Promise<void> {
+    if (this.state.connection !== "connected") {
+      return;
+    }
+    const ask = liveAsk(this.state.views[chatId]);
+    if (
+      ask?.askId !== askId ||
+      (this.state.answers[askId]?.choice ?? null) !== null
+    ) {
+      return;
+    }
+    if (!choicesFor(ask).includes(choice)) {
+      return;
+    }
+    this.setAnswer(askId, { choice, accepted: false, error: null });
+    try {
+      await this.req("permission.answer", { chatId, askId, answer: choice });
+      this.setAnswer(askId, { choice, accepted: true, error: null });
+    } catch (e) {
+      if (reasonOf(e) === "notPending") {
+        this.setAnswer(askId, { choice, accepted: true, error: null });
+        return;
+      }
+      this.setAnswer(askId, {
+        choice: null,
+        accepted: false,
+        error: requestErrorCopy(e),
+      });
+    }
+  }
+
+  private setAnswer(askId: string, a: AnswerState): void {
+    this.set({ answers: { ...this.state.answers, [askId]: a } });
+  }
+
+  // P2.6 P6: Undo removes the rule the answer wrote, from a click only.
+  async undo(chatId: string, askId: string, ruleId: string): Promise<void> {
+    const projectId = this.state.sidebar[chatId]?.info.projectId;
+    const phase = this.state.undos[askId]?.phase ?? "idle";
+    if (
+      this.state.connection !== "connected" ||
+      projectId === undefined ||
+      phase !== "idle"
+    ) {
+      return;
+    }
+    this.setUndo(askId, { phase: "sending", error: null });
+    try {
+      await this.req("rules.remove", { projectId, ruleId, chatId, askId });
+      this.setUndo(askId, { phase: "done", error: null });
+    } catch (e) {
+      if (reasonOf(e) === "unknownRule") {
+        this.setUndo(askId, { phase: "gone", error: null });
+        return;
+      }
+      this.setUndo(askId, { phase: "idle", error: requestErrorCopy(e) });
+    }
+  }
+
+  private setUndo(askId: string, u: UndoState): void {
+    this.set({ undos: { ...this.state.undos, [askId]: u } });
+  }
+
+  // P2.6 P7: Ctrl+J opens the chat waiting longest and brings its card into view; nothing when none waits.
+  openLongestWaiting(): void {
+    let best: string | null = null;
+    let bestAt = Infinity;
+    for (const { info } of Object.values(this.state.sidebar)) {
+      const at = this.waitingSince.get(info.chatId);
+      if (info.pendingAsk && at !== undefined && at < bestAt) {
+        best = info.chatId;
+        bestAt = at;
+      }
+    }
+    if (best === null) {
+      return;
+    }
+    this.set({ reveal: best });
+    this.openChat(best);
+  }
+
+  revealed(): void {
+    this.set({ reveal: null });
   }
 
   async fetchToolResult(chatId: string, seq: number): Promise<void> {
