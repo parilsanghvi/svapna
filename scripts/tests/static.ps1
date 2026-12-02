@@ -1189,7 +1189,7 @@ Test-Case 'T-P1.6-172' 'no raw HTML paths in the frontend; markdown with raw HTM
     foreach ($d in (Get-NpmDeps 'dependencies')) { if ($d.Name -in @('rehype-raw', 'rehype-react')) { "raw HTML renderer dependency: $($d.Name)" } }
 }
 
-Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold L1 so far (N2, A2, A7; P2.6 L1)' {
+Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1 (N2, A2, A7; P2.6 L1)' {
     foreach ($f in (Get-AppSources)) {
         $t = Read-Text $f
         foreach ($m in [regex]::Matches($t, 'invoke(<[^>]*>)?\(\s*"([^"]+)"')) {
@@ -1200,10 +1200,11 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         if ($t -match '"chat\.get"') { "${f}: names chat.get (A7)" }
         if ($t -match '"daemon\.shutdown"|"provider\.setKey"') { "${f}: names a method outside the allow-list" }
     }
-    # P1.6 A2's list plus each slice's part of P2.6 L1; a later slice adds its methods here (rest of L1: chat.delete, chat.setMode, rules.acknowledge, task.markDone, task.close, task.discard).
+    # P1.6 A2's list plus P2.6 L1 (the card slice's two, then the rest of the package's six); a later package adds its methods here.
     $l1 = @(
         'chat.cancel', 'chat.create', 'chat.list', 'chat.queue', 'chat.resume', 'chat.send', 'chat.subscribe', 'chat.toolResult', 'chat.unqueue', 'chat.unsubscribe', 'project.answer', 'project.resolve', 'provider.hasKey'
         'permission.answer', 'rules.remove'
+        'chat.delete', 'chat.setMode', 'rules.acknowledge', 'task.markDone', 'task.close', 'task.discard'
     )
     $want = @($l1 | Sort-Object)
     $types = Read-Text 'app/src/relay/types.ts'
