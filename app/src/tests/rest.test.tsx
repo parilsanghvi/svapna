@@ -1027,7 +1027,7 @@ describe("X: Delete chat", () => {
     expect(document.querySelector('textarea[aria-label="Message"]')).toBeNull();
   });
 
-  test.skip("T-P2.6-85 (code bug, X4 with Q16, low: a race) a stale chat.list after chat.deleted does not bring the row back", async () => {
+  test("T-P2.6-85 (X4 with Q16; was a code bug, fixed in dc89aae) a stale chat.list after chat.deleted does not bring the row back", async () => {
     const s = await chat([], { others: [info("c2")] });
     await push(s, [note("chat.deleted", { chatId: "c2" })]);
     await push(s, [stateChanged("c9", "idle", 1)]);
