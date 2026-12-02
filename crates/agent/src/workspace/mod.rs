@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use svapna_store::{GitIdentity, StoreError, WorkspaceRecord};
 
 pub use checks::{MIN_GIT_VERSION, read_only_message};
+pub(crate) use commit::is_svapna_trailer;
 pub use commit::{commit_task, discard_task, has_changes};
 pub use delete::{
     DeleteOutcome, Unbrought, check_unbrought, delete_clone_folder, recover_at_start,

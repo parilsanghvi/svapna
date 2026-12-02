@@ -894,7 +894,7 @@ fn exclude_spec(path: &str) -> String {
 }
 
 /// Whether a message line, after leading whitespace, starts `svapna-` in any letter case, then trailer-key characters, optional whitespace and a colon (K1, P2.5 Q37).
-fn is_svapna_trailer(line: &str) -> bool {
+pub(crate) fn is_svapna_trailer(line: &str) -> bool {
     let Some((key, _)) = line.trim_start().split_once(':') else {
         return false;
     };
@@ -1188,20 +1188,25 @@ pub fn has_changes(
         ]),
         "the changed files could not be listed",
     )?;
-    if !tracked.nul_list().is_empty() {
+    // Q4: what K1 would leave out (a nested repository, a link or what lies behind one, a hard-linked new file) is no change.
+    let counts = |path: &str, new: bool| {
+        if path.ends_with('/') {
+            return false;
+        }
+        if !matches!(super::fsops::first_link(&op.root, path), Ok(None)) {
+            return false;
+        }
+        !(new
+            && fsinfo::entry_info(&under(&op.root, path))
+                .is_ok_and(fsinfo::EntryInfo::is_hard_linked))
+    };
+    if tracked.nul_list().iter().any(|p| counts(p, false)) {
         return Ok(true);
     }
     let untracked = op.must(
         op.at(),
-        Call::new([
-            "ls-files",
-            "-z",
-            "--others",
-            "--exclude-standard",
-            "--directory",
-            "--no-empty-directory",
-        ]),
+        Call::new(["ls-files", "-z", "--others", "--exclude-standard"]),
         "the new files could not be listed",
     )?;
-    Ok(!untracked.nul_list().is_empty())
+    Ok(untracked.nul_list().iter().any(|p| counts(p, true)))
 }
