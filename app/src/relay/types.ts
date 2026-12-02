@@ -16,6 +16,8 @@ export const ALLOWED_METHODS = [
   "chat.queue",
   "chat.unqueue",
   "chat.toolResult",
+  "permission.answer",
+  "rules.remove",
   "provider.hasKey",
 ] as const;
 
