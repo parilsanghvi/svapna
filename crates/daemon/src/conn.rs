@@ -416,21 +416,16 @@ impl Connection {
                         .await;
                 }
                 method::TASK_MARK_DONE => {
-                    let outcome =
-                        chats::task_action(&self.shared, params.as_ref(), TaskAction::MarkDone)
-                            .await;
-                    self.reply_chat(id, method::TASK_MARK_DONE, outcome).await;
+                    self.task_method(id, params, TaskAction::MarkDone, method::TASK_MARK_DONE)
+                        .await;
                 }
                 method::TASK_CLOSE => {
-                    let outcome =
-                        chats::task_action(&self.shared, params.as_ref(), TaskAction::Close).await;
-                    self.reply_chat(id, method::TASK_CLOSE, outcome).await;
+                    self.task_method(id, params, TaskAction::Close, method::TASK_CLOSE)
+                        .await;
                 }
                 method::TASK_DISCARD => {
-                    let outcome =
-                        chats::task_action(&self.shared, params.as_ref(), TaskAction::Discard)
-                            .await;
-                    self.reply_chat(id, method::TASK_DISCARD, outcome).await;
+                    self.task_method(id, params, TaskAction::Discard, method::TASK_DISCARD)
+                        .await;
                 }
                 _ => {
                     self.reply_error(Some(id), Some(&method), ErrorCode::MethodNotFound)
@@ -439,6 +434,19 @@ impl Connection {
             },
         }
         Flow::Continue
+    }
+
+    /// `task.markDone`, `task.close` and `task.discard` (P2.5 X5): the events the method stored go out before its answer (Q27).
+    async fn task_method(
+        &mut self,
+        id: RequestId,
+        params: Option<Value>,
+        action: TaskAction,
+        name: &'static str,
+    ) {
+        let outcome = chats::task_action(&self.shared, params.as_ref(), action).await;
+        self.drain_outbox().await;
+        self.reply_chat(id, name, outcome).await;
     }
 
     /// `chat.send` (P1.4 M2, G3): the answer, then the `userMessage` event, then the loop.
