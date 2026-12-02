@@ -1,7 +1,11 @@
 // The window: sidebar, the open chat, the status line, and the cards (P1.6 S1).
 import { useEffect } from "react";
 import { type AppStore, useAppState } from "../model/store";
-import { ConnectionCards, KeyCard, ProjectAskCard } from "./Cards";
+import { DELETE_COPY } from "../model/copy";
+import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
+import { Escaped } from "./AskCard";
+import { TaskActions } from "./Tasks";
+import { WorkspaceLine } from "./Workspace";
 import { Sidebar, StatusLine } from "./Chrome";
 import { Composer } from "./Composer";
 import { ChatRows } from "./Rows";
@@ -22,6 +26,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     (s) => s.views[chatId]?.queueNotice ?? false,
   );
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const deleted = useAppState(store, (s) => s.views[chatId]?.deleted ?? false);
   const state = info?.state ?? null;
 
   // S6: Esc anywhere in the chat stops a running answer; an open card handles Esc first.
@@ -30,7 +35,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
       if (e.key !== "Escape" || e.isComposing) {
         return;
       }
-      if (state === "running" || state === "interrupted") {
+      if (!deleted && (state === "running" || state === "interrupted")) {
         void store.cancel(chatId);
       }
     };
@@ -38,7 +43,17 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [store, chatId, state]);
+  }, [store, chatId, state, deleted]);
+
+  if (deleted) {
+    return (
+      <section className="chat">
+        <div className="empty">
+          <p>{DELETE_COPY.deleted}</p>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="chat">
@@ -63,6 +78,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
             {GIT_WARNING[warning.state] ?? ""}
           </span>
         )}
+        <WorkspaceLine store={store} chatId={chatId} />
       </header>
       {queueNotice && (
         <div className="notice">
@@ -79,6 +95,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
         </div>
       )}
       <ChatRows store={store} chatId={chatId} />
+      <TaskActions store={store} chatId={chatId} />
       <Composer key={chatId} store={store} chatId={chatId} />
     </section>
   );
@@ -88,6 +105,7 @@ export function App({ store }: { store: AppStore }) {
   const open = useAppState(store, (s) => s.openChatId);
   const connection = useAppState(store, (s) => s.connection);
   const banner = useAppState(store, (s) => s.banner);
+  const deleteNotice = useAppState(store, (s) => s.deleteNotice);
 
   useEffect(() => {
     void store.start();
@@ -144,6 +162,44 @@ export function App({ store }: { store: AppStore }) {
             </button>
           </div>
         )}
+        {deleteNotice !== null && (
+          <div className="banner">
+            {deleteNotice.path === null ? (
+              DELETE_COPY.later
+            ) : (
+              <>
+                {DELETE_COPY.keptBefore}
+                <code>
+                  <Escaped text={deleteNotice.path} />
+                </code>
+                {deleteNotice.unbrought
+                  ? DELETE_COPY.keptUnbrought
+                  : DELETE_COPY.keptUnchecked}
+                <button
+                  type="button"
+                  className="copy"
+                  onClick={() => {
+                    const path = deleteNotice.path ?? "";
+                    void navigator.clipboard
+                      .writeText(path)
+                      .catch(() => undefined);
+                  }}
+                >
+                  Copy
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => {
+                store.dismissDeleteNotice();
+              }}
+            >
+              ×
+            </button>
+          </div>
+        )}
         {open === null ? (
           <div className="empty">
             <p>Pick a folder to start a chat about it.</p>
@@ -165,6 +221,7 @@ export function App({ store }: { store: AppStore }) {
       <ConnectionCards store={store} />
       <KeyCard store={store} />
       <ProjectAskCard store={store} />
+      <DeleteCard store={store} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 // Blocking cards: daemon died, connection errors, the key, the project identity question (P1.6 S3, S8, S10, S11).
 import { useEffect, useRef } from "react";
-import { connectErrorCopy } from "../model/copy";
+import { DELETE_COPY, connectErrorCopy } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import type { ErrorDetail } from "../relay/types";
 
@@ -195,6 +195,44 @@ export function KeyCard({ store }: { store: AppStore }) {
           </div>
         </form>
       )}
+    </Card>
+  );
+}
+
+// X1, Q22: Delete chat confirms once; Esc closes it; the confirm button waits while disconnected.
+export function DeleteCard({ store }: { store: AppStore }) {
+  const chatId = useAppState(store, (s) => s.deleteConfirm);
+  const connected = useAppState(store, (s) => s.connection === "connected");
+  if (chatId === null) {
+    return null;
+  }
+  return (
+    <Card
+      title={DELETE_COPY.title}
+      onClose={() => {
+        store.closeDelete();
+      }}
+    >
+      <p>{DELETE_COPY.confirm}</p>
+      <div className="actions">
+        <button
+          type="button"
+          disabled={!connected}
+          onClick={() => {
+            void store.confirmDelete();
+          }}
+        >
+          {DELETE_COPY.delete}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            store.closeDelete();
+          }}
+        >
+          {DELETE_COPY.cancel}
+        </button>
+      </div>
     </Card>
   );
 }

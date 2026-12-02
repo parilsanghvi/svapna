@@ -2,11 +2,11 @@
 import { type RefObject, useEffect } from "react";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import { type AskRow, changeOf, choicesFor, liveAsk } from "../model/chat";
-import { CARD_COPY, foldCopy, reasonCopy } from "../model/copy";
+import { CARD_COPY, RULES_COPY, foldCopy, reasonCopy } from "../model/copy";
 import { escapePieces } from "../model/escape";
 import { type AppStore, useAppState } from "../model/store";
 
-function Escaped({ text }: { text: string }) {
+export function Escaped({ text }: { text: string }) {
   return (
     <>
       {escapePieces(text).map((p, i) =>
@@ -198,6 +198,12 @@ function Folded({
 }) {
   const undo = useAppState(store, (s) => s.undos[row.askId]);
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const held = useAppState(store, (s) => {
+    const projectId = s.sidebar[chatId]?.info.projectId;
+    return (
+      projectId !== undefined && s.rules[projectId]?.state === "changedOutside"
+    );
+  });
   if (row.status.state === "waiting") {
     return null;
   }
@@ -233,6 +239,7 @@ function Folded({
       >
         {CARD_COPY.undo}
       </button>
+      {held && <> {RULES_COPY.inactive}</>}
       {undo?.error != null && <div className="ask-error">{undo.error}</div>}
     </div>
   );

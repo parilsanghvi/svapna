@@ -1,0 +1,150 @@
+// Task dividers and the open task's Mark done, Close task and Discard, with Discard's confirmation (P2.6 T1 to T5).
+import { useEffect } from "react";
+import type { Row } from "../model/chat";
+import { TASK_COPY, filesCopy, flagsCopy, taskTitle } from "../model/copy";
+import { type AppStore, useAppState } from "../model/store";
+
+export function TaskEnd({ row }: { row: Extract<Row, { kind: "taskEnd" }> }) {
+  return (
+    <div className="row task-divider">
+      <div className="task-title">{taskTitle(row.by, row.closedAs)}</div>
+      <div className="task-meta">
+        {filesCopy(row.filesChanged)}
+        {row.commit !== null && (
+          <>
+            {" · "}
+            <code>{row.commit.slice(0, 7)}</code>
+          </>
+        )}
+        {" · "}
+        {TASK_COPY.noChecks}
+      </div>
+      {row.flags.length > 0 && (
+        <div className="task-flags">{flagsCopy(row.flags)}</div>
+      )}
+    </div>
+  );
+}
+
+export function TaskDiscarded({
+  row,
+}: {
+  row: Extract<Row, { kind: "taskDiscarded" }>;
+}) {
+  return (
+    <div className="row task-divider">
+      <div className="task-title">{TASK_COPY.discarded(row.files)}</div>
+      {row.flags.length > 0 && (
+        <div className="task-flags">{flagsCopy(row.flags)}</div>
+      )}
+    </div>
+  );
+}
+
+function DiscardConfirm({ store }: { store: AppStore }) {
+  const connected = useAppState(store, (s) => s.connection === "connected");
+  // T4: Esc closes the confirmation before anything else, so it never stops the answer.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) {
+        return;
+      }
+      e.stopImmediatePropagation();
+      store.closeDiscard();
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => {
+      window.removeEventListener("keydown", onKey, { capture: true });
+    };
+  }, [store]);
+  return (
+    <div className="task-confirm" role="alertdialog" aria-label="Discard">
+      <p>{TASK_COPY.confirmDiscard}</p>
+      <div className="actions">
+        <button
+          type="button"
+          disabled={!connected}
+          onClick={() => {
+            void store.confirmDiscard();
+          }}
+        >
+          {TASK_COPY.discard}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            store.closeDiscard();
+          }}
+        >
+          {TASK_COPY.cancel}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// T3: under the latest open task when no answer runs and the chat isn't resuming; Discard hidden in read-only chats (Q9).
+export function TaskActions({
+  store,
+  chatId,
+}: {
+  store: AppStore;
+  chatId: string;
+}) {
+  const info = useAppState(store, (s) => s.sidebar[chatId]?.info);
+  const fromEvents = useAppState(
+    store,
+    (s) => s.views[chatId]?.taskOpen ?? null,
+  );
+  const deleted = useAppState(store, (s) => s.views[chatId]?.deleted ?? false);
+  const connected = useAppState(store, (s) => s.connection === "connected");
+  const busy = useAppState(store, (s) => s.taskBusy[chatId]);
+  const error = useAppState(store, (s) => s.taskErrors[chatId]);
+  const confirming = useAppState(store, (s) => s.discardConfirm === chatId);
+  const readOnly = useAppState(store, () => store.isReadOnly(chatId));
+  if (info === undefined || deleted) {
+    return null;
+  }
+  const open = fromEvents ?? info.openTask;
+  if (!open || info.state === "running" || info.state === "interrupted") {
+    return null;
+  }
+  const disabled = !connected || busy !== undefined;
+  return (
+    <div className="task-actions">
+      <div className="actions">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => {
+            void store.taskAction(chatId, "markDone");
+          }}
+        >
+          {TASK_COPY.markDone}
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => {
+            void store.taskAction(chatId, "close");
+          }}
+        >
+          {TASK_COPY.close}
+        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            disabled={disabled || confirming}
+            onClick={() => {
+              store.openDiscard(chatId);
+            }}
+          >
+            {TASK_COPY.discard}
+          </button>
+        )}
+      </div>
+      {confirming && !readOnly && <DiscardConfirm store={store} />}
+      {error !== undefined && <div className="task-error">{error}</div>}
+    </div>
+  );
+}

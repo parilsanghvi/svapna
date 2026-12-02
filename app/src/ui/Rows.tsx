@@ -5,6 +5,10 @@ import { type Row, isWorking, liveAsk } from "../model/chat";
 import { CARD_COPY, retryCopy, retryDoneCopy } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import { AskView, useAskKeys } from "./AskCard";
+import { TaskDiscarded, TaskEnd } from "./Tasks";
+import { readOnlyLine } from "./Workspace";
+
+const WRITE_TOOLS = ["edit_file", "write_file", "run_shell"];
 import { MarkdownText } from "./Markdown";
 
 function Countdown({ row }: { row: Extract<Row, { kind: "retry" }> }) {
@@ -43,13 +47,20 @@ function ToolLine({
   const result = useAppState(store, (s) =>
     key === null ? undefined : s.toolResults[key],
   );
+  const refused = useAppState(store, (s) => {
+    const w = s.workspaces[chatId];
+    const state = w?.state ?? s.sidebar[chatId]?.info.workspaceState;
+    return row.outcome === "error" && WRITE_TOOLS.includes(row.name)
+      ? readOnlyLine(state, w?.reason)
+      : null;
+  });
   const toggle = () => {
     setOpen(!open);
     if (!open && row.resultSeq !== null) {
       void store.fetchToolResult(chatId, row.resultSeq);
     }
   };
-  const label = row.display ?? `${row.name}…`;
+  const label = refused ?? row.display ?? `${row.name}…`;
   return (
     <div className={`row tool ${row.outcome ?? "pending"}`}>
       <button
@@ -84,9 +95,14 @@ const RowView = memo(function RowView({
   switch (row.kind) {
     case "user":
       return (
-        <div className="row user">
-          <div className="bubble">{row.spans.map((s) => s.text).join("")}</div>
-        </div>
+        <>
+          {row.startsTask && <hr className="task-start" />}
+          <div className="row user">
+            <div className="bubble">
+              {row.spans.map((s) => s.text).join("")}
+            </div>
+          </div>
+        </>
       );
     case "text":
       return (
@@ -108,6 +124,10 @@ const RowView = memo(function RowView({
       return <div className="row stop">{row.message}</div>;
     case "ask":
       return <AskView store={store} chatId={chatId} row={row} />;
+    case "taskEnd":
+      return <TaskEnd row={row} />;
+    case "taskDiscarded":
+      return <TaskDiscarded row={row} />;
   }
 });
 
