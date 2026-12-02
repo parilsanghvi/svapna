@@ -6,7 +6,7 @@
 
 1. Tool check (C12).
 2. Lint policy: unsafe and group escapes, lint config (M2, C1, C18), and the Windows API dependency rule (P1.1 K28); then the policy purity check: `svapna-policy`'s normal dependencies are all on the no-I/O allow list in `ci.ps1` (P2.1 N1); then the fixture check: no key, project path or project number in any fixture (P1.3 F3).
-3. `pnpm install --frozen-lockfile`, then the test agent's static checks.
+3. `pnpm install --frozen-lockfile`, then the test agent's static checks, then the installer release config's allow list (launcher L2): `app/src-tauri/tauri.release.conf.json` holds only the allowed keys and values, and no `tauri.windows.conf.json` exists.
 4. `pnpm audit`, failing on high and critical (C22).
 5. `pnpm licenses` of production dependencies against deny.toml's allow list (C22).
 6. Prettier and ESLint on all frontend files (C15).

@@ -8,8 +8,9 @@ use serde_json::{Value, json};
 use super::fake::{Event, FakeConfig, FakeDaemon, ReplaceMode};
 use super::support::{
     BUILD_ID, ClientLayout, PROTO, Raw, SEMVER, TempDir, TestDaemon, alive_started_from,
-    decoy_markers, field, kill_in_dir, log_lines, log_text, path_with_first, pipe_exists, pipe_for,
-    process_path, read_token, s3_reasons, stand_in_exe, started_pids, this_version, wait_for,
+    decoy_markers, field, kill_in_dir, log_lines, log_text, next_patch, path_with_first,
+    pipe_exists, pipe_for, process_path, read_token, s3_reasons, stand_in_exe, started_pids,
+    this_version, wait_for,
 };
 
 /// "At once" (harness timing tolerance), measured on `connect_or_start` inside the client.
@@ -267,8 +268,8 @@ async fn run_against(
 /// T-P1.1-32: newer daemon, same protocol: used, never stopped (A9, C3, N5).
 #[tokio::test]
 async fn t32_newer_same_protocol() {
-    for semver in ["0.0.1", "1.0.0"] {
-        let (layout, fake, run) = run_against(FakeConfig::ready(semver, "fake", 0), None).await;
+    for semver in [next_patch(), "999.0.0".to_owned()] {
+        let (layout, fake, run) = run_against(FakeConfig::ready(&semver, "fake", 0), None).await;
         let ok = run.ok().unwrap_or_else(|| panic!("{}", run.result));
         assert_eq!(ok["daemon"]["daemonVersion"]["semver"], json!(semver));
         assert_eq!(fake.shutdowns(), Vec::<Value>::new());
@@ -539,7 +540,10 @@ async fn t94_real_older_daemon() {
     let layout = ClientLayout::new(true);
     let mut d = TestDaemon::start(&layout.home.path);
     let mut cmd = layout.command();
-    cmd.env("SVAPNA_TEST_CLIENT_VERSION", format!("0.0.1|{BUILD_ID}"));
+    cmd.env(
+        "SVAPNA_TEST_CLIENT_VERSION",
+        format!("{}|{BUILD_ID}", next_patch()),
+    );
     let run = layout.run(&mut cmd);
     assert_eq!(
         run.err(),

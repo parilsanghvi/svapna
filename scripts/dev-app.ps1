@@ -1,4 +1,4 @@
-# Runs the desktop app in development: rebuilds the workspace daemon, starts it outside the tauri job, then `pnpm tauri dev` (P1.6 A9, C29, F2).
+# Runs the desktop app in development with its own data folder and WebView2 folder: rebuilds the workspace daemon, starts it outside the tauri job, then `pnpm tauri dev` (P1.6 A9, C29, F2; launcher L9).
 [CmdletBinding()]
 param()
 
@@ -8,6 +8,12 @@ $ErrorActionPreference = 'Stop'
 $root = (& git rev-parse --show-toplevel).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'dev-app: not inside a git work tree.' }
 
+# Dev data stays apart from the installed app's (launcher L9); a home or WebView2 folder already set is kept, and an empty one counts as unset (P1.1 K15).
+$profileDir = [Environment]::GetFolderPath('UserProfile')
+if (-not $env:SVAPNA_HOME) { $env:SVAPNA_HOME = Join-Path $profileDir '.svapna-dev' }
+if (-not $env:WEBVIEW2_USER_DATA_FOLDER) { $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'svapna-dev\webview2' }
+Write-Host "dev-app: data folder $env:SVAPNA_HOME, WebView2 folder $env:WEBVIEW2_USER_DATA_FOLDER"
+
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\dev-rebuild-daemon.ps1')
 if ($LASTEXITCODE -ne 0) { Write-Host 'dev-app: the daemon could not be rebuilt.'; exit 1 }
 
@@ -16,8 +22,7 @@ $daemon = [System.IO.Path]::GetFullPath((Join-Path $target 'debug\svapna-daemon.
 
 # The daemon's pipe for the current svapna home and user (P1.1 S1, K14); symlinks in the home path are not resolved.
 function Get-DaemonPipeName {
-    $svapnaHome = if ($env:SVAPNA_HOME) { $env:SVAPNA_HOME } else { Join-Path ([Environment]::GetFolderPath('UserProfile')) '.svapna' }
-    $canonical = [System.IO.Path]::GetFullPath($svapnaHome).TrimEnd('\', '/').ToLowerInvariant()
+    $canonical = [System.IO.Path]::GetFullPath($env:SVAPNA_HOME).TrimEnd('\', '/').ToLowerInvariant()
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try { $digest = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($canonical)) } finally { $sha.Dispose() }
     $hash = -join ($digest[0..5] | ForEach-Object { $_.ToString('x2') })

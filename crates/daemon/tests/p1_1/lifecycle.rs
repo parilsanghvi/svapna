@@ -10,9 +10,9 @@ use tokio::net::windows::named_pipe::ServerOptions;
 
 use super::support::{
     BUILD_ID, DAEMON_EXE, PROTO, Raw, Read, SEMVER, TempDir, TestDaemon, code, field, hello_params,
-    log_lines, log_text, make_junction, pe_subsystem, pipe_exists, pipe_for, pipe_independent,
-    powershell, read_token, shutdown_params, spawn_daemon, svapna_pipes, this_version, token_path,
-    version, wait_for, whoami_sid,
+    log_lines, log_text, make_junction, next_patch, pe_subsystem, pipe_exists, pipe_for,
+    pipe_independent, powershell, read_token, shutdown_params, spawn_daemon, svapna_pipes,
+    this_version, token_path, version, wait_for, whoami_sid,
 };
 
 /// T-P1.1-01 and 02: the pipe's DACL grants the current user only, on first and later instances (A1, S2, K17).
@@ -433,7 +433,7 @@ async fn t61_replace_matrix() {
         assert!(d.running());
         assert_eq!(d.token(), token);
     }
-    let mut honoured = vec![version("0.0.1", BUILD_ID), version(SEMVER, "other")];
+    let mut honoured = vec![version(&next_patch(), BUILD_ID), version(SEMVER, "other")];
     if !BUILD_ID.ends_with("-dirty") {
         honoured.push(version(SEMVER, &format!("{BUILD_ID}-dirty")));
     }
