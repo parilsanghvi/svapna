@@ -114,21 +114,46 @@ async fn t27_reminder_conditions() {
     )
     .await;
     // c (R1 stat-only): content back but rewritten; the index's stat data no longer match, and nothing re-reads it.
-    let (chat, _, _) = clone_chat(&d, &mut c, &w).await;
-    row(
-        &d,
-        &mut c,
-        &chat,
-        vec![
-            calls(&[ed("src/a.txt", "a2", "A2")]),
-            calls(&[ed("src/a.txt", "A2", "a2")]),
-            say("x"),
-            say("y"),
-        ],
-        true,
-        "c (stat only)",
-    )
-    .await;
+    // Two edits can land in one timestamp tick, and git re-reads a file whose time is as new as its index, so the
+    // test holds the turn after the edit-back and gives the file an old last-write time: its stat data surely differ,
+    // and nothing makes the file look racily clean.
+    let (chat, _, clone) = clone_chat(&d, &mut c, &w).await;
+    let g = gate();
+    let n0 = d.tt.model_requests().len();
+    d.tt.push_all([
+        calls(&[ed("src/a.txt", "a2", "A2")]),
+        calls(&[ed("src/a.txt", "A2", "a2")]),
+        say("x").with_step(0, Step::Gate(g.clone())),
+        say("y"),
+    ]);
+    let r = d.send(&mut c, &chat, "go").await;
+    assert!(r.get("result").is_some(), "{r}");
+    while d.tt.model_requests().len() < n0 + 3 {
+        if let Some(n) = c.chat_event(&chat, Duration::from_millis(50)).await
+            && n["event"]["type"] == "permissionAsked"
+        {
+            let _ = answer(&mut c, &chat, &n["event"], "allowOnce").await;
+        }
+    }
+    let a = clone.join("src").join("a.txt");
+    assert_eq!(
+        std::fs::read_to_string(&a).expect("a"),
+        "a1\na2\na3\n",
+        "content back"
+    );
+    let days_to_2001: u64 = 11_323;
+    let old = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(days_to_2001 * 86_400);
+    std::fs::File::options()
+        .write(true)
+        .open(&a)
+        .expect("open")
+        .set_modified(old)
+        .expect("set mtime");
+    g.add_permits(1);
+    let _ = d
+        .collect_answering(&mut c, &chat, always("allowOnce"))
+        .await;
+    assert_eq!(reminders(&d, &chat).len(), 1, "c (stat only)");
     // d: ignored files only.
     let (chat, _, _) = clone_chat(&d, &mut c, &w).await;
     row(
