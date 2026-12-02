@@ -1,4 +1,4 @@
-//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177, 191). Nothing touches the real home, the Credential Manager or the network.
+//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177, 191), and from p2.6-cards-tests.md (T-P2.6-49, 50, 52). Nothing touches the real home, the Credential Manager or the network.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
@@ -1519,4 +1519,123 @@ async fn t191_breakaway_refused_notice() {
     assert_eq!(closes_with_app_lines(), before + 1);
     drop(d);
     drop(control);
+}
+
+/// T-P2.6-49 (P2.6 L1 for the card slice, N2, A13): `permission.answer` and `rules.remove` reach the daemon and come back as it answers; the rest of L1 and lookalike names stay refused.
+#[tokio::test]
+async fn t_p26_49_card_methods() {
+    let d = D::start("p26r49");
+    let f = F0::new("p26r49");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    for m in [
+        "chat.delete",
+        "chat.setMode",
+        "rules.acknowledge",
+        "task.markDone",
+        "task.close",
+        "task.discard",
+        "daemon.shutdown",
+        "provider.setKey",
+        "Permission.answer",
+        "permission.answer ",
+        "rules.remove\n",
+        "rules.status",
+    ] {
+        let e = r.relay.request(m, json!({})).await.expect_err(m);
+        assert_eq!(
+            (e.code, e.message.as_str()),
+            (-32601, "method not allowed"),
+            "{m:?}"
+        );
+    }
+    let chat = create(&r, &f.repo).await;
+    let list = r
+        .relay
+        .request("chat.list", json!({}))
+        .await
+        .expect("chat.list");
+    let project = list["chats"]
+        .as_array()
+        .and_then(|c| c.iter().find(|x| x["chatId"] == chat.as_str()))
+        .map(|x| x["projectId"].clone())
+        .expect("projectId");
+    let ask = "0193a000-0000-7000-8000-000000000001";
+    let mut raw = d.client().await;
+    for (m, p) in [
+        (
+            "permission.answer",
+            json!({ "chatId": chat, "askId": ask, "answer": "allowOnce" }),
+        ),
+        (
+            "rules.remove",
+            json!({ "projectId": project, "ruleId": "0193a000-0000-7000-8000-000000000002", "chatId": chat, "askId": ask }),
+        ),
+    ] {
+        let via = r.relay.request(m, p.clone()).await.expect_err(m);
+        let direct = raw.call(m, p.clone()).await;
+        assert_eq!(json!(via.code), direct["error"]["code"], "{m}");
+        assert_eq!(via.data, direct["error"].get("data").cloned(), "{m}");
+        assert_ne!(via.code, -32601, "{m} is allowed");
+    }
+}
+
+/// T-P2.6-50 (P2.6 L1, N2): the window's allow-list and the relay's hold the same 15 methods.
+#[test]
+fn t_p26_50_lists_agree() {
+    let ts = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("src")
+            .join("relay")
+            .join("types.ts"),
+    )
+    .expect("types.ts");
+    let start = ts.find("ALLOWED_METHODS = [").expect("window list");
+    let end = start + ts[start..].find("] as const").expect("list end");
+    let mut window: Vec<&str> = ts[start..end].split('"').skip(1).step_by(2).collect();
+    let mut relay: Vec<&str> = svapna_app_lib::relay::ALLOWED_METHODS.to_vec();
+    window.sort_unstable();
+    relay.sort_unstable();
+    assert_eq!(window, relay);
+    assert_eq!(relay.len(), 15);
+    assert!(relay.contains(&"permission.answer") && relay.contains(&"rules.remove"));
+}
+
+/// T-P2.6-52 (P2.6 L4, A13): while disconnected both card methods answer -32603 at once and nothing is held to send after the connection comes back.
+#[tokio::test]
+async fn t_p26_52_nothing_held_while_disconnected() {
+    let d = D::start("p26r52");
+    let f = F0::new("p26r52");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    let chat = create(&r, &f.repo).await;
+    let down = rig(d.home());
+    for m in ["permission.answer", "rules.remove"] {
+        let e = down
+            .relay
+            .request(m, json!({ "chatId": chat, "askId": "x", "answer": "allowOnce", "projectId": "p", "ruleId": "r" }))
+            .await
+            .expect_err(m);
+        assert_eq!(
+            (e.code, e.data),
+            (-32603, Some(json!({ "relay": "disconnected" }))),
+            "{m}"
+        );
+    }
+    run(&down);
+    connected(&down).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        d.messages(&chat).iter().all(|m| {
+            let t = m["event"]["type"]
+                .as_str()
+                .or_else(|| m["type"].as_str())
+                .unwrap_or("");
+            !t.starts_with("permission")
+        }),
+        "nothing reached the daemon after the reconnect"
+    );
 }
