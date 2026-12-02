@@ -16,8 +16,14 @@ export const ALLOWED_METHODS = [
   "chat.queue",
   "chat.unqueue",
   "chat.toolResult",
+  "chat.delete",
+  "chat.setMode",
   "permission.answer",
   "rules.remove",
+  "rules.acknowledge",
+  "task.markDone",
+  "task.close",
+  "task.discard",
   "provider.hasKey",
 ] as const;
 
