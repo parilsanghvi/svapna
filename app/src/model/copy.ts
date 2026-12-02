@@ -1,7 +1,13 @@
 // What the window says (P1.6 S3, S8, S11, S12, C6, C28; P2.6 P2, P5, P8).
+import type { ChatMode } from "../generated/ChatMode";
+import type { CopySkipReason } from "../generated/CopySkipReason";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
+import type { ReadOnlyReason } from "../generated/ReadOnlyReason";
 import type { RetryingReason } from "../generated/RetryingReason";
+import type { TaskClosedAs } from "../generated/TaskClosedAs";
+import type { TaskClosedBy } from "../generated/TaskClosedBy";
+import type { TaskFlag } from "../generated/TaskFlag";
 import { isRelayError, reasonOf } from "../relay/types";
 
 export function connectErrorCopy(kind: string): string {
@@ -32,6 +38,8 @@ export function connectErrorCopy(kind: string): string {
       return "svapna's daemon connection belongs to another Windows user, so the app refused it.";
     case "home":
       return "svapna's data folder couldn't be found.";
+    case "callerRefused":
+      return "svapna can't connect from here. It doesn't accept connections from its own agent commands, and this window was started by one, or from a process svapna couldn't check. Open svapna from the Start menu or a normal terminal.";
     default:
       return "The app couldn't connect to svapna's daemon.";
   }
@@ -264,3 +272,208 @@ export function foldCopy(
       return "Denied";
   }
 }
+
+export const MODE_LABEL: Record<ChatMode, string> = {
+  ask: "Ask",
+  acceptEdits: "Accept edits",
+};
+
+export function taskTitle(by: TaskClosedBy, closedAs: TaskClosedAs): string {
+  if (closedAs === "abandoned") {
+    return "Closed as abandoned";
+  }
+  return by === "user" ? "Marked done" : "Task finished";
+}
+
+export function filesCopy(n: number): string {
+  return `${String(n)} ${n === 1 ? "file" : "files"} changed`;
+}
+
+const FLAG_COPY: Partial<Record<string, string>> = {
+  agentCommitsFolded: "svapna folded commits the agent made into this one",
+  branchSwitched: "the agent had switched branches in the private copy",
+  historyRewritten: "the agent had rewritten the private copy's history",
+  configRestored: "svapna put back git settings the agent changed",
+  gitDirCheckFailed: "svapna's check of the private copy's git folder failed",
+  nestedRepoSkipped: "svapna left out a nested repository",
+  linkSkipped: "svapna left out a link",
+};
+
+// Q6: each flag in plain words; an unknown flag gets a general phrase, never its raw name.
+export function flagsCopy(flags: TaskFlag[]): string {
+  return flags
+    .map(
+      (f) =>
+        FLAG_COPY[f] ?? "svapna noticed something unusual in the private copy",
+    )
+    .join("; ");
+}
+
+export const TASK_COPY = {
+  noChecks: "No checks ran",
+  markDone: "Mark done",
+  close: "Close task",
+  discard: "Discard",
+  cancel: "Cancel",
+  confirmDiscard:
+    "Discard this task's changes? Files go back to how they were when the task started, and files it created are deleted.",
+  discarded: (n: number) =>
+    `Changes discarded (${String(n)} ${n === 1 ? "file" : "files"})`,
+};
+
+export function taskErrorCopy(e: unknown): string {
+  switch (reasonOf(e)) {
+    case "chatBusy":
+      return "svapna is busy with this chat. Stop the answer first, then try again.";
+    case "noOpenTask":
+      return "There is no open task.";
+    case "workspaceBusy":
+      return "The workspace is still being prepared. Try again when it's ready.";
+    case "commitFailed":
+      return isRelayError(e) ? e.message : "The task's commit failed.";
+    case "discardFailed":
+      return "svapna couldn't discard the changes, so the task is still open.";
+    case "readOnly":
+      return "This chat can only read, so there is nothing to discard.";
+    default:
+      return requestErrorCopy(e);
+  }
+}
+
+const FIXABLE_SUFFIX = " svapna checks again when you send your next message.";
+
+const READ_ONLY_COPY: Record<ReadOnlyReason, [string, boolean]> = {
+  notGit: [
+    "This folder isn't a git repository. svapna offers to initialise git at the first edit.",
+    true,
+  ],
+  gitMissing: ["git isn't installed. Install git;", true],
+  gitRefused: ["git refused this folder.", true],
+  gitTooOld: ["The installed git is too old for svapna. Update git;", true],
+  midOperation: [
+    "Your checkout is in the middle of a merge. Finish or abort it;",
+    true,
+  ],
+  submodules: [
+    "svapna can't make a private copy of a repo with submodules.",
+    false,
+  ],
+  filters: [
+    "svapna can't make a private copy of a repo that uses Git LFS or other filters.",
+    false,
+  ],
+  shallowOrPartial: [
+    "Your checkout is a shallow or partial clone. Fetch its full history;",
+    true,
+  ],
+  insideClones: [
+    "This folder is inside one of svapna's private copies. Open the original folder instead.",
+    false,
+  ],
+  safeDirectoryOnly: [
+    "svapna can't copy a repo that git trusts only through your safe.directory setting.",
+    true,
+  ],
+  unsupportedRepo: [
+    "svapna can't make a private copy of a bare repo or a folder inside a .git folder.",
+    false,
+  ],
+};
+
+export const WORKSPACE_COPY = {
+  preparing: "Preparing the workspace…",
+  readOnly: "This chat can only read.",
+  readOnlyUnknown: "svapna can't make a private copy of this folder.",
+  failed: "svapna couldn't make this chat's private copy, so it can only read.",
+  damaged:
+    "This chat's private copy can't be trusted any more, so it can only read. Start a new chat to keep working.",
+  details: "Details",
+  hide: "Hide details",
+  branch: "Branch",
+  path: "Private copy",
+  copy: "Copy",
+  skipped: "Not copied in:",
+  bringBack: "To bring work back, run these in Git Bash in your checkout.",
+  cherryPick: "Fetch the branch and cherry-pick the task commits:",
+  patch: "Or apply each task's changes as a plain patch:",
+};
+
+// W3: the reason, ending with the re-check sentence when the user can fix it in place (P2.2 N2).
+export function readOnlyCopy(
+  reason: ReadOnlyReason | null | undefined,
+): string {
+  const entry =
+    reason === null || reason === undefined
+      ? undefined
+      : READ_ONLY_COPY[reason];
+  if (entry === undefined) {
+    return WORKSPACE_COPY.readOnlyUnknown;
+  }
+  const [text, fixable] = entry;
+  return fixable ? `${text}${FIXABLE_SUFFIX}` : text;
+}
+
+function sizeCopy(bytes: number): string {
+  return bytes < 1024 * 1024
+    ? `${(bytes / 1024).toFixed(1)} KB`
+    : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// Q10: copied plus deleted files; bytes in KB or MB with one decimal.
+export function reportCopy(
+  copied: number,
+  deleted: number,
+  bytes: number,
+): string {
+  const n = copied + deleted;
+  if (n === 0) {
+    return "nothing to copy in";
+  }
+  return `${String(n)} changed ${n === 1 ? "file" : "files"} copied in, ${sizeCopy(bytes)}`;
+}
+
+export const SKIP_COPY: Record<CopySkipReason, string> = {
+  secret: "may hold secrets",
+  link: "a link",
+  hardLink: "a hard link",
+  nestedRepo: "a nested repository",
+  submodule: "a submodule",
+  locked: "locked by another program",
+  onlineOnly: "an online-only file",
+};
+
+export const DELETE_COPY = {
+  menu: "Delete chat",
+  title: "Delete chat",
+  confirm:
+    "Delete this chat? Its messages are removed, and so is its private copy of your repo unless that holds work you haven't brought back.",
+  delete: "Delete",
+  cancel: "Cancel",
+  keptBefore: "Kept the chat's private copy at ",
+  keptUnbrought:
+    ", because it holds work you haven't brought back. Delete that folder yourself when you're done.",
+  keptUnchecked:
+    ", because svapna couldn't confirm it holds no work you haven't brought back. Delete that folder yourself when you're done.",
+  later:
+    "svapna couldn't delete the chat's private copy yet. It finishes deleting it the next time it starts.",
+  busy: "This chat is running. Stop it first, then delete it.",
+  deleted: "This chat was deleted",
+};
+
+export const RULES_COPY = {
+  changedBefore: "The permission rules for ",
+  changedAfter:
+    " were changed outside svapna. Until you acknowledge, svapna asks for everything the new rules would allow.",
+  unreadableBefore: "svapna can't read the permission rules in ",
+  unreadableAfter: ", so it asks for every action until the file is fixed.",
+  added: "Added:",
+  removed: "Removed:",
+  changed: "Changed:",
+  acknowledge: "Acknowledge",
+  again:
+    "The rules changed again. svapna shows the newer changes when they arrive.",
+  hardening:
+    "svapna checks commands before they run and asks you when it isn't sure. This lowers risk; it is not a security boundary.",
+  inactive: "(inactive until you acknowledge the rules change)",
+  someProject: "this project",
+};

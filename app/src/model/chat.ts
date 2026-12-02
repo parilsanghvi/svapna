@@ -5,12 +5,15 @@ import type { PermissionReason } from "../generated/PermissionReason";
 import type { QueuedMessage } from "../generated/QueuedMessage";
 import type { RetryingReason } from "../generated/RetryingReason";
 import type { StopReason } from "../generated/StopReason";
+import type { TaskClosedAs } from "../generated/TaskClosedAs";
+import type { TaskClosedBy } from "../generated/TaskClosedBy";
+import type { TaskFlag } from "../generated/TaskFlag";
 import type { ToolResultOutcome } from "../generated/ToolResultOutcome";
 import type { UserMessageSpan } from "../generated/UserMessageSpan";
 import type { JsonValue } from "../generated/serde_json/JsonValue";
 
 export type Row =
-  | { kind: "user"; id: string; spans: UserMessageSpan[] }
+  | { kind: "user"; id: string; spans: UserMessageSpan[]; startsTask: boolean }
   | {
       kind: "text";
       id: string;
@@ -39,6 +42,16 @@ export type Row =
     }
   | { kind: "note"; id: string; text: string }
   | { kind: "stop"; id: string; reason: StopReason; message: string }
+  | {
+      kind: "taskEnd";
+      id: string;
+      by: TaskClosedBy;
+      closedAs: TaskClosedAs;
+      commit: string | null;
+      filesChanged: number;
+      flags: TaskFlag[];
+    }
+  | { kind: "taskDiscarded"; id: string; files: number; flags: TaskFlag[] }
   | AskRow;
 
 export type AskStatus =
@@ -76,6 +89,10 @@ export interface ChatView {
   returned: QueuedMessage[];
   queueNotice: boolean;
   replayTo: number | null;
+  taskIds: Record<string, true>;
+  taskOpen: boolean | null;
+  taskCommits: string[];
+  deleted: boolean;
 }
 
 export function emptyView(chatId: string): ChatView {
@@ -91,11 +108,19 @@ export function emptyView(chatId: string): ChatView {
     returned: [],
     queueNotice: false,
     replayTo: null,
+    taskIds: {},
+    taskOpen: null,
+    taskCommits: [],
+    deleted: false,
   };
 }
 
 const HARNESS_PREFIX = "[svapna harness note, not from the user]";
-const REMINDER_LINE = "svapna reminded the agent to finish the task";
+const NOTE_LINES: Record<string, string> = {
+  reminder: "svapna reminded the agent to finish the task",
+  closed: "svapna told the agent you closed the task",
+  discarded: "svapna told the agent you discarded the task's changes",
+};
 
 function push(view: ChatView, key: string, row: Row): ChatView {
   return {
@@ -127,7 +152,12 @@ export function applyEvent(
   const v = { ...view, lastSeq: seq };
   switch (event.type) {
     case "userMessage":
-      return push(v, id, { kind: "user", id, spans: event.spans });
+      return push(v, id, {
+        kind: "user",
+        id,
+        spans: event.spans,
+        startsTask: false,
+      });
     case "textDelta": {
       const key = `t:${event.messageId}:${String(event.partIndex)}`;
       if (v.index[key] === undefined) {
@@ -219,8 +249,12 @@ export function applyEvent(
         text: `The model's tool call was invalid, so svapna asked again: ${event.error}`,
       });
     case "harnessNote": {
-      if (event.kind === "reminder") {
-        return push(v, id, { kind: "note", id, text: REMINDER_LINE });
+      const line =
+        event.kind === undefined || event.kind === null
+          ? undefined
+          : NOTE_LINES[event.kind];
+      if (line !== undefined) {
+        return push(v, id, { kind: "note", id, text: line });
       }
       const text = event.text.startsWith(HARNESS_PREFIX)
         ? event.text.slice(HARNESS_PREFIX.length).trim()
@@ -236,8 +270,46 @@ export function applyEvent(
             ? "Continuing after a provider error"
             : "Resuming after a restart",
       });
-    case "taskState":
-      return event.state === "running" ? { ...v, lastStop: null } : v;
+    case "taskState": {
+      if (event.state !== "running") {
+        return v;
+      }
+      const running = { ...v, lastStop: null, taskOpen: true };
+      return v.taskIds[event.taskId] === true
+        ? running
+        : markTaskStart({
+            ...running,
+            taskIds: { ...v.taskIds, [event.taskId]: true },
+          });
+    }
+    case "taskFinished":
+      return push(
+        {
+          ...v,
+          taskOpen: false,
+          taskCommits:
+            event.commit === undefined || event.commit === null
+              ? v.taskCommits
+              : [...v.taskCommits, event.commit],
+        },
+        id,
+        {
+          kind: "taskEnd",
+          id,
+          by: event.by,
+          closedAs: event.closedAs,
+          commit: event.commit ?? null,
+          filesChanged: event.filesChanged,
+          flags: event.flags,
+        },
+      );
+    case "taskDiscarded":
+      return push({ ...v, taskOpen: false }, id, {
+        kind: "taskDiscarded",
+        id,
+        files: event.filesDiscarded,
+        flags: event.flags,
+      });
     case "error":
       return push({ ...v, lastStop: event.kind }, id, {
         kind: "stop",
@@ -303,10 +375,24 @@ export function applyEvent(
     case "messageStarted":
     case "cancelRequested":
     case "modeChanged":
-    case "taskFinished":
-    case "taskDiscarded":
       return v;
   }
+}
+
+// P2.6 T1: a task starts at the user message before its first taskState running.
+function markTaskStart(view: ChatView): ChatView {
+  for (let i = view.rows.length - 1; i >= 0; i -= 1) {
+    const row = view.rows[i];
+    if (row?.kind === "user") {
+      if (row.startsTask) {
+        return view;
+      }
+      const rows = [...view.rows];
+      rows[i] = { ...row, startsTask: true };
+      return { ...view, rows };
+    }
+  }
+  return view;
 }
 
 function callArgs(

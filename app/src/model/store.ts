@@ -1,6 +1,9 @@
 // The window's state: connection, sidebar, the open chat and its draft, cards; updated only from relay events and answers (P1.6 S1 to S14, N4).
 import { useSyncExternalStore } from "react";
 import type { ChatCreateResult } from "../generated/ChatCreateResult";
+import type { ChatDeleteResult } from "../generated/ChatDeleteResult";
+import type { ChatDeletedParams } from "../generated/ChatDeletedParams";
+import type { ChatMode } from "../generated/ChatMode";
 import type { ChatEventParams } from "../generated/ChatEventParams";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatListResult } from "../generated/ChatListResult";
@@ -17,6 +20,8 @@ import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { ProjectAskParams } from "../generated/ProjectAskParams";
 import type { ProjectWarningParams } from "../generated/ProjectWarningParams";
 import type { ProviderHasKeyResult } from "../generated/ProviderHasKeyResult";
+import type { RulesStatusParams } from "../generated/RulesStatusParams";
+import type { WorkspaceState } from "../generated/WorkspaceState";
 import type { SubscriptionEndedParams } from "../generated/SubscriptionEndedParams";
 import type { UsageTotalsParams } from "../generated/UsageTotalsParams";
 import type {
@@ -36,7 +41,7 @@ import {
   emptyView,
   liveAsk,
 } from "./chat";
-import { requestErrorCopy } from "./copy";
+import { DELETE_COPY, requestErrorCopy, taskErrorCopy } from "./copy";
 import { Draft } from "./draft";
 
 export interface SidebarEntry {
@@ -54,6 +59,19 @@ export interface AnswerState {
 
 export interface UndoState {
   phase: "idle" | "sending" | "done" | "gone";
+  error: string | null;
+}
+
+export type TaskAction = "markDone" | "close" | "discard";
+
+export interface DeleteNotice {
+  path: string | null;
+  unbrought: boolean;
+}
+
+export interface RulesAck {
+  phase: "idle" | "sending" | "stale";
+  hash: string | null;
   error: string | null;
 }
 
@@ -83,6 +101,16 @@ export interface AppState {
   undos: Record<string, UndoState>;
   workspacePaths: Record<string, string>;
   reveal: string | null;
+  modes: Record<string, { mode: ChatMode; seq: number }>;
+  modePending: Record<string, true>;
+  workspaces: Record<string, ChatWorkspaceParams>;
+  taskBusy: Record<string, TaskAction>;
+  taskErrors: Record<string, string>;
+  discardConfirm: string | null;
+  deleteConfirm: string | null;
+  deleteNotice: DeleteNotice | null;
+  rules: Record<string, RulesStatusParams>;
+  rulesAck: Record<string, RulesAck>;
 }
 
 const initial: AppState = {
@@ -111,7 +139,33 @@ const initial: AppState = {
   undos: {},
   workspacePaths: {},
   reveal: null,
+  modes: {},
+  modePending: {},
+  workspaces: {},
+  taskBusy: {},
+  taskErrors: {},
+  discardConfirm: null,
+  deleteConfirm: null,
+  deleteNotice: null,
+  rules: {},
+  rulesAck: {},
 };
+
+const READ_ONLY_STATES: (WorkspaceState | null | undefined)[] = [
+  "readOnly",
+  "failed",
+  "damaged",
+];
+
+const TASK_METHOD = {
+  markDone: "task.markDone",
+  close: "task.close",
+  discard: "task.discard",
+} as const;
+
+function without<T>(rec: Record<string, T>, key: string): Record<string, T> {
+  return Object.fromEntries(Object.entries(rec).filter(([k]) => k !== key));
+}
 
 const PROVIDER = "gemini";
 const DROPPED = { code: -32000, message: "", data: { relay: "disconnected" } };
@@ -124,6 +178,7 @@ export class AppStore {
   private listInFlight = false;
   private readonly waitingSince = new Map<string, number>();
   private waitCounter = 0;
+  private readonly deleting = new Set<string>();
 
   constructor(readonly relay: Relay) {}
 
@@ -257,6 +312,7 @@ export class AppStore {
 
   // S9, C21: a fresh list rebuilds the sidebar, the key is checked, and the open chat catches up from its last seq.
   private onConnected(): void {
+    this.set({ rules: {}, rulesAck: {} });
     void this.loadList(true);
     void this.checkKey();
     const open = this.state.openChatId;
@@ -312,7 +368,18 @@ export class AppStore {
       for (const { info } of byAge) {
         this.noteWaiting(info.chatId, info.pendingAsk);
       }
-      this.set({ sidebar });
+      const modes = { ...this.state.modes };
+      let modePending = { ...this.state.modePending };
+      for (const { info } of Object.values(sidebar)) {
+        const known = modes[info.chatId];
+        if (known === undefined || info.lastSeq >= known.seq) {
+          if (known !== undefined && known.mode !== info.mode) {
+            modePending = without(modePending, info.chatId);
+          }
+          modes[info.chatId] = { mode: info.mode, seq: info.lastSeq };
+        }
+      }
+      this.set({ sidebar, modes, modePending });
     } catch {
       // The next connection or state change reloads it.
     } finally {
@@ -336,16 +403,23 @@ export class AppStore {
         return;
       case "chat.workspace": {
         const w = params as ChatWorkspaceParams;
-        if (typeof w.path === "string") {
-          this.set({
-            workspacePaths: {
-              ...this.state.workspacePaths,
-              [w.chatId]: w.path,
-            },
-          });
-        }
+        this.set({
+          workspaces: { ...this.state.workspaces, [w.chatId]: w },
+          workspacePaths:
+            typeof w.path === "string"
+              ? { ...this.state.workspacePaths, [w.chatId]: w.path }
+              : this.state.workspacePaths,
+        });
         return;
       }
+      case "chat.deleted": {
+        const { chatId } = params as ChatDeletedParams;
+        this.removeChat(chatId, this.deleting.has(chatId));
+        return;
+      }
+      case "rules.status":
+        this.onRulesStatus(params as RulesStatusParams);
+        return;
       case "usage.totals":
         this.set({ usage: params as UsageTotalsParams });
         return;
@@ -421,11 +495,32 @@ export class AppStore {
     this.setView(p.chatId, (v) =>
       applyEvent(v, p.seq, p.event, performance.now()),
     );
+    if (p.event.type === "modeChanged") {
+      this.noteMode(p.chatId, p.event.mode, p.seq);
+    }
+  }
+
+  // M1: the indicator follows ChatInfo.mode and modeChanged, the highest seq winning (P1.6 S2).
+  private noteMode(chatId: string, mode: ChatMode, seq: number): void {
+    const known = this.state.modes[chatId];
+    if (known !== undefined && known.seq > seq) {
+      return;
+    }
+    let modePending = { ...this.state.modePending };
+    modePending = without(modePending, chatId);
+    this.set({
+      modes: { ...this.state.modes, [chatId]: { mode, seq } },
+      modePending,
+    });
   }
 
   private onSubscriptionEnded(p: SubscriptionEndedParams): void {
     const view = this.state.views[p.chatId];
-    if (view === undefined || p.chatId !== this.state.openChatId) {
+    if (
+      view === undefined ||
+      view.deleted ||
+      p.chatId !== this.state.openChatId
+    ) {
       return;
     }
     if (view.resubscribing) {
@@ -481,7 +576,7 @@ export class AppStore {
   // P1.5 P1, S5, C4: one subscribe in flight; seqAhead reloads the chat from 0.
   private async subscribeChat(chatId: string): Promise<void> {
     const view = this.state.views[chatId];
-    if (view === undefined || view.resubscribing) {
+    if (view === undefined || view.resubscribing || view.deleted) {
       return;
     }
     this.setView(chatId, (v) => ({
@@ -780,6 +875,238 @@ export class AppStore {
 
   revealed(): void {
     this.set({ reveal: null });
+  }
+
+  modeOf(chatId: string): ChatMode | null {
+    return (
+      this.state.modes[chatId]?.mode ??
+      this.state.sidebar[chatId]?.info.mode ??
+      null
+    );
+  }
+
+  // M1, N1, L4: Shift+Tab or a click sends the other mode; one change in flight; the indicator waits for modeChanged (Q1).
+  async toggleMode(chatId: string): Promise<void> {
+    const mode = this.modeOf(chatId);
+    if (
+      this.state.connection !== "connected" ||
+      mode === null ||
+      this.state.modePending[chatId] === true
+    ) {
+      return;
+    }
+    const next: ChatMode = mode === "ask" ? "acceptEdits" : "ask";
+    this.set({ modePending: { ...this.state.modePending, [chatId]: true } });
+    try {
+      await this.req("chat.setMode", { chatId, mode: next });
+    } catch (e) {
+      let modePending = { ...this.state.modePending };
+      modePending = without(modePending, chatId);
+      this.set({ modePending, composerError: requestErrorCopy(e) });
+    }
+  }
+
+  workspaceState(chatId: string): WorkspaceState | null {
+    return (
+      this.state.workspaces[chatId]?.state ??
+      this.state.sidebar[chatId]?.info.workspaceState ??
+      null
+    );
+  }
+
+  isReadOnly(chatId: string): boolean {
+    return READ_ONLY_STATES.includes(this.workspaceState(chatId));
+  }
+
+  // T3, T5, N1, L4: Mark done, Close task and Discard, each from a click; errors keep the buttons.
+  async taskAction(chatId: string, action: TaskAction): Promise<void> {
+    if (
+      this.state.connection !== "connected" ||
+      this.state.taskBusy[chatId] !== undefined
+    ) {
+      return;
+    }
+    let errors = { ...this.state.taskErrors };
+    errors = without(errors, chatId);
+    this.set({
+      taskBusy: { ...this.state.taskBusy, [chatId]: action },
+      taskErrors: errors,
+    });
+    let error: string | null = null;
+    try {
+      await this.req(TASK_METHOD[action], { chatId });
+    } catch (e) {
+      error = taskErrorCopy(e);
+    }
+    let busy = { ...this.state.taskBusy };
+    busy = without(busy, chatId);
+    this.set({
+      taskBusy: busy,
+      taskErrors:
+        error === null
+          ? this.state.taskErrors
+          : { ...this.state.taskErrors, [chatId]: error },
+    });
+  }
+
+  openDiscard(chatId: string): void {
+    this.set({ discardConfirm: chatId });
+  }
+
+  closeDiscard(): void {
+    this.set({ discardConfirm: null });
+  }
+
+  // T4, Q22: the confirmation sends only from a click while connected.
+  async confirmDiscard(): Promise<void> {
+    const chatId = this.state.discardConfirm;
+    if (chatId === null || this.state.connection !== "connected") {
+      return;
+    }
+    this.set({ discardConfirm: null });
+    await this.taskAction(chatId, "discard");
+  }
+
+  askDelete(chatId: string): void {
+    this.set({ deleteConfirm: chatId });
+  }
+
+  closeDelete(): void {
+    this.set({ deleteConfirm: null });
+  }
+
+  // X1 to X3, Q22: Delete chat confirms once, then sends chat.delete; unknownChat counts as deleted.
+  async confirmDelete(): Promise<void> {
+    const chatId = this.state.deleteConfirm;
+    if (chatId === null || this.state.connection !== "connected") {
+      return;
+    }
+    this.set({ deleteConfirm: null });
+    this.deleting.add(chatId);
+    try {
+      const r = await this.req<ChatDeleteResult>("chat.delete", { chatId });
+      this.removeChat(chatId, true);
+      if (typeof r.keptPath === "string") {
+        this.set({
+          deleteNotice: {
+            path: r.keptPath,
+            unbrought:
+              r.keptReason === undefined ||
+              r.keptReason === null ||
+              r.keptReason === "unbroughtWork",
+          },
+        });
+      } else if (!r.cloneDeleted) {
+        this.set({ deleteNotice: { path: null, unbrought: false } });
+      }
+    } catch (e) {
+      const reason = reasonOf(e);
+      if (reason === "unknownChat") {
+        this.removeChat(chatId, true);
+      } else {
+        this.set({
+          banner:
+            reason === "chatBusy" ? DELETE_COPY.busy : requestErrorCopy(e),
+        });
+      }
+    } finally {
+      this.deleting.delete(chatId);
+    }
+  }
+
+  dismissDeleteNotice(): void {
+    this.set({ deleteNotice: null });
+  }
+
+  // X4, Q15: this window's own delete closes the view; another window's leaves "This chat was deleted" and never re-subscribes.
+  private removeChat(chatId: string, own: boolean): void {
+    let sidebar = { ...this.state.sidebar };
+    sidebar = without(sidebar, chatId);
+    this.waitingSince.delete(chatId);
+    const patch: Partial<AppState> = { sidebar };
+    if (this.state.openChatId === chatId) {
+      if (own) {
+        patch.openChatId = null;
+      } else {
+        const view = this.state.views[chatId];
+        if (view !== undefined) {
+          patch.views = {
+            ...this.state.views,
+            [chatId]: { ...view, deleted: true },
+          };
+        }
+      }
+    }
+    if (this.state.deleteConfirm === chatId) {
+      patch.deleteConfirm = null;
+    }
+    if (this.state.discardConfirm === chatId) {
+      patch.discardConfirm = null;
+    }
+    this.set(patch);
+  }
+
+  // R1: one line per project that isn't ok; a newer status ends a stale acknowledge (Q19).
+  private onRulesStatus(p: RulesStatusParams): void {
+    let rules = { ...this.state.rules };
+    let rulesAck = { ...this.state.rulesAck };
+    if (p.state === "ok") {
+      rules = without(rules, p.projectId);
+      rulesAck = without(rulesAck, p.projectId);
+    } else {
+      rules[p.projectId] = p;
+      const ack = rulesAck[p.projectId];
+      if (ack !== undefined && ack.hash !== p.hash) {
+        rulesAck = without(rulesAck, p.projectId);
+      }
+    }
+    this.set({ rules, rulesAck });
+  }
+
+  // R2, N1, L4: Acknowledge sends the hash shown; hashMismatch waits for the newer status (Q19).
+  async acknowledge(projectId: string): Promise<void> {
+    const status = this.state.rules[projectId];
+    const ack = this.state.rulesAck[projectId];
+    if (
+      this.state.connection !== "connected" ||
+      status?.state !== "changedOutside" ||
+      (ack !== undefined && ack.phase !== "idle")
+    ) {
+      return;
+    }
+    const hash = status.hash;
+    this.setAck(projectId, { phase: "sending", hash, error: null });
+    try {
+      await this.req("rules.acknowledge", { projectId, hash });
+      if (this.state.rules[projectId]?.hash === hash) {
+        let rules = { ...this.state.rules };
+        rules = without(rules, projectId);
+        this.set({ rules });
+      }
+      let rulesAck = { ...this.state.rulesAck };
+      rulesAck = without(rulesAck, projectId);
+      this.set({ rulesAck });
+    } catch (e) {
+      if (reasonOf(e) === "hashMismatch") {
+        if (this.state.rules[projectId]?.hash === hash) {
+          this.setAck(projectId, { phase: "stale", hash, error: null });
+        } else {
+          let rulesAck = { ...this.state.rulesAck };
+          rulesAck = without(rulesAck, projectId);
+          this.set({ rulesAck });
+        }
+        return;
+      }
+      this.setAck(projectId, {
+        phase: "idle",
+        hash,
+        error: requestErrorCopy(e),
+      });
+    }
+  }
+
+  private setAck(projectId: string, a: RulesAck): void {
+    this.set({ rulesAck: { ...this.state.rulesAck, [projectId]: a } });
   }
 
   async fetchToolResult(chatId: string, seq: number): Promise<void> {
