@@ -497,7 +497,6 @@ async fn t37_errors() {
 
 /// T-P2.5-37 row 12 (Q17, default stands): a Phase 1 chat's old open task isn't open for the task methods before a new message: `openTask` false, `noOpenTask`.
 #[tokio::test]
-#[ignore = "P2.5 code bug (O3, X5, Q17 default stands): a Phase 1 chat's legacy task (no clone, systemPromptVersion below 3, no start commit) shows openTask true and task.markDone closes it, instead of noOpenTask"]
 async fn t37_12_phase1_not_open() {
     let w = world("t37p");
     let opts = Opts::default();
@@ -527,7 +526,6 @@ async fn t37_12_phase1_not_open() {
 
 /// T-P2.5-37 row 14: Discard in a `damaged` workspace answers `readOnly` (X5).
 #[tokio::test]
-#[ignore = "P2.5 code bug (X5): task.discard in a damaged workspace runs D1 anyway and answers discardFailed instead of readOnly (the task's start commit is found before the workspace state is checked)"]
 async fn t37_14_damaged_discard() {
     let w = world("t37d");
     let d = start(&w, "p25-t37d", &Opts::default());
@@ -606,7 +604,6 @@ async fn t38_queued_resume_cancelled() {
 
 /// T-P2.5-38 (Q22, default stands): the cancelled resume's pending queued messages are moved to `returned`.
 #[tokio::test]
-#[ignore = "P2.5 code bug (X5, Q22 default stands): when a task method cancels a queued resume, the chat's pending queued messages stay pending in queue.json with no run to deliver them, instead of moving to returned"]
 async fn t38_q22_queue_returned() {
     queued_resume_case(true).await;
 }
@@ -735,7 +732,6 @@ async fn t39_lock_during_close() {
 
 /// T-P2.5-39 b (Q11, default stands): `chat.queue` during a user close waits for the lock, then delivers at once as a new task.
 #[tokio::test]
-#[ignore = "P2.5 code bug (X5, Q11 default stands): chat.queue during a user close is queued as if a run were going, and the close's release moves it to `returned`, so the message never reaches the model"]
 async fn t39b_queue_during_close() {
     let w = world("t39b");
     let d = start(&w, "p25-t39b", &Opts::default());

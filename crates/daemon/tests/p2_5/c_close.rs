@@ -197,7 +197,6 @@ async fn t17_close_order() {
 
 /// T-P2.5-17 (Q27, default stands): a task method answers after its events are sent, so the events arrive before the answer.
 #[tokio::test]
-#[ignore = "P2.5 code bug (X5, Q27 default stands): task.markDone's answer reaches the caller before the taskFinished, taskState and harnessNote events it stored"]
 async fn t17_q27_events_before_answer() {
     let w = world("t17q");
     let d = start(&w, "p25-t17q", &Opts::default());
@@ -374,7 +373,6 @@ async fn t18_commit_message() {
 
 /// T-P2.5-18 b (Q2, default stands): the chosen first line is trimmed before the cut, and a lone CR splits lines.
 #[tokio::test]
-#[ignore = "P2.5 code bug (C2, Q2 default stands): the commit title keeps the line's leading and trailing whitespace and a lone CR doesn't split lines"]
 async fn t18b_title_trim_and_lone_cr() {
     let w = world("t18b");
     let d = start(&w, "p25-t18b", &Opts::default());
@@ -396,7 +394,6 @@ async fn t18b_title_trim_and_lone_cr() {
 
 /// T-P2.5-18 g, h (Q1, default stands): a summary with no usable line, blank or only trailer-shaped, gives the first line `Task finished`.
 #[tokio::test]
-#[ignore = "P2.5 code bug (C2, Q1 default stands): a whitespace-only summary, or one of only svapna- trailer lines, gives a commit whose message is only the two trailers, with no `Task finished` title"]
 async fn t18gh_fallback_title() {
     let w = world("t18g");
     let d = start(&w, "p25-t18g", &Opts::default());
@@ -719,7 +716,6 @@ async fn t20c_damaged_then_mark_done() {
 
 /// T-P2.5-20 c (Q15, default stands): the flag a failed attempt raised stays on the eventual record.
 #[tokio::test]
-#[ignore = "P2.5 code bug (C3, Q15 default stands): after G4 fails a close (gitDirCheckFailed), the later Mark done's finished record has empty flags"]
 async fn t20c_flags_from_failed_attempt() {
     let w = world("t20q");
     let d = start(&w, "p25-t20q", &Opts::default());
@@ -738,6 +734,26 @@ async fn t20c_flags_from_failed_attempt() {
             .as_array()
             .is_some_and(|f| f.contains(&json!("gitDirCheckFailed"))),
         "{rec}"
+    );
+    // Build round 2: the failed attempt is logged with its flags and error.
+    let failed: Vec<Value> = d
+        .log(&chat)
+        .into_iter()
+        .filter(|r| r["type"] == "closeFailed")
+        .collect();
+    assert!(!failed.is_empty(), "closeFailed logged");
+    assert_eq!(failed[0]["taskId"], rec["taskId"]);
+    assert!(
+        failed[0]["flags"]
+            .as_array()
+            .is_some_and(|f| f.contains(&json!("gitDirCheckFailed"))),
+        "{}",
+        failed[0]
+    );
+    assert!(
+        failed[0]["error"].as_str().is_some_and(|e| !e.is_empty()),
+        "{}",
+        failed[0]
     );
 }
 
@@ -832,7 +848,6 @@ async fn t21_stop_during_close() {
 
 /// T-P2.5-21 g (Q10, default stands): `chat.cancel` during a user's Mark done answers `notRunning` and the close completes.
 #[tokio::test]
-#[ignore = "P2.5 code bug (C6, Q10 default stands): chat.cancel during a user's Mark done or Close task is accepted and aborts the close, which answers commitFailed \"the close was stopped before its commit was made\""]
 async fn t21g_cancel_during_mark_done() {
     let w = world("t21g");
     let d = start(&w, "p25-t21g", &Opts::default());

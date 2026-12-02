@@ -232,7 +232,6 @@ async fn t27_reminder_conditions() {
 
 /// T-P2.5-27 j (Q4, default stands): changes only inside a nested repo or behind a junction don't count.
 #[tokio::test]
-#[ignore = "P2.5 code bug (R1, Q4 default stands): a nested repository or a junction created in the clone counts as a change, so the reminder fires although K1 would commit nothing"]
 async fn t27j_nested_and_links_dont_count() {
     let w = world("t27j");
     let d = start(&w, "p25-t27j", &Opts::default());
