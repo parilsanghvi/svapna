@@ -1,4 +1,4 @@
-//! P1.6 ipc cases (I1 `connect_existing`, I2 the bounded notification queue, I3 `quit_mismatched`), written by the test agent from p1.6-app-tests.md (T-P1.6-65 to 73). A test-owned fake daemon serves each temp home's pipe; nothing touches the real home.
+//! P1.6 ipc cases (I1 `connect_existing`, I2 the bounded notification queue, I3 `quit_mismatched`), written by the test agent from p1.6-app-tests.md (T-P1.6-65 to 73), and P2.6's (T-P2.6-62, 63 from p2.6-rest-tests.md). A test-owned fake daemon serves each temp home's pipe; nothing touches the real home.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -53,6 +53,7 @@ enum Hello {
     Ready(&'static str, &'static str, u32),
     Mismatch(&'static str, &'static str, u32),
     Reject,
+    Refused(bool),
     Silent,
 }
 
@@ -153,6 +154,11 @@ fn fake(home: &Path, mode: Hello, pushes: Vec<Value>) -> Fake {
                             }
                             Hello::Mismatch(s, b, n) => out.push(json!({ "jsonrpc": "2.0", "id": rid, "error": { "code": -32003, "message": "protocol version mismatch", "data": { "protocolVersion": PROTOCOL_VERSION + 7, "daemonVersion": version(s, b), "runningTasks": n } } })),
                             Hello::Reject => out.push(json!({ "jsonrpc": "2.0", "id": rid, "error": { "code": -32002, "message": "handshake rejected" } })),
+                            Hello::Refused(null_id) => {
+                                let id = if *null_id { Value::Null } else { rid.clone() };
+                                out.push(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32004, "message": "caller refused" } }));
+                                quit = true;
+                            }
                             Hello::Silent => {}
                         },
                         "daemon.shutdown" => {
@@ -590,4 +596,105 @@ async fn t73_quit_mismatched_other_states() {
     let home = Temp::new("t73c");
     let r = quit_mismatched(config(&home.0)).await;
     assert!(matches!(r, Err(ConnectError::NotRunning)), "{:?}", r.err());
+}
+
+/// T-P2.6-62 (P2.6 L2, P2.2 S2, P2.4 R7): `chat.workspace` per chat and `rules.status` per project are latest-only, the newest moved to the end, and never dropped at the bound.
+#[test]
+fn t_p26_62_workspace_and_rules_latest_only() {
+    let mut q = NotificationQueue::new(4);
+    for i in 0..200_u64 {
+        q.push(note(
+            "chat.workspace",
+            json!({ "chatId": "x", "state": "ready", "n": i }),
+        ));
+        q.push(note(
+            "chat.workspace",
+            json!({ "chatId": "y", "state": "ready", "n": i }),
+        ));
+        q.push(note(
+            "rules.status",
+            json!({ "projectId": "p", "state": "changedOutside", "n": i }),
+        ));
+        q.push(note(
+            "rules.status",
+            json!({ "projectId": "q", "state": "unreadable", "n": i }),
+        ));
+        if i == 100 {
+            q.push(event("x", 1));
+        }
+    }
+    for s in 2..20 {
+        q.push(event("z", s));
+    }
+    let got = drain(&mut q);
+    let latest: Vec<(String, Value)> = got
+        .iter()
+        .filter(|n| n.method == "chat.workspace" || n.method == "rules.status")
+        .map(|n| {
+            let p = n.params.clone().unwrap_or(Value::Null);
+            let key = p
+                .get("chatId")
+                .or_else(|| p.get("projectId"))
+                .cloned()
+                .unwrap_or(Value::Null);
+            (format!("{} {key}", n.method), p["n"].clone())
+        })
+        .collect();
+    assert_eq!(
+        latest,
+        vec![
+            ("chat.workspace \"x\"".to_owned(), json!(199)),
+            ("chat.workspace \"y\"".to_owned(), json!(199)),
+            ("rules.status \"p\"".to_owned(), json!(199)),
+            ("rules.status \"q\"".to_owned(), json!(199)),
+        ],
+        "one of each, the newest, after the event that came before it"
+    );
+    let first_event = got
+        .iter()
+        .position(|n| n.method == "chat.event")
+        .expect("event");
+    let first_latest = got
+        .iter()
+        .position(|n| n.method != "chat.event")
+        .expect("latest");
+    assert!(
+        first_event < first_latest,
+        "a replaced item moves to the end"
+    );
+}
+
+/// T-P2.6-63 (P2.6 L3, P2.4 C1): -32004 from the daemon is `CallerRefused` for `connect_existing` and `connect_or_start`, with one connection, no shutdown and no retry.
+#[tokio::test]
+async fn t_p26_63_caller_refused() {
+    for (label, null_id) in [("a", true), ("b", false)] {
+        let home = Temp::new(&format!("p26-63{label}"));
+        let f = fake(&home.0, Hello::Refused(null_id), vec![]);
+        let r = connect_existing(config(&home.0)).await;
+        assert!(
+            matches!(r, Err(ConnectError::CallerRefused)),
+            "{label}: {:?}",
+            r.err()
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(
+            f.log.methods(),
+            vec!["daemon.hello".to_owned()],
+            "{label}: one hello, no shutdown, no retry"
+        );
+    }
+    let home = Temp::new("p26-63c");
+    let f = fake(&home.0, Hello::Refused(true), vec![]);
+    let r = svapna_ipc::connect_or_start(config(&home.0)).await;
+    assert!(
+        matches!(r, Err(ConnectError::CallerRefused)),
+        "{:?}",
+        r.err()
+    );
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        f.log.methods(),
+        vec!["daemon.hello".to_owned()],
+        "never replaces or retries"
+    );
 }

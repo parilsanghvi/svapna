@@ -1,5 +1,6 @@
 // The composer: typed and pasted text tracked apart (fail closed), long pastes as chips, Enter to send or queue, Send turning into Stop (P1.6 S6, S7, Q9).
 import { useEffect, useReducer, useRef } from "react";
+import { MODE_LABEL } from "../model/copy";
 import { type Draft, isLongPaste, originOf } from "../model/draft";
 import { type AppStore, useAppState } from "../model/store";
 
@@ -73,6 +74,31 @@ function QueuedList({ store, chatId }: { store: AppStore; chatId: string }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+// M1: the chat's mode, always visible; a click switches it, and it changes only when modeChanged arrives (Q1).
+function ModeIndicator({ store, chatId }: { store: AppStore; chatId: string }) {
+  const mode = useAppState(store, () => store.modeOf(chatId));
+  const pending = useAppState(store, (s) => s.modePending[chatId] === true);
+  const connected = useAppState(store, (s) => s.connection === "connected");
+  if (mode === null) {
+    return null;
+  }
+  return (
+    <button
+      type="button"
+      className={pending ? "mode pending" : "mode"}
+      title="Shift+Tab"
+      aria-busy={pending}
+      disabled={!connected || pending}
+      onClick={() => {
+        void store.toggleMode(chatId);
+      }}
+    >
+      {MODE_LABEL[mode]}
+      {pending && "…"}
+    </button>
   );
 }
 
@@ -191,6 +217,7 @@ export function Composer({
     <div className="composer">
       <QueuedList store={store} chatId={chatId} />
       {error !== null && <div className="composer-error">{error}</div>}
+      <ModeIndicator store={store} chatId={chatId} />
       <div className="composer-box">
         <textarea
           ref={ref}
@@ -229,6 +256,17 @@ export function Composer({
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void store.submit(chatId);
+            } else if (
+              e.key === "Tab" &&
+              e.shiftKey &&
+              !e.ctrlKey &&
+              !e.altKey &&
+              !e.metaKey
+            ) {
+              e.preventDefault();
+              if (!e.repeat) {
+                void store.toggleMode(chatId);
+              }
             } else if (
               e.key === "Tab" &&
               !e.shiftKey &&

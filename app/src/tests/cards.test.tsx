@@ -1501,7 +1501,7 @@ describe("P5, P6: folded lines and Undo", () => {
     expect(statusText()).not.toBe(CARD_COPY.waiting);
   });
 
-  test.skip("T-P2.6-36 (not built: the coder left P5's changedOutside suffix out on purpose) an always-allowed line says it is inactive while the project's rules changed outside", async () => {
+  test("T-P2.6-36, 89 (built in the rest of P2.6) an always-allowed line says it is inactive while the project's rules changed outside", async () => {
     const s = await chat([...pa(), answered("a1", "alwaysAllow", "r1")]);
     await push(s, [
       note("rules.status", {
@@ -2016,7 +2016,7 @@ describe("L4, N1, N5", () => {
     }
   });
 
-  test("T-P2.6-50 (window half) every method the slice's window code sent is on the allow-list", () => {
+  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods", () => {
     expect([...ALLOWED_METHODS].sort()).toEqual(
       [
         "chat.cancel",
@@ -2034,6 +2034,12 @@ describe("L4, N1, N5", () => {
         "project.resolve",
         "provider.hasKey",
         "rules.remove",
+        "chat.delete",
+        "chat.setMode",
+        "rules.acknowledge",
+        "task.markDone",
+        "task.close",
+        "task.discard",
       ].sort(),
     );
   });

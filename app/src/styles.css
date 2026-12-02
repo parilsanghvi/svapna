@@ -549,3 +549,128 @@ button:disabled {
 .ask-undo {
   margin-left: 4px;
 }
+
+.ws-line {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ws-line code,
+.ws-details code,
+.task-divider code,
+.rules code,
+.banner code {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+}
+
+.ws-toggle,
+.copy {
+  border: none;
+  background: transparent;
+  padding: 0 4px;
+  color: var(--muted);
+  text-decoration: underline;
+  font-size: 12px;
+}
+
+.ws-details {
+  margin-top: 4px;
+}
+
+.ws-command {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.ws-message {
+  margin-top: 2px;
+}
+
+hr.task-start {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 8px 0;
+}
+
+.row.task-divider {
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 6px 0;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.task-title {
+  font-weight: 600;
+}
+
+.task-meta,
+.task-flags {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.task-actions {
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 4px 16px 0;
+}
+
+.task-confirm {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-top: 6px;
+}
+
+.task-error,
+.rules-error {
+  color: var(--danger);
+  font-size: 12px;
+  padding-top: 4px;
+}
+
+.composer .mode {
+  border: 1px solid var(--border);
+  background: transparent;
+  border-radius: 6px;
+  padding: 1px 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+
+.composer .mode.pending {
+  color: var(--muted);
+}
+
+.chat-item {
+  position: relative;
+}
+
+.row-menu {
+  position: absolute;
+  right: 8px;
+  top: 100%;
+  z-index: 5;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px;
+}
+
+.rules-changes {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.rules-hardening {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 4px;
+}

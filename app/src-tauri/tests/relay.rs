@@ -1,4 +1,4 @@
-//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177, 191), and from p2.6-cards-tests.md (T-P2.6-49, 50, 52). Nothing touches the real home, the Credential Manager or the network.
+//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177, 191), and from p2.6-cards-tests.md and p2.6-rest-tests.md (T-P2.6-49, 50, 52, 61). Nothing touches the real home, the Credential Manager or the network.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
@@ -1521,27 +1521,27 @@ async fn t191_breakaway_refused_notice() {
     drop(control);
 }
 
-/// T-P2.6-49 (P2.6 L1 for the card slice, N2, A13): `permission.answer` and `rules.remove` reach the daemon and come back as it answers; the rest of L1 and lookalike names stay refused.
+/// T-P2.6-49, 61 (P2.6 L1, N2, A13): the eight P2.6 methods reach the daemon and come back as it answers; lookalike and other names stay refused.
 #[tokio::test]
-async fn t_p26_49_card_methods() {
+async fn t_p26_49_61_l1_methods() {
     let d = D::start("p26r49");
     let f = F0::new("p26r49");
     let r = rig(d.home());
     run(&r);
     connected(&r).await;
     for m in [
-        "chat.delete",
-        "chat.setMode",
-        "rules.acknowledge",
-        "task.markDone",
-        "task.close",
-        "task.discard",
         "daemon.shutdown",
         "provider.setKey",
+        "chat.get",
+        "rules.status",
+        "chat.workspace",
+        "chat.deleted",
         "Permission.answer",
         "permission.answer ",
-        "rules.remove\n",
-        "rules.status",
+        "rules.remove
+",
+        "Task.markDone",
+        "task.markDone ",
     ] {
         let e = r.relay.request(m, json!({})).await.expect_err(m);
         assert_eq!(
@@ -1572,16 +1572,38 @@ async fn t_p26_49_card_methods() {
             "rules.remove",
             json!({ "projectId": project, "ruleId": "0193a000-0000-7000-8000-000000000002", "chatId": chat, "askId": ask }),
         ),
+        (
+            "rules.acknowledge",
+            json!({ "projectId": project, "hash": "00" }),
+        ),
+        ("task.markDone", json!({ "chatId": chat })),
+        ("task.close", json!({ "chatId": chat })),
+        ("task.discard", json!({ "chatId": chat })),
+        (
+            "chat.setMode",
+            json!({ "chatId": chat, "mode": "acceptEdits" }),
+        ),
     ] {
-        let via = r.relay.request(m, p.clone()).await.expect_err(m);
+        let via = r.relay.request(m, p.clone()).await;
         let direct = raw.call(m, p.clone()).await;
-        assert_eq!(json!(via.code), direct["error"]["code"], "{m}");
-        assert_eq!(via.data, direct["error"].get("data").cloned(), "{m}");
-        assert_ne!(via.code, -32601, "{m} is allowed");
+        match via {
+            Ok(v) => assert_eq!(v, direct["result"], "{m}"),
+            Err(e) => {
+                assert_ne!(e.code, -32601, "{m} is allowed");
+                assert_eq!(json!(e.code), direct["error"]["code"], "{m}");
+                assert_eq!(e.data, direct["error"].get("data").cloned(), "{m}");
+            }
+        }
     }
+    let other = create(&r, &f.repo).await;
+    let p = json!({ "chatId": other });
+    let via = r.relay.request("chat.delete", p.clone()).await;
+    assert!(via.is_ok(), "chat.delete reaches the daemon: {via:?}");
+    let again = raw.call("chat.delete", p).await;
+    assert!(again.get("error").is_some() || again.get("result").is_some());
 }
 
-/// T-P2.6-50 (P2.6 L1, N2): the window's allow-list and the relay's hold the same 15 methods.
+/// T-P2.6-50, 61 (P2.6 L1, N2): the window's allow-list and the relay's hold the same 21 methods.
 #[test]
 fn t_p26_50_lists_agree() {
     let ts = std::fs::read_to_string(
@@ -1599,8 +1621,19 @@ fn t_p26_50_lists_agree() {
     window.sort_unstable();
     relay.sort_unstable();
     assert_eq!(window, relay);
-    assert_eq!(relay.len(), 15);
-    assert!(relay.contains(&"permission.answer") && relay.contains(&"rules.remove"));
+    assert_eq!(relay.len(), 21);
+    for m in [
+        "permission.answer",
+        "rules.remove",
+        "chat.delete",
+        "chat.setMode",
+        "rules.acknowledge",
+        "task.markDone",
+        "task.close",
+        "task.discard",
+    ] {
+        assert!(relay.contains(&m), "{m}");
+    }
 }
 
 /// T-P2.6-52 (P2.6 L4, A13): while disconnected both card methods answer -32603 at once and nothing is held to send after the connection comes back.
