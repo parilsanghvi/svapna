@@ -47,4 +47,8 @@ mode: ChatMode,
 /**
  * Whether a permission prompt or init offer waits for an answer (P2.4 A2).
  */
-pendingAsk: boolean, };
+pendingAsk: boolean, 
+/**
+ * Whether the chat has an open task, which Mark done, Close task and Discard act on (P2.5 PR1).
+ */
+openTask: boolean, };

@@ -6,7 +6,7 @@ use ts_rs::TS;
 
 use crate::UserMessageSpan;
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
-use crate::workspace::WorkspaceState;
+use crate::workspace::{TaskFlag, WorkspaceState};
 
 /// Params of `chat.create` (M1): the folder the chat works in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -98,6 +98,9 @@ pub struct ChatInfo {
     /// Whether a permission prompt or init offer waits for an answer (P2.4 A2).
     #[serde(default)]
     pub pending_ask: bool,
+    /// Whether the chat has an open task, which Mark done, Close task and Discard act on (P2.5 PR1).
+    #[serde(default)]
+    pub open_task: bool,
 }
 
 /// Result of `chat.list` (M3).
@@ -188,6 +191,54 @@ pub enum TaskRunState {
     Waiting,
     /// The run stopped; `reason` says why.
     Stopped,
+    /// The task was closed with `finish_task`, Mark done or Close task (P2.5 C1); terminal.
+    Finished,
+    /// The task's changes were discarded (P2.5 X4); terminal.
+    Discarded,
+}
+
+/// Who closed a task (P2.5 C3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TaskClosedBy {
+    /// The agent, with `finish_task`.
+    Agent,
+    /// The user, with Mark done, Close task or Discard.
+    User,
+}
+
+/// How a task was closed (P2.5 C3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TaskClosedAs {
+    /// `finish_task` or Mark done.
+    Done,
+    /// Close task: its changes kept and committed.
+    Abandoned,
+}
+
+/// Which end-of-task checks ran (P2.5 C1); none until the gate exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TaskChecks {
+    /// No checks ran.
+    NoneRan,
+}
+
+/// What a harness note is for (P2.5 R1, Q7); absent for P1.5's resume notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum HarnessNoteKind {
+    /// The one reminder to call `finish_task` (P2.5 R1).
+    Reminder,
+    /// The user closed the task with Mark done or Close task (P2.5 Q7).
+    Closed,
+    /// The user discarded the task's changes (P2.5 Q7).
+    Discarded,
 }
 
 /// Why a run stopped (L7, V3, C5, K2): `taskState stopped`'s `reason` and the `error` event's `kind`.
@@ -221,6 +272,8 @@ pub enum StopReason {
     UserStopped,
     /// The daemon was cut off mid-run and the run was repaired (P1.5 R2).
     InterruptedByRestart,
+    /// `finish_task`'s commit failed; the task stays open (P2.5 C5).
+    CommitFailed,
 }
 
 /// Params of `chat.cancel` (P1.5 S1).
@@ -556,12 +609,15 @@ pub enum ChatEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cause: Option<ResumeCause>,
     },
-    /// A note from svapna to the model, not from the user (P1.5 W4: the resume note).
+    /// A note from svapna to the model, not from the user (P1.5 W4: the resume note; P2.5 R1: the reminder).
     HarnessNote {
         /// The task.
         task_id: String,
         /// The note as the model gets it.
         text: String,
+        /// What the note is for; absent for a resume note.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<HarnessNoteKind>,
     },
     /// A tool call waits for the user's permission (P2.4 A1).
     PermissionAsked {
@@ -617,4 +673,52 @@ pub enum ChatEvent {
         /// The new mode.
         mode: ChatMode,
     },
+    /// A task was closed and its changes committed: the close's commit point (P2.5 C1).
+    TaskFinished {
+        /// The task.
+        task_id: String,
+        /// Who closed it.
+        by: TaskClosedBy,
+        /// How.
+        closed_as: TaskClosedAs,
+        /// The task commit; absent when nothing changed or the chat is read-only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
+        /// How many paths the commit changed.
+        files_changed: u32,
+        /// Which checks ran.
+        checks: TaskChecks,
+        /// The commit's flags (P2.2 K6).
+        flags: Vec<TaskFlag>,
+    },
+    /// A task's changes were discarded: the discard's commit point (P2.5 X4).
+    TaskDiscarded {
+        /// The task.
+        task_id: String,
+        /// How many paths the discard put back or removed.
+        files_discarded: u32,
+        /// The discard's flags (P2.2 D2).
+        flags: Vec<TaskFlag>,
+    },
+}
+
+/// Params of `task.markDone`, `task.close` and `task.discard` (P2.5 X2 to X4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TaskActionParams {
+    /// The chat whose open task to close or discard.
+    pub chat_id: String,
+}
+
+/// Result of `task.markDone`, `task.close` and `task.discard` (P2.5 X5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TaskActionResult {
+    /// The task closed or discarded.
+    pub task_id: String,
+    /// The task commit; absent when none was made, and always for `task.discard`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
 }

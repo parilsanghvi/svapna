@@ -20,6 +20,27 @@ pub enum WorkspaceState {
     Damaged,
 }
 
+/// A flag on a task commit or discard, recorded and never fixed silently (P2.2 K6, D2, Y3, Y4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TaskFlag {
+    /// The clone's HEAD at close was not the task start commit.
+    AgentCommitsFolded,
+    /// HEAD was not `svapna/<short>`.
+    BranchSwitched,
+    /// The task start commit was not an ancestor of HEAD.
+    HistoryRewritten,
+    /// svapna's config, excludes or attributes file had to be put back (G5, Y15).
+    ConfigRestored,
+    /// The `.git` checks failed (G4).
+    GitDirCheckFailed,
+    /// A nested repository was left out (G6, Y4).
+    NestedRepoSkipped,
+    /// A link or hard-linked file was left out (G7, Y3, Y4).
+    LinkSkipped,
+}
+
 /// Whether a chat has a clone or works read-only on the picked folder (P2.2 B1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

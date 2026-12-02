@@ -13,8 +13,8 @@ fn wire<T: serde::Serialize>(v: &T) -> Value {
 /// T-P1.6-88 (I9, I4 to I8, Q, C11, C15, C30): protocol 3 and every new wire name.
 #[test]
 fn t88_protocol_three_and_names() {
-    // P1.6 I9 raised it to 3; P2.2 PR1 to 4; P2.4 PR1 to 5.
-    assert_eq!(PROTOCOL_VERSION, 5);
+    // P1.6 I9 raised it to 3; P2.2 PR1 to 4; P2.4 PR1 to 5; P2.5 PR1 to 6.
+    assert_eq!(PROTOCOL_VERSION, 6);
     let methods = [
         (method::USAGE_TOTALS, "usage.totals"),
         (method::CHAT_TOOL_RESULT, "chat.toolResult"),

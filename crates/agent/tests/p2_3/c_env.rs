@@ -301,7 +301,10 @@ fn t37_held_keys_removed() {
             ("LIST", &format!("a;{HK};b")),
             ("QUOTED", &format!("\"{HK}\"")),
             ("K2", HK2),
-            ("OTHER_KEY", "AIzaOTHER-0123456789abcdefghijklmnopqrs"),
+            (
+                "OTHER_KEY",
+                concat!("AI", "za", "OTHER-0123456789abcdefghijklmnopqrs"),
+            ),
             ("GEMINI_API_KEY_2", "a-different-value-for-another-project"),
             ("HALF", &HK[..20]),
             ("UPPER", &upper),

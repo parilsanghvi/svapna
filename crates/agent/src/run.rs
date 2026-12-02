@@ -10,8 +10,9 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use svapna_policy::Engine;
 use svapna_protocol::{
-    ChatEvent, ChatMode, MessageRole, PermissionAnswer, PermissionAnswerResult, ReadOnlyReason,
-    ResumeCause, RetryingReason, Secret, StopReason, TaskRunState, ToolResultOutcome,
+    ChatEvent, ChatMode, HarnessNoteKind, MessageRole, PermissionAnswer, PermissionAnswerResult,
+    ReadOnlyReason, ResumeCause, RetryingReason, Secret, StopReason, TaskClosedAs, TaskClosedBy,
+    TaskRunState, ToolResultOutcome,
 };
 use svapna_provider::{
     AttemptErrorKind, AttemptFailure, CallRequest, Clock, Event, Provider, ProviderError,
@@ -19,7 +20,7 @@ use svapna_provider::{
 };
 use svapna_store::{
     ChatId, ChatState, ContextBudgets, ModelCall, ProjectId, QUEUE_ID_FIELD, QueueEntry, Store,
-    StoreError, rfc3339_utc,
+    StoreError, WorkspaceRecord, rfc3339_utc,
 };
 use tokio::sync::oneshot;
 
@@ -30,7 +31,9 @@ use crate::history::ChatHistory;
 use crate::records::{MODEL_COPY_FIELD, PROVIDER_FIELD, TEXT_FIELD, record_body};
 use crate::rules::RulesBook;
 use crate::shell::{AgentJob, Shell};
-use crate::tools;
+use crate::task::{self, CloseError, CloseKind};
+use crate::tools::{self, FINISH_TASK, finish_task};
+use crate::workspace::{WorkspaceEnv, WorkspaceError};
 
 /// Text deltas of one part are coalesced into one record per window (M8, H30).
 pub const DELTA_WINDOW: Duration = Duration::from_millis(100);
@@ -60,6 +63,17 @@ pub trait EventSink: Send + Sync {
     fn run_ended(&self, chat_id: &ChatId, state: ChatState) {
         let _ = state;
         self.finish(chat_id);
+    }
+
+    /// Whether a queued message is pending, so the reminder stays unused (P2.5 R1).
+    fn has_queued(&self, chat_id: &ChatId) -> bool {
+        let _ = chat_id;
+        false
+    }
+
+    /// The chat's workspace record changed, as when a close found it damaged (P2.2 S2).
+    fn workspace_changed(&self, chat_id: &ChatId, record: &WorkspaceRecord) {
+        let _ = (chat_id, record);
     }
 
     /// Takes the chat's pending queued messages at a boundary, in queue order (P1.6 Q5).
@@ -165,8 +179,8 @@ pub type InitFuture =
 
 /// `git init` and a clone for a chat on a folder that is not a git repo, after the user said yes (P2.4 N2, P2.2 N3).
 pub trait InitGit: Send + Sync {
-    /// Initialises git in the chat's folder, makes its clone and waits until it is ready; the error is the copy the call gets.
-    fn init_git(&self, chat: ChatId, folder: PathBuf) -> InitFuture;
+    /// Initialises git in the chat's folder, makes its clone, waits until it is ready and records the task's start commit (P2.5 O2); the error is the copy the call gets.
+    fn init_git(&self, chat: ChatId, folder: PathBuf, task_id: String) -> InitFuture;
 }
 
 /// Reads the keys svapna holds, for the shell's environment (P2.3 E2); `None` when the keychain can't be read.
@@ -192,6 +206,8 @@ pub struct RunServices {
     pub profile: PathBuf,
     /// The init offer's yes (N2).
     pub init_git: Arc<dyn InitGit>,
+    /// The workspace operations' inputs, for the close and the reminder (P2.5 C1, R1).
+    pub workspace_env: WorkspaceEnv,
 }
 
 impl std::fmt::Debug for RunServices {
@@ -260,6 +276,8 @@ pub struct TaskRun {
 pub enum RunOutcome {
     /// A turn had no tool call (T2).
     Waiting,
+    /// `finish_task` closed the task (P2.5 C1).
+    Finished,
     /// The run stopped, with its reason.
     Stopped(StopReason),
     /// A store write failed, so nothing more could be recorded.
@@ -563,13 +581,17 @@ impl Recorder {
         state: TaskRunState,
         reason: Option<StopReason>,
     ) -> Result<bool, Fault> {
-        // P1.5 M1: `waiting` leaves the chat idle, `stopped` stopped.
+        // P1.5 M1: `waiting`, `finished` and `discarded` leave the chat idle, `stopped` stopped.
         let last = match state {
             TaskRunState::Running => None,
-            TaskRunState::Waiting => Some(ChatState::Idle),
+            TaskRunState::Waiting | TaskRunState::Finished | TaskRunState::Discarded => {
+                Some(ChatState::Idle)
+            }
             TaskRunState::Stopped => Some(ChatState::Stopped),
         };
-        let guard = last.is_some() && reason != Some(StopReason::UserStopped);
+        // P2.5 C6: a close past its commit completes whatever Stop came.
+        let guard = matches!(state, TaskRunState::Waiting | TaskRunState::Stopped)
+            && reason != Some(StopReason::UserStopped);
         self.put_inner(
             ChatEvent::TaskState {
                 task_id: self.task_id.clone(),
@@ -1055,6 +1077,177 @@ impl Loop {
         Ok(())
     }
 
+    /// R1: the clone has changes against the task's start commit, by stat data alone, no queued message waits, and the task has had no reminder.
+    async fn reminder_due(&self) -> bool {
+        if self.workspace.writable != Writable::Yes
+            || self.rec.history.tail().reminded(&self.rec.task_id)
+            || self.rec.sink.has_queued(&self.rec.chat_id)
+        {
+            return false;
+        }
+        let store = Arc::clone(&self.rec.store);
+        let chat = self.rec.chat_id.clone();
+        let task_id = self.rec.task_id.clone();
+        let env = self.services.workspace_env.clone();
+        let changed = blocking(move || -> Result<bool, String> {
+            let tasks = store.read_tasks(&chat).map_err(|e| e.to_string())?;
+            let Some(start) = task::start_commit_of(&tasks, &task_id) else {
+                return Ok(false);
+            };
+            crate::workspace::has_changes(&env, &store, &chat, start.as_deref())
+                .map_err(|e| e.to_string())
+        })
+        .await;
+        match changed {
+            Some(Ok(changed)) => changed && !self.rec.sink.has_queued(&self.rec.chat_id),
+            Some(Err(e)) => {
+                tracing::warn!(chat = %self.rec.chat_id, error = %e, "the reminder's change check failed; no reminder");
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// The `toolCall` log record of `finish_task` (F3, H32).
+    async fn log_finish(
+        &self,
+        call: &TurnCall,
+        outcome: ToolResultOutcome,
+        text: &str,
+        started_at: String,
+        started: Duration,
+    ) {
+        let duration_ms =
+            u64::try_from(self.clock.now().saturating_sub(started).as_millis()).unwrap_or(u64::MAX);
+        self.rec
+            .log(json!({
+                "type": "toolCall",
+                "taskId": self.rec.task_id,
+                "callId": call.call_id,
+                "name": call.name,
+                "args": call.args,
+                "outcome": outcome,
+                "fullResult": text,
+                "startedAt": started_at,
+                "durationMs": duration_ms,
+            }))
+            .await;
+    }
+
+    /// P2.5 C1 for `finish_task`: K1, `taskFinished` (the commit point), the mirror, the call's result and `notRun` for the calls after it, then `taskState finished`; C5 and C6 when K1 fails or a Stop cancels it first.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "C1's steps and C5's failure read best as one sequence"
+    )]
+    async fn finish(&mut self, call: &TurnCall, rest: &[TurnCall]) -> Result<RunOutcome, Fault> {
+        let started_at = self.rec.now_rfc3339();
+        let started = self.clock.now();
+        let summary = call
+            .args
+            .get("summary")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let kind = CloseKind {
+            by: TaskClosedBy::Agent,
+            closed_as: TaskClosedAs::Done,
+        };
+        let message = task::commit_message(kind, Some(&summary));
+        let store = Arc::clone(&self.rec.store);
+        let chat = self.rec.chat_id.clone();
+        let task_id = self.rec.task_id.clone();
+        let env = self.services.workspace_env.clone();
+        let cancel = Arc::clone(&self.cancel);
+        let writable = self.workspace.writable == Writable::Yes;
+        let closed = blocking(move || {
+            if !writable {
+                return Ok(task::Committed::default());
+            }
+            task::commit_close(&env, &store, &chat, &task_id, &message, Some(&cancel))
+        })
+        .await
+        .ok_or(Fault)?;
+        let done = match closed {
+            Ok(done) => done,
+            Err(CloseError::Workspace(WorkspaceError::Cancelled)) => {
+                let mut cut: Vec<TurnCall> = vec![call.clone()];
+                cut.extend(rest.iter().cloned());
+                return self.user_stop(&cut).await;
+            }
+            Err(CloseError::Store(e)) => {
+                tracing::error!(chat = %self.rec.chat_id, error = %e, "the close could not read svapna's records; the run stops");
+                return Err(Fault);
+            }
+            Err(CloseError::Workspace(e)) => {
+                if let WorkspaceError::Damaged { record, .. } = &e {
+                    self.rec.sink.workspace_changed(&self.rec.chat_id, record);
+                }
+                let reason = e.to_string();
+                let text = finish_task::commit_failed_text(&reason);
+                self.log_finish(call, ToolResultOutcome::Error, &text, started_at, started)
+                    .await;
+                let display = format!("{FINISH_TASK}: failed");
+                self.rec
+                    .result(
+                        call,
+                        ToolResultOutcome::Error,
+                        &ToolOutcome::Error { message: text },
+                        display,
+                    )
+                    .await?;
+                for later in rest {
+                    self.rec
+                        .not_run(later, finish_task::NOT_RUN_FINISHING.to_owned())
+                        .await?;
+                }
+                return self
+                    .rec
+                    .stop(StopReason::CommitFailed, copy::commit_failed(&reason))
+                    .await;
+            }
+        };
+        let at = self.rec.now_rfc3339();
+        let mirror = task::finished_mirror(&self.rec.task_id, &at, kind, Some(&summary), &done);
+        let mut stored = Map::new();
+        stored.insert(task::MIRROR_FIELD.to_owned(), Value::Object(mirror.clone()));
+        let seq = self
+            .rec
+            .put(task::finished_event(&self.rec.task_id, kind, &done), stored)
+            .await?;
+        let store = Arc::clone(&self.rec.store);
+        let chat = self.rec.chat_id.clone();
+        let record = task::mirror_with_seq(mirror, seq);
+        match blocking(move || store.append_task(&chat, &record)).await {
+            Some(Ok(())) => {}
+            other => {
+                if let Some(Err(e)) = other {
+                    tracing::error!(chat = %self.rec.chat_id, error = %e, "the finished task record could not be stored; repair completes the close");
+                }
+                return Err(Fault);
+            }
+        }
+        let text = finish_task::result_text(done.commit.as_deref());
+        self.log_finish(call, ToolResultOutcome::Ok, &text, started_at, started)
+            .await;
+        self.rec
+            .result(
+                call,
+                ToolResultOutcome::Ok,
+                &ToolOutcome::Ok {
+                    output: Value::String(text),
+                },
+                finish_task::display(done.files.len()),
+            )
+            .await?;
+        for later in rest {
+            self.rec
+                .not_run(later, finish_task::NOT_RUN_FINISHING.to_owned())
+                .await?;
+        }
+        self.rec.task_state(TaskRunState::Finished, None).await?;
+        Ok(RunOutcome::Finished)
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "the loop's turn order (G3) reads best as one sequence"
@@ -1102,6 +1295,7 @@ impl Loop {
                     ChatEvent::HarnessNote {
                         task_id: self.rec.task_id.clone(),
                         text: text.to_owned(),
+                        kind: None,
                     },
                     Map::new(),
                 )
@@ -1189,6 +1383,21 @@ impl Loop {
                     return self.rec.stop(reason, message).await;
                 }
                 Ending::Finished(_) if turn.calls.is_empty() => {
+                    // P2.5 R1: one reminder per task, in the same run, before any `waiting`.
+                    if !self.cancel.is_cancelled() && self.reminder_due().await {
+                        self.rec
+                            .put(
+                                ChatEvent::HarnessNote {
+                                    task_id: self.rec.task_id.clone(),
+                                    text: crate::history::REMINDER_NOTE.to_owned(),
+                                    kind: Some(HarnessNoteKind::Reminder),
+                                },
+                                Map::new(),
+                            )
+                            .await?;
+                        at_boundary = true;
+                        continue;
+                    }
                     if !self.rec.task_state(TaskRunState::Waiting, None).await? {
                         // B2: a Stop was accepted as the turn ended.
                         return self.rec.user_stopped().await;
@@ -1259,15 +1468,27 @@ impl Loop {
                 continue;
             }
             reasks = 0;
+            // P2.5 F2: `finish_task` closes only if every earlier call of its turn ended `ok`.
+            let mut turn_ok = true;
             // L2: the turn's calls, one after another, in the model's order.
             for (i, call) in turn.calls.iter().enumerate() {
                 if self.cancel.is_cancelled() {
                     return self.user_stop(&turn.calls[i..]).await;
                 }
+                if call.name == FINISH_TASK {
+                    if turn_ok {
+                        return self.finish(call, &turn.calls[i + 1..]).await;
+                    }
+                    self.rec
+                        .not_run(call, finish_task::NOT_RUN_EARLIER_FAILED.to_owned())
+                        .await?;
+                    continue;
+                }
                 let Some(ok) = self.run_call(call).await? else {
                     // P2.4 A4: a Stop ended the call's prompt; the call gets `notRun`.
                     return self.user_stop(&turn.calls[i..]).await;
                 };
+                turn_ok &= ok;
                 if self.cancel.is_cancelled() {
                     return self.user_stop(&turn.calls[i + 1..]).await;
                 }

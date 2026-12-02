@@ -55,6 +55,27 @@ pub struct OpenMessage {
     pub retries: u32,
 }
 
+/// A stored `taskFinished` or `taskDiscarded` with no terminal `taskState` after it yet (P2.5 C7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingClose {
+    /// The task.
+    pub task_id: String,
+    /// `finished` or `discarded`.
+    pub state: TaskRunState,
+    /// The commit point's seq.
+    pub seq: u64,
+    /// Whether `finish_task` closed it, so its call still needs a result.
+    pub by_agent: bool,
+    /// The commit, for `finish_task`'s result.
+    pub commit: Option<String>,
+    /// How many paths changed, for its display.
+    pub files: u64,
+    /// The `tasks.jsonl` mirror, stored with the record.
+    pub mirror: Option<Map<String, Value>>,
+    /// Whether the user's close or discard already stored its note (Q7).
+    pub note_stored: bool,
+}
+
 /// The last run's state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[expect(
@@ -90,6 +111,12 @@ pub struct Tail {
     pub pending_ask: Option<String>,
     /// The chat's mode from its last `modeChanged` record (P2.4 M2).
     pub mode: ChatMode,
+    /// A close or discard whose terminal `taskState` is missing (P2.5 C7).
+    pub pending_close: Option<PendingClose>,
+    /// A user's close or discard whose terminal `taskState` is stored and whose Q7 note is not yet.
+    pub note_due: Option<(String, TaskRunState)>,
+    /// Tasks that already had their one reminder (P2.5 R2).
+    reminded: Vec<String>,
     /// Init offers made in this chat, whether one was declined, and the ones answered yes (P2.4 N2, Q33).
     init_asks: Vec<String>,
     init_declined: bool,
@@ -129,6 +156,12 @@ impl Tail {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether the task already had its one reminder (P2.5 R2).
+    #[must_use]
+    pub fn reminded(&self, task_id: &str) -> bool {
+        self.reminded.iter().any(|t| t == task_id)
     }
 
     /// Whether the user declined an init offer in this chat (P2.4 N2).
@@ -204,8 +237,11 @@ impl Tail {
             // P1.6 C14: a user message is a run start only when no run is open.
             "userMessage" if self.run_start.is_some() && self.terminal.is_none() => {}
             "userMessage" => {
+                // P2.5 O1: a new message continues a task still open, stopped or waiting.
                 self.continued_task = match &self.last_terminal {
-                    Some((TaskRunState::Stopped, task)) if !self.user_since_terminal => {
+                    Some((TaskRunState::Stopped | TaskRunState::Waiting, task))
+                        if !self.user_since_terminal =>
+                    {
                         task.clone()
                     }
                     _ => None,
@@ -225,6 +261,46 @@ impl Tail {
                 self.start_run(RunStart::Resume { cause });
             }
             "taskState" => self.apply_task_state(record),
+            "taskFinished" | "taskDiscarded" => {
+                let state = if kind == "taskFinished" {
+                    TaskRunState::Finished
+                } else {
+                    TaskRunState::Discarded
+                };
+                self.pending_close = text("taskId").map(|task_id| PendingClose {
+                    task_id,
+                    state,
+                    seq: record.get("seq").and_then(Value::as_u64).unwrap_or(0),
+                    by_agent: record.get("by").and_then(Value::as_str) == Some("agent"),
+                    commit: text("commit"),
+                    files: record
+                        .get("filesChanged")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0),
+                    mirror: record
+                        .get(crate::task::MIRROR_FIELD)
+                        .and_then(Value::as_object)
+                        .cloned(),
+                    note_stored: false,
+                });
+            }
+            "harnessNote" => {
+                if matches!(
+                    record.get("kind").and_then(Value::as_str),
+                    Some("closed" | "discarded")
+                ) {
+                    self.note_due = None;
+                    if let Some(pending) = self.pending_close.as_mut() {
+                        pending.note_stored = true;
+                    }
+                }
+                if record.get("kind").and_then(Value::as_str) == Some("reminder")
+                    && let Some(task) = text("taskId")
+                    && !self.reminded.contains(&task)
+                {
+                    self.reminded.push(task);
+                }
+            }
             "cancelRequested" => self.user_stopped = true,
             "messageStarted" => {
                 self.open_message = Some(OpenMessage {
@@ -324,7 +400,19 @@ impl Tail {
             .and_then(|v| serde_json::from_value::<TaskRunState>(v).ok());
         match state {
             Some(TaskRunState::Running) => self.running_stored = true,
-            Some(s @ (TaskRunState::Waiting | TaskRunState::Stopped)) => {
+            Some(
+                s @ (TaskRunState::Waiting
+                | TaskRunState::Stopped
+                | TaskRunState::Finished
+                | TaskRunState::Discarded),
+            ) => {
+                if matches!(s, TaskRunState::Finished | TaskRunState::Discarded) {
+                    self.note_due = self
+                        .pending_close
+                        .take()
+                        .filter(|p| !p.by_agent && !p.note_stored)
+                        .map(|p| (p.task_id, s));
+                }
                 self.terminal = Some((s, reason_of(record, "reason")));
                 self.pending_error = None;
                 self.user_since_terminal = false;
@@ -335,6 +423,7 @@ impl Tail {
     }
 
     fn start_run(&mut self, start: RunStart) {
+        self.note_due = None;
         self.run_start = Some(start);
         self.running_stored = false;
         self.terminal = None;

@@ -31,6 +31,15 @@ pub const RESUME_NOTE: &str = "[svapna harness note, not from the user] The prev
 /// The harness note a widened `chat.resume` stores after a provider-error stop (P1.6 I8).
 pub const PROVIDER_ERROR_NOTE: &str = "[svapna harness note, not from the user] The previous request stopped on a provider error. Continue the task from where it stopped.";
 
+/// The one reminder to call `finish_task` (P2.5 R1).
+pub const REMINDER_NOTE: &str = "[svapna harness note, not from the user] You changed files but haven't called finish_task. If the request is done, call finish_task with a short summary; if not, carry on or ask the user.";
+
+/// The note stored when the user closes a task with Mark done or Close task (P2.5 Q7).
+pub const CLOSED_NOTE: &str = "[svapna harness note, not from the user] The user closed the previous task; its changes were kept and committed.";
+
+/// The note stored when the user discards a task's changes (P2.5 Q7).
+pub const DISCARDED_NOTE: &str = "[svapna harness note, not from the user] The user discarded the previous task's changes; the files are back as they were when that task started. Read before you edit.";
+
 /// How every harness note begins (H1).
 pub const HARNESS_NOTE_PREFIX: &str = "[svapna harness note, not from the user]";
 

@@ -161,6 +161,16 @@ pub enum InvalidParamsReason {
     UnknownRule,
     /// `rules.acknowledge`: the file's hash is no longer the one given (P2.4 R7).
     HashMismatch,
+    /// `task.*`: the chat has no open task (P2.5 X5).
+    NoOpenTask,
+    /// `task.*`: the chat's clone is still being made (P2.5 X5).
+    WorkspaceBusy,
+    /// `task.markDone`, `task.close`: the task commit failed, with `data.message`; the task stays open (P2.5 C5).
+    CommitFailed,
+    /// `task.discard`: the discard failed, with `data.message`; the task stays open (P2.5 X5, P2.2 D2).
+    DiscardFailed,
+    /// `task.discard`: the chat is read-only, so there is nothing to discard (P2.5 X5).
+    ReadOnly,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).
@@ -177,6 +187,9 @@ pub struct InvalidParamsData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(type = "number | null")]
     pub last_seq: Option<u64>,
+    /// What failed, for `commitFailed` and `discardFailed` (P2.5 C5, X5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 /// Why a store file could not be used, in a -32010 answer (S43).

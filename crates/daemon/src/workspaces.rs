@@ -79,7 +79,8 @@ fn preparing_params(chat: &ChatId, path: Option<String>) -> ChatWorkspaceParams 
     }
 }
 
-fn line(params: &ChatWorkspaceParams) -> String {
+/// The `chat.workspace` line for these params (S2).
+pub fn line(params: &ChatWorkspaceParams) -> String {
     notification_line(method::CHAT_WORKSPACE, serde_json::to_value(params).ok())
 }
 
@@ -338,6 +339,7 @@ pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
         init_git: Arc::new(DaemonInit {
             shared: Arc::clone(shared),
         }),
+        workspace_env: env(shared),
     })
 }
 
@@ -347,7 +349,7 @@ struct DaemonInit {
 }
 
 impl InitGit for DaemonInit {
-    fn init_git(&self, chat: ChatId, folder: PathBuf) -> InitFuture {
+    fn init_git(&self, chat: ChatId, folder: PathBuf, task_id: String) -> InitFuture {
         let shared = Arc::clone(&self.shared);
         Box::pin(async move {
             let env = env(&shared);
@@ -367,7 +369,12 @@ impl InitGit for DaemonInit {
             let target = chat.clone();
             let read = tokio::task::spawn_blocking(move || {
                 let project = store.chat_meta(&target).map(|m| m.project_id)?;
-                Ok::<_, svapna_store::StoreError>(run_workspace(&store, &target, &project, &folder))
+                let ws = run_workspace(&store, &target, &project, &folder);
+                // P2.5 O2: the task's start commit is recorded before its call runs in the new clone.
+                if ws.writable == Writable::Yes {
+                    svapna_agent::task::ensure_start_commit(&store, &target, &task_id)?;
+                }
+                Ok::<_, svapna_store::StoreError>(ws)
             })
             .await
             .map_err(|_| "the new clone could not be read".to_owned())?

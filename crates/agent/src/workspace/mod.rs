@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 use svapna_store::{GitIdentity, StoreError, WorkspaceRecord};
 
 pub use checks::{MIN_GIT_VERSION, read_only_message};
-pub use commit::{commit_task, discard_task};
+pub(crate) use commit::is_svapna_trailer;
+pub use commit::{commit_task, discard_task, has_changes};
 pub use delete::{
     DeleteOutcome, Unbrought, check_unbrought, delete_clone_folder, recover_at_start,
     sweep_pending_deletes, validate_clone_folder,
@@ -60,25 +61,7 @@ impl WorkspaceEnv {
     }
 }
 
-/// A flag on a commit or discard result, recorded and never fixed silently (K6, D2, Y3, Y4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum TaskFlag {
-    /// The clone's HEAD at close was not the task start commit.
-    AgentCommitsFolded,
-    /// HEAD was not `svapna/<short>`.
-    BranchSwitched,
-    /// The task start commit was not an ancestor of HEAD.
-    HistoryRewritten,
-    /// svapna's config, excludes or attributes file had to be put back (G5, Y15).
-    ConfigRestored,
-    /// The `.git` checks failed (G4).
-    GitDirCheckFailed,
-    /// A nested repository was left out (G6, Y4).
-    NestedRepoSkipped,
-    /// A link or hard-linked file was left out (G7, Y3, Y4).
-    LinkSkipped,
-}
+pub use svapna_protocol::TaskFlag;
 
 /// A path's change against the task start commit (K4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,6 +149,8 @@ pub struct CommitResult {
 pub struct DiscardResult {
     /// Untracked, non-ignored entries removed, nested repositories and links included.
     pub removed: Vec<String>,
+    /// Every path the discard put back or removed against the task start commit, links and nested repositories left out (P2.5 X4).
+    pub changed: Vec<ChangedPath>,
     /// The flags of K6.
     pub flags: Vec<TaskFlag>,
 }

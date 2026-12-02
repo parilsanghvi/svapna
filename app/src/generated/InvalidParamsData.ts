@@ -16,4 +16,8 @@ askId?: string | null,
 /**
  * The chat's last seq, for `seqAhead` (P1.5 P3).
  */
-lastSeq?: number | null, };
+lastSeq?: number | null, 
+/**
+ * What failed, for `commitFailed` and `discardFailed` (P2.5 C5, X5).
+ */
+message?: string | null, };

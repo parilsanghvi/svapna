@@ -15,9 +15,10 @@ pub use chat::{
     ChatQueueParams, ChatQueueResult, ChatResumeParams, ChatResumeResult, ChatSendParams,
     ChatSendResult, ChatState, ChatStateChangedParams, ChatSubscribeParams, ChatSubscribeResult,
     ChatToolResultParams, ChatToolResultResult, ChatUnqueueParams, ChatUnqueueResult,
-    ChatUnsubscribeParams, ChatUnsubscribeResult, MessageRole, QueueNotice, QueuedMessage,
-    ResumeCause, RetryingReason, StopReason, StoredChatEvent, SubscriptionEndedParams,
-    SubscriptionEndedReason, TaskRunState, ToolResultOutcome,
+    ChatUnsubscribeParams, ChatUnsubscribeResult, HarnessNoteKind, MessageRole, QueueNotice,
+    QueuedMessage, ResumeCause, RetryingReason, StopReason, StoredChatEvent,
+    SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams, TaskActionResult,
+    TaskChecks, TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
 };
 pub use envelope::{
     ErrorObject, ErrorResponse, JsonRpcVersion, Notification, Request, RequestId, Response,
@@ -39,14 +40,14 @@ pub use secret::Secret;
 pub use version::{BuildVersion, DaemonAge, daemon_age};
 pub use workspace::{
     ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatWorkspaceParams, CopyReport,
-    CopySkip, CopySkipReason, KeptReason, ReadOnlyReason, WorkspaceKind, WorkspaceState,
+    CopySkip, CopySkipReason, KeptReason, ReadOnlyReason, TaskFlag, WorkspaceKind, WorkspaceState,
 };
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 5 since P2.4 (PR1).
-pub const PROTOCOL_VERSION: u32 = 5;
+/// The protocol version, raised on any incompatible wire change: 6 since P2.5 (PR1).
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -119,6 +120,12 @@ pub mod method {
     pub const CHAT_SET_MODE: &str = "chat.setMode";
     /// The notification of a project's rules state (P2.4 R7).
     pub const RULES_STATUS: &str = "rules.status";
+    /// Closes a chat's open task as done (P2.5 X2).
+    pub const TASK_MARK_DONE: &str = "task.markDone";
+    /// Closes a chat's open task as abandoned, keeping its changes (P2.5 X3).
+    pub const TASK_CLOSE: &str = "task.close";
+    /// Discards a chat's open task's changes (P2.5 X4).
+    pub const TASK_DISCARD: &str = "task.discard";
 }
 
 /// Params of `provider.hasKey` (P1.6 I6).

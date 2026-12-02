@@ -49,6 +49,8 @@ pub(crate) struct InClone<'a> {
     pub(crate) own_index: PathBuf,
     pub(crate) deadline: Instant,
     pub(crate) flags: Vec<TaskFlag>,
+    /// Kills a call in flight; cleared once the branch is about to move (P2.5 C6, Y13).
+    pub(crate) cancel: Option<&'a CancelToken>,
 }
 
 fn git_error(e: GitFail, flags: &[TaskFlag]) -> WorkspaceError {
@@ -107,6 +109,7 @@ impl<'a> InClone<'a> {
             own_index: svapna_store::layout::workspace_index_path(store.root(), chat),
             deadline: Instant::now() + WRITE_TIMEOUT,
             flags: Vec::new(),
+            cancel: None,
         };
         // Y10: the recorded path must be a real folder directly under a real svwt before anything reads or writes there.
         if let Err(why) = super::delete::validate_clone_folder(env, &op.root) {
@@ -137,9 +140,14 @@ impl<'a> InClone<'a> {
 
     pub(crate) fn call(&self, at: At<'_>, call: Call<'_>) -> Result<Out, WorkspaceError> {
         let limit = self.left();
-        self.git
-            .run(at, call.timeout(limit))
-            .map_err(|e| git_error(e, &self.flags))
+        let ran = self.git.run(at, call.timeout(limit).cancel(self.cancel));
+        if matches!(ran, Err(GitFail::Cancelled)) {
+            // A killed git can leave its lock on svapna's index, which would fail every later commit.
+            let mut lock = self.own_index.clone().into_os_string();
+            lock.push(".lock");
+            let _ = std::fs::remove_file(lock);
+        }
+        ran.map_err(|e| git_error(e, &self.flags))
     }
 
     pub(crate) fn must(
@@ -885,19 +893,23 @@ fn exclude_spec(path: &str) -> String {
     format!(":(exclude,top,literal){path}")
 }
 
-/// Whether a message line is trailer-shaped and starts `svapna-` (K1).
-fn is_svapna_trailer(line: &str) -> bool {
+/// Whether a message line, after leading whitespace, starts `svapna-` in any letter case, then trailer-key characters, optional whitespace and a colon (K1, P2.5 Q37).
+pub(crate) fn is_svapna_trailer(line: &str) -> bool {
     let Some((key, _)) = line.trim_start().split_once(':') else {
         return false;
     };
     let key = key.trim_end();
-    key.len() > "svapna-".len()
-        && key[.."svapna-".len()].eq_ignore_ascii_case("svapna-")
+    let prefix = "svapna-";
+    key.len() > prefix.len()
+        && key
+            .get(..prefix.len())
+            .is_some_and(|p| p.eq_ignore_ascii_case(prefix))
         && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-/// The model's message with forged trailers removed, then svapna's two (K1).
+/// The model's message with NUL characters and forged trailers removed, then svapna's two in their own last paragraph (K1, P2.5 C2, Q36, Q37).
 fn task_message(message: &str, task_id: &str, chat: &ChatId) -> String {
+    let message = message.replace('\0', "");
     let kept: Vec<&str> = message.lines().filter(|l| !is_svapna_trailer(l)).collect();
     let body = kept.join("\n");
     let body = body.trim_end();
@@ -924,6 +936,7 @@ pub fn commit_task(
     cancel: Option<&CancelToken>,
 ) -> Result<CommitResult, WorkspaceError> {
     let mut op = InClone::open(env, store, chat)?;
+    op.cancel = cancel;
     op.guard(&task_start.into_iter().collect::<Vec<_>>())?;
     let head = op.head()?;
     op.head_flags(task_start, &head)?;
@@ -942,6 +955,7 @@ pub fn commit_task(
         return Err(WorkspaceError::Cancelled);
     }
     if tree == start_tree {
+        op.cancel = None;
         op.point_branch(task_start)?;
         op.adopt_own_index()?;
         return Ok(CommitResult {
@@ -979,6 +993,7 @@ pub fn commit_task(
     if cancel.is_some_and(CancelToken::is_cancelled) {
         return Err(WorkspaceError::Cancelled);
     }
+    op.cancel = None;
     op.point_branch(Some(&commit))?;
     op.adopt_own_index()?;
     let patch_id = op.patch_id(task_start, &commit)?;
@@ -1112,7 +1127,20 @@ pub fn discard_task(
         }
     }
     // The clone's index becomes svapna's staged view of the work tree, which holds no path through a link, so the reset below removes and writes only inside the clone.
-    let _ = op.stage(task_start)?;
+    let (staged, _) = op.stage(task_start)?;
+    let start_tree = op.tree_of(task_start)?;
+    let mut changed = op.changes(&start_tree, &staged)?;
+    let removed_files: std::collections::HashSet<&String> = untracked.iter().collect();
+    changed.extend(
+        removed
+            .iter()
+            .filter(|p| removed_files.contains(p))
+            .map(|p| ChangedPath {
+                path: p.clone(),
+                status: ChangeStatus::Added,
+            }),
+    );
+    changed.sort_by(|a, b| a.path.cmp(&b.path));
     let target = match task_start {
         Some(s) => s.to_owned(),
         None => op.tree_of(None)?,
@@ -1126,6 +1154,59 @@ pub fn discard_task(
     op.point_branch(task_start)?;
     Ok(DiscardResult {
         removed,
+        changed,
         flags: op.flags,
     })
+}
+
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "WorkspaceError's variants are the failures"
+)]
+/// P2.5 R1: whether the clone's work tree differs from the task start commit, trusting svapna's index stat data and reading no file content. Blocking.
+pub fn has_changes(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    task_start: Option<&str>,
+) -> Result<bool, WorkspaceError> {
+    let mut op = InClone::open(env, store, chat)?;
+    op.guard(&task_start.into_iter().collect::<Vec<_>>())?;
+    let start = match task_start {
+        Some(s) => s.to_owned(),
+        None => op.tree_of(None)?,
+    };
+    let tracked = op.must(
+        op.at(),
+        Call::new([
+            "diff-index",
+            "-z",
+            "--name-only",
+            "--ignore-submodules=all",
+            &start,
+            "--",
+        ]),
+        "the changed files could not be listed",
+    )?;
+    // Q4: what K1 would leave out (a nested repository, a link or what lies behind one, a hard-linked new file) is no change.
+    let counts = |path: &str, new: bool| {
+        if path.ends_with('/') {
+            return false;
+        }
+        if !matches!(super::fsops::first_link(&op.root, path), Ok(None)) {
+            return false;
+        }
+        !(new
+            && fsinfo::entry_info(&under(&op.root, path))
+                .is_ok_and(fsinfo::EntryInfo::is_hard_linked))
+    };
+    if tracked.nul_list().iter().any(|p| counts(p, false)) {
+        return Ok(true);
+    }
+    let untracked = op.must(
+        op.at(),
+        Call::new(["ls-files", "-z", "--others", "--exclude-standard"]),
+        "the new files could not be listed",
+    )?;
+    Ok(untracked.nul_list().iter().any(|p| counts(p, true)))
 }

@@ -20,7 +20,7 @@ $script:wd = 'http://127.0.0.1:4444'
 # P1.6 F4: every run's app copy, home, WebView2 data and chat folder live under one new temp folder that the run removes.
 $script:tempRoot = [System.IO.Path]::GetTempPath()
 $script:leftBefore = @(Get-ChildItem -LiteralPath $script:tempRoot -Filter 'svapna-e2e-*' -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
-$canaryKey = 'AIzaE2eCanaryKey-P16-5c1d9e7a3b2f4a6c8e0d1b3f5a7c9e2d'
+$canaryKey = 'AI' + 'zaE2eCanaryKey-P16-5c1d9e7a3b2f4a6c8e0d1b3f5a7c9e2d'
 
 function Get-Json($Value) { ConvertTo-Json -InputObject $Value -Depth 30 -Compress }
 

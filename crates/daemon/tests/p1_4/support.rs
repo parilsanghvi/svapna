@@ -785,7 +785,8 @@ impl Client {
             .expect("write");
         loop {
             let v = self
-                .line(Duration::from_secs(20))
+                // 90 s: a task close runs git over the whole clone, which is slow while the full test suite loads the machine.
+                .line(Duration::from_secs(90))
                 .await
                 .unwrap_or_else(|| panic!("no answer to {method}"));
             if v.get("id") == Some(&json!(id)) {
@@ -859,6 +860,8 @@ const STORED_ONLY: &[(&str, &[&str])] = &[
     ("toolCall", &["provider"]),
     ("toolResult", &["modelCopy"]),
     ("userMessage", &["author"]),
+    ("taskFinished", &["taskRecord"]),
+    ("taskDiscarded", &["taskRecord"]),
 ];
 
 /// A stored record as its event: `v`, `seq` and stored-only fields removed.

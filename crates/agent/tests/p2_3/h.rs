@@ -19,12 +19,12 @@ static COUNTER: AtomicU32 = AtomicU32::new(0);
 /// The environment variable that marks a child copy of this test binary.
 pub const CHILD: &str = "SVAPNA_P23_CHILD";
 
-/// A fake held key (never a real one).
-pub const HK: &str = "AIzaFAKE-0123456789abcdefghijklmnopqrst";
+/// A fake held key (never a real one), split so no source line holds a key-shaped literal.
+pub const HK: &str = concat!("AI", "za", "FAKE-0123456789abcdefghijklmnopqrst");
 /// A second fake held key.
-pub const HK2: &str = "AIzaFAKE-zyxwvutsrqponmlkjihgfedcba9876";
+pub const HK2: &str = concat!("AI", "za", "FAKE-zyxwvutsrqponmlkjihgfedcba9876");
 /// A fake 40-character GitHub token.
-pub const GH: &str = "ghp_FAKEfake0123456789abcdefghijklmnopq";
+pub const GH: &str = concat!("gh", "p_", "FAKEfake0123456789abcdefghijklmnopq");
 
 /// `p` with any `\\?\` prefix removed and 8.3 names expanded.
 pub fn long(p: &Path) -> PathBuf {
