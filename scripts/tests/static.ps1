@@ -1189,7 +1189,7 @@ Test-Case 'T-P1.6-172' 'no raw HTML paths in the frontend; markdown with raw HTM
     foreach ($d in (Get-NpmDeps 'dependencies')) { if ($d.Name -in @('rehype-raw', 'rehype-react')) { "raw HTML renderer dependency: $($d.Name)" } }
 }
 
-Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs (N2, A2, A7)' {
+Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold L1 so far (N2, A2, A7; P2.6 L1)' {
     foreach ($f in (Get-AppSources)) {
         $t = Read-Text $f
         foreach ($m in [regex]::Matches($t, 'invoke(<[^>]*>)?\(\s*"([^"]+)"')) {
@@ -1200,14 +1200,25 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         if ($t -match '"chat\.get"') { "${f}: names chat.get (A7)" }
         if ($t -match '"daemon\.shutdown"|"provider\.setKey"') { "${f}: names a method outside the allow-list" }
     }
-    $want = (@('chat.cancel', 'chat.create', 'chat.list', 'chat.queue', 'chat.resume', 'chat.send', 'chat.subscribe', 'chat.toolResult', 'chat.unqueue', 'chat.unsubscribe', 'project.answer', 'project.resolve', 'provider.hasKey') | Sort-Object) -join ','
+    # P1.6 A2's list plus each slice's part of P2.6 L1; a later slice adds its methods here (rest of L1: chat.delete, chat.setMode, rules.acknowledge, task.markDone, task.close, task.discard).
+    $l1 = @(
+        'chat.cancel', 'chat.create', 'chat.list', 'chat.queue', 'chat.resume', 'chat.send', 'chat.subscribe', 'chat.toolResult', 'chat.unqueue', 'chat.unsubscribe', 'project.answer', 'project.resolve', 'provider.hasKey'
+        'permission.answer', 'rules.remove'
+    )
+    $want = @($l1 | Sort-Object)
     $types = Read-Text 'app/src/relay/types.ts'
     $allowed = @([regex]::Matches([regex]::Match($types, '(?s)ALLOWED_METHODS = \[(.*?)\]').Groups[1].Value, '"([a-zA-Z.]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
-    if (($allowed -join ',') -ne $want) { "types.ts ALLOWED_METHODS is '$($allowed -join ', ')'" }
+    if (($allowed -join ',') -ne ($want -join ',')) { "types.ts ALLOWED_METHODS is '$($allowed -join ', ')', not '$($want -join ', ')'" }
     $rust = Read-Text 'app/src-tauri/src/relay.rs'
     $rustList = [regex]::Match($rust, '(?s)pub const ALLOWED_METHODS: \[&str; (\d+)\] = \[(.*?)\];')
-    if (-not $rustList.Success -or $rustList.Groups[1].Value -ne '13') { 'relay.rs ALLOWED_METHODS is not a 13-method list' }
-    elseif ($rustList.Groups[2].Value -match 'SHUTDOWN|SET_KEY|CHAT_GET|HELLO') { 'relay.rs ALLOWED_METHODS holds a forbidden method' }
+    if (-not $rustList.Success) { 'relay.rs has no ALLOWED_METHODS list' }
+    else {
+        $consts = @([regex]::Matches($rustList.Groups[2].Value, 'method::([A-Z_]+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+        $wantConsts = @($want | ForEach-Object { ($_ -creplace '([a-z])([A-Z])', '$1_$2' -replace '\.', '_').ToUpperInvariant() } | Sort-Object)
+        if ($rustList.Groups[1].Value -ne [string]$want.Count) { "relay.rs ALLOWED_METHODS has $($rustList.Groups[1].Value) entries, not $($want.Count)" }
+        if (($consts -join ',') -ne ($wantConsts -join ',')) { "relay.rs ALLOWED_METHODS is '$($consts -join ', ')', not '$($wantConsts -join ', ')'" }
+        if ($rustList.Groups[2].Value -match 'SHUTDOWN|SET_KEY|CHAT_GET|HELLO') { 'relay.rs ALLOWED_METHODS holds a forbidden method' }
+    }
 }
 
 Test-Case 'T-P1.6-55' 'each P1.6 addition has its own tests in its own crate (A14)' {
