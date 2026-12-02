@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "mainBinaryName": "svapna",
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "externalBin": ["binaries/svapna-daemon"],
+    "publisher": "svapna",
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "compression": "zlib",
+        "installerHooks": "installer-hooks.nsh",
+        "customLanguageFiles": { "English": "installer-english.nsh" }
+      }
+    }
+  }
+}

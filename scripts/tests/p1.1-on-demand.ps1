@@ -82,7 +82,7 @@ exit $LASTEXITCODE
 
     foreach ($case in @(@('a', '1'), @('b', '0'))) {
         $label = $case[0]; $breakaway = $case[1]
-        Test-Case 'T-P1.1-21' "($label) client in a kill-on-close job, BREAKAWAY_OK=$breakaway" {
+        Test-Case 'T-P1.1-21' "($label) client in a kill-on-close job, BREAKAWAY_OK=$breakaway (with T-P1.6-194)" {
             $dir = New-WorkDir "t21$label-client"
             $homeDir = New-WorkDir "t21$label-home"
             Copy-Item -LiteralPath $standIn.FullName -Destination (Join-Path $dir 'client.exe')
@@ -98,6 +98,7 @@ exit $LASTEXITCODE
                 $alive = @(Get-Process | Where-Object { $_.Path -and $_.Path -ieq (Join-Path $dir 'svapna-daemon.exe') })
                 $traceText = if (Test-Path -LiteralPath $trace) { [System.IO.File]::ReadAllText($trace) } else { '' }
                 $refused = $traceText -match 'breakaway from the job object was refused'
+                if ($res.ok.breakawayRefused -ne ($breakaway -eq '0')) { "T-P1.6-194: the connection reports breakawayRefused=$($res.ok.breakawayRefused)" }
                 if ($breakaway -eq '1') {
                     if ($alive.Count -ne 1) { "daemon did not survive the job closing (alive: $($alive.Count)); breakaway refused logged: $refused" }
                     if ($refused) { 'breakaway was refused although the job allows it (is this shell itself in a job that forbids breakaway?)' }

@@ -98,7 +98,7 @@ async fn t01_stop_while_streaming() {
     let chat = d.create(&mut a, &f.repo).await;
     let r = d.send(&mut a, &chat, "hi").await;
     assert!(r.get("result").is_some(), "{r}");
-    wait_record(&d, &chat, "messageStarted", Duration::from_secs(60)).await;
+    wait_record(&d, &chat, "messageStarted", STORE_WAIT).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(
         !d.messages(&chat).iter().any(|r| r["type"] == "textDelta"),
@@ -173,7 +173,7 @@ async fn t02_stop_keeps_partial_usage() {
     let mut b = d.client().await;
     let chat = d.create(&mut a, &f.repo).await;
     let _ = d.send(&mut a, &chat, "hi").await;
-    wait_record(&d, &chat, "textDelta", Duration::from_secs(60)).await;
+    wait_record(&d, &chat, "textDelta", STORE_WAIT).await;
     let (took, _) = timed_cancel(&d, &mut a, &mut b, &chat).await;
     assert!(took < Duration::from_secs(1), "{took:?}");
     let rows = meter_of(&d, &chat);
@@ -198,8 +198,8 @@ async fn t03_stop_before_first_byte() {
     let mut b = d.client().await;
     let chat = d.create(&mut a, &f.repo).await;
     let _ = d.send(&mut a, &chat, "hi").await;
-    wait_record(&d, &chat, "taskState", Duration::from_secs(60)).await;
-    let deadline = Instant::now() + Duration::from_secs(5);
+    wait_record(&d, &chat, "taskState", STORE_WAIT).await;
+    let deadline = Instant::now() + STORE_WAIT;
     while d.tt.model_requests().is_empty() {
         assert!(Instant::now() < deadline);
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -251,7 +251,7 @@ async fn t04_stop_during_backoff() {
     let mut b = d.client().await;
     let chat = d.create(&mut a, &f.repo).await;
     let _ = d.send(&mut a, &chat, "hi").await;
-    let retrying = wait_record(&d, &chat, "retrying", Duration::from_secs(60)).await;
+    let retrying = wait_record(&d, &chat, "retrying", STORE_WAIT).await;
     assert_eq!(retrying["attempt"], 2);
     let (took, ev) = timed_cancel(&d, &mut a, &mut b, &chat).await;
     assert!(took < Duration::from_secs(1), "S2: {took:?}");
@@ -378,7 +378,7 @@ async fn t06_stop_between_turns() {
     let mut b = d.client().await;
     let chat = d.create(&mut a, &f.repo).await;
     let _ = d.send(&mut a, &chat, "hi").await;
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + STORE_WAIT;
     while d
         .messages(&chat)
         .iter()
@@ -425,7 +425,7 @@ async fn t07_stop_with_open_calls() {
     let mut b = d.client().await;
     let chat = d.create(&mut a, &f.repo).await;
     let _ = d.send(&mut a, &chat, "hi").await;
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + STORE_WAIT;
     while d
         .messages(&chat)
         .iter()
@@ -496,7 +496,7 @@ async fn t08_cancel_errors() {
     let w = d.create(&mut a, &f.repo).await;
     d.tt.push(say("x").with_step(1, Step::Gate(gate())));
     let _ = d.send(&mut a, &w, "hi").await;
-    wait_record(&d, &w, "messageStarted", Duration::from_secs(60)).await;
+    wait_record(&d, &w, "messageStarted", STORE_WAIT).await;
     let mut other = d.client().await;
     let r = cancel(&mut other, &w).await;
     assert_eq!(r["result"], json!({}));
@@ -516,7 +516,7 @@ async fn t09_double_cancel_and_race() {
     let chat = d.create(&mut a, &f.repo).await;
     d.tt.push(say("x").with_step(1, Step::Gate(gate())));
     let _ = d.send(&mut a, &chat, "hi").await;
-    wait_record(&d, &chat, "messageStarted", Duration::from_secs(60)).await;
+    wait_record(&d, &chat, "messageStarted", STORE_WAIT).await;
     let mut b = d.client().await;
     let mut c = d.client().await;
     let (r1, r2) = tokio::join!(cancel(&mut b, &chat), cancel(&mut c, &chat));
@@ -542,7 +542,7 @@ async fn t09_double_cancel_and_race() {
         let ch = d.create(&mut a, &f.repo).await;
         d.tt.push(say("done").with_step(1, Step::Wait(Duration::from_millis(i % 5 * 4))));
         let _ = d.send(&mut a, &ch, "go").await;
-        wait_record(&d, &ch, "messageStarted", Duration::from_secs(60)).await;
+        wait_record(&d, &ch, "messageStarted", STORE_WAIT).await;
         tokio::time::sleep(Duration::from_millis(i % 5 * 4)).await;
         let r = cancel(&mut b, &ch).await;
         assert!(
@@ -577,7 +577,7 @@ async fn t11_stopped_never_resumes() {
     let chat = d.create(&mut a, &f.repo).await;
     d.tt.push(say("x").with_step(1, Step::Gate(gate())));
     let _ = d.send(&mut a, &chat, "hi").await;
-    wait_record(&d, &chat, "textDelta", Duration::from_secs(60)).await;
+    wait_record(&d, &chat, "textDelta", STORE_WAIT).await;
     let _ = timed_cancel(&d, &mut a, &mut b, &chat).await;
     let recs = d.messages(&chat);
     let d = restart(d, &Opts::default()).await;
@@ -623,7 +623,7 @@ async fn t12_stop_does_not_block_others() {
     });
     let _ = d.send(&mut a, &p, "hold").await;
     let _ = d.send(&mut b, &q, "slow").await;
-    wait_record(&d, &p, "messageStarted", Duration::from_secs(60)).await;
+    wait_record(&d, &p, "messageStarted", STORE_WAIT).await;
     let mut c = d.client().await;
     let t0 = Instant::now();
     let r = cancel(&mut c, &p).await;

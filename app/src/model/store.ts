@@ -186,7 +186,10 @@ export class AppStore {
     ) {
       patch.daemon = item.detail.daemon;
       patch.notice = item.detail.notice;
-      if (item.detail.notice === null) {
+      if (
+        item.detail.notice === null ||
+        item.detail.notice !== this.state.notice
+      ) {
         patch.noticeDismissed = false;
       }
     }
@@ -457,6 +460,25 @@ export class AppStore {
       return;
     }
     await this.createIn(folder);
+  }
+
+  // F3: a new chat in a folder that is already open, with no picker, then S3; nothing while not connected.
+  async newChatIn(folder: string): Promise<void> {
+    if (this.state.connection !== "connected") {
+      return;
+    }
+    await this.createIn(folder);
+  }
+
+  // F3: Ctrl+Shift+N starts a new chat in the open chat's folder.
+  async newChatHere(): Promise<void> {
+    const open = this.state.openChatId;
+    const folder =
+      open === null ? undefined : this.state.sidebar[open]?.info.folder;
+    if (folder === undefined) {
+      return;
+    }
+    await this.newChatIn(folder);
   }
 
   private async createIn(folder: string): Promise<void> {

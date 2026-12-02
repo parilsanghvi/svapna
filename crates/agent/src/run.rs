@@ -15,7 +15,8 @@ use svapna_protocol::{
     TaskRunState, ToolResultOutcome,
 };
 use svapna_provider::{
-    CallRequest, Clock, Event, Provider, ProviderError, RetryReason, ToolOutcome, Usage,
+    AttemptErrorKind, AttemptFailure, CallRequest, Clock, Event, Provider, ProviderError,
+    RetryReason, ToolOutcome, Usage,
 };
 use svapna_store::{
     ChatId, ChatState, ContextBudgets, ModelCall, ProjectId, QUEUE_ID_FIELD, QueueEntry, Store,
@@ -693,6 +694,27 @@ fn retry_reason(reason: RetryReason) -> RetryingReason {
     }
 }
 
+/// The HTTP status field's value when no response arrived (P1.6 F1).
+const NETWORK: &str = "network";
+
+/// One failed attempt in a `modelCall` record (P1.6 F1); the provider has scrubbed its text.
+fn failure_json(f: &AttemptFailure) -> Value {
+    let mut out = json!({
+        "attempt": f.attempt,
+        "httpStatus": f.http_status.map_or_else(|| json!(NETWORK), |s| json!(s)),
+    });
+    if let Some(kind) = f.error_kind {
+        out["errorKind"] = json!(kind.as_str());
+    }
+    if let Some(status) = &f.gemini_status {
+        out["geminiStatus"] = json!(status);
+    }
+    if let Some(message) = &f.gemini_message {
+        out["geminiMessage"] = json!(message);
+    }
+    out
+}
+
 fn error_kind(error: &ProviderError) -> String {
     serde_json::to_value(error)
         .ok()
@@ -949,8 +971,7 @@ impl Loop {
                 tracing::warn!(chat = %self.rec.chat_id, error = %e, "a meter row could not be written");
             }
         }
-        self.rec
-            .log(json!({
+        let mut record = json!({
                 "type": "modelCall",
                 "taskId": self.rec.task_id,
                 "messageId": turn.message_id,
@@ -966,12 +987,29 @@ impl Loop {
                 },
                 "endedWith": ended_with,
                 "startedAt": started_at,
-            }))
-            .await;
+        });
+        if !usage.failures.is_empty() {
+            record["failures"] = usage.failures.iter().map(failure_json).collect();
+        }
+        self.rec.log(record).await;
+        for f in &usage.failures {
+            tracing::info!(
+                chat = %self.rec.chat_id,
+                task = self.rec.task_id.as_str(),
+                message_id = turn.message_id.as_deref(),
+                model = self.settings.model.as_str(),
+                attempt = f.attempt,
+                http_status = %f.http_status.map_or_else(|| NETWORK.to_owned(), |s| s.to_string()),
+                error_kind = f.error_kind.map(AttemptErrorKind::as_str),
+                gemini_status = f.gemini_status.as_deref(),
+                gemini_message = f.gemini_message.as_deref(),
+                "provider attempt failed"
+            );
+        }
         tracing::info!(
             chat = %self.rec.chat_id,
             task = self.rec.task_id.as_str(),
-            message = turn.message_id.as_deref(),
+            message_id = turn.message_id.as_deref(),
             model = self.settings.model.as_str(),
             model_version = usage.model_version.as_deref(),
             attempts = usage.attempts,

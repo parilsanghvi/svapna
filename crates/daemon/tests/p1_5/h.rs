@@ -168,6 +168,9 @@ pub async fn events_upto(c: &mut Client, chat: &str, upto: u64) -> Vec<Value> {
 }
 
 /// Waits up to `wait` until an event of `type` (and `state`, if given) is stored.
+/// How long a case waits for something to be stored; a bound for hangs, not a timing check, so it holds under full-CI load.
+pub const STORE_WAIT: Duration = Duration::from_secs(60);
+
 pub async fn wait_record(d: &D, chat: &str, kind: &str, wait: Duration) -> Value {
     let deadline = Instant::now() + wait;
     loop {
@@ -701,6 +704,9 @@ pub fn start_seed(home: Root, r: &Ref, opts: &Opts) -> D {
     )
 }
 
+/// The gap between RA's two text chunks: well past the 100 ms delta window even when a loaded runner fires timers late.
+const RA_DELTA_GAP: Duration = Duration::from_millis(1_000);
+
 /// RA (two tool calls, then text in two deltas): records 1 to 16.
 pub async fn ref_ra(label: &str) -> Ref {
     let f = F0::new(&format!("{label}-ra"));
@@ -719,7 +725,7 @@ pub async fn ref_ra(label: &str) -> Ref {
             chunk(&[text(" hi.")], None),
             chunk(&[], Some("STOP")),
         ])
-        .with_step(1, Step::Wait(Duration::from_millis(250))),
+        .with_step(1, Step::Wait(RA_DELTA_GAP)),
     );
     let mut c = d.client().await;
     let chat = d.create(&mut c, &f.repo).await;
@@ -890,7 +896,7 @@ pub async fn ref_rt(label: &str) -> Ref {
     let chat = d.create(&mut c, &f.repo).await;
     let r = d.send(&mut c, &chat, "hi").await;
     assert!(r.get("result").is_some(), "{r}");
-    wait_record(&d, &chat, "messageStarted", Duration::from_secs(60)).await;
+    wait_record(&d, &chat, "messageStarted", STORE_WAIT).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     let mut b = d.client().await;
     let r = cancel(&mut b, &chat).await;

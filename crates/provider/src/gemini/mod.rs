@@ -22,9 +22,10 @@ use crate::call::{Call, EventStream, Provider, UsageHandle};
 use crate::clock::{Clock, Jitter, RandomJitter, TokioClock};
 use crate::keychain::{KeyEntry, KeyStore};
 use crate::sse::SseReader;
-use crate::transport::{HttpRequest, ReqwestTransport, ResponseBody, Transport};
+use crate::transport::{HttpRequest, ReqwestTransport, ResponseBody, Transport, TransportError};
 use crate::types::{
-    AuthCause, CallRequest, Event, ModelCapabilities, ProviderError, RetryReason, TooLargeLimit,
+    AttemptErrorKind, AttemptFailure, AuthCause, CallRequest, Event, ModelCapabilities,
+    ProviderError, RetryReason, TooLargeLimit,
 };
 
 /// Time from sending a request to its first body byte (G7, V15).
@@ -172,6 +173,7 @@ impl Provider for GeminiProvider {
             request,
             tx,
             usage: usage.clone(),
+            stream_status: 0,
         };
         Call {
             events: EventStream::new(rx, Box::pin(driver.run())),
@@ -199,11 +201,35 @@ async fn within<F: Future>(clock: &dyn Clock, limit: Duration, future: F) -> Opt
 /// How one attempt went before its stream began.
 enum Sent {
     /// A 2xx whose first body byte has arrived.
-    Stream(Box<dyn ResponseBody>, Vec<u8>),
-    /// An error response, classified.
-    Http(Classified),
+    Stream(u16, Box<dyn ResponseBody>, Vec<u8>),
+    /// An error response, classified, and what it said (P1.6 F1).
+    Http(Classified, AttemptFailure),
     /// A network failure, a first-byte timeout, or a 2xx with no body byte.
-    Network,
+    Network(AttemptFailure),
+}
+
+/// The kind of a transport failure (P1.6 F1).
+const fn transport_kind(error: TransportError) -> AttemptErrorKind {
+    match error {
+        TransportError::Connect => AttemptErrorKind::Connect,
+        TransportError::Io => AttemptErrorKind::Io,
+        TransportError::Build => AttemptErrorKind::Build,
+    }
+}
+
+/// A failed attempt with no Gemini text.
+const fn failure(
+    attempt: u32,
+    http_status: Option<u16>,
+    error_kind: Option<AttemptErrorKind>,
+) -> AttemptFailure {
+    AttemptFailure {
+        attempt,
+        http_status,
+        error_kind,
+        gemini_status: None,
+        gemini_message: None,
+    }
 }
 
 /// Why `countTokens` gave no count.
@@ -219,6 +245,8 @@ struct CallDriver {
     request: CallRequest,
     tx: mpsc::UnboundedSender<Event>,
     usage: UsageHandle,
+    /// The status of the 2xx being streamed (P1.6 F1).
+    stream_status: u16,
 }
 
 impl CallDriver {
@@ -241,6 +269,11 @@ impl CallDriver {
 
     fn clock(&self) -> &dyn Clock {
         self.parts.clock.as_ref()
+    }
+
+    /// Keeps a failed attempt for the call's diagnostics (P1.6 F1).
+    fn record_failure(&self, failure: AttemptFailure) {
+        self.usage.update(|u| u.failures.push(failure));
     }
 
     /// Reads the key for one request (K3, K4); a store failure is logged and treated as no key.
@@ -332,20 +365,28 @@ impl CallDriver {
                         body: body.clone(),
                     },
                     &redact_key,
+                    attempts,
                 )
                 .await;
             drop(redact_key);
             let classified = match sent {
-                Sent::Stream(response, first) => {
+                Sent::Stream(status, response, first) => {
+                    self.stream_status = status;
                     return self
                         .stream(response, first, name, body_value, estimate, counted)
                         .await;
                 }
-                Sent::Network => Classified::Retry {
-                    class: RetryClass::Transient,
-                    server_delay: None,
-                },
-                Sent::Http(classified) => classified,
+                Sent::Network(failure) => {
+                    self.record_failure(failure);
+                    Classified::Retry {
+                        class: RetryClass::Transient,
+                        server_delay: None,
+                    }
+                }
+                Sent::Http(classified, failure) => {
+                    self.record_failure(failure);
+                    classified
+                }
             };
             let (class, delay) = match classified {
                 Classified::Final(e) => return Ending::Error(e),
@@ -404,60 +445,90 @@ impl CallDriver {
     }
 
     /// Sends one request and waits for its first body byte (2xx) or whole error body (G7, V9, V15).
-    async fn send_once(&self, request: HttpRequest, key: &Secret) -> Sent {
+    async fn send_once(&self, request: HttpRequest, key: &Secret, attempt: u32) -> Sent {
         let deadline = self.clock().now() + FIRST_BYTE_TIMEOUT;
         let remaining = |clock: &dyn Clock| deadline.saturating_sub(clock.now());
         let send = self.parts.transport.send(request);
-        let Some(Ok(response)) = within(self.clock(), remaining(self.clock()), send).await else {
-            return Sent::Network;
+        let response = match within(self.clock(), remaining(self.clock()), send).await {
+            Some(Ok(response)) => response,
+            Some(Err(e)) => return Sent::Network(failure(attempt, None, Some(transport_kind(e)))),
+            None => {
+                return Sent::Network(failure(
+                    attempt,
+                    None,
+                    Some(AttemptErrorKind::FirstByteTimeout),
+                ));
+            }
         };
         let status = response.status;
         let retry_after = response.header("retry-after").map(str::to_owned);
         let mut body = response.body;
         if (200..300).contains(&status) {
-            loop {
+            let kind = loop {
                 match within(self.clock(), remaining(self.clock()), body.next_chunk()).await {
                     Some(Ok(Some(chunk))) if chunk.is_empty() => {}
-                    Some(Ok(Some(chunk))) => return Sent::Stream(body, chunk),
-                    Some(Ok(None) | Err(_)) | None => return Sent::Network,
+                    Some(Ok(Some(chunk))) => return Sent::Stream(status, body, chunk),
+                    Some(Ok(None)) => break AttemptErrorKind::EmptyBody,
+                    Some(Err(e)) => break transport_kind(e),
+                    None => break AttemptErrorKind::FirstByteTimeout,
                 }
-            }
+            };
+            return Sent::Network(failure(attempt, Some(status), Some(kind)));
         }
         if (300..400).contains(&status) {
-            return Sent::Http(errors::classify_http(status, None, &[], key.expose()));
+            return Sent::Http(
+                errors::classify_http(status, None, &[], key.expose()),
+                failure(attempt, Some(status), None),
+            );
         }
         match self.read_body(body.as_mut(), deadline).await {
-            Some(bytes) => Sent::Http(errors::classify_http(
-                status,
-                retry_after.as_deref(),
-                &bytes,
-                key.expose(),
-            )),
-            None => Sent::Network,
+            Ok(bytes) => {
+                let (gemini_status, gemini_message) =
+                    errors::http_error_detail(&bytes, key.expose());
+                Sent::Http(
+                    errors::classify_http(status, retry_after.as_deref(), &bytes, key.expose()),
+                    AttemptFailure {
+                        attempt,
+                        http_status: Some(status),
+                        error_kind: None,
+                        gemini_status,
+                        gemini_message,
+                    },
+                )
+            }
+            Err(kind) => Sent::Network(failure(attempt, Some(status), Some(kind))),
         }
     }
 
-    /// Reads a whole body within `deadline` and the idle timeout; `None` if it fails or times out.
-    async fn read_body(&self, body: &mut dyn ResponseBody, deadline: Duration) -> Option<Vec<u8>> {
+    /// Reads a whole body within `deadline` and the idle timeout; the failure's kind if it fails or times out.
+    async fn read_body(
+        &self,
+        body: &mut dyn ResponseBody,
+        deadline: Duration,
+    ) -> Result<Vec<u8>, AttemptErrorKind> {
         let mut bytes = Vec::new();
         let mut first = true;
         loop {
-            let limit = if first {
-                deadline.saturating_sub(self.clock().now())
+            let (limit, timeout) = if first {
+                (
+                    deadline.saturating_sub(self.clock().now()),
+                    AttemptErrorKind::FirstByteTimeout,
+                )
             } else {
-                IDLE_TIMEOUT
+                (IDLE_TIMEOUT, AttemptErrorKind::IdleTimeout)
             };
-            match within(self.clock(), limit, body.next_chunk()).await? {
-                Ok(Some(chunk)) => {
+            match within(self.clock(), limit, body.next_chunk()).await {
+                Some(Ok(Some(chunk))) => {
                     first &= chunk.is_empty();
                     bytes.extend_from_slice(&chunk);
                     if bytes.len() >= MAX_ERROR_BODY {
                         bytes.truncate(MAX_ERROR_BODY);
-                        return Some(bytes);
+                        return Ok(bytes);
                     }
                 }
-                Ok(None) => return Some(bytes),
-                Err(_) => return None,
+                Some(Ok(None)) => return Ok(bytes),
+                Some(Err(e)) => return Err(transport_kind(e)),
+                None => return Err(timeout),
             }
         }
     }
@@ -482,7 +553,7 @@ impl CallDriver {
         };
         let status = response.status;
         let mut body = response.body;
-        let bytes = self.read_body(body.as_mut(), deadline).await;
+        let bytes = self.read_body(body.as_mut(), deadline).await.ok();
         tracing::info!(model = name, status, "countTokens");
         match status {
             200..=299 => bytes
@@ -531,6 +602,7 @@ impl CallDriver {
         let mut sse = SseReader::new();
         let mut assembler = Assembler::new();
         let mut pending = Some(first);
+        let mut failed = None;
         let ending = loop {
             let (datas, at_end) = if let Some(chunk) = pending.take() {
                 (sse.feed(&chunk), false)
@@ -539,17 +611,26 @@ impl CallDriver {
                     Some(Ok(Some(chunk))) => (sse.feed(&chunk), false),
                     Some(Ok(None)) => (sse.finish(), true),
                     // A failure or an idle timeout after output: no retry.
-                    Some(Err(_)) | None => break None,
+                    Some(Err(e)) => {
+                        failed = Some(transport_kind(e));
+                        break None;
+                    }
+                    None => {
+                        failed = Some(AttemptErrorKind::IdleTimeout);
+                        break None;
+                    }
                 }
             };
             let mut events = Vec::new();
             let mut ended = None;
             let mut stream_error = None;
             for data in datas {
-                let result = match serde_json::from_slice::<Value>(&data) {
-                    Ok(value) => assembler.chunk(&value, &mut events),
+                let result = if let Ok(value) = serde_json::from_slice::<Value>(&data) {
+                    assembler.chunk(&value, &mut events)
+                } else {
                     // V26: a data line that is not JSON (or not UTF-8).
-                    Err(_) => ChunkResult::End(Ending::Error(ProviderError::Transient)),
+                    failed = Some(AttemptErrorKind::BadStreamData);
+                    ChunkResult::End(Ending::Error(ProviderError::Transient))
                 };
                 match result {
                     ChunkResult::Continue => {}
@@ -586,10 +667,16 @@ impl CallDriver {
             self.emit(event);
         }
         self.publish_usage(&assembler);
-        ending
-            .or_else(|| assembler.ending().cloned())
-            // V7: the body ended (or failed) before Gemini's final chunk.
-            .unwrap_or(Ending::Error(ProviderError::Transient))
+        let ending = ending.or_else(|| assembler.ending().cloned());
+        if ending.is_none() {
+            failed = failed.or(Some(AttemptErrorKind::StreamCut));
+        }
+        if let Some(kind) = failed {
+            let attempt = self.usage.get().attempts;
+            self.record_failure(failure(attempt, Some(self.stream_status), Some(kind)));
+        }
+        // V7: the body ended (or failed) before Gemini's final chunk.
+        ending.unwrap_or(Ending::Error(ProviderError::Transient))
     }
 
     /// An in-stream error, mapped like its HTTP equivalent but never retried (G4, E4, E3).
@@ -604,7 +691,16 @@ impl CallDriver {
         // The key is read again only to redact it (V30).
         let classified = {
             let key = self.read_key().ok();
-            errors::classify_stream_error(error, key.as_ref().map_or("", Secret::expose))
+            let key = key.as_ref().map_or("", Secret::expose);
+            let (gemini_status, gemini_message) = errors::error_detail(Some(error), key);
+            self.record_failure(AttemptFailure {
+                attempt: self.usage.get().attempts,
+                http_status: Some(self.stream_status),
+                error_kind: Some(AttemptErrorKind::StreamError),
+                gemini_status,
+                gemini_message,
+            });
+            errors::classify_stream_error(error, key)
         };
         match classified {
             Classified::Final(e) => e,

@@ -42,6 +42,10 @@ pub const DIED_GRACE: Duration = Duration::from_secs(10);
 const FIRST_BACKOFF: Duration = Duration::from_millis(100);
 const MAX_BACKOFF: Duration = Duration::from_secs(5);
 const BATCH_MAX: usize = 1_024;
+/// The notice for an older busy daemon used as is (S11).
+const OLDER_DAEMON_BUSY: &str = "olderDaemonBusy";
+/// The notice for a daemon started without job-object breakaway, which closes with the app (P1.6 F2).
+const DAEMON_CLOSES_WITH_APP: &str = "daemonClosesWithApp";
 
 /// Starts or reaches the daemon (I1, I3, P1.1 C1).
 pub trait Connector: Send + Sync {
@@ -198,6 +202,7 @@ struct State {
     client: Option<Arc<Client>>,
     daemon: Option<HelloResult>,
     notice: Option<&'static str>,
+    closes_with_app: bool,
     config_warning: Option<Value>,
     usage: Option<Value>,
     last_error: Option<ConnectError>,
@@ -208,6 +213,16 @@ struct State {
     next_batch: u64,
     first_batch: bool,
     quitting: bool,
+}
+
+impl State {
+    /// The status line's notices, most important first (S11, P1.6 F2).
+    fn notices(&self) -> Vec<&'static str> {
+        self.notice
+            .into_iter()
+            .chain(self.closes_with_app.then_some(DAEMON_CLOSES_WITH_APP))
+            .collect()
+    }
 }
 
 /// The relay: one daemon connection for the window, no chat state (A1).
@@ -277,6 +292,7 @@ impl Relay {
                 client: None,
                 daemon: None,
                 notice: None,
+                closes_with_app: false,
                 config_warning: None,
                 usage: None,
                 last_error: None,
@@ -466,7 +482,7 @@ impl Relay {
             "dataFolder": { "path": path.display().to_string(), "isDefault": is_default },
             "configWarning": st.config_warning,
             "usage": st.usage,
-            "notices": st.notice.into_iter().collect::<Vec<_>>(),
+            "notices": st.notices(),
         })
     }
 
@@ -624,6 +640,7 @@ impl Relay {
         loop {
             phase = match phase {
                 Phase::Start => {
+                    self.lock().closes_with_app = false;
                     self.set_connection("connecting", &Value::Null);
                     match self.parts.connector.connect_or_start().await {
                         Ok(c) => Phase::Serve(c),
@@ -656,17 +673,24 @@ impl Relay {
             mut client,
             daemon,
             notice,
+            breakaway_refused,
         } = connection;
         let notes = client.take_notifications();
         let client = Arc::new(client);
-        let notice = notice.map(|ConnectNotice::OlderDaemonBusy| "olderDaemonBusy");
-        {
+        if breakaway_refused {
+            tracing::warn!(
+                "breakaway from the job object was refused, so the daemon will close with the app"
+            );
+        }
+        let notice = {
             let mut st = self.lock();
             st.client = Some(Arc::clone(&client));
             st.daemon = Some(daemon.clone());
-            st.notice = notice;
+            st.notice = notice.map(|ConnectNotice::OlderDaemonBusy| OLDER_DAEMON_BUSY);
+            st.closes_with_app |= breakaway_refused;
             st.last_error = None;
-        }
+            st.notices().first().copied()
+        };
         self.set_connection("connected", &json!({ "daemon": daemon, "notice": notice }));
         let (done_tx, mut done_rx) = tokio::sync::oneshot::channel::<()>();
         let pump = tokio::spawn(Arc::clone(self).pump(notes, done_tx));

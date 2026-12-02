@@ -595,6 +595,60 @@ function Test-TypesFresh {
         if (Test-Path -LiteralPath $fresh) { Remove-Item -LiteralPath $fresh -Recurse -Force }
     }
 }
+# Launcher L2: the installer's release config holds only the allowed keys, so the release build can never change the CSP or capabilities.
+function Test-ReleaseConfig {
+    $dir = Join-Path $root 'app/src-tauri'
+    $bad = New-Object System.Collections.Generic.List[string]
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Name -imatch '^tauri\.windows\.(conf\.json5?|toml)$' })) {
+        $bad.Add("$($f.Name) exists; Tauri merges it into every Windows build, so release settings belong in tauri.release.conf.json")
+    }
+    $conf = $null
+    try { $conf = [System.IO.File]::ReadAllText((Join-Path $dir 'tauri.release.conf.json')) | ConvertFrom-Json }
+    catch { $bad.Add("app/src-tauri/tauri.release.conf.json is missing or not valid JSON: $($_.Exception.Message)") }
+    $get = { param($Obj, [string]$Name) $p = $Obj.PSObject.Properties[$Name]; if ($p) { , $p.Value } else { $null } }
+    $only = {
+        param($Obj, [string]$Where, [string[]]$Allowed)
+        if ($Obj -isnot [System.Management.Automation.PSCustomObject]) { $bad.Add("$Where is not an object"); return $false }
+        foreach ($p in $Obj.PSObject.Properties) { if ($Allowed -cnotcontains $p.Name) { $bad.Add("$Where.$($p.Name) is not allowed") } }
+        return $true
+    }
+    $same = { param($Value, $Want) ($null -ne $Value) -and ($Value.GetType() -eq $Want.GetType()) -and ((ConvertTo-Json -InputObject $Value -Compress) -ceq (ConvertTo-Json -InputObject $Want -Compress)) }
+    if ($null -ne $conf -and (& $only $conf 'the release config' @('$schema', 'mainBinaryName', 'bundle'))) {
+        $schema = & $get $conf '$schema'
+        if ($null -ne $schema -and $schema -isnot [string]) { $bad.Add('$schema is not a string') }
+        if (-not (& $same (& $get $conf 'mainBinaryName') 'svapna')) { $bad.Add('mainBinaryName is not "svapna"') }
+        $b = & $get $conf 'bundle'
+        if (& $only $b 'bundle' @('active', 'targets', 'externalBin', 'publisher', 'windows')) {
+            if (-not (& $same (& $get $b 'active') $true)) { $bad.Add('bundle.active is not true') }
+            if (-not (& $same (& $get $b 'targets') ([object[]]@('nsis')))) { $bad.Add('bundle.targets is not ["nsis"]') }
+            if (-not (& $same (& $get $b 'externalBin') ([object[]]@('binaries/svapna-daemon')))) { $bad.Add('bundle.externalBin is not ["binaries/svapna-daemon"]') }
+            if (-not (& $same (& $get $b 'publisher') 'svapna')) { $bad.Add('bundle.publisher is not "svapna" (L11)') }
+            $w = & $get $b 'windows'
+            if (& $only $w 'bundle.windows' @('webviewInstallMode', 'nsis')) {
+                $wv = & $get $w 'webviewInstallMode'
+                if (& $only $wv 'bundle.windows.webviewInstallMode' @('type', 'silent')) {
+                    if (-not (& $same (& $get $wv 'type') 'downloadBootstrapper')) { $bad.Add('webviewInstallMode.type is not "downloadBootstrapper"') }
+                    if (-not (& $same (& $get $wv 'silent') $true)) { $bad.Add('webviewInstallMode.silent is not true') }
+                }
+                $n = & $get $w 'nsis'
+                if (& $only $n 'bundle.windows.nsis' @('installMode', 'compression', 'installerHooks', 'customLanguageFiles')) {
+                    if (-not (& $same (& $get $n 'installMode') 'currentUser')) { $bad.Add('nsis.installMode is not "currentUser"') }
+                    if (-not (& $same (& $get $n 'compression') 'zlib')) { $bad.Add('nsis.compression is not "zlib"') }
+                    if (-not (& $same (& $get $n 'installerHooks') 'installer-hooks.nsh')) { $bad.Add('nsis.installerHooks is not "installer-hooks.nsh"') }
+                    $lang = & $get $n 'customLanguageFiles'
+                    if (& $only $lang 'nsis.customLanguageFiles' @('English')) {
+                        if (-not (& $same (& $get $lang 'English') 'installer-english.nsh')) { $bad.Add('nsis.customLanguageFiles.English is not "installer-english.nsh"') }
+                    }
+                }
+            }
+        }
+    }
+    if ($bad.Count -gt 0) {
+        $bad | ForEach-Object { Write-Host "  $_" }
+        Stop-Ci 'the installer release config breaks the launcher allow list (L2).'
+    }
+    Write-Host 'release config: OK (launcher L2 allow list).'
+}
 
 
 $global:LASTEXITCODE = 0
@@ -717,6 +771,9 @@ if ($Mode -eq 'changed' -and -not $fullWhy) {
 
 if (Select-Step $plan 'static' 'test agent static checks') {
     Invoke-Step 'test agent static checks' { & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/tests/static.ps1') }
+}
+if (Select-Step $plan 'static' 'release config allow list (launcher L2)') {
+    Invoke-Step 'release config allow list (launcher L2)' { Test-ReleaseConfig }
 }
 if (Select-Step $plan 'audit' 'pnpm audit (high and critical)') {
     Invoke-Step 'pnpm audit (high and critical)' { & pnpm --dir app audit --audit-level high }

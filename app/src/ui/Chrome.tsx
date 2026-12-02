@@ -42,7 +42,7 @@ export function Sidebar({ store }: { store: AppStore }) {
       </button>
       <ul>
         {entries.map(({ info }) => (
-          <li key={info.chatId}>
+          <li key={info.chatId} className="chat-item">
             <button
               type="button"
               className={info.chatId === open ? "chat-row open" : "chat-row"}
@@ -58,6 +58,18 @@ export function Sidebar({ store }: { store: AppStore }) {
                   {STATE_LABEL[info.state] ?? info.state}
                 </span>
               </span>
+            </button>
+            <button
+              type="button"
+              className="new-here"
+              aria-label={`Another chat in ${folderName(info.folder)}`}
+              title="New chat in this folder"
+              disabled={!connected}
+              onClick={() => {
+                void store.newChatIn(info.folder);
+              }}
+            >
+              +
             </button>
           </li>
         ))}
@@ -113,6 +125,21 @@ export function StatusLine({ store }: { store: AppStore }) {
         <div className="notice">
           An older svapna daemon is busy, so the app uses it as is until its
           answers finish.
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={() => {
+              store.dismissNotice();
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+      {notice === "daemonClosesWithApp" && (
+        <div className="notice">
+          Windows kept svapna's daemon tied to this app, so it will close when
+          the app closes.
           <button
             type="button"
             aria-label="Dismiss"

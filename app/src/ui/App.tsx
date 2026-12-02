@@ -21,6 +21,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     store,
     (s) => s.views[chatId]?.queueNotice ?? false,
   );
+  const connected = useAppState(store, (s) => s.connection === "connected");
   const state = info?.state ?? null;
 
   // S6: Esc anywhere in the chat stops a running answer; an open card handles Esc first.
@@ -43,6 +44,20 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     <section className="chat">
       <header className="chat-header">
         <span className="mono">{info?.folder ?? ""}</span>
+        {info !== undefined && (
+          <button
+            type="button"
+            className="new-here"
+            aria-label="Another chat in this folder"
+            title="New chat in this folder (Ctrl+Shift+N)"
+            disabled={!connected}
+            onClick={() => {
+              void store.newChatIn(info.folder);
+            }}
+          >
+            +
+          </button>
+        )}
         {warning !== undefined && (
           <span className="header-notice">
             {GIT_WARNING[warning.state] ?? ""}
@@ -78,16 +93,16 @@ export function App({ store }: { store: AppStore }) {
     void store.start();
   }, [store]);
 
-  // Ctrl+N starts a new chat (S2); the store ignores it while not connected.
+  // Ctrl+N starts a new chat (S2), Ctrl+Shift+N one in the open chat's folder (F3); the store ignores both while not connected.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (
-        e.ctrlKey &&
-        !e.shiftKey &&
-        !e.altKey &&
-        e.key.toLowerCase() === "n"
-      ) {
-        e.preventDefault();
+      if (!e.ctrlKey || e.altKey || e.key.toLowerCase() !== "n") {
+        return;
+      }
+      e.preventDefault();
+      if (e.shiftKey) {
+        void store.newChatHere();
+      } else {
         void store.newChat();
       }
     };

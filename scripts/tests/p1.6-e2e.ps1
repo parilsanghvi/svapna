@@ -13,11 +13,13 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
 $Only = @($Only | ForEach-Object { $_ -split "," } | Where-Object { $_ })
+foreach ($exe in @($AppExe, $StandIn, $TauriDriver, $EdgeDriver)) { if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { Write-Host "p1.6-e2e: no file at '$exe'."; exit 2 } }
 $script:results = New-Object System.Collections.Generic.List[string]
 $script:failed = 0
 $script:wd = 'http://127.0.0.1:4444'
-# Chat folders live under E:\svapna-test (offered by Paril for picking in tests); fixtures put there are left in place. Homes are always new temp folders.
-$testFolders = 'E:\svapna-test'
+# P1.6 F4: every run's app copy, home, WebView2 data and chat folder live under one new temp folder that the run removes.
+$script:tempRoot = [System.IO.Path]::GetTempPath()
+$script:leftBefore = @(Get-ChildItem -LiteralPath $script:tempRoot -Filter 'svapna-e2e-*' -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
 $canaryKey = 'AI' + 'zaE2eCanaryKey-P16-5c1d9e7a3b2f4a6c8e0d1b3f5a7c9e2d'
 
 function Get-Json($Value) { ConvertTo-Json -InputObject $Value -Depth 30 -Compress }
@@ -41,20 +43,25 @@ function Say([string]$T) { New-Reply @((New-Chunk @(Text $T) $null), (New-Chunk 
 function Gate([string]$Name) { @{ gate = $Name } }
 
 function New-Run([string]$Label, [object[]]$Script = @(), [string]$Config = '', [switch]$NoKey) {
-    $base = Join-Path ([System.IO.Path]::GetTempPath()) ("svapna-e2e-$Label-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $base = Join-Path $script:tempRoot ("svapna-e2e-$Label-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
     $run = @{
         Label = $Label; Base = $base
-        T = Join-Path $base 'app'; H = Join-Path $base 'home'; W = Join-Path $base 'webview'; F = Join-Path $testFolders "e2e-$Label"
+        T = Join-Path $base 'app'; H = Join-Path $base 'home'; W = Join-Path $base 'webview'; F = Join-Path $base "chat-$Label"
         NoKey = [bool]$NoKey; Driver = $null; Session = $null
     }
-    foreach ($d in @($run.T, $run.H, $run.W, $run.F, (Join-Path $run.H 'control'))) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
-    Copy-Item -LiteralPath $AppExe -Destination (Join-Path $run.T 'svapna-app.exe')
-    Copy-Item -LiteralPath $StandIn -Destination (Join-Path $run.T 'svapna-daemon.exe')
-    $readme = Join-Path $run.F 'README.md'
-    if (-not (Test-Path -LiteralPath $readme)) { [System.IO.File]::WriteAllText($readme, "line one`nline two`nline three`n") }
-    $run.FolderBefore = @(Get-ChildItem -LiteralPath $run.F -Recurse -Force | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" })
-    [System.IO.File]::WriteAllText((Join-Path $run.H 'standin-script.json'), (Get-Json @($Script)))
-    if ($Config) { [System.IO.File]::WriteAllText((Join-Path $run.H 'config.toml'), $Config) }
+    try {
+        foreach ($d in @($run.T, $run.H, $run.W, $run.F, (Join-Path $run.H 'control'))) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+        Copy-Item -LiteralPath $AppExe -Destination (Join-Path $run.T 'svapna-app.exe')
+        Copy-Item -LiteralPath $StandIn -Destination (Join-Path $run.T 'svapna-daemon.exe')
+        [System.IO.File]::WriteAllText((Join-Path $run.F 'README.md'), "line one`nline two`nline three`n")
+        $run.FolderBefore = @(Get-ChildItem -LiteralPath $run.F -Recurse -Force | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" })
+        [System.IO.File]::WriteAllText((Join-Path $run.H 'standin-script.json'), (Get-Json @($Script)))
+        if ($Config) { [System.IO.File]::WriteAllText((Join-Path $run.H 'config.toml'), $Config) }
+    }
+    catch {
+        Remove-Item -LiteralPath $run.Base -Recurse -Force -ErrorAction SilentlyContinue
+        throw
+    }
     return $run
 }
 
@@ -98,11 +105,21 @@ function Stop-App($Run) {
     Get-AppProcesses $Run 'svapna-app' | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
+# Removes the run's temp folder and answers what could not be removed (P1.6 F4, A20); only processes started from or pointed at that folder are stopped.
 function Stop-Run($Run) {
     Stop-App $Run
     Get-AppProcesses $Run 'svapna-daemon' | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 500
-    Remove-Item -LiteralPath $Run.Base -Recurse -Force -ErrorAction SilentlyContinue
+    @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($Run.W, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 }) |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $Run.Base); $i++) {
+        Start-Sleep -Milliseconds 500
+        Remove-Item -LiteralPath $Run.Base -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path -LiteralPath $Run.Base) {
+        $left = @(Get-ChildItem -LiteralPath $Run.Base -Recurse -Force -ErrorAction SilentlyContinue | Select-Object -First 5 | ForEach-Object { $_.FullName })
+        return "the run's temp folder was not removed: $($left -join ', ')"
+    }
+    return $null
 }
 
 function Get-AppProcesses($Run, [string]$Name) {
@@ -216,7 +233,8 @@ function Test-E2e([string]$Id, [string]$Title, [object[]]$Script, [hashtable]$Op
     catch { $problems = @("exception: $($_.Exception.Message)") }
     finally {
         if ($problems.Count -gt 0 -and $run.Session) { try { $problems += "window errors: $(Exec $run 'return JSON.stringify(window.__errs ?? null)')" } catch { $problems += 'window errors: unavailable' } }
-        Stop-Run $run
+        $left = Stop-Run $run
+        if ($left) { $problems += $left }
     }
     if ($problems.Count -eq 0) { $script:results.Add("PASS $Id $Title"); Write-Host "PASS $Id $Title" }
     else {
@@ -567,6 +585,78 @@ Test-E2e 'T-P1.6-64' 'a long paste through the real clipboard shows as a chip an
     }
     finally { Restore-Clipboard }
 }
+
+function Test-PickerOpens([int]$Seconds) {
+    $root = [System.Windows.Automation.AutomationElement]::RootElement
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Pick a folder for the chat')
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $deadline) {
+        if ($null -ne $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)) { return $true }
+        Start-Sleep -Milliseconds 250
+    }
+    return $false
+}
+
+function Get-ChatCount($Run) { [int](Exec $Run 'return document.querySelectorAll(".chat-row").length') }
+
+$closesCopy = 'so it will close when the app closes'
+
+Test-E2e 'T-P1.6-193' 'a daemon the app starts under tauri-driver (breakaway refused) shows the notice and logs it' @() @{} {
+    param($run)
+    Wait-Until $run 10 'the notice shows' { "$(Exec $run 'return document.querySelector(".statusbar").textContent')".Contains($closesCopy) }
+    $log = Get-Content -LiteralPath (Join-Path $run.H 'logs\app.log') -Raw -ErrorAction SilentlyContinue
+    if ("$log" -notmatch 'will close with the app') { 'app.log has no line saying the daemon will close with the app' }
+    Stop-App $run
+    Start-Sleep -Seconds 2
+    if (@(Get-AppProcesses $run 'svapna-daemon').Count -ne 0) { 'the notice showed, yet the app-started daemon outlived the window' }
+}
+
+Test-E2e 'T-P1.6-193 (control)' 'a daemon started outside the driver job shows no breakaway notice' @() @{ OwnDaemon = $true } {
+    param($run)
+    Start-Sleep -Seconds 1
+    if ("$(Exec $run 'return document.querySelector(".statusbar").textContent')".Contains($closesCopy)) { 'the breakaway notice shows for a daemon the app did not start' }
+    $log = Get-Content -LiteralPath (Join-Path $run.H 'logs\app.log') -Raw -ErrorAction SilentlyContinue
+    if ("$log" -match 'will close with the app') { 'app.log says the daemon will close with the app' }
+}
+
+Test-E2e 'T-P1.6-202' 'header +, row + and Ctrl+Shift+N each start a chat in the same folder with no picker' @(
+    (Say 'one'), (Say 'two'), (Say 'three'), (Say 'four')
+) @{} {
+    param($run)
+    New-ChatOnFolder $run
+    Send-Message $run 'a'
+    Wait-Until $run 20 'one shows' { (Get-Rows $run) -contains 'one' }
+    $steps = @(
+        @('header +', 'document.querySelector(".chat-header button.new-here").click(); return true', 'two'),
+        @('row +', 'document.querySelector(".chat-item:not(:has(.chat-row.open)) button.new-here").click(); return true', 'three'),
+        @('Ctrl+Shift+N', 'window.dispatchEvent(new KeyboardEvent("keydown", { key: "N", ctrlKey: true, shiftKey: true, bubbles: true })); return true', 'four')
+    )
+    $n = 1
+    foreach ($s in $steps) {
+        $name = $s[0]
+        Exec $run $s[1] | Out-Null
+        if (Test-PickerOpens 3) { "$name opened the folder picker"; Select-Folder $run.F; continue }
+        $n += 1
+        try { Wait-Until $run 20 "$name opens chat $n" { (Get-ChatCount $run) -eq $n -and @(Get-Rows $run).Count -eq 0 } }
+        catch { "$name did not open a new empty chat: $($_.Exception.Message)"; continue }
+        if ((Exec $run 'return document.querySelector("[role=dialog]") === null') -ne $true) { "$name showed a card" }
+        Send-Message $run 'next'
+        Wait-Until $run 20 "$($s[2]) shows" { (Get-Rows $run) -contains $s[2] }
+    }
+    $folders = @(Exec $run 'return [...document.querySelectorAll(".chat-row .chat-folder")].map(e => e.textContent)')
+    if ($folders.Count -ne 4 -or @($folders | Select-Object -Unique).Count -ne 1) { "sidebar folders: $($folders -join ' | ')" }
+    $metas = @(Get-ChildItem -LiteralPath (Join-Path $run.H 'chats') -Directory | ForEach-Object { Get-Content -LiteralPath (Join-Path $_.FullName 'meta.json') -Raw | ConvertFrom-Json })
+    if ($metas.Count -ne 4) { "$($metas.Count) chats in the home, expected 4" }
+    if (@($metas | ForEach-Object { $_.folder } | Select-Object -Unique).Count -ne 1) { "chat folders differ: $(($metas | ForEach-Object { $_.folder }) -join ' | ')" }
+    if (@($metas | ForEach-Object { $_.projectId } | Select-Object -Unique).Count -ne 1) { 'the chats are in different projects' }
+}
+
+$leftAfter = @(Get-ChildItem -LiteralPath $script:tempRoot -Filter 'svapna-e2e-*' -Force -ErrorAction SilentlyContinue | Where-Object { $script:leftBefore -notcontains $_.Name } | ForEach-Object { $_.FullName })
+if ($leftAfter.Count -gt 0) {
+    $script:failed += 1
+    $script:results.Add("FAIL T-P1.6-204 the run left temp folders behind: $($leftAfter -join ', ')")
+}
+elseif ($script:results.Count -gt 0) { $script:results.Add('PASS T-P1.6-204 no run left a temp folder behind') }
 
 Write-Host ''
 $script:results | ForEach-Object { Write-Host $_ }
