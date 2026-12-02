@@ -148,12 +148,17 @@ pub fn legacy_last_seqs(
         .collect()
 }
 
-/// The chat's open task (O1): the task of its last `taskState`, unless that task finished, was discarded or ended.
+/// The chat's open task (O1): the task of its last `taskState`, unless that task finished, was discarded or ended; in a chat with no ready clone, a Phase 1 task is not open (O3, Q17).
 #[must_use]
-pub fn open_task(last: Option<&TaskMark>, tasks: &[Map<String, Value>]) -> Option<String> {
+pub fn open_task(
+    last: Option<&TaskMark>,
+    tasks: &[Map<String, Value>],
+    ready: bool,
+) -> Option<String> {
     let mark = last?;
     if matches!(mark.state, TaskRunState::Finished | TaskRunState::Discarded)
         || is_ended(tasks, &mark.task_id)
+        || (!ready && legacy_open_tasks(tasks).contains(&mark.task_id))
     {
         return None;
     }
@@ -229,11 +234,70 @@ pub fn commit_message(kind: CloseKind, summary: Option<&str>) -> String {
             TaskClosedAs::Abandoned => "Task closed as abandoned".to_owned(),
         };
     };
-    let title: String = summary
+    // Q2: LF, CRLF and a lone CR each end a line, and the chosen line is trimmed before the cut.
+    let text = summary.replace("\r\n", "\n").replace('\r', "\n");
+    let title = text
         .lines()
-        .find(|l| !l.trim().is_empty())
-        .map_or_else(String::new, |l| l.chars().take(72).collect());
-    format!("{title}\n\n{summary}")
+        .map(|l| l.trim_matches(|c: char| c.is_whitespace() || c == '\0'))
+        .find(|l| !l.is_empty() && !workspace::is_svapna_trailer(l));
+    match title {
+        Some(t) => format!("{}\n\n{text}", t.chars().take(72).collect::<String>()),
+        // Q1: a summary with no usable line gets the fallback title and no body.
+        None => FALLBACK_TITLE.to_owned(),
+    }
+}
+
+/// The title of a `finish_task` commit whose summary has no usable line (C2, Q1).
+pub const FALLBACK_TITLE: &str = "Task finished";
+
+/// `log.jsonl`'s record of a close or discard that failed with flags, which stay on the task's eventual record (C3, Q15).
+pub const CLOSE_FAILED_TYPE: &str = "closeFailed";
+
+/// Logs the flags of a failed attempt (Q15); a failure to log is a warning, as for every log record.
+fn log_failed_flags(store: &Store, chat: &ChatId, task_id: &str, e: &WorkspaceError) {
+    let (WorkspaceError::Damaged { flags, .. } | WorkspaceError::Timeout { flags }) = e else {
+        return;
+    };
+    if flags.is_empty() {
+        return;
+    }
+    let record = to_map(json!({
+        "type": CLOSE_FAILED_TYPE,
+        "taskId": task_id,
+        "flags": flags,
+        "error": e.to_string(),
+    }));
+    if let Err(e) = store.append_log(chat, &record) {
+        tracing::warn!(chat = %chat, error = %e, "a failed close's flags could not be logged");
+    }
+}
+
+/// `flags` with every flag an earlier failed attempt on the task raised (Q15), each once.
+fn with_failed_flags(
+    store: &Store,
+    chat: &ChatId,
+    task_id: &str,
+    mut flags: Vec<TaskFlag>,
+) -> Vec<TaskFlag> {
+    let log = store.read_log(chat).unwrap_or_default();
+    for record in log {
+        if record.get("type").and_then(Value::as_str) != Some(CLOSE_FAILED_TYPE)
+            || task_of(&record) != Some(task_id)
+        {
+            continue;
+        }
+        let earlier: Vec<TaskFlag> = record
+            .get("flags")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        for flag in earlier {
+            if !flags.contains(&flag) {
+                flags.push(flag);
+            }
+        }
+    }
+    flags
 }
 
 /// What a close committed (K4); empty for a read-only chat (F5, X5).
@@ -288,21 +352,28 @@ pub fn commit_close(
     message: &str,
     cancel: Option<&CancelToken>,
 ) -> Result<Committed, CloseError> {
+    let none = || Committed {
+        flags: with_failed_flags(store, chat, task_id, Vec::new()),
+        ..Committed::default()
+    };
     if ready_clone(store.read_workspace(chat)?.as_ref()).is_none() {
-        return Ok(Committed::default());
+        return Ok(none());
     }
     let Some(start) = ensure_start_commit(store, chat, task_id)? else {
-        return Ok(Committed::default());
+        return Ok(none());
     };
     let done = workspace::commit_task(env, store, chat, start.as_deref(), task_id, message, cancel)
-        .map_err(CloseError::Workspace)?;
+        .map_err(|e| {
+            log_failed_flags(store, chat, task_id, &e);
+            CloseError::Workspace(e)
+        })?;
     Ok(Committed {
         start,
         commit: done.commit,
         patch_id: done.patch_id,
         files: done.changed,
         skipped: done.skipped,
-        flags: done.flags,
+        flags: with_failed_flags(store, chat, task_id, done.flags),
     })
 }
 
@@ -326,15 +397,21 @@ pub fn discard(
     chat: &ChatId,
     task_id: &str,
 ) -> Result<Option<Discarded>, CloseError> {
+    // X5: a chat that is not a ready clone answers `readOnly` before anything reads or resets it.
+    if ready_clone(store.read_workspace(chat)?.as_ref()).is_none() {
+        return Ok(None);
+    }
     let Some(start) = ensure_start_commit(store, chat, task_id)? else {
         return Ok(None);
     };
-    let done = workspace::discard_task(env, store, chat, start.as_deref(), None)
-        .map_err(CloseError::Workspace)?;
+    let done = workspace::discard_task(env, store, chat, start.as_deref(), None).map_err(|e| {
+        log_failed_flags(store, chat, task_id, &e);
+        CloseError::Workspace(e)
+    })?;
     Ok(Some(Discarded {
         start,
         files: done.changed,
-        flags: done.flags,
+        flags: with_failed_flags(store, chat, task_id, done.flags),
     }))
 }
 

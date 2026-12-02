@@ -65,6 +65,8 @@ struct RunRt {
     cancel: Arc<CancelToken>,
     /// The run's task, once known (for `cancelRequested`, W1).
     task_id: Option<String>,
+    /// A user's close or discard holds the lock: no run goes, so `chat.cancel` leaves it be and `chat.queue` waits for it (P2.5 Q10, Q11).
+    close: bool,
 }
 
 /// A prompt the running loop waits on (P2.4 A1, A2).
@@ -119,6 +121,8 @@ impl QueueState {
 enum QueueOrClaim {
     /// A run is going: the entry waits for its next boundary.
     Queued,
+    /// A user's close or discard holds the lock: the call waits for it, then tries again (P2.5 Q11).
+    Closing,
     /// No run: claimed for an at-once delivery, with any pending entries to deliver first.
     Claimed {
         claim: u64,
@@ -310,6 +314,7 @@ impl ChatHub {
         rt.queued = None;
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
+            close: false,
             claim,
             cancel: Arc::clone(&cancel),
             task_id: None,
@@ -330,6 +335,9 @@ impl ChatHub {
         }
         let claim = state.next();
         let rt = state.chats.entry(chat.clone()).or_default();
+        if rt.run.as_ref().is_some_and(|r| r.close) {
+            return Ok(QueueOrClaim::Closing);
+        }
         if rt.run.is_some() {
             rt.queue.pending.push(entry);
             return Ok(QueueOrClaim::Queued);
@@ -337,6 +345,7 @@ impl ChatHub {
         rt.queued = None;
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
+            close: false,
             claim,
             cancel: Arc::clone(&cancel),
             task_id: None,
@@ -455,6 +464,7 @@ impl ChatHub {
             if ended == ChatState::Idle && !shutting_down && !rt.queue.pending.is_empty() {
                 rt.next_turn = Some(std::mem::take(&mut rt.queue.pending));
                 rt.run = Some(RunRt {
+                    close: false,
                     claim: next,
                     cancel: Arc::new(CancelToken::new()),
                     task_id: None,
@@ -624,6 +634,7 @@ impl ChatHub {
         let task_id = rt.queued.take();
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
+            close: false,
             claim,
             cancel: Arc::clone(&cancel),
             task_id,
@@ -646,8 +657,13 @@ impl ChatHub {
             return Err(InvalidParamsReason::ChatBusy);
         }
         let resume_cancelled = rt.queued.take().is_some();
+        if resume_cancelled {
+            // Q22: the cancelled resume's pending messages are returned, as a Stop returns them.
+            rt.queue.return_pending();
+        }
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
+            close: true,
             claim,
             cancel: Arc::clone(&cancel),
             task_id: None,
@@ -681,6 +697,7 @@ impl ChatHub {
             return Err(InvalidParamsReason::ChatBusy);
         }
         rt.run = Some(RunRt {
+            close: false,
             claim,
             cancel: Arc::new(CancelToken::new()),
             task_id: None,
@@ -725,6 +742,9 @@ impl ChatHub {
             return Cancelled::NotRunning;
         };
         if let Some(run) = &rt.run {
+            if run.close {
+                return Cancelled::NotRunning;
+            }
             return Cancelled::Running {
                 claim: run.claim,
                 cancel: Arc::clone(&run.cancel),
@@ -732,6 +752,7 @@ impl ChatHub {
         }
         if let Some(task_id) = rt.queued.take() {
             rt.run = Some(RunRt {
+                close: false,
                 claim,
                 cancel: Arc::new(CancelToken::new()),
                 task_id: Some(task_id.clone()),
@@ -765,6 +786,7 @@ impl ChatHub {
             let claim = state.next();
             if let Some(rt) = state.chats.get_mut(&chat) {
                 rt.run = Some(RunRt {
+                    close: false,
                     claim,
                     cancel: Arc::new(CancelToken::new()),
                     task_id: Some(task_id.clone()),
@@ -773,6 +795,25 @@ impl ChatHub {
             out.push((chat, claim, task_id));
         }
         (running, out)
+    }
+
+    /// Waits until the chat's lock is no longer held by a user's close or discard (P2.5 Q11).
+    async fn wait_close(&self, chat: &ChatId) {
+        loop {
+            let notified = self.runs_done.notified();
+            let mut notified = std::pin::pin!(notified);
+            notified.as_mut().enable();
+            let closing = self
+                .lock()
+                .chats
+                .get(chat)
+                .and_then(|rt| rt.run.as_ref())
+                .is_some_and(|r| r.close);
+            if !closing {
+                return;
+            }
+            notified.await;
+        }
     }
 
     /// Waits until no loop runs, for at most `limit`.
@@ -1246,7 +1287,8 @@ fn open_task_flag(store: &Store, hub: &ChatHub, chat: &ChatId) -> bool {
     }
     let found = read_history(store, chat).and_then(|history| {
         let tasks = store.read_tasks(chat)?;
-        Ok(task::open_task(history.last_task(), &tasks).is_some())
+        let ready = task::ready_clone(store.read_workspace(chat)?.as_ref()).is_some();
+        Ok(task::open_task(history.last_task(), &tasks, ready).is_some())
     });
     match found {
         Ok(open) => {
@@ -1640,10 +1682,17 @@ pub async fn queue(
         })
         .map_err(|_| ChatError::Internal)
     };
-    match hub
+    let mut outcome = hub
         .queue_or_claim(&id, entry.clone())
-        .map_err(ChatError::Reason)?
-    {
+        .map_err(ChatError::Reason)?;
+    while matches!(outcome, QueueOrClaim::Closing) {
+        hub.wait_close(&id).await;
+        outcome = hub
+            .queue_or_claim(&id, entry.clone())
+            .map_err(ChatError::Reason)?;
+    }
+    match outcome {
+        QueueOrClaim::Closing => Err(ChatError::Internal),
         QueueOrClaim::Queued => {
             let store = Arc::clone(&shared.store);
             let persist_hub = Arc::clone(&hub);
@@ -1779,26 +1828,26 @@ fn store_send_held(
     let tasks = store.read_tasks(chat)?;
     let workspace = store.read_workspace(chat)?;
     let ready = task::ready_clone(workspace.as_ref()).cloned();
-    // P2.5 O1: while a task is open, every new message continues it.
-    let mut continued = task::open_task(history.last_task(), &tasks);
-    if let Some(open) = continued.clone() {
-        if ready.is_some() {
-            // Q16: an open task with no start commit in a ready clone gets one first and stays open.
-            task::ensure_start_commit(store, chat, &open)?;
-        } else {
-            // O3: in a chat with no clone, Phase 1's open tasks end and the message opens a new task.
-            let legacy = task::legacy_open_tasks(&tasks);
-            if legacy.contains(&open) {
-                let last = store.last_seq(chat)?;
-                for (ended, last_seq) in task::legacy_last_seqs(&tasks, &legacy, last) {
-                    store.append_task(
-                        chat,
-                        &task::ended_record(&ended, &now, task::ENDED_LEGACY, last_seq),
-                    )?;
-                }
-                continued = None;
+    // O3: in a chat with no clone, Phase 1's open tasks end and the message opens a new task.
+    if ready.is_none() {
+        let legacy = task::legacy_open_tasks(&tasks);
+        if !legacy.is_empty() {
+            let last = store.last_seq(chat)?;
+            for (ended, last_seq) in task::legacy_last_seqs(&tasks, &legacy, last) {
+                store.append_task(
+                    chat,
+                    &task::ended_record(&ended, &now, task::ENDED_LEGACY, last_seq),
+                )?;
             }
         }
+    }
+    // P2.5 O1: while a task is open, every new message continues it.
+    let continued = task::open_task(history.last_task(), &tasks, ready.is_some());
+    if let Some(open) = &continued
+        && ready.is_some()
+    {
+        // Q16: an open task with no start commit in a ready clone gets one first and stays open.
+        task::ensure_start_commit(store, chat, open)?;
     }
     let task_id = continued.clone().unwrap_or_else(new_task_id);
     hub.set_run_task(chat, claim, &task_id);
@@ -2428,7 +2477,8 @@ fn delete_blocking(
     // P2.5 X6: an open task ends with its chat.
     let history = read_history(store, chat)?;
     let tasks = store.read_tasks(chat)?;
-    if let Some(open) = task::open_task(history.last_task(), &tasks) {
+    let ready = task::ready_clone(store.read_workspace(chat)?.as_ref()).is_some();
+    if let Some(open) = task::open_task(history.last_task(), &tasks, ready) {
         let at = rfc3339_utc(store.clock().now());
         let last = store.last_seq(chat)?;
         store.append_task(
@@ -2540,7 +2590,8 @@ fn open_task_held(
         hub.broadcast_state(chat, state, store.last_seq(chat)?);
     }
     let tasks = store.read_tasks(chat)?;
-    Ok(task::open_task(history.last_task(), &tasks))
+    let ready = task::ready_clone(store.read_workspace(chat)?.as_ref()).is_some();
+    Ok(task::open_task(history.last_task(), &tasks, ready))
 }
 
 /// C1 steps 2, 3 and 5 for the user's close, or X4's records for a discard: the commit point with its mirror stored-only, the mirror in `tasks.jsonl`, the terminal `taskState`, then the Q7 note, and the chat idle. Blocking.
@@ -2586,11 +2637,11 @@ fn workspace_failure(
     if let WorkspaceError::Damaged { record, .. } = e {
         broadcast_workspace(hub, chat, record);
     }
-    let message = match e {
-        WorkspaceError::Cancelled => "the close was stopped before its commit was made".to_owned(),
-        other => other.to_string(),
-    };
-    ChatError::Failed(reason, message)
+    // Q10: only Quit cancels a user's close, and only before the branch moves.
+    if matches!(e, WorkspaceError::Cancelled) {
+        return ChatError::Reason(InvalidParamsReason::ShuttingDown);
+    }
+    ChatError::Failed(reason, e.to_string())
 }
 
 /// The work of one `task.*` method on the open task, under the run lock. Blocking.
@@ -2670,6 +2721,25 @@ pub async fn task_action(
 ) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
     known(shared, &id).await?;
+    ensure_queue(shared, &id).await?;
+    let outcome = task_action_held(shared, &id, action).await;
+    // Q22: messages a cancelled resume or the released lock returned are written and sent.
+    if shared.chats.take_queue_dirty(&id) {
+        let store = Arc::clone(&shared.store);
+        let hub = Arc::clone(&shared.chats);
+        let target = id.clone();
+        let _ = blocking(move || persist_queue(&store, &hub, &target)).await;
+    }
+    outcome
+}
+
+/// `task_action` from the claim on: the lock held until the records are stored.
+async fn task_action_held(
+    shared: &Arc<Shared>,
+    id: &ChatId,
+    action: TaskAction,
+) -> Result<Value, ChatError> {
+    let id = id.clone();
     let hub = Arc::clone(&shared.chats);
     let (claim, cancel, resume_cancelled) = hub.claim_task(&id).map_err(ChatError::Reason)?;
     let release = Release {
