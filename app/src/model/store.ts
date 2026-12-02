@@ -306,7 +306,10 @@ export class AppStore {
           this.waitingSince.delete(chatId);
         }
       }
-      for (const { info } of Object.values(sidebar)) {
+      const byAge = Object.values(sidebar).sort((a, b) =>
+        a.info.createdAt.localeCompare(b.info.createdAt),
+      );
+      for (const { info } of byAge) {
         this.noteWaiting(info.chatId, info.pendingAsk);
       }
       this.set({ sidebar });

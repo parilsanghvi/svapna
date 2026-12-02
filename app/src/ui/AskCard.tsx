@@ -35,6 +35,15 @@ function shownPath(summary: string, workspace: string | undefined): string {
   return summary;
 }
 
+// The count treats CRLF, LF and a lone CR each as one break, a trailing break adding none (P2.6 Q13); only LF breaks the display.
+function lineCount(text: string): number {
+  if (text === "") {
+    return 0;
+  }
+  const breaks = text.match(/\r\n|\r|\n/g)?.length ?? 0;
+  return /[\r\n]$/.test(text) ? breaks : breaks + 1;
+}
+
 function linesOf(text: string): string[] {
   const lines = text.split("\n");
   if (lines.length > 1 && lines[lines.length - 1] === "") {
@@ -107,7 +116,9 @@ function Change({
           <pre className="ask-block">
             <Escaped text={lines.slice(0, PREVIEW_LINES).join("\n")} />
           </pre>
-          <div className="ask-count">{CARD_COPY.lines(lines.length)}</div>
+          <div className="ask-count">
+            {CARD_COPY.lines(lineCount(change.content))}
+          </div>
         </>
       );
     }
@@ -151,7 +162,7 @@ function Body({
           <pre className="ask-block ask-command">
             <Escaped text={row.summary} />
           </pre>
-          {row.description !== null && (
+          {row.description !== null && row.description !== "" && (
             <div className="ask-says">
               <span className="ask-label">{CARD_COPY.agentSays}</span>{" "}
               <span className="ask-description">
