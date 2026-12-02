@@ -179,6 +179,7 @@ export class AppStore {
   private readonly waitingSince = new Map<string, number>();
   private waitCounter = 0;
   private readonly deleting = new Set<string>();
+  private readonly deletedIds = new Set<string>();
 
   constructor(readonly relay: Relay) {}
 
@@ -348,6 +349,9 @@ export class AppStore {
         ? {}
         : { ...this.state.sidebar };
       for (const info of list.chats) {
+        if (this.deletedIds.has(info.chatId)) {
+          continue;
+        }
         const known = sidebar[info.chatId];
         const newer =
           known === undefined ||
@@ -1020,6 +1024,7 @@ export class AppStore {
 
   // X4, Q15: this window's own delete closes the view; another window's leaves "This chat was deleted" and never re-subscribes.
   private removeChat(chatId: string, own: boolean): void {
+    this.deletedIds.add(chatId);
     let sidebar = { ...this.state.sidebar };
     sidebar = without(sidebar, chatId);
     this.waitingSince.delete(chatId);
