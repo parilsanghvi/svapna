@@ -237,6 +237,9 @@ fn is_risky(path: &str, hooks: Option<&str>) -> bool {
         return true;
     }
     if let Some(prefix) = hooks {
+        if prefix.is_empty() {
+            return true;
+        }
         let lower = parts.join("/");
         return lower == prefix || lower.starts_with(&format!("{prefix}/"));
     }
