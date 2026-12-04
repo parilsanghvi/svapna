@@ -1,5 +1,7 @@
 //! Chat clones and their git mechanics (P2.2): making a chat's clone with the user's changes copied in, read-only reasons, the task commit and discard, and deleting a clone only when no work would be lost.
 
+mod apply;
+mod bring;
 mod checks;
 mod commit;
 mod delete;
@@ -14,6 +16,11 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use svapna_store::{GitIdentity, StoreError, WorkspaceRecord};
 
+pub use bring::{
+    BACKUP_DAYS, BROUGHT_TYPE, BringError, HELD_TYPE, Held, Outcome as BringOutcome, STARTED_TYPE,
+    Trigger as BringTrigger, bring_back, brought_back_tasks, missing_events,
+    repair as repair_bring_back, sweep_backups,
+};
 pub use checks::{MIN_GIT_VERSION, read_only_message};
 pub(crate) use commit::is_svapna_trailer;
 pub use commit::{commit_task, discard_task, has_changes};

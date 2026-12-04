@@ -58,6 +58,8 @@ fn read_records(
     baseline: Option<&str>,
 ) -> (Vec<TaskCommit>, Option<String>) {
     let mut commits = Vec::new();
+    // P2.8 X1: a task with a `broughtBack` record counts as brought back.
+    let brought = super::bring::brought_back_tasks(tasks);
     let mut open: HashMap<String, String> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
     let mut last_result: Option<Option<String>> = None;
@@ -74,6 +76,7 @@ fn read_records(
             let start = open.remove(task);
             order.retain(|t| t != task);
             match commit.as_str() {
+                Some(c) if brought.contains(task) => last_result = Some(Some(c.to_owned())),
                 Some(c) => {
                     commits.push(TaskCommit {
                         commit: c.to_owned(),
