@@ -24,6 +24,7 @@ export const ALLOWED_METHODS = [
   "task.markDone",
   "task.close",
   "task.discard",
+  "task.bringBack",
   "provider.hasKey",
 ] as const;
 

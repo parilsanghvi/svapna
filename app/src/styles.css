@@ -615,6 +615,16 @@ hr.task-start {
   font-size: 12px;
 }
 
+.task-bring-back {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.task-bring-back p,
+.task-bring-back ul {
+  margin: 2px 0;
+}
+
 .task-actions {
   max-width: 820px;
   width: 100%;

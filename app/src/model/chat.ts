@@ -1,4 +1,5 @@
 // One chat as the window shows it: rows built from its events, applied strictly in seq order (P1.6 S4, S5).
+import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
@@ -50,9 +51,23 @@ export type Row =
       commit: string | null;
       filesChanged: number;
       flags: TaskFlag[];
+      taskId: string;
+      bringBack: BringBackLine | null;
     }
   | { kind: "taskDiscarded"; id: string; files: number; flags: TaskFlag[] }
   | AskRow;
+
+// Where a finished task's changes are (P2.8 A1, H2): in the folder, held in the clone, or (an abandoned task) not brought back.
+export type BringBackLine =
+  | { state: "brought"; branch: string | null; paths: string[] }
+  | {
+      state: "held";
+      reason: BringBackHeldReason;
+      paths: string[];
+      detail: string | null;
+      savedTo: string | null;
+    }
+  | { state: "notBrought" };
 
 export type AskStatus =
   | { state: "waiting" }
@@ -282,15 +297,14 @@ export function applyEvent(
             taskIds: { ...v.taskIds, [event.taskId]: true },
           });
     }
-    case "taskFinished":
-      return push(
+    case "taskFinished": {
+      const commit = event.commit ?? null;
+      const pushed = push(
         {
           ...v,
           taskOpen: false,
           taskCommits:
-            event.commit === undefined || event.commit === null
-              ? v.taskCommits
-              : [...v.taskCommits, event.commit],
+            commit === null ? v.taskCommits : [...v.taskCommits, commit],
         },
         id,
         {
@@ -298,11 +312,35 @@ export function applyEvent(
           id,
           by: event.by,
           closedAs: event.closedAs,
-          commit: event.commit ?? null,
+          commit,
           filesChanged: event.filesChanged,
           flags: event.flags,
+          taskId: event.taskId,
+          bringBack:
+            event.closedAs === "abandoned" && commit !== null
+              ? { state: "notBrought" }
+              : null,
         },
       );
+      return {
+        ...pushed,
+        index: { ...pushed.index, [`f:${event.taskId}`]: v.rows.length },
+      };
+    }
+    case "taskBroughtBack":
+      return setBringBack(v, event.taskIds, {
+        state: "brought",
+        branch: event.branch ?? null,
+        paths: event.paths,
+      });
+    case "taskBringBackHeld":
+      return setBringBack(v, event.taskIds, {
+        state: "held",
+        reason: event.reason,
+        paths: event.paths,
+        detail: event.detail ?? null,
+        savedTo: event.savedTo ?? null,
+      });
     case "taskDiscarded":
       return push({ ...v, taskOpen: false }, id, {
         kind: "taskDiscarded",
@@ -380,6 +418,21 @@ export function applyEvent(
 }
 
 // P2.6 T1: a task starts at the user message before its first taskState running.
+// P2.8 A1: each named task's divider shows where its changes are now.
+function setBringBack(
+  view: ChatView,
+  taskIds: string[],
+  line: BringBackLine,
+): ChatView {
+  let next = view;
+  for (const taskId of taskIds) {
+    next = update(next, `f:${taskId}`, (row) =>
+      row.kind === "taskEnd" ? { ...row, bringBack: line } : row,
+    );
+  }
+  return next;
+}
+
 function markTaskStart(view: ChatView): ChatView {
   for (let i = view.rows.length - 1; i >= 0; i -= 1) {
     const row = view.rows[i];
