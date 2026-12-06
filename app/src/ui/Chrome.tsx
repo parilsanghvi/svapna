@@ -4,6 +4,7 @@ import type { RulesStatusParams } from "../generated/RulesStatusParams";
 import { CARD_COPY, DELETE_COPY, RULES_COPY, compact } from "../model/copy";
 import { type AppStore, type SidebarEntry, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
+import { fallbackFocus } from "./Cards";
 
 const STATE_LABEL: Record<string, string> = {
   idle: "idle",
@@ -105,6 +106,20 @@ function moveFocus(e: React.KeyboardEvent<HTMLUListElement>): void {
   rows[to]?.focus();
 }
 
+// U5: a row removed while it holds focus hands focus to the composer, or the open row when a card waits.
+function keepFocus(el: HTMLLIElement) {
+  return () => {
+    if (!el.contains(document.activeElement)) {
+      return;
+    }
+    queueMicrotask(() => {
+      if (document.activeElement === document.body) {
+        fallbackFocus()?.focus();
+      }
+    });
+  };
+}
+
 export function Sidebar({ store }: { store: AppStore }) {
   const sidebar = useAppState(store, (s) => s.sidebar);
   const open = useAppState(store, (s) => s.openChatId);
@@ -140,6 +155,7 @@ export function Sidebar({ store }: { store: AppStore }) {
           return (
             <li
               key={info.chatId}
+              ref={keepFocus}
               className={isOpen ? "chat-item open" : "chat-item"}
               data-chat={info.chatId}
             >
