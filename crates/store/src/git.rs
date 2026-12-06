@@ -1,5 +1,6 @@
 //! Read-only git calls for project identity: absolute path, fixed args, no shell, user config kept, killed with its tree on timeout (P1a, S24, S26 to S28, S31, S33, S34, S39).
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io;
@@ -10,6 +11,15 @@ use std::time::{Duration, Instant};
 
 use svapna_winsys::job::spawn_in_job;
 use svapna_winsys::registry::{RegistryHive, read_string};
+
+thread_local! {
+    static STARTS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// The git processes this thread has tried to start, failed starts included (perf Z0.3).
+pub(crate) fn starts() -> u64 {
+    STARTS.with(Cell::get)
+}
 
 /// The timeout of each git call (S27).
 pub const GIT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -136,6 +146,7 @@ impl Git {
             .env("GIT_OPTIONAL_LOCKS", "0")
             // git's messages in English, so a refusal can be recognised.
             .env("LC_ALL", "C");
+        STARTS.with(|n| n.set(n.get() + 1));
         let (mut child, job) = spawn_in_job(&mut cmd).map_err(|_| GitError::Missing)?;
         let out = child.stdout.take().map(read_all);
         let err = child.stderr.take().map(read_all);
