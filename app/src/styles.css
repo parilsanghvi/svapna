@@ -68,6 +68,13 @@ button.danger:hover:enabled {
   background: color-mix(in srgb, var(--danger) 85%, var(--text));
 }
 
+button.primary .hint,
+button.accent .hint,
+button.danger .hint {
+  color: inherit;
+  opacity: 0.8;
+}
+
 button.ghost {
   background: transparent;
   border-color: transparent;
