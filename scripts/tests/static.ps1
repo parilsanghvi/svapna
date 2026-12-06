@@ -1021,6 +1021,7 @@ Test-Case 'T-P1.0-89/90/91/92 (unit)' 'every file class, Markdown outside docs/ 
 Test-Case 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)' {
     if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
     $script:AppBuild = 'debug'
+    $script:Mode = 'changed'
     $cases = @(
         @('docs only', @((New-Rec 'docs/x.md'), (New-Rec 'README.md')), ''),
         @('Markdown in a crate', @(New-Rec 'crates/d/NOTES.md' 'A'), 'app,fmt,lint,rust,vite test=d'),
@@ -1072,6 +1073,24 @@ Test-Case 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)
     $adv = Get-AdvisoriesPlan
     $runs = @($adv.Keys | Where-Object { $adv[$_] -is [hashtable] -and $adv[$_].Run } | Sort-Object)
     if (($runs -join ',') -ne 'audit,deny') { "advisories plan runs '$($runs -join ', ')', expected audit and deny only (C24.7)" }
+    # Hook mode (Paril, 6 Dec 2026): changed-mode picks without npm install, audit, cargo deny or the app build, even when failing closed.
+    $script:Mode = 'hook'
+    $script:AppBuild = 'release'
+    $hookCases = @(
+        @('hook: docs only', (Get-Plan (Get-Selection @(New-Rec 'docs/x.md') $synthCrates) ''), ''),
+        @('hook: frontend', (Get-Plan (Get-Selection @(New-Rec 'app/src/main.tsx') $synthCrates) ''), 'frontend,prettier,vite'),
+        @('hook: middle crate', (Get-Plan (Get-Selection @(New-Rec 'crates/b/src/lib.rs') $synthCrates) ''), 'fmt,lint,rust,vite test=b+c'),
+        @('hook: crate manifest', (Get-Plan (Get-Selection @(New-Rec 'crates/d/Cargo.toml') $synthCrates) ''), 'fmt,lint,rust,vite test=d'),
+        @('hook: protocol', (Get-Plan (Get-Selection @(New-Rec 'crates/protocol/src/lib.rs') $synthCrates) ''), 'fmt,frontend,lint,prettier,rust,types,vite test=svapna-protocol'),
+        @('hook: fail closed', (Get-Plan $null 'fail closed'), 'fmt,frontend,lint,npm,prettier,rust,types,vite')
+    )
+    foreach ($k in $hookCases) {
+        $got = Get-PlanRuns $k[1]
+        if ($got -cne $k[2]) { "$($k[0]): plan runs '$got', expected '$($k[2])'" }
+        if ($k[1]['pnpm'].Run -or $k[1]['audit'].Run -or -not $k[1]['static'].Run) { "$($k[0]): pnpm install or audit runs, or the static checks do not" }
+    }
+    $script:Mode = 'changed'
+    $script:AppBuild = 'debug'
 }
 
 Test-Case 'T-P1.0-95 (unit)' 'reverse dependencies come from cargo metadata, all dependency kinds (C24.2)' {

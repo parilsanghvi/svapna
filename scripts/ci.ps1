@@ -424,7 +424,7 @@ function Get-Plan($Sel, [string]$FullWhy) {
     if ($Mode -eq 'hook') {
         $plan['pnpm'] = @{ Run = $false; Why = 'hook mode: uses the installed app/node_modules' }
         $plan['audit'] = @{ Run = $false; Why = 'hook mode: no network advisory check, CI runs it' }
-        $plan['deny'] = @{ Run = $false; Why = 'hook mode: no cargo deny, CI runs it' }
+        $plan['deny'] = @{ Run = $false; Why = 'hook mode: licences and advisories run in CI' }
     }
     return $plan
 }
