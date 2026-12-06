@@ -28,6 +28,11 @@ button {
   cursor: pointer;
 }
 
+:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
 button:disabled {
   opacity: 0.5;
   cursor: default;
@@ -81,10 +86,11 @@ button:disabled {
   display: flex;
   flex-direction: column;
   padding: var(--space-2);
+  border-radius: var(--radius-md);
 }
 
 .chat-row.open {
-  background: var(--border);
+  background: var(--selected);
 }
 
 .chat-item {
@@ -121,7 +127,7 @@ button:disabled {
 
 .state.running,
 .state.interrupted {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .main {
@@ -228,6 +234,17 @@ button:disabled {
   overflow-y: auto;
 }
 
+.md p,
+.card p,
+.task-bring-back p {
+  text-wrap: pretty;
+}
+
+.card h2,
+.task-title {
+  text-wrap: balance;
+}
+
 .md p {
   margin: 0 0 var(--space-2);
 }
@@ -245,8 +262,14 @@ button:disabled {
   overflow-x: auto;
 }
 
+.md-table {
+  overflow-x: auto;
+  margin: 0 0 var(--space-2);
+}
+
 .md table {
   border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
 }
 
 .md th,
@@ -256,7 +279,7 @@ button:disabled {
 }
 
 .md-link {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: underline;
   cursor: pointer;
 }
@@ -271,6 +294,10 @@ button:disabled {
   max-width: calc(var(--content-width) + 2 * var(--space-4));
   width: 100%;
   margin: 0 auto;
+}
+
+.composer-box:focus-within {
+  border-color: var(--text);
 }
 
 .composer-box {
@@ -328,6 +355,13 @@ button:disabled {
   border-top: 1px solid var(--border);
   font-size: var(--text-xs);
   color: var(--muted);
+}
+
+.status-line,
+.chat-meta,
+.task-meta,
+.row.quiet {
+  font-variant-numeric: tabular-nums;
 }
 
 .status-line {
@@ -396,7 +430,8 @@ button:disabled {
 }
 
 .card {
-  background: var(--bg);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   padding: var(--space-4) var(--space-5);
@@ -666,4 +701,40 @@ hr.task-start {
   color: var(--muted);
   font-size: var(--text-xs);
   margin-top: var(--space-1);
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline-color: Highlight;
+  }
+
+  button,
+  .composer-box,
+  .card,
+  .row-menu,
+  .badge {
+    border-color: ButtonText;
+  }
+
+  .chat-row.open {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .row.ask-card {
+    border: 2px solid Highlight;
+  }
+
+  .composer-box:focus-within {
+    border-color: Highlight;
+  }
+
+  .esc {
+    border-color: CanvasText;
+  }
+
+  button:disabled {
+    color: GrayText;
+    border-color: GrayText;
+  }
 }

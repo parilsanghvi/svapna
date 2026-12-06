@@ -35,6 +35,11 @@ export const MarkdownText = memo(function MarkdownText({
       </a>
     ),
     img: ({ alt }) => <span className="md-img">{alt ?? ""}</span>,
+    table: ({ children }) => (
+      <div className="md-table">
+        <table>{children}</table>
+      </div>
+    ),
   };
   return (
     <div className="md">
