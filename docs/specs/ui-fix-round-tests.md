@@ -45,12 +45,12 @@ jsdom has no `showModal()` or `close()`; the harness stubs them on `HTMLDialogEl
 - **T-UI-U3-11** The key card open over a running chat, Esc: the card closes and no `chat.cancel` is sent.
 - **T-UI-U3-12** The project card open, Esc: the card closes, no `project.answer` and no `chat.cancel` are sent.
 - **T-UI-U3-13** The Delete card open over a running chat, Esc: the card closes, no `chat.delete` and no `chat.cancel` are sent.
-- **T-UI-U3-14** The died card open, Esc: the card stays open and nothing is sent (no restart, no `chat.cancel`).
-- **T-UI-U3-15** The connection error card open, Esc: the card stays open and nothing is sent.
+- **T-UI-U3-14** The died card open over a running chat, Esc: the card stays open and nothing is sent (no restart, no `chat.cancel`).
+- **T-UI-U3-15** The connection error card open over a running chat, Esc: the card stays open and nothing is sent (no `chat.cancel`).
 - **T-UI-U3-16** A `cancel` event on any open card is prevented, so the browser never closes a card on its own Esc.
 - **T-UI-U3-17** The died card gets a stray `close()`: it is open again afterwards.
 - **T-UI-U3-18** The connection error card gets a stray `close()`: it is open again afterwards.
-- **T-UI-U3-19** The Delete card open, then a disconnect and the died card (Q22): both dialogs are open, the died card comes later in the page; Esc closes neither, and no `chat.delete` is sent.
+- **T-UI-U3-19** The Delete card open over a running chat, then a disconnect and the died card (Q22): both dialogs are open and the died card was shown modal after the Delete card, so it is on top; Esc closes neither and sends nothing (no `chat.delete`, no `chat.cancel`).
 - **T-UI-U3-20** A live permission card and the Delete card open: Y, A and N answer nothing.
 - **T-UI-U3-21** A live permission card and the key card open: Y, A and N answer nothing; after the key card closes, Y answers once.
 - **T-UI-U3-22** The Discard confirmation opens from a focused Discard: focus moves to its Cancel.
@@ -58,5 +58,5 @@ jsdom has no `showModal()` or `close()`; the harness stubs them on `HTMLDialogEl
 - **T-UI-U3-24** The Discard confirmation just opened, Enter: it closes and no `task.discard` is sent (T4).
 - **T-UI-U3-25** Opening a chat with no card waiting: the composer has focus.
 - **T-UI-U3-26** Opening a chat listed with `pendingAsk`: the composer does not take focus.
-- **T-UI-U3-27** Opening a chat listed without `pendingAsk` whose history holds a live permission card: once the history shows, the composer does not have focus.
+- **T-UI-U3-27** A chat listed without `pendingAsk` whose live permission card is already shown, left for another chat and opened again: the composer does not take focus.
 - **T-UI-U3-28** Opening a chat while the key card is open: focus stays in the key card.
