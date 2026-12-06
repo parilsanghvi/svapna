@@ -10,5 +10,6 @@ mod git_seams;
 mod ids;
 mod jsonl;
 mod locks;
+mod perf_probe;
 mod projects;
 mod usage;
