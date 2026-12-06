@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /// <reference types="vite/client" />
-// UI fix round: U2 button variants, U3 native dialogs, U7 task footer, U5 sidebar rows (ui-fix-round-tests.md T-UI-U2-01 to 22, T-UI-U3-01 to 28, T-UI-U7-01 to 10, T-UI-U5-01 to 12).
+// UI fix round: U2 button variants, U3 native dialogs, U7 task footer, U5 sidebar rows, U4 notices and the key card (ui-fix-round-tests.md T-UI-U2-01 to 22, T-UI-U3-01 to 28, T-UI-U7-01 to 10, T-UI-U5-01 to 12, T-UI-U4-01 to 11).
 import {
   act,
   cleanup,
@@ -15,6 +15,7 @@ import { connectErrorCopy } from "../model/copy";
 import {
   HELLO,
   type Setup,
+  appTimerCount,
   chatInfo,
   composer,
   conn,
@@ -1459,5 +1460,230 @@ describe("U5: sidebar rows (S2, X1)", () => {
     await click(named("Delete chat", within(itemOf("c1")).getByRole("menu")));
     await click(named("Cancel", dialogNamed("Delete chat")));
     expect(document.activeElement).toBe(moreOf("c1"));
+  });
+});
+
+const C1_SENTENCE =
+  "svapna checks commands before they run and asks you when it isn't sure. This lowers risk; it is not a security boundary.";
+
+function rulesStatusNote(
+  projectId: string,
+  state: "ok" | "changedOutside" | "unreadable",
+): ReturnType<typeof note> {
+  return note("rules.status", {
+    projectId,
+    state,
+    hash: state === "unreadable" ? null : "h1",
+    file: `C:\\h\\rules\\${projectId}.toml`,
+    changes: [],
+    ignoredRuleIds: [],
+  });
+}
+
+function countIn(text: string, part: string): number {
+  return text.split(part).length - 1;
+}
+
+function stubClipboard(): string[] {
+  const writes: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    value: {
+      writeText: (t: string) => {
+        writes.push(t);
+        return Promise.resolve();
+      },
+    },
+    configurable: true,
+  });
+  return writes;
+}
+
+describe("U4: the rules notice (R1, C1, Q20)", () => {
+  test("T-UI-U4-01 the rules notice sits under the status line, with C1's sentence once", async () => {
+    const s = await chat([]);
+    await push(s, [rulesStatusNote("p-c1", "changedOutside")]);
+    const notice = must(document.querySelector<HTMLElement>(".notice.rules"));
+    const line = must(document.querySelector(".status-line"));
+    expect(line.contains(notice)).toBe(false);
+    expect(
+      line.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(countIn(document.body.textContent, C1_SENTENCE)).toBe(1);
+  });
+
+  test("T-UI-U4-02 two rules notices show C1's sentence once", async () => {
+    const s = await chat([], { others: [info("c2")] });
+    await push(s, [
+      rulesStatusNote("p-c1", "changedOutside"),
+      rulesStatusNote("p-c2", "unreadable"),
+    ]);
+    expect(document.querySelectorAll(".notice.rules")).toHaveLength(2);
+    expect(countIn(document.body.textContent, C1_SENTENCE)).toBe(1);
+  });
+
+  test("T-UI-U4-03 with no rules notice, C1's sentence is nowhere", async () => {
+    const s = await chat([]);
+    expect(document.body.textContent).not.toContain(C1_SENTENCE);
+    await push(s, [rulesStatusNote("p-c1", "changedOutside")]);
+    await push(s, [rulesStatusNote("p-c1", "ok")]);
+    expect(document.querySelector(".notice.rules")).toBeNull();
+    expect(document.body.textContent).not.toContain(C1_SENTENCE);
+  });
+});
+
+describe("U4: the key card (S8, C22)", () => {
+  function keyField(): HTMLInputElement {
+    return within(dialogNamed("Gemini key")).getByLabelText<HTMLInputElement>(
+      "Gemini API key",
+    );
+  }
+
+  test("T-UI-U4-04 the key field has a visible label", async () => {
+    await setup((fr) => {
+      fr.hasKey = false;
+    });
+    const labels = Array.from(keyField().labels ?? []);
+    expect(labels.length).toBeGreaterThan(0);
+    const label = must(labels[0]);
+    expect(label.tagName).toBe("LABEL");
+    expect(label.textContent.trim()).toBe("Gemini API key");
+    expect(label.hidden).toBe(false);
+    expect(label.className).not.toMatch(/sr-only|visually-hidden/);
+  });
+
+  test("T-UI-U4-05 Save with an empty or blank field asks for the key and sends nothing", async () => {
+    const s = await setup((fr) => {
+      fr.hasKey = false;
+    });
+    await click(named("Save key", dialogNamed("Gemini key")));
+    expect(dialogNamed("Gemini key").textContent).toContain(
+      "Paste your key first",
+    );
+    act(() => {
+      keyField().value = "   ";
+    });
+    await click(named("Save key", dialogNamed("Gemini key")));
+    expect(dialogNamed("Gemini key").textContent).toContain(
+      "Paste your key first",
+    );
+    expect(s.fr.commands("set_key")).toEqual([]);
+  });
+
+  test("T-UI-U4-06 at start with no stopped task, saving closes the card with no Continue", async () => {
+    const s = await setup((fr) => {
+      fr.hasKey = false;
+      fr.chats = [info("c1")];
+    });
+    await openChat(s, "c1");
+    act(() => {
+      keyField().value = "test-key-u4";
+    });
+    await click(named("Save key", dialogNamed("Gemini key")));
+    expect(s.fr.commands("set_key")).toHaveLength(1);
+    expect(screen.queryByRole("dialog", { name: "Gemini key" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+    expect(s.fr.requests("chat.resume")).toEqual([]);
+  });
+
+  test("T-UI-U4-07 after an authFailed stop, saving keeps Continue; nothing resumes until it is clicked", async () => {
+    const s = await chat([], { info: { state: "stopped" } });
+    await push(s, AUTH_STOP);
+    act(() => {
+      keyField().value = "test-key-u4";
+    });
+    await click(named("Save key", dialogNamed("Gemini key")));
+    const continueButton = named("Continue", dialogNamed("Gemini key"));
+    expect(s.fr.requests("chat.resume")).toEqual([]);
+    await click(continueButton);
+    expect(s.fr.requests("chat.resume")).toEqual([{ chatId: "c1" }]);
+    expect(screen.queryByRole("dialog", { name: "Gemini key" })).toBeNull();
+  });
+
+  test("T-UI-U4-08 Get a key opens its https page through open_url only", async () => {
+    const s = await setup((fr) => {
+      fr.hasKey = false;
+    });
+    const link = within(dialogNamed("Gemini key")).getByRole("link", {
+      name: "Get a key",
+    });
+    let unprevented = true;
+    act(() => {
+      unprevented = fireEvent.click(link);
+    });
+    await settle();
+    expect(unprevented).toBe(false);
+    const opened = s.fr.commands("open_url");
+    expect(opened).toHaveLength(1);
+    expect((opened[0]?.params as { url: string }).url).toMatch(/^https:\/\//);
+  });
+});
+
+describe("U4: Copied, and the minimum window", () => {
+  async function workspaceCopy(): Promise<{ s: Setup; writes: string[] }> {
+    const writes = stubClipboard();
+    const s = await chat([]);
+    await push(s, [
+      note("chat.workspace", {
+        chatId: "c1",
+        state: "ready",
+        kind: "clone",
+        path: "C:\\u\\svwt\\c1",
+        branch: "svapna/c1ab",
+        sourceBranch: "main",
+        baseCommit: `a1b2c3d4e5f6${"1".repeat(28)}`,
+        startFolder: "",
+        report: { copied: 3, deleted: 0, bytes: 1200000, skipped: [] },
+      }),
+    ]);
+    await click(must(document.querySelector<HTMLButtonElement>(".ws-toggle")));
+    return { s, writes };
+  }
+
+  function firstCopy(): HTMLButtonElement {
+    return must(
+      allButtons().find((b) => /^(Copy|Copied)$/.test(b.textContent.trim())),
+    );
+  }
+
+  test("T-UI-U4-09 Copy says Copied for 1.5 s after the text reaches the clipboard", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+    });
+    const { writes } = await workspaceCopy();
+    const b = firstCopy();
+    expect(b.textContent.trim()).toBe("Copy");
+    await click(b);
+    expect(writes).toHaveLength(1);
+    expect(firstCopy().textContent.trim()).toBe("Copied");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1490);
+    });
+    expect(firstCopy().textContent.trim()).toBe("Copied");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(firstCopy().textContent.trim()).toBe("Copy");
+  });
+
+  test("T-UI-U4-10 no timer is left once Copied goes back to Copy", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+    });
+    await workspaceCopy();
+    await click(firstCopy());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(firstCopy().textContent.trim()).toBe("Copy");
+    expect(await appTimerCount()).toBe(0);
+  });
+
+  test("T-UI-U4-11 the main window is built with a 720×480 minimum", async () => {
+    const lib = await source("../../src-tauri/src/lib.rs");
+    const build = lib.slice(
+      lib.indexOf("WebviewWindowBuilder::new(app, MAIN_WINDOW"),
+    );
+    const chain = build.slice(0, build.indexOf(";"));
+    expect(chain).toMatch(/\.min_inner_size\(720(\.0)?, 480(\.0)?\)/);
   });
 });

@@ -671,7 +671,7 @@ describe("new chat and the project card (S3, A9)", () => {
 });
 
 describe("key card (S8, N3, A6)", () => {
-  test("T-P1.6-23 key card at start: uncontrolled password field, cleared at once, key only to set_key, Continue closes", async () => {
+  test("T-P1.6-23 key card at start: uncontrolled password field, cleared at once, key only to set_key; with no stopped task the card closes on save (U4)", async () => {
     const s = await setup((fr) => {
       fr.hasKey = false;
     });
@@ -698,9 +698,8 @@ describe("key card (S8, N3, A6)", () => {
     held.resolve(undefined);
     await settle();
     n3Sweep(s.store, CANARY_KEY);
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    await settle();
     expect(screen.queryByRole("dialog", { name: "Gemini key" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
     expect(s.fr.requests("chat.resume")).toEqual([]);
     expect(s.fr.requests("chat.send")).toEqual([]);
   });
