@@ -23,7 +23,14 @@ export function TaskEnd({
 }) {
   return (
     <div className="row task-divider">
-      <div className="task-title">{taskTitle(row.by, row.closedAs)}</div>
+      <div className="task-title">
+        {row.closedAs === "done" && (
+          <span className="task-check" aria-hidden="true">
+            ✓{" "}
+          </span>
+        )}
+        {taskTitle(row.by, row.closedAs)}
+      </div>
       <div className="task-meta">
         {filesCopy(row.filesChanged)}
         {row.commit !== null && (
@@ -96,6 +103,7 @@ function BringBack({
       <div className="actions">
         <button
           type="button"
+          className="primary"
           disabled={!connected || busy}
           onClick={() => {
             void store.bringBack(chatId);
@@ -186,7 +194,7 @@ function DiscardConfirm({ store }: { store: AppStore }) {
   );
 }
 
-// T3: under the latest open task when no answer runs and the chat isn't resuming; Discard hidden in read-only chats (Q9).
+// T3, U7: a footer at the end of the chat, under the latest open task when no answer runs and the chat isn't resuming; Discard hidden in read-only chats (Q9).
 export function TaskActions({
   store,
   chatId,
