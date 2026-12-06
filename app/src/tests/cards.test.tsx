@@ -22,6 +22,7 @@ import {
   rpcError,
   settle,
   setup,
+  shownText,
   stateChanged,
   type,
   useComponentEnv,
@@ -1250,9 +1251,7 @@ describe("P3, N4: keys", () => {
         }),
       ]);
       expect(folded()).toEqual(["Not answered (stopped)"]);
-      expect(
-        document.body.textContent.split("You stopped this answer.").length - 1,
-      ).toBe(1);
+      expect(shownText().split("You stopped this answer.").length - 1).toBe(1);
       document.body.innerHTML = "";
     }
     const s = await chat(io());

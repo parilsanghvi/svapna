@@ -262,6 +262,15 @@ export async function settle(rounds = 30): Promise<void> {
   });
 }
 
+// The page's text without the live regions, which repeat what the window shows for screen readers (U6).
+export function shownText(): string {
+  const copy = document.body.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll("[aria-live]").forEach((e) => {
+    e.remove();
+  });
+  return copy.textContent;
+}
+
 // The app's pending timers: with anything focused, jsdom keeps its own focus-fixup interval going, so blur and let one tick clear it.
 export async function appTimerCount(): Promise<number> {
   act(() => {
