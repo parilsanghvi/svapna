@@ -69,6 +69,14 @@ function buttons(text: string): HTMLButtonElement[] {
   ).filter((b) => b.textContent.trim() === text);
 }
 
+function bringBackButton(): HTMLButtonElement {
+  const b = buttons("Bring back now")[0];
+  if (b === undefined) {
+    throw new Error("no Bring back now button");
+  }
+  return b;
+}
+
 async function click(b: HTMLElement): Promise<void> {
   act(() => {
     b.click();
@@ -162,10 +170,10 @@ describe("P2.8 task divider", () => {
       },
     ]);
     const d = s.fr.hold("task.bringBack");
-    await click(buttons("Bring back now")[0]);
-    await click(buttons("Bring back now")[0]);
+    await click(bringBackButton());
+    await click(bringBackButton());
     expect(s.fr.requests("task.bringBack")).toEqual([{ chatId: "c1" }]);
-    expect(buttons("Bring back now")[0].disabled).toBe(true);
+    expect(bringBackButton().disabled).toBe(true);
     d.resolve({ taskIds: ["t1"], broughtBack: true });
     await settle();
     await push(s, [
@@ -187,12 +195,12 @@ describe("P2.8 task divider", () => {
       s2.fr.on("task.bringBack", () => {
         throw rpcError(-32602, r);
       });
-      await click(buttons("Bring back now")[0]);
+      await click(bringBackButton());
       const line = text(".task-error");
       expect(line, r).not.toBe("");
       expect(line).not.toMatch(/-326|chatBusy|noTaskToBringBack|readOnly/);
       seen.add(line);
-      expect(buttons("Bring back now")[0].disabled).toBe(false);
+      expect(bringBackButton().disabled).toBe(false);
       document.body.innerHTML = "";
     }
     expect(seen.size).toBe(3);
