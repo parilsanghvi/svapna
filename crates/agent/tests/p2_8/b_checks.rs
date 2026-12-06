@@ -293,7 +293,7 @@ fn t15_added_exists() {
             put(&w.lab.repo, "src/NEW.TXT", "user\n");
         }),
         ("c", |w| {
-            std::fs::create_dir_all(w.co("src/new.txt")).expect("dir")
+            std::fs::create_dir_all(w.co("src/new.txt")).expect("dir");
         }),
         ("d", |w| {
             put(&w.lab.repo, "build/run.txt", "ignored user file\n");

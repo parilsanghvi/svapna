@@ -447,7 +447,7 @@ fn t31_line_endings() {
         .expect("commit");
     match w.bring(BringTrigger::Closed(T1)) {
         o @ BringOutcome::Brought { .. } => {
-            brought(&w, &o, &[T1], &["src/m.txt"], Some("main"), &tip)
+            brought(&w, &o, &[T1], &["src/m.txt"], Some("main"), &tip);
         }
         BringOutcome::Held(_) => assert_eq!(w.work_snap(), before, "f: held means nothing written"),
         BringOutcome::Nothing => panic!("f: nothing"),
