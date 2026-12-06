@@ -40,8 +40,8 @@ jsdom has no `showModal()` or `close()`; the harness stubs them on `HTMLDialogEl
 - **T-UI-U3-06** A card's state goes away (Not now on the key card, Cancel on the Delete card): the dialog is unmounted and no `dialog[open]` is left in the page.
 - **T-UI-U3-07** Each card takes focus when it opens: the key card its key field, the died card Restart, the connection error card Try again, the project card its first choice, the Delete card Cancel.
 - **T-UI-U3-08** Focus was on a control that stays (the composer) when the key card opens on `authFailed`; Not now closes it: focus is back on that control.
-- **T-UI-U3-09** The Delete card opened from the row menu (the menu item that had focus is gone), Cancel clicked, no permission card waits in the open chat: focus goes to the composer.
-- **T-UI-U3-10** The same, with a live permission card waiting in the open chat: focus goes to the open chat's sidebar row, not the composer.
+- **T-UI-U3-09** The Delete card opened from c2's row menu while c1 is open, Delete clicked and c2 deleted (so the element that had focus is gone with its row), no permission card waits in c1: focus goes to the composer.
+- **T-UI-U3-10** The same, with a live permission card waiting in c1: focus goes to c1's sidebar row, not the composer.
 - **T-UI-U3-11** The key card open over a running chat, Esc: the card closes and no `chat.cancel` is sent.
 - **T-UI-U3-12** The project card open, Esc: the card closes, no `project.answer` and no `chat.cancel` are sent.
 - **T-UI-U3-13** The Delete card open over a running chat, Esc: the card closes, no `chat.delete` and no `chat.cancel` are sent.
@@ -89,3 +89,4 @@ Each line of a row (the folder name, then the date and state) stays on one line 
 - **T-UI-U5-09** `styles.css` keeps the row's name line and its date-and-state line on one line each (`white-space: nowrap`, `overflow: hidden`, `text-overflow: ellipsis`), and the state pill never wraps.
 - **T-UI-U5-10** A running chat's row shows its state as a pill element with the state's text.
 - **T-UI-U5-11** Chats listed with different creation times show newest created first (S2), and a state change does not reorder them.
+- **T-UI-U5-12** The Delete card opened from a row's ⋯ menu, Cancel clicked: focus goes back to that row's ⋯ button, which had focus when the card opened (U3).
