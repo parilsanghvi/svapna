@@ -1,7 +1,7 @@
-// U6: one polite region for the open chat's state changes and one assertive region for errors.
+// U6: one polite region for the open chat's state changes and one assertive region for stops and every error the window shows.
 import { useEffect, useRef } from "react";
 import { CARD_COPY, LIVE_COPY } from "../model/copy";
-import { type AppStore, useAppState } from "../model/store";
+import { type AppState, type AppStore, useAppState } from "../model/store";
 
 const STATE_SAYS: Record<string, string> = {
   running: LIVE_COPY.working,
@@ -13,6 +13,30 @@ function say(region: HTMLDivElement | null, text: string): void {
   if (region !== null) {
     region.textContent = region.textContent === text ? `${text}\u00a0` : text;
   }
+}
+
+function errors(s: AppState): Map<string, string> {
+  const all = new Map<string, string>();
+  const add = (key: string, text: string | null | undefined) => {
+    if (text !== null && text !== undefined) {
+      all.set(key, text);
+    }
+  };
+  add("banner", s.banner);
+  add("composer", s.composerError);
+  for (const [chat, text] of Object.entries(s.taskErrors)) {
+    add(`task:${chat}`, text);
+  }
+  for (const [ask, a] of Object.entries(s.answers)) {
+    add(`answer:${ask}`, a.error);
+  }
+  for (const [ask, u] of Object.entries(s.undos)) {
+    add(`undo:${ask}`, u.error);
+  }
+  for (const [project, a] of Object.entries(s.rulesAck)) {
+    add(`rules:${project}`, a.error);
+  }
+  return all;
 }
 
 export function Announcer({ store }: { store: AppStore }) {
@@ -33,7 +57,6 @@ export function Announcer({ store }: { store: AppStore }) {
     const last = rows[rows.length - 1];
     return last?.kind === "stop" ? last : null;
   });
-  const banner = useAppState(store, (s) => s.banner);
   const polite = useRef<HTMLDivElement>(null);
   const assertive = useRef<HTMLDivElement>(null);
   const seen = useRef({ open, state, waiting, stop: stop?.id ?? null });
@@ -57,10 +80,17 @@ export function Announcer({ store }: { store: AppStore }) {
   }, [open, state, waiting, stop]);
 
   useEffect(() => {
-    if (banner !== null) {
-      say(assertive.current, banner);
-    }
-  }, [banner]);
+    let shown = errors(store.getSnapshot());
+    return store.subscribe(() => {
+      const now = errors(store.getSnapshot());
+      for (const [key, text] of now) {
+        if (shown.get(key) !== text) {
+          say(assertive.current, text);
+        }
+      }
+      shown = now;
+    });
+  }, [store]);
 
   return (
     <>
