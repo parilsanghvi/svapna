@@ -1058,15 +1058,20 @@ function footerLabels(): string[] {
     : allButtons(f).map((b) => b.textContent.replace(/\s+/g, " ").trim());
 }
 
+// A task that left a commit is one Bring back now can still bring back (P2.8 A1).
+const COMMIT = `9f8e7d6c${"0".repeat(32)}`;
+
 function finishedEvent(
   by: "agent" | "user",
   closedAs: "done" | "abandoned",
+  commit: string | null = null,
 ): ChatEvent {
   return {
     type: "taskFinished",
     taskId: "t1",
     by,
     closedAs,
+    commit,
     filesChanged: 2,
     checks: "noneRan",
     flags: [],
@@ -1222,7 +1227,7 @@ describe("U7: the task footer (T1, T3)", () => {
   test("T-UI-U7-09 Bring back now on a not-brought-back task is primary and sends task.bringBack", async () => {
     const s = await chat([
       ...TASK,
-      finishedEvent("user", "abandoned"),
+      finishedEvent("user", "abandoned", COMMIT),
       { type: "taskState", taskId: "t1", state: "finished" },
     ]);
     const b = named("Bring back now");
