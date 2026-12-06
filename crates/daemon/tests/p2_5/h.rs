@@ -34,13 +34,22 @@ pub fn gout(dir: &Path, args: &[&str]) -> String {
     gtry(dir, args).unwrap_or_else(|| panic!("git {args:?} in {}", dir.display()))
 }
 
-/// The P2.4 world R with `.gitignore` (`build/`, `*.log`) committed as `c2`.
+/// The P2.4 world R with `.gitignore` (`build/`, `*.log`) committed as `c2`; `core.hooksPath` is the checkout's top, so P2.8 holds every task as `riskyPath` and the checkout stays as these cases expect.
 pub fn world(label: &str) -> World {
     let w = World::new(&format!("p25-{label}"));
     std::fs::write(w.repo.join(".gitignore"), "build/\n*.log\n").expect("gitignore");
     git(&w.repo, &["add", "-A"]);
     git(&w.repo, &["commit", "-q", "-m", "c2"]);
+    git(&w.repo, &["config", "core.hooksPath", "."]);
     w
+}
+
+/// P2.8's chat events, which follow a close in their own time and are left out of P2.5's order checks.
+pub fn is_bring_back(r: &Value) -> bool {
+    matches!(
+        r["type"].as_str(),
+        Some("taskBroughtBack" | "taskBringBackHeld")
+    )
 }
 
 /// R+U: Paril's uncommitted changes in the checkout, which the clone copies in as its baseline.
@@ -320,7 +329,7 @@ pub fn set(rows: &[(&str, &str)]) -> BTreeSet<(String, String)> {
 pub fn types_after(d: &D, chat: &str, seq: u64) -> Vec<String> {
     d.messages(chat)
         .iter()
-        .filter(|r| r["seq"].as_u64().is_some_and(|s| s > seq))
+        .filter(|r| r["seq"].as_u64().is_some_and(|s| s > seq) && !is_bring_back(r))
         .map(|r| r["type"].as_str().unwrap_or_default().to_owned())
         .collect()
 }
@@ -639,9 +648,19 @@ pub fn append_message(home: &Path, chat: &str, record: &Value) {
 /// Rewrites a chat's `tasks.jsonl` keeping only records for which `keep` holds.
 pub fn keep_tasks(home: &Path, chat: &str, keep: impl Fn(&Value) -> bool) {
     let p = home.join("chats").join(chat).join("tasks.jsonl");
-    let kept: Vec<String> = jsonl(&p)
+    let all = jsonl(&p);
+    // A crash image before a close is before that close's P2.8 records too.
+    let cut_close = all.iter().any(|r| r["type"] == "finished" && !keep(r));
+    let kept: Vec<String> = all
         .into_iter()
-        .filter(|r| keep(r))
+        .filter(|r| {
+            keep(r)
+                && !(cut_close
+                    && matches!(
+                        r["type"].as_str(),
+                        Some("bringBackStarted" | "broughtBack" | "bringBackHeld")
+                    ))
+        })
         .map(|r| r.to_string())
         .collect();
     std::fs::write(

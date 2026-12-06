@@ -62,8 +62,8 @@ async fn t74_usage_after_hello() {
         )
         .await;
     assert_eq!(code(&r), Some(-32003), "{r}");
-    // P1.6 I9 raised it to 3; P2.2 PR1 to 4; P2.4 PR1 to 5; P2.5 PR1 to 6.
-    assert_eq!(r["error"]["data"]["protocolVersion"], json!(6), "I9: {r}");
+    // P1.6 I9 raised it to 3; P2.2 PR1 to 4; P2.4 PR1 to 5; P2.5 PR1 to 6; P2.8 to 7.
+    assert_eq!(r["error"]["data"]["protocolVersion"], json!(7), "I9: {r}");
     let after = pull(&mut raw, Duration::from_millis(300)).await;
     assert!(usage_of(&after).is_empty(), "{after:?}");
 }
