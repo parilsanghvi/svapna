@@ -2470,30 +2470,46 @@ Test-Case 'T-P1.0-197 (static)' 'only hook mode reads or writes the pass record,
     foreach ($wf in $workflowFiles) { if ((Read-Text $wf) -match '-Mode\s+hook|SVAPNA_HOOK_FULL') { "${wf}: runs hook mode or sets SVAPNA_HOOK_FULL" } }
 }
 
-Test-Case 'T-P1.0-211..213 (unit)' 'cargo test gets TEMP and TMP in <target>\test-tmp outside GitHub Actions, unchanged on Actions, and the system temp when cargo metadata fails (C24.11)' {
+Test-Case 'T-P1.0-211..214 (unit)' 'non-hook cargo test gets TEMP and TMP in <target>\test-tmp outside GitHub Actions, unchanged on Actions, the system temp when cargo metadata fails; hook mode''s per-crate runs keep the outer TEMP and TMP (C24.11)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     $repo = New-KeyRepo
     $tools = New-KeyTools
     $target = New-TempDir 'c24-11-target'
+    $outer = New-TempDir 'c24-11-outer'
+    function Invoke-NonHookTest([hashtable]$Vars) {
+        $calls = New-Object System.Collections.Generic.List[object]
+        $after = Use-KeyEnv $tools $Vars {
+            function cargo { $calls.Add([pscustomobject]@{ Args = ($args -join ' '); Temp = $env:TEMP; Tmp = $env:TMP }) }
+            $script:cargoTargetDir = $target
+            $script:testTemp = $null
+            try { Invoke-WithTestTemp { & cargo test --workspace --locked } }
+            finally { $script:cargoTargetDir = $null; $script:testTemp = $null }
+            [pscustomobject]@{ Temp = $env:TEMP; Tmp = $env:TMP }
+        }
+        New-Object psobject -Property @{ Calls = [object[]]$calls.ToArray(); After = $after }
+    }
     try {
-        $sysTemp = $env:TEMP
-        $sysTmp = $env:TMP
         $want = Join-Path $target 'test-tmp'
-        $r = Invoke-HookRun $repo $tools $target -Names @('a') -Vars @{ GITHUB_ACTIONS = $null }
+        $r = Invoke-NonHookTest @{ GITHUB_ACTIONS = $null; TEMP = $outer; TMP = $outer }
         if ($r.Calls.Count -ne 1 -or $r.Calls[0].Temp -cne $want -or $r.Calls[0].Tmp -cne $want) { "211: cargo test saw TEMP='$($r.Calls[0].Temp)' TMP='$($r.Calls[0].Tmp)', expected '$want'" }
         if (-not (Test-Path -LiteralPath $want -PathType Container)) { '211: the test-tmp folder was not created' }
-        if ($env:TEMP -cne $sysTemp -or $env:TMP -cne $sysTmp) { '211: TEMP or TMP stayed changed after cargo test' }
-        Write-RepoFile $repo 'crates/a/src/lib.rs' "//! a, again.`n"
-        $r = Invoke-HookRun $repo $tools $target -Names @('a') -Vars @{ GITHUB_ACTIONS = 'true' }
-        if ($r.Calls.Count -ne 1 -or $r.Calls[0].Temp -cne $sysTemp -or $r.Calls[0].Tmp -cne $sysTmp) { "212: on GitHub Actions cargo test saw TEMP='$($r.Calls[0].Temp)'" }
+        if ($r.After.Temp -cne $outer -or $r.After.Tmp -cne $outer) { '211: TEMP or TMP stayed changed after cargo test' }
+        $r = Invoke-NonHookTest @{ GITHUB_ACTIONS = 'true'; TEMP = $outer; TMP = $outer }
+        if ($r.Calls.Count -ne 1 -or $r.Calls[0].Temp -cne $outer -or $r.Calls[0].Tmp -cne $outer) { "212: on GitHub Actions cargo test saw TEMP='$($r.Calls[0].Temp)' TMP='$($r.Calls[0].Tmp)', expected '$outer'" }
+        $r = Invoke-HookRun $repo $tools $target -Vars @{ GITHUB_ACTIONS = $null; TEMP = $outer; TMP = $outer }
+        if ($r.Calls.Count -ne $keyAll.Count) { "214: the hook ran $($r.Calls.Count) of $($keyAll.Count) crates: $($r.Stopped)" }
+        foreach ($c in $r.Calls) { if ($c.Temp -cne $outer -or $c.Tmp -cne $outer) { "214: hook cargo $($c.Args) saw TEMP='$($c.Temp)' TMP='$($c.Tmp)', expected the outer '$outer'" } }
         [System.IO.File]::WriteAllText((Join-Path $tools 'cargo.cmd'), "@echo off`r`nexit /b 1`r`n")
         $script:cargoTargetDir = $null
         $t = Use-KeyEnv $tools @{ GITHUB_ACTIONS = $null } { Get-TestTempDir }
         $script:cargoTargetDir = $null
         if ($null -ne $t) { "213: with cargo metadata failing the test temp is '$t', expected the system temp" }
     }
-    finally { Remove-Item -LiteralPath $repo, $tools, $target -Recurse -Force -ErrorAction SilentlyContinue }
-    foreach ($l in @($ciPs1 -split "`r?`n" | Where-Object { $_ -match '& cargo (test|@cargoArgs)' })) {
+    finally { Remove-Item -LiteralPath $repo, $tools, $target, $outer -Recurse -Force -ErrorAction SilentlyContinue }
+    $perCrate = @($ciPs1 -split "`r?`n" | Where-Object { $_ -match '& cargo @cargoArgs' })
+    if ($perCrate.Count -ne 1) { "214: expected one per-crate hook cargo test line in ci.ps1, found $($perCrate.Count)" }
+    foreach ($l in $perCrate) { if ($l -match 'Invoke-WithTestTemp') { "214: hook mode's per-crate cargo test runs inside the test temp: $($l.Trim())" } }
+    foreach ($l in @($ciPs1 -split "`r?`n" | Where-Object { $_ -match '& cargo test' })) {
         if ($l -notmatch 'Invoke-WithTestTemp') { "211: a cargo test runs without the test temp: $($l.Trim())" }
     }
     if ($ciPs1 -notmatch 'if \(\$null -eq \$script:testTemp\) \{ \$script:testTemp = \[string\]\(Get-TestTempDir\) \}') { '211: Invoke-WithTestTemp does not compute the test temp when it is first needed' }

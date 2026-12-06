@@ -416,7 +416,7 @@ if (Select-Case 'T-P1.0-184') {
 
 # --- the hook pass record, end to end (C24.6a, C24.11), cargo shim T ----------
 if (Select-Case 'T-P1.0-186h') {
-    Test-Case 'T-P1.0-186h' 'hook mode: one cargo test -p per crate in dependency order, every crate after a failure, the record, SVAPNA_HOOK_FULL=1, test-tmp, a clean tree; changed mode never reads the record (C24.6a, C24.11)' {
+    Test-Case 'T-P1.0-186h' 'hook mode: one cargo test -p per crate in dependency order, every crate after a failure, the record, SVAPNA_HOOK_FULL=1, the outer temp, a clean tree; changed mode never reads the record (C24.6a, C24.11)' {
         if (-not $ShimBuilds) { 'needs -ShimBuilds: without cargo shim T every crate''s tests really run'; return }
         Reset-Clone $c $base
         Write-Utf8 (Join-Path $c 'scripts/harness-note.txt') "harness`n"
@@ -427,7 +427,6 @@ if (Select-Case 'T-P1.0-186h') {
         $deps = @{}
         foreach ($q in $meta.packages) { $deps[[string]$q.name] = @($q.dependencies | Where-Object { $names -contains $_.name } | ForEach-Object { [string]$_.name }) }
         $first = @($names | Where-Object { $deps[$_].Count -eq 0 })[0]
-        $tmp = Join-Path $target 'test-tmp'
         Remove-Item -LiteralPath (Join-Path $target 'svapna-hook-passes') -Recurse -Force -ErrorAction SilentlyContinue
         $hook = { param([hashtable]$E = @{}) $n = Get-ShimLineCount; $r = Invoke-CiMode $c @('-Mode', 'hook') $E; [pscustomobject]@{ R = $r; Tests = @(Get-ShimTests $n) } }
         $crateList = { param($Run) (@($Run.Tests | ForEach-Object { $_.Crate }) -join ',') }
@@ -442,7 +441,7 @@ if (Select-Case 'T-P1.0-186h') {
         }
         if ($a.R.Code -eq 0) { '188: the hook passed with a failing crate' }
         if ($a.R.Text -notmatch ('cargo test \([^)\r\n]*' + [regex]::Escape($first))) { "188: the output does not name the failed crate $first" }
-        foreach ($t in $a.Tests) { if ($t.Temp -ne $tmp -or $t.Tmp -ne $tmp) { "211: cargo test -p $($t.Crate) ran with TEMP=$($t.Temp) TMP=$($t.Tmp), expected $tmp"; break } }
+        foreach ($t in $a.Tests) { if ($t.Temp -ne $env:TEMP -or $t.Tmp -ne $env:TMP) { "214: cargo test -p $($t.Crate) ran with TEMP=$($t.Temp) TMP=$($t.Tmp), expected the outer $env:TEMP"; break } }
 
         $b = & $hook
         if ((& $crateList $b) -ne $first -or $b.R.Code -eq 0) { "189a: with nothing changed ran '$(& $crateList $b)' (exit $($b.R.Code)), expected only $first, failing again" }
