@@ -808,7 +808,7 @@ function Invoke-HookTests([string[]]$Names, [string]$Why) {
         $clock = [System.Diagnostics.Stopwatch]::StartNew()
         $global:LASTEXITCODE = 0
         $ErrorActionPreference = 'Continue'
-        Invoke-WithTestTemp { & cargo @cargoArgs }
+        & cargo @cargoArgs
         $code = $LASTEXITCODE
         $ErrorActionPreference = 'Stop'
         $seconds = $clock.Elapsed.TotalSeconds

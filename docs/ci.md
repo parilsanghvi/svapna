@@ -31,7 +31,7 @@ A changed `.rs` file whose only difference, after rustfmt, is in plain `//` or `
 
 In hook mode each selected crate's tests run as their own `cargo test -p <crate> --locked`, dependencies first, and every crate runs even after one fails (C24.6a). A crate that passed is recorded under `<target>/svapna-hook-passes/` with a hash of its inputs (C24.6b: its files and its workspace dependencies' files in the working tree, the workspace-wide files, the toolchain, cargo settings and `SVAPNA_*` variables). Next time a crate whose inputs hash the same is skipped, and the output says so. Set `SVAPNA_HOOK_FULL=1` to ignore the record. CI never reads it.
 
-Outside GitHub Actions, `cargo test` runs with `TEMP` and `TMP` set to `<target>/test-tmp`, so test labs sit in the folder antivirus exclusions already cover (C24.11).
+Outside GitHub Actions, `cargo test` runs with `TEMP` and `TMP` set to `<target>/test-tmp`, so test labs sit in the folder antivirus exclusions already cover (C24.11). The hook's per-crate test runs keep the system temp, because Git Bash pins `/tmp` to the temp folder of the first Git Bash process still running, which in a hook is the hook's own shell.
 
 A pull request runs CI again when its base branch changes, for example after the pull request below it in a stack merges and GitHub retargets it to main (C24.1a). Title and body edits run nothing.
 
