@@ -67,12 +67,14 @@ fn round(lab: &Lab, env: &WorkspaceEnv) -> Option<(Duration, Duration, Duration)
     };
     let prepare = t.elapsed();
     let clone = PathBuf::from(rec.path?);
+    let start = lab.hg(&clone, &["rev-parse", "HEAD"]);
     h::put(&clone, "d000/f00000.txt", "changed\n");
     let t = Instant::now();
-    let r = workspace::commit_task(env, &lab.store, &chat, None, TASK, "probe", None).ok()?;
+    let r =
+        workspace::commit_task(env, &lab.store, &chat, Some(&start), TASK, "probe", None).ok()?;
     let commit = t.elapsed();
     for record in [
-        json!({ "type": "task", "taskId": TASK }),
+        json!({ "type": "task", "taskId": TASK, "startCommit": start }),
         json!({ "type": "finished", "taskId": TASK, "closedAs": "done", "by": "user", "commit": r.commit }),
     ] {
         lab.store.append_task(&chat, record.as_object()?).ok()?;
@@ -155,13 +157,14 @@ fn probe_b_git_calls() {
         println!("probe b: no clone ({:?})", rec.state);
         return;
     };
+    let start = lab.hg(&clone, &["rev-parse", "HEAD"]);
     h::put(&clone, "d000/f00000.txt", "changed\n");
     let before = spy_count(&spy);
-    let r = workspace::commit_task(&env, &lab.store, &chat, None, TASK, "probe", None);
+    let r = workspace::commit_task(&env, &lab.store, &chat, Some(&start), TASK, "probe", None);
     let committed = spy_count(&spy) - before;
     let commit = r.ok().and_then(|r| r.commit);
     for record in [
-        json!({ "type": "task", "taskId": TASK }),
+        json!({ "type": "task", "taskId": TASK, "startCommit": start }),
         json!({ "type": "finished", "taskId": TASK, "closedAs": "done", "by": "user", "commit": commit }),
     ] {
         if let Some(o) = record.as_object() {

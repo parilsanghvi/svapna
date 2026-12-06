@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use svapna_winsys::job::spawn_in_job;
+use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
 
 use crate::cancel::CancelToken;
 
@@ -337,18 +337,17 @@ impl Git {
         let err = child.stderr.take().map(read_all);
         let deadline = Instant::now() + call.timeout;
         let mut failed = None;
-        let status = loop {
-            if call.cancel.is_some_and(CancelToken::is_cancelled) {
+        let status = match wait_for_exit(&mut child, deadline, || {
+            call.cancel.is_some_and(CancelToken::is_cancelled)
+        }) {
+            Ok(Waited::Exited(status)) => Some(status),
+            Ok(Waited::Cancelled) => {
                 failed = Some(GitFail::Cancelled);
-                break None;
+                None
             }
-            match child.try_wait() {
-                Ok(Some(status)) => break Some(status),
-                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
-                Ok(None) | Err(_) => {
-                    failed = Some(GitFail::Timeout);
-                    break None;
-                }
+            Ok(Waited::TimedOut) | Err(_) => {
+                failed = Some(GitFail::Timeout);
+                None
             }
         };
         let Some(status) = status else {

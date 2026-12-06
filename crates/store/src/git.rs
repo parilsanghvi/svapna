@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use svapna_winsys::job::spawn_in_job;
+use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
 use svapna_winsys::registry::{RegistryHive, read_string};
 
 thread_local! {
@@ -151,12 +151,9 @@ impl Git {
         let out = child.stdout.take().map(read_all);
         let err = child.stderr.take().map(read_all);
         let deadline = Instant::now() + self.timeout;
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break Some(status),
-                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
-                Ok(None) | Err(_) => break None,
-            }
+        let status = match wait_for_exit(&mut child, deadline, || false) {
+            Ok(Waited::Exited(status)) => Some(status),
+            Ok(Waited::TimedOut | Waited::Cancelled) | Err(_) => None,
         };
         let Some(status) = status else {
             let _ = job.terminate();

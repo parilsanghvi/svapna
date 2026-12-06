@@ -109,7 +109,7 @@ Test agent, 6 Dec. Source: `E:\svapna-scratch\perf-spec\perf-speed.md` (Z0.1 to 
 - Steps: daemon start, then a chat's workspace becoming ready.
 - Expected: the job's accounting (`TotalProcesses`) shows no process started by detection itself (workspace git calls are SPY-counted and subtracted); with the Q1 seam's registry values removed, one `--exec-path` per detection; a Git for Windows made visible after start is found on ready (B3).
 
-**T-PERF-19 Redaction byte-identical to main**
+**T-PERF-19 Redaction byte-identical to main** (dropped: Paril dropped Z1.4)
 - Covers: Z1.4, P2.3 O4, A5. [I] `crates/agent/tests/p2_3/f_output.rs` + GOLD.
 - Setup: corpus from T-P2.3-65, 66, 68 and 69 (held keys `HK`, `HK2`, `GH`, env secrets): one write, across writes, one byte per write, escapes and CR inside a value, values at cut points, overlapping and touching values, a tie on length, an empty redaction list, 1,000 values over 5 MB ([OD]).
 - Expected: model text, log text and display line equal GOLD byte for byte; T-P2.3-65 to 69 pass unchanged.
@@ -122,6 +122,81 @@ Test agent, 6 Dec. Source: `E:\svapna-scratch\perf-spec\perf-speed.md` (Z0.1 to 
 **T-PERF-21 Earlier suites and decided lines unchanged**
 - Covers: PR 0 and PR 1 "Keeps". [S] + CI.
 - Expected: P2.2, P2.3, P2.8, P1.2 `git_seams`, X10 (T-P2.3-29) suites pass with no test file edited; on the PR 1 branch 01 to 04 still pass and the small close's `git_calls` equals PR 0's; `crates/winsys/src/launch.rs` is unchanged from fae95ec; `SETTLE` is still 100 ms; the X10 lock in `spawn.rs` is untouched.
+
+## PR 2: fewer git calls per close
+
+Written from Z2.1 to Z2.9 and Paril's call 2 (about 38 to 40 calls per close), before any PR 2 code was read.
+
+**SAME(row)** = a digest of one scenario: every workspace record field but times and ids; for each task the commit's tree id, parent count, trailers, patch id, changed list, flags and identity fallbacks; every `bringBack*` record and the outcome; FORM-checked bytes of every checkout path the close touched; SNAPGIT of the checkout. Commit ids and times are left out (they hold the clock). The digest is recorded with `SVAPNA_PERF_RECORD=1` on the stack base (the PR 1 branch), committed under `crates/agent/tests/fixtures/perf/`, and compared byte for byte on PR 2. New target: `crates/agent/tests/perf_same/` (P2.2 `Lab`, P2.8 `W`, SPY).
+
+**T-PERF-22 One config read gives every consumer what it had**
+- Covers: Z2.2, Z2.3, P2.2 G2, K3, P2.8 G1 to G7. [I] `perf_same`.
+- Rows, each a prepare, a task changing one file closed by Done, then a bring-back: a. identity from repo config; b. from global only; c. none (each fallback); d. `core.autocrlf` true, input, false; e. `core.eol` crlf with `* text=auto`; f. a `filter.up` clean and smudge driver on `*.up`; g. LFS attributes (`filter=lfs`, no lfs installed); h. `core.hooksPath` inside the repo, and outside; i. global `core.attributesFile` and `core.excludesFile` with the daemon given no global excludes, then given one; j. `~/attrs` as the attributes value and `~bob` as `user.name`; k. keys that match the union but not their consumer (`diff.x.textconv` for the filter check, `core.autocrlfx`, `xfilter.y.clean`, `remote.o.partialclonefilter` with no `extensions.partialClone`); l. `core.hooksPath` set in global and repo config (the last wins); m. a sha256 repo.
+- Expected: SAME equals the recorded digest in every row; the commit in row j is authored `~bob` (no `--path` expansion of names); row l uses the repo value.
+
+**T-PERF-23 The union config read failing or finding nothing**
+- Covers: Z2.2. [I] `perf_same`.
+- Rows: a. SPY hook on the first `config -z --get-regexp` in the checkout, exit 128: prepare refuses `gitRefused`, no clone made. b. same with exit 1 and no output: treated as no keys, `ready`. c. the path-config call failing: as main for each consumer.
+- Expected: records equal the digest; SPY shows the union call at the step where the partial-clone read was, and no other `config` read of those keys in the checkout.
+
+**T-PERF-24 One rev-parse for object format and base**
+- Covers: Z2.4. [I] `perf_same` + `crates/agent/tests/p2_2/` rows.
+- Rows: born HEAD, unborn HEAD with no commits, unborn HEAD with other branches, sha256, a bare repo, a folder inside `.git`.
+- Expected: records equal the digest (bare stays `unsupportedRepo`, never `gitRefused`); SPY shows `rev-parse --show-object-format -q --verify HEAD^{commit}` once in `check_folder` and no separate `--show-object-format` call, or, if Z2.4 was dropped, the two calls as main. Prints the git version used; on git 2.45.2 (the G8 floor) when available.
+
+**T-PERF-25 Commit diff shared, reverts kept**
+- Covers: Z2.5, Z2.6, P2.2 K1, K6. [I] `perf_same`.
+- Rows: a task that adds, deletes, modifies and changes type (file to junction-free link where DEV allows, else file to folder); a task that adds a link (DEV) and a gitlink (`update-index --cacheinfo 160000`), which `stage` reverts; a revert plus an ordinary change; no net change.
+- Expected: changed lists with A, D, T and M letters, flags, holds and patch ids equal the digest; SPY shows one `diff-tree -r -z --raw --no-renames` against the start tree and a second only in the revert rows; one `ls-tree`/`rev-parse` of the start tree, not two.
+
+**T-PERF-26 One hash-object for staged files**
+- Covers: Z2.7, P2.8 W1 to W3. [I] `perf_same` + P2.8 `W`.
+- Rows: a. the `filter.up` driver; b. LFS attributes; c. `core.autocrlf` true with CRLF and LF files; d. a path starting with `"` and an ordinary one in the same close; e. spaces and non-ASCII in a path; f. 50 changed files. A newline in a path cannot exist on NTFS, so that branch is checked by review.
+- Expected: outcome, held reasons and checkout bytes (FORM) equal the digest; SPY shows one `hash-object --stdin-paths` with `-C <staging>` and the write timeout, plus one `hash-object --path=` call for the `"` path only. `back_up`, `differing` and `checkout_blob` still hash per file. If any row differs from the digest, Z2.7 fails (spec: dropped).
+
+**T-PERF-27 Batched G4 commit check**
+- Covers: Z2.8, P2.2 G4. [I] `perf_same` + `p2_2/c_git.rs` rows.
+- Rows: a. a task commit missing from the clone; b. the baseline missing; c. a `finished` record whose commit names a tree; d. two missing, the second task's and the baseline: the first named is the task's.
+- Expected: `damaged`, naming the same commit as main; SPY shows one `cat-file --batch-check` per check and no `cat-file -e`; G4 and G5 still run before every clone call (SPY order).
+
+**T-PERF-28 `--version` once per operation, never kept**
+- Covers: Z2.1, P2.2 G8, Y14, Q38. [I] `p2_2/` new test.
+- Steps: prepare, commit_task, discard_task, bring_back with SPY.
+- Expected: each operation's first SPY call is `--version`, and it has exactly one; two operations give two. Rows: SPY answers `git version 2.44.0` between operations: `prepare` and `bring_back` refuse with no git call after `--version` and the workspace not `damaged`; `commit_task` and `discard_task` behave as T-P2.2-49 (passes unchanged). `bring_back`'s checkout re-check runs no second `--version`.
+
+**T-PERF-29 Calls per small close**
+- Covers: Z2.9, Paril's call 2. [I] `perf_same` + PR 0's `git_calls`.
+- Steps: the measured small close (one changed file, close by Done), with and without an untracked file.
+- Expected: SPY counts `commit_task` 18 (19 with the untracked file) and `bring_back` 18, close at most 40 (37 or 38 expected, 38 or 39 if Z2.4 was dropped); PR 0's `git_calls` equals SPY's. `make_clone` still runs `for-each-ref` twice.
+
+**T-PERF-30 PR 2 keeps every earlier suite**
+- Covers: PR 2 "Keeps". [S] + CI.
+- Expected: P2.2 (T-P2.2-49 included), P2.5, P2.8, PR 0's `perf_log` and PR 1's cases pass with no test edited.
+
+## PR 3: project probe
+
+Written from Z3.1 to Z3.7 with Paril's call 1: call 3 is always `rev-list --ignore-missing --max-parents=0 HEAD --branches`, no HEAD file read. Harness: P1.2 `support` (`Home`, `repo`, `resolver`, `roots`) and SPY as the resolver's git. Expected roots are named from the fixture's own commits, not computed by the same call.
+
+**T-PERF-31 Results and roots as main**
+- Covers: Z3.1 to Z3.5, P1.2 S24 to S26, S31. [I] `crates/store/tests/p1_2/perf_probe.rs` (new module).
+- Rows: a. two roots (an orphan branch merged in): both; b. unborn HEAD with other branches: the branches' roots; c. empty repo: `None`; d. detached HEAD at an orphan commit on no branch: its root and the branches' roots; e. shallow clone: `None`; f. bare: `Bare`; g. inside `.git`: `Bare`; h. linked worktree on a branch, and detached: the main repo's roots, `lastKnownPath` unchanged; i. a submodule: its own roots; j. sha256: 64-hex roots; k. HEAD rewritten with a trailing CRLF: as git reads it.
+- Expected: result and roots equal the named ones and main's (T-P1.2-61 to 87 pass unchanged).
+
+**T-PERF-32 HEAD naming a missing object, and reftable**
+- Covers: Z3.4 (alternative), Z3.5. [I] same module.
+- Rows: a. HEAD detached to a 40-hex id that is not in the repo: roots are the branches' roots (the one intended difference from main, which gave `None`); b. a reftable repo (`init --ref-format=reftable`, skipped below git 2.45) detached at an orphan: its root included; c. call 3 forced to fail (SPY hook on `rev-list`, exit 128): `None`, path-keyed.
+
+**T-PERF-33 Spawns per probe**
+- Covers: Z3.6. [I] same module, SPY.
+- Expected: normal repo 3, empty repo 3, linked worktree 4, shallow 2, not-a-repo 1, refused 1, bare 1; PR 0's probe `git_calls` equals SPY's; no `rev-list` without `--ignore-missing`.
+
+**T-PERF-34 Refusals, timeouts and missing git**
+- Covers: Z3.1, Z3.6, S28, S33, S39. [I] `p1_2/git_seams.rs` rows.
+- Rows: dubious ownership (Recorder `refuse`): `Refused`, not `NotRepo`; SPY `hang` on `rev-parse` and on `rev-list` with a 3 s timeout: `Refused { timeout: true }`, child gone; SPY `hang` on `worktree` in a linked worktree: the same; git `None`: `Missing`.
+
+**T-PERF-35 Nothing written in the repo**
+- Covers: Z3.6, N1. [I] same module.
+- Expected: for rows a, b, d, h and 32 a, SNAP (P2.2 `snap`) of the repo, its `.git` and the worktree's git dir are equal before and after the probe, last-write times included; no `index.lock` ever appears (polled during the probe).
 
 ## Questions (each case tests the default)
 
