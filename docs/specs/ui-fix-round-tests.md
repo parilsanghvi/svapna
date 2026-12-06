@@ -123,3 +123,4 @@ Each line of a row (the folder name, then the date and state) stays on one line 
 - **T-UI-U6-12** The open chat stops with an error (`transient`): the assertive region says so.
 - **T-UI-U6-13** The died card's and the connection error card's accessible name includes their message.
 - **T-UI-U6-14** The working line is not inside the virtualised rows, and every animation or transition in `styles.css` changes only `opacity` or `transform` and is turned off under `prefers-reduced-motion: reduce`. Pausing while the document is hidden is checked by hand.
+- **T-UI-U6-15** A message whose send fails with an error the composer shows: the assertive region announces that error too.
