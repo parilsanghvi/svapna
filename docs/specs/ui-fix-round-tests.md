@@ -90,3 +90,17 @@ Each line of a row (the folder name, then the date and state) stays on one line 
 - **T-UI-U5-10** A running chat's row shows its state as a pill element with the state's text.
 - **T-UI-U5-11** Chats listed with different creation times show newest created first (S2), and a state change does not reorder them.
 - **T-UI-U5-12** The Delete card opened from a row's ⋯ menu, Cancel clicked: focus goes back to that row's ⋯ button, which had focus when the card opened (U3).
+
+## U4 notices, key card, Copied, minimum window
+
+- **T-UI-U4-01** A `changedOutside` rules status: the rules notice sits under the status line (after it in the status bar, not inside the status line's row) and shows C1's sentence once; its block layout is checked by screenshot.
+- **T-UI-U4-02** Two projects with rules notices (`changedOutside` and `unreadable`): C1's sentence appears exactly once in the page.
+- **T-UI-U4-03** No rules notice: C1's sentence is nowhere in the page (Q20).
+- **T-UI-U4-04** The key card's field has a visible `<label>` with text, tied to the field.
+- **T-UI-U4-05** Save with an empty field, and with only spaces: the card says "Paste your key first" and `set_key` is not called.
+- **T-UI-U4-06** The key card at start (no stopped task): Save with a key calls `set_key` once and the card closes, with no Continue and no `chat.resume`.
+- **T-UI-U4-07** An open chat stopped by `authFailed`: Save keeps the card open with Continue, and nothing resumes by itself; Continue sends one `chat.resume` and closes the card (S8, C22).
+- **T-UI-U4-08** The key card has "Get a key": activating it calls `open_url` once with an https URL and nothing else navigates.
+- **T-UI-U4-09** A Copy button (the workspace path): after a click it says "Copied", still at 1.49 s, back to "Copy" at 1.5 s, and the clipboard got the text.
+- **T-UI-U4-10** After "Copied" goes back to "Copy", the app has no timer left (P1.6 N4).
+- **T-UI-U4-11** The window's minimum size is 720×480: `tauri.conf.json`'s main window has `minWidth` 720 and `minHeight` 480.
