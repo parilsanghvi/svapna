@@ -104,3 +104,22 @@ Each line of a row (the folder name, then the date and state) stays on one line 
 - **T-UI-U4-09** A Copy button (the workspace path): after a click it says "Copied", still at 1.49 s, back to "Copy" at 1.5 s, and the clipboard got the text.
 - **T-UI-U4-10** After "Copied" goes back to "Copy", the app has no timer left (P1.6 N4).
 - **T-UI-U4-11** The window's minimum size is 720×480: the main window is built with that minimum (`min_inner_size(720.0, 480.0)` in `src-tauri/src/lib.rs`, where the window is made in code), and checked by hand by resizing.
+
+## U6 live regions, the working line, tool verbs
+
+"Saw the run start" means the open chat went to running while the window was visible and that chat stayed open since; opening a chat that is already running shows no seconds.
+
+- **T-UI-U6-01** The open chat goes to running while the window is visible: the working line shows a dot, the elapsed seconds (3 after 3 s) and "Esc to stop".
+- **T-UI-U6-02** Opening a chat that is already running: the working line shows the dot and "Esc to stop" but no seconds, even after 3 s.
+- **T-UI-U6-03** A run seen from its start, then another chat opened and the first opened again while it still runs: no seconds.
+- **T-UI-U6-04** The run starts while the document is hidden; the document then becomes visible: no seconds.
+- **T-UI-U6-05** A run seen from its start, then the document becomes hidden: no app timer runs while hidden.
+- **T-UI-U6-06** The run ends (idle): the working line goes away and no app timer is left (P1.6 N4).
+- **T-UI-U6-07** With the working line showing, Esc sends one `chat.cancel` (S6).
+- **T-UI-U6-08** A pending `edit_file` call shows "Editing a file…" and not `edit_file`; pending `write_file`, `read_file` and `run_shell` calls each show a verb line ending in "…" without their raw names.
+- **T-UI-U6-09** Once the tool result arrives, the line shows the result's display as before.
+- **T-UI-U6-10** The page has exactly one polite live region and one assertive live region, and still one of each after switching chats and opening a card.
+- **T-UI-U6-11** The open chat goes running and then idle: the polite region's text changes each time; the assertive region stays empty.
+- **T-UI-U6-12** The open chat stops with an error (`transient`): the assertive region says so.
+- **T-UI-U6-13** The died card's and the connection error card's accessible name includes their message.
+- **T-UI-U6-14** The working line is not inside the virtualised rows, and every animation or transition in `styles.css` changes only `opacity` or `transform` and is turned off under `prefers-reduced-motion: reduce`. Pausing while the document is hidden is checked by hand.
