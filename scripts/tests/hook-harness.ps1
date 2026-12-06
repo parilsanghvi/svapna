@@ -302,24 +302,36 @@ if (Select-Case 'T-P1.0-70') {
 if (Select-Case 'T-P1.0-183') {
     Test-Case 'T-P1.0-183' 'a comment-only push runs no clippy and no Rust tests; a doc-comment push runs them for agent and its dependents (C24.3a, C24.6)' {
         Reset-Clone $c $base
-        $p = Join-Path $c 'crates/agent/src/lib.rs'
-        $t = [System.IO.File]::ReadAllText($p)
-        $anchor = "pub fn new_task_id() -> String {`n    uuid"
-        if ($t.IndexOf($anchor) -lt 0) { "anchor not found in crates/agent/src/lib.rs: $anchor"; return }
-        Write-Utf8 $p $t.Replace($anchor, "pub fn new_task_id() -> String {`n    // harness: a comment`n    uuid")
-        Save-NoVerify 'comment only'
-        $r = Invoke-Push
-        foreach ($x in (Assert-Passed $r)) { "(a) $x" }
-        if ($r.Text -match '(?m)^==> cargo (clippy|test)') { "(a) the hook ran cargo clippy or cargo test: $(Get-Tail $r.Text 10)" }
-        if ($r.Text -notmatch '\[Rust, comments only\]') { '(a) the hook did not classify the file as comments only' }
-        $doc = '/// A new task id: a `UUIDv7` (T1).'
-        $t = [System.IO.File]::ReadAllText($p)
-        Write-Utf8 $p $t.Replace($doc, $doc + "`n/// harness")
-        Save-NoVerify 'doc comment'
-        $r = Invoke-Push
-        foreach ($x in (Assert-Passed $r)) { "(b) $x" }
-        if ($r.Text -notmatch '(?m)^==> cargo clippy') { '(b) the hook did not run cargo clippy' }
-        if ($r.Text -notmatch '(?m)^==> cargo test \(svapna-agent\)') { "(b) the hook did not run cargo test for svapna-agent: $(Get-Tail $r.Text 10)" }
+        # The hook diffs against its merge base with origin/main, which a clone of a branch-only checkout lacks; pin it to the base commit for this case.
+        $oldMain = (Invoke-Git $c @('rev-parse', '--verify', '-q', 'refs/remotes/origin/main')).Text.Trim()
+        $set = Invoke-Git $c @('update-ref', 'refs/remotes/origin/main', $base)
+        if ($set.Code -ne 0) { "could not set origin/main: $($set.Text)"; return }
+        try {
+            $p = Join-Path $c 'crates/agent/src/lib.rs'
+            $t = [System.IO.File]::ReadAllText($p)
+            $anchor = "pub fn new_task_id() -> String {`n    uuid"
+            if ($t.IndexOf($anchor) -lt 0) { "anchor not found in crates/agent/src/lib.rs: $anchor"; return }
+            Write-Utf8 $p $t.Replace($anchor, "pub fn new_task_id() -> String {`n    // harness: a comment`n    uuid")
+            Save-NoVerify 'comment only'
+            $mb = (Invoke-Git $c @('merge-base', 'HEAD', 'origin/main')).Text.Trim()
+            if ($mb -ne $base) { "the merge base with origin/main is '$mb', expected the base commit $base"; return }
+            $r = Invoke-Push
+            foreach ($x in (Assert-Passed $r)) { "(a) $x" }
+            if ($r.Text -match '(?m)^==> cargo (clippy|test)') { "(a) the hook ran cargo clippy or cargo test: $(Get-Tail $r.Text 10)" }
+            if ($r.Text -notmatch '\[Rust, comments only\]') { "(a) the hook did not classify the file as comments only: $(Get-Tail $r.Text 10)" }
+            $doc = '/// A new task id: a `UUIDv7` (T1).'
+            $t = [System.IO.File]::ReadAllText($p)
+            Write-Utf8 $p $t.Replace($doc, $doc + "`n/// harness")
+            Save-NoVerify 'doc comment'
+            $r = Invoke-Push
+            foreach ($x in (Assert-Passed $r)) { "(b) $x" }
+            if ($r.Text -notmatch '(?m)^==> cargo clippy') { '(b) the hook did not run cargo clippy' }
+            if ($r.Text -notmatch '(?m)^==> cargo test \(svapna-agent\)') { "(b) the hook did not run cargo test for svapna-agent: $(Get-Tail $r.Text 10)" }
+        }
+        finally {
+            if ($oldMain) { $null = Invoke-Git $c @('update-ref', 'refs/remotes/origin/main', $oldMain) }
+            else { $null = Invoke-Git $c @('update-ref', '-d', 'refs/remotes/origin/main') }
+        }
     }
 }
 
