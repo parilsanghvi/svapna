@@ -2172,7 +2172,7 @@ function New-KeyTools([switch]$Git) {
 }
 # The console input encoding is pinned to UTF-8 without a byte-order mark, which child stdin inherits; -BomStdin pins it to UTF-8 with one, as a console on code page 65001 has.
 function Use-KeyEnv([string]$Tools, [hashtable]$Vars, [scriptblock]$Body, [switch]$BomStdin) {
-    $set = @{ PATH = "$Tools;$env:PATH"; CARGO_HOME = (Join-Path $Tools 'cargo-home') }
+    $set = @{ PATH = "$Tools;$env:PATH"; CARGO_HOME = (Join-Path $Tools 'cargo-home'); SVAPNA_HOOK_FULL = $null }
     foreach ($k in $Vars.Keys) { $set[$k] = $Vars[$k] }
     $saved = @{}
     foreach ($k in $set.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process'); [Environment]::SetEnvironmentVariable($k, $set[$k], 'Process') }
