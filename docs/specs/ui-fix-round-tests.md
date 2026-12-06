@@ -103,4 +103,4 @@ Each line of a row (the folder name, then the date and state) stays on one line 
 - **T-UI-U4-08** The key card has "Get a key": activating it calls `open_url` once with an https URL and nothing else navigates.
 - **T-UI-U4-09** A Copy button (the workspace path): after a click it says "Copied", still at 1.49 s, back to "Copy" at 1.5 s, and the clipboard got the text.
 - **T-UI-U4-10** After "Copied" goes back to "Copy", the app has no timer left (P1.6 N4).
-- **T-UI-U4-11** The window's minimum size is 720×480: `tauri.conf.json`'s main window has `minWidth` 720 and `minHeight` 480.
+- **T-UI-U4-11** The window's minimum size is 720×480: the main window is built with that minimum (`min_inner_size(720.0, 480.0)` in `src-tauri/src/lib.rs`, where the window is made in code), and checked by hand by resizing.
