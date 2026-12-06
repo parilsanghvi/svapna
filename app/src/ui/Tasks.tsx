@@ -24,11 +24,9 @@ export function TaskEnd({
   return (
     <div className="row task-divider">
       <div className="task-title">
-        {row.closedAs === "done" && (
-          <span className="task-check" aria-hidden="true">
-            ✓{" "}
-          </span>
-        )}
+        <span className="task-check" aria-hidden="true">
+          ✓{" "}
+        </span>
         {taskTitle(row.by, row.closedAs)}
       </div>
       <div className="task-meta">
