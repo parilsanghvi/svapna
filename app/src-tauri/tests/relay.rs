@@ -1621,7 +1621,7 @@ fn t_p26_50_lists_agree() {
     window.sort_unstable();
     relay.sort_unstable();
     assert_eq!(window, relay);
-    assert_eq!(relay.len(), 21);
+    assert_eq!(relay.len(), 22, "P2.6 L1's 21 and P2.8 A2's task.bringBack");
     for m in [
         "permission.answer",
         "rules.remove",

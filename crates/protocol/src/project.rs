@@ -169,8 +169,10 @@ pub enum InvalidParamsReason {
     CommitFailed,
     /// `task.discard`: the discard failed, with `data.message`; the task stays open (P2.5 X5, P2.2 D2).
     DiscardFailed,
-    /// `task.discard`: the chat is read-only, so there is nothing to discard (P2.5 X5).
+    /// `task.discard`, `task.bringBack`: the chat is read-only, so there is nothing to discard or bring back (P2.5 X5, P2.8 H3).
     ReadOnly,
+    /// `task.bringBack`: the chat has no finished task waiting to be brought back (P2.8 H3).
+    NoTaskToBringBack,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).

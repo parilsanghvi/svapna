@@ -88,6 +88,12 @@ pub fn workspaces_tmp_dir(root: &Path) -> PathBuf {
     workspaces_dir(root).join("tmp")
 }
 
+/// `workspaces\backups\`: the checkout files svapna saved before bringing work back, kept 30 days (P2.8 G2, W4).
+#[must_use]
+pub fn backups_dir(root: &Path) -> PathBuf {
+    workspaces_dir(root).join("backups")
+}
+
 /// `usage\`.
 #[must_use]
 pub fn usage_dir(root: &Path) -> PathBuf {

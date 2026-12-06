@@ -2016,7 +2016,7 @@ describe("L4, N1, N5", () => {
     }
   });
 
-  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods", () => {
+  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods plus P2.8 A2's task.bringBack", () => {
     expect([...ALLOWED_METHODS].sort()).toEqual(
       [
         "chat.cancel",
@@ -2040,6 +2040,7 @@ describe("L4, N1, N5", () => {
         "task.markDone",
         "task.close",
         "task.discard",
+        "task.bringBack",
       ].sort(),
     );
   });

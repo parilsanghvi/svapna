@@ -1,10 +1,26 @@
 // Task dividers and the open task's Mark done, Close task and Discard, with Discard's confirmation (P2.6 T1 to T5).
 import { useEffect } from "react";
-import type { Row } from "../model/chat";
-import { TASK_COPY, filesCopy, flagsCopy, taskTitle } from "../model/copy";
+import type { BringBackLine, Row } from "../model/chat";
+import {
+  BRING_BACK_COPY,
+  TASK_COPY,
+  filesCopy,
+  flagsCopy,
+  heldReasonCopy,
+  taskTitle,
+} from "../model/copy";
+import { Escaped } from "./AskCard";
 import { type AppStore, useAppState } from "../model/store";
 
-export function TaskEnd({ row }: { row: Extract<Row, { kind: "taskEnd" }> }) {
+export function TaskEnd({
+  row,
+  store,
+  chatId,
+}: {
+  row: Extract<Row, { kind: "taskEnd" }>;
+  store: AppStore;
+  chatId: string;
+}) {
   return (
     <div className="row task-divider">
       <div className="task-title">{taskTitle(row.by, row.closedAs)}</div>
@@ -22,6 +38,74 @@ export function TaskEnd({ row }: { row: Extract<Row, { kind: "taskEnd" }> }) {
       {row.flags.length > 0 && (
         <div className="task-flags">{flagsCopy(row.flags)}</div>
       )}
+      {row.bringBack !== null && (
+        <BringBack line={row.bringBack} store={store} chatId={chatId} />
+      )}
+    </div>
+  );
+}
+
+// P2.8 A1, H2: where the task's changes are, and "Bring back now" while they wait in the private copy.
+function BringBack({
+  line,
+  store,
+  chatId,
+}: {
+  line: BringBackLine;
+  store: AppStore;
+  chatId: string;
+}) {
+  const folder = useAppState(
+    store,
+    (s) => s.sidebar[chatId]?.info.folder ?? "",
+  );
+  const connected = useAppState(store, (s) => s.connection === "connected");
+  const busy = useAppState(store, (s) => s.bringBackBusy[chatId] === true);
+  const error = useAppState(store, (s) => s.bringBackErrors[chatId]);
+  if (line.state === "brought") {
+    return (
+      <div className="task-bring-back">
+        {BRING_BACK_COPY.brought(folder, line.branch)}
+      </div>
+    );
+  }
+  return (
+    <div className="task-bring-back held">
+      <p>
+        {line.state === "held"
+          ? BRING_BACK_COPY.held(
+              folder,
+              heldReasonCopy(line.reason, line.detail),
+            )
+          : BRING_BACK_COPY.notBrought}
+      </p>
+      {line.state === "held" && line.paths.length > 0 && (
+        <ul>
+          {line.paths.map((p) => (
+            <li key={p}>
+              <code>
+                <Escaped text={p} />
+              </code>
+            </li>
+          ))}
+        </ul>
+      )}
+      {line.state === "held" && line.savedTo !== null && (
+        <p>{BRING_BACK_COPY.savedTo(line.savedTo)}</p>
+      )}
+      <div className="actions">
+        <button
+          type="button"
+          disabled={!connected || busy}
+          onClick={() => {
+            void store.bringBack(chatId);
+          }}
+        >
+          {BRING_BACK_COPY.bringBackNow}
+        </button>
+      </div>
+      {line.state === "held" && <p>{BRING_BACK_COPY.manual}</p>}
+      {error !== undefined && <div className="task-error">{error}</div>}
     </div>
   );
 }

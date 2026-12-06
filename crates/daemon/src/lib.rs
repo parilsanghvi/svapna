@@ -346,11 +346,18 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         if failed > 0 {
             tracing::info!(chats = failed, "interrupted clones were marked failed");
         }
-        chats::repair_all(
+        let resumes = chats::repair_all(
             &repair_shared.store,
             &repair_shared.chats,
             &repair_shared.config,
-        )
+        );
+        // P2.8 W5: a write cut off by a crash is finished or put back before any client sees the chat.
+        chats::repair_bring_backs(
+            &workspaces::env(&repair_shared),
+            &repair_shared.store,
+            &repair_shared.chats,
+        );
+        resumes
     })
     .await
     .unwrap_or_default();

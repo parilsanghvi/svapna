@@ -427,6 +427,11 @@ impl Connection {
                     self.task_method(id, params, TaskAction::Discard, method::TASK_DISCARD)
                         .await;
                 }
+                method::TASK_BRING_BACK => {
+                    let outcome = chats::task_bring_back(&self.shared, params.as_ref()).await;
+                    self.drain_outbox().await;
+                    self.reply_chat(id, method::TASK_BRING_BACK, outcome).await;
+                }
                 _ => {
                     self.reply_error(Some(id), Some(&method), ErrorCode::MethodNotFound)
                         .await;

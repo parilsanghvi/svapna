@@ -123,7 +123,9 @@ async fn t17_close_order() {
         );
         let mut got = Vec::new();
         while let Some(n) = a.chat_event(&chat, Duration::from_secs(2)).await {
-            got.push(n["event"]["type"].clone());
+            if !is_bring_back(&n["event"]) {
+                got.push(n["event"]["type"].clone());
+            }
         }
         assert_eq!(
             got,
@@ -171,7 +173,9 @@ async fn t17_close_order() {
         }
         let mut seen = Vec::new();
         while let Some(n) = b.chat_event(&chat, Duration::from_secs(2)).await {
-            seen.push(n["event"]["type"].clone());
+            if !is_bring_back(&n["event"]) {
+                seen.push(n["event"]["type"].clone());
+            }
         }
         assert_eq!(
             seen,
@@ -210,7 +214,11 @@ async fn t17_q27_events_before_answer() {
     let got: Vec<Value> = a
         .notes
         .iter()
-        .filter(|v| v["method"] == "chat.event" && v["params"]["chatId"] == chat.as_str())
+        .filter(|v| {
+            v["method"] == "chat.event"
+                && v["params"]["chatId"] == chat.as_str()
+                && !is_bring_back(&v["params"]["event"])
+        })
         .map(|v| v["params"]["event"]["type"].clone())
         .collect();
     assert_eq!(
