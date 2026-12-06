@@ -1,0 +1,151 @@
+{
+  "bring": {
+    "branch": "main",
+    "brought": [
+      "0193a1b2-0000-7000-8000-00000000aaaa"
+    ],
+    "paths": [
+      "a.txt",
+      "hooks/x"
+    ]
+  },
+  "checkout": {
+    "files": {
+      "a.txt": "changed\r\n",
+      "hooks/x": "x\r\n",
+      "src/b.txt": "two\n"
+    },
+    "head": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "status": " M a.txt\n?? hooks/x\n"
+  },
+  "commit": {
+    "changed": [
+      {
+        "path": "a.txt",
+        "status": "modified"
+      },
+      {
+        "path": "hooks/x",
+        "status": "added"
+      }
+    ],
+    "commit": "<commit>",
+    "flags": [],
+    "identityFallbacks": [],
+    "patchId": "f8b3748d31814c0b87716f574a47106b8b26d1f7",
+    "skipped": []
+  },
+  "prepare": {
+    "attempts": 0,
+    "baseCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "baselineCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "checkout": "<base>\\repo",
+    "cloneConfig": {
+      "autocrlf": "true"
+    },
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {
+      "authorEmail": "repo@example.test",
+      "authorName": "Repo User",
+      "committerEmail": "repo@example.test",
+      "committerName": "Repo User"
+    },
+    "kind": "clone",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "ready"
+  },
+  "record": {
+    "attempts": 0,
+    "baseCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "baselineCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "checkout": "<base>\\repo",
+    "cloneConfig": {
+      "autocrlf": "true"
+    },
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {
+      "authorEmail": "repo@example.test",
+      "authorName": "Repo User",
+      "committerEmail": "repo@example.test",
+      "committerName": "Repo User"
+    },
+    "kind": "clone",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "ready"
+  },
+  "records": [
+    {
+      "changes": [
+        {
+          "after": "5ea2ed416fbd4a4cbe227b75fe255dd7fa6bd4d6",
+          "before": "5626abf0f72e58d7a153368ba57db4c673c0e171",
+          "path": "a.txt",
+          "size": 4,
+          "status": "modified"
+        },
+        {
+          "after": "587be6b4c3f93f93c489c0111bba5596147a26cb",
+          "before": null,
+          "path": "hooks/x",
+          "size": null,
+          "status": "added"
+        }
+      ],
+      "checkout": "<base>\\repo",
+      "created": [
+        "hooks"
+      ],
+      "paths": [
+        "a.txt",
+        "hooks/x"
+      ],
+      "taskIds": [
+        "0193a1b2-0000-7000-8000-00000000aaaa"
+      ],
+      "type": "bringBackStarted",
+      "v": 1
+    },
+    {
+      "branch": "main",
+      "hashes": {
+        "a.txt": "5ea2ed416fbd4a4cbe227b75fe255dd7fa6bd4d6",
+        "hooks/x": "587be6b4c3f93f93c489c0111bba5596147a26cb"
+      },
+      "paths": [
+        "a.txt",
+        "hooks/x"
+      ],
+      "taskIds": [
+        "0193a1b2-0000-7000-8000-00000000aaaa"
+      ],
+      "type": "broughtBack",
+      "v": 1
+    }
+  ],
+  "shape": {
+    "author": "Repo User <repo@example.test>",
+    "committer": "Repo User <repo@example.test>",
+    "parents": 1,
+    "trailers": [
+      "svapna-task: 0193a1b2-0000-7000-8000-00000000aaaa",
+      "svapna-chat: <chat>"
+    ],
+    "tree": "762ab6d8fc7a2858324049e5307eb55b2f77e66c"
+  }
+}

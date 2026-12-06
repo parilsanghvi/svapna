@@ -1,0 +1,907 @@
+{
+  "bring": {
+    "branch": "main",
+    "brought": [
+      "0193a1b2-0000-7000-8000-00000000aaaa"
+    ],
+    "paths": [
+      "f/f00.txt",
+      "f/f01.txt",
+      "f/f02.txt",
+      "f/f03.txt",
+      "f/f04.txt",
+      "f/f05.txt",
+      "f/f06.txt",
+      "f/f07.txt",
+      "f/f08.txt",
+      "f/f09.txt",
+      "f/f10.txt",
+      "f/f11.txt",
+      "f/f12.txt",
+      "f/f13.txt",
+      "f/f14.txt",
+      "f/f15.txt",
+      "f/f16.txt",
+      "f/f17.txt",
+      "f/f18.txt",
+      "f/f19.txt",
+      "f/f20.txt",
+      "f/f21.txt",
+      "f/f22.txt",
+      "f/f23.txt",
+      "f/f24.txt",
+      "f/f25.txt",
+      "f/f26.txt",
+      "f/f27.txt",
+      "f/f28.txt",
+      "f/f29.txt",
+      "f/f30.txt",
+      "f/f31.txt",
+      "f/f32.txt",
+      "f/f33.txt",
+      "f/f34.txt",
+      "f/f35.txt",
+      "f/f36.txt",
+      "f/f37.txt",
+      "f/f38.txt",
+      "f/f39.txt",
+      "f/f40.txt",
+      "f/f41.txt",
+      "f/f42.txt",
+      "f/f43.txt",
+      "f/f44.txt",
+      "f/f45.txt",
+      "f/f46.txt",
+      "f/f47.txt",
+      "f/f48.txt",
+      "f/f49.txt"
+    ]
+  },
+  "checkout": {
+    "files": {
+      "f/f00.txt": "changed 0\n",
+      "f/f01.txt": "changed 1\n",
+      "f/f02.txt": "changed 2\n",
+      "f/f03.txt": "changed 3\n",
+      "f/f04.txt": "changed 4\n",
+      "f/f05.txt": "changed 5\n",
+      "f/f06.txt": "changed 6\n",
+      "f/f07.txt": "changed 7\n",
+      "f/f08.txt": "changed 8\n",
+      "f/f09.txt": "changed 9\n",
+      "f/f10.txt": "changed 10\n",
+      "f/f11.txt": "changed 11\n",
+      "f/f12.txt": "changed 12\n",
+      "f/f13.txt": "changed 13\n",
+      "f/f14.txt": "changed 14\n",
+      "f/f15.txt": "changed 15\n",
+      "f/f16.txt": "changed 16\n",
+      "f/f17.txt": "changed 17\n",
+      "f/f18.txt": "changed 18\n",
+      "f/f19.txt": "changed 19\n",
+      "f/f20.txt": "changed 20\n",
+      "f/f21.txt": "changed 21\n",
+      "f/f22.txt": "changed 22\n",
+      "f/f23.txt": "changed 23\n",
+      "f/f24.txt": "changed 24\n",
+      "f/f25.txt": "changed 25\n",
+      "f/f26.txt": "changed 26\n",
+      "f/f27.txt": "changed 27\n",
+      "f/f28.txt": "changed 28\n",
+      "f/f29.txt": "changed 29\n",
+      "f/f30.txt": "changed 30\n",
+      "f/f31.txt": "changed 31\n",
+      "f/f32.txt": "changed 32\n",
+      "f/f33.txt": "changed 33\n",
+      "f/f34.txt": "changed 34\n",
+      "f/f35.txt": "changed 35\n",
+      "f/f36.txt": "changed 36\n",
+      "f/f37.txt": "changed 37\n",
+      "f/f38.txt": "changed 38\n",
+      "f/f39.txt": "changed 39\n",
+      "f/f40.txt": "changed 40\n",
+      "f/f41.txt": "changed 41\n",
+      "f/f42.txt": "changed 42\n",
+      "f/f43.txt": "changed 43\n",
+      "f/f44.txt": "changed 44\n",
+      "f/f45.txt": "changed 45\n",
+      "f/f46.txt": "changed 46\n",
+      "f/f47.txt": "changed 47\n",
+      "f/f48.txt": "changed 48\n",
+      "f/f49.txt": "changed 49\n"
+    },
+    "head": "242dc7b7c4085444b9e93c868baa2b1df6130f41",
+    "status": " M f/f00.txt\n M f/f01.txt\n M f/f02.txt\n M f/f03.txt\n M f/f04.txt\n M f/f05.txt\n M f/f06.txt\n M f/f07.txt\n M f/f08.txt\n M f/f09.txt\n M f/f10.txt\n M f/f11.txt\n M f/f12.txt\n M f/f13.txt\n M f/f14.txt\n M f/f15.txt\n M f/f16.txt\n M f/f17.txt\n M f/f18.txt\n M f/f19.txt\n M f/f20.txt\n M f/f21.txt\n M f/f22.txt\n M f/f23.txt\n M f/f24.txt\n M f/f25.txt\n M f/f26.txt\n M f/f27.txt\n M f/f28.txt\n M f/f29.txt\n M f/f30.txt\n M f/f31.txt\n M f/f32.txt\n M f/f33.txt\n M f/f34.txt\n M f/f35.txt\n M f/f36.txt\n M f/f37.txt\n M f/f38.txt\n M f/f39.txt\n M f/f40.txt\n M f/f41.txt\n M f/f42.txt\n M f/f43.txt\n M f/f44.txt\n M f/f45.txt\n M f/f46.txt\n M f/f47.txt\n M f/f48.txt\n M f/f49.txt\n"
+  },
+  "commit": {
+    "changed": [
+      {
+        "path": "f/f00.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f01.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f02.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f03.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f04.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f05.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f06.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f07.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f08.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f09.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f10.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f11.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f12.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f13.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f14.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f15.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f16.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f17.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f18.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f19.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f20.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f21.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f22.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f23.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f24.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f25.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f26.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f27.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f28.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f29.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f30.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f31.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f32.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f33.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f34.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f35.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f36.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f37.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f38.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f39.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f40.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f41.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f42.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f43.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f44.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f45.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f46.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f47.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f48.txt",
+        "status": "modified"
+      },
+      {
+        "path": "f/f49.txt",
+        "status": "modified"
+      }
+    ],
+    "commit": "<commit>",
+    "flags": [],
+    "identityFallbacks": [
+      "authorName",
+      "authorEmail",
+      "committerName",
+      "committerEmail"
+    ],
+    "patchId": "050c9f14ad063ebea76d429746c444f4f4d6cce5",
+    "skipped": []
+  },
+  "prepare": {
+    "attempts": 0,
+    "baseCommit": "242dc7b7c4085444b9e93c868baa2b1df6130f41",
+    "baselineCommit": "242dc7b7c4085444b9e93c868baa2b1df6130f41",
+    "checkout": "<base>\\repo",
+    "cloneConfig": {},
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {},
+    "kind": "clone",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "ready"
+  },
+  "record": {
+    "attempts": 0,
+    "baseCommit": "242dc7b7c4085444b9e93c868baa2b1df6130f41",
+    "baselineCommit": "242dc7b7c4085444b9e93c868baa2b1df6130f41",
+    "checkout": "<base>\\repo",
+    "cloneConfig": {},
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {},
+    "kind": "clone",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "ready"
+  },
+  "records": [
+    {
+      "changes": [
+        {
+          "after": "57c267de78b9aecd4ccca718a9334f07a76d7882",
+          "before": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
+          "path": "f/f00.txt",
+          "size": 2,
+          "status": "modified"
+        },
+        {
+          "after": "ff6c1c48331e5142796d462253feea1025e1fceb",
+          "before": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
+          "path": "f/f01.txt",
+          "size": 2,
+          "status": "modified"
+        },
+        {
+          "after": "8687e5c577807feeb73b8f6b280ed2ae96d2b258",
+          "before": "0cfbf08886fca9a91cb753ec8734c84fcbe52c9f",
+          "path": "f/f02.txt",
+          "size": 2,
+          "status": "modified"
+        },
+        {
+          "after": "0d18f7a39444484b899dfdba8a899daae9bfc8c5",
+          "before": "00750edc07d6415dcc07ae0351e9397b0222b7ba",
+          "path": "f/f03.txt",
+          "size": 2,
+          "status": "modified"
+        },
+        {
+          "after": "991db9e74ff1c67b3004e0c96e4e2e231ee85763",
+          "before": "b8626c4cff2849624fb67f87cd0ad72b163671ad",
+          "path": "f/f04.txt",
+          "size": 2,
+          "status": "modified"
+        },
+        {
+          "after": "2a475198d1705e6c483f8a80b61390be0b8b772d",
+          "before": "7ed6ff82de6bcc2a78243fc9c54d3ef5ac14da69",
+          "path": "f/f05.txt",
+          "size": 2,
+          "status": "modified"
+        },
+        {
+          "after": "59c95befb151c7897c0567d0e681c5389f49e553",
+          "before": "1e8b314962144c26d5e0e50fd29d2ca327864913",
+          "path": "f/f06.txt",
+          "size": 2,
+          "status": "modified"
+        },
+        {
+          "after": "acc8c7efc356f3c80797656967fe54fa3d8d9a5c",
+          "before": "7f8f011eb73d6043d2e6db9d2c101195ae2801f2",
+          "path": "f/f07.txt",
+          "size": 2,
+          "status": "modified"
+        },
+        {
+          "after": "5cf37cd724a5781ab69d1556785432211d2ab40f",
+          "before": "45a4fb75db864000d01701c0f7a51864bd4daabf",
+          "path": "f/f08.txt",
+          "size": 2,
+          "status": "modified"
+        },
+        {
+          "after": "fc73bf9734ed7969d38d2f38d57742f60d4a9ad2",
+          "before": "ec635144f60048986bc560c5576355344005e6e7",
+          "path": "f/f09.txt",
+          "size": 2,
+          "status": "modified"
+        },
+        {
+          "after": "9b0573b3a0ef67895a3618d3cdaf764a83725fb1",
+          "before": "f599e28b8ab0d8c9c57a486c89c4a5132dcbd3b2",
+          "path": "f/f10.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "633dc5e2462d55f403553dca7e6857ce2696a983",
+          "before": "b4de3947675361a7770d29b8982c407b0ec6b2a0",
+          "path": "f/f11.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "3c9880d398ee48649283dd5897ac0c8ee50a1f7d",
+          "before": "48082f72f087ce7e6fa75b9c41d7387daecd447b",
+          "path": "f/f12.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "3e06eee8070b3abcfdfb843c8de1ad5a05655ac8",
+          "before": "b1bd38b62a0800a4f6a80c34e21c5acffae52c7e",
+          "path": "f/f13.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "d4ebc97c48ecf372c7611f508c1502cdbb301a4f",
+          "before": "8351c19397f4fcd5238d10034fa7fa384f14d580",
+          "path": "f/f14.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "86ba6468163deb329435614ca46e40590b511072",
+          "before": "60d3b2f4a4cd5f1637eba020358bfe5ecb5edcf2",
+          "path": "f/f15.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "eb1c70cb3c396d0a526a0c1d20c70ac117f89a1d",
+          "before": "b6a7d89c68e0ca66e96a9a51892cc33db66fb8a3",
+          "path": "f/f16.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "dfa6b1c613ee50de2f4102bbd2a74d0b76a6fe78",
+          "before": "98d9bcb75a685dfbfd60f611c309410152935b3d",
+          "path": "f/f17.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "cca45cf5c32b49c69b715b6f6e475188e84c4934",
+          "before": "3c032078a4a21c5c51d3c93d91717c1dabbb8cd0",
+          "path": "f/f18.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "e71f6cd0c4dbc34c35a9d2dbfb273c733ee562f7",
+          "before": "d6b24041cf04154f8f902651969675021f4d93a5",
+          "path": "f/f19.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "94ff3186de017dfb761d6df84fd01ef151dd1848",
+          "before": "209e3ef4b6247ce746048d5711befda46206d235",
+          "path": "f/f20.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "b9a881b14aa6ef2badc085aa78087b0cc88a4606",
+          "before": "aabe6ec3909c9d4871f8f89ef88ca3b6795ebd29",
+          "path": "f/f21.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "8292f3c1520587b4a0e30300d573683cae6aa57d",
+          "before": "2bd5a0a98a36cc08ada88b804d3be047e6aa5b8a",
+          "path": "f/f22.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "bec7ab553ad4264cee2f39e31defc18226860778",
+          "before": "409940768f2a684935a7d15a29f96e82c487f439",
+          "path": "f/f23.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "6e9dc1b26454857d8da2beb720d1c63fd3f8f7d6",
+          "before": "a45fd52cc5891570d6299fab38643103c3955474",
+          "path": "f/f24.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "3bb1a09b09606e9f175aa90416772e03eb89db6d",
+          "before": "7273c0fa8c522b7eed7762a353d46f7768e9b6f2",
+          "path": "f/f25.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "79c9e938b08cf68ce79c4f38cf4a602d6a6903ac",
+          "before": "6f4247a6255c99f420d1df558d68745592862ff7",
+          "path": "f/f26.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "131800a5dabeedfd8a83321640af3fb3676a4b7d",
+          "before": "f64f5d8d85ac0230d36724bd7e6ba351a95b4942",
+          "path": "f/f27.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "845babd80943e16e0d9fbd2e6aad78da2456dc6a",
+          "before": "9902f17848a8974ab57d57999b74a63198fe6e23",
+          "path": "f/f28.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "c358a6c8dd8a083df0c0e048887c366b7bf774cf",
+          "before": "f04c001f3f7fd5d290d0264b4a2c35f7b159ac42",
+          "path": "f/f29.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "e49acf5efc75d05bd686adf3b49a17854f6b9afe",
+          "before": "64bb6b746dceaf12b0ba8c08f310b0426babde44",
+          "path": "f/f30.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "b71c47d27486b165c81f0e1d75b86c7e5b8fbf83",
+          "before": "e85087affded170efcbc6f9672a6fc671d839ed0",
+          "path": "f/f31.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "875daaeb7ff7296483493e5431771d70814ed016",
+          "before": "f5c89552bd3e62bfce023a230e90d141f7a46b2f",
+          "path": "f/f32.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "5d9c37e91c16ff636ee3361954d6faa364c24e93",
+          "before": "bb95160cb6e07358f54a28a208ae41e69889c97b",
+          "path": "f/f33.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "21fd8fb0cdc4641cef48310a0c2ae015cbf6bef7",
+          "before": "a7873645902455c63d166fdcaa4b2fe565f6de7d",
+          "path": "f/f34.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "0e0cc0a238322534587f05bd2c969549419e4036",
+          "before": "8f92bfdd49766b1907d4aec8d3b0f9ed6129d0e6",
+          "path": "f/f35.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "25746f134217072fa47228a3c51a2d251ad4a93b",
+          "before": "7facc89938bbc5635e3d36ffa56b4c85e9b07db8",
+          "path": "f/f36.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "16334cbf6f4033fb0c662c03e20fcca43f6b73de",
+          "before": "81b5c5d06cc0b8290c264b408abb32cc0986e8f2",
+          "path": "f/f37.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "bd9c1344048ac1f76ddb3605ebd7d64212a2e10a",
+          "before": "e522732c77ec94723e739d22f28df549b0231f5f",
+          "path": "f/f38.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "89fd44af746cbec9a159d93194855fda2e862e22",
+          "before": "a2720097dccb441015beb4f75766b9908ad46f5a",
+          "path": "f/f39.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "f4a0c98827c6c80e7231a5acfae494b4a806f8cb",
+          "before": "425151f3a411f5e088d7753e7c8d016303b1b9d1",
+          "path": "f/f40.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "9d6472a248e7c86bda9b88fd8153fa063f57d614",
+          "before": "87523dd7a0632907d61799465827c3f08825fa47",
+          "path": "f/f41.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "586c506132b8a55e6d35142295db5ba6e1a56606",
+          "before": "d81cc0710eb6cf9efd5b920a8453e1e07157b6cd",
+          "path": "f/f42.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "a32f297ed56db314c1c4975c5a0653581c3a1a4c",
+          "before": "920a1396648024dd8985b3cafa24d7156e3b2610",
+          "path": "f/f43.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "ffdee2879663aedea33b76a9d3e1530bb5c4f00a",
+          "before": "c739b42c4d2ce23786c5350641d0adbf5fa7d6b2",
+          "path": "f/f44.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "c6108f45aa6ad75fe0dab7521753e8718ba1deab",
+          "before": "ea90ee31980757b2e469741512bcb39e73494e78",
+          "path": "f/f45.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "9c5c5d8706fc6c2636611a1ef046d5c479a0d94d",
+          "before": "9e5feb5256930f3cae636754eef8a244ede164eb",
+          "path": "f/f46.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "ef193ab4df8dc61a47367506106251d9905367f2",
+          "before": "abac1ea7b759d8258c9ad9e5b450f782aaa33374",
+          "path": "f/f47.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "6a6685568a17e73812c7e97defe339f34afac2cb",
+          "before": "21e72e8ac3d7e23bd6532b5f1f4a6bdf8362e6cf",
+          "path": "f/f48.txt",
+          "size": 3,
+          "status": "modified"
+        },
+        {
+          "after": "6fe42b2dff9bcb6089d7d396fb1b75f98dc32add",
+          "before": "95f9650f0151d7c0d3aecf40355d88effbd5b7a7",
+          "path": "f/f49.txt",
+          "size": 3,
+          "status": "modified"
+        }
+      ],
+      "checkout": "<base>\\repo",
+      "created": [],
+      "paths": [
+        "f/f00.txt",
+        "f/f01.txt",
+        "f/f02.txt",
+        "f/f03.txt",
+        "f/f04.txt",
+        "f/f05.txt",
+        "f/f06.txt",
+        "f/f07.txt",
+        "f/f08.txt",
+        "f/f09.txt",
+        "f/f10.txt",
+        "f/f11.txt",
+        "f/f12.txt",
+        "f/f13.txt",
+        "f/f14.txt",
+        "f/f15.txt",
+        "f/f16.txt",
+        "f/f17.txt",
+        "f/f18.txt",
+        "f/f19.txt",
+        "f/f20.txt",
+        "f/f21.txt",
+        "f/f22.txt",
+        "f/f23.txt",
+        "f/f24.txt",
+        "f/f25.txt",
+        "f/f26.txt",
+        "f/f27.txt",
+        "f/f28.txt",
+        "f/f29.txt",
+        "f/f30.txt",
+        "f/f31.txt",
+        "f/f32.txt",
+        "f/f33.txt",
+        "f/f34.txt",
+        "f/f35.txt",
+        "f/f36.txt",
+        "f/f37.txt",
+        "f/f38.txt",
+        "f/f39.txt",
+        "f/f40.txt",
+        "f/f41.txt",
+        "f/f42.txt",
+        "f/f43.txt",
+        "f/f44.txt",
+        "f/f45.txt",
+        "f/f46.txt",
+        "f/f47.txt",
+        "f/f48.txt",
+        "f/f49.txt"
+      ],
+      "taskIds": [
+        "0193a1b2-0000-7000-8000-00000000aaaa"
+      ],
+      "type": "bringBackStarted",
+      "v": 1
+    },
+    {
+      "branch": "main",
+      "hashes": {
+        "f/f00.txt": "57c267de78b9aecd4ccca718a9334f07a76d7882",
+        "f/f01.txt": "ff6c1c48331e5142796d462253feea1025e1fceb",
+        "f/f02.txt": "8687e5c577807feeb73b8f6b280ed2ae96d2b258",
+        "f/f03.txt": "0d18f7a39444484b899dfdba8a899daae9bfc8c5",
+        "f/f04.txt": "991db9e74ff1c67b3004e0c96e4e2e231ee85763",
+        "f/f05.txt": "2a475198d1705e6c483f8a80b61390be0b8b772d",
+        "f/f06.txt": "59c95befb151c7897c0567d0e681c5389f49e553",
+        "f/f07.txt": "acc8c7efc356f3c80797656967fe54fa3d8d9a5c",
+        "f/f08.txt": "5cf37cd724a5781ab69d1556785432211d2ab40f",
+        "f/f09.txt": "fc73bf9734ed7969d38d2f38d57742f60d4a9ad2",
+        "f/f10.txt": "9b0573b3a0ef67895a3618d3cdaf764a83725fb1",
+        "f/f11.txt": "633dc5e2462d55f403553dca7e6857ce2696a983",
+        "f/f12.txt": "3c9880d398ee48649283dd5897ac0c8ee50a1f7d",
+        "f/f13.txt": "3e06eee8070b3abcfdfb843c8de1ad5a05655ac8",
+        "f/f14.txt": "d4ebc97c48ecf372c7611f508c1502cdbb301a4f",
+        "f/f15.txt": "86ba6468163deb329435614ca46e40590b511072",
+        "f/f16.txt": "eb1c70cb3c396d0a526a0c1d20c70ac117f89a1d",
+        "f/f17.txt": "dfa6b1c613ee50de2f4102bbd2a74d0b76a6fe78",
+        "f/f18.txt": "cca45cf5c32b49c69b715b6f6e475188e84c4934",
+        "f/f19.txt": "e71f6cd0c4dbc34c35a9d2dbfb273c733ee562f7",
+        "f/f20.txt": "94ff3186de017dfb761d6df84fd01ef151dd1848",
+        "f/f21.txt": "b9a881b14aa6ef2badc085aa78087b0cc88a4606",
+        "f/f22.txt": "8292f3c1520587b4a0e30300d573683cae6aa57d",
+        "f/f23.txt": "bec7ab553ad4264cee2f39e31defc18226860778",
+        "f/f24.txt": "6e9dc1b26454857d8da2beb720d1c63fd3f8f7d6",
+        "f/f25.txt": "3bb1a09b09606e9f175aa90416772e03eb89db6d",
+        "f/f26.txt": "79c9e938b08cf68ce79c4f38cf4a602d6a6903ac",
+        "f/f27.txt": "131800a5dabeedfd8a83321640af3fb3676a4b7d",
+        "f/f28.txt": "845babd80943e16e0d9fbd2e6aad78da2456dc6a",
+        "f/f29.txt": "c358a6c8dd8a083df0c0e048887c366b7bf774cf",
+        "f/f30.txt": "e49acf5efc75d05bd686adf3b49a17854f6b9afe",
+        "f/f31.txt": "b71c47d27486b165c81f0e1d75b86c7e5b8fbf83",
+        "f/f32.txt": "875daaeb7ff7296483493e5431771d70814ed016",
+        "f/f33.txt": "5d9c37e91c16ff636ee3361954d6faa364c24e93",
+        "f/f34.txt": "21fd8fb0cdc4641cef48310a0c2ae015cbf6bef7",
+        "f/f35.txt": "0e0cc0a238322534587f05bd2c969549419e4036",
+        "f/f36.txt": "25746f134217072fa47228a3c51a2d251ad4a93b",
+        "f/f37.txt": "16334cbf6f4033fb0c662c03e20fcca43f6b73de",
+        "f/f38.txt": "bd9c1344048ac1f76ddb3605ebd7d64212a2e10a",
+        "f/f39.txt": "89fd44af746cbec9a159d93194855fda2e862e22",
+        "f/f40.txt": "f4a0c98827c6c80e7231a5acfae494b4a806f8cb",
+        "f/f41.txt": "9d6472a248e7c86bda9b88fd8153fa063f57d614",
+        "f/f42.txt": "586c506132b8a55e6d35142295db5ba6e1a56606",
+        "f/f43.txt": "a32f297ed56db314c1c4975c5a0653581c3a1a4c",
+        "f/f44.txt": "ffdee2879663aedea33b76a9d3e1530bb5c4f00a",
+        "f/f45.txt": "c6108f45aa6ad75fe0dab7521753e8718ba1deab",
+        "f/f46.txt": "9c5c5d8706fc6c2636611a1ef046d5c479a0d94d",
+        "f/f47.txt": "ef193ab4df8dc61a47367506106251d9905367f2",
+        "f/f48.txt": "6a6685568a17e73812c7e97defe339f34afac2cb",
+        "f/f49.txt": "6fe42b2dff9bcb6089d7d396fb1b75f98dc32add"
+      },
+      "paths": [
+        "f/f00.txt",
+        "f/f01.txt",
+        "f/f02.txt",
+        "f/f03.txt",
+        "f/f04.txt",
+        "f/f05.txt",
+        "f/f06.txt",
+        "f/f07.txt",
+        "f/f08.txt",
+        "f/f09.txt",
+        "f/f10.txt",
+        "f/f11.txt",
+        "f/f12.txt",
+        "f/f13.txt",
+        "f/f14.txt",
+        "f/f15.txt",
+        "f/f16.txt",
+        "f/f17.txt",
+        "f/f18.txt",
+        "f/f19.txt",
+        "f/f20.txt",
+        "f/f21.txt",
+        "f/f22.txt",
+        "f/f23.txt",
+        "f/f24.txt",
+        "f/f25.txt",
+        "f/f26.txt",
+        "f/f27.txt",
+        "f/f28.txt",
+        "f/f29.txt",
+        "f/f30.txt",
+        "f/f31.txt",
+        "f/f32.txt",
+        "f/f33.txt",
+        "f/f34.txt",
+        "f/f35.txt",
+        "f/f36.txt",
+        "f/f37.txt",
+        "f/f38.txt",
+        "f/f39.txt",
+        "f/f40.txt",
+        "f/f41.txt",
+        "f/f42.txt",
+        "f/f43.txt",
+        "f/f44.txt",
+        "f/f45.txt",
+        "f/f46.txt",
+        "f/f47.txt",
+        "f/f48.txt",
+        "f/f49.txt"
+      ],
+      "taskIds": [
+        "0193a1b2-0000-7000-8000-00000000aaaa"
+      ],
+      "type": "broughtBack",
+      "v": 1
+    }
+  ],
+  "shape": {
+    "author": "svapna <svapna@localhost.invalid>",
+    "committer": "svapna <svapna@localhost.invalid>",
+    "parents": 1,
+    "trailers": [
+      "svapna-task: 0193a1b2-0000-7000-8000-00000000aaaa",
+      "svapna-chat: <chat>"
+    ],
+    "tree": "4fa105361a561eb039868e8b446ed3c02d4116c1"
+  }
+}

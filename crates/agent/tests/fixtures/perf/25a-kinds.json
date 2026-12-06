@@ -1,0 +1,180 @@
+{
+  "bring": {
+    "detail": null,
+    "held": [
+      "0193a1b2-0000-7000-8000-00000000aaaa"
+    ],
+    "paths": [
+      "a.txt",
+      "b.txt",
+      "c.txt",
+      "c.txt/inner.txt",
+      "n.txt"
+    ],
+    "reason": "ApplyFailed",
+    "saved": true
+  },
+  "checkout": {
+    "files": {
+      "a.txt": "one\n",
+      "b.txt": "b\n",
+      "c.txt": "c\n"
+    },
+    "head": "62ae378a1bbd45a5decfeb6b188aa9af78b6ebcc",
+    "status": ""
+  },
+  "commit": {
+    "changed": [
+      {
+        "path": "a.txt",
+        "status": "modified"
+      },
+      {
+        "path": "b.txt",
+        "status": "deleted"
+      },
+      {
+        "path": "c.txt",
+        "status": "deleted"
+      },
+      {
+        "path": "c.txt/inner.txt",
+        "status": "added"
+      },
+      {
+        "path": "n.txt",
+        "status": "added"
+      }
+    ],
+    "commit": "<commit>",
+    "flags": [],
+    "identityFallbacks": [
+      "authorName",
+      "authorEmail",
+      "committerName",
+      "committerEmail"
+    ],
+    "patchId": "d217a618dd209ae3285fbd5e7bf34c13613154c3",
+    "skipped": []
+  },
+  "prepare": {
+    "attempts": 0,
+    "baseCommit": "62ae378a1bbd45a5decfeb6b188aa9af78b6ebcc",
+    "baselineCommit": "62ae378a1bbd45a5decfeb6b188aa9af78b6ebcc",
+    "checkout": "<base>\\repo",
+    "cloneConfig": {},
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {},
+    "kind": "clone",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "ready"
+  },
+  "record": {
+    "attempts": 0,
+    "baseCommit": "62ae378a1bbd45a5decfeb6b188aa9af78b6ebcc",
+    "baselineCommit": "62ae378a1bbd45a5decfeb6b188aa9af78b6ebcc",
+    "checkout": "<base>\\repo",
+    "cloneConfig": {},
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {},
+    "kind": "clone",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "ready"
+  },
+  "records": [
+    {
+      "changes": [
+        {
+          "after": "5ea2ed416fbd4a4cbe227b75fe255dd7fa6bd4d6",
+          "before": "5626abf0f72e58d7a153368ba57db4c673c0e171",
+          "path": "a.txt",
+          "size": 4,
+          "status": "modified"
+        },
+        {
+          "after": null,
+          "before": "61780798228d17af2d34fce4cfbdf35556832472",
+          "path": "b.txt",
+          "size": 2,
+          "status": "deleted"
+        },
+        {
+          "after": null,
+          "before": "f2ad6c76f0115a6ba5b00456a849810e7ec0af20",
+          "path": "c.txt",
+          "size": 2,
+          "status": "deleted"
+        },
+        {
+          "after": "f05648e753bc95da97c2b753903c1111061d67af",
+          "before": null,
+          "path": "c.txt/inner.txt",
+          "size": null,
+          "status": "added"
+        },
+        {
+          "after": "3e757656cf36eca53338e520d134963a44f793f8",
+          "before": null,
+          "path": "n.txt",
+          "size": null,
+          "status": "added"
+        }
+      ],
+      "checkout": "<base>\\repo",
+      "created": [],
+      "paths": [
+        "a.txt",
+        "b.txt",
+        "c.txt",
+        "c.txt/inner.txt",
+        "n.txt"
+      ],
+      "taskIds": [
+        "0193a1b2-0000-7000-8000-00000000aaaa"
+      ],
+      "type": "bringBackStarted",
+      "v": 1
+    },
+    {
+      "paths": [
+        "a.txt",
+        "b.txt",
+        "c.txt",
+        "c.txt/inner.txt",
+        "n.txt"
+      ],
+      "reason": "applyFailed",
+      "taskIds": [
+        "0193a1b2-0000-7000-8000-00000000aaaa"
+      ],
+      "type": "bringBackHeld",
+      "v": 1
+    }
+  ],
+  "shape": {
+    "author": "svapna <svapna@localhost.invalid>",
+    "committer": "svapna <svapna@localhost.invalid>",
+    "parents": 1,
+    "trailers": [
+      "svapna-task: 0193a1b2-0000-7000-8000-00000000aaaa",
+      "svapna-chat: <chat>"
+    ],
+    "tree": "3172ab849d69bb7a68f4dcf09a77526578aaf87c"
+  }
+}

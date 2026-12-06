@@ -1,0 +1,17 @@
+{
+  "checkout": {
+    "files": {
+      "a.txt": "one\n",
+      "src/b.txt": "two\n"
+    },
+    "head": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "status": ""
+  },
+  "prepare": {
+    "attempts": 0,
+    "kind": "readOnly",
+    "message": "svapna can't copy a shallow or partial clone, so it can read this folder but not change it.",
+    "reason": "shallowOrPartial",
+    "state": "readOnly"
+  }
+}

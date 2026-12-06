@@ -1,0 +1,128 @@
+{
+  "bring": {
+    "branch": "main",
+    "brought": [
+      "0193a1b2-0000-7000-8000-00000000aaaa"
+    ],
+    "paths": [
+      "a.txt"
+    ]
+  },
+  "checkout": {
+    "files": {
+      "a.txt": "changed\n",
+      "src/b.txt": "two\n"
+    },
+    "head": "4a12fa0ceb77e9761e94c73428440193ed4a5d8c800367c2f898918a56a6c98e",
+    "status": " M a.txt\n"
+  },
+  "commit": {
+    "changed": [
+      {
+        "path": "a.txt",
+        "status": "modified"
+      }
+    ],
+    "commit": "<commit>",
+    "flags": [],
+    "identityFallbacks": [
+      "authorName",
+      "authorEmail",
+      "committerName",
+      "committerEmail"
+    ],
+    "patchId": "c9d8d6091c5bb123313a63c3ec3207400be69bd7",
+    "skipped": []
+  },
+  "prepare": {
+    "attempts": 0,
+    "baseCommit": "4a12fa0ceb77e9761e94c73428440193ed4a5d8c800367c2f898918a56a6c98e",
+    "baselineCommit": "4a12fa0ceb77e9761e94c73428440193ed4a5d8c800367c2f898918a56a6c98e",
+    "checkout": "<base>\\repo",
+    "cloneConfig": {
+      "objectFormat": "sha256"
+    },
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {},
+    "kind": "clone",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "ready"
+  },
+  "record": {
+    "attempts": 0,
+    "baseCommit": "4a12fa0ceb77e9761e94c73428440193ed4a5d8c800367c2f898918a56a6c98e",
+    "baselineCommit": "4a12fa0ceb77e9761e94c73428440193ed4a5d8c800367c2f898918a56a6c98e",
+    "checkout": "<base>\\repo",
+    "cloneConfig": {
+      "objectFormat": "sha256"
+    },
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {},
+    "kind": "clone",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "ready"
+  },
+  "records": [
+    {
+      "changes": [
+        {
+          "after": "db7a000ac754a51996d44c2aad6e5dd7b92d9fec8082f1fe9b9072bb84ed879c",
+          "before": "a4ed1f355afb02d88cd291d0e4463910c5061ece48a49aa2b1539b9af973b286",
+          "path": "a.txt",
+          "size": 4,
+          "status": "modified"
+        }
+      ],
+      "checkout": "<base>\\repo",
+      "created": [],
+      "paths": [
+        "a.txt"
+      ],
+      "taskIds": [
+        "0193a1b2-0000-7000-8000-00000000aaaa"
+      ],
+      "type": "bringBackStarted",
+      "v": 1
+    },
+    {
+      "branch": "main",
+      "hashes": {
+        "a.txt": "db7a000ac754a51996d44c2aad6e5dd7b92d9fec8082f1fe9b9072bb84ed879c"
+      },
+      "paths": [
+        "a.txt"
+      ],
+      "taskIds": [
+        "0193a1b2-0000-7000-8000-00000000aaaa"
+      ],
+      "type": "broughtBack",
+      "v": 1
+    }
+  ],
+  "shape": {
+    "author": "svapna <svapna@localhost.invalid>",
+    "committer": "svapna <svapna@localhost.invalid>",
+    "parents": 1,
+    "trailers": [
+      "svapna-task: 0193a1b2-0000-7000-8000-00000000aaaa",
+      "svapna-chat: <chat>"
+    ],
+    "tree": "da5936d21cfede5e34f578b083624accc66779cc1426a240c3ae060c4af5f48e"
+  }
+}
