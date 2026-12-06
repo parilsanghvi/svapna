@@ -148,6 +148,18 @@ impl UsageFields {
         self.arrived.then(|| self.cached.unwrap_or(0))
     }
 
+    /// `(candidatesTokenCount, thoughtsTokenCount)`: null with no `usageMetadata`, absent fields 0, as I7 (perf Z0.4).
+    #[must_use]
+    pub fn output_split(&self) -> (Option<u64>, Option<u64>) {
+        if !self.arrived {
+            return (None, None);
+        }
+        (
+            Some(self.candidates.unwrap_or(0)),
+            Some(self.thoughts.unwrap_or(0)),
+        )
+    }
+
     /// `(inputTokens, outputTokens, totalTokens)` (I7): null with no `usageMetadata`, absent fields 0.
     #[must_use]
     pub fn tokens(&self) -> (Option<u64>, Option<u64>, Option<u64>) {

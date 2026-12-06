@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,7 +14,7 @@ use crate::chat::whole_file_json;
 use crate::clock::rfc3339_utc;
 use crate::error::StoreError;
 use crate::fsx;
-use crate::git::{GIT_TIMEOUT, Git, Probe};
+use crate::git::{self, GIT_TIMEOUT, Git, Probe};
 use crate::ids::{ProjectId, new_uuid_v7};
 use crate::jsonl::SCHEMA_VERSION;
 use crate::layout::{FOLDERS_FILE, folders_path, project_path, projects_dir};
@@ -370,6 +370,28 @@ impl ProjectResolver {
         pending.by_id.values().map(|p| p.ask.clone()).collect()
     }
 
+    /// Probes `path` and writes its `project probe timing` line (perf Z0.3).
+    fn timed_probe(&self, path: &Path) -> Probe {
+        let start = Instant::now();
+        let before = git::starts();
+        let probe = self.git.as_ref().map_or(Probe::Missing, |g| g.probe(path));
+        let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let result = match probe {
+            Probe::NotRepo => "notRepo",
+            Probe::Bare => "bare",
+            Probe::Refused { .. } => "refused",
+            Probe::Missing => "missing",
+            Probe::Repo { .. } => "repo",
+        };
+        tracing::info!(
+            duration_ms,
+            git_calls = git::starts() - before,
+            result,
+            "project probe timing"
+        );
+        probe
+    }
+
     /// Resolves a picked folder, writing nothing inside it and blocking up to the git timeout (P1, P2, S15 to S18, S24 to S28, S31, S39, N1).
     /// # Errors
     /// [`ResolveError::FolderNotFound`] or [`ResolveError::NotAFolder`] before anything is created (S18); [`ResolveError::Store`] for a damaged or unwritable file.
@@ -383,7 +405,7 @@ impl ProjectResolver {
             Ok(_) => return Err(ResolveError::NotAFolder),
             Err(_) => return Err(ResolveError::FolderNotFound),
         }
-        let probe = self.git.as_ref().map_or(Probe::Missing, |g| g.probe(path));
+        let probe = self.timed_probe(path);
         let plain = |git| {
             (
                 Key {

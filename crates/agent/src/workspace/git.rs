@@ -1,5 +1,6 @@
 //! The harness's git calls: absolute path, fixed arguments, no shell, a working folder outside every workspace, inherited `GIT_*` cleared, and the whole tree killed at its timeout (P2.2 G1, G2, G3, Y6, Y8, Y12).
 
+use std::cell::Cell;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
@@ -18,6 +19,15 @@ pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
 /// The clone itself (G1).
 pub(crate) const CLONE_TIMEOUT: Duration = Duration::from_secs(600);
+
+thread_local! {
+    static STARTS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// The git processes this thread has tried to start, failed starts included (perf Z0.2).
+pub(crate) fn starts() -> u64 {
+    STARTS.with(Cell::get)
+}
 
 /// G1's and Y12's config overrides, on every call.
 const OVERRIDES: [&str; 6] = [
@@ -321,6 +331,7 @@ impl Git {
             None => cmd.stdout(Stdio::piped()),
         };
         cmd.stderr(Stdio::piped());
+        STARTS.with(|n| n.set(n.get() + 1));
         let (mut child, job) = spawn_in_job(&mut cmd).map_err(|_| GitFail::Missing)?;
         let out = child.stdout.take().map(read_all);
         let err = child.stderr.take().map(read_all);

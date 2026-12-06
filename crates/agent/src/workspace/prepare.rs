@@ -765,11 +765,37 @@ fn save(store: &Store, chat: &ChatId, record: &WorkspaceRecord) {
 }
 
 /// Makes the chat's workspace: a read-only record, or a clone with the user's changes copied in; `on_path` sees the `preparing` record once the clone's path is chosen (W1, Y9). Blocking.
+pub fn prepare(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    folder: &Path,
+    attempts: u32,
+    cancel: &CancelToken,
+    on_path: &mut dyn FnMut(&WorkspaceRecord),
+) -> Prepared {
+    super::timed(
+        chat,
+        "prepare",
+        || prepare_inner(env, store, chat, folder, attempts, cancel, on_path),
+        |prepared| match prepared {
+            Prepared::Cancelled => "cancelled",
+            Prepared::Done(record) => match record.state {
+                WorkspaceState::Ready => "ready",
+                WorkspaceState::ReadOnly => "readOnly",
+                WorkspaceState::Failed => "failed",
+                WorkspaceState::Preparing => "preparing",
+                WorkspaceState::Damaged => "damaged",
+            },
+        },
+    )
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one sequence of steps, each with its own failure"
 )]
-pub fn prepare(
+fn prepare_inner(
     env: &WorkspaceEnv,
     store: &Store,
     chat: &ChatId,

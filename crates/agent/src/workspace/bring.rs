@@ -309,6 +309,20 @@ pub fn bring_back(
     chat: &ChatId,
     trigger: Trigger<'_>,
 ) -> Result<Outcome, BringError> {
+    super::timed(
+        chat,
+        "bring_back",
+        || bring_back_inner(env, store, chat, trigger),
+        |result| if result.is_ok() { "ok" } else { "error" },
+    )
+}
+
+fn bring_back_inner(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    trigger: Trigger<'_>,
+) -> Result<Outcome, BringError> {
     let record = store.read_workspace(chat)?;
     let Some(ready) = crate::task::ready_clone(record.as_ref()) else {
         return Err(BringError::ReadOnly);

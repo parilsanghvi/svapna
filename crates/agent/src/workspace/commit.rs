@@ -935,6 +935,23 @@ pub fn commit_task(
     message: &str,
     cancel: Option<&CancelToken>,
 ) -> Result<CommitResult, WorkspaceError> {
+    super::timed(
+        chat,
+        "commit_task",
+        || commit_task_inner(env, store, chat, task_start, task_id, message, cancel),
+        |result| if result.is_ok() { "ok" } else { "error" },
+    )
+}
+
+fn commit_task_inner(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    task_start: Option<&str>,
+    task_id: &str,
+    message: &str,
+    cancel: Option<&CancelToken>,
+) -> Result<CommitResult, WorkspaceError> {
     let mut op = InClone::open(env, store, chat)?;
     op.cancel = cancel;
     op.guard(&task_start.into_iter().collect::<Vec<_>>())?;

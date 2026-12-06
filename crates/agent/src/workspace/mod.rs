@@ -13,6 +13,7 @@ mod prepare;
 mod walk;
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use svapna_store::{GitIdentity, StoreError, WorkspaceRecord};
@@ -252,4 +253,26 @@ fn resolve_identity(identity: &GitIdentity) -> ([String; 4], Vec<IdentityFallbac
 /// The clone's root for a ready clone record.
 fn clone_root(record: &WorkspaceRecord) -> Option<&Path> {
     record.path.as_deref().map(Path::new)
+}
+
+/// Runs one public operation and writes its `workspace timing` line (perf Z0.2).
+fn timed<T>(
+    chat: &svapna_store::ChatId,
+    op: &'static str,
+    run: impl FnOnce() -> T,
+    outcome: impl FnOnce(&T) -> &'static str,
+) -> T {
+    let start = Instant::now();
+    let before = git::starts();
+    let result = run();
+    let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+    tracing::info!(
+        chat = %chat,
+        op,
+        duration_ms,
+        git_calls = git::starts() - before,
+        outcome = outcome(&result),
+        "workspace timing"
+    );
+    result
 }

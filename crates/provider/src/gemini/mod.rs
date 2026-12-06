@@ -4,6 +4,7 @@ pub mod errors;
 pub mod model;
 pub mod request;
 pub mod response;
+mod timing;
 
 use std::collections::HashMap;
 use std::future::{Future, poll_fn};
@@ -18,6 +19,7 @@ use tokio::sync::mpsc;
 
 use self::errors::{Classified, RetryClass};
 use self::response::{Assembler, ChunkResult, Ending};
+use self::timing::CallTiming;
 use crate::call::{Call, EventStream, Provider, UsageHandle};
 use crate::clock::{Clock, Jitter, RandomJitter, TokioClock};
 use crate::keychain::{KeyEntry, KeyStore};
@@ -168,12 +170,18 @@ impl Provider for GeminiProvider {
     fn call(&self, request: CallRequest) -> Call {
         let usage = UsageHandle::new();
         let (tx, rx) = mpsc::unbounded_channel();
+        let timing = CallTiming::new(
+            Arc::clone(&self.inner.clock),
+            usage.clone(),
+            request.model.clone(),
+        );
         let driver = CallDriver {
             parts: Arc::clone(&self.inner),
             request,
             tx,
             usage: usage.clone(),
             stream_status: 0,
+            timing,
         };
         Call {
             events: EventStream::new(rx, Box::pin(driver.run())),
@@ -247,6 +255,7 @@ struct CallDriver {
     usage: UsageHandle,
     /// The status of the 2xx being streamed (P1.6 F1).
     stream_status: u16,
+    timing: CallTiming,
 }
 
 impl CallDriver {
@@ -356,6 +365,7 @@ impl CallDriver {
             attempts += 1;
             self.usage.update(|u| u.attempts = attempts);
             let redact_key = key.clone();
+            self.timing.sending();
             let sent = self
                 .send_once(
                     HttpRequest {
@@ -445,7 +455,7 @@ impl CallDriver {
     }
 
     /// Sends one request and waits for its first body byte (2xx) or whole error body (G7, V9, V15).
-    async fn send_once(&self, request: HttpRequest, key: &Secret, attempt: u32) -> Sent {
+    async fn send_once(&mut self, request: HttpRequest, key: &Secret, attempt: u32) -> Sent {
         let deadline = self.clock().now() + FIRST_BYTE_TIMEOUT;
         let remaining = |clock: &dyn Clock| deadline.saturating_sub(clock.now());
         let send = self.parts.transport.send(request);
@@ -460,6 +470,7 @@ impl CallDriver {
                 ));
             }
         };
+        self.timing.headers();
         let status = response.status;
         let retry_after = response.header("retry-after").map(str::to_owned);
         let mut body = response.body;
@@ -467,7 +478,10 @@ impl CallDriver {
             let kind = loop {
                 match within(self.clock(), remaining(self.clock()), body.next_chunk()).await {
                     Some(Ok(Some(chunk))) if chunk.is_empty() => {}
-                    Some(Ok(Some(chunk))) => return Sent::Stream(status, body, chunk),
+                    Some(Ok(Some(chunk))) => {
+                        self.timing.first_byte();
+                        return Sent::Stream(status, body, chunk);
+                    }
                     Some(Ok(None)) => break AttemptErrorKind::EmptyBody,
                     Some(Err(e)) => break transport_kind(e),
                     None => break AttemptErrorKind::FirstByteTimeout,
@@ -481,7 +495,14 @@ impl CallDriver {
                 failure(attempt, Some(status), None),
             );
         }
-        match self.read_body(body.as_mut(), deadline).await {
+        let mut first_byte = None;
+        let read = self
+            .read_body(body.as_mut(), deadline, &mut first_byte)
+            .await;
+        if first_byte.is_some() {
+            self.timing.first_byte_at(first_byte);
+        }
+        match read {
             Ok(bytes) => {
                 let (gemini_status, gemini_message) =
                     errors::http_error_detail(&bytes, key.expose());
@@ -500,11 +521,12 @@ impl CallDriver {
         }
     }
 
-    /// Reads a whole body within `deadline` and the idle timeout; the failure's kind if it fails or times out.
+    /// Reads a whole body within `deadline` and the idle timeout, noting when its first byte came; the failure's kind if it fails or times out.
     async fn read_body(
         &self,
         body: &mut dyn ResponseBody,
         deadline: Duration,
+        first_byte: &mut Option<Duration>,
     ) -> Result<Vec<u8>, AttemptErrorKind> {
         let mut bytes = Vec::new();
         let mut first = true;
@@ -519,6 +541,9 @@ impl CallDriver {
             };
             match within(self.clock(), limit, body.next_chunk()).await {
                 Some(Ok(Some(chunk))) => {
+                    if first && !chunk.is_empty() {
+                        *first_byte = Some(self.clock().now());
+                    }
                     first &= chunk.is_empty();
                     bytes.extend_from_slice(&chunk);
                     if bytes.len() >= MAX_ERROR_BODY {
@@ -546,6 +571,7 @@ impl CallDriver {
             body,
         };
         let deadline = self.clock().now() + FIRST_BYTE_TIMEOUT;
+        self.timing.request_sent();
         let send = self.parts.transport.send(request);
         let Some(Ok(response)) = within(self.clock(), FIRST_BYTE_TIMEOUT, send).await else {
             tracing::info!(model = name, "countTokens failed before a response");
@@ -553,7 +579,10 @@ impl CallDriver {
         };
         let status = response.status;
         let mut body = response.body;
-        let bytes = self.read_body(body.as_mut(), deadline).await.ok();
+        let bytes = self
+            .read_body(body.as_mut(), deadline, &mut None)
+            .await
+            .ok();
         tracing::info!(model = name, status, "countTokens");
         match status {
             200..=299 => bytes
@@ -728,7 +757,8 @@ impl CallDriver {
         }
     }
 
-    fn publish_usage(&self, assembler: &Assembler) {
+    fn publish_usage(&mut self, assembler: &Assembler) {
+        self.timing.output(assembler.usage());
         let (input, output, total) = assembler.usage().tokens();
         let cached = assembler.usage().cached_input_tokens();
         let version = assembler.model_version().map(str::to_owned);
