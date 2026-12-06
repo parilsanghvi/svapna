@@ -237,93 +237,96 @@ fn t07d_open_task_not_included() {
     assert_eq!(read(&w.co("src/b.txt")), numbered("b", 10).as_bytes());
 }
 
-/// T-P2.8-09: the checkout's `.git` is never written and no hook runs, through success, a hold and a restore; git calls in the checkout are reads, `hash-object` without `-w` and `apply --whitespace=nowarn` (B5, N2, W1).
-#[test]
-fn t09_dot_git_untouched() {
-    for row in ["a-brought", "b-held", "c-restored"] {
-        let w = world(&format!("t09{}", &row[..1]));
-        w.lab.plant_checkout_hooks();
-        w.lab
-            .hg(&w.lab.repo, &["config", "alias.apply", "!echo pwned"]);
-        let git = w.git_snap();
-        w.task(T1, "done", t1_three);
-        let spy = w.lab.spy(&json!({}));
-        if row.starts_with('b') {
-            put(&w.lab.repo, "src/a.txt", "user\n");
+/// T-P2.8-09: the checkout's `.git` is never written and no hook runs, through success, a hold and a restore; git calls in the checkout are reads, `hash-object` without `-w` and `apply --whitespace=nowarn` (B5, N2, W1); one row.
+fn t09_row(row: &str) {
+    let w = world(&format!("t09{}", &row[..1]));
+    w.lab.plant_checkout_hooks();
+    w.lab
+        .hg(&w.lab.repo, &["config", "alias.apply", "!echo pwned"]);
+    let git = w.git_snap();
+    w.task(T1, "done", t1_three);
+    let spy = w.lab.spy(&json!({}));
+    if row.starts_with('b') {
+        put(&w.lab.repo, "src/a.txt", "user\n");
+    }
+    if row.starts_with('c') {
+        spy.set(&json!({ "hooks": [{ "sub": "apply", "exit": 1 }] }));
+    }
+    let env = w.lab.env_with_git(Some(spy.exe.clone()));
+    let o = w.bring_with(&env, BringTrigger::Closed(T1));
+    match row {
+        "a-brought" => assert!(matches!(o, BringOutcome::Brought { .. }), "{o:?}"),
+        "b-held" => assert_eq!(held(o).reason, BringBackHeldReason::ChangedSince),
+        _ => assert_eq!(held(o).reason, BringBackHeldReason::ApplyFailed),
+    }
+    w.lab.no_marker();
+    same_snap(&git, &w.git_snap(), row);
+    let repo = w.lab.repo.display().to_string();
+    for call in spy.calls() {
+        let args: Vec<String> = call["args"].as_array().map_or_else(Vec::new, |a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_owned))
+                .collect()
+        });
+        let in_checkout = args
+            .windows(2)
+            .any(|p| p[0] == "-C" && same_dir(&p[1], &repo));
+        if !in_checkout {
+            continue;
         }
-        if row.starts_with('c') {
-            spy.set(&json!({ "hooks": [{ "sub": "apply", "exit": 1 }] }));
-        }
-        let env = w.lab.env_with_git(Some(spy.exe.clone()));
-        let o = w.bring_with(&env, BringTrigger::Closed(T1));
-        match row {
-            "a-brought" => assert!(matches!(o, BringOutcome::Brought { .. }), "{o:?}"),
-            "b-held" => assert_eq!(held(o).reason, BringBackHeldReason::ChangedSince),
-            _ => assert_eq!(held(o).reason, BringBackHeldReason::ApplyFailed),
-        }
-        w.lab.no_marker();
-        same_snap(&git, &w.git_snap(), row);
-        let repo = w.lab.repo.display().to_string();
-        for call in spy.calls() {
-            let args: Vec<String> = call["args"].as_array().map_or_else(Vec::new, |a| {
-                a.iter()
-                    .filter_map(|x| x.as_str().map(str::to_owned))
-                    .collect()
-            });
-            let in_checkout = args
-                .windows(2)
-                .any(|p| p[0] == "-C" && same_dir(&p[1], &repo));
-            if !in_checkout {
-                continue;
-            }
-            let sub = call["sub"].as_str().unwrap_or("");
+        let sub = call["sub"].as_str().unwrap_or("");
+        assert!(
+            [
+                "rev-parse",
+                "status",
+                "config",
+                "ls-files",
+                "check-ignore",
+                "hash-object",
+                "apply",
+                "symbolic-ref",
+                "cat-file",
+                "for-each-ref",
+                "check-attr",
+                "ls-tree",
+                "show-ref",
+                "--version",
+                "version",
+                "var",
+            ]
+            .contains(&sub),
+            "{row}: git {sub} in the checkout: {args:?}"
+        );
+        if sub == "hash-object" {
             assert!(
-                [
-                    "rev-parse",
-                    "status",
-                    "config",
-                    "ls-files",
-                    "check-ignore",
-                    "hash-object",
-                    "apply",
-                    "symbolic-ref",
-                    "cat-file",
-                    "for-each-ref",
-                    "check-attr",
-                    "ls-tree",
-                    "show-ref",
-                    "--version",
-                    "version",
-                    "var",
-                ]
-                .contains(&sub),
-                "{row}: git {sub} in the checkout: {args:?}"
+                !args.iter().any(|a| a == "-w" || a == "--stdin-paths"),
+                "{args:?}"
             );
-            if sub == "hash-object" {
-                assert!(
-                    !args.iter().any(|a| a == "-w" || a == "--stdin-paths"),
-                    "{args:?}"
-                );
+        }
+        if sub == "apply" {
+            assert!(args.iter().any(|a| a == "--whitespace=nowarn"), "{args:?}");
+            for bad in [
+                "--index",
+                "--cached",
+                "--3way",
+                "--reject",
+                "--unsafe-paths",
+                "-3",
+            ] {
+                assert!(!args.iter().any(|a| a == bad), "{args:?}");
             }
-            if sub == "apply" {
-                assert!(args.iter().any(|a| a == "--whitespace=nowarn"), "{args:?}");
-                for bad in [
-                    "--index",
-                    "--cached",
-                    "--3way",
-                    "--reject",
-                    "--unsafe-paths",
-                    "-3",
-                ] {
-                    assert!(!args.iter().any(|a| a == bad), "{args:?}");
-                }
-            }
-            assert_eq!(call["env"]["GIT_OPTIONAL_LOCKS"], json!("0"), "{args:?}");
-            for k in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
-                assert!(call["env"].get(k).is_none(), "{k} set: {args:?}");
-            }
+        }
+        assert_eq!(call["env"]["GIT_OPTIONAL_LOCKS"], json!("0"), "{args:?}");
+        for k in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+            assert!(call["env"].get(k).is_none(), "{k} set: {args:?}");
         }
     }
+}
+
+rows! { t09_row:
+    t09_a_brought("a-brought");
+    t09_b_held("b-held");
+    t09_c_restored("c-restored");
 }
 
 fn same_dir(a: &str, b: &str) -> bool {

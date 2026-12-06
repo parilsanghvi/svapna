@@ -7,12 +7,6 @@ use svapna_agent::workspace::{
 
 use crate::h::*;
 
-type SwitchRow<'a> = (
-    &'a str,
-    Box<dyn Fn(&Lab, &std::path::Path, &str)>,
-    Vec<TaskFlag>,
-);
-
 fn head_ref(lab: &Lab, clone: &std::path::Path) -> String {
     lab.hg(clone, &["symbolic-ref", "HEAD"])
 }
@@ -428,55 +422,45 @@ fn t79_folded() {
     assert_eq!(tree["f.txt"].1, lab.blob_id(b"uncommitted\n"));
 }
 
-/// T-P2.2-80: branch switches and odd refs (K6, K1, Y14 on Q26).
-#[test]
-fn t80_branch_switches() {
-    let rows: Vec<SwitchRow<'_>> = vec![
-        (
-            "a switch -c",
-            Box::new(|lab, clone, _| {
-                lab.hg(clone, &["switch", "-q", "-c", "other"]);
-                put(clone, "g.txt", "on other\n");
-                lab.hg(clone, &["commit", "-q", "-am", "other"]);
-            }),
-            vec![TaskFlag::BranchSwitched, TaskFlag::AgentCommitsFolded],
-        ),
-        (
-            "b detach",
-            Box::new(|lab, clone, _| {
-                lab.hg(clone, &["checkout", "-q", "--detach"]);
-            }),
-            vec![TaskFlag::BranchSwitched],
-        ),
-        (
-            "d same-named tag",
-            Box::new(|lab, clone, _| {
-                let first = lab.hg(clone, &["rev-list", "--max-parents=0", "HEAD"]);
-                let branch = lab.hg(clone, &["symbolic-ref", "--short", "HEAD"]);
-                lab.hg(clone, &["tag", &branch, &first]);
-            }),
-            vec![],
-        ),
-    ];
-    for (name, plant, mut want) in rows {
-        let lab = Lab::new("t80");
-        let _ = lab.r1();
-        let (chat, rec, clone) = lab.ready();
-        let s = rec.baseline_commit.clone().expect("baseline");
-        plant(&lab, &clone, &s);
-        put(&clone, "f.txt", "edit\n");
-        let work = files(&clone);
-        let c = lab.commit(&chat, Some(&s), "x").expect(name);
-        let commit = c.commit.clone().expect(name);
-        let mut got = c.flags.clone();
-        got.sort_by_key(|f| format!("{f:?}"));
-        want.sort_by_key(|f| format!("{f:?}"));
-        assert_eq!(got, want, "{name}");
-        let branch = format!("refs/heads/svapna/{}", chat.short());
-        assert_eq!(lab.hg(&clone, &["rev-parse", &branch]), commit, "{name}");
-        assert_eq!(lab.hg(&clone, &["symbolic-ref", "HEAD"]), branch, "{name}");
-        assert_eq!(files(&clone), work, "{name}: the work tree changed");
-    }
+/// T-P2.2-80: branch switches and odd refs (K6, K1, Y14 on Q26); one row.
+fn t80_row(name: &str, mut want: Vec<TaskFlag>, plant: impl FnOnce(&Lab, &std::path::Path, &str)) {
+    let lab = Lab::new("t80");
+    let _ = lab.r1();
+    let (chat, rec, clone) = lab.ready();
+    let s = rec.baseline_commit.clone().expect("baseline");
+    plant(&lab, &clone, &s);
+    put(&clone, "f.txt", "edit\n");
+    let work = files(&clone);
+    let c = lab.commit(&chat, Some(&s), "x").expect(name);
+    let commit = c.commit.clone().expect(name);
+    let mut got = c.flags.clone();
+    got.sort_by_key(|f| format!("{f:?}"));
+    want.sort_by_key(|f| format!("{f:?}"));
+    assert_eq!(got, want, "{name}");
+    let branch = format!("refs/heads/svapna/{}", chat.short());
+    assert_eq!(lab.hg(&clone, &["rev-parse", &branch]), commit, "{name}");
+    assert_eq!(lab.hg(&clone, &["symbolic-ref", "HEAD"]), branch, "{name}");
+    assert_eq!(files(&clone), work, "{name}: the work tree changed");
+}
+
+rows! { t80_row:
+    t80_a_switch_c(
+        "a switch -c",
+        vec![TaskFlag::BranchSwitched, TaskFlag::AgentCommitsFolded],
+        |lab, clone, _| {
+            lab.hg(clone, &["switch", "-q", "-c", "other"]);
+            put(clone, "g.txt", "on other\n");
+            lab.hg(clone, &["commit", "-q", "-am", "other"]);
+        },
+    );
+    t80_b_detach("b detach", vec![TaskFlag::BranchSwitched], |lab, clone, _| {
+        lab.hg(clone, &["checkout", "-q", "--detach"]);
+    });
+    t80_d_same_named_tag("d same-named tag", vec![], |lab, clone, _| {
+        let first = lab.hg(clone, &["rev-list", "--max-parents=0", "HEAD"]);
+        let branch = lab.hg(clone, &["symbolic-ref", "--short", "HEAD"]);
+        lab.hg(clone, &["tag", &branch, &first]);
+    });
 }
 
 /// T-P2.2-81: rewritten history is flagged; the commit still builds on the start (K6, K2, A7).

@@ -4,7 +4,6 @@
     clippy::assert_is_empty,
     clippy::format_collect,
     clippy::format_push_string,
-    clippy::type_complexity,
     reason = "test cases favour plain formatting and row tables"
 )]
 
@@ -14,6 +13,9 @@
 )]
 #[path = "../p1_4/fixture.rs"]
 mod fixture;
+#[macro_use]
+#[path = "../p2_2/rows.rs"]
+mod rows;
 #[expect(
     dead_code,
     reason = "the P2.2 harness serves its own target; this one uses part of it"
