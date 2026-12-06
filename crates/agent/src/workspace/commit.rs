@@ -49,8 +49,61 @@ pub(crate) struct InClone<'a> {
     pub(crate) own_index: PathBuf,
     pub(crate) deadline: Instant,
     pub(crate) flags: Vec<TaskFlag>,
+    /// The operation's one `git --version` text (perf Z2.1).
+    pub(crate) version: String,
     /// Kills a call in flight; cleared once the branch is about to move (P2.5 C6, Y13).
     pub(crate) cancel: Option<&'a CancelToken>,
+}
+
+/// What [`InClone::stage`] made: the tree, what it left out, and the start's tree (perf Z2.5).
+pub(crate) struct Staged {
+    pub(crate) tree: String,
+    pub(crate) skipped: Vec<SkippedPath>,
+    pub(crate) start_tree: String,
+    /// The changes from the start's tree to `tree`, when the comparison that looked for links already gave them (perf Z2.6).
+    changes: Option<Vec<ChangedPath>>,
+}
+
+/// One `diff-tree -r -z --raw --no-renames` entry: its `:<old mode> <new mode> <old> <new> <status>` field and its path.
+type RawLine = (String, String);
+
+fn raw_lines(fields: &[String]) -> Vec<RawLine> {
+    fields
+        .chunks(2)
+        .filter_map(|pair| match pair {
+            [meta, path] => Some((meta.clone(), path.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// New link (120000) or submodule (160000) entries the tree would hold, which K1 never commits.
+fn special_entries(raw: &[RawLine]) -> Vec<(String, String)> {
+    raw.iter()
+        .filter_map(|(meta, path)| {
+            let new_mode = meta.trim_start_matches(':').split(' ').nth(1).unwrap_or("");
+            (new_mode == "120000" || new_mode == "160000")
+                .then(|| (path.clone(), new_mode.to_owned()))
+        })
+        .collect()
+}
+
+/// The changed paths of a comparison, by its status letters (K4).
+fn changed_paths(raw: &[RawLine]) -> Vec<ChangedPath> {
+    raw.iter()
+        .filter_map(|(meta, path)| {
+            let status = match meta.rsplit(' ').next()?.chars().next()? {
+                'A' => ChangeStatus::Added,
+                'D' => ChangeStatus::Deleted,
+                'T' => ChangeStatus::TypeChanged,
+                _ => ChangeStatus::Modified,
+            };
+            Some(ChangedPath {
+                path: path.clone(),
+                status,
+            })
+        })
+        .collect()
 }
 
 fn git_error(e: GitFail, flags: &[TaskFlag]) -> WorkspaceError {
@@ -90,15 +143,15 @@ impl<'a> InClone<'a> {
             return Err(WorkspaceError::NoClone);
         }
         // G8, Y14 on Q38: a git that became too old refuses the operation without damaging the workspace.
-        match super::checks::git_version(&git) {
-            Some(v) if super::checks::new_enough(&v) => {}
+        let version = match super::checks::git_version(&git) {
+            Some(v) if super::checks::new_enough(&v) => v,
             Some(v) => {
                 return Err(WorkspaceError::Git(format!(
                     "svapna needs git 2.45.2 or later; this is {v}"
                 )));
             }
             None => return Err(WorkspaceError::Git("git could not be run".to_owned())),
-        }
+        };
         let mut op = Self {
             git,
             env,
@@ -109,6 +162,7 @@ impl<'a> InClone<'a> {
             own_index: svapna_store::layout::workspace_index_path(store.root(), chat),
             deadline: Instant::now() + WRITE_TIMEOUT,
             flags: Vec::new(),
+            version,
             cancel: None,
         };
         // Y10: the recorded path must be a real folder directly under a real svwt before anything reads or writes there.
@@ -204,12 +258,29 @@ impl<'a> InClone<'a> {
             }
         }
         let baseline = self.record.baseline_commit.clone();
-        for commit in commits.iter().copied().chain(baseline.as_deref()) {
-            let out = self.call(
-                self.at(),
-                Call::new(["cat-file", "-e", &format!("{commit}^{{commit}}")]),
-            )?;
-            if !out.ok {
+        let needed: Vec<&str> = commits.iter().copied().chain(baseline.as_deref()).collect();
+        if needed.is_empty() {
+            return Ok(());
+        }
+        // perf Z2.8: one batch check, a line per commit in order; anything but `<id> commit <size>` is missing.
+        let mut lines = String::new();
+        for commit in &needed {
+            lines.push_str(commit);
+            lines.push_str("^{commit}\n");
+        }
+        let list = TempFile::new(&self.env.tmp(), lines.as_bytes()).map_err(|e| io_error(&e))?;
+        let out = self.call(
+            self.at(),
+            Call::new(["cat-file", "--batch-check"]).stdin(list.path()),
+        )?;
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let mut answers = text.lines();
+        for commit in needed {
+            let found = out.ok
+                && answers
+                    .next()
+                    .is_some_and(|line| line.split(' ').nth(1) == Some("commit"));
+            if !found {
                 return Err(self.damage(format!("commit {commit} is missing")));
             }
         }
@@ -290,10 +361,7 @@ impl<'a> InClone<'a> {
         clippy::too_many_lines,
         reason = "one staging sequence, each step a few lines"
     )]
-    pub(crate) fn stage(
-        &mut self,
-        start: Option<&str>,
-    ) -> Result<(String, Vec<SkippedPath>), WorkspaceError> {
+    pub(crate) fn stage(&mut self, start: Option<&str>) -> Result<Staged, WorkspaceError> {
         let own_read = match start {
             Some(s) => self.call(self.own(), Call::new(["read-tree", "--reset", s]))?,
             None => self.call(self.own(), Call::new(["read-tree", "--empty"]))?,
@@ -424,8 +492,11 @@ impl<'a> InClone<'a> {
             )?
             .text();
         let start_tree = self.tree_of(start)?;
-        let reverts = self.special_entries(&start_tree, &tree)?;
+        let raw = self.raw_diff(&start_tree, &tree, "the trees could not be compared")?;
+        let reverts = special_entries(&raw);
+        let mut changes = Some(changed_paths(&raw));
         if !reverts.is_empty() {
+            changes = None;
             self.revert(start, &reverts)?;
             for (path, mode) in &reverts {
                 let kind = if mode == "160000" {
@@ -445,7 +516,23 @@ impl<'a> InClone<'a> {
                 )?
                 .text();
         }
-        Ok((tree, skipped))
+        Ok(Staged {
+            tree,
+            skipped,
+            start_tree,
+            changes,
+        })
+    }
+
+    /// The changed paths from the start's tree to the staged tree (K4), compared again only when `stage` reverted an entry.
+    pub(crate) fn staged_changes(
+        &self,
+        staged: &Staged,
+    ) -> Result<Vec<ChangedPath>, WorkspaceError> {
+        match &staged.changes {
+            Some(changes) => Ok(changes.clone()),
+            None => self.changes(&staged.start_tree, &staged.tree),
+        }
     }
 
     /// The tracked files whose content changed: those whose stat data differ, plus, for a same-size edit with its old timestamp put back (Y14 on Q36), those whose content differs though their stat data match; a file that stays locked counts as its stat data say.
@@ -673,30 +760,14 @@ impl<'a> InClone<'a> {
             .collect())
     }
 
-    /// New link (120000) or submodule (160000) entries the tree would hold, which K1 never commits.
-    fn special_entries(
-        &self,
-        from: &str,
-        to: &str,
-    ) -> Result<Vec<(String, String)>, WorkspaceError> {
+    /// `diff-tree -r -z --raw --no-renames` between two trees.
+    fn raw_diff(&self, from: &str, to: &str, what: &str) -> Result<Vec<RawLine>, WorkspaceError> {
         let out = self.must(
             self.at(),
             Call::new(["diff-tree", "-r", "-z", "--raw", "--no-renames", from, to]),
-            "the trees could not be compared",
+            what,
         )?;
-        let fields = out.nul_list();
-        let mut found = Vec::new();
-        let mut i = 0;
-        while i + 1 < fields.len() {
-            let meta = &fields[i];
-            let path = &fields[i + 1];
-            i += 2;
-            let new_mode = meta.trim_start_matches(':').split(' ').nth(1).unwrap_or("");
-            if new_mode == "120000" || new_mode == "160000" {
-                found.push((path.clone(), new_mode.to_owned()));
-            }
-        }
-        Ok(found)
+        Ok(raw_lines(&out.nul_list()))
     }
 
     /// Puts paths back to `start`'s entries in svapna's index, or removes them.
@@ -772,37 +843,11 @@ impl<'a> InClone<'a> {
 
     /// The changed paths between two trees (K4).
     fn changes(&self, from: &str, to: &str) -> Result<Vec<ChangedPath>, WorkspaceError> {
-        let fields = self
-            .must(
-                self.at(),
-                Call::new([
-                    "diff-tree",
-                    "-r",
-                    "-z",
-                    "--no-renames",
-                    "--name-status",
-                    from,
-                    to,
-                ]),
-                "the changes could not be listed",
-            )?
-            .nul_list();
-        Ok(fields
-            .chunks(2)
-            .filter_map(|pair| {
-                let [status, path] = pair else { return None };
-                let status = match status.chars().next()? {
-                    'A' => ChangeStatus::Added,
-                    'D' => ChangeStatus::Deleted,
-                    'T' => ChangeStatus::TypeChanged,
-                    _ => ChangeStatus::Modified,
-                };
-                Some(ChangedPath {
-                    path: path.clone(),
-                    status,
-                })
-            })
-            .collect())
+        Ok(changed_paths(&self.raw_diff(
+            from,
+            to,
+            "the changes could not be listed",
+        )?))
     }
 
     /// A commit's patch id by K7: its diff against its first parent fed to `git patch-id --verbatim`.
@@ -957,8 +1002,8 @@ fn commit_task_inner(
     op.guard(&task_start.into_iter().collect::<Vec<_>>())?;
     let head = op.head()?;
     op.head_flags(task_start, &head)?;
-    let (tree, skipped) = op.stage(task_start)?;
-    let start_tree = op.tree_of(task_start)?;
+    let staged = op.stage(task_start)?;
+    let tree = staged.tree.clone();
     if head.1.as_deref() != task_start {
         let own = match head.1.as_deref() {
             Some(h) => op.own_earlier_commit(h, task_start, task_id, &tree)?,
@@ -971,7 +1016,7 @@ fn commit_task_inner(
     if cancel.is_some_and(CancelToken::is_cancelled) {
         return Err(WorkspaceError::Cancelled);
     }
-    if tree == start_tree {
+    if tree == staged.start_tree {
         op.cancel = None;
         op.point_branch(task_start)?;
         op.adopt_own_index()?;
@@ -979,7 +1024,7 @@ fn commit_task_inner(
             commit: None,
             patch_id: None,
             changed: Vec::new(),
-            skipped,
+            skipped: staged.skipped,
             flags: op.flags,
             identity_fallbacks: Vec::new(),
         });
@@ -1014,12 +1059,12 @@ fn commit_task_inner(
     op.point_branch(Some(&commit))?;
     op.adopt_own_index()?;
     let patch_id = op.patch_id(task_start, &commit)?;
-    let changed = op.changes(&start_tree, &tree)?;
+    let changed = op.staged_changes(&staged)?;
     Ok(CommitResult {
         commit: Some(commit),
         patch_id,
         changed,
-        skipped,
+        skipped: staged.skipped,
         flags: op.flags,
         identity_fallbacks,
     })
@@ -1144,9 +1189,8 @@ pub fn discard_task(
         }
     }
     // The clone's index becomes svapna's staged view of the work tree, which holds no path through a link, so the reset below removes and writes only inside the clone.
-    let (staged, _) = op.stage(task_start)?;
-    let start_tree = op.tree_of(task_start)?;
-    let mut changed = op.changes(&start_tree, &staged)?;
+    let staged = op.stage(task_start)?;
+    let mut changed = op.staged_changes(&staged)?;
     let removed_files: std::collections::HashSet<&String> = untracked.iter().collect();
     changed.extend(
         removed

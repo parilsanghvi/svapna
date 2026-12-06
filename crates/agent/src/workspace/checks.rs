@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use regex::Regex;
 use svapna_protocol::ReadOnlyReason;
 use svapna_store::GitIdentity;
 use svapna_winsys::fsinfo;
@@ -14,6 +15,105 @@ use super::git::{At, Git, GitFail, parse_version};
 
 /// The minimum git version: 2.45.2, with 2.45.1's clone and ownership fixes and its regression fix (G8).
 pub const MIN_GIT_VERSION: (u32, u32, u32) = (2, 45, 2);
+
+/// Every plain checkout key the checks and G1 read, as one `--get-regexp` (perf Z2.2).
+const CHECKOUT_CONFIG: &str = r"^(extensions\.partialclone|remote\..*\.promisor|remote\..*\.partialclonefilter|(author|committer|user)\.(name|email)|core\.(autocrlf|eol))$|^(filter|diff)\.";
+/// Y8's partial-clone keys.
+const PARTIAL: &str =
+    r"^(extensions\.partialclone|remote\..*\.promisor|remote\..*\.partialclonefilter)$";
+const FILTERS: &str = r"^filter\.";
+const IDENTITY: &str = r"^(author|committer|user)\.(name|email)$";
+const LINE_ENDINGS: &str = r"^core\.(autocrlf|eol)$";
+/// G1's filter and diff drivers (Q4).
+pub(crate) const DRIVERS: &str = r"^(filter|diff)\.";
+/// The path keys, read with `--path` and never with the plain keys, whose names and emails `--path` would expand (perf Z2.3).
+const PATH_CONFIG: &str = r"^core\.(attributesfile|excludesfile|hookspath)$";
+
+/// `git config -z --get-regexp` entries in git's order: the key as git prints it, and its value (`None` for a key with no `=`).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ConfigEntries(Vec<(String, Option<String>)>);
+
+impl ConfigEntries {
+    fn parse(stdout: &[u8]) -> Self {
+        Self(
+            stdout
+                .split(|b| *b == 0)
+                .filter(|e| !e.is_empty())
+                .map(|e| {
+                    let e = String::from_utf8_lossy(e);
+                    match e.split_once('\n') {
+                        Some((key, value)) => (key.to_owned(), Some(value.to_owned())),
+                        None => (e.into_owned(), None),
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    /// The entries whose key `pattern` matches, as the consumer's own `--get-regexp` would give them.
+    pub(crate) fn matching(&self, pattern: &str) -> Vec<(&str, Option<&str>)> {
+        let Ok(re) = Regex::new(pattern) else {
+            return Vec::new();
+        };
+        self.0
+            .iter()
+            .filter(|(key, _)| re.is_match(key))
+            .map(|(key, value)| (key.as_str(), value.as_deref()))
+            .collect()
+    }
+
+    /// The last value of `key` (lower-case), as `--get` gives it, trimmed.
+    fn last(&self, key: &str) -> Option<String> {
+        self.0
+            .iter()
+            .rev()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_deref().unwrap_or("").trim().to_owned())
+    }
+}
+
+/// One `git config -z [--path] --get-regexp`; exit code 1 is no keys, any other failure `None`.
+fn config_entries(
+    git: &Git,
+    top: &Path,
+    path: bool,
+    pattern: &str,
+) -> Result<Option<ConfigEntries>, GitFail> {
+    let mut args = vec!["config", "-z"];
+    if path {
+        args.push("--path");
+    }
+    args.extend(["--get-regexp", pattern]);
+    let out = git.read(At::Checkout(top), &args)?;
+    Ok(match (out.ok, out.code) {
+        (true, _) => Some(ConfigEntries::parse(&out.stdout)),
+        (false, Some(1)) => Some(ConfigEntries::default()),
+        _ => None,
+    })
+}
+
+/// The checkout's path keys, or `None` when the one read failed and each consumer reads its own key as before (perf Z2.3).
+fn path_config(git: &Git, top: &Path) -> Option<ConfigEntries> {
+    config_entries(git, top, true, PATH_CONFIG).ok().flatten()
+}
+
+/// A path key's value, from the shared read or, when that failed, its own `--path --get` (perf Z2.3).
+pub(crate) fn path_value(
+    git: &Git,
+    top: &Path,
+    paths: Option<&ConfigEntries>,
+    key: &str,
+) -> Option<String> {
+    let value = if let Some(paths) = paths {
+        paths.last(&key.to_lowercase())?
+    } else {
+        git.read(At::Checkout(top), &["config", "--path", "--get", key])
+            .ok()
+            .filter(|o| o.ok)?
+            .text()
+    };
+    (!value.is_empty()).then_some(value)
+}
 
 /// Files in a checkout's git folder that mean an operation is in progress (N1).
 const IN_PROGRESS: [&str; 6] = [
@@ -87,6 +187,10 @@ pub(crate) struct CheckoutInfo {
     pub(crate) identity: GitIdentity,
     pub(crate) autocrlf: Option<String>,
     pub(crate) eol: Option<String>,
+    /// The plain keys of [`CHECKOUT_CONFIG`] (perf Z2.2).
+    pub(crate) config: ConfigEntries,
+    /// The path keys, `None` when their shared read failed (perf Z2.3).
+    pub(crate) paths: Option<ConfigEntries>,
 }
 
 fn backslashes(s: &str) -> String {
@@ -125,14 +229,9 @@ fn filters_named(text: &str) -> Vec<String> {
 }
 
 /// The user's global attributes file, as git finds it.
-fn global_attributes(git: &Git, top: &Path) -> Option<PathBuf> {
-    if let Ok(out) = git.read(
-        At::Checkout(top),
-        &["config", "--path", "--get", "core.attributesFile"],
-    ) && out.ok
-        && !out.text().is_empty()
-    {
-        return Some(PathBuf::from(out.text()));
+fn global_attributes(git: &Git, top: &Path, paths: Option<&ConfigEntries>) -> Option<PathBuf> {
+    if let Some(file) = path_value(git, top, paths, "core.attributesFile") {
+        return Some(PathBuf::from(file));
     }
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -145,14 +244,12 @@ fn global_attributes(git: &Git, top: &Path) -> Option<PathBuf> {
 }
 
 /// The checkout's configured filter drivers, lower-cased.
-fn filter_drivers(git: &Git, top: &Path) -> HashSet<String> {
-    let Ok(out) = git.read(At::Checkout(top), &["config", "--get-regexp", r"^filter\."]) else {
-        return HashSet::new();
-    };
-    out.text()
-        .lines()
-        .filter_map(|line| {
-            let key = line.split_whitespace().next()?.strip_prefix("filter.")?;
+fn filter_drivers(config: &ConfigEntries) -> HashSet<String> {
+    config
+        .matching(FILTERS)
+        .into_iter()
+        .filter_map(|(key, _)| {
+            let key = key.strip_prefix("filter.")?;
             let (name, field) = key.rsplit_once('.')?;
             matches!(field, "clean" | "smudge" | "process").then(|| name.to_lowercase())
         })
@@ -170,7 +267,7 @@ fn names_filter(text: &str, drivers: &HashSet<String>) -> bool {
 /// The `filters` check over the base commit's and the working tree's attributes files (N1).
 fn uses_filters(git: &Git, info: &CheckoutInfo, attribute_paths: &[String]) -> Result<bool, ()> {
     let top = &info.top_path;
-    let drivers = filter_drivers(git, top);
+    let drivers = filter_drivers(&info.config);
     if let Some(base) = &info.base {
         for path in attribute_paths {
             let out = git
@@ -202,7 +299,7 @@ fn uses_filters(git: &Git, info: &CheckoutInfo, attribute_paths: &[String]) -> R
             .map(|p| super::fsops::under(top, p)),
     );
     on_disk.push(info.common_dir.join("info").join("attributes"));
-    if let Some(global) = global_attributes(git, top) {
+    if let Some(global) = global_attributes(git, top, info.paths.as_ref()) {
         on_disk.push(global);
     }
     for file in on_disk {
@@ -223,67 +320,55 @@ fn is_attributes_file(path: &str) -> bool {
 
 /// The identity in the checkout's config (K3); `None` when git can't read it.
 pub(crate) fn read_identity(git: &Git, top: &Path) -> Option<GitIdentity> {
-    let out = git
-        .read(
-            At::Checkout(top),
-            &[
-                "config",
-                "--get-regexp",
-                r"^(author|committer|user)\.(name|email)$",
-            ],
-        )
-        .ok()?;
-    if !out.ok && out.code != Some(1) {
-        return None;
-    }
+    config_entries(git, top, false, IDENTITY)
+        .ok()
+        .flatten()
+        .map(|config| identity(&config))
+}
+
+/// The identity among the checkout's keys, user.* standing in for a missing author or committer field (K3).
+fn identity(config: &ConfigEntries) -> GitIdentity {
     let mut values = std::collections::HashMap::new();
-    for line in String::from_utf8_lossy(&out.stdout).lines() {
-        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
-        values.insert(key.to_lowercase(), value.to_owned());
+    for (key, value) in config.matching(IDENTITY) {
+        values.insert(key.to_lowercase(), value.unwrap_or("").to_owned());
     }
     let get = |a: &str, b: &str| values.get(a).or_else(|| values.get(b)).cloned();
-    Some(GitIdentity {
+    GitIdentity {
         author_name: get("author.name", "user.name"),
         author_email: get("author.email", "user.email"),
         committer_name: get("committer.name", "user.name"),
         committer_email: get("committer.email", "user.email"),
-    })
+    }
 }
 
 /// `core.autocrlf` and `core.eol` as the checkout sees them, checked against git's values (W4).
-fn line_endings(git: &Git, top: &Path) -> (Option<String>, Option<String>) {
+fn line_endings(config: &ConfigEntries) -> (Option<String>, Option<String>) {
     let mut autocrlf = None;
     let mut eol = None;
-    if let Ok(out) = git.read(
-        At::Checkout(top),
-        &["config", "--get-regexp", r"^core\.(autocrlf|eol)$"],
-    ) {
-        for line in out.text().lines() {
-            let (key, value) = line.split_once(' ').unwrap_or((line, ""));
-            let value = value.trim().to_lowercase();
-            match key.to_lowercase().as_str() {
-                "core.autocrlf" => {
-                    autocrlf = Some(
-                        match value.as_str() {
-                            "true" | "yes" | "on" | "1" => "true",
-                            "input" => "input",
-                            _ => "false",
-                        }
-                        .to_owned(),
-                    );
-                }
-                "core.eol" => {
-                    eol = Some(
-                        match value.as_str() {
-                            "lf" => "lf",
-                            "crlf" => "crlf",
-                            _ => "native",
-                        }
-                        .to_owned(),
-                    );
-                }
-                _ => {}
+    for (key, value) in config.matching(LINE_ENDINGS) {
+        let value = value.unwrap_or("").trim().to_lowercase();
+        match key.to_lowercase().as_str() {
+            "core.autocrlf" => {
+                autocrlf = Some(
+                    match value.as_str() {
+                        "true" | "yes" | "on" | "1" => "true",
+                        "input" => "input",
+                        _ => "false",
+                    }
+                    .to_owned(),
+                );
             }
+            "core.eol" => {
+                eol = Some(
+                    match value.as_str() {
+                        "lf" => "lf",
+                        "crlf" => "crlf",
+                        _ => "native",
+                    }
+                    .to_owned(),
+                );
+            }
+            _ => {}
         }
     }
     (autocrlf, eol)
@@ -313,7 +398,7 @@ fn refused(e: &GitFail, version: &str) -> ReadOnly {
     }
 }
 
-/// Checks a picked folder in N1's order; every check only reads the checkout.
+/// Checks a picked folder in N1's order; every check only reads the checkout. `version` is the operation's own `git --version` text when it already read one (perf Z2.1).
 #[expect(
     clippy::too_many_lines,
     reason = "N1's checks in their order, each one short"
@@ -322,6 +407,7 @@ pub(crate) fn check_folder(
     env: &WorkspaceEnv,
     git: Option<&Git>,
     folder: &Path,
+    version: Option<&str>,
 ) -> Result<CheckoutInfo, ReadOnly> {
     if let (Ok(picked), Ok(root)) = (
         fsinfo::final_path(folder),
@@ -333,7 +419,7 @@ pub(crate) fn check_folder(
     let Some(git) = git else {
         return Err(read_only(ReadOnlyReason::GitMissing, None));
     };
-    let Some(version) = git_version(git) else {
+    let Some(version) = version.map(str::to_owned).or_else(|| git_version(git)) else {
         return Err(read_only(ReadOnlyReason::GitMissing, None));
     };
     let v = version.as_str();
@@ -388,22 +474,14 @@ pub(crate) fn check_folder(
             read_only(ReadOnlyReason::GitRefused, Some(v))
         });
     }
-    // Y8: shallow or partial, from files and config, before any object is read.
-    let partial = git
-        .read(
-            At::Checkout(&top_path),
-            &[
-                "config",
-                "--get-regexp",
-                r"^(extensions\.partialclone|remote\..*\.promisor|remote\..*\.partialclonefilter)$",
-            ],
-        )
-        .map_err(|e| refused(&e, v))?;
-    let partial = partial.ok
-        && partial.text().lines().any(|line| {
-            let value = line.split_once(' ').map_or("", |(_, v)| v).trim();
-            !value.is_empty() && !value.eq_ignore_ascii_case("false")
-        });
+    // Y8: shallow or partial, from files and config, before any object is read; the one config read serves every later plain key (perf Z2.2).
+    let config = config_entries(git, &top_path, false, CHECKOUT_CONFIG)
+        .map_err(|e| refused(&e, v))?
+        .unwrap_or_default();
+    let partial = config.matching(PARTIAL).into_iter().any(|(_, value)| {
+        let value = value.unwrap_or("").trim();
+        !value.is_empty() && !value.eq_ignore_ascii_case("false")
+    });
     if partial || fs::symlink_metadata(common_dir.join("shallow")).is_ok() {
         return Err(read_only(ReadOnlyReason::ShallowOrPartial, Some(v)));
     }
@@ -422,13 +500,27 @@ pub(crate) fn check_folder(
     if !unmerged.stdout.is_empty() {
         return Err(read_only(ReadOnlyReason::MidOperation, Some(v)));
     }
+    // perf Z2.4: line 1 is the object format, also on an unborn HEAD's exit 1; line 2 the base commit.
     let head = git
         .read(
             At::Checkout(&top_path),
-            &["rev-parse", "-q", "--verify", "HEAD^{commit}"],
+            &[
+                "rev-parse",
+                "--show-object-format",
+                "-q",
+                "--verify",
+                "HEAD^{commit}",
+            ],
         )
         .map_err(|e| refused(&e, v))?;
-    let head_commit = (head.ok && !head.text().is_empty()).then(|| head.text());
+    let head_text = head.text();
+    let mut head_lines = head_text.lines().map(str::trim);
+    let format = head_lines.next().unwrap_or("");
+    let head_commit = head
+        .ok
+        .then(|| head_lines.next().unwrap_or("").to_owned())
+        .filter(|c| !c.is_empty());
+    let object_format = (format == "sha256").then(|| "sha256".to_owned());
     let branch = git
         .read(
             At::Checkout(&top_path),
@@ -436,13 +528,6 @@ pub(crate) fn check_folder(
         )
         .map_err(|e| refused(&e, v))?;
     let source_branch = (branch.ok && !branch.text().is_empty()).then(|| branch.text());
-    let format = git
-        .read(
-            At::Checkout(&top_path),
-            &["rev-parse", "--show-object-format"],
-        )
-        .map_err(|e| refused(&e, v))?;
-    let object_format = (format.ok && format.text() == "sha256").then(|| "sha256".to_owned());
     let mut attribute_paths = Vec::new();
     if let Some(base) = &head_commit {
         let tree = git
@@ -466,8 +551,9 @@ pub(crate) fn check_folder(
             }
         }
     }
-    let identity = read_identity(git, &top_path).unwrap_or_default();
-    let (autocrlf, eol) = line_endings(git, &top_path);
+    let identity = identity(&config);
+    let (autocrlf, eol) = line_endings(&config);
+    let paths = path_config(git, &top_path);
     let info = CheckoutInfo {
         start_folder: start_folder(folder, &top_path),
         top,
@@ -480,6 +566,8 @@ pub(crate) fn check_folder(
         identity,
         autocrlf,
         eol,
+        config,
+        paths,
     };
     match uses_filters(git, &info, &attribute_paths) {
         Ok(false) => Ok(info),
@@ -491,13 +579,13 @@ pub(crate) fn check_folder(
 /// The checkout's global excludes then its `info/exclude`, so the checkout's own file wins (W4, Y1).
 pub(crate) fn exclude_text(env: &WorkspaceEnv, git: &Git, info: &CheckoutInfo) -> String {
     let global = env.global_excludes.clone().or_else(|| {
-        git.read(
-            At::Checkout(&info.top_path),
-            &["config", "--path", "--get", "core.excludesFile"],
+        path_value(
+            git,
+            &info.top_path,
+            info.paths.as_ref(),
+            "core.excludesFile",
         )
-        .ok()
-        .filter(|o| o.ok && !o.text().is_empty())
-        .map(|o| PathBuf::from(o.text()))
+        .map(PathBuf::from)
     });
     let mut text = String::new();
     for file in global

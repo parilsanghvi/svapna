@@ -10,11 +10,11 @@ use serde_json::{Value, json};
 use svapna_protocol::{BringBackHeldReason, ReadOnlyReason};
 use svapna_winsys::fsinfo;
 
-use super::checks::check_folder;
+use super::WorkspaceError;
+use super::checks::{CheckoutInfo, DRIVERS, check_folder, path_value};
 use super::commit::{InClone, PATCH_DIFF};
 use super::fsops::{TempFile, is_within, same_path, under};
 use super::git::{At, Call, Git, WRITE_TIMEOUT};
-use super::{WorkspaceEnv, WorkspaceError};
 
 /// How a path changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,28 +144,28 @@ fn not_ready(reason: ReadOnlyReason) -> &'static str {
     }
 }
 
-/// G1: P2.2 N1's checks again, plus a bisect in progress and a `.git` that is a file or a link.
-fn checkout_problem(env: &WorkspaceEnv, git: &Git, top: &Path) -> Option<&'static str> {
-    let info = match check_folder(env, Some(git), top) {
+/// G1: P2.2 N1's checks again with the operation's git version, plus a bisect in progress and a `.git` that is a file or a link; the checkout's facts when none fails.
+fn checkout_problem(op: &InClone<'_>, top: &Path) -> Result<CheckoutInfo, &'static str> {
+    let info = match check_folder(op.env, Some(&op.git), top, Some(&op.version)) {
         Ok(info) => info,
-        Err(ro) => return Some(not_ready(ro.reason)),
+        Err(ro) => return Err(not_ready(ro.reason)),
     };
     let same_top = match (fsinfo::final_path(&info.top_path), fsinfo::final_path(top)) {
         (Ok(a), Ok(b)) => same_path(&a, &b),
         _ => false,
     };
     if !same_top {
-        return Some("it is no longer the top folder of its repo");
+        return Err("it is no longer the top folder of its repo");
     }
     let dot_git = top.join(".git");
     match fsinfo::entry_info(&dot_git) {
         Ok(i) if i.is_directory() && !i.is_reparse_point() => {}
-        _ => return Some("its .git folder is a link or points elsewhere"),
+        _ => return Err("its .git folder is a link or points elsewhere"),
     }
     if fs::symlink_metadata(dot_git.join("BISECT_LOG")).is_ok() {
-        return Some("a bisect is in progress there");
+        return Err("a bisect is in progress there");
     }
-    None
+    Ok(info)
 }
 
 /// One raw entry of the change: old mode, new mode, old blob, new blob, path.
@@ -247,18 +247,8 @@ fn is_risky(path: &str, hooks: Option<&str>) -> bool {
 }
 
 /// The checkout's `core.hooksPath` as a lower-cased `/`-separated path inside it, if it names one.
-fn hooks_prefix(git: &Git, top: &Path) -> Option<String> {
-    let out = git
-        .read(
-            At::Checkout(top),
-            &["config", "--path", "--get", "core.hooksPath"],
-        )
-        .ok()
-        .filter(|o| o.ok)?;
-    let text = out.text();
-    if text.is_empty() {
-        return None;
-    }
+fn hooks_prefix(git: &Git, top: &Path, info: &CheckoutInfo) -> Option<String> {
+    let text = path_value(git, top, info.paths.as_ref(), "core.hooksPath")?;
     let named = PathBuf::from(text.replace('/', "\\"));
     let abs = if named.is_absolute() {
         named
@@ -289,19 +279,10 @@ fn hooks_prefix(git: &Git, top: &Path) -> Option<String> {
 }
 
 /// The checkout's configured filter drivers and diff drivers with a textconv or command, lower-cased (Q4).
-fn drivers(git: &Git, top: &Path) -> (HashSet<String>, HashSet<String>) {
+fn drivers(info: &CheckoutInfo) -> (HashSet<String>, HashSet<String>) {
     let mut filters = HashSet::new();
     let mut diffs = HashSet::new();
-    let Ok(out) = git.read(
-        At::Checkout(top),
-        &["config", "--get-regexp", r"^(filter|diff)\."],
-    ) else {
-        return (filters, diffs);
-    };
-    for line in out.text().lines() {
-        let Some(key) = line.split_whitespace().next() else {
-            continue;
-        };
+    for (key, _) in info.config.matching(DRIVERS) {
         let lower = key.to_lowercase();
         let (section, rest) = lower.split_once('.').unwrap_or(("", ""));
         let Some((name, field)) = rest.rsplit_once('.') else {
@@ -384,13 +365,16 @@ pub(crate) fn check(
     to: &str,
     consent: bool,
 ) -> Result<Result<Plan, Hold>, WorkspaceError> {
-    if let Some(detail) = checkout_problem(op.env, &op.git, top) {
-        return Ok(Err(Hold {
-            reason: BringBackHeldReason::CheckoutNotReady,
-            paths: Vec::new(),
-            detail: Some(detail.to_owned()),
-        }));
-    }
+    let info = match checkout_problem(op, top) {
+        Ok(info) => info,
+        Err(detail) => {
+            return Ok(Err(Hold {
+                reason: BringBackHeldReason::CheckoutNotReady,
+                paths: Vec::new(),
+                detail: Some(detail.to_owned()),
+            }));
+        }
+    };
     let from = match from {
         Some(f) => f.to_owned(),
         None => op.tree_of(None)?,
@@ -429,7 +413,7 @@ pub(crate) fn check(
             );
         }
     }
-    let (filters, diffs) = drivers(&op.git, top);
+    let (filters, diffs) = drivers(&info);
     for c in &changes {
         let name = c.path.rsplit('/').next().unwrap_or(&c.path);
         let Some(after) = &c.after else { continue };
@@ -462,7 +446,7 @@ pub(crate) fn check(
         return Ok(Err(hold(BringBackHeldReason::RiskyPath, dot_git)));
     }
     if !consent {
-        let hooks = hooks_prefix(&op.git, top);
+        let hooks = hooks_prefix(&op.git, top, &info);
         let risky: Vec<String> = changes
             .iter()
             .filter(|c| is_risky(&c.path, hooks.as_deref()))
