@@ -1,5 +1,5 @@
 // The sidebar of chats and the status line with its notices (P1.6 S1, S2, S11, S12, C28).
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RulesStatusParams } from "../generated/RulesStatusParams";
 import { CARD_COPY, DELETE_COPY, RULES_COPY, compact } from "../model/copy";
 import { type AppStore, type SidebarEntry, useAppState } from "../model/store";
@@ -24,7 +24,7 @@ function created(at: string): string {
     : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-// X1: a chat row's context menu; Esc or a click elsewhere closes it.
+// X1, U5: a chat row's menu from right-click or its ⋯ button; it takes focus, and Esc or a click elsewhere closes it.
 function RowMenu({
   store,
   chatId,
@@ -35,6 +35,10 @@ function RowMenu({
   onClose: () => void;
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const first = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    first.current?.focus();
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -45,7 +49,7 @@ function RowMenu({
     const onDown = (e: MouseEvent) => {
       if (
         !(e.target instanceof Element) ||
-        e.target.closest(".row-menu") === null
+        e.target.closest(".row-menu, .row-more") === null
       ) {
         onClose();
       }
@@ -60,6 +64,7 @@ function RowMenu({
   return (
     <div className="row-menu" role="menu">
       <button
+        ref={first}
         type="button"
         role="menuitem"
         disabled={!connected}
@@ -74,6 +79,32 @@ function RowMenu({
   );
 }
 
+// U5: Up, Down, Home and End move focus between the chat rows; Enter or a click opens one.
+function moveFocus(e: React.KeyboardEvent<HTMLUListElement>): void {
+  const rows = [
+    ...e.currentTarget.querySelectorAll<HTMLButtonElement>(".chat-row"),
+  ];
+  const at = rows.findIndex((row) => row === document.activeElement);
+  if (at < 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
+    return;
+  }
+  const to =
+    e.key === "ArrowDown"
+      ? Math.min(at + 1, rows.length - 1)
+      : e.key === "ArrowUp"
+        ? Math.max(at - 1, 0)
+        : e.key === "Home"
+          ? 0
+          : e.key === "End"
+            ? rows.length - 1
+            : null;
+  if (to === null) {
+    return;
+  }
+  e.preventDefault();
+  rows[to]?.focus();
+}
+
 export function Sidebar({ store }: { store: AppStore }) {
   const sidebar = useAppState(store, (s) => s.sidebar);
   const open = useAppState(store, (s) => s.openChatId);
@@ -82,6 +113,14 @@ export function Sidebar({ store }: { store: AppStore }) {
   const entries: SidebarEntry[] = Object.values(sidebar).sort((a, b) =>
     b.info.createdAt.localeCompare(a.info.createdAt),
   );
+  const closeMenu = (chatId: string) => {
+    setMenu(null);
+    document
+      .querySelector<HTMLButtonElement>(
+        `.chat-item[data-chat="${CSS.escape(chatId)}"] .row-more`,
+      )
+      ?.focus();
+  };
   return (
     <nav className="sidebar" aria-label="Chats">
       <button
@@ -94,56 +133,81 @@ export function Sidebar({ store }: { store: AppStore }) {
       >
         New chat <span className="hint">Ctrl+N</span>
       </button>
-      <ul>
-        {entries.map(({ info }) => (
-          <li key={info.chatId} className="chat-item">
-            <button
-              type="button"
-              className={info.chatId === open ? "chat-row open" : "chat-row"}
-              title={info.folder}
-              onClick={() => {
-                store.openChat(info.chatId);
-              }}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                setMenu(info.chatId);
-              }}
+      <ul onKeyDown={moveFocus}>
+        {entries.map(({ info }) => {
+          const isOpen = info.chatId === open;
+          const name = folderName(info.folder);
+          return (
+            <li
+              key={info.chatId}
+              className={isOpen ? "chat-item open" : "chat-item"}
+              data-chat={info.chatId}
             >
-              <span className="chat-folder">{folderName(info.folder)}</span>
-              <span className="chat-meta">
-                {created(info.createdAt)}
-                {info.pendingAsk ? (
-                  <span className="state waiting">{CARD_COPY.badge}</span>
-                ) : (
-                  <span className={`state ${info.state}`}>
-                    {STATE_LABEL[info.state] ?? info.state}
-                  </span>
-                )}
-              </span>
-            </button>
-            <button
-              type="button"
-              className="new-here"
-              aria-label={`Another chat in ${folderName(info.folder)}`}
-              title="New chat in this folder"
-              disabled={!connected}
-              onClick={() => {
-                void store.newChatIn(info.folder);
-              }}
-            >
-              +
-            </button>
-            {menu === info.chatId && (
-              <RowMenu
-                store={store}
-                chatId={info.chatId}
-                onClose={() => {
-                  setMenu(null);
+              <button
+                type="button"
+                className={isOpen ? "chat-row open" : "chat-row"}
+                title={info.folder}
+                aria-current={isOpen ? "page" : undefined}
+                onClick={() => {
+                  store.openChat(info.chatId);
                 }}
-              />
-            )}
-          </li>
-        ))}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenu(info.chatId);
+                }}
+              >
+                <span className="chat-folder">{name}</span>
+                <span className="chat-meta">
+                  <span className="chat-created">
+                    {created(info.createdAt)}
+                  </span>
+                  {info.pendingAsk ? (
+                    <span className="state waiting">{CARD_COPY.badge}</span>
+                  ) : (
+                    <span className={`state ${info.state}`}>
+                      {STATE_LABEL[info.state] ?? info.state}
+                    </span>
+                  )}
+                </span>
+              </button>
+              <span className="row-actions">
+                <button
+                  type="button"
+                  className="new-here ghost"
+                  aria-label={`Another chat in ${name}`}
+                  title="New chat in this folder"
+                  disabled={!connected}
+                  onClick={() => {
+                    void store.newChatIn(info.folder);
+                  }}
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  className="row-more ghost"
+                  aria-label={`More for ${name}`}
+                  aria-haspopup="menu"
+                  aria-expanded={menu === info.chatId}
+                  onClick={() => {
+                    setMenu(menu === info.chatId ? null : info.chatId);
+                  }}
+                >
+                  ⋯
+                </button>
+              </span>
+              {menu === info.chatId && (
+                <RowMenu
+                  store={store}
+                  chatId={info.chatId}
+                  onClose={() => {
+                    closeMenu(info.chatId);
+                  }}
+                />
+              )}
+            </li>
+          );
+        })}
       </ul>
     </nav>
   );
