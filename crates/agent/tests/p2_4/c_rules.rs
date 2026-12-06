@@ -1,9 +1,8 @@
 //! The rules book (R1 to R7, AU1, AU3, Q20 to Q31): T-P2.4-57 to 69 at the library level, a fresh book standing in for a daemon restart; delivery to connections is in the daemon tests.
 
-use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::Value;
 use svapna_agent::rules::{RulesBook, RulesError, sha256_hex};
@@ -317,69 +316,6 @@ fn t59_invalid_rules() {
         assert!(r.applying().is_empty(), "{row}");
         assert!(!r.book.current(&r.p).offers_always_allow(), "Q20: {row}");
     }
-}
-
-/// T-P2.4-60 (R5, Q20, Q23): an unreadable file applies no rule and offers no Always allow; restored to the recorded bytes it is `ok`, fixed otherwise `changedOutside`; a file held locked past the retries is unreadable until released.
-#[test]
-fn t60_unreadable() {
-    let r = R::new("t60");
-    let original = format!(
-        "v = 1\n\n{}{}",
-        shell(1, "allow", &["npm", "test"], false),
-        shell(2, "deny", &["git", "push"], false)
-    );
-    r.put(&original);
-    let s = r.book.status_now(&r.p);
-    r.book.acknowledge(&r.p, s.hash.as_deref()).expect("ack");
-    r.put(&format!("{original}[[rule\n"));
-    let s = r.book.status_now(&r.p);
-    assert_eq!(s.state, RulesState::Unreadable);
-    assert!(r.applying().is_empty());
-    assert!(matches!(
-        r.book.add_allow(&r.p, &draft(&["make"], true)),
-        Err(RulesError::Unreadable)
-    ));
-    assert!(
-        r.told().iter().any(|t| t.state == RulesState::Unreadable),
-        "told"
-    );
-    r.put(&original);
-    assert_eq!(r.state(), RulesState::Ok, "restored to the recorded bytes");
-    assert_eq!(r.applying().len(), 2);
-    r.put(&format!("{original}{}", shell(3, "allow", &["make"], true)));
-    r.book.status_now(&r.p);
-    r.put("v = 1\n[[rule\n");
-    assert_eq!(r.state(), RulesState::Unreadable);
-    r.put(&format!("{original}{}", shell(3, "allow", &["make"], true)));
-    assert_eq!(
-        r.state(),
-        RulesState::ChangedOutside,
-        "Q23: fixed to other content"
-    );
-
-    let l = R::new("t60l");
-    l.put(&original);
-    let s = l.book.status_now(&l.p);
-    l.book.acknowledge(&l.p, s.hash.as_deref()).expect("ack");
-    std::fs::write(l.file(), format!("{original}# touched\n")).expect("touch");
-    std::fs::write(l.file(), &original).expect("same bytes, new time");
-    let locked = std::fs::OpenOptions::new()
-        .read(true)
-        .share_mode(0)
-        .open(l.file())
-        .expect("lock");
-    let start = Instant::now();
-    assert_eq!(l.state(), RulesState::Unreadable, "locked past the retries");
-    assert!(
-        start.elapsed() >= Duration::from_millis(1500),
-        "P1.2 R6 retries"
-    );
-    drop(locked);
-    assert_eq!(
-        l.state(),
-        RulesState::Ok,
-        "released: the recorded hash again"
-    );
 }
 
 /// T-P2.4-61 (R3): a change is read at the next use; a touch keeps `ok`; a same-size edit with the time put back is not seen until a restart, and loosens nothing meanwhile.

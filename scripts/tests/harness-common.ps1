@@ -5,6 +5,8 @@ $ErrorActionPreference = 'Stop'
 
 $script:repoRoot = "$(& git -C $PSScriptRoot rev-parse --show-toplevel)".Trim()
 $script:results = New-Object System.Collections.Generic.List[object]
+$script:shimLog = $null
+$script:shimSteps = 0
 
 # Returns @{ Code; Text } with stdout and stderr merged; $Env applies to this call only ($null removes).
 function Invoke-Cmd {
@@ -51,8 +53,14 @@ function Add-Utf8([string]$Path, [string]$Text) {
 function Test-Case([string]$Id, [string]$Title, [scriptblock]$Body) {
     $start = Get-Date
     $problems = @()
+    if ($script:shimLog) {
+        $Title = "$Title (shimmed)"
+        $script:shimSteps = 0
+        Remove-Item -LiteralPath $script:shimLog -Force -ErrorAction SilentlyContinue
+    }
     try { $problems = @(& $Body | Where-Object { $null -ne $_ -and "$_" -ne '' }) }
     catch { $problems = @("exception: $($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)") }
+    if ($script:shimLog) { $problems += @(Test-ShimLog) }
     $secs = [int]((Get-Date) - $start).TotalSeconds
     if ($problems.Count -eq 0) { Write-Host "PASS $Id $Title (${secs}s)" }
     else {
@@ -60,6 +68,38 @@ function Test-Case([string]$Id, [string]$Title, [scriptblock]$Body) {
         foreach ($p in $problems) { Write-Host "     - $p" }
     }
     $script:results.Add([pscustomobject]@{ Id = $Id; Title = $Title; Pass = ($problems.Count -eq 0); Problems = $problems })
+}
+
+# -ShimBuilds: cargo.cmd and pnpm.cmd first on PATH turn cargo clippy, cargo test (but not gen-types' export_bindings) and tauri build into logged no-ops; every other call goes to the real tool.
+function Install-BuildShims([string]$WorkRoot) {
+    $dir = Join-Path $WorkRoot 'build-shims'
+    if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $log = Join-Path $dir 'shim.log'
+    $real = {
+        param($Name)
+        $hit = @(Get-Command $Name -CommandType Application -All -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.exe', '.cmd', '.bat') -and -not $_.Source.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) })
+        if ($hit.Count -eq 0) { throw "build shims: no real $Name on PATH" }
+        $hit[0].Source
+    }
+    $cargo = & $real 'cargo'
+    $pnpm = & $real 'pnpm'
+    $cargoCmd = @('@echo off', 'if /i "%~1"=="clippy" goto shim', 'if /i not "%~1"=="test" goto real', 'echo %* | findstr /C:"export_bindings" >nul && goto real', ':shim', ">>`"$log`" echo cargo %*", 'echo harness build shim: skipped cargo %*', 'exit /b 0', ':real', "`"$cargo`" %*", 'exit /b %ERRORLEVEL%')
+    $pnpmCmd = @('@echo off', 'echo %* | findstr /C:"exec tauri build" >nul && goto shim', "call `"$pnpm`" %*", 'exit /b %ERRORLEVEL%', ':shim', ">>`"$log`" echo pnpm %*", 'echo harness build shim: skipped pnpm %*', 'exit /b 0')
+    [System.IO.File]::WriteAllText((Join-Path $dir 'cargo.cmd'), (($cargoCmd -join "`r`n") + "`r`n"))
+    [System.IO.File]::WriteAllText((Join-Path $dir 'pnpm.cmd'), (($pnpmCmd -join "`r`n") + "`r`n"))
+    $env:PATH = "$dir;$env:PATH"
+    $script:shimLog = $log
+    Write-Host "==> build shims on: cargo clippy, cargo test and tauri build are skipped and logged to $log"
+}
+# Counts the ci.ps1 steps a shim should have caught; harmless when the shims are off.
+function Register-CiRun([string]$Text) {
+    $script:shimSteps += @([regex]::Matches($Text, '(?m)^==> (cargo clippy|cargo test)')).Count
+}
+function Test-ShimLog {
+    $lines = if (Test-Path -LiteralPath $script:shimLog) { @([System.IO.File]::ReadAllLines($script:shimLog)) } else { @() }
+    if ($lines.Count -eq 0) { 'shim log is empty: nothing was shimmed, so run this case without -ShimBuilds' }
+    elseif (@($lines | Where-Object { $_ -match '^cargo (clippy|test)' }).Count -lt $script:shimSteps) { "ci.ps1 started $($script:shimSteps) cargo clippy/test steps but the shim logged fewer: a real build ran" }
 }
 
 function Get-Tail([string]$Text, [int]$Lines = 25) {

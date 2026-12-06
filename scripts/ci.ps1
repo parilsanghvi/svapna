@@ -188,7 +188,7 @@ function Test-FixturePath([string]$Path) {
     $Path -match '(^|/)(fixtures?|__fixtures__|testdata|test-data|snapshots?|__snapshots__)/'
 }
 
-# @{ Name; Dir; Edition; Deps } per workspace crate, or $null if cargo metadata fails.
+# @{ Name; Dir; Edition; Deps; NormalDeps } per workspace crate, or $null if cargo metadata fails.
 function Get-WorkspaceCrates {
     $r = Invoke-NativeUtf8 'cargo' @('metadata', '--format-version', '1', '--no-deps', '--locked')
     if ($r.Code -ne 0) { return $null }
@@ -203,7 +203,11 @@ function Get-WorkspaceCrates {
         $deps = @($p.dependencies |
             Where-Object { $_.PSObject.Properties['path'] -and $_.path -and ($names -ccontains [string]$_.name) } |
             ForEach-Object { [string]$_.name } | Sort-Object -Unique)
-        $crates += @{ Name = [string]$p.name; Dir = "$rel/"; Edition = [string]$p.edition; Deps = $deps }
+        # C24.2a: normal and build dependencies, never dev-dependencies.
+        $normal = @($p.dependencies |
+            Where-Object { $_.PSObject.Properties['path'] -and $_.path -and ($names -ccontains [string]$_.name) -and [string]$_.kind -cne 'dev' } |
+            ForEach-Object { [string]$_.name } | Sort-Object -Unique)
+        $crates += @{ Name = [string]$p.name; Dir = "$rel/"; Edition = [string]$p.edition; Deps = $deps; NormalDeps = $normal }
     }
     return , $crates
 }
@@ -219,15 +223,15 @@ function Find-Crate([string]$Path, $Crates) {
     return $best
 }
 
-# C24.2: $Names plus every workspace crate that depends on one of them, directly or not.
-function Get-WithDependents([string[]]$Names, $Crates) {
+# C24.2: $Names plus every workspace crate that depends on one of them, directly or not, over the $Edges dependency lists.
+function Get-WithDependents([string[]]$Names, $Crates, [string]$Edges = 'Deps') {
     $set = New-Object System.Collections.Generic.HashSet[string]
     $queue = New-Object System.Collections.Generic.Queue[string]
     foreach ($n in $Names) { if ($set.Add($n)) { $queue.Enqueue($n) } }
     while ($queue.Count -gt 0) {
         $n = $queue.Dequeue()
         foreach ($c in @($Crates)) {
-            if ($c.Deps -ccontains $n -and $set.Add($c.Name)) { $queue.Enqueue($c.Name) }
+            if ($c[$Edges] -ccontains $n -and $set.Add($c.Name)) { $queue.Enqueue($c.Name) }
         }
     }
     @($set | Sort-Object)
@@ -336,7 +340,7 @@ function Get-ChangedFiles([string]$BaseSha) {
 # A value is the first file that needs the group (for the summary), or $null.
 function Get-Selection($Records, $Crates) {
     $s = @{ All = $null; Docs = $null; Rust = $null; Fmt = $null; Prettier = $null; Frontend = $null
-        Types = $null; CargoDeps = $null; NpmDeps = $null; Fixtures = $null; TestAll = $null; TestCrates = @() }
+        Types = $null; CargoDeps = $null; NpmDeps = $null; Fixtures = $null; TestAll = $null; TestCrates = @(); Devtools = $null; App = $null }
     $want = { param($Key, $Why) if ($null -eq $s[$Key]) { $s[$Key] = $Why } }
     $direct = @()
     foreach ($r in @($Records)) {
@@ -374,7 +378,17 @@ function Get-Selection($Records, $Crates) {
             default { & $want 'All' "unclassified change: $p" }
         }
     }
-    if ($direct.Count -gt 0 -and $null -eq $s.TestAll) { $s.TestCrates = @(Get-WithDependents ($direct | Sort-Object -Unique) $Crates) }
+    if ($null -ne $s.TestAll) {
+        & $want 'Devtools' $s.TestAll
+        & $want 'App' $s.TestAll
+    }
+    elseif ($direct.Count -gt 0) {
+        $names = @($direct | Sort-Object -Unique)
+        $s.TestCrates = @(Get-WithDependents $names $Crates)
+        # C24.2a: the devtools clippy pass and the debug app build run only for the crates they build.
+        if ($s.TestCrates -ccontains 'svapna-provider') { & $want 'Devtools' "svapna-provider is changed or depends on a changed crate ($($names -join ', '))" }
+        if (@(Get-WithDependents $names $Crates 'NormalDeps') -ccontains 'svapna-app') { & $want 'App' "svapna-app is changed or depends on a changed crate through normal or build dependencies ($($names -join ', '))" }
+    }
     return $s
 }
 
@@ -405,7 +419,8 @@ function Get-Plan($Sel, [string]$FullWhy) {
     & $pick 'deny' @($a, (& $g 'CargoDeps')) 'no change to a Cargo.toml, Cargo.lock or deny.toml'
     if ($Mode -eq 'hook') { $plan['app'] = @{ Run = $false; Why = 'hook mode: no app build, CI builds it' } }
     elseif ($AppBuild -eq 'release') { $plan['app'] = @{ Run = $true; Why = 'the release build always runs (-AppBuild release)' } }
-    else { & $pick 'app' @($a, (& $g 'Rust')) 'no Rust change (debug build, -AppBuild debug)' }
+    else { & $pick 'app' @($a, (& $g 'App')) 'svapna-app is not changed and depends on no changed crate through normal or build dependencies (debug build, -AppBuild debug)' }
+    & $pick 'devtools' @($a, (& $g 'Devtools')) 'svapna-provider is not changed and depends on no changed crate'
     # An empty list means the whole workspace.
     $plan['testCrates'] = @()
     $plan['testWhy'] = $plan['rust'].Why
@@ -432,7 +447,7 @@ function Get-Plan($Sel, [string]$FullWhy) {
 function Get-AdvisoriesPlan {
     $why = 'advisories mode: only the advisory checks run'
     $plan = @{}
-    foreach ($k in @('lint', 'fixtures', 'pnpm', 'static', 'npm', 'licences', 'prettier', 'frontend', 'vite', 'fmt', 'rust', 'types', 'app')) {
+    foreach ($k in @('lint', 'fixtures', 'pnpm', 'static', 'npm', 'licences', 'prettier', 'frontend', 'vite', 'fmt', 'rust', 'devtools', 'types', 'app')) {
         $plan[$k] = @{ Run = $false; Why = $why }
     }
     $plan['audit'] = @{ Run = $true; Why = 'advisories mode: new npm advisories surface without a diff' }
@@ -759,7 +774,7 @@ if (Select-Step $plan 'fixtures' 'fixture check (F3)') {
     }
 }
 
-# 3-5. npm dependencies, and the static checks (which need node_modules).
+# 3. npm dependencies, and the static checks (which need node_modules).
 if (Select-Step $plan 'pnpm' 'pnpm install --frozen-lockfile') {
     Invoke-Step 'pnpm install --frozen-lockfile' { & pnpm --dir app install --frozen-lockfile }
 }
@@ -786,14 +801,8 @@ if (Select-Step $plan 'static' 'test agent static checks') {
 if (Select-Step $plan 'static' 'release config allow list (launcher L2)') {
     Invoke-Step 'release config allow list (launcher L2)' { Test-ReleaseConfig }
 }
-if (Select-Step $plan 'audit' 'pnpm audit (high and critical)') {
-    Invoke-Step 'pnpm audit (high and critical)' { & pnpm --dir app audit --audit-level high }
-}
-if (Select-Step $plan 'licences' 'npm licences (production)') {
-    Invoke-Step 'npm licences (production)' { Test-NpmLicenses }
-}
 
-# 6-8. Frontend, built before any cargo step so the Tauri crate finds dist/.
+# 4-6. Frontend, built before any cargo step so the Tauri crate finds dist/.
 $frontend = @()
 if ($plan['prettier'].Run -or $plan['frontend'].Run) { $frontend = @(Get-FrontendFiles) }
 $eslintFiles = @($frontend | Where-Object { $_ -match '\.(ts|tsx|js)$' })
@@ -813,10 +822,10 @@ if (Select-Step $plan 'frontend' 'tsc --noEmit') { Invoke-Step 'tsc --noEmit' { 
 if (Select-Step $plan 'frontend' 'vitest run') { Invoke-Step 'vitest run' { & pnpm --dir app exec vitest run } }
 if (Select-Step $plan 'vite' 'vite build') { Invoke-Step 'vite build' { & pnpm --dir app exec vite build } }
 
-# 9. Rust; the second clippy pass lints the dev-only tools behind svapna-provider's devtools feature (P1.3 K5, F2).
+# 7. Rust; the second clippy pass lints the dev-only tools behind svapna-provider's devtools feature (P1.3 K5, F2).
 if (Select-Step $plan 'fmt' 'cargo fmt --check') { Invoke-Step 'cargo fmt --check' { & cargo fmt --all --check } }
 if (Select-Step $plan 'rust' 'cargo clippy') { Invoke-Step 'cargo clippy' { & cargo clippy --workspace --all-targets --locked -- -D warnings } }
-if (Select-Step $plan 'rust' 'cargo clippy (svapna-provider, devtools)') { Invoke-Step 'cargo clippy (svapna-provider, devtools)' { & cargo clippy -p svapna-provider --features devtools --all-targets --locked -- -D warnings } }
+if (Select-Step $plan 'devtools' 'cargo clippy (svapna-provider, devtools)') { Invoke-Step 'cargo clippy (svapna-provider, devtools)' { & cargo clippy -p svapna-provider --features devtools --all-targets --locked -- -D warnings } }
 $runTests = Select-Step $plan 'rust' 'cargo test'
 if ($runTests) {
     $script:stepWhy = $plan['testWhy']
@@ -828,19 +837,13 @@ if ($runTests) {
     }
 }
 
-# 10. Generated types.
+# 8. Generated types.
 if (Select-Step $plan 'types' 'types freshness') {
     Test-TypesFresh
     Add-StepLog 'types freshness (compare with git)' 'ran' $null $plan['types'].Why
 }
 
-# 11. Licences and advisories, devtools on so the dev-only tools' dependencies are checked too.
-if ($Mode -eq 'advisories') {
-    if (Select-Step $plan 'deny' 'cargo deny check advisories') { Invoke-Step 'cargo deny check advisories' { & cargo deny --locked --features svapna-provider/devtools check advisories } }
-}
-elseif (Select-Step $plan 'deny' 'cargo deny') { Invoke-Step 'cargo deny' { & cargo deny --locked --features svapna-provider/devtools check } }
-
-# 12. App build without an installer.
+# 9. App build without an installer.
 if ($AppBuild -eq 'release') {
     if (Select-Step $plan 'app' 'tauri build --no-bundle') {
         Invoke-Step 'tauri build --no-bundle' { & pnpm --dir app exec tauri build --no-bundle '--' --locked }
@@ -850,7 +853,22 @@ elseif (Select-Step $plan 'app' 'tauri build --debug --no-bundle') {
     Invoke-Step 'tauri build --debug --no-bundle' { & pnpm --dir app exec tauri build --debug --no-bundle '--' --locked }
 }
 
-# 13. Clean tree (M9a), last in every mode but hook, which checks the working tree as it is (C2).
+# C24.4b: a full run reports that the builds and tests passed before the dependency checks, so the daily run can still save its caches.
+if ($Mode -eq 'full' -and $env:GITHUB_OUTPUT) { [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "build_ok=true`n") }
+
+# 10. Dependency checks, after the builds (C24.4b); cargo deny with devtools on so the dev-only tools' dependencies are checked too.
+if (Select-Step $plan 'audit' 'pnpm audit (high and critical)') {
+    Invoke-Step 'pnpm audit (high and critical)' { & pnpm --dir app audit --audit-level high }
+}
+if (Select-Step $plan 'licences' 'npm licences (production)') {
+    Invoke-Step 'npm licences (production)' { Test-NpmLicenses }
+}
+if ($Mode -eq 'advisories') {
+    if (Select-Step $plan 'deny' 'cargo deny check advisories') { Invoke-Step 'cargo deny check advisories' { & cargo deny --locked --features svapna-provider/devtools check advisories } }
+}
+elseif (Select-Step $plan 'deny' 'cargo deny') { Invoke-Step 'cargo deny' { & cargo deny --locked --features svapna-provider/devtools check } }
+
+# 11. Clean tree (M9a), last in every mode but hook, which checks the working tree as it is (C2).
 if ($Mode -eq 'hook') {
     Write-Host ''
     Write-Host '--- skipped: clean tree (hook mode: the working tree may hold uncommitted changes)'

@@ -118,7 +118,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "cargo-deny --version failed (exit code $LASTEXITCODE)." }
 
       # Caches (C24.4): pull requests only restore them; the daily run
-      # restores none, builds from scratch and, when it passes, saves fresh
+      # restores none, builds from scratch and, once its builds and tests pass, saves fresh
       # ones. Keys: runner image, toolchain, lockfile hashes and the cargo
       # config that could carry rustflags (this workflow sets none), then the
       # run id, so every daily save is a new entry; a pull request restores
@@ -157,15 +157,16 @@ jobs:
             cargo-registry-windows-2025-vs2026-${{ hashFiles('Cargo.lock') }}-
             cargo-registry-windows-2025-vs2026-
 
-      # The target folder is only restored from a build with the same
-      # toolchain, lockfile and cargo config.
+      # C24.4a: same toolchain and cargo config, the same lockfile preferred; cargo rebuilds what changed.
       - name: Restore the target folder
         if: github.event_name == 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/
-          key: cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-${{ github.run_id }}
-          restore-keys: cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-
+          key: cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-${{ hashFiles('Cargo.lock') }}-
+            cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-
 
       - name: Run CI checks (pull request, changed files, debug app build)
         if: github.event_name == 'pull_request'
@@ -174,7 +175,9 @@ jobs:
           CI_BASE: ${{ github.event.pull_request.base.sha }}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode changed -Base %CI_BASE% -AppBuild debug
 
+      # C24.4b: ci.ps1 writes build_ok=true once the builds and tests passed, before the dependency checks.
       - name: Run CI checks (daily, full, release app build, no cache restored)
+        id: full
         if: github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode full -AppBuild release
@@ -184,16 +187,16 @@ jobs:
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode advisories
 
-      # Daily run only, after it passed: fresh caches for pull requests.
+      # C24.4b: daily run only, once its builds and tests passed, even if a later check failed; never when cancelled.
       - name: Save the pnpm store
-        if: github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'
+        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.full.outputs.build_ok == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-windows-2025-vs2026-${{ hashFiles('app/package.json', 'app/pnpm-lock.yaml') }}-${{ github.run_id }}
 
       - name: Save the cargo registry
-        if: github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'
+        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.full.outputs.build_ok == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -202,9 +205,54 @@ jobs:
             ~/.cargo/git/db/
           key: cargo-registry-windows-2025-vs2026-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
 
+      # C24.4c: pull requests never reuse these folders; a failed prune is reported and the save still runs.
+      - name: Prune the target folder
+        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.full.outputs.build_ok == 'true' }}
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Get-TargetSize { '{0:N2} GiB' -f ((Get-ChildItem -LiteralPath target -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum / 1GB) }
+          Write-Host "target before pruning: $(Get-TargetSize)"
+          foreach ($dir in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch')) {
+            if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+          }
+          Write-Host "target after pruning: $(Get-TargetSize)"
+
       - name: Save the target folder
-        if: github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'
+        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.full.outputs.build_ok == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/
-          key: cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-${{ github.run_id }}
+          key: cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+
+  # C24.9: only this scheduled-run job can write issues; pull request runs keep a read-only token.
+  notify:
+    needs: ci
+    if: ${{ !cancelled() && github.event_name == 'schedule' && needs.ci.result != 'success' }}
+    runs-on: windows-2025-vs2026
+    permissions:
+      issues: write
+    steps:
+      - name: Report the failed daily run
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.ci.result }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $title = 'Daily CI run failed'
+          $body = "The daily CI run on main ended with ``$env:RESULT``: $env:RUN_URL"
+          $json = gh issue list --state open --author 'app/github-actions' --json number,title --limit 100
+          if ($LASTEXITCODE -ne 0) { throw "gh issue list failed (exit code $LASTEXITCODE)." }
+          $open = @(($json | Out-String | ConvertFrom-Json) | Where-Object { $_.title -ceq $title })
+          if ($open.Count -gt 0) {
+            gh issue comment $open[0].number --body $body
+            if ($LASTEXITCODE -ne 0) { throw "gh issue comment failed (exit code $LASTEXITCODE)." }
+          }
+          else {
+            gh issue create --title $title --body $body
+            if ($LASTEXITCODE -ne 0) { throw "gh issue create failed (exit code $LASTEXITCODE)." }
+          }

@@ -3,7 +3,9 @@
 param(
     [Parameter(Mandatory)][string]$WorkRoot,
     [string[]]$Only = @(),
-    [switch]$Offline
+    [switch]$Offline,
+    [switch]$ShimBuilds,
+    [ValidateSet('none', 'trimmed')][string]$Preset = 'none'
 )
 
 . (Join-Path $PSScriptRoot 'harness-common.ps1')
@@ -14,12 +16,27 @@ if ($WorkRoot.StartsWith($repoRoot, [System.StringComparison]::OrdinalIgnoreCase
 
 # -Only may arrive as one comma-separated string when run with -File.
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+# -Preset trimmed: the real-build cases alone, or with -ShimBuilds the cases whose builds can be shimmed.
+if ($Preset -eq 'trimmed') { $Only = if ($ShimBuilds) { @('T-P1.0-39', 'T-P1.0-55', 'T-P1.0-75', 'T-P1.0-76', 'T-P1.0-73b', 'T-P1.0-125f') } else { @('T-P1.0-69', 'T-P1.0-30', 'T-P1.0-41', 'T-P1.0-56') } }
+if ($ShimBuilds) { Install-BuildShims $WorkRoot }
 function Select-Case([string]$Id) { $Only.Count -eq 0 -or $Only -contains $Id }
 
 $ciArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/ci.ps1')
 
+# Runs ci.ps1 with GITHUB_OUTPUT outside the clone; BuildOk is C24.4b's report.
 function Invoke-Ci([string]$Dir, [hashtable]$Env = @{}) {
-    Invoke-Cmd powershell.exe $ciArgs -WorkDir $Dir -Env $Env
+    $outFile = Join-Path $WorkRoot 'github-output.txt'
+    Write-Utf8 $outFile ''
+    $e = @{ GITHUB_OUTPUT = $outFile }
+    foreach ($k in $Env.Keys) { $e[$k] = $Env[$k] }
+    $r = Invoke-Cmd powershell.exe $ciArgs -WorkDir $Dir -Env $e
+    Register-CiRun $r.Text
+    $r | Add-Member -NotePropertyName BuildOk -NotePropertyValue ([System.IO.File]::ReadAllText($outFile) -match '(?m)^build_ok=true$')
+    $r
+}
+function Assert-Report($r, [bool]$Want) {
+    if ($Want -and -not $r.BuildOk) { 'no build_ok=true report, although the builds and tests passed (C24.4b)' }
+    if (-not $Want -and $r.BuildOk) { 'a build_ok=true report although a build or test failed (C24.4b)' }
 }
 function Get-Steps([string]$Text) {
     @([regex]::Matches($Text, '(?m)^==> (.+?)\s*$') | ForEach-Object { $_.Groups[1].Value })
@@ -70,6 +87,12 @@ if (Select-Case 'T-P1.0-69') {
         if ($r.Text -match '(?i)(unmet|incorrect|missing) peer') { 'pnpm reported peer dependency problems (T-P1.0-46)' }
         $st = Invoke-Git $f @('status', '--porcelain')
         if ($st.Text.Trim() -ne '') { "tree not clean after ci.ps1: $($st.Text)" }
+        Assert-Report $r $true
+        $ai = [array]::IndexOf($steps, 'tauri build --no-bundle')
+        foreach ($d in @('pnpm audit', 'npm licences', 'cargo deny')) {
+            $di = @(for ($i = 0; $i -lt $steps.Count; $i++) { if ($steps[$i].StartsWith($d)) { $i } })
+            if ($di.Count -and $di[0] -lt $ai) { "'$d' ran before the app build (C24.4b)" }
+        }
     }
 }
 
@@ -113,7 +136,22 @@ foreach ($s in $seeded) {
         Reset-Clone $c $base
         & $s[2]
         Save-NoVerify $c
-        Assert-CiFails (Invoke-Ci $c) $s[3] $s[4]
+        $r = Invoke-Ci $c
+        Assert-CiFails $r $s[3] $s[4]
+        Assert-Report $r $false
+    }
+}
+# T-P1.0-125 (f): only the app build fails; a pnpm wrapper fails 'exec tauri build' and passes everything else through.
+if (Select-Case 'T-P1.0-125f') {
+    Test-Case 'T-P1.0-125f' 'a failing app build writes no build report (C24.4b)' {
+        Reset-Clone $c $base
+        $real = (Get-Command pnpm -CommandType Application | Select-Object -First 1).Source
+        $wrap = Join-Path $WorkRoot 'pnpm-wrap'
+        New-Item -ItemType Directory -Force -Path $wrap | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $wrap 'pnpm.cmd'), "@echo off`r`necho %* | findstr /C:`"exec tauri build`" >nul && (echo seeded app build failure & exit /b 1)`r`ncall `"$real`" %*`r`nexit /b %ERRORLEVEL%`r`n")
+        $r = Invoke-Ci $c @{ PATH = "$wrap;$env:PATH" }
+        Assert-CiFails $r '^tauri build' @('seeded app build failure')
+        Assert-Report $r $false
     }
 }
 
@@ -121,7 +159,9 @@ if (Select-Case 'T-P1.0-73b') {
     Test-Case 'T-P1.0-73b' 'ci.ps1 fails at the end when the tree is dirty (M9a)' {
         Reset-Clone $c $base
         Write-Utf8 (Join-Path $c 'stray.txt') "stray`n"
-        Assert-CiFails (Invoke-Ci $c) '^clean tree$' @('stray\.txt')
+        $r = Invoke-Ci $c
+        Assert-CiFails $r '^clean tree$' @('stray\.txt')
+        Assert-Report $r $true
     }
 }
 if (Select-Case 'T-P1.0-63') {
@@ -156,7 +196,9 @@ if (Select-Case 'T-P1.0-39') {
         Add-RustDep $c "harness-seed-crate = { path = `"$($gplCrate.Replace('\', '/'))`" }"
         Update-Lock $c
         Save-NoVerify $c
-        Assert-CiFails (Invoke-Ci $c) '^cargo deny$' @('GPL-3\.0', 'harness-seed-crate')
+        $r = Invoke-Ci $c
+        Assert-CiFails $r '^cargo deny$' @('GPL-3\.0', 'harness-seed-crate')
+        Assert-Report $r $true
     }
 }
 if (Select-Case 'T-P1.0-41') {
@@ -212,7 +254,9 @@ if (-not $Offline) {
             if ($r.Code -ne 0) { "pnpm add failed: $(Get-Tail $r.Text 8)"; return }
             Disable-StaticChecks $c
             Save-NoVerify $c
-            Assert-CiFails (Invoke-Ci $c) '^pnpm audit' @('lodash')
+            $r = Invoke-Ci $c
+            Assert-CiFails $r '^pnpm audit' @('lodash')
+            Assert-Report $r $true
         }
     }
     if (Select-Case 'T-P1.0-38b') {
@@ -253,7 +297,9 @@ if (Select-Case 'T-P1.0-76') {
         if ($r.Code -ne 0) { "pnpm add (prod) failed: $(Get-Tail $r.Text 8)"; return }
         Disable-StaticChecks $c
         Save-NoVerify $c
-        foreach ($p in (Assert-CiFails (Invoke-Ci $c) '^npm licences' @('harness-seed-npm', 'GPL-3\.0'))) { "(b) $p" }
+        $r = Invoke-Ci $c
+        foreach ($p in (Assert-CiFails $r '^npm licences' @('harness-seed-npm', 'GPL-3\.0'))) { "(b) $p" }
+        foreach ($p in (Assert-Report $r $true)) { "(b) $p" }
         Reset-Clone $c $base
         $r = Invoke-Cmd pnpm @('--dir', 'app', 'add', '-D', "file:$($npmSeed.Replace('\', '/'))") -WorkDir $c
         if ($r.Code -ne 0) { "pnpm add -D failed: $(Get-Tail $r.Text 8)"; return }
@@ -290,7 +336,16 @@ if (Select-Case 'static-self-test') {
         @('T-P1.0-77', 'pre-push without --passWithNoTests', '.githooks/pre-push', 'vitest run --passWithNoTests', 'vitest run'),
         @('T-P1.0-16', 'lint-staged added', 'app/package.json', '"prettier": "^3.10.1",', '"prettier": "^3.10.1",`n    "lint-staged": "^16.0.0",'),
         @('ESLint T-P1.0-53a jsx', 'ban rule removed', 'app/eslint.config.js', "selector: `"JSXIdentifier[name='dangerouslySetInnerHTML']`"", "selector: `"JSXIdentifier[name='notTheRealOne']`""),
-        @('T-P1.0-80', 'workflow_dispatch with inputs (C24.8)', '.github/workflows/ci.yml', '  workflow_dispatch:`n', '  workflow_dispatch:`n    inputs:`n      mode:`n        type: string`n'),
+        @('T-P1.0-80', 'workflow_dispatch with inputs (C24.8)', '.github/workflows/ci.yml', '  schedule:`n', '  workflow_dispatch:`n    inputs:`n      mode:`n        type: string`n  schedule:`n'),
+        @('T-P1.0-127', 'a save with always() (C24.4b)', '.github/workflows/ci.yml', '- name: Save the pnpm store`n        if: ${{ !cancelled() &&', '- name: Save the pnpm store`n        if: ${{ always() &&'),
+        @('T-P1.0-127', 'a save without a status function (C24.4b)', '.github/workflows/ci.yml', '- name: Save the cargo registry`n        if: ${{ !cancelled() && ', '- name: Save the cargo registry`n        if: ${{ '),
+        @('T-P1.0-154', 'notify with always() (C24.9)', '.github/workflows/ci.yml', "if: `${{ !cancelled() && github.event_name == 'schedule' && needs.ci.result", "if: `${{ always() && github.event_name == 'schedule' && needs.ci.result"),
+        @('T-P1.0-153/155', 'notify with contents: write (C24.9)', '.github/workflows/ci.yml', '      issues: write`n', '      issues: write`n      contents: write`n'),
+        @('T-P1.0-118', 'a broader target restore prefix (C24.4a)', '.github/workflows/ci.yml', "hashFiles('.cargo/config.toml', '.cargo/config') }}-`n`n", "hashFiles('.cargo/config.toml', '.cargo/config') }}-`n            cargo-target-windows-2025-vs2026-`n`n"),
+        @('T-P1.0-130', 'prune of target/debug (C24.4c)', '.github/workflows/ci.yml', "'target/ts-rs-scratch')", "'target/ts-rs-scratch', 'target/debug')"),
+        @('T-P1.0-120', 'build report outside full mode (C24.4b)', 'scripts/ci.ps1', "if (`$Mode -eq 'full' -and `$env:GITHUB_OUTPUT)", "if (`$Mode -ne 'hook' -and `$env:GITHUB_OUTPUT)"),
+        @('T-P1.0-135..149', 'app build over dev edges too (C24.2a)', 'scripts/ci.ps1', "`$Crates 'NormalDeps') -ccontains 'svapna-app'", "`$Crates) -ccontains 'svapna-app'"),
+        @('T-P1.0-156', 'notify matches the title loosely (C24.9)', '.github/workflows/ci.yml', '$_.title -ceq $title', '$_.title -match $title'),
         @('T-P1.0-28', 'the PR step also runs on workflow_dispatch (C24.8)', '.github/workflows/ci.yml', "if: github.event_name == 'pull_request'`n        shell: cmd", "if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'`n        shell: cmd"),
         @('T-P1.0-28', 'advisories step on workflow_dispatch (C24.8)', '.github/workflows/ci.yml', "if: github.event_name == 'schedule' && steps.daily.outputs.skip == 'true'", "if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.daily.outputs.skip == 'true'"),
         @('T-P1.0-83', 'a cache restore on workflow_dispatch (C24.8)', '.github/workflows/ci.yml', "- name: Restore the pnpm store`n        if: github.event_name == 'pull_request'", "- name: Restore the pnpm store`n        if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.daily.outputs.skip != 'true'"),

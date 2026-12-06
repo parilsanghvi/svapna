@@ -7,16 +7,14 @@
 1. Tool check (C12).
 2. Lint policy: unsafe and group escapes, lint config (M2, C1, C18), and the Windows API dependency rule (P1.1 K28); then the policy purity check: `svapna-policy`'s normal dependencies are all on the no-I/O allow list in `ci.ps1` (P2.1 N1); then the fixture check: no key, project path or project number in any fixture (P1.3 F3).
 3. `pnpm install --frozen-lockfile`, then the test agent's static checks, then the installer release config's allow list (launcher L2): `app/src-tauri/tauri.release.conf.json` holds only the allowed keys and values, and no `tauri.windows.conf.json` exists.
-4. `pnpm audit`, failing on high and critical (C22).
-5. `pnpm licenses` of production dependencies against deny.toml's allow list (C22).
-6. Prettier and ESLint on all frontend files (C15).
-7. `tsc --noEmit`, Vitest.
-8. `vite build`, before any cargo step (M9b).
-9. `cargo fmt --check`, clippy (pedantic, warnings denied, all targets), clippy again on svapna-provider with its devtools feature (the dev-only tools, P1.3 K5, F2), `cargo test`.
-10. Generated-types freshness against git (M10, C13).
-11. `cargo deny`, with the devtools feature on so the dev-only tools' dependencies are checked too (also in advisories mode).
-12. `tauri build --no-bundle` (C6), release or debug.
-13. Clean tree: `git status --porcelain` must be empty (M9a).
+4. Prettier and ESLint on all frontend files (C15).
+5. `tsc --noEmit`, Vitest.
+6. `vite build`, before any cargo step (M9b).
+7. `cargo fmt --check`, clippy (pedantic, warnings denied, all targets), clippy again on svapna-provider with its devtools feature (the dev-only tools, P1.3 K5, F2), `cargo test`.
+8. Generated-types freshness against git (M10, C13).
+9. `tauri build --no-bundle` (C6), release or debug. A full run then writes `build_ok=true` to `GITHUB_OUTPUT`, which the daily run needs before it saves its caches (C24.4b).
+10. Dependency checks, after the builds (C24.4b): `pnpm audit`, failing on high and critical (C22); `pnpm licenses` of production dependencies against deny.toml's allow list (C22); `cargo deny`, with the devtools feature on so the dev-only tools' dependencies are checked too (also in advisories mode).
+11. Clean tree: `git status --porcelain` must be empty (M9a).
 
 ## Modes (C24)
 
@@ -25,7 +23,9 @@
 - `-Mode hook -Base <commit>`: what the pre-push hook runs, with the hook passing the merge base of the pushed commit and `origin/main`. The same selection as changed mode, without the npm install, `pnpm audit`, `cargo deny`, the app build or the clean-tree check, since the hook checks the working tree as it is (C2). No `-Base` runs every other check.
 - `-Mode advisories`: only `pnpm audit` and cargo deny's advisory check, then the clean tree. The daily run uses it when its full run is skipped because main's HEAD already passed one, so new advisories still surface on an idle main.
 - `-AppBuild release` (the default): the release app build always runs.
-- `-AppBuild debug`: a debug app build, only when the changed files need it.
+- `-AppBuild debug`: a debug app build, only when `svapna-app` is changed or depends on a changed crate through normal or build dependencies (C24.2a).
+
+In changed and hook mode the devtools clippy pass runs only when `svapna-provider` is changed or depends on a changed crate (C24.2a). Both come from `cargo metadata`; when it fails, both run.
 
 When `GITHUB_STEP_SUMMARY` is set, a job summary (C24.5) lists what ran, what was skipped and why, and flags changes under `.github/`. There are no skip switches (N2): the parameters choose a mode, never a single check.
 

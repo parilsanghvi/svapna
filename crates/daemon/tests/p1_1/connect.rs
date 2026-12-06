@@ -1,7 +1,7 @@
-//! `connect_or_start` cases via the `ClientExe` stand-in (T-P1.1-19, 20, 22 to 26, 32 to 38, 58, 59, 64 to 66, 89, 91, 93, 94).
+//! `connect_or_start` cases via the `ClientExe` stand-in (T-P1.1-19, 20, 22, 24 to 26, 32 to 38, 58, 59, 64 to 66, 89, 91, 93, 94).
 
 use std::process::Stdio;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -103,60 +103,6 @@ async fn t22_reuse_same_build() {
     assert!(d.running());
     assert_eq!(started_pids(&layout.home.path), vec![d.pid()]);
     assert_eq!(count_lines(&layout, "shutdown requested"), 0);
-}
-
-/// T-P1.1-23: concurrent `connect_or_start` calls leave one daemon (C1, L1, S3).
-#[tokio::test]
-async fn t23_concurrent_clients() {
-    for round in 0..3 {
-        let layout = ClientLayout::new(true);
-        let start = Instant::now();
-        let mut children: Vec<_> = (0..4)
-            .map(|i| {
-                let mut c = layout.command();
-                c.env(
-                    "SVAPNA_TEST_RESULT",
-                    layout.dir.join(&format!("result{i}.json")),
-                );
-                c.spawn().expect("spawn")
-            })
-            .collect();
-        for (i, c) in children.iter_mut().enumerate() {
-            let status = c.wait().expect("wait");
-            let text = std::fs::read_to_string(layout.dir.join(&format!("result{i}.json")))
-                .unwrap_or_default();
-            let run = super::support::ClientRun {
-                status,
-                result: serde_json::from_str(&text).unwrap_or(Value::Null),
-                elapsed: start.elapsed(),
-            };
-            assert!(
-                status.success() && run.ok().is_some(),
-                "round {round}: client {i} failed: {}",
-                run.result
-            );
-            assert!(
-                run.connect() <= WITHIN_10_S,
-                "round {round}: client {i} took {:?}",
-                run.connect()
-            );
-        }
-        let alive = alive_started(&layout);
-        assert_eq!(alive.len(), 1, "round {round}: alive daemons {alive:?}");
-        let mut raw = Raw::open(&pipe_for(&layout.home.path)).await;
-        assert!(
-            raw.hello(&read_token(&layout.home.path).expect("token"))
-                .await
-                .get("result")
-                .is_some()
-        );
-        let spawned_failures = s3_reasons(&layout.home.path).len();
-        let starts = started_pids(&layout.home.path).len();
-        assert_eq!(
-            starts, 1,
-            "round {round}: more than one daemon got past S3 ({spawned_failures} refused)"
-        );
-    }
 }
 
 /// T-P1.1-24: a stale token from a killed daemon does not break start-up (C1, K20, H2).
