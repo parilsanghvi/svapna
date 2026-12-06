@@ -33,8 +33,8 @@ Test cases for the UI fix round in [p2.6-app.md](p2.6-app.md#ui-fix-round), writ
 jsdom has no `showModal()` or `close()`; the harness stubs them on `HTMLDialogElement` (set or remove `open`, `close()` dispatches `close`, `showModal()` on an open dialog does nothing). Top-layer stacking and the browser's own Esc handling are checked by screenshot and by hand in WebView2.
 
 - **T-UI-U3-01** The key card at start: it is a `<dialog>` with `open`, opened through `showModal()`, with role `dialog` and the label "Gemini key".
-- **T-UI-U3-02** The daemon-stopped card: a `<dialog>` with `open`, role `dialog`, its label, `closedby="none"`, and `aria-describedby` naming an element whose text is the card's message.
-- **T-UI-U3-03** The connection error card: a `<dialog>` with `open`, role `dialog`, its label, `closedby="none"`, and `aria-describedby` naming an element whose text is the error copy.
+- **T-UI-U3-02** The daemon-stopped card: a `<dialog>` with `open`, role `dialog`, `closedby="none"`, and an accessible name that is its title then the card's message (U6 carries the message in the label), with no `aria-describedby`.
+- **T-UI-U3-03** The connection error card: a `<dialog>` with `open`, role `dialog`, `closedby="none"`, and an accessible name that is its title then the error copy (U6 carries the message in the label), with no `aria-describedby`.
 - **T-UI-U3-04** The project question card: a `<dialog>` with `open`, role `dialog` and the label "Which project is this folder?".
 - **T-UI-U3-05** The Delete card: a `<dialog>` with `open`, role `dialog` and the label "Delete chat".
 - **T-UI-U3-06** A card's state goes away (Not now on the key card, Cancel on the Delete card): the dialog is unmounted and no `dialog[open]` is left in the page.
