@@ -6,6 +6,7 @@ import type { ChatEvent } from "../generated/ChatEvent";
 import type { StopReason } from "../generated/StopReason";
 import {
   type Setup,
+  appTimerCount,
   chatInfo,
   ev,
   expectOnlyKnownCommands,
@@ -195,7 +196,7 @@ describe("chat view (S4)", () => {
       stateChanged("c1", "idle", 13),
     ]);
     expect(screen.queryByText("Working…")).toBeNull();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(await appTimerCount()).toBe(0);
   });
 
   test("T-P1.6-06 a live retry counts down; one that is no longer the latest event shows no countdown", async () => {
@@ -237,12 +238,12 @@ describe("chat view (S4)", () => {
       await vi.advanceTimersByTimeAsync(7000);
     });
     expect(screen.queryByText("Retrying now…")).not.toBeNull();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(await appTimerCount()).toBe(0);
     await push(s, [text("c1", 5, "ok")]);
     expect(
       screen.queryByText("Gemini was busy; svapna retried"),
     ).not.toBeNull();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(await appTimerCount()).toBe(0);
     await push(s, [retry(6, "quotaUnclear")]);
     expect(
       screen.queryByText("Gemini is limiting requests, retrying in 8 s"),
@@ -258,7 +259,7 @@ describe("chat view (S4)", () => {
     expect(
       screen.queryByText("Gemini had a temporary problem; svapna retried"),
     ).not.toBeNull();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(await appTimerCount()).toBe(0);
   });
 
   test("T-P1.6-07 each stop shows once, from its error copy", async () => {
