@@ -282,33 +282,18 @@ impl Git {
         })
     }
 
-    /// The root commits of HEAD and every local branch, or `None` with no commits (S24).
+    /// The root commits of HEAD and every local branch, or `None` with no commits (S24); one call, HEAD skipped when unborn or missing (perf Z3.4).
     fn roots(&self, folder: &Path) -> Result<Option<BTreeSet<String>>, GitError> {
-        let head = self
-            .run(
-                folder,
-                &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
-            )?
-            .success;
-        let branches = self.run(
+        let list = self.run(
             folder,
             &[
-                "for-each-ref",
-                "--count=1",
-                "--format=%(refname)",
-                "refs/heads/",
+                "rev-list",
+                "--ignore-missing",
+                "--max-parents=0",
+                "HEAD",
+                "--branches",
             ],
         )?;
-        let has_branches = branches.success && !branches.stdout.trim().is_empty();
-        if !head && !has_branches {
-            return Ok(None);
-        }
-        let mut args = vec!["rev-list", "--max-parents=0"];
-        if head {
-            args.push("HEAD");
-        }
-        args.push("--branches");
-        let list = self.run(folder, &args)?;
         if !list.success {
             return Ok(None);
         }
