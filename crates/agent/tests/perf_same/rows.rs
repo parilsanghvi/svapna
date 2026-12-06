@@ -414,7 +414,7 @@ fn perf25_shared_diff() {
     };
     let mut rows = vec![
         (Case::new("25a-kinds", &build, &kinds), Some(1)),
-        (Case::new("25b-gitlink", &build, &gitlink), None),
+        (Case::new("25b-gitlink", &build, &gitlink), Some(1)),
         (Case::new("25d-no-net-change", &build, &same_bytes), Some(1)),
     ];
     let link = |_: &Lab, clone: &Path| {
@@ -429,12 +429,12 @@ fn perf25_shared_diff() {
         assert!(h::symlink_file(&clone.join("c.txt"), Path::new("a.txt")));
     };
     if links_work() {
-        rows.push((Case::new("25b-link", &build, &link), Some(2)));
+        rows.push((Case::new("25b-link", &build, &link), Some(1)));
         rows.push((
             Case::new("25c-link-and-change", &build, &link_and_change),
-            Some(2),
+            Some(1),
         ));
-        rows.push((Case::new("25e-type-change", &build, &type_change), Some(2)));
+        rows.push((Case::new("25e-type-change", &build, &type_change), Some(1)));
     } else {
         h::skip("T-PERF-25 link rows", "symbolic links need Developer Mode");
     }
