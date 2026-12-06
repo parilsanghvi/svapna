@@ -14,6 +14,8 @@ name: CI
 
 on:
   pull_request:
+    # C24.1a: edited, so a retargeted PR runs again; title and body edits run nothing.
+    types: [opened, synchronize, reopened, edited]
   schedule:
     # Daily full run at 02:41 UTC: night in Europe and the Americas, off the
     # top of the hour, when GitHub's scheduler is busiest.
@@ -22,9 +24,10 @@ on:
 # One run at a time per pull request: a new push to the PR cancels its
 # running check. The daily run gets a group of its own (the run id), so it is
 # never cancelled or queued behind another run.
+# A title or body edit gets a group of its own, so it never cancels a running check (C24.1a).
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-{1}-{2}', github.workflow, github.event_name, github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null) && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-{1}-{2}', github.workflow, github.event_name, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null) }}
 
 # actions: read lets the daily run read this workflow's earlier runs.
 permissions:
@@ -33,6 +36,9 @@ permissions:
 
 jobs:
   ci:
+    # C24.1a: a skipped edit run is named apart from the required "ci" check, so it never changes that check's result.
+    name: ${{ (github.event.action == 'edited' && !github.event.changes.base) && 'ci (title or body edit, nothing ran)' || 'ci' }}
+    if: ${{ github.event.action != 'edited' || github.event.changes.base != null }}
     runs-on: windows-2025-vs2026
     steps:
       # Daily run only: if main's HEAD already passed a scheduled run, skip

@@ -118,12 +118,14 @@ Copy-Item -Path (Join-Path $repoRoot 'scripts/tests/*') -Destination (Join-Path 
 if ((Invoke-Git $c @('status', '--porcelain')).Text.Trim()) { Save-Seed $c 'tests: working-tree copy of scripts/tests' }
 $base = Get-Head $c
 Write-Host "    base commit $base"
+# C24.3a: a plain comment is comment-only now, so a real Rust change adds code.
+$realRs = "`n/// Harness: a real change.`npub const HARNESS_CHANGE: u8 = 1;`n"
 $failingTest = "`n#[cfg(test)]`nmod harness_tests {`n    #[test]`n    fn fails() {`n        assert_eq!(std::hint::black_box(1), 2);`n    }`n}`n"
 
 # Warm-up build so the timed cases below are warm like a cached PR run.
 if ($Only.Count -eq 0) {
     Reset-Clone $c $base
-    Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') "`n// harness warm-up`n"
+    Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') $realRs
     Save-Seed $c
     $null = Invoke-Changed $c $base
 }
@@ -135,11 +137,11 @@ $cases = @(
     @('T-P1.0-90b', 'Markdown under app/ is frontend code', { Write-Utf8 (Join-Path $c 'app/NOTES.md') "# Notes`n" }, $true, $frontAll, (@('lint', 'fmt', 'clippy', 'test') + $scopedAll + $noDeps), ''),
     @('T-P1.0-91', 'workspace-wide change (.github/) runs everything, flagged in the summary', { Add-Utf8 (Join-Path $c '.github/workflows/ci.yml') "# harness comment`n" }, $true, (@('lint', 'audit', 'licences', 'types', 'deny') + $rustAny + $frontAll), @('appRelease'), ''),
     @('T-P1.0-92', 'unclassified file fails closed (everything)', { Write-Utf8 (Join-Path $c 'NOTES.txt') "notes`n" }, $true, (@('lint', 'audit', 'licences', 'types', 'deny') + $rustAny + $frontAll), @(), ''),
-    @('T-P1.0-94', 'leaf crate change: Rust steps, that crate tested only', { Add-Utf8 (Join-Path $c 'crates/policy/src/lib.rs') "`n// harness: a real change`n" }, $true, $rustAll, ($frontAll[0..3] + $noDeps + @('types')), ''),
-    @('T-P1.0-96', 'Tauri crate change: Rust steps, debug build', { Add-Utf8 (Join-Path $c 'app/src-tauri/src/lib.rs') "`n// harness: a real change`n" }, $true, $rustAll, ($noDeps + @('appRelease')), ''),
+    @('T-P1.0-94', 'leaf crate change: Rust steps, that crate tested only', { Add-Utf8 (Join-Path $c 'crates/policy/src/lib.rs') $realRs }, $true, $rustAll, ($frontAll[0..3] + $noDeps + @('types')), ''),
+    @('T-P1.0-96', 'Tauri crate change: Rust steps, debug build', { Add-Utf8 (Join-Path $c 'app/src-tauri/src/lib.rs') $realRs }, $true, $rustAll, ($noDeps + @('appRelease')), ''),
     @('T-P1.0-97a', 'frontend change: frontend steps only', { Add-Utf8 (Join-Path $c 'app/src/main.tsx') "`n// harness: a real change`n" }, $true, $frontAll, (@('lint', 'fmt', 'clippy', 'test') + $scopedAll + $noDeps + @('types')), ''),
     @('T-P1.0-97b', 'frontend ESLint failure fails in changed mode', { Write-Utf8 (Join-Path $c 'app/src/bad.ts') "export {};`nfetch(`"x`");`n" }, $false, @(), @(), 'eslint'),
-    @('T-P1.0-98a', 'protocol change: Rust, types freshness and frontend', { Add-Utf8 (Join-Path $c 'crates/protocol/src/lib.rs') "`n// harness: a real change`n" }, $true, ($rustAll + $frontAll + @('types')), $noDeps, ''),
+    @('T-P1.0-98a', 'protocol change: Rust, types freshness and frontend', { Add-Utf8 (Join-Path $c 'crates/protocol/src/lib.rs') $realRs }, $true, ($rustAll + $frontAll + @('types')), $noDeps, ''),
     @('T-P1.0-98b', 'orphaned generated file fails at the freshness check', { Write-Utf8 (Join-Path $c 'app/src/generated/Orphan.ts') "export type Orphan = { a: string };`n" }, $false, @('types'), @(), 'types'),
     @('T-P1.0-99d', 'crate manifest change runs cargo deny', { Edit-Text (Join-Path $c 'crates/store/Cargo.toml') "publish.workspace = true" "publish.workspace = true`ndescription = `"harness`"" }, $true, ($rustAll + @('deny')), @('audit', 'licences'), ''),
     @('T-P1.0-100b', 'Rust file misformatted only: fmt runs and fails, nothing else', { }, $false, @('fmt'), (@('lint', 'clippy', 'test') + $scopedAll), 'fmt'),
@@ -226,20 +228,20 @@ if (Select-Case 'T-P1.0-95') {
         Add-Utf8 (Join-Path $c 'crates/daemon/src/main.rs') $failingTest
         Save-Seed $c 'failing test in svapna-daemon'
         $b2 = Get-Head $c
-        Add-Utf8 (Join-Path $c 'crates/ipc/src/lib.rs') "`n// harness: a real change`n"
+        Add-Utf8 (Join-Path $c 'crates/ipc/src/lib.rs') $realRs
         Save-Seed $c
         $r = Invoke-Changed $c $b2
         foreach ($p in (Assert-Mode $r $false @() @() 'test')) { "(a) ipc change: $p" }
         $e = Get-Expected @('svapna-ipc')
         if ($r.Text -notmatch ('(?m)^==> ' + [regex]::Escape($e.Test) + '\s*$')) { "(a) expected '$($e.Test)'" }
         Reset-Clone $c $b2
-        Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') "`n// harness: a real change`n"
+        Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') $realRs
         Save-Seed $c
         $r = Invoke-Changed $c $b2
         foreach ($p in (Assert-Mode $r $true $rustAll @())) { "(b) store change: $p" }
         foreach ($p in (Assert-Scoped $r @('svapna-store'))) { "(b) $p" }
         Reset-Clone $c $b2
-        Add-Utf8 (Join-Path $c 'crates/winsys/src/lib.rs') "`n// harness: a real change`n"
+        Add-Utf8 (Join-Path $c 'crates/winsys/src/lib.rs') $realRs
         Save-Seed $c
         $r = Invoke-Changed $c $b2
         foreach ($p in (Assert-Scoped $r @('svapna-winsys'))) { "(c) winsys change: $p" }
@@ -339,7 +341,7 @@ if (Select-Case 'T-P1.0-113') {
         $f = New-ScratchClone $WorkRoot 'modes-fresh'
         if (Test-Path -LiteralPath (Join-Path $f 'app/dist')) { 'precondition: app/dist exists' }
         $fb = Get-Head $f
-        Add-Utf8 (Join-Path $f 'crates/policy/src/lib.rs') "`n// harness: a real change`n"
+        Add-Utf8 (Join-Path $f 'crates/policy/src/lib.rs') $realRs
         Save-Seed $f
         $r = Invoke-Changed $f $fb
         Assert-Mode $r $true $rustAll ($frontAll[0..3])
@@ -357,6 +359,115 @@ if (Select-Case 'T-P1.0-107') {
         if ($hook -notmatch 'args=\(-Mode hook\)' -or $hook -notmatch 'scripts/ci\.ps1') { 'the pre-push hook does not run scripts/ci.ps1 -Mode hook' }
         $ci = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'scripts/ci.ps1'))
         foreach ($k in @('app', 'audit', 'deny')) { if ($ci -notmatch "\`$plan\['$k'\] = @\{ Run = \`$false; Why = 'hook mode") { "hook mode does not skip '$k'" } }
+    }
+}
+
+# --- comment-only changes (C24.3a) -------------------------------------------
+$agentLib = 'crates/agent/src/lib.rs'
+$fnAnchor = "pub fn new_task_id() -> String {`n    uuid"
+$docAnchor = '/// A new task id: a `UUIDv7` (T1).'
+
+if (Select-Case 'T-P1.0-182') {
+    Test-Case 'T-P1.0-182' 'changed mode: a comment-only Rust change runs fmt, the lint policy and the static checks only, and says why; a doc comment runs the Rust steps (C24.3a, C24.5)' {
+        Reset-Clone $c $base
+        $p = Join-Path $c $agentLib
+        Edit-Text $p $fnAnchor "pub fn new_task_id() -> String {`n    // harness: a comment`n    uuid"
+        Save-Seed $c
+        $r = Invoke-Changed $c $base
+        foreach ($x in (Assert-Mode $r $true @('fmt', 'lint', 'static') (@('clippy', 'test', 'vite', 'appRelease') + $scopedAll))) { "(a) $x" }
+        if ($r.Text -notmatch '\[Rust, comments only\]') { '(a) the file is not listed as comments only' }
+        if ($r.Text -match '(?m)^==> (cargo build|tauri build)') { '(a) a build ran' }
+        if ($r.Summary -notmatch 'comments only') { '(a) the summary does not name the file as comment-only' }
+        if ($r.Summary -notmatch 'no Rust change (other than formatting or comments only)') { '(a) the summary does not say why clippy and the tests were skipped' }
+        Reset-Clone $c $base
+        Edit-Text $p $docAnchor ($docAnchor + "`n/// harness")
+        Save-Seed $c
+        $r = Invoke-Changed $c $base
+        foreach ($x in (Assert-Mode $r $true $rustAll @())) { "(b) $x" }
+        foreach ($x in (Assert-Scoped $r @('svapna-agent'))) { "(b) $x" }
+        if ($r.Text -match '\[Rust, comments only\]') { '(b) a doc comment was treated as comment-only' }
+    }
+}
+
+if (Select-Case 'T-P1.0-184') {
+    Test-Case 'T-P1.0-184' 'the text checks still see a comment-only change: fmt fails on a misindented comment; the unsafe-escape check runs with the whole-tree verdict (C24.3a, M4, C1, C18)' {
+        Reset-Clone $c $base
+        $p = Join-Path $c $agentLib
+        Edit-Text $p $fnAnchor "pub fn new_task_id() -> String {`n       // harness: off indent`n    uuid"
+        Save-Seed $c
+        $r = Invoke-Changed $c $base
+        foreach ($x in (Assert-Mode $r $false @() @('clippy', 'test') 'fmt')) { "(a) $x" }
+        if ($r.Text -notmatch '\[Rust, comments only\]') { '(a) the misindented comment was not comment-only, so the case proves nothing' }
+        Reset-Clone $c $base
+        Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') "`n// #[allow(unsafe_code)]`n"
+        Save-Seed $c
+        $r = Invoke-Changed $c $base
+        if (-not (Test-Ran $r $S.lint)) { '(b) the lint policy check did not run' }
+        if ($r.Text -notmatch '\[Rust, comments only\]') { '(b) the commented escape was not comment-only, so the case proves nothing' }
+        $whole = Invoke-Cmd powershell.exe @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/check-lint-policy.ps1') -WorkDir $c
+        $lintFailed = $r.Code -ne 0 -and $r.Ran.Count -gt 0 -and $r.Ran[-1] -match $S.lint
+        if ($lintFailed -ne ($whole.Code -ne 0)) { "(b) the lint policy check in changed mode (failed=$lintFailed) disagrees with the check on the whole tree (exit $($whole.Code))" }
+    }
+}
+
+# --- the hook pass record, end to end (C24.6a, C24.11), cargo shim T ----------
+if (Select-Case 'T-P1.0-186h') {
+    Test-Case 'T-P1.0-186h' 'hook mode: one cargo test -p per crate in dependency order, every crate after a failure, the record, SVAPNA_HOOK_FULL=1, test-tmp, a clean tree; changed mode never reads the record (C24.6a, C24.11)' {
+        if (-not $ShimBuilds) { 'needs -ShimBuilds: without cargo shim T every crate''s tests really run'; return }
+        Reset-Clone $c $base
+        Write-Utf8 (Join-Path $c 'scripts/harness-note.txt') "harness`n"
+        Save-Seed $c 'select-all commit'
+        $meta = (Invoke-Cmd cargo @('metadata', '--format-version', '1', '--no-deps', '--locked') -WorkDir $c).Text | ConvertFrom-Json
+        $target = [string]$meta.target_directory
+        $names = @($meta.packages | ForEach-Object { [string]$_.name } | Sort-Object)
+        $deps = @{}
+        foreach ($q in $meta.packages) { $deps[[string]$q.name] = @($q.dependencies | Where-Object { $names -contains $_.name } | ForEach-Object { [string]$_.name }) }
+        $first = @($names | Where-Object { $deps[$_].Count -eq 0 })[0]
+        $tmp = Join-Path $target 'test-tmp'
+        Remove-Item -LiteralPath (Join-Path $target 'svapna-hook-passes') -Recurse -Force -ErrorAction SilentlyContinue
+        $hook = { param([hashtable]$E = @{}) $n = Get-ShimLineCount; $r = Invoke-CiMode $c @('-Mode', 'hook') $E; [pscustomobject]@{ R = $r; Tests = @(Get-ShimTests $n) } }
+        $crateList = { param($Run) (@($Run.Tests | ForEach-Object { $_.Crate }) -join ',') }
+
+        Set-ShimFailures @($first)
+        $a = & $hook
+        $ran = @($a.Tests | ForEach-Object { $_.Crate })
+        if ((@($ran | Sort-Object) -join ',') -ne ($names -join ',')) { "186: cargo test ran for '$($ran -join ', ')', expected one -p for each of '$($names -join ', ')'" }
+        if (@($a.Tests | Where-Object { -not $_.Crate -or $_.Rest -notmatch '--locked' }).Count) { '186: a cargo test ran without -p or without --locked' }
+        for ($i = 0; $i -lt $ran.Count; $i++) {
+            foreach ($d in $deps[$ran[$i]]) { if ([array]::IndexOf($ran, $d) -gt $i) { "186: $($ran[$i]) ran before its dependency $d" } }
+        }
+        if ($a.R.Code -eq 0) { '188: the hook passed with a failing crate' }
+        if ($a.R.Text -notmatch ('cargo test \([^)\r\n]*' + [regex]::Escape($first))) { "188: the output does not name the failed crate $first" }
+        foreach ($t in $a.Tests) { if ($t.Temp -ne $tmp -or $t.Tmp -ne $tmp) { "211: cargo test -p $($t.Crate) ran with TEMP=$($t.Temp) TMP=$($t.Tmp), expected $tmp"; break } }
+
+        $b = & $hook
+        if ((& $crateList $b) -ne $first -or $b.R.Code -eq 0) { "189a: with nothing changed ran '$(& $crateList $b)' (exit $($b.R.Code)), expected only $first, failing again" }
+        Set-ShimFailures
+        $b = & $hook
+        if ((& $crateList $b) -ne $first -or $b.R.Code -ne 0) { "189b: after the fix ran '$(& $crateList $b)' (exit $($b.R.Code)), expected only $first, passing" }
+
+        $d = & $hook
+        if ($d.Tests.Count) { "190: with every key recorded ran '$(& $crateList $d)'" }
+        if ($d.R.Code -ne 0) { "190: the run failed: $(Get-Tail $d.R.Text 8)" }
+        $skipped = @([regex]::Matches($d.R.Text, '(?m)^--- skipped: cargo test \(([^)]+)\) \(passed before') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+        if (($skipped -join ',') -ne ($names -join ',')) { "190: the output names '$($skipped -join ', ')' as skipped" }
+        foreach ($k in @('fmt', 'lint', 'static', 'clippy')) { if (-not (Test-Ran $d.R $S[$k])) { "190: '$k' did not run" } }
+
+        $e = & $hook @{ SVAPNA_HOOK_FULL = '1' }
+        if ($e.Tests.Count -ne $names.Count) { "192a: SVAPNA_HOOK_FULL=1 ran $($e.Tests.Count) of $($names.Count) crates" }
+        $e = & $hook
+        if ($e.Tests.Count) { "192b: after SVAPNA_HOOK_FULL=1 ran '$(& $crateList $e)'" }
+
+        $st = (Invoke-Git $c @('status', '--porcelain')).Text.Trim()
+        if ($st) { "196: the hook runs left changes: $st" }
+        if (-not (Test-Path -LiteralPath (Join-Path $target 'svapna-hook-passes'))) { "196: no record under $target" }
+
+        $n = Get-ShimLineCount
+        $g = Invoke-Changed $c $base @{ GITHUB_ACTIONS = 'true' }
+        $gt = @(Get-ShimTests $n)
+        if ($g.Text -match 'hook pass record') { '197a/c: changed mode read the record' }
+        if (@($gt | Where-Object { -not $_.Crate -and $_.Rest -match '--workspace' }).Count -ne 1) { "197a: changed mode did not test the whole workspace once: $(@($gt | ForEach-Object { $_.Line }) -join ' | ')" }
+        foreach ($t in $gt) { if ($t.Temp -ne $env:TEMP -or $t.Tmp -ne $env:TMP) { "212: with GITHUB_ACTIONS=true cargo test ran with TEMP=$($t.Temp) TMP=$($t.Tmp)"; break } }
     }
 }
 

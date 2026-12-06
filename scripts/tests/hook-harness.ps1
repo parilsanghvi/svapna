@@ -298,6 +298,31 @@ if (Select-Case 'T-P1.0-70') {
     }
 }
 
+# --- comment-only pushes (C24.3a) -------------------------------------------
+if (Select-Case 'T-P1.0-183') {
+    Test-Case 'T-P1.0-183' 'a comment-only push runs no clippy and no Rust tests; a doc-comment push runs them for agent and its dependents (C24.3a, C24.6)' {
+        Reset-Clone $c $base
+        $p = Join-Path $c 'crates/agent/src/lib.rs'
+        $t = [System.IO.File]::ReadAllText($p)
+        $anchor = "pub fn new_task_id() -> String {`n    uuid"
+        if ($t.IndexOf($anchor) -lt 0) { "anchor not found in crates/agent/src/lib.rs: $anchor"; return }
+        Write-Utf8 $p $t.Replace($anchor, "pub fn new_task_id() -> String {`n    // harness: a comment`n    uuid")
+        Save-NoVerify 'comment only'
+        $r = Invoke-Push
+        foreach ($x in (Assert-Passed $r)) { "(a) $x" }
+        if ($r.Text -match '(?m)^==> cargo (clippy|test)') { "(a) the hook ran cargo clippy or cargo test: $(Get-Tail $r.Text 10)" }
+        if ($r.Text -notmatch '\[Rust, comments only\]') { '(a) the hook did not classify the file as comments only' }
+        $doc = '/// A new task id: a `UUIDv7` (T1).'
+        $t = [System.IO.File]::ReadAllText($p)
+        Write-Utf8 $p $t.Replace($doc, $doc + "`n/// harness")
+        Save-NoVerify 'doc comment'
+        $r = Invoke-Push
+        foreach ($x in (Assert-Passed $r)) { "(b) $x" }
+        if ($r.Text -notmatch '(?m)^==> cargo clippy') { '(b) the hook did not run cargo clippy' }
+        if ($r.Text -notmatch '(?m)^==> cargo test \(svapna-agent\)') { "(b) the hook did not run cargo test for svapna-agent: $(Get-Tail $r.Text 10)" }
+    }
+}
+
 # --- unsafe and lint escapes (A4, A14, A15, C1, C18) -----------------------
 $policy = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/check-lint-policy.ps1')
 $unsafeFn = "`n/// Seed.`npub fn u() {`n    unsafe { core::hint::unreachable_unchecked() }`n}`n"

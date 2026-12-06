@@ -18,6 +18,8 @@ $readmeHint = 'See "Building svapna" in README.md for the setup steps.'
 $script:stepLog = New-Object System.Collections.Generic.List[object]
 $script:stepWhy = ''
 $script:summary = @{ Mode = $Mode; Base = ''; FailClosed = ''; Records = @(); Result = '' }
+$script:cargoTargetDir = $null
+$script:testTemp = $null
 
 function Add-StepLog([string]$Name, [string]$Status, $Seconds, [string]$Why) {
     $script:stepLog.Add([pscustomobject]@{ Name = $Name; Status = $Status; Seconds = $Seconds; Why = $Why })
@@ -69,7 +71,8 @@ function Write-Summary {
             [void]$md.AppendLine('| --- | --- | --- |')
             foreach ($r in $records) {
                 $class = $r.Class
-                if ($r.FormatOnly) { $class = "$class, formatting only" }
+                if ($r.FormatOnly -eq 'comments') { $class = "$class, comments only" }
+                elseif ($r.FormatOnly) { $class = "$class, formatting only" }
                 [void]$md.AppendLine("| ``$(ConvertTo-MdCell $r.Path)`` | $($r.Status) | $class |")
             }
             [void]$md.AppendLine('')
@@ -141,7 +144,11 @@ function Invoke-NativeBytes([string]$File, [string[]]$ArgumentList, [byte[]]$Std
     $psi.RedirectStandardInput = $true
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
-    $p = [System.Diagnostics.Process]::Start($psi)
+    # .NET Framework writes Console.InputEncoding's BOM ahead of redirected stdin, so it is set to UTF-8 without one around the start.
+    $inEnc = $null
+    try { $inEnc = [Console]::InputEncoding; [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { $inEnc = $null }
+    try { $p = [System.Diagnostics.Process]::Start($psi) }
+    finally { if ($null -ne $inEnc) { try { [Console]::InputEncoding = $inEnc } catch { $inEnc = $null } } }
     $out = New-Object System.IO.MemoryStream
     $copy = $p.StandardOutput.BaseStream.CopyToAsync($out)
     $err = $p.StandardError.ReadToEndAsync()
@@ -193,6 +200,7 @@ function Get-WorkspaceCrates {
     $r = Invoke-NativeUtf8 'cargo' @('metadata', '--format-version', '1', '--no-deps', '--locked')
     if ($r.Code -ne 0) { return $null }
     $meta = $r.Out | ConvertFrom-Json
+    $script:cargoTargetDir = [string]$meta.target_directory
     $wsRoot = ([string]$meta.workspace_root).TrimEnd('\', '/')
     $names = @($meta.packages | ForEach-Object { [string]$_.name })
     $crates = @()
@@ -238,14 +246,117 @@ function Get-WithDependents([string[]]$Names, $Crates, [string]$Edges = 'Deps') 
 }
 
 # C24.3: any failure (old version unreadable, either version not parseable) is no.
-function Test-RustFormatOnly([string]$Path, [string]$Edition, [string]$BaseSha) {
+# C24.3a: plain // and /* */ comments become a space; anything that could be a doc comment stays; null when in doubt.
+$rustCommentsCs = @'
+using System;
+using System.Text;
+public static class SvapnaRustComments {
+    static bool Ident(char c) { return char.IsLetterOrDigit(c) || c == '_'; }
+    static int LineStart(string t, int i) {
+        int ls = i;
+        while (ls > 0 && (t[ls - 1] == ' ' || t[ls - 1] == '\t')) ls--;
+        return ls == 0 || t[ls - 1] == '\n' || t[ls - 1] == '\r' ? ls : -1;
+    }
+    static int SkipLineBreak(string t, int k) {
+        if (k < t.Length && t[k] == '\r') k++;
+        if (k < t.Length && t[k] == '\n') k++;
+        return k;
+    }
+    public static string Strip(string t) {
+        var sb = new StringBuilder(t.Length);
+        int n = t.Length, i = 0;
+        while (i < n) {
+            char c = t[i];
+            char d = i + 1 < n ? t[i + 1] : '\0';
+            char e = i + 2 < n ? t[i + 2] : '\0';
+            if (c == '/' && d == '/') {
+                int end = i;
+                while (end < n && t[end] != '\n' && t[end] != '\r') end++;
+                if (e == '/' || e == '!') { sb.Append(t, i, end - i); i = end; continue; }
+                int ls = LineStart(t, i);
+                if (ls >= 0) { sb.Length -= i - ls; i = SkipLineBreak(t, end); continue; }
+                sb.Append(' ');
+                i = end;
+                continue;
+            }
+            if (c == '/' && d == '*') {
+                int depth = 1, j = i + 2;
+                while (j < n && depth > 0) {
+                    if (t[j] == '/' && j + 1 < n && t[j + 1] == '*') { depth++; j += 2; }
+                    else if (t[j] == '*' && j + 1 < n && t[j + 1] == '/') { depth--; j += 2; }
+                    else j++;
+                }
+                if (depth != 0) return null;
+                if (e == '*' || e == '!') { sb.Append(t, i, j - i); i = j; continue; }
+                int bs = LineStart(t, i), r = j;
+                while (r < n && (t[r] == ' ' || t[r] == '\t')) r++;
+                if (bs >= 0 && (r >= n || t[r] == '\n' || t[r] == '\r')) { sb.Length -= i - bs; i = SkipLineBreak(t, r); continue; }
+                sb.Append(' ');
+                i = j;
+                continue;
+            }
+            if (c == '"') {
+                int j = i + 1;
+                while (j < n && t[j] != '"') j += t[j] == '\\' ? 2 : 1;
+                if (j >= n) return null;
+                sb.Append(t, i, j + 1 - i);
+                i = j + 1;
+                continue;
+            }
+            if (c == 'r' && (i == 0 || !Ident(t[i - 1]) || ((t[i - 1] == 'b' || t[i - 1] == 'c') && (i == 1 || !Ident(t[i - 2]))))) {
+                int j = i + 1, h = 0;
+                while (j < n && t[j] == '#') { h++; j++; }
+                if (j < n && t[j] == '"') {
+                    string close = "\"" + new string('#', h);
+                    int k = t.IndexOf(close, j + 1, StringComparison.Ordinal);
+                    if (k < 0) return null;
+                    sb.Append(t, i, k + close.Length - i);
+                    i = k + close.Length;
+                    continue;
+                }
+            }
+            if (c == '\'') {
+                if (d == '\\') {
+                    int k = i + 3 < n ? t.IndexOf('\'', i + 3) : -1;
+                    if (k < 0 || k - i > 12) return null;
+                    sb.Append(t, i, k + 1 - i);
+                    i = k + 1;
+                    continue;
+                }
+                if (d != '\'' && d != '\0' && e == '\'') { sb.Append(t, i, 3); i += 3; continue; }
+                if (char.IsHighSurrogate(d) && i + 3 < n && t[i + 3] == '\'') { sb.Append(t, i, 4); i += 4; continue; }
+            }
+            sb.Append(c);
+            i++;
+        }
+        return sb.ToString();
+    }
+}
+'@
+
+# $null when the bytes are not UTF-8 or stripping is in doubt.
+function Remove-RustComments([byte[]]$Bytes) {
+    if (-not ('SvapnaRustComments' -as [type])) { Add-Type -TypeDefinition $rustCommentsCs -Language CSharp }
+    $text = (New-Object System.Text.UTF8Encoding($false, $true)).GetString($Bytes)
+    $stripped = [SvapnaRustComments]::Strip($text)
+    if ($null -eq $stripped) { return $null }
+    return , ([System.Text.Encoding]::UTF8.GetBytes($stripped))
+}
+
+function Test-RustFormatOnly([string]$Path, [string]$Edition, [string]$BaseSha, [switch]$StripComments) {
     try {
         $old = Invoke-NativeBytes 'git' @('cat-file', 'blob', "${BaseSha}:$Path") $null $root
         if ($old.Code -ne 0) { return $false }
         $full = Join-Path $root $Path
         $new = [System.IO.File]::ReadAllBytes($full)
         $dir = [System.IO.Path]::GetDirectoryName($full)
-        $a = Invoke-NativeBytes 'rustfmt' @('--edition', $Edition) $old.Bytes $dir
+        $oldBytes = $old.Bytes
+        if ($StripComments) {
+            $oldBytes = Remove-RustComments $old.Bytes
+            $new = Remove-RustComments $new
+            if ($null -eq $oldBytes -or $null -eq $new) { return $false }
+        }
+        $a = Invoke-NativeBytes 'rustfmt' @('--edition', $Edition) $oldBytes $dir
         if ($a.Code -ne 0) { return $false }
         $b = Invoke-NativeBytes 'rustfmt' @('--edition', $Edition) $new $dir
         if ($b.Code -ne 0) { return $false }
@@ -340,7 +451,7 @@ function Get-ChangedFiles([string]$BaseSha) {
 # A value is the first file that needs the group (for the summary), or $null.
 function Get-Selection($Records, $Crates) {
     $s = @{ All = $null; Docs = $null; Rust = $null; Fmt = $null; Prettier = $null; Frontend = $null
-        Types = $null; CargoDeps = $null; NpmDeps = $null; Fixtures = $null; TestAll = $null; TestCrates = @(); Devtools = $null; App = $null }
+        Types = $null; CargoDeps = $null; NpmDeps = $null; Fixtures = $null; TestAll = $null; TestCrates = @(); Devtools = $null; App = $null; Lint = $null }
     $want = { param($Key, $Why) if ($null -eq $s[$Key]) { $s[$Key] = $Why } }
     $direct = @()
     foreach ($r in @($Records)) {
@@ -349,6 +460,8 @@ function Get-Selection($Records, $Crates) {
         if ($p -match '(^|/)fixtures/') { & $want 'Fixtures' "fixture change: $p" }
         if ($r.Status -cnotmatch '^[AMDT]$') { & $want 'All' "change of unexpected kind '$($r.Status)': $p"; continue }
         if ($r.FormatOnly -eq 'rustfmt') { & $want 'Fmt' "formatting-only change: $p"; continue }
+        # C24.3a: the lint policy and static checks read source as text.
+        if ($r.FormatOnly -eq 'comments') { & $want 'Fmt' "comment-only change: $p"; & $want 'Lint' "comment-only change: $p"; continue }
         if ($r.FormatOnly -eq 'prettier') { & $want 'Prettier' "formatting-only change: $p"; continue }
         switch ($r.Class) {
             'docs' { & $want 'Docs' "docs change: $p" }
@@ -404,7 +517,7 @@ function Get-Plan($Sel, [string]$FullWhy) {
     }
     $a = if ($Sel) { $Sel.All } else { $null }
     $g = { param($k) if ($Sel) { $Sel[$k] } else { $null } }
-    & $pick 'lint' @($a, (& $g 'Rust')) 'no Rust or workspace-wide change'
+    & $pick 'lint' @($a, (& $g 'Rust'), (& $g 'Lint')) 'no Rust or workspace-wide change'
     & $pick 'fixtures' @($a, (& $g 'Fixtures')) 'no fixture or fixture-check change'
     $plan['pnpm'] = @{ Run = $true; Why = 'always runs: the static checks and every frontend step need it' }
     $plan['static'] = @{ Run = $true; Why = 'always runs: the test agent''s static checks, which are also the docs check' }
@@ -414,7 +527,7 @@ function Get-Plan($Sel, [string]$FullWhy) {
     & $pick 'prettier' @($a, (& $g 'Frontend'), (& $g 'Prettier')) 'no frontend change'
     & $pick 'frontend' @($a, (& $g 'Frontend')) 'no frontend change (other than formatting only)'
     & $pick 'fmt' @($a, (& $g 'Rust'), (& $g 'Fmt')) 'no Rust change'
-    & $pick 'rust' @($a, (& $g 'Rust')) 'no Rust change (other than formatting only)'
+    & $pick 'rust' @($a, (& $g 'Rust')) 'no Rust change (other than formatting or comments only)'
     & $pick 'types' @($a, (& $g 'Types')) 'no change under crates/protocol/ or app/src/generated/'
     & $pick 'deny' @($a, (& $g 'CargoDeps')) 'no change to a Cargo.toml, Cargo.lock or deny.toml'
     if ($Mode -eq 'hook') { $plan['app'] = @{ Run = $false; Why = 'hook mode: no app build, CI builds it' } }
@@ -465,6 +578,251 @@ function Select-Step($Plan, [string]$Key, [string]$Label) {
     Write-Host "--- skipped: $Label ($($p.Why))"
     Add-StepLog $Label 'skipped' $null $p.Why
     return $false
+}
+
+# ------------------------------------------------------- test runs (C24.6a, C24.6b, C24.11)
+
+function Get-CargoTargetDir {
+    if ($null -ne $script:cargoTargetDir) { return $script:cargoTargetDir }
+    $script:cargoTargetDir = ''
+    $r = Invoke-NativeUtf8 'cargo' @('metadata', '--format-version', '1', '--no-deps', '--locked')
+    if ($r.Code -eq 0) { try { $script:cargoTargetDir = [string](($r.Out | ConvertFrom-Json).target_directory) } catch { $script:cargoTargetDir = '' } }
+    return $script:cargoTargetDir
+}
+
+# C24.11: outside GitHub Actions, test temp folders go where the developer's antivirus exclusions already cover the target folder.
+function Get-TestTempDir {
+    if ($env:GITHUB_ACTIONS -eq 'true') { return $null }
+    $target = Get-CargoTargetDir
+    if (-not $target) { return $null }
+    $dir = Join-Path $target 'test-tmp'
+    try { [void](New-Item -ItemType Directory -Force -Path $dir) } catch { return $null }
+    return $dir
+}
+
+function Invoke-WithTestTemp([scriptblock]$Command) {
+    if ($null -eq $script:testTemp) { $script:testTemp = [string](Get-TestTempDir) }
+    $t = $script:testTemp
+    if (-not $t) { & $Command; return }
+    $oldTemp = $env:TEMP
+    $oldTmp = $env:TMP
+    $env:TEMP = $t
+    $env:TMP = $t
+    try { & $Command }
+    finally {
+        $env:TEMP = $oldTemp
+        $env:TMP = $oldTmp
+    }
+}
+
+# C24.6b: files and folders (ending in /) outside a crate's own and its dependencies' folders that its build scripts or tests read; '*' is every crate.
+$keyExtraInputs = @{
+    '*' = @('app/src-tauri/icons/icon.ico', 'crates/protocol/build_id.rs')
+    'svapna-agent' = @('README.md', 'docs/versions.md')
+    'svapna-daemon' = @('README.md', 'crates/', 'app/src/generated/', 'app/src-tauri/src/')
+    'svapna-protocol' = @('app/src/generated/')
+    'svapna-provider' = @('crates/', 'app/src-tauri/', 'docs/versions.md', 'docs/deep-dives/wake-loop.md')
+    'svapna-winsys' = @('crates/agent/src/', 'crates/store/src/')
+    'svapna-app' = @('crates/agent/tests/', 'crates/daemon/tests/', 'app/src/')
+}
+
+function Test-KeyExtraInput([string]$Path, [string]$Name) {
+    foreach ($k in @('*', $Name)) {
+        if (-not $keyExtraInputs.ContainsKey($k)) { continue }
+        foreach ($e in @($keyExtraInputs[$k])) {
+            if ($e.EndsWith('/')) { if ($Path.StartsWith($e, [System.StringComparison]::Ordinal)) { return $true } }
+            elseif ($Path -ceq $e) { return $true }
+        }
+    }
+    return $false
+}
+
+function Get-Sha256Hex([byte[]]$Bytes) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([System.BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+
+# $Name and every workspace crate it depends on, directly or not, over normal, build and dev edges.
+function Get-WithDependencies([string]$Name, $Crates) {
+    $byName = @{}
+    foreach ($c in @($Crates)) { $byName[$c.Name] = $c }
+    $set = New-Object System.Collections.Generic.HashSet[string]
+    $queue = New-Object System.Collections.Generic.Queue[string]
+    [void]$set.Add($Name)
+    $queue.Enqueue($Name)
+    while ($queue.Count -gt 0) {
+        $n = $queue.Dequeue()
+        if (-not $byName.ContainsKey($n)) { continue }
+        foreach ($d in @($byName[$n].Deps)) { if ($set.Add($d)) { $queue.Enqueue($d) } }
+    }
+    @($set | Sort-Object)
+}
+
+# Dependencies first; a dev-dependency cycle keeps its members in name order.
+function Get-DependencyOrder([string[]]$Names, $Crates) {
+    $left = New-Object System.Collections.Generic.List[string]
+    foreach ($n in @($Names | Sort-Object -Unique)) { $left.Add($n) }
+    $done = New-Object System.Collections.Generic.HashSet[string]
+    $order = @()
+    while ($left.Count -gt 0) {
+        $ready = @($left | Where-Object {
+            $n = $_
+            $c = @($Crates | Where-Object { $_.Name -ceq $n }) | Select-Object -First 1
+            $deps = @(if ($null -ne $c) { $c.Deps | Where-Object { $left -ccontains $_ -and $_ -cne $n } })
+            $deps.Count -eq 0
+        })
+        if ($ready.Count -eq 0) { $ready = @($left[0]) }
+        foreach ($n in $ready) { $order += $n; [void]$left.Remove($n); [void]$done.Add($n) }
+    }
+    return $order
+}
+
+# The parts of every input key that don't depend on the crate, or $null when any can't be read.
+function Get-KeyInputs($Crates) {
+    try {
+        $files = @(Get-GitRecords @('ls-files', '-z', '--cached', '--others', '--exclude-standard'))
+        foreach ($f in $files) { if ($f.Contains("`n")) { return $null } }
+        $present = @($files | Where-Object { Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf })
+        $blobs = @{}
+        if ($present.Count -gt 0) {
+            $stdin = [System.Text.Encoding]::UTF8.GetBytes(($present -join "`n") + "`n")
+            $r = Invoke-NativeBytes 'git' @('-c', 'core.quotePath=false', 'hash-object', '--no-filters', '--stdin-paths') $stdin $root
+            if ($r.Code -ne 0) { return $null }
+            $hashes = @([System.Text.Encoding]::ASCII.GetString($r.Bytes).Split("`n") | Where-Object { $_ -ne '' })
+            if ($hashes.Count -ne $present.Count) { return $null }
+            for ($i = 0; $i -lt $present.Count; $i++) { $blobs[$present[$i]] = $hashes[$i].Trim() }
+        }
+        $global = New-Object System.Text.StringBuilder
+        foreach ($f in @($files | Sort-Object -Unique)) {
+            $class = Get-PathClass $f
+            $outside = $class -eq 'Rust' -and $null -eq (Find-Crate $f $Crates)
+            if ($class -eq 'workspace-wide' -or $class -eq 'unclassified' -or $outside) {
+                $h = if ($blobs.ContainsKey($f)) { $blobs[$f] } else { 'missing' }
+                [void]$global.Append("file $f $h`n")
+            }
+        }
+        $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+        foreach ($n in @('config.toml', 'config')) {
+            $p = Join-Path $cargoHome $n
+            $h = if (Test-Path -LiteralPath $p -PathType Leaf) { Get-Sha256Hex ([System.IO.File]::ReadAllBytes($p)) } else { 'absent' }
+            [void]$global.Append("cargo-home $n $h`n")
+        }
+        foreach ($v in @(Get-ChildItem Env: | Sort-Object Name)) {
+            $k = $v.Name
+            $keep = ($k -eq 'RUSTFLAGS' -or $k -eq 'RUSTDOCFLAGS' -or $k -eq 'CARGO_ENCODED_RUSTFLAGS' -or $k -like 'CARGO_BUILD_*' -or $k -like 'CARGO_PROFILE_*' -or ($k -like 'SVAPNA_*' -and $k -ne 'SVAPNA_HOOK_FULL'))
+            if ($keep) { [void]$global.Append("env $($k.ToUpperInvariant())=$($v.Value)`n") }
+        }
+        foreach ($tool in @(@('rustc', '-vV'), @('git', '--version'))) {
+            $r = Invoke-NativeUtf8 $tool[0] @($tool[1])
+            if ($r.Code -ne 0) { return $null }
+            [void]$global.Append("tool $($tool[0]) $($r.Out.Trim())`n")
+        }
+        return @{ Files = $files; Blobs = $blobs; Global = $global.ToString() }
+    }
+    catch { return $null }
+}
+
+# C24.6b: $null when the key can't be computed, so the crate runs.
+function Get-CrateInputKey([string]$Name, $Crates, $Inputs, [string]$CargoArgs) {
+    try {
+        $dirs = @()
+        foreach ($n in @(Get-WithDependencies $Name $Crates)) {
+            $c = @($Crates | Where-Object { $_.Name -ceq $n }) | Select-Object -First 1
+            if ($null -eq $c -or $c.Dir -eq '/') { return $null }
+            $dirs += $c.Dir
+        }
+        $text = New-Object System.Text.StringBuilder
+        [void]$text.Append("crate $Name`nargs $CargoArgs`n")
+        [void]$text.Append($Inputs.Global)
+        foreach ($f in @($Inputs.Files | Sort-Object -Unique)) {
+            $in = $false
+            foreach ($d in $dirs) { if ($f.StartsWith($d, [System.StringComparison]::Ordinal)) { $in = $true; break } }
+            if (-not $in) { $in = Test-KeyExtraInput $f $Name }
+            if ($in) {
+                $h = if ($Inputs.Blobs.ContainsKey($f)) { $Inputs.Blobs[$f] } else { 'missing' }
+                [void]$text.Append("file $f $h`n")
+            }
+        }
+        return Get-Sha256Hex ([System.Text.Encoding]::UTF8.GetBytes($text.ToString()))
+    }
+    catch { return $null }
+}
+
+function Get-PassRecordPath([string]$Name) {
+    $target = Get-CargoTargetDir
+    if (-not $target) { return $null }
+    return Join-Path (Join-Path $target 'svapna-hook-passes') "$Name.txt"
+}
+
+function Test-PassRecorded([string]$Name, [string]$Key) {
+    $p = Get-PassRecordPath $Name
+    if (-not $p -or -not (Test-Path -LiteralPath $p -PathType Leaf)) { return $false }
+    try { return @([System.IO.File]::ReadAllLines($p)) -ccontains $Key } catch { return $false }
+}
+
+# Keeps the latest 20 keys per crate, newest last.
+function Add-PassRecord([string]$Name, [string]$Key) {
+    $p = Get-PassRecordPath $Name
+    if (-not $p) { return }
+    try {
+        [void](New-Item -ItemType Directory -Force -Path ([System.IO.Path]::GetDirectoryName($p)))
+        $keys = @()
+        if (Test-Path -LiteralPath $p -PathType Leaf) { $keys = @([System.IO.File]::ReadAllLines($p) | Where-Object { $_ -and $_ -cne $Key }) }
+        $keys = @($keys + $Key)
+        if ($keys.Count -gt 20) { $keys = @($keys[($keys.Count - 20)..($keys.Count - 1)]) }
+        [System.IO.File]::WriteAllLines($p, [string[]]$keys)
+    }
+    catch { Write-Host "ci.ps1: could not record the pass for ${Name}: $($_.Exception.Message)" }
+}
+
+# C24.6a: one cargo test per crate in dependency order, every crate even after a failure, skipping crates that passed with the same input key.
+function Invoke-HookTests([string[]]$Names, [string]$Why) {
+    $all = $crates
+    if ($null -eq $all) { $all = Get-WorkspaceCrates }
+    if ($null -eq $all) {
+        $script:stepWhy = "$Why; cargo metadata failed, so no pass record"
+        Invoke-Step 'cargo test' { Invoke-WithTestTemp { & cargo test --workspace --locked } }
+        return
+    }
+    if (@($Names).Count -eq 0) { $Names = @($all | ForEach-Object { $_.Name }) }
+    $useRecord = $env:SVAPNA_HOOK_FULL -ne '1'
+    if (-not $useRecord) { Write-Host ''; Write-Host 'ci.ps1: SVAPNA_HOOK_FULL=1, so the hook pass record is not read.' }
+    $inputs = Get-KeyInputs $all
+    if ($null -eq $inputs) { Write-Host ''; Write-Host 'ci.ps1: the input keys could not be computed, so every selected crate runs and nothing is recorded.' }
+    $failed = @()
+    foreach ($name in @(Get-DependencyOrder $Names $all)) {
+        $label = "cargo test ($name)"
+        $cargoArgs = @('test', '-p', $name, '--locked')
+        $key = if ($null -ne $inputs) { Get-CrateInputKey $name $all $inputs ($cargoArgs -join ' ') } else { $null }
+        if ($useRecord -and $key -and (Test-PassRecorded $name $key)) {
+            $skipWhy = 'passed before with the same inputs (hook pass record, C24.6a)'
+            Write-Host ''
+            Write-Host "--- skipped: $label ($skipWhy)"
+            Add-StepLog $label 'skipped' $null $skipWhy
+            continue
+        }
+        Write-Host ''
+        Write-Host "==> $label"
+        Write-Host "    why: $Why"
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        $global:LASTEXITCODE = 0
+        $ErrorActionPreference = 'Continue'
+        Invoke-WithTestTemp { & cargo @cargoArgs }
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        $seconds = $clock.Elapsed.TotalSeconds
+        if ($code -ne 0) {
+            Add-StepLog $label 'failed' $seconds $Why
+            Write-Host ('    failed, exit code {0} ({1:N1} s)' -f $code, $seconds)
+            $failed += $name
+            continue
+        }
+        Add-StepLog $label 'ran' $seconds $Why
+        Write-Host ('    ({0:N1} s)' -f $seconds)
+        if ($key) { Add-PassRecord $name $key }
+    }
+    if ($failed.Count -gt 0) { Stop-Ci "step failed: cargo test ($($failed -join ', '))" }
 }
 
 # The licence allow list lives in deny.toml only; npm licences use it too.
@@ -582,7 +940,7 @@ function Test-TypesFresh {
     $fresh = Join-Path $root ('target/ts-fresh-' + [guid]::NewGuid().ToString('N'))
     try {
         Invoke-Step 'scripts/gen-types.ps1 into a temporary folder' {
-            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/gen-types.ps1') -OutDir $fresh
+            Invoke-WithTestTemp { & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/gen-types.ps1') -OutDir $fresh }
         }
         $want = @{}
         $base = (Resolve-Path -LiteralPath $fresh).Path.TrimEnd('\')
@@ -737,7 +1095,9 @@ if ($changed -and -not $fullWhy) {
         foreach ($r in $records) {
             if ($r.Status -ceq 'M' -and $r.Class -eq 'Rust' -and $r.Path -cmatch '\.rs$' -and -not (Test-FixturePath $r.Path)) {
                 $c = Find-Crate $r.Path $crates
-                if ($null -ne $c -and (Test-RustFormatOnly $r.Path $c.Edition $baseSha)) { $r.FormatOnly = 'rustfmt' }
+                if ($null -eq $c) { continue }
+                if (Test-RustFormatOnly $r.Path $c.Edition $baseSha) { $r.FormatOnly = 'rustfmt' }
+                elseif (Test-RustFormatOnly $r.Path $c.Edition $baseSha -StripComments) { $r.FormatOnly = 'comments' }
             }
         }
     }
@@ -753,7 +1113,7 @@ elseif ($fullWhy) { Write-Host "ci.ps1: running every check ($fullWhy); app buil
 else {
     Write-Host "ci.ps1: $Mode mode against $($script:summary.Base): $($records.Count) changed files; app build: $appNote."
     foreach ($r in $records) {
-        $note = if ($r.FormatOnly) { ', formatting only' } else { '' }
+        $note = if ($r.FormatOnly -eq 'comments') { ', comments only' } elseif ($r.FormatOnly) { ', formatting only' } else { '' }
         Write-Host "    $($r.Status) $($r.Path) [$($r.Class)$note]"
     }
 }
@@ -828,12 +1188,15 @@ if (Select-Step $plan 'rust' 'cargo clippy') { Invoke-Step 'cargo clippy' { & ca
 if (Select-Step $plan 'devtools' 'cargo clippy (svapna-provider, devtools)') { Invoke-Step 'cargo clippy (svapna-provider, devtools)' { & cargo clippy -p svapna-provider --features devtools --all-targets --locked -- -D warnings } }
 $runTests = Select-Step $plan 'rust' 'cargo test'
 if ($runTests) {
-    $script:stepWhy = $plan['testWhy']
     $testCrates = @($plan['testCrates'])
-    if ($testCrates.Count -eq 0) { Invoke-Step 'cargo test' { & cargo test --workspace --locked } }
+    if ($Mode -eq 'hook') { Invoke-HookTests $testCrates $plan['testWhy'] }
     else {
-        $testArgs = @($testCrates | ForEach-Object { '-p'; $_ })
-        Invoke-Step "cargo test ($($testCrates -join ', '))" { & cargo test --locked @testArgs }
+        $script:stepWhy = $plan['testWhy']
+        if ($testCrates.Count -eq 0) { Invoke-Step 'cargo test' { Invoke-WithTestTemp { & cargo test --workspace --locked } } }
+        else {
+            $testArgs = @($testCrates | ForEach-Object { '-p'; $_ })
+            Invoke-Step "cargo test ($($testCrates -join ', '))" { Invoke-WithTestTemp { & cargo test --locked @testArgs } }
+        }
     }
 }
 
