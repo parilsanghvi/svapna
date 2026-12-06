@@ -14,6 +14,7 @@ use svapna_store::{ChatId, Store, StoreError, rfc3339_utc};
 use super::apply::{self, Change, Plan};
 use super::commit::InClone;
 use super::fsops::{path_key, remove_entry};
+use super::place;
 use super::{WorkspaceEnv, WorkspaceError};
 use crate::task::FINISHED_TYPE;
 
@@ -420,14 +421,14 @@ fn attempt(
         let _ = remove_entry(&backup);
         return Ok(store_held(store, chat, held(task_ids, reason, paths))?);
     }
-    match apply::write(op, &plan) {
+    match place::write(op, &plan, &backup) {
         Ok(()) => {
             let branch = apply::branch_with(&op.git, &plan.top);
             Ok(store_brought(store, chat, task_ids, &plan.changes, branch)?)
         }
         Err(why) => {
             tracing::info!(chat = %chat, reason = %why, "a bring-back did not apply; the checkout is put back");
-            let saved = apply::restore_with(&op.git, &plan, &backup);
+            let saved = place::restore_with(&op.git, &plan, &backup);
             Ok(store_held(
                 store,
                 chat,
@@ -547,11 +548,11 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
     };
     let lock = checkout_lock(&top);
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
-    if apply::verify_with(&git, &plan) {
+    if place::verify_with(&git, &plan, &backup) {
         let branch = apply::branch_with(&git, &top);
         return Ok(store_brought(store, chat, task_ids, &plan.changes, branch)?);
     }
-    let saved = apply::restore_with(&git, &plan, &backup);
+    let saved = place::restore_with(&git, &plan, &backup);
     Ok(store_held(
         store,
         chat,

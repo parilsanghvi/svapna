@@ -8,6 +8,7 @@ mod delete;
 mod fsops;
 mod git;
 mod guard;
+mod place;
 mod prepare;
 mod walk;
 

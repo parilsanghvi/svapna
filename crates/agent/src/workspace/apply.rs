@@ -1,8 +1,8 @@
-//! One bring-back's change against the user's checkout (P2.8 G1 to G7, W1, W2, Q2, Q4, Q5): the checks, the backups and exact-preimage hashes, `git apply`, the verify, and the restore.
+//! One bring-back's change against the user's checkout (P2.8 G1 to G7, W1, Q4, Q5): the checks, and the backups with their exact-preimage hashes.
 
 use std::collections::HashSet;
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -12,7 +12,7 @@ use svapna_winsys::fsinfo;
 
 use super::checks::check_folder;
 use super::commit::{InClone, PATCH_DIFF};
-use super::fsops::{TempFile, is_within, remove_entry, same_path, under};
+use super::fsops::{TempFile, is_within, same_path, under};
 use super::git::{At, Call, Git, WRITE_TIMEOUT};
 use super::{WorkspaceEnv, WorkspaceError};
 
@@ -38,7 +38,7 @@ impl Kind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Stat {
     len: u64,
-    mtime: u64,
+    pub(crate) mtime: u64,
 }
 
 impl Stat {
@@ -62,7 +62,7 @@ pub(crate) struct Change {
     pub(crate) kind: Kind,
     pub(crate) before: Option<String>,
     pub(crate) after: Option<String>,
-    stat: Option<Stat>,
+    pub(crate) stat: Option<Stat>,
 }
 
 impl Change {
@@ -517,7 +517,7 @@ pub(crate) fn check(
     }))
 }
 
-fn backup_file(backup: &Path, rel: &str) -> PathBuf {
+pub(crate) fn backup_file(backup: &Path, rel: &str) -> PathBuf {
     under(&backup.join("files"), rel)
 }
 
@@ -541,12 +541,17 @@ fn copy_file(src: &Path, dst: &Path) -> io::Result<Option<Stat>> {
 }
 
 /// The blob id `file` would get at repo path `rel` in the checkout, with its own config and attributes (G2, Q5).
-fn hash(git: &Git, top: &Path, rel: &str, file: &Path) -> Option<String> {
+pub(crate) fn hash(git: &Git, top: &Path, rel: &str, file: &Path) -> Option<String> {
+    hash_at(git, At::Checkout(top), rel, file)
+}
+
+/// As [`hash`], from wherever `at` runs.
+pub(crate) fn hash_at(git: &Git, at: At<'_>, rel: &str, file: &Path) -> Option<String> {
     let mut path = std::ffi::OsString::from("--path=");
     path.push(rel);
     let out = git
         .run(
-            At::Checkout(top),
+            at,
             Call::new([
                 std::ffi::OsString::from("hash-object"),
                 path,
@@ -610,50 +615,6 @@ pub(crate) fn restat(plan: &Plan) -> Option<(BringBackHeldReason, Vec<String>)> 
     (!exists.is_empty()).then_some((BringBackHeldReason::AddedExists, exists))
 }
 
-/// W1, W2: `git apply` in the checkout with its own config, then every touched path checked against its postimage.
-pub(crate) fn write(op: &InClone<'_>, plan: &Plan) -> Result<(), String> {
-    let patch = plan
-        .patch
-        .as_ref()
-        .ok_or_else(|| "the change was not made".to_owned())?
-        .path();
-    let out = op
-        .git
-        .run(
-            At::Checkout(&plan.top),
-            Call::new([
-                std::ffi::OsString::from("apply"),
-                "--whitespace=nowarn".into(),
-                "--".into(),
-                patch.as_os_str().to_owned(),
-            ])
-            .timeout(WRITE_TIMEOUT),
-        )
-        .map_err(|e| e.to_string())?;
-    if !out.ok {
-        return Err(out.first_error());
-    }
-    if verify_with(&op.git, plan) {
-        Ok(())
-    } else {
-        Err("a written file does not hold the change".to_owned())
-    }
-}
-
-/// W2: each added or modified path holds its postimage, each deleted path is gone.
-pub(crate) fn verify_with(git: &Git, plan: &Plan) -> bool {
-    plan.changes.iter().all(|c| {
-        let path = under(&plan.top, &c.path);
-        match &c.after {
-            None => fs::symlink_metadata(&path).is_err(),
-            Some(after) => {
-                fs::symlink_metadata(&path).is_ok_and(|m| m.is_file())
-                    && hash(git, &plan.top, &c.path, &path).as_deref() == Some(after.as_str())
-            }
-        }
-    })
-}
-
 /// The checkout's current branch; `None` when detached (G6).
 pub(crate) fn branch_with(git: &Git, top: &Path) -> Option<String> {
     git.read(
@@ -663,95 +624,4 @@ pub(crate) fn branch_with(git: &Git, top: &Path) -> Option<String> {
     .ok()
     .filter(|o| o.ok && !o.text().is_empty())
     .map(|o| o.text())
-}
-
-fn same_bytes(a: &Path, b: &Path) -> bool {
-    let (Ok(ma), Ok(mb)) = (fs::metadata(a), fs::metadata(b)) else {
-        return false;
-    };
-    if ma.len() != mb.len() {
-        return false;
-    }
-    let (Ok(mut fa), Ok(mut fb)) = (fs::File::open(a), fs::File::open(b)) else {
-        return false;
-    };
-    let mut ba = vec![0u8; 64 * 1024];
-    let mut bb = vec![0u8; 64 * 1024];
-    loop {
-        let Ok(n) = fa.read(&mut ba) else {
-            return false;
-        };
-        if n == 0 {
-            return true;
-        }
-        if fb.read_exact(&mut bb[..n]).is_err() || ba[..n] != bb[..n] {
-            return false;
-        }
-    }
-}
-
-/// W2, W5, Q2: every touched path put back from its backup; a file holding neither the preimage nor the postimage is saved next to the backups first. Answers the saved copies' folder, if any.
-pub(crate) fn restore_with(git: &Git, plan: &Plan, backup: &Path) -> Option<String> {
-    let saved_dir = backup.join("current");
-    let mut saved = false;
-    for c in &plan.changes {
-        let path = under(&plan.top, &c.path);
-        let copy = backup_file(backup, &c.path);
-        match fs::symlink_metadata(&path) {
-            Ok(meta) if meta.is_file() => {
-                if c.kind != Kind::Added && same_bytes(&path, &copy) {
-                    continue;
-                }
-                let is_post = c.after.is_some() && hash(git, &plan.top, &c.path, &path) == c.after;
-                if !is_post {
-                    let keep = under(&saved_dir, &c.path);
-                    let kept = keep
-                        .parent()
-                        .map_or(Ok(()), fs::create_dir_all)
-                        .and_then(|()| fs::copy(&path, &keep).map(|_| ()));
-                    if let Err(e) = kept {
-                        tracing::warn!(path = %c.path, error = %e, "a changed file could not be saved, so it is left as it is");
-                        continue;
-                    }
-                    saved = true;
-                }
-            }
-            Ok(_) => {
-                tracing::warn!(path = %c.path, "a folder stands where svapna wrote a file; it is left as it is");
-                continue;
-            }
-            Err(_) if c.kind == Kind::Added => continue,
-            Err(_) => {}
-        }
-        let put_back = if c.kind == Kind::Added {
-            remove_entry(&path)
-        } else {
-            put_back(&copy, &path, c.stat)
-        };
-        if let Err(e) = put_back {
-            tracing::warn!(path = %c.path, error = %e, "a file could not be put back from its backup");
-        }
-    }
-    for folder in plan.created.iter().rev() {
-        let dir = under(&plan.top, folder);
-        if fsinfo::entry_info(&dir).is_ok_and(|i| i.is_directory() && !i.is_reparse_point()) {
-            let _ = fs::remove_dir(&dir);
-        }
-    }
-    saved.then(|| saved_dir.to_string_lossy().into_owned())
-}
-
-fn put_back(copy: &Path, path: &Path, stat: Option<Stat>) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::copy(copy, path)?;
-    if let Some(stat) = stat {
-        let when = UNIX_EPOCH + std::time::Duration::from_nanos(stat.mtime);
-        fs::OpenOptions::new()
-            .write(true)
-            .open(path)
-            .and_then(|f| f.set_modified(when))?;
-    }
-    Ok(())
 }
