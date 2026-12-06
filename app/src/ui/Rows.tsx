@@ -2,7 +2,13 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Row, isWorking, liveAsk } from "../model/chat";
-import { CARD_COPY, retryCopy, retryDoneCopy } from "../model/copy";
+import {
+  CARD_COPY,
+  LIVE_COPY,
+  pendingToolLabel,
+  retryCopy,
+  retryDoneCopy,
+} from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import { AskView, useAskKeys } from "./AskCard";
 import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
@@ -60,7 +66,7 @@ function ToolLine({
       void store.fetchToolResult(chatId, row.resultSeq);
     }
   };
-  const label = refused ?? row.display ?? `${row.name}…`;
+  const label = refused ?? row.display ?? pendingToolLabel(row.name);
   return (
     <div className={`row tool ${row.outcome ?? "pending"}`}>
       <button
@@ -130,6 +136,52 @@ const RowView = memo(function RowView({
       return <TaskDiscarded row={row} />;
   }
 });
+
+// U6: a dot and the seconds since the run started, only when this window saw it start; the seconds stop while the window is hidden.
+function WorkingLine({ store, chatId }: { store: AppStore; chatId: string }) {
+  const since = useAppState(store, (s) =>
+    s.workingSince?.chatId === chatId ? s.workingSince.at : null,
+  );
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (since === null) {
+      return undefined;
+    }
+    let timer: number | undefined;
+    const tick = () => {
+      window.clearInterval(timer);
+      timer = undefined;
+      setNow(Date.now());
+      if (document.visibilityState === "visible") {
+        timer = window.setInterval(() => {
+          setNow(Date.now());
+        }, 1000);
+      }
+    };
+    tick();
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [since]);
+  return (
+    <div className="row quiet working">
+      <span className="working-dot" aria-hidden="true" />
+      <span>
+        {LIVE_COPY.working}
+        {since !== null && (
+          <span className="elapsed">
+            {" "}
+            {LIVE_COPY.seconds(Math.max(0, Math.floor((now - since) / 1000)))}
+          </span>
+        )}
+        {" · "}
+        {LIVE_COPY.escToStop}
+      </span>
+    </div>
+  );
+}
 
 export function ChatRows({
   store,
@@ -211,7 +263,7 @@ export function ChatRows({
       {waiting ? (
         <div className="row quiet working">{CARD_COPY.waiting}</div>
       ) : (
-        working && <div className="row quiet working">Working…</div>
+        working && <WorkingLine store={store} chatId={chatId} />
       )}
       <TaskActions store={store} chatId={chatId} />
     </div>
