@@ -431,7 +431,6 @@ fn t16_links_refused() {
 
 /// T-P2.8-17 a: a junction that appears after the checks, just before `git apply`, is never written through (G4, W1, W2, N1).
 #[test]
-#[ignore = "code bug, P2.8 N1/G4 (T-P2.8-17 a): a junction made between the checks and git apply is written through; the change lands outside the checkout and is recorded as brought back"]
 fn t17a_late_junction_before_apply() {
     let w = world("t17a");
     w.task(T1, "done", |c| {
@@ -456,7 +455,6 @@ fn t17a_late_junction_before_apply() {
 
 /// T-P2.8-17 c: a restore never writes through a junction that appeared after the apply (G4, W2, N1).
 #[test]
-#[ignore = "code bug, P2.8 N1/G4 (T-P2.8-17 c): restore_with puts a file back through a junction made after the apply, writing outside the checkout"]
 fn t17c_restore_through_junction() {
     let w = world("t17c");
     w.task(T1, "done", edit_a3);
