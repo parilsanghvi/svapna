@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use svapna_policy::{EnvVars, MountTable, ShellKind};
 use svapna_store::git::{GIT_FOR_WINDOWS_KEY, GIT_FOR_WINDOWS_VALUE, GitLocatorInputs, locate_git};
-use svapna_winsys::job::spawn_in_job;
+use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
 use svapna_winsys::registry::{RegistryHive, read_string};
 
 use super::mounts::{Mounts, read_mounts};
@@ -34,7 +34,7 @@ pub struct ShellLocatorInputs {
 }
 
 impl ShellLocatorInputs {
-    /// Reads the registry, runs `git --exec-path` with git found as P1.2 S27 does, and reads the Windows folder and environment; anything unreadable counts as absent.
+    /// Reads the registry, the Windows folder and environment, and runs `git --exec-path` (git found as P1.2 S27 does) only when no registry install is accepted; anything unreadable counts as absent.
     #[must_use]
     pub fn from_system() -> Self {
         let reg = |hive| {
@@ -42,15 +42,32 @@ impl ShellLocatorInputs {
                 .ok()
                 .flatten()
         };
-        Self {
-            machine_install_path: reg(RegistryHive::LocalMachine),
-            user_install_path: reg(RegistryHive::CurrentUser),
-            git_exec_path: locate_git(&GitLocatorInputs::from_system())
-                .and_then(|git| exec_path(&git)),
+        Self::detect(
+            reg(RegistryHive::LocalMachine),
+            reg(RegistryHive::CurrentUser),
+            || locate_git(&GitLocatorInputs::from_system()),
+        )
+    }
+
+    /// [`Self::from_system`] with the registry values given and `find_git` called only when neither is an accepted install.
+    #[must_use]
+    pub fn detect(
+        machine_install_path: Option<OsString>,
+        user_install_path: Option<OsString>,
+        find_git: impl FnOnce() -> Option<PathBuf>,
+    ) -> Self {
+        let mut inputs = Self {
+            machine_install_path,
+            user_install_path,
+            git_exec_path: None,
             system_root: svapna_winsys::folders::system_windows_dir().ok(),
             environment: std::env::vars_os().collect(),
             temp_dir: Some(std::env::temp_dir()),
+        };
+        if git_bash_install(&inputs).is_none() {
+            inputs.git_exec_path = find_git().and_then(|git| exec_path(&git));
         }
+        inputs
     }
 }
 
@@ -216,12 +233,9 @@ fn exec_path(git: &Path) -> Option<OsString> {
         buf
     });
     let deadline = Instant::now() + EXEC_PATH_TIMEOUT;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
-            Ok(None) | Err(_) => break None,
-        }
+    let status = match wait_for_exit(&mut child, deadline, || false) {
+        Ok(Waited::Exited(status)) => Some(status),
+        Ok(Waited::TimedOut | Waited::Cancelled) | Err(_) => None,
     };
     if status.is_none() {
         let _ = job.terminate();

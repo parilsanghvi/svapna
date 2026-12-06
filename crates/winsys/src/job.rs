@@ -2,17 +2,13 @@
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::os::windows::process::CommandExt as _;
-use std::process::{Child, Command};
+use std::os::windows::process::{ChildExt as _, CommandExt as _};
+use std::process::{Child, Command, ExitStatus};
 use std::ptr;
+use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{
-    ERROR_MORE_DATA, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
-};
+use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
-use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
-};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_PROCESS_ID_LIST,
@@ -21,8 +17,8 @@ use windows_sys::Win32::System::JobObjects::{
     SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenProcess, OpenThread, PROCESS_QUERY_LIMITED_INFORMATION,
-    ResumeThread, THREAD_SUSPEND_RESUME, WaitForSingleObject,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    ResumeThread, WaitForSingleObject,
 };
 
 /// An anonymous Job Object that kills every process in it when terminated or when its last handle closes.
@@ -219,14 +215,22 @@ fn query(
 /// # Errors
 /// Fails if the process cannot be created, put in the job, or resumed; it is killed in those cases.
 pub fn spawn_in_job(command: &mut Command) -> io::Result<(Child, KillOnCloseJob)> {
-    let job = KillOnCloseJob::new()?;
+    start_in(KillOnCloseJob::new()?, command, resume)
+}
+
+/// [`spawn_in_job`] with its job and resume step given, so a test can make either fail.
+fn start_in(
+    job: KillOnCloseJob,
+    command: &mut Command,
+    resume: impl Fn(&Child) -> io::Result<()>,
+) -> io::Result<(Child, KillOnCloseJob)> {
     command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
     let mut child = crate::spawn::spawn(command)?;
     // SAFETY: the child's process handle is valid while `child` lives, and the job handle is valid.
     let assigned =
         unsafe { AssignProcessToJobObject(job.0.as_raw_handle(), child.as_raw_handle()) } != 0;
     let started = if assigned {
-        resume_threads(child.id())
+        resume(&child)
     } else {
         Err(io::Error::last_os_error())
     };
@@ -238,41 +242,55 @@ pub fn spawn_in_job(command: &mut Command) -> io::Result<(Child, KillOnCloseJob)
     Ok((child, job))
 }
 
-/// Resumes every thread of the (suspended) process `pid`.
-fn resume_threads(pid: u32) -> io::Result<()> {
-    // SAFETY: a thread snapshot of the whole system; checked below.
-    let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
-    if raw == INVALID_HANDLE_VALUE || raw.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `raw` is a valid snapshot handle we own.
-    let snapshot = unsafe { OwnedHandle::from_raw_handle(raw) };
-    // SAFETY: plain data; `dwSize` is set before use as the API requires.
-    let mut entry: THREADENTRY32 = unsafe { std::mem::zeroed() };
-    entry.dwSize = u32::try_from(size_of::<THREADENTRY32>()).unwrap_or(u32::MAX);
-    let mut resumed = 0usize;
-    // SAFETY: the snapshot handle is valid and `entry` is a valid out pointer with its size set.
-    let mut more = unsafe { Thread32First(snapshot.as_raw_handle(), &raw mut entry) } != 0;
-    while more {
-        if entry.th32OwnerProcessID == pid {
-            // SAFETY: plain call; a null return is checked.
-            let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
-            if !thread.is_null() {
-                // SAFETY: `thread` is a valid thread handle we own.
-                let thread = unsafe { OwnedHandle::from_raw_handle(thread) };
-                // SAFETY: the handle has THREAD_SUSPEND_RESUME access.
-                if unsafe { ResumeThread(thread.as_raw_handle()) } != u32::MAX {
-                    resumed += 1;
+/// How long a wait sleeps on the process handle before it checks for a cancel.
+const WAIT_SLICE: Duration = Duration::from_millis(50);
+
+/// How a [`wait_for_exit`] ended.
+#[derive(Debug)]
+pub enum Waited {
+    /// The process exited.
+    Exited(ExitStatus),
+    /// The deadline passed first.
+    TimedOut,
+    /// `cancelled` returned true first.
+    Cancelled,
+}
+
+/// Waits on `child`'s handle until it exits, `deadline` passes or `cancelled` returns true, checked every 50 ms; an exit is seen at once.
+/// # Errors
+/// Fails if the handle can't be waited on or the exit status can't be read.
+pub fn wait_for_exit(
+    child: &mut Child,
+    deadline: Instant,
+    cancelled: impl Fn() -> bool,
+) -> io::Result<Waited> {
+    loop {
+        if cancelled() {
+            return Ok(Waited::Cancelled);
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok(Waited::TimedOut);
+        }
+        let slice = u32::try_from(left.min(WAIT_SLICE).as_millis().max(1)).unwrap_or(u32::MAX);
+        // SAFETY: the child's process handle is valid while `child` lives and has SYNCHRONIZE access.
+        match unsafe { WaitForSingleObject(child.as_raw_handle(), slice) } {
+            WAIT_OBJECT_0 => {
+                if let Some(status) = child.try_wait()? {
+                    return Ok(Waited::Exited(status));
                 }
             }
+            WAIT_TIMEOUT => {}
+            _ => return Err(io::Error::last_os_error()),
         }
-        // SAFETY: as for Thread32First.
-        more = unsafe { Thread32Next(snapshot.as_raw_handle(), &raw mut entry) } != 0;
     }
-    if resumed == 0 {
-        return Err(io::Error::other(
-            "the new process's thread could not be resumed",
-        ));
+}
+
+/// Resumes the suspended child's main thread, its only thread before it runs.
+fn resume(child: &Child) -> io::Result<()> {
+    // SAFETY: the child owns a valid handle to its main thread, created with full access.
+    if unsafe { ResumeThread(child.main_thread_handle().as_raw_handle()) } == u32::MAX {
+        return Err(io::Error::last_os_error());
     }
     Ok(())
 }

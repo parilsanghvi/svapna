@@ -354,6 +354,9 @@ fn wind_down(
 
 /// Whether none of `pids` is still in the system's process list, so a terminated process has fully exited.
 fn all_gone(pids: &[u32]) -> bool {
+    if pids.is_empty() {
+        return true;
+    }
     process_exe_names().is_ok_and(|names| !names.iter().any(|(p, _)| pids.contains(p)))
 }
 
