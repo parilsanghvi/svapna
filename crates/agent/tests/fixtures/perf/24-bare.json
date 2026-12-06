@@ -1,0 +1,19 @@
+{
+  "checkout": {
+    "files": {
+      "HEAD": "ref: refs/heads/main\n",
+      "config": "[core]\n\trepositoryformatversion = 0\n\tfilemode = false\n\tbare = true\n\tsymlinks = false\n\tignorecase = true\n",
+      "description": "Unnamed repository; edit this file 'description' to name the repository.\n",
+      "info/exclude": "# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n"
+    },
+    "head": "",
+    "status": ""
+  },
+  "prepare": {
+    "attempts": 0,
+    "kind": "readOnly",
+    "message": "svapna can't work in a bare repo or inside a .git folder, so it can read this folder but not change it.",
+    "reason": "unsupportedRepo",
+    "state": "readOnly"
+  }
+}

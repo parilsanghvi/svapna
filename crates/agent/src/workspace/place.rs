@@ -1,5 +1,6 @@
 //! Writing into the user's checkout without ever crossing a reparse point (P2.8 G4, W1, W2, W5, Q2, N1): `git apply` runs on a copy svapna owns, then each file goes into the checkout with every folder from the checkout down held open, not followed and not deletable.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -10,7 +11,7 @@ use svapna_winsys::fswrite::{self, HeldFolder};
 
 use super::apply::{Change, Kind, Plan, Stat, backup_file, hash, hash_at};
 use super::commit::InClone;
-use super::fsops::{remove_entry, same_path, under};
+use super::fsops::{TempFile, remove_entry, same_path, under};
 use super::git::{At, Call, Git, WRITE_TIMEOUT};
 
 /// Why a path in the checkout could not be reached or written.
@@ -279,13 +280,19 @@ fn stage_and_place(
     if !out.ok {
         return Err(out.first_error());
     }
+    let ids = staged_ids(git, at, backup, staging, plan);
     for c in &plan.changes {
         let staged = under(staging, &c.path);
         let holds = match &c.after {
             None => fs::symlink_metadata(&staged).is_err(),
             Some(after) => {
                 fs::symlink_metadata(&staged).is_ok_and(|m| m.is_file())
-                    && hash_at(git, at, &c.path, &staged).as_deref() == Some(after.as_str())
+                    && ids
+                        .get(&c.path)
+                        .cloned()
+                        .or_else(|| hash_at(git, at, &c.path, &staged))
+                        .as_deref()
+                        == Some(after.as_str())
             }
         };
         if !holds {
@@ -310,6 +317,46 @@ fn stage_and_place(
         placed.map_err(|e| format!("{}: {e}", c.path))?;
     }
     Ok(())
+}
+
+/// The staged files' blob ids by repo path from one `hash-object --stdin-paths`, which resolves attributes per path as `--path` does (perf Z2.7); a path it leaves out is hashed alone.
+fn staged_ids(
+    git: &Git,
+    at: At<'_>,
+    backup: &Path,
+    staging: &Path,
+    plan: &Plan,
+) -> HashMap<String, String> {
+    let paths: Vec<&str> = plan
+        .changes
+        .iter()
+        .filter(|c| c.after.is_some())
+        .map(|c| c.path.as_str())
+        .filter(|p| !p.contains('\n') && !p.starts_with('"'))
+        .filter(|p| fs::symlink_metadata(under(staging, p)).is_ok_and(|m| m.is_file()))
+        .collect();
+    if paths.is_empty() {
+        return HashMap::new();
+    }
+    let mut text = paths.join("\n");
+    text.push('\n');
+    let Ok(list) = TempFile::new(backup, text.as_bytes()) else {
+        return HashMap::new();
+    };
+    let out = git.run(
+        at,
+        Call::new(["hash-object", "--stdin-paths"])
+            .stdin(list.path())
+            .timeout(WRITE_TIMEOUT),
+    );
+    let Some(out) = out.ok().filter(|o| o.ok) else {
+        return HashMap::new();
+    };
+    let ids: Vec<String> = out.text().lines().map(|l| l.trim().to_owned()).collect();
+    if ids.len() != paths.len() {
+        return HashMap::new();
+    }
+    paths.into_iter().map(str::to_owned).zip(ids).collect()
 }
 
 /// The blob id of the checkout file at `rel`, read through held folders into `scratch`; `Ok(None)` when absent.

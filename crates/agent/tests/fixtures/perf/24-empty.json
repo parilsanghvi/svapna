@@ -1,0 +1,119 @@
+{
+  "bring": {
+    "branch": "main",
+    "brought": [
+      "0193a1b2-0000-7000-8000-00000000aaaa"
+    ],
+    "paths": [
+      "a.txt"
+    ]
+  },
+  "checkout": {
+    "files": {
+      "a.txt": "changed\n"
+    },
+    "head": "",
+    "status": "?? a.txt\n"
+  },
+  "commit": {
+    "changed": [
+      {
+        "path": "a.txt",
+        "status": "added"
+      }
+    ],
+    "commit": "<commit>",
+    "flags": [],
+    "identityFallbacks": [
+      "authorName",
+      "authorEmail",
+      "committerName",
+      "committerEmail"
+    ],
+    "patchId": "d0117ed08fbed95edcb09320b7ba80755fa2e1ae",
+    "skipped": []
+  },
+  "prepare": {
+    "attempts": 0,
+    "checkout": "<base>\\repo",
+    "cloneConfig": {},
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {},
+    "kind": "clone",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "ready"
+  },
+  "record": {
+    "attempts": 0,
+    "checkout": "<base>\\repo",
+    "cloneConfig": {},
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {},
+    "kind": "clone",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "ready"
+  },
+  "records": [
+    {
+      "changes": [
+        {
+          "after": "5ea2ed416fbd4a4cbe227b75fe255dd7fa6bd4d6",
+          "before": null,
+          "path": "a.txt",
+          "size": null,
+          "status": "added"
+        }
+      ],
+      "checkout": "<base>\\repo",
+      "created": [],
+      "paths": [
+        "a.txt"
+      ],
+      "taskIds": [
+        "0193a1b2-0000-7000-8000-00000000aaaa"
+      ],
+      "type": "bringBackStarted",
+      "v": 1
+    },
+    {
+      "branch": "main",
+      "hashes": {
+        "a.txt": "5ea2ed416fbd4a4cbe227b75fe255dd7fa6bd4d6"
+      },
+      "paths": [
+        "a.txt"
+      ],
+      "taskIds": [
+        "0193a1b2-0000-7000-8000-00000000aaaa"
+      ],
+      "type": "broughtBack",
+      "v": 1
+    }
+  ],
+  "shape": {
+    "author": "svapna <svapna@localhost.invalid>",
+    "committer": "svapna <svapna@localhost.invalid>",
+    "parents": 0,
+    "trailers": [
+      "svapna-task: 0193a1b2-0000-7000-8000-00000000aaaa",
+      "svapna-chat: <chat>"
+    ],
+    "tree": "64bce7b8449e3dccaef34b8ff972276034dbe98a"
+  }
+}

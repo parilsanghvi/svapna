@@ -807,7 +807,7 @@ fn prepare_inner(
     let now = rfc3339_utc(store.clock().now());
     let git = env.runner();
     let _ = fs::create_dir_all(svapna_store::layout::no_hooks_dir(&env.home));
-    let info = match check_folder(env, git.as_ref(), folder) {
+    let info = match check_folder(env, git.as_ref(), folder, None) {
         Ok(info) => info,
         Err(ro) => {
             let mut record =

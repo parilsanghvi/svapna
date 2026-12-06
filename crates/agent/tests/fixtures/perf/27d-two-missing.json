@@ -1,0 +1,26 @@
+{
+  "outcome": {
+    "error": "the clone can't be trusted: commit 1111111111111111111111111111111111111111 is missing"
+  },
+  "record": {
+    "attempts": 0,
+    "baseCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "baselineCommit": "2222222222222222222222222222222222222222",
+    "checkout": "<base>\\repo",
+    "cloneConfig": {},
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {},
+    "kind": "clone",
+    "message": "svapna can't trust this chat's copy of the repo any more (commit 1111111111111111111111111111111111111111 is missing). Start a new chat.",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "damaged"
+  }
+}

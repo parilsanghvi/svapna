@@ -202,18 +202,15 @@ pub fn check_unbrought(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Unbr
     }
     let uncommitted = match op.stage(reference.as_deref()) {
         // Y14 on Q14: a link or nested repository left out of the tree is work the clone holds too.
-        Ok((tree, skipped)) => match op.tree_of(reference.as_deref()) {
-            Ok(reference_tree) => {
-                tree != reference_tree
-                    || skipped.iter().any(|s| {
-                        matches!(
-                            s.reason,
-                            SkipKind::NestedRepo | SkipKind::Link | SkipKind::HardLink
-                        )
-                    })
-            }
-            Err(e) => return Unbrought::Unknown(e.to_string()),
-        },
+        Ok(staged) => {
+            staged.tree != staged.start_tree
+                || staged.skipped.iter().any(|s| {
+                    matches!(
+                        s.reason,
+                        SkipKind::NestedRepo | SkipKind::Link | SkipKind::HardLink
+                    )
+                })
+        }
         Err(e) => return Unbrought::Unknown(e.to_string()),
     };
     let mut ids = Vec::with_capacity(commits.len());

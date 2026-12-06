@@ -1,0 +1,106 @@
+{
+  "bring": {
+    "detail": null,
+    "held": [
+      "0193a1b2-0000-7000-8000-00000000aaaa"
+    ],
+    "paths": [
+      "hooks/pre-commit"
+    ],
+    "reason": "RiskyPath",
+    "saved": false
+  },
+  "checkout": {
+    "files": {
+      "a.txt": "one\n",
+      "src/b.txt": "two\n"
+    },
+    "head": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "status": ""
+  },
+  "commit": {
+    "changed": [
+      {
+        "path": "a.txt",
+        "status": "modified"
+      },
+      {
+        "path": "hooks/pre-commit",
+        "status": "added"
+      }
+    ],
+    "commit": "<commit>",
+    "flags": [],
+    "identityFallbacks": [
+      "authorName",
+      "authorEmail",
+      "committerName",
+      "committerEmail"
+    ],
+    "patchId": "b9a5ee7b700ea96411f7262230509c86a40ec98d",
+    "skipped": []
+  },
+  "prepare": {
+    "attempts": 0,
+    "baseCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "baselineCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "checkout": "<base>\\repo",
+    "cloneConfig": {},
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {},
+    "kind": "clone",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "ready"
+  },
+  "record": {
+    "attempts": 0,
+    "baseCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "baselineCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "checkout": "<base>\\repo",
+    "cloneConfig": {},
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {},
+    "kind": "clone",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "ready"
+  },
+  "records": [
+    {
+      "paths": [
+        "hooks/pre-commit"
+      ],
+      "reason": "riskyPath",
+      "taskIds": [
+        "0193a1b2-0000-7000-8000-00000000aaaa"
+      ],
+      "type": "bringBackHeld",
+      "v": 1
+    }
+  ],
+  "shape": {
+    "author": "svapna <svapna@localhost.invalid>",
+    "committer": "svapna <svapna@localhost.invalid>",
+    "parents": 1,
+    "trailers": [
+      "svapna-task: 0193a1b2-0000-7000-8000-00000000aaaa",
+      "svapna-chat: <chat>"
+    ],
+    "tree": "81431ca534d1f247673991aa2874340886f0a83e"
+  }
+}

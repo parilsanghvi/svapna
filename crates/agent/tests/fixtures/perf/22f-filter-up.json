@@ -1,0 +1,18 @@
+{
+  "checkout": {
+    "files": {
+      ".gitattributes": "*.up filter=up\n",
+      "a.txt": "one\n",
+      "x.up": "up\n"
+    },
+    "head": "a84d8660b90c52ac021fa51957704cbb7d50de76",
+    "status": ""
+  },
+  "prepare": {
+    "attempts": 0,
+    "kind": "readOnly",
+    "message": "svapna can't copy a repo that uses Git LFS or other filters, so it can read this folder but not change it.",
+    "reason": "filters",
+    "state": "readOnly"
+  }
+}

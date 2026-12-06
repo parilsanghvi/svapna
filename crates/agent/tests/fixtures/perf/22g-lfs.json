@@ -1,0 +1,18 @@
+{
+  "checkout": {
+    "files": {
+      ".gitattributes": "*.bin filter=lfs diff=lfs merge=lfs -text\n",
+      "a.txt": "one\n",
+      "x.bin": "bin\n"
+    },
+    "head": "b86b5a618755ee80a96be6dbb5a7f43089eccccd",
+    "status": ""
+  },
+  "prepare": {
+    "attempts": 0,
+    "kind": "readOnly",
+    "message": "svapna can't copy a repo that uses Git LFS or other filters, so it can read this folder but not change it.",
+    "reason": "filters",
+    "state": "readOnly"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "attempts": 0,
+  "kind": "readOnly",
+  "message": "svapna can't work in a bare repo or inside a .git folder, so it can read this folder but not change it.",
+  "reason": "unsupportedRepo",
+  "state": "readOnly"
+}

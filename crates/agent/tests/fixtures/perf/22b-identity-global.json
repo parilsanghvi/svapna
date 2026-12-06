@@ -1,0 +1,129 @@
+{
+  "bring": {
+    "branch": "main",
+    "brought": [
+      "0193a1b2-0000-7000-8000-00000000aaaa"
+    ],
+    "paths": [
+      "a.txt"
+    ]
+  },
+  "checkout": {
+    "files": {
+      "a.txt": "changed\n",
+      "src/b.txt": "two\n"
+    },
+    "head": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "status": " M a.txt\n"
+  },
+  "commit": {
+    "changed": [
+      {
+        "path": "a.txt",
+        "status": "modified"
+      }
+    ],
+    "commit": "<commit>",
+    "flags": [],
+    "identityFallbacks": [],
+    "patchId": "c9d8d6091c5bb123313a63c3ec3207400be69bd7",
+    "skipped": []
+  },
+  "prepare": {
+    "attempts": 0,
+    "baseCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "baselineCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "checkout": "<base>\\repo",
+    "cloneConfig": {},
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {
+      "authorEmail": "global@example.test",
+      "authorName": "Global User",
+      "committerEmail": "global@example.test",
+      "committerName": "Global User"
+    },
+    "kind": "clone",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "ready"
+  },
+  "record": {
+    "attempts": 0,
+    "baseCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "baselineCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+    "checkout": "<base>\\repo",
+    "cloneConfig": {},
+    "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+    "identity": {
+      "authorEmail": "global@example.test",
+      "authorName": "Global User",
+      "committerEmail": "global@example.test",
+      "committerName": "Global User"
+    },
+    "kind": "clone",
+    "path": "<base>\\svwt\\<clone>",
+    "report": {
+      "bytes": 0,
+      "copied": 0,
+      "deleted": 0,
+      "skipped": []
+    },
+    "sourceBranch": "main",
+    "startFolder": "",
+    "state": "ready"
+  },
+  "records": [
+    {
+      "changes": [
+        {
+          "after": "5ea2ed416fbd4a4cbe227b75fe255dd7fa6bd4d6",
+          "before": "5626abf0f72e58d7a153368ba57db4c673c0e171",
+          "path": "a.txt",
+          "size": 4,
+          "status": "modified"
+        }
+      ],
+      "checkout": "<base>\\repo",
+      "created": [],
+      "paths": [
+        "a.txt"
+      ],
+      "taskIds": [
+        "0193a1b2-0000-7000-8000-00000000aaaa"
+      ],
+      "type": "bringBackStarted",
+      "v": 1
+    },
+    {
+      "branch": "main",
+      "hashes": {
+        "a.txt": "5ea2ed416fbd4a4cbe227b75fe255dd7fa6bd4d6"
+      },
+      "paths": [
+        "a.txt"
+      ],
+      "taskIds": [
+        "0193a1b2-0000-7000-8000-00000000aaaa"
+      ],
+      "type": "broughtBack",
+      "v": 1
+    }
+  ],
+  "shape": {
+    "author": "Global User <global@example.test>",
+    "committer": "Global User <global@example.test>",
+    "parents": 1,
+    "trailers": [
+      "svapna-task: 0193a1b2-0000-7000-8000-00000000aaaa",
+      "svapna-chat: <chat>"
+    ],
+    "tree": "5c58403eb6ee94aef706228c5c8f1d62c6f26058"
+  }
+}

@@ -60,7 +60,12 @@ fn main() -> ExitCode {
     {
         0
     } else {
-        match Command::new(real).args(&args).status() {
+        let mut cmd = Command::new(real);
+        // The env key sets the real git's environment, so a test can give it its own global config.
+        for (k, v) in config["env"].as_object().into_iter().flatten() {
+            cmd.env(k, v.as_str().unwrap_or(""));
+        }
+        match cmd.args(&args).status() {
             Ok(status) => status.code().unwrap_or(1),
             Err(_) => 2,
         }
