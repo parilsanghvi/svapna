@@ -57,6 +57,7 @@ function QueuedList({ store, chatId }: { store: AppStore; chatId: string }) {
           </span>
           <button
             type="button"
+            className="ghost"
             onClick={() => {
               void store.unqueue(chatId, entry.queueId, true);
             }}
@@ -65,6 +66,7 @@ function QueuedList({ store, chatId }: { store: AppStore; chatId: string }) {
           </button>
           <button
             type="button"
+            className="ghost"
             onClick={() => {
               void store.unqueue(chatId, entry.queueId, false);
             }}
@@ -316,7 +318,7 @@ export function Composer({
         ) : (
           <button
             type="button"
-            className="send"
+            className="send primary"
             disabled={
               !connected ||
               (draft.isBlank() && placeholder !== "Press Enter to resume")

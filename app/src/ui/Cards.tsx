@@ -1,5 +1,5 @@
 // Blocking cards: daemon died, connection errors, the key, the project identity question (P1.6 S3, S8, S10, S11).
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { DELETE_COPY, connectErrorCopy } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import type { ErrorDetail } from "../relay/types";
@@ -76,6 +76,7 @@ export function ConnectionCards({ store }: { store: AppStore }) {
         <div className="actions">
           <button
             type="button"
+            className="primary"
             onClick={() => {
               void store.restart();
             }}
@@ -103,6 +104,7 @@ export function ConnectionCards({ store }: { store: AppStore }) {
         <div className="actions">
           <button
             type="button"
+            className="primary"
             onClick={() => {
               void store.restart();
             }}
@@ -156,6 +158,7 @@ export function KeyCard({ store }: { store: AppStore }) {
           <div className="actions">
             <button
               type="button"
+              className="primary"
               onClick={() => {
                 void store.continueAfterKey();
               }}
@@ -183,7 +186,9 @@ export function KeyCard({ store }: { store: AppStore }) {
             spellCheck={false}
           />
           <div className="actions">
-            <button type="submit">Save key</button>
+            <button type="submit" className="primary">
+              Save key
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -203,6 +208,13 @@ export function KeyCard({ store }: { store: AppStore }) {
 export function DeleteCard({ store }: { store: AppStore }) {
   const chatId = useAppState(store, (s) => s.deleteConfirm);
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const cancel = useRef<HTMLButtonElement>(null);
+  // U2: Cancel comes first and takes focus, so Enter on a fresh card cancels.
+  useLayoutEffect(() => {
+    if (chatId !== null) {
+      cancel.current?.focus();
+    }
+  }, [chatId]);
   if (chatId === null) {
     return null;
   }
@@ -216,21 +228,24 @@ export function DeleteCard({ store }: { store: AppStore }) {
       <p>{DELETE_COPY.confirm}</p>
       <div className="actions">
         <button
+          ref={cancel}
           type="button"
+          className="ghost"
+          onClick={() => {
+            store.closeDelete();
+          }}
+        >
+          {DELETE_COPY.cancel}
+        </button>
+        <button
+          type="button"
+          className="danger"
           disabled={!connected}
           onClick={() => {
             void store.confirmDelete();
           }}
         >
           {DELETE_COPY.delete}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            store.closeDelete();
-          }}
-        >
-          {DELETE_COPY.cancel}
         </button>
       </div>
     </Card>

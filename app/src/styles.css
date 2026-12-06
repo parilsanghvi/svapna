@@ -25,7 +25,56 @@ button {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: var(--space-1) var(--space-3);
+  min-height: var(--hit-min);
+  min-width: var(--hit-min);
   cursor: pointer;
+}
+
+button:hover:enabled {
+  background: var(--selected);
+}
+
+button:active:enabled {
+  transform: translateY(1px);
+}
+
+button.primary {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+
+button.primary:hover:enabled {
+  background: color-mix(in srgb, var(--text) 85%, var(--bg));
+}
+
+button.accent {
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: var(--on-accent);
+}
+
+button.accent:hover:enabled {
+  background: color-mix(in srgb, var(--accent-fill) 85%, var(--text));
+}
+
+button.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-danger);
+}
+
+button.danger:hover:enabled {
+  background: color-mix(in srgb, var(--danger) 85%, var(--text));
+}
+
+button.ghost {
+  background: transparent;
+  border-color: transparent;
+}
+
+button.ghost:hover:enabled {
+  background: var(--selected);
 }
 
 :focus-visible {
@@ -740,5 +789,13 @@ hr.task-start {
   button:disabled {
     color: GrayText;
     border-color: GrayText;
+  }
+}
+
+@media (forced-colors: active) {
+  button.primary,
+  button.accent,
+  button.danger {
+    border-width: 2px;
   }
 }

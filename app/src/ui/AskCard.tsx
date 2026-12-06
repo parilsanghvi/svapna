@@ -231,7 +231,7 @@ function Folded({
       )}{" "}
       <button
         type="button"
-        className="ask-undo"
+        className="ask-undo ghost"
         disabled={!connected || undo?.phase === "sending"}
         onClick={() => {
           void store.undo(chatId, row.askId, ruleId);
@@ -279,6 +279,7 @@ export function AskView({
           <button
             key={choice}
             type="button"
+            className={choice === "allowOnce" ? "accent" : undefined}
             disabled={!connected || chosen !== null}
             aria-pressed={chosen === choice}
             onClick={() => {
