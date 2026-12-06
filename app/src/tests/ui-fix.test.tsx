@@ -2,7 +2,7 @@
 /// <reference types="vite/client" />
 // UI fix round U2: button variants, the accent only on Allow once, Delete's Cancel first and focused, hit areas and states (ui-fix-round-tests.md T-UI-U2-01 to 22).
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import {
@@ -427,11 +427,13 @@ describe("U2: queued messages", () => {
   });
 });
 
-const CSS = import.meta.glob<string>(["../styles.css", "../tokens.css"], {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
+// Vitest's CSS handling empties a stylesheet's ?raw import, so the files are read from disk.
+async function source(file: string): Promise<string> {
+  const fs = (await import(/* @vite-ignore */ "node:" + "fs")) as {
+    readFileSync: (path: URL, encoding: "utf8") => string;
+  };
+  return fs.readFileSync(new URL(file, import.meta.url), "utf8");
+}
 
 interface Rule {
   selector: string;
@@ -462,9 +464,13 @@ function px(value: string, tokens: string): number {
 }
 
 describe("U2: styles", () => {
-  const styles = must(CSS["../styles.css"]);
-  const tokens = must(CSS["../tokens.css"]);
-  const all = rules(styles);
+  let tokens = "";
+  let all: Rule[] = [];
+
+  beforeAll(async () => {
+    tokens = await source("../tokens.css");
+    all = rules(await source("../styles.css"));
+  });
 
   test("T-UI-U2-21 buttons have a hit area of at least 28 px, and no button rule sets a smaller height", () => {
     const base = must(all.find((r) => r.selector === "button"));
