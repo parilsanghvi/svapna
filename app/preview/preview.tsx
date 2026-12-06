@@ -224,13 +224,23 @@ function events(): ChatEvent[] {
       messageId: "m3",
       partIndex: 1,
       callId: "k4",
-      name: "edit_file",
-      args: {
-        path: "crates/daemon/src/model.rs",
-        oldString: "    let wait = backoff(attempt);\n    sleep(wait).await;",
-        newString:
-          '    let wait = backoff(attempt, retry_after(&resp));\n    tracing::debug!(?wait, "rate limited");\n    sleep(wait).await;',
-      },
+      ...(scenario === "shell"
+        ? {
+            name: "run_shell",
+            args: {
+              command: "git push --force origin HEAD:main && rm -rf target",
+            },
+          }
+        : {
+            name: "edit_file",
+            args: {
+              path: "crates/daemon/src/model.rs",
+              oldString:
+                "    let wait = backoff(attempt);\n    sleep(wait).await;",
+              newString:
+                '    let wait = backoff(attempt, retry_after(&resp));\n    tracing::debug!(?wait, "rate limited");\n    sleep(wait).await;',
+            },
+          }),
     },
     { type: "messageEnded", messageId: "m3", finishReason: "STOP" },
   ];

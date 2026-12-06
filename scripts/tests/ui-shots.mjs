@@ -37,6 +37,7 @@ const { chromium } = await import(
 mkdirSync(values.out, { recursive: true });
 const browser = await chromium.launch({ channel: "msedge" });
 let failed = 0;
+let taken = 0;
 try {
   for (const shot of SHOTS) {
     if (only.length > 0 && !only.some((o) => shot.name.includes(o))) {
@@ -46,6 +47,8 @@ try {
       viewport: { width: shot.w, height: shot.h },
       colorScheme: shot.scheme ?? "light",
       deviceScaleFactor: 1,
+      locale: "en-GB",
+      timezoneId: "UTC",
     });
     const page = await context.newPage();
     const errors = [];
@@ -65,6 +68,7 @@ try {
     }
     const file = join(values.out, `${shot.name}.png`);
     await page.screenshot({ path: file });
+    taken++;
     if (errors.length > 0) {
       failed++;
       console.log(`FAIL ${shot.name}: ${errors.slice(0, 3).join(" | ")}`);
@@ -76,4 +80,7 @@ try {
 } finally {
   await browser.close();
 }
-process.exit(failed > 0 ? 1 : 0);
+if (taken === 0) {
+  console.log(`FAIL no shot matches --only=${values.only}`);
+}
+process.exit(failed > 0 || taken === 0 ? 1 : 0);
