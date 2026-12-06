@@ -294,3 +294,157 @@ fn resume(child: &Child) -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    use windows_sys::Win32::Foundation::{INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::JobObjects::{
+        JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE, WaitForSingleObject,
+    };
+
+    use super::{KillOnCloseJob, SYNCHRONIZE, resume, spawn_in_job, start_in};
+
+    /// A copy of `cmd.exe` under a name no other process has, so a leak can be found by name.
+    fn unique_cmd(label: &str) -> (PathBuf, String) {
+        let name = format!("svapna-perf12-{label}-{}.exe", std::process::id());
+        let dir = std::env::temp_dir().join(format!("svapna-perf12-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp folder");
+        let system = crate::folders::system_windows_dir().expect("Windows folder");
+        let exe = dir.join(&name);
+        std::fs::copy(system.join("System32").join("cmd.exe"), &exe).expect("copy cmd.exe");
+        (exe, name)
+    }
+
+    /// How many running processes have the executable name `name`.
+    fn running(name: &str) -> usize {
+        // SAFETY: a process snapshot of the whole system; checked below.
+        let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+        assert!(!raw.is_null() && raw != INVALID_HANDLE_VALUE, "snapshot");
+        // SAFETY: `raw` is a valid snapshot handle we own.
+        let snapshot = unsafe { OwnedHandle::from_raw_handle(raw) };
+        // SAFETY: plain data; `dwSize` is set before use.
+        let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+        entry.dwSize = u32::try_from(size_of::<PROCESSENTRY32W>()).unwrap_or(u32::MAX);
+        let mut count = 0;
+        // SAFETY: the snapshot handle is valid and `entry` is a valid out pointer with its size set.
+        let mut more = unsafe { Process32FirstW(snapshot.as_raw_handle(), &raw mut entry) } != 0;
+        while more {
+            let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(0);
+            if String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case(name) {
+                count += 1;
+            }
+            // SAFETY: as for Process32FirstW.
+            more = unsafe { Process32NextW(snapshot.as_raw_handle(), &raw mut entry) } != 0;
+        }
+        count
+    }
+
+    /// Whether process `pid` still runs.
+    fn alive(pid: u32) -> bool {
+        // SAFETY: plain call; a null return is checked.
+        let raw = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
+        if raw.is_null() {
+            return false;
+        }
+        // SAFETY: `raw` is a valid process handle we own.
+        let process = unsafe { OwnedHandle::from_raw_handle(raw) };
+        // SAFETY: the handle has SYNCHRONIZE access.
+        unsafe { WaitForSingleObject(process.as_raw_handle(), 0) != WAIT_OBJECT_0 }
+    }
+
+    /// A kill-on-close job that holds at most one process.
+    fn one_process_job() -> KillOnCloseJob {
+        let job = KillOnCloseJob::new().expect("job");
+        // SAFETY: the struct is plain data; all-zero is a valid start.
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        info.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+        info.BasicLimitInformation.ActiveProcessLimit = 1;
+        let size =
+            u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()).unwrap_or(u32::MAX);
+        // SAFETY: the handle is valid, and `info` is the struct the class names, `size` bytes long.
+        let ok = unsafe {
+            SetInformationJobObject(
+                job.0.as_raw_handle(),
+                JobObjectExtendedLimitInformation,
+                (&raw const info).cast(),
+                size,
+            )
+        };
+        assert_ne!(ok, 0, "set the process limit");
+        job
+    }
+
+    /// T-PERF-12 a: assigning to the job fails, so the suspended child is killed and nothing of it runs.
+    #[test]
+    fn perf12_assign_failure_leaves_no_process() {
+        let (exe, name) = unique_cmd("assign");
+        let full = one_process_job();
+        let mut occupant = Command::new("ping");
+        occupant.args(["-n", "30", "127.0.0.1"]);
+        let (child, _occupant_job) = spawn_in_job(&mut occupant).expect("occupant");
+        // SAFETY: plain call; a null return is checked.
+        let raw = unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, child.id()) };
+        assert!(!raw.is_null(), "open the occupant");
+        // SAFETY: `raw` is a valid process handle we own.
+        let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
+        full.assign(&handle).expect("the occupant fills the job");
+        let resumed = Cell::new(false);
+        let mut cmd = Command::new(&exe);
+        cmd.args(["/c", "exit", "0"]);
+        let r = start_in(full, &mut cmd, |c| {
+            resumed.set(true);
+            resume(c)
+        });
+        assert!(r.is_err(), "the assign should fail");
+        assert!(!resumed.get(), "a child outside the job was resumed");
+        assert_eq!(running(&name), 0, "the unassigned child still runs");
+        let _ = std::fs::remove_file(exe);
+    }
+
+    /// T-PERF-12 b: resuming fails, so the child (already in the job) is killed and waited for.
+    #[test]
+    fn perf12_resume_failure_leaves_no_process() {
+        let (exe, name) = unique_cmd("resume");
+        let pid = Cell::new(0);
+        let mut cmd = Command::new(&exe);
+        cmd.args(["/c", "exit", "0"]);
+        let r = start_in(KillOnCloseJob::new().expect("job"), &mut cmd, |c| {
+            pid.set(c.id());
+            Err(std::io::Error::other("forced resume failure"))
+        });
+        assert!(r.is_err(), "the resume failure is returned");
+        assert_ne!(pid.get(), 0, "the resume step ran");
+        assert!(!alive(pid.get()), "the child outlived its failed start");
+        assert_eq!(running(&name), 0, "a copy of the child still runs");
+        let _ = std::fs::remove_file(exe);
+    }
+
+    /// The real resume starts the child inside its job.
+    #[test]
+    fn perf12_real_resume_runs_in_job() {
+        let mut cmd = Command::new("ping");
+        cmd.args(["-n", "2", "127.0.0.1"]);
+        let (mut child, job) =
+            start_in(KillOnCloseJob::new().expect("job"), &mut cmd, resume).expect("start");
+        assert!(
+            job.contains_process(child.id()).unwrap_or(false),
+            "in the job"
+        );
+        assert!(child.wait().expect("wait").success());
+    }
+}
