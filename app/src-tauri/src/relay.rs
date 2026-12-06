@@ -20,8 +20,8 @@ use tokio::sync::mpsc;
 /// A boxed future, so the injectable parts stay object-safe.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// The only methods `daemon_request` forwards (A2, P2.6 L1).
-pub const ALLOWED_METHODS: [&str; 21] = [
+/// The only methods `daemon_request` forwards (A2, P2.6 L1, P2.8 A2).
+pub const ALLOWED_METHODS: [&str; 22] = [
     method::PROJECT_RESOLVE,
     method::PROJECT_ANSWER,
     method::CHAT_CREATE,
@@ -42,6 +42,7 @@ pub const ALLOWED_METHODS: [&str; 21] = [
     method::TASK_MARK_DONE,
     method::TASK_CLOSE,
     method::TASK_DISCARD,
+    method::TASK_BRING_BACK,
     method::PROVIDER_HAS_KEY,
 ];
 

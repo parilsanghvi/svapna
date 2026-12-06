@@ -10,15 +10,16 @@ mod version;
 mod workspace;
 
 pub use chat::{
-    ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult, ChatEvent,
-    ChatGetParams, ChatGetResult, ChatInfo, ChatListParams, ChatListResult, ChatQueueChangedParams,
-    ChatQueueParams, ChatQueueResult, ChatResumeParams, ChatResumeResult, ChatSendParams,
-    ChatSendResult, ChatState, ChatStateChangedParams, ChatSubscribeParams, ChatSubscribeResult,
-    ChatToolResultParams, ChatToolResultResult, ChatUnqueueParams, ChatUnqueueResult,
-    ChatUnsubscribeParams, ChatUnsubscribeResult, HarnessNoteKind, MessageRole, QueueNotice,
-    QueuedMessage, ResumeCause, RetryingReason, StopReason, StoredChatEvent,
+    BringBackHeldReason, ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult,
+    ChatEvent, ChatGetParams, ChatGetResult, ChatInfo, ChatListParams, ChatListResult,
+    ChatQueueChangedParams, ChatQueueParams, ChatQueueResult, ChatResumeParams, ChatResumeResult,
+    ChatSendParams, ChatSendResult, ChatState, ChatStateChangedParams, ChatSubscribeParams,
+    ChatSubscribeResult, ChatToolResultParams, ChatToolResultResult, ChatUnqueueParams,
+    ChatUnqueueResult, ChatUnsubscribeParams, ChatUnsubscribeResult, HarnessNoteKind, MessageRole,
+    QueueNotice, QueuedMessage, ResumeCause, RetryingReason, StopReason, StoredChatEvent,
     SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams, TaskActionResult,
-    TaskChecks, TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
+    TaskBringBackParams, TaskBringBackResult, TaskChecks, TaskClosedAs, TaskClosedBy, TaskRunState,
+    ToolResultOutcome,
 };
 pub use envelope::{
     ErrorObject, ErrorResponse, JsonRpcVersion, Notification, Request, RequestId, Response,
@@ -46,8 +47,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 6 since P2.5 (PR1).
-pub const PROTOCOL_VERSION: u32 = 6;
+/// The protocol version, raised on any incompatible wire change: 7 since P2.8.
+pub const PROTOCOL_VERSION: u32 = 7;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -126,6 +127,8 @@ pub mod method {
     pub const TASK_CLOSE: &str = "task.close";
     /// Discards a chat's open task's changes (P2.5 X4).
     pub const TASK_DISCARD: &str = "task.discard";
+    /// Brings a chat's finished tasks not yet brought back into the user's checkout (P2.8 H3).
+    pub const TASK_BRING_BACK: &str = "task.bringBack";
 }
 
 /// Params of `provider.hasKey` (P1.6 I6).

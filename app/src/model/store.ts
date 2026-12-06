@@ -41,7 +41,12 @@ import {
   emptyView,
   liveAsk,
 } from "./chat";
-import { DELETE_COPY, requestErrorCopy, taskErrorCopy } from "./copy";
+import {
+  DELETE_COPY,
+  bringBackErrorCopy,
+  requestErrorCopy,
+  taskErrorCopy,
+} from "./copy";
 import { Draft } from "./draft";
 
 export interface SidebarEntry {
@@ -106,6 +111,8 @@ export interface AppState {
   workspaces: Record<string, ChatWorkspaceParams>;
   taskBusy: Record<string, TaskAction>;
   taskErrors: Record<string, string>;
+  bringBackBusy: Record<string, true>;
+  bringBackErrors: Record<string, string>;
   discardConfirm: string | null;
   deleteConfirm: string | null;
   deleteNotice: DeleteNotice | null;
@@ -144,6 +151,8 @@ const initial: AppState = {
   workspaces: {},
   taskBusy: {},
   taskErrors: {},
+  bringBackBusy: {},
+  bringBackErrors: {},
   discardConfirm: null,
   deleteConfirm: null,
   deleteNotice: null,
@@ -950,6 +959,33 @@ export class AppStore {
         error === null
           ? this.state.taskErrors
           : { ...this.state.taskErrors, [chatId]: error },
+    });
+  }
+
+  // P2.8 H2, H3: "Bring back now", from a click while connected; the outcome arrives as the chat's event, errors stay by the button.
+  async bringBack(chatId: string): Promise<void> {
+    if (
+      this.state.connection !== "connected" ||
+      this.state.bringBackBusy[chatId] !== undefined
+    ) {
+      return;
+    }
+    this.set({
+      bringBackBusy: { ...this.state.bringBackBusy, [chatId]: true },
+      bringBackErrors: without({ ...this.state.bringBackErrors }, chatId),
+    });
+    let error: string | null = null;
+    try {
+      await this.req("task.bringBack", { chatId });
+    } catch (e) {
+      error = bringBackErrorCopy(e);
+    }
+    this.set({
+      bringBackBusy: without({ ...this.state.bringBackBusy }, chatId),
+      bringBackErrors:
+        error === null
+          ? this.state.bringBackErrors
+          : { ...this.state.bringBackErrors, [chatId]: error },
     });
   }
 

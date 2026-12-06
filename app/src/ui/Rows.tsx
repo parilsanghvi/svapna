@@ -125,7 +125,7 @@ const RowView = memo(function RowView({
     case "ask":
       return <AskView store={store} chatId={chatId} row={row} />;
     case "taskEnd":
-      return <TaskEnd row={row} />;
+      return <TaskEnd row={row} store={store} chatId={chatId} />;
     case "taskDiscarded":
       return <TaskDiscarded row={row} />;
   }

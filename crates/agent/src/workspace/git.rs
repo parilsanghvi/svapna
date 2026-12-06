@@ -36,6 +36,13 @@ pub(crate) enum At<'a> {
     Checkout(&'a Path),
     /// In the user's checkout, with no system or global config: the trust check (Y6).
     CheckoutNeutral(&'a Path),
+    /// The user's checkout's repo and config, on another work tree svapna owns (P2.8 W1).
+    CheckoutRepo {
+        /// The checkout's `.git` folder.
+        git_dir: &'a Path,
+        /// The work tree git reads and writes.
+        work_tree: &'a Path,
+    },
     /// In a clone, with no system or global config and no hooks (G3, G4).
     Clone {
         /// The clone's root.
@@ -225,7 +232,7 @@ impl Git {
         for pair in OVERRIDES {
             cmd.arg("-c").arg(pair);
         }
-        let neutral = !matches!(at, At::Checkout(_));
+        let neutral = !matches!(at, At::Checkout(_) | At::CheckoutRepo { .. });
         if neutral {
             let mut hooks = OsString::from("core.hooksPath=");
             hooks.push(&self.no_hooks);
@@ -248,6 +255,13 @@ impl Git {
         match at {
             At::Checkout(dir) | At::CheckoutNeutral(dir) => {
                 cmd.arg("-C").arg(dir);
+            }
+            At::CheckoutRepo { git_dir, work_tree } => {
+                let mut dir = OsString::from("--git-dir=");
+                dir.push(git_dir);
+                let mut tree = OsString::from("--work-tree=");
+                tree.push(work_tree);
+                cmd.arg("-C").arg(work_tree).arg(dir).arg(tree);
             }
             At::Clone { root, .. } => {
                 let mut git_dir = OsString::from("--git-dir=");

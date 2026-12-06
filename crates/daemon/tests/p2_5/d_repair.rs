@@ -269,7 +269,7 @@ async fn t23_repair_user_actions() {
             .find(|r| r["seq"] == json!(point + 1))
             .expect("ts");
         assert_eq!(ts["state"], state, "{row}");
-        let note = msgs.last().expect("note");
+        let note = msgs.iter().rev().find(|r| !is_bring_back(r)).expect("note");
         assert_eq!(
             (note["kind"].as_str(), note["text"].as_str()),
             (Some(kind), Some(text)),

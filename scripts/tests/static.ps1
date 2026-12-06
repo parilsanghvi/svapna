@@ -1200,11 +1200,12 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         if ($t -match '"chat\.get"') { "${f}: names chat.get (A7)" }
         if ($t -match '"daemon\.shutdown"|"provider\.setKey"') { "${f}: names a method outside the allow-list" }
     }
-    # P1.6 A2's list plus P2.6 L1 (the card slice's two, then the rest of the package's six); a later package adds its methods here.
+    # P1.6 A2's list plus P2.6 L1 (the card slice's two, then the rest of the package's six), then P2.8 A2; a later package adds its methods here.
     $l1 = @(
         'chat.cancel', 'chat.create', 'chat.list', 'chat.queue', 'chat.resume', 'chat.send', 'chat.subscribe', 'chat.toolResult', 'chat.unqueue', 'chat.unsubscribe', 'project.answer', 'project.resolve', 'provider.hasKey'
         'permission.answer', 'rules.remove'
         'chat.delete', 'chat.setMode', 'rules.acknowledge', 'task.markDone', 'task.close', 'task.discard'
+        'task.bringBack'
     )
     $want = @($l1 | Sort-Object)
     $types = Read-Text 'app/src/relay/types.ts'
@@ -1219,6 +1220,19 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         if ($rustList.Groups[1].Value -ne [string]$want.Count) { "relay.rs ALLOWED_METHODS has $($rustList.Groups[1].Value) entries, not $($want.Count)" }
         if (($consts -join ',') -ne ($wantConsts -join ',')) { "relay.rs ALLOWED_METHODS is '$($consts -join ', ')', not '$($wantConsts -join ', ')'" }
         if ($rustList.Groups[2].Value -match 'SHUTDOWN|SET_KEY|CHAT_GET|HELLO') { 'relay.rs ALLOWED_METHODS holds a forbidden method' }
+    }
+}
+
+Test-Case 'T-P2.8-39' 'bringing work back never writes the checkout''s .git: no apply --index, --cached, --3way, --reject or --unsafe-paths, no hash-object -w, no fetch, update-ref, update-index, add or checkout (P2.8 N2, W1, B5)' {
+    foreach ($f in @('crates/agent/src/workspace/apply.rs', 'crates/agent/src/workspace/bring.rs')) {
+        $t = Read-Text $f
+        foreach ($bad in @('"--index"', '"--cached"', '"--3way"', '"-3"', '"--reject"', '"--unsafe-paths"', '"-w"')) {
+            if ($t.Contains($bad)) { "${f}: names $bad" }
+        }
+        # The subcommand is the first string of each git argument list.
+        foreach ($m in [regex]::Matches($t, '(Call::new\(|&)\[\s*(std::ffi::OsString::from\()?"([a-z-]+)"')) {
+            if (@('fetch', 'update-ref', 'update-index', 'add', 'checkout', 'stash', 'commit', 'reset') -contains $m.Groups[3].Value) { "${f}: runs git $($m.Groups[3].Value)" }
+        }
     }
 }
 

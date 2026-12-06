@@ -8,10 +8,10 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 use svapna_agent::task::{self, CloseError, CloseKind};
-use svapna_agent::workspace::WorkspaceError;
+use svapna_agent::workspace::{BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back};
 use svapna_agent::{
     AnswerRequest, CancelToken, ChatHistory, EventSink, OpenAsk, RepairSettings, RulesError,
-    RunSettings, Tail, TaskRun, continued_record, new_message_id, new_task_id, records,
+    RunOutcome, RunSettings, Tail, TaskRun, continued_record, new_message_id, new_task_id, records,
     repair_history, repair_tail, run_task, state_of, system_prompt, task_record,
 };
 use svapna_protocol::{
@@ -22,8 +22,8 @@ use svapna_protocol::{
     InvalidParamsReason, JsonRpcVersion, Notification, PermissionAnswerParams, QueueNotice,
     QueuedMessage, ResumeCause, RulesAcknowledgeParams, RulesAcknowledgeResult, RulesRemoveParams,
     RulesRemoveResult, RulesStatusParams, StopReason, StoredChatEvent, SubscriptionEndedParams,
-    SubscriptionEndedReason, TaskActionResult, TaskClosedAs, TaskClosedBy, TaskRunState,
-    UserMessageSpan, method,
+    SubscriptionEndedReason, TaskActionResult, TaskBringBackResult, TaskClosedAs, TaskClosedBy,
+    TaskRunState, UserMessageSpan, method,
 };
 use svapna_store::{
     ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Provider as MeterProvider, QUEUE_ID_FIELD,
@@ -669,6 +669,26 @@ impl ChatHub {
             task_id: None,
         });
         Ok((claim, cancel, resume_cancelled))
+    }
+
+    /// Claims a chat for `task.bringBack` (P2.8 H3): refused while a run, a task action or a queued resume holds it.
+    fn claim_bring(&self, chat: &ChatId) -> Result<u64, InvalidParamsReason> {
+        let mut state = self.lock();
+        if state.shutting_down {
+            return Err(InvalidParamsReason::ShuttingDown);
+        }
+        let claim = state.next();
+        let rt = state.chats.entry(chat.clone()).or_default();
+        if rt.run.is_some() || rt.queued.is_some() {
+            return Err(InvalidParamsReason::ChatBusy);
+        }
+        rt.run = Some(RunRt {
+            close: true,
+            claim,
+            cancel: Arc::new(CancelToken::new()),
+            task_id: None,
+        });
+        Ok(claim)
     }
 
     /// Whether a queued message is pending (P2.5 R1).
@@ -1399,6 +1419,7 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
         claim: plan.claim,
     };
     let shared = Arc::clone(shared);
+    let run_task_id = plan.task_id.clone();
     tokio::spawn(async move {
         // P2.2 W1, N2: a run waits for the chat's clone; a Stop ends the wait and the run stops at once.
         workspaces::ensure_for_run(&shared, &release.chat, &wait_folder, &wait_cancel).await;
@@ -1448,8 +1469,84 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
         tracing::info!(chat = %release.chat, outcome = ?end.outcome, "agent run ended");
         let chat = release.chat.clone();
         drop(release);
+        if end.outcome == RunOutcome::Finished {
+            // P2.8 B1: a task `finish_task` closed is brought back right after its commit point.
+            let env = workspaces::env(&shared);
+            let store = Arc::clone(&shared.store);
+            let hub = Arc::clone(&shared.chats);
+            let target = chat.clone();
+            let _ = blocking(move || {
+                bring_back_logged(
+                    &env,
+                    &store,
+                    &hub,
+                    &target,
+                    BringTrigger::Closed(&run_task_id),
+                );
+            })
+            .await;
+        }
         after_run(&shared, &chat).await;
     });
+}
+
+/// P2.8: brings back as `trigger` says, then stores and sends its event. Blocking.
+fn bring_back_stored(
+    env: &svapna_agent::workspace::WorkspaceEnv,
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    trigger: BringTrigger<'_>,
+) -> Result<BringOutcome, BringError> {
+    let outcome = bring_back(env, store, chat, trigger)?;
+    if let Some(event) = outcome.event() {
+        append_and_publish(store, hub, chat, vec![event])?;
+    }
+    Ok(outcome)
+}
+
+/// An automatic bring-back (B1), its failure logged: the task's work stays in the clone.
+fn bring_back_logged(
+    env: &svapna_agent::workspace::WorkspaceEnv,
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    trigger: BringTrigger<'_>,
+) {
+    match bring_back_stored(env, store, hub, chat, trigger) {
+        Ok(_) | Err(BringError::ReadOnly) => {}
+        Err(BringError::Workspace(e)) => {
+            if let WorkspaceError::Damaged { record, .. } = &e {
+                broadcast_workspace(hub, chat, record);
+            }
+            tracing::warn!(chat = %chat, error = %e, "the finished task could not be brought back");
+        }
+        Err(e) => {
+            tracing::warn!(chat = %chat, error = %e, "the finished task could not be brought back");
+        }
+    }
+}
+
+/// At daemon start (P2.8 W5): each chat's interrupted write finished or put back, the events of records stored without one, then the backups' 30 days. Blocking.
+pub fn repair_bring_backs(
+    env: &svapna_agent::workspace::WorkspaceEnv,
+    store: &Store,
+    hub: &ChatHub,
+) {
+    let Ok(chats) = store.list_chats() else {
+        return;
+    };
+    for chat in chats {
+        if let Err(e) = svapna_agent::workspace::repair_bring_back(env, store, &chat) {
+            tracing::warn!(chat = %chat, error = %e, "an interrupted bring-back could not be repaired");
+        }
+        let stored = svapna_agent::workspace::missing_events(store, &chat)
+            .and_then(|events| append_and_publish(store, hub, &chat, events));
+        if let Err(e) = stored {
+            tracing::warn!(chat = %chat, error = %e, "a bring-back event could not be stored");
+        }
+    }
+    svapna_agent::workspace::sweep_backups(store);
 }
 
 /// After a run (P1.6 Q5, Q7): returned entries are written, and pending ones left at a `waiting` end become the next turn.
@@ -2707,6 +2804,10 @@ fn run_task_action(
         task::finished_mirror(task_id, &at, kind, None, &done),
         TaskRunState::Finished,
     )?;
+    // P2.8 B1: Mark done brings the task back right after its commit point; Close task waits for a click.
+    if action == TaskAction::MarkDone && done.commit.is_some() {
+        bring_back_logged(env, store, hub, chat, BringTrigger::Closed(task_id));
+    }
     Ok(TaskActionResult {
         task_id: task_id.to_owned(),
         commit: done.commit,
@@ -2776,6 +2877,54 @@ async fn task_action_held(
     })
     .await??;
     drop(release);
+    serde_json::to_value(result).map_err(|_| ChatError::Internal)
+}
+
+/// `task.bringBack` (P2.8 H3): every finished task of the chat not yet brought back, in one change, under the run lock; its event goes out before the answer.
+pub async fn task_bring_back(
+    shared: &Arc<Shared>,
+    params: Option<&Value>,
+) -> Result<Value, ChatError> {
+    let id = chat_id_param(params)?;
+    known(shared, &id).await?;
+    let hub = Arc::clone(&shared.chats);
+    let claim = hub.claim_bring(&id).map_err(ChatError::Reason)?;
+    let release = Release {
+        hub: Arc::clone(&hub),
+        chat: id.clone(),
+        claim,
+    };
+    let env = workspaces::env(shared);
+    let store = Arc::clone(&shared.store);
+    let target = id.clone();
+    let outcome =
+        blocking(move || bring_back_stored(&env, &store, &hub, &target, BringTrigger::Click))
+            .await?;
+    drop(release);
+    let result = match outcome {
+        Ok(BringOutcome::Nothing) => {
+            return Err(ChatError::Reason(InvalidParamsReason::NoTaskToBringBack));
+        }
+        Ok(BringOutcome::Brought { task_ids, .. }) => TaskBringBackResult {
+            task_ids,
+            brought_back: true,
+            reason: None,
+        },
+        Ok(BringOutcome::Held(held)) => TaskBringBackResult {
+            task_ids: held.task_ids,
+            brought_back: false,
+            reason: Some(held.reason),
+        },
+        Err(BringError::ReadOnly) => return Err(ChatError::Reason(InvalidParamsReason::ReadOnly)),
+        Err(BringError::Store(e)) => return Err(e.into()),
+        Err(BringError::Workspace(e)) => {
+            if let WorkspaceError::Damaged { record, .. } = &e {
+                broadcast_workspace(&shared.chats, &id, record);
+            }
+            tracing::warn!(chat = %id, error = %e, "the chat's tasks could not be brought back");
+            return Err(ChatError::Internal);
+        }
+    };
     serde_json::to_value(result).map_err(|_| ChatError::Internal)
 }
 

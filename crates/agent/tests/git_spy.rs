@@ -49,9 +49,88 @@ fn main() -> ExitCode {
     let Some(real) = config["git"].as_str().map(PathBuf::from) else {
         return ExitCode::from(2);
     };
-    match Command::new(real).args(&args).status() {
-        Ok(status) => ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1)),
-        Err(_) => ExitCode::from(2),
+    // P2.8: hooks stand in for gates around a call: actions before and after the real git, which can be skipped, and a forced exit code.
+    let hook = hook_for(&dir, &config, &args, &sub);
+    if let Some(h) = &hook {
+        act(&h["before"]);
+    }
+    let code = if hook
+        .as_ref()
+        .is_some_and(|h| h["real"] == Value::Bool(false))
+    {
+        0
+    } else {
+        match Command::new(real).args(&args).status() {
+            Ok(status) => status.code().unwrap_or(1),
+            Err(_) => 2,
+        }
+    };
+    if let Some(h) = &hook {
+        act(&h["after"]);
+        if let Some(forced) = h["exit"].as_i64() {
+            return ExitCode::from(u8::try_from(forced).unwrap_or(1));
+        }
+    }
+    ExitCode::from(u8::try_from(code).unwrap_or(1))
+}
+
+/// The hook for this call: `sub` matches, `arg` (if given) is a substring of an argument, and this is the `nth` such call (1 if not given).
+fn hook_for(dir: &Path, config: &Value, args: &[String], sub: &str) -> Option<Value> {
+    let matches = |h: &Value, a: &[Value], s: &str| {
+        h["sub"].as_str() == Some(s)
+            && h["arg"].as_str().is_none_or(|want| {
+                a.iter()
+                    .any(|x| x.as_str().is_some_and(|x| x.contains(want)))
+            })
+    };
+    let log = config["log"]
+        .as_str()
+        .map_or_else(|| dir.join("spy.jsonl"), PathBuf::from);
+    let seen: Vec<Value> = std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    let mine: Vec<Value> = args.iter().map(|a| json!(a)).collect();
+    config["hooks"].as_array()?.iter().find_map(|h| {
+        if !matches(h, &mine, sub) {
+            return None;
+        }
+        let count = seen
+            .iter()
+            .filter(|c| {
+                c["sub"].as_str().is_some_and(|s| {
+                    matches(h, c["args"].as_array().map_or(&[][..], Vec::as_slice), s)
+                })
+            })
+            .count();
+        (u64::try_from(count).ok() == Some(h["nth"].as_u64().unwrap_or(1))).then(|| h.clone())
+    })
+}
+
+/// Runs hook actions in order: `write`, `append`, `remove`, `rename`, `junction`, `copy`.
+fn act(actions: &Value) {
+    for a in actions.as_array().into_iter().flatten() {
+        let text = a["text"].as_str().unwrap_or("");
+        if let Some(p) = a["write"].as_str() {
+            let _ = std::fs::write(p, text);
+        } else if let Some(p) = a["append"].as_str() {
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(p) {
+                let _ = f.write_all(text.as_bytes());
+            }
+        } else if let Some(p) = a["remove"].as_str() {
+            let _ = std::fs::remove_file(p);
+        } else if let (Some(from), Some(to)) = (a["rename"][0].as_str(), a["rename"][1].as_str()) {
+            let _ = std::fs::rename(from, to);
+        } else if let (Some(from), Some(to)) = (a["copy"][0].as_str(), a["copy"][1].as_str()) {
+            let _ = std::fs::copy(from, to);
+        } else if let (Some(link), Some(target)) =
+            (a["junction"][0].as_str(), a["junction"][1].as_str())
+        {
+            let _ = Command::new("cmd")
+                .args(["/c", "mklink", "/J", link, target])
+                .output();
+        }
     }
 }
 

@@ -1,4 +1,5 @@
 // What the window says (P1.6 S3, S8, S11, S12, C6, C28; P2.6 P2, P5, P8).
+import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { ChatMode } from "../generated/ChatMode";
 import type { CopySkipReason } from "../generated/CopySkipReason";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
@@ -320,6 +321,61 @@ export const TASK_COPY = {
   discarded: (n: number) =>
     `Changes discarded (${String(n)} ${n === 1 ? "file" : "files"})`,
 };
+
+// P2.8 A1, H2: the divider's line for where a finished task's changes are.
+export const BRING_BACK_COPY = {
+  brought: (folder: string, branch: string | null) =>
+    branch === null
+      ? `In ${folder} as uncommitted changes (no branch checked out)`
+      : `In ${folder} as uncommitted changes on ${branch}`,
+  held: (folder: string, reason: string) =>
+    `Couldn't bring this task's changes into ${folder}: ${reason}. They're safe in the private copy.`,
+  notBrought: "Not brought back",
+  bringBackNow: "Bring back now",
+  savedTo: (path: string) =>
+    `Files svapna found changed were saved to ${path} before it put the folder back.`,
+  manual:
+    "You can also bring them back yourself with the commands in the workspace details.",
+};
+
+const HELD_REASON_COPY: Record<BringBackHeldReason, string> = {
+  changedSince: "these files changed since svapna last saw them",
+  addedExists: "these files already exist in the folder",
+  link: "these paths go through a link or junction",
+  unsupportedChange:
+    "the change holds a link, a submodule, a case-only rename or a filter setting, which svapna can't write as plain edits",
+  riskyPath:
+    "the change touches files tools may run, so it waits for you to bring it back",
+  checkoutNotReady: "the folder isn't ready",
+  applyFailed:
+    "the changes didn't apply cleanly, so svapna put every file back as it was",
+  interrupted:
+    "svapna was stopped while writing them, so it put every file back as it was",
+  earlierNotBroughtBack: "an earlier task's changes aren't brought back yet",
+};
+
+export function heldReasonCopy(
+  reason: BringBackHeldReason,
+  detail: string | null,
+): string {
+  const text = HELD_REASON_COPY[reason];
+  return reason === "checkoutNotReady" && detail !== null
+    ? `${text}: ${detail}`
+    : text;
+}
+
+export function bringBackErrorCopy(e: unknown): string {
+  switch (reasonOf(e)) {
+    case "chatBusy":
+      return "svapna is busy with this chat. Stop the answer first, then try again.";
+    case "noTaskToBringBack":
+      return "Every finished task is already brought back.";
+    case "readOnly":
+      return "This chat can only read, so there is nothing to bring back.";
+    default:
+      return requestErrorCopy(e);
+  }
+}
 
 export function taskErrorCopy(e: unknown): string {
   switch (reasonOf(e)) {

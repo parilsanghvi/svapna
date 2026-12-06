@@ -700,6 +700,79 @@ pub enum ChatEvent {
         /// The discard's flags (P2.2 D2).
         flags: Vec<TaskFlag>,
     },
+    /// Finished tasks' changes were written into the user's checkout as uncommitted edits (P2.8 W3).
+    TaskBroughtBack {
+        /// The tasks brought back, in order.
+        task_ids: Vec<String>,
+        /// The repo-relative paths written or removed, forward slashes.
+        paths: Vec<String>,
+        /// The checkout's branch the changes went onto; absent when its HEAD is detached (G6).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<String>,
+    },
+    /// Finished tasks' changes could not go into the user's checkout and stay in the clone (P2.8 H1).
+    TaskBringBackHeld {
+        /// The tasks held, in order.
+        task_ids: Vec<String>,
+        /// Why.
+        reason: BringBackHeldReason,
+        /// The paths the reason names; empty when it names none.
+        paths: Vec<String>,
+        /// For `checkoutNotReady`: what is wrong with the checkout, as plain copy.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+        /// The folder holding files svapna found changed while putting the checkout back, saved before the restore (Q2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        saved_to: Option<String>,
+    },
+}
+
+/// Why a finished task's changes were held in the clone (P2.8 H1, B2, Q1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum BringBackHeldReason {
+    /// A file the change modifies or deletes no longer holds what svapna last saw (G2).
+    ChangedSince,
+    /// A file or folder exists where the change adds one, in some letter case (G3).
+    AddedExists,
+    /// A component of a touched path is a link, junction or other reparse point (G4).
+    Link,
+    /// The change holds a symlink, a submodule, a case-only rename or a filter attribute (G5, Q4).
+    UnsupportedChange,
+    /// The change touches a path tools may run; it waits for "Bring back now" (G7).
+    RiskyPath,
+    /// The checkout failed P2.2 N1's checks (G1).
+    CheckoutNotReady,
+    /// `git apply` failed or its result did not verify; every touched path was put back (W2).
+    ApplyFailed,
+    /// svapna stopped mid-write; every touched path was put back (W5).
+    Interrupted,
+    /// An earlier task of the chat is not brought back yet, so this one waits for it (B2, Q1).
+    EarlierNotBroughtBack,
+}
+
+/// Params of `task.bringBack` (P2.8 H3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TaskBringBackParams {
+    /// The chat whose finished tasks to bring back.
+    pub chat_id: String,
+}
+
+/// Result of `task.bringBack` (P2.8 H3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TaskBringBackResult {
+    /// The tasks the click covered, in order.
+    pub task_ids: Vec<String>,
+    /// Whether their changes are now in the checkout.
+    pub brought_back: bool,
+    /// Why they were held, when they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<BringBackHeldReason>,
 }
 
 /// Params of `task.markDone`, `task.close` and `task.discard` (P2.5 X2 to X4).
