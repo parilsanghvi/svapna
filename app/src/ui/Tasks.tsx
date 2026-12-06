@@ -128,7 +128,7 @@ export function TaskDiscarded({
 function DiscardConfirm({ store }: { store: AppStore }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
   const cancel = useRef<HTMLButtonElement>(null);
-  // U3: focus moves into the confirmation and back to where it was when it closes.
+  // U3: focus moves into the confirmation and back to where it was once the opener is enabled again.
   useLayoutEffect(() => {
     const opener =
       document.activeElement instanceof HTMLElement
@@ -136,9 +136,11 @@ function DiscardConfirm({ store }: { store: AppStore }) {
         : null;
     cancel.current?.focus();
     return () => {
-      if (opener?.isConnected === true) {
-        opener.focus();
-      }
+      queueMicrotask(() => {
+        if (opener?.isConnected === true) {
+          opener.focus();
+        }
+      });
     };
   }, []);
   // T4: Esc closes the confirmation before anything else, so it never stops the answer.
