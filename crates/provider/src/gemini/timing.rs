@@ -1,6 +1,6 @@
 //! The `model call timing` diagnostics line, written when a call that sent a request ends or is dropped (perf Z0.4).
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use super::response::UsageFields;
@@ -11,7 +11,7 @@ pub(super) struct CallTiming {
     clock: Arc<dyn Clock>,
     usage: UsageHandle,
     model: String,
-    first_sent: Option<Duration>,
+    first_sent: OnceLock<Duration>,
     sent: Duration,
     headers: Option<Duration>,
     first_byte: Option<Duration>,
@@ -23,12 +23,12 @@ fn millis(d: Duration) -> u64 {
 }
 
 impl CallTiming {
-    pub(super) fn new(clock: Arc<dyn Clock>, usage: UsageHandle) -> Self {
+    pub(super) fn new(clock: Arc<dyn Clock>, usage: UsageHandle, model: String) -> Self {
         Self {
             clock,
             usage,
-            model: String::new(),
-            first_sent: None,
+            model,
+            first_sent: OnceLock::new(),
             sent: Duration::ZERO,
             headers: None,
             first_byte: None,
@@ -36,13 +36,14 @@ impl CallTiming {
         }
     }
 
-    pub(super) fn sending(&mut self, model: &str) {
-        let now = self.clock.now();
-        if self.first_sent.is_none() {
-            self.first_sent = Some(now);
-            model.clone_into(&mut self.model);
-        }
-        self.sent = now;
+    /// Any request of the call, `countTokens` included, starts `total_ms`.
+    pub(super) fn request_sent(&self) {
+        self.first_sent.get_or_init(|| self.clock.now());
+    }
+
+    pub(super) fn sending(&mut self) {
+        self.request_sent();
+        self.sent = self.clock.now();
         self.headers = None;
         self.first_byte = None;
     }
@@ -66,7 +67,7 @@ impl CallTiming {
 
 impl Drop for CallTiming {
     fn drop(&mut self) {
-        let Some(first_sent) = self.first_sent else {
+        let Some(&first_sent) = self.first_sent.get() else {
             return;
         };
         let (candidates_tokens, thoughts_tokens) = self.output.output_split();

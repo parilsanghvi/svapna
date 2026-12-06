@@ -170,13 +170,18 @@ impl Provider for GeminiProvider {
     fn call(&self, request: CallRequest) -> Call {
         let usage = UsageHandle::new();
         let (tx, rx) = mpsc::unbounded_channel();
+        let timing = CallTiming::new(
+            Arc::clone(&self.inner.clock),
+            usage.clone(),
+            request.model.clone(),
+        );
         let driver = CallDriver {
             parts: Arc::clone(&self.inner),
             request,
             tx,
             usage: usage.clone(),
             stream_status: 0,
-            timing: CallTiming::new(Arc::clone(&self.inner.clock), usage.clone()),
+            timing,
         };
         Call {
             events: EventStream::new(rx, Box::pin(driver.run())),
@@ -360,7 +365,7 @@ impl CallDriver {
             attempts += 1;
             self.usage.update(|u| u.attempts = attempts);
             let redact_key = key.clone();
-            self.timing.sending(name);
+            self.timing.sending();
             let sent = self
                 .send_once(
                     HttpRequest {
@@ -566,6 +571,7 @@ impl CallDriver {
             body,
         };
         let deadline = self.clock().now() + FIRST_BYTE_TIMEOUT;
+        self.timing.request_sent();
         let send = self.parts.transport.send(request);
         let Some(Ok(response)) = within(self.clock(), FIRST_BYTE_TIMEOUT, send).await else {
             tracing::info!(model = name, "countTokens failed before a response");
