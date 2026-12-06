@@ -279,6 +279,7 @@ fn commit_shape(lab: &Lab, clone: &Path, commit: &str) -> Value {
 fn checkout(lab: &Lab) -> Value {
     let files: BTreeMap<String, String> = h::files(&lab.repo)
         .into_iter()
+        .filter(|(k, _)| !(k.starts_with("hooks/") && k.ends_with(".sample")))
         .map(|(k, v)| (k, String::from_utf8_lossy(&v).into_owned()))
         .collect();
     let status = String::from_utf8_lossy(
