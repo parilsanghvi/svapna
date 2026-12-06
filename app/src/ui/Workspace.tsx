@@ -1,5 +1,5 @@
 // The chat header's workspace line, its details and the bring-back commands (P2.6 W1 to W4).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ReadOnlyReason } from "../generated/ReadOnlyReason";
 import type { WorkspaceState } from "../generated/WorkspaceState";
@@ -34,16 +34,34 @@ function quote(arg: string): string {
   return `'${arg.replaceAll("'", "'\\''")}'`;
 }
 
-function CopyButton({ text }: { text: string }) {
+// U4: says Copied for 1.5 s after the text reaches the clipboard.
+export function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      setCopied(false);
+    }, 1500);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [copied]);
   return (
     <button
       type="button"
       className="copy"
       onClick={() => {
-        void navigator.clipboard.writeText(text).catch(() => undefined);
+        void navigator.clipboard
+          .writeText(text)
+          .then(() => {
+            setCopied(true);
+          })
+          .catch(() => undefined);
       }}
     >
-      {WORKSPACE_COPY.copy}
+      {copied ? WORKSPACE_COPY.copied : WORKSPACE_COPY.copy}
     </button>
   );
 }

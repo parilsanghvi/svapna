@@ -257,7 +257,6 @@ function RulesLine({
           <Escaped text={status.file} />
         </code>
         {RULES_COPY.unreadableAfter}
-        <div className="rules-hardening">{RULES_COPY.hardening}</div>
       </div>
     );
   }
@@ -304,7 +303,6 @@ function RulesLine({
         {RULES_COPY.acknowledge}
       </button>
       {ack?.error != null && <div className="rules-error">{ack.error}</div>}
-      <div className="rules-hardening">{RULES_COPY.hardening}</div>
     </div>
   );
 }
@@ -356,6 +354,9 @@ export function StatusLine({ store }: { store: AppStore }) {
       {Object.values(rules).map((r) => (
         <RulesLine key={r.projectId} store={store} status={r} />
       ))}
+      {Object.keys(rules).length > 0 && (
+        <div className="rules-hardening">{RULES_COPY.hardening}</div>
+      )}
       {notice === "olderDaemonBusy" && (
         <div className="notice">
           An older svapna daemon is busy, so the app uses it as is until its

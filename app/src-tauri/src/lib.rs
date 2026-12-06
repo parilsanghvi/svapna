@@ -301,6 +301,7 @@ fn build_window(app: &tauri::App, relay: &Arc<Relay>) -> tauri::Result<()> {
     WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
         .title("svapna")
         .inner_size(1000.0, 700.0)
+        .min_inner_size(720.0, 480.0)
         .browser_accelerator_keys(false)
         .on_navigation(move |url| url.origin().ascii_serialization() == origin)
         .on_new_window(|_, _| NewWindowResponse::Deny)

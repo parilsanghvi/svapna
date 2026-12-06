@@ -502,8 +502,16 @@ button:disabled {
   color: var(--danger);
 }
 
-.notice button,
-.banner button {
+.notice.rules {
+  display: block;
+}
+
+.notice.rules > button {
+  margin-top: var(--space-1);
+}
+
+.notice button[aria-label="Dismiss"],
+.banner button[aria-label="Dismiss"] {
   border: none;
   background: transparent;
   padding: 0 var(--space-1);
@@ -786,6 +794,18 @@ hr.task-start {
 
 .rules-hardening {
   color: var(--muted);
+  font-size: var(--text-xs);
+  padding: 0 var(--space-3) var(--space-1);
+}
+
+.field-label {
+  display: block;
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-1);
+}
+
+.field-error {
+  color: var(--danger);
   font-size: var(--text-xs);
   margin-top: var(--space-1);
 }
