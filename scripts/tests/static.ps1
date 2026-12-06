@@ -332,28 +332,86 @@ foreach ($fx in $fixtures) {
     }
 }
 
-# Good enough for this repo's flat workflow.
+function Get-IfExpr([string]$Value) {
+    if ($Value -match '^\$\{\{\s*(.*?)\s*\}\}$') { return $Matches[1] }
+    return $Value
+}
+
+# Good enough for this repo's flat workflow: jobs at two spaces, their keys at four, steps at six.
 function Get-WorkflowSteps([string]$Yaml) {
     $steps = @()
     $cur = $null
+    $job = ''
+    $inJobs = $false
     foreach ($line in ($Yaml -split "`r?`n")) {
-        if ($line -match '^\s{6}-\s') { if ($null -ne $cur) { $steps += , $cur }; $cur = New-Object System.Collections.Generic.List[string] }
-        elseif ($line -match '^\S') { if ($null -ne $cur) { $steps += , $cur }; $cur = $null; continue }
-        if ($null -ne $cur) { $cur.Add($line) }
+        $flush = $false
+        if ($line -match '^\S') { $flush = $true; $inJobs = $line -match '^jobs:' }
+        elseif ($inJobs -and $line -match '^ {2}([\w-]+):\s*$') { $flush = $true; $job = $Matches[1] }
+        elseif ($line -match '^ {6}-\s') { if ($null -ne $cur) { $steps += , @($cur.Job, $cur.Lines) }; $cur = @{ Job = $job; Lines = (New-Object System.Collections.Generic.List[string]) } }
+        elseif ($line -match '^ {2,4}\S') { $flush = $true }
+        if ($flush) { if ($null -ne $cur) { $steps += , @($cur.Job, $cur.Lines) }; $cur = $null; continue }
+        if ($null -ne $cur) { $cur.Lines.Add($line) }
     }
-    if ($null -ne $cur) { $steps += , $cur }
+    if ($null -ne $cur) { $steps += , @($cur.Job, $cur.Lines) }
     foreach ($s in $steps) {
-        $text = $s -join "`n"
-        $if = [regex]::Match($text, '(?m)^\s+if:\s*(.+?)\s*$')
+        $text = $s[1] -join "`n"
+        $if = [regex]::Match($text, '(?m)^\s+-?\s*if:\s*(.+?)\s*$')
         $uses = [regex]::Match($text, '(?m)^\s+-?\s*uses:\s*(\S+)')
         $name = [regex]::Match($text, '(?m)^\s+-?\s*name:\s*(.+?)\s*$')
+        $id = [regex]::Match($text, '(?m)^\s+-?\s*id:\s*(\S+)\s*$')
+        $ifText = if ($if.Success) { $if.Groups[1].Value } else { '' }
         [pscustomobject]@{
-            Text = $text
-            If   = if ($if.Success) { $if.Groups[1].Value } else { '' }
-            Uses = if ($uses.Success) { $uses.Groups[1].Value } else { '' }
-            Name = if ($name.Success) { $name.Groups[1].Value } else { '' }
+            Job    = $s[0]
+            Text   = $text
+            If     = $ifText
+            IfExpr = Get-IfExpr $ifText
+            Uses   = if ($uses.Success) { $uses.Groups[1].Value } else { '' }
+            Name   = if ($name.Success) { $name.Groups[1].Value } else { '' }
+            Id     = if ($id.Success) { $id.Groups[1].Value } else { '' }
         }
     }
+}
+
+# Each job's name and its own lines (before steps:), keyed in file order.
+function Get-WorkflowJobs([string]$Yaml) {
+    $jobs = [ordered]@{}
+    $m = [regex]::Match($Yaml, '(?ms)^jobs:\s*\r?\n(.*?)(?=^\S|\z)')
+    if (-not $m.Success) { return $jobs }
+    $parts = [regex]::Split($m.Groups[1].Value, '(?m)^(?= {2}[\w-]+:\s*$)')
+    foreach ($p in $parts) {
+        $h = [regex]::Match($p, '^ {2}([\w-]+):\s*\r?\n')
+        if (-not $h.Success) { continue }
+        $head = ([regex]::Split($p, '(?m)^ {4}steps:'))[0]
+        $if = [regex]::Match($head, '(?m)^ {4}if:\s*(.+?)\s*$')
+        $perm = [regex]::Match($head, '(?ms)^ {4}permissions:\s*\r?\n((?: {6}.*\r?\n?)*)')
+        $jobs[$h.Groups[1].Value] = [pscustomobject]@{
+            Name        = $h.Groups[1].Value
+            Text        = $p
+            Head        = $head
+            IfExpr      = if ($if.Success) { Get-IfExpr $if.Groups[1].Value } else { '' }
+            Needs       = [regex]::Match($head, '(?m)^ {4}needs:\s*(.+?)\s*$').Groups[1].Value
+            RunsOn      = [regex]::Match($head, '(?m)^ {4}runs-on:\s*(.+?)\s*$').Groups[1].Value
+            Permissions = if ($perm.Success) { @([regex]::Matches($perm.Groups[1].Value, '(?m)^\s+([\w-]+):\s*(\w+)') | ForEach-Object { "$($_.Groups[1].Value)=$($_.Groups[2].Value)" } | Sort-Object) } elseif ($head -match '(?m)^ {4}permissions:') { @('<inline>') } else { $null }
+        }
+    }
+    return $jobs
+}
+
+# Evaluates a GitHub Actions if: expression for one state; $Vars maps context names (github.event_name, steps.x.outputs.y, needs.x.result) to values, $Status holds success, failure and cancelled. Throws on anything else.
+function Test-ActionsIf([string]$Expr, [hashtable]$Vars, [hashtable]$Status) {
+    $e = Get-IfExpr $Expr
+    if ($e -notmatch '\b(success|failure|cancelled|always)\(\)') { $e = "success() && ($e)" }
+    $e = $e -replace '\balways\(\)', '$true' -replace '\bsuccess\(\)', '$s.success' -replace '\bfailure\(\)', '$s.failure' -replace '\bcancelled\(\)', '$s.cancelled'
+    $e = [regex]::Replace($e, '\b(github\.[\w.]+|steps\.[\w-]+\.outputs\.[\w-]+|needs\.[\w-]+\.result)\b', {
+            param($m)
+            if (-not $Vars.ContainsKey($m.Value)) { throw "unknown context '$($m.Value)'" }
+            "'" + $Vars[$m.Value] + "'"
+        })
+    $e = $e.Replace('&&', ' -and ').Replace('||', ' -or ').Replace('!=', ' -ne ').Replace('==', ' -eq ').Replace('!', ' -not ')
+    $rest = [regex]::Replace($e, "\`$s\.(success|failure|cancelled)|\`$true|-and|-or|-eq|-ne|-not|'[\w.-]*'|[()\s]", '')
+    if ($rest) { throw "unsupported expression part '$rest' in '$Expr'" }
+    $s = $Status
+    [bool](& ([scriptblock]::Create($e)))
 }
 
 # T-P1.0-28, rewritten for C24: the rules that still hold from M9, N4, C8.
@@ -376,17 +434,23 @@ Test-Case 'T-P1.0-28' 'workflow: named Windows image, PS 5.1 ci.ps1, SHA pins, n
             if ($ref -notmatch '@[0-9a-f]{40}$') { "${wf}: '$ref' is not pinned to a full commit SHA (C8)" }
             if ($u.Groups[2].Value -notmatch '#\s*v?\d') { "${wf}: '$ref' has no tag comment (C8)" }
         }
-        if ($y -match 'continue-on-error') { "${wf}: continue-on-error (N2)" }
+        # C24.4c (Q3 answer): only the target prune may continue on error; it runs no check.
+        foreach ($s in @(Get-WorkflowSteps $y | Where-Object { $_.Text -match '(?m)^\s+continue-on-error:' })) {
+            if ($s.Name -notmatch '^Prune the target folder$' -or $s.Text -match 'ci\.ps1|cargo|pnpm') { "${wf}: continue-on-error on '$($s.Name)' (N2)" }
+        }
+        foreach ($j in (Get-WorkflowJobs $y).Values) { if ($j.Head -match '(?m)^\s+continue-on-error:') { "${wf}: job $($j.Name) continues on error (N2)" } }
         if ($y -match '(?m)^\s+shell:\s*pwsh') { "${wf}: uses pwsh, not Windows PowerShell 5.1" }
-        # Only the event name and the daily gate's output, joined with &&; nothing a PR could set.
+        # Only the event name, the daily gate's output, the full run's build report and the run status; nothing a PR could set.
         foreach ($m in [regex]::Matches($y, '(?m)^\s+if:\s*(.+?)\s*$')) {
-            $cond = $m.Groups[1].Value
+            $cond = Get-IfExpr $m.Groups[1].Value
             $allowedIf = @(
                 "github.event_name == 'pull_request'",
                 "github.event_name == 'schedule'",
                 "steps.daily.outputs.skip != 'true'",
                 "github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'",
-                "github.event_name == 'schedule' && steps.daily.outputs.skip == 'true'"
+                "github.event_name == 'schedule' && steps.daily.outputs.skip == 'true'",
+                "!cancelled() && github.event_name == 'schedule' && steps.full.outputs.build_ok == 'true'",
+                "!cancelled() && github.event_name == 'schedule' && needs.ci.result != 'success'"
             )
             if ($allowedIf -cnotcontains $cond) { "${wf}: if: condition outside the allowed mode/gate tests: '$cond' (N2, C24.8)" }
         }
@@ -400,7 +464,32 @@ Test-Case 'T-P1.0-28' 'workflow: named Windows image, PS 5.1 ci.ps1, SHA pins, n
 }
 
 $ciYml = if (Test-Path -LiteralPath '.github/workflows/ci.yml') { Read-Text '.github/workflows/ci.yml' } else { '' }
-$ciSteps = @(Get-WorkflowSteps $ciYml)
+$ciSteps = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Job -eq 'ci' })
+$ciJobs = Get-WorkflowJobs $ciYml
+$fullStep = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' -and $_.IfExpr -ceq "github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'" })
+$fullId = if ($fullStep.Count -eq 1) { $fullStep[0].Id } else { '' }
+# Every state a daily-path step can meet: event, gate output, full run's report, and how the steps before it ended.
+function Get-StepStates {
+    foreach ($ev in @('pull_request', 'schedule')) {
+        foreach ($skip in @('', 'false', 'true')) {
+            foreach ($ok in @('', 'true')) {
+                if ($skip -eq 'true' -and $ok) { continue }
+                foreach ($st in @('success', 'failure', 'cancelled')) {
+                    @{ Vars = @{ 'github.event_name' = $ev; 'steps.daily.outputs.skip' = $skip; "steps.$fullId.outputs.build_ok" = $ok }; Status = @{ success = ($st -eq 'success'); failure = ($st -eq 'failure'); cancelled = ($st -eq 'cancelled') }; Label = "$ev, skip='$skip', build_ok='$ok', $st" }
+                }
+            }
+        }
+    }
+}
+# C24.4b: a daily-path save or prune runs exactly when the full run reported and the run was not cancelled.
+function Test-SaveCondition($Step) {
+    if (-not $fullId) { return 'no single daily full ci.ps1 step with an id' }
+    foreach ($s in (Get-StepStates)) {
+        $want = $s.Vars['github.event_name'] -eq 'schedule' -and $s.Vars["steps.$fullId.outputs.build_ok"] -eq 'true' -and -not $s.Status.cancelled
+        try { $got = Test-ActionsIf $Step.If $s.Vars $s.Status } catch { return "$($Step.Name): $($_.Exception.Message)" }
+        if ($got -ne $want) { return "$($Step.Name): runs=$got for ($($s.Label)), expected $want (C24.4b)" }
+    }
+}
 
 Test-Case 'T-P1.0-80' 'workflow triggers: pull_request and a daily schedule only, no dispatch (C24.1, C24.4, C24.8)' {
     if (-not $ciYml) { 'no .github/workflows/ci.yml'; return }
@@ -464,11 +553,11 @@ Test-Case 'T-P1.0-82' 'mode per event: PR changed against its base with a debug 
     if ($co.Count -eq 1 -and $co[0].Text -notmatch 'persist-credentials:\s*false') { 'checkout keeps credentials' }
 }
 
-Test-Case 'T-P1.0-83' 'caches: restore-only on PRs, save only from a passing daily run, safe paths, full keys (C24.4)' {
+Test-Case 'T-P1.0-83' 'caches: restore-only on PRs, save only after the daily builds passed, safe paths, full keys (C24.4, C24.4b)' {
     $cache = @($ciSteps | Where-Object { $_.Uses -like 'actions/cache*' })
     if ($cache.Count -eq 0) { 'no actions/cache steps'; return }
-    $runIdx = -1
-    for ($i = 0; $i -lt $ciSteps.Count; $i++) { if ($ciSteps[$i].Text -match 'scripts[\\/]ci\.ps1') { $runIdx = $i } }
+    if ($fullStep.Count -ne 1) { 'no single daily full ci.ps1 step'; return }
+    $runIdx = [array]::IndexOf($ciSteps, $fullStep[0])
     $image = [regex]::Match($ciYml, '(?m)^\s+runs-on:\s*(\S+)').Groups[1].Value
     $paths = @{}
     for ($i = 0; $i -lt $ciSteps.Count; $i++) {
@@ -476,11 +565,10 @@ Test-Case 'T-P1.0-83' 'caches: restore-only on PRs, save only from a passing dai
         if ($s.Uses -notlike 'actions/cache*') { continue }
         $kind = if ($s.Uses -like 'actions/cache/restore@*') { 'restore' } elseif ($s.Uses -like 'actions/cache/save@*') { 'save' } else { 'both' }
         if ($kind -eq 'both') { "$($s.Name): plain actions/cache restores and saves; use cache/restore and cache/save (C24.4)"; continue }
-        if ($kind -eq 'restore' -and $s.If -ne "github.event_name == 'pull_request'") { "$($s.Name): restores on '$($s.If)'; only pull requests restore (C24.4)" }
+        if ($kind -eq 'restore' -and $s.IfExpr -ne "github.event_name == 'pull_request'") { "$($s.Name): restores on '$($s.If)'; only pull requests restore (C24.4)" }
         if ($kind -eq 'save') {
-            if ($s.If -cne "github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'") { "$($s.Name): saves on '$($s.If)'; only the daily run saves" }
-            if ($s.If -match "skip == 'true'") { "$($s.Name): saves on a skipped day" }
-            if ($i -lt $runIdx) { "$($s.Name): saves before the checks ran" }
+            Test-SaveCondition $s
+            if ($i -lt $runIdx) { "$($s.Name): saves before the daily full run" }
         }
         $p = [regex]::Match($s.Text, '(?ms)^\s+path:\s*(\|\s*\r?\n(.*?)(?=^\s+\w[\w-]*:)|(.+?)$)')
         $pathText = if ($p.Groups[2].Success -and $p.Groups[2].Value) { $p.Groups[2].Value } else { $p.Groups[3].Value }
@@ -546,7 +634,13 @@ Test-Case 'T-P1.0-87' 'permissions read-only; no secrets beyond the job token (C
         $p = @([regex]::Matches($perm.Groups[1].Value, '(?m)^\s+([\w-]+):\s*(\w+)') | ForEach-Object { "$($_.Groups[1].Value)=$($_.Groups[2].Value)" } | Sort-Object)
         if (($p -join ',') -ne 'actions=read,contents=read') { "permissions are '$($p -join ', ')', expected contents: read and actions: read" }
     }
-    if ($ciYml -match '(?m)^\s+permissions:') { 'a job or step widens permissions' }
+    # C24.9: only the notify job has its own permissions, and only issues: write; the CI job keeps the read-only token.
+    foreach ($j in $ciJobs.Values) {
+        if ($null -eq $j.Permissions) { continue }
+        if ($j.Name -ne 'notify') { "job $($j.Name) sets its own permissions" }
+        elseif (($j.Permissions -join ',') -ne 'issues=write') { "the notify job's permissions are '$($j.Permissions -join ', ')', expected issues: write only (C24.9)" }
+    }
+    if ([regex]::Matches($ciYml, '(?m)^\s+permissions:').Count -ne @($ciJobs.Values | Where-Object { $null -ne $_.Permissions }).Count) { 'a step or nested block sets permissions' }
     foreach ($m in [regex]::Matches($ciYml, '\$\{\{\s*([^}]+?)\s*\}\}')) {
         if ($m.Groups[1].Value -match '\bsecrets\.') { "uses $($m.Groups[1].Value)" }
     }
@@ -775,7 +869,11 @@ Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C24.6)' 
     }
     # The summary path changes where the summary goes, never which checks run.
     foreach ($v in [regex]::Matches($ciPs1, '\$env:([A-Za-z_]+)(\s*=)?')) {
-        if (-not $v.Groups[2].Success -and $v.Groups[1].Value -ne 'GITHUB_STEP_SUMMARY') { "ci.ps1 reads environment variable $($v.Groups[1].Value)" }
+        if (-not $v.Groups[2].Success -and $v.Groups[1].Value -notin @('GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT')) { "ci.ps1 reads environment variable $($v.Groups[1].Value)" }
+    }
+    # C24.4b: GITHUB_OUTPUT only carries the build report out; it never chooses a check.
+    foreach ($l in @($ciPs1 -split "`r?`n" | Where-Object { $_ -match 'GITHUB_OUTPUT' })) {
+        if ($l.Trim() -cne 'if ($Mode -eq ''full'' -and $env:GITHUB_OUTPUT) { [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "build_ok=true`n") }') { "ci.ps1 uses GITHUB_OUTPUT for more than the build report: $($l.Trim())" }
     }
     if ($ciPs1 -match "SilentlyContinue" -and ([regex]::Matches($ciPs1, 'SilentlyContinue').Count -ne @([regex]::Matches($ciPs1, 'Get-Command \$Tool -ErrorAction SilentlyContinue')).Count)) { 'ci.ps1 uses SilentlyContinue outside the tool check' }
 }
@@ -863,6 +961,16 @@ Test-Case 'T-P1.0-73/74 (static)' 'ci.ps1 order and clean-tree step; hooks front
     $st = $ciPs1.LastIndexOf('git status --porcelain')
     if ($st -lt 0) { 'ci.ps1 has no git status --porcelain check (M9a)' }
     elseif ($st -lt $ciPs1.IndexOf('tauri build --no-bundle')) { 'the clean-tree check is not the last step (M9a)' }
+    # C24.4b: the dependency checks come after the app build and before the clean tree, in every mode.
+    $lastApp = $ciPs1.LastIndexOf("Invoke-Step 'tauri build")
+    foreach ($dep in @("Invoke-Step 'pnpm audit", "Invoke-Step 'npm licences", "Invoke-Step 'cargo deny check advisories'", "Invoke-Step 'cargo deny'")) {
+        $all = @([regex]::Matches($ciPs1, [regex]::Escape($dep)) | ForEach-Object { $_.Index })
+        if ($all.Count -eq 0) { "ci.ps1 has no step $dep" }
+        foreach ($at in $all) {
+            if ($at -lt $lastApp) { "ci.ps1 runs $dep before the app build (C24.4b)" }
+            if ($st -ge 0 -and $at -gt $st) { "ci.ps1 runs $dep after the clean-tree check (M9a)" }
+        }
+    }
     foreach ($pair in @(@('ci.ps1', $ciPs1), @('pre-push', $prePush))) {
         if ($pair[1] -notmatch 'TS_RS_EXPORT_DIR[^\r\n]*target') { "$($pair[0]) does not point TS_RS_EXPORT_DIR into target/ (C13)" }
     }
@@ -980,17 +1088,17 @@ function New-Rec([string]$Path, [string]$Status = 'M', [string]$FormatOnly = '')
 }
 # Which plan keys run, as a sorted comma list (test crates appended).
 function Get-PlanRuns($Plan) {
-    $keys = @('lint', 'npm', 'prettier', 'frontend', 'vite', 'fmt', 'rust', 'types', 'deny', 'app') | Where-Object { $Plan[$_].Run }
+    $keys = @('lint', 'npm', 'prettier', 'frontend', 'vite', 'fmt', 'rust', 'devtools', 'types', 'deny', 'app') | Where-Object { $Plan[$_].Run }
     $t = if (@($Plan['testCrates']).Count) { ' test=' + ((@($Plan['testCrates']) | Sort-Object) -join '+') } else { '' }
     (($keys | Sort-Object) -join ',') + $t
 }
 $synthCrates = @(
-    @{ Name = 'a'; Dir = 'crates/a/'; Edition = '2024'; Deps = @() },
-    @{ Name = 'b'; Dir = 'crates/b/'; Edition = '2024'; Deps = @('a') },
-    @{ Name = 'c'; Dir = 'crates/c/'; Edition = '2024'; Deps = @('b') },
-    @{ Name = 'd'; Dir = 'crates/d/'; Edition = '2024'; Deps = @() },
-    @{ Name = 'svapna-protocol'; Dir = 'crates/protocol/'; Edition = '2024'; Deps = @() },
-    @{ Name = 'svapna-app'; Dir = 'app/src-tauri/'; Edition = '2024'; Deps = @() }
+    @{ Name = 'a'; Dir = 'crates/a/'; Edition = '2024'; Deps = @(); NormalDeps = @() },
+    @{ Name = 'b'; Dir = 'crates/b/'; Edition = '2024'; Deps = @('a'); NormalDeps = @('a') },
+    @{ Name = 'c'; Dir = 'crates/c/'; Edition = '2024'; Deps = @('b'); NormalDeps = @('b') },
+    @{ Name = 'd'; Dir = 'crates/d/'; Edition = '2024'; Deps = @(); NormalDeps = @() },
+    @{ Name = 'svapna-protocol'; Dir = 'crates/protocol/'; Edition = '2024'; Deps = @(); NormalDeps = @() },
+    @{ Name = 'svapna-app'; Dir = 'app/src-tauri/'; Edition = '2024'; Deps = @(); NormalDeps = @() }
 )
 
 Test-Case 'T-P1.0-89/90/91/92 (unit)' 'every file class, Markdown outside docs/ is code, unknown paths fail closed (C24.2)' {
@@ -1024,15 +1132,15 @@ Test-Case 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)
     $script:Mode = 'changed'
     $cases = @(
         @('docs only', @((New-Rec 'docs/x.md'), (New-Rec 'README.md')), ''),
-        @('Markdown in a crate', @(New-Rec 'crates/d/NOTES.md' 'A'), 'app,fmt,lint,rust,vite test=d'),
+        @('Markdown in a crate', @(New-Rec 'crates/d/NOTES.md' 'A'), 'fmt,lint,rust,vite test=d'),
         @('Markdown under app/', @(New-Rec 'app/NOTES.md' 'A'), 'frontend,prettier,vite'),
-        @('leaf crate', @(New-Rec 'crates/d/src/lib.rs'), 'app,fmt,lint,rust,vite test=d'),
-        @('reverse dependencies', @(New-Rec 'crates/a/src/lib.rs'), 'app,fmt,lint,rust,vite test=a+b+c'),
-        @('middle crate', @(New-Rec 'crates/b/src/lib.rs'), 'app,fmt,lint,rust,vite test=b+c'),
-        @('deleted Rust file', @(New-Rec 'crates/d/src/old.rs' 'D'), 'app,fmt,lint,rust,vite test=d'),
-        @('crate manifest', @(New-Rec 'crates/d/Cargo.toml'), 'app,deny,fmt,lint,rust,vite test=d'),
+        @('leaf crate', @(New-Rec 'crates/d/src/lib.rs'), 'fmt,lint,rust,vite test=d'),
+        @('reverse dependencies', @(New-Rec 'crates/a/src/lib.rs'), 'fmt,lint,rust,vite test=a+b+c'),
+        @('middle crate', @(New-Rec 'crates/b/src/lib.rs'), 'fmt,lint,rust,vite test=b+c'),
+        @('deleted Rust file', @(New-Rec 'crates/d/src/old.rs' 'D'), 'fmt,lint,rust,vite test=d'),
+        @('crate manifest', @(New-Rec 'crates/d/Cargo.toml'), 'deny,fmt,lint,rust,vite test=d'),
         @('Tauri config (Rust + Prettier)', @(New-Rec 'app/src-tauri/tauri.conf.json'), 'app,fmt,lint,prettier,rust,vite test=svapna-app'),
-        @('protocol (cross-language)', @(New-Rec 'crates/protocol/src/lib.rs'), 'app,fmt,frontend,lint,prettier,rust,types,vite test=svapna-protocol'),
+        @('protocol (cross-language)', @(New-Rec 'crates/protocol/src/lib.rs'), 'fmt,frontend,lint,prettier,rust,types,vite test=svapna-protocol'),
         @('generated types', @(New-Rec 'app/src/generated/X.ts'), 'frontend,prettier,types,vite'),
         @('package.json', @(New-Rec 'app/package.json'), 'frontend,npm,prettier,vite'),
         @('pnpm-lock.yaml', @(New-Rec 'app/pnpm-lock.yaml'), 'frontend,npm,prettier,vite'),
@@ -1040,18 +1148,18 @@ Test-Case 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)
         @('formatting-only Rust', @(New-Rec 'crates/d/src/lib.rs' 'M' 'rustfmt'), 'fmt'),
         @('formatting-only Prettier', @(New-Rec 'app/src/main.tsx' 'M' 'prettier'), 'prettier'),
         @('mixed: formatting-only Rust + frontend', @((New-Rec 'crates/d/src/lib.rs' 'M' 'rustfmt'), (New-Rec 'app/src/main.tsx')), 'fmt,frontend,prettier,vite'),
-        @('mixed: docs + Rust', @((New-Rec 'docs/x.md'), (New-Rec 'crates/d/src/lib.rs')), 'app,fmt,lint,rust,vite test=d'),
-        @('Rust file outside every crate', @(New-Rec 'crates/README.md'), 'app,fmt,lint,rust,vite'),
-        @('odd status', @(New-Rec 'crates/d/src/lib.rs' 'X'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite'),
-        @('workspace-wide', @(New-Rec '.github/workflows/ci.yml'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite'),
-        @('unclassified', @(New-Rec 'NOTES.txt' 'A'), 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite'),
+        @('mixed: docs + Rust', @((New-Rec 'docs/x.md'), (New-Rec 'crates/d/src/lib.rs')), 'fmt,lint,rust,vite test=d'),
+        @('Rust file outside every crate', @(New-Rec 'crates/README.md'), 'app,devtools,fmt,lint,rust,vite'),
+        @('odd status', @(New-Rec 'crates/d/src/lib.rs' 'X'), 'app,deny,devtools,fmt,frontend,lint,npm,prettier,rust,types,vite'),
+        @('workspace-wide', @(New-Rec '.github/workflows/ci.yml'), 'app,deny,devtools,fmt,frontend,lint,npm,prettier,rust,types,vite'),
+        @('unclassified', @(New-Rec 'NOTES.txt' 'A'), 'app,deny,devtools,fmt,frontend,lint,npm,prettier,rust,types,vite'),
         # C24.8 (T-P1.0-116): an app/src-tauri icon runs static checks only; a bundled image runs the frontend steps.
         @('icon under app/src-tauri', @(New-Rec 'app/src-tauri/icons/icon.ico'), ''),
         @('icon under app/src-tauri, upper case', @(New-Rec 'app/src-tauri/icons/ICON.PNG'), ''),
         @('image under app/src', @(New-Rec 'app/src/a.png' 'A'), 'frontend,prettier,vite'),
         @('image under app/public', @(New-Rec 'app/public/x.SVG' 'A'), 'frontend,prettier,vite'),
         @('image elsewhere under app/', @(New-Rec 'app/logo.png' 'A'), ''),
-        @('icon plus a Rust change', @((New-Rec 'app/src-tauri/icons/icon.ico'), (New-Rec 'crates/d/src/lib.rs')), 'app,fmt,lint,rust,vite test=d')
+        @('icon plus a Rust change', @((New-Rec 'app/src-tauri/icons/icon.ico'), (New-Rec 'crates/d/src/lib.rs')), 'fmt,lint,rust,vite test=d')
     )
     foreach ($k in $cases) {
         $plan = Get-Plan (Get-Selection $k[1] $synthCrates) ''
@@ -1061,10 +1169,11 @@ Test-Case 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)
     }
     # Full mode and fail-closed: everything, whole-workspace tests.
     $plan = Get-Plan $null 'full mode'
-    if ((Get-PlanRuns $plan) -cne 'app,deny,fmt,frontend,lint,npm,prettier,rust,types,vite') { "full mode plan: $(Get-PlanRuns $plan)" }
+    if ((Get-PlanRuns $plan) -cne 'app,deny,devtools,fmt,frontend,lint,npm,prettier,rust,types,vite') { "full mode plan: $(Get-PlanRuns $plan)" }
     # cargo metadata unavailable: Rust changes test the whole workspace.
     $plan = Get-Plan (Get-Selection @(New-Rec 'crates/d/src/lib.rs') $null) ''
     if (@($plan['testCrates']).Count -ne 0 -or -not $plan['rust'].Run) { 'without cargo metadata a Rust change does not test the whole workspace' }
+    if (-not $plan['devtools'].Run -or -not $plan['app'].Run) { 'without cargo metadata the devtools clippy or the debug app build does not run (C24.2a, T-P1.0-145)' }
     # Release builds always build the app; debug only for Rust changes.
     $script:AppBuild = 'release'
     $plan = Get-Plan (Get-Selection @(New-Rec 'docs/x.md') $synthCrates) ''
@@ -1082,7 +1191,7 @@ Test-Case 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)
         @('hook: middle crate', (Get-Plan (Get-Selection @(New-Rec 'crates/b/src/lib.rs') $synthCrates) ''), 'fmt,lint,rust,vite test=b+c'),
         @('hook: crate manifest', (Get-Plan (Get-Selection @(New-Rec 'crates/d/Cargo.toml') $synthCrates) ''), 'fmt,lint,rust,vite test=d'),
         @('hook: protocol', (Get-Plan (Get-Selection @(New-Rec 'crates/protocol/src/lib.rs') $synthCrates) ''), 'fmt,frontend,lint,prettier,rust,types,vite test=svapna-protocol'),
-        @('hook: fail closed', (Get-Plan $null 'fail closed'), 'fmt,frontend,lint,npm,prettier,rust,types,vite')
+        @('hook: fail closed', (Get-Plan $null 'fail closed'), 'devtools,fmt,frontend,lint,npm,prettier,rust,types,vite')
     )
     foreach ($k in $hookCases) {
         $got = Get-PlanRuns $k[1]
@@ -1113,6 +1222,358 @@ Test-Case 'T-P1.0-95 (unit)' 'reverse dependencies come from cargo metadata, all
         $got = @(Get-WithDependents @($p.name) $crates)
         $w = @($want | Sort-Object)
         if (($got -join ',') -ne ($w -join ',')) { "$($p.name): ci.ps1 tests '$($got -join ', ')', cargo metadata says '$($w -join ', ')'" }
+    }
+}
+
+# --- Faster CI addendum (6 Dec 2026): T-P1.0-117 to 162 in docs/specs/p1.0-bootstrap-tests.md.
+
+function Get-CacheStep([string]$Kind, [string]$PathPattern) {
+    @($ciSteps | Where-Object { $_.Uses -like "actions/cache/$Kind@*" -and $_.Text -match $PathPattern })
+}
+function Get-StepValue($Step, [string]$Key) {
+    [regex]::Match($Step.Text, "(?m)^\s+-?\s*${Key}:\s*(.+?)\s*$").Groups[1].Value
+}
+# The body of a step's run: | block, without the YAML indentation.
+function Get-RunScript($Step) {
+    $lines = $Step.Text -split "`n"
+    $at = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\s+run:\s*\|\s*$') { $at = $i; break } }
+    if ($at -lt 0) { throw "$($Step.Name) has no run: | block" }
+    $indent = ([regex]::Match($lines[$at], '^\s*')).Length + 2
+    $body = New-Object System.Collections.Generic.List[string]
+    for ($i = $at + 1; $i -lt $lines.Count; $i++) {
+        $l = $lines[$i]
+        if ($l.Trim() -eq '') { $body.Add(''); continue }
+        if ($l.Length -lt $indent -or $l.Substring(0, $indent).Trim() -ne '') { break }
+        $body.Add($l.Substring($indent))
+    }
+    ($body -join "`n").TrimEnd() + "`n"
+}
+function Invoke-StepScript([string]$Script, [string]$WorkDir, [hashtable]$Env) {
+    $file = Join-Path ([System.IO.Path]::GetTempPath()) ('svapna-step-' + [guid]::NewGuid().ToString('N') + '.ps1')
+    [System.IO.File]::WriteAllText($file, $Script, (New-Object System.Text.UTF8Encoding $true))
+    $saved = @{}
+    foreach ($k in $Env.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process'); [Environment]::SetEnvironmentVariable($k, $Env[$k], 'Process') }
+    $old = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        Push-Location -LiteralPath $WorkDir
+        $global:LASTEXITCODE = 0
+        $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file 2>&1 | ForEach-Object { "$_" }
+        @{ Code = $LASTEXITCODE; Text = ($out -join "`n") }
+    }
+    finally {
+        Pop-Location
+        $ErrorActionPreference = $old
+        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') }
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    }
+}
+function New-TempDir([string]$Tag) {
+    $d = Join-Path ([System.IO.Path]::GetTempPath()) ("svapna-$Tag-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory -Force -Path $d | Out-Null
+    $d
+}
+
+$targetPath = '(?m)^\s+path:\s*target/?\s*$'
+
+Test-Case 'T-P1.0-117' 'target cache key: image, toolchain, cargo config, Cargo.lock, then the run id (C24.4a)' {
+    $save = @(Get-CacheStep 'save' $targetPath)
+    if ($save.Count -ne 1) { "expected one target save step, found $($save.Count)"; return }
+    $key = Get-StepValue $save[0] 'key'
+    $parts = @([regex]::Escape($ciJobs['ci'].RunsOn), "hashFiles\('rust-toolchain\.toml'\)", "hashFiles\('\.cargo/config\.toml'(, '\.cargo/config')?\)", "hashFiles\('Cargo\.lock'\)", 'github\.run_id')
+    $pos = -1
+    foreach ($p in $parts) {
+        $m = [regex]::Match($key, $p)
+        if (-not $m.Success) { "the target key lacks /$p/: $key" }
+        elseif ($m.Index -le $pos) { "the target key has /$p/ out of order: $key" }
+        else { $pos = $m.Index }
+    }
+    if ($key -notmatch '\$\{\{\s*github\.run_id\s*\}\}$') { "the target key does not end with the run id: $key" }
+}
+
+Test-Case 'T-P1.0-118' 'a PR restores the newest target with the same lockfile, else the same image, toolchain and cargo config; nothing broader (C24.4a)' {
+    $save = @(Get-CacheStep 'save' $targetPath)
+    $rest = @(Get-CacheStep 'restore' $targetPath)
+    if ($save.Count -ne 1 -or $rest.Count -ne 1) { "expected one target save and one target restore step, found $($save.Count) and $($rest.Count)"; return }
+    if ($rest[0].IfExpr -cne "github.event_name == 'pull_request'") { "the target restore runs on '$($rest[0].If)'" }
+    $key = Get-StepValue $save[0] 'key'
+    $p1 = $key -replace '\$\{\{\s*github\.run_id\s*\}\}$', ''
+    $p2 = $p1 -replace "\$\{\{\s*hashFiles\('Cargo\.lock'\)\s*\}\}-$", ''
+    if ($p1 -eq $key -or $p2 -eq $p1) { "cannot derive the prefixes from the save key: $key"; return }
+    $m = [regex]::Match($rest[0].Text, '(?ms)^\s+restore-keys:\s*\|\s*\r?\n((?:[ ]{12,}\S.*(?:\r?\n|$))+)')
+    if (-not $m.Success) { 'the target restore has no restore-keys block'; return }
+    $rk = @($m.Groups[1].Value -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if (($rk -join '|') -cne (@($p1, $p2) -join '|')) { "restore-keys are '$($rk -join ' | ')', expected '$p1 | $p2'" }
+}
+
+Test-Case 'T-P1.0-120' 'ci.ps1 reports build_ok after the app build, in full mode only, before the dependency checks (C24.4b)' {
+    $at = @([regex]::Matches($ciPs1, 'build_ok=') | ForEach-Object { $_.Index })
+    if ($at.Count -ne 1) { "ci.ps1 writes build_ok $($at.Count) times, expected once"; return }
+    $lastApp = $ciPs1.LastIndexOf("Invoke-Step 'tauri build")
+    $deps = @(@("Invoke-Step 'pnpm audit", "Invoke-Step 'npm licences", "Invoke-Step 'cargo deny") | ForEach-Object { $ciPs1.IndexOf($_) } | Where-Object { $_ -ge 0 })
+    if ($at[0] -lt $lastApp) { 'the report comes before the app build' }
+    if ($deps.Count -lt 3) { 'ci.ps1 lacks a dependency check step' }
+    elseif ($at[0] -gt ($deps | Measure-Object -Minimum).Minimum) { 'the report comes after a dependency check' }
+    $line = ($ciPs1.Substring(0, $at[0]) -split "`n")[-1]
+    if ($line -notmatch "\`$Mode -eq 'full'") { 'the report is not limited to full mode' }
+    if ($ciYml -match '(?m)^[^#]*build_ok\s*=(?!=)') { 'the workflow writes build_ok itself' }
+}
+
+Test-Case 'T-P1.0-127' 'the daily saves run after the full run, only when it reported and the run was not cancelled (C24.4b)' {
+    $saves = @($ciSteps | Where-Object { $_.Uses -like 'actions/cache/save@*' })
+    if ($saves.Count -ne 3) { "expected three save steps (pnpm store, registry, target), found $($saves.Count)" }
+    if ($fullStep.Count -ne 1 -or $fullStep[0].Text -notmatch '-Mode full') { 'no single daily -Mode full step'; return }
+    $fi = [array]::IndexOf($ciSteps, $fullStep[0])
+    foreach ($s in $saves) {
+        Test-SaveCondition $s
+        if ([array]::IndexOf($ciSteps, $s) -lt $fi) { "$($s.Name) comes before the daily full run" }
+        if ($s.IfExpr -match '\balways\(\)') { "$($s.Name) uses always(), which runs on a cancelled run" }
+    }
+}
+
+$pruneStep = @($ciSteps | Where-Object { $_.Name -match '^Prune the target folder$' })
+
+Test-Case 'T-P1.0-130' 'the prune runs on the daily path between the full run and the target save, on exactly three folders, logging sizes (C24.4c)' {
+    if ($pruneStep.Count -ne 1) { "expected one prune step, found $($pruneStep.Count)"; return }
+    $p = $pruneStep[0]
+    Test-SaveCondition $p
+    $pi = [array]::IndexOf($ciSteps, $p)
+    $save = @(Get-CacheStep 'save' $targetPath)
+    if ($fullStep.Count -eq 1 -and $pi -lt [array]::IndexOf($ciSteps, $fullStep[0])) { 'the prune comes before the daily full run' }
+    if ($save.Count -eq 1 -and $pi -gt [array]::IndexOf($ciSteps, $save[0])) { 'the prune comes after the target save' }
+    $script = Get-RunScript $p
+    $dirs = @([regex]::Matches($script, "'(target[^']*)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+    if (($dirs -join ',') -cne 'target/debug/incremental,target/release,target/ts-rs-scratch') { "the prune names '$($dirs -join ', ')'" }
+    if (@([regex]::Matches($script, 'Remove-Item')).Count -ne 1 -or $script -notmatch 'Remove-Item -LiteralPath \$dir\b') { 'the prune removes something other than the listed folders' }
+    if ($script -notmatch '(?i)before' -or $script -notmatch '(?i)after') { 'the prune does not log the size before and after' }
+    if ($p.Text -notmatch '(?m)^\s+continue-on-error:\s*true\s*$') { 'a failed prune would fail the job (Q3: continue-on-error)' }
+}
+
+Test-Case 'T-P1.0-131/132/133 (unit)' 'the prune step on fixture folders: removes three, keeps the rest, tolerates missing ones, reports a failure (C24.4c)' {
+    if ($pruneStep.Count -ne 1) { 'no prune step'; return }
+    $script = Get-RunScript $pruneStep[0]
+    $keep = @('target/debug/deps/keep', 'target/debug/build/keep', 'target/debug/.fingerprint/keep', 'target/CACHEDIR.TAG')
+    $gone = @('target/release/x', 'target/debug/incremental/y', 'target/ts-rs-scratch/z')
+    foreach ($case in @('full', 'missing', 'locked')) {
+        $d = New-TempDir 'prune'
+        $files = if ($case -eq 'missing') { $keep + @('target/debug/incremental/y') } else { $keep + $gone }
+        foreach ($f in $files) { $full = Join-Path $d $f; New-Item -ItemType Directory -Force -Path (Split-Path $full) | Out-Null; [System.IO.File]::WriteAllBytes($full, (New-Object byte[] 4096)) }
+        $lock = $null
+        try {
+            if ($case -eq 'locked') { $lock = [System.IO.File]::Open((Join-Path $d 'target/release/x'), 'Open', 'Read', 'None') }
+            $r = Invoke-StepScript $script $d @{}
+        }
+        finally { if ($lock) { $lock.Dispose() } }
+        foreach ($f in $keep) { if (-not (Test-Path -LiteralPath (Join-Path $d $f))) { "${case}: $f was deleted" } }
+        if ($case -ne 'locked') {
+            if ($r.Code -ne 0) { "${case}: the prune failed (exit $($r.Code)): $($r.Text)" }
+            foreach ($f in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch')) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "${case}: $f is still there" } }
+            if (@([regex]::Matches($r.Text, '\d[\d.,]*\s*[KMG]i?B')).Count -lt 2) { "${case}: no size before and after in the log: $($r.Text)" }
+        }
+        elseif ($r.Code -eq 0) { 'locked: the prune hid a failed delete' }
+        elseif ($r.Text -notmatch 'release') { "locked: the failure does not name the folder: $($r.Text)" }
+        Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# Graph G of the tests doc, as cargo metadata reports it, read through ci.ps1's own parser.
+function New-FakeMetadata {
+    $dep = { param($n, $k, $t) [ordered]@{ name = $n; kind = $k; target = $t; path = "C:\ws\crates\$n"; req = '*' } }
+    $pkg = { param($n, $dir, $deps) [ordered]@{ name = $n; edition = '2024'; manifest_path = "C:\ws\$dir\Cargo.toml"; dependencies = @($deps) } }
+    $plain = { param($n) & $pkg $n "crates\$n" @() }
+    $serde = [ordered]@{ name = 'serde'; kind = $null; target = $null; req = '1' }
+    $pkgs = @(
+        (& $pkg 'svapna-protocol' 'crates\protocol' @($serde)),
+        (& $pkg 'svapna-winsys' 'crates\winsys' @()),
+        (& $pkg 'svapna-ipc' 'crates\ipc' @((& $dep 'svapna-protocol' $null $null), (& $dep 'svapna-winsys' $null $null))),
+        (& $pkg 'svapna-provider' 'crates\provider' @((& $dep 'svapna-protocol' $null $null), (& $dep 'tfix' 'dev' $null))),
+        (& $pkg 'svapna-agent' 'crates\agent' @((& $dep 'svapna-provider' $null $null))),
+        (& $pkg 'mid' 'crates\mid' @((& $dep 'leaf' 'dev' $null))),
+        (& $pkg 'svapna-app' 'app\src-tauri' @((& $dep 'svapna-ipc' $null $null), (& $dep 'mid' $null $null), (& $dep 'bld' 'build' $null), (& $dep 'devonly' 'dev' $null), (& $dep 'both' $null $null), (& $dep 'both' 'dev' $null), (& $dep 'tgt' $null 'cfg(windows)'), $serde)),
+        (& $plain 'tfix'), (& $plain 'bld'), (& $plain 'devonly'), (& $plain 'both'), (& $plain 'tgt'), (& $plain 'leaf')
+    )
+    [ordered]@{ packages = $pkgs; workspace_root = 'C:\ws' } | ConvertTo-Json -Depth 8
+}
+$fakeMetadata = New-FakeMetadata
+function Get-ScopedPlan($Records, $Crates, [string]$FailWhy = '') {
+    $plan = if ($FailWhy) { Get-Plan $null $FailWhy } else { Get-Plan (Get-Selection $Records $Crates) '' }
+    $t = (@($plan['testCrates']) | Sort-Object) -join '+'
+    "devtools=$($plan['devtools'].Run) app=$($plan['app'].Run) test=$(if ($t) { $t } else { '*' })"
+}
+
+Test-Case 'T-P1.0-135..149 (unit)' 'devtools clippy and the debug app build follow cargo metadata: provider over all kinds, app over normal and build edges (C24.2a)' {
+    if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
+    function Invoke-NativeUtf8 { @{ Code = 0; Out = $fakeMetadata } }
+    $g = Get-WorkspaceCrates
+    if ($null -eq $g) { 'Get-WorkspaceCrates rejected the synthetic metadata'; return }
+    $app = @($g | Where-Object { $_.Name -eq 'svapna-app' })[0]
+    if ((@($app.NormalDeps) -join ',') -cne 'bld,both,mid,svapna-ipc,tgt') { "svapna-app's normal and build edges are '$(@($app.NormalDeps) -join ',')' (T-P1.0-143)" }
+    if ((@($app.Deps) -join ',') -cne 'bld,both,devonly,mid,svapna-ipc,tgt') { "svapna-app's edges are '$(@($app.Deps) -join ',')'" }
+    $script:AppBuild = 'debug'
+    $script:Mode = 'changed'
+    $cases = @(
+        @('T-P1.0-135 agent only', @(New-Rec 'crates/agent/src/lib.rs'), 'devtools=False app=False test=svapna-agent'),
+        @('T-P1.0-136 provider', @(New-Rec 'crates/provider/src/lib.rs'), 'devtools=True app=False test=svapna-agent+svapna-provider'),
+        @('T-P1.0-137 protocol', @(New-Rec 'crates/protocol/src/lib.rs'), 'devtools=True app=True test=svapna-agent+svapna-app+svapna-ipc+svapna-protocol+svapna-provider'),
+        @('T-P1.0-138 dev-dependency of provider', @(New-Rec 'crates/tfix/src/lib.rs'), 'devtools=True app=False test=svapna-agent+svapna-provider+tfix'),
+        @('T-P1.0-139 winsys through ipc', @(New-Rec 'crates/winsys/src/lib.rs'), 'devtools=False app=True test=svapna-app+svapna-ipc+svapna-winsys'),
+        @('T-P1.0-140 build-dependency', @(New-Rec 'crates/bld/build.rs'), 'devtools=False app=True test=bld+svapna-app'),
+        @('T-P1.0-141 dev-dependency only', @(New-Rec 'crates/devonly/src/lib.rs'), 'devtools=False app=False test=devonly+svapna-app'),
+        @('T-P1.0-142 dev edge mid-chain', @(New-Rec 'crates/leaf/src/lib.rs'), 'devtools=False app=False test=leaf+mid+svapna-app'),
+        @('T-P1.0-143 normal and dev', @(New-Rec 'crates/both/src/lib.rs'), 'devtools=False app=True test=both+svapna-app'),
+        @('T-P1.0-143 target-specific', @(New-Rec 'crates/tgt/src/lib.rs'), 'devtools=False app=True test=svapna-app+tgt'),
+        @('T-P1.0-144 app itself', @(New-Rec 'app/src-tauri/src/lib.rs'), 'devtools=False app=True test=svapna-app'),
+        @('T-P1.0-146 Rust file outside every crate (Q2)', @(New-Rec 'crates/README.md'), 'devtools=True app=True test=*'),
+        @('T-P1.0-147 formatting-only provider', @(New-Rec 'crates/provider/src/lib.rs' 'M' 'rustfmt'), 'devtools=False app=False test=*'),
+        @('T-P1.0-147 formatting-only app', @(New-Rec 'app/src-tauri/src/lib.rs' 'M' 'rustfmt'), 'devtools=False app=False test=*'),
+        @('T-P1.0-147 docs', @(New-Rec 'docs/x.md'), 'devtools=False app=False test=*'),
+        @('T-P1.0-147 frontend', @(New-Rec 'app/src/main.tsx'), 'devtools=False app=False test=*'),
+        @('T-P1.0-147 icon', @(New-Rec 'app/src-tauri/icons/icon.ico'), 'devtools=False app=False test=*')
+    )
+    foreach ($k in $cases) {
+        $got = Get-ScopedPlan $k[1] $g
+        if ($got -cne $k[2]) { "$($k[0]): '$got', expected '$($k[2])'" }
+    }
+    foreach ($p in @('.github/workflows/ci.yml', 'Cargo.lock', 'NOTES.txt')) {
+        $got = Get-ScopedPlan @(New-Rec $p) $g
+        if (-not $got.StartsWith('devtools=True app=True')) { "T-P1.0-146 ${p}: '$got'" }
+    }
+    $got = Get-ScopedPlan @(New-Rec 'crates/agent/src/lib.rs' 'X') $g
+    if (-not $got.StartsWith('devtools=True app=True')) { "T-P1.0-146 unknown git status: '$got'" }
+    $got = Get-ScopedPlan $null $null 'fail closed'
+    if (-not $got.StartsWith('devtools=True app=True')) { "T-P1.0-146 diff failed: '$got'" }
+    $got = Get-ScopedPlan @(New-Rec 'crates/agent/src/lib.rs') $null
+    if ($got -cne 'devtools=True app=True test=*') { "T-P1.0-145 cargo metadata failed: '$got'" }
+    $plan = Get-Plan (Get-Selection @(New-Rec 'crates/agent/src/lib.rs') $g) ''
+    if ($plan['devtools'].Why -notmatch 'svapna-provider' -or $plan['app'].Why -notmatch 'svapna-app') { "T-P1.0-151 skip reasons: devtools '$($plan['devtools'].Why)', app '$($plan['app'].Why)'" }
+    $script:Mode = 'hook'
+    foreach ($k in @(@('agent', @(New-Rec 'crates/agent/src/lib.rs'), 'devtools=False app=False'), @('provider', @(New-Rec 'crates/provider/src/lib.rs'), 'devtools=True app=False'))) {
+        $got = Get-ScopedPlan $k[1] $g
+        if (-not $got.StartsWith($k[2])) { "T-P1.0-148 hook $($k[0]): '$got', expected '$($k[2])'" }
+    }
+    $got = Get-ScopedPlan $null $null 'fail closed'
+    if (-not $got.StartsWith('devtools=True app=False')) { "T-P1.0-148 hook fail closed: '$got'" }
+    $script:Mode = 'full'
+    $script:AppBuild = 'release'
+    if (-not (Get-ScopedPlan $null $null 'full mode').StartsWith('devtools=True app=True')) { 'T-P1.0-149 full mode does not run both' }
+    $script:Mode = 'changed'
+    if (-not (Get-ScopedPlan @(New-Rec 'docs/x.md') $g).Contains('app=True')) { 'T-P1.0-149 -AppBuild release does not always build the app' }
+    $script:AppBuild = 'debug'
+    function Invoke-NativeUtf8 { @{ Code = 101; Out = '' } }
+    if ($null -ne (Get-WorkspaceCrates)) { 'T-P1.0-145 a failing cargo metadata does not give $null' }
+}
+
+Test-Case 'T-P1.0-150 (unit)' 'on the live graph, svapna-app is reached through normal and build edges only, as cargo metadata says (C24.2a)' {
+    if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
+    $crates = Get-WorkspaceCrates
+    if ($null -eq $crates) { 'Get-WorkspaceCrates returned nothing'; return }
+    $meta = Get-CargoMetadata
+    $names = @($meta.packages | ForEach-Object { $_.name })
+    foreach ($p in $meta.packages) {
+        $want = New-Object System.Collections.Generic.HashSet[string]
+        [void]$want.Add($p.name)
+        do {
+            $grew = $false
+            foreach ($q in $meta.packages) {
+                if ($want.Contains($q.name)) { continue }
+                foreach ($d in $q.dependencies) { if ($d.kind -ne 'dev' -and $names -contains $d.name -and $want.Contains($d.name)) { [void]$want.Add($q.name); $grew = $true; break } }
+            }
+        } while ($grew)
+        $got = @(Get-WithDependents @($p.name) $crates 'NormalDeps')
+        $w = @($want | Sort-Object)
+        if (($got -join ',') -ne ($w -join ',')) { "$($p.name): ci.ps1 gives '$($got -join ', ')' over normal and build edges, cargo metadata says '$($w -join ', ')'" }
+    }
+    if (@(Get-WithDependents @('svapna-winsys') $crates 'NormalDeps') -notcontains 'svapna-app') { 'a winsys change does not reach svapna-app' }
+}
+
+$notify = if ($ciJobs.Contains('notify')) { $ciJobs['notify'] } else { $null }
+$notifySteps = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Job -eq 'notify' })
+
+Test-Case 'T-P1.0-153/155' 'the notify job: needs ci, Windows, issues: write only, the job token, no checks or caches; the ci job keeps its name (C24.9, C24.5, N4)' {
+    if ($null -eq $notify) { 'no notify job'; return }
+    if ((@($ciJobs.Keys) -join ',') -cne 'ci,notify') { "jobs are '$(@($ciJobs.Keys) -join ', ')', expected ci and notify" }
+    if ($ciJobs['ci'].Head -match '(?m)^ {4}name:') { 'the ci job has a name:, which changes the required check' }
+    if ($notify.Needs -notmatch '^\[?\s*ci\s*\]?$') { "the notify job needs '$($notify.Needs)', expected ci" }
+    if ($notify.RunsOn -cne $ciJobs['ci'].RunsOn) { "the notify job runs on '$($notify.RunsOn)', not the ci job's image" }
+    if ((@($notify.Permissions) -join ',') -cne 'issues=write') { "the notify job's permissions are '$(@($notify.Permissions) -join ', ')'" }
+    if ($null -ne $ciJobs['ci'].Permissions) { 'the ci job sets its own permissions' }
+    if ($notify.Text -match 'ci\.ps1|actions/cache|actions/checkout') { 'the notify job runs checks, caches or checks out code' }
+    if ($notify.Text -notmatch 'GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}') { 'the notify job does not use the job token' }
+}
+
+Test-Case 'T-P1.0-154' 'the notify job runs only after a failed scheduled run, never on a pull request, success or cancel (C24.9)' {
+    if ($null -eq $notify) { 'no notify job'; return }
+    foreach ($ev in @('pull_request', 'schedule')) {
+        foreach ($res in @('success', 'failure', 'cancelled')) {
+            $want = $ev -eq 'schedule' -and $res -eq 'failure'
+            try { $got = Test-ActionsIf $notify.IfExpr @{ 'github.event_name' = $ev; 'needs.ci.result' = $res } @{ success = ($res -eq 'success'); failure = ($res -eq 'failure'); cancelled = ($res -eq 'cancelled') } }
+            catch { "the notify if: $($_.Exception.Message)"; return }
+            if ($got -ne $want) { "the notify job runs=$got on $ev with ci $res, expected $want" }
+        }
+    }
+}
+
+Test-Case 'T-P1.0-157/158' 'the notify job links this run and never closes or reopens an issue (C24.9)' {
+    if ($notifySteps.Count -eq 0) { 'no notify steps'; return }
+    $t = ($notifySteps | ForEach-Object { $_.Text }) -join "`n"
+    if ($t -notmatch 'RUN_URL:\s*\$\{\{\s*github\.server_url\s*\}\}/\$\{\{\s*github\.repository\s*\}\}/actions/runs/\$\{\{\s*github\.run_id\s*\}\}') { 'the run link is not server_url/repository/actions/runs/run_id' }
+    if ($notify.Text -match 'github\.event\.') { 'the notify job interpolates github.event text' }
+    if ($t -match '(?i)gh\s+issue\s+(close|reopen|edit|delete)|state[=:\s]+closed|--state\s+closed') { 'the notify job closes, reopens or edits an issue' }
+}
+
+Test-Case 'T-P1.0-156 (unit)' 'the notify step comments on the first open Actions issue with the exact title, or opens one (C24.9, Q4)' {
+    if ($notifySteps.Count -ne 1) { "expected one notify step, found $($notifySteps.Count)"; return }
+    $script = Get-RunScript $notifySteps[0]
+    $stub = New-TempDir 'ghstub'
+    try {
+        [System.IO.File]::WriteAllText((Join-Path $stub 'gh.cmd'), "@echo off`r`necho %*>>`"%GH_STUB_LOG%`"`r`nif `"%1 %2`"==`"issue list`" type `"%GH_STUB_LIST%`"`r`nexit /b %GH_STUB_CODE%`r`n")
+        $issue = { param($n, $title) [ordered]@{ number = $n; title = $title } }
+        $cases = @(
+            @('none open', @(), '0', 'create'),
+            @('one open', @((& $issue 7 'Daily CI run failed')), '0', 'comment 7'),
+            @('two open, first wins', @((& $issue 9 'Daily CI run failed'), (& $issue 4 'Daily CI run failed')), '0', 'comment 9'),
+            @('near titles only', @((& $issue 5 'Daily CI run failed (old)'), (& $issue 6 'daily ci run failed')), '0', 'create'),
+            @('gh fails', @(), '1', 'fail')
+        )
+        foreach ($k in $cases) {
+            $log = Join-Path $stub 'log.txt'
+            $list = Join-Path $stub 'list.json'
+            if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
+            [System.IO.File]::WriteAllText($list, (ConvertTo-Json -InputObject @($k[1]) -Depth 4 -Compress))
+            $vars = @{ PATH = "$stub;$env:PATH"; GH_STUB_LOG = $log; GH_STUB_LIST = $list; GH_STUB_CODE = $k[2]; GH_TOKEN = 'not-a-token'; GH_REPO = 'owner/repo'; RUN_URL = 'https://github.example/owner/repo/actions/runs/42'; RESULT = 'failure' }
+            $r = Invoke-StepScript $script $stub $vars
+            $calls = if (Test-Path -LiteralPath $log) { @([System.IO.File]::ReadAllLines($log)) } else { @() }
+            $listCall = @($calls | Where-Object { $_ -match '^issue list' })
+            if ($listCall.Count -ne 1) { "$($k[0]): gh issue list called $($listCall.Count) times; output: $($r.Text)"; continue }
+            if ($listCall[0] -notmatch '--state open' -or $listCall[0] -notmatch '--author .?app/github-actions') { "$($k[0]): the list is not limited to open issues by GitHub Actions: $($listCall[0])" }
+            $acts = @($calls | Where-Object { $_ -notmatch '^issue list' })
+            if ($k[3] -eq 'fail') {
+                if ($r.Code -eq 0) { "$($k[0]): the step passed although gh failed" }
+                if ($acts.Count) { "$($k[0]): it went on after the failed list: $($acts -join ' | ')" }
+                continue
+            }
+            if ($r.Code -ne 0) { "$($k[0]): the step failed: $($r.Text)" }
+            $want = if ($k[3] -eq 'create') { '^issue create --title "Daily CI run failed" --body ".*actions/runs/42.*"$' } else { '^issue ' + ($k[3] -replace '^comment', 'comment') + ' --body ".*actions/runs/42.*"$' }
+            if ($acts.Count -ne 1 -or $acts[0] -notmatch $want) { "$($k[0]): calls were '$($acts -join ' | ')', expected /$want/" }
+        }
+    }
+    finally { Remove-Item -LiteralPath $stub -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'T-P1.0-160 (pending)' 'third-party crates drop debug info in dev and test builds; svapna crates keep it (C24.10)' {
+    $s = Get-TomlSections 'Cargo.toml'
+    $star = @($s.Keys | Where-Object { $_ -match '^profile\.(dev|test)\.package\."\*"$' })
+    if ($star.Count -eq 0) { Write-Host '     note: C24.10 is not applied yet (it waits on the measurement); only the negatives are checked' }
+    foreach ($k in $star) {
+        $d = @($s[$k] | Where-Object { $_ -match '^debug\s*=' })
+        if ($d.Count -ne 1 -or $d[0] -notmatch '^debug\s*=\s*(false|0|"none")$') { "[$k] sets '$($d -join '; ')', expected debug = false, 0 or `"none`"" }
+    }
+    foreach ($k in @($s.Keys | Where-Object { $_ -match '^profile\.(dev|test)$' -or $_ -match '^profile\.(dev|test)\.package\."?svapna-' })) {
+        if (@($s[$k] | Where-Object { $_ -match '^debug\s*=' }).Count) { "[$k] changes debug info of svapna's own crates" }
+    }
+    foreach ($k in @($s.Keys | Where-Object { $_ -match '^profile\.release' })) {
+        if (@($s[$k] | Where-Object { $_ -match '^debug\s*=' }).Count) { "[$k] changes release debug info (C24.10 is dev and test only)" }
     }
 }
 
