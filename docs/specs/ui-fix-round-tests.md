@@ -73,3 +73,19 @@ jsdom has no `showModal()` or `close()`; the harness stubs them on `HTMLDialogEl
 - **T-UI-U7-08** A finished task's end has exactly one divider line (no second rule around its card), and a task start keeps its one thin divider (T1).
 - **T-UI-U7-09** A finished task whose changes were not brought back: Bring back now carries the primary class and not accent, and clicking it sends `task.bringBack`.
 - **T-UI-U7-10** A discarded task: one divider with "Changes discarded (N files)", and no footer.
+
+## U5 sidebar rows
+
+Each line of a row (the folder name, then the date and state) stays on one line with an ellipsis; jsdom has no layout, so the ellipsis and the hover look are checked in `styles.css` and by screenshot.
+
+- **T-UI-U5-01** Three chats, c2 open: only c2's row has `aria-current`; after opening c3, only c3's row has it.
+- **T-UI-U5-02** Focus on the first row, ArrowDown: focus moves to the second row; ArrowUp: back to the first. The open chat does not change.
+- **T-UI-U5-03** Focus on the last row, ArrowDown, and on the first row, ArrowUp: focus stays on a row in the list.
+- **T-UI-U5-04** Focus in the composer, ArrowUp and ArrowDown: focus stays in the composer.
+- **T-UI-U5-05** Each row has a ⋯ button with an accessible name; clicking it opens the same menu as right-click (role `menu` with Delete chat), and its Delete chat opens the Delete card for that row's chat.
+- **T-UI-U5-06** The menu opened from ⋯ closes on Esc and sends nothing.
+- **T-UI-U5-07** Right-click on a row still opens the menu (X1).
+- **T-UI-U5-08** Every row has its "+" button in the page (so focus can reach it), and `styles.css` shows it on hover, on focus within the row and on the open row, hiding it otherwise without `display: none` or `visibility: hidden`.
+- **T-UI-U5-09** `styles.css` keeps the row's name line and its date-and-state line on one line each (`white-space: nowrap`, `overflow: hidden`, `text-overflow: ellipsis`), and the state pill never wraps.
+- **T-UI-U5-10** A running chat's row shows its state as a pill element with the state's text.
+- **T-UI-U5-11** Chats listed with different creation times show newest created first (S2), and a state change does not reorder them.
