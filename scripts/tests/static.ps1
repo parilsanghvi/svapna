@@ -770,7 +770,7 @@ Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C24.6)' 
         $names = @([regex]::Matches($pt, '\$(\w+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
         if (($names -join ',') -ne 'AppBuild,Base,Mode') { "ci.ps1 parameters are '$($names -join ', ')', expected Mode, Base and AppBuild (C24.6)" }
         if ($pt -match '\[switch\]') { 'ci.ps1 has a [switch] parameter' }
-        if ($pt -notmatch "\[ValidateSet\('full',\s*'changed',\s*'advisories'\)\]\[string\]\`$Mode\s*=\s*'full'") { 'ci.ps1 -Mode is not ValidateSet(full, changed, advisories) with default full' }
+        if ($pt -notmatch "\[ValidateSet\('full',\s*'changed',\s*'advisories',\s*'hook'\)\]\[string\]\`$Mode\s*=\s*'full'") { 'ci.ps1 -Mode is not ValidateSet(full, changed, advisories, hook) with default full' }
         if ($pt -notmatch "\[ValidateSet\('debug',\s*'release'\)\]\[string\]\`$AppBuild\s*=\s*'release'") { 'ci.ps1 -AppBuild is not ValidateSet(debug, release) with default release' }
     }
     # The summary path changes where the summary goes, never which checks run.
@@ -850,7 +850,7 @@ Test-Case 'T-P1.0-72 (static)' 'workspace lints and member lint config on the cl
     $ws = Read-Text 'crates/winsys/src/lib.rs'
     if ($ws -notmatch 'unsafe_code') { 'crates/winsys does not allow unsafe_code' }
     if ($ciPs1 -notmatch 'check-lint-policy\.ps1') { 'ci.ps1 does not run the lint policy check' }
-    if ($prePush -notmatch 'check-lint-policy\.ps1') { 'pre-push does not run the lint policy check' }
+    if ($prePush -notmatch 'scripts/ci\.ps1') { 'pre-push does not run scripts/ci.ps1, which runs the lint policy check' }
 }
 
 Test-Case 'T-P1.0-73/74 (static)' 'ci.ps1 order and clean-tree step; hooks frontend first; C13 export dir (M9a, M9b, C13)' {
@@ -859,8 +859,7 @@ Test-Case 'T-P1.0-73/74 (static)' 'ci.ps1 order and clean-tree step; hooks front
     if ($vite -lt 0) { 'ci.ps1 has no vite build step' }
     elseif ($firstCargo -gt 0 -and $vite -gt $firstCargo) { 'ci.ps1 runs a cargo step before vite build (M9b)' }
     if ($ciPs1.IndexOf('check-lint-policy.ps1') -lt 0) { 'no lint policy step' }
-    $pv = $prePush.IndexOf('vite build'); $pc = $prePush.IndexOf('cargo clippy')
-    if ($pv -lt 0 -or $pc -lt 0 -or $pv -gt $pc) { 'pre-push does not build the frontend before cargo clippy (M9b)' }
+    if ($prePush -notmatch '(?m)^run powershell\.exe [^\r\n]*-File scripts/ci\.ps1 "\$\{args\[@\]\}"' -or $prePush -notmatch 'args=\(-Mode hook\)') { 'pre-push does not run scripts/ci.ps1 -Mode hook, which keeps the M9b order' }
     $st = $ciPs1.LastIndexOf('git status --porcelain')
     if ($st -lt 0) { 'ci.ps1 has no git status --porcelain check (M9a)' }
     elseif ($st -lt $ciPs1.IndexOf('tauri build --no-bundle')) { 'the clean-tree check is not the last step (M9a)' }

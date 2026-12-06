@@ -302,11 +302,11 @@ if (Select-Case 'T-P1.0-113') {
 }
 
 if (Select-Case 'T-P1.0-107') {
-    Test-Case 'T-P1.0-107' 'the pre-push hook and the other hooks are unchanged by C24 (C24.6)' {
-        $mb = (Invoke-Git $repoRoot @('merge-base', 'HEAD', 'origin/main')).Text.Trim()
-        if (-not $mb) { 'no merge base with origin/main'; return }
-        $d = Invoke-Git $repoRoot @('diff', '--stat', $mb, 'HEAD', '--', '.githooks')
-        if ($d.Text.Trim()) { ".githooks changed on this branch: $($d.Text)" }
+    Test-Case 'T-P1.0-107' 'the pre-push hook runs ci.ps1 -Mode hook, with no app build, audit or cargo deny (C24.6)' {
+        $hook = [System.IO.File]::ReadAllText((Join-Path $repoRoot '.githooks/pre-push'))
+        if ($hook -notmatch 'args=\(-Mode hook\)' -or $hook -notmatch 'scripts/ci\.ps1') { 'the pre-push hook does not run scripts/ci.ps1 -Mode hook' }
+        $ci = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'scripts/ci.ps1'))
+        foreach ($k in @('app', 'audit', 'deny')) { if ($ci -notmatch "\`$plan\['$k'\] = @\{ Run = \`$false; Why = 'hook mode") { "hook mode does not skip '$k'" } }
     }
 }
 

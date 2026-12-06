@@ -57,7 +57,7 @@ pnpm --dir app exec tauri dev                               # run the app agains
 | When | What runs |
 | --- | --- |
 | Pre-commit (`.githooks/pre-commit`) | `cargo fmt --all --check` on the whole tree; Prettier and ESLint on the staged frontend files |
-| Pre-push (`.githooks/pre-push`) | `scripts/check-lint-policy.ps1`; `vite build`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo test --workspace --locked`; `tsc --noEmit`; `vitest run --passWithNoTests` |
+| Pre-push (`.githooks/pre-push`) | `scripts/ci.ps1 -Mode hook` against the merge base with `origin/main`: the checks the changed files need, picked as on a PR, without the app build, `pnpm audit` or `cargo deny`; pushing `main`, or no merge base, runs them all |
 | CI (`scripts/ci.ps1`, Windows only) | all of the above on all files, plus `pnpm audit`, the npm licence check, the generated-types freshness check, `cargo deny --locked check`, `tauri build --no-bundle`, and a final clean-tree check |
 
 Run CI locally on a clean checkout with:

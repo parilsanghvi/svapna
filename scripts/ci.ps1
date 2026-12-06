@@ -1,7 +1,7 @@
 # svapna's single CI entry point (P1.0 M9, M9a, M9b, C14, C17, C24); steps, modes and usage are in docs/ci.md.
 [CmdletBinding()]
 param(
-    [ValidateSet('full', 'changed', 'advisories')][string]$Mode = 'full',
+    [ValidateSet('full', 'changed', 'advisories', 'hook')][string]$Mode = 'full',
     [string]$Base = '',
     [ValidateSet('debug', 'release')][string]$AppBuild = 'release'
 )
@@ -34,7 +34,7 @@ function Write-Summary {
         $md = New-Object System.Text.StringBuilder
         [void]$md.AppendLine('## svapna CI')
         [void]$md.AppendLine('')
-        if ($s.Mode -eq 'changed') { [void]$md.AppendLine("- **Mode:** changed files against ``$($s.Base)``") }
+        if ($s.Mode -eq 'changed' -or $s.Mode -eq 'hook') { [void]$md.AppendLine("- **Mode:** changed files against ``$($s.Base)``") }
         elseif ($s.Mode -eq 'advisories') { [void]$md.AppendLine('- **Mode:** advisories only (pnpm audit and the cargo-deny advisory check); every other check was skipped') }
         else { [void]$md.AppendLine('- **Mode:** full (every check)') }
         if ($s.FailClosed) { [void]$md.AppendLine("- **Fail closed:** $(ConvertTo-MdCell $s.FailClosed), so every check runs") }
@@ -96,6 +96,7 @@ function Invoke-Step([string]$Name, [scriptblock]$Command) {
     Write-Host ''
     Write-Host "==> $Name"
     $why = $script:stepWhy
+    if ($why) { Write-Host "    why: $why" }
     $script:stepWhy = ''
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $global:LASTEXITCODE = 0
@@ -402,7 +403,8 @@ function Get-Plan($Sel, [string]$FullWhy) {
     & $pick 'rust' @($a, (& $g 'Rust')) 'no Rust change (other than formatting only)'
     & $pick 'types' @($a, (& $g 'Types')) 'no change under crates/protocol/ or app/src/generated/'
     & $pick 'deny' @($a, (& $g 'CargoDeps')) 'no change to a Cargo.toml, Cargo.lock or deny.toml'
-    if ($AppBuild -eq 'release') { $plan['app'] = @{ Run = $true; Why = 'the release build always runs (-AppBuild release)' } }
+    if ($Mode -eq 'hook') { $plan['app'] = @{ Run = $false; Why = 'hook mode: no app build, CI builds it' } }
+    elseif ($AppBuild -eq 'release') { $plan['app'] = @{ Run = $true; Why = 'the release build always runs (-AppBuild release)' } }
     else { & $pick 'app' @($a, (& $g 'Rust')) 'no Rust change (debug build, -AppBuild debug)' }
     # An empty list means the whole workspace.
     $plan['testCrates'] = @()
@@ -419,6 +421,11 @@ function Get-Plan($Sel, [string]$FullWhy) {
     if ($plan['frontend'].Run) { $plan['vite'] = $plan['frontend'] }
     elseif ($plan['rust'].Run -or $plan['app'].Run) { $plan['vite'] = @{ Run = $true; Why = 'prerequisite: the Tauri crate needs app/dist before Rust compiles (M9b)' } }
     else { $plan['vite'] = @{ Run = $false; Why = 'no frontend change and nothing that compiles Rust' } }
+    if ($Mode -eq 'hook') {
+        $plan['pnpm'] = @{ Run = $false; Why = 'hook mode: uses the installed app/node_modules' }
+        $plan['audit'] = @{ Run = $false; Why = 'hook mode: no network advisory check, CI runs it' }
+        $plan['deny'] = @{ Run = $false; Why = 'hook mode: no cargo deny, CI runs it' }
+    }
     return $plan
 }
 
@@ -670,7 +677,9 @@ if (-not (Test-Path -LiteralPath 'app/package.json')) {
     Stop-Ci 'app/package.json is missing, so the frontend checks cannot run.'
 }
 $global:LASTEXITCODE = 0
-try { & cargo deny --version *> $null } catch { $global:LASTEXITCODE = 1 }
+if ($Mode -ne 'hook') {
+    try { & cargo deny --version *> $null } catch { $global:LASTEXITCODE = 1 }
+}
 if ($LASTEXITCODE -ne 0) {
     Stop-Ci "'cargo-deny' was not found. Install the version listed in docs/versions.md."
 }
@@ -681,6 +690,8 @@ $records = @()
 $crates = $null
 $baseSha = ''
 $fullWhy = ''
+$changed = $Mode -eq 'changed' -or $Mode -eq 'hook'
+$appNote = if ($Mode -eq 'hook') { 'none (hook mode)' } else { $AppBuild }
 if ($Mode -eq 'full') {
     $fullWhy = 'full mode'
     if ($Base) { Write-Host "ci.ps1: -Base $Base is ignored in full mode." }
@@ -688,7 +699,7 @@ if ($Mode -eq 'full') {
 elseif ($Mode -eq 'advisories') {
     if ($Base) { Write-Host "ci.ps1: -Base $Base is ignored in advisories mode." }
 }
-elseif (-not $Base) { $fullWhy = 'fail closed: changed mode without a -Base commit' }
+elseif (-not $Base) { $fullWhy = "fail closed: $Mode mode without a -Base commit" }
 else {
     $rev = Invoke-NativeUtf8 'git' @('rev-parse', '--verify', '--quiet', "$Base^{commit}")
     if ($rev.Code -ne 0) { $fullWhy = "fail closed: the base commit '$Base' is not available" }
@@ -701,11 +712,11 @@ else {
         }
     }
 }
-if ($Mode -eq 'changed') {
+if ($changed) {
     $script:summary.Base = if ($baseSha) { "$Base ($($baseSha.Substring(0, 12)))" } else { $Base }
     $script:summary.FailClosed = $fullWhy
 }
-if ($Mode -eq 'changed' -and -not $fullWhy) {
+if ($changed -and -not $fullWhy) {
     $crates = Get-WorkspaceCrates
     if ($null -ne $crates) {
         foreach ($r in $records) {
@@ -723,9 +734,9 @@ else { Get-Plan (Get-Selection $records $crates) '' }
 
 Write-Host ''
 if ($Mode -eq 'advisories') { Write-Host 'ci.ps1: advisories mode: pnpm audit and the cargo-deny advisory check only.' }
-elseif ($fullWhy) { Write-Host "ci.ps1: running every check ($fullWhy); app build: $AppBuild." }
+elseif ($fullWhy) { Write-Host "ci.ps1: running every check ($fullWhy); app build: $appNote." }
 else {
-    Write-Host "ci.ps1: changed mode against $($script:summary.Base): $($records.Count) changed files; app build: $AppBuild."
+    Write-Host "ci.ps1: $Mode mode against $($script:summary.Base): $($records.Count) changed files; app build: $appNote."
     foreach ($r in $records) {
         $note = if ($r.FormatOnly) { ', formatting only' } else { '' }
         Write-Host "    $($r.Status) $($r.Path) [$($r.Class)$note]"
@@ -754,7 +765,7 @@ if (Select-Step $plan 'pnpm' 'pnpm install --frozen-lockfile') {
 }
 
 # C24.3 for Prettier files, now that app/node_modules exists.
-if ($Mode -eq 'changed' -and -not $fullWhy) {
+if ($changed -and -not $fullWhy) {
     $candidates = @($records | Where-Object { $_.Status -ceq 'M' -and -not $_.FormatOnly -and (Test-PrettierPath $_.Path) -and -not (Test-FixturePath $_.Path) })
     if ($candidates.Count -gt 0) {
         $same = Get-PrettierFormatOnly @($candidates | ForEach-Object { $_.Path }) $baseSha
@@ -839,7 +850,15 @@ elseif (Select-Step $plan 'app' 'tauri build --debug --no-bundle') {
     Invoke-Step 'tauri build --debug --no-bundle' { & pnpm --dir app exec tauri build --debug --no-bundle '--' --locked }
 }
 
-# 13. Clean tree (M9a), last in every mode.
+# 13. Clean tree (M9a), last in every mode but hook, which checks the working tree as it is (C2).
+if ($Mode -eq 'hook') {
+    Write-Host ''
+    Write-Host '--- skipped: clean tree (hook mode: the working tree may hold uncommitted changes)'
+    $script:summary.Result = 'passed'
+    Write-Host ''
+    Write-Host 'ci.ps1: all selected checks passed.'
+    exit 0
+}
 Write-Host ''
 Write-Host '==> clean tree'
 $status = @(Get-NativeOutput 'git status' { & git status --porcelain })
