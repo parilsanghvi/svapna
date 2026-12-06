@@ -721,6 +721,10 @@ hr.task-start {
     outline-offset: -2px;
   }
 
+  .chat-row.open:focus-visible {
+    outline-offset: var(--focus-offset);
+  }
+
   .row.ask-card {
     border: 2px solid Highlight;
   }
