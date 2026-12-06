@@ -3,7 +3,9 @@
 param(
     [Parameter(Mandatory)][string]$WorkRoot,
     [string[]]$Only = @(),
-    [switch]$Offline
+    [switch]$Offline,
+    [switch]$ShimBuilds,
+    [ValidateSet('none', 'trimmed')][string]$Preset = 'none'
 )
 
 . (Join-Path $PSScriptRoot 'harness-common.ps1')
@@ -14,6 +16,9 @@ if ($WorkRoot.StartsWith($repoRoot, [System.StringComparison]::OrdinalIgnoreCase
 
 # -Only may arrive as one comma-separated string when run with -File.
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+# -Preset trimmed: the real-build cases alone, or with -ShimBuilds the cases whose builds can be shimmed.
+if ($Preset -eq 'trimmed') { $Only = if ($ShimBuilds) { @('T-P1.0-39', 'T-P1.0-55', 'T-P1.0-75', 'T-P1.0-76', 'T-P1.0-73b', 'T-P1.0-125f') } else { @('T-P1.0-69', 'T-P1.0-30', 'T-P1.0-41', 'T-P1.0-56') } }
+if ($ShimBuilds) { Install-BuildShims $WorkRoot }
 function Select-Case([string]$Id) { $Only.Count -eq 0 -or $Only -contains $Id }
 
 $ciArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/ci.ps1')
@@ -25,6 +30,7 @@ function Invoke-Ci([string]$Dir, [hashtable]$Env = @{}) {
     $e = @{ GITHUB_OUTPUT = $outFile }
     foreach ($k in $Env.Keys) { $e[$k] = $Env[$k] }
     $r = Invoke-Cmd powershell.exe $ciArgs -WorkDir $Dir -Env $e
+    Register-CiRun $r.Text
     $r | Add-Member -NotePropertyName BuildOk -NotePropertyValue ([System.IO.File]::ReadAllText($outFile) -match '(?m)^build_ok=true$')
     $r
 }

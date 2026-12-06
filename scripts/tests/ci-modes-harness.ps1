@@ -3,7 +3,9 @@
 param(
     [Parameter(Mandatory)][string]$WorkRoot,
     [string[]]$Only = @(),
-    [switch]$Offline
+    [switch]$Offline,
+    [switch]$ShimBuilds,
+    [ValidateSet('none', 'trimmed')][string]$Preset = 'none'
 )
 
 . (Join-Path $PSScriptRoot 'harness-common.ps1')
@@ -14,6 +16,9 @@ if ($WorkRoot.StartsWith($repoRoot, [System.StringComparison]::OrdinalIgnoreCase
 
 # -Only may arrive as one comma-separated string when run with -File.
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+# -Preset trimmed: the real-build cases alone, or with -ShimBuilds the cases whose builds can be shimmed.
+if ($Preset -eq 'trimmed') { $Only = if ($ShimBuilds) { @('T-P1.0-88', 'T-P1.0-90a', 'T-P1.0-91', 'T-P1.0-92', 'T-P1.0-93', 'T-P1.0-94', 'T-P1.0-95', 'T-P1.0-96', 'T-P1.0-98a', 'T-P1.0-99', 'T-P1.0-99d', 'T-P1.0-100c', 'T-P1.0-102a', 'T-P1.0-102c') } else { @('T-P1.0-113') } }
+if ($ShimBuilds) { Install-BuildShims $WorkRoot }
 function Select-Case([string]$Id) { $Only.Count -eq 0 -or $Only -contains $Id }
 
 $summaryFile = Join-Path $WorkRoot 'step-summary.md'
@@ -25,6 +30,7 @@ function Invoke-CiMode([string]$Dir, [string[]]$CiArgs, [hashtable]$Env = @{}) {
     foreach ($k in $Env.Keys) { $e[$k] = $Env[$k] }
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $r = Invoke-Cmd powershell.exe (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/ci.ps1') + $CiArgs) -WorkDir $Dir -Env $e
+    Register-CiRun $r.Text
     $secs = [int]$clock.Elapsed.TotalSeconds
     $ran = @([regex]::Matches($r.Text, '(?m)^==> (.+?)\s*$') | ForEach-Object { $_.Groups[1].Value })
     $skipped = @([regex]::Matches($r.Text, '(?m)^--- skipped: (.+?) \(') | ForEach-Object { $_.Groups[1].Value })
