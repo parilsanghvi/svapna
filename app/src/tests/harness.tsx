@@ -598,11 +598,36 @@ export function sentMessage(fr: FakeRelay): unknown {
   return sends[sends.length - 1]?.message;
 }
 
+// jsdom has no modal dialogs: showModal sets open (a no-op when already open), close removes it and fires close.
+function stubDialogs(): void {
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    configurable: true,
+    writable: true,
+    value: function (this: HTMLDialogElement) {
+      if (!this.hasAttribute("open")) {
+        this.setAttribute("open", "");
+      }
+    },
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, "close", {
+    configurable: true,
+    writable: true,
+    value: function (this: HTMLDialogElement) {
+      if (!this.hasAttribute("open")) {
+        return;
+      }
+      this.removeAttribute("open");
+      this.dispatchEvent(new Event("close"));
+    },
+  });
+}
+
 export function useComponentEnv(): void {
   beforeEach(() => {
     if (typeof globalThis.DataTransfer === "undefined") {
       (globalThis as Record<string, unknown>).DataTransfer = MiniDataTransfer;
     }
+    stubDialogs();
     mockLayout();
   });
   afterEach(() => {

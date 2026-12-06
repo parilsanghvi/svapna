@@ -1,19 +1,29 @@
 // @vitest-environment jsdom
 /// <reference types="vite/client" />
-// UI fix round U2: button variants, the accent only on Allow once, Delete's Cancel first and focused, hit areas and states (ui-fix-round-tests.md T-UI-U2-01 to 22).
-import { act, fireEvent, screen, within } from "@testing-library/react";
-import { beforeAll, describe, expect, test } from "vitest";
+// UI fix round U2 and U3: button variants and states, then the cards as native modal dialogs with their focus, Esc and key rules (ui-fix-round-tests.md T-UI-U2-01 to 22, T-UI-U3-01 to 28).
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  within,
+} from "@testing-library/react";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
+import { connectErrorCopy } from "../model/copy";
 import {
   HELLO,
   type Setup,
   chatInfo,
+  composer,
   conn,
   ev,
+  note,
   openChat,
   push,
   queueChanged,
+  rpcError,
   settle,
   setup,
   useComponentEnv,
@@ -494,5 +504,545 @@ describe("U2: styles", () => {
     for (const v of VARIANTS) {
       expect(has(new RegExp(`button\\.${v}:hover`)), v).toBe(true);
     }
+  });
+});
+
+const DIED_TITLE = "svapna's daemon stopped";
+const ERROR_TITLE = "Can't connect to svapna";
+const PROJECT_TITLE = "Which project is this folder?";
+
+function openDialogs(): HTMLDialogElement[] {
+  return Array.from(
+    document.querySelectorAll<HTMLDialogElement>("dialog[open]"),
+  );
+}
+
+function dialogNamed(name: string): HTMLElement {
+  return screen.getByRole("dialog", { name });
+}
+
+function rowOf(chatId: string): HTMLElement {
+  return must(
+    Array.from(document.querySelectorAll<HTMLElement>(".chat-row")).find((r) =>
+      r.textContent.includes(`${chatId}-folder`),
+    ),
+  );
+}
+
+function blur(): void {
+  act(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
+}
+
+async function escape(target: Element = document.body): Promise<void> {
+  fireEvent.keyDown(target, { key: "Escape" });
+  fireEvent.keyUp(target, { key: "Escape" });
+  await settle();
+}
+
+async function press(
+  k: string,
+  target: Element = document.body,
+): Promise<void> {
+  fireEvent.keyDown(target, { key: k });
+  fireEvent.keyUp(target, { key: k });
+  await settle();
+}
+
+// The live card is in view (jsdom has no layout), so Y, A and N would act on it when nothing else stops them.
+function cardInView(): void {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: Element) {
+      const r = this.classList.contains("rows")
+        ? { top: 0, bottom: 600 }
+        : this.hasAttribute("data-ask-live")
+          ? { top: 100, bottom: 200 }
+          : { top: 0, bottom: 0 };
+      return {
+        top: r.top,
+        bottom: r.bottom,
+        left: 0,
+        right: 800,
+        width: 800,
+        height: r.bottom - r.top,
+        x: 0,
+        y: r.top,
+        toJSON: () => r,
+      };
+    },
+  );
+}
+
+// The row menu's Delete chat takes focus on click, as Chromium does, and is gone once the card opens.
+async function openDeleteFromMenu(chatId: string): Promise<void> {
+  fireEvent.contextMenu(rowOf(chatId));
+  await settle();
+  const item = named("Delete chat");
+  act(() => {
+    item.focus();
+  });
+  await click(item);
+}
+
+async function openProjectCard(s: Setup): Promise<void> {
+  s.fr.on("chat.create", () => {
+    throw rpcError(-32602, "projectAskPending", { askId: "k1" });
+  });
+  await click(
+    named(/^New chat/, screen.getByRole("navigation", { name: "Chats" })),
+  );
+  await push(s, [
+    note("project.ask", {
+      askId: "k1",
+      folder: "C:\\work\\picked",
+      candidates: [{ projectId: "p2", lastKnownPath: "D:\\repo" }],
+    }),
+  ]);
+}
+
+async function running(others: ChatInfo[] = [info("c2")]): Promise<Setup> {
+  return chat([], { info: { state: "running" }, others });
+}
+
+const AUTH_STOP = [
+  ev("c1", 1, {
+    type: "error",
+    kind: "authFailed",
+    message: "The Gemini key is missing or was rejected. Set it again.",
+  }),
+  ev("c1", 2, {
+    type: "taskState",
+    taskId: "t1",
+    state: "stopped",
+    reason: "authFailed",
+  }),
+];
+
+interface Opened {
+  s: Setup;
+  dialog: HTMLElement;
+  first: () => HTMLElement;
+}
+
+const OPENERS: [string, () => Promise<Opened>][] = [
+  [
+    "the key card",
+    async () => {
+      const s = await setup((fr) => {
+        fr.hasKey = false;
+      });
+      const dialog = dialogNamed("Gemini key");
+      return {
+        s,
+        dialog,
+        first: () => within(dialog).getByLabelText("Gemini API key"),
+      };
+    },
+  ],
+  [
+    "the died card",
+    async () => {
+      const s = await running();
+      await push(s, [conn("died")]);
+      const dialog = dialogNamed(DIED_TITLE);
+      return { s, dialog, first: () => named("Restart", dialog) };
+    },
+  ],
+  [
+    "the connection error card",
+    async () => {
+      const s = await running();
+      await push(s, [
+        conn("error", { error: "callerRefused", message: "x", daemon: null }),
+      ]);
+      const dialog = dialogNamed(ERROR_TITLE);
+      return { s, dialog, first: () => named("Try again", dialog) };
+    },
+  ],
+  [
+    "the project card",
+    async () => {
+      const s = await running();
+      await openProjectCard(s);
+      const dialog = dialogNamed(PROJECT_TITLE);
+      return { s, dialog, first: () => named(/D:\\repo/, dialog) };
+    },
+  ],
+  [
+    "the Delete card",
+    async () => {
+      const s = await running();
+      await openDeleteFromMenu("c2");
+      const dialog = dialogNamed("Delete chat");
+      return { s, dialog, first: () => named("Cancel", dialog) };
+    },
+  ],
+];
+
+describe("U3: the cards are native modal dialogs", () => {
+  test("T-UI-U3-01 the key card is an open <dialog> shown through showModal, with its role and label", async () => {
+    const shown = vi.spyOn(HTMLDialogElement.prototype, "showModal");
+    await setup((fr) => {
+      fr.hasKey = false;
+    });
+    const dialog = dialogNamed("Gemini key");
+    expect(dialog.tagName).toBe("DIALOG");
+    expect(dialog.hasAttribute("open")).toBe(true);
+    expect(dialog.getAttribute("role")).toBe("dialog");
+    expect(shown.mock.contexts).toContain(dialog);
+  });
+
+  test("T-UI-U3-02 the died card: open, no close, and its message is the description", async () => {
+    const s = await running();
+    await push(s, [conn("died")]);
+    const dialog = dialogNamed(DIED_TITLE);
+    expect(dialog.tagName).toBe("DIALOG");
+    expect(dialog.hasAttribute("open")).toBe(true);
+    expect(dialog.getAttribute("closedby")).toBe("none");
+    const by = must(dialog.getAttribute("aria-describedby"));
+    expect(
+      must(document.getElementById(by)).textContent.replace(/\s+/g, " ").trim(),
+    ).toBe(
+      "The background service that runs your chats isn't running any more.",
+    );
+  });
+
+  test("T-UI-U3-03 the connection error card: open, no close, and its error copy is the description", async () => {
+    const s = await running();
+    await push(s, [
+      conn("error", { error: "callerRefused", message: "x", daemon: null }),
+    ]);
+    const dialog = dialogNamed(ERROR_TITLE);
+    expect(dialog.tagName).toBe("DIALOG");
+    expect(dialog.hasAttribute("open")).toBe(true);
+    expect(dialog.getAttribute("closedby")).toBe("none");
+    const by = must(dialog.getAttribute("aria-describedby"));
+    expect(must(document.getElementById(by)).textContent).toBe(
+      connectErrorCopy("callerRefused"),
+    );
+  });
+
+  test("T-UI-U3-04 the project card is an open <dialog> with its label", async () => {
+    const s = await running();
+    await openProjectCard(s);
+    const dialog = dialogNamed(PROJECT_TITLE);
+    expect(dialog.tagName).toBe("DIALOG");
+    expect(dialog.hasAttribute("open")).toBe(true);
+  });
+
+  test("T-UI-U3-05 the Delete card is an open <dialog> with its label", async () => {
+    await running();
+    await openDeleteFromMenu("c2");
+    const dialog = dialogNamed("Delete chat");
+    expect(dialog.tagName).toBe("DIALOG");
+    expect(dialog.hasAttribute("open")).toBe(true);
+  });
+
+  test("T-UI-U3-06 closing a card's state unmounts it and leaves no open dialog", async () => {
+    await setup((fr) => {
+      fr.hasKey = false;
+    });
+    await click(named("Not now", dialogNamed("Gemini key")));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(openDialogs()).toEqual([]);
+    cleanup();
+    await running();
+    await openDeleteFromMenu("c2");
+    await click(named("Cancel", dialogNamed("Delete chat")));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(openDialogs()).toEqual([]);
+  });
+});
+
+describe("U3: focus", () => {
+  test.each(OPENERS)(
+    "T-UI-U3-07 %s takes focus when it opens",
+    async (_name, open) => {
+      const { dialog, first } = await open();
+      expect(document.activeElement).toBe(first());
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    },
+  );
+
+  test("T-UI-U3-08 the key card gives focus back to the control that had it", async () => {
+    const s = await chat([], {
+      info: { state: "stopped" },
+      others: [info("c2")],
+    });
+    const row = rowOf("c2");
+    act(() => {
+      row.focus();
+    });
+    await push(s, AUTH_STOP);
+    await click(named("Not now", dialogNamed("Gemini key")));
+    expect(document.activeElement).toBe(row);
+  });
+
+  test("T-UI-U3-09 the Delete card's opener is gone and no card waits: focus goes to the composer", async () => {
+    await chat([], { others: [info("c2")] });
+    blur();
+    await openDeleteFromMenu("c2");
+    await click(named("Cancel", dialogNamed("Delete chat")));
+    expect(document.activeElement).toBe(composer());
+  });
+
+  test("T-UI-U3-10 the Delete card's opener is gone and a permission card waits: focus goes to the open chat's row", async () => {
+    await chat(SHELL_ASK, {
+      info: { state: "running", pendingAsk: true },
+      others: [info("c2")],
+    });
+    expect(document.querySelector("[data-ask-live]")).not.toBeNull();
+    blur();
+    await openDeleteFromMenu("c2");
+    await click(named("Cancel", dialogNamed("Delete chat")));
+    expect(document.activeElement).toBe(
+      document.querySelector(".chat-row.open"),
+    );
+    expect(document.activeElement).not.toBe(composer());
+  });
+});
+
+describe("U3: Esc and stray closes (S6, Q22)", () => {
+  test("T-UI-U3-11 Esc closes the key card over a running chat and stops nothing", async () => {
+    const s = await setup((fr) => {
+      fr.hasKey = false;
+      fr.chats = [info("c1", { state: "running" })];
+    });
+    await openChat(s, "c1");
+    await escape();
+    expect(screen.queryByRole("dialog", { name: "Gemini key" })).toBeNull();
+    expect(s.fr.requests("chat.cancel")).toEqual([]);
+  });
+
+  test("T-UI-U3-12 Esc closes the project card, answers nothing and stops nothing", async () => {
+    const s = await running();
+    await openProjectCard(s);
+    await escape();
+    expect(screen.queryByRole("dialog", { name: PROJECT_TITLE })).toBeNull();
+    expect(s.fr.requests("project.answer")).toEqual([]);
+    expect(s.fr.requests("chat.cancel")).toEqual([]);
+  });
+
+  test("T-UI-U3-13 Esc closes the Delete card over a running chat, deletes nothing and stops nothing", async () => {
+    const s = await running();
+    await openDeleteFromMenu("c2");
+    await escape(document.activeElement ?? document.body);
+    expect(screen.queryByRole("dialog", { name: "Delete chat" })).toBeNull();
+    expect(s.fr.requests("chat.delete")).toEqual([]);
+    expect(s.fr.requests("chat.cancel")).toEqual([]);
+  });
+
+  test("T-UI-U3-14 Esc does nothing to the died card over a running chat", async () => {
+    const s = await running();
+    await push(s, [conn("died")]);
+    await escape();
+    expect(dialogNamed(DIED_TITLE).hasAttribute("open")).toBe(true);
+    expect(s.fr.requests("chat.cancel")).toEqual([]);
+    expect(s.fr.commands("daemon_restart")).toEqual([]);
+  });
+
+  test("T-UI-U3-15 Esc does nothing to the connection error card over a running chat", async () => {
+    const s = await running();
+    await push(s, [
+      conn("error", { error: "callerRefused", message: "x", daemon: null }),
+    ]);
+    await escape();
+    expect(dialogNamed(ERROR_TITLE).hasAttribute("open")).toBe(true);
+    expect(s.fr.requests("chat.cancel")).toEqual([]);
+    expect(s.fr.commands("daemon_restart")).toEqual([]);
+  });
+
+  test.each(OPENERS)(
+    "T-UI-U3-16 %s prevents the browser's cancel",
+    async (_name, open) => {
+      const { dialog } = await open();
+      const cancel = new Event("cancel", { cancelable: true });
+      act(() => {
+        dialog.dispatchEvent(cancel);
+      });
+      expect(cancel.defaultPrevented).toBe(true);
+      expect(dialog.hasAttribute("open")).toBe(true);
+    },
+  );
+
+  test.each([
+    ["T-UI-U3-17", "the died card", conn("died"), DIED_TITLE],
+    [
+      "T-UI-U3-18",
+      "the connection error card",
+      conn("error", { error: "callerRefused", message: "x", daemon: null }),
+      ERROR_TITLE,
+    ],
+  ] as const)(
+    "%s %s reopens after a stray close",
+    async (_id, _name, item, title) => {
+      const s = await running();
+      await push(s, [item]);
+      const dialog = dialogNamed(title) as HTMLDialogElement;
+      act(() => {
+        dialog.close();
+      });
+      await settle();
+      expect(dialog.isConnected).toBe(true);
+      expect(dialog.hasAttribute("open")).toBe(true);
+    },
+  );
+
+  test("T-UI-U3-19 the died card stacks above an open Delete card; Esc closes neither and sends nothing", async () => {
+    const shown = vi.spyOn(HTMLDialogElement.prototype, "showModal");
+    const s = await running();
+    await openDeleteFromMenu("c2");
+    await push(s, [conn("reconnecting")]);
+    await push(s, [conn("died")]);
+    const del = dialogNamed("Delete chat");
+    const died = dialogNamed(DIED_TITLE);
+    expect(openDialogs()).toHaveLength(2);
+    const order = shown.mock.contexts;
+    expect(order.lastIndexOf(died)).toBeGreaterThan(order.lastIndexOf(del));
+    await escape();
+    expect(del.hasAttribute("open")).toBe(true);
+    expect(died.hasAttribute("open")).toBe(true);
+    expect(s.fr.requests("chat.delete")).toEqual([]);
+    expect(s.fr.requests("chat.cancel")).toEqual([]);
+  });
+});
+
+describe("U3: card keys stand down under an open dialog (P3, N4)", () => {
+  test("T-UI-U3-20 Y, A and N answer nothing while the Delete card is open", async () => {
+    cardInView();
+    const s = await chat(SHELL_ASK, {
+      info: { state: "running", pendingAsk: true },
+      others: [info("c2")],
+    });
+    await openDeleteFromMenu("c2");
+    for (const k of ["y", "a", "n"]) {
+      await press(k);
+    }
+    expect(s.fr.requests("permission.answer")).toEqual([]);
+  });
+
+  test("T-UI-U3-21 Y, A and N answer nothing while the key card is open; Y answers once it closes", async () => {
+    cardInView();
+    const s = await setup((fr) => {
+      fr.hasKey = false;
+      fr.chats = [
+        info("c1", { state: "running", pendingAsk: true, lastSeq: 6 }),
+      ];
+      fr.on("chat.subscribe", (p) => ({
+        lastSeq: p.afterSeq === 0 ? 6 : (p.afterSeq as number),
+      }));
+    });
+    await openChat(s, "c1");
+    await push(
+      s,
+      SHELL_ASK.map((e, i) => ev("c1", i + 1, e)),
+    );
+    expect(document.querySelector("[data-ask-live]")).not.toBeNull();
+    for (const k of ["y", "a", "n"]) {
+      await press(k);
+    }
+    expect(s.fr.requests("permission.answer")).toEqual([]);
+    await click(named("Not now", dialogNamed("Gemini key")));
+    blur();
+    await press("y");
+    expect(s.fr.requests("permission.answer")).toEqual([
+      { chatId: "c1", askId: "a1", answer: "allowOnce" },
+    ]);
+  });
+});
+
+describe("U3: the Discard confirmation's focus (T4)", () => {
+  async function openDiscard(): Promise<{
+    s: Setup;
+    footer: HTMLButtonElement;
+  }> {
+    const s = await chat(TASK, { info: { openTask: true } });
+    const footer = named("Discard");
+    act(() => {
+      footer.focus();
+    });
+    await click(footer);
+    return { s, footer };
+  }
+
+  test("T-UI-U3-22 opening it moves focus to its Cancel", async () => {
+    await openDiscard();
+    expect(document.activeElement).toBe(named("Cancel", discardConfirm()));
+  });
+
+  test("T-UI-U3-23 closing it by Cancel or Esc gives focus back to the footer's Discard", async () => {
+    const { footer } = await openDiscard();
+    await click(named("Cancel", discardConfirm()));
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.activeElement).toBe(footer);
+    await click(footer);
+    await escape(document.activeElement ?? document.body);
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.activeElement).toBe(footer);
+  });
+
+  test("T-UI-U3-24 Enter on a freshly opened confirmation cancels and discards nothing", async () => {
+    const { s } = await openDiscard();
+    await pressEnter();
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(s.fr.requests("task.discard")).toEqual([]);
+  });
+});
+
+describe("U3: the composer's focus on chat open (N4)", () => {
+  test("T-UI-U3-25 opening a chat with no card waiting focuses the composer", async () => {
+    const s = await setup((fr) => {
+      fr.chats = [info("c1")];
+    });
+    blur();
+    await openChat(s, "c1");
+    expect(document.activeElement).toBe(composer());
+  });
+
+  test("T-UI-U3-26 opening a chat listed with pendingAsk leaves the composer unfocused", async () => {
+    const s = await setup((fr) => {
+      fr.chats = [info("c1", { state: "running", pendingAsk: true })];
+    });
+    blur();
+    await openChat(s, "c1");
+    expect(document.activeElement).not.toBe(composer());
+  });
+
+  test("T-UI-U3-27 reopening a chat whose live card is already shown leaves the composer unfocused", async () => {
+    const s = await setup((fr) => {
+      fr.chats = [info("c1", { state: "running", lastSeq: 6 }), info("c2")];
+      fr.on("chat.subscribe", (p) =>
+        p.chatId === "c1" && p.afterSeq === 0
+          ? { lastSeq: 6 }
+          : { lastSeq: p.afterSeq as number },
+      );
+    });
+    await openChat(s, "c1");
+    await push(
+      s,
+      SHELL_ASK.map((e, i) => ev("c1", i + 1, e)),
+    );
+    expect(document.querySelector("[data-ask-live]")).not.toBeNull();
+    await openChat(s, "c2");
+    blur();
+    await openChat(s, "c1");
+    expect(document.querySelector("[data-ask-live]")).not.toBeNull();
+    expect(document.activeElement).not.toBe(composer());
+  });
+
+  test("T-UI-U3-28 opening a chat while the key card is open keeps focus in the card", async () => {
+    const s = await setup((fr) => {
+      fr.hasKey = false;
+      fr.chats = [info("c1")];
+    });
+    const field = within(dialogNamed("Gemini key")).getByLabelText(
+      "Gemini API key",
+    );
+    act(() => {
+      field.focus();
+    });
+    await openChat(s, "c1");
+    expect(document.activeElement).toBe(field);
   });
 });
