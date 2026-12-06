@@ -168,7 +168,7 @@ describe("connection (S9 to S11)", () => {
       screen.queryByText("Reconnecting…", { selector: ".banner" }),
     ).toBeNull();
     const card = screen.getByRole("dialog", {
-      name: "svapna's daemon stopped",
+      name: /^svapna's daemon stopped /,
     });
     fireEvent.click(within(card).getByRole("button", { name: /estart/ }));
     fireEvent.click(within(card).getByRole("button", { name: /log/ }));
@@ -180,7 +180,7 @@ describe("connection (S9 to S11)", () => {
     const lists = s.fr.requests("chat.list").length;
     await push(s, [CONNECTED]);
     expect(
-      screen.queryByRole("dialog", { name: "svapna's daemon stopped" }),
+      screen.queryByRole("dialog", { name: /^svapna's daemon stopped / }),
     ).toBeNull();
     expect(s.fr.requests("chat.subscribe").at(-1)).toEqual({
       chatId: "c1",
@@ -264,7 +264,7 @@ describe("connection (S9 to S11)", () => {
         }),
       ]);
       const card = screen.getByRole("dialog", {
-        name: "Can't connect to svapna",
+        name: /^Can't connect to svapna /,
       });
       const copy = within(card).getByRole("paragraph").textContent;
       expect(copy).not.toContain(kind);

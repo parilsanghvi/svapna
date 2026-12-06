@@ -315,9 +315,7 @@ describe("U2: primary buttons", () => {
   test("T-UI-U2-09 Restart on the daemon-stopped card is primary; Open the log is secondary", async () => {
     const s = await chat([]);
     await push(s, [conn("died")]);
-    const card = screen.getByRole("dialog", {
-      name: "svapna's daemon stopped",
-    });
+    const card = dialogNamed(DIED_TITLE);
     expect(variants(named("Restart", card))).toEqual(["primary"]);
     expect(variants(named("Open the log", card))).toEqual([]);
     expect(accentLabels()).toEqual([]);
@@ -328,9 +326,7 @@ describe("U2: primary buttons", () => {
     await push(s, [
       conn("error", { error: "callerRefused", message: "x", daemon: null }),
     ]);
-    const card = screen.getByRole("dialog", {
-      name: "Can't connect to svapna",
-    });
+    const card = dialogNamed(ERROR_TITLE);
     expect(variants(named("Try again", card))).toEqual(["primary"]);
     expect(accentLabels()).toEqual([]);
   });
@@ -519,8 +515,11 @@ function openDialogs(): HTMLDialogElement[] {
   );
 }
 
+// The died and connection cards' names run on into their message (U6), so a title matches the start of the name.
 function dialogNamed(name: string): HTMLElement {
-  return screen.getByRole("dialog", { name });
+  return screen.getByRole("dialog", {
+    name: (n) => n === name || n.startsWith(`${name} `),
+  });
 }
 
 function rowOf(chatId: string): HTMLElement {
@@ -695,34 +694,30 @@ describe("U3: the cards are native modal dialogs", () => {
     expect(shown.mock.contexts).toContain(dialog);
   });
 
-  test("T-UI-U3-02 the died card: open, no close, and its message is the description", async () => {
+  test("T-UI-U3-02 the died card: open, no close, and its name is its title then its message", async () => {
     const s = await running();
     await push(s, [conn("died")]);
-    const dialog = dialogNamed(DIED_TITLE);
+    const dialog = screen.getByRole("dialog", {
+      name: `${DIED_TITLE} The background service that runs your chats isn't running any more.`,
+    });
     expect(dialog.tagName).toBe("DIALOG");
     expect(dialog.hasAttribute("open")).toBe(true);
     expect(dialog.getAttribute("closedby")).toBe("none");
-    const by = must(dialog.getAttribute("aria-describedby"));
-    expect(
-      must(document.getElementById(by)).textContent.replace(/\s+/g, " ").trim(),
-    ).toBe(
-      "The background service that runs your chats isn't running any more.",
-    );
+    expect(dialog.hasAttribute("aria-describedby")).toBe(false);
   });
 
-  test("T-UI-U3-03 the connection error card: open, no close, and its error copy is the description", async () => {
+  test("T-UI-U3-03 the connection error card: open, no close, and its name is its title then its error copy", async () => {
     const s = await running();
     await push(s, [
       conn("error", { error: "callerRefused", message: "x", daemon: null }),
     ]);
-    const dialog = dialogNamed(ERROR_TITLE);
+    const dialog = screen.getByRole("dialog", {
+      name: `${ERROR_TITLE} ${connectErrorCopy("callerRefused")}`,
+    });
     expect(dialog.tagName).toBe("DIALOG");
     expect(dialog.hasAttribute("open")).toBe(true);
     expect(dialog.getAttribute("closedby")).toBe("none");
-    const by = must(dialog.getAttribute("aria-describedby"));
-    expect(must(document.getElementById(by)).textContent).toBe(
-      connectErrorCopy("callerRefused"),
-    );
+    expect(dialog.hasAttribute("aria-describedby")).toBe(false);
   });
 
   test("T-UI-U3-04 the project card is an open <dialog> with its label", async () => {
