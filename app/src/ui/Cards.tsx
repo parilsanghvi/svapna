@@ -29,6 +29,8 @@ function Card({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const closable = onClose !== undefined;
+  const close = useRef(onClose);
+  close.current = onClose;
 
   useLayoutEffect(() => {
     const dialog = ref.current;
@@ -36,7 +38,8 @@ function Card({
       return undefined;
     }
     const opener =
-      document.activeElement instanceof HTMLElement
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
         ? document.activeElement
         : null;
     if (!closable) {
@@ -44,14 +47,23 @@ function Card({
     }
     dialog.showModal();
     openCards.push(dialog);
-    initialFocus?.current?.focus();
+    (
+      initialFocus?.current ??
+      dialog.querySelector<HTMLElement>("input") ??
+      dialog.querySelector<HTMLElement>("button")
+    )?.focus();
     let mounted = true;
     const onCancel = (e: Event) => {
       e.preventDefault();
     };
     const onStrayClose = () => {
-      if (mounted && !dialog.open) {
+      if (!mounted || dialog.open) {
+        return;
+      }
+      if (close.current === undefined) {
         dialog.showModal();
+      } else {
+        close.current();
       }
     };
     dialog.addEventListener("cancel", onCancel);
@@ -80,10 +92,8 @@ function Card({
         return;
       }
       e.preventDefault();
-      if (onClose !== undefined) {
-        e.stopImmediatePropagation();
-        onClose();
-      }
+      e.stopImmediatePropagation();
+      onClose?.();
     };
     window.addEventListener("keydown", onKey, { capture: true });
     return () => {
