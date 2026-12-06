@@ -1,5 +1,5 @@
 // Task dividers and the open task's Mark done, Close task and Discard, with Discard's confirmation (P2.6 T1 to T5).
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { BringBackLine, Row } from "../model/chat";
 import {
   BRING_BACK_COPY,
@@ -127,6 +127,20 @@ export function TaskDiscarded({
 
 function DiscardConfirm({ store }: { store: AppStore }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const cancel = useRef<HTMLButtonElement>(null);
+  // U3: focus moves into the confirmation and back to where it was when it closes.
+  useLayoutEffect(() => {
+    const opener =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    cancel.current?.focus();
+    return () => {
+      if (opener?.isConnected === true) {
+        opener.focus();
+      }
+    };
+  }, []);
   // T4: Esc closes the confirmation before anything else, so it never stops the answer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -156,6 +170,7 @@ function DiscardConfirm({ store }: { store: AppStore }) {
           {TASK_COPY.discard}
         </button>
         <button
+          ref={cancel}
           type="button"
           className="ghost"
           onClick={() => {
