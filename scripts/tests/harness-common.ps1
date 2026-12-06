@@ -51,17 +51,21 @@ function Add-Utf8([string]$Path, [string]$Text) {
 }
 
 # Records one case. $Body returns problem strings; none means pass.
-function Test-Case([string]$Id, [string]$Title, [scriptblock]$Body) {
+# -NoShimNeeded: a case that may run no cargo clippy or cargo test at all, so an empty shim log is no problem.
+function Test-Case([string]$Id, [string]$Title, [scriptblock]$Body, [switch]$NoShimNeeded) {
     $start = Get-Date
     $problems = @()
     if ($script:shimLog) {
         $Title = "$Title (shimmed)"
         $script:shimSteps = 0
         Remove-Item -LiteralPath $script:shimLog -Force -ErrorAction SilentlyContinue
+        Set-ShimFailures
     }
-    try { $problems = @(& $Body | Where-Object { $null -ne $_ -and "$_" -ne '' }) }
-    catch { $problems = @("exception: $($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)") }
-    if ($script:shimLog) { $problems += @(Test-ShimLog) }
+    try {
+        $problems = @(& $Body | Where-Object { $null -ne $_ -and "$_" -ne '' })
+        if ($script:shimLog) { $problems += @(Test-ShimLog -AllowEmpty:$NoShimNeeded) }
+    }
+    catch { $problems += @("exception: $($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)") }
     $secs = [int]((Get-Date) - $start).TotalSeconds
     if ($problems.Count -eq 0) { Write-Host "PASS $Id $Title (${secs}s)" }
     else {
@@ -86,7 +90,7 @@ function Install-BuildShims([string]$WorkRoot) {
     }
     $cargo = & $real 'cargo'
     $pnpm = & $real 'pnpm'
-    $cargoCmd = @('@echo off', "if /i `"%~1`"==`"metadata`" if exist `"$dir\fail-metadata`" exit /b 1", 'if /i "%~1"=="clippy" goto shim', 'if /i not "%~1"=="test" goto real', 'echo %* | findstr /C:"export_bindings" >nul && goto real', ':shim', ">>`"$log`" echo cargo %* [TEMP=%TEMP%] [TMP=%TMP%]", 'echo harness build shim: skipped cargo %*', "if /i `"%~1`"==`"test`" if /i `"%~2`"==`"-p`" if exist `"$dir\fail-%~3`" exit /b 101", 'exit /b 0', ':real', "`"$cargo`" %*", 'exit /b %ERRORLEVEL%')
+    $cargoCmd = @('@echo off', "if /i `"%~1`"==`"metadata`" if exist `"$dir\fail-metadata`" exit /b 1", 'if /i "%~1"=="clippy" goto shim', 'if /i not "%~1"=="test" goto real', 'echo %* | findstr /C:"export_bindings" >nul && goto real', ':shim', ">>`"$log`" echo cargo %* [TEMP=%TEMP%] [TMP=%TMP%]", 'echo harness build shim: skipped cargo %*', "if /i `"%~1`"==`"test`" for %%a in (%*) do if exist `"$dir\fail-%%~a`" exit /b 101", 'exit /b 0', ':real', "`"$cargo`" %*", 'exit /b %ERRORLEVEL%')
     $pnpmCmd = @('@echo off', 'echo %* | findstr /C:"exec tauri build" >nul && goto shim', "call `"$pnpm`" %*", 'exit /b %ERRORLEVEL%', ':shim', ">>`"$log`" echo pnpm %*", 'echo harness build shim: skipped pnpm %*', 'exit /b 0')
     [System.IO.File]::WriteAllText((Join-Path $dir 'cargo.cmd'), (($cargoCmd -join "`r`n") + "`r`n"))
     [System.IO.File]::WriteAllText((Join-Path $dir 'pnpm.cmd'), (($pnpmCmd -join "`r`n") + "`r`n"))
@@ -99,7 +103,7 @@ function Install-BuildShims([string]$WorkRoot) {
 function Register-CiRun([string]$Text) {
     $script:shimSteps += @([regex]::Matches($Text, '(?m)^==> (cargo clippy|cargo test)')).Count
 }
-# Which crates' cargo test -p fails, and whether cargo metadata fails, under the shim.
+# Which crates' cargo test fails (any cargo test naming the crate), and whether cargo metadata fails, under the shim.
 function Set-ShimFailures([string[]]$Crates = @(), [switch]$Metadata) {
     Get-ChildItem -LiteralPath $script:shimDir -Filter 'fail-*' -File | Remove-Item -Force
     foreach ($n in $Crates) { Write-Utf8 (Join-Path $script:shimDir "fail-$n") 'fail' }
@@ -114,9 +118,9 @@ function Get-ShimTests([int]$Skip = 0) {
     }
 }
 function Get-ShimLineCount { if (Test-Path -LiteralPath $script:shimLog) { @([System.IO.File]::ReadAllLines($script:shimLog)).Count } else { 0 } }
-function Test-ShimLog {
-    $lines = if (Test-Path -LiteralPath $script:shimLog) { @([System.IO.File]::ReadAllLines($script:shimLog)) } else { @() }
-    if ($lines.Count -eq 0) { 'shim log is empty: nothing was shimmed, so run this case without -ShimBuilds' }
+function Test-ShimLog([switch]$AllowEmpty) {
+    $lines = @(if (Test-Path -LiteralPath $script:shimLog) { [System.IO.File]::ReadAllLines($script:shimLog) })
+    if ($lines.Count -eq 0) { if (-not $AllowEmpty) { 'shim log is empty: nothing was shimmed, so run this case without -ShimBuilds' } }
     elseif (@($lines | Where-Object { $_ -match '^cargo (clippy|test)' }).Count -lt $script:shimSteps) { "ci.ps1 started $($script:shimSteps) cargo clippy/test steps but the shim logged fewer: a real build ran" }
 }
 

@@ -189,6 +189,7 @@ foreach ($k in $cases) {
         }
         else { & $k[2] }
         Save-Seed $c
+        if ($ShimBuilds -and $k[0] -eq 'T-P1.0-114c') { Set-ShimFailures @('svapna-store') }
         $r = Invoke-Changed $c $seedBase
         if ($k[0] -eq 'T-P1.0-103') {
             # Reformatted wrongly on purpose (fmt fails); what matters is that clippy and test did not run.
@@ -230,7 +231,10 @@ if (Select-Case 'T-P1.0-95') {
         $b2 = Get-Head $c
         Add-Utf8 (Join-Path $c 'crates/ipc/src/lib.rs') $realRs
         Save-Seed $c
+        # Under the shims the planted test never runs, so the shim fails svapna-daemon's tests instead.
+        if ($ShimBuilds) { Set-ShimFailures @('svapna-daemon') }
         $r = Invoke-Changed $c $b2
+        if ($ShimBuilds) { Set-ShimFailures }
         foreach ($p in (Assert-Mode $r $false @() @() 'test')) { "(a) ipc change: $p" }
         $e = Get-Expected @('svapna-ipc')
         if ($r.Text -notmatch ('(?m)^==> ' + [regex]::Escape($e.Test) + '\s*$')) { "(a) expected '$($e.Test)'" }
@@ -378,7 +382,7 @@ if (Select-Case 'T-P1.0-182') {
         if ($r.Text -notmatch '\[Rust, comments only\]') { '(a) the file is not listed as comments only' }
         if ($r.Text -match '(?m)^==> (cargo build|tauri build)') { '(a) a build ran' }
         if ($r.Summary -notmatch 'comments only') { '(a) the summary does not name the file as comment-only' }
-        if ($r.Summary -notmatch 'no Rust change (other than formatting or comments only)') { '(a) the summary does not say why clippy and the tests were skipped' }
+        if (-not "$($r.Summary)".Contains('no Rust change (other than formatting or comments only)')) { '(a) the summary does not say why clippy and the tests were skipped' }
         Reset-Clone $c $base
         Edit-Text $p $docAnchor ($docAnchor + "`n/// harness")
         Save-Seed $c
@@ -407,7 +411,7 @@ if (Select-Case 'T-P1.0-184') {
         $whole = Invoke-Cmd powershell.exe @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/check-lint-policy.ps1') -WorkDir $c
         $lintFailed = $r.Code -ne 0 -and $r.Ran.Count -gt 0 -and $r.Ran[-1] -match $S.lint
         if ($lintFailed -ne ($whole.Code -ne 0)) { "(b) the lint policy check in changed mode (failed=$lintFailed) disagrees with the check on the whole tree (exit $($whole.Code))" }
-    }
+    } -NoShimNeeded
 }
 
 # --- the hook pass record, end to end (C24.6a, C24.11), cargo shim T ----------
