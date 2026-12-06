@@ -770,7 +770,7 @@ Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C24.6)' 
         $names = @([regex]::Matches($pt, '\$(\w+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
         if (($names -join ',') -ne 'AppBuild,Base,Mode') { "ci.ps1 parameters are '$($names -join ', ')', expected Mode, Base and AppBuild (C24.6)" }
         if ($pt -match '\[switch\]') { 'ci.ps1 has a [switch] parameter' }
-        if ($pt -notmatch "\[ValidateSet\('full',\s*'changed',\s*'advisories'\)\]\[string\]\`$Mode\s*=\s*'full'") { 'ci.ps1 -Mode is not ValidateSet(full, changed, advisories) with default full' }
+        if ($pt -notmatch "\[ValidateSet\('full',\s*'changed',\s*'advisories',\s*'hook'\)\]\[string\]\`$Mode\s*=\s*'full'") { 'ci.ps1 -Mode is not ValidateSet(full, changed, advisories, hook) with default full' }
         if ($pt -notmatch "\[ValidateSet\('debug',\s*'release'\)\]\[string\]\`$AppBuild\s*=\s*'release'") { 'ci.ps1 -AppBuild is not ValidateSet(debug, release) with default release' }
     }
     # The summary path changes where the summary goes, never which checks run.
@@ -850,7 +850,7 @@ Test-Case 'T-P1.0-72 (static)' 'workspace lints and member lint config on the cl
     $ws = Read-Text 'crates/winsys/src/lib.rs'
     if ($ws -notmatch 'unsafe_code') { 'crates/winsys does not allow unsafe_code' }
     if ($ciPs1 -notmatch 'check-lint-policy\.ps1') { 'ci.ps1 does not run the lint policy check' }
-    if ($prePush -notmatch 'check-lint-policy\.ps1') { 'pre-push does not run the lint policy check' }
+    if ($prePush -notmatch 'scripts/ci\.ps1') { 'pre-push does not run scripts/ci.ps1, which runs the lint policy check' }
 }
 
 Test-Case 'T-P1.0-73/74 (static)' 'ci.ps1 order and clean-tree step; hooks frontend first; C13 export dir (M9a, M9b, C13)' {
@@ -859,8 +859,7 @@ Test-Case 'T-P1.0-73/74 (static)' 'ci.ps1 order and clean-tree step; hooks front
     if ($vite -lt 0) { 'ci.ps1 has no vite build step' }
     elseif ($firstCargo -gt 0 -and $vite -gt $firstCargo) { 'ci.ps1 runs a cargo step before vite build (M9b)' }
     if ($ciPs1.IndexOf('check-lint-policy.ps1') -lt 0) { 'no lint policy step' }
-    $pv = $prePush.IndexOf('vite build'); $pc = $prePush.IndexOf('cargo clippy')
-    if ($pv -lt 0 -or $pc -lt 0 -or $pv -gt $pc) { 'pre-push does not build the frontend before cargo clippy (M9b)' }
+    if ($prePush -notmatch '(?m)^run powershell\.exe [^\r\n]*-File scripts/ci\.ps1 "\$\{args\[@\]\}"' -or $prePush -notmatch 'args=\(-Mode hook\)') { 'pre-push does not run scripts/ci.ps1 -Mode hook, which keeps the M9b order' }
     $st = $ciPs1.LastIndexOf('git status --porcelain')
     if ($st -lt 0) { 'ci.ps1 has no git status --porcelain check (M9a)' }
     elseif ($st -lt $ciPs1.IndexOf('tauri build --no-bundle')) { 'the clean-tree check is not the last step (M9a)' }
@@ -1022,6 +1021,7 @@ Test-Case 'T-P1.0-89/90/91/92 (unit)' 'every file class, Markdown outside docs/ 
 Test-Case 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)' {
     if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
     $script:AppBuild = 'debug'
+    $script:Mode = 'changed'
     $cases = @(
         @('docs only', @((New-Rec 'docs/x.md'), (New-Rec 'README.md')), ''),
         @('Markdown in a crate', @(New-Rec 'crates/d/NOTES.md' 'A'), 'app,fmt,lint,rust,vite test=d'),
@@ -1073,6 +1073,24 @@ Test-Case 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)
     $adv = Get-AdvisoriesPlan
     $runs = @($adv.Keys | Where-Object { $adv[$_] -is [hashtable] -and $adv[$_].Run } | Sort-Object)
     if (($runs -join ',') -ne 'audit,deny') { "advisories plan runs '$($runs -join ', ')', expected audit and deny only (C24.7)" }
+    # Hook mode (Paril, 6 Dec 2026): changed-mode picks without npm install, audit, cargo deny or the app build, even when failing closed.
+    $script:Mode = 'hook'
+    $script:AppBuild = 'release'
+    $hookCases = @(
+        @('hook: docs only', (Get-Plan (Get-Selection @(New-Rec 'docs/x.md') $synthCrates) ''), ''),
+        @('hook: frontend', (Get-Plan (Get-Selection @(New-Rec 'app/src/main.tsx') $synthCrates) ''), 'frontend,prettier,vite'),
+        @('hook: middle crate', (Get-Plan (Get-Selection @(New-Rec 'crates/b/src/lib.rs') $synthCrates) ''), 'fmt,lint,rust,vite test=b+c'),
+        @('hook: crate manifest', (Get-Plan (Get-Selection @(New-Rec 'crates/d/Cargo.toml') $synthCrates) ''), 'fmt,lint,rust,vite test=d'),
+        @('hook: protocol', (Get-Plan (Get-Selection @(New-Rec 'crates/protocol/src/lib.rs') $synthCrates) ''), 'fmt,frontend,lint,prettier,rust,types,vite test=svapna-protocol'),
+        @('hook: fail closed', (Get-Plan $null 'fail closed'), 'fmt,frontend,lint,npm,prettier,rust,types,vite')
+    )
+    foreach ($k in $hookCases) {
+        $got = Get-PlanRuns $k[1]
+        if ($got -cne $k[2]) { "$($k[0]): plan runs '$got', expected '$($k[2])'" }
+        if ($k[1]['pnpm'].Run -or $k[1]['audit'].Run -or -not $k[1]['static'].Run) { "$($k[0]): pnpm install or audit runs, or the static checks do not" }
+    }
+    $script:Mode = 'changed'
+    $script:AppBuild = 'debug'
 }
 
 Test-Case 'T-P1.0-95 (unit)' 'reverse dependencies come from cargo metadata, all dependency kinds (C24.2)' {

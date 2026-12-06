@@ -22,6 +22,7 @@
 
 - `-Mode full` (the default): every step above, `cargo test` on the whole workspace. A run with no parameters is a full run with the release app build, so a local run still checks everything.
 - `-Mode changed -Base <commit>`: only the steps the files changed between `<commit>` and the working tree need (C24.2, C24.3). An unclassified file, or a diff that cannot be computed, runs everything (fail closed). The tool check, the npm dependency install, the static checks and the clean-tree check always run.
+- `-Mode hook -Base <commit>`: what the pre-push hook runs, with the hook passing the merge base of the pushed commit and `origin/main`. The same selection as changed mode, without the npm install, `pnpm audit`, `cargo deny`, the app build or the clean-tree check, since the hook checks the working tree as it is (C2). No `-Base` runs every other check.
 - `-Mode advisories`: only `pnpm audit` and cargo deny's advisory check, then the clean tree. The daily run uses it when its full run is skipped because main's HEAD already passed one, so new advisories still surface on an idle main.
 - `-AppBuild release` (the default): the release app build always runs.
 - `-AppBuild debug`: a debug app build, only when the changed files need it.

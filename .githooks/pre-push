@@ -1,20 +1,38 @@
 #!/usr/bin/env bash
-# svapna pre-push hook on the working tree (P1.0 M7, M9b, C1, C2, C11, C13, C19).
+# svapna pre-push hook: ci.ps1 -Mode hook on the working tree, checks picked from the changes since main (P1.0 M7, M9b, C1, C2, C11, C13, C19, C24).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 . .githooks/lib.sh
 
 require_tool cargo "Install Rust with rustup; rust-toolchain.toml selects the version."
-require_tool powershell.exe "The lint policy check runs under Windows PowerShell."
+require_tool powershell.exe "The checks run under Windows PowerShell."
 require_frontend
 
 # C13: test runs never write ts-rs output into the tree.
 TS_RS_EXPORT_DIR="$(pwd -W 2>/dev/null || pwd)/target/ts-rs-scratch"
 export TS_RS_EXPORT_DIR
 
-run powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/check-lint-policy.ps1
-run pnpm --dir app exec vite build
-run cargo clippy --workspace --all-targets --locked -- -D warnings
-run cargo test --workspace --locked
-run pnpm --dir app exec tsc --noEmit
-run pnpm --dir app exec vitest run
+pushed=""
+why=""
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [[ "$local_sha" =~ ^0+$ ]] && continue
+    if [ -n "$pushed" ]; then why="more than one ref pushed"; fi
+    if [ "$local_ref" = refs/heads/main ] || [ "$remote_ref" = refs/heads/main ]; then why="pushing main"; fi
+    pushed="$local_sha"
+done
+[ -n "$pushed" ] || why="no commit pushed"
+
+base=""
+if [ -z "$why" ]; then
+    git fetch --quiet --no-tags origin main >/dev/null 2>&1 || printf 'svapna hook: could not fetch origin main; using the local origin/main\n' >&2
+    if mb="$(git merge-base "$pushed" origin/main 2>/dev/null)"; then base="$mb"; else why="no merge base with origin/main"; fi
+fi
+
+args=(-Mode hook)
+if [ -n "$base" ]; then
+    args+=(-Base "$base")
+    printf '\nsvapna hook: checks picked from the changes since %s (merge base with origin/main)\n' "${base:0:12}"
+else
+    printf '\nsvapna hook: every check runs (%s)\n' "$why"
+fi
+run powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/ci.ps1 "${args[@]}"
