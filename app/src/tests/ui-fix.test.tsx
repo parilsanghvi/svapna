@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /// <reference types="vite/client" />
-// UI fix round: U2 button variants, U3 native dialogs, U7 task footer (ui-fix-round-tests.md T-UI-U2-01 to 22, T-UI-U3-01 to 28, T-UI-U7-01 to 10).
+// UI fix round: U2 button variants, U3 native dialogs, U7 task footer, U5 sidebar rows (ui-fix-round-tests.md T-UI-U2-01 to 22, T-UI-U3-01 to 28, T-UI-U7-01 to 10, T-UI-U5-01 to 12).
 import {
   act,
   cleanup,
@@ -779,23 +779,28 @@ describe("U3: focus", () => {
     expect(document.activeElement).toBe(row);
   });
 
-  test("T-UI-U3-09 the Delete card's opener is gone and no card waits: focus goes to the composer", async () => {
-    await chat([], { others: [info("c2")] });
+  test("T-UI-U3-09 the Delete card's opener is gone with its deleted row and no card waits: focus goes to the composer", async () => {
+    const s = await chat([], { others: [info("c2")] });
+    s.fr.on("chat.delete", () => ({ cloneDeleted: true }));
     blur();
     await openDeleteFromMenu("c2");
-    await click(named("Cancel", dialogNamed("Delete chat")));
+    await click(named("Delete", dialogNamed("Delete chat")));
+    expect(s.fr.requests("chat.delete")).toEqual([{ chatId: "c2" }]);
+    expect(document.querySelector('.chat-item[data-chat="c2"]')).toBeNull();
     expect(document.activeElement).toBe(composer());
   });
 
-  test("T-UI-U3-10 the Delete card's opener is gone and a permission card waits: focus goes to the open chat's row", async () => {
-    await chat(SHELL_ASK, {
+  test("T-UI-U3-10 the Delete card's opener is gone with its deleted row and a permission card waits: focus goes to the open chat's row", async () => {
+    const s = await chat(SHELL_ASK, {
       info: { state: "running", pendingAsk: true },
       others: [info("c2")],
     });
     expect(document.querySelector("[data-ask-live]")).not.toBeNull();
+    s.fr.on("chat.delete", () => ({ cloneDeleted: true }));
     blur();
     await openDeleteFromMenu("c2");
-    await click(named("Cancel", dialogNamed("Delete chat")));
+    await click(named("Delete", dialogNamed("Delete chat")));
+    expect(document.querySelector('.chat-item[data-chat="c2"]')).toBeNull();
     expect(document.activeElement).toBe(
       document.querySelector(".chat-row.open"),
     );
@@ -1248,5 +1253,211 @@ describe("U7: the task footer (T1, T3)", () => {
       "Changes discarded (4 files)",
     );
     expect(footerLabels()).toEqual([]);
+  });
+});
+
+function rowsInOrder(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>(".chat-row"));
+}
+
+function itemOf(chatId: string): HTMLElement {
+  return must(
+    document.querySelector<HTMLElement>(`.chat-item[data-chat="${chatId}"]`),
+  );
+}
+
+function moreOf(chatId: string): HTMLButtonElement {
+  return must(itemOf(chatId).querySelector<HTMLButtonElement>(".row-more"));
+}
+
+async function threeChats(open = "c2"): Promise<Setup> {
+  const s = await setup((fr) => {
+    fr.chats = [
+      info("c1", { createdAt: "2026-12-01T10:00:00Z" }),
+      info("c2", { createdAt: "2026-12-02T10:00:00Z" }),
+      info("c3", { createdAt: "2026-12-03T10:00:00Z", state: "running" }),
+    ];
+  });
+  await openChat(s, open);
+  return s;
+}
+
+function cssRule(all: Rule[], selector: string): Rule {
+  return must(all.find((r) => r.selector.replace(/\s+/g, " ") === selector));
+}
+
+describe("U5: sidebar rows (S2, X1)", () => {
+  test("T-UI-U5-01 only the open row has aria-current, and it follows the open chat", async () => {
+    const s = await threeChats("c2");
+    const current = () =>
+      rowsInOrder()
+        .filter((r) => r.hasAttribute("aria-current"))
+        .map((r) => r.closest(".chat-item")?.getAttribute("data-chat"));
+    expect(current()).toEqual(["c2"]);
+    await openChat(s, "c3");
+    expect(current()).toEqual(["c3"]);
+  });
+
+  test("T-UI-U5-02 ArrowDown and ArrowUp move focus between rows without opening a chat", async () => {
+    const s = await threeChats("c2");
+    const [first, second] = rowsInOrder();
+    act(() => {
+      must(first).focus();
+    });
+    fireEvent.keyDown(must(first), { key: "ArrowDown" });
+    await settle();
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(must(second), { key: "ArrowUp" });
+    await settle();
+    expect(document.activeElement).toBe(first);
+    expect(s.store.getSnapshot().openChatId).toBe("c2");
+  });
+
+  test("T-UI-U5-03 at the ends of the list focus stays on a row", async () => {
+    await threeChats("c2");
+    const rows = rowsInOrder();
+    const last = must(rows[rows.length - 1]);
+    act(() => {
+      last.focus();
+    });
+    fireEvent.keyDown(last, { key: "ArrowDown" });
+    await settle();
+    expect(rows).toContain(document.activeElement);
+    const first = must(rows[0]);
+    act(() => {
+      first.focus();
+    });
+    fireEvent.keyDown(first, { key: "ArrowUp" });
+    await settle();
+    expect(rows).toContain(document.activeElement);
+  });
+
+  test("T-UI-U5-04 arrow keys in the composer keep focus in the composer", async () => {
+    await threeChats("c2");
+    const c = composer();
+    act(() => {
+      c.focus();
+    });
+    fireEvent.keyDown(c, { key: "ArrowUp" });
+    fireEvent.keyDown(c, { key: "ArrowDown" });
+    await settle();
+    expect(document.activeElement).toBe(c);
+  });
+
+  test("T-UI-U5-05 each row's ⋯ opens the row menu, whose Delete chat deletes that row's chat", async () => {
+    const s = await threeChats("c2");
+    s.fr.on("chat.delete", () => ({ cloneDeleted: true }));
+    for (const id of ["c1", "c2", "c3"]) {
+      const label = moreOf(id).getAttribute("aria-label") ?? "";
+      expect(label.trim()).not.toBe("");
+      expect(label).not.toBe("⋯");
+    }
+    await click(moreOf("c1"));
+    const menu = within(itemOf("c1")).getByRole("menu");
+    await click(named("Delete chat", menu));
+    await click(named("Delete", dialogNamed("Delete chat")));
+    expect(s.fr.requests("chat.delete")).toEqual([{ chatId: "c1" }]);
+  });
+
+  test("T-UI-U5-06 Esc closes the menu opened from ⋯ and sends nothing", async () => {
+    const s = await threeChats("c2");
+    await click(moreOf("c1"));
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    await escape(document.activeElement ?? document.body);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(s.fr.requests("chat.delete")).toEqual([]);
+  });
+
+  test("T-UI-U5-07 right-click on a row still opens its menu", async () => {
+    await threeChats("c2");
+    fireEvent.contextMenu(must(itemOf("c1").querySelector(".chat-row")));
+    await settle();
+    expect(
+      named("Delete chat", within(itemOf("c1")).getByRole("menu")),
+    ).toBeTruthy();
+  });
+
+  test("T-UI-U5-08 every row has its + in the page, shown on hover, focus within and the open row, hidden without leaving the tab order", async () => {
+    await threeChats("c2");
+    for (const id of ["c1", "c2", "c3"]) {
+      expect(
+        within(itemOf(id)).getByRole("button", { name: /^Another chat in / }),
+      ).toBeTruthy();
+    }
+    const all = rules(await source("../styles.css"));
+    const hidden = cssRule(all, ".row-actions");
+    expect(hidden.body).toMatch(/opacity:\s*0\s*;/);
+    for (const r of all.filter((x) => /\.row-actions\b/.test(x.selector))) {
+      expect(r.body, r.selector).not.toMatch(/display:\s*none/);
+      expect(r.body, r.selector).not.toMatch(/visibility:\s*hidden/);
+    }
+    const shown = all.filter((r) => /opacity:\s*1\s*;/.test(r.body));
+    const selectors = shown.flatMap((r) =>
+      r.selector.split(",").map((x) => x.replace(/\s+/g, " ").trim()),
+    );
+    for (const want of [
+      ".chat-item:hover .row-actions",
+      ".chat-item:focus-within .row-actions",
+      ".chat-item.open .row-actions",
+    ]) {
+      expect(selectors).toContain(want);
+    }
+  });
+
+  test("T-UI-U5-09 the name line and the date line each stay on one line with an ellipsis, and the pill never wraps", async () => {
+    const all = rules(await source("../styles.css"));
+    for (const sel of [".chat-folder", ".chat-created"]) {
+      const body = all
+        .filter((r) => r.selector === sel)
+        .map((r) => r.body)
+        .join(";");
+      expect(body, sel).toMatch(/white-space:\s*nowrap/);
+      expect(body, sel).toMatch(/overflow:\s*hidden/);
+      expect(body, sel).toMatch(/text-overflow:\s*ellipsis/);
+    }
+    expect(cssRule(all, ".chat-meta .state").body).toMatch(
+      /white-space:\s*nowrap/,
+    );
+  });
+
+  test("T-UI-U5-10 a running chat's row shows its state as a pill with text", async () => {
+    await threeChats("c2");
+    const pill = must(itemOf("c3").querySelector(".chat-meta .state"));
+    expect(pill.classList.contains("running")).toBe(true);
+    expect(pill.textContent.trim()).not.toBe("");
+  });
+
+  test("T-UI-U5-11 rows are newest created first, and a state change does not reorder them", async () => {
+    const s = await threeChats("c2");
+    const order = () =>
+      Array.from(document.querySelectorAll(".chat-item")).map((li) =>
+        li.getAttribute("data-chat"),
+      );
+    expect(order()).toEqual(["c3", "c2", "c1"]);
+    await push(s, [
+      {
+        kind: "notification",
+        method: "chat.stateChanged",
+        params: {
+          chatId: "c1",
+          state: "running",
+          lastSeq: 1,
+          pendingAsk: false,
+        },
+      },
+    ]);
+    expect(order()).toEqual(["c3", "c2", "c1"]);
+  });
+
+  test("T-UI-U5-12 Cancel on a Delete card opened from ⋯ gives focus back to that ⋯", async () => {
+    await threeChats("c2");
+    const more = moreOf("c1");
+    act(() => {
+      more.focus();
+    });
+    await click(more);
+    await click(named("Delete chat", within(itemOf("c1")).getByRole("menu")));
+    await click(named("Cancel", dialogNamed("Delete chat")));
+    expect(document.activeElement).toBe(moreOf("c1"));
   });
 });

@@ -6,7 +6,7 @@ import type { ErrorDetail } from "../relay/types";
 
 const openCards: HTMLDialogElement[] = [];
 
-function fallbackFocus(): HTMLElement | null {
+export function fallbackFocus(): HTMLElement | null {
   const waiting = document.querySelector("[data-ask-live]") !== null;
   const composer = document.querySelector<HTMLElement>(".composer textarea");
   const row = document.querySelector<HTMLElement>(".chat-row.open");
@@ -73,10 +73,9 @@ function Card({
       dialog.removeEventListener("cancel", onCancel);
       dialog.removeEventListener("close", onStrayClose);
       openCards.splice(openCards.indexOf(dialog), 1);
-      const target = opener?.isConnected === true ? opener : fallbackFocus();
       queueMicrotask(() => {
         if (openCards.length === 0) {
-          target?.focus();
+          (opener?.isConnected === true ? opener : fallbackFocus())?.focus();
         }
       });
     };
