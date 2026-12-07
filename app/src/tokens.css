@@ -1,0 +1,59 @@
+:root {
+  --bg: #ffffff;
+  --panel: #f6f6f4;
+  --border: #e3e2de;
+  --text: #1f1e1c;
+  --muted: #74716b;
+  --accent: #c96442;
+  --danger: #b3261e;
+  --user: #f0eee9;
+  --scrim: rgb(0 0 0 / 25%);
+
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  --text-root: 14px;
+  --text-xs: 0.857rem;
+  --text-sm: 0.929rem;
+  --text-base: 1rem;
+  --text-lg: 1.143rem;
+  --leading: 1.5;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, monospace;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+
+  --shadow-menu: 0 4px 12px rgb(0 0 0 / 12%);
+  --shadow-card: 0 8px 24px rgb(0 0 0 / 16%);
+
+  --z-menu: 10;
+  --z-overlay: 100;
+
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+  --content-width: 820px;
+  --sidebar-width: 260px;
+  --card-width: 440px;
+  --pre-max-height: 320px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f1e1c;
+    --panel: #262522;
+    --border: #3a3935;
+    --text: #ecebe7;
+    --muted: #a19e97;
+    --user: #33312d;
+  }
+}
