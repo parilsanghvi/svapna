@@ -149,12 +149,13 @@ pub fn trailers(clone: &Path, c: &str) -> Vec<String> {
         .collect()
 }
 
-/// A commit's changed paths against its parent, as (path, status) with svapna's status words.
+/// A commit's changed paths against its parent, as (path, status) with svapna's status words; `-z` keeps paths verbatim, unquoted.
 pub fn changed(clone: &Path, c: &str) -> BTreeSet<(String, String)> {
-    gout(
+    let out = gout(
         clone,
         &[
             "diff-tree",
+            "-z",
             "--no-commit-id",
             "-r",
             "--root",
@@ -162,19 +163,20 @@ pub fn changed(clone: &Path, c: &str) -> BTreeSet<(String, String)> {
             "--name-status",
             c,
         ],
-    )
-    .lines()
-    .filter_map(|l| l.split_once('\t'))
-    .map(|(s, p)| {
-        let st = match s {
-            "A" => "added",
-            "D" => "deleted",
-            "T" => "typeChanged",
-            _ => "modified",
-        };
-        (p.to_owned(), st.to_owned())
-    })
-    .collect()
+    );
+    let fields: Vec<&str> = out.split('\0').filter(|f| !f.is_empty()).collect();
+    fields
+        .chunks_exact(2)
+        .map(|pair| {
+            let st = match pair[0] {
+                "A" => "added",
+                "D" => "deleted",
+                "T" => "typeChanged",
+                _ => "modified",
+            };
+            (pair[1].to_owned(), st.to_owned())
+        })
+        .collect()
 }
 
 /// A revision's tree.
