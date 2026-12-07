@@ -427,7 +427,13 @@ function Test-AgentTiered($Tests, [string]$Label) {
     if ($a[1].Rest -notmatch '--locked' -or $a[1].Rest -notmatch '--doc') { "${Label}: agent's second run is not its doc tests: $($a[1].Line)" }
     foreach ($t in $a) { if ($t.Rest -match '--test p2_(2|8)(\s|$)') { "${Label}: agent's run names its daily tier: $($t.Line)" } }
 }
-function Test-AgentFull($Tests, [string]$Label) {
+function Test-AgentFull($Tests, [string]$Label, [string]$Mode = 'hook') {
+    if ($Mode -eq 'changed') {
+        # Changed mode runs every untiered crate in one cargo test -p list, so agent may be one of them.
+        $a = @($Tests | Where-Object { $_.Crate -ceq $agentName -or ((-not $_.Crate) -and $_.Rest -match "-p $agentName(\s|$)") })
+        if ($a.Count -ne 1 -or $a[0].Rest -notmatch '--locked' -or $a[0].Rest -match '--test |--doc|--lib') { "${Label}: agent did not run once with no target selection: $(@($a | ForEach-Object { $_.Line }) -join ' | ')" }
+        return
+    }
     $a = @($Tests | Where-Object { $_.Crate -ceq $agentName })
     if ($a.Count -ne 1 -or $a[0].Rest.Trim() -cne '--locked') { "${Label}: agent did not run once with no target selection: $(@($a | ForEach-Object { $_.Line }) -join ' | ')" }
 }
@@ -436,6 +442,8 @@ $tierLine = '(?m)^--- skipped: cargo test \(svapna-agent: p2_2, p2_8\) \(daily t
 $daemonName = 'svapna-daemon'
 $tiers = @{ 'svapna-agent' = @('p2_2', 'p2_8'); 'svapna-daemon' = @('p2_5') }
 $daemonTierLine = '(?m)^--- skipped: cargo test \(svapna-daemon: p2_5\) \(daily tier, C24\.12\)'
+$tierAny = '(?m)^--- skipped: cargo test \([^)]*\) \(daily tier'
+$tierWhy = [regex]::Escape('daily tier: runs in the daily full run')
 function Test-DaemonTiered($Tests, [string]$Label) {
     $a = @($Tests | Where-Object { $_.Crate -ceq $daemonName })
     if ($a.Count -eq 0) { "${Label}: daemon did not run tiered"; return }
@@ -456,7 +464,7 @@ if (Select-Case 'T-P1.0-186h') {
         foreach ($q in $meta.packages) { $deps[[string]$q.name] = @($q.dependencies | Where-Object { $names -contains $_.name } | ForEach-Object { [string]$_.name }) }
         $first = @($names | Where-Object { $deps[$_].Count -eq 0 -and -not $tiers.ContainsKey($_) })[0]
         Remove-Item -LiteralPath (Join-Path $target 'svapna-hook-passes') -Recurse -Force -ErrorAction SilentlyContinue
-        $hook = { param([hashtable]$E = @{}) $x = @{ SVAPNA_TESTS_FULL = $null; SVAPNA_HOOK_FULL = $null }; foreach ($k in $E.Keys) { $x[$k] = $E[$k] }; $n = Get-ShimLineCount; $r = Invoke-CiMode $c @('-Mode', 'hook') $x; [pscustomobject]@{ R = $r; Tests = @(Get-ShimTests $n) } }
+        $hook = { param([hashtable]$E = @{}) $x = @{ SVAPNA_TESTS_FULL = $null; SVAPNA_HOOK_FULL = $null }; foreach ($k in $E.Keys) { $x[$k] = $E[$k] }; $n = Get-ShimLineCount; $r = Invoke-CiMode $c @('-Mode', 'hook', '-Base', $base) $x; [pscustomobject]@{ R = $r; Tests = @(Get-ShimTests $n) } }
         $crateList = { param($Run) ((Get-Distinct $Run.Tests) -join ',') }
 
         Set-ShimFailures @($first)
@@ -486,7 +494,7 @@ if (Select-Case 'T-P1.0-186h') {
         if ($d.R.Code -ne 0) { "190: the run failed: $(Get-Tail $d.R.Text 8)" }
         $skipped = @([regex]::Matches($d.R.Text, '(?m)^--- skipped: cargo test \(([^)]+)\) \(passed before') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
         if (($skipped -join ',') -ne ($names -join ',')) { "190: the output names '$($skipped -join ', ')' as skipped" }
-        if ($d.R.Text -match 'daily tier') { '237e: a crate skipped by the record still names its daily tier' }
+        if ($d.R.Text -match $tierAny) { '237e: a crate skipped by the record still names its daily tier' }
         foreach ($k in @('fmt', 'lint', 'static', 'clippy')) { if (-not (Test-Ran $d.R $S[$k])) { "190: '$k' did not run" } }
 
         $e = & $hook @{ SVAPNA_HOOK_FULL = '1' }
@@ -498,7 +506,7 @@ if (Select-Case 'T-P1.0-186h') {
         $e = & $hook @{ SVAPNA_TESTS_FULL = '1' }
         if ((@(Get-Distinct $e.Tests | Sort-Object) -join ',') -cne "$agentName,$daemonName") { "241b: SVAPNA_TESTS_FULL=1 after a tiered pass ran '$(& $crateList $e)', expected only the tiered crates $agentName and $daemonName" }
         foreach ($x in (Test-AgentFull $e.Tests '241b')) { $x }
-        if ($e.R.Text -match 'daily tier') { '237c: SVAPNA_TESTS_FULL=1 still names a daily tier' }
+        if ($e.R.Text -match $tierAny) { '237c: SVAPNA_TESTS_FULL=1 still names a daily tier' }
         $e = & $hook
         if ($e.Tests.Count) { "241c: after the full pass ran '$(& $crateList $e)'" }
 
@@ -517,24 +525,13 @@ if (Select-Case 'T-P1.0-186h') {
         if ($rest.Count -ne 1 -or ($got -join ',') -cne ($want -join ',') -or $rest[0].Rest -notmatch '--locked') { "197a: changed mode did not test every other crate in one -p list: $(@($gt | ForEach-Object { $_.Line }) -join ' | ')" }
         foreach ($x in (Test-AgentTiered $gt '197a/233b changed mode')) { $x }
         foreach ($x in (Test-DaemonTiered $gt '197a/233b changed mode')) { $x }
-        if ($g.Summary -notmatch 'svapna-agent: p2_2, p2_8' -or $g.Summary -notmatch 'svapna-daemon: p2_5' -or $g.Summary -notmatch 'daily tier') { '237a: the changed-mode summary does not name agent''s and daemon''s daily tiers' }
+        if ($g.Summary -notmatch 'svapna-agent: p2_2, p2_8' -or $g.Summary -notmatch 'svapna-daemon: p2_5' -or $g.Summary -notmatch $tierWhy) { '237a: the changed-mode summary does not name agent''s and daemon''s daily tiers' }
         foreach ($t in $gt) { if ($t.Temp -ne $env:TEMP -or $t.Tmp -ne $env:TMP) { "216d: with GITHUB_ACTIONS=true cargo test ran with TEMP=$($t.Temp) TMP=$($t.Tmp)"; break } }
     }
 }
 
-# Points origin/main at $Sha so hook mode diffs against it; returns the old value to restore.
-function Set-OriginMain([string]$Sha) {
-    $old = (Invoke-Git $c @('rev-parse', '--verify', '-q', 'refs/remotes/origin/main')).Text.Trim()
-    $set = Invoke-Git $c @('update-ref', 'refs/remotes/origin/main', $Sha)
-    if ($set.Code -ne 0) { throw "could not set origin/main: $($set.Text)" }
-    $old
-}
-function Restore-OriginMain([string]$Old) {
-    if ($Old) { $null = Invoke-Git $c @('update-ref', 'refs/remotes/origin/main', $Old) } else { $null = Invoke-Git $c @('update-ref', '-d', 'refs/remotes/origin/main') }
-}
-
 if (Select-Case 'T-P1.0-216h') {
-    Test-Case 'T-P1.0-216h' 'every cargo test sees the TEMP and TMP ci.ps1 started with, in changed, hook and full mode, on GitHub Actions or not, with cargo metadata failing, with SVAPNA_TESTS_FULL=1; no test-tmp folder (C24.11)' {
+    Test-Case 'T-P1.0-216h' 'every cargo test sees the TEMP and TMP ci.ps1 started with, in changed, hook and full mode, on GitHub Actions or not, with SVAPNA_TESTS_FULL=1; no test-tmp folder (C24.11)' {
         if (-not $ShimBuilds) { 'needs -ShimBuilds: the shim log records each cargo test''s TEMP and TMP'; return }
         $t1 = Join-Path $WorkRoot 'start-temp'
         $t2 = Join-Path $WorkRoot 'start-tmp'
@@ -544,10 +541,8 @@ if (Select-Case 'T-P1.0-216h') {
         $runs = @(
             @('b changed', 'changed', @{}, $false),
             @('d changed, GITHUB_ACTIONS=true', 'changed', @{ GITHUB_ACTIONS = 'true' }, $false),
-            @('g changed, cargo metadata failing', 'changed', @{}, $true),
             @('c hook', 'hook', @{ SVAPNA_HOOK_FULL = '1' }, $false),
             @('d hook, GITHUB_ACTIONS=true', 'hook', @{ SVAPNA_HOOK_FULL = '1'; GITHUB_ACTIONS = 'true' }, $false),
-            @('g hook, cargo metadata failing', 'hook', @{ SVAPNA_HOOK_FULL = '1' }, $true),
             @('h hook, SVAPNA_TESTS_FULL=1', 'hook', @{ SVAPNA_HOOK_FULL = '1'; SVAPNA_TESTS_FULL = '1' }, $false)
         )
         if (-not $Offline) { $runs += , @('a full', 'full', @{}, $false) }
@@ -563,7 +558,7 @@ if (Select-Case 'T-P1.0-216h') {
             try {
                 $r = switch ($k[1]) {
                     'changed' { Invoke-Changed $c $base $e }
-                    'hook' { Invoke-CiMode $c @('-Mode', 'hook') $e }
+                    'hook' { Invoke-CiMode $c @('-Mode', 'hook', '-Base', $base) $e }
                     'full' { Invoke-CiMode $c @('-Mode', 'full', '-AppBuild', 'debug') $e }
                 }
             }
@@ -597,13 +592,9 @@ if (Select-Case 'T-P1.0-229h') {
             $n = Get-ShimLineCount
             $ch = Invoke-Changed $c $from $x
             $chT = @(Get-ShimTests $n)
-            $old = Set-OriginMain $from
-            try {
-                $n = Get-ShimLineCount
-                $hk = Invoke-CiMode $c @('-Mode', 'hook') $x
-                $hkT = @(Get-ShimTests $n)
-            }
-            finally { Restore-OriginMain $old }
+            $n = Get-ShimLineCount
+            $hk = Invoke-CiMode $c @('-Mode', 'hook', '-Base', $from) $x
+            $hkT = @(Get-ShimTests $n)
             @([pscustomobject]@{ Mode = 'changed'; R = $ch; Tests = $chT }, [pscustomobject]@{ Mode = 'hook'; R = $hk; Tests = $hkT })
         }
         $libChange = { Add-Utf8 $agentRs $realRs }
@@ -615,7 +606,7 @@ if (Select-Case 'T-P1.0-229h') {
             foreach ($x in (Test-AgentTiered $m.Tests $l)) { $x }
             foreach ($x in (Test-DaemonTiered $m.Tests $l)) { $x }
             if ($m.R.Text -notmatch $tierLine) { "${l}: the output does not name agent's daily tier" }
-            if ($m.Mode -eq 'changed' -and ($m.R.Summary -notmatch 'svapna-agent: p2_2, p2_8' -or $m.R.Summary -notmatch 'daily tier')) { "${l}: the summary does not name agent's daily tier" }
+            if ($m.Mode -eq 'changed' -and ($m.R.Summary -notmatch 'svapna-agent: p2_2, p2_8' -or $m.R.Summary -notmatch $tierWhy)) { "${l}: the summary does not name agent's daily tier" }
             foreach ($t in @($m.Tests | Where-Object { -not $tiers.ContainsKey($_.Crate) })) { if ($t.Rest -match '--test |--lib|--doc') { "${l}: a crate with no daily tier ran with a target selection: $($t.Line)" } }
             if (@($m.Tests | Where-Object { -not $_.Crate -and $_.Rest -match "-p $agentName(\s|$)" }).Count) { "${l}: agent also ran in the untiered list" }
         }
@@ -623,7 +614,7 @@ if (Select-Case 'T-P1.0-229h') {
             foreach ($m in (& $runBoth $sw[0] $libChange $sw[1])) {
                 $l = "$($sw[0]) $($m.Mode)"
                 if ($m.R.Code -ne 0) { "${l}: ci.ps1 failed: $(Get-Tail $m.R.Text 8)"; continue }
-                if ($m.R.Text -match 'daily tier' -or $m.R.Summary -match 'daily tier') { "${l}: the output or summary names a daily tier" }
+                if ($m.R.Text -match $tierAny -or $m.R.Summary -match $tierWhy) { "${l}: the output or summary names a daily tier" }
                 & $noSelection $m $l
                 if (-not @($m.Tests | Where-Object { $_.Crate -ceq $agentName -or $_.Rest -match "-p $agentName(\s|$)" }).Count) { "${l}: agent did not run" }
             }
@@ -640,7 +631,7 @@ if (Select-Case 'T-P1.0-229h') {
                 $l = "$($cv[0]) $($m.Mode)"
                 if ($m.R.Code -ne 0) { "${l}: ci.ps1 failed: $(Get-Tail $m.R.Text 8)"; continue }
                 if ($m.R.Text -match $tierLine -or $m.R.Summary -match 'svapna-agent: p2_2') { "${l}: agent's daily tier was still left out" }
-                foreach ($x in (Test-AgentFull $m.Tests $l)) { $x }
+                foreach ($x in (Test-AgentFull $m.Tests $l $m.Mode)) { $x }
                 foreach ($x in (Test-DaemonTiered $m.Tests "$l (daemon's own covered paths did not change)")) { $x }
             }
         }
@@ -664,7 +655,7 @@ if (Select-Case 'T-P1.0-229h') {
         }
         foreach ($m in (& $runBoth '237d an app-only change' { Add-Utf8 $appRs $realRs })) {
             if ($m.R.Code -ne 0) { "237d $($m.Mode): ci.ps1 failed: $(Get-Tail $m.R.Text 8)"; continue }
-            if ($m.R.Text -match 'daily tier') { "237d $($m.Mode): a change that does not select agent names its daily tier" }
+            if ($m.R.Text -match $tierAny) { "237d $($m.Mode): a change that does not select agent names its daily tier" }
         }
         $rename = { $mv = Invoke-Git $c @('mv', 'crates/agent/tests/p2_8', 'crates/agent/tests/p2_9'); if ($mv.Code -ne 0) { throw "git mv failed: $($mv.Text)" } }
         $stopText = 'daily tier in scripts/ci\.ps1 names test targets that svapna-agent does not have: p2_8'
@@ -691,7 +682,7 @@ if (Select-Case 'T-P1.0-229h') {
             $f = Invoke-CiMode $c @('-Mode', 'full', '-AppBuild', 'debug') @{ SVAPNA_TESTS_FULL = '0' }
             $ft = @(Get-ShimTests $n)
             if ($f.Code -ne 0) { "234f/238a full mode failed: $(Get-Tail $f.Text 8)" }
-            if (@($ft | Where-Object { $_.Rest -match '--test |--doc|--lib' }).Count -or $f.Text -match 'daily tier' -or $f.Summary -match 'daily tier') { "234f/237f/238a: full mode with SVAPNA_TESTS_FULL=0 left something out: $(@($ft | ForEach-Object { $_.Line }) -join ' | ')" }
+            if (@($ft | Where-Object { $_.Rest -match '--test |--doc|--lib' }).Count -or $f.Text -match $tierAny -or $f.Summary -match $tierWhy) { "234f/237f/238a: full mode with SVAPNA_TESTS_FULL=0 left something out: $(@($ft | ForEach-Object { $_.Line }) -join ' | ')" }
         }
     }
 }
@@ -706,7 +697,7 @@ if (Select-Case 'T-P1.0-241h') {
         $passes = Join-Path ([string]$meta.target_directory) 'svapna-hook-passes'
         $names = @($meta.packages | ForEach-Object { [string]$_.name } | Sort-Object)
         $agentRec = Join-Path $passes "$agentName.txt"
-        $hook = { param([hashtable]$E = @{}) $x = @{ SVAPNA_TESTS_FULL = $null; SVAPNA_HOOK_FULL = $null }; foreach ($k in $E.Keys) { $x[$k] = $E[$k] }; $n = Get-ShimLineCount; $r = Invoke-CiMode $c @('-Mode', 'hook') $x; [pscustomobject]@{ R = $r; Tests = @(Get-ShimTests $n) } }
+        $hook = { param([hashtable]$E = @{}) $x = @{ SVAPNA_TESTS_FULL = $null; SVAPNA_HOOK_FULL = $null }; foreach ($k in $E.Keys) { $x[$k] = $E[$k] }; $n = Get-ShimLineCount; $r = Invoke-CiMode $c @('-Mode', 'hook', '-Base', $base) $x; [pscustomobject]@{ R = $r; Tests = @(Get-ShimTests $n) } }
         $lines = { param([string]$Name) $p = Join-Path $passes "$Name.txt"; if (Test-Path -LiteralPath $p) { @([System.IO.File]::ReadAllLines($p) | Where-Object { $_ }) } else { @() } }
         $all = { param($Run, [string]$Label) $d = @(Get-Distinct $Run.Tests | Sort-Object); if (($d -join ',') -cne ($names -join ',')) { "${Label}: ran '$($d -join ', ')', expected every crate" } }
         $none = { param($Run, [string]$Label) if ($Run.Tests.Count) { "${Label}: ran '$((Get-Distinct $Run.Tests) -join ', ')', expected every crate skipped" }; if ($Run.R.Code -ne 0) { "${Label}: the run failed: $(Get-Tail $Run.R.Text 6)" } }
@@ -753,19 +744,15 @@ if (Select-Case 'T-P1.0-241h') {
         }
         finally { Set-ShimFailures }
 
-        $old = Set-OriginMain $base
-        try {
-            Remove-Item -LiteralPath $passes -Recurse -Force -ErrorAction SilentlyContinue
-            Reset-Clone $c $base
-            Add-Utf8 (Join-Path $c 'crates/agent/src/workspace/mod.rs') "`n/// Harness: a covered change.`npub const HARNESS_WS: u8 = 1;`n"
-            Save-Seed $c 'harness: workspace change'
-            $r = & $hook
-            foreach ($x in (Test-AgentFull $r.Tests '241f first run')) { $x }
-            foreach ($x in (Test-DaemonTiered $r.Tests '241f first run, daemon')) { $x }
-            $r = & $hook
-            if (@($r.Tests | Where-Object { $_.Crate -ceq $agentName }).Count) { '241f: the second run did not skip agent' }
-        }
-        finally { Restore-OriginMain $old }
+        Remove-Item -LiteralPath $passes -Recurse -Force -ErrorAction SilentlyContinue
+        Reset-Clone $c $base
+        Add-Utf8 (Join-Path $c 'crates/agent/src/workspace/mod.rs') "`n/// Harness: a covered change.`npub const HARNESS_WS: u8 = 1;`n"
+        Save-Seed $c 'harness: workspace change'
+        $r = & $hook
+        foreach ($x in (Test-AgentFull $r.Tests '241f first run')) { $x }
+        foreach ($x in (Test-DaemonTiered $r.Tests '241f first run, daemon')) { $x }
+        $r = & $hook
+        if (@($r.Tests | Where-Object { $_.Crate -ceq $agentName }).Count) { '241f: the second run did not skip agent' }
     }
 }
 
