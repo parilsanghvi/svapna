@@ -1182,7 +1182,15 @@ export class AppStore {
   async setKey(key: string): Promise<boolean> {
     try {
       await this.relay.setKey(PROVIDER, key);
-      this.set({ hasKey: true, keySaved: true });
+      const open = this.state.openChatId;
+      const view = open === null ? undefined : this.state.views[open];
+      // U4: the card closes on save unless a stopped task waits for Continue (S8, C22).
+      if (view?.lastStop !== null && view?.lastStop !== undefined) {
+        this.set({ hasKey: true, keySaved: true });
+      } else {
+        this.set({ hasKey: true });
+        this.closeKeyCard();
+      }
       return true;
     } catch (e) {
       this.set({ banner: requestErrorCopy(e) });

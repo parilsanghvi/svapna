@@ -4,7 +4,7 @@ import { type AppStore, useAppState } from "../model/store";
 import { DELETE_COPY } from "../model/copy";
 import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
 import { Escaped } from "./AskCard";
-import { WorkspaceLine } from "./Workspace";
+import { CopyButton, WorkspaceLine } from "./Workspace";
 import { Sidebar, StatusLine } from "./Chrome";
 import { Composer } from "./Composer";
 import { ChatRows } from "./Rows";
@@ -173,18 +173,7 @@ export function App({ store }: { store: AppStore }) {
                 {deleteNotice.unbrought
                   ? DELETE_COPY.keptUnbrought
                   : DELETE_COPY.keptUnchecked}
-                <button
-                  type="button"
-                  className="copy"
-                  onClick={() => {
-                    const path = deleteNotice.path ?? "";
-                    void navigator.clipboard
-                      .writeText(path)
-                      .catch(() => undefined);
-                  }}
-                >
-                  Copy
-                </button>
+                <CopyButton text={deleteNotice.path} />
               </>
             )}
             <button

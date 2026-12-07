@@ -1092,11 +1092,9 @@ describe("R: rules lines", () => {
     expect(lines[1]).toContain(
       "svapna can't read the permission rules in C:\\h\\rules\\p-c2.toml, so it asks for every action until the file is fixed.",
     );
-    for (const l of lines) {
-      expect(l).toContain(
-        "svapna checks commands before they run and asks you when it isn't sure. This lowers risk; it is not a security boundary.",
-      );
-    }
+    const c1 =
+      "svapna checks commands before they run and asks you when it isn't sure. This lowers risk; it is not a security boundary.";
+    expect(document.body.textContent.split(c1)).toHaveLength(2);
     expect(hasButton("Acknowledge")).toBe(true);
     await push(s, [rulesStatus("p-c1", "ok")]);
     expect(document.querySelectorAll(".notice.rules")).toHaveLength(1);

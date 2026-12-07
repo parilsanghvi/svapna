@@ -1,6 +1,6 @@
 // Blocking cards: daemon died, connection errors, the key, the project identity question (P1.6 S3, S8, S10, S11).
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
-import { DELETE_COPY, connectErrorCopy } from "../model/copy";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { DELETE_COPY, KEY_COPY, connectErrorCopy } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import type { ErrorDetail } from "../relay/types";
 
@@ -207,14 +207,19 @@ export function KeyCard({ store }: { store: AppStore }) {
   const open = useAppState(store, () => store.keyCardOpen());
   const saved = useAppState(store, (s) => s.keySaved);
   const input = useRef<HTMLInputElement>(null);
+  const field = useId();
+  const [empty, setEmpty] = useState(false);
   if (!open) {
     return null;
   }
   const save = () => {
     const el = input.current;
     if (el === null || el.value.trim() === "") {
+      setEmpty(true);
+      el?.focus();
       return;
     }
+    setEmpty(false);
     const key = el.value;
     el.value = "";
     void store.setKey(key);
@@ -250,15 +255,40 @@ export function KeyCard({ store }: { store: AppStore }) {
         >
           <p>
             svapna needs a Gemini API key. It is kept in Windows Credential
-            Manager.
+            Manager.{" "}
+            <a
+              className="md-link"
+              role="link"
+              tabIndex={0}
+              title={KEY_COPY.getKeyUrl}
+              onClick={(e) => {
+                e.preventDefault();
+                store.openUrl(KEY_COPY.getKeyUrl);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  store.openUrl(KEY_COPY.getKeyUrl);
+                }
+              }}
+            >
+              {KEY_COPY.getKey}
+            </a>
           </p>
+          <label className="field-label" htmlFor={field}>
+            {KEY_COPY.label}
+          </label>
           <input
             ref={input}
+            id={field}
             type="password"
             autoComplete="off"
-            aria-label="Gemini API key"
             spellCheck={false}
+            aria-invalid={empty}
+            onInput={() => {
+              setEmpty(false);
+            }}
           />
+          {empty && <div className="field-error">{KEY_COPY.empty}</div>}
           <div className="actions">
             <button type="submit" className="primary">
               Save key

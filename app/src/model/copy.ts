@@ -448,6 +448,7 @@ export const WORKSPACE_COPY = {
   branch: "Branch",
   path: "Private copy",
   copy: "Copy",
+  copied: "Copied",
   skipped: "Not copied in:",
   bringBack: "To bring work back, run these in Git Bash in your checkout.",
   cherryPick: "Fetch the branch and cherry-pick the task commits:",
@@ -514,6 +515,13 @@ export const DELETE_COPY = {
     "svapna couldn't delete the chat's private copy yet. It finishes deleting it the next time it starts.",
   busy: "This chat is running. Stop it first, then delete it.",
   deleted: "This chat was deleted",
+};
+
+export const KEY_COPY = {
+  label: "Gemini API key",
+  empty: "Paste your key first.",
+  getKey: "Get a key",
+  getKeyUrl: "https://aistudio.google.com/apikey",
 };
 
 export const RULES_COPY = {
