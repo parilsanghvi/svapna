@@ -1,0 +1,482 @@
+// The app against a mock relay with fixed scenarios, for the on-demand screenshots (scripts/tests/ui-shots.ps1); never built or shipped.
+import { createRoot } from "react-dom/client";
+import type { ChatEvent } from "../src/generated/ChatEvent";
+import type { ChatInfo } from "../src/generated/ChatInfo";
+import type { HelloResult } from "../src/generated/HelloResult";
+import { AppStore } from "../src/model/store";
+import type {
+  AllowedMethod,
+  BatchItem,
+  DaemonStatus,
+  EventBatch,
+  Relay,
+} from "../src/relay/types";
+import { App } from "../src/ui/App";
+import "../src/styles.css";
+
+const query = new URLSearchParams(location.search);
+const scenario = query.get("s") ?? "chat";
+
+const HELLO: HelloResult = {
+  protocolVersion: 4,
+  daemonVersion: { semver: "0.1.0", buildId: "e0b0976c1f2a" },
+  runningTasks: 0,
+};
+
+function info(
+  chatId: string,
+  folder: string,
+  state: ChatInfo["state"],
+  createdAt: string,
+  extra: Partial<ChatInfo> = {},
+): ChatInfo {
+  return {
+    chatId,
+    projectId: `p-${folder}`,
+    folder,
+    state,
+    createdAt,
+    lastSeq: 0,
+    mode: "ask",
+    pendingAsk: false,
+    openTask: false,
+    workspaceState: "ready",
+    ...extra,
+  };
+}
+
+const busy = ["chat", "shell", "running"].includes(scenario);
+
+const chats: ChatInfo[] =
+  scenario === "empty" || scenario === "key"
+    ? []
+    : [
+        info(
+          "c1",
+          "E:\\svapna",
+          busy ? "running" : "idle",
+          "2026-12-06T17:40:00Z",
+          { pendingAsk: scenario === "chat", openTask: true },
+        ),
+        info("c2", "E:\\svapna", "idle", "2026-12-06T11:02:00Z"),
+        info(
+          "c3",
+          "C:\\Users\\paril\\code\\portfolio-site-nextjs-with-a-really-long-name",
+          "stopped",
+          "2026-12-05T21:15:00Z",
+        ),
+        info(
+          "c4",
+          "D:\\work\\payments-service",
+          "interrupted",
+          "2026-12-04T09:30:00Z",
+        ),
+        info("c5", "D:\\work\\notes", "idle", "2026-12-01T08:00:00Z", {
+          workspaceState: "readOnly",
+        }),
+      ];
+
+const LONG_MARKDOWN = `I looked at the retry loop in \`crates/daemon/src/model.rs\`. Three things stand out:
+
+1. The backoff ignores the **Retry-After** header.
+2. \`attempt\` is never reset after a success.
+3. Errors from the stream are swallowed.
+
+| File | Lines | Change |
+| --- | --- | --- |
+| model.rs | 120-164 | honour Retry-After |
+| stream.rs | 40-52 | surface errors |
+
+\`\`\`rust
+fn backoff(attempt: u32, retry_after: Option<Duration>) -> Duration {
+    retry_after.unwrap_or_else(|| Duration::from_millis(250 * 2u64.pow(attempt)))
+}
+\`\`\`
+
+I'll make the edit now. See [the RFC](https://www.rfc-editor.org/rfc/rfc9110#field.retry-after).`;
+
+function events(): ChatEvent[] {
+  const list: ChatEvent[] = [
+    {
+      type: "userMessage",
+      messageId: "u1",
+      spans: [
+        {
+          text: "The retry loop hammers Gemini when it's rate limited. Find out why and fix it.",
+          origin: "typed",
+        },
+      ],
+    },
+    { type: "taskState", taskId: "t1", state: "running" },
+    { type: "messageStarted", messageId: "m1", role: "model" },
+    {
+      type: "textDelta",
+      messageId: "m1",
+      partIndex: 0,
+      text: "Let me look at how retries work.",
+    },
+    { type: "partEnd", messageId: "m1", partIndex: 0 },
+    {
+      type: "toolCall",
+      messageId: "m1",
+      partIndex: 1,
+      callId: "k1",
+      name: "search",
+      args: { pattern: "retry", path: "crates" },
+    },
+    {
+      type: "toolCall",
+      messageId: "m1",
+      partIndex: 2,
+      callId: "k2",
+      name: "read_file",
+      args: { path: "crates/daemon/src/model.rs" },
+    },
+    { type: "messageEnded", messageId: "m1", finishReason: "STOP" },
+    {
+      type: "toolResult",
+      callId: "k1",
+      name: "search",
+      outcome: "ok",
+      display: 'search "retry" in crates (14 matches)',
+    },
+    {
+      type: "toolResult",
+      callId: "k2",
+      name: "read_file",
+      outcome: "ok",
+      display: "read crates/daemon/src/model.rs (412 lines)",
+    },
+    { type: "retrying", attempt: 1, waitSeconds: 4, reason: "rateLimited" },
+    { type: "messageStarted", messageId: "m2", role: "model" },
+    { type: "textDelta", messageId: "m2", partIndex: 0, text: LONG_MARKDOWN },
+    { type: "partEnd", messageId: "m2", partIndex: 0 },
+    {
+      type: "toolCall",
+      messageId: "m2",
+      partIndex: 1,
+      callId: "k3",
+      name: "run_shell",
+      args: { command: "cargo test -p daemon retry" },
+    },
+    { type: "messageEnded", messageId: "m2", finishReason: "STOP" },
+    {
+      type: "toolResult",
+      callId: "k3",
+      name: "run_shell",
+      outcome: "error",
+      display: "cargo test -p daemon retry (exit 101)",
+    },
+    {
+      type: "permissionAsked",
+      askId: "a0",
+      callId: "k0",
+      tool: "run_shell",
+      summary: "cargo fmt",
+      reasons: ["defaultAsk"],
+      alwaysAllow: "cargo fmt",
+    },
+    {
+      type: "permissionAnswered",
+      askId: "a0",
+      answer: "alwaysAllow",
+      ruleId: "r1",
+    },
+    {
+      type: "taskFinished",
+      taskId: "t1",
+      by: "agent",
+      closedAs: "done",
+      commit: "9f3c2a1b7e",
+      filesChanged: 2,
+      checks: "noneRan",
+      flags: [],
+    },
+    {
+      type: "taskBringBackHeld",
+      taskIds: ["t1"],
+      reason: "changedSince",
+      paths: ["crates/daemon/src/model.rs"],
+      detail: null,
+      savedTo: null,
+    },
+    {
+      type: "userMessage",
+      messageId: "u2",
+      spans: [
+        {
+          text: "Now also make the backoff honour Retry-After from the response headers please, and add a test.",
+          origin: "typed",
+        },
+      ],
+    },
+    { type: "taskState", taskId: "t2", state: "running" },
+    { type: "messageStarted", messageId: "m3", role: "model" },
+    {
+      type: "textDelta",
+      messageId: "m3",
+      partIndex: 0,
+      text: "Making the change.",
+    },
+    { type: "partEnd", messageId: "m3", partIndex: 0 },
+    {
+      type: "toolCall",
+      messageId: "m3",
+      partIndex: 1,
+      callId: "k4",
+      ...(scenario === "shell"
+        ? {
+            name: "run_shell",
+            args: {
+              command: "git push --force origin HEAD:main && rm -rf target",
+            },
+          }
+        : {
+            name: "edit_file",
+            args: {
+              path: "crates/daemon/src/model.rs",
+              oldString:
+                "    let wait = backoff(attempt);\n    sleep(wait).await;",
+              newString:
+                '    let wait = backoff(attempt, retry_after(&resp));\n    tracing::debug!(?wait, "rate limited");\n    sleep(wait).await;',
+            },
+          }),
+    },
+    { type: "messageEnded", messageId: "m3", finishReason: "STOP" },
+  ];
+  if (scenario === "chat") {
+    list.push({
+      type: "permissionAsked",
+      askId: "a1",
+      callId: "k4",
+      tool: "edit_file",
+      summary: "E:\\svapna-scratch\\clones\\c1\\crates\\daemon\\src\\model.rs",
+      reasons: ["defaultAsk"],
+      alwaysAllow: "edit crates/daemon/**",
+      description: null,
+    });
+  }
+  if (scenario === "shell") {
+    list.push({
+      type: "permissionAsked",
+      askId: "a2",
+      callId: "k4",
+      tool: "run_shell",
+      summary: "git push --force origin HEAD:main && rm -rf target",
+      reasons: ["notFullyParsed"],
+      alwaysAllow: null,
+      description: "Push the fix and clean the build folder.",
+    });
+  }
+  if (scenario === "stopped") {
+    list.push(
+      {
+        type: "toolResult",
+        callId: "k4",
+        name: "edit_file",
+        outcome: "ok",
+        display: "edit crates/daemon/src/model.rs (+12 -3)",
+      },
+      {
+        type: "error",
+        kind: "quotaExhausted",
+        message: "Gemini's daily quota is used up. Try again after it resets.",
+      },
+      {
+        type: "taskState",
+        taskId: "t2",
+        state: "stopped",
+        reason: "quotaExhausted",
+      },
+    );
+  }
+  return list;
+}
+
+function note(method: string, params: unknown): BatchItem {
+  return { kind: "notification", method, params };
+}
+
+class MockRelay implements Relay {
+  private onBatch: ((batch: EventBatch) => void) | null = null;
+  private batchId = 1;
+
+  private push(items: BatchItem[]): void {
+    this.onBatch?.({ batchId: this.batchId++, items });
+  }
+
+  daemonRequest(method: AllowedMethod, params: object): Promise<unknown> {
+    switch (method) {
+      case "chat.list":
+        return Promise.resolve({ chats });
+      case "provider.hasKey":
+        return Promise.resolve({ hasKey: scenario !== "key" });
+      case "chat.subscribe":
+        return Promise.resolve(
+          this.subscribe((params as { chatId: string }).chatId),
+        );
+      default:
+        return Promise.resolve({});
+    }
+  }
+
+  private subscribe(chatId: string): { lastSeq: number } {
+    if (chatId !== "c1") {
+      return { lastSeq: 0 };
+    }
+    const list = events();
+    const state =
+      scenario === "stopped" ? "stopped" : busy ? "running" : "idle";
+    window.setTimeout(() => {
+      this.push([
+        note("chat.workspace", {
+          chatId,
+          state: "ready",
+          kind: "clone",
+          path: "E:\\svapna-scratch\\clones\\c1",
+          branch: "svapna/c1",
+          sourceBranch: "main",
+          baseCommit: "e0b0976c1f",
+          report: {
+            copied: 3,
+            deleted: 0,
+            bytes: 48213,
+            skipped: [{ path: ".env", reason: "secret" }],
+          },
+        }),
+        ...list.map((event, i) =>
+          note("chat.event", { chatId, seq: i + 1, event }),
+        ),
+        note("chat.stateChanged", {
+          chatId,
+          state,
+          lastSeq: list.length,
+          pendingAsk: scenario === "chat" || scenario === "shell",
+        }),
+        ...(scenario === "running"
+          ? [
+              note("chat.queueChanged", {
+                chatId,
+                pending: [
+                  {
+                    queueId: "q1",
+                    spans: [
+                      {
+                        text: "Also check the stream retry path in stream.rs while you're there",
+                        origin: "typed",
+                      },
+                    ],
+                  },
+                ],
+                returned: [],
+              }),
+            ]
+          : []),
+      ]);
+    }, 30);
+    return { lastSeq: list.length };
+  }
+
+  setKey(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  daemonStatus(): Promise<DaemonStatus> {
+    const died = scenario === "died";
+    return Promise.resolve({
+      connection: died
+        ? { state: "died", detail: null }
+        : { state: "connected", detail: { daemon: HELLO, notice: null } },
+      daemon: HELLO,
+      dataFolder: {
+        path: "E:\\svapna-home-dev",
+        isDefault: scenario === "empty",
+      },
+      configWarning:
+        scenario === "notices"
+          ? { unreadable: false, keys: ["model.tpm", "ui.theme"] }
+          : null,
+      usage: {
+        day: "2026-12-06",
+        providers: [
+          {
+            provider: "gemini",
+            calls: 184,
+            inputTokens: 2_341_000,
+            cachedInputTokens: 1_120_000,
+            outputTokens: 48_200,
+          },
+        ],
+      },
+      notices: [],
+    });
+  }
+
+  attachEvents(onBatch: (batch: EventBatch) => void): Promise<void> {
+    this.onBatch = onBatch;
+    if (scenario === "notices") {
+      window.setTimeout(() => {
+        this.push([
+          note("rules.status", {
+            projectId: "p-E:\\svapna",
+            state: "changedOutside",
+            hash: "h",
+            file: "E:\\svapna\\.svapna\\rules.toml",
+            changes: [
+              { change: "added", ruleId: "r9", rule: "run git push *" },
+              {
+                change: "changed",
+                ruleId: "r2",
+                rule: "edit src/**",
+                previous: "edit src/ui/**",
+              },
+            ],
+            ignoredRuleIds: [],
+          }),
+        ]);
+      }, 50);
+    }
+    return Promise.resolve();
+  }
+
+  ackEvents(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  daemonRestart(): Promise<DaemonStatus> {
+    return this.daemonStatus();
+  }
+
+  quitOldDaemon(): Promise<DaemonStatus> {
+    return this.daemonStatus();
+  }
+
+  openDiagnosticsLog(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  pickFolder(): Promise<string | null> {
+    return Promise.resolve(null);
+  }
+
+  openUrl(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+const root = document.getElementById("root");
+if (root === null) {
+  throw new Error("preview/index.html has no #root element");
+}
+const store = new AppStore(new MockRelay());
+createRoot(root).render(<App store={store} />);
+if (!["empty", "key", "died"].includes(scenario)) {
+  window.setTimeout(() => {
+    store.openChat(query.get("chat") ?? "c1");
+  }, 60);
+}
+if (scenario === "delete") {
+  window.setTimeout(() => {
+    store.askDelete("c2");
+  }, 200);
+}
