@@ -129,8 +129,7 @@ fn prepare(c: &Context) -> Result<Ctx, String> {
         user_profile_var: None,
         git_root: path::parse_absolute(&c.mounts.git_root),
     };
-    let parse_var =
-        |v: &Option<String>| v.as_deref().and_then(|v| parse_env_path(v, &partial));
+    let parse_var = |v: &Option<String>| v.as_deref().and_then(|v| parse_env_path(v, &partial));
     let env = PathEnv {
         home: parse_var(&c.env.home),
         user_profile_var: parse_var(&c.env.user_profile),
