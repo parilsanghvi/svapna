@@ -320,6 +320,38 @@ pub fn fs_t() -> Fs {
     fs0().folder(&w("test"))
 }
 
+/// A path under the temp folder T.
+pub fn tmp(rel: &str) -> String {
+    format!(r"{TEMP}\{rel}")
+}
+
+/// FS-TMP (7 Dec): FS0 plus a workspace, files and a deny target under T, and the install's own `tmp` folder.
+pub fn fs_tmp() -> Fs {
+    fs0()
+        .folder(&tmp("ws"))
+        .folder(&tmp("secret"))
+        .folder(&format!(r"{GIT_ROOT}\tmp"))
+        .file(&tmp("a.txt"))
+        .file(&tmp("x"))
+        .file(&tmp(r"ws\x"))
+        .file(&tmp(r"secret\a"))
+}
+
+/// CTX-TMPWS (7 Dec): the workspace and start folder are `T\ws`.
+pub fn ctx_tmpws() -> Context {
+    Context {
+        workspace: tmp("ws"),
+        ..ctx0()
+    }
+}
+
+/// CTX-TMPHOME (7 Dec): `HOME` is the POSIX `/tmp/h`.
+pub fn ctx_tmphome() -> Context {
+    let mut c = ctx0();
+    c.env.home = Some("/tmp/h".to_owned());
+    c
+}
+
 /// CTX0, the standard context.
 pub fn ctx0() -> Context {
     Context {
@@ -328,7 +360,6 @@ pub fn ctx0() -> Context {
         svapna_home: H.to_owned(),
         user_profile: PROFILE.to_owned(),
         mounts: MountTable {
-            temp: TEMP.to_owned(),
             git_root: GIT_ROOT.to_owned(),
         },
         env: EnvVars {
