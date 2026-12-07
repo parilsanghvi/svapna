@@ -669,7 +669,6 @@ hr.task-start {
 
 .row.task-divider {
   border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
   padding: var(--space-2) 0;
   margin: var(--space-2) 0;
   font-size: var(--text-sm);
@@ -699,7 +698,7 @@ hr.task-start {
   max-width: var(--content-width);
   width: 100%;
   margin: 0 auto;
-  padding: var(--space-1) var(--space-4) 0;
+  padding: var(--space-2) 0 var(--space-4);
 }
 
 .task-confirm {

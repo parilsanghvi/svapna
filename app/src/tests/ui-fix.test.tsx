@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /// <reference types="vite/client" />
-// UI fix round U2 and U3: button variants and states, then the cards as native modal dialogs with their focus, Esc and key rules (ui-fix-round-tests.md T-UI-U2-01 to 22, T-UI-U3-01 to 28).
+// UI fix round: U2 button variants, U3 native dialogs, U7 task footer (ui-fix-round-tests.md T-UI-U2-01 to 22, T-UI-U3-01 to 28, T-UI-U7-01 to 10).
 import {
   act,
   cleanup,
@@ -1044,5 +1044,209 @@ describe("U3: the composer's focus on chat open (N4)", () => {
     });
     await openChat(s, "c1");
     expect(document.activeElement).toBe(field);
+  });
+});
+
+function footer(): HTMLElement | null {
+  return document.querySelector<HTMLElement>(".task-actions");
+}
+
+function footerLabels(): string[] {
+  const f = footer();
+  return f === null
+    ? []
+    : allButtons(f).map((b) => b.textContent.replace(/\s+/g, " ").trim());
+}
+
+// A task that left a commit is one Bring back now can still bring back (P2.8 A1).
+const COMMIT = `9f8e7d6c${"0".repeat(32)}`;
+
+function finishedEvent(
+  by: "agent" | "user",
+  closedAs: "done" | "abandoned",
+  commit: string | null = null,
+): ChatEvent {
+  return {
+    type: "taskFinished",
+    taskId: "t1",
+    by,
+    closedAs,
+    commit,
+    filesChanged: 2,
+    checks: "noneRan",
+    flags: [],
+  };
+}
+
+// TASK with n model messages inside the task, so the chat has more rows than the viewport mounts.
+function longTask(n: number): ChatEvent[] {
+  const body: ChatEvent[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const id = `mm${String(i)}`;
+    body.push(
+      { type: "messageStarted", messageId: id, role: "model" },
+      {
+        type: "textDelta",
+        messageId: id,
+        partIndex: 0,
+        text: `line ${String(i)}`,
+      },
+      { type: "partEnd", messageId: id, partIndex: 0 },
+      { type: "messageEnded", messageId: id, finishReason: "STOP" },
+    );
+  }
+  return [...TASK.slice(0, 2), ...body, ...TASK.slice(2)];
+}
+
+describe("U7: the task footer (T1, T3)", () => {
+  test("T-UI-U7-01 Mark done, Close task and Discard sit in one footer after every row, outside the virtualised rows", async () => {
+    await chat(TASK, { info: { openTask: true } });
+    const f = must(footer());
+    expect(footerLabels()).toEqual(["Mark done", "Close task", "Discard"]);
+    expect(f.closest(".rows-inner, .row-slot")).toBeNull();
+    for (const slot of Array.from(document.querySelectorAll(".row-slot"))) {
+      expect(
+        slot.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+    for (const label of ["Mark done", "Close task"]) {
+      expect(f.contains(named(label))).toBe(true);
+    }
+  });
+
+  test("T-UI-U7-02 the footer's rule uses the content column width", async () => {
+    const all = rules(await source("../styles.css"));
+    const rule = must(all.find((r) => r.selector === ".task-actions"));
+    expect(rule.body).toMatch(/max-width:\s*var\(--content-width\)/);
+  });
+
+  test("T-UI-U7-03 the Discard confirmation shows inside the footer, outside the virtualised rows", async () => {
+    await chat(TASK, { info: { openTask: true } });
+    await click(named("Discard", must(footer())));
+    const confirm = discardConfirm();
+    expect(must(footer()).contains(confirm)).toBe(true);
+    expect(confirm.closest(".rows-inner, .row-slot")).toBeNull();
+  });
+
+  test("T-UI-U7-04 with the last rows scrolled out of the mounted window, the footer still shows", async () => {
+    const s = await chat(longTask(100), { info: { openTask: true } });
+    const scroller = must(document.querySelector<HTMLElement>(".rows"));
+    act(() => {
+      scroller.scrollTop = 0;
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+    await settle();
+    const rowCount = s.store.getSnapshot().views.c1?.rows.length ?? 0;
+    expect(document.querySelectorAll(".row-slot").length).toBeLessThan(
+      rowCount,
+    );
+    expect(footerLabels()).toEqual(["Mark done", "Close task", "Discard"]);
+  });
+
+  test("T-UI-U7-05 no footer buttons while running or interrupted; no Discard in a read-only chat", async () => {
+    await chat(TASK, { info: { openTask: true, state: "running" } });
+    expect(footerLabels()).toEqual([]);
+    cleanup();
+    await chat(TASK, { info: { openTask: true, state: "interrupted" } });
+    expect(footerLabels()).toEqual([]);
+    cleanup();
+    const s = await chat(TASK, { info: { openTask: true } });
+    await push(s, [
+      note("chat.workspace", {
+        chatId: "c1",
+        state: "readOnly",
+        kind: "readOnly",
+        reason: "midOperation",
+        path: "C:\\u\\svwt\\c1",
+        branch: "svapna/c1ab",
+        sourceBranch: "main",
+        baseCommit: `a1b2c3d4e5f6${"1".repeat(28)}`,
+        startFolder: "",
+        report: { copied: 3, deleted: 0, bytes: 1200000, skipped: [] },
+      }),
+    ]);
+    expect(footerLabels()).toEqual(["Mark done", "Close task"]);
+  });
+
+  test("T-UI-U7-06 the footer's buttons send their methods", async () => {
+    for (const [label, method] of [
+      ["Mark done", "task.markDone"],
+      ["Close task", "task.close"],
+    ] as const) {
+      const s = await chat(TASK, { info: { openTask: true } });
+      await click(named(label, must(footer())));
+      expect(s.fr.requests(method)).toEqual([{ chatId: "c1" }]);
+      cleanup();
+    }
+    const s = await chat(TASK, { info: { openTask: true } });
+    await click(named("Discard", must(footer())));
+    await click(named("Discard", discardConfirm()));
+    expect(s.fr.requests("task.discard")).toEqual([{ chatId: "c1" }]);
+  });
+
+  test.each([
+    ["agent", "done", "Task finished"],
+    ["user", "done", "Marked done"],
+    ["user", "abandoned", "Closed as abandoned"],
+  ] as const)(
+    "T-UI-U7-07 a %s %s task end: the footer goes, and one divider's title starts with a check mark",
+    async (by, closedAs, title) => {
+      const s = await chat(TASK, { info: { openTask: true } });
+      expect(footerLabels()).toHaveLength(3);
+      await push(s, [
+        ev("c1", 8, finishedEvent(by, closedAs)),
+        ev("c1", 9, { type: "taskState", taskId: "t1", state: "finished" }),
+      ]);
+      expect(footerLabels()).toEqual([]);
+      const dividers = document.querySelectorAll(".task-divider");
+      expect(dividers).toHaveLength(1);
+      const t = must(dividers[0]?.querySelector(".task-title"));
+      expect(t.textContent.replace(/\s+/g, " ").trim()).toBe(`✓ ${title}`);
+    },
+  );
+
+  test("T-UI-U7-08 a task end has one divider line and a task start one thin divider", async () => {
+    await chat([
+      ...TASK,
+      finishedEvent("agent", "done"),
+      { type: "taskState", taskId: "t1", state: "finished" },
+    ]);
+    const end = must(document.querySelector(".task-divider"));
+    expect(end.querySelectorAll("hr")).toHaveLength(0);
+    expect(document.querySelectorAll("hr.task-start")).toHaveLength(1);
+    const all = rules(await source("../styles.css"));
+    const divider = all.filter((r) => /\.task-divider\b/.test(r.selector));
+    const borders = divider.flatMap((r) =>
+      Array.from(r.body.matchAll(/(border(?:-top|-bottom)?):\s*([^;]+);/g)).map(
+        (m) => `${m[1] ?? ""}: ${(m[2] ?? "").trim()}`,
+      ),
+    );
+    expect(borders.filter((b) => !/:\s*(none|0)$/.test(b))).toHaveLength(1);
+  });
+
+  test("T-UI-U7-09 Bring back now on a not-brought-back task is primary and sends task.bringBack", async () => {
+    const s = await chat([
+      ...TASK,
+      finishedEvent("user", "abandoned", COMMIT),
+      { type: "taskState", taskId: "t1", state: "finished" },
+    ]);
+    const b = named("Bring back now");
+    expect(variants(b)).toEqual(["primary"]);
+    await click(b);
+    expect(s.fr.requests("task.bringBack")).toEqual([{ chatId: "c1" }]);
+  });
+
+  test("T-UI-U7-10 a discarded task: one divider with its count, and no footer", async () => {
+    await chat([
+      ...TASK,
+      { type: "taskDiscarded", taskId: "t1", filesDiscarded: 4, flags: [] },
+      { type: "taskState", taskId: "t1", state: "discarded" },
+    ]);
+    const dividers = document.querySelectorAll(".task-divider");
+    expect(dividers).toHaveLength(1);
+    expect(must(dividers[0]).textContent).toContain(
+      "Changes discarded (4 files)",
+    );
+    expect(footerLabels()).toEqual([]);
   });
 });

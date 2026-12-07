@@ -5,7 +5,7 @@ import { type Row, isWorking, liveAsk } from "../model/chat";
 import { CARD_COPY, retryCopy, retryDoneCopy } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import { AskView, useAskKeys } from "./AskCard";
-import { TaskDiscarded, TaskEnd } from "./Tasks";
+import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
 import { readOnlyLine } from "./Workspace";
 
 const WRITE_TOOLS = ["edit_file", "write_file", "run_shell"];
@@ -213,6 +213,7 @@ export function ChatRows({
       ) : (
         working && <div className="row quiet working">Working…</div>
       )}
+      <TaskActions store={store} chatId={chatId} />
     </div>
   );
 }

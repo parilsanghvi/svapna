@@ -156,6 +156,14 @@ function buttonNamed(
   );
 }
 
+// The divider's title without U7's check mark, which is aria-hidden.
+function taskTitle(): string {
+  const el = document.querySelector(".task-divider .task-title");
+  const copy = el?.cloneNode(true) as Element | undefined;
+  copy?.querySelector(".task-check")?.remove();
+  return (copy?.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
 function hasButton(text: string): boolean {
   return Array.from(document.querySelectorAll("button")).some(
     (b) => b.textContent.trim() === text,
@@ -460,7 +468,7 @@ describe("T: tasks", () => {
         e,
         { type: "taskState", taskId: "t1", state: term },
       ]);
-      expect(text(".task-divider .task-title")).toBe(title);
+      expect(taskTitle()).toBe(title);
       if (meta !== null) {
         expect(text(".task-divider .task-meta")).toBe(meta);
       }
@@ -604,7 +612,7 @@ describe("T: tasks", () => {
         ev("c1", 8, finished(by, closedAs, { commit: COMMIT })),
         ev("c1", 9, { type: "taskState", taskId: "t1", state: "finished" }),
       ]);
-      expect(text(".task-divider .task-title")).toBe(title);
+      expect(taskTitle()).toBe(title);
       expect(hasButton("Mark done")).toBe(false);
       document.body.innerHTML = "";
     }

@@ -4,7 +4,6 @@ import { type AppStore, useAppState } from "../model/store";
 import { DELETE_COPY } from "../model/copy";
 import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
 import { Escaped } from "./AskCard";
-import { TaskActions } from "./Tasks";
 import { WorkspaceLine } from "./Workspace";
 import { Sidebar, StatusLine } from "./Chrome";
 import { Composer } from "./Composer";
@@ -95,7 +94,6 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
         </div>
       )}
       <ChatRows store={store} chatId={chatId} />
-      <TaskActions store={store} chatId={chatId} />
       <Composer key={chatId} store={store} chatId={chatId} />
     </section>
   );
