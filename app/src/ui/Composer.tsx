@@ -1,5 +1,6 @@
 // The composer: typed and pasted text tracked apart (fail closed), long pastes as chips, Enter to send or queue, Send turning into Stop (P1.6 S6, S7, Q9).
 import { useEffect, useReducer, useRef } from "react";
+import { liveAsk } from "../model/chat";
 import { MODE_LABEL } from "../model/copy";
 import { type Draft, isLongPaste, originOf } from "../model/draft";
 import { type AppStore, useAppState } from "../model/store";
@@ -151,6 +152,17 @@ export function Composer({
       rerender();
     });
   }, [draft]);
+
+  // U3, N4: the composer takes focus when its chat opens, unless a card waits there or a modal is open, since Y, A and N ignore text fields.
+  useEffect(() => {
+    const s = store.getSnapshot();
+    const waiting =
+      liveAsk(s.views[chatId]) !== null ||
+      s.sidebar[chatId]?.info.pendingAsk === true;
+    if (!waiting && document.querySelector("dialog[open]") === null) {
+      ref.current?.focus();
+    }
+  }, [store, chatId]);
 
   useEffect(() => {
     const el = ref.current;

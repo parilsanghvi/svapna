@@ -27,3 +27,36 @@ Test cases for the UI fix round in [p2.6-app.md](p2.6-app.md#ui-fix-round), writ
 - **T-UI-U2-21** `styles.css` gives buttons a hit area of at least 28 px (a min-height or height of 28 px or more on the button rule).
 - **T-UI-U2-22** `styles.css` has hover, pressed (`:active`) and disabled (`:disabled`) rules for buttons.
 - **T-UI-U2-23** Primary fills with the text colour, accent with the accent colour, danger with the danger colour, and the hover and pressed looks in light, dark and forced colours: checked by screenshot.
+
+## U3 native dialogs
+
+jsdom has no `showModal()` or `close()`; the harness stubs them on `HTMLDialogElement` (set or remove `open`, `close()` dispatches `close`, `showModal()` on an open dialog does nothing). Top-layer stacking and the browser's own Esc handling are checked by screenshot and by hand in WebView2.
+
+- **T-UI-U3-01** The key card at start: it is a `<dialog>` with `open`, opened through `showModal()`, with role `dialog` and the label "Gemini key".
+- **T-UI-U3-02** The daemon-stopped card: a `<dialog>` with `open`, role `dialog`, its label, `closedby="none"`, and `aria-describedby` naming an element whose text is the card's message.
+- **T-UI-U3-03** The connection error card: a `<dialog>` with `open`, role `dialog`, its label, `closedby="none"`, and `aria-describedby` naming an element whose text is the error copy.
+- **T-UI-U3-04** The project question card: a `<dialog>` with `open`, role `dialog` and the label "Which project is this folder?".
+- **T-UI-U3-05** The Delete card: a `<dialog>` with `open`, role `dialog` and the label "Delete chat".
+- **T-UI-U3-06** A card's state goes away (Not now on the key card, Cancel on the Delete card): the dialog is unmounted and no `dialog[open]` is left in the page.
+- **T-UI-U3-07** Each card takes focus when it opens: the key card its key field, the died card Restart, the connection error card Try again, the project card its first choice, the Delete card Cancel.
+- **T-UI-U3-08** Focus was on a control that stays (the composer) when the key card opens on `authFailed`; Not now closes it: focus is back on that control.
+- **T-UI-U3-09** The Delete card opened from the row menu (the menu item that had focus is gone), Cancel clicked, no permission card waits in the open chat: focus goes to the composer.
+- **T-UI-U3-10** The same, with a live permission card waiting in the open chat: focus goes to the open chat's sidebar row, not the composer.
+- **T-UI-U3-11** The key card open over a running chat, Esc: the card closes and no `chat.cancel` is sent.
+- **T-UI-U3-12** The project card open, Esc: the card closes, no `project.answer` and no `chat.cancel` are sent.
+- **T-UI-U3-13** The Delete card open over a running chat, Esc: the card closes, no `chat.delete` and no `chat.cancel` are sent.
+- **T-UI-U3-14** The died card open over a running chat, Esc: the card stays open and nothing is sent (no restart, no `chat.cancel`).
+- **T-UI-U3-15** The connection error card open over a running chat, Esc: the card stays open and nothing is sent (no `chat.cancel`).
+- **T-UI-U3-16** A `cancel` event on any open card is prevented, so the browser never closes a card on its own Esc.
+- **T-UI-U3-17** The died card gets a stray `close()`: it is open again afterwards.
+- **T-UI-U3-18** The connection error card gets a stray `close()`: it is open again afterwards.
+- **T-UI-U3-19** The Delete card open over a running chat, then a disconnect and the died card (Q22): both dialogs are open and the died card was shown modal after the Delete card, so it is on top; Esc closes neither and sends nothing (no `chat.delete`, no `chat.cancel`).
+- **T-UI-U3-20** A live permission card and the Delete card open: Y, A and N answer nothing.
+- **T-UI-U3-21** A live permission card and the key card open: Y, A and N answer nothing; after the key card closes, Y answers once.
+- **T-UI-U3-22** The Discard confirmation opens from a focused Discard: focus moves to its Cancel.
+- **T-UI-U3-23** The Discard confirmation closes by Cancel and by Esc: focus goes back to the footer's Discard.
+- **T-UI-U3-24** The Discard confirmation just opened, Enter: it closes and no `task.discard` is sent (T4).
+- **T-UI-U3-25** Opening a chat with no card waiting: the composer has focus.
+- **T-UI-U3-26** Opening a chat listed with `pendingAsk`: the composer does not take focus.
+- **T-UI-U3-27** A chat listed without `pendingAsk` whose live permission card is already shown, left for another chat and opened again: the composer does not take focus.
+- **T-UI-U3-28** Opening a chat while the key card is open: focus stays in the key card.

@@ -9,6 +9,7 @@ import {
   RelayFailure,
   HELLO,
   type Setup,
+  appTimerCount,
   chatInfo,
   composer,
   conn,
@@ -1116,10 +1117,10 @@ describe("idle and streaming scope (N4, N5, N2)", () => {
     });
     const s = await withChat("running");
     await settle();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(await appTimerCount()).toBe(0);
     await push(s, raEvents("c1"));
     await push(s, [stateChanged("c1", "idle", 16)]);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(await appTimerCount()).toBe(0);
     await push(s, [
       stateChanged("c1", "running", 17),
       ev("c1", 17, {
@@ -1148,13 +1149,13 @@ describe("idle and streaming scope (N4, N5, N2)", () => {
       }),
       stateChanged("c1", "stopped", 20),
     ]);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(await appTimerCount()).toBe(0);
     await push(s, [conn("reconnecting"), CONNECTED]);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(await appTimerCount()).toBe(0);
     act(() => {
       s.store.closeKeyCard();
     });
-    expect(vi.getTimerCount()).toBe(0);
+    expect(await appTimerCount()).toBe(0);
   });
 
   test("T-P1.6-174 only the open chat is subscribed; background chats change through stateChanged", async () => {

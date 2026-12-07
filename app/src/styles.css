@@ -476,16 +476,12 @@ button:disabled {
   color: var(--muted);
 }
 
-.overlay {
-  position: fixed;
-  inset: 0;
+.card::backdrop {
   background: var(--scrim);
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .card {
+  color: var(--text);
   background: var(--surface-raised);
   box-shadow: var(--shadow-card);
   border: 1px solid var(--border);

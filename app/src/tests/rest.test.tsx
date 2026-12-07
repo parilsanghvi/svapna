@@ -10,6 +10,7 @@ import { ALLOWED_METHODS } from "../relay/types";
 import {
   HELLO,
   type Setup,
+  appTimerCount,
   chatInfo,
   composer,
   conn,
@@ -1234,7 +1235,14 @@ describe("C, N", () => {
 
   test("T-P2.6-96 N3: no timers or animation frames with every new line on screen", async () => {
     vi.useFakeTimers({
-      toFake: ["setTimeout", "setInterval", "requestAnimationFrame"],
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+      ],
     });
     const s = await chat([...TASK]);
     await push(s, [workspace("c1"), rulesStatus("p-c1", "changedOutside")]);
@@ -1245,6 +1253,6 @@ describe("C, N", () => {
     await act(async () => {
       await vi.runOnlyPendingTimersAsync();
     });
-    expect(vi.getTimerCount()).toBe(0);
+    expect(await appTimerCount()).toBe(0);
   });
 });

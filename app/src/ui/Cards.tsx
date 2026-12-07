@@ -1,29 +1,99 @@
 // Blocking cards: daemon died, connection errors, the key, the project identity question (P1.6 S3, S8, S10, S11).
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { DELETE_COPY, connectErrorCopy } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import type { ErrorDetail } from "../relay/types";
 
+const openCards: HTMLDialogElement[] = [];
+
+function fallbackFocus(): HTMLElement | null {
+  const waiting = document.querySelector("[data-ask-live]") !== null;
+  const composer = document.querySelector<HTMLElement>(".composer textarea");
+  const row = document.querySelector<HTMLElement>(".chat-row.open");
+  return (waiting ? row : (composer ?? row)) ?? null;
+}
+
+// U3: a native modal; React owns whether it is open, so it opens on mount and closes by unmounting.
 function Card({
   title,
   children,
   onClose,
+  initialFocus,
+  describedBy,
 }: {
   title: string;
   children: React.ReactNode;
   onClose?: () => void;
+  initialFocus?: React.RefObject<HTMLElement | null>;
+  describedBy?: string;
 }) {
-  // S6: an open card takes Esc before anything else in the window, wherever focus is.
-  useEffect(() => {
-    if (onClose === undefined) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const closable = onClose !== undefined;
+  const close = useRef(onClose);
+  close.current = onClose;
+
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (dialog === null) {
       return undefined;
     }
+    const opener =
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
+        ? document.activeElement
+        : null;
+    if (!closable) {
+      dialog.setAttribute("closedby", "none");
+    }
+    dialog.showModal();
+    openCards.push(dialog);
+    (
+      initialFocus?.current ??
+      dialog.querySelector<HTMLElement>("input") ??
+      dialog.querySelector<HTMLElement>("button")
+    )?.focus();
+    let mounted = true;
+    const onCancel = (e: Event) => {
+      e.preventDefault();
+    };
+    const onStrayClose = () => {
+      if (!mounted || dialog.open) {
+        return;
+      }
+      if (close.current === undefined) {
+        dialog.showModal();
+      } else {
+        close.current();
+      }
+    };
+    dialog.addEventListener("cancel", onCancel);
+    dialog.addEventListener("close", onStrayClose);
+    return () => {
+      mounted = false;
+      dialog.removeEventListener("cancel", onCancel);
+      dialog.removeEventListener("close", onStrayClose);
+      openCards.splice(openCards.indexOf(dialog), 1);
+      const target = opener?.isConnected === true ? opener : fallbackFocus();
+      queueMicrotask(() => {
+        if (openCards.length === 0) {
+          target?.focus();
+        }
+      });
+    };
+  }, [closable, initialFocus]);
+
+  // S6: the top card takes Esc before anything else in the window, wherever focus is; Chromium never closes it on its own.
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.isComposing) {
         return;
       }
+      if (openCards[openCards.length - 1] !== ref.current) {
+        return;
+      }
+      e.preventDefault();
       e.stopImmediatePropagation();
-      onClose();
+      onClose?.();
     };
     window.addEventListener("keydown", onKey, { capture: true });
     return () => {
@@ -32,18 +102,23 @@ function Card({
   }, [onClose]);
 
   return (
-    <div className="overlay">
-      <div className="card" role="dialog" aria-label={title}>
-        <h2>{title}</h2>
-        {children}
-      </div>
-    </div>
+    <dialog
+      ref={ref}
+      className="card"
+      role="dialog"
+      aria-label={title}
+      aria-describedby={describedBy}
+    >
+      <h2>{title}</h2>
+      {children}
+    </dialog>
   );
 }
 
 export function ConnectionCards({ store }: { store: AppStore }) {
   const connection = useAppState(store, (s) => s.connection);
   const detail = useAppState(store, (s) => s.connectionDetail);
+  const message = useId();
 
   useEffect(() => {
     if (connection !== "died") {
@@ -69,8 +144,8 @@ export function ConnectionCards({ store }: { store: AppStore }) {
 
   if (connection === "died") {
     return (
-      <Card title="svapna's daemon stopped">
-        <p>
+      <Card title="svapna's daemon stopped" describedBy={message}>
+        <p id={message}>
           The background service that runs your chats isn't running any more.
         </p>
         <div className="actions">
@@ -99,8 +174,8 @@ export function ConnectionCards({ store }: { store: AppStore }) {
     const error = detail as ErrorDetail | null;
     const kind = error?.error ?? "";
     return (
-      <Card title="Can't connect to svapna">
-        <p>{connectErrorCopy(kind)}</p>
+      <Card title="Can't connect to svapna" describedBy={message}>
+        <p id={message}>{connectErrorCopy(kind)}</p>
         <div className="actions">
           <button
             type="button"
@@ -209,18 +284,13 @@ export function DeleteCard({ store }: { store: AppStore }) {
   const chatId = useAppState(store, (s) => s.deleteConfirm);
   const connected = useAppState(store, (s) => s.connection === "connected");
   const cancel = useRef<HTMLButtonElement>(null);
-  // U2: Cancel comes first and takes focus, so Enter on a fresh card cancels.
-  useLayoutEffect(() => {
-    if (chatId !== null) {
-      cancel.current?.focus();
-    }
-  }, [chatId]);
   if (chatId === null) {
     return null;
   }
   return (
     <Card
       title={DELETE_COPY.title}
+      initialFocus={cancel}
       onClose={() => {
         store.closeDelete();
       }}

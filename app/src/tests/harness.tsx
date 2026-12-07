@@ -262,6 +262,17 @@ export async function settle(rounds = 30): Promise<void> {
   });
 }
 
+// The app's pending timers: with anything focused, jsdom keeps its own focus-fixup interval going, so blur and let one tick clear it.
+export async function appTimerCount(): Promise<number> {
+  act(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20);
+  });
+  return vi.getTimerCount();
+}
+
 // Layout mock: a 800 x 600 rows viewport and 40 px rows, so TanStack Virtual computes a real window.
 export function mockLayout(rowHeight = 40, viewport = 600): void {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
@@ -598,11 +609,36 @@ export function sentMessage(fr: FakeRelay): unknown {
   return sends[sends.length - 1]?.message;
 }
 
+// jsdom has no modal dialogs: showModal sets open (a no-op when already open), close removes it and fires close.
+function stubDialogs(): void {
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    configurable: true,
+    writable: true,
+    value: function (this: HTMLDialogElement) {
+      if (!this.hasAttribute("open")) {
+        this.setAttribute("open", "");
+      }
+    },
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, "close", {
+    configurable: true,
+    writable: true,
+    value: function (this: HTMLDialogElement) {
+      if (!this.hasAttribute("open")) {
+        return;
+      }
+      this.removeAttribute("open");
+      this.dispatchEvent(new Event("close"));
+    },
+  });
+}
+
 export function useComponentEnv(): void {
   beforeEach(() => {
     if (typeof globalThis.DataTransfer === "undefined") {
       (globalThis as Record<string, unknown>).DataTransfer = MiniDataTransfer;
     }
+    stubDialogs();
     mockLayout();
   });
   afterEach(() => {

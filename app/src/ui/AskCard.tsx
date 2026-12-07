@@ -362,7 +362,7 @@ export function useAskKeys(
       }
       if (
         document.querySelector(
-          '[role="dialog"], [role="alertdialog"], [role="menu"]',
+          '[role="dialog"], [role="alertdialog"], [role="menu"], dialog[open]',
         ) !== null
       ) {
         return;
