@@ -1462,9 +1462,11 @@ Test-Case 'T-P1.0-130/224' 'the prune runs on the daily path between the full ru
     if (($dirs -join ',') -cne 'target/debug/incremental,target/release,target/tmp,target/ts-rs-scratch') { "224: the prune names '$($dirs -join ', ')'" }
     if ($script -match 'Remove-Item') { 'the prune uses Remove-Item, which can follow a junction or stop on a long path; it uses rd' }
     $rd = @([regex]::Matches($script, '(?im)^.*\brd\b.*$') | ForEach-Object { $_.Value.Trim() } | Where-Object { $_ -notmatch '^#' })
-    if ($rd.Count -ne 1 -or $rd[0] -cne 'cmd.exe /d /c rd /s /q "$([System.IO.Path]::GetFullPath($dir))"') { "the prune does not run one rd /s /q on each listed folder's full path: '$($rd -join ' | ')'" }
+    if ($rd.Count -ne 1 -or $rd[0] -cne 'cmd.exe /d /c rd /s /q "$full"') { "the prune does not run one rd /s /q on each listed folder's full path: '$($rd -join ' | ')'" }
+    $fullLine = @($script -split "`r?`n" | Where-Object { $_ -match '^\s*\$full\s*=' } | ForEach-Object { $_.Trim() })
+    if ($fullLine.Count -ne 1 -or $fullLine[0] -cne '$full = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).ProviderPath $dir))') { "the full path is not resolved against the PowerShell location: '$($fullLine -join ' | ')'" }
     if ($script -notmatch [regex]::Escape("foreach (`$dir in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp'))")) { '224: the prune does not loop over the four folders, listed literally' }
-    if ($script -match '(?i)-Path\s|\*|-Filter|-Include|Get-ChildItem[^\r\n]*target/') { '224: the prune matches folders by pattern, which could take target/tmpx' }
+    if ($script -match '(?i)(?<![\w-])-Path\s|\*|-Filter|-Include|Get-ChildItem[^\r\n]*target/') { '224: the prune matches folders by pattern, which could take target/tmpx' }
     if ($script -notmatch '\$LASTEXITCODE -ne 0 -or \(Test-Path -LiteralPath \$dir\)' -or $script -notmatch '(?m)^if \(\$failed\.Count -gt 0\) \{ throw ') { '226: a folder rd leaves behind is not counted, or the step does not fail at the end' }
     if ($script -notmatch '(?i)before' -or $script -notmatch '(?i)after') { 'the prune does not log the size before and after' }
     if ($p.Text -notmatch '(?m)^\s+continue-on-error:\s*true\s*$') { 'a failed prune would fail the job (Q3: continue-on-error)' }
@@ -1483,9 +1485,10 @@ Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: r
     $keep = @('target/debug/deps/keep', 'target/debug/build/keep', 'target/debug/.fingerprint/keep', 'target/CACHEDIR.TAG', 'target/tmpx/keep')
     $gone = @('target/release/x', 'target/debug/incremental/y', 'target/ts-rs-scratch/z', 'target/tmp/other.txt', 'target/tmp/svapna-lab/lab1/.git/objects/ab/cd')
     $four = @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')
-    foreach ($case in @('full', 'missing', 'missing-tmp', 'locked', 'locked-tmp')) {
+    foreach ($case in @('full', 'missing', 'missing-tmp', 'locked', 'locked-tmp', 'moved')) {
         $d = New-TempDir 'prune'
         $outside = New-TempDir 'prune-outside'
+        $decoy = $null
         $files = switch ($case) {
             'missing' { $keep + @('target/debug/incremental/y', 'target/tmp/other.txt') }
             'missing-tmp' { $keep + @('target/release/x', 'target/debug/incremental/y', 'target/ts-rs-scratch/z') }
@@ -1505,9 +1508,19 @@ Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: r
             }
             if ($case -eq 'locked') { $lock = [System.IO.File]::Open((Join-Path $d 'target/release/x'), 'Open', 'Read', 'None') }
             if ($case -eq 'locked-tmp') { $lock = [System.IO.File]::Open((Join-Path $d 'target/tmp/other.txt'), 'Open', 'Read', 'None') }
-            $r = Invoke-StepScript $script $d @{}
+            if ($case -eq 'moved') {
+                # The process folder is a decoy holding the same four folders; only the PowerShell location is the fixture.
+                $decoy = New-TempDir 'prune-decoy'
+                foreach ($f in $gone) { Write-PruneFile (Join-Path $decoy $f) }
+                $r = Invoke-StepScript ("Set-Location -LiteralPath '$d'`n" + $script) $decoy @{}
+            }
+            else { $r = Invoke-StepScript $script $d @{} }
         }
         finally { if ($lock) { $lock.Dispose() } }
+        if ($decoy) {
+            foreach ($f in $gone) { if (-not (Test-Path -LiteralPath (Join-Path $decoy $f))) { "225 moved: $f was deleted in the process folder instead of the PowerShell location" } }
+            $null = & cmd.exe /c rmdir /s /q "$decoy" 2>&1
+        }
         foreach ($f in $keep) { if (-not (Test-Path -LiteralPath (Join-Path $d $f))) { "${case}: $f was deleted" } }
         if (-not (Test-Path -LiteralPath (Join-Path $outside 'outside.txt'))) { "225 ${case}: the prune followed the junction and deleted a file outside target/" }
         switch ($case) {

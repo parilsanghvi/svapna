@@ -224,7 +224,9 @@ jobs:
           $failed = @()
           foreach ($dir in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')) {
             if (-not (Test-Path -LiteralPath $dir)) { continue }
-            cmd.exe /d /c rd /s /q "$([System.IO.Path]::GetFullPath($dir))"
+            # GetFullPath resolves against the process folder, so the PowerShell location is joined first.
+            $full = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).ProviderPath $dir))
+            cmd.exe /d /c rd /s /q "$full"
             if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath $dir)) { $failed += $dir }
           }
           Write-Host "target after pruning: $(Get-TargetSize)"
