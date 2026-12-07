@@ -228,6 +228,29 @@ export function reasonCopy(tool: string, reasons: PermissionReason[]): string {
   return top === undefined ? fallback : (copy[top] ?? fallback);
 }
 
+export const LIVE_COPY = {
+  working: "Working…",
+  escToStop: "Esc to stop",
+  seconds: (n: number) => `${String(n)} s`,
+  finished: "Finished.",
+  resuming: "Resuming…",
+};
+
+const TOOL_VERB: Record<string, string> = {
+  read_file: "Reading a file…",
+  list: "Listing a folder…",
+  search: "Searching…",
+  edit_file: "Editing a file…",
+  write_file: "Writing a file…",
+  run_shell: "Running a command…",
+  finish_task: "Finishing the task…",
+};
+
+// U6: a pending tool line names the tool by a verb, never by its raw name.
+export function pendingToolLabel(name: string): string {
+  return TOOL_VERB[name] ?? "Using a tool…";
+}
+
 export const CARD_COPY = {
   agentSays: "The agent says:",
   rule: "Always allow adds this rule:",

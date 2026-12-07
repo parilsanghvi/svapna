@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /// <reference types="vite/client" />
-// UI fix round: U2 button variants, U3 native dialogs, U7 task footer, U5 sidebar rows, U4 notices and the key card (ui-fix-round-tests.md T-UI-U2-01 to 22, T-UI-U3-01 to 28, T-UI-U7-01 to 10, T-UI-U5-01 to 12, T-UI-U4-01 to 11).
+// UI fix round: U2 button variants, U3 native dialogs, U7 task footer, U5 sidebar rows, U4 notices and the key card, U6 live regions and the working line (ui-fix-round-tests.md T-UI-U2-01 to 22, T-UI-U3-01 to 28, T-UI-U7-01 to 10, T-UI-U5-01 to 12, T-UI-U4-01 to 11, T-UI-U6-01 to 15).
 import {
   act,
   cleanup,
@@ -27,6 +27,7 @@ import {
   rpcError,
   settle,
   setup,
+  type as typeText,
   useComponentEnv,
 } from "./harness";
 
@@ -314,9 +315,7 @@ describe("U2: primary buttons", () => {
   test("T-UI-U2-09 Restart on the daemon-stopped card is primary; Open the log is secondary", async () => {
     const s = await chat([]);
     await push(s, [conn("died")]);
-    const card = screen.getByRole("dialog", {
-      name: "svapna's daemon stopped",
-    });
+    const card = dialogNamed(DIED_TITLE);
     expect(variants(named("Restart", card))).toEqual(["primary"]);
     expect(variants(named("Open the log", card))).toEqual([]);
     expect(accentLabels()).toEqual([]);
@@ -327,9 +326,7 @@ describe("U2: primary buttons", () => {
     await push(s, [
       conn("error", { error: "callerRefused", message: "x", daemon: null }),
     ]);
-    const card = screen.getByRole("dialog", {
-      name: "Can't connect to svapna",
-    });
+    const card = dialogNamed(ERROR_TITLE);
     expect(variants(named("Try again", card))).toEqual(["primary"]);
     expect(accentLabels()).toEqual([]);
   });
@@ -518,8 +515,11 @@ function openDialogs(): HTMLDialogElement[] {
   );
 }
 
+// The died and connection cards' names run on into their message (U6), so a title matches the start of the name.
 function dialogNamed(name: string): HTMLElement {
-  return screen.getByRole("dialog", { name });
+  return screen.getByRole("dialog", {
+    name: (n) => n === name || n.startsWith(`${name} `),
+  });
 }
 
 function rowOf(chatId: string): HTMLElement {
@@ -694,34 +694,30 @@ describe("U3: the cards are native modal dialogs", () => {
     expect(shown.mock.contexts).toContain(dialog);
   });
 
-  test("T-UI-U3-02 the died card: open, no close, and its message is the description", async () => {
+  test("T-UI-U3-02 the died card: open, no close, and its name is its title then its message", async () => {
     const s = await running();
     await push(s, [conn("died")]);
-    const dialog = dialogNamed(DIED_TITLE);
+    const dialog = screen.getByRole("dialog", {
+      name: `${DIED_TITLE} The background service that runs your chats isn't running any more.`,
+    });
     expect(dialog.tagName).toBe("DIALOG");
     expect(dialog.hasAttribute("open")).toBe(true);
     expect(dialog.getAttribute("closedby")).toBe("none");
-    const by = must(dialog.getAttribute("aria-describedby"));
-    expect(
-      must(document.getElementById(by)).textContent.replace(/\s+/g, " ").trim(),
-    ).toBe(
-      "The background service that runs your chats isn't running any more.",
-    );
+    expect(dialog.hasAttribute("aria-describedby")).toBe(false);
   });
 
-  test("T-UI-U3-03 the connection error card: open, no close, and its error copy is the description", async () => {
+  test("T-UI-U3-03 the connection error card: open, no close, and its name is its title then its error copy", async () => {
     const s = await running();
     await push(s, [
       conn("error", { error: "callerRefused", message: "x", daemon: null }),
     ]);
-    const dialog = dialogNamed(ERROR_TITLE);
+    const dialog = screen.getByRole("dialog", {
+      name: `${ERROR_TITLE} ${connectErrorCopy("callerRefused")}`,
+    });
     expect(dialog.tagName).toBe("DIALOG");
     expect(dialog.hasAttribute("open")).toBe(true);
     expect(dialog.getAttribute("closedby")).toBe("none");
-    const by = must(dialog.getAttribute("aria-describedby"));
-    expect(must(document.getElementById(by)).textContent).toBe(
-      connectErrorCopy("callerRefused"),
-    );
+    expect(dialog.hasAttribute("aria-describedby")).toBe(false);
   });
 
   test("T-UI-U3-04 the project card is an open <dialog> with its label", async () => {
@@ -1685,5 +1681,346 @@ describe("U4: Copied, and the minimum window", () => {
     );
     const chain = build.slice(0, build.indexOf(";"));
     expect(chain).toMatch(/\.min_inner_size\(720(\.0)?, 480(\.0)?\)/);
+  });
+});
+
+const RUN_START = [
+  {
+    kind: "notification",
+    method: "chat.stateChanged",
+    params: { chatId: "c1", state: "running", lastSeq: 2, pendingAsk: false },
+  },
+  ev("c1", 1, {
+    type: "userMessage",
+    messageId: "u1",
+    spans: [{ text: "hi", origin: "typed" }],
+  }),
+  ev("c1", 2, { type: "taskState", taskId: "t1", state: "running" }),
+] as const;
+
+function workingLine(): HTMLElement | null {
+  const line = document.querySelector<HTMLElement>(".rows .row.working");
+  return line?.textContent.includes("Working…") === true ? line : null;
+}
+
+function seconds(): string | null {
+  return /(\d+) ?s\b/.exec(must(workingLine()).textContent)?.[1] ?? null;
+}
+
+function setHidden(hidden: boolean): void {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(
+    hidden ? "hidden" : "visible",
+  );
+  vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+function fakeClock(): void {
+  vi.useFakeTimers({
+    toFake: [
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+      "Date",
+    ],
+  });
+}
+
+async function advance(ms: number): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+function regions(live: "polite" | "assertive"): Element[] {
+  const role = live === "polite" ? "status" : "alert";
+  return Array.from(
+    document.querySelectorAll(`[aria-live="${live}"], [role="${role}"]`),
+  );
+}
+
+function accessibleName(el: Element): string {
+  const by = el.getAttribute("aria-labelledby");
+  if (by !== null) {
+    return by
+      .split(/\s+/)
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+  }
+  return el.getAttribute("aria-label") ?? "";
+}
+
+describe("U6: the working line (S6, P1.6 N4)", () => {
+  test("T-UI-U6-01 a run seen from its start shows a dot, the seconds and Esc to stop", async () => {
+    fakeClock();
+    const s = await chat([]);
+    await push(s, [...RUN_START]);
+    const line = must(workingLine());
+    expect(line.querySelector(".working-dot")).not.toBeNull();
+    expect(line.textContent).toContain("Esc to stop");
+    expect(seconds()).toBe("0");
+    await advance(3000);
+    expect(seconds()).toBe("3");
+  });
+
+  test("T-UI-U6-02 opening a chat that is already running shows no seconds", async () => {
+    fakeClock();
+    const s = await chat([], { info: { state: "running" } });
+    await push(s, [...RUN_START]);
+    await advance(3000);
+    const line = must(workingLine());
+    expect(line.querySelector(".working-dot")).not.toBeNull();
+    expect(line.textContent).toContain("Esc to stop");
+    expect(seconds()).toBeNull();
+  });
+
+  test("T-UI-U6-03 leaving the chat and coming back while it runs shows no seconds", async () => {
+    fakeClock();
+    const s = await chat([], { others: [info("c2")] });
+    await push(s, [...RUN_START]);
+    expect(seconds()).toBe("0");
+    await openChat(s, "c2");
+    await openChat(s, "c1");
+    await advance(2000);
+    expect(seconds()).toBeNull();
+  });
+
+  test("T-UI-U6-04 a run that starts while the window is hidden shows no seconds once visible", async () => {
+    fakeClock();
+    const s = await chat([]);
+    setHidden(true);
+    await push(s, [...RUN_START]);
+    setHidden(false);
+    await advance(2000);
+    expect(workingLine()).not.toBeNull();
+    expect(seconds()).toBeNull();
+  });
+
+  test("T-UI-U6-05 no app timer runs while the window is hidden", async () => {
+    fakeClock();
+    const s = await chat([]);
+    await push(s, [...RUN_START]);
+    await advance(1000);
+    setHidden(true);
+    expect(await appTimerCount()).toBe(0);
+  });
+
+  test("T-UI-U6-06 when the run ends the working line goes and no app timer is left", async () => {
+    fakeClock();
+    const s = await chat([]);
+    await push(s, [...RUN_START]);
+    await advance(1000);
+    await push(s, [
+      ev("c1", 3, { type: "taskState", taskId: "t1", state: "waiting" }),
+      {
+        kind: "notification",
+        method: "chat.stateChanged",
+        params: { chatId: "c1", state: "idle", lastSeq: 3, pendingAsk: false },
+      },
+    ]);
+    expect(workingLine()).toBeNull();
+    expect(await appTimerCount()).toBe(0);
+  });
+
+  test("T-UI-U6-07 Esc with the working line showing sends one chat.cancel", async () => {
+    const s = await chat([]);
+    await push(s, [...RUN_START]);
+    expect(workingLine()).not.toBeNull();
+    await escape();
+    expect(s.fr.requests("chat.cancel")).toEqual([{ chatId: "c1" }]);
+  });
+});
+
+describe("U6: tool verbs", () => {
+  function pendingTool(name: string, args: object): ChatEvent[] {
+    return [
+      {
+        type: "userMessage",
+        messageId: "u1",
+        spans: [{ text: "go", origin: "typed" }],
+      },
+      { type: "taskState", taskId: "t1", state: "running" },
+      { type: "messageStarted", messageId: "m1", role: "model" },
+      toolCall("c1", name, args),
+    ];
+  }
+
+  function toolLine(): string {
+    const copy = must(document.querySelector(".row.tool .tool-line")).cloneNode(
+      true,
+    ) as Element;
+    copy.querySelector(".caret")?.remove();
+    return copy.textContent.trim();
+  }
+
+  test.each([
+    ["edit_file", { path: "a.txt", oldString: "a", newString: "b" }],
+    ["write_file", { path: "a.txt", content: "x" }],
+    ["read_file", { path: "a.txt" }],
+    ["run_shell", { command: "npm test", description: "tests" }],
+  ] as const)(
+    "T-UI-U6-08 a pending %s call names a verb, not the tool",
+    async (name, args) => {
+      await chat(pendingTool(name, args), { info: { state: "running" } });
+      const line = toolLine();
+      expect(line).not.toContain(name);
+      expect(line).toMatch(/…$/);
+      if (name === "edit_file") {
+        expect(line).toBe("Editing a file…");
+      }
+    },
+  );
+
+  test("T-UI-U6-09 the result's display replaces the verb", async () => {
+    await chat(
+      [
+        ...pendingTool("edit_file", {
+          path: "a.txt",
+          oldString: "a",
+          newString: "b",
+        }),
+        {
+          type: "toolResult",
+          callId: "c1",
+          name: "edit_file",
+          outcome: "ok",
+          display: "edited a.txt (+1 −1 lines)",
+        },
+      ],
+      { info: { state: "running" } },
+    );
+    expect(toolLine()).toContain("edited a.txt (+1 −1 lines)");
+    expect(toolLine()).not.toContain("Editing a file…");
+  });
+});
+
+describe("U6: live regions and card labels", () => {
+  test("T-UI-U6-10 one polite and one assertive region, still one of each after switching chats and opening a card", async () => {
+    const s = await chat([], { others: [info("c2")] });
+    expect(regions("polite")).toHaveLength(1);
+    expect(regions("assertive")).toHaveLength(1);
+    await openChat(s, "c2");
+    await openDeleteFromMenu("c1");
+    expect(regions("polite")).toHaveLength(1);
+    expect(regions("assertive")).toHaveLength(1);
+  });
+
+  test("T-UI-U6-11 running and then idle change the polite region; the assertive one stays empty", async () => {
+    const s = await chat([]);
+    const polite = must(regions("polite")[0]);
+    const assertive = must(regions("assertive")[0]);
+    await push(s, [...RUN_START]);
+    const running = polite.textContent.trim();
+    expect(running).not.toBe("");
+    await push(s, [
+      ev("c1", 3, { type: "taskState", taskId: "t1", state: "waiting" }),
+      {
+        kind: "notification",
+        method: "chat.stateChanged",
+        params: { chatId: "c1", state: "idle", lastSeq: 3, pendingAsk: false },
+      },
+    ]);
+    expect(polite.textContent.trim()).not.toBe("");
+    expect(polite.textContent.trim()).not.toBe(running);
+    expect(assertive.textContent.trim()).toBe("");
+  });
+
+  test("T-UI-U6-12 a stop with an error is announced in the assertive region", async () => {
+    const s = await chat([]);
+    await push(s, [...RUN_START]);
+    await push(s, [
+      ev("c1", 3, {
+        type: "error",
+        kind: "transient",
+        message: "Gemini had a temporary problem.",
+      }),
+      ev("c1", 4, {
+        type: "taskState",
+        taskId: "t1",
+        state: "stopped",
+        reason: "transient",
+      }),
+    ]);
+    const said = must(regions("assertive")[0]).textContent.trim();
+    expect(said).not.toBe("");
+    expect(must(document.querySelector(".row.stop")).textContent).toContain(
+      said.replace(/\u00a0$/, ""),
+    );
+  });
+
+  test("T-UI-U6-13 the died and connection error cards carry their message in their accessible name", async () => {
+    const s = await running();
+    await push(s, [conn("died")]);
+    expect(accessibleName(dialogNamed(DIED_TITLE))).toContain(
+      "isn't running any more",
+    );
+    cleanup();
+    const t = await running();
+    await push(t, [
+      conn("error", { error: "callerRefused", message: "x", daemon: null }),
+    ]);
+    const card = must(document.querySelector('dialog[open][role="dialog"]'));
+    expect(accessibleName(card)).toContain(connectErrorCopy("callerRefused"));
+  });
+
+  test("T-UI-U6-14 the working line is outside the virtualised rows; motion is opacity or transform only and off under reduced motion", async () => {
+    const s = await chat([]);
+    await push(s, [...RUN_START]);
+    expect(must(workingLine()).closest(".row-slot, .rows-inner")).toBeNull();
+    const css = await source("../styles.css");
+    for (const m of css.matchAll(
+      /@keyframes\s+[\w-]+\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g,
+    )) {
+      const props = Array.from((m[1] ?? "").matchAll(/([\w-]+)\s*:/g)).map(
+        (p) => p[1],
+      );
+      for (const p of props) {
+        expect(["opacity", "transform"]).toContain(p);
+      }
+    }
+    for (const m of css.matchAll(/transition(?:-property)?:\s*([^;]+);/g)) {
+      for (const part of (m[1] ?? "").split(",")) {
+        expect(["opacity", "transform", "none"]).toContain(
+          part.trim().split(/\s+/)[0],
+        );
+      }
+    }
+    const animated = rules(css)
+      .filter((r) => /animation(?:-name)?:\s*(?!none)/.test(r.body))
+      .map((r) => r.selector);
+    const reduced =
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/.exec(
+        css,
+      )?.[1] ?? "";
+    const off = rules(reduced)
+      .filter((r) => /animation:\s*none/.test(r.body))
+      .flatMap((r) => r.selector.split(",").map((x) => x.trim()));
+    expect(animated.length).toBeGreaterThan(0);
+    for (const sel of animated) {
+      for (const one of sel.split(",").map((x) => x.trim())) {
+        expect(off).toContain(one);
+      }
+    }
+  });
+
+  test("T-UI-U6-15 a failed send's error is announced in the assertive region", async () => {
+    const s = await chat([]);
+    s.fr.on("chat.send", () => {
+      throw rpcError(-32602, "invalidMessage");
+    });
+    const c = composer();
+    act(() => {
+      c.focus();
+    });
+    typeText(c, "hello");
+    fireEvent.keyDown(c, { key: "Enter" });
+    await settle();
+    expect(document.body.textContent).toContain("That message can't be sent.");
+    expect(must(regions("assertive")[0]).textContent).toContain(
+      "That message can't be sent.",
+    );
   });
 });

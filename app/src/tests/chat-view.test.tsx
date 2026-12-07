@@ -36,6 +36,12 @@ async function withChat(
   return s;
 }
 
+// The chat's working line (U6 adds a dot, seconds and "Esc to stop"; the live region may also say "Working…").
+function workingLine(): Element | null {
+  const line = document.querySelector(".rows .row.working");
+  return line?.textContent.includes("Working…") === true ? line : null;
+}
+
 function text(
   chatId: string,
   seq: number,
@@ -109,7 +115,7 @@ describe("chat view (S4)", () => {
   test("T-P1.6-04 a tool line exists before its result and fetches only after it", async () => {
     const s = await withChat();
     await push(s, raEvents("c1").slice(0, 8));
-    const line = screen.getByRole("button", { name: /list…/ });
+    const line = screen.getByRole("button", { name: /Listing a folder…/ });
     fireEvent.click(line);
     await settle();
     expect(s.fr.requests("chat.toolResult")).toEqual([]);
@@ -149,13 +155,13 @@ describe("chat view (S4)", () => {
       ev("c1", 2, { type: "taskState", taskId: "t", state: "running" }),
       ev("c1", 3, { type: "messageStarted", messageId: "m1", role: "model" }),
     ]);
-    expect(screen.queryByText("Working…")).not.toBeNull();
+    expect(workingLine()).not.toBeNull();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300_000);
     });
-    expect(screen.queryByText("Working…")).not.toBeNull();
+    expect(workingLine()).not.toBeNull();
     await push(s, [text("c1", 4, "Hel")]);
-    expect(screen.queryByText("Working…")).toBeNull();
+    expect(workingLine()).toBeNull();
     await push(s, [
       ev("c1", 5, { type: "partEnd", messageId: "m1", partIndex: 0 }),
       ev("c1", 6, {
@@ -179,12 +185,12 @@ describe("chat view (S4)", () => {
         display: "list .",
       }),
     ]);
-    expect(screen.queryByText("Working…")).not.toBeNull();
+    expect(workingLine()).not.toBeNull();
     await push(s, [
       ev("c1", 9, { type: "messageStarted", messageId: "m2", role: "model" }),
       text("c1", 10, "Done", "m2"),
     ]);
-    expect(screen.queryByText("Working…")).toBeNull();
+    expect(workingLine()).toBeNull();
     await push(s, [
       ev("c1", 11, { type: "partEnd", messageId: "m2", partIndex: 0 }),
       ev("c1", 12, {
@@ -195,7 +201,7 @@ describe("chat view (S4)", () => {
       ev("c1", 13, { type: "taskState", taskId: "t", state: "waiting" }),
       stateChanged("c1", "idle", 13),
     ]);
-    expect(screen.queryByText("Working…")).toBeNull();
+    expect(workingLine()).toBeNull();
     expect(await appTimerCount()).toBe(0);
   });
 

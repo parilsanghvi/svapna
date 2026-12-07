@@ -22,6 +22,7 @@ import {
   rpcError,
   settle,
   setup,
+  shownText,
   stateChanged,
   type,
   useComponentEnv,
@@ -320,7 +321,7 @@ describe("P1: when a card shows", () => {
     const at = slots.findIndex((x) => x.querySelector("[data-ask-live]"));
     expect(at).toBeGreaterThan(0);
     expect(slots[at - 1]?.querySelector(".row.tool")?.textContent).toContain(
-      "run_shell",
+      "Running a command…",
     );
     expect(
       slots.slice(at + 1).filter((x) => x.textContent.trim() !== ""),
@@ -1250,9 +1251,7 @@ describe("P3, N4: keys", () => {
         }),
       ]);
       expect(folded()).toEqual(["Not answered (stopped)"]);
-      expect(
-        document.body.textContent.split("You stopped this answer.").length - 1,
-      ).toBe(1);
+      expect(shownText().split("You stopped this answer.").length - 1).toBe(1);
       document.body.innerHTML = "";
     }
     const s = await chat(io());
@@ -1410,7 +1409,7 @@ describe("P5, P6: folded lines and Undo", () => {
       expect(document.querySelector(".ask-undo") !== null).toBe(undo);
       const slots = Array.from(document.querySelectorAll(".row-slot"));
       const at = slots.findIndex((x) => x.querySelector(".ask-folded"));
-      expect(slots[at - 1]?.textContent).toContain("run_shell");
+      expect(slots[at - 1]?.textContent).toContain("Running a command…");
       await key("y");
       nothingSent(s);
       document.body.innerHTML = "";
@@ -1828,11 +1827,11 @@ describe("P9 and the status line", () => {
     await key("y");
     expect(statusText()).toBe(CARD_COPY.waiting);
     await push(s, [ev("c1", 9, answered("a1", "allowOnce"))]);
-    expect(statusText()).toBe("Working…");
+    expect(statusText()).toContain("Working…");
     document.body.innerHTML = "";
     s = await chat(pa());
     await push(s, [ev("c1", 9, answered("a1", "deny"))]);
-    expect(statusText()).toBe("Working…");
+    expect(statusText()).toContain("Working…");
     document.body.innerHTML = "";
     await chat(io());
     expect(statusText()).toBe(CARD_COPY.waiting);

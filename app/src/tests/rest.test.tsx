@@ -21,6 +21,7 @@ import {
   rpcError,
   settle,
   setup,
+  shownText,
   stateChanged,
   useComponentEnv,
 } from "./harness";
@@ -722,8 +723,7 @@ describe("T: tasks", () => {
       { info: { state: "stopped" } },
     );
     expect(
-      document.body.textContent.split("The commit failed: hook refused")
-        .length - 1,
+      shownText().split("The commit failed: hook refused").length - 1,
     ).toBe(1);
     expect(document.querySelector(".task-divider")).toBeNull();
     expect(["Mark done", "Close task", "Discard"].every(hasButton)).toBe(true);

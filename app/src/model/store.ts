@@ -92,6 +92,7 @@ export interface AppState {
   noticeDismissed: boolean;
   sidebar: Record<string, SidebarEntry>;
   openChatId: string | null;
+  workingSince: { chatId: string; at: number } | null;
   views: Record<string, ChatView>;
   asks: Record<string, ProjectAskParams>;
   pendingAsk: { askId: string; folder: string } | null;
@@ -132,6 +133,7 @@ const initial: AppState = {
   noticeDismissed: false,
   sidebar: {},
   openChatId: null,
+  workingSince: null,
   views: {},
   asks: {},
   pendingAsk: null,
@@ -474,6 +476,7 @@ export class AppStore {
     }
     this.noteWaiting(p.chatId, p.pendingAsk);
     this.set({
+      workingSince: this.workingSince(p, known.info.state),
       sidebar: {
         ...this.state.sidebar,
         [p.chatId]: {
@@ -487,6 +490,24 @@ export class AppStore {
         },
       },
     });
+  }
+
+  // U6: the open chat's run start, only when this window saw it start while visible.
+  private workingSince(
+    p: ChatStateChangedParams,
+    was: ChatState,
+  ): AppState["workingSince"] {
+    const current = this.state.workingSince;
+    if (p.chatId !== this.state.openChatId) {
+      return current;
+    }
+    if (p.state !== "running") {
+      return null;
+    }
+    if (was !== "running" && document.visibilityState === "visible") {
+      return { chatId: p.chatId, at: Date.now() };
+    }
+    return current?.chatId === p.chatId ? current : null;
   }
 
   // S5, N5: only the chat on screen applies events; seq == last + 1 only, older ignored, a gap re-subscribes with one in flight.
@@ -640,6 +661,7 @@ export class AppStore {
         : this.state.views;
     this.set({
       openChatId: chatId,
+      workingSince: null,
       views,
       composerError: null,
       banner: null,

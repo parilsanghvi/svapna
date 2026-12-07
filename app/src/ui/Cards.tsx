@@ -19,15 +19,16 @@ function Card({
   children,
   onClose,
   initialFocus,
-  describedBy,
+  messageId,
 }: {
   title: string;
   children: React.ReactNode;
   onClose?: () => void;
   initialFocus?: React.RefObject<HTMLElement | null>;
-  describedBy?: string;
+  messageId?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const heading = useId();
   const closable = onClose !== undefined;
   const close = useRef(onClose);
   close.current = onClose;
@@ -105,10 +106,12 @@ function Card({
       ref={ref}
       className="card"
       role="dialog"
-      aria-label={title}
-      aria-describedby={describedBy}
+      aria-label={messageId === undefined ? title : undefined}
+      aria-labelledby={
+        messageId === undefined ? undefined : `${heading} ${messageId}`
+      }
     >
-      <h2>{title}</h2>
+      <h2 id={heading}>{title}</h2>
       {children}
     </dialog>
   );
@@ -143,7 +146,7 @@ export function ConnectionCards({ store }: { store: AppStore }) {
 
   if (connection === "died") {
     return (
-      <Card title="svapna's daemon stopped" describedBy={message}>
+      <Card title="svapna's daemon stopped" messageId={message}>
         <p id={message}>
           The background service that runs your chats isn't running any more.
         </p>
@@ -173,7 +176,7 @@ export function ConnectionCards({ store }: { store: AppStore }) {
     const error = detail as ErrorDetail | null;
     const kind = error?.error ?? "";
     return (
-      <Card title="Can't connect to svapna" describedBy={message}>
+      <Card title="Can't connect to svapna" messageId={message}>
         <p id={message}>{connectErrorCopy(kind)}</p>
         <div className="actions">
           <button

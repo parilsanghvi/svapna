@@ -8,6 +8,7 @@ import { CopyButton, WorkspaceLine } from "./Workspace";
 import { Sidebar, StatusLine } from "./Chrome";
 import { Composer } from "./Composer";
 import { ChatRows } from "./Rows";
+import { Announcer } from "./Live";
 
 const GIT_WARNING: Record<string, string> = {
   gitMissing:
@@ -141,6 +142,7 @@ export function App({ store }: { store: AppStore }) {
 
   return (
     <div className="app">
+      <Announcer store={store} />
       <Sidebar store={store} />
       <main className="main">
         {connection === "reconnecting" && (

@@ -288,7 +288,11 @@ describe("spans (S6, A2)", () => {
     });
     await enter(composer());
     expect(composer().value).toBe("aaPP");
-    expect(screen.getByText("That message can't be sent.")).toBeTruthy();
+    expect(
+      screen.getByText("That message can't be sent.", {
+        selector: ".composer-error",
+      }),
+    ).toBeTruthy();
     s.fr.on("chat.send", () => {
       throw disconnected();
     });
@@ -498,7 +502,11 @@ describe("Enter routing and the queue (Q9, C18)", () => {
     });
     await enter(el);
     expect(el.value).toBe("x");
-    expect(screen.getByText("That message can't be sent.")).toBeTruthy();
+    expect(
+      screen.getByText("That message can't be sent.", {
+        selector: ".composer-error",
+      }),
+    ).toBeTruthy();
     s.fr.on("chat.queue", () => {
       throw disconnected();
     });
