@@ -32,7 +32,6 @@ fn inputs(hklm: Option<&Path>, hkcu: Option<&Path>, exec: Option<&str>) -> Shell
         git_exec_path: exec.map(OsString::from),
         system_root: svapna_winsys::folders::system_windows_dir().ok(),
         environment: Vec::new(),
-        temp_dir: Some(std::env::temp_dir()),
     }
 }
 
@@ -359,7 +358,7 @@ fn norm(p: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// T-P2.3-09: the reported mount table agrees with Git Bash's own `cygpath` (B3, P2.1 I3).
+/// T-P2.3-09: the reported mount table agrees with Git Bash's own `cygpath` and carries no `/tmp` (B3, P2.1 I3, Q7 answered 7 Dec).
 #[test]
 fn t09_mounts_match_cygpath() {
     let Some(bash) = h::bash() else { return };
@@ -368,45 +367,64 @@ fn t09_mounts_match_cygpath() {
     let r = h::run_in(
         bash,
         &lab,
-        "cygpath -w /; cygpath -w /bin; cygpath -w /usr/bin; cygpath -w /tmp; cygpath -w /c/Windows; cygpath -w /etc",
+        "cygpath -w /; cygpath -w /bin; cygpath -w /usr/bin; cygpath -w /tmp; cygpath -w /c/Windows; cygpath -w /etc; cygpath -w /mingw64; cygpath -w /e/x",
     );
     assert!(r.ok, "{}", r.model_text);
     let lines: Vec<&str> = r.log_text.lines().collect();
-    assert_eq!(lines.len(), 6, "{}", r.log_text);
-    assert_eq!(norm(lines[0]), norm(&mounts.root.to_string_lossy()));
+    assert_eq!(lines.len(), 8, "{}", r.log_text);
+    let root = mounts.root.to_string_lossy().into_owned();
+    assert_eq!(norm(lines[0]), norm(&root));
     assert_eq!(norm(lines[1]), norm(&mounts.bin.to_string_lossy()));
     assert_eq!(norm(lines[2]), norm(&mounts.bin.to_string_lossy()));
-    assert_eq!(
-        norm(&h::long(Path::new(lines[3].trim())).to_string_lossy()),
-        norm(&h::long(&mounts.temp).to_string_lossy())
-    );
     assert_eq!(norm(lines[4]), r"c:\windows");
+    assert_eq!(norm(lines[5]), norm(&format!(r"{root}\etc")));
+    assert_eq!(norm(lines[6]), norm(&format!(r"{root}\mingw64")));
+    assert_eq!(norm(lines[7]), r"e:\x");
     assert_eq!(
         mounts.cygdrive, "/",
         "Git for Windows' fstab maps drives at /"
     );
+    let bash_tmp = norm(&h::long(Path::new(lines[3].trim())).to_string_lossy());
+    let own_tmp = norm(&h::long(&std::env::temp_dir()).to_string_lossy());
+    for m in &mounts.extra {
+        let posix = m.posix.to_ascii_lowercase();
+        assert!(
+            posix != "/tmp" && !posix.starts_with("/tmp/"),
+            "Q7: a /tmp mount is reported: {m:?}"
+        );
+        let windows = norm(&h::long(&m.windows).to_string_lossy());
+        assert!(
+            windows != bash_tmp && windows != own_tmp,
+            "Q7: a mount onto the temp folder is reported: {m:?}"
+        );
+    }
+    let json = serde_json::to_string(mounts)
+        .expect("mounts serialise")
+        .to_ascii_lowercase();
+    assert!(
+        !json.contains("\"temp\"") && !json.contains("/tmp"),
+        "Q7: the reported table names /tmp: {json}"
+    );
     let policy = bash.policy_mounts().expect("policy mounts");
     assert_eq!(norm(&policy.git_root), norm(lines[0]));
+    assert_ne!(norm(&policy.git_root), bash_tmp);
 }
 
-/// T-P2.3-10: `etc\fstab` variants (B3, pending Q6).
+/// T-P2.3-10: `etc\fstab` variants (B3, pending Q6; `/tmp` left out, 7 Dec).
 #[test]
 fn t10_fstab_variants() {
     let lab = Lab::new("t10");
     let install = lab.root.join("git");
-    let temp = lab.root.join("tmp dir");
     let shipped = "# comment\n# DO NOT REMOVE NEXT LINE. It remove cygdrive prefix from path\nnone / cygdrive binary,posix=0,noacl,user 0 0\nnone /tmp usertemp binary,posix=0,noacl 0 0\n";
-    let m = parse_fstab(&install, Some(&temp), shipped);
+    let m = parse_fstab(&install, shipped);
     assert_eq!(m.cygdrive, "/");
-    assert_eq!(m.temp, temp);
     assert_eq!(m.root, install);
     assert_eq!(m.bin, install.join("usr").join("bin"));
-    assert!(m.extra.is_empty());
-    let m = parse_fstab(&install, Some(&temp), "none /mnt cygdrive binary 0 0\n");
+    assert!(m.extra.is_empty(), "the usertemp line adds nothing: {m:?}");
+    let m = parse_fstab(&install, "none /mnt cygdrive binary 0 0\n");
     assert_eq!(m.cygdrive, "/mnt");
     let m = parse_fstab(
         &install,
-        Some(&temp),
         "C:/work /work ntfs binary 0 0\nC:/my\\040dir /my\\040dir ntfs binary 0 0\n",
     );
     assert_eq!(m.extra.len(), 2);
@@ -414,23 +432,34 @@ fn t10_fstab_variants() {
     assert_eq!(m.extra[0].windows, PathBuf::from(r"C:\work"));
     assert_eq!(m.extra[1].posix, "/my dir");
     assert_eq!(m.extra[1].windows, PathBuf::from(r"C:\my dir"));
-    let m = parse_fstab(
-        &install,
-        Some(&temp),
-        "\r\n  # c\r\n\tnone\t/\tcygdrive\tbinary 0 0\r\n",
-    );
+    let m = parse_fstab(&install, "\r\n  # c\r\n\tnone\t/\tcygdrive\tbinary 0 0\r\n");
     assert_eq!(m.cygdrive, "/");
-    let m = parse_fstab(&install, Some(&temp), "garbage\nnone /x\n");
+    let m = parse_fstab(&install, "garbage\nnone /x\n");
     assert_eq!(m.cygdrive, "/cygdrive");
     assert!(m.extra.is_empty());
-    let m = parse_fstab(&install, Some(&temp), "C:/t /tmp ntfs binary 0 0\n");
-    assert_eq!(m.temp, PathBuf::from(r"C:\t"));
+    for line in [
+        "C:/t /tmp ntfs binary 0 0\n",
+        "C:/t /TMP/ ntfs binary 0 0\n",
+        "none /scratch usertemp binary,posix=0,noacl 0 0\n",
+    ] {
+        let m = parse_fstab(&install, &format!("{shipped}{line}"));
+        assert!(m.extra.is_empty(), "{line:?} is left out: {m:?}");
+        assert_eq!(m.root, install, "{line:?}");
+        assert_eq!(m.bin, install.join("usr").join("bin"), "{line:?}");
+        assert_eq!(m.cygdrive, "/", "{line:?}");
+    }
+    let m = parse_fstab(
+        &install,
+        "C:/work /work ntfs binary 0 0\nC:/t /tmp ntfs binary 0 0\n",
+    );
+    assert_eq!(m.extra.len(), 1, "only /work stays: {m:?}");
+    assert_eq!(m.extra[0].posix, "/work");
     let big = "none /a b c\n".repeat(90_000);
-    let m = parse_fstab(&install, Some(&temp), &big);
+    let m = parse_fstab(&install, &big);
     assert!(m.extra.is_empty());
-    let none = read_mounts(&lab.root.join("nofstab"), Some(&temp));
+    let none = read_mounts(&lab.root.join("nofstab"));
     assert_eq!(none.cygdrive, "/cygdrive");
-    assert_eq!(none.temp, lab.root.join("nofstab").join("tmp"));
+    assert!(none.extra.is_empty());
     let locked_install = lab.root.join("locked");
     std::fs::create_dir_all(locked_install.join("etc")).expect("etc");
     std::fs::write(locked_install.join("etc").join("fstab"), shipped).expect("fstab");
@@ -442,9 +471,21 @@ fn t10_fstab_variants() {
             .open(locked_install.join("etc").join("fstab"))
             .expect("lock fstab")
     };
-    let locked = read_mounts(&locked_install, Some(&temp));
+    let locked = read_mounts(&locked_install);
     assert_eq!(locked.cygdrive, "/cygdrive");
+    assert!(locked.extra.is_empty());
     drop(hold);
+}
+
+/// T-P2.3-10 (l): a mount under `/tmp` stays an extra mount; only `/tmp` itself is left out (B3, Q36, 7 Dec).
+#[test]
+fn t10_mount_under_tmp_kept() {
+    let install = PathBuf::from(r"C:\git");
+    let m = parse_fstab(&install, "C:/t /tmp/sub ntfs binary 0 0\n");
+    assert_eq!(m.extra.len(), 1, "{m:?}");
+    assert_eq!(m.extra[0].posix, "/tmp/sub");
+    assert_eq!(m.extra[0].windows, PathBuf::from(r"C:\t"));
+    assert_eq!(m.policy().git_root, r"C:\git");
 }
 
 /// T-P2.3-11 (rules): `HOME` as the launcher leaves it, else `HOMEDRIVE`+`HOMEPATH` when that folder exists, else `USERPROFILE` (B3, P2.1 I4; the coder's reading of the launcher).

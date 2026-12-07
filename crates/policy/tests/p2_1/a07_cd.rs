@@ -19,9 +19,13 @@ fn t027_tracked_cd() {
     let v = t.bash("cd /tmp && rm -rf x");
     out.check(
         v.decision == Ask
-            && has(&v, K::OutsideWorkspace)
-            && path_args(&v).contains(&format!(r"{TEMP}\x").to_lowercase()),
-        "cd /tmp && rm -rf x",
+            && !fully_parsed(&v)
+            && has(&v, K::NotFullyParsed)
+            && v.offer.is_none()
+            && !path_args(&v)
+                .iter()
+                .any(|p| p.starts_with(&TEMP.to_lowercase())),
+        "cd /tmp && rm -rf x (7 Dec: /tmp unresolvable)",
         &v,
     );
     let allowed: [(&str, &[&str]); 5] = [

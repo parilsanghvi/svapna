@@ -89,7 +89,6 @@ pub fn powershell() -> Shell {
     Shell::locate(&ShellLocatorInputs {
         system_root: svapna_winsys::folders::system_windows_dir().ok(),
         environment: std::env::vars_os().collect(),
-        temp_dir: Some(std::env::temp_dir()),
         ..ShellLocatorInputs::default()
     })
 }

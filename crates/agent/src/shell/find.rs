@@ -29,8 +29,6 @@ pub struct ShellLocatorInputs {
     pub system_root: Option<PathBuf>,
     /// The daemon's environment, which the child inherits (E1).
     pub environment: Vec<(OsString, OsString)>,
-    /// The user's temp folder, where Git for Windows' `usertemp` mount points.
-    pub temp_dir: Option<PathBuf>,
 }
 
 impl ShellLocatorInputs {
@@ -62,7 +60,6 @@ impl ShellLocatorInputs {
             git_exec_path: None,
             system_root: svapna_winsys::folders::system_windows_dir().ok(),
             environment: std::env::vars_os().collect(),
-            temp_dir: Some(std::env::temp_dir()),
         };
         if git_bash_install(&inputs).is_none() {
             inputs.git_exec_path = find_git().and_then(|git| exec_path(&git));
@@ -124,7 +121,7 @@ impl Shell {
         let vars = inputs.environment.as_slice();
         if let Some(install) = git_bash_install(inputs) {
             let path = env_exe(&install);
-            let mounts = read_mounts(&install, inputs.temp_dir.as_deref());
+            let mounts = read_mounts(&install);
             let arm = !install.join("mingw64").is_dir() && install.join("clangarm64").is_dir();
             let msystem = if arm { "CLANGARM64" } else { "MINGW64" };
             return Self {
