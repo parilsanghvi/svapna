@@ -335,6 +335,74 @@ if (Select-Case 'T-P1.0-183') {
     }
 }
 
+# --- lab folders and the daily tier through a real push (C24.11, C24.12) -----
+$agentRs = Join-Path $c 'crates/agent/src/lib.rs'
+$outsideTarget = Join-Path $WorkRoot 'outside-target'
+$realRsChange = "`n/// Harness: a real change.`npub const HARNESS_CHANGE: u8 = 1;`n"
+$failFn = "`n#[test]`nfn harness_fails() {`n    assert_eq!(std::hint::black_box(1), 2);`n}`n"
+# Pins origin/main to $Sha for the hook's merge base, runs $Body, and puts origin/main back.
+function Use-OriginMain([string]$Sha, [scriptblock]$Body) {
+    $old = (Invoke-Git $c @('rev-parse', '--verify', '-q', 'refs/remotes/origin/main')).Text.Trim()
+    $set = Invoke-Git $c @('update-ref', 'refs/remotes/origin/main', $Sha)
+    if ($set.Code -ne 0) { "could not set origin/main: $($set.Text)"; return }
+    try { & $Body }
+    finally {
+        if ($old) { $null = Invoke-Git $c @('update-ref', 'refs/remotes/origin/main', $old) }
+        else { $null = Invoke-Git $c @('update-ref', '-d', 'refs/remotes/origin/main') }
+    }
+}
+
+if (Select-Case 'T-P1.0-223') {
+    Test-Case 'T-P1.0-223' 'with an outside target, every crate''s tests pass from the pre-push hook, Git Bash''s /tmp tests in p2_3 included (C24.11)' {
+        Reset-Clone $c $base
+        Write-Utf8 (Join-Path $c 'scripts/harness-note.txt') "harness`n"
+        Save-NoVerify 'select-all commit'
+        $r = Use-OriginMain $base { Invoke-Push @{ SVAPNA_HOOK_FULL = '1'; SVAPNA_TESTS_FULL = $null; CARGO_TARGET_DIR = $outsideTarget } }
+        foreach ($x in (Assert-Passed $r)) { $x }
+        if ($r.Text -notmatch 'Running tests[\\/]p2_3[\\/]main\.rs') { "the p2_3 tests did not run: $(Get-Tail $r.Text 10)" }
+    }
+}
+
+if (Select-Case 'T-P1.0-231') {
+    Test-Case 'T-P1.0-231' 'a tiered push: failing doc, unit, p1_4 and new-target tests block it; failing p2_2 and p2_8 tests already on the base do not, and the output names the daily tier (C24.12)' {
+        $seeds = @(
+            @('a doc test', $false, { Add-Utf8 $agentRs "`n/// Harness seed.`n///`n/// ``````n/// assert_eq!(std::hint::black_box(1), 2);`n/// ``````npub const HARNESS_DOC: u8 = 1;`n" }),
+            @('b unit test', $false, { Add-Utf8 $agentRs $failingTest }),
+            @('c p1_4 test', $false, { Add-Utf8 (Join-Path $c 'crates/agent/tests/p1_4/main.rs') $failFn }),
+            @('d new test target', $false, { Write-Utf8 (Join-Path $c 'crates/agent/tests/harness_new.rs') "//! Harness seed.`n$failFn" }),
+            @('e p2_2 test on the base', $true, { Add-Utf8 (Join-Path $c 'crates/agent/tests/p2_2/main.rs') $failFn }),
+            @('f p2_8 test on the base', $true, { Add-Utf8 (Join-Path $c 'crates/agent/tests/p2_8/main.rs') $failFn })
+        )
+        foreach ($k in $seeds) {
+            Reset-Clone $c $base
+            $from = $base
+            if ($k[1]) { & $k[2]; Save-NoVerify "seed: $($k[0])"; $from = Get-Head $c }
+            Add-Utf8 $agentRs $realRsChange
+            if (-not $k[1]) { & $k[2] }
+            Save-NoVerify "harness: $($k[0])"
+            $r = Use-OriginMain $from { Invoke-Push @{ SVAPNA_HOOK_FULL = '1'; SVAPNA_TESTS_FULL = $null; CARGO_TARGET_DIR = $outsideTarget } }
+            if ($k[1]) {
+                foreach ($x in (Assert-Passed $r)) { "($($k[0])) $x" }
+                if ($r.Text -notmatch '--- skipped: cargo test \(svapna-agent: p2_2, p2_8\) \(daily tier, C24\.12\)') { "($($k[0])) the output does not name the daily tier" }
+            }
+            else { foreach ($x in (Assert-Blocked $r @('cargo test \(svapna-agent'))) { "($($k[0])) $x" } }
+        }
+    }
+}
+
+if (Select-Case 'T-P1.0-236') {
+    Test-Case 'T-P1.0-236' 'a push with p2_8 renamed to p2_9 is blocked naming svapna-agent and p2_8, before any test runs (C24.12)' {
+        Reset-Clone $c $base
+        Add-Utf8 $agentRs $realRsChange
+        $mv = Invoke-Git $c @('mv', 'crates/agent/tests/p2_8', 'crates/agent/tests/p2_9')
+        if ($mv.Code -ne 0) { "git mv failed: $($mv.Text)"; return }
+        Save-NoVerify 'harness: p2_8 renamed'
+        $r = Use-OriginMain $base { Invoke-Push @{ SVAPNA_HOOK_FULL = '1'; SVAPNA_TESTS_FULL = $null; CARGO_TARGET_DIR = $outsideTarget } }
+        foreach ($x in (Assert-Blocked $r @('names test targets that svapna-agent does not have: p2_8'))) { $x }
+        if ($r.Text -match '(?m)^==> cargo test') { 'a cargo test ran before the check' }
+    }
+}
+
 # --- unsafe and lint escapes (A4, A14, A15, C1, C18) -----------------------
 $policy = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/check-lint-policy.ps1')
 $unsafeFn = "`n/// Seed.`npub fn u() {`n    unsafe { core::hint::unreachable_unchecked() }`n}`n"

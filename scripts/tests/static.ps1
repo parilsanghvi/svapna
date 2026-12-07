@@ -731,11 +731,11 @@ Test-Case 'T-P1.0-87' 'permissions read-only; no secrets beyond the job token (C
         $p = @([regex]::Matches($perm.Groups[1].Value, '(?m)^\s+([\w-]+):\s*(\w+)') | ForEach-Object { "$($_.Groups[1].Value)=$($_.Groups[2].Value)" } | Sort-Object)
         if (($p -join ',') -ne 'actions=read,contents=read') { "permissions are '$($p -join ', ')', expected contents: read and actions: read" }
     }
-    # C24.9: only the notify job has its own permissions, and only issues: write; the CI job keeps the read-only token.
+    # C24.9: only the notify job has its own permissions, issues: write plus the reads that list the merged pull requests; the CI job keeps the read-only token.
     foreach ($j in $ciJobs.Values) {
         if ($null -eq $j.Permissions) { continue }
         if ($j.Name -ne 'notify') { "job $($j.Name) sets its own permissions" }
-        elseif (($j.Permissions -join ',') -ne 'issues=write') { "the notify job's permissions are '$($j.Permissions -join ', ')', expected issues: write only (C24.9)" }
+        elseif ((@($j.Permissions | Sort-Object) -join ',') -ne 'actions=read,contents=read,issues=write') { "the notify job's permissions are '$($j.Permissions -join ', ')', expected issues: write, actions: read and contents: read (C24.9, T-P1.0-248)" }
     }
     if ([regex]::Matches($ciYml, '(?m)^\s+permissions:').Count -ne @($ciJobs.Values | Where-Object { $null -ne $_.Permissions }).Count) { 'a step or nested block sets permissions' }
     foreach ($m in [regex]::Matches($ciYml, '\$\{\{\s*([^}]+?)\s*\}\}')) {
@@ -967,12 +967,10 @@ Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C24.6)' 
         if ($pt -notmatch "\[ValidateSet\('debug',\s*'release'\)\]\[string\]\`$AppBuild\s*=\s*'release'") { 'ci.ps1 -AppBuild is not ValidateSet(debug, release) with default release' }
     }
     # The summary path changes where the summary goes, never which checks run.
-    # C24.6a, C24.6b, C24.11: each of these reads is pinned to its one line.
+    # C24.6a, C24.6b, C24.12: each of these reads is pinned to its one line; since C24.11 (7 Dec) ci.ps1 reads neither GITHUB_ACTIONS nor TEMP nor TMP.
     $cargoHomeLine = '$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ''.cargo'' }'
     $envLines = @{
-        GITHUB_ACTIONS   = @('if ($env:GITHUB_ACTIONS -eq ''true'') { return $null }')
-        TEMP             = @('$oldTemp = $env:TEMP')
-        TMP              = @('$oldTmp = $env:TMP')
+        SVAPNA_TESTS_FULL = @('if ($env:SVAPNA_TESTS_FULL -eq ''1'') { return @() }')
         CARGO_HOME       = @($cargoHomeLine)
         USERPROFILE      = @($cargoHomeLine)
         SVAPNA_HOOK_FULL = @('$useRecord = $env:SVAPNA_HOOK_FULL -ne ''1''')
@@ -1449,7 +1447,7 @@ Test-Case 'T-P1.0-127' 'the daily saves run after the full run, only when it rep
 
 $pruneStep = @($ciSteps | Where-Object { $_.Name -match '^Prune the target folder$' })
 
-Test-Case 'T-P1.0-130' 'the prune runs on the daily path between the full run and the target save, on exactly three folders, logging sizes (C24.4c)' {
+Test-Case 'T-P1.0-130/224' 'the prune runs on the daily path between the full run and the target save, on exactly four folders, logging sizes (C24.4c)' {
     if ($pruneStep.Count -ne 1) { "expected one prune step, found $($pruneStep.Count)"; return }
     $p = $pruneStep[0]
     Test-SaveCondition $p
@@ -1459,43 +1457,78 @@ Test-Case 'T-P1.0-130' 'the prune runs on the daily path between the full run an
     if ($save.Count -eq 1 -and $pi -gt [array]::IndexOf($ciSteps, $save[0])) { 'the prune comes after the target save' }
     $script = Get-RunScript $p
     $dirs = @([regex]::Matches($script, "'(target[^']*)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
-    if (($dirs -join ',') -cne 'target/debug/incremental,target/release,target/ts-rs-scratch') { "the prune names '$($dirs -join ', ')'" }
+    if (($dirs -join ',') -cne 'target/debug/incremental,target/release,target/tmp,target/ts-rs-scratch') { "224: the prune names '$($dirs -join ', ')'" }
     if (@([regex]::Matches($script, 'Remove-Item')).Count -ne 1 -or $script -notmatch 'Remove-Item -LiteralPath \$dir\b') { 'the prune removes something other than the listed folders' }
+    if ($script -match '(?i)-Path\s|\*|-Filter|-Include') { '224: the prune matches folders by pattern, which could take target/tmpx' }
     if ($script -notmatch '(?i)before' -or $script -notmatch '(?i)after') { 'the prune does not log the size before and after' }
     if ($p.Text -notmatch '(?m)^\s+continue-on-error:\s*true\s*$') { 'a failed prune would fail the job (Q3: continue-on-error)' }
 }
 
-Test-Case 'T-P1.0-131/132/133 (unit)' 'the prune step on fixture folders: removes three, keeps the rest, tolerates missing ones, reports a failure (C24.4c)' {
+# Writes a file of 4 KiB, through the \\?\ prefix so paths over 260 characters work.
+function Write-PruneFile([string]$Path) {
+    $long = '\\?\' + $Path.Replace('/', '\')
+    [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($long))
+    [System.IO.File]::WriteAllBytes($long, (New-Object byte[] 4096))
+}
+
+Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: removes four, with read-only, long-path and junction content in target/tmp; keeps the rest and the junction''s target; tolerates missing ones; reports a failure (C24.4c)' {
     if ($pruneStep.Count -ne 1) { 'no prune step'; return }
     $script = Get-RunScript $pruneStep[0]
-    $keep = @('target/debug/deps/keep', 'target/debug/build/keep', 'target/debug/.fingerprint/keep', 'target/CACHEDIR.TAG')
-    $gone = @('target/release/x', 'target/debug/incremental/y', 'target/ts-rs-scratch/z')
-    foreach ($case in @('full', 'missing', 'locked')) {
+    $keep = @('target/debug/deps/keep', 'target/debug/build/keep', 'target/debug/.fingerprint/keep', 'target/CACHEDIR.TAG', 'target/tmpx/keep')
+    $gone = @('target/release/x', 'target/debug/incremental/y', 'target/ts-rs-scratch/z', 'target/tmp/other.txt', 'target/tmp/svapna-lab/lab1/.git/objects/ab/cd')
+    $four = @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')
+    foreach ($case in @('full', 'missing', 'missing-tmp', 'locked', 'locked-tmp')) {
         $d = New-TempDir 'prune'
-        $files = if ($case -eq 'missing') { $keep + @('target/debug/incremental/y') } else { $keep + $gone }
-        foreach ($f in $files) { $full = Join-Path $d $f; New-Item -ItemType Directory -Force -Path (Split-Path $full) | Out-Null; [System.IO.File]::WriteAllBytes($full, (New-Object byte[] 4096)) }
+        $outside = New-TempDir 'prune-outside'
+        $files = switch ($case) {
+            'missing' { $keep + @('target/debug/incremental/y', 'target/tmp/other.txt') }
+            'missing-tmp' { $keep + @('target/release/x', 'target/debug/incremental/y', 'target/ts-rs-scratch/z') }
+            default { $keep + $gone }
+        }
+        foreach ($f in $files) { Write-PruneFile (Join-Path $d $f) }
         $lock = $null
         try {
+            if ($case -eq 'full') {
+                [System.IO.File]::SetAttributes('\\?\' + (Join-Path $d 'target/tmp/svapna-lab/lab1/.git/objects/ab/cd').Replace('/', '\'), 'ReadOnly')
+                $deep = Join-Path $d ('target/tmp/svapna-lab/lab2/' + ((1..30 | ForEach-Object { 'segment{0:D2}' -f $_ }) -join '/') + '/deep.txt')
+                Write-PruneFile $deep
+                if ($deep.Length -le 260) { "225: the long path is only $($deep.Length) characters" }
+                [System.IO.File]::WriteAllText((Join-Path $outside 'outside.txt'), 'keep')
+                $null = & cmd.exe /c mklink /J "$((Join-Path $d 'target/tmp/svapna-lab/j').Replace('/', '\'))" "$outside" 2>&1
+                if (-not (Test-Path -LiteralPath (Join-Path $d 'target/tmp/svapna-lab/j/outside.txt'))) { '225: the junction could not be made' }
+            }
             if ($case -eq 'locked') { $lock = [System.IO.File]::Open((Join-Path $d 'target/release/x'), 'Open', 'Read', 'None') }
+            if ($case -eq 'locked-tmp') { $lock = [System.IO.File]::Open((Join-Path $d 'target/tmp/other.txt'), 'Open', 'Read', 'None') }
             $r = Invoke-StepScript $script $d @{}
         }
         finally { if ($lock) { $lock.Dispose() } }
         foreach ($f in $keep) { if (-not (Test-Path -LiteralPath (Join-Path $d $f))) { "${case}: $f was deleted" } }
-        if ($case -ne 'locked') {
-            if ($r.Code -ne 0) { "${case}: the prune failed (exit $($r.Code)): $($r.Text)" }
-            foreach ($f in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch')) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "${case}: $f is still there" } }
-            if (@([regex]::Matches($r.Text, '\d[\d.,]*\s*[KMG]i?B')).Count -lt 2) { "${case}: no size before and after in the log: $($r.Text)" }
+        if (-not (Test-Path -LiteralPath (Join-Path $outside 'outside.txt'))) { "225 ${case}: the prune followed the junction and deleted a file outside target/" }
+        switch ($case) {
+            'locked' {
+                if ($r.Code -eq 0) { '133: the prune hid a failed delete' }
+                elseif ($r.Text -notmatch 'release') { "133: the failure does not name the folder: $($r.Text)" }
+            }
+            'locked-tmp' {
+                if ($r.Code -eq 0) { '226b: the prune hid a failed delete in target/tmp' }
+                elseif ($r.Text -notmatch 'tmp') { "226b: the failure does not name target/tmp: $($r.Text)" }
+                foreach ($f in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch')) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "226b: $f is still there after target/tmp failed" } }
+            }
+            default {
+                if ($r.Code -ne 0) { "${case}: the prune failed (exit $($r.Code)): $($r.Text)" }
+                foreach ($f in $four) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "${case}: $f is still there" } }
+                if (@([regex]::Matches($r.Text, '\d[\d.,]*\s*[KMG]i?B')).Count -lt 2) { "${case}: no size before and after in the log: $($r.Text)" }
+            }
         }
-        elseif ($r.Code -eq 0) { 'locked: the prune hid a failed delete' }
-        elseif ($r.Text -notmatch 'release') { "locked: the failure does not name the folder: $($r.Text)" }
-        Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue
+        $null = & cmd.exe /c rmdir /s /q "$d" 2>&1
+        Remove-Item -LiteralPath $outside -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
 # Graph G of the tests doc, as cargo metadata reports it, read through ci.ps1's own parser.
 function New-FakeMetadata {
     $dep = { param($n, $k, $t) [ordered]@{ name = $n; kind = $k; target = $t; path = "C:\ws\crates\$n"; req = '*' } }
-    $pkg = { param($n, $dir, $deps) [ordered]@{ name = $n; edition = '2024'; manifest_path = "C:\ws\$dir\Cargo.toml"; dependencies = @($deps) } }
+    $pkg = { param($n, $dir, $deps) [ordered]@{ name = $n; edition = '2024'; manifest_path = "C:\ws\$dir\Cargo.toml"; dependencies = @($deps); targets = @([ordered]@{ name = $n.Replace('-', '_'); kind = @('lib'); doctest = $true }) } }
     $plain = { param($n) & $pkg $n "crates\$n" @() }
     $serde = [ordered]@{ name = 'serde'; kind = $null; target = $null; req = '1' }
     $pkgs = @(
@@ -1605,7 +1638,7 @@ Test-Case 'T-P1.0-150 (unit)' 'on the live graph, svapna-app is reached through 
 $notify = if ($ciJobs.Contains('notify')) { $ciJobs['notify'] } else { $null }
 $notifySteps = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Job -eq 'notify' })
 
-Test-Case 'T-P1.0-153/155' 'the notify job: needs ci, Windows, issues: write only, the job token, no checks or caches; the ci job keeps its name (C24.9, C24.5, N4)' {
+Test-Case 'T-P1.0-153/155/248' 'the notify job: needs ci, Windows, issues: write with actions and contents read, the job token, no checks or caches; the ci job keeps its name (C24.9, C24.5, N4)' {
     if ($null -eq $notify) { 'no notify job'; return }
     if ((@($ciJobs.Keys) -join ',') -cne 'ci,notify') { "jobs are '$(@($ciJobs.Keys) -join ', ')', expected ci and notify" }
     $w = Get-WorkflowRouting
@@ -1619,7 +1652,7 @@ Test-Case 'T-P1.0-153/155' 'the notify job: needs ci, Windows, issues: write onl
     }
     if ($notify.Needs -notmatch '^\[?\s*ci\s*\]?$') { "the notify job needs '$($notify.Needs)', expected ci" }
     if ($notify.RunsOn -cne $ciJobs['ci'].RunsOn) { "the notify job runs on '$($notify.RunsOn)', not the ci job's image" }
-    if ((@($notify.Permissions) -join ',') -cne 'issues=write') { "the notify job's permissions are '$(@($notify.Permissions) -join ', ')'" }
+    if ((@($notify.Permissions | Sort-Object) -join ',') -cne 'actions=read,contents=read,issues=write') { "248: the notify job's permissions are '$(@($notify.Permissions) -join ', ')', expected issues: write, actions: read, contents: read" }
     if ($null -ne $ciJobs['ci'].Permissions) { 'the ci job sets its own permissions' }
     if ($notify.Text -match 'ci\.ps1|actions/cache|actions/checkout') { 'the notify job runs checks, caches or checks out code' }
     if ($notify.Text -notmatch 'GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}') { 'the notify job does not use the job token' }
@@ -1643,45 +1676,6 @@ Test-Case 'T-P1.0-157/158' 'the notify job links this run and never closes or re
     if ($t -notmatch 'RUN_URL:\s*\$\{\{\s*github\.server_url\s*\}\}/\$\{\{\s*github\.repository\s*\}\}/actions/runs/\$\{\{\s*github\.run_id\s*\}\}') { 'the run link is not server_url/repository/actions/runs/run_id' }
     if ($notify.Text -match 'github\.event\.') { 'the notify job interpolates github.event text' }
     if ($t -match '(?i)gh\s+issue\s+(close|reopen|edit|delete)|state[=:\s]+closed|--state\s+closed') { 'the notify job closes, reopens or edits an issue' }
-}
-
-Test-Case 'T-P1.0-156 (unit)' 'the notify step comments on the first open Actions issue with the exact title, or opens one (C24.9, Q4)' {
-    if ($notifySteps.Count -ne 1) { "expected one notify step, found $($notifySteps.Count)"; return }
-    $script = Get-RunScript $notifySteps[0]
-    $stub = New-TempDir 'ghstub'
-    try {
-        [System.IO.File]::WriteAllText((Join-Path $stub 'gh.cmd'), "@echo off`r`necho %*>>`"%GH_STUB_LOG%`"`r`nif `"%1 %2`"==`"issue list`" type `"%GH_STUB_LIST%`"`r`nexit /b %GH_STUB_CODE%`r`n")
-        $issue = { param($n, $title) [ordered]@{ number = $n; title = $title } }
-        $cases = @(
-            @('none open', @(), '0', 'create'),
-            @('one open', @((& $issue 7 'Daily CI run failed')), '0', 'comment 7'),
-            @('two open, first wins', @((& $issue 9 'Daily CI run failed'), (& $issue 4 'Daily CI run failed')), '0', 'comment 9'),
-            @('near titles only', @((& $issue 5 'Daily CI run failed (old)'), (& $issue 6 'daily ci run failed')), '0', 'create'),
-            @('gh fails', @(), '1', 'fail')
-        )
-        foreach ($k in $cases) {
-            $log = Join-Path $stub 'log.txt'
-            $list = Join-Path $stub 'list.json'
-            if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
-            [System.IO.File]::WriteAllText($list, (ConvertTo-Json -InputObject @($k[1]) -Depth 4 -Compress))
-            $vars = @{ PATH = "$stub;$env:PATH"; GH_STUB_LOG = $log; GH_STUB_LIST = $list; GH_STUB_CODE = $k[2]; GH_TOKEN = 'not-a-token'; GH_REPO = 'owner/repo'; RUN_URL = 'https://github.example/owner/repo/actions/runs/42'; RESULT = 'failure' }
-            $r = Invoke-StepScript $script $stub $vars
-            $calls = if (Test-Path -LiteralPath $log) { @([System.IO.File]::ReadAllLines($log)) } else { @() }
-            $listCall = @($calls | Where-Object { $_ -match '^issue list' })
-            if ($listCall.Count -ne 1) { "$($k[0]): gh issue list called $($listCall.Count) times; output: $($r.Text)"; continue }
-            if ($listCall[0] -notmatch '--state open' -or $listCall[0] -notmatch '--author "?''?github-actions\[bot\]' -or $listCall[0] -match 'app/github-actions') { "$($k[0]): the list is not limited to open issues by GitHub Actions: $($listCall[0])" }
-            $acts = @($calls | Where-Object { $_ -notmatch '^issue list' })
-            if ($k[3] -eq 'fail') {
-                if ($r.Code -eq 0) { "$($k[0]): the step passed although gh failed" }
-                if ($acts.Count) { "$($k[0]): it went on after the failed list: $($acts -join ' | ')" }
-                continue
-            }
-            if ($r.Code -ne 0) { "$($k[0]): the step failed: $($r.Text)" }
-            $want = if ($k[3] -eq 'create') { '^issue create --title "Daily CI run failed" --body ".*actions/runs/42.*"$' } else { '^issue ' + ($k[3] -replace '^comment', 'comment') + ' --body ".*actions/runs/42.*"$' }
-            if ($acts.Count -ne 1 -or $acts[0] -notmatch $want) { "$($k[0]): calls were '$($acts -join ' | ')', expected /$want/" }
-        }
-    }
-    finally { Remove-Item -LiteralPath $stub -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 Test-Case 'T-P1.0-160 (pending)' 'third-party crates drop debug info in dev and test builds; svapna crates keep it (C24.10)' {
@@ -1743,8 +1737,7 @@ Test-Case 'T-P1.0-163' 'a base change runs ci in changed mode in the PR''s group
 $script:stepLog = New-Object System.Collections.Generic.List[object]
 $script:stepWhy = ''
 $script:cargoTargetDir = $null
-$script:testTemp = $null
-$stackNames = @('Invoke-NativeBytes', 'Remove-RustComments', 'Test-RustFormatOnly', 'Add-StepLog', 'Invoke-Step', 'Get-CargoTargetDir', 'Get-TestTempDir', 'Invoke-WithTestTemp', 'Test-KeyExtraInput', 'Get-Sha256Hex', 'Get-WithDependencies', 'Get-DependencyOrder', 'Get-KeyInputs', 'Get-CrateInputKey', 'Get-PassRecordPath', 'Test-PassRecorded', 'Add-PassRecord', 'Invoke-HookTests')
+$stackNames = @('Invoke-NativeBytes', 'Remove-RustComments', 'Test-RustFormatOnly', 'Add-StepLog', 'Invoke-Step', 'Get-CargoTargetDir', 'Test-DailyTierNames', 'Get-TierOut', 'Get-TierRuns', 'Test-KeyExtraInput', 'Get-Sha256Hex', 'Get-WithDependencies', 'Get-DependencyOrder', 'Get-KeyInputs', 'Get-CrateInputKey', 'Get-PassRecordPath', 'Get-PassRecordLine', 'Test-PassRecorded', 'Add-PassRecord', 'Invoke-HookTests')
 $stackLoadError = $null
 try {
     if ($selectionLoadError) { throw $selectionLoadError }
@@ -1753,7 +1746,7 @@ try {
         if ($f.Count -ne 1) { throw "ci.ps1 has $($f.Count) definitions of $n" }
         . ([scriptblock]::Create($f[0].Extent.Text))
     }
-    foreach ($v in @('rustCommentsCs', 'keyExtraInputs')) {
+    foreach ($v in @('rustCommentsCs', 'keyExtraInputs', 'dailyTier')) {
         $a = @($ciAst.FindAll({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -eq "`$$v" }, $false))
         if ($a.Count -ne 1) { throw "ci.ps1 has $($a.Count) top-level assignments of `$$v" }
         . ([scriptblock]::Create($a[0].Extent.Text))
@@ -1762,6 +1755,7 @@ try {
 }
 catch { $stackLoadError = $_.Exception.Message }
 $liveKeyExtraInputs = $keyExtraInputs
+$liveDailyTier = if (Test-Path variable:dailyTier) { $dailyTier } else { @{} }
 # The key cases run on a scratch repo with this table in place of ci.ps1's, so they test the mechanism; T-P1.0-203 checks the live table.
 $fixtureKeyExtraInputs = @{
     '*' = @('app/src-tauri/icons/icon.ico')
@@ -2125,6 +2119,10 @@ $keyCrates = @(
     @{ Name = 'svapna-app'; Dir = 'app/src-tauri/'; Deps = @(); NormalDeps = @() },
     @{ Name = 'u'; Dir = 'crates/u/'; Deps = @(); NormalDeps = @() }
 )
+foreach ($c in $keyCrates) { $c['Targets'] = @(@{ Name = $c.Name.Replace('-', '_'); Kinds = @('lib'); Doctest = $true }) }
+$keyCrates[1]['Targets'] += @(foreach ($n in @('p1_4', 'p2_2', 'p2_8', 'p2_22')) { @{ Name = $n; Kinds = @('test'); Doctest = $false } })
+# Crate b is tiered in the hook cases: p2_2 and p2_8 leave its run unless crates/b/src/workspace/ or crates/b/tests/p2_2/ changed.
+$fixtureDailyTier = @{ 'b' = @{ Targets = @('p2_2', 'p2_8'); Covered = @('crates/b/src/workspace/', 'crates/b/tests/p2_2/') } }
 $keyAll = @($keyCrates | ForEach-Object { $_.Name } | Sort-Object)
 $keyWorkspaceFiles = @('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'clippy.toml', 'deny.toml', 'rustfmt.toml', 'scripts/ci.ps1', 'scripts/common.ps1', 'scripts/tests/static.ps1', '.github/workflows/ci.yml', '.githooks/pre-push')
 function Write-RepoFile([string]$Repo, [string]$Rel, [string]$Text) {
@@ -2172,7 +2170,7 @@ function New-KeyTools([switch]$Git) {
 }
 # The console input encoding is pinned to UTF-8 without a byte-order mark, which child stdin inherits; -BomStdin pins it to UTF-8 with one, as a console on code page 65001 has.
 function Use-KeyEnv([string]$Tools, [hashtable]$Vars, [scriptblock]$Body, [switch]$BomStdin) {
-    $set = @{ PATH = "$Tools;$env:PATH"; CARGO_HOME = (Join-Path $Tools 'cargo-home'); SVAPNA_HOOK_FULL = $null }
+    $set = @{ PATH = "$Tools;$env:PATH"; CARGO_HOME = (Join-Path $Tools 'cargo-home'); SVAPNA_HOOK_FULL = $null; SVAPNA_TESTS_FULL = $null }
     foreach ($k in $Vars.Keys) { $set[$k] = $Vars[$k] }
     $saved = @{}
     foreach ($k in $set.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process'); [Environment]::SetEnvironmentVariable($k, $set[$k], 'Process') }
@@ -2333,8 +2331,8 @@ Test-Case 'T-P1.0-209/210 (unit)' 'a key that cannot be computed is $null; the k
     finally { Remove-Item -LiteralPath $repo, $tools -Recurse -Force -ErrorAction SilentlyContinue; if ($copy) { Remove-Item -LiteralPath $copy -Recurse -Force -ErrorAction SilentlyContinue } }
 }
 
-# Runs ci.ps1's Invoke-HookTests in-process on a key repo: cargo is a function that logs and fails the crates in $Fail; Stop-Ci throws.
-function Invoke-HookRun([string]$Repo, [string]$Tools, [string]$Target, [string[]]$Names = @(), [string[]]$Fail = @(), [hashtable]$Vars = @{}, [string]$Throw = '') {
+# Runs ci.ps1's Invoke-HookTests in-process on a key repo in hook mode with the fixture daily tier: cargo is a function that logs and fails the crates in $Fail; Stop-Ci throws.
+function Invoke-HookRun([string]$Repo, [string]$Tools, [string]$Target, [string[]]$Names = @(), [string[]]$Fail = @(), [hashtable]$Vars = @{}, [string]$Throw = '', $Paths = $null) {
     $calls = New-Object System.Collections.Generic.List[object]
     $lines = New-Object System.Collections.Generic.List[string]
     $state = @{ Stopped = $null }
@@ -2342,6 +2340,8 @@ function Invoke-HookRun([string]$Repo, [string]$Tools, [string]$Target, [string[
         $root = $Repo
         $crates = $keyCrates
         $keyExtraInputs = $fixtureKeyExtraInputs
+        $dailyTier = $fixtureDailyTier
+        $Mode = 'hook'
         function cargo {
             $n = if ($args.Count -ge 3) { [string]$args[2] } else { '' }
             $calls.Add([pscustomobject]@{ Crate = $n; Args = ($args -join ' '); Temp = $env:TEMP; Tmp = $env:TMP })
@@ -2350,11 +2350,10 @@ function Invoke-HookRun([string]$Repo, [string]$Tools, [string]$Target, [string[
         }
         function Stop-Ci([string]$Message) { throw "STOP-CI: $Message" }
         $script:cargoTargetDir = $Target
-        $script:testTemp = $null
         Push-Location -LiteralPath $Repo
-        try { & { Invoke-HookTests $Names 'harness' } 6>&1 | ForEach-Object { $lines.Add("$_") } }
+        try { & { Invoke-HookTests $Names 'harness' $Paths } 6>&1 | ForEach-Object { $lines.Add("$_") } }
         catch { $state.Stopped = $_.Exception.Message }
-        finally { Pop-Location; $script:cargoTargetDir = $null; $script:testTemp = $null }
+        finally { Pop-Location; $script:cargoTargetDir = $null }
     }
     $ran = [string[]]@($calls | ForEach-Object { $_.Crate })
     $all = [object[]]$calls.ToArray()
@@ -2470,57 +2469,430 @@ Test-Case 'T-P1.0-197 (static)' 'only hook mode reads or writes the pass record,
     foreach ($wf in $workflowFiles) { if ((Read-Text $wf) -match '-Mode\s+hook|SVAPNA_HOOK_FULL') { "${wf}: runs hook mode or sets SVAPNA_HOOK_FULL" } }
 }
 
-Test-Case 'T-P1.0-211..214 (unit)' 'non-hook cargo test gets TEMP and TMP in <target>\test-tmp outside GitHub Actions, unchanged on Actions, the system temp when cargo metadata fails; hook mode''s per-crate runs keep the outer TEMP and TMP (C24.11)' {
+# --- Lab folders and a daily tier addendum (7 Dec 2026): T-P1.0-215 to 249 in docs/specs/p1.0-bootstrap-tests.md.
+
+# Each write of TEMP or TMP that $Text holds, for T-P1.0-215; reading them is fine.
+function Get-TempWrites([string]$Text) {
+    $pats = @(
+        '(?i)\$env:(TEMP|TMP)\s*=(?!=)',
+        '(?i)\b(Set|New|Remove|Clear)-Item\b[^\r\n]*\bEnv:\\?(TEMP|TMP)\b',
+        '(?i)SetEnvironmentVariable\(\s*[''"](TEMP|TMP)[''"]',
+        '(?i)\.Environment(Variables)?\[\s*[''"](TEMP|TMP)[''"]\s*\]',
+        '(?i)\.Environment(Variables)?\.Add\(\s*[''"](TEMP|TMP)[''"]',
+        '(?m)^\s*(export\s+)?(TEMP|TMP)=',
+        '(?m)(^|[\s;&|(])(TEMP|TMP)=\S*\s+\S',
+        '(?m)^\s+(TEMP|TMP):',
+        '(?ms)^\[env\][^\[]*?^\s*(TEMP|TMP)\s*='
+    )
+    foreach ($p in $pats) { foreach ($m in [regex]::Matches($Text, $p)) { $m.Value.Trim() } }
+}
+
+Test-Case 'T-P1.0-215 (static)' 'nothing in the CI path sets TEMP or TMP: ci.ps1, the scripts it runs, the hooks, the workflow, .cargo/config.toml (C24.11)' {
+    $files = @('scripts/ci.ps1', 'scripts/common.ps1', 'scripts/gen-types.ps1', 'scripts/check-lint-policy.ps1', 'scripts/check-fixtures.ps1', '.githooks/pre-push', '.githooks/lib.sh', '.cargo/config.toml') + $workflowFiles
+    foreach ($f in $files) {
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        foreach ($w in @(Get-TempWrites (Read-Text $f))) { "${f}: sets TEMP or TMP: $w" }
+    }
+    if ($ciPs1 -match 'test-tmp') { 'ci.ps1 still names test-tmp (the 6 Dec C24.11)' }
+    foreach ($bad in @('$env:TEMP = "x"', '$env:tmp="x"', 'Set-Item Env:TEMP x', 'Remove-Item Env:\TMP', "[Environment]::SetEnvironmentVariable('TEMP', 'x', 'Process')", '$psi.EnvironmentVariables["TMP"] = "x"', 'export TEMP=/x', 'TMP=/x cargo test', "    env:`n      TEMP: x", "[env]`nTEMP = 'x'")) {
+        if (@(Get-TempWrites $bad).Count -eq 0) { "self-test: the check misses '$bad'" }
+    }
+    foreach ($ok in @('$old = $env:TEMP', 'if ($env:TEMP -eq $x) { }', 'Join-Path $env:TMP x', 'TS_RS_EXPORT_DIR=x cargo test', "[env]`nTS_RS = 'x'`n[alias]`nTEMP = 'x'")) {
+        if (@(Get-TempWrites $ok).Count) { "self-test: the check flags '$ok'" }
+    }
+}
+
+Test-Case 'T-P1.0-216 (unit)' 'every cargo test sees the TEMP and TMP ci.ps1 started with, on GitHub Actions or not; the 6 Dec test-tmp code is gone (C24.11, supersedes 211..214)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    foreach ($n in @('Get-TestTempDir', 'Invoke-WithTestTemp')) { if (@($fnAsts | Where-Object { $_.Name -eq $n }).Count) { "ci.ps1 still defines $n" } }
+    if ($ciPs1 -match '\$script:testTemp') { 'ci.ps1 still keeps $script:testTemp' }
     $repo = New-KeyRepo
     $tools = New-KeyTools
     $target = New-TempDir 'c24-11-target'
     $outer = New-TempDir 'c24-11-outer'
-    function Invoke-NonHookTest([hashtable]$Vars) {
-        $calls = New-Object System.Collections.Generic.List[object]
-        $after = Use-KeyEnv $tools $Vars {
-            function cargo { $calls.Add([pscustomobject]@{ Args = ($args -join ' '); Temp = $env:TEMP; Tmp = $env:TMP }) }
-            $script:cargoTargetDir = $target
-            $script:testTemp = $null
-            try { Invoke-WithTestTemp { & cargo test --workspace --locked } }
-            finally { $script:cargoTargetDir = $null; $script:testTemp = $null }
-            [pscustomobject]@{ Temp = $env:TEMP; Tmp = $env:TMP }
-        }
-        New-Object psobject -Property @{ Calls = [object[]]$calls.ToArray(); After = $after }
-    }
+    $outerTmp = New-TempDir 'c24-11-outer-tmp'
     try {
-        $want = Join-Path $target 'test-tmp'
-        $r = Invoke-NonHookTest @{ GITHUB_ACTIONS = $null; TEMP = $outer; TMP = $outer }
-        if ($r.Calls.Count -ne 1 -or $r.Calls[0].Temp -cne $want -or $r.Calls[0].Tmp -cne $want) { "211: cargo test saw TEMP='$($r.Calls[0].Temp)' TMP='$($r.Calls[0].Tmp)', expected '$want'" }
-        if (-not (Test-Path -LiteralPath $want -PathType Container)) { '211: the test-tmp folder was not created' }
-        if ($r.After.Temp -cne $outer -or $r.After.Tmp -cne $outer) { '211: TEMP or TMP stayed changed after cargo test' }
-        $r = Invoke-NonHookTest @{ GITHUB_ACTIONS = 'true'; TEMP = $outer; TMP = $outer }
-        if ($r.Calls.Count -ne 1 -or $r.Calls[0].Temp -cne $outer -or $r.Calls[0].Tmp -cne $outer) { "212: on GitHub Actions cargo test saw TEMP='$($r.Calls[0].Temp)' TMP='$($r.Calls[0].Tmp)', expected '$outer'" }
-        $r = Invoke-HookRun $repo $tools $target -Vars @{ GITHUB_ACTIONS = $null; TEMP = $outer; TMP = $outer }
-        if ($r.Calls.Count -ne $keyAll.Count) { "214: the hook ran $($r.Calls.Count) of $($keyAll.Count) crates: $($r.Stopped)" }
-        foreach ($c in $r.Calls) { if ($c.Temp -cne $outer -or $c.Tmp -cne $outer) { "214: hook cargo $($c.Args) saw TEMP='$($c.Temp)' TMP='$($c.Tmp)', expected the outer '$outer'" } }
-        [System.IO.File]::WriteAllText((Join-Path $tools 'cargo.cmd'), "@echo off`r`nexit /b 1`r`n")
-        $script:cargoTargetDir = $null
-        $t = Use-KeyEnv $tools @{ GITHUB_ACTIONS = $null } { Get-TestTempDir }
-        $script:cargoTargetDir = $null
-        if ($null -ne $t) { "213: with cargo metadata failing the test temp is '$t', expected the system temp" }
+        foreach ($gha in @($null, 'true')) {
+            $r = Invoke-HookRun $repo $tools $target -Vars @{ GITHUB_ACTIONS = $gha; TEMP = $outer; TMP = $outerTmp; SVAPNA_HOOK_FULL = '1' }
+            if ($r.Calls.Count -ne $keyAll.Count) { "GITHUB_ACTIONS='$gha': the hook ran $($r.Calls.Count) of $($keyAll.Count) crates: $($r.Stopped)" }
+            foreach ($c in $r.Calls) { if ($c.Temp -cne $outer -or $c.Tmp -cne $outerTmp) { "GITHUB_ACTIONS='$gha': cargo $($c.Args) saw TEMP='$($c.Temp)' TMP='$($c.Tmp)', expected the start values" } }
+        }
+        if (Test-Path -LiteralPath (Join-Path $target 'test-tmp')) { 'a test-tmp folder was made in the target folder' }
     }
-    finally { Remove-Item -LiteralPath $repo, $tools, $target, $outer -Recurse -Force -ErrorAction SilentlyContinue }
-    $perCrate = @($ciPs1 -split "`r?`n" | Where-Object { $_ -match '& cargo @cargoArgs' })
-    if ($perCrate.Count -ne 1) { "214: expected one per-crate hook cargo test line in ci.ps1, found $($perCrate.Count)" }
-    foreach ($l in $perCrate) { if ($l -match 'Invoke-WithTestTemp') { "214: hook mode's per-crate cargo test runs inside the test temp: $($l.Trim())" } }
-    foreach ($l in @($ciPs1 -split "`r?`n" | Where-Object { $_ -match '& cargo test' })) {
-        if ($l -notmatch 'Invoke-WithTestTemp') { "211: a cargo test runs without the test temp: $($l.Trim())" }
+    finally { Remove-Item -LiteralPath $repo, $tools, $target, $outer, $outerTmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'T-P1.0-222 (static)' 'only the two shared lab roots use CARGO_TARGET_TMPDIR and svapna-lab; no Rust code sets or removes TEMP or TMP (C24.11)' {
+    $allowed = @('crates/agent/tests/p1_4/fixture.rs', 'crates/agent/tests/p1_4/lab.rs', 'crates/agent/tests/p2_3/h.rs')
+    $seen = @()
+    foreach ($f in (Get-RustFiles)) {
+        $code = (@((Read-Text $f) -split "`r?`n" | Where-Object { $_ -notmatch '^\s*//' })) -join "`n"
+        if ($code -match 'CARGO_TARGET_TMPDIR' -or $code -match '"svapna-lab"') {
+            if ($allowed -cnotcontains $f) { "${f}: uses CARGO_TARGET_TMPDIR or svapna-lab outside the shared lab roots" } else { $seen += $f }
+        }
+        if ($code -match '\b(set_var|remove_var)\s*\(\s*"(TEMP|TMP)"') { "${f}: sets or removes $($Matches[2]) (nothing changes TEMP for a test)" }
     }
-    if ($ciPs1 -notmatch 'if \(\$null -eq \$script:testTemp\) \{ \$script:testTemp = \[string\]\(Get-TestTempDir\) \}') { '211: Invoke-WithTestTemp does not compute the test temp when it is first needed' }
-    foreach ($l in @($ciPs1 -split "`r?`n" | Where-Object { $_ -match 'gen-types\.ps1' -and $_ -match '&\s*powershell' })) {
-        if ($l -notmatch 'Invoke-WithTestTemp') { "211: gen-types' cargo test runs without the test temp: $($l.Trim())" }
+    $labText = (@($allowed | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Read-Text $_ })) -join "`n"
+    if ($labText -notmatch 'env!\(\s*"CARGO_TARGET_TMPDIR"\s*\)' -or $labText -notmatch '"svapna-lab"') { 'the shared lab roots do not put their folders under svapna-lab in CARGO_TARGET_TMPDIR' }
+}
+
+Test-Case 'T-P1.0-228 (static)' 'the daily tier lists svapna-agent''s p2_2 and p2_8 with their covered paths, each a real test target and a tracked path; ci.ps1 checks the names before any test (C24.12)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $keys = @($liveDailyTier.Keys | Sort-Object)
+    if (($keys -join ',') -cne 'svapna-agent') { "the daily tier lists crates '$($keys -join ', ')', expected only svapna-agent (daemon p2_5 is pending)"; return }
+    $a = $liveDailyTier['svapna-agent']
+    if ((@($a.Targets | Sort-Object) -join ',') -cne 'p2_2,p2_8') { "svapna-agent's daily tier is '$(@($a.Targets) -join ', ')'" }
+    $cov = @('crates/agent/src/workspace/', 'crates/agent/tests/p2_2/', 'crates/agent/tests/p2_8/', 'crates/agent/tests/p1_4/fixture.rs')
+    if ((@($a.Covered | Sort-Object) -join ',') -cne (@($cov | Sort-Object) -join ',')) { "svapna-agent's covered paths are '$(@($a.Covered) -join ', ')'" }
+    foreach ($p in @($a.Covered)) { if (-not @(& git ls-files -- $p).Count) { "the covered path $p matches no tracked file" } }
+    $meta = Get-CargoMetadata
+    $pkg = @($meta.packages | Where-Object { $_.name -ceq 'svapna-agent' })
+    if ($pkg.Count -ne 1) { 'svapna-agent is not a workspace member'; return }
+    $tests = @($pkg[0].targets | Where-Object { @($_.kind) -ccontains 'test' } | ForEach-Object { $_.name })
+    foreach ($t in @($a.Targets)) { if ($tests -cnotcontains $t) { "svapna-agent has no test target $t" } }
+    $call = $ciPs1.IndexOf('if ($null -ne $allCrates) { Test-DailyTierNames $allCrates }')
+    $hook = $ciPs1.IndexOf("if (`$Mode -eq 'hook') { Invoke-HookTests ")
+    if ($call -lt 0 -or $hook -lt 0 -or $call -gt $hook) { 'ci.ps1 does not check the daily-tier names before the test runs (T-P1.0-236)' }
+}
+
+# Metadata M of the tests doc, through ci.ps1's own parser.
+function New-TierMetadata {
+    $t = { param($n, $k, $doc = $false) [ordered]@{ name = $n; kind = @($k); doctest = $doc } }
+    $pk = { param($n, $dir, $targets) [ordered]@{ name = $n; edition = '2024'; manifest_path = "C:\ws\$dir\Cargo.toml"; dependencies = @(); targets = @($targets) } }
+    $pkgs = @(
+        (& $pk 'svapna-agent' 'crates\agent' @((& $t 'svapna_agent' 'lib' $true), (& $t 'agentbin' 'bin'), (& $t 'ex' 'example'), (& $t 'build-script-build' 'custom-build'), (& $t 'p1_4' 'test'), (& $t 'p2_2' 'test'), (& $t 'p2_3' 'test'), (& $t 'p2_8' 'test'), (& $t 'p2_22' 'test'), (& $t 'harness_new' 'test'))),
+        (& $pk 'svapna-daemon' 'crates\daemon' @((& $t 'svapna_daemon' 'lib' $true), (& $t 'p2_2' 'test'), (& $t 'p2_5' 'test'))),
+        (& $pk 'svapna-provider' 'crates\provider' @((& $t 'svapna_provider' 'lib' $false), (& $t 'p1_3' 'test')))
+    )
+    [ordered]@{ packages = $pkgs; workspace_root = 'C:\ws'; target_directory = 'C:\ws\target' } | ConvertTo-Json -Depth 8
+}
+
+Test-Case 'T-P1.0-229/236 (unit)' 'a tiered run covers lib, bins, examples, doc tests and every other test target; an unknown daily-tier name stops the run (C24.12)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $json = New-TierMetadata
+    function Invoke-NativeUtf8 { @{ Code = 0; Out = $json } }
+    function Stop-Ci([string]$Message) { throw "STOP-CI: $Message" }
+    try { $m = Get-WorkspaceCrates } finally { $script:cargoTargetDir = $null }
+    if ($null -eq $m) { 'Get-WorkspaceCrates rejected metadata M'; return }
+    $agent = @($m | Where-Object { $_.Name -ceq 'svapna-agent' })[0]
+    $runs = @(Get-TierRuns $agent @('p2_2', 'p2_8') | ForEach-Object { $_ -join ' ' })
+    $names = @('p1_4', 'p2_3', 'p2_22', 'harness_new') | Sort-Object
+    $want = @("test -p svapna-agent --locked --lib --bins --examples $(@($names | ForEach-Object { "--test $_" }) -join ' ')", 'test -p svapna-agent --locked --doc')
+    if (($runs -join ' | ') -cne ($want -join ' | ')) { "229: agent's tiered runs are '$($runs -join ' | ')', expected '$($want -join ' | ')'" }
+    foreach ($r in $runs) { if ($r -match '--test p2_(2|8)(\s|$)') { "229: a tiered run still names its daily tier: $r" } }
+    $provider = @($m | Where-Object { $_.Name -ceq 'svapna-provider' })[0]
+    $pr = @(Get-TierRuns $provider @() | ForEach-Object { $_ -join ' ' })
+    if (($pr -join ' | ') -cne 'test -p svapna-provider --locked --lib --test p1_3') { "229: a crate without doc tests runs '$($pr -join ' | ')'" }
+    $dailyTier = $liveDailyTier
+    try { Test-DailyTierNames $m } catch { "236: the live list fails on metadata M: $($_.Exception.Message)" }
+    $bad = @(
+        @('a missing name', @{ 'svapna-agent' = @{ Targets = @('p2_2', 'p2_9'); Covered = @() } }, 'p2_9'),
+        @('a bin', @{ 'svapna-agent' = @{ Targets = @('agentbin'); Covered = @() } }, 'agentbin'),
+        @('an example', @{ 'svapna-agent' = @{ Targets = @('ex'); Covered = @() } }, 'ex'),
+        @('another case', @{ 'svapna-agent' = @{ Targets = @('P2_2'); Covered = @() } }, 'P2_2'),
+        @('an unknown crate', @{ 'svapna-nope' = @{ Targets = @('p2_2'); Covered = @() } }, 'svapna-nope')
+    )
+    foreach ($k in $bad) {
+        $dailyTier = $k[1]
+        $msg = ''
+        try { Test-DailyTierNames $m } catch { $msg = $_.Exception.Message }
+        if ($msg -notmatch '^STOP-CI: ' -or $msg -notmatch [regex]::Escape($k[2])) { "236 $($k[0]): '$msg', expected a stop naming $($k[2])" }
     }
-    $script:cargoTargetDir = $null
-    $script:testTemp = ''
-    $seen = Invoke-WithTestTemp { $env:TEMP }
-    if ($seen -cne $env:TEMP) { "211: with the test temp computed as none, a command saw TEMP='$seen'" }
-    $script:testTemp = $null
+}
+
+Test-Case 'T-P1.0-232..234/238 (unit)' 'the live daily tier: covered paths bring it back, any other change leaves it out, only SVAPNA_TESTS_FULL=1 runs it, full mode and unknown changes run it (C24.12)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $dailyTier = $liveDailyTier
+    $savedFull = $env:SVAPNA_TESTS_FULL
+    $savedMode = $script:Mode
+    $both = 'p2_2,p2_8'
+    try {
+        $env:SVAPNA_TESTS_FULL = $null
+        foreach ($m in @('changed', 'hook')) {
+            $script:Mode = $m
+            $cases = @(
+                @('a code change outside workspace/', @('crates/agent/src/lib.rs'), $both),
+                @('232a workspace/mod.rs', @('crates/agent/src/workspace/mod.rs'), ''),
+                @('232b a new deep file there, with another change', @('crates/agent/src/lib.rs', 'crates/agent/src/workspace/a/b.rs'), ''),
+                @('232f a non-Rust file there', @('crates/agent/src/workspace/notes.txt'), ''),
+                @('232i another case (covered paths ignore case)', @('crates/agent/src/Workspace/a.rs'), ''),
+                @('232j p2_2''s own folder', @('crates/agent/tests/p2_2/main.rs'), ''),
+                @('232j p2_8''s own folder', @('crates/agent/tests/p2_8/a_when.rs'), ''),
+                @('the shared lab fixture', @('crates/agent/tests/p1_4/fixture.rs'), ''),
+                @('232g workspace.rs', @('crates/agent/src/workspace.rs'), $both),
+                @('232h workspacex/', @('crates/agent/src/workspacex/a.rs'), $both),
+                @('p2_22/ is not p2_2/', @('crates/agent/tests/p2_22/main.rs'), $both),
+                @('another p1_4 file', @('crates/agent/tests/p1_4/main.rs'), $both),
+                @('232k provider only, agent as a dependent', @('crates/provider/src/lib.rs'), $both),
+                @('233a Cargo.lock', @('Cargo.lock'), $both),
+                @('233b scripts/', @('scripts/harness.ps1'), $both),
+                @('no changed path', @(), $both),
+                @('233c/d changed paths unknown (fail closed)', $null, '')
+            )
+            foreach ($k in $cases) {
+                $got = (@(Get-TierOut 'svapna-agent' $k[1]) -join ',')
+                if ($got -cne $k[2]) { "${m}: $($k[0]): leaves out '$got', expected '$($k[2])'" }
+            }
+            if (@(Get-TierOut 'svapna-daemon' @('crates/daemon/src/main.rs')).Count) { "${m}: svapna-daemon leaves targets out (p2_5 is pending)" }
+            foreach ($v in @('0', 'true', 'yes', ' 1', '1 ')) {
+                $env:SVAPNA_TESTS_FULL = $v
+                if ((@(Get-TierOut 'svapna-agent' @('crates/agent/src/lib.rs')) -join ',') -cne $both) { "${m}: 234b SVAPNA_TESTS_FULL='$v' brought the tier back (only 1 does)" }
+            }
+            foreach ($n in @('SVAPNA_TESTS_FULL', 'svapna_tests_full')) {
+                $env:SVAPNA_TESTS_FULL = $null
+                [Environment]::SetEnvironmentVariable($n, '1', 'Process')
+                if (@(Get-TierOut 'svapna-agent' @('crates/agent/src/lib.rs')).Count) { "${m}: 234a/c $n=1 still leaves the tier out" }
+                [Environment]::SetEnvironmentVariable($n, $null, 'Process')
+            }
+        }
+        foreach ($m in @('full', 'advisories')) {
+            $script:Mode = $m
+            if (@(Get-TierOut 'svapna-agent' @('crates/agent/src/lib.rs')).Count) { "238: $m mode leaves the daily tier out" }
+        }
+    }
+    finally { $env:SVAPNA_TESTS_FULL = $savedFull; $script:Mode = $savedMode }
+    $tp = @($ciPs1 -split "`r?`n" | Where-Object { $_ -match '^\s*\$testPaths\s*=' })
+    if ($tp.Count -ne 1 -or $tp[0] -notmatch [regex]::Escape('if ($fullWhy) { $null }') -or $tp[0] -notmatch [regex]::Escape('Where-Object { -not $_.FormatOnly }')) { "232l/233: the changed paths for the daily tier do not leave out formatting- and comment-only files, or are not unknown when failing closed: '$($tp -join ' | ')'" }
+    if ($fullStep.Count -ne 1 -or $fullStep[0].Text -notmatch '-Mode full' -or $fullStep[0].Text -match 'SVAPNA_|--test\b|--lib\b|--doc\b') { '238b: the daily step does not run plain -Mode full' }
+}
+
+Test-Case 'T-P1.0-235 (static)' 'CI never sets SVAPNA_TESTS_FULL; ci.ps1 only reads it (C24.12)' {
+    $setsIt = { param([string]$Text) [bool]([regex]::IsMatch($Text, 'SVAPNA_TESTS_FULL')) }
+    foreach ($wf in $workflowFiles) { if (& $setsIt (Read-Text $wf)) { "${wf}: names SVAPNA_TESTS_FULL" } }
+    foreach ($pair in @(@('.githooks/pre-push', $prePush), @('.githooks/lib.sh', $hookLib), @('.githooks/pre-commit', $preCommit))) { if (& $setsIt $pair[1]) { "$($pair[0]): names SVAPNA_TESTS_FULL" } }
+    if ($ciPs1 -match '(?i)\$env:SVAPNA_TESTS_FULL\s*=(?!=)|SetEnvironmentVariable\(\s*[''"]SVAPNA_TESTS_FULL') { 'ci.ps1 sets SVAPNA_TESTS_FULL' }
+    if (-not (& $setsIt "jobs:`n  ci:`n    env:`n      SVAPNA_TESTS_FULL: 1`n")) { 'self-test: the check misses SVAPNA_TESTS_FULL under env:' }
+}
+
+# Runs the notify step with gh replaced by a logging function: GH_STUB_LAST is the last successful run's sha, GH_STUB_MSGS the commit messages since, GH_STUB_LIST the open issues.
+function Invoke-NotifyStub([string]$Script, [string]$Dir, [hashtable]$Vars) {
+    $stub = @'
+function gh {
+    $a = @($args | ForEach-Object { "$_" })
+    [System.IO.File]::AppendAllText($env:GH_STUB_LOG, ((ConvertTo-Json -InputObject $a -Compress) + "`n"))
+    $code = 0
+    if ($a[0] -eq 'run' -and $a[1] -eq 'list') { $code = [int]$env:GH_STUB_RUN_CODE; if ($code -eq 0 -and $env:GH_STUB_LAST) { $env:GH_STUB_LAST } }
+    elseif ($a[0] -eq 'api') {
+        $code = [int]$env:GH_STUB_API_CODE
+        if ($a[1] -match '/compare/null\.\.\.') { $code = 1 }
+        if ($code -eq 0 -and (Test-Path -LiteralPath $env:GH_STUB_MSGS)) { [System.IO.File]::ReadAllLines($env:GH_STUB_MSGS) }
+    }
+    elseif ($a[0] -eq 'issue' -and $a[1] -eq 'list') { $code = [int]$env:GH_STUB_CODE; if ($code -eq 0) { [System.IO.File]::ReadAllText($env:GH_STUB_LIST) } }
+    else { $code = [int]$env:GH_STUB_CODE }
+    $global:LASTEXITCODE = $code
+}
+'@
+    $log = Join-Path $Dir 'log.txt'
+    if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
+    $e = @{ GH_STUB_LOG = $log; GH_STUB_CODE = '0'; GH_STUB_RUN_CODE = '0'; GH_STUB_API_CODE = '0'; GH_STUB_LAST = 'aaaa111'; GH_STUB_MSGS = (Join-Path $Dir 'msgs.txt'); GH_STUB_LIST = (Join-Path $Dir 'list.json')
+        GH_TOKEN = 'not-a-token'; GH_REPO = 'owner/repo'; RUN_URL = 'https://github.example/owner/repo/actions/runs/42'; RESULT = 'failure'; HEAD_SHA = 'dddd444'; WORKFLOW = 'CI' }
+    foreach ($k in $Vars.Keys) { $e[$k] = $Vars[$k] }
+    $r = Invoke-StepScript ($stub + "`n" + $Script) $Dir $e
+    $calls = @()
+    if (Test-Path -LiteralPath $log) { $calls = @([System.IO.File]::ReadAllLines($log) | Where-Object { $_ } | ForEach-Object { , [string[]]($_ | ConvertFrom-Json) }) }
+    [pscustomobject]@{ Code = $r.Code; Text = $r.Text; Calls = $calls }
+}
+function Get-NotifyPost($Run) {
+    foreach ($c in $Run.Calls) { if ($c[0] -eq 'issue' -and ($c[1] -eq 'comment' -or $c[1] -eq 'create')) { , $c } }
+}
+function Get-NotifyBody($Call) { $i = [array]::IndexOf($Call, '--body'); if ($i -ge 0 -and $i + 1 -lt $Call.Count) { $Call[$i + 1] } else { '' } }
+
+Test-Case 'T-P1.0-156/246/247 (unit)' 'the notify step comments on the first open Actions issue with the exact title, or opens one, listing by number the pull requests merged since the last successful daily run, or saying the list is unknown (C24.9, Q4)' {
+    if ($notifySteps.Count -ne 1) { "expected one notify step, found $($notifySteps.Count)"; return }
+    $script = Get-RunScript $notifySteps[0]
+    $d = New-TempDir 'ghstub'
+    try {
+        $issue = { param($n, $title) [ordered]@{ number = $n; title = $title } }
+        $setList = { param($items) [System.IO.File]::WriteAllText((Join-Path $d 'list.json'), (ConvertTo-Json -InputObject @($items) -Depth 4 -Compress)) }
+        $setMsgs = { param([string[]]$lines) [System.IO.File]::WriteAllLines((Join-Path $d 'msgs.txt'), [string[]]$lines) }
+        $merged = 'Pull requests merged since the last successful daily run: '
+        & $setMsgs @('Merge pull request #11 from owner/branch', '', 'Merge a branch', 'Add a thing (#12)', '', '* an older line', 'Fix a thing (#13)', 'A plain commit', 'Another mention (#12)')
+        $cases = @(
+            @('156a none open', @(), 'create'),
+            @('156b one open', @((& $issue 7 'Daily CI run failed')), 'comment 7'),
+            @('156b2 two open, first wins', @((& $issue 9 'Daily CI run failed'), (& $issue 4 'Daily CI run failed')), 'comment 9'),
+            @('156e near titles only', @((& $issue 5 'Daily CI run failed (old)'), (& $issue 6 'daily ci run failed')), 'create')
+        )
+        foreach ($k in $cases) {
+            & $setList $k[1]
+            $r = Invoke-NotifyStub $script $d @{}
+            $lists = @($r.Calls | Where-Object { $_[0] -eq 'issue' -and $_[1] -eq 'list' })
+            if ($lists.Count -ne 1) { "$($k[0]): gh issue list called $($lists.Count) times; output: $($r.Text)"; continue }
+            $lj = $lists[0] -join ' '
+            if ($lj -notmatch '--state open' -or $lj -notmatch '--author "?''?github-actions\[bot\]' -or $lj -match 'app/github-actions') { "$($k[0]): the list is not limited to open issues by GitHub Actions: $lj" }
+            if ($r.Code -ne 0) { "$($k[0]): the step failed: $($r.Text)"; continue }
+            $posts = @(Get-NotifyPost $r)
+            if ($posts.Count -ne 1) { "$($k[0]): $($posts.Count) posts"; continue }
+            $p = $posts[0]
+            if ($k[2] -eq 'create') { if ($p[1] -ne 'create' -or [array]::IndexOf($p, '--title') -lt 0 -or $p[[array]::IndexOf($p, '--title') + 1] -cne 'Daily CI run failed') { "$($k[0]): '$($p -join ' ')', expected an issue create titled exactly 'Daily CI run failed'" } }
+            elseif ($p[1] -ne 'comment' -or $p[2] -ne ($k[2] -replace '^comment ', '')) { "$($k[0]): '$($p -join ' ')', expected $($k[2])" }
+            $body = Get-NotifyBody $p
+            if ($body -notmatch 'actions/runs/42') { "$($k[0]): the body lacks the run link: $body" }
+            if ($body -notmatch [regex]::Escape("$merged#11, #12, #13") + '\s*$') { "246 $($k[0]): the body does not list #11, #12, #13 (once each, oldest first, as one argument): $body" }
+        }
+        & $setList @((& $issue 7 'Daily CI run failed'))
+        $r = Invoke-NotifyStub $script $d @{}
+        $rl = @($r.Calls | Where-Object { $_[0] -eq 'run' -and $_[1] -eq 'list' })
+        if ($rl.Count -ne 1) { "246e: gh run list called $($rl.Count) times" }
+        else {
+            $j = $rl[0] -join ' '
+            foreach ($need in @('--event schedule', '--status success', '--branch main', '--limit 1', '--workflow CI')) { if ($j -notmatch [regex]::Escape($need)) { "246e: the last successful run is not found with $need`: $j" } }
+        }
+        $api = @($r.Calls | Where-Object { $_[0] -eq 'api' })
+        if ($api.Count -ne 1 -or $api[0][1] -cne 'repos/owner/repo/compare/aaaa111...dddd444' -or ($api[0] -join ' ') -notmatch '--paginate') { "246f/h: the commits are not read from the last successful run to this run's commit, every page: $(@($api | ForEach-Object { $_ -join ' ' }) -join ' | ')" }
+        & $setMsgs @()
+        $r = Invoke-NotifyStub $script $d @{}
+        if ((Get-NotifyBody @(Get-NotifyPost $r)[0]) -notmatch [regex]::Escape("${merged}none")) { "246c: no merged pull request does not say none: $($r.Text)" }
+        & $setMsgs @(1..35 | ForEach-Object { "Change $_ (#$(100 + $_))" })
+        $r = Invoke-NotifyStub $script $d @{}
+        $b = Get-NotifyBody @(Get-NotifyPost $r)[0]
+        if (@([regex]::Matches($b, '#1\d\d')).Count -ne 35) { "246h: 35 merged pull requests listed as '$b'" }
+        & $setMsgs @('Title $(Write-Output pwned) (#21)', 'Ping @someone and `code` **bold** (#22)', 'Merge pull request #23 from x/"quoted"; rm -rf', 'line one', '${{ github.token }} (#24)')
+        $r = Invoke-NotifyStub $script $d @{}
+        $b = Get-NotifyBody @(Get-NotifyPost $r)[0]
+        if ($b -notmatch [regex]::Escape("$merged#21, #22, #23, #24") + '\s*$') { "247: titles with code, quotes and mentions did not list as numbers only: $b" }
+        if ($b -match 'pwned|@|\*\*|\$\{\{|rm -rf' -or $r.Text -match 'pwned') { "247: title text reached the comment or ran: $b" }
+        foreach ($k in @(@('246i no successful run', @{ GH_STUB_LAST = '' }), @('246i gh prints null', @{ GH_STUB_LAST = 'null' }), @('246j the compare fails', @{ GH_STUB_API_CODE = '1' }), @('246j the run list fails', @{ GH_STUB_RUN_CODE = '1' }))) {
+            $r = Invoke-NotifyStub $script $d $k[1]
+            if ($r.Code -ne 0) { "$($k[0]): the step failed: $($r.Text)"; continue }
+            $posts = @(Get-NotifyPost $r)
+            if ($posts.Count -ne 1 -or (Get-NotifyBody $posts[0]) -notmatch ([regex]::Escape($merged) + 'unknown') -or (Get-NotifyBody $posts[0]) -notmatch 'actions/runs/42') { "$($k[0]): the comment does not post with the run link and an unknown list: $(@($posts | ForEach-Object { $_ -join ' ' }) -join ' | ')" }
+        }
+        $r = Invoke-NotifyStub $script $d @{ GH_STUB_CODE = '1' }
+        if ($r.Code -eq 0) { '156f: the step passed although gh issue list failed' }
+        if (@(Get-NotifyPost $r).Count) { '156f: it posted after the failed issue list' }
+        & $setList @()
+        $r = Invoke-NotifyStub $script $d @{ GH_STUB_CODE = '0' }
+        if ($r.Code -ne 0) { "156: the step failed with every call passing: $($r.Text)" }
+    }
+    finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+    if ((Get-RunScript $notifySteps[0]) -match '\$\{\{') { '247: the notify script interpolates ${{ }} expressions instead of reading env' }
+}
+
+Test-Case 'T-P1.0-229/237/239..244 (unit)' 'hook mode: a tiered crate runs all but its daily tier, doc tests apart, and the output and summary name what was left out; a pass records it; a full pass covers a tiered run, never the reverse; the key ignores the target selection (C24.12, C24.6a, C24.6b)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $repo = New-KeyRepo
+    $tools = New-KeyTools
+    $newTarget = { $t = New-TempDir 'c24-12-target'; $script:tierTargets += $t; $t }
+    $script:tierTargets = @()
+    $code = @('crates/b/src/lib.rs')
+    $tiered = @('test -p b --locked --lib --test p1_4 --test p2_22', 'test -p b --locked --doc')
+    $bRuns = { param($r) (@($r.Calls | Where-Object { $_.Crate -ceq 'b' } | ForEach-Object { $_.Args }) -join ' | ') }
+    try {
+        $rec = { param($t, $n) $p = Join-Path $t "svapna-hook-passes/$n.txt"; if (Test-Path -LiteralPath $p) { @([System.IO.File]::ReadAllLines($p) | Where-Object { $_ }) } else { @() } }
+        $t1 = & $newTarget
+        $script:stepLog.Clear()
+        $r = Invoke-HookRun $repo $tools $t1 -Names @('b', 'c') -Paths $code
+        if ((& $bRuns $r) -cne ($tiered -join ' | ')) { "229: b ran '$(& $bRuns $r)', expected '$($tiered -join ' | ')'" }
+        $cRuns = @($r.Calls | Where-Object { $_.Crate -ceq 'c' } | ForEach-Object { $_.Args })
+        if (($cRuns -join ' | ') -cne 'test -p c --locked') { "229: c, with no daily tier, ran '$($cRuns -join ' | ')'" }
+        if ($r.Text -notmatch '(?m)^--- skipped: cargo test \(b: p2_2, p2_8\) \(daily tier, C24\.12\)') { "237a: the output does not name b's daily tier: $($r.Text)" }
+        if (@($script:stepLog | Where-Object { $_.Name -ceq 'cargo test (b: p2_2, p2_8)' -and $_.Status -ceq 'skipped' -and $_.Why -match 'daily tier' }).Count -ne 1) { '237a: the summary has no daily-tier row for b' }
+        if (@($script:stepLog | Where-Object { $_.Name -match '^cargo test \(c:' }).Count) { '237a: a daily-tier row for c, which has none' }
+        $bl = @(& $rec $t1 'b')
+        $cl = @(& $rec $t1 'c')
+        if ($bl.Count -ne 1 -or $bl[0] -notmatch '^\S+ -p2_2,p2_8$') { "239a: b's record is '$($bl -join ' | ')', expected '<key> -p2_2,p2_8'" }
+        if ($cl.Count -ne 1 -or $cl[0] -match ' ') { "239a: c's record is '$($cl -join ' | ')', expected '<key>'" }
+        $key = if ($bl.Count) { ($bl[0] -split ' ')[0] } else { '' }
+        $script:stepLog.Clear()
+        $r = Invoke-HookRun $repo $tools $t1 -Names @('b', 'c') -Paths $code
+        if ($r.Calls.Count) { "241c: a tiered run after a tiered pass ran '$(@($r.Calls | ForEach-Object { $_.Args }) -join ' | ')'" }
+        if ($r.Text -match 'daily tier' -or @($script:stepLog | Where-Object { $_.Why -match 'daily tier' }).Count) { '237e/Q8: a crate the record skipped still logged its daily tier' }
+        $r = Invoke-HookRun $repo $tools $t1 -Names @('b', 'c') -Paths $code -Vars @{ SVAPNA_TESTS_FULL = '1' }
+        if ((& $bRuns $r) -cne 'test -p b --locked') { "241b: with SVAPNA_TESTS_FULL=1 b ran '$(& $bRuns $r)', expected 'test -p b --locked'" }
+        if (@($r.Calls | Where-Object { $_.Crate -ceq 'c' }).Count) { '241b: c reran although its targets are the same' }
+        if ($r.Text -match 'daily tier') { '237c: SVAPNA_TESTS_FULL=1 still names a daily tier' }
+        $bl = @(& $rec $t1 'b')
+        if (($bl -join ' | ') -cne "$key -p2_2,p2_8 | $key") { "239b/244: b's record is '$($bl -join ' | ')', expected the tiered and the full pass under one key" }
+        if ((Invoke-HookRun $repo $tools $t1 -Names @('b') -Paths $code).Calls.Count) { '241c: a full pass does not cover a tiered run' }
+        if ((Invoke-HookRun $repo $tools $t1 -Names @('b') -Paths $code -Vars @{ SVAPNA_TESTS_FULL = '1' }).Calls.Count) { '241: a full pass does not cover a full run' }
+        $t2 = & $newTarget
+        $null = Invoke-HookRun $repo $tools $t2 -Names @('b') -Paths $code -Vars @{ SVAPNA_TESTS_FULL = '1' }
+        if ((Invoke-HookRun $repo $tools $t2 -Names @('b') -Paths $code).Calls.Count) { '241e: a full pass recorded first does not cover a tiered run' }
+        $r = Invoke-HookRun $repo $tools $t2 -Names @('b') -Paths $code -Vars @{ SVAPNA_HOOK_FULL = '1' }
+        if ((& $bRuns $r) -cne ($tiered -join ' | ')) { "242a: SVAPNA_HOOK_FULL=1 did not run b tiered: '$(& $bRuns $r)'" }
+        if ((Invoke-HookRun $repo $tools $t2 -Names @('b') -Paths $code -Vars @{ SVAPNA_TESTS_FULL = '1' }).Calls.Count) { '242b/Q7: a later tiered pass undid the full pass' }
+        $t3 = & $newTarget
+        $null = Invoke-HookRun $repo $tools $t3 -Names @('b') -Paths $code
+        $r = Invoke-HookRun $repo $tools $t3 -Names @('b') -Paths $code -Vars @{ SVAPNA_TESTS_FULL = '1' } -Fail @('b')
+        if ((& $bRuns $r) -cne 'test -p b --locked' -or -not $r.Stopped) { "243b: the full run after a tiered pass did not run and fail: '$(& $bRuns $r)', '$($r.Stopped)'" }
+        if (@(& $rec $t3 'b').Count -ne 1) { '243b: a failed full run was recorded' }
+        if ((Invoke-HookRun $repo $tools $t3 -Names @('b') -Paths $code).Calls.Count) { '243c: the failed full run undid the tiered pass' }
+        if (-not (Invoke-HookRun $repo $tools $t3 -Names @('b') -Paths $code -Vars @{ SVAPNA_TESTS_FULL = '1' }).Calls.Count) { '243d: the full run was skipped after it failed' }
+        $t4 = & $newTarget
+        foreach ($p in @('crates/b/src/workspace/x.rs', 'crates/b/tests/p2_2/main.rs')) {
+            $r = Invoke-HookRun $repo $tools $t4 -Names @('b') -Paths @($p) -Vars @{ SVAPNA_HOOK_FULL = '1' }
+            if ((& $bRuns $r) -cne 'test -p b --locked') { "232: a change to $p ran b as '$(& $bRuns $r)', expected every target" }
+            if ($r.Text -match 'daily tier') { "232: a change to $p still names the daily tier" }
+        }
+        $t5 = & $newTarget
+        [void](New-Item -ItemType Directory -Force -Path (Join-Path $t5 'svapna-hook-passes'))
+        [System.IO.File]::WriteAllLines((Join-Path $t5 'svapna-hook-passes/b.txt'), [string[]]@($key))
+        if ((Invoke-HookRun $repo $tools $t5 -Names @('b') -Paths $code -Vars @{ SVAPNA_TESTS_FULL = '1' }).Calls.Count) { '243a: a 6 Dec line (a key alone, from a run that left nothing out) does not count as a full pass' }
+    }
+    finally { Remove-Item -LiteralPath (@($repo, $tools) + $script:tierTargets) -Recurse -Force -ErrorAction SilentlyContinue }
+    $fn = @($fnAsts | Where-Object { $_.Name -eq 'Invoke-HookTests' })
+    if ($fn.Count -eq 1) {
+        $t = $fn[0].Extent.Text
+        if ($t -notmatch [regex]::Escape("`$cargoArgs = @('test', '-p', `$name, '--locked')") -or $t -notmatch [regex]::Escape("Get-CrateInputKey `$name `$all `$inputs (`$cargoArgs -join ' ')")) { '244: the key is not computed from the plain cargo test arguments' }
+    }
+}
+
+Test-Case 'T-P1.0-240 (unit)' 'a pass record line covers a run that leaves out at least what it left out, one line at a time; lines are deduplicated only when equal; the latest 20 stay (C24.6a)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $t = New-TempDir 'c24-6a-lines'
+    $p = Join-Path $t 'svapna-hook-passes/x.txt'
+    try {
+        $script:cargoTargetDir = $t
+        [void](New-Item -ItemType Directory -Force -Path (Split-Path $p))
+        $both = @('p2_2', 'p2_8')
+        $cases = @(
+            @('a the same left-out set', @('K -p2_2,p2_8'), $both, $true),
+            @('b a full pass', @('K'), $both, $true),
+            @('b a pass that left out less', @('K -p2_2'), $both, $true),
+            @('c a tiered pass, a full run', @('K -p2_2,p2_8'), @(), $false),
+            @('c a pass that left out more', @('K -p2_2,p2_8'), @('p2_2'), $false),
+            @('d another left-out set', @('K -x'), @('p2_2'), $false),
+            @('e another key', @('K2', 'K2 -p2_2,p2_8', 'KK'), $both, $false),
+            @('f two lines that only add up (Q7: one line at a time)', @('K -p2_2', 'K -p2_8'), @(), $false),
+            @('malformed lines', @('K junk', 'K -p2_2 extra', ''), $both, $false)
+        )
+        foreach ($k in $cases) {
+            [System.IO.File]::WriteAllLines($p, [string[]]$k[1])
+            $got = Test-PassRecorded 'x' 'K' $k[2]
+            if ($got -ne $k[3]) { "240$($k[0]): covered=$got, expected $($k[3])" }
+        }
+        Remove-Item -LiteralPath $p -Force
+        if (Test-PassRecorded 'x' 'K' @()) { '240g: no record still skipped' }
+        if ((Get-PassRecordLine 'K' @()) -cne 'K') { "239: a run that left nothing out records '$(Get-PassRecordLine 'K' @())'" }
+        if ((Get-PassRecordLine 'K' @('p2_8', 'p2_2', 'p2_2', '')) -cne 'K -p2_2,p2_8') { "239: a tiered run records '$(Get-PassRecordLine 'K' @('p2_8', 'p2_2', 'p2_2', ''))'" }
+        Add-PassRecord 'y' 'K' @()
+        Add-PassRecord 'y' 'K' $both
+        Add-PassRecord 'y' 'K' @()
+        $lines = @([System.IO.File]::ReadAllLines((Join-Path $t 'svapna-hook-passes/y.txt')) | Where-Object { $_ })
+        if (($lines -join ' | ') -cne 'K -p2_2,p2_8 | K') { "240: after full, tiered, full the record is '$($lines -join ' | ')'" }
+        for ($i = 1; $i -le 25; $i++) { Add-PassRecord 'y' "K$i" @() }
+        $lines = @([System.IO.File]::ReadAllLines((Join-Path $t 'svapna-hook-passes/y.txt')) | Where-Object { $_ })
+        if ($lines.Count -ne 20 -or $lines[-1] -cne 'K25' -or $lines[0] -cne 'K6') { "193/240: the record keeps $($lines.Count) lines, '$($lines[0])' to '$($lines[-1])'" }
+    }
+    finally { $script:cargoTargetDir = $null; Remove-Item -LiteralPath $t -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'T-P1.0-245 (unit)' 'SVAPNA_TESTS_FULL is not in the key, like SVAPNA_HOOK_FULL; other SVAPNA_ names still are (C24.6b)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $repo = New-KeyRepo
+    $tools = New-KeyTools
+    try {
+        $base = Get-KeySet $repo $tools
+        if ($null -eq $base) { 'the keys could not be computed'; return }
+        foreach ($v in @(@('SVAPNA_TESTS_FULL', '1'), @('SVAPNA_TESTS_FULL', '0'), @('SVAPNA_TESTS_FULL', 'true'), @('svapna_tests_full', '1'))) {
+            Assert-KeyChange "245 $($v[0])=$($v[1])" (Get-ChangedKeys $base (Get-KeySet $repo $tools @{ $v[0] = $v[1] })) @()
+        }
+        foreach ($v in @(@('SVAPNA_TESTS_FULLX', '1'), @('SVAPNA_TESTS', '1'))) {
+            Assert-KeyChange "245 negative $($v[0])" (Get-ChangedKeys $base (Get-KeySet $repo $tools @{ $v[0] = $v[1] })) $keyAll
+        }
+    }
+    finally { Remove-Item -LiteralPath $repo, $tools -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 # --- P1.2 static checks (docs/specs/p1.2-storage-tests.md) -----------------
