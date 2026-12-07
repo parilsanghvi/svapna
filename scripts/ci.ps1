@@ -19,7 +19,6 @@ $script:stepLog = New-Object System.Collections.Generic.List[object]
 $script:stepWhy = ''
 $script:summary = @{ Mode = $Mode; Base = ''; FailClosed = ''; Records = @(); Result = '' }
 $script:cargoTargetDir = $null
-$script:testTemp = $null
 
 function Add-StepLog([string]$Name, [string]$Status, $Seconds, [string]$Why) {
     $script:stepLog.Add([pscustomobject]@{ Name = $Name; Status = $Status; Seconds = $Seconds; Why = $Why })
@@ -215,7 +214,12 @@ function Get-WorkspaceCrates {
         $normal = @($p.dependencies |
             Where-Object { $_.PSObject.Properties['path'] -and $_.path -and ($names -ccontains [string]$_.name) -and [string]$_.kind -cne 'dev' } |
             ForEach-Object { [string]$_.name } | Sort-Object -Unique)
-        $crates += @{ Name = [string]$p.name; Dir = "$rel/"; Edition = [string]$p.edition; Deps = $deps; NormalDeps = $normal }
+        $targets = @()
+        foreach ($t in @($p.targets)) {
+            $kinds = @($t.kind | ForEach-Object { [string]$_ })
+            $targets += @{ Name = [string]$t.name; Kinds = $kinds; Doctest = [bool]$t.doctest }
+        }
+        $crates += @{ Name = [string]$p.name; Dir = "$rel/"; Edition = [string]$p.edition; Deps = $deps; NormalDeps = $normal; Targets = $targets }
     }
     return , $crates
 }
@@ -580,7 +584,7 @@ function Select-Step($Plan, [string]$Key, [string]$Label) {
     return $false
 }
 
-# ------------------------------------------------------- test runs (C24.6a, C24.6b, C24.11)
+# ------------------------------------------------------- test runs (C24.6a, C24.6b, C24.12)
 
 function Get-CargoTargetDir {
     if ($null -ne $script:cargoTargetDir) { return $script:cargoTargetDir }
@@ -590,29 +594,50 @@ function Get-CargoTargetDir {
     return $script:cargoTargetDir
 }
 
-# C24.11: outside GitHub Actions, test temp folders go where the developer's antivirus exclusions already cover the target folder.
-function Get-TestTempDir {
-    if ($env:GITHUB_ACTIONS -eq 'true') { return $null }
-    $target = Get-CargoTargetDir
-    if (-not $target) { return $null }
-    $dir = Join-Path $target 'test-tmp'
-    try { [void](New-Item -ItemType Directory -Force -Path $dir) } catch { return $null }
-    return $dir
+# C24.12: test targets that run daily, by crate, and the paths whose change brings them back in changed and hook mode.
+$dailyTier = @{
+    'svapna-agent' = @{ Targets = @('p2_2', 'p2_8'); Covered = @('crates/agent/src/workspace/', 'crates/agent/tests/p2_2/', 'crates/agent/tests/p2_8/', 'crates/agent/tests/p1_4/fixture.rs') }
 }
 
-function Invoke-WithTestTemp([scriptblock]$Command) {
-    if ($null -eq $script:testTemp) { $script:testTemp = [string](Get-TestTempDir) }
-    $t = $script:testTemp
-    if (-not $t) { & $Command; return }
-    $oldTemp = $env:TEMP
-    $oldTmp = $env:TMP
-    $env:TEMP = $t
-    $env:TMP = $t
-    try { & $Command }
-    finally {
-        $env:TEMP = $oldTemp
-        $env:TMP = $oldTmp
+# C24.12: stops the run when a daily-tier name matches no test target of its crate.
+function Test-DailyTierNames($Crates) {
+    foreach ($name in @($dailyTier.Keys | Sort-Object)) {
+        $c = @($Crates | Where-Object { $_.Name -ceq $name }) | Select-Object -First 1
+        $tests = @()
+        if ($null -ne $c -and $c.ContainsKey('Targets')) { $tests = @($c.Targets | Where-Object { $_.Kinds -ccontains 'test' } | ForEach-Object { $_.Name }) }
+        $bad = @($dailyTier[$name].Targets | Where-Object { $tests -cnotcontains $_ })
+        if ($null -eq $c -or $bad.Count -gt 0) { Stop-Ci "the daily tier in scripts/ci.ps1 names test targets that $name does not have: $($bad -join ', ') (C24.12)." }
     }
+}
+
+# C24.12: the daily-tier targets $Name leaves out; none in full mode, with SVAPNA_TESTS_FULL=1, when the changed paths are unknown, or when a covered path changed.
+function Get-TierOut([string]$Name, $Paths) {
+    if ($Mode -ne 'changed' -and $Mode -ne 'hook') { return @() }
+    if ($env:SVAPNA_TESTS_FULL -eq '1') { return @() }
+    if ($null -eq $Paths -or -not $dailyTier.ContainsKey($Name)) { return @() }
+    foreach ($p in @($Paths)) {
+        foreach ($d in @($dailyTier[$Name].Covered)) { if ([string]$p -and ([string]$p).StartsWith($d, [System.StringComparison]::OrdinalIgnoreCase)) { return @() } }
+    }
+    return @($dailyTier[$Name].Targets | Sort-Object)
+}
+
+# C24.12: the cargo test argument lists that run every target of $Crate except $Out, the doc tests as a run of their own.
+function Get-TierRuns($Crate, [string[]]$Out) {
+    $libKinds = @('lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro')
+    $base = @('test', '-p', $Crate.Name, '--locked')
+    $sel = New-Object System.Collections.Generic.List[string]
+    $doc = $false
+    foreach ($t in @($Crate.Targets)) {
+        $isLib = @($t.Kinds | Where-Object { $libKinds -ccontains $_ }).Count -gt 0
+        if ($isLib) { if (-not $sel.Contains('--lib')) { $sel.Add('--lib') }; if ($t.Doctest) { $doc = $true } }
+        if ($t.Kinds -ccontains 'bin' -and -not $sel.Contains('--bins')) { $sel.Add('--bins') }
+        if ($t.Kinds -ccontains 'example' -and -not $sel.Contains('--examples')) { $sel.Add('--examples') }
+    }
+    foreach ($n in @($Crate.Targets | Where-Object { $_.Kinds -ccontains 'test' -and $Out -cnotcontains $_.Name } | ForEach-Object { $_.Name } | Sort-Object)) { $sel.Add('--test'); $sel.Add($n) }
+    $runs = New-Object System.Collections.Generic.List[object]
+    if ($sel.Count -gt 0) { $runs.Add([string[]]@($base + $sel.ToArray())) }
+    if ($doc) { $runs.Add([string[]]@($base + '--doc')) }
+    return $runs.ToArray()
 }
 
 # C24.6b: files and folders (ending in /) outside a crate's own and its dependencies' folders that its build scripts or tests read; '*' is every crate.
@@ -710,7 +735,7 @@ function Get-KeyInputs($Crates) {
         }
         foreach ($v in @(Get-ChildItem Env: | Sort-Object Name)) {
             $k = $v.Name
-            $keep = ($k -eq 'RUSTFLAGS' -or $k -eq 'RUSTDOCFLAGS' -or $k -eq 'CARGO_ENCODED_RUSTFLAGS' -or $k -like 'CARGO_BUILD_*' -or $k -like 'CARGO_PROFILE_*' -or ($k -like 'SVAPNA_*' -and $k -ne 'SVAPNA_HOOK_FULL'))
+            $keep = ($k -eq 'RUSTFLAGS' -or $k -eq 'RUSTDOCFLAGS' -or $k -eq 'CARGO_ENCODED_RUSTFLAGS' -or $k -like 'CARGO_BUILD_*' -or $k -like 'CARGO_PROFILE_*' -or ($k -like 'SVAPNA_*' -and $k -ne 'SVAPNA_HOOK_FULL' -and $k -ne 'SVAPNA_TESTS_FULL'))
             if ($keep) { [void]$global.Append("env $($k.ToUpperInvariant())=$($v.Value)`n") }
         }
         foreach ($tool in @(@('rustc', '-vV'), @('git', '--version'))) {
@@ -755,21 +780,40 @@ function Get-PassRecordPath([string]$Name) {
     return Join-Path (Join-Path $target 'svapna-hook-passes') "$Name.txt"
 }
 
-function Test-PassRecorded([string]$Name, [string]$Key) {
-    $p = Get-PassRecordPath $Name
-    if (-not $p -or -not (Test-Path -LiteralPath $p -PathType Leaf)) { return $false }
-    try { return @([System.IO.File]::ReadAllLines($p)) -ccontains $Key } catch { return $false }
+# C24.6a: a line is a key, then the daily-tier targets that run left out, if any; it covers a run that leaves out at least those.
+function Get-PassRecordLine([string]$Key, [string[]]$Out) {
+    $o = @($Out | Where-Object { $_ } | Sort-Object -Unique)
+    if ($o.Count -eq 0) { return $Key }
+    return "$Key -$($o -join ',')"
 }
 
-# Keeps the latest 20 keys per crate, newest last.
-function Add-PassRecord([string]$Name, [string]$Key) {
+function Test-PassRecorded([string]$Name, [string]$Key, [string[]]$Out = @()) {
+    $p = Get-PassRecordPath $Name
+    if (-not $p -or -not (Test-Path -LiteralPath $p -PathType Leaf)) { return $false }
+    try {
+        foreach ($line in @([System.IO.File]::ReadAllLines($p))) {
+            $parts = $line.Split(' ')
+            if ($parts[0] -cne $Key) { continue }
+            if ($parts.Count -eq 1) { return $true }
+            if ($parts.Count -ne 2 -or -not $parts[1].StartsWith('-')) { continue }
+            $recorded = @($parts[1].Substring(1).Split(',') | Where-Object { $_ })
+            if (@($recorded | Where-Object { @($Out) -cnotcontains $_ }).Count -eq 0) { return $true }
+        }
+        return $false
+    }
+    catch { return $false }
+}
+
+# Keeps the latest 20 lines per crate, newest last.
+function Add-PassRecord([string]$Name, [string]$Key, [string[]]$Out = @()) {
     $p = Get-PassRecordPath $Name
     if (-not $p) { return }
+    $line = Get-PassRecordLine $Key $Out
     try {
         [void](New-Item -ItemType Directory -Force -Path ([System.IO.Path]::GetDirectoryName($p)))
         $keys = @()
-        if (Test-Path -LiteralPath $p -PathType Leaf) { $keys = @([System.IO.File]::ReadAllLines($p) | Where-Object { $_ -and $_ -cne $Key }) }
-        $keys = @($keys + $Key)
+        if (Test-Path -LiteralPath $p -PathType Leaf) { $keys = @([System.IO.File]::ReadAllLines($p) | Where-Object { $_ -and $_ -cne $line }) }
+        $keys = @($keys + $line)
         if ($keys.Count -gt 20) { $keys = @($keys[($keys.Count - 20)..($keys.Count - 1)]) }
         [System.IO.File]::WriteAllLines($p, [string[]]$keys)
     }
@@ -777,12 +821,12 @@ function Add-PassRecord([string]$Name, [string]$Key) {
 }
 
 # C24.6a: one cargo test per crate in dependency order, every crate even after a failure, skipping crates that passed with the same input key.
-function Invoke-HookTests([string[]]$Names, [string]$Why) {
+function Invoke-HookTests([string[]]$Names, [string]$Why, $Paths = $null) {
     $all = $crates
     if ($null -eq $all) { $all = Get-WorkspaceCrates }
     if ($null -eq $all) {
         $script:stepWhy = "$Why; cargo metadata failed, so no pass record"
-        Invoke-Step 'cargo test' { Invoke-WithTestTemp { & cargo test --workspace --locked } }
+        Invoke-Step 'cargo test' { & cargo test --workspace --locked }
         return
     }
     if (@($Names).Count -eq 0) { $Names = @($all | ForEach-Object { $_.Name }) }
@@ -794,23 +838,37 @@ function Invoke-HookTests([string[]]$Names, [string]$Why) {
     foreach ($name in @(Get-DependencyOrder $Names $all)) {
         $label = "cargo test ($name)"
         $cargoArgs = @('test', '-p', $name, '--locked')
+        $out = @(Get-TierOut $name $Paths)
+        $runs = @(, [string[]]$cargoArgs)
+        if ($out.Count -gt 0) {
+            $c = @($all | Where-Object { $_.Name -ceq $name }) | Select-Object -First 1
+            $runs = @(Get-TierRuns $c $out)
+        }
         $key = if ($null -ne $inputs) { Get-CrateInputKey $name $all $inputs ($cargoArgs -join ' ') } else { $null }
-        if ($useRecord -and $key -and (Test-PassRecorded $name $key)) {
+        if ($useRecord -and $key -and (Test-PassRecorded $name $key $out)) {
             $skipWhy = 'passed before with the same inputs (hook pass record, C24.6a)'
             Write-Host ''
             Write-Host "--- skipped: $label ($skipWhy)"
             Add-StepLog $label 'skipped' $null $skipWhy
             continue
         }
+        if ($out.Count -gt 0) {
+            Write-Host ''
+            Write-Host "--- skipped: cargo test ($name`: $($out -join ', ')) (daily tier, C24.12)"
+            Add-StepLog "cargo test ($name`: $($out -join ', '))" 'skipped' $null 'daily tier: runs in the daily full run (C24.12)'
+        }
         Write-Host ''
         Write-Host "==> $label"
         Write-Host "    why: $Why"
         $clock = [System.Diagnostics.Stopwatch]::StartNew()
-        $global:LASTEXITCODE = 0
-        $ErrorActionPreference = 'Continue'
-        & cargo @cargoArgs
-        $code = $LASTEXITCODE
-        $ErrorActionPreference = 'Stop'
+        $code = 0
+        foreach ($run in $runs) {
+            $global:LASTEXITCODE = 0
+            $ErrorActionPreference = 'Continue'
+            & cargo @run
+            if ($LASTEXITCODE -ne 0 -and $code -eq 0) { $code = $LASTEXITCODE }
+            $ErrorActionPreference = 'Stop'
+        }
         $seconds = $clock.Elapsed.TotalSeconds
         if ($code -ne 0) {
             Add-StepLog $label 'failed' $seconds $Why
@@ -820,7 +878,7 @@ function Invoke-HookTests([string[]]$Names, [string]$Why) {
         }
         Add-StepLog $label 'ran' $seconds $Why
         Write-Host ('    ({0:N1} s)' -f $seconds)
-        if ($key) { Add-PassRecord $name $key }
+        if ($key) { Add-PassRecord $name $key $out }
     }
     if ($failed.Count -gt 0) { Stop-Ci "step failed: cargo test ($($failed -join ', '))" }
 }
@@ -940,7 +998,7 @@ function Test-TypesFresh {
     $fresh = Join-Path $root ('target/ts-fresh-' + [guid]::NewGuid().ToString('N'))
     try {
         Invoke-Step 'scripts/gen-types.ps1 into a temporary folder' {
-            Invoke-WithTestTemp { & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/gen-types.ps1') -OutDir $fresh }
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/gen-types.ps1') -OutDir $fresh
         }
         $want = @{}
         $base = (Resolve-Path -LiteralPath $fresh).Path.TrimEnd('\')
@@ -1189,13 +1247,35 @@ if (Select-Step $plan 'devtools' 'cargo clippy (svapna-provider, devtools)') { I
 $runTests = Select-Step $plan 'rust' 'cargo test'
 if ($runTests) {
     $testCrates = @($plan['testCrates'])
-    if ($Mode -eq 'hook') { Invoke-HookTests $testCrates $plan['testWhy'] }
+    $testPaths = if ($fullWhy) { $null } else { @($records | Where-Object { -not $_.FormatOnly } | ForEach-Object { $_.Path }) }
+    $allCrates = $crates
+    if ($null -eq $allCrates) { $allCrates = Get-WorkspaceCrates }
+    if ($null -ne $allCrates) { Test-DailyTierNames $allCrates }
+    if ($Mode -eq 'hook') { Invoke-HookTests $testCrates $plan['testWhy'] $testPaths }
     else {
         $script:stepWhy = $plan['testWhy']
-        if ($testCrates.Count -eq 0) { Invoke-Step 'cargo test' { Invoke-WithTestTemp { & cargo test --workspace --locked } } }
-        else {
+        $names = @()
+        if ($testCrates.Count -gt 0) { $names = $testCrates } elseif ($null -ne $allCrates) { $names = @($allCrates | ForEach-Object { $_.Name }) }
+        $tiered = @($names | Where-Object { @(Get-TierOut $_ $testPaths).Count -gt 0 })
+        if ($tiered.Count -eq 0 -and $testCrates.Count -eq 0) { Invoke-Step 'cargo test' { & cargo test --workspace --locked } }
+        elseif ($tiered.Count -eq 0) {
             $testArgs = @($testCrates | ForEach-Object { '-p'; $_ })
-            Invoke-Step "cargo test ($($testCrates -join ', '))" { Invoke-WithTestTemp { & cargo test --locked @testArgs } }
+            Invoke-Step "cargo test ($($testCrates -join ', '))" { & cargo test --locked @testArgs }
+        }
+        else {
+            $rest = @($names | Where-Object { $tiered -cnotcontains $_ })
+            if ($rest.Count -gt 0) {
+                $testArgs = @($rest | ForEach-Object { '-p'; $_ })
+                Invoke-Step "cargo test ($($rest -join ', '))" { & cargo test --locked @testArgs }
+            }
+            foreach ($n in $tiered) {
+                $out = @(Get-TierOut $n $testPaths)
+                Write-Host ''
+                Write-Host "--- skipped: cargo test ($n`: $($out -join ', ')) (daily tier, C24.12)"
+                Add-StepLog "cargo test ($n`: $($out -join ', '))" 'skipped' $null 'daily tier: runs in the daily full run (C24.12)'
+                $c = @($allCrates | Where-Object { $_.Name -ceq $n }) | Select-Object -First 1
+                foreach ($run in @(Get-TierRuns $c $out)) { Invoke-Step "cargo $($run -join ' ')" { & cargo @run } }
+            }
         }
     }
 }

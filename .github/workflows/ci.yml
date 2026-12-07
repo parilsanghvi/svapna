@@ -220,7 +220,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           function Get-TargetSize { '{0:N2} GiB' -f ((Get-ChildItem -LiteralPath target -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum / 1GB) }
           Write-Host "target before pruning: $(Get-TargetSize)"
-          foreach ($dir in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch')) {
+          foreach ($dir in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')) {
             if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
           }
           Write-Host "target after pruning: $(Get-TargetSize)"
@@ -237,8 +237,11 @@ jobs:
     needs: ci
     if: ${{ !cancelled() && github.event_name == 'schedule' && needs.ci.result != 'success' }}
     runs-on: windows-2025-vs2026
+    # Read access finds the last successful daily run and the pull requests merged since (C24.9).
     permissions:
       issues: write
+      actions: read
+      contents: read
     steps:
       - name: Report the failed daily run
         shell: powershell
@@ -247,10 +250,26 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RESULT: ${{ needs.ci.result }}
+          HEAD_SHA: ${{ github.sha }}
+          WORKFLOW: ${{ github.workflow }}
         run: |
           $ErrorActionPreference = 'Stop'
           $title = 'Daily CI run failed'
           $body = "The daily CI run on main ended with ``$env:RESULT``: $env:RUN_URL"
+          $merged = 'unknown: the last successful daily run or the commits since it could not be read'
+          try {
+            $last = gh run list --workflow $env:WORKFLOW --event schedule --status success --branch main --limit 1 --json headSha --jq '.[0].headSha // ""'
+            if ($LASTEXITCODE -eq 0 -and -not "$last".Trim()) { $merged = 'unknown: no successful daily run found' }
+            elseif ($LASTEXITCODE -eq 0) {
+              $msgs = gh api "repos/$env:GH_REPO/compare/$("$last".Trim())...$env:HEAD_SHA" --paginate --jq '.commits[].commit.message | @json'
+              if ($LASTEXITCODE -eq 0) {
+                $prs = @($msgs | Where-Object { $_ } | ForEach-Object { ([string]($_ | ConvertFrom-Json)).Split([char]10)[0] } | ForEach-Object { if ($_ -match '^Merge pull request #(\d+)') { [int]$Matches[1] } elseif ($_ -match '[(]#(\d+)[)]$') { [int]$Matches[1] } } | Sort-Object -Unique | ForEach-Object { "#$_" })
+                $merged = if ($prs.Count -gt 0) { $prs -join ', ' } else { 'none' }
+              }
+            }
+          }
+          catch { Write-Host "could not list the merged pull requests: $($_.Exception.Message)" }
+          $body += "`n`nPull requests merged since the last successful daily run: $merged"
           $json = gh issue list --state open --author 'github-actions[bot]' --json number,title --limit 100
           if ($LASTEXITCODE -ne 0) { throw "gh issue list failed (exit code $LASTEXITCODE)." }
           $open = @(($json | Out-String | ConvertFrom-Json) | Where-Object { $_.title -ceq $title })
