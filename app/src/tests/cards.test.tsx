@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// P2.6 card slice: the permission card, its keys, answering, folded lines, Undo, waiting on you, Ctrl+J, the init offer, Enter queueing and the waiting status line (p2.6-cards-tests.md T-P2.6-01 to 48, 51, 53 to 55).
+// P2.6 card slice: the permission card, its keys, answering, folded lines, Undo, waiting on you, Ctrl+J, the init offer, Enter queueing and the waiting status line (p2.6-cards-tests.md T-P2.6-01 to 48, 51, 53 to 55); answered lines sit in tool folds as tool-fold-tests.md "Tests to update".
 import { act, fireEvent } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
@@ -16,6 +16,7 @@ import {
   conn,
   disconnected,
   ev,
+  foldLines,
   note,
   openChat,
   push,
@@ -236,7 +237,23 @@ function button(name: RegExp): HTMLButtonElement {
   return b;
 }
 
+// TF2: answered lines are inside tool folds, so every fold is opened first (OPEN).
+function openAll(): void {
+  for (let i = 0; i < 100; i += 1) {
+    const b = document.querySelector<HTMLButtonElement>(
+      '.tool-group-line[aria-expanded="false"]',
+    );
+    if (b === null) {
+      return;
+    }
+    act(() => {
+      b.click();
+    });
+  }
+}
+
 function folded(): string[] {
+  openAll();
   return Array.from(document.querySelectorAll(".ask-folded")).map((e) =>
     e.textContent.replace(/\s+/g, " ").trim(),
   );
@@ -323,9 +340,25 @@ describe("P1: when a card shows", () => {
     expect(slots[at - 1]?.querySelector(".row.tool")?.textContent).toContain(
       "Running a command…",
     );
+    const fold = slots[at - 2]?.querySelector(".tool-group-line");
+    expect(fold?.getAttribute("aria-expanded")).toBe("false");
+    expect(foldLines()).toEqual(["Listed 1 folder"]);
+    expect(
+      slots[at - 2]?.querySelector("[data-ask-live], .ask-card"),
+    ).toBeNull();
     expect(
       slots.slice(at + 1).filter((x) => x.textContent.trim() !== ""),
     ).toEqual([]);
+    openAll();
+    const open = Array.from(document.querySelectorAll(".row-slot"));
+    const inside = open.filter((x) => x.classList.contains("in-group"));
+    expect(inside.map((x) => x.textContent.trim())).toEqual([
+      "▸ list . (3 entries)",
+    ]);
+    expect(
+      open.filter((x) => x.textContent.includes("Running a command…")),
+    ).toHaveLength(1);
+    expect(inside.some((x) => x.querySelector("[data-ask-live]"))).toBe(false);
     nothingSent(s);
   });
 
@@ -360,6 +393,7 @@ describe("P1: when a card shows", () => {
       d.resolve({ lastSeq: 10 });
       await settle();
       expect(card()).toBeNull();
+      expect(foldLines()).toEqual(["Listed 1 folder, Ran 1 command"]);
       expect(folded()).toEqual(["Allowed once"]);
       nothingSent(s);
       expect(statusText()).not.toContain(CARD_COPY.waiting);
@@ -378,7 +412,7 @@ describe("P1: when a card shows", () => {
           type: "toolResult",
           callId: "c2",
           name: "run_shell",
-          outcome: "ok",
+          outcome: end.type === "permissionCancelled" ? "notRun" : "ok",
           display: "x",
         } as ChatEvent,
       ];
@@ -391,6 +425,11 @@ describe("P1: when a card shows", () => {
         await push(s, [ev("c1", i + 1, must(hist[i]))]);
         expect(card()).toBeNull();
       }
+      expect(foldLines()).toEqual([
+        end.type === "permissionCancelled"
+          ? "Listed 1 folder"
+          : "Listed 1 folder, Ran 1 command",
+      ]);
       expect(folded()).toEqual([
         end.type === "permissionCancelled"
           ? "Not answered (stopped)"
@@ -458,6 +497,7 @@ describe("P1: when a card shows", () => {
         display: "denied",
       }),
     ]);
+    expect(foldLines()).toEqual(["Listed 1 folder, Ran 1 command · 1 failed"]);
     expect(folded()).toEqual(["Denied"]);
     nothingSent(s);
   });
@@ -487,7 +527,20 @@ describe("P1: when a card shows", () => {
       expect(statusText()).toBe(CARD_COPY.waiting);
       await push(s, [ev("c1", 9, e)]);
       expect(card()).toBeNull();
+      expect(foldLines()).toEqual([
+        line.startsWith("Always allowed")
+          ? "Listed 1 folder · 1 rule added"
+          : "Listed 1 folder",
+      ]);
+      const slots = Array.from(document.querySelectorAll(".row-slot"));
+      expect(slots.at(-1)?.textContent).toContain("Running a command…");
+      expect(slots.at(-2)?.querySelector(".tool-group-line")).not.toBeNull();
       expect(folded()).toEqual([line]);
+      expect(
+        Array.from(document.querySelectorAll(".row-slot"))
+          .find((x) => x.querySelector(".ask-folded"))
+          ?.classList.contains("in-group"),
+      ).toBe(true);
       expect(statusText()).not.toBe(CARD_COPY.waiting);
       nothingSent(s);
       document.body.innerHTML = "";
@@ -960,6 +1013,8 @@ describe("P2: what the card shows", () => {
       "npm test",
     );
     await push(s, [ev("c1", 9, answered("a1", "alwaysAllow", "r1"))]);
+    expect(foldLines()).toEqual(["Listed 1 folder · 1 rule added"]);
+    openAll();
     expect(document.querySelector(".ask-folded code")?.textContent).toBe(
       "npm test",
     );
@@ -1250,7 +1305,12 @@ describe("P3, N4: keys", () => {
           reason: "userStopped",
         }),
       ]);
+      expect(foldLines()).toEqual(["Listed 1 folder"]);
       expect(folded()).toEqual(["Not answered (stopped)"]);
+      const slots = Array.from(document.querySelectorAll(".row-slot"));
+      const stop = slots.findIndex((x) => x.querySelector(".row.stop"));
+      expect(stop).toBe(slots.length - 1);
+      expect(slots[stop]?.classList.contains("in-group")).toBe(false);
       expect(shownText().split("You stopped this answer.").length - 1).toBe(1);
       document.body.innerHTML = "";
     }
@@ -1405,11 +1465,20 @@ describe("P5, P6: folded lines and Undo", () => {
     for (const [e, line, undo] of rows) {
       const s = await chat(pa());
       await push(s, [ev("c1", 9, e)]);
+      expect(foldLines()).toEqual([
+        undo ? "Listed 1 folder · 1 rule added" : "Listed 1 folder",
+      ]);
       expect(folded()).toEqual([line]);
       expect(document.querySelector(".ask-undo") !== null).toBe(undo);
       const slots = Array.from(document.querySelectorAll(".row-slot"));
       const at = slots.findIndex((x) => x.querySelector(".ask-folded"));
-      expect(slots[at - 1]?.textContent).toContain("Running a command…");
+      expect(slots[at]?.classList.contains("in-group")).toBe(true);
+      expect(slots[at - 1]?.textContent).toContain("list . (3 entries)");
+      const pending = slots.findIndex((x) =>
+        x.textContent.includes("Running a command…"),
+      );
+      expect(pending).toBeGreaterThan(at);
+      expect(slots[pending]?.classList.contains("in-group")).toBe(false);
       await key("y");
       nothingSent(s);
       document.body.innerHTML = "";
@@ -1456,6 +1525,11 @@ describe("P5, P6: folded lines and Undo", () => {
         await settle();
         await push(s, [ev("c1", 9, e)]);
       }
+      expect(foldLines()).toEqual([
+        line.startsWith("Always allowed")
+          ? "Listed 1 folder · 1 rule added"
+          : "Listed 1 folder",
+      ]);
       expect(folded()).toEqual([line]);
       document.body.innerHTML = "";
     }
@@ -1487,6 +1561,7 @@ describe("P5, P6: folded lines and Undo", () => {
         fr.chats = [info("c1", { lastSeq: hist.length })];
       },
     });
+    expect(foldLines()).toEqual(["Listed 1 folder · 1 rule added"]);
     expect(folded()).toEqual([
       "Allowed once",
       "Always allowed: npm test Undo",
@@ -1502,6 +1577,7 @@ describe("P5, P6: folded lines and Undo", () => {
 
   test("T-P2.6-36, 89 (built in the rest of P2.6) an always-allowed line says it is inactive while the project's rules changed outside", async () => {
     const s = await chat([...pa(), answered("a1", "alwaysAllow", "r1")]);
+    expect(foldLines()).toEqual(["Listed 1 folder · 1 rule added"]);
     await push(s, [
       note("rules.status", {
         projectId: "p-c1",
@@ -1515,6 +1591,7 @@ describe("P5, P6: folded lines and Undo", () => {
     expect(folded()[0]).toContain(
       "(inactive until you acknowledge the rules change)",
     );
+    expect(foldLines()).toEqual(["Listed 1 folder · 1 rule added"]);
     await push(s, [
       note("rules.status", {
         projectId: "p-c1",
@@ -1530,6 +1607,8 @@ describe("P5, P6: folded lines and Undo", () => {
   test("T-P2.6-37 Undo sends rules.remove with the project, rule, chat and ask once; the line reads Rule removed", async () => {
     const s = await chat([...pa(), answered("a1", "alwaysAllow", "r1")]);
     const d = s.fr.hold("rules.remove");
+    expect(foldLines()).toEqual(["Listed 1 folder · 1 rule added"]);
+    openAll();
     const undo = must(document.querySelector<HTMLButtonElement>(".ask-undo"));
     await click(undo);
     await click(undo);
@@ -1544,6 +1623,10 @@ describe("P5, P6: folded lines and Undo", () => {
     ]);
     expect(folded()).toEqual(["Rule removed"]);
     expect(document.querySelector(".ask-undo")).toBeNull();
+    expect(foldLines()).toEqual(["Listed 1 folder"]);
+    expect(
+      document.querySelector(".tool-group-line")?.getAttribute("aria-expanded"),
+    ).toBe("true");
   });
 
   test("T-P2.6-38 an Undo done elsewhere shows here and sends nothing", async () => {
@@ -1551,6 +1634,7 @@ describe("P5, P6: folded lines and Undo", () => {
     await push(s, [
       ev("c1", 10, { type: "permissionRuleUndone", askId: "a1", ruleId: "r1" }),
     ]);
+    expect(foldLines()).toEqual(["Listed 1 folder"]);
     expect(folded()).toEqual(["Rule removed"]);
     nothingSent(s);
   });
@@ -1560,6 +1644,7 @@ describe("P5, P6: folded lines and Undo", () => {
     s.fr.on("rules.remove", () => {
       throw rpcError(-32602, "unknownRule");
     });
+    openAll();
     await click(must(document.querySelector(".ask-undo")));
     expect(folded()).toEqual([CARD_COPY.ruleGone]);
     document.body.innerHTML = "";
@@ -1568,12 +1653,14 @@ describe("P5, P6: folded lines and Undo", () => {
       t.fr.on("rules.remove", () => {
         throw err;
       });
+      openAll();
       await click(must(document.querySelector(".ask-undo")));
       expect(document.querySelector(".ask-undo")).not.toBeNull();
       expect(document.querySelectorAll(".ask-folded .ask-error")).toHaveLength(
         1,
       );
       expect(folded()[0]).toContain("Always allowed: npm test Undo");
+      expect(foldLines()).toEqual(["Listed 1 folder · 1 rule added"]);
       expect(removes(t)).toHaveLength(1);
       document.body.innerHTML = "";
     }
@@ -1783,7 +1870,10 @@ describe("P8: the init offer", () => {
       ],
     ] as const) {
       const s = await chat(io());
+      expect(foldLines()).toEqual(["Listed 1 folder"]);
+      expect(card()).not.toBeNull();
       await push(s, [ev("c1", 9, e)]);
+      expect(foldLines()).toEqual(["Listed 1 folder"]);
       expect(folded()).toEqual([line]);
       document.body.innerHTML = "";
       await chat([...io(), e], {
@@ -1791,6 +1881,7 @@ describe("P8: the init offer", () => {
           fr.chats = [info("c1", { lastSeq: 9 })];
         },
       });
+      expect(foldLines()).toEqual(["Listed 1 folder"]);
       expect(folded()).toEqual([line]);
       expect(card()).toBeNull();
       document.body.innerHTML = "";
@@ -1872,6 +1963,7 @@ describe("L4, N1, N5", () => {
           await click(b);
         }
       }
+      openAll();
       const undo = document.querySelector<HTMLButtonElement>(".ask-undo");
       if (undo !== null) {
         expect(undo.disabled).toBe(true);

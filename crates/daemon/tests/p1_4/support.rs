@@ -582,7 +582,7 @@ impl D {
         self.collect(c, chat).await
     }
 
-    /// Collects a chat's events until `taskState` waiting or stopped; each `seq` must already be stored (N3).
+    /// Collects a chat's events until `taskState` waiting, stopped or finished (with a handoff note right after it); each `seq` must already be stored (N3).
     pub async fn collect(&self, c: &mut Client, chat: &str) -> Vec<(u64, Value)> {
         let mut out = Vec::new();
         let mut stored = StoredSeqs::new(self.chat_dir(chat).join("messages.jsonl"));
@@ -601,9 +601,33 @@ impl D {
             let end = event["type"] == "taskState" && event["state"] != "running";
             out.push((seq, event));
             if end {
+                self.take_handoff(c, chat, &mut out).await;
                 return out;
             }
         }
+    }
+
+    /// After a `finished` end, takes the handoff note stored right after it (CH1), which arrives as the next event.
+    async fn take_handoff(&self, c: &mut Client, chat: &str, out: &mut Vec<(u64, Value)>) {
+        let Some((seq, event)) = out.last() else {
+            return;
+        };
+        if event["state"] != "finished" {
+            return;
+        }
+        let next = seq + 1;
+        let noted = self.messages(chat).iter().any(|r| {
+            r["seq"] == next && r["type"] == "harnessNote" && r["kind"] == "handoff"
+        });
+        if !noted {
+            return;
+        }
+        let n = c
+            .chat_event(chat, Duration::from_secs(30))
+            .await
+            .unwrap_or_else(|| panic!("CH1: the handoff note {next} was stored but not sent"));
+        assert_eq!(n["seq"], next, "CH1: the handoff note follows the finish: {n}");
+        out.push((next, n["event"].clone()));
     }
 
     /// As [`D::collect`], answering each prompt or init offer (P2.4 A1, N2) with what `answer` returns for its event; `None` leaves it waiting.
@@ -633,6 +657,7 @@ impl D {
             );
             out.push((seq, event.clone()));
             if end {
+                self.take_handoff(c, chat, &mut out).await;
                 return out;
             }
             if asked && let Some(a) = answer(&event) {
@@ -1188,4 +1213,57 @@ pub fn of_type<'a>(events: &'a [(u64, Value)], t: &str) -> Vec<&'a Value> {
 /// A JSON object from a value.
 pub fn obj(v: &Value) -> Map<String, Value> {
     v.as_object().cloned().unwrap_or_default()
+}
+
+/// How every stub of an earlier task's value begins (task-boundary CB4).
+pub const SHORTENED_PREFIX: &str = "[shortened by svapna:";
+
+/// Whether `b` is `a` with zero or more values replaced by CB4 stubs, keys and order otherwise unchanged.
+pub fn shortened_from(a: &Value, b: &Value) -> bool {
+    if a == b {
+        return true;
+    }
+    match (a, b) {
+        (_, Value::String(s)) if s.starts_with(SHORTENED_PREFIX) => true,
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| shortened_from(p, q))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y)
+                    .all(|((kp, p), (kq, q))| kp == kq && shortened_from(p, q))
+        }
+        _ => false,
+    }
+}
+
+/// C3+ (P1.5 C3 as amended by task-boundary CB6): every field but `contents` equal; `a`'s contents a prefix of `b`'s, element by element, where a pair across a task boundary (a new user text content after `a`'s history) may show earlier values as CB4 stubs.
+#[track_caller]
+pub fn c3_plus(a: &Value, b: &Value, label: &str) {
+    let strip = |v: &Value| {
+        let mut m = obj(v);
+        m.remove("contents");
+        m
+    };
+    assert_eq!(strip(a), strip(b), "{label}: C3 fields");
+    let ca = a["contents"].as_array().cloned().unwrap_or_default();
+    let cb = b["contents"].as_array().cloned().unwrap_or_default();
+    assert!(ca.len() <= cb.len(), "{label}: C3: the history shrank");
+    if cb[..ca.len()] == ca[..] {
+        return;
+    }
+    let new_message = cb[ca.len()..]
+        .iter()
+        .any(|c| c["role"] == "user" && c["parts"][0]["text"].is_string());
+    assert!(
+        new_message,
+        "{label}: C3: contents changed within a task (CB7)"
+    );
+    for (i, (x, y)) in ca.iter().zip(&cb).enumerate() {
+        assert!(
+            shortened_from(x, y),
+            "{label}: C3+: contents[{i}] is not the earlier content shortened"
+        );
+    }
 }

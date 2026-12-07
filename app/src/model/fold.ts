@@ -1,6 +1,9 @@
 // TR1: the display rows built from a view's rows in their own step: runs of tool calls as tool groups (TF1 to TF6), finish summaries as closing messages (TC1, TC2).
 import type { AskRow, Row } from "./chat";
 import { TOOL_GROUP_COPY } from "./copy";
+import type { UndoState } from "./store";
+
+export type Undos = Readonly<Record<string, UndoState>>;
 
 type ToolRow = Extract<Row, { kind: "tool" }>;
 
@@ -110,19 +113,24 @@ export function hasCounts(counts: ToolGroupCounts): boolean {
 }
 
 // TF3's "N rules added", kept in this one function and its one call so it can come out alone.
-function rulesAddedPart(rows: Row[]): string | null {
-  const n = rows.filter(
-    (r) =>
-      r.kind === "ask" &&
-      r.status.state === "answered" &&
-      r.status.answer === "alwaysAllow" &&
-      r.status.ruleId !== null &&
-      !r.undone,
-  ).length;
+function rulesAddedPart(rows: Row[], undos: Undos): string | null {
+  const n = rows.filter((r) => {
+    if (
+      r.kind !== "ask" ||
+      r.status.state !== "answered" ||
+      r.status.answer !== "alwaysAllow" ||
+      r.status.ruleId === null ||
+      r.undone
+    ) {
+      return false;
+    }
+    const phase = undos[r.askId]?.phase;
+    return phase !== "done" && phase !== "gone";
+  }).length;
   return n > 0 ? TOOL_GROUP_COPY.rulesAdded(n) : null;
 }
 
-export function toolGroupLine(rows: Row[]): string {
+export function toolGroupLine(rows: Row[], undos: Undos = {}): string {
   const counts = toolGroupCounts(rows);
   const kinds = KIND_ORDER.filter((k) => counts[k] > 0)
     .map((k) => TOOL_GROUP_COPY[k](counts[k]))
@@ -130,7 +138,7 @@ export function toolGroupLine(rows: Row[]): string {
   const parts = [
     kinds,
     counts.failed > 0 ? TOOL_GROUP_COPY.failed(counts.failed) : null,
-    rulesAddedPart(rows),
+    rulesAddedPart(rows, undos),
   ];
   return parts
     .filter((p): p is string => p !== null && p !== "")
@@ -151,6 +159,7 @@ function pushGroup(
   run: Row[],
   running: boolean,
   open: Readonly<Record<string, true>>,
+  undos: Undos,
 ): void {
   const first = run[0];
   if (first === undefined) {
@@ -183,7 +192,7 @@ function pushGroup(
   out.push({
     kind: "toolGroup",
     key: `g:${first.id}`,
-    group: { id: first.id, rows: inside, line: toolGroupLine(run) },
+    group: { id: first.id, rows: inside, line: toolGroupLine(run, undos) },
     open: isOpen,
   });
   if (isOpen) {
@@ -240,6 +249,7 @@ export function displayRows(
   rows: Row[],
   running: boolean,
   open: Readonly<Record<string, true>>,
+  undos: Undos = {},
 ): DisplayRow[] {
   const out: DisplayRow[] = [];
   let i = 0;
@@ -267,7 +277,7 @@ export function displayRows(
       }
       end += 1;
     }
-    pushGroup(out, rows.slice(i, end), running, open);
+    pushGroup(out, rows.slice(i, end), running, open, undos);
     i = end;
   }
   return out;

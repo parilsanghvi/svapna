@@ -286,6 +286,15 @@ pub fn task_of(ev: &[(u64, Value)]) -> String {
         .to_owned()
 }
 
+/// A run's last `taskState` event (a `finish_task` close is followed by its handoff note, CH1).
+pub fn end_state(ev: &[(u64, Value)]) -> &Value {
+    ev.iter()
+        .rev()
+        .map(|(_, e)| e)
+        .find(|e| e["type"] == "taskState")
+        .expect("taskState")
+}
+
 /// `chat.list`'s entry for `chat`.
 pub async fn info(c: &mut Client, chat: &str) -> Value {
     let r = c.call("chat.list", json!({})).await;
@@ -394,12 +403,22 @@ pub fn closed(
     assert_eq!(terminal["taskId"], task);
     assert!(terminal.get("reason").is_none(), "{terminal}");
     let before_state = &after[..state_at];
+    let state_seq = terminal["seq"].as_u64().expect("seq");
+    let handoffs = handoff_notes(d, chat, task);
     if by == "agent" {
         assert!(
             !before_state.is_empty() && before_state.iter().all(|t| t == "toolResult"),
             "C1 step 4: {after:?}"
         );
+        if opened_with_handoff(d, chat, task) {
+            assert_eq!(handoffs.len(), 1, "CH1: one handoff note: {after:?}");
+            let note = &handoffs[0];
+            assert_eq!(note["seq"], json!(state_seq + 1), "CH1: right after taskState finished");
+            assert_eq!(note["text"], handoff_text(&rec["files"]), "CH1 text");
+            assert!(note.get("author").is_none() && note.get("spans").is_none(), "{note}");
+        }
     } else {
+        assert!(handoffs.is_empty(), "CH2: no handoff note for a user close: {handoffs:?}");
         assert!(before_state.is_empty(), "C1, user close: {after:?}");
         assert_eq!(
             after.get(state_at + 1).map(String::as_str),
@@ -446,6 +465,50 @@ pub fn closed(
         d.meta(chat)
     );
     (rec, commit)
+}
+
+/// The handoff note's text for a task record's `files` (task-boundary CH1, HANDOFF(paths)).
+pub fn handoff_text(files: &Value) -> String {
+    let all: Vec<String> = files.as_array().map_or_default(|a| {
+        a.iter()
+            .map(|f| {
+                let quoted = serde_json::to_string(f["path"].as_str().unwrap_or_default()).expect("path");
+                if f["status"] == "deleted" {
+                    format!("{quoted} (deleted)")
+                } else {
+                    quoted
+                }
+            })
+            .collect()
+    });
+    let mut paths = if all.is_empty() {
+        "none".to_owned()
+    } else {
+        all.iter().take(50).cloned().collect::<Vec<_>>().join(", ")
+    };
+    if all.len() > 50 {
+        paths.push_str(&format!(", and {} more", all.len() - 50));
+    }
+    format!(
+        "[svapna harness note, not from the user] The previous task is finished. Its summary is in your finish_task call above. Files it changed: {paths}. File contents and long results from earlier tasks are shortened in this history; read a file again before you rely on it."
+    )
+}
+
+/// The stored `handoff` notes of `task`.
+pub fn handoff_notes(d: &D, chat: &str, task: &str) -> Vec<Value> {
+    recs(d, chat, "harnessNote")
+        .into_iter()
+        .filter(|n| n["kind"] == "handoff" && n["taskId"] == task)
+        .collect()
+}
+
+/// Whether `task`'s open record has a prompt version that stores the handoff note on repair (CH3: 4 and later).
+pub fn opened_with_handoff(d: &D, chat: &str, task: &str) -> bool {
+    trecs(d, chat, "")
+        .iter()
+        .find(|r| r["taskId"] == task)
+        .and_then(|r| r["systemPromptVersion"].as_u64())
+        .is_some_and(|v| v >= 4)
 }
 
 /// DISCARDED(t, files): answers the `discarded` record.
@@ -510,7 +573,7 @@ pub fn discarded(d: &D, chat: &str, clone: &Path, task: &str, files: &[(&str, &s
 pub const CLOSED_NOTE: &str = "[svapna harness note, not from the user] The user closed the previous task; its changes were kept and committed.";
 pub const DISCARDED_NOTE: &str = "[svapna harness note, not from the user] The user discarded the previous task's changes; the files are back as they were when that task started. Read before you edit.";
 pub const REMINDER: &str = "[svapna harness note, not from the user] You changed files but haven't called finish_task. If the request is done, call finish_task with a short summary; if not, carry on or ask the user.";
-pub const NOT_RUN_EARLIER: &str = "not run: an earlier call in this turn failed. If the work is done, call finish_task again on its own.";
+pub const NOT_RUN_EARLIER: &str = "not run: an earlier call in this turn failed. Deal with that first, then call finish_task again.";
 pub const NOT_RUN_FINISHING: &str = "not run: the task was being finished";
 pub const NOTHING_CHANGED: &str = "Task finished; nothing had changed, so there is no commit.";
 
@@ -747,24 +810,10 @@ pub fn contents(req: &Req) -> Vec<(String, String)> {
     })
 }
 
-/// P1.5 C3 between consecutive requests.
+/// P1.5 C3 between consecutive requests, as C3+ across a task boundary (task-boundary CB6).
 pub fn prefix_rule(reqs: &[Req]) {
-    for pair in reqs.windows(2) {
-        let (a, b) = (&pair[0].body, &pair[1].body);
-        let strip = |v: &Value| {
-            let mut m = v.as_object().cloned().unwrap_or_default();
-            m.remove("contents");
-            m
-        };
-        assert_eq!(strip(a), strip(b), "C3 fields");
-        let (ca, cb) = (
-            a["contents"].as_array().cloned().unwrap_or_default(),
-            b["contents"].as_array().cloned().unwrap_or_default(),
-        );
-        assert!(
-            ca.len() <= cb.len() && cb[..ca.len()] == ca[..],
-            "C3 prefix"
-        );
+    for (i, pair) in reqs.windows(2).enumerate() {
+        c3_plus(&pair[0].body, &pair[1].body, &format!("pair {i}"));
     }
 }
 

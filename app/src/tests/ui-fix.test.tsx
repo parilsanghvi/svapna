@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /// <reference types="vite/client" />
-// UI fix round: U2 button variants, U3 native dialogs, U7 task footer, U5 sidebar rows, U4 notices and the key card, U6 live regions and the working line (ui-fix-round-tests.md T-UI-U2-01 to 22, T-UI-U3-01 to 28, T-UI-U7-01 to 10, T-UI-U5-01 to 12, T-UI-U4-01 to 11, T-UI-U6-01 to 15).
+// UI fix round: U2 button variants, U3 native dialogs, U7 task footer, U5 sidebar rows, U4 notices and the key card, U6 live regions and the working line (ui-fix-round-tests.md T-UI-U2-01 to 22, T-UI-U3-01 to 28, T-UI-U7-01 to 10, T-UI-U5-01 to 12, T-UI-U4-01 to 11, T-UI-U6-01 to 15); U6-08 and 09 with tool folds as tool-fold-tests.md "Tests to update".
 import {
   act,
   cleanup,
@@ -20,8 +20,10 @@ import {
   composer,
   conn,
   ev,
+  foldLines,
   note,
   openChat,
+  openFolds,
   push,
   queueChanged,
   rpcError,
@@ -1871,8 +1873,42 @@ describe("U6: tool verbs", () => {
       if (name === "edit_file") {
         expect(line).toBe("Editing a file…");
       }
+      expect(foldLines()).toEqual([]);
     },
   );
+
+  test("T-UI-U6-08 b a pending call after an ok call in the same run shows its verb once, below the fold line", async () => {
+    await chat(
+      [
+        ...pendingTool("read_file", { path: "a.txt" }),
+        toolCall("c2", "edit_file", {
+          path: "a.txt",
+          oldString: "a",
+          newString: "b",
+        }),
+        {
+          type: "toolResult",
+          callId: "c1",
+          name: "read_file",
+          outcome: "ok",
+          display: "read a.txt (1 line)",
+        },
+      ],
+      { info: { state: "running" } },
+    );
+    expect(foldLines()).toEqual(["Read 1 file"]);
+    const slots = () => Array.from(document.querySelectorAll(".row-slot"));
+    expect(slots().at(-1)?.textContent.trim()).toBe("▸ Editing a file…");
+    await openFolds();
+    const texts = slots().map((x) => x.textContent.trim());
+    expect(texts.filter((t) => t.includes("Editing a file…"))).toHaveLength(1);
+    expect(
+      slots()
+        .find((x) => x.textContent.includes("Editing a file…"))
+        ?.classList.contains("in-group"),
+    ).toBe(false);
+    expect(texts.join(" ")).not.toMatch(/read_file|edit_file/);
+  });
 
   test("T-UI-U6-09 the result's display replaces the verb", async () => {
     await chat(
@@ -1892,6 +1928,10 @@ describe("U6: tool verbs", () => {
       ],
       { info: { state: "running" } },
     );
+    expect(foldLines()).toEqual(["Edited 1 file"]);
+    expect(document.querySelector(".row.tool")).toBeNull();
+    expect(document.body.textContent).not.toContain("Editing a file…");
+    await openFolds();
     expect(toolLine()).toContain("edited a.txt (+1 −1 lines)");
     expect(toolLine()).not.toContain("Editing a file…");
   });

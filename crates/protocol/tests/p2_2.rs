@@ -10,7 +10,7 @@ use svapna_protocol::{
 #[test]
 fn t42_protocol_additions() {
     // P2.4 PR1 raised it to 5, P2.5 PR1 to 6.
-    assert_eq!(PROTOCOL_VERSION, 7, "P2.8 raised it to 7");
+    assert_eq!(PROTOCOL_VERSION, 8, "P2.8 raised it to 7, the handoff note to 8");
     assert_eq!(method::CHAT_WORKSPACE, "chat.workspace");
     assert_eq!(method::CHAT_DELETE, "chat.delete");
     assert_eq!(method::CHAT_DELETED, "chat.deleted");

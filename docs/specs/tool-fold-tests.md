@@ -1,6 +1,8 @@
 # Tool fold: test cases (written from the spec, before any code)
 
-Test agent, 7 Dec. Source: `docs/specs/tool-fold.md` (revision 2) on `claude/project-thread-7w48zk` at 6eeeca2, base origin/main c9b01d4. Also used: P1.6 (S4, I5, A1, A10, C5, C6), P2.6 (P1 to P8, W3, T1, T3, the UI fix round's U6), P2.5 F2 and F4, P2.8 (the `taskBroughtBack` line), and the test docs `p1.6-app-tests.md`, `p2.6-cards-tests.md`, `p2.6-rest-tests.md`, `ui-fix-round-tests.md` (cases, harness and fixtures). No code for this change was read.
+Test agent, 7 Dec. Source: `docs/specs/tool-fold.md` (revision 2) on `claude/project-thread-7w48zk` at 6eeeca2, base origin/main c9b01d4. Also used: P1.6 (S4, I5, A1, A10, C5, C6), P2.6 (P1 to P8, W3, T1, T3, the UI fix round's U6), P2.5 F2 and F4, P2.8 (the `taskBroughtBack` line), and the test docs `p1.6-app-tests.md`, `p2.6-cards-tests.md`, `p2.6-rest-tests.md`, `ui-fix-round-tests.md` (cases, harness and fixtures). No code for this change was read for this case list.
+
+**Revision 2 (7 Dec): the planner's clarifications H1 to H8 and the new TC2 wording applied.** Answered ask rows after a run's last tool row are in its fold, and TF1's list is every other kind (H1); the rules count follows lines that still offer Undo (H2); paths compared as given (H3); later pending calls show inside an open fold (H4); a run becomes a closed fold at its first counted result (H5); closing holds the line too (H6); the divider may lead the summary (H7); the fixture replaces command text in displays and rule strings (H8); a task with only `finish_task` and a text row gets no closing message (TC2). Still open with Paril: "N rules added" in the fold line (Q0, **[pending Paril]**); Q3 has no ruling and its cases test the spec as written.
 
 Paril's 7 Dec chat records (`<svapna home>\chats\01a24e2f-de91-7316-a9c9-524b4a1922f6\messages.jsonl`, 171 records) were read to derive TF-A1's fixture and counts; no file content or command text from them is in this document.
 
@@ -55,7 +57,7 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
 - Expected: one fold, CLOSEDF, FL(`Read 1 file`); INSIDE = c1 (a) or c1 and `Allowed once` (b).
 
 **T-TF-04 An answered ask after the last tool row of a run**
-- Verifies: TF1 (pending Q1).
+- Verifies: TF1, H1.
 - Pre: [C]. user; `tc` c1 `read_file` ok; `tc` c2 `run_shell`; `asked` a1 for c2; `answered(a1, "deny")`; `tr` c2 error; then a model text.
 - Expected: one fold holding c1, c2 and a1's `Denied` (the ask belongs to its tool's fold even though no tool row follows it); FL(`Read 1 file, Ran 1 command · 1 failed`); the text row after the fold.
 
@@ -65,13 +67,13 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
 - Verifies: TF2, P1.6 S4, I5, A1.
 - Pre: [C] T-TF-01's chat; FR holds `chat.toolResult` answers.
 - Steps: render; OPEN the fold; click c1's line; answer `{ modelCopy: "OUT" }`; collapse and expand c1 again; close the fold.
-- Expected: before OPEN no tool line or ask line is in the DOM (the virtualiser counts one row) and no `chat.toolResult` is sent; OPEN sends nothing. Inside, each tool line is a collapsed line with its `display`; clicking c1 sends exactly one `chat.toolResult { chatId, seq: <c1's result seq> }` and shows the arguments from the `toolCall` event and the result; re-expanding sends no second call. Closing the fold hides the lines; reopening shows c1 still expanded with its result and sends nothing.
+- Expected: before OPEN no tool line or ask line is in the DOM (the virtualiser counts one row) and no `chat.toolResult` is sent; OPEN sends nothing. Inside, each tool line is a collapsed line with its `display`; clicking c1 sends exactly one `chat.toolResult { chatId, seq: <c1's result seq> }` and shows the arguments from the `toolCall` event and the result; re-expanding sends no second call. Closing the fold hides the lines; reopening shows them again and sends nothing (whether c1 is still expanded is not checked, H9).
 
 **T-TF-06 Answered ask lines and Undo work inside an open fold**
 - Verifies: TF2, P2.6 P5, P6, TF-A4.
 - Pre: [C] PA, then `answered(a1, "alwaysAllow", "r1")`, `tr` c2 ok.
 - Steps: OPEN; click Undo; resolve `{}`; push `undone(a1, "r1")`.
-- Expected: inside: c1, c2, `Always allowed: npm test` with Undo. One `rules.remove { projectId: "p-c1", ruleId: "r1", chatId: "c1", askId: "a1" }`; the line becomes `Rule removed` (P2.6 Q25: after the result or the event, whichever first); the fold stays open. FL before Undo: `Listed 1 folder, Ran 1 command · 1 rule added`; after the event: `Listed 1 folder, Ran 1 command` **[pending Paril]**.
+- Expected: inside: c1, c2, `Always allowed: npm test` with Undo. One `rules.remove { projectId: "p-c1", ruleId: "r1", chatId: "c1", askId: "a1" }`; the line becomes `Rule removed` (P2.6 Q25: after the result or the event, whichever first); the fold stays open. FL before Undo: `Listed 1 folder, Ran 1 command · 1 rule added`; once the line reads `Rule removed` (after the result or the event, H2): `Listed 1 folder, Ran 1 command` **[pending Paril]**.
 
 **T-TF-07 Open or closed is kept per chat by first row id, and resets at app start**
 - Verifies: TF2, P1.6 C5.
@@ -82,8 +84,8 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
 **T-TF-08 Opening keeps the clicked fold line in place; stick-to-bottom resumes only at the bottom**
 - Verifies: TF2, P1.6 S4 (stick to bottom).
 - Pre: [C] layout mock. A chat whose rows end with a fold of 30 tool lines, then a text row, all scrolled to the bottom (following).
-- Steps: note FL's top; OPEN; push 5 new rows; scroll to the bottom; push 1 row. Also close the fold again from the middle of the list (pending Q9).
-- Expected: after OPEN, FL's `getBoundingClientRect().top` is unchanged (± 1 px) and the scroll position is not moved to the bottom; the 5 pushed rows do not move the view (following stopped); after scrolling to the bottom, the next pushed row is followed. Closing keeps the clicked FL in place too (pending Q9).
+- Steps: note FL's top; OPEN; push 5 new rows; scroll to the bottom; push 1 row. Also close the fold again from the middle of the list (H6).
+- Expected: after OPEN, FL's `getBoundingClientRect().top` is unchanged (± 1 px) and the scroll position is not moved to the bottom; the 5 pushed rows do not move the view (following stopped); after scrolling to the bottom, the next pushed row is followed. Closing keeps the clicked FL in place too (H6).
 
 ## The fold line (TF3)
 
@@ -114,7 +116,7 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
   a. `read_file a` × 3, all ok → `Read 1 file` (distinct paths).
   b. `read_file a` ok, `read_file a` error, `read_file b` ok → `Read 2 files · 1 failed`.
   c. `list {}`, `list { path: "." }`, `list { includeIgnored: true }` → `Listed 1 folder` (a missing `path` counts as `.`).
-  d. `list { path: "src" }`, `list { path: "src/" }`, `list { path: "./src" }` → `Listed 3 folders` (paths compared as given, pending Q6).
+  d. `list { path: "src" }`, `list { path: "src/" }`, `list { path: "./src" }` → `Listed 3 folders` (paths compared as given, H3).
   e. `edit_file a` × 4 ok → `Edited 1 file`; `write_file a` ok then `edit_file a` ok → `Wrote 1 file, Edited 1 file` (kinds count separately).
   f. `search` × 3 with the same arguments → `Searched 3 times`; `run_shell` × 2 same command → `Ran 2 commands`; `mystery_tool` × 2 → `2 other` (per call).
   g. `write_file a` ok, `write_file b` `notRun` → `Wrote 1 file` (`notRun` counts nowhere, not even in failed).
@@ -141,8 +143,8 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
   b. `alwaysAllow` with no `ruleId` (`Allowed once (the rule couldn't be saved)`) → no segment.
   c. `allowOnce`, `deny`, `permissionCancelled`, an init offer answered yes → no segment.
   d. a with `undone(a2, "r2")` → `2 rules added`; then r1 and r3 undone → no segment.
-  e. a with Undo clicked on r1 and the result `{}` but no `permissionRuleUndone` yet → still `3 rules added` until the event (pending Q4).
-  f. a with Undo answered `unknownRule` (no event follows) → `3 rules added` stays (pending Q4).
+  e. a with Undo clicked on r1 and the result `{}` but no `permissionRuleUndone` yet → `2 rules added` (the line reads `Rule removed` and offers no Undo, H2).
+  f. a with Undo on r1 answered `unknownRule` (no event follows) → `2 rules added` (the line reads `That rule was already removed.`, H2).
   g. a, then `rulesStatus("p-c1", "changedOutside")` → the segment is unchanged (only inner lines gain P2.6 P5's suffix).
 - Expected: as listed.
 
@@ -157,7 +159,7 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
   c. a running chat, `tc` c1 `read_file` with no result yet.
   d. `finish_task` error alone → this fold has a failed count: CLOSEDF with FL(`1 failed`) (no leading separator).
   e. c, then c1's result `ok` arrives.
-- Expected: a, b, c: no FL; the tool lines show as today (one collapsed line each, c with U6's pending label `Reading a file…`). d: FL(`1 failed`). e: the run becomes a fold, CLOSEDF, FL(`Read 1 file`), keyed by c1's row (pending Q8 for a line the user had expanded before).
+- Expected: a, b, c: no FL; the tool lines show as today (one collapsed line each, c with U6's pending label `Reading a file…`). d: FL(`1 failed`). e: the run becomes a fold, CLOSEDF, FL(`Read 1 file`), keyed by c1's row, also when the user had expanded c1's line before (H5).
 
 ## While running (TF5)
 
@@ -165,7 +167,7 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
 - Verifies: TF5, TF-A3, U6 (pending label).
 - Pre: [C] fake timers; chat `running`.
 - Steps: push `tc` c1 `read_file a`, c2 `write_file b`, c3 `run_shell` in one message; then `tr` c1 ok; `tr` c2 ok; `tr` c3 ok; `taskState waiting`. After each push, check; repeat the run with the fold OPEN before c1's result.
-- Expected: before c1's result: unfolded (TF4), three pending lines as today. After c1: FL(`Read 1 file`) CLOSEDF, and directly below it (outside the fold) one pending line `Writing a file…` (c2, U6's verb); c3's pending line is not below the fold line. After c2: FL(`Read 1 file, Wrote 1 file`), below it `Running a command…` (c3). After c3: FL(`Read 1 file, Wrote 1 file, Ran 1 command`), no pending line. With the fold open: the pending line still shows below FL and the same call is not repeated inside; INSIDE holds the finished calls and, for calls after the first pending one, their own pending lines (pending Q7).
+- Expected: before c1's result: unfolded (TF4), three pending lines as today. After c1: FL(`Read 1 file`) CLOSEDF, and directly below it (outside the fold) one pending line `Writing a file…` (c2, U6's verb); c3's pending line is not below the fold line. After c2: FL(`Read 1 file, Wrote 1 file`), below it `Running a command…` (c3). After c3: FL(`Read 1 file, Wrote 1 file, Ran 1 command`), no pending line. With the fold open: the pending line still shows below FL and the same call is not repeated inside; INSIDE holds the finished calls and, for calls after the first pending one, their own pending lines (H4).
 
 **T-TF-16 No pending line when the chat is not running**
 - Verifies: TF5.
@@ -190,7 +192,7 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
 - Verifies: TF6, TF-A4, P2.6 P5, P6.
 - Pre: [C] PA, LIVE.
 - Rows: KEY("y") then `answered(a1, "allowOnce")`; `answered(a1, "alwaysAllow", "r1")` then Undo inside the open fold; `answered(a1, "deny")`, `tr` c2 error; `cancelled(a1)`, `tr` c2 notRun, user stop.
-- Expected: while the press is pending (before the event) the card stays outside, showing the pending choice. At the event the card leaves the area below FL and its folded line is inside the fold, right after c2's tool row position in MODELROWS order (pending Q3 while c2 has no result yet). FL after each row's last event: `Listed 1 folder, Ran 1 command`; `Listed 1 folder, Ran 1 command · 1 rule added` **[pending Paril]**, and after Undo's `undone` event without the segment; `Listed 1 folder, Ran 1 command · 1 failed`; `Listed 1 folder` then the stop row. Undo inside the fold sends one `rules.remove` (T-TF-06).
+- Expected: while the press is pending (before the event) the card stays outside, showing the pending choice. At the event the card leaves the area below FL and its folded line is inside the fold, right after c2's tool row position in MODELROWS order (Q3, no ruling: as written, while c2 has no result yet). FL after each row's last event: `Listed 1 folder, Ran 1 command`; `Listed 1 folder, Ran 1 command · 1 rule added` **[pending Paril]**, and after Undo's `undone` event without the segment; `Listed 1 folder, Ran 1 command · 1 failed`; `Listed 1 folder` then the stop row. Undo inside the fold sends one `rules.remove` (T-TF-06).
 
 **T-TF-20 A waiting init offer is never hidden**
 - Verifies: TN2, TF6, P2.6 P8.
@@ -225,8 +227,8 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
 **T-TF-25 An opening line does not cancel the closing message**
 - Verifies: TC2.
 - Pre: [C].
-- Rows: a. text `I'll start by reading the files.`, tools, `finish_task` ok; b. a model message with text `Checking.` then `run_shell` then `finish_task` in the same message (prompt v4's shared final turn), where the text comes before the check; c. text only, then `finish_task` ok, with no other tool in the task (pending Q5).
-- Expected: a, b: the closing message shows (no text row follows the last non-finish tool row). c: no closing message (pending Q5).
+- Rows: a. text `I'll start by reading the files.`, tools, `finish_task` ok; b. a model message with text `Checking.` then `run_shell` then `finish_task` in the same message (prompt v4's shared final turn), where the text comes before the check; c. text only, then `finish_task` ok, with no other tool in the task (TC2's new wording).
+- Expected: a, b: the closing message shows (no text row follows the last non-finish tool row). c: no closing message (TC2).
 
 ## Rendering (TR)
 
@@ -262,7 +264,7 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
 **T-TF-31 Window only**
 - Verifies: TN1.
 - Pre: [RS].
-- Expected: the PR changes no file under `crates/`, `app/src-tauri/`, `app/src/generated/` or `crates/agent/prompts/`; `PROTOCOL_VERSION` equals BASE's; the relay allow-list is unchanged.
+- Expected: the PR changes no file under `crates/`, `app/src-tauri/`, `app/src/generated/` or `crates/agent/prompts/`; the relay allow-list is unchanged (no `PROTOCOL_VERSION` check, H10).
 
 **T-TF-32 No auto-open on error**
 - Verifies: TN3.
@@ -317,13 +319,13 @@ Each listed case either opens the fold first (OPEN) and then asserts as before, 
 | T-P2.6-29 | Between the press and the event the pending choice shows on the card outside the fold; the event moves its `Allowed once` line inside (OPEN to assert). |
 | T-P2.6-30 | The pending card stays outside the fold until the outcome; then FOLDED `Denied` or `Not answered (stopped)` inside (OPEN). |
 | T-P2.6-32 | (a) FOLDED `Allowed once` inside (OPEN). (b) LIVE outside, below c2's pending line. |
-| T-P2.6-33 | "The line sits where the card was, under c2's tool line" becomes: after OPEN, the line is inside the fold after c2's position in MODELROWS (pending Q3: c2 has no result yet, so c2's own line is the pending line below FL). FL per row: `Listed 1 folder`, with `· 1 rule added` for the r1 row only. |
+| T-P2.6-33 | "The line sits where the card was, under c2's tool line" becomes: after OPEN, the line is inside the fold after c2's position in MODELROWS (Q3, no ruling: c2 has no result yet, so c2's own line is the pending line below FL). FL per row: `Listed 1 folder`, with `· 1 rule added` for the r1 row only. |
 | T-P2.6-34 | Lines asserted after OPEN; FL has `· 1 rule added` in (c) and (d) only. |
 | T-P2.6-35 | The six lines are asserted after opening every fold; FL counts one live rule (r1): `· 1 rule added` (r2 undone, the no-rule answer not counted). |
 | T-P2.6-36 | Lines asserted after OPEN; the suffix applies to inner lines only, FL is unchanged by `rulesStatus`. |
-| T-P2.6-37 | Undo is clicked inside the open fold; the request is the same; FL drops `· 1 rule added` at `undone(a1, "r1")` (pending Q4 for the result-before-event window). |
+| T-P2.6-37 | Undo is clicked inside the open fold; the request is the same; FL drops `· 1 rule added` as soon as the line reads `Rule removed` (the result or the event, whichever first, H2). |
 | T-P2.6-38 | `Rule removed` inside (OPEN); FL drops the rules segment. |
-| T-P2.6-39 | Lines inside (OPEN); for `unknownRule`, FL keeps `· 1 rule added` (pending Q4). |
+| T-P2.6-39 | Lines inside (OPEN); for `unknownRule`, FL drops `· 1 rule added` (the line no longer offers Undo, H2); for the other errors it keeps it. |
 | T-P2.6-44 | `c2` and `c3`'s 100 history rows are finished tool calls, so a long closed fold sits above each card; after Ctrl+J the card's display row is within the 600 px viewport (T-TF-29). |
 | T-P2.6-46 | The init offer card is outside the fold while waiting; each fold line (`You chose to initialise git`, `Kept read-only`, `Not answered (stopped)`) is asserted inside after OPEN, live and replayed. |
 | T-P2.6-51 | The earlier `Always allowed: npm test` line with Undo is inside a closed fold: OPEN it before clicking Undo; the LIVE card is outside. Nothing is sent during the outage, as before. |
@@ -331,19 +333,19 @@ Each listed case either opens the fold first (OPEN) and then asserts as before, 
 | T-UI-U6-08 | Two rows: a lone pending call (no result in its run): unfolded, the verb line as before; a pending call after an `ok` call in the same run: the verb line shows once, below FL, not inside the open fold. Raw names never show. |
 | T-UI-U6-09 | Once the result arrives the call's line is inside the fold (FL counts it); OPEN shows the result's display as before; no pending line remains below FL. |
 
-## Questions for the planner
+## Questions for the planner (answered 7 Dec unless marked)
 
-| Q | Item | Question | Default tested | Who |
-| --- | --- | --- | --- | --- |
-| Q0 | TF3 | Open item: "N rules added" in the fold line, or each "Always allowed … Undo" line kept outside the fold. | Spec as written (count in FL, dropping on undo); cases marked [pending Paril]. | Paril |
-| Q1 | TF1 | "the `ask` rows between them": an answered ask that follows the run's last tool row (its own tool's card) with a non-tool row after it is not strictly "between" tool rows. In the fold? | Yes: an ask row belongs to the fold of the tool row it sits under (T-TF-04). | engineering |
-| Q2 | TF1 | Does any row kind in `chat.ts` other than the seven listed exist (resume line, thinking-level change, brought-back line, error)? TF1 says "any other row kind ends the run". | Every non-`tool`, non-`ask` kind splits (T-TF-02 enumerates them from the code at automation). | engineering |
-| Q3 | TF5, TF6 | Once a card is answered its folded line joins the fold, but its call is still running, so the call's own line is TF5's pending line below FL. Inside the open fold the answered line then shows without its tool line above it until the result arrives. Intended, or should the answered line stay below with its pending line until the result? | As written: the answered line joins the fold at the answer. | Paril (UX) |
-| Q4 | TF3, P2.6 Q25 | The rules count is defined by `permissionRuleUndone`, but P2.6 shows `Rule removed` after the method's result if it comes first, and `unknownRule` never brings an event. So FL can say "1 rule added" next to an inner `Rule removed` or `That rule was already removed.` Should the count follow the inner line's state? | As written: only the event lowers the count. | engineering |
-| Q5 | TC2 | "a `text` row follows the task's last tool row other than `finish_task`": when the task has no tool row other than `finish_task` (a pure question answered in text, then `finish_task`), does any text row count? | Yes: any text row in the task counts, so no closing message (T-TF-25 c). | engineering |
-| Q6 | TF3 | Distinct paths are compared how: as given, or normalised (`src` vs `src/` vs `./src`, case, `\` vs `/`)? | As given, exact string. | engineering |
-| Q7 | TF5 | With several pending calls and the fold open, do the second and later pending calls show their pending lines inside the fold? | Yes; only the first pending call's line is moved below FL. | engineering |
-| Q8 | TF2, TF4 | A run that was unfolded (all zero, TF4) becomes a fold, closed by default, when its first result arrives, hiding a tool line the user may have just expanded. Keep closed? | Closed (TF2), keyed by the first row. | Paril (UX) |
-| Q9 | TF2 | Closing a fold: keep the clicked line in place as opening does? | Yes. | engineering |
-| Q10 | TC1, P2.5 F4 | `taskFinished` is stored before `finish_task`'s result, so live the divider appears before the summary can show (TC1 needs outcome `ok`). Acceptable that the closing message appears a moment after the divider? | Yes (T-TF-22 a asserts that order). | engineering |
-| Q11 | TF-A1 | The spec keeps `display`s, but `run_shell` displays and `alwaysAllow` strings embed the command. The fixture replaces the command inside them too (and the finish summary). Agreed? | Yes, as T-TF-34 describes. | engineering |
+| Q | Item | Answer | Cases |
+| --- | --- | --- | --- |
+| Q0 | TF3 "N rules added" in the fold line | **Open with Paril.** Cases test the spec as written and are marked [pending Paril]. | 06, 09 f, g, 13, 19, 34 and the "rules" amendments |
+| Q1 | Answered ask after the run's last tool row | H1: inside its fold. | 04 |
+| Q2 | Other row kinds | H1: TF1's list is every kind besides `tool` and `ask`. | 02 |
+| Q3 | An answered card joins the fold while its call still runs | **No ruling**; tested as the spec says (the answered line joins the fold at the answer). | 19, T-P2.6-33 |
+| Q4 | Rules count after Undo's result or `unknownRule` | H2: counts lines that still offer Undo, so it drops at `Rule removed` or `That rule was already removed.` | 06, 13 e, f, T-P2.6-37, 39 |
+| Q5 | Text plus only `finish_task` | TC2 now says no closing message. | 25 c |
+| Q6 | Path comparison | H3: exact, as given. | 11 d |
+| Q7 | Later pending calls in an open fold | H4: shown inside as usual pending lines. | 15 |
+| Q8 | Unfolded run becoming a fold | H5: becomes a closed fold at its first counted result. | 14 e |
+| Q9 | Closing holds the clicked line | H6: yes. | 08 |
+| Q10 | Divider before summary | H7: fine. | 22 a |
+| Q11 | Fixture placeholders in displays and rules | H8: yes. | 34 |

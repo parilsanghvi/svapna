@@ -228,16 +228,15 @@ export function ChatRows({
   const rows = view?.rows;
   const openGroups =
     useAppState(store, (s) => s.toolGroups[chatId]) ?? NO_OPEN_GROUPS;
+  const undos = useAppState(store, (s) => s.undos);
   const items = useMemo(
-    () => displayRows(rows ?? [], state === "running", openGroups),
-    [rows, state, openGroups],
+    () => displayRows(rows ?? [], state === "running", openGroups, undos),
+    [rows, state, openGroups, undos],
   );
-  // TF2: opening a group keeps its line where it is; sticking to the bottom resumes once the reader scrolls back down.
+  // TF2: opening or closing a group keeps its line where it is; sticking to the bottom resumes once the reader scrolls back down.
   const toggleGroup = useCallback(
     (groupId: string) => {
-      if (store.getSnapshot().toolGroups[chatId]?.[groupId] !== true) {
-        atBottom.current = false;
-      }
+      atBottom.current = false;
       store.toggleToolGroup(chatId, groupId);
     },
     [store, chatId],

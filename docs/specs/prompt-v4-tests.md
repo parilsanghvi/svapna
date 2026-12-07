@@ -1,6 +1,8 @@
 # Prompt v4: test cases (written from the spec, before any code)
 
-Test agent, 7 Dec. Source: `docs/specs/prompt-v4.md` (revision 2) on `claude/project-thread-7w48zk` at 6eeeca2, base origin/main c9b01d4. Also used: P1.4 (C2, T1, T2, L2, G1, A11), P1.5 C3, thinking-level TH13, P2.4 SP1, P2.5 (F1, F2, F4, PR2, Q26) and their test docs (`p1.4-agent-loop-tests.md`, `p1.5-resume-tests.md`, `p2.5-tasks-tests.md`). No code for this change was read. While checking the base prompt version, the first line of `crates/agent/prompts/system.md` on c9b01d4 was seen: it already says `version: 4` (Q1).
+Test agent, 7 Dec. Source: `docs/specs/prompt-v4.md` (revision 2) on `claude/project-thread-7w48zk` at 6eeeca2, base origin/main c9b01d4. Also used: P1.4 (C2, T1, T2, L2, G1, A11), P1.5 C3, thinking-level TH13, P2.4 SP1, P2.5 (F1, F2, F4, PR2, Q26) and their test docs (`p1.4-agent-loop-tests.md`, `p1.5-resume-tests.md`, `p2.5-tasks-tests.md`). No code for this change was read for this case list. (The `version: 4` noted in revision 1 was the coding agent's uncommitted change in the clone; the base is 3.)
+
+**Revision 2 (7 Dec): the planner's clarifications H1 to H4 applied.** NV is 4 (H1); PV-A5 has no pass bar, cards are answered Always allow, model time is the sum of `total_ms` from `model call timing` lines (H2); an old task keeps 3 in its record (H3); the description is absent from the parameters schema (H4). Still open with Paril: the cache-hit definition (T-PV-18, **[pending Paril]**).
 
 Paril's 7 Dec chat records (`<svapna home>\chats\01a24e2f-…\`) were read for the PV-A5 baseline numbers only (counts and token totals, no content).
 
@@ -19,7 +21,7 @@ Case ids are T-PV-01 to T-PV-18. "Pending Qn" points to the questions at the end
 
 **Needs:** **git** and **GB** as in `p2.5-tasks-tests.md`.
 
-**Fixtures** are P2.5's (`p2.5-tasks-tests.md`, Fixtures): R, CL(chat), Tt turns `call`, `calls([..])`, `say`, `fin(s)`, `ed`, `wr`, `sh`; REQ(n) the chat's nth model request; CLOSED(...) the C1 bundle. **BASE** = the same file or value on c9b01d4 (read by the test with `git show c9b01d4:<path>`). **NV** = the new prompt version, the integer after `version:` in the new `system.md` (expected BASE + 1, pending Q1). Every case that names "4" in the spec uses NV.
+**Fixtures** are P2.5's (`p2.5-tasks-tests.md`, Fixtures): R, CL(chat), Tt turns `call`, `calls([..])`, `say`, `fin(s)`, `ed`, `wr`, `sh`; REQ(n) the chat's nth model request; CLOSED(...) the C1 bundle. **BASE** = the same file or value on c9b01d4 (read by the test with `git show c9b01d4:<path>`). **NV** = the new prompt version, the integer after `version:` in the new `system.md` (BASE + 1, so 4 on c9b01d4, H1). Every case that names "4" in the spec uses NV.
 
 **Exact texts used in assertions:**
 
@@ -38,7 +40,7 @@ Case ids are T-PV-01 to T-PV-18. "Pending Qn" points to the questions at the end
 **T-PV-01 The prompt parses with the new version and is LF**
 - Verifies: PV1, PV-A1, P1.4 C2.
 - Pre: [S] + [U].
-- Expected: `system.md`'s first line is exactly `version: NV` with NV = BASE's version + 1 (pending Q1); the file holds no CR byte, ends with LF and has no BOM; the prompt loader parses it and returns NV. A new task's open record carries NV (T-PV-15).
+- Expected: `system.md`'s first line is exactly `version: NV` with NV = BASE's version + 1 (H1); the file holds no CR byte, ends with LF and has no BOM; the prompt loader parses it and returns NV. A new task's open record carries NV (T-PV-15).
 
 **T-PV-02 Only the two changed lines differ from base**
 - Verifies: PV1, PV4.
@@ -66,7 +68,7 @@ Case ids are T-PV-01 to T-PV-18. "Pending Qn" points to the questions at the end
 **T-PV-06 The finish_task declaration**
 - Verifies: PT1, PV-A2, P2.5 F1.
 - Pre: [U] over `declarations()`; [D] over REQ(1)'s `tools`.
-- Expected: the `finish_task` entry's `description` is exactly PT1's text. The `summary` field's description is byte-identical to BASE's. The parameters schema is otherwise unchanged from BASE (same fields, types, required list, 1 to 2,000 character bound); the struct's doc text appears only as the declaration's description, not also inside the schema (as today, pending Q4). No other tool's entry changed (T-PV-13). The description no longer contains "on its own".
+- Expected: the `finish_task` entry's `description` is exactly PT1's text. The `summary` field's description is byte-identical to BASE's. The parameters schema is otherwise unchanged from BASE (same fields, types, required list, 1 to 2,000 character bound); the struct's doc text appears only as the declaration's description, not also inside the schema (H4). No other tool's entry changed (T-PV-13). The description no longer contains "on its own".
 
 **T-PV-07 F2's notRun text after a failed earlier call**
 - Verifies: PT2, PV-A2, P2.5 F2, P1.4 G1.
@@ -111,15 +113,15 @@ Case ids are T-PV-01 to T-PV-18. "Pending Qn" points to the questions at the end
 
 ## Records (PR)
 
-**T-PV-14 Prompt changes leave records and protocol alone**
+**T-PV-14 Prompt changes leave records alone**
 - Verifies: PR1, PT3.
 - Pre: [S] + [D].
-- Expected: [S] `PROTOCOL_VERSION` equals BASE's; the generated TypeScript types under `app/src/generated/` are byte-identical to BASE's; no file under `crates/protocol/` or `crates/store/` changed. [D] MSG, TASKS and LOG for T-PV-10's run hold the same record types and fields as on BASE for the same script (values aside).
+- Expected: [S] (no `PROTOCOL_VERSION` check, tool-fold H10) the generated TypeScript types under `app/src/generated/` are byte-identical to BASE's; no file under `crates/protocol/` or `crates/store/` changed. [D] MSG, TASKS and LOG for T-PV-10's run hold the same record types and fields as on BASE for the same script (values aside).
 
 **T-PV-15 New tasks record the new version; old records stay**
 - Verifies: PR1, P1.4 T1.
 - Pre: [D] and [DS].
-- Rows: a. a new chat's first task. b. a seeded chat whose open task was opened under BASE's version (record says BASE), continued by a new message on the new build (pending Q3).
+- Rows: a. a new chat's first task. b. a seeded chat whose open task was opened under BASE's version (record says BASE), continued by a new message on the new build (H3).
 - Expected: a: the open record's `systemPromptVersion` = NV. b: no new open record (CONT); the existing record still says BASE's version (nothing is rewritten); the request sends the new prompt (T-PV-05's text). A new task opened after b's task closes records NV.
 
 ## Must nots and review
@@ -138,10 +140,10 @@ Case ids are T-PV-01 to T-PV-18. "Pending Qn" points to the questions at the end
 
 **T-PV-18 Live replay of the 7 Dec calculator request**
 - Verifies: PV-A5, the "Why" estimate (about 18 calls down to 11).
-- Pre: [M], needs Paril's yes (about 12 to 18 calls on his key). gemini-4-hydrogen, a fresh empty folder, Ask mode, default thinking level, the release build of this PR. The first message is the 7 Dec chat's first user message, copied from its record by whoever runs it (not stored in the repo). Permission cards are answered as on 7 Dec: the git init offer yes, the first command Allow once, later writes and commands Always allow (pending Q2).
+- Pre: [M], needs Paril's yes (about 12 to 18 calls on his key). gemini-4-hydrogen, a fresh empty folder, Ask mode, default thinking level, the release build of this PR. The first message is the 7 Dec chat's first user message, copied from its record by whoever runs it (not stored in the repo). Permission cards are answered Always allow where offered, as on 7 Dec (the git init offer yes) (H2).
 - Baseline, from the 7 Dec records (task 1, `log.jsonl` `modelCall` records): 18 model calls; 26 tool calls (1.44 per model call); input 351,861 tokens, of which 299,393 cached (85.1% of all input), so 52,468 uncached; output 29,544. Model time and the second cache-hit ratio are computed by the same script from the 7 Dec records, so both sides use one method.
 - Steps: run until the task closes (or stops); then run one script over both chats' `log.jsonl`, `messages.jsonl` and `tasks.jsonl`.
-- Expected (reported in the PR, no CI gate; pending Q2): for task 1 of each chat: model calls; tool calls per model call; input, cached and uncached input tokens; output tokens; model time = the span from the task's `userMessage` to its terminal `taskState`, minus the sum of every `permissionAsked` to `permissionAnswered` interval (pending Q5); cache hit both as cached ÷ all input and as cached ÷ tokens already sent in an earlier request of the chat (for each call, the previous call's `inputTokens`, summed; the first call counts 0). The PR states whether the new run used fewer model calls than 18 and how many turns held two or more independent calls. Paril's 95 to 99% target is checked against the second ratio only if he accepts that definition.
+- Expected (reported in the PR, no pass bar, H2): for task 1 of each chat: model calls; tool calls per model call; input, cached and uncached input tokens; output tokens; model time = the sum of `total_ms` over the task's `model call timing` log lines (for the 7 Dec chat, which predates those lines, the `modelCall` records' times are used and the PR says so); wall time = from the task's open record (`startedAt`) to `taskFinished`, minus the sum of every `permissionAsked` to `permissionAnswered` interval; cache hit **[pending Paril]** both as cached ÷ all input and as cached ÷ tokens already sent in an earlier request of the chat (for each call, the previous call's `inputTokens`, summed; the first call counts 0). The PR states whether the new run used fewer model calls than 18 and how many turns held two or more independent calls. Paril's 95 to 99% target is checked against the second ratio only if he accepts that definition.
 
 ---
 
@@ -151,17 +153,17 @@ Case ids are T-PV-01 to T-PV-18. "Pending Qn" points to the questions at the end
 | --- | --- |
 | T-P2.5-11 (`p2.5-tasks-tests.md`) | rows a to h: `finish_task`'s `notRun` text is PT2's, exactly `not run: an earlier call in this turn failed. Deal with that first, then call finish_task again.`; "A later turn `fin("done")` alone, after a failed turn, closes" stays, and a later turn `calls([<fixing call>, fin("done")])` also closes (T-PV-10). |
 | T-P2.5-41 c | `finish_task` gets `notRun` with PT2's text (via 11). |
-| T-P2.5-50 | [S] the version is BASE + 1 (pending Q1). [R] as T-PV-17: "that after a failed call it finishes with `finish_task` on its own in a later turn (F2's result text)" becomes "that it may be the last call of the same turn as the final check and runs only if every earlier call in that turn succeeded; after a failed call it deals with the failure, then calls it again". |
+| T-P2.5-50 | [S] the version is BASE + 1 (H1). [R] as T-PV-17: "that after a failed call it finishes with `finish_task` on its own in a later turn (F2's result text)" becomes "that it may be the last call of the same turn as the final check and runs only if every earlier call in that turn succeeded; after a failed call it deals with the failure, then calls it again". |
 | P2.5's Q26 answered-questions row | Historical; no change. Any automated test holding the old `notRun` string (search the tests for "again on its own") takes PT2's text. |
 | P1.5's C3 checker and TH13 | Unchanged; T-PV-12 relies on them as they stand. |
 
-## Questions for the planner
+## Questions for the planner (answered 7 Dec)
 
-| Q | Item | Question | Default tested | Who |
-| --- | --- | --- | --- | --- |
-| Q1 | PV1, P2.5-50, task-boundary CP1 | The base prompt at c9b01d4 already says `version: 4` (seen in its first line), so "4 if nothing else changes the prompt first" is already taken: this prompt is 5, and task-boundary CP1's "5 if prompt v4 merges first" becomes 6. Confirm the numbers are simply "next". | Tests assert BASE + 1, never a literal; the PR states the number. | engineering |
-| Q2 | PV-A5 | Is there a pass bar for the live replay (for example "at most 13 model calls"), or is it report-only? And are cards answered as on 7 Dec (Always allow on writes), so the run matches the baseline? | Report-only; cards answered as on 7 Dec. | Paril |
-| Q3 | PR1 | A task opened under the old version and continued after the upgrade keeps its old `systemPromptVersion` in TASKS while the new prompt is sent. Is that intended, given dreams may group tasks by prompt version? | Yes: records are not rewritten; the mismatch is accepted. | Paril |
-| Q4 | PT1 | "moved out of the schema by tools/mod.rs `spec`": should the test assert that the description is absent from `parameters` (today's behaviour), or only that the declaration's description is exact? | Both: exact declaration description, and no copy inside `parameters`. | engineering |
-| Q5 | PV-A5 | "Wall time minus time a permission card waited": wall time from which event to which? | From the task's `userMessage` to its terminal `taskState`, minus every `permissionAsked` → `permissionAnswered` interval (and init offers). | engineering |
-| Q6 | PV-A5 | Paril's cache-hit definition (cached ÷ tokens already sent) was asked on 7 Dec and is open. | Both ratios reported; the target is judged only on the second if accepted. | Paril |
+| Q | Item | Answer | Cases |
+| --- | --- | --- | --- |
+| Q1 | PV1 version number | H1: the next number after the base: 4 on c9b01d4 (the `version: 4` seen earlier was uncommitted code). Tests assert BASE + 1. | 01, 15, T-P2.5-50 |
+| Q2 | PV-A5 pass bar and card answers | H2: no pass bar; numbers reported; cards answered Always allow. | 18 |
+| Q3 | Old task's record version | H3: keeps 3, as with any prompt change. | 15 |
+| Q4 | Description in the schema | H4: absent from the parameters schema. | 06 |
+| Q5 | Model and wall time | H2: model time = sum of `total_ms` of `model call timing`; wall time = open record to `taskFinished` minus card waits. | 18 |
+| Q6 | Cache-hit definition | **Open with Paril.** Both ratios reported. | 18 [pending Paril] |

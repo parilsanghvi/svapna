@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /// <reference types="vite/client" />
-// P2.6 rest: modes, task dividers and actions, workspace header, Delete chat, rules lines, the caller-refused card, L4 and the copy rules (p2.6-rest-tests.md T-P2.6-64, 66 to 69, 71 to 76, 78 to 81, 83 to 85, 87 to 90, 92, 94 to 96).
+// P2.6 rest: modes, task dividers and actions, workspace header, Delete chat, rules lines, the caller-refused card, L4 and the copy rules (p2.6-rest-tests.md T-P2.6-64, 66 to 69, 71 to 76, 78 to 81, 83 to 85, 87 to 90, 92, 94 to 96); tool folds and the handoff note as tool-fold-tests.md and task-boundary-context-tests.md "Tests to update".
 import { act, fireEvent } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
@@ -15,8 +15,10 @@ import {
   composer,
   conn,
   ev,
+  foldLines,
   note,
   openChat,
+  openFolds,
   push,
   rpcError,
   settle,
@@ -512,7 +514,7 @@ describe("T: tasks", () => {
     expect(f).not.toContain("someNewFlag");
   });
 
-  test("T-P2.6-72 reminder, closed and discarded notes are quiet lines, never the model's text", async () => {
+  test("T-P2.6-72 reminder, closed and discarded notes are quiet lines, never the model's text; a handoff note adds no row", async () => {
     await chat([
       ...TASK.slice(0, 2),
       {
@@ -538,16 +540,27 @@ describe("T: tasks", () => {
         taskId: "t1",
         text: "[svapna harness note, not from the user] The previous answer was cut off by a restart.",
       },
+      {
+        type: "harnessNote",
+        taskId: "t1",
+        kind: "handoff",
+        text: "[svapna harness note, not from the user] The previous task is finished. HANDOFF-ONLY",
+      },
     ]);
     const body = document.body.textContent;
     expect(body).toContain("svapna reminded the agent to finish the task");
     expect(body).not.toMatch(
-      /MODEL-ONLY|not from the user|Read before you edit/,
+      /MODEL-ONLY|HANDOFF-ONLY|not from the user|Read before you edit|previous task is finished/,
     );
     const quiet = Array.from(document.querySelectorAll(".row.quiet")).map(
       (e) => e.textContent,
     );
     expect(new Set(quiet).size).toBe(quiet.length);
+    expect(
+      Array.from(document.querySelectorAll(".row-slot")).filter(
+        (e) => e.querySelector(".row.quiet") !== null,
+      ),
+    ).toHaveLength(4);
     expect(body).toContain("The previous answer was cut off by a restart.");
   });
 
@@ -865,6 +878,8 @@ describe("W: workspace header", () => {
         reason: "midOperation",
       }),
     ]);
+    expect(foldLines()).toEqual(["Edited 1 file · 1 failed"]);
+    await openFolds();
     expect(text(".row.tool .tool-line")).toContain(text(".ws-line"));
   });
 

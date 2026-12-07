@@ -1,5 +1,11 @@
 // The P1.6 component harness (p1.6-app-tests.md "FR", "Span model driving", "IDLE check", "N3 window sweep").
-import { act, cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
@@ -437,6 +443,27 @@ export function raEvents(chatId: string): BatchItem[] {
 export function rowTexts(): string[] {
   return Array.from(document.querySelectorAll(".row-slot")).map((el) =>
     el.textContent.trim(),
+  );
+}
+
+// TF2: opens every closed tool fold in the mounted rows, one click each, as a reader would.
+export async function openFolds(): Promise<void> {
+  for (let i = 0; i < 1000; i += 1) {
+    const closed = document.querySelector<HTMLButtonElement>(
+      '.tool-group-line[aria-expanded="false"]',
+    );
+    if (closed === null) {
+      return;
+    }
+    fireEvent.click(closed);
+    await settle();
+  }
+}
+
+// TF3: the fold lines in the mounted rows, each without its caret.
+export function foldLines(): string[] {
+  return Array.from(document.querySelectorAll(".tool-group-line")).map((el) =>
+    el.textContent.replace(/^[▸▾]\s*/u, "").trim(),
   );
 }
 

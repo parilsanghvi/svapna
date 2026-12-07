@@ -65,3 +65,5 @@ Counts by distinct path for read, listed, wrote and edited, by call for ran and 
 - **H6** Closing a fold keeps the clicked line in place, as opening does.
 - **H7** The task-end divider may show a moment before the closing summary; that is fine.
 - **H8** The fixture replaces command text in `run_shell` displays and in always-allow rule strings with placeholders too.
+- **H9** A tool line's expanded state need not survive closing and reopening its fold.
+- **H10** Since this ships with task-boundary-context's protocol bump, no fold or prompt test asserts that `PROTOCOL_VERSION` is unchanged.
