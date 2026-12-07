@@ -205,6 +205,7 @@ export function App({ store }: { store: AppStore }) {
             <p>Pick a folder to start a chat about it.</p>
             <button
               type="button"
+              className="primary"
               disabled={connection !== "connected"}
               onClick={() => {
                 void store.newChat();

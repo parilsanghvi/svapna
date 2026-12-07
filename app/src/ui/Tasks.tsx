@@ -147,6 +147,7 @@ function DiscardConfirm({ store }: { store: AppStore }) {
       <div className="actions">
         <button
           type="button"
+          className="danger"
           disabled={!connected}
           onClick={() => {
             void store.confirmDiscard();
@@ -156,6 +157,7 @@ function DiscardConfirm({ store }: { store: AppStore }) {
         </button>
         <button
           type="button"
+          className="ghost"
           onClick={() => {
             store.closeDiscard();
           }}

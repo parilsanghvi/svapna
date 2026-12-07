@@ -7,6 +7,9 @@
   --accent: #c96442;
   --accent-text: #a8492b;
   --danger: #b3261e;
+  --accent-fill: #a8492b;
+  --on-accent: #ffffff;
+  --on-danger: #ffffff;
   --user: #f0eee9;
   --selected: #ecebe7;
   --surface-raised: #ffffff;
@@ -50,6 +53,7 @@
   --sidebar-width: 260px;
   --card-width: 440px;
   --pre-max-height: 320px;
+  --hit-min: 28px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -62,6 +66,9 @@
     --accent: #e08a6a;
     --accent-text: #e08a6a;
     --danger: #f28b82;
+    --accent-fill: #e08a6a;
+    --on-accent: #1f1e1c;
+    --on-danger: #1f1e1c;
     --user: #33312d;
     --selected: #34322f;
     --surface-raised: #2b2a27;
