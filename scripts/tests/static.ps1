@@ -1065,8 +1065,10 @@ Test-Case 'T-P1.0-72 (static)' 'workspace lints and member lint config on the cl
 }
 
 Test-Case 'T-P1.0-73/74 (static)' 'ci.ps1 order and clean-tree step; hooks frontend first; C13 export dir (M9a, M9b, C13)' {
-    $vite = $ciPs1.IndexOf("Invoke-Step 'vite build'")
-    $firstCargo = ([regex]::Match($ciPs1, "Invoke-Step '[^']*' \{ & cargo")).Index
+    $flowAst = [System.Management.Automation.Language.Parser]::ParseInput($ciPs1, [ref]$null, [ref]$null)
+    $flow = (@($flowAst.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] } | ForEach-Object { $_.Extent.Text })) -join "`n"
+    $vite = $flow.IndexOf("Invoke-Step 'vite build'")
+    $firstCargo = ([regex]::Match($flow, "Invoke-Step '[^']*' \{ & cargo")).Index
     if ($vite -lt 0) { 'ci.ps1 has no vite build step' }
     elseif ($firstCargo -gt 0 -and $vite -gt $firstCargo) { 'ci.ps1 runs a cargo step before vite build (M9b)' }
     if ($ciPs1.IndexOf('check-lint-policy.ps1') -lt 0) { 'no lint policy step' }
@@ -1458,8 +1460,12 @@ Test-Case 'T-P1.0-130/224' 'the prune runs on the daily path between the full ru
     $script = Get-RunScript $p
     $dirs = @([regex]::Matches($script, "'(target[^']*)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
     if (($dirs -join ',') -cne 'target/debug/incremental,target/release,target/tmp,target/ts-rs-scratch') { "224: the prune names '$($dirs -join ', ')'" }
-    if (@([regex]::Matches($script, 'Remove-Item')).Count -ne 1 -or $script -notmatch 'Remove-Item -LiteralPath \$dir\b') { 'the prune removes something other than the listed folders' }
-    if ($script -match '(?i)-Path\s|\*|-Filter|-Include') { '224: the prune matches folders by pattern, which could take target/tmpx' }
+    if ($script -match 'Remove-Item') { 'the prune uses Remove-Item, which can follow a junction or stop on a long path; it uses rd' }
+    $rd = @([regex]::Matches($script, '(?im)^.*\brd\b.*$') | ForEach-Object { $_.Value.Trim() } | Where-Object { $_ -notmatch '^#' })
+    if ($rd.Count -ne 1 -or $rd[0] -cne 'cmd.exe /d /c rd /s /q "$([System.IO.Path]::GetFullPath($dir))"') { "the prune does not run one rd /s /q on each listed folder's full path: '$($rd -join ' | ')'" }
+    if ($script -notmatch [regex]::Escape("foreach (`$dir in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp'))")) { '224: the prune does not loop over the four folders, listed literally' }
+    if ($script -match '(?i)-Path\s|\*|-Filter|-Include|Get-ChildItem[^\r\n]*target/') { '224: the prune matches folders by pattern, which could take target/tmpx' }
+    if ($script -notmatch '\$LASTEXITCODE -ne 0 -or \(Test-Path -LiteralPath \$dir\)' -or $script -notmatch '(?m)^if \(\$failed\.Count -gt 0\) \{ throw ') { '226: a folder rd leaves behind is not counted, or the step does not fail at the end' }
     if ($script -notmatch '(?i)before' -or $script -notmatch '(?i)after') { 'the prune does not log the size before and after' }
     if ($p.Text -notmatch '(?m)^\s+continue-on-error:\s*true\s*$') { 'a failed prune would fail the job (Q3: continue-on-error)' }
 }
@@ -1507,11 +1513,13 @@ Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: r
         switch ($case) {
             'locked' {
                 if ($r.Code -eq 0) { '133: the prune hid a failed delete' }
-                elseif ($r.Text -notmatch 'release') { "133: the failure does not name the folder: $($r.Text)" }
+                elseif ($r.Text -notmatch 'could not prune: target/release') { "133: the failure does not name the folder: $($r.Text)" }
+                foreach ($f in @('target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "133: $f is still there after target/release failed" } }
+                if (@([regex]::Matches($r.Text, '\d[\d.,]*\s*[KMG]i?B')).Count -lt 2) { "133: no size before and after in the log: $($r.Text)" }
             }
             'locked-tmp' {
                 if ($r.Code -eq 0) { '226b: the prune hid a failed delete in target/tmp' }
-                elseif ($r.Text -notmatch 'tmp') { "226b: the failure does not name target/tmp: $($r.Text)" }
+                elseif ($r.Text -notmatch 'could not prune: target/tmp') { "226b: the failure does not name target/tmp: $($r.Text)" }
                 foreach ($f in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch')) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "226b: $f is still there after target/tmp failed" } }
             }
             default {
@@ -2536,20 +2544,25 @@ Test-Case 'T-P1.0-222 (static)' 'only the two shared lab roots use CARGO_TARGET_
     if ($labText -notmatch 'env!\(\s*"CARGO_TARGET_TMPDIR"\s*\)' -or $labText -notmatch '"svapna-lab"') { 'the shared lab roots do not put their folders under svapna-lab in CARGO_TARGET_TMPDIR' }
 }
 
-Test-Case 'T-P1.0-228 (static)' 'the daily tier lists svapna-agent''s p2_2 and p2_8 with their covered paths, each a real test target and a tracked path; ci.ps1 checks the names before any test (C24.12)' {
+Test-Case 'T-P1.0-228 (static)' 'the daily tier lists svapna-agent''s p2_2 and p2_8 and svapna-daemon''s p2_5 with their covered paths, each a real test target and a tracked path; ci.ps1 checks the names before any test (C24.12)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $want = [ordered]@{
+        'svapna-agent'  = @{ Targets = @('p2_2', 'p2_8'); Covered = @('crates/agent/src/workspace/', 'crates/agent/tests/p2_2/', 'crates/agent/tests/p2_8/', 'crates/agent/tests/p1_4/fixture.rs') }
+        'svapna-daemon' = @{ Targets = @('p2_5'); Covered = @('crates/daemon/', 'crates/agent/tests/p1_4/fixture.rs') }
+    }
     $keys = @($liveDailyTier.Keys | Sort-Object)
-    if (($keys -join ',') -cne 'svapna-agent') { "the daily tier lists crates '$($keys -join ', ')', expected only svapna-agent (daemon p2_5 is pending)"; return }
-    $a = $liveDailyTier['svapna-agent']
-    if ((@($a.Targets | Sort-Object) -join ',') -cne 'p2_2,p2_8') { "svapna-agent's daily tier is '$(@($a.Targets) -join ', ')'" }
-    $cov = @('crates/agent/src/workspace/', 'crates/agent/tests/p2_2/', 'crates/agent/tests/p2_8/', 'crates/agent/tests/p1_4/fixture.rs')
-    if ((@($a.Covered | Sort-Object) -join ',') -cne (@($cov | Sort-Object) -join ',')) { "svapna-agent's covered paths are '$(@($a.Covered) -join ', ')'" }
-    foreach ($p in @($a.Covered)) { if (-not @(& git ls-files -- $p).Count) { "the covered path $p matches no tracked file" } }
+    if (($keys -join ',') -cne (@($want.Keys) -join ',')) { "the daily tier lists crates '$($keys -join ', ')', expected '$(@($want.Keys) -join ', ')'"; return }
     $meta = Get-CargoMetadata
-    $pkg = @($meta.packages | Where-Object { $_.name -ceq 'svapna-agent' })
-    if ($pkg.Count -ne 1) { 'svapna-agent is not a workspace member'; return }
-    $tests = @($pkg[0].targets | Where-Object { @($_.kind) -ccontains 'test' } | ForEach-Object { $_.name })
-    foreach ($t in @($a.Targets)) { if ($tests -cnotcontains $t) { "svapna-agent has no test target $t" } }
+    foreach ($n in $want.Keys) {
+        $a = $liveDailyTier[$n]
+        if ((@($a.Targets | Sort-Object) -join ',') -cne (@($want[$n].Targets | Sort-Object) -join ',')) { "${n}'s daily tier is '$(@($a.Targets) -join ', ')'" }
+        if ((@($a.Covered | Sort-Object) -join ',') -cne (@($want[$n].Covered | Sort-Object) -join ',')) { "${n}'s covered paths are '$(@($a.Covered) -join ', ')'" }
+        foreach ($p in @($a.Covered)) { if (-not @(& git ls-files -- $p).Count) { "${n}: the covered path $p matches no tracked file" } }
+        $pkg = @($meta.packages | Where-Object { $_.name -ceq $n })
+        if ($pkg.Count -ne 1) { "$n is not a workspace member"; continue }
+        $tests = @($pkg[0].targets | Where-Object { @($_.kind) -ccontains 'test' } | ForEach-Object { $_.name })
+        foreach ($t in @($a.Targets)) { if ($tests -cnotcontains $t) { "$n has no test target $t" } }
+    }
     $call = $ciPs1.IndexOf('if ($null -ne $allCrates) { Test-DailyTierNames $allCrates }')
     $hook = $ciPs1.IndexOf("if (`$Mode -eq 'hook') { Invoke-HookTests ")
     if ($call -lt 0 -or $hook -lt 0 -or $call -gt $hook) { 'ci.ps1 does not check the daily-tier names before the test runs (T-P1.0-236)' }
@@ -2561,7 +2574,7 @@ function New-TierMetadata {
     $pk = { param($n, $dir, $targets) [ordered]@{ name = $n; edition = '2024'; manifest_path = "C:\ws\$dir\Cargo.toml"; dependencies = @(); targets = @($targets) } }
     $pkgs = @(
         (& $pk 'svapna-agent' 'crates\agent' @((& $t 'svapna_agent' 'lib' $true), (& $t 'agentbin' 'bin'), (& $t 'ex' 'example'), (& $t 'build-script-build' 'custom-build'), (& $t 'p1_4' 'test'), (& $t 'p2_2' 'test'), (& $t 'p2_3' 'test'), (& $t 'p2_8' 'test'), (& $t 'p2_22' 'test'), (& $t 'harness_new' 'test'))),
-        (& $pk 'svapna-daemon' 'crates\daemon' @((& $t 'svapna_daemon' 'lib' $true), (& $t 'p2_2' 'test'), (& $t 'p2_5' 'test'))),
+        (& $pk 'svapna-daemon' 'crates\daemon' @((& $t 'svapna_daemon' 'lib' $true), (& $t 'svapna-daemon' 'bin'), (& $t 'p2_2' 'test'), (& $t 'p2_5' 'test'))),
         (& $pk 'svapna-provider' 'crates\provider' @((& $t 'svapna_provider' 'lib' $false), (& $t 'p1_3' 'test')))
     )
     [ordered]@{ packages = $pkgs; workspace_root = 'C:\ws'; target_directory = 'C:\ws\target' } | ConvertTo-Json -Depth 8
@@ -2580,6 +2593,9 @@ Test-Case 'T-P1.0-229/236 (unit)' 'a tiered run covers lib, bins, examples, doc 
     $want = @("test -p svapna-agent --locked --lib --bins --examples $(@($names | ForEach-Object { "--test $_" }) -join ' ')", 'test -p svapna-agent --locked --doc')
     if (($runs -join ' | ') -cne ($want -join ' | ')) { "229: agent's tiered runs are '$($runs -join ' | ')', expected '$($want -join ' | ')'" }
     foreach ($r in $runs) { if ($r -match '--test p2_(2|8)(\s|$)') { "229: a tiered run still names its daily tier: $r" } }
+    $daemon = @($m | Where-Object { $_.Name -ceq 'svapna-daemon' })[0]
+    $dr = @(Get-TierRuns $daemon @('p2_5') | ForEach-Object { $_ -join ' ' })
+    if (($dr -join ' | ') -cne 'test -p svapna-daemon --locked --lib --bins --test p2_2 | test -p svapna-daemon --locked --doc') { "229: daemon's tiered runs are '$($dr -join ' | ')'" }
     $provider = @($m | Where-Object { $_.Name -ceq 'svapna-provider' })[0]
     $pr = @(Get-TierRuns $provider @() | ForEach-Object { $_ -join ' ' })
     if (($pr -join ' | ') -cne 'test -p svapna-provider --locked --lib --test p1_3') { "229: a crate without doc tests runs '$($pr -join ' | ')'" }
@@ -2590,7 +2606,8 @@ Test-Case 'T-P1.0-229/236 (unit)' 'a tiered run covers lib, bins, examples, doc 
         @('a bin', @{ 'svapna-agent' = @{ Targets = @('agentbin'); Covered = @() } }, 'agentbin'),
         @('an example', @{ 'svapna-agent' = @{ Targets = @('ex'); Covered = @() } }, 'ex'),
         @('another case', @{ 'svapna-agent' = @{ Targets = @('P2_2'); Covered = @() } }, 'P2_2'),
-        @('an unknown crate', @{ 'svapna-nope' = @{ Targets = @('p2_2'); Covered = @() } }, 'svapna-nope')
+        @('an unknown crate', @{ 'svapna-nope' = @{ Targets = @('p2_2'); Covered = @() } }, 'svapna-nope'),
+        @('daemon''s p2_2 named under agent', @{ 'svapna-agent' = @{ Targets = @('p2_5'); Covered = @() } }, 'p2_5')
     )
     foreach ($k in $bad) {
         $dailyTier = $k[1]
@@ -2600,7 +2617,7 @@ Test-Case 'T-P1.0-229/236 (unit)' 'a tiered run covers lib, bins, examples, doc 
     }
 }
 
-Test-Case 'T-P1.0-232..234/238 (unit)' 'the live daily tier: covered paths bring it back, any other change leaves it out, only SVAPNA_TESTS_FULL=1 runs it, full mode and unknown changes run it (C24.12)' {
+Test-Case 'T-P1.0-232..234/238 (unit)' 'the live daily tier (agent p2_2 and p2_8, daemon p2_5): covered paths bring it back, any other change leaves it out, only SVAPNA_TESTS_FULL=1 runs it, full mode and unknown changes run it (C24.12)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     $dailyTier = $liveDailyTier
     $savedFull = $env:SVAPNA_TESTS_FULL
@@ -2633,7 +2650,10 @@ Test-Case 'T-P1.0-232..234/238 (unit)' 'the live daily tier: covered paths bring
                 $got = (@(Get-TierOut 'svapna-agent' $k[1]) -join ',')
                 if ($got -cne $k[2]) { "${m}: $($k[0]): leaves out '$got', expected '$($k[2])'" }
             }
-            if (@(Get-TierOut 'svapna-daemon' @('crates/daemon/src/main.rs')).Count) { "${m}: svapna-daemon leaves targets out (p2_5 is pending)" }
+            foreach ($k in @(@('an agent change', @('crates/agent/src/lib.rs'), 'p2_5'), @('a daemon change', @('crates/daemon/src/main.rs'), ''), @('a daemon test change', @('crates/daemon/tests/p2_5/main.rs'), ''), @('another case', @('Crates/Daemon/src/lib.rs'), ''), @('crates/daemonx/', @('crates/daemonx/a.rs'), 'p2_5'), @('the shared lab fixture', @('crates/agent/tests/p1_4/fixture.rs'), ''), @('agent''s workspace/', @('crates/agent/src/workspace/mod.rs'), 'p2_5'), @('unknown paths', $null, ''))) {
+                $got = (@(Get-TierOut 'svapna-daemon' $k[1]) -join ',')
+                if ($got -cne $k[2]) { "${m}: daemon, $($k[0]): leaves out '$got', expected '$($k[2])'" }
+            }
             foreach ($v in @('0', 'true', 'yes', ' 1', '1 ')) {
                 $env:SVAPNA_TESTS_FULL = $v
                 if ((@(Get-TierOut 'svapna-agent' @('crates/agent/src/lib.rs')) -join ',') -cne $both) { "${m}: 234b SVAPNA_TESTS_FULL='$v' brought the tier back (only 1 does)" }
@@ -2704,9 +2724,9 @@ Test-Case 'T-P1.0-156/246/247 (unit)' 'the notify step comments on the first ope
     try {
         $issue = { param($n, $title) [ordered]@{ number = $n; title = $title } }
         $setList = { param($items) [System.IO.File]::WriteAllText((Join-Path $d 'list.json'), (ConvertTo-Json -InputObject @($items) -Depth 4 -Compress)) }
-        $setMsgs = { param([string[]]$lines) [System.IO.File]::WriteAllLines((Join-Path $d 'msgs.txt'), [string[]]$lines) }
+        $setMsgs = { param([string[]]$messages) [System.IO.File]::WriteAllLines((Join-Path $d 'msgs.txt'), [string[]]@($messages | ForEach-Object { ConvertTo-Json -InputObject ([string]$_) -Compress })) }
         $merged = 'Pull requests merged since the last successful daily run: '
-        & $setMsgs @('Merge pull request #11 from owner/branch', '', 'Merge a branch', 'Add a thing (#12)', '', '* an older line', 'Fix a thing (#13)', 'A plain commit', 'Another mention (#12)')
+        & $setMsgs @("Merge pull request #11 from owner/branch`n`nMerge a branch (#98)", "Add a thing (#12)`n`n* an older line (#99)", 'Fix a thing (#13)', 'A plain commit', 'Another mention (#12)', "Body only`n`nmentions (#97)")
         $cases = @(
             @('156a none open', @(), 'create'),
             @('156b one open', @((& $issue 7 'Daily CI run failed')), 'comment 7'),
@@ -2739,6 +2759,7 @@ Test-Case 'T-P1.0-156/246/247 (unit)' 'the notify step comments on the first ope
             foreach ($need in @('--event schedule', '--status success', '--branch main', '--limit 1', '--workflow CI')) { if ($j -notmatch [regex]::Escape($need)) { "246e: the last successful run is not found with $need`: $j" } }
         }
         $api = @($r.Calls | Where-Object { $_[0] -eq 'api' })
+        if ($api.Count -eq 1 -and ($api[0] -join ' ') -notmatch [regex]::Escape('--jq .commits[].commit.message | @json')) { "246: the compare does not print each message as one JSON line: $($api[0] -join ' ')" }
         if ($api.Count -ne 1 -or $api[0][1] -cne 'repos/owner/repo/compare/aaaa111...dddd444' -or ($api[0] -join ' ') -notmatch '--paginate') { "246f/h: the commits are not read from the last successful run to this run's commit, every page: $(@($api | ForEach-Object { $_ -join ' ' }) -join ' | ')" }
         & $setMsgs @()
         $r = Invoke-NotifyStub $script $d @{}
@@ -2747,11 +2768,17 @@ Test-Case 'T-P1.0-156/246/247 (unit)' 'the notify step comments on the first ope
         $r = Invoke-NotifyStub $script $d @{}
         $b = Get-NotifyBody @(Get-NotifyPost $r)[0]
         if (@([regex]::Matches($b, '#1\d\d')).Count -ne 35) { "246h: 35 merged pull requests listed as '$b'" }
-        & $setMsgs @('Title $(Write-Output pwned) (#21)', 'Ping @someone and `code` **bold** (#22)', 'Merge pull request #23 from x/"quoted"; rm -rf', 'line one', '${{ github.token }} (#24)')
+        & $setMsgs @('Title $(Write-Output pwned) (#21)', "Ping @someone and ``code`` **bold** (#22)`n`n`$(Write-Output pwned) @other", 'Merge pull request #23 from x/"quoted"; rm -rf', 'line one', '${{ github.token }} (#24)')
         $r = Invoke-NotifyStub $script $d @{}
         $b = Get-NotifyBody @(Get-NotifyPost $r)[0]
         if ($b -notmatch [regex]::Escape("$merged#21, #22, #23, #24") + '\s*$') { "247: titles with code, quotes and mentions did not list as numbers only: $b" }
+        if ($b -match '#9[789]') { "246: a number from a message body, not its first line, was listed: $b" }
         if ($b -match 'pwned|@|\*\*|\$\{\{|rm -rf' -or $r.Text -match 'pwned') { "247: title text reached the comment or ran: $b" }
+        $r = Invoke-NotifyStub $script $d @{ GH_STUB_LAST = '' }
+        $b = Get-NotifyBody @(Get-NotifyPost $r)[0]
+        if ($b -notmatch ([regex]::Escape($merged) + 'unknown: no successful daily run found')) { "246i: with no successful daily run the list does not say so: $b" }
+        $rl = @($r.Calls | Where-Object { $_[0] -eq 'run' -and $_[1] -eq 'list' })
+        if ($rl.Count -eq 1 -and ($rl[0] -join ' ') -notmatch [regex]::Escape("--jq .[0].headSha // `"`"")) { "246i: gh run list does not print an empty string for no run: $($rl[0] -join ' ')" }
         foreach ($k in @(@('246i no successful run', @{ GH_STUB_LAST = '' }), @('246i gh prints null', @{ GH_STUB_LAST = 'null' }), @('246j the compare fails', @{ GH_STUB_API_CODE = '1' }), @('246j the run list fails', @{ GH_STUB_RUN_CODE = '1' }))) {
             $r = Invoke-NotifyStub $script $d $k[1]
             if ($r.Code -ne 0) { "$($k[0]): the step failed: $($r.Text)"; continue }
@@ -3404,7 +3431,7 @@ Test-Case 'T-L-35' 'build-installer, update-app and dev-app never name the real 
 $launcherKinds = [ordered]@{
     'dev-app.ps1' = 'app'; 'tests/window-test.ps1' = 'app'; 'tests/p1.6-e2e.ps1' = 'app'; 'tests/launcher-on-demand.ps1' = 'app'; 'tests/launcher-la2.ps1' = 'app'
     'tests/p1.1-on-demand.ps1' = 'daemon'; 'tests/p1.6-dev-app.ps1' = 'daemon'
-    'update-app.ps1' = 'none'; 'ci.ps1' = 'none'; 'common.ps1' = 'none'; 'tests/static.ps1' = 'none'; 'tests/ui-shots.ps1' = 'none'
+    'update-app.ps1' = 'none'; 'ci.ps1' = 'none'; 'common.ps1' = 'none'; 'tests/static.ps1' = 'none'; 'tests/ui-shots.ps1' = 'none'; 'tests/ci-modes-harness.ps1' = 'none'
 }
 Test-Case 'T-L-36' 'every script that launches the app or a daemon gives it an isolated home (L10, LC16, LC17)' {
     $scripts = Join-Path $root 'scripts'

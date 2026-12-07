@@ -597,6 +597,7 @@ function Get-CargoTargetDir {
 # C24.12: test targets that run daily, by crate, and the paths whose change brings them back in changed and hook mode.
 $dailyTier = @{
     'svapna-agent' = @{ Targets = @('p2_2', 'p2_8'); Covered = @('crates/agent/src/workspace/', 'crates/agent/tests/p2_2/', 'crates/agent/tests/p2_8/', 'crates/agent/tests/p1_4/fixture.rs') }
+    'svapna-daemon' = @{ Targets = @('p2_5'); Covered = @('crates/daemon/', 'crates/agent/tests/p1_4/fixture.rs') }
 }
 
 # C24.12: stops the run when a daily-tier name matches no test target of its crate.

@@ -220,10 +220,15 @@ jobs:
           $ErrorActionPreference = 'Stop'
           function Get-TargetSize { '{0:N2} GiB' -f ((Get-ChildItem -LiteralPath target -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum / 1GB) }
           Write-Host "target before pruning: $(Get-TargetSize)"
+          # rd removes read-only files and long paths and never follows a junction out of target/.
+          $failed = @()
           foreach ($dir in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')) {
-            if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+            if (-not (Test-Path -LiteralPath $dir)) { continue }
+            cmd.exe /d /c rd /s /q "$([System.IO.Path]::GetFullPath($dir))"
+            if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath $dir)) { $failed += $dir }
           }
           Write-Host "target after pruning: $(Get-TargetSize)"
+          if ($failed.Count -gt 0) { throw "could not prune: $($failed -join ', ')" }
 
       - name: Save the target folder
         if: ${{ !cancelled() && github.event_name == 'schedule' && steps.full.outputs.build_ok == 'true' }}
