@@ -22,7 +22,7 @@ In Paril's 7 Dec chat the model wrote no text at all: the window showed 26 tool 
 ## Closing message (TC)
 
 - **TC1** When a task ends by `finish_task` (a `taskEnd` row with `by: "agent"`), the summary from the last `finish_task` tool row before that divider whose outcome is `ok` shows as a model message (the `text` row style and the same Markdown component) right above the divider, after the fold. Its `finish_task` line stays inside the fold.
-- **TC2** Nothing shows when the task ended by the user (Mark done, Close task, Discard), when that call's `summary` is not a string, or when a `text` row follows the task's last tool row other than `finish_task` (the model answered in text, so the summary would repeat it; an opening "I'll start by…" line does not count).
+- **TC2** Nothing shows when the task ended by the user (Mark done, Close task, Discard), when that call's `summary` is not a string, or when the model answered in text, so the summary would repeat it: a `text` row follows the task's last tool row other than `finish_task`, or the task has no tool row other than `finish_task` and has a `text` row. An opening "I'll start by…" line before tool work does not count.
 
 ## Rendering (TR)
 
@@ -54,3 +54,14 @@ The test agent amends the cases that assert one visible line per tool call or a 
 Counts by distinct path for read, listed, wrote and edited, by call for ran and searched, `notRun` nowhere (TF3); an all-zero fold shows unfolded (TF4); TC2's skip rule; fold state in the AppStore per chat, reset at app start, clicked line held in place (TF2); notes, retries and stops split folds (TF1).
 
 **Open for Paril:** "N rules added" in the fold line (TF3), which puts the Undo for an Always-allow rule inside the closed fold (amends P2.6 P5 and P6 visibility). The alternative keeps each "Always allowed … Undo" line outside the fold. Fable's recommendation: the count in the fold line, dropping when a rule is undone.
+
+## Clarifications for the test agent, 7 Dec (override earlier wording)
+
+- **H1** Answered ask rows after a run's last tool row are inside its fold. TF1's list is every row kind besides `tool` and `ask`.
+- **H2** "N rules added" counts the fold's always-allowed lines that still offer Undo; a line reading "Rule removed" or "That rule was already removed" does not count.
+- **H3** Distinct paths are compared exactly as given, not normalised.
+- **H4** With a fold open, the first pending call shows only below the fold (TF5); later pending calls show inside as their usual pending lines.
+- **H5** A run that showed unfolded (TF4) becomes a closed fold when its first counted result arrives.
+- **H6** Closing a fold keeps the clicked line in place, as opening does.
+- **H7** The task-end divider may show a moment before the closing summary; that is fine.
+- **H8** The fixture replaces command text in `run_shell` displays and in always-allow rule strings with placeholders too.

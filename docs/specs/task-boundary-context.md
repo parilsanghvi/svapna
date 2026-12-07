@@ -24,11 +24,11 @@ In Paril's 7 Dec chat, task 2 started with 36k tokens of history, most of it fil
 
 ## Handoff note (CH)
 
-- **CH1** When a task is closed by `finish_task`, svapna stores a `harnessNote` of kind `handoff` at the same point P2.5 Q7 stores its notes: right after the terminal `taskState`, after any bring-back records of the same close (P2.8). Text: `[svapna harness note, not from the user] The previous task is finished. Its summary is in your finish_task call above. Files it changed: <paths>. File contents and long results from earlier tasks are shortened in this history; read a file again before you rely on it.` `<paths>` are the task record's `files[]` in record order, each path JSON-quoted, with ` (deleted)` after a deleted one, separated by ", "; after 50 paths, `and N more`. For no changes, `Files it changed: none.`
+- **CH1** When a task is closed by `finish_task`, svapna stores a `harnessNote` of kind `handoff` at the same point P2.5 Q7 stores its notes: right after the terminal `taskState finished`, under the same write lock, before the run's claim is released and so before any bring-back records (P2.8); a new `chat.send` can't land between them. Text: `[svapna harness note, not from the user] The previous task is finished. Its summary is in your finish_task call above. Files it changed: <paths>. File contents and long results from earlier tasks are shortened in this history; read a file again before you rely on it.` `<paths>` are the task record's `files[]` in record order, each path JSON-quoted, with ` (deleted)` after a deleted one, separated by ", "; after 50 paths, `and N more`. For no changes, `Files it changed: none.`
 - **CH2** Mark done, Close task and Discard keep P2.5 Q7's `closed` and `discarded` notes unchanged and store no handoff note; earlier tasks are still shortened (CB1), and the prompt line (CP1) tells the model so.
-- **CH3** The note is stored once. If a crash falls between `taskFinished` and the note, repair adds it exactly once, as P2.5 C7 does for `closed`.
+- **CH3** The note is stored once. If a crash falls between `taskFinished` and the note, repair adds it exactly once, as P2.5 C7 does for `closed`, but only for a task whose open record has a `systemPromptVersion` that ships this package or later, so chats closed before the upgrade get no note at daemon start.
 - **CH4** The window does not show the `handoff` note (the task-end divider and the closing summary already say it): app/src/model/chat.ts's `harnessNote` case adds no row for kind `handoff`, where today an unknown kind falls through to showing the note's text. It is a `user`-role text part to the model like every harness note (P1.4 H1, P2.5 R1) and never counts as user-typed text.
-- **CH5 Wire.** `HarnessNoteKind` (crates/protocol/src/chat.rs) gains `handoff`; `PROTOCOL_VERSION` goes up by one (8 if nothing else takes it first), and the app ignores a harness note kind it doesn't show. Every new wire name is listed in the PR.
+- **CH5 Wire.** `HarnessNoteKind` (crates/protocol/src/chat.rs) gains `handoff`; `PROTOCOL_VERSION` goes up by one (8 if nothing else takes it first), and the app adds no row for `handoff`; every other kind, known or not, shows as today. Every new wire name is listed in the PR.
 
 ## Prompt (CP)
 
@@ -46,7 +46,7 @@ In Paril's 7 Dec chat, task 2 started with 36k tokens of history, most of it fil
 
 ## Acceptance
 
-- **CB-A1** With Paril's 7 Dec chat records, the first request of task 2 sends task 1's 13 `write_file` contents and 4 `edit_file` strings as stubs, task 1's `run_shell` and `read_file` results over 500 tokens as stubs, and everything else byte-identical; the request's history estimate drops from about 36k tokens (number measured by the test, not assumed).
+- **CB-A1** With Paril's 7 Dec chat records, the first request of task 2 sends as stubs exactly the task 1 values over CB2's and CB3's 500-token line (8 of the 13 `write_file` contents, none of the `edit_file` strings, and the 2 `run_shell` results over it), and everything else byte-identical; the request's history estimate drops from about 36k tokens (number measured by the test, not assumed).
 - **CB-A2** Two requests in the same task are prefix-identical (C3); the first request of task k+2 keeps every entry before task k+1 byte-identical to task k+1's requests.
 - **CB-A3** Thought signatures and `callId`s survive stubbing byte for byte.
 - **CB-A4** The handoff note is stored once per `finish_task` close, with the record's paths in order, survives restart and repair, and is never `author: user`.
@@ -58,3 +58,12 @@ In Paril's 7 Dec chat, task 2 started with 36k tokens of history, most of it fil
 The 500-token threshold, applied to arguments as well as results; `run_shell.command` stubbed too; the stub wording; earlier turns kept and stubbed rather than dropped (dropping breaks call and result pairing); the handoff stored as a `harnessNote` record, placed where Q7 stores its notes; Q7's notes unchanged; the handoff note hidden in the window; capped, quoted paths; CK1's three calls and what they cover.
 
 FYI for Paril: only closed tasks are shortened, so one long open task gets nothing until the spill package.
+
+## Clarifications for the test agent, 7 Dec (override earlier wording)
+
+- **H1** The ended task's entries after its last request (for example a big write in the turn that called `finish_task`) belong to that task and are shortened at the next task.
+- **H2** A string argument is measured by its raw UTF-8 bytes; any other value by its JSON bytes. A result is measured over its `functionResponse` serialised as the request sends it. A stub result keeps the shape the outcome's normal result has, with the stub text as its text.
+- **H3** "and N more" reads `, and N more` after the 50th path. Paths are quoted with serde_json's string escaping (non-ASCII kept as is).
+- **H4** `run_shell`'s display is already cut to 60 characters (P2.3 R1), so its stub stays short.
+- **H5** Version numbers: the prompt and `PROTOCOL_VERSION` take the next free number when this merges (prompt 4 and protocol 8 on c9b01d4; if thinking-level merges first, protocol 9).
+- **H6** CB-A1's counts come from CB2 and CB3, never the other way round.

@@ -49,3 +49,10 @@ Paril's 7 Dec calculator chat (gemini-4-hydrogen, prompt v3, Ask mode): task 1 t
 ## Settled by Fable (on Paril's veto list)
 
 "Several", not "all" (PN2); the live replay as the acceptance measure (PV-A5); F2's `notRun` rewording (PT2) and the T-P2.5-50 amendment.
+
+## Clarifications for the test agent, 7 Dec (override earlier wording)
+
+- **H1** The new version is the next number after the base (4 on c9b01d4, where the base is 3).
+- **H2** PV-A5 has no pass bar: the numbers are reported. Permission cards are answered Always allow, as on 7 Dec. Model time is the sum of `total_ms` from the `model call timing` lines; wall time runs from the task's open record to `taskFinished`, minus the time cards waited.
+- **H3** A task opened under v3 and continued after the upgrade keeps 3 in its record, as with any prompt change.
+- **H4** The `finish_task` description is absent from its parameters schema (tools/mod.rs moves it out).
