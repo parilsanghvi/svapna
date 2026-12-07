@@ -497,7 +497,6 @@ fn t081_tmp_home() {
 
 /// T-P2.1-081 (d) (I4, A2, 7 Dec): an option value's `~` under a `/tmp` home is unresolvable too.
 #[test]
-#[ignore = "code bug: an unparseable HOME falls back to the user profile in engine.rs `prepare`, so `--file=~/x` is judged as C:\\Users\\me\\x"]
 fn t081_tmp_home_option_value() {
     let t = T::new().fs(fs_tmp()).ctx(ctx_tmphome()).rules(tmp_rules());
     let mut out = Rows::new();

@@ -477,13 +477,15 @@ fn t10_fstab_variants() {
     drop(hold);
 }
 
-/// T-P2.3-10 (l): a mount under `/tmp` is left out too, my reading of "any `fstab` line mounting `/tmp`" (B3, 7 Dec).
+/// T-P2.3-10 (l): a mount under `/tmp` stays an extra mount; only `/tmp` itself is left out (B3, Q36, 7 Dec).
 #[test]
-#[ignore = "pending Q36: the code keeps `/tmp/sub` as an extra mount; P2.1 never reads extra mounts, so no verdict changes"]
-fn t10_mount_under_tmp_left_out() {
+fn t10_mount_under_tmp_kept() {
     let install = PathBuf::from(r"C:\git");
     let m = parse_fstab(&install, "C:/t /tmp/sub ntfs binary 0 0\n");
-    assert!(m.extra.is_empty(), "{m:?}");
+    assert_eq!(m.extra.len(), 1, "{m:?}");
+    assert_eq!(m.extra[0].posix, "/tmp/sub");
+    assert_eq!(m.extra[0].windows, PathBuf::from(r"C:\t"));
+    assert_eq!(m.policy().git_root, r"C:\git");
 }
 
 /// T-P2.3-11 (rules): `HOME` as the launcher leaves it, else `HOMEDRIVE`+`HOMEPATH` when that folder exists, else `USERPROFILE` (B3, P2.1 I4; the coder's reading of the launcher).
