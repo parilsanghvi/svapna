@@ -20,6 +20,9 @@ pub const MIRROR_FIELD: &str = "taskRecord";
 /// The first system prompt version whose tasks have this package's lifecycle; older open tasks are Phase 1's (O3).
 pub const FIRST_LIFECYCLE_PROMPT_VERSION: u32 = 3;
 
+/// The first system prompt version whose `finish_task` closes store a handoff note, so repair adds none to an older close (CH3).
+pub const FIRST_HANDOFF_PROMPT_VERSION: u32 = 4;
+
 /// `tasks.jsonl`'s record of a start commit found after the task opened (O2).
 pub const START_COMMIT_TYPE: &str = "startCommit";
 /// `tasks.jsonl`'s mirror of `taskFinished` (C3).
@@ -43,6 +46,16 @@ fn type_of(record: &Map<String, Value>) -> Option<&str> {
 
 fn commit_value(value: &Value) -> Option<String> {
     value.as_str().map(str::to_owned)
+}
+
+/// The seq of the user message that opened the task (P1.4 T1): its first `requestSeq`, continued records' later ones aside (CB1).
+#[must_use]
+pub fn request_seq_of(tasks: &[Map<String, Value>], task_id: &str) -> Option<u64> {
+    tasks
+        .iter()
+        .filter(|r| task_of(r) == Some(task_id))
+        .filter_map(|r| r.get("requestSeq").and_then(Value::as_u64))
+        .min()
 }
 
 /// The task's latest recorded start commit (O2): `None` when none is recorded, `Some(None)` for an empty clone's.
@@ -499,6 +512,48 @@ pub fn user_action_note(task_id: &str, state: TaskRunState) -> ChatEvent {
         text: text.to_owned(),
         kind: Some(kind),
     }
+}
+
+/// CH1: the note the model gets after a `finish_task` close, from the close's `files` as its mirror records them.
+#[must_use]
+pub fn handoff_note(task_id: &str, files: &Value) -> ChatEvent {
+    let paths = files
+        .as_array()
+        .map_or(&[][..], Vec::as_slice)
+        .iter()
+        .filter_map(|f| {
+            let path = f.get("path").and_then(Value::as_str)?;
+            let deleted = f.get("status").and_then(Value::as_str) == Some("deleted");
+            Some((path, deleted))
+        });
+    ChatEvent::HarnessNote {
+        task_id: task_id.to_owned(),
+        text: crate::history::handoff_note(paths),
+        kind: Some(HarnessNoteKind::Handoff),
+    }
+}
+
+/// Whether the task opened with a prompt version that stores the handoff note (CH3).
+#[must_use]
+pub fn has_handoff(tasks: &[Map<String, Value>], task_id: &str) -> bool {
+    tasks
+        .iter()
+        .filter(|r| task_of(r) == Some(task_id) && type_of(r).is_none())
+        .find_map(|r| r.get("systemPromptVersion").and_then(Value::as_u64))
+        .is_some_and(|v| v >= u64::from(FIRST_HANDOFF_PROMPT_VERSION))
+}
+
+/// The `files` of the task's `finished` mirror for the commit point at `seq` (CH3).
+#[must_use]
+pub fn mirror_files(tasks: &[Map<String, Value>], task_id: &str, seq: u64) -> Option<Value> {
+    tasks
+        .iter()
+        .find(|r| {
+            task_of(r) == Some(task_id)
+                && type_of(r) == Some(FINISHED_TYPE)
+                && r.get("seq").and_then(Value::as_u64) == Some(seq)
+        })
+        .and_then(|r| r.get("files").cloned())
 }
 
 /// The mirror with the commit point's `seq` as its `seq` and `lastSeq` (C3, X4).

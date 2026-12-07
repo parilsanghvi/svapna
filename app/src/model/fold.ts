@@ -1,0 +1,274 @@
+// TR1: the display rows built from a view's rows in their own step: runs of tool calls as tool groups (TF1 to TF6), finish summaries as closing messages (TC1, TC2).
+import type { AskRow, Row } from "./chat";
+import { TOOL_GROUP_COPY } from "./copy";
+
+type ToolRow = Extract<Row, { kind: "tool" }>;
+
+export interface ToolGroup {
+  id: string;
+  rows: Row[];
+  line: string;
+}
+
+export type DisplayRow =
+  | { kind: "row"; key: string; row: Row; inGroup: boolean }
+  | { kind: "toolGroup"; key: string; group: ToolGroup; open: boolean }
+  | { kind: "closing"; key: string; text: string };
+
+export interface ToolGroupCounts {
+  read: number;
+  listed: number;
+  searched: number;
+  wrote: number;
+  edited: number;
+  ran: number;
+  other: number;
+  failed: number;
+}
+
+const KIND_ORDER = [
+  "read",
+  "listed",
+  "searched",
+  "wrote",
+  "edited",
+  "ran",
+  "other",
+] as const;
+
+type PathKind = "read" | "listed" | "wrote" | "edited";
+
+const BY_PATH: Partial<Record<string, PathKind>> = {
+  read_file: "read",
+  list: "listed",
+  write_file: "wrote",
+  edit_file: "edited",
+};
+
+const BY_CALL: Partial<Record<string, "searched" | "ran">> = {
+  search: "searched",
+  run_shell: "ran",
+};
+
+const FINISH_TASK = "finish_task";
+
+function pathOf(row: ToolRow): string {
+  const path = row.args.path;
+  return typeof path === "string" ? path : ".";
+}
+
+export function toolGroupCounts(rows: Row[]): ToolGroupCounts {
+  const paths = {
+    read: new Set<string>(),
+    listed: new Set<string>(),
+    wrote: new Set<string>(),
+    edited: new Set<string>(),
+  };
+  const counts: ToolGroupCounts = {
+    read: 0,
+    listed: 0,
+    searched: 0,
+    wrote: 0,
+    edited: 0,
+    ran: 0,
+    other: 0,
+    failed: 0,
+  };
+  for (const row of rows) {
+    if (
+      row.kind !== "tool" ||
+      (row.outcome !== "ok" && row.outcome !== "error")
+    ) {
+      continue;
+    }
+    if (row.outcome === "error") {
+      counts.failed += 1;
+    }
+    if (row.name === FINISH_TASK) {
+      continue;
+    }
+    const byPath = BY_PATH[row.name];
+    const byCall = BY_CALL[row.name];
+    if (byPath !== undefined) {
+      paths[byPath].add(pathOf(row));
+    } else if (byCall !== undefined) {
+      counts[byCall] += 1;
+    } else {
+      counts.other += 1;
+    }
+  }
+  counts.read = paths.read.size;
+  counts.listed = paths.listed.size;
+  counts.wrote = paths.wrote.size;
+  counts.edited = paths.edited.size;
+  return counts;
+}
+
+// TF4: a group with nothing to count shows its rows unfolded.
+export function hasCounts(counts: ToolGroupCounts): boolean {
+  return KIND_ORDER.some((k) => counts[k] > 0) || counts.failed > 0;
+}
+
+// TF3's "N rules added", kept in this one function and its one call so it can come out alone.
+function rulesAddedPart(rows: Row[]): string | null {
+  const n = rows.filter(
+    (r) =>
+      r.kind === "ask" &&
+      r.status.state === "answered" &&
+      r.status.answer === "alwaysAllow" &&
+      r.status.ruleId !== null &&
+      !r.undone,
+  ).length;
+  return n > 0 ? TOOL_GROUP_COPY.rulesAdded(n) : null;
+}
+
+export function toolGroupLine(rows: Row[]): string {
+  const counts = toolGroupCounts(rows);
+  const kinds = KIND_ORDER.filter((k) => counts[k] > 0)
+    .map((k) => TOOL_GROUP_COPY[k](counts[k]))
+    .join(TOOL_GROUP_COPY.kindsJoin);
+  const parts = [
+    kinds,
+    counts.failed > 0 ? TOOL_GROUP_COPY.failed(counts.failed) : null,
+    rulesAddedPart(rows),
+  ];
+  return parts
+    .filter((p): p is string => p !== null && p !== "")
+    .join(TOOL_GROUP_COPY.partsJoin);
+}
+
+function isWaiting(row: Row): row is AskRow {
+  return row.kind === "ask" && row.status.state === "waiting";
+}
+
+function plain(row: Row, inGroup: boolean): DisplayRow {
+  return { kind: "row", key: row.id, row, inGroup };
+}
+
+// TF1 to TF6: one run of tool rows and the ask rows among them.
+function pushGroup(
+  out: DisplayRow[],
+  run: Row[],
+  running: boolean,
+  open: Readonly<Record<string, true>>,
+): void {
+  const first = run[0];
+  if (first === undefined) {
+    return;
+  }
+  if (!hasCounts(toolGroupCounts(run))) {
+    for (const row of run) {
+      out.push(plain(row, false));
+    }
+    return;
+  }
+  const callRow = (callId: string) =>
+    run.find((r) => r.kind === "tool" && r.callId === callId);
+  const pending = running
+    ? run.find((r) => r.kind === "tool" && r.outcome === null)
+    : undefined;
+  const waiting = run.filter(isWaiting);
+  const outside = new Set<Row>(waiting);
+  if (pending !== undefined) {
+    outside.add(pending);
+  }
+  for (const ask of waiting) {
+    const call = callRow(ask.callId);
+    if (call !== undefined) {
+      outside.add(call);
+    }
+  }
+  const inside = run.filter((r) => !outside.has(r));
+  const isOpen = open[first.id] === true;
+  out.push({
+    kind: "toolGroup",
+    key: `g:${first.id}`,
+    group: { id: first.id, rows: inside, line: toolGroupLine(run) },
+    open: isOpen,
+  });
+  if (isOpen) {
+    for (const row of inside) {
+      out.push(plain(row, true));
+    }
+  }
+  if (pending !== undefined) {
+    out.push(plain(pending, false));
+  }
+  for (const ask of waiting) {
+    const call = callRow(ask.callId);
+    if (call !== undefined && call !== pending) {
+      out.push(plain(call, false));
+    }
+    out.push(plain(ask, false));
+  }
+}
+
+// TC1, TC2: the summary of the finish_task that closed the task ending at `end`, unless the model answered in text after its last other tool call, or in text alone.
+export function closingText(rows: Row[], end: number): string | null {
+  const divider = rows[end];
+  if (divider?.kind !== "taskEnd" || divider.by !== "agent") {
+    return null;
+  }
+  let start = end;
+  while (start > 0) {
+    const prev = rows[start - 1];
+    if (prev?.kind === "taskEnd" || prev?.kind === "taskDiscarded") {
+      break;
+    }
+    start -= 1;
+  }
+  let finish: ToolRow | null = null;
+  let answered = false;
+  for (let i = start; i < end; i += 1) {
+    const row = rows[i];
+    if (row?.kind === "tool") {
+      if (row.name !== FINISH_TASK) {
+        answered = false;
+      } else if (row.outcome === "ok") {
+        finish = row;
+      }
+    } else if (row?.kind === "text") {
+      answered = true;
+    }
+  }
+  const summary = finish?.args.summary;
+  return !answered && typeof summary === "string" ? summary : null;
+}
+
+// TR1: the virtualiser's rows; a closed group is one row, an open one its line and then its rows.
+export function displayRows(
+  rows: Row[],
+  running: boolean,
+  open: Readonly<Record<string, true>>,
+): DisplayRow[] {
+  const out: DisplayRow[] = [];
+  let i = 0;
+  while (i < rows.length) {
+    const row = rows[i];
+    if (row === undefined) {
+      break;
+    }
+    if (row.kind !== "tool") {
+      if (row.kind === "taskEnd") {
+        const text = closingText(rows, i);
+        if (text !== null) {
+          out.push({ kind: "closing", key: `closing:${row.id}`, text });
+        }
+      }
+      out.push(plain(row, false));
+      i += 1;
+      continue;
+    }
+    let end = i + 1;
+    while (end < rows.length) {
+      const next = rows[end];
+      if (next?.kind !== "tool" && next?.kind !== "ask") {
+        break;
+      }
+      end += 1;
+    }
+    pushGroup(out, rows.slice(i, end), running, open);
+    i = end;
+  }
+  return out;
+}

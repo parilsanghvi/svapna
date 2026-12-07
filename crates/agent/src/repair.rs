@@ -247,6 +247,20 @@ fn ends_waiting(reason: &str) -> bool {
     )
 }
 
+/// CH3: the handoff note of a `finish_task` close, from its mirror's paths; none for a task opened before the note existed.
+fn handoff_of(tasks: &[Map<String, Value>], pending: &PendingClose) -> Option<ChatEvent> {
+    if !crate::task::has_handoff(tasks, &pending.task_id) {
+        return None;
+    }
+    let files = pending
+        .mirror
+        .as_ref()
+        .and_then(|m| m.get("files").cloned())
+        .or_else(|| crate::task::mirror_files(tasks, &pending.task_id, pending.seq))
+        .unwrap_or(Value::Null);
+    Some(crate::task::handoff_note(&pending.task_id, &files))
+}
+
 /// P2.5 C7: a stored `taskFinished` or `taskDiscarded` wins over every R2 row and over `cancelRequested`: its mirror, `finish_task`'s result and the `notRun` results after it, then its terminal `taskState`.
 fn repair_close(
     store: &Store,
@@ -304,6 +318,13 @@ fn repair_close(
             Map::new(),
         )?;
     }
+    // CH3: a crash between `taskFinished` and the handoff note; the note is added once.
+    if pending.by_agent
+        && !pending.note_stored
+        && let Some(note) = handoff_of(&tasks, pending)
+    {
+        r.put(note, Map::new())?;
+    }
     Ok(r.stored)
 }
 
@@ -329,6 +350,18 @@ fn repair(
             stored: Vec::new(),
         };
         r.put(crate::task::user_action_note(&task_id, state), Map::new())?;
+        return Ok(r.stored);
+    }
+    if let Some(pending) = target.tail().handoff_due.clone()
+        && let Some(note) = handoff_of(&store.read_tasks(chat)?, &pending)
+    {
+        let mut r = Repairer {
+            store,
+            chat,
+            target,
+            stored: Vec::new(),
+        };
+        r.put(note, Map::new())?;
         return Ok(r.stored);
     }
     if !target.tail().is_cut_off() {

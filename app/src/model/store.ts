@@ -119,6 +119,7 @@ export interface AppState {
   deleteNotice: DeleteNotice | null;
   rules: Record<string, RulesStatusParams>;
   rulesAck: Record<string, RulesAck>;
+  toolGroups: Record<string, Record<string, true>>;
 }
 
 const initial: AppState = {
@@ -160,6 +161,7 @@ const initial: AppState = {
   deleteNotice: null,
   rules: {},
   rulesAck: {},
+  toolGroups: {},
 };
 
 const READ_ONLY_STATES: (WorkspaceState | null | undefined)[] = [
@@ -910,6 +912,16 @@ export class AppStore {
 
   revealed(): void {
     this.set({ reveal: null });
+  }
+
+  // TF2: a tool group's open state, per chat by its first row's id, for as long as the app runs.
+  toggleToolGroup(chatId: string, groupId: string): void {
+    const groups = this.state.toolGroups[chatId] ?? {};
+    const next =
+      groups[groupId] === true
+        ? without(groups, groupId)
+        : { ...groups, [groupId]: true as const };
+    this.set({ toolGroups: { ...this.state.toolGroups, [chatId]: next } });
   }
 
   modeOf(chatId: string): ChatMode | null {

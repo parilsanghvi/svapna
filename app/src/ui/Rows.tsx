@@ -1,7 +1,17 @@
 // The chat's rows, virtualised with finished rows memoised, sticking to the bottom while the reader is there (P1.6 S4, A10).
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactElement,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { type Row, isWorking, liveAsk } from "../model/chat";
+import { displayRows } from "../model/fold";
 import {
   CARD_COPY,
   LIVE_COPY,
@@ -12,6 +22,7 @@ import {
 import { type AppStore, useAppState } from "../model/store";
 import { AskView, useAskKeys } from "./AskCard";
 import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
+import { ToolGroupLine } from "./ToolGroup";
 import { readOnlyLine } from "./Workspace";
 
 const WRITE_TOOLS = ["edit_file", "write_file", "run_shell"];
@@ -137,6 +148,23 @@ const RowView = memo(function RowView({
   }
 });
 
+// TC1: the finish summary as the model's closing message, in the text row's style.
+const Closing = memo(function Closing({
+  text,
+  store,
+}: {
+  text: string;
+  store: AppStore;
+}) {
+  return (
+    <div className="row model">
+      <MarkdownText text={text} onLink={store.openUrl} />
+    </div>
+  );
+});
+
+const NO_OPEN_GROUPS: Readonly<Record<string, true>> = {};
+
 // U6: a dot and the seconds since the run started, only when this window saw it start; the seconds stop while the window is hidden.
 function WorkingLine({ store, chatId }: { store: AppStore; chatId: string }) {
   const since = useAppState(store, (s) =>
@@ -197,13 +225,29 @@ export function ChatRows({
   );
   const parent = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
-  const rows = view?.rows ?? [];
+  const rows = view?.rows;
+  const openGroups =
+    useAppState(store, (s) => s.toolGroups[chatId]) ?? NO_OPEN_GROUPS;
+  const items = useMemo(
+    () => displayRows(rows ?? [], state === "running", openGroups),
+    [rows, state, openGroups],
+  );
+  // TF2: opening a group keeps its line where it is; sticking to the bottom resumes once the reader scrolls back down.
+  const toggleGroup = useCallback(
+    (groupId: string) => {
+      if (store.getSnapshot().toolGroups[chatId]?.[groupId] !== true) {
+        atBottom.current = false;
+      }
+      store.toggleToolGroup(chatId, groupId);
+    },
+    [store, chatId],
+  );
   const virtualizer = useVirtualizer({
-    count: rows.length,
+    count: items.length,
     getScrollElement: () => parent.current,
     estimateSize: () => 44,
     overscan: 8,
-    getItemKey: (i) => rows[i]?.id ?? i,
+    getItemKey: (i) => items[i]?.key ?? i,
   });
   const total = virtualizer.getTotalSize();
   const working = view !== undefined && isWorking(view, state === "running");
@@ -215,19 +259,22 @@ export function ChatRows({
     if (el !== null && atBottom.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [rows, total, working, waiting]);
-  // P2.6 P7: Ctrl+J brings the waiting card into view once it is shown.
+  }, [items, total, working, waiting]);
+  // P2.6 P7, TR2: Ctrl+J brings the waiting card into view once it is shown, at its display row.
   useEffect(() => {
     if (!reveal) {
       return;
     }
     const ask = liveAsk(store.getSnapshot().views[chatId]);
-    const at = ask === null ? -1 : rows.indexOf(ask);
+    const at =
+      ask === null
+        ? -1
+        : items.findIndex((d) => d.kind === "row" && d.row === ask);
     if (at >= 0) {
       virtualizer.scrollToIndex(at, { align: "center" });
       store.revealed();
     }
-  }, [reveal, rows, store, chatId, virtualizer]);
+  }, [reveal, items, store, chatId, virtualizer]);
   const lastSeq = view?.lastSeq ?? 0;
   return (
     <div
@@ -241,21 +288,44 @@ export function ChatRows({
     >
       <div className="rows-inner" style={{ height: total }}>
         {virtualizer.getVirtualItems().map((item) => {
-          const row = rows[item.index];
-          if (row === undefined) {
+          const shown = items[item.index];
+          if (shown === undefined) {
             return null;
           }
-          const live =
-            row.kind === "retry" && row.seq === lastSeq && state === "running";
+          let content: ReactElement;
+          if (shown.kind === "toolGroup") {
+            content = (
+              <ToolGroupLine
+                group={shown.group}
+                open={shown.open}
+                onToggle={toggleGroup}
+              />
+            );
+          } else if (shown.kind === "closing") {
+            content = <Closing text={shown.text} store={store} />;
+          } else {
+            const row = shown.row;
+            const live =
+              row.kind === "retry" &&
+              row.seq === lastSeq &&
+              state === "running";
+            content = (
+              <RowView row={row} live={live} chatId={chatId} store={store} />
+            );
+          }
           return (
             <div
               key={item.key}
               data-index={item.index}
               ref={virtualizer.measureElement}
-              className="row-slot"
+              className={
+                shown.kind === "row" && shown.inGroup
+                  ? "row-slot in-group"
+                  : "row-slot"
+              }
               style={{ transform: `translateY(${String(item.start)}px)` }}
             >
-              <RowView row={row} live={live} chatId={chatId} store={store} />
+              {content}
             </div>
           );
         })}

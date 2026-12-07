@@ -3,4 +3,4 @@
 /**
  * What a harness note is for (P2.5 R1, Q7); absent for P1.5's resume notes.
  */
-export type HarnessNoteKind = "reminder" | "closed" | "discarded";
+export type HarnessNoteKind = "reminder" | "closed" | "discarded" | "handoff";

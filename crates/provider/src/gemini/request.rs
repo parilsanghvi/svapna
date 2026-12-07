@@ -49,6 +49,22 @@ pub fn count_tokens_body(model: &str, body: &Value) -> Value {
     json!({ "generateContentRequest": Value::Object(inner) })
 }
 
+/// A tool result's `functionResponse` as the request sends it, given its call's Gemini id; `None` for any other part.
+#[must_use]
+pub fn function_response(result: &Part, gemini_id: Option<&Value>) -> Option<Value> {
+    let Part::ToolResult { call_id, .. } = result else {
+        return None;
+    };
+    let mut ids = HashMap::new();
+    if let Some(id) = gemini_id {
+        ids.insert(call_id.as_str(), id.clone());
+    }
+    match part(result, &ids) {
+        Value::Object(mut obj) => obj.remove("functionResponse"),
+        _ => None,
+    }
+}
+
 fn tools(tools: &[ToolDeclaration]) -> Value {
     let declarations: Vec<Value> = tools
         .iter()

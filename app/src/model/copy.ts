@@ -297,6 +297,25 @@ export function foldCopy(
   }
 }
 
+// TF3: a tool group's line, each part only when its count isn't zero.
+export const TOOL_GROUP_COPY = {
+  read: (n: number) => (n === 1 ? "Read 1 file" : `Read ${String(n)} files`),
+  listed: (n: number) =>
+    n === 1 ? "Listed 1 folder" : `Listed ${String(n)} folders`,
+  searched: (n: number) =>
+    n === 1 ? "Searched once" : `Searched ${String(n)} times`,
+  wrote: (n: number) => (n === 1 ? "Wrote 1 file" : `Wrote ${String(n)} files`),
+  edited: (n: number) =>
+    n === 1 ? "Edited 1 file" : `Edited ${String(n)} files`,
+  ran: (n: number) => (n === 1 ? "Ran 1 command" : `Ran ${String(n)} commands`),
+  other: (n: number) => `${String(n)} other`,
+  failed: (n: number) => `${String(n)} failed`,
+  rulesAdded: (n: number) =>
+    n === 1 ? "1 rule added" : `${String(n)} rules added`,
+  kindsJoin: ", ",
+  partsJoin: " · ",
+};
+
 export const MODE_LABEL: Record<ChatMode, string> = {
   ask: "Ask",
   acceptEdits: "Accept edits",

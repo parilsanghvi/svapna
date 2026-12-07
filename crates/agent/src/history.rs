@@ -1,11 +1,17 @@
 //! The task history sent to the model (P1.4 C3, G1, G2, A9), rebuilt byte-identically from records.
 
+use std::collections::HashMap;
+use std::fmt::Write as _;
+
 use serde_json::{Map, Value};
 use svapna_protocol::TaskRunState;
+use svapna_provider::gemini::estimate_tokens;
+use svapna_provider::gemini::request::function_response;
 use svapna_provider::{Message, Part, Role, ToolOutcome};
 
 use crate::records::{MODEL_COPY_FIELD, PROVIDER_FIELD};
 use crate::tail::Tail;
+use crate::tools::FINISH_TASK;
 
 /// The last `taskState` stored in a chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +29,8 @@ pub struct ChatHistory {
     open_model: Option<Vec<Part>>,
     last_task: Option<TaskMark>,
     tail: Tail,
+    user_starts: Vec<(u64, usize)>,
+    displays: HashMap<String, String>,
 }
 
 /// The harness note a resume stores after its `taskState running` (P1.5 R3, W4).
@@ -42,6 +50,85 @@ pub const DISCARDED_NOTE: &str = "[svapna harness note, not from the user] The u
 
 /// How every harness note begins (H1).
 pub const HARNESS_NOTE_PREFIX: &str = "[svapna harness note, not from the user]";
+
+/// How many paths the handoff note lists before `and N more` (CH1).
+pub const HANDOFF_PATHS: usize = 50;
+
+/// The handoff note after a `finish_task` close (CH1): each changed path and whether it was deleted, in record order.
+#[must_use]
+pub fn handoff_note<'a>(files: impl IntoIterator<Item = (&'a str, bool)>) -> String {
+    let mut paths = String::new();
+    let mut listed = 0usize;
+    let mut more = 0usize;
+    for (path, deleted) in files {
+        if listed == HANDOFF_PATHS {
+            more += 1;
+            continue;
+        }
+        if listed > 0 {
+            paths.push_str(", ");
+        }
+        paths.push_str(&serde_json::to_string(path).unwrap_or_default());
+        if deleted {
+            paths.push_str(" (deleted)");
+        }
+        listed += 1;
+    }
+    if listed == 0 {
+        paths.push_str("none");
+    }
+    if more > 0 {
+        let _ = write!(paths, ", and {more} more");
+    }
+    format!(
+        "{HARNESS_NOTE_PREFIX} The previous task is finished. Its summary is in your finish_task call above. Files it changed: {paths}. File contents and long results from earlier tasks are shortened in this history; read a file again before you rely on it."
+    )
+}
+
+/// How every stub of an earlier task's argument or result begins (CB4).
+pub const SHORTENED_PREFIX: &str = "[shortened by svapna:";
+
+/// Arguments and results over this many estimated tokens are shortened in earlier tasks (CB2, CB3).
+pub const SHORTEN_OVER_TOKENS: u64 = 500;
+
+/// The argument values CB2 shortens: tool name and argument name.
+const SHORTENED_ARGS: [(&str, &str); 4] = [
+    ("write_file", "content"),
+    ("edit_file", "oldString"),
+    ("edit_file", "newString"),
+    ("run_shell", "command"),
+];
+
+fn over_threshold(bytes: usize) -> bool {
+    estimate_tokens(bytes) > SHORTEN_OVER_TOKENS
+}
+
+fn value_bytes(value: &Value) -> usize {
+    match value {
+        Value::String(s) => s.len(),
+        other => serde_json::to_vec(other).map_or(0, |b| b.len()),
+    }
+}
+
+/// The stub of an earlier task's long argument (CB4).
+#[must_use]
+pub fn argument_stub(tool: &str, display: &str) -> String {
+    if tool == "run_shell" {
+        format!("{SHORTENED_PREFIX} a long command from an earlier task, {display}.]")
+    } else {
+        format!(
+            "{SHORTENED_PREFIX} {display}, from an earlier task. Read the file if you need its current text.]"
+        )
+    }
+}
+
+/// The stub of an earlier task's long result (CB4).
+#[must_use]
+pub fn result_stub(display: &str) -> String {
+    format!(
+        "{SHORTENED_PREFIX} {display}, from an earlier task. Run or read it again if you need it.]"
+    )
+}
 
 /// The harness note sent for a `layer1Reask` record (V2, H1): the prefix, then the errors.
 #[must_use]
@@ -70,6 +157,97 @@ impl ChatHistory {
     #[must_use]
     pub fn messages(&self) -> &[Message] {
         &self.messages
+    }
+
+    /// The conversation to send in the task whose opening user message is at `task_start` (CB1): earlier tasks' long arguments and results shortened (CB2 to CB5), the task's own entries as stored.
+    #[must_use]
+    pub fn request_messages(&self, task_start: Option<u64>) -> Vec<Message> {
+        let boundary = task_start
+            .and_then(|seq| {
+                self.user_starts
+                    .iter()
+                    .find(|(s, _)| *s == seq)
+                    .map(|(_, index)| *index)
+            })
+            .unwrap_or(0);
+        let (earlier, current) = self.messages.split_at(boundary.min(self.messages.len()));
+        let gemini_ids = gemini_call_ids(earlier);
+        earlier
+            .iter()
+            .map(|message| Message {
+                role: message.role,
+                parts: message
+                    .parts
+                    .iter()
+                    .map(|part| self.shortened(part, &gemini_ids))
+                    .collect(),
+            })
+            .chain(current.iter().cloned())
+            .collect()
+    }
+
+    fn display_of(&self, call_id: &str, name: &str) -> String {
+        self.displays
+            .get(call_id)
+            .cloned()
+            .unwrap_or_else(|| name.to_owned())
+    }
+
+    fn shortened(&self, part: &Part, gemini_ids: &HashMap<String, Value>) -> Part {
+        match part {
+            Part::ToolCall {
+                call_id,
+                name,
+                args,
+                provider,
+            } => {
+                let mut args = args.clone();
+                for (tool, key) in SHORTENED_ARGS {
+                    if name != tool {
+                        continue;
+                    }
+                    if let Some(value) = args.get_mut(key)
+                        && over_threshold(value_bytes(value))
+                    {
+                        let display = self.display_of(call_id, name);
+                        *value = Value::String(argument_stub(name, &display));
+                    }
+                }
+                Part::ToolCall {
+                    call_id: call_id.clone(),
+                    name: name.clone(),
+                    args,
+                    provider: provider.clone(),
+                }
+            }
+            Part::ToolResult {
+                call_id,
+                name,
+                outcome,
+                provider,
+            } if name != FINISH_TASK => {
+                let sent = function_response(part, gemini_ids.get(call_id))
+                    .and_then(|v| serde_json::to_vec(&v).ok())
+                    .map_or(0, |b| b.len());
+                if !over_threshold(sent) {
+                    return part.clone();
+                }
+                let stub = result_stub(&self.display_of(call_id, name));
+                let outcome = match outcome {
+                    ToolOutcome::Ok { .. } => ToolOutcome::Ok {
+                        output: Value::String(stub),
+                    },
+                    ToolOutcome::Error { .. } => ToolOutcome::Error { message: stub },
+                };
+                Part::ToolResult {
+                    call_id: call_id.clone(),
+                    name: name.clone(),
+                    outcome,
+                    provider: provider.clone(),
+                }
+            }
+            other => other.clone(),
+        }
     }
 
     /// The last `taskState` record seen, if any.
@@ -127,6 +305,10 @@ impl ChatHistory {
         let provider = record.get(PROVIDER_FIELD).filter(|v| !v.is_null()).cloned();
         match record.get("type").and_then(Value::as_str) {
             Some("userMessage") => {
+                self.close_model();
+                if let Some(seq) = record.get("seq").and_then(Value::as_u64) {
+                    self.user_starts.push((seq, self.messages.len()));
+                }
                 let joined: String = record.get("spans").and_then(Value::as_array).map_or_else(
                     String::new,
                     |spans| {
@@ -173,6 +355,9 @@ impl ChatHistory {
                     .get(MODEL_COPY_FIELD)
                     .cloned()
                     .and_then(|v| serde_json::from_value::<ToolOutcome>(v).ok());
+                if let (Some(call_id), Some(display)) = (text("callId"), text("display")) {
+                    self.displays.insert(call_id, display);
+                }
                 if let (Some(call_id), Some(name), Some(outcome)) =
                     (text("callId"), text("name"), outcome)
                 {
@@ -203,4 +388,21 @@ impl ChatHistory {
             _ => {}
         }
     }
+}
+
+/// svapna call id to Gemini's function-call id, from the tool calls' `provider` values, as the request sends them (I3).
+fn gemini_call_ids(messages: &[Message]) -> HashMap<String, Value> {
+    let mut ids = HashMap::new();
+    for part in messages.iter().flat_map(|m| &m.parts) {
+        if let Part::ToolCall {
+            call_id,
+            provider: Some(provider),
+            ..
+        } = part
+            && let Some(id) = provider.get("functionCall").and_then(|fc| fc.get("id"))
+        {
+            ids.insert(call_id.clone(), id.clone());
+        }
+    }
+    ids
 }

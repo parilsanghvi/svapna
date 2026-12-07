@@ -72,7 +72,7 @@ pub struct PendingClose {
     pub files: u64,
     /// The `tasks.jsonl` mirror, stored with the record.
     pub mirror: Option<Map<String, Value>>,
-    /// Whether the user's close or discard already stored its note (Q7).
+    /// Whether the close already stored its note (Q7, CH1).
     pub note_stored: bool,
 }
 
@@ -115,6 +115,8 @@ pub struct Tail {
     pub pending_close: Option<PendingClose>,
     /// A user's close or discard whose terminal `taskState` is stored and whose Q7 note is not yet.
     pub note_due: Option<(String, TaskRunState)>,
+    /// A `finish_task` close whose terminal `taskState` is stored and whose handoff note is not yet (CH3).
+    pub handoff_due: Option<PendingClose>,
     /// Tasks that already had their one reminder (P2.5 R2).
     reminded: Vec<String>,
     /// Init offers made in this chat, whether one was declined, and the ones answered yes (P2.4 N2, Q33).
@@ -287,9 +289,10 @@ impl Tail {
             "harnessNote" => {
                 if matches!(
                     record.get("kind").and_then(Value::as_str),
-                    Some("closed" | "discarded")
+                    Some("closed" | "discarded" | "handoff")
                 ) {
                     self.note_due = None;
+                    self.handoff_due = None;
                     if let Some(pending) = self.pending_close.as_mut() {
                         pending.note_stored = true;
                     }
@@ -407,11 +410,13 @@ impl Tail {
                 | TaskRunState::Discarded),
             ) => {
                 if matches!(s, TaskRunState::Finished | TaskRunState::Discarded) {
-                    self.note_due = self
-                        .pending_close
-                        .take()
-                        .filter(|p| !p.by_agent && !p.note_stored)
-                        .map(|p| (p.task_id, s));
+                    let closed = self.pending_close.take().filter(|p| !p.note_stored);
+                    self.note_due = closed
+                        .as_ref()
+                        .filter(|p| !p.by_agent)
+                        .map(|p| (p.task_id.clone(), s));
+                    self.handoff_due =
+                        closed.filter(|p| p.by_agent && s == TaskRunState::Finished);
                 }
                 self.terminal = Some((s, reason_of(record, "reason")));
                 self.pending_error = None;
@@ -424,6 +429,7 @@ impl Tail {
 
     fn start_run(&mut self, start: RunStart) {
         self.note_due = None;
+        self.handoff_due = None;
         self.run_start = Some(start);
         self.running_stored = false;
         self.terminal = None;
