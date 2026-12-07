@@ -323,29 +323,35 @@ fn t50_hooks_never_run() {
     assert!(std::fs::read_dir(&no_hooks).is_ok_and(|mut d| d.next().is_none()));
 }
 
-/// T-P2.2-51 (a, b, d): a junction at `svwt` refuses before anything is made; a junction at the clone folder makes the next call `damaged` (W2, G4, Y10).
-#[test]
-fn t51_svwt_and_clone_junctions() {
-    for target in ["repo", "victim"] {
-        let lab = Lab::new("t51");
-        let _ = lab.r1();
-        let to = lab.base().join(target);
-        junction(&lab.svwt, &to);
-        let before = snap(&to);
-        let chat = lab.chat();
-        let rec = lab.prepare(&chat, &lab.repo);
-        if target == "repo" {
-            assert!(
-                rec.state == WorkspaceState::Failed
-                    || rec.reason == Some(ReadOnlyReason::InsideClones),
-                "{target}: {rec:?}"
-            );
-        } else {
-            assert_eq!(rec.state, WorkspaceState::Failed, "{target}: {rec:?}");
-        }
-        same_snap(&before, &snap(&to), target);
-        std::fs::remove_dir(&lab.svwt).expect("drop junction");
+rows! { t51_svwt_row:
+    t51_svwt_junction_to_repo("repo");
+    t51_svwt_junction_to_victim("victim");
+}
+
+/// T-P2.2-51 (a, b): a junction at `svwt` refuses before anything is made (W2, G4, Y10); one junction target.
+fn t51_svwt_row(target: &str) {
+    let lab = Lab::new("t51");
+    let _ = lab.r1();
+    let to = lab.base().join(target);
+    junction(&lab.svwt, &to);
+    let before = snap(&to);
+    let chat = lab.chat();
+    let rec = lab.prepare(&chat, &lab.repo);
+    if target == "repo" {
+        assert!(
+            rec.state == WorkspaceState::Failed || rec.reason == Some(ReadOnlyReason::InsideClones),
+            "{target}: {rec:?}"
+        );
+    } else {
+        assert_eq!(rec.state, WorkspaceState::Failed, "{target}: {rec:?}");
     }
+    same_snap(&before, &snap(&to), target);
+    std::fs::remove_dir(&lab.svwt).expect("drop junction");
+}
+
+/// T-P2.2-51 (d): a junction at the clone folder makes the next call `damaged` (W2, G4, Y10).
+#[test]
+fn t51_clone_junction() {
     let lab = Lab::new("t51d");
     let _ = lab.r1();
     let (chat, rec, clone) = lab.ready();
@@ -472,7 +478,7 @@ fn t53_epoch_dated_edit() {
     );
 }
 
-/// One G4 row: plant, then commit and discard both refuse and the workspace is damaged; R1 and the victim are unchanged.
+/// T-P2.2-54: damaged git dir shapes: the call is refused and the workspace becomes `damaged` (G4, A10, K6, S1, M7); one G4 row: plant, then commit and discard both refuse and the workspace is damaged; R1 and the victim are unchanged.
 fn g4_row(name: &str, plant: impl FnOnce(&Lab, &Path, &str)) {
     let lab = Lab::new("t54");
     let _ = lab.r1();
@@ -518,10 +524,8 @@ fn g4_row(name: &str, plant: impl FnOnce(&Lab, &Path, &str)) {
     }
 }
 
-/// T-P2.2-54: damaged git dir shapes: the call is refused and the workspace becomes `damaged` (G4, A10, K6, S1, M7).
-#[test]
-fn t54_damaged_git_dir() {
-    g4_row("1 gitfile", |lab, clone, _| {
+rows! { g4_row:
+    t54_1_gitfile("1 gitfile", |lab, clone, _| {
         let _ = &lab;
         std::fs::rename(clone.join(".git"), clone.join("git-moved")).expect("move .git");
         std::fs::write(
@@ -530,60 +534,60 @@ fn t54_damaged_git_dir() {
         )
         .expect("gitfile");
     });
-    g4_row("2 commondir", |lab, clone, _| {
+    t54_2_commondir("2 commondir", |lab, clone, _| {
         std::fs::write(
             clone.join(".git/commondir"),
             lab.repo.join(".git").display().to_string(),
         )
         .expect("commondir");
     });
-    g4_row("3 refs junction", |lab, clone, _| {
+    t54_3_refs_junction("3 refs junction", |lab, clone, _| {
         let p = clone.join(".git/refs/heads/svapna");
         std::fs::remove_dir_all(&p).expect("rm refs");
         junction(&p, &lab.repo.join(".git/refs/heads"));
     });
-    g4_row("4 logs hard link", |lab, clone, _| {
+    t54_4_logs_hard_link("4 logs hard link", |lab, clone, _| {
         std::fs::create_dir_all(clone.join(".git/logs")).expect("logs");
         std::fs::hard_link(lab.victim.join("v.txt"), clone.join(".git/logs/HEAD"))
             .expect("hard link");
     });
-    g4_row("5 alternates", |lab, clone, _| {
+    t54_5_alternates("5 alternates", |lab, clone, _| {
         put(
             &clone.join(".git/objects/info"),
             "alternates",
             lab.repo.join(".git/objects").display().to_string(),
         );
     });
-    g4_row("6 grafts", |_, clone, _| {
+    t54_6_grafts("6 grafts", |_, clone, _| {
         put(&clone.join(".git/info"), "grafts", "");
     });
-    g4_row("7 shallow", |_, clone, _| {
+    t54_7_shallow("7 shallow", |_, clone, _| {
         put(&clone.join(".git"), "shallow", "");
     });
-    g4_row("8 config.worktree", |_, clone, _| {
+    t54_8_config_worktree("8 config.worktree", |_, clone, _| {
         put(&clone.join(".git"), "config.worktree", "");
     });
-    g4_row("9 .git junction", |_, clone, _| {
+    t54_9_git_junction("9 .git junction", |_, clone, _| {
         let copy = clone.join("git2");
         std::fs::rename(clone.join(".git"), &copy).expect("move");
         junction(&clone.join(".git"), &copy);
     });
-    g4_row("10 objects junction", |lab, clone, _| {
+    t54_10_objects_junction("10 objects junction", |lab, clone, _| {
         let p = clone.join(".git/objects");
         std::fs::rename(&p, clone.join("objects-moved")).expect("move");
         junction(&p, &lab.repo.join(".git/objects"));
     });
-    g4_row("12 inner hard link", |_, clone, _| {
+    t54_12_inner_hard_link("12 inner hard link", |_, clone, _| {
         std::fs::hard_link(clone.join(".git/index"), clone.join(".git/index2")).expect("hard link");
     });
-    g4_row("13 .git deleted", |_, clone, _| {
+    t54_13_git_deleted("13 .git deleted", |_, clone, _| {
         std::fs::remove_dir_all(clone.join(".git")).expect("rm .git");
     });
-    g4_row("14 rm -rf .git && git init", |lab, clone, _| {
+    t54_14_rm_rf_git_and_init("14 rm -rf .git && git init", |lab, clone, _| {
         std::fs::remove_dir_all(clone.join(".git")).expect("rm .git");
         lab.hg(clone, &["init", "-q"]);
     });
-    g4_row("15 baseline pruned", |lab, clone, s| {
+    t54_15_baseline_pruned("15 baseline pruned", |lab, clone, s| {
         let base = lab.hg(clone, &["rev-parse", &format!("{s}~1")]);
         let branch = lab.hg(clone, &["symbolic-ref", "HEAD"]);
         lab.hg(clone, &["update-ref", &branch, &base]);
@@ -593,7 +597,7 @@ fn t54_damaged_git_dir() {
             &["-c", "gc.reflogExpire=now", "gc", "-q", "--prune=now"],
         );
     });
-    g4_row("16 info junction", |lab, clone, _| {
+    t54_16_info_junction("16 info junction", |lab, clone, _| {
         let p = clone.join(".git/info");
         std::fs::remove_dir_all(&p).expect("rm info");
         junction(&p, &lab.victim);
@@ -617,210 +621,162 @@ fn t54_head_symlink() {
     });
 }
 
-/// T-P2.2-55: owned files are put back before every call, flagged `configRestored`; nothing planted runs (G5, A10, K6, M3, M4, M7, Y12, Y15).
-#[test]
-fn t55_owned_files_restored() {
-    let rows: Vec<RowClone<'_>> = vec![
-        (
-            "a fsmonitor",
-            Box::new(|lab, clone| cfg(lab, clone, "core.fsmonitor", &marker_cmd(lab))),
-        ),
-        (
-            "b hooksPath",
-            Box::new(|lab, clone| {
-                let hooks = clone.join(".git").join("myhooks");
-                for name in HOOKS {
-                    put(&hooks, name, lab.marker_script(name));
-                }
-                cfg(
-                    lab,
-                    clone,
-                    "core.hooksPath",
-                    &hooks.display().to_string().replace('\\', "/"),
-                );
-            }),
-        ),
-        (
-            "c filter",
-            Box::new(|lab, clone| {
-                cfg(lab, clone, "filter.x.clean", &marker_cmd(lab));
-                cfg(lab, clone, "filter.x.smudge", &marker_cmd(lab));
-                put(clone, ".gitattributes", "* filter=x\n");
-            }),
-        ),
-        (
-            "d include",
-            Box::new(|lab, clone| {
-                put(
-                    &lab.victim,
-                    "evil.gitconfig",
-                    format!("[core]\n\tfsmonitor = {}\n", marker_cmd(lab)),
-                );
-                cfg(
-                    lab,
-                    clone,
-                    "include.path",
-                    &lab.victim
-                        .join("evil.gitconfig")
-                        .display()
-                        .to_string()
-                        .replace('\\', "/"),
-                );
-            }),
-        ),
-        (
-            "g gpgsign",
-            Box::new(|lab, clone| {
-                cfg(lab, clone, "commit.gpgsign", "true");
-                cfg(lab, clone, "gpg.program", &marker_cmd(lab));
-            }),
-        ),
-        (
-            "h remote",
-            Box::new(|lab, clone| {
-                cfg(
-                    lab,
-                    clone,
-                    "remote.origin.url",
-                    &lab.repo.display().to_string(),
-                );
-            }),
-        ),
-        (
-            "j worktree",
-            Box::new(|lab, clone| {
-                cfg(
-                    lab,
-                    clone,
-                    "core.worktree",
-                    &lab.victim.display().to_string().replace('\\', "/"),
-                );
-            }),
-        ),
-        (
-            "k bare",
-            Box::new(|lab, clone| cfg(lab, clone, "core.bare", "true")),
-        ),
-        (
-            "n autocrlf",
-            Box::new(|lab, clone| cfg(lab, clone, "core.autocrlf", "true")),
-        ),
-        (
-            "w logallrefupdates",
-            Box::new(|lab, clone| cfg(lab, clone, "core.logallrefupdates", "true")),
-        ),
-        (
-            "q exclude emptied",
-            Box::new(|_, clone| {
-                std::fs::write(clone.join(".git/info/exclude"), "").expect("exclude");
-            }),
-        ),
-        (
-            "r exclude star",
-            Box::new(|_, clone| {
-                std::fs::write(clone.join(".git/info/exclude"), "*\n").expect("exclude");
-            }),
-        ),
-        (
-            "s exclude not-star",
-            Box::new(|_, clone| {
-                std::fs::write(clone.join(".git/info/exclude"), "!*\n").expect("exclude");
-            }),
-        ),
-        (
-            "u read-only config",
-            Box::new(|lab, clone| {
-                cfg(lab, clone, "core.fsmonitor", &marker_cmd(lab));
-                let p = clone.join(".git/config");
-                let mut perms = std::fs::metadata(&p).expect("meta").permissions();
-                perms.set_readonly(true);
-                std::fs::set_permissions(&p, perms).expect("ro");
-            }),
-        ),
-        (
-            "v exclude folder",
-            Box::new(|_, clone| {
-                let p = clone.join(".git/info/exclude");
-                std::fs::remove_file(&p).expect("rm");
-                std::fs::create_dir_all(p.join("inner")).expect("folder");
-            }),
-        ),
-        (
-            "y info/attributes",
-            Box::new(|_, clone| {
-                put(&clone.join(".git/info"), "attributes", "* text eol=crlf\n");
-            }),
-        ),
-    ];
-    for (name, plant) in rows {
-        let modes: &[bool] = if [
-            "a fsmonitor",
-            "b hooksPath",
-            "c filter",
-            "q exclude emptied",
-        ]
-        .contains(&name)
-        {
-            &[false, true]
-        } else {
-            &[false]
-        };
-        for &discard in modes {
-            let lab = Lab::new("t55");
-            let _ = lab.r1();
-            let (chat, rec, clone) = lab.ready();
-            let s = rec.baseline_commit.clone().expect("baseline");
-            let config = std::fs::read(clone.join(".git/config")).expect("config");
-            let exclude = std::fs::read(clone.join(".git/info/exclude")).expect("exclude");
-            let victim = snap(&lab.victim);
-            put(&clone, "src/a.txt", "edit\n");
-            put(&clone, "new.log", "ignored\n");
-            plant(&lab, &clone);
-            let flags = if discard {
-                lab.discard(&chat, Some(&s))
-                    .unwrap_or_else(|e| panic!("{name}: {e}"))
-                    .flags
-            } else {
-                let c = lab
-                    .commit(&chat, Some(&s), "x")
-                    .unwrap_or_else(|e| panic!("{name}: {e}"));
-                let commit = c
-                    .commit
-                    .clone()
-                    .unwrap_or_else(|| panic!("{name}: no commit"));
-                let tree = lab.tree(&clone, &commit);
-                assert_eq!(tree["src/a.txt"].1, lab.blob_id(b"edit\n"), "{name}");
-                assert!(
-                    !tree.contains_key("new.log"),
-                    "{name}: an ignored file was committed"
-                );
-                c.flags
-            };
-            assert!(
-                flags.contains(&TaskFlag::ConfigRestored),
-                "{name}: {flags:?}"
-            );
-            assert_eq!(
-                std::fs::read(clone.join(".git/config")).expect("config"),
-                config,
-                "{name}"
-            );
-            assert_eq!(
-                std::fs::read(clone.join(".git/info/exclude")).expect("exclude"),
-                exclude,
-                "{name}"
-            );
-            assert!(!clone.join(".git/info/attributes").exists(), "{name}");
-            assert!(
-                !clone.join(".git/logs").exists(),
-                "{name}: a reflog was written"
-            );
-            lab.no_marker();
-            if name != "d include" {
-                same_snap(&victim, &snap(&lab.victim), name);
-            }
-        }
+/// T-P2.2-55: owned files are put back before every call, flagged `configRestored`; nothing planted runs (G5, A10, K6, M3, M4, M7, Y12, Y15); one row, by commit or by discard.
+fn t55_row(name: &str, discard: bool, plant: impl FnOnce(&Lab, &Path)) {
+    let lab = Lab::new("t55");
+    let _ = lab.r1();
+    let (chat, rec, clone) = lab.ready();
+    let s = rec.baseline_commit.clone().expect("baseline");
+    let config = std::fs::read(clone.join(".git/config")).expect("config");
+    let exclude = std::fs::read(clone.join(".git/info/exclude")).expect("exclude");
+    let victim = snap(&lab.victim);
+    put(&clone, "src/a.txt", "edit\n");
+    put(&clone, "new.log", "ignored\n");
+    plant(&lab, &clone);
+    let flags = if discard {
+        lab.discard(&chat, Some(&s))
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .flags
+    } else {
+        let c = lab
+            .commit(&chat, Some(&s), "x")
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let commit = c
+            .commit
+            .clone()
+            .unwrap_or_else(|| panic!("{name}: no commit"));
+        let tree = lab.tree(&clone, &commit);
+        assert_eq!(tree["src/a.txt"].1, lab.blob_id(b"edit\n"), "{name}");
+        assert!(
+            !tree.contains_key("new.log"),
+            "{name}: an ignored file was committed"
+        );
+        c.flags
+    };
+    assert!(
+        flags.contains(&TaskFlag::ConfigRestored),
+        "{name}: {flags:?}"
+    );
+    assert_eq!(
+        std::fs::read(clone.join(".git/config")).expect("config"),
+        config,
+        "{name}"
+    );
+    assert_eq!(
+        std::fs::read(clone.join(".git/info/exclude")).expect("exclude"),
+        exclude,
+        "{name}"
+    );
+    assert!(!clone.join(".git/info/attributes").exists(), "{name}");
+    assert!(
+        !clone.join(".git/logs").exists(),
+        "{name}: a reflog was written"
+    );
+    lab.no_marker();
+    if name != "d include" {
+        same_snap(&victim, &snap(&lab.victim), name);
     }
+}
+
+fn plant_fsmonitor(lab: &Lab, clone: &Path) {
+    cfg(lab, clone, "core.fsmonitor", &marker_cmd(lab));
+}
+
+fn plant_hooks_path(lab: &Lab, clone: &Path) {
+    let hooks = clone.join(".git").join("myhooks");
+    for name in HOOKS {
+        put(&hooks, name, lab.marker_script(name));
+    }
+    cfg(
+        lab,
+        clone,
+        "core.hooksPath",
+        &hooks.display().to_string().replace('\\', "/"),
+    );
+}
+
+fn plant_filter(lab: &Lab, clone: &Path) {
+    cfg(lab, clone, "filter.x.clean", &marker_cmd(lab));
+    cfg(lab, clone, "filter.x.smudge", &marker_cmd(lab));
+    put(clone, ".gitattributes", "* filter=x\n");
+}
+
+fn plant_exclude_emptied(_: &Lab, clone: &Path) {
+    std::fs::write(clone.join(".git/info/exclude"), "").expect("exclude");
+}
+
+rows! { t55_row:
+    t55_a_fsmonitor("a fsmonitor", false, plant_fsmonitor);
+    t55_a_fsmonitor_discard("a fsmonitor", true, plant_fsmonitor);
+    t55_b_hookspath("b hooksPath", false, plant_hooks_path);
+    t55_b_hookspath_discard("b hooksPath", true, plant_hooks_path);
+    t55_c_filter("c filter", false, plant_filter);
+    t55_c_filter_discard("c filter", true, plant_filter);
+    t55_d_include("d include", false, |lab, clone| {
+        put(
+            &lab.victim,
+            "evil.gitconfig",
+            format!("[core]\n\tfsmonitor = {}\n", marker_cmd(lab)),
+        );
+        cfg(
+            lab,
+            clone,
+            "include.path",
+            &lab.victim
+                .join("evil.gitconfig")
+                .display()
+                .to_string()
+                .replace('\\', "/"),
+        );
+    });
+    t55_g_gpgsign("g gpgsign", false, |lab, clone| {
+        cfg(lab, clone, "commit.gpgsign", "true");
+        cfg(lab, clone, "gpg.program", &marker_cmd(lab));
+    });
+    t55_h_remote("h remote", false, |lab, clone| {
+        cfg(
+            lab,
+            clone,
+            "remote.origin.url",
+            &lab.repo.display().to_string(),
+        );
+    });
+    t55_j_worktree("j worktree", false, |lab, clone| {
+        cfg(
+            lab,
+            clone,
+            "core.worktree",
+            &lab.victim.display().to_string().replace('\\', "/"),
+        );
+    });
+    t55_k_bare("k bare", false, |lab, clone| cfg(lab, clone, "core.bare", "true"));
+    t55_n_autocrlf("n autocrlf", false, |lab, clone| cfg(lab, clone, "core.autocrlf", "true"));
+    t55_w_logallrefupdates("w logallrefupdates", false, |lab, clone| {
+        cfg(lab, clone, "core.logallrefupdates", "true");
+    });
+    t55_q_exclude_emptied("q exclude emptied", false, plant_exclude_emptied);
+    t55_q_exclude_emptied_discard("q exclude emptied", true, plant_exclude_emptied);
+    t55_r_exclude_star("r exclude star", false, |_, clone| {
+        std::fs::write(clone.join(".git/info/exclude"), "*\n").expect("exclude");
+    });
+    t55_s_exclude_not_star("s exclude not-star", false, |_, clone| {
+        std::fs::write(clone.join(".git/info/exclude"), "!*\n").expect("exclude");
+    });
+    t55_u_read_only_config("u read-only config", false, |lab, clone| {
+        cfg(lab, clone, "core.fsmonitor", &marker_cmd(lab));
+        let p = clone.join(".git/config");
+        let mut perms = std::fs::metadata(&p).expect("meta").permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&p, perms).expect("ro");
+    });
+    t55_v_exclude_folder("v exclude folder", false, |_, clone| {
+        let p = clone.join(".git/info/exclude");
+        std::fs::remove_file(&p).expect("rm");
+        std::fs::create_dir_all(p.join("inner")).expect("folder");
+    });
+    t55_y_info_attributes("y info/attributes", false, |_, clone| {
+        put(&clone.join(".git/info"), "attributes", "* text eol=crlf\n");
+    });
 }
 
 fn marker_cmd(lab: &Lab) -> String {

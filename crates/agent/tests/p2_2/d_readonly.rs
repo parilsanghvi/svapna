@@ -4,9 +4,6 @@ use svapna_protocol::{ReadOnlyReason, WorkspaceKind, WorkspaceState};
 
 use crate::h::*;
 
-type MidRow<'a> = (&'a str, Box<dyn Fn(&Lab, &R1)>, bool);
-type FilterRow<'a> = (&'a str, Box<dyn Fn(&Lab)>, bool);
-
 fn reason_of(lab: &Lab, folder: &std::path::Path) -> Option<ReadOnlyReason> {
     let chat = lab.chat_on(folder);
     let rec = lab.prepare(&chat, folder);
@@ -57,86 +54,61 @@ fn t63_git_missing() {
     no_clone(&lab);
 }
 
-/// T-P2.2-64: mid-operation checkouts are read-only with the exact message; bisect is not; the checkout's index is untouched (N1, N2, M1, A6, Y14 on Q27).
-#[test]
-fn t64_mid_operation() {
-    let rows: Vec<MidRow<'_>> = vec![
-        (
-            "a conflicted merge",
-            Box::new(|lab, _| conflict(lab, "merge")),
-            true,
-        ),
-        (
-            "b merge --no-commit",
-            Box::new(|lab, _| {
-                lab.hg(
-                    &lab.repo,
-                    &["merge", "-q", "--no-commit", "--no-ff", "other"],
-                );
-            }),
-            true,
-        ),
-        (
-            "d rebase --apply conflict",
-            Box::new(|lab, _| conflict(lab, "rebase")),
-            true,
-        ),
-        (
-            "f cherry-pick conflict",
-            Box::new(|lab, _| conflict(lab, "cherry-pick")),
-            true,
-        ),
-        (
-            "h revert conflict",
-            Box::new(|lab, r| {
-                lab.put("src/a.txt", "rewritten\n");
-                lab.hg(&lab.repo, &["commit", "-q", "-am", "rewrite"]);
-                let _ = lab.hg_out(&lab.repo, &["revert", "--no-edit", &r.c2]);
-            }),
-            true,
-        ),
-        (
-            "i stash pop conflict",
-            Box::new(|lab, _| {
-                lab.put("g.txt", "stashed\n");
-                lab.hg(&lab.repo, &["stash", "-q"]);
-                lab.put("g.txt", "committed\n");
-                lab.hg(&lab.repo, &["commit", "-q", "-am", "g"]);
-                let _ = lab.hg_out(&lab.repo, &["stash", "pop", "-q"]);
-            }),
-            true,
-        ),
-        (
-            "j bisect",
-            Box::new(|lab, r| {
-                lab.hg(&lab.repo, &["bisect", "start", "HEAD", &r.c1]);
-            }),
-            false,
-        ),
-    ];
-    for (name, setup, mid) in rows {
-        let lab = Lab::new("t64");
-        let r = lab.r1();
-        setup(&lab, &r);
-        let index = snap(&lab.repo.join(".git"));
-        let chat = lab.chat();
-        let rec = lab.prepare(&chat, &lab.repo);
-        if mid {
-            assert_eq!(
-                rec.reason,
-                Some(ReadOnlyReason::MidOperation),
-                "{name}: {rec:?}"
-            );
-            assert_eq!(
-                rec.message.as_deref(),
-                Some("Finish or abort the merge in your checkout, then start a new chat.")
-            );
-            no_clone(&lab);
-        } else {
-            assert_eq!(rec.state, WorkspaceState::Ready, "{name}: {rec:?}");
-        }
-        same_snap(&index, &snap(&lab.repo.join(".git")), name);
+/// T-P2.2-64: mid-operation checkouts are read-only with the exact message; bisect is not; the checkout's index is untouched (N1, N2, M1, A6, Y14 on Q27); one row.
+fn t64_row(name: &str, mid: bool, setup: impl FnOnce(&Lab, &R1)) {
+    let lab = Lab::new("t64");
+    let r = lab.r1();
+    setup(&lab, &r);
+    let index = snap(&lab.repo.join(".git"));
+    let chat = lab.chat();
+    let rec = lab.prepare(&chat, &lab.repo);
+    if mid {
+        assert_eq!(
+            rec.reason,
+            Some(ReadOnlyReason::MidOperation),
+            "{name}: {rec:?}"
+        );
+        assert_eq!(
+            rec.message.as_deref(),
+            Some("Finish or abort the merge in your checkout, then start a new chat.")
+        );
+        no_clone(&lab);
+    } else {
+        assert_eq!(rec.state, WorkspaceState::Ready, "{name}: {rec:?}");
     }
+    same_snap(&index, &snap(&lab.repo.join(".git")), name);
+}
+
+rows! { t64_row:
+    t64_a_conflicted_merge("a conflicted merge", true, |lab, _| conflict(lab, "merge"));
+    t64_b_merge_no_commit("b merge --no-commit", true, |lab, _| {
+        lab.hg(
+            &lab.repo,
+            &["merge", "-q", "--no-commit", "--no-ff", "other"],
+        );
+    });
+    t64_d_rebase_apply_conflict("d rebase --apply conflict", true, |lab, _| conflict(lab, "rebase"));
+    t64_f_cherry_pick_conflict("f cherry-pick conflict", true, |lab, _| conflict(lab, "cherry-pick"));
+    t64_h_revert_conflict("h revert conflict", true, |lab, r| {
+        lab.put("src/a.txt", "rewritten\n");
+        lab.hg(&lab.repo, &["commit", "-q", "-am", "rewrite"]);
+        let _ = lab.hg_out(&lab.repo, &["revert", "--no-edit", &r.c2]);
+    });
+    t64_i_stash_pop_conflict("i stash pop conflict", true, |lab, _| {
+        lab.put("g.txt", "stashed\n");
+        lab.hg(&lab.repo, &["stash", "-q"]);
+        lab.put("g.txt", "committed\n");
+        lab.hg(&lab.repo, &["commit", "-q", "-am", "g"]);
+        let _ = lab.hg_out(&lab.repo, &["stash", "pop", "-q"]);
+    });
+    t64_j_bisect("j bisect", false, |lab, r| {
+        lab.hg(&lab.repo, &["bisect", "start", "HEAD", &r.c1]);
+    });
+}
+
+/// T-P2.2-64 (e): a `git am` in progress is mid-operation.
+#[test]
+fn t64_e_git_am() {
     let lab = Lab::new("t64e");
     let _ = lab.r1();
     std::fs::create_dir_all(lab.repo.join(".git/rebase-apply")).expect("am");
@@ -163,9 +135,9 @@ fn conflict(lab: &Lab, how: &str) {
     };
 }
 
-/// T-P2.2-65: submodules at the base are read-only; an untracked `.gitmodules` alone is not (N1, A6).
+/// T-P2.2-65 (a, d): a committed `.gitmodules` is read-only, also once deleted in the work tree (N1, A6).
 #[test]
-fn t65_submodules() {
+fn t65_a_d_gitmodules() {
     let lab = Lab::new("t65a");
     let _ = lab.r1();
     lab.put(
@@ -181,7 +153,11 @@ fn t65_submodules() {
         Some(ReadOnlyReason::Submodules),
         "d deleted in the work tree"
     );
+}
 
+/// T-P2.2-65 (b, c): a gitlink at the base is read-only (N1, A6).
+#[test]
+fn t65_b_c_gitlink() {
     let lab = Lab::new("t65b");
     let r = lab.r1();
     lab.hg(
@@ -199,7 +175,11 @@ fn t65_submodules() {
         Some(ReadOnlyReason::Submodules),
         "b, c a gitlink"
     );
+}
 
+/// T-P2.2-65 (e): an untracked `.gitmodules` alone is not read-only (N1, A6).
+#[test]
+fn t65_e_untracked_gitmodules() {
     let lab = Lab::new("t65e");
     let _ = lab.r1();
     lab.put(".gitmodules", "[submodule \"x\"]\n");
@@ -207,101 +187,55 @@ fn t65_submodules() {
     assert_eq!(read(&clone.join(".gitmodules")), b"[submodule \"x\"]\n");
 }
 
-/// T-P2.2-66: filters named at the base, in the work tree, by macro, by a configured driver, in `info/attributes`; not when commented, unset or undefined (N1, A6, Y14 on Q21).
-#[test]
-fn t66_filters() {
-    let rows: Vec<FilterRow<'_>> = vec![
-        (
-            "a base lfs",
-            Box::new(|lab| {
-                commit_attr(
-                    lab,
-                    ".gitattributes",
-                    "*.bin filter=lfs diff=lfs merge=lfs -text\n",
-                );
-            }),
-            true,
-        ),
-        (
-            "b work tree only",
-            Box::new(|lab| {
-                lab.put(".gitattributes", "*.bin filter=lfs\n");
-            }),
-            true,
-        ),
-        (
-            "c subfolder",
-            Box::new(|lab| commit_attr(lab, "assets/.gitattributes", "*.psd filter=lfs\n")),
-            true,
-        ),
-        (
-            "d edited",
-            Box::new(|lab| {
-                commit_attr(lab, ".gitattributes", "*.txt text\n");
-                lab.put(".gitattributes", "*.txt text\n*.bin filter=lfs\n");
-            }),
-            true,
-        ),
-        (
-            "e macro",
-            Box::new(|lab| commit_attr(lab, ".gitattributes", "[attr]big filter=lfs\n*.psd big\n")),
-            true,
-        ),
-        (
-            "f local driver",
-            Box::new(|lab| {
-                lab.hg(&lab.repo, &["config", "filter.crypt.clean", "cat"]);
-                lab.hg(&lab.repo, &["config", "filter.crypt.smudge", "cat"]);
-                commit_attr(lab, ".gitattributes", "*.secret filter=crypt\n");
-            }),
-            true,
-        ),
-        (
-            "h undefined driver",
-            Box::new(|lab| commit_attr(lab, ".gitattributes", "*.secret filter=nodriver\n")),
-            false,
-        ),
-        (
-            "i process driver",
-            Box::new(|lab| {
-                lab.hg(&lab.repo, &["config", "filter.crypt.process", "cat"]);
-                commit_attr(lab, ".gitattributes", "*.secret filter=crypt\n");
-            }),
-            true,
-        ),
-        (
-            "j commented",
-            Box::new(|lab| commit_attr(lab, ".gitattributes", "# *.bin filter=lfs\n")),
-            false,
-        ),
-        (
-            "k unset",
-            Box::new(|lab| commit_attr(lab, ".gitattributes", "*.bin -filter\n*.c !filter\n")),
-            false,
-        ),
-        (
-            "l info/attributes",
-            Box::new(|lab| {
-                put(
-                    &lab.repo.join(".git/info"),
-                    "attributes",
-                    "*.bin filter=lfs\n",
-                );
-            }),
-            true,
-        ),
-    ];
-    for (name, setup, filters) in rows {
-        let lab = Lab::new("t66");
-        let _ = lab.r1();
-        setup(&lab);
-        let got = reason_of(&lab, &lab.repo);
-        if filters {
-            assert_eq!(got, Some(ReadOnlyReason::Filters), "{name}");
-        } else {
-            assert_eq!(got, None, "{name}");
-        }
+/// T-P2.2-66: filters named at the base, in the work tree, by macro, by a configured driver, in `info/attributes`; not when commented, unset or undefined (N1, A6, Y14 on Q21); one row.
+fn t66_row(name: &str, filters: bool, setup: impl FnOnce(&Lab)) {
+    let lab = Lab::new("t66");
+    let _ = lab.r1();
+    setup(&lab);
+    let got = reason_of(&lab, &lab.repo);
+    if filters {
+        assert_eq!(got, Some(ReadOnlyReason::Filters), "{name}");
+    } else {
+        assert_eq!(got, None, "{name}");
     }
+}
+
+rows! { t66_row:
+    t66_a_base_lfs("a base lfs", true, |lab| {
+        commit_attr(
+            lab,
+            ".gitattributes",
+            "*.bin filter=lfs diff=lfs merge=lfs -text\n",
+        );
+    });
+    t66_b_work_tree_only("b work tree only", true, |lab| {
+        lab.put(".gitattributes", "*.bin filter=lfs\n");
+    });
+    t66_c_subfolder("c subfolder", true, |lab| commit_attr(lab, "assets/.gitattributes", "*.psd filter=lfs\n"));
+    t66_d_edited("d edited", true, |lab| {
+        commit_attr(lab, ".gitattributes", "*.txt text\n");
+        lab.put(".gitattributes", "*.txt text\n*.bin filter=lfs\n");
+    });
+    t66_e_macro("e macro", true, |lab| commit_attr(lab, ".gitattributes", "[attr]big filter=lfs\n*.psd big\n"));
+    t66_f_local_driver("f local driver", true, |lab| {
+        lab.hg(&lab.repo, &["config", "filter.crypt.clean", "cat"]);
+        lab.hg(&lab.repo, &["config", "filter.crypt.smudge", "cat"]);
+        commit_attr(lab, ".gitattributes", "*.secret filter=crypt\n");
+    });
+    t66_h_undefined_driver("h undefined driver", false, |lab| commit_attr(lab, ".gitattributes", "*.secret filter=nodriver\n"));
+    t66_i_process_driver("i process driver", true, |lab| {
+        lab.hg(&lab.repo, &["config", "filter.crypt.process", "cat"]);
+        commit_attr(lab, ".gitattributes", "*.secret filter=crypt\n");
+    });
+    t66_j_commented("j commented", false, |lab| commit_attr(lab, ".gitattributes", "# *.bin filter=lfs\n"));
+    t66_k_unset("k unset", false, |lab| commit_attr(lab, ".gitattributes", "*.bin -filter\n*.c !filter\n"));
+    t66_l_info_attributes("l info/attributes", true, |lab| {
+        put(
+            &lab.repo.join(".git/info"),
+            "attributes",
+            "*.bin filter=lfs\n",
+        );
+    });
 }
 
 fn commit_attr(lab: &Lab, path: &str, text: &str) {

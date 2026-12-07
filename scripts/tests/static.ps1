@@ -450,7 +450,8 @@ Test-Case 'T-P1.0-28' 'workflow: named Windows image, PS 5.1 ci.ps1, SHA pins, n
                 "github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'",
                 "github.event_name == 'schedule' && steps.daily.outputs.skip == 'true'",
                 "!cancelled() && github.event_name == 'schedule' && steps.full.outputs.build_ok == 'true'",
-                "!cancelled() && github.event_name == 'schedule' && needs.ci.result != 'success'"
+                "!cancelled() && github.event_name == 'schedule' && needs.ci.result != 'success'",
+                "github.event.action != 'edited' || github.event.changes.base != null"
             )
             if ($allowedIf -cnotcontains $cond) { "${wf}: if: condition outside the allowed mode/gate tests: '$cond' (N2, C24.8)" }
         }
@@ -466,6 +467,95 @@ Test-Case 'T-P1.0-28' 'workflow: named Windows image, PS 5.1 ci.ps1, SHA pins, n
 $ciYml = if (Test-Path -LiteralPath '.github/workflows/ci.yml') { Read-Text '.github/workflows/ci.yml' } else { '' }
 $ciSteps = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Job -eq 'ci' })
 $ciJobs = Get-WorkflowJobs $ciYml
+
+# A small evaluator for ci.yml's GitHub Actions expressions: literals, contexts, ==, !=, &&, ||, !, parentheses and format().
+function Test-GhTruthy($Value) {
+    if ($null -eq $Value) { return $false }
+    if ($Value -is [bool]) { return $Value }
+    if ($Value -is [string]) { return $Value -ne '' }
+    if ($Value -is [int] -or $Value -is [long] -or $Value -is [double]) { return $Value -ne 0 }
+    return $true
+}
+function Test-GhEqual($A, $B) {
+    if ($null -eq $A -or $null -eq $B) { return ($null -eq $A) -and ($null -eq $B) }
+    return [string]$A -eq [string]$B
+}
+function Read-GhNext { $t = $script:ghToks[$script:ghPos]; $script:ghPos++; $t }
+function Test-GhPeek([string[]]$Ops) { $script:ghPos -lt $script:ghToks.Count -and $Ops -ccontains $script:ghToks[$script:ghPos] }
+function Read-GhPrimary {
+    if ($script:ghPos -ge $script:ghToks.Count) { throw 'unexpected end of expression' }
+    $t = Read-GhNext
+    if ($t -eq '(') { $v = Read-GhOr; if ((Read-GhNext) -ne ')') { throw 'missing )' }; return , $v }
+    if ($t.StartsWith("'")) { return $t.Substring(1, $t.Length - 2).Replace("''", "'") }
+    if ($t -match '^\d+$') { return [int]$t }
+    if ($t -ceq 'null') { return $null }
+    if ($t -ceq 'true') { return $true }
+    if ($t -ceq 'false') { return $false }
+    if ($t -ceq 'format') {
+        if ((Read-GhNext) -ne '(') { throw 'format without (' }
+        $parts = New-Object System.Collections.Generic.List[object]
+        $parts.Add((Read-GhOr))
+        while (Test-GhPeek @(',')) { $null = Read-GhNext; $parts.Add((Read-GhOr)) }
+        if ((Read-GhNext) -ne ')') { throw 'format without )' }
+        $s = [string]$parts[0]
+        for ($i = 1; $i -lt $parts.Count; $i++) { $s = $s.Replace('{' + ($i - 1) + '}', [string]$parts[$i]) }
+        return $s
+    }
+    if ($t -match '^[A-Za-z_]') {
+        if (-not $script:ghCtx.ContainsKey($t)) { throw "unknown context '$t'" }
+        return , $script:ghCtx[$t]
+    }
+    throw "unexpected token '$t'"
+}
+function Read-GhUnary { if (Test-GhPeek @('!')) { $null = Read-GhNext; return -not (Test-GhTruthy (Read-GhUnary)) }; return , (Read-GhPrimary) }
+function Read-GhCmp {
+    $l = Read-GhUnary
+    while (Test-GhPeek @('==', '!=')) {
+        $op = Read-GhNext
+        $r = Read-GhUnary
+        $l = if ($op -eq '==') { Test-GhEqual $l $r } else { -not (Test-GhEqual $l $r) }
+    }
+    return , $l
+}
+function Read-GhAnd { $l = Read-GhCmp; while (Test-GhPeek @('&&')) { $null = Read-GhNext; $r = Read-GhCmp; if (Test-GhTruthy $l) { $l = $r } }; return , $l }
+function Read-GhOr { $l = Read-GhAnd; while (Test-GhPeek @('||')) { $null = Read-GhNext; $r = Read-GhAnd; if (-not (Test-GhTruthy $l)) { $l = $r } }; return , $l }
+function Invoke-GhExpr([string]$Expr, [hashtable]$Ctx) {
+    $src = (Get-IfExpr $Expr.Trim()).Trim()
+    $toks = @([regex]::Matches($src, "'(?:[^']|'')*'|&&|\|\||==|!=|!|\(|\)|,|[A-Za-z_][\w.\-]*|\d+|\S") | ForEach-Object { $_.Value })
+    $script:ghToks = $toks
+    $script:ghPos = 0
+    $script:ghCtx = $Ctx
+    $v = Read-GhOr
+    if ($script:ghPos -ne $toks.Count) { throw "unparsed tail in '$src'" }
+    return , $v
+}
+
+# Each event the ci job can meet, with the contexts ci.yml reads.
+function Get-WorkflowEvents {
+    $pr = { param($Action, $Changes) @{ 'github.event_name' = 'pull_request'; 'github.event.action' = $Action; 'github.event.changes.base' = $Changes; 'github.event.pull_request.number' = 42; 'github.workflow' = 'CI'; 'github.run_id' = '9001' } }
+    $baseChange = @{ ref = @{ from = 'stack-1' } }
+    @(
+        @{ Label = 'opened'; Kind = 'run'; Ctx = (& $pr 'opened' $null) },
+        @{ Label = 'synchronize'; Kind = 'run'; Ctx = (& $pr 'synchronize' $null) },
+        @{ Label = 'reopened'; Kind = 'run'; Ctx = (& $pr 'reopened' $null) },
+        @{ Label = 'edited, base changed'; Kind = 'run'; Ctx = (& $pr 'edited' $baseChange) },
+        @{ Label = 'edited, title only'; Kind = 'edit'; Ctx = (& $pr 'edited' $null) },
+        @{ Label = 'edited, body only'; Kind = 'edit'; Ctx = (& $pr 'edited' $null) },
+        @{ Label = 'edited, title and body'; Kind = 'edit'; Ctx = (& $pr 'edited' $null) },
+        @{ Label = 'schedule'; Kind = 'daily'; Ctx = @{ 'github.event_name' = 'schedule'; 'github.event.action' = $null; 'github.event.changes.base' = $null; 'github.event.pull_request.number' = $null; 'github.workflow' = 'CI'; 'github.run_id' = '9002' } }
+    )
+}
+function Get-WorkflowRouting {
+    $c = [regex]::Match($ciYml, '(?ms)^concurrency:\s*\r?\n(.*?)(?=^\S)')
+    $head = if ($ciJobs.Contains('ci')) { $ciJobs['ci'].Head } else { '' }
+    @{
+        Group  = [regex]::Match($c.Groups[1].Value, '(?m)^\s+group:\s*(.+?)\s*$').Groups[1].Value
+        Cancel = [regex]::Match($c.Groups[1].Value, '(?m)^\s+cancel-in-progress:\s*(.+?)\s*$').Groups[1].Value
+        Name   = [regex]::Match($head, '(?m)^ {4}name:\s*(.+?)\s*$').Groups[1].Value
+        If     = [regex]::Match($head, '(?m)^ {4}if:\s*(.+?)\s*$').Groups[1].Value
+    }
+}
+
 $fullStep = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' -and $_.IfExpr -ceq "github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'" })
 $fullId = if ($fullStep.Count -eq 1) { $fullStep[0].Id } else { '' }
 # Every state a daily-path step can meet: event, gate output, full run's report, and how the steps before it ended.
@@ -512,13 +602,20 @@ Test-Case 'T-P1.0-80' 'workflow triggers: pull_request and a daily schedule only
 }
 
 Test-Case 'T-P1.0-81' 'a newer push to the same PR cancels the older run; the daily run is never cancelled (C24.1)' {
-    $c = [regex]::Match($ciYml, '(?ms)^concurrency:\s*\r?\n(.*?)(?=^\S)')
-    if (-not $c.Success) { 'no top-level concurrency block'; return }
-    $group = [regex]::Match($c.Groups[1].Value, '(?m)^\s+group:\s*(.+?)\s*$').Groups[1].Value
-    $cancel = [regex]::Match($c.Groups[1].Value, '(?m)^\s+cancel-in-progress:\s*(.+?)\s*$').Groups[1].Value
-    if ($group -notmatch 'github\.event\.pull_request\.number') { "concurrency group '$group' is not per pull request" }
-    if ($group -notmatch 'github\.run_id') { "concurrency group '$group' does not give scheduled runs a group of their own" }
-    if ($cancel -notmatch "^(true|\$\{\{\s*github\.event_name\s*==\s*'pull_request'\s*\}\})$") { "cancel-in-progress is '$cancel'" }
+    $w = Get-WorkflowRouting
+    if (-not $w.Group -or -not $w.Cancel) { 'no top-level concurrency group or cancel-in-progress'; return }
+    $ctx = { param($Ev, $Pr, $Run) @{ 'github.event_name' = $Ev; 'github.event.action' = $(if ($Ev -eq 'pull_request') { 'synchronize' } else { $null }); 'github.event.changes.base' = $null; 'github.event.pull_request.number' = $Pr; 'github.workflow' = 'CI'; 'github.run_id' = $Run } }
+    try {
+        $group = { param($c) [string](Invoke-GhExpr $w.Group $c) }
+        $p1 = & $group (& $ctx 'pull_request' 7 '1')
+        $s1 = & $group (& $ctx 'schedule' $null '4')
+        if ($p1 -cne (& $group (& $ctx 'pull_request' 7 '2'))) { 'two pushes to one pull request get different concurrency groups' }
+        if ($p1 -ceq (& $group (& $ctx 'pull_request' 8 '3'))) { 'two pull requests share a concurrency group' }
+        if ($s1 -ceq (& $group (& $ctx 'schedule' $null '5')) -or $s1 -ceq $p1) { 'a scheduled run shares a concurrency group' }
+        if (-not (Test-GhTruthy (Invoke-GhExpr $w.Cancel (& $ctx 'pull_request' 7 '2')))) { 'a newer push does not cancel the older run' }
+        if (Test-GhTruthy (Invoke-GhExpr $w.Cancel (& $ctx 'schedule' $null '4'))) { 'a scheduled run can be cancelled' }
+    }
+    catch { "the concurrency expressions: $($_.Exception.Message)" }
 }
 
 Test-Case 'T-P1.0-82' 'mode per event: PR changed against its base with a debug build; daily full release, or advisories when the gate skips (C24.1, C24.6, C24.7)' {
@@ -781,7 +878,9 @@ Test-Case 'T-P1.0-48' 'lockfiles committed; hooks and ci.ps1 use --locked / --fr
     foreach ($pair in @(@('scripts/ci.ps1', $ciPs1), @('.githooks/pre-push', $prePush))) {
         foreach ($line in ($pair[1] -split "`n")) {
             if ($line -match '^\s*#') { continue }
-            if ($line -cmatch '\bcargo\s+(clippy|test|build|deny)\b' -and $line -match "[&{]|^\s*run\s" -and $line -notmatch '--locked' -and $line -notmatch '--version') { "$($pair[0]): cargo call without --locked: $($line.Trim())" }
+            # A Stop-Ci message that names a cargo step runs nothing.
+            $cmd = $line -replace 'Stop-Ci\s+"[^"]*"', ''
+            if ($cmd -cmatch '\bcargo\s+(clippy|test|build|deny)\b' -and $cmd -match "[&{]|^\s*run\s" -and $cmd -notmatch '--locked' -and $cmd -notmatch '--version') { "$($pair[0]): cargo call without --locked: $($line.Trim())" }
             if ($line -cmatch 'pnpm\s[^\r\n]*\binstall\b' -and $line -notmatch '--frozen-lockfile' -and $line -notmatch '^\s*#|Write-Host|fail ') { "$($pair[0]): pnpm install without --frozen-lockfile: $($line.Trim())" }
         }
     }
@@ -868,9 +967,25 @@ Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C24.6)' 
         if ($pt -notmatch "\[ValidateSet\('debug',\s*'release'\)\]\[string\]\`$AppBuild\s*=\s*'release'") { 'ci.ps1 -AppBuild is not ValidateSet(debug, release) with default release' }
     }
     # The summary path changes where the summary goes, never which checks run.
-    foreach ($v in [regex]::Matches($ciPs1, '\$env:([A-Za-z_]+)(\s*=)?')) {
-        if (-not $v.Groups[2].Success -and $v.Groups[1].Value -notin @('GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT')) { "ci.ps1 reads environment variable $($v.Groups[1].Value)" }
+    # C24.6a, C24.6b, C24.11: each of these reads is pinned to its one line.
+    $cargoHomeLine = '$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ''.cargo'' }'
+    $envLines = @{
+        GITHUB_ACTIONS   = @('if ($env:GITHUB_ACTIONS -eq ''true'') { return $null }')
+        TEMP             = @('$oldTemp = $env:TEMP')
+        TMP              = @('$oldTmp = $env:TMP')
+        CARGO_HOME       = @($cargoHomeLine)
+        USERPROFILE      = @($cargoHomeLine)
+        SVAPNA_HOOK_FULL = @('$useRecord = $env:SVAPNA_HOOK_FULL -ne ''1''')
     }
+    foreach ($l in @($ciPs1 -split "`r?`n")) {
+        foreach ($v in [regex]::Matches($l, '\$env:([A-Za-z_]+)(\s*=(?!=))?')) {
+            $n = $v.Groups[1].Value
+            if ($v.Groups[2].Success -or @('GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT') -ccontains $n) { continue }
+            if (-not $envLines.ContainsKey($n) -or $envLines[$n] -cnotcontains $l.Trim()) { "ci.ps1 reads environment variable ${n}: $($l.Trim())" }
+        }
+    }
+    $envDrive = @($ciPs1 -split "`r?`n" | Where-Object { $_ -match '\bEnv:' -and $_ -notmatch '\$env:' })
+    if ($envDrive.Count -ne 1 -or $envDrive[0].Trim() -cne 'foreach ($v in @(Get-ChildItem Env: | Sort-Object Name)) {') { 'ci.ps1 reads the Env: drive outside the input key (C24.6b)' }
     # C24.4b: GITHUB_OUTPUT only carries the build report out; it never chooses a check.
     foreach ($l in @($ciPs1 -split "`r?`n" | Where-Object { $_ -match 'GITHUB_OUTPUT' })) {
         if ($l.Trim() -cne 'if ($Mode -eq ''full'' -and $env:GITHUB_OUTPUT) { [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "build_ok=true`n") }') { "ci.ps1 uses GITHUB_OUTPUT for more than the build report: $($l.Trim())" }
@@ -1393,7 +1508,7 @@ function New-FakeMetadata {
         (& $pkg 'svapna-app' 'app\src-tauri' @((& $dep 'svapna-ipc' $null $null), (& $dep 'mid' $null $null), (& $dep 'bld' 'build' $null), (& $dep 'devonly' 'dev' $null), (& $dep 'both' $null $null), (& $dep 'both' 'dev' $null), (& $dep 'tgt' $null 'cfg(windows)'), $serde)),
         (& $plain 'tfix'), (& $plain 'bld'), (& $plain 'devonly'), (& $plain 'both'), (& $plain 'tgt'), (& $plain 'leaf')
     )
-    [ordered]@{ packages = $pkgs; workspace_root = 'C:\ws' } | ConvertTo-Json -Depth 8
+    [ordered]@{ packages = $pkgs; workspace_root = 'C:\ws'; target_directory = 'C:\ws\target' } | ConvertTo-Json -Depth 8
 }
 $fakeMetadata = New-FakeMetadata
 function Get-ScopedPlan($Records, $Crates, [string]$FailWhy = '') {
@@ -1493,7 +1608,15 @@ $notifySteps = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Job -eq 'notify' }
 Test-Case 'T-P1.0-153/155' 'the notify job: needs ci, Windows, issues: write only, the job token, no checks or caches; the ci job keeps its name (C24.9, C24.5, N4)' {
     if ($null -eq $notify) { 'no notify job'; return }
     if ((@($ciJobs.Keys) -join ',') -cne 'ci,notify') { "jobs are '$(@($ciJobs.Keys) -join ', ')', expected ci and notify" }
-    if ($ciJobs['ci'].Head -match '(?m)^ {4}name:') { 'the ci job has a name:, which changes the required check' }
+    $w = Get-WorkflowRouting
+    foreach ($ev in (Get-WorkflowEvents)) {
+        try {
+            $runs = if ($w.If) { Test-GhTruthy (Invoke-GhExpr $w.If $ev.Ctx) } else { $true }
+            $name = if ($w.Name) { [string](Invoke-GhExpr $w.Name $ev.Ctx) } else { 'ci' }
+        }
+        catch { "the ci job's name or if: $($_.Exception.Message)"; continue }
+        if ($runs -and $name -cne 'ci') { "on $($ev.Label) the ci job runs as '$name', which changes the required check (C24.1a)" }
+    }
     if ($notify.Needs -notmatch '^\[?\s*ci\s*\]?$') { "the notify job needs '$($notify.Needs)', expected ci" }
     if ($notify.RunsOn -cne $ciJobs['ci'].RunsOn) { "the notify job runs on '$($notify.RunsOn)', not the ci job's image" }
     if ((@($notify.Permissions) -join ',') -cne 'issues=write') { "the notify job's permissions are '$(@($notify.Permissions) -join ', ')'" }
@@ -1575,6 +1698,829 @@ Test-Case 'T-P1.0-160 (pending)' 'third-party crates drop debug info in dev and 
     foreach ($k in @($s.Keys | Where-Object { $_ -match '^profile\.release' })) {
         if (@($s[$k] | Where-Object { $_ -match '^debug\s*=' }).Count) { "[$k] changes release debug info (C24.10 is dev and test only)" }
     }
+}
+
+# --- Stacked pull requests and faster local runs addendum (6 Dec 2026): T-P1.0-163 to 213 in docs/specs/p1.0-bootstrap-tests.md.
+
+Test-Case 'T-P1.0-163' 'a base change runs ci in changed mode in the PR''s group; a title or body edit reports no ci check and cancels nothing (C24.1a, C24.1, C24.5)' {
+    if (-not $ciYml) { 'no .github/workflows/ci.yml'; return }
+    $w = Get-WorkflowRouting
+    if (-not $w.Group -or -not $w.Cancel) { 'no top-level concurrency group or cancel-in-progress'; return }
+    $types = [regex]::Match($ciYml, '(?m)^on:\s*\r?\n\s+pull_request:\s*\r?\n(?:\s+#.*\r?\n)*\s+types:\s*\[([^\]]*)\]').Groups[1].Value
+    $have = @($types -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Sort-Object)
+    if (($have -join ',') -cne 'edited,opened,reopened,synchronize') { "pull_request types are '$($have -join ', ')', expected opened, synchronize, reopened and edited" }
+    foreach ($ev in (Get-WorkflowEvents)) {
+        try {
+            $runs = if ($w.If) { Test-GhTruthy (Invoke-GhExpr $w.If $ev.Ctx) } else { $true }
+            $name = if ($w.Name) { [string](Invoke-GhExpr $w.Name $ev.Ctx) } else { 'ci' }
+            $group = [string](Invoke-GhExpr $w.Group $ev.Ctx)
+            $cancel = Test-GhTruthy (Invoke-GhExpr $w.Cancel $ev.Ctx)
+        }
+        catch { "$($ev.Label): $($_.Exception.Message)"; continue }
+        switch ($ev.Kind) {
+            'run' {
+                if (-not $runs) { "$($ev.Label): the ci job does not run" }
+                if ($name -cne 'ci') { "$($ev.Label): the job reports as '$name', not the required 'ci'" }
+                if ($group -cne 'CI-pr-42') { "$($ev.Label): concurrency group '$group' is not the pull request's own group" }
+                if (-not $cancel) { "$($ev.Label): a run in progress is not cancelled (C24.1, Q1)" }
+            }
+            'edit' {
+                if ($runs) { "$($ev.Label): the ci job runs" }
+                if ($name -ieq 'ci') { "$($ev.Label): the skipped job reports as the required 'ci' check, so it would change its result" }
+                if ($group -ceq 'CI-pr-42') { "$($ev.Label): runs in the pull request's group, so it can cancel a running check" }
+                if ($cancel) { "$($ev.Label): cancel-in-progress is on" }
+            }
+            'daily' {
+                if (-not $runs -or $name -cne 'ci') { "$($ev.Label): the daily ci job does not run as 'ci'" }
+                if ($group -notmatch '9002' -or $cancel) { "$($ev.Label): the daily run shares a group or can be cancelled" }
+            }
+        }
+    }
+    $pr = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' -and $_.IfExpr -ceq "github.event_name == 'pull_request'" })
+    if ($pr.Count -ne 1 -or $pr[0].Text -notmatch 'CI_BASE:\s*\$\{\{\s*github\.event\.pull_request\.base\.sha\s*\}\}' -or $pr[0].Text -notmatch '-Mode changed -Base %CI_BASE%') { 'the pull request step does not run changed mode against the payload''s base commit' }
+}
+
+$script:stepLog = New-Object System.Collections.Generic.List[object]
+$script:stepWhy = ''
+$script:cargoTargetDir = $null
+$script:testTemp = $null
+$stackNames = @('Invoke-NativeBytes', 'Remove-RustComments', 'Test-RustFormatOnly', 'Add-StepLog', 'Invoke-Step', 'Get-CargoTargetDir', 'Get-TestTempDir', 'Invoke-WithTestTemp', 'Test-KeyExtraInput', 'Get-Sha256Hex', 'Get-WithDependencies', 'Get-DependencyOrder', 'Get-KeyInputs', 'Get-CrateInputKey', 'Get-PassRecordPath', 'Test-PassRecorded', 'Add-PassRecord', 'Invoke-HookTests')
+$stackLoadError = $null
+try {
+    if ($selectionLoadError) { throw $selectionLoadError }
+    foreach ($n in $stackNames) {
+        $f = @($fnAsts | Where-Object { $_.Name -eq $n })
+        if ($f.Count -ne 1) { throw "ci.ps1 has $($f.Count) definitions of $n" }
+        . ([scriptblock]::Create($f[0].Extent.Text))
+    }
+    foreach ($v in @('rustCommentsCs', 'keyExtraInputs')) {
+        $a = @($ciAst.FindAll({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -eq "`$$v" }, $false))
+        if ($a.Count -ne 1) { throw "ci.ps1 has $($a.Count) top-level assignments of `$$v" }
+        . ([scriptblock]::Create($a[0].Extent.Text))
+    }
+    if (-not ('SvapnaRustComments' -as [type])) { Add-Type -TypeDefinition $rustCommentsCs -Language CSharp }
+}
+catch { $stackLoadError = $_.Exception.Message }
+$liveKeyExtraInputs = $keyExtraInputs
+# The key cases run on a scratch repo with this table in place of ci.ps1's, so they test the mechanism; T-P1.0-203 checks the live table.
+$fixtureKeyExtraInputs = @{
+    '*' = @('app/src-tauri/icons/icon.ico')
+    'a' = @('docs/a.txt')
+    'svapna-daemon' = @('README.md', 'app/src/generated/')
+    'svapna-app' = @('app/src/')
+}
+
+function Get-Stripped([string]$Text) { [SvapnaRustComments]::Strip($Text) }
+# Rows: id, old, new, and S (same once stripped), D (differs) or N (stripping in doubt).
+function Test-StripRows($Rows) {
+    foreach ($r in $Rows) {
+        $a = Get-Stripped $r[1]
+        $b = Get-Stripped $r[2]
+        switch ($r[3]) {
+            'S' { if ($null -eq $a -or $null -eq $b) { "$($r[0]): stripping was in doubt" } elseif ($a -cne $b) { "$($r[0]): counted as changed, expected comment-only" } }
+            'D' { if ($null -eq $a -or $null -eq $b) { "$($r[0]): stripping was in doubt" } elseif ($a -ceq $b) { "$($r[0]): a code change was hidden by stripping" } }
+            'N' { if ($null -ne $a) { "$($r[0]): stripping was not in doubt (Q2)" } }
+        }
+    }
+}
+
+Test-Case 'T-P1.0-167/168 (unit)' 'plain comment edits strip to the same text; a code change next to a comment does not (C24.3a)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    Test-StripRows @(
+        @('167 line comment', "let n = 1; // a", "let n = 1; // b", 'S'),
+        @('167 block comment', "/* a */ let n = 1;", "/* b */ let n = 1;", 'S'),
+        @('167 three-line block', "/* a`n   b`n   c */`nlet n = 1;", "/* x`n   y */`nlet n = 1;", 'S'),
+        @('167 code-looking comment', "// let n = 2;`nlet m = 1;", "// let n = 3;`nlet m = 1;", 'S'),
+        @('168 code and comment', "let n = 1; // a", "let n = 2; // b", 'D'),
+        @('168 comment edit plus a new item', "// a`nfn f() {}`n", "// b`nfn f() {}`npub fn g() {}`n", 'D')
+    )
+}
+
+Test-Case 'T-P1.0-167 (unit, whole-line comments)' 'a plain comment alone on its lines goes with its line break; any other becomes a space; doc comments stay (C24.3a)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    foreach ($k in @(
+            @('line comment alone', "a;`n// c`nb;", "a;`nb;"),
+            @('inline block comment', "x /* c */ y", "x   y"),
+            @('indented line comment', "a;`n    // c`n    b;", "a;`n    b;"),
+            @('CRLF', "a;`r`n    // c`r`nb;`r`n", "a;`r`nb;`r`n"),
+            @('block comment alone over two lines', "a;`n  /* x`n     y */`nb;", "a;`nb;"),
+            @('two comment lines', "a;`n// c`n// d`nb;", "a;`nb;"),
+            @('first line', "// c`nb;", "b;"),
+            @('the line breaks around it stay', "let x = a`n// c`nb;", "let x = a`nb;"),
+            @('blank line before it stays', "a;`n`n// c`nb;", "a;`n`nb;"),
+            @('doc comment alone', "a;`n/// d`nb;", "a;`n/// d`nb;"))) {
+        $got = Get-Stripped $k[1]
+        if ($got -cne $k[2]) { "$($k[0]): stripped to '$(($got -replace "`r", '\r') -replace "`n", '\n')', expected '$(($k[2] -replace "`r", '\r') -replace "`n", '\n')'" }
+    }
+    $got = Get-Stripped "a; // c`nb;"
+    if ($got -notmatch "^a;\s+`nb;$") { "a trailing comment did not become a space before the line break: '$($got -replace "`n", '\n')'" }
+    $fn = "pub fn f() -> u8 {`n    let n = 1;`n    n`n}`n"
+    Test-StripRows @(
+        @('comment line added between statements', $fn, $fn.Replace("    let n = 1;`n", "    let n = 1;`n    // note`n"), 'S'),
+        @('comment line removed between statements', $fn.Replace("    let n = 1;`n", "    let n = 1;`n    // note`n"), $fn, 'S'),
+        @('comment lines added between items', "fn a() {}`nfn b() {}`n", "fn a() {}`n// one`n/* two`n   three */`nfn b() {}`n", 'S'),
+        @('comment line with code after it on the next line still separates', "let x = a b;", "let x = a`n// c`nb;", 'D'),
+        @('a block comment followed by code on its line is not alone', "/* c */ let n = 1;", "/* c */ let n = 2;", 'D')
+    )
+}
+
+Test-Case 'T-P1.0-169..172 (unit)' 'comment markers inside strings, raw, byte and C strings, chars and lifetimes never hide code; a plain comment change there qualifies (C24.3a, Q2)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $n2 = { param($s) @($s, $s.Replace('let n = 1;', 'let n = 2;')) }
+    $rows = @()
+    foreach ($k in @(
+            @('169a', "let s = `"/*`"; let n = 1; let t = `"*/`";"), @('169b', "let s = `"//`"; let n = 1;"), @('169c', "let s = `"\`"//`"; let n = 1;"),
+            @('169d', "let s = `"\\`"; let n = 1; // c"), @('169e', "let s = `"a`n// b`nc`";`nlet n = 1;"),
+            @('170a', "let s = r#`"say `"/*`" now`"#; let n = 1; let t = r#`"*/`"#;"), @('170b', "let s = r##`"a `"# // `"##; let n = 1;"), @('170c', "let s = r`"//`"; let n = 1;"),
+            @('170d', "let s = br#`"/*`"#; let n = 1; let t = br#`"*/`"#;"), @('170e', "let s = c`"//`"; let n = 1;"), @('170e2', "let s = cr#`"/*`"#; let n = 1; let t = c`"*/`";"),
+            @('171a', "let s = b`"//`"; let n = 1;"), @('171b', "let s = b`"/*`"; let n = 1; let t = b`"*/`";"), @('171c', "let q = b'`"'; let s = `"// x`"; let n = 1;"),
+            @('171d', "let q = b'\''; let s = `"// x`"; let n = 1;"), @('171e', "let q = b'/'; let n = 1;"),
+            @('172a', "let c = '`"'; let s = `"// x`"; let n = 1;"), @('172b', "let c = '\''; let s = `"// x`"; let n = 1;"), @('172c', "let c = 'a'; let s = `"//`"; let n = 1;"),
+            @('172d', "fn g<'a>(x: &'a u8) -> u8 { let n = 1; *x }"), @('172e', "'outer: loop { let n = 1; break 'outer; }"), @('172f', "let c = '/'; let n = 1;"))) {
+        $p = & $n2 $k[1]
+        $rows += , @($k[0], $p[0], $p[1], 'D')
+    }
+    $rows += , @('169f', "let s = `"// a`";", "let s = `"// b`";", 'D')
+    $rows += , @('170f', "let s = r#`"// a`"#;", "let s = r#`"// b`"#;", 'D')
+    foreach ($k in @(
+            @('169g', "let s = `"x`"; "), @('170g', "let s = r#`"x`"#; "), @('171f', "let q = b'/'; "), @('172g lifetimes', "fn g<'a>(x: &'a str) -> &'a str { x } "),
+            @('172g static', "let s: &'static str = `"x`"; "), @('172g label', "'outer: loop { break 'outer; } "), @('172g char', "let c = 'a'; "))) {
+        $rows += , @($k[0], ($k[1] + '// a'), ($k[1] + '// b'), 'S')
+    }
+    $rows += , @('172g apostrophe in a comment', "fn g<'a>(x: &'a str) -> &'a str { x } // it's", "fn g<'a>(x: &'a str) -> &'a str { x } // it is", 'S')
+    Test-StripRows $rows
+}
+
+Test-Case 'T-P1.0-173 (unit)' 'nested block comments qualify; markers inside comments never hide code (C24.3a, Q2)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    Test-StripRows @(
+        @('173a', "/* a /* b */ c */", "/* a /* x */ c */", 'S'),
+        @('173b', "/* outer /* inner */ let n = 1; */", "/* outer /* inner */ let n = 2; */", 'S'),
+        @('173c', "/* a /* b */ */ let n = 1;", "/* a /* b */ */ let n = 2;", 'D'),
+        @('173d', "// /*`nlet n = 1;`n// */", "// /*`nlet n = 2;`n// */", 'D'),
+        @('173e', "/* // */ let n = 1;", "/* // */ let n = 2;", 'D'),
+        @('173f', "// a */`nlet n = 1;", "// a */`nlet n = 2;", 'D')
+    )
+}
+
+Test-Case 'T-P1.0-174/175 (unit)' 'every doc-comment form stays code, /**/ and /***/ included; removing a comment never joins tokens (C24.3a, Q3)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $item = "`npub fn g() {}"
+    $rows = @()
+    foreach ($form in @(@('///', "/// a$item", "/// b$item"), @('//!', '//! a', '//! b'), @('/** */', "/** a */$item", "/** b */$item"), @('/*! */', '/*! a */', '/*! b */'), @('////', '//// a', '//// b'), @('/*** */', "/*** a */$item", "/*** b */$item"))) {
+        $rows += , @("174 text change in $($form[0])", $form[1], $form[2], 'D')
+        $rows += , @("174 adding $($form[0])", "pub fn g() {}", $form[2], 'D')
+        $rows += , @("174 removing $($form[0])", $form[1], "pub fn g() {}", 'D')
+    }
+    $rows += , @('174 adding /**/', "pub fn g() {}", "/**/$item", 'D')
+    $rows += , @('174 adding /***/', "pub fn g() {}", "/***/$item", 'D')
+    $rows += , @('174 // to ///', "// a$item", "/// a$item", 'D')
+    $rows += , @('174 /// to //', "/// a$item", "// a$item", 'D')
+    $rows += , @('174 //// to //', "//// a$item", "// a$item", 'D')
+    $rows += , @('174 #[doc]', "#[doc = `"a`"]$item", "#[doc = `"b`"]$item", 'D')
+    $rows += , @('175a', "let x = ab;", "let x = a/* c */b;", 'D')
+    $rows += , @('175b', "let x = ab;", "let x = a/**/b;", 'D')
+    $rows += , @('175c', "let x = ab;", "let x = a// c`nb;", 'D')
+    $rows += , @('175d', "pub fn g() {}", "pub/* c */fn g() {}", 'S')
+    Test-StripRows $rows
+}
+
+Test-Case 'T-P1.0-176 (unit)' 'CRLF files: a comment edit qualifies, the line after a comment is still code (C24.3a)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    Test-StripRows @(
+        @('176a', "fn f() {`r`n    let n = 1; // a`r`n}`r`n", "fn f() {`r`n    let n = 1; // b`r`n}`r`n", 'S'),
+        @('176b', "/* a`r`n b */`r`nlet n = 1;`r`n", "/* x`r`n y */`r`nlet n = 1;`r`n", 'S'),
+        @('176c', "let x = 1; // a`r`nlet n = 1;`r`n", "let x = 1; // a`r`nlet n = 2;`r`n", 'D'),
+        @('176d', "let n = 1;`r`n// a", "let n = 1;`r`n// b", 'S')
+    )
+}
+
+Test-Case 'T-P1.0-177 (unit, doubt)' 'stripping is in doubt only when it cannot lex: unterminated string or block comment, or a char escape that does not close within 12 characters (C24.3a, Q2)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    Test-StripRows @(
+        @('unterminated string', "let s = `"abc;", "let s = `"abd;", 'N'),
+        @('unterminated block comment', "let n = 1; /* a", "let n = 1; /* b", 'N'),
+        @('unterminated raw string', "let s = r#`"abc`";", "let s = r#`"abd`";", 'N'),
+        @('char escape that does not close', "let c = '\xxxxxxxxxxxxxxx';", "let c = '\xxxxxxxxxxxxxxy';", 'N'),
+        @('longest char escape closes', "let c = '\u{10FFFF}'; // a", "let c = '\u{10FFFF}'; // b", 'S')
+    )
+    try { if ($null -ne (Remove-RustComments ([byte[]](0x2F, 0x2F, 0xFF, 0x0A)))) { 'non-UTF-8 bytes were stripped instead of failing' } } catch { }
+}
+
+# The real comparison, with rustfmt: Test-RustFormatOnly on a scratch repo holding crates/agent/src/lib.rs.
+function Test-CommentOnlyPair([string]$Old, $New, [switch]$NoStrip) {
+    $repo = New-TempDir 'c24-3a'
+    try {
+        $f = Join-Path $repo 'crates/agent/src/lib.rs'
+        [void](New-Item -ItemType Directory -Force -Path (Split-Path $f -Parent))
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        [System.IO.File]::Copy((Join-Path $root 'rust-toolchain.toml'), (Join-Path $repo 'rust-toolchain.toml'))
+        [System.IO.File]::WriteAllText($f, $Old, $utf8)
+        foreach ($a in @(@('init', '-q'), @('add', '-A'), @('-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'old'))) {
+            $r = Invoke-Native 'git' $a -WorkDir $repo
+            if ($r.Code -ne 0) { throw "git $($a -join ' ') failed" }
+        }
+        $sha = (Invoke-Native 'git' @('rev-parse', 'HEAD') -WorkDir $repo).Out[0].Trim()
+        if ($New -is [byte[]]) { [System.IO.File]::WriteAllBytes($f, $New) } else { [System.IO.File]::WriteAllText($f, [string]$New, $utf8) }
+        $root = $repo
+        if ($NoStrip) { return [bool](Test-RustFormatOnly 'crates/agent/src/lib.rs' '2024' $sha) }
+        return [bool](Test-RustFormatOnly 'crates/agent/src/lib.rs' '2024' $sha -StripComments)
+    }
+    finally { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'T-P1.0-167..177 (unit, rustfmt)' 'with rustfmt: added, removed and moved comments are comment-only; code, parse failures and a failing rustfmt are changed (C24.3a, C24.3)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $fn = "/// Doc.`npub fn f() -> u8 {`n    let n = 1;`n    n`n}`n"
+    $rows = @(
+        @('167 comment added', $fn, "/// Doc.`npub fn f() -> u8 {`n    // note`n    let n = 1;`n    n`n}`n", $true),
+        @('167 comment removed', "/// Doc.`npub fn f() -> u8 {`n    // note`n    let n = 1;`n    n`n}`n", $fn, $true),
+        @('167 trailing comment moved above', "/// Doc.`npub fn f() -> u8 {`n    let n = 1; // a`n    n`n}`n", "/// Doc.`npub fn f() -> u8 {`n    // a`n    let n = 1;`n    n`n}`n", $true),
+        @('167 three-line block added', $fn, "/// Doc.`npub fn f() -> u8 {`n    /* a`n       b`n       c */`n    let n = 1;`n    n`n}`n", $true),
+        @('167 comment line added between statements', $fn, $fn.Replace("    let n = 1;`n", "    let n = 1;`n    // note`n"), $true),
+        @('167 comment line removed between statements', $fn.Replace("    let n = 1;`n", "    let n = 1;`n    // note`n"), $fn, $true),
+        @('167 comment line added between items', "/// A.`npub fn a() {}`n/// B.`npub fn b() {}`n", "/// A.`npub fn a() {}`n// note`n/// B.`npub fn b() {}`n", $true),
+        @('175d gap kept', "/// Doc.`npub fn g() {}`n", "/// Doc.`npub/* c */fn g() {}`n", $true),
+        @('168 code change', $fn, $fn.Replace('let n = 1;', 'let n = 2; // b'), $false),
+        @('174 doc text change', $fn, $fn.Replace('/// Doc.', '/// Other.'), $false),
+        @('177a unbalanced brace', $fn, $fn.Replace("    n`n}", "    n // b`n"), $false),
+        @('177b old does not parse', "pub fn f( {`n// a`n", "pub fn f( {`n// b`n", $false),
+        @('177c unterminated block comment', $fn, ($fn + "/* open`n"), $false),
+        @('177 non-UTF-8', $fn, ([byte[]]((New-Object System.Text.UTF8Encoding $false).GetBytes($fn) + [byte[]](0x2F, 0x2F, 0xFF, 0x0A))), $false)
+    )
+    foreach ($r in $rows) {
+        $got = Test-CommentOnlyPair $r[1] $r[2]
+        if ($got -ne $r[3]) { "$($r[0]): comment-only=$got, expected $($r[3])" }
+    }
+    if (Test-CommentOnlyPair $fn ($fn.Replace('let n = 1;', 'let n = 1; // c')) -NoStrip) { 'a comment change already counts as formatting-only without stripping, so the case proves nothing' }
+    $savedPath = $env:PATH
+    $stub = New-TempDir 'rustfmt-stub'
+    try {
+        [System.IO.File]::WriteAllText((Join-Path $stub 'rustfmt.cmd'), "@echo off`r`nexit /b 1`r`n")
+        $env:PATH = "$stub;$savedPath"
+        if (Test-CommentOnlyPair $fn ($fn.Replace('let n = 1;', 'let n = 1; // c'))) { '177d: a failing rustfmt still gave comment-only' }
+        $gitDir = Split-Path (@(Get-Command git -CommandType Application)[0].Source) -Parent
+        $env:PATH = "$gitDir;$env:SystemRoot\System32"
+        if (Test-CommentOnlyPair $fn ($fn.Replace('let n = 1;', 'let n = 1; // c'))) { '177e: no rustfmt on PATH still gave comment-only' }
+    }
+    finally { $env:PATH = $savedPath; Remove-Item -LiteralPath $stub -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'T-P1.0-178 (static)' 'only status-M, non-fixture .rs files are compared, and the diff has no renames (C24.3a, Q5)' {
+    if ($ciPs1 -notmatch "\`$r\.Status -ceq 'M' -and \`$r\.Class -eq 'Rust' -and \`$r\.Path -cmatch '\\\.rs\`$' -and -not \(Test-FixturePath \`$r\.Path\)") { 'the comment-only check is not limited to status-M, non-fixture .rs files' }
+    if ($ciPs1 -notmatch "Get-GitRecords @\('diff', '--name-status', '-z', '--no-renames'") { 'the diff is not taken with --no-renames, so a rename could be compared' }
+    if ($ciPs1 -notmatch "elseif \(Test-RustFormatOnly [^\r\n]*-StripComments\) \{ \`$r\.FormatOnly = 'comments' \}") { 'a file is not marked comments only through Test-RustFormatOnly -StripComments' }
+}
+
+Test-Case 'T-P1.0-179..181 (unit)' 'a comment-only file runs fmt, the lint policy and the static checks only; mixed changes and full mode run as before (C24.3a, C24.2a, Q4)' {
+    if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
+    foreach ($m in @('changed', 'hook')) {
+        $script:Mode = $m
+        $script:AppBuild = 'debug'
+        $cases = @(
+            @('crate', @(New-Rec 'crates/d/src/lib.rs' 'M' 'comments'), 'fmt,lint'),
+            @('protocol (no types, no frontend)', @(New-Rec 'crates/protocol/src/lib.rs' 'M' 'comments'), 'fmt,lint'),
+            @('app/src-tauri (no app build)', @(New-Rec 'app/src-tauri/src/lib.rs' 'M' 'comments'), 'fmt,lint'),
+            @('build script', @(New-Rec 'app/src-tauri/build.rs' 'M' 'comments'), 'fmt,lint'),
+            @('180a comments in protocol plus code in d', @((New-Rec 'crates/protocol/src/lib.rs' 'M' 'comments'), (New-Rec 'crates/d/src/lib.rs')), 'fmt,lint,rust,vite test=d'),
+            @('180c comments plus docs', @((New-Rec 'crates/d/src/lib.rs' 'M' 'comments'), (New-Rec 'docs/x.md')), 'fmt,lint')
+        )
+        foreach ($k in $cases) {
+            $plan = Get-Plan (Get-Selection $k[1] $synthCrates) ''
+            $got = Get-PlanRuns $plan
+            if ($got -cne $k[2]) { "${m}: $($k[0]): plan runs '$got', expected '$($k[2])'" }
+            if (-not $plan['static'].Run) { "${m}: $($k[0]): the static checks do not run" }
+        }
+        $all = if ($m -eq 'hook') { 'devtools,fmt,frontend,lint,npm,prettier,rust,types,vite' } else { 'app,deny,devtools,fmt,frontend,lint,npm,prettier,rust,types,vite' }
+        $plan = Get-Plan (Get-Selection @((New-Rec 'crates/d/src/lib.rs' 'M' 'comments'), (New-Rec '.github/workflows/ci.yml')) $synthCrates) ''
+        if ((Get-PlanRuns $plan) -cne $all) { "${m}: 180b comments plus .github/: plan runs '$(Get-PlanRuns $plan)', expected '$all'" }
+    }
+    $script:Mode = 'changed'
+    $script:AppBuild = 'release'
+    $plan = Get-Plan (Get-Selection @(New-Rec 'app/src-tauri/src/lib.rs' 'M' 'comments') $synthCrates) ''
+    if (-not $plan['app'].Run) { 'with -AppBuild release a comment-only change does not build the app (T-P1.0-149)' }
+    $script:Mode = 'full'
+    if ((Get-PlanRuns (Get-Plan $null 'full mode')) -cne 'app,deny,devtools,fmt,frontend,lint,npm,prettier,rust,types,vite') { '181: full mode does not run everything' }
+    $script:Mode = 'changed'
+    $script:AppBuild = 'debug'
+    $plan = Get-Plan (Get-Selection @(New-Rec 'crates/d/src/lib.rs' 'M' 'comments') $synthCrates) ''
+    if ($plan['rust'].Why -notmatch 'no Rust change \(other than formatting or comments only\)' -or $plan['fmt'].Why -notmatch 'comment-only change: crates/d/src/lib\.rs') { "182: the plan does not say why clippy and the tests were skipped, or why fmt ran: rust='$($plan['rust'].Why)', fmt='$($plan['fmt'].Why)'" }
+}
+
+# Repo-relative form of $Rel resolved against the repo-relative folder $Dir, or $null when it leaves the repo.
+function Resolve-RepoPath([string]$Dir, [string]$Rel) {
+    $full = [System.IO.Path]::GetFullPath((Join-Path (Join-Path $root $Dir) $Rel)).TrimEnd('\')
+    $top = [System.IO.Path]::GetFullPath($root).TrimEnd('\') + '\'
+    if ($full -eq $top.TrimEnd('\')) { return '' }
+    if (-not $full.StartsWith($top, [System.StringComparison]::OrdinalIgnoreCase)) { return $null }
+    $full.Substring($top.Length).Replace('\', '/')
+}
+
+# Repo paths a test file builds from env!("CARGO_MANIFEST_DIR"): folders it joins ".." onto, then every string literal and .join chain in the file resolved against them.
+function Get-ManifestDirBases([string]$Text, [string]$CrateDir) {
+    $bases = @($CrateDir.TrimEnd('/'))
+    foreach ($m in [regex]::Matches($Text, 'env!\("CARGO_MANIFEST_DIR"\)\s*\)?((?:\s*\.(?:join\(\s*"\.\."\s*\)|parent\(\)(?:\s*\.(?:unwrap|expect)\([^)]*\))?))*)')) {
+        $ups = [regex]::Matches($m.Groups[1].Value, '"\.\."|parent\(\)').Count
+        if ($ups -eq 0) { continue }
+        $p = Resolve-RepoPath $CrateDir.TrimEnd('/') ((@('..') * $ups) -join '/')
+        if ($null -ne $p -and $bases -cnotcontains $p) { $bases += $p }
+    }
+    , $bases
+}
+function Get-PathLiterals([string]$Text) {
+    $out = New-Object System.Collections.Generic.HashSet[string]
+    $chain = '(?:\s*\.join\(\s*"[A-Za-z0-9_.\-/]*"\s*\))+'
+    foreach ($m in [regex]::Matches($Text, $chain)) {
+        [void]$out.Add((@([regex]::Matches($m.Value, '"([^"]*)"') | ForEach-Object { $_.Groups[1].Value }) -join '/'))
+    }
+    foreach ($m in [regex]::Matches(($Text -replace $chain, ''), '"([A-Za-z0-9_.\-/]+)"')) { [void]$out.Add($m.Groups[1].Value) }
+    @($out | Where-Object { $_ -and $_ -notmatch '^[./]*$' })
+}
+# True when the key of crate $Name holds $Path: its own or a dependency's folder, a select-everything file, or ci.ps1's extra inputs for it.
+function Test-InCrateKey([string]$Path, $Crate, $Live, [string[]]$AllowedDirs) {
+    foreach ($d in $AllowedDirs) { if ($Path.StartsWith($d, [System.StringComparison]::Ordinal)) { return $true } }
+    $class = Get-PathClass $Path
+    if ($class -eq 'workspace-wide' -or $class -eq 'unclassified' -or ($class -eq 'Rust' -and $null -eq (Find-Crate $Path $Live))) { return $true }
+    Test-KeyExtraInput $Path $Crate.Name
+}
+
+Test-Case 'T-P1.0-203 (static)' 'every repo file a crate''s build script, tests or library reads from outside its own and its dependencies'' folders is in ci.ps1''s extra inputs for that crate (C24.6b, Q13)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    foreach ($f in @('app/src-tauri/icons/icon.ico', 'crates/protocol/build_id.rs')) { if (@($liveKeyExtraInputs['*']) -cnotcontains $f) { "ci.ps1's extra inputs for every crate lack $f" } }
+    $live = Get-WorkspaceCrates
+    $script:cargoTargetDir = $null
+    if ($null -eq $live) { 'cargo metadata failed, so the crate folders are unknown'; return }
+    foreach ($k in @($liveKeyExtraInputs.Keys)) { if ($k -cne '*' -and @($live | Where-Object { $_.Name -ceq $k }).Count -eq 0) { "ci.ps1's extra inputs name $k, which is not a workspace crate" } }
+    $tracked = @(& git ls-files)
+    $keyExtraInputs = $liveKeyExtraInputs
+    $notes = @()
+    foreach ($f in @($tracked | Where-Object { $_ -cmatch '\.rs$' })) {
+        $c = Find-Crate $f $live
+        if ($null -eq $c) { continue }
+        $text = Read-Text $f
+        $dir = Split-Path $f -Parent
+        $refs = @()
+        foreach ($m in [regex]::Matches($text, '#\[path\s*=\s*"([^"]+)"\]|\binclude(?:_str|_bytes)?!\s*\(\s*"([^"]+)"')) {
+            $rel = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
+            $refs += , @($dir, $rel)
+        }
+        foreach ($m in [regex]::Matches($text, 'concat!\(\s*env!\("CARGO_MANIFEST_DIR"\)\s*,\s*"/?([^"]+)"')) { $refs += , @($c.Dir.TrimEnd('/'), $m.Groups[1].Value) }
+        if ($text -match 'env!\("CARGO_MANIFEST_DIR"\)') {
+            $bases = Get-ManifestDirBases $text $c.Dir
+            foreach ($lit in (Get-PathLiterals $text)) { foreach ($b in $bases) { $refs += , @($b, $lit) } }
+            if ($text -match 'Command::new\("git"\)') { $notes += "${f} runs git on the repo" }
+        }
+        $allowed = @(Get-WithDependencies $c.Name $live | ForEach-Object { $n = $_; @($live | Where-Object { $_.Name -ceq $n })[0].Dir })
+        $seen = @{}
+        foreach ($r in $refs) {
+            $p = Resolve-RepoPath $r[0] $r[1]
+            if ($null -eq $p -or $p -eq '' -or $seen.ContainsKey($p)) { continue }
+            $seen[$p] = $true
+            $files = @($tracked | Where-Object { $_ -ceq $p -or $_.StartsWith("$p/", [System.StringComparison]::Ordinal) })
+            foreach ($t in $files) {
+                if (-not (Test-InCrateKey $t $c $live $allowed)) { "${f}: $($c.Name) reads $p, and its key lacks $t"; break }
+            }
+        }
+    }
+    if ($notes.Count) { Write-Host "     note (T-P1.0-203), for a person to check: $($notes -join '; ')" }
+}
+
+Test-Case 'T-P1.0-187 (unit)' 'dependency order over every edge kind; ties and cycles in name order (C24.6a, Q7)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    function Invoke-NativeUtf8 { @{ Code = 0; Out = $fakeMetadata } }
+    $g = Get-WorkspaceCrates
+    if ($null -eq $g) { 'Get-WorkspaceCrates rejected the synthetic metadata'; return }
+    $names = @($g | ForEach-Object { $_.Name })
+    $order = @(Get-DependencyOrder $names $g)
+    if ((@($order | Sort-Object) -join ',') -cne (@($names | Sort-Object) -join ',')) { "the order drops or repeats crates: $($order -join ', ')" }
+    foreach ($c in $g) {
+        foreach ($d in @($c.Deps)) { if ([array]::IndexOf($order, $d) -gt [array]::IndexOf($order, $c.Name)) { "$($c.Name) runs before its dependency $d" } }
+    }
+    foreach ($p in @(@('svapna-app', 'svapna-ipc'), @('svapna-app', 'mid'), @('svapna-app', 'bld'), @('svapna-app', 'devonly'), @('svapna-provider', 'tfix'), @('mid', 'leaf'))) {
+        if ([array]::IndexOf($order, $p[0]) -lt [array]::IndexOf($order, $p[1])) { "$($p[0]) runs before $($p[1])" }
+    }
+    $cyc = @(
+        @{ Name = 'z'; Dir = 'crates/z/'; Deps = @('y'); NormalDeps = @('y') },
+        @{ Name = 'y'; Dir = 'crates/y/'; Deps = @('x'); NormalDeps = @('x') },
+        @{ Name = 'x'; Dir = 'crates/x/'; Deps = @('y'); NormalDeps = @() },
+        @{ Name = 'w'; Dir = 'crates/w/'; Deps = @(); NormalDeps = @() }
+    )
+    $o = (@(Get-DependencyOrder @('z', 'y', 'x', 'w') $cyc) -join ',')
+    if ($o -cne 'w,x,y,z') { "a dev-dependency cycle orders as '$o', expected w,x,y,z (free crates by name, then the first remaining by name)" }
+    $sub = (@(Get-DependencyOrder @('svapna-agent', 'svapna-provider') $g) -join ',')
+    if ($sub -cne 'svapna-provider,svapna-agent') { "a selected subset orders as '$sub'" }
+}
+
+# A scratch repo for the input key and the pass record: crates a <- b <- c (normal), t <- d (dev) <- e, bl <- f (build), plus svapna-daemon, svapna-app and u.
+$keyCrates = @(
+    @{ Name = 'a'; Dir = 'crates/a/'; Deps = @(); NormalDeps = @() },
+    @{ Name = 'b'; Dir = 'crates/b/'; Deps = @('a'); NormalDeps = @('a') },
+    @{ Name = 'c'; Dir = 'crates/c/'; Deps = @('b'); NormalDeps = @('b') },
+    @{ Name = 't'; Dir = 'crates/t/'; Deps = @(); NormalDeps = @() },
+    @{ Name = 'd'; Dir = 'crates/d/'; Deps = @('t'); NormalDeps = @() },
+    @{ Name = 'e'; Dir = 'crates/e/'; Deps = @('d'); NormalDeps = @('d') },
+    @{ Name = 'bl'; Dir = 'crates/bl/'; Deps = @(); NormalDeps = @() },
+    @{ Name = 'f'; Dir = 'crates/f/'; Deps = @('bl'); NormalDeps = @('bl') },
+    @{ Name = 'svapna-daemon'; Dir = 'crates/daemon/'; Deps = @(); NormalDeps = @() },
+    @{ Name = 'svapna-app'; Dir = 'app/src-tauri/'; Deps = @(); NormalDeps = @() },
+    @{ Name = 'u'; Dir = 'crates/u/'; Deps = @(); NormalDeps = @() }
+)
+$keyAll = @($keyCrates | ForEach-Object { $_.Name } | Sort-Object)
+$keyWorkspaceFiles = @('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'clippy.toml', 'deny.toml', 'rustfmt.toml', 'scripts/ci.ps1', 'scripts/common.ps1', 'scripts/tests/static.ps1', '.github/workflows/ci.yml', '.githooks/pre-push')
+function Write-RepoFile([string]$Repo, [string]$Rel, [string]$Text) {
+    $p = Join-Path $Repo $Rel
+    [void](New-Item -ItemType Directory -Force -Path (Split-Path $p -Parent))
+    [System.IO.File]::WriteAllText($p, $Text, (New-Object System.Text.UTF8Encoding $false))
+}
+function Invoke-RepoGit([string]$Repo, [string[]]$GitArgs) {
+    $r = Invoke-Native 'git' (@('-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'commit.gpgsign=false') + $GitArgs) -WorkDir $Repo
+    if ($r.Code -ne 0) { throw "git $($GitArgs -join ' ') failed in $Repo" }
+    $r.Out
+}
+function New-KeyRepo {
+    $repo = New-TempDir 'c24-6b'
+    foreach ($c in $keyCrates) {
+        Write-RepoFile $repo "$($c.Dir)Cargo.toml" "[package]`nname = `"$($c.Name)`"`n"
+        Write-RepoFile $repo "$($c.Dir)src/lib.rs" "//! $($c.Name).`n"
+    }
+    foreach ($f in $keyWorkspaceFiles) { Write-RepoFile $repo $f "# $f`n" }
+    Write-RepoFile $repo '.gitattributes' "* text=auto eol=lf`n*.ico binary`n"
+    Write-RepoFile $repo '.gitignore' "/target/`n/app/src-tauri/gen/`n"
+    Write-RepoFile $repo 'docs/x.md' "# x`n"
+    Write-RepoFile $repo 'README.md' "# svapna`n"
+    Write-RepoFile $repo 'app/src/main.tsx' "export {};`n"
+    Write-RepoFile $repo 'crates/b/src/extra.rs' "//! extra.`n"
+    Write-RepoFile $repo 'crates/b/p.txt' 'xy'
+    Write-RepoFile $repo 'crates/b/q.txt' ''
+    [void](New-Item -ItemType Directory -Force -Path (Join-Path $repo 'app/src-tauri/icons'))
+    [System.IO.File]::WriteAllBytes((Join-Path $repo 'app/src-tauri/icons/icon.ico'), [byte[]](0, 0, 1, 0, 1, 0))
+    $null = Invoke-RepoGit $repo @('init', '-q')
+    $null = Invoke-RepoGit $repo @('add', '-A')
+    $null = Invoke-RepoGit $repo @('commit', '-q', '-m', 'base')
+    $repo
+}
+# A rustc stub (and, with -Git, a git wrapper) first on PATH and an empty CARGO_HOME, so keys never touch the real toolchain or the developer's cargo config.
+function New-KeyTools([switch]$Git) {
+    $d = New-TempDir 'c24-6b-tools'
+    [System.IO.File]::WriteAllText((Join-Path $d 'rustc.cmd'), "@echo off`r`nif defined HARNESS_RUSTC_FAIL exit /b 1`r`necho rustc 1.0.0-harness%HARNESS_RUSTC_V%`r`necho host: x86_64-pc-windows-msvc`r`nexit /b 0`r`n")
+    if ($Git) {
+        $real = @(Get-Command git -CommandType Application | Where-Object { $_.Extension -in @('.exe', '.cmd') })[0].Source
+        [System.IO.File]::WriteAllText((Join-Path $d 'git.cmd'), "@echo off`r`nif `"%~1`"==`"--version`" (`r`n  echo git version harness%HARNESS_GIT_V%`r`n  exit /b 0`r`n)`r`nif defined HARNESS_GIT_FAIL_LS echo %* | findstr /C:`"ls-files`" >nul && exit /b 1`r`n`"$real`" %*`r`nexit /b %ERRORLEVEL%`r`n")
+    }
+    [void](New-Item -ItemType Directory -Force -Path (Join-Path $d 'cargo-home'))
+    $d
+}
+# The console input encoding is pinned to UTF-8 without a byte-order mark, which child stdin inherits; -BomStdin pins it to UTF-8 with one, as a console on code page 65001 has.
+function Use-KeyEnv([string]$Tools, [hashtable]$Vars, [scriptblock]$Body, [switch]$BomStdin) {
+    $set = @{ PATH = "$Tools;$env:PATH"; CARGO_HOME = (Join-Path $Tools 'cargo-home'); SVAPNA_HOOK_FULL = $null }
+    foreach ($k in $Vars.Keys) { $set[$k] = $Vars[$k] }
+    $saved = @{}
+    foreach ($k in $set.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process'); [Environment]::SetEnvironmentVariable($k, $set[$k], 'Process') }
+    $savedInput = [Console]::InputEncoding
+    [Console]::InputEncoding = New-Object System.Text.UTF8Encoding ([bool]$BomStdin)
+    try { & $Body }
+    finally {
+        [Console]::InputEncoding = $savedInput
+        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') }
+    }
+}
+# Every crate's key in $Repo, or $null when the inputs can't be read.
+function Get-KeySet([string]$Repo, [string]$Tools, [hashtable]$Vars = @{}, [string]$CargoArgs = '') {
+    Use-KeyEnv $Tools $Vars {
+        $root = $Repo
+        $keyExtraInputs = $fixtureKeyExtraInputs
+        Push-Location -LiteralPath $Repo
+        try {
+            $in = Get-KeyInputs $keyCrates
+            if ($null -eq $in) { return $null }
+            $h = @{}
+            foreach ($c in $keyCrates) { $h[$c.Name] = Get-CrateInputKey $c.Name $keyCrates $in "test -p $($c.Name) --locked$CargoArgs" }
+            return $h
+        }
+        finally { Pop-Location }
+    }
+}
+function Get-ChangedKeys($Before, $After) {
+    if ($null -eq $Before -or $null -eq $After) { return 'keys could not be computed' }
+    (@($keyAll | Where-Object { $Before[$_] -cne $After[$_] }) -join ',')
+}
+# Applies one change to a fresh repo and returns the crates whose key changed, as a comma list.
+function Test-KeyChange([scriptblock]$Change) {
+    $repo = New-KeyRepo
+    $tools = New-KeyTools
+    try {
+        $before = Get-KeySet $repo $tools
+        $null = & $Change $repo $tools
+        $after = Get-KeySet $repo $tools
+        Get-ChangedKeys $before $after
+    }
+    finally { Remove-Item -LiteralPath $repo, $tools -Recurse -Force -ErrorAction SilentlyContinue }
+}
+function Assert-KeyChange([string]$Label, [string]$Got, [string[]]$Want) {
+    $w = (@($Want | Sort-Object) -join ',')
+    if ($Got -cne $w) { "${Label}: keys changed for '$Got', expected '$w'" }
+}
+
+Test-Case 'T-P1.0-198..201 (unit)' 'the key holds the crate''s and its dependencies'' working-tree files, by path, and every select-everything file; not ignored files, docs or the frontend (C24.6b, Q10, Q11, Q12)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $bc = @('b', 'c')
+    Assert-KeyChange '198a code' (Test-KeyChange { param($r) Write-RepoFile $r 'crates/b/src/lib.rs' "//! b.`npub fn g() {}`n" }) $bc
+    Assert-KeyChange '198b plain comment' (Test-KeyChange { param($r) Write-RepoFile $r 'crates/b/src/lib.rs' "//! b.`n// note`n" }) $bc
+    Assert-KeyChange '198c Cargo.toml' (Test-KeyChange { param($r) Write-RepoFile $r 'crates/b/Cargo.toml' "[package]`nname = `"b`"`nversion = `"0.2.0`"`n" }) $bc
+    Assert-KeyChange '198d new test file' (Test-KeyChange { param($r) Write-RepoFile $r 'crates/b/tests/t.rs' "//! t.`n" }) $bc
+    Assert-KeyChange '198e non-Rust file' (Test-KeyChange { param($r) Write-RepoFile $r 'crates/b/README.md' "# b`n" }) $bc
+    Assert-KeyChange '198f LF to CRLF' (Test-KeyChange { param($r) [System.IO.File]::WriteAllText((Join-Path $r 'crates/b/src/lib.rs'), "//! b.`r`n") }) $bc
+    Assert-KeyChange '199a direct and two-hop normal dependency' (Test-KeyChange { param($r) Write-RepoFile $r 'crates/a/src/lib.rs' "//! a2.`n" }) @('a', 'b', 'c')
+    Assert-KeyChange '199d dev-dependency, and 199e the dev-dependency of a dependency' (Test-KeyChange { param($r) Write-RepoFile $r 'crates/t/src/lib.rs' "//! t2.`n" }) @('t', 'd', 'e')
+    Assert-KeyChange '199c build dependency' (Test-KeyChange { param($r) Write-RepoFile $r 'crates/bl/src/lib.rs' "//! bl2.`n" }) @('bl', 'f')
+    Assert-KeyChange '199f unrelated crate' (Test-KeyChange { param($r) Write-RepoFile $r 'crates/u/src/lib.rs' "//! u2.`n" }) @('u')
+    Assert-KeyChange '200a untracked file' (Test-KeyChange { param($r) Write-RepoFile $r 'crates/b/new.txt' "x`n" }) $bc
+    Assert-KeyChange '200b file in an untracked folder' (Test-KeyChange { param($r) Write-RepoFile $r 'crates/b/harness/deep/x.txt' "x`n" }) $bc
+    Assert-KeyChange '200c ignored through .git/info/exclude' (Test-KeyChange { param($r) Add-Content -LiteralPath (Join-Path $r '.git/info/exclude') 'crates/b/ign/'; Write-RepoFile $r 'crates/b/ign/x.txt' "x`n" }) @()
+    Assert-KeyChange '200d ignored by .gitignore (app/src-tauri/gen)' (Test-KeyChange { param($r) Write-RepoFile $r 'app/src-tauri/gen/x.json' "{}`n" }) @()
+    Assert-KeyChange '200e tracked file deleted' (Test-KeyChange { param($r) Remove-Item -LiteralPath (Join-Path $r 'crates/b/src/extra.rs') }) $bc
+    Assert-KeyChange '200f modified times only' (Test-KeyChange { param($r) Get-ChildItem -LiteralPath $r -Recurse -File -Force | Where-Object { $_.FullName -notmatch '\\\.git\\' } | ForEach-Object { $_.LastWriteTime = (Get-Date).AddDays(-3) } }) @()
+    Assert-KeyChange '200g bytes moved between two files' (Test-KeyChange { param($r) Write-RepoFile $r 'crates/b/p.txt' 'x'; Write-RepoFile $r 'crates/b/q.txt' 'y' }) $bc
+    Assert-KeyChange '200h rename with the same content' (Test-KeyChange { param($r) Rename-Item -LiteralPath (Join-Path $r 'crates/b/p.txt') -NewName 'p2.txt' }) $bc
+    foreach ($f in $keyWorkspaceFiles + @('.gitattributes')) {
+        Assert-KeyChange "201 $f" (Test-KeyChange { param($r) Add-Content -LiteralPath (Join-Path $r $f) '# harness' }.GetNewClosure()) $keyAll
+    }
+    Assert-KeyChange '201 new .cargo/config.toml' (Test-KeyChange { param($r) Write-RepoFile $r '.cargo/config.toml' "[build]`n" }) $keyAll
+    Assert-KeyChange '201 new untracked scripts file (Q12)' (Test-KeyChange { param($r) Write-RepoFile $r 'scripts/harness-new.ps1' "# new`n" }) $keyAll
+    foreach ($f in @('docs/x.md', 'README.md', 'app/src/main.tsx')) {
+        $want = @{ 'docs/x.md' = @(); 'README.md' = @('svapna-daemon'); 'app/src/main.tsx' = @('svapna-app') }[$f]
+        Assert-KeyChange "201 negative $f (only the crates whose extra inputs name it)" (Test-KeyChange { param($r) Add-Content -LiteralPath (Join-Path $r $f) 'harness' }.GetNewClosure()) $want
+    }
+}
+
+Test-Case 'T-P1.0-202/204..208 (unit)' 'the key holds the daemon''s icon, the user cargo config, the listed environment variables, the tool versions, the cargo test arguments and SVAPNA_ variables except SVAPNA_HOOK_FULL (C24.6b)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    Assert-KeyChange '202a icon, an extra input of every crate' (Test-KeyChange { param($r) [System.IO.File]::WriteAllBytes((Join-Path $r 'app/src-tauri/icons/icon.ico'), [byte[]](0, 0, 1, 0, 2, 0)) }) $keyAll
+    if (@($liveKeyExtraInputs['*']) -cnotcontains 'app/src-tauri/icons/icon.ico') { '202/203: app/src-tauri/icons/icon.ico is not one of ci.ps1''s extra inputs for every crate' }
+    Assert-KeyChange '202b a file in an extra-input folder' (Test-KeyChange { param($r) Write-RepoFile $r 'app/src/generated/X.ts' "export {};`n" }) @('svapna-daemon', 'svapna-app')
+    Assert-KeyChange '202c a folder entry matches whole names only' (Test-KeyChange { param($r) Write-RepoFile $r 'app/src/generatedx/X.ts' "export {};`n" }) @('svapna-app')
+    Assert-KeyChange '202d an extra input goes into its own crate''s key, not its dependents''' (Test-KeyChange { param($r) Write-RepoFile $r 'docs/a.txt' "x`n" }) @('a')
+    Assert-KeyChange '202e a file entry matches by exact name' (Test-KeyChange { param($r) Write-RepoFile $r 'docs/a.txt.bak' "x`n" }) @()
+    foreach ($k in @(@('app/src/generated/x.ts', 'svapna-daemon', $true), @('app/src/generated', 'svapna-daemon', $false), @('README.md', 'svapna-daemon', $true), @('readme.md', 'svapna-daemon', $false),
+            @('README.md', 'u', $false), @('app/src-tauri/icons/icon.ico', 'u', $true), @('app/src/x.ts', 'svapna-daemon', $false))) {
+        $got = & { $keyExtraInputs = $fixtureKeyExtraInputs; Test-KeyExtraInput $k[0] $k[1] }
+        if ($got -ne $k[2]) { "202f: Test-KeyExtraInput '$($k[0])' '$($k[1])' gave $got, expected $($k[2])" }
+    }
+    Assert-KeyChange '204b config.toml added' (Test-KeyChange { param($r, $t) Write-RepoFile $t 'cargo-home/config.toml' "[net]`n" }) $keyAll
+    Assert-KeyChange '204d legacy config added' (Test-KeyChange { param($r, $t) Write-RepoFile $t 'cargo-home/config' "[net]`n" }) $keyAll
+    $repo = New-KeyRepo
+    $tools = New-KeyTools -Git
+    try {
+        $base = Get-KeySet $repo $tools
+        if ($null -eq $base) { '204a: no user cargo config made the key impossible to compute'; return }
+        Write-RepoFile $tools 'cargo-home/config.toml' "[net]`n"
+        $one = Get-KeySet $repo $tools
+        Write-RepoFile $tools 'cargo-home/config.toml' "[net]`nretry = 3`n"
+        Assert-KeyChange '204c config.toml changed' (Get-ChangedKeys $one (Get-KeySet $repo $tools)) $keyAll
+        Remove-Item -LiteralPath (Join-Path $tools 'cargo-home/config.toml')
+        $vars = @(@('RUSTFLAGS', '-Cdebuginfo=0'), @('RUSTDOCFLAGS', '--cfg harness'), @('CARGO_ENCODED_RUSTFLAGS', '-Cdebuginfo=0'), @('CARGO_BUILD_JOBS', '1'), @('CARGO_PROFILE_DEV_DEBUG', '0'), @('CARGO_PROFILE_TEST_OPT_LEVEL', '1'),
+            @('SVAPNA_HARNESS', '1'), @('Svapna_Harness2', '1'))
+        foreach ($v in $vars) {
+            Assert-KeyChange "205/208 $($v[0])" (Get-ChangedKeys $base (Get-KeySet $repo $tools @{ $v[0] = $v[1] })) $keyAll
+        }
+        Assert-KeyChange '205 a second RUSTFLAGS value' (Get-ChangedKeys (Get-KeySet $repo $tools @{ RUSTFLAGS = 'a' }) (Get-KeySet $repo $tools @{ RUSTFLAGS = 'b' })) $keyAll
+        Assert-KeyChange '208b SVAPNA_ value' (Get-ChangedKeys (Get-KeySet $repo $tools @{ SVAPNA_HARNESS = '1' }) (Get-KeySet $repo $tools @{ SVAPNA_HARNESS = '2' })) $keyAll
+        Assert-KeyChange '208c SVAPNA_ name' (Get-ChangedKeys (Get-KeySet $repo $tools @{ SVAPNA_HARNESS = '2' }) (Get-KeySet $repo $tools @{ SVAPNA_HARNESS2 = '2' })) $keyAll
+        Assert-KeyChange '205/208d unset again' (Get-ChangedKeys $base (Get-KeySet $repo $tools)) @()
+        Assert-KeyChange '208e the name''s case does not matter' (Get-ChangedKeys (Get-KeySet $repo $tools @{ SVAPNA_HARNESS = '1' }) (Get-KeySet $repo $tools @{ Svapna_Harness = '1' })) @()
+        foreach ($v in @(@('CARGO_TERM_COLOR', 'always'), @('HARNESS_UNRELATED', '1'), @('SVAPNA_HOOK_FULL', '1'), @('svapna_hook_full', '1'), @('XSVAPNA_HARNESS', '1'), @('SVAPNA', '1'), @('RUST_TEST_THREADS', '1'), @('LOCALAPPDATA', $tools))) {
+            Assert-KeyChange "205/208 negative $($v[0])" (Get-ChangedKeys $base (Get-KeySet $repo $tools @{ $v[0] = $v[1] })) @()
+        }
+        Assert-KeyChange '206a rustc -vV' (Get-ChangedKeys $base (Get-KeySet $repo $tools @{ HARNESS_RUSTC_V = '-other' })) $keyAll
+        Assert-KeyChange '206b git --version' (Get-ChangedKeys $base (Get-KeySet $repo $tools @{ HARNESS_GIT_V = '-other' })) $keyAll
+        Assert-KeyChange '207 cargo test arguments' (Get-ChangedKeys $base (Get-KeySet $repo $tools @{} ' -- --test-threads=1')) $keyAll
+        $noCargoHome = @{ CARGO_HOME = $null; USERPROFILE = (Join-Path $tools 'profile') }
+        $before = Get-KeySet $repo $tools $noCargoHome
+        if ($null -eq $before) { '204e: with CARGO_HOME unset the key cannot be computed' }
+        Write-RepoFile $tools 'profile/.cargo/config.toml' "[net]`n"
+        Assert-KeyChange '204e CARGO_HOME unset reads %USERPROFILE%\.cargo' (Get-ChangedKeys $before (Get-KeySet $repo $tools $noCargoHome)) $keyAll
+    }
+    finally { Remove-Item -LiteralPath $repo, $tools -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'T-P1.0-209/210 (unit)' 'a key that cannot be computed is $null; the key is stable across runs, clones and modified times (C24.6b)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $repo = New-KeyRepo
+    $tools = New-KeyTools -Git
+    $copy = $null
+    try {
+        $base = Get-KeySet $repo $tools
+        if ($null -eq $base) { '210: the keys could not be computed on a clean scratch repo'; return }
+        $bom = Use-KeyEnv $tools @{} { $root = $repo; Push-Location -LiteralPath $repo; try { $null -ne (Get-KeyInputs $keyCrates) } finally { Pop-Location } } -BomStdin
+        if (-not $bom) { '210c: with the console on code page 65001 the keys cannot be computed, so every crate always runs (Invoke-NativeBytes sends a UTF-8 byte-order mark ahead of the paths on git hash-object''s stdin)' }
+        $lock = [System.IO.File]::Open((Join-Path $repo 'crates/b/src/lib.rs'), 'Open', 'ReadWrite', 'None')
+        try {
+            $k = Get-KeySet $repo $tools
+            if ($null -ne $k -and ($k['b'] -or $k['c'])) { '209a: a locked file in crates/b still gave keys for b and c' }
+        }
+        finally { $lock.Dispose() }
+        if ($null -ne (Get-KeySet $repo $tools @{ HARNESS_RUSTC_FAIL = '1' })) { '209b: rustc -vV failing still gave keys' }
+        if ($null -ne (Get-KeySet $repo $tools @{ HARNESS_GIT_FAIL_LS = '1' })) { '209c: git ls-files failing still gave keys' }
+        Write-RepoFile $tools 'cargo-home/config.toml' "[net]`n"
+        $lock = [System.IO.File]::Open((Join-Path $tools 'cargo-home/config.toml'), 'Open', 'ReadWrite', 'None')
+        try { if ($null -ne (Get-KeySet $repo $tools)) { '209e: an unreadable user cargo config still gave keys' } }
+        finally { $lock.Dispose(); Remove-Item -LiteralPath (Join-Path $tools 'cargo-home/config.toml') }
+        Assert-KeyChange '210a run again' (Get-ChangedKeys $base (Get-KeySet $repo $tools)) @()
+        $copy = New-TempDir 'c24-6b-copy'
+        Copy-Item -LiteralPath $repo -Destination (Join-Path $copy 'w') -Recurse -Force
+        Assert-KeyChange '210b the same tree at another path' (Get-ChangedKeys $base (Get-KeySet (Join-Path $copy 'w') $tools)) @()
+    }
+    finally { Remove-Item -LiteralPath $repo, $tools -Recurse -Force -ErrorAction SilentlyContinue; if ($copy) { Remove-Item -LiteralPath $copy -Recurse -Force -ErrorAction SilentlyContinue } }
+}
+
+# Runs ci.ps1's Invoke-HookTests in-process on a key repo: cargo is a function that logs and fails the crates in $Fail; Stop-Ci throws.
+function Invoke-HookRun([string]$Repo, [string]$Tools, [string]$Target, [string[]]$Names = @(), [string[]]$Fail = @(), [hashtable]$Vars = @{}, [string]$Throw = '') {
+    $calls = New-Object System.Collections.Generic.List[object]
+    $lines = New-Object System.Collections.Generic.List[string]
+    $state = @{ Stopped = $null }
+    Use-KeyEnv $Tools $Vars {
+        $root = $Repo
+        $crates = $keyCrates
+        $keyExtraInputs = $fixtureKeyExtraInputs
+        function cargo {
+            $n = if ($args.Count -ge 3) { [string]$args[2] } else { '' }
+            $calls.Add([pscustomobject]@{ Crate = $n; Args = ($args -join ' '); Temp = $env:TEMP; Tmp = $env:TMP })
+            if ($Throw -and $n -ceq $Throw) { throw 'harness: cargo test was killed' }
+            $global:LASTEXITCODE = if ($Fail -ccontains $n) { 101 } else { 0 }
+        }
+        function Stop-Ci([string]$Message) { throw "STOP-CI: $Message" }
+        $script:cargoTargetDir = $Target
+        $script:testTemp = $null
+        Push-Location -LiteralPath $Repo
+        try { & { Invoke-HookTests $Names 'harness' } 6>&1 | ForEach-Object { $lines.Add("$_") } }
+        catch { $state.Stopped = $_.Exception.Message }
+        finally { Pop-Location; $script:cargoTargetDir = $null; $script:testTemp = $null }
+    }
+    $ran = [string[]]@($calls | ForEach-Object { $_.Crate })
+    $all = [object[]]$calls.ToArray()
+    $text = $lines -join "`n"
+    New-Object psobject -Property @{ Ran = $ran; Calls = $all; Text = $text; Stopped = $state.Stopped }
+}
+function Get-Skipped($Run) { @([regex]::Matches($Run.Text, '(?m)^--- skipped: cargo test \(([^)]+)\) \(passed before') | ForEach-Object { $_.Groups[1].Value } | Sort-Object) }
+
+Test-Case 'T-P1.0-186..196 (unit)' 'hook tests: one cargo test -p per crate in dependency order, every crate after a failure, only passes recorded, matching keys skipped and named, SVAPNA_HOOK_FULL=1, 20 keys per crate, branches, dirty trees, the record in the target folder (C24.6a, Q7, Q8, Q9)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $repo = New-KeyRepo
+    $tools = New-KeyTools
+    $target = New-TempDir 'c24-6a-target'
+    try {
+        $order = @(Get-DependencyOrder $keyAll $keyCrates)
+        $statusBefore = (Invoke-RepoGit $repo @('status', '--porcelain')) -join "`n"
+        $r = Invoke-HookRun $repo $tools $target -Fail @($order[0])
+        if (($r.Ran -join ',') -cne ($order -join ',')) { "186: ran '$($r.Ran -join ', ')', expected every crate in dependency order '$($order -join ', ')'" }
+        foreach ($c in $r.Calls) { if ($c.Args -cne "test -p $($c.Crate) --locked") { "186: cargo $($c.Args)" } }
+        if ($r.Stopped -notmatch "STOP-CI: .*cargo test \($([regex]::Escape($order[0]))\)") { "188: the hook did not fail naming $($order[0]): '$($r.Stopped)'" }
+        $r = Invoke-HookRun $repo $tools $target
+        if (($r.Ran -join ',') -cne $order[0]) { "189a: ran '$($r.Ran -join ', ')' after one failure, expected only $($order[0])" }
+        if ($r.Stopped) { "189b: the fixed crate still failed: $($r.Stopped)" }
+        $r = Invoke-HookRun $repo $tools $target
+        if ($r.Ran.Count) { "189c/190: ran '$($r.Ran -join ', ')' with every key recorded" }
+        if (((Get-Skipped $r) -join ',') -cne ($keyAll -join ',')) { "190: the output names '$((Get-Skipped $r) -join ', ')' as skipped" }
+        if ((((Invoke-RepoGit $repo @('status', '--porcelain')) -join "`n")) -cne $statusBefore) { '196: the hook changed the working tree' }
+        foreach ($n in $keyAll) { if (-not (Test-Path -LiteralPath (Join-Path $target "svapna-hook-passes/$n.txt"))) { "196: no record for $n under the target folder" } }
+        $r = Invoke-HookRun $repo $tools $target -Fail @($order[0], $order[-1]) -Vars @{ SVAPNA_HOOK_FULL = '1' }
+        if ($r.Ran.Count -ne $keyAll.Count) { "192a: SVAPNA_HOOK_FULL=1 ran $($r.Ran.Count) of $($keyAll.Count) crates" }
+        if ($r.Text -notmatch 'SVAPNA_HOOK_FULL=1') { '192a: the output does not say the record is ignored' }
+        if ($r.Stopped -notmatch [regex]::Escape($order[0]) -or $r.Stopped -notmatch [regex]::Escape($order[-1])) { "188b: two failures are not both named: '$($r.Stopped)'" }
+        Write-RepoFile $repo 'crates/a/src/lib.rs' "//! a, under SVAPNA_HOOK_FULL.`n"
+        $r = Invoke-HookRun $repo $tools $target -Fail @('b') -Vars @{ SVAPNA_HOOK_FULL = '1' }
+        if ($r.Ran.Count -ne $keyAll.Count) { "192b: SVAPNA_HOOK_FULL=1 ran $($r.Ran.Count) of $($keyAll.Count) crates" }
+        $r = Invoke-HookRun $repo $tools $target
+        if (($r.Ran -join ',') -cne 'b') { "192b/Q8: after a SVAPNA_HOOK_FULL=1 run with new keys for a, b and c ran '$($r.Ran -join ', ')', expected only b, which failed (the passes of a and c recorded)" }
+        foreach ($v in @('true', 'yes', '0', ' 1')) {
+            $r = Invoke-HookRun $repo $tools $target -Vars @{ SVAPNA_HOOK_FULL = $v }
+            if ($r.Ran.Count) { "192c/Q8: SVAPNA_HOOK_FULL='$v' ignored the record" }
+        }
+        foreach ($e in @(@{ SKIP = '1' }, @{ CI = 'true' }, @{ SVAPNA_SKIP_HOOKS = '1' })) {
+            $fresh = New-TempDir 'c24-6a-fresh'
+            $r = Invoke-HookRun $repo $tools $fresh -Vars $e
+            if ($r.Ran.Count -ne $keyAll.Count) { "191c: with $(@($e.Keys)[0]) set, a fresh target skipped crates" }
+            Remove-Item -LiteralPath $fresh -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        Write-RepoFile $repo 'crates/c/src/lib.rs' "//! c, killed.`n"
+        $r = Invoke-HookRun $repo $tools $target -Names @('c') -Throw 'c'
+        $r = Invoke-HookRun $repo $tools $target -Names @('c')
+        if (($r.Ran -join ',') -cne 'c') { '191b: a killed run was recorded' }
+        Write-RepoFile $repo 'crates/b/src/lib.rs' "//! b, dirty.`n"
+        $r = Invoke-HookRun $repo $tools $target
+        if (($r.Ran -join ',') -cne 'b,c') { "195a: a dirty change to b ran '$($r.Ran -join ', ')'" }
+        if ((Invoke-HookRun $repo $tools $target).Ran.Count) { '195b: the dirty pass was not recorded' }
+        $null = Invoke-RepoGit $repo @('add', '-A'); $null = Invoke-RepoGit $repo @('commit', '-q', '-m', 'dirty content')
+        if ((Invoke-HookRun $repo $tools $target).Ran.Count) { '195c: committing the recorded content ran tests' }
+        Write-RepoFile $repo 'crates/b/src/lib.rs' "//! b, failing.`n"
+        $null = Invoke-HookRun $repo $tools $target -Fail @('b')
+        $r = Invoke-HookRun $repo $tools $target -Fail @('b')
+        if ($r.Ran -notcontains 'b') { '195e: a failing dirty state was recorded' }
+        $null = Invoke-RepoGit $repo @('reset', '-q', '--hard')
+        $null = Invoke-RepoGit $repo @('checkout', '-q', '-b', 'branch-a')
+        Write-RepoFile $repo 'crates/a/src/lib.rs' "//! a on A.`n"; $null = Invoke-RepoGit $repo @('commit', '-q', '-am', 'A')
+        $null = Invoke-HookRun $repo $tools $target
+        $null = Invoke-RepoGit $repo @('checkout', '-q', '-b', 'branch-b', 'HEAD~1')
+        Write-RepoFile $repo 'crates/a/src/lib.rs' "//! a on B.`n"; $null = Invoke-RepoGit $repo @('commit', '-q', '-am', 'B')
+        $null = Invoke-HookRun $repo $tools $target
+        foreach ($b in @('branch-a', 'branch-b')) {
+            $null = Invoke-RepoGit $repo @('checkout', '-q', $b)
+            $r = Invoke-HookRun $repo $tools $target
+            if ($r.Ran.Count) { "194: back on $b ran '$($r.Ran -join ', ')'" }
+        }
+        $null = Invoke-RepoGit $repo @('checkout', '-q', 'branch-a')
+        for ($i = 1; $i -le 2; $i++) { Write-RepoFile $repo 'crates/daemon/harness.txt' "y$i"; $null = Invoke-HookRun $repo $tools $target -Names @('svapna-daemon') }
+        for ($i = 1; $i -le 21; $i++) {
+            Write-RepoFile $repo 'crates/u/harness.txt' "$i"
+            $r = Invoke-HookRun $repo $tools $target -Names @('u')
+            if (($r.Ran -join ',') -cne 'u') { "193: run $i ran '$($r.Ran -join ', ')'" }
+        }
+        $lines = @([System.IO.File]::ReadAllLines((Join-Path $target 'svapna-hook-passes/u.txt')) | Where-Object { $_ })
+        if ($lines.Count -ne 20) { "193: the record for u holds $($lines.Count) keys" }
+        Write-RepoFile $repo 'crates/u/harness.txt' '2'
+        if ((Invoke-HookRun $repo $tools $target -Names @('u')).Ran.Count) { '193a: the second-oldest key was dropped' }
+        Write-RepoFile $repo 'crates/u/harness.txt' '1'
+        if ((Invoke-HookRun $repo $tools $target -Names @('u')).Ran.Count -ne 1) { '193b: the oldest of 21 keys still skipped' }
+        Write-RepoFile $repo 'crates/daemon/harness.txt' 'y1'
+        if ((Invoke-HookRun $repo $tools $target -Names @('svapna-daemon')).Ran.Count) { '193c: another crate''s keys pushed svapna-daemon''s out' }
+        [System.IO.File]::WriteAllBytes((Join-Path $target 'svapna-hook-passes/svapna-daemon.txt'), [byte[]](0xFF, 0xFE, 0, 1, 2))
+        if ((Invoke-HookRun $repo $tools $target -Names @('svapna-daemon')).Ran.Count -ne 1) { 'Q9: a corrupt record still skipped the crate' }
+        Remove-Item -LiteralPath (Join-Path $target 'svapna-hook-passes/svapna-daemon.txt') -Force
+        [void](New-Item -ItemType Directory -Force -Path (Join-Path $target 'svapna-hook-passes/svapna-daemon.txt'))
+        $r = Invoke-HookRun $repo $tools $target -Names @('svapna-daemon')
+        if ($r.Stopped) { "Q9: a record that can't be written failed the hook: $($r.Stopped)" }
+        if ($r.Text -notmatch 'could not record the pass for svapna-daemon') { 'Q9: no message when the record cannot be written' }
+        Write-RepoFile $repo 'crates/f/src/lib.rs' "//! f, no key.`n"
+        $snap = @(Get-ChildItem -LiteralPath (Join-Path $target 'svapna-hook-passes') -File | ForEach-Object { "$($_.Name)=$($_.Length)" }) -join ';'
+        $r = Invoke-HookRun $repo $tools $target -Vars @{ HARNESS_RUSTC_FAIL = '1' }
+        if ($r.Ran.Count -ne $keyAll.Count) { "209: with no key, ran $($r.Ran.Count) of $($keyAll.Count) crates" }
+        if ($r.Text -notmatch 'could not be computed') { '209: the output does not say the keys could not be computed' }
+        if ((@(Get-ChildItem -LiteralPath (Join-Path $target 'svapna-hook-passes') -File | ForEach-Object { "$($_.Name)=$($_.Length)" }) -join ';') -cne $snap) { '209: a pass was recorded without a key' }
+    }
+    finally { Remove-Item -LiteralPath $repo, $tools, $target -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'T-P1.0-197 (static)' 'only hook mode reads or writes the pass record, and the workflow never runs hook mode (C24.6a)' {
+    $body = { param($Name) $f = @($fnAsts | Where-Object { $_.Name -eq $Name }); if ($f.Count -eq 1) { $f[0].Extent.Text } else { '' } }
+    $outside = $ciPs1
+    foreach ($n in @('Invoke-HookTests', 'Test-PassRecorded', 'Add-PassRecord', 'Get-PassRecordPath')) { $outside = $outside.Replace((& $body $n), '') }
+    foreach ($n in @('Test-PassRecorded', 'Add-PassRecord', 'Get-PassRecordPath', 'svapna-hook-passes')) { if ($outside -match [regex]::Escape($n)) { "ci.ps1 uses $n outside the hook test runner" } }
+    if ($ciPs1 -notmatch "if \(\`$Mode -eq 'hook'\) \{ Invoke-HookTests ") { 'Invoke-HookTests is not called only in hook mode' }
+    if (([regex]::Matches($ciPs1, '(?<!function )Invoke-HookTests\b')).Count -ne 1) { 'Invoke-HookTests is called from more than one place' }
+    foreach ($wf in $workflowFiles) { if ((Read-Text $wf) -match '-Mode\s+hook|SVAPNA_HOOK_FULL') { "${wf}: runs hook mode or sets SVAPNA_HOOK_FULL" } }
+}
+
+Test-Case 'T-P1.0-211..214 (unit)' 'non-hook cargo test gets TEMP and TMP in <target>\test-tmp outside GitHub Actions, unchanged on Actions, the system temp when cargo metadata fails; hook mode''s per-crate runs keep the outer TEMP and TMP (C24.11)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $repo = New-KeyRepo
+    $tools = New-KeyTools
+    $target = New-TempDir 'c24-11-target'
+    $outer = New-TempDir 'c24-11-outer'
+    function Invoke-NonHookTest([hashtable]$Vars) {
+        $calls = New-Object System.Collections.Generic.List[object]
+        $after = Use-KeyEnv $tools $Vars {
+            function cargo { $calls.Add([pscustomobject]@{ Args = ($args -join ' '); Temp = $env:TEMP; Tmp = $env:TMP }) }
+            $script:cargoTargetDir = $target
+            $script:testTemp = $null
+            try { Invoke-WithTestTemp { & cargo test --workspace --locked } }
+            finally { $script:cargoTargetDir = $null; $script:testTemp = $null }
+            [pscustomobject]@{ Temp = $env:TEMP; Tmp = $env:TMP }
+        }
+        New-Object psobject -Property @{ Calls = [object[]]$calls.ToArray(); After = $after }
+    }
+    try {
+        $want = Join-Path $target 'test-tmp'
+        $r = Invoke-NonHookTest @{ GITHUB_ACTIONS = $null; TEMP = $outer; TMP = $outer }
+        if ($r.Calls.Count -ne 1 -or $r.Calls[0].Temp -cne $want -or $r.Calls[0].Tmp -cne $want) { "211: cargo test saw TEMP='$($r.Calls[0].Temp)' TMP='$($r.Calls[0].Tmp)', expected '$want'" }
+        if (-not (Test-Path -LiteralPath $want -PathType Container)) { '211: the test-tmp folder was not created' }
+        if ($r.After.Temp -cne $outer -or $r.After.Tmp -cne $outer) { '211: TEMP or TMP stayed changed after cargo test' }
+        $r = Invoke-NonHookTest @{ GITHUB_ACTIONS = 'true'; TEMP = $outer; TMP = $outer }
+        if ($r.Calls.Count -ne 1 -or $r.Calls[0].Temp -cne $outer -or $r.Calls[0].Tmp -cne $outer) { "212: on GitHub Actions cargo test saw TEMP='$($r.Calls[0].Temp)' TMP='$($r.Calls[0].Tmp)', expected '$outer'" }
+        $r = Invoke-HookRun $repo $tools $target -Vars @{ GITHUB_ACTIONS = $null; TEMP = $outer; TMP = $outer }
+        if ($r.Calls.Count -ne $keyAll.Count) { "214: the hook ran $($r.Calls.Count) of $($keyAll.Count) crates: $($r.Stopped)" }
+        foreach ($c in $r.Calls) { if ($c.Temp -cne $outer -or $c.Tmp -cne $outer) { "214: hook cargo $($c.Args) saw TEMP='$($c.Temp)' TMP='$($c.Tmp)', expected the outer '$outer'" } }
+        [System.IO.File]::WriteAllText((Join-Path $tools 'cargo.cmd'), "@echo off`r`nexit /b 1`r`n")
+        $script:cargoTargetDir = $null
+        $t = Use-KeyEnv $tools @{ GITHUB_ACTIONS = $null } { Get-TestTempDir }
+        $script:cargoTargetDir = $null
+        if ($null -ne $t) { "213: with cargo metadata failing the test temp is '$t', expected the system temp" }
+    }
+    finally { Remove-Item -LiteralPath $repo, $tools, $target, $outer -Recurse -Force -ErrorAction SilentlyContinue }
+    $perCrate = @($ciPs1 -split "`r?`n" | Where-Object { $_ -match '& cargo @cargoArgs' })
+    if ($perCrate.Count -ne 1) { "214: expected one per-crate hook cargo test line in ci.ps1, found $($perCrate.Count)" }
+    foreach ($l in $perCrate) { if ($l -match 'Invoke-WithTestTemp') { "214: hook mode's per-crate cargo test runs inside the test temp: $($l.Trim())" } }
+    foreach ($l in @($ciPs1 -split "`r?`n" | Where-Object { $_ -match '& cargo test' })) {
+        if ($l -notmatch 'Invoke-WithTestTemp') { "211: a cargo test runs without the test temp: $($l.Trim())" }
+    }
+    if ($ciPs1 -notmatch 'if \(\$null -eq \$script:testTemp\) \{ \$script:testTemp = \[string\]\(Get-TestTempDir\) \}') { '211: Invoke-WithTestTemp does not compute the test temp when it is first needed' }
+    foreach ($l in @($ciPs1 -split "`r?`n" | Where-Object { $_ -match 'gen-types\.ps1' -and $_ -match '&\s*powershell' })) {
+        if ($l -notmatch 'Invoke-WithTestTemp') { "211: gen-types' cargo test runs without the test temp: $($l.Trim())" }
+    }
+    $script:cargoTargetDir = $null
+    $script:testTemp = ''
+    $seen = Invoke-WithTestTemp { $env:TEMP }
+    if ($seen -cne $env:TEMP) { "211: with the test temp computed as none, a command saw TEMP='$seen'" }
+    $script:testTemp = $null
 }
 
 # --- P1.2 static checks (docs/specs/p1.2-storage-tests.md) -----------------

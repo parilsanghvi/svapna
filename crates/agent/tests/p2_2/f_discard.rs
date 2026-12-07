@@ -159,77 +159,73 @@ fn t85_first_task_brings_back_copy_in() {
     assert!(!clone.join("old.txt").exists() && !clone.join("gone.txt").exists());
 }
 
-/// T-P2.2-86: discard clears operations the agent left in progress (D1, A8, Y14 on Q6, Q27).
-#[test]
-fn t86_clears_operations() {
-    ops(&["merge", "rebase", "rebase --apply", "cherry-pick", "revert"]);
+rows! { t86_row:
+    t86_merge("merge");
+    t86_rebase("rebase");
+    t86_rebase_apply("rebase --apply");
+    t86_cherry_pick("cherry-pick");
+    t86_revert("revert");
+    t86_ends_bisect("bisect");
 }
 
-/// T-P2.2-86 (bisect): discard ends a bisect the agent started (D1, Y14 on Q27).
-#[test]
-fn t86_ends_bisect() {
-    ops(&["bisect"]);
-}
-
-fn ops(list: &[&str]) {
-    for &how in list {
-        let lab = Lab::new("t86");
-        let _ = lab.r1();
-        let (chat, rec, clone) = lab.ready();
-        let s = rec.baseline_commit.clone().expect("baseline");
-        lab.hg(&clone, &["switch", "-q", "-c", "theirs"]);
-        put(&clone, "g.txt", "theirs\n");
-        lab.hg(&clone, &["commit", "-q", "-am", "theirs"]);
-        let theirs = lab.hg(&clone, &["rev-parse", "HEAD"]);
-        lab.hg(
-            &clone,
-            &["switch", "-q", &format!("svapna/{}", chat.short())],
-        );
-        put(&clone, "g.txt", "ours\n");
-        lab.hg(&clone, &["commit", "-q", "-am", "ours"]);
-        let _ = match how {
-            "merge" => lab.hg_out(&clone, &["merge", "-q", "theirs"]),
-            "rebase" => lab.hg_out(&clone, &["rebase", "--merge", "theirs"]),
-            "rebase --apply" => lab.hg_out(&clone, &["rebase", "--apply", "theirs"]),
-            "cherry-pick" => lab.hg_out(&clone, &["cherry-pick", &theirs]),
-            "revert" => {
-                put(&clone, "g.txt", "rewritten\n");
-                lab.hg(&clone, &["commit", "-q", "-am", "rewrite"]);
-                lab.hg_out(&clone, &["revert", "--no-edit", "HEAD~1"])
-            }
-            _ => lab.hg_out(&clone, &["bisect", "start", "HEAD", &s]),
-        };
-        lab.discard(&chat, Some(&s))
-            .unwrap_or_else(|e| panic!("{how}: {e}"));
-        for f in [
-            "MERGE_HEAD",
-            "MERGE_MSG",
-            "AUTO_MERGE",
-            "CHERRY_PICK_HEAD",
-            "REVERT_HEAD",
-            "rebase-merge",
-            "rebase-apply",
-            "sequencer",
-        ] {
-            assert!(!clone.join(".git").join(f).exists(), "{how}: .git/{f} left");
+/// T-P2.2-86: discard clears operations the agent left in progress, and ends a bisect the agent started (D1, A8, Y14 on Q6, Q27); one operation.
+fn t86_row(how: &str) {
+    let lab = Lab::new("t86");
+    let _ = lab.r1();
+    let (chat, rec, clone) = lab.ready();
+    let s = rec.baseline_commit.clone().expect("baseline");
+    lab.hg(&clone, &["switch", "-q", "-c", "theirs"]);
+    put(&clone, "g.txt", "theirs\n");
+    lab.hg(&clone, &["commit", "-q", "-am", "theirs"]);
+    let theirs = lab.hg(&clone, &["rev-parse", "HEAD"]);
+    lab.hg(
+        &clone,
+        &["switch", "-q", &format!("svapna/{}", chat.short())],
+    );
+    put(&clone, "g.txt", "ours\n");
+    lab.hg(&clone, &["commit", "-q", "-am", "ours"]);
+    let _ = match how {
+        "merge" => lab.hg_out(&clone, &["merge", "-q", "theirs"]),
+        "rebase" => lab.hg_out(&clone, &["rebase", "--merge", "theirs"]),
+        "rebase --apply" => lab.hg_out(&clone, &["rebase", "--apply", "theirs"]),
+        "cherry-pick" => lab.hg_out(&clone, &["cherry-pick", &theirs]),
+        "revert" => {
+            put(&clone, "g.txt", "rewritten\n");
+            lab.hg(&clone, &["commit", "-q", "-am", "rewrite"]);
+            lab.hg_out(&clone, &["revert", "--no-edit", "HEAD~1"])
         }
-        if how == "bisect" {
-            assert!(
-                !clone.join(".git/BISECT_LOG").exists(),
-                "bisect: still bisecting (Y14 on Q27)"
-            );
-        }
-        assert_eq!(read(&clone.join("g.txt")), b"g\n", "{how}");
-        assert_eq!(
-            lab.hg(&clone, &["symbolic-ref", "HEAD"]),
-            format!("refs/heads/svapna/{}", chat.short())
-        );
-        assert_eq!(
-            lab.hg(&clone, &["status", "--porcelain"]),
-            "",
-            "{how}: not clean"
+        _ => lab.hg_out(&clone, &["bisect", "start", "HEAD", &s]),
+    };
+    lab.discard(&chat, Some(&s))
+        .unwrap_or_else(|e| panic!("{how}: {e}"));
+    for f in [
+        "MERGE_HEAD",
+        "MERGE_MSG",
+        "AUTO_MERGE",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "rebase-merge",
+        "rebase-apply",
+        "sequencer",
+    ] {
+        assert!(!clone.join(".git").join(f).exists(), "{how}: .git/{f} left");
+    }
+    if how == "bisect" {
+        assert!(
+            !clone.join(".git/BISECT_LOG").exists(),
+            "bisect: still bisecting (Y14 on Q27)"
         );
     }
+    assert_eq!(read(&clone.join("g.txt")), b"g\n", "{how}");
+    assert_eq!(
+        lab.hg(&clone, &["symbolic-ref", "HEAD"]),
+        format!("refs/heads/svapna/{}", chat.short())
+    );
+    assert_eq!(
+        lab.hg(&clone, &["status", "--porcelain"]),
+        "",
+        "{how}: not clean"
+    );
 }
 
 /// T-P2.2-87: discard never follows links (D1, M4, M7).

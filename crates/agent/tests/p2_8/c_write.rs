@@ -49,50 +49,56 @@ fn backup_root(w: &W) -> std::path::PathBuf {
     svapna_store::layout::backups_dir(&w.lab.home)
 }
 
-/// T-P2.8-24: `bringBackStarted` is stored before the write, and an edit after the backup but before the write holds with `changedSince` and runs no apply (W1, N1).
+/// T-P2.8-24 a, b: an edit after the backup but before the write holds with `changedSince` and runs no apply (W1, N1); one row.
+fn t24_row(row: &str, action: Value) {
+    let w = world(&format!("t24{row}"));
+    w.task(T1, "done", |c| {
+        put(c, "src/a.txt", "a task\n");
+        put(c, "src/b.txt", "b task\n");
+    });
+    let mut action = action;
+    let key = if row == "a" { "append" } else { "write" };
+    action[key] = json!(p(&w.co("src/b.txt")));
+    let spy = w.lab.spy(&json!({ "hooks": [{ "sub": "hash-object", "arg": "--path=src/b.txt", "after": [action] }] }));
+    let env = w.lab.env_with_git(Some(spy.exe.clone()));
+    let h = held(w.bring_with(&env, BringTrigger::Closed(T1)));
+    assert_eq!(
+        (h.reason, h.paths),
+        (R::ChangedSince, s(&["src/b.txt"])),
+        "{row}"
+    );
+    assert!(
+        spy.calls().iter().all(|c| c["sub"] != "apply"),
+        "{row}: no apply"
+    );
+    assert_eq!(
+        read(&w.co("src/a.txt")),
+        numbered("a", 10).as_bytes(),
+        "{row}"
+    );
+    let types: Vec<String> = w
+        .tasks()
+        .iter()
+        .filter_map(|r| r["type"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(
+        &types[types.len() - 2..],
+        ["bringBackStarted", "bringBackHeld"],
+        "{row}"
+    );
+}
+
+rows! { t24_row:
+    t24_a("a", json!({ "append": "", "text": "b-user\n" }));
+    t24_b(
+        "b",
+        json!({ "write": "", "text": format!("{}\n", "x".repeat(numbered("b", 10).len() - 1)) }),
+    );
+}
+
+/// T-P2.8-24 c: `bringBackStarted` is stored before the write (W1, N1).
 #[test]
-fn t24_start_record_and_restat() {
-    let same_size = format!("{}\n", "x".repeat(numbered("b", 10).len() - 1));
-    for (row, action) in [
-        ("a", json!({ "append": "", "text": "b-user\n" })),
-        ("b", json!({ "write": "", "text": same_size })),
-    ] {
-        let w = world(&format!("t24{row}"));
-        w.task(T1, "done", |c| {
-            put(c, "src/a.txt", "a task\n");
-            put(c, "src/b.txt", "b task\n");
-        });
-        let mut action = action;
-        let key = if row == "a" { "append" } else { "write" };
-        action[key] = json!(p(&w.co("src/b.txt")));
-        let spy = w.lab.spy(&json!({ "hooks": [{ "sub": "hash-object", "arg": "--path=src/b.txt", "after": [action] }] }));
-        let env = w.lab.env_with_git(Some(spy.exe.clone()));
-        let h = held(w.bring_with(&env, BringTrigger::Closed(T1)));
-        assert_eq!(
-            (h.reason, h.paths),
-            (R::ChangedSince, s(&["src/b.txt"])),
-            "{row}"
-        );
-        assert!(
-            spy.calls().iter().all(|c| c["sub"] != "apply"),
-            "{row}: no apply"
-        );
-        assert_eq!(
-            read(&w.co("src/a.txt")),
-            numbered("a", 10).as_bytes(),
-            "{row}"
-        );
-        let types: Vec<String> = w
-            .tasks()
-            .iter()
-            .filter_map(|r| r["type"].as_str().map(str::to_owned))
-            .collect();
-        assert_eq!(
-            &types[types.len() - 2..],
-            ["bringBackStarted", "bringBackHeld"],
-            "{row}"
-        );
-    }
+fn t24_c() {
     let w = world("t24c");
     w.task(T1, "done", |c| {
         put(c, "src/a.txt", "a task\n");
@@ -119,121 +125,122 @@ fn t24_start_record_and_restat() {
     assert_eq!(last["paths"], json!(["src/a.txt", "src/b.txt"]));
 }
 
-/// T-P2.8-25: a failed or wrong apply puts every path back; a file holding neither image is saved first (W2, N1, Q2).
-#[test]
-fn t25_failed_apply_restores() {
-    let rows = [
-        ("a", json!({ "sub": "apply", "real": false, "exit": 1 })),
-        ("b", json!({ "sub": "apply", "exit": 1 })),
-        (
-            "c",
-            json!({ "sub": "apply", "after": [{ "append": "src/b.txt", "text": "!" }] }),
-        ),
-        (
-            "d",
-            json!({ "sub": "apply", "after": [{ "write": "src/c.txt", "text": "x\n" }] }),
-        ),
-    ];
-    for (row, hook) in rows {
-        let w = world(&format!("t25{row}"));
-        w.task(T1, "done", four);
-        let before = w.work_snap();
-        let git = w.git_snap();
-        let mut hook = hook;
-        if let Some(after) = hook["after"].as_array_mut() {
-            for a in after {
-                for k in ["append", "write"] {
-                    if let Some(rel) = a[k].as_str().map(str::to_owned) {
-                        a[k] = json!(p(&w.co(&rel)));
-                    }
+/// T-P2.8-25: a failed or wrong apply puts every path back; a file holding neither image is saved first (W2, N1, Q2); one row.
+fn t25_row(row: &str, hook: Value) {
+    let w = world(&format!("t25{row}"));
+    w.task(T1, "done", four);
+    let before = w.work_snap();
+    let git = w.git_snap();
+    let mut hook = hook;
+    if let Some(after) = hook["after"].as_array_mut() {
+        for a in after {
+            for k in ["append", "write"] {
+                if let Some(rel) = a[k].as_str().map(str::to_owned) {
+                    a[k] = json!(p(&w.co(&rel)));
                 }
             }
         }
-        let spy = w.lab.spy(&json!({ "hooks": [hook] }));
-        let env = w.lab.env_with_git(Some(spy.exe.clone()));
-        let h = held(w.bring_with(&env, BringTrigger::Closed(T1)));
-        assert_eq!(
-            (h.reason, h.paths.clone()),
-            (R::ApplyFailed, s(&FOUR)),
-            "{row}"
-        );
-        assert_eq!(w.work_snap(), before, "{row}: every path back");
-        assert!(
-            !w.co("src/new").exists(),
-            "{row}: the folder made for the added file is gone"
-        );
-        no_markers(&w);
-        same_snap(&git, &w.git_snap(), row);
-        match row {
-            "c" | "d" => {
-                let saved = h.saved_to.clone().expect("Q2: savedTo");
-                let rel = if row == "c" { "src/b.txt" } else { "src/c.txt" };
-                let kept = read(&Path::new(&saved).join(rel));
-                let want: &[u8] = if row == "c" { b"!" } else { b"x\n" };
-                assert!(
-                    kept.ends_with(want),
-                    "{row}: the saved copy holds the bytes found"
-                );
-                assert_eq!(
-                    w.recs("bringBackHeld").last().expect("held")["savedTo"],
-                    json!(saved)
-                );
-            }
-            _ => assert!(h.saved_to.is_none(), "{row}: {h:?}"),
+    }
+    let spy = w.lab.spy(&json!({ "hooks": [hook] }));
+    let env = w.lab.env_with_git(Some(spy.exe.clone()));
+    let h = held(w.bring_with(&env, BringTrigger::Closed(T1)));
+    assert_eq!(
+        (h.reason, h.paths.clone()),
+        (R::ApplyFailed, s(&FOUR)),
+        "{row}"
+    );
+    assert_eq!(w.work_snap(), before, "{row}: every path back");
+    assert!(
+        !w.co("src/new").exists(),
+        "{row}: the folder made for the added file is gone"
+    );
+    no_markers(&w);
+    same_snap(&git, &w.git_snap(), row);
+    match row {
+        "c" | "d" => {
+            let saved = h.saved_to.clone().expect("Q2: savedTo");
+            let rel = if row == "c" { "src/b.txt" } else { "src/c.txt" };
+            let kept = read(&Path::new(&saved).join(rel));
+            let want: &[u8] = if row == "c" { b"!" } else { b"x\n" };
+            assert!(
+                kept.ends_with(want),
+                "{row}: the saved copy holds the bytes found"
+            );
+            assert_eq!(
+                w.recs("bringBackHeld").last().expect("held")["savedTo"],
+                json!(saved)
+            );
         }
+        _ => assert!(h.saved_to.is_none(), "{row}: {h:?}"),
     }
 }
 
-/// T-P2.8-26: the user edits a touched file while the apply runs; the newest bytes are saved before the restore, never lost (W2, N1, Q2).
-#[test]
-fn t26_user_edit_during_apply() {
-    for row in ["a", "b", "d"] {
-        let w = world(&format!("t26{row}"));
-        w.task(T1, "done", |c| {
-            put(c, "src/a.txt", numbered("a", 10).replace("a3\n", "A3\n"));
-            put(c, "src/b.txt", numbered("b", 10).replace("b2\n", "B2\n"));
-        });
-        let action = match row {
-            "a" => json!({ "append": p(&w.co("src/a.txt")), "text": "user-late\n" }),
-            "b" => json!({ "remove": p(&w.co("src/a.txt")) }),
-            _ => json!({ "append": p(&w.co("src/c.txt")), "text": "user-c\n" }),
-        };
-        let spy = w
-            .lab
-            .spy(&json!({ "hooks": [{ "sub": "apply", "before": [action] }] }));
-        let env = w.lab.env_with_git(Some(spy.exe.clone()));
-        let o = w.bring_with(&env, BringTrigger::Closed(T1));
-        if row == "d" {
-            assert!(matches!(o, BringOutcome::Brought { .. }), "{o:?}");
-            assert!(read(&w.co("src/c.txt")).ends_with(b"user-c\n"));
-            continue;
-        }
-        let h = held(o);
-        assert_eq!(h.reason, R::ApplyFailed, "{row}");
-        assert_eq!(
-            read(&w.co("src/b.txt")),
-            numbered("b", 10).as_bytes(),
-            "{row}"
-        );
-        no_markers(&w);
-        if row == "a" {
-            let mut user = numbered("a", 10);
-            user.push_str("user-late\n");
-            let in_place = read(&w.co("src/a.txt"));
-            let saved = h
-                .saved_to
-                .as_ref()
-                .map(|d| read(&Path::new(d).join("src/a.txt")));
-            let kept = in_place == user.as_bytes()
-                || saved
-                    .as_ref()
-                    .is_some_and(|b| String::from_utf8_lossy(b).contains("user-late"));
-            assert!(
-                kept,
-                "the user's late edit is lost: in place {in_place:?}, saved {saved:?}"
-            );
-        }
+rows! { t25_row:
+    t25_a("a", json!({ "sub": "apply", "real": false, "exit": 1 }));
+    t25_b("b", json!({ "sub": "apply", "exit": 1 }));
+    t25_c(
+        "c",
+        json!({ "sub": "apply", "after": [{ "append": "src/b.txt", "text": "!" }] }),
+    );
+    t25_d(
+        "d",
+        json!({ "sub": "apply", "after": [{ "write": "src/c.txt", "text": "x\n" }] }),
+    );
+}
+
+/// T-P2.8-26: the user edits a touched file while the apply runs; the newest bytes are saved before the restore, never lost (W2, N1, Q2); one row.
+fn t26_row(row: &str) {
+    let w = world(&format!("t26{row}"));
+    w.task(T1, "done", |c| {
+        put(c, "src/a.txt", numbered("a", 10).replace("a3\n", "A3\n"));
+        put(c, "src/b.txt", numbered("b", 10).replace("b2\n", "B2\n"));
+    });
+    let action = match row {
+        "a" => json!({ "append": p(&w.co("src/a.txt")), "text": "user-late\n" }),
+        "b" => json!({ "remove": p(&w.co("src/a.txt")) }),
+        _ => json!({ "append": p(&w.co("src/c.txt")), "text": "user-c\n" }),
+    };
+    let spy = w
+        .lab
+        .spy(&json!({ "hooks": [{ "sub": "apply", "before": [action] }] }));
+    let env = w.lab.env_with_git(Some(spy.exe.clone()));
+    let o = w.bring_with(&env, BringTrigger::Closed(T1));
+    if row == "d" {
+        assert!(matches!(o, BringOutcome::Brought { .. }), "{o:?}");
+        assert!(read(&w.co("src/c.txt")).ends_with(b"user-c\n"));
+        return;
     }
+    let h = held(o);
+    assert_eq!(h.reason, R::ApplyFailed, "{row}");
+    assert_eq!(
+        read(&w.co("src/b.txt")),
+        numbered("b", 10).as_bytes(),
+        "{row}"
+    );
+    no_markers(&w);
+    if row == "a" {
+        let mut user = numbered("a", 10);
+        user.push_str("user-late\n");
+        let in_place = read(&w.co("src/a.txt"));
+        let saved = h
+            .saved_to
+            .as_ref()
+            .map(|d| read(&Path::new(d).join("src/a.txt")));
+        let kept = in_place == user.as_bytes()
+            || saved
+                .as_ref()
+                .is_some_and(|b| String::from_utf8_lossy(b).contains("user-late"));
+        assert!(
+            kept,
+            "the user's late edit is lost: in place {in_place:?}, saved {saved:?}"
+        );
+    }
+}
+
+rows! { t26_row:
+    t26_a("a");
+    t26_b("b");
+    t26_d("d");
 }
 
 /// T-P2.8-27 a: a touched file locked by another process during the checks holds the task; nothing is written (G2, N1, Q12).
@@ -290,150 +297,129 @@ fn cut_last_task(w: &W) {
     std::fs::write(&path, out).expect("cut");
 }
 
-/// T-P2.8-29 and 30: a write cut off by a crash is finished or put back at the next start, never left partial; repair runs once (W5, A-6, N1, Q2).
-#[test]
-fn t29_repair_crash_images() {
-    type Image = fn(&W, &std::collections::BTreeMap<String, Vec<u8>>);
-    let rows: [(&str, Image); 5] = [
-        ("b-nothing-written", |w, pre| {
-            for rel in ["src/a.txt", "src/b.txt", "src/c.txt"] {
-                std::fs::write(w.co(rel), &pre[rel]).expect("put back");
-            }
-            std::fs::remove_dir_all(w.co("src/new")).expect("rm new");
-        }),
-        ("c-all-written", |_, _| {}),
-        ("d-partial", |w, pre| {
-            std::fs::write(w.co("src/b.txt"), &pre["src/b.txt"]).expect("b pre");
-            std::fs::write(w.co("src/c.txt"), &pre["src/c.txt"]).expect("c pre");
-            std::fs::remove_dir_all(w.co("src/new")).expect("rm new");
-        }),
-        ("g-torn", |w, _| {
-            let full = read(&w.co("src/a.txt"));
-            std::fs::write(w.co("src/a.txt"), &full[..full.len() / 2]).expect("torn");
-        }),
-        ("30-user-after-crash", |w, _| {
-            let mut b = read(&w.co("src/a.txt"));
-            b.extend_from_slice(b"user after crash\n");
-            std::fs::write(w.co("src/a.txt"), b).expect("user edit");
-        }),
-    ];
-    for (row, image) in rows {
-        let w = world(&format!("t29{}", &row[..2]));
-        let tip = w.task(T1, "done", four).expect("commit");
-        let pre = w.work_snap();
-        assert!(matches!(
-            w.bring(BringTrigger::Closed(T1)),
-            BringOutcome::Brought { .. }
-        ));
-        cut_last_task(&w);
-        image(&w, &pre);
-        let found = read(&w.co("src/a.txt"));
-        let spy = w.lab.spy(&json!({}));
-        let env = w.lab.env_with_git(Some(spy.exe.clone()));
-        let o = workspace::repair_bring_back(&env, &w.lab.store, &w.chat).expect("repair");
-        assert!(
-            spy.calls().iter().all(|c| c["sub"] != "apply"),
-            "{row}: repair never applies"
+/// T-P2.8-29 and 30: a write cut off by a crash is finished or put back at the next start, never left partial; repair runs once (W5, A-6, N1, Q2); one crash image.
+fn t29_row(row: &str, image: impl FnOnce(&W, &std::collections::BTreeMap<String, Vec<u8>>)) {
+    let w = world(&format!("t29{}", &row[..2]));
+    let tip = w.task(T1, "done", four).expect("commit");
+    let pre = w.work_snap();
+    assert!(matches!(
+        w.bring(BringTrigger::Closed(T1)),
+        BringOutcome::Brought { .. }
+    ));
+    cut_last_task(&w);
+    image(&w, &pre);
+    let found = read(&w.co("src/a.txt"));
+    let spy = w.lab.spy(&json!({}));
+    let env = w.lab.env_with_git(Some(spy.exe.clone()));
+    let o = workspace::repair_bring_back(&env, &w.lab.store, &w.chat).expect("repair");
+    assert!(
+        spy.calls().iter().all(|c| c["sub"] != "apply"),
+        "{row}: repair never applies"
+    );
+    if row.starts_with('c') {
+        brought(&w, &o, &[T1], &FOUR, Some("main"), &tip);
+    } else {
+        let h = held(o);
+        assert_eq!(
+            (h.reason, h.paths.clone()),
+            (R::Interrupted, s(&FOUR)),
+            "{row}"
         );
-        if row.starts_with('c') {
-            brought(&w, &o, &[T1], &FOUR, Some("main"), &tip);
-        } else {
-            let h = held(o);
+        assert_eq!(w.work_snap(), pre, "{row}: every path back as before");
+        no_markers(&w);
+        if row.starts_with('g') || row.starts_with('3') {
+            let saved = h.saved_to.expect("Q2: savedTo");
             assert_eq!(
-                (h.reason, h.paths.clone()),
-                (R::Interrupted, s(&FOUR)),
-                "{row}"
+                read(&Path::new(&saved).join("src/a.txt")),
+                found,
+                "{row}: the bytes found are saved"
             );
-            assert_eq!(w.work_snap(), pre, "{row}: every path back as before");
-            no_markers(&w);
-            if row.starts_with('g') || row.starts_with('3') {
-                let saved = h.saved_to.expect("Q2: savedTo");
-                assert_eq!(
-                    read(&Path::new(&saved).join("src/a.txt")),
-                    found,
-                    "{row}: the bytes found are saved"
-                );
-            } else {
-                assert!(h.saved_to.is_none(), "{row}");
-            }
+        } else {
+            assert!(h.saved_to.is_none(), "{row}");
         }
-        let again =
-            workspace::repair_bring_back(&w.lab.env, &w.lab.store, &w.chat).expect("repair");
-        assert_eq!(again, BringOutcome::Nothing, "{row}: repair is idempotent");
-        if !row.starts_with('c') {
-            let o = w.bring(BringTrigger::Click);
-            brought(&w, &o, &[T1], &FOUR, Some("main"), &tip);
-        }
+    }
+    let again = workspace::repair_bring_back(&w.lab.env, &w.lab.store, &w.chat).expect("repair");
+    assert_eq!(again, BringOutcome::Nothing, "{row}: repair is idempotent");
+    if !row.starts_with('c') {
+        let o = w.bring(BringTrigger::Click);
+        brought(&w, &o, &[T1], &FOUR, Some("main"), &tip);
     }
 }
 
-/// T-P2.8-31: CRLF and other line-ending settings: each file is written as git itself would write it (A-7, W1, G2, Q5).
-#[test]
-fn t31_line_endings() {
-    let rows: [(&str, fn(&Lab), &str, &str); 4] = [
-        (
-            "a",
-            |lab| {
-                lab.hg(&lab.repo, &["config", "core.autocrlf", "true"]);
-                lab.put("src/a.txt", numbered("a", 10).replace('\n', "\r\n"));
-            },
-            "src/a.txt",
-            "src/n.txt",
-        ),
-        (
-            "c",
-            |lab| {
-                lab.hg(&lab.repo, &["config", "core.autocrlf", "true"]);
-                lab.put(".gitattributes", "*.sh text eol=lf\n");
-            },
-            "src/a.txt",
-            "run.sh",
-        ),
-        (
-            "d",
-            |lab| {
-                lab.put("src/w.txt", "w1\r\nw2\r\n");
-            },
-            "src/w.txt",
-            "src/n.txt",
-        ),
-        (
-            "e",
-            |lab| {
-                lab.hg(&lab.repo, &["config", "core.autocrlf", "input"]);
-            },
-            "src/a.txt",
-            "src/n.txt",
-        ),
-    ];
-    for (row, setup, modified, added) in rows {
-        let w = world_with(&format!("t31{row}"), setup);
-        let tip = w
-            .task(T1, "done", |c| {
-                let now = String::from_utf8(read(&c.join(modified))).expect("utf8");
-                put(c, modified, now.replacen('1', "ONE", 1));
-                put(c, added, "n1\nn2\n");
-            })
-            .expect("commit");
-        let o = w.bring(BringTrigger::Closed(T1));
-        let mut paths = vec![modified, added];
-        paths.sort_unstable();
-        brought(&w, &o, &[T1], &paths, Some("main"), &tip);
-        let crlf = |rel: &str| read(&w.co(rel)).windows(2).any(|x| x == b"\r\n");
-        match row {
-            "a" => assert!(crlf(modified) && crlf(added), "a: CRLF files"),
-            "c" => assert!(!crlf(added), "c: run.sh stays LF"),
-            "d" => assert!(crlf(modified), "d: committed CRLF kept"),
-            _ => assert!(!crlf(added), "e: input writes LF"),
+rows! { t29_row:
+    t29_b_nothing_written("b-nothing-written", |w, pre| {
+        for rel in ["src/a.txt", "src/b.txt", "src/c.txt"] {
+            std::fs::write(w.co(rel), &pre[rel]).expect("put back");
         }
-        let numstat = w
-            .lab
-            .hg(&w.lab.repo, &["diff", "--numstat", "--", modified]);
-        assert!(
-            numstat.starts_with("1\t1\t"),
-            "{row}: only the changed line differs: {numstat}"
-        );
+        std::fs::remove_dir_all(w.co("src/new")).expect("rm new");
+    });
+    t29_c_all_written("c-all-written", |_, _| {});
+    t29_d_partial("d-partial", |w, pre| {
+        std::fs::write(w.co("src/b.txt"), &pre["src/b.txt"]).expect("b pre");
+        std::fs::write(w.co("src/c.txt"), &pre["src/c.txt"]).expect("c pre");
+        std::fs::remove_dir_all(w.co("src/new")).expect("rm new");
+    });
+    t29_g_torn("g-torn", |w, _| {
+        let full = read(&w.co("src/a.txt"));
+        std::fs::write(w.co("src/a.txt"), &full[..full.len() / 2]).expect("torn");
+    });
+    t30_user_after_crash("30-user-after-crash", |w, _| {
+        let mut b = read(&w.co("src/a.txt"));
+        b.extend_from_slice(b"user after crash\n");
+        std::fs::write(w.co("src/a.txt"), b).expect("user edit");
+    });
+}
+
+/// T-P2.8-31: CRLF and other line-ending settings: each file is written as git itself would write it (A-7, W1, G2, Q5); one row.
+fn t31_row(row: &str, modified: &str, added: &str, setup: impl FnOnce(&Lab)) {
+    let w = world_with(&format!("t31{row}"), setup);
+    let tip = w
+        .task(T1, "done", |c| {
+            let now = String::from_utf8(read(&c.join(modified))).expect("utf8");
+            put(c, modified, now.replacen('1', "ONE", 1));
+            put(c, added, "n1\nn2\n");
+        })
+        .expect("commit");
+    let o = w.bring(BringTrigger::Closed(T1));
+    let mut paths = vec![modified, added];
+    paths.sort_unstable();
+    brought(&w, &o, &[T1], &paths, Some("main"), &tip);
+    let crlf = |rel: &str| read(&w.co(rel)).windows(2).any(|x| x == b"\r\n");
+    match row {
+        "a" => assert!(crlf(modified) && crlf(added), "a: CRLF files"),
+        "c" => assert!(!crlf(added), "c: run.sh stays LF"),
+        "d" => assert!(crlf(modified), "d: committed CRLF kept"),
+        _ => assert!(!crlf(added), "e: input writes LF"),
     }
+    let numstat = w
+        .lab
+        .hg(&w.lab.repo, &["diff", "--numstat", "--", modified]);
+    assert!(
+        numstat.starts_with("1\t1\t"),
+        "{row}: only the changed line differs: {numstat}"
+    );
+}
+
+rows! { t31_row:
+    t31_a("a", "src/a.txt", "src/n.txt", |lab| {
+        lab.hg(&lab.repo, &["config", "core.autocrlf", "true"]);
+        lab.put("src/a.txt", numbered("a", 10).replace('\n', "\r\n"));
+    });
+    t31_c("c", "src/a.txt", "run.sh", |lab| {
+        lab.hg(&lab.repo, &["config", "core.autocrlf", "true"]);
+        lab.put(".gitattributes", "*.sh text eol=lf\n");
+    });
+    t31_d("d", "src/w.txt", "src/n.txt", |lab| {
+        lab.put("src/w.txt", "w1\r\nw2\r\n");
+    });
+    t31_e("e", "src/a.txt", "src/n.txt", |lab| {
+        lab.hg(&lab.repo, &["config", "core.autocrlf", "input"]);
+    });
+}
+
+/// T-P2.8-31 f: mixed line endings in one file are written as git would, or held with nothing written (A-7, W1, G2, Q5).
+#[test]
+fn t31_f() {
     let w = world_with("t31f", |lab| {
         lab.hg(&lab.repo, &["config", "core.autocrlf", "true"]);
         lab.put("src/m.txt", "m1\r\nm2\nm3\r\n");
@@ -454,53 +440,55 @@ fn t31_line_endings() {
     }
 }
 
-/// T-P2.8-32: binary files and exact whitespace arrive byte-exact, in LF and CRLF checkouts (A-7, B4).
-#[test]
-fn t32_binary_byte_exact() {
-    for crlf in [false, true] {
-        let w = world_with(&format!("t32{}", u8::from(crlf)), |lab| {
-            if crlf {
-                lab.hg(&lab.repo, &["config", "core.autocrlf", "true"]);
-            }
-            lab.put("img/old.png", logo());
-            lab.put("src/ws.txt", "x");
-        });
-        let big: Vec<u8> = (0..3 * 1024 * 1024_u32)
-            .map(|i| match i % 97 {
-                0 => 0,
-                1 => b'\r',
-                2 => b'\n',
-                _ => u8::try_from(i % 251).unwrap_or(0),
-            })
-            .collect();
-        let mut logo2 = logo();
-        logo2[100] ^= 0xff;
-        logo2.extend_from_slice(b"\r\n\0");
-        w.task(T1, "done", |c| {
-            put(c, "img/logo.png", &logo2);
-            put(c, "bin/big.bin", &big);
-            std::fs::remove_file(c.join("img/old.png")).expect("rm");
-            put(c, "empty.bin", b"");
-            put(c, ".gitattributes", "*.dat binary\n");
-            put(c, "data.dat", "text-looking\r\nline\n");
-            put(c, "src/ws.txt", "trailing   \nno newline at end");
-        });
-        let o = w.bring(BringTrigger::Closed(T1));
+/// T-P2.8-32: binary files and exact whitespace arrive byte-exact, in LF and CRLF checkouts (A-7, B4); one checkout.
+fn t32_row(crlf: bool) {
+    let w = world_with(&format!("t32{}", u8::from(crlf)), |lab| {
+        if crlf {
+            lab.hg(&lab.repo, &["config", "core.autocrlf", "true"]);
+        }
+        lab.put("img/old.png", logo());
+        lab.put("src/ws.txt", "x");
+    });
+    let big: Vec<u8> = (0..3 * 1024 * 1024_u32)
+        .map(|i| match i % 97 {
+            0 => 0,
+            1 => b'\r',
+            2 => b'\n',
+            _ => u8::try_from(i % 251).unwrap_or(0),
+        })
+        .collect();
+    let mut logo2 = logo();
+    logo2[100] ^= 0xff;
+    logo2.extend_from_slice(b"\r\n\0");
+    w.task(T1, "done", |c| {
+        put(c, "img/logo.png", &logo2);
+        put(c, "bin/big.bin", &big);
+        std::fs::remove_file(c.join("img/old.png")).expect("rm");
+        put(c, "empty.bin", b"");
+        put(c, ".gitattributes", "*.dat binary\n");
+        put(c, "data.dat", "text-looking\r\nline\n");
+        put(c, "src/ws.txt", "trailing   \nno newline at end");
+    });
+    let o = w.bring(BringTrigger::Closed(T1));
+    assert!(
+        matches!(o, BringOutcome::Brought { .. }),
+        "crlf={crlf}: {o:?}"
+    );
+    for rel in ["img/logo.png", "bin/big.bin", "empty.bin", "data.dat"] {
         assert!(
-            matches!(o, BringOutcome::Brought { .. }),
-            "crlf={crlf}: {o:?}"
+            read(&w.co(rel)) == read(&w.clone.join(rel)),
+            "crlf={crlf}: {rel} byte-exact"
         );
-        for rel in ["img/logo.png", "bin/big.bin", "empty.bin", "data.dat"] {
-            assert!(
-                read(&w.co(rel)) == read(&w.clone.join(rel)),
-                "crlf={crlf}: {rel} byte-exact"
-            );
-        }
-        if !crlf {
-            assert_eq!(read(&w.co("src/ws.txt")), b"trailing   \nno newline at end");
-        }
-        assert!(!w.co("img/old.png").exists());
     }
+    if !crlf {
+        assert_eq!(read(&w.co("src/ws.txt")), b"trailing   \nno newline at end");
+    }
+    assert!(!w.co("img/old.png").exists());
+}
+
+rows! { t32_row:
+    t32_lf(false);
+    t32_crlf(true);
 }
 
 /// T-P2.8-33: a clone whose tasks were all brought back (by record) can go, even after the user threw the changes away; held, abandoned or uncommitted work keeps it (X1, A-8).

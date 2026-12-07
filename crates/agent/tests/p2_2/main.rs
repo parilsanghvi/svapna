@@ -13,6 +13,8 @@
 )]
 #[path = "../p1_4/fixture.rs"]
 mod fixture;
+#[macro_use]
+mod rows;
 #[expect(dead_code, reason = "each test module uses part of the harness")]
 mod h;
 

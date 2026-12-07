@@ -32,107 +32,110 @@ fn fetch_into_checkout(lab: &Lab, clone: &Path) {
     );
 }
 
-/// T-P2.2-92, 104: task commits cherry-picked onto a checkout branch count as brought back; the delete check writes nothing in the checkout (X2, K7, A9, A13).
-#[test]
-fn t92_t104_brought_back() {
-    for variant in ["main", "other branch", "remote only", "-x", "apply"] {
-        let lab = Lab::new("t92");
-        let _ = lab.r1();
-        let (chat, clone, c1, c2) = two_tasks(&lab);
-        fetch_into_checkout(&lab, &clone);
-        match variant {
-            "other branch" => {
-                lab.hg(&lab.repo, &["switch", "-q", "-c", "picked"]);
-                lab.hg(&lab.repo, &["cherry-pick", &c1, &c2]);
-                lab.hg(&lab.repo, &["switch", "-q", "main"]);
-            }
-            "remote only" => {
-                lab.hg(&lab.repo, &["switch", "-q", "-c", "picked"]);
-                lab.hg(&lab.repo, &["cherry-pick", &c1, &c2]);
-                let tip = lab.hg(&lab.repo, &["rev-parse", "HEAD"]);
-                lab.hg(
-                    &lab.repo,
-                    &["update-ref", "refs/remotes/origin/picked", &tip],
-                );
-                lab.hg(&lab.repo, &["switch", "-q", "main"]);
-                lab.hg(&lab.repo, &["branch", "-q", "-D", "picked"]);
-            }
-            "-x" => {
-                lab.hg(&lab.repo, &["cherry-pick", "-x", &c1, &c2]);
-            }
-            "apply" => {
-                for c in [&c1, &c2] {
-                    let diff = lab.hg_raw(
-                        &clone,
-                        &["diff-tree", "-p", "--binary", &format!("{c}^"), c],
-                    );
-                    lab.hg_stdin(&lab.repo, &["apply", "--index"], diff.as_bytes());
-                    lab.hg(&lab.repo, &["commit", "-q", "-m", "applied by hand"]);
-                }
-            }
-            _ => {
-                lab.hg(&lab.repo, &["cherry-pick", &c1, &c2]);
-            }
-        }
-        let checkout = snap(&lab.repo);
-        let got = check_unbrought(&lab.env, &lab.store, &chat);
-        assert_eq!(got, Unbrought::Clear, "{variant}");
-        same_snap(&checkout, &snap(&lab.repo), variant);
-    }
+rows! { t92_t104_row:
+    t92_t104_main("main");
+    t92_t104_other_branch("other branch");
+    t92_t104_remote_only("remote only");
+    t92_t104_x("-x");
+    t92_t104_apply("apply");
 }
 
-/// T-P2.2-93: unbrought commits keep the clone, whitespace included (X2, M5, A9).
-#[test]
-fn t93_unbrought() {
-    let rows = [
-        "a one picked",
-        "b stash only",
-        "c squashed",
-        "d whitespace fixed",
-    ];
-    for row in rows {
-        let lab = Lab::new("t93");
-        let _ = lab.r1();
-        let (chat, clone, c1, c2) = two_tasks(&lab);
-        fetch_into_checkout(&lab, &clone);
-        let want: Vec<String> = match row {
-            "a one picked" => {
-                lab.hg(&lab.repo, &["cherry-pick", &c1]);
-                vec![c2.clone()]
-            }
-            "b stash only" => {
-                lab.hg(&lab.repo, &["cherry-pick", &c1]);
-                lab.hg(&lab.repo, &["cherry-pick", "-n", &c2]);
-                lab.hg(&lab.repo, &["stash", "-q"]);
-                vec![c2.clone()]
-            }
-            "c squashed" => {
-                lab.hg(&lab.repo, &["cherry-pick", "-n", &c1, &c2]);
-                lab.hg(&lab.repo, &["commit", "-q", "-m", "squashed"]);
-                vec![c1.clone(), c2.clone()]
-            }
-            _ => {
-                lab.hg(&lab.repo, &["cherry-pick", &c1]);
-                let diff = lab.hg_raw(&clone, &["diff-tree", "-p", &c1, &c2]);
-                lab.hg_stdin(
-                    &lab.repo,
-                    &["apply", "--index", "--whitespace=fix"],
-                    diff.as_bytes(),
-                );
-                lab.hg(&lab.repo, &["commit", "-q", "-m", "fixed"]);
-                vec![c2.clone()]
-            }
-        };
-        match check_unbrought(&lab.env, &lab.store, &chat) {
-            Unbrought::Kept {
-                commits,
-                uncommitted,
-            } => {
-                assert_eq!(commits, want, "{row}");
-                assert!(!uncommitted, "{row}");
-            }
-            other => panic!("{row}: {other:?}"),
+/// T-P2.2-92, 104: task commits cherry-picked onto a checkout branch count as brought back; the delete check writes nothing in the checkout (X2, K7, A9, A13); one variant.
+fn t92_t104_row(variant: &str) {
+    let lab = Lab::new("t92");
+    let _ = lab.r1();
+    let (chat, clone, c1, c2) = two_tasks(&lab);
+    fetch_into_checkout(&lab, &clone);
+    match variant {
+        "other branch" => {
+            lab.hg(&lab.repo, &["switch", "-q", "-c", "picked"]);
+            lab.hg(&lab.repo, &["cherry-pick", &c1, &c2]);
+            lab.hg(&lab.repo, &["switch", "-q", "main"]);
         }
+        "remote only" => {
+            lab.hg(&lab.repo, &["switch", "-q", "-c", "picked"]);
+            lab.hg(&lab.repo, &["cherry-pick", &c1, &c2]);
+            let tip = lab.hg(&lab.repo, &["rev-parse", "HEAD"]);
+            lab.hg(
+                &lab.repo,
+                &["update-ref", "refs/remotes/origin/picked", &tip],
+            );
+            lab.hg(&lab.repo, &["switch", "-q", "main"]);
+            lab.hg(&lab.repo, &["branch", "-q", "-D", "picked"]);
+        }
+        "-x" => {
+            lab.hg(&lab.repo, &["cherry-pick", "-x", &c1, &c2]);
+        }
+        "apply" => {
+            for c in [&c1, &c2] {
+                let diff = lab.hg_raw(
+                    &clone,
+                    &["diff-tree", "-p", "--binary", &format!("{c}^"), c],
+                );
+                lab.hg_stdin(&lab.repo, &["apply", "--index"], diff.as_bytes());
+                lab.hg(&lab.repo, &["commit", "-q", "-m", "applied by hand"]);
+            }
+        }
+        _ => {
+            lab.hg(&lab.repo, &["cherry-pick", &c1, &c2]);
+        }
+    }
+    let checkout = snap(&lab.repo);
+    let got = check_unbrought(&lab.env, &lab.store, &chat);
+    assert_eq!(got, Unbrought::Clear, "{variant}");
+    same_snap(&checkout, &snap(&lab.repo), variant);
+}
+
+rows! { t93_row:
+    t93_a_one_picked("a one picked");
+    t93_b_stash_only("b stash only");
+    t93_c_squashed("c squashed");
+    t93_d_whitespace_fixed("d whitespace fixed");
+}
+
+/// T-P2.2-93: unbrought commits keep the clone, whitespace included (X2, M5, A9); one row.
+fn t93_row(row: &str) {
+    let lab = Lab::new("t93");
+    let _ = lab.r1();
+    let (chat, clone, c1, c2) = two_tasks(&lab);
+    fetch_into_checkout(&lab, &clone);
+    let want: Vec<String> = match row {
+        "a one picked" => {
+            lab.hg(&lab.repo, &["cherry-pick", &c1]);
+            vec![c2.clone()]
+        }
+        "b stash only" => {
+            lab.hg(&lab.repo, &["cherry-pick", &c1]);
+            lab.hg(&lab.repo, &["cherry-pick", "-n", &c2]);
+            lab.hg(&lab.repo, &["stash", "-q"]);
+            vec![c2.clone()]
+        }
+        "c squashed" => {
+            lab.hg(&lab.repo, &["cherry-pick", "-n", &c1, &c2]);
+            lab.hg(&lab.repo, &["commit", "-q", "-m", "squashed"]);
+            vec![c1.clone(), c2.clone()]
+        }
+        _ => {
+            lab.hg(&lab.repo, &["cherry-pick", &c1]);
+            let diff = lab.hg_raw(&clone, &["diff-tree", "-p", &c1, &c2]);
+            lab.hg_stdin(
+                &lab.repo,
+                &["apply", "--index", "--whitespace=fix"],
+                diff.as_bytes(),
+            );
+            lab.hg(&lab.repo, &["commit", "-q", "-m", "fixed"]);
+            vec![c2.clone()]
+        }
+    };
+    match check_unbrought(&lab.env, &lab.store, &chat) {
+        Unbrought::Kept {
+            commits,
+            uncommitted,
+        } => {
+            assert_eq!(commits, want, "{row}");
+            assert!(!uncommitted, "{row}");
+        }
+        other => panic!("{row}: {other:?}"),
     }
 }
 
@@ -218,9 +221,9 @@ fn t95_reset_hides_commit() {
     }
 }
 
-/// T-P2.2-96 (a, b, c, e, f, h): a check that can't finish keeps the clone (X2, M5, A9, Y14 on Q15).
+/// T-P2.2-96 (a): a check that can't finish keeps the clone: the checkout moved away (X2, M5, A9, Y14 on Q15).
 #[test]
-fn t96_check_cannot_finish() {
+fn t96_a_moved_away() {
     let lab = Lab::new("t96a");
     let _ = lab.r1();
     let (chat, _, _, _) = two_tasks(&lab);
@@ -232,7 +235,11 @@ fn t96_check_cannot_finish() {
         ),
         "a moved away"
     );
+}
 
+/// T-P2.2-96 (b): a check that can't finish keeps the clone: the checkout replaced by an unrelated repo (X2, M5, A9).
+#[test]
+fn t96_b_replaced() {
     let lab = Lab::new("t96b");
     let _ = lab.r1();
     let (chat, _, _, _) = two_tasks(&lab);
@@ -249,7 +256,11 @@ fn t96_check_cannot_finish() {
         ),
         "b replaced"
     );
+}
 
+/// T-P2.2-96 (h): a check that can't finish keeps the clone: a corrupt `tasks.jsonl` (X2, M5, A9, Y14 on Q15).
+#[test]
+fn t96_h_corrupt_tasks() {
     let lab = Lab::new("t96h");
     let _ = lab.r1();
     let (chat, _, _, _) = two_tasks(&lab);

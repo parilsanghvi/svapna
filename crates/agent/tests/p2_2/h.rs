@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::os::windows::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::OnceLock;
+use std::time::SystemTime;
 
 use serde_json::Value;
 use svapna_agent::CancelToken;
@@ -290,9 +292,6 @@ impl Lab {
     }
 }
 
-/// A named row with a clone path.
-pub type RowClone<'a> = (&'a str, Box<dyn Fn(&Lab, &Path)>);
-
 /// The task id used by the commit helpers.
 pub const TASK: &str = "0193a1b2-0000-7000-8000-00000000aaaa";
 
@@ -393,15 +392,36 @@ pub const UNIQUE: [&str; 4] = [
 ];
 
 /// Commit ids of R1.
+#[derive(Clone)]
 pub struct R1 {
     pub c1: String,
     pub c2: String,
     pub c3: String,
 }
 
+/// R1 built once per test binary, then written into each lab's checkout.
+static R1_TEMPLATE: OnceLock<(Template, R1)> = OnceLock::new();
+
 impl Lab {
-    /// Builds R1 in the checkout: c1, c2, c3 on main plus refs and objects only other refs reach.
+    /// R1 in the checkout: c1, c2, c3 on main plus refs and objects only other refs reach.
     pub fn r1(&self) -> R1 {
+        let (template, ids) = R1_TEMPLATE.get_or_init(|| {
+            let lab = Lab::new("r1-template");
+            let ids = lab.build_r1();
+            (Template::capture(&lab.repo), ids)
+        });
+        self.write_template(template);
+        ids.clone()
+    }
+
+    /// Writes a template into the empty checkout: `git init` (which hides `.git`), the template's files over it, then a fresh index stat.
+    pub fn write_template(&self, template: &Template) {
+        self.hg(&self.repo, &["init", "-q"]);
+        template.write_into(&self.repo);
+        self.hg(&self.repo, &["update-index", "-q", "--refresh"]);
+    }
+
+    fn build_r1(&self) -> R1 {
         let r = &self.repo;
         self.hg(r, &["init", "-q"]);
         for (k, v) in [
@@ -604,6 +624,106 @@ impl Lab {
     /// A commit's raw text.
     pub fn commit_text(&self, dir: &Path, commit: &str) -> String {
         self.hg(dir, &["cat-file", "commit", commit])
+    }
+}
+
+/// A folder's files held in memory, written into a lab's checkout with plain file writes instead of the git calls that built them.
+pub struct Template {
+    dirs: Vec<(PathBuf, u32)>,
+    files: Vec<TemplateFile>,
+}
+
+struct TemplateFile {
+    rel: PathBuf,
+    bytes: Vec<u8>,
+    modified: SystemTime,
+    readonly: bool,
+    attributes: u32,
+}
+
+impl Template {
+    pub fn capture(dir: &Path) -> Self {
+        let mut t = Self {
+            dirs: Vec::new(),
+            files: Vec::new(),
+        };
+        t.walk(dir, dir);
+        t
+    }
+
+    fn walk(&mut self, top: &Path, dir: &Path) {
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+            .expect("template folder")
+            .map(|e| e.expect("template entry").path())
+            .collect();
+        paths.sort();
+        for p in paths {
+            let meta = std::fs::symlink_metadata(&p).expect("template entry");
+            assert!(
+                !meta.file_type().is_symlink(),
+                "a link in the template: {}",
+                p.display()
+            );
+            let rel = p
+                .strip_prefix(top)
+                .expect("under the template")
+                .to_path_buf();
+            if meta.is_dir() {
+                self.dirs.push((rel, meta.file_attributes()));
+                self.walk(top, &p);
+            } else {
+                self.files.push(TemplateFile {
+                    rel,
+                    bytes: read(&p),
+                    modified: meta.modified().expect("template mtime"),
+                    readonly: meta.permissions().readonly(),
+                    attributes: meta.file_attributes(),
+                });
+            }
+        }
+    }
+
+    /// Writes every folder and file under `dir` with its bytes, last-write time and read-only flag, then checks each one's attributes match.
+    pub fn write_into(&self, dir: &Path) {
+        for (rel, _) in &self.dirs {
+            std::fs::create_dir_all(dir.join(rel)).expect("template mkdir");
+        }
+        for f in &self.files {
+            let p = dir.join(&f.rel);
+            std::fs::write(&p, &f.bytes).expect("template write");
+            std::fs::File::options()
+                .write(true)
+                .open(&p)
+                .and_then(|h| h.set_modified(f.modified))
+                .expect("template mtime");
+            if f.readonly {
+                let mut perms = std::fs::metadata(&p).expect("template meta").permissions();
+                perms.set_readonly(true);
+                std::fs::set_permissions(&p, perms).expect("template read-only");
+            }
+        }
+        for (rel, attributes) in &self.dirs {
+            let got = std::fs::metadata(dir.join(rel))
+                .expect("template meta")
+                .file_attributes();
+            assert_eq!(
+                got,
+                *attributes,
+                "template folder {} attributes",
+                rel.display()
+            );
+        }
+        for f in &self.files {
+            let got = std::fs::metadata(dir.join(&f.rel))
+                .expect("template meta")
+                .file_attributes();
+            assert_eq!(
+                got,
+                f.attributes,
+                "template file {} attributes",
+                f.rel.display()
+            );
+        }
     }
 }
 

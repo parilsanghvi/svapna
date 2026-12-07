@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde_json::{Map, Value, json};
 use svapna_agent::workspace::{self, BringOutcome, BringTrigger, Held, WorkspaceEnv};
@@ -9,7 +10,7 @@ use svapna_protocol::BringBackHeldReason;
 use svapna_store::ChatId;
 
 pub use crate::h::{
-    Lab, Row, junction, put, read, same_snap, skip, snap, symlink_dir, symlink_file,
+    Lab, Row, Template, junction, put, read, same_snap, skip, snap, symlink_dir, symlink_file,
 };
 
 pub const T1: &str = "0193a1b2-0000-7000-8000-000000000001";
@@ -37,9 +38,17 @@ pub struct W {
     pub out: PathBuf,
 }
 
+/// R built once per test binary for `world`, then written into each lab's checkout.
+static R_TEMPLATE: OnceLock<Template> = OnceLock::new();
+
 /// R: `c1` on `main`, clean, with the lab's checkout config; `setup` runs after `git init` and before the files are written and committed.
 pub fn world_with(label: &str, setup: impl FnOnce(&Lab)) -> W {
     let lab = Lab::new(&format!("p28-{label}"));
+    build_r(&lab, setup);
+    ready_world(lab)
+}
+
+fn build_r(lab: &Lab, setup: impl FnOnce(&Lab)) {
     let r = lab.repo.clone();
     lab.hg(&r, &["init", "-q"]);
     for (k, v) in [
@@ -50,7 +59,7 @@ pub fn world_with(label: &str, setup: impl FnOnce(&Lab)) -> W {
     ] {
         lab.hg(&r, &["config", k, v]);
     }
-    setup(&lab);
+    setup(lab);
     if !r.join("src").join("a.txt").exists() {
         lab.put("src/a.txt", numbered("a", 10));
     }
@@ -62,6 +71,9 @@ pub fn world_with(label: &str, setup: impl FnOnce(&Lab)) -> W {
     lab.put(".gitignore", "build/\n*.log\n");
     lab.hg(&r, &["add", "-A"]);
     lab.hg(&r, &["commit", "-q", "-m", "c1"]);
+}
+
+fn ready_world(lab: Lab) -> W {
     let out = lab.base().join("outside");
     std::fs::create_dir_all(out.join("sub")).expect("outside");
     std::fs::write(out.join("victim.txt"), "victim\n").expect("victim");
@@ -75,8 +87,16 @@ pub fn world_with(label: &str, setup: impl FnOnce(&Lab)) -> W {
     }
 }
 
+/// R with no setup, written from the template.
 pub fn world(label: &str) -> W {
-    world_with(label, |_| {})
+    let template = R_TEMPLATE.get_or_init(|| {
+        let lab = Lab::new("p28-template");
+        build_r(&lab, |_| {});
+        Template::capture(&lab.repo)
+    });
+    let lab = Lab::new(&format!("p28-{label}"));
+    lab.write_template(template);
+    ready_world(lab)
 }
 
 impl W {

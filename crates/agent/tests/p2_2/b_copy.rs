@@ -191,9 +191,9 @@ fn t22_untracked_folders() {
     assert_eq!(rec.report.expect("report").copied, 1);
 }
 
-/// T-P2.2-23: staged states that net to nothing make no baseline commit; intent-to-add arrives (C1, C6, M6, Y14 on Q3).
+/// T-P2.2-23 (a): a staged change undone in the work tree nets to nothing and makes no baseline commit (C1, C6, M6, Y14 on Q3).
 #[test]
-fn t23_states_netting_to_nothing() {
+fn t23_a_staged_then_undone() {
     let lab = Lab::new("t23a");
     let r = lab.r1();
     lab.put("docs/notes.md", "changed\n");
@@ -206,14 +206,22 @@ fn t23_states_netting_to_nothing() {
         "a baseline commit for no change"
     );
     assert_eq!(read(&clone.join("docs/notes.md")), b"notes\n");
+}
 
+/// T-P2.2-23 (b): a file removed from the index only nets to nothing and makes no baseline commit (C1, C6, M6, Y14 on Q3).
+#[test]
+fn t23_b_removed_cached() {
     let lab = Lab::new("t23b");
     let r = lab.r1();
     lab.hg(&lab.repo, &["rm", "-q", "--cached", "docs/notes.md"]);
     let (_, rec, clone) = lab.ready();
     assert_eq!(rec.baseline_commit.as_deref(), Some(r.c3.as_str()));
     assert_eq!(read(&clone.join("docs/notes.md")), b"notes\n");
+}
 
+/// T-P2.2-23 (c): an intent-to-add file arrives in the baseline (C1, C6, M6, Y14 on Q3).
+#[test]
+fn t23_c_intent_to_add() {
     let lab = Lab::new("t23c");
     let r = lab.r1();
     lab.put("new2.txt", "x");
