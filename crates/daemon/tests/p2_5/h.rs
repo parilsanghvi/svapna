@@ -166,15 +166,17 @@ pub fn changed(clone: &Path, c: &str) -> BTreeSet<(String, String)> {
     );
     let fields: Vec<&str> = out.split('\0').filter(|f| !f.is_empty()).collect();
     fields
-        .chunks_exact(2)
-        .map(|pair| {
-            let st = match pair[0] {
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|[status, path]| {
+            let st = match *status {
                 "A" => "added",
                 "D" => "deleted",
                 "T" => "typeChanged",
                 _ => "modified",
             };
-            (pair[1].to_owned(), st.to_owned())
+            ((*path).to_owned(), st.to_owned())
         })
         .collect()
 }
