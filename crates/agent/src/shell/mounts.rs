@@ -26,8 +26,6 @@ pub struct Mounts {
     pub root: PathBuf,
     /// `/bin`: `<install>\usr\bin`.
     pub bin: PathBuf,
-    /// `/tmp`: the user's temp folder under Git for Windows' `usertemp` line, else `<install>\tmp`.
-    pub temp: PathBuf,
     /// The prefix drives sit under: `/` in Git for Windows' own `fstab`, so `C:\` is `/c`.
     pub cygdrive: String,
     /// Any other `fstab` mounts, in file order.
@@ -35,33 +33,31 @@ pub struct Mounts {
 }
 
 impl Mounts {
-    /// The two roots P2.1's engine maps (I3).
+    /// The root P2.1's engine maps (I3); `/tmp` is never mapped.
     #[must_use]
     pub fn policy(&self) -> MountTable {
         MountTable {
-            temp: self.temp.to_string_lossy().into_owned(),
             git_root: self.root.to_string_lossy().into_owned(),
         }
     }
 }
 
-/// The mounts of the install at `install`, `temp_dir` being the user's temp folder; a missing or unreadable `fstab` leaves the runtime's defaults.
+/// The mounts of the install at `install`; a missing or unreadable `fstab` leaves the runtime's defaults.
 #[must_use]
-pub fn read_mounts(install: &Path, temp_dir: Option<&Path>) -> Mounts {
+pub fn read_mounts(install: &Path) -> Mounts {
     let text = std::fs::read(install.join("etc").join("fstab")).map_or_else(
         |_| String::new(),
         |b| String::from_utf8_lossy(&b).into_owned(),
     );
-    parse_fstab(install, temp_dir, &text)
+    parse_fstab(install, &text)
 }
 
-/// [`read_mounts`] over the text of `etc\fstab`.
+/// [`read_mounts`] over the text of `etc\fstab`; `/tmp` and `usertemp` lines are left out, since the live `/tmp` depends on other MSYS processes (P2.1 I3).
 #[must_use]
-pub fn parse_fstab(install: &Path, temp_dir: Option<&Path>, fstab: &str) -> Mounts {
+pub fn parse_fstab(install: &Path, fstab: &str) -> Mounts {
     let mut mounts = Mounts {
         root: install.to_path_buf(),
         bin: install.join("usr").join("bin"),
-        temp: install.join("tmp"),
         cygdrive: DEFAULT_CYGDRIVE.to_owned(),
         extra: Vec::new(),
     };
@@ -78,18 +74,8 @@ pub fn parse_fstab(install: &Path, temp_dir: Option<&Path>, fstab: &str) -> Moun
         let posix = if posix.is_empty() { "/" } else { posix };
         match kind.to_ascii_lowercase().as_str() {
             "cygdrive" => posix.clone_into(&mut mounts.cygdrive),
-            "usertemp" => {
-                if let Some(temp) = temp_dir {
-                    if posix == "/tmp" {
-                        mounts.temp = temp.to_path_buf();
-                    } else {
-                        mounts.extra.push(Mount {
-                            posix: posix.to_owned(),
-                            windows: temp.to_path_buf(),
-                        });
-                    }
-                }
-            }
+            "usertemp" => {}
+            _ if posix.eq_ignore_ascii_case("/tmp") => {}
             _ => {
                 let windows = PathBuf::from(spec.replace('/', "\\"));
                 if !windows.is_absolute() {
@@ -98,7 +84,6 @@ pub fn parse_fstab(install: &Path, temp_dir: Option<&Path>, fstab: &str) -> Moun
                 match posix {
                     "/" => mounts.root = windows,
                     "/bin" => mounts.bin = windows,
-                    "/tmp" => mounts.temp = windows,
                     _ => mounts.extra.push(Mount {
                         posix: posix.to_owned(),
                         windows,

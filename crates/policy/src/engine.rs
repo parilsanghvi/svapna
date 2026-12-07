@@ -127,7 +127,6 @@ fn prepare(c: &Context) -> Result<Ctx, String> {
     let partial = PathEnv {
         home: None,
         user_profile_var: None,
-        temp: path::parse_absolute(&c.mounts.temp),
         git_root: path::parse_absolute(&c.mounts.git_root),
     };
     let parse_var = |v: &Option<String>| {

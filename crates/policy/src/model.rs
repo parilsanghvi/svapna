@@ -317,7 +317,7 @@ pub enum PathProblem {
     DosDevice,
     /// `~user/`.
     TildeUser,
-    /// `/proc`, `/cygdrive` or `/dev`.
+    /// `/proc`, `/cygdrive`, `/dev` or `/tmp` (I3).
     PosixSpecial,
     /// A link before a `..` component.
     LinkBeforeDotDot,

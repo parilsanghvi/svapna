@@ -105,7 +105,6 @@ pub fn context(root: &Path, start: &str, home: &Path, profile: &Path, shell: &Sh
         svapna_home: text(&final_or(home)),
         user_profile: text(&final_or(profile)),
         mounts: shell.policy_mounts().unwrap_or_else(|| MountTable {
-            temp: text(&std::env::temp_dir()),
             git_root: String::new(),
         }),
         env: EnvVars {

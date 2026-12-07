@@ -2,12 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-/// How Git Bash's POSIX roots map to Windows paths (I3); `/<letter>/…` always maps to `<LETTER>:\…`.
+/// How Git Bash's POSIX roots map to Windows paths (I3); `/<letter>/…` always maps to `<LETTER>:\…` and `/tmp` never maps (P5).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MountTable {
-    /// Where `/tmp` points: the user's temp folder.
-    pub temp: String,
     /// Where `/` (with `/usr`, `/bin`, `/etc`, `/mingw64`) points: the Git for Windows install folder.
     pub git_root: String,
 }

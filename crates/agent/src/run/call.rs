@@ -92,7 +92,6 @@ fn plain_context(ws: &RunWorkspace, home: &Path) -> Context {
         svapna_home: text(home),
         user_profile: String::new(),
         mounts: MountTable {
-            temp: String::new(),
             git_root: String::new(),
         },
         env: EnvVars::default(),

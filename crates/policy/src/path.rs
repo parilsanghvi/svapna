@@ -182,8 +182,6 @@ pub(crate) struct PathEnv {
     pub(crate) home: Option<NormPath>,
     /// `$USERPROFILE` and `%USERPROFILE%`.
     pub(crate) user_profile_var: Option<NormPath>,
-    /// `/tmp`.
-    pub(crate) temp: Option<NormPath>,
     /// `/`.
     pub(crate) git_root: Option<NormPath>,
 }
@@ -340,8 +338,7 @@ fn posix_root<'a>(text: &'a str, env: &PathEnv) -> Result<(NormPath, &'a str), P
     }
     let lower = first.to_ascii_lowercase();
     match lower.as_str() {
-        "tmp" => Ok((env.temp.clone().ok_or(PathProblem::UnknownVariable)?, after)),
-        "proc" | "cygdrive" | "dev" => Err(PathProblem::PosixSpecial),
+        "proc" | "cygdrive" | "dev" | "tmp" => Err(PathProblem::PosixSpecial),
         _ => Ok((git_root()?, rest)),
     }
 }
