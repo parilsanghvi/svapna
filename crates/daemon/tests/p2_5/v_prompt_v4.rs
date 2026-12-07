@@ -73,9 +73,16 @@ async fn t09_f2_with_the_fake_provider() {
     let ev = go(&d, &mut c, &chat).await;
     let t = task_of(&ev);
     closed(&d, &chat, Some(&clone), &t, "agent", "done", &[]);
-    assert_eq!(d.tt.model_requests().len(), n0 + 1, "a: no call after the close");
+    assert_eq!(
+        d.tt.model_requests().len(),
+        n0 + 1,
+        "a: no call after the close"
+    );
     let rs = results_of(&d, &chat);
-    assert_eq!(rs.last().map(|r| (r.0.as_str(), r.1.as_str())), Some(("finish_task", "ok")));
+    assert_eq!(
+        rs.last().map(|r| (r.0.as_str(), r.1.as_str())),
+        Some(("finish_task", "ok"))
+    );
     let (chat, _, _) = clone_chat(&d, &mut c, &w).await;
     let n0 = d.tt.model_requests().len();
     d.tt.push_all([
@@ -86,9 +93,15 @@ async fn t09_f2_with_the_fake_provider() {
     assert_eq!(end_state(&ev)["state"], "waiting", "b");
     let rs = results_of(&d, &chat);
     assert_eq!(rs[0].1, "error");
-    assert_eq!((rs[1].1.as_str(), rs[1].2.as_str()), ("notRun", NOT_RUN_EARLIER));
+    assert_eq!(
+        (rs[1].1.as_str(), rs[1].2.as_str()),
+        ("notRun", NOT_RUN_EARLIER)
+    );
     assert!(of_type(&ev, "taskFinished").is_empty());
-    assert!(trecs(&d, &chat, "finished").is_empty(), "b: the task stays open");
+    assert!(
+        trecs(&d, &chat, "finished").is_empty(),
+        "b: the task stays open"
+    );
     let reqs = d.tt.model_requests();
     assert_eq!(reqs.len(), n0 + 2);
     assert_eq!(last_responses(&reqs[n0 + 1]), ["edit_file", "finish_task"]);
@@ -156,7 +169,10 @@ async fn t10_check_and_finish_in_one_turn() {
             .iter()
             .filter_map(|r| r["seq"].as_u64())
             .collect();
-        assert!(seqs.windows(2).all(|p| p[0] < p[1]), "results in part order");
+        assert!(
+            seqs.windows(2).all(|p| p[0] < p[1]),
+            "results in part order"
+        );
         closed(&d, &chat, Some(&clone), &t, "agent", "done", &files);
     }
 }
@@ -177,7 +193,10 @@ async fn t11_no_call_cap() {
     let ev = go(&d, &mut c, &chat).await;
     let rs = results_of(&d, &chat);
     assert_eq!(rs.len(), 30);
-    assert!(rs.iter().all(|r| r.0 == "read_file" && r.1 == "ok"), "{rs:?}");
+    assert!(
+        rs.iter().all(|r| r.0 == "read_file" && r.1 == "ok"),
+        "{rs:?}"
+    );
     let sent = d.tt.model_requests()[n0 + 1].clone();
     assert_eq!(last_responses(&sent).len(), 30, "one content, 30 results");
     let read_calls: Vec<Value> = recs(&d, &chat, "toolCall");
@@ -186,7 +205,11 @@ async fn t11_no_call_cap() {
         .filter_map(|r| r["args"]["path"].as_str())
         .collect();
     assert_eq!(order, paths);
-    assert!(of_type(&ev, "toolResult").iter().all(|r| r["outcome"] != "notRun"));
+    assert!(
+        of_type(&ev, "toolResult")
+            .iter()
+            .all(|r| r["outcome"] != "notRun")
+    );
     let (chat, _, _) = clone_chat(&d, &mut c, &w).await;
     let writes: Vec<Value> = (0..30).map(|i| wr(&format!("w/{i}.txt"), "w\n")).collect();
     d.tt.push_all([calls(&writes), say("done"), say("still done")]);
@@ -215,8 +238,11 @@ async fn t15_versions_in_records() {
     let d = crash_at(&w, d, &opts, |home: &Path| {
         let p = home.join("chats").join(&id).join("tasks.jsonl");
         let text = std::fs::read_to_string(&p).expect("tasks");
-        std::fs::write(&p, text.replace("\"systemPromptVersion\":4", "\"systemPromptVersion\":3"))
-            .expect("seed version 3");
+        std::fs::write(
+            &p,
+            text.replace("\"systemPromptVersion\":4", "\"systemPromptVersion\":3"),
+        )
+        .expect("seed version 3");
     })
     .await;
     assert_eq!(trecs(&d, &chat, "")[0]["systemPromptVersion"], 3, "seeded");
@@ -229,7 +255,10 @@ async fn t15_versions_in_records() {
     assert_eq!(open.len(), 1, "b: no new open record");
     assert_eq!(open[0]["systemPromptVersion"], 3, "b: nothing rewritten");
     let system = d.tt.model_requests()[n0].body["systemInstruction"].to_string();
-    assert!(system.contains("Put calls that don't depend on each other"), "b: the new prompt");
+    assert!(
+        system.contains("Put calls that don't depend on each other"),
+        "b: the new prompt"
+    );
     d.tt.push(say("hi"));
     let _ = go(&d, &mut c, &chat).await;
     let open = trecs(&d, &chat, "");

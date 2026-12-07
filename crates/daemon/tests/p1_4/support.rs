@@ -616,9 +616,10 @@ impl D {
             return;
         }
         let next = seq + 1;
-        let noted = self.messages(chat).iter().any(|r| {
-            r["seq"] == next && r["type"] == "harnessNote" && r["kind"] == "handoff"
-        });
+        let noted = self
+            .messages(chat)
+            .iter()
+            .any(|r| r["seq"] == next && r["type"] == "harnessNote" && r["kind"] == "handoff");
         if !noted {
             return;
         }
@@ -626,7 +627,10 @@ impl D {
             .chat_event(chat, Duration::from_secs(30))
             .await
             .unwrap_or_else(|| panic!("CH1: the handoff note {next} was stored but not sent"));
-        assert_eq!(n["seq"], next, "CH1: the handoff note follows the finish: {n}");
+        assert_eq!(
+            n["seq"], next,
+            "CH1: the handoff note follows the finish: {n}"
+        );
         out.push((next, n["event"].clone()));
     }
 

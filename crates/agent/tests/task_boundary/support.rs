@@ -204,23 +204,25 @@ fn parts(contents: &[Value]) -> impl Iterator<Item = &Value> {
 pub fn call_args(contents: &[Value], gid: &str) -> Value {
     parts(contents)
         .find(|p| p["functionCall"]["id"] == gid)
-        .map(|p| p["functionCall"]["args"].clone())
-        .unwrap_or_else(|| panic!("no call {gid}"))
+        .map_or_else(
+            || panic!("no call {gid}"),
+            |p| p["functionCall"]["args"].clone(),
+        )
 }
 
 /// The `functionResponse` sent for the call with Gemini id `gid`.
 pub fn response(contents: &[Value], gid: &str) -> Value {
     parts(contents)
         .find(|p| p["functionResponse"]["id"] == gid)
-        .map(|p| p["functionResponse"].clone())
-        .unwrap_or_else(|| panic!("no response {gid}"))
+        .map_or_else(
+            || panic!("no response {gid}"),
+            |p| p["functionResponse"].clone(),
+        )
 }
 
 /// Whether any string in `contents` holds PFX.
 pub fn has_stub(contents: &[Value]) -> bool {
-    serde_json::to_string(contents)
-        .expect("json")
-        .contains(PFX)
+    serde_json::to_string(contents).expect("json").contains(PFX)
 }
 
 /// One DIFF entry: the JSON path, the value FULL sends and the value sent.

@@ -88,7 +88,10 @@ async fn t22cg_kill_after_commit_point() {
         assert_eq!(last["type"], "taskState", "{row}");
         assert_eq!(last["state"], "finished", "{row}");
         let note = msgs.last().expect("last");
-        assert_eq!(note["type"], "harnessNote", "{row}: CH3: repair adds the handoff note");
+        assert_eq!(
+            note["type"], "harnessNote",
+            "{row}: CH3: repair adds the handoff note"
+        );
         assert_eq!(note["kind"], "handoff", "{row}");
         assert_eq!(note["taskId"], t.as_str(), "{row}");
         assert_eq!(note["text"], handoff_text(&fins[0]["files"]), "{row}");

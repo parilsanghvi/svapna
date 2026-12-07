@@ -413,12 +413,22 @@ pub fn closed(
         if opened_with_handoff(d, chat, task) {
             assert_eq!(handoffs.len(), 1, "CH1: one handoff note: {after:?}");
             let note = &handoffs[0];
-            assert_eq!(note["seq"], json!(state_seq + 1), "CH1: right after taskState finished");
+            assert_eq!(
+                note["seq"],
+                json!(state_seq + 1),
+                "CH1: right after taskState finished"
+            );
             assert_eq!(note["text"], handoff_text(&rec["files"]), "CH1 text");
-            assert!(note.get("author").is_none() && note.get("spans").is_none(), "{note}");
+            assert!(
+                note.get("author").is_none() && note.get("spans").is_none(),
+                "{note}"
+            );
         }
     } else {
-        assert!(handoffs.is_empty(), "CH2: no handoff note for a user close: {handoffs:?}");
+        assert!(
+            handoffs.is_empty(),
+            "CH2: no handoff note for a user close: {handoffs:?}"
+        );
         assert!(before_state.is_empty(), "C1, user close: {after:?}");
         assert_eq!(
             after.get(state_at + 1).map(String::as_str),
@@ -472,7 +482,8 @@ pub fn handoff_text(files: &Value) -> String {
     let all: Vec<String> = files.as_array().map_or_default(|a| {
         a.iter()
             .map(|f| {
-                let quoted = serde_json::to_string(f["path"].as_str().unwrap_or_default()).expect("path");
+                let quoted =
+                    serde_json::to_string(f["path"].as_str().unwrap_or_default()).expect("path");
                 if f["status"] == "deleted" {
                     format!("{quoted} (deleted)")
                 } else {

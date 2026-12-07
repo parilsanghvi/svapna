@@ -19,7 +19,10 @@ fn t06_finish_task_declaration() {
     let p = &d.parameters;
     assert!(p.get("description").is_none(), "H4: {p}");
     assert!(p.get("title").is_none(), "{p}");
-    assert!(!p.to_string().contains("You can make it the last call"), "H4");
+    assert!(
+        !p.to_string().contains("You can make it the last call"),
+        "H4"
+    );
     assert_eq!(p["required"], json!(["summary"]));
     assert_eq!(p["additionalProperties"], json!(false));
     assert_eq!(

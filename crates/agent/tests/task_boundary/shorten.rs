@@ -18,7 +18,12 @@ fn two_tasks(tool: &str, args: &Value, copy: &Value, display: Option<&str>) -> (
 
 /// The arguments T1's call is sent with in T2's first request.
 fn sent_args(tool: &str, args: &Value, display: Option<&str>) -> Value {
-    let (c, s2) = two_tasks(tool, args, &json!({ "type": "ok", "output": "done" }), display);
+    let (c, s2) = two_tasks(
+        tool,
+        args,
+        &json!({ "type": "ok", "output": "done" }),
+        display,
+    );
     call_args(&c.contents(s2), "G1")
 }
 
@@ -39,9 +44,18 @@ fn sized(name: &str, key: &str, target: usize) -> String {
 fn t01_t15_boundary() {
     let mut c = Chat::default();
     let s1 = c.user("t1", "one");
-    let w1 = c.turn(None, &[("write_file", json!({ "path": "src/big.txt", "content": big(4000) }))]);
+    let w1 = c.turn(
+        None,
+        &[(
+            "write_file",
+            json!({ "path": "src/big.txt", "content": big(4000) }),
+        )],
+    );
     c.ok(&w1[0], "write_file", "ok", "wrote src/big.txt (50 lines)");
-    assert!(!has_stub(&c.contents(s1)), "the open task is never shortened");
+    assert!(
+        !has_stub(&c.contents(s1)),
+        "the open task is never shortened"
+    );
     c.finish("t1", "\"src/big.txt\"");
     let s2 = c.user("t2", "two");
     let first = c.contents(s2);
@@ -49,7 +63,13 @@ fn t01_t15_boundary() {
         call_args(&first, "G1")["content"],
         json!(argstub("wrote src/big.txt (50 lines)"))
     );
-    let w2 = c.turn(None, &[("write_file", json!({ "path": "src/big2.txt", "content": big(4000) }))]);
+    let w2 = c.turn(
+        None,
+        &[(
+            "write_file",
+            json!({ "path": "src/big2.txt", "content": big(4000) }),
+        )],
+    );
     c.ok(&w2[0], "write_file", "ok", "wrote src/big2.txt (50 lines)");
     c.turn(Some("more?"), &[]);
     c.state("t2", "waiting");
@@ -123,7 +143,8 @@ fn t04_command_stub() {
         ("1500", "x".repeat(1500), false),
         ("1501", "x".repeat(1501), true),
     ] {
-        let args = json!({ "command": command.clone(), "description": "a check", "timeoutSeconds": 30 });
+        let args =
+            json!({ "command": command.clone(), "description": "a check", "timeoutSeconds": 30 });
         let sent = sent_args("run_shell", &args, Some(d));
         if stubbed {
             assert_eq!(sent["command"], json!(cmdstub(d)), "{row}");
@@ -142,10 +163,19 @@ fn t05_rest_of_a_call_byte_for_byte() {
     let mut c = Chat::default();
     c.user("t1", "one");
     let calls = [
-        ("write_file", json!({ "path": "a.txt", "content": big(3000) })),
+        (
+            "write_file",
+            json!({ "path": "a.txt", "content": big(3000) }),
+        ),
         ("read_file", json!({ "path": "a.txt" })),
-        ("edit_file", json!({ "path": "b.txt", "oldString": big(2000), "newString": big(10) })),
-        ("write_file", json!({ "path": "p".repeat(2000), "content": "short" })),
+        (
+            "edit_file",
+            json!({ "path": "b.txt", "oldString": big(2000), "newString": big(10) }),
+        ),
+        (
+            "write_file",
+            json!({ "path": "p".repeat(2000), "content": "short" }),
+        ),
         ("search", json!({ "pattern": "q".repeat(3000) })),
         ("read_file", json!({ "path": "r".repeat(2000) })),
     ];
@@ -160,8 +190,14 @@ fn t05_rest_of_a_call_byte_for_byte() {
     let changes = diff(&full, &sent);
     let paths: Vec<&str> = changes.iter().map(|x| x.path.as_str()).collect();
     assert_eq!(paths.len(), 2, "{paths:?}");
-    assert!(paths[0].ends_with("parts[1].functionCall.args.content"), "{paths:?}");
-    assert!(paths[1].ends_with("parts[3].functionCall.args.oldString"), "{paths:?}");
+    assert!(
+        paths[0].ends_with("parts[1].functionCall.args.content"),
+        "{paths:?}"
+    );
+    assert!(
+        paths[1].ends_with("parts[3].functionCall.args.oldString"),
+        "{paths:?}"
+    );
     let model = sent
         .iter()
         .find(|m| m["parts"][0]["text"] == "Writing.")
@@ -200,9 +236,16 @@ fn t06_result_threshold() {
     for name in ["search", "list", "edit_file"] {
         let copy = json!({ "type": "ok", "output": big(2000) });
         let (sent, _) = sent_response(name, &copy, Some("long"));
-        assert_eq!(sent["response"]["output"], json!(resstub("long")), "d {name}");
+        assert_eq!(
+            sent["response"]["output"],
+            json!(resstub("long")),
+            "d {name}"
+        );
     }
-    for text in ["denied: the rules refuse this", "not run: the task was being finished"] {
+    for text in [
+        "denied: the rules refuse this",
+        "not run: the task was being finished",
+    ] {
         let copy = json!({ "type": "error", "message": text });
         let (sent, full) = sent_response("write_file", &copy, Some("w"));
         assert_eq!(sent, full, "e: {text}");
@@ -257,7 +300,10 @@ fn t08_never_shortened() {
         c.push(json!({ "type": "layer1Reask", "attempt": 1, "error": big(3000) }));
         c.note("t1", Some("reminder"), &big(3000));
         c.note("t1", None, &big(3000));
-        let write = ("write_file", json!({ "path": "a.txt", "content": big(3000) }));
+        let write = (
+            "write_file",
+            json!({ "path": "a.txt", "content": big(3000) }),
+        );
         let summary = "s".repeat(2000);
         if close == "fin" {
             let fin = ("finish_task", json!({ "summary": summary }));
@@ -279,7 +325,10 @@ fn t08_never_shortened() {
         let sent = c.contents(s2);
         let changes = diff(&c.full(), &sent);
         assert_eq!(changes.len(), 1, "{close}: only the write's content");
-        assert!(changes[0].path.ends_with(".functionCall.args.content"), "{close}");
+        assert!(
+            changes[0].path.ends_with(".functionCall.args.content"),
+            "{close}"
+        );
         assert_eq!(changes[0].new, json!(argstub("wrote a.txt (38 lines)")));
     }
 }
@@ -292,17 +341,28 @@ fn t11_t14_across_the_boundary() {
     let ids = c.turn(
         None,
         &[
-            ("write_file", json!({ "path": "a.txt", "content": big(3000) })),
+            (
+                "write_file",
+                json!({ "path": "a.txt", "content": big(3000) }),
+            ),
             ("run_shell", json!({ "command": "printf" })),
         ],
     );
     c.ok(&ids[0], "write_file", "ok", "wrote a.txt (38 lines)");
-    c.ok(&ids[1], "run_shell", &big(5000), "ran printf (exit 0, 0.1 s)");
+    c.ok(
+        &ids[1],
+        "run_shell",
+        &big(5000),
+        "ran printf (exit 0, 0.1 s)",
+    );
     let n = c.contents(s1);
     let ids = c.turn(
         None,
         &[
-            ("write_file", json!({ "path": "b.txt", "content": big(3000) })),
+            (
+                "write_file",
+                json!({ "path": "b.txt", "content": big(3000) }),
+            ),
             ("run_shell", json!({ "command": "exit 0" })),
             ("finish_task", json!({ "summary": "t1" })),
         ],
@@ -345,7 +405,13 @@ fn t11_t14_across_the_boundary() {
 fn t12_older_tasks_stay_identical() {
     let mut c = Chat::default();
     c.user("t1", "one");
-    let w = c.turn(None, &[("write_file", json!({ "path": "a.txt", "content": big(3000) }))]);
+    let w = c.turn(
+        None,
+        &[(
+            "write_file",
+            json!({ "path": "a.txt", "content": big(3000) }),
+        )],
+    );
     c.ok(&w[0], "write_file", "ok", "wrote a.txt (38 lines)");
     c.finish("t1", "\"a.txt\"");
     let s2 = c.user("t2", "two");
@@ -353,7 +419,10 @@ fn t12_older_tasks_stay_identical() {
     let w = c.turn(
         None,
         &[
-            ("write_file", json!({ "path": "b.txt", "content": big(3000) })),
+            (
+                "write_file",
+                json!({ "path": "b.txt", "content": big(3000) }),
+            ),
             ("run_shell", json!({ "command": "printf" })),
         ],
     );
@@ -366,8 +435,18 @@ fn t12_older_tasks_stay_identical() {
     assert_eq!(t3_first[..t1_len], t2_last[..t1_len], "T1's entries");
     let changes = diff(&t2_last, &t3_first[..t2_last.len()]);
     assert_eq!(changes.len(), 2, "T2's content and result");
-    assert!(changes.iter().all(|x| x.new.as_str().is_some_and(|s| s.starts_with(PFX))));
-    let w = c.turn(None, &[("write_file", json!({ "path": "c.txt", "content": big(3000) }))]);
+    assert!(
+        changes
+            .iter()
+            .all(|x| x.new.as_str().is_some_and(|s| s.starts_with(PFX)))
+    );
+    let w = c.turn(
+        None,
+        &[(
+            "write_file",
+            json!({ "path": "c.txt", "content": big(3000) }),
+        )],
+    );
     c.ok(&w[0], "write_file", "ok", "wrote c.txt (38 lines)");
     let t3_later = c.contents(s3);
     assert_eq!(t3_later[..t3_first.len()], t3_first[..], "C3 within T3");
@@ -382,7 +461,10 @@ fn t15_open_task_never_shortened() {
         let w = c.turn(
             None,
             &[
-                ("write_file", json!({ "path": "a.txt", "content": big(3000) })),
+                (
+                    "write_file",
+                    json!({ "path": "a.txt", "content": big(3000) }),
+                ),
                 ("run_shell", json!({ "command": "printf" })),
             ],
         );
@@ -393,7 +475,9 @@ fn t15_open_task_never_shortened() {
             c.state("t1", "waiting");
         } else {
             c.push(json!({ "type": "error", "kind": end, "message": "stopped" }));
-            c.push(json!({ "type": "taskState", "taskId": "t1", "state": "stopped", "reason": end }));
+            c.push(
+                json!({ "type": "taskState", "taskId": "t1", "state": "stopped", "reason": end }),
+            );
         }
         c.user("t1", "go on");
         let sent = c.contents(s1);

@@ -58,8 +58,10 @@ fn args_where(req: &Req, pred: impl Fn(&Value) -> bool) -> Value {
         .into_iter()
         .map(|p| p["functionCall"].clone())
         .find(|f| f.is_object() && pred(f))
-        .map(|f| f["args"].clone())
-        .unwrap_or_else(|| panic!("no such call in {}", req.body))
+        .map_or_else(
+            || panic!("no such call in {}", req.body),
+            |f| f["args"].clone(),
+        )
 }
 
 /// The arguments of the call on `path`.
@@ -131,18 +133,34 @@ async fn t01_t28_boundary_in_the_daemon() {
         assert_eq!(args_for(r, "src/big.txt")["content"], stub);
     }
     for r in &reqs[1..] {
-        assert_eq!(args_for(r, "src/big2.txt")["content"], json!(content), "CB7");
+        assert_eq!(
+            args_for(r, "src/big2.txt")["content"],
+            json!(content),
+            "CB7"
+        );
     }
     strict_prefix(&reqs);
     let stored = recs(&d, &chat, "toolCall");
-    assert!(stored.iter().any(|r| r["args"]["content"] == content.as_str()), "CN3");
+    assert!(
+        stored
+            .iter()
+            .any(|r| r["args"]["content"] == content.as_str()),
+        "CN3"
+    );
     for r in d.messages(&chat) {
-        assert!(!r.to_string().contains(SHORTENED_PREFIX), "CN3: {}", r["seq"]);
+        assert!(
+            !r.to_string().contains(SHORTENED_PREFIX),
+            "CN3: {}",
+            r["seq"]
+        );
     }
     let got = c.call("chat.get", json!({ "chatId": chat })).await;
     let text = got.to_string();
     assert!(!text.contains(SHORTENED_PREFIX), "CN3: chat.get");
-    assert!(text.contains(&serde_json::to_string(&content).expect("json")), "chat.get: full");
+    assert!(
+        text.contains(&serde_json::to_string(&content).expect("json")),
+        "chat.get: full"
+    );
 }
 
 /// T-CB-04 [D] (CB4, H4): a long heredoc command is CMDSTUB of its stored display, which is cut short, so the stub stays under the threshold.
@@ -274,10 +292,24 @@ async fn t11_t27_across_the_boundary() {
         .iter()
         .filter_map(|r| r["display"].as_str().map(str::to_owned))
         .collect();
-    assert_eq!(args_for(next, "a.txt")["content"], json!(argstub(&shown[0])));
-    assert_eq!(args_for(next, "b.txt")["content"], json!(argstub(&shown[2])), "H1");
-    assert_eq!(responses(next, "run_shell")[0], json!({ "output": resstub(&shown[1]) }));
-    assert!(!responses(next, "run_shell")[1].to_string().contains(SHORTENED_PREFIX));
+    assert_eq!(
+        args_for(next, "a.txt")["content"],
+        json!(argstub(&shown[0]))
+    );
+    assert_eq!(
+        args_for(next, "b.txt")["content"],
+        json!(argstub(&shown[2])),
+        "H1"
+    );
+    assert_eq!(
+        responses(next, "run_shell")[0],
+        json!({ "output": resstub(&shown[1]) })
+    );
+    assert!(
+        !responses(next, "run_shell")[1]
+            .to_string()
+            .contains(SHORTENED_PREFIX)
+    );
     let files = trecs(&d, &chat, "finished")[0]["files"].clone();
     let sent = contents(next);
     assert_eq!(
@@ -374,7 +406,11 @@ async fn t16_budget_on_what_is_sent() {
             d.tt.push(say("ok"));
         }
         let ev = go(&d, &mut c, &chat).await;
-        assert_eq!(d.tt.model_requests().len(), n0 + usize::from(called), "{row}");
+        assert_eq!(
+            d.tt.model_requests().len(),
+            n0 + usize::from(called),
+            "{row}"
+        );
         let end = end_state(&ev);
         if called {
             assert_eq!(end["state"], "waiting", "{row}");
@@ -385,12 +421,14 @@ async fn t16_budget_on_what_is_sent() {
 }
 
 /// T-CB-19 b, c, e and 20 a, c, d [D] (CH1, P2.8 W3): the note's paths end to end (deleted marked, none, odd names), right after `taskState finished` and before any bring-back record, after the `notRun`s of a finishing turn, and in a read-only chat.
+type NoteRow<'a> = (&'a str, Vec<Value>, Vec<(&'a str, &'a str)>);
+
 #[tokio::test]
 async fn t19_t20_note_text_and_place() {
     let w = world("cb19");
     let d = start(&w, "p25-cb19", &Opts::default());
     let mut c = d.client().await;
-    let rows: [(&str, Vec<Value>, Vec<(&str, &str)>); 3] = [
+    let rows: [NoteRow; 3] = [
         (
             "b",
             vec![
@@ -432,18 +470,28 @@ async fn t19_t20_note_text_and_place() {
         match row {
             "b" => assert!(text.contains("\"docs/notes.md\" (deleted)"), "{text}"),
             "c" => assert!(text.contains("Files it changed: none."), "{text}"),
-            _ => assert!(text.contains("\"ünï.txt\"") && text.contains("\"日本.txt\""), "{text}"),
+            _ => assert!(
+                text.contains("\"ünï.txt\"") && text.contains("\"日本.txt\""),
+                "{text}"
+            ),
         }
         let tf = seq_of(&d, &chat, |r| r["type"] == "taskFinished");
         let after = types_after(&d, &chat, tf);
-        assert_eq!(after[after.len() - 2..], ["taskState".to_owned(), "harnessNote".to_owned()], "{row}: {after:?}");
-        assert_eq!(results_of(&d, &chat).last().map(|r| r.2.clone()), Some(NOT_RUN_FINISHING.to_owned()));
+        assert_eq!(
+            after[after.len() - 2..],
+            ["taskState".to_owned(), "harnessNote".to_owned()],
+            "{row}: {after:?}"
+        );
+        assert_eq!(
+            results_of(&d, &chat).last().map(|r| r.2.clone()),
+            Some(NOT_RUN_FINISHING.to_owned())
+        );
         let note_seq = note["seq"].as_u64().expect("seq");
         if files.is_empty() {
             continue;
         }
         eventually("the bring-back record", || {
-            d.messages(&chat).iter().any(|r| is_bring_back(r))
+            d.messages(&chat).iter().any(is_bring_back)
         })
         .await;
         let bb = d
@@ -453,7 +501,10 @@ async fn t19_t20_note_text_and_place() {
             .filter_map(|r| r["seq"].as_u64())
             .min()
             .expect("bring-back");
-        assert!(bb > note_seq, "{row}: the note comes before the bring-back records");
+        assert!(
+            bb > note_seq,
+            "{row}: the note comes before the bring-back records"
+        );
     }
     let mid = mid_merge(&w);
     let (chat, _) = new_chat(&mut c, &mid).await;
@@ -479,7 +530,9 @@ async fn t22_repair_adds_the_note_once() {
         let (chat, _, _) = clone_chat(&d, &mut c, &w).await;
         d.tt.push(calls(&[wr("one.txt", "1"), finish("one")]));
         let t = task_of(&go(&d, &mut c, &chat).await);
-        let state = seq_of(&d, &chat, |r| r["type"] == "taskState" && r["state"] == "finished");
+        let state = seq_of(&d, &chat, |r| {
+            r["type"] == "taskState" && r["state"] == "finished"
+        });
         let files = trecs(&d, &chat, "finished")[0]["files"].clone();
         drop(c);
         let id = chat.clone();
@@ -489,8 +542,11 @@ async fn t22_repair_adds_the_note_once() {
             if row == "h" {
                 let p = home.join("chats").join(&id).join("tasks.jsonl");
                 let text = std::fs::read_to_string(&p).expect("tasks");
-                std::fs::write(&p, text.replace("\"systemPromptVersion\":4", "\"systemPromptVersion\":3"))
-                    .expect("version 3");
+                std::fs::write(
+                    &p,
+                    text.replace("\"systemPromptVersion\":4", "\"systemPromptVersion\":3"),
+                )
+                .expect("version 3");
             }
         })
         .await;
@@ -504,7 +560,11 @@ async fn t22_repair_adds_the_note_once() {
         }
         let before = (d.messages(&chat), d.tasks(&chat));
         let d = restart(&w, d, &opts).await;
-        assert_eq!((d.messages(&chat), d.tasks(&chat)), before, "{row}: idempotent");
+        assert_eq!(
+            (d.messages(&chat), d.tasks(&chat)),
+            before,
+            "{row}: idempotent"
+        );
     }
 }
 
@@ -523,7 +583,10 @@ async fn t23_t25_note_in_history_and_on_the_wire() {
     let d = restart(&w, d, &opts).await;
     let mut c = d.client().await;
     let got = c.call("chat.get", json!({ "chatId": chat })).await;
-    assert!(got.to_string().contains("\"kind\":\"handoff\""), "chat.get: {got}");
+    assert!(
+        got.to_string().contains("\"kind\":\"handoff\""),
+        "chat.get: {got}"
+    );
     let r = c
         .call("chat.subscribe", json!({ "chatId": chat, "afterSeq": 0 }))
         .await;
@@ -543,7 +606,10 @@ async fn t23_t25_note_in_history_and_on_the_wire() {
     let sent = contents(&d.tt.model_requests()[n0]);
     let n = sent.len();
     assert!(sent[n - 3].1.starts_with("response:"), "{sent:?}");
-    assert_eq!(response_text(&d.tt.model_requests()[n0], "finish_task").len(), 1);
+    assert_eq!(
+        response_text(&d.tt.model_requests()[n0], "finish_task").len(),
+        1
+    );
     assert_eq!(sent[n - 2], ("user".to_owned(), text));
     assert_eq!(sent[n - 1], ("user".to_owned(), "go".to_owned()));
 }

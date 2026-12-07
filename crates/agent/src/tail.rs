@@ -415,8 +415,7 @@ impl Tail {
                         .as_ref()
                         .filter(|p| !p.by_agent)
                         .map(|p| (p.task_id.clone(), s));
-                    self.handoff_due =
-                        closed.filter(|p| p.by_agent && s == TaskRunState::Finished);
+                    self.handoff_due = closed.filter(|p| p.by_agent && s == TaskRunState::Finished);
                 }
                 self.terminal = Some((s, reason_of(record, "reason")));
                 self.pending_error = None;

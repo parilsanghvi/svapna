@@ -113,12 +113,18 @@ fn t19e_quoting() {
 /// T-CB-25 [S] (CH5, H5): `handoff` on the wire and in both generated TypeScript copies; protocol 8.
 #[test]
 fn t25_wire_name_and_protocol() {
-    assert_eq!(svapna_protocol::PROTOCOL_VERSION, 8, "H5: 7 on c9b01d4, plus one");
+    assert_eq!(
+        svapna_protocol::PROTOCOL_VERSION,
+        8,
+        "H5: 7 on c9b01d4, plus one"
+    );
     assert_eq!(
         serde_json::to_value(svapna_protocol::HarnessNoteKind::Handoff).expect("kind"),
         json!("handoff")
     );
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..");
     for rel in [
         "crates/protocol/bindings/HarnessNoteKind.ts",
         "app/src/generated/HarnessNoteKind.ts",

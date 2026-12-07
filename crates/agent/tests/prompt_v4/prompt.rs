@@ -72,13 +72,20 @@ fn t03_t04_bullets_in_place() {
     for text in [PV2, PV3, CP1] {
         assert_eq!(SYSTEM_PROMPT_SOURCE.matches(text).count(), 1, "{text}");
     }
-    let look = lines.iter().position(|l| l.starts_with(LOOK)).expect("look");
+    let look = lines
+        .iter()
+        .position(|l| l.starts_with(LOOK))
+        .expect("look");
     assert_eq!(lines[look + 1], PV2);
     let now = finishing(SYSTEM_PROMPT_SOURCE);
     let base = finishing(BASE);
     assert_eq!(now[0], PV3);
     assert_eq!(now.last().copied(), Some(CP1));
-    assert_eq!(now[1..now.len() - 1], base[1..], "PV4: the other bullets as before");
+    assert_eq!(
+        now[1..now.len() - 1],
+        base[1..],
+        "PV4: the other bullets as before"
+    );
     assert!(!SYSTEM_PROMPT_SOURCE.contains(base[0]));
     assert!(!SYSTEM_PROMPT_SOURCE.contains("on its own"));
 }
@@ -88,7 +95,12 @@ fn t03_t04_bullets_in_place() {
 fn t16_no_batch_everything() {
     for added in [PV2, PV3, CP1] {
         let lower = added.to_lowercase();
-        for phrase in ["all calls", "every call", "all your calls", "as many calls as"] {
+        for phrase in [
+            "all calls",
+            "every call",
+            "all your calls",
+            "as many calls as",
+        ] {
             assert!(!lower.contains(phrase), "{phrase}");
         }
     }

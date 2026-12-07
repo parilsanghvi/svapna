@@ -113,7 +113,11 @@ async fn t10_clean_turn_closes() {
     let ev = go(&d, &mut c, &chat).await;
     let t = task_of(&ev);
     assert_eq!(end_state(&ev)["state"], "finished");
-    assert_eq!(ev.last().expect("note").1["kind"], "handoff", "CH1: the note follows the finish");
+    assert_eq!(
+        ev.last().expect("note").1["kind"],
+        "handoff",
+        "CH1: the note follows the finish"
+    );
     let (rec, x) = closed(
         &d,
         &chat,
@@ -542,15 +546,25 @@ async fn t16_model_sees_after_close() {
             let state_seq = seq_of(&d, &chat, |r| {
                 r["type"] == "taskState" && r["state"] == "finished"
             });
-            assert_eq!(notes[0]["seq"], json!(state_seq + 1), "a: right after taskState finished");
-            assert_eq!(notes[0]["text"], handoff_text(&json!([{ "path": "one.txt", "status": "added" }])));
+            assert_eq!(
+                notes[0]["seq"],
+                json!(state_seq + 1),
+                "a: right after taskState finished"
+            );
+            assert_eq!(
+                notes[0]["text"],
+                handoff_text(&json!([{ "path": "one.txt", "status": "added" }]))
+            );
             let bb = d
                 .messages(&chat)
                 .iter()
                 .filter(|r| is_bring_back(r))
                 .filter_map(|r| r["seq"].as_u64())
                 .min();
-            assert!(bb.is_none_or(|s| s > state_seq + 1), "a: before the bring-back records");
+            assert!(
+                bb.is_none_or(|s| s > state_seq + 1),
+                "a: before the bring-back records"
+            );
         } else {
             let (r, ev) = act_read(&mut c, method, &chat).await;
             assert!(r.get("result").is_some(), "{row}: {r}");
@@ -605,7 +619,10 @@ async fn t16_model_sees_after_close() {
             assert_eq!(
                 last_two(last),
                 [
-                    format!("user:{}", handoff_text(&json!([{ "path": "one.txt", "status": "added" }]))),
+                    format!(
+                        "user:{}",
+                        handoff_text(&json!([{ "path": "one.txt", "status": "added" }]))
+                    ),
                     "user:message two".to_owned()
                 ],
                 "a: the handoff note, then the message"

@@ -81,10 +81,7 @@ fn t17_task_two_first_request() {
         .map(|x| x.old.as_str().map_or(0, str::len))
         .collect();
     lens.sort_unstable();
-    assert_eq!(
-        lens,
-        [4303, 5617, 5910, 6136, 6563, 10_582, 11_000, 19_448]
-    );
+    assert_eq!(lens, [4303, 5617, 5910, 6136, 6563, 10_582, 11_000, 19_448]);
     let dropped: usize = changes
         .iter()
         .map(|x| json_len(&x.old) - json_len(&x.new))
