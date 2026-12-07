@@ -1489,6 +1489,7 @@ Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: r
         $d = New-TempDir 'prune'
         $outside = New-TempDir 'prune-outside'
         $decoy = $null
+        $junction = $false
         $files = switch ($case) {
             'missing' { $keep + @('target/debug/incremental/y', 'target/tmp/other.txt') }
             'missing-tmp' { $keep + @('target/release/x', 'target/debug/incremental/y', 'target/ts-rs-scratch/z') }
@@ -1502,9 +1503,12 @@ Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: r
                 $deep = Join-Path $d ('target/tmp/svapna-lab/lab2/' + ((1..30 | ForEach-Object { 'segment{0:D2}' -f $_ }) -join '/') + '/deep.txt')
                 Write-PruneFile $deep
                 if ($deep.Length -le 260) { "225: the long path is only $($deep.Length) characters" }
+            }
+            $junction = $case -eq 'full' -or $case -eq 'moved'
+            if ($junction) {
                 [System.IO.File]::WriteAllText((Join-Path $outside 'outside.txt'), 'keep')
                 $null = & cmd.exe /c mklink /J "$((Join-Path $d 'target/tmp/svapna-lab/j').Replace('/', '\'))" "$outside" 2>&1
-                if (-not (Test-Path -LiteralPath (Join-Path $d 'target/tmp/svapna-lab/j/outside.txt'))) { '225: the junction could not be made' }
+                if (-not (Test-Path -LiteralPath (Join-Path $d 'target/tmp/svapna-lab/j/outside.txt'))) { "225 ${case}: the junction could not be made" }
             }
             if ($case -eq 'locked') { $lock = [System.IO.File]::Open((Join-Path $d 'target/release/x'), 'Open', 'Read', 'None') }
             if ($case -eq 'locked-tmp') { $lock = [System.IO.File]::Open((Join-Path $d 'target/tmp/other.txt'), 'Open', 'Read', 'None') }
@@ -1522,7 +1526,7 @@ Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: r
             $null = & cmd.exe /c rmdir /s /q "$decoy" 2>&1
         }
         foreach ($f in $keep) { if (-not (Test-Path -LiteralPath (Join-Path $d $f))) { "${case}: $f was deleted" } }
-        if (-not (Test-Path -LiteralPath (Join-Path $outside 'outside.txt'))) { "225 ${case}: the prune followed the junction and deleted a file outside target/" }
+        if ($junction -and -not (Test-Path -LiteralPath (Join-Path $outside 'outside.txt'))) { "225 ${case}: the prune followed the junction and deleted a file outside target/" }
         switch ($case) {
             'locked' {
                 if ($r.Code -eq 0) { '133: the prune hid a failed delete' }
