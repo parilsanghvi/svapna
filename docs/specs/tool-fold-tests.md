@@ -2,11 +2,11 @@
 
 Test agent, 7 Dec. Source: `docs/specs/tool-fold.md` (revision 2) on `claude/project-thread-7w48zk` at 6eeeca2, base origin/main c9b01d4. Also used: P1.6 (S4, I5, A1, A10, C5, C6), P2.6 (P1 to P8, W3, T1, T3, the UI fix round's U6), P2.5 F2 and F4, P2.8 (the `taskBroughtBack` line), and the test docs `p1.6-app-tests.md`, `p2.6-cards-tests.md`, `p2.6-rest-tests.md`, `ui-fix-round-tests.md` (cases, harness and fixtures). No code for this change was read for this case list.
 
-**Revision 2 (7 Dec): the planner's clarifications H1 to H8 and the new TC2 wording applied.** Answered ask rows after a run's last tool row are in its fold, and TF1's list is every other kind (H1); the rules count follows lines that still offer Undo (H2); paths compared as given (H3); later pending calls show inside an open fold (H4); a run becomes a closed fold at its first counted result (H5); closing holds the line too (H6); the divider may lead the summary (H7); the fixture replaces command text in displays and rule strings (H8); a task with only `finish_task` and a text row gets no closing message (TC2). Still open with Paril: "N rules added" in the fold line (Q0, **[pending Paril]**); Q3 has no ruling and its cases test the spec as written.
+**Revision 2 (7 Dec): the planner's clarifications H1 to H8 and the new TC2 wording applied.** Answered ask rows after a run's last tool row are in its fold, and TF1's list is every other kind (H1); the rules count follows lines that still offer Undo (H2); paths compared as given (H3); later pending calls show inside an open fold (H4); a run becomes a closed fold at its first counted result (H5); closing holds the line too (H6); the divider may lead the summary (H7); the fixture replaces command text in displays and rule strings (H8); a task with only `finish_task` and a text row gets no closing message (TC2). Paril, 9 Dec: "N rules added" stays in the fold line (Q0); Q3 has no ruling and its cases test the spec as written.
 
 Paril's 7 Dec chat records (`<svapna home>\chats\01a24e2f-de91-7316-a9c9-524b4a1922f6\messages.jsonl`, 171 records) were read to derive TF-A1's fixture and counts; no file content or command text from them is in this document.
 
-Case ids are T-TF-01 to T-TF-36. Cases marked **[pending Paril]** depend on the open item "N rules added" in the fold line (TF3); they test the spec as written. "Pending Qn" points to the questions at the end.
+Case ids are T-TF-01 to T-TF-36. "Pending Qn" points to the questions at the end.
 
 ## Conventions
 
@@ -32,7 +32,7 @@ New helpers and checks:
 | `run_shell` | `Ran 1 command` | `Ran N commands` |
 | any other name except `finish_task` | `1 other` | `N other` |
 | failed | `1 failed` | `N failed` |
-| rules **[pending Paril]** | `1 rule added` | `N rules added` |
+| rules | `1 rule added` | `N rules added` |
 
 Order: the seven kind segments in the table's order joined with `, `; then `failed` and `rules`, each joined with ` · `. A zero segment is left out.
 
@@ -73,7 +73,7 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
 - Verifies: TF2, P2.6 P5, P6, TF-A4.
 - Pre: [C] PA, then `answered(a1, "alwaysAllow", "r1")`, `tr` c2 ok.
 - Steps: OPEN; click Undo; resolve `{}`; push `undone(a1, "r1")`.
-- Expected: inside: c1, c2, `Always allowed: npm test` with Undo. One `rules.remove { projectId: "p-c1", ruleId: "r1", chatId: "c1", askId: "a1" }`; the line becomes `Rule removed` (P2.6 Q25: after the result or the event, whichever first); the fold stays open. FL before Undo: `Listed 1 folder, Ran 1 command · 1 rule added`; once the line reads `Rule removed` (after the result or the event, H2): `Listed 1 folder, Ran 1 command` **[pending Paril]**.
+- Expected: inside: c1, c2, `Always allowed: npm test` with Undo. One `rules.remove { projectId: "p-c1", ruleId: "r1", chatId: "c1", askId: "a1" }`; the line becomes `Rule removed` (P2.6 Q25: after the result or the event, whichever first); the fold stays open. FL before Undo: `Listed 1 folder, Ran 1 command · 1 rule added`; once the line reads `Rule removed` (after the result or the event, H2): `Listed 1 folder, Ran 1 command`.
 
 **T-TF-07 Open or closed is kept per chat by first row id, and resets at app start**
 - Verifies: TF2, P1.6 C5.
@@ -98,8 +98,8 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
   c. two of each kind with distinct paths → `Read 2 files, Listed 2 folders, Searched 2 times, Wrote 2 files, Edited 2 files, Ran 2 commands, 2 other`.
   d. `run_shell` × 3 → `Ran 3 commands`.
   e. `write_file a` ok, `run_shell` error → `Wrote 1 file, Ran 1 command · 1 failed`.
-  f. e plus an answered `alwaysAllow` with `r1` → `Wrote 1 file, Ran 1 command · 1 failed · 1 rule added` **[pending Paril]**.
-  g. `write_file a` ok plus two `alwaysAllow` answers with rules → `Wrote 1 file · 2 rules added` **[pending Paril]**.
+  f. e plus an answered `alwaysAllow` with `r1` → `Wrote 1 file, Ran 1 command · 1 failed · 1 rule added`.
+  g. `write_file a` ok plus two `alwaysAllow` answers with rules → `Wrote 1 file · 2 rules added`.
   h. `run_shell` × 2, both error → `Ran 2 commands · 2 failed`.
 - Expected: exactly as listed; a caret precedes the text (visible or as an icon, marker from the code); no trailing separator; no zero segment.
 
@@ -135,7 +135,7 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
   e. `read_file a` ok, `finish_task` `notRun` (an earlier call failed) → `Read 1 file` plus the earlier failure only.
 - Expected: as listed; an `error` outcome is counted in its kind segment and in `failed`.
 
-**T-TF-13 "N rules added" [pending Paril]**
+**T-TF-13 "N rules added"**
 - Verifies: TF3 (open item), P2.6 P5, P6.
 - Pre: [CM] + [C]. A fold whose calls are all ok, with asks answered per row.
 - Rows (answers in the fold → rules segment):
@@ -192,7 +192,7 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
 - Verifies: TF6, TF-A4, P2.6 P5, P6.
 - Pre: [C] PA, LIVE.
 - Rows: KEY("y") then `answered(a1, "allowOnce")`; `answered(a1, "alwaysAllow", "r1")` then Undo inside the open fold; `answered(a1, "deny")`, `tr` c2 error; `cancelled(a1)`, `tr` c2 notRun, user stop.
-- Expected: while the press is pending (before the event) the card stays outside, showing the pending choice. At the event the card leaves the area below FL and its folded line is inside the fold, right after c2's tool row position in MODELROWS order (Q3, no ruling: as written, while c2 has no result yet). FL after each row's last event: `Listed 1 folder, Ran 1 command`; `Listed 1 folder, Ran 1 command · 1 rule added` **[pending Paril]**, and after Undo's `undone` event without the segment; `Listed 1 folder, Ran 1 command · 1 failed`; `Listed 1 folder` then the stop row. Undo inside the fold sends one `rules.remove` (T-TF-06).
+- Expected: while the press is pending (before the event) the card stays outside, showing the pending choice. At the event the card leaves the area below FL and its folded line is inside the fold, right after c2's tool row position in MODELROWS order (Q3, no ruling: as written, while c2 has no result yet). FL after each row's last event: `Listed 1 folder, Ran 1 command`; `Listed 1 folder, Ran 1 command · 1 rule added`, and after Undo's `undone` event without the segment; `Listed 1 folder, Ran 1 command · 1 failed`; `Listed 1 folder` then the stop row. Undo inside the fold sends one `rules.remove` (T-TF-06).
 
 **T-TF-20 A waiting init offer is never hidden**
 - Verifies: TN2, TF6, P2.6 P8.
@@ -284,7 +284,7 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
 - Pre: [C]. **CALC7**, a fixture committed under `app/src/tests/fixtures/` (name decided at automation), built once from `messages.jsonl` of chat `01a24e2f-de91-7316-a9c9-524b4a1922f6` (171 records; task 1 is seqs 1 to 127, task 2 is seqs 128 to 171) as the events the daemon would send (stored-only fields `provider`, `modelCopy` and `author` removed, P1.4 G1). Kept: every event type, `seq`, `messageId`, `callId`, `partIndex`, `name`, `outcome`, `finishReason`, `taskId`, `state`, `reason`, `askId`, `tool`, `reasons`, `answer`, `ruleId`, `taskFinished` and `taskBroughtBack` fields, every `path` argument, and every `display` except as below. Replaced: user message text by `USER-1` and `USER-2`; `write_file.content` by `CONTENT-<seq>`; `edit_file.oldString`/`newString` by `OLD-<seq>`/`NEW-<seq>`; `run_shell.command` by `CMD-<seq>` and its `description` by `DESC-<seq>`; in `permissionAsked` for `run_shell`, `summary` by the same `CMD-<seq>`, `description` by `DESC-<seq>` and `alwaysAllow` by `allow shell CMD-<seq>`; a `run_shell` display `ran <command> (exit N, T s)` by `ran CMD-<seq> (exit N, T s)` (exit code and time kept); the `finish_task` summary by `Task 1 summary placeholder with **bold**.`; FR answers `chat.toolResult` with `{ modelCopy: "OUT-<seq>" }`. `chat.list` gives `state: "stopped"`, `lastSeq: 171`, `pendingAsk: false`. [RS] guard: in CALC7, every value of those replaced keys matches its placeholder pattern, and no string value is longer than 200 characters.
 - Facts the fixture holds (from the records): task 1 has 18 model messages and 26 tool calls: `list` × 3 (no `path`), `run_shell` × 4 (one `error`, exit 1), `write_file` × 13 (13 distinct paths), `edit_file` × 4 (one path, `src/calculator.js`), `read_file` × 1, `finish_task` × 1; 17 asks: the git init offer (answered yes) and 16 permission asks (one `allowOnce` with `alwaysAllow: null`, 15 `alwaysAllow` each with a `ruleId`, none undone); the model wrote no text. Task 2 has 13 tool calls (`read_file` × 2 on 2 paths, `write_file` × 1, `edit_file` × 9 on 5 paths, `run_shell` × 1, all ok) and 1 ask (`alwaysAllow` with a rule), then a quota stop (`error quotaExhausted`, `taskState stopped`).
 - Steps: replay CALC7 through FR in one batch; then again one event per batch; open each fold.
-- Expected, folds closed: DROWS = `user` USER-1; one fold, CLOSEDF, FL(`Read 1 file, Listed 1 folder, Wrote 13 files, Edited 1 file, Ran 4 commands · 1 failed · 15 rules added`) (the last segment **[pending Paril]**); the closing message `Task 1 summary placeholder with **bold**.` (bold rendered); the task-end divider (`Task finished`, 14 files changed, commit `9d87e7a`, `No checks ran`); P2.8's brought-back line; `user` USER-2; one fold FL(`Read 2 files, Wrote 1 file, Edited 5 files, Ran 1 command · 1 rule added`); the quota stop row; no closing message for task 2; P2.6 T3's task actions under task 2 as today. Nothing else.
+- Expected, folds closed: DROWS = `user` USER-1; one fold, CLOSEDF, FL(`Read 1 file, Listed 1 folder, Wrote 13 files, Edited 1 file, Ran 4 commands · 1 failed · 15 rules added`) (the last segment); the closing message `Task 1 summary placeholder with **bold**.` (bold rendered); the task-end divider (`Task finished`, 14 files changed, commit `9d87e7a`, `No checks ran`); P2.8's brought-back line; `user` USER-2; one fold FL(`Read 2 files, Wrote 1 file, Edited 5 files, Ran 1 command · 1 rule added`); the quota stop row; no closing message for task 2; P2.6 T3's task actions under task 2 as today. Nothing else.
 - Expected, task 1's fold open: 43 rows, the 26 tool lines (first `list . (0 entries)`, last `finished the task (14 files)`, the failed one `ran CMD-88 (exit 1, 3.8 s)`) and 17 answered ask lines (`You chose to initialise git`, one `Allowed once`, 15 `Always allowed: …` each with Undo), in exactly MODELROWS's order for those seqs. Task 2's fold open: 14 rows (13 tool lines, 1 `Always allowed: …`). Both replay modes give the same rows.
 
 **T-TF-35 End to end: a live run with a card**
@@ -301,7 +301,7 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
 
 ## Tests to update
 
-Each listed case either opens the fold first (OPEN) and then asserts as before, or asserts the fold line, whichever the case is about. Fold lines below assume the copy table; "rules" segments are **[pending Paril]**.
+Each listed case either opens the fold first (OPEN) and then asserts as before, or asserts the fold line, whichever the case is about. Fold lines below assume the copy table.
 
 | Case | Amended expectation |
 | --- | --- |
