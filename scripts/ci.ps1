@@ -618,7 +618,7 @@ function Invoke-WithTestTemp([scriptblock]$Command) {
 # C24.6b: files and folders (ending in /) outside a crate's own and its dependencies' folders that its build scripts or tests read; '*' is every crate.
 $keyExtraInputs = @{
     '*' = @('app/src-tauri/icons/icon.ico', 'crates/protocol/build_id.rs')
-    'svapna-agent' = @('README.md', 'docs/versions.md')
+    'svapna-agent' = @('README.md', 'docs/versions.md', 'app/src/generated/')
     'svapna-daemon' = @('README.md', 'crates/', 'app/src/generated/', 'app/src-tauri/src/')
     'svapna-protocol' = @('app/src/generated/')
     'svapna-provider' = @('crates/', 'app/src-tauri/', 'docs/versions.md', 'docs/deep-dives/wake-loop.md')
