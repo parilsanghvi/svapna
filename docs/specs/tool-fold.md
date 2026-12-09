@@ -53,7 +53,7 @@ The test agent amends the cases that assert one visible line per tool call or a 
 
 Counts by distinct path for read, listed, wrote and edited, by call for ran and searched, `notRun` nowhere (TF3); an all-zero fold shows unfolded (TF4); TC2's skip rule; fold state in the AppStore per chat, reset at app start, clicked line held in place (TF2); notes, retries and stops split folds (TF1).
 
-**Open for Paril:** "N rules added" in the fold line (TF3), which puts the Undo for an Always-allow rule inside the closed fold (amends P2.6 P5 and P6 visibility). The alternative keeps each "Always allowed … Undo" line outside the fold. Fable's recommendation: the count in the fold line, dropping when a rule is undone.
+**Decided by Paril, 9 Dec:** "N rules added" stays in the fold line (TF3), so the Undo for an Always-allow rule sits inside the closed fold (amends P2.6 P5 and P6 visibility). The count drops when a rule is undone.
 
 ## Clarifications for the test agent, 7 Dec (override earlier wording)
 

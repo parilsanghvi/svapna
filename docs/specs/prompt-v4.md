@@ -44,7 +44,7 @@ Paril's 7 Dec calculator chat (gemini-4-hydrogen, prompt v3, Ask mode): task 1 t
 - **PV-A2** `declarations()`'s `finish_task` entry has exactly PT1's description; F2's `notRun` result has exactly PT2's text.
 - **PV-A3** F2 still holds with the fake provider (as T-P2.5-10 and 11): `[run_shell ok, finish_task]` closes the task; `[edit_file error, finish_task]` gives finish_task `notRun` with PT2's text and the loop continues.
 - **PV-A4** T-P2.5-50 [R] is amended: the prompt and description say `finish_task` may be the last call of the same turn as the final check, and runs only if every earlier call succeeded.
-- **PV-A5** (Measured, not a CI test.) One live run of the 7 Dec calculator request in a fresh empty folder, Ask mode, compared with the 7 Dec chat's records: model calls, tool calls per model call, uncached input tokens, and model time (wall time minus time a permission card waited). It needs Paril's yes for about 12 to 18 calls on his key; the numbers go in the PR. Cache hit is reported both as cached ÷ all input and as cached ÷ tokens already sent in an earlier request of the chat; Paril's 95 to 99% target applies to the second if he accepts that definition (asked 7 Dec).
+- **PV-A5** (Measured, not a CI test.) One live run of the 7 Dec calculator request in a fresh empty folder, Ask mode, compared with the 7 Dec chat's records: model calls, tool calls per model call, uncached input tokens, and model time (wall time minus time a permission card waited). It needs Paril's yes for about 12 to 18 calls on his key; the numbers go in the PR. Cache hit is cached ÷ all input over the whole chat (Paril, 9 Dec); his 95 to 99% target is measured that way.
 
 ## Settled by Fable (on Paril's veto list)
 
