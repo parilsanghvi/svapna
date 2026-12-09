@@ -251,7 +251,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $title = 'Daily CI run failed'
           $body = "The daily CI run on main ended with ``$env:RESULT``: $env:RUN_URL"
-          $json = gh issue list --state open --author 'app/github-actions' --json number,title --limit 100
+          $json = gh issue list --state open --author 'github-actions[bot]' --json number,title --limit 100
           if ($LASTEXITCODE -ne 0) { throw "gh issue list failed (exit code $LASTEXITCODE)." }
           $open = @(($json | Out-String | ConvertFrom-Json) | Where-Object { $_.title -ceq $title })
           if ($open.Count -gt 0) {
