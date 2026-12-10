@@ -38,6 +38,9 @@ impl std::error::Error for FrameError {}
 pub struct LineReader<R> {
     inner: R,
     buf: Vec<u8>,
+    /// Where the next line starts in `buf`; the bytes before it are consumed.
+    head: usize,
+    /// `buf[head..scanned]` holds no `\n`.
     scanned: usize,
     limit: usize,
 }
@@ -53,6 +56,7 @@ impl<R: AsyncRead + Unpin> LineReader<R> {
         Self {
             inner,
             buf: Vec::new(),
+            head: 0,
             scanned: 0,
             limit,
         }
@@ -65,20 +69,21 @@ impl<R: AsyncRead + Unpin> LineReader<R> {
         loop {
             if let Some(rel) = self.buf[self.scanned..].iter().position(|&b| b == b'\n') {
                 let end = self.scanned + rel;
-                if end > self.limit {
+                if end - self.head > self.limit {
                     return Err(FrameError::TooLong);
                 }
-                let mut line: Vec<u8> = self.buf.drain(..=end).collect();
-                line.pop();
-                self.scanned = 0;
-                return String::from_utf8(line)
-                    .map(Some)
-                    .map_err(|_| FrameError::InvalidUtf8);
+                let start = self.head;
+                self.head = end + 1;
+                self.scanned = self.head;
+                let line = std::str::from_utf8(&self.buf[start..end]).map(str::to_owned);
+                self.compact();
+                return line.map(Some).map_err(|_| FrameError::InvalidUtf8);
             }
             self.scanned = self.buf.len();
-            if self.buf.len() > self.limit {
+            if self.buf.len() - self.head > self.limit {
                 return Err(FrameError::TooLong);
             }
+            self.compact();
             self.buf.reserve(READ_CHUNK);
             match self.inner.read_buf(&mut self.buf).await {
                 Ok(0) => return Ok(None),
@@ -92,6 +97,40 @@ impl<R: AsyncRead + Unpin> LineReader<R> {
     /// The wrapped reader.
     pub fn get_mut(&mut self) -> &mut R {
         &mut self.inner
+    }
+
+    /// Drops the consumed bytes once all are consumed or they pass one read chunk, so the buffer stays bounded (K12).
+    fn compact(&mut self) {
+        if self.head == self.buf.len() {
+            self.buf.clear();
+        } else if self.head >= READ_CHUNK {
+            self.buf.drain(..self.head);
+        } else {
+            return;
+        }
+        self.scanned -= self.head;
+        self.head = 0;
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl<R> LineReader<R> {
+    /// The buffer's capacity in bytes (test-only).
+    #[must_use]
+    pub fn capacity(&self) -> usize {
+        self.buf.capacity()
+    }
+
+    /// Where the next line starts in the buffer (test-only).
+    #[must_use]
+    pub fn head(&self) -> usize {
+        self.head
+    }
+
+    /// How many bytes the buffer holds, consumed ones included (test-only).
+    #[must_use]
+    pub fn buffered(&self) -> usize {
+        self.buf.len()
     }
 }
 
