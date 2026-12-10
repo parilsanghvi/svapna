@@ -106,6 +106,8 @@ absent   W\test  W\run  W\task  W\build  W\server  W\x.py  W\y.py  W\missing.py 
 
 **FS-A-NOPY** is FS-A with `W\python` absent (A1-A6's "no file `python`" state).
 
+**FS-A-FOLD** is FS-A with two more folders, `W\test` and `W\build`, which leave the `absent` list (S2b's `deno` and `bun` exception: `bun test` with a `test/` folder, `bun run build` with a `build/` folder). They are not in FS-A itself because T-A1-31 to T-A1-33, T-A1-35 and T-A1-71 need `W\test` and `W\build` missing. Only the rows that say FS-A-FOLD use it; every other row keeps FS-A. `W\src`, `W\scripts`, `W\tools` and `W` are already folders in FS-A.
+
 ### Notation
 
 - **Rules.** As in P2.1: `allow shell npm test` (prefix), `allow! shell npm test --watch` (exact), `deny read src/**`; user ids written `u-<label>`. **RB** is the built-in rules alone. **R1W** is `allow shell <the row's first word>`. Unless a case says otherwise: CTX-A, FS-A, RB, mode `auto`, `shellKind` `bash`, shipped options, `known_run: none`.
@@ -609,7 +611,7 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 
 **T-A1-35 When the predicate is never called (S1)**
 - Verifies: S1 ("only for each run file that exists as a file, in a fully parsed action"), S2a, S2b, S2d, A1-A6 ("never called for `npm test` or for a not-fully-parsed action").
-- `KP-T`; every row `calls{}`: `deno run https://example.com/x.ts`, `python https://example.com/x.py`, `npm test`, `cargo build`, `npx jest`, `python -c 1`, `bash -x build.sh`, `FOO=1 ./build.sh`, `./build.sh $X`, `./build.sh &`, `xargs ./build.sh`, `./build.sh; eval x`, `cd /tmp && ./x.sh`, `python missing.py`, `./missing.sh`, `bun test`, `bun run dev`, `npm test && bun test`, `bun run --watch x.ts`, `deno run -A main.ts`, `./bun run --watch x.ts`, `./src`, `python src`, `node .`, `./build.sh` (powershell), `cat build.sh`, `cat < build.sh`, `echo x > build.sh`, file read `W\build.sh`, file write `W\build.sh`.
+- `KP-T`; every row `calls{}`: `deno run https://example.com/x.ts`, `python https://example.com/x.py`, `npm test`, `cargo build`, `npx jest`, `python -c 1`, `bash -x build.sh`, `FOO=1 ./build.sh`, `./build.sh $X`, `./build.sh &`, `xargs ./build.sh`, `./build.sh; eval x`, `cd /tmp && ./x.sh`, `python missing.py`, `./missing.sh`, `bun test`, `bun run dev`, `npm test && bun test`, `bun test` and `bun run build` with `W\test` and `W\build` folders (FS-A-FOLD; S2b's exception, T-A1-70), `bun run --watch x.ts`, `deno run -A main.ts`, `./bun run --watch x.ts`, `./src`, `python src`, `node .`, `./build.sh` (powershell), `cat build.sh`, `cat < build.sh`, `echo x > build.sh`, file read `W\build.sh`, file write `W\build.sh`.
 - Runs: [U].
 
 **T-A1-36 Built and vendored files run directly (Z6)**
@@ -1066,11 +1068,16 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 - `./bun run x.ts` with `KP{W\x.ts}` → `ASK-HS[exactly[unpinnedRun@W\bun]]`; with `KP{W\bun}` → `ASK-HS[exactly[unpinnedRun@W\x.ts]]`.
 - Missing script words, under every predicate `ASK-HS[unpinnedRun@<path>]` with `calls{}` for it and `rfs[<path>]`: `bun run missing.ts` (`W\missing.ts`, a `.` inside the name), `bun run ./dev` (`W\dev`, W1), `printf x > build && bun run build` (`W\build`, named as a write target, S2a).
 - To the judge, `JUDGE`, no `unpinnedRun`, no `runFiles`, `calls{}`: `bun run dev` and `bun run lint && bun run test` (a bare missing script word, T-A1-32); `bun test run x.ts` (the first non-option word is `test`, so no S2d form); `node run x.ts` (not `bun` or `deno`); `npm run build`; `bun run` and `deno run` with nothing after `run` (S2d: no script word, fully parsed, `exactly[autoJudge/sd@bun run]`).
+- A script word that exists as a folder, under FS-A-FOLD (S2b's `deno` and `bun` exception; the full row set is in T-A1-70):
+  - A bare folder word goes to the judge under every predicate, `JUDGE`, `AJ(1)`, no `unpinnedRun`, no `runFiles`, no `rf`, `calls{}`: `bun run build` (`W\build`), `deno run build`, `BUN.exe run build`, `bun run src`, `bun test` (`W\test`, the first non-option word; no `run`), `deno task build` (candidate `task`, missing, bare).
+  - A path-shaped folder word still stops, `ASK-HS[exactly[unpinnedRun@<folder>]]` under every predicate, `rfs[<folder>]`, `rf` the same, `calls{}`: `bun run ./src` (`W\src`), `bun run ./build` and `bun run build/` (`W\build`), `deno run ./src`, `bun run .` (`W`).
+  - `./bun run build` with `KP{W\bun}` → `JUDGE`, `rfs[W\bun]`, `calls{W\bun}`; with `KP-F` → `ASK-HS[exactly[unpinnedRun@W\bun]]`: the command word is checked as a file whatever the script word is.
+  - The same words under FS-A (no `W\test` or `W\build`) are the missing-bare-word rows above, `JUDGE` as before; the exception changes no row that was `JUDGE`.
 - An option between `run` and the script word, Auto only: `bun run --watch x.ts`, `bun run --hot x.ts`, `deno run -A main.ts`, `deno run --allow-net main.ts`, `./bun run --watch x.ts` → under every predicate `ASK-HS[notFullyParsed]` with ParseCause `interpreter` in the issues, `fullyParsed: false`, no `autoJudge`, no `unpinnedRun`, `calls{}`, offer none; no command has `runFiles` (V2: empty for every command of a not-fully-parsed action), and `rf` equals the Ask report's.
 - An option before `run` is P2.1's own rule (an option before the script word), in every mode: `bun --silent run x.ts`, `deno -q run x.ts` → `ASK-HS[notFullyParsed]` in Auto; in `ask` today's verdict (GE).
 - A remote script (S2e): `deno run https://example.com/x.ts` and `bun run https://example.com/x.ts` → `ASK-HS[notFullyParsed]` in Auto (T-A1-72).
 - Rules: with `allow shell bun run` (u-br), `bun run x.ts` with `KP-F` → `ASK-HS[unpinnedRun@W\x.ts]`, `ev[u-br]`; `bun run --watch x.ts` → `ASK-HS[notFullyParsed]`, `ev[]` (E1 step 5's "fully parsed" fails in Auto: EVS's exception), while `ask` gives today's `allow[userAllow:u-br]` (GE). With `deny shell bun run`: `bun run --watch x.ts` → `DENY[userDeny]` in Auto and in Ask (DP).
-- In `ask` and `acceptEdits` every row of this case gives today's verdict (GE): `bun run x.ts` has no `runsFile` (its A4 candidate is `run`, missing, W20) and no `unpinnedRun`; `bun run --watch x.ts` and `deno run -A main.ts` carry no `notFullyParsed` reason from S2d; no report has a `runFiles` key (NX).
+- In `ask` and `acceptEdits` every row of this case, the folder rows included, gives today's verdict (GE): `bun run x.ts` has no `runsFile` (its A4 candidate is `run`, missing, W20) and no `unpinnedRun`; `bun run --watch x.ts` and `deno run -A main.ts` carry no `notFullyParsed` reason from S2d; no report has a `runFiles` key (NX).
 - Runs: [U].
 
 **T-A1-70 Folders are always `unpinnedRun` (S2b)**
@@ -1087,12 +1094,42 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 | `cd src && python gen` | `W\src\gen` (plus `cd`'s own `autoJudge`) |
 | `./inlink` (a junction to `W\src`) | `W\src` |
 
-- Not written here: a bare `bun` or `deno` subcommand word that exists as a folder (`bun test` with a `test/` folder), and `bun run <folder>`; both wait on Paril's S2b call (Spec questions).
-- In `ask` every row gives today's verdict (GE), with no `unpinnedRun` and no `runsFile` for an interpreter's folder (W20).
+- Unchanged by the `deno` and `bun` exception (Paril's S2b call, 10 Dec): `python src` and `node .` stay `unpinnedRun` as above; so do `python test` and `node build` under FS-A-FOLD (`W\test`, `W\build`), `python src/`, `bash scripts` and `ruby tools`. Only a command word whose base name is `deno` or `bun` (W15 matching, as S2d) is excepted, and only for a bare folder word.
+- The exception, under FS-A-FOLD (every row, under `KP-F`, `none` and `KP-T`): `JUDGE`, `AJ(1)` (exactly one `autoJudge/sd` reason, path the command's words), no `unpinnedRun`, no `runsFile`, no `runFiles` key, `fullyParsed: true`, `calls{}`, `ev[]` unless a rule is given. The bare folder word is not a file run, so the verdict equals the one for a bare missing word (T-A1-32):
+
+| Action | Folder it names | Note |
+| --- | --- | --- |
+| `bun test` | `W\test` | the first non-option word is the bare word `test`, which exists as a folder |
+| `bun run build` | `W\build` | S2d's script word is the bare word `build`, which exists as a folder |
+| `deno run build` | `W\build` | the same for `deno` |
+| `BUN.exe test`, `bun.exe test`, `BUN test`, `deno.cmd run build`, `Deno.EXE run build` | `W\test`, `W\test`, `W\test`, `W\build`, `W\build` | W15 matching, as S2d |
+| `bun src`, `bun scripts`, `bun run src` | `W\src`, `W\scripts`, `W\src` | any existing bare folder word, not only a folder named like a subcommand |
+| `time bun test`, `timeout 5 bun run build` | `W\test`, `W\build` | a P6 wrapper changes nothing |
+| `cp x ./test && bun test` | `W\test` | the word is a folder, so S2a's "named elsewhere" rule (which is for a missing word) never applies |
+| `bun test && bun run build` | `W\test`, `W\build` | `exactly[autoJudge/sd@bun test, autoJudge/sd@bun run build]` |
+| `./bun run build` with `KP-T` | `W\build` | the command word `W\bun` is a file and is known, so `JUDGE`, `rfs[W\bun]`, `calls{W\bun}` (S2c still applies to the command word); with `KP-F` or `none`, `ASK-HS[exactly[unpinnedRun@W\bun]]` |
+
+- Path-shaped forms still stop under FS-A-FOLD (and FS-A), under every predicate: `ASK-HS` with exactly one `unpinnedRun` at the folder, no rule id, `rfs[<folder>]`, `rf` the same, `calls{}`:
+
+| Action | Folder |
+| --- | --- |
+| `bun run ./src`, `bun run src/`, `bun run ./src/`, `deno run ./src` | `W\src` |
+| `bun ./src`, `bun src/`, `bun /c/w/c1/src`, `bun ./tools` | `W\src`, `W\src`, `W\src`, `W\tools` |
+| `bun .`, `bun run .`, `deno run .` | `W` (W1: starts with `.`) |
+| `bun ./test`, `bun run ./build`, `bun run build/`, `deno run ./build` | `W\test`, `W\build`, `W\build`, `W\build` (FS-A-FOLD; the folder exists, but the word looks like a path) |
+| `bun run src/gen`, `deno run ./src/gen` (a folder with a separator) | `W\src\gen` |
+| `time bun run ./src` | `W\src` |
+| `./bun run ./src` with `KP-F` | `unpinnedRun@W\bun` then `unpinnedRun@W\src`, `rfs[W\bun, W\src]`; with `KP{W\bun}`, exactly one `unpinnedRun@W\src`; with `KP-T`, one `unpinnedRun@W\src` (the folder is never known) |
+| `bun test && python src` | `W\src` only; the first command has `autoJudge/sd@bun test` and no `unpinnedRun`, `calls{}` |
+| `python build` (FS-A-FOLD) | `W\build` (bare, `python` is not excepted) |
+
+- The exception follows the word, not the subcommand: `bun test` with a folder `W\test` and `bun test` with no `W\test` (FS-A) both give `JUDGE`, `AJ(1)`. `deno task build` under FS-A-FOLD is `JUDGE` too (its candidate is `task`, missing, bare; S2d needs `run`, so the folder `build` is never a candidate).
+- A user rule: with `allow shell bun test` (u-bt), `bun test` under FS-A-FOLD → `JUDGE`, `ev[u-bt]`, offer none (Ask allows it, so Ask offers nothing); with `deny shell bun test` → `DENY[userDeny]`; with `ask shell bun test` → `ASK[userAsk]`, `hardStop` false. With `allow shell bun run` (u-br), `bun run ./src` → `ASK-HS[unpinnedRun@W\src]`, `ev[u-br]` (no rule or evidence lifts a folder stop); `bun run build` → `JUDGE`, `ev[u-br]`.
+- In `ask` and `acceptEdits` every row of this case (the stops and the exception, under FS-A-FOLD where named) gives today's verdict (GE), with no `unpinnedRun`, no `runFiles` key and no `runsFile` for an interpreter's folder (W20); what main gives for `bun test` with a `test/` folder is what the golden records (P2.1 A4 sets no existence test for the candidate), and the engine adds nothing to it. The same rows carry the PA7 check: the Auto and Ask reports differ only in `runFiles` and in S2a's, S2b's and S2d's candidates, and for the excepted rows Auto has no `rf` where Ask's golden decides.
 - Runs: [U].
 
 **T-A1-71 `runFiles` by mode (V2, M5, N1)**
-- Verifies: V2, M5, N1, S2c, S2d, S2e, C4 (the list A3 hashes, holds and pins, or shows not held), A1-A2, A1-A14, A2 I2.
+- Verifies: V2, M5, N1, S2b, S2c, S2d, S2e, C4 (the list A3 hashes, holds and pins, or shows not held), A1-A2, A1-A14, A2 I2.
 - Each row runs with `none`, `KP-F` and `KP-T`; the reports are byte-identical across the three (PI).
 
 | Action | Auto | Ask and Accept edits |
@@ -1104,6 +1141,8 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 | `./bun run x.ts` | `rfs[W\bun, W\x.ts]`, `rf` `W\x.ts` | today's report (GE), no `runFiles` key |
 | `bun run x.ts` | `rfs[W\x.ts]`, `rf` `W\x.ts` | no `rf` (W20), no `runFiles` key |
 | `python missing.py` | `rfs[W\missing.py]`, `rf` the same | no `rf`, no `runFiles` key |
+| `bun test`, `bun run build` (FS-A-FOLD: `W\test`, `W\build` are folders; S2b's exception) | no `runFiles`, no `rf` | the same (GE; what main gives for the folder candidate is the golden's) |
+| `bun run ./src`, `bun ./src`, `python src`, `node .` | `rfs[W\src]`, `rfs[W\src]`, `rfs[W\src]`, `rfs[W]`, `rf` the same (S2b: the folder is reported) | `rf` as the golden says, no `runFiles` key |
 | `./build.sh && ./python tools/x.py && npm test` | per command, in order: `[W\build.sh]`; `[W\python, W\tools\x.py]`; none | `rf` per command as today; no `runFiles` key |
 | not fully parsed: `./build.sh && python -c 1`, `./python tools/x.py; eval x`, `./bun run --watch x.ts`, `deno run https://example.com/x.ts` | no `runFiles` on any command; each `rf` equals Ask's | today's report (GE) |
 
@@ -1128,7 +1167,7 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 
 ## Coverage map (spec clause → cases)
 
-T1: 17, 55. T2: 20, 21, 63. T3, T4: 30, 31, 34 (A3 owns the predicate's meaning). T5: 43, 59, 57 (PA13). T6: 17, 52. M1: 08, 10, 54. M2: 07, 08. M3: 43, 59, 57 (PA13, PA14, PA22). M4: 42, 52, 53. M5: 03, 48, 52, 55, 71. O1: 11 to 14, 57 (PA6). O2: 15, 16, 57 (PA12, PA20). O3: 17 to 29, 30, 31, 33, 37, 69, 70, 72, 57 (PA21). O4: 38, 39, 57 (PA19). O5: 21, 27, 41, 42. O6: 43, 44, 61. O7: 41, 43, 57 (PA10). O8: 41, 42, 57 (PA1, PA2). H1: 52, shared HS. H2: 15, 16, 29, 52. H3: 50, 53. S1: 34, 35, 37, KC. S2: 30, 37, 54, 57 (PA8, PA9). S2a: 31, 32, 33, 69. S2b: 70. S2c: 34, 36, 37, 71, 57 (PA25). S2d: 32, 35, 36, 69, 71. S2e: 35, 36, 71, 72. S3: 05, 06, 54. S4: 67. EV1: 12 to 18, 45 to 47. EV2: 45, 46, shared EVS. EV3: 45 (prefix and exact alike), A3 and A2 own the rest. EV4: 48, NX. L1: 49 to 51, OPA. L2: 49. L3: 15, 16, 50, 51. R1: 08, 10, 61. R2: RK, 41. V1: 08, 09, 62. V2: 08, 09, 38, 40, 69, 71, 57 (PA7, PA8, PA25). V3: 60, DT. C1, C2: A3's. C4: A3's; 70 and 71 check the list it gets. C3: 66 (A3-A19 end to end). Protocol: 08, 10, 62, 66. N1: 03, 48, 71, NX. N2: 18, 43, 57 (PA10). N3: 19, 22, 72, NJ. N4: 32, 43, 44, 69. N5: 55, 56, 67. A1-A1: 02 to 06. A1-A2: 07 to 10. A1-A3: 11 to 14. A1-A4: 15, 16. A1-A5: 17 to 29. A1-A6: 30 to 37, 69 to 72. A1-A7: 38 to 40. A1-A8: 41, 42. A1-A9: 43, 44. A1-A10: 45 to 48. A1-A11: 49 to 51. A1-A12: 52, 53. A1-A13: 54. A1-A14: 55 to 57. A1-A15: 58. A0 plan row 8: 66; row 9: 01; G5: 02. A3 J4: 40, PI, 57 (PA8). Z1: 05, 54. Z2: 19. Z3: 14. Z4: 17, 20. Z5: 49, 50. Z6: 36, 72.
+T1: 17, 55. T2: 20, 21, 63. T3, T4: 30, 31, 34 (A3 owns the predicate's meaning). T5: 43, 59, 57 (PA13). T6: 17, 52. M1: 08, 10, 54. M2: 07, 08. M3: 43, 59, 57 (PA13, PA14, PA22). M4: 42, 52, 53. M5: 03, 48, 52, 55, 71. O1: 11 to 14, 57 (PA6). O2: 15, 16, 57 (PA12, PA20). O3: 17 to 29, 30, 31, 33, 37, 69, 70, 72, 57 (PA21). O4: 38, 39, 57 (PA19). O5: 21, 27, 41, 42. O6: 43, 44, 61. O7: 41, 43, 57 (PA10). O8: 41, 42, 57 (PA1, PA2). H1: 52, shared HS. H2: 15, 16, 29, 52. H3: 50, 53. S1: 34, 35, 37, KC. S2: 30, 37, 54, 57 (PA8, PA9). S2a: 31, 32, 33, 69. S2b: 69, 70, 35, 71. S2c: 34, 36, 37, 71, 57 (PA25). S2d: 32, 35, 36, 69, 71. S2e: 35, 36, 71, 72. S3: 05, 06, 54. S4: 67. EV1: 12 to 18, 45 to 47. EV2: 45, 46, shared EVS. EV3: 45 (prefix and exact alike), A3 and A2 own the rest. EV4: 48, NX. L1: 49 to 51, OPA. L2: 49. L3: 15, 16, 50, 51. R1: 08, 10, 61. R2: RK, 41. V1: 08, 09, 62. V2: 08, 09, 38, 40, 69, 71, 57 (PA7, PA8, PA25). V3: 60, DT. C1, C2: A3's. C4: A3's; 70 and 71 check the list it gets. C3: 66 (A3-A19 end to end). Protocol: 08, 10, 62, 66. N1: 03, 48, 71, NX. N2: 18, 43, 57 (PA10). N3: 19, 22, 72, NJ. N4: 32, 43, 44, 69. N5: 55, 56, 67. A1-A1: 02 to 06. A1-A2: 07 to 10. A1-A3: 11 to 14. A1-A4: 15, 16. A1-A5: 17 to 29. A1-A6: 30 to 37, 69 to 72. A1-A7: 38 to 40. A1-A8: 41, 42. A1-A9: 43, 44. A1-A10: 45 to 48. A1-A11: 49 to 51. A1-A12: 52, 53. A1-A13: 54. A1-A14: 55 to 57. A1-A15: 58. A0 plan row 8: 66; row 9: 01; G5: 02. A3 J4: 40, PI, 57 (PA8). Z1: 05, 54. Z2: 19. Z3: 14. Z4: 17, 20. Z5: 49, 50. Z6: 36, 72.
 
 ## Spec questions
 
@@ -1159,8 +1198,7 @@ Each case marked "pending Qn" tests the default named here.
 | Q21 | Which run files does a command report when the action is not fully parsed? | Answered by V2: `runFiles` is empty for every command, and `runsFile` is what P2.1 reports today (T-A1-69, T-A1-71, T-A1-72, PA7, PA25). |
 | Q22 | The same file as command word and script word (`./python python`). | Answered by S2c: listed once, one `unpinnedRun` reason (T-A1-37, PA25). |
 | Q23 | A URL script word (`deno run https://example.com/x.ts`). | Answered by the new S2e: for any interpreter, S2d's included, a URL script word makes the action `notFullyParsed`, ParseCause `interpreter`, in Auto only (T-A1-72). |
-
-Waiting on Paril: S2b may be narrowed for a bare `bun` or `deno` subcommand word that exists as a folder (`bun test` with a `test/` folder, and so `bun run <folder>`); no case covers those until Paril's S2b call.
+| Q24 | Should S2b be narrowed for a bare `bun` or `deno` subcommand word that exists as a folder (`bun test` with a `test/` folder, `bun run build` with a `build/` folder)? | Answered by Paril (10 Dec) in S2b: when the command word's base name is `deno` or `bun` (W15 matching, as S2d), a bare script word that exists as a folder and doesn't look like a path (S2a) is not a file run and goes to the judge. Path-shaped forms (`bun run ./src`, `bun ./src`) still stop; `python src` and `node .` still stop (T-A1-70, T-A1-69, T-A1-35, T-A1-71). |
 
 Notes, not questions (each row tests the spec as written):
 
