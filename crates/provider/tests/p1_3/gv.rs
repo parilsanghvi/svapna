@@ -291,7 +291,7 @@ async fn gv10_no_other_field() {
     }
 }
 
-/// T-GV-11: the body is serde_json's own output, the same on every send (GS1 key order).
+/// T-GV-11: the body is `serde_json`'s own output, the same on every send (GS1 key order).
 #[tokio::test(start_paused = true)]
 async fn gv11_key_order() {
     let mut sent = Vec::new();
