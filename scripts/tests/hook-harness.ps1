@@ -42,6 +42,9 @@ mod tests {
     }
 }
 '@
+# The here-strings end without a line break; rustfmt wants one at the end of the file.
+$pedanticFn += "`n"
+$failingTest += "`n"
 $eslintBad = "export {};`nfetch(`"x`");`n"
 $prettierBad = "export const a = {b:1};`n"
 $typeBad = "export const n: number = `"x`";`n"
@@ -348,7 +351,7 @@ function Use-OriginMain([string]$Sha, [scriptblock]$Body) {
 if (Select-Case 'T-P1.0-231') {
     Test-Case 'T-P1.0-231' 'an agent push runs no cargo test: failing doc, unit, p1_4, new-target, p2_2 and p2_8 tests block nothing, and the output names no tier (C24.13, C24.12, Q34)' {
         $seeds = @(
-            @('a doc test', $false, { Add-Utf8 $agentRs "`n/// Harness seed.`n///`n/// ``````n/// assert_eq!(std::hint::black_box(1), 2);`n/// ``````npub const HARNESS_DOC: u8 = 1;`n" }),
+            @('a doc test', $false, { Add-Utf8 $agentRs ("`n/// Harness seed.`n///`n/// " + '```' + "`n/// assert_eq!(std::hint::black_box(1), 2);`n/// " + '```' + "`npub const HARNESS_DOC: u8 = 1;`n") }),
             @('b unit test', $false, { Add-Utf8 $agentRs $failingTest }),
             @('c p1_4 test', $false, { Add-Utf8 (Join-Path $c 'crates/agent/tests/p1_4/main.rs') $failFn }),
             @('d new test target', $false, { Write-Utf8 (Join-Path $c 'crates/agent/tests/harness_new.rs') "//! Harness seed.`n$failFn" }),
@@ -365,21 +368,21 @@ if (Select-Case 'T-P1.0-231') {
             $r = Use-OriginMain $from { Invoke-Push @{ SVAPNA_TESTS_FULL = $null; CARGO_TARGET_DIR = $outsideTarget } }
             foreach ($x in (Assert-Passed $r)) { "($($k[0])) $x" }
             if ($r.Text -match '(?m)^==> cargo test') { "($($k[0])) the hook ran cargo test" }
-            if ($r.Text -match '(?i)(daily|weekly) tier') { "($($k[0])) the output names a tier" }
+            if ($r.Text -match '(?m)^--- skipped: cargo test \([^)]*\) \((daily|weekly) tier') { "($($k[0])) the output names a tier" }
         }
     }
 }
 
 if (Select-Case 'T-P1.0-236') {
-    Test-Case 'T-P1.0-236' 'a push with p2_8 renamed to p2_9 is not blocked: hook mode runs no test, so it checks no tier name; changed mode still stops (T-P1.0-229h) (C24.12, C24.13, Q34)' {
+    Test-Case 'T-P1.0-236' 'a push with p2_8 renamed to p2_9 is blocked by the static check T-P1.0-228, not by a cargo test or the tier-name check of the test step, which hook mode does not reach (C24.12, C24.13, Q34)' {
         Reset-Clone $c $base
         Add-Utf8 $agentRs $realRsChange
         $mv = Invoke-Git $c @('mv', 'crates/agent/tests/p2_8', 'crates/agent/tests/p2_9')
         if ($mv.Code -ne 0) { "git mv failed: $($mv.Text)"; return }
         Save-NoVerify 'harness: p2_8 renamed'
         $r = Use-OriginMain $base { Invoke-Push @{ SVAPNA_TESTS_FULL = $null; CARGO_TARGET_DIR = $outsideTarget } }
-        foreach ($x in (Assert-Passed $r)) { $x }
-        if ($r.Text -match '(?m)^==> cargo test' -or $r.Text -match 'names test targets that') { 'the hook ran cargo test or checked the tier names' }
+        foreach ($x in (Assert-Blocked $r @('(?m)^FAIL T-P1\.0-228 ', 'svapna-agent has no test target p2_8', 'step failed \(exit code 1\): test agent static checks'))) { $x }
+        if ($r.Text -match '(?m)^==> cargo test' -or (Get-CiOwnText $r.Text) -match 'names test targets that') { 'the hook ran cargo test or the test step''s tier-name check' }
     }
 }
 
@@ -456,7 +459,7 @@ if (Select-Case 'T-P1.0-267') {
         try {
             $r = Use-OriginMain $base { Invoke-Push }
             foreach ($x in (Assert-Passed $r)) { $x }
-            if ($r.Text -match '(?i)hook-passes|pass record|passed before') { 'the output mentions the record' }
+            if ((Get-CiOwnText $r.Text) -match '(?i)hook-passes|pass record|passed before') { 'ci.ps1''s output mentions the record' }
             if ((& $snap) -cne $before) { "the folder changed: '$before' became '$(& $snap)'" }
         }
         finally { Remove-Item -LiteralPath $passes -Recurse -Force -ErrorAction SilentlyContinue }

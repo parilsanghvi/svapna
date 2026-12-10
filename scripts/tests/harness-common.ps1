@@ -124,6 +124,10 @@ function Test-ShimLog([switch]$AllowEmpty) {
     elseif (@($lines | Where-Object { $_ -match '^cargo (clippy|test)' }).Count -lt $script:shimSteps) { "ci.ps1 started $($script:shimSteps) cargo clippy/test steps but the shim logged fewer: a real build ran" }
 }
 
+# The output without static.ps1's own lines, whose case titles name retired and current mechanisms.
+function Get-CiOwnText([string]$Text) {
+    (@($Text -split "\r?\n" | Where-Object { $_ -notmatch '^(PASS|FAIL) |^ {5}\S|^  T-|^static\.ps1: ' }) -join "`n")
+}
 function Get-Tail([string]$Text, [int]$Lines = 25) {
     $all = $Text -split "`n"
     ($all | Select-Object -Last $Lines) -join "`n      | "

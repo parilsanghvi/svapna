@@ -162,7 +162,9 @@ $cases = @(
 
 foreach ($k in $cases) {
     if (-not (Select-Case $k[0])) { continue }
-    Test-Case $k[0] "changed mode: $($k[1])" {
+    # These cases run no cargo clippy, test or build, so the shim log stays empty under -ShimBuilds.
+    $noShim = $k[0] -in @('T-P1.0-89a', 'T-P1.0-89b', 'T-P1.0-91', 'T-P1.0-116a', 'T-P1.0-275h')
+    Test-Case $k[0] "changed mode: $($k[1])" -NoShimNeeded:$noShim {
         Reset-Clone $c $base
         $seedBase = $base
         if ($k[0] -eq 'T-P1.0-102c') {
@@ -201,7 +203,16 @@ foreach ($k in $cases) {
         else { Assert-Mode $r $k[3] $k[4] $k[5] $k[6] }
         $crateOf = @{ 'T-P1.0-90a' = 'svapna-store'; 'T-P1.0-94' = 'svapna-policy'; 'T-P1.0-96' = 'svapna-app'; 'T-P1.0-98a' = 'svapna-protocol'; 'T-P1.0-99d' = 'svapna-store'; 'T-P1.0-102a' = 'svapna-store'; 'T-P1.0-102c' = 'svapna-policy' }
         if ($crateOf.ContainsKey($k[0])) { Assert-Scoped $r @($crateOf[$k[0]]) }
-        if ($k[0] -eq 'T-P1.0-92' -and $r.Text -notmatch '(?m)^==> cargo test\s*$') { 'cargo test was not run on the whole workspace' }
+        if ($k[0] -eq 'T-P1.0-92') {
+            # C24.2 with C24.12: every crate is tested, and changed mode leaves the weekly tier out as for any other change.
+            $meta = (Invoke-Cmd cargo @('metadata', '--format-version', '1', '--no-deps', '--locked') -WorkDir $c).Text | ConvertFrom-Json
+            $want = (@($meta.packages | ForEach-Object { [string]$_.name } | Where-Object { $_ -notin @('svapna-agent', 'svapna-daemon') } | Sort-Object) -join ', ')
+            $m = [regex]::Match($r.Text, '(?m)^==> cargo test \(([^)]*)\)\s*$')
+            $got = if ($m.Success) { (@($m.Groups[1].Value -split ',\s*' | Sort-Object) -join ', ') } else { '' }
+            if ($got -cne $want) { "the untiered crates were not tested in one run: '$got', expected '$want'" }
+            foreach ($t in @('svapna-agent: p2_2, p2_8', 'svapna-daemon: p2_5')) { if ($r.Text -notmatch ('(?m)^--- skipped: cargo test \(' + [regex]::Escape($t) + '\) \(weekly tier, C24\.12\)')) { "the weekly tier ($t) was not left out as in any changed-mode run" } }
+            if ($r.Text -notmatch '(?m)^==> cargo test -p svapna-agent ' -or $r.Text -notmatch '(?m)^==> cargo test -p svapna-daemon ') { 'agent and daemon did not run their tiered tests' }
+        }
         if ($k[0] -eq 'T-P1.0-102c' -and $r.Text -match '\[Rust, formatting only\]') { 'the fixture change was treated as formatting only' }
         if ($k[0] -eq 'T-P1.0-91') {
             if ($r.Summary -notmatch '\.github/') { 'the job summary does not flag the .github/ change (C24.5)' }
@@ -485,7 +496,7 @@ if (Select-Case 'T-P1.0-261h') {
             $cl = @($lines | Where-Object { $_ -match '^cargo clippy' -and $_ -notmatch '--features devtools' })
             if ($cl.Count -ne 1 -or $cl[0] -notmatch '^cargo clippy --workspace --all-targets --locked') { "$($v[0]): hook clippy was '$($cl -join ' | ')', expected one --workspace call (T-P1.0-263f)" }
             if ($r.Text -notmatch '(?m)^--- skipped: cargo test \(hook mode: tests run in CI, C24\.13\)') { "$($v[0]): the output does not say the tests run in CI" }
-            if ($r.Text -match '(?i)hook-passes|pass record|passed before' -or $r.Text -match $tierAny) { "$($v[0]): the output names the record or a tier (Q24, Q34)" }
+            if ((Get-CiOwnText $r.Text) -match '(?i)hook-passes|pass record|passed before' -or $r.Text -match $tierAny) { "$($v[0]): ci.ps1's output names the record or a tier (Q24, Q34)" }
             foreach ($k in @('fmt', 'lint', 'static', 'clippy')) { if (-not (Test-Ran $r $S[$k])) { "$($v[0]): '$k' did not run (T-P1.0-262)" } }
         }
         $after = @(Get-ChildItem -LiteralPath $passes -File | Sort-Object Name | ForEach-Object { "$($_.Name) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" }) -join '|'
