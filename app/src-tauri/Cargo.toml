@@ -25,8 +25,8 @@ test-seam = []
 open = "5.4.5"
 # The native folder picker and confirmations, run in Rust (P1.6 A2, A6).
 rfd = { version = "0.18.0", default-features = false }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 svapna-ipc = { path = "../../crates/ipc" }
 svapna-protocol = { path = "../../crates/protocol" }
 tauri = { version = "2.13.0", features = [] }
