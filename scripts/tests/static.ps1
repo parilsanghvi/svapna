@@ -2437,54 +2437,151 @@ Test-Case 'T-P1.0-235 (static)' 'CI never sets SVAPNA_TESTS_FULL; ci.ps1 only re
     if (-not (& $setsIt "jobs:`n  ci:`n    env:`n      SVAPNA_TESTS_FULL: 1`n")) { 'self-test: the check misses SVAPNA_TESTS_FULL under env:' }
 }
 
-# Runs the notify step with gh replaced by a logging function: GH_STUB_LAST is the last successful scheduled run's sha, GH_STUB_ANY the last successful run of any event, GH_STUB_MSGS the commit messages since, GH_STUB_LIST the open issues.
-function Invoke-NotifyStub([string]$Script, [string]$Dir, [hashtable]$Vars) {
-    $stub = @'
-function gh {
-    $a = @($args | ForEach-Object { if ($_ -is [array]) { $_ -join ',' } else { "$_" } })
-    [System.IO.File]::AppendAllText($env:GH_STUB_LOG, ((ConvertTo-Json -InputObject $a -Compress) + "`n"))
-    $code = 0
-    if ($a[0] -eq 'run' -and $a[1] -eq 'list') {
-        $code = [int]$env:GH_STUB_RUN_CODE
-        $i = [array]::IndexOf($a, '--event')
-        $weekly = ($a -join ' ').Contains('select(.displayTitle == "CI weekly full run")')
-        $sha = if ($i -ge 0 -and $a[$i + 1] -ceq 'schedule') { if ($weekly) { $env:GH_STUB_LAST } else { $env:GH_STUB_ADV } } else { $env:GH_STUB_ANY }
-        if ($code -eq 0 -and $sha) { $sha }
+# A native gh first on PATH, so Windows PowerShell 5.1 builds its command line as for the real gh: it logs the argv it receives and rejects, as gh does, any argument it does not expect.
+$ghStubCs = @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+public static class SvapnaGhStub {
+    static string Env(string n) { return Environment.GetEnvironmentVariable(n) ?? ""; }
+    static int Code(string n) { int c; return int.TryParse(Env(n), out c) ? c : 0; }
+    static string Json(string s) {
+        var b = new StringBuilder("\"");
+        foreach (char c in s) {
+            if (c == '"' || c == '\\') { b.Append('\\').Append(c); }
+            else if (c < ' ') { b.Append("\\u").Append(((int)c).ToString("x4")); }
+            else { b.Append(c); }
+        }
+        return b.Append('"').ToString();
     }
-    elseif ($a[0] -eq 'api') {
-        $code = [int]$env:GH_STUB_API_CODE
-        if ($a[1] -match '/compare/null\.\.\.') { $code = 1 }
-        if ($code -eq 0 -and (Test-Path -LiteralPath $env:GH_STUB_MSGS)) { [System.IO.File]::ReadAllLines($env:GH_STUB_MSGS) }
+    static int Reject(string message) {
+        File.AppendAllText(Env("GH_STUB_REJECT"), message + "\n");
+        Console.Error.WriteLine(message);
+        return 1;
     }
-    elseif ($a[0] -eq 'issue' -and $a[1] -eq 'list') { $code = [int]$env:GH_STUB_CODE; if ($code -eq 0) { [System.IO.File]::ReadAllText($env:GH_STUB_LIST) } }
-    else { $code = [int]$env:GH_STUB_CODE }
-    $global:LASTEXITCODE = $code
+    static int Print(string path) { if (File.Exists(path)) { Console.Out.Write(File.ReadAllText(path)); } return 0; }
+    public static int Main(string[] a) {
+        var logged = new List<string>();
+        foreach (string x in a) { logged.Add(Json(x)); }
+        File.AppendAllText(Env("GH_STUB_LOG"), "[" + string.Join(",", logged.ToArray()) + "]\n");
+        if (a.Length < 2) { return Reject("stub: no command"); }
+        bool api = a[0] == "api";
+        string command = api ? "api" : a[0] + " " + a[1];
+        string[] valued;
+        string[] bare = new string[0];
+        int maxPositional = 0;
+        switch (command) {
+            case "run list": valued = new[] { "--workflow", "--event", "--status", "--branch", "--limit", "--json", "--jq" }; break;
+            case "api": valued = new[] { "--jq" }; bare = new[] { "--paginate" }; maxPositional = 1; break;
+            case "issue list": valued = new[] { "--state", "--author", "--json", "--limit" }; break;
+            case "issue comment": valued = new[] { "--body" }; maxPositional = 1; break;
+            case "issue create": valued = new[] { "--title", "--body" }; break;
+            default: return Reject("unknown command \"" + command + "\" for \"gh\"");
+        }
+        var flags = new Dictionary<string, string>();
+        var positional = new List<string>();
+        for (int i = api ? 1 : 2; i < a.Length; i++) {
+            if (a[i].StartsWith("--")) {
+                if (Array.IndexOf(bare, a[i]) >= 0) { flags[a[i]] = ""; }
+                else if (Array.IndexOf(valued, a[i]) < 0) { return Reject("unknown flag: " + a[i]); }
+                else if (i + 1 >= a.Length) { return Reject("flag needs an argument: " + a[i]); }
+                else { flags[a[i]] = a[++i]; }
+            }
+            else if (positional.Count >= maxPositional) { return Reject("unknown command \"" + a[i] + "\" for \"gh " + command + "\""); }
+            else { positional.Add(a[i]); }
+        }
+        if (positional.Count < maxPositional) { return Reject("stub: gh " + command + " needs an argument"); }
+        if (command == "run list") {
+            if (flags.ContainsKey("--jq")) { return Reject("stub: gh run list --jq is not evaluated"); }
+            int code = Code("GH_STUB_RUN_CODE");
+            if (code != 0) { return code; }
+            string evt;
+            return Print(Env(flags.TryGetValue("--event", out evt) && evt == "schedule" ? "GH_STUB_RUNS_SCHEDULE" : "GH_STUB_RUNS_ANY"));
+        }
+        if (command == "api") {
+            int code = Code("GH_STUB_API_CODE");
+            if (positional[0].Contains("/compare/...") || positional[0].Contains("/compare/null...")) { code = 1; }
+            if (code != 0) { return code; }
+            return Print(Env("GH_STUB_MSGS"));
+        }
+        int issueCode = Code("GH_STUB_CODE");
+        if (issueCode == 0 && command == "issue list") { Print(Env("GH_STUB_LIST")); }
+        return issueCode;
+    }
 }
 '@
+
+# Runs the notify step with the native gh stub: GH_STUB_LAST is the weekly full run's sha ('' none, 'null' a null sha), GH_STUB_ADV a later advisory run's, GH_STUB_EMPTY lists no scheduled run, GH_STUB_ANY a run of another event, GH_STUB_MSGS the commit messages since, GH_STUB_LIST the open issues.
+function Invoke-NotifyStub([string]$Script, [string]$Dir, [hashtable]$Vars) {
+    $bin = Join-Path $Dir 'bin'
+    $exe = Join-Path $bin 'gh.exe'
+    if (-not (Test-Path -LiteralPath $exe)) {
+        New-Item -ItemType Directory -Force -Path $bin | Out-Null
+        Add-Type -TypeDefinition $ghStubCs -Language CSharp -OutputAssembly $exe -OutputType ConsoleApplication
+    }
     $log = Join-Path $Dir 'log.txt'
-    if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
-    $e = @{ GH_STUB_LOG = $log; GH_STUB_CODE = '0'; GH_STUB_RUN_CODE = '0'; GH_STUB_API_CODE = '0'; GH_STUB_LAST = 'aaaa111'; GH_STUB_ADV = 'eeee555'; GH_STUB_ANY = 'bbbb222'; GH_STUB_MSGS = (Join-Path $Dir 'msgs.txt'); GH_STUB_LIST = (Join-Path $Dir 'list.json')
-        GH_TOKEN = 'not-a-token'; GH_REPO = 'owner/repo'; RUN_URL = 'https://github.example/owner/repo/actions/runs/42'; RESULT = 'failure'; HEAD_SHA = 'dddd444'; WORKFLOW = 'CI' }
+    $rejects = Join-Path $Dir 'rejects.txt'
+    foreach ($f in @($log, $rejects)) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
+    $e = @{ GH_STUB_LOG = $log; GH_STUB_REJECT = $rejects; GH_STUB_CODE = '0'; GH_STUB_RUN_CODE = '0'; GH_STUB_API_CODE = '0'; GH_STUB_LAST = 'aaaa111'; GH_STUB_ADV = 'eeee555'; GH_STUB_ANY = 'bbbb222'; GH_STUB_EMPTY = ''
+        GH_STUB_MSGS = (Join-Path $Dir 'msgs.txt'); GH_STUB_LIST = (Join-Path $Dir 'list.json'); GH_STUB_RUNS_SCHEDULE = (Join-Path $Dir 'runs-schedule.json'); GH_STUB_RUNS_ANY = (Join-Path $Dir 'runs-any.json')
+        GH_TOKEN = 'not-a-token'; GH_REPO = 'owner/repo'; RUN_URL = 'https://github.example/owner/repo/actions/runs/42'; RESULT = 'failure'; HEAD_SHA = 'dddd444'; WORKFLOW = 'CI'; PATH = "$bin;$env:PATH" }
     foreach ($k in $Vars.Keys) { $e[$k] = $Vars[$k] }
-    $r = Invoke-StepScript ($stub + "`n" + $Script) $Dir $e
+    if (-not $Vars.ContainsKey('RUN_KIND')) { $e.RUN_KIND = if ($e['GITHUB_EVENT_NAME'] -ceq 'workflow_dispatch') { 'manual full CI run' } else { 'scheduled CI run' } }
+    $run = { param($sha, $title) [pscustomobject]@{ headSha = $sha; displayTitle = $title } }
+    $weekly = 'CI weekly full run'
+    $sched = @()
+    if ($e.GH_STUB_ADV) { $sched += & $run $e.GH_STUB_ADV 'CI daily advisory checks' }
+    $sched += & $run 'ffff666' 'ci weekly full run'
+    $sched += & $run 'ffff777' 'CI weekly full run (old)'
+    if ($e.GH_STUB_LAST -ceq 'null') { $sched += & $run $null $weekly }
+    elseif ($e.GH_STUB_LAST) { $sched += & $run $e.GH_STUB_LAST $weekly; $sched += & $run 'abab999' $weekly }
+    $sched += & $run 'cdcd000' 'CI'
+    if ($e.GH_STUB_EMPTY) { $sched = @() }
+    [System.IO.File]::WriteAllText($e.GH_STUB_RUNS_SCHEDULE, $(if ($sched.Count) { ConvertTo-Json -InputObject @($sched) -Depth 3 } else { '[]' }))
+    [System.IO.File]::WriteAllText($e.GH_STUB_RUNS_ANY, (ConvertTo-Json -InputObject @((& $run $e.GH_STUB_ANY 'CI manual full run')) -Depth 3))
+    $r = Invoke-StepScript $Script $Dir $e
     $calls = @()
     if (Test-Path -LiteralPath $log) { $calls = @([System.IO.File]::ReadAllLines($log) | Where-Object { $_ } | ForEach-Object { , [string[]]($_ | ConvertFrom-Json) }) }
-    [pscustomobject]@{ Code = $r.Code; Text = $r.Text; Calls = $calls }
+    $rej = @()
+    if (Test-Path -LiteralPath $rejects) { $rej = @([System.IO.File]::ReadAllLines($rejects) | Where-Object { $_ }) }
+    [pscustomobject]@{ Code = $r.Code; Text = $r.Text; Calls = $calls; Rejects = $rej }
 }
 function Get-NotifyPost($Run) {
     foreach ($c in $Run.Calls) { if ($c[0] -eq 'issue' -and ($c[1] -eq 'comment' -or $c[1] -eq 'create')) { , $c } }
 }
 function Get-NotifyBody($Call) { $i = [array]::IndexOf($Call, '--body'); if ($i -ge 0 -and $i + 1 -lt $Call.Count) { $Call[$i + 1] } else { '' } }
+function Get-NotifyCompare($Run) { @($Run.Calls | Where-Object { $_[0] -eq 'api' } | ForEach-Object { $_[1] }) -join ' | ' }
+# The argv problems of one stub run: a call gh rejects, a run list other than the exact one, a compare filter or body not passed as one argument.
+function Get-NotifyArgvProblems($Run) {
+    foreach ($x in $Run.Rejects) { "291: gh rejected a call: $x" }
+    $quoted = { param($c) "'" + ($c -join "' '") + "'" }
+    $want = @('--branch main', '--event schedule', '--json headSha,displayTitle', '--limit 100', '--status success', '--workflow CI') | Sort-Object
+    foreach ($c in @($Run.Calls | Where-Object { $_[0] -eq 'run' -and $_[1] -eq 'list' })) {
+        $pairs = @(for ($i = 2; $i -lt $c.Count; $i += 2) { if ($i + 1 -lt $c.Count) { "$($c[$i]) $($c[$i + 1])" } else { $c[$i] } }) | Sort-Object
+        if (($pairs -join '|') -cne ($want -join '|')) { "246e/282/291: gh run list received $(& $quoted $c); expected exactly $($want -join ', ') and no --jq" }
+    }
+    foreach ($c in @($Run.Calls | Where-Object { $_[0] -eq 'api' })) {
+        $i = [array]::IndexOf($c, '--jq')
+        if ($i -lt 0 -or $i + 1 -ge $c.Count -or $c[$i + 1] -cne '.commits[].commit.message | @json' -or [array]::IndexOf($c, '--paginate') -lt 0) { "246/291: the compare does not print each message as one JSON line, every page, as one --jq argument: $(& $quoted $c)" }
+    }
+    foreach ($c in @(Get-NotifyPost $Run)) {
+        if ((Get-NotifyBody $c) -notmatch '^The [^\n]* on main ended with `\w+`: \S+\n\nPull requests merged since the last successful weekly full run: [^\n]+$') { "247/291: the body did not reach gh as one argument: $(& $quoted $c)" }
+    }
+}
 
-Test-Case 'T-P1.0-156/246/247/257/282/283 (unit)' 'the notify step comments on the first open Actions issue with the exact title, or opens one, listing by number the pull requests merged since the last successful weekly full run (never an advisory run), or saying the list is unknown; a failed manual or advisory run gets the same post (C24.9, C24.1b, C24.15, Q4)' {
+Test-Case 'T-P1.0-156/246/247/257/282/283/291..293 (unit)' 'the notify step comments on the first open Actions issue with the exact title, or opens one, listing by number the pull requests merged since the newest successful run titled exactly CI weekly full run (never an advisory run), or saying the list is unknown; every gh argument reaches a native gh as written; the body names the run kind; a failed manual or advisory run gets the same post (C24.9, C24.1b, C24.15, Q4)' {
     if ($notifySteps.Count -ne 1) { "expected one notify step, found $($notifySteps.Count)"; return }
     $script = Get-RunScript $notifySteps[0]
+    if ($notifySteps[0].Text -notmatch [regex]::Escape("RUN_KIND: `${{ github.event_name == 'workflow_dispatch' && 'manual full CI run' || 'scheduled CI run' }}")) { "293a: the step's RUN_KIND is not the mapping the stub sets: workflow_dispatch to 'manual full CI run', any other event to 'scheduled CI run'" }
     $d = New-TempDir 'ghstub'
     try {
         $issue = { param($n, $title) [ordered]@{ number = $n; title = $title } }
         $setList = { param($items) [System.IO.File]::WriteAllText((Join-Path $d 'list.json'), (ConvertTo-Json -InputObject @($items) -Depth 4 -Compress)) }
         $setMsgs = { param([string[]]$messages) [System.IO.File]::WriteAllLines((Join-Path $d 'msgs.txt'), [string[]]@($messages | ForEach-Object { ConvertTo-Json -InputObject ([string]$_) -Compress })) }
         $merged = 'Pull requests merged since the last successful weekly full run: '
+        $firstLine = { param([string]$kind) "The $kind on main ended with ``failure``: https://github.example/owner/repo/actions/runs/42`n`n" }
+        $fromA = 'repos/owner/repo/compare/aaaa111...dddd444'
         & $setMsgs @("Merge pull request #11 from owner/branch`n`nMerge a branch (#98)", "Add a thing (#12)`n`n* an older line (#99)", 'Fix a thing (#13)', 'A plain commit', 'Another mention (#12)', "Body only`n`nmentions (#97)")
         $cases = @(
             @('156a none open', @(), 'create'),
@@ -2495,6 +2592,7 @@ Test-Case 'T-P1.0-156/246/247/257/282/283 (unit)' 'the notify step comments on t
         foreach ($k in $cases) {
             & $setList $k[1]
             $r = Invoke-NotifyStub $script $d @{}
+            foreach ($p in (Get-NotifyArgvProblems $r)) { "$($k[0]): $p" }
             $lists = @($r.Calls | Where-Object { $_[0] -eq 'issue' -and $_[1] -eq 'list' })
             if ($lists.Count -ne 1) { "$($k[0]): gh issue list called $($lists.Count) times; output: $($r.Text)"; continue }
             $lj = $lists[0] -join ' '
@@ -2506,25 +2604,29 @@ Test-Case 'T-P1.0-156/246/247/257/282/283 (unit)' 'the notify step comments on t
             if ($k[2] -eq 'create') { if ($p[1] -ne 'create' -or [array]::IndexOf($p, '--title') -lt 0 -or $p[[array]::IndexOf($p, '--title') + 1] -cne 'Daily CI run failed') { "$($k[0]): '$($p -join ' ')', expected an issue create titled exactly 'Daily CI run failed'" } }
             elseif ($p[1] -ne 'comment' -or $p[2] -ne ($k[2] -replace '^comment ', '')) { "$($k[0]): '$($p -join ' ')', expected $($k[2])" }
             $body = Get-NotifyBody $p
-            if ($body -notmatch 'actions/runs/42') { "$($k[0]): the body lacks the run link: $body" }
+            if (-not $body.StartsWith((& $firstLine 'scheduled CI run'))) { "293 $($k[0]): the body does not open with the scheduled run's line and link: $body" }
             if ($body -notmatch [regex]::Escape("$merged#11, #12, #13") + '\s*$') { "246 $($k[0]): the body does not list #11, #12, #13 (once each, oldest first, as one argument): $body" }
         }
         & $setList @((& $issue 7 'Daily CI run failed'))
         $r = Invoke-NotifyStub $script $d @{}
-        $rl = @($r.Calls | Where-Object { $_[0] -eq 'run' -and $_[1] -eq 'list' })
-        if ($rl.Count -ne 1) { "246e: gh run list called $($rl.Count) times" }
+        if (@($r.Calls | Where-Object { $_[0] -eq 'run' -and $_[1] -eq 'list' }).Count -ne 1) { "246e: gh run list called $(@($r.Calls | Where-Object { $_[0] -eq 'run' }).Count) times" }
+        if ((Get-NotifyCompare $r) -cne $fromA) { "246f/h/282/292a: the commits are not read from the newest successful weekly full run (past a later advisory run, near titles and an older weekly run) to this run's commit: $(Get-NotifyCompare $r)" }
+        $bugLine = '$last = gh run list --workflow $env:WORKFLOW --event schedule --status success --branch main --limit 100 --json headSha,displayTitle --jq ''[.[] | select(.displayTitle == "CI weekly full run")][0].headSha // ""'''
+        $bugScript = [regex]::Replace($script, '(?m)^([ \t]*)\$runs = gh run list [^\r\n]*\r?\n[ \t]*\$last = [^\r\n]*', { param($m) $m.Groups[1].Value + $bugLine })
+        if ($bugScript -ceq $script) { '291 self-test: could not build the 6e021f5 step from the workflow' }
         else {
-            $j = $rl[0] -join ' '
-            foreach ($need in @('--event schedule', '--status success', '--branch main', '--limit 100 ', '--workflow CI', '--json headSha,displayTitle', 'select(.displayTitle == "CI weekly full run")')) { if ($j -notmatch [regex]::Escape($need)) { "246e/282: the last successful weekly full run is not found with $need`: $j" } }
+            $rb = Invoke-NotifyStub $bugScript $d @{}
+            $bl = @($rb.Calls | Where-Object { $_[0] -eq 'run' -and $_[1] -eq 'list' })
+            if ($bl.Count -ne 1 -or [array]::IndexOf($bl[0], 'weekly') -lt 0) { "291 self-test: the 6e021f5 run list did not reach gh split at its inner quotes: $(@($bl | ForEach-Object { $_ -join ' ' }) -join ' | ')" }
+            if (-not @(Get-NotifyArgvProblems $rb | Where-Object { $_ -match 'unknown command "weekly"' }).Count) { '291 self-test: the check does not catch the 6e021f5 split' }
+            if ((Get-NotifyBody @(Get-NotifyPost $rb)[0]) -notmatch [regex]::Escape($merged) + 'unknown: .*could not be read') { "291 self-test: the 6e021f5 step's comment does not say the list could not be read: $($rb.Text)" }
         }
-        $api = @($r.Calls | Where-Object { $_[0] -eq 'api' })
-        if ($api.Count -eq 1 -and ($api[0] -join ' ') -notmatch [regex]::Escape('--jq .commits[].commit.message | @json')) { "246: the compare does not print each message as one JSON line: $($api[0] -join ' ')" }
-        if ($api.Count -ne 1 -or $api[0][1] -cne 'repos/owner/repo/compare/aaaa111...dddd444' -or ($api[0] -join ' ') -notmatch '--paginate') { "246f/h/282: the commits are not read from the last successful weekly full run to this run's commit, every page: $(@($api | ForEach-Object { $_ -join ' ' }) -join ' | ')" }
-        $oldScript = $script.Replace("--limit 100 --json headSha,displayTitle --jq '[.[] | select(.displayTitle == `"CI weekly full run`")][0].headSha // `"`"'", "--limit 1 --json headSha --jq '.[0].headSha // `"`"'")
-        if ($oldScript -ceq $script) { '282 self-test: could not build the 10 Dec notify step (bound by any successful scheduled run) from the workflow' }
-        else {
-            $ro = Invoke-NotifyStub $oldScript $d @{}
-            if (@($ro.Calls | Where-Object { $_[0] -eq 'api' -and $_[1] -ceq 'repos/owner/repo/compare/aaaa111...dddd444' }).Count) { '282 self-test: the stub does not tell the weekly run from a later advisory run' }
+        $filter = "Where-Object { `$_.displayTitle -ceq 'CI weekly full run' } | "
+        foreach ($n in @(@('no title filter', '', 'eeee555'), @('a case-insensitive match', "Where-Object { `$_.displayTitle -eq 'CI weekly full run' } | ", 'ffff666'), @('a prefix match', "Where-Object { `$_.displayTitle -clike 'CI weekly full run*' } | ", 'ffff777'))) {
+            $neg = $script.Replace($filter, $n[1])
+            if ($neg -ceq $script) { "292 self-test: could not build the step with $($n[0]) from the workflow"; continue }
+            $rn = Invoke-NotifyStub $neg $d @{}
+            if ((Get-NotifyCompare $rn) -ceq $fromA -or (Get-NotifyCompare $rn) -notmatch "/compare/$($n[2])\.\.\.") { "292 self-test: the stub does not tell the weekly full run from the run $($n[0]) takes: $(Get-NotifyCompare $rn)" }
         }
         $schedBody = Get-NotifyBody @(Get-NotifyPost $r)[0]
         foreach ($k in @(@('257a open issue', @((& $issue 7 'Daily CI run failed'))), @('257b no open issue', @()))) {
@@ -2533,12 +2635,14 @@ Test-Case 'T-P1.0-156/246/247/257/282/283 (unit)' 'the notify step comments on t
             $ra = Invoke-NotifyStub $script $d @{ GITHUB_EVENT_NAME = 'schedule'; GITHUB_REF = 'refs/heads/main'; GITHUB_EVENT_SCHEDULE = $advisoryCron }
             if (((@(Get-NotifyPost $ra) | ForEach-Object { $_ -join ' ' }) -join '|') -cne ((@(Get-NotifyPost $rs) | ForEach-Object { $_ -join ' ' }) -join '|')) { "283 $($k[0]): a failed advisory run does not post as a weekly run does" }
             $rm = Invoke-NotifyStub $script $d @{ GITHUB_EVENT_NAME = 'workflow_dispatch'; GITHUB_REF = 'refs/heads/main'; GH_STUB_ANY = 'cccc333' }
+            foreach ($p in @(Get-NotifyArgvProblems $rs) + @(Get-NotifyArgvProblems $ra) + @(Get-NotifyArgvProblems $rm)) { "$($k[0]): $p" }
             if ($rm.Code -ne 0) { "$($k[0]): the step failed for a manual run: $($rm.Text)"; continue }
             $ps = @(Get-NotifyPost $rs) | ForEach-Object { $_ -join ' ' }
             $pm = @(Get-NotifyPost $rm) | ForEach-Object { $_ -join ' ' }
-            if (@($pm).Count -ne 1 -or ($pm -join '|') -cne ($ps -join '|')) { "$($k[0]): a manual run on main posts '$($pm -join ' | ')', a scheduled run '$($ps -join ' | ')'" }
-            $am = @($rm.Calls | Where-Object { $_[0] -eq 'api' } | ForEach-Object { $_[1] })
-            if (($am -join '|') -cne 'repos/owner/repo/compare/aaaa111...dddd444') { "257c/d: a successful manual run bounds the list: $($am -join ' | ')" }
+            $manualBody = Get-NotifyBody @(Get-NotifyPost $rm)[0]
+            if (-not "$manualBody".StartsWith((& $firstLine 'manual full CI run'))) { "293 $($k[0]): a manual run's body does not open with the manual run's line and link: $manualBody" }
+            if (@($pm).Count -ne 1 -or ($pm -join '|').Replace('The manual full CI run on main', 'The scheduled CI run on main') -cne ($ps -join '|')) { "$($k[0]): a manual run on main posts '$($pm -join ' | ')', a scheduled run '$($ps -join ' | ')', not equal but for the run kind" }
+            if ((Get-NotifyCompare $rm) -cne $fromA) { "257c/d: a successful manual run bounds the list: $(Get-NotifyCompare $rm)" }
         }
         & $setList @((& $issue 7 'Daily CI run failed'))
         if ($schedBody -notmatch [regex]::Escape("$merged#11, #12, #13")) { "257: the reference body lacks the list: $schedBody" }
@@ -2551,20 +2655,20 @@ Test-Case 'T-P1.0-156/246/247/257/282/283 (unit)' 'the notify step comments on t
         if (@([regex]::Matches($b, '#1\d\d')).Count -ne 35) { "246h: 35 merged pull requests listed as '$b'" }
         & $setMsgs @('Title $(Write-Output pwned) (#21)', "Ping @someone and ``code`` **bold** (#22)`n`n`$(Write-Output pwned) @other", 'Merge pull request #23 from x/"quoted"; rm -rf', 'line one', '${{ github.token }} (#24)')
         $r = Invoke-NotifyStub $script $d @{}
+        foreach ($p in (Get-NotifyArgvProblems $r)) { "247: $p" }
         $b = Get-NotifyBody @(Get-NotifyPost $r)[0]
         if ($b -notmatch [regex]::Escape("$merged#21, #22, #23, #24") + '\s*$') { "247: titles with code, quotes and mentions did not list as numbers only: $b" }
         if ($b -match '#9[789]') { "246: a number from a message body, not its first line, was listed: $b" }
         if ($b -match 'pwned|@|\*\*|\$\{\{|rm -rf' -or $r.Text -match 'pwned') { "247: title text reached the comment or ran: $b" }
-        $r = Invoke-NotifyStub $script $d @{ GH_STUB_LAST = '' }
-        $b = Get-NotifyBody @(Get-NotifyPost $r)[0]
-        if ($b -notmatch ([regex]::Escape($merged) + 'unknown: no successful weekly full run found')) { "246i/282: with no successful weekly full run the list does not say so: $b" }
-        $rl = @($r.Calls | Where-Object { $_[0] -eq 'run' -and $_[1] -eq 'list' })
-        if ($rl.Count -eq 1 -and ($rl[0] -join ' ') -notmatch [regex]::Escape("][0].headSha // `"`"")) { "246i: gh run list does not print an empty string for no run: $($rl[0] -join ' ')" }
-        foreach ($k in @(@('246i no successful run', @{ GH_STUB_LAST = '' }), @('246i gh prints null', @{ GH_STUB_LAST = 'null' }), @('246j the compare fails', @{ GH_STUB_API_CODE = '1' }), @('246j the run list fails', @{ GH_STUB_RUN_CODE = '1' }))) {
+        $none = 'unknown: no successful weekly full run found'
+        $unread = 'unknown: the last successful weekly full run or the commits since it could not be read'
+        foreach ($k in @(@('246i/282d/292b no run titled CI weekly full run', @{ GH_STUB_LAST = '' }, $none), @('292c a null headSha', @{ GH_STUB_LAST = 'null' }, $none), @('292c an empty run list', @{ GH_STUB_EMPTY = '1' }, $none), @('246j the compare fails', @{ GH_STUB_API_CODE = '1' }, $unread), @('246j/292d the run list fails', @{ GH_STUB_RUN_CODE = '1' }, $unread))) {
             $r = Invoke-NotifyStub $script $d $k[1]
             if ($r.Code -ne 0) { "$($k[0]): the step failed: $($r.Text)"; continue }
+            foreach ($p in (Get-NotifyArgvProblems $r)) { "$($k[0]): $p" }
             $posts = @(Get-NotifyPost $r)
-            if ($posts.Count -ne 1 -or (Get-NotifyBody $posts[0]) -notmatch ([regex]::Escape($merged) + 'unknown') -or (Get-NotifyBody $posts[0]) -notmatch 'actions/runs/42') { "$($k[0]): the comment does not post with the run link and an unknown list: $(@($posts | ForEach-Object { $_ -join ' ' }) -join ' | ')" }
+            if ($posts.Count -ne 1 -or (Get-NotifyBody $posts[0]) -notmatch ([regex]::Escape("$merged$($k[2])") + '$') -or (Get-NotifyBody $posts[0]) -notmatch 'actions/runs/42') { "$($k[0]): the comment does not post with the run link and '$($k[2])': $(@($posts | ForEach-Object { $_ -join ' ' }) -join ' | ')" }
+            if ($k[2] -ceq $none -and (Get-NotifyCompare $r)) { "$($k[0]): with no weekly full run it still compares: $(Get-NotifyCompare $r)" }
         }
         $r = Invoke-NotifyStub $script $d @{ GH_STUB_CODE = '1' }
         if ($r.Code -eq 0) { '156f: the step passed although gh issue list failed' }
