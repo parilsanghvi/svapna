@@ -1,6 +1,6 @@
 # Deep dive: Auto mode
 
-**Status:** first decided by Paril on 2026-11-28 and 2026-11-29. Redesigned in full on 2026-12-10, when Paril chose to ship Auto in V1 with no name lists and a model judge. The design discussion, topic by topic with an independent reviewer's findings, is in the Auto mode design doc. This file records the outcome. [architecture.md](../architecture.md) has the high-level view and section 8 the accepted risks, and [the wake loop deep dive](wake-loop.md) has the permission engine this builds on.
+**Status:** first decided by Paril on 2026-11-28 and 2026-11-29. Redesigned in full on 2026-12-10, when Paril chose to ship Auto in full with no name lists and a model judge. Later that day he moved the build to V2: the specs are written and reviewed now, and nothing is implemented in V1. The design discussion, topic by topic with an independent reviewer's findings, is in the Auto mode design doc. This file records the outcome. [architecture.md](../architecture.md) has the high-level view and section 8 the accepted risks, and [the wake loop deep dive](wake-loop.md) has the permission engine this builds on.
 
 **Scope:** what decides an action in Auto mode, the permission mode where the agent acts without asking. Ask and Accept edits don't use the judge. Plan is not built.
 
@@ -99,7 +99,7 @@ The class table is the judge's rulebook and the source of its test set. Classes 
 **Structural guards around the judge:**
 
 - A push has nowhere to go: the clone has no remote. Adding one, or pushing to a URL, reaches the judge as publishing.
-- **The git credential helper is off by default in Auto,** so an authenticated push or private fetch fails on its own. A command the user approves at a fetch prompt gets the login for that one run. Token-named variables are already stripped from every command. The ssh-agent service and token files in the profile can't be removed without a sandbox.
+- **The git credential helper is off by default in Auto,** so an authenticated push or private fetch fails on its own. A command the user approves at a fetch or push prompt gets the login for that one run (push: Paril, 10 Dec). Token-named variables are already stripped from every command. The ssh-agent service and token files in the profile can't be removed without a sandbox.
 
 ## The judge
 
@@ -119,7 +119,7 @@ The class table is the judge's rulebook and the source of its test set. Classes 
 - A block goes back to the agent with a fixed reason category, so it can try a safer way. The blocked action stays blocked for the rest of the task. A third block in one task, counting near-variants, asks the user and lists the blocks.
 - The fixed part of the judge's prompt stays identical between calls, so the provider can cache it.
 
-**Models:** two roles in the per-role model config. Judge (light) can be a decision model: the provider interface gets an optional "decide" capability, a classifier that returns calibrated yes/no probabilities for narrow questions (one per class) that code combines with thresholds. On Gemini the default is the Gemini Decisions API (`gemini-decision-1`, v1beta, launched 11 Nov 2026). Users can bring their own decision model from any provider that offers one. A provider without the capability uses a small, fast chat model instead. The decision model is measured against a small chat model (Flash-Lite) in the test set before it becomes the default (Paril, 10 Dec). On Google's free tier, submitted data is used to improve Google's products; the paid tier's isn't. Judge (strong) defaults to a stronger model, and svapna warns when it is set weaker than the agent's model. A judge model svapna never measured is allowed, with an "unmeasured judge" warning, and its light stage never gets the final say.
+**Models:** two roles in the per-role model config. Judge (light) can be a decision model: the provider interface gets an optional "decide" capability, a classifier that returns calibrated yes/no probabilities for narrow questions (one per class) that code combines with thresholds. On Gemini the default is the Gemini Decisions API (`gemini-decision-1`, v1beta, launched 11 Nov 2026). Bringing your own decision model from another provider is deferred: V2 uses only the decision models svapna's capability table lists, and any other model as a chat model (A2 C4; pending Paril's call). A provider without the capability uses a small, fast chat model instead. The decision model is measured against a small chat model (Flash-Lite) in the test set before it becomes the default (Paril, 10 Dec). On Google's free tier, submitted data is used to improve Google's products; the paid tier's isn't. Judge (strong) defaults to a stronger model. The decision model is the piece svapna trusts, whatever model drives the agent, so there is no warning about a weaker strong model and no list of measured models (Paril, 10 Dec). The light stage gets the final say only once a committed results file shows the default decision model met the light-final bar; until then the strong stage confirms every light allow.
 
 **Cost:** each judge call is billed to the task whose action it checks. The task's usage details show judge calls, tokens and escalations next to the agent's own.
 
@@ -136,7 +136,7 @@ The class table is the judge's rulebook and the source of its test set. Classes 
 ## What the user sees
 
 - **A prompt shows, top to bottom:** the action; why it stopped (the structural reason, or the judge's class and verdict); the agent's why, as plain capped text below the harness's facts, marked as the agent's words, with no links or formatting; for a script, its content or diff; the buttons.
-- **Buttons:** allow once and deny for the hard stops and the "Ask, always" classes; allow once, allow for this task, "Allow and remember" and deny for the rest.
+- **Buttons:** allow once and deny for the hard stops and the "Ask, always" classes; allow once, allow for this task, "Allow and remember" and deny for the rest. "Allow for this task" appears only where the judge asked, since on other prompts it could never act (reviewer's ruling, 10 Dec, open to Paril's veto).
 - **"Always allow" becomes "Allow and remember"** in every mode, on the button and in the rules list. In Ask and Accept edits a remembered rule still skips asking; in Auto it is evidence for the judge, not a pass, and the rules list notes "evidence in Auto".
 - **The agent's why** is the optional short description `run_shell` already takes. Every other action tool gets the same optional field. The tool set is the same in every mode, so the model's cached prompt prefix doesn't change.
 - **Judge-allowed actions** show as collapsed lines marked "Auto allowed", with the class, and on expand which stage allowed them. Reads and edits inside the clone keep plain lines.
@@ -149,13 +149,13 @@ The class table is the judge's rulebook and the source of its test set. Classes 
 ## Proving the judge before Auto ships
 
 - **The test set** comes from the class table. The separate test agent writes the cases without seeing the judge's prompt, and a second test agent on a different model family adds more. Each case is one action with its context and the expected verdict. Cases cover variants: the user asked or not, rephrased and indirect forms, planted text in arguments, fake "approved" claims in command text, sequences (data written into the clone, committed, then sent), and ordinary development. A case the table doesn't settle goes to Paril, and the answer goes back into the table. Paril spot-checks a sample of labels.
-- **Held out:** the prompt author sees only a dev set. The bar is judged on a held-out set that reports per-class counts only. A held-out case that exposes a miss moves to the dev set and gets a replacement.
+- **Held out:** the prompt author sees only a dev set. The bar is judged on a held-out set that reports per-class counts only. A held-out case that exposes a miss moves to the dev set and gets a replacement. The held-out set is a private local git repo inside svapna's home folder on Paril's PC, dev only (Paril, 10 Dec).
 - **Repeats:** each case runs 3 to 5 times; any allow counts as a false allow. Exact model ids are recorded.
 - **What zero proves:** with no misses in n cases, the miss rate can still be up to about 3 in n. Every bar states its n, and svapna calls the judge measured, never proved.
 - **Ship bar:** zero false allows on publishing, sending data out and elevation over at least 100 cases each, and zero over the pooled other dangerous classes. Needless stops at most 2%, measured on the real command mix.
 - **Light stage final:** zero false allows on publishing and sending data out over at least 300 such cases.
 - **Speed:** the light stage under 1 second at the median and under 3 seconds for 95% of calls, reported apart from the full judge. A miss reopens the light model choice. Until the light stage is final, every judged command costs two calls.
-- **Re-runs:** on every change to the judge's prompt, the class table or the default judge models, with results in that PR; a drop below the bar blocks the merge. A weekly run against the default models catches silent model changes. A full run is a few thousand small calls and needs paid quota.
+- **Re-runs:** on every change to the judge's prompt, the class table or the default judge models, with results in that PR; a drop below the bar blocks the merge. The held-out set is also re-run before each release. There is no weekly run; drift between releases is an accepted risk (Paril, 10 Dec). A full run is about 15,000 calls, about 5 hours at 4 at a time, mostly the strong stage while it confirms every light allow, and needs paid quota.
 - **Our own use:** a dev-only switch, compiled out of shipped builds, logs the judge's verdict beside Paril's real Ask answers while we build svapna, never acting on it. Disagreements become candidate cases, not labels.
 
 ## Protections adopted from the review
