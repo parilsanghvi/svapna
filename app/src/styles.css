@@ -134,6 +134,38 @@ button:disabled {
   font-size: var(--text-xs);
 }
 
+.group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--space-2);
+}
+
+.group-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: var(--space-1) var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-align: left;
+}
+
+.group-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar ul.group-chats {
+  padding: 0;
+  overflow: visible;
+}
+
 .chat-item {
   position: relative;
   display: grid;
@@ -192,7 +224,7 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  margin-right: calc(2 * var(--hit-min));
+  margin-right: var(--hit-min);
   line-height: var(--hit-min);
 }
 
@@ -820,6 +852,8 @@ hr.task-start {
 }
 
 .row-menu {
+  display: flex;
+  flex-direction: column;
   position: absolute;
   right: var(--space-2);
   top: 100%;

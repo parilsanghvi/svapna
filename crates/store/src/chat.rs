@@ -51,6 +51,10 @@ pub struct ChatMeta {
     pub state: ChatState,
     /// The highest `seq` stored in `messages.jsonl`; reconciled on load (R8).
     pub last_seq: u64,
+    /// The chat's title: its first user message, cleaned and cut (sidebar T1); `None` before one is stored.
+    pub title: Option<String>,
+    /// When a record other than a start-up repair was last appended, RFC 3339 in UTC (sidebar T2).
+    pub last_activity_at: Option<String>,
 }
 
 /// The on-disk form of `meta.json`.
@@ -64,6 +68,10 @@ struct MetaFile {
     created_at: String,
     state: ChatState,
     last_seq: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_activity_at: Option<String>,
 }
 
 impl MetaFile {
@@ -76,6 +84,8 @@ impl MetaFile {
             created_at: meta.created_at.clone(),
             state: meta.state,
             last_seq: meta.last_seq,
+            title: meta.title.clone(),
+            last_activity_at: meta.last_activity_at.clone(),
         }
     }
 }
@@ -241,7 +251,54 @@ fn decode_meta(file: &Path, folder: &ChatId, bytes: &[u8]) -> Result<ChatMeta, S
         created_at: raw.created_at,
         state: raw.state,
         last_seq: raw.last_seq,
+        title: raw.title,
+        last_activity_at: raw.last_activity_at,
     })
+}
+
+/// The most characters a chat title keeps (sidebar T1).
+pub const TITLE_CHARS: usize = 80;
+
+/// The title a user message record gives (sidebar T1): its spans joined, control and bidi characters dropped, whitespace runs made one space, cut at [`TITLE_CHARS`]; `None` for any other record or an empty message.
+#[must_use]
+pub fn title_of(record: &Map<String, Value>) -> Option<String> {
+    if record.get("type").and_then(Value::as_str) != Some(USER_MESSAGE_TYPE) {
+        return None;
+    }
+    let mut text = String::new();
+    for span in record.get("spans").and_then(Value::as_array)? {
+        text.push_str(span.get("text").and_then(Value::as_str).unwrap_or_default());
+    }
+    let mut out = String::new();
+    let mut count = 0;
+    let mut space = false;
+    for c in text.chars() {
+        if c.is_whitespace() {
+            space = !out.is_empty();
+            continue;
+        }
+        if c.is_control() || is_bidi_control(c) {
+            continue;
+        }
+        if space {
+            if count + 1 >= TITLE_CHARS {
+                break;
+            }
+            out.push(' ');
+            count += 1;
+            space = false;
+        }
+        if count >= TITLE_CHARS {
+            break;
+        }
+        out.push(c);
+        count += 1;
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+const fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Pretty JSON with a trailing newline, for whole files Paril can read.
@@ -305,6 +362,17 @@ impl Store {
         }
         let parsed = jsonl::load(&self.checked, &messages_file)?;
         meta.last_seq = message_seqs(&messages_file, &parsed)?;
+        if meta.title.is_none() {
+            meta.title = parsed.lines.iter().find_map(|l| title_of(&l.record));
+        }
+        if meta.last_activity_at.is_none() {
+            // Chats from before sidebar T2: the transcript's last write, which a start-up repair may have moved once.
+            meta.last_activity_at = fs::metadata(&messages_file)
+                .and_then(|m| m.modified())
+                .ok()
+                .map(rfc3339_utc)
+                .or_else(|| Some(meta.created_at.clone()));
+        }
         Ok((meta, parsed))
     }
 
@@ -339,6 +407,8 @@ impl Store {
             created_at: rfc3339_utc(now),
             state: ChatState::Idle,
             last_seq: 0,
+            title: None,
+            last_activity_at: Some(rfc3339_utc(now)),
         };
         let slot = self.chat_slot(&chat_id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
@@ -357,6 +427,11 @@ impl Store {
         let (mut meta, parsed) = self.read_chat(id)?;
         if let Some(held) = slot.meta.as_ref().filter(|_| slot.state_unwritten) {
             meta.state = held.state;
+        }
+        if let Some(held) = slot.meta.as_ref()
+            && held.last_activity_at > meta.last_activity_at
+        {
+            meta.last_activity_at.clone_from(&held.last_activity_at);
         }
         slot.meta = Some(meta.clone());
         Ok(LoadedChat {
@@ -525,7 +600,18 @@ impl Store {
         id: &ChatId,
         body: &Map<String, Value>,
     ) -> Result<u64, StoreError> {
-        self.append_message_inner(id, body, false)
+        self.append_message_inner(id, body, false, true)
+    }
+
+    /// As [`Store::append_message_quiet`], for a start-up repair: the record is not activity, so the chat keeps its place in the sidebar (sidebar T2).
+    /// # Errors
+    /// As for [`Store::append_message`].
+    pub fn append_repair_quiet(
+        &self,
+        id: &ChatId,
+        body: &Map<String, Value>,
+    ) -> Result<u64, StoreError> {
+        self.append_message_inner(id, body, true, false)
     }
 
     /// As [`Store::append_message`], but the caller writes `meta.json` when it chooses (P1.5 M3).
@@ -536,7 +622,7 @@ impl Store {
         id: &ChatId,
         body: &Map<String, Value>,
     ) -> Result<u64, StoreError> {
-        self.append_message_inner(id, body, true)
+        self.append_message_inner(id, body, true, true)
     }
 
     /// Writes the chat's `meta.json` from what the store holds, for a caller that appends quietly (P1.5 M3).
@@ -556,6 +642,7 @@ impl Store {
         id: &ChatId,
         body: &Map<String, Value>,
         quiet: bool,
+        activity: bool,
     ) -> Result<u64, StoreError> {
         let slot = self.chat_slot(id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
@@ -576,6 +663,12 @@ impl Store {
             self.now(),
         )?;
         meta.last_seq = seq;
+        if meta.title.is_none() {
+            meta.title = title_of(&body);
+        }
+        if activity {
+            meta.last_activity_at = Some(rfc3339_utc(self.now()));
+        }
         let meta = meta.clone();
         if !quiet {
             match self.write_meta(&meta) {
@@ -665,6 +758,12 @@ impl Store {
     /// As for [`Store::chat_meta`].
     pub fn last_seq(&self, id: &ChatId) -> Result<u64, StoreError> {
         Ok(self.chat_meta(id)?.last_seq)
+    }
+
+    /// When the chat was last active (sidebar T2); `None` when its meta can't be read.
+    #[must_use]
+    pub fn last_activity_at(&self, id: &ChatId) -> Option<String> {
+        self.chat_meta(id).ok().and_then(|m| m.last_activity_at)
     }
 
     /// Records a user message from a connected client, stamped `author: user`, and returns its `seq` (R7).

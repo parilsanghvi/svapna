@@ -510,12 +510,19 @@ impl ChatHub {
     }
 
     /// `chat.stateChanged` to every connection (P1.6 I7), with whether a prompt is pending (P2.4 A2).
-    fn broadcast_state(&self, chat: &ChatId, state: ChatState, last_seq: u64) {
+    fn broadcast_state(
+        &self,
+        chat: &ChatId,
+        state: ChatState,
+        last_seq: u64,
+        last_activity_at: Option<String>,
+    ) {
         let params = ChatStateChangedParams {
             chat_id: chat.as_str().to_owned(),
             state: wire_state(state),
             last_seq,
             pending_ask: self.pending_ask(chat),
+            last_activity_at,
         };
         let line = notification_line(
             method::CHAT_STATE_CHANGED,
@@ -1060,7 +1067,12 @@ impl EventSink for RunSink {
     }
 
     fn state_changed(&self, chat_id: &ChatId, state: ChatState, last_seq: u64) {
-        self.hub.broadcast_state(chat_id, state, last_seq);
+        self.hub.broadcast_state(
+            chat_id,
+            state,
+            last_seq,
+            self.store.last_activity_at(chat_id),
+        );
     }
 
     fn mode(&self, chat_id: &ChatId) -> ChatMode {
@@ -1077,8 +1089,12 @@ impl EventSink for RunSink {
 
     fn pending_ask_changed(&self, chat_id: &ChatId, pending: bool, last_seq: u64) {
         let _ = pending;
-        self.hub
-            .broadcast_state(chat_id, ChatState::Running, last_seq);
+        self.hub.broadcast_state(
+            chat_id,
+            ChatState::Running,
+            last_seq,
+            self.store.last_activity_at(chat_id),
+        );
     }
 }
 
@@ -1297,7 +1313,21 @@ pub fn chat_info(meta: &ChatMeta, hub: &ChatHub) -> ChatInfo {
         mode: hub.mode(&meta.chat_id),
         pending_ask: hub.pending_ask(&meta.chat_id),
         open_task: hub.open_task_known(&meta.chat_id).unwrap_or(false),
+        title: meta.title.clone(),
+        last_activity_at: meta.last_activity_at.clone(),
+        project_path: None,
     }
+}
+
+/// Where the chat's project was last seen (sidebar T3), looked up once per project for a whole `chat.list`. Blocking.
+fn project_path(
+    store: &Store,
+    seen: &mut std::collections::HashMap<ProjectId, Option<String>>,
+    project: &ProjectId,
+) -> Option<String> {
+    seen.entry(project.clone())
+        .or_insert_with(|| store.load_project(project).ok().map(|p| p.last_known_path))
+        .clone()
 }
 
 /// Whether the chat has an open task (P2.5 PR1), read from its records once and then kept from its `taskState` events. Blocking.
@@ -1329,10 +1359,12 @@ pub async fn list(shared: &Shared) -> Result<Value, ChatError> {
     let chat_hub = Arc::clone(&shared.chats);
     let chats = blocking(move || -> Result<Vec<ChatInfo>, StoreError> {
         let mut out = Vec::new();
+        let mut seen = std::collections::HashMap::new();
         for id in store.list_chats()? {
             match store.chat_meta(&id) {
                 Ok(meta) => {
                     let mut info = chat_info(&meta, &chat_hub);
+                    info.project_path = project_path(&store, &mut seen, &meta.project_id);
                     info.workspace_state = workspaces::state_of(&hub, &store, &id);
                     info.open_task = open_task_flag(&store, &chat_hub, &id);
                     out.push(info);
@@ -1355,12 +1387,18 @@ pub async fn get(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatE
     let store = Arc::clone(&shared.store);
     let hub = Arc::clone(&shared.workspaces);
     let chat_hub = Arc::clone(&shared.chats);
-    let (loaded, workspace_state, open_task) = blocking(move || {
+    let (loaded, workspace_state, open_task, project_path) = blocking(move || {
         store.load_chat(&id).map(|loaded| {
+            let path = project_path(
+                &store,
+                &mut std::collections::HashMap::new(),
+                &loaded.meta.project_id,
+            );
             (
                 loaded,
                 workspaces::state_of(&hub, &store, &id),
                 open_task_flag(&store, &chat_hub, &id),
+                path,
             )
         })
     })
@@ -1378,6 +1416,7 @@ pub async fn get(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatE
     let mut chat = chat_info(&loaded.meta, &shared.chats);
     chat.workspace_state = workspace_state;
     chat.open_task = open_task;
+    chat.project_path = project_path;
     serde_json::to_value(ChatGetResult { chat, events }).map_err(|_| ChatError::Internal)
 }
 
@@ -1974,7 +2013,12 @@ fn store_send_held(
     // P1.6 C14: the first message is the run start; C7: the chat is running from it.
     let request_seq = seqs.first().copied().unwrap_or(0);
     let seq = seqs.last().copied().unwrap_or(0);
-    hub.broadcast_state(chat, ChatState::Running, request_seq);
+    hub.broadcast_state(
+        chat,
+        ChatState::Running,
+        request_seq,
+        store.last_activity_at(chat),
+    );
     // P1.6 C12: only taking pending entries changes the queue file.
     if took_pending {
         persist_queue_held(store, hub, chat);
@@ -2031,7 +2075,12 @@ async fn stop_queued(shared: &Shared, chat: &ChatId, claim: u64, task_id: String
     let stored = blocking(move || {
         append_and_publish(&store, &hub, &target, queued_stop_events(&task_id))?;
         store.set_chat_state(&target, ChatState::Stopped)?;
-        hub.broadcast_state(&target, ChatState::Stopped, store.last_seq(&target)?);
+        hub.broadcast_state(
+            &target,
+            ChatState::Stopped,
+            store.last_seq(&target)?,
+            store.last_activity_at(&target),
+        );
         Ok::<(), StoreError>(())
     })
     .await;
@@ -2684,7 +2733,12 @@ fn open_task_held(
     if !repaired.is_empty() || resume_cancelled {
         let state = state_of(history.tail(), false);
         store.set_chat_state(chat, state)?;
-        hub.broadcast_state(chat, state, store.last_seq(chat)?);
+        hub.broadcast_state(
+            chat,
+            state,
+            store.last_seq(chat)?,
+            store.last_activity_at(chat),
+        );
     }
     let tasks = store.read_tasks(chat)?;
     let ready = task::ready_clone(store.read_workspace(chat)?.as_ref()).is_some();
@@ -2720,7 +2774,7 @@ fn store_close(
     let last = store.append_message_quiet(chat, &records::record_body(&note, Map::new()))?;
     hub.publish_event(chat, last, &note);
     store.set_chat_state(chat, ChatState::Idle)?;
-    hub.broadcast_state(chat, ChatState::Idle, last);
+    hub.broadcast_state(chat, ChatState::Idle, last, store.last_activity_at(chat));
     Ok(())
 }
 

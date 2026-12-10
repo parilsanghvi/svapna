@@ -487,6 +487,8 @@ export class AppStore {
             state: p.state,
             lastSeq: p.lastSeq,
             pendingAsk: p.pendingAsk,
+            lastActivityAt:
+              p.lastActivityAt ?? known.info.lastActivityAt ?? null,
           },
           source: "note",
         },
