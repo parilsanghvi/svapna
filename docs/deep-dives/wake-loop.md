@@ -33,6 +33,9 @@ Read file, edit file (exact string replace), write file, list and glob, search (
   - **Secret files** (`.env`, `~/.ssh`, key files, credential stores) are **denied by default, even inside the worktree**. Only the user can unblock one, in settings.
   - **Writes to svapna's data folder, permission settings and gate settings always ask the user, even in Auto**, so the agent can never loosen its own rules.
 - **Modes:** svapna has an Auto mode like Claude Code's. The UI work proposes four modes: Ask, Accept edits, Plan and Auto. In Auto, an ask rule the user wrote still asks the user. Built-in default asks are decided by two fixed high-risk groups and an independent safety check. Commands that are not fully parsed, and code the agent wrote or changed, ask the user until the safety check has passed its test bar for that kind of input. Deny rules always hold, and the gate and review floor don't change. The safety check's backend has its own design.
+
+  > Changed on 2026-12-10: Auto has no name lists and no fixed high-risk groups. Structural stops are code, a model judge decides the rest, and the user's allow rules are evidence for the judge, not a pass ([Auto mode deep dive](auto-mode.md)).
+
 - **Allow rules and agent-written code:** outside Auto, an allow rule the user wrote runs as written, even when it runs a script the agent just created or changed. Only Auto is stricter there. The rules screen warns when a rule covers an interpreter broadly, such as `python *`.
 
 ## Shell
