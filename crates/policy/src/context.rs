@@ -128,8 +128,8 @@ pub trait Resolver {
     fn facts(&self, path: &str) -> Result<PathFacts, ResolveError>;
 }
 
-/// The "changed by the agent" predicate of the scripts rule (S2), over normalised paths.
-pub trait ChangedByAgent {
-    /// Whether the agent created or changed `path` since the last accepted state.
-    fn changed(&self, path: &str) -> bool;
+/// The pin predicate of the scripts rule (A1 S1), over normalised final paths.
+pub trait KnownRun {
+    /// Whether the file at `path` is in the chat's starting snapshot or matches a pin.
+    fn known(&self, path: &str) -> bool;
 }

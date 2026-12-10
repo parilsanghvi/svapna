@@ -49,14 +49,18 @@ pub enum Mode {
     Ask,
     /// Writes inside the workspace are allowed (E3).
     AcceptEdits,
+    /// The agent acts without asking; a model judge decides what code doesn't (A1 T1).
+    Auto,
 }
 
-/// Allow, ask or deny, ordered from least to most strict (T5).
+/// Allow, judge, ask or deny, ordered from least to most strict (T5, A1 M2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Decision {
     /// Runs without asking.
     Allow,
+    /// A model judge decides; only in Auto, and the caller resolves it before anything is stored (A1 M2, C3).
+    Judge,
     /// Needs the user.
     Ask,
     /// Refused.
@@ -227,6 +231,10 @@ pub enum ReasonKind {
     Powershell,
     /// The scripts rule stopped an allow rule (S2).
     ScriptChanged,
+    /// A unit the judge decides, in Auto only (A1 R1).
+    AutoJudge,
+    /// A run of a file that is missing, a folder or not known, in Auto only (A1 R1, S2).
+    UnpinnedRun,
 }
 
 /// One reason behind a verdict (V1, F3).
@@ -364,13 +372,19 @@ pub struct ParseIssue {
 pub struct CommandReport {
     /// Its words after quote removal; an unknown word appears as written.
     pub words: Vec<String>,
-    /// Its normalised path arguments, `<` targets included (A1).
+    /// Its normalised path arguments, `<` targets included outside Auto (A1).
     pub path_arguments: Vec<String>,
     /// Its normalised write targets (A3).
     pub write_targets: Vec<String>,
     /// The normalised file it directly runs, if any (A4).
     #[serde(default)]
     pub runs_file: Option<String>,
+    /// Its normalised `<` targets, in Auto only (A1 V2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_targets: Vec<String>,
+    /// Every file it runs, the command word first, in a fully parsed Auto action only (A1 V2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub run_files: Vec<String>,
 }
 
 /// What the engine understood of a shell command (V1).
@@ -389,7 +403,7 @@ pub struct ShellReport {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Verdict {
-    /// Allow, ask or deny.
+    /// Allow, judge, ask or deny.
     pub decision: Decision,
     /// Every contributing reason (F3, W11).
     pub reasons: Vec<Reason>,
@@ -399,4 +413,18 @@ pub struct Verdict {
     /// The rule Always allow would write, when it may be offered (L1).
     #[serde(default)]
     pub offer: Option<RuleDraft>,
+    /// Whether the ask offers only allow once and deny, in Auto only (A1 H1).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hard_stop: bool,
+    /// The user allow rules that cover any unit of the action, in Auto only (A1 EV).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<String>,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
 }

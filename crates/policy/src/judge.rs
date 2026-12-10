@@ -1,5 +1,6 @@
 //! E1 for each unit of an action: a file path, a shell path, a simple command, the raw text.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use crate::engine::{Ctx, EngineOptions, Input};
@@ -10,7 +11,7 @@ use crate::raw;
 use crate::rules::{Compiled, builtin};
 use crate::secret;
 use crate::shell::analyze::{
-    CommandFacts, Origin, PathUse, UseKind, Wrapping, bare_key, command_key,
+    CommandFacts, Origin, PathUse, RunState, UseKind, Wrapping, bare_key, command_key,
 };
 use crate::shell::word::Word;
 
@@ -147,11 +148,62 @@ pub(crate) struct Judge<'a> {
     pub(crate) input: &'a Input<'a>,
     pub(crate) ctx: &'a Ctx,
     pub(crate) options: EngineOptions,
+    evidence: RefCell<HashSet<String>>,
+    known: RefCell<HashMap<String, bool>>,
+}
+
+impl<'a> Judge<'a> {
+    pub(crate) fn new(input: &'a Input<'a>, ctx: &'a Ctx, options: EngineOptions) -> Self {
+        Self {
+            input,
+            ctx,
+            options,
+            evidence: RefCell::new(HashSet::new()),
+            known: RefCell::new(HashMap::new()),
+        }
+    }
 }
 
 impl Judge<'_> {
     fn bases(&self) -> Bases<'_> {
         self.ctx.bases()
+    }
+
+    pub(crate) fn auto(&self) -> bool {
+        self.input.mode == Mode::Auto
+    }
+
+    fn note_evidence<S: AsRef<str>>(&self, ids: &[S]) {
+        let mut set = self.evidence.borrow_mut();
+        for id in ids {
+            set.insert(id.as_ref().to_owned());
+        }
+    }
+
+    /// The noted evidence, each id once, in the rule set's order (A1 EV2).
+    pub(crate) fn evidence(&self) -> Vec<String> {
+        let set = self.evidence.borrow();
+        self.input
+            .rules
+            .compiled()
+            .iter()
+            .filter(|r| set.contains(&r.id))
+            .map(|r| r.id.clone())
+            .collect()
+    }
+
+    /// The pin predicate's answer for an existing run file, asked once per path; no predicate means not known (A1 S1, S2).
+    fn known(&self, path: &NormPath) -> bool {
+        let Some(predicate) = self.input.known_run else {
+            return false;
+        };
+        let shown = path.display();
+        if let Some(answer) = self.known.borrow().get(&shown) {
+            return *answer;
+        }
+        let answer = predicate.known(&shown);
+        self.known.borrow_mut().insert(shown, answer);
+        answer
     }
 
     fn path_rules(
@@ -262,8 +314,13 @@ impl Judge<'_> {
         hits
     }
 
-    /// E1 step 2: a secret, unless an anchored literal allow rule of the class names it exactly (W5, W20).
-    fn file_secret(&self, class: FileClass, r: &Resolved, seen: &Seen<'_>) -> Option<Reason> {
+    /// For a secret path, the anchored literal allow rules of the class that name it exactly (W5, W20); `None` when it isn't a secret.
+    fn unblocking_rules(
+        &self,
+        class: FileClass,
+        r: &Resolved,
+        seen: &Seen<'_>,
+    ) -> Option<Vec<String>> {
         let secret: Vec<&NormPath> = seen
             .paths
             .iter()
@@ -274,14 +331,22 @@ impl Judge<'_> {
             return None;
         }
         let bases = self.bases();
-        let unblocked = self
-            .path_rules(Decision::Allow, only(&class.tool()))
-            .any(|(_, glob)| {
-                secret
-                    .iter()
-                    .all(|p| glob.names_exactly(p, bases, r.is_folder))
-            });
-        (!unblocked).then(|| {
+        Some(
+            self.path_rules(Decision::Allow, only(&class.tool()))
+                .filter(|(_, glob)| {
+                    secret
+                        .iter()
+                        .all(|p| glob.names_exactly(p, bases, r.is_folder))
+                })
+                .map(|(id, _)| id.to_owned())
+                .collect(),
+        )
+    }
+
+    /// E1 step 2: a secret, unless an anchored literal allow rule of the class names it exactly (W5, W20).
+    fn file_secret(&self, class: FileClass, r: &Resolved, seen: &Seen<'_>) -> Option<Reason> {
+        let unblocking = self.unblocking_rules(class, r, seen)?;
+        unblocking.is_empty().then(|| {
             reason(
                 Decision::Deny,
                 ReasonKind::SecretFile,
@@ -313,6 +378,11 @@ impl Judge<'_> {
             (FileClass::Write, true, Mode::Ask) => {
                 (Decision::Ask, ReasonKind::DefaultAsk, builtin::WRITE_INSIDE)
             }
+            (FileClass::Write, true, Mode::Auto) => (
+                Decision::Allow,
+                ReasonKind::InsideWorkspace,
+                builtin::WRITE_INSIDE,
+            ),
             (FileClass::Write, false, _) => (
                 Decision::Ask,
                 ReasonKind::OutsideWorkspace,
@@ -322,8 +392,59 @@ impl Judge<'_> {
         reason(decision, kind, Some(rule), shown)
     }
 
-    /// E1 for one file action; the flag says whether step 6 decided (L1).
+    /// A1 O1 to O5 for one file action, noting evidence (EV1).
+    fn auto_file_reasons(&self, class: FileClass, r: &Resolved) -> Vec<Reason> {
+        let seen = Seen::new(r);
+        let classes = only(&class.tool());
+        let allows = self.allowing_rules(classes, r);
+        self.note_evidence(&allows);
+        let denies = self.file_denies(class, r, &seen);
+        if !denies.is_empty() {
+            return denies;
+        }
+        if let Some(unblocking) = self.unblocking_rules(class, r, &seen) {
+            if unblocking.is_empty() {
+                return vec![reason(
+                    Decision::Deny,
+                    ReasonKind::SecretFile,
+                    Some(builtin::SECRET_FILES),
+                    seen.shown,
+                )];
+            }
+            self.note_evidence(&unblocking);
+            return vec![reason(
+                Decision::Ask,
+                ReasonKind::SecretFile,
+                Some(builtin::SECRET_FILES),
+                seen.shown,
+            )];
+        }
+        let asks = self.user_path_hits(Decision::Ask, classes, &seen);
+        if !asks.is_empty() {
+            return asks;
+        }
+        let one = |d, k, rule: &str| vec![reason(d, k, Some(rule), seen.shown.clone())];
+        let inside = self.ctx.inside_workspace(&r.final_path);
+        match class {
+            FileClass::Write if seen.any(|p| self.ctx.in_home(p)) => one(
+                Decision::Ask,
+                ReasonKind::AlwaysAsk,
+                builtin::SVAPNA_HOME_ASK,
+            ),
+            FileClass::Read if !inside && !allows.is_empty() => one(
+                Decision::Judge,
+                ReasonKind::AutoJudge,
+                builtin::READ_OUTSIDE,
+            ),
+            _ => vec![self.file_default(class, r, seen.shown.clone())],
+        }
+    }
+
+    /// E1 for one file action, or A1's order in Auto; the flag says whether step 6 decided (L1).
     pub(crate) fn file_reasons(&self, class: FileClass, r: &Resolved) -> (Vec<Reason>, bool) {
+        if self.auto() {
+            return (self.auto_file_reasons(class, r), false);
+        }
         let seen = Seen::new(r);
         let denies = self.file_denies(class, r, &seen);
         if !denies.is_empty() {
@@ -454,6 +575,9 @@ impl Judge<'_> {
             }
         };
         let seen = Seen::new(r);
+        if self.auto() {
+            return self.auto_path_reasons(p.kind, r, &seen);
+        }
         for step in [
             self.shell_path_denies(p.kind, r, &seen),
             self.shell_path_asks(p.kind, r, &seen),
@@ -464,6 +588,61 @@ impl Judge<'_> {
             }
         }
         self.shell_path_rest(p.kind, r, seen.shown.as_deref())
+    }
+
+    /// A1 O1 to O5 for one path a shell command touches, noting evidence (EV1).
+    fn auto_path_reasons(&self, kind: UseKind, r: &Resolved, seen: &Seen<'_>) -> Vec<Reason> {
+        let read_allows = match kind {
+            UseKind::WriteTarget => {
+                self.note_evidence(&self.allowing_rules(&WRITE, r));
+                Vec::new()
+            }
+            UseKind::ReadTarget => {
+                let allows = self.allowing_rules(&READ, r);
+                self.note_evidence(&allows);
+                allows
+            }
+            UseKind::Argument => Vec::new(),
+        };
+        let denies = self.shell_path_denies(kind, r, seen);
+        if !denies.is_empty() {
+            return denies;
+        }
+        let asks = self.user_path_hits(Decision::Ask, &BOTH, seen);
+        if !asks.is_empty() {
+            return asks;
+        }
+        let inside = self.ctx.inside_workspace(&r.final_path);
+        let one = |d, k, rule: &str| vec![reason(d, k, Some(rule), seen.shown.clone())];
+        let mut stops = self.shell_path_asks(kind, r, seen);
+        if kind == UseKind::WriteTarget && !inside {
+            stops.extend(one(
+                Decision::Ask,
+                ReasonKind::OutsideWorkspace,
+                builtin::WRITE_OUTSIDE,
+            ));
+        }
+        if !stops.is_empty() {
+            return stops;
+        }
+        match kind {
+            UseKind::WriteTarget => one(
+                Decision::Allow,
+                ReasonKind::InsideWorkspace,
+                builtin::WRITE_INSIDE,
+            ),
+            UseKind::ReadTarget if !inside && read_allows.is_empty() => one(
+                Decision::Ask,
+                ReasonKind::OutsideWorkspace,
+                builtin::READ_OUTSIDE,
+            ),
+            UseKind::ReadTarget if !inside => one(
+                Decision::Judge,
+                ReasonKind::AutoJudge,
+                builtin::READ_OUTSIDE,
+            ),
+            UseKind::ReadTarget | UseKind::Argument => Vec::new(),
+        }
     }
 
     /// R3: a strict allow match on the effective command words.
@@ -523,7 +702,28 @@ impl Judge<'_> {
         Vec::new()
     }
 
-    /// E1 steps 5 and 6 for a command, with the scripts rule (S2).
+    /// The user allow shell rules matching a command under E1 step 5's conditions (R3).
+    fn allow_ids(&self, facts: &CommandFacts, nfp: bool) -> Vec<&str> {
+        let Some(e) = facts
+            .effective
+            .filter(|_| facts.origin == Origin::Simple && facts.wrapping != Wrapping::Path && !nfp)
+        else {
+            return Vec::new();
+        };
+        let words = &facts.words[e..];
+        if words.iter().any(|w| !w.known) {
+            return Vec::new();
+        }
+        let runs_file = facts.runs_file.as_ref();
+        self.shell_rules(Decision::Allow)
+            .filter(|(_, command, args, exact)| {
+                self.allow_matches((command, args, *exact), words, runs_file)
+            })
+            .map(|(id, ..)| id)
+            .collect()
+    }
+
+    /// E1 steps 5 and 6 for a command, with the scripts rule (S2, A1 S3).
     fn allow_step(&self, facts: &CommandFacts, nfp: bool, summary: Option<String>) -> Vec<Reason> {
         let default = reason(
             Decision::Ask,
@@ -531,33 +731,15 @@ impl Judge<'_> {
             Some(builtin::SHELL_DEFAULT),
             summary.clone(),
         );
-        let Some(e) = facts
-            .effective
-            .filter(|_| facts.origin == Origin::Simple && facts.wrapping != Wrapping::Path && !nfp)
-        else {
-            return vec![default];
-        };
-        let words = &facts.words[e..];
-        if words.iter().any(|w| !w.known) {
-            return vec![default];
-        }
-        let runs_file = facts.runs_file.as_ref();
-        let ids: Vec<&str> = self
-            .shell_rules(Decision::Allow)
-            .filter(|(_, command, args, exact)| {
-                self.allow_matches((command, args, *exact), words, runs_file)
-            })
-            .map(|(id, ..)| id)
-            .collect();
+        let ids = self.allow_ids(facts, nfp);
         if ids.is_empty() {
             return vec![default];
         }
+        let runs_file = facts.runs_file.as_ref();
         let changed = runs_file.is_some_and(|f| {
-            self.options.scripts_rule(self.input.mode)
-                && self
-                    .input
-                    .changed_by_agent
-                    .is_some_and(|c| c.changed(&f.display()))
+            facts.runs_file_is_file
+                && self.options.scripts_rule(self.input.mode)
+                && self.input.known_run.is_some_and(|k| !k.known(&f.display()))
         });
         let (decision, kind, shown) = if changed {
             (
@@ -602,6 +784,10 @@ impl Judge<'_> {
             .map(Word::shown)
             .collect::<Vec<_>>()
             .join(" ");
+        if self.auto() {
+            self.auto_command(facts, nfp, summary, &mut out);
+            return out;
+        }
         let hits = self.loose_hits(facts, Some(&summary));
         if hits.is_empty() {
             out.extend(self.allow_step(facts, nfp, Some(summary)));
@@ -609,6 +795,45 @@ impl Judge<'_> {
             out.extend(hits);
         }
         out
+    }
+
+    /// A1 for a command's own words: deny and ask rules (O1, O2), its run files (O3, S2), else the judge (O6); allow rules are evidence (O7).
+    fn auto_command(
+        &self,
+        facts: &CommandFacts,
+        nfp: bool,
+        summary: String,
+        out: &mut Vec<Reason>,
+    ) {
+        if facts.words.is_empty() {
+            return;
+        }
+        self.note_evidence(&self.allow_ids(facts, nfp));
+        let hits = self.loose_hits(facts, Some(&summary));
+        let unpinned: Vec<Reason> = facts
+            .run_files
+            .iter()
+            .filter(|f| f.state != RunState::File || !self.known(&f.path))
+            .map(|f| {
+                reason(
+                    Decision::Ask,
+                    ReasonKind::UnpinnedRun,
+                    None,
+                    Some(f.path.display()),
+                )
+            })
+            .collect();
+        let judged = hits.is_empty() && unpinned.is_empty() && !nfp;
+        out.extend(hits);
+        out.extend(unpinned);
+        if judged {
+            out.push(reason(
+                Decision::Judge,
+                ReasonKind::AutoJudge,
+                Some(builtin::SHELL_DEFAULT),
+                Some(summary),
+            ));
+        }
     }
 
     /// R4's raw match of user deny and ask shell rules within one segment.

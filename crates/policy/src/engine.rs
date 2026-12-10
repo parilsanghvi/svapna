@@ -1,20 +1,20 @@
-//! The permission engine (E1 to E6, L1 to L3, S2): a pure function of its inputs.
+//! The permission engine (E1 to E6, L1 to L3, S2, and A1's Auto order): a pure function of its inputs.
 
 use std::collections::HashSet;
 use std::hash::Hash;
 
-use crate::context::{ChangedByAgent, Context, Resolver};
+use crate::context::{Context, KnownRun, Resolver};
 use crate::glob::Bases;
 use crate::judge::{FileClass, Judge, reason};
 use crate::model::{
     Action, CommandReport, Decision, Mode, ParseCause, ParseIssue, Reason, ReasonKind, RuleDraft,
     RulePattern, ShellKind, ShellReport, ToolClass, Verdict,
 };
-use crate::path::{self, Flavor, NormPath, PathEnv};
+use crate::path::{self, Flavor, NormPath, PathEnv, Resolved};
 use crate::rules::{RuleSet, builtin};
 use crate::shell::analyze::{
-    CommandFacts, Origin, PathUse, UseKind, Walker, Wrapping, command_key, is_unconditional_p4,
-    looks_like_path,
+    CommandFacts, Origin, PathUse, UseKind, Walker, Wrapping, command_key, find_run_files,
+    is_unconditional_p4, looks_like_path,
 };
 use crate::shell::tree::{Command, Script, Timed};
 use crate::shell::word::WordEnv;
@@ -34,6 +34,7 @@ impl EngineOptions {
         match mode {
             Mode::Ask => self.scripts_rule_in_ask,
             Mode::AcceptEdits => self.scripts_rule_in_accept_edits,
+            Mode::Auto => false,
         }
     }
 }
@@ -51,8 +52,8 @@ pub struct Input<'a> {
     pub context: &'a Context,
     /// The caller's file-system facts.
     pub resolver: &'a dyn Resolver,
-    /// The scripts rule's predicate (S2), when the caller has one.
-    pub changed_by_agent: Option<&'a dyn ChangedByAgent>,
+    /// The pin predicate (A1 S1), when the caller has one.
+    pub known_run: Option<&'a dyn KnownRun>,
 }
 
 /// The permission engine. Hardening, not a security boundary.
@@ -204,6 +205,41 @@ fn refused(path: String) -> Verdict {
         )],
         shell: None,
         offer: None,
+        hard_stop: false,
+        evidence: Vec::new(),
+    }
+}
+
+/// Whether a reason is one of A1 O3's hard stops (H1).
+fn is_hard_stop_reason(r: &Reason) -> bool {
+    let rule = r.rule_id.as_deref();
+    match r.kind {
+        ReasonKind::AlwaysAsk => rule == Some(builtin::SVAPNA_HOME_ASK),
+        ReasonKind::OutsideWorkspace => {
+            rule == Some(builtin::WRITE_OUTSIDE) || rule == Some(builtin::OUTSIDE_PATH_ASK)
+        }
+        ReasonKind::GitFolder => rule == Some(builtin::GIT_PATH_ASK),
+        ReasonKind::HardLink => rule == Some(builtin::HARD_LINK) && r.decision == Decision::Ask,
+        ReasonKind::NotFullyParsed | ReasonKind::Powershell | ReasonKind::UnpinnedRun => true,
+        _ => false,
+    }
+}
+
+/// A1 H1 and M4: an ask with an O3 reason, or with no reason at all, is a hard stop.
+fn hard_stop(decision: Decision, reasons: &[Reason]) -> bool {
+    decision == Decision::Ask && (reasons.is_empty() || reasons.iter().any(is_hard_stop_reason))
+}
+
+/// A1 L1: in Auto an offer may go only on a judge or an ask that isn't a hard stop.
+fn auto_may_offer(decision: Decision, hard: bool) -> bool {
+    decision == Decision::Judge || (decision == Decision::Ask && !hard)
+}
+
+/// The same input in Ask mode, for A1 L1's "would Ask offer one".
+fn in_ask_mode<'a>(input: &Input<'a>) -> Input<'a> {
+    Input {
+        mode: Mode::Ask,
+        ..*input
     }
 }
 
@@ -233,12 +269,8 @@ impl Engine {
             Ok(ctx) => ctx,
             Err(bad) => return refused(bad),
         };
-        let judge = Judge {
-            input,
-            ctx: &ctx,
-            options: self.options,
-        };
-        match input.action {
+        let judge = Judge::new(input, &ctx, self.options);
+        let mut verdict = match input.action {
             Action::Read { path } => evaluate_file(&judge, FileClass::Read, path),
             Action::Write { path } => evaluate_file(&judge, FileClass::Write, path),
             Action::Shell {
@@ -249,7 +281,23 @@ impl Engine {
                 command,
                 shell_kind: ShellKind::Powershell,
             } => evaluate_powershell(&judge, command),
+        };
+        if judge.auto() {
+            verdict.evidence = judge.evidence();
         }
+        verdict
+    }
+}
+
+/// L3: the anchored single-file rule for a file action.
+fn file_draft(ctx: &Ctx, class: FileClass, r: &Resolved) -> RuleDraft {
+    let glob = match r.final_path.rel_forward(&ctx.workspace) {
+        Some(rel) => format!("/{}", escape_glob(&rel)),
+        None => escape_glob(&r.final_path.forward()),
+    };
+    RuleDraft {
+        class: class.tool(),
+        pattern: RulePattern::Path { glob },
     }
 }
 
@@ -263,21 +311,34 @@ fn evaluate_file(judge: &Judge<'_>, class: FileClass, text: &str) -> Verdict {
     };
     let (reasons, defaults) = judge.file_reasons(class, &r);
     let decision = strictest(&reasons);
-    let offer = (decision == Decision::Ask && defaults).then(|| {
-        let glob = match r.final_path.rel_forward(&ctx.workspace) {
-            Some(rel) => format!("/{}", escape_glob(&rel)),
-            None => escape_glob(&r.final_path.forward()),
+    if !judge.auto() {
+        let offer = (decision == Decision::Ask && defaults).then(|| file_draft(ctx, class, &r));
+        return Verdict {
+            decision,
+            reasons,
+            shell: None,
+            offer,
+            hard_stop: false,
+            evidence: Vec::new(),
         };
-        RuleDraft {
-            class: class.tool(),
-            pattern: RulePattern::Path { glob },
-        }
-    });
+    }
+    let hard = hard_stop(decision, &reasons);
+    let offer = auto_may_offer(decision, hard)
+        .then(|| {
+            let ask_input = in_ask_mode(judge.input);
+            let ask = Judge::new(&ask_input, ctx, judge.options);
+            let (ask_reasons, ask_defaults) = ask.file_reasons(class, &r);
+            (strictest(&ask_reasons) == Decision::Ask && ask_defaults)
+                .then(|| file_draft(ctx, class, &r))
+        })
+        .flatten();
     Verdict {
         decision,
         reasons,
         shell: None,
         offer,
+        hard_stop: hard,
+        evidence: Vec::new(),
     }
 }
 
@@ -292,8 +353,10 @@ fn evaluate_powershell(judge: &Judge<'_>, text: &str) -> Verdict {
         None,
     ));
     let reasons = dedup(reasons);
+    let decision = strictest(&reasons);
     Verdict {
-        decision: strictest(&reasons),
+        hard_stop: judge.auto() && hard_stop(decision, &reasons),
+        decision,
         reasons,
         shell: Some(ShellReport {
             fully_parsed: false,
@@ -301,47 +364,68 @@ fn evaluate_powershell(judge: &Judge<'_>, text: &str) -> Verdict {
             commands: Vec::new(),
         }),
         offer: None,
+        evidence: Vec::new(),
     }
 }
 
 /// E4: each simple command judged, then the raw-text checks, the strictest winning.
 fn evaluate_bash(judge: &Judge<'_>, text: &str) -> Verdict {
     let ctx = judge.ctx;
+    let auto = judge.auto();
     let parsed = shell::parse(text);
     let mut issues: Vec<ParseIssue> = parsed.issues;
-    let mut walker = Walker::new(&ctx.env, &ctx.words, judge.input.resolver);
+    let mut walker = Walker::new(&ctx.env, &ctx.words, judge.input.resolver, auto);
     if let Some(script) = &parsed.script {
         walker.walk(script, &ctx.start);
     }
     issues.append(&mut walker.issues);
     let issues = dedup(issues);
     let nfp = !issues.is_empty();
-    let mut reasons = Vec::new();
-    for facts in &walker.commands {
-        reasons.extend(judge.command_reasons(facts, nfp));
+    if auto && !nfp {
+        find_run_files(&mut walker.commands, &ctx.workspace);
     }
+    let mut shared = Vec::new();
     for s in &walker.header_secrets {
-        reasons.push(reason(
+        shared.push(reason(
             Decision::Deny,
             ReasonKind::SecretFile,
             Some(builtin::SECRET_FILES),
             Some(s.clone()),
         ));
     }
-    reasons.extend(judge.raw_reasons(text, Flavor::Bash));
-    if nfp {
-        reasons.push(reason(
-            Decision::Ask,
-            ReasonKind::NotFullyParsed,
-            None,
-            None,
-        ));
-    }
-    let reasons = dedup(reasons);
+    shared.extend(judge.raw_reasons(text, Flavor::Bash));
+    let reasons_of = |j: &Judge<'_>| {
+        let mut reasons = Vec::new();
+        for facts in &walker.commands {
+            reasons.extend(j.command_reasons(facts, nfp));
+        }
+        reasons.extend(shared.iter().cloned());
+        if nfp {
+            reasons.push(reason(
+                Decision::Ask,
+                ReasonKind::NotFullyParsed,
+                None,
+                None,
+            ));
+        }
+        dedup(reasons)
+    };
+    let reasons = reasons_of(judge);
     let decision = strictest(&reasons);
+    let hard = auto && hard_stop(decision, &reasons);
     let offer = match &parsed.script {
-        Some(script) if decision == Decision::Ask && !nfp => {
+        Some(script) if !auto && decision == Decision::Ask && !nfp => {
             shell_offer(script, &walker.commands, &reasons)
+        }
+        Some(script) if auto && !nfp && auto_may_offer(decision, hard) => {
+            let ask_input = in_ask_mode(judge.input);
+            let ask_reasons = reasons_of(&Judge::new(&ask_input, ctx, judge.options));
+            if strictest(&ask_reasons) == Decision::Ask {
+                shell_offer(script, &walker.commands, &ask_reasons)
+                    .map(|_| exact_draft(&walker.commands[0]))
+            } else {
+                None
+            }
         }
         _ => None,
     };
@@ -351,9 +435,23 @@ fn evaluate_bash(judge: &Judge<'_>, text: &str) -> Verdict {
         shell: Some(ShellReport {
             fully_parsed: !nfp,
             issues,
-            commands: walker.commands.iter().map(report).collect(),
+            commands: walker.commands.iter().map(|f| report(f, auto)).collect(),
         }),
         offer,
+        hard_stop: hard,
+        evidence: Vec::new(),
+    }
+}
+
+/// A1 L2: in Auto a shell draft is the exact command, every word after quote removal.
+fn exact_draft(facts: &CommandFacts) -> RuleDraft {
+    RuleDraft {
+        class: ToolClass::Shell,
+        pattern: RulePattern::Shell {
+            command: facts.words[0].text.clone(),
+            args: facts.words[1..].iter().map(|w| w.text.clone()).collect(),
+            exact: true,
+        },
     }
 }
 
@@ -364,20 +462,32 @@ fn shown_path(p: &PathUse) -> String {
         .map_or_else(|_| p.text.clone(), |r| r.final_path.display())
 }
 
-fn report(facts: &CommandFacts) -> CommandReport {
-    let paths = |write: bool| {
+/// A command as the verdict shows it; in Auto `<` targets go to `read_targets` (A1 V2).
+fn report(facts: &CommandFacts, auto: bool) -> CommandReport {
+    let paths = |keep: &dyn Fn(UseKind) -> bool| {
         facts
             .paths
             .iter()
-            .filter(|p| (p.kind == UseKind::WriteTarget) == write)
+            .filter(|p| keep(p.kind))
             .map(shown_path)
             .collect()
     };
+    let runs_file = if auto {
+        facts.script_run.as_ref().or(facts.runs_file.as_ref())
+    } else {
+        facts.runs_file.as_ref()
+    };
     CommandReport {
         words: facts.words.iter().map(|w| w.shown().to_owned()).collect(),
-        path_arguments: paths(false),
-        write_targets: paths(true),
-        runs_file: facts.runs_file.as_ref().map(NormPath::display),
+        path_arguments: paths(&|k| k == UseKind::Argument || (!auto && k == UseKind::ReadTarget)),
+        write_targets: paths(&|k| k == UseKind::WriteTarget),
+        runs_file: runs_file.map(NormPath::display),
+        read_targets: if auto {
+            paths(&|k| k == UseKind::ReadTarget)
+        } else {
+            Vec::new()
+        },
+        run_files: facts.run_files.iter().map(|f| f.path.display()).collect(),
     }
 }
 
@@ -402,7 +512,7 @@ fn offerable_shape(script: &Script, commands: &[CommandFacts], reasons: &[Reason
         Decision::Ask => {
             r.kind == ReasonKind::DefaultAsk && r.rule_id.as_deref() == Some(builtin::SHELL_DEFAULT)
         }
-        Decision::Deny => false,
+        Decision::Judge | Decision::Deny => false,
     });
     let [item] = script.items.as_slice() else {
         return false;
