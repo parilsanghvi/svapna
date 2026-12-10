@@ -473,6 +473,9 @@ pub struct ChatStateChangedParams {
     /// When the chat was last active (sidebar T2); absent from an older daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_activity_at: Option<String>,
+    /// The chat's title (sidebar T1), so a first message titles the row without a list reload; absent before one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// Params of `chat.toolResult` (P1.6 I5).

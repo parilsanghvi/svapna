@@ -760,10 +760,11 @@ impl Store {
         Ok(self.chat_meta(id)?.last_seq)
     }
 
-    /// When the chat was last active (sidebar T2); `None` when its meta can't be read.
+    /// When the chat was last active and its title (sidebar T1, T2); `None`s when its meta can't be read.
     #[must_use]
-    pub fn last_activity_at(&self, id: &ChatId) -> Option<String> {
-        self.chat_meta(id).ok().and_then(|m| m.last_activity_at)
+    pub fn sidebar_fields(&self, id: &ChatId) -> (Option<String>, Option<String>) {
+        self.chat_meta(id)
+            .map_or_else(|_| (None, None), |m| (m.last_activity_at, m.title))
     }
 
     /// Records a user message from a connected client, stamped `author: user`, and returns its `seq` (R7).

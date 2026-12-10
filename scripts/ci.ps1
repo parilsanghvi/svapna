@@ -444,7 +444,7 @@ function Get-PrettierFormatOnly([string[]]$Paths, [string]$BaseSha) {
 # Launcher L13, LC3: whether the changed paths touch the installer; $null (no baseline) counts as changed (fail closed).
 function Test-LauncherChange($Paths) {
     if ($null -eq $Paths) { return $true }
-    $exact = @('scripts/build-installer.ps1', 'scripts/update-app.ps1', 'scripts/tests/launcher-la2.ps1', 'app/src-tauri/tauri.conf.json', 'app/src-tauri/tauri.release.conf.json', 'Cargo.lock', 'app/package.json', 'app/pnpm-lock.yaml')
+    $exact = @('scripts/build-installer.ps1', 'scripts/update-app.ps1', 'scripts/dev-app.ps1', 'scripts/tests/launcher-la2.ps1', 'app/src-tauri/tauri.conf.json', 'app/src-tauri/tauri.release.conf.json', 'Cargo.lock', 'app/package.json', 'app/pnpm-lock.yaml')
     foreach ($p in @($Paths)) {
         $q = "$p".Replace('\', '/')
         if ($exact -contains $q) { return $true }
@@ -877,6 +877,7 @@ if ($Mode -eq 'launcher') {
     else {
         $rev = Invoke-NativeUtf8 'git' @('rev-parse', '--verify', '--quiet', "$Base^{commit}")
         if ($rev.Code -ne 0) { $why = "fail closed: the baseline commit '$Base' is not available" }
+        elseif ((Invoke-NativeUtf8 'git' @('show', "$($rev.Out.Trim()):scripts/ci.ps1")).Out -notmatch "Test-LauncherChange") { $why = "fail closed: the baseline '$Base' predates the launcher install tests, so they never ran there" }
         else {
             try { $paths = @(Get-GitRecords @('diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', $rev.Out.Trim(), 'HEAD', '--')) }
             catch { $why = "fail closed: the diff against '$Base' could not be computed ($($_.Exception.Message))" }

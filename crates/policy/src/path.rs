@@ -341,15 +341,15 @@ pub(crate) fn mount_keys(point: &str) -> Vec<String> {
 fn posix_root<'a>(text: &'a str, env: &PathEnv) -> Result<(NormPath, &'a str), PathProblem> {
     let mut rest = text;
     loop {
-        let stripped = rest.trim_start_matches('/');
+        let stripped = rest.trim_start_matches(is_sep);
         if let Some(after) = stripped.strip_prefix("..")
-            && (after.is_empty() || after.starts_with('/'))
+            && (after.is_empty() || after.starts_with(is_sep))
         {
             rest = after;
             continue;
         }
         if let Some(after) = stripped.strip_prefix('.')
-            && (after.is_empty() || after.starts_with('/'))
+            && (after.is_empty() || after.starts_with(is_sep))
         {
             rest = after;
             continue;
@@ -358,11 +358,16 @@ fn posix_root<'a>(text: &'a str, env: &PathEnv) -> Result<(NormPath, &'a str), P
         break;
     }
     let keys = posix_keys(rest).ok_or(PathProblem::PosixSpecial)?;
+    let first_end = rest.find(is_sep).unwrap_or(rest.len());
+    let first = &rest[..first_end];
+    let after = &rest[first_end..];
+    let mut chars = first.chars();
+    let letter = match (chars.next(), chars.next()) {
+        (Some(c), None) if c.is_ascii_alphabetic() => Some(c),
+        _ => None,
+    };
     // A line mounting `/` leaves the drives mapped; an unreadable table turns them off with drives_at_root.
-    let drive = env.drives_at_root
-        && keys
-            .first()
-            .is_some_and(|k| k.len() == 1 && k.as_bytes()[0].is_ascii_alphabetic());
+    let drive = env.drives_at_root && letter.is_some();
     if env.unknown.iter().any(|m| {
         if m.is_empty() {
             !drive
@@ -372,14 +377,8 @@ fn posix_root<'a>(text: &'a str, env: &PathEnv) -> Result<(NormPath, &'a str), P
     }) {
         return Err(PathProblem::PosixSpecial);
     }
-    let first_end = rest.find(is_sep).unwrap_or(rest.len());
-    let first = &rest[..first_end];
-    let after = &rest[first_end..];
     let git_root = || env.git_root.clone().ok_or(PathProblem::UnknownVariable);
-    let mut chars = first.chars();
-    if let (Some(letter), None) = (chars.next(), chars.next())
-        && letter.is_ascii_alphabetic()
-    {
+    if let Some(letter) = letter {
         return if env.drives_at_root {
             Ok((NormPath::drive(letter), after))
         } else {

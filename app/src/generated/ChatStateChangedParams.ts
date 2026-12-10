@@ -24,4 +24,8 @@ pendingAsk: boolean,
 /**
  * When the chat was last active (sidebar T2); absent from an older daemon.
  */
-lastActivityAt?: string | null, };
+lastActivityAt?: string | null, 
+/**
+ * The chat's title (sidebar T1), so a first message titles the row without a list reload; absent before one.
+ */
+title?: string | null, };

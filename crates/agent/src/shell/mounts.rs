@@ -1,5 +1,6 @@
 //! Git Bash's mount table (B3, P2.1 I3), from Git for Windows' built-in mounts and its `etc\fstab`.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -65,7 +66,7 @@ impl Mounts {
 pub fn read_mounts(install: &Path) -> Mounts {
     let etc = install.join("etc");
     let mut damaged = false;
-    let mut text = read_text(&etc.join("fstab"), &mut damaged);
+    let mut mounts = parse_fstab(install, &read_text(&etc.join("fstab"), &mut damaged));
     match std::fs::read_dir(etc.join("fstab.d")) {
         Ok(entries) => {
             let mut files = Vec::new();
@@ -77,14 +78,12 @@ pub fn read_mounts(install: &Path) -> Mounts {
             }
             files.sort();
             for file in files {
-                text.push('\n');
-                text.push_str(&read_text(&file, &mut damaged));
+                parse_lines(&mut mounts, &read_text(&file, &mut damaged), false);
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => damaged = true,
     }
-    let mut mounts = parse_fstab(install, &text);
     mounts.damaged = damaged;
     mounts
 }
@@ -113,7 +112,18 @@ pub fn parse_fstab(install: &Path, fstab: &str) -> Mounts {
         drives_elsewhere: false,
         damaged: false,
     };
-    for line in fstab.lines() {
+    parse_lines(&mut mounts, fstab, true);
+    mounts
+}
+
+/// Adds one file's lines; bash reads only the `fstab.d` file of its own user, so an `fstab.d` drive prefix can move the drives off `/` but never put them there (P2.1 I3).
+fn parse_lines(mounts: &mut Mounts, text: &str, main: bool) {
+    let mut seen: HashSet<String> = mounts
+        .points
+        .iter()
+        .map(|p| p.to_ascii_lowercase())
+        .collect();
+    for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -125,15 +135,15 @@ pub fn parse_fstab(install: &Path, fstab: &str) -> Mounts {
         let posix = posix.trim_end_matches('/');
         let posix = if posix.is_empty() { "/" } else { posix };
         let kind = kind.to_ascii_lowercase();
-        if kind != "cygdrive" || posix != "/" {
+        if (kind != "cygdrive" || posix != "/") && seen.insert(posix.to_ascii_lowercase()) {
             mounts.points.push(posix.to_owned());
         }
         if kind == "cygdrive" && posix != "/" {
             mounts.drives_elsewhere = true;
         }
         match kind.as_str() {
-            "cygdrive" => posix.clone_into(&mut mounts.cygdrive),
-            "usertemp" => {}
+            "cygdrive" if main => posix.clone_into(&mut mounts.cygdrive),
+            "cygdrive" | "usertemp" => {}
             _ if posix.eq_ignore_ascii_case("/tmp") => {}
             _ => {
                 let windows = PathBuf::from(spec.replace('/', "\\"));
@@ -151,7 +161,6 @@ pub fn parse_fstab(install: &Path, fstab: &str) -> Mounts {
             }
         }
     }
-    mounts
 }
 
 /// `fstab`'s octal escapes, such as `\040` for a space.

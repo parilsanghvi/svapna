@@ -372,6 +372,18 @@ export class AppStore {
           (info.lastSeq === known.info.lastSeq && known.source === "list");
         if (newer) {
           sidebar[info.chatId] = { info, source: "list" };
+        } else if (info.lastSeq === known.info.lastSeq) {
+          // Sidebar T1, T3: a note doesn't carry every field, so a list at the same seq fills the ones it lacks.
+          sidebar[info.chatId] = {
+            ...known,
+            info: {
+              ...known.info,
+              title: known.info.title ?? info.title ?? null,
+              projectPath: known.info.projectPath ?? info.projectPath ?? null,
+              lastActivityAt:
+                known.info.lastActivityAt ?? info.lastActivityAt ?? null,
+            },
+          };
         }
       }
       for (const chatId of [...this.waitingSince.keys()]) {
@@ -489,6 +501,7 @@ export class AppStore {
             pendingAsk: p.pendingAsk,
             lastActivityAt:
               p.lastActivityAt ?? known.info.lastActivityAt ?? null,
+            title: p.title ?? known.info.title ?? null,
           },
           source: "note",
         },

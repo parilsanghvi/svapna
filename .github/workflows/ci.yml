@@ -216,10 +216,15 @@ jobs:
       # Launcher L13, LA2 to LA5: installs, updates and uninstalls svapna for real, only after the full run passed and only when launcher files changed.
       - name: Run the launcher install tests (weekly or manual, when launcher files changed)
         if: steps.full.outcome == 'success'
-        shell: cmd
+        shell: powershell
         env:
           LAUNCHER_BASE: ${{ steps.launcher-base.outputs.sha }}
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode launcher -Base "%LAUNCHER_BASE%"
+        # Windows PowerShell drops an empty native argument and cmd keeps an empty %VAR% literal, so -Base goes only with a baseline.
+        run: |
+          $ciArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts\ci.ps1', '-Mode', 'launcher')
+          if ($env:LAUNCHER_BASE) { $ciArgs += @('-Base', $env:LAUNCHER_BASE) }
+          & powershell @ciArgs
+          exit $LASTEXITCODE
 
       - name: Run CI checks (daily advisories, or weekly with the full run skipped)
         if: github.event_name == 'schedule' && (github.event.schedule != '11 18 * * 1' || steps.daily.outputs.skip == 'true')

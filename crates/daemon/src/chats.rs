@@ -515,7 +515,7 @@ impl ChatHub {
         chat: &ChatId,
         state: ChatState,
         last_seq: u64,
-        last_activity_at: Option<String>,
+        (last_activity_at, title): (Option<String>, Option<String>),
     ) {
         let params = ChatStateChangedParams {
             chat_id: chat.as_str().to_owned(),
@@ -523,6 +523,7 @@ impl ChatHub {
             last_seq,
             pending_ask: self.pending_ask(chat),
             last_activity_at,
+            title,
         };
         let line = notification_line(
             method::CHAT_STATE_CHANGED,
@@ -1067,12 +1068,8 @@ impl EventSink for RunSink {
     }
 
     fn state_changed(&self, chat_id: &ChatId, state: ChatState, last_seq: u64) {
-        self.hub.broadcast_state(
-            chat_id,
-            state,
-            last_seq,
-            self.store.last_activity_at(chat_id),
-        );
+        self.hub
+            .broadcast_state(chat_id, state, last_seq, self.store.sidebar_fields(chat_id));
     }
 
     fn mode(&self, chat_id: &ChatId) -> ChatMode {
@@ -1093,7 +1090,7 @@ impl EventSink for RunSink {
             chat_id,
             ChatState::Running,
             last_seq,
-            self.store.last_activity_at(chat_id),
+            self.store.sidebar_fields(chat_id),
         );
     }
 }
@@ -1224,10 +1221,26 @@ fn append_and_publish(
     chat: &ChatId,
     events: Vec<ChatEvent>,
 ) -> Result<(), StoreError> {
+    append_events(store, hub, chat, events, true)
+}
+
+/// Appends and publishes `events`; a start-up repair passes `activity: false` so the chat keeps its place (sidebar T2).
+fn append_events(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    events: Vec<ChatEvent>,
+    activity: bool,
+) -> Result<(), StoreError> {
     let lock = hub.write_lock(chat);
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
     for event in events {
-        let seq = store.append_message_quiet(chat, &records::record_body(&event, Map::new()))?;
+        let body = records::record_body(&event, Map::new());
+        let seq = if activity {
+            store.append_message_quiet(chat, &body)?
+        } else {
+            store.append_repair_quiet(chat, &body)?
+        };
         hub.publish_event(chat, seq, &event);
     }
     Ok(())
@@ -1580,7 +1593,7 @@ pub fn repair_bring_backs(
             tracing::warn!(chat = %chat, error = %e, "an interrupted bring-back could not be repaired");
         }
         let stored = svapna_agent::workspace::missing_events(store, &chat)
-            .and_then(|events| append_and_publish(store, hub, &chat, events));
+            .and_then(|events| append_events(store, hub, &chat, events, false));
         if let Err(e) = stored {
             tracing::warn!(chat = %chat, error = %e, "a bring-back event could not be stored");
         }
@@ -2017,7 +2030,7 @@ fn store_send_held(
         chat,
         ChatState::Running,
         request_seq,
-        store.last_activity_at(chat),
+        store.sidebar_fields(chat),
     );
     // P1.6 C12: only taking pending entries changes the queue file.
     if took_pending {
@@ -2079,7 +2092,7 @@ async fn stop_queued(shared: &Shared, chat: &ChatId, claim: u64, task_id: String
             &target,
             ChatState::Stopped,
             store.last_seq(&target)?,
-            store.last_activity_at(&target),
+            store.sidebar_fields(&target),
         );
         Ok::<(), StoreError>(())
     })
@@ -2737,7 +2750,7 @@ fn open_task_held(
             chat,
             state,
             store.last_seq(chat)?,
-            store.last_activity_at(chat),
+            store.sidebar_fields(chat),
         );
     }
     let tasks = store.read_tasks(chat)?;
@@ -2774,7 +2787,7 @@ fn store_close(
     let last = store.append_message_quiet(chat, &records::record_body(&note, Map::new()))?;
     hub.publish_event(chat, last, &note);
     store.set_chat_state(chat, ChatState::Idle)?;
-    hub.broadcast_state(chat, ChatState::Idle, last, store.last_activity_at(chat));
+    hub.broadcast_state(chat, ChatState::Idle, last, store.sidebar_fields(chat));
     Ok(())
 }
 
