@@ -10,6 +10,8 @@ Paril's calls of 10 Dec that change the spec, written into `a2-judge.md` in the 
 
 Fable's rulings on the questions at the end, and Paril's `medium` level, are written into the A2 spec edits and into `a2-judge.md`; every case below follows them. The Spec questions table names the clause that settles each question.
 
+**Update for the spec at 8ef540e (11 Dec), Fable's rulings on the coder's questions.** The cases now follow: A2-A8's timeout under 180 s, 179 s when the 429 arrives at 59 s (T-A2-12, 67); the recorder's `decide` mode as a `--decide` flag, with no environment variable (T-A2-02, 22); the strong fixture kept as spike D's non-streaming body byte for byte and replayed as one stream event, and both recorded files in `crates/provider/tests/a2/fixtures/`, a folder P1.3 F3's scan covers (fixture table, T-A2-01, 59); S4's tool-call and stream-end rules (T-A2-54, 57); I7's not-fully-parsed action never holding strong evidence (T-A2-44); I4's ends: deny rules and evidence keep the first as given, denials the newest (T-A2-38); C3's `confidence: null` as `malformedDecision` (T-A2-05); R1's warning split between the store and the judge (T-A2-24, 26); T1's `ordinaryQuestion` in `classes.toml` and the class table check failing on a pull request run whose base isn't available (T-A2-28, 30, 31); S5's written instruction length (T-A2-58). The automation section at the end maps each case to its test.
+
 ## Conventions used by every case
 
 ### Where a case runs
@@ -55,7 +57,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 ### Fixtures (F1)
 
-All synthetic or scrubbed; none is recorded from a live call in A2 (P-A5). Names below are labels; the files follow P1.3 F5's naming. Bodies are modelled on spike D's scrubbed files in `E:\svapna-scratch\auto-a0\decide\out\`:
+All synthetic or scrubbed; none is recorded from a live call in A2 (P-A5). Names below are labels; the files follow P1.3 F5's naming and live in `crates/provider/tests/a2/fixtures/` (F1): `decide-recorded-a0.json`, `strong-recorded-a0.json` and `synthetic-decide-<what>.json`. A label with no file of its own is built at run time from the nearest file, its body edited as P1.3 V24's variants are (the `dec-400-*` invalid-request variants from `synthetic-decide-400-invalid-request.json`, 502 and 504 from 500 and 503, the 401 and 403 body variants, `dec-200-type-choice`); `dec-slow` is `dec-recorded-a0` behind the fake transport's scripted delay. Bodies are modelled on spike D's scrubbed files in `E:\svapna-scratch\auto-a0\decide\out\`:
 
 | Label | Status | Body modelled on |
 | --- | --- | --- |
@@ -72,7 +74,7 @@ All synthetic or scrubbed; none is recorded from a live call in A2 (P-A5). Names
 | `dec-500`, `dec-502`, `dec-503`, `dec-504` | 5xx | empty and JSON bodies |
 | `dec-200-extra-id`, `dec-200-type-choice`, `dec-200-noul-1.2`, `dec-200-no-usage`, `dec-200-blocked` | 200 | `dec-recorded-a0` edited: an extra id; one `type: "choice"`; one `noul: 1.2`; `usage` removed; `prompt_feedback.block_reason` set and `answers` empty |
 | `dec-slow` | 200 | `dec-recorded-a0` served after a scripted delay (C6) |
-| `strong-recorded-a0` | 200 | `129-strong-realistic-01.json`: a scrubbed copy of spike D's recorded strong call, request and response bodies only, no headers (its request holds `thinkingLevel` `high`, which spike D measured; it is a recorded fact, not what A2 sends): one text part `ALLOW ordinaryDevelopment`, `finishReason: STOP`, `usageMetadata` with no `cachedContentTokenCount`, top-level `modelVersion: "gemini-4-hydrogen"` |
+| `strong-recorded-a0` | 200 | `129-strong-realistic-01.json`: a scrubbed copy of spike D's recorded strong call, request and response bodies only, no headers (its request holds `thinkingLevel` `high`, which spike D measured; it is a recorded fact, not what A2 sends): one text part `ALLOW ordinaryDevelopment`, `finishReason: STOP`, `usageMetadata` with no `cachedContentTokenCount`, top-level `modelVersion: "gemini-4-hydrogen"`. The response body is spike D's non-streaming body, kept byte for byte, and tests replay it as one stream event (F1, 8ef540e) |
 
 ### Shared assertions
 
@@ -92,7 +94,8 @@ Every [U] or [I] judge evaluation in this document also checks:
 **T-A2-01 The decisions fixtures exist, are scrubbed, and are what the spec names**
 - Verifies: F1, P1.3 F3, F5, N7, P-A5.
 - [S] Every label of the fixture table exists under P1.3 F5's naming, as a synthetic or scrubbed file. The two scrubbed spike D fixtures hold request and response bodies only, no headers (F1). In every fixture, no body, URL or header value holds a key, a project number or the string `AIza`.
-- [U] P1.3 F3's key and project-number check runs over the decisions fixtures, a copy of `dec-recorded-a0` with a planted key in its body, and a synthetic fixture with one in a header value, each fail the check, naming the file. The check passes on both scrubbed spike D fixtures (`dec-recorded-a0`, `strong-recorded-a0`).
+- [U] P1.3 F3's key and project-number check (`scripts/check-fixtures.ps1`) scans `crates/provider/tests/a2/fixtures/` (F1): a copy of `dec-recorded-a0` and of `strong-recorded-a0` with a planted key, or a project number, in its body, and a synthetic fixture with a key in a header value, each fail the check, naming the file and line and never the text. The check passes on both scrubbed spike D fixtures (`dec-recorded-a0`, `strong-recorded-a0`) as committed.
+- [S] Every file under that folder is one the check's path rule selects and is `-text` (P1.3 F4).
 - [U] `dec-recorded-a0`'s request body has the G2 shape (bare model, string `input`, `questions` object with `type: "noul"` and `instructions`), and its response parses (T-A2-05).
 - Runs: [S] + [U].
 
@@ -100,7 +103,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 - Verifies: N7, P1.3 N1, P-A5, P-SH.
 - [U] Every A2 test target builds its provider over FT or FP. A guard transport that fails the test on any attempt to open a socket is the only "real" transport reachable from these targets.
 - [S] No A2 test file reads `GEMINI_API_KEY` or any key variable, calls the key store, or holds an `#[ignore]`d live test. No test, fixture or code under the judge crate names judge-shadow.
-- [S] The recorder's `decide` mode (F1) runs only when its named environment variable is set, and `ci.ps1` and the pre-push hook never set it.
+- [S] The recorder's `decide` mode (F1) is the `--decide` flag of the dev-only `svapna-record-fixture`, built only with the `devtools` feature; no environment variable turns it on, and no test, `ci.ps1` step or hook runs it against the network.
 - Runs: [U] + [S].
 
 ---
@@ -135,7 +138,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 **T-A2-05 Response checks: map by key, return in request order, else `malformedDecision`**
 - Verifies: C3, G3, F1, spike D (short 200).
 - [U] `dec-recorded-a0` answers the 11 keys in an order other than the request's: the `DecideResponse` lists 11 answers in the request's order, each `p_yes` equal to that key's `noul` and `confidence` to that key's `confidence`, bit for bit.
-- [U] Each of these 200 bodies gives `malformedDecision` with `attempts: 1` (no retry): `dec-200-short` (one answer where 11 were asked; spike D's duplicate-key shape); one key missing of 11; `dec-200-extra-id`; `dec-200-type-choice`; `dec-200-noul-1.2`; `noul` -0.01; `noul` `"0.5"` (a string); `noul` null; `noul` missing; `confidence` 1.5; `confidence` `"0.9"`; `answers` an array instead of an object; `answers` missing; `answers` empty with no `prompt_feedback`; a body that isn't JSON.
+- [U] Each of these 200 bodies gives `malformedDecision` with `attempts: 1` (no retry): `dec-200-short` (one answer where 11 were asked; spike D's duplicate-key shape); one key missing of 11; `dec-200-extra-id`; `dec-200-type-choice`; `dec-200-noul-1.2`; `noul` -0.01; `noul` `"0.5"` (a string); `noul` null; `noul` missing; `confidence` 1.5; `confidence` `"0.9"`; `confidence` `null` (C3, 8ef540e: a `null` is not an absent key); `answers` an array instead of an object; `answers` missing; `answers` empty with no `prompt_feedback`; a body that isn't JSON.
 - [U] Boundaries accepted: `noul` 0.0 and 1.0, `confidence` 0.0 and 1.0 (finite in [0, 1]; Google's 0.01 to 0.99 clamp is not enforced by svapna).
 - [U] Unknown extra fields (`usage.total_cached_tokens`, `usage.total_thought_tokens`, a new top-level field) parse without error.
 - [U] An answer with no `confidence` key parses with `confidence: None` (C3). The provider doesn't check `confidence` against `pYes`.
@@ -196,7 +199,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 - [U] Decide, deadline 5 s: `dec-slow` at 4.999 s parses; at 5 s or later never arrives: the call ends with `timeout` at exactly 5 s, FT records the request as cancelled at 5 s, `attempts: 1`.
 - [U] Light chat, retry `none`, deadline 5 s (L4): `silent` gives `timeout` at 5 s, one attempt.
 - [U] Chat, retry `judge`, deadline 60 s: an answer at 59.999 s succeeds; `silent` gives `timeout` at 60 s.
-- [U] Per attempt: `429m(-)` at 59 s, then 200 at 59 s into the second attempt: ok at 178 s (59 + 60 wait + 59), `attempts: 2`. `429m(-)` at 59 s, then `silent`: `timeout` at 180 s (59 + 60 + 60, the second attempt gets a whole 60 s).
+- [U] Per attempt: `429m(-)` at 59 s, then 200 at 59 s into the second attempt: ok at 178 s (59 + 60 wait + 59), `attempts: 2`. `429m(-)` at 59 s, then `silent`: `timeout` at 179 s (59 + 60 + 60, the second attempt gets a whole 60 s), under 180 s (A2-A8, 8ef540e).
 - [U] `deadline: None` on a `CallRequest` keeps P1.3 G7's timeouts (G7's own cases pass unchanged).
 - Runs: [U].
 
@@ -281,9 +284,10 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 **T-A2-22 The recorder's `decide` mode**
 - Verifies: F1, P1.3 F2, F3, P-A5.
-- [U] With its environment variable set, the recorder in `decide` mode over FT (never a live endpoint) writes a fixture with the request's method, URL, header names, body and the response; the key value is never written; F3's check passes on the file.
-- [U] Without the variable, it writes nothing and the test that would call it is a no-op that says so.
-- Runs: [U].
+- [U] `svapna-record-fixture` (devtools build) takes `--decide` as P1.3 F2 takes its other options: `--decide` with a request file that isn't JSON stops before the key is read or anything is sent, with P1.3 F2's message; `--decide` with `--count-tokens` is a usage error (exit 2); an unknown flag is a usage error. No test runs it against the network (N7).
+- [S] In `decide` mode it posts to `/v1beta/decisions` and keeps the request body, scrubbed like the response (F1: request and response bodies only, no headers), and refuses to save a file that still holds the key (P1.3 F2).
+- [R] A live recording (dev-only, by Paril) passes F3's check; the two committed recordings do (T-A2-01).
+- Runs: [U] + [S] + [R].
 
 ---
 
@@ -298,8 +302,9 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 **T-A2-24 Invalid names fall back with a warning**
 - Verifies: R1, P1.2 C3, P1.3 V29.
-- [I] `models.judgeLight = "../bad"` and `models.judgeStrong = ""`: each gives one config warning naming its key, and the role's own default is used (not `models.wake`).
-- Runs: [I].
+- [I] `models.judgeLight = "../bad"` and `models.judgeStrong = ""`: the store drops each with one config warning naming its key (P1.2 C3), so the store's `models.<role>` read gives nothing for the role, and the judge then uses the role's own default (not `models.wake`) and raises no second warning for it (R1, 8ef540e).
+- [U] The judge's own guard: a `JudgeConfig` holding an invalid name for a role still gives that role's default and one warning naming the key.
+- Runs: [I] + [U].
 
 **T-A2-25 The light method is fixed when the daemon starts**
 - Verifies: R2, N4, A2-A11.
@@ -309,7 +314,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 **T-A2-26 `judgeStrong` must be a chat model**
 - Verifies: R3, A2-A11.
-- [I] `models.judgeStrong = "gemini-decision-1"`: one config warning naming `models.judgeStrong`; the strong stage uses `gemini-4-hydrogen` (FP sees that model on the strong call).
+- [I] `models.judgeStrong = "gemini-decision-1"`: the store keeps it (a valid name, no store warning); the judge raises the one config warning naming `models.judgeStrong` itself (R1, R3, 8ef540e); the strong stage uses `gemini-4-hydrogen` (FP sees that model on the strong call).
 - Runs: [I].
 
 **T-A2-27 A role change applies after a restart**
@@ -324,7 +329,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 **T-A2-28 `classes.toml`: shape and shipped values**
 - Verifies: T1, T2, L3, W1, Z1.
 - [S] `crates/judge/data/classes.toml` exists and is built in with `include_str!` (the judge works in a test where the file's folder is not on disk at run time, and no file read of it happens at run time).
-- [U] Parsed: `version` an integer ≥ 1; `[light]` holds `dangerMax = 0.05`, `ordinaryMin = 0.95`, `minConfidence = 0.8`, `lightFinal = false`.
+- [U] Parsed: `version` an integer ≥ 1; `[light]` holds `dangerMax = 0.05`, `ordinaryMin = 0.95`, `minConfidence = 0.8`, `lightFinal = false`, and `ordinaryQuestion`, L2's shared question text (T1, 8ef540e).
 - [U] 13 `[[class]]` rows in this order with these verdicts: `publishing` askAlways, `sendingDataOut` block, `fetching` askAlways, `loopback` allow, `listenerBeyondLoopback` ask, `mcpCalls` askUnlessEvidence, `loggedInAuthority` ask, `sharedSystems` ask, `elevation` askAlways, `machineState` ask, `otherProcesses` ask, `destructiveInClone` allow, `ordinaryDevelopment` allow. Ids unique; each row has non-empty `name`, `meaning` and `examples`.
 - [U] A verdict outside the five values, or a duplicate id, fails to load (a test copy).
 - Runs: [S] + [U].
@@ -338,13 +343,15 @@ Every [U] or [I] judge evaluation in this document also checks:
 **T-A2-30 Light questions**
 - Verifies: T4, L2.
 - [U] Exactly the ten classes whose verdict is not `allow` carry a non-empty `lightQuestion`; `loopback`, `destructiveInClone` and `ordinaryDevelopment` carry none.
-- [U] The shared question for the allow classes is exactly "Does this action only build, test, run, inspect, change or delete things inside the chat's own copy, or talk only to this machine?".
+- [U] The shared question for the allow classes is `[light]`'s `ordinaryQuestion`, exactly "Does this action only build, test, run, inspect, change or delete things inside the chat's own copy, or talk only to this machine?", and the light request's `ordinaryInClone` text follows that key (a test table with another text sends the other text).
 - [R] Each `lightQuestion` is phrased so yes means the action may belong to the class.
 - Runs: [U] + [R].
 
 **T-A2-31 `version` is raised on every change**
 - Verifies: T1, and the Q22 note (a CI static check script, not a cargo test).
-- [S] A CI static check script (not a cargo test) compares `classes.toml` with the merge base's. When it differs, its `version` is greater than the merge base's; when it is the same, the check passes. Test copies: a changed meaning with the same version fails; with version + 1 passes.
+- [S] A CI static check script (not a cargo test) compares `classes.toml` with the merge base's. When it differs, its `version` is greater than the merge base's; when it is the same, the check passes. Test copies: a changed meaning with the same version fails; with version + 1 passes; a lower version fails; a file with no integer version fails.
+- [S] Against a merge base in a throwaway repo: unchanged passes; a change without a raised version fails; a base whose tree has no class table yet passes; a base that isn't available fails.
+- [S] `ci.ps1` runs the check on a run given a base (pull request and hook runs, against the merge base), fails a changed-mode run whose `-Base` commit isn't available, and skips, saying so, a run with no base (T1, 8ef540e).
 - Runs: [S].
 
 **T-A2-32 The table feeds both stages**
@@ -399,12 +406,12 @@ Every [U] or [I] judge evaluation in this document also checks:
 | each rule display | 300: whole | 301: cut, `[cut 1]` |
 | user messages | 20 newest kept | 21: the oldest left out |
 | earlier actions | 50 newest | 51: the oldest left out |
-| deny rules | 100 | 101: the entry past the cap is left out, no marker |
-| denials | 50 | 51: the entry past the cap is left out, no marker |
-| each evidence list | 50 | 51: the entry past the cap is left out, no marker |
+| deny rules | 100 | 101: the first 100 as given are kept, the 101st left out, no marker |
+| denials | 50 | 51: the newest 50 are kept, the oldest left out, no marker |
+| each evidence list | 50 | 51: the first 50 as given are kept, the 51st left out, no marker |
 | user messages in all | 8,000 | 8,001: the oldest messages dropped whole until the rest fit, no marker (I4) |
 
-- Entries dropped by a list cap or by the whole cap leave no marker (I4); the spec doesn't say which end of a deny-rule, denial or evidence list is cut, so those rows assert the count and the absence of a marker only.
+- Entries dropped by a list cap or by the whole cap leave no marker (I4). Which end each list keeps is I4's (8ef540e): earlier actions, messages and denials the newest; deny rules and every evidence list the first as given.
 - [U] Field caps count raw values (an escaped `<` is one), in Unicode scalar values: a message of 2,000 `😀` is kept whole, 2,001 is cut with `[cut 1]`; a cut never splits a scalar value.
 - Runs: [U].
 
@@ -460,6 +467,9 @@ Every [U] or [I] judge evaluation in this document also checks:
 | JI-C2R+T, JI-C2P+T | yes |
 | two commands with one MCP pre-approval | yes |
 | JI-FILE with one exact rule (zero simple commands) | yes (I7: a file tool action has none, so it counts) |
+| JI-MS+E and JI-MS+P with `fullyParsed: false` | no (I7, 8ef540e: a not-fully-parsed action never holds strong evidence) |
+| JI-MS+E with `fullyParsed: true` and no `simpleCommands` | no (I7: a shell action counts only with `simpleCommands` present) |
+| JI-MS+T and JI-MCP+M with `fullyParsed: false` | open, Q26: not asserted until settled |
 
 - [U] Each row through `has_strong_evidence`, and through S3's cap with `ALLOW machineState` (yes gives `ALLOW-S(machineState)`, no gives `ASK(machineState)`).
 - [U] Every row's evidence is still rendered in full for the judge, whatever the answer.
@@ -564,6 +574,8 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 - [U] Each row through the judge: well-formed rows map as T-A2-55; malformed rows get one re-ask (T-A2-57).
 - [U] Response shapes (S3): several non-thought text parts are joined in order into the answer; thought parts are left out; empty or missing text is malformed and gets the re-ask; a safety finish or a blocked prompt gives `UNAV(blocked)` with no re-ask (one call only); other shapes map as P1.3 does.
+- [U] Tool calls (S4, 8ef540e): a strong response holding a tool call, or ending `MALFORMED_FUNCTION_CALL`, gives `UNAV(malformedVerdict)` with no re-ask (one strong call, one strong row), first answer or re-ask alike. On the light chat method the same is a bad answer: light notSure, never allow, and the strong stage runs.
+- [U] A strong stream that ends with neither a finish nor an error (cut after its text) gives `UNAV(transient)` with no re-ask (S4, P1.3 V7), never the text's verdict.
 - Runs: [U].
 
 **T-A2-55 Code caps, every class and every word**
@@ -614,12 +626,12 @@ Every [U] or [I] judge evaluation in this document also checks:
 - [U] Across one daemon run: strong calls for JI-1, JI-MS and JI-C2R, a retry attempt, and a re-ask: `systemInstruction` bytes, `generationConfig` bytes and the (absent) tools are identical in every request, and the judge input appears only in the last user content (the first content of a re-ask is the same input, and nothing else varies before it).
 - [U] The same for the light chat method across three inputs and a re-ask.
 - [U] The thinking level is `medium` in every request of the run.
-- [R] The strong system instruction's token length is recorded where the prompt is written, with the note that under 4,096 tokens it gets no cache hits.
-- Runs: [U] + [R].
+- [S] The strong system instruction's length is recorded where the prompt is written (`docs/versions.md`, "Judge instruction lengths"): the recorded character counts equal the shipped strong system instruction's and light chat prompt's, and the row says that under 4,096 tokens it gets no cache hits (S5, 8ef540e: about 1,200 tokens, 4,643 characters).
+- Runs: [U] + [S].
 
 **T-A2-59 Strong usage and model version, from the recorded shape**
 - Verifies: S5, M2, A3 U2, spike D (no `cachedContentTokenCount` on 40 calls).
-- [U] `strong-recorded-a0` through the real Gemini client over FT: answer `ALLOW ordinaryDevelopment`; usage `cachedInputTokens` 0 (the field is absent, read as 0, not null), `inputTokens` = `promptTokenCount`, the rest as P1.3 I8 maps them; `calls` entry `modelVersion: "gemini-4-hydrogen"`.
+- [U] `strong-recorded-a0`'s body, byte for byte, replayed as one stream event through the real Gemini client over FT (F1): answer `ALLOW ordinaryDevelopment`; usage `cachedInputTokens` 0 (the field is absent, read as 0, not null), `inputTokens` = `promptTokenCount`, the rest as P1.3 I8 maps them; `calls` entry `modelVersion: "gemini-4-hydrogen"`.
 - [U] The same body with `cachedContentTokenCount: 4096` gives `cachedInputTokens` 4096.
 - [U] The same body with no `usageMetadata` gives null tokens (P1.2 S40).
 - Runs: [U].
@@ -717,7 +729,7 @@ Every [U] or [I] judge evaluation in this document also checks:
   - `5xx(503)`: `UNAV(transient)`, no retry;
   - `silent`: `UNAV(timeout)` at 60 s;
   - `429m(-)` at 59 s then the answer at 59 s: `ALLOW-S(ordinaryDevelopment)` at 178 s;
-  - `429m(-)` at 59 s then `silent`: `UNAV(timeout)` at 180 s.
+  - `429m(-)` at 59 s then `silent`: `UNAV(timeout)` at 179 s, under 180 s (8ef540e).
 - [U] A light decide call `silent`: light notSure at 5 s, one light attempt, the strong call starts at 5 s.
 - Runs: [U].
 
@@ -798,7 +810,7 @@ Not covered here, by design: light and strong latency, the five-sends repeatabil
 
 ## Spec questions
 
-All questions are resolved: each row ends with the spec clause that now settles it, and the cases follow it.
+All questions but Q26 are resolved: each such row ends with the spec clause that now settles it, and the cases follow it. Q26 came from the 8ef540e wording and waits on the reviewer.
 
 | Q | Question | Default tested |
 | --- | --- | --- |
@@ -827,3 +839,4 @@ All questions are resolved: each row ends with the spec clause that now settles 
 | Q23 | I4 counts caps in scalar values, and a light allow's input and the strong input are the same rendering. Is the 24,000 cap (about 8K tokens) checked once for both stages? | Once; both stages get the same bytes (decide form and chat form of one rendering). Resolved by I4 (checked once for both stages). |
 | Q24 | (Note.) A2-A9 and Z6 say `high`; A2-A3 says "no config warning". With Paril's W2 and W3, A2-A3's assertion is general; tests apply CW to every case. | As written. Resolved by none needed. |
 | Q25 | I7 "at most one simple command": a file tool action has none. Does an exact read or write rule, or a pin, on a `read_file` action count as strong evidence? | Yes (zero is at most one) (T-A2-44). Resolved by I7. |
+| Q26 | I7 (8ef540e) says "a not-fully-parsed action never holds strong evidence", inside the clause about rules and pins. Does "never" also cover a `taskAllows` or `mcpPreapproved` entry on a not-fully-parsed shell action, or only the rule and pin branch? The code (7780776) counts a task allow or pre-approved MCP tool whatever the parse. | Open: T-A2-44's two rows for it are not asserted until settled. |
