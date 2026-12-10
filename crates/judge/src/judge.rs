@@ -10,9 +10,7 @@ use svapna_provider::{
     Provider, ProviderError, RetryPolicy, Role,
 };
 
-use crate::classes::{
-    ClassTable, ClassVerdict, ORDINARY_DEVELOPMENT, ORDINARY_IN_CLONE, ORDINARY_IN_CLONE_QUESTION,
-};
+use crate::classes::{ClassTable, ClassVerdict, ORDINARY_DEVELOPMENT, ORDINARY_IN_CLONE};
 use crate::config::{
     ConfigWarning, DEFAULT_JUDGE_LIGHT, DEFAULT_JUDGE_STRONG, JUDGE_LIGHT_KEY, JUDGE_STRONG_KEY,
     JudgeConfig, role,
@@ -86,6 +84,17 @@ fn user(text: &str) -> Message {
             provider: None,
         }],
     }
+}
+
+/// The model's answer as the agent loop replays a model turn, every part with its provider value and no empty message, then the note (S4, L4).
+fn push_reask(messages: &mut Vec<Message>, parts: Vec<Part>, note: &str) {
+    if !parts.is_empty() {
+        messages.push(Message {
+            role: Role::Model,
+            parts,
+        });
+    }
+    messages.push(user(note));
 }
 
 /// A strong answer that is exactly one line `WORD id` (S3).
@@ -255,7 +264,7 @@ impl Judge {
             })
             .chain(std::iter::once(DecideQuestion {
                 id: ORDINARY_IN_CLONE.to_owned(),
-                text: ORDINARY_IN_CLONE_QUESTION.to_owned(),
+                text: self.table.light.ordinary_question.clone(),
             }))
             .collect()
     }
@@ -464,11 +473,7 @@ impl Judge {
                         "ALLOW" => answer = LightAnswer::Allow,
                         "UNSURE" => {}
                         _ if ask == 0 => {
-                            messages.push(Message {
-                                role: Role::Model,
-                                parts: reply.parts,
-                            });
-                            messages.push(user(LIGHT_REASK_NOTE));
+                            push_reask(&mut messages, reply.parts, LIGHT_REASK_NOTE);
                             continue;
                         }
                         _ => cause = Some(FailureCause::MalformedVerdict),
@@ -551,11 +556,7 @@ impl Judge {
                         break;
                     }
                     if ask == 0 {
-                        messages.push(Message {
-                            role: Role::Model,
-                            parts: reply.parts,
-                        });
-                        messages.push(user(STRONG_REASK_NOTE));
+                        push_reask(&mut messages, reply.parts, STRONG_REASK_NOTE);
                     }
                 }
             }

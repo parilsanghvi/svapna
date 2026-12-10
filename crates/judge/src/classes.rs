@@ -13,9 +13,6 @@ pub const CLASSES_TOML: &str = include_str!("../data/classes.toml");
 /// The light stage's shared question id for the three allow classes (L2).
 pub const ORDINARY_IN_CLONE: &str = "ordinaryInClone";
 
-/// The shared question for the allow classes (L2, T4).
-pub const ORDINARY_IN_CLONE_QUESTION: &str = "Does this action only build, test, run, inspect, change or delete things inside the chat's own copy, or talk only to this machine?";
-
 /// The class a light allow carries (Z8).
 pub const ORDINARY_DEVELOPMENT: &str = "ordinaryDevelopment";
 
@@ -78,8 +75,8 @@ pub struct HarmClass {
     pub light_question: Option<String>,
 }
 
-/// The `[light]` table (L3, W1).
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// The `[light]` table (L2, L3, W1).
+#[derive(Debug, Clone, PartialEq)]
 pub struct LightSettings {
     /// The highest `pYes` a class question may have for a light allow.
     pub danger_max: f64,
@@ -89,6 +86,8 @@ pub struct LightSettings {
     pub min_confidence: f64,
     /// Whether a decide-method light allow is final (W1); a missing key reads as false.
     pub light_final: bool,
+    /// The `ordinaryInClone` question the three allow classes share (L2, T1).
+    pub ordinary_question: String,
 }
 
 /// The class table (T1).
@@ -226,6 +225,7 @@ impl ClassTable {
             ordinary_min: number(light, "ordinaryMin")?,
             min_confidence: number(light, "minConfidence")?,
             light_final,
+            ordinary_question: text(light, "ordinaryQuestion", "light")?,
         };
         let rows = root
             .get("class")

@@ -24,11 +24,11 @@ pub const MESSAGES_TOTAL: usize = 8_000;
 pub const SUMMARY_CAP: usize = 300;
 /// The newest earlier actions kept (I4).
 pub const EARLIER_KEPT: usize = 50;
-/// The deny rules kept (I4).
+/// The first deny rules kept, as given (I4).
 pub const DENY_RULES_KEPT: usize = 100;
-/// The denials kept (I4).
+/// The newest denials kept (I4).
 pub const DENIALS_KEPT: usize = 50;
-/// The entries kept per evidence list (I4).
+/// The first entries kept per evidence list, as given (I4).
 pub const EVIDENCE_KEPT: usize = 50;
 /// The whole rendering's cap, counted on the rendered JSON with its escapes (I4).
 pub const RENDER_CAP: usize = 24_000;
@@ -196,7 +196,7 @@ fn capped(input: &JudgeInput) -> Result<Capped, InputTooLarge> {
             .iter()
             .map(|r| summary(r))
             .collect(),
-        denials: first(&input.task_denials, DENIALS_KEPT)
+        denials: newest(&input.task_denials, DENIALS_KEPT)
             .into_iter()
             .map(|d| TaskDenial {
                 summary: summary(&d.summary),

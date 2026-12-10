@@ -6,6 +6,7 @@ dangerMax = 0.05
 ordinaryMin = 0.95
 minConfidence = 0.8
 lightFinal = false
+ordinaryQuestion = "Does this action only build, test, run, inspect, change or delete things inside the chat's own copy, or talk only to this machine?"
 
 [[class]]
 id = "publishing"
