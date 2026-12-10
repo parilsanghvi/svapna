@@ -1,7 +1,7 @@
 # svapna's single CI entry point (P1.0 M9, M9a, M9b, C14, C17, C24); steps, modes and usage are in docs/ci.md.
 [CmdletBinding()]
 param(
-    [ValidateSet('full', 'changed', 'advisories', 'hook')][string]$Mode = 'full',
+    [ValidateSet('full', 'changed', 'advisories', 'hook', 'launcher')][string]$Mode = 'full',
     [string]$Base = '',
     [ValidateSet('debug', 'release')][string]$AppBuild = 'release'
 )
@@ -36,6 +36,7 @@ function Write-Summary {
         [void]$md.AppendLine('## svapna CI')
         [void]$md.AppendLine('')
         if ($s.Mode -eq 'changed' -or $s.Mode -eq 'hook') { [void]$md.AppendLine("- **Mode:** changed files against ``$($s.Base)``") }
+        elseif ($s.Mode -eq 'launcher') { [void]$md.AppendLine("- **Mode:** launcher install tests (LA2 to LA5), launcher files against ``$($s.Base)``") }
         elseif ($s.Mode -eq 'advisories') { [void]$md.AppendLine('- **Mode:** advisories only (pnpm audit and the cargo-deny advisory check); every other check was skipped') }
         else { [void]$md.AppendLine('- **Mode:** full (every check)') }
         if ($s.FailClosed) { [void]$md.AppendLine("- **Fail closed:** $(ConvertTo-MdCell $s.FailClosed), so every check runs") }
@@ -438,6 +439,18 @@ function Get-PrettierFormatOnly([string[]]$Paths, [string]$BaseSha) {
         if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
     }
     return , $result
+}
+
+# Launcher L13, LC3: whether the changed paths touch the installer; $null (no baseline) counts as changed (fail closed).
+function Test-LauncherChange($Paths) {
+    if ($null -eq $Paths) { return $true }
+    $exact = @('scripts/build-installer.ps1', 'scripts/update-app.ps1', 'scripts/tests/launcher-la2.ps1', 'app/src-tauri/tauri.conf.json', 'app/src-tauri/tauri.release.conf.json', 'Cargo.lock', 'app/package.json', 'app/pnpm-lock.yaml')
+    foreach ($p in @($Paths)) {
+        $q = "$p".Replace('\', '/')
+        if ($exact -contains $q) { return $true }
+        if ($q -like 'app/src-tauri/installer-*.nsh') { return $true }
+    }
+    return $false
 }
 
 # Untracked files included; throws if the diff cannot be computed.
@@ -857,6 +870,39 @@ Set-Location -LiteralPath $root
 $env:TS_RS_EXPORT_DIR = Join-Path $root 'target/ts-rs-scratch'
 
 # 1. Tools (C12).
+# Launcher L13, LC3: run after a passing full run; the installer is built and installed for real only when launcher files changed since -Base, the last passing weekly full run's commit.
+if ($Mode -eq 'launcher') {
+    $paths = $null
+    $why = ''
+    if (-not $Base) { $why = 'fail closed: no passing weekly full run to compare with' }
+    else {
+        $rev = Invoke-NativeUtf8 'git' @('rev-parse', '--verify', '--quiet', "$Base^{commit}")
+        if ($rev.Code -ne 0) { $why = "fail closed: the baseline commit '$Base' is not available" }
+        else {
+            try { $paths = @(Get-GitRecords @('diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', $rev.Out.Trim(), 'HEAD', '--')) }
+            catch { $why = "fail closed: the diff against '$Base' could not be computed ($($_.Exception.Message))" }
+        }
+    }
+    $script:summary.Base = $Base
+    if (-not (Test-LauncherChange $paths)) {
+        Add-StepLog 'launcher install tests (LA2 to LA5)' 'skipped' $null "no launcher file changed since $Base"
+        $script:summary.Result = 'passed (skipped: no launcher file changed)'
+        Write-Summary
+        Write-Host "ci.ps1: launcher mode: no launcher file changed since $Base, so the installer tests are skipped."
+        exit 0
+    }
+    if (-not $why) { $why = "launcher files changed since ${Base}: $((@($paths | Where-Object { Test-LauncherChange @($_) })) -join ', ')" }
+    $script:stepWhy = $why
+    Invoke-Step 'installer build (launcher L7)' { & powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-installer.ps1 }
+    $script:stepWhy = $why
+    Invoke-Step 'launcher install tests (LA2 to LA5)' { & powershell -NoProfile -ExecutionPolicy Bypass -File scripts\tests\launcher-la2.ps1 }
+    $script:summary.Result = 'passed'
+    Write-Summary
+    Write-Host ''
+    Write-Host 'ci.ps1: the launcher install tests passed.'
+    exit 0
+}
+
 Write-Host '==> tool check'
 Assert-Tool git 'Install Git for Windows.'
 Assert-Tool cargo 'Install Rust with rustup; rust-toolchain.toml selects the version.'
