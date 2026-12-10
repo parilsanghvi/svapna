@@ -379,11 +379,6 @@ fn evaluate_bash(judge: &Judge<'_>, text: &str) -> Verdict {
         walker.walk(script, &ctx.start);
     }
     issues.append(&mut walker.issues);
-    let issues = dedup(issues);
-    let nfp = !issues.is_empty();
-    if auto && !nfp {
-        find_run_files(&mut walker.commands, &ctx.workspace);
-    }
     let mut shared = Vec::new();
     for s in &walker.header_secrets {
         shared.push(reason(
@@ -394,6 +389,14 @@ fn evaluate_bash(judge: &Judge<'_>, text: &str) -> Verdict {
         ));
     }
     shared.extend(judge.raw_reasons(text, Flavor::Bash));
+    if !walker.unresolved_runs.is_empty() && !o1_denies(judge, &walker.commands, &shared) {
+        issues.append(&mut walker.unresolved_runs);
+    }
+    let issues = dedup(issues);
+    let nfp = !issues.is_empty();
+    if auto && !nfp {
+        find_run_files(&mut walker.commands, &ctx.workspace);
+    }
     let reasons_of = |j: &Judge<'_>| {
         let mut reasons = Vec::new();
         for facts in &walker.commands {
@@ -441,6 +444,15 @@ fn evaluate_bash(judge: &Judge<'_>, text: &str) -> Verdict {
         hard_stop: hard,
         evidence: Vec::new(),
     }
+}
+
+/// Whether O1 denies the action, judged as not fully parsed so that no run file is looked at (A1 S2c).
+fn o1_denies(judge: &Judge<'_>, commands: &[CommandFacts], shared: &[Reason]) -> bool {
+    let denies = |r: &Reason| r.decision == Decision::Deny;
+    shared.iter().any(denies)
+        || commands
+            .iter()
+            .any(|f| judge.command_reasons(f, true).iter().any(denies))
 }
 
 /// A1 L2: in Auto a shell draft is the exact command, every word after quote removal.

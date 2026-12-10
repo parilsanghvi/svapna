@@ -342,6 +342,7 @@ pub(crate) struct Walker<'a> {
     pub(crate) commands: Vec<CommandFacts>,
     pub(crate) issues: Vec<ParseIssue>,
     pub(crate) header_secrets: Vec<String>,
+    pub(crate) unresolved_runs: Vec<ParseIssue>,
     auto: bool,
     state_changes: Vec<usize>,
     resolved: HashMap<String, Vec<(NormPath, Outcome)>>,
@@ -361,6 +362,7 @@ impl<'a> Walker<'a> {
             commands: Vec::new(),
             issues: Vec::new(),
             header_secrets: Vec::new(),
+            unresolved_runs: Vec::new(),
             auto,
             state_changes: Vec::new(),
             resolved: HashMap::new(),
@@ -372,6 +374,15 @@ impl<'a> Walker<'a> {
             cause,
             detail: Some(detail.to_owned()),
             path_problem: None,
+        });
+    }
+
+    /// A1 S2c: an unresolvable path command or wrapper word in Auto, inline code unless O1 denies the action.
+    fn note_unresolved_run(&mut self, detail: &str, problem: PathProblem) {
+        self.unresolved_runs.push(ParseIssue {
+            cause: ParseCause::Interpreter,
+            detail: Some(detail.to_owned()),
+            path_problem: Some(problem),
         });
     }
 
@@ -633,7 +644,7 @@ impl<'a> Walker<'a> {
                 if self.auto {
                     match self.resolve(&w.text, cwd) {
                         Ok(r) => facts.wrapper_paths.push(r),
-                        Err(problem) => self.note_path(ParseCause::Interpreter, &w.text, problem),
+                        Err(problem) => self.note_unresolved_run(&w.text, problem),
                     }
                 }
             } else if facts.wrapping == Wrapping::None {
@@ -891,10 +902,9 @@ impl<'a> Walker<'a> {
                             facts.runs_file_is_file = r.exists && !r.is_folder;
                             facts.command_path = Some(r);
                         }
+                        Err(problem) if self.auto => self.note_unresolved_run(command, problem),
                         Err(problem) => {
-                            let cause = if self.auto {
-                                ParseCause::Interpreter
-                            } else if problem.is_refused_form() {
+                            let cause = if problem.is_refused_form() {
                                 ParseCause::RefusedForm
                             } else {
                                 ParseCause::UnresolvablePath
