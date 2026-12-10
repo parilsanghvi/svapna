@@ -12,7 +12,6 @@
       }
     ],
     "flags": [],
-    "identityFallbacks": [],
     "skipped": []
   },
   "status": "!! other.log\n!! sub/.gitignore\n!! sub/x.txt\n!! sub/y.txt",

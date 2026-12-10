@@ -16,7 +16,6 @@
       }
     ],
     "flags": [],
-    "identityFallbacks": [],
     "skipped": []
   },
   "status": "!! a.log\n!! build/o.txt",

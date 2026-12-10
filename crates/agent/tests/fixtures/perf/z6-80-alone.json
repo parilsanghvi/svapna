@@ -3,7 +3,6 @@
   "result": {
     "changed": [],
     "flags": [],
-    "identityFallbacks": [],
     "skipped": []
   },
   "status": "!! only/.gitignore",

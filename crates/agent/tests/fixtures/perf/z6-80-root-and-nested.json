@@ -24,7 +24,6 @@
       }
     ],
     "flags": [],
-    "identityFallbacks": [],
     "skipped": []
   },
   "status": "!! d1/d2/d3/inner.txt\n!! d1/d2/y.log\n!! d1/x.log\n!! d1/x.tmp",

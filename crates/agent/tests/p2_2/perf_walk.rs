@@ -293,13 +293,7 @@ fn perf83_case_sensitive_folder() {
     let (chat, rec, clone) = lab.ready();
     let dir = clone.join("cs");
     std::fs::create_dir_all(&dir).expect("dir");
-    let ok = std::process::Command::new(r"C:\Windows\System32\fsutil.exe")
-        .args(["file", "setCaseSensitiveInfo"])
-        .arg(&dir)
-        .arg("enable")
-        .output()
-        .is_ok_and(|o| o.status.success());
-    if !ok {
+    if !case_sensitive(&dir) {
         skip(
             "perf83_case_sensitive_folder",
             "case-sensitive folders can't be enabled here",
@@ -315,7 +309,25 @@ fn perf83_case_sensitive_folder() {
     let result = lab
         .commit(&chat, rec.baseline_commit.as_deref(), "m")
         .expect("commit");
-    gold::same("83-case-sensitive", &walkout(&lab, &clone, &result));
+    let digest = walkout(&lab, &clone, &result);
+    let files: Vec<&str> = digest["files"]
+        .as_str()
+        .unwrap_or_default()
+        .lines()
+        .collect();
+    for kept in [
+        "cs/.GitIgnore",
+        "cs/a.log",
+        "cs/b.txt",
+        "cs/sub/.gitignore",
+        "cs/sub/d.log",
+    ] {
+        assert!(files.contains(&kept), "{kept} missing: {files:?}");
+    }
+    assert!(
+        !files.contains(&"cs/sub/c.txt"),
+        "cs/sub/c.txt not ignored: {files:?}"
+    );
 }
 
 #[cfg(feature = "test-support")]

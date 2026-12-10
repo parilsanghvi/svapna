@@ -24,7 +24,6 @@
       }
     ],
     "flags": [],
-    "identityFallbacks": [],
     "skipped": []
   },
   "status": "!! a.log\n!! b/in.txt\n!! n/ok.txt\n!! n/q/r.txt\n!! z.txt",

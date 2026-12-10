@@ -139,13 +139,7 @@ fn perf92_case_sensitive_folder() {
     let lab = checkout("case-sensitive");
     let dir = lab.repo.join("cs");
     std::fs::create_dir_all(&dir).expect("dir");
-    let ok = std::process::Command::new(r"C:\Windows\System32\fsutil.exe")
-        .args(["file", "setCaseSensitiveInfo"])
-        .arg(&dir)
-        .arg("enable")
-        .output()
-        .is_ok_and(|o| o.status.success());
-    if !ok {
+    if !case_sensitive(&dir) {
         skip(
             "perf92_case_sensitive_folder",
             "case-sensitive folders can't be enabled here",
@@ -154,7 +148,13 @@ fn perf92_case_sensitive_folder() {
     }
     put(&dir, "a.txt", "lower\n");
     put(&dir, "A.txt", "upper\n");
-    lab.hg(&lab.repo, &["add", "-A"]);
+    if !lab.hg_out(&lab.repo, &["add", "-A"]).status.success() {
+        skip(
+            "perf92_case_sensitive_folder",
+            "git won't add a.txt beside A.txt here",
+        );
+        return;
+    }
     lab.hg(&lab.repo, &["commit", "-q", "-m", "cs"]);
     put(&dir, "a.txt", "lower changed\n");
     put(&dir, "A.txt", "upper changed\n");

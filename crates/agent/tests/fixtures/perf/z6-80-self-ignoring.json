@@ -8,7 +8,6 @@
       }
     ],
     "flags": [],
-    "identityFallbacks": [],
     "skipped": []
   },
   "status": "!! .gitignore\n!! a.log",

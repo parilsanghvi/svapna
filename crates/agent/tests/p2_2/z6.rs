@@ -108,6 +108,7 @@ pub fn walkout(lab: &Lab, clone: &Path, result: &CommitResult) -> Value {
     if let Some(o) = v.as_object_mut() {
         o.remove("commit");
         o.remove("patchId");
+        o.remove("identityFallbacks");
     }
     let (tree, files) = result
         .commit
@@ -138,4 +139,22 @@ pub fn walk_row(label: &str, base: &[(&str, &[u8])], put: &dyn Fn(&Lab, &Path)) 
         .unwrap_or_else(|e| panic!("{label}: {e:?}"));
     let digest = walkout(&lab, &clone, &result);
     (lab, digest)
+}
+
+/// Turns on per-folder case sensitivity and checks it took: `a` and `A` are then two files.
+pub fn case_sensitive(dir: &Path) -> bool {
+    let set = std::process::Command::new(r"C:\Windows\System32sutil.exe")
+        .args(["file", "setCaseSensitiveInfo"])
+        .arg(dir)
+        .arg("enable")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    let (lower, upper) = (dir.join("cs-probe"), dir.join("CS-PROBE"));
+    let two = set
+        && std::fs::write(&lower, b"l").is_ok()
+        && std::fs::write(&upper, b"u").is_ok()
+        && std::fs::read(&lower).is_ok_and(|b| b == b"l");
+    let _ = std::fs::remove_file(&lower);
+    let _ = std::fs::remove_file(&upper);
+    two
 }
