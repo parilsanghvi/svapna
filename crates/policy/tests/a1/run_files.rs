@@ -1,4 +1,4 @@
-//! Run files: S2b to S2e and V2 (T-A1-69 to T-A1-72).
+//! Run files: S2b to S2f and V2 (T-A1-69 to T-A1-72, T-A1-74, T-A1-75).
 
 use svapna_policy::{Mode, ParseCause};
 
@@ -546,5 +546,93 @@ fn t_a1_72_url_script_words() {
         "deno run https://example.com/x.ts",
         "ASK-HS[notFullyParsed]; ev[]",
     );
+    rows.done();
+}
+
+/// T-A1-74: script words P2.1 A1 doesn't treat as paths (S2f, A1-A17), on FS-A-RUN.
+#[test]
+fn t_a1_74_script_words_not_paths() {
+    let mut rows = Rows::new();
+    for (a, f) in [
+        ("node @scope/x.js", r"W\@scope\x.js"),
+        ("python name@1.py", r"W\name@1.py"),
+    ] {
+        rows.row(
+            &S::auto().fs(Fsv::Run).p(P::F),
+            a,
+            &format!("ASK-HS[exactly[unpinnedRun@{f}]]; fp; offer:none; calls{{{f}}}; rfs[{f}]"),
+        );
+        rows.row(
+            &S::auto().fs(Fsv::Run),
+            a,
+            &format!("ASK-HS[exactly[unpinnedRun@{f}]]; calls{{}}; rfs[{f}]"),
+        );
+        rows.row(
+            &S::auto().fs(Fsv::Run).p(P::T),
+            a,
+            &format!("JUDGE; AJ(1); total=1; calls{{{f}}}; rfs[{f}]"),
+        );
+    }
+    for p in PREDICATES {
+        let s = S::auto().fs(Fsv::Run).p(p);
+        rows.rows(
+            &s,
+            &["python /dev/stdin", "node /dev/stdin"],
+            "ASK-HS[notFullyParsed]; nfp; cause:interpreter; no:autoJudge; no:unpinnedRun; norfs; calls{}; offer:none",
+        );
+        rows.rows(
+            &s,
+            &["deno run npm:chalk@5.3.0", "bun run test:unit"],
+            "JUDGE; AJ(1); total=1; no:unpinnedRun; norfs; calls{}",
+        );
+    }
+    rows.done();
+}
+
+/// T-A1-75: a wrapper word given as a path inside the clone is a run file (S2c, A1-A18).
+#[test]
+fn t_a1_75_wrapper_words() {
+    let mut rows = Rows::new();
+    let run = |p: P| S::auto().fs(Fsv::Run).p(p);
+    rows.row(
+        &run(P::F),
+        "./time ls",
+        r"ASK-HS[exactly[unpinnedRun@W\time]]; fp; offer:none; calls{W\time}; rfs[W\time]",
+    );
+    rows.row(
+        &run(P::T),
+        "./time ls",
+        r"JUDGE; AJ(1); total=1; calls{W\time}; rfs[W\time]",
+    );
+    rows.row(
+        &S::auto().p(P::T),
+        "./time ls",
+        r"ASK-HS[exactly[unpinnedRun@W\time]]; calls{}; rfs[W\time]",
+    );
+    for p in PREDICATES {
+        rows.row(
+            &run(p),
+            "time ls",
+            "JUDGE; AJ(1); total=1; no:unpinnedRun; norfs; calls{}",
+        );
+    }
+    rows.row(
+        &run(P::F),
+        "./nice ./build.sh",
+        r"ASK-HS[exactly[unpinnedRun@W\nice, unpinnedRun@W\build.sh]]; order[unpinnedRun@W\nice, unpinnedRun@W\build.sh]; calls{W\nice, W\build.sh}; rfs[W\nice, W\build.sh]",
+    );
+    rows.row(
+        &run(P::only(&[r"W\build.sh"])),
+        "./nice ./build.sh",
+        r"ASK-HS[exactly[unpinnedRun@W\nice]]; rfs[W\nice, W\build.sh]",
+    );
+    rows.row(
+        &run(P::T),
+        "./nice ./build.sh",
+        r"JUDGE; AJ(1); total=1; calls{W\nice, W\build.sh}; rfs[W\nice, W\build.sh]",
+    );
+    for m in [Mode::Ask, Mode::AcceptEdits] {
+        rows.row(&run(P::F).mode(m), "./time ls", "norfs; calls{}");
+    }
     rows.done();
 }

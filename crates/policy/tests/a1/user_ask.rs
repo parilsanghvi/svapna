@@ -1,4 +1,4 @@
-//! A1-A4: user ask rules (T-A1-15, T-A1-16).
+//! A1-A4 and A1-A16: user ask rules and reasons that add up (T-A1-15, T-A1-16, T-A1-73).
 
 use crate::harness::{P, Rows, S};
 
@@ -98,9 +98,8 @@ fn t_a1_16_user_ask_against_later_steps() {
     rows.done();
 }
 
-/// T-A1-16 (pending Q12): a user ask rule and an O3 stop on the same unit list both reasons, a hard stop (H2).
+/// T-A1-16: a user ask rule and an O3 stop on the same unit list both reasons, a hard stop (O2, H2).
 #[test]
-#[ignore = "A1 mismatch: T-A1-16 (Q12) one unit hit by a user ask rule and O3 keeps only userAsk"]
 fn t_a1_16_user_ask_and_o3_on_one_unit() {
     let mut rows = Rows::new();
     rows.row(
@@ -109,9 +108,41 @@ fn t_a1_16_user_ask_and_o3_on_one_unit() {
         "ASK-HS[userAsk, outsideWorkspace/wo]",
     );
     rows.row(
-        &S::auto().r(&["ask write *.lock"]),
+        &S::auto().r(&["ask write C:/**/*.lock"]),
         "cp x /c/other/Cargo.lock",
         "ASK-HS[userAsk, outsideWorkspace/opa]",
+    );
+    rows.done();
+}
+
+/// T-A1-73: reasons add up after O1 (A1-A16, O1, O2, S2, H2).
+#[test]
+fn t_a1_73_reasons_add_up() {
+    let mut rows = Rows::new();
+    rows.row(
+        &S::auto().r(&["u-env=allow write C:/other/.env"]),
+        r"write:O\.env",
+        r"ASK-HS[secretFile/sf^ask, outsideWorkspace/wo@O\.env]; offer:none; ev[u-env]",
+    );
+    rows.row(
+        &S::auto().r(&["ask write C:/other/**"]),
+        r"write:O\x.txt",
+        r"ASK-HS[exactly[userAsk, outsideWorkspace/wo@O\x.txt]]; offer:none",
+    );
+    rows.row(
+        &S::auto().r(&["ask shell ./build.sh"]).p(P::F),
+        "./build.sh",
+        r"ASK-HS[exactly[userAsk, unpinnedRun@W\build.sh]]; offer:none; calls{W\build.sh}",
+    );
+    rows.row(
+        &S::auto().r(&["ask shell ./build.sh"]).p(P::T),
+        "./build.sh",
+        "ASK[exactly[userAsk]]; offer:none",
+    );
+    rows.row(
+        &S::auto().r(&["deny shell ./build.sh"]).p(P::F),
+        "./build.sh",
+        r"DENY[userDeny, unpinnedRun@W\build.sh]",
     );
     rows.done();
 }

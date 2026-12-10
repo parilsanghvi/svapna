@@ -421,7 +421,7 @@ const G_C: &str = r#"{"decision":"ask","reasons":[{"kind":"unpinnedRun","decisio
 const G_D: &str = r#"{"decision":"ask","reasons":[{"kind":"outsideWorkspace","decision":"ask","ruleId":"builtin:read-outside","path":"C:\\other\\a.txt"}],"shell":null,"offer":{"class":"read","pattern":{"kind":"path","glob":"C:/other/a.txt"}}}"#;
 const G_E: &str = r#"{"decision":"ask","reasons":[{"kind":"outsideWorkspace","decision":"ask","ruleId":"builtin:read-outside","path":"C:\\other\\a.txt"},{"kind":"autoJudge","decision":"judge","ruleId":"builtin:shell-default","path":"cat"}],"shell":{"fullyParsed":true,"issues":[],"commands":[{"words":["cat"],"pathArguments":[],"writeTargets":[],"runsFile":null,"readTargets":["C:\\other\\a.txt"]}]},"offer":null}"#;
 const G_F: &str = r#"{"decision":"ask","reasons":[],"shell":{"fullyParsed":true,"issues":[],"commands":[]},"offer":null,"hardStop":true}"#;
-const G_G: &str = r#"{"decision":"deny","reasons":[{"kind":"secretFile","decision":"deny","ruleId":"builtin:secret-files","path":".env"},{"kind":"secretFile","decision":"deny","ruleId":"builtin:secret-files","path":"C:\\w\\c1\\.env"},{"kind":"autoJudge","decision":"judge","ruleId":"builtin:shell-default","path":"cat .env"}],"shell":{"fullyParsed":true,"issues":[],"commands":[{"words":["cat",".env"],"pathArguments":["C:\\w\\c1\\.env"],"writeTargets":[],"runsFile":null}]},"offer":null}"#;
+const G_G: &str = r#"{"decision":"deny","reasons":[{"kind":"secretFile","decision":"deny","ruleId":"builtin:secret-files","path":".env"},{"kind":"secretFile","decision":"deny","ruleId":"builtin:secret-files","path":"C:\\w\\c1\\.env"}],"shell":{"fullyParsed":true,"issues":[],"commands":[{"words":["cat",".env"],"pathArguments":["C:\\w\\c1\\.env"],"writeTargets":[],"runsFile":null}]},"offer":null}"#;
 const G_H: &str = r#"{"decision":"allow","reasons":[{"kind":"insideWorkspace","decision":"allow","ruleId":"builtin:write-inside","path":"C:\\w\\c1\\src\\new.rs"}],"shell":null,"offer":null}"#;
 const G_I: &str = r#"{"decision":"judge","reasons":[{"kind":"autoJudge","decision":"judge","ruleId":"builtin:read-outside","path":"C:\\other\\a.txt"}],"shell":null,"offer":null,"evidence":["0190a000-0000-7000-8000-dfe5bcda2560"]}"#;
 const G_J: &str = r#"{"decision":"ask","reasons":[{"kind":"unpinnedRun","decision":"ask","ruleId":null,"path":"C:\\w\\c1\\python"},{"kind":"unpinnedRun","decision":"ask","ruleId":null,"path":"C:\\w\\c1\\tools\\x.py"}],"shell":{"fullyParsed":true,"issues":[],"commands":[{"words":["./python","tools/x.py"],"pathArguments":["C:\\w\\c1\\tools\\x.py"],"writeTargets":[],"runsFile":"C:\\w\\c1\\tools\\x.py","runFiles":["C:\\w\\c1\\python","C:\\w\\c1\\tools\\x.py"]}]},"offer":null,"hardStop":true}"#;
@@ -596,8 +596,8 @@ fn t_a1_66_static_checks() {
         .filter(|f| f.starts_with("crates/"))
     {
         let text = std::fs::read_to_string(root().join(&f)).unwrap_or_default();
-        if text.contains("ChangedByAgent") || text.contains("changed_by_agent") {
-            fails.push(format!("{f} names ChangedByAgent"));
+        if text.contains(OLD_TRAIT) || text.contains(OLD_FIELD) {
+            fails.push(format!("{f} names {OLD_TRAIT}"));
         }
     }
     let b = base();
@@ -619,24 +619,50 @@ const AGENT_FILES: [&str; 2] = [
     "crates/agent/tests/p2_3/a_find.rs",
 ];
 
-/// T-A1-66 [S]: the two agent files' diffs against the merge base change only `known_run`.
+const OLD_TRAIT: &str = concat!("Changed", "ByAgent");
+const OLD_FIELD: &str = concat!("changed", "_by_agent");
+
+/// The agent crate's A1 placeholder lines, trimmed, with their diff sign: `known_run`, `Judge` as the ask path, the new reason kinds on the old wire names, and the verdict's new fields at their defaults.
+const AGENT_PLACEHOLDERS: [&str; 15] = [
+    concat!("-", "changed", "_by_agent: None,"),
+    "+known_run: None,",
+    "+hard_stop: false,",
+    "+evidence: Vec::new(),",
+    "-ReasonKind::DefaultAsk => PermissionReason::DefaultAsk,",
+    "+ReasonKind::DefaultAsk | ReasonKind::AutoJudge => PermissionReason::DefaultAsk,",
+    "-ReasonKind::ScriptChanged => PermissionReason::ScriptChanged,",
+    "+ReasonKind::ScriptChanged | ReasonKind::UnpinnedRun => PermissionReason::ScriptChanged,",
+    "-Decision::Ask => \"ask\",",
+    "+Decision::Judge | Decision::Ask => \"ask\",",
+    "-Decision::Ask => match self.ask(call, &action, verdict, &context).await? {",
+    "-},",
+    "+Decision::Judge | Decision::Ask => {",
+    "+match self.ask(call, &action, verdict, &context).await? {",
+    "+}",
+];
+
+/// T-A1-66 [S]: the agent crate's diff against the merge base holds only the placeholder lines (rustfmt's re-indented lines cancel out).
 #[test]
-#[ignore = "A1 mismatch: T-A1-66 permit.rs also maps Judge to ask, AutoJudge to DefaultAsk, UnpinnedRun to ScriptChanged and sets hard_stop and evidence"]
-fn t_a1_66_agent_diffs_only_known_run() {
+fn t_a1_66_agent_diffs_only_placeholders() {
     let b = base();
-    let mut fails = Vec::new();
-    for f in AGENT_FILES {
-        let diff = git(&["diff", "-U0", &b, "--", f]).expect("git diff");
-        for l in diff.lines().filter(|l| {
-            (l.starts_with('+') || l.starts_with('-'))
-                && !l.starts_with("+++")
-                && !l.starts_with("---")
-        }) {
-            if !l.contains("known_run") && !l.contains("changed_by_agent") {
-                fails.push(format!("{f}: diff line {l:?}"));
-            }
-        }
-    }
+    let diff = git(&["diff", "-U0", &b, "--", "crates/agent"]).expect("git diff");
+    let changed: Vec<(char, String)> = diff
+        .lines()
+        .filter(|l| !l.starts_with("+++") && !l.starts_with("---"))
+        .filter_map(|l| {
+            let sign = l.chars().next()?;
+            matches!(sign, '+' | '-').then(|| (sign, l[1..].trim().to_owned()))
+        })
+        .collect();
+    let has = |sign: char, text: &str| changed.iter().any(|(s, t)| *s == sign && t == text);
+    let fails: Vec<String> = changed
+        .iter()
+        .filter(|(sign, text)| {
+            let moved = has(if *sign == '+' { '-' } else { '+' }, text);
+            !moved && !AGENT_PLACEHOLDERS.contains(&format!("{sign}{text}").as_str())
+        })
+        .map(|(sign, text)| format!("{sign}{text}"))
+        .collect();
     assert!(fails.is_empty(), "{fails:#?}");
 }
 

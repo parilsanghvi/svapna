@@ -19,6 +19,7 @@ pub enum Fsv {
     A,
     NoPy,
     Fold,
+    Run,
 }
 
 /// FS-A and its variants, built fresh for every evaluation (DT).
@@ -27,6 +28,13 @@ pub fn build_fs(f: Fsv) -> Fs {
         Fsv::A => fs_a(true),
         Fsv::NoPy => fs_a(false),
         Fsv::Fold => fs_a(true).folder(r"C:\w\c1\test").folder(r"C:\w\c1\build"),
+        Fsv::Run => fs_a(true)
+            .file(r"C:\w\c1\npm")
+            .file(r"C:\w\c1\time")
+            .file(r"C:\w\c1\nice")
+            .folder(r"C:\w\c1\@scope")
+            .file(r"C:\w\c1\@scope\x.js")
+            .file(r"C:\w\c1\name@1.py"),
     }
 }
 
@@ -278,28 +286,14 @@ pub fn nx(json: &Value) -> Result<(), String> {
     }
 }
 
-/// NJ broken only by an O4 `autoJudge/ro` reason in a not-fully-parsed action (the T-A1-57 PA3 mismatch).
-pub const NJ_RO: &str = "NJ (autoJudge/ro in a not-fully-parsed action)";
-
 /// Auto's shared assertions that read one verdict alone: NJ, NA, HS, JS, RK and T-A1-61's reason shapes.
 pub fn auto_alone(v: &Verdict) -> Vec<String> {
     let mut out = Vec::new();
     let any = |k: ReasonKind| v.reasons.iter().any(|r| r.kind == k);
     if fully_parsed(v) == Some(false) {
         let ok = (v.decision == Decision::Ask && v.hard_stop) || v.decision == Decision::Deny;
-        let ro_only = v
-            .reasons
-            .iter()
-            .filter(|r| r.kind == ReasonKind::AutoJudge)
-            .all(|r| r.rule_id.as_deref() == Some("builtin:read-outside"));
-        if !ok {
+        if !ok || any(ReasonKind::AutoJudge) {
             out.push("NJ".to_owned());
-        } else if any(ReasonKind::AutoJudge) {
-            out.push(if ro_only {
-                NJ_RO.to_owned()
-            } else {
-                "NJ".to_owned()
-            });
         }
     }
     if let Some(s) = &v.shell

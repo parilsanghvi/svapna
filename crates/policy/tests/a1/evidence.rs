@@ -1,8 +1,8 @@
-//! A1-A10: evidence (T-A1-45 to T-A1-48).
+//! A1-A10: evidence (T-A1-45 to T-A1-48) and N6 (T-A1-76).
 
 use svapna_policy::Mode;
 
-use crate::harness::{P, Rows, S, id};
+use crate::harness::{Fsv, P, Rows, S, id};
 
 const PRE_EX: [&str; 2] = [
     "u-pre=allow shell npm test",
@@ -10,11 +10,10 @@ const PRE_EX: [&str; 2] = [
 ];
 
 /// T-A1-45's rows: action and expectation, with `PRE_EX`.
-const T45: [(&str, &str); 28] = [
+const T45: [(&str, &str); 27] = [
     ("npm test --watch", "JUDGE; ev[u-pre, u-ex]"),
     ("npm test", "JUDGE; ev[u-pre]"),
     ("npm testing", "JUDGE; ev[]"),
-    ("./npm test", "JUDGE; ev[]"),
     ("npm Test", "JUDGE; ev[]"),
     ("npm --silent test", "JUDGE; ev[]"),
     ("time npm test", "JUDGE; ev[u-pre]"),
@@ -56,7 +55,7 @@ fn t45_setup(a: &str) -> S {
 #[test]
 fn t_a1_45_prefix_and_exact_rules() {
     let mut rows = Rows::new();
-    for (a, e) in T45.iter().filter(|(a, _)| *a != "./npm test") {
+    for (a, e) in &T45 {
         rows.row(&t45_setup(a), a, &format!("{e}; no:userAllow"));
     }
     let ask = S::ask().r(&PRE_EX);
@@ -72,12 +71,20 @@ fn t_a1_45_prefix_and_exact_rules() {
     rows.done();
 }
 
-/// T-A1-45: the `./npm test` row, whose command word is a missing path inside the clone.
+/// T-A1-45: `./npm test` on FS-A-RUN, where `W\npm` exists and is known, so the row tests evidence alone.
 #[test]
-#[ignore = "A1 mismatch: T-A1-45 ./npm test (W\\npm missing) is ASK-HS unpinnedRun, not JUDGE"]
-fn t_a1_45_path_command_word_missing() {
+fn t_a1_45_path_command_word() {
     let mut rows = Rows::new();
-    rows.row(&S::auto().r(&PRE_EX), "./npm test", "JUDGE; ev[]");
+    rows.row(
+        &S::auto().r(&PRE_EX).fs(Fsv::Run).p(P::T),
+        "./npm test",
+        r"JUDGE; ev[]; calls{W\npm}; rfs[W\npm]",
+    );
+    rows.row(
+        &S::auto().r(&PRE_EX),
+        "./npm test",
+        r"ASK-HS[exactly[unpinnedRun@W\npm]]; ev[]; calls{}",
+    );
     rows.done();
 }
 
@@ -212,6 +219,58 @@ fn t_a1_48_no_evidence_outside_auto() {
             "npm test --watch",
             "",
         );
+    }
+    rows.done();
+}
+
+/// T-A1-76: a rule whose verdict is `judge`, built through the API, has no effect in any mode and is never evidence (N6, A1-A18).
+#[test]
+fn t_a1_76_judge_rule_has_no_effect() {
+    let mut rows = Rows::new();
+    let judge = |spec: &str, label: &str| {
+        let mut r = crate::fixtures::parse_rule(spec, 0).expect("a rule");
+        r.id = id(label);
+        r.verdict = svapna_policy::Decision::Judge;
+        r
+    };
+    let with = svapna_policy::RuleSet::new(vec![
+        judge("allow shell npm test", "u-j1"),
+        judge("allow read C:/other/**", "u-j2"),
+        judge("allow write **", "u-j3"),
+        judge("allow shell ./build.sh", "u-j4"),
+        judge("allow read /.env", "u-j5"),
+    ]);
+    let without = svapna_policy::RuleSet::new(Vec::new());
+    let mut s = S::auto();
+    s.rules.clear();
+    let ctx = s.context();
+    for mode in [Mode::Ask, Mode::AcceptEdits, Mode::Auto] {
+        for p in [P::None, P::T] {
+            for text in [
+                "npm test",
+                "./build.sh",
+                "cat .env",
+                "cat < /c/other/a.txt",
+                "echo x > out.txt",
+                r"read:O\a.txt",
+                r"read:W\.env",
+                r"write:W\src\new.rs",
+                r"write:O\x.txt",
+            ] {
+                let a = crate::harness::action(text, &ctx);
+                let got = s.run_with(&a, &with, &p, mode);
+                let base = s.run_with(&a, &without, &p, mode);
+                if got.json != base.json {
+                    rows.fail(format!(
+                        "{mode:?} {p:?} {text}: {} differs from {}",
+                        got.json, base.json
+                    ));
+                }
+                if !got.v.evidence.is_empty() {
+                    rows.fail(format!("{mode:?} {text}: evidence {:?}", got.v.evidence));
+                }
+            }
+        }
     }
     rows.done();
 }

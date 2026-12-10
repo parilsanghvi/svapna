@@ -10,7 +10,7 @@ use svapna_policy::{
 };
 
 use crate::fuzz_gen::{Rng, gen_bytes_command, gen_path_case, gen_structured, reachable_rules};
-use crate::harness::{Fsv, Kp, NJ_RO, P, S, auto_alone, build_fs, h1_reason, lower, nx, switches};
+use crate::harness::{Fsv, Kp, P, S, auto_alone, build_fs, h1_reason, lower, nx, switches};
 use crate::support::{Fs, contract_problems, ctx0};
 
 /// How long each time-boxed case runs: `SVAPNA_FUZZ_SECS`, else 10 s.
@@ -86,6 +86,13 @@ pub const DOC: &[&str] = &[
     "deno run -A main.ts",
     "./python build",
     "./python python",
+    "node @scope/x.js",
+    "python name@1.py",
+    "python /dev/stdin",
+    "deno run npm:chalk@5.3.0",
+    "bun run test:unit",
+    "./time ls",
+    "./nice ./build.sh",
     "cat < /c/other/a.txt",
     "cat < /c/other/a.txt > out.txt",
     "cat <<< /c/other/a.txt",
@@ -282,19 +289,9 @@ fn seeds() -> Vec<String> {
     out
 }
 
-/// Drops the problems that are a mismatch with their own ignored test: `NJ_RO` (PA3) and PA21 beside a `userAsk` (Q12).
-fn known(problems: Vec<String>) -> Vec<String> {
-    problems
-        .into_iter()
-        .filter(|p| p != NJ_RO && !p.ends_with(Q12_MARK))
-        .collect()
-}
-
-const Q12_MARK: &str = "(a userAsk reason present)";
-
 /// Runs one input under `catch_unwind` and records any problem.
 fn guarded(fails: &mut Vec<String>, what: &str, f: impl FnOnce() -> Vec<String>) {
-    match catch_unwind(AssertUnwindSafe(f)).map(known) {
+    match catch_unwind(AssertUnwindSafe(f)) {
         Ok(p) if p.is_empty() => {}
         Ok(p) => fails.push(format!("{what}: {}", p.join("; "))),
         Err(_) => fails.push(format!("{what}: panicked")),
@@ -586,7 +583,7 @@ fn gen_rules(rng: &mut Rng, with_ask: bool) -> Vec<String> {
 }
 
 fn gen_setup(rng: &mut Rng, with_ask: bool) -> S {
-    let fs = *rng.pick(&[Fsv::A, Fsv::A, Fsv::NoPy, Fsv::Fold]);
+    let fs = *rng.pick(&[Fsv::A, Fsv::A, Fsv::NoPy, Fsv::Fold, Fsv::Run]);
     let p = match rng.below(6) {
         0 => P::None,
         1 => P::T,
@@ -812,13 +809,8 @@ fn properties(s: &S, a: &str, rng: &mut Rng) -> Vec<String> {
         _ => false,
     });
     if o3 && ask.decision != Decision::Deny && !(v.decision == Decision::Ask && v.hard_stop) {
-        let mark = if has(v, ReasonKind::UserAsk) {
-            Q12_MARK
-        } else {
-            ""
-        };
         out.push(format!(
-            "PA21: Ask has an O3 reason, Auto {:?} hardStop {} {mark}",
+            "PA21: Ask has an O3 reason, Auto {:?} hardStop {}",
             v.decision, v.hard_stop
         ));
     }
@@ -1070,9 +1062,8 @@ fn t_a1_57_properties() {
     report("T-A1-57", n, &fails);
 }
 
-/// PA12's "an ASK-HS stays ASK-HS" (Q12) with user ask rules in the generated rule sets.
+/// PA12's "an ASK-HS stays ASK-HS" (O2, H2) with user ask rules in the generated rule sets.
 #[test]
-#[ignore = "A1 mismatch: T-A1-57 PA12 (Q12) adding a user ask rule that hits a hard-stop unit drops hardStop"]
 fn t_a1_57_pa12_hard_stop_stays() {
     let _heavy = crate::support::fuzz_guard();
     let mut rng = Rng::new(seed() ^ 0x5712);
@@ -1091,9 +1082,8 @@ fn t_a1_57_pa12_hard_stop_stays() {
     report("T-A1-57 PA12", n, &fails);
 }
 
-/// PA21 with user ask rules in the generated rule sets (Q12), its failures beside a `userAsk` reason included.
+/// PA21 with user ask rules in the generated rule sets (O2, H2).
 #[test]
-#[ignore = "A1 mismatch: T-A1-57 PA21 (Q12) a user ask rule on an O3 unit leaves Auto ask without hardStop"]
 fn t_a1_57_pa21_with_user_ask_rules() {
     let _heavy = crate::support::fuzz_guard();
     let mut rng = Rng::new(seed() ^ 0x5721);
@@ -1118,7 +1108,6 @@ fn t_a1_57_pa21_with_user_ask_rules() {
 
 /// PA3: a not-fully-parsed Auto verdict has no `autoJudge` reason, the O4 one included.
 #[test]
-#[ignore = "A1 mismatch: T-A1-57 PA3 (N3, Q1) a covered outside < read in a not-fully-parsed action gives autoJudge/ro"]
 fn t_a1_57_pa3_no_auto_judge_when_not_fully_parsed() {
     let mut rows = crate::harness::Rows::new();
     let s = S::auto().r(&["u-ro=allow read C:/other/**"]);

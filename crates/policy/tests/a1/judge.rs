@@ -372,20 +372,24 @@ fn t_a1_44_no_name_list_in_the_source() {
     assert!(text.contains("\"run\""), "S2d's \"run\" is in the source");
 }
 
-/// T-A1-43: `npm test; npm test` has one `autoJudge` reason per simple command.
+/// T-A1-43: reasons identical in every field are listed once, so `npm test; npm test` has one `autoJudge` reason (O6).
 #[test]
-#[ignore = "A1 mismatch: T-A1-43 npm test; npm test gives one autoJudge reason, the case says AJ(2)"]
 fn t_a1_43_repeated_command() {
     let mut rows = Rows::new();
     rows.row(
         &S::auto(),
         "npm test; npm test",
-        "JUDGE; fp; ev[]; AJ(2); total=2",
+        "JUDGE[exactly[autoJudge/sd@npm test]]; fp; ev[]",
     );
     rows.row(
         &S::auto().r(&["R1W"]),
         "npm test; npm test",
-        "JUDGE; fp; ev[u-first]; AJ(2)",
+        "JUDGE[exactly[autoJudge/sd@npm test]]; fp; ev[u-first]",
+    );
+    rows.row(
+        &S::auto(),
+        "npm test; npm test --watch",
+        "JUDGE; fp; AJ(2); total=2",
     );
     rows.done();
 }

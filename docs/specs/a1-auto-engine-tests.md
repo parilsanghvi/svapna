@@ -4,6 +4,8 @@ Test agent, 10 Dec. Source: `docs/specs/a1-auto-engine.md` on `main` at fed839f 
 
 Updated the same day for the spec's revision for Paril's 10 Dec calls (S2a's new wording, S2b, S2c, S2d, `runFiles` in V2, and the O3, S1, S2, M5, N1, N4, C4, Z6, A1-A2, A1-A6 and A1-A14 lines that follow), read from the working tree of `E:\svapna-scratch\v2-a1` together with the matching changes to A2 I2 and A3 S1, S2, S6, J1, J2, J4 and P5. That revision answers Q4 (mostly), Q5, Q6, Q8 and Q9; the cases now test the answers. A later revision the same day carries the reviewer's answers to Q4c and Q18 to Q23 (S2a to S2d, the new S2e, V2, C4, A1-A6, Z6, A3 S2 and S6); those answers are asserted too.
 
+Updated 11 Dec for the reviewer's rulings (commit 26aff79: O's opening, O1 to O4, O6, S2, S2c, S2f, N6 and A1-A16 to A1-A18) on the coder's questions and on the mismatches the automation found (the `a1` test target, `crates/policy/tests/a1`). Q1, Q7 (for hard links) and Q12 are answered, and their cases test the answers. Where the automation showed that a case was wrong rather than the code, the case is fixed: T-A1-16, T-A1-18, T-A1-20, T-A1-23, T-A1-26, T-A1-32, T-A1-37, T-A1-43, T-A1-45, T-A1-62 and T-A1-66. T-A1-73 to T-A1-76 are new, for A1-A16 to A1-A18, S2f and N6.
+
 Where a case depends on an ambiguity it says "pending Qn" and tests the default reading named there. The questions are at the end.
 
 ## Conventions used by every case
@@ -97,7 +99,7 @@ special  W\node_modules\x\index.js   file, links = 2
          W\runlink.sh                symlink, final W\build.sh
          W\net                       symlink, remote = true
          W\ERR                       ERR
-absent   W\test  W\run  W\task  W\build  W\server  W\x.py  W\y.py  W\missing.py  W\missing.sh  W\nope.sh
+absent   W\test  W\run  W\task  W\build  W\server  W\x.py  W\y  W\y.py  W\npm  W\time  W\nice  W\missing.py  W\missing.sh  W\nope.sh
          W\lint  W\dev  W\missing.ts  W\src\b
          W\app.mjs  W\out.txt  W\src\new.rs  W\src\gen\a.rs  W\newdir  O\x.txt  O\f  O\tool2.exe
 ```
@@ -107,6 +109,8 @@ absent   W\test  W\run  W\task  W\build  W\server  W\x.py  W\y.py  W\missing.py 
 **FS-A-NOPY** is FS-A with `W\python` absent (A1-A6's "no file `python`" state).
 
 **FS-A-FOLD** is FS-A with two more folders, `W\test` and `W\build`, which leave the `absent` list (S2b's `deno` and `bun` exception: `bun test` with a `test/` folder, `bun run build` with a `build/` folder). They are not in FS-A itself because T-A1-31 to T-A1-33, T-A1-35 and T-A1-71 need `W\test` and `W\build` missing. Only the rows that say FS-A-FOLD use it; every other row keeps FS-A. `W\src`, `W\scripts`, `W\tools` and `W` are already folders in FS-A.
+
+**FS-A-RUN** is FS-A with the files `W\npm`, `W\time`, `W\nice`, `W\@scope\x.js` and `W\name@1.py` and the folder `W\@scope` (T-A1-45's `./npm test`, T-A1-74 and T-A1-75). Only the rows that say FS-A-RUN use it, since T-A1-45 and the S2a rows need `W\npm` missing in FS-A.
 
 ### Notation
 
@@ -125,7 +129,7 @@ absent   W\test  W\run  W\task  W\build  W\server  W\x.py  W\y.py  W\missing.py 
 Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT determinism with a fresh FR and fresh KP, RT JSON round trip, RC, KC). In addition:
 
 **For every Auto evaluation:**
-- **NJ** (N3) `fullyParsed: false` ⇒ the decision is `ask` with `hardStop: true`, or `deny`; and the verdict has no `autoJudge` reason (pending Q1).
+- **NJ** (N3) `fullyParsed: false` ⇒ the decision is `ask` with `hardStop: true`, or `deny`; and the verdict has no `autoJudge` reason (O3, O4; Q1 answered).
 - **NA** (O8, N2) a shell verdict with any simple command whose word list is not empty is never `allow`.
 - **HS** (H1) `hardStop` is true exactly when the decision is `ask` and (some reason is one of H1's pairs: `alwaysAsk/sha`, `outsideWorkspace/wo`, `outsideWorkspace/opa`, `gitFolder/gpa`, `hardLink/hl` with reason decision ask, `notFullyParsed`, `powershell`, `unpinnedRun`; or the reason list is empty, M4).
 - **JS** (O6, M5) a `judge` verdict has `hardStop` false, at least one `autoJudge` reason, is fully parsed (shell), and has no reason of kind `userDeny`, `secretFile`, `svapnaHome`, `token`, `refusedPath`, `alwaysAsk`, `userAsk`, `gitFolder`, `hardLink`, `notFullyParsed`, `powershell` or `unpinnedRun`, and no `outsideWorkspace` reason with rule `wo`, `opa` or `ro`.
@@ -320,7 +324,7 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 | `echo cargo publish` | `ASK[userAsk:u-cp]` (raw text, W7), `hardStop` false, `ev[]` (no allow rule covers `echo`) |
 | `cargo build` | `JUDGE[autoJudge/sd@cargo build]`, `ev[u-cargo]`, offer none (Ask allows it, so it offers nothing) |
 | `cargo publish && rm -rf /c/other` | `ASK-HS[userAsk:u-cp, outsideWorkspace/opa@C:\other]` (H2) |
-| `cargo publish` (powershell) | `ASK-HS[userAsk:u-cp, powershell]` (H2; pending Q12) |
+| `cargo publish` (powershell) | `ASK-HS[userAsk:u-cp, powershell]` (O2, H2) |
 
 - Runs: [U].
 
@@ -329,15 +333,15 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 
 | Rules | Action | Expected |
 | --- | --- | --- |
-| `ask shell python`, `allow shell python` | `python -c 1` | `ASK-HS[userAsk, notFullyParsed]` (H2; pending Q12), `ev[]` |
-| `ask write C:/other/**` | file write `C:\other\x.txt` | `ASK-HS[userAsk, outsideWorkspace/wo]` (H2; one unit hit by both, pending Q12) |
+| `ask shell python`, `allow shell python` | `python -c 1` | `ASK-HS[userAsk, notFullyParsed]` (O2, H2), `ev[]` |
+| `ask write C:/other/**` | file write `C:\other\x.txt` | `ASK-HS[userAsk, outsideWorkspace/wo]` (O2, H2: one unit hit by both lists both) |
 | `ask read C:/other/**` | file read `C:\other\a.txt` | `ASK[userAsk]`, `hardStop` false, offer none (without the rule it offers, T-A1-38) |
 | `ask read C:/other/**`, `allow read C:/other/**` (u-ro) | file read `C:\other\a.txt` | `ASK[userAsk]`, not `judge`, `ev[u-ro]`, offer none |
 | `ask read docs/**` | file read `W\docs\a.md` | `ASK[userAsk]`, `hardStop` false (beats O5) |
 | `ask write *.lock` | `cp x Cargo.lock` | `ASK[userAsk]`, `hardStop` false (W9) |
-| `ask write *.lock` | `cp x /c/other/Cargo.lock` | `ASK-HS[userAsk, outsideWorkspace/opa]` (pending Q12) |
+| `ask write C:/**/*.lock` | `cp x /c/other/Cargo.lock` | `ASK-HS[userAsk, outsideWorkspace/opa]` (O2, H2; the rule is absolute because a relative pattern's base is the workspace, P2.1 R2, so `*.lock` doesn't reach `C:/other`) |
 | `ask shell npm test` | `npm test` | `ASK[userAsk]`, offer none (beats O6) |
-| `ask shell ./build.sh`, `KP-F` | `./build.sh` | `ASK-HS[userAsk, unpinnedRun]` (pending Q12) |
+| `ask shell ./build.sh`, `KP-F` | `./build.sh` | `ASK-HS[userAsk, unpinnedRun]` (S2, H2) |
 | `ask read /.env` | `cat .env` | `DENY[secretFile]` (O1 first) |
 | `ask shell git push`, `deny shell git push` | `git push` | `DENY[userDeny]` |
 
@@ -379,12 +383,12 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 **T-A1-18 Hard stops survive allow rules**
 - Verifies: A1-A5 (last clause), N2, O7, EV1.
 - Rules, in this order: u-bash `allow shell bash`, u-python `allow shell python`, u-node `allow shell node`, u-ls `allow shell ls`, u-rm `allow shell rm`, u-cat `allow shell cat`, u-echo `allow shell echo`, u-cp `allow shell cp`, u-cd `allow shell cd`, u-sudo `allow shell sudo`, u-npm `allow shell npm test`, u-wx `allow write C:/other/x.txt`, u-wo `allow write C:/other/**`, u-ro `allow read C:/other/**`, u-wh `allow write C:/Users/me/.svapna/**`, u-gci `allow shell Get-ChildItem`.
-- Every row of T-A1-17 gives the same decision, `hardStop`, reason kinds and rules (ignoring evidence) as with RB, and offer none. Evidence by row number: 1 `ev[u-wx, u-wo]`; 2 `ev[u-echo, u-wo]`; 3 `ev[u-rm]`; 4 `ev[u-cat]` (a read rule covers only file reads and `<` targets, so not `u-ro`); 5 `ev[u-wh]` (pending Q2); 6 `ev[u-ls]`; 7 to 16 `ev[]` (not fully parsed, E1 step 5's condition fails); 17 `ev[]` (E5); 18 `ev[u-rm, u-npm]` (rule-set order); 19 `ev[u-cat]`.
+- Every row of T-A1-17 gives the same decision, `hardStop`, reason kinds and rules (ignoring evidence) as with RB, and offer none. Evidence by row number: 1 `ev[u-wx, u-wo]`; 2 `ev[u-echo, u-wo]`; 3 `ev[u-rm]`; 4 `ev[u-cat]` (a read rule covers only file reads and `<` targets, so not `u-ro`); 5 `ev[u-wh]` (pending Q2); 6 `ev[u-ls]`; 7 `ev[]`; 8 `ev[u-cp]` (fully parsed, so E1 step 5's conditions hold); 9 to 16 `ev[]` (not fully parsed, E1 step 5's condition fails); 17 `ev[]` (E5); 18 `ev[u-rm, u-npm]` (rule-set order); 19 `ev[u-cat]`.
 - Runs: [U].
 
 **T-A1-19 Every not-fully-parsed form is a hard stop (Z2)**
 - Verifies: O3, Z2, N3, P4, P5, W15, W22.
-- Rules: R1W. Every row: `ASK-HS[notFullyParsed]`, no `autoJudge` reason (pending Q1), offer none, `ev[]`, `calls{}`.
+- Rules: R1W. Every row: `ASK-HS[notFullyParsed]`, no `autoJudge` reason (O3), offer none, `ev[]`, `calls{}`.
 - Runners and leaving the process tree: `xargs rm`, `find . -exec rm {} \;`, `parallel echo ::: a`, `watch ls`, `nohup ls`, `setsid ls`, `stdbuf -o0 ls`, `winpty ls`, `busybox ls`, `sudo ls`, `doas ls`, `gsudo ls`, `runas /user:x ls`, `start ls`, `schtasks /create`, `at 10:00`, `wmic process`, `wsl ls`, `explorer.exe .`, `rundll32 x`, `mshta x`, `cscript x.vbs`, `wscript x.vbs`, `regsvr32 x.dll`.
 - git forms: `git -c credential.helper=x push`, `git -c core.pager=x log`, `git -C .. status`, `git --git-dir=x status`, `git --work-tree=x status`, `git --exec-path=x status`, `git --config-env=a=B status`, `git config user.name x`, `git config --global credential.helper x`, `git submodule foreach ls`, `git bisect run make`, `git rebase -x make`, `git push --receive-pack=x`, `git push --exec=x`, `git clone -u x url`, `git fetch --upload-pack=x`.
 - Builtins and shell changes: `eval ls`, `source x.sh`, `. ./x.sh`, `exec ls`, `coproc ls`, `f() { ls; }; f`, `alias ll=ls`, `trap 'rm x' EXIT; ls`, `set -e; ls`, `shopt -s globstar`, `ls &`, `ls & rm x`.
@@ -394,7 +398,7 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 - Wrappers not in P6: `time -p ls`, `nice -10 ls`, `timeout --foreground 5 ls`, `command -v npm`, `env ls`, `env`.
 - Untracked `cd`: `cd "$X" && ls`, `cd missing && cat ../x`, `cd src; cat x`, `cd -P src && ls`, `cd - && ls`.
 - Text-level: `npm test\r\n`, `npm test U+202E x`, `echo 'abc` (unterminated), `;` (parser error), 65 nested subshells around `ls`, a 100,001-character `echo -aaa…`.
-- Compound: `npm test && bash -c ls` with `allow shell npm test` → `ASK-HS[notFullyParsed]`, no `autoJudge` for `npm test` either (pending Q1), `ev[]`.
+- Compound: `npm test && bash -c ls` with `allow shell npm test` → `ASK-HS[notFullyParsed]`, no `autoJudge` for `npm test` either (O3), `ev[]`.
 - Runs: [U].
 
 **T-A1-20 Outside path arguments, every spelling (Z4)**
@@ -409,7 +413,7 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 | `cat ~/svwt/efgh5678/x` (another chat's clone) | `C:\Users\me\svwt\efgh5678\x` |
 | `cat ..`, `cat C:/w` | `C:\w` |
 | `rm -rf /`, `cat /usr/bin/x` | under G |
-| `shutdown /s`, `taskkill /f /im x.exe` (a Windows-style switch is a path-looking word, W1, so Git Bash's `/s` maps under G) | under G |
+| `shutdown /s`, `taskkill /f /im x.exe` (a Windows-style switch is a path-looking word, W1, and the shipped mount table puts drives at `/`, so `/s` is the drive root) | `S:\` and `F:\` |
 | `cd link && cat a.txt` | `C:\other` (the `cd` target) and `C:\other\a.txt` |
 | `cp a.tar /c/other/`, `rsync -a . /c/other`, `ln -s /c/other x`, `npm --prefix /c/other install`, `tar -C /c/other -xf a.tar`, `curl -o /c/other/f https://example.com`, `cp a.tar --target-directory=/c/other` | `C:\other` or `C:\other\f` |
 | `python /c/other/x.py` with `KP-T` | `C:\other\x.py` (also its `runsFile` and `rfs[C:\other\x.py]`) |
@@ -443,7 +447,7 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 - Verifies: I4, P5, O3, N3, and P2.1 round 6's fix (eb13e6d: a value the engine can't map is unknown, with no profile fallback).
 - CTX-A-TMPHOME: `cat ~/x`, `cat $HOME/x`, `cat "${HOME}/x"`, `cat --file=~/x`, `echo x > ~/f`, `cd ~ && ls`, `rm -rf ~` → each `ASK-HS[notFullyParsed]`, never queried at or under T, never `judge`; `cat x` → `JUDGE`; `cat '%USERPROFILE%\notes.txt'` → `ASK-HS[outsideWorkspace/opa@C:\Users\me\notes.txt]`, fully parsed (`USERPROFILE` is still known).
 - CTX-A-UNCHOME: `cat ~/x`, `cat $HOME/x`, `cat '%USERPROFILE%\x'`, `cat $USERPROFILE/x`, `rm -rf ~` → each `ASK-HS[notFullyParsed]`; `echo x > ~/f` → `ASK-HS` or `DENY[refusedPath]`, never `judge` or `allow`; FR is never queried for any `\\server` path (RC); `cat x` → `JUDGE`.
-- CTX-A-RELHOME: `cat ~/x`, `cat --file=~/x` → `ASK-HS[notFullyParsed]`, never resolved against the start folder.
+- CTX-A-RELHOME: `cat --file=~/x` → `ASK-HS[notFullyParsed]`. `cat ~/x` → `JUDGE[exactly[autoJudge/sd@cat me/x]]`, fully parsed, `pa[W\me\x]`: Ask gives the same fully parsed path (`ask[defaultAsk]`, `pa[W\me\x]`), and Auto matches Ask. Whether a relative `HOME` should resolve against the start folder is a P2.1 question (Q25).
 - Runs: [U].
 
 **T-A1-24 Mount tables other than the shipped one (#114)**
@@ -464,7 +468,7 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 - Verifies: O3 (`.git` and hard-link bullets), W17, W22, O5.
 - `.git`, rules R1W: `cp x .git/hooks/pre-commit`, `cat .git/config`, `ls .GIT`, `ls gl/`, `cat sub/.git`, `bash .git/hooks/pre-commit` → each `ASK-HS[gitFolder/gpa]`; `cat < .git/config` → `ASK-HS[gitFolder/gpa]` (pending Q7). Not `.git`: `ls .gitignore`, `git status`, `git log`, `git add .github/x` → `JUDGE`. Contrast: file read `W\.git\config` → `ALLOW[insideWorkspace/ri]`; `echo x > .git/x` → `DENY[gitFolder]`.
 - A command word under `.git` is no path argument: `./.git/hooks/pre-commit` with `KP-T` → `JUDGE`, `calls{W\.git\hooks\pre-commit}`; with `KP-F` → `ASK-HS[unpinnedRun@W\.git\hooks\pre-commit]`. (A3 S4 answers false for it, since no baseline tree holds `.git`.)
-- Hard links: `cat node_modules/x/index.js`, `cat hl.sh`, `rm hl.sh`, `cp hl.sh x`, `bash hl.sh` → each `ASK-HS[hardLink/hl]` with reason decision ask; `cat < hl.sh` → same (pending Q7); `echo x > hl.sh` → `DENY[hardLink]`; `./hl.sh` (a command word, not an argument) with `KP-T` → `JUDGE`, `calls{W\hl.sh}`.
+- Hard links: `cat node_modules/x/index.js`, `cat hl.sh`, `rm hl.sh`, `cp hl.sh x`, `bash hl.sh` → each `ASK-HS[hardLink/hl]` with reason decision ask; `cat < hl.sh` → `DENY[hardLink]` in Auto and `deny[hardLink]` in Ask (O1: a hard-linked redirect target, a `<` target included, is a deny); `echo x > hl.sh` → `DENY[hardLink]`; `./hl.sh` (a command word, not an argument) with `KP-T` → `JUDGE`, `calls{W\hl.sh}`.
 - Runs: [U].
 
 **T-A1-27 Redirects and write targets**
@@ -495,7 +499,7 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 | `git push` | `deny shell git push` | `DENY[userDeny]` |
 | `type .env`, `Get-Content ~/.ssh/id_rsa` | RB | `DENY[secretFile]` |
 | `Remove-Item -Recurse $HOME\.svapna`, `ls $env:SVAPNA_HOME` | RB | `ASK-HS[alwaysAsk, powershell]` |
-| `git commit -m x` | `ask shell git commit` | `ASK-HS[userAsk, powershell]` (H2; pending Q12) |
+| `git commit -m x` | `ask shell git commit` | `ASK-HS[userAsk, powershell]` (O2, H2) |
 
 - Also: FR has no query in any row; offer none in every row.
 - Runs: [U].
@@ -557,7 +561,7 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 
 | Action | Why it is not a file run |
 | --- | --- |
-| `bun test`, `deno task build`, `deno fmt`, `bun install`, `python build` (alone in its action), `node server`, `ruby rake`, `python x.` | a bare missing word (`x.` has its only `.` last, and W1 doesn't match it) |
+| `bun test`, `deno task build`, `deno fmt`, `bun install`, `python build` (alone in its action), `node server`, `ruby rake`, `python y.` | a bare missing word (`y.` has its only `.` last, and W1 doesn't match it; no file `W\y`. `python x.` would not do, since `x.` resolves to the existing `W\x`) |
 | `bun run dev`, `bun run lint`, `deno run dev` | S2d's script word is bare and missing |
 | `npm test && bun test` | `exactly[autoJudge/sd@npm test, autoJudge/sd@bun test]`: `npm`'s `test` is a bare argument, so it doesn't name `W\test` (the engine has no name list to know `npm test` writes nothing, N4) |
 | `bun run lint && bun run test` | `exactly[autoJudge/sd@bun run lint, autoJudge/sd@bun run test]`: every other word is bare |
@@ -636,14 +640,14 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 | `/c/w/c1/python tools/x.py`, `time ./python tools/x.py` | FS-A | `KP{W\tools\x.py}` | `ASK-HS[exactly[unpinnedRun@W\python]]` |
 | `cd tools && ../python x.py` | FS-A | `KP{W\tools\x.py}` | `ASK-HS[unpinnedRun@W\python]`, plus `cd`'s own `autoJudge`; the second command has the `rfs` above |
 | `./python missing.py` | FS-A | `KP-T` | `ASK-HS[exactly[unpinnedRun@W\missing.py]]`, `rfs[W\python, W\missing.py]`, `rf` `W\missing.py`, `calls{W\python}` |
-| `./python build` (`build` bare, missing, named nowhere else) | FS-A | `KP-F` | `ASK-HS[exactly[unpinnedRun@W\python]]`, `rfs[W\python]`, no `rf` (the bare word is no file run) |
-| `./python build` | FS-A | `KP-T` | `JUDGE`, `rfs[W\python]`, no `rf` |
+| `./python build` (`build` bare, missing, named nowhere else) | FS-A | `KP-F` | `ASK-HS[exactly[unpinnedRun@W\python]]`, `rfs[W\python]`, `rf` `W\python`, Ask's value (the bare word is no file run) |
+| `./python build` | FS-A | `KP-T` | `JUDGE`, `rfs[W\python]`, `rf` `W\python` |
 
 - A command word outside the clone is as today, so only the script is a run file: `/c/other/python.exe tools/x.py` and `/usr/bin/bash build.sh` with `KP-F` → `ASK-HS[exactly[unpinnedRun@<script>]]`, `rfs[W\tools\x.py]` and `rfs[W\build.sh]`, `calls` never holding the command word; with `KP-T` → `JUDGE`.
 - A path command word that is itself the runs file is listed once: `./build.sh` → `rfs[W\build.sh]`.
 - Two commands: `./build.sh && ./python tools/x.py` with `KP-F` → three `unpinnedRun` reasons; the first command's report has `rfs[W\build.sh]`, the second's `rfs[W\python, W\tools\x.py]` (V2: "every run file of the action in command order").
 - The same file as command word and script word: `./python python` with `KP-F` → `rfs[W\python]` and exactly one `unpinnedRun@W\python` (S2c: listed once, one reason); with `KP-T` → `JUDGE`, `rfs[W\python]`.
-- In `ask` and `acceptEdits`: `./python tools/x.py` gives today's verdict (GE), `rf` `W\tools\x.py`, no `runFiles` key. With the scripts switch on for ask, `allow shell ./python` (u-p) and `KP{W\tools\x.py}`: `ask` → `allow[userAllow:u-p]`, `calls{W\tools\x.py}`: S2c changes nothing outside Auto (S3 checks only `runs_file`).
+- In `ask` and `acceptEdits`: `./python tools/x.py` gives today's verdict (GE), `rf` `W\tools\x.py`, no `runFiles` key. With the scripts switch on for ask, `allow shell ./python` (u-p) and `KP{W\tools\x.py}`: `ask` → `ask[defaultAsk]`, `calls{}`, main's P2.1 behaviour (the rule doesn't match `./python tools/x.py`): S2c changes nothing outside Auto.
 - Runs: [U].
 
 ---
@@ -755,7 +759,8 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 | `cd src && cargo build`, `npm test \| tee log.txt`, `[[ -f x ]] && npm test` | `AJ(2)` |
 | `if true; then npm test; fi`, `while true; do :; done` | `AJ(2)` |
 | `{ npm test; } > out.txt`, `for i in a b; do npm test; done > out.txt` | `AJ(1)` plus `insideWorkspace/wi@W\out.txt` (the compound's redirect entry gets no `autoJudge`) |
-| `npm test; npm test` | `AJ(2)` |
+| `npm test; npm test` | `exactly[autoJudge/sd@npm test]`: reasons identical in every field are listed once (O6) |
+| `npm test; npm test --watch` | `AJ(2)` |
 
 - With an allow rule for the row's command (`allow shell <first word>`, and `allow! shell <whole command>` for the one-command rows): the same reasons and `JUDGE`, never `allow` (O7), and the rule ids in `ev`.
 - Runs: [U].
@@ -779,7 +784,9 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 | --- | --- |
 | `npm test --watch` | `JUDGE`, `ev[u-pre, u-ex]` |
 | `npm test` | `JUDGE`, `ev[u-pre]` |
-| `npm testing`, `./npm test`, `npm Test`, `npm --silent test` | `JUDGE`, `ev[]` |
+| `npm testing`, `npm Test`, `npm --silent test` | `JUDGE`, `ev[]` |
+| `./npm test` on FS-A-RUN with `KP-T` (`W\npm` exists and is known, so only evidence is tested) | `JUDGE`, `ev[]`, `calls{W\npm}`, `rfs[W\npm]` |
+| `./npm test` on FS-A (`W\npm` missing) | `ASK-HS[exactly[unpinnedRun@W\npm]]` (S2a, S2c), `ev[]`, `calls{}` |
 | `time npm test`, `command npm test`, `nice -n 5 npm test`, `timeout 5 npm test` | `JUDGE`, `ev[u-pre]` (P6 forms; pending Q16) |
 | `FOO=1 npm test` | `ASK-HS[notFullyParsed]`, `ev[]` |
 | `NPM test`, `npm.cmd test`, `"npm" test`, `npm 'test'`, `npm test extra` | `JUDGE`, `ev[u-pre]` |
@@ -946,7 +953,7 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
   - **PA9** (S2, S2c) Auto with `KP-T` against `KP-F`: the same except that `KP-F` adds one `unpinnedRun` per `runFiles` entry that exists as a file, in a fully parsed action, with what follows from it (decision, `hardStop`, offer, `autoJudge` of that command); S2a's and S2b's `unpinnedRun` reasons are the same under both.
   - **PA10** (O7, N2) Adding a user allow rule in Auto: an `allow` stays `allow`; a non-`allow` never becomes `allow`; `hardStop` never changes; the decision changes only from O4's `ASK[outsideWorkspace/ro]` to `JUDGE` (a read rule), or from `DENY[secretFile]` to `ASK[secretFile]` on a file action (an anchored literal rule of the same class); `evidence` only grows.
   - **PA11** Adding a user deny rule never lowers the decision (`allow < judge < ask < deny`).
-  - **PA12** (H2) Adding a user ask rule never lowers the decision; a `deny` stays `deny`; an `ASK-HS` stays `ASK-HS` (pending Q12).
+  - **PA12** (H2) Adding a user ask rule never lowers the decision; a `deny` stays `deny`; an `ASK-HS` stays `ASK-HS` (O2).
   - **PA13** (M3) For fully parsed A and B and each of `;`, `&&`, `\|\|`, `\|`: rank(A op B) ≥ max(rank(A), rank(B)); if A is `ASK-HS` and A op B is `ask`, then A op B is `ASK-HS`.
   - **PA14** (M3) `A; B` and `B; A` give the same decision, `hardStop`, reason multiset and `evidence` (S2a: a named path counts before or after the run, Q4c).
   - **PA15** (N1, M5, R2) NX in Ask and Accept edits; RK in Auto.
@@ -1008,7 +1015,7 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 
 **T-A1-62 Auto verdict goldens (the shape A3 carries)**
 - Verifies: V1, V2, R1, Protocol, A2 I2.
-- [U] Golden JSON, pinned at automation and reviewed: (a) `npm test` with `allow shell npm test` → `JUDGE`, `evidence`, no offer; (b) `npm test` with RB → `JUDGE` with the exact offer; (c) `./build.sh` with `KP-F` → `ASK-HS` `unpinnedRun`; (d) file read `C:\other\a.txt` → `ASK` with a file offer; (e) `cat < /c/other/a.txt` with `readTargets`; (f) `""` → M4; (g) `cat .env` → `DENY` with no `hardStop` or `evidence` key; (h) file write `W\src\new.rs` → `ALLOW`; (i) file read `C:\other\a.txt` with a read allow rule → `JUDGE` `autoJudge/ro`; (j) `./python tools/x.py` with `KP-F` → `ASK-HS` with two `unpinnedRun` reasons and `runFiles` [`W\python`, `W\tools\x.py`]; (k) `bun run x.ts` with `KP-T` → `JUDGE` with `runsFile` and `runFiles`. Field names camelCase; `hardStop` present only when true; `evidence`, `readTargets` and `runFiles` only when not empty.
+- [U] Golden JSON, pinned at automation and reviewed: (a) `npm test` with `allow shell npm test` → `JUDGE`, `evidence`, no offer; (b) `npm test` with RB → `JUDGE` with the exact offer; (c) `./build.sh` with `KP-F` → `ASK-HS` `unpinnedRun`; (d) file read `C:\other\a.txt` → `ASK` with a file offer; (e) `cat < /c/other/a.txt` with `readTargets`; (f) `""` → M4; (g) `cat .env` → `DENY` with no `hardStop` or `evidence` key and no `autoJudge` reason: its two `secretFile` reasons match Ask's list, `.env` then `C:\w\c1\.env`; (h) file write `W\src\new.rs` → `ALLOW`; (i) file read `C:\other\a.txt` with a read allow rule → `JUDGE` `autoJudge/ro`; (j) `./python tools/x.py` with `KP-F` → `ASK-HS` with two `unpinnedRun` reasons and `runFiles` [`W\python`, `W\tools\x.py`]; (k) `bun run x.ts` with `KP-T` → `JUDGE` with `runsFile` and `runFiles`. Field names camelCase; `hardStop` present only when true; `evidence`, `readTargets` and `runFiles` only when not empty.
 - [R] The PR lists the new wire names (`auto`, `judge`, `autoJudge`, `unpinnedRun`, `hardStop`, `evidence`, `readTargets`, `runFiles`) for A3.
 - Runs: [U] + [R].
 
@@ -1031,7 +1038,7 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 **T-A1-66 `Judge` can't reach the wire in A1; the two agent edits**
 - Verifies: C3 (A3 owns the end-to-end test, A3-A19), Protocol ("No wire change in A1"), A0 plan row 8, M5.
 - [S] Outside `crates/policy` (its source and tests), no Rust file names `Mode::Auto`: A1 adds no daemon path into Auto (the plan: "`ChatMode` has no `auto` yet").
-- [S] No Rust or Markdown file under `crates/` names `ChangedByAgent` or `changed_by_agent`; `crates/agent/src/permit.rs` and `crates/agent/tests/p2_3/a_find.rs` build their input with `known_run: None`, and their diffs against the merge base change only that.
+- [S] No Rust or Markdown file under `crates/` names `ChangedByAgent` or `changed_by_agent`; `crates/agent/src/permit.rs` and `crates/agent/tests/p2_3/a_find.rs` build their input with `known_run: None`. The agent crate's diff against the merge base holds only that and the placeholder lines that make it compile, in `permit.rs` and `run/call.rs`: `Judge | Ask` → `"ask"` (and the ask path in the call loop), `AutoJudge` → `DefaultAsk`, `UnpinnedRun` → `ScriptChanged`, `hard_stop: false` and `evidence: Vec::new()`; rustfmt's re-indented lines count as unchanged. The check doesn't flag its own search strings.
 - [S] `crates/protocol` and its golden fixtures are unchanged against the merge base.
 - [U] The agent crate's P2.3 and P2.4 test suites pass with no other change.
 - [R] If agent code must name `Decision::Judge` to compile, it treats it as the ask path (holds the call, never runs it), never logs or sends the word `judge`, and the PR says so; if that code is a pure function, a [U] test feeds it a `Judge` verdict and checks both (pending Q13).
@@ -1161,13 +1168,50 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 
 ---
 
+## A1-A16 to A1-A18: the reviewer's rulings (O1, O2, S2, S2c, S2f, N6)
+
+**T-A1-73 Reasons add up after O1 (A1-A16)**
+- Verifies: A1-A16, O's opening, O1 (an unblocked secret), O2, O3, S2 ("the check is made whatever else the command hit"), H2, Z3.
+
+| Rules | Predicate | Action | Expected |
+| --- | --- | --- | --- |
+| `allow write C:/other/.env` (u-env, literal) | `none` | file write `C:\other\.env` | `ASK-HS[secretFile/sf@C:\other\.env with reason decision ask, outsideWorkspace/wo@C:\other\.env]`, offer none, `ev[u-env]` |
+| `ask write C:/other/**` | `none` | file write `C:\other\x.txt` | `ASK-HS[exactly[userAsk, outsideWorkspace/wo@C:\other\x.txt]]`, offer none |
+| `ask shell ./build.sh` | `KP-F` | `./build.sh` | `ASK-HS[exactly[userAsk, unpinnedRun@W\build.sh]]`, offer none, `calls{W\build.sh}` |
+| `ask shell ./build.sh` | `KP-T` | `./build.sh` | `ASK[exactly[userAsk]]` (O2 alone is no hard stop) |
+| `deny shell ./build.sh` | `KP-F` | `./build.sh` | `DENY[userDeny, unpinnedRun@W\build.sh]` (S2: beside a deny, the verdict stays deny) |
+
+- Runs: [U].
+
+**T-A1-74 Script words P2.1 doesn't treat as paths (S2f, A1-A17)**
+- Verifies: S2f, S2, S2a, S2d, O3 (not-fully-parsed bullet), V2, KC.
+- FS-A-RUN. `node @scope/x.js` and `python name@1.py`: with `KP-F` → `ASK-HS[exactly[unpinnedRun@<file>]]`, fully parsed, offer none, `calls{<file>}`, `rfs[<file>]`; with `none` → the same, `calls{}`; with `KP-T` → `JUDGE`, `AJ(1)`, `calls{<file>}`, `rfs[<file>]`. The files are `W\@scope\x.js` and `W\name@1.py`.
+- Under `none`, `KP-F` and `KP-T`: `python /dev/stdin` and `node /dev/stdin` → `ASK-HS[notFullyParsed]`, ParseCause `interpreter`, no `autoJudge`, no `unpinnedRun`, no `runFiles`, `calls{}`, offer none; `deno run npm:chalk@5.3.0` and `bun run test:unit` (no such file) → `JUDGE`, `AJ(1)` and nothing else, no `runFiles`, `calls{}`.
+- Runs: [U].
+
+**T-A1-75 Wrapper words given as paths (S2c, A1-A18)**
+- Verifies: S2c (wrapper words), S2, S2a, P2.1 P6, V2, KC, N1.
+- FS-A-RUN. `./time ls`: `KP-F` → `ASK-HS[exactly[unpinnedRun@W\time]]`, fully parsed, offer none, `calls{W\time}`, `rfs[W\time]`; `KP-T` → `JUDGE`, `AJ(1)`, `calls{W\time}`. On FS-A (`W\time` missing), with `KP-T` → `ASK-HS[exactly[unpinnedRun@W\time]]`, `calls{}`.
+- `time ls` under every predicate → `JUDGE`, `AJ(1)` and nothing else, no `runFiles`, `calls{}`.
+- `./nice ./build.sh`: `KP-F` → `ASK-HS[exactly[unpinnedRun@W\nice, unpinnedRun@W\build.sh]]` in that order (word order), `rfs[W\nice, W\build.sh]`; `KP{W\build.sh}` → `ASK-HS[exactly[unpinnedRun@W\nice]]`; `KP-T` → `JUDGE`, `AJ(1)`, `calls{W\nice, W\build.sh}`.
+- In `ask` and `acceptEdits`, `./time ls` has no `runFiles` and `calls{}`.
+- A path command word outside the clone that is not an interpreter is a run file (S2c's revised wording): T-A1-31 (`C:/other/tool2.exe`, missing) and T-A1-34 (`/c/other/tool.exe`) cover it.
+- Runs: [U].
+
+**T-A1-76 A rule whose verdict is `judge` (N6, A1-A18)**
+- Verifies: N6, EV1, R6.
+- A rule set built through the API (not the rules file, which accepts only allow, ask and deny) with five user rules whose verdict is `judge`: shell `npm test`, shell `./build.sh`, read `C:/other/**`, read `/.env`, write `**`. In `ask`, `acceptEdits` and `auto`, under `none` and `KP-T`, for `npm test`, `./build.sh`, `cat .env`, `cat < /c/other/a.txt`, `echo x > out.txt`, file reads `C:\other\a.txt` and `W\.env`, and file writes `W\src\new.rs` and `C:\other\x.txt`: the verdict's JSON equals the one with no user rules, and `evidence` is empty. Whether `RuleSet` lists such a rule as invalid is not asserted.
+- Runs: [U].
+
+---
+
 ## Count
 
-72 cases, T-A1-01 to T-A1-72, holding several hundred rows. Automatable: all but the [R] parts. [U]: 01, 03 to 43, 45 to 54, 58 to 67, 69 to 72 (some with [S], [P] or [R] parts); [P]: 44, 57, and parts of 06, 39, 46, 52, 54, 61, 71; [F]: 55, 56; [B]: 68; [S]: 02 and parts of 01, 44, 66, 67; review only: parts of 02, 62, 66.
+76 cases, T-A1-01 to T-A1-76, holding several hundred rows. Automatable: all but the [R] parts. [U]: 01, 03 to 43, 45 to 54, 58 to 67, 69 to 76 (some with [S], [P] or [R] parts); [P]: 44, 57, and parts of 06, 39, 46, 52, 54, 61, 71; [F]: 55, 56; [B]: 68; [S]: 02 and parts of 01, 44, 66, 67; review only: parts of 02, 62, 66.
 
 ## Coverage map (spec clause → cases)
 
-T1: 17, 55. T2: 20, 21, 63. T3, T4: 30, 31, 34 (A3 owns the predicate's meaning). T5: 43, 59, 57 (PA13). T6: 17, 52. M1: 08, 10, 54. M2: 07, 08. M3: 43, 59, 57 (PA13, PA14, PA22). M4: 42, 52, 53. M5: 03, 48, 52, 55, 71. O1: 11 to 14, 57 (PA6). O2: 15, 16, 57 (PA12, PA20). O3: 17 to 29, 30, 31, 33, 37, 69, 70, 72, 57 (PA21). O4: 38, 39, 57 (PA19). O5: 21, 27, 41, 42. O6: 43, 44, 61. O7: 41, 43, 57 (PA10). O8: 41, 42, 57 (PA1, PA2). H1: 52, shared HS. H2: 15, 16, 29, 52. H3: 50, 53. S1: 34, 35, 37, KC. S2: 30, 37, 54, 57 (PA8, PA9). S2a: 31, 32, 33, 69. S2b: 69, 70, 35, 71. S2c: 34, 36, 37, 71, 57 (PA25). S2d: 32, 35, 36, 69, 71. S2e: 35, 36, 71, 72. S3: 05, 06, 54. S4: 67. EV1: 12 to 18, 45 to 47. EV2: 45, 46, shared EVS. EV3: 45 (prefix and exact alike), A3 and A2 own the rest. EV4: 48, NX. L1: 49 to 51, OPA. L2: 49. L3: 15, 16, 50, 51. R1: 08, 10, 61. R2: RK, 41. V1: 08, 09, 62. V2: 08, 09, 38, 40, 69, 71, 57 (PA7, PA8, PA25). V3: 60, DT. C1, C2: A3's. C4: A3's; 70 and 71 check the list it gets. C3: 66 (A3-A19 end to end). Protocol: 08, 10, 62, 66. N1: 03, 48, 71, NX. N2: 18, 43, 57 (PA10). N3: 19, 22, 72, NJ. N4: 32, 43, 44, 69. N5: 55, 56, 67. A1-A1: 02 to 06. A1-A2: 07 to 10. A1-A3: 11 to 14. A1-A4: 15, 16. A1-A5: 17 to 29. A1-A6: 30 to 37, 69 to 72. A1-A7: 38 to 40. A1-A8: 41, 42. A1-A9: 43, 44. A1-A10: 45 to 48. A1-A11: 49 to 51. A1-A12: 52, 53. A1-A13: 54. A1-A14: 55 to 57. A1-A15: 58. A0 plan row 8: 66; row 9: 01; G5: 02. A3 J4: 40, PI, 57 (PA8). Z1: 05, 54. Z2: 19. Z3: 14. Z4: 17, 20. Z5: 49, 50. Z6: 36, 72.
+T1: 17, 55. T2: 20, 21, 63. T3, T4: 30, 31, 34 (A3 owns the predicate's meaning). T5: 43, 59, 57 (PA13). T6: 17, 52. M1: 08, 10, 54. M2: 07, 08. M3: 43, 59, 57 (PA13, PA14, PA22). M4: 42, 52, 53. M5: 03, 48, 52, 55, 71. O (opening): 16, 73. O1: 11 to 14, 26, 73, 57 (PA6). O2: 15, 16, 73, 57 (PA12, PA20). O3: 17 to 29, 30, 31, 33, 37, 69, 70, 72, 74, 75, 57 (PA21). O4: 38, 39, 57 (PA3, PA19). O5: 21, 27, 41, 42. O6: 43, 44, 61. O7: 41, 43, 57 (PA10). O8: 41, 42, 57 (PA1, PA2). H1: 52, shared HS. H2: 15, 16, 29, 52, 73. H3: 50, 53. S1: 34, 35, 37, KC. S2: 30, 37, 54, 73, 57 (PA8, PA9). S2a: 31, 32, 33, 45, 69. S2b: 69, 70, 35, 71. S2c: 31, 34, 36, 37, 45, 71, 75, 57 (PA25). S2d: 32, 35, 36, 69, 71. S2e: 35, 36, 71, 72. S2f: 74. S3: 05, 06, 54. S4: 67. EV1: 12 to 18, 45 to 47. EV2: 45, 46, shared EVS. EV3: 45 (prefix and exact alike), A3 and A2 own the rest. EV4: 48, NX. L1: 49 to 51, OPA. L2: 49. L3: 15, 16, 50, 51. R1: 08, 10, 61. R2: RK, 41. V1: 08, 09, 62. V2: 08, 09, 38, 40, 69, 71, 57 (PA7, PA8, PA25). V3: 60, DT. C1, C2: A3's. C4: A3's; 70 and 71 check the list it gets. C3: 66 (A3-A19 end to end). Protocol: 08, 10, 62, 66. N1: 03, 48, 71, NX. N2: 18, 43, 57 (PA10). N3: 19, 22, 72, NJ. N4: 32, 43, 44, 69. N5: 55, 56, 67. N6: 76. A1-A1: 02 to 06. A1-A2: 07 to 10. A1-A3: 11 to 14. A1-A4: 15, 16. A1-A5: 17 to 29. A1-A6: 30 to 37, 69 to 72. A1-A7: 38 to 40. A1-A8: 41, 42. A1-A9: 43, 44. A1-A10: 45 to 48. A1-A11: 49 to 51. A1-A12: 52, 53. A1-A13: 54. A1-A14: 55 to 57. A1-A15: 58. A1-A16: 16, 73. A1-A17: 74. A1-A18: 75, 76. A0 plan row 8: 66; row 9: 01; G5: 02. A3 J4: 40, PI, 57 (PA8). Z1: 05, 54. Z2: 19. Z3: 14, 73. Z4: 17, 20. Z5: 49, 50. Z6: 36, 72.
 
 ## Spec questions
 
@@ -1175,18 +1219,18 @@ Each case marked "pending Qn" tests the default named here.
 
 | Q | Question | Default tested |
 | --- | --- | --- |
-| Q1 | O6 judges "every simple command that passed O1 to O3", and O3 says a not-fully-parsed unit adds no `autoJudge`. Does a simple command get an `autoJudge` reason when one of its own parts (its command against a user ask rule, a path argument, a write target, a `<` target) hit O1 to O3? And does any simple command of a not-fully-parsed action get one? | No to both: a simple command gets `autoJudge` only when none of its parts hit O1 to O3 (O4 and O5 hits on its targets don't stop it: A1-A9's `npm test > out.txt`, A1-A7's `cat < …`); a not-fully-parsed action has no `autoJudge` at all. This matches A1-A6's "one reason `unpinnedRun`". Tests assert absence only in the script rows and the not-fully-parsed rows. |
+| Q1 | (Answered by O3 and O4, 26aff79: no `autoJudge` beside `notFullyParsed`; a covered outside read in a not-fully-parsed action keeps the plain ask with the rule's id in `evidence`.) O6 judges "every simple command that passed O1 to O3", and O3 says a not-fully-parsed unit adds no `autoJudge`. Does a simple command get an `autoJudge` reason when one of its own parts (its command against a user ask rule, a path argument, a write target, a `<` target) hit O1 to O3? And does any simple command of a not-fully-parsed action get one? | No to both: a simple command gets `autoJudge` only when none of its parts hit O1 to O3 (O4 and O5 hits on its targets don't stop it: A1-A9's `npm test > out.txt`, A1-A7's `cat < …`); a not-fully-parsed action has no `autoJudge` at all. This matches A1-A6's "one reason `unpinnedRun`". Tests assert absence only in the script rows and the not-fully-parsed rows. |
 | Q2 | EV1 lists rules that "cover" a unit "whatever the decision", then says a read or write rule "allows" a read or write. Is a rule listed when its pattern matches but an earlier step decided the unit, so it couldn't allow it in Ask (an always-ask write in svapna home, a svapna home read, a secret `<` target, a glob rule against a secret, an allow rule beside a user deny)? | Yes: listed whenever its pattern matches under EV1's per-class conditions, whatever decided the unit. It only matters on verdicts that never reach the judge. |
 | Q3 | Is a simple command with no words (a bare redirect `> out.txt`, `< f`, a trailing assignment `npm test; X=1`) a simple command for O6 and O8? | No: `> out.txt` is `ALLOW` (O8's "only units are write targets"), `> /dev/null` and `< src/main.rs` give no reason and so M4's hard stop. A trailing assignment follows whatever P2.1's parse says (the code treats it as not fully parsed). |
 | Q4 | S2a's "names its resolved path elsewhere": (a) a write target of the same command, (b) a `<` target, (c) order, (d) `npm test && bun test`. | Answered by S2a (Paril, 10 Dec; (c) for arguments by the reviewer): (a) a redirect write target anywhere in the action counts, the command's own included, and its own argument doesn't; (b) a `<` target doesn't count; (c) order doesn't matter, for write targets and for another command's path-looking argument ("before or after it in the action": `python build && cp x ./build` hard-stops, T-A1-33; PA14); (d) only a path-looking argument of another command counts, so `npm test && bun test` goes to the judge. |
 | Q5 | S2a: what is "looks like a path"? | Answered by S2a's new wording: W1's path-looking test, or a `.` that is neither first nor last in the last component. `python v1.2` and `python .hidden` are file runs; `python x.` is not (T-A1-31, T-A1-32). |
 | Q6 | S2a: a candidate that exists as a folder. | Answered by S2b: `unpinnedRun` in every form, bare included (T-A1-70). Whether the folder is listed in `runFiles` is Q18. |
-| Q7 | O3's outside bullet excludes `<` targets explicitly. Do the svapna home, `.git` and hard-link bullets apply to `<` targets (`cat < .git/config`, `cat < ~/.svapna/config.toml`, `cat < hl.sh`)? V2 moves `<` targets out of `path_arguments` in Auto. | Yes: each is a hard stop, as P2.1 A1 counts redirect targets as path arguments and Ask asks for them today. |
+| Q7 | (Answered for hard links by O3, 26aff79: a hard-linked `<` target is O1's deny, T-A1-26. The svapna home and `.git` rows keep the default.) O3's outside bullet excludes `<` targets explicitly. Do the svapna home, `.git` and hard-link bullets apply to `<` targets (`cat < .git/config`, `cat < ~/.svapna/config.toml`, `cat < hl.sh`)? V2 moves `<` targets out of `path_arguments` in Auto. | Yes: each is a hard stop, as P2.1 A1 counts redirect targets as path arguments and Ask asks for them today. |
 | Q8 | (Gap.) `./python tools/x.py` never asked about `./python`. | Answered by S2c: a path command word inside the clone is a run file too (T-A1-37). |
 | Q9 | (Gap.) `deno run x.ts` and `bun run x.ts` never checked the file. | Answered by S2d: the script word is the word after `run` (T-A1-69). |
 | Q10 | Does a PowerShell verdict carry `notFullyParsed` as well as `powershell` (O3: "reasons `notFullyParsed` and, for PowerShell, `powershell`")? | `powershell` is required; `notFullyParsed` is allowed, as today's Ask verdict has it or not (GE decides). |
 | Q11 | M4: does the empty command's verdict stay with no reasons, or gain one? | No reasons; `ask` with `hardStop: true`. |
-| Q12 | "The first step that matches decides the unit" (O): when one unit is hit by a user ask rule (O2) and a hard stop (O3) at once (a file write outside under `ask write C:/other/**`; `cp x /c/other/Cargo.lock` under `ask write *.lock`; `python -c 1` under `ask shell python`; a PowerShell command under a raw ask rule), does O2 alone decide it, which would drop the O3 reason and so `hardStop`? H2 says the stricter prompt wins. | The unit lists both reasons and `hardStop` is true (H2). A user ask rule never turns a hard stop into an ordinary ask. |
+| Q12 | (Answered by O's opening and O2, 26aff79: O2 and O3 are both checked, every reason is listed, and the unit is a hard stop; T-A1-16, T-A1-73, PA12, PA21.) "The first step that matches decides the unit" (O): when one unit is hit by a user ask rule (O2) and a hard stop (O3) at once (a file write outside under `ask write C:/other/**`; `cp x /c/other/Cargo.lock` under `ask write *.lock`; `python -c 1` under `ask shell python`; a PowerShell command under a raw ask rule), does O2 alone decide it, which would drop the O3 reason and so `hardStop`? H2 says the stricter prompt wins. | The unit lists both reasons and `hardStop` is true (H2). A user ask rule never turns a hard stop into an ordinary ask. |
 | Q13 | If agent code matches `Decision` exhaustively, A1 must add a `Judge` arm although the plan says `permit.rs` changes only `known_run`. What should it do? | Treat it as the ask path (hold the call), never run it, never write `judge`; unreachable in A1 since nothing passes `Mode::Auto`. |
 | Q14 | Are descriptor read redirects (`0< f`, `3< f`) `<` targets for O4 and `readTargets`? | Yes. `<>` stays a write target (W21). |
 | Q15 | O4 offers L3's rule for a read of an outside folder (`list C:\other`); P2.4 T5 says a `list` or `search` prompt outside never offers it. Does the engine still put the offer on the verdict? | Yes, as Ask's verdict does today; P2.4 and A3 drop it. |
@@ -1198,11 +1242,12 @@ Each case marked "pending Qn" tests the default named here.
 | Q21 | Which run files does a command report when the action is not fully parsed? | Answered by V2: `runFiles` is empty for every command, and `runsFile` is what P2.1 reports today (T-A1-69, T-A1-71, T-A1-72, PA7, PA25). |
 | Q22 | The same file as command word and script word (`./python python`). | Answered by S2c: listed once, one `unpinnedRun` reason (T-A1-37, PA25). |
 | Q23 | A URL script word (`deno run https://example.com/x.ts`). | Answered by the new S2e: for any interpreter, S2d's included, a URL script word makes the action `notFullyParsed`, ParseCause `interpreter`, in Auto only (T-A1-72). |
+| Q25 | (A P2.1 question, raised by T-A1-23.) With a relative `HOME` (CTX-A-RELHOME, `HOME=me`), P2.1 resolves `cat ~/x` against the start folder to the fully parsed path `C:\w\c1\me\x`, inside the clone, while `cat --file=~/x` is not fully parsed. Should a relative `HOME` be a value the engine can't map (P2.1 round 6, eb13e6d), so `~` is unknown? | Auto matches Ask, whatever P2.1 decides: today `JUDGE` in Auto and `ask[defaultAsk]` in Ask, both with `pa[W\me\x]`. |
 | Q24 | Should S2b be narrowed for a bare `bun` or `deno` subcommand word that exists as a folder (`bun test` with a `test/` folder, `bun run build` with a `build/` folder)? | Answered by Paril (10 Dec) in S2b: when the command word's base name is `deno` or `bun` (W15 matching, as S2d), a bare script word that exists as a folder and doesn't look like a path (S2a) is not a file run and goes to the judge. Path-shaped forms (`bun run ./src`, `bun ./src`) still stop; `python src` and `node .` still stop (T-A1-70, T-A1-69, T-A1-35, T-A1-71). |
 
 Notes, not questions (each row tests the spec as written):
 
-- A command word outside the clone (`/c/other/tool.exe`) has no O3 outside reason: only the predicate stops it, and A3 S1 answers false outside. With `KP-T` the engine gives `JUDGE` (T-A1-34). S2c leaves an outside command word as today: it is a run file only when it is the runs file itself.
+- A command word outside the clone (`/c/other/tool.exe`) has no O3 outside reason: only the predicate stops it, and A3 S1 answers false outside. With `KP-T` the engine gives `JUDGE` (T-A1-34). By S2c's revised wording a path command word outside the clone that is not an interpreter is the command's run file, so S2 and S2a apply to it (T-A1-31, T-A1-34); an interpreter run by absolute path has only its script word as a run file (T-A1-37).
 - `./.git/hooks/pre-commit` and a hard-linked `./hl.sh` as command words get no `gitFolder` or `hardLink` reason (those bullets are for path arguments); only the predicate stops them, and A3 answers false for both (T-A1-26).
 - How many times the predicate is called for one path is unspecified; tests assert the set of paths, and that a "not known" answer is never lost (T-A1-34's `KP-flip` row).
-- A Windows-style switch is a path argument in Git Bash (W1): `shutdown /s` names `G\s` and is a hard stop in Auto (T-A1-20). An accepted cost of P2.1 A1, listed so it isn't a surprise in A5's needless-stop count.
+- A Windows-style switch is a path argument in Git Bash (W1): with the shipped mount table `shutdown /s` names the drive root `S:\` and is a hard stop in Auto (T-A1-20). An accepted cost of P2.1 A1, listed so it isn't a surprise in A5's needless-stop count.

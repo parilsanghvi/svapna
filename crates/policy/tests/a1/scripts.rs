@@ -147,9 +147,7 @@ const OUTSIDE_MISSING: &str = "C:/other/tool2.exe";
 fn t_a1_31_missing_files() {
     let mut rows = Rows::new();
     for (a, f) in T31 {
-        if a != OUTSIDE_MISSING {
-            t31_auto(&mut rows, a, f);
-        }
+        t31_auto(&mut rows, a, f);
     }
     let path_words = [
         "./missing.sh",
@@ -166,15 +164,6 @@ fn t_a1_31_missing_files() {
         };
         rows.row(&S::ask(), a, &format!("no:unpinnedRun; norfs{rf}"));
     }
-    rows.done();
-}
-
-/// T-A1-31: a missing command word outside the clone (`C:/other/tool2.exe`) is `unpinnedRun` too.
-#[test]
-#[ignore = "A1 mismatch: T-A1-31 C:/other/tool2.exe, a missing command word outside the clone, goes to the judge"]
-fn t_a1_31_missing_command_word_outside() {
-    let mut rows = Rows::new();
-    t31_auto(&mut rows, OUTSIDE_MISSING, r"O\tool2.exe");
     rows.done();
 }
 
@@ -319,7 +308,6 @@ fn t_a1_34_what_the_predicate_is_asked() {
 
 /// T-A1-34: a command word outside the clone is the runs file and a run file, so the predicate is asked about it.
 #[test]
-#[ignore = "A1 mismatch: T-A1-34 /c/other/tool.exe is not a run file and the predicate is never asked"]
 fn t_a1_34_outside_command_word_is_asked() {
     let mut rows = Rows::new();
     rows.row(
@@ -525,34 +513,40 @@ fn t_a1_37_command_word_too() {
     rows.done();
 }
 
-/// T-A1-37: `./python build` (a bare missing word named nowhere else) has no runs file.
+/// T-A1-37: `./python build` (a bare missing word named nowhere else) has Ask's runs file, the command word.
 #[test]
-#[ignore = "A1 mismatch: T-A1-37 ./python build reports runsFile C:\\w\\c1\\python"]
-fn t_a1_37_bare_script_word_no_runs_file() {
+fn t_a1_37_bare_script_word_runs_file() {
     let mut rows = Rows::new();
-    rows.row(&S::auto().p(P::F), "./python build", "norf");
-    rows.row(&S::auto().p(P::T), "./python build", "norf");
+    rows.row(
+        &S::auto().p(P::F),
+        "./python build",
+        r"rf=W\python; rfs[W\python]",
+    );
+    rows.row(
+        &S::auto().p(P::T),
+        "./python build",
+        r"rf=W\python; rfs[W\python]",
+    );
+    rows.row(&S::ask(), "./python build", r"rf=W\python; norfs");
     rows.done();
 }
 
-/// T-A1-32: `python x.` is a bare missing word.
+/// T-A1-32: `python y.` is a bare missing word (`W\y` doesn't exist; `x.` would resolve to the existing `W\x`).
 #[test]
-#[ignore = "A1 mismatch: T-A1-32 python x. names the existing FS-A file x, so it is a file run with runFiles, not a bare missing word"]
 fn t_a1_32_trailing_dot_word() {
     let mut rows = Rows::new();
     for p in [P::None, P::F, P::T] {
         rows.row(
             &S::auto().p(p),
-            "python x.",
+            "python y.",
             "JUDGE; AJ(1); total=1; no:unpinnedRun; norf; norfs; calls{}",
         );
     }
     rows.done();
 }
 
-/// T-A1-37: with the scripts switch on for ask, `allow shell ./python` allows `./python tools/x.py` in Ask.
+/// T-A1-37: with the scripts switch on for ask, `allow shell ./python` doesn't match `./python tools/x.py` in Ask (main's P2.1).
 #[test]
-#[ignore = "A1 mismatch: T-A1-37 allow shell ./python does not match ./python tools/x.py in Ask (defaultAsk, no predicate call)"]
 fn t_a1_37_ask_allow_rule_on_command_word() {
     let mut rows = Rows::new();
     rows.row(
@@ -561,7 +555,7 @@ fn t_a1_37_ask_allow_rule_on_command_word() {
             .r(&["u-p=allow shell ./python"])
             .p(P::only(&[r"W\tools\x.py"])),
         "./python tools/x.py",
-        r"allow[userAllow:u-p]; calls{W\tools\x.py}",
+        "ask[defaultAsk]; calls{}",
     );
     rows.done();
 }

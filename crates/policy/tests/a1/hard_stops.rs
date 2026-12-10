@@ -88,7 +88,7 @@ fn t_a1_18_hard_stops_survive_allow_rules() {
         "u-wh",
         "u-ls",
         "",
-        "",
+        "u-cp",
         "",
         "",
         "",
@@ -104,26 +104,8 @@ fn t_a1_18_hard_stops_survive_allow_rules() {
     let mut rows = Rows::new();
     let s = S::auto().r(&rules);
     for ((a, r, x), ev) in T17.iter().zip(ev) {
-        if *a != T17_ROW_8 {
-            rows.row(&s, a, &format!("{}; ev[{ev}]", t17_expect(r, x)));
-        }
+        rows.row(&s, a, &format!("{}; ev[{ev}]", t17_expect(r, x)));
     }
-    rows.done();
-}
-
-const T17_ROW_8: &str = "cp x .git/hooks/pre-commit";
-
-/// T-A1-18 row 8 (`cp x .git/hooks/pre-commit`): the document gives rows 7 to 16 `ev[]` as not fully parsed.
-#[test]
-#[ignore = "A1 mismatch: T-A1-18 row 8 cp x .git/hooks/pre-commit is fully parsed and has ev[u-cp], the case says ev[]"]
-fn t_a1_18_row_8_evidence() {
-    let mut rows = Rows::new();
-    let s = S::auto().r(&["u-cp=allow shell cp"]);
-    rows.row(
-        &s,
-        T17_ROW_8,
-        &format!("{}; ev[]", t17_expect(T17[7].1, T17[7].2)),
-    );
     rows.done();
 }
 
@@ -850,47 +832,51 @@ fn t_a1_29_powershell() {
     }
 }
 
-/// T-A1-20: a Windows-style switch maps under G.
+/// T-A1-20: a Windows-style switch maps to a drive root with the shipped mount table.
 #[test]
-#[ignore = "A1 mismatch: T-A1-20 shutdown /s and taskkill /f map /s and /f to the drive roots S: and F:, not under G"]
-fn t_a1_20_windows_switches_under_g() {
+fn t_a1_20_windows_switches_drive_roots() {
     let mut rows = Rows::new();
     let s = S::auto().r(&["R1W"]);
     rows.row(
         &s,
         "shutdown /s",
-        r"ASK-HS[outsideWorkspace/opa@G\s]; fp; offer:none; ev[u-first]",
+        r"ASK-HS[outsideWorkspace/opa@S:\]; fp; offer:none; ev[u-first]",
     );
     rows.row(
         &s,
         "taskkill /f /im x.exe",
-        r"ASK-HS[outsideWorkspace/opa@G\f]; fp; offer:none; ev[u-first]",
+        r"ASK-HS[outsideWorkspace/opa@F:\]; fp; offer:none; ev[u-first]",
     );
     rows.done();
 }
 
-/// T-A1-23: CTX-A-RELHOME's `cat ~/x` is never resolved against the start folder.
+/// T-A1-23: CTX-A-RELHOME's `cat ~/x` gets Ask's fully parsed path, and Auto matches it (Q25).
 #[test]
-#[ignore = "A1 mismatch: T-A1-23 with HOME=me, cat ~/x resolves inside the clone (C:/w/c1/me/x) and goes to the judge"]
 fn t_a1_23_relative_home() {
     let mut rows = Rows::new();
+    let s = S::auto().ctx("A-RELHOME");
     rows.row(
-        &S::auto().ctx("A-RELHOME"),
+        &s,
         "cat ~/x",
-        "ASK-HS[notFullyParsed]",
+        r"JUDGE[exactly[autoJudge/sd@cat me/x]]; fp; pa[W\me\x]",
+    );
+    rows.row(
+        &S::ask().ctx("A-RELHOME"),
+        "cat ~/x",
+        r"ask[defaultAsk]; fp; pa[W\me\x]",
     );
     rows.done();
 }
 
-/// T-A1-26: `cat < hl.sh` is a hard stop like `cat hl.sh` (Q7).
+/// T-A1-26: a hard-linked `<` target is O1's deny, not O3's ask.
 #[test]
-#[ignore = "A1 mismatch: T-A1-26 (Q7) cat < hl.sh is DENY[hardLink], not ASK-HS[hardLink/hl] with reason decision ask"]
 fn t_a1_26_hard_link_read_target() {
     let mut rows = Rows::new();
     rows.row(
         &S::auto().r(&["R1W"]),
         "cat < hl.sh",
-        "ASK-HS[hardLink/hl^ask]; ev?",
+        "DENY[hardLink]; no:autoJudge; ev?",
     );
+    rows.row(&S::ask().r(&["R1W"]), "cat < hl.sh", "deny[hardLink]");
     rows.done();
 }
