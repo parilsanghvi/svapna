@@ -205,3 +205,217 @@ Written from Z3.1 to Z3.7 with Paril's call 1: call 3 is always `rev-list --igno
 - **Q3** `bring_back` held or nothing to bring: `ok` or `error`? Default `ok`; `error` only when the operation returns an error.
 - **Q4** A missing git exe: is the failed start one `git_calls`? Default: yes, one per attempt.
 - **Q5** 16 c: main's outcome is recorded as GOLD first; the PR must match it.
+
+## PR 2B (Z5)
+
+Test agent, 10 Dec. Written from `docs/specs/perf-speed.md` "PR 2B (V2.1, #136)" (Z5.0 to Z5.7 and its "Test agent covers" line) and the context specs P1.2 (R1 to R8, S4 to S6, D6, the `meta.json` row, T-P1.2-124 to 131), P1.5 (M3, M6, W2), P1.1 (K12, G1), P2.5 (taskState, open task), P2.8 (R1.3, W3). No `crates/` file was read. Ids T-PERF-36 to T-PERF-67. Questions are at the end (Q6 onward); each case tests the default.
+
+Extra conventions for this section:
+
+- **STORE** = the P1.2 `support` harness (`Home`, temp root, injected clock) at store level. **DAEMON** = the daemon's in-process test harness (as `p1_4_log.rs`: real pipe, fake provider) with a `chat.list` / `chat.subscribe` client.
+- **ORACLE** = `jsonl::parse` (and, for derived values, the test's own reading of its result under the P1.2 T1 and T2 rules) run on the same bytes. **GOLD** as in PR 0: recorded once on main (`origin/main` before 2B) with `SVAPNA_PERF_RECORD=1`, committed under `crates/<crate>/tests/fixtures/perf/`, compared exactly (typed error variant, file name, line number, values). Where ORACLE can be computed in the test, ORACLE is preferred and GOLD is the fallback.
+- **Tails:** *clean* (ends in `\n`, every line valid); *torn* (last line non-JSON, no `\n`); *nonl* (last line a valid record, no `\n`).
+- **MARK** = whether the store holds the file as `Checked` and the bytes it read (seam in Q6). **MARKTASK** = the chat slot's last task mark (Q7). **CNT(file)** = the test-only counter of tail checks (full last-line inspections) the store did for a file (Q6).
+
+### Z5.0 probe
+
+**T-PERF-36 The probe runs and prints every metric**
+- Covers: Z5.0. [OD] `--ignored`, in the other agent's probe file; this case only checks the output.
+- Setup: the probe's seeded home (50 chats, about 300 MB, one 50 MB chat, some `broughtBack` / `bringBackHeld` records).
+- Steps: run the probe once on main and once on the PR.
+- Expected: exit 0 on both; the output has one line each for: daemon cold start (`repair_all` and `repair_bring_backs` until the pipe accepts), first `chat.list`, daemon peak memory, send-to-first-record in the 50 MB chat, replay of the 50 MB chat daemon side, replay client side; each a number with its unit; no assertion on any value; seeding is deterministic (a second run seeds the same record counts and byte sizes).
+
+### Z5.1 streaming load
+
+**T-PERF-37 `chat_meta` equals `jsonl::parse` on every file shape**
+- Covers: Z5.1, R1, R3, R4, R8, S5. [I] STORE, `crates/store/tests/p1_2/perf_stream.rs` (new module).
+- Rows (one chat folder each, `meta.json` valid, the file written by the test, not the store): a. missing `messages.jsonl`; b. empty (0 bytes); c. one record, clean; d. 1000 records, clean; e. torn tail after clean lines; f. nonl tail; g. last line a valid JSON object with `v` missing or 0, no final `\n`; h. the same with a final `\n`; i. last line valid with `seq` missing, no `\n`; j. last line with `seq` 0, final `\n`; k. a non-JSON line in the middle, clean lines after; l. a non-JSON line in the middle and a torn last line; m. a higher `v` on a middle line; n. a higher `v` on the last line; o. CRLF line endings throughout; p. a blank line in the middle; q. a UTF-8 BOM at the start; r. an invalid UTF-8 byte inside a middle line; s. an invalid UTF-8 byte in the last line (no `\n`); t. a whitespace-only last line; u. a JSON array and a JSON string as lines (valid JSON, not objects), in the middle and as the last line; v. a 3 MB single line with non-ASCII text; w. a record with `v` as a string, and one with `seq` as a float.
+- Steps: for each row call `chat_meta` (through `load_chat` and `list_chats`, the paths that use it) and ORACLE on the same bytes.
+- Expected: for `Ok` rows, `last_seq` is the highest stored `seq` (R8), the tail class (clean, torn, nonl) and the returned meta fields equal ORACLE's. For `Err` rows, the typed error variant (`CorruptLine`, `NewerFormat`, other), the file name and the 1-based line number equal ORACLE's, in every row. Rows g to j are `CorruptLine` (never torn); row n is `NewerFormat`; row l is `CorruptLine` for the middle line (its own number); rows e and s end torn. After an `Err` row, a following append returns the same error (S5).
+
+**T-PERF-38 Error precedence and line numbers**
+- Covers: Z5.1 (corrupt then newer, bad `seq` then newer), R4, S5. [I] STORE, same module.
+- Rows: a. line 3 non-JSON, line 7 higher `v`: `CorruptLine` line 3 (not `NewerFormat`); b. line 3 higher `v`, line 7 non-JSON: ORACLE's choice and line; c. line 4 bad `seq` (a duplicate of line 3), line 9 higher `v`: `NewerFormat`, not the `seq` error; d. line 4 bad `seq`, rest clean: the `seq` error with line 4; e. line 4 bad `seq` and line 6 non-JSON in the middle: `CorruptLine` line 6; f. bad `seq` on the last line, nothing after: the `seq` error with its own line number; g. line 4 bad `seq` and a torn last line: ORACLE's; h. row a with 100 000 valid lines between line 3 and line 7 (line numbers hold at scale).
+- Expected: every variant and line number equals ORACLE's on the same bytes. "Bad `seq`" rows use each rule `jsonl::parse` enforces: a duplicate, a decrease, zero, and a gap if ORACLE rejects a gap (Q11).
+
+**T-PERF-39 `load_chat` returns every record; `last_seq` is the stored maximum**
+- Covers: Z5.1, R8. [I] STORE.
+- Steps: a chat with 500 records of every record type the store writes (user, parts, tool, `taskState`, `harnessNote`, `broughtBack`, `bringBackHeld`, repair records); `meta.json` `lastSeq` set once lower and once higher than the file's maximum; `load_chat`.
+- Expected: all 500 records returned in order, each equal to `jsonl::parse`'s for that file; the meta's `lastSeq` is the highest stored `seq` in both cases, on disk after the reconcile as before; the next append has `seq` = max + 1, never a reused or skipped number.
+
+**T-PERF-40 Title and `lastActivityAt` from the same pass**
+- Covers: Z5.1 (T1, T2), T-P1.2-124 to 131. [I] STORE.
+- Rows: a. `meta.json` with neither field, first user message `["fix ", "the bug"]`: title `fix the bug`; b. `meta.json` with a title, transcript with a different first message: the meta title kept; c. no user message: no `title` key; d. the first user message after 30 assistant records; e. the cleaning cases of T-P1.2-126 (a) to (e) and the cuts of T-P1.2-127; f. `meta.json` without `lastActivityAt`, file mtime W set: the loaded value is W to the second; g. the same with no records: `createdAt` or absent as T-P1.2-131 (b); h. `meta.json` with `lastActivityAt`: kept, mtime ignored; i. the user message is the last line with no `\n` (nonl): title still set.
+- Expected: every value equals ORACLE's (derived from `jsonl::parse` records by the T1 and T2 rules) and main's GOLD; T-P1.2-124 to 131 pass unchanged.
+
+**T-PERF-41 Constant memory on a large file**
+- Covers: Z5.1. [OD] store only, run as a child process so the peak working set is its own.
+- Setup: a 300 MB `messages.jsonl` of 100-byte to 4 KB valid lines, clean; a second file of 40 000 small lines plus one 50 MB line.
+- Steps: the child runs `chat_meta` only (not `load_chat`), reads `PeakWorkingSetSize` before and after, prints both.
+- Expected: for the 300 MB file the growth is at most 32 MB; for the 50 MB-line file at most twice the longest line plus 32 MB; results equal ORACLE's. On main the same child prints a growth near the file size (both go in the PR). Time is printed, not asserted.
+
+### Z5.2 checked after load
+
+**T-PERF-42 Marked only after a clean load**
+- Covers: Z5.2, R3-1, S5. [I] STORE, `perf_stream.rs`.
+- Rows: a. clean tail, `seq` valid: MARK `Checked` with bytes read equal to the file length; b. torn: unmarked; c. nonl: unmarked; d. missing file: unmarked; e. a failed load (`CorruptLine`, `NewerFormat`, a `seq` error): unmarked, and a file marked by an earlier good load is forgotten (S5); f. empty file: as ORACLE's tail class (Q8); g. `load_chat` twice: MARK as after the first, bytes read equal to the current length; h. the file grows by store appends: MARK follows the bytes as today.
+- Expected: as listed; no case marks a file whose tail is not clean.
+
+**T-PERF-43 First append after each tail state**
+- Covers: Z5.2, R3, R3-1, S4, P1.2-A15. [I] STORE.
+- Rows: a. torn tail `{"v":1,"seq":4,"ty`: the first append cuts back to the last good newline, the cut bytes go to `messages.jsonl.torn` after a UTC time header line, the new line follows the last good line; b. a second cut later appends to the same `.torn` (S4); c. nonl tail: the first append inserts one `\n`, the record is kept, the new line follows, no `.torn`; d. missing file: the append creates the file (and the folder if absent) and writes one line; e. failed load (corrupt middle line): the append fails with the same typed error and the file is byte-identical; f. clean tail: one line written, no `.torn`, no extra `\n`.
+- Expected: resulting bytes and `.torn` contents equal main's GOLD for each row (same fixtures, injected clock); `lastSeq` is max + 1; a reload gives ORACLE-clean records.
+
+**T-PERF-44 A marked file's first append does not re-parse**
+- Covers: Z5.2. [I] STORE.
+- Steps: load a clean chat (1000 records), append one record; load a second clean chat, append twice; a torn chat (unmarked after load), append twice.
+- Expected: CNT(messages.jsonl) is 0 for the first and second append of a marked file; for the unmarked torn file CNT is 1 for the first append and 0 for the next; written lines equal main's GOLD.
+
+**T-PERF-45 A marked file whose length changed outside is checked as between two appends today**
+- Covers: Z5.2 ("compares the length as between any two appends today"). [I] STORE.
+- Steps: load a clean chat (marked); outside the store append a torn fragment (`{"v":1,"se`); append through the store. Then repeat with an outside append of a full valid line and `\n`.
+- Expected: the first case cuts the fragment to `.torn`, then writes the new line, exactly as two store appends with an outside change between them do on main (GOLD), CNT 1. The second case: the length differs, a check runs (CNT 1); the foreign record is kept; the new `seq` is the file's maximum + 1 as main gives.
+
+**T-PERF-46 Torn and nonl files after repair at start**
+- Covers: Z5.2, R3, W2. [I] DAEMON.
+- Setup: a home with three chats, tails torn, nonl and clean, each with a run left open (a `messageStarted` with no end).
+- Steps: start the daemon, wait until the pipe accepts, read each chat's file and `.torn`.
+- Expected: bytes equal main's GOLD in all three (repair records after the cut or the inserted `\n`); the torn chat has a `.torn` with the cut bytes; no file holds two half-lines; no panic in `daemon.log`.
+
+### Z5.3 last task mark
+
+**T-PERF-47 The mark equals `ChatHistory::apply` over the same records**
+- Covers: Z5.3, P2.5 taskState. [I] STORE, new module `perf_taskmark.rs`.
+- Rows (each a sequence of `taskState` records appended, then MARKTASK read, with the same sequence fed to `ChatHistory::apply` as the oracle): a. `running` t1; b. `running` t1, `waiting` t1; c. `running` t1, `stopped` t1, `running` t2; d. `finished` and `discarded`; e. an unknown `state` (`"bogus"`) after `running` t1: kept `running` t1; f. a record with no `taskId`: kept; g. a `taskId` that is a number, null or an object: kept; h. a `state` that is not a string: kept; i. a valid state with a new `taskId` replaces both; j. only unknown states ever: no mark; k. 5000 alternating records.
+- Expected: after each record MARKTASK equals `ChatHistory::apply`'s last task mark for the same prefix (task id and `TaskRunState`).
+
+**T-PERF-48 The mark after load equals the mark after appends**
+- Covers: Z5.3 (set by Z5.1's pass). [I] STORE.
+- Steps: build the rows of T-PERF-47 as files (written by the test); open a new store; load (and separately list without load, the cold path).
+- Expected: MARKTASK equals the oracle for every row; loading twice leaves it the same; a torn or nonl tail gives the mark from the valid records only; a failed load (`CorruptLine`) leaves no mark.
+
+**T-PERF-49 Quiet appends update the mark (repair records)**
+- Covers: Z5.3 (quiet appends included), W2. [I] DAEMON.
+- Setup: a chat whose last run was `running` t1 with no end (crash), `tasks.jsonl` has t1 open; a second chat whose task `tasks.jsonl` already ended.
+- Steps: start the daemon (repair appends its `taskState` quietly); `chat.list`; read MARKTASK.
+- Expected: MARKTASK equals the oracle over the stored records including the repair record; `chat.list` shows `openTask: true` for the first chat and `false` for the second.
+
+**T-PERF-50 `chat.list`'s flag equals main's, without reading the transcript**
+- Covers: Z5.3, P2.5 (`ChatInfo.openTask`, O1, O3, X6). [I] DAEMON.
+- Rows: a. no task ever; b. a running task, no end in `tasks.jsonl`; c. `finished`; d. `discarded`; e. `ended` reason `legacy`; f. `ended` `chatDeleted`; g. a workspace record that says the clone is missing or damaged (as `open_task`'s rules need); h. no `tasks.jsonl`; i. `tasks.jsonl` with a torn last line; j. a chat with an open task and a `stopped` last state; k. a `waiting` last turn (task stays open); l. 50 chats in one list, mixed.
+- Steps: `chat.list` on the new daemon and compare with main's GOLD (flags per chat). Then, with the chats loaded and warm, lock each `messages.jsonl` with deny-read sharing (Windows share mode 0) and call `chat.list` again.
+- Expected: `openTask` per chat equals GOLD in every row; with the transcripts locked, `chat.list` answers with the same flags and no error.
+
+**T-PERF-51 The mark survives meta replacement and goes with the slot**
+- Covers: Z5.3 ("dropped with the slot on `delete_chat`, carried or reset wherever `slot.meta` is replaced"). [I] STORE.
+- Steps: a chat with mark `(t1, running)`; then (a) a lazy `meta.json` write (M3: run start, run end, throttled); (b) a `title` or `lastActivityAt` update by an append; (c) a `lastSeq` reconcile on reload; (d) a state change `running` to `idle`; (e) `delete_chat`, then create and load a new chat; (f) `delete_chat`, then `load_chat` of the same id.
+- Expected: (a) to (d) MARKTASK stays `(t1, running)` unless an append changed it; (e) the new chat has no mark and the deleted one has no slot; (f) the load fails with main's error (R3-3: `tasks.jsonl` remains) and no old mark appears. `meta.json` never holds a task field (bytes equal GOLD).
+
+### Z5.4 directory checks
+
+**T-PERF-52 Folder removed mid-run fails the run**
+- Covers: Z5.4, D6. [I] STORE row and DAEMON row.
+- Steps: STORE: load a clean chat (marked), remove the chat folder with the test's own `remove_dir_all`, append. DAEMON: start a run (fake provider streaming), remove the folder after the first record, let the provider continue.
+- Expected: STORE: the append returns an I/O not-found error naming the path, and the folder is not recreated. DAEMON: the run ends as main ends a run whose append failed (Q12, GOLD for the shape), the daemon stays up, `chat.list` still answers, the folder is not recreated, no panic.
+
+**T-PERF-53 Directories are still created where the file is not marked**
+- Covers: Z5.4, R2. [I] STORE.
+- Rows: a. the first append to a brand-new chat creates folder and file; b. a torn (unmarked) file in an existing folder: append works; c. a never-loaded chat whose folder was removed: the append creates the folder as today; d. `log.jsonl` and `tasks.jsonl` appends with the folder missing: the folder is created; e. after `delete_chat` (R3-3: the folder keeps `tasks.jsonl`) remove the folder and append to `tasks.jsonl`: created as today; f. after a daemon-side delete the file is forgotten: MARK empty, and a chat created again with the same folder name (test only) creates the folder.
+- Expected: results equal main's (GOLD); the directory call is skipped only for a file whose MARK is `Checked`.
+
+**T-PERF-54 No directory call for a marked file**
+- Covers: Z5.4. [OD] STORE.
+- Steps: 10 000 appends to a marked chat file, with the harness's file-system call counter (or a process-monitor trace).
+- Expected: zero directory-create calls during the appends; on main one per append (both printed).
+
+### Z5.5 events serialized once
+
+**T-PERF-55 Old and new lines parse to equal JSON for every `ChatEvent`**
+- Covers: Z5.5, G1, M6. [U] in the protocol or daemon crate.
+- Setup: one fixture per `ChatEvent` variant, with every optional field present and absent; an exhaustive `match` helper so a new variant fails the test.
+- Steps: for each, build the line the old way (`serde_json::to_value(params)` into the notification, then to string) and the new way (the production function); parse both.
+- Expected: equal `serde_json::Value`s; one line (no raw `\n` inside, one trailing `\n`); `jsonrpc`, `method: "chat.event"` and the `params` shape unchanged, no id; `seq` present on every stored event (R8); key order is the struct's declared order, not alphabetical (asserted on at least three variants), so the bytes may differ from the old line; strings with ` `, quotes, backslashes, control characters and 4-byte scalars round-trip equal; a 1 MB text event is equal.
+
+**T-PERF-56 Live equals replayed**
+- Covers: Z5.5, P1.5 P1, G1, M6. [I] DAEMON.
+- Steps: a scripted run produces every kind of record (user message, parts, tool call and result, `taskState`, `taskFinished`, `harnessNote`, `broughtBack`, errors); client A subscribes before and collects live lines; client B subscribes afterwards with `afterSeq` 0 and collects replayed lines; `chat.get` for the same chat.
+- Expected: per `seq`, A's and B's lines parse to equal JSON and equal the `chat.get` event; the `seq` list has no gap or duplicate; no line carries a stored-only field (`partEnd.provider`, `partEnd.text`, `toolCall.provider`, `toolResult.modelCopy`, `userMessage.author`); the subscribe answer's `lastSeq` is the highest `seq`; every event is JSON-equal to main's GOLD.
+
+**T-PERF-57 Replay filtering is unchanged (consuming `event_of_record`)**
+- Covers: Z5.5 (keeps the `from_value` check). [I] DAEMON.
+- Setup: a stored file of valid records with, between them, records that are valid for the store but not events the protocol accepts: an unknown `type`, a known type with a wrong-typed field, a stored-only record kind such as `bringBackStarted`.
+- Steps: subscribe from 0; `chat.get`.
+- Expected: the replayed `seq` list and event JSON equal main's GOLD; the failing records are skipped exactly as before (same warning if main logs one); no line carries a stored-only field; `messages.jsonl` is byte-identical after the replay.
+
+**T-PERF-58 A serialization failure sends nothing and still updates the run state**
+- Covers: Z5.5. [I] DAEMON with the test-only failing payload (Q9).
+- Steps: with one subscriber, publish a `taskState running` whose params fail to serialize; then a normal event; then `chat.list`. Repeat with a failing `taskState finished`.
+- Expected: no line for the failing event reaches the subscriber, the next line is the normal event with the right `seq`; the log has one warning naming the event kind (not its content); the run continues; `open_task` is updated: after the failing `running`, `chat.list` shows `openTask: true`; after the failing `finished`, `false`; the stored record is intact and a later subscriber replays it if it serializes; no panic, other subscribers' connections stay open.
+
+**T-PERF-59 Event path cost**
+- Covers: Z5.5. [OD] daemon.
+- Steps: the probe's replay of the 50 MB chat and a 50-subscriber live run, each printing time and peak memory.
+- Expected: no assertion; main and PR numbers printed.
+
+### Z5.6 read cursor
+
+**T-PERF-60 Limits are measured from the line start**
+- Covers: Z5.6, K12. [U] `LineReader` over a fake `AsyncRead`.
+- Rows: a. one line of exactly 16 MiB (16 × 2^20 bytes) plus `\n`, alone: returned whole; b. 16 MiB + 1 byte then `\n`: TooLong; c. 16 MiB + 1 byte with no `\n`, then the reader pends: TooLong at once, without waiting for a `\n`; d. exactly 16 MiB with no `\n` yet: pending, not an error, then `\n`: the line; e. a 10 MB line consumed first, then a 16 MiB line in the same buffer: accepted (the head moved: `len - head` counts, not `len`); f. a 10 MB line consumed, then 16 MiB + 1 with no `\n`: TooLong; g. 1000 short lines consumed, then a 16 MiB + 1 line with no `\n`: TooLong as soon as more than 16 MiB are buffered after the head; h. 10 MB of consumed lines at the front and a new 1 MB line: accepted.
+- Expected: as listed, with chunk sizes 1 byte, 4 KB, 64 KB, 1 MiB and 16 MiB + 1; at the protocol level the error uses `id: null` (K12).
+
+**T-PERF-61 TooLong and invalid UTF-8 are unchanged (W2)**
+- Covers: Z5.6, W2, K12. [U] and [I] DAEMON over the real pipe.
+- Rows: a. an invalid byte in the middle of a line; b. at the start; c. a lone continuation byte before `\n`; d. a truncated multi-byte sequence at the end of a line; e. an invalid byte after 5 valid lines in the same chunk (the 5 lines are delivered first, then the error); f. TooLong after 5 valid lines in the same chunk; g. a valid multi-byte character split across two reads (not an error); h. on the pipe: -32700, `id: null`, connection closed for a and f.
+- Expected: the same errors, in the same order after the lines before them, as main (GOLD from a fixed script of chunks); what the reader returns on the next call after the error equals main's (GOLD).
+
+**T-PERF-62 Many lines in one read, and one line over many reads**
+- Covers: Z5.6. [U].
+- Rows: a. 100 000 lines of 40 bytes in one 4 MB read: every line in order, none lost or repeated; b. a line split across reads at every byte position (for a 200-byte line, and a line with 2-, 3- and 4-byte characters), alone and followed by a second line; c. `\n` at the very start of a read and at the very end of one; d. an empty line (`\n\n`) and a final line without `\n` at end of input (as main, GOLD); e. `\r\n` endings (as main); f. end of input with a partial line (as main); g. a property test: 200 seeds, a script of lines (lengths 0 to 5000, ASCII and UTF-8 mixed), random chunk sizes 1 to 70 000; the lines and errors equal the in-test reference splitter on `\n` (and main's GOLD for a fixed set of seeds).
+- Expected: lines equal the script's; no call returns a partial line or joins two lines.
+
+**T-PERF-63 Cancel safety mid-line**
+- Covers: Z5.6 (every head, scan and compaction update happens before an `.await`). [U] with a fake reader that pends on demand and `select!` / `timeout` to cancel.
+- Rows: a. half a line, then the reader pends; cancel `next_line`; the reader gives the rest: the next call returns the whole line once; b. cancel at each await point of a script (a loop cancelling after the first 1 to 200 polls); c. cancel just after a read that completed a line: the line is never lost and never delivered twice; d. cancel when the head is at the compaction threshold; e. cancel during a TooLong-sized partial line, then continue to the TooLong; f. 1000 random cancellations over a 10 000-line script.
+- Expected: across every cancellation the delivered lines equal the script's, in order, no loss, no duplicate, no corruption; an error appears once, at the same place as without cancellation.
+
+**T-PERF-64 The buffer stays bounded**
+- Covers: Z5.6 (compact when the head reaches the end or passes one read chunk). [U] with the test accessor for capacity and head (Q10).
+- Steps: a. 500 MB of 100-byte lines in 64 KB chunks, each line consumed; b. the same with a few lines left unconsumed at each chunk end; c. 1 MB lines for 200 MB; d. 1-byte lines for 50 million bytes; e. 10 lines of 16 MiB in a row; f. a reader that stalls mid-line for 1 000 000 polls.
+- Expected: capacity never exceeds the longest line in flight plus two read chunks plus a fixed slack stated in the test; the head is 0 when the buffer is empty, and at most one read chunk plus the line being read otherwise (checked after every call); in f the buffer does not grow; memory printed.
+
+**T-PERF-65 Same answers as main on a real pipe**
+- Covers: Z5.6, W2. [I] DAEMON.
+- Steps: a client sends 10 000 requests in one write, then in 1-byte writes, then a request split mid-character; then one oversized line.
+- Expected: every request answered exactly once, in order, JSON-equal to main's GOLD; the oversized line closes the connection with -32700 `id: null` after the earlier answers.
+
+### Z5.7 bring-back repair
+
+**T-PERF-66 `missing_events` yields the events main yielded**
+- Covers: Z5.7, P2.8 R1.3, W3, W5, M6. [I] DAEMON, with P2.8 `W` fixtures.
+- Setup: a transcript of 2000 mixed records (some large) with `broughtBack` records (some with their `taskBroughtBack` event stored, some without), `bringBackHeld` records (same), a `bringBackStarted` with neither, odd bring-back shapes (a missing `taskIds`, wrong-typed `paths`, an unknown field), and one record of another `type` that has a field no bring-back event could parse.
+- Steps: run the bring-back repair at start; read the events stored or sent, and the resulting file.
+- Expected: the missing events (which records, order, `seq`, content) equal main's GOLD in every row; records that are not bring-back events are ignored as before, with no error and no warning main did not give; a bring-back record that fails to deserialize is handled as on main; repair is idempotent (a second start adds nothing).
+
+### Whole PR
+
+**T-PERF-67 Stored and wire formats unchanged; earlier suites pass**
+- Covers: "Wire and stored types unchanged", R1 to R8, M3, K12, G1, #144's sidebar fields. [S] + CI + [I] DAEMON.
+- Steps: run T-PERF-56's scripted session on main and on the PR from the same seed and a fixed clock; compare the home trees.
+- Expected: `messages.jsonl`, `tasks.jsonl`, `log.jsonl` and `meta.json` byte-identical (only the live wire line may differ in key order, T-PERF-55); the count of `meta.json` writes in a 60-second fake-clock run is equal (M3); `PROTOCOL_VERSION` unchanged; P1.1, P1.2 (T-P1.2-124 to 131 included), P1.4, P1.5, P2.5 and P2.8 suites, PR 0's `perf_log` and PR 1 to 3's cases pass with no test edited.
+
+## PR 2B questions (each case tests the default)
+
+- **Q6** A seam to observe MARK (`Checked` plus bytes read) and CNT (tail checks per file). Default: test-only accessors on the store behind `cfg(any(test, feature = "test-seams"))`.
+- **Q7** A seam to read MARKTASK. Default: a test-only store accessor; the flag through `chat.list` is also tested without it (T-PERF-50).
+- **Q8** The empty file, and a file of one blank line: is the tail clean (and so marked)? Default: as `jsonl::parse` classifies it; an empty file is clean, marked with 0 bytes read.
+- **Q9** A seam to force `chat.event` serialization to fail (T-PERF-58). Default: a test-only payload whose `Serialize` returns an error, published through `publish_event`.
+- **Q10** A test accessor for `LineReader`'s buffer capacity and head. Default: `cfg(test)` methods `capacity()` and `head()`, or the `test-seams` feature if the reader is only visible to integration tests.
+- **Q11** What a "bad `seq`" is in T-PERF-38: the spec lists no rules. Default: whatever `jsonl::parse` rejects (duplicate, decrease, zero; a gap only if it rejects one); the cases follow ORACLE.
+- **Q12** What a run ends with when its folder vanishes (T-PERF-52). Default: what main gives for any failed append (an `error` outcome and a stopped run), no new error kind.
+- **Q13** Lines over 16 MiB inside `messages.jsonl`: `jsonl::parse` has no limit. Default: no limit in the store; the 50 MB line loads, as the probe's 50 MB chat needs.
+- **Q14** Is the `.torn` header time fixed in tests? Default: yes, the injected clock, so `.torn` bytes are compared exactly with main.
+
+### Answers to Q6 to Q14 (10 Dec, engineering defaults, on Paril's veto list in the PR)
+
+All nine defaults stand. Seams (Q6, Q7, Q9, Q10) follow whatever test-seam pattern the crates already use; a new cargo feature is added only if none fits, and never in a default build. Q8, Q11, Q12, Q13, Q14 behave as main and as `jsonl::parse`, with GOLD fixtures recorded on main first.
