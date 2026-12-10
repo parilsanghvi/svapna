@@ -137,7 +137,9 @@ fn t44_saved_to_always_stored() {
         "sub": "apply",
         "after": [{ "append": p(&w.co("src/b.txt")), "text": "!" }],
     });
-    let spy = w.lab.spy(&json!({ "hooks": [hook] }));
+    let mut second_hook = hook.clone();
+    second_hook["nth"] = json!(2);
+    let spy = w.lab.spy(&json!({ "hooks": [hook, second_hook] }));
     let env = w.lab.env_with_git(Some(spy.exe.clone()));
     let first = held(w.bring_with(&env, BringTrigger::Closed(T1)));
     assert!(first.saved_to.is_some());
@@ -157,9 +159,10 @@ fn t44_saved_to_always_stored() {
 fn t45_apply_failed_twice() {
     let w = world("t45a");
     w.task(T1, "done", edit_a3);
-    let spy = w
-        .lab
-        .spy(&json!({ "hooks": [{ "sub": "apply", "real": false, "exit": 1 }] }));
+    let spy = w.lab.spy(&json!({ "hooks": [
+            { "sub": "apply", "real": false, "exit": 1 },
+            { "sub": "apply", "real": false, "exit": 1, "nth": 2 },
+        ] }));
     let env = w.lab.env_with_git(Some(spy.exe.clone()));
     let first = held(w.bring_with(&env, BringTrigger::Closed(T1)));
     let second = held(w.bring_with(&env, BringTrigger::Click));
