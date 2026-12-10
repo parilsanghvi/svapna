@@ -652,6 +652,53 @@ fn t10_every_cygdrive_prefix_unknown() {
     assert!(fails.is_empty(), "{}", fails.join("\n"));
 }
 
+/// T-P2.3-10 (s), PR 144: only `etc\fstab` can put the drives at `/`; an `fstab.d` prefix other than `/` still moves them off and is unknown.
+#[test]
+fn t10_only_fstab_puts_drives_at_root() {
+    let lab = Lab::new("t10-s");
+    let bob_root = [("bob", "none / cygdrive binary,posix=0,noacl,user 0 0\n")];
+    let no_cygdrive = "C:/work /work ntfs binary 0 0\n";
+    let mut fails = Vec::new();
+    for (name, fstab, d, want_root) in [
+        ("no-fstab", None, &bob_root[..], false),
+        ("no-cyg-line", Some(no_cygdrive), &bob_root[..], false),
+        ("shipped", Some(SHIPPED), &bob_root[..], true),
+    ] {
+        let t = read_mounts(&install_with(&lab, name, fstab, d)).policy();
+        if t.drives_at_root != want_root {
+            fails.push(format!("{name}: drives at / should be {want_root}: {t:?}"));
+        }
+    }
+    let t = read_mounts(&install_with(
+        &lab,
+        "bob-mnt",
+        Some(no_cygdrive),
+        &[("bob", "none /mnt cygdrive binary 0 0\n")],
+    ))
+    .policy();
+    if t.drives_at_root || !has_unknown(&t, "/mnt") {
+        fails.push(format!("bob-mnt: drives off and /mnt unknown: {t:?}"));
+    }
+    assert!(fails.is_empty(), "{}", fails.join("\n"));
+}
+
+/// T-P2.3-10 (t), PR 144: a mount point named again, in any case, is listed once.
+#[test]
+fn t10_repeated_points_listed_once() {
+    let t = table(&format!(
+        "{SHIPPED}C:/work /work ntfs binary 0 0\nC:/w2 /work ntfs binary 0 0\nC:/w3 /WORK/ ntfs binary 0 0\n"
+    ));
+    let works = t
+        .unknown
+        .iter()
+        .filter(|u| u.eq_ignore_ascii_case("/work"))
+        .count();
+    assert_eq!(works, 1, "{t:?}");
+    let t = table(&format!("{SHIPPED}{}", "none /a b c\n".repeat(90_000)));
+    let a = t.unknown.iter().filter(|u| u.as_str() == "/a").count();
+    assert_eq!(a, 1, "(j) lists /a once: {} entries", t.unknown.len());
+}
+
 /// T-P2.3-10 (m), (n), (r), 10 Dec: every file in `etc\fstab.d` counts, and a file that exists but can't be read makes the table unknown.
 #[test]
 fn t10_fstab_d() {

@@ -1,7 +1,7 @@
 //! P2.1-A6: a hand-edited Git Bash `fstab` (T-P2.1-082, 10 Dec, #114).
 
 use svapna_policy::ParseCause as C;
-use svapna_policy::{Context, MountTable};
+use svapna_policy::{Action, Context, Mode, MountTable, RuleSet, ShellKind};
 
 use crate::support::{
     Allow, Ask, Deny, GIT_ROOT, K, Rows, T, allow_sh, allow_write, ctx_mounts, ctx0, deny_read,
@@ -38,7 +38,7 @@ fn ctx_unread() -> Context {
 
 /// Install folders and drive spellings a wrongly mapped path would reach (FS-MNT's "never queried").
 fn wrong_prefixes() -> Vec<String> {
-    ["mnt", r"c\", "work", "opt", r"w\"]
+    ["mnt", "c", "work", "opt", r"w\"]
         .iter()
         .map(|d| g(d).to_lowercase())
         .chain([r"c:\d\".to_owned(), r"c:\d".to_owned()])
@@ -48,22 +48,33 @@ fn wrong_prefixes() -> Vec<String> {
 /// Checks one row that must ask as not fully parsed, unresolvable, with no offer, no rule lifting it and nothing judged or queried at a wrong mapping.
 fn expect_nfp(out: &mut Rows, t: &T, cmd: &str) {
     t.fs.clear_calls();
-    let v = t.bash(cmd);
     let wrong = wrong_prefixes();
     let bad = |p: &String| wrong.iter().any(|x| p.starts_with(x.as_str()));
-    out.check(
-        v.decision == Ask
-            && !fully_parsed(&v)
-            && has(&v, K::NotFullyParsed)
-            && has_cause(&v, C::UnresolvablePath)
-            && v.offer.is_none()
-            && !has(&v, K::UserAllow)
-            && !has(&v, K::UserDeny)
-            && !path_args(&v).iter().any(bad)
-            && !write_targets(&v).iter().any(bad),
-        &format!("{cmd} (10 Dec: nfp)"),
-        &v,
-    );
+    let action = Action::Shell {
+        command: cmd.to_owned(),
+        shell_kind: ShellKind::Bash,
+    };
+    let rules = RuleSet::new(t.rules.clone());
+    for mode in [Mode::Ask, Mode::AcceptEdits] {
+        let v = if mode == t.mode {
+            t.eval(&action)
+        } else {
+            t.raw_eval(&action, mode, &rules)
+        };
+        out.check(
+            v.decision == Ask
+                && !fully_parsed(&v)
+                && has(&v, K::NotFullyParsed)
+                && has_cause(&v, C::UnresolvablePath)
+                && v.offer.is_none()
+                && !has(&v, K::UserAllow)
+                && !has(&v, K::UserDeny)
+                && !path_args(&v).iter().any(bad)
+                && !write_targets(&v).iter().any(bad),
+            &format!("{cmd} (10 Dec: nfp, {mode:?})"),
+            &v,
+        );
+    }
     let queried: Vec<String> =
         t.fs.calls()
             .into_iter()
@@ -286,6 +297,34 @@ fn t082_root_line_keeps_drives() {
         Ask,
         &[r"D:\elsewhere\a.txt".to_owned()],
     );
+    out.done();
+}
+
+/// T-P2.1-082 (e), (g), PR 144: a drive path is judged on its first component as written, `\` a separator, as bash reads it.
+#[test]
+fn t082_drive_component_as_written() {
+    let root = T::new()
+        .fs(fs_mnt())
+        .ctx(ctx_mounts(true, &["/"]))
+        .rules(mnt_rules());
+    let mut out = Rows::new();
+    for cmd in ["cat /c./x", "cat '/c /x'", "cat /c../x"] {
+        expect_nfp(&mut out, &root, cmd);
+    }
+    expect_parsed(
+        &mut out,
+        &root,
+        r"cat '/.\c/w/repo/src/main.rs'",
+        Allow,
+        &[w(r"src\main.rs")],
+    );
+    let t = T::new().fs(fs_mnt()).rules(mnt_rules());
+    for cmd in [
+        r"cat '/.\c/w/repo/src/main.rs'",
+        r"cat '/c\w\repo\src\main.rs'",
+    ] {
+        expect_parsed(&mut out, &t, cmd, Allow, &[w(r"src\main.rs")]);
+    }
     out.done();
 }
 
