@@ -598,8 +598,37 @@ impl Drop for CopyTemp {
     }
 }
 
+/// The clone folders one `copy_in` call has made, each made once (perf Z6.7).
+type MadeDirs = HashSet<PathBuf>;
+
+/// Makes `dst`'s parent folder the first time this copy-in sees it, marking it only once made; a failure fails as before.
+fn make_parent(dst: &Path, made: &mut MadeDirs) -> io::Result<()> {
+    if let Some(dir) = dst.parent()
+        && !made.contains(dir)
+    {
+        #[cfg(feature = "test-support")]
+        {
+            crate::seams::copy_count(|c| c.create_dir_all += 1);
+            if let Some(e) = crate::seams::dir_create_fault(dir) {
+                return Err(e);
+            }
+        }
+        fs::create_dir_all(dir)?;
+        #[cfg(feature = "test-support")]
+        crate::seams::dir_marked(dir);
+        made.insert(dir.to_path_buf());
+    }
+    Ok(())
+}
+
 /// Copies one file byte for byte, checking the opened handle so a swap after the check can't escape; up to 8 MiB through memory, a larger file streamed through a temp file in `temp_dir`, so the destination is untouched on any skip or failure (C3, perf Z6.6).
-fn copy_file(src: &Path, dst: &Path, temp_dir: &Path, halt: Halt<'_>) -> Result<CopyOutcome, Fail> {
+fn copy_file(
+    src: &Path,
+    dst: &Path,
+    temp_dir: &Path,
+    made: &mut MadeDirs,
+    halt: Halt<'_>,
+) -> Result<CopyOutcome, Fail> {
     let info = match fsinfo::entry_info(src) {
         Ok(info) => info,
         Err(e) => return Err(Fail::Msg(format!("{}: {e}", src.display()))),
@@ -651,9 +680,7 @@ fn copy_file(src: &Path, dst: &Path, temp_dir: &Path, halt: Halt<'_>) -> Result<
         };
         head.truncate(filled + n);
         if n == 0 {
-            if let Some(dir) = dst.parent() {
-                fs::create_dir_all(dir)?;
-            }
+            make_parent(dst, made)?;
             let mut out = fs::File::create(dst)?;
             out.write_all(&head)?;
             return Ok(CopyOutcome::Copied(byte_count(head.len())));
@@ -678,9 +705,7 @@ fn copy_file(src: &Path, dst: &Path, temp_dir: &Path, halt: Halt<'_>) -> Result<
         copied += byte_count(n);
     }
     drop(file);
-    if let Some(dir) = dst.parent() {
-        fs::create_dir_all(dir)?;
-    }
+    make_parent(dst, made)?;
     temp.replace(dst, halt)?;
     Ok(CopyOutcome::Copied(copied))
 }
@@ -745,6 +770,7 @@ fn copy_in(m: &Making<'_>, info: &CheckoutInfo, deadline: Instant) -> Result<Cop
         deadline,
     };
     let temp_dir = m.root.join(".git");
+    let mut made = MadeDirs::new();
     let mut to_copy = Vec::new();
     for entry in entries {
         match entry {
@@ -787,7 +813,13 @@ fn copy_in(m: &Making<'_>, info: &CheckoutInfo, deadline: Instant) -> Result<Cop
             report.skipped.push(skip(CopySkipReason::Link));
             continue;
         }
-        match copy_file(&under(top, &path), &under(&m.root, &path), &temp_dir, halt)? {
+        match copy_file(
+            &under(top, &path),
+            &under(&m.root, &path),
+            &temp_dir,
+            &mut made,
+            halt,
+        )? {
             CopyOutcome::Copied(bytes) => {
                 report.copied += 1;
                 report.bytes += bytes;

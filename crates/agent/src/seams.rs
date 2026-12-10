@@ -50,10 +50,19 @@ pub struct StatusCounts {
     pub symlink_metadata: u64,
 }
 
+/// What copy-in did on this thread (Z6.7).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CopyCounts {
+    /// `create_dir_all` calls for destinations' parent folders.
+    pub create_dir_all: u64,
+}
+
 /// Called before each 64 KB read of a copy with the source and the bytes copied so far; may panic or cancel.
 pub type ChunkHook = Box<dyn FnMut(&Path, u64)>;
 /// Called when a copy's temp file is made, with its path.
 pub type TempHook = Box<dyn FnMut(&Path)>;
+/// Called before each `create_dir_all` of a copy-in destination's parent with that folder; an error fails that call.
+pub type DirCreateFault = Box<dyn FnMut(&Path) -> Option<io::Error>>;
 /// Called before each write to a copy's temp file with the bytes written so far; an error fails that write.
 pub type WriteFault = Box<dyn FnMut(u64) -> Option<io::Error>>;
 /// Called before each rename attempt with the attempt number from 1; an error fails that attempt.
@@ -65,6 +74,7 @@ struct CopyHooks {
     temp: Option<TempHook>,
     write: Option<WriteFault>,
     rename: Option<RenameFault>,
+    dir_create: Option<DirCreateFault>,
 }
 
 thread_local! {
@@ -87,6 +97,8 @@ thread_local! {
             symlink_metadata: 0,
         })
     };
+    static COPY: Cell<CopyCounts> = const { Cell::new(CopyCounts { create_dir_all: 0 }) };
+    static MARKED_DIRS: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
     static COPY_TIMEOUT: Cell<Option<Duration>> = const { Cell::new(None) };
     static COPY_HOOKS: RefCell<CopyHooks> = RefCell::new(CopyHooks::default());
 }
@@ -188,6 +200,30 @@ pub(crate) fn status_count(f: impl FnOnce(&mut StatusCounts)) {
     });
 }
 
+/// Copy-in's counts since the last call, then reset (Z6.7).
+#[must_use]
+pub fn take_copy_counts() -> CopyCounts {
+    COPY.with(|c| c.replace(CopyCounts::default()))
+}
+
+pub(crate) fn copy_count(f: impl FnOnce(&mut CopyCounts)) {
+    COPY.with(|c| {
+        let mut counts = c.get();
+        f(&mut counts);
+        c.set(counts);
+    });
+}
+
+/// The parent folders copy-in marked as made since the last call, in mark order, the log then cleared (Z6.7).
+#[must_use]
+pub fn take_marked_dirs() -> Vec<PathBuf> {
+    MARKED_DIRS.with(|d| std::mem::take(&mut *d.borrow_mut()))
+}
+
+pub(crate) fn dir_marked(dir: &Path) {
+    MARKED_DIRS.with(|d| d.borrow_mut().push(dir.to_path_buf()));
+}
+
 /// Sets the copy's limit for prepares on this thread, `None` for the real 10 minutes (C4, Q29).
 pub fn set_copy_timeout(timeout: Option<Duration>) {
     COPY_TIMEOUT.with(|t| t.set(timeout));
@@ -215,6 +251,11 @@ pub fn set_copy_write_fault(hook: Option<WriteFault>) {
 /// Sets the fault hook called before each rename of a copy's temp file over its destination.
 pub fn set_copy_rename_fault(hook: Option<RenameFault>) {
     COPY_HOOKS.with(|h| h.borrow_mut().rename = hook);
+}
+
+/// Sets the fault hook called before each `create_dir_all` of a copy-in destination's parent (Z6.7).
+pub fn set_dir_create_fault(hook: Option<DirCreateFault>) {
+    COPY_HOOKS.with(|h| h.borrow_mut().dir_create = hook);
 }
 
 /// Runs a hook taken out of the cell, so it may set hooks itself or panic; it is put back unless it panicked or was replaced.
@@ -248,4 +289,8 @@ pub(crate) fn copy_write_fault(written: u64) -> Option<io::Error> {
 
 pub(crate) fn copy_rename_fault(attempt: u32) -> Option<io::Error> {
     with_hook(|h| &mut h.rename, |hook| hook(attempt)).flatten()
+}
+
+pub(crate) fn dir_create_fault(dir: &Path) -> Option<io::Error> {
+    with_hook(|h| &mut h.dir_create, |hook| hook(dir)).flatten()
 }
