@@ -304,7 +304,9 @@ jobs:
           $body = "The $env:RUN_KIND on main ended with ``$env:RESULT``: $env:RUN_URL"
           $merged = 'unknown: the last successful weekly full run or the commits since it could not be read'
           try {
-            $last = gh run list --workflow $env:WORKFLOW --event schedule --status success --branch main --limit 100 --json headSha,displayTitle --jq '[.[] | select(.displayTitle == "CI weekly full run")][0].headSha // ""'
+            # Filtered here, not in --jq: Windows PowerShell 5.1 splits a native argument at its inner double quotes.
+            $runs = gh run list --workflow $env:WORKFLOW --event schedule --status success --branch main --limit 100 --json headSha,displayTitle
+            $last = if ($LASTEXITCODE -eq 0) { "$(@(($runs | Out-String | ConvertFrom-Json) | Where-Object { $_.displayTitle -ceq 'CI weekly full run' } | ForEach-Object { $_.headSha }) | Select-Object -First 1)" } else { '' }
             if ($LASTEXITCODE -eq 0 -and -not "$last".Trim()) { $merged = 'unknown: no successful weekly full run found' }
             elseif ($LASTEXITCODE -eq 0) {
               $msgs = gh api "repos/$env:GH_REPO/compare/$("$last".Trim())...$env:HEAD_SHA" --paginate --jq '.commits[].commit.message | @json'

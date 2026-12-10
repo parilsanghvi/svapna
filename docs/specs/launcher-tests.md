@@ -130,6 +130,7 @@ Paril's V1 Freeze plan: the [CI] cases run in the weekly full run and the manual
 - Steps: hash the installed `svapna.exe` and `svapna-daemon.exe` against the build's target folder outputs; run the T-L-07 import check on the installed files.
 - Expected: equal hashes; no forbidden import.
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): before bundling, tauri-bundler writes the NSIS marker `__TAURI_BUNDLE_TYPE_VAR_NSS` over the first `__TAURI_BUNDLE_TYPE_VAR_UNK` in `svapna.exe` (the 27-byte placeholder from tauri-utils' `platform.rs`), then puts the unpatched exe back in the target folder. So the installed `svapna.exe` rightly differs from the build output in that token alone (3 bytes, `UNK` to `NSS`, seen on the runner and in a local build and install). Expected now: the daemon's hashes are equal; `svapna.exe` has the build output's length, holds the NSIS marker where the build output's first placeholder is (the installer is NSIS, so an unpatched placeholder fails), and with the placeholder written back its hash equals the build output's, so any other differing byte fails.
 
 ## LA2: install and uninstall on a runner with no svapna
 
@@ -154,6 +155,7 @@ Paril's V1 Freeze plan: the [CI] cases run in the weekly full run and the manual
 - Steps: `Start-Process svapna-setup-0.1.0.exe -ArgumentList '/S' -Wait -PassThru`; REGSNAP again; SNAP the install folder.
 - Expected: exit 0. `%LOCALAPPDATA%\svapna` holds exactly `svapna.exe`, `svapna-daemon.exe`, `uninstall.exe`. `%APPDATA%\Microsoft\Windows\Start Menu\Programs\svapna.lnk` points at `%LOCALAPPDATA%\svapna\svapna.exe`. `HKCU\...\Uninstall\svapna` exists with `DisplayName` svapna, `DisplayVersion` 0.1.0, `Publisher` equal to the release config's `publisher`, `InstallLocation` equal to the folder (quotes stripped), `UninstallString` pointing at its `uninstall.exe`. No desktop `svapna.lnk` (user or public). Every HKLM part of REGSNAP is unchanged. `HKCU\Software\svapna\svapna` (the template's `Software\<publisher>\<product>` key that remembers the folder) holds the install folder.
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): the folder's file list is sorted in ordinal order before it is compared. The first run sorted it culture-aware, which ignores the hyphen and puts `svapna.exe` first, and failed with the right three files.
 
 **T-L-12 desktop shortcuts: a foreign one survives, passive mode adds none**
 - Verifies: L6 (`NSIS_HOOK_POSTINSTALL` deletes only a link to this install), L1, N1.
@@ -168,6 +170,7 @@ Paril's V1 Freeze plan: the [CI] cases run in the weekly full run and the manual
 - Steps: uninstall; install with `/S /D=<runner temp>\Custom svapna`; run the same installer with `/S /UPDATE` (no `/D=`).
 - Expected: the files are in the custom folder and `InstallLocation` names it; after the update they are still there, rewritten (newer last-write times), nothing was created in `%LOCALAPPDATA%\svapna`, and no desktop `svapna.lnk` exists.
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): NSIS `File` keeps each source file's timestamp, so last-write times can't show a rewrite. Before `/S /UPDATE` the test now overwrites the installed `svapna.exe` and `svapna-daemon.exe` with 16 junk bytes, keeping the hashes they had. Expected now: the update exits 0 and both files have those hashes again.
 
 **T-L-14 install refuses while the installed daemon or app runs, changing nothing**
 - Verifies: LA2, L6 (`NSIS_HOOK_PREINSTALL`, full path, message, `/S` exit code).
@@ -243,6 +246,7 @@ Paril's V1 Freeze plan: the [CI] cases run in the weekly full run and the manual
 - Steps: start `<install>\svapna.exe` with a temp `SVAPNA_HOME` (H) and `WEBVIEW2_USER_DATA_FOLDER` (W); wait up to 30 s for a window titled `svapna`; list `svapna-daemon` processes with paths; close the window with `CloseMainWindow`; wait 5 s.
 - Expected: the window opens; exactly one new daemon runs, from `<install>\svapna-daemon.exe`, and PIPE(H) is serving with `H\daemon\token` present; the app exits with code 0 within 15 s; 5 s later the daemon is still running and PIPE(H) still serving; `H\logs\app.log` has no "will close with the app" notice (P1.6 F2); W has WebView2 data and `%LOCALAPPDATA%\io.github.parilsanghvi.svapna` was not created. Clean-up stops the daemon by exact path.
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): every process the step starts sits in the Actions runner's job object, which refuses breakaway, so the app rightly logged that the daemon will close with the app. A user starts svapna from Explorer, outside such a job. The test now starts the app the same way, outside its own job: through WMI's `Win32_Process.Create`, in the install folder, with a normal window and the test's whole environment plus H and W (a startup environment replaces the whole block, so it can't carry only the two). First expected: the app's process id is not in the test's job (its process list); if it is, the case fails before the other checks. The app.log check is unchanged. An exit code that can't be read fails the case (see T-L-25).
 
 **T-L-22 the same from a real build, without installing**
 - Verifies: LA3 (local-safe stand-in), K22.
@@ -269,6 +273,7 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 - Steps: run `update-app.ps1`.
 - Expected: non-zero exit, a message that svapna isn't installed and the first install is done by hand; refs (remote-tracking ones included), worktrees and the update folder unchanged (nothing fetched, LC20); nothing installed.
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): an exit code that can't be read fails the case (see T-L-25).
 
 **T-L-25 refuses at the start while the installed app or daemon runs**
 - Verifies: LA4, L8 (first running check, full path).
@@ -276,12 +281,14 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 - Steps: (a) start the installed daemon (temp home) and run `update-app.ps1`; (b) the same with the installed app (temp home and WebView2 folder).
 - Expected: non-zero; nothing fetched, built or installed; SNAP, refs and worktrees unchanged; the process still running.
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): Windows PowerShell 5.1's `Start-Process -PassThru` without `-Wait` gives a null `ExitCode` unless the process handle is read right after the start, and null is not 0, so the first run's refusal checks passed without a real exit code. The test now reads the handle at the start, and an exit code that can't be read fails the case.
 
 **T-L-26 refuses when the daemon starts after the first check**
 - Verifies: L8 (second running check, right before installing).
 - Steps: run `update-app.ps1`; once its build has started (the update target folder appears), start the installed daemon with a temp home.
 - Expected: non-zero; the installer was never run (install folder SNAP unchanged, the key unchanged); the daemon still running.
 - Auto: yes (timing-tolerant: the daemon starts long before the build ends).
+- Amended (10 Dec 2026, first live run): the exit code is read as in T-L-25; one that can't be read fails the case, where the first run passed on a null.
 
 **T-L-27 a successful update**
 - Verifies: LA4, L8, L7 run in the worktree.
@@ -289,18 +296,21 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 - Steps: run `update-app.ps1`.
 - Expected: exit 0. The update worktree exists, is detached, and its HEAD equals `origin/main`. No branch ref moved; the main checkout's HEAD, index, status and `target` folder are unchanged. The build used the worktree's own target folder. Both installed exes in the custom folder contain `origin/main`'s 40-character hash and no `-dirty`, and equal the update build's outputs (LC6). The key's `DisplayVersion` is still 0.1.0.
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): the first run failed on an empty exit code after a successful update; it is now read as in T-L-25, and one that can't be read fails the case. "Equal the update build's outputs" now means as in T-L-08: the daemon by hash, `svapna.exe` identical but for the bundle-type token, which must hold the NSIS marker.
 
 **T-L-28 a second update reuses the worktree and target folder**
 - Verifies: L8 (persistent worktree and target).
 - Steps: run `update-app.ps1` again.
 - Expected: exit 0; `git worktree list` still shows exactly one update worktree, same path; the target folder is the same one (it already held the first build's outputs).
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): the exit code is read as in T-L-25. The daemon's and app's build scripts (`crates/protocol/build_id.rs`) rerun when the worktree's HEAD or index changes, which update-app's checkout rewrites, so `svapna-daemon` and `svapna-app` recompile on every update; K33 accepts that best effort. The first run's check named `svapna-daemon`, so it failed on that, and it missed third-party crates. Expected now: the output's `Compiling` lines name only `svapna-daemon` and `svapna-app`; any other crate, third-party or svapna, fails the case.
 
 **T-L-29 a dirty update worktree stops the update**
 - Verifies: L8 with L7's clean test.
 - Steps: add an untracked file to the update worktree; run `update-app.ps1`.
 - Expected: non-zero from L7's clean check; nothing installed (SNAP unchanged).
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): the exit code is read as in T-L-25; one that can't be read fails the case, where the first run passed on a null.
 
 **T-L-30 update-app's shape**
 - Verifies: L8.

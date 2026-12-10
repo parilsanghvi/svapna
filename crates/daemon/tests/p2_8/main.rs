@@ -36,3 +36,4 @@ mod h24;
 mod support;
 
 mod a_daemon;
+mod b_repeat;

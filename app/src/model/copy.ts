@@ -370,6 +370,7 @@ export const BRING_BACK_COPY = {
     branch === null
       ? `In ${folder} as uncommitted changes (no branch checked out)`
       : `In ${folder} as uncommitted changes on ${branch}`,
+  stillCant: "Still can't bring these changes back.",
   held: (folder: string, reason: string) =>
     `Couldn't bring this task's changes into ${folder}: ${reason}. They're safe in the private copy.`,
   notBrought: "Not brought back",
@@ -382,7 +383,8 @@ export const BRING_BACK_COPY = {
 
 const HELD_REASON_COPY: Record<BringBackHeldReason, string> = {
   changedSince: "these files changed since svapna last saw them",
-  addedExists: "these files already exist in the folder",
+  addedExists:
+    "this task created these files, but files with the same names are already in the folder, and svapna won't overwrite them",
   link: "these paths go through a link or junction",
   unsupportedChange:
     "the change holds a link, a submodule, a case-only rename or a filter setting, which svapna can't write as plain edits",
@@ -394,6 +396,47 @@ const HELD_REASON_COPY: Record<BringBackHeldReason, string> = {
   interrupted:
     "svapna was stopped while writing them, so it put every file back as it was",
   earlierNotBroughtBack: "an earlier task's changes aren't brought back yet",
+};
+
+const MANUAL_HIDDEN: ReadonlySet<BringBackHeldReason> = new Set([
+  "changedSince",
+  "unsupportedChange",
+  "applyFailed",
+]);
+
+// P2.8 R2.4: the manual sentence gives way to the line for these reasons.
+export function manualHidden(reason: BringBackHeldReason): boolean {
+  return MANUAL_HIDDEN.has(reason);
+}
+
+// P2.8 R2.3: what to do after a refused click.
+export function refusedCopy(
+  reason: BringBackHeldReason,
+  folder: string,
+  heldBefore: boolean,
+): string {
+  const what = REFUSED_WHAT[reason](folder);
+  return heldBefore ? `${BRING_BACK_COPY.stillCant} ${what}` : what;
+}
+
+const TRY_AGAIN =
+  "Try again. If it fails again, use the commands in the workspace details.";
+
+const REFUSED_WHAT: Record<BringBackHeldReason, (folder: string) => string> = {
+  addedExists: (folder) =>
+    `Move or rename the files listed above in ${folder}, then press Bring back now again.`,
+  changedSince: () =>
+    "svapna won't overwrite the files listed above, because they changed since it last saw them. Keep your version and use the commands in the workspace details, or put those files back as they were and press Bring back now again.",
+  link: () =>
+    "Replace the link or junction with a plain folder, then press Bring back now again.",
+  unsupportedChange: () =>
+    "Trying again won't help. Use the commands in the workspace details.",
+  checkoutNotReady: () =>
+    "Fix what's named above (for example finish or abort the merge), then press Bring back now again.",
+  applyFailed: () => TRY_AGAIN,
+  riskyPath: () => TRY_AGAIN,
+  interrupted: () => TRY_AGAIN,
+  earlierNotBroughtBack: () => TRY_AGAIN,
 };
 
 export function heldReasonCopy(

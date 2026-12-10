@@ -7,6 +7,8 @@ import {
   filesCopy,
   flagsCopy,
   heldReasonCopy,
+  manualHidden,
+  refusedCopy,
   taskTitle,
 } from "../model/copy";
 import { Escaped } from "./AskCard";
@@ -44,7 +46,12 @@ export function TaskEnd({
         <div className="task-flags">{flagsCopy(row.flags)}</div>
       )}
       {row.bringBack !== null && (
-        <BringBack line={row.bringBack} store={store} chatId={chatId} />
+        <BringBack
+          line={row.bringBack}
+          store={store}
+          chatId={chatId}
+          taskId={row.taskId}
+        />
       )}
     </div>
   );
@@ -55,10 +62,12 @@ function BringBack({
   line,
   store,
   chatId,
+  taskId,
 }: {
   line: BringBackLine;
   store: AppStore;
   chatId: string;
+  taskId: string;
 }) {
   const folder = useAppState(
     store,
@@ -67,6 +76,7 @@ function BringBack({
   const connected = useAppState(store, (s) => s.connection === "connected");
   const busy = useAppState(store, (s) => s.bringBackBusy[chatId] === true);
   const error = useAppState(store, (s) => s.bringBackErrors[chatId]);
+  const refused = useAppState(store, (s) => s.bringBackRefused[chatId]);
   if (line.state === "brought") {
     return (
       <div className="task-bring-back">
@@ -74,6 +84,13 @@ function BringBack({
       </div>
     );
   }
+  const refusal =
+    line.state === "held" &&
+    refused !== undefined &&
+    refused.taskIds.includes(taskId) &&
+    refused.reason === line.reason
+      ? refusedCopy(refused.reason, folder, refused.heldBefore.has(taskId))
+      : null;
   return (
     <div className="task-bring-back held">
       <p>
@@ -110,7 +127,11 @@ function BringBack({
           {BRING_BACK_COPY.bringBackNow}
         </button>
       </div>
-      {line.state === "held" && <p>{BRING_BACK_COPY.manual}</p>}
+      {refusal !== null && <p role="status">{refusal}</p>}
+      {line.state === "held" &&
+        !(refusal !== null && manualHidden(line.reason)) && (
+          <p>{BRING_BACK_COPY.manual}</p>
+        )}
       {error !== undefined && <div className="task-error">{error}</div>}
     </div>
   );
