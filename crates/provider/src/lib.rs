@@ -2,7 +2,10 @@
 
 pub mod call;
 pub mod clock;
+pub mod decide;
 pub mod fake;
+#[cfg(feature = "fake-provider")]
+pub mod fake_provider;
 pub mod fixture;
 pub mod gemini;
 pub mod keychain;
@@ -13,6 +16,7 @@ pub mod types;
 
 pub use call::{Call, EventStream, Provider, UsageHandle};
 pub use clock::{Clock, Jitter, RandomJitter, TokioClock};
+pub use decide::{Decide, DecideAnswer, DecideQuestion, DecideRequest, DecideResponse};
 pub use fake::{BodyStep, FakeExchange, FakeResponse, FakeTransport, RecordedRequest};
 pub use fixture::Fixture;
 pub use gemini::{GeminiOptions, GeminiParts, GeminiProvider};
@@ -22,5 +26,6 @@ pub use transport::{
 };
 pub use types::{
     AttemptErrorKind, AttemptFailure, AuthCause, CallRequest, Event, Message, ModelCapabilities,
-    Part, ProviderError, RetryReason, Role, TooLargeLimit, ToolDeclaration, ToolOutcome, Usage,
+    Part, ProviderError, RetryPolicy, RetryReason, Role, TooLargeLimit, ToolDeclaration,
+    ToolOutcome, Usage,
 };

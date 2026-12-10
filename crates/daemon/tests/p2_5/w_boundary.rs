@@ -389,6 +389,9 @@ async fn t16_budget_on_what_is_sent() {
         system: String::new(),
         messages: ChatHistory::from_records(&maps).messages().to_vec(),
         tools: vec![],
+        retry: svapna_provider::RetryPolicy::Standard,
+        deadline: None,
+        thinking_level: None,
     });
     let f = est(&full["contents"]);
     assert!(f > s + 10_000, "S {s}, F {f}");

@@ -18,6 +18,9 @@ fn request(messages: Vec<Message>) -> CallRequest {
         system: String::new(),
         messages,
         tools: vec![],
+        retry: svapna_provider::RetryPolicy::Standard,
+        deadline: None,
+        thinking_level: None,
     }
 }
 

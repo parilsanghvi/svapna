@@ -1,9 +1,11 @@
 //! The Gemini provider (G1 to G7, E1 to E6, K3, K4); nothing is retried after a 2xx body byte (N3).
 
+mod decision;
 pub mod errors;
 pub mod model;
 pub mod request;
 pub mod response;
+pub mod retry;
 mod timing;
 
 use std::collections::HashMap;
@@ -19,15 +21,17 @@ use tokio::sync::mpsc;
 
 use self::errors::{Classified, RetryClass};
 use self::response::{Assembler, ChunkResult, Ending};
+use self::retry::{Next, give_up};
 use self::timing::CallTiming;
 use crate::call::{Call, EventStream, Provider, UsageHandle};
 use crate::clock::{Clock, Jitter, RandomJitter, TokioClock};
+use crate::decide::{Decide, DecideRequest};
 use crate::keychain::{KeyEntry, KeyStore};
 use crate::sse::SseReader;
 use crate::transport::{HttpRequest, ReqwestTransport, ResponseBody, Transport, TransportError};
 use crate::types::{
     AttemptErrorKind, AttemptFailure, AuthCause, CallRequest, Event, ModelCapabilities,
-    ProviderError, RetryReason, TooLargeLimit,
+    ProviderError, TooLargeLimit,
 };
 
 /// Time from sending a request to its first body byte (G7, V15).
@@ -46,6 +50,8 @@ pub const MAX_BACKOFF_SECONDS: f64 = 60.0;
 pub const INPUT_TPM_RANGE: std::ops::RangeInclusive<u64> = 1..=100_000_000;
 /// Error bodies are read up to this size; the rest is dropped.
 const MAX_ERROR_BODY: usize = 1024 * 1024;
+/// A decide response is read up to this size; a longer one is malformed (A2 C3).
+const MAX_DECIDE_BODY: usize = 16 * 1024 * 1024;
 
 /// The pre-send input-token estimate (E3, V12): request body bytes divided by 3, rounded up.
 #[must_use]
@@ -188,6 +194,25 @@ impl Provider for GeminiProvider {
             usage,
         }
     }
+
+    fn decide(&self, request: DecideRequest) -> Decide {
+        decision::start(Arc::clone(&self.inner), request)
+    }
+}
+
+/// Reads the key for one request (K3, K4); a store failure is logged and treated as no key.
+fn read_key(parts: &GeminiParts) -> Result<Secret, ProviderError> {
+    let missing = ProviderError::AuthFailed {
+        cause: AuthCause::KeyMissing,
+    };
+    match parts.keys.get(&parts.entry) {
+        Ok(Some(key)) if !key.expose().is_empty() => Ok(key),
+        Ok(_) => Err(missing),
+        Err(e) => {
+            tracing::warn!(error = %e, "the Gemini key could not be read");
+            Err(missing)
+        }
+    }
 }
 
 /// Runs `future` for at most `limit` on `clock`; `None` on timeout.
@@ -204,6 +229,14 @@ async fn within<F: Future>(clock: &dyn Clock, limit: Duration, future: F) -> Opt
         Poll::Pending
     })
     .await
+}
+
+/// How one attempt of a call ended.
+enum Attempted {
+    /// The call ends here.
+    Ended(Ending),
+    /// It failed before a 2xx body byte, with the server's delay.
+    Failed(RetryClass, Option<f64>),
 }
 
 /// How one attempt went before its stream began.
@@ -285,19 +318,8 @@ impl CallDriver {
         self.usage.update(|u| u.failures.push(failure));
     }
 
-    /// Reads the key for one request (K3, K4); a store failure is logged and treated as no key.
     fn read_key(&self) -> Result<Secret, ProviderError> {
-        let missing = ProviderError::AuthFailed {
-            cause: AuthCause::KeyMissing,
-        };
-        match self.parts.keys.get(&self.parts.entry) {
-            Ok(Some(key)) if !key.expose().is_empty() => Ok(key),
-            Ok(_) => Err(missing),
-            Err(e) => {
-                tracing::warn!(error = %e, "the Gemini key could not be read");
-                Err(missing)
-            }
-        }
+        read_key(&self.parts)
     }
 
     async fn execute(&mut self) -> Ending {
@@ -355,6 +377,7 @@ impl CallDriver {
         mut counted: Option<u64>,
     ) -> Ending {
         let path = request::stream_path(name);
+        let clock = Arc::clone(&self.parts.clock);
         let mut attempts: u32 = 0;
         let mut last_server_delay: Option<f64> = None;
         loop {
@@ -364,80 +387,38 @@ impl CallDriver {
             };
             attempts += 1;
             self.usage.update(|u| u.attempts = attempts);
-            let redact_key = key.clone();
             self.timing.sending();
-            let sent = self
-                .send_once(
-                    HttpRequest {
-                        method: "POST".to_owned(),
-                        path: path.clone(),
-                        api_key: key,
-                        body: body.clone(),
-                    },
-                    &redact_key,
-                    attempts,
-                )
-                .await;
-            drop(redact_key);
-            let classified = match sent {
-                Sent::Stream(status, response, first) => {
-                    self.stream_status = status;
-                    return self
-                        .stream(response, first, name, body_value, estimate, counted)
-                        .await;
-                }
-                Sent::Network(failure) => {
-                    self.record_failure(failure);
-                    Classified::Retry {
-                        class: RetryClass::Transient,
-                        server_delay: None,
-                    }
-                }
-                Sent::Http(classified, failure) => {
-                    self.record_failure(failure);
-                    classified
-                }
+            let http = HttpRequest {
+                method: "POST".to_owned(),
+                path: path.clone(),
+                api_key: key,
+                body: body.clone(),
             };
-            let (class, delay) = match classified {
-                Classified::Final(e) => return Ending::Error(e),
-                Classified::InputTokenLimit {
-                    limit,
-                    server_delay,
-                } => {
-                    let input = match self
-                        .input_for_limit(name, body_value, estimate, &mut counted)
-                        .await
-                    {
-                        Ok(input) => input,
-                        Err(e) => return Ending::Error(e),
-                    };
-                    if limit < input {
-                        return too_large(input, limit);
-                    }
-                    (RetryClass::PerMinute, server_delay)
-                }
-                Classified::Retry {
-                    class,
-                    server_delay,
-                } => (class, server_delay),
+            let deadline = self.request.deadline;
+            let attempt = self.attempt(http, attempts, name, body_value, estimate, &mut counted);
+            let outcome = match deadline {
+                Some(limit) => within(clock.as_ref(), limit, attempt).await,
+                None => Some(attempt.await),
             };
-            if delay.is_some() {
-                last_server_delay = delay;
-            }
-            let (cap, reason) = match class {
-                RetryClass::PerMinute => (MAX_ATTEMPTS_429, RetryReason::RateLimited),
-                RetryClass::Unclear => (MAX_ATTEMPTS_429, RetryReason::QuotaUnclear),
-                RetryClass::Transient => (MAX_ATTEMPTS_TRANSIENT, RetryReason::Transient),
-            };
-            if attempts >= cap {
-                return Ending::Error(give_up(class, last_server_delay));
-            }
-            let wait = match delay {
-                Some(d) if d > MAX_SERVER_DELAY_SECONDS => {
-                    return Ending::Error(give_up(class, Some(d)));
+            let (class, delay) = match outcome {
+                None => {
+                    self.record_failure(failure(attempts, None, Some(AttemptErrorKind::Deadline)));
+                    return Ending::Error(ProviderError::Timeout);
                 }
-                Some(d) => d,
-                None => self.parts.jitter.sample(backoff_window(attempts)),
+                Some(Attempted::Ended(ending)) => return ending,
+                Some(Attempted::Failed(class, delay)) => (class, delay),
+            };
+            let step = retry::next(
+                self.request.retry,
+                class,
+                delay,
+                attempts,
+                &mut last_server_delay,
+                self.parts.jitter.as_ref(),
+            );
+            let (wait, reason) = match step {
+                Next::GiveUp(e) => return Ending::Error(e),
+                Next::Wait(wait, reason) => (wait, reason),
             };
             let wait_ms = seconds_to_millis(wait);
             #[expect(
@@ -450,7 +431,60 @@ impl CallDriver {
                 wait_seconds,
                 reason,
             });
-            self.clock().sleep(Duration::from_millis(wait_ms)).await;
+            clock.sleep(Duration::from_millis(wait_ms)).await;
+        }
+    }
+
+    /// One attempt: the stream's ending, or how it failed before a 2xx body byte.
+    async fn attempt(
+        &mut self,
+        http: HttpRequest,
+        attempt: u32,
+        name: &str,
+        body_value: &Value,
+        estimate: u64,
+        counted: &mut Option<u64>,
+    ) -> Attempted {
+        let redact_key = http.api_key.clone();
+        let sent = self.send_once(http, &redact_key, attempt).await;
+        drop(redact_key);
+        let classified = match sent {
+            Sent::Stream(status, response, first) => {
+                self.stream_status = status;
+                return Attempted::Ended(
+                    self.stream(response, first, name, body_value, estimate, *counted)
+                        .await,
+                );
+            }
+            Sent::Network(failure) => {
+                self.record_failure(failure);
+                Classified::Retry {
+                    class: RetryClass::Transient,
+                    server_delay: None,
+                }
+            }
+            Sent::Http(classified, failure) => {
+                self.record_failure(failure);
+                classified
+            }
+        };
+        match classified {
+            Classified::Final(e) => Attempted::Ended(Ending::Error(e)),
+            Classified::InputTokenLimit {
+                limit,
+                server_delay,
+            } => match self
+                .input_for_limit(name, body_value, estimate, counted)
+                .await
+            {
+                Err(e) => Attempted::Ended(Ending::Error(e)),
+                Ok(input) if limit < input => Attempted::Ended(too_large(input, limit)),
+                Ok(_) => Attempted::Failed(RetryClass::PerMinute, server_delay),
+            },
+            Classified::Retry {
+                class,
+                server_delay,
+            } => Attempted::Failed(class, server_delay),
         }
     }
 
@@ -496,9 +530,14 @@ impl CallDriver {
             );
         }
         let mut first_byte = None;
-        let read = self
-            .read_body(body.as_mut(), deadline, &mut first_byte)
-            .await;
+        let read = read_body(
+            self.clock(),
+            body.as_mut(),
+            deadline,
+            &mut first_byte,
+            MAX_ERROR_BODY,
+        )
+        .await;
         if first_byte.is_some() {
             self.timing.first_byte_at(first_byte);
         }
@@ -518,43 +557,6 @@ impl CallDriver {
                 )
             }
             Err(kind) => Sent::Network(failure(attempt, Some(status), Some(kind))),
-        }
-    }
-
-    /// Reads a whole body within `deadline` and the idle timeout, noting when its first byte came; the failure's kind if it fails or times out.
-    async fn read_body(
-        &self,
-        body: &mut dyn ResponseBody,
-        deadline: Duration,
-        first_byte: &mut Option<Duration>,
-    ) -> Result<Vec<u8>, AttemptErrorKind> {
-        let mut bytes = Vec::new();
-        let mut first = true;
-        loop {
-            let (limit, timeout) = if first {
-                (
-                    deadline.saturating_sub(self.clock().now()),
-                    AttemptErrorKind::FirstByteTimeout,
-                )
-            } else {
-                (IDLE_TIMEOUT, AttemptErrorKind::IdleTimeout)
-            };
-            match within(self.clock(), limit, body.next_chunk()).await {
-                Some(Ok(Some(chunk))) => {
-                    if first && !chunk.is_empty() {
-                        *first_byte = Some(self.clock().now());
-                    }
-                    first &= chunk.is_empty();
-                    bytes.extend_from_slice(&chunk);
-                    if bytes.len() >= MAX_ERROR_BODY {
-                        bytes.truncate(MAX_ERROR_BODY);
-                        return Ok(bytes);
-                    }
-                }
-                Some(Ok(None)) => return Ok(bytes),
-                Some(Err(e)) => return Err(transport_kind(e)),
-                None => return Err(timeout),
-            }
         }
     }
 
@@ -579,10 +581,15 @@ impl CallDriver {
         };
         let status = response.status;
         let mut body = response.body;
-        let bytes = self
-            .read_body(body.as_mut(), deadline, &mut None)
-            .await
-            .ok();
+        let bytes = read_body(
+            self.clock(),
+            body.as_mut(),
+            deadline,
+            &mut None,
+            MAX_ERROR_BODY,
+        )
+        .await
+        .ok();
         tracing::info!(model = name, status, "countTokens");
         match status {
             200..=299 => bytes
@@ -776,14 +783,41 @@ impl CallDriver {
     }
 }
 
-/// The error when retries for `class` run out (E2, E4, V3, V4).
-fn give_up(class: RetryClass, server_delay: Option<f64>) -> ProviderError {
-    match class {
-        RetryClass::PerMinute => ProviderError::RateLimited {
-            retry_after_seconds: server_delay,
-        },
-        RetryClass::Unclear => ProviderError::QuotaExhausted,
-        RetryClass::Transient => ProviderError::Transient,
+/// Reads a whole body within `deadline` and the idle timeout, up to `max` bytes, noting when its first byte came; the failure's kind if it fails or times out.
+async fn read_body(
+    clock: &dyn Clock,
+    body: &mut dyn ResponseBody,
+    deadline: Duration,
+    first_byte: &mut Option<Duration>,
+    max: usize,
+) -> Result<Vec<u8>, AttemptErrorKind> {
+    let mut bytes = Vec::new();
+    let mut first = true;
+    loop {
+        let (limit, timeout) = if first {
+            (
+                deadline.saturating_sub(clock.now()),
+                AttemptErrorKind::FirstByteTimeout,
+            )
+        } else {
+            (IDLE_TIMEOUT, AttemptErrorKind::IdleTimeout)
+        };
+        match within(clock, limit, body.next_chunk()).await {
+            Some(Ok(Some(chunk))) => {
+                if first && !chunk.is_empty() {
+                    *first_byte = Some(clock.now());
+                }
+                first &= chunk.is_empty();
+                bytes.extend_from_slice(&chunk);
+                if bytes.len() >= max {
+                    bytes.truncate(max);
+                    return Ok(bytes);
+                }
+            }
+            Some(Ok(None)) => return Ok(bytes),
+            Some(Err(e)) => return Err(transport_kind(e)),
+            None => return Err(timeout),
+        }
     }
 }
 

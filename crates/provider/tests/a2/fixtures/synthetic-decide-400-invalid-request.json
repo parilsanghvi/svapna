@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1beta/decisions"
+  },
+  "response": {
+    "status": 400,
+    "headers": [
+      [
+        "content-type",
+        "application/json; charset=UTF-8"
+      ]
+    ],
+    "chunks": [
+      "{\"error\":{\"message\":\"The value 'bool' is not supported for 'type' at 'questions.publishing'. Supported values: 'choice', 'noul', 'score'.\",\"code\":\"invalid_request\"}}"
+    ]
+  }
+}

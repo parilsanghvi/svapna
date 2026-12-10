@@ -155,6 +155,9 @@ pub fn request(prompt: &str) -> CallRequest {
             }],
         }],
         tools: vec![],
+        retry: svapna_provider::RetryPolicy::Standard,
+        deadline: None,
+        thinking_level: None,
     }
 }
 

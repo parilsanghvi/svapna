@@ -1,6 +1,7 @@
 //! The normalised format shared by every provider (I2 to I4, I7, I8, E1).
 
 use std::fmt;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -106,6 +107,25 @@ pub struct CallRequest {
     pub messages: Vec<Message>,
     /// The tools the model may call; left out of the request when empty (V27).
     pub tools: Vec<ToolDeclaration>,
+    /// How failed attempts are retried (A2 C5, C7).
+    pub retry: RetryPolicy,
+    /// Each attempt's limit from sending to the parsed response (A2 C6); `None` keeps G7's timeouts.
+    pub deadline: Option<Duration>,
+    /// `generationConfig.thinkingConfig.thinkingLevel`; `None` sends no `generationConfig` (TH1).
+    pub thinking_level: Option<String>,
+}
+
+/// How a call's failed attempts are retried (A2 C5).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RetryPolicy {
+    /// P1.3 E2 and E4, for every agent call.
+    #[default]
+    Standard,
+    /// At most 2 attempts, the second only after a per-minute 429 with a delay of 60 s or less.
+    Judge,
+    /// One attempt, never retried or waited on.
+    None,
 }
 
 /// Why a back-off started (I4).
@@ -178,6 +198,8 @@ pub enum AttemptErrorKind {
     IdleTimeout,
     /// The stream ended before Gemini's final chunk (V7).
     StreamCut,
+    /// The request's own deadline passed (A2 C6).
+    Deadline,
     /// A stream data line that was not JSON (V26).
     BadStreamData,
     /// An error object inside the stream (G4).
@@ -196,6 +218,7 @@ impl AttemptErrorKind {
             Self::EmptyBody => "emptyBody",
             Self::IdleTimeout => "idleTimeout",
             Self::StreamCut => "streamCut",
+            Self::Deadline => "deadline",
             Self::BadStreamData => "badStreamData",
             Self::StreamError => "streamError",
         }
@@ -320,6 +343,10 @@ pub enum ProviderError {
     MalformedToolCall,
     /// The model does not exist (E5).
     ModelNotFound,
+    /// A decide response that doesn't answer exactly the questions asked, in range (A2 C3).
+    MalformedDecision,
+    /// The request's deadline passed (A2 C6).
+    Timeout,
 }
 
 impl fmt::Display for ProviderError {
@@ -344,6 +371,8 @@ impl fmt::Display for ProviderError {
             Self::Blocked { reason } => write!(f, "blocked: {reason}"),
             Self::MalformedToolCall => f.write_str("malformed tool call"),
             Self::ModelNotFound => f.write_str("model not found"),
+            Self::MalformedDecision => f.write_str("malformed decision"),
+            Self::Timeout => f.write_str("the request timed out"),
         }
     }
 }
@@ -352,6 +381,10 @@ impl std::error::Error for ProviderError {}
 
 /// What a model supports, from the capability table (I6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of the capability table (I6, A2 C4)"
+)]
 pub struct ModelCapabilities {
     /// Context size in tokens, if known.
     pub context_tokens: Option<u64>,
@@ -361,4 +394,12 @@ pub struct ModelCapabilities {
     pub images: bool,
     /// Free-tier input tokens per minute, if known.
     pub input_tpm: Option<u64>,
+    /// Whether the model answers `decide` calls (A2 C4).
+    pub decide: bool,
+    /// Whether the model answers chat calls (A2 C4).
+    pub chat: bool,
+    /// Its thinking levels, lowest first; empty when it has none (TH2).
+    pub thinking_levels: &'static [&'static str],
+    /// Its default thinking level (TH2).
+    pub default_thinking_level: Option<&'static str>,
 }

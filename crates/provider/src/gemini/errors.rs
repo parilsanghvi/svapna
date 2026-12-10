@@ -53,6 +53,39 @@ pub fn classify_http(status: u16, retry_after: Option<&str>, body: &[u8], key: &
     classify(status, error.as_ref(), retry_after, key)
 }
 
+/// The Decisions API's string `error.code`s for a safety block (A2 G4).
+pub const DECISION_BLOCK_CODES: [&str; 5] = [
+    "safety",
+    "prohibited_content",
+    "blocklist",
+    "image_safety",
+    "content_blocked",
+];
+
+/// Classifies a Decisions API error response (A2 G4): a 400 safety block by its string `code`, the rest as `classify_http`.
+#[must_use]
+pub fn classify_decide_http(
+    status: u16,
+    retry_after: Option<&str>,
+    body: &[u8],
+    key: &str,
+) -> Classified {
+    let error = parse_error_body(body);
+    if status == 400
+        && !has_reason(error.as_ref(), API_KEY_INVALID)
+        && let Some(code) = error
+            .as_ref()
+            .and_then(|e| e.get("code"))
+            .and_then(Value::as_str)
+        && DECISION_BLOCK_CODES.contains(&code)
+    {
+        return Classified::Final(ProviderError::Blocked {
+            reason: code.to_owned(),
+        });
+    }
+    classify(status, error.as_ref(), retry_after, key)
+}
+
 /// The longest Gemini error message kept for diagnostics, in characters (P1.6 F1).
 const MAX_DETAIL_CHARS: usize = 1000;
 

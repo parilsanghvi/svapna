@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1beta/decisions"
+  },
+  "response": {
+    "status": 400,
+    "headers": [
+      [
+        "content-type",
+        "application/json; charset=UTF-8"
+      ]
+    ],
+    "chunks": [
+      "{\"error\":{\"message\":\"The input token count exceeds the maximum number of tokens allowed (262144); input token count: 605179.\",\"code\":\"invalid_request\"}}"
+    ]
+  }
+}

@@ -21,7 +21,10 @@ pub fn count_tokens_path(model: &str) -> String {
     format!("{API_PREFIX}{model}:countTokens")
 }
 
-/// The `generateContent` body; `systemInstruction` and `tools` only when not empty (V27).
+/// The Decisions API path (A2 G1), pinned to v1beta.
+pub const DECISIONS_PATH: &str = "/v1beta/decisions";
+
+/// The `generateContent` body; `systemInstruction` and `tools` only when not empty (V27), `generationConfig` only with a level (TH1).
 #[must_use]
 pub fn request_body(request: &CallRequest) -> Value {
     let mut body = Map::new();
@@ -38,13 +41,20 @@ pub fn request_body(request: &CallRequest) -> Value {
     if !request.tools.is_empty() {
         body.insert("tools".to_owned(), tools(&request.tools));
     }
+    if let Some(level) = &request.thinking_level {
+        body.insert(
+            "generationConfig".to_owned(),
+            json!({ "thinkingConfig": { "thinkingLevel": level } }),
+        );
+    }
     Value::Object(body)
 }
 
-/// The `countTokens` body, wrapped with its model so instruction and tools count too (E3).
+/// The `countTokens` body, wrapped with its model so instruction and tools count too (E3); never `generationConfig` (TH1).
 #[must_use]
 pub fn count_tokens_body(model: &str, body: &Value) -> Value {
     let mut inner = body.as_object().cloned().unwrap_or_default();
+    inner.remove("generationConfig");
     inner.insert("model".to_owned(), Value::String(format!("models/{model}")));
     json!({ "generateContentRequest": Value::Object(inner) })
 }

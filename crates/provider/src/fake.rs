@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use svapna_protocol::Secret;
 
@@ -18,6 +19,8 @@ pub enum FakeExchange {
     ConnectError,
     /// No response ever comes (until the request is dropped).
     Stall,
+    /// The exchange after a wait on tokio's clock, which follows paused test time (A2 C6).
+    After(Duration, Box<FakeExchange>),
 }
 
 /// A scripted response.
@@ -184,8 +187,15 @@ impl Transport for FakeTransport {
         };
         let held = Held::new(&self.state);
         Box::pin(async move {
+            let mut exchange = exchange;
+            while let Some(FakeExchange::After(wait, next)) = exchange {
+                tokio::time::sleep(wait).await;
+                exchange = Some(*next);
+            }
             match exchange {
-                None | Some(FakeExchange::ConnectError) => Err(TransportError::Connect),
+                None | Some(FakeExchange::ConnectError | FakeExchange::After(..)) => {
+                    Err(TransportError::Connect)
+                }
                 Some(FakeExchange::Stall) => {
                     let _held = held;
                     std::future::pending().await

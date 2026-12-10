@@ -373,6 +373,9 @@ pub fn request(messages: Vec<Message>) -> CallRequest {
         system: "You are svapna.".to_owned(),
         messages,
         tools: vec![],
+        retry: svapna_provider::RetryPolicy::Standard,
+        deadline: None,
+        thinking_level: None,
     }
 }
 
