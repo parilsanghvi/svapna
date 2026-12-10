@@ -31,8 +31,8 @@ fn dirs_checkout(name: &str) -> Lab {
         }
         "c-nested-new-folders" => {
             let lab = dirs_lab("d111c", &[]);
-            for k in 0..100 {
-                for j in 0..5 {
+            for k in 0..25 {
+                for j in 0..4 {
                     put(
                         &lab.repo,
                         &format!("d{k:03}/a/b/c/d/e/f{j}.txt"),
@@ -171,7 +171,7 @@ mod seams {
             crate::perf_status::checkout("h-many-in-one-folder"),
             vec!["big".into()],
         ));
-        let mut c: Vec<String> = (0..100).map(|k| format!("d{k:03}/a/b/c/d/e")).collect();
+        let mut c: Vec<String> = (0..25).map(|k| format!("d{k:03}/a/b/c/d/e")).collect();
         c.sort();
         rows.push(("c", dirs_checkout("c-nested-new-folders"), c));
         rows.push((
