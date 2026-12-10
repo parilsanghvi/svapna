@@ -6,7 +6,8 @@
 #
 # Modes (C24.1): a pull request runs ci.ps1 in changed mode against the PR's
 # base commit with a debug app build; the daily scheduled run is a full run
-# with the release app build, restoring no cache. CI does not run on pushes to
+# with the release app build, restoring no cache; a manual run (workflow_dispatch,
+# C24.1b) is the daily run without its gate. CI does not run on pushes to
 # main (Paril, 29 Nov). There are no path filters: the single "ci" job always
 # reports, and the selection happens inside ci.ps1. Never use
 # pull_request_target here.
@@ -16,6 +17,8 @@ on:
   pull_request:
     # C24.1a: edited, so a retargeted PR runs again; title and body edits run nothing.
     types: [opened, synchronize, reopened, edited]
+  # C24.1b: a full run on demand, the daily run without its gate (Paril, 10 Dec).
+  workflow_dispatch:
   schedule:
     # Daily full run at 02:41 UTC: night in Europe and the Americas, off the
     # top of the hour, when GitHub's scheduler is busiest.
@@ -184,25 +187,25 @@ jobs:
       # C24.4b: ci.ps1 writes build_ok=true once the builds and tests passed, before the dependency checks.
       - name: Run CI checks (daily, full, release app build, no cache restored)
         id: full
-        if: github.event_name == 'schedule' && steps.daily.outputs.skip != 'true'
+        if: github.event_name != 'pull_request' && steps.daily.outputs.skip != 'true'
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode full -AppBuild release
 
       - name: Run CI checks (daily, full run skipped, advisory checks only)
-        if: github.event_name == 'schedule' && steps.daily.outputs.skip == 'true'
+        if: github.event_name != 'pull_request' && steps.daily.outputs.skip == 'true'
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode advisories
 
       # C24.4b: daily run only, once its builds and tests passed, even if a later check failed; never when cancelled.
       - name: Save the pnpm store
-        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.full.outputs.build_ok == 'true' }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-windows-2025-vs2026-${{ hashFiles('app/package.json', 'app/pnpm-lock.yaml') }}-${{ github.run_id }}
 
       - name: Save the cargo registry
-        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.full.outputs.build_ok == 'true' }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -213,7 +216,7 @@ jobs:
 
       # C24.4c: pull requests never reuse these folders; a failed prune is reported and the save still runs.
       - name: Prune the target folder
-        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.full.outputs.build_ok == 'true' }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
         continue-on-error: true
         shell: powershell
         run: |
@@ -233,16 +236,16 @@ jobs:
           if ($failed.Count -gt 0) { throw "could not prune: $($failed -join ', ')" }
 
       - name: Save the target folder
-        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.full.outputs.build_ok == 'true' }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/
           key: cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
 
-  # C24.9: only this scheduled-run job can write issues; pull request runs keep a read-only token.
+  # C24.9: only this job, after a scheduled run or a manual run on main, can write issues; pull request runs keep a read-only token.
   notify:
     needs: ci
-    if: ${{ !cancelled() && github.event_name == 'schedule' && needs.ci.result != 'success' }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success' }}
     runs-on: windows-2025-vs2026
     # Read access finds the last successful daily run and the pull requests merged since (C24.9).
     permissions:

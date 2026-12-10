@@ -37,6 +37,8 @@ The slowest git-lab suites, the agent's `p2_2` and `p2_8` and the daemon's `p2_5
 
 A pull request runs CI again when its base branch changes, for example after the pull request below it in a stack merges and GitHub retargets it to main (C24.1a). Title and body edits run nothing.
 
+To start a full run by hand, open Actions, then CI, then "Run workflow" on `main` (C24.1b). It is the daily run without its gate, so it always runs in full and saves the caches once the builds and tests pass. A failure on main is reported on the daily failure issue; a manual run on another branch writes no issue.
+
 When `GITHUB_STEP_SUMMARY` is set, a job summary (C24.5) lists what ran, what was skipped and why, and flags changes under `.github/`. There are no skip switches (N2): the parameters choose a mode, never a single check.
 
 ## Running it locally
