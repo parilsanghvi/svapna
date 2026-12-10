@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The sidebar upgrade: titles, last-activity order, project groups, the header + and the row menu (p1.6-app-tests.md T-P1.6-209 to 220), layer 1.
+// The sidebar upgrade: titles, last-activity order, project groups, the header + and the row menu (p1.6-app-tests.md T-P1.6-209 to 222), layer 1.
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { ChatInfo } from "../generated/ChatInfo";
@@ -8,12 +8,15 @@ import {
   type Setup,
   appTimerCount,
   chatInfo,
+  composer,
   conn,
+  ev,
   note,
   push,
   settle,
   setup,
   stateChanged,
+  type as typeText,
   useComponentEnv,
 } from "./harness";
 
@@ -522,5 +525,98 @@ describe("sidebar upgrade (T1 to T5)", () => {
     expect(lines.some((l) => l.includes("rules for alpha were"))).toBe(true);
     expect(lines.some((l) => l.includes("alpha-wt"))).toBe(false);
     expect(lines.some((l) => l.includes("rules for gamma were"))).toBe(true);
+  });
+});
+
+describe("a new chat's title during the session (PR 144 review)", () => {
+  function stateNote(params: Record<string, unknown>): BatchItem {
+    return note("chat.stateChanged", { pendingAsk: false, ...params });
+  }
+
+  test("T-P1.6-221 the first message's stateChanged titles a new chat's row without a list reload", async () => {
+    const s = await setup((fr) => {
+      fr.chats = [];
+      fr.on("chat.create", (p) => {
+        fr.chats = [
+          info("n1", {
+            projectId: "pn",
+            folder: String(p.folder),
+            lastSeq: 0,
+          }),
+        ];
+        return { chatId: "n1", projectId: "pn" };
+      });
+    });
+    fireEvent.click(
+      within(nav()).getByRole("button", { name: /^New chat Ctrl\+N$/ }),
+    );
+    await settle();
+    expect(s.store.getSnapshot().openChatId).toBe("n1");
+    expect(titleOf("n1")).toBe("picked");
+    const el = composer();
+    typeText(el, "fix the bug");
+    fireEvent.keyDown(el, { key: "Enter" });
+    await settle();
+    expect(s.fr.requests("chat.send")).toHaveLength(1);
+    const lists = s.fr.requests("chat.list").length;
+    await push(s, [
+      stateNote({
+        chatId: "n1",
+        state: "running",
+        lastSeq: 1,
+        title: "fix the bug",
+      }),
+      ev("n1", 1, {
+        type: "userMessage",
+        messageId: "u1",
+        spans: [{ text: "fix the bug", origin: "typed" }],
+      }),
+    ]);
+    expect(titleOf("n1")).toBe("fix the bug");
+    await push(s, [stateNote({ chatId: "n1", state: "idle", lastSeq: 3 })]);
+    expect(titleOf("n1")).toBe("fix the bug");
+    expect(s.fr.requests("chat.list")).toHaveLength(lists);
+  });
+
+  test("T-P1.6-222 a list at the same seq fills the title, project path and activity a notification lacked; the notification's state still wins the tie", async () => {
+    const s = await sidebarOf([
+      info("n1", { projectId: "pn", folder: "C:\\work\\repo", lastSeq: 0 }),
+    ]);
+    await push(s, [stateNote({ chatId: "n1", state: "running", lastSeq: 1 })]);
+    expect(titleOf("n1")).toBe("repo");
+    const later = `${DAY}T11:00:00.000Z`;
+    s.fr.chats = [
+      info("n1", {
+        projectId: "pn",
+        folder: "C:\\work\\repo",
+        projectPath: "C:\\work\\main",
+        lastSeq: 1,
+        state: "idle",
+        title: "fix the bug",
+        lastActivityAt: later,
+      }),
+    ];
+    await act(async () => {
+      await s.store.loadList(false);
+    });
+    expect(titleOf("n1")).toBe("fix the bug");
+    expect(headers()).toEqual(["main"]);
+    expect(whereOf("n1")).toBe("repo");
+    const held = s.store.getSnapshot().sidebar.n1?.info;
+    expect(held?.lastActivityAt).toBe(later);
+    expect(held?.state).toBe("running");
+    s.fr.chats = [
+      info("n1", {
+        projectId: "pn",
+        folder: "C:\\work\\repo",
+        lastSeq: 1,
+        title: "something else",
+      }),
+    ];
+    await act(async () => {
+      await s.store.loadList(false);
+    });
+    expect(titleOf("n1")).toBe("fix the bug");
+    expect(headers()).toEqual(["main"]);
   });
 });

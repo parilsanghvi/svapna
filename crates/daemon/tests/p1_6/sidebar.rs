@@ -1,4 +1,4 @@
-//! The sidebar's wire fields: `title`, `lastActivityAt` and `projectPath` on `chat.list` and `chat.get`, `lastActivityAt` on `chat.stateChanged` (P1.6 sidebar T1 to T3, Wire): T-P1.6-205 to 208.
+//! The sidebar's wire fields: `title`, `lastActivityAt` and `projectPath` on `chat.list` and `chat.get`, `lastActivityAt` and `title` on `chat.stateChanged` (P1.6 sidebar T1 to T3, Wire): T-P1.6-205 to 208, 223.
 
 use std::path::Path;
 use std::time::Duration;
@@ -146,6 +146,35 @@ async fn t207_state_changed_carries_last_activity() {
             "{info}"
         );
     }
+}
+
+/// T-P1.6-223 (Wire, T1; PR 144 review): every `chat.stateChanged` after the first user message carries its cleaned title, as `meta.json` holds it.
+#[tokio::test]
+async fn t223_state_changed_carries_title() {
+    let f = F0::new("p16t223");
+    let d = start("p16t223", &Opts::default());
+    let mut c = d.client().await;
+    let chat = d.create(&mut c, &f.repo).await;
+    let mut w = d.client().await;
+    let _ = pull(&mut w, Duration::from_millis(100)).await;
+    d.tt.push(say("done"));
+    let watched = chat.clone();
+    let reader =
+        tokio::spawn(
+            async move { pull_until_settled(&mut w, &watched, Duration::from_secs(60)).await },
+        );
+    let _ = d.run(&mut c, &chat, "  fix\tthe\nbug ").await;
+    settle(&d, &chat).await;
+    let states = of(
+        &reader.await.expect("reader"),
+        "chat.stateChanged",
+        Some(&chat),
+    );
+    assert!(states.len() >= 2, "{states:?}");
+    for s in &states {
+        assert_eq!(s["title"], "fix the bug", "{s}");
+    }
+    assert_eq!(d.meta(&chat)["title"], "fix the bug");
 }
 
 /// T-P1.6-208 (T2): a start-up repair appends its records but leaves `lastActivityAt` as it was, so a restart doesn't reorder the sidebar.
