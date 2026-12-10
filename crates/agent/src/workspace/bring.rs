@@ -674,7 +674,13 @@ pub fn missing_events(store: &Store, chat: &ChatId) -> Result<Vec<ChatEvent>, St
     }
     let mut stored: BTreeMap<Vec<String>, ChatEvent> = BTreeMap::new();
     store.scan_messages(chat, |record| {
-        if let Some(event) = crate::records::event_of_record(&record) {
+        if !matches!(
+            type_of(&record),
+            Some("taskBroughtBack" | "taskBringBackHeld")
+        ) {
+            return ControlFlow::Continue(());
+        }
+        if let Some(event) = crate::records::event_of_record_owned(record) {
             let ids = match &event {
                 ChatEvent::TaskBroughtBack { task_ids, .. }
                 | ChatEvent::TaskBringBackHeld { task_ids, .. } => task_ids.clone(),

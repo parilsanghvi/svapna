@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# Test-only accessors for the line reader's buffer (perf PR 2B Q10). Never
+# enabled in a shipped build.
+test-support = []
+
 [dependencies]
 serde = "1.0.230"
 serde_json = "1.0.157"
@@ -12,6 +17,10 @@ svapna-protocol = { path = "../protocol" }
 svapna-winsys = { path = "../winsys" }
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tracing = "0.1.44"
+
+[dev-dependencies]
+# The crate's own tests use the test-only accessors.
+svapna-ipc = { path = ".", features = ["test-support"] }
 
 [lints]
 workspace = true

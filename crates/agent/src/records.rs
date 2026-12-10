@@ -39,18 +39,24 @@ pub fn record_body(event: &ChatEvent, stored_only: Map<String, Value>) -> Map<St
 /// The event a stored record carries, without `v`, `seq` and stored-only fields (M6, G1).
 #[must_use]
 pub fn event_of_record(record: &Map<String, Value>) -> Option<ChatEvent> {
-    let mut body = record.clone();
-    body.remove("v");
-    body.remove("seq");
-    let kind = body
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    for field in stored_only_fields(&kind) {
-        body.remove(*field);
+    event_of_record_owned(record.clone())
+}
+
+/// As [`event_of_record`], taking the record so nothing is cloned.
+#[must_use]
+pub fn event_of_record_owned(mut record: Map<String, Value>) -> Option<ChatEvent> {
+    record.remove("v");
+    record.remove("seq");
+    let stored_only = stored_only_fields(
+        record
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    );
+    for field in stored_only {
+        record.remove(*field);
     }
-    serde_json::from_value(Value::Object(body)).ok()
+    serde_json::from_value(Value::Object(record)).ok()
 }
 
 /// The record's `seq`.

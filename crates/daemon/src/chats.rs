@@ -6,18 +6,20 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
+use serde::Serialize;
 use serde_json::{Map, Value};
 use svapna_agent::task::{self, CloseError, CloseKind};
 use svapna_agent::workspace::{BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back};
 use svapna_agent::{
     AnswerRequest, CancelToken, ChatHistory, EventSink, OpenAsk, RepairSettings, RulesError,
-    RunOutcome, RunSettings, Tail, TaskRun, continued_record, new_message_id, new_task_id, records,
-    repair_history, repair_tail, run_task, state_of, system_prompt, task_record,
+    RunOutcome, RunSettings, Tail, TaskMark, TaskRun, continued_record, new_message_id,
+    new_task_id, records, repair_history, repair_tail, run_task, state_of, system_prompt,
+    task_record,
 };
 use svapna_protocol::{
-    ChatCancelResult, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatEventParams,
-    ChatGetResult, ChatInfo, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult,
-    ChatResumeResult, ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatStateChangedParams,
+    ChatCancelResult, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult, ChatInfo,
+    ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatResumeResult,
+    ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatStateChangedParams,
     ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult,
     InvalidParamsReason, JsonRpcVersion, Notification, PermissionAnswerParams, QueueNotice,
     QueuedMessage, ResumeCause, RulesAcknowledgeParams, RulesAcknowledgeResult, RulesRemoveParams,
@@ -204,14 +206,49 @@ pub(crate) fn notification_line(name: &str, params: Option<Value>) -> String {
     serde_json::to_string(&notification).unwrap_or_default()
 }
 
-/// The `chat.event` line for one stored event.
-fn event_line(chat: &ChatId, seq: u64, event: &ChatEvent) -> String {
-    let params = ChatEventParams {
-        chat_id: chat.as_str().to_owned(),
-        seq,
-        event: event.clone(),
-    };
-    notification_line(method::CHAT_EVENT, serde_json::to_value(params).ok())
+/// A `chat.event` notification that borrows its event, with `Notification`'s fields in their order.
+#[derive(Serialize)]
+struct EventLine<'a, E: ?Sized> {
+    jsonrpc: JsonRpcVersion,
+    method: &'static str,
+    params: EventLineParams<'a, E>,
+}
+
+/// `ChatEventParams` by reference, its fields in their order.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EventLineParams<'a, E: ?Sized> {
+    chat_id: &'a str,
+    seq: u64,
+    event: &'a E,
+}
+
+/// The `chat.event` line for one stored event, serialized straight from it (perf Z5.5); `None` when it can't be.
+fn event_line<E: Serialize + ?Sized>(chat: &ChatId, seq: u64, event: &E) -> Option<String> {
+    serde_json::to_string(&EventLine {
+        jsonrpc: JsonRpcVersion::V2,
+        method: method::CHAT_EVENT,
+        params: EventLineParams {
+            chat_id: chat.as_str(),
+            seq,
+            event,
+        },
+    })
+    .ok()
+}
+
+/// The event's variant name, for a warning that must not carry its content.
+fn event_kind(event: &ChatEvent) -> String {
+    format!("{event:?}")
+        .split([' ', '{', '('])
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Logs a chat event whose line could not be serialized, by kind only.
+fn warn_unsent(chat: &ChatId, seq: u64, event: &ChatEvent) {
+    tracing::warn!(chat = %chat, seq, kind = %event_kind(event), "a chat event could not be serialized and was not sent");
 }
 
 /// Ends a slow client's subscription (P5): the notice goes past the queue's bound.
@@ -1009,7 +1046,18 @@ impl ChatHub {
 
     /// Sends one stored event to the chat's subscriptions (P1, P2).
     pub fn publish_event(&self, chat_id: &ChatId, seq: u64, event: &ChatEvent) {
-        let line = event_line(chat_id, seq, event);
+        self.publish_as(chat_id, seq, event, event);
+    }
+
+    /// Sends `payload` as event `seq`'s line while `event` keeps the run state; a line that can't be serialized is not sent (perf Z5.5).
+    pub(crate) fn publish_as<E: Serialize + ?Sized>(
+        &self,
+        chat_id: &ChatId,
+        seq: u64,
+        event: &ChatEvent,
+        payload: &E,
+    ) {
+        let line = event_line(chat_id, seq, payload);
         let mut state = self.lock();
         if let ChatEvent::TaskState { state: task, .. } = event {
             state.chats.entry(chat_id.clone()).or_default().open_task = Some(matches!(
@@ -1017,6 +1065,11 @@ impl ChatHub {
                 TaskRunState::Running | TaskRunState::Waiting | TaskRunState::Stopped
             ));
         }
+        let Some(line) = line else {
+            drop(state);
+            warn_unsent(chat_id, seq, event);
+            return;
+        };
         if let Some(rt) = state.chats.get_mut(chat_id) {
             rt.subs.retain_mut(|sub| deliver(chat_id, sub, seq, &line));
         }
@@ -1343,15 +1396,16 @@ fn project_path(
         .clone()
 }
 
-/// Whether the chat has an open task (P2.5 PR1), read from its records once and then kept from its `taskState` events. Blocking.
+/// Whether the chat has an open task (P2.5 PR1), from the store's last task mark once, with no transcript read, then kept from its `taskState` events. Blocking.
 fn open_task_flag(store: &Store, hub: &ChatHub, chat: &ChatId) -> bool {
     if let Some(open) = hub.open_task_known(chat) {
         return open;
     }
-    let found = read_history(store, chat).and_then(|history| {
+    let found = store.last_task_mark(chat).and_then(|mark| {
+        let mark = mark.map(|(task_id, state)| TaskMark { task_id, state });
         let tasks = store.read_tasks(chat)?;
         let ready = task::ready_clone(store.read_workspace(chat)?.as_ref()).is_some();
-        Ok(task::open_task(history.last_task(), &tasks, ready).is_some())
+        Ok(task::open_task(mark.as_ref(), &tasks, ready).is_some())
     });
     match found {
         Ok(open) => {
@@ -2333,13 +2387,14 @@ impl Replay {
                         if seq > upto {
                             return ControlFlow::Break(());
                         }
-                        let Some(event) = records::event_of_record(&record) else {
+                        let Some(event) = records::event_of_record_owned(record) else {
                             return ControlFlow::Continue(());
                         };
-                        if tx
-                            .blocking_send(event_line(&scan_chat, seq, &event))
-                            .is_err()
-                        {
+                        let Some(line) = event_line(&scan_chat, seq, &event) else {
+                            warn_unsent(&scan_chat, seq, &event);
+                            return ControlFlow::Continue(());
+                        };
+                        if tx.blocking_send(line).is_err() {
                             return ControlFlow::Break(());
                         }
                         ControlFlow::Continue(())

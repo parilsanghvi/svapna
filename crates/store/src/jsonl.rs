@@ -1,8 +1,8 @@
 //! Append-only JSONL: a torn last line is skipped on read and cut to `<file>.torn` before an append; other bad lines fail (R1 to R4, S2 to S5, S29, S36).
 
 use std::collections::HashMap;
-use std::fs::OpenOptions;
-use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
+use std::fs::{File, OpenOptions};
+use std::io::{BufRead as _, BufReader, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
@@ -54,6 +54,21 @@ fn check_version(record: &Map<String, Value>) -> Result<(), Option<u64>> {
     }
 }
 
+/// A JSON object on line `number` whose `v` is not this build's is `NewerFormat` or `CorruptLine` (R1, R4).
+fn check_record(file: &Path, number: usize, record: &Map<String, Value>) -> Result<(), StoreError> {
+    match check_version(record) {
+        Ok(()) => Ok(()),
+        Err(Some(version)) => Err(StoreError::NewerFormat {
+            file: file.to_path_buf(),
+            version,
+        }),
+        Err(None) => Err(StoreError::CorruptLine {
+            file: file.to_path_buf(),
+            line: number,
+        }),
+    }
+}
+
 /// Parses the bytes of `file`.
 pub(crate) fn parse(file: &Path, bytes: &[u8]) -> Result<Parsed, StoreError> {
     // (start, end without the newline) of every line.
@@ -95,24 +110,79 @@ pub(crate) fn parse(file: &Path, bytes: &[u8]) -> Result<Parsed, StoreError> {
                 });
             }
         };
-        match check_version(&record) {
-            Ok(()) => {}
-            Err(Some(version)) => {
-                return Err(StoreError::NewerFormat {
-                    file: file.to_path_buf(),
-                    version,
-                });
-            }
-            Err(None) => {
-                return Err(StoreError::CorruptLine {
-                    file: file.to_path_buf(),
-                    line: number,
-                });
-            }
-        }
+        check_record(file, number, &record)?;
         lines.push(Line { number, record });
     }
     Ok(Parsed { lines, tail })
+}
+
+/// How much a streaming pass reads at a time.
+const STREAM_CHUNK: usize = 64 * 1024;
+
+/// What a streaming pass found: how the file ends and how many bytes it read.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Streamed {
+    pub(crate) tail: Tail,
+    pub(crate) len: u64,
+}
+
+/// [`parse`]'s rules, errors and line numbers, one line in memory at a time; `visit` gets each record with its line number. A missing file is `Ok(None)`.
+pub(crate) fn stream(
+    file: &Path,
+    mut visit: impl FnMut(usize, Map<String, Value>),
+) -> Result<Option<Streamed>, StoreError> {
+    let handle = match retry(Op::Open, || File::open(file)) {
+        Ok(handle) => handle,
+        Err(e) if e.is_not_found() => return Ok(None),
+        Err(e) => return Err(e.into_store(file)),
+    };
+    let mut reader = BufReader::with_capacity(STREAM_CHUNK, handle);
+    let mut line = Vec::new();
+    let mut number = 0;
+    let mut offset = 0;
+    let mut ends_in_newline = true;
+    // A non-object line is torn if it is the last non-blank one, else corrupt: (line number, start byte).
+    let mut torn: Option<(usize, usize)> = None;
+    loop {
+        line.clear();
+        let read = reader
+            .read_until(b'\n', &mut line)
+            .map_err(|e| StoreError::io(file, e))?;
+        if read == 0 {
+            break;
+        }
+        let start = offset;
+        offset += read;
+        number += 1;
+        let raw = line.strip_suffix(b"\n");
+        ends_in_newline = raw.is_some();
+        let raw = raw.unwrap_or(&line[..]);
+        if is_blank(raw) {
+            continue;
+        }
+        if let Some((at, _)) = torn {
+            return Err(StoreError::CorruptLine {
+                file: file.to_path_buf(),
+                line: at,
+            });
+        }
+        let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
+        let Ok(Value::Object(record)) = serde_json::from_slice::<Value>(raw) else {
+            torn = Some((number, start));
+            continue;
+        };
+        check_record(file, number, &record)?;
+        visit(number, record);
+    }
+    let tail = match torn {
+        Some((_, good_len)) => Tail::Torn { good_len },
+        None if ends_in_newline => Tail::Clean,
+        None => Tail::MissingNewline,
+    };
+    Ok(Some(Streamed {
+        tail,
+        len: u64::try_from(offset).unwrap_or(u64::MAX),
+    }))
 }
 
 /// A missing file is empty; a failed load forgets the checked length so the next append fails the same way (R3, S5).
@@ -142,11 +212,15 @@ pub fn torn_path(file: &Path) -> PathBuf {
 
 /// Per file, the length the store last left it at, so the full check runs only first and after outside changes.
 #[derive(Debug, Default)]
-pub(crate) struct Checked(Mutex<HashMap<PathBuf, u64>>);
+pub(crate) struct Checked {
+    lens: Mutex<HashMap<PathBuf, u64>>,
+    #[cfg(feature = "test-support")]
+    tail_checks: Mutex<HashMap<PathBuf, u64>>,
+}
 
 impl Checked {
-    fn get(&self, file: &Path) -> Option<u64> {
-        self.0
+    pub(crate) fn get(&self, file: &Path) -> Option<u64> {
+        self.lens
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(file)
@@ -154,20 +228,46 @@ impl Checked {
     }
 
     fn set(&self, file: &Path, len: Option<u64>) {
-        let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut map = self.lens.lock().unwrap_or_else(PoisonError::into_inner);
         match len {
             Some(len) => map.insert(file.to_path_buf(), len),
             None => map.remove(file),
         };
     }
 
+    /// Holds `file` as checked at `len` bytes, after a load found it clean (R3-1).
+    pub(crate) fn mark(&self, file: &Path, len: u64) {
+        self.set(file, Some(len));
+    }
+
     /// Forgets `file` (it was deleted).
     pub(crate) fn forget(&self, file: &Path) {
         self.set(file, None);
     }
+
+    #[cfg(feature = "test-support")]
+    fn count_tail_check(&self, file: &Path) {
+        *self
+            .tail_checks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(file.to_path_buf())
+            .or_default() += 1;
+    }
+
+    /// How many full checks appends ran on `file` (test-only).
+    #[cfg(feature = "test-support")]
+    pub(crate) fn tail_checks(&self, file: &Path) -> u64 {
+        self.tail_checks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(file)
+            .copied()
+            .unwrap_or_default()
+    }
 }
 
-/// Appends one line, creating the file and folder if missing, after the full check when needed.
+/// Appends one line, creating the file and folder if missing, after the full check when needed; a checked file's folder is not checked again (D6).
 pub(crate) fn append(
     checked: &Checked,
     file: &Path,
@@ -177,7 +277,10 @@ pub(crate) fn append(
     let mut line =
         serde_json::to_vec(record).map_err(|e| StoreError::io(file, std::io::Error::other(e)))?;
     line.push(b'\n');
-    if let Some(dir) = file.parent() {
+    let held = checked.get(file);
+    if held.is_none()
+        && let Some(dir) = file.parent()
+    {
         fsx::create_dir_all(dir)?;
     }
     let mut handle = retry(Op::Open, || {
@@ -192,8 +295,10 @@ pub(crate) fn append(
     let io_err = |e| StoreError::io(file, e);
     let len = handle.metadata().map_err(io_err)?.len();
     let mut prefix: &[u8] = b"";
-    if checked.get(file) != Some(len) {
+    if held != Some(len) {
         checked.forget(file);
+        #[cfg(feature = "test-support")]
+        checked.count_tail_check(file);
         let mut bytes = Vec::new();
         handle.read_to_end(&mut bytes).map_err(io_err)?;
         let parsed = parse(file, &bytes)?;

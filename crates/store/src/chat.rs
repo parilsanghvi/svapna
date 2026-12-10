@@ -9,7 +9,7 @@ use std::sync::PoisonError;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use svapna_protocol::{SpanOrigin, UserMessageSpan};
+use svapna_protocol::{SpanOrigin, TaskRunState, UserMessageSpan};
 
 use crate::clock::{parse_rfc3339, rfc3339_utc};
 use crate::error::StoreError;
@@ -221,6 +221,60 @@ pub(crate) struct ChatSlot {
     meta: Option<ChatMeta>,
     /// The held state is newer than `meta.json`'s, so a reload keeps it (P1.5 M2, W14).
     state_unwritten: bool,
+    /// The task and state of the last `taskState` stored, held with the meta and never written to `meta.json` (P2.5 O1).
+    last_task: Option<(String, TaskRunState)>,
+}
+
+/// The `type` of a task state record (P2.5).
+const TASK_STATE_TYPE: &str = "taskState";
+
+/// The task mark a `taskState` record sets, read as `ChatHistory::apply` reads it: a string `taskId` and a known `state`.
+fn task_mark_of(record: &Map<String, Value>) -> Option<(String, TaskRunState)> {
+    if record.get("type").and_then(Value::as_str) != Some(TASK_STATE_TYPE) {
+        return None;
+    }
+    let state = TaskRunState::deserialize(record.get("state")?).ok()?;
+    let task_id = record.get("taskId").and_then(Value::as_str)?;
+    Some((task_id.to_owned(), state))
+}
+
+/// What one pass over `messages.jsonl` gathers (R8, sidebar T1, P2.5 O1).
+#[derive(Debug, Default)]
+struct MessagesPass {
+    last_seq: u64,
+    bad_seq: Option<usize>,
+    find_title: bool,
+    title: Option<String>,
+    last_task: Option<(String, TaskRunState)>,
+    keep_records: bool,
+    records: Vec<Map<String, Value>>,
+}
+
+impl MessagesPass {
+    fn visit(&mut self, number: usize, record: Map<String, Value>) {
+        match record.get("seq").and_then(Value::as_u64) {
+            Some(seq) if seq >= 1 => self.last_seq = self.last_seq.max(seq),
+            _ => {
+                self.bad_seq.get_or_insert(number);
+            }
+        }
+        if self.find_title && self.title.is_none() {
+            self.title = title_of(&record);
+        }
+        if let Some(mark) = task_mark_of(&record) {
+            self.last_task = Some(mark);
+        }
+        if self.keep_records {
+            self.records.push(record);
+        }
+    }
+}
+
+/// A chat as read from its files.
+struct ReadChat {
+    meta: ChatMeta,
+    last_task: Option<(String, TaskRunState)>,
+    records: Vec<Map<String, Value>>,
 }
 
 fn decode_meta(file: &Path, folder: &ChatId, bytes: &[u8]) -> Result<ChatMeta, StoreError> {
@@ -308,23 +362,6 @@ pub(crate) fn whole_file_json(value: &impl Serialize) -> Vec<u8> {
     bytes
 }
 
-/// The `seq` of every message record, checked (R8).
-fn message_seqs(file: &Path, parsed: &jsonl::Parsed) -> Result<u64, StoreError> {
-    let mut highest = 0;
-    for line in &parsed.lines {
-        match line.record.get("seq").and_then(Value::as_u64) {
-            Some(seq) if seq >= 1 => highest = highest.max(seq),
-            _ => {
-                return Err(StoreError::CorruptLine {
-                    file: file.to_path_buf(),
-                    line: line.number,
-                });
-            }
-        }
-    }
-    Ok(highest)
-}
-
 /// True for the files a chat delete keeps (R3-3, S4, S41).
 fn is_kept_on_delete(name: &str) -> bool {
     name == TASKS_FILE || name == format!("{TASKS_FILE}.torn") || name == DELETED_FILE
@@ -342,8 +379,8 @@ struct DeletedFile {
 }
 
 impl Store {
-    /// Reads a chat's meta and reconciles `last_seq` with the highest stored `seq` (R8, S6).
-    fn read_chat(&self, id: &ChatId) -> Result<(ChatMeta, jsonl::Parsed), StoreError> {
+    /// Reads a chat's meta and reconciles `last_seq` with the highest stored `seq` in one streaming pass, keeping the records only when asked (R8, S6).
+    fn read_chat(&self, id: &ChatId, keep_records: bool) -> Result<ReadChat, StoreError> {
         let root = self.root();
         let meta_file = meta_path(root, id);
         let messages_file = messages_path(root, id);
@@ -360,10 +397,33 @@ impl Store {
         if let Some(bytes) = fsx::read_file(&workspace_file)? {
             crate::workspace::decode_workspace(&workspace_file, &bytes)?;
         }
-        let parsed = jsonl::load(&self.checked, &messages_file)?;
-        meta.last_seq = message_seqs(&messages_file, &parsed)?;
+        let mut pass = MessagesPass {
+            find_title: meta.title.is_none(),
+            keep_records,
+            ..MessagesPass::default()
+        };
+        let streamed = jsonl::stream(&messages_file, |number, record| pass.visit(number, record))
+            .and_then(|streamed| match pass.bad_seq {
+                Some(line) => Err(StoreError::CorruptLine {
+                    file: messages_file.clone(),
+                    line,
+                }),
+                None => Ok(streamed),
+            })
+            .inspect_err(|_| self.checked.forget(&messages_file))?;
+        match streamed {
+            Some(s) if s.tail == jsonl::Tail::Clean => self.checked.mark(&messages_file, s.len),
+            Some(s) => {
+                if matches!(s.tail, jsonl::Tail::Torn { .. }) {
+                    tracing::warn!(file = %messages_file.display(), "skipped a torn last line");
+                }
+                self.checked.forget(&messages_file);
+            }
+            None => self.checked.forget(&messages_file),
+        }
+        meta.last_seq = pass.last_seq;
         if meta.title.is_none() {
-            meta.title = parsed.lines.iter().find_map(|l| title_of(&l.record));
+            meta.title = pass.title;
         }
         if meta.last_activity_at.is_none() {
             // Chats from before sidebar T2: the transcript's last write, which a start-up repair may have moved once.
@@ -373,7 +433,11 @@ impl Store {
                 .map(rfc3339_utc)
                 .or_else(|| Some(meta.created_at.clone()));
         }
-        Ok((meta, parsed))
+        Ok(ReadChat {
+            meta,
+            last_task: pass.last_task,
+            records: pass.records,
+        })
     }
 
     fn ensure_loaded<'a>(
@@ -382,7 +446,9 @@ impl Store {
         id: &ChatId,
     ) -> Result<&'a mut ChatMeta, StoreError> {
         if slot.meta.is_none() {
-            slot.meta = Some(self.read_chat(id)?.0);
+            let read = self.read_chat(id, false)?;
+            slot.meta = Some(read.meta);
+            slot.last_task = read.last_task;
         }
         slot.meta
             .as_mut()
@@ -415,6 +481,7 @@ impl Store {
         self.write_meta(&meta)?;
         slot.meta = Some(meta.clone());
         slot.state_unwritten = false;
+        slot.last_task = None;
         Ok(meta)
     }
 
@@ -424,7 +491,8 @@ impl Store {
     pub fn load_chat(&self, id: &ChatId) -> Result<LoadedChat, StoreError> {
         let slot = self.chat_slot(id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
-        let (mut meta, parsed) = self.read_chat(id)?;
+        let read = self.read_chat(id, true)?;
+        let mut meta = read.meta;
         if let Some(held) = slot.meta.as_ref().filter(|_| slot.state_unwritten) {
             meta.state = held.state;
         }
@@ -434,9 +502,10 @@ impl Store {
             meta.last_activity_at.clone_from(&held.last_activity_at);
         }
         slot.meta = Some(meta.clone());
+        slot.last_task = read.last_task;
         Ok(LoadedChat {
             meta,
-            messages: parsed.lines.into_iter().map(|l| l.record).collect(),
+            messages: read.records,
         })
     }
 
@@ -504,6 +573,7 @@ impl Store {
         targets.sort_by_key(|(p, _)| p.file_name().is_some_and(|n| n == META_FILE));
         slot.meta = None;
         slot.state_unwritten = false;
+        slot.last_task = None;
         let mut remaining = Vec::new();
         for (path, is_dir) in targets {
             let removed = if is_dir {
@@ -670,6 +740,9 @@ impl Store {
             meta.last_activity_at = Some(rfc3339_utc(self.now()));
         }
         let meta = meta.clone();
+        if let Some(mark) = task_mark_of(&body) {
+            slot.last_task = Some(mark);
+        }
         if !quiet {
             match self.write_meta(&meta) {
                 Ok(()) => slot.state_unwritten = false,
@@ -758,6 +831,19 @@ impl Store {
     /// As for [`Store::chat_meta`].
     pub fn last_seq(&self, id: &ChatId) -> Result<u64, StoreError> {
         Ok(self.chat_meta(id)?.last_seq)
+    }
+
+    /// The task and state of the chat's last `taskState`, as `ChatHistory::apply` would find them, held in memory so `chat.list` needs no transcript read (P2.5 O1).
+    /// # Errors
+    /// As for [`Store::chat_meta`].
+    pub fn last_task_mark(
+        &self,
+        id: &ChatId,
+    ) -> Result<Option<(String, TaskRunState)>, StoreError> {
+        let slot = self.chat_slot(id);
+        let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        self.ensure_loaded(&mut slot, id)?;
+        Ok(slot.last_task.clone())
     }
 
     /// When the chat was last active and its title (sidebar T1, T2); `None`s when its meta can't be read.
@@ -909,5 +995,33 @@ impl Store {
         self.ensure_loaded(&mut slot, id)?.state = state;
         slot.state_unwritten = true;
         Ok(())
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl Store {
+    /// The length the store holds `file` as checked at, if it holds it (test-only; R3-1, D6).
+    #[must_use]
+    pub fn checked_len(&self, file: &Path) -> Option<u64> {
+        self.checked.get(file)
+    }
+
+    /// How many full tail checks appends ran on `file` (test-only; R3-1).
+    #[must_use]
+    pub fn tail_checks(&self, file: &Path) -> u64 {
+        self.checked.tail_checks(file)
+    }
+
+    /// The chat's last task mark if the store holds the chat, without loading it (test-only; P2.5 O1).
+    #[must_use]
+    pub fn held_task_mark(&self, id: &ChatId) -> Option<(String, TaskRunState)> {
+        let slot = self
+            .chats
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()?;
+        let slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        slot.last_task.clone()
     }
 }
