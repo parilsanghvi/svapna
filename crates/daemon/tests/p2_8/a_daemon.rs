@@ -6,11 +6,11 @@ use serde_json::{Value, json};
 
 use crate::h::*;
 
-async fn go(d: &D, c: &mut Client, chat: &str) -> Vec<(u64, Value)> {
+pub async fn go(d: &D, c: &mut Client, chat: &str) -> Vec<(u64, Value)> {
     run_with(d, c, chat, always("allowOnce")).await
 }
 
-fn ids(v: &Value) -> Vec<String> {
+pub fn ids(v: &Value) -> Vec<String> {
     v["taskIds"].as_array().map_or_else(Vec::new, |a| {
         a.iter()
             .filter_map(|x| x.as_str().map(str::to_owned))
@@ -19,7 +19,7 @@ fn ids(v: &Value) -> Vec<String> {
 }
 
 /// The chat's stored bring-back events, as (type, taskIds).
-fn bb_events(d: &D, chat: &str) -> Vec<(String, Vec<String>)> {
+pub fn bb_events(d: &D, chat: &str) -> Vec<(String, Vec<String>)> {
     d.messages(chat)
         .into_iter()
         .filter(|r| {
@@ -32,7 +32,7 @@ fn bb_events(d: &D, chat: &str) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
-fn file(w: &World, rel: &str) -> Option<String> {
+pub fn file(w: &World, rel: &str) -> Option<String> {
     std::fs::read_to_string(w.repo.join(rel)).ok()
 }
 
@@ -306,14 +306,14 @@ async fn t36_only_the_click() {
 }
 
 /// P2.5's world without its `core.hooksPath`, so tasks come back.
-fn world8(label: &str) -> World {
+pub fn world8(label: &str) -> World {
     let w = world(label);
     gout(&w.repo, &["config", "--unset", "core.hooksPath"]);
     w
 }
 
 /// Reads off the events still queued for `chat`, such as a bring-back's that follows a run.
-async fn drain(c: &mut Client, chat: &str) {
+pub async fn drain(c: &mut Client, chat: &str) {
     while c
         .chat_event(chat, std::time::Duration::from_millis(300))
         .await

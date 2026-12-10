@@ -28,3 +28,4 @@ mod w;
 mod a_when;
 mod b_checks;
 mod c_write;
+mod d_repeat;
