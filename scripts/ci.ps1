@@ -19,7 +19,6 @@ $script:stepLog = New-Object System.Collections.Generic.List[object]
 $script:stepWhy = ''
 $script:summary = @{ Mode = $Mode; Base = ''; FailClosed = ''; Records = @(); Result = '' }
 $script:cargoTargetDir = $null
-$script:testTemp = $null
 
 function Add-StepLog([string]$Name, [string]$Status, $Seconds, [string]$Why) {
     $script:stepLog.Add([pscustomobject]@{ Name = $Name; Status = $Status; Seconds = $Seconds; Why = $Why })
@@ -182,7 +181,9 @@ function Get-FrontendFiles {
 function Get-PathClass([string]$Path) {
     if ($Path -cmatch '^docs/' -or $Path -cmatch '^[^/]+\.md$') { return 'docs' }
     if ($Path -cmatch '^(Cargo\.toml|Cargo\.lock|deny\.toml|rust-toolchain\.toml|\.?rustfmt\.toml|\.?clippy\.toml|\.gitattributes)$' -or
-        $Path -cmatch '^(\.cargo|\.github|\.githooks|scripts)/') { return 'workspace-wide' }
+        $Path -cmatch '^\.cargo/') { return 'workspace-wide' }
+    # C24.14: CI files run the static checks and the check that uses them, no Rust.
+    if ($Path -cmatch '^(\.github|\.githooks|scripts)/') { return 'ci' }
     # C24.8: before the Rust rule, so an icon under app/src-tauri/ never runs the Rust steps.
     if ($Path -cmatch '^app/' -and $Path -match '\.(ico|png|svg|jpg|jpeg|webp|gif)$') { return 'assets' }
     if ($Path -cmatch '^(crates|app/src-tauri)/') { return 'Rust' }
@@ -215,7 +216,12 @@ function Get-WorkspaceCrates {
         $normal = @($p.dependencies |
             Where-Object { $_.PSObject.Properties['path'] -and $_.path -and ($names -ccontains [string]$_.name) -and [string]$_.kind -cne 'dev' } |
             ForEach-Object { [string]$_.name } | Sort-Object -Unique)
-        $crates += @{ Name = [string]$p.name; Dir = "$rel/"; Edition = [string]$p.edition; Deps = $deps; NormalDeps = $normal }
+        $targets = @()
+        foreach ($t in @($p.targets)) {
+            $kinds = @($t.kind | ForEach-Object { [string]$_ })
+            $targets += @{ Name = [string]$t.name; Kinds = $kinds; Doctest = [bool]$t.doctest }
+        }
+        $crates += @{ Name = [string]$p.name; Dir = "$rel/"; Edition = [string]$p.edition; Deps = $deps; NormalDeps = $normal; Targets = $targets }
     }
     return , $crates
 }
@@ -487,6 +493,11 @@ function Get-Selection($Records, $Crates) {
                 if ($p -cmatch '^app/src/generated/') { & $want 'Types' "cross-language change: $p" }
                 if ($p -cmatch '^app/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$') { & $want 'NpmDeps' "dependency change: $p" }
             }
+            'ci' {
+                if ($p -ceq 'scripts/check-lint-policy.ps1') { & $want 'Lint' "lint check change: $p" }
+                if ($p -ceq 'scripts/check-fixtures.ps1') { & $want 'Fixtures' "fixture check change: $p" }
+                if ($p -ceq 'scripts/gen-types.ps1') { & $want 'Types' "type generator change: $p" }
+            }
             'workspace-wide' { & $want 'All' "workspace-wide change: $p" }
             default { & $want 'All' "unclassified change: $p" }
         }
@@ -553,6 +564,7 @@ function Get-Plan($Sel, [string]$FullWhy) {
         $plan['pnpm'] = @{ Run = $false; Why = 'hook mode: uses the installed app/node_modules' }
         $plan['audit'] = @{ Run = $false; Why = 'hook mode: no network advisory check, CI runs it' }
         $plan['deny'] = @{ Run = $false; Why = 'hook mode: licences and advisories run in CI' }
+        $plan['types'] = @{ Run = $false; Why = 'hook mode: CI checks the generated types (C24.13)' }
     }
     return $plan
 }
@@ -580,249 +592,53 @@ function Select-Step($Plan, [string]$Key, [string]$Label) {
     return $false
 }
 
-# ------------------------------------------------------- test runs (C24.6a, C24.6b, C24.11)
+# ------------------------------------------------------- test runs (C24.12)
 
-function Get-CargoTargetDir {
-    if ($null -ne $script:cargoTargetDir) { return $script:cargoTargetDir }
-    $script:cargoTargetDir = ''
-    $r = Invoke-NativeUtf8 'cargo' @('metadata', '--format-version', '1', '--no-deps', '--locked')
-    if ($r.Code -eq 0) { try { $script:cargoTargetDir = [string](($r.Out | ConvertFrom-Json).target_directory) } catch { $script:cargoTargetDir = '' } }
-    return $script:cargoTargetDir
+# C24.12: test targets that run weekly, by crate, and the paths whose change brings them back in changed mode.
+$weeklyTier = @{
+    'svapna-agent' = @{ Targets = @('p2_2', 'p2_8'); Covered = @('crates/agent/src/workspace/', 'crates/agent/tests/p2_2/', 'crates/agent/tests/p2_8/', 'crates/agent/tests/p1_4/fixture.rs') }
+    'svapna-daemon' = @{ Targets = @('p2_5'); Covered = @('crates/daemon/', 'crates/agent/tests/p1_4/fixture.rs') }
 }
 
-# C24.11: outside GitHub Actions, test temp folders go where the developer's antivirus exclusions already cover the target folder.
-function Get-TestTempDir {
-    if ($env:GITHUB_ACTIONS -eq 'true') { return $null }
-    $target = Get-CargoTargetDir
-    if (-not $target) { return $null }
-    $dir = Join-Path $target 'test-tmp'
-    try { [void](New-Item -ItemType Directory -Force -Path $dir) } catch { return $null }
-    return $dir
-}
-
-function Invoke-WithTestTemp([scriptblock]$Command) {
-    if ($null -eq $script:testTemp) { $script:testTemp = [string](Get-TestTempDir) }
-    $t = $script:testTemp
-    if (-not $t) { & $Command; return }
-    $oldTemp = $env:TEMP
-    $oldTmp = $env:TMP
-    $env:TEMP = $t
-    $env:TMP = $t
-    try { & $Command }
-    finally {
-        $env:TEMP = $oldTemp
-        $env:TMP = $oldTmp
+# C24.12: stops the run when a weekly-tier name matches no test target of its crate.
+function Test-WeeklyTierNames($Crates) {
+    foreach ($name in @($weeklyTier.Keys | Sort-Object)) {
+        $c = @($Crates | Where-Object { $_.Name -ceq $name }) | Select-Object -First 1
+        $tests = @()
+        if ($null -ne $c -and $c.ContainsKey('Targets')) { $tests = @($c.Targets | Where-Object { $_.Kinds -ccontains 'test' } | ForEach-Object { $_.Name }) }
+        $bad = @($weeklyTier[$name].Targets | Where-Object { $tests -cnotcontains $_ })
+        if ($null -eq $c -or $bad.Count -gt 0) { Stop-Ci "the weekly tier in scripts/ci.ps1 names test targets that $name does not have: $($bad -join ', ') (C24.12)." }
     }
 }
 
-# C24.6b: files and folders (ending in /) outside a crate's own and its dependencies' folders that its build scripts or tests read; '*' is every crate.
-$keyExtraInputs = @{
-    '*' = @('app/src-tauri/icons/icon.ico', 'crates/protocol/build_id.rs')
-    'svapna-agent' = @('README.md', 'docs/versions.md', 'app/src/generated/')
-    'svapna-daemon' = @('README.md', 'crates/', 'app/src/generated/', 'app/src-tauri/src/')
-    'svapna-protocol' = @('app/src/generated/')
-    'svapna-provider' = @('crates/', 'app/src-tauri/', 'docs/versions.md', 'docs/deep-dives/wake-loop.md')
-    'svapna-winsys' = @('crates/agent/src/', 'crates/store/src/')
-    'svapna-app' = @('crates/agent/tests/', 'crates/daemon/tests/', 'app/src/')
-}
-
-function Test-KeyExtraInput([string]$Path, [string]$Name) {
-    foreach ($k in @('*', $Name)) {
-        if (-not $keyExtraInputs.ContainsKey($k)) { continue }
-        foreach ($e in @($keyExtraInputs[$k])) {
-            if ($e.EndsWith('/')) { if ($Path.StartsWith($e, [System.StringComparison]::Ordinal)) { return $true } }
-            elseif ($Path -ceq $e) { return $true }
-        }
+# C24.12: the weekly-tier targets $Name leaves out; none in full mode, with SVAPNA_TESTS_FULL=1, when the changed paths are unknown, or when a covered path changed.
+function Get-TierOut([string]$Name, $Paths) {
+    if ($Mode -ne 'changed') { return @() }
+    if ($env:SVAPNA_TESTS_FULL -eq '1') { return @() }
+    if ($null -eq $Paths -or -not $weeklyTier.ContainsKey($Name)) { return @() }
+    foreach ($p in @($Paths)) {
+        foreach ($d in @($weeklyTier[$Name].Covered)) { if ([string]$p -and ([string]$p).StartsWith($d, [System.StringComparison]::OrdinalIgnoreCase)) { return @() } }
     }
-    return $false
+    return @($weeklyTier[$Name].Targets | Sort-Object)
 }
 
-function Get-Sha256Hex([byte[]]$Bytes) {
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try { return ([System.BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-', '').ToLowerInvariant() }
-    finally { $sha.Dispose() }
-}
-
-# $Name and every workspace crate it depends on, directly or not, over normal, build and dev edges.
-function Get-WithDependencies([string]$Name, $Crates) {
-    $byName = @{}
-    foreach ($c in @($Crates)) { $byName[$c.Name] = $c }
-    $set = New-Object System.Collections.Generic.HashSet[string]
-    $queue = New-Object System.Collections.Generic.Queue[string]
-    [void]$set.Add($Name)
-    $queue.Enqueue($Name)
-    while ($queue.Count -gt 0) {
-        $n = $queue.Dequeue()
-        if (-not $byName.ContainsKey($n)) { continue }
-        foreach ($d in @($byName[$n].Deps)) { if ($set.Add($d)) { $queue.Enqueue($d) } }
+# C24.12: the cargo test argument lists that run every target of $Crate except $Out, the doc tests as a run of their own.
+function Get-TierRuns($Crate, [string[]]$Out) {
+    $libKinds = @('lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro')
+    $base = @('test', '-p', $Crate.Name, '--locked')
+    $sel = New-Object System.Collections.Generic.List[string]
+    $doc = $false
+    foreach ($t in @($Crate.Targets)) {
+        $isLib = @($t.Kinds | Where-Object { $libKinds -ccontains $_ }).Count -gt 0
+        if ($isLib) { if (-not $sel.Contains('--lib')) { $sel.Add('--lib') }; if ($t.Doctest) { $doc = $true } }
+        if ($t.Kinds -ccontains 'bin' -and -not $sel.Contains('--bins')) { $sel.Add('--bins') }
+        if ($t.Kinds -ccontains 'example' -and -not $sel.Contains('--examples')) { $sel.Add('--examples') }
     }
-    @($set | Sort-Object)
-}
-
-# Dependencies first; a dev-dependency cycle keeps its members in name order.
-function Get-DependencyOrder([string[]]$Names, $Crates) {
-    $left = New-Object System.Collections.Generic.List[string]
-    foreach ($n in @($Names | Sort-Object -Unique)) { $left.Add($n) }
-    $done = New-Object System.Collections.Generic.HashSet[string]
-    $order = @()
-    while ($left.Count -gt 0) {
-        $ready = @($left | Where-Object {
-            $n = $_
-            $c = @($Crates | Where-Object { $_.Name -ceq $n }) | Select-Object -First 1
-            $deps = @(if ($null -ne $c) { $c.Deps | Where-Object { $left -ccontains $_ -and $_ -cne $n } })
-            $deps.Count -eq 0
-        })
-        if ($ready.Count -eq 0) { $ready = @($left[0]) }
-        foreach ($n in $ready) { $order += $n; [void]$left.Remove($n); [void]$done.Add($n) }
-    }
-    return $order
-}
-
-# The parts of every input key that don't depend on the crate, or $null when any can't be read.
-function Get-KeyInputs($Crates) {
-    try {
-        $files = @(Get-GitRecords @('ls-files', '-z', '--cached', '--others', '--exclude-standard'))
-        foreach ($f in $files) { if ($f.Contains("`n")) { return $null } }
-        $present = @($files | Where-Object { Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf })
-        $blobs = @{}
-        if ($present.Count -gt 0) {
-            $stdin = [System.Text.Encoding]::UTF8.GetBytes(($present -join "`n") + "`n")
-            $r = Invoke-NativeBytes 'git' @('-c', 'core.quotePath=false', 'hash-object', '--no-filters', '--stdin-paths') $stdin $root
-            if ($r.Code -ne 0) { return $null }
-            $hashes = @([System.Text.Encoding]::ASCII.GetString($r.Bytes).Split("`n") | Where-Object { $_ -ne '' })
-            if ($hashes.Count -ne $present.Count) { return $null }
-            for ($i = 0; $i -lt $present.Count; $i++) { $blobs[$present[$i]] = $hashes[$i].Trim() }
-        }
-        $global = New-Object System.Text.StringBuilder
-        foreach ($f in @($files | Sort-Object -Unique)) {
-            $class = Get-PathClass $f
-            $outside = $class -eq 'Rust' -and $null -eq (Find-Crate $f $Crates)
-            if ($class -eq 'workspace-wide' -or $class -eq 'unclassified' -or $outside) {
-                $h = if ($blobs.ContainsKey($f)) { $blobs[$f] } else { 'missing' }
-                [void]$global.Append("file $f $h`n")
-            }
-        }
-        $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
-        foreach ($n in @('config.toml', 'config')) {
-            $p = Join-Path $cargoHome $n
-            $h = if (Test-Path -LiteralPath $p -PathType Leaf) { Get-Sha256Hex ([System.IO.File]::ReadAllBytes($p)) } else { 'absent' }
-            [void]$global.Append("cargo-home $n $h`n")
-        }
-        foreach ($v in @(Get-ChildItem Env: | Sort-Object Name)) {
-            $k = $v.Name
-            $keep = ($k -eq 'RUSTFLAGS' -or $k -eq 'RUSTDOCFLAGS' -or $k -eq 'CARGO_ENCODED_RUSTFLAGS' -or $k -like 'CARGO_BUILD_*' -or $k -like 'CARGO_PROFILE_*' -or ($k -like 'SVAPNA_*' -and $k -ne 'SVAPNA_HOOK_FULL'))
-            if ($keep) { [void]$global.Append("env $($k.ToUpperInvariant())=$($v.Value)`n") }
-        }
-        foreach ($tool in @(@('rustc', '-vV'), @('git', '--version'))) {
-            $r = Invoke-NativeUtf8 $tool[0] @($tool[1])
-            if ($r.Code -ne 0) { return $null }
-            [void]$global.Append("tool $($tool[0]) $($r.Out.Trim())`n")
-        }
-        return @{ Files = $files; Blobs = $blobs; Global = $global.ToString() }
-    }
-    catch { return $null }
-}
-
-# C24.6b: $null when the key can't be computed, so the crate runs.
-function Get-CrateInputKey([string]$Name, $Crates, $Inputs, [string]$CargoArgs) {
-    try {
-        $dirs = @()
-        foreach ($n in @(Get-WithDependencies $Name $Crates)) {
-            $c = @($Crates | Where-Object { $_.Name -ceq $n }) | Select-Object -First 1
-            if ($null -eq $c -or $c.Dir -eq '/') { return $null }
-            $dirs += $c.Dir
-        }
-        $text = New-Object System.Text.StringBuilder
-        [void]$text.Append("crate $Name`nargs $CargoArgs`n")
-        [void]$text.Append($Inputs.Global)
-        foreach ($f in @($Inputs.Files | Sort-Object -Unique)) {
-            $in = $false
-            foreach ($d in $dirs) { if ($f.StartsWith($d, [System.StringComparison]::Ordinal)) { $in = $true; break } }
-            if (-not $in) { $in = Test-KeyExtraInput $f $Name }
-            if ($in) {
-                $h = if ($Inputs.Blobs.ContainsKey($f)) { $Inputs.Blobs[$f] } else { 'missing' }
-                [void]$text.Append("file $f $h`n")
-            }
-        }
-        return Get-Sha256Hex ([System.Text.Encoding]::UTF8.GetBytes($text.ToString()))
-    }
-    catch { return $null }
-}
-
-function Get-PassRecordPath([string]$Name) {
-    $target = Get-CargoTargetDir
-    if (-not $target) { return $null }
-    return Join-Path (Join-Path $target 'svapna-hook-passes') "$Name.txt"
-}
-
-function Test-PassRecorded([string]$Name, [string]$Key) {
-    $p = Get-PassRecordPath $Name
-    if (-not $p -or -not (Test-Path -LiteralPath $p -PathType Leaf)) { return $false }
-    try { return @([System.IO.File]::ReadAllLines($p)) -ccontains $Key } catch { return $false }
-}
-
-# Keeps the latest 20 keys per crate, newest last.
-function Add-PassRecord([string]$Name, [string]$Key) {
-    $p = Get-PassRecordPath $Name
-    if (-not $p) { return }
-    try {
-        [void](New-Item -ItemType Directory -Force -Path ([System.IO.Path]::GetDirectoryName($p)))
-        $keys = @()
-        if (Test-Path -LiteralPath $p -PathType Leaf) { $keys = @([System.IO.File]::ReadAllLines($p) | Where-Object { $_ -and $_ -cne $Key }) }
-        $keys = @($keys + $Key)
-        if ($keys.Count -gt 20) { $keys = @($keys[($keys.Count - 20)..($keys.Count - 1)]) }
-        [System.IO.File]::WriteAllLines($p, [string[]]$keys)
-    }
-    catch { Write-Host "ci.ps1: could not record the pass for ${Name}: $($_.Exception.Message)" }
-}
-
-# C24.6a: one cargo test per crate in dependency order, every crate even after a failure, skipping crates that passed with the same input key.
-function Invoke-HookTests([string[]]$Names, [string]$Why) {
-    $all = $crates
-    if ($null -eq $all) { $all = Get-WorkspaceCrates }
-    if ($null -eq $all) {
-        $script:stepWhy = "$Why; cargo metadata failed, so no pass record"
-        Invoke-Step 'cargo test' { Invoke-WithTestTemp { & cargo test --workspace --locked } }
-        return
-    }
-    if (@($Names).Count -eq 0) { $Names = @($all | ForEach-Object { $_.Name }) }
-    $useRecord = $env:SVAPNA_HOOK_FULL -ne '1'
-    if (-not $useRecord) { Write-Host ''; Write-Host 'ci.ps1: SVAPNA_HOOK_FULL=1, so the hook pass record is not read.' }
-    $inputs = Get-KeyInputs $all
-    if ($null -eq $inputs) { Write-Host ''; Write-Host 'ci.ps1: the input keys could not be computed, so every selected crate runs and nothing is recorded.' }
-    $failed = @()
-    foreach ($name in @(Get-DependencyOrder $Names $all)) {
-        $label = "cargo test ($name)"
-        $cargoArgs = @('test', '-p', $name, '--locked')
-        $key = if ($null -ne $inputs) { Get-CrateInputKey $name $all $inputs ($cargoArgs -join ' ') } else { $null }
-        if ($useRecord -and $key -and (Test-PassRecorded $name $key)) {
-            $skipWhy = 'passed before with the same inputs (hook pass record, C24.6a)'
-            Write-Host ''
-            Write-Host "--- skipped: $label ($skipWhy)"
-            Add-StepLog $label 'skipped' $null $skipWhy
-            continue
-        }
-        Write-Host ''
-        Write-Host "==> $label"
-        Write-Host "    why: $Why"
-        $clock = [System.Diagnostics.Stopwatch]::StartNew()
-        $global:LASTEXITCODE = 0
-        $ErrorActionPreference = 'Continue'
-        & cargo @cargoArgs
-        $code = $LASTEXITCODE
-        $ErrorActionPreference = 'Stop'
-        $seconds = $clock.Elapsed.TotalSeconds
-        if ($code -ne 0) {
-            Add-StepLog $label 'failed' $seconds $Why
-            Write-Host ('    failed, exit code {0} ({1:N1} s)' -f $code, $seconds)
-            $failed += $name
-            continue
-        }
-        Add-StepLog $label 'ran' $seconds $Why
-        Write-Host ('    ({0:N1} s)' -f $seconds)
-        if ($key) { Add-PassRecord $name $key }
-    }
-    if ($failed.Count -gt 0) { Stop-Ci "step failed: cargo test ($($failed -join ', '))" }
+    foreach ($n in @($Crate.Targets | Where-Object { $_.Kinds -ccontains 'test' -and $Out -cnotcontains $_.Name } | ForEach-Object { $_.Name } | Sort-Object)) { $sel.Add('--test'); $sel.Add($n) }
+    $runs = New-Object System.Collections.Generic.List[object]
+    if ($sel.Count -gt 0) { $runs.Add([string[]]@($base + $sel.ToArray())) }
+    if ($doc) { $runs.Add([string[]]@($base + '--doc')) }
+    return $runs.ToArray()
 }
 
 # The licence allow list lives in deny.toml only; npm licences use it too.
@@ -940,7 +756,7 @@ function Test-TypesFresh {
     $fresh = Join-Path $root ('target/ts-fresh-' + [guid]::NewGuid().ToString('N'))
     try {
         Invoke-Step 'scripts/gen-types.ps1 into a temporary folder' {
-            Invoke-WithTestTemp { & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/gen-types.ps1') -OutDir $fresh }
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/gen-types.ps1') -OutDir $fresh
         }
         $want = @{}
         $base = (Resolve-Path -LiteralPath $fresh).Path.TrimEnd('\')
@@ -1184,18 +1000,48 @@ if (Select-Step $plan 'vite' 'vite build') { Invoke-Step 'vite build' { & pnpm -
 
 # 7. Rust; the second clippy pass lints the dev-only tools behind svapna-provider's devtools feature (P1.3 K5, F2).
 if (Select-Step $plan 'fmt' 'cargo fmt --check') { Invoke-Step 'cargo fmt --check' { & cargo fmt --all --check } }
-if (Select-Step $plan 'rust' 'cargo clippy') { Invoke-Step 'cargo clippy' { & cargo clippy --workspace --all-targets --locked -- -D warnings } }
+if (Select-Step $plan 'rust' 'cargo clippy') {
+    $clippyCrates = @($plan['testCrates'])
+    if ($Mode -eq 'hook' -and $clippyCrates.Count -gt 0) {
+        $clippyArgs = @($clippyCrates | ForEach-Object { '-p'; $_ })
+        Invoke-Step "cargo clippy ($($clippyCrates -join ', '))" { & cargo clippy @clippyArgs --all-targets --locked -- -D warnings }
+    }
+    else { Invoke-Step 'cargo clippy' { & cargo clippy --workspace --all-targets --locked -- -D warnings } }
+}
 if (Select-Step $plan 'devtools' 'cargo clippy (svapna-provider, devtools)') { Invoke-Step 'cargo clippy (svapna-provider, devtools)' { & cargo clippy -p svapna-provider --features devtools --all-targets --locked -- -D warnings } }
-$runTests = Select-Step $plan 'rust' 'cargo test'
-if ($runTests) {
+if ($Mode -eq 'hook' -and $plan['rust'].Run) {
+    Write-Host ''
+    Write-Host '--- skipped: cargo test (hook mode: tests run in CI, C24.13)'
+    Add-StepLog 'cargo test' 'skipped' $null 'hook mode: tests run in CI (C24.13)'
+}
+elseif (Select-Step $plan 'rust' 'cargo test') {
     $testCrates = @($plan['testCrates'])
-    if ($Mode -eq 'hook') { Invoke-HookTests $testCrates $plan['testWhy'] }
+    $testPaths = if ($fullWhy) { $null } else { @($records | Where-Object { -not $_.FormatOnly } | ForEach-Object { $_.Path }) }
+    $allCrates = $crates
+    if ($null -eq $allCrates) { $allCrates = Get-WorkspaceCrates }
+    if ($null -ne $allCrates) { Test-WeeklyTierNames $allCrates }
+    $script:stepWhy = $plan['testWhy']
+    $names = @()
+    if ($testCrates.Count -gt 0) { $names = $testCrates } elseif ($null -ne $allCrates) { $names = @($allCrates | ForEach-Object { $_.Name }) }
+    $tiered = @($names | Where-Object { @(Get-TierOut $_ $testPaths).Count -gt 0 })
+    if ($tiered.Count -eq 0 -and $testCrates.Count -eq 0) { Invoke-Step 'cargo test' { & cargo test --workspace --locked } }
+    elseif ($tiered.Count -eq 0) {
+        $testArgs = @($testCrates | ForEach-Object { '-p'; $_ })
+        Invoke-Step "cargo test ($($testCrates -join ', '))" { & cargo test --locked @testArgs }
+    }
     else {
-        $script:stepWhy = $plan['testWhy']
-        if ($testCrates.Count -eq 0) { Invoke-Step 'cargo test' { Invoke-WithTestTemp { & cargo test --workspace --locked } } }
-        else {
-            $testArgs = @($testCrates | ForEach-Object { '-p'; $_ })
-            Invoke-Step "cargo test ($($testCrates -join ', '))" { Invoke-WithTestTemp { & cargo test --locked @testArgs } }
+        $rest = @($names | Where-Object { $tiered -cnotcontains $_ })
+        if ($rest.Count -gt 0) {
+            $testArgs = @($rest | ForEach-Object { '-p'; $_ })
+            Invoke-Step "cargo test ($($rest -join ', '))" { & cargo test --locked @testArgs }
+        }
+        foreach ($n in $tiered) {
+            $out = @(Get-TierOut $n $testPaths)
+            Write-Host ''
+            Write-Host "--- skipped: cargo test ($n`: $($out -join ', ')) (weekly tier, C24.12)"
+            Add-StepLog "cargo test ($n`: $($out -join ', '))" 'skipped' $null 'weekly tier: runs in the weekly full run (C24.12)'
+            $c = @($allCrates | Where-Object { $_.Name -ceq $n }) | Select-Object -First 1
+            foreach ($run in @(Get-TierRuns $c $out)) { Invoke-Step "cargo $($run -join ' ')" { & cargo @run } }
         }
     }
 }
@@ -1216,7 +1062,7 @@ elseif (Select-Step $plan 'app' 'tauri build --debug --no-bundle') {
     Invoke-Step 'tauri build --debug --no-bundle' { & pnpm --dir app exec tauri build --debug --no-bundle '--' --locked }
 }
 
-# C24.4b: a full run reports that the builds and tests passed before the dependency checks, so the daily run can still save its caches.
+# C24.4b: a full run reports that the builds and tests passed before the dependency checks, so the weekly or manual run can still save its caches.
 if ($Mode -eq 'full' -and $env:GITHUB_OUTPUT) { [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "build_ok=true`n") }
 
 # 10. Dependency checks, after the builds (C24.4b); cargo deny with devtools on so the dev-only tools' dependencies are checked too.

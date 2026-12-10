@@ -100,6 +100,7 @@ fn perf05_no_path_or_text() {
         "prepare, commit_task and bring_back: {new:#?}"
     );
     let temp = std::env::temp_dir().display().to_string();
+    let lab = crate::fixture::lab::base().display().to_string();
     let allowed_words = [
         "prepare",
         "commit_task",
@@ -131,12 +132,14 @@ fn perf05_no_path_or_text() {
             assert!(!text.contains(s), "{s} in {text}");
         }
         assert!(!text.contains(&key), "the key is in {text}");
-        for t in [
-            temp.clone(),
-            temp.replace('\\', "/"),
-            temp.replace('\\', "\\\\"),
-        ] {
-            assert!(!text.contains(&t), "the temp root is in {text}");
+        for root in [&temp, &lab] {
+            for t in [
+                root.clone(),
+                root.replace('\\', "/"),
+                root.replace('\\', "\\\\"),
+            ] {
+                assert!(!text.contains(&t), "the temp or lab root is in {text}");
+            }
         }
     }
 }

@@ -21,6 +21,7 @@ This document is expected to keep evolving. Change it through PRs, so git histor
 - The business use case or spec for a task is part of this process, written before the coding starts.
   - The planning agent drafts it, never the coding agent. The thread's Fable reviewer checks the specs where a mistake becomes a security hole or a persisted contract (in the first slice: protocol and pipe security, on-disk storage, the permission engine and shell parser, the permission flow); an Opus reviewer at maximum effort checks the rest. The Fable reviewer sees only plans and questions that would otherwise reach Paril, never code or routine output.
   - Only the test agent fixes a wrong test. A dispute between a test and the code is settled against the spec, with the Fable reviewer as tiebreak.
+- **Tests run once, on GitHub (Paril, 10 Dec 2026).** While building, a thread runs only the test targets it wrote or changed (`cargo test -p <crate> --test <target>`), never the whole suite, and a thread that changes a CI script runs that script's harness cases. The pre-push hook runs only fast checks (formatting, clippy, the lint and static checks). Pull request CI runs the tests for what changed. The full suite runs weekly, or from the "Run workflow" button.
 - Timing tests must hold on a busy shared CI runner: take the best of several timed runs, keep absolute bounds generous, and never fail on a ratio of two single samples (Paril, 9 Dec 2026, after a policy timing test failed PR 126 on a ratio of 18.1 against 15).
 - svapna's own core (especially the dream pipeline) is also tested with a **golden set**: recorded or synthetic chats, each with the learnings it should produce.
 
@@ -42,7 +43,7 @@ This document is expected to keep evolving. Change it through PRs, so git histor
 ## Validation before commit
 
 - Treat every AI output as untrusted. Code must pass validation against the agreed constraints before it is committed.
-- That validation is **real checks in the repo**: pre-commit hooks locally and CI on every PR. The checks are set in the [first build slice](deep-dives/first-slice.md#checks): formatting and lint before each commit, clippy, tests and type checks before each push on what the branch changed since main, and all of them plus licence and generated-types checks in Windows CI.
+- That validation is **real checks in the repo**: pre-commit hooks locally and CI on every PR. The checks are set in the [first build slice](deep-dives/first-slice.md#checks): formatting and lint before each commit, clippy and the static checks before each push on what the branch changed since main, and tests, type, licence and generated-types checks in Windows CI.
 
 ## Code comments
 
