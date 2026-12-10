@@ -450,8 +450,7 @@ Test-Case 'T-P1.0-28' 'workflow: named Windows image, PS 5.1 ci.ps1, SHA pins, n
                 "(github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * 1')) && steps.daily.outputs.skip != 'true'",
                 "github.event_name == 'schedule' && (github.event.schedule != '11 18 * * 1' || steps.daily.outputs.skip == 'true')",
                 "!cancelled() && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true'",
-                "!cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success'",
-                "github.event.action != 'edited' || github.event.changes.base != null"
+                "!cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success'"
             )
             if ($allowedIf -cnotcontains $cond) { "${wf}: if: condition outside the allowed mode/gate tests: '$cond' (N2, C24.1b)" }
         }
@@ -534,26 +533,23 @@ function Invoke-GhExpr([string]$Expr, [hashtable]$Ctx) {
 $weeklyCron = '11 18 * * 1'
 $advisoryCron = '41 2 * * *'
 
-# Each event the ci job can meet, with the contexts ci.yml reads.
+# Each event the ci job can meet, with the contexts ci.yml may read: no github.event.action or github.event.changes, so nothing can tell an edit apart (C24.16).
 function Get-WorkflowEvents {
-    $pr = { param($Action, $Changes) @{ 'github.event_name' = 'pull_request'; 'github.event.action' = $Action; 'github.event.changes.base' = $Changes; 'github.event.pull_request.number' = 42; 'github.event.pull_request.title' = 'A pull request'; 'github.event.schedule' = $null; 'github.workflow' = 'CI'; 'github.run_id' = '9001' } }
-    $baseChange = @{ ref = @{ from = 'stack-1' } }
+    $pr = { param($Number) @{ 'github.event_name' = 'pull_request'; 'github.event.pull_request.number' = $Number; 'github.event.pull_request.title' = 'A pull request'; 'github.event.schedule' = $null; 'github.workflow' = 'CI'; 'github.run_id' = '9001' } }
     @(
-        @{ Label = 'opened'; Kind = 'run'; Ctx = (& $pr 'opened' $null) },
-        @{ Label = 'synchronize'; Kind = 'run'; Ctx = (& $pr 'synchronize' $null) },
-        @{ Label = 'reopened'; Kind = 'run'; Ctx = (& $pr 'reopened' $null) },
-        @{ Label = 'edited, base changed'; Kind = 'run'; Ctx = (& $pr 'edited' $baseChange) },
-        @{ Label = 'edited, title only'; Kind = 'edit'; Ctx = (& $pr 'edited' $null) },
-        @{ Label = 'edited, body only'; Kind = 'edit'; Ctx = (& $pr 'edited' $null) },
-        @{ Label = 'edited, title and body'; Kind = 'edit'; Ctx = (& $pr 'edited' $null) },
-        @{ Label = 'schedule, weekly'; Kind = 'own'; Ctx = @{ 'github.event_name' = 'schedule'; 'github.event.schedule' = $weeklyCron; 'github.event.action' = $null; 'github.event.changes.base' = $null; 'github.event.pull_request.number' = $null; 'github.event.pull_request.title' = $null; 'github.workflow' = 'CI'; 'github.run_id' = '9002' } },
-        @{ Label = 'schedule, advisory'; Kind = 'own'; Ctx = @{ 'github.event_name' = 'schedule'; 'github.event.schedule' = $advisoryCron; 'github.event.action' = $null; 'github.event.changes.base' = $null; 'github.event.pull_request.number' = $null; 'github.event.pull_request.title' = $null; 'github.workflow' = 'CI'; 'github.run_id' = '9004' } },
-        @{ Label = 'workflow_dispatch'; Kind = 'own'; Ctx = @{ 'github.event_name' = 'workflow_dispatch'; 'github.event.schedule' = $null; 'github.event.action' = $null; 'github.event.changes.base' = $null; 'github.event.pull_request.number' = $null; 'github.event.pull_request.title' = $null; 'github.workflow' = 'CI'; 'github.run_id' = '9003' } }
+        @{ Label = 'opened'; Kind = 'run'; Ctx = (& $pr 42) },
+        @{ Label = 'synchronize'; Kind = 'run'; Ctx = (& $pr 42) },
+        @{ Label = 'reopened'; Kind = 'run'; Ctx = (& $pr 42) },
+        @{ Label = 'synchronize on pull request 43'; Kind = 'other'; Ctx = (& $pr 43) },
+        @{ Label = 'schedule, weekly'; Kind = 'own'; Ctx = @{ 'github.event_name' = 'schedule'; 'github.event.schedule' = $weeklyCron; 'github.event.pull_request.number' = $null; 'github.event.pull_request.title' = $null; 'github.workflow' = 'CI'; 'github.run_id' = '9002' } },
+        @{ Label = 'schedule, advisory'; Kind = 'own'; Ctx = @{ 'github.event_name' = 'schedule'; 'github.event.schedule' = $advisoryCron; 'github.event.pull_request.number' = $null; 'github.event.pull_request.title' = $null; 'github.workflow' = 'CI'; 'github.run_id' = '9004' } },
+        @{ Label = 'workflow_dispatch'; Kind = 'own'; Ctx = @{ 'github.event_name' = 'workflow_dispatch'; 'github.event.schedule' = $null; 'github.event.pull_request.number' = $null; 'github.event.pull_request.title' = $null; 'github.workflow' = 'CI'; 'github.run_id' = '9003' } }
     )
 }
-function Get-WorkflowRouting {
-    $c = [regex]::Match($ciYml, '(?ms)^concurrency:\s*\r?\n(.*?)(?=^\S)')
-    $head = if ($ciJobs.Contains('ci')) { $ciJobs['ci'].Head } else { '' }
+function Get-WorkflowRouting([string]$Yaml = $ciYml) {
+    $c = [regex]::Match($Yaml, '(?ms)^concurrency:\s*\r?\n(.*?)(?=^\S)')
+    $jobs = Get-WorkflowJobs $Yaml
+    $head = if ($jobs.Contains('ci')) { $jobs['ci'].Head } else { '' }
     @{
         Group  = [regex]::Match($c.Groups[1].Value, '(?m)^\s+group:\s*(.+?)\s*$').Groups[1].Value
         Cancel = [regex]::Match($c.Groups[1].Value, '(?m)^\s+cancel-in-progress:\s*(.+?)\s*$').Groups[1].Value
@@ -667,7 +663,7 @@ Test-Case 'T-P1.0-280 (static)' 'run-name: CI weekly full run, CI daily advisory
 Test-Case 'T-P1.0-81/258/284' 'a newer push to the same PR cancels the older run; a weekly, advisory or manual run is never cancelled and never cancels another (C24.1, C24.1b, C24.15)' {
     $w = Get-WorkflowRouting
     if (-not $w.Group -or -not $w.Cancel) { 'no top-level concurrency group or cancel-in-progress'; return }
-    $ctx = { param($Ev, $Pr, $Run, $Cron = $weeklyCron) @{ 'github.event_name' = $Ev; 'github.event.schedule' = $(if ($Ev -eq 'schedule') { $Cron } else { $null }); 'github.event.action' = $(if ($Ev -eq 'pull_request') { 'synchronize' } else { $null }); 'github.event.changes.base' = $null; 'github.event.pull_request.number' = $Pr; 'github.workflow' = 'CI'; 'github.run_id' = $Run } }
+    $ctx = { param($Ev, $Pr, $Run, $Cron = $weeklyCron) @{ 'github.event_name' = $Ev; 'github.event.schedule' = $(if ($Ev -eq 'schedule') { $Cron } else { $null }); 'github.event.pull_request.number' = $Pr; 'github.workflow' = 'CI'; 'github.run_id' = $Run } }
     try {
         $group = { param($c) [string](Invoke-GhExpr $w.Group $c) }
         $p1 = & $group (& $ctx 'pull_request' 7 '1')
@@ -1817,15 +1813,7 @@ $notifySteps = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Job -eq 'notify' }
 Test-Case 'T-P1.0-153/155/248' 'the notify job: needs ci, Windows, issues: write with actions and contents read, the job token, no checks or caches; the ci job keeps its name (C24.9, C24.5, N4)' {
     if ($null -eq $notify) { 'no notify job'; return }
     if ((@($ciJobs.Keys) -join ',') -cne 'ci,notify') { "jobs are '$(@($ciJobs.Keys) -join ', ')', expected ci and notify" }
-    $w = Get-WorkflowRouting
-    foreach ($ev in (Get-WorkflowEvents)) {
-        try {
-            $runs = if ($w.If) { Test-GhTruthy (Invoke-GhExpr $w.If $ev.Ctx) } else { $true }
-            $name = if ($w.Name) { [string](Invoke-GhExpr $w.Name $ev.Ctx) } else { 'ci' }
-        }
-        catch { "the ci job's name or if: $($_.Exception.Message)"; continue }
-        if ($runs -and $name -cne 'ci') { "on $($ev.Label) the ci job runs as '$name', which changes the required check (C24.1a)" }
-    }
+    if ((Get-WorkflowRouting).Name) { "the ci job has a name: '$((Get-WorkflowRouting).Name)', so the required check may not be 'ci' (T-P1.0-155)" }
     if ($notify.Needs -notmatch '^\[?\s*ci\s*\]?$') { "the notify job needs '$($notify.Needs)', expected ci" }
     if ($notify.RunsOn -cne $ciJobs['ci'].RunsOn) { "the notify job runs on '$($notify.RunsOn)', not the ci job's image" }
     if ((@($notify.Permissions | Sort-Object) -join ',') -cne 'actions=read,contents=read,issues=write') { "248: the notify job's permissions are '$(@($notify.Permissions) -join ', ')', expected issues: write, actions: read, contents: read" }
@@ -1887,44 +1875,69 @@ Test-Case 'T-P1.0-160 (pending)' 'third-party crates drop debug info in dev and 
     }
 }
 
-# --- Stacked pull requests and faster local runs addendum (6 Dec 2026): T-P1.0-163 to 213 in docs/specs/p1.0-bootstrap-tests.md.
+# --- Stacked pull requests and faster local runs addendum (6 Dec 2026): T-P1.0-164 to 213 in docs/specs/p1.0-bootstrap-tests.md; T-P1.0-163 is retired (C24.16).
 
-Test-Case 'T-P1.0-163' 'a base change runs ci in changed mode in the PR''s group; a title or body edit reports no ci check and cancels nothing (C24.1a, C24.1, C24.5)' {
-    if (-not $ciYml) { 'no .github/workflows/ci.yml'; return }
-    $w = Get-WorkflowRouting
+# --- No run on edits addendum (10 Dec 2026): T-P1.0-286 to 289.
+
+# C24.16: the pull_request types, and the routing, name and if: of every pull request run; nothing reads an edit.
+function Test-PrRuns([string]$Yaml) {
+    $types = [regex]::Match($Yaml, '(?m)^on:\s*\r?\n\s+pull_request:\s*\r?\n(?:\s+#.*\r?\n)*\s+types:\s*\[([^\]]*)\]')
+    if (-not $types.Success) { 'the pull_request trigger has no types: [...] list (C24.16, Q35)' }
+    $have = @($types.Groups[1].Value -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Sort-Object)
+    if ($types.Success -and ($have -join ',') -cne 'opened,reopened,synchronize') { "286: pull_request types are '$($have -join ', ')', expected exactly opened, synchronize and reopened (C24.16)" }
+    foreach ($l in @($Yaml -split '\r?\n' | Where-Object { $_ -notmatch '^\s*#' })) {
+        if ($l -match '\bedited\b|github\.event\.(action|changes)\b') { "287: a line names an edit or reads github.event.action or github.event.changes: '$($l.Trim())' (C24.16)" }
+    }
+    $w = Get-WorkflowRouting $Yaml
     if (-not $w.Group -or -not $w.Cancel) { 'no top-level concurrency group or cancel-in-progress'; return }
-    $types = [regex]::Match($ciYml, '(?m)^on:\s*\r?\n\s+pull_request:\s*\r?\n(?:\s+#.*\r?\n)*\s+types:\s*\[([^\]]*)\]').Groups[1].Value
-    $have = @($types -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Sort-Object)
-    if (($have -join ',') -cne 'edited,opened,reopened,synchronize') { "pull_request types are '$($have -join ', ')', expected opened, synchronize, reopened and edited" }
     foreach ($ev in (Get-WorkflowEvents)) {
         try {
             $runs = if ($w.If) { Test-GhTruthy (Invoke-GhExpr $w.If $ev.Ctx) } else { $true }
-            $name = if ($w.Name) { [string](Invoke-GhExpr $w.Name $ev.Ctx) } else { 'ci' }
+            $name = if (-not $w.Name) { 'ci' } elseif ($w.Name -match '^\$\{\{') { [string](Invoke-GhExpr $w.Name $ev.Ctx) } else { $w.Name.Trim('''', '"') }
             $group = [string](Invoke-GhExpr $w.Group $ev.Ctx)
             $cancel = Test-GhTruthy (Invoke-GhExpr $w.Cancel $ev.Ctx)
         }
         catch { "$($ev.Label): $($_.Exception.Message)"; continue }
+        if (-not $runs) { "289: on $($ev.Label) the ci job does not run, so the required 'ci' check is skipped (C24.16, C24.5)" }
+        if ($name -cne 'ci') { "289: on $($ev.Label) the ci job reports as '$name', not as the required 'ci' (C24.16, C24.5)" }
         switch ($ev.Kind) {
             'run' {
-                if (-not $runs) { "$($ev.Label): the ci job does not run" }
-                if ($name -cne 'ci') { "$($ev.Label): the job reports as '$name', not the required 'ci'" }
-                if ($group -cne 'CI-pr-42') { "$($ev.Label): concurrency group '$group' is not the pull request's own group" }
-                if (-not $cancel) { "$($ev.Label): a run in progress is not cancelled (C24.1, Q1)" }
+                if ($group -cne 'CI-pr-42') { "288: $($ev.Label): concurrency group '$group' is not the pull request's own group 'CI-pr-42' (C24.1)" }
+                if (-not $cancel) { "288: $($ev.Label): a newer push does not cancel the older run (C24.1)" }
             }
-            'edit' {
-                if ($runs) { "$($ev.Label): the ci job runs" }
-                if ($name -ieq 'ci') { "$($ev.Label): the skipped job reports as the required 'ci' check, so it would change its result" }
-                if ($group -ceq 'CI-pr-42') { "$($ev.Label): runs in the pull request's group, so it can cancel a running check" }
-                if ($cancel) { "$($ev.Label): cancel-in-progress is on" }
-            }
-            'own' {
-                if (-not $runs -or $name -cne 'ci') { "$($ev.Label): the ci job does not run as 'ci'" }
-                if ($group -notmatch $ev.Ctx['github.run_id'] -or $cancel) { "$($ev.Label): the run shares a group or can be cancelled" }
-            }
+            'other' { if ($group -ceq 'CI-pr-42') { "288: $($ev.Label) shares pull request 42's group" } }
         }
     }
-    $pr = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' -and $_.IfExpr -ceq "github.event_name == 'pull_request'" })
-    if ($pr.Count -ne 1 -or $pr[0].Text -notmatch 'CI_BASE:\s*\$\{\{\s*github\.event\.pull_request\.base\.sha\s*\}\}' -or $pr[0].Text -notmatch '-Mode changed -Base %CI_BASE%') { 'the pull request step does not run changed mode against the payload''s base commit' }
+}
+
+Test-Case 'T-P1.0-286..289 (static)' 'pull requests run on opened, synchronize and reopened only; nothing reads an edit; every pull request run is in its own PR group with cancel-in-progress and reports as ci (C24.16, C24.1, C24.5)' {
+    if (-not $ciYml) { 'no .github/workflows/ci.yml'; return }
+    Test-PrRuns $ciYml
+    $oldTypes = '    types: [opened, synchronize, reopened, edited]'
+    $oldConcurrency = "  group: `${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null) && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-{1}-{2}', github.workflow, github.event_name, github.run_id) }}`n  cancel-in-progress: `${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null) }}"
+    $oldJob = "  ci:`n    name: `${{ (github.event.action == 'edited' && !github.event.changes.base) && 'ci (title or body edit, nothing ran)' || 'ci' }}`n    if: `${{ github.event.action != 'edited' || github.event.changes.base != null }}"
+    $types = [regex]::Match($ciYml, '(?m)^ {4}types:.*$').Value
+    $concurrency = [regex]::Match($ciYml, '(?m)^ {2}group:.*\r?\n {2}cancel-in-progress:.*$').Value
+    $job = [regex]::Match($ciYml, '(?m)^ {2}ci:[ \t]*$').Value
+    if (-not $types -or -not $concurrency -or -not $job) { 'self-test: the types, concurrency or ci job lines were not found'; return }
+    $samples = @(
+        @('the 3b3ca4d types', @(, @($types, $oldTypes))),
+        @('the 3b3ca4d concurrency', @(, @($concurrency, $oldConcurrency))),
+        @('the 3b3ca4d job name: and if:', @(, @($job, $oldJob))),
+        @('the whole 3b3ca4d form', @(@($types, $oldTypes), @($concurrency, $oldConcurrency), @($job, $oldJob))),
+        @('ready_for_review added', @(, @($types, '    types: [opened, synchronize, reopened, ready_for_review]'))),
+        @('no types: list', @(, @("$types`n", ''))),
+        @('cancel-in-progress false', @(, @($concurrency, "  group: `${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-{1}-{2}', github.workflow, github.event_name, github.run_id) }}`n  cancel-in-progress: false"))),
+        @('a group by run id', @(, @($concurrency, "  group: `${{ format('{0}-{1}-{2}', github.workflow, github.event_name, github.run_id) }}`n  cancel-in-progress: `${{ github.event_name == 'pull_request' }}"))),
+        @('name: CI', @(, @($job, "  ci:`n    name: CI"))),
+        @('an if: false on a pull request', @(, @($job, "  ci:`n    if: github.event_name != 'pull_request'")))
+    )
+    foreach ($k in $samples) {
+        $y = $ciYml
+        foreach ($r in $k[1]) { $y = $y.Replace($r[0], $r[1]) }
+        if ($y -ceq $ciYml) { "self-test: the sample '$($k[0])' changed nothing" }
+        elseif (-not (Test-PrRuns $y)) { "self-test: the check misses $($k[0])" }
+    }
 }
 
 $script:stepLog = New-Object System.Collections.Generic.List[object]
