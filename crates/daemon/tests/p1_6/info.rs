@@ -293,7 +293,7 @@ fn state_pairs(states: &[Value]) -> Vec<(String, u64)> {
         .collect()
 }
 
-/// T-P1.6-82, 84 (a) (I7, C7, P1.5 M2): `chat.stateChanged` reaches a connection that never subscribed, with the run start's seq for running and the final record's seq for the end; params are exactly `chatId`, state, `lastSeq` and, since P2.4 A2, `pendingAsk`.
+/// T-P1.6-82, 84 (a) (I7, C7, P1.5 M2): `chat.stateChanged` reaches a connection that never subscribed, with the run start's seq for running and the final record's seq for the end; params are exactly `chatId`, state, `lastSeq`, since P2.4 A2 `pendingAsk`, and since sidebar T2 `lastActivityAt`.
 #[tokio::test]
 async fn t82_state_changed() {
     let f = F0::new("p16t82");
@@ -317,7 +317,13 @@ async fn t82_state_changed() {
         "{states:?}"
     );
     for s in &states {
-        assert_eq!(s.as_object().expect("o").len(), 4, "{s}");
+        let mut keys: Vec<&String> = s.as_object().expect("o").keys().collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            ["chatId", "lastActivityAt", "lastSeq", "pendingAsk", "state"],
+            "{s}"
+        );
         assert_eq!(s["pendingAsk"], false, "P2.4 A2: {s}");
     }
     let list = c.call("chat.list", json!({})).await;

@@ -202,7 +202,7 @@ describe("connection (S9 to S11)", () => {
     });
     const newChat = within(
       screen.getByRole("navigation", { name: "Chats" }),
-    ).getByRole<HTMLButtonElement>("button", { name: /New chat/ });
+    ).getByRole<HTMLButtonElement>("button", { name: /^New chat Ctrl\+N$/ });
     expect(send.disabled).toBe(true);
     expect(newChat.disabled).toBe(true);
     fireEvent.click(send);
@@ -386,7 +386,7 @@ describe("status line (S12, A12)", () => {
 });
 
 describe("sidebar (S2, A13)", () => {
-  test("T-P1.6-50 background chats change state without subscribing; rows newest first with labels", async () => {
+  test("T-P1.6-50 background chats change state without subscribing; rows newest first (createdAt when no lastActivityAt, sidebar T2) with labels", async () => {
     const s = await setup((fr) => {
       fr.chats = [
         chatInfo("a", "idle", 4, "2026-11-29T09:00:00Z"),
@@ -468,7 +468,10 @@ describe("sidebar (S2, A13)", () => {
       chats: [chatInfo("a"), chatInfo("b"), chatInfo("z", "running", 3)],
     });
     await settle();
-    expect(screen.getByText("z-folder")).toBeTruthy();
+    expect(
+      document.querySelector('.chat-item[data-chat="z"] .chat-title')
+        ?.textContent,
+    ).toBe("z-folder");
     expect(s.fr.requests("chat.subscribe").map((p) => p.chatId)).not.toContain(
       "z",
     );
@@ -571,7 +574,10 @@ describe("new chat and the project card (S3, A9)", () => {
       { folder: "C:\\work\\picked" },
     ]);
     expect(s.fr.requests("chat.list")).toHaveLength(lists + 1);
-    expect(screen.getByText("n1-folder")).toBeTruthy();
+    expect(
+      document.querySelector('.chat-item[data-chat="n1"] .chat-title')
+        ?.textContent,
+    ).toBe("n1-folder");
     expect(s.fr.requests("chat.subscribe")).toEqual([
       { chatId: "n1", afterSeq: 0 },
     ]);

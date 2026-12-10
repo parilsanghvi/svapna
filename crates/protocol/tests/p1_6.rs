@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 use svapna_protocol::{
-    ChatQueueChangedParams, ChatQueueResult, ChatStateChangedParams, InvalidParamsReason,
+    ChatInfo, ChatQueueChangedParams, ChatQueueResult, ChatStateChangedParams, InvalidParamsReason,
     PROTOCOL_VERSION, QueueNotice, ResumeCause, SubscriptionEndedReason, method,
 };
 
@@ -70,4 +70,39 @@ fn t88_protocol_three_and_names() {
         json!({ "chatId": "c", "pending": [], "returned": [] }),
         "no notice field unless set"
     );
+}
+
+/// T-P1.6-205, 207 wire half (sidebar Wire): the new fields are optional both ways, named `title`, `lastActivityAt`, `projectPath`, so an older daemon's shapes still parse and nothing is sent when unset.
+#[test]
+fn t205_t207_sidebar_fields_optional() {
+    let older = json!({ "chatId": "c", "projectId": "p", "folder": "C:/w", "state": "idle", "createdAt": "2026-12-10T10:00:00.000Z", "lastSeq": 0 });
+    let info: ChatInfo = serde_json::from_value(older).expect("older ChatInfo");
+    assert_eq!(
+        (&info.title, &info.last_activity_at, &info.project_path),
+        (&None, &None, &None)
+    );
+    let out = wire(&info);
+    for key in ["title", "lastActivityAt", "projectPath"] {
+        assert!(out.get(key).is_none(), "{key} sent when unset: {out}");
+    }
+    let mut newer = out;
+    newer["title"] = json!("fix it");
+    newer["lastActivityAt"] = json!("2026-12-10T11:00:00.000Z");
+    newer["projectPath"] = json!("C:/w");
+    let info: ChatInfo = serde_json::from_value(newer.clone()).expect("newer ChatInfo");
+    assert_eq!(info.title.as_deref(), Some("fix it"));
+    assert_eq!(wire(&info), newer);
+    let s: ChatStateChangedParams = serde_json::from_value(
+        json!({ "chatId": "c", "state": "running", "lastSeq": 4, "lastActivityAt": "2026-12-10T11:00:00.000Z" }),
+    )
+    .expect("state");
+    assert_eq!(
+        s.last_activity_at.as_deref(),
+        Some("2026-12-10T11:00:00.000Z")
+    );
+    assert_eq!(
+        wire(&s)["lastActivityAt"],
+        json!("2026-12-10T11:00:00.000Z")
+    );
+    assert_eq!(PROTOCOL_VERSION, 8, "optional fields, no protocol bump");
 }
