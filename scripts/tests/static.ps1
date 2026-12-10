@@ -140,13 +140,13 @@ Write-Host '==> P1.0 static checks (scripts/tests/static.ps1)'
 
 Test-Case 'T-P1.0-03' 'workspace members, names, publish, targets' {
     $meta = Get-CargoMetadata
-    $expected = @('crates/protocol', 'crates/ipc', 'crates/provider', 'crates/store', 'crates/policy', 'crates/agent', 'crates/winsys', 'crates/daemon', 'app/src-tauri')
+    $expected = @('crates/protocol', 'crates/ipc', 'crates/provider', 'crates/store', 'crates/policy', 'crates/judge', 'crates/agent', 'crates/winsys', 'crates/daemon', 'app/src-tauri')
     $dirs = @($meta.packages | ForEach-Object { (Split-Path (Get-RelPath $_.manifest_path) -Parent).Replace('\', '/') })
     $missing = @($expected | Where-Object { $dirs -notcontains $_ })
     $extra = @($dirs | Where-Object { $expected -notcontains $_ })
     if ($missing.Count) { "missing members: $($missing -join ', ')" }
     if ($extra.Count) { "unexpected members: $($extra -join ', ')" }
-    if (@($meta.workspace_members).Count -ne 9) { "expected 9 workspace members, got $(@($meta.workspace_members).Count)" }
+    if (@($meta.workspace_members).Count -ne 10) { "expected 10 workspace members, got $(@($meta.workspace_members).Count)" }
     foreach ($p in $meta.packages) {
         $dir = (Split-Path (Get-RelPath $p.manifest_path) -Parent).Replace('\', '/')
         if ($p.name -notlike 'svapna-*') { "$($p.name): name lacks the svapna- prefix" }
