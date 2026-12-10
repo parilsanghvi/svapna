@@ -1,0 +1,16 @@
+{
+  "lsTree": "100644 blob 78981922613b2afb6025042ff6bd878ac1994e85\tA.md",
+  "message": null,
+  "report": {
+    "bytes": 2,
+    "copied": 1,
+    "deleted": 1,
+    "skipped": []
+  },
+  "state": "Ready",
+  "status": "",
+  "temps": [],
+  "tree": {
+    "A.md": "2 87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+  }
+}

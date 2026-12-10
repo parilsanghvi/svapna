@@ -1,0 +1,72 @@
+{
+  "a-empty": {
+    "attributes": 0,
+    "links": 1,
+    "reparseTag": null
+  },
+  "b-one": {
+    "attributes": 0,
+    "links": 1,
+    "reparseTag": null
+  },
+  "c-10mib": {
+    "attributes": 0,
+    "links": 1,
+    "reparseTag": null
+  },
+  "d-10mib-plus-1": {
+    "attributes": 0,
+    "links": 1,
+    "reparseTag": null
+  },
+  "e-ro-hidden-system": {
+    "attributes": 7,
+    "links": 1,
+    "reparseTag": null
+  },
+  "f-offline": {
+    "attributes": 4096,
+    "links": 1,
+    "reparseTag": null
+  },
+  "h-junction": {
+    "attributes": 1040,
+    "links": 1,
+    "reparseTag": 2684354563
+  },
+  "i-symlink-dir": {
+    "attributes": 1040,
+    "links": 1,
+    "reparseTag": 2684354572
+  },
+  "i-symlink-file": {
+    "attributes": 1024,
+    "links": 1,
+    "reparseTag": 2684354572
+  },
+  "j-hard-link-2": {
+    "attributes": 0,
+    "links": 2,
+    "reparseTag": null
+  },
+  "j-hard-link-3": {
+    "attributes": 0,
+    "links": 3,
+    "reparseTag": null
+  },
+  "k-folder": {
+    "attributes": 16,
+    "links": 1,
+    "reparseTag": null
+  },
+  "m-sparse": {
+    "attributes": 512,
+    "links": 1,
+    "reparseTag": null
+  },
+  "o-long-path": {
+    "attributes": 0,
+    "links": 1,
+    "reparseTag": null
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "lsTree": "100644 blob 397b4a7624e35fa60563a9c03b1213d93f7b6546\t.gitignore\n100644 blob 8178c76d627cade75005b40711b92f4177bc6cfc\tREADME.md\n100644 blob 4bfb8e77373c4bfc7f00a329f7bc4b463e02d095\tt12.bin\n100644 blob 9a953d3cf13eef5a5c28e3f94d568808630a794b\tt8.bin\n100644 blob f74501e33302f30dae9e24b2cacffad7fc938baa\tt8p1.bin\n100644 blob 1c308db7c70a347236ee3417f0fa04155e2efeb0\tu20.bin\n100644 blob 7a0141b5865bb91f718fc58ddeeef99fb45941c5\tu9.bin",
+  "message": null,
+  "report": {
+    "bytes": 59768833,
+    "copied": 5,
+    "deleted": 0,
+    "skipped": []
+  },
+  "state": "Ready",
+  "status": "",
+  "temps": [],
+  "tree": {
+    ".gitignore": "7 875cf5087260f2a5cb4f37632a34f6730d0f81d3a4e68b3663a1b72b08a20735",
+    "README.md": "8 fedde6b9be8a6404848f2c8f015b5c3adf44a8e645fd39d34e8da7a25f900a0b",
+    "t12.bin": "12582912 db672b2eb91460f42204caff96e91dc7bb2b65acc9bd6d7dadfd69ec48684f0d",
+    "t8.bin": "8388608 bda5ad362f356116af77b8a45b8eb3329f589a74829fb07fd9da5a02777d8424",
+    "t8p1.bin": "8388609 bedcb8df3633f987b9a1d40bb838f89c895f6fbe2f8100a9a9a0e8f84c064394",
+    "u20.bin": "20971520 d13374e8a4a2698b423585ea1815b30260f4a2547b941c9ba240f0a080ded045",
+    "u9.bin": "9437184 3abea4d3e1c0f5a06e30f5d1695abae08792d1e2d089a5097b9b11e7ea4c8fb0"
+  }
+}

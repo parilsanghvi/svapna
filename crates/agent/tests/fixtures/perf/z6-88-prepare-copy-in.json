@@ -1,0 +1,64 @@
+{
+  "lsTree": "100644 blob 0b1600cb59b26fd244ff1779716c948b6f102d8a\t.gitignore\n100644 blob 4ae4cc977ecf2703cdb08c47680d432659817755\tREADME.md\n100644 blob e5ff6fc0a65a5cfb259f6e42a3f4cbc000b883ff\tbin/blob.bin\n100644 blob 773a6df9baff964b04b810b12fd29d8339efc790\td1/.GITIGNORE\n100644 blob 1944fd61e7c53bcc19e6f3eb94cc800508944a25\td2/.gitignore\n100644 blob c59d9b6344f1af00e504ba698129f07a34bbed8d\td2/d.txt\n100644 blob bfa655111293037a5564088d1a9bbca4cbcf446b\tdocs/notes.md\n100644 blob bab081fdb7372d4e471fcbb12b886e1a7cddcae2\tf.txt\n100644 blob 01058d844a98d293a3b03a8615a34700e4ed2be3\tg.txt\n120000 blob 9ce6ca333b55a1453896ca630b18b40522195f18\tlink\n100644 blob d5f7fc3f74f7dec08280f370a975b112e8f60818\tnew/added.txt\n100644 blob 587be6b4c3f93f93c489c0111bba5596147a26cb\tnewdir/x.txt\n100644 blob 3367afdbbf91e638efe983616377c60477cc6612\trenamed.txt\n100755 blob 85ba14df52f8c72688537de6e7555fb402217b1e\trun.sh\n100644 blob 33045568b6c6e0b820f34f53179319c93a58ce5b\tsrc/a.txt\n100644 blob 5a72eb2edc5d0da32ff615d210d6fa90c31ed940\tuntracked.txt",
+  "message": null,
+  "report": {
+    "bytes": 223,
+    "copied": 9,
+    "deleted": 2,
+    "skipped": [
+      {
+        "path": ".env.local",
+        "reason": "secret"
+      },
+      {
+        "path": "d1/b.txt",
+        "reason": "hardLink"
+      },
+      {
+        "path": "d2/hard.txt",
+        "reason": "hardLink"
+      },
+      {
+        "path": "jlink/.ssh/id_rsa",
+        "reason": "secret"
+      },
+      {
+        "path": "jlink/ro.txt",
+        "reason": "link"
+      },
+      {
+        "path": "jlink/v.txt",
+        "reason": "link"
+      },
+      {
+        "path": "keys.pem",
+        "reason": "secret"
+      },
+      {
+        "path": "nested",
+        "reason": "nestedRepo"
+      }
+    ]
+  },
+  "state": "Ready",
+  "status": "",
+  "temps": [],
+  "tree": {
+    ".gitignore": "34 3d7becd9ca92416f6f73d593eb58be188a034a77d3fc57d26ab62240cb0725b1",
+    "README.md": "17 daabf7f4d4561b1ec6e7a4f48958eda8579ccf94c372243a7c6db136c90a5987",
+    "bin/blob.bin": "4096 a9991eb6d6c5d1d38e97ab6a0df82faa2b2232a9f3c5c8193ee9beb2ef7c96bb",
+    "d1/.GITIGNORE": "6 5ef79dd5ed675bd461fcb84397011af18b2c44a50ffecc5d9f97b5cb2b699909",
+    "d2/.gitignore": "6 cd626bd30aa3875cc7c01d50050e4f88e84d4691457209871f27494ffd5f4ab4",
+    "d2/d.txt": "1 18ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4",
+    "docs/notes.md": "6 444e0fffbd825e9610ff5b199485707a0c895339ae80c15cc8a8aee41b106fda",
+    "f.txt": "311 abf1f49fd0950dcb863dd5555604f8fb05035e5c03393da0ead0616d32bd6578",
+    "g.txt": "2 768c71d785bf6bbbf8c4d6af6582041f2659027140a962cd0c55b11eddfd5e3d",
+    "link": "9 cf6cefc853be88e0057529b0357caf263bcf9ff3dbea3bb4a601daa70cf3d3ad",
+    "new/added.txt": "6 3428719b7688c78a0cc8ba4b9e80b4e464c815fbccfd4b20695a15ffcefc22af",
+    "newdir/x.txt": "2 73cb3858a687a8494ca3323053016282f3dad39d42cf62ca4e79dda2aac7d9ac",
+    "renamed.txt": "4 01d09d19c2139a46aebfb577780d123d7396e97201bc7ead210a2ebff8239dee",
+    "run.sh": "19 a4e0317eafab5cf1bc4a0041c7c8aeb6ece56fe72e7b2b3017a8a6574614cd35",
+    "src/a.txt": "171 00c257533ebf1e84d9dc6c615c54760e06a3e283036130bc108412d086a7bba1",
+    "untracked.txt": "10 528eee7ba2c0adea12842fd3eab1088d4d8402d115182154b0baef559f2164f2"
+  }
+}

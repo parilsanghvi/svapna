@@ -1,10 +1,11 @@
 //! svapna's own walk of a clone's working tree, done before git reads it: links and nested repositories are found without going into them, so no harness call reads through one (P2.2 G6, G7, Y2 to Y5).
 
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::os::windows::fs::MetadataExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use ignore::Match;
@@ -118,7 +119,7 @@ struct Walker<'a> {
 }
 
 fn online_only(attributes: u32) -> bool {
-    EntryInfo::from_raw(attributes, 0, 1).is_online_only()
+    EntryInfo::from_raw(attributes, 0, 1, 0).is_online_only()
 }
 
 impl Walker<'_> {
@@ -142,6 +143,7 @@ impl Walker<'_> {
         }
     }
 
+    /// Lists the folder, pushes its `.gitignore` matcher before any entry is evaluated, drops the listing, then walks the subfolders (P2.2 order, perf Z6.4).
     fn dir(&mut self, abs: &Path, rel: &str, depth: usize) -> Result<(), WalkError> {
         if depth > MAX_DEPTH {
             return Err(WalkError::TooDeep);
@@ -149,8 +151,41 @@ impl Walker<'_> {
         if Instant::now() > self.deadline {
             return Err(WalkError::Timeout);
         }
+        #[cfg(feature = "test-support")]
+        crate::seams::walk_event(|| crate::seams::WalkEvent::Entered(abs.to_path_buf()));
+        let listing: Vec<io::Result<fs::DirEntry>> = match fs::read_dir(abs) {
+            Ok(entries) => entries.collect(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
+        #[cfg(feature = "test-support")]
+        let live = crate::seams::LiveListing::new(abs, listing.len());
+        let pushed = listing
+            .iter()
+            .flatten()
+            .any(|entry| may_be_gitignore(&entry.file_name()))
+            && self.push_matcher(abs);
+        let subdirs = self.entries(listing, rel);
+        #[cfg(feature = "test-support")]
+        drop(live);
+        let result = subdirs.and_then(|subdirs| {
+            for (child_abs, child_rel) in subdirs {
+                self.dir(&child_abs, &child_rel, depth + 1)?;
+            }
+            Ok(())
+        });
+        if pushed {
+            self.matchers.pop();
+        }
+        result
+    }
+
+    /// Reads the folder's `.gitignore` with today's checks (not a folder, a reparse point or hard-linked) and pushes its matcher.
+    fn push_matcher(&mut self, abs: &Path) -> bool {
         let ignore_file = abs.join(".gitignore");
-        let pushed = match fsinfo::entry_info(&ignore_file) {
+        #[cfg(feature = "test-support")]
+        crate::seams::walk_ignore_probe(&ignore_file);
+        match fsinfo::entry_info(&ignore_file) {
             Ok(info)
                 if !info.is_directory() && !info.is_reparse_point() && !info.is_hard_linked() =>
             {
@@ -160,28 +195,25 @@ impl Walker<'_> {
                 match builder.build() {
                     Ok(matcher) => {
                         self.matchers.push(matcher);
+                        #[cfg(feature = "test-support")]
+                        crate::seams::walk_matcher_pushed(abs);
                         true
                     }
                     Err(_) => false,
                 }
             }
             _ => false,
-        };
-        let result = self.entries(abs, rel, depth);
-        if pushed {
-            self.matchers.pop();
         }
-        result
     }
 
-    fn entries(&mut self, abs: &Path, rel: &str, depth: usize) -> Result<(), WalkError> {
-        let entries = match fs::read_dir(abs) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => return Err(e.into()),
-        };
+    /// Evaluates a folder's listed entries, consuming the listing; returns the subfolders to walk.
+    fn entries(
+        &mut self,
+        listing: Vec<io::Result<fs::DirEntry>>,
+        rel: &str,
+    ) -> Result<Vec<(PathBuf, String)>, WalkError> {
         let mut subdirs = Vec::new();
-        for entry in entries {
+        for entry in listing {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().into_owned();
             if rel.is_empty() && name.eq_ignore_ascii_case(".git") {
@@ -190,6 +222,8 @@ impl Walker<'_> {
             let child_rel = Self::join(rel, &name);
             let lower = child_rel.to_lowercase();
             let child_abs = entry.path();
+            #[cfg(feature = "test-support")]
+            crate::seams::walk_event(|| crate::seams::WalkEvent::Evaluated(child_abs.clone()));
             let kind = entry.file_type()?;
             let meta = entry.metadata()?;
             let attributes = meta.file_attributes();
@@ -201,6 +235,8 @@ impl Walker<'_> {
                 continue;
             }
             if is_dir {
+                #[cfg(feature = "test-support")]
+                crate::seams::walk_git_probe(&child_abs);
                 if fs::symlink_metadata(child_abs.join(".git")).is_ok() {
                     if self.tracked.holds(&lower) || !self.ignored(&child_abs, true) {
                         self.out.nested.push(child_rel);
@@ -243,11 +279,15 @@ impl Walker<'_> {
                 self.out.untracked.push(child_rel);
             }
         }
-        for (child_abs, child_rel) in subdirs {
-            self.dir(&child_abs, &child_rel, depth + 1)?;
-        }
-        Ok(())
+        Ok(subdirs)
     }
+}
+
+/// A listed name that may open as the folder's `.gitignore`: equal to it ignoring ASCII case, or a non-ASCII 10-character name starting with `.` that NTFS's upcase table may fold onto it.
+fn may_be_gitignore(name: &OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name.eq_ignore_ascii_case(".gitignore")
+        || (!name.is_ascii() && name.starts_with('.') && name.chars().count() == 10)
 }
 
 /// Walks the clone at `root`, links never followed, ignored folders with nothing tracked inside left out; `exclude` is the clone's `info/exclude` text.

@@ -10,6 +10,8 @@ pub mod records;
 pub mod repair;
 pub mod rules;
 pub mod run;
+#[cfg(feature = "test-support")]
+pub mod seams;
 pub mod shell;
 pub mod tail;
 pub mod task;

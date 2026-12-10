@@ -419,3 +419,286 @@ Extra conventions for this section:
 ### Answers to Q6 to Q14 (10 Dec, engineering defaults, on Paril's veto list in the PR)
 
 All nine defaults stand. Seams (Q6, Q7, Q9, Q10) follow whatever test-seam pattern the crates already use; a new cargo feature is added only if none fits, and never in a default build. Q8, Q11, Q12, Q13, Q14 behave as main and as `jsonl::parse`, with GOLD fixtures recorded on main first.
+
+## PR 2C (Z6)
+
+Test agent, 10 Dec. Written from `docs/specs/perf-speed.md` "PR 2C (V2.1, #136)" (Z6.0 to Z6.6 and its "Test agent covers" line) and the context specs P1.4 (R1, G6 to G8, H14 final, H19, H24 to H27, H35), P2.2 (C1 to C5, W6, W7, Y2 to Y5, the `.gitignore` order) and P2.4 (R3 to R6). No `crates/` product file was read in this phase. Ids T-PERF-68 to T-PERF-110. Questions are at the end (Q15 onward); each case tests the default. Nothing was built or run by the test agent.
+
+Extra conventions for this section:
+
+- **GOLD** as in 2B: recorded once on main fed839f by the same test with `SVAPNA_PERF_RECORD=1`, committed under `crates/agent/tests/fixtures/perf/z6-*.json`, compared exactly. **ORACLE** where computable in the test: the Win32 calls made directly by the test (`GetFileInformationByHandle`, `GetFileInformationByHandleEx`), a SHA-256 of the source bytes, or a plain `std::fs` reading. ORACLE is preferred; GOLD is the fallback and the proof of "as today".
+- **TREE** = the P1.4 `lab`/`fixture` tree builders (tools) and the P2.2 `Lab` with R1 (clone side). Every tree is built under the test's own temp folder, which the harness removes on exit and on panic.
+- **WALK** = the clone walk's output: the ordered list of `(path relative to the checkout, kind, include or skip reason)` plus, per folder, whether a `.gitignore` matcher was pushed. **COPYOUT** = what a `prepare` leaves: the copy report (C5: counts, bytes, skipped entries with reasons), a SHA-256 tree hash of the clone's work tree, the clone's `git status --porcelain`, and the list of files in the clone's `.git` folder.
+- **SEAM** = a test-only counter or hook (Q15). A case using SEAM falls back to [OD] with a process-monitor trace if no seam is allowed.
+- **Tags** as in PR 0, plus **[M]** manual step (the result is written in the PR) and **[NC]** cannot run on the GitHub CI runner (needs a feature or privilege the runner lacks); an [NC] case skips itself with a printed reason when its precondition fails, and runs on Paril's PC.
+- Each case that compares with main passes against the GOLD main recorded; the PR edits no GOLD file.
+
+### Z6.0 probe
+
+**T-PERF-68 The probe runs and prints every metric**
+- Covers: Z6.0. [OD] `--ignored`, in `crates/agent/tests/perf_tools.rs` (the other agent's file); this case only checks the output.
+- Steps: run `cargo test --release -p svapna-agent --test perf_tools -- --ignored --nocapture --test-threads=1` once on main fed839f and once on the PR.
+- Expected: exit 0 on both; free space printed before seeding; two trees reported (2,000 files / about 20 MB and 20,000 files / about 200 MB; 2,000 folders, half CRLF, UTF-16 and invalid-UTF-8 counts, `.gitignore` in 1 in 10 folders, 50 binaries, 3 files over 10 MiB, git-initialised); one line each, with first run and median of 5 and a unit, for: `search` (no match, about 50 matches, anchored over CRLF, maxMatches 200, a glob matching nothing), the I/O floor, `list` 500 and 2,000, `read_file` 200 MiB, `RulesBook::current` with 50 rules, `fsinfo::open` and `entry_info` per file, the clone walk, and `prepare` in five rows (clean, 20 modified over 10 folders, 1,000 modified in one 2,000-entry folder, 5,000 small untracked, one 1 GiB untracked with peak commit); whether Defender real-time protection was on is printed. No assertion on any value. Afterwards the seeded folders are gone, also when a row panics (checked once with an injected panic). Seeding is deterministic (a second run prints the same counts and sizes).
+
+### Z6.1 one info query per handle
+
+**T-PERF-69 Handle info equals ORACLE on every kind of entry**
+- Covers: Z6.1, G6, G7, G8, H14. [I] `crates/agent/tests/p1_4/` (new module `perf_fsinfo.rs`).
+- Rows: a. a plain file, 0 bytes; b. 1 byte; c. 10 MiB; d. 10 MiB + 1; e. read-only, hidden and system attributes; f. FILE_ATTRIBUTE_OFFLINE set by `SetFileAttributes`; g. not-content-indexed and archive bits; h. a junction to a local folder; i. a symlink to a file and one to a folder ([NC]); j. a hard link (link count 2) and a file with 3 links; k. a folder; l. a folder that is a junction; m. a file with an NTFS stream, and a sparse file; n. a compressed file; o. a path longer than 260 characters.
+- Steps: for each row call `fsinfo::open` / `entry_info`; ORACLE is the attributes, link count, size and (for reparse points) tag from `GetFileInformationByHandle` and `GetFileInformationByHandleEx(FileAttributeTagInfo)` on a handle the test opens itself.
+- Expected: attributes, link count, size and reparse tag equal ORACLE in every row; the old fields also equal main's GOLD (`size` is new: ORACLE only). Rows h, i and l carry the tag the volume gives (mount point, symlink), with `FileAttributes` taken from the tag query as today; plain files have no tag. Row f reports the offline bit.
+
+**T-PERF-70 The tag query runs only for reparse points**
+- Covers: Z6.1. [U] SEAM (calls of `GetFileInformationByHandleEx` and of `GetFileInformationByHandle` per `open`).
+- Rows: a. plain file; b. folder; c. hard link; d. offline file (attribute only); e. junction; f. symlink ([NC]); g. sparse file; h. 1,000 plain files in a loop.
+- Expected: tag query count 0 in a, b, c, d, g and h (1,000 calls give 0), exactly 1 in e and f; the basic query count is exactly 1 per `open` in every row. On main a process-monitor trace ([M]) shows 2 per open; both numbers go in the PR.
+
+**T-PERF-71 `size` comes from the handle `search` already opened**
+- Covers: Z6.1, H27, H35. [I] `p1_4/perf_fsinfo.rs`.
+- Rows: a. files of 0, 1, 10 MiB - 1, 10 MiB, 10 MiB + 1 and 10 MiB + 1 KiB, each holding the term; b. a 10 MiB + 1 file and a 1-byte file with the same term in one tree; c. a file grows from 10 MiB to 10 MiB + 1 after the walk found it and before `search` opens it; d. the reverse (shrinks); e. the path is swapped (rename) between the walk and the open, a 11 MiB file for a small one (H35).
+- Expected: output equals main's GOLD for a to d: files up to and including 10 MiB (10 × 2^20 bytes) are searched, larger ones are skipped with main's reason and counted as main counts them (H27); in e the verdict follows the opened handle's size. With SEAM, no separate size query (`std::fs::metadata` or equivalent) runs per searched file.
+
+**T-PERF-72 Every skip reason in `search`, `list` and `read_file` equals main**
+- Covers: Z6.1, G6, G7, G8, H14, H19, H27, H35. [I] `p1_4/perf_fsinfo.rs`.
+- Setup: one TREE, each file holding a line that matches the term: a secret file (`.env`, `keys.pem`), a file inside `.env/` (H19), a hard-linked file (one link outside the folder), a junction out of the folder and one inside, a symlink out ([NC]), a UNC-target link (never opened), a binary file, a UTF-16 file with BOM (H26), one without BOM, an invalid-UTF-8 file, an offline file (attribute), a 10 MiB + 1 file, a 270-character path, and a normal file.
+- Steps: `search` (a term matching all) and `list` on the folder, then `read_file` on each file by name.
+- Expected: `search` and `list` output and every `read_file` result and refusal text equal main's GOLD byte for byte, including "hard-linked file, not readable" (H14 final), the online-only refusal text (G8), the counts in notes, the order (H24); skipped secrets are not counted (H27).
+
+**T-PERF-73 [M] [NC] A real online-only OneDrive file (recall-on-data-access)**
+- Covers: Z6.1, G8. [M], run by Paril once on main and once on the PR; the result goes in the PR.
+- Setup: a folder under OneDrive (Files On-Demand on) with three files holding the term: one online-only (cloud icon, never opened), one "always keep on this device", one created locally.
+- Steps: with the OneDrive activity pane and Explorer's Status column visible, run `search` and `list` on the folder, then `read_file` on each file; record each file's attributes (`attrib`, `fsutil`) before and after.
+- Expected: identical output on main and the PR; the online-only file is skipped (`search`) or refused (`read_file`, "this file is online-only; open it once in Explorer to download it") and stays online-only (no download started, no change of attributes, no sync activity); the other two are searched and read. If either build recalls the file at the info query, the case fails.
+
+### Z6.2 rule sets per snapshot
+
+T-PERF-74 to 77 dropped with Z6.2 (Paril, 10 Dec): `rules.rs` is unchanged, and the P2.4 suites cover it.
+
+### Z6.3 relative path on demand
+
+**T-PERF-78 `search` output equals main**
+- Covers: Z6.3. [I] `p1_4/perf_search.rs` (new module).
+- Rows (TREE): a. no match; b. matches in 50 of 2,000 files; c. a match on line 1 and on the last line; d. matches only 8 folders deep; e. non-ASCII and emoji names; f. a 270-character path; g. names differing only in case across folders; h. a glob matching nothing; i. a glob matching half; j. `maxMatches` 1, 200 and exactly the match count; k. an anchored pattern over CRLF files; l. matches only in skipped files (binary, too big); m. a folder named like a secret; n. the 20,000-file tree, no match.
+- Expected: output text, order (H24), counts and truncation notes (including the token cap note) equal main's GOLD byte for byte.
+
+**T-PERF-79 The relative path is built only for files with a match**
+- Covers: Z6.3. [U] SEAM (count of relative-path builds).
+- Steps: rows a, b and j of T-PERF-78.
+- Expected: builds are 0, 50 and the number of files that produced a match line, never one per visited file; output equals T-PERF-78's.
+
+### Z6.4 clone walk lists first
+
+**T-PERF-80 Walk output equals main for `.gitignore` in every spelling**
+- Covers: Z6.4, C1, C2, P2.2 order. [I] `crates/agent/tests/p2_2/perf_walk.rs` (new module).
+- Rows: a. `.gitignore`; b. `.GITIGNORE`; c. `.GitIgnore`; d. in the root only; e. in the root and 3 nested folders; f. none anywhere; g. a folder holding only that file; h. empty; i. CRLF, a BOM, `!` negations, a rule ignoring a subfolder that has its own `.gitignore`; j. a `.gitignore` that ignores itself; k. `.gitignore.bak` and `gitignore` (not matchers); l. under a 270-character folder path.
+- Expected: WALK equals main's GOLD in every row (same entries, order, ignore decisions, skip reasons); COPYOUT of a `prepare` on the same trees equals main's.
+
+**T-PERF-81 NTFS upcase look-alike names**
+- Covers: Z6.4 (non-ASCII, 10 characters, starts with `.`). [I] `p2_2/perf_walk.rs`; first probes which look-alikes the volume folds onto `.gitignore` (Q20).
+- Rows: a. `.gitıgnore` (dotless i); b. `.gıtignore`; c. a 10-character non-ASCII name starting with `.` that folds to nothing relevant; d. a 10-character non-ASCII name not starting with `.`; e. a 9- and an 11-character look-alike; f. the real `.gitignore` and a look-alike in one folder; g. a look-alike alone in a folder with a rule that would ignore a sibling.
+- Expected: where the volume folds the name onto `.gitignore`, the matcher is read and applied (siblings ignored); where it does not, none is read; WALK equals main's GOLD in every row; a look-alike is never missed on this volume.
+
+**T-PERF-82 `.gitignore` as a folder, a link, a hard link**
+- Covers: Z6.4 (today's checks). [I] `p2_2/perf_walk.rs`.
+- Rows: a. `.gitignore` is a folder (with a file inside); b. a symlink to a real `.gitignore` ([NC]); c. a junction named `.gitignore`; d. a hard link to a `.gitignore` in another folder; e. a hard link to a file outside the checkout; f. a placeholder `.gitignore` (offline attribute); g. locked by another process (deny read); h. a 50 MB `.gitignore`.
+- Expected: WALK and COPYOUT equal main's GOLD per row: no matcher is read from a folder, a reparse point or a hard-linked file; skip reasons the same; nothing is read through a link (G6); no download starts for f.
+
+**T-PERF-83 A case-sensitive folder**
+- Covers: Z6.4. [I] `p2_2/perf_walk.rs` [NC] (Q21).
+- Rows: a. `.gitignore` only; b. `.GitIgnore` only; c. both spellings; d. `.gitignore` and `.GITIGNORE` as different files with different rules; e. subfolders (case-sensitive too) with their own matchers.
+- Expected: WALK and COPYOUT equal main's GOLD; in b the lookup of the literal `.gitignore` finds nothing and no matcher applies (as main); in c and d only the literal `.gitignore` is read.
+
+**T-PERF-84 Matcher order: before any sibling, before any subfolder**
+- Covers: Z6.4, P2.2 order. [I] `p2_2/perf_walk.rs`.
+- Rows: a. `.gitignore` sorts last in its listing, with rules ignoring `a.log`, `b/`, `z.txt`; b. a rule ignoring a subfolder listed before `.gitignore`; c. a nested `.gitignore` re-including (`!keep.log`) what the parent ignored; d. a subfolder listed before its parent's `.gitignore` whose matcher depends on the parent's; e. a folder whose listing is in a non-alphabetical order (created in reverse); f. a tracked file under an ignore rule (Y2); g. an untracked ignored folder holding a nested repo.
+- Expected: WALK equals main's GOLD in every row; SEAM: in each folder the matcher-push event precedes the first sibling evaluation and the first subfolder entry in the walk's event log.
+
+**T-PERF-85 `.gitignore` lookups only where the name is listed**
+- Covers: Z6.4. [U] SEAM (`entry_info` calls on `.gitignore` paths, `.git` probes).
+- Steps: the 2,000-folder tree (`.gitignore` in 1 in 10), the same with ten look-alikes added, and a tree with none.
+- Expected: `entry_info(abs.join(".gitignore"))` calls are 200, 210 (the look-alikes of the right shape) and 0 (main: one per folder, 2,000); the `.git` probe per subfolder equals main's count (GOLD) in each tree; WALK equals T-PERF-80's rules.
+
+**T-PERF-86 A folder's listing is dropped before the walk recurses**
+- Covers: Z6.4. [U] SEAM (live listings) and [OD] memory.
+- Steps: a. a tree 40 deep, each level holding 5,000 names and one subfolder; b. [OD] 100 deep with 20,000 names per level, in a child process printing `PeakWorkingSetSize` growth.
+- Expected: a. at most one listing is live at any time and none when the walk enters a subfolder; b. growth is bounded by one level's listing plus a stated slack, not depth times level size; on main the child shows growth scaling with depth (both printed). WALK equals main's GOLD.
+
+**T-PERF-87 Unreadable, locked and vanishing folders**
+- Covers: Z6.4. [I] `p2_2/perf_walk.rs`.
+- Rows: a. a folder with list access denied by ACL ([NC] if ACLs can't be set); b. a folder removed between the parent's listing and its entry; c. replaced by a file in that gap; d. a name Win32 can't open (trailing dot or space); e. a name that is invalid UTF-16 (lone surrogate); f. a subfolder with a `.git` file or empty `.git` folder (T-P2.2-48 shapes).
+- Expected: WALK, COPYOUT and any error or skip entry equal main's GOLD; no panic; the `.git` probe per subfolder unchanged.
+
+**T-PERF-88 `prepare` copy-in output equals main on the standard rows**
+- Covers: Z6.4, C1 to C5, Y2 to Y5, W6, W7. [I] `p2_2/perf_walk.rs`, R1 then the 2,000-file seeded tree.
+- Steps: R1 with modified and untracked files, `.gitignore` in 3 folders in different cases, a nested repo, a link, a hard link, a secret-named file, an ignored folder; then the seeded tree with 20 modified files.
+- Expected: COPYOUT equals main's GOLD (counts, bytes, every skip and its reason, tree hash); git calls equal PR 2's count for the same row; outcome `ready`.
+
+### Z6.5 one listing per folder in a status pass
+
+**T-PERF-89 Copy-in output equals main for spelling cases**
+- Covers: Z6.5, C1, T-P2.2-24, Y14. [I] `crates/agent/tests/p2_2/perf_status.rs` (new module).
+- Rows (R1 variants): a. staged `git mv foo.txt Foo.txt`; b. a plain on-disk case-only rename `foo.txt` to `FOO.txt`, unstaged; c. a case-only folder rename (`Src/` to `src/`) with files; d. a tracked file deleted from the checkout; e. a tracked file deleted plus an untracked file whose name differs only in case; f. a rename that changes case and extension; g. a non-ASCII case rename (`Ä.txt` to `ä.txt`); h. 1,000 modified files in one 2,000-entry folder; i. 20 modified over 10 folders; j. a deleted file whose parent folder is also deleted; k. a parent folder spelled differently in git and on disk.
+- Expected: the copied, deleted and skipped sets and the clone's final tree (names exactly as spelled; never both or neither, T-P2.2-24 b) equal main's GOLD; COPYOUT equal.
+
+**T-PERF-90 One listing per parent per call; no cache across calls**
+- Covers: Z6.5. [U] SEAM (listings and `symlink_metadata` calls inside `parse_status`).
+- Rows: a. 1,000 modified files in one folder: 1 listing, 1,000 `symlink_metadata`; b. 20 files over 10 folders: 10 listings, 20 `symlink_metadata`; c. files under two spellings of one path (`Src`, `src`): 2 listings (no case folding in the key); d. two `parse_status` calls with a rename between: each lists again and the second sees the new spelling; e. an empty status: 0 listings; f. one file at the root: 1 listing.
+- Expected: counts as listed (main: one listing per file); `symlink_metadata` still runs once per file; results equal T-PERF-89's.
+
+**T-PERF-91 A failed listing is "no names": Delete**
+- Covers: Z6.5. [I] `p2_2/perf_status.rs`; [NC] where listing can't be denied.
+- Rows: a. the parent folder disappears between the status and the listing; b. list access denied on the parent; c. the parent replaced by a file; d. one failed and one good folder in the same call; e. the failed listing for 100 files in one folder.
+- Expected: for each file under a failed listing the outcome equals main's (`false`, so Delete, per GOLD); the other folder's files are unaffected; SEAM: a failed listing is kept, not retried per file; no panic.
+
+**T-PERF-92 Exact keys, exact names, case-sensitive folder**
+- Covers: Z6.5. [I] `p2_2/perf_status.rs`; row d [NC] (Q21).
+- Rows: a. `a.txt` and `A.txt` in git, only `A.txt` on disk; b. folder `Docs` on disk, `docs` in git's output; c. a name differing only in a trailing dot or a Unicode normalisation form; d. a case-sensitive folder holding both `a.txt` and `A.txt`; e. a 255-character name.
+- Expected: equal main's GOLD in every row; a case-only rename is detected (names compared exactly); in b the key is the exact parent path (two listings).
+
+### Z6.6 large files stream through a temp file
+
+**T-PERF-93 Sizes around 8 MiB: bytes equal the source, temp only when over**
+- Covers: Z6.6, C1, C3. [I] `crates/agent/tests/p2_2/perf_copy.rs` (new module).
+- Rows (an untracked file in the checkout, then `prepare`; 8 MiB = 8 × 2^20): a. 0 bytes; b. 1 byte; c. 8 MiB - 1; d. 8 MiB; e. 8 MiB + 1; f. 8 MiB + 64 KB - 1; g. 8 MiB + 64 KB; h. 8 MiB + 64 KB + 1; i. 20 MiB; j. 300 MiB; k. content with CRLF, NUL, a BOM and a partial last line; l. a sparse file with a 100 MiB hole; m. a read-only source; n. a source with an NTFS stream.
+- Steps: copy; SHA-256 of the destination against the source (ORACLE); watch the clone's `.git` with a change-notification handle for `svapna-copy-*.tmp`.
+- Expected: size and SHA-256 equal the source's in every row; the destination's attributes and times equal main's GOLD for the same row; a temp appears in rows e to j, l and n and never in a to d; no temp is visible after `prepare` returns; COPYOUT's counts and bytes equal main's.
+
+**T-PERF-94 A growing or shrinking file**
+- Covers: Z6.6 ("grows past 8 MiB mid-read"). [I] `p2_2/perf_copy.rs`.
+- Rows: a. 8 MiB - 1 grown by a writer thread to 12 MiB during the read; b. exactly 8 MiB grown by 1 byte after the first read; c. a source growing without end (1 MiB every 10 ms) with a 3-second deadline; d. shrinking from 12 MiB to 1 MiB mid-stream; e. grows only after the copy finished; f. appended at the instant the stream reaches EOF.
+- Expected: a, b, e, f: the destination holds a consistent read of the source up to the EOF the reader saw (at least the size at the start; never a mix of two versions at one offset, never padding), no error (Q17); c: the deadline path (C4, W7), not an endless loop, destination untouched; d: no panic, bytes read until EOF; no temp left in any row.
+
+**T-PERF-95 Temp name, place and uniqueness**
+- Covers: Z6.6. [I] `p2_2/perf_copy.rs`.
+- Steps: three 20 MiB files in sequence, and two at once from two chats' clones, watching `.git`.
+- Expected: each temp is directly in that clone's `.git` folder (not the work tree, not `.git\objects`), named `svapna-copy-` + unique part + `.tmp`; names never repeat across copies or clones; the clone's `git status` never lists it and `git add -A` does not stage it; the test can open it for reading while the copy streams.
+
+**T-PERF-96 A locked source**
+- Covers: Z6.6, C3. [I] `p2_2/perf_copy.rs`.
+- Rows: a. a 1 MiB file with reads denied (share mode) throughout; b. a 20 MiB file locked from the start; c. a 20 MiB file locked after the first chunk (`LockFileEx` on the range after 1 MiB, held to the end); d. the same lock released after 500 ms; e. released at 1.8 s; f. released at 2.5 s.
+- Expected: a, b, c, f: `Skipped(Locked)` with its reason after about 2 seconds (1.9 to 6 s on a loaded runner; time printed), destination untouched, no temp; d, e: the copy succeeds, destination bytes equal the source (hash; nothing doubled, the retry restarts the temp), no temp remains; a equals main's GOLD.
+
+**T-PERF-97 Cancel mid-copy**
+- Covers: Z6.6, C4. [I] `p2_2/perf_copy.rs`.
+- Rows: a. cancel when the temp first appears (200 MiB source); b. before the first chunk; c. during the rename retry (T-PERF-101 a's lock); d. during a locked-read retry; e. on the last chunk; f. for an 8 MiB file (in-memory path).
+- Expected: the cancelled outcome equals main's for a cancelled `prepare` (GOLD); at most 1 second from cancel to return; the destination is untouched (bytes, mtime, file id) or still absent; no temp; no handle on the source stays open (the test can delete the source afterwards).
+
+**T-PERF-98 Deadline mid-copy**
+- Covers: Z6.6, C4, W7. [I] `p2_2/perf_copy.rs` with a short injected deadline (Q29).
+- Rows: a. the deadline passes during the stream of a 300 MiB file; b. before the first chunk; c. during a locked-read retry; d. during the rename retry.
+- Expected: the copy stops at the next chunk (within 1 s); W7 applies as for a time-out on main (state `failed`, partial clone deleted, chat read-only on the picked folder, error shown); destination untouched; no temp survives (the clone's `.git` is gone with the clone); the logged `workspace timing` duration is at least the deadline.
+
+**T-PERF-99 A read-only destination**
+- Covers: Z6.6. [I] `p2_2/perf_copy.rs`.
+- Rows: a. the clone holds the file with the read-only attribute and the source is 20 MiB; b. the same with 100 KB (in-memory path, GOLD); c. read-only and hidden destination; d. read-only and open by another process with share-delete; e. no destination yet.
+- Expected: the destination holds the source bytes (hash); the read-only attribute of the result equals main's GOLD for the in-memory path (b) and a, c give what b gives for the same prior attributes; temp gone; the clone's other files untouched.
+
+**T-PERF-100 A rename that fails transiently, then succeeds**
+- Covers: Z6.6 (`fsops::retry(true, …)`, temp handle closed before the rename). [I] `p2_2/perf_copy.rs`.
+- Rows: a. the destination held open without share-delete, released after 300 ms; b. after 1 s; c. open with share-delete (succeeds at once); d. the destination name replaced by a file at that moment; e. a fault hook failing the first two attempts (Q15).
+- Expected: the rename completes once the lock is gone; destination bytes equal the source (hash); at any moment a poll every 10 ms reads either the old bytes or the new, never a mix; temp gone; in c the rename succeeds on the first attempt (the process's own temp handle was closed).
+
+**T-PERF-101 A rename that keeps failing**
+- Covers: Z6.6. [I] `p2_2/perf_copy.rs`.
+- Rows: a. the destination held open without share-delete for the whole test, a 20 MiB source; b. the same with a 100 KB source (GOLD for main's write failure); c. the destination folder made read-only by ACL ([NC]); d. the destination is a non-empty folder.
+- Expected: retry gives up within a bounded time (Q16; at most 10 s here); the failure is a write failure as today, with the same error kind, entry and reason text as b gives (equal main's GOLD in kind); the destination keeps its old bytes; temp removed; the clone's other files as copied; no panic.
+
+**T-PERF-102 No temp is left behind, on any path**
+- Covers: Z6.6 (drop guard). [I] `p2_2/perf_copy.rs` and [U] with SEAM hooks.
+- Rows: a. success; b. `Skipped(Locked)`; c. cancel; d. deadline; e. rename gives up; f. a read error mid-stream (a range lock after the first chunk, or [M] a removable disk pulled); g. the destination folder vanishes mid-stream; h. a write error to the temp ([M] on a small VHD, else a SEAM fault); i. a panic in the chunk loop (SEAM hook) caught at the test boundary; j. the process killed between chunks (child process): the temp stays, and the next `prepare` of another chat is unaffected (Q23).
+- Expected: after a to i, the clone's `.git` lists no `svapna-copy-*.tmp` and equals its list before the copy; j leaves the file and breaks nothing.
+
+**T-PERF-103 The destination is untouched on every skip or failure**
+- Covers: Z6.6, C3. [I] `p2_2/perf_copy.rs`.
+- Rows: the paths of T-PERF-96 (a, b, c, f), T-PERF-97 (a, d), T-PERF-98 (a, c), T-PERF-101 (a, c), and a skip for a secret name, a reparse point in the path, a link count above 1 and a placeholder; each with an existing destination and with none.
+- Expected: for an existing destination: bytes, size, mtime, attributes and file id (`nFileIndex`; proves no rename) all unchanged; for a missing one: still missing; nothing else in the folder changed; skip reason text equals main's GOLD for the same cause.
+
+**T-PERF-104 Peak memory per copied file**
+- Covers: Z6.6 (at most 8 MiB + 64 KB per file). [OD] child process (its own peak working set).
+- Steps: the child copies a 1 GiB file and prints `PeakWorkingSetSize` and `PeakPagefileUsage` before and after; a second run copies 100 files of 9 MiB in a loop; a third copies one 8 MiB file.
+- Expected: 1 GiB: peak commit growth at most 8 MiB + 64 KB plus a stated slack (24 MiB), time printed; 100 files: the same bound, not 100 times it; 8 MiB: at most 8 MiB + 1 plus the slack. On main the 1 GiB run grows by about 1 GiB; both go in the PR. A [U] variant with a counting allocator asserts the largest single allocation in the copy is at most 8 MiB + 1.
+
+**T-PERF-105 `prepare` end to end with large files**
+- Covers: Z6.6, C1, C5, W6. [I] `p2_2/perf_copy.rs`.
+- Steps: R1 plus an untracked 20 MiB file, a tracked file modified to 12 MiB, an untracked 9 MiB file beside an ignored sibling, a tracked file modified to exactly 8 MiB and one to 8 MiB + 1; `prepare`, the baseline, then a task commit on a change.
+- Expected: COPYOUT equals main's GOLD; each file's blob in the baseline commit has the hash of the source (`git hash-object`); no stray temp in `.git`; `git fsck` in the clone is clean.
+
+### Whole PR
+
+**T-PERF-106 No new dependency, no spec change**
+- Covers: "No memchr, no new dependency, no spec line of P1.4, P2.2 or P2.4 changes". [S].
+- Steps: diff `Cargo.lock` and every `Cargo.toml` against main; diff `docs/specs/p1.4-*`, `p2.2-*`, `p2.4-*`; search the diff for `memchr`.
+- Expected: no dependency added or changed; those specs unchanged; no `memchr`.
+
+**T-PERF-107 Earlier suites pass with no test edited**
+- Covers: Z6 as a whole. CI.
+- Steps: run `p1_4`, `p2_2`, `p2_4`, PR 0 to 2B's cases, and the non-ignored `perf_same` and `perf_tools` tests.
+- Expected: all pass; the diff shows only added test files and, in `perf_tools.rs`, the probe agent's additions; no GOLD file changed.
+
+**T-PERF-108 Search and list timing no worse (printed, loosely bounded)**
+- Covers: Z6.1 to Z6.3. [OD], with a CI-safe loose version.
+- Steps: best of 5 for `search` (no match, 2,000-file tree) and `list`, alternating main and PR (A, B, A, B).
+- Expected: printed; CI asserts only that the PR's best of 5 is at most 1.5 times main's best of 5 (never a single-sample ratio); Paril's PC numbers go in the PR.
+
+**T-PERF-109 Clone walk and `prepare` timing no worse (printed, loosely bounded)**
+- Covers: Z6.4 to Z6.6. [OD].
+- Steps: the walk on the 20,000-file tree and the `prepare` rows of Z6.0, alternating main and PR, best of 5.
+- Expected: printed; CI asserts the PR's best is at most 1.5 times main's best; the 1,000-modified-in-one-folder row is expected to show Z6.5's gain (printed, not asserted).
+
+**T-PERF-110 [M] A session on the PR build**
+- Covers: Z6 as a whole. [M] by Paril.
+- Steps: with the PR build, open a project holding OneDrive files, a pnpm `node_modules` and a 1 GiB untracked file; run `search`, `list`, `read_file`, start a chat (`prepare`), edit the rules file by hand and ask for an action, finish a task.
+- Expected: behaviour as on main at each step; no `svapna-copy-*.tmp` in the clone's `.git` afterwards; no memory spike while the 1 GiB file is copied (Task Manager); the rules edit applies at the next action.
+
+### Z6.7 each clone folder created once per copy-in
+
+**T-PERF-111 Copy-in output equals main with many files in one folder and in nested new folders**
+- Covers: Z6.7, C1, C5. [I] `p2_2/perf_copy.rs` (or a new `perf_dirs.rs`), GOLD from main.
+- Rows (checkout changes, then `prepare`; COPYOUT compared): a. 2,000 untracked files in one new folder; b. 1,000 modified tracked files in one existing folder (T-PERF-89 h's tree); c. 100 untracked files spread over 25 new nested folders, 6 levels deep (cut from 500 over 100 on 10 Dec: git timed out on the loaded CI runner, on the 10 s read budget main also has); d. untracked files in a new folder whose name needs creation of several levels at once (`a/b/c/d/f.txt`) and, in the same copy, a sibling `a/b/g.txt`; e. a new folder holding one file, then a second file in the same folder copied later in the list (order from git status); f. a folder name differing only in case from an existing clone folder (Y14); g. a 270-character nested path; h. an empty file in a new folder; i. a mix of copies and deletes in the same folders.
+- Expected: the report (counts, bytes, skips), the clone's tree with hashes, `git status` and the baseline tree equal main's GOLD in every row; no temp left.
+
+**T-PERF-112 One `create_dir_all` per distinct parent, not per file**
+- Covers: Z6.7. [U] SEAM (count and paths of `create_dir_all` calls inside one `copy_in`, Q30).
+- Rows: a. row 111 a: 2,000 files, 1 call; b. row 111 b: 1,000 files in an existing folder: 1 call (the parent is seen for the first time, so it is created or confirmed once); c. row 111 c: 25 calls, one per distinct parent folder, none repeated; d. row 111 d: 2 calls (`a/b/c/d` and `a/b`), each parent once; e. a copy of 0 files: 0 calls; f. two files in the root: 1 call for the root; g. two `prepare`s of two chats in a row: the second starts again from an empty set (the count is per call, T-PERF-112 h); h. a second `prepare` of the same chat after a failed first (W7 retry) creates its folders again.
+- Expected: the number of calls equals the number of distinct parents of the copied files (main: one per file); the set of paths called equals the set of distinct parents; the set is empty at the start of each `copy_in` and nothing is kept after it.
+
+**T-PERF-113 A failed `create_dir_all` fails as today and leaves the parent unmarked**
+- Covers: Z6.7. [I] `p2_2/perf_copy.rs`, SEAM fault on `create_dir_all` (Q31) and a real failure.
+- Rows: a. a real failure: a file named `blocked` in the clone's work tree where a copied path needs a folder `blocked/x.txt` (the checkout holds a folder `blocked` that git status reports; the clone side is a file, via a case where tracked `blocked` is a file in the base commit and the checkout replaced it with a folder: P2.2 Y4 shape); b. an injected error on the first call for a parent and success on the second: the first file fails the prepare as a failing `create_dir_all` does on main (same state, same message class); c. an injected error for one parent while other parents are fine; d. after the failure the same parent is not treated as created (SEAM: a second file under the same parent would call `create_dir_all` again; the test checks by a hook that fails once and ends the copy at the first failure, so the observable part is the error and the unmarked set in the seam log).
+- Expected: the prepare ends `failed` (W7) with the message equal in kind to main's for the same failure (GOLD for row a; rows b to d compare with an injected failure recorded on main through the same hook shape where main has no seam, so the message class and state only); the partial clone is deleted; no temp; the parent is not in the seam's marked list.
+
+**T-PERF-114 A parent folder removed mid-copy fails the prepare**
+- Covers: Z6.7 (W7), D6 in spirit. [I] `p2_2/perf_copy.rs` with the chunk hook (test-support).
+- Rows: a. two untracked files in a new folder `n/`: the chunk hook for the second file removes the clone's `n/` folder (with `remove_dir_all`); b. the same with an existing (tracked) folder `src/`; c. the folder removed after its last file (no later file: the prepare is ready, nothing fails); d. the folder removed between two files of different new parents (`p/` removed while `q/` is copied: only `q/` matters, the prepare is ready); e. the folder removed and the second file is big (streamed): the temp is created in `.git` (not in the removed folder) and the rename fails; the temp is removed; f. a parent removed from outside and a later file under another new folder: still fails for the first, as W7.
+- Expected: a, b, e, f: the prepare ends `failed` with a not-found (or access) message, the partial clone folder is deleted, no temp, the chat read-only on the picked folder; the folder is not recreated before the failure (SEAM: no second `create_dir_all` call for that parent); c, d: ready, output equal to a run without the removal for the paths copied. On main (GOLD for row a, hook-less variant: the removal is done by a thread after a lock-stall as T-PERF-99's `stalled_prepare`) the same removal is recreated and the prepare is ready: the difference is recorded in the PR as the intended change.
+
+**T-PERF-115 The set does not outlive the call; copy-in still creates folders for later chats**
+- Covers: Z6.7. [I] `p2_2/perf_copy.rs`.
+- Steps: prepare chat 1 with files in `n/`; prepare chat 2 on the same checkout; remove chat 1's clone from outside between them; prepare chat 3 on a changed checkout.
+- Expected: each prepare is ready; each clone holds `n/`; the seam counts for each prepare are equal (1 call for `n/` in each).
+
+## PR 2C questions (each case tests the default)
+
+- **Q15** Seams for the counters and hooks these cases name (tag-query and basic-query calls, `RuleSet::new` builds, `Arc` identity, directory listings and live listings, relative-path builds, `entry_info` calls on `.gitignore`, the walk event log, a rename and a write fault hook, a panic hook in the chunk loop). Default: test-only accessors under `cfg(any(test, feature = "test-seams"))` following the crates' existing pattern; a case whose seam is refused falls back to a process-monitor trace marked [OD].
+- **Q16** The rename retry budget under `fsops::retry(true, …)`. Default: the spec gives none; cases assume it gives up within 10 seconds and succeeds when the lock goes within 1 second, and assert no exact value.
+- **Q17** A file that grows or shrinks during the streamed copy: which bytes does the destination hold, and is it flagged? Default: the bytes read until the EOF the reader saw (as main's read-to-end), no error, no flag; the next status pass reports it as modified like any edited file.
+- **Q18** `EntryInfo.size` for folders and reparse points. Default: the struct's size field as the OS gives it, used only for regular files; no case relies on it for others.
+- **Q19** Simulating G8's attributes. Default: FILE_ATTRIBUTE_OFFLINE is set with `SetFileAttributes`; recall-on-data-access can't be set without a cloud provider, so only T-PERF-73 [M] covers it.
+- **Q20** NTFS upcase look-alikes depend on the volume's `$UpCase` table. Default: T-PERF-81 probes the test volume first; the GOLD records which look-alikes folded on the recording machine and the case compares only those where both machines agree.
+- **Q21** Case-sensitive folders need `fsutil file setCaseSensitiveInfo` (WSL optional feature, often admin). Default: [NC], skipped with a printed reason on the runner, run on Paril's PC.
+- **Q22** Symlinks need Developer Mode or elevation. Default: symlink rows are [NC] and skip with a reason; junctions and hard links run everywhere.
+- **Q23** A `svapna-copy-*.tmp` left by a killed process. Default: nothing sweeps it (the spec has no sweep); a later copy uses another name and is unaffected; it goes with the clone on discard.
+- **Q24** A disk-full error while writing the temp. Default: fails as a write fails today, temp removed; tested only by [M] on a small VHD (T-PERF-102 h).
+- **Q25** The threshold: a file of exactly 8 MiB is written in memory and 8 MiB + 1 is streamed? Default: yes (the read takes at most 8 MiB + 1 bytes), as T-PERF-93 d and e assume.
+- **Q26** Error text containing paths in GOLD comparisons. Default: compared with the clone and checkout roots replaced by placeholders, as the P2.2 harness does.
+- **Q27** Does Z6.5's cache cover concurrent calls (two chats)? Default: each `parse_status` call has its own cache; concurrent calls list separately (T-PERF-90 d).
+- **Q28** What "walk output" is for the equality cases. Default: WALK as defined above, plus COPYOUT.
+- **Q29** A way to set a short copy deadline (C4's 10 minutes) in a test. Default: a test-settable deadline or clock on the prepare options, as 2B uses an injected clock; without it T-PERF-98 becomes [OD] with a hook.
+
+### Answers to Q15 to Q29 (10 Dec, engineering defaults, on Paril's veto list in the PR)
+
+Defaults stand, with these changes. Q15: seams follow the crates' existing `test-support` feature pattern (as 2B did), never in a default build. Q16: the rename uses `fsops::retry(true, …)`'s existing budget; tests assert success when the lock clears well inside it and the write-failure outcome when it never clears, not an exact time. Q29: a copy deadline settable only through the test-support feature; no new user setting. 108 and 109 are [OD] only (no CI timing gate; noisy runners have no main baseline to compare against).
+- **Q30** A seam counting and listing the `create_dir_all` calls of one `copy_in` and its marked parents. Default: `svapna_agent::seams::take_dir_creates() -> Vec<PathBuf>` (the calls in order) and `take_marked_dirs()`, thread-local, behind `test-support`.
+- **Q31** A fault hook that makes a `create_dir_all` call fail. Default: `seams::set_dir_create_fault(Option<Box<dyn FnMut(&Path) -> Option<io::Error>>>)`, called before each real call.
+- **Q32** Is the parent marked when the folder already exists (the call succeeds)? Default: yes, any success marks it; so an existing parent costs one call per `copy_in`.
+- **Q33** Are deletes (tracked files missing from the checkout) part of the set? Default: no, they create nothing; only copied files' parents are called.

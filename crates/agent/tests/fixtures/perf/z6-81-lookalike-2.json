@@ -1,0 +1,23 @@
+{
+  "files": "README.md\n\"d/.gitignor\\303\\251\"\nd/x.log\nd/y.txt",
+  "result": {
+    "changed": [
+      {
+        "path": "d/.gitignoré",
+        "status": "added"
+      },
+      {
+        "path": "d/x.log",
+        "status": "added"
+      },
+      {
+        "path": "d/y.txt",
+        "status": "added"
+      }
+    ],
+    "flags": [],
+    "skipped": []
+  },
+  "status": "",
+  "tree": "bc1ed86ed7459029c418fefb28bdf7cae0370b47"
+}

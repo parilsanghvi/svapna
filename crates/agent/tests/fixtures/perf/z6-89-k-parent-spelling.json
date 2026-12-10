@@ -1,0 +1,18 @@
+{
+  "lsTree": "100644 blob 7d0fbd899c2fc554e82fe2a51d9ee8f8f0a389cc\tSrc/a.txt\n100644 blob 61780798228d17af2d34fce4cfbdf35556832472\tSrc/b.txt\n100644 blob 13e7564ea0c889e81bcba6f8e496b2a74cdb32fa\tother.txt",
+  "message": null,
+  "report": {
+    "bytes": 10,
+    "copied": 1,
+    "deleted": 0,
+    "skipped": []
+  },
+  "state": "Ready",
+  "status": "",
+  "temps": [],
+  "tree": {
+    "Src/a.txt": "10 9d54064ac9102583ff70b2baa4524b163822fa2149fdec040e86e660302648ad",
+    "Src/b.txt": "3 679e273f78fc8f8ba114db23c2dce80cc77c91083939825ca830152f2f080d08",
+    "other.txt": "3 01ebb6ba3d9e0caaf38512ba24ee1bd292857bcd92c1296b5e9c6e1dce99826a"
+  }
+}

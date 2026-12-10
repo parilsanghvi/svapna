@@ -1,0 +1,19 @@
+{
+  "lsTree": "100644 blob 8178c76d627cade75005b40711b92f4177bc6cfc\tREADME.md\n100644 blob 3e757656cf36eca53338e520d134963a44f793f8\tm/new.txt\n100644 blob 5ea2ed416fbd4a4cbe227b75fe255dd7fa6bd4d6\tm/stay.txt\n100644 blob 5f11179263485a43e1c4f07203fb0760e5573ba6\tm2/new2.txt",
+  "message": null,
+  "report": {
+    "bytes": 20,
+    "copied": 3,
+    "deleted": 1,
+    "skipped": []
+  },
+  "state": "Ready",
+  "status": "",
+  "temps": [],
+  "tree": {
+    "README.md": "8 fedde6b9be8a6404848f2c8f015b5c3adf44a8e645fd39d34e8da7a25f900a0b",
+    "m/new.txt": "4 7aa7a5359173d05b63cfd682e3c38487f3cb4f7f1d60659fe59fab1505977d4c",
+    "m/stay.txt": "8 7f8b1dfc466b6249f06cbe55c9174df2578e7754da793fded244ef5cba2a38f1",
+    "m2/new2.txt": "8 ec1ae3457a48aa67b6887dbb164a17dec21f2c031037b6f83fd41ead11d1be15"
+  }
+}
