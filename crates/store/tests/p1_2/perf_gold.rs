@@ -442,14 +442,7 @@ fn perf37_failed_load_append_same_error() {
             .next()
             .expect("a")
             .to_owned();
-        if name == "d38_bad_seq_rest_clean" {
-            assert!(
-                append.starts_with("seq=") || append.starts_with("Corrupt"),
-                "{name}: {append}"
-            );
-        } else {
-            assert_eq!(load, append, "{name}");
-        }
+        assert_eq!(load, append, "{name}");
     }
 }
 
