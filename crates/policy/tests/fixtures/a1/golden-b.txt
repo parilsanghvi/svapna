@@ -1,0 +1,12 @@
+b/t057#1	ask	{"decision":"deny","reasons":[{"kind":"secretFile","decision":"deny","ruleId":"builtin:secret-files","path":"C:\\w\\repo\\.env"}],"shell":null,"offer":null}
+b/t057#1	acceptEdits	=
+b/t057#2	ask	{"decision":"allow","reasons":[{"kind":"userAllow","decision":"allow","ruleId":"0190a000-0000-7000-8000-000000000001","path":"npm test"}],"shell":{"fullyParsed":true,"issues":[],"commands":[{"words":["npm","test"],"pathArguments":["C:\\w\\repo\\test"],"writeTargets":[],"runsFile":null}]},"offer":null}
+b/t057#2	acceptEdits	=
+b/t057#3	ask	{"decision":"ask","reasons":[{"kind":"defaultAsk","decision":"ask","ruleId":"builtin:shell-default","path":"bash -c ls"},{"kind":"notFullyParsed","decision":"ask","ruleId":null,"path":null}],"shell":{"fullyParsed":false,"issues":[{"cause":"interpreter","detail":"bash","pathProblem":null}],"commands":[{"words":["bash","-c","ls"],"pathArguments":["C:\\w\\repo\\ls"],"writeTargets":[],"runsFile":null}]},"offer":null}
+b/t057#3	acceptEdits	=
+b/t057#4	ask	{"decision":"ask","reasons":[{"kind":"defaultAsk","decision":"ask","ruleId":"builtin:shell-default","path":"npm test"}],"shell":{"fullyParsed":true,"issues":[],"commands":[{"words":["npm","test"],"pathArguments":["C:\\w\\repo\\test"],"writeTargets":[],"runsFile":null}]},"offer":{"class":"shell","pattern":{"kind":"shell","command":"npm","args":["test"],"exact":false}}}
+b/t057#4	acceptEdits	=
+b/t057#5	ask	{"decision":"ask","reasons":[{"kind":"defaultAsk","decision":"ask","ruleId":"builtin:write-inside","path":"C:\\w\\repo\\src\\a.rs"}],"shell":null,"offer":{"class":"write","pattern":{"kind":"path","glob":"/src/a.rs"}}}
+b/t057#5	acceptEdits	{"decision":"allow","reasons":[{"kind":"acceptEdits","decision":"allow","ruleId":"builtin:write-inside","path":"C:\\w\\repo\\src\\a.rs"}],"shell":null,"offer":null}
+b/t057#6	ask	{"decision":"ask","reasons":[{"kind":"powershell","decision":"ask","ruleId":null,"path":null},{"kind":"notFullyParsed","decision":"ask","ruleId":null,"path":null}],"shell":{"fullyParsed":false,"issues":[{"cause":"powershell","detail":null,"pathProblem":null}],"commands":[]},"offer":null}
+b/t057#6	acceptEdits	=

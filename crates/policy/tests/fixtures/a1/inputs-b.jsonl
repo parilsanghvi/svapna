@@ -1,0 +1,6 @@
+{"action":{"kind":"read","path":"C:\\w\\repo\\.env"},"ctx":"24d9655ff7e98818","fs":"b6af4d9327d27229","key":"b/t057#1","rules":"09612b07b5ecb5a5"}
+{"action":{"command":"npm test","kind":"shell","shellKind":"bash"},"ctx":"24d9655ff7e98818","fs":"b6af4d9327d27229","key":"b/t057#2","rules":"770e662ace20c462"}
+{"action":{"command":"bash -c ls","kind":"shell","shellKind":"bash"},"ctx":"24d9655ff7e98818","fs":"b6af4d9327d27229","key":"b/t057#3","rules":"09612b07b5ecb5a5"}
+{"action":{"command":"npm test","kind":"shell","shellKind":"bash"},"ctx":"24d9655ff7e98818","fs":"b6af4d9327d27229","key":"b/t057#4","rules":"09612b07b5ecb5a5"}
+{"action":{"kind":"write","path":"C:\\w\\repo\\src\\a.rs"},"ctx":"24d9655ff7e98818","fs":"b6af4d9327d27229","key":"b/t057#5","rules":"09612b07b5ecb5a5"}
+{"action":{"command":"ls","kind":"shell","shellKind":"powershell"},"ctx":"24d9655ff7e98818","fs":"b6af4d9327d27229","key":"b/t057#6","rules":"09612b07b5ecb5a5"}
