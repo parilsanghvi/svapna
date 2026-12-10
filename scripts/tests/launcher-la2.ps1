@@ -39,6 +39,30 @@ function Test-Case([string]$Id, [string]$Title, [scriptblock]$Body) {
 
 function Get-Sha([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
 
+# Windows PowerShell 5.1 loses the exit code of a Start-Process -PassThru process unless its Handle was read at the start.
+function Get-ExitCode($Proc) {
+    $code = $Proc.ExitCode
+    if ($null -eq $code) { throw "the exit code of process $($Proc.Id) could not be read" }
+    $code
+}
+
+# The installed svapna.exe is the build output with tauri-bundler's NSIS marker over the first bundle-type placeholder (T-L-08).
+function Compare-BuiltApp([string]$Installed, [string]$Built) {
+    $name = Split-Path -Leaf $Installed
+    $want = [System.IO.File]::ReadAllBytes($Built)
+    $got = [System.IO.File]::ReadAllBytes($Installed)
+    if ($got.Length -ne $want.Length) { return "$name is $($got.Length) bytes, the build output $($want.Length)" }
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $at = $latin1.GetString($want).IndexOf($script:bundlePlaceholder, [StringComparison]::Ordinal)
+    if ($at -lt 0) { return "the build output of $name has no $($script:bundlePlaceholder)" }
+    $token = $latin1.GetString($got, $at, $script:bundlePlaceholder.Length)
+    if ($token -cne $script:bundleNsis) { "$name holds '$token' where the build output has the bundle-type placeholder, not the NSIS marker" }
+    [Array]::Copy($want, $at, $got, $at, $script:bundlePlaceholder.Length)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $same = [BitConverter]::ToString($sha.ComputeHash($got)) -eq [BitConverter]::ToString($sha.ComputeHash($want)) } finally { $sha.Dispose() }
+    if (-not $same) { "$name differs from the build output outside the bundle-type token" }
+}
+
 # Relative path, size, hash and last-write time of every file under a folder.
 function Get-Snap([string]$Dir) {
     $snap = @{}
@@ -112,15 +136,31 @@ function New-TempDir([string]$Name) {
     $d
 }
 
+# A user starts svapna from Explorer, outside the runner's job object; WMI's Win32_Process.Create starts it outside that job too.
+function Start-OutsideJob([string]$Exe, [hashtable]$Overrides) {
+    $vars = @{}
+    foreach ($e in @([Environment]::GetEnvironmentVariables().GetEnumerator())) { if (-not "$($e.Key)".StartsWith('=')) { $vars["$($e.Key)"] = "$($e.Value)" } }
+    foreach ($k in $Overrides.Keys) { $vars[$k] = $Overrides[$k] }
+    # A startup environment replaces the whole block, so it carries the test's own variables as well.
+    $block = [string[]]@($vars.Keys | Sort-Object | ForEach-Object { "$_=$($vars[$_])" })
+    $startup = New-CimInstance -CimClass (Get-CimClass -ClassName Win32_ProcessStartup) -ClientOnly -Property @{ EnvironmentVariables = $block; ShowWindow = [uint16]1 }
+    $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$Exe`""; CurrentDirectory = (Split-Path -Parent $Exe); ProcessStartupInformation = $startup }
+    if ($r.ReturnValue -ne 0) { throw "Win32_Process.Create returned $($r.ReturnValue) for $Exe" }
+    $p = Get-Process -Id $r.ProcessId
+    $null = $p.Handle
+    $p
+}
+
 # Starts an exe with its own temp home (and WebView2 folder for the app); Windows PowerShell 5.1's Start-Process has no -Environment.
-function Start-Isolated([string]$Exe) {
+function Start-Isolated([string]$Exe, [switch]$OutsideJob) {
     $h = New-TempDir 'home'
     $w = New-TempDir 'webview2'
+    if ($OutsideJob) { return @{ Process = (Start-OutsideJob $Exe @{ SVAPNA_HOME = $h; WEBVIEW2_USER_DATA_FOLDER = $w }); Home = $h; WebView = $w } }
     $oldH = $env:SVAPNA_HOME
     $oldW = $env:WEBVIEW2_USER_DATA_FOLDER
     $env:SVAPNA_HOME = $h
     $env:WEBVIEW2_USER_DATA_FOLDER = $w
-    try { $p = Start-Process -FilePath $Exe -PassThru -WindowStyle Normal }
+    try { $p = Start-Process -FilePath $Exe -PassThru -WindowStyle Normal; $null = $p.Handle }
     finally { $env:SVAPNA_HOME = $oldH; $env:WEBVIEW2_USER_DATA_FOLDER = $oldW }
     @{ Process = $p; Home = $h; WebView = $w }
 }
@@ -143,7 +183,7 @@ function Invoke-Setup([string]$Exe, [string[]]$Arguments) {
     $p = Start-Process -FilePath $Exe -ArgumentList $Arguments -Wait -PassThru -RedirectStandardOutput $o -RedirectStandardError $e
     $text = ''
     foreach ($f in @($o, $e)) { if (Test-Path -LiteralPath $f) { $text += [System.IO.File]::ReadAllText($f) } }
-    @{ Code = $p.ExitCode; Out = $text }
+    @{ Code = (Get-ExitCode $p); Out = $text }
 }
 
 # The uninstaller relaunches a temp copy of itself, so it is judged by outcome.
@@ -193,9 +233,10 @@ function Start-Update([switch]$NoWait) {
     $o = Join-Path $script:base ('update-' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.txt')
     $args2 = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $script:root 'scripts\update-app.ps1'), '-WorktreePath', $script:worktree, '-TargetDir', $script:updateTarget)
     $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $args2 -PassThru -RedirectStandardOutput $o -RedirectStandardError "$o.err"
+    $null = $p.Handle
     if ($NoWait) { return @{ Proc = $p; OutFile = $o } }
     $p.WaitForExit()
-    @{ Code = $p.ExitCode; Out = ([System.IO.File]::ReadAllText($o) + [System.IO.File]::ReadAllText("$o.err")) }
+    @{ Code = (Get-ExitCode $p); Out = ([System.IO.File]::ReadAllText($o) + [System.IO.File]::ReadAllText("$o.err")) }
 }
 
 function Get-RefState {
@@ -210,11 +251,37 @@ function Get-RefState {
 Assert-GitHubHostedRunner
 
 Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 public static class SvapnaLa2Env {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool SetEnvironmentVariableW(string name, string value);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool result);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool QueryInformationJobObject(IntPtr job, int infoClass, IntPtr info, int length, out int returned);
+    public static bool InOurJob(int pid) {
+        bool inJob;
+        if (!IsProcessInJob(GetCurrentProcess(), IntPtr.Zero, out inJob)) throw new Win32Exception();
+        if (!inJob) return false;
+        for (int n = 1024; ; n *= 4) {
+            int size = 8 + IntPtr.Size * n;
+            IntPtr buf = Marshal.AllocHGlobal(size);
+            try {
+                int returned;
+                if (QueryInformationJobObject(IntPtr.Zero, 3, buf, size, out returned)) {
+                    int count = Marshal.ReadInt32(buf, 4);
+                    for (int i = 0; i < count; i++) { if (Marshal.ReadIntPtr(buf, 8 + i * IntPtr.Size).ToInt64() == pid) return true; }
+                    return false;
+                }
+                if (Marshal.GetLastWin32Error() != 234) throw new Win32Exception();
+            }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+    }
 }
 '@
+$script:bundlePlaceholder = '__TAURI_BUNDLE_TYPE_VAR_UNK'
+$script:bundleNsis = '__TAURI_BUNDLE_TYPE_VAR_NSS'
 
 $script:failures = New-Object System.Collections.Generic.List[string]
 $script:passed = 0
@@ -266,7 +333,8 @@ try {
         $r = Invoke-Setup $script:setup @('/S')
         Test-HomeIntact 'the install'
         if ($r.Code -ne 0) { "the installer exited $($r.Code): $($r.Out)"; return }
-        $files = @(Get-ChildItem -LiteralPath $defaultDir -Recurse -Force | ForEach-Object { $_.FullName.Substring($defaultDir.Length + 1) } | Sort-Object)
+        $files = [string[]]@(Get-ChildItem -LiteralPath $defaultDir -Recurse -Force | ForEach-Object { $_.FullName.Substring($defaultDir.Length + 1) })
+        [Array]::Sort($files, [StringComparer]::OrdinalIgnoreCase)
         if (($files -join ',') -ne 'svapna-daemon.exe,svapna.exe,uninstall.exe') { "the install folder holds: $($files -join ', ')" }
         if ((Get-LnkTarget $script:startLnk) -ine (Join-Path $defaultDir 'svapna.exe')) { "the Start menu entry points at '$(Get-LnkTarget $script:startLnk)'" }
         if (-not (Test-Path -LiteralPath $script:uninstKey)) { 'no HKCU uninstall key'; return }
@@ -286,7 +354,8 @@ try {
         foreach ($pair in @(@('svapna.exe', $builtApp), @('svapna-daemon.exe', $builtDaemon))) {
             $inst = Join-Path $defaultDir $pair[0]
             if (-not (Test-Path -LiteralPath $inst)) { "$inst is missing"; continue }
-            if ((Get-Sha $inst) -ne (Get-Sha $pair[1])) { "$($pair[0]) differs from the build output" }
+            if ($pair[0] -eq 'svapna.exe') { Compare-BuiltApp $inst $pair[1] }
+            elseif ((Get-Sha $inst) -ne (Get-Sha $pair[1])) { "$($pair[0]) differs from the build output" }
             $text = [System.Text.Encoding]::GetEncoding(28591).GetString([System.IO.File]::ReadAllBytes($inst))
             if (-not $text.Contains($hash) -or $text.Contains("$hash-dirty")) { "$($pair[0]) does not carry the clean build id $hash" }
         }
@@ -302,8 +371,9 @@ try {
 
     Test-Case 'T-L-21' 'the installed app, on a temp home, starts its daemon from the install folder and the daemon outlives the window (LA3)' {
         $daemonExe = Join-Path $defaultDir 'svapna-daemon.exe'
-        $run = Start-Isolated (Join-Path $defaultDir 'svapna.exe')
+        $run = Start-Isolated (Join-Path $defaultDir 'svapna.exe') -OutsideJob
         try {
+            if ([SvapnaLa2Env]::InOurJob($run.Process.Id)) { 'the app started inside the test''s job object, not outside it as a user''s would'; return }
             if (-not (Wait-Window $run.Process 30)) { 'no window within 30 s'; return }
             if ($run.Process.MainWindowTitle -ne 'svapna') { "the window title is '$($run.Process.MainWindowTitle)'" }
             $pipe = Get-PipeName $run.Home
@@ -312,7 +382,7 @@ try {
             if (-not (Test-Path -LiteralPath (Join-Path $run.Home 'daemon\token'))) { 'no token file in the temp home' }
             [void]$run.Process.CloseMainWindow()
             if (-not $run.Process.WaitForExit(15000)) { 'the app did not exit within 15 s of closing' }
-            elseif ($run.Process.ExitCode -ne 0) { "the app exited $($run.Process.ExitCode)" }
+            elseif ((Get-ExitCode $run.Process) -ne 0) { "the app exited $($run.Process.ExitCode)" }
             Start-Sleep -Seconds 5
             if (@(Get-ProcsAt $daemonExe).Count -ne 1 -or -not (Test-PipeServing $pipe)) { 'the daemon did not outlive the window' }
             $log = Join-Path $run.Home 'logs\app.log'
@@ -429,11 +499,19 @@ try {
         Install-Fresh @('/S', "/D=$custom")
         if (-not (Test-Path -LiteralPath (Join-Path $custom 'svapna.exe'))) { "nothing was installed in $custom"; return }
         if ("$((Get-ItemProperty -LiteralPath $script:uninstKey).InstallLocation)".Trim('"') -ine $custom) { 'InstallLocation is not the custom folder' }
-        $t0 = (Get-Item -LiteralPath (Join-Path $custom 'svapna.exe')).LastWriteTimeUtc
-        Start-Sleep -Seconds 2
+        $installed = @{}
+        foreach ($exe in @('svapna.exe', 'svapna-daemon.exe')) {
+            $f = Join-Path $custom $exe
+            $installed[$exe] = Get-Sha $f
+            [System.IO.File]::WriteAllBytes($f, [byte[]](1..16))
+        }
         $r = Invoke-Setup $script:setup @('/S', '/UPDATE')
         if ($r.Code -ne 0) { "the update install exited $($r.Code)" }
-        if ((Get-Item -LiteralPath (Join-Path $custom 'svapna.exe')).LastWriteTimeUtc -le $t0) { 'the update did not rewrite the custom folder''s files' }
+        foreach ($exe in $installed.Keys) {
+            $f = Join-Path $custom $exe
+            if (-not (Test-Path -LiteralPath $f)) { "the update left no $exe in the custom folder" }
+            elseif ((Get-Sha $f) -ne $installed[$exe]) { "the update did not rewrite the custom folder's tampered $exe" }
+        }
         if (Test-Path -LiteralPath $defaultDir) { 'the update installed into the default folder' }
         foreach ($l in (Get-DesktopLinks)) { "a desktop shortcut exists: $l" }
     }
@@ -467,7 +545,7 @@ try {
             if (-not (Wait-Until { Test-Path -LiteralPath $script:updateTarget } 1200)) { 'the update build never started' }
             $run = Start-Isolated $daemon
             $u.Proc.WaitForExit()
-            if ($u.Proc.ExitCode -eq 0) { 'update-app succeeded with the daemon started mid-run' }
+            if ((Get-ExitCode $u.Proc) -eq 0) { 'update-app succeeded with the daemon started mid-run' }
             Compare-InstallState $state (Get-InstallState $custom) | ForEach-Object { $_ }
             if ($run.Process.HasExited) { 'the daemon was killed' }
         }
@@ -488,7 +566,9 @@ try {
         if ((& $heads $refs.Heads) -ne (& $heads $after.Heads)) { 'a branch moved' }
         foreach ($exe in @('svapna.exe', 'svapna-daemon.exe')) {
             $inst = Join-Path $custom $exe
-            if ((Get-Sha $inst) -ne (Get-Sha (Join-Path $script:updateTarget "release\$exe"))) { "the installed $exe is not the update build's" }
+            $built = Join-Path $script:updateTarget "release\$exe"
+            if ($exe -eq 'svapna.exe') { Compare-BuiltApp $inst $built | ForEach-Object { "against the update build, $_" } }
+            elseif ((Get-Sha $inst) -ne (Get-Sha $built)) { "the installed $exe is not the update build's" }
             $text = [System.Text.Encoding]::GetEncoding(28591).GetString([System.IO.File]::ReadAllBytes($inst))
             if (-not $text.Contains($main) -or $text.Contains("$main-dirty")) { "the installed $exe does not carry origin/main's clean build id" }
         }
@@ -501,7 +581,8 @@ try {
         if ($r.Code -ne 0) { "update-app exited $($r.Code): $($r.Out)" }
         $wts = @(& git -C $script:root worktree list --porcelain | Where-Object { $_ -like 'worktree *' })
         if ($wts.Count -ne 2) { "git lists $($wts.Count) worktrees, expected the checkout and one update worktree" }
-        if ($r.Out -match 'Compiling svapna-(protocol|daemon|agent)') { 'the second update rebuilt the workspace crates (target folder not reused)' }
+        $rebuilt = @([regex]::Matches(($r.Out -replace '\x1b\[[0-9;]*m', ''), '(?m)^\s*Compiling\s+(\S+)\s') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notin @('svapna-daemon', 'svapna-app') } | Sort-Object -Unique)
+        if ($rebuilt.Count -gt 0) { "the second update recompiled $($rebuilt -join ', ') (target folder not reused)" }
     }
 
     Test-Case 'T-L-29' 'a dirty update worktree stops the update, installing nothing (L8, L7)' {
