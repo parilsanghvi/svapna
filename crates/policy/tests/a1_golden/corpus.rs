@@ -5,9 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use serde_json::Value;
-use svapna_policy::{
-    Action, ChangedByAgent, Engine, EngineOptions, Mode, Rule, RuleSet, ShellKind,
-};
+use svapna_policy::{Action, Engine, EngineOptions, KnownRun, Mode, Rule, RuleSet, ShellKind};
 
 use crate::fixtures;
 use crate::fuzz_gen::{
@@ -308,7 +306,7 @@ pub fn eval(i: &Input, m: Mode, fs: &Fs) -> String {
         rules: &rules,
         context: &i.ctx,
         resolver: fs,
-        changed_by_agent: changed.as_ref().map(|c| c as &dyn ChangedByAgent),
+        known_run: changed.as_ref().map(|c| c as &dyn KnownRun),
     });
     fs.clear_calls();
     serde_json::to_string(&v).expect("verdict json")

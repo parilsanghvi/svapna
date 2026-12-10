@@ -8,8 +8,8 @@ use std::io::Write as _;
 use serde_json::{Value, json};
 
 use svapna_policy::{
-    Action, ChangedByAgent, Context, Decision, Engine, EngineOptions, EntryKind, EnvVars, Input,
-    Mode, MountTable, ParseCause, PathFacts, ReasonKind, ResolveError, Resolver, Rule, RuleDraft,
+    Action, Context, Decision, Engine, EngineOptions, EntryKind, EnvVars, Input, KnownRun, Mode,
+    MountTable, ParseCause, PathFacts, ReasonKind, ResolveError, Resolver, Rule, RuleDraft,
     RulePattern, RuleSet, RuleSource, ShellKind, ToolClass, Verdict,
 };
 
@@ -532,17 +532,17 @@ pub fn ask_write(glob: &str) -> Rule {
     path_rule(Decision::Ask, ToolClass::Write, glob)
 }
 
-/// The "changed by the agent" predicate P: marks the listed paths and records what it is asked.
+/// P2.1's "changed by the agent" predicate as A1's `KnownRun`: the listed paths are not known; records what it is asked.
 #[derive(Debug, Default)]
 pub struct Changed {
     pub marked: Vec<String>,
     pub asked: RefCell<Vec<String>>,
 }
 
-impl ChangedByAgent for Changed {
-    fn changed(&self, path: &str) -> bool {
+impl KnownRun for Changed {
+    fn known(&self, path: &str) -> bool {
         self.asked.borrow_mut().push(path.to_owned());
-        self.marked.iter().any(|m| key(m) == key(path))
+        !self.marked.iter().any(|m| key(m) == key(path))
     }
 }
 
@@ -748,14 +748,14 @@ impl T {
     /// Evaluates once, with no shared assertions.
     pub fn raw_eval(&self, action: &Action, mode: Mode, rules: &RuleSet) -> Verdict {
         let engine = Engine::with_options(self.options);
-        let changed = self.changed.as_ref().map(|c| c as &dyn ChangedByAgent);
+        let changed = self.changed.as_ref().map(|c| c as &dyn KnownRun);
         let v = engine.evaluate(&Input {
             action,
             mode,
             rules,
             context: &self.ctx,
             resolver: &self.fs,
-            changed_by_agent: changed,
+            known_run: changed,
         });
         capture(self, action, rules);
         v
@@ -785,6 +785,7 @@ impl T {
             let other = match self.mode {
                 Mode::Ask => Mode::AcceptEdits,
                 Mode::AcceptEdits => Mode::Ask,
+                Mode::Auto => Mode::Auto,
             };
             let o = self.raw_eval(action, other, &rules);
             assert_eq!(v, o, "MO: {label}");

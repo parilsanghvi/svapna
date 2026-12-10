@@ -210,7 +210,7 @@ fn t053_fuzz_paths_and_globs() {
 fn rank(d: Decision) -> u8 {
     match d {
         Decision::Allow => 0,
-        Decision::Ask => 1,
+        Decision::Judge | Decision::Ask => 1,
         Decision::Deny => 2,
     }
 }
