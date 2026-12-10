@@ -14,8 +14,7 @@ fn user_a(w: &World, text: &str) {
 
 fn original_a(w: &World) -> String {
     let text = gout(&w.repo, &["show", "HEAD:src/a.txt"]);
-    format!("{}
-", text.trim_end())
+    format!("{}\n", text.trim_end())
 }
 
 /// REF-CS over the pipe: the user changed `src/a.txt`, then a task edits it and finishes; the automatic bring-back is refused.
