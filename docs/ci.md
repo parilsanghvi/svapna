@@ -35,7 +35,7 @@ Changes under `.github/`, `.githooks/` and `scripts/` run the static checks and 
 
 The slowest git-lab suites, the agent's `p2_2` and `p2_8` and the daemon's `p2_5`, are the weekly tier (C24.12): changed mode leaves them out and run every other test of the crate, and the summary names what was left out. They still run when a change other than formatting or comments touches `crates/agent/src/workspace/`, their own test folders or the shared lab fixture `crates/agent/tests/p1_4/fixture.rs`, and with `SVAPNA_TESTS_FULL=1` set. The daemon's `p2_5` runs whenever a file under `crates/daemon/` changes. Full mode, and so the weekly and manual runs, runs them always. When a scheduled run fails, its issue comment lists the pull requests merged since the last successful weekly full run (C24.9, C24.15).
 
-A pull request runs CI again when its base branch changes, for example after the pull request below it in a stack merges and GitHub retargets it to main (C24.1a). Title and body edits run nothing.
+A pull request runs CI when it is opened, reopened or pushed to. Editing it, retargeting included, runs nothing: a stacked pull request retargeted to main runs again on its next push (C24.16).
 
 To start a full run by hand, open Actions, then CI, then "Run workflow" on `main` (C24.1b). It is the weekly run without its gate, so it always runs in full and saves the caches once the builds and tests pass. A failure on main is reported on the CI failure issue; a manual run on another branch writes no issue.
 

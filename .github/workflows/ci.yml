@@ -17,8 +17,8 @@ run-name: ${{ github.event_name == 'schedule' && (github.event.schedule == '11 1
 
 on:
   pull_request:
-    # C24.1a: edited, so a retargeted PR runs again; title and body edits run nothing.
-    types: [opened, synchronize, reopened, edited]
+    # C24.1a is retired: a run started by an edit replaced the required "ci" result (Paril, 10 Dec).
+    types: [opened, synchronize, reopened]
   # C24.1b: a full run on demand, the weekly run without its gate (Paril, 10 Dec).
   workflow_dispatch:
   # C24.15: both off the top of the hour, when GitHub's scheduler is busiest.
@@ -31,10 +31,9 @@ on:
 # One run at a time per pull request: a new push to the PR cancels its
 # running check. Scheduled and manual runs get a group of their own (the run
 # id), so they are never cancelled or queued behind another run.
-# A title or body edit gets a group of its own, so it never cancels a running check (C24.1a).
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null) && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-{1}-{2}', github.workflow, github.event_name, github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null) }}
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-{1}-{2}', github.workflow, github.event_name, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # actions: read lets the weekly run read this workflow's earlier runs.
 permissions:
@@ -43,9 +42,6 @@ permissions:
 
 jobs:
   ci:
-    # C24.1a: a skipped edit run is named apart from the required "ci" check, so it never changes that check's result.
-    name: ${{ (github.event.action == 'edited' && !github.event.changes.base) && 'ci (title or body edit, nothing ran)' || 'ci' }}
-    if: ${{ github.event.action != 'edited' || github.event.changes.base != null }}
     runs-on: windows-2025-vs2026
     steps:
       # Weekly run only: if main's HEAD already passed a weekly full run, skip
