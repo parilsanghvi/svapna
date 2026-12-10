@@ -255,7 +255,7 @@ jobs:
           Write-Host "target before pruning: $(Get-TargetSize)"
           # rd removes read-only files and long paths and never follows a junction out of target/.
           $failed = @()
-          foreach ($dir in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')) {
+          foreach ($dir in @('target/release', 'target/installer', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')) {
             if (-not (Test-Path -LiteralPath $dir)) { continue }
             # GetFullPath resolves against the process folder, so the PowerShell location is joined first.
             $full = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).ProviderPath $dir))
