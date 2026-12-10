@@ -104,7 +104,7 @@ No wire change in A1. New Rust and serde names, for A3 to carry: `Mode::Auto` (`
 - **N3** A not-fully-parsed action is never `Allow` or `Judge` (P2.1 N2, extended).
 - **N4** No name list in Auto beyond the parser's (P2.1 P4) and the secret names; S2d's `run` of `deno` and `bun` is the one addition to the parser's names. The engine never looks at a command name to choose between allow, judge and ask. P2.1 L2's offer exclusions only shape a draft (Z2, Z5).
 - **N5** No I/O: the engine hashes, reads and runs nothing for pins (S4, P2.1 N1). No panic on any input in any mode (P2.1 N5).
-- **N6** A user rule whose verdict is `judge` never applies and is never listed in `evidence`. The rules file parser accepts only allow, ask and deny, so none can come from a user's file; A3 adds the rule problem that reports one.
+- **N6** A user rule whose verdict is `judge` never applies and is never listed in `evidence`. The rules file parser accepts only allow, ask and deny, so none can come from a user's file; P2.4 R5 already makes such a file unreadable.
 
 ## Acceptance checks
 
