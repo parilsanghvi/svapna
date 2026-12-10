@@ -606,7 +606,7 @@ if (Select-Case 'T-P1.0-229h') {
             foreach ($x in (Test-DaemonTiered $m.Tests $l)) { $x }
             if ($m.R.Text -notmatch $tierLine) { "${l}: the output does not name agent's weekly tier" }
             if ($m.Mode -eq 'changed' -and ($m.R.Summary -notmatch 'svapna-agent: p2_2, p2_8' -or $m.R.Summary -notmatch [regex]::Escape($tierWhy))) { "${l}: the summary does not name agent's weekly tier with '$tierWhy' (T-P1.0-276)" }
-            if ($m.R.Text -match '(?i)daily tier' -or $m.R.Summary -match '(?i)daily tier|daily full run') { "${l}: the output or summary still says daily (T-P1.0-276)" }
+            if ((Get-CiOwnText $m.R.Text) -match '(?i)daily tier' -or $m.R.Summary -match '(?i)daily tier|daily full run') { "${l}: the output or summary still says daily (T-P1.0-276)" }
             foreach ($t in @($m.Tests | Where-Object { -not $tiers.ContainsKey($_.Crate) })) { if ($t.Rest -match '--test |--lib|--doc') { "${l}: a crate with no weekly tier ran with a target selection: $($t.Line)" } }
             if (@($m.Tests | Where-Object { -not $_.Crate -and $_.Rest -match "-p $agentName(\s|$)" }).Count) { "${l}: agent also ran in the untiered list" }
         }
@@ -658,12 +658,14 @@ if (Select-Case 'T-P1.0-229h') {
             if ($m.R.Text -match $tierAny) { "237d $($m.Mode): a change that does not select agent names its weekly tier" }
         }
         $rename = { $mv = Invoke-Git $c @('mv', 'crates/agent/tests/p2_8', 'crates/agent/tests/p2_9'); if ($mv.Code -ne 0) { throw "git mv failed: $($mv.Text)" } }
+        # static.ps1's T-P1.0-228 runs before the test step in every mode, so it is the stop seen end to end; ci.ps1's own stop is unit-tested (T-P1.0-229/236 (unit)).
         $stopText = 'weekly tier in scripts/ci\.ps1 names test targets that svapna-agent does not have: p2_8'
+        $isStop = { param([string]$Text) ($Text -match '(?m)^FAIL T-P1\.0-228 ' -and $Text -match 'svapna-agent has no test target p2_8' -and $Text -match 'step failed \(exit code 1\): test agent static checks') -or $Text -match $stopText }
         foreach ($rn in @(@('236f agent lib', { & $libChange; & $rename }, $null), @('236g an app-only change on a base with p2_8 renamed', { Add-Utf8 $appRs $realRs }, $rename))) {
             foreach ($m in (& $runBoth $rn[0] $rn[1] @{} $rn[2])) {
                 $l = "$($rn[0]) $($m.Mode)"
                 if ($m.R.Code -eq 0) { "${l}: the run passed with p2_8 renamed to p2_9" }
-                if ($m.R.Text -notmatch $stopText) { "${l}: the failure does not name svapna-agent and p2_8: $(Get-Tail $m.R.Text 6)" }
+                if (-not (& $isStop $m.R.Text)) { "${l}: the failure does not name svapna-agent and p2_8: $(Get-Tail $m.R.Text 6)" }
                 if ($m.Tests.Count) { "${l}: cargo test ran before the check: $(@($m.Tests | ForEach-Object { $_.Line }) -join ' | ')" }
             }
         }
@@ -673,7 +675,7 @@ if (Select-Case 'T-P1.0-229h') {
             Save-Seed $c 'harness: p2_8 renamed'
             $n = Get-ShimLineCount
             $f = Invoke-CiMode $c @('-Mode', 'full', '-AppBuild', 'debug') @{ SVAPNA_TESTS_FULL = $null }
-            if ($f.Code -eq 0 -or $f.Text -notmatch $stopText) { "236f full: the run did not stop naming p2_8: $(Get-Tail $f.Text 6)" }
+            if ($f.Code -eq 0 -or -not (& $isStop $f.Text)) { "236f full: the run did not stop naming p2_8: $(Get-Tail $f.Text 6)" }
             if (@(Get-ShimTests $n).Count) { '236f full: cargo test ran before the check' }
             Reset-Clone $c $base
             & $libChange
@@ -920,7 +922,7 @@ if (Select-Case 'T-P1.0-85') {
                 }
             }
         }
-    }
+    } -NoShimNeeded
 }
 
 # --- full mode with and without parameters (C24.6) --------------------------
