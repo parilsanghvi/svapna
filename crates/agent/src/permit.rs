@@ -153,7 +153,7 @@ pub fn judge(
         rules: &rules.rules,
         context,
         resolver: &FsResolver,
-        changed_by_agent: None,
+        known_run: None,
     };
     let mut verdict =
         catch_unwind(AssertUnwindSafe(|| engine.evaluate(&input))).unwrap_or_else(|_| {
@@ -163,6 +163,8 @@ pub fn judge(
                 reasons: Vec::new(),
                 shell: None,
                 offer: None,
+                hard_stop: false,
+                evidence: Vec::new(),
             }
         });
     if rules.state == RulesState::Unreadable {
@@ -207,11 +209,11 @@ pub fn wire_reason(kind: ReasonKind) -> PermissionReason {
         ReasonKind::UserAllow => PermissionReason::UserAllow,
         ReasonKind::InsideWorkspace => PermissionReason::InsideWorkspace,
         ReasonKind::OutsideWorkspace => PermissionReason::OutsideWorkspace,
-        ReasonKind::DefaultAsk => PermissionReason::DefaultAsk,
+        ReasonKind::DefaultAsk | ReasonKind::AutoJudge => PermissionReason::DefaultAsk,
         ReasonKind::AcceptEdits => PermissionReason::AcceptEdits,
         ReasonKind::NotFullyParsed => PermissionReason::NotFullyParsed,
         ReasonKind::Powershell => PermissionReason::Powershell,
-        ReasonKind::ScriptChanged => PermissionReason::ScriptChanged,
+        ReasonKind::ScriptChanged | ReasonKind::UnpinnedRun => PermissionReason::ScriptChanged,
     }
 }
 
@@ -248,7 +250,7 @@ pub fn ask_kinds(verdict: &Verdict) -> Vec<PermissionReason> {
 fn decision_name(decision: Decision) -> &'static str {
     match decision {
         Decision::Allow => "allow",
-        Decision::Ask => "ask",
+        Decision::Judge | Decision::Ask => "ask",
         Decision::Deny => "deny",
     }
 }

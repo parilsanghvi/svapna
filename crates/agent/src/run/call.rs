@@ -263,11 +263,13 @@ impl Loop {
         let verdict = match verdict.decision {
             Decision::Deny => return Ok(Some(denied(&name, &verdict))),
             Decision::Allow => verdict,
-            Decision::Ask => match self.ask(call, &action, verdict, &context).await? {
-                Asked::Run(again) => again,
-                Asked::Fail(run) => return Ok(Some(Done::of(run))),
-                Asked::Stopped => return Ok(None),
-            },
+            Decision::Judge | Decision::Ask => {
+                match self.ask(call, &action, verdict, &context).await? {
+                    Asked::Run(again) => again,
+                    Asked::Fail(run) => return Ok(Some(Done::of(run))),
+                    Asked::Stopped => return Ok(None),
+                }
+            }
         };
         let mut done = self.execute(call, &verdict, &context).await;
         if let Some(note) = note {
@@ -305,6 +307,8 @@ impl Loop {
                     reasons: Vec::new(),
                     shell: None,
                     offer: None,
+                    hard_stop: false,
+                    evidence: Vec::new(),
                 },
                 plain_context(&self.workspace, &self.home),
             )
