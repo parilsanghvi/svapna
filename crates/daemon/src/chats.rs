@@ -2947,7 +2947,7 @@ async fn task_action_held(
     serde_json::to_value(result).map_err(|_| ChatError::Internal)
 }
 
-/// `task.bringBack` (P2.8 H3): every finished task of the chat not yet brought back, in one change, under the run lock; its event goes out before the answer.
+/// `task.bringBack` (P2.8 H3): every finished task of the chat not yet brought back, in one change, under the run lock; its event goes out before the answer, and a refusal that repeats the last one sends none (R1.2).
 pub async fn task_bring_back(
     shared: &Arc<Shared>,
     params: Option<&Value>,

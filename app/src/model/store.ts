@@ -1,5 +1,6 @@
 // The window's state: connection, sidebar, the open chat and its draft, cards; updated only from relay events and answers (P1.6 S1 to S14, N4).
 import { useSyncExternalStore } from "react";
+import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { ChatCreateResult } from "../generated/ChatCreateResult";
 import type { ChatDeleteResult } from "../generated/ChatDeleteResult";
 import type { ChatDeletedParams } from "../generated/ChatDeletedParams";
@@ -23,6 +24,7 @@ import type { ProviderHasKeyResult } from "../generated/ProviderHasKeyResult";
 import type { RulesStatusParams } from "../generated/RulesStatusParams";
 import type { WorkspaceState } from "../generated/WorkspaceState";
 import type { SubscriptionEndedParams } from "../generated/SubscriptionEndedParams";
+import type { TaskBringBackResult } from "../generated/TaskBringBackResult";
 import type { UsageTotalsParams } from "../generated/UsageTotalsParams";
 import type {
   AllowedMethod,
@@ -65,6 +67,13 @@ export interface AnswerState {
 export interface UndoState {
   phase: "idle" | "sending" | "done" | "gone";
   error: string | null;
+}
+
+// P2.8 R2.1: the last refused click's answer, in memory; heldBefore is the named tasks whose divider was held when the click started.
+export interface BringBackRefused {
+  reason: BringBackHeldReason;
+  taskIds: string[];
+  heldBefore: ReadonlySet<string>;
 }
 
 export type TaskAction = "markDone" | "close" | "discard";
@@ -114,6 +123,7 @@ export interface AppState {
   taskErrors: Record<string, string>;
   bringBackBusy: Record<string, true>;
   bringBackErrors: Record<string, string>;
+  bringBackRefused: Record<string, BringBackRefused>;
   discardConfirm: string | null;
   deleteConfirm: string | null;
   deleteNotice: DeleteNotice | null;
@@ -156,6 +166,7 @@ const initial: AppState = {
   taskErrors: {},
   bringBackBusy: {},
   bringBackErrors: {},
+  bringBackRefused: {},
   discardConfirm: null,
   deleteConfirm: null,
   deleteNotice: null,
@@ -1019,13 +1030,30 @@ export class AppStore {
     ) {
       return;
     }
+    const heldNow = new Set<string>();
+    for (const row of this.state.views[chatId]?.rows ?? []) {
+      if (row.kind === "taskEnd" && row.bringBack?.state === "held") {
+        heldNow.add(row.taskId);
+      }
+    }
     this.set({
       bringBackBusy: { ...this.state.bringBackBusy, [chatId]: true },
       bringBackErrors: without({ ...this.state.bringBackErrors }, chatId),
+      bringBackRefused: without({ ...this.state.bringBackRefused }, chatId),
     });
     let error: string | null = null;
+    let refused: BringBackRefused | null = null;
     try {
-      await this.req("task.bringBack", { chatId });
+      const r = await this.req<TaskBringBackResult>("task.bringBack", {
+        chatId,
+      });
+      if (!r.broughtBack && r.reason !== undefined && r.reason !== null) {
+        refused = {
+          reason: r.reason,
+          taskIds: r.taskIds,
+          heldBefore: new Set(r.taskIds.filter((id) => heldNow.has(id))),
+        };
+      }
     } catch (e) {
       error = bringBackErrorCopy(e);
     }
@@ -1035,6 +1063,10 @@ export class AppStore {
         error === null
           ? this.state.bringBackErrors
           : { ...this.state.bringBackErrors, [chatId]: error },
+      bringBackRefused:
+        refused === null
+          ? this.state.bringBackRefused
+          : { ...this.state.bringBackRefused, [chatId]: refused },
     });
   }
 

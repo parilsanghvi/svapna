@@ -49,6 +49,8 @@ pub struct Held {
     pub detail: Option<String>,
     /// Where current bytes were saved before a restore (Q2).
     pub saved_to: Option<String>,
+    /// R1.1: the chat's last bring-back record already says this, so nothing was stored and no event goes out.
+    pub repeat: bool,
 }
 
 /// How a bring-back ended.
@@ -84,6 +86,7 @@ impl Outcome {
                 paths: paths.clone(),
                 branch: branch.clone(),
             }),
+            Self::Held(h) if h.repeat => None,
             Self::Held(h) => Some(ChatEvent::TaskBringBackHeld {
                 task_ids: h.task_ids.clone(),
                 reason: h.reason,
@@ -249,7 +252,40 @@ fn held_record(store: &Store, held: &Held) -> Map<String, Value> {
     record
 }
 
-fn store_held(store: &Store, chat: &ChatId, held: Held) -> Result<Outcome, StoreError> {
+fn non_empty(text: Option<&str>) -> Option<&str> {
+    text.filter(|t| !t.is_empty())
+}
+
+fn repeats_last(tasks: &[Map<String, Value>], held: &Held) -> bool {
+    let last = tasks
+        .iter()
+        .rfind(|r| matches!(type_of(r), Some(STARTED_TYPE | BROUGHT_TYPE | HELD_TYPE)));
+    let Some(last) = last.filter(|r| type_of(r) == Some(HELD_TYPE)) else {
+        return false;
+    };
+    let reason: Option<BringBackHeldReason> = last
+        .get("reason")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok());
+    ids_of(last) == held.task_ids
+        && reason == Some(held.reason)
+        && strings_of(last, "paths") == held.paths
+        && non_empty(last.get("detail").and_then(Value::as_str))
+            == non_empty(held.detail.as_deref())
+        && last.get("savedTo").is_none_or(Value::is_null)
+        && held.saved_to.is_none()
+}
+
+fn store_held(
+    store: &Store,
+    chat: &ChatId,
+    mut held: Held,
+    may_repeat: bool,
+) -> Result<Outcome, StoreError> {
+    if may_repeat && repeats_last(&store.read_tasks(chat)?, &held) {
+        held.repeat = true;
+        return Ok(Outcome::Held(held));
+    }
     store.append_task(chat, &held_record(store, &held))?;
     Ok(Outcome::Held(held))
 }
@@ -297,6 +333,7 @@ fn held(task_ids: Vec<String>, reason: BringBackHeldReason, paths: Vec<String>) 
         paths,
         detail: None,
         saved_to: None,
+        repeat: false,
     }
 }
 
@@ -352,6 +389,7 @@ fn bring_back_inner(
                         BringBackHeldReason::EarlierNotBroughtBack,
                         Vec::new(),
                     ),
+                    true,
                 )?);
             }
             (vec![task_id.to_owned()], false)
@@ -414,7 +452,9 @@ fn attempt(
                     paths: hold.paths,
                     detail: hold.detail,
                     saved_to: None,
+                    repeat: false,
                 },
+                true,
             )?);
         }
     };
@@ -427,13 +467,19 @@ fn attempt(
                 store,
                 chat,
                 held(task_ids, BringBackHeldReason::ChangedSince, paths),
+                true,
             )?);
         }
     };
     store.append_task(chat, &started_record(store, &task_ids, &plan, &backup))?;
     if let Some((reason, paths)) = apply::restat(&plan) {
         let _ = remove_entry(&backup);
-        return Ok(store_held(store, chat, held(task_ids, reason, paths))?);
+        return Ok(store_held(
+            store,
+            chat,
+            held(task_ids, reason, paths),
+            false,
+        )?);
     }
     match place::write(op, &plan, &backup) {
         Ok(()) => {
@@ -452,7 +498,9 @@ fn attempt(
                     paths: plan.changes.iter().map(|c| c.path.clone()).collect(),
                     detail: None,
                     saved_to: saved,
+                    repeat: false,
                 },
+                false,
             )?)
         }
     }
@@ -576,75 +624,71 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
             paths: plan.changes.iter().map(|c| c.path.clone()).collect(),
             detail: None,
             saved_to: saved,
+            repeat: false,
         },
+        false,
     )?)
 }
 
-/// The events of `broughtBack` and `bringBackHeld` records whose event was never stored (a crash between the two), for repair.
+/// The event a `broughtBack` or `bringBackHeld` record stands for.
+fn event_of_task_record(record: &Map<String, Value>) -> Option<ChatEvent> {
+    let task_ids = ids_of(record);
+    let paths = strings_of(record, "paths");
+    let text = |field: &str| record.get(field).and_then(Value::as_str).map(str::to_owned);
+    match type_of(record) {
+        Some(BROUGHT_TYPE) => Some(ChatEvent::TaskBroughtBack {
+            task_ids,
+            paths,
+            branch: text("branch"),
+        }),
+        Some(HELD_TYPE) => Some(ChatEvent::TaskBringBackHeld {
+            task_ids,
+            reason: record
+                .get("reason")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())?,
+            paths,
+            detail: text("detail"),
+            saved_to: text("savedTo"),
+        }),
+        _ => None,
+    }
+}
+
+/// For each task set, the event of its last `broughtBack` or `bringBackHeld` record when its last stored event differs (a crash between the two, R1.3), in `tasks.jsonl` order.
 /// # Errors
 /// A store failure.
 pub fn missing_events(store: &Store, chat: &ChatId) -> Result<Vec<ChatEvent>, StoreError> {
     let tasks = store.read_tasks(chat)?;
-    let ended: Vec<&Map<String, Value>> = tasks
-        .iter()
-        .filter(|r| matches!(type_of(r), Some(BROUGHT_TYPE | HELD_TYPE)))
-        .collect();
-    if ended.is_empty() {
+    let mut last: Vec<(Vec<String>, ChatEvent)> = Vec::new();
+    for record in &tasks {
+        let Some(event) = event_of_task_record(record) else {
+            continue;
+        };
+        let ids = ids_of(record);
+        last.retain(|(known, _)| *known != ids);
+        last.push((ids, event));
+    }
+    if last.is_empty() {
         return Ok(Vec::new());
     }
-    let mut seen: HashSet<Vec<String>> = HashSet::new();
+    let mut stored: BTreeMap<Vec<String>, ChatEvent> = BTreeMap::new();
     store.scan_messages(chat, |record| {
-        if let Some(
-            ChatEvent::TaskBroughtBack { task_ids, .. }
-            | ChatEvent::TaskBringBackHeld { task_ids, .. },
-        ) = crate::records::event_of_record(&record)
-        {
-            seen.insert(task_ids);
+        if let Some(event) = crate::records::event_of_record(&record) {
+            let ids = match &event {
+                ChatEvent::TaskBroughtBack { task_ids, .. }
+                | ChatEvent::TaskBringBackHeld { task_ids, .. } => task_ids.clone(),
+                _ => return ControlFlow::Continue(()),
+            };
+            stored.insert(ids, event);
         }
         ControlFlow::Continue(())
     })?;
-    let mut out = Vec::new();
-    for record in ended {
-        let ids = ids_of(record);
-        if seen.contains(&ids) {
-            continue;
-        }
-        seen.insert(ids.clone());
-        let paths = strings_of(record, "paths");
-        let event = if type_of(record) == Some(BROUGHT_TYPE) {
-            ChatEvent::TaskBroughtBack {
-                task_ids: ids,
-                paths,
-                branch: record
-                    .get("branch")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-            }
-        } else {
-            let Some(reason) = record
-                .get("reason")
-                .cloned()
-                .and_then(|v| serde_json::from_value(v).ok())
-            else {
-                continue;
-            };
-            ChatEvent::TaskBringBackHeld {
-                task_ids: ids,
-                reason,
-                paths,
-                detail: record
-                    .get("detail")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                saved_to: record
-                    .get("savedTo")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-            }
-        };
-        out.push(event);
-    }
-    Ok(out)
+    Ok(last
+        .into_iter()
+        .filter(|(ids, event)| stored.get(ids) != Some(event))
+        .map(|(_, event)| event)
+        .collect())
 }
 
 fn to_map(value: Value) -> Map<String, Value> {
