@@ -34,7 +34,8 @@ pub fn build_fs(f: Fsv) -> Fs {
             .file(r"C:\w\c1\nice")
             .folder(r"C:\w\c1\@scope")
             .file(r"C:\w\c1\@scope\x.js")
-            .file(r"C:\w\c1\name@1.py"),
+            .file(r"C:\w\c1\name@1.py")
+            .file(r"C:\other\time"),
     }
 }
 

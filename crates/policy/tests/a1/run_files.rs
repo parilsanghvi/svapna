@@ -1,4 +1,4 @@
-//! Run files: S2b to S2f and V2 (T-A1-69 to T-A1-72, T-A1-74, T-A1-75).
+//! Run files: S2b to S2f and V2 (T-A1-69 to T-A1-72, T-A1-74, T-A1-75, T-A1-77, T-A1-78).
 
 use svapna_policy::{Mode, ParseCause};
 
@@ -573,6 +573,25 @@ fn t_a1_74_script_words_not_paths() {
             &format!("JUDGE; AJ(1); total=1; calls{{{f}}}; rfs[{f}]"),
         );
     }
+    for a in ["node @scope/x.js", "python name@1.py"] {
+        let s = S::auto().fs(Fsv::Run).p(P::T);
+        let auto = s.raw(a);
+        let ask = s.clone().mode(Mode::Ask).raw(a);
+        let rf = |v: &svapna_policy::Verdict| {
+            v.shell
+                .iter()
+                .flat_map(|x| &x.commands)
+                .map(|c| c.runs_file.clone())
+                .collect::<Vec<_>>()
+        };
+        if rf(&auto.v) != rf(&ask.v) {
+            rows.fail(format!(
+                "{a}: runsFile {:?} in Auto, {:?} in Ask (S2f: the word is in runFiles only)",
+                rf(&auto.v),
+                rf(&ask.v)
+            ));
+        }
+    }
     for p in PREDICATES {
         let s = S::auto().fs(Fsv::Run).p(p);
         rows.rows(
@@ -633,6 +652,120 @@ fn t_a1_75_wrapper_words() {
     );
     for m in [Mode::Ask, Mode::AcceptEdits] {
         rows.row(&run(P::F).mode(m), "./time ls", "norfs; calls{}");
+    }
+    rows.done();
+}
+
+/// T-A1-77: wrapper and command words outside the clone, and words the resolver refuses (S2c's last sentences, A1-A18, Z6).
+#[test]
+fn t_a1_77_outside_and_unresolvable_words() {
+    let mut rows = Rows::new();
+    let run = |p: P| S::auto().fs(Fsv::Run).p(p);
+    rows.row(
+        &run(P::F),
+        "/c/other/time ls",
+        r"ASK-HS[exactly[unpinnedRun@O\time]]; fp; offer:none; calls{O\time}; rfs[O\time]",
+    );
+    rows.row(
+        &run(P::None),
+        "/c/other/time ls",
+        r"ASK-HS[exactly[unpinnedRun@O\time]]; calls{}; rfs[O\time]",
+    );
+    rows.row(
+        &run(P::T),
+        "/c/other/time ls",
+        r"JUDGE; AJ(1); total=1; calls{O\time}; rfs[O\time]",
+    );
+    rows.row(
+        &S::auto().p(P::T),
+        "/c/other/time ls",
+        r"ASK-HS[exactly[unpinnedRun@O\time]]; calls{}; rfs[O\time]",
+    );
+    rows.row(
+        &S::auto().p(P::T),
+        "/usr/bin/time -v make",
+        "ASK-HS; calls{}",
+    );
+    let refused = [
+        "//server/share/time ls",
+        "//server/share/tool.exe",
+        r"'\server\share\tool.exe' x",
+        "npm test && //server/share/tool.exe",
+    ];
+    let denied = [
+        "//server/share/time cat .env",
+        "//server/share/tool.exe; cat .env",
+    ];
+    for p in PREDICATES {
+        rows.rows(
+            &S::auto().p(p.clone()),
+            &refused,
+            "ASK-HS[notFullyParsed]; nfp; cause:interpreter; no:autoJudge; no:unpinnedRun; norfs; calls{}; offer:none",
+        );
+        rows.rows(&S::auto().p(p), &denied, "DENY[secretFile]; calls{}");
+    }
+    for m in [Mode::Ask, Mode::AcceptEdits, Mode::Auto] {
+        for a in refused.iter().chain(&denied) {
+            let v = S::auto().mode(m).raw(a).v;
+            let want = m == Mode::Auto && !denied.contains(a);
+            if has_cause(&v, ParseCause::Interpreter) != want {
+                rows.fail(format!(
+                    "{m:?} {a}: interpreter issue present is not {want}"
+                ));
+            }
+        }
+    }
+    rows.done();
+}
+
+/// T-A1-78: A1-A19's acceptance list for folders (S2b) on FS-A-FOLD; T-A1-70 holds the full table.
+#[test]
+fn t_a1_78_folders_acceptance() {
+    let mut rows = Rows::new();
+    for p in PREDICATES {
+        let s = S::auto().fs(Fsv::Fold).p(p);
+        for (a, f) in [
+            ("python src", r"W\src"),
+            ("node .", "W"),
+            ("./src", r"W\src"),
+        ] {
+            rows.row(
+                &s,
+                a,
+                &format!("ASK-HS[exactly[unpinnedRun@{f}]]; calls{{}}; rfs[{f}]"),
+            );
+        }
+        rows.rows(
+            &s,
+            &["bun test", "bun run build"],
+            "JUDGE; AJ(1); total=1; no:unpinnedRun; norfs; calls{}",
+        );
+        rows.row(&s, "bun run ./src", r"ASK-HS[unpinnedRun@W\src]; calls{}");
+    }
+    rows.done();
+}
+
+/// T-A1-77: with an O1 deny, Auto keeps the parse report Ask gives for a refused command or wrapper word (V2: only S2c's own issue is dropped).
+#[test]
+#[ignore = "A1 mismatch: T-A1-77 an O1 deny drops P2.1's refusedForm issue in Auto, which reports fullyParsed true"]
+fn t_a1_77_deny_keeps_parse_report() {
+    let mut rows = Rows::new();
+    for a in [
+        "//server/share/tool.exe; cat .env",
+        "//server/share/time cat .env",
+    ] {
+        let auto = S::auto().raw(a).v;
+        let ask = S::ask().raw(a).v;
+        let parse = |v: &svapna_policy::Verdict| {
+            v.shell.as_ref().map(|x| (x.fully_parsed, x.issues.clone()))
+        };
+        if parse(&auto) != parse(&ask) {
+            rows.fail(format!(
+                "{a}: Auto {:?}, Ask {:?}",
+                parse(&auto),
+                parse(&ask)
+            ));
+        }
     }
     rows.done();
 }

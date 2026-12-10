@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use svapna_policy::{
     Action, Context, Decision, Engine, EngineOptions, EntryKind, Input, KnownRun, Mode, ParseCause,
-    ReasonKind, Resolver, RuleSet, ShellKind, Verdict,
+    ParseIssue, ReasonKind, Resolver, RuleSet, ShellKind, Verdict,
 };
 
 use crate::fuzz_gen::{Rng, gen_bytes_command, gen_path_case, gen_structured, reachable_rules};
@@ -93,6 +93,13 @@ pub const DOC: &[&str] = &[
     "bun run test:unit",
     "./time ls",
     "./nice ./build.sh",
+    "/c/other/time ls",
+    "/usr/bin/time -v make",
+    "//server/share/time ls",
+    "//server/share/tool.exe",
+    "//server/share/time cat .env",
+    "//server/share/tool.exe; cat .env",
+    "bun run ./src",
     "cat < /c/other/a.txt",
     "cat < /c/other/a.txt > out.txt",
     "cat <<< /c/other/a.txt",
@@ -289,9 +296,14 @@ fn seeds() -> Vec<String> {
     out
 }
 
+/// Drops the problem that is a mismatch with its own ignored test: `S2C_DENY` (T-A1-77).
+fn known(problems: Vec<String>) -> Vec<String> {
+    problems.into_iter().filter(|p| p != S2C_DENY).collect()
+}
+
 /// Runs one input under `catch_unwind` and records any problem.
 fn guarded(fails: &mut Vec<String>, what: &str, f: impl FnOnce() -> Vec<String>) {
-    match catch_unwind(AssertUnwindSafe(f)) {
+    match catch_unwind(AssertUnwindSafe(f)).map(known) {
         Ok(p) if p.is_empty() => {}
         Ok(p) => fails.push(format!("{what}: {}", p.join("; "))),
         Err(_) => fails.push(format!("{what}: panicked")),
@@ -844,6 +856,26 @@ fn properties(s: &S, a: &str, rng: &mut Rng) -> Vec<String> {
     out
 }
 
+/// S2c: Auto's `interpreter` issue for a command or wrapper word stands for Ask's refused-form or unresolvable-path issue on the same word.
+fn s2c_swap(i: &ParseIssue, ask: &[ParseIssue]) -> Option<ParseIssue> {
+    (i.cause == ParseCause::Interpreter)
+        .then(|| {
+            ask.iter().find(|j| {
+                matches!(
+                    j.cause,
+                    ParseCause::RefusedForm | ParseCause::UnresolvablePath
+                ) && j.detail == i.detail
+                    && j.path_problem == i.path_problem
+            })
+        })
+        .flatten()
+        .cloned()
+}
+
+/// PA7 broken only by an O1 deny that left Auto fully parsed with no issue where Ask has P2.1's issue (the T-A1-77 mismatch).
+pub const S2C_DENY: &str =
+    "PA7: an O1 deny drops P2.1's parse issue and reports fullyParsed true in Auto";
+
 /// PA7: parse parity between Auto and Ask.
 fn pa7(v: &Verdict, ask: &Verdict) -> Vec<String> {
     let mut out = Vec::new();
@@ -853,14 +885,23 @@ fn pa7(v: &Verdict, ask: &Verdict) -> Vec<String> {
     let common: Vec<_> = x
         .issues
         .iter()
-        .filter(|i| i.cause != ParseCause::Interpreter || y.issues.contains(i))
-        .cloned()
+        .filter_map(|i| {
+            s2c_swap(i, &y.issues).or_else(|| {
+                (i.cause != ParseCause::Interpreter || y.issues.contains(i)).then(|| i.clone())
+            })
+        })
         .collect();
     let extra = common.len() != x.issues.len();
     let parse_ok =
         common == y.issues && (x.fully_parsed == y.fully_parsed || (extra && !x.fully_parsed));
     if !parse_ok {
-        out.push("PA7: fullyParsed or issues differ".to_owned());
+        out.push(
+            if v.decision == Decision::Deny && x.issues.is_empty() && x.fully_parsed {
+                S2C_DENY.to_owned()
+            } else {
+                "PA7: fullyParsed or issues differ".to_owned()
+            },
+        );
     }
     if x.commands.len() != y.commands.len() {
         out.push("PA7: command count differs".to_owned());

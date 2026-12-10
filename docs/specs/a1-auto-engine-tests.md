@@ -4,7 +4,7 @@ Test agent, 10 Dec. Source: `docs/specs/a1-auto-engine.md` on `main` at fed839f 
 
 Updated the same day for the spec's revision for Paril's 10 Dec calls (S2a's new wording, S2b, S2c, S2d, `runFiles` in V2, and the O3, S1, S2, M5, N1, N4, C4, Z6, A1-A2, A1-A6 and A1-A14 lines that follow), read from the working tree of `E:\svapna-scratch\v2-a1` together with the matching changes to A2 I2 and A3 S1, S2, S6, J1, J2, J4 and P5. That revision answers Q4 (mostly), Q5, Q6, Q8 and Q9; the cases now test the answers. A later revision the same day carries the reviewer's answers to Q4c and Q18 to Q23 (S2a to S2d, the new S2e, V2, C4, A1-A6, Z6, A3 S2 and S6); those answers are asserted too.
 
-Updated 11 Dec for the reviewer's rulings (commit 26aff79: O's opening, O1 to O4, O6, S2, S2c, S2f, N6 and A1-A16 to A1-A18) on the coder's questions and on the mismatches the automation found (the `a1` test target, `crates/policy/tests/a1`). Q1, Q7 (for hard links) and Q12 are answered, and their cases test the answers. Where the automation showed that a case was wrong rather than the code, the case is fixed: T-A1-16, T-A1-18, T-A1-20, T-A1-23, T-A1-26, T-A1-32, T-A1-37, T-A1-43, T-A1-45, T-A1-62 and T-A1-66. T-A1-73 to T-A1-76 are new, for A1-A16 to A1-A18, S2f and N6.
+Updated 11 Dec for the reviewer's rulings (commit 26aff79: O's opening, O1 to O4, O6, S2, S2c, S2f, N6 and A1-A16 to A1-A18) on the coder's questions and on the mismatches the automation found (the `a1` test target, `crates/policy/tests/a1`). Q1, Q7 (for hard links) and Q12 are answered, and their cases test the answers. Where the automation showed that a case was wrong rather than the code, the case is fixed: T-A1-16, T-A1-18, T-A1-20, T-A1-23, T-A1-26, T-A1-32, T-A1-37, T-A1-43, T-A1-45, T-A1-62 and T-A1-66. T-A1-73 to T-A1-76 are new, for A1-A16 to A1-A18, S2f and N6. A last update the same day follows the reviewer's final check (commit 337e981: S2, S2c's last sentences, S2f's last sentence, V2, A1-A18 extended, the new A1-A19, Z6): T-A1-74 gains S2f's `runsFile` row, and T-A1-77 and T-A1-78 are new.
 
 Where a case depends on an ambiguity it says "pending Qn" and tests the default reading named there. The questions are at the end.
 
@@ -99,7 +99,7 @@ special  W\node_modules\x\index.js   file, links = 2
          W\runlink.sh                symlink, final W\build.sh
          W\net                       symlink, remote = true
          W\ERR                       ERR
-absent   W\test  W\run  W\task  W\build  W\server  W\x.py  W\y  W\y.py  W\npm  W\time  W\nice  W\missing.py  W\missing.sh  W\nope.sh
+absent   W\test  W\run  W\task  W\build  W\server  W\x.py  W\y  W\y.py  W\npm  W\time  W\nice  O\time  W\missing.py  W\missing.sh  W\nope.sh
          W\lint  W\dev  W\missing.ts  W\src\b
          W\app.mjs  W\out.txt  W\src\new.rs  W\src\gen\a.rs  W\newdir  O\x.txt  O\f  O\tool2.exe
 ```
@@ -110,7 +110,7 @@ absent   W\test  W\run  W\task  W\build  W\server  W\x.py  W\y  W\y.py  W\npm  W
 
 **FS-A-FOLD** is FS-A with two more folders, `W\test` and `W\build`, which leave the `absent` list (S2b's `deno` and `bun` exception: `bun test` with a `test/` folder, `bun run build` with a `build/` folder). They are not in FS-A itself because T-A1-31 to T-A1-33, T-A1-35 and T-A1-71 need `W\test` and `W\build` missing. Only the rows that say FS-A-FOLD use it; every other row keeps FS-A. `W\src`, `W\scripts`, `W\tools` and `W` are already folders in FS-A.
 
-**FS-A-RUN** is FS-A with the files `W\npm`, `W\time`, `W\nice`, `W\@scope\x.js` and `W\name@1.py` and the folder `W\@scope` (T-A1-45's `./npm test`, T-A1-74 and T-A1-75). Only the rows that say FS-A-RUN use it, since T-A1-45 and the S2a rows need `W\npm` missing in FS-A.
+**FS-A-RUN** is FS-A with the files `W\npm`, `W\time`, `W\nice`, `W\@scope\x.js`, `W\name@1.py` and `O\time` and the folder `W\@scope` (T-A1-45's `./npm test`, T-A1-74, T-A1-75 and T-A1-77). Only the rows that say FS-A-RUN use it, since T-A1-45 and the S2a rows need `W\npm` missing in FS-A.
 
 ### Notation
 
@@ -948,7 +948,7 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
   - **PA4** (H1) HS.
   - **PA5** (O6) JS.
   - **PA6** (O1) DP, and the deny-decided reasons are the same in both modes.
-  - **PA7** (V2) Parse parity: `fullyParsed` and the issues are equal in Auto and Ask, except that S2d's option form and S2e's URL script word are not fully parsed in Auto only (ParseCause `interpreter`); per command, words and `wt` are equal; Auto's `pa` followed by `rt` is a permutation of Ask's `pa`, and Ask's `rt` and `runFiles` are empty; `rf` is equal, except where Auto has S2a's missing candidate, an S2b folder or S2d's script word; in an action not fully parsed in Auto, `rf` equals Ask's for every command (V2).
+  - **PA7** (V2) Parse parity: `fullyParsed` and the issues are equal in Auto and Ask, except that S2d's option form, S2e's URL script word and S2f's special target are not fully parsed in Auto only (ParseCause `interpreter`), and that S2c's unresolvable command or wrapper word has ParseCause `interpreter` in Auto where Ask has `refusedForm` or `unresolvablePath` for the same word; per command, words and `wt` are equal; Auto's `pa` followed by `rt` is a permutation of Ask's `pa`, and Ask's `rt` and `runFiles` are empty; `rf` is equal, except where Auto has S2a's missing candidate, an S2b folder or S2d's script word; in an action not fully parsed in Auto, `rf` equals Ask's for every command (V2).
   - **PA8** (V2, A3 J4) PI, and Auto with `none` is byte-equal to Auto with `KP-F` (S2: "Not known (false, or no predicate)").
   - **PA9** (S2, S2c) Auto with `KP-T` against `KP-F`: the same except that `KP-F` adds one `unpinnedRun` per `runFiles` entry that exists as a file, in a fully parsed action, with what follows from it (decision, `hardStop`, offer, `autoJudge` of that command); S2a's and S2b's `unpinnedRun` reasons are the same under both.
   - **PA10** (O7, N2) Adding a user allow rule in Auto: an `allow` stays `allow`; a non-`allow` never becomes `allow`; `hardStop` never changes; the decision changes only from O4's `ASK[outsideWorkspace/ro]` to `JUDGE` (a read rule), or from `DENY[secretFile]` to `ASK[secretFile]` on a file action (an anchored literal rule of the same class); `evidence` only grows.
@@ -1186,6 +1186,7 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 **T-A1-74 Script words P2.1 doesn't treat as paths (S2f, A1-A17)**
 - Verifies: S2f, S2, S2a, S2d, O3 (not-fully-parsed bullet), V2, KC.
 - FS-A-RUN. `node @scope/x.js` and `python name@1.py`: with `KP-F` → `ASK-HS[exactly[unpinnedRun@<file>]]`, fully parsed, offer none, `calls{<file>}`, `rfs[<file>]`; with `none` → the same, `calls{}`; with `KP-T` → `JUDGE`, `AJ(1)`, `calls{<file>}`, `rfs[<file>]`. The files are `W\@scope\x.js` and `W\name@1.py`.
+- Such a word is listed in `runFiles` only (S2f's last sentence, V2): with `KP-T`, each command's `rf` in Auto equals Ask's for the same action.
 - Under `none`, `KP-F` and `KP-T`: `python /dev/stdin` and `node /dev/stdin` → `ASK-HS[notFullyParsed]`, ParseCause `interpreter`, no `autoJudge`, no `unpinnedRun`, no `runFiles`, `calls{}`, offer none; `deno run npm:chalk@5.3.0` and `bun run test:unit` (no such file) → `JUDGE`, `AJ(1)` and nothing else, no `runFiles`, `calls{}`.
 - Runs: [U].
 
@@ -1203,15 +1204,28 @@ Every [U] evaluation runs the P2.1 assertions that still hold in its mode (DT de
 - A rule set built through the API (not the rules file, which accepts only allow, ask and deny) with five user rules whose verdict is `judge`: shell `npm test`, shell `./build.sh`, read `C:/other/**`, read `/.env`, write `**`. In `ask`, `acceptEdits` and `auto`, under `none` and `KP-T`, for `npm test`, `./build.sh`, `cat .env`, `cat < /c/other/a.txt`, `echo x > out.txt`, file reads `C:\other\a.txt` and `W\.env`, and file writes `W\src\new.rs` and `C:\other\x.txt`: the verdict's JSON equals the one with no user rules, and `evidence` is empty. Whether `RuleSet` lists such a rule as invalid is not asserted.
 - Runs: [U].
 
+**T-A1-77 Wrapper and command words outside the clone or unresolvable (S2c, A1-A18, Z6)**
+- Verifies: S2c's last two sentences, S2, S2a, O1, O3 (not-fully-parsed bullet), V2 (`fully_parsed` and `issues` change by S2c in Auto), Z6, KC, N3.
+- FS-A-RUN. `/c/other/time ls` (a wrapper given as a path outside the clone): `KP-F` → `ASK-HS[exactly[unpinnedRun@C:\other\time]]`, fully parsed, offer none, `calls{C:\other\time}`, `rfs[C:\other\time]`; `none` → the same with `calls{}`; `KP-T` → `JUDGE`, `AJ(1)`, `calls{C:\other\time}`. On FS-A (`O\time` missing), with `KP-T` → `ASK-HS[exactly[unpinnedRun@C:\other\time]]`, `calls{}` (S2a).
+- Z6: `/usr/bin/time -v make` with `KP-T` → `ASK-HS`, `calls{}`.
+- A path command word or wrapper word the resolver refuses, under `none`, `KP-F` and `KP-T`: `//server/share/time ls`, `//server/share/tool.exe`, `'\server\share\tool.exe' x`, `npm test && //server/share/tool.exe` → `ASK-HS[notFullyParsed]`, ParseCause `interpreter`, no `autoJudge`, no `unpinnedRun`, no `runFiles`, `calls{}`, offer none. In `ask` and `acceptEdits` none of them has an `interpreter` issue (S2c is Auto only).
+- With an O1 deny in the action: `//server/share/time cat .env`, `//server/share/tool.exe; cat .env` → `DENY[secretFile]`, `calls{}`, and no `interpreter` issue, in every mode. S2c drops only its own issue: in Auto the parse report (`fullyParsed` and the issues) equals Ask's, so `//server/share/tool.exe; cat .env` keeps Ask's `refusedForm` issue and `fullyParsed: false` (V2: Auto changes `fully_parsed` and `issues` only by S2c's rule, which doesn't apply under a deny).
+- Runs: [U].
+
+**T-A1-78 A1-A19's folders (S2b)**
+- Verifies: A1-A19, S2b, S1. T-A1-70 holds the full table; this case is the acceptance list as written.
+- FS-A-FOLD, under `none`, `KP-F` and `KP-T`: `python src`, `node .` and `./src` → `ASK-HS[exactly[unpinnedRun@<folder>]]` (`W\src`, `W`, `W\src`), `rfs[<folder>]`, `calls{}`; `bun test` and `bun run build` → `JUDGE`, `AJ(1)` and nothing else, no `runFiles`, `calls{}`; `bun run ./src` → `ASK-HS[unpinnedRun@W\src]`, `calls{}`.
+- Runs: [U].
+
 ---
 
 ## Count
 
-76 cases, T-A1-01 to T-A1-76, holding several hundred rows. Automatable: all but the [R] parts. [U]: 01, 03 to 43, 45 to 54, 58 to 67, 69 to 76 (some with [S], [P] or [R] parts); [P]: 44, 57, and parts of 06, 39, 46, 52, 54, 61, 71; [F]: 55, 56; [B]: 68; [S]: 02 and parts of 01, 44, 66, 67; review only: parts of 02, 62, 66.
+78 cases, T-A1-01 to T-A1-78, holding several hundred rows. Automatable: all but the [R] parts. [U]: 01, 03 to 43, 45 to 54, 58 to 67, 69 to 78 (some with [S], [P] or [R] parts); [P]: 44, 57, and parts of 06, 39, 46, 52, 54, 61, 71; [F]: 55, 56; [B]: 68; [S]: 02 and parts of 01, 44, 66, 67; review only: parts of 02, 62, 66.
 
 ## Coverage map (spec clause → cases)
 
-T1: 17, 55. T2: 20, 21, 63. T3, T4: 30, 31, 34 (A3 owns the predicate's meaning). T5: 43, 59, 57 (PA13). T6: 17, 52. M1: 08, 10, 54. M2: 07, 08. M3: 43, 59, 57 (PA13, PA14, PA22). M4: 42, 52, 53. M5: 03, 48, 52, 55, 71. O (opening): 16, 73. O1: 11 to 14, 26, 73, 57 (PA6). O2: 15, 16, 73, 57 (PA12, PA20). O3: 17 to 29, 30, 31, 33, 37, 69, 70, 72, 74, 75, 57 (PA21). O4: 38, 39, 57 (PA3, PA19). O5: 21, 27, 41, 42. O6: 43, 44, 61. O7: 41, 43, 57 (PA10). O8: 41, 42, 57 (PA1, PA2). H1: 52, shared HS. H2: 15, 16, 29, 52, 73. H3: 50, 53. S1: 34, 35, 37, KC. S2: 30, 37, 54, 73, 57 (PA8, PA9). S2a: 31, 32, 33, 45, 69. S2b: 69, 70, 35, 71. S2c: 31, 34, 36, 37, 45, 71, 75, 57 (PA25). S2d: 32, 35, 36, 69, 71. S2e: 35, 36, 71, 72. S2f: 74. S3: 05, 06, 54. S4: 67. EV1: 12 to 18, 45 to 47. EV2: 45, 46, shared EVS. EV3: 45 (prefix and exact alike), A3 and A2 own the rest. EV4: 48, NX. L1: 49 to 51, OPA. L2: 49. L3: 15, 16, 50, 51. R1: 08, 10, 61. R2: RK, 41. V1: 08, 09, 62. V2: 08, 09, 38, 40, 69, 71, 57 (PA7, PA8, PA25). V3: 60, DT. C1, C2: A3's. C4: A3's; 70 and 71 check the list it gets. C3: 66 (A3-A19 end to end). Protocol: 08, 10, 62, 66. N1: 03, 48, 71, NX. N2: 18, 43, 57 (PA10). N3: 19, 22, 72, NJ. N4: 32, 43, 44, 69. N5: 55, 56, 67. N6: 76. A1-A1: 02 to 06. A1-A2: 07 to 10. A1-A3: 11 to 14. A1-A4: 15, 16. A1-A5: 17 to 29. A1-A6: 30 to 37, 69 to 72. A1-A7: 38 to 40. A1-A8: 41, 42. A1-A9: 43, 44. A1-A10: 45 to 48. A1-A11: 49 to 51. A1-A12: 52, 53. A1-A13: 54. A1-A14: 55 to 57. A1-A15: 58. A1-A16: 16, 73. A1-A17: 74. A1-A18: 75, 76. A0 plan row 8: 66; row 9: 01; G5: 02. A3 J4: 40, PI, 57 (PA8). Z1: 05, 54. Z2: 19. Z3: 14, 73. Z4: 17, 20. Z5: 49, 50. Z6: 36, 72.
+T1: 17, 55. T2: 20, 21, 63. T3, T4: 30, 31, 34 (A3 owns the predicate's meaning). T5: 43, 59, 57 (PA13). T6: 17, 52. M1: 08, 10, 54. M2: 07, 08. M3: 43, 59, 57 (PA13, PA14, PA22). M4: 42, 52, 53. M5: 03, 48, 52, 55, 71. O (opening): 16, 73. O1: 11 to 14, 26, 73, 57 (PA6). O2: 15, 16, 73, 57 (PA12, PA20). O3: 17 to 29, 30, 31, 33, 37, 69, 70, 72, 74, 75, 77, 78, 57 (PA21). O4: 38, 39, 57 (PA3, PA19). O5: 21, 27, 41, 42. O6: 43, 44, 61. O7: 41, 43, 57 (PA10). O8: 41, 42, 57 (PA1, PA2). H1: 52, shared HS. H2: 15, 16, 29, 52, 73. H3: 50, 53. S1: 34, 35, 37, KC. S2: 30, 37, 54, 73, 57 (PA8, PA9). S2a: 31, 32, 33, 45, 69. S2b: 69, 70, 35, 71, 78. S2c: 31, 34, 36, 37, 45, 71, 75, 77, 57 (PA25). S2d: 32, 35, 36, 69, 71. S2e: 35, 36, 71, 72. S2f: 74. S3: 05, 06, 54. S4: 67. EV1: 12 to 18, 45 to 47. EV2: 45, 46, shared EVS. EV3: 45 (prefix and exact alike), A3 and A2 own the rest. EV4: 48, NX. L1: 49 to 51, OPA. L2: 49. L3: 15, 16, 50, 51. R1: 08, 10, 61. R2: RK, 41. V1: 08, 09, 62. V2: 08, 09, 38, 40, 69, 71, 74, 77, 57 (PA7, PA8, PA25). V3: 60, DT. C1, C2: A3's. C4: A3's; 70 and 71 check the list it gets. C3: 66 (A3-A19 end to end). Protocol: 08, 10, 62, 66. N1: 03, 48, 71, NX. N2: 18, 43, 57 (PA10). N3: 19, 22, 72, NJ. N4: 32, 43, 44, 69. N5: 55, 56, 67. N6: 76. A1-A1: 02 to 06. A1-A2: 07 to 10. A1-A3: 11 to 14. A1-A4: 15, 16. A1-A5: 17 to 29. A1-A6: 30 to 37, 69 to 72. A1-A7: 38 to 40. A1-A8: 41, 42. A1-A9: 43, 44. A1-A10: 45 to 48. A1-A11: 49 to 51. A1-A12: 52, 53. A1-A13: 54. A1-A14: 55 to 57. A1-A15: 58. A1-A16: 16, 73. A1-A17: 74. A1-A18: 75, 76, 77. A1-A19: 70, 78. A0 plan row 8: 66; row 9: 01; G5: 02. A3 J4: 40, PI, 57 (PA8). Z1: 05, 54. Z2: 19. Z3: 14, 73. Z4: 17, 20. Z5: 49, 50. Z6: 36, 72, 77.
 
 ## Spec questions
 
