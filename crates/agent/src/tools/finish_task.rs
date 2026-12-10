@@ -6,7 +6,7 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[schemars(
-    description = "Ends the task once the user's request is done, including a question you have answered: svapna commits the task's changes as one commit. Don't call it to pause or to ask the user something; just reply instead. Call it on its own, after every other call of the task has succeeded."
+    description = "Ends the task once the user's request is done, including a question you have answered: svapna commits the task's changes as one commit. Don't call it to pause or to ask the user something; just reply instead. You can make it the last call of the same turn as your final check; it runs only if every earlier call in that turn succeeded."
 )]
 pub struct FinishTaskArgs {
     /// A short account of what you did, for the user and the commit message: the first line is the commit's title.
@@ -40,7 +40,7 @@ pub fn commit_failed_text(reason: &str) -> String {
 }
 
 /// The `notRun` text when an earlier call of its turn failed (F2, Q26).
-pub const NOT_RUN_EARLIER_FAILED: &str = "not run: an earlier call in this turn failed. If the work is done, call finish_task again on its own.";
+pub const NOT_RUN_EARLIER_FAILED: &str = "not run: an earlier call in this turn failed. Deal with that first, then call finish_task again.";
 
 /// The `notRun` text of calls after it in its turn (F2, C5).
 pub const NOT_RUN_FINISHING: &str = "not run: the task was being finished";

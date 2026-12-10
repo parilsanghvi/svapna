@@ -448,7 +448,20 @@ impl Recorder {
         last: Option<ChatState>,
         guard: bool,
     ) -> Result<Option<u64>, Fault> {
+        self.put_with(event, stored_only, None, last, guard).await
+    }
+
+    /// As [`Recorder::put_inner`], with `then` stored right after `event` under the same write lock, before the run ends (CH1); a failure to store `then` is left to repair (CH3).
+    async fn put_with(
+        &mut self,
+        event: ChatEvent,
+        stored_only: Map<String, Value>,
+        then: Option<ChatEvent>,
+        last: Option<ChatState>,
+        guard: bool,
+    ) -> Result<Option<u64>, Fault> {
         let body = record_body(&event, stored_only);
+        let then = then.map(|e| (record_body(&e, Map::new()), e));
         let store = Arc::clone(&self.store);
         let sink = Arc::clone(&self.sink);
         let chat = self.chat_id.clone();
@@ -471,18 +484,19 @@ impl Recorder {
         };
         let terminal = last.is_some();
         let cancel = Arc::clone(&self.cancel);
-        let (seq, mut body) = blocking(move || {
+        let (seq, mut body, then_body) = blocking(move || {
             let lock = sink.write_lock(&chat);
             let _guard = lock
                 .as_ref()
                 .map(|l| l.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
             if guard && cancel.is_cancelled() {
-                return (Ok(None), body);
+                return (Ok(None), body, None);
             }
             let seq = match store.append_message_quiet(&chat, &body) {
                 Ok(seq) => seq,
-                Err(e) => return (Err(e), body),
+                Err(e) => return (Err(e), body, None),
             };
+            let then = then.and_then(|(b, then_event)| append_after(&store, &chat, b, then_event));
             let mut written = None;
             if let Some(state) = state {
                 match store.set_chat_state(&chat, state) {
@@ -497,10 +511,16 @@ impl Recorder {
                 sink.run_ended(&chat, state);
             }
             sink.publish(&chat, seq, &event);
+            let mut last_seq = seq;
+            let then_body = then.map(|(then_seq, then_event, b)| {
+                sink.publish(&chat, then_seq, &then_event);
+                last_seq = then_seq;
+                b
+            });
             if let Some(state) = written {
-                sink.state_changed(&chat, state, seq);
+                sink.state_changed(&chat, state, last_seq);
             }
-            (Ok(Some(seq)), body)
+            (Ok(Some(seq)), body, then_body)
         })
         .await
         .ok_or(Fault)?;
@@ -519,6 +539,9 @@ impl Recorder {
         }
         body.insert("seq".to_owned(), Value::from(seq));
         self.history.apply(&body);
+        if let Some(then_body) = then_body {
+            self.history.apply(&then_body);
+        }
         Ok(Some(seq))
     }
 
@@ -601,6 +624,23 @@ impl Recorder {
             Map::new(),
             last,
             guard,
+        )
+        .await
+        .map(|seq| seq.is_some())
+    }
+
+    /// The terminal `finished` of a `finish_task` close, with the handoff note right after it (CH1).
+    async fn finished_with_note(&mut self, note: ChatEvent) -> Result<bool, Fault> {
+        self.put_with(
+            ChatEvent::TaskState {
+                task_id: self.task_id.clone(),
+                state: TaskRunState::Finished,
+                reason: None,
+            },
+            Map::new(),
+            Some(note),
+            Some(ChatState::Idle),
+            false,
         )
         .await
         .map(|seq| seq.is_some())
@@ -735,6 +775,8 @@ struct Loop {
     global_excludes: Option<PathBuf>,
     workspace: RunWorkspace,
     services: Arc<RunServices>,
+    /// The seq of the task's opening user message; entries before it are earlier tasks' (CB1).
+    task_start: Option<u64>,
 }
 
 impl Loop {
@@ -1039,7 +1081,7 @@ impl Loop {
         CallRequest {
             model: self.settings.model.clone(),
             system: system.to_owned(),
-            messages: self.rec.history.messages().to_vec(),
+            messages: self.rec.history.request_messages(self.task_start),
             tools: declarations.to_vec(),
         }
     }
@@ -1063,7 +1105,7 @@ impl Loop {
             };
             preview.apply(&record_body(&event, Map::new()));
         }
-        preview.messages().to_vec()
+        preview.request_messages(self.task_start)
     }
 
     /// Records the taken queued messages, in order, then lets the queue file drop them (P1.6 Q3, Q5).
@@ -1208,6 +1250,10 @@ impl Loop {
         };
         let at = self.rec.now_rfc3339();
         let mirror = task::finished_mirror(&self.rec.task_id, &at, kind, Some(&summary), &done);
+        let handoff = task::handoff_note(
+            &self.rec.task_id,
+            mirror.get("files").unwrap_or(&Value::Null),
+        );
         let mut stored = Map::new();
         stored.insert(task::MIRROR_FIELD.to_owned(), Value::Object(mirror.clone()));
         let seq = self
@@ -1244,7 +1290,7 @@ impl Loop {
                 .not_run(later, finish_task::NOT_RUN_FINISHING.to_owned())
                 .await?;
         }
-        self.rec.task_state(TaskRunState::Finished, None).await?;
+        self.rec.finished_with_note(handoff).await?;
         Ok(RunOutcome::Finished)
     }
 
@@ -1547,6 +1593,19 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
             }
         }
     };
+    let task_start = {
+        let store = Arc::clone(&store);
+        let chat = chat_id.clone();
+        let task = task_id.clone();
+        blocking(move || {
+            store
+                .read_tasks(&chat)
+                .ok()
+                .and_then(|tasks| task::request_seq_of(&tasks, &task))
+        })
+        .await
+        .flatten()
+    };
     let rec = Recorder {
         store: Arc::clone(&store),
         sink,
@@ -1572,6 +1631,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         global_excludes,
         workspace,
         services,
+        task_start,
     };
     let outcome = agent.run().await.unwrap_or(RunOutcome::Failed);
     // A store failure leaves the run cut off for the next repair (P1.5 R2, H38); `stopped` until then.
@@ -1585,6 +1645,25 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
     RunEnd {
         outcome,
         history: agent.rec.history,
+    }
+}
+
+/// Appends the record that follows a final one (CH1); a failure is left to repair (CH3).
+fn append_after(
+    store: &Store,
+    chat: &ChatId,
+    mut body: Map<String, Value>,
+    event: ChatEvent,
+) -> Option<(u64, ChatEvent, Map<String, Value>)> {
+    match store.append_message_quiet(chat, &body) {
+        Ok(seq) => {
+            body.insert("seq".to_owned(), Value::from(seq));
+            Some((seq, event, body))
+        }
+        Err(e) => {
+            tracing::warn!(chat = %chat, error = %e, "a record after the final state could not be stored; repair adds it");
+            None
+        }
     }
 }
 

@@ -112,7 +112,12 @@ async fn t10_clean_turn_closes() {
     ]);
     let ev = go(&d, &mut c, &chat).await;
     let t = task_of(&ev);
-    assert_eq!(ev.last().expect("end").1["state"], "finished");
+    assert_eq!(end_state(&ev)["state"], "finished");
+    assert_eq!(
+        ev.last().expect("note").1["kind"],
+        "handoff",
+        "CH1: the note follows the finish"
+    );
     let (rec, x) = closed(
         &d,
         &chat,
@@ -317,7 +322,8 @@ async fn t12_calls_after_finish_not_run() {
     let tf = seq_of(&d, &cc, |r| r["type"] == "taskFinished");
     assert_eq!(
         types_after(&d, &cc, tf),
-        ["toolResult", "toolResult", "taskState"]
+        ["toolResult", "toolResult", "taskState", "harnessNote"],
+        "the handoff note follows the finish (CH1)"
     );
 }
 
@@ -497,7 +503,7 @@ fn last_two(req: &Req) -> Vec<String> {
         .collect()
 }
 
-/// T-P2.5-16: what the model sees after a close or discard: the `finish_task` result and no note; after Mark done and Close task the `closed` note, after Discard the `discarded` note, each its own user content before the next message, the same text with no change or a read-only chat; C3's prefix rule holds (F4, C8, Q7, Q39, P1.5 W4, W5, C3).
+/// T-P2.5-16: what the model sees after a close or discard: the `finish_task` result and the handoff note (task-boundary CH1), no Q7 note; after Mark done and Close task the `closed` note, after Discard the `discarded` note, each its own user content before the next message, the same text with no change or a read-only chat; C3's prefix rule holds (F4, C8, Q7, Q39, P1.5 W4, W5, C3).
 #[tokio::test]
 async fn t16_model_sees_after_close() {
     let w = world("t16");
@@ -533,7 +539,31 @@ async fn t16_model_sees_after_close() {
                 recs(&d, &chat, "harnessNote")
                     .iter()
                     .all(|n| n["kind"] != "closed" && n["kind"] != "discarded"),
-                "a: no note after the agent's close"
+                "a: no Q7 note after the agent's close"
+            );
+            let notes = handoff_notes(&d, &chat, &t1);
+            assert_eq!(notes.len(), 1, "a: one handoff note (CH1)");
+            let state_seq = seq_of(&d, &chat, |r| {
+                r["type"] == "taskState" && r["state"] == "finished"
+            });
+            assert_eq!(
+                notes[0]["seq"],
+                json!(state_seq + 1),
+                "a: right after taskState finished"
+            );
+            assert_eq!(
+                notes[0]["text"],
+                handoff_text(&json!([{ "path": "one.txt", "status": "added" }]))
+            );
+            let bb = d
+                .messages(&chat)
+                .iter()
+                .filter(|r| is_bring_back(r))
+                .filter_map(|r| r["seq"].as_u64())
+                .min();
+            assert!(
+                bb.is_none_or(|s| s > state_seq + 1),
+                "a: before the bring-back records"
             );
         } else {
             let (r, ev) = act_read(&mut c, method, &chat).await;
@@ -586,7 +616,17 @@ async fn t16_model_sees_after_close() {
                 resp.iter().any(|r| r.contains("Task finished. Commit")),
                 "{resp:?}"
             );
-            assert_eq!(last_two(last)[1], "user:message two");
+            assert_eq!(
+                last_two(last),
+                [
+                    format!(
+                        "user:{}",
+                        handoff_text(&json!([{ "path": "one.txt", "status": "added" }]))
+                    ),
+                    "user:message two".to_owned()
+                ],
+                "a: the handoff note, then the message"
+            );
         } else {
             assert_eq!(
                 last_two(last),

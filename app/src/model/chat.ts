@@ -264,6 +264,10 @@ export function applyEvent(
         text: `The model's tool call was invalid, so svapna asked again: ${event.error}`,
       });
     case "harnessNote": {
+      // CH4: the task-end divider and the closing summary already say what the handoff note tells the model.
+      if (event.kind === "handoff") {
+        return v;
+      }
       const line =
         event.kind === undefined || event.kind === null
           ? undefined

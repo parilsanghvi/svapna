@@ -239,6 +239,8 @@ pub enum HarnessNoteKind {
     Closed,
     /// The user discarded the task's changes (P2.5 Q7).
     Discarded,
+    /// `finish_task` closed the task: its changed files, for the next task (CH1).
+    Handoff,
 }
 
 /// Why a run stopped (L7, V3, C5, K2): `taskState stopped`'s `reason` and the `error` event's `kind`.

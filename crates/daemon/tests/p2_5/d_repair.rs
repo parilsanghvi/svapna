@@ -84,18 +84,27 @@ async fn t22cg_kill_after_commit_point() {
             "{row}"
         );
         let msgs = d.messages(&chat);
-        let last = msgs.last().expect("last");
+        let last = &msgs[msgs.len() - 2];
         assert_eq!(last["type"], "taskState", "{row}");
         assert_eq!(last["state"], "finished", "{row}");
+        let note = msgs.last().expect("last");
+        assert_eq!(
+            note["type"], "harnessNote",
+            "{row}: CH3: repair adds the handoff note"
+        );
+        assert_eq!(note["kind"], "handoff", "{row}");
+        assert_eq!(note["taskId"], t.as_str(), "{row}");
+        assert_eq!(note["text"], handoff_text(&fins[0]["files"]), "{row}");
         assert!(
             !msgs
                 .iter()
                 .any(|m| m["type"] == "error" || m["type"] == "resumed"),
             "{row}: no stop, no resume"
         );
-        assert!(
-            !msgs.iter().any(|m| m["type"] == "harnessNote"),
-            "{row}: no Q7 note for the agent's close"
+        assert_eq!(
+            recs(&d, &chat, "harnessNote").len(),
+            1,
+            "{row}: no Q7 note for the agent's close, one handoff note"
         );
         assert_eq!(d.meta(&chat)["state"], "idle");
         assert_eq!(d.daemon.running_tasks(), 0, "{row}");

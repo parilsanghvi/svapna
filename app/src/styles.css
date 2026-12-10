@@ -365,6 +365,14 @@ button:disabled {
   overflow-y: auto;
 }
 
+.tool-group-line {
+  font-variant-numeric: tabular-nums;
+}
+
+.row-slot.in-group {
+  padding-left: var(--space-4);
+}
+
 .md p,
 .card p,
 .task-bring-back p {

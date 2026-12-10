@@ -909,7 +909,7 @@ async fn t25_next_message_new_task() {
     }
     g.add_permits(1);
     let first = d.collect(&mut c, &chat).await;
-    assert_eq!(first.last().expect("e").1["state"], "finished");
+    assert_eq!(end_state(&first)["state"], "finished");
     let second = d.collect(&mut c, &chat).await;
     let t2 = task_of(&second);
     assert_ne!(t2, t1, "C8: the queued messages open a new task");

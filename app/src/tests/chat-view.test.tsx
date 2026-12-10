@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// P1.6 chat view, event order and links (T-P1.6-02 to 09, 26, 27, 39, 40, 52, 101, 140 to 144, 176), layer 1.
+// P1.6 chat view, event order and links (T-P1.6-02 to 09, 26, 27, 39, 40, 52, 101, 140 to 144, 176), layer 1; tool runs fold as tool-fold-tests.md "Tests to update".
 import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
@@ -10,8 +10,10 @@ import {
   chatInfo,
   ev,
   expectOnlyKnownCommands,
+  foldLines,
   note,
   openChat,
+  openFolds,
   push,
   raEvents,
   rowTexts,
@@ -57,12 +59,20 @@ function text(
 }
 
 describe("chat view (S4)", () => {
-  test("T-P1.6-02 a scripted run renders as five rows", async () => {
+  test("T-P1.6-02 a scripted run renders as four rows, its tool calls in one closed fold", async () => {
     const s = await withChat();
     await push(s, raEvents("c1"));
     expect(rowTexts()).toEqual([
       "hi",
       "Looking.",
+      "▸ Read 1 file, Listed 1 folder",
+      "It says hi.",
+    ]);
+    await openFolds();
+    expect(rowTexts()).toEqual([
+      "hi",
+      "Looking.",
+      "▾ Read 1 file, Listed 1 folder",
       "▸ list . (3 entries)",
       "▸ read README.md (3 lines)",
       "It says hi.",
@@ -74,6 +84,7 @@ describe("chat view (S4)", () => {
   test("T-P1.6-03 a tool line fetches its result once, on expand", async () => {
     const s = await withChat();
     await push(s, raEvents("c1"));
+    await openFolds();
     expect(s.fr.requests("chat.toolResult")).toEqual([]);
     const held = s.fr.hold("chat.toolResult");
     fireEvent.click(
@@ -113,15 +124,24 @@ describe("chat view (S4)", () => {
   });
 
   test("T-P1.6-04 a tool line exists before its result and fetches only after it", async () => {
-    const s = await withChat();
+    const s = await withChat("running");
     await push(s, raEvents("c1").slice(0, 8));
+    expect(foldLines()).toEqual([]);
     const line = screen.getByRole("button", { name: /Listing a folder…/ });
     fireEvent.click(line);
     await settle();
     expect(s.fr.requests("chat.toolResult")).toEqual([]);
     expect(document.querySelector(".tool-detail")?.textContent).toContain("{}");
     await push(s, raEvents("c1").slice(8, 9));
-    expect(rowTexts().filter((t) => t.includes("list"))).toHaveLength(1);
+    expect(rowTexts().slice(2)).toEqual([
+      "▸ Listed 1 folder",
+      "▸ Reading a file…",
+    ]);
+    await openFolds();
+    expect(rowTexts().filter((t) => t.includes("list ."))).toHaveLength(1);
+    expect(
+      rowTexts().filter((t) => t.includes("Reading a file…")),
+    ).toHaveLength(1);
     fireEvent.click(
       screen.getByRole("button", { name: /list \. \(3 entries\)/ }),
     );
@@ -669,6 +689,14 @@ describe("event order (S5)", () => {
     expect(rowTexts()).toEqual([
       "hi",
       "Looking.",
+      "▸ Read 1 file, Listed 1 folder",
+      "It says",
+    ]);
+    await openFolds();
+    expect(rowTexts()).toEqual([
+      "hi",
+      "Looking.",
+      "▾ Read 1 file, Listed 1 folder",
       "▸ list . (3 entries)",
       "▸ read README.md (3 lines)",
       "It says",
@@ -708,6 +736,7 @@ describe("event order (S5)", () => {
     });
     await openChat(s, "a");
     await push(s, raEvents("a").slice(0, 10));
+    await openFolds();
     await openChat(s, "b");
     expect(s.fr.requests("chat.unsubscribe")).toEqual([{ chatId: "a" }]);
     expect(s.fr.requests("chat.subscribe").at(-1)).toEqual({
@@ -728,6 +757,7 @@ describe("event order (S5)", () => {
     expect(rowTexts()).toEqual([
       "hi",
       "Looking.",
+      "▾ Read 1 file, Listed 1 folder",
       "▸ list . (3 entries)",
       "▸ read README.md (3 lines)",
     ]);

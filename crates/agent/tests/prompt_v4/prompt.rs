@@ -1,0 +1,107 @@
+//! The system prompt (PV1 to PV4, PN2, CP1): T-PV-01 to 04, 16 [S], T-CB-26 [S].
+
+use svapna_agent::prompt::{SYSTEM_PROMPT_SOURCE, system_prompt};
+
+/// The prompt as it stood on c9b01d4 (BASE).
+const BASE: &str = include_str!("../fixtures/prompt_v4/system-v3.md");
+
+const PV2: &str = "- Put calls that don't depend on each other in the same turn: read the files you need together, create several new files in one turn, and run a check alongside other work. Calls in one turn run in the order you give them. Keep a turn to a size you can finish in one answer; split a very large batch over two turns.";
+const PV3: &str = "- Call `finish_task` once what the user asked for is done, including when you have answered their question. You can make it the last call of the same turn as your final check: it runs only if every earlier call in that turn succeeded, and otherwise it isn't run and you carry on.";
+const CP1: &str = "- After a task is finished, file contents and long results from earlier tasks are shortened. Read a file again before you edit it or rely on it.";
+const LOOK: &str = "- Look before you act.";
+const FINISHING: &str = "Finishing a task:";
+
+fn version(text: &str) -> u32 {
+    text.lines()
+        .next()
+        .and_then(|l| l.strip_prefix("version: "))
+        .and_then(|v| v.parse().ok())
+        .expect("version line")
+}
+
+/// The lines of the "Finishing a task" section's bullets, from `text`.
+fn finishing(text: &str) -> Vec<&str> {
+    text.lines()
+        .skip_while(|l| *l != FINISHING)
+        .skip(1)
+        .take_while(|l| l.starts_with("- "))
+        .collect()
+}
+
+/// T-PV-01 (PV1, H1, P1.4 C2): `version:` is BASE's plus one, the file LF with no BOM, and the loader returns it.
+#[test]
+fn t01_version_and_bytes() {
+    let nv = version(BASE) + 1;
+    assert_eq!(nv, 4, "H1: 4 on c9b01d4");
+    assert_eq!(SYSTEM_PROMPT_SOURCE.lines().next(), Some("version: 4"));
+    assert!(!SYSTEM_PROMPT_SOURCE.contains('\r'));
+    assert!(SYSTEM_PROMPT_SOURCE.ends_with('\n'));
+    assert!(!SYSTEM_PROMPT_SOURCE.starts_with('\u{feff}'));
+    assert_eq!(system_prompt().expect("prompt").version, nv);
+}
+
+/// T-PV-02, T-CB-26 (PV1, PV4, CP1): the prompt is BASE with the version raised, PV2 added after "Look before you act.", the first "Finishing a task" bullet replaced by PV3 and CP1 added at the end of that section; every other byte is BASE's.
+#[test]
+fn t02_only_the_changed_lines() {
+    let base_first = finishing(BASE)[0];
+    let base_last = *finishing(BASE).last().expect("bullets");
+    let mut want = Vec::new();
+    for (i, line) in BASE.lines().enumerate() {
+        if i == 0 {
+            want.push("version: 4".to_owned());
+        } else if line == base_first {
+            want.push(PV3.to_owned());
+        } else {
+            want.push(line.to_owned());
+        }
+        if line == base_last {
+            want.push(CP1.to_owned());
+        }
+        if line.starts_with(LOOK) {
+            want.push(PV2.to_owned());
+        }
+    }
+    let want = format!("{}\n", want.join("\n"));
+    assert_eq!(SYSTEM_PROMPT_SOURCE, want);
+}
+
+/// T-PV-03, 04, T-CB-26 (PV2, PV3, PV4, CP1): each new bullet once and in its place; BASE's first "Finishing a task" bullet and "on its own" are gone; the other bullets keep their order.
+#[test]
+fn t03_t04_bullets_in_place() {
+    let lines: Vec<&str> = SYSTEM_PROMPT_SOURCE.lines().collect();
+    for text in [PV2, PV3, CP1] {
+        assert_eq!(SYSTEM_PROMPT_SOURCE.matches(text).count(), 1, "{text}");
+    }
+    let look = lines
+        .iter()
+        .position(|l| l.starts_with(LOOK))
+        .expect("look");
+    assert_eq!(lines[look + 1], PV2);
+    let now = finishing(SYSTEM_PROMPT_SOURCE);
+    let base = finishing(BASE);
+    assert_eq!(now[0], PV3);
+    assert_eq!(now.last().copied(), Some(CP1));
+    assert_eq!(
+        now[1..now.len() - 1],
+        base[1..],
+        "PV4: the other bullets as before"
+    );
+    assert!(!SYSTEM_PROMPT_SOURCE.contains(base[0]));
+    assert!(!SYSTEM_PROMPT_SOURCE.contains("on its own"));
+}
+
+/// T-PV-16 [S] (PN2): no added line invites one maximal turn.
+#[test]
+fn t16_no_batch_everything() {
+    for added in [PV2, PV3, CP1] {
+        let lower = added.to_lowercase();
+        for phrase in [
+            "all calls",
+            "every call",
+            "all your calls",
+            "as many calls as",
+        ] {
+            assert!(!lower.contains(phrase), "{phrase}");
+        }
+    }
+}
