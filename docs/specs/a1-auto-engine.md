@@ -61,7 +61,7 @@ Each unit goes through these steps; the first step that matches decides the unit
 
 - **EV1** In `Mode::Auto`, `evidence` lists the id of every user allow rule that covers any unit of the action, whatever the decision: a shell rule that matches a simple command under P2.1 R3's strict match and E1 step 5's conditions (fully parsed, every word known, a simple command not wrapped by a path), exact rules and prefix (non-exact) rules alike; a read allow rule that allows a file read or a `<` target; a write allow rule that allows a file write or a write target; and a literal rule that unblocks a secret (O1).
 - **EV2** Ids appear once each, in the order of the rule set given to the engine. Built-in rule ids never appear.
-- **EV3** The engine doesn't know which rules are acknowledged; A3 filters `evidence` to acknowledged rules (P2.4 R6, R7) and adds task answers, pins and pre-approved MCP tools; in-task denials go in `JudgeInput`'s `taskDenials` (A2 I1, I2; Fable ruling, evidence).
+- **EV3** The engine doesn't know which rules are acknowledged; A3 filters `evidence` to acknowledged rules (P2.4 R6, R7) and adds task answers, pins and pre-approved MCP tools; in-task denials go in `JudgeInput`'s `taskDenials` (A2 I1, I2; Fable ruling, evidence). EV1 lists a rule that covers any one unit; which evidence is strong enough to lift the judge's code cap (no prefix rule, and no rule or pin covering only some simple commands of a compound action) is A2 I7's, not the engine's.
 - **EV4** In Ask and Accept edits `evidence` is always empty.
 
 ## The rule offer in Auto (L)
