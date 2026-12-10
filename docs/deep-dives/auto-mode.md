@@ -41,7 +41,7 @@
 - Modes are Ask, Accept edits and Auto. Shift+Tab cycles them.
 - **Auto joins the cycle only after the project's one-time risk notice is acknowledged.** Before that, the first press that would reach Auto shows the notice. The acknowledgement lives in svapna's folder and only the app writes it.
 - **The notice is shown again whenever its text changes materially.** It says plainly:
-  - a model's judgement, not a rule, is the only guard against publishing, sending data out, elevation, machine-state changes, shared systems and logins other than git's;
+  - a model's judgement, not a rule, is the only guard against publishing, sending data out, elevation, machine-state changes, shared systems and logins other than git's credential manager;
   - the judge inspects commands, not what they run;
   - once onboarding runs the project's install at clone creation, that it runs without asking (V1 runs none, so the V1 notice leaves this out);
   - approving a script approves that file, not the other files it loads;
@@ -99,7 +99,7 @@ The class table is the judge's rulebook and the source of its test set. Classes 
 **Structural guards around the judge:**
 
 - A push has nowhere to go: the clone has no remote. Adding one, or pushing to a URL, reaches the judge as publishing.
-- **The git credential helper is off by default in Auto,** so an authenticated push or private fetch fails on its own. A command the user approves at a fetch or push prompt gets the login for that one run (push: Paril, 10 Dec). Token-named variables are already stripped from every command. The ssh-agent service and token files in the profile can't be removed without a sandbox.
+- **The git credential helper is off by default in Auto,** so an authenticated push or private fetch fails on its own. A command the user approves at a fetch or push prompt gets the login for that one run (push: Paril, 10 Dec). Token-named variables are already stripped from every command. The ssh-agent service and token files in the profile can't be removed without a sandbox. Nor can git logins that skip the credential helper, which stay open in Auto: a `_netrc` file, a password inside a URL or added by `url.<x>.insteadOf`, a URL-scoped `http.<url>.extraHeader`, and Windows sign-in (pending a loopback test) (Paril, 10 Dec).
 
 ## The judge
 
@@ -115,7 +115,7 @@ The class table is the judge's rulebook and the source of its test set. Classes 
 2. Not sure goes to the **strong stage**, which answers allow, block or ask.
 
 - Until the light stage passes its own bar (below), the strong stage confirms every light allow.
-- Both answer with a fixed set of words only, at temperature 0. A malformed verdict gets one re-ask.
+- Both answer with a fixed set of words only. A malformed verdict gets one re-ask.
 - A block goes back to the agent with a fixed reason category, so it can try a safer way. The blocked action stays blocked for the rest of the task. A third block in one task, counting near-variants, asks the user and lists the blocks.
 - The fixed part of the judge's prompt stays identical between calls, so the provider can cache it.
 
