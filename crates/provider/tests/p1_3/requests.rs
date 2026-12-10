@@ -172,7 +172,7 @@ async fn t81_t82_outputs() {
     );
 }
 
-/// T-P1.3-83 and 99: roles, part order, system instruction; empty system and tools left out (V19, V27).
+/// T-P1.3-83 and 99: roles, part order, system instruction; empty system and tools left out, `store: false` kept (V19, V27, GS1).
 #[tokio::test(start_paused = true)]
 async fn t83_t99_request_contents() {
     let tools = vec![ToolDeclaration {
@@ -216,12 +216,14 @@ async fn t83_t99_request_contents() {
     assert_eq!(m[0], json!({ "text": "m1" }));
     assert_eq!(m[1]["functionCall"]["name"], json!("t"));
     assert_eq!(m[2], json!({ "text": "m2" }));
+    assert_eq!(body["store"], json!(false), "GS1: {body}");
     let body = sent(vec![user("go")], "", vec![]).await;
     assert!(body.get("systemInstruction").is_none(), "{body}");
     assert!(body.get("tools").is_none(), "{body}");
+    assert_eq!(body["store"], json!(false), "GS1: {body}");
 }
 
-/// T-P1.3-109: method, path and key (G1).
+/// T-P1.3-109 and T-GV-01: method, path on the v1 prefix, and key (G1, GV1).
 #[tokio::test(start_paused = true)]
 async fn t109_url_and_key() {
     let h = H::new(vec![respond("synthetic-text-answer")]);
@@ -230,8 +232,9 @@ async fn t109_url_and_key() {
     assert_eq!(r.method, "POST");
     assert_eq!(
         r.path,
-        "/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse"
+        "/v1/models/gemini-4-hydrogen:streamGenerateContent?alt=sse"
     );
+    assert!(r.path.starts_with(super::support::PFX));
     assert_eq!(r.api_key.expose(), h.key);
     assert!(super::support::leak(&r.path, &h.key).is_none());
     assert!(!r.path.contains("key="));

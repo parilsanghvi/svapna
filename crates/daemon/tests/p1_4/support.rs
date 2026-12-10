@@ -1242,7 +1242,7 @@ pub fn shortened_from(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// C3+ (P1.5 C3 as amended by task-boundary CB6): every field but `contents` equal; `a`'s contents a prefix of `b`'s, element by element, where a pair across a task boundary (a new user text content after `a`'s history) may show earlier values as CB4 stubs.
+/// C3+ (P1.5 C3 as amended by task-boundary CB6): every field but `contents` equal, `store: false` in both (T-GV-14); `a`'s contents a prefix of `b`'s, element by element, where a pair across a task boundary (a new user text content after `a`'s history) may show earlier values as CB4 stubs.
 #[track_caller]
 pub fn c3_plus(a: &Value, b: &Value, label: &str) {
     let strip = |v: &Value| {
@@ -1251,6 +1251,7 @@ pub fn c3_plus(a: &Value, b: &Value, label: &str) {
         m
     };
     assert_eq!(strip(a), strip(b), "{label}: C3 fields");
+    assert_eq!(a["store"], json!(false), "{label}: GS1: no store false");
     let ca = a["contents"].as_array().cloned().unwrap_or_default();
     let cb = b["contents"].as_array().cloned().unwrap_or_default();
     assert!(ca.len() <= cb.len(), "{label}: C3: the history shrank");

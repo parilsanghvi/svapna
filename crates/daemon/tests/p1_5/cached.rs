@@ -172,7 +172,16 @@ async fn t65_old_rows() {
     assert_eq!(wake["cachedInputTokens"], 0);
 }
 
-/// T-P1.5-68: C3 across tool turns, a layer 1 re-ask and a malformed turn with no part (W5: the note is a new content).
+/// Whether `v` holds an object key `key` at any depth.
+fn holds_key(v: &Value, key: &str) -> bool {
+    match v {
+        Value::Object(m) => m.contains_key(key) || m.values().any(|x| holds_key(x, key)),
+        Value::Array(a) => a.iter().any(|x| holds_key(x, key)),
+        _ => false,
+    }
+}
+
+/// T-P1.5-68: C3 across tool turns, a layer 1 re-ask and a malformed turn with no part (W5: the note is a new content); T-GV-14, 15: `store: false` on every request, never stored or sent as an event.
 #[tokio::test]
 async fn t68_c3_tool_turns_and_reasks() {
     let f = F0::new("p15t68");
@@ -192,6 +201,12 @@ async fn t68_c3_tool_turns_and_reasks() {
     let reqs = bodies(&d);
     assert_eq!(reqs.len(), 5, "{:#?}", d.messages(&chat));
     c3_all(&reqs, "t68");
+    for m in d.messages(&chat) {
+        assert!(!holds_key(&m, "store"), "GS1: store persisted: {m}");
+    }
+    for (seq, e) in &ev {
+        assert!(!holds_key(e, "store"), "GS1: store in event {seq}: {e}");
+    }
     let last = reqs[4]["contents"].as_array().expect("contents");
     let roles: Vec<&str> = last
         .iter()

@@ -192,3 +192,33 @@ All [M], on Paril's key, about 10 calls, through `svapna-record-fixture` (reques
 2. **GK1.4 with a zero.** Implicit caching is best effort. The spec does not say whether one retry is allowed inside the ~10-call budget before a 0 counts as a fail, or whether a `v1beta` baseline is taken to compare. T-GV-20 treats one 0 as a fail, as written.
 3. **GK1 through the recorder.** `svapna-record-fixture` sends the request file as given, so item 3 depends on the file carrying `store`; items run through the daemon get it from the build. T-GV-19 asks for it to be the first call so a refusal does not mask the other items.
 4. **Live fixtures and T-P1.3-128.** The inventory test still asserts every fixture is synthetic ("no live fixtures yet"). If GK1's recordings are committed, that assertion changes; the spec does not say whether they are committed.
+
+## Automation
+
+Written after reading the code commit 4634156 (`request.rs`: `API_PREFIX` is `/v1/models/`; `request_body` inserts `store: false` last; `count_tokens_body` removes it before wrapping; `transport.rs` doc comment). The recorder builds its paths with `stream_path` and `count_tokens_path`. The workspace does not enable serde_json's `preserve_order`, so `store` is written between `contents` and `systemInstruction`.
+
+PFX is `support::PFX` in `crates/provider/tests/p1_3/support.rs`. On a GK1 failure, change that line and T-GV-01's literal in `requests.rs` `t109_url_and_key`, and move the fixtures' paths back.
+
+| Case | Where | Notes |
+| --- | --- | --- |
+| 01 | provider `requests.rs` `t109_url_and_key` | the literal `/v1/models/...` path |
+| 02 | provider `limits.rs` `t27_counted_over_tpm` (run 1), `gv.rs` `gv02_count_and_stream_share_the_prefix` (run 2) | |
+| 03 | `gv.rs` `gv03_after_the_fact_count` | |
+| 04 | provider `limits.rs` `t97_safe_model_names` | |
+| 05 | `gv.rs` `gv05_no_version_mix` | six runs: plain, 429 twice, 503, pre-send count, input-token 429, in-stream input-token |
+| 06 | `statics.rs` `t128_fixture_inventory` and `gv06_synthetic_bodies_name_the_version`, `gv.rs` `gv06_fixture_paths_are_what_is_sent` | |
+| 07 | `statics.rs` `gv07_no_other_version` | `git grep` over `crates/*/src`, the fixtures, `app/src`, `app/src-tauri/src`, `scripts`; tests are left out because they name the fallback version; "no setting" is [R] |
+| 08 | `statics.rs` `gv08_recorder_uses_the_prefix` | the [OD] recorder run is not done |
+| 09 to 13 | `gv.rs` `gv09` to `gv13` | 12 and 13 reuse 05's runs; 10 adds a STORE line to `t83_t99_request_contents` |
+| 14 | daemon C3 helpers: `p1_4/support.rs` `c3_plus` (used by P2.5's `prefix_rule`), `p1_5/h.rs` `c3`, `p2_4/a_tools.rs` `prefix_rule` | each now asserts `store: false`; every existing C3 run (P1.5 resume, stop, cached, P1.6 queue and info, P2.4 tools, P2.5 finish, reminder and boundary) checks it |
+| 15 | daemon `p1_5/cached.rs` `t68_c3_tool_turns_and_reasks` | no `store` key in `messages.jsonl` or in any event; the no-body-in-logs rule is P1.3's existing T-P1.3-60 |
+| 16 | `statics.rs` `gv16_store_recorded` | presence of a `docs/versions.md` row with a date and a link |
+| 17 to 24 | not automated | [M], Paril's key |
+| 25 | `statics.rs` `gv25_gk1_recorded` | `#[ignore]` until GK1 is run; it expects rows labelled `GK1.1` to `GK1.7` (or `GK1 item n`) and the version in backticks |
+
+Fixtures: the 29 synthetic fixtures' `request.path` moved to `/v1/models/` (27 stream, 2 count); `synthetic-404.json`'s message now says "API version v1". No other bytes changed. There are no live fixtures, so none kept its old path.
+
+Findings (code against spec):
+
+1. **GS3: `docs/versions.md` has no row for `store`.** `gv16_store_recorded` fails until a row naming `store`, with its source link and date, is added.
+2. **GK-A1: GK1 is not yet run.** `gv25_gk1_recorded` is ignored until then; the prefix is `/v1/` before GK1 has passed, which GV1 allows only if GK1 passes.

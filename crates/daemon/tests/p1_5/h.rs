@@ -422,9 +422,16 @@ pub fn bodies(d: &D) -> Vec<Value> {
     d.tt.model_requests().into_iter().map(|r| r.body).collect()
 }
 
-/// C3: request `b` equals request `a` but for `contents`, of which `a`'s are an element-wise prefix.
+/// C3: request `b` equals request `a` but for `contents`, of which `a`'s are an element-wise prefix; both carry `store: false` (T-GV-14).
 #[track_caller]
 pub fn c3(a: &Value, b: &Value, label: &str) {
+    for (r, which) in [(a, "a"), (b, "b")] {
+        assert_eq!(
+            r["store"],
+            json!(false),
+            "{label}: GS1: no store false in {which}"
+        );
+    }
     let (ma, mb) = (obj(a), obj(b));
     let keys: HashSet<&String> = ma.keys().chain(mb.keys()).collect();
     for k in keys {
