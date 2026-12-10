@@ -18,12 +18,12 @@ path = "src/main.rs"
 [features]
 # The test-only constructor (P1.3 F1, V18): a daemon in the test process with
 # an injected key store, transport, clock and jitter. Never enabled in a
-# shipped build.
-test-support = []
+# shipped build. It turns on the store's test-only accessors too.
+test-support = ["svapna-store/test-support"]
 
 [dependencies]
 getrandom = "0.4.3"
-serde = "1.0.230"
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 subtle = "2.6.1"
 svapna-agent = { path = "../agent" }

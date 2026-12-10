@@ -5,9 +5,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use svapna_protocol::ChatEvent;
 use svapna_provider::{
     Clock, GeminiOptions, GeminiParts, GeminiProvider, Jitter, KeyStore, Transport,
 };
+use svapna_store::ChatId;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
@@ -44,6 +46,15 @@ pub struct TestOptions {
     pub clones_root: Option<PathBuf>,
     /// The shell commands run in; the one found on the system when absent.
     pub shell: Option<svapna_agent::shell::Shell>,
+}
+
+/// A payload whose serialization always fails (perf Z5.5, Q9).
+struct Unserializable;
+
+impl serde::Serialize for Unserializable {
+    fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("this test payload never serializes"))
+    }
 }
 
 /// A daemon running in the test process.
@@ -227,6 +238,11 @@ impl TestDaemon {
             .collect();
         out.sort_unstable();
         out
+    }
+
+    /// Publishes `event` as stored event `seq` of `chat` with a line that fails to serialize, so nothing is sent while `event` still updates the run state (perf Z5.5, Q9).
+    pub fn publish_unserializable(&self, chat: &ChatId, seq: u64, event: &ChatEvent) {
+        self.shared.chats.publish_as(chat, seq, event, &Unserializable);
     }
 
     /// Closes every open connection at once, as a dropped pipe would; the daemon keeps serving (P1.6 C26).

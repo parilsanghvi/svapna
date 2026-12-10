@@ -594,10 +594,16 @@ pub fn missing_events(store: &Store, chat: &ChatId) -> Result<Vec<ChatEvent>, St
     }
     let mut seen: HashSet<Vec<String>> = HashSet::new();
     store.scan_messages(chat, |record| {
+        if !matches!(
+            type_of(&record),
+            Some("taskBroughtBack" | "taskBringBackHeld")
+        ) {
+            return ControlFlow::Continue(());
+        }
         if let Some(
             ChatEvent::TaskBroughtBack { task_ids, .. }
             | ChatEvent::TaskBringBackHeld { task_ids, .. },
-        ) = crate::records::event_of_record(&record)
+        ) = crate::records::event_of_record_owned(record)
         {
             seen.insert(task_ids);
         }
