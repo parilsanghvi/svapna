@@ -13,7 +13,7 @@
 # pull_request_target here.
 name: CI
 # C24.15: the gate and the failure report tell the run kinds apart by these names.
-run-name: ${{ github.event_name == 'schedule' && (github.event.schedule == '41 2 * * 1' && 'CI weekly full run' || 'CI daily advisory checks') || github.event_name == 'workflow_dispatch' && 'CI manual full run' || github.event.pull_request.title }}
+run-name: ${{ github.event_name == 'schedule' && (github.event.schedule == '11 18 * * 1' && 'CI weekly full run' || 'CI daily advisory checks') || github.event_name == 'workflow_dispatch' && 'CI manual full run' || github.event.pull_request.title }}
 
 on:
   pull_request:
@@ -21,13 +21,12 @@ on:
     types: [opened, synchronize, reopened, edited]
   # C24.1b: a full run on demand, the weekly run without its gate (Paril, 10 Dec).
   workflow_dispatch:
-  # C24.15: 02:41 UTC is night in Europe and the Americas, off the top of the
-  # hour, when GitHub's scheduler is busiest.
+  # C24.15: both off the top of the hour, when GitHub's scheduler is busiest.
   schedule:
-    # Weekly full run, Mondays.
-    - cron: '41 2 * * 1'
-    # Advisory checks only, the other days.
-    - cron: '41 2 * * 0,2-6'
+    # Weekly full run, Monday night in India (23:41 IST).
+    - cron: '11 18 * * 1'
+    # Advisory checks only, every day at 02:41 UTC.
+    - cron: '41 2 * * *'
 
 # One run at a time per pull request: a new push to the PR cancels its
 # running check. Scheduled and manual runs get a group of their own (the run
@@ -57,7 +56,7 @@ jobs:
       # cannot be read, the full run goes ahead (fail closed).
       - name: Weekly run gate
         id: daily
-        if: github.event_name == 'schedule' && github.event.schedule == '41 2 * * 1'
+        if: github.event_name == 'schedule' && github.event.schedule == '11 18 * * 1'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
@@ -192,12 +191,12 @@ jobs:
       # C24.4b: ci.ps1 writes build_ok=true once the builds and tests passed, before the dependency checks.
       - name: Run CI checks (weekly or manual, full, release app build, no cache restored)
         id: full
-        if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '41 2 * * 1')) && steps.daily.outputs.skip != 'true'
+        if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * 1')) && steps.daily.outputs.skip != 'true'
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode full -AppBuild release
 
       - name: Run CI checks (daily advisories, or weekly with the full run skipped)
-        if: github.event_name == 'schedule' && (github.event.schedule != '41 2 * * 1' || steps.daily.outputs.skip == 'true')
+        if: github.event_name == 'schedule' && (github.event.schedule != '11 18 * * 1' || steps.daily.outputs.skip == 'true')
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode advisories
 
