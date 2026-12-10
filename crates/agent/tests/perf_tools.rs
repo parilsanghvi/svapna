@@ -20,19 +20,21 @@
 #[path = "p1_4/fixture.rs"]
 mod fixture;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::fs;
 use std::io::{BufWriter, Read as _, Write as _};
 use std::ops::ControlFlow;
+use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::{Duration, Instant};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime};
 
 use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value, json};
 use svapna_agent::CancelToken;
 use svapna_agent::rules::RulesBook;
+use svapna_agent::tools::paths::is_secret_name;
 use svapna_agent::tools::walk::{EntryKind, compare_names, walk};
 use svapna_agent::tools::{self, Sandbox, ToolContext, ToolRun, WalkSettings};
 use svapna_agent::workspace::{self, Prepared, WorkspaceEnv};
@@ -41,6 +43,7 @@ use svapna_store::{
     ChatId, GitLocatorInputs, ProjectId, Store, WorkspaceRecord, layout, locate_git,
 };
 use svapna_winsys::fsinfo;
+use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
 
 const MIB: u64 = 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 10 * MIB;
@@ -1471,6 +1474,1109 @@ fn probe_peak_child() {
         after.peak_ws,
         after.peak_ws - before.peak_ws,
         after.commit
+    );
+    drop(guard);
+}
+
+const OVERRIDES: [&str; 6] = [
+    "core.fsmonitor=false",
+    "gc.auto=0",
+    "maintenance.auto=false",
+    "core.symlinks=false",
+    "core.logAllRefUpdates=false",
+    "core.commitGraph=false",
+];
+
+/// Seconds since the Unix epoch of a trace2 `time` value such as `2026-12-10T10:11:12.123456Z`.
+fn trace_secs(t: &str) -> Option<f64> {
+    let (date, clock) = t.split_once('T')?;
+    let mut d = date.split('-').map(str::parse::<i64>);
+    let (year, month, day) = (d.next()?.ok()?, d.next()?.ok()?, d.next()?.ok()?);
+    let mut c = clock
+        .trim_end_matches('Z')
+        .split(':')
+        .map(str::parse::<f64>);
+    let (hh, mm, ss) = (c.next()?.ok()?, c.next()?.ok()?, c.next()?.ok()?);
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    Some(days as f64 * 86_400.0 + hh * 3_600.0 + mm * 60.0 + ss)
+}
+
+fn epoch_secs(t: SystemTime) -> f64 {
+    t.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
+/// The subcommand and its first flags, global options and paths left out.
+fn call_label(argv: &[String]) -> String {
+    let mut i = 1;
+    while i < argv.len() {
+        let a = argv[i].as_str();
+        if a == "-c" || a == "-C" {
+            i += 2;
+        } else if a.starts_with('-') {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    let Some(sub) = argv.get(i) else {
+        return "(none)".to_owned();
+    };
+    if matches!(sub.as_str(), "status" | "fetch" | "init" | "commit-tree") {
+        return sub.clone();
+    }
+    let mut label = sub.clone();
+    for a in argv.iter().skip(i + 1).take(4) {
+        if a == "--" || !a.starts_with('-') {
+            break;
+        }
+        label.push(' ');
+        label.push_str(a);
+    }
+    label
+}
+
+/// One git process seen in a trace2 event file.
+#[derive(Clone, Default)]
+struct TraceCall {
+    label: String,
+    start: f64,
+    end: f64,
+    internal_ms: f64,
+    children: Vec<(String, f64)>,
+    regions: Vec<(String, f64)>,
+}
+
+/// The top-level git processes of a trace2 event file, in start order, each with its children and its nesting-1 regions.
+fn parse_trace(text: &str) -> Vec<TraceCall> {
+    let mut by_sid: BTreeMap<String, TraceCall> = BTreeMap::new();
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let sid = v["sid"].as_str().unwrap_or_default().to_owned();
+        let time = v["time"].as_str().and_then(trace_secs).unwrap_or(0.0);
+        let entry = by_sid.entry(sid).or_default();
+        match v["event"].as_str().unwrap_or_default() {
+            "version" => entry.start = time,
+            "start" => {
+                let argv: Vec<String> = v["argv"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|a| a.as_str().map(str::to_owned))
+                    .collect();
+                entry.label = call_label(&argv);
+            }
+            "atexit" => {
+                entry.end = time;
+                entry.internal_ms = v["t_abs"].as_f64().unwrap_or(0.0) * 1000.0;
+            }
+            "region_leave" if v["nesting"].as_u64() == Some(1) => entry.regions.push((
+                format!(
+                    "{}/{}",
+                    v["category"].as_str().unwrap_or_default(),
+                    v["label"].as_str().unwrap_or_default()
+                ),
+                v["t_rel"].as_f64().unwrap_or(0.0) * 1000.0,
+            )),
+            _ => {}
+        }
+    }
+    let mut tops: Vec<(String, TraceCall)> = Vec::new();
+    let mut kids: Vec<(String, TraceCall)> = Vec::new();
+    for (sid, call) in by_sid {
+        if sid.contains('/') {
+            kids.push((sid, call));
+        } else {
+            tops.push((sid, call));
+        }
+    }
+    for (sid, kid) in kids {
+        let root = sid.split('/').next().unwrap_or_default();
+        if let Some((_, top)) = tops.iter_mut().find(|(s, _)| s == root) {
+            top.children.push((kid.label.clone(), kid.internal_ms));
+            for (r, t) in kid.regions {
+                top.regions.push((format!("{} > {r}", kid.label), t));
+            }
+        }
+    }
+    let mut calls: Vec<TraceCall> = tops.into_iter().map(|(_, c)| c).collect();
+    calls.sort_by(|a, b| a.start.total_cmp(&b.start));
+    calls
+}
+
+/// A spy git that runs the real git with `GIT_TRACE2_EVENT` pointed at one file.
+struct TraceSpy {
+    exe: PathBuf,
+    log: PathBuf,
+    trace: PathBuf,
+}
+
+fn find_spy(dir: &Path, depth: u32, best: &mut Option<(SystemTime, PathBuf)>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.filter_map(Result::ok) {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_string();
+        if p.is_dir() {
+            if depth > 0 {
+                find_spy(&p, depth - 1, best);
+            }
+        } else if name.starts_with("git_spy-")
+            && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe"))
+            && let Ok(m) = e.metadata().and_then(|m| m.modified())
+            && best.as_ref().is_none_or(|(t, _)| m > *t)
+        {
+            *best = Some((m, p));
+        }
+    }
+}
+
+impl TraceSpy {
+    fn new(base: &Path, real: &Path) -> Self {
+        let own = std::env::current_exe().expect("own exe");
+        let mut best = None;
+        for root in own.ancestors().skip(1).take(4) {
+            find_spy(root, 3, &mut best);
+            if best.is_some() {
+                break;
+            }
+        }
+        let spy = best.map(|(_, p)| p).expect(
+            "git_spy not built: cargo test --release -p svapna-agent --test git_spy --no-run",
+        );
+        let dir = base.join("spy");
+        fs::create_dir_all(&dir).expect("spy dir");
+        let exe = dir.join("git.exe");
+        fs::copy(spy, &exe).expect("copy spy");
+        let log = dir.join("spy.jsonl");
+        let trace = dir.join("trace2.jsonl");
+        let config = json!({
+            "git": real.display().to_string(),
+            "log": log.display().to_string(),
+            "env": { "GIT_TRACE2_EVENT": trace.display().to_string() },
+        });
+        fs::write(dir.join("spy.json"), config.to_string()).expect("spy config");
+        Self { exe, log, trace }
+    }
+
+    fn clear(&self) {
+        let _ = fs::remove_file(&self.trace);
+        let _ = fs::remove_file(&self.log);
+    }
+
+    fn calls(&self) -> Vec<TraceCall> {
+        parse_trace(&fs::read_to_string(&self.trace).unwrap_or_default())
+    }
+}
+
+/// One git call the way `Git::run` makes it (job, piped output read on two threads, waited on its handle); wall ms.
+fn job_call(exe: &Path, cwd: &Path, args: &[&str], trace: Option<&Path>) -> f64 {
+    let mut cmd = Command::new(exe);
+    cmd.arg("--no-pager");
+    for pair in OVERRIDES {
+        cmd.arg("-c").arg(pair);
+    }
+    if let Some(trace) = trace {
+        cmd.env("GIT_TRACE2_EVENT", trace);
+    }
+    cmd.args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let t = Instant::now();
+    let (mut child, job) = spawn_in_job(&mut cmd).expect("spawn in job");
+    let readers: Vec<_> = [
+        child
+            .stdout
+            .take()
+            .map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
+        child
+            .stderr
+            .take()
+            .map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|mut r| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = r.read_to_end(&mut buf);
+        })
+    })
+    .collect();
+    let waited = wait_for_exit(&mut child, Instant::now() + Duration::from_secs(30), never);
+    drop(job);
+    for h in readers {
+        let _ = h.join();
+    }
+    let exited = matches!(waited, Ok(Waited::Exited(_)));
+    if !exited {
+        println!("attr [overhead]: a call did not exit");
+    }
+    ms(t.elapsed())
+}
+
+/// Per-call cost outside git's own main: median wall, git's `t_abs` and wall minus `t_abs`, over `n` calls of `rev-parse` in `dir`.
+fn call_overhead(exe: &Path, dir: &Path, home: &Path, trace: &Path, n: usize) -> (f64, f64, f64) {
+    let _ = fs::remove_file(trace);
+    let d = dir.display().to_string();
+    let walls: Vec<f64> = (0..n)
+        .map(|_| {
+            job_call(
+                exe,
+                home,
+                &["-C", &d, "rev-parse", "-q", "--verify", "HEAD^{commit}"],
+                Some(trace),
+            )
+        })
+        .collect();
+    let calls = parse_trace(&fs::read_to_string(trace).unwrap_or_default());
+    let inside: Vec<f64> = calls.iter().map(|c| c.internal_ms).collect();
+    let outside: Vec<f64> = walls
+        .iter()
+        .zip(inside.iter())
+        .map(|(w, i)| w - i)
+        .collect();
+    (median(&walls), median(&inside), median(&outside))
+}
+
+/// One traced prepare: its wall ms, its git calls, and when it started and ended (epoch seconds).
+struct Traced {
+    wall: f64,
+    t0: f64,
+    t1: f64,
+    calls: Vec<TraceCall>,
+    note: String,
+}
+
+fn traced_prepare(clones: &Clones, env: &WorkspaceEnv, spy: &TraceSpy, folder: &Path) -> Traced {
+    spy.clear();
+    let chat = clones.chat(folder);
+    let t0 = epoch_secs(SystemTime::now());
+    let t = Instant::now();
+    let rec = workspace::prepare(
+        env,
+        &clones.store,
+        &chat,
+        folder,
+        0,
+        &CancelToken::new(),
+        &mut |_| {},
+    );
+    let wall = ms(t.elapsed());
+    let t1 = epoch_secs(SystemTime::now());
+    let note = match rec {
+        Prepared::Done(r) => {
+            let s = summary(&r);
+            if let Some(p) = r.path {
+                let _ = fs::remove_dir_all(p);
+            }
+            s
+        }
+        Prepared::Cancelled => "cancelled".to_owned(),
+    };
+    Traced {
+        wall,
+        t0,
+        t1,
+        calls: spy.calls(),
+        note,
+    }
+}
+
+/// Gaps between git calls: (ms, label before, label after); the first is from prepare's entry, the last to its return.
+fn gaps(t: &Traced) -> Vec<(f64, String, String)> {
+    let mut out = Vec::new();
+    let mut prev_end = t.t0;
+    let mut prev = "(entry)".to_owned();
+    for c in &t.calls {
+        out.push(((c.start - prev_end) * 1000.0, prev.clone(), c.label.clone()));
+        prev_end = c.end;
+        prev.clone_from(&c.label);
+    }
+    out.push(((t.t1 - prev_end) * 1000.0, prev, "(return)".to_owned()));
+    out
+}
+
+fn print_timeline(label: &str, t: &Traced) {
+    println!("attr [{label}]: traced run timeline ({}):", t.note);
+    for (c, (gap, _, _)) in t.calls.iter().zip(gaps(t)) {
+        let kids = if c.children.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "  children: {}",
+                c.children
+                    .iter()
+                    .map(|(l, ms)| format!("{l} {ms:.0}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
+        println!(
+            "attr [{label}]:   +{:>8.1} ms  gap {:>8.1}  git {:>8.1}  {}{kids}",
+            (c.start - t.t0) * 1000.0,
+            gap,
+            c.internal_ms,
+            c.label
+        );
+        if c.internal_ms > 150.0 {
+            for (r, ms) in &c.regions {
+                if *ms > 20.0 {
+                    println!("attr [{label}]:        region {r} {ms:.1} ms");
+                }
+            }
+        }
+    }
+    if let Some((gap, _, _)) = gaps(t).last() {
+        println!("attr [{label}]:   gap to return {gap:.1} ms");
+    }
+}
+
+/// Prints one prepare's attribution: plain runs for the wall, traced runs for git's share and the gaps between calls.
+fn attribute(
+    label: &str,
+    clones: &Clones,
+    spy_env: &WorkspaceEnv,
+    spy: &TraceSpy,
+    folder: &Path,
+    plain_runs: usize,
+    overhead: (f64, f64),
+) {
+    let mut cpu_sum = 0.0;
+    let walls: Vec<f64> = (0..plain_runs)
+        .map(|_| {
+            let chat = clones.chat(folder);
+            let cpu0 = own_cpu_ms();
+            let t = Instant::now();
+            let rec = clones.prepare(&chat, folder);
+            let w = ms(t.elapsed());
+            cpu_sum += own_cpu_ms() - cpu0;
+            let note = rec.as_ref().map_or_else(|| "cancelled".to_owned(), summary);
+            let t = Instant::now();
+            if let Some(p) = rec.and_then(|r| r.path) {
+                let _ = fs::remove_dir_all(p);
+            }
+            println!(
+                "attr [{label}]: plain prepare {w:.0} ms ({note}); removing the clone after took {:.0} ms",
+                ms(t.elapsed())
+            );
+            w
+        })
+        .collect();
+    let cpu = cpu_sum / plain_runs as f64;
+    let plain = median(&walls);
+    let traced: Vec<Traced> = (0..2)
+        .map(|_| traced_prepare(clones, spy_env, spy, folder))
+        .collect();
+    println!(
+        "attr [{label}]: plain median {plain:.0} ms of {plain_runs} ({walls:.0?}), our CPU/call {cpu:.0} ms; traced walls {:.0?}",
+        traced.iter().map(|t| t.wall).collect::<Vec<_>>()
+    );
+    print_timeline(label, &traced[0]);
+    let mut by_label: BTreeMap<String, Vec<(usize, f64)>> = BTreeMap::new();
+    for t in &traced {
+        let mut one: BTreeMap<String, (usize, f64)> = BTreeMap::new();
+        for c in &t.calls {
+            let e = one.entry(c.label.clone()).or_default();
+            e.0 += 1;
+            e.1 += c.internal_ms;
+        }
+        for (k, v) in one {
+            by_label.entry(k).or_default().push(v);
+        }
+    }
+    let (ovh_plain, ovh_spy) = overhead;
+    let mut sorted: Vec<(String, usize, f64)> = by_label
+        .into_iter()
+        .map(|(k, v)| {
+            let n = v.first().map_or(0, |x| x.0);
+            let t = median(&v.iter().map(|x| x.1).collect::<Vec<_>>());
+            (k, n, t)
+        })
+        .collect();
+    sorted.sort_by(|a, b| b.2.total_cmp(&a.2));
+    let mut git_total = 0.0;
+    let mut count = 0;
+    println!("attr [{label}]: git calls by subcommand (inside git, median of 2 traced runs):");
+    for (k, n, t) in &sorted {
+        git_total += t;
+        count += n;
+        println!("attr [{label}]:   {k}: {n} call(s), {t:.1} ms");
+    }
+    let outside = count as f64 * ovh_plain;
+    let traced_gaps: Vec<f64> = traced
+        .iter()
+        .map(|t| gaps(t).iter().map(|g| g.0).sum::<f64>() - t.calls.len() as f64 * ovh_spy)
+        .collect();
+    println!(
+        "attr [{label}]: SUMMARY plain {plain:.0} ms = git inside {git_total:.0} ms + start/exit {count} x {ovh_plain:.1} = {outside:.0} ms + rest {:.0} ms; traced runs: gaps less start/exit {:.0?} ms",
+        plain - git_total - outside,
+        traced_gaps
+    );
+    let mut big: Vec<(f64, String, String)> = gaps(&traced[0])
+        .into_iter()
+        .filter(|(g, _, _)| *g > 50.0)
+        .collect();
+    big.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (g, before, after) in big {
+        println!(
+            "attr [{label}]: GAP {g:.0} ms (less one traced start/exit {ovh_spy:.0} = {:.0} ms) between {before} and {after}",
+            g - ovh_spy
+        );
+    }
+}
+
+/// The checkout's status entries the way `copy_in` reads them: `?` paths (folders left out) and tracked `1` paths.
+fn status_entries(dir: &Path) -> (Vec<String>, Vec<String>) {
+    let out = Command::new("git")
+        .args([
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--untracked-files=all",
+            "--ignore-submodules=all",
+            "--no-renames",
+        ])
+        .current_dir(dir)
+        .output()
+        .expect("git status");
+    let mut untracked = Vec::new();
+    let mut tracked = Vec::new();
+    for raw in out.stdout.split(|b| *b == 0).filter(|f| !f.is_empty()) {
+        let line = String::from_utf8_lossy(raw).into_owned();
+        if let Some(p) = line.strip_prefix("? ") {
+            if !p.ends_with('/') {
+                untracked.push(p.to_owned());
+            }
+        } else if line.starts_with("1 ")
+            && let Some(p) = line.splitn(9, ' ').last()
+        {
+            tracked.push(p.to_owned());
+        }
+    }
+    (untracked, tracked)
+}
+
+fn under(root: &Path, rel: &str) -> PathBuf {
+    let mut out = root.to_path_buf();
+    for part in rel.split('/').filter(|p| !p.is_empty()) {
+        out.push(part);
+    }
+    out
+}
+
+fn path_key(path: &Path) -> Vec<String> {
+    path.components()
+        .filter_map(|c| match c {
+            std::path::Component::Prefix(p) => Some(p.as_os_str().to_string_lossy().to_lowercase()),
+            std::path::Component::Normal(n) => Some(n.to_string_lossy().to_lowercase()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `first_link`'s calls: `entry_info` per component until one is missing; whether a link was met.
+fn first_link_standin(root: &Path, rel: &str, calls: &mut usize) -> bool {
+    let mut path = root.to_path_buf();
+    for part in rel.split('/').filter(|p| !p.is_empty()) {
+        path.push(part);
+        *calls += 1;
+        match fsinfo::entry_info(&path) {
+            Ok(info) if info.is_name_surrogate() => return true,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+/// Time per phase of the copy loop's file-system calls, stand-in.
+#[derive(Default)]
+struct LoopParts {
+    spelled: Duration,
+    spelled_n: usize,
+    nested: Duration,
+    secret: Duration,
+    checkout_link: Duration,
+    clone_link: Duration,
+    clone_link_calls: usize,
+    entry_info: Duration,
+    open: Duration,
+    same: Duration,
+    read: Duration,
+    mkdir: Duration,
+    create: Duration,
+    write: Duration,
+    close: Duration,
+    files: usize,
+    whole: Duration,
+}
+
+fn file_as_spelled(top: &Path, rel: &str) -> bool {
+    let path = under(top, rel);
+    let name = rel.rsplit('/').next().unwrap_or_default();
+    fs::symlink_metadata(&path).is_ok_and(|m| !m.is_dir())
+        && path.parent().is_some_and(|parent| {
+            fs::read_dir(parent).is_ok_and(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .any(|e| e.file_name().to_string_lossy() == name)
+            })
+        })
+}
+
+/// Whether a folder above `rel` holds `.git`, cached per folder, as `nested_above`.
+fn nested_standin(top: &Path, rel: &str, cache: &mut HashMap<String, bool>) -> bool {
+    let parts: Vec<&str> = rel.split('/').collect();
+    for depth in 1..parts.len() {
+        let dir = parts[..depth].join("/");
+        let n = *cache
+            .entry(dir.clone())
+            .or_insert_with(|| fs::symlink_metadata(under(top, &dir).join(".git")).is_ok());
+        if n {
+            return true;
+        }
+    }
+    false
+}
+
+/// `copy_file`'s calls for one file, each phase timed into `p`.
+fn copy_standin(src: &Path, to: &Path, p: &mut LoopParts) {
+    let t = Instant::now();
+    let _ = fsinfo::entry_info(src);
+    p.entry_info += t.elapsed();
+    let t = Instant::now();
+    let opened = fsinfo::open(src, true).expect("open source");
+    p.open += t.elapsed();
+    let t = Instant::now();
+    let same = path_key(&opened.final_path) == path_key(src);
+    p.same += t.elapsed();
+    if !same {
+        println!("attr: final path differs for {}", src.display());
+    }
+    let t = Instant::now();
+    let mut bytes = Vec::new();
+    let mut file = opened.file;
+    file.read_to_end(&mut bytes).expect("read");
+    p.read += t.elapsed();
+    let t = Instant::now();
+    if let Some(dir) = to.parent() {
+        fs::create_dir_all(dir).expect("mkdir");
+    }
+    p.mkdir += t.elapsed();
+    let t = Instant::now();
+    let mut out = fs::File::create(to).expect("create");
+    p.create += t.elapsed();
+    let t = Instant::now();
+    out.write_all(&bytes).expect("write");
+    p.write += t.elapsed();
+    let t = Instant::now();
+    drop(out);
+    drop(file);
+    p.close += t.elapsed();
+    p.files += 1;
+}
+
+/// `parse_status`'s `file_as_spelled` per tracked entry, then `copy_in`'s loop for each path into `dst` (a fresh clone of the checkout's HEAD).
+fn copy_loop_standin(
+    top: &Path,
+    dst: &Path,
+    tracked: &[String],
+    untracked: &[String],
+) -> LoopParts {
+    let mut p = LoopParts::default();
+    let t = Instant::now();
+    let mut to_copy: Vec<String> = tracked
+        .iter()
+        .filter(|rel| file_as_spelled(top, rel))
+        .cloned()
+        .collect();
+    p.spelled = t.elapsed();
+    p.spelled_n = tracked.len();
+    to_copy.extend(untracked.iter().cloned());
+    let mut nested: HashMap<String, bool> = HashMap::new();
+    let mut links: HashMap<String, bool> = HashMap::new();
+    let whole = Instant::now();
+    for rel in &to_copy {
+        let t = Instant::now();
+        let hit = nested_standin(top, rel, &mut nested);
+        p.nested += t.elapsed();
+        if hit {
+            continue;
+        }
+        let t = Instant::now();
+        let secret = rel.split('/').any(is_secret_name);
+        p.secret += t.elapsed();
+        if secret {
+            continue;
+        }
+        let t = Instant::now();
+        let parent = rel.rsplit_once('/').map_or("", |(a, _)| a).to_owned();
+        let mut unused = 0;
+        let link = if let Some(l) = links.get(&parent) {
+            *l
+        } else {
+            let l = first_link_standin(top, &parent, &mut unused);
+            links.insert(parent, l);
+            l
+        };
+        p.checkout_link += t.elapsed();
+        let t = Instant::now();
+        let in_clone = first_link_standin(dst, rel, &mut p.clone_link_calls);
+        p.clone_link += t.elapsed();
+        if link || in_clone {
+            continue;
+        }
+        copy_standin(&under(top, rel), &under(dst, rel), &mut p);
+    }
+    p.whole = whole.elapsed();
+    p
+}
+
+fn per_file(d: Duration, n: usize) -> f64 {
+    ms(d) * 1000.0 / n.max(1) as f64
+}
+
+/// The copy loop stand-in `runs` times on fresh clones of the checkout; prints each phase.
+fn loop_standin(label: &str, base: &Path, top: &Path, runs: usize) {
+    let (untracked, tracked) = status_entries(top);
+    for run in 0..runs {
+        let dst = base.join(format!("standin-{run}"));
+        git(
+            base,
+            &[
+                "clone",
+                "-q",
+                &top.display().to_string(),
+                &dst.display().to_string(),
+            ],
+        );
+        let p = copy_loop_standin(top, &dst, &tracked, &untracked);
+        let n = p.files;
+        println!(
+            "attr [{label}]: STANDIN run {}: file_as_spelled {:.0} ms for {} tracked ({:.0} us each); loop {:.0} ms for {n} copied ({:.0} us/file)",
+            run + 1,
+            ms(p.spelled),
+            p.spelled_n,
+            per_file(p.spelled, p.spelled_n),
+            ms(p.whole),
+            per_file(p.whole, n),
+        );
+        for (what, d) in [
+            ("nested_above", p.nested),
+            ("secret names", p.secret),
+            ("checkout first_link (cached per folder)", p.checkout_link),
+            ("clone first_link (per file)", p.clone_link),
+            ("copy_file entry_info", p.entry_info),
+            ("copy_file fsinfo::open(read)", p.open),
+            ("same_path", p.same),
+            ("read_to_end", p.read),
+            ("create_dir_all", p.mkdir),
+            ("File::create", p.create),
+            ("write_all", p.write),
+            ("close source and copy", p.close),
+        ] {
+            println!(
+                "attr [{label}]: STANDIN run {}:   {what}: {:.1} ms, {:.1} us/file",
+                run + 1,
+                ms(d),
+                per_file(d, n)
+            );
+        }
+        println!(
+            "attr [{label}]: STANDIN run {}:   clone first_link made {} entry_info calls",
+            run + 1,
+            p.clone_link_calls
+        );
+        let _ = fs::remove_dir_all(&dst);
+    }
+}
+
+fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        if e.file_name() == ".git" {
+            continue;
+        }
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            files_under(&e.path(), out);
+        } else {
+            out.push(e.path());
+        }
+    }
+}
+
+const FILE_READ_ATTRIBUTES: u32 = 0x80;
+const FILE_GENERIC_READ: u32 = 0x0012_0089;
+const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+const SHARE_ALL: u32 = 7;
+
+fn open_with(path: &Path, access: u32, flags: u32) -> std::io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .access_mode(access)
+        .share_mode(SHARE_ALL)
+        .custom_flags(flags)
+        .open(path)
+}
+
+type FileOp = fn(&Path) -> bool;
+
+const FINAL_PATH_OPS: [(&str, FileOp); 9] = [
+    ("a std File::open (GENERIC_READ) + close", |p| {
+        fs::File::open(p).is_ok()
+    }),
+    (
+        "b open FILE_GENERIC_READ + BACKUP_SEMANTICS + close (fsinfo::open's open alone)",
+        |p| open_with(p, FILE_GENERIC_READ, BACKUP_SEMANTICS).is_ok(),
+    ),
+    (
+        "c open READ_ATTRIBUTES + BACKUP_SEMANTICS + close (final_path's open alone)",
+        |p| open_with(p, FILE_READ_ATTRIBUTES, BACKUP_SEMANTICS).is_ok(),
+    ),
+    (
+        "d open READ_ATTRIBUTES + BACKUP + OPEN_REPARSE_POINT + close (entry_info's open alone)",
+        |p| {
+            open_with(
+                p,
+                FILE_READ_ATTRIBUTES,
+                BACKUP_SEMANTICS | OPEN_REPARSE_POINT,
+            )
+            .is_ok()
+        },
+    ),
+    (
+        "e fsinfo::final_path (c + GetFinalPathNameByHandleW)",
+        |p| fsinfo::final_path(p).is_ok(),
+    ),
+    (
+        "f fsinfo::entry_info (d + tag query + GetFileInformationByHandle)",
+        |p| fsinfo::entry_info(p).is_ok(),
+    ),
+    (
+        "g fsinfo::open(read) (b + GetFinalPathNameByHandleW + both queries)",
+        |p| fsinfo::open(p, true).is_ok(),
+    ),
+    ("h b + File::metadata (std's by-handle query)", |p| {
+        open_with(p, FILE_GENERIC_READ, BACKUP_SEMANTICS).is_ok_and(|f| f.metadata().is_ok())
+    }),
+    ("i std::fs::canonicalize (reference only)", |p| {
+        fs::canonicalize(p).is_ok()
+    }),
+];
+
+/// Per-step std stand-ins of `fsinfo::open(read)` with the same access and flags: `CreateFileW`, std's by-handle query (`GetFileInformationByHandle` for a file with no reparse bit), `CloseHandle`; median us per file over `rounds`.
+fn open_steps(files: &[PathBuf], rounds: usize) {
+    let mut create = Vec::new();
+    let mut query = Vec::new();
+    let mut close = Vec::new();
+    for _ in 0..rounds {
+        let (mut c, mut q, mut d) = (Duration::ZERO, Duration::ZERO, Duration::ZERO);
+        for f in files {
+            let t = Instant::now();
+            let Ok(file) = open_with(f, FILE_GENERIC_READ, BACKUP_SEMANTICS) else {
+                continue;
+            };
+            c += t.elapsed();
+            let t = Instant::now();
+            let _ = file.metadata();
+            q += t.elapsed();
+            let t = Instant::now();
+            drop(file);
+            d += t.elapsed();
+        }
+        create.push(per_file(c, files.len()));
+        query.push(per_file(q, files.len()));
+        close.push(per_file(d, files.len()));
+    }
+    println!(
+        "attr [final path]: STEPS std stand-in per file: CreateFileW(FILE_GENERIC_READ, BACKUP_SEMANTICS) {:.1} us, File::metadata (GetFileInformationByHandle) {:.1} us, CloseHandle {:.1} us (medians of {rounds} rounds: {create:.1?} / {query:.1?} / {close:.1?})",
+        median(&create),
+        median(&query),
+        median(&close)
+    );
+}
+
+/// 1.2: what `fsinfo::open`'s parts cost per file, from public calls and std opens with the same access and flags, interleaved in rounds.
+fn final_path_probe(root: &Path, rounds: usize) {
+    let mut files = Vec::new();
+    files_under(root, &mut files);
+    let ops = FINAL_PATH_OPS;
+    let mut times: Vec<Vec<f64>> = vec![Vec::new(); ops.len()];
+    let mut ok = vec![0usize; ops.len()];
+    for _ in 0..rounds {
+        for (k, (_, op)) in ops.iter().enumerate() {
+            let t = Instant::now();
+            let n = files.iter().filter(|f| op(f)).count();
+            times[k].push(ms(t.elapsed()) * 1000.0 / files.len().max(1) as f64);
+            ok[k] = n;
+        }
+    }
+    let us: Vec<f64> = times.iter().map(|t| median(t)).collect();
+    for (k, (name, _)) in ops.iter().enumerate() {
+        println!(
+            "attr [final path]: {name}: median {:.1} us/file over {} files ({} ok), rounds {:.1?}",
+            us[k],
+            files.len(),
+            ok[k],
+            times[k]
+        );
+    }
+    open_steps(&files, rounds);
+    let gfp = us[4] - us[2];
+    let queries = us[5] - us[3];
+    println!(
+        "attr [final path]: DERIVED GetFinalPathNameByHandleW ~ e-c = {gfp:.1} us; tag + by-handle queries ~ f-d = {queries:.1} us; open(read) alone b = {:.1} us; predicted g = b + (e-c) + (f-d) = {:.1} us vs measured g {:.1} us; g - a = {:.1} us",
+        us[1],
+        us[1] + gfp + queries,
+        us[6],
+        us[6] - us[0]
+    );
+}
+
+fn small_repo(dir: &Path, tracked: usize) {
+    fs::create_dir_all(dir).expect("repo");
+    for i in 0..tracked {
+        fs::write(dir.join(format!("t{i}.txt")), format!("tracked {i}\n")).expect("file");
+    }
+    git(dir, &["init", "-q"]);
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "seed"]);
+}
+
+/// Where prepare's wall time goes: git calls (trace2 through the spy git) against our own phases on four scenarios, and the final-path call's cost.
+#[test]
+#[ignore = "perf probe: run on demand with --ignored --nocapture --test-threads=1; build git_spy first"]
+fn probe_prepare_attribution() {
+    let Some(guard) = Guard::new("attr") else {
+        return;
+    };
+    let base = guard.0.clone();
+    let clones = Clones::new(&base);
+    let real = clones.env.git.clone().expect("git");
+    println!("attr: git is {}", real.display());
+    let spy = TraceSpy::new(&base, &real);
+    let spy_env = WorkspaceEnv {
+        git: Some(spy.exe.clone()),
+        ..clones.env.clone()
+    };
+    let runs = runs();
+    let typical = base.join("typical-2k");
+    fs::create_dir_all(&typical).expect("typical");
+    seed_tree(&typical, 2_000, 20 * MIB, 11);
+    let home = clones.env.home.clone();
+    let probe_trace = base.join("overhead-trace.jsonl");
+    let (wall, inside, outside) = call_overhead(&real, &typical, &home, &probe_trace, 30);
+    println!(
+        "attr [overhead]: plain job call of rev-parse: wall {wall:.1} ms, inside git {inside:.1} ms, outside {outside:.1} ms (median of 30)"
+    );
+    spy.clear();
+    let (spy_wall, spy_inside, spy_outside) =
+        call_overhead(&spy.exe, &typical, &home, &spy.trace, 30);
+    println!(
+        "attr [overhead]: through the spy: wall {spy_wall:.1} ms, inside git {spy_inside:.1} ms, outside {spy_outside:.1} ms (median of 30)"
+    );
+    let overhead = (outside, spy_outside);
+    attribute(
+        "typical 2k clean",
+        &clones,
+        &spy_env,
+        &spy,
+        &typical,
+        runs,
+        overhead,
+    );
+    final_path_probe(&typical, runs);
+    let large = base.join("large-20k");
+    fs::create_dir_all(&large).expect("large");
+    seed_tree(&large, 20_000, 200 * MIB, 23);
+    attribute(
+        "large 20k clean",
+        &clones,
+        &spy_env,
+        &spy,
+        &large,
+        runs.min(3),
+        overhead,
+    );
+    let _ = fs::remove_dir_all(&large);
+    let untracked = base.join("untracked");
+    small_repo(&untracked, 10);
+    for i in 0..5_000 {
+        let dir = untracked.join(format!("u{:02}", i / 100));
+        if i % 100 == 0 {
+            fs::create_dir_all(&dir).expect("dir");
+        }
+        fs::write(dir.join(format!("n{i:04}.txt")), format!("new file {i}\n")).expect("file");
+    }
+    attribute(
+        "untracked 5,000",
+        &clones,
+        &spy_env,
+        &spy,
+        &untracked,
+        runs,
+        overhead,
+    );
+    loop_standin("untracked 5,000", &base, &untracked, 3);
+    let wide = base.join("wide");
+    fs::create_dir_all(wide.join("big")).expect("wide");
+    fs::write(wide.join("README.md"), "# wide\n").expect("readme");
+    for i in 0..2_000 {
+        fs::write(
+            wide.join("big").join(format!("w{i:04}.txt")),
+            format!("file {i}\nsecond line of file {i}\n"),
+        )
+        .expect("file");
+    }
+    git(&wide, &["init", "-q"]);
+    git(&wide, &["add", "-A"]);
+    git(&wide, &["commit", "-q", "-m", "seed"]);
+    for i in (0..2_000).step_by(2) {
+        let p = wide.join("big").join(format!("w{i:04}.txt"));
+        let mut f = fs::OpenOptions::new().append(true).open(p).expect("open");
+        f.write_all(b"changed\n").expect("append");
+    }
+    attribute(
+        "wide 1,000 modified",
+        &clones,
+        &spy_env,
+        &spy,
+        &wide,
+        runs,
+        overhead,
+    );
+    loop_standin("wide 1,000 modified", &base, &wide, 3);
+    drop(guard);
+}
+
+/// Wall ms of `n` job calls of `args` with no trace, median.
+fn untraced_calls(exe: &Path, home: &Path, args: &[&str], n: usize) -> f64 {
+    let walls: Vec<f64> = (0..n).map(|_| job_call(exe, home, args, None)).collect();
+    median(&walls)
+}
+
+/// The real git behind Git for Windows' `cmd\git.exe` launcher, if that is what was located.
+fn behind_launcher(located: &Path) -> Option<PathBuf> {
+    let dir = located.parent()?;
+    if !dir
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case("cmd"))
+    {
+        return None;
+    }
+    let real = dir.parent()?.join("mingw64").join("bin").join("git.exe");
+    real.exists().then_some(real)
+}
+
+/// Follow-up to the attribution: what one git start costs (launcher or not, traced or not), and clean prepares from packed checkouts.
+#[test]
+#[ignore = "perf probe: run on demand with --ignored --nocapture --test-threads=1; build git_spy first"]
+fn probe_prepare_packed() {
+    let Some(guard) = Guard::new("packed") else {
+        return;
+    };
+    let base = guard.0.clone();
+    let clones = Clones::new(&base);
+    let located = clones.env.git.clone().expect("git");
+    let runs = runs();
+    let typical = base.join("typical-2k");
+    fs::create_dir_all(&typical).expect("typical");
+    seed_tree(&typical, 2_000, 20 * MIB, 11);
+    let home = clones.env.home.clone();
+    let d = typical.display().to_string();
+    let rev = [
+        "-C",
+        d.as_str(),
+        "rev-parse",
+        "-q",
+        "--verify",
+        "HEAD^{commit}",
+    ];
+    let mut exes = vec![("located", located.clone())];
+    if let Some(real) = behind_launcher(&located) {
+        exes.push(("mingw64 git.exe", real));
+    }
+    for (name, exe) in &exes {
+        let version = untraced_calls(exe, &home, &["--version"], 30);
+        let plain = untraced_calls(exe, &home, &rev, 30);
+        let trace = base.join(format!("cost-{}.jsonl", name.replace(' ', "-")));
+        let (w, i, o) = call_overhead(exe, &typical, &home, &trace, 30);
+        println!(
+            "attr [git cost]: {name} {}: --version {version:.1} ms; rev-parse untraced {plain:.1} ms; rev-parse traced wall {w:.1} ms, inside {i:.1}, outside {o:.1} (medians of 30)",
+            exe.display()
+        );
+    }
+    let spy = TraceSpy::new(&base, &located);
+    let spy_env = WorkspaceEnv {
+        git: Some(spy.exe.clone()),
+        ..clones.env.clone()
+    };
+    spy.clear();
+    let (_, _, os) = call_overhead(&spy.exe, &typical, &home, &spy.trace, 30);
+    let (_, _, o) = call_overhead(&located, &typical, &home, &base.join("o.jsonl"), 30);
+    let overhead = (o, os);
+    let t = Instant::now();
+    git(&typical, &["gc", "-q"]);
+    println!(
+        "attr [typical 2k packed]: git gc took {:.1} s",
+        t.elapsed().as_secs_f64()
+    );
+    attribute(
+        "typical 2k packed",
+        &clones,
+        &spy_env,
+        &spy,
+        &typical,
+        runs,
+        overhead,
+    );
+    if let Some(real) = behind_launcher(&located) {
+        let direct = Clones {
+            store: Store::open(&home),
+            env: WorkspaceEnv {
+                git: Some(real),
+                ..clones.env.clone()
+            },
+        };
+        let walls: Vec<f64> = (0..runs)
+            .map(|_| {
+                let t = Instant::now();
+                let _ = direct.prepare_once(&typical);
+                ms(t.elapsed())
+            })
+            .collect();
+        println!(
+            "attr [typical 2k packed]: plain prepare with mingw64 git.exe (no launcher): median {:.0} ms ({walls:.0?})",
+            median(&walls)
+        );
+    }
+    let large = base.join("large-20k");
+    fs::create_dir_all(&large).expect("large");
+    seed_tree(&large, 20_000, 200 * MIB, 23);
+    let t = Instant::now();
+    git(&large, &["gc", "-q"]);
+    println!(
+        "attr [large 20k packed]: git gc took {:.1} s",
+        t.elapsed().as_secs_f64()
+    );
+    attribute(
+        "large 20k packed",
+        &clones,
+        &spy_env,
+        &spy,
+        &large,
+        runs.min(3),
+        overhead,
     );
     drop(guard);
 }
