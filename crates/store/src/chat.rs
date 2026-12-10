@@ -836,7 +836,10 @@ impl Store {
     /// The task and state of the chat's last `taskState`, as `ChatHistory::apply` would find them, held in memory so `chat.list` needs no transcript read (P2.5 O1).
     /// # Errors
     /// As for [`Store::chat_meta`].
-    pub fn last_task_mark(&self, id: &ChatId) -> Result<Option<(String, TaskRunState)>, StoreError> {
+    pub fn last_task_mark(
+        &self,
+        id: &ChatId,
+    ) -> Result<Option<(String, TaskRunState)>, StoreError> {
         let slot = self.chat_slot(id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
         self.ensure_loaded(&mut slot, id)?;

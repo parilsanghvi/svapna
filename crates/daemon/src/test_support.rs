@@ -53,7 +53,9 @@ struct Unserializable;
 
 impl serde::Serialize for Unserializable {
     fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
-        Err(serde::ser::Error::custom("this test payload never serializes"))
+        Err(serde::ser::Error::custom(
+            "this test payload never serializes",
+        ))
     }
 }
 
@@ -242,7 +244,9 @@ impl TestDaemon {
 
     /// Publishes `event` as stored event `seq` of `chat` with a line that fails to serialize, so nothing is sent while `event` still updates the run state (perf Z5.5, Q9).
     pub fn publish_unserializable(&self, chat: &ChatId, seq: u64, event: &ChatEvent) {
-        self.shared.chats.publish_as(chat, seq, event, &Unserializable);
+        self.shared
+            .chats
+            .publish_as(chat, seq, event, &Unserializable);
     }
 
     /// Closes every open connection at once, as a dropped pipe would; the daemon keeps serving (P1.6 C26).

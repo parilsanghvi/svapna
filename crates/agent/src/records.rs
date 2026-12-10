@@ -47,7 +47,12 @@ pub fn event_of_record(record: &Map<String, Value>) -> Option<ChatEvent> {
 pub fn event_of_record_owned(mut record: Map<String, Value>) -> Option<ChatEvent> {
     record.remove("v");
     record.remove("seq");
-    let stored_only = stored_only_fields(record.get("type").and_then(Value::as_str).unwrap_or_default());
+    let stored_only = stored_only_fields(
+        record
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    );
     for field in stored_only {
         record.remove(*field);
     }
