@@ -4,35 +4,40 @@
 # commit SHA with the release tag in a comment. Versions and sources:
 # docs/versions.md.
 #
-# Modes (C24.1): a pull request runs ci.ps1 in changed mode against the PR's
-# base commit with a debug app build; the daily scheduled run is a full run
-# with the release app build, restoring no cache; a manual run (workflow_dispatch,
-# C24.1b) is the daily run without its gate. CI does not run on pushes to
-# main (Paril, 29 Nov). There are no path filters: the single "ci" job always
+# Modes (C24.1, C24.15): a pull request runs ci.ps1 in changed mode against
+# the PR's base commit with a debug app build; the weekly scheduled run is a
+# full run with the release app build, restoring no cache; the other days run
+# only the advisory checks; a manual run (workflow_dispatch, C24.1b) is the
+# weekly run without its gate. CI does not run on pushes to main (Paril, 29 Nov). There are no path filters: the single "ci" job always
 # reports, and the selection happens inside ci.ps1. Never use
 # pull_request_target here.
 name: CI
+# C24.15: the gate and the failure report tell the run kinds apart by these names.
+run-name: ${{ github.event_name == 'schedule' && (github.event.schedule == '41 2 * * 1' && 'CI weekly full run' || 'CI daily advisory checks') || github.event_name == 'workflow_dispatch' && 'CI manual full run' || github.event.pull_request.title }}
 
 on:
   pull_request:
     # C24.1a: edited, so a retargeted PR runs again; title and body edits run nothing.
     types: [opened, synchronize, reopened, edited]
-  # C24.1b: a full run on demand, the daily run without its gate (Paril, 10 Dec).
+  # C24.1b: a full run on demand, the weekly run without its gate (Paril, 10 Dec).
   workflow_dispatch:
+  # C24.15: 02:41 UTC is night in Europe and the Americas, off the top of the
+  # hour, when GitHub's scheduler is busiest.
   schedule:
-    # Daily full run at 02:41 UTC: night in Europe and the Americas, off the
-    # top of the hour, when GitHub's scheduler is busiest.
-    - cron: '41 2 * * *'
+    # Weekly full run, Mondays.
+    - cron: '41 2 * * 1'
+    # Advisory checks only, the other days.
+    - cron: '41 2 * * 0,2-6'
 
 # One run at a time per pull request: a new push to the PR cancels its
-# running check. The daily run gets a group of its own (the run id), so it is
-# never cancelled or queued behind another run.
+# running check. Scheduled and manual runs get a group of their own (the run
+# id), so they are never cancelled or queued behind another run.
 # A title or body edit gets a group of its own, so it never cancels a running check (C24.1a).
 concurrency:
   group: ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null) && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-{1}-{2}', github.workflow, github.event_name, github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null) }}
 
-# actions: read lets the daily run read this workflow's earlier runs.
+# actions: read lets the weekly run read this workflow's earlier runs.
 permissions:
   contents: read
   actions: read
@@ -44,16 +49,15 @@ jobs:
     if: ${{ github.event.action != 'edited' || github.event.changes.base != null }}
     runs-on: windows-2025-vs2026
     steps:
-      # Daily run only: if main's HEAD already passed a scheduled run, skip
+      # Weekly run only: if main's HEAD already passed a weekly full run, skip
       # the full run and run only the advisory checks (pnpm audit and cargo
-      # deny advisories), so new advisories still surface on an idle main;
-      # the job summary says what was skipped and why. A scheduled run only
-      # skips when an earlier one passed on the same commit, so the first
-      # passing run for a commit is always a full one. If the API cannot be
-      # read, the full run goes ahead (fail closed).
-      - name: Daily run gate
+      # deny advisories); the job summary says what was skipped and why. It
+      # only skips when an earlier weekly run passed on the same commit, so
+      # the first passing run for a commit is always a full one. If the API
+      # cannot be read, the full run goes ahead (fail closed).
+      - name: Weekly run gate
         id: daily
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' && github.event.schedule == '41 2 * * 1'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
@@ -62,12 +66,13 @@ jobs:
           $skip = 'false'
           try {
             $workflow = ($env:GITHUB_WORKFLOW_REF -split '@')[0] -replace '^.*/', ''
-            $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=schedule&status=success&head_sha=$env:GITHUB_SHA&per_page=1"
+            $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=schedule&status=success&head_sha=$env:GITHUB_SHA&per_page=100"
             $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
             $runs = Invoke-RestMethod -UseBasicParsing -Uri $uri -Headers $headers
-            if ($runs.total_count -gt 0) {
-              $prev = @($runs.workflow_runs)[0]
-              $text = "## svapna CI`n`n- **Daily full run:** skipped; only the advisory checks run (below)`n- **Why:** main's HEAD ``$env:GITHUB_SHA`` already passed a full scheduled run: $($prev.html_url) ($($prev.created_at)).`n"
+            $full = @($runs.workflow_runs | Where-Object { $_.display_title -ceq 'CI weekly full run' })
+            if ($full.Count -gt 0) {
+              $prev = $full[0]
+              $text = "## svapna CI`n`n- **Weekly full run:** skipped; only the advisory checks run (below)`n- **Why:** main's HEAD ``$env:GITHUB_SHA`` already passed a weekly full run: $($prev.html_url) ($($prev.created_at)).`n"
               [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $text)
               Write-Host "Skipping the full run: $env:GITHUB_SHA already passed scheduled run $($prev.html_url). The advisory checks still run."
               $skip = 'true'
@@ -126,11 +131,11 @@ jobs:
           & $exe[0].FullName --version
           if ($LASTEXITCODE -ne 0) { throw "cargo-deny --version failed (exit code $LASTEXITCODE)." }
 
-      # Caches (C24.4): pull requests only restore them; the daily run
-      # restores none, builds from scratch and, once its builds and tests pass, saves fresh
+      # Caches (C24.4): pull requests only restore them; a weekly or manual
+      # full run restores none, builds from scratch and, once its builds and tests pass, saves fresh
       # ones. Keys: runner image, toolchain, lockfile hashes and the cargo
       # config that could carry rustflags (this workflow sets none), then the
-      # run id, so every daily save is a new entry; a pull request restores
+      # run id, so every full-run save is a new entry; a pull request restores
       # the newest entry with a matching prefix. Keep "windows-2025-vs2026"
       # in step with runs-on.
       - name: Find the pnpm store
@@ -185,18 +190,18 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode changed -Base %CI_BASE% -AppBuild debug
 
       # C24.4b: ci.ps1 writes build_ok=true once the builds and tests passed, before the dependency checks.
-      - name: Run CI checks (daily, full, release app build, no cache restored)
+      - name: Run CI checks (weekly or manual, full, release app build, no cache restored)
         id: full
-        if: github.event_name != 'pull_request' && steps.daily.outputs.skip != 'true'
+        if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '41 2 * * 1')) && steps.daily.outputs.skip != 'true'
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode full -AppBuild release
 
-      - name: Run CI checks (daily, full run skipped, advisory checks only)
-        if: github.event_name != 'pull_request' && steps.daily.outputs.skip == 'true'
+      - name: Run CI checks (daily advisories, or weekly with the full run skipped)
+        if: github.event_name == 'schedule' && (github.event.schedule != '41 2 * * 1' || steps.daily.outputs.skip == 'true')
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode advisories
 
-      # C24.4b: daily run only, once its builds and tests passed, even if a later check failed; never when cancelled.
+      # C24.4b: full runs only, once their builds and tests passed, even if a later check failed; never when cancelled.
       - name: Save the pnpm store
         if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -247,7 +252,7 @@ jobs:
     needs: ci
     if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success' }}
     runs-on: windows-2025-vs2026
-    # Read access finds the last successful daily run and the pull requests merged since (C24.9).
+    # Read access finds the last successful weekly full run and the pull requests merged since (C24.9, C24.15).
     permissions:
       issues: write
       actions: read
@@ -266,10 +271,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $title = 'Daily CI run failed'
           $body = "The daily CI run on main ended with ``$env:RESULT``: $env:RUN_URL"
-          $merged = 'unknown: the last successful daily run or the commits since it could not be read'
+          $merged = 'unknown: the last successful weekly full run or the commits since it could not be read'
           try {
-            $last = gh run list --workflow $env:WORKFLOW --event schedule --status success --branch main --limit 1 --json headSha --jq '.[0].headSha // ""'
-            if ($LASTEXITCODE -eq 0 -and -not "$last".Trim()) { $merged = 'unknown: no successful daily run found' }
+            $last = gh run list --workflow $env:WORKFLOW --event schedule --status success --branch main --limit 100 --json headSha,displayTitle --jq '[.[] | select(.displayTitle == "CI weekly full run")][0].headSha // ""'
+            if ($LASTEXITCODE -eq 0 -and -not "$last".Trim()) { $merged = 'unknown: no successful weekly full run found' }
             elseif ($LASTEXITCODE -eq 0) {
               $msgs = gh api "repos/$env:GH_REPO/compare/$("$last".Trim())...$env:HEAD_SHA" --paginate --jq '.commits[].commit.message | @json'
               if ($LASTEXITCODE -eq 0) {
@@ -279,7 +284,7 @@ jobs:
             }
           }
           catch { Write-Host "could not list the merged pull requests: $($_.Exception.Message)" }
-          $body += "`n`nPull requests merged since the last successful daily run: $merged"
+          $body += "`n`nPull requests merged since the last successful weekly full run: $merged"
           $json = gh issue list --state open --author 'github-actions[bot]' --json number,title --limit 100
           if ($LASTEXITCODE -ne 0) { throw "gh issue list failed (exit code $LASTEXITCODE)." }
           $open = @(($json | Out-String | ConvertFrom-Json) | Where-Object { $_.title -ceq $title })
