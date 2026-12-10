@@ -257,7 +257,7 @@ All seven layers ship in v1.
 - **Agent code runs before review (Auto mode, v1):** code the agent writes can run with the user's rights before they review it, for example through the project's test or build command. Such code can also use the network without a stop. Onboarding says so when it offers Auto. The [OS sandbox deep dive](deep-dives/os-sandbox.md) (Windows first) found no design that contains this code without admin rights or an always-running system service, which v1 rules out, so the sandbox is parked. Until a sandbox passes its spike, this risk stays open and nothing in Auto is relaxed because of a sandbox. Approving a script approves that file, not the files it loads.
 - **The judge is the only guard for some classes (Auto mode, decided 2026-12-10):** with no name lists, nothing in code catches publishing, sending data out, elevation, machine-state changes, shared systems, or logins other than git's (ssh-agent, cloud CLIs). A model judge does, measured against a labelled set before ship and described as measured, never proved. The risk notice lists these classes.
 - **Auto's fallback can be forced:** when the judge can't run, Auto behaves exactly as Ask, where prefix allow rules run. The agent could burn judge quota on purpose to reach that state.
-- **Hostile repo at clone time:** svapna runs the project's install itself when it creates a chat's clone, so the repo's install scripts run before Auto decides anything. The risk notice says so.
+- **Hostile repo at clone time (with onboarding):** once onboarding runs the project's install when it creates a chat's clone, the repo's install scripts run before Auto decides anything. The risk notice says so from then. V1 runs no install at clone time.
 
 ---
 

@@ -28,7 +28,7 @@
 | Misaligned model | Not designed against; the code stops still apply |
 | Code out of sight | Accepted (section 8). Scripts the agent wrote ask before their first run |
 | Bad dependency | Every install fetches from the network, so it asks |
-| Hostile repo at clone time | Accepted. svapna runs the install itself when it creates the clone, before Auto decides anything |
+| Hostile repo at clone time | Accepted once onboarding runs the project's install at clone creation, before Auto decides anything. V1 runs no install there |
 | The user | Prompts per task is a measured design target |
 | The judge | Measured against a labelled set before ship (below) |
 
@@ -43,7 +43,7 @@
 - **The notice is shown again whenever its text changes materially.** It says plainly:
   - a model's judgement, not a rule, is the only guard against publishing, sending data out, elevation, machine-state changes, shared systems and logins other than git's;
   - the judge inspects commands, not what they run;
-  - svapna runs the project's install itself, without asking, when it creates a chat's clone;
+  - once onboarding runs the project's install at clone creation, that it runs without asking (V1 runs none, so the V1 notice leaves this out);
   - approving a script approves that file, not the other files it loads;
   - a judge outage turns Auto into Ask.
 - **No project default yet.** Every chat starts in Ask. A project default arrives with onboarding.
@@ -127,7 +127,7 @@ The class table is the judge's rulebook and the source of its test set. Classes 
 
 - The first direct run of a file whose content is neither in the chat's starting snapshot nor pinned asks. This covers files the agent wrote, downloaded or generated, without tracking which tool wrote them. The prompt shows the script, or its diff since the user last allowed it.
 - **Allowing it pins that exact content** (path and hash) for the chat. Later runs of the unchanged file go to the judge, with the pin as evidence. A changed file asks again.
-- svapna hashes the file just before it starts and holds it open so nothing can change or delete it during the run.
+- svapna hashes the file just before it starts and holds it open so nothing can change or delete it during the run. An early Windows spike checks that Git Bash, Python and Node run a script while svapna holds it open, before the spec relies on it.
 - The prompt caps a long script and says when it truncated it, with the full text one click away. It escapes hidden control characters. A binary shows only its path, size and hash.
 - Pins live only in their chat. Mark done doesn't move them in V1.
 - The user approves the file they see, not the other files it loads. Test, build and lint commands still load files the agent just edited. This is section 8's accepted risk.
@@ -160,7 +160,7 @@ The class table is the judge's rulebook and the source of its test set. Classes 
 
 ## Protections adopted from the review
 
-- **Installs:** svapna runs the install command itself when it creates a chat's workspace. An install the agent runs fetches from the network, so in Auto it asks.
+- **Installs:** once onboarding exists, svapna runs the install command itself when it creates a chat's workspace; V1 runs none. An install the agent runs fetches from the network, so in Auto it asks.
 - **Paths:** "inside the workspace" is decided on the real resolved path, component by component, just before running. UNC and device paths are refused, and links are never followed when listing, searching or copying.
 - **Git:** no file-tool writes to any `.git` path. Harness git runs with a pinned git dir, neutral config and a clean `GIT_*` environment. The clone has no remote pointing back at the user's checkout; svapna fetches finished work from the user's side.
 - **Secrets:** the secret-file deny also covers search hits and the path arguments of shell reads. Git reads are limited to the chat's own history.
