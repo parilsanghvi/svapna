@@ -51,4 +51,16 @@ pendingAsk: boolean,
 /**
  * Whether the chat has an open task, which Mark done, Close task and Discard act on (P2.5 PR1).
  */
-openTask: boolean, };
+openTask: boolean, 
+/**
+ * Its title, from its first user message (sidebar T1); absent before one.
+ */
+title?: string | null, 
+/**
+ * When it was last active, RFC 3339 in UTC (sidebar T2); absent from an older daemon.
+ */
+lastActivityAt?: string | null, 
+/**
+ * Where its project was last seen, for the sidebar's group header (sidebar T3); absent when unknown.
+ */
+projectPath?: string | null, };

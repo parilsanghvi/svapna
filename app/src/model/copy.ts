@@ -541,6 +541,10 @@ export const SKIP_COPY: Record<CopySkipReason, string> = {
   onlineOnly: "an online-only file",
 };
 
+export const SIDEBAR_COPY = {
+  newHere: "New chat in this folder",
+};
+
 export const DELETE_COPY = {
   menu: "Delete chat",
   title: "Delete chat",

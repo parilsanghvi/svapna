@@ -191,6 +191,41 @@ jobs:
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode full -AppBuild release
 
+      # Launcher L13, LC3: the baseline is the last passing weekly full run's commit; when it can't be read it stays empty and the tests run (fail closed).
+      - name: Find the launcher baseline
+        id: launcher-base
+        if: steps.full.outcome == 'success'
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = ''
+          try {
+            $workflow = ($env:GITHUB_WORKFLOW_REF -split '@')[0] -replace '^.*/', ''
+            $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=schedule&status=success&branch=main&per_page=100"
+            $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+            $runs = Invoke-RestMethod -UseBasicParsing -Uri $uri -Headers $headers
+            $full = @($runs.workflow_runs | Where-Object { $_.display_title -ceq 'CI weekly full run' })
+            if ($full.Count -gt 0) { $base = "$($full[0].head_sha)" }
+          }
+          catch { Write-Host "Could not read earlier runs, so the launcher tests run: $($_.Exception.Message)" }
+          Write-Host "launcher baseline: $(if ($base) { $base } else { 'none' })"
+          [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "sha=$base`n")
+
+      # Launcher L13, LA2 to LA5: installs, updates and uninstalls svapna for real, only after the full run passed and only when launcher files changed.
+      - name: Run the launcher install tests (weekly or manual, when launcher files changed)
+        if: steps.full.outcome == 'success'
+        shell: powershell
+        env:
+          LAUNCHER_BASE: ${{ steps.launcher-base.outputs.sha }}
+        # Windows PowerShell drops an empty native argument and cmd keeps an empty %VAR% literal, so -Base goes only with a baseline.
+        run: |
+          $ciArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts\ci.ps1', '-Mode', 'launcher')
+          if ($env:LAUNCHER_BASE) { $ciArgs += @('-Base', $env:LAUNCHER_BASE) }
+          & powershell @ciArgs
+          exit $LASTEXITCODE
+
       - name: Run CI checks (daily advisories, or weekly with the full run skipped)
         if: github.event_name == 'schedule' && (github.event.schedule != '11 18 * * 1' || steps.daily.outputs.skip == 'true')
         shell: cmd
@@ -225,7 +260,7 @@ jobs:
           Write-Host "target before pruning: $(Get-TargetSize)"
           # rd removes read-only files and long paths and never follows a junction out of target/.
           $failed = @()
-          foreach ($dir in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')) {
+          foreach ($dir in @('target/release', 'target/installer', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')) {
             if (-not (Test-Path -LiteralPath $dir)) { continue }
             # GetFullPath resolves against the process folder, so the PowerShell location is joined first.
             $full = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).ProviderPath $dir))

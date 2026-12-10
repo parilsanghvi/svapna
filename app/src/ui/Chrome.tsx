@@ -1,7 +1,13 @@
-// The sidebar of chats and the status line with its notices (P1.6 S1, S2, S11, S12, C28).
+// The sidebar of chats grouped by project and the status line with its notices (P1.6 S1, S2, S11, S12, C28; sidebar T1 to T5).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RulesStatusParams } from "../generated/RulesStatusParams";
-import { CARD_COPY, DELETE_COPY, RULES_COPY, compact } from "../model/copy";
+import {
+  CARD_COPY,
+  DELETE_COPY,
+  RULES_COPY,
+  SIDEBAR_COPY,
+  compact,
+} from "../model/copy";
 import { type AppStore, type SidebarEntry, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { fallbackFocus } from "./Cards";
@@ -18,21 +24,16 @@ function folderName(folder: string): string {
   return parts[parts.length - 1] ?? folder;
 }
 
-function created(at: string): string {
-  const d = new Date(at);
-  return Number.isNaN(d.getTime())
-    ? at
-    : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
-
 // X1, U5: a chat row's menu from right-click or its ⋯ button; it takes focus, and Esc or a click elsewhere closes it.
 function RowMenu({
   store,
   chatId,
+  folder,
   onClose,
 }: {
   store: AppStore;
   chatId: string;
+  folder: string;
   onClose: () => void;
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
@@ -66,6 +67,17 @@ function RowMenu({
     <div className="row-menu" role="menu">
       <button
         ref={first}
+        type="button"
+        role="menuitem"
+        disabled={!connected}
+        onClick={() => {
+          onClose();
+          void store.newChatIn(folder);
+        }}
+      >
+        {SIDEBAR_COPY.newHere}
+      </button>
+      <button
         type="button"
         role="menuitem"
         disabled={!connected}
@@ -120,14 +132,102 @@ function keepFocus(el: HTMLLIElement) {
   };
 }
 
+// Sidebar T2: when the chat was last active, falling back to its creation for an older daemon.
+function activityOf(info: SidebarEntry["info"]): string {
+  return info.lastActivityAt ?? info.createdAt;
+}
+
+function sameFolder(a: string, b: string): boolean {
+  const key = (p: string) =>
+    p
+      .replace(/[\\/]+$/, "")
+      .replace(/\//g, "\\")
+      .toLowerCase();
+  return key(a) === key(b);
+}
+
+// Sidebar T4: "now", minutes, hours, a weekday within the week, then the date.
+function ago(at: string, now: number): string {
+  const t = new Date(at).getTime();
+  if (Number.isNaN(t)) {
+    return at;
+  }
+  const minutes = Math.floor((now - t) / 60_000);
+  if (minutes < 1) {
+    return "now";
+  }
+  if (minutes < 60) {
+    return `${String(minutes)}m`;
+  }
+  if (minutes < 24 * 60) {
+    return `${String(Math.floor(minutes / 60))}h`;
+  }
+  if (minutes < 7 * 24 * 60) {
+    return new Date(t).toLocaleDateString(undefined, { weekday: "short" });
+  }
+  return new Date(t).toLocaleDateString(undefined, { dateStyle: "medium" });
+}
+
+interface Group {
+  projectId: string;
+  path: string;
+  latest: string;
+  entries: SidebarEntry[];
+}
+
+// Sidebar T3: chats grouped by project, newest activity first, inside and across groups.
+function groupsOf(sidebar: Record<string, SidebarEntry>): Group[] {
+  const byProject = new Map<string, SidebarEntry[]>();
+  for (const entry of Object.values(sidebar)) {
+    const list = byProject.get(entry.info.projectId) ?? [];
+    list.push(entry);
+    byProject.set(entry.info.projectId, list);
+  }
+  const groups: Group[] = [];
+  for (const [projectId, entries] of byProject) {
+    entries.sort((a, b) =>
+      activityOf(b.info).localeCompare(activityOf(a.info)),
+    );
+    const newest = entries[0];
+    if (newest === undefined) {
+      continue;
+    }
+    const path =
+      entries.find((e) => e.info.projectPath != null)?.info.projectPath ??
+      newest.info.folder;
+    groups.push({ projectId, path, latest: activityOf(newest.info), entries });
+  }
+  return groups.sort((a, b) => b.latest.localeCompare(a.latest));
+}
+
 export function Sidebar({ store }: { store: AppStore }) {
   const sidebar = useAppState(store, (s) => s.sidebar);
   const open = useAppState(store, (s) => s.openChatId);
   const connected = useAppState(store, (s) => s.connection === "connected");
   const [menu, setMenu] = useState<string | null>(null);
-  const entries: SidebarEntry[] = Object.values(sidebar).sort((a, b) =>
-    b.info.createdAt.localeCompare(a.info.createdAt),
-  );
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [now, setNow] = useState(() => Date.now());
+  // T4, U6: the one minute timer runs only while the window is visible, and showing it refreshes the times at once.
+  useEffect(() => {
+    let timer: number | undefined;
+    const sync = () => {
+      window.clearInterval(timer);
+      timer = undefined;
+      if (document.visibilityState !== "hidden") {
+        setNow(Date.now());
+        timer = window.setInterval(() => {
+          setNow(Date.now());
+        }, 60_000);
+      }
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      document.removeEventListener("visibilitychange", sync);
+      window.clearInterval(timer);
+    };
+  }, []);
+  const groups = groupsOf(sidebar);
   const closeMenu = (chatId: string) => {
     setMenu(null);
     document
@@ -149,77 +249,135 @@ export function Sidebar({ store }: { store: AppStore }) {
         New chat <span className="hint">Ctrl+N</span>
       </button>
       <ul onKeyDown={moveFocus}>
-        {entries.map(({ info }) => {
-          const isOpen = info.chatId === open;
-          const name = folderName(info.folder);
+        {groups.map((group) => {
+          const name = folderName(group.path);
+          const shut = collapsed.has(group.projectId);
+          const newestFolder = group.entries[0]?.info.folder ?? group.path;
           return (
             <li
-              key={info.chatId}
-              ref={keepFocus}
-              className={isOpen ? "chat-item open" : "chat-item"}
-              data-chat={info.chatId}
+              key={group.projectId}
+              className="chat-group"
+              data-project={group.projectId}
             >
-              <button
-                type="button"
-                className={isOpen ? "chat-row open" : "chat-row"}
-                title={info.folder}
-                aria-current={isOpen ? "page" : undefined}
-                onClick={() => {
-                  store.openChat(info.chatId);
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setMenu(info.chatId);
-                }}
-              >
-                <span className="chat-folder">{name}</span>
-                <span className="chat-meta">
-                  <span className="chat-created">
-                    {created(info.createdAt)}
+              <div className="group-head">
+                <button
+                  type="button"
+                  className="group-toggle ghost"
+                  title={group.path}
+                  aria-expanded={!shut}
+                  onClick={() => {
+                    const next = new Set(collapsed);
+                    if (shut) {
+                      next.delete(group.projectId);
+                    } else {
+                      next.add(group.projectId);
+                    }
+                    setCollapsed(next);
+                  }}
+                >
+                  <span className="group-caret" aria-hidden="true">
+                    {shut ? "▸" : "▾"}
                   </span>
-                  {info.pendingAsk ? (
-                    <span className="state waiting">{CARD_COPY.badge}</span>
-                  ) : (
-                    <span className={`state ${info.state}`}>
-                      {STATE_LABEL[info.state] ?? info.state}
-                    </span>
-                  )}
-                </span>
-              </button>
-              <span className="row-actions">
+                  <span className="group-name">
+                    <Escaped text={name} />
+                  </span>
+                </button>
                 <button
                   type="button"
                   className="new-here ghost"
-                  aria-label={`Another chat in ${name}`}
-                  title="New chat in this folder"
+                  aria-label={`New chat in ${name}`}
+                  title={`New chat in ${folderName(newestFolder)}`}
                   disabled={!connected}
                   onClick={() => {
-                    void store.newChatIn(info.folder);
+                    void store.newChatIn(newestFolder);
                   }}
                 >
                   +
                 </button>
-                <button
-                  type="button"
-                  className="row-more ghost"
-                  aria-label={`More for ${name}`}
-                  aria-haspopup="menu"
-                  aria-expanded={menu === info.chatId}
-                  onClick={() => {
-                    setMenu(menu === info.chatId ? null : info.chatId);
-                  }}
-                >
-                  ⋯
-                </button>
-              </span>
-              {menu === info.chatId && (
-                <RowMenu
-                  store={store}
-                  chatId={info.chatId}
-                  onClose={() => {
-                    closeMenu(info.chatId);
-                  }}
-                />
+              </div>
+              {!shut && (
+                <ul className="group-chats">
+                  {group.entries.map(({ info }) => {
+                    const isOpen = info.chatId === open;
+                    const folder = folderName(info.folder);
+                    const title = info.title ?? folder;
+                    const elsewhere = !sameFolder(info.folder, group.path);
+                    return (
+                      <li
+                        key={info.chatId}
+                        ref={keepFocus}
+                        className={isOpen ? "chat-item open" : "chat-item"}
+                        data-chat={info.chatId}
+                      >
+                        <button
+                          type="button"
+                          className={isOpen ? "chat-row open" : "chat-row"}
+                          title={info.folder}
+                          aria-current={isOpen ? "page" : undefined}
+                          onClick={() => {
+                            store.openChat(info.chatId);
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            setMenu(info.chatId);
+                          }}
+                        >
+                          <span className="chat-folder chat-title">
+                            <Escaped text={title} />
+                          </span>
+                          <span className="chat-meta">
+                            <span className="chat-created">
+                              {ago(activityOf(info), now)}
+                              {elsewhere && (
+                                <>
+                                  {" · "}
+                                  <span className="chat-where">
+                                    <Escaped text={folder} />
+                                  </span>
+                                </>
+                              )}
+                            </span>
+                            {info.pendingAsk ? (
+                              <span className="state waiting">
+                                {CARD_COPY.badge}
+                              </span>
+                            ) : (
+                              <span className={`state ${info.state}`}>
+                                {STATE_LABEL[info.state] ?? info.state}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                        <span className="row-actions">
+                          <button
+                            type="button"
+                            className="row-more ghost"
+                            aria-label={`More for ${title}`}
+                            aria-haspopup="menu"
+                            aria-expanded={menu === info.chatId}
+                            onClick={() => {
+                              setMenu(
+                                menu === info.chatId ? null : info.chatId,
+                              );
+                            }}
+                          >
+                            ⋯
+                          </button>
+                        </span>
+                        {menu === info.chatId && (
+                          <RowMenu
+                            store={store}
+                            chatId={info.chatId}
+                            folder={info.folder}
+                            onClose={() => {
+                              closeMenu(info.chatId);
+                            }}
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
             </li>
           );
@@ -230,12 +388,10 @@ export function Sidebar({ store }: { store: AppStore }) {
 }
 
 function folderOf(store: AppStore, projectId: string): string {
-  const newest = Object.values(store.getSnapshot().sidebar)
-    .filter((e) => e.info.projectId === projectId)
-    .sort((a, b) => b.info.createdAt.localeCompare(a.info.createdAt))[0];
-  return newest === undefined
-    ? RULES_COPY.someProject
-    : folderName(newest.info.folder);
+  const group = groupsOf(store.getSnapshot().sidebar).find(
+    (g) => g.projectId === projectId,
+  );
+  return group === undefined ? RULES_COPY.someProject : folderName(group.path);
 }
 
 // R1, R2, Q17 to Q20: one line per project whose rules aren't ok, with the changes and Acknowledge, and C1's sentence.

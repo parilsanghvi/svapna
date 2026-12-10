@@ -20,4 +20,12 @@ lastSeq: number,
 /**
  * Whether a permission prompt or init offer waits for an answer (P2.4 A2).
  */
-pendingAsk: boolean, };
+pendingAsk: boolean, 
+/**
+ * When the chat was last active (sidebar T2); absent from an older daemon.
+ */
+lastActivityAt?: string | null, 
+/**
+ * The chat's title (sidebar T1), so a first message titles the row without a list reload; absent before one.
+ */
+title?: string | null, };

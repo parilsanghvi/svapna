@@ -12,4 +12,5 @@ mod jsonl;
 mod locks;
 mod perf_probe;
 mod projects;
+mod sidebar;
 mod usage;

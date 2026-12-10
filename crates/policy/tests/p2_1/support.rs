@@ -352,6 +352,35 @@ pub fn ctx_tmphome() -> Context {
     c
 }
 
+/// A path under the Git for Windows install folder G.
+pub fn g(rel: &str) -> String {
+    format!(r"{GIT_ROOT}\{rel}")
+}
+
+/// FS-MNT (10 Dec): FS0 plus install folders a wrongly mapped `fstab` spelling would reach, and `C:\work`.
+pub fn fs_mnt() -> Fs {
+    let mut fs = fs0().folder(r"C:\work").file(r"C:\work\x");
+    for d in [
+        r"mnt\c\w\repo",
+        r"c\w\repo",
+        "work",
+        r"opt\tools",
+        r"opt\other",
+        r"w\repo",
+    ] {
+        fs = fs.folder(&g(d)).file(&g(&format!(r"{d}\x")));
+    }
+    fs
+}
+
+/// CTX0 with this mount table, for the 10 Dec `fstab` contexts.
+pub fn ctx_mounts(drives_at_root: bool, unknown: &[&str]) -> Context {
+    let mut c = ctx0();
+    c.mounts.drives_at_root = drives_at_root;
+    c.mounts.unknown = unknown.iter().map(|u| (*u).to_owned()).collect();
+    c
+}
+
 /// CTX0, the standard context.
 pub fn ctx0() -> Context {
     Context {
@@ -359,9 +388,7 @@ pub fn ctx0() -> Context {
         start_folder: None,
         svapna_home: H.to_owned(),
         user_profile: PROFILE.to_owned(),
-        mounts: MountTable {
-            git_root: GIT_ROOT.to_owned(),
-        },
+        mounts: MountTable::shipped(GIT_ROOT),
         env: EnvVars {
             home: Some(PROFILE.to_owned()),
             user_profile: Some(PROFILE.to_owned()),

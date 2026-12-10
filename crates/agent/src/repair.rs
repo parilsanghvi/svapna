@@ -101,7 +101,7 @@ struct Repairer<'a> {
 impl Repairer<'_> {
     fn put(&mut self, event: ChatEvent, stored_only: Map<String, Value>) -> Result<(), StoreError> {
         let mut body = record_body(&event, stored_only);
-        let seq = self.store.append_message_quiet(self.chat, &body)?;
+        let seq = self.store.append_repair_quiet(self.chat, &body)?;
         body.insert("seq".to_owned(), Value::from(seq));
         self.target.apply(&body);
         self.stored.push((seq, event));

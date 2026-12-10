@@ -184,6 +184,10 @@ pub(crate) struct PathEnv {
     pub(crate) user_profile_var: Option<NormPath>,
     /// `/`.
     pub(crate) git_root: Option<NormPath>,
+    /// Whether `/<letter>/` is a drive (I3).
+    pub(crate) drives_at_root: bool,
+    /// Mount points the engine can't map, as component keys (I3).
+    pub(crate) unknown: Vec<Vec<String>>,
 }
 
 /// One component after the root: a name, or `..`.
@@ -306,19 +310,46 @@ fn push_parts(parts: &mut Vec<Part>, rest: &str) -> Result<(), PathProblem> {
     Ok(())
 }
 
+/// The component keys of a POSIX path as bash reads it, `..` applied lexically; `None` when a `..` climbs back to `/`, since bash would then pick another root than the engine (I3).
+fn posix_keys(text: &str) -> Option<Vec<String>> {
+    let mut keys: Vec<String> = Vec::new();
+    for comp in text.split(is_sep) {
+        match comp {
+            "" | "." => {}
+            ".." => {
+                keys.pop();
+                if keys.is_empty() {
+                    return None;
+                }
+            }
+            other => keys.push(key_of(trimmed(other))),
+        }
+    }
+    Some(keys)
+}
+
+/// A POSIX mount point as component keys, for [`PathEnv::unknown`].
+pub(crate) fn mount_keys(point: &str) -> Vec<String> {
+    point
+        .split(is_sep)
+        .filter(|c| !c.is_empty() && *c != ".")
+        .map(|c| key_of(trimmed(c)))
+        .collect()
+}
+
 /// The root and remaining text of a POSIX path under the mount table (I3, P5).
 fn posix_root<'a>(text: &'a str, env: &PathEnv) -> Result<(NormPath, &'a str), PathProblem> {
     let mut rest = text;
     loop {
-        let stripped = rest.trim_start_matches('/');
+        let stripped = rest.trim_start_matches(is_sep);
         if let Some(after) = stripped.strip_prefix("..")
-            && (after.is_empty() || after.starts_with('/'))
+            && (after.is_empty() || after.starts_with(is_sep))
         {
             rest = after;
             continue;
         }
         if let Some(after) = stripped.strip_prefix('.')
-            && (after.is_empty() || after.starts_with('/'))
+            && (after.is_empty() || after.starts_with(is_sep))
         {
             rest = after;
             continue;
@@ -326,15 +357,33 @@ fn posix_root<'a>(text: &'a str, env: &PathEnv) -> Result<(NormPath, &'a str), P
         rest = stripped;
         break;
     }
+    let keys = posix_keys(rest).ok_or(PathProblem::PosixSpecial)?;
     let first_end = rest.find(is_sep).unwrap_or(rest.len());
     let first = &rest[..first_end];
     let after = &rest[first_end..];
-    let git_root = || env.git_root.clone().ok_or(PathProblem::UnknownVariable);
     let mut chars = first.chars();
-    if let (Some(letter), None) = (chars.next(), chars.next())
-        && letter.is_ascii_alphabetic()
-    {
-        return Ok((NormPath::drive(letter), after));
+    let letter = match (chars.next(), chars.next()) {
+        (Some(c), None) if c.is_ascii_alphabetic() => Some(c),
+        _ => None,
+    };
+    // A line mounting `/` leaves the drives mapped; an unreadable table turns them off with drives_at_root.
+    let drive = env.drives_at_root && letter.is_some();
+    if env.unknown.iter().any(|m| {
+        if m.is_empty() {
+            !drive
+        } else {
+            keys.starts_with(m) || (!keys.is_empty() && m.starts_with(&keys))
+        }
+    }) {
+        return Err(PathProblem::PosixSpecial);
+    }
+    let git_root = || env.git_root.clone().ok_or(PathProblem::UnknownVariable);
+    if let Some(letter) = letter {
+        return if env.drives_at_root {
+            Ok((NormPath::drive(letter), after))
+        } else {
+            Err(PathProblem::PosixSpecial)
+        };
     }
     let lower = first.to_ascii_lowercase();
     match lower.as_str() {

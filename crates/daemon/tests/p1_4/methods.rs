@@ -62,15 +62,20 @@ async fn t113_t121_create_and_list() {
             "chatId",
             "createdAt",
             "folder",
+            "lastActivityAt",
             "lastSeq",
             "mode",
             "openTask",
             "pendingAsk",
             "projectId",
+            "projectPath",
             "state",
             "workspaceState"
-        ]
+        ],
+        "P1.6 sidebar: no title before a user message"
     );
+    assert_eq!(chats[0]["projectPath"], f.repo.display().to_string());
+    assert_eq!(chats[0]["lastActivityAt"], chats[0]["createdAt"]);
     assert_eq!(chats[0]["mode"], "ask", "P2.4 M1");
     assert_eq!(chats[0]["pendingAsk"], false, "P2.4 A2");
     assert_eq!(chats[0]["openTask"], false, "P2.5 PR1: no message yet");

@@ -1,7 +1,7 @@
-//! `connect_or_start` cases via the `ClientExe` stand-in (T-P1.1-19, 20, 22, 24 to 26, 32 to 38, 58, 59, 64 to 66, 89, 91, 93, 94).
+//! `connect_or_start` cases via the `ClientExe` stand-in (T-P1.1-19, 20, 22 to 26, 32 to 38, 58, 59, 64 to 66, 89, 91, 93, 94).
 
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -105,6 +105,79 @@ async fn t22_reuse_same_build() {
     assert_eq!(count_lines(&layout, "shutdown requested"), 0);
 }
 
+/// A hang guard for one client process: far above the client's own 10 s start window, which its outcome already enforces.
+const CLIENT_HANG: Duration = Duration::from_secs(60);
+
+/// T-P1.1-23: concurrent `connect_or_start` calls leave one daemon, and none fails on a token not yet written (C1, L1, S3, H2, K20).
+#[tokio::test]
+async fn t23_concurrent_clients() {
+    for round in 0..5 {
+        let layout = ClientLayout::new(true);
+        let start = Instant::now();
+        let mut children: Vec<_> = (0..4)
+            .map(|i| {
+                let mut c = layout.command();
+                c.env(
+                    "SVAPNA_TEST_RESULT",
+                    layout.dir.join(&format!("result{i}.json")),
+                );
+                c.spawn().expect("spawn")
+            })
+            .collect();
+        for (i, c) in children.iter_mut().enumerate() {
+            let status = loop {
+                if let Some(status) = c.try_wait().expect("wait") {
+                    break status;
+                }
+                if start.elapsed() > CLIENT_HANG {
+                    let _ = c.kill();
+                    panic!("round {round}: client {i} still running after {CLIENT_HANG:?}");
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            };
+            let text = std::fs::read_to_string(layout.dir.join(&format!("result{i}.json")))
+                .unwrap_or_default();
+            let run = super::support::ClientRun {
+                status,
+                result: serde_json::from_str(&text).unwrap_or(Value::Null),
+                elapsed: start.elapsed(),
+            };
+            assert!(
+                status.success() && run.ok().is_some(),
+                "round {round}: client {i} failed (K20: TokenUnreadable means it gave up on a token not yet written): {}",
+                run.result
+            );
+        }
+        assert!(
+            wait_for(Duration::from_secs(5), || !started_pids(&layout.home.path)
+                .is_empty()),
+            "round {round}: no daemon logged its start"
+        );
+        let alive = alive_started(&layout);
+        assert_eq!(alive.len(), 1, "round {round}: alive daemons {alive:?}");
+        let mut raw = Raw::open(&pipe_for(&layout.home.path)).await;
+        assert!(
+            raw.hello(&read_token(&layout.home.path).expect("token"))
+                .await
+                .get("result")
+                .is_some(),
+            "round {round}: the token file doesn't hold the survivor's token"
+        );
+        let refused = s3_reasons(&layout.home.path);
+        let starts = started_pids(&layout.home.path).len();
+        assert_eq!(
+            starts,
+            1,
+            "round {round}: more than one daemon got past S3 ({} refused)",
+            refused.len()
+        );
+        assert!(
+            refused.iter().all(|r| !r.is_empty()),
+            "round {round}: an S3 refusal without a reason: {refused:?}"
+        );
+    }
+}
+
 /// T-P1.1-24: a stale token from a killed daemon does not break start-up (C1, K20, H2).
 #[tokio::test]
 async fn t24_stale_token() {
@@ -127,7 +200,12 @@ async fn t24_stale_token() {
     }
 }
 
-/// T-P1.1-25: token problems with an already-running daemon fail at once (C1, K20).
+/// The client's re-read of a missing token (K20, 10 Dec): a run must wait at least this long.
+const TOKEN_WAIT_FLOOR: Duration = Duration::from_millis(3_900);
+/// A run that waited for the token gave up well before the 10 s start window: asserted on the best of the runs.
+const TOKEN_WAIT_CEILING: Duration = Duration::from_secs(9);
+
+/// T-P1.1-25: token problems with an already-running daemon: a wrong or unreadable token fails at once, a missing one after about 4 s (C1, K20, 10 Dec).
 #[tokio::test]
 async fn t25_token_problems_running_daemon() {
     for (variant, want) in [
@@ -146,24 +224,97 @@ async fn t25_token_problems_running_daemon() {
                 std::fs::create_dir(&token).expect("dir");
             }
         }
-        let hellos_before = hello_lines(&layout);
-        let run = layout.run_default();
-        assert_eq!(run.err(), Some(want), "variant {variant}: {}", run.result);
-        assert!(
-            run.connect() < AT_ONCE,
-            "variant {variant}: took {:?}",
-            run.connect()
-        );
-        if variant == "a" {
+        let mut times = Vec::new();
+        for attempt in 0..3 {
+            let hellos_before = hello_lines(&layout);
+            let run = layout.run_default();
             assert_eq!(
-                hello_lines(&layout) - hellos_before,
-                1,
-                "more than one hello attempt"
+                run.err(),
+                Some(want),
+                "variant {variant}, run {attempt}: {}",
+                run.result
             );
+            if variant == "a" {
+                assert_eq!(
+                    hello_lines(&layout) - hellos_before,
+                    1,
+                    "run {attempt}: more than one hello attempt"
+                );
+            }
+            if variant == "b" {
+                assert!(
+                    run.connect() >= TOKEN_WAIT_FLOOR,
+                    "variant b, run {attempt}: gave up after {:?}, without waiting for the token (K20)",
+                    run.connect()
+                );
+            }
+            times.push(run.connect());
         }
+        let best = times.iter().min().copied().unwrap_or_default();
+        let bound = if variant == "b" {
+            TOKEN_WAIT_CEILING
+        } else {
+            AT_ONCE
+        };
+        assert!(
+            best < bound,
+            "variant {variant}: best of {times:?} is not under {bound:?}"
+        );
         assert!(d.running());
         assert_eq!(started_pids(&layout.home.path), vec![d.pid()]);
     }
+}
+
+/// How long after the client's start the token is put back: well inside the client's 4 s wait.
+const PUT_BACK_AFTER: Duration = Duration::from_millis(1_500);
+/// A `connect_or_start` this long can only have waited for the token: a plain connect takes tens of milliseconds.
+const WAITED: Duration = Duration::from_millis(500);
+
+/// T-P1.1-25 (d) (K20, 10 Dec): a token written back while a client waits for it lets that client in; an attempt whose client started too late to wait is repeated.
+#[tokio::test]
+async fn t25_token_written_while_waiting() {
+    let layout = ClientLayout::new(true);
+    let mut d = TestDaemon::start(&layout.home.path);
+    let token = super::support::token_path(&layout.home.path);
+    let value = std::fs::read(&token).expect("token");
+    let mut waits = Vec::new();
+    for attempt in 0..3 {
+        std::fs::remove_file(&token).expect("delete");
+        let _ = std::fs::remove_file(layout.dir.join("result.json"));
+        let mut child = layout.command().spawn().expect("spawn client");
+        tokio::time::sleep(PUT_BACK_AFTER).await;
+        let temp = token.with_extension("test-tmp");
+        std::fs::write(&temp, &value).expect("write temp token");
+        std::fs::rename(&temp, &token).expect("put the token back");
+        let start = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().expect("wait") {
+                break status;
+            }
+            if start.elapsed() > CLIENT_HANG {
+                let _ = child.kill();
+                panic!("attempt {attempt}: the client still runs after {CLIENT_HANG:?}");
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        let text = std::fs::read_to_string(layout.dir.join("result.json")).unwrap_or_default();
+        let result: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        assert!(
+            status.success() && result.get("ok").is_some(),
+            "attempt {attempt}: client: {text}"
+        );
+        let connect = Duration::from_millis(result["connectMs"].as_u64().unwrap_or_default());
+        waits.push(connect);
+        if connect >= WAITED {
+            break;
+        }
+    }
+    assert!(
+        waits.iter().any(|w| *w >= WAITED),
+        "no attempt's client was waiting when the token came back: connect times {waits:?}"
+    );
+    assert!(d.running());
+    assert_eq!(started_pids(&layout.home.path), vec![d.pid()]);
 }
 
 fn hello_lines(layout: &ClientLayout) -> usize {

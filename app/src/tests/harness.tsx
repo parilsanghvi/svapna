@@ -277,7 +277,7 @@ export function shownText(): string {
   return copy.textContent;
 }
 
-// The app's pending timers: with anything focused, jsdom keeps its own focus-fixup interval going, so blur and let one tick clear it.
+// The app's pending timers, less a mounted sidebar's one 60 s timer while the window is visible (sidebar T4, checked by T-P1.6-216, 220); blurring first stops jsdom's own focus-fixup interval.
 export async function appTimerCount(): Promise<number> {
   act(() => {
     (document.activeElement as HTMLElement | null)?.blur();
@@ -285,7 +285,12 @@ export async function appTimerCount(): Promise<number> {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(20);
   });
-  return vi.getTimerCount();
+  const sidebar =
+    document.querySelector("nav.sidebar") === null ||
+    document.visibilityState === "hidden"
+      ? 0
+      : 1;
+  return vi.getTimerCount() - sidebar;
 }
 
 // Layout mock: a 800 x 600 rows viewport and 40 px rows, so TanStack Virtual computes a real window.

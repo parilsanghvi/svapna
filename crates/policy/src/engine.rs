@@ -128,6 +128,13 @@ fn prepare(c: &Context) -> Result<Ctx, String> {
         home: None,
         user_profile_var: None,
         git_root: path::parse_absolute(&c.mounts.git_root),
+        drives_at_root: c.mounts.drives_at_root,
+        unknown: c
+            .mounts
+            .unknown
+            .iter()
+            .map(|m| path::mount_keys(m))
+            .collect(),
     };
     let parse_var = |v: &Option<String>| v.as_deref().and_then(|v| parse_env_path(v, &partial));
     let env = PathEnv {

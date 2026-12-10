@@ -36,6 +36,9 @@ pub const DAEMON_EXE_NAME: &str = "svapna-daemon.exe";
 /// How long `connect_or_start` keeps retrying after it starts a daemon (C1).
 pub const START_WINDOW: Duration = Duration::from_secs(10);
 
+/// How long a call that did not start the daemon re-reads a missing token file, counted from the call's start (K20).
+pub const TOKEN_WAIT: Duration = Duration::from_secs(4);
+
 /// How long the client waits for a replaced daemon's pipe to disappear (K5).
 pub const REPLACE_WAIT: Duration = Duration::from_secs(6);
 
@@ -491,7 +494,11 @@ impl Context {
 
             let token = match read_token(&self.token) {
                 Ok(token) => token,
-                Err(_) if in_window => {
+                Err(e)
+                    if in_window
+                        || (e.kind() == io::ErrorKind::NotFound
+                            && call_start.elapsed() < TOKEN_WAIT) =>
+                {
                     drop(pipe);
                     sleep(RETRY_PAUSE).await;
                     continue;

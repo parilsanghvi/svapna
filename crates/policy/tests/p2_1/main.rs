@@ -14,6 +14,7 @@ mod a02_secrets;
 mod a03_nfp;
 mod a04_loose;
 mod a05_lookalike;
+mod a06_fstab;
 mod a06_paths;
 mod a07_cd;
 mod a08_files;

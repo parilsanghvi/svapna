@@ -397,12 +397,12 @@ function Get-WorkflowJobs([string]$Yaml) {
     return $jobs
 }
 
-# Evaluates a GitHub Actions if: expression for one state; $Vars maps context names (github.event_name, steps.x.outputs.y, needs.x.result) to values, $Status holds success, failure and cancelled. Throws on anything else.
+# Evaluates a GitHub Actions if: expression for one state; $Vars maps context names (github.event_name, steps.x.outputs.y, steps.x.outcome, needs.x.result) to values, $Status holds success, failure and cancelled. Throws on anything else.
 function Test-ActionsIf([string]$Expr, [hashtable]$Vars, [hashtable]$Status) {
     $e = Get-IfExpr $Expr
     if ($e -notmatch '\b(success|failure|cancelled|always)\(\)') { $e = "success() && ($e)" }
     $e = $e -replace '\balways\(\)', '$true' -replace '\bsuccess\(\)', '$s.success' -replace '\bfailure\(\)', '$s.failure' -replace '\bcancelled\(\)', '$s.cancelled'
-    $e = [regex]::Replace($e, '\b(github\.[\w.]+|steps\.[\w-]+\.outputs\.[\w-]+|needs\.[\w-]+\.result)\b', {
+    $e = [regex]::Replace($e, '\b(github\.[\w.]+|steps\.[\w-]+\.outputs\.[\w-]+|steps\.[\w-]+\.outcome|needs\.[\w-]+\.result)\b', {
             param($m)
             if (-not $Vars.ContainsKey($m.Value)) { throw "unknown context '$($m.Value)'" }
             "'" + $Vars[$m.Value] + "'"
@@ -440,7 +440,7 @@ Test-Case 'T-P1.0-28' 'workflow: named Windows image, PS 5.1 ci.ps1, SHA pins, n
         }
         foreach ($j in (Get-WorkflowJobs $y).Values) { if ($j.Head -match '(?m)^\s+continue-on-error:') { "${wf}: job $($j.Name) continues on error (N2)" } }
         if ($y -match '(?m)^\s+shell:\s*pwsh') { "${wf}: uses pwsh, not Windows PowerShell 5.1" }
-        # Only the event name, the scheduled run's cron, the weekly gate's output, the full run's build report and the run status; nothing a PR could set.
+        # Only the event name, the scheduled run's cron, the weekly gate's output, the full run's build report and outcome, and the run status; nothing a PR could set.
         foreach ($m in [regex]::Matches($y, '(?m)^\s+if:\s*(.+?)\s*$')) {
             $cond = Get-IfExpr $m.Groups[1].Value
             $allowedIf = @(
@@ -450,6 +450,7 @@ Test-Case 'T-P1.0-28' 'workflow: named Windows image, PS 5.1 ci.ps1, SHA pins, n
                 "(github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * 1')) && steps.daily.outputs.skip != 'true'",
                 "github.event_name == 'schedule' && (github.event.schedule != '11 18 * * 1' || steps.daily.outputs.skip == 'true')",
                 "!cancelled() && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true'",
+                "steps.full.outcome == 'success'",
                 "!cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success'"
             )
             if ($allowedIf -cnotcontains $cond) { "${wf}: if: condition outside the allowed mode/gate tests: '$cond' (N2, C24.1b)" }
@@ -571,8 +572,12 @@ function Get-StepStates {
                 foreach ($skip in $(if ($ev -eq 'workflow_dispatch' -or $cron -eq $advisoryCron) { @('') } else { @('', 'false', 'true') })) {
                     foreach ($ok in $(if ($cron -eq $advisoryCron) { @('') } else { @('', 'true') })) {
                         if ($skip -eq 'true' -and $ok) { continue }
-                        foreach ($st in @('success', 'failure', 'cancelled')) {
-                            @{ Vars = @{ 'github.event_name' = $ev; 'github.event.schedule' = $cron; 'github.ref' = $ref; 'github.ref_name' = ($ref -replace '^refs/(heads|tags|pull)/', ''); 'steps.daily.outputs.skip' = $skip; "steps.$fullId.outputs.build_ok" = $ok }; Status = @{ success = ($st -eq 'success'); failure = ($st -eq 'failure'); cancelled = ($st -eq 'cancelled') }; Label = "$ev$(if ($cron) { " '$cron'" }) on $ref, skip='$skip', build_ok='$ok', $st" }
+                        # The full step's outcome as GitHub reports it: skipped unless it ran (C24.1b, C24.15); a run that reported build_ok may still fail a later check (C24.4b).
+                        $fullRan = $ev -eq 'workflow_dispatch' -or ($ev -eq 'schedule' -and $cron -ceq $weeklyCron -and $skip -ne 'true')
+                        foreach ($out in $(if (-not $fullRan) { @('skipped') } elseif ($ok -eq 'true') { @('success', 'failure') } else { @('failure') })) {
+                            foreach ($st in @('success', 'failure', 'cancelled')) {
+                                @{ Vars = @{ 'github.event_name' = $ev; 'github.event.schedule' = $cron; 'github.ref' = $ref; 'github.ref_name' = ($ref -replace '^refs/(heads|tags|pull)/', ''); 'steps.daily.outputs.skip' = $skip; "steps.$fullId.outputs.build_ok" = $ok; "steps.$fullId.outcome" = $out }; Status = @{ success = ($st -eq 'success'); failure = ($st -eq 'failure'); cancelled = ($st -eq 'cancelled') }; Label = "$ev$(if ($cron) { " '$cron'" }) on $ref, skip='$skip', build_ok='$ok', full $out, $st" }
+                            }
                         }
                     }
                 }
@@ -683,12 +688,16 @@ Test-Case 'T-P1.0-81/258/284' 'a newer push to the same PR cancels the older run
     catch { "the concurrency expressions: $($_.Exception.Message)" }
 }
 
+# A ci.ps1 mode on a command line or in an argument array ('-Mode', 'launcher'), as the launcher step builds one.
+function Get-ModeRx([string]$Mode) { "-Mode('\s*,\s*'|\s+)$Mode\b" }
+
 Test-Case 'T-P1.0-82' 'mode per run kind: PR changed against its base with a debug build; weekly and manual full release; advisories daily and when the weekly gate skips (C24.1, C24.6, C24.7, C24.15)' {
     $run = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' })
     $pr = @($run | Where-Object { $_.If -eq "github.event_name == 'pull_request'" })
     $full = @($run | Where-Object { $_.Text -match '-Mode full\b' })
     $adv = @($run | Where-Object { $_.Text -match '-Mode advisories\b' })
-    if ($run.Count -ne 3) { "expected 3 ci.ps1 steps, found $($run.Count)" }
+    $lau = @($run | Where-Object { $_.Text -match (Get-ModeRx 'launcher') })
+    if ($run.Count -ne 4) { "expected 4 ci.ps1 steps (pull request, full, launcher, advisories), found $($run.Count)" }
     if ($pr.Count -ne 1) { 'no single pull_request ci.ps1 step' }
     else {
         $t = $pr[0].Text
@@ -706,6 +715,10 @@ Test-Case 'T-P1.0-82' 'mode per run kind: PR changed against its base with a deb
     elseif ($full[0].Text -notmatch '-Mode full' -or $full[0].Text -notmatch '-AppBuild release' -or $full[0].Text -match '-Base') { 'the full step is not -Mode full -AppBuild release' }
     if ($adv.Count -ne 1) { 'no single advisories ci.ps1 step for a skipped day (C24.7)' }
     elseif ($adv[0].Text -notmatch '-Mode advisories') { 'the skipped-day step does not use -Mode advisories' }
+    elseif ($adv[0].Text -match '-Base|-AppBuild') { 'the advisories step passes -Base or -AppBuild' }
+    if ($lau.Count -ne 1) { 'no single launcher ci.ps1 step (launcher L13, T-L-19)' }
+    elseif ($lau[0].If -cne "steps.$fullId.outcome == 'success'") { "the launcher step runs on '$($lau[0].If)', expected only after the full step passed (T-L-19)" }
+    elseif ($lau[0].Text -match '-AppBuild') { 'the launcher step passes -AppBuild' }
     $gate = @($ciSteps | Where-Object { $_.Text -match '(?m)^\s+id:\s*daily\s*$' })
     if ($gate.Count -ne 1) { 'no gate step with id: daily' }
     elseif ($gate[0].If -ne "github.event_name == 'schedule' && github.event.schedule == '$weeklyCron'") { "the gate runs on '$($gate[0].If)', expected the weekly run only (C24.15)" }
@@ -714,17 +727,18 @@ Test-Case 'T-P1.0-82' 'mode per run kind: PR changed against its base with a deb
     if ($co.Count -eq 1 -and $co[0].Text -notmatch 'persist-credentials:\s*false') { 'checkout keeps credentials' }
 }
 
-# C24.1, C24.1b, C24.7: in each state exactly the ci.ps1 steps of its mode run; a manual run runs the one full step whatever the gate.
+# C24.1, C24.1b, C24.7: in each state exactly the ci.ps1 steps of its mode run; a manual run runs the one full step whatever the gate; the launcher step runs exactly when the full step passed (launcher L13).
 function Test-CiStepRouting($Steps) {
     foreach ($s in (Get-StepStates)) {
         if (-not $s.Status.success) { continue }
         $ev = $s.Vars['github.event_name']
         $skip = $s.Vars['steps.daily.outputs.skip']
         $weekly = $ev -eq 'schedule' -and $s.Vars['github.event.schedule'] -ceq $weeklyCron
-        $want = [ordered]@{ changed = ($ev -eq 'pull_request'); full = ($ev -eq 'workflow_dispatch' -or ($weekly -and $skip -ne 'true')); advisories = ($ev -eq 'schedule' -and (-not $weekly -or $skip -eq 'true')) }
+        $fullRuns = $ev -eq 'workflow_dispatch' -or ($weekly -and $skip -ne 'true')
+        $want = [ordered]@{ changed = ($ev -eq 'pull_request'); full = $fullRuns; advisories = ($ev -eq 'schedule' -and (-not $weekly -or $skip -eq 'true')); launcher = ($fullRuns -and $s.Vars["steps.$fullId.outcome"] -eq 'success') }
         try { $ran = @($Steps | Where-Object { Test-ActionsIf $_.If $s.Vars $s.Status }) } catch { return "the ci.ps1 steps' if: $($_.Exception.Message)" }
         foreach ($mode in $want.Keys) {
-            $n = @($ran | Where-Object { $_.Text -match "-Mode $mode\b" }).Count
+            $n = @($ran | Where-Object { $_.Text -match (Get-ModeRx $mode) }).Count
             if ($n -ne [int]$want[$mode]) { return "($($s.Label)): $n $mode step(s) ran, expected $([int]$want[$mode])" }
         }
     }
@@ -753,6 +767,8 @@ Test-Case 'T-P1.0-251/252/259/279' 'a manual run runs the one full step whatever
     if ($full.Count -ne 1 -or $adv.Count -ne 1) { return }
     $withFull = { param($If) @((Copy-StepWithIf $full[0] $If)) + @($run | Where-Object { $_ -ne $full[0] }) }
     $withAdv = { param($If) @((Copy-StepWithIf $adv[0] $If)) + @($run | Where-Object { $_ -ne $adv[0] }) }
+    $lau = @($run | Where-Object { $_.Text -match (Get-ModeRx 'launcher') })
+    $withLau = { param($If) if ($lau.Count -eq 1) { @((Copy-StepWithIf $lau[0] $If)) + @($run | Where-Object { $_ -ne $lau[0] }) } else { $run } }
     $samples = @(
         @('the full step on the weekly run only', (& $withFull "github.event_name == 'schedule' && github.event.schedule == '$weeklyCron' && steps.daily.outputs.skip != 'true'")),
         @('the full step only when the gate says run', (& $withFull "github.event_name != 'pull_request' && steps.daily.outputs.skip == 'false'")),
@@ -761,7 +777,12 @@ Test-Case 'T-P1.0-251/252/259/279' 'a manual run runs the one full step whatever
         @('the full step on the advisory run', (& $withFull "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.daily.outputs.skip != 'true'")),
         @('advisories on a manual run', (& $withAdv "github.event_name != 'pull_request' && steps.daily.outputs.skip != 'false'")),
         @('advisories only when the gate says skip (the advisory run runs nothing)', (& $withAdv "github.event_name != 'pull_request' && steps.daily.outputs.skip == 'true'")),
-        @('a second, dispatch-only full step', ($run + @((Copy-StepWithIf $full[0] "github.event_name == 'workflow_dispatch'"))))
+        @('a second, dispatch-only full step', ($run + @((Copy-StepWithIf $full[0] "github.event_name == 'workflow_dispatch'")))),
+        @('the launcher step whenever the full run reported its builds (a dependency check may still have failed)', (& $withLau "steps.full.outputs.build_ok == 'true'")),
+        @('the launcher step on any run but a pull request', (& $withLau "github.event_name != 'pull_request'")),
+        @('the launcher step on the weekly run only', (& $withLau "github.event_name == 'schedule' && steps.full.outcome == 'success'")),
+        @('the launcher step even after the full step failed', (& $withLau "!cancelled() && steps.full.outcome != 'skipped'")),
+        @('a second launcher step on the advisory run', ($run + @((Copy-StepWithIf ([pscustomobject]@{ Name = 'launcher'; Text = 'run: scripts/ci.ps1 -Mode launcher' }) "github.event_name == 'schedule' && github.event.schedule == '$advisoryCron'"))))
     )
     foreach ($k in $samples) { if (-not (Test-CiStepRouting $k[1])) { "self-test: the routing check misses $($k[0])" } }
     if (-not (Test-GateRouting "github.event_name != 'pull_request'")) { 'self-test: the gate check misses a gate on workflow_dispatch' }
@@ -1103,7 +1124,7 @@ Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C24.6)' 
         $names = @([regex]::Matches($pt, '\$(\w+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
         if (($names -join ',') -ne 'AppBuild,Base,Mode') { "ci.ps1 parameters are '$($names -join ', ')', expected Mode, Base and AppBuild (C24.6)" }
         if ($pt -match '\[switch\]') { 'ci.ps1 has a [switch] parameter' }
-        if ($pt -notmatch "\[ValidateSet\('full',\s*'changed',\s*'advisories',\s*'hook'\)\]\[string\]\`$Mode\s*=\s*'full'") { 'ci.ps1 -Mode is not ValidateSet(full, changed, advisories, hook) with default full' }
+        if ($pt -notmatch "\[ValidateSet\('full',\s*'changed',\s*'advisories',\s*'hook',\s*'launcher'\)\]\[string\]\`$Mode\s*=\s*'full'") { 'ci.ps1 -Mode is not ValidateSet(full, changed, advisories, hook, launcher) with default full (launcher L13)' }
         if ($pt -notmatch "\[ValidateSet\('debug',\s*'release'\)\]\[string\]\`$AppBuild\s*=\s*'release'") { 'ci.ps1 -AppBuild is not ValidateSet(debug, release) with default release' }
     }
     # The summary path changes where the summary goes, never which checks run.
@@ -1594,7 +1615,7 @@ Test-Case 'T-P1.0-127/255/279' 'the saves run after the full run, only when it r
 
 $pruneStep = @($ciSteps | Where-Object { $_.Name -match '^Prune the target folder$' })
 
-Test-Case 'T-P1.0-130/224' 'the prune runs on the full-run path between the full run and the target save, on exactly four folders, logging sizes (C24.4c)' {
+Test-Case 'T-P1.0-130/224' 'the prune runs on the full-run path between the full run and the target save, on exactly five folders, target/installer included, logging sizes (C24.4c, launcher #66)' {
     if ($pruneStep.Count -ne 1) { "expected one prune step, found $($pruneStep.Count)"; return }
     $p = $pruneStep[0]
     Test-SaveCondition $p
@@ -1604,13 +1625,13 @@ Test-Case 'T-P1.0-130/224' 'the prune runs on the full-run path between the full
     if ($save.Count -eq 1 -and $pi -gt [array]::IndexOf($ciSteps, $save[0])) { 'the prune comes after the target save' }
     $script = Get-RunScript $p
     $dirs = @([regex]::Matches($script, "'(target[^']*)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
-    if (($dirs -join ',') -cne 'target/debug/incremental,target/release,target/tmp,target/ts-rs-scratch') { "224: the prune names '$($dirs -join ', ')'" }
+    if (($dirs -join ',') -cne 'target/debug/incremental,target/installer,target/release,target/tmp,target/ts-rs-scratch') { "224: the prune names '$($dirs -join ', ')'" }
     if ($script -match 'Remove-Item') { 'the prune uses Remove-Item, which can follow a junction or stop on a long path; it uses rd' }
     $rd = @([regex]::Matches($script, '(?im)^.*\brd\b.*$') | ForEach-Object { $_.Value.Trim() } | Where-Object { $_ -notmatch '^#' })
     if ($rd.Count -ne 1 -or $rd[0] -cne 'cmd.exe /d /c rd /s /q "$full"') { "the prune does not run one rd /s /q on each listed folder's full path: '$($rd -join ' | ')'" }
     $fullLine = @($script -split "`r?`n" | Where-Object { $_ -match '^\s*\$full\s*=' } | ForEach-Object { $_.Trim() })
     if ($fullLine.Count -ne 1 -or $fullLine[0] -cne '$full = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).ProviderPath $dir))') { "the full path is not resolved against the PowerShell location: '$($fullLine -join ' | ')'" }
-    if ($script -notmatch [regex]::Escape("foreach (`$dir in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp'))")) { '224: the prune does not loop over the four folders, listed literally' }
+    if ($script -notmatch [regex]::Escape("foreach (`$dir in @('target/release', 'target/installer', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp'))")) { '224: the prune does not loop over the five folders, listed literally' }
     if ($script -match '(?i)(?<![\w-])-Path\s|\*|-Filter|-Include|Get-ChildItem[^\r\n]*target/') { '224: the prune matches folders by pattern, which could take target/tmpx' }
     if ($script -notmatch '\$LASTEXITCODE -ne 0 -or \(Test-Path -LiteralPath \$dir\)' -or $script -notmatch '(?m)^if \(\$failed\.Count -gt 0\) \{ throw ') { '226: a folder rd leaves behind is not counted, or the step does not fail at the end' }
     if ($script -notmatch '(?i)before' -or $script -notmatch '(?i)after') { 'the prune does not log the size before and after' }
@@ -1624,12 +1645,12 @@ function Write-PruneFile([string]$Path) {
     [System.IO.File]::WriteAllBytes($long, (New-Object byte[] 4096))
 }
 
-Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: removes four, with read-only, long-path and junction content in target/tmp; keeps the rest and the junction''s target; tolerates missing ones; reports a failure (C24.4c)' {
+Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: removes five, target/installer included, with read-only, long-path and junction content in target/tmp; keeps the rest and the junction''s target; tolerates missing ones; reports a failure (C24.4c)' {
     if ($pruneStep.Count -ne 1) { 'no prune step'; return }
     $script = Get-RunScript $pruneStep[0]
-    $keep = @('target/debug/deps/keep', 'target/debug/build/keep', 'target/debug/.fingerprint/keep', 'target/CACHEDIR.TAG', 'target/tmpx/keep')
-    $gone = @('target/release/x', 'target/debug/incremental/y', 'target/ts-rs-scratch/z', 'target/tmp/other.txt', 'target/tmp/svapna-lab/lab1/.git/objects/ab/cd')
-    $four = @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')
+    $keep = @('target/debug/deps/keep', 'target/debug/build/keep', 'target/debug/.fingerprint/keep', 'target/CACHEDIR.TAG', 'target/tmpx/keep', 'target/installerx/keep')
+    $gone = @('target/release/x', 'target/installer/release/svapna.exe', 'target/debug/incremental/y', 'target/ts-rs-scratch/z', 'target/tmp/other.txt', 'target/tmp/svapna-lab/lab1/.git/objects/ab/cd')
+    $five = @('target/release', 'target/installer', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')
     foreach ($case in @('full', 'missing', 'missing-tmp', 'locked', 'locked-tmp', 'moved')) {
         $d = New-TempDir 'prune'
         $outside = New-TempDir 'prune-outside'
@@ -1637,7 +1658,7 @@ Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: r
         $junction = $false
         $files = switch ($case) {
             'missing' { $keep + @('target/debug/incremental/y', 'target/tmp/other.txt') }
-            'missing-tmp' { $keep + @('target/release/x', 'target/debug/incremental/y', 'target/ts-rs-scratch/z') }
+            'missing-tmp' { $keep + @('target/release/x', 'target/installer/release/svapna.exe', 'target/debug/incremental/y', 'target/ts-rs-scratch/z') }
             default { $keep + $gone }
         }
         foreach ($f in $files) { Write-PruneFile (Join-Path $d $f) }
@@ -1658,7 +1679,7 @@ Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: r
             if ($case -eq 'locked') { $lock = [System.IO.File]::Open((Join-Path $d 'target/release/x'), 'Open', 'Read', 'None') }
             if ($case -eq 'locked-tmp') { $lock = [System.IO.File]::Open((Join-Path $d 'target/tmp/other.txt'), 'Open', 'Read', 'None') }
             if ($case -eq 'moved') {
-                # The process folder is a decoy holding the same four folders; only the PowerShell location is the fixture.
+                # The process folder is a decoy holding the same five folders; only the PowerShell location is the fixture.
                 $decoy = New-TempDir 'prune-decoy'
                 foreach ($f in $gone) { Write-PruneFile (Join-Path $decoy $f) }
                 $r = Invoke-StepScript ("Set-Location -LiteralPath '$d'`n" + $script) $decoy @{}
@@ -1676,17 +1697,17 @@ Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: r
             'locked' {
                 if ($r.Code -eq 0) { '133: the prune hid a failed delete' }
                 elseif ($r.Text -notmatch 'could not prune: target/release') { "133: the failure does not name the folder: $($r.Text)" }
-                foreach ($f in @('target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "133: $f is still there after target/release failed" } }
+                foreach ($f in @('target/installer', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "133: $f is still there after target/release failed" } }
                 if (@([regex]::Matches($r.Text, '\d[\d.,]*\s*[KMG]i?B')).Count -lt 2) { "133: no size before and after in the log: $($r.Text)" }
             }
             'locked-tmp' {
                 if ($r.Code -eq 0) { '226b: the prune hid a failed delete in target/tmp' }
                 elseif ($r.Text -notmatch 'could not prune: target/tmp') { "226b: the failure does not name target/tmp: $($r.Text)" }
-                foreach ($f in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch')) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "226b: $f is still there after target/tmp failed" } }
+                foreach ($f in @('target/release', 'target/installer', 'target/debug/incremental', 'target/ts-rs-scratch')) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "226b: $f is still there after target/tmp failed" } }
             }
             default {
                 if ($r.Code -ne 0) { "${case}: the prune failed (exit $($r.Code)): $($r.Text)" }
-                foreach ($f in $four) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "${case}: $f is still there" } }
+                foreach ($f in $five) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "${case}: $f is still there" } }
                 if (@([regex]::Matches($r.Text, '\d[\d.,]*\s*[KMG]i?B')).Count -lt 2) { "${case}: no size before and after in the log: $($r.Text)" }
             }
         }
@@ -3438,19 +3459,276 @@ Test-Case 'T-L-56' 'the NSIS downloads are recorded and match the pinned CLI (N3
     if ($utilsHash.Success -and -not $cli.ToUpperInvariant().Contains($utilsHash.Groups[1].Value.ToUpperInvariant())) { 'the nsis_tauri_utils hash in versions.md is not the pinned CLI''s' }
 }
 
-Test-Case 'T-L-19 (wiring pending)' 'the C6 addendum, no NSIS cache, no PR installer build; launcher-la2.ps1 refuses off CI (L13, LC2, LC3, LC4)' {
+# --- Launcher #66 (10 Dec): the install tests in the weekly and manual full runs; T-L-19, T-L-20, T-L-59.
+$launcherStep = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' -and $_.Text -match (Get-ModeRx 'launcher') })
+$launcherEnv = if ($launcherStep.Count -eq 1) { [regex]::Match($launcherStep[0].Text, '(?m)^\s+(\w+):\s*\$\{\{\s*steps\.([\w-]+)\.outputs\.sha\s*\}\}\s*$') } else { $null }
+$launcherBaseId = if ($launcherEnv -and $launcherEnv.Success) { $launcherEnv.Groups[2].Value } else { '' }
+$launcherBaseStep = @(if ($launcherBaseId) { $ciSteps | Where-Object { $_.Id -eq $launcherBaseId } })
+
+# The lines of a step's run: | block, dedented.
+function Get-StepScript($Step) {
+    $lines = @($Step.Text -split "`r?`n")
+    $i = 0
+    while ($i -lt $lines.Count -and $lines[$i] -notmatch '^\s+run:\s*\|\s*$') { $i++ }
+    if ($i -ge $lines.Count - 1) { return '' }
+    $ind = [regex]::Match($lines[$i], '^\s*').Length + 2
+    $body = New-Object System.Collections.Generic.List[string]
+    foreach ($l in $lines[($i + 1)..($lines.Count - 1)]) {
+        if ($l.Trim() -eq '') { $body.Add(''); continue }
+        if ($l.Length -lt $ind -or $l.Substring(0, $ind).Trim() -ne '') { break }
+        $body.Add($l.Substring($ind))
+    }
+    $body -join "`n"
+}
+
+# Runs the baseline step's script with Invoke-RestMethod stubbed; returns the GITHUB_OUTPUT lines and the URIs it asked for.
+function Invoke-BaselineStep([string]$Script, $Response, [string]$Throw) {
+    $out = Join-Path ([System.IO.Path]::GetTempPath()) ('svapna-tl19-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.txt')
+    $names = @('GITHUB_OUTPUT', 'GITHUB_WORKFLOW_REF', 'GITHUB_API_URL', 'GITHUB_REPOSITORY', 'GH_TOKEN')
+    $saved = @{}
+    foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
+    $uris = New-Object System.Collections.Generic.List[string]
+    try {
+        $env:GITHUB_OUTPUT = $out
+        $env:GITHUB_WORKFLOW_REF = 'o/r/.github/workflows/ci.yml@refs/heads/main'
+        $env:GITHUB_API_URL = 'https://api.invalid'
+        $env:GITHUB_REPOSITORY = 'o/r'
+        $env:GH_TOKEN = 'not-a-token'
+        $sb = [scriptblock]::Create($Script)
+        $err = ''
+        try {
+            & {
+                function Invoke-RestMethod { param($Uri, $Headers, [switch]$UseBasicParsing) $uris.Add("$Uri"); if ($Throw) { throw $Throw }; $Response }
+                & $sb
+            } 6>$null | Out-Null
+        }
+        catch { $err = $_.Exception.Message }
+        $lines = if (Test-Path -LiteralPath $out) { @([System.IO.File]::ReadAllLines($out)) } else { @() }
+        @{ Lines = $lines; Uris = @($uris); Error = $err }
+    }
+    finally {
+        foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $saved[$n], 'Process') }
+        Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# Runs the launcher step's script in a child powershell with powershell stubbed to log its arguments and exit with $Code.
+function Invoke-LauncherStep([string]$Script, [string]$EnvName, [string]$Value, [int]$Code) {
+    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('svapna-tl19-step-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void](New-Item -ItemType Directory -Force -Path $tmp)
+    $saved = [Environment]::GetEnvironmentVariable($EnvName, 'Process')
+    try {
+        $step = Join-Path $tmp 'step.ps1'
+        $harness = Join-Path $tmp 'harness.ps1'
+        $log = Join-Path $tmp 'args.txt'
+        [System.IO.File]::WriteAllText($step, $Script)
+        [System.IO.File]::WriteAllText($harness, @'
+param([string]$Step, [string]$Log, [int]$Code)
+function powershell { [IO.File]::WriteAllText($Log, ($args -join "`n")); $global:LASTEXITCODE = $Code }
+. ([scriptblock]::Create([IO.File]::ReadAllText($Step)))
+'@)
+        [Environment]::SetEnvironmentVariable($EnvName, $Value, 'Process')
+        $r = Invoke-Native 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $harness, '-Step', $step, '-Log', $log, '-Code', "$Code")
+        $argv = if (Test-Path -LiteralPath $log) { @([System.IO.File]::ReadAllText($log) -split "`n") } else { @() }
+        @{ Code = $r.Code; Args = $argv }
+    }
+    finally {
+        [Environment]::SetEnvironmentVariable($EnvName, $saved, 'Process')
+        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Test-Case 'T-L-19' 'the launcher install tests run only in the weekly and manual full runs, after the full run passed, against the last passing weekly full run; no NSIS cache (L13, LC2, LC3, LC4, C24.1b, C24.15)' {
     $p10 = Read-Text 'docs/specs/p1.0-bootstrap.md'
-    if ($p10 -notmatch '(?m)^- \*\*C6 \(launcher L13, LC3\):\*\*.*only when launcher files changed') { 'P1.0 lacks the C6 addendum for the conditional bundling step' }
+    if ($p10 -notmatch '(?m)^- \*\*C6 \(launcher L13, LC3\):\*\*.*weekly and manual full runs.*only when launcher files changed') { 'P1.0 lacks the C6 addendum for the conditional bundling step in the weekly and manual full runs' }
     $yml = Read-Text '.github/workflows/ci.yml'
     if ($yml -match '(?i)\\tauri\\|NSIS-|LOCALAPPDATA') { 'the workflow caches the NSIS download (LC2 says no NSIS cache)' }
-    if ($yml -match 'build-installer\.ps1|launcher-la2\.ps1') {
-        if ($yml -notmatch "(?ms)if: github\.event_name == 'schedule'[^\r\n]*\r?\n[^\r\n]*run:[^\r\n]*launcher-la2\.ps1") { 'launcher-la2.ps1 runs outside a schedule-only step' }
+    foreach ($c in @($ciSteps | Where-Object { $_.Uses -like 'actions/cache*' })) { if ($c.Text -match '(?i)nsis|tauri[\\/]|AppData') { "$($c.Name): caches the NSIS download or Tauri's tool folder (LC2)" } }
+    if ($yml -match 'build-installer\.ps1|launcher-la2\.ps1') { 'the workflow names build-installer.ps1 or launcher-la2.ps1 itself; only ci.ps1 -Mode launcher runs them' }
+    if ($launcherStep.Count -ne 1) { "expected one ci.ps1 -Mode launcher step, found $($launcherStep.Count)"; return }
+    $lau = $launcherStep[0]
+    if ($lau.Text -notmatch '(?m)^\s+shell:\s*powershell\s*$') { 'the launcher step does not run under Windows PowerShell 5.1 (shell: powershell)' }
+    if (-not $launcherBaseId) { 'the launcher step reads no steps.<id>.outputs.sha into its environment'; return }
+    $stepScript = Get-StepScript $lau
+    if (-not $stepScript) { 'the launcher step has no run: | script'; return }
+    $envName = $launcherEnv.Groups[1].Value
+    # An empty baseline goes to ci.ps1 as no -Base at all; an empty native argument would be dropped by PowerShell 5.1.
+    foreach ($k in @(@('', 0, ''), @('', 7, ''), @('0123456789abcdef0123456789abcdef01234567', 0, ' -Base 0123456789abcdef0123456789abcdef01234567'), @('abc123', 3, ' -Base abc123'))) {
+        $r = Invoke-LauncherStep $stepScript $envName $k[0] $k[1]
+        $label = if ($k[0]) { "baseline '$($k[0])'" } else { 'no baseline' }
+        $got = ($r.Args -join ' ')
+        if ($got -notmatch "^-NoProfile -ExecutionPolicy Bypass -File scripts[\\/]ci\.ps1 -Mode launcher$([regex]::Escape($k[2]))$") { "launcher step, ${label}: ran powershell '$got', expected -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode launcher$($k[2])" }
+        if ($r.Code -ne $k[1]) { "launcher step, ${label}: exited $($r.Code) when ci.ps1 exited $($k[1]), so the run's result is not ci.ps1's (LC4)" }
     }
-    else { Write-Host '     note: the daily LA2 step is not wired into the workflow yet (deferred to a follow-up PR)' }
+    if ($launcherBaseStep.Count -ne 1) { "no single step with id $launcherBaseId"; return }
+    $bs = $launcherBaseStep[0]
+    $iFull = if ($fullStep.Count -eq 1) { [array]::IndexOf($ciSteps, $fullStep[0]) } else { -1 }
+    $iBase = [array]::IndexOf($ciSteps, $bs)
+    $iLau = [array]::IndexOf($ciSteps, $lau)
+    if (-not ($iFull -ge 0 -and $iFull -lt $iBase -and $iBase -lt $iLau)) { "steps out of order: full $iFull, baseline $iBase, launcher $iLau; expected full, then the baseline, then the launcher step" }
+    foreach ($x in @($bs, $lau)) {
+        if ($x.If -cne "steps.$fullId.outcome == 'success'") { "$($x.Name): if is '$($x.If)', expected only steps.$fullId.outcome == 'success'" }
+        if ($x.Text -match '(?m)^\s+continue-on-error:') { "$($x.Name): continues on error, so a failure would not fail the run (LC4)" }
+    }
+    foreach ($o in @($ciSteps | Where-Object { $_ -ne $lau -and $_.Text -match (Get-ModeRx 'launcher') })) { "$($o.Name) also passes -Mode launcher" }
+    $saveTarget = @($ciSteps | Where-Object { $_.Uses -like 'actions/cache/save@*' -and $_.Text -match '(?m)^\s+path:\s*target/?\s*$' })
+    $prune = @($ciSteps | Where-Object { $_.Name -eq 'Prune the target folder' })
+    if ($saveTarget.Count -eq 1 -and [array]::IndexOf($ciSteps, $saveTarget[0]) -gt $iLau -and -not ($prune.Count -eq 1 -and $prune[0].Text -match 'target/installer')) { 'the launcher step runs before the target cache is saved and the prune keeps target/installer, so the installer''s release build is saved for pull requests that never use it (C24.4c)' }
+    $kinds = @{}
+    foreach ($st in (Get-StepStates)) {
+        $want = $st.Status.success -and $st.Vars["steps.$fullId.outcome"] -eq 'success'
+        foreach ($x in @($bs, $lau)) {
+            try { $got = Test-ActionsIf $x.If $st.Vars $st.Status } catch { return "$($x.Name): $($_.Exception.Message)" }
+            if ($got -ne $want) { return "$($x.Name): runs=$got for ($($st.Label)), expected $want" }
+        }
+        if ($want) { $kinds["$($st.Vars['github.event_name']) $($st.Vars['github.event.schedule']) skip=$($st.Vars['steps.daily.outputs.skip'])"] = $true }
+    }
+    $ran = @($kinds.Keys | Sort-Object)
+    foreach ($k in $ran) { if ($k -notmatch "^(workflow_dispatch  skip=|schedule $([regex]::Escape($weeklyCron)) skip=(|false))$") { "the launcher steps run in '$k', outside the weekly run that ran in full and the manual run" } }
+    if (-not ($ran -match '^workflow_dispatch')) { 'the launcher steps never run in a manual run' }
+    if (-not ($ran -match '^schedule')) { 'the launcher steps never run in the weekly run' }
+    if ($bs.Text -notmatch '(?m)^\s+shell:\s*powershell\s*$') { 'the baseline step does not run under Windows PowerShell 5.1' }
+    if ($bs.Text -notmatch '(?m)^\s+GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}\s*$') { 'the baseline step does not read runs with the workflow''s own token' }
+    $script = Get-StepScript $bs
+    if (-not $script) { 'the baseline step has no run: | script'; return }
+    $runs = { param($List) [pscustomobject]@{ workflow_runs = @($List | ForEach-Object { [pscustomobject]@{ display_title = $_[0]; head_sha = $_[1] } }) } }
+    $cases = @(
+        @('the newest weekly full run', (& $runs @(@('CI daily advisory checks', 'a1'), @('CI weekly full run', 'b2'), @('CI weekly full run', 'c3'))), '', 'b2'),
+        @('a manual run and a weekly title in another case are not weekly full runs', (& $runs @(@('CI manual full run', 'd4'), @('ci weekly full run', 'e5'), @('CI weekly full run ', 'f6'))), '', ''),
+        @('no runs', (& $runs @()), '', ''),
+        @('the API fails', $null, 'HTTP 500', '')
+    )
+    foreach ($c in $cases) {
+        $r = Invoke-BaselineStep $script $c[1] $c[2]
+        if ($r.Error) { "baseline step, $($c[0]): it failed ($($r.Error)); it must write an empty sha instead"; continue }
+        $sha = @($r.Lines | Where-Object { $_ -match '^sha=' })
+        if ($sha.Count -ne 1 -or $sha[0] -cne "sha=$($c[3])") { "baseline step, $($c[0]): wrote '$($r.Lines -join ' | ')', expected 'sha=$($c[3])'" }
+        foreach ($u in $r.Uris) {
+            if ($u -notmatch '/repos/o/r/actions/workflows/ci\.yml/runs\?' -or $u -notmatch '[?&]event=schedule(&|$)' -or $u -notmatch '[?&]status=success(&|$)') { "baseline step asks '$u', not this workflow's successful scheduled runs" }
+        }
+        if ($r.Uris.Count -eq 0) { "baseline step, $($c[0]): it never read the runs" }
+    }
     $la2 = Read-Text 'scripts/tests/launcher-la2.ps1'
     if ($la2 -notmatch '\$env:GITHUB_ACTIONS\s+-ne\s+''true''' -or $la2 -notmatch '\$env:RUNNER_ENVIRONMENT\s+-ne\s+''github-hosted''') { 'launcher-la2.ps1 lacks its GitHub-hosted runner guard' }
     $top = @(($la2 -split "`r?`n") | Where-Object { $_ -match '^\S' -and $_ -notmatch '^(#|function |\}|\)|\[CmdletBinding\(\)\]|param\(|Set-StrictMode |\$ErrorActionPreference |\$OutputEncoding )' })
     if ($top.Count -eq 0 -or $top[0] -ne 'Assert-GitHubHostedRunner') { "launcher-la2.ps1's first top-level statement is not its guard: $(if ($top.Count) { $top[0] })" }
+}
+
+# ci.ps1's Test-LauncherChange, loaded from its AST.
+$launcherCheckLoadError = $null
+try {
+    $lc = @($ciAst2.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Test-LauncherChange' }, $false))
+    if ($lc.Count -ne 1) { throw "ci.ps1 has $($lc.Count) definitions of Test-LauncherChange" }
+    . ([scriptblock]::Create($lc[0].Extent.Text))
+}
+catch { $launcherCheckLoadError = $_.Exception.Message }
+
+Test-Case 'T-L-20 (unit)' 'the launcher-change check: each launcher file counts, other files do not, no baseline counts (L13, LC3, C24.2)' {
+    if ($launcherCheckLoadError) { "could not load Test-LauncherChange: $launcherCheckLoadError"; return }
+    $yes = @('scripts/build-installer.ps1', 'scripts/update-app.ps1', 'scripts/dev-app.ps1', 'scripts\dev-app.ps1', 'scripts/tests/launcher-la2.ps1', 'app/src-tauri/tauri.conf.json', 'app/src-tauri/tauri.release.conf.json', 'app/src-tauri/installer-hooks.nsh', 'app/src-tauri/installer-english.nsh', 'app/src-tauri/installer-french.nsh', 'Cargo.lock', 'app/package.json', 'app/pnpm-lock.yaml', 'scripts\build-installer.ps1', 'app\src-tauri\installer-hooks.nsh', 'app\src-tauri\tauri.release.conf.json', 'app\pnpm-lock.yaml')
+    foreach ($p in $yes) { if ((Test-LauncherChange @($p)) -ne $true) { "$p alone: false, expected true" } }
+    $no = @('docs/x.md', 'crates/agent/src/lib.rs', 'app/src-tauri/Cargo.toml', 'app/src-tauri/tauri.windows.conf.json', 'app/src-tauri/src/installer-hooks.nsh', 'crates/x/Cargo.lock', 'app/node_modules/x/package.json', 'scripts/tests/launcher-on-demand.ps1', 'docs/launcher.md', 'docs/specs/launcher.md')
+    foreach ($p in $no) { if ((Test-LauncherChange @($p)) -ne $false) { "$p alone: true, expected false" } }
+    if ((Test-LauncherChange @('docs/x.md', 'crates/agent/src/lib.rs')) -ne $false) { 'docs/x.md with crates/agent/src/lib.rs: true, expected false' }
+    if ((Test-LauncherChange @('docs/x.md', 'app/package.json', 'crates/agent/src/lib.rs')) -ne $true) { 'a launcher file among others: false, expected true' }
+    if ((Test-LauncherChange @()) -ne $false) { 'an empty list (no change since the baseline): true, expected false' }
+    if ((Test-LauncherChange $null) -ne $true) { '$null (no baseline): false, expected true (fail closed)' }
+}
+
+# Runs ci.ps1's launcher-mode block in a child powershell, in a scratch repo, with the steps stubbed; returns the log lines and exit code.
+function Invoke-LauncherMode([string]$Repo, [string]$Base) {
+    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('svapna-tl59-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void](New-Item -ItemType Directory -Force -Path $tmp)
+    try {
+        $harness = Join-Path $tmp 'harness.ps1'
+        $log = Join-Path $tmp 'log.txt'
+        [System.IO.File]::WriteAllText($harness, @'
+param([string]$Root, [string]$Repo, [string]$Log, [string]$Base = '')
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+. (Join-Path $Root 'scripts/common.ps1')
+$ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $Root 'scripts/ci.ps1'), [ref]$null, [ref]$null)
+$fn = @($ast.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Test-LauncherChange' }, $false))
+. ([scriptblock]::Create($fn[0].Extent.Text))
+$blk = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Clauses[0].Item1.Extent.Text -eq "`$Mode -eq 'launcher'" })
+if ($blk.Count -ne 1) { [IO.File]::AppendAllText($Log, "blocks=$($blk.Count)`n"); exit 3 }
+function Add-StepLog([string]$Name, [string]$Status, $Seconds, [string]$Why) { [IO.File]::AppendAllText($Log, "log:${Status}:$Name`n") }
+function Invoke-Step([string]$Name, [scriptblock]$Command) { [IO.File]::AppendAllText($Log, "step:$($Command.ToString().Trim())|why:$($script:stepWhy)`n"); $script:stepWhy = '' }
+function Write-Summary { }
+function Stop-Ci([string]$Message) { [IO.File]::AppendAllText($Log, "stop:$Message`n"); exit 1 }
+$script:stepWhy = ''
+$script:summary = @{ Mode = 'launcher'; Base = ''; FailClosed = ''; Records = @(); Result = '' }
+$Mode = 'launcher'
+Set-Location -LiteralPath $Repo
+. ([scriptblock]::Create($blk[0].Extent.Text))
+[IO.File]::AppendAllText($Log, "fell-through`n")
+exit 4
+'@)
+        $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $harness, '-Root', $root, '-Repo', $Repo, '-Log', $log)
+        if ($Base) { $argList += @('-Base', $Base) }
+        $r = Invoke-Native 'powershell' $argList
+        $lines = if (Test-Path -LiteralPath $log) { @([System.IO.File]::ReadAllLines($log)) } else { @() }
+        @{ Code = $r.Code; Lines = $lines }
+    }
+    finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'T-L-59 (unit)' 'ci.ps1 -Mode launcher: no, unreadable, unknown or pre-launcher-tests baseline runs the tests; build-installer then launcher-la2 only when a launcher file changed; otherwise a reported skip (L13, LC3, LC4, C24.2)' {
+    $ciText = Read-Text 'scripts/ci.ps1'
+    if ($ciText -notmatch "\[ValidateSet\([^)]*'launcher'[^)]*\)\]\[string\]\`$Mode") { 'ci.ps1 -Mode does not accept launcher' }
+    $inv = @($ciAst2.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Invoke-Step' }, $false))
+    if ($inv.Count -ne 1 -or $inv[0].Extent.Text -notmatch '\$code\s*=\s*\$LASTEXITCODE' -or $inv[0].Extent.Text -notmatch '(?s)if \(\$code -ne 0\).*Stop-Ci') { 'Invoke-Step does not stop ci.ps1 on a non-zero exit code, so a failed install test would not fail the run (LC4)' }
+    $blk = @($ciAst2.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Clauses[0].Item1.Extent.Text -eq '$Mode -eq ''launcher''' })
+    if ($blk.Count -ne 1) { "ci.ps1 has $($blk.Count) top-level 'if (`$Mode -eq 'launcher')' blocks, expected 1"; return }
+    $bt = $blk[0].Extent.Text
+    if ($bt -match '\b(cargo|pnpm)\b') { 'the launcher block runs cargo or pnpm itself; only build-installer.ps1 builds' }
+    $ci = Read-Text 'docs/ci.md'
+    if ($ci -notmatch '(?m)^- `-Mode launcher -Base <commit>`:.*fail') { 'docs/ci.md does not describe -Mode launcher and its fail-closed baseline' }
+    $repo = Join-Path ([System.IO.Path]::GetTempPath()) ('svapna-tl59-repo-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void](New-Item -ItemType Directory -Force -Path (Join-Path $repo 'docs'))
+    try {
+        $git = { param([string[]]$A) $r = Invoke-Native 'git' (@('-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false') + $A) $null $repo; if ($r.Code -ne 0) { throw "git $($A -join ' ') failed ($($r.Code))" }; $r.Out }
+        $commit = { param([string]$Path, [string]$Text) $f = Join-Path $repo $Path; [void](New-Item -ItemType Directory -Force -Path (Split-Path $f)); [System.IO.File]::WriteAllText($f, $Text); & $git @('add', '-A') | Out-Null; & $git @('commit', '-q', '-m', $Path) | Out-Null; "$(& $git @('rev-parse', 'HEAD'))".Trim() }
+        & $git @('init', '-q') | Out-Null
+        $noCi = & $commit 'README.md' 'r'
+        $oldCi = & $commit 'scripts/ci.ps1' '# a ci.ps1 from before the launcher install tests'
+        & $commit 'scripts/ci.ps1' 'function Test-LauncherChange($Paths) { }' | Out-Null
+        $a = & $commit 'docs/x.md' 'a'
+        & $commit 'docs/x.md' 'b' | Out-Null
+        $c = & $commit 'crates/agent/src/lib.rs' 'c'
+        & $commit 'Cargo.lock' 'd' | Out-Null
+        $tree = "$(& $git @('rev-parse', 'HEAD^{tree}'))".Trim()
+        $runsBoth = { param($R, [string]$Label)
+            $steps = @($R.Lines | Where-Object { $_ -like 'step:*' })
+            if ($R.Code -ne 0) { "${Label}: exit $($R.Code), expected 0 with the steps stubbed: $($R.Lines -join ' | ')" }
+            elseif ($steps.Count -ne 2 -or $steps[0] -notmatch 'scripts[\\/]build-installer\.ps1' -or $steps[1] -notmatch 'scripts[\\/]tests[\\/]launcher-la2\.ps1') { "${Label}: ran '$($R.Lines -join ' | ')', expected build-installer.ps1 then launcher-la2.ps1" }
+            elseif ($steps[0] -notmatch '\|why:\S' -or $steps[1] -notmatch '\|why:\S') { "${Label}: a step has no reason: $($steps -join ' | ')" }
+        }
+        $closed = [ordered]@{ 'no baseline' = @('', 'no passing weekly full run'); 'a baseline git does not have' = @('deadbeefdeadbeefdeadbeefdeadbeefdeadbeef', 'not available'); 'a baseline that is not a commit' = @($tree, 'not available'); 'a baseline that is not a revision' = @('not a commit', 'not available'); 'a baseline with no scripts/ci.ps1' = @($noCi, 'predates the launcher install tests'); 'a baseline whose ci.ps1 has no Test-LauncherChange' = @($oldCi, 'predates the launcher install tests') }
+        foreach ($label in $closed.Keys) {
+            $r = Invoke-LauncherMode $repo $closed[$label][0]
+            & $runsBoth $r $label
+            $first = @($r.Lines | Where-Object { $_ -like 'step:*' })
+            if ($first.Count -eq 0 -or $first[0] -notmatch "why:fail closed: .*$([regex]::Escape($closed[$label][1]))") { "${label}: the reason does not say it failed closed because of '$($closed[$label][1])': $($r.Lines -join ' | ')" }
+        }
+        foreach ($k in @(@('Cargo.lock changed since the baseline', $c), @('a launcher file among other changes', $a))) {
+            $r = Invoke-LauncherMode $repo $k[1]
+            & $runsBoth $r $k[0]
+            if (@($r.Lines | Where-Object { $_ -like 'step:*why:launcher files changed*' }).Count -ne 2) { "$($k[0]): the reason does not name the changed launcher files: $($r.Lines -join ' | ')" }
+        }
+        & $commit 'docs/y.md' 'e' | Out-Null
+        $head1 = "$(& $git @('rev-parse', 'HEAD~1'))".Trim()
+        foreach ($k in @(@('only docs changed since the baseline', $head1), @('the baseline is HEAD', "$(& $git @('rev-parse', 'HEAD'))".Trim()))) {
+            $r = Invoke-LauncherMode $repo $k[1]
+            if ($r.Code -ne 0) { "$($k[0]): exit $($r.Code), expected 0: $($r.Lines -join ' | ')" }
+            if (@($r.Lines | Where-Object { $_ -like 'step:*' }).Count) { "$($k[0]): ran $($r.Lines -join ' | '), expected the tests skipped" }
+            if (-not @($r.Lines | Where-Object { $_ -like 'log:skipped:*' }).Count) { "$($k[0]): the skip is not reported in the summary log" }
+            if (@($r.Lines | Where-Object { $_ -eq 'fell-through' }).Count) { "$($k[0]): launcher mode went on into the other steps" }
+        }
+        $r = Invoke-LauncherMode $repo $c
+        if (@($r.Lines | Where-Object { $_ -eq 'fell-through' }).Count) { 'after the install tests, launcher mode went on into the other steps' }
+    }
+    finally { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 Write-Host ''

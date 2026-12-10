@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// P1.7 follow-ups in the window: the breakaway notice (F2) and new chat in this folder (F3) (T-P1.6-192, 195 to 201), layer 1.
+// P1.7 follow-ups in the window: the breakaway notice (F2) and new chat in this folder (F3, with sidebar T5's header + and row menu) (T-P1.6-192, 195 to 201), layer 1.
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import type { ChatState } from "../generated/ChatState";
@@ -60,12 +60,49 @@ function headerPlus(): HTMLButtonElement {
   });
 }
 
-function rowPlus(folderName: string): HTMLButtonElement {
+// Sidebar T5: the + sits on the project group's header, named after the group.
+function groupPlus(folderName: string): HTMLButtonElement {
   return within(
     screen.getByRole("navigation", { name: "Chats" }),
   ).getByRole<HTMLButtonElement>("button", {
-    name: `Another chat in ${folderName}`,
+    name: `New chat in ${folderName}`,
   });
+}
+
+function itemOf(chatId: string): HTMLElement {
+  const item = document.querySelector<HTMLElement>(
+    `.chat-item[data-chat="${chatId}"]`,
+  );
+  if (item === null) {
+    throw new Error(`no row ${chatId}`);
+  }
+  return item;
+}
+
+// Sidebar T5: the row's ⋯ menu keeps New chat in this folder; opening it renders the menu at once.
+function menuNewHere(chatId: string): HTMLButtonElement {
+  const more = itemOf(chatId).querySelector<HTMLButtonElement>(".row-more");
+  if (more === null) {
+    throw new Error(`no menu button on ${chatId}`);
+  }
+  fireEvent.click(more);
+  return within(itemOf(chatId)).getByRole<HTMLButtonElement>("menuitem", {
+    name: "New chat in this folder",
+  });
+}
+
+// The ⋯ button toggles the menu shut; Esc may be taken by a blocking card first.
+function closeMenu(chatId: string): void {
+  const more = itemOf(chatId).querySelector<HTMLButtonElement>(".row-more");
+  if (more !== null && itemOf(chatId).querySelector(".row-menu") !== null) {
+    fireEvent.click(more);
+  }
+}
+
+function newChatButton(): HTMLButtonElement {
+  return within(
+    screen.getByRole("navigation", { name: "Chats" }),
+  ).getByRole<HTMLButtonElement>("button", { name: /^New chat Ctrl\+N$/ });
 }
 
 function ctrlShiftN(target: Window | Element = window, key = "N"): boolean {
@@ -162,9 +199,10 @@ describe("new chat in this folder (F3, A19)", () => {
     expectOnlyKnownCommands(s.fr);
   });
 
-  test("T-P1.6-196 each row's + creates in its own folder without opening the row's chat first", async () => {
+  test("T-P1.6-196 (sidebar T5) the group header's + and the row menu create in that folder without opening the row's chat first; rows have no + of their own", async () => {
     const s = await twoChats();
-    const plus = rowPlus("c2-folder");
+    expect(document.querySelectorAll(".chat-item .new-here")).toHaveLength(0);
+    const plus = groupPlus("c2-folder");
     expect(plus.tagName).toBe("BUTTON");
     expect(plus.tabIndex).toBeGreaterThanOrEqual(0);
     fireEvent.click(plus);
@@ -175,12 +213,15 @@ describe("new chat in this folder (F3, A19)", () => {
       { chatId: "n1", afterSeq: 0 },
     ]);
     expect(s.store.getSnapshot().openChatId).toBe("n1");
-    fireEvent.click(rowPlus("c1-folder"));
+    fireEvent.click(menuNewHere("c1"));
     await settle();
     expect(s.fr.requests("chat.create")).toEqual([
       { folder: C2 },
       { folder: C1 },
     ]);
+    expect(s.fr.requests("chat.subscribe").map((p) => p.chatId)).not.toContain(
+      "c2",
+    );
     expect(s.fr.commands("pick_folder")).toHaveLength(0);
   });
 
@@ -222,12 +263,7 @@ describe("new chat in this folder (F3, A19)", () => {
     fireEvent.keyDown(window, { key: "n", ctrlKey: true });
     await settle();
     await openChat(s, "c1");
-    fireEvent.click(
-      within(screen.getByRole("navigation", { name: "Chats" })).getByRole(
-        "button",
-        { name: /^New chat/ },
-      ),
-    );
+    fireEvent.click(newChatButton());
     await settle();
     expect(s.fr.commands("pick_folder")).toHaveLength(2);
     expect(s.fr.requests("chat.create")).toEqual([
@@ -245,7 +281,8 @@ describe("new chat in this folder (F3, A19)", () => {
   test("T-P1.6-199 every entry point follows S3: the project card in both orders, folderNotFound copy, the git notice", async () => {
     const entries: [string, string, () => void][] = [
       ["header", C1, () => fireEvent.click(headerPlus())],
-      ["row", C2, () => fireEvent.click(rowPlus("c2-folder"))],
+      ["group", C2, () => fireEvent.click(groupPlus("c2-folder"))],
+      ["menu", C2, () => fireEvent.click(menuNewHere("c2"))],
       ["keys", C1, () => ctrlShiftN()],
     ];
     for (const [name, folder, trigger] of entries) {
@@ -317,7 +354,7 @@ describe("new chat in this folder (F3, A19)", () => {
     ).not.toBe("");
   });
 
-  test("T-P1.6-200 both + buttons and Ctrl+Shift+N do nothing while not connected, exactly like New chat", async () => {
+  test("T-P1.6-200 the + buttons, the row menu's New chat in this folder and Ctrl+Shift+N do nothing while not connected, exactly like New chat", async () => {
     const states: [string, () => ReturnType<typeof conn>][] = [
       ["connecting", () => conn("connecting")],
       ["reconnecting", () => conn("reconnecting")],
@@ -335,15 +372,16 @@ describe("new chat in this folder (F3, A19)", () => {
     const s = await twoChats();
     for (const [name, item] of states) {
       await push(s, [item()]);
-      const newChat = within(
-        screen.getByRole("navigation", { name: "Chats" }),
-      ).getByRole<HTMLButtonElement>("button", { name: /^New chat/ });
-      expect(newChat.disabled, name).toBe(true);
+      expect(newChatButton().disabled, name).toBe(true);
       expect(headerPlus().disabled, name).toBe(true);
-      expect(rowPlus("c1-folder").disabled, name).toBe(true);
-      expect(rowPlus("c2-folder").disabled, name).toBe(true);
+      expect(groupPlus("c1-folder").disabled, name).toBe(true);
+      expect(groupPlus("c2-folder").disabled, name).toBe(true);
+      const here = menuNewHere("c2");
+      expect(here.disabled, name).toBe(true);
       fireEvent.click(headerPlus());
-      fireEvent.click(rowPlus("c2-folder"));
+      fireEvent.click(groupPlus("c2-folder"));
+      fireEvent.click(here);
+      closeMenu("c2");
       ctrlShiftN();
       await settle();
       expect(s.fr.requests("chat.create"), name).toHaveLength(0);
@@ -351,7 +389,10 @@ describe("new chat in this folder (F3, A19)", () => {
     }
     await push(s, [CONNECTED]);
     expect(headerPlus().disabled).toBe(false);
-    expect(rowPlus("c2-folder").disabled).toBe(false);
+    expect(groupPlus("c2-folder").disabled).toBe(false);
+    const here = menuNewHere("c2");
+    expect(here.disabled).toBe(false);
+    closeMenu("c2");
     fireEvent.click(headerPlus());
     await settle();
     expect(s.fr.requests("chat.create")).toEqual([{ folder: C1 }]);

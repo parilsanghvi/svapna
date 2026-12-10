@@ -1376,11 +1376,16 @@ describe("U5: sidebar rows (S2, X1)", () => {
     ).toBeTruthy();
   });
 
-  test("T-UI-U5-08 every row has its + in the page, shown on hover, focus within and the open row, hidden without leaving the tab order", async () => {
+  test("T-UI-U5-08 every row has its ⋯ in the page (the + is on the group header since sidebar T5), shown on hover, focus within and the open row, hidden without leaving the tab order", async () => {
     await threeChats("c2");
     for (const id of ["c1", "c2", "c3"]) {
       expect(
-        within(itemOf(id)).getByRole("button", { name: /^Another chat in / }),
+        within(itemOf(id)).getByRole("button", { name: /^More for / }),
+      ).toBeTruthy();
+      expect(itemOf(id).querySelector(".new-here")).toBeNull();
+      const group = must(itemOf(id).closest<HTMLElement>(".chat-group"));
+      expect(
+        within(group).getByRole("button", { name: `New chat in ${id}-folder` }),
       ).toBeTruthy();
     }
     const all = rules(await source("../styles.css"));
@@ -1426,7 +1431,7 @@ describe("U5: sidebar rows (S2, X1)", () => {
     expect(pill.textContent.trim()).not.toBe("");
   });
 
-  test("T-UI-U5-11 rows are newest created first, and a state change does not reorder them", async () => {
+  test("T-UI-U5-11 rows are newest first (createdAt without lastActivityAt, sidebar T2), and a state change without lastActivityAt does not reorder them", async () => {
     const s = await threeChats("c2");
     const order = () =>
       Array.from(document.querySelectorAll(".chat-item")).map((li) =>

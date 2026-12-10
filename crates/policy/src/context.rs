@@ -2,12 +2,34 @@
 
 use serde::{Deserialize, Serialize};
 
-/// How Git Bash's POSIX roots map to Windows paths (I3); `/<letter>/…` always maps to `<LETTER>:\…` and `/tmp` never maps (P5).
+/// How Git Bash's POSIX roots map to Windows paths (I3); `/tmp` never maps (P5), nor does anything `etc\fstab` changes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MountTable {
     /// Where `/` (with `/usr`, `/bin`, `/etc`, `/mingw64`) points: the Git for Windows install folder.
     pub git_root: String,
+    /// Whether `/<letter>/…` maps to `<LETTER>:\…`: only when `etc\fstab` puts the drive prefix at `/`.
+    #[serde(default = "drives_at_root")]
+    pub drives_at_root: bool,
+    /// POSIX mount points the engine can't map: every one `etc\fstab` names; a path at, under or above one (other than `/`) is unresolvable.
+    #[serde(default)]
+    pub unknown: Vec<String>,
+}
+
+const fn drives_at_root() -> bool {
+    true
+}
+
+impl MountTable {
+    /// Git for Windows' shipped table: drives at `/`, the rest under `git_root`.
+    #[must_use]
+    pub fn shipped(git_root: impl Into<String>) -> Self {
+        Self {
+            git_root: git_root.into(),
+            drives_at_root: true,
+            unknown: Vec::new(),
+        }
+    }
 }
 
 /// The values of the only environment variables the engine knows (I4).

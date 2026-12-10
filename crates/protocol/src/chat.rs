@@ -101,6 +101,15 @@ pub struct ChatInfo {
     /// Whether the chat has an open task, which Mark done, Close task and Discard act on (P2.5 PR1).
     #[serde(default)]
     pub open_task: bool,
+    /// Its title, from its first user message (sidebar T1); absent before one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// When it was last active, RFC 3339 in UTC (sidebar T2); absent from an older daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_activity_at: Option<String>,
+    /// Where its project was last seen, for the sidebar's group header (sidebar T3); absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_path: Option<String>,
 }
 
 /// Result of `chat.list` (M3).
@@ -461,6 +470,12 @@ pub struct ChatStateChangedParams {
     /// Whether a permission prompt or init offer waits for an answer (P2.4 A2).
     #[serde(default)]
     pub pending_ask: bool,
+    /// When the chat was last active (sidebar T2); absent from an older daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_activity_at: Option<String>,
+    /// The chat's title (sidebar T1), so a first message titles the row without a list reload; absent before one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// Params of `chat.toolResult` (P1.6 I5).

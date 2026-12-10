@@ -1,4 +1,4 @@
-//! The daemon side of P2.8: T-P2.8-01 b, 03, 05, 07, 29 (start-up repair and missing events), 33 (chat.delete) and 36.
+//! The daemon side of P2.8: T-P2.8-01 b, 03, 05, 07, 29 (start-up repair and missing events), 33 (chat.delete) and 36; T-P1.6-224 (the repair is not activity).
 
 use std::path::Path;
 
@@ -189,6 +189,50 @@ async fn t29_start_up_repair() {
     let d = restart(&w, d, &opts).await;
     assert_eq!(trecs(&d, &chat, "broughtBack").len(), 1, "repair runs once");
     assert_eq!(recs(&d, &chat, "taskBroughtBack").len(), 1);
+}
+
+/// T-P1.6-224 (sidebar T2; PR 144 review), W5: the start-up bring-back repair stores `taskBroughtBack` but leaves `lastActivityAt` as it was.
+#[tokio::test]
+async fn t29_bring_back_repair_keeps_last_activity() {
+    let w = world8("p28-d29la");
+    let opts = Opts::default();
+    let d = start(&w, "p28-d29la", &opts);
+    let mut a = d.client().await;
+    let (chat, _, _) = clone_chat(&d, &mut a, &w).await;
+    d.tt.push(calls(&[wr("one.txt", "1"), finish("one")]));
+    let _ = go(&d, &mut a, &chat).await;
+    eventually("the bring-back", || {
+        !recs(&d, &chat, "taskBroughtBack").is_empty()
+    })
+    .await;
+    drop(a);
+    let id = chat.clone();
+    let old = "2026-01-02T03:04:05.000Z";
+    let d = crash_at(&w, d, &opts, |home: &Path| {
+        keep_tasks(home, &id, |r| r["type"] != "broughtBack");
+        keep_messages(home, &id, |r| r["type"] != "taskBroughtBack");
+        let m = home.join("chats").join(&id).join("meta.json");
+        let mut meta: Value =
+            serde_json::from_str(&std::fs::read_to_string(&m).expect("meta")).expect("json");
+        meta["lastActivityAt"] = json!(old);
+        std::fs::write(&m, meta.to_string()).expect("meta");
+    })
+    .await;
+    assert_eq!(recs(&d, &chat, "taskBroughtBack").len(), 1, "repaired");
+    let mut c = d.client().await;
+    let list = c.call("chat.list", json!({})).await;
+    let info = list["result"]["chats"]
+        .as_array()
+        .and_then(|l| l.iter().find(|x| x["chatId"] == chat))
+        .cloned()
+        .unwrap_or_else(|| panic!("{list}"));
+    assert_eq!(info["lastActivityAt"], old, "{info}");
+    let meta: Value = serde_json::from_str(
+        &std::fs::read_to_string(d.home().join("chats").join(&chat).join("meta.json"))
+            .expect("meta"),
+    )
+    .expect("json");
+    assert_eq!(meta["lastActivityAt"], old, "{meta}");
 }
 
 /// T-P2.8-33 a (daemon), X1, A-8: deleting a chat whose tasks were all brought back deletes its clone; a held task keeps it.
