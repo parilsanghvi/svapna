@@ -22,7 +22,7 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct HttpRequest {
     /// The method, for example `POST`.
     pub method: String,
-    /// The path and query, e.g. `/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse`.
+    /// The path and query, e.g. `/v1/models/gemini-4-hydrogen:streamGenerateContent?alt=sse`.
     pub path: String,
     /// The key, for the `x-goog-api-key` header only.
     pub api_key: Secret,

@@ -8,7 +8,7 @@ use svapna_provider::{
 };
 
 use super::support::{
-    Capture, H, MODEL, last, raw, request, respond, retries, simple, usage_event, user,
+    Capture, H, MODEL, PFX, last, raw, request, respond, retries, simple, usage_event, user,
 };
 
 fn count(n: u64) -> FakeExchange {
@@ -35,7 +35,7 @@ async fn body_len(req: svapna_provider::CallRequest) -> usize {
     h.requests()[0].body.len()
 }
 
-/// T-P1.3-27: counted input over the TPM: only countTokens is sent (A5, E3, D4, V6).
+/// T-P1.3-27 and T-GV-02: counted input over the TPM: only countTokens is sent, on the one prefix (A5, E3, D4, V6, GV2).
 #[tokio::test(start_paused = true)]
 async fn t27_counted_over_tpm() {
     let capture = Capture::install();
@@ -48,7 +48,7 @@ async fn t27_counted_over_tpm() {
     assert!(h.stream_requests().is_empty());
     assert_eq!(
         h.count_requests()[0].path,
-        "/v1beta/models/gemini-4-hydrogen:countTokens"
+        format!("{PFX}gemini-4-hydrogen:countTokens")
     );
     assert_eq!(h.count_requests()[0].api_key.expose(), h.key);
     assert!(usage_event(&events).is_none(), "V6: {events:?}");
@@ -327,7 +327,7 @@ async fn t96_unsafe_model_names() {
     ));
 }
 
-/// T-P1.3-97: safe model names reach the URL unchanged (G1).
+/// T-P1.3-97 and T-GV-04: safe model names reach the URL unchanged, on the one prefix (G1, GV1).
 #[tokio::test(start_paused = true)]
 async fn t97_safe_model_names() {
     for name in [
@@ -344,7 +344,7 @@ async fn t97_safe_model_names() {
         let _ = h.run(req).await;
         assert_eq!(
             h.requests()[0].path,
-            format!("/v1beta/models/{name}:streamGenerateContent?alt=sse")
+            format!("{PFX}{name}:streamGenerateContent?alt=sse")
         );
     }
 }

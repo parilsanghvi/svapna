@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse"
+    "path": "/v1/models/gemini-4-hydrogen:streamGenerateContent?alt=sse"
   },
   "response": {
     "status": 429,

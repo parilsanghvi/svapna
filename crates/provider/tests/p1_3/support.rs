@@ -17,6 +17,9 @@ use svapna_provider::{
 /// The default wake model.
 pub const MODEL: &str = "gemini-4-hydrogen";
 
+/// The API path prefix every request uses (gemini-v1-store GV1); `/v1beta/models/` if GK1 fails.
+pub const PFX: &str = "/v1/models/";
+
 /// The fixtures folder.
 pub fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

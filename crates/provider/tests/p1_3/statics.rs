@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use svapna_provider::gemini::response::{FINISH_REASONS, FinishClass, finish_class};
 
-use super::support::{fixture, fixtures_dir};
+use super::support::{PFX, fixture, fixtures_dir};
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -170,7 +170,7 @@ fn t123_tests_never_use_the_real_store() {
     }
 }
 
-/// T-P1.3-128: the synthetic fixture inventory (F5, V22).
+/// T-P1.3-128 and T-GV-06: the synthetic fixture inventory, each path on the build's prefix and endpoint (F5, V22, GV-A1).
 #[test]
 fn t128_fixture_inventory() {
     let required = [
@@ -208,7 +208,16 @@ fn t128_fixture_inventory() {
             name.starts_with("synthetic-"),
             "{name} is not labelled (no live fixtures yet)"
         );
-        assert!(f.request.path.starts_with("/v1beta/models/"), "{name}");
+        let endpoint = if name.starts_with("synthetic-count-tokens") {
+            ":countTokens"
+        } else {
+            ":streamGenerateContent?alt=sse"
+        };
+        assert_eq!(
+            f.request.path,
+            format!("{PFX}gemini-4-hydrogen{endpoint}"),
+            "{name}"
+        );
         for (h, _) in &f.response.headers {
             assert!(
                 svapna_provider::fixture::ALLOWED_HEADERS.contains(&h.as_str()),
@@ -291,5 +300,113 @@ fn t117_t132_recorded() {
     assert!(
         wake.contains("legacy"),
         "wake-loop.md lacks the legacy note"
+    );
+}
+
+/// The API version in PFX (`v1` or `v1beta`) and the path text of the other one, which nothing may hold.
+fn versions() -> (&'static str, &'static str) {
+    if PFX.contains("v1beta") {
+        ("v1beta", "/v1/models")
+    } else {
+        ("v1", "v1beta")
+    }
+}
+
+/// T-GV-06: a synthetic body that quotes the API version names PFX's.
+#[test]
+fn gv06_synthetic_bodies_name_the_version() {
+    let (version, _) = versions();
+    let other = if version == "v1" { "v1beta" } else { "v1" };
+    for e in std::fs::read_dir(fixtures_dir())
+        .expect("dir")
+        .filter_map(Result::ok)
+    {
+        let name = e.file_name().to_string_lossy().to_string();
+        let body = fixture(name.trim_end_matches(".json")).body();
+        assert!(
+            !body.contains(&format!("API version {other},")),
+            "{name} quotes {other}"
+        );
+    }
+    assert!(
+        fixture("synthetic-404")
+            .body()
+            .contains(&format!("API version {version},"))
+    );
+}
+
+/// T-GV-07: no other API version in the product, the scripts or the fixtures (GV1, GV2).
+#[test]
+fn gv07_no_other_version() {
+    let (_, other) = versions();
+    let out = std::process::Command::new("git")
+        .current_dir(repo())
+        .args([
+            "grep",
+            "-n",
+            "-F",
+            "-e",
+            other,
+            "--",
+            ":(glob)crates/*/src/**",
+            ":(glob)crates/provider/tests/fixtures/**",
+            ":(glob)app/src/**",
+            ":(glob)app/src-tauri/src/**",
+            ":(glob)scripts/**",
+        ])
+        .output()
+        .expect("git");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{other} found or grep failed:\n{text}"
+    );
+}
+
+/// T-GV-08: the recorder builds its paths with the provider's functions, so it uses the one prefix (GV2).
+#[test]
+fn gv08_recorder_uses_the_prefix() {
+    let src = read("crates/provider/src/bin/record_fixture.rs");
+    for f in ["count_tokens_path", "stream_path"] {
+        assert!(src.contains(f), "the recorder does not use {f}");
+    }
+    assert!(
+        !src.contains("/models/"),
+        "the recorder spells a path itself"
+    );
+}
+
+/// T-GV-16: docs/versions.md records the `store` field with a source and a date (GS3).
+#[test]
+fn gv16_store_recorded() {
+    let doc = read("docs/versions.md");
+    let row = doc.lines().find(|l| {
+        l.starts_with('|')
+            && (l.contains("`store`")
+                || l.contains("store: false")
+                || l.contains("\"store\": false"))
+    });
+    let row = row.expect("docs/versions.md has no row for the store field");
+    assert!(row.contains("2026-"), "no date: {row}");
+    assert!(row.contains("http"), "no source: {row}");
+}
+
+/// T-GV-25: docs/versions.md records GK1's seven results and the API version they decided (GK-A1).
+#[test]
+#[ignore = "until Paril runs GK1 (T-GV-17 to 24) and the results are recorded"]
+fn gv25_gk1_recorded() {
+    let doc = read("docs/versions.md");
+    let (version, _) = versions();
+    assert!(doc.contains("GK1"), "no GK1 results");
+    for item in 1..=7 {
+        assert!(
+            doc.contains(&format!("GK1.{item}")) || doc.contains(&format!("GK1 item {item}")),
+            "GK1 item {item} not recorded"
+        );
+    }
+    assert!(
+        doc.contains(&format!("`{version}`")),
+        "the API version {version} is not recorded"
     );
 }
