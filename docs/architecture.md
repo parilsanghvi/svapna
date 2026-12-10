@@ -2,7 +2,7 @@
 
 > svapna (Sanskrit: "dream") is an agentic AI coding harness that dreams at night to improve itself alongside its human.
 
-**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md), [task orchestrator](deep-dives/orchestrator.md), [first build slice](deep-dives/first-slice.md), [Auto mode safety check](deep-dives/auto-mode.md), [OS sandbox (parked)](deep-dives/os-sandbox.md). Open questions are listed at the end.
+**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md), [task orchestrator](deep-dives/orchestrator.md), [first build slice](deep-dives/first-slice.md), [Auto mode](deep-dives/auto-mode.md), [OS sandbox (parked)](deep-dives/os-sandbox.md). Open questions are listed at the end.
 
 This document covers the **harness (the product)**. How we build it is a separate document: [development-process.md](development-process.md).
 
@@ -52,7 +52,7 @@ This document covers the **harness (the product)**. How we build it is a separat
 - svapna is a **full coding agent**. It edits files and runs commands directly. It does not propose diffs for a human to apply.
 - **Interface:** a desktop GUI similar to the Claude Code app.
 - **Stack:** a Rust daemon owns the loop, the stores and the dreams, and keeps running when the window closes. The desktop app is Tauri 2 with a strict TypeScript frontend, talking to the daemon over local IPC. Details in [the wake loop deep dive](deep-dives/wake-loop.md).
-- **svapna owns the agent loop and every tool.** The only thing that leaves the machine is model API calls (plus whatever MCP servers, connectors and commands the user's permission rules allow). In Auto mode, recognised ways of leaving the machine always stop and ask, unless a rule the user wrote allows that exact command; code running inside a test or build is not seen (section 8).
+- **svapna owns the agent loop and every tool.** The only thing that leaves the machine is model API calls (plus whatever MCP servers, connectors and commands the user's permission rules allow). In Auto mode, a model judge decides network use: publishing and every download ask, and sending local data out is blocked. Code running inside a test or build is not seen (section 8).
 - **Model-agnostic:** models sit behind one provider interface from day one. The first provider is the **Gemini free-tier API**. **svapna meters usage itself** (calls, tokens), because free-tier quotas can't be queried. A quota is optional: the user sets one per provider when adding it (calls per day and/or tokens per day, whichever is hit first), and svapna never asks. When the provider says the limit is reached, the task stops.
 - **No stack restriction.** svapna is not tied to any stack.
 
@@ -64,7 +64,7 @@ This document covers the **harness (the product)**. How we build it is a separat
   - Reads inside the chat's workspace are allowed; reads elsewhere ask. Secret files (`.env`, `~/.ssh`, keys, credential stores) are denied by default, even in the workspace, and only the user can unblock one.
   - Writes to svapna's data folder, permission settings and gate settings **always ask the user, even in Auto mode**.
   - On Windows the shell is Git Bash by default, with PowerShell as the fallback.
-  - **Auto mode** acts without asking, inside fixed limits: deny rules win, dangerous actions always reach the user, and an independent safety check decides only what no rule settles. Auto needs the chat's own clone. Details in [the Auto mode deep dive](deep-dives/auto-mode.md).
+  - **Auto mode** acts without asking, inside limits: deny rules, the user's ask rules and structural stops (svapna's folder, anything outside the clone, unparsed commands, scripts the user hasn't approved) are code and always hold. A model judge decides the rest, with the user's past approvals as evidence. Auto needs the chat's own clone. Details in [the Auto mode deep dive](deep-dives/auto-mode.md).
 - **One separate clone per chat, one commit per task.** (Changed from a git worktree on 2026-11-29: a worktree shares settings, hooks, branches and stash with the user's checkout.)
   - The clone starts from the branch the user's checkout is on when the chat starts, with their uncommitted changes and new non-ignored files copied in, so the agent sees what the user sees. Ignored files (such as `.env`) are copied only if listed at onboarding.
   - Clones live in their own short folder, outside svapna's data folder. A clone has no remote pointing back at the user's checkout; svapna fetches finished work from the user's side.
@@ -254,7 +254,10 @@ All seven layers ship in v1.
 - **Data-folder reach:** agent commands or other people on the machine can reach svapna's data folder. The user's decision.
 - **Single device:** memory lives on one machine and one memory repo serves all projects.
 - **Cold start:** nothing is learned in the first days, by design.
-- **Agent code runs before review (Auto mode, v1):** code the agent writes can run with the user's rights before they review it, for example through the project's test or build command. Such code can also use the network without a stop. Onboarding says so when it offers Auto. The [OS sandbox deep dive](deep-dives/os-sandbox.md) (Windows first) found no design that contains this code without admin rights or an always-running system service, which v1 rules out, so the sandbox is parked. Until a sandbox passes its spike, this risk stays open and nothing in Auto is relaxed because of a sandbox.
+- **Agent code runs before review (Auto mode, v1):** code the agent writes can run with the user's rights before they review it, for example through the project's test or build command. Such code can also use the network without a stop. Onboarding says so when it offers Auto. The [OS sandbox deep dive](deep-dives/os-sandbox.md) (Windows first) found no design that contains this code without admin rights or an always-running system service, which v1 rules out, so the sandbox is parked. Until a sandbox passes its spike, this risk stays open and nothing in Auto is relaxed because of a sandbox. Approving a script approves that file, not the files it loads.
+- **The judge is the only guard for some classes (Auto mode, decided 2026-12-10):** with no name lists, nothing in code catches publishing, sending data out, elevation, machine-state changes, shared systems, or logins other than git's (ssh-agent, cloud CLIs). A model judge does, measured against a labelled set before ship and described as measured, never proved. The risk notice lists these classes.
+- **Auto's fallback can be forced:** when the judge can't run, Auto behaves exactly as Ask, where prefix allow rules run. The agent could burn judge quota on purpose to reach that state.
+- **Hostile repo at clone time (with onboarding):** once onboarding runs the project's install when it creates a chat's clone, the repo's install scripts run before Auto decides anything. The risk notice says so from then. V1 runs no install at clone time.
 
 ---
 
