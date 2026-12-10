@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use crate::types::{CallRequest, Message, Part, Role, ToolDeclaration, ToolOutcome};
 
 /// The API version path prefix.
-const API_PREFIX: &str = "/v1beta/models/";
+const API_PREFIX: &str = "/v1/models/";
 
 /// The streaming path for a (validated) model name (G1).
 #[must_use]
@@ -21,7 +21,7 @@ pub fn count_tokens_path(model: &str) -> String {
     format!("{API_PREFIX}{model}:countTokens")
 }
 
-/// The `generateContent` body; `systemInstruction` and `tools` only when not empty (V27).
+/// The `generateContent` body with `store: false` (GS1); `systemInstruction` and `tools` only when not empty (V27).
 #[must_use]
 pub fn request_body(request: &CallRequest) -> Value {
     let mut body = Map::new();
@@ -38,13 +38,15 @@ pub fn request_body(request: &CallRequest) -> Value {
     if !request.tools.is_empty() {
         body.insert("tools".to_owned(), tools(&request.tools));
     }
+    body.insert("store".to_owned(), Value::Bool(false));
     Value::Object(body)
 }
 
-/// The `countTokens` body, wrapped with its model so instruction and tools count too (E3).
+/// The `countTokens` body, wrapped with its model so instruction and tools count too (E3), without `store` (GS2).
 #[must_use]
 pub fn count_tokens_body(model: &str, body: &Value) -> Value {
     let mut inner = body.as_object().cloned().unwrap_or_default();
+    inner.remove("store");
     inner.insert("model".to_owned(), Value::String(format!("models/{model}")));
     json!({ "generateContentRequest": Value::Object(inner) })
 }
