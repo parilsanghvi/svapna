@@ -34,6 +34,7 @@ mod g_delete;
 mod i_life;
 mod j_perf;
 mod perf_copy;
+mod perf_dirs;
 mod perf_status;
 mod perf_walk;
 mod z6;

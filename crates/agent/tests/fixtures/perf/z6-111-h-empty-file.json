@@ -1,0 +1,17 @@
+{
+  "lsTree": "100644 blob 8178c76d627cade75005b40711b92f4177bc6cfc\tREADME.md\n100644 blob e69de29bb2d1d6434b8b29ae775ad8c2e48c5391\te/empty.txt",
+  "message": null,
+  "report": {
+    "bytes": 0,
+    "copied": 1,
+    "deleted": 0,
+    "skipped": []
+  },
+  "state": "Ready",
+  "status": "",
+  "temps": [],
+  "tree": {
+    "README.md": "8 fedde6b9be8a6404848f2c8f015b5c3adf44a8e645fd39d34e8da7a25f900a0b",
+    "e/empty.txt": "0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

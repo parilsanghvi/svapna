@@ -5,7 +5,7 @@ use crate::h::*;
 use crate::z6::*;
 
 /// The checkout of a row, committed and then changed; the lab holds it.
-fn checkout(name: &str) -> Lab {
+pub(crate) fn checkout(name: &str) -> Lab {
     let lab = Lab::new(&format!("s{name}"));
     let one = |rel: &str, body: &str| (rel.to_owned(), body.as_bytes().to_vec());
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
