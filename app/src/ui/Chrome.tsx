@@ -207,11 +207,23 @@ export function Sidebar({ store }: { store: AppStore }) {
   const [menu, setMenu] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
+  // T4, U6: the one minute timer runs only while the window is visible, and showing it refreshes the times at once.
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNow(Date.now());
-    }, 60_000);
+    let timer: number | undefined;
+    const sync = () => {
+      window.clearInterval(timer);
+      timer = undefined;
+      if (document.visibilityState !== "hidden") {
+        setNow(Date.now());
+        timer = window.setInterval(() => {
+          setNow(Date.now());
+        }, 60_000);
+      }
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
     return () => {
+      document.removeEventListener("visibilitychange", sync);
       window.clearInterval(timer);
     };
   }, []);
