@@ -392,7 +392,7 @@ impl Judge<'_> {
         reason(decision, kind, Some(rule), shown)
     }
 
-    /// A1 O1 to O5 for one file action, noting evidence (EV1).
+    /// A1 O1 to O5 for one file action, noting evidence (EV1): a deny alone, else every O1 to O3 reason (H2), else O4 or O5.
     fn auto_file_reasons(&self, class: FileClass, r: &Resolved) -> Vec<Reason> {
         let seen = Seen::new(r);
         let classes = only(&class.tool());
@@ -402,6 +402,7 @@ impl Judge<'_> {
         if !denies.is_empty() {
             return denies;
         }
+        let mut stops = Vec::new();
         if let Some(unblocking) = self.unblocking_rules(class, r, &seen) {
             if unblocking.is_empty() {
                 return vec![reason(
@@ -412,32 +413,42 @@ impl Judge<'_> {
                 )];
             }
             self.note_evidence(&unblocking);
-            return vec![reason(
+            stops.push(reason(
                 Decision::Ask,
                 ReasonKind::SecretFile,
                 Some(builtin::SECRET_FILES),
-                seen.shown,
-            )];
+                seen.shown.clone(),
+            ));
         }
-        let asks = self.user_path_hits(Decision::Ask, classes, &seen);
-        if !asks.is_empty() {
-            return asks;
-        }
-        let one = |d, k, rule: &str| vec![reason(d, k, Some(rule), seen.shown.clone())];
+        stops.extend(self.user_path_hits(Decision::Ask, classes, &seen));
         let inside = self.ctx.inside_workspace(&r.final_path);
-        match class {
-            FileClass::Write if seen.any(|p| self.ctx.in_home(p)) => one(
-                Decision::Ask,
-                ReasonKind::AlwaysAsk,
-                builtin::SVAPNA_HOME_ASK,
-            ),
-            FileClass::Read if !inside && !allows.is_empty() => one(
+        let one = |d, k, rule: &str| reason(d, k, Some(rule), seen.shown.clone());
+        if class == FileClass::Write {
+            if seen.any(|p| self.ctx.in_home(p)) {
+                stops.push(one(
+                    Decision::Ask,
+                    ReasonKind::AlwaysAsk,
+                    builtin::SVAPNA_HOME_ASK,
+                ));
+            } else if !inside {
+                stops.push(one(
+                    Decision::Ask,
+                    ReasonKind::OutsideWorkspace,
+                    builtin::WRITE_OUTSIDE,
+                ));
+            }
+        }
+        if !stops.is_empty() {
+            return stops;
+        }
+        if class == FileClass::Read && !inside && !allows.is_empty() {
+            return vec![one(
                 Decision::Judge,
                 ReasonKind::AutoJudge,
                 builtin::READ_OUTSIDE,
-            ),
-            _ => vec![self.file_default(class, r, seen.shown.clone())],
+            )];
         }
+        vec![self.file_default(class, r, seen.shown.clone())]
     }
 
     /// E1 for one file action, or A1's order in Auto; the flag says whether step 6 decided (L1).
@@ -556,7 +567,7 @@ impl Judge<'_> {
     }
 
     /// E1 for one path a shell command touches (A3, F4, W9, W17, W22).
-    pub(crate) fn path_reasons(&self, p: &PathUse) -> Vec<Reason> {
+    pub(crate) fn path_reasons(&self, p: &PathUse, nfp: bool) -> Vec<Reason> {
         let r = match &p.outcome {
             Ok(r) => r,
             Err(problem) => {
@@ -576,7 +587,7 @@ impl Judge<'_> {
         };
         let seen = Seen::new(r);
         if self.auto() {
-            return self.auto_path_reasons(p.kind, r, &seen);
+            return self.auto_path_reasons(p.kind, r, &seen, nfp);
         }
         for step in [
             self.shell_path_denies(p.kind, r, &seen),
@@ -590,8 +601,14 @@ impl Judge<'_> {
         self.shell_path_rest(p.kind, r, seen.shown.as_deref())
     }
 
-    /// A1 O1 to O5 for one path a shell command touches, noting evidence (EV1).
-    fn auto_path_reasons(&self, kind: UseKind, r: &Resolved, seen: &Seen<'_>) -> Vec<Reason> {
+    /// A1 O1 to O5 for one path a shell command touches, noting evidence (EV1): a deny alone, else every O2 and O3 reason (H2), else O4 or O5.
+    fn auto_path_reasons(
+        &self,
+        kind: UseKind,
+        r: &Resolved,
+        seen: &Seen<'_>,
+        nfp: bool,
+    ) -> Vec<Reason> {
         let read_allows = match kind {
             UseKind::WriteTarget => {
                 self.note_evidence(&self.allowing_rules(&WRITE, r));
@@ -608,13 +625,10 @@ impl Judge<'_> {
         if !denies.is_empty() {
             return denies;
         }
-        let asks = self.user_path_hits(Decision::Ask, &BOTH, seen);
-        if !asks.is_empty() {
-            return asks;
-        }
         let inside = self.ctx.inside_workspace(&r.final_path);
         let one = |d, k, rule: &str| vec![reason(d, k, Some(rule), seen.shown.clone())];
-        let mut stops = self.shell_path_asks(kind, r, seen);
+        let mut stops = self.user_path_hits(Decision::Ask, &BOTH, seen);
+        stops.extend(self.shell_path_asks(kind, r, seen));
         if kind == UseKind::WriteTarget && !inside {
             stops.extend(one(
                 Decision::Ask,
@@ -631,7 +645,7 @@ impl Judge<'_> {
                 ReasonKind::InsideWorkspace,
                 builtin::WRITE_INSIDE,
             ),
-            UseKind::ReadTarget if !inside && read_allows.is_empty() => one(
+            UseKind::ReadTarget if !inside && (nfp || read_allows.is_empty()) => one(
                 Decision::Ask,
                 ReasonKind::OutsideWorkspace,
                 builtin::READ_OUTSIDE,
@@ -772,7 +786,7 @@ impl Judge<'_> {
         let mut judged: HashSet<(UseKind, &str)> = HashSet::new();
         for p in &facts.paths {
             if judged.insert((p.kind, p.text.as_str())) {
-                out.extend(self.path_reasons(p));
+                out.extend(self.path_reasons(p, nfp));
             }
         }
         if facts.origin == Origin::Redirects {
@@ -823,7 +837,8 @@ impl Judge<'_> {
                 )
             })
             .collect();
-        let judged = hits.is_empty() && unpinned.is_empty() && !nfp;
+        let denied_part = out.iter().any(|r| r.decision == Decision::Deny);
+        let judged = hits.is_empty() && unpinned.is_empty() && !nfp && !denied_part;
         out.extend(hits);
         out.extend(unpinned);
         if judged {

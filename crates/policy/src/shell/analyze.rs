@@ -44,6 +44,8 @@ pub(crate) struct CommandFacts {
     pub(crate) runs_file_is_file: bool,
     pub(crate) command_path: Option<Resolved>,
     pub(crate) script_word: Option<usize>,
+    pub(crate) script_direct: Option<Resolved>,
+    pub(crate) wrapper_paths: Vec<Resolved>,
     pub(crate) script_run: Option<NormPath>,
     pub(crate) run_files: Vec<RunFile>,
     pub(crate) secrets: Vec<String>,
@@ -61,6 +63,8 @@ impl CommandFacts {
             runs_file_is_file: false,
             command_path: None,
             script_word: None,
+            script_direct: None,
+            wrapper_paths: Vec::new(),
             script_run: None,
             run_files: Vec::new(),
             secrets: Vec::new(),
@@ -593,7 +597,12 @@ impl<'a> Walker<'a> {
     }
 
     /// Unwraps P6's wrappers in turn (W16) to the effective command; a wrapper named by a path blocks allow rules.
-    fn unwrap(&mut self, words: &[Word], facts: &mut CommandFacts) -> Option<usize> {
+    fn unwrap(
+        &mut self,
+        words: &[Word],
+        cwd: &NormPath,
+        facts: &mut CommandFacts,
+    ) -> Option<usize> {
         let mut e = 0;
         loop {
             let Some(w) = words.get(e) else {
@@ -621,6 +630,11 @@ impl<'a> Walker<'a> {
             };
             if w.text.contains(path::is_sep) {
                 facts.wrapping = Wrapping::Path;
+                if self.auto
+                    && let Ok(r) = self.resolve(&w.text, cwd)
+                {
+                    facts.wrapper_paths.push(r);
+                }
             } else if facts.wrapping == Wrapping::None {
                 facts.wrapping = Wrapping::Bare;
             }
@@ -632,7 +646,7 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// Auto's script word (A1 S2d, S2e): the word after `deno` or `bun`'s `run`, else A4's; an option after `run` or a URL is inline code.
+    /// Auto's script word (A1 S2d, S2e, S2f): the word after `deno` or `bun`'s `run`, else A4's; an option after `run`, a URL or a special target is inline code.
     fn auto_script(
         &mut self,
         words: &[Word],
@@ -653,8 +667,9 @@ impl<'a> Walker<'a> {
         } else {
             script
         };
-        if is_url(&words[candidate].text) {
-            self.note(ParseCause::Interpreter, &words[candidate].text);
+        let text = &words[candidate].text;
+        if is_url(text) || is_special_target(text) {
+            self.note(ParseCause::Interpreter, text);
             return None;
         }
         Some(candidate)
@@ -854,13 +869,19 @@ impl<'a> Walker<'a> {
         facts.secrets = secrets;
         let mut script = None;
         if words.first().is_some_and(|w| w.known) {
-            let effective = self.unwrap(&words, &mut facts);
+            let effective = self.unwrap(&words, cwd, &mut facts);
             facts.effective = effective;
             if let Some(e) = effective
                 && words[e].known
             {
                 (script, facts.script_word) = self.command_checks(&words, e, cd_ok);
                 self.arguments(&words, e + 1, cwd, &mut facts);
+                if let Some(idx) = facts.script_word
+                    && words[idx].known
+                    && !facts.paths.iter().any(|p| p.word_index == Some(idx))
+                {
+                    facts.script_direct = self.resolve(&words[idx].text, cwd).ok();
+                }
                 let command = &words[e].text;
                 if command.contains(path::is_sep) {
                     match self.resolve(command, cwd) {
@@ -922,39 +943,25 @@ fn named_elsewhere(commands: &[CommandFacts], own: usize, target: &NormPath) -> 
     })
 }
 
-/// One command's run files (A1 S2 to S2d): its path command word inside the workspace, then its counted script word.
-fn run_files_of(
-    commands: &[CommandFacts],
-    own: usize,
-    workspace: &NormPath,
-) -> (Vec<RunFile>, Option<NormPath>) {
+/// One command's run file for its script word, and whether `runs_file` reports it (A1 S2 to S2b, S2f).
+fn script_file(commands: &[CommandFacts], own: usize, e: usize) -> Option<(RunFile, bool)> {
     let c = &commands[own];
-    let mut files = Vec::new();
-    let Some(e) = c.effective.filter(|_| c.origin == Origin::Simple) else {
-        return (files, None);
-    };
-    if let Some(r) = c
-        .command_path
-        .as_ref()
-        .filter(|r| r.final_path.starts_with(workspace))
-    {
-        files.push(RunFile {
-            path: r.final_path.clone(),
-            state: run_state(r),
-        });
-    }
-    let script = c.script_word.and_then(|idx| {
-        c.paths
-            .iter()
-            .find(|p| p.kind == UseKind::Argument && p.word_index == Some(idx))
-    });
-    let Some(PathUse {
-        outcome: Ok(r),
-        text,
-        ..
-    }) = script
-    else {
-        return (files, None);
+    let idx = c.script_word?;
+    let found = c
+        .paths
+        .iter()
+        .find(|p| p.kind == UseKind::Argument && p.word_index == Some(idx));
+    let (r, text, a1_path) = match (found, &c.script_direct) {
+        (
+            Some(PathUse {
+                outcome: Ok(r),
+                text,
+                ..
+            }),
+            _,
+        ) => (r, text.as_str(), true),
+        (None, Some(r)) => (r, c.words[idx].text.as_str(), false),
+        _ => return None,
     };
     let shaped = looks_like_script_path(text);
     let state = run_state(r);
@@ -963,18 +970,58 @@ fn run_files_of(
         RunState::Folder => {
             shaped || !matches!(command_key(&c.words[e].text).as_str(), "deno" | "bun")
         }
-        RunState::Missing => shaped || named_elsewhere(commands, own, &r.final_path),
+        RunState::Missing => a1_path && (shaped || named_elsewhere(commands, own, &r.final_path)),
     };
-    if !counted {
-        return (files, None);
-    }
-    if !files.iter().any(|f| f.path.keys() == r.final_path.keys()) {
-        files.push(RunFile {
+    counted.then(|| {
+        let file = RunFile {
             path: r.final_path.clone(),
             state,
-        });
+        };
+        (file, a1_path)
+    })
+}
+
+/// One command's run files in word order (A1 S2c): path wrapper words and the path command word inside the workspace, or an outside command word that is not an interpreter, then its counted script word.
+fn run_files_of(
+    commands: &[CommandFacts],
+    own: usize,
+    workspace: &NormPath,
+) -> (Vec<RunFile>, Option<NormPath>) {
+    let c = &commands[own];
+    let mut files: Vec<RunFile> = Vec::new();
+    let Some(e) = c.effective.filter(|_| c.origin == Origin::Simple) else {
+        return (files, None);
+    };
+    let mut add = |r: &Resolved, state: RunState| {
+        if !files.iter().any(|f| f.path.keys() == r.final_path.keys()) {
+            files.push(RunFile {
+                path: r.final_path.clone(),
+                state,
+            });
+        }
+    };
+    for r in c
+        .wrapper_paths
+        .iter()
+        .filter(|r| r.final_path.starts_with(workspace))
+    {
+        add(r, run_state(r));
     }
-    (files, Some(r.final_path.clone()))
+    if let Some(r) = c.command_path.as_ref().filter(|r| {
+        r.final_path.starts_with(workspace) || !is_interpreter(&command_key(&c.words[e].text))
+    }) {
+        add(r, run_state(r));
+    }
+    let mut script_run = None;
+    if let Some((file, reported)) = script_file(commands, own, e) {
+        if reported {
+            script_run = Some(file.path.clone());
+        }
+        if !files.iter().any(|f| f.path.keys() == file.path.keys()) {
+            files.push(file);
+        }
+    }
+    (files, script_run)
 }
 
 /// Fills every command's run files and Auto's `runs_file`, in a fully parsed Auto action (A1 S2c, V2).
