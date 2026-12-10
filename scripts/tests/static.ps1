@@ -688,12 +688,15 @@ Test-Case 'T-P1.0-81/258/284' 'a newer push to the same PR cancels the older run
     catch { "the concurrency expressions: $($_.Exception.Message)" }
 }
 
+# A ci.ps1 mode on a command line or in an argument array ('-Mode', 'launcher'), as the launcher step builds one.
+function Get-ModeRx([string]$Mode) { "-Mode('\s*,\s*'|\s+)$Mode\b" }
+
 Test-Case 'T-P1.0-82' 'mode per run kind: PR changed against its base with a debug build; weekly and manual full release; advisories daily and when the weekly gate skips (C24.1, C24.6, C24.7, C24.15)' {
     $run = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' })
     $pr = @($run | Where-Object { $_.If -eq "github.event_name == 'pull_request'" })
     $full = @($run | Where-Object { $_.Text -match '-Mode full\b' })
     $adv = @($run | Where-Object { $_.Text -match '-Mode advisories\b' })
-    $lau = @($run | Where-Object { $_.Text -match '-Mode launcher\b' })
+    $lau = @($run | Where-Object { $_.Text -match (Get-ModeRx 'launcher') })
     if ($run.Count -ne 4) { "expected 4 ci.ps1 steps (pull request, full, launcher, advisories), found $($run.Count)" }
     if ($pr.Count -ne 1) { 'no single pull_request ci.ps1 step' }
     else {
@@ -735,7 +738,7 @@ function Test-CiStepRouting($Steps) {
         $want = [ordered]@{ changed = ($ev -eq 'pull_request'); full = $fullRuns; advisories = ($ev -eq 'schedule' -and (-not $weekly -or $skip -eq 'true')); launcher = ($fullRuns -and $s.Vars["steps.$fullId.outcome"] -eq 'success') }
         try { $ran = @($Steps | Where-Object { Test-ActionsIf $_.If $s.Vars $s.Status }) } catch { return "the ci.ps1 steps' if: $($_.Exception.Message)" }
         foreach ($mode in $want.Keys) {
-            $n = @($ran | Where-Object { $_.Text -match "-Mode $mode\b" }).Count
+            $n = @($ran | Where-Object { $_.Text -match (Get-ModeRx $mode) }).Count
             if ($n -ne [int]$want[$mode]) { return "($($s.Label)): $n $mode step(s) ran, expected $([int]$want[$mode])" }
         }
     }
@@ -764,7 +767,7 @@ Test-Case 'T-P1.0-251/252/259/279' 'a manual run runs the one full step whatever
     if ($full.Count -ne 1 -or $adv.Count -ne 1) { return }
     $withFull = { param($If) @((Copy-StepWithIf $full[0] $If)) + @($run | Where-Object { $_ -ne $full[0] }) }
     $withAdv = { param($If) @((Copy-StepWithIf $adv[0] $If)) + @($run | Where-Object { $_ -ne $adv[0] }) }
-    $lau = @($run | Where-Object { $_.Text -match '-Mode launcher\b' })
+    $lau = @($run | Where-Object { $_.Text -match (Get-ModeRx 'launcher') })
     $withLau = { param($If) if ($lau.Count -eq 1) { @((Copy-StepWithIf $lau[0] $If)) + @($run | Where-Object { $_ -ne $lau[0] }) } else { $run } }
     $samples = @(
         @('the full step on the weekly run only', (& $withFull "github.event_name == 'schedule' && github.event.schedule == '$weeklyCron' && steps.daily.outputs.skip != 'true'")),
@@ -3457,9 +3460,9 @@ Test-Case 'T-L-56' 'the NSIS downloads are recorded and match the pinned CLI (N3
 }
 
 # --- Launcher #66 (10 Dec): the install tests in the weekly and manual full runs; T-L-19, T-L-20, T-L-59.
-$launcherStep = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' -and $_.Text -match '-Mode launcher\b' })
-$launcherRun = if ($launcherStep.Count -eq 1) { [regex]::Match($launcherStep[0].Text, '(?m)^\s+run:\s*powershell -NoProfile -ExecutionPolicy Bypass -File scripts[\\/]ci\.ps1 -Mode launcher -Base "%(\w+)%"\s*$') } else { $null }
-$launcherBaseId = if ($launcherRun -and $launcherRun.Success) { [regex]::Match($launcherStep[0].Text, "(?m)^\s+$($launcherRun.Groups[1].Value):\s*\`$\{\{\s*steps\.([\w-]+)\.outputs\.sha\s*\}\}\s*$").Groups[1].Value } else { '' }
+$launcherStep = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' -and $_.Text -match (Get-ModeRx 'launcher') })
+$launcherEnv = if ($launcherStep.Count -eq 1) { [regex]::Match($launcherStep[0].Text, '(?m)^\s+(\w+):\s*\$\{\{\s*steps\.([\w-]+)\.outputs\.sha\s*\}\}\s*$') } else { $null }
+$launcherBaseId = if ($launcherEnv -and $launcherEnv.Success) { $launcherEnv.Groups[2].Value } else { '' }
 $launcherBaseStep = @(if ($launcherBaseId) { $ciSteps | Where-Object { $_.Id -eq $launcherBaseId } })
 
 # The lines of a step's run: | block, dedented.
@@ -3509,6 +3512,32 @@ function Invoke-BaselineStep([string]$Script, $Response, [string]$Throw) {
     }
 }
 
+# Runs the launcher step's script in a child powershell with powershell stubbed to log its arguments and exit with $Code.
+function Invoke-LauncherStep([string]$Script, [string]$EnvName, [string]$Value, [int]$Code) {
+    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('svapna-tl19-step-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void](New-Item -ItemType Directory -Force -Path $tmp)
+    $saved = [Environment]::GetEnvironmentVariable($EnvName, 'Process')
+    try {
+        $step = Join-Path $tmp 'step.ps1'
+        $harness = Join-Path $tmp 'harness.ps1'
+        $log = Join-Path $tmp 'args.txt'
+        [System.IO.File]::WriteAllText($step, $Script)
+        [System.IO.File]::WriteAllText($harness, @'
+param([string]$Step, [string]$Log, [int]$Code)
+function powershell { [IO.File]::WriteAllText($Log, ($args -join "`n")); $global:LASTEXITCODE = $Code }
+. ([scriptblock]::Create([IO.File]::ReadAllText($Step)))
+'@)
+        [Environment]::SetEnvironmentVariable($EnvName, $Value, 'Process')
+        $r = Invoke-Native 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $harness, '-Step', $step, '-Log', $log, '-Code', "$Code")
+        $argv = if (Test-Path -LiteralPath $log) { @([System.IO.File]::ReadAllText($log) -split "`n") } else { @() }
+        @{ Code = $r.Code; Args = $argv }
+    }
+    finally {
+        [Environment]::SetEnvironmentVariable($EnvName, $saved, 'Process')
+        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Test-Case 'T-L-19' 'the launcher install tests run only in the weekly and manual full runs, after the full run passed, against the last passing weekly full run; no NSIS cache (L13, LC2, LC3, LC4, C24.1b, C24.15)' {
     $p10 = Read-Text 'docs/specs/p1.0-bootstrap.md'
     if ($p10 -notmatch '(?m)^- \*\*C6 \(launcher L13, LC3\):\*\*.*weekly and manual full runs.*only when launcher files changed') { 'P1.0 lacks the C6 addendum for the conditional bundling step in the weekly and manual full runs' }
@@ -3518,9 +3547,19 @@ Test-Case 'T-L-19' 'the launcher install tests run only in the weekly and manual
     if ($yml -match 'build-installer\.ps1|launcher-la2\.ps1') { 'the workflow names build-installer.ps1 or launcher-la2.ps1 itself; only ci.ps1 -Mode launcher runs them' }
     if ($launcherStep.Count -ne 1) { "expected one ci.ps1 -Mode launcher step, found $($launcherStep.Count)"; return }
     $lau = $launcherStep[0]
-    if (-not $launcherRun.Success) { "the launcher step does not run 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode launcher -Base ""%VAR%""' (PowerShell 5.1; the quotes pass an empty baseline as '')"; return }
-    if ($lau.Text -notmatch '(?m)^\s+shell:\s*cmd\s*$') { 'the launcher step does not use shell: cmd, so %VAR% is not expanded' }
-    if (-not $launcherBaseId) { 'the launcher step''s -Base does not come from a steps.<id>.outputs.sha'; return }
+    if ($lau.Text -notmatch '(?m)^\s+shell:\s*powershell\s*$') { 'the launcher step does not run under Windows PowerShell 5.1 (shell: powershell)' }
+    if (-not $launcherBaseId) { 'the launcher step reads no steps.<id>.outputs.sha into its environment'; return }
+    $stepScript = Get-StepScript $lau
+    if (-not $stepScript) { 'the launcher step has no run: | script'; return }
+    $envName = $launcherEnv.Groups[1].Value
+    # An empty baseline goes to ci.ps1 as no -Base at all; an empty native argument would be dropped by PowerShell 5.1.
+    foreach ($k in @(@('', 0, ''), @('', 7, ''), @('0123456789abcdef0123456789abcdef01234567', 0, ' -Base 0123456789abcdef0123456789abcdef01234567'), @('abc123', 3, ' -Base abc123'))) {
+        $r = Invoke-LauncherStep $stepScript $envName $k[0] $k[1]
+        $label = if ($k[0]) { "baseline '$($k[0])'" } else { 'no baseline' }
+        $got = ($r.Args -join ' ')
+        if ($got -notmatch "^-NoProfile -ExecutionPolicy Bypass -File scripts[\\/]ci\.ps1 -Mode launcher$([regex]::Escape($k[2]))$") { "launcher step, ${label}: ran powershell '$got', expected -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode launcher$($k[2])" }
+        if ($r.Code -ne $k[1]) { "launcher step, ${label}: exited $($r.Code) when ci.ps1 exited $($k[1]), so the run's result is not ci.ps1's (LC4)" }
+    }
     if ($launcherBaseStep.Count -ne 1) { "no single step with id $launcherBaseId"; return }
     $bs = $launcherBaseStep[0]
     $iFull = if ($fullStep.Count -eq 1) { [array]::IndexOf($ciSteps, $fullStep[0]) } else { -1 }
@@ -3531,7 +3570,7 @@ Test-Case 'T-L-19' 'the launcher install tests run only in the weekly and manual
         if ($x.If -cne "steps.$fullId.outcome == 'success'") { "$($x.Name): if is '$($x.If)', expected only steps.$fullId.outcome == 'success'" }
         if ($x.Text -match '(?m)^\s+continue-on-error:') { "$($x.Name): continues on error, so a failure would not fail the run (LC4)" }
     }
-    foreach ($o in @($ciSteps | Where-Object { $_ -ne $lau -and $_.Text -match '-Mode launcher' })) { "$($o.Name) also passes -Mode launcher" }
+    foreach ($o in @($ciSteps | Where-Object { $_ -ne $lau -and $_.Text -match (Get-ModeRx 'launcher') })) { "$($o.Name) also passes -Mode launcher" }
     $saveTarget = @($ciSteps | Where-Object { $_.Uses -like 'actions/cache/save@*' -and $_.Text -match '(?m)^\s+path:\s*target/?\s*$' })
     $prune = @($ciSteps | Where-Object { $_.Name -eq 'Prune the target folder' })
     if ($saveTarget.Count -eq 1 -and [array]::IndexOf($ciSteps, $saveTarget[0]) -gt $iLau -and -not ($prune.Count -eq 1 -and $prune[0].Text -match 'target/installer')) { 'the launcher step runs before the target cache is saved and the prune keeps target/installer, so the installer''s release build is saved for pull requests that never use it (C24.4c)' }
@@ -3586,7 +3625,7 @@ catch { $launcherCheckLoadError = $_.Exception.Message }
 
 Test-Case 'T-L-20 (unit)' 'the launcher-change check: each launcher file counts, other files do not, no baseline counts (L13, LC3, C24.2)' {
     if ($launcherCheckLoadError) { "could not load Test-LauncherChange: $launcherCheckLoadError"; return }
-    $yes = @('scripts/build-installer.ps1', 'scripts/update-app.ps1', 'scripts/tests/launcher-la2.ps1', 'app/src-tauri/tauri.conf.json', 'app/src-tauri/tauri.release.conf.json', 'app/src-tauri/installer-hooks.nsh', 'app/src-tauri/installer-english.nsh', 'app/src-tauri/installer-french.nsh', 'Cargo.lock', 'app/package.json', 'app/pnpm-lock.yaml', 'scripts\build-installer.ps1', 'app\src-tauri\installer-hooks.nsh', 'app\src-tauri\tauri.release.conf.json', 'app\pnpm-lock.yaml')
+    $yes = @('scripts/build-installer.ps1', 'scripts/update-app.ps1', 'scripts/dev-app.ps1', 'scripts\dev-app.ps1', 'scripts/tests/launcher-la2.ps1', 'app/src-tauri/tauri.conf.json', 'app/src-tauri/tauri.release.conf.json', 'app/src-tauri/installer-hooks.nsh', 'app/src-tauri/installer-english.nsh', 'app/src-tauri/installer-french.nsh', 'Cargo.lock', 'app/package.json', 'app/pnpm-lock.yaml', 'scripts\build-installer.ps1', 'app\src-tauri\installer-hooks.nsh', 'app\src-tauri\tauri.release.conf.json', 'app\pnpm-lock.yaml')
     foreach ($p in $yes) { if ((Test-LauncherChange @($p)) -ne $true) { "$p alone: false, expected true" } }
     $no = @('docs/x.md', 'crates/agent/src/lib.rs', 'app/src-tauri/Cargo.toml', 'app/src-tauri/tauri.windows.conf.json', 'app/src-tauri/src/installer-hooks.nsh', 'crates/x/Cargo.lock', 'app/node_modules/x/package.json', 'scripts/tests/launcher-on-demand.ps1', 'docs/launcher.md', 'docs/specs/launcher.md')
     foreach ($p in $no) { if ((Test-LauncherChange @($p)) -ne $false) { "$p alone: true, expected false" } }
@@ -3634,7 +3673,7 @@ exit 4
     finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-Test-Case 'T-L-59 (unit)' 'ci.ps1 -Mode launcher: no, unreadable or unknown baseline runs the tests; build-installer then launcher-la2 only when a launcher file changed; otherwise a reported skip (L13, LC3, LC4, C24.2)' {
+Test-Case 'T-L-59 (unit)' 'ci.ps1 -Mode launcher: no, unreadable, unknown or pre-launcher-tests baseline runs the tests; build-installer then launcher-la2 only when a launcher file changed; otherwise a reported skip (L13, LC3, LC4, C24.2)' {
     $ciText = Read-Text 'scripts/ci.ps1'
     if ($ciText -notmatch "\[ValidateSet\([^)]*'launcher'[^)]*\)\]\[string\]\`$Mode") { 'ci.ps1 -Mode does not accept launcher' }
     $inv = @($ciAst2.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Invoke-Step' }, $false))
@@ -3651,6 +3690,9 @@ Test-Case 'T-L-59 (unit)' 'ci.ps1 -Mode launcher: no, unreadable or unknown base
         $git = { param([string[]]$A) $r = Invoke-Native 'git' (@('-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false') + $A) $null $repo; if ($r.Code -ne 0) { throw "git $($A -join ' ') failed ($($r.Code))" }; $r.Out }
         $commit = { param([string]$Path, [string]$Text) $f = Join-Path $repo $Path; [void](New-Item -ItemType Directory -Force -Path (Split-Path $f)); [System.IO.File]::WriteAllText($f, $Text); & $git @('add', '-A') | Out-Null; & $git @('commit', '-q', '-m', $Path) | Out-Null; "$(& $git @('rev-parse', 'HEAD'))".Trim() }
         & $git @('init', '-q') | Out-Null
+        $noCi = & $commit 'README.md' 'r'
+        $oldCi = & $commit 'scripts/ci.ps1' '# a ci.ps1 from before the launcher install tests'
+        & $commit 'scripts/ci.ps1' 'function Test-LauncherChange($Paths) { }' | Out-Null
         $a = & $commit 'docs/x.md' 'a'
         & $commit 'docs/x.md' 'b' | Out-Null
         $c = & $commit 'crates/agent/src/lib.rs' 'c'
@@ -3662,10 +3704,17 @@ Test-Case 'T-L-59 (unit)' 'ci.ps1 -Mode launcher: no, unreadable or unknown base
             elseif ($steps.Count -ne 2 -or $steps[0] -notmatch 'scripts[\\/]build-installer\.ps1' -or $steps[1] -notmatch 'scripts[\\/]tests[\\/]launcher-la2\.ps1') { "${Label}: ran '$($R.Lines -join ' | ')', expected build-installer.ps1 then launcher-la2.ps1" }
             elseif ($steps[0] -notmatch '\|why:\S' -or $steps[1] -notmatch '\|why:\S') { "${Label}: a step has no reason: $($steps -join ' | ')" }
         }
-        foreach ($k in @(@('no baseline', ''), @('a baseline git does not have', 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef'), @('a baseline that is not a commit', $tree), @('a baseline that is not a revision', 'not a commit'), @('Cargo.lock changed since the baseline', $c), @('a launcher file among other changes', $a))) {
+        $closed = [ordered]@{ 'no baseline' = @('', 'no passing weekly full run'); 'a baseline git does not have' = @('deadbeefdeadbeefdeadbeefdeadbeefdeadbeef', 'not available'); 'a baseline that is not a commit' = @($tree, 'not available'); 'a baseline that is not a revision' = @('not a commit', 'not available'); 'a baseline with no scripts/ci.ps1' = @($noCi, 'predates the launcher install tests'); 'a baseline whose ci.ps1 has no Test-LauncherChange' = @($oldCi, 'predates the launcher install tests') }
+        foreach ($label in $closed.Keys) {
+            $r = Invoke-LauncherMode $repo $closed[$label][0]
+            & $runsBoth $r $label
+            $first = @($r.Lines | Where-Object { $_ -like 'step:*' })
+            if ($first.Count -eq 0 -or $first[0] -notmatch "why:fail closed: .*$([regex]::Escape($closed[$label][1]))") { "${label}: the reason does not say it failed closed because of '$($closed[$label][1])': $($r.Lines -join ' | ')" }
+        }
+        foreach ($k in @(@('Cargo.lock changed since the baseline', $c), @('a launcher file among other changes', $a))) {
             $r = Invoke-LauncherMode $repo $k[1]
             & $runsBoth $r $k[0]
-            if ($k[1] -eq '' -or $k[0] -match 'git does not|not a') { if (-not (@($r.Lines | Where-Object { $_ -like 'step:*' })[0] -match 'why:fail closed')) { "$($k[0]): the reason does not say it failed closed: $($r.Lines -join ' | ')" } }
+            if (@($r.Lines | Where-Object { $_ -like 'step:*why:launcher files changed*' }).Count -ne 2) { "$($k[0]): the reason does not name the changed launcher files: $($r.Lines -join ' | ')" }
         }
         & $commit 'docs/y.md' 'e' | Out-Null
         $head1 = "$(& $git @('rev-parse', 'HEAD~1'))".Trim()
