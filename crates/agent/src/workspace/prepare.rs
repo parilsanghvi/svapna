@@ -1,6 +1,7 @@
 //! Making a chat's clone: the checks, a non-local single-branch clone with svapna's own config, the user's changes copied in, and the baseline commit (P2.2 W1 to W7, C1 to C6, N3, Y1, Y6, Y9, Y10).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -23,6 +24,12 @@ use crate::tools::paths::is_secret_name;
 
 /// The copy's limit (C4).
 const COPY_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// A file up to this size is copied through memory as before; a larger one streams through a temp file (perf Z6.6).
+const IN_MEMORY_MAX: usize = 8 * 1024 * 1024;
+
+/// The streamed copy's read and write size.
+const COPY_CHUNK: usize = 64 * 1024;
 
 /// How many failed attempts leave a chat `failed` for good (W7).
 pub const MAX_ATTEMPTS: u32 = 2;
@@ -295,8 +302,12 @@ enum Entry {
     Skip(String, CopySkipReason),
 }
 
+/// Each parent folder's exact names, listed at most once in one `parse_status` call and keyed by the exact parent path; `None` when the listing failed (perf Z6.5).
+type Listings = HashMap<OsString, Option<HashSet<String>>>;
+
 fn parse_status(stdout: &[u8], top: &Path) -> Result<Vec<Entry>, Fail> {
     let mut out = Vec::new();
+    let mut listings = Listings::new();
     let mut fields = stdout.split(|b| *b == 0).filter(|f| !f.is_empty());
     while let Some(raw) = fields.next() {
         let line = String::from_utf8_lossy(raw).into_owned();
@@ -322,7 +333,7 @@ fn parse_status(stdout: &[u8], top: &Path) -> Result<Vec<Entry>, Fail> {
                     && parts.iter().skip(3).take(3).any(|mode| *mode == "160000");
                 if submodule {
                     out.push(Entry::Skip(path, CopySkipReason::Submodule));
-                } else if file_as_spelled(top, &path) {
+                } else if file_as_spelled(top, &path, &mut listings) {
                     out.push(Entry::Copy(path));
                 } else {
                     out.push(Entry::Delete(path));
@@ -336,8 +347,10 @@ fn parse_status(stdout: &[u8], top: &Path) -> Result<Vec<Entry>, Fail> {
 }
 
 /// Whether `rel` is in the checkout as an entry that is not a folder, its last component spelled exactly so (a case-only rename leaves the old spelling resolvable on a case-insensitive disk).
-fn file_as_spelled(top: &Path, rel: &str) -> bool {
+fn file_as_spelled(top: &Path, rel: &str, listings: &mut Listings) -> bool {
     let path = under(top, rel);
+    #[cfg(feature = "test-support")]
+    crate::seams::status_count(|c| c.symlink_metadata += 1);
     let Ok(meta) = fs::symlink_metadata(&path) else {
         return false;
     };
@@ -347,11 +360,29 @@ fn file_as_spelled(top: &Path, rel: &str) -> bool {
     let (Some(parent), Some(name)) = (path.parent(), rel.rsplit('/').next()) else {
         return false;
     };
-    fs::read_dir(parent).is_ok_and(|entries| {
+    listings
+        .entry(parent.as_os_str().to_os_string())
+        .or_insert_with(|| names_in(parent))
+        .as_ref()
+        .is_some_and(|names| names.contains(name))
+}
+
+/// A folder's entry names exactly as listed; `None` when it can't be listed.
+fn names_in(folder: &Path) -> Option<HashSet<String>> {
+    let names: Option<HashSet<String>> = fs::read_dir(folder).ok().map(|entries| {
         entries
             .filter_map(Result::ok)
-            .any(|e| e.file_name().to_string_lossy() == name)
-    })
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect()
+    });
+    #[cfg(feature = "test-support")]
+    crate::seams::status_count(|c| {
+        c.listings += 1;
+        if names.is_none() {
+            c.failed_listings += 1;
+        }
+    });
+    names
 }
 
 /// The first folder above `rel` in the checkout holding a `.git` entry of any kind: a nested repository (C2, G6).
@@ -399,8 +430,176 @@ enum CopyOutcome {
     Skipped(CopySkipReason),
 }
 
-/// Copies one file byte for byte, checking the opened handle so a swap after the check can't escape.
-fn copy_file(src: &Path, dst: &Path) -> Result<CopyOutcome, Fail> {
+/// What stops a copy between reads: a cancel, or the copy's deadline passing (C4).
+#[derive(Clone, Copy)]
+struct Halt<'a> {
+    cancel: &'a CancelToken,
+    deadline: Instant,
+}
+
+impl Halt<'_> {
+    fn halted(self) -> bool {
+        self.cancel.is_cancelled() || Instant::now() > self.deadline
+    }
+
+    fn check(self) -> Result<(), Fail> {
+        if self.cancel.is_cancelled() {
+            return Err(Fail::Msg("cancelled".to_owned()));
+        }
+        if Instant::now() > self.deadline {
+            return Err(Fail::Msg(
+                "copying the changes took more than 10 minutes".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn byte_count(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+/// Reads once into `buf`, a locked read retried as before unless the copy is halted meanwhile; `None` when it stayed locked.
+fn read_chunk(
+    file: &mut fs::File,
+    buf: &mut [u8],
+    src: &Path,
+    halt: Halt<'_>,
+) -> Result<Option<usize>, Fail> {
+    let read = retry(false, || {
+        if halt.halted() {
+            return Err(io::Error::other("the copy was stopped"));
+        }
+        loop {
+            match file.read(buf) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                other => return other,
+            }
+        }
+    });
+    match read {
+        Ok(n) => Ok(Some(n)),
+        Err(e) => {
+            halt.check()?;
+            if super::fsops::is_locked(&e, false) {
+                Ok(None)
+            } else {
+                Err(Fail::Msg(format!("{}: {e}", src.display())))
+            }
+        }
+    }
+}
+
+/// A streamed copy's temp file in the clone's `.git` folder, removed when dropped unless it was renamed over its destination (perf Z6.6).
+struct CopyTemp {
+    path: PathBuf,
+    file: Option<fs::File>,
+    #[cfg(feature = "test-support")]
+    written: u64,
+    renamed: bool,
+}
+
+impl CopyTemp {
+    fn create(dir: &Path) -> io::Result<Self> {
+        let path = dir.join(format!(
+            "svapna-copy-{}-{}.tmp",
+            std::process::id(),
+            uuid::Uuid::now_v7().simple()
+        ));
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        let temp = Self {
+            path,
+            file: Some(file),
+            #[cfg(feature = "test-support")]
+            written: 0,
+            renamed: false,
+        };
+        #[cfg(feature = "test-support")]
+        crate::seams::copy_temp(&temp.path);
+        Ok(temp)
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        #[cfg(feature = "test-support")]
+        if let Some(e) = crate::seams::copy_write_fault(self.written) {
+            return Err(e);
+        }
+        let file = self
+            .file
+            .as_mut()
+            .ok_or_else(|| io::Error::other("the temp file is closed"))?;
+        file.write_all(bytes)?;
+        #[cfg(feature = "test-support")]
+        {
+            self.written += byte_count(bytes.len());
+        }
+        Ok(())
+    }
+
+    /// Closes the temp and renames it over `dst` with lock retries; an existing file's read-only attribute is cleared first and put back if the rename gives up.
+    fn replace(mut self, dst: &Path, halt: Halt<'_>) -> Result<(), Fail> {
+        drop(self.file.take());
+        let kept = match fs::symlink_metadata(dst) {
+            Ok(meta) if meta.is_file() && meta.permissions().readonly() => {
+                let mut perms = meta.permissions();
+                #[expect(
+                    clippy::permissions_set_readonly_false,
+                    reason = "Windows: clears the read-only attribute of the clone's file a copy replaces"
+                )]
+                perms.set_readonly(false);
+                fs::set_permissions(dst, perms)?;
+                Some(meta.permissions())
+            }
+            _ => None,
+        };
+        #[cfg(feature = "test-support")]
+        let mut attempt = 0;
+        let renamed = retry(true, || {
+            if halt.halted() {
+                return Err(io::Error::other("the copy was stopped"));
+            }
+            #[cfg(feature = "test-support")]
+            {
+                attempt += 1;
+                if let Some(e) = crate::seams::copy_rename_fault(attempt) {
+                    return Err(e);
+                }
+            }
+            fs::rename(&self.path, dst)
+        });
+        match renamed {
+            Ok(()) => {
+                self.renamed = true;
+                Ok(())
+            }
+            Err(e) => {
+                if let Some(perms) = kept {
+                    let _ = fs::set_permissions(dst, perms);
+                }
+                halt.check()?;
+                Err(e.into())
+            }
+        }
+    }
+}
+
+impl Drop for CopyTemp {
+    fn drop(&mut self) {
+        drop(self.file.take());
+        if !self.renamed {
+            let _ = retry(true, || match fs::remove_file(&self.path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                other => other,
+            });
+        }
+    }
+}
+
+/// Copies one file byte for byte, checking the opened handle so a swap after the check can't escape; up to 8 MiB through memory, a larger file streamed through a temp file in `temp_dir`, so the destination is untouched on any skip or failure (C3, perf Z6.6).
+fn copy_file(src: &Path, dst: &Path, temp_dir: &Path, halt: Halt<'_>) -> Result<CopyOutcome, Fail> {
     let info = match fsinfo::entry_info(src) {
         Ok(info) => info,
         Err(e) => return Err(Fail::Msg(format!("{}: {e}", src.display()))),
@@ -433,23 +632,57 @@ fn copy_file(src: &Path, dst: &Path) -> Result<CopyOutcome, Fail> {
     if opened.info.is_online_only() {
         return Ok(CopyOutcome::Skipped(CopySkipReason::OnlineOnly));
     }
-    let mut bytes = Vec::new();
+    let head_max = IN_MEMORY_MAX + 1;
+    let sized = usize::try_from(opened.info.size).unwrap_or(usize::MAX);
+    let mut head = Vec::with_capacity(sized.min(IN_MEMORY_MAX) + 1);
     let mut file = opened.file;
-    match retry(false, || file.read_to_end(&mut bytes)) {
-        Ok(_) => {}
-        Err(e) if super::fsops::is_locked(&e, false) => {
-            return Ok(CopyOutcome::Skipped(CopySkipReason::Locked));
+    while head.len() < head_max {
+        halt.check()?;
+        #[cfg(feature = "test-support")]
+        crate::seams::copy_chunk(src, byte_count(head.len()));
+        let filled = head.len();
+        let end = (filled + COPY_CHUNK).min(head_max);
+        if end > head.capacity() {
+            head.reserve_exact((head.capacity() * 2).clamp(end, head_max) - filled);
         }
-        Err(e) => return Err(Fail::Msg(format!("{}: {e}", src.display()))),
+        head.resize(end, 0);
+        let Some(n) = read_chunk(&mut file, &mut head[filled..], src, halt)? else {
+            return Ok(CopyOutcome::Skipped(CopySkipReason::Locked));
+        };
+        head.truncate(filled + n);
+        if n == 0 {
+            if let Some(dir) = dst.parent() {
+                fs::create_dir_all(dir)?;
+            }
+            let mut out = fs::File::create(dst)?;
+            out.write_all(&head)?;
+            return Ok(CopyOutcome::Copied(byte_count(head.len())));
+        }
     }
+    let mut temp = CopyTemp::create(temp_dir)?;
+    temp.write(&head)?;
+    let mut copied = byte_count(head.len());
+    drop(head);
+    let mut chunk = vec![0; COPY_CHUNK];
+    loop {
+        halt.check()?;
+        #[cfg(feature = "test-support")]
+        crate::seams::copy_chunk(src, copied);
+        let Some(n) = read_chunk(&mut file, &mut chunk, src, halt)? else {
+            return Ok(CopyOutcome::Skipped(CopySkipReason::Locked));
+        };
+        if n == 0 {
+            break;
+        }
+        temp.write(&chunk[..n])?;
+        copied += byte_count(n);
+    }
+    drop(file);
     if let Some(dir) = dst.parent() {
         fs::create_dir_all(dir)?;
     }
-    let mut out = fs::File::create(dst)?;
-    out.write_all(&bytes)?;
-    Ok(CopyOutcome::Copied(
-        u64::try_from(bytes.len()).unwrap_or(u64::MAX),
-    ))
+    temp.replace(dst, halt)?;
+    Ok(CopyOutcome::Copied(copied))
 }
 
 /// Copies the checkout's changes against the base commit into the clone (C1 to C5); returns the report and the paths it changed.
@@ -507,6 +740,11 @@ fn copy_in(m: &Making<'_>, info: &CheckoutInfo, deadline: Instant) -> Result<Cop
         links.insert(parent, found);
         Ok(link)
     };
+    let halt = Halt {
+        cancel: m.cancel,
+        deadline,
+    };
+    let temp_dir = m.root.join(".git");
     let mut to_copy = Vec::new();
     for entry in entries {
         match entry {
@@ -527,14 +765,7 @@ fn copy_in(m: &Making<'_>, info: &CheckoutInfo, deadline: Instant) -> Result<Cop
         }
     }
     for path in to_copy {
-        if m.cancel.is_cancelled() {
-            return Err(Fail::Msg("cancelled".to_owned()));
-        }
-        if Instant::now() > deadline {
-            return Err(Fail::Msg(
-                "copying the changes took more than 10 minutes".to_owned(),
-            ));
-        }
+        halt.check()?;
         let skip = |reason| CopySkip {
             path: path.clone(),
             reason,
@@ -556,7 +787,7 @@ fn copy_in(m: &Making<'_>, info: &CheckoutInfo, deadline: Instant) -> Result<Cop
             report.skipped.push(skip(CopySkipReason::Link));
             continue;
         }
-        match copy_file(&under(top, &path), &under(&m.root, &path))? {
+        match copy_file(&under(top, &path), &under(&m.root, &path), &temp_dir, halt)? {
             CopyOutcome::Copied(bytes) => {
                 report.copied += 1;
                 report.bytes += bytes;
@@ -764,6 +995,15 @@ fn save(store: &Store, chat: &ChatId, record: &WorkspaceRecord) {
     }
 }
 
+/// The copy's limit: C4's 10 minutes, or a test's own (Q29).
+fn copy_timeout() -> Duration {
+    #[cfg(feature = "test-support")]
+    if let Some(timeout) = crate::seams::copy_timeout() {
+        return timeout;
+    }
+    COPY_TIMEOUT
+}
+
 /// Makes the chat's workspace: a read-only record, or a clone with the user's changes copied in; `on_path` sees the `preparing` record once the clone's path is chosen (W1, Y9). Blocking.
 pub fn prepare(
     env: &WorkspaceEnv,
@@ -875,7 +1115,7 @@ fn prepare_inner(
         cancel,
     };
     let own_index = svapna_store::layout::workspace_index_path(store.root(), chat);
-    let deadline = Instant::now() + COPY_TIMEOUT;
+    let deadline = Instant::now() + copy_timeout();
     let made = make_clone(&making, &info, chat, &exclude)
         .and_then(|()| copy_in(&making, &info, deadline))
         .and_then(|copied| {

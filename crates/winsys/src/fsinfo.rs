@@ -22,7 +22,7 @@ use crate::wide;
 /// The reparse tag's name-surrogate bit (`IsReparseTagNameSurrogate`).
 const NAME_SURROGATE_BIT: u32 = 0x2000_0000;
 
-/// An entry's attributes, reparse tag and hard-link count.
+/// An entry's attributes, reparse tag, hard-link count and size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EntryInfo {
     /// The Windows file attributes.
@@ -31,16 +31,19 @@ pub struct EntryInfo {
     pub reparse_tag: Option<u32>,
     /// The number of hard links to the file (1 for an ordinary file).
     pub links: u32,
+    /// The size in bytes as the handle reports it; meaningful for a regular file only.
+    pub size: u64,
 }
 
 impl EntryInfo {
-    /// Builds the facts from raw attributes, a reparse tag and a link count.
+    /// Builds the facts from raw attributes, a reparse tag, a link count and a size.
     #[must_use]
-    pub fn from_raw(attributes: u32, reparse_tag: u32, links: u32) -> Self {
+    pub fn from_raw(attributes: u32, reparse_tag: u32, links: u32, size: u64) -> Self {
         Self {
             attributes,
             reparse_tag: (attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0).then_some(reparse_tag),
             links,
+            size,
         }
     }
 
@@ -158,38 +161,90 @@ fn open_handle(path: &Path, read: bool, follow: bool) -> io::Result<OwnedHandle>
     Ok(unsafe { OwnedHandle::from_raw_handle(handle.cast()) })
 }
 
-/// The facts of an open handle.
+/// The facts of an open handle: one basic query, and the tag query only for a reparse point, whose attributes it then gives as before (perf Z6.1).
 pub(crate) fn handle_info(handle: &OwnedHandle) -> io::Result<EntryInfo> {
-    let mut tag = FILE_ATTRIBUTE_TAG_INFO {
-        FileAttributes: 0,
-        ReparseTag: 0,
-    };
-    let size = u32::try_from(size_of::<FILE_ATTRIBUTE_TAG_INFO>()).unwrap_or(u32::MAX);
-    // SAFETY: the handle is valid; `tag` is writable and exactly the size passed for this information class.
-    let ok = unsafe {
-        GetFileInformationByHandleEx(
-            handle.as_raw_handle().cast(),
-            FileAttributeTagInfo,
-            (&raw mut tag).cast(),
-            size,
-        )
-    };
-    if ok == 0 {
-        return Err(io::Error::last_os_error());
-    }
     // SAFETY: an all-zero BY_HANDLE_FILE_INFORMATION is a valid plain-data value.
     let mut by_handle: BY_HANDLE_FILE_INFORMATION = unsafe { zeroed() };
+    #[cfg(feature = "test-support")]
+    count_query(false);
     // SAFETY: the handle is valid; `by_handle` is a writable struct of the type the call fills.
     let ok =
         unsafe { GetFileInformationByHandle(handle.as_raw_handle().cast(), &raw mut by_handle) };
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
+    let size = (u64::from(by_handle.nFileSizeHigh) << 32) | u64::from(by_handle.nFileSizeLow);
+    let mut attributes = by_handle.dwFileAttributes;
+    let mut reparse_tag = 0;
+    if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        let mut tag = FILE_ATTRIBUTE_TAG_INFO {
+            FileAttributes: 0,
+            ReparseTag: 0,
+        };
+        let tag_size = u32::try_from(size_of::<FILE_ATTRIBUTE_TAG_INFO>()).unwrap_or(u32::MAX);
+        #[cfg(feature = "test-support")]
+        count_query(true);
+        // SAFETY: the handle is valid; `tag` is writable and exactly the size passed for this information class.
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                handle.as_raw_handle().cast(),
+                FileAttributeTagInfo,
+                (&raw mut tag).cast(),
+                tag_size,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        attributes = tag.FileAttributes;
+        reparse_tag = tag.ReparseTag;
+    }
     Ok(EntryInfo::from_raw(
-        tag.FileAttributes,
-        tag.ReparseTag,
+        attributes,
+        reparse_tag,
         by_handle.nNumberOfLinks,
+        size,
     ))
+}
+
+/// How many handle-info queries ran on this thread (test-only; perf Z6.1).
+#[cfg(feature = "test-support")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct QueryCounts {
+    /// `GetFileInformationByHandle` calls.
+    pub by_handle: u64,
+    /// `GetFileInformationByHandleEx(FileAttributeTagInfo)` calls.
+    pub attribute_tag: u64,
+}
+
+#[cfg(feature = "test-support")]
+thread_local! {
+    static QUERIES: std::cell::Cell<QueryCounts> = const {
+        std::cell::Cell::new(QueryCounts {
+            by_handle: 0,
+            attribute_tag: 0,
+        })
+    };
+}
+
+#[cfg(feature = "test-support")]
+fn count_query(tag: bool) {
+    QUERIES.with(|q| {
+        let mut counts = q.get();
+        if tag {
+            counts.attribute_tag += 1;
+        } else {
+            counts.by_handle += 1;
+        }
+        q.set(counts);
+    });
+}
+
+/// The handle-info queries this thread ran since the last call, the count then reset (test-only).
+#[cfg(feature = "test-support")]
+#[must_use]
+pub fn take_query_counts() -> QueryCounts {
+    QUERIES.with(|q| q.replace(QueryCounts::default()))
 }
 
 /// The final path of an open handle, in drive-letter form.

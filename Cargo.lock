@@ -3838,6 +3838,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "svapna-agent",
  "svapna-policy",
  "svapna-protocol",
  "svapna-provider",
@@ -3961,6 +3962,7 @@ dependencies = [
 name = "svapna-winsys"
 version = "0.1.0"
 dependencies = [
+ "svapna-winsys",
  "tokio",
  "windows-sys 0.101.0",
 ]

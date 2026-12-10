@@ -130,15 +130,14 @@ impl Search<'_> {
             self.skipped.hard_linked += 1;
             return ControlFlow::Continue(());
         }
-        if opened
-            .file
-            .metadata()
-            .map_or(true, |m| m.len() > MAX_FILE_BYTES)
-        {
+        // H27 and H35: the size comes from the handle the checks above used.
+        if info.size > MAX_FILE_BYTES {
             self.skipped.large += 1;
             return ControlFlow::Continue(());
         }
-        let rel = self.sandbox.relative(&opened.final_path);
+        let sandbox = self.sandbox;
+        let final_path = opened.final_path;
+        let mut rel: Option<String> = None;
         let mut reader = match open_text(opened.file) {
             Ok(TextFile::Text(reader)) => reader,
             Ok(TextFile::Binary) => {
@@ -172,6 +171,11 @@ impl Search<'_> {
                 let marker = if cut { " …" } else { "" };
                 self.matches += 1;
                 found_here = true;
+                let rel = rel.get_or_insert_with(|| {
+                    #[cfg(feature = "test-support")]
+                    crate::seams::relative_path_built();
+                    sandbox.relative(&final_path)
+                });
                 self.body.push(
                     &format!("{rel}:{}: {head}{marker}\n", line.number),
                     self.matches,

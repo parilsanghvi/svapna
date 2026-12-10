@@ -1,0 +1,251 @@
+//! Test-only counters and hooks for perf PR 2C (Q15, Q29), built only with the `test-support` feature; each thread has its own.
+
+use std::cell::{Cell, RefCell};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// What the clone walk did on this thread (Z6.4).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WalkCounts {
+    /// Folder listings read.
+    pub listings: u64,
+    /// `entry_info` calls on a folder's `.gitignore`.
+    pub ignore_probes: u64,
+    /// `.gitignore` matchers pushed.
+    pub matchers_pushed: u64,
+    /// `.git` probes on subfolders.
+    pub git_probes: u64,
+    /// The most folder listings held at once.
+    pub max_live_listings: u64,
+}
+
+/// One step of the clone walk, recorded only while [`record_walk_events`] is on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WalkEvent {
+    /// The walk entered a folder.
+    Entered(PathBuf),
+    /// A folder's listing was read, with its number of entries.
+    Listed(PathBuf, usize),
+    /// `entry_info` ran on this `.gitignore` path.
+    IgnoreProbe(PathBuf),
+    /// A matcher from the folder's `.gitignore` was pushed.
+    MatcherPushed(PathBuf),
+    /// A listed entry was evaluated.
+    Evaluated(PathBuf),
+    /// The `.git` probe ran under this subfolder.
+    GitProbe(PathBuf),
+    /// A folder's listing was dropped.
+    ListingDropped(PathBuf),
+}
+
+/// What one or more `parse_status` calls did on this thread (Z6.5).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StatusCounts {
+    /// Parent folders listed, failed listings included.
+    pub listings: u64,
+    /// Listings that failed and were kept as no names.
+    pub failed_listings: u64,
+    /// `symlink_metadata` calls on status paths.
+    pub symlink_metadata: u64,
+}
+
+/// Called before each 64 KB read of a copy with the source and the bytes copied so far; may panic or cancel.
+pub type ChunkHook = Box<dyn FnMut(&Path, u64)>;
+/// Called when a copy's temp file is made, with its path.
+pub type TempHook = Box<dyn FnMut(&Path)>;
+/// Called before each write to a copy's temp file with the bytes written so far; an error fails that write.
+pub type WriteFault = Box<dyn FnMut(u64) -> Option<io::Error>>;
+/// Called before each rename attempt with the attempt number from 1; an error fails that attempt.
+pub type RenameFault = Box<dyn FnMut(u32) -> Option<io::Error>>;
+
+#[derive(Default)]
+struct CopyHooks {
+    chunk: Option<ChunkHook>,
+    temp: Option<TempHook>,
+    write: Option<WriteFault>,
+    rename: Option<RenameFault>,
+}
+
+thread_local! {
+    static RELATIVE_PATHS: Cell<u64> = const { Cell::new(0) };
+    static WALK: Cell<WalkCounts> = const {
+        Cell::new(WalkCounts {
+            listings: 0,
+            ignore_probes: 0,
+            matchers_pushed: 0,
+            git_probes: 0,
+            max_live_listings: 0,
+        })
+    };
+    static LIVE_LISTINGS: Cell<u64> = const { Cell::new(0) };
+    static WALK_EVENTS: RefCell<Option<Vec<WalkEvent>>> = const { RefCell::new(None) };
+    static STATUS: Cell<StatusCounts> = const {
+        Cell::new(StatusCounts {
+            listings: 0,
+            failed_listings: 0,
+            symlink_metadata: 0,
+        })
+    };
+    static COPY_TIMEOUT: Cell<Option<Duration>> = const { Cell::new(None) };
+    static COPY_HOOKS: RefCell<CopyHooks> = RefCell::new(CopyHooks::default());
+}
+
+/// Workspace-relative paths `search` built since the last call, the count then reset (Z6.3).
+#[must_use]
+pub fn take_relative_paths() -> u64 {
+    RELATIVE_PATHS.with(|c| c.replace(0))
+}
+
+pub(crate) fn relative_path_built() {
+    RELATIVE_PATHS.with(|c| c.set(c.get() + 1));
+}
+
+/// The clone walk's counts since the last call, then reset (Z6.4).
+#[must_use]
+pub fn take_walk_counts() -> WalkCounts {
+    WALK.with(|c| c.replace(WalkCounts::default()))
+}
+
+fn walk_count(f: impl FnOnce(&mut WalkCounts)) {
+    WALK.with(|c| {
+        let mut counts = c.get();
+        f(&mut counts);
+        c.set(counts);
+    });
+}
+
+/// Starts or stops recording the clone walk's events; starting clears the log.
+pub fn record_walk_events(on: bool) {
+    WALK_EVENTS.with(|e| *e.borrow_mut() = on.then(Vec::new));
+}
+
+/// The walk events recorded since the last call, the log then cleared and recording left as it was.
+#[must_use]
+pub fn take_walk_events() -> Vec<WalkEvent> {
+    WALK_EVENTS.with(|e| e.borrow_mut().as_mut().map_or_default(std::mem::take))
+}
+
+pub(crate) fn walk_event(event: impl FnOnce() -> WalkEvent) {
+    WALK_EVENTS.with(|e| {
+        if let Some(log) = e.borrow_mut().as_mut() {
+            log.push(event());
+        }
+    });
+}
+
+pub(crate) fn walk_ignore_probe(path: &Path) {
+    walk_count(|c| c.ignore_probes += 1);
+    walk_event(|| WalkEvent::IgnoreProbe(path.to_path_buf()));
+}
+
+pub(crate) fn walk_matcher_pushed(dir: &Path) {
+    walk_count(|c| c.matchers_pushed += 1);
+    walk_event(|| WalkEvent::MatcherPushed(dir.to_path_buf()));
+}
+
+pub(crate) fn walk_git_probe(dir: &Path) {
+    walk_count(|c| c.git_probes += 1);
+    walk_event(|| WalkEvent::GitProbe(dir.to_path_buf()));
+}
+
+/// A folder's listing held by the walk; dropping it marks the listing dropped.
+pub(crate) struct LiveListing(PathBuf);
+
+impl LiveListing {
+    pub(crate) fn new(dir: &Path, entries: usize) -> Self {
+        let live = LIVE_LISTINGS.with(|l| {
+            l.set(l.get() + 1);
+            l.get()
+        });
+        walk_count(|c| {
+            c.listings += 1;
+            c.max_live_listings = c.max_live_listings.max(live);
+        });
+        walk_event(|| WalkEvent::Listed(dir.to_path_buf(), entries));
+        Self(dir.to_path_buf())
+    }
+}
+
+impl Drop for LiveListing {
+    fn drop(&mut self) {
+        LIVE_LISTINGS.with(|l| l.set(l.get().saturating_sub(1)));
+        walk_event(|| WalkEvent::ListingDropped(self.0.clone()));
+    }
+}
+
+/// The status pass's counts since the last call, then reset (Z6.5).
+#[must_use]
+pub fn take_status_counts() -> StatusCounts {
+    STATUS.with(|c| c.replace(StatusCounts::default()))
+}
+
+pub(crate) fn status_count(f: impl FnOnce(&mut StatusCounts)) {
+    STATUS.with(|c| {
+        let mut counts = c.get();
+        f(&mut counts);
+        c.set(counts);
+    });
+}
+
+/// Sets the copy's limit for prepares on this thread, `None` for the real 10 minutes (C4, Q29).
+pub fn set_copy_timeout(timeout: Option<Duration>) {
+    COPY_TIMEOUT.with(|t| t.set(timeout));
+}
+
+pub(crate) fn copy_timeout() -> Option<Duration> {
+    COPY_TIMEOUT.with(Cell::get)
+}
+
+/// Sets the hook called before each 64 KB read of a copy.
+pub fn set_copy_chunk_hook(hook: Option<ChunkHook>) {
+    COPY_HOOKS.with(|h| h.borrow_mut().chunk = hook);
+}
+
+/// Sets the hook called when a copy's temp file is made.
+pub fn set_copy_temp_hook(hook: Option<TempHook>) {
+    COPY_HOOKS.with(|h| h.borrow_mut().temp = hook);
+}
+
+/// Sets the fault hook called before each write to a copy's temp file.
+pub fn set_copy_write_fault(hook: Option<WriteFault>) {
+    COPY_HOOKS.with(|h| h.borrow_mut().write = hook);
+}
+
+/// Sets the fault hook called before each rename of a copy's temp file over its destination.
+pub fn set_copy_rename_fault(hook: Option<RenameFault>) {
+    COPY_HOOKS.with(|h| h.borrow_mut().rename = hook);
+}
+
+/// Runs a hook taken out of the cell, so it may set hooks itself or panic; it is put back unless it panicked or was replaced.
+fn with_hook<H, R>(
+    slot: fn(&mut CopyHooks) -> &mut Option<H>,
+    run: impl FnOnce(&mut H) -> R,
+) -> Option<R> {
+    let mut hook = COPY_HOOKS.with(|h| slot(&mut h.borrow_mut()).take())?;
+    let out = run(&mut hook);
+    COPY_HOOKS.with(|h| {
+        let mut hooks = h.borrow_mut();
+        let place = slot(&mut hooks);
+        if place.is_none() {
+            *place = Some(hook);
+        }
+    });
+    Some(out)
+}
+
+pub(crate) fn copy_chunk(src: &Path, copied: u64) {
+    with_hook(|h| &mut h.chunk, |hook| hook(src, copied));
+}
+
+pub(crate) fn copy_temp(path: &Path) {
+    with_hook(|h| &mut h.temp, |hook| hook(path));
+}
+
+pub(crate) fn copy_write_fault(written: u64) -> Option<io::Error> {
+    with_hook(|h| &mut h.write, |hook| hook(written)).flatten()
+}
+
+pub(crate) fn copy_rename_fault(attempt: u32) -> Option<io::Error> {
+    with_hook(|h| &mut h.rename, |hook| hook(attempt)).flatten()
+}
