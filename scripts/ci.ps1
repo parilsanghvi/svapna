@@ -594,7 +594,7 @@ function Select-Step($Plan, [string]$Key, [string]$Label) {
 
 # ------------------------------------------------------- test runs (C24.12)
 
-# C24.12: test targets that run weekly, by crate, and the paths whose change brings them back in changed and hook mode.
+# C24.12: test targets that run weekly, by crate, and the paths whose change brings them back in changed mode.
 $weeklyTier = @{
     'svapna-agent' = @{ Targets = @('p2_2', 'p2_8'); Covered = @('crates/agent/src/workspace/', 'crates/agent/tests/p2_2/', 'crates/agent/tests/p2_8/', 'crates/agent/tests/p1_4/fixture.rs') }
     'svapna-daemon' = @{ Targets = @('p2_5'); Covered = @('crates/daemon/', 'crates/agent/tests/p1_4/fixture.rs') }
@@ -613,7 +613,7 @@ function Test-WeeklyTierNames($Crates) {
 
 # C24.12: the weekly-tier targets $Name leaves out; none in full mode, with SVAPNA_TESTS_FULL=1, when the changed paths are unknown, or when a covered path changed.
 function Get-TierOut([string]$Name, $Paths) {
-    if ($Mode -ne 'changed' -and $Mode -ne 'hook') { return @() }
+    if ($Mode -ne 'changed') { return @() }
     if ($env:SVAPNA_TESTS_FULL -eq '1') { return @() }
     if ($null -eq $Paths -or -not $weeklyTier.ContainsKey($Name)) { return @() }
     foreach ($p in @($Paths)) {
