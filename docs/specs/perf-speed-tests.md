@@ -472,26 +472,7 @@ Extra conventions for this section:
 
 ### Z6.2 rule sets per snapshot
 
-**T-PERF-74 Both sets equal main's for every file state**
-- Covers: Z6.2, R3, R5, R6. [I] `crates/agent/tests/p2_4/perf_rules.rs` (new module).
-- Rows (one rules file each): a. no file; b. three allow, two deny, two ask rules; c. duplicate ids (R5); d. an invalid deny rule; e. an invalid allow rule; f. an invalid ask rule; g. unknown or missing `verdict`; h. not valid TOML; i. newer `v`; j. missing or non-integer `v`; k. an empty file; l. locked past 2 seconds; m. edited outside after a recorded hash (ChangedOutside, R6); n. unreadable and changed outside together (`unreadable` wins); o. 50 mixed rules; p. a sidecar damaged or newer (no recorded hash).
-- Steps: per row a fixed battery of 60 verdict requests (read, edit, create, run, search, list; paths and commands matching each rule kind; Ask-first and Accept-edits), through the rules book; and read both sets through the test seam (Q15), else only the battery.
-- Expected: every verdict and matched rule id equals main's GOLD in every row; the deny/ask-only set holds exactly main's filtered list (deny and ask rules in file order, no allow) and the full set the full list; rows c to l give main's state (no user rule applies, every action asks, built-in denies still apply); m: no allow applies, the file's deny and ask rules do; n: `unreadable` wins.
-
-**T-PERF-75 The set is chosen per call; the deny/ask set is built from the filtered list**
-- Covers: Z6.2. [I] `p2_4/perf_rules.rs`.
-- Rows: a. an allow and a deny rule matching the same path: the deny verdict in both modes; b. a list where an allow rule sits between two deny rules and order matters; c. `changedOutside`: allow ignored, deny and ask applied; d. one snapshot used in `changedOutside`, then after acknowledging in `ok` (the set chosen per call, as main); e. the deny/ask set equals `filter(full list)` rebuilt by the test, ids and positions.
-- Expected: verdict and rule id equal GOLD in every row.
-
-**T-PERF-76 An edited rules file is never served stale**
-- Covers: Z6.2, R3, R5, R6. [I] `p2_4/perf_rules.rs`.
-- Rows: a. size change, mtime restored by the test; b. mtime change only; c. size and mtime change; d. a swap to different bytes with the same size and mtime (not noticed, as on main: verdict equals main's GOLD); e. 50 edits in a row, a verdict request right after each; f. deleted then re-created; g. made invalid then valid; h. Always allow (R4) then a verdict at once; i. Undo; j. an edit after a verdict call began and before it ends (the in-flight call keeps its snapshot, the next call sees the edit); k. two chats of one project, one edits, the other asks at once.
-- Expected: in a to c and e to k the verdict after each edit equals a fresh `RulesBook` on the same bytes (ORACLE) and main's GOLD; the stamp check (size and mtime) runs before every verdict (SEAM: stamp reads equal verdict calls); in d the PR equals main.
-
-**T-PERF-77 Sets built once per snapshot and shared**
-- Covers: Z6.2. [U] SEAM (count of `RuleSet::new`, `Arc` identity).
-- Steps: 50 rules; 1,000 verdict calls with no change; one edit; 1,000 more; `RulesBook::current` 1,000 times.
-- Expected: for the first 1,000 calls `RuleSet::new` ran at most twice in all (full and deny/ask-only, once each); `Arc::ptr_eq` holds for each set across calls without a change; after the edit exactly two more builds; the deny/ask-only build input is the filtered list (SEAM: its length equals the number of deny and ask rules), not a filter of the built full set. Time of `RulesBook::current` is printed, not asserted.
+T-PERF-74 to 77 dropped with Z6.2 (Paril, 10 Dec): `rules.rs` is unchanged, and the P2.4 suites cover it.
 
 ### Z6.3 relative path on demand
 
