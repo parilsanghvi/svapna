@@ -14,11 +14,8 @@ fn user_a(w: &World, text: &str) {
 
 fn original_a(w: &World) -> String {
     let text = gout(&w.repo, &["show", "HEAD:src/a.txt"]);
-    format!(
-        "{}
-",
-        text.trim_end()
-    )
+    format!("{}
+", text.trim_end())
 }
 
 /// REF-CS over the pipe: the user changed `src/a.txt`, then a task edits it and finishes; the automatic bring-back is refused.
@@ -58,7 +55,10 @@ async fn t49_suppressed_click_answers_and_is_silent() {
     let (chat, _, _) = clone_chat(&d, &mut a, &w).await;
     let t1 = ref_cs(&d, &mut a, &w, &chat).await;
     drain(&mut a, &chat).await;
-    let _ = b.call("chat.subscribe", json!({ "chatId": chat })).await;
+    let sub = b
+        .call("chat.subscribe", json!({ "chatId": chat, "afterSeq": 0 }))
+        .await;
+    assert!(sub.get("result").is_some(), "{sub}");
     drain(&mut b, &chat).await;
     let before = counts(&d, &chat);
     for who in [0, 1, 0] {
@@ -84,6 +84,21 @@ async fn t49_suppressed_click_answers_and_is_silent() {
     user_a(&w, &original_a(&w));
     let r = click(&mut a, &chat).await;
     assert_eq!(r["result"]["broughtBack"], json!(true), "{r}");
+    let mut seen = Vec::new();
+    while let Some(n) = b
+        .chat_event(&chat, std::time::Duration::from_secs(3))
+        .await
+    {
+        seen.push(n["event"]["type"].as_str().unwrap_or_default().to_owned());
+        if n["event"]["type"] == "taskBroughtBack" {
+            break;
+        }
+    }
+    assert_eq!(
+        seen.last().map(String::as_str),
+        Some("taskBroughtBack"),
+        "b is subscribed: it got the final event {seen:?}"
+    );
 }
 
 /// T-P2.8-46: a task waiting behind the held one stores its own refusal; the click for the set is stored once.

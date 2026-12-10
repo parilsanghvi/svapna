@@ -446,7 +446,7 @@ describe("P2.8 repeated refusal line (#147)", () => {
     document.body.innerHTML = "";
   });
 
-  test("T-P2.8-63 a, d: the addedExists held line reads the new wording; a folder name with markup is text", async () => {
+  test("T-P2.8-63 a: the addedExists held line reads the new wording", async () => {
     await chat([finished("t1", "done"), heldEvent(["t1"], "addedExists")]);
     expect(text(".task-bring-back.held p")).toBe(
       `Couldn't bring this task's changes into ${FOLDER}: this task created these files, but files with the same names are already in the folder, and svapna won't overwrite them. They're safe in the private copy.`,
