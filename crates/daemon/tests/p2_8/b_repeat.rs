@@ -84,10 +84,7 @@ async fn t49_suppressed_click_answers_and_is_silent() {
     let r = click(&mut a, &chat).await;
     assert_eq!(r["result"]["broughtBack"], json!(true), "{r}");
     let mut seen = Vec::new();
-    while let Some(n) = b
-        .chat_event(&chat, std::time::Duration::from_secs(3))
-        .await
-    {
+    while let Some(n) = b.chat_event(&chat, std::time::Duration::from_secs(3)).await {
         seen.push(n["event"]["type"].as_str().unwrap_or_default().to_owned());
         if n["event"]["type"] == "taskBroughtBack" {
             break;
