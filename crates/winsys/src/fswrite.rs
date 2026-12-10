@@ -143,7 +143,7 @@ pub fn create_new_here(path: &Path) -> io::Result<fsinfo::Opened> {
 /// # Errors
 /// Fails if the handle lacks delete access or the entry can't be deleted.
 pub fn delete_opened(file: &std::fs::File) -> io::Result<()> {
-    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+    let info = FILE_DISPOSITION_INFO { DeleteFile: 1 };
     let size = u32::try_from(size_of::<FILE_DISPOSITION_INFO>()).unwrap_or(u32::MAX);
     // SAFETY: the handle is valid for the call; `info` is the struct this information class takes, of the size passed.
     let ok = unsafe {

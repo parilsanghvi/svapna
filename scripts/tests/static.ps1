@@ -1669,7 +1669,7 @@ Test-Case 'T-P1.0-156 (unit)' 'the notify step comments on the first open Action
             $calls = if (Test-Path -LiteralPath $log) { @([System.IO.File]::ReadAllLines($log)) } else { @() }
             $listCall = @($calls | Where-Object { $_ -match '^issue list' })
             if ($listCall.Count -ne 1) { "$($k[0]): gh issue list called $($listCall.Count) times; output: $($r.Text)"; continue }
-            if ($listCall[0] -notmatch '--state open' -or $listCall[0] -notmatch '--author .?app/github-actions') { "$($k[0]): the list is not limited to open issues by GitHub Actions: $($listCall[0])" }
+            if ($listCall[0] -notmatch '--state open' -or $listCall[0] -notmatch '--author "?''?github-actions\[bot\]' -or $listCall[0] -match 'app/github-actions') { "$($k[0]): the list is not limited to open issues by GitHub Actions: $($listCall[0])" }
             $acts = @($calls | Where-Object { $_ -notmatch '^issue list' })
             if ($k[3] -eq 'fail') {
                 if ($r.Code -eq 0) { "$($k[0]): the step passed although gh failed" }

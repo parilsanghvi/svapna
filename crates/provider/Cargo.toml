@@ -27,8 +27,8 @@ getrandom = "0.4.3"
 keyring-core = "1.1.0"
 # G1: HTTPS through rustls, no redirects, no default features.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 # devtools only: svapna home and its hash for the home-scoped entry (K1).
 svapna-ipc = { path = "../ipc", optional = true }
 # The redacting `Secret` type of P1.1 for the key.

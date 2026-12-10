@@ -21,6 +21,7 @@ This document is expected to keep evolving. Change it through PRs, so git histor
 - The business use case or spec for a task is part of this process, written before the coding starts.
   - The planning agent drafts it, never the coding agent. The thread's Fable reviewer checks the specs where a mistake becomes a security hole or a persisted contract (in the first slice: protocol and pipe security, on-disk storage, the permission engine and shell parser, the permission flow); an Opus reviewer at maximum effort checks the rest. The Fable reviewer sees only plans and questions that would otherwise reach Paril, never code or routine output.
   - Only the test agent fixes a wrong test. A dispute between a test and the code is settled against the spec, with the Fable reviewer as tiebreak.
+- Timing tests must hold on a busy shared CI runner: take the best of several timed runs, keep absolute bounds generous, and never fail on a ratio of two single samples (Paril, 9 Dec 2026, after a policy timing test failed PR 126 on a ratio of 18.1 against 15).
 - svapna's own core (especially the dream pipeline) is also tested with a **golden set**: recorded or synthetic chats, each with the learnings it should produce.
 
 ## Fable reviewer gate

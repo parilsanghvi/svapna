@@ -6,8 +6,8 @@ publish.workspace = true
 
 [dependencies]
 getrandom = "0.4.3"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 svapna-ipc = { path = "../ipc" }
 svapna-protocol = { path = "../protocol" }
 svapna-winsys = { path = "../winsys" }

@@ -26,8 +26,8 @@ Licences were checked against the `deny.toml` allow list on the same day, from t
 | tauri-build | 2.8.0 | `app/src-tauri` (build) | https://crates.io/api/v1/crates/tauri-build `max_stable_version` | 2026-11-28 | |
 | getrandom | 0.4.3 | `svapna-daemon` (handshake token, H2), `svapna-store` (UUIDv7 ids, temp file names, P1.2 D1, S21), `svapna-provider` (back-off jitter, E2, V25), `svapna-agent` (edit and write temporary file names, P2.4 L8); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/getrandom `max_stable_version` | 2026-11-29 | |
 | semver | 1.0.28 | `svapna-protocol` (version rule, C3, L3); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/semver `max_stable_version` | 2026-11-29 | |
-| serde | 1.0.229 | `svapna-protocol`, `svapna-ipc`, `svapna-store`, `svapna-provider`, `svapna-agent`, `svapna-app`, `svapna-policy` (rules and verdicts as JSON, P2.1 V2), `svapna-daemon` (P2.4 method params); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/serde `max_stable_version` | 2026-11-29 | |
-| serde_json | 1.0.154 | `svapna-protocol`, `svapna-ipc`, `svapna-daemon`, `svapna-store`, `svapna-provider`, `svapna-agent`, `svapna-app`, `svapna-policy` (dev only: the P2.1 tests round-trip verdicts and rules, V2); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/serde_json `max_stable_version` (1.0.154 again on 2026-11-30) | 2026-11-30 | |
+| serde | 1.0.230 | `svapna-protocol`, `svapna-ipc`, `svapna-store`, `svapna-provider`, `svapna-agent`, `svapna-app`, `svapna-policy` (rules and verdicts as JSON, P2.1 V2), `svapna-daemon` (P2.4 method params); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/serde `max_stable_version` (1.0.229 was yanked; 1.0.230 published 2026-12-08) | 2026-12-10 | |
+| serde_json | 1.0.157 | `svapna-protocol`, `svapna-ipc`, `svapna-daemon`, `svapna-store`, `svapna-provider`, `svapna-agent`, `svapna-app`, `svapna-policy` (dev only: the P2.1 tests round-trip verdicts and rules, V2); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/serde_json `max_stable_version` (1.0.157, published 2026-12-07, fixes RUSTSEC-2026-0649, 0650 and 0659 in 1.0.154) | 2026-12-10 | |
 | sha2 | 0.11.3 | `svapna-ipc` (pipe name, S1), `svapna-agent` (rules file hashes, P2.4 R6; hashes of edits and writes, T7); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/sha2 `max_stable_version` | 2026-12-06 | |
 | subtle | 2.6.1 | `svapna-daemon` (constant-time token compare, H3); licence BSD-3-Clause | https://crates.io/api/v1/crates/subtle `max_stable_version` | 2026-11-29 | |
 | tokio | 1.54.1 | `svapna-winsys`, `svapna-ipc`, `svapna-daemon`, `svapna-provider`, `svapna-agent` (the loop, P1.4), `svapna-app` (the relay, P1.6); licence MIT | https://crates.io/api/v1/crates/tokio `max_stable_version` | 2026-11-29 | |
@@ -39,10 +39,10 @@ Licences were checked against the `deny.toml` allow list on the same day, from t
 | reqwest | 0.13.5 | `svapna-provider` (Gemini over HTTPS, G1), default features off, `rustls` on (rustls with the aws-lc-rs provider and the platform verifier); licence MIT OR Apache-2.0; published 2026-09-08 | https://crates.io/api/v1/crates/reqwest `max_stable_version` and the version's `created_at` | 2026-11-29 | |
 | ts-rs | 12.0.1 | `svapna-protocol` (TypeScript types, P2); licence MIT | https://crates.io/api/v1/crates/ts-rs `max_stable_version` | 2026-11-29 | |
 | uuid | 1.29.3 | `svapna-provider` (`call_` plus a UUIDv7, V19), `svapna-agent` (message and task ids, P1.4 M5, T1), feature `v7`; `svapna-policy` (checking that a rule id is a UUID, P2.1 R6), default features off; licence Apache-2.0 OR MIT; published 2026-11-17 | https://crates.io/api/v1/crates/uuid `max_stable_version` and the version's `created_at` | 2026-11-29 | |
-| windows-sys | 0.61.2 | `svapna-winsys` only (K28); licence MIT OR Apache-2.0 | https://crates.io/api/v1/crates/windows-sys `max_stable_version` | 2026-11-29 | |
+| windows-sys | 0.101.0 | `svapna-winsys` only (K28); licence MIT OR Apache-2.0; published 2026-11-30, `BOOLEAN` fields are now `u8` | https://crates.io/api/v1/crates/windows-sys `max_stable_version` | 2026-12-09 | |
 | aho-corasick | 1.1.5 | `svapna-agent` (one-pass redaction of shell output: every occurrence of every value, overlaps included, P2.3 O4); licence Unlicense OR MIT; published 2026-08-03; already in the tree through `regex` and `ignore` | https://crates.io/api/v1/crates/aho-corasick `max_stable_version` and the version's `created_at` | 2026-12-01 | |
 | ignore | 0.4.35 | `svapna-agent` (`list` and `search` walks with git's ignore rules and gitignore-style globs, P1.4 R1, R2, G7, G8, H22; the clone work-tree walk that finds links and nested repositories before git reads the tree, P2.2 G6, G7); licence Unlicense OR MIT; published 2026-11-22 | https://crates.io/api/v1/crates/ignore/versions (newest stable, and its `created_at`) | 2026-11-29 | |
-| jsonschema | 0.63.2 | `svapna-agent` (layer 1: tool arguments checked against their JSON Schema, P1.4 V1), default features off (no HTTP or file schema resolution); licence MIT; published 2026-11-26. Its chain jsonschema -> referencing 0.63.2 -> fluent-uri 0.4.1 (MIT) -> borrow-or-share 0.2.4 is MIT-0, added to the allow list by the Fable reviewer on 2026-11-29 (borrow-or-share is MIT-0 from 0.2.2; fluent-uri 0.4.1 requires 0.2.4 or later) | https://crates.io/api/v1/crates/jsonschema/versions (newest stable, and its `created_at`); https://crates.io/api/v1/crates/borrow-or-share/versions and fluent-uri 0.4.1's `Cargo.toml` for the chain | 2026-11-29 | |
+| jsonschema | 0.65.0 | `svapna-agent` (layer 1: tool arguments checked against their JSON Schema, P1.4 V1), default features off (no HTTP or file schema resolution); licence MIT; published 2026-12-07. Its chain jsonschema -> referencing 0.65.0 -> fluent-uri 0.4.1 (MIT) -> borrow-or-share 0.2.4 is MIT-0, added to the allow list by the Fable reviewer on 2026-11-29 (borrow-or-share is MIT-0 from 0.2.2; fluent-uri 0.4.1 requires 0.2.4 or later) | https://crates.io/api/v1/crates/jsonschema/versions (newest stable, and its `created_at`); https://crates.io/api/v1/crates/borrow-or-share/versions and fluent-uri 0.4.1's `Cargo.toml` for the chain | 2026-12-09 | |
 | regex | 1.13.2 | `svapna-agent` (`search` patterns, P1.4 R1); licence MIT OR Apache-2.0; published 2026-11-18 | https://crates.io/api/v1/crates/regex/versions (newest stable, and its `created_at`) | 2026-11-29 | |
 | schemars | 1.2.3 | `svapna-agent` (the tools' JSON Schemas, sent as `parametersJsonSchema` and checked by layer 1, P1.4 V1); licence MIT; published 2026-10-12 | https://crates.io/api/v1/crates/schemars/versions (newest stable, and its `created_at`) | 2026-11-29 | |
 | rfd | 0.18.0 | `svapna-app` (the native folder picker and confirmations, run in Rust, P1.6 A2, A6), default features off (Linux portal and Wayland only); licence MIT; published 2026-11-07. It depends on windows-sys itself; K28 limits direct dependencies of svapna's crates only | https://crates.io/api/v1/crates/rfd `max_stable_version` and the version's `created_at` | 2026-11-29 | |
@@ -61,19 +61,19 @@ Source for each: `https://registry.npmjs.org/<package>`, `dist-tags.latest`, wit
 | @tauri-apps/api | 2.13.0 | dependency (`invoke` and `Channel` for the relay, P1.6 A2, A3); licence Apache-2.0 OR MIT; published 2026-11-28 11:50 UTC | 2026-11-29 | Only a day old; it must match the tauri crate's 2.13 line, and it is past pnpm's 24-hour minimum release age |
 | react-markdown | 10.1.0 | dependency (model text as markdown, raw HTML off, P1.6 S4); licence MIT; published 2025-03-07 | 2026-11-29 | |
 | remark-gfm | 4.0.1 | dependency (GFM tables and autolinks, P1.6 S4); licence MIT; published 2025-02-10 | 2026-11-29 | |
-| @tanstack/react-virtual | 3.14.28 | dependency (virtualised chat rows, P1.6 S4, A10); licence MIT; published 2026-11-22 | 2026-11-29 | 3.14.29 (published 2026-11-29 11:54 UTC) is under a day old; 3.14.28 is the newest at least a few days old |
+| @tanstack/react-virtual | 3.14.32 | dependency (virtualised chat rows, P1.6 S4, A10); licence MIT; published 2026-12-03 | 2026-12-09 | 3.14.33 (published 2026-12-09 16:44 UTC) is inside pnpm's 24-hour minimum release age |
 | @tauri-apps/cli | 2.13.0 | dev | 2026-11-28 | Published 2026-11-28 15:00 UTC, inside pnpm's 24-hour minimum release age; exact-version exception, see Tracked items |
 | @types/react | 19.3.3 | dev | 2026-11-28 | |
 | @types/react-dom | 19.3.0 | dev | 2026-11-28 | |
-| vite | 8.4.0 | dev | 2026-11-28 | |
-| @vitejs/plugin-react | 6.3.0 | dev | 2026-11-28 | |
+| vite | 8.4.2 | dev | 2026-12-09 | |
+| @vitejs/plugin-react | 6.3.1 | dev | 2026-12-09 | |
 | vitest | 5.1.2 | dev | 2026-11-28 | |
 | typescript | 6.0.3 | dev | 2026-11-28 | Latest is 7.0.2, but typescript-eslint 8.74.0 (latest) declares the peer range `typescript >=4.8.4 <6.1.0`. 6.0.3 is the newest release inside it. |
 | eslint | 10.16.0 | dev | 2026-11-28 | |
 | @eslint/js | 10.0.1 | dev | 2026-11-28 | |
 | typescript-eslint | 8.74.0 | dev | 2026-11-28 | |
 | @eslint-community/eslint-plugin-eslint-comments | 4.8.1 | dev | 2026-11-28 | |
-| prettier | 3.10.1 | dev | 2026-11-28 | |
+| prettier | 3.10.2 | dev | 2026-12-09 | |
 | @testing-library/react | 16.3.3 | dev (test agent's P1.6 component tests, P1.0 C16); licence MIT; published 2026-08-27; peers React 18 or 19 and @testing-library/dom ^10 | 2026-11-29 | |
 | @testing-library/dom | 10.4.2 | dev (peer of @testing-library/react, P1.0 C16); licence MIT; published 2026-09-13 | 2026-11-29 | |
 | jsdom | 31.0.1 | dev (Vitest's DOM for the P1.6 component tests, P1.0 C16); licence MIT; published 2026-11-13 | 2026-11-29 | Latest. Its `engines.node` is `^22.22.2 \|\| ^24.15.0 \|\| >=26.0.0` (so is 30.x), narrower than the app's `>=24.11.1` floor: fine on CI's and this PC's Node 26.13.1, but a Node 24.11 to 24.14 machine would need jsdom 29.x |
@@ -86,7 +86,7 @@ Pinned by full commit SHA. Source for each: the GitHub API, `repos/<action>/rele
 | --- | --- | --- | --- |
 | actions/checkout | v7.0.1 | 3d3c42e5aac5ba805825da76410c181273ba90b1 | 2026-11-28 |
 | pnpm/action-setup | v6.1.1 | 73e46992e05b19abd31f2f3c20e0e7370d762115 | 2026-11-28 |
-| actions/setup-node | v7.1.0 | 949feb2413d6458794dcd2491c4babbbce0c15c1 | 2026-11-28 |
+| actions/setup-node | v7.2.0 | 8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce | 2026-12-09 |
 | actions/cache/restore | v6.1.0 | 55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | 2026-11-29 |
 | actions/cache/save | v6.1.0 | 55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | 2026-11-29 |
 
