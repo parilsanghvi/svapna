@@ -358,9 +358,11 @@ fn posix_root<'a>(text: &'a str, env: &PathEnv) -> Result<(NormPath, &'a str), P
         break;
     }
     let keys = posix_keys(rest).ok_or(PathProblem::PosixSpecial)?;
-    if env.unknown.iter().any(|m| {
-        keys.starts_with(m) || (!keys.is_empty() && m.starts_with(&keys))
-    }) {
+    if env
+        .unknown
+        .iter()
+        .any(|m| keys.starts_with(m) || (!keys.is_empty() && m.starts_with(&keys)))
+    {
         return Err(PathProblem::PosixSpecial);
     }
     let first_end = rest.find(is_sep).unwrap_or(rest.len());
