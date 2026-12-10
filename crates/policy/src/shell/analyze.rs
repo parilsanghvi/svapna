@@ -630,10 +630,11 @@ impl<'a> Walker<'a> {
             };
             if w.text.contains(path::is_sep) {
                 facts.wrapping = Wrapping::Path;
-                if self.auto
-                    && let Ok(r) = self.resolve(&w.text, cwd)
-                {
-                    facts.wrapper_paths.push(r);
+                if self.auto {
+                    match self.resolve(&w.text, cwd) {
+                        Ok(r) => facts.wrapper_paths.push(r),
+                        Err(problem) => self.note_path(ParseCause::Interpreter, &w.text, problem),
+                    }
                 }
             } else if facts.wrapping == Wrapping::None {
                 facts.wrapping = Wrapping::Bare;
@@ -891,7 +892,9 @@ impl<'a> Walker<'a> {
                             facts.command_path = Some(r);
                         }
                         Err(problem) => {
-                            let cause = if problem.is_refused_form() {
+                            let cause = if self.auto {
+                                ParseCause::Interpreter
+                            } else if problem.is_refused_form() {
                                 ParseCause::RefusedForm
                             } else {
                                 ParseCause::UnresolvablePath
@@ -981,7 +984,7 @@ fn script_file(commands: &[CommandFacts], own: usize, e: usize) -> Option<(RunFi
     })
 }
 
-/// One command's run files in word order (A1 S2c): path wrapper words and the path command word inside the workspace, or an outside command word that is not an interpreter, then its counted script word.
+/// One command's run files in word order (A1 S2c): path wrapper words, the path command word unless it is an interpreter outside the workspace, then its counted script word.
 fn run_files_of(
     commands: &[CommandFacts],
     own: usize,
@@ -1000,11 +1003,7 @@ fn run_files_of(
             });
         }
     };
-    for r in c
-        .wrapper_paths
-        .iter()
-        .filter(|r| r.final_path.starts_with(workspace))
-    {
+    for r in &c.wrapper_paths {
         add(r, run_state(r));
     }
     if let Some(r) = c.command_path.as_ref().filter(|r| {
