@@ -556,7 +556,7 @@ pub fn recording() -> bool {
 
 /// Where a recording P2.1 run leaves every evaluation's input for the A1 recorder (corpus (a) of T-A1-03).
 pub fn capture_dir() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("a1-golden-capture")
+    std::env::temp_dir().join("svapna-a1-golden-capture")
 }
 
 /// FNV-1a 64 of a text, as 16 hex digits: a stable id for a stored table.

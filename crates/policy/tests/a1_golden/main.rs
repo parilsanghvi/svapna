@@ -295,7 +295,7 @@ fn golden_of(rows: &[(String, String, String)]) -> String {
 /// T-A1-04: a missing golden file fails and is never created.
 #[test]
 fn t_a1_04_missing_golden_file_fails() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("a1-golden-missing");
+    let dir = std::env::temp_dir().join(format!("svapna-a1-golden-missing-{}", std::process::id()));
     let path = dir.join("golden-x.txt");
     let _ = std::fs::remove_dir_all(&dir);
     assert!(read(&path).is_err());
