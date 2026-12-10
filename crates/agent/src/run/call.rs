@@ -91,9 +91,7 @@ fn plain_context(ws: &RunWorkspace, home: &Path) -> Context {
         start_folder: Some(text(&permit::start_folder(&ws.root, &ws.start))),
         svapna_home: text(home),
         user_profile: String::new(),
-        mounts: MountTable {
-            git_root: String::new(),
-        },
+        mounts: MountTable::shipped(String::new()),
         env: EnvVars::default(),
     }
 }

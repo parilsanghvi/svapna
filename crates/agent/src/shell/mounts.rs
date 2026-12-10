@@ -30,29 +30,75 @@ pub struct Mounts {
     pub cygdrive: String,
     /// Any other `fstab` mounts, in file order.
     pub extra: Vec<Mount>,
+    /// The mount point of every `fstab` line other than a drive prefix, whatever its kind (P2.1 I3).
+    #[serde(default)]
+    pub points: Vec<String>,
+    /// Whether an `fstab` or `fstab.d` file exists but could not be read, so the table is unknown.
+    #[serde(default)]
+    pub damaged: bool,
 }
 
 impl Mounts {
-    /// The root P2.1's engine maps (I3); `/tmp` is never mapped.
+    /// The table P2.1's engine maps (I3): whatever `fstab` mounts, and the drives unless their prefix is `/`, stay unresolvable.
     #[must_use]
     pub fn policy(&self) -> MountTable {
+        let mut unknown = self.points.clone();
+        if self.cygdrive != "/" {
+            unknown.push(self.cygdrive.clone());
+        }
+        if self.damaged {
+            unknown = vec!["/".to_owned()];
+        }
         MountTable {
             git_root: self.root.to_string_lossy().into_owned(),
+            drives_at_root: !self.damaged && self.cygdrive == "/",
+            unknown,
         }
     }
 }
 
-/// The mounts of the install at `install`; a missing or unreadable `fstab` leaves the runtime's defaults.
+/// The mounts of the install at `install`, from `etc\fstab` then every file in `etc\fstab.d`; a missing `fstab` leaves the runtime's defaults, an unreadable file marks the table damaged.
 #[must_use]
 pub fn read_mounts(install: &Path) -> Mounts {
-    let text = std::fs::read(install.join("etc").join("fstab")).map_or_else(
-        |_| String::new(),
-        |b| String::from_utf8_lossy(&b).into_owned(),
-    );
-    parse_fstab(install, &text)
+    let etc = install.join("etc");
+    let mut damaged = false;
+    let mut text = read_text(&etc.join("fstab"), &mut damaged);
+    match std::fs::read_dir(etc.join("fstab.d")) {
+        Ok(entries) => {
+            let mut files = Vec::new();
+            for entry in entries {
+                match entry {
+                    Ok(e) => files.push(e.path()),
+                    Err(_) => damaged = true,
+                }
+            }
+            files.sort();
+            for file in files {
+                text.push('\n');
+                text.push_str(&read_text(&file, &mut damaged));
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => damaged = true,
+    }
+    let mut mounts = parse_fstab(install, &text);
+    mounts.damaged = damaged;
+    mounts
 }
 
-/// [`read_mounts`] over the text of `etc\fstab`; `/tmp` and `usertemp` lines are left out, since the live `/tmp` depends on other MSYS processes (P2.1 I3).
+fn read_text(file: &Path, damaged: &mut bool) -> String {
+    match std::fs::read(file) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                *damaged = true;
+            }
+            String::new()
+        }
+    }
+}
+
+/// [`read_mounts`] over the text of `etc\fstab`; `/tmp` and `usertemp` lines are left out of the mapped mounts, since the live `/tmp` depends on other MSYS processes (P2.1 I3).
 #[must_use]
 pub fn parse_fstab(install: &Path, fstab: &str) -> Mounts {
     let mut mounts = Mounts {
@@ -60,6 +106,8 @@ pub fn parse_fstab(install: &Path, fstab: &str) -> Mounts {
         bin: install.join("usr").join("bin"),
         cygdrive: DEFAULT_CYGDRIVE.to_owned(),
         extra: Vec::new(),
+        points: Vec::new(),
+        damaged: false,
     };
     for line in fstab.lines() {
         let line = line.trim();
@@ -72,7 +120,11 @@ pub fn parse_fstab(install: &Path, fstab: &str) -> Mounts {
         };
         let posix = posix.trim_end_matches('/');
         let posix = if posix.is_empty() { "/" } else { posix };
-        match kind.to_ascii_lowercase().as_str() {
+        let kind = kind.to_ascii_lowercase();
+        if kind != "cygdrive" {
+            mounts.points.push(posix.to_owned());
+        }
+        match kind.as_str() {
             "cygdrive" => posix.clone_into(&mut mounts.cygdrive),
             "usertemp" => {}
             _ if posix.eq_ignore_ascii_case("/tmp") => {}

@@ -104,9 +104,9 @@ pub fn context(root: &Path, start: &str, home: &Path, profile: &Path, shell: &Sh
         start_folder: Some(text(&start)),
         svapna_home: text(&final_or(home)),
         user_profile: text(&final_or(profile)),
-        mounts: shell.policy_mounts().unwrap_or_else(|| MountTable {
-            git_root: String::new(),
-        }),
+        mounts: shell
+            .policy_mounts()
+            .unwrap_or_else(|| MountTable::shipped(String::new())),
         env: EnvVars {
             home: shell.env.home.clone(),
             user_profile: shell.env.user_profile.clone(),
