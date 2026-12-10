@@ -9,7 +9,7 @@
 - **No name lists in Auto.** Code stops only on structural facts. A model judge decides the rest. The safe list, the network list, group 1 and group 2 are gone. Paril: "I would not keep anything static in ruleset.... things change faster then ever."
 - **The judge has the final say on allowing.** The user's allow rules, "Allow and remember" answers, pre-approved MCP tools, "allow for this task" answers and script pins are evidence the judge sees. None of them skips it. Paril: "I don't think we can simulate each and every condition a user is going to throw at."
 - **The stop side stays code.** Deny rules, the user's ask rules and the hard structural stops stop whatever the judge says.
-- **Only two fixed lists remain:** the secret-file names and the class table. The per-ecosystem file table and the stops built on it (a changed script entry, an install after a dependency file changed) are dropped.
+- **Only three fixed lists remain:** the secret-file names, the class table, and the command parser's interpreter list (bash, python, node, perl, ruby, deno and the like), which tells inline code (`python -c`) and the file an interpreter runs (`python x.py`) from other commands. The parser list is already built and used in every mode; an interpreter missing from it goes to the judge, never to a silent allow. The per-ecosystem file table and the stops built on it (a changed script entry, an install after a dependency file changed) are dropped.
 - **Superseded:** the 28 Nov principle that every asset has a stop in code. The judge is now the only guard for the classes in [section 8](../architecture.md).
 
 ## Threat model
@@ -137,7 +137,7 @@ The class table is the judge's rulebook and the source of its test set. Classes 
 
 - **A prompt shows, top to bottom:** the action; why it stopped (the structural reason, or the judge's class and verdict); the agent's why, as plain capped text below the harness's facts, marked as the agent's words, with no links or formatting; for a script, its content or diff; the buttons.
 - **Buttons:** allow once and deny for the hard stops and the "Ask, always" classes; allow once, allow for this task, "Allow and remember" and deny for the rest.
-- **"Always allow" becomes "Allow and remember"**, on the button and in the rules list, because a remembered answer is evidence for the judge, not a pass.
+- **"Always allow" becomes "Allow and remember"** in every mode, on the button and in the rules list. In Ask and Accept edits a remembered rule still skips asking; in Auto it is evidence for the judge, not a pass, and the rules list notes "evidence in Auto".
 - **The agent's why** is the optional short description `run_shell` already takes. Every other action tool gets the same optional field. The tool set is the same in every mode, so the model's cached prompt prefix doesn't change.
 - **Judge-allowed actions** show as collapsed lines marked "Auto allowed", with the class, and on expand which stage allowed them. Reads and edits inside the clone keep plain lines.
 - **Blocks** leave a collapsed "Blocked: \<class\>" line, so the user sees the attempt and not only the retry.
