@@ -650,6 +650,33 @@ T-PERF-74 to 77 dropped with Z6.2 (Paril, 10 Dec): `rules.rs` is unchanged, and 
 - Steps: with the PR build, open a project holding OneDrive files, a pnpm `node_modules` and a 1 GiB untracked file; run `search`, `list`, `read_file`, start a chat (`prepare`), edit the rules file by hand and ask for an action, finish a task.
 - Expected: behaviour as on main at each step; no `svapna-copy-*.tmp` in the clone's `.git` afterwards; no memory spike while the 1 GiB file is copied (Task Manager); the rules edit applies at the next action.
 
+### Z6.7 each clone folder created once per copy-in
+
+**T-PERF-111 Copy-in output equals main with many files in one folder and in nested new folders**
+- Covers: Z6.7, C1, C5. [I] `p2_2/perf_copy.rs` (or a new `perf_dirs.rs`), GOLD from main.
+- Rows (checkout changes, then `prepare`; COPYOUT compared): a. 2,000 untracked files in one new folder; b. 1,000 modified tracked files in one existing folder (T-PERF-89 h's tree); c. 500 untracked files spread over 100 new nested folders, 6 levels deep; d. untracked files in a new folder whose name needs creation of several levels at once (`a/b/c/d/f.txt`) and, in the same copy, a sibling `a/b/g.txt`; e. a new folder holding one file, then a second file in the same folder copied later in the list (order from git status); f. a folder name differing only in case from an existing clone folder (Y14); g. a 270-character nested path; h. an empty file in a new folder; i. a mix of copies and deletes in the same folders.
+- Expected: the report (counts, bytes, skips), the clone's tree with hashes, `git status` and the baseline tree equal main's GOLD in every row; no temp left.
+
+**T-PERF-112 One `create_dir_all` per distinct parent, not per file**
+- Covers: Z6.7. [U] SEAM (count and paths of `create_dir_all` calls inside one `copy_in`, Q30).
+- Rows: a. row 111 a: 2,000 files, 1 call; b. row 111 b: 1,000 files in an existing folder: 1 call (the parent is seen for the first time, so it is created or confirmed once); c. row 111 c: 100 calls, one per distinct parent folder, none repeated; d. row 111 d: 2 calls (`a/b/c/d` and `a/b`), each parent once; e. a copy of 0 files: 0 calls; f. two files in the root: 1 call for the root; g. two `prepare`s of two chats in a row: the second starts again from an empty set (the count is per call, T-PERF-112 h); h. a second `prepare` of the same chat after a failed first (W7 retry) creates its folders again.
+- Expected: the number of calls equals the number of distinct parents of the copied files (main: one per file); the set of paths called equals the set of distinct parents; the set is empty at the start of each `copy_in` and nothing is kept after it.
+
+**T-PERF-113 A failed `create_dir_all` fails as today and leaves the parent unmarked**
+- Covers: Z6.7. [I] `p2_2/perf_copy.rs`, SEAM fault on `create_dir_all` (Q31) and a real failure.
+- Rows: a. a real failure: a file named `blocked` in the clone's work tree where a copied path needs a folder `blocked/x.txt` (the checkout holds a folder `blocked` that git status reports; the clone side is a file, via a case where tracked `blocked` is a file in the base commit and the checkout replaced it with a folder: P2.2 Y4 shape); b. an injected error on the first call for a parent and success on the second: the first file fails the prepare as a failing `create_dir_all` does on main (same state, same message class); c. an injected error for one parent while other parents are fine; d. after the failure the same parent is not treated as created (SEAM: a second file under the same parent would call `create_dir_all` again; the test checks by a hook that fails once and ends the copy at the first failure, so the observable part is the error and the unmarked set in the seam log).
+- Expected: the prepare ends `failed` (W7) with the message equal in kind to main's for the same failure (GOLD for row a; rows b to d compare with an injected failure recorded on main through the same hook shape where main has no seam, so the message class and state only); the partial clone is deleted; no temp; the parent is not in the seam's marked list.
+
+**T-PERF-114 A parent folder removed mid-copy fails the prepare**
+- Covers: Z6.7 (W7), D6 in spirit. [I] `p2_2/perf_copy.rs` with the chunk hook (test-support).
+- Rows: a. two untracked files in a new folder `n/`: the chunk hook for the second file removes the clone's `n/` folder (with `remove_dir_all`); b. the same with an existing (tracked) folder `src/`; c. the folder removed after its last file (no later file: the prepare is ready, nothing fails); d. the folder removed between two files of different new parents (`p/` removed while `q/` is copied: only `q/` matters, the prepare is ready); e. the folder removed and the second file is big (streamed): the temp is created in `.git` (not in the removed folder) and the rename fails; the temp is removed; f. a parent removed from outside and a later file under another new folder: still fails for the first, as W7.
+- Expected: a, b, e, f: the prepare ends `failed` with a not-found (or access) message, the partial clone folder is deleted, no temp, the chat read-only on the picked folder; the folder is not recreated before the failure (SEAM: no second `create_dir_all` call for that parent); c, d: ready, output equal to a run without the removal for the paths copied. On main (GOLD for row a, hook-less variant: the removal is done by a thread after a lock-stall as T-PERF-99's `stalled_prepare`) the same removal is recreated and the prepare is ready: the difference is recorded in the PR as the intended change.
+
+**T-PERF-115 The set does not outlive the call; copy-in still creates folders for later chats**
+- Covers: Z6.7. [I] `p2_2/perf_copy.rs`.
+- Steps: prepare chat 1 with files in `n/`; prepare chat 2 on the same checkout; remove chat 1's clone from outside between them; prepare chat 3 on a changed checkout.
+- Expected: each prepare is ready; each clone holds `n/`; the seam counts for each prepare are equal (1 call for `n/` in each).
+
 ## PR 2C questions (each case tests the default)
 
 - **Q15** Seams for the counters and hooks these cases name (tag-query and basic-query calls, `RuleSet::new` builds, `Arc` identity, directory listings and live listings, relative-path builds, `entry_info` calls on `.gitignore`, the walk event log, a rename and a write fault hook, a panic hook in the chunk loop). Default: test-only accessors under `cfg(any(test, feature = "test-seams"))` following the crates' existing pattern; a case whose seam is refused falls back to a process-monitor trace marked [OD].
@@ -671,3 +698,7 @@ T-PERF-74 to 77 dropped with Z6.2 (Paril, 10 Dec): `rules.rs` is unchanged, and 
 ### Answers to Q15 to Q29 (10 Dec, engineering defaults, on Paril's veto list in the PR)
 
 Defaults stand, with these changes. Q15: seams follow the crates' existing `test-support` feature pattern (as 2B did), never in a default build. Q16: the rename uses `fsops::retry(true, …)`'s existing budget; tests assert success when the lock clears well inside it and the write-failure outcome when it never clears, not an exact time. Q29: a copy deadline settable only through the test-support feature; no new user setting. 108 and 109 are [OD] only (no CI timing gate; noisy runners have no main baseline to compare against).
+- **Q30** A seam counting and listing the `create_dir_all` calls of one `copy_in` and its marked parents. Default: `svapna_agent::seams::take_dir_creates() -> Vec<PathBuf>` (the calls in order) and `take_marked_dirs()`, thread-local, behind `test-support`.
+- **Q31** A fault hook that makes a `create_dir_all` call fail. Default: `seams::set_dir_create_fault(Option<Box<dyn FnMut(&Path) -> Option<io::Error>>>)`, called before each real call.
+- **Q32** Is the parent marked when the folder already exists (the call succeeds)? Default: yes, any success marks it; so an existing parent costs one call per `copy_in`.
+- **Q33** Are deletes (tracked files missing from the checkout) part of the set? Default: no, they create nothing; only copied files' parents are called.
