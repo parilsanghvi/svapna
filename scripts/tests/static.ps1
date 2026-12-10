@@ -1612,7 +1612,7 @@ Test-Case 'T-P1.0-127/255/279' 'the saves run after the full run, only when it r
 
 $pruneStep = @($ciSteps | Where-Object { $_.Name -match '^Prune the target folder$' })
 
-Test-Case 'T-P1.0-130/224' 'the prune runs on the full-run path between the full run and the target save, on exactly four folders, logging sizes (C24.4c)' {
+Test-Case 'T-P1.0-130/224' 'the prune runs on the full-run path between the full run and the target save, on exactly five folders, target/installer included, logging sizes (C24.4c, launcher #66)' {
     if ($pruneStep.Count -ne 1) { "expected one prune step, found $($pruneStep.Count)"; return }
     $p = $pruneStep[0]
     Test-SaveCondition $p
@@ -1622,13 +1622,13 @@ Test-Case 'T-P1.0-130/224' 'the prune runs on the full-run path between the full
     if ($save.Count -eq 1 -and $pi -gt [array]::IndexOf($ciSteps, $save[0])) { 'the prune comes after the target save' }
     $script = Get-RunScript $p
     $dirs = @([regex]::Matches($script, "'(target[^']*)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
-    if (($dirs -join ',') -cne 'target/debug/incremental,target/release,target/tmp,target/ts-rs-scratch') { "224: the prune names '$($dirs -join ', ')'" }
+    if (($dirs -join ',') -cne 'target/debug/incremental,target/installer,target/release,target/tmp,target/ts-rs-scratch') { "224: the prune names '$($dirs -join ', ')'" }
     if ($script -match 'Remove-Item') { 'the prune uses Remove-Item, which can follow a junction or stop on a long path; it uses rd' }
     $rd = @([regex]::Matches($script, '(?im)^.*\brd\b.*$') | ForEach-Object { $_.Value.Trim() } | Where-Object { $_ -notmatch '^#' })
     if ($rd.Count -ne 1 -or $rd[0] -cne 'cmd.exe /d /c rd /s /q "$full"') { "the prune does not run one rd /s /q on each listed folder's full path: '$($rd -join ' | ')'" }
     $fullLine = @($script -split "`r?`n" | Where-Object { $_ -match '^\s*\$full\s*=' } | ForEach-Object { $_.Trim() })
     if ($fullLine.Count -ne 1 -or $fullLine[0] -cne '$full = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).ProviderPath $dir))') { "the full path is not resolved against the PowerShell location: '$($fullLine -join ' | ')'" }
-    if ($script -notmatch [regex]::Escape("foreach (`$dir in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp'))")) { '224: the prune does not loop over the four folders, listed literally' }
+    if ($script -notmatch [regex]::Escape("foreach (`$dir in @('target/release', 'target/installer', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp'))")) { '224: the prune does not loop over the five folders, listed literally' }
     if ($script -match '(?i)(?<![\w-])-Path\s|\*|-Filter|-Include|Get-ChildItem[^\r\n]*target/') { '224: the prune matches folders by pattern, which could take target/tmpx' }
     if ($script -notmatch '\$LASTEXITCODE -ne 0 -or \(Test-Path -LiteralPath \$dir\)' -or $script -notmatch '(?m)^if \(\$failed\.Count -gt 0\) \{ throw ') { '226: a folder rd leaves behind is not counted, or the step does not fail at the end' }
     if ($script -notmatch '(?i)before' -or $script -notmatch '(?i)after') { 'the prune does not log the size before and after' }
@@ -1642,12 +1642,12 @@ function Write-PruneFile([string]$Path) {
     [System.IO.File]::WriteAllBytes($long, (New-Object byte[] 4096))
 }
 
-Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: removes four, with read-only, long-path and junction content in target/tmp; keeps the rest and the junction''s target; tolerates missing ones; reports a failure (C24.4c)' {
+Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: removes five, target/installer included, with read-only, long-path and junction content in target/tmp; keeps the rest and the junction''s target; tolerates missing ones; reports a failure (C24.4c)' {
     if ($pruneStep.Count -ne 1) { 'no prune step'; return }
     $script = Get-RunScript $pruneStep[0]
-    $keep = @('target/debug/deps/keep', 'target/debug/build/keep', 'target/debug/.fingerprint/keep', 'target/CACHEDIR.TAG', 'target/tmpx/keep')
-    $gone = @('target/release/x', 'target/debug/incremental/y', 'target/ts-rs-scratch/z', 'target/tmp/other.txt', 'target/tmp/svapna-lab/lab1/.git/objects/ab/cd')
-    $four = @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')
+    $keep = @('target/debug/deps/keep', 'target/debug/build/keep', 'target/debug/.fingerprint/keep', 'target/CACHEDIR.TAG', 'target/tmpx/keep', 'target/installerx/keep')
+    $gone = @('target/release/x', 'target/installer/release/svapna.exe', 'target/debug/incremental/y', 'target/ts-rs-scratch/z', 'target/tmp/other.txt', 'target/tmp/svapna-lab/lab1/.git/objects/ab/cd')
+    $five = @('target/release', 'target/installer', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')
     foreach ($case in @('full', 'missing', 'missing-tmp', 'locked', 'locked-tmp', 'moved')) {
         $d = New-TempDir 'prune'
         $outside = New-TempDir 'prune-outside'
@@ -1655,7 +1655,7 @@ Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: r
         $junction = $false
         $files = switch ($case) {
             'missing' { $keep + @('target/debug/incremental/y', 'target/tmp/other.txt') }
-            'missing-tmp' { $keep + @('target/release/x', 'target/debug/incremental/y', 'target/ts-rs-scratch/z') }
+            'missing-tmp' { $keep + @('target/release/x', 'target/installer/release/svapna.exe', 'target/debug/incremental/y', 'target/ts-rs-scratch/z') }
             default { $keep + $gone }
         }
         foreach ($f in $files) { Write-PruneFile (Join-Path $d $f) }
@@ -1676,7 +1676,7 @@ Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: r
             if ($case -eq 'locked') { $lock = [System.IO.File]::Open((Join-Path $d 'target/release/x'), 'Open', 'Read', 'None') }
             if ($case -eq 'locked-tmp') { $lock = [System.IO.File]::Open((Join-Path $d 'target/tmp/other.txt'), 'Open', 'Read', 'None') }
             if ($case -eq 'moved') {
-                # The process folder is a decoy holding the same four folders; only the PowerShell location is the fixture.
+                # The process folder is a decoy holding the same five folders; only the PowerShell location is the fixture.
                 $decoy = New-TempDir 'prune-decoy'
                 foreach ($f in $gone) { Write-PruneFile (Join-Path $decoy $f) }
                 $r = Invoke-StepScript ("Set-Location -LiteralPath '$d'`n" + $script) $decoy @{}
@@ -1694,17 +1694,17 @@ Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: r
             'locked' {
                 if ($r.Code -eq 0) { '133: the prune hid a failed delete' }
                 elseif ($r.Text -notmatch 'could not prune: target/release') { "133: the failure does not name the folder: $($r.Text)" }
-                foreach ($f in @('target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "133: $f is still there after target/release failed" } }
+                foreach ($f in @('target/installer', 'target/debug/incremental', 'target/ts-rs-scratch', 'target/tmp')) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "133: $f is still there after target/release failed" } }
                 if (@([regex]::Matches($r.Text, '\d[\d.,]*\s*[KMG]i?B')).Count -lt 2) { "133: no size before and after in the log: $($r.Text)" }
             }
             'locked-tmp' {
                 if ($r.Code -eq 0) { '226b: the prune hid a failed delete in target/tmp' }
                 elseif ($r.Text -notmatch 'could not prune: target/tmp') { "226b: the failure does not name target/tmp: $($r.Text)" }
-                foreach ($f in @('target/release', 'target/debug/incremental', 'target/ts-rs-scratch')) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "226b: $f is still there after target/tmp failed" } }
+                foreach ($f in @('target/release', 'target/installer', 'target/debug/incremental', 'target/ts-rs-scratch')) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "226b: $f is still there after target/tmp failed" } }
             }
             default {
                 if ($r.Code -ne 0) { "${case}: the prune failed (exit $($r.Code)): $($r.Text)" }
-                foreach ($f in $four) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "${case}: $f is still there" } }
+                foreach ($f in $five) { if (Test-Path -LiteralPath (Join-Path $d $f)) { "${case}: $f is still there" } }
                 if (@([regex]::Matches($r.Text, '\d[\d.,]*\s*[KMG]i?B')).Count -lt 2) { "${case}: no size before and after in the log: $($r.Text)" }
             }
         }

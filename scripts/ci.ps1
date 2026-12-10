@@ -869,7 +869,6 @@ Set-Location -LiteralPath $root
 # C13: ordinary test runs never write ts-rs output into the tree.
 $env:TS_RS_EXPORT_DIR = Join-Path $root 'target/ts-rs-scratch'
 
-# 1. Tools (C12).
 # Launcher L13, LC3: run after a passing full run; the installer is built and installed for real only when launcher files changed since -Base, the last passing weekly full run's commit.
 if ($Mode -eq 'launcher') {
     $paths = $null
@@ -903,6 +902,7 @@ if ($Mode -eq 'launcher') {
     exit 0
 }
 
+# 1. Tools (C12).
 Write-Host '==> tool check'
 Assert-Tool git 'Install Git for Windows.'
 Assert-Tool cargo 'Install Rust with rustup; rust-toolchain.toml selects the version.'
