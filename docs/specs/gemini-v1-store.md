@@ -45,3 +45,9 @@ Each item is recorded with `svapna-record-fixture` or the PR build's daemon on t
 Stay on `v1beta` on any GK1 difference, no mixing; CK1 re-run on `v1`; a real cache hit, not only the field; `store` held until PR 119's measurements were done. Engineering default (this spec): countTokens carries no `store` (GS2).
 
 FYI for Paril: `v1` has no explicit context caching, so switching closes that route unless svapna returns to `v1beta`. The API reference index lists only `v1beta` paths; GK1 is what shows `v1` works.
+
+## Clarifications for the test agent, 10 Dec
+
+- **H1** GK1.4 may send the repeated prefix a third time if the second reply shows zero cached tokens (implicit caching is best effort); zero on both repeats is a fail.
+- **H2** GK1's live recordings are not committed as fixtures; their results are rows in docs/versions.md, labelled GK1.1 to GK1.7.
+- **H3** `store` sits where serde_json's sorted keys put it; only "top level" matters.
