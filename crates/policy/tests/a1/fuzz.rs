@@ -296,14 +296,9 @@ fn seeds() -> Vec<String> {
     out
 }
 
-/// Drops the problem that is a mismatch with its own ignored test: `S2C_DENY` (T-A1-77).
-fn known(problems: Vec<String>) -> Vec<String> {
-    problems.into_iter().filter(|p| p != S2C_DENY).collect()
-}
-
 /// Runs one input under `catch_unwind` and records any problem.
 fn guarded(fails: &mut Vec<String>, what: &str, f: impl FnOnce() -> Vec<String>) {
-    match catch_unwind(AssertUnwindSafe(f)).map(known) {
+    match catch_unwind(AssertUnwindSafe(f)) {
         Ok(p) if p.is_empty() => {}
         Ok(p) => fails.push(format!("{what}: {}", p.join("; "))),
         Err(_) => fails.push(format!("{what}: panicked")),

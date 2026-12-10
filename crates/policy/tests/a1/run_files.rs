@@ -747,7 +747,6 @@ fn t_a1_78_folders_acceptance() {
 
 /// T-A1-77: with an O1 deny, Auto keeps the parse report Ask gives for a refused command or wrapper word (V2: only S2c's own issue is dropped).
 #[test]
-#[ignore = "A1 mismatch: T-A1-77 an O1 deny drops P2.1's refusedForm issue in Auto, which reports fullyParsed true"]
 fn t_a1_77_deny_keeps_parse_report() {
     let mut rows = Rows::new();
     for a in [

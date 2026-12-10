@@ -389,8 +389,14 @@ fn evaluate_bash(judge: &Judge<'_>, text: &str) -> Verdict {
         ));
     }
     shared.extend(judge.raw_reasons(text, Flavor::Bash));
-    if !walker.unresolved_runs.is_empty() && !o1_denies(judge, &walker.commands, &shared) {
-        issues.append(&mut walker.unresolved_runs);
+    if !walker.unresolved_runs.is_empty() {
+        let denied = o1_denies(judge, &walker.commands, &shared);
+        issues.extend(
+            walker
+                .unresolved_runs
+                .drain(..)
+                .filter_map(|(s2c, p21)| if denied { p21 } else { Some(s2c) }),
+        );
     }
     let issues = dedup(issues);
     let nfp = !issues.is_empty();

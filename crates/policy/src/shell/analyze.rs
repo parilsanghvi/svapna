@@ -342,7 +342,7 @@ pub(crate) struct Walker<'a> {
     pub(crate) commands: Vec<CommandFacts>,
     pub(crate) issues: Vec<ParseIssue>,
     pub(crate) header_secrets: Vec<String>,
-    pub(crate) unresolved_runs: Vec<ParseIssue>,
+    pub(crate) unresolved_runs: Vec<(ParseIssue, Option<ParseIssue>)>,
     auto: bool,
     state_changes: Vec<usize>,
     resolved: HashMap<String, Vec<(NormPath, Outcome)>>,
@@ -377,13 +377,15 @@ impl<'a> Walker<'a> {
         });
     }
 
-    /// A1 S2c: an unresolvable path command or wrapper word in Auto, inline code unless O1 denies the action.
-    fn note_unresolved_run(&mut self, detail: &str, problem: PathProblem) {
-        self.unresolved_runs.push(ParseIssue {
-            cause: ParseCause::Interpreter,
+    /// A1 S2c: an unresolvable path command or wrapper word in Auto, inline code unless O1 denies the action, then P2.1's own issue if it has one.
+    fn note_unresolved_run(&mut self, detail: &str, problem: PathProblem, p21: Option<ParseCause>) {
+        let issue = |cause| ParseIssue {
+            cause,
             detail: Some(detail.to_owned()),
             path_problem: Some(problem),
-        });
+        };
+        self.unresolved_runs
+            .push((issue(ParseCause::Interpreter), p21.map(issue)));
     }
 
     fn note_path(&mut self, cause: ParseCause, detail: &str, problem: PathProblem) {
@@ -644,7 +646,7 @@ impl<'a> Walker<'a> {
                 if self.auto {
                     match self.resolve(&w.text, cwd) {
                         Ok(r) => facts.wrapper_paths.push(r),
-                        Err(problem) => self.note_unresolved_run(&w.text, problem),
+                        Err(problem) => self.note_unresolved_run(&w.text, problem, None),
                     }
                 }
             } else if facts.wrapping == Wrapping::None {
@@ -902,14 +904,17 @@ impl<'a> Walker<'a> {
                             facts.runs_file_is_file = r.exists && !r.is_folder;
                             facts.command_path = Some(r);
                         }
-                        Err(problem) if self.auto => self.note_unresolved_run(command, problem),
                         Err(problem) => {
                             let cause = if problem.is_refused_form() {
                                 ParseCause::RefusedForm
                             } else {
                                 ParseCause::UnresolvablePath
                             };
-                            self.note_path(cause, command, problem);
+                            if self.auto {
+                                self.note_unresolved_run(command, problem, Some(cause));
+                            } else {
+                                self.note_path(cause, command, problem);
+                            }
                         }
                     }
                 }
