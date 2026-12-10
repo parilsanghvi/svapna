@@ -1,0 +1,20 @@
+{
+  "files": ".gitignore\nREADME.md\na.log",
+  "result": {
+    "changed": [
+      {
+        "path": ".gitignore",
+        "status": "added"
+      },
+      {
+        "path": "a.log",
+        "status": "added"
+      }
+    ],
+    "flags": [],
+    "identityFallbacks": [],
+    "skipped": []
+  },
+  "status": "",
+  "tree": "33fdbb065b2750966ca5013497fd342bf118f5fa"
+}

@@ -1,0 +1,20 @@
+{
+  "files": "README.md\nlong-folder-name-of-forty-characters-1/long-folder-name-of-forty-characters-2/long-folder-name-of-forty-characters-3/long-folder-name-of-forty-characters-4/long-folder-name-of-forty-characters-5/.gitignore\nlong-folder-name-of-forty-characters-1/long-folder-name-of-forty-characters-2/long-folder-name-of-forty-characters-3/long-folder-name-of-forty-characters-4/long-folder-name-of-forty-characters-5/a.txt",
+  "result": {
+    "changed": [
+      {
+        "path": "long-folder-name-of-forty-characters-1/long-folder-name-of-forty-characters-2/long-folder-name-of-forty-characters-3/long-folder-name-of-forty-characters-4/long-folder-name-of-forty-characters-5/.gitignore",
+        "status": "added"
+      },
+      {
+        "path": "long-folder-name-of-forty-characters-1/long-folder-name-of-forty-characters-2/long-folder-name-of-forty-characters-3/long-folder-name-of-forty-characters-4/long-folder-name-of-forty-characters-5/a.txt",
+        "status": "added"
+      }
+    ],
+    "flags": [],
+    "identityFallbacks": [],
+    "skipped": []
+  },
+  "status": "!! long-folder-name-of-forty-characters-1/long-folder-name-of-forty-characters-2/long-folder-name-of-forty-characters-3/long-folder-name-of-forty-characters-4/long-folder-name-of-forty-characters-5/a.log",
+  "tree": "a633f3bc97e8e41de23ef9bd39588e6da0dc8564"
+}

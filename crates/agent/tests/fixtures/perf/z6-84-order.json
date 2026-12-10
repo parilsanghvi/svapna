@@ -1,0 +1,32 @@
+{
+  "files": ".gitignore\nREADME.md\nm.txt\nn/.gitignore\nn/p.log\nn/q/.gitignore",
+  "result": {
+    "changed": [
+      {
+        "path": ".gitignore",
+        "status": "added"
+      },
+      {
+        "path": "m.txt",
+        "status": "added"
+      },
+      {
+        "path": "n/.gitignore",
+        "status": "added"
+      },
+      {
+        "path": "n/p.log",
+        "status": "added"
+      },
+      {
+        "path": "n/q/.gitignore",
+        "status": "added"
+      }
+    ],
+    "flags": [],
+    "identityFallbacks": [],
+    "skipped": []
+  },
+  "status": "!! a.log\n!! b/in.txt\n!! n/ok.txt\n!! n/q/r.txt\n!! z.txt",
+  "tree": "63c051ad2e14ed376b349b053cc4fa7afc540586"
+}

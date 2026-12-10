@@ -1,0 +1,24 @@
+{
+  "files": ".GitIgnore\nREADME.md\nb.txt\nsub/c.txt",
+  "result": {
+    "changed": [
+      {
+        "path": ".GitIgnore",
+        "status": "added"
+      },
+      {
+        "path": "b.txt",
+        "status": "added"
+      },
+      {
+        "path": "sub/c.txt",
+        "status": "added"
+      }
+    ],
+    "flags": [],
+    "identityFallbacks": [],
+    "skipped": []
+  },
+  "status": "!! a.log\n!! build/o.txt",
+  "tree": "d0db83967b09d2326ee7dc74f0bc11ef3004af23"
+}

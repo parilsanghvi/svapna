@@ -1,0 +1,20 @@
+{
+  "files": "README.md\nd/.gitignore\nd/keep.txt",
+  "result": {
+    "changed": [
+      {
+        "path": "d/.gitignore",
+        "status": "added"
+      },
+      {
+        "path": "d/keep.txt",
+        "status": "added"
+      }
+    ],
+    "flags": [],
+    "identityFallbacks": [],
+    "skipped": []
+  },
+  "status": "!! d/n5.dat",
+  "tree": "eda37a5789ef11f48b908fde98462fa5efce2582"
+}

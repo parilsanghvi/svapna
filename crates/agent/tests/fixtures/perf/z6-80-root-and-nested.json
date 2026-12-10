@@ -1,0 +1,32 @@
+{
+  "files": ".gitignore\nREADME.md\nd1/.gitignore\nd1/d2/.GitIgnore\nd1/d2/other.txt\nd1/keep.log",
+  "result": {
+    "changed": [
+      {
+        "path": ".gitignore",
+        "status": "added"
+      },
+      {
+        "path": "d1/.gitignore",
+        "status": "added"
+      },
+      {
+        "path": "d1/d2/.GitIgnore",
+        "status": "added"
+      },
+      {
+        "path": "d1/d2/other.txt",
+        "status": "added"
+      },
+      {
+        "path": "d1/keep.log",
+        "status": "added"
+      }
+    ],
+    "flags": [],
+    "identityFallbacks": [],
+    "skipped": []
+  },
+  "status": "!! d1/d2/d3/inner.txt\n!! d1/d2/y.log\n!! d1/x.log\n!! d1/x.tmp",
+  "tree": "48c273bfdcaaa04612265351a96b6fb2512c38bb"
+}

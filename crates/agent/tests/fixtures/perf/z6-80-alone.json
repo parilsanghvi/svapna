@@ -1,0 +1,11 @@
+{
+  "files": null,
+  "result": {
+    "changed": [],
+    "flags": [],
+    "identityFallbacks": [],
+    "skipped": []
+  },
+  "status": "!! only/.gitignore",
+  "tree": null
+}

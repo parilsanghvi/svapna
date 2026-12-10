@@ -1,0 +1,17 @@
+{
+  "lsTree": "100644 blob cdbfe98455e8c7542f36986d4d70d1be914f4ea2\tcs/a.txt\n100644 blob b68fde2a051d9af2fe3ff4c96c0898e5a3212e4d\tkeep.txt",
+  "message": null,
+  "report": {
+    "bytes": 14,
+    "copied": 1,
+    "deleted": 0,
+    "skipped": []
+  },
+  "state": "Ready",
+  "status": "",
+  "temps": [],
+  "tree": {
+    "cs/a.txt": "14 1180c8fd4b75f749d6ac00c8fb435371881f4b4daab70cf326cd31f8cca30912",
+    "keep.txt": "3 fd3bae74e9dfe1304c334f1e390a794411582ffaf782fae3577136cf16d31ab1"
+  }
+}

@@ -13,6 +13,12 @@
 )]
 #[path = "../p1_4/fixture.rs"]
 mod fixture;
+#[expect(
+    dead_code,
+    reason = "the golden-digest module is shared with the P1.4 tests"
+)]
+#[path = "../p1_4/gold.rs"]
+mod gold;
 #[macro_use]
 mod rows;
 #[expect(dead_code, reason = "each test module uses part of the harness")]
@@ -27,3 +33,7 @@ mod f_discard;
 mod g_delete;
 mod i_life;
 mod j_perf;
+mod perf_copy;
+mod perf_status;
+mod perf_walk;
+mod z6;

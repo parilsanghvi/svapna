@@ -1,0 +1,20 @@
+{
+  "files": "README.md\nd/.gitignore/inside.txt\nd/x.log",
+  "result": {
+    "changed": [
+      {
+        "path": "d/.gitignore/inside.txt",
+        "status": "added"
+      },
+      {
+        "path": "d/x.log",
+        "status": "added"
+      }
+    ],
+    "flags": [],
+    "identityFallbacks": [],
+    "skipped": []
+  },
+  "status": "",
+  "tree": "7b347d5075a3d7f76ebb4776cc0208541902450b"
+}

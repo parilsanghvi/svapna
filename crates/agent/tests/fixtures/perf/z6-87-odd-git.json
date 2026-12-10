@@ -1,0 +1,27 @@
+{
+  "files": "README.md\nplain/c.txt",
+  "result": {
+    "changed": [
+      {
+        "path": "plain/c.txt",
+        "status": "added"
+      }
+    ],
+    "flags": [
+      "nestedRepoSkipped"
+    ],
+    "identityFallbacks": [],
+    "skipped": [
+      {
+        "path": "empty-git",
+        "reason": "nestedRepo"
+      },
+      {
+        "path": "file-git",
+        "reason": "nestedRepo"
+      }
+    ]
+  },
+  "status": "?? empty-git/b.txt\n?? file-git/a.txt",
+  "tree": "b4d3acba5b6ee2ea59012e2e7bb20e74cc885b6a"
+}

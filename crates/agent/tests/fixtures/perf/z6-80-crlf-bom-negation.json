@@ -1,0 +1,20 @@
+{
+  "files": ".gitignore\nREADME.md\nkeep.log",
+  "result": {
+    "changed": [
+      {
+        "path": ".gitignore",
+        "status": "added"
+      },
+      {
+        "path": "keep.log",
+        "status": "added"
+      }
+    ],
+    "flags": [],
+    "identityFallbacks": [],
+    "skipped": []
+  },
+  "status": "!! other.log\n!! sub/.gitignore\n!! sub/x.txt\n!! sub/y.txt",
+  "tree": "338c26c5ff0c7f3604c54b33343af4e92396eeeb"
+}

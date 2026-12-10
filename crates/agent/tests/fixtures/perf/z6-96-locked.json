@@ -1,0 +1,30 @@
+{
+  "lsTree": "100644 blob 8178c76d627cade75005b40711b92f4177bc6cfc\tREADME.md\n100644 blob fbee395c642e162d063b89349d2981ed360bb9d2\ttracked.bin",
+  "message": null,
+  "report": {
+    "bytes": 0,
+    "copied": 0,
+    "deleted": 0,
+    "skipped": [
+      {
+        "path": "a-small.bin",
+        "reason": "locked"
+      },
+      {
+        "path": "b-large.bin",
+        "reason": "locked"
+      },
+      {
+        "path": "tracked.bin",
+        "reason": "locked"
+      }
+    ]
+  },
+  "state": "Ready",
+  "status": "",
+  "temps": [],
+  "tree": {
+    "README.md": "8 fedde6b9be8a6404848f2c8f015b5c3adf44a8e645fd39d34e8da7a25f900a0b",
+    "tracked.bin": "18 5d8a32473718b5e556b9a9eb983e73e23f6a84c5ce238beda3bf1c20af803671"
+  }
+}

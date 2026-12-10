@@ -1,0 +1,20 @@
+{
+  "files": "README.md\na/b.txt\nc.log",
+  "result": {
+    "changed": [
+      {
+        "path": "a/b.txt",
+        "status": "added"
+      },
+      {
+        "path": "c.log",
+        "status": "added"
+      }
+    ],
+    "flags": [],
+    "identityFallbacks": [],
+    "skipped": []
+  },
+  "status": "",
+  "tree": "3bfa895092ae0abf65c9dcded8bcab346aa7218b"
+}

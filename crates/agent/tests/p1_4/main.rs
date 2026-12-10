@@ -7,6 +7,11 @@
 )]
 
 mod fixture;
+#[expect(
+    dead_code,
+    reason = "the golden-digest module is shared with the P2.2 tests"
+)]
+mod gold;
 mod support;
 
 mod contain;
@@ -14,6 +19,8 @@ mod context;
 mod labs;
 mod layer1;
 mod list;
+mod perf_fsinfo;
+mod perf_search;
 mod read;
 mod search;
 mod secrets;
