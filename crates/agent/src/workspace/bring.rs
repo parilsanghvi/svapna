@@ -655,7 +655,7 @@ fn event_of_task_record(record: &Map<String, Value>) -> Option<ChatEvent> {
     }
 }
 
-/// For each task set, the event of its last `broughtBack` or `bringBackHeld` record when its last stored event differs (a crash between the two, R1.3), in `tasks.jsonl` order.
+/// For each task set no later record names, the event of its last `broughtBack` or `bringBackHeld` record when its last stored event differs (a crash between the two, R1.3), in `tasks.jsonl` order.
 /// # Errors
 /// A store failure.
 pub fn missing_events(store: &Store, chat: &ChatId) -> Result<Vec<ChatEvent>, StoreError> {
@@ -684,10 +684,16 @@ pub fn missing_events(store: &Store, chat: &ChatId) -> Result<Vec<ChatEvent>, St
         }
         ControlFlow::Continue(())
     })?;
+    let superseded = |i: usize, ids: &[String]| {
+        last[i + 1..]
+            .iter()
+            .any(|(later, _)| later.iter().any(|id| ids.contains(id)))
+    };
     Ok(last
-        .into_iter()
-        .filter(|(ids, event)| stored.get(ids) != Some(event))
-        .map(|(_, event)| event)
+        .iter()
+        .enumerate()
+        .filter(|(i, (ids, event))| !superseded(*i, ids) && stored.get(ids) != Some(event))
+        .map(|(_, (_, event))| event.clone())
         .collect())
 }
 
