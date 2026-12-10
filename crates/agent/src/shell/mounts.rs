@@ -30,9 +30,12 @@ pub struct Mounts {
     pub cygdrive: String,
     /// Any other `fstab` mounts, in file order.
     pub extra: Vec<Mount>,
-    /// The mount point of every `fstab` line other than a drive prefix, whatever its kind (P2.1 I3).
+    /// The mount point of every `fstab` line, whatever its kind, other than a drive prefix of `/` (P2.1 I3).
     #[serde(default)]
     pub points: Vec<String>,
+    /// Whether any `fstab` or `fstab.d` line puts the drives somewhere other than `/`; bash reads only some of those files, so any such line counts (P2.1 I3).
+    #[serde(default)]
+    pub drives_elsewhere: bool,
     /// Whether an `fstab` or `fstab.d` file exists but could not be read, so the table is unknown.
     #[serde(default)]
     pub damaged: bool,
@@ -43,7 +46,7 @@ impl Mounts {
     #[must_use]
     pub fn policy(&self) -> MountTable {
         let mut unknown = self.points.clone();
-        if self.cygdrive != "/" {
+        if self.cygdrive != "/" && !unknown.contains(&self.cygdrive) {
             unknown.push(self.cygdrive.clone());
         }
         if self.damaged {
@@ -51,7 +54,7 @@ impl Mounts {
         }
         MountTable {
             git_root: self.root.to_string_lossy().into_owned(),
-            drives_at_root: !self.damaged && self.cygdrive == "/",
+            drives_at_root: !self.damaged && !self.drives_elsewhere && self.cygdrive == "/",
             unknown,
         }
     }
@@ -107,6 +110,7 @@ pub fn parse_fstab(install: &Path, fstab: &str) -> Mounts {
         cygdrive: DEFAULT_CYGDRIVE.to_owned(),
         extra: Vec::new(),
         points: Vec::new(),
+        drives_elsewhere: false,
         damaged: false,
     };
     for line in fstab.lines() {
@@ -121,8 +125,11 @@ pub fn parse_fstab(install: &Path, fstab: &str) -> Mounts {
         let posix = posix.trim_end_matches('/');
         let posix = if posix.is_empty() { "/" } else { posix };
         let kind = kind.to_ascii_lowercase();
-        if kind != "cygdrive" {
+        if kind != "cygdrive" || posix != "/" {
             mounts.points.push(posix.to_owned());
+        }
+        if kind == "cygdrive" && posix != "/" {
+            mounts.drives_elsewhere = true;
         }
         match kind.as_str() {
             "cygdrive" => posix.clone_into(&mut mounts.cygdrive),

@@ -28,9 +28,24 @@ async fn finished_run(
         calls(&[finish("x"), rd("src/b.txt")]),
     ]);
     let t = task_of(&go(d, c, &chat).await);
-    let x = trecs(d, &chat, "finished")[0]["commit"]
-        .as_str()
-        .expect("X")
+    let records = d.messages(&chat);
+    let edit = records
+        .iter()
+        .find(|r| r["type"] == "toolResult" && r["name"] == "edit_file");
+    assert!(
+        edit.is_some_and(|r| r["outcome"] == "ok"),
+        "the scripted edit didn't succeed, so finish_task has nothing to commit\nedit result: {edit:#?}\nchat records: {records:#?}\ntask records: {:#?}",
+        d.tasks(&chat)
+    );
+    let finished = trecs(d, &chat, "finished");
+    let x = finished
+        .first()
+        .and_then(|r| r["commit"].as_str())
+        .unwrap_or_else(|| {
+            panic!(
+                "no commit in the finished record after a successful edit\nfinished: {finished:#?}\nchat records: {records:#?}"
+            )
+        })
         .to_owned();
     let tf = seq_of(d, &chat, |r| r["type"] == "taskFinished");
     (chat, clone, t, s, x, tf)
@@ -38,6 +53,57 @@ async fn finished_run(
 
 fn snapshot(d: &D, chat: &str) -> (Vec<Value>, Vec<Value>) {
     (d.messages(chat), d.tasks(chat))
+}
+
+/// T-P2.5-22 a, b: a kill before `taskFinished` leaves the task open: R2 repairs the cut-off run, `finish_task` and the call after it get "interrupted by a restart", nothing is recorded as finished, and BR stays where the kill left it (C7, P2.5-A9, P1.5 R2).
+#[tokio::test]
+async fn t22ab_kill_before_commit_point() {
+    let w = world("t22a");
+    let opts = with_config(NO_RESUME);
+    for row in ["a", "b"] {
+        let d = start(&w, &format!("p25-t22{row}"), &opts);
+        let mut c = d.client().await;
+        let (chat, clone, t, s, x, tf) = finished_run(&d, &mut c, &w).await;
+        let d = crash_at(&w, d, &opts, |home| {
+            keep_messages(home, &chat, |r| r["seq"].as_u64() < Some(tf));
+            keep_tasks(home, &chat, |r| r["type"] != "finished");
+            if row == "a" {
+                branch_to(&clone, &s);
+            }
+        })
+        .await;
+        let after = types_after(&d, &chat, tf - 1);
+        assert_eq!(
+            after,
+            ["toolResult", "toolResult", "error", "taskState"],
+            "{row}"
+        );
+        let rs = results_of(&d, &chat);
+        let n = rs.len();
+        assert_eq!(
+            rs[n - 2],
+            (
+                "finish_task".to_owned(),
+                "notRun".to_owned(),
+                "not run: interrupted by a restart".to_owned()
+            )
+        );
+        assert_eq!(rs[n - 1].2, "not run: interrupted by a restart");
+        let last = d.messages(&chat).pop().expect("last");
+        assert_eq!(
+            (last["state"].as_str(), last["reason"].as_str()),
+            (Some("stopped"), Some("interruptedByRestart"))
+        );
+        assert_eq!(last["taskId"], t.as_str());
+        assert!(trecs(&d, &chat, "finished").is_empty());
+        assert_eq!(
+            tip(&clone),
+            if row == "a" { s.clone() } else { x.clone() },
+            "{row}"
+        );
+        let mut c = d.client().await;
+        assert_eq!(info(&mut c, &chat).await["openTask"], true);
+    }
 }
 
 /// T-P2.5-22 c to g: a kill after `taskFinished` is repaired to a finished task: the mirror once, `finish_task`'s result, `notRun` "the task was being finished" for the call after it, `taskState finished`; no resume, no error, a stored `cancelRequested` doesn't change that, and a second restart adds nothing (C7, P2.5-A9, M6).

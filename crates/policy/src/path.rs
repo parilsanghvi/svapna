@@ -358,11 +358,18 @@ fn posix_root<'a>(text: &'a str, env: &PathEnv) -> Result<(NormPath, &'a str), P
         break;
     }
     let keys = posix_keys(rest).ok_or(PathProblem::PosixSpecial)?;
-    if env
-        .unknown
-        .iter()
-        .any(|m| keys.starts_with(m) || (!keys.is_empty() && m.starts_with(&keys)))
-    {
+    // A line mounting `/` leaves the drives mapped; an unreadable table turns them off with drives_at_root.
+    let drive = env.drives_at_root
+        && keys
+            .first()
+            .is_some_and(|k| k.len() == 1 && k.as_bytes()[0].is_ascii_alphabetic());
+    if env.unknown.iter().any(|m| {
+        if m.is_empty() {
+            !drive
+        } else {
+            keys.starts_with(m) || (!keys.is_empty() && m.starts_with(&keys))
+        }
+    }) {
         return Err(PathProblem::PosixSpecial);
     }
     let first_end = rest.find(is_sep).unwrap_or(rest.len());
