@@ -45,6 +45,7 @@ pub(crate) struct CommandFacts {
     pub(crate) command_path: Option<Resolved>,
     pub(crate) script_word: Option<usize>,
     pub(crate) script_direct: Option<Resolved>,
+    pub(crate) script_refused: Option<String>,
     pub(crate) wrapper_paths: Vec<Resolved>,
     pub(crate) script_run: Option<NormPath>,
     pub(crate) run_files: Vec<RunFile>,
@@ -64,6 +65,7 @@ impl CommandFacts {
             command_path: None,
             script_word: None,
             script_direct: None,
+            script_refused: None,
             wrapper_paths: Vec::new(),
             script_run: None,
             run_files: Vec::new(),
@@ -894,7 +896,15 @@ impl<'a> Walker<'a> {
                     && words[idx].known
                     && !facts.paths.iter().any(|p| p.word_index == Some(idx))
                 {
-                    facts.script_direct = self.resolve(&words[idx].text, cwd).ok();
+                    let text = &words[idx].text;
+                    let bare_runner = !words[e].text.contains(path::is_sep)
+                        && matches!(command_key(&words[e].text).as_str(), "bun" | "deno");
+                    match self.resolve(text, cwd) {
+                        Ok(r) => facts.script_direct = Some(r),
+                        Err(PathProblem::RemoteLink) => facts.script_refused = Some(text.clone()),
+                        Err(PathProblem::Stream) if bare_runner => {}
+                        Err(problem) => self.note_path(ParseCause::Interpreter, text, problem),
+                    }
                 }
                 let command = &words[e].text;
                 if command.contains(path::is_sep) {

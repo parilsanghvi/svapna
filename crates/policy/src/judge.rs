@@ -789,6 +789,14 @@ impl Judge<'_> {
                 out.extend(self.path_reasons(p, nfp));
             }
         }
+        if let Some(text) = &facts.script_refused {
+            out.push(reason(
+                Decision::Deny,
+                ReasonKind::RefusedPath,
+                Some(builtin::REFUSED_PATH),
+                Some(text.clone()),
+            ));
+        }
         if facts.origin == Origin::Redirects {
             return out;
         }
