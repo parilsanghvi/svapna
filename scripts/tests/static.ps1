@@ -3397,7 +3397,7 @@ Test-Case 'T-P1.0-316/318/319/345 (static)' 'the helper and scanner lists match 
     if ($ciPs1 -notmatch "Select-Step \`$plan 'lint' 'test-map rules \(C24\.18, C24\.21\)'") { '316/318/345: ci.ps1 does not run the test-map rules with the lint checks' }
 }
 
-Test-Case 'T-P1.0-320..322/324 (unit)' 'scanners run on a change under their paths, formatting and comments included; a selected provider pair runs devtools clippy; a mapped weekly-tier target runs only when a covered path changed (C24.18, C24.12, C24.3)' {
+Test-Case 'T-P1.0-320..322/324 (unit)' 'scanners run on a code or text change under their paths, but a formatting-only or comment-only change selects none (Q48); a selected provider pair runs devtools clippy; a mapped weekly-tier target runs only when a covered path changed (C24.18, C24.12, C24.3)' {
     if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
     $rows = @(
         @('320a', 'crates/daemon/tests/p1_4/support.rs', 'M', $true, $false), @('320b', 'crates/ipc/tests/home.rs', 'M', $true, $false),
@@ -3450,12 +3450,22 @@ Test-Case 'T-P1.0-320..322/324 (unit)' 'scanners run on a change under their pat
         foreach ($p in @('crates/agent/tests/p2_3/b_run.rs', 'crates/agent/tests/p1_4/fixture.rs')) {
             foreach ($fo in @('rustfmt', 'comments')) {
                 $sel = Get-LiveSelection @(New-Rec $p 'M' $fo)
-                if (@($sel.TestCrates).Count -or (@($sel.TestPairs) -join ',') -cne 'svapna-policy/a1') { "324 $p ($fo): whole '$(@($sel.TestCrates) -join ', ')', pairs '$(@($sel.TestPairs) -join ', ')', expected the a1 scanner only (C24.18 Scanners)" }
+                if (@($sel.TestCrates).Count -or @($sel.TestPairs).Count) { "324 $p ($fo): whole '$(@($sel.TestCrates) -join ', ')', pairs '$(@($sel.TestPairs) -join ', ')', expected no scanner (C24.18 Scanners, Q48)" }
                 if (-not $sel.Fmt -or ($fo -eq 'comments' -and -not $sel.Lint)) { "324 $p ($fo): the formatter check (or for comments the lint policy) is not selected" }
                 $r = & $run $p $fo
-                if ((@($r.Run) -join ',') -cne 'svapna-policy/a1' -or @($r.Out).Count) { "324 $p ($fo): runs '$(@($r.Run) -join ', ')', leaves out '$(@($r.Out) -join ', ')'" }
+                if (@($r.Run).Count -or @($r.Out).Count) { "324 $p ($fo): runs '$(@($r.Run) -join ', ')', leaves out '$(@($r.Out) -join ', ')'" }
             }
         }
+        foreach ($p in @('crates/agent/src/lib.rs')) {
+            foreach ($fo in @('rustfmt', 'comments')) {
+                $sel = Get-LiveSelection @(New-Rec $p 'M' $fo)
+                if (@($sel.TestPairs) -ccontains 'svapna-policy/a1') { "Q48 $p ($fo): a formatting-only or comment-only change selected the a1 scanner" }
+            }
+        }
+        $sel = Get-LiveSelection @(New-Rec 'crates/agent/src/lib.rs')
+        if (@($sel.TestPairs) -cnotcontains 'svapna-policy/a1') { 'Q48: a code change to a .rs under crates/ no longer selects svapna-policy/a1' }
+        $sel = Get-LiveSelection @(New-Rec 'crates/agent/README.md')
+        if (@($sel.TestPairs) -cnotcontains 'svapna-policy/a1') { 'Q48: a .md change under crates/ no longer selects svapna-policy/a1' }
     }
     finally { $script:Mode = $savedMode; $script:AppBuild = $savedApp; $env:SVAPNA_TESTS_FULL = $savedFull }
 }
