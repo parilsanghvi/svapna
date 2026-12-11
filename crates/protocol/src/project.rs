@@ -173,6 +173,16 @@ pub enum InvalidParamsReason {
     ReadOnly,
     /// `task.bringBack`: the chat has no finished task waiting to be brought back (P2.8 H3).
     NoTaskToBringBack,
+    /// `autoNotice.acknowledge`: the version is not the current notice's (A3 M5).
+    StaleNotice,
+    /// `autoNotice.acknowledge`: no project has that id (A3 M5).
+    UnknownProject,
+    /// `chat.setMode` to `auto`: the project hasn't acknowledged the current notice (A3 M7).
+    NoticeNotAcknowledged,
+    /// `chat.setMode` to `auto`: this build doesn't offer Auto (A3 M6, M7).
+    AutoUnavailable,
+    /// `permission.scriptText`: no kept script for that prompt and path (A3 S8).
+    UnknownScript,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).
