@@ -191,6 +191,11 @@ pub fn start(shared: &Arc<Shared>, chat: &ChatId, folder: &str, attempts: u32) {
                 {
                     *shared.shell.lock().unwrap_or_else(PoisonError::into_inner) =
                         Some(Arc::new(shell));
+                    let refresh_shared = Arc::clone(&shared);
+                    let _ = tokio::task::spawn_blocking(move || {
+                        crate::auto::refresh_shown(&refresh_shared);
+                    })
+                    .await;
                 }
             }
             Ok(Prepared::Cancelled) => {
@@ -345,7 +350,7 @@ pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
     })
 }
 
-// WIP (A3): the judge roles are not read from config yet (A2 R1, A3 U5), and no test seams are wired.
+/// The judge and the flow's seams every run uses (A3 F, J, U1).
 fn auto_services(shared: &Arc<Shared>) -> svapna_agent::auto::AutoServices {
     svapna_agent::auto::AutoServices {
         judge: Arc::clone(&shared.auto.judge),

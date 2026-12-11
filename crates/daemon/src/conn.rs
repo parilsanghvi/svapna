@@ -77,11 +77,23 @@ pub struct Shared {
 
 /// The shell commands run in, found now if it was not yet (P2.3 B3). Blocking.
 pub fn shell_of(shared: &Shared) -> Arc<svapna_agent::shell::Shell> {
-    let mut shell = shared
-        .shell
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    Arc::clone(shell.get_or_insert_with(|| Arc::new(svapna_agent::shell::Shell::detect())))
+    let (shell, found) = {
+        let mut slot = shared
+            .shell
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(shell) = slot.as_ref() {
+            (Arc::clone(shell), false)
+        } else {
+            let shell = Arc::new(svapna_agent::shell::Shell::detect());
+            *slot = Some(Arc::clone(&shell));
+            (shell, true)
+        }
+    };
+    if found {
+        crate::auto::refresh_shown(shared);
+    }
+    shell
 }
 
 /// Whether a connection's client may talk to the daemon: a live process outside the agent job (P2.4 C1); anything unknown refuses.
