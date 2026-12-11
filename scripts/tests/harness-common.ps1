@@ -127,7 +127,7 @@ if (Test-Path -LiteralPath $orderFile) {
     $head = @(foreach ($o in $first) { $items | Where-Object { "$($_.Crate)/$($_.Target)" -ceq $o } })
     $items = @($head) + @($items | Where-Object { $first -cnotcontains "$($_.Crate)/$($_.Target)" })
 }
-foreach ($i in @($items)) {
+foreach ($i in $items) {
     $key = "$($i.Crate)__$($i.Target)"
     if (Test-Path -LiteralPath (Join-Path $dir "omit-$key")) { continue }
     $exe = Join-Path $exeDir "$key.cmd"
