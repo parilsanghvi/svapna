@@ -668,3 +668,83 @@ async fn t68_changed_between_prompt_and_answer() {
     );
     a.fj.done();
 }
+
+/// T-A3-67 [D], review 2: a text view whose kept copy isn't UTF-8 comes back lossily, not `unknownScript`; a binary view is `unknownScript` even when a file sits under its blob.
+#[tokio::test]
+async fn t67_script_text_lossy_and_binary() {
+    let (_w, a, mut c, ca) = auto_with("t67l", &[]).await;
+    std::fs::write(ca.clone.join("t.sh"), "echo cafe\n").expect("w");
+    std::fs::write(ca.clone.join("bin.dat"), [0u8, 1, 0]).expect("w");
+    let folder = a.home().join("chats").join(&ca.id).join("scripts");
+    script(&a, vec![rs("./t.sh")]);
+    let p = to_prompt(&a, &mut c, &ca.id).await;
+    let v = scripts(&p)[0].clone();
+    assert_eq!(v["binary"], false);
+    let hash = v["hash"].as_str().expect("hash");
+    std::fs::write(folder.join(hash), b"echo caf\xe9\n").expect("a Windows-1252 copy");
+    let r = text(
+        &mut c,
+        &ca.id,
+        &p["askId"],
+        v["path"].as_str().expect("path"),
+    )
+    .await;
+    assert_eq!(r["result"]["content"], "echo caf\u{fffd}\n", "{r}");
+    answered(&mut c, &ca.id, &p, "deny").await;
+    let _ = finish(&a, &mut c, &ca.id).await;
+    script(&a, vec![rs("./bin.dat")]);
+    let p = to_prompt(&a, &mut c, &ca.id).await;
+    let v = scripts(&p)[0].clone();
+    assert_eq!(v["binary"], true);
+    std::fs::write(
+        folder.join(v["hash"].as_str().expect("hash")),
+        "echo planted\n",
+    )
+    .expect("w");
+    let r = text(
+        &mut c,
+        &ca.id,
+        &p["askId"],
+        v["path"].as_str().expect("path"),
+    )
+    .await;
+    assert_eq!(reason(&r), Some("unknownScript"), "{r}");
+    answered(&mut c, &ca.id, &p, "deny").await;
+    let _ = finish(&a, &mut c, &ca.id).await;
+    a.fj.done();
+}
+
+/// F1, review 3: with the rules unreadable, Auto holds and hashes no script, and a workspace read prompts as a plain Ask prompt.
+#[tokio::test]
+async fn t49_unreadable_rules_hold_nothing() {
+    let (_w, a, mut c, ca) = auto_with("t49h", &[]).await;
+    rules_outside(&a, &ca.project, "[[rule\n");
+    let opens = a.io.opens.load(std::sync::atomic::Ordering::SeqCst);
+    let git = a.io.git.load(std::sync::atomic::Ordering::SeqCst);
+    script(
+        &a,
+        vec![
+            rs("./build.sh"),
+            one("read_file", &json!({ "path": "README.md" })),
+        ],
+    );
+    let ev = run(&a, &mut c, &ca.id, always("deny")).await;
+    let asked = events_of(&ev, "permissionAsked");
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    for p in &asked {
+        assert!(p.get("stop").is_none(), "a plain Ask prompt: {p}");
+        assert!(p.get("scripts").is_none(), "{p}");
+    }
+    assert_eq!(
+        a.io.opens.load(std::sync::atomic::Ordering::SeqCst),
+        opens,
+        "no hold"
+    );
+    assert_eq!(
+        a.io.git.load(std::sync::atomic::Ordering::SeqCst),
+        git,
+        "no hash"
+    );
+    assert_eq!(a.fj.calls(), 0);
+    a.fj.done();
+}

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use svapna_agent::auto::scripts::{
     FileState, Hasher, MAX_HELD, Predicate, RunFile, VIEW_BYTES, VIEW_LINES, ViewSources,
-    cut_content, cut_diff, diff_entries, hold_file, is_known, pins_of, view,
+    cut_content, cut_diff, diff_entries, hold_file, is_known, pins_of, relative, view,
 };
 use svapna_agent::auto::{AutoSeams, IoCounts};
 use svapna_policy::KnownRun as _;
@@ -600,4 +600,15 @@ fn t65_line_endings() {
         "X\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\nY\n",
     );
     assert!(gap.contains(&DiffEntry::Skip { count: 4 }), "{gap:?}");
+}
+
+/// T-A3-64 [U], review 1: a name whose lowercase has another UTF-8 length (`İ` lowers to two scalars) gives the right relative path, and no panic when the cut would land inside a character.
+#[test]
+fn t64_relative_with_case_changing_length() {
+    assert_eq!(relative(r"E:\W\İİ.sh", r"E:\W").as_deref(), Some("İİ.sh"));
+    assert_eq!(
+        relative(r"E:\Wé\İ\x.sh", r"E:\Wé").as_deref(),
+        Some("İ/x.sh")
+    );
+    assert_eq!(relative(r"E:\Wİ\a.sh", r"E:\wİ").as_deref(), Some("a.sh"));
 }

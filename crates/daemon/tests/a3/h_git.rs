@@ -250,3 +250,25 @@ async fn t72_echo_legit_unflagged() {
     assert!(p.get("gitLoginOff").is_none(), "{p}");
     a.fj.done();
 }
+
+/// G3, review 4: P2.1 P6's wrappers around git set the flag; `env` isn't unwrapped (P6: not fully parsed), and its raw-text token `git` sets it.
+#[tokio::test]
+async fn t72_wrapped_git() {
+    let (_w, a, mut c, ca) = auto("t72w").await;
+    for cmd in [
+        "nice git fetch",
+        "timeout 30 git fetch",
+        "command git fetch",
+        "/usr/bin/time git fetch",
+        "env git fetch",
+    ] {
+        let before = a.fj.calls();
+        a.fj.out(ask("loggedInAuthority"));
+        let p = flag(&a, &mut c, &ca.id, cmd).await;
+        if a.fj.calls() == before {
+            a.fj.clear_steps();
+        }
+        assert_eq!(p["gitLoginOff"], true, "{cmd}: {p}");
+    }
+    a.fj.done();
+}
