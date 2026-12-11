@@ -63,8 +63,22 @@ fn t01_no_key_no_profile_no_live() {
 #[test]
 fn t01_lab_on_target_drive() {
     let root = crate::fixture::Root::new("a3-t01");
-    let target = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    assert!(root.path.starts_with(target), "{}", root.path.display());
+    let exe = std::env::current_exe().expect("test exe");
+    let target = exe
+        .ancestors()
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| n == "debug" || n == "release")
+        })
+        .last()
+        .and_then(Path::parent)
+        .expect("the target folder above the profile folder");
+    assert!(
+        root.path.starts_with(target),
+        "{} not under {}",
+        root.path.display(),
+        target.display()
+    );
     let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_owned());
     let drive = |p: &Path| p.to_string_lossy().get(..2).map(str::to_ascii_uppercase);
     if drive(target) == Some(system.to_ascii_uppercase()) {
