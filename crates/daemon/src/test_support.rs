@@ -46,7 +46,7 @@ pub struct TestOptions {
     pub clones_root: Option<PathBuf>,
     /// The shell commands run in; the one found on the system when absent.
     pub shell: Option<svapna_agent::shell::Shell>,
-    /// Auto's test-only inputs (A3); absent, the daemon reads its own token and uses A2's judge.
+    /// Auto's test-only inputs (A3); absent, the daemon is not elevated (SEAM-ELEV's default) and uses A2's judge.
     pub auto: Option<crate::AutoSetup>,
 }
 
@@ -161,7 +161,10 @@ impl TestDaemon {
             tool_hook: parts.tool_hook,
             clones_root,
             shell: shell.map(Arc::new),
-            auto: auto.unwrap_or_default(),
+            auto: auto.unwrap_or_else(|| crate::AutoSetup {
+                elevated: Some(false),
+                ..crate::AutoSetup::default()
+            }),
         };
         let (listener, shared) = make_shared(bound, services, shutdown);
         let task = tokio::spawn({
