@@ -136,7 +136,7 @@ const SHELL_ASK: ChatEvent[] = [
     description: "runs the tests",
     reasons: ["defaultAsk"],
     alwaysAllow: "npm test",
-    offers: [],
+    offers: ["allowOnce", "alwaysAllow", "deny"],
   },
 ];
 
@@ -223,11 +223,11 @@ function discardConfirm(): HTMLElement {
 }
 
 describe("U2: the accent is only on Allow once", () => {
-  test("T-UI-U2-01 a live shell card: Allow once is accent; Always allow and Deny are secondary", async () => {
+  test("T-UI-U2-01 a live shell card: Allow once is accent; Allow and remember and Deny are secondary", async () => {
     await chat(SHELL_ASK, { info: { state: "running", pendingAsk: true } });
     const card = liveCard();
     expect(variants(named(/^Allow once/, card))).toEqual(["accent"]);
-    expect(variants(named(/^Always allow/, card))).toEqual([]);
+    expect(variants(named(/^Allow and remember/, card))).toEqual([]);
     expect(variants(named(/^Deny/, card))).toEqual([]);
   });
 

@@ -4,6 +4,7 @@ import { type AppStore, useAppState } from "../model/store";
 import { DELETE_COPY } from "../model/copy";
 import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
 import { Escaped } from "./AskCard";
+import { AutoNoticeCard } from "./AutoNotice";
 import { CopyButton, WorkspaceLine } from "./Workspace";
 import { Sidebar, StatusLine } from "./Chrome";
 import { Composer } from "./Composer";
@@ -212,6 +213,7 @@ export function App({ store }: { store: AppStore }) {
       <KeyCard store={store} />
       <ProjectAskCard store={store} />
       <DeleteCard store={store} />
+      <AutoNoticeCard store={store} />
     </div>
   );
 }

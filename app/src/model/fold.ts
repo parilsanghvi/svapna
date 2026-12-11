@@ -27,6 +27,7 @@ export interface ToolGroupCounts {
   ran: number;
   other: number;
   failed: number;
+  blocked: number;
 }
 
 const KIND_ORDER = [
@@ -76,6 +77,7 @@ export function toolGroupCounts(rows: Row[]): ToolGroupCounts {
     ran: 0,
     other: 0,
     failed: 0,
+    blocked: 0,
   };
   for (const row of rows) {
     if (
@@ -84,7 +86,9 @@ export function toolGroupCounts(rows: Row[]): ToolGroupCounts {
     ) {
       continue;
     }
-    if (row.outcome === "error") {
+    if (row.verdict?.outcome === "blocked") {
+      counts.blocked += 1;
+    } else if (row.outcome === "error") {
       counts.failed += 1;
     }
     if (row.name === FINISH_TASK) {
@@ -109,7 +113,11 @@ export function toolGroupCounts(rows: Row[]): ToolGroupCounts {
 
 // TF4: a group with nothing to count shows its rows unfolded.
 export function hasCounts(counts: ToolGroupCounts): boolean {
-  return KIND_ORDER.some((k) => counts[k] > 0) || counts.failed > 0;
+  return (
+    KIND_ORDER.some((k) => counts[k] > 0) ||
+    counts.failed > 0 ||
+    counts.blocked > 0
+  );
 }
 
 // TF3's "N rules added", kept in this one function and its one call so it can come out alone.
@@ -138,6 +146,7 @@ export function toolGroupLine(rows: Row[], undos: Undos = {}): string {
   const parts = [
     kinds,
     counts.failed > 0 ? TOOL_GROUP_COPY.failed(counts.failed) : null,
+    counts.blocked > 0 ? TOOL_GROUP_COPY.blocked(counts.blocked) : null,
     rulesAddedPart(rows, undos),
   ];
   return parts

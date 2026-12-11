@@ -1,14 +1,20 @@
 // One chat as the window shows it: rows built from its events, applied strictly in seq order (P1.6 S4, S5).
+import type { AutoOutcome } from "../generated/AutoOutcome";
+import type { AutoStage } from "../generated/AutoStage";
 import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { ChatEvent } from "../generated/ChatEvent";
+import type { ChatMode } from "../generated/ChatMode";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
+import type { PromptStop } from "../generated/PromptStop";
 import type { QueuedMessage } from "../generated/QueuedMessage";
 import type { RetryingReason } from "../generated/RetryingReason";
+import type { ScriptView } from "../generated/ScriptView";
 import type { StopReason } from "../generated/StopReason";
 import type { TaskClosedAs } from "../generated/TaskClosedAs";
 import type { TaskClosedBy } from "../generated/TaskClosedBy";
 import type { TaskFlag } from "../generated/TaskFlag";
+import type { TaskUsage } from "../generated/TaskUsage";
 import type { ToolResultOutcome } from "../generated/ToolResultOutcome";
 import type { UserMessageSpan } from "../generated/UserMessageSpan";
 import type { JsonValue } from "../generated/serde_json/JsonValue";
@@ -32,6 +38,7 @@ export type Row =
       display: string | null;
       outcome: ToolResultOutcome | null;
       resultSeq: number | null;
+      verdict: Verdict | null;
     }
   | {
       kind: "retry";
@@ -53,9 +60,24 @@ export type Row =
       flags: TaskFlag[];
       taskId: string;
       bringBack: BringBackLine | null;
+      usage: TaskUsage | null;
     }
-  | { kind: "taskDiscarded"; id: string; files: number; flags: TaskFlag[] }
+  | {
+      kind: "taskDiscarded";
+      id: string;
+      files: number;
+      flags: TaskFlag[];
+      usage: TaskUsage | null;
+    }
   | AskRow;
+
+// A4 L1, L2: what the judge made of a call, from its autoVerdict event.
+export interface Verdict {
+  outcome: AutoOutcome;
+  label: string;
+  stage: AutoStage;
+  repeat: boolean;
+}
 
 // Where a finished task's changes are (P2.8 A1, H2): in the folder, held in the clone, or (an abandoned task) not brought back.
 export type BringBackLine =
@@ -78,6 +100,7 @@ export type AskStatus =
 export interface AskRow {
   kind: "ask";
   id: string;
+  seq: number;
   askId: string;
   callId: string;
   offer: "permission" | "init";
@@ -86,6 +109,10 @@ export interface AskRow {
   reasons: PermissionReason[];
   description: string | null;
   alwaysAllow: string | null;
+  offers: PermissionAnswer[];
+  stop: PromptStop | null;
+  scripts: ScriptView[];
+  gitLoginOff: boolean;
   folder: string;
   call: Record<string, JsonValue | undefined> | null;
   status: AskStatus;
@@ -108,6 +135,7 @@ export interface ChatView {
   taskOpen: boolean | null;
   taskCommits: string[];
   deleted: boolean;
+  modeChanges: { seq: number; mode: ChatMode }[];
 }
 
 export function emptyView(chatId: string): ChatView {
@@ -127,6 +155,7 @@ export function emptyView(chatId: string): ChatView {
     taskOpen: null,
     taskCommits: [],
     deleted: false,
+    modeChanges: [],
   };
 }
 
@@ -222,6 +251,7 @@ export function applyEvent(
         display: null,
         outcome: null,
         resultSeq: null,
+        verdict: null,
       });
     case "toolResult": {
       const key = `c:${event.callId}`;
@@ -235,6 +265,7 @@ export function applyEvent(
           display: event.display,
           outcome: event.outcome,
           resultSeq: seq,
+          verdict: null,
         });
       }
       return update(v, key, (row) =>
@@ -324,6 +355,7 @@ export function applyEvent(
             event.closedAs === "abandoned" && commit !== null
               ? { state: "notBrought" }
               : null,
+          usage: event.usage ?? null,
         },
       );
       return {
@@ -351,6 +383,7 @@ export function applyEvent(
         id,
         files: event.filesDiscarded,
         flags: event.flags,
+        usage: event.usage ?? null,
       });
     case "error":
       return push({ ...v, lastStop: event.kind }, id, {
@@ -363,6 +396,7 @@ export function applyEvent(
       return push(v, `a:${event.askId}`, {
         kind: "ask",
         id,
+        seq,
         askId: event.askId,
         callId: event.callId,
         offer: "permission",
@@ -371,6 +405,10 @@ export function applyEvent(
         reasons: event.reasons,
         description: event.description ?? null,
         alwaysAllow: event.alwaysAllow,
+        offers: event.offers,
+        stop: event.stop ?? null,
+        scripts: event.scripts ?? [],
+        gitLoginOff: event.gitLoginOff === true,
         folder: "",
         call: callArgs(v, event.callId),
         status: { state: "waiting" },
@@ -380,6 +418,7 @@ export function applyEvent(
       return push(v, `a:${event.askId}`, {
         kind: "ask",
         id,
+        seq,
         askId: event.askId,
         callId: event.callId,
         offer: "init",
@@ -388,6 +427,10 @@ export function applyEvent(
         reasons: [],
         description: null,
         alwaysAllow: null,
+        offers: ["allowOnce", "deny"],
+        stop: null,
+        scripts: [],
+        gitLoginOff: false,
         folder: event.folder,
         call: callArgs(v, event.callId),
         status: { state: "waiting" },
@@ -414,10 +457,27 @@ export function applyEvent(
       return update(v, `a:${event.askId}`, (row) =>
         row.kind === "ask" ? { ...row, undone: true } : row,
       );
+    case "modeChanged":
+      return {
+        ...v,
+        modeChanges: [...v.modeChanges, { seq, mode: event.mode }],
+      };
+    case "autoVerdict":
+      return update(v, `c:${event.callId}`, (row) =>
+        row.kind === "tool"
+          ? {
+              ...row,
+              verdict: {
+                outcome: event.outcome,
+                label: event.class.label,
+                stage: event.stage,
+                repeat: event.repeat === true,
+              },
+            }
+          : row,
+      );
     case "messageStarted":
     case "cancelRequested":
-    case "modeChanged":
-    case "autoVerdict":
       return v;
   }
 }
@@ -484,17 +544,43 @@ export function changeOf(ask: AskRow): AskChange {
   return { kind: "none" };
 }
 
-// The answers a card offers: yes and no for an init offer, only Deny when the change can't be shown (P2.6 P2, P3, P8).
+const OFFER_ORDER: PermissionAnswer[] = [
+  "allowOnce",
+  "allowForTask",
+  "alwaysAllow",
+  "deny",
+];
+
+// A4 B1: exactly the daemon's offers in B1's order; yes and no for an init offer; Deny at most when the change can't be shown (P2.6 P2, P8, Q24).
 export function choicesFor(ask: AskRow): PermissionAnswer[] {
   if (ask.offer === "init") {
     return ["allowOnce", "deny"];
   }
+  const offered = OFFER_ORDER.filter((a) => ask.offers.includes(a));
   if (changeOf(ask).kind === "missing") {
-    return ["deny"];
+    return offered.filter((a) => a === "deny");
   }
-  return ask.alwaysAllow === null
-    ? ["allowOnce", "deny"]
-    : ["allowOnce", "alwaysAllow", "deny"];
+  return offered;
+}
+
+// A4 Q5: the chat's mode at `seq`: the last modeChanged at or before it; with none in the chat, its current mode; before the first, ask (A3 M1).
+export function modeAt(
+  view: ChatView | undefined,
+  seq: number,
+  current: ChatMode | null,
+): ChatMode | null {
+  const changes = view?.modeChanges ?? [];
+  if (changes.length === 0) {
+    return current;
+  }
+  let mode: ChatMode = "ask";
+  for (const c of changes) {
+    if (c.seq > seq) {
+      break;
+    }
+    mode = c.mode;
+  }
+  return mode;
 }
 
 // The newest prompt still waiting, once the chat's events are applied up to the subscribe answer's lastSeq (P2.6 P1).

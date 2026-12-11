@@ -1,10 +1,25 @@
 // The permission card and init offer inline in the chat, their keys, and the folded lines (P2.6 P1 to P9).
-import { type RefObject, useEffect } from "react";
+import { type RefObject, useEffect, useState } from "react";
+import type { DiffEntry } from "../generated/DiffEntry";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
+import type { PromptStop } from "../generated/PromptStop";
+import type { ScriptView } from "../generated/ScriptView";
 import { type AskRow, changeOf, choicesFor, liveAsk } from "../model/chat";
-import { CARD_COPY, RULES_COPY, foldCopy, reasonCopy } from "../model/copy";
+import {
+  AUTO_COPY,
+  CARD_COPY,
+  RULES_COPY,
+  SCRIPT_COPY,
+  capText,
+  degradedFirstTitle,
+  foldCopy,
+  judgeFailedCopy,
+  judgeUnavailableCopy,
+  reasonLines,
+  sizeCopy,
+} from "../model/copy";
 import { escapePieces } from "../model/escape";
-import { type AppStore, useAppState } from "../model/store";
+import { type AppStore, scriptKey, useAppState } from "../model/store";
 
 export function Escaped({ text }: { text: string }) {
   return (
@@ -137,12 +152,283 @@ function Change({
   }
 }
 
+// A4 C2, C3: the lines a stop adds, before C3a's git login line.
+function stopLines(row: AskRow, stop: PromptStop | null): React.ReactNode[] {
+  const reasonsOf = (reasons: AskRow["reasons"]) =>
+    reasonLines(row.tool, reasons, row.scripts);
+  if (stop === null) {
+    return reasonsOf(row.reasons);
+  }
+  switch (stop.kind) {
+    case "structural":
+      return stop.reasons.length === 0
+        ? [AUTO_COPY.noReasons]
+        : reasonsOf(stop.reasons);
+    case "mcpNoEvidence":
+      return [AUTO_COPY.mcpNoEvidence];
+    case "deniedInTask":
+      return [AUTO_COPY.deniedInTask];
+    case "blockedInTask":
+      return [AUTO_COPY.blockedInTask];
+    case "judgeFailed":
+      return [judgeFailedCopy(stop.cause)];
+    case "judge":
+      return [
+        stop.askAlways
+          ? AUTO_COPY.askAlways(stop.class.label)
+          : AUTO_COPY.judgeAsk(stop.class.label),
+      ];
+    case "thirdBlock":
+      return [
+        AUTO_COPY.thirdBlock(stop.blocks.length),
+        <ul key="blocks" className="ask-blocks">
+          {stop.blocks.map((b, i) => (
+            <li key={`${b.callId}:${String(i)}`}>
+              <Escaped text={AUTO_COPY.blockedLabel(b.class.label)} />
+              <div className="mono">
+                <Escaped text={capText(b.summary)} />
+              </div>
+            </li>
+          ))}
+        </ul>,
+      ];
+    case "judgeUnavailable":
+      return [judgeUnavailableCopy(stop.cause), ...reasonsOf(row.reasons)];
+    case "degraded":
+      return [
+        AUTO_COPY.degraded(degradedFirstTitle(stop.causes)),
+        ...reasonsOf(row.reasons),
+      ];
+  }
+}
+
+// A4 C4, Q6: plain text, cut to 200 scalar values, LF shown as a space.
+function AgentSays({ text }: { text: string }) {
+  return (
+    <div className="ask-says">
+      <span className="ask-label">{CARD_COPY.agentSays}</span>{" "}
+      <span className="ask-description">
+        <Escaped text={capText(text).replace(/\n/g, " ")} />
+      </span>
+    </div>
+  );
+}
+
+const SCRIPT_LINES = 40;
+const SCRIPT_CHARS = 4000;
+
+// A4 S2, Q7: the first 40 lines and at most 4,000 scalar values; k counts the lines shown.
+function firstLines(lines: string[]): { shown: string[]; cut: boolean } {
+  const shown: string[] = [];
+  let used = 0;
+  for (const line of lines.slice(0, SCRIPT_LINES)) {
+    const chars = Array.from(line);
+    if (used + chars.length > SCRIPT_CHARS) {
+      const room = SCRIPT_CHARS - used;
+      if (room > 0) {
+        shown.push(chars.slice(0, room).join(""));
+      }
+      return { shown, cut: true };
+    }
+    shown.push(line);
+    used += chars.length;
+  }
+  return { shown, cut: shown.length < lines.length };
+}
+
+function diffRow(entry: DiffEntry, i: number): React.ReactNode {
+  switch (entry.op) {
+    case "same":
+      return (
+        <span key={i}>
+          <Escaped text={entry.text} />
+        </span>
+      );
+    case "add":
+      return (
+        <span key={i} className="add">
+          {"+ "}
+          <Escaped text={entry.text} />
+        </span>
+      );
+    case "del":
+      return (
+        <span key={i} className="del">
+          {"- "}
+          <Escaped text={entry.text} />
+        </span>
+      );
+    case "skip":
+      return (
+        <span key={i} className="skip">
+          {SCRIPT_COPY.skip(entry.count)}
+        </span>
+      );
+  }
+}
+
+// The text a diff row stands for, so S2's caps count it like a content line.
+function diffText(entry: DiffEntry): string {
+  return entry.op === "skip" ? SCRIPT_COPY.skip(entry.count) : entry.text;
+}
+
+// A4 S1 to S5: one script the prompt would run, from the daemon's view only (X4).
+function Script({
+  store,
+  chatId,
+  askId,
+  script,
+}: {
+  store: AppStore;
+  chatId: string;
+  askId: string;
+  script: ScriptView;
+}) {
+  const [all, setAll] = useState(false);
+  const whole = useAppState(
+    store,
+    (s) => s.scriptTexts[scriptKey(chatId, askId, script.path)],
+  );
+  const header = (
+    <div className="ask-script-head">
+      {SCRIPT_COPY.script}
+      <code>
+        <Escaped text={script.path} />
+      </code>
+      {script.unheld == null &&
+        script.binary !== true &&
+        typeof script.lines === "number" && (
+          <> · {CARD_COPY.lines(script.lines)}</>
+        )}
+    </div>
+  );
+  if (script.unheld != null) {
+    return (
+      <div className="ask-script">
+        {header}
+        <div className="ask-count">{SCRIPT_COPY.unheld}</div>
+      </div>
+    );
+  }
+  if (script.binary === true) {
+    return (
+      <div className="ask-script">
+        {header}
+        <div className="ask-count">
+          {SCRIPT_COPY.binary}
+          {typeof script.size === "number" && <> · {sizeCopy(script.size)}</>}
+        </div>
+        {typeof script.hash === "string" && (
+          <div className="mono">
+            <Escaped text={script.hash} />
+          </div>
+        )}
+      </div>
+    );
+  }
+  const truncated = script.truncated === true;
+  const diff = script.diff ?? null;
+  const content =
+    diff === null ? (script.content ?? "").split("\n") : diff.map(diffText);
+  if (diff === null && content.length > 1 && content.at(-1) === "") {
+    content.pop();
+  }
+  const { shown, cut } = firstLines(content);
+  const total =
+    diff === null ? (script.lines ?? content.length) : content.length;
+  const expandable = cut || truncated;
+  const loaded = whole?.state === "done" ? whole.content : null;
+  const showAll = () => {
+    setAll(true);
+    if (truncated) {
+      void store.loadScriptText(chatId, askId, script.path);
+    }
+  };
+  const endingsOnly =
+    diff !== null && !diff.some((e) => e.op === "add" || e.op === "del");
+  // S2, Q7: a shown diff line carries firstLines' cut, so the 4,000-character cap holds for diffs too.
+  const cappedRow = (entry: DiffEntry, i: number): DiffEntry =>
+    entry.op === "skip" ? entry : { ...entry, text: shown[i] ?? entry.text };
+  let block: React.ReactNode;
+  if (diff !== null) {
+    block = (
+      <>
+        <div className="ask-count">
+          {script.diffAgainst === "pin"
+            ? SCRIPT_COPY.sincePin
+            : SCRIPT_COPY.sinceBaseline}
+        </div>
+        {endingsOnly ? (
+          <div className="ask-count">{SCRIPT_COPY.endingsOnly}</div>
+        ) : (
+          <pre className="ask-block ask-diff ask-script-text">
+            {(all ? diff : diff.slice(0, shown.length).map(cappedRow)).map(
+              diffRow,
+            )}
+          </pre>
+        )}
+        {all && loaded !== null && (
+          <>
+            <div className="ask-count">{SCRIPT_COPY.wholeFile}</div>
+            <pre className="ask-block ask-script-text">
+              <Escaped text={loaded} />
+            </pre>
+          </>
+        )}
+      </>
+    );
+  } else {
+    const text = all ? (loaded ?? content.join("\n")) : shown.join("\n");
+    block = (
+      <pre className="ask-block ask-script-text">
+        <Escaped text={text} />
+      </pre>
+    );
+  }
+  return (
+    <div className="ask-script">
+      {header}
+      {block}
+      {expandable && !all && (
+        <div className="ask-count">
+          {SCRIPT_COPY.shown(shown.length, total)}{" "}
+          <button type="button" className="ghost" onClick={showAll}>
+            {SCRIPT_COPY.showAll}
+          </button>
+        </div>
+      )}
+      {all && whole?.state === "error" && truncated && (
+        <div className="ask-error">{SCRIPT_COPY.loadFailed}</div>
+      )}
+      {expandable && all && (
+        <div className="ask-count">
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => {
+              setAll(false);
+            }}
+          >
+            {SCRIPT_COPY.showLess}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Body({
+  store,
+  chatId,
   row,
   workspace,
+  inAuto,
 }: {
+  store: AppStore;
+  chatId: string;
   row: AskRow;
   workspace: string | undefined;
+  inAuto: boolean;
 }) {
   if (row.offer === "init") {
     const [a, git, b, end] = CARD_COPY.initWhere;
@@ -158,32 +444,47 @@ function Body({
       </p>
     );
   }
+  const lines = stopLines(row, row.stop);
+  if (row.gitLoginOff) {
+    lines.push(AUTO_COPY.gitLoginOff);
+  }
   return (
     <>
       {row.tool === "run_shell" ? (
-        <>
-          <pre className="ask-block ask-command">
-            <Escaped text={row.summary} />
-          </pre>
-          {row.description !== null && row.description !== "" && (
-            <div className="ask-says">
-              <span className="ask-label">{CARD_COPY.agentSays}</span>{" "}
-              <span className="ask-description">
-                <Escaped text={row.description} />
-              </span>
-            </div>
-          )}
-        </>
+        <pre className="ask-block ask-command">
+          <Escaped text={row.summary} />
+        </pre>
       ) : (
         <Change row={row} workspace={workspace} />
       )}
-      <p className="ask-reason">{reasonCopy(row.tool, row.reasons)}</p>
+      {lines.map((line, i) =>
+        typeof line === "string" ? (
+          <p key={i} className="ask-reason">
+            <Escaped text={line} />
+          </p>
+        ) : (
+          line
+        ),
+      )}
+      {row.description !== null && row.description !== "" && (
+        <AgentSays text={row.description} />
+      )}
+      {row.scripts.map((script, i) => (
+        <Script
+          key={`${script.path}:${String(i)}`}
+          store={store}
+          chatId={chatId}
+          askId={row.askId}
+          script={script}
+        />
+      ))}
       {row.alwaysAllow !== null && choicesFor(row).includes("alwaysAllow") && (
         <div className="ask-rule">
           {CARD_COPY.rule}{" "}
           <code>
             <Escaped text={row.alwaysAllow} />
           </code>
+          {inAuto && <> {AUTO_COPY.ruleInAuto}</>}
         </div>
       )}
     </>
@@ -201,6 +502,7 @@ function Folded({
 }) {
   const undo = useAppState(store, (s) => s.undos[row.askId]);
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const inAuto = useAppState(store, () => store.raisedInAuto(chatId, row.seq));
   const held = useAppState(store, (s) => {
     const projectId = s.sidebar[chatId]?.info.projectId;
     return (
@@ -231,7 +533,8 @@ function Folded({
         <code>
           <Escaped text={row.alwaysAllow} />
         </code>
-      )}{" "}
+      )}
+      {inAuto && <> {AUTO_COPY.evidence}</>}{" "}
       <button
         type="button"
         className="ask-undo ghost"
@@ -264,6 +567,7 @@ export function AskView({
   const answer = useAppState(store, (s) => s.answers[row.askId]);
   const connected = useAppState(store, (s) => s.connection === "connected");
   const workspace = useAppState(store, (s) => s.workspacePaths[chatId]);
+  const inAuto = useAppState(store, () => store.raisedInAuto(chatId, row.seq));
   if (row.status.state !== "waiting") {
     return <Folded store={store} chatId={chatId} row={row} />;
   }
@@ -276,7 +580,13 @@ export function AskView({
       className={chosen === null ? "row ask-card" : "row ask-card pending"}
       data-ask-live={row.askId}
     >
-      <Body row={row} workspace={workspace} />
+      <Body
+        store={store}
+        chatId={chatId}
+        row={row}
+        workspace={workspace}
+        inAuto={inAuto}
+      />
       <div className="actions">
         {choicesFor(row).map((choice) => (
           <button
@@ -320,6 +630,9 @@ function choiceOfKey(e: KeyboardEvent): PermissionAnswer | null {
   if (key === "a" || (key === null && e.code === "KeyA")) {
     return "alwaysAllow";
   }
+  if (key === "t" || (key === null && e.code === "KeyT")) {
+    return "allowForTask";
+  }
   if (key === "n" || (key === null && e.code === "KeyN")) {
     return "deny";
   }
@@ -341,7 +654,7 @@ function inView(el: Element | null, scroller: HTMLElement | null): boolean {
   );
 }
 
-// P3, N4: Y, A and N answer the newest waiting card of the chat in view, only from outside text fields, with no modifier, repeat or IME.
+// P3, N4, A4 B1: Y, T, A and N answer the newest waiting card of the chat in view, only from outside text fields, with no modifier, repeat or IME.
 export function useAskKeys(
   store: AppStore,
   chatId: string,

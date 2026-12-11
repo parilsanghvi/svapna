@@ -14,21 +14,23 @@ export function fallbackFocus(): HTMLElement | null {
 }
 
 // U3: a native modal; React owns whether it is open, so it opens on mount and closes by unmounting.
-function Card({
+export function Card({
   title,
+  heading,
   children,
   onClose,
   initialFocus,
   messageId,
 }: {
   title: string;
+  heading?: React.ReactNode;
   children: React.ReactNode;
   onClose?: () => void;
   initialFocus?: React.RefObject<HTMLElement | null>;
   messageId?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const heading = useId();
+  const headingId = useId();
   const closable = onClose !== undefined;
   const close = useRef(onClose);
   close.current = onClose;
@@ -108,10 +110,10 @@ function Card({
       role="dialog"
       aria-label={messageId === undefined ? title : undefined}
       aria-labelledby={
-        messageId === undefined ? undefined : `${heading} ${messageId}`
+        messageId === undefined ? undefined : `${headingId} ${messageId}`
       }
     >
-      <h2 id={heading}>{title}</h2>
+      <h2 id={headingId}>{heading ?? title}</h2>
       {children}
     </dialog>
   );

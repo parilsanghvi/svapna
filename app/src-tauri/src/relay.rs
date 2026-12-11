@@ -1,5 +1,6 @@
 //! The thin relay between the window and the daemon (P1.6 A1 to A9, S9 to S11, C3, C23, C24, C26, C27).
 
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -94,6 +95,67 @@ pub trait Opener: Send + Sync {
     fn open_url(&self, url: &str) -> std::io::Result<()>;
     /// Opens a file with its default handler.
     fn open_path(&self, path: &std::path::Path) -> std::io::Result<()>;
+}
+
+/// The waiting notification's parts (A4 W1, W2): the main window's focus and the system notifier.
+pub trait Notifier: Send + Sync {
+    /// Whether the main window is focused; minimised or hidden counts as not focused.
+    fn focused(&self) -> bool;
+    /// Shows one notification; `number` comes back with a click on it.
+    fn show(&self, number: i32, title: &str, body: &str);
+}
+
+/// The waiting notification's fixed title (A4 W4, X6).
+pub const WAITING_TITLE: &str = "svapna is waiting for you";
+/// The waiting notification's fixed body (A4 W4, X6).
+pub const WAITING_BODY: &str = "An Auto task needs your answer.";
+
+/// `notify_waiting` (A4 W2, W3, W4): one notification per pending ask id, however many windows ask, never while the window is focused.
+pub struct WaitingNotice {
+    notifier: Arc<dyn Notifier>,
+    seen: Mutex<HashSet<String>>,
+    shown: Mutex<HashMap<i32, String>>,
+}
+
+impl WaitingNotice {
+    /// A notice built on its notifier.
+    #[must_use]
+    pub fn new(notifier: Arc<dyn Notifier>) -> Self {
+        Self {
+            notifier,
+            seen: Mutex::new(HashSet::new()),
+            shown: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Shows W4's fixed text for an id not asked before while the window isn't focused; true when shown.
+    pub fn notify(&self, pending_ask_id: &str) -> bool {
+        let first = self
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(pending_ask_id.to_owned());
+        if !first || self.notifier.focused() {
+            return false;
+        }
+        let number = {
+            let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
+            let number = i32::try_from(shown.len()).map_or(i32::MAX, |n| n.saturating_add(1));
+            shown.insert(number, pending_ask_id.to_owned());
+            number
+        };
+        self.notifier.show(number, WAITING_TITLE, WAITING_BODY);
+        true
+    }
+
+    /// A click on notification `number` (A4 W4): the pending ask id it was shown for, if this notice showed it.
+    pub fn clicked(&self, number: i32) -> Option<String> {
+        self.shown
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&number)
+            .cloned()
+    }
 }
 
 /// Where batches go: the window's Channel, or a test's sink (A3, C26). False when it is gone.
@@ -224,6 +286,7 @@ struct State {
     next_batch: u64,
     first_batch: bool,
     quitting: bool,
+    clicked: Option<String>,
 }
 
 impl State {
@@ -314,6 +377,7 @@ impl Relay {
                 next_batch: 1,
                 first_batch: false,
                 quitting: false,
+                clicked: None,
             }),
             commands,
             receiver: Mutex::new(Some(receiver)),
@@ -373,6 +437,9 @@ impl Relay {
                 st.connection_pending = false;
                 items.push(st.connection.clone());
             }
+            if let Some(id) = st.clicked.take() {
+                items.push(json!({ "kind": "waitingClicked", "pendingAskId": id }));
+            }
             while items.len() < BATCH_MAX {
                 let Some(n) = st.queue.pop() else {
                     break;
@@ -418,6 +485,12 @@ impl Relay {
             st.in_flight = None;
             st.first_batch = true;
         }
+        self.flush();
+    }
+
+    /// A4 W4: a click on the waiting notification for `pending_ask_id`; the window opens that chat as Ctrl+J does, the latest click only.
+    pub fn waiting_clicked(&self, pending_ask_id: String) {
+        self.lock().clicked = Some(pending_ask_id);
         self.flush();
     }
 

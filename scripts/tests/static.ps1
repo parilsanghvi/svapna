@@ -1091,9 +1091,12 @@ Test-Case 'T-P1.0-51' 'production and dev CSP (M13, C7)' {
 }
 
 # T-P1.0-52 was "no capabilities" for P1.0's empty window; from P1.6 the window holds exactly A2's commands (A4, checked in T-P1.6-96), so only the no-plugins half stays here.
-Test-Case 'T-P1.0-52' 'no Tauri plugins (M13, C7; capabilities per P1.6 A4 in T-P1.6-96)' {
-    foreach ($d in (Get-RustDeps)) { if ($d.Name -like 'tauri-plugin-*') { "Rust plugin dependency: $($d.Name)" } }
-    if ((Read-Text 'Cargo.lock') -match 'name = "(tauri-plugin-[^"]+)"') { "Cargo.lock has a plugin: $($Matches[1])" }
+# A4 W1: the one allowed plugin is tauri-plugin-notification 2.8.1, a direct dependency of svapna-app only, called from Rust; no npm plugin package.
+function Test-AllowedPlugin($Dep) { $Dep.Name -eq 'tauri-plugin-notification' -and $Dep.Crate -eq 'svapna-app' -and (Get-CleanVersion $Dep.Req) -eq '2.8.1' }
+
+Test-Case 'T-P1.0-52' 'no Tauri plugins but A4 W1''s notification plugin in the app (M13, C7; capabilities per P1.6 A4 in T-P1.6-96)' {
+    foreach ($d in (Get-RustDeps)) { if ($d.Name -like 'tauri-plugin-*' -and -not (Test-AllowedPlugin $d)) { "Rust plugin dependency: $($d.Name) $($d.Req) in $($d.Crate)" } }
+    foreach ($m in [regex]::Matches((Read-Text 'Cargo.lock'), 'name = "(tauri-plugin-[^"]+)"')) { if ($m.Groups[1].Value -ne 'tauri-plugin-notification') { "Cargo.lock has a plugin: $($m.Groups[1].Value)" } }
     foreach ($kind in @('dependencies', 'devDependencies')) { foreach ($d in (Get-NpmDeps $kind)) { if ($d.Name -like '@tauri-apps/plugin-*') { "npm plugin dependency: $($d.Name)" } } }
 }
 
@@ -1162,7 +1165,7 @@ function Get-VersionsRustRows {
     return $rows
 }
 
-Test-Case 'T-P1.0-64' 'every dependency is recorded for the crate that uses it; no Tauri plugins (N3, C7)' {
+Test-Case 'T-P1.0-64' 'every dependency is recorded for the crate that uses it; no Tauri plugins but A4 W1''s (N3, C7)' {
     $rows = Get-VersionsRustRows
     $alias = @{}
     foreach ($p in (Get-CargoMetadata).packages) {
@@ -1172,7 +1175,7 @@ Test-Case 'T-P1.0-64' 'every dependency is recorded for the crate that uses it; 
     $users = @{}
     foreach ($d in (Get-RustDeps)) {
         if ($d.Path) { continue }
-        if ($d.Name -like 'tauri-plugin-*') { "Tauri plugin $($d.Name) in $($d.Crate)"; continue }
+        if ($d.Name -like 'tauri-plugin-*' -and -not (Test-AllowedPlugin $d)) { "Tauri plugin $($d.Name) in $($d.Crate)"; continue }
         if (-not $users.ContainsKey($d.Name)) { $users[$d.Name] = New-Object System.Collections.Generic.List[string] }
         $users[$d.Name].Add($d.Crate)
         if (-not $rows.ContainsKey($d.Name)) { "Rust dependency $($d.Name) of $($d.Crate) has no row in docs/versions.md"; continue }
@@ -2976,6 +2979,8 @@ Test-Case 'T-P1.2-01 (static)' 'P1.2 tests never point a store or daemon at the 
 }
 
 $a2Commands = @('daemon_request', 'set_key', 'daemon_status', 'attach_events', 'ack_events', 'daemon_restart', 'quit_old_daemon', 'open_diagnostics_log', 'pick_folder', 'open_url')
+# A4 W1, PR2: the one command A4 adds, granted as allow-notify-waiting.
+$a2Commands += 'notify_waiting'
 
 function Get-QuotedList([string]$Text, [string]$Pattern) {
     $m = [regex]::Match($Text, $Pattern)

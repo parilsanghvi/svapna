@@ -97,7 +97,10 @@ function asked(
     summary: "npm test",
     reasons: ["defaultAsk"],
     alwaysAllow,
-    offers: [],
+    offers:
+      alwaysAllow === null
+        ? ["allowOnce", "deny"]
+        : ["allowOnce", "alwaysAllow", "deny"],
   };
 }
 
@@ -1506,9 +1509,9 @@ describe("T-TF-34 Paril's 7 Dec chat (CALC7)", () => {
         asks.filter((t) => t === "You chose to initialise git"),
       ).toHaveLength(1);
       expect(asks.filter((t) => t === "Allowed once")).toHaveLength(1);
-      expect(asks.filter((t) => t.startsWith("Always allowed:"))).toHaveLength(
-        15,
-      );
+      expect(
+        asks.filter((t) => t.startsWith("Allowed and remembered:")),
+      ).toHaveLength(15);
       const model = rowsOf(calc7().map((x) => x.event)).filter(
         (r, i, rows) =>
           (r.kind === "tool" || r.kind === "ask") &&

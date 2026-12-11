@@ -684,6 +684,30 @@ button:disabled {
   color: var(--danger);
 }
 
+.ask-script-text.ask-diff > span {
+  display: block;
+}
+
+.ask-script-head {
+  margin-bottom: var(--space-1);
+}
+
+.ask-script-head code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.ask-blocks {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-4);
+}
+
+.task-usage {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  margin-top: var(--space-1);
+}
+
 .ask-path {
   font-family: var(--font-mono);
   font-size: var(--text-xs);

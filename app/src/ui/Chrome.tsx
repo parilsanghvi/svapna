@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RulesStatusParams } from "../generated/RulesStatusParams";
 import {
+  AUTO_COPY,
   CARD_COPY,
   DELETE_COPY,
   RULES_COPY,
@@ -387,14 +388,20 @@ export function Sidebar({ store }: { store: AppStore }) {
   );
 }
 
-function folderOf(store: AppStore, projectId: string): string {
+// P2.6 Q17: a project's display name, its newest chat's folder name.
+export function folderOf(store: AppStore, projectId: string): string {
   const group = groupsOf(store.getSnapshot().sidebar).find(
     (g) => g.projectId === projectId,
   );
   return group === undefined ? RULES_COPY.someProject : folderName(group.path);
 }
 
-// R1, R2, Q17 to Q20: one line per project whose rules aren't ok, with the changes and Acknowledge, and C1's sentence.
+// A4 B4: P2.1 R6's display form starts with the rule's verdict.
+function isAllowRule(rule: string): boolean {
+  return rule.startsWith("allow ");
+}
+
+// R1, R2, Q17 to Q20, A4 B4: one line per project whose rules aren't ok, with the changes and Acknowledge, and C1's sentence.
 function RulesLine({
   store,
   status,
@@ -405,6 +412,7 @@ function RulesLine({
   const ack = useAppState(store, (s) => s.rulesAck[status.projectId]);
   const connected = useAppState(store, (s) => s.connection === "connected");
   const project = useAppState(store, () => folderOf(store, status.projectId));
+  const evidence = useAppState(store, (s) => s.autoAvailability !== "off");
   if (status.state === "unreadable") {
     return (
       <div className="notice rules">
@@ -445,6 +453,9 @@ function RulesLine({
             <code>
               <Escaped text={c.rule} />
             </code>
+            {evidence && c.change !== "removed" && isAllowRule(c.rule) && (
+              <> {AUTO_COPY.evidence}</>
+            )}
           </li>
         ))}
       </ul>
