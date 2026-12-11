@@ -3,4 +3,4 @@
 /**
  * A chat's permission mode (P2.4 M1); a new chat starts in `ask`.
  */
-export type ChatMode = "ask" | "acceptEdits";
+export type ChatMode = "ask" | "acceptEdits" | "auto";
