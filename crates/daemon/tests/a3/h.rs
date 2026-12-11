@@ -759,3 +759,19 @@ pub async fn idle(a: &A, chat: &str) {
 pub async fn finish(a: &A, c: &mut Client, chat: &str) -> Vec<(u64, Value)> {
     a.collect_answering(c, chat, never).await
 }
+
+/// The PowerShell fallback: no Git Bash found (P2.3 B2).
+pub fn powershell_only() -> Shell {
+    let mut inputs = svapna_agent::shell::ShellLocatorInputs::from_system();
+    inputs.machine_install_path = None;
+    inputs.user_install_path = None;
+    inputs.git_exec_path = None;
+    let s = Shell::locate(&inputs);
+    assert_eq!(s.kind, svapna_policy::ShellKind::Powershell);
+    s
+}
+
+/// J4's key over the `action` FJ received.
+pub fn key_from_input(input: &JudgeInput) -> String {
+    svapna_agent::rules::sha256_hex(svapna_judge::render_action(&input.action).as_bytes())
+}
