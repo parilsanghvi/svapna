@@ -921,16 +921,20 @@ if (Select-Case 'T-P1.0-350') {
         if ($miss.Count) { $miss; return }
         try {
             $null = Invoke-Git $c @('checkout', '-q', '--detach', '796718e')
+            $null = Invoke-Git $c @('checkout', '25de9c2', '--', 'crates/provider/Cargo.toml')
+            Save-Seed $c 'harness: the provider manifest PR 160 gives judge a feature of (the base)'
+            $b0 = Get-Head $c
             $null = Invoke-Git $c @('checkout', '25de9c2', '--', 'crates/judge', 'Cargo.lock')
             $jm = Join-Path $c 'crates/judge/Cargo.toml'
             if ([System.IO.File]::ReadAllText($jm) -notmatch '(?m)^\[lib\]') { Edit-Text $jm '[dependencies]' "[lib]`ndoctest = false`n`n[dependencies]" }
             Edit-Text (Join-Path $c 'Cargo.toml') "    `"crates/policy`",`n" "    `"crates/policy`",`n    `"crates/judge`",`n"
             Save-Seed $c 'harness: PR 160 dependency part'
             $null = Add-BranchScripts -StubStatic
-            $r = Invoke-CiMode $c @('-Mode', 'changed', '-Base', '796718e', '-AppBuild', 'debug')
+            $r = Invoke-CiMode $c @('-Mode', 'changed', '-Base', $b0, '-AppBuild', 'debug')
             foreach ($x in (Assert-Mode $r $true @('test', 'deny', 'devtools') @('appDebug'))) { $x }
             if ($r.Text -match 'fail closed|workspace-wide change') { "the run tested everything: $(Get-Tail $r.Text 6)" }
             $pairs = Get-RunList $r
+            if ($null -eq $pairs) { "no 'cargo test --no-run (...)' run list in the output: $(Get-Tail $r.Text 12)"; return }
             $pairs = @($pairs)
             $crates = @($pairs | ForEach-Object { ($_ -split '/', 2)[0] } | Sort-Object -Unique)
             if (($crates -join ',') -cne 'svapna-judge,svapna-policy,svapna-provider') { "the runs are '$($pairs -join ', ')', expected judge whole, provider a2 and p1_3 and policy a1" }
