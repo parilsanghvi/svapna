@@ -53,3 +53,24 @@ pub fn parse_system_prompt(source: &str) -> Result<SystemPrompt<'_>, PromptError
 pub fn system_prompt() -> Result<SystemPrompt<'static>, PromptError> {
     parse_system_prompt(SYSTEM_PROMPT_SOURCE)
 }
+
+/// The judge's classes as the system prompt names them, one line each in table order (A3 T2).
+#[must_use]
+pub fn class_lines(table: &svapna_judge::ClassTable) -> String {
+    table
+        .classes()
+        .iter()
+        .map(|c| format!("  - {}: {}.\n", c.name, c.meaning))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_every_class_as_the_table_renders_them() {
+        let lines = class_lines(svapna_judge::ClassTable::shipped());
+        assert!(SYSTEM_PROMPT_SOURCE.contains(&lines), "{lines}");
+    }
+}
