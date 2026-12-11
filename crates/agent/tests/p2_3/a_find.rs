@@ -798,7 +798,7 @@ fn t10_policy_table_reaches_the_engine() {
             rules: &rules,
             context: &ctx,
             resolver: &NoFiles,
-            changed_by_agent: None,
+            known_run: None,
         });
         let parsed = v.shell.as_ref().is_some_and(|s| s.fully_parsed);
         assert!(v.decision == Decision::Ask && !parsed, "{cmd}: {v:?}");

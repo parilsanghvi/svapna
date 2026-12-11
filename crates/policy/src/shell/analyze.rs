@@ -41,7 +41,52 @@ pub(crate) struct CommandFacts {
     pub(crate) origin: Origin,
     pub(crate) paths: Vec<PathUse>,
     pub(crate) runs_file: Option<NormPath>,
+    pub(crate) runs_file_is_file: bool,
+    pub(crate) command_path: Option<Resolved>,
+    pub(crate) script_word: Option<usize>,
+    pub(crate) script_direct: Option<Resolved>,
+    pub(crate) script_refused: Option<String>,
+    pub(crate) wrapper_paths: Vec<Resolved>,
+    pub(crate) script_run: Option<NormPath>,
+    pub(crate) run_files: Vec<RunFile>,
     pub(crate) secrets: Vec<String>,
+}
+
+impl CommandFacts {
+    fn empty(wrapping: Wrapping, origin: Origin) -> Self {
+        Self {
+            words: Vec::new(),
+            effective: None,
+            wrapping,
+            origin,
+            paths: Vec::new(),
+            runs_file: None,
+            runs_file_is_file: false,
+            command_path: None,
+            script_word: None,
+            script_direct: None,
+            script_refused: None,
+            wrapper_paths: Vec::new(),
+            script_run: None,
+            run_files: Vec::new(),
+            secrets: Vec::new(),
+        }
+    }
+}
+
+/// What the resolver says is at a run file's path (A1 S2a, S2b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RunState {
+    File,
+    Missing,
+    Folder,
+}
+
+/// One file a command runs directly, in a fully parsed Auto action (A1 S2c).
+#[derive(Debug, Clone)]
+pub(crate) struct RunFile {
+    pub(crate) path: NormPath,
+    pub(crate) state: RunState,
 }
 
 /// Whether a command was unwrapped from P6's wrappers, and whether a wrapper was named by a path.
@@ -162,15 +207,29 @@ pub(crate) fn looks_like_path(text: &str) -> bool {
     text.contains(path::is_sep) || text.starts_with('.') || text.starts_with('~') || starts_drive
 }
 
-/// A URL (`scheme://…` or scp-style `user@host:path`), an `@scope/name` package or a `name@version` spec: not paths (A1).
-fn is_not_a_path(text: &str) -> bool {
-    let url = text.find("://").is_some_and(|i| {
+/// Whether a word looks like a path for A1 S2a: W1's test, or a last component with a `.` that is neither first nor last.
+pub(crate) fn looks_like_script_path(text: &str) -> bool {
+    let last = text.rsplit(path::is_sep).next().unwrap_or(text);
+    let inner_dot = last
+        .char_indices()
+        .any(|(i, c)| c == '.' && i > 0 && i + c.len_utf8() < last.len());
+    looks_like_path(text) || inner_dot
+}
+
+/// A1's `scheme://…` URL.
+fn is_url(text: &str) -> bool {
+    text.find("://").is_some_and(|i| {
         i > 0
             && text[..i].starts_with(|c: char| c.is_ascii_alphabetic())
             && text[..i]
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
-    });
+    })
+}
+
+/// A URL (`scheme://…` or scp-style `user@host:path`), an `@scope/name` package or a `name@version` spec: not paths (A1).
+fn is_not_a_path(text: &str) -> bool {
+    let url = is_url(text);
     let scoped = text.strip_prefix('@').is_some_and(|rest| {
         let mut parts = rest.split('/');
         let (scope, name, extra) = (parts.next(), parts.next(), parts.next());
@@ -285,6 +344,8 @@ pub(crate) struct Walker<'a> {
     pub(crate) commands: Vec<CommandFacts>,
     pub(crate) issues: Vec<ParseIssue>,
     pub(crate) header_secrets: Vec<String>,
+    pub(crate) unresolved_runs: Vec<(ParseIssue, Option<ParseIssue>)>,
+    auto: bool,
     state_changes: Vec<usize>,
     resolved: HashMap<String, Vec<(NormPath, Outcome)>>,
 }
@@ -294,6 +355,7 @@ impl<'a> Walker<'a> {
         env: &'a PathEnv,
         words_env: &'a WordEnv,
         resolver: &'a dyn Resolver,
+        auto: bool,
     ) -> Self {
         Self {
             env,
@@ -302,6 +364,8 @@ impl<'a> Walker<'a> {
             commands: Vec::new(),
             issues: Vec::new(),
             header_secrets: Vec::new(),
+            unresolved_runs: Vec::new(),
+            auto,
             state_changes: Vec::new(),
             resolved: HashMap::new(),
         }
@@ -313,6 +377,17 @@ impl<'a> Walker<'a> {
             detail: Some(detail.to_owned()),
             path_problem: None,
         });
+    }
+
+    /// A1 S2c: an unresolvable path command or wrapper word in Auto, inline code unless O1 denies the action, then P2.1's own issue if it has one.
+    fn note_unresolved_run(&mut self, detail: &str, problem: PathProblem, p21: Option<ParseCause>) {
+        let issue = |cause| ParseIssue {
+            cause,
+            detail: Some(detail.to_owned()),
+            path_problem: Some(problem),
+        };
+        self.unresolved_runs
+            .push((issue(ParseCause::Interpreter), p21.map(issue)));
     }
 
     fn note_path(&mut self, cause: ParseCause, detail: &str, problem: PathProblem) {
@@ -437,15 +512,7 @@ impl<'a> Walker<'a> {
             Command::Simple(s) => self.analyse_simple(s, cwd, false, wrapping),
             Command::Compound(c, redirects) => {
                 if !redirects.is_empty() {
-                    let mut facts = CommandFacts {
-                        words: Vec::new(),
-                        effective: None,
-                        wrapping,
-                        origin: Origin::Redirects,
-                        paths: Vec::new(),
-                        runs_file: None,
-                        secrets: Vec::new(),
-                    };
+                    let mut facts = CommandFacts::empty(wrapping, Origin::Redirects);
                     self.redirects(redirects, cwd, &mut facts);
                     self.commands.push(facts);
                 }
@@ -489,16 +556,11 @@ impl<'a> Walker<'a> {
     }
 
     fn pseudo(&mut self, words: Vec<Word>) {
-        let secrets = Self::secrets_of(&words);
-        self.commands.push(CommandFacts {
-            effective: (!words.is_empty()).then_some(0),
-            words,
-            wrapping: Wrapping::None,
-            origin: Origin::Test,
-            paths: Vec::new(),
-            runs_file: None,
-            secrets,
-        });
+        let mut facts = CommandFacts::empty(Wrapping::None, Origin::Test);
+        facts.secrets = Self::secrets_of(&words);
+        facts.effective = (!words.is_empty()).then_some(0);
+        facts.words = words;
+        self.commands.push(facts);
     }
 
     fn walk_compound(&mut self, c: &Compound, cwd: &NormPath, tail: bool) {
@@ -550,7 +612,12 @@ impl<'a> Walker<'a> {
     }
 
     /// Unwraps P6's wrappers in turn (W16) to the effective command; a wrapper named by a path blocks allow rules.
-    fn unwrap(&mut self, words: &[Word], facts: &mut CommandFacts) -> Option<usize> {
+    fn unwrap(
+        &mut self,
+        words: &[Word],
+        cwd: &NormPath,
+        facts: &mut CommandFacts,
+    ) -> Option<usize> {
         let mut e = 0;
         loop {
             let Some(w) = words.get(e) else {
@@ -578,6 +645,12 @@ impl<'a> Walker<'a> {
             };
             if w.text.contains(path::is_sep) {
                 facts.wrapping = Wrapping::Path;
+                if self.auto {
+                    match self.resolve(&w.text, cwd) {
+                        Ok(r) => facts.wrapper_paths.push(r),
+                        Err(problem) => self.note_unresolved_run(&w.text, problem, None),
+                    }
+                }
             } else if facts.wrapping == Wrapping::None {
                 facts.wrapping = Wrapping::Bare;
             }
@@ -589,11 +662,46 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// P4's command-name checks on the effective command; returns the interpreter's script word, if any.
-    fn command_checks(&mut self, words: &[Word], e: usize, cd_ok: bool) -> Option<usize> {
+    /// Auto's script word (A1 S2d, S2e, S2f): the word after `deno` or `bun`'s `run`, else A4's; an option after `run`, a URL or a special target is inline code.
+    fn auto_script(
+        &mut self,
+        words: &[Word],
+        e: usize,
+        name: &str,
+        script: usize,
+    ) -> Option<usize> {
+        let is_run = matches!(name, "deno" | "bun") && words[script].text == "run";
+        let candidate = if is_run {
+            match words.get(script + 1) {
+                None => return None,
+                Some(w) if w.text.starts_with('-') => {
+                    self.note(ParseCause::Interpreter, &words[e].text);
+                    return None;
+                }
+                Some(_) => script + 1,
+            }
+        } else {
+            script
+        };
+        let text = &words[candidate].text;
+        if is_url(text) || is_special_target(text) {
+            self.note(ParseCause::Interpreter, text);
+            return None;
+        }
+        Some(candidate)
+    }
+
+    /// P4's command-name checks on the effective command; returns the interpreter's script word, if any, and Auto's.
+    fn command_checks(
+        &mut self,
+        words: &[Word],
+        e: usize,
+        cd_ok: bool,
+    ) -> (Option<usize>, Option<usize>) {
         let name = command_key(&words[e].text);
         let args = &words[e + 1..];
         let mut script = None;
+        let mut auto_script = None;
         if BUILTINS.contains(&name.as_str()) {
             self.note(ParseCause::ShellBuiltin, &name);
         }
@@ -602,7 +710,12 @@ impl<'a> Walker<'a> {
         }
         if is_interpreter(&name) {
             match args.first() {
-                Some(first) if !first.text.starts_with('-') => script = Some(e + 1),
+                Some(first) if !first.text.starts_with('-') => {
+                    script = Some(e + 1);
+                    if self.auto {
+                        auto_script = self.auto_script(words, e, &name, e + 1);
+                    }
+                }
                 _ => self.note(ParseCause::Interpreter, &name),
             }
         }
@@ -630,7 +743,7 @@ impl<'a> Walker<'a> {
         if matches!(name.as_str(), "cd" | "pushd") && !cd_ok {
             self.note(ParseCause::WorkingFolder, &name);
         }
-        script
+        (script, auto_script)
     }
 
     /// Records a path problem as a parse issue when it makes the action not fully parsed.
@@ -768,35 +881,50 @@ impl<'a> Walker<'a> {
         self.check_words(&assignments);
         let mut secrets = Self::secrets_of(&words);
         secrets.extend(Self::secrets_of(&assignments));
-        let mut facts = CommandFacts {
-            effective: None,
-            wrapping,
-            origin: Origin::Simple,
-            paths: Vec::new(),
-            runs_file: None,
-            secrets,
-            words: Vec::new(),
-        };
+        let mut facts = CommandFacts::empty(wrapping, Origin::Simple);
+        facts.secrets = secrets;
         let mut script = None;
         if words.first().is_some_and(|w| w.known) {
-            let effective = self.unwrap(&words, &mut facts);
+            let effective = self.unwrap(&words, cwd, &mut facts);
             facts.effective = effective;
             if let Some(e) = effective
                 && words[e].known
             {
-                script = self.command_checks(&words, e, cd_ok);
+                (script, facts.script_word) = self.command_checks(&words, e, cd_ok);
                 self.arguments(&words, e + 1, cwd, &mut facts);
+                if let Some(idx) = facts.script_word
+                    && words[idx].known
+                    && !facts.paths.iter().any(|p| p.word_index == Some(idx))
+                {
+                    let text = &words[idx].text;
+                    let bare_runner = !words[e].text.contains(path::is_sep)
+                        && matches!(command_key(&words[e].text).as_str(), "bun" | "deno");
+                    match self.resolve(text, cwd) {
+                        Ok(r) => facts.script_direct = Some(r),
+                        Err(PathProblem::RemoteLink) => facts.script_refused = Some(text.clone()),
+                        Err(PathProblem::Stream) if bare_runner => {}
+                        Err(problem) => self.note_path(ParseCause::Interpreter, text, problem),
+                    }
+                }
                 let command = &words[e].text;
                 if command.contains(path::is_sep) {
                     match self.resolve(command, cwd) {
-                        Ok(r) => facts.runs_file = Some(r.final_path),
+                        Ok(r) => {
+                            facts.runs_file = Some(r.final_path.clone());
+                            facts.runs_file_is_file = r.exists && !r.is_folder;
+                            facts.command_path = Some(r);
+                        }
                         Err(problem) => {
                             let cause = if problem.is_refused_form() {
                                 ParseCause::RefusedForm
                             } else {
                                 ParseCause::UnresolvablePath
                             };
-                            self.note_path(cause, command, problem);
+                            if self.auto {
+                                self.note_unresolved_run(command, problem, Some(cause));
+                            } else {
+                                self.note_path(cause, command, problem);
+                            }
                         }
                     }
                 }
@@ -810,9 +938,123 @@ impl<'a> Walker<'a> {
                 && !r.is_folder
             {
                 facts.runs_file = Some(r.final_path.clone());
+                facts.runs_file_is_file = true;
             }
         }
         facts.words = words;
         self.commands.push(facts);
+    }
+}
+
+fn run_state(r: &Resolved) -> RunState {
+    match (r.exists, r.is_folder) {
+        (false, _) => RunState::Missing,
+        (true, true) => RunState::Folder,
+        (true, false) => RunState::File,
+    }
+}
+
+/// Whether the action names `target` as a redirect write target anywhere, or as a path-looking argument of another command (A1 S2a).
+fn named_elsewhere(commands: &[CommandFacts], own: usize, target: &NormPath) -> bool {
+    commands.iter().enumerate().any(|(j, c)| {
+        c.paths.iter().any(|p| {
+            let same = p
+                .outcome
+                .as_ref()
+                .is_ok_and(|o| o.final_path.keys() == target.keys());
+            same && match p.kind {
+                UseKind::WriteTarget => true,
+                UseKind::Argument => j != own && looks_like_script_path(&p.text),
+                UseKind::ReadTarget => false,
+            }
+        })
+    })
+}
+
+/// One command's run file for its script word, and whether `runs_file` reports it (A1 S2 to S2b, S2f).
+fn script_file(commands: &[CommandFacts], own: usize, e: usize) -> Option<(RunFile, bool)> {
+    let c = &commands[own];
+    let idx = c.script_word?;
+    let found = c
+        .paths
+        .iter()
+        .find(|p| p.kind == UseKind::Argument && p.word_index == Some(idx));
+    let (r, text, a1_path) = match (found, &c.script_direct) {
+        (
+            Some(PathUse {
+                outcome: Ok(r),
+                text,
+                ..
+            }),
+            _,
+        ) => (r, text.as_str(), true),
+        (None, Some(r)) => (r, c.words[idx].text.as_str(), false),
+        _ => return None,
+    };
+    let shaped = looks_like_script_path(text);
+    let state = run_state(r);
+    let counted = match state {
+        RunState::File => true,
+        RunState::Folder => {
+            shaped || !matches!(command_key(&c.words[e].text).as_str(), "deno" | "bun")
+        }
+        RunState::Missing => a1_path && (shaped || named_elsewhere(commands, own, &r.final_path)),
+    };
+    counted.then(|| {
+        let file = RunFile {
+            path: r.final_path.clone(),
+            state,
+        };
+        (file, a1_path)
+    })
+}
+
+/// One command's run files in word order (A1 S2c): path wrapper words, the path command word unless it is an interpreter outside the workspace, then its counted script word.
+fn run_files_of(
+    commands: &[CommandFacts],
+    own: usize,
+    workspace: &NormPath,
+) -> (Vec<RunFile>, Option<NormPath>) {
+    let c = &commands[own];
+    let mut files: Vec<RunFile> = Vec::new();
+    let Some(e) = c.effective.filter(|_| c.origin == Origin::Simple) else {
+        return (files, None);
+    };
+    let mut add = |r: &Resolved, state: RunState| {
+        if !files.iter().any(|f| f.path.keys() == r.final_path.keys()) {
+            files.push(RunFile {
+                path: r.final_path.clone(),
+                state,
+            });
+        }
+    };
+    for r in &c.wrapper_paths {
+        add(r, run_state(r));
+    }
+    if let Some(r) = c.command_path.as_ref().filter(|r| {
+        r.final_path.starts_with(workspace) || !is_interpreter(&command_key(&c.words[e].text))
+    }) {
+        add(r, run_state(r));
+    }
+    let mut script_run = None;
+    if let Some((file, reported)) = script_file(commands, own, e) {
+        if reported {
+            script_run = Some(file.path.clone());
+        }
+        if !files.iter().any(|f| f.path.keys() == file.path.keys()) {
+            files.push(file);
+        }
+    }
+    (files, script_run)
+}
+
+/// Fills every command's run files and Auto's `runs_file`, in a fully parsed Auto action (A1 S2c, V2).
+pub(crate) fn find_run_files(commands: &mut [CommandFacts], workspace: &NormPath) {
+    let found: Vec<_> = (0..commands.len())
+        .map(|i| run_files_of(commands, i, workspace))
+        .collect();
+    for (c, (files, script)) in commands.iter_mut().zip(found) {
+        c.run_files = files;
+        c.script_run = script;
     }
 }

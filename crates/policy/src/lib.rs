@@ -12,7 +12,7 @@ mod secret;
 mod shell;
 
 pub use context::{
-    ChangedByAgent, Context, EntryKind, EnvVars, MountTable, PathFacts, ResolveError, Resolver,
+    Context, EntryKind, EnvVars, KnownRun, MountTable, PathFacts, ResolveError, Resolver,
 };
 pub use engine::{Engine, EngineOptions, Input};
 pub use model::{

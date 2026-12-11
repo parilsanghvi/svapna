@@ -25,4 +25,5 @@ mod a12_scripts;
 mod a13_grammar;
 mod a14_fuzz;
 mod a15_wire;
+mod fuzz_gen;
 mod other;

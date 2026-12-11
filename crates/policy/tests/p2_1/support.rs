@@ -1,13 +1,15 @@
 //! Fakes and helpers for the P2.1 cases: the fake resolver FR, the contexts, rule builders and the shared assertions.
 
-use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::io::Write as _;
+
+use serde_json::{Value, json};
 
 use svapna_policy::{
-    Action, ChangedByAgent, Context, Decision, Engine, EngineOptions, EntryKind, EnvVars, Input,
-    Mode, MountTable, ParseCause, PathFacts, ReasonKind, ResolveError, Resolver, Rule, RuleDraft,
+    Action, Context, Decision, Engine, EngineOptions, EntryKind, EnvVars, Input, KnownRun, Mode,
+    MountTable, ParseCause, PathFacts, ReasonKind, ResolveError, Resolver, Rule, RuleDraft,
     RulePattern, RuleSet, RuleSource, ShellKind, ToolClass, Verdict,
 };
 
@@ -162,6 +164,56 @@ impl Fs {
         e.err = true;
         self.put(path, e);
         self
+    }
+
+    /// The whole table as JSON, so a golden corpus can store it (A1).
+    pub fn dump(&self) -> Value {
+        let entries: serde_json::Map<String, Value> = self
+            .entries
+            .iter()
+            .map(|(k, e)| {
+                (
+                    k.clone(),
+                    json!([
+                        e.shown, e.kind, e.target, e.is_link, e.remote, e.links, e.err
+                    ]),
+                )
+            })
+            .collect();
+        let fixed: serde_json::Map<String, Value> = self
+            .fixed
+            .iter()
+            .map(|(k, f)| (k.clone(), json!(f)))
+            .collect();
+        json!({ "entries": entries, "fixed": fixed })
+    }
+
+    /// The table `dump` wrote, or `None` when the JSON is not one.
+    pub fn from_dump(v: &Value) -> Option<Self> {
+        let mut fs = Self::default();
+        for (k, e) in v.get("entries")?.as_object()? {
+            let a = e.as_array()?;
+            if a.len() != 7 {
+                return None;
+            }
+            fs.entries.insert(
+                k.clone(),
+                Entry {
+                    shown: a[0].as_str()?.to_owned(),
+                    kind: serde_json::from_value(a[1].clone()).ok()?,
+                    target: serde_json::from_value(a[2].clone()).ok()?,
+                    is_link: a[3].as_bool()?,
+                    remote: a[4].as_bool()?,
+                    links: u32::try_from(a[5].as_u64()?).ok()?,
+                    err: a[6].as_bool()?,
+                },
+            );
+        }
+        for (k, f) in v.get("fixed")?.as_object()? {
+            fs.fixed
+                .insert(k.clone(), serde_json::from_value(f.clone()).ok()?);
+        }
+        Some(fs)
     }
 
     /// The queries made so far.
@@ -396,11 +448,17 @@ pub fn ctx0() -> Context {
     }
 }
 
-static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+thread_local! {
+    static NEXT_ID: Cell<u64> = const { Cell::new(0x1_0000_0001) };
+}
 
-/// A fresh UUIDv7-shaped id for a user rule.
+/// A fresh UUIDv7-shaped id for a user rule, counted per test thread so a test's ids are the same in every run (A1 goldens).
 pub fn new_id() -> String {
-    let n = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let n = NEXT_ID.with(|c| {
+        let n = c.get();
+        c.set(n + 1);
+        n
+    });
     format!("0190a000-0000-7000-8000-{n:012x}")
 }
 
@@ -474,18 +532,112 @@ pub fn ask_write(glob: &str) -> Rule {
     path_rule(Decision::Ask, ToolClass::Write, glob)
 }
 
-/// The "changed by the agent" predicate P: marks the listed paths and records what it is asked.
+/// P2.1's "changed by the agent" predicate as A1's `KnownRun`: the listed paths are not known; records what it is asked.
 #[derive(Debug, Default)]
 pub struct Changed {
     pub marked: Vec<String>,
     pub asked: RefCell<Vec<String>>,
 }
 
-impl ChangedByAgent for Changed {
-    fn changed(&self, path: &str) -> bool {
+impl KnownRun for Changed {
+    fn known(&self, path: &str) -> bool {
         self.asked.borrow_mut().push(path.to_owned());
-        self.marked.iter().any(|m| key(m) == key(path))
+        !self.marked.iter().any(|m| key(m) == key(path))
     }
+}
+
+/// The A1 golden recorder's switch (T-A1-02): only a hand-run record sets it to 1, never `ci.ps1` or the hooks.
+pub const RECORD_VAR: &str = "SVAPNA_A1_GOLDEN_RECORD";
+
+/// Whether this run records the A1 goldens.
+pub fn recording() -> bool {
+    std::env::var(RECORD_VAR).is_ok_and(|v| v == "1")
+}
+
+/// Where a recording P2.1 run leaves every evaluation's input for the A1 recorder (corpus (a) of T-A1-03).
+pub fn capture_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("svapna-a1-golden-capture")
+}
+
+/// FNV-1a 64 of a text, as 16 hex digits: a stable id for a stored table.
+pub fn fnv(text: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in text.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+/// The time-boxed fuzz cases, whose inputs depend on the clock; corpus (d) replaces them.
+const NOT_CAPTURED: [&str; 4] = [
+    "a14_fuzz::t050",
+    "a14_fuzz::t051",
+    "a14_fuzz::t052",
+    "a14_fuzz::t053",
+];
+
+thread_local! {
+    static SEEN: RefCell<(HashSet<String>, HashSet<String>)> = RefCell::new((HashSet::new(), HashSet::new()));
+}
+
+/// In a recording run of the P2.1 target, appends this evaluation's input to its test's capture file, once per distinct input.
+fn capture(t: &T, action: &Action, rules: &RuleSet) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = *ON.get_or_init(|| {
+        let on = env!("CARGO_CRATE_NAME") == "p2_1"
+            && recording()
+            && std::env::var_os("SVAPNA_P21_PROBE").is_none();
+        if on {
+            let dir = capture_dir();
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("capture folder");
+        }
+        on
+    });
+    if !on {
+        return;
+    }
+    let name = std::thread::current()
+        .name()
+        .unwrap_or("spawned")
+        .to_owned();
+    if NOT_CAPTURED.iter().any(|p| name.starts_with(p)) {
+        return;
+    }
+    let fs = t.fs.dump().to_string();
+    let fs_id = fnv(&fs);
+    let row = json!({
+        "action": action,
+        "rules": rules.rules(),
+        "ctx": t.ctx,
+        "fs": fs_id,
+        "options": [t.options.scripts_rule_in_ask, t.options.scripts_rule_in_accept_edits],
+        "changed": t.changed.as_ref().map(|c| c.marked.clone()),
+    })
+    .to_string();
+    let (new_fs, new_row) = SEEN.with(|s| {
+        let mut s = s.borrow_mut();
+        let new_fs = s.0.insert(fs_id.clone());
+        (new_fs, s.1.insert(row.clone()))
+    });
+    if !new_row {
+        return;
+    }
+    let path = capture_dir().join(format!("{}.jsonl", name.replace("::", "__")));
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .expect("capture file");
+    let mut text = String::new();
+    if new_fs {
+        text.push_str(&json!({ "fsId": fs_id, "fs": Value::String(fs) }).to_string());
+        text.push('\n');
+    }
+    text.push_str(&row);
+    text.push('\n');
+    f.write_all(text.as_bytes()).expect("capture write");
 }
 
 /// One evaluation set-up: rules, mode, context, facts and options, CTX0 and FS0 unless changed.
@@ -596,15 +748,17 @@ impl T {
     /// Evaluates once, with no shared assertions.
     pub fn raw_eval(&self, action: &Action, mode: Mode, rules: &RuleSet) -> Verdict {
         let engine = Engine::with_options(self.options);
-        let changed = self.changed.as_ref().map(|c| c as &dyn ChangedByAgent);
-        engine.evaluate(&Input {
+        let changed = self.changed.as_ref().map(|c| c as &dyn KnownRun);
+        let v = engine.evaluate(&Input {
             action,
             mode,
             rules,
             context: &self.ctx,
             resolver: &self.fs,
-            changed_by_agent: changed,
-        })
+            known_run: changed,
+        });
+        capture(self, action, rules);
+        v
     }
 
     /// Evaluates with the shared assertions DT, RT, NA, OA, OR, RC and (for shell) MO.
@@ -631,6 +785,7 @@ impl T {
             let other = match self.mode {
                 Mode::Ask => Mode::AcceptEdits,
                 Mode::AcceptEdits => Mode::Ask,
+                Mode::Auto => Mode::Auto,
             };
             let o = self.raw_eval(action, other, &rules);
             assert_eq!(v, o, "MO: {label}");
