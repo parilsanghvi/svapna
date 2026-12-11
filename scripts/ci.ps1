@@ -912,13 +912,13 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null) {
         # P1.3 F3: the fixture check scans every file under a fixtures/ folder.
         if ($p -match '(^|/)fixtures/') { & $want 'Fixtures' "fixture change: $p" }
         if ($r.Status -cnotmatch '^[AMDT]$') { & $want 'All' "change of unexpected kind '$($r.Status)': $p"; continue }
-        # C24.18: scanners read the files under their folders as text, so even a formatting or comment change runs them.
-        $scan = @(Get-ScannerPairs $p $scanners)
-        if ($scan.Count -gt 0) { $pairs += $scan; & $want 'Rust' "file a scanner test reads: $p" }
         if ($r.FormatOnly -eq 'rustfmt') { & $want 'Fmt' "formatting-only change: $p"; continue }
         # C24.3a: the lint policy and static checks read source as text.
         if ($r.FormatOnly -eq 'comments') { & $want 'Fmt' "comment-only change: $p"; & $want 'Lint' "comment-only change: $p"; continue }
         if ($r.FormatOnly -eq 'prettier') { & $want 'Prettier' "formatting-only change: $p"; continue }
+        # C24.18 (Paril, 11 Dec): formatting-only and comment-only changes select no scanner; the weekly run covers them.
+        $scan = @(Get-ScannerPairs $p $scanners)
+        if ($scan.Count -gt 0) { $pairs += $scan; & $want 'Rust' "file a scanner test reads: $p" }
         switch ($r.Class) {
             'docs' { & $want 'Docs' "docs change: $p" }
             # C24.8: static checks only, plus the frontend steps for images the frontend bundles.

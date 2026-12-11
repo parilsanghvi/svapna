@@ -47,7 +47,7 @@ When `GITHUB_STEP_SUMMARY` is set, a job summary (C24.5) lists what ran, what wa
 A test file is a `.rs` file under a workspace crate's `tests/` folder. `ci.ps1` walks the module tree of every target `cargo metadata` reports (`mod` by Rust's rules, `#[path]`, and `include!`, `include_str!` and `include_bytes!` with a string literal). A changed test file reached only by integration test targets runs exactly those targets, in any crate, and pulls in no dependents. It counts as a change to its crate (all its targets and its dependents run) when it is reached by no target or by a library, binary or build script, was deleted, lies in a helper's tree, or when any target is unmappable (a file module that resolves to no file, or one declared inside a block).
 
 - **Helpers** (`$helperTargets` in `ci.ps1`): test targets other tests find by name at run time. A change in a helper's tree counts as a change to its crate.
-- **Scanners** (`$scannerTargets`): test targets that read other test files, `Cargo.lock` or manifests as text. A changed file under a scanner's paths (a folder prefix, an exact file, or a `*` pattern), formatting and comment changes included, runs that scanner target only.
+- **Scanners** (`$scannerTargets`): test targets that read other test files, `Cargo.lock` or manifests as text. A changed file under a scanner's paths (a folder prefix, an exact file, or a `*` pattern) runs that scanner target only. Formatting-only and comment-only changes select no scanner; the weekly run covers them.
 
 ## Dependency files (C24.19)
 
