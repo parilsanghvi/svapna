@@ -108,8 +108,11 @@ function Invoke-Step([string]$Name, [scriptblock]$Command) {
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $global:LASTEXITCODE = 0
     $ErrorActionPreference = 'Continue'
+    $errorsBefore = $global:Error.Count
     & $Command
     $code = $LASTEXITCODE
+    # A command that does not exist (a missing test executable, C24.20) leaves LASTEXITCODE at 0.
+    if ($code -eq 0 -and @($global:Error | Select-Object -First ([Math]::Max(0, $global:Error.Count - $errorsBefore)) | Where-Object { $_.Exception -is [System.Management.Automation.CommandNotFoundException] }).Count -gt 0) { $code = 1 }
     $ErrorActionPreference = 'Stop'
     $seconds = $clock.Elapsed.TotalSeconds
     if ($code -ne 0) {
@@ -1717,7 +1720,6 @@ elseif (Select-Step $plan 'rust' 'cargo test') {
                 $crate = @($allCrates | Where-Object { $_.Name -ceq $exe.Crate }) | Select-Object -First 1
                 $crateDir = ([System.IO.Path]::GetFullPath((Join-Path $root $crate.Dir))).TrimEnd('\', '/')
                 $exePath = $exe.Exe
-                if (-not $exePath -or -not (Test-Path -LiteralPath $exePath -PathType Leaf)) { Stop-Ci "the test executable for $pair is missing: $exePath (C24.20)." }
                 $env:CARGO_MANIFEST_DIR = $crateDir
                 $env:CARGO_PKG_NAME = $exe.Crate
                 $script:stepWhy = "selected test target (C24.20)"
