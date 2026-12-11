@@ -950,7 +950,7 @@ if (Select-Case 'T-P1.0-350') {
 }
 
 if (Select-Case 'T-P1.0-351') {
-    Test-Case 'T-P1.0-351' 'PR 160 in full: base HEAD^1 (796718e); provider and agent whole with their dependents, provider p1_3 and a2 with them; devtools and cargo deny; no app build; one --workspace build (C24.17 to C24.21)' {
+    Test-Case 'T-P1.0-351' 'PR 160 in full: base HEAD^1 (796718e); provider, agent, judge and store whole (each has a non-test source change) with their dependents, provider p1_3 and a2 with them; devtools and cargo deny; no app build; one --workspace build (C24.17 to C24.21)' {
         if (-not $ShimBuilds) { 'needs -ShimBuilds: the PR 160 tree is not built for real'; return }
         $miss = @(Test-Commits @('796718e', '25de9c2'))
         if ($miss.Count) { $miss; return }
@@ -961,7 +961,7 @@ if (Select-Case 'T-P1.0-351') {
             $r = Invoke-CiMode $c @('-Mode', 'changed', '-Base', '796718e', '-Head', '25de9c2', '-AppBuild', 'debug')
             foreach ($x in (Assert-Mode $r $true @('test', 'deny', 'devtools') @('appDebug'))) { $x }
             if ($r.Summary -notmatch 'HEAD\^1' -or $r.Summary -notmatch '796718e') { 'the summary does not name HEAD^1 (796718e) as the base' }
-            foreach ($x in (Get-TestListProblems $r @('svapna-provider', 'svapna-agent'))) { $x }
+            foreach ($x in (Get-TestListProblems $r @('svapna-provider', 'svapna-agent', 'svapna-judge', 'svapna-store'))) { $x }
             $b = @(Get-ShimTests $n)
             if ($b.Count -ne 1 -or $b[0].Rest -notmatch '--no-run --workspace') { "not one cargo test --no-run --workspace build: $(@($b | ForEach-Object { $_.Line }) -join ' | ')" }
         }
