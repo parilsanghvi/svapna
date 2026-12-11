@@ -91,13 +91,15 @@ async fn t77_set_mode_refusals() {
         .call("chat.setMode", json!({ "chatId": "x", "mode": "ask" }))
         .await;
     assert_eq!((code(&r), reason(&r)), (Some(-32602), None));
-    for mode in [
-        json!("plan"),
-        json!("auto"),
-        json!("Ask"),
-        json!(""),
-        Value::Null,
-    ] {
+    let r = c
+        .call("chat.setMode", json!({ "chatId": chat, "mode": "auto" }))
+        .await;
+    assert_eq!(
+        (code(&r), reason(&r)),
+        (Some(-32602), Some("noticeNotAcknowledged")),
+        "A3 M7: auto is a mode now, refused until the notice is acknowledged"
+    );
+    for mode in [json!("plan"), json!("Ask"), json!(""), Value::Null] {
         let r = c
             .call("chat.setMode", json!({ "chatId": chat, "mode": mode }))
             .await;
