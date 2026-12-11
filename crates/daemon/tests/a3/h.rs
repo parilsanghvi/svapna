@@ -87,6 +87,11 @@ impl Fj {
         self.push(Step::Out(outcome(verdict)));
     }
 
+    /// Drops the steps no call used.
+    pub fn clear_steps(&self) {
+        lock(&self.steps).clear();
+    }
+
     pub fn calls(&self) -> usize {
         lock(&self.inputs).len()
     }

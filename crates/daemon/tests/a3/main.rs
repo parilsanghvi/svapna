@@ -2,6 +2,7 @@
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::assert_is_empty,
+    clippy::format_collect,
     clippy::format_push_string,
     clippy::many_single_char_names,
     clippy::too_many_lines,
@@ -31,3 +32,4 @@ mod c_flow;
 mod d_input;
 mod e_caps;
 mod f_prompts;
+mod g_scripts;
