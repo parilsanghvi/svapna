@@ -735,6 +735,10 @@ async fn t92_t177_batches() {
     })
     .await;
     connected(&r).await;
+    // Batching without timing: no acks while the run goes, so whatever arrives meanwhile has to wait for one release.
+    *lock(&r.sink.auto_ack) = false;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let before = lock(&r.sink.batches).len();
     let parts: Vec<Value> = (0..50)
         .map(|i| support::chunk(&[support::text(&format!("w{i} "))], None))
         .collect();
@@ -743,19 +747,38 @@ async fn t92_t177_batches() {
     d.tt.push(support::Reply::sse(&values));
     let chat = create(&r, &f.repo).await;
     let _ = send(&r, &chat, "go").await;
+    d.wait_idle(&chat).await;
+    // A round trip after the run, then a generous wait for the relay's pump; at least two queued items are all the check needs.
+    let _ = r.relay.request("chat.list", json!({})).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let held = lock(&r.sink.batches).len();
+    assert!(
+        (before..=before + 1).contains(&held),
+        "at most one batch in flight while unacknowledged"
+    );
+    let last = lock(&r.sink.batches)[held - 1]["batchId"]
+        .as_u64()
+        .expect("id");
+    *lock(&r.sink.auto_ack) = true;
+    r.relay.ack(last);
     until("run ended", || ended(&r.sink, &chat)).await;
     let got = seqs(&r.sink, &chat);
     let stored = d.messages(&chat).len() as u64;
     assert_eq!(got, (1..=stored).collect::<Vec<_>>());
     let batches = lock(&r.sink.batches).clone();
-    let items: usize = batches
+    let released = batches[held]["items"].as_array().map_or(0, Vec::len);
+    assert!(
+        released >= 2,
+        "the items queued behind an unacknowledged batch go out together: {released}"
+    );
+    let items: usize = batches[before..]
         .iter()
         .map(|b| b["items"].as_array().map_or(0, Vec::len))
         .sum();
     assert!(
-        batches.len() < items,
+        batches.len() - before < items,
         "{} batches for {items} items",
-        batches.len()
+        batches.len() - before
     );
     let ids: Vec<u64> = batches
         .iter()
