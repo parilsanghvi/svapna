@@ -561,6 +561,8 @@ impl ChatHub {
             pending_ask: self.pending_ask(chat),
             last_activity_at,
             title,
+            pending_ask_id: None,
+            pending_ask_mode: None,
         };
         let line = notification_line(
             method::CHAT_STATE_CHANGED,
@@ -1382,6 +1384,10 @@ pub fn chat_info(meta: &ChatMeta, hub: &ChatHub) -> ChatInfo {
         title: meta.title.clone(),
         last_activity_at: meta.last_activity_at.clone(),
         project_path: None,
+        auto_notice_version: None,
+        auto_degraded: Vec::new(),
+        pending_ask_id: None,
+        pending_ask_mode: None,
     }
 }
 
@@ -1445,7 +1451,14 @@ pub async fn list(shared: &Shared) -> Result<Value, ChatError> {
     })
     .await?
     .map_err(ChatError::Store)?;
-    serde_json::to_value(ChatListResult { chats }).map_err(|_| ChatError::Internal)
+    serde_json::to_value(ChatListResult {
+        chats,
+        auto_availability: Some(svapna_agent::auto::availability(
+            cfg!(debug_assertions),
+            svapna_protocol::AUTO_RELEASED,
+        )),
+    })
+    .map_err(|_| ChatError::Internal)
 }
 
 /// `chat.get` (M3): the meta plus every stored event, stored-only fields removed (M6, G1, H13).

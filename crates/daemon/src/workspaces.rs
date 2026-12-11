@@ -340,7 +340,23 @@ pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
             shared: Arc::clone(shared),
         }),
         workspace_env: env(shared),
+        auto: auto_services(shared),
     })
+}
+
+// WIP (A3): the judge roles are not read from config yet (A2 R1, A3 U5), and no test seams are wired.
+fn auto_services(shared: &Arc<Shared>) -> svapna_agent::auto::AutoServices {
+    let provider: Arc<dyn svapna_provider::Provider> = Arc::new(shared.services.provider.clone());
+    let (judge, _warnings) = svapna_judge::Judge::from_config(
+        &svapna_judge::JudgeConfig::default(),
+        provider,
+        Arc::clone(&shared.services.clock),
+    );
+    svapna_agent::auto::AutoServices {
+        judge: Arc::new(judge),
+        meter_provider: svapna_store::Provider::Gemini,
+        seams: svapna_agent::auto::AutoSeams::default(),
+    }
 }
 
 /// The init offer's yes in this daemon (P2.4 N2, P2.2 N3).

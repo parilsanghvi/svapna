@@ -18,7 +18,11 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
     match record_type {
         "partEnd" => &[PROVIDER_FIELD, TEXT_FIELD],
         "toolCall" => &[PROVIDER_FIELD],
-        "toolResult" => &[MODEL_COPY_FIELD],
+        "toolResult" => &[MODEL_COPY_FIELD, crate::auto::book::ACTION_FIELD],
+        "autoVerdict" => &[
+            crate::auto::book::VERDICT_KEY_FIELD,
+            crate::auto::book::VERDICT_SUMMARY_FIELD,
+        ],
         "userMessage" => &[AUTHOR_FIELD, svapna_store::QUEUE_ID_FIELD],
         "taskFinished" | "taskDiscarded" => &[crate::task::MIRROR_FIELD],
         _ => &[],

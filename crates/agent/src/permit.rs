@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 use svapna_policy::{
-    Action, Context, Decision, Engine, EntryKind, EnvVars, Input, Mode, MountTable, PathFacts,
-    ReasonKind, ResolveError, Resolver, ShellKind, Verdict,
+    Action, Context, Decision, Engine, EntryKind, EnvVars, Input, KnownRun, Mode, MountTable,
+    PathFacts, ReasonKind, ResolveError, Resolver, ShellKind, Verdict,
 };
 use svapna_protocol::{ChatMode, PermissionReason, RulesState};
 use svapna_winsys::fsinfo;
@@ -76,6 +76,7 @@ pub fn mode_of(mode: ChatMode) -> Mode {
     match mode {
         ChatMode::Ask => Mode::Ask,
         ChatMode::AcceptEdits => Mode::AcceptEdits,
+        ChatMode::Auto => Mode::Auto,
     }
 }
 
@@ -147,33 +148,52 @@ pub fn judge(
     rules: &RulesView,
     context: &Context,
 ) -> Verdict {
+    judge_with(engine, action, mode, rules, context, None, false).0
+}
+
+/// As [`judge`], with A3's scripts predicate; `fault` makes the engine fail as a panic would (SEAM-ENGINE-FAULT). True with the verdict when the engine failed (A1 C2).
+#[must_use]
+pub fn judge_with(
+    engine: &Engine,
+    action: &Action,
+    mode: Mode,
+    rules: &RulesView,
+    context: &Context,
+    known_run: Option<&dyn KnownRun>,
+    fault: bool,
+) -> (Verdict, bool) {
     let input = Input {
         action,
         mode,
         rules: &rules.rules,
         context,
         resolver: &FsResolver,
-        known_run: None,
+        known_run,
     };
-    let mut verdict =
-        catch_unwind(AssertUnwindSafe(|| engine.evaluate(&input))).unwrap_or_else(|_| {
-            tracing::error!("the permission engine failed; the call asks");
-            Verdict {
-                decision: Decision::Ask,
-                reasons: Vec::new(),
-                shell: None,
-                offer: None,
-                hard_stop: false,
-                evidence: Vec::new(),
-            }
-        });
+    let evaluated = if fault {
+        None
+    } else {
+        catch_unwind(AssertUnwindSafe(|| engine.evaluate(&input))).ok()
+    };
+    let failed = evaluated.is_none();
+    let mut verdict = evaluated.unwrap_or_else(|| {
+        tracing::error!("the permission engine failed; the call asks");
+        Verdict {
+            decision: Decision::Ask,
+            reasons: Vec::new(),
+            shell: None,
+            offer: None,
+            hard_stop: false,
+            evidence: Vec::new(),
+        }
+    });
     if rules.state == RulesState::Unreadable {
         if verdict.decision == Decision::Allow {
             verdict.decision = Decision::Ask;
         }
         verdict.offer = None;
     }
-    verdict
+    (verdict, failed)
 }
 
 /// The final normalised path a file action was judged on (T6, Q35): the path its reasons name.
@@ -209,11 +229,13 @@ pub fn wire_reason(kind: ReasonKind) -> PermissionReason {
         ReasonKind::UserAllow => PermissionReason::UserAllow,
         ReasonKind::InsideWorkspace => PermissionReason::InsideWorkspace,
         ReasonKind::OutsideWorkspace => PermissionReason::OutsideWorkspace,
-        ReasonKind::DefaultAsk | ReasonKind::AutoJudge => PermissionReason::DefaultAsk,
+        ReasonKind::DefaultAsk => PermissionReason::DefaultAsk,
+        ReasonKind::AutoJudge => PermissionReason::AutoJudge,
         ReasonKind::AcceptEdits => PermissionReason::AcceptEdits,
         ReasonKind::NotFullyParsed => PermissionReason::NotFullyParsed,
         ReasonKind::Powershell => PermissionReason::Powershell,
-        ReasonKind::ScriptChanged | ReasonKind::UnpinnedRun => PermissionReason::ScriptChanged,
+        ReasonKind::ScriptChanged => PermissionReason::ScriptChanged,
+        ReasonKind::UnpinnedRun => PermissionReason::UnpinnedRun,
     }
 }
 
@@ -258,6 +280,18 @@ fn decision_name(decision: Decision) -> &'static str {
 /// The `log.jsonl` record of a verdict (L3).
 #[must_use]
 pub fn log_record(task_id: &str, call_id: &str, verdict: &Verdict) -> Value {
+    log_record_as(task_id, call_id, verdict.decision, verdict, None)
+}
+
+/// As [`log_record`], with the decision the flow reached and A3 U3's `auto` field.
+#[must_use]
+pub fn log_record_as(
+    task_id: &str,
+    call_id: &str,
+    decision: Decision,
+    verdict: &Verdict,
+    auto: Option<Value>,
+) -> Value {
     let mut rule_ids: Vec<String> = Vec::new();
     for r in &verdict.reasons {
         if let Some(id) = &r.rule_id
@@ -266,15 +300,19 @@ pub fn log_record(task_id: &str, call_id: &str, verdict: &Verdict) -> Value {
             rule_ids.push(id.clone());
         }
     }
-    json!({
+    let mut record = json!({
         "type": "permission",
         "taskId": task_id,
         "callId": call_id,
-        "decision": decision_name(verdict.decision),
+        "decision": decision_name(decision),
         "reasons": reason_kinds(verdict),
         "ruleIds": rule_ids,
         "fullyParsed": verdict.shell.as_ref().map(|s| s.fully_parsed),
-    })
+    });
+    if let (Some(auto), Value::Object(map)) = (auto, &mut record) {
+        map.insert("auto".to_owned(), auto);
+    }
+    record
 }
 
 /// The plain words of a deny, by its first deny reason (L2).

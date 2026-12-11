@@ -47,6 +47,9 @@ pub struct SearchArgs {
     /// The most matching lines to show, 1 to 1000. Default 200.
     #[schemars(range(min = 1, max = 1000))]
     pub max_matches: Option<u32>,
+    /// A short note of what the call does, at most 200 characters; the user sees it on a permission prompt.
+    #[schemars(length(max = 200))]
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Default)]

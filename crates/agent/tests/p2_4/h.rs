@@ -122,6 +122,7 @@ pub fn edit_with(
         old_string: old.to_owned(),
         new_string: new.to_owned(),
         replace_all: Some(all),
+        description: None,
     };
     let run = edit::run(&target, &args);
     let list = rec.list();
@@ -148,6 +149,7 @@ pub fn write_at(path: &Path, shown: &str, content: &str) -> (FileRun, Vec<(Strin
     let args = WriteFileArgs {
         path: shown.to_owned(),
         content: content.to_owned(),
+        description: None,
     };
     let run = write::run(&target, &args);
     let list = rec.list();

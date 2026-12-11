@@ -367,6 +367,8 @@ impl Loop {
             OpenAsk {
                 ask_id: ask_id.to_owned(),
                 always_allow,
+                offers: Vec::new(),
+                mode: self.rec.sink.mode(&self.rec.chat_id),
             },
         ) else {
             return Ok(None);
@@ -425,6 +427,10 @@ impl Loop {
             reasons: permit::reason_kinds(&verdict),
             description,
             always_allow: offer.as_ref().map(ToString::to_string),
+            offers: Vec::new(),
+            stop: None,
+            scripts: None,
+            git_login_off: None,
         };
         let Some(rx) = self.open(event, &ask_id, offer.is_some()).await? else {
             return Ok(Asked::Fail(
@@ -446,6 +452,8 @@ impl Loop {
             ask_id: ask_id.clone(),
             answer,
             rule_id,
+            action_key: None,
+            pins: None,
         };
         if answer == PermissionAnswer::Deny {
             self.end_ask(answered(None), &ask_id).await?;
@@ -543,6 +551,8 @@ impl Loop {
                 ask_id: ask_id.clone(),
                 answer,
                 rule_id: None,
+                action_key: None,
+                pins: None,
             },
             &ask_id,
         )
@@ -732,6 +742,7 @@ impl Loop {
                 held_keys,
                 agent_job: &services.agent_job,
                 stop: &stop,
+                git_login_off: false,
             };
             let ran = shell::run(&request);
             let log = ran.log_fields();

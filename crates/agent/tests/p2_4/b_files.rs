@@ -201,6 +201,7 @@ fn t14_write_exact_content() {
         check_args(&WriteFileArgs {
             path: "x".to_owned(),
             content: over.clone(),
+            description: None,
         })
         .is_err()
     );

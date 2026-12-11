@@ -10,6 +10,7 @@ mod git;
 mod guard;
 mod place;
 mod prepare;
+pub mod scripts;
 mod walk;
 
 use std::path::{Path, PathBuf};

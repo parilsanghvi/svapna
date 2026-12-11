@@ -31,6 +31,7 @@ pub struct ChatHistory {
     tail: Tail,
     user_starts: Vec<(u64, usize)>,
     displays: HashMap<String, String>,
+    auto: crate::auto::AutoBook,
 }
 
 /// The harness note a resume stores after its `taskState running` (P1.5 R3, W4).
@@ -262,6 +263,12 @@ impl ChatHistory {
         &self.tail
     }
 
+    /// Auto's task state from the same records (A3 R2).
+    #[must_use]
+    pub fn auto(&self) -> &crate::auto::AutoBook {
+        &self.auto
+    }
+
     fn close_model(&mut self) {
         if let Some(parts) = self.open_model.take()
             && !parts.is_empty()
@@ -301,6 +308,7 @@ impl ChatHistory {
     /// Applies one stored record (with or without `v` and `seq`).
     pub fn apply(&mut self, record: &Map<String, Value>) {
         self.tail.apply(record);
+        self.auto.apply(record);
         let text = |key: &str| record.get(key).and_then(Value::as_str).map(str::to_owned);
         let provider = record.get(PROVIDER_FIELD).filter(|v| !v.is_null()).cloned();
         match record.get("type").and_then(Value::as_str) {

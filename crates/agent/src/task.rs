@@ -443,6 +443,7 @@ pub fn finished_event(task_id: &str, kind: CloseKind, done: &Committed) -> ChatE
         files_changed: count(done.files.len()),
         checks: TaskChecks::NoneRan,
         flags: done.flags.clone(),
+        usage: None,
     }
 }
 
@@ -482,6 +483,7 @@ pub fn discarded_event(task_id: &str, done: &Discarded) -> ChatEvent {
         task_id: task_id.to_owned(),
         files_discarded: count(done.files.len()),
         flags: done.flags.clone(),
+        usage: None,
     }
 }
 

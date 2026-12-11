@@ -181,6 +181,7 @@ async fn t72_outside_jobs_and_exited_callers() {
             held_keys: HeldKeys::Known(&[]),
             agent_job: &job,
             stop: &stop,
+            git_login_off: false,
         })
     })
     .await
