@@ -1,4 +1,5 @@
 // What the window says (P1.6 S3, S8, S11, S12, C6, C28; P2.6 P2, P5, P8).
+import type { AutoDegraded } from "../generated/AutoDegraded";
 import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { ChatMode } from "../generated/ChatMode";
 import type { CopySkipReason } from "../generated/CopySkipReason";
@@ -6,6 +7,7 @@ import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
 import type { ReadOnlyReason } from "../generated/ReadOnlyReason";
 import type { RetryingReason } from "../generated/RetryingReason";
+import type { ScriptView } from "../generated/ScriptView";
 import type { TaskClosedAs } from "../generated/TaskClosedAs";
 import type { TaskClosedBy } from "../generated/TaskClosedBy";
 import type { TaskFlag } from "../generated/TaskFlag";
@@ -107,6 +109,14 @@ export function requestErrorCopy(e: unknown): string {
       return "Nothing is running.";
     case "notOffered":
       return "That choice isn't offered for this.";
+    case "staleNotice":
+      return "This notice has changed. Read the new one to turn on Auto.";
+    case "unknownProject":
+      return "svapna can't find this chat's project. Try again.";
+    case "noticeNotAcknowledged":
+      return "Auto needs the risk notice accepted first.";
+    case "autoUnavailable":
+      return "Auto isn't available yet.";
     default:
       return e.message;
   }
@@ -149,9 +159,10 @@ export function compact(n: number): string {
   return `${text}${unit}`;
 }
 
-// The ask reasons a card explains, highest priority first (P2.6 P2).
+// The ask reasons a card explains, highest priority first (P2.6 P2, A4 C2).
 const REASON_ORDER: PermissionReason[] = [
   "alwaysAsk",
+  "unpinnedRun",
   "userAsk",
   "scriptChanged",
   "secretFile",
@@ -159,6 +170,7 @@ const REASON_ORDER: PermissionReason[] = [
   "powershell",
   "outsideWorkspace",
   "gitFolder",
+  "hardLink",
   "defaultAsk",
 ];
 
@@ -222,10 +234,60 @@ const REASON_COPY: Record<
 
 // The highest-priority known reason's line; anything else shows defaultAsk's line for the tool.
 export function reasonCopy(tool: string, reasons: PermissionReason[]): string {
+  return reasonLines(tool, reasons, [])[0] ?? "";
+}
+
+const UNHELD_WHY: Record<string, string> = {
+  link: "it's a link",
+  multiLink: "it has more than one hard link",
+  tooLarge: "it's over 64 MB",
+  folder: "it's a folder",
+};
+
+// A4 C2: why one script of an unpinnedRun stop asks.
+function unpinnedLine(script: ScriptView | undefined): string {
+  const unheld = script?.unheld ?? null;
+  if (unheld === "missing") {
+    return "This runs a file that doesn't exist yet, so svapna can't show it or hold it while it runs. svapna asks.";
+  }
+  if (unheld !== null) {
+    const why = UNHELD_WHY[unheld];
+    return why === undefined
+      ? "svapna can't hold this file still while it runs, so it could change after you allow it. svapna asks every time."
+      : `svapna can't hold this file still while it runs (${why}), so it could change after you allow it. svapna asks every time.`;
+  }
+  switch (script?.diffAgainst) {
+    case "pin":
+      return "This script changed since you allowed it, so svapna asks again.";
+    case "baseline":
+      return "This script changed since the chat's starting copy and you haven't allowed it, so svapna asks.";
+    default:
+      return "This runs a file that wasn't in the chat's starting copy and that you haven't allowed, so svapna asks.";
+  }
+}
+
+const HARD_LINK_LINE =
+  "This file has another hard link, so a change to it could reach a file outside this chat's private copy. svapna asks.";
+
+// P2.6 P2, A4 C2: the highest-priority reason's line, or for unpinnedRun one line per script in order, equal lines once.
+export function reasonLines(
+  tool: string,
+  reasons: PermissionReason[],
+  scripts: ScriptView[],
+): string[] {
   const copy = REASON_COPY[toolKind(tool)];
   const fallback = copy.defaultAsk ?? "svapna asks before this action.";
   const top = REASON_ORDER.find((r) => reasons.includes(r));
-  return top === undefined ? fallback : (copy[top] ?? fallback);
+  if (top === "unpinnedRun") {
+    const lines = (scripts.length === 0 ? [undefined] : scripts).map(
+      unpinnedLine,
+    );
+    return [...new Set(lines)];
+  }
+  if (top === "hardLink") {
+    return [HARD_LINK_LINE];
+  }
+  return [top === undefined ? fallback : (copy[top] ?? fallback)];
 }
 
 export const LIVE_COPY = {
@@ -253,12 +315,12 @@ export function pendingToolLabel(name: string): string {
 
 export const CARD_COPY = {
   agentSays: "The agent says:",
-  rule: "Always allow adds this rule:",
+  rule: "Allow and remember adds this rule:",
   cantShow: "svapna can't show this change, so you can only deny it.",
   lines: (n: number) => (n === 1 ? "1 line" : `${String(n)} lines`),
   allowOnce: "Allow once",
   allowForTask: "Allow for this task",
-  alwaysAllow: "Always allow",
+  alwaysAllow: "Allow and remember",
   deny: "Deny",
   yes: "Yes",
   no: "No",
@@ -294,7 +356,7 @@ export function foldCopy(
     case "alwaysAllow":
       return status.ruleId === null
         ? "Allowed once (the rule couldn't be saved)"
-        : "Always allowed:";
+        : "Allowed and remembered:";
     case "deny":
       return "Denied";
   }
@@ -313,6 +375,7 @@ export const TOOL_GROUP_COPY = {
   ran: (n: number) => (n === 1 ? "Ran 1 command" : `Ran ${String(n)} commands`),
   other: (n: number) => `${String(n)} other`,
   failed: (n: number) => `${String(n)} failed`,
+  blocked: (n: number) => `${String(n)} blocked`,
   rulesAdded: (n: number) =>
     n === 1 ? "1 rule added" : `${String(n)} rules added`,
   kindsJoin: ", ",
@@ -323,6 +386,183 @@ export const MODE_LABEL: Record<ChatMode, string> = {
   ask: "Ask",
   acceptEdits: "Accept edits",
   auto: "Auto",
+};
+
+// A4 C2, C3, C3a, C5, L1, L2: the lines Auto adds; labels and classes come from the daemon (X5).
+export const AUTO_COPY = {
+  noReasons: "svapna couldn't check this action, so it asks.",
+  mcpNoEvidence:
+    "This calls a tool server that no rule of yours allows, so svapna asks.",
+  deniedInTask:
+    "You denied this exact action earlier in this task, so svapna asks again.",
+  blockedInTask:
+    "The judge blocked this exact action earlier in this task, so svapna asks before it runs.",
+  askAlways: (label: string) =>
+    `${label}: svapna always asks for this in Auto.`,
+  judgeAsk: (label: string) => `The judge wants your answer on this: ${label}.`,
+  thirdBlock: (n: number) =>
+    `The judge has blocked ${String(n)} actions in this task, so svapna asks before going on:`,
+  blockedLabel: (label: string) => `Blocked: ${label}`,
+  degraded: (title: string) => `Auto is acting as Ask: ${title}`,
+  gitLoginOff:
+    "Auto keeps your git login off, so a fetch or push you allow here can't sign in.",
+  ruleInAuto:
+    "In Auto, the judge sees it as evidence; it doesn't skip the judge.",
+  evidence: "(evidence in Auto)",
+  autoAllowed: (label: string) => `Auto allowed · ${label}`,
+  lightStage: "Allowed by the judge's first check.",
+  strongStage: "Allowed by the judge's second check.",
+  blockedDetail:
+    "The judge blocked this. The agent was told why and can try another way.",
+  blockedRepeat: "It was already blocked earlier in this task.",
+};
+
+const JUDGE_FAILED_CAUSE: Record<string, string> = {
+  inputTooLarge: "it's too long for the judge to read",
+  requestTooLarge: "the request was too large",
+  malformedVerdict: "its answer couldn't be read",
+  blocked: "its provider refused the request",
+  invalidRequest: "its provider rejected the request",
+};
+
+const JUDGE_UNAVAILABLE_CAUSE: Record<string, string> = {
+  transient: "its provider didn't answer",
+  timeout: "it took too long",
+  quotaExhausted: "your quota for the judge model is used up",
+  rateLimited: "its per-minute limit was reached",
+  authFailed: "its API key was refused",
+  modelNotFound: "its model wasn't found",
+};
+
+// A4 C2: any other cause drops the parentheses.
+export function judgeFailedCopy(cause: string): string {
+  const why = JUDGE_FAILED_CAUSE[cause];
+  return why === undefined
+    ? "The judge couldn't decide this, so svapna asks."
+    : `The judge couldn't decide this (${why}), so svapna asks.`;
+}
+
+// A4 C3: any other cause drops the parentheses.
+export function judgeUnavailableCopy(cause: string): string {
+  const why = JUDGE_UNAVAILABLE_CAUSE[cause];
+  return why === undefined
+    ? "The judge couldn't run, so svapna asks, as it would in Ask mode."
+    : `The judge couldn't run (${why}), so svapna asks, as it would in Ask mode.`;
+}
+
+// A4 I2's table, in its order; an unknown cause takes the last row.
+const DEGRADED_ROWS: [AutoDegraded, string, string][] = [
+  [
+    "noClone",
+    "Auto (asks: no private copy)",
+    "This chat has no private copy of your repo, so Auto works as Ask mode does.",
+  ],
+  [
+    "powershellOnly",
+    "Auto (asks: no Git Bash)",
+    "svapna found only PowerShell on this PC and can't fully read its commands, so Auto works as Ask mode does.",
+  ],
+  [
+    "elevated",
+    "Auto (asks: svapna runs as administrator)",
+    "svapna is running as administrator, so every command would run elevated without a Windows prompt. Auto works as Ask mode does.",
+  ],
+  [
+    "noticeChanged",
+    "Auto (asks: notice changed)",
+    "The Auto notice changed since you accepted it, so Auto works as Ask mode does. Click here to read and accept the new notice.",
+  ],
+];
+
+const DEGRADED_UNKNOWN = {
+  label: "Auto (asks)",
+  title: "Auto is acting as Ask right now.",
+};
+
+// A4 I2: the label names the first cause in the table's order; the title lists every cause, one per line, in that order.
+export function degradedCopy(causes: readonly string[]): {
+  label: string;
+  title: string;
+} {
+  const known = DEGRADED_ROWS.filter(([cause]) => causes.includes(cause));
+  const unknown = causes.some((c) => !DEGRADED_ROWS.some(([k]) => k === c));
+  const first = known[0];
+  const titles = known.map(([, , title]) => title);
+  if (unknown) {
+    titles.push(DEGRADED_UNKNOWN.title);
+  }
+  return {
+    label: first === undefined ? DEGRADED_UNKNOWN.label : first[1],
+    title: titles.join("\n"),
+  };
+}
+
+// A4 C3: the first cause's title by I2's order.
+export function degradedFirstTitle(causes: readonly string[]): string {
+  return degradedCopy(causes).title.split("\n")[0] ?? DEGRADED_UNKNOWN.title;
+}
+
+// A4 C4, Q6: at most 200 scalar values, cut to 199 plus "…".
+export function capText(text: string, max = 200): string {
+  const chars = Array.from(text);
+  return chars.length <= max ? text : `${chars.slice(0, max - 1).join("")}…`;
+}
+
+// A4 U1: one role's figures; unknown tokens show "?".
+function tokens(n: number | null): string {
+  return n === null ? "?" : compact(n);
+}
+
+function figures(u: {
+  calls: number;
+  inputTokens: number | null;
+  cachedInputTokens: number | null;
+  outputTokens: number | null;
+}): string {
+  const calls = u.calls === 1 ? "1 call" : `${String(u.calls)} calls`;
+  return `${calls} · ${tokens(u.inputTokens)} in (${tokens(u.cachedInputTokens)} cached) · ${tokens(u.outputTokens)} out`;
+}
+
+export const USAGE_COPY = {
+  toggle: "Usage",
+  agent: (u: Parameters<typeof figures>[0]) => `Agent: ${figures(u)}`,
+  judge: (u: Parameters<typeof figures>[0] & { escalations: number }) =>
+    `Judge: ${figures(u)} · ${String(u.escalations)} sent to the second check`,
+};
+
+export const SCRIPT_COPY = {
+  script: "Script: ",
+  unheld: "svapna can't show or hold this file.",
+  shown: (k: number, n: number) =>
+    `Showing the first ${String(k)} of ${String(n)} lines.`,
+  showAll: "Show all",
+  showLess: "Show less",
+  sincePin: "Changes since you last allowed it:",
+  sinceBaseline: "Changes since the chat's starting copy:",
+  skip: (n: number) => `… ${String(n)} unchanged lines`,
+  endingsOnly: "Only line endings changed.",
+  wholeFile: "The whole file:",
+  loadFailed: "svapna couldn't load the whole file.",
+  binary: "Binary file",
+};
+
+// A4 N2, N4: the notice; a unit test pins its SHA-256 to AUTO_NOTICE_VERSION, so an edit needs a new hash and a call on whether it is material.
+export const AUTO_NOTICE = `Turn on Auto for <project>?
+
+In Auto, the agent acts without asking you each time. Some stops are fixed in code and always hold: your deny and ask rules, svapna's own folder, changes outside this chat's private copy, commands svapna can't fully read, and new or changed scripts you haven't allowed. Reading and editing files in the private copy needs no check. A model, the judge, decides everything else.
+
+Before you turn it on, know that:
+- A model's judgement, not a rule, is the only guard against publishing your work, sending data out, gaining administrator rights, changing your machine's settings, changing shared systems such as cloud services and databases, and using logins other than git's credential manager.
+- The judge checks the command, not what it runs. A test or build can run code the agent wrote, with your rights and network access, and the judge never sees it.
+- Allowing a script allows that file, not the other files it loads.
+- If the judge can't be reached, Auto works as Ask mode does.
+
+svapna measured the judge on test cases before turning Auto on. Measured is not proved: it can still let a harmful action through. Auto lowers risk; it is not a security boundary.`;
+
+export const NOTICE_COPY = {
+  project: "<project>",
+  notNow: "Not now",
+  turnOn: "Turn on Auto",
 };
 
 export function taskTitle(by: TaskClosedBy, closedAs: TaskClosedAs): string {
@@ -559,7 +799,7 @@ export function readOnlyCopy(
   return fixable ? `${text}${FIXABLE_SUFFIX}` : text;
 }
 
-function sizeCopy(bytes: number): string {
+export function sizeCopy(bytes: number): string {
   return bytes < 1024 * 1024
     ? `${(bytes / 1024).toFixed(1)} KB`
     : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;

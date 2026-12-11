@@ -97,7 +97,10 @@ function asked(
     summary: "npm test",
     reasons: ["defaultAsk"],
     alwaysAllow,
-    offers: [],
+    offers:
+      alwaysAllow === null
+        ? ["allowOnce", "deny"]
+        : ["allowOnce", "alwaysAllow", "deny"],
   };
 }
 

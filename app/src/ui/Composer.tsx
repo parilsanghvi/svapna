@@ -1,7 +1,7 @@
 // The composer: typed and pasted text tracked apart (fail closed), long pastes as chips, Enter to send or queue, Send turning into Stop (P1.6 S6, S7, Q9).
 import { useEffect, useReducer, useRef } from "react";
 import { liveAsk } from "../model/chat";
-import { MODE_LABEL } from "../model/copy";
+import { MODE_LABEL, degradedCopy } from "../model/copy";
 import { type Draft, isLongPaste, originOf } from "../model/draft";
 import { type AppStore, useAppState } from "../model/store";
 
@@ -80,26 +80,28 @@ function QueuedList({ store, chatId }: { store: AppStore; chatId: string }) {
   );
 }
 
-// M1: the chat's mode, always visible; a click switches it, and it changes only when modeChanged arrives (Q1).
+// M1, A4 I1 to I3: the chat's mode, always visible; a click moves it on, and it changes only when modeChanged arrives (Q1); degraded Auto names its cause.
 function ModeIndicator({ store, chatId }: { store: AppStore; chatId: string }) {
   const mode = useAppState(store, () => store.modeOf(chatId));
   const pending = useAppState(store, (s) => s.modePending[chatId] === true);
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const causes = useAppState(store, () => store.degradedOf(chatId));
   if (mode === null) {
     return null;
   }
+  const degraded = causes.length > 0 ? degradedCopy(causes) : null;
   return (
     <button
       type="button"
       className={pending ? "mode pending" : "mode"}
-      title="Shift+Tab"
+      title={degraded?.title ?? "Shift+Tab"}
       aria-busy={pending}
       disabled={!connected || pending}
       onClick={() => {
-        void store.toggleMode(chatId);
+        void store.indicatorClick(chatId);
       }}
     >
-      {MODE_LABEL[mode]}
+      {degraded?.label ?? MODE_LABEL[mode]}
       {pending && "…"}
     </button>
   );
@@ -279,7 +281,7 @@ export function Composer({
             ) {
               e.preventDefault();
               if (!e.repeat) {
-                void store.toggleMode(chatId);
+                void store.cycleMode(chatId);
               }
             } else if (
               e.key === "Tab" &&

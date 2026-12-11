@@ -120,6 +120,8 @@ export class FakeRelay implements Relay {
   status: DaemonStatus = connectedStatus();
   hasKey = true;
   folder: string | null = "C:\\work\\picked";
+  // A4 M2: chat.list's autoAvailability; undefined leaves the key out.
+  availability: string | undefined = undefined;
   private readonly answers = new Map<string, Answer>();
   private readonly holds = new Map<string, Deferred<unknown>[]>();
   private onBatch: ((b: EventBatch) => void) | null = null;
@@ -181,7 +183,9 @@ export class FakeRelay implements Relay {
   private defaultAnswer(method: string, p: Record<string, unknown>): unknown {
     switch (method) {
       case "chat.list":
-        return { chats: this.chats };
+        return this.availability === undefined
+          ? { chats: this.chats }
+          : { chats: this.chats, autoAvailability: this.availability };
       case "provider.hasKey":
         return { hasKey: this.hasKey };
       case "chat.subscribe":
@@ -246,6 +250,11 @@ export class FakeRelay implements Relay {
     this.calls.push({ cmd: "open_url", params: { url } });
     return Promise.resolve();
   }
+
+  notifyWaiting(pendingAskId: string): Promise<void> {
+    this.calls.push({ cmd: "notify_waiting", params: { pendingAskId } });
+    return Promise.resolve();
+  }
 }
 
 export const KNOWN_COMMANDS = [
@@ -259,6 +268,7 @@ export const KNOWN_COMMANDS = [
   "open_diagnostics_log",
   "pick_folder",
   "open_url",
+  "notify_waiting",
 ];
 
 // Lets pending promise chains run (relay answers, store awaits) inside act.

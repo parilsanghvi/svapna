@@ -177,7 +177,7 @@ function events(): ChatEvent[] {
       summary: "cargo fmt",
       reasons: ["defaultAsk"],
       alwaysAllow: "cargo fmt",
-      offers: [],
+      offers: ["allowOnce", "alwaysAllow", "deny"],
     },
     {
       type: "permissionAnswered",
@@ -256,7 +256,7 @@ function events(): ChatEvent[] {
       summary: "E:\\svapna-scratch\\clones\\c1\\crates\\daemon\\src\\model.rs",
       reasons: ["defaultAsk"],
       alwaysAllow: "edit crates/daemon/**",
-      offers: [],
+      offers: ["allowOnce", "alwaysAllow", "deny"],
       description: null,
     });
   }
@@ -269,7 +269,7 @@ function events(): ChatEvent[] {
       summary: "git push --force origin HEAD:main && rm -rf target",
       reasons: ["notFullyParsed"],
       alwaysAllow: null,
-      offers: [],
+      offers: ["allowOnce", "deny"],
       description: "Push the fix and clean the build folder.",
     });
   }
@@ -465,6 +465,10 @@ class MockRelay implements Relay {
   }
 
   openUrl(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  notifyWaiting(): Promise<void> {
     return Promise.resolve();
   }
 }

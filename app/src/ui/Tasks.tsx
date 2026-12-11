@@ -1,9 +1,11 @@
 // Task dividers and the open task's Mark done, Close task and Discard, with Discard's confirmation (P2.6 T1 to T5).
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { TaskUsage } from "../generated/TaskUsage";
 import type { BringBackLine, Row } from "../model/chat";
 import {
   BRING_BACK_COPY,
   TASK_COPY,
+  USAGE_COPY,
   filesCopy,
   flagsCopy,
   heldReasonCopy,
@@ -13,6 +15,34 @@ import {
 } from "../model/copy";
 import { Escaped } from "./AskCard";
 import { type AppStore, useAppState } from "../model/store";
+
+// A4 U1, Q20: a collapsed Usage toggle; the judge line only when the task made judge calls.
+function Usage({ usage }: { usage: TaskUsage | null }) {
+  const [open, setOpen] = useState(false);
+  if (usage === null) {
+    return null;
+  }
+  return (
+    <div className="task-usage">
+      <button
+        type="button"
+        className="ghost"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+        }}
+      >
+        {USAGE_COPY.toggle}
+      </button>
+      {open && (
+        <>
+          <div>{USAGE_COPY.agent(usage.agent)}</div>
+          {usage.judge.calls > 0 && <div>{USAGE_COPY.judge(usage.judge)}</div>}
+        </>
+      )}
+    </div>
+  );
+}
 
 export function TaskEnd({
   row,
@@ -53,6 +83,7 @@ export function TaskEnd({
           taskId={row.taskId}
         />
       )}
+      <Usage usage={row.usage} />
     </div>
   );
 }
@@ -148,6 +179,7 @@ export function TaskDiscarded({
       {row.flags.length > 0 && (
         <div className="task-flags">{flagsCopy(row.flags)}</div>
       )}
+      <Usage usage={row.usage} />
     </div>
   );
 }

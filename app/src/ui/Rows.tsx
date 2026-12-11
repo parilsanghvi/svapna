@@ -13,6 +13,7 @@ import {
 import { type Row, isWorking, liveAsk } from "../model/chat";
 import { displayRows } from "../model/fold";
 import {
+  AUTO_COPY,
   CARD_COPY,
   LIVE_COPY,
   pendingToolLabel,
@@ -20,7 +21,7 @@ import {
   retryDoneCopy,
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
-import { AskView, useAskKeys } from "./AskCard";
+import { AskView, Escaped, useAskKeys } from "./AskCard";
 import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
 import { ToolGroupLine } from "./ToolGroup";
 import { readOnlyLine } from "./Workspace";
@@ -71,6 +72,12 @@ function ToolLine({
       ? readOnlyLine(state, w?.reason)
       : null;
   });
+  const verdict = row.verdict;
+  if (verdict?.outcome === "blocked") {
+    return (
+      <BlockedLine row={row} label={verdict.label} repeat={verdict.repeat} />
+    );
+  }
   const toggle = () => {
     setOpen(!open);
     if (!open && row.resultSeq !== null) {
@@ -87,11 +94,65 @@ function ToolLine({
         aria-expanded={open}
       >
         <span className="caret">{open ? "▾" : "▸"}</span> {label}
+        {verdict !== null && (
+          <>
+            {" · "}
+            <Escaped text={AUTO_COPY.autoAllowed(verdict.label)} />
+          </>
+        )}
       </button>
       {open && (
         <div className="tool-detail">
+          {verdict !== null && (
+            <p>
+              {verdict.stage === "light"
+                ? AUTO_COPY.lightStage
+                : AUTO_COPY.strongStage}
+            </p>
+          )}
           <pre>{JSON.stringify(row.args, null, 2)}</pre>
           {row.resultSeq !== null && <pre>{result ?? "Loading…"}</pre>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// A4 L2, Q13: a blocked call's collapsed line; expanded, the action as the card shows it and L2's lines only.
+function BlockedLine({
+  row,
+  label,
+  repeat,
+}: {
+  row: Extract<Row, { kind: "tool" }>;
+  label: string;
+  repeat: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const action =
+    row.name === "run_shell" ? row.args.command : (row.args.path ?? null);
+  return (
+    <div className="row tool error blocked">
+      <button
+        type="button"
+        className="tool-line"
+        onClick={() => {
+          setOpen(!open);
+        }}
+        aria-expanded={open}
+      >
+        <span className="caret">{open ? "▾" : "▸"}</span>{" "}
+        <Escaped text={AUTO_COPY.blockedLabel(label)} />
+      </button>
+      {open && (
+        <div className="tool-detail">
+          {typeof action === "string" && (
+            <pre className="ask-block ask-command">
+              <Escaped text={action} />
+            </pre>
+          )}
+          <p>{AUTO_COPY.blockedDetail}</p>
+          {repeat && <p>{AUTO_COPY.blockedRepeat}</p>}
         </div>
       )}
     </div>

@@ -84,7 +84,10 @@ function asked(o: AskOpts = {}): ChatEvent {
     summary: o.summary ?? "npm test",
     reasons: o.reasons ?? ["defaultAsk"],
     alwaysAllow: o.alwaysAllow === undefined ? "npm test" : o.alwaysAllow,
-    offers: [],
+    offers:
+      o.alwaysAllow === null
+        ? ["allowOnce", "deny"]
+        : ["allowOnce", "alwaysAllow", "deny"],
   };
   if (o.description !== undefined) {
     e.description = o.description;

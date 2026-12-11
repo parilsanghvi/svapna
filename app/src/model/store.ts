@@ -1,8 +1,11 @@
 // The window's state: connection, sidebar, the open chat and its draft, cards; updated only from relay events and answers (P1.6 S1 to S14, N4).
 import { useSyncExternalStore } from "react";
+import { AUTO_NOTICE_VERSION } from "../generated/AutoConstants";
+import type { AutoNoticeStatusParams } from "../generated/AutoNoticeStatusParams";
 import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { ChatCreateResult } from "../generated/ChatCreateResult";
 import type { ChatDeleteResult } from "../generated/ChatDeleteResult";
+import type { ChatAutoDegradedParams } from "../generated/ChatAutoDegradedParams";
 import type { ChatDeletedParams } from "../generated/ChatDeletedParams";
 import type { ChatMode } from "../generated/ChatMode";
 import type { ChatEventParams } from "../generated/ChatEventParams";
@@ -18,6 +21,7 @@ import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ConfigWarningParams } from "../generated/ConfigWarningParams";
 import type { HelloResult } from "../generated/HelloResult";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
+import type { PermissionScriptTextResult } from "../generated/PermissionScriptTextResult";
 import type { ProjectAskParams } from "../generated/ProjectAskParams";
 import type { ProjectWarningParams } from "../generated/ProjectWarningParams";
 import type { ProviderHasKeyResult } from "../generated/ProviderHasKeyResult";
@@ -42,6 +46,7 @@ import {
   choicesFor,
   emptyView,
   liveAsk,
+  modeAt,
 } from "./chat";
 import {
   DELETE_COPY,
@@ -89,6 +94,24 @@ export interface RulesAck {
   error: string | null;
 }
 
+// A4 N, M5: the open notice; ackOnly when the chat is already in Auto with noticeChanged (I2, Z2).
+export interface AutoNoticeState {
+  chatId: string;
+  projectId: string;
+  ackOnly: boolean;
+  busy: boolean;
+  error: string | null;
+  token: number;
+}
+
+// A4 S4: the whole text of a cut script, fetched once per card.
+export type ScriptText =
+  | { state: "loading" }
+  | { state: "done"; content: string }
+  | { state: "error" };
+
+export type AutoAvailability = "off" | "dev" | "on";
+
 export interface AppState {
   connection: ConnectionState;
   connectionDetail: ConnectionItem["detail"];
@@ -130,6 +153,12 @@ export interface AppState {
   rules: Record<string, RulesStatusParams>;
   rulesAck: Record<string, RulesAck>;
   toolGroups: Record<string, Record<string, true>>;
+  autoAvailability: AutoAvailability;
+  noticeAcks: Record<string, number | null>;
+  degraded: Record<string, readonly string[]>;
+  autoNotice: AutoNoticeState | null;
+  autoSkip: Record<string, true>;
+  scriptTexts: Record<string, ScriptText>;
 }
 
 const initial: AppState = {
@@ -173,6 +202,12 @@ const initial: AppState = {
   rules: {},
   rulesAck: {},
   toolGroups: {},
+  autoAvailability: "off",
+  noticeAcks: {},
+  degraded: {},
+  autoNotice: null,
+  autoSkip: {},
+  scriptTexts: {},
 };
 
 const READ_ONLY_STATES: (WorkspaceState | null | undefined)[] = [
@@ -192,6 +227,7 @@ function without<T>(rec: Record<string, T>, key: string): Record<string, T> {
 }
 
 const PROVIDER = "gemini";
+const NO_CAUSES: readonly string[] = [];
 const DROPPED = { code: -32000, message: "", data: { relay: "disconnected" } };
 
 export class AppStore {
@@ -204,6 +240,9 @@ export class AppStore {
   private waitCounter = 0;
   private readonly deleting = new Set<string>();
   private readonly deletedIds = new Set<string>();
+  private readonly seenAskIds = new Set<string>();
+  private listedSinceConnect = false;
+  private noticeToken = 0;
 
   constructor(readonly relay: Relay) {}
 
@@ -337,6 +376,7 @@ export class AppStore {
 
   // S9, C21: a fresh list rebuilds the sidebar, the key is checked, and the open chat catches up from its last seq.
   private onConnected(): void {
+    this.listedSinceConnect = false;
     this.set({ rules: {}, rulesAck: {} });
     void this.loadList(true);
     void this.checkKey();
@@ -369,6 +409,19 @@ export class AppStore {
     this.listInFlight = true;
     try {
       const list = await this.req<ChatListResult>("chat.list", {});
+      const available = list.autoAvailability;
+      const autoAvailability: AutoAvailability =
+        available === "dev" || available === "on" ? available : "off";
+      const noticeAcks = { ...this.state.noticeAcks };
+      const degraded = { ...this.state.degraded };
+      for (const info of list.chats) {
+        noticeAcks[info.projectId] = info.autoNoticeVersion;
+        degraded[info.chatId] = info.autoDegraded;
+        if (typeof info.pendingAskId === "string") {
+          this.seenAskIds.add(info.pendingAskId);
+        }
+      }
+      this.listedSinceConnect = true;
       const sidebar: Record<string, SidebarEntry> = rebuild
         ? {}
         : { ...this.state.sidebar };
@@ -410,16 +463,26 @@ export class AppStore {
       }
       const modes = { ...this.state.modes };
       let modePending = { ...this.state.modePending };
+      let autoSkip = { ...this.state.autoSkip };
       for (const { info } of Object.values(sidebar)) {
         const known = modes[info.chatId];
         if (known === undefined || info.lastSeq >= known.seq) {
           if (known !== undefined && known.mode !== info.mode) {
             modePending = without(modePending, info.chatId);
+            autoSkip = without(autoSkip, info.chatId);
           }
           modes[info.chatId] = { mode: info.mode, seq: info.lastSeq };
         }
       }
-      this.set({ sidebar, modes, modePending });
+      this.set({
+        sidebar,
+        modes,
+        modePending,
+        autoSkip,
+        autoAvailability,
+        noticeAcks,
+        degraded,
+      });
     } catch {
       // The next connection or state change reloads it.
     } finally {
@@ -460,6 +523,23 @@ export class AppStore {
       case "rules.status":
         this.onRulesStatus(params as RulesStatusParams);
         return;
+      case "autoNotice.status": {
+        const p = params as AutoNoticeStatusParams;
+        this.set({
+          noticeAcks: {
+            ...this.state.noticeAcks,
+            [p.projectId]: p.acknowledgedVersion,
+          },
+        });
+        return;
+      }
+      case "chat.autoDegraded": {
+        const p = params as ChatAutoDegradedParams;
+        this.set({
+          degraded: { ...this.state.degraded, [p.chatId]: p.causes },
+        });
+        return;
+      }
       case "usage.totals":
         this.set({ usage: params as UsageTotalsParams });
         return;
@@ -492,11 +572,12 @@ export class AppStore {
   // S2, C21: the highest lastSeq wins and a notification wins a tie; an unknown chat reloads the list.
   private onStateChanged(p: ChatStateChangedParams): void {
     const known = this.state.sidebar[p.chatId];
-    if (known === undefined) {
-      void this.loadList(false);
+    if (known !== undefined && p.lastSeq < known.info.lastSeq) {
       return;
     }
-    if (p.lastSeq < known.info.lastSeq) {
+    this.noteAutoAsk(p);
+    if (known === undefined) {
+      void this.loadList(false);
       return;
     }
     this.noteWaiting(p.chatId, p.pendingAsk);
@@ -513,11 +594,30 @@ export class AppStore {
             lastActivityAt:
               p.lastActivityAt ?? known.info.lastActivityAt ?? null,
             title: p.title ?? known.info.title ?? null,
+            pendingAskId: p.pendingAskId ?? null,
+            pendingAskMode: p.pendingAskMode ?? null,
           },
           source: "note",
         },
       },
     });
+  }
+
+  // A4 W2, W3: a live Auto prompt asks Rust for one notification per id; ids seen at connect, or before chat.list's answer after one, never notify (Q22).
+  private noteAutoAsk(p: ChatStateChangedParams): void {
+    const id = p.pendingAskId;
+    if (
+      !p.pendingAsk ||
+      typeof id !== "string" ||
+      id === "" ||
+      this.seenAskIds.has(id)
+    ) {
+      return;
+    }
+    this.seenAskIds.add(id);
+    if (this.listedSinceConnect && p.pendingAskMode === "auto") {
+      void this.relay.notifyWaiting(id).catch(() => undefined);
+    }
   }
 
   // U6: the open chat's run start, only when this window saw it start while visible.
@@ -573,6 +673,7 @@ export class AppStore {
     this.set({
       modes: { ...this.state.modes, [chatId]: { mode, seq } },
       modePending,
+      autoSkip: without({ ...this.state.autoSkip }, chatId),
     });
   }
 
@@ -958,25 +1059,183 @@ export class AppStore {
     );
   }
 
-  // M1, N1, L4: Shift+Tab or a click sends the other mode; one change in flight; the indicator waits for modeChanged (Q1).
-  async toggleMode(chatId: string): Promise<void> {
+  // A4 M3, Q16: only the current notice version counts as acknowledged.
+  noticeAcknowledged(chatId: string): boolean {
+    const projectId = this.state.sidebar[chatId]?.info.projectId;
+    return (
+      projectId !== undefined &&
+      this.state.noticeAcks[projectId] === AUTO_NOTICE_VERSION
+    );
+  }
+
+  // A4 I2: the lasting causes the indicator shows, only while the chat is in Auto.
+  degradedOf(chatId: string): readonly string[] {
+    if (this.modeOf(chatId) !== "auto") {
+      return NO_CAUSES;
+    }
+    return (
+      this.state.degraded[chatId] ??
+      this.state.sidebar[chatId]?.info.autoDegraded ??
+      NO_CAUSES
+    );
+  }
+
+  // A4 C5, B3, Q5: whether a prompt at `seq` was raised while the chat was in Auto.
+  raisedInAuto(chatId: string, seq: number): boolean {
+    return (
+      modeAt(this.state.views[chatId], seq, this.modeOf(chatId)) === "auto"
+    );
+  }
+
+  // A4 M1 to M6, P2.6 M1, N1, L4: Shift+Tab or a click sends the next mode; one change in flight; the indicator waits for modeChanged (Q1).
+  async cycleMode(chatId: string): Promise<void> {
     const mode = this.modeOf(chatId);
     if (
       this.state.connection !== "connected" ||
       mode === null ||
-      this.state.modePending[chatId] === true
+      this.state.modePending[chatId] === true ||
+      this.state.autoNotice !== null
     ) {
       return;
     }
-    const next: ChatMode = mode === "ask" ? "acceptEdits" : "ask";
+    let next: ChatMode;
+    if (mode !== "acceptEdits") {
+      next = mode === "ask" ? "acceptEdits" : "ask";
+    } else if (this.state.autoAvailability === "off") {
+      next = "ask";
+    } else if (this.state.autoSkip[chatId] === true) {
+      this.set({ autoSkip: without({ ...this.state.autoSkip }, chatId) });
+      next = "ask";
+    } else if (this.noticeAcknowledged(chatId)) {
+      next = "auto";
+    } else {
+      this.openNotice(chatId, false);
+      return;
+    }
+    await this.setMode(chatId, next);
+  }
+
+  // A4 I2, Z2: a click on the indicator opens the notice when noticeChanged is among Auto's causes, else cycles.
+  async indicatorClick(chatId: string): Promise<void> {
+    if (
+      this.state.connection === "connected" &&
+      this.state.autoNotice === null &&
+      this.degradedOf(chatId).includes("noticeChanged")
+    ) {
+      this.openNotice(chatId, true);
+      return;
+    }
+    await this.cycleMode(chatId);
+  }
+
+  private async setMode(chatId: string, mode: ChatMode): Promise<boolean> {
     this.set({ modePending: { ...this.state.modePending, [chatId]: true } });
     try {
-      await this.req("chat.setMode", { chatId, mode: next });
+      await this.req("chat.setMode", { chatId, mode });
+      return true;
     } catch (e) {
       let modePending = { ...this.state.modePending };
       modePending = without(modePending, chatId);
       this.set({ modePending, composerError: requestErrorCopy(e) });
+      return false;
     }
+  }
+
+  private openNotice(chatId: string, ackOnly: boolean): void {
+    const projectId = this.state.sidebar[chatId]?.info.projectId;
+    if (projectId === undefined) {
+      return;
+    }
+    this.noticeToken += 1;
+    this.set({
+      autoNotice: {
+        chatId,
+        projectId,
+        ackOnly,
+        busy: false,
+        error: null,
+        token: this.noticeToken,
+      },
+    });
+  }
+
+  // A4 M4, Z1: Not now or Esc changes nothing; from Accept edits the next press skips Auto once.
+  closeNotice(): void {
+    const n = this.state.autoNotice;
+    if (n === null) {
+      return;
+    }
+    this.set({
+      autoNotice: null,
+      autoSkip: n.ackOnly
+        ? this.state.autoSkip
+        : { ...this.state.autoSkip, [n.chatId]: true },
+    });
+  }
+
+  // A4 M5, X1, Q15: acknowledge, then set Auto unless the chat is already there; Not now meanwhile sends nothing more.
+  async turnOnAuto(): Promise<void> {
+    const n = this.state.autoNotice;
+    if (n === null || n.busy || this.state.connection !== "connected") {
+      return;
+    }
+    const current = () =>
+      this.state.autoNotice?.token === n.token ? this.state.autoNotice : null;
+    this.set({ autoNotice: { ...n, busy: true, error: null } });
+    try {
+      await this.req("autoNotice.acknowledge", {
+        projectId: n.projectId,
+        version: AUTO_NOTICE_VERSION,
+      });
+    } catch (e) {
+      const open = current();
+      if (open !== null) {
+        this.set({
+          autoNotice: { ...open, busy: false, error: requestErrorCopy(e) },
+        });
+      }
+      return;
+    }
+    if (current() === null) {
+      return;
+    }
+    if (!n.ackOnly) {
+      await this.setMode(n.chatId, "auto");
+    }
+    if (current() !== null) {
+      this.set({ autoNotice: null });
+    }
+  }
+
+  // A4 S4, Q10: the whole text of a cut script, fetched once per card; while disconnected nothing is sent and the load error shows.
+  async loadScriptText(
+    chatId: string,
+    askId: string,
+    path: string,
+  ): Promise<void> {
+    const key = scriptKey(chatId, askId, path);
+    const known = this.state.scriptTexts[key];
+    if (known !== undefined && known.state !== "error") {
+      return;
+    }
+    if (this.state.connection !== "connected") {
+      this.setScriptText(key, { state: "error" });
+      return;
+    }
+    this.setScriptText(key, { state: "loading" });
+    try {
+      const r = await this.req<PermissionScriptTextResult>(
+        "permission.scriptText",
+        { chatId, askId, path },
+      );
+      this.setScriptText(key, { state: "done", content: r.content });
+    } catch {
+      this.setScriptText(key, { state: "error" });
+    }
+  }
+
+  private setScriptText(key: string, t: ScriptText): void {
+    this.set({ scriptTexts: { ...this.state.scriptTexts, [key]: t } });
   }
 
   workspaceState(chatId: string): WorkspaceState | null {
@@ -1355,6 +1614,10 @@ export class AppStore {
   openUrl = (url: string): void => {
     void this.relay.openUrl(url).catch(() => undefined);
   };
+}
+
+export function scriptKey(chatId: string, askId: string, path: string): string {
+  return JSON.stringify([chatId, askId, path]);
 }
 
 export function useAppState<T>(store: AppStore, select: (s: AppState) => T): T {

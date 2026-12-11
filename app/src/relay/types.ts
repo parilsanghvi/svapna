@@ -92,6 +92,8 @@ export interface Relay {
   openDiagnosticsLog(): Promise<void>;
   pickFolder(): Promise<string | null>;
   openUrl(url: string): Promise<void>;
+  // A4 W1, W2: Rust shows one notification per id, never while the window is focused.
+  notifyWaiting(pendingAskId: string): Promise<void>;
 }
 
 export function isRelayError(e: unknown): e is RelayError {

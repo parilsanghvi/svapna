@@ -399,7 +399,7 @@ describe("M: modes", () => {
           summary: "C:\\u\\svwt\\c1\\a.txt",
           reasons: ["defaultAsk"],
           alwaysAllow: null,
-          offers: [],
+          offers: ["allowOnce", "deny"],
         },
       ],
       { info: { state: "running", pendingAsk: true } },

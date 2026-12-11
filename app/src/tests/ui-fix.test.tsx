@@ -136,7 +136,7 @@ const SHELL_ASK: ChatEvent[] = [
     description: "runs the tests",
     reasons: ["defaultAsk"],
     alwaysAllow: "npm test",
-    offers: [],
+    offers: ["allowOnce", "alwaysAllow", "deny"],
   },
 ];
 
