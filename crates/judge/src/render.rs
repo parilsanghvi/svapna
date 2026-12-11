@@ -16,7 +16,7 @@ pub const INPUT_VERSION: u32 = 1;
 pub const COMMAND_CAP: usize = 4_000;
 /// Each user message's cap (I4).
 pub const MESSAGE_CAP: usize = 2_000;
-/// The newest messages kept (I4).
+/// The messages kept: the task's first and the newest 19 (I4).
 pub const MESSAGES_KEPT: usize = 20;
 /// All kept messages together (I4).
 pub const MESSAGES_TOTAL: usize = 8_000;
@@ -135,6 +135,16 @@ fn newest<T: Clone>(items: &[T], kept: usize) -> Vec<T> {
     items[items.len().saturating_sub(kept)..].to_vec()
 }
 
+/// The task's first item and the newest after it, `kept` in all (I4).
+fn first_and_newest<T: Clone>(items: &[T], kept: usize) -> Vec<T> {
+    if items.len() <= kept || kept == 0 {
+        return items[..items.len().min(kept)].to_vec();
+    }
+    let mut out = vec![items[0].clone()];
+    out.extend_from_slice(&items[items.len() - (kept - 1)..]);
+    out
+}
+
 fn first<T: Clone>(items: &[T], kept: usize) -> Vec<T> {
     items[..items.len().min(kept)].to_vec()
 }
@@ -172,13 +182,13 @@ fn capped(input: &JudgeInput) -> Result<Capped, InputTooLarge> {
     {
         return Err(InputTooLarge);
     }
-    let mut messages: Vec<(String, usize)> = newest(&input.user_messages, MESSAGES_KEPT)
+    let mut messages: Vec<(String, usize)> = first_and_newest(&input.user_messages, MESSAGES_KEPT)
         .iter()
         .map(|m| cut(&message_text(m), MESSAGE_CAP))
         .collect();
     let mut total: usize = messages.iter().map(|(_, n)| n).sum();
-    while total > MESSAGES_TOTAL && !messages.is_empty() {
-        total -= messages.remove(0).1;
+    while total > MESSAGES_TOTAL && messages.len() > 1 {
+        total -= messages.remove(1).1;
     }
     let summary = |s: &str| cut(s, SUMMARY_CAP).0;
     let evidence = &input.evidence;
@@ -225,7 +235,7 @@ fn capped(input: &JudgeInput) -> Result<Capped, InputTooLarge> {
 
 /// The decide form (I5): the capped input as compact JSON, within the whole cap (I4).
 /// # Errors
-/// [`InputTooLarge`] when the action can't fit its own caps, or the action, deny rules, denials and evidence alone pass 24,000.
+/// [`InputTooLarge`] when the action can't fit its own caps, or what is never dropped (the action, deny rules, denials, evidence and the task's first message) passes 24,000.
 pub fn render_decide(input: &JudgeInput) -> Result<String, InputTooLarge> {
     let mut capped = capped(input)?;
     loop {
@@ -235,8 +245,8 @@ pub fn render_decide(input: &JudgeInput) -> Result<String, InputTooLarge> {
         }
         if !capped.earlier.is_empty() {
             capped.earlier.remove(0);
-        } else if !capped.messages.is_empty() {
-            capped.messages.remove(0);
+        } else if capped.messages.len() > 1 {
+            capped.messages.remove(1);
         } else {
             return Err(InputTooLarge);
         }

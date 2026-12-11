@@ -294,14 +294,16 @@ fn t38_caps() {
             assert_eq!(got.as_str(), Some(want.as_str()));
         }
     }
-    for (n, kept_first) in [(20, 0), (21, 1)] {
+    for (n, second) in [(20, 1), (21, 2), (40, 21)] {
         let v = parsed(&JudgeInput {
             user_messages: messages(n, "m"),
             ..base()
         });
         let got = strings(&v["userMessages"]);
         assert_eq!(got.len(), 20);
-        assert_eq!(got[0], format!("{kept_first:03}m"));
+        assert_eq!(got[0], "000m", "the task's first message is kept");
+        assert_eq!(got[1], format!("{second:03}m"), "then the newest 19");
+        assert_eq!(got[19], format!("{:03}m", n - 1));
     }
     for (n, kept_first) in [(50, 0), (51, 1)] {
         let v = parsed(&JudgeInput {
@@ -370,10 +372,28 @@ fn t38_caps() {
         assert_eq!(got.len(), kept, "{n} messages");
         let total: usize = got.iter().map(|m| m.chars().count()).sum();
         assert!(total <= 8000, "{total}");
+        assert!(
+            got[0].starts_with("000"),
+            "the task's first message is kept"
+        );
         if n == 5 {
-            assert!(got[0].starts_with("001"), "the oldest dropped first");
+            assert!(
+                got[1].starts_with("002"),
+                "the oldest after the first dropped first"
+            );
         }
     }
+    let v = parsed(&JudgeInput {
+        user_messages: messages(6, &"y".repeat(1997)),
+        ..base()
+    });
+    let got = strings(&v["userMessages"]);
+    let ids: Vec<&str> = got.iter().map(|m| &m[..3]).collect();
+    assert_eq!(
+        ids,
+        ["000", "003", "004", "005"],
+        "cut from the middle, first kept"
+    );
     let r = rendered(&JudgeInput {
         user_deny_rules: rules,
         earlier_actions: earlier(51, "e"),
@@ -383,7 +403,7 @@ fn t38_caps() {
     assert!(!r.contains("left out]"), "a dropped entry left a marker");
 }
 
-/// T-A2-39: over the whole cap, the oldest earlier actions go first, then the oldest messages; action, denials and evidence stay.
+/// T-A2-39: over the whole cap, the oldest earlier actions go first, then messages from the middle; action, denials, evidence and the task's first message stay.
 #[test]
 fn t39_whole_cap_order() {
     let mut input = with_task_allow(ji1());
@@ -432,9 +452,38 @@ fn t39_whole_cap_order() {
     let v: Value = serde_json::from_str(&r).expect("JSON");
     assert_eq!(v["earlierActions"].as_array().expect("list").len(), 0);
     let kept = strings(&v["userMessages"]);
-    assert!(!kept.is_empty() && kept.len() < 20);
+    assert!(kept.len() > 1 && kept.len() < 20);
+    assert!(
+        kept[0].starts_with("000"),
+        "the task's first message is kept"
+    );
+    assert!(kept[1].starts_with(&format!("{:03}", 21 - kept.len())));
     assert!(kept.last().expect("newest").starts_with("019"));
     assert_eq!(whole(&v), whole(&small));
+
+    let mut long_first = input.clone();
+    long_first.user_messages[0] = UserMessage::typed(&format!("000{}", "<".repeat(1997)));
+    let r = rendered(&long_first);
+    assert!(r.chars().count() <= 24_000);
+    let v: Value = serde_json::from_str(&r).expect("JSON");
+    let kept = strings(&v["userMessages"]);
+    assert_eq!(
+        kept[0],
+        format!("000{}", "<".repeat(1997)),
+        "message 0 survives whole"
+    );
+    assert!(kept.len() < 10, "{}", kept.len());
+    assert!(kept.last().expect("newest").starts_with("019"));
+
+    let mut first_tips_over = ji1();
+    first_tips_over.user_deny_rules = (0..60).map(|_| "a".repeat(300)).collect();
+    first_tips_over.user_messages = messages(3, &"<".repeat(1997));
+    assert!(
+        render_decide(&first_tips_over).is_err(),
+        "message 0 is never dropped to fit"
+    );
+    first_tips_over.user_messages.clear();
+    assert!(render_decide(&first_tips_over).is_ok());
 
     let big = shell(&"<".repeat(4000), &[&["x"]], true);
     assert!(render_decide(&big).is_err());
@@ -444,7 +493,7 @@ fn t39_whole_cap_order() {
     assert!(render_chat(&heavy).is_err());
 }
 
-/// T-A2-39 [P]: random inputs within the field caps render within 24,000 or not at all, keeping a newest suffix of each list.
+/// T-A2-39 [P]: random inputs within the field caps render within 24,000 or not at all, keeping a newest suffix of earlier actions and the first message plus a newest suffix of messages.
 #[test]
 fn t39_property_whole_cap() {
     let mut rng = Rng(0x00A2_0039_5EED_0001);
@@ -490,8 +539,14 @@ fn t39_property_whole_cap() {
                     if let Some(last) = ids.last() {
                         assert_eq!(*last, total - 1, "case {case} {list}");
                     }
+                    let suffix = if list == "userMessages" {
+                        assert_eq!(ids.first(), (total > 0).then_some(&0), "case {case}");
+                        ids.get(1..).unwrap_or_default()
+                    } else {
+                        &ids[..]
+                    };
                     assert!(
-                        ids.windows(2).all(|w| w[1] == w[0] + 1),
+                        suffix.windows(2).all(|w| w[1] == w[0] + 1),
                         "case {case} {list}"
                     );
                 }

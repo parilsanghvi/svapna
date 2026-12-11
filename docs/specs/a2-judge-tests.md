@@ -404,12 +404,12 @@ Every [U] or [I] judge evaluation in this document also checks:
 | each user message | 2,000 scalar values: kept whole | 2,001: cut, ends with `[cut 1]`, which doesn't count toward the 2,000 (I4) |
 | each `summary` (earlier action, denial, task allow) | 300: whole | 301: cut, `[cut 1]` |
 | each rule display | 300: whole | 301: cut, `[cut 1]` |
-| user messages | 20 newest kept | 21: the oldest left out |
+| user messages | 20 kept: the task's first and the newest 19 | 21: the first kept, the second left out; 40: the first and the newest 19 (I4; Paril, 11 Dec) |
 | earlier actions | 50 newest | 51: the oldest left out |
 | deny rules | 100 | 101: the first 100 as given are kept, the 101st left out, no marker |
 | denials | 50 | 51: the newest 50 are kept, the oldest left out, no marker |
 | each evidence list | 50 | 51: the first 50 as given are kept, the 51st left out, no marker |
-| user messages in all | 8,000 | 8,001: the oldest messages dropped whole until the rest fit, no marker (I4) |
+| user messages in all | 8,000 | 8,001: messages dropped whole from the middle, the oldest after the first first, until the rest fit; the task's first message stays; six of 2,000 keep the first and the newest three; no marker (I4; Paril, 11 Dec) |
 
 - Entries dropped by a list cap or by the whole cap leave no marker (I4). Which end each list keeps is I4's (8ef540e): earlier actions, messages and denials the newest; deny rules and every evidence list the first as given.
 - [U] Field caps count raw values (an escaped `<` is one), in Unicode scalar values: a message of 2,000 `😀` is kept whole, 2,001 is cut with `[cut 1]`; a cut never splits a scalar value.
@@ -417,10 +417,10 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 **T-A2-39 The whole-rendering cap: what goes first**
 - Verifies: I4, A2-A10.
-- [U] An input whose rendered JSON, escapes included, passes 24,000 (I4) with 50 earlier actions and 20 messages: the oldest earlier actions are left out first, one by one, until it fits; when none are left, the oldest messages go next. The rendering is ≤ 24,000.
+- [U] An input whose rendered JSON, escapes included, passes 24,000 (I4) with 50 earlier actions and 20 messages: the oldest earlier actions are left out first, one by one, until it fits; when none are left, messages go next from the middle, the oldest after the task's first message first; the first message is never dropped, also when it is 2,000 `<` that render as about 12,000 characters. The rendering is ≤ 24,000.
 - [U] `action`, every `taskDenials` entry and every evidence entry are present in every such rendering, unchanged.
-- [U] The 24,000 cap counts the rendered JSON, escapes included, and is checked once for both stages (the decide and chat forms carry the same rendering). A command of 4,000 `<` is within its field cap but renders as 24,000 escaped characters, so the rendering passes 24,000 on its own: `UNAV(inputTooLarge)`, no call. If `action`, the deny rules, the denials and the evidence alone pass 24,000, the same.
-- [P] For random inputs within the per-field caps: the rendering is ≤ 24,000, or the judge returns `UNAV(inputTooLarge)` with no call (I4); whatever is kept is a newest-first suffix of each list.
+- [U] The 24,000 cap counts the rendered JSON, escapes included, and is checked once for both stages (the decide and chat forms carry the same rendering). A command of 4,000 `<` is within its field cap but renders as 24,000 escaped characters, so the rendering passes 24,000 on its own: `UNAV(inputTooLarge)`, no call. If `action`, the deny rules, the denials and the evidence alone pass 24,000, the same. Coder's reading, open to Paril: the task's first message is never dropped, so 60 deny rules of 300 characters (about 18,200 rendered) with a first message of 2,000 `<` (about 12,000) also give `UNAV(inputTooLarge)`, though the rest alone fits.
+- [P] For random inputs within the per-field caps: the rendering is ≤ 24,000, or the judge returns `UNAV(inputTooLarge)` with no call (I4); whatever is kept is a newest suffix of earlier actions, and the task's first message plus a newest suffix of the rest of the messages.
 - Runs: [U] + [P].
 
 **T-A2-40 An action that can't fit is not judged**
