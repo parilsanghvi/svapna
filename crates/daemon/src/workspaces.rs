@@ -92,6 +92,7 @@ fn broadcast(shared: &Shared, params: &ChatWorkspaceParams) {
     shared
         .chats
         .broadcast(&workspace_key(&chat), method::CHAT_WORKSPACE, &line(params));
+    shared.chats.workspace_moved(&chat);
 }
 
 impl WorkspaceHub {
@@ -346,16 +347,10 @@ pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
 
 // WIP (A3): the judge roles are not read from config yet (A2 R1, A3 U5), and no test seams are wired.
 fn auto_services(shared: &Arc<Shared>) -> svapna_agent::auto::AutoServices {
-    let provider: Arc<dyn svapna_provider::Provider> = Arc::new(shared.services.provider.clone());
-    let (judge, _warnings) = svapna_judge::Judge::from_config(
-        &svapna_judge::JudgeConfig::default(),
-        provider,
-        Arc::clone(&shared.services.clock),
-    );
     svapna_agent::auto::AutoServices {
-        judge: Arc::new(judge),
+        judge: Arc::clone(&shared.auto.judge),
         meter_provider: svapna_store::Provider::Gemini,
-        seams: svapna_agent::auto::AutoSeams::default(),
+        seams: shared.auto.seams.clone(),
     }
 }
 

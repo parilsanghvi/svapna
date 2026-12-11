@@ -563,8 +563,12 @@ impl Loop {
     }
 
     /// The lasting causes that make Auto act like Ask, with `noClone` for a workspace this run can't write (A3 D1).
-    fn degraded(&self) -> Vec<AutoDegraded> {
-        let mut causes = self.rec.sink.auto_degraded(&self.rec.chat_id);
+    async fn degraded(&self) -> Vec<AutoDegraded> {
+        let sink = Arc::clone(&self.rec.sink);
+        let chat = self.rec.chat_id.clone();
+        let mut causes = blocking(move || sink.auto_degraded(&chat))
+            .await
+            .unwrap_or_else(|| vec![AutoDegraded::NoClone]);
         if self.workspace.writable != Writable::Yes && !causes.contains(&AutoDegraded::NoClone) {
             let at = causes
                 .iter()
@@ -615,7 +619,11 @@ impl Loop {
             let chat = self.rec.chat_id.clone();
             let chat_mode = self.rec.sink.mode(&chat);
             let in_auto = chat_mode == ChatMode::Auto;
-            let causes = if in_auto { self.degraded() } else { Vec::new() };
+            let causes = if in_auto {
+                self.degraded().await
+            } else {
+                Vec::new()
+            };
             let live = in_auto && causes.is_empty();
             let mode = match (live, in_auto) {
                 (true, _) => Mode::Auto,

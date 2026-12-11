@@ -71,6 +71,8 @@ pub struct Shared {
     pub rules: Arc<svapna_agent::RulesBook>,
     /// The shell commands run in, found once at start and again when a workspace becomes ready (P2.3 B3).
     pub shell: std::sync::Mutex<Option<Arc<svapna_agent::shell::Shell>>>,
+    /// Auto's notices, degraded causes and judge (A3).
+    pub auto: Arc<crate::auto::AutoHub>,
 }
 
 /// The shell commands run in, found now if it was not yet (P2.3 B3). Blocking.
@@ -432,13 +434,30 @@ impl Connection {
                     self.drain_outbox().await;
                     self.reply_chat(id, method::TASK_BRING_BACK, outcome).await;
                 }
-                _ => {
-                    self.reply_error(Some(id), Some(&method), ErrorCode::MethodNotFound)
-                        .await;
-                }
+                _ => self.auto_method(id, &method, params).await,
             },
         }
         Flow::Continue
+    }
+
+    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8); any other method is not found.
+    async fn auto_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
+        match method {
+            method::AUTO_NOTICE_ACKNOWLEDGE => {
+                let outcome = crate::auto::acknowledge(&self.shared, params.as_ref()).await;
+                self.reply_chat(id, method::AUTO_NOTICE_ACKNOWLEDGE, outcome)
+                    .await;
+            }
+            method::PERMISSION_SCRIPT_TEXT => {
+                let outcome = crate::auto::script_text(&self.shared, params.as_ref()).await;
+                self.reply_chat(id, method::PERMISSION_SCRIPT_TEXT, outcome)
+                    .await;
+            }
+            _ => {
+                self.reply_error(Some(id), Some(method), ErrorCode::MethodNotFound)
+                    .await;
+            }
+        }
     }
 
     /// `task.markDone`, `task.close` and `task.discard` (P2.5 X5): the events the method stored go out before its answer (Q27).

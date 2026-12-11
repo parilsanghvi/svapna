@@ -2,8 +2,8 @@
 
 use serde_json::{Map, Value, json};
 use svapna_protocol::{
-    ChatEvent, HarnessNoteKind, TaskChecks, TaskClosedAs, TaskClosedBy, TaskFlag, TaskRunState,
-    WorkspaceKind, WorkspaceState,
+    ChatEvent, HarnessNoteKind, JudgeUsage, RoleUsage, TaskChecks, TaskClosedAs, TaskClosedBy,
+    TaskFlag, TaskRunState, TaskUsage, WorkspaceKind, WorkspaceState,
 };
 use svapna_store::{ChatId, Store, StoreError, WorkspaceRecord};
 
@@ -432,9 +432,73 @@ fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
+/// The agent's meter role.
+const AGENT_ROLE: &str = "wake";
+
+fn add(total: Option<u64>, row: Option<u64>) -> Option<u64> {
+    Some(total? + row?)
+}
+
+/// A3 U2: the task's usage from its meter rows by role, a token sum null when any row's is; `escalations` counts its `judgeCall` records marked `strongReason: notSure`. `None` when the rows can't be read. Blocking.
+#[must_use]
+pub fn task_usage(store: &Store, chat: &ChatId, task_id: &str) -> Option<TaskUsage> {
+    let rows = store.meter_rows().ok()?;
+    let mut usage = TaskUsage {
+        agent: RoleUsage {
+            input_tokens: Some(0),
+            cached_input_tokens: Some(0),
+            output_tokens: Some(0),
+            ..RoleUsage::default()
+        },
+        judge: JudgeUsage {
+            input_tokens: Some(0),
+            cached_input_tokens: Some(0),
+            output_tokens: Some(0),
+            ..JudgeUsage::default()
+        },
+    };
+    for row in rows.iter().filter(|r| r.owner == task_id) {
+        let judge = &mut usage.judge;
+        let agent = &mut usage.agent;
+        let (calls, input, cached, output) = match row.role.as_str() {
+            AGENT_ROLE => (
+                &mut agent.calls,
+                &mut agent.input_tokens,
+                &mut agent.cached_input_tokens,
+                &mut agent.output_tokens,
+            ),
+            "judgeLight" | "judgeStrong" => (
+                &mut judge.calls,
+                &mut judge.input_tokens,
+                &mut judge.cached_input_tokens,
+                &mut judge.output_tokens,
+            ),
+            _ => continue,
+        };
+        *calls += row.calls;
+        *input = add(*input, row.input_tokens);
+        *cached = add(*cached, row.cached_input_tokens);
+        *output = add(*output, row.output_tokens);
+    }
+    usage.judge.escalations = store.read_log(chat).map_or(0, |log| {
+        let marked = log.iter().filter(|r| {
+            r.get("type").and_then(Value::as_str) == Some("judgeCall")
+                && r.get("taskId").and_then(Value::as_str) == Some(task_id)
+                && r.get("strongReason").and_then(Value::as_str) == Some("notSure")
+        });
+        u64::try_from(marked.count()).unwrap_or(u64::MAX)
+    });
+    Some(usage)
+}
+
 /// C1 step 2's event.
 #[must_use]
-pub fn finished_event(task_id: &str, kind: CloseKind, done: &Committed) -> ChatEvent {
+pub fn finished_event(
+    task_id: &str,
+    kind: CloseKind,
+    done: &Committed,
+    usage: Option<TaskUsage>,
+) -> ChatEvent {
     ChatEvent::TaskFinished {
         task_id: task_id.to_owned(),
         by: kind.by,
@@ -443,7 +507,7 @@ pub fn finished_event(task_id: &str, kind: CloseKind, done: &Committed) -> ChatE
         files_changed: count(done.files.len()),
         checks: TaskChecks::NoneRan,
         flags: done.flags.clone(),
-        usage: None,
+        usage,
     }
 }
 
@@ -478,12 +542,12 @@ pub fn finished_mirror(
 
 /// X4's event.
 #[must_use]
-pub fn discarded_event(task_id: &str, done: &Discarded) -> ChatEvent {
+pub fn discarded_event(task_id: &str, done: &Discarded, usage: Option<TaskUsage>) -> ChatEvent {
     ChatEvent::TaskDiscarded {
         task_id: task_id.to_owned(),
         files_discarded: count(done.files.len()),
         flags: done.flags.clone(),
-        usage: None,
+        usage,
     }
 }
 

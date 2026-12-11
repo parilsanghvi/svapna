@@ -1,5 +1,6 @@
 //! The svapna daemon (P1.1 to P1.4); the binary only prepares home and the log and calls [`run`], so tests can start one in-process (P1.3 F1, V18).
 
+mod auto;
 mod chats;
 mod conn;
 pub mod log;
@@ -32,6 +33,8 @@ use tokio::task::JoinSet;
 /// The provider crate, for callers of the test-only constructor.
 pub use svapna_provider as provider;
 
+pub use auto::AutoSetup;
+
 /// Exit code for a failed start-up before the pipe exists.
 pub const EXIT_STARTUP_FAILED: u8 = 1;
 
@@ -58,6 +61,8 @@ pub struct Services {
     pub clones_root: PathBuf,
     /// Test-only: the shell commands run in, in place of the one found on the system (P2.3 B3).
     pub shell: Option<Arc<svapna_agent::shell::Shell>>,
+    /// Test-only inputs for Auto (A3); empty in the product.
+    pub auto: AutoSetup,
 }
 
 /// A gate queued resumes wait behind until it opens (P1.5 W6, test-only).
@@ -125,6 +130,7 @@ impl Services {
             clones_root: svapna_winsys::folders::profile_dir()?
                 .join(svapna_agent::workspace::CLONES_FOLDER),
             shell: None,
+            auto: AutoSetup::default(),
         })
     }
 }
@@ -178,24 +184,33 @@ struct Bound {
     token: Secret,
     version: BuildVersion,
     home: PathBuf,
-    config_warning: Option<ConfigWarningParams>,
+    config_warnings: Vec<ConfigWarning>,
     resolver: Arc<ProjectResolver>,
     store: Arc<Store>,
     config: Config,
     agent_job: Arc<svapna_agent::shell::AgentJob>,
 }
 
-/// The config warnings as sent to clients after the handshake (C3, S14).
-fn config_warning_params(warnings: &[ConfigWarning]) -> Option<ConfigWarningParams> {
-    if warnings.is_empty() {
+/// The config warnings as sent to clients after the handshake (C3, S14), the judge's after the store's, each key once (A3 U5).
+fn config_warning_params(
+    warnings: &[ConfigWarning],
+    judge: &[svapna_judge::ConfigWarning],
+) -> Option<ConfigWarningParams> {
+    if warnings.is_empty() && judge.is_empty() {
         return None;
     }
+    let mut keys: Vec<String> = Vec::new();
+    let named = warnings
+        .iter()
+        .filter_map(ConfigWarning::key)
+        .chain(judge.iter().map(svapna_judge::ConfigWarning::key));
+    for key in named {
+        if !keys.iter().any(|k| k == key) {
+            keys.push(key.to_owned());
+        }
+    }
     Some(ConfigWarningParams {
-        keys: warnings
-            .iter()
-            .filter_map(ConfigWarning::key)
-            .map(str::to_owned)
-            .collect(),
+        keys,
         unreadable: warnings.contains(&ConfigWarning::Unreadable),
     })
 }
@@ -280,12 +295,35 @@ fn bind(home: &Path) -> Result<Bound, StartFailure> {
         token,
         version,
         home: home.to_path_buf(),
-        config_warning: config_warning_params(&config.warnings),
+        config_warnings: config.warnings,
         resolver: Arc::new(ProjectResolver::new(Arc::clone(&store), git)),
         store,
         config: config.config,
         agent_job: Arc::new(agent_job),
     })
+}
+
+/// The judge every run uses: the test's, or A2's from `models.judgeLight` and `models.judgeStrong` with its config warnings (A2 R1, A3 U5).
+fn judge_for(
+    services: &Services,
+    config: &Config,
+) -> (
+    Arc<dyn svapna_agent::auto::AutoJudge>,
+    Vec<svapna_judge::ConfigWarning>,
+) {
+    if let Some(judge) = &services.auto.judge {
+        return (Arc::clone(judge), Vec::new());
+    }
+    let judge_config = svapna_judge::JudgeConfig {
+        judge_light: config.role_model("judgeLight").map(str::to_owned),
+        judge_strong: config.role_model("judgeStrong").map(str::to_owned),
+    };
+    let (judge, warnings) = svapna_judge::Judge::from_config(
+        &judge_config,
+        Arc::new(services.provider.clone()),
+        Arc::clone(&services.clock),
+    );
+    (Arc::new(judge), warnings)
 }
 
 /// The state every connection shares, built from a bound pipe.
@@ -299,12 +337,15 @@ fn make_shared(
         token,
         version,
         home: bound_home,
-        config_warning,
+        config_warnings,
         resolver,
         store,
         config,
         agent_job,
     } = bound;
+    let (judge, judge_warnings) = judge_for(&services, &config);
+    let auto = Arc::new(auto::AutoHub::new(services.auto.clone(), &store, judge));
+    let config_warning = config_warning_params(&config_warnings, &judge_warnings);
     let rules = Arc::new(svapna_agent::RulesBook::new(bound_home.clone()));
     let fixed_shell = services.shell.clone();
     let chats = Arc::new(chats::ChatHub::default());
@@ -329,7 +370,14 @@ fn make_shared(
         agent_job,
         rules,
         shell: std::sync::Mutex::new(fixed_shell),
+        auto,
     });
+    let weak = Arc::downgrade(&shared);
+    shared.chats.set_workspace_hook(Arc::new(move |chat| {
+        if let Some(shared) = weak.upgrade() {
+            auto::refresh_soon(&shared, chat);
+        }
+    }));
     (listener, shared)
 }
 

@@ -125,7 +125,7 @@ pub trait EventSink: Send + Sync {
         let _ = (chat_id, pending, last_seq);
     }
 
-    /// Every lasting cause that makes Auto act like Ask for the chat, in A3 D1's order, whatever its mode.
+    /// Every lasting cause that makes Auto act like Ask for the chat, in A3 D1's order, whatever its mode. Blocking.
     fn auto_degraded(&self, chat_id: &ChatId) -> Vec<AutoDegraded> {
         let _ = chat_id;
         Vec::new()
@@ -1295,9 +1295,20 @@ impl Loop {
         );
         let mut stored = Map::new();
         stored.insert(task::MIRROR_FIELD.to_owned(), Value::Object(mirror.clone()));
+        let usage = {
+            let store = Arc::clone(&self.rec.store);
+            let chat = self.rec.chat_id.clone();
+            let task_id = self.rec.task_id.clone();
+            blocking(move || task::task_usage(&store, &chat, &task_id))
+                .await
+                .flatten()
+        };
         let seq = self
             .rec
-            .put(task::finished_event(&self.rec.task_id, kind, &done), stored)
+            .put(
+                task::finished_event(&self.rec.task_id, kind, &done, usage),
+                stored,
+            )
             .await?;
         let store = Arc::clone(&self.rec.store);
         let chat = self.rec.chat_id.clone();
