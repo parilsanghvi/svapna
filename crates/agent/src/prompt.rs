@@ -54,7 +54,7 @@ pub fn system_prompt() -> Result<SystemPrompt<'static>, PromptError> {
     parse_system_prompt(SYSTEM_PROMPT_SOURCE)
 }
 
-/// The judge's classes as the system prompt will name them once Auto is released, one line each in table order (A3 T2); the shipped prompt holds them back until then.
+/// The judge's classes as the system prompt names them, one line each in table order (A3 T2).
 #[must_use]
 pub fn class_lines(table: &svapna_judge::ClassTable) -> String {
     table.classes().iter().fold(String::new(), |mut out, c| {
@@ -68,27 +68,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_line_per_class_in_table_order() {
-        let table = svapna_judge::ClassTable::shipped();
-        let lines = class_lines(table);
-        let want: Vec<String> = table
-            .classes()
-            .iter()
-            .map(|c| format!("  - {}: {}.", c.name, c.meaning))
-            .collect();
-        assert_eq!(lines.lines().collect::<Vec<_>>(), want);
-    }
-
-    #[test]
-    fn held_back_until_auto_is_released() {
-        if svapna_protocol::AUTO_RELEASED {
-            return;
-        }
+    fn names_every_class_as_the_table_renders_them() {
         let lines = class_lines(svapna_judge::ClassTable::shipped());
-        assert_eq!(system_prompt().expect("prompt").version, 4);
-        for line in lines.lines() {
-            assert!(!SYSTEM_PROMPT_SOURCE.contains(line), "{line}");
-        }
-        assert!(!SYSTEM_PROMPT_SOURCE.contains("stays blocked"));
+        assert!(SYSTEM_PROMPT_SOURCE.contains(&lines), "{lines}");
     }
 }

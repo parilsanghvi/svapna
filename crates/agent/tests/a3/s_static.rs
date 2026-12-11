@@ -92,7 +92,7 @@ fn t04_constants() {
     const _: u32 = svapna_protocol::AUTO_NOTICE_VERSION;
     const _: bool = svapna_protocol::AUTO_RELEASED;
     const { assert!(svapna_protocol::AUTO_NOTICE_VERSION >= 1) };
-    const { assert!(!svapna_protocol::AUTO_RELEASED, "P-A5") };
+    const { assert!(svapna_protocol::AUTO_RELEASED, "released (Paril, 11 Dec)") };
     let ts = read("app/src/generated/AutoConstants.ts");
     assert!(
         ts.contains(&format!(
@@ -101,7 +101,7 @@ fn t04_constants() {
         )),
         "{ts}"
     );
-    assert!(ts.contains("export const AUTO_RELEASED = false;"), "{ts}");
+    assert!(ts.contains("export const AUTO_RELEASED = true;"), "{ts}");
     assert!(!svapna_judge::ClassTable::shipped().light.light_final);
     let toml = read("crates/judge/data/classes.toml");
     assert!(toml.contains("lightFinal = false"), "classes.toml");
@@ -125,24 +125,21 @@ fn t89_no_live_provider() {
     }
 }
 
-/// T-A3-75 [U] (T2 as Paril changed it, 11 Dec): while `AUTO_RELEASED` is false the shipped prompt stays at version 4 with no class lines and no block text.
+/// T-A3-75 [U] (T2, Paril 11 Dec): once `AUTO_RELEASED` is true the shipped prompt is version 5, names every class with its meaning, and says a blocked action stays blocked.
 #[test]
-fn t75_prompt_held_until_release() {
+fn t75_prompt_released() {
     let source = svapna_agent::prompt::SYSTEM_PROMPT_SOURCE;
     let prompt = svapna_agent::system_prompt().expect("prompt");
-    if svapna_protocol::AUTO_RELEASED {
-        return;
-    }
-    assert_eq!(prompt.version, 4);
+    assert_eq!(prompt.version, 5);
     for c in svapna_judge::ClassTable::shipped().classes() {
         assert!(
-            !source.contains(&format!("{}: {}", c.name, c.meaning)),
+            source.contains(&format!("{}: {}", c.name, c.meaning)),
             "{}",
             c.id
         );
     }
-    assert!(!source.contains("stays blocked"));
-    assert!(!source.contains("may be blocked"));
+    assert!(source.contains("stays blocked"));
+    assert!(source.contains("may be blocked"));
 }
 
 /// T-A3-75 [S]: the class-line renderer follows the table it is given: one line per class, name and meaning, in table order, and a changed meaning in a test copy of `classes.toml` changes its lines.

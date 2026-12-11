@@ -34,7 +34,7 @@ No case is skipped: the code matched every case.
 
 Decided context, tested as if written (cases name these labels):
 
-- **D-A5** A5 is postponed: `AUTO_RELEASED = false` and `lightFinal = false`. No A4 case makes a live call or needs a release build; availability comes only from FR's `chat.list` answer.
+- **D-A5** A5 is postponed: `AUTO_RELEASED = false` and `lightFinal = false`. No A4 case makes a live call or needs a release build; availability comes only from FR's `chat.list` answer. (Paril, 11 Dec: `AUTO_RELEASED` is now true; `lightFinal` stays false and tests still make no live call.)
 - **D-LBL** A3 shipped the interim copy "Auto", "Allow for this task" (key `T`), "Allowed for this task", and the fixed label "Unknown class" for a class id the table doesn't hold. A4's B1, B3 and I1 keep the first three; "Unknown class" comes from the daemon as `class.label` (see Q4).
 - **D-SP** The system prompt's Auto bullets are held until Auto is released (A3 T2). No A4 case touches the system prompt.
 - **D-STK** Sticky denials apply in Ask and Accept edits too: a prompt after a deny in the task comes with `stop.kind: deniedInTask` (or `blockedInTask`) and offers allow once and deny only, in any mode.

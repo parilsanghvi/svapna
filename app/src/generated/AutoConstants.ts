@@ -2,4 +2,4 @@
 
 export const AUTO_NOTICE_VERSION = 1;
 
-export const AUTO_RELEASED = false;
+export const AUTO_RELEASED = true;
