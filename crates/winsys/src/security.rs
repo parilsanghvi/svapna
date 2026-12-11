@@ -16,9 +16,10 @@ use windows_sys::Win32::Security::Authorization::{
 };
 use windows_sys::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
-    DACL_SECURITY_INFORMATION, GetAce, GetAclInformation, GetSecurityDescriptorControl,
-    GetTokenInformation, INHERITED_ACE, PSECURITY_DESCRIPTOR, PSID, SE_DACL_PROTECTED,
-    SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+    CheckTokenMembership, CreateWellKnownSid, DACL_SECURITY_INFORMATION, GetAce, GetAclInformation,
+    GetSecurityDescriptorControl, GetTokenInformation, INHERITED_ACE, PSECURITY_DESCRIPTOR, PSID,
+    SE_DACL_PROTECTED, SECURITY_ATTRIBUTES, SECURITY_MAX_SID_SIZE, TOKEN_ELEVATION, TOKEN_QUERY,
+    TOKEN_USER, TokenElevation, TokenUser, WinBuiltinAdministratorsSid,
 };
 use windows_sys::Win32::Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL};
 use windows_sys::Win32::System::Threading::{
@@ -108,6 +109,60 @@ fn token_user_sid_of_process(process: HANDLE) -> io::Result<String> {
     // SAFETY: on success the buffer starts with a TOKEN_USER whose SID points into the same, still-live buffer.
     let sid = unsafe { (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid };
     sid_to_string(sid)
+}
+
+/// Whether this process runs elevated: its token says so, or the Administrators group is enabled in it (A3 D2).
+/// # Errors
+/// Fails if the token can't be read.
+pub fn process_elevated() -> io::Result<bool> {
+    let mut token: HANDLE = ptr::null_mut();
+    // SAFETY: GetCurrentProcess returns a pseudo-handle; `token` is a valid out pointer.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: OpenProcessToken succeeded, so `token` is a handle we own.
+    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
+    let mut needed = 0u32;
+    let size = u32::try_from(std::mem::size_of::<TOKEN_ELEVATION>()).unwrap_or(u32::MAX);
+    // SAFETY: `elevation` is a writable TOKEN_ELEVATION of exactly the size passed.
+    let ok = unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TokenElevation,
+            (&raw mut elevation).cast(),
+            size,
+            &raw mut needed,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if elevation.TokenIsElevated != 0 {
+        return Ok(true);
+    }
+    let mut sid = [0u8; SECURITY_MAX_SID_SIZE as usize];
+    let mut sid_size = SECURITY_MAX_SID_SIZE;
+    // SAFETY: `sid` is a writable buffer of `sid_size` bytes; no domain SID is needed for a builtin group.
+    let made = unsafe {
+        CreateWellKnownSid(
+            WinBuiltinAdministratorsSid,
+            ptr::null_mut(),
+            sid.as_mut_ptr().cast(),
+            &raw mut sid_size,
+        )
+    };
+    if made == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut member = 0;
+    // SAFETY: a null token checks the calling thread's effective token; `sid` holds a valid SID.
+    let ok =
+        unsafe { CheckTokenMembership(ptr::null_mut(), sid.as_mut_ptr().cast(), &raw mut member) };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(member != 0)
 }
 
 /// Converts a binary SID to its string form.

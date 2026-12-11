@@ -1,5 +1,6 @@
 //! Every wire type of svapna's daemon protocol (P1.1 P1); the TypeScript types are generated (P2).
 
+mod auto;
 mod chat;
 mod envelope;
 mod error;
@@ -9,6 +10,13 @@ mod secret;
 mod version;
 mod workspace;
 
+pub use auto::{
+    AUTO_NOTICE_VERSION, AUTO_RELEASED, AutoAvailability, AutoClass, AutoDegraded,
+    AutoNoticeAcknowledgeParams, AutoNoticeAcknowledgeResult, AutoNoticeStatusParams, AutoOutcome,
+    AutoStage, BlockEntry, ChatAutoDegradedParams, DiffAgainst, DiffEntry, JudgeCause, JudgeUsage,
+    PermissionScriptTextParams, PermissionScriptTextResult, PromptStop, RoleUsage, ScriptPin,
+    ScriptView, TaskUsage, Unheld,
+};
 pub use chat::{
     BringBackHeldReason, ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult,
     ChatEvent, ChatGetParams, ChatGetResult, ChatInfo, ChatListParams, ChatListResult,
@@ -47,8 +55,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 8 since the handoff note (CH5).
-pub const PROTOCOL_VERSION: u32 = 8;
+/// The protocol version, raised on any incompatible wire change: 9 since Auto mode (A3 PR3).
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -129,6 +137,14 @@ pub mod method {
     pub const TASK_DISCARD: &str = "task.discard";
     /// Brings a chat's finished tasks not yet brought back into the user's checkout (P2.8 H3).
     pub const TASK_BRING_BACK: &str = "task.bringBack";
+    /// Acknowledges a project's Auto risk notice (A3 M5).
+    pub const AUTO_NOTICE_ACKNOWLEDGE: &str = "autoNotice.acknowledge";
+    /// The notification of a project's acknowledged notice version (A3 M5).
+    pub const AUTO_NOTICE_STATUS: &str = "autoNotice.status";
+    /// The notification of a chat's degraded Auto causes (A3 D3).
+    pub const CHAT_AUTO_DEGRADED: &str = "chat.autoDegraded";
+    /// Reads the whole kept copy of a script a prompt showed (A3 S8).
+    pub const PERMISSION_SCRIPT_TEXT: &str = "permission.scriptText";
 }
 
 /// Params of `provider.hasKey` (P1.6 I6).

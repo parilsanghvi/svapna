@@ -13,6 +13,8 @@ pub enum ChatMode {
     Ask,
     /// Edits and writes inside the workspace are allowed (P2.1 E3).
     AcceptEdits,
+    /// The agent acts without asking within code limits and a model judge (A3 M1).
+    Auto,
 }
 
 /// One kind of reason behind a verdict (P2.1 V1), as a prompt lists it.
@@ -54,6 +56,10 @@ pub enum PermissionReason {
     Powershell,
     /// The scripts rule stopped an allow rule.
     ScriptChanged,
+    /// The judge decides this unit in Auto (A1 R1).
+    AutoJudge,
+    /// A run of a file neither in the starting snapshot nor pinned (A1 O3).
+    UnpinnedRun,
 }
 
 /// The user's answer to a prompt (P2.4 A3).
@@ -63,10 +69,12 @@ pub enum PermissionReason {
 pub enum PermissionAnswer {
     /// Run this call once; for an init offer, yes (N2).
     AllowOnce,
-    /// Run it and write the offered rule (AU1).
+    /// Run it and write the offered rule (AU1); labelled "Allow and remember" (A3 P4).
     AlwaysAllow,
     /// Don't run it; for an init offer, no (N2).
     Deny,
+    /// Run it once; evidence for the same action key for the rest of the task (A3 P7).
+    AllowForTask,
 }
 
 /// Params of `permission.answer` (P2.4 A3).

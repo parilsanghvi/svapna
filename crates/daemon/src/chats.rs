@@ -17,8 +17,8 @@ use svapna_agent::{
     task_record,
 };
 use svapna_protocol::{
-    ChatCancelResult, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult, ChatInfo,
-    ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatResumeResult,
+    AutoDegraded, ChatCancelResult, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult,
+    ChatInfo, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatResumeResult,
     ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatStateChangedParams,
     ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult,
     InvalidParamsReason, JsonRpcVersion, Notification, PermissionAnswerParams, QueueNotice,
@@ -31,7 +31,7 @@ use svapna_store::{
     ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Provider as MeterProvider, QUEUE_ID_FIELD,
     QueueEntry, Store, StoreError, WorkspaceRecord, rfc3339_utc, user_message_from_wire,
 };
-use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 
 use crate::conn::Shared;
 use crate::outbox::{MAX_BYTES, MAX_EVENTS, Outbox, PushError};
@@ -76,6 +76,10 @@ struct RunRt {
 struct PendingAsk {
     ask_id: String,
     always_allow: bool,
+    /// The answers offered (A3 P1); empty takes every answer but Always allow and allow for this task.
+    offers: Vec<svapna_protocol::PermissionAnswer>,
+    /// The chat's mode when it was raised (A3 P10).
+    mode: ChatMode,
     /// Taken by the first valid answer (A3).
     tx: Option<oneshot::Sender<AnswerRequest>>,
 }
@@ -86,6 +90,8 @@ struct ChatRt {
     ask: Option<PendingAsk>,
     /// The chat's mode from its records; `None` for a chat with no `modeChanged`, which is `ask` (P2.4 M1, M2).
     mode: Option<ChatMode>,
+    /// The mode as it changes, for a judge call in flight (A3 M9).
+    mode_tx: Option<watch::Sender<ChatMode>>,
     run: Option<RunRt>,
     /// A queued resume, with its task (R3, R5).
     queued: Option<String>,
@@ -156,12 +162,25 @@ impl HubState {
 }
 
 /// The chats' runs and subscriptions.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct ChatHub {
     state: Mutex<HubState>,
     runs_done: Notify,
     /// Every handshaken connection's outbox, for broadcasts (P1.6 I4, I7, Q4).
     listeners: Mutex<HashMap<u64, Weak<Outbox>>>,
+    /// Run when a chat's workspace record is sent (A3 D3).
+    workspace_hook: std::sync::OnceLock<WorkspaceHook>,
+}
+
+/// What runs when a chat's workspace record is sent.
+pub type WorkspaceHook = Arc<dyn Fn(&ChatId) + Send + Sync>;
+
+impl std::fmt::Debug for ChatHub {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChatHub")
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
 }
 
 fn queued_messages(entries: &[QueueEntry]) -> Vec<QueuedMessage> {
@@ -554,13 +573,16 @@ impl ChatHub {
         last_seq: u64,
         (last_activity_at, title): (Option<String>, Option<String>),
     ) {
+        let pending = self.pending_ask_info(chat);
         let params = ChatStateChangedParams {
             chat_id: chat.as_str().to_owned(),
             state: wire_state(state),
             last_seq,
-            pending_ask: self.pending_ask(chat),
+            pending_ask: pending.is_some(),
             last_activity_at,
             title,
+            pending_ask_id: pending.as_ref().map(|(id, _)| id.clone()),
+            pending_ask_mode: pending.map(|(_, mode)| mode),
         };
         let line = notification_line(
             method::CHAT_STATE_CHANGED,
@@ -577,8 +599,17 @@ impl ChatHub {
             .is_some_and(|rt| rt.ask.is_some())
     }
 
+    /// The pending prompt's id and the mode it was raised in (A3 P10).
+    fn pending_ask_info(&self, chat: &ChatId) -> Option<(String, ChatMode)> {
+        self.lock()
+            .chats
+            .get(chat)
+            .and_then(|rt| rt.ask.as_ref())
+            .map(|a| (a.ask_id.clone(), a.mode))
+    }
+
     /// The chat's mode (P2.4 M1, M2).
-    fn mode(&self, chat: &ChatId) -> ChatMode {
+    pub(crate) fn mode(&self, chat: &ChatId) -> ChatMode {
         self.lock()
             .chats
             .get(chat)
@@ -587,7 +618,34 @@ impl ChatHub {
     }
 
     fn set_mode(&self, chat: &ChatId, mode: ChatMode) {
-        self.lock().chats.entry(chat.clone()).or_default().mode = Some(mode);
+        let mut state = self.lock();
+        let rt = state.chats.entry(chat.clone()).or_default();
+        rt.mode = Some(mode);
+        if let Some(tx) = &rt.mode_tx {
+            tx.send_replace(mode);
+        }
+    }
+
+    /// The chat's mode as it changes (A3 M9).
+    fn mode_watch(&self, chat: &ChatId) -> watch::Receiver<ChatMode> {
+        let mut state = self.lock();
+        let rt = state.chats.entry(chat.clone()).or_default();
+        let mode = rt.mode.unwrap_or_default();
+        rt.mode_tx
+            .get_or_insert_with(|| watch::Sender::new(mode))
+            .subscribe()
+    }
+
+    /// Called whenever a chat's workspace record is sent, so Auto's causes follow it (A3 D3).
+    pub fn set_workspace_hook(&self, hook: WorkspaceHook) {
+        let _ = self.workspace_hook.set(hook);
+    }
+
+    /// Runs the workspace hook for the chat.
+    pub fn workspace_moved(&self, chat: &ChatId) {
+        if let Some(hook) = self.workspace_hook.get() {
+            hook(chat);
+        }
     }
 
     /// Holds a prompt for `permission.answer` (P2.4 A1, A2).
@@ -596,6 +654,8 @@ impl ChatHub {
         self.lock().chats.entry(chat.clone()).or_default().ask = Some(PendingAsk {
             ask_id: ask.ask_id,
             always_allow: ask.always_allow,
+            offers: ask.offers,
+            mode: ask.mode,
             tx: Some(tx),
         });
         rx
@@ -623,7 +683,16 @@ impl ChatHub {
             .and_then(|rt| rt.ask.as_mut())
             .filter(|a| a.ask_id == ask_id && a.tx.is_some())
             .ok_or(InvalidParamsReason::NotPending)?;
-        if answer == svapna_protocol::PermissionAnswer::AlwaysAllow && !pending.always_allow {
+        let offered = if pending.offers.is_empty() {
+            match answer {
+                svapna_protocol::PermissionAnswer::AlwaysAllow => pending.always_allow,
+                svapna_protocol::PermissionAnswer::AllowForTask => false,
+                _ => true,
+            }
+        } else {
+            pending.offers.contains(&answer)
+        };
+        if !offered {
             return Err(InvalidParamsReason::NotOffered);
         }
         pending.tx.take().ok_or(InvalidParamsReason::NotPending)
@@ -1081,6 +1150,7 @@ struct RunSink {
     hub: Arc<ChatHub>,
     store: Arc<Store>,
     claim: u64,
+    shared: Arc<Shared>,
 }
 
 impl EventSink for RunSink {
@@ -1145,6 +1215,20 @@ impl EventSink for RunSink {
             last_seq,
             self.store.sidebar_fields(chat_id),
         );
+    }
+
+    fn auto_degraded(&self, chat_id: &ChatId) -> Vec<AutoDegraded> {
+        match self.store.chat_meta(chat_id) {
+            Ok(meta) => crate::auto::causes_of(&self.shared, chat_id, &meta.project_id),
+            Err(e) => {
+                tracing::warn!(chat = %chat_id, error = %e, "the chat's meta could not be read; Auto acts like Ask");
+                vec![AutoDegraded::NoClone]
+            }
+        }
+    }
+
+    fn mode_watch(&self, chat_id: &ChatId) -> Option<watch::Receiver<ChatMode>> {
+        Some(self.hub.mode_watch(chat_id))
     }
 }
 
@@ -1368,6 +1452,7 @@ fn wire_state(state: ChatState) -> svapna_protocol::ChatState {
 /// A chat's meta on the wire (M3), with its mode and whether a prompt is pending (P2.4 M2, A2).
 #[must_use]
 pub fn chat_info(meta: &ChatMeta, hub: &ChatHub) -> ChatInfo {
+    let pending = hub.pending_ask_info(&meta.chat_id);
     ChatInfo {
         chat_id: meta.chat_id.as_str().to_owned(),
         project_id: meta.project_id.as_str().to_owned(),
@@ -1382,7 +1467,17 @@ pub fn chat_info(meta: &ChatMeta, hub: &ChatHub) -> ChatInfo {
         title: meta.title.clone(),
         last_activity_at: meta.last_activity_at.clone(),
         project_path: None,
+        auto_notice_version: None,
+        auto_degraded: Vec::new(),
+        pending_ask_id: pending.as_ref().map(|(id, _)| id.clone()),
+        pending_ask_mode: pending.map(|(_, mode)| mode),
     }
+}
+
+/// The Auto fields of a chat's info: its project's acknowledged notice and its degraded causes, remembered as shown (A3 M8, D3). Blocking.
+fn fill_auto(shared: &Shared, info: &mut ChatInfo, meta: &ChatMeta) {
+    info.auto_notice_version = shared.auto.acknowledged(&meta.project_id);
+    info.auto_degraded = crate::auto::shown_causes(shared, &meta.chat_id, &meta.project_id);
 }
 
 /// Where the chat's project was last seen (sidebar T3), looked up once per project for a whole `chat.list`. Blocking.
@@ -1420,10 +1515,11 @@ fn open_task_flag(store: &Store, hub: &ChatHub, chat: &ChatId) -> bool {
 }
 
 /// `chat.list` (M3); a chat whose files cannot be read is left out with a diagnostics warning.
-pub async fn list(shared: &Shared) -> Result<Value, ChatError> {
+pub async fn list(shared: &Arc<Shared>) -> Result<Value, ChatError> {
     let store = Arc::clone(&shared.store);
     let hub = Arc::clone(&shared.workspaces);
     let chat_hub = Arc::clone(&shared.chats);
+    let task_shared = Arc::clone(shared);
     let chats = blocking(move || -> Result<Vec<ChatInfo>, StoreError> {
         let mut out = Vec::new();
         let mut seen = std::collections::HashMap::new();
@@ -1434,6 +1530,7 @@ pub async fn list(shared: &Shared) -> Result<Value, ChatError> {
                     info.project_path = project_path(&store, &mut seen, &meta.project_id);
                     info.workspace_state = workspaces::state_of(&hub, &store, &id);
                     info.open_task = open_task_flag(&store, &chat_hub, &id);
+                    fill_auto(&task_shared, &mut info, &meta);
                     out.push(info);
                 }
                 Err(e) => {
@@ -1445,27 +1542,35 @@ pub async fn list(shared: &Shared) -> Result<Value, ChatError> {
     })
     .await?
     .map_err(ChatError::Store)?;
-    serde_json::to_value(ChatListResult { chats }).map_err(|_| ChatError::Internal)
+    serde_json::to_value(ChatListResult {
+        chats,
+        auto_availability: Some(shared.auto.availability()),
+    })
+    .map_err(|_| ChatError::Internal)
 }
 
 /// `chat.get` (M3): the meta plus every stored event, stored-only fields removed (M6, G1, H13).
-pub async fn get(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
+pub async fn get(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
     let store = Arc::clone(&shared.store);
     let hub = Arc::clone(&shared.workspaces);
     let chat_hub = Arc::clone(&shared.chats);
-    let (loaded, workspace_state, open_task, project_path) = blocking(move || {
+    let task_shared = Arc::clone(shared);
+    let (loaded, workspace_state, open_task, project_path, auto) = blocking(move || {
         store.load_chat(&id).map(|loaded| {
             let path = project_path(
                 &store,
                 &mut std::collections::HashMap::new(),
                 &loaded.meta.project_id,
             );
+            let mut auto = chat_info(&loaded.meta, &chat_hub);
+            fill_auto(&task_shared, &mut auto, &loaded.meta);
             (
                 loaded,
                 workspaces::state_of(&hub, &store, &id),
                 open_task_flag(&store, &chat_hub, &id),
                 path,
+                auto,
             )
         })
     })
@@ -1484,6 +1589,8 @@ pub async fn get(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatE
     chat.workspace_state = workspace_state;
     chat.open_task = open_task;
     chat.project_path = project_path;
+    chat.auto_notice_version = auto.auto_notice_version;
+    chat.auto_degraded = auto.auto_degraded;
     serde_json::to_value(ChatGetResult { chat, events }).map_err(|_| ChatError::Internal)
 }
 
@@ -1518,6 +1625,7 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
         hub: Arc::clone(&hub),
         store: Arc::clone(&shared.store),
         claim: plan.claim,
+        shared: Arc::clone(shared),
     });
     let release = Release {
         hub,
@@ -2757,6 +2865,7 @@ fn broadcast_workspace(hub: &ChatHub, chat: &ChatId, record: &WorkspaceRecord) {
         method::CHAT_WORKSPACE,
         &line,
     );
+    hub.workspace_moved(chat);
 }
 
 /// Which `task.*` method (P2.5 X2 to X4).
@@ -2893,7 +3002,7 @@ fn run_task_action(
             hub,
             chat,
             task_id,
-            &task::discarded_event(task_id, &done),
+            &task::discarded_event(task_id, &done, task::task_usage(store, chat, task_id)),
             task::discarded_mirror(task_id, &at, &done),
             TaskRunState::Discarded,
         )?;
@@ -2922,7 +3031,7 @@ fn run_task_action(
         hub,
         chat,
         task_id,
-        &task::finished_event(task_id, kind, &done),
+        &task::finished_event(task_id, kind, &done, task::task_usage(store, chat, task_id)),
         task::finished_mirror(task_id, &at, kind, None, &done),
         TaskRunState::Finished,
     )?;
@@ -3094,20 +3203,28 @@ pub async fn permission_answer(
 }
 
 /// `chat.setMode` (P2.4 M2): a `modeChanged` record, then the next verdict uses it.
-pub async fn set_mode(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
+pub async fn set_mode(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
     let p: ChatSetModeParams = params_as(params)?;
     let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
     known(shared, &id).await?;
-    let store = Arc::clone(&shared.store);
-    let hub = Arc::clone(&shared.chats);
+    let task_shared = Arc::clone(shared);
     let mode = p.mode;
-    blocking(move || -> Result<(), StoreError> {
-        let lock = hub.write_lock(&id);
-        let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        let event = ChatEvent::ModeChanged { mode };
-        let seq = store.append_message_quiet(&id, &records::record_body(&event, Map::new()))?;
-        hub.set_mode(&id, mode);
-        hub.publish_event(&id, seq, &event);
+    blocking(move || -> Result<(), ChatError> {
+        // A3 M7: Auto only where it is offered and the notice is acknowledged; leaving it always works.
+        if mode == ChatMode::Auto {
+            crate::auto::check_auto(&task_shared, &id)?;
+        }
+        let store = &task_shared.store;
+        let hub = &task_shared.chats;
+        {
+            let lock = hub.write_lock(&id);
+            let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+            let event = ChatEvent::ModeChanged { mode };
+            let seq = store.append_message_quiet(&id, &records::record_body(&event, Map::new()))?;
+            hub.set_mode(&id, mode);
+            hub.publish_event(&id, seq, &event);
+        }
+        crate::auto::refresh(&task_shared, &id);
         Ok(())
     })
     .await??;

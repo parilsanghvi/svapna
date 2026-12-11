@@ -32,10 +32,11 @@ fn chat_of(n: &Notification) -> Option<&str> {
 fn latest_key(n: &Notification) -> Option<String> {
     match n.method.as_str() {
         method::USAGE_TOTALS => Some(n.method.clone()),
-        method::CHAT_STATE_CHANGED | method::CHAT_QUEUE_CHANGED | method::CHAT_WORKSPACE => {
-            Some(format!("{}:{}", n.method, chat_of(n)?))
-        }
-        method::RULES_STATUS => Some(format!(
+        method::CHAT_STATE_CHANGED
+        | method::CHAT_QUEUE_CHANGED
+        | method::CHAT_WORKSPACE
+        | method::CHAT_AUTO_DEGRADED => Some(format!("{}:{}", n.method, chat_of(n)?)),
+        method::RULES_STATUS | method::AUTO_NOTICE_STATUS => Some(format!(
             "{}:{}",
             n.method,
             n.params.as_ref()?.get("projectId")?.as_str()?

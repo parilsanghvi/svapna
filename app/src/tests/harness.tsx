@@ -107,6 +107,8 @@ export function chatInfo(
     mode: "ask",
     pendingAsk: false,
     openTask: false,
+    autoNoticeVersion: null,
+    autoDegraded: [],
   };
 }
 

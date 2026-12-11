@@ -59,6 +59,8 @@ async fn t113_t121_create_and_list() {
     assert_eq!(
         keys,
         [
+            "autoDegraded",
+            "autoNoticeVersion",
             "chatId",
             "createdAt",
             "folder",

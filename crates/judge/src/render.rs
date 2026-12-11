@@ -253,6 +253,12 @@ pub fn render_decide(input: &JudgeInput) -> Result<String, InputTooLarge> {
     }
 }
 
+/// The action alone, rendered as the decide form renders it (I5), uncapped: the text A3's action key hashes (A3 J4).
+#[must_use]
+pub fn render_action(action: &JudgeAction) -> String {
+    to_json(action)
+}
+
 /// The chat form (I5): the decide form between `<judge_input>` lines.
 #[must_use]
 pub fn chat_form(decide: &str) -> String {

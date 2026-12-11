@@ -669,6 +669,7 @@ pub async fn crash_gated(
             global_excludes: None,
             clones_root: Some(w.svwt.clone()),
             shell: None,
+            auto: None,
         },
     )
     .expect("start");

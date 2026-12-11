@@ -34,6 +34,9 @@ pub struct ListArgs {
     /// The most entries to list, 1 to 2000. Default 500.
     #[schemars(range(min = 1, max = 2000))]
     pub max_entries: Option<u32>,
+    /// A short note of what the call does, at most 200 characters; the user sees it on a permission prompt.
+    #[schemars(length(max = 200))]
+    pub description: Option<String>,
 }
 
 /// A case-insensitive gitignore-style glob matcher for files, rooted at the chat folder (R1).

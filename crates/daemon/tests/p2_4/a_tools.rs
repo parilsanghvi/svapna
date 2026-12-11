@@ -129,7 +129,7 @@ async fn t02_layer1_before_verdict() {
         ),
         (
             "edit_file",
-            json!({ "path": "src/a.txt", "oldString": "a1", "newString": "x", "description": "d" }),
+            json!({ "path": "src/a.txt", "oldString": "a1", "newString": "x", "description": long_desc }),
         ),
         ("write_file", json!({ "path": "x.txt", "content": 5 })),
         (

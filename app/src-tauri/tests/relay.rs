@@ -1621,7 +1621,11 @@ fn t_p26_50_lists_agree() {
     window.sort_unstable();
     relay.sort_unstable();
     assert_eq!(window, relay);
-    assert_eq!(relay.len(), 22, "P2.6 L1's 21 and P2.8 A2's task.bringBack");
+    assert_eq!(
+        relay.len(),
+        24,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack and A3's autoNotice.acknowledge and permission.scriptText"
+    );
     for m in [
         "permission.answer",
         "rules.remove",

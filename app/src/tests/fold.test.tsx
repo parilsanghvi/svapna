@@ -97,6 +97,7 @@ function asked(
     summary: "npm test",
     reasons: ["defaultAsk"],
     alwaysAllow,
+    offers: [],
   };
 }
 

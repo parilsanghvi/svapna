@@ -40,6 +40,8 @@ function info(
     mode: "ask",
     pendingAsk: false,
     openTask: false,
+    autoNoticeVersion: null,
+    autoDegraded: [],
     workspaceState: "ready",
     ...extra,
   };
@@ -175,6 +177,7 @@ function events(): ChatEvent[] {
       summary: "cargo fmt",
       reasons: ["defaultAsk"],
       alwaysAllow: "cargo fmt",
+      offers: [],
     },
     {
       type: "permissionAnswered",
@@ -253,6 +256,7 @@ function events(): ChatEvent[] {
       summary: "E:\\svapna-scratch\\clones\\c1\\crates\\daemon\\src\\model.rs",
       reasons: ["defaultAsk"],
       alwaysAllow: "edit crates/daemon/**",
+      offers: [],
       description: null,
     });
   }
@@ -265,6 +269,7 @@ function events(): ChatEvent[] {
       summary: "git push --force origin HEAD:main && rm -rf target",
       reasons: ["notFullyParsed"],
       alwaysAllow: null,
+      offers: [],
       description: "Push the fix and clean the build folder.",
     });
   }

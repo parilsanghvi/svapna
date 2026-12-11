@@ -5,6 +5,10 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 
 use crate::UserMessageSpan;
+use crate::auto::{
+    AutoAvailability, AutoClass, AutoDegraded, AutoOutcome, AutoStage, PromptStop, ScriptPin,
+    ScriptView, TaskUsage,
+};
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::workspace::{TaskFlag, WorkspaceState};
 
@@ -110,6 +114,18 @@ pub struct ChatInfo {
     /// Where its project was last seen, for the sidebar's group header (sidebar T3); absent when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_path: Option<String>,
+    /// The notice version its project acknowledged, or null (A3 M8).
+    #[serde(default)]
+    pub auto_notice_version: Option<u32>,
+    /// Every lasting cause that makes Auto act like Ask, in D1's order, whatever the chat's mode (A3 D3).
+    #[serde(default)]
+    pub auto_degraded: Vec<AutoDegraded>,
+    /// The pending prompt's id, while one waits (A3 P10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_ask_id: Option<String>,
+    /// The chat's mode when the pending prompt was raised (A3 P10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_ask_mode: Option<ChatMode>,
 }
 
 /// Result of `chat.list` (M3).
@@ -119,6 +135,9 @@ pub struct ChatInfo {
 pub struct ChatListResult {
     /// Every chat, in id order.
     pub chats: Vec<ChatInfo>,
+    /// Whether this build offers Auto; absent means `off` (A3 M6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_availability: Option<AutoAvailability>,
 }
 
 /// Params of `chat.get` (M3).
@@ -476,6 +495,12 @@ pub struct ChatStateChangedParams {
     /// The chat's title (sidebar T1), so a first message titles the row without a list reload; absent before one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The pending prompt's id, while one waits (A3 P10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_ask_id: Option<String>,
+    /// The chat's mode when the pending prompt was raised (A3 P10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_ask_mode: Option<ChatMode>,
 }
 
 /// Params of `chat.toolResult` (P1.6 I5).
@@ -648,11 +673,23 @@ pub enum ChatEvent {
         summary: String,
         /// Why it asks (P2.1 V1).
         reasons: Vec<PermissionReason>,
-        /// For `run_shell`: the agent's own note of what the command does, carried verbatim.
+        /// The agent's own note of what the call does, carried verbatim, for every tool (A3 T1).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
-        /// The rule Always allow would write, in P2.1 R6's display form; `null` when not offered.
+        /// The rule Allow and remember would write, in P2.1 R6's display form; `null` when not offered.
         always_allow: Option<String>,
+        /// The answers offered, in the order allow once, allow for this task, Allow and remember, deny (A3 P1, P3).
+        #[serde(default)]
+        offers: Vec<PermissionAnswer>,
+        /// Why it stopped, on every prompt raised in Auto and on a task check's prompt in any mode (A3 P2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stop: Option<PromptStop>,
+        /// The scripts it would run that aren't known (A3 S6).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scripts: Option<Vec<ScriptView>>,
+        /// True when a git fetch or push allowed here can't log in (A3 G3).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        git_login_off: Option<bool>,
     },
     /// A prompt or init offer was answered (P2.4 A3, N2).
     PermissionAnswered {
@@ -663,6 +700,26 @@ pub enum ChatEvent {
         /// The rule Always allow wrote, when it was written.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rule_id: Option<String>,
+        /// The answered action's key (A3 J4, P8).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action_key: Option<String>,
+        /// The scripts an allow pinned (A3 S5).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pins: Option<Vec<ScriptPin>>,
+    },
+    /// The judge allowed or blocked a call in Auto (A3 C2).
+    AutoVerdict {
+        /// The call.
+        call_id: String,
+        /// What became of it.
+        outcome: AutoOutcome,
+        /// The class.
+        class: AutoClass,
+        /// The stage that answered.
+        stage: AutoStage,
+        /// True when a sticky block was given again with no judge call (C3).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<bool>,
     },
     /// A prompt or init offer ended unanswered: a Stop, Quit or restart (P2.4 A4, A5).
     PermissionCancelled {
@@ -707,6 +764,9 @@ pub enum ChatEvent {
         checks: TaskChecks,
         /// The commit's flags (P2.2 K6).
         flags: Vec<TaskFlag>,
+        /// The task's model usage, agent and judge apart (A3 U2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<TaskUsage>,
     },
     /// A task's changes were discarded: the discard's commit point (P2.5 X4).
     TaskDiscarded {
@@ -716,6 +776,9 @@ pub enum ChatEvent {
         files_discarded: u32,
         /// The discard's flags (P2.2 D2).
         flags: Vec<TaskFlag>,
+        /// The task's model usage, agent and judge apart (A3 U2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<TaskUsage>,
     },
     /// Finished tasks' changes were written into the user's checkout as uncommitted edits (P2.8 W3).
     TaskBroughtBack {

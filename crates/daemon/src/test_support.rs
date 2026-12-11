@@ -46,6 +46,8 @@ pub struct TestOptions {
     pub clones_root: Option<PathBuf>,
     /// The shell commands run in; the one found on the system when absent.
     pub shell: Option<svapna_agent::shell::Shell>,
+    /// Auto's test-only inputs (A3); absent, the daemon is not elevated (SEAM-ELEV's default) and uses A2's judge.
+    pub auto: Option<crate::AutoSetup>,
 }
 
 /// A payload whose serialization always fails (perf Z5.5, Q9).
@@ -111,6 +113,7 @@ impl TestDaemon {
                 global_excludes,
                 clones_root: Some(clones_root),
                 shell: None,
+                auto: None,
             },
         )
     }
@@ -127,6 +130,7 @@ impl TestDaemon {
             global_excludes,
             clones_root,
             shell,
+            auto,
         } = options;
         let clones_root =
             clones_root.unwrap_or_else(|| home.join(svapna_agent::workspace::CLONES_FOLDER));
@@ -157,6 +161,10 @@ impl TestDaemon {
             tool_hook: parts.tool_hook,
             clones_root,
             shell: shell.map(Arc::new),
+            auto: auto.unwrap_or_else(|| crate::AutoSetup {
+                elevated: Some(false),
+                ..crate::AutoSetup::default()
+            }),
         };
         let (listener, shared) = make_shared(bound, services, shutdown);
         let task = tokio::spawn({

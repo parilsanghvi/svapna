@@ -546,16 +546,17 @@ async fn t65_held_until_acknowledged() {
         one("run_shell", &json!({ "command": "git push" })),
         say("ok"),
     ]);
-    let ev = run_with(&d, &mut c, &chat, always("deny")).await;
+    // A3 C6: a denial would ask again for the rest of the task, so the held prompts are allowed once.
+    let ev = run_with(&d, &mut c, &chat, always("allowOnce")).await;
     assert_eq!(
         of_type(&ev, "permissionAsked").len(),
         2,
         "both allow rules held"
     );
     assert_eq!(
-        verdicts(&d, &chat)[2]["decision"],
+        verdicts(&d, &chat).last().expect("verdicts")["decision"],
         "deny",
-        "the deny rule applies"
+        "the deny rule applies to the last call"
     );
     let s = rules_status(&mut c, &project, Duration::from_secs(2))
         .await

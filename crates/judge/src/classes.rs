@@ -269,6 +269,12 @@ impl ClassTable {
         self.classes.iter().find(|c| c.id == id)
     }
 
+    /// Every class, in table order.
+    #[must_use]
+    pub fn classes(&self) -> &[HarmClass] {
+        &self.classes
+    }
+
     /// The dangerous classes, those whose verdict is not `allow`, in table order (T4).
     pub fn dangerous(&self) -> impl Iterator<Item = &HarmClass> {
         self.classes

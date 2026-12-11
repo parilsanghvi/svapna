@@ -92,6 +92,7 @@ fn broadcast(shared: &Shared, params: &ChatWorkspaceParams) {
     shared
         .chats
         .broadcast(&workspace_key(&chat), method::CHAT_WORKSPACE, &line(params));
+    shared.chats.workspace_moved(&chat);
 }
 
 impl WorkspaceHub {
@@ -190,6 +191,11 @@ pub fn start(shared: &Arc<Shared>, chat: &ChatId, folder: &str, attempts: u32) {
                 {
                     *shared.shell.lock().unwrap_or_else(PoisonError::into_inner) =
                         Some(Arc::new(shell));
+                    let refresh_shared = Arc::clone(&shared);
+                    let _ = tokio::task::spawn_blocking(move || {
+                        crate::auto::refresh_shown(&refresh_shared);
+                    })
+                    .await;
                 }
             }
             Ok(Prepared::Cancelled) => {
@@ -340,7 +346,17 @@ pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
             shared: Arc::clone(shared),
         }),
         workspace_env: env(shared),
+        auto: auto_services(shared),
     })
+}
+
+/// The judge and the flow's seams every run uses (A3 F, J, U1).
+fn auto_services(shared: &Arc<Shared>) -> svapna_agent::auto::AutoServices {
+    svapna_agent::auto::AutoServices {
+        judge: Arc::clone(&shared.auto.judge),
+        meter_provider: svapna_store::Provider::Gemini,
+        seams: shared.auto.seams.clone(),
+    }
 }
 
 /// The init offer's yes in this daemon (P2.4 N2, P2.2 N3).

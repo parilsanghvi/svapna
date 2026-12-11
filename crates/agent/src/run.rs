@@ -2,7 +2,7 @@
 
 mod call;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -10,9 +10,9 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use svapna_policy::Engine;
 use svapna_protocol::{
-    ChatEvent, ChatMode, HarnessNoteKind, MessageRole, PermissionAnswer, PermissionAnswerResult,
-    ReadOnlyReason, ResumeCause, RetryingReason, Secret, StopReason, TaskClosedAs, TaskClosedBy,
-    TaskRunState, ToolResultOutcome,
+    AutoDegraded, ChatEvent, ChatMode, HarnessNoteKind, MessageRole, PermissionAnswer,
+    PermissionAnswerResult, ReadOnlyReason, ResumeCause, RetryingReason, Secret, StopReason,
+    TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
 };
 use svapna_provider::{
     AttemptErrorKind, AttemptFailure, CallRequest, Clock, Event, Provider, ProviderError,
@@ -124,6 +124,18 @@ pub trait EventSink: Send + Sync {
     fn pending_ask_changed(&self, chat_id: &ChatId, pending: bool, last_seq: u64) {
         let _ = (chat_id, pending, last_seq);
     }
+
+    /// Every lasting cause that makes Auto act like Ask for the chat, in A3 D1's order, whatever its mode. Blocking.
+    fn auto_degraded(&self, chat_id: &ChatId) -> Vec<AutoDegraded> {
+        let _ = chat_id;
+        Vec::new()
+    }
+
+    /// The chat's mode as it changes, so a judge call in flight can be dropped (A3 M9); `None` when nothing reports changes.
+    fn mode_watch(&self, chat_id: &ChatId) -> Option<tokio::sync::watch::Receiver<ChatMode>> {
+        let _ = chat_id;
+        None
+    }
 }
 
 /// A prompt the daemon holds while the loop waits on it (P2.4 A1, A2).
@@ -133,6 +145,10 @@ pub struct OpenAsk {
     pub ask_id: String,
     /// Whether Always allow is offered; `permission.answer` with it otherwise gets `notOffered`.
     pub always_allow: bool,
+    /// The answers offered (A3 P1); any other gets `notOffered`. Empty offers every answer but an unoffered Always allow.
+    pub offers: Vec<PermissionAnswer>,
+    /// The chat's mode when the prompt was raised (A3 P10).
+    pub mode: ChatMode,
 }
 
 /// The first valid answer to a prompt, with where its method result goes once the call is judged again (P2.4 A3).
@@ -208,6 +224,8 @@ pub struct RunServices {
     pub init_git: Arc<dyn InitGit>,
     /// The workspace operations' inputs, for the close and the reminder (P2.5 C1, R1).
     pub workspace_env: WorkspaceEnv,
+    /// The judge and Auto's test inputs (A3).
+    pub auto: crate::auto::AutoServices,
 }
 
 impl std::fmt::Debug for RunServices {
@@ -426,6 +444,10 @@ struct Recorder {
     cancel: Arc<CancelToken>,
     /// When meta.json was last written, on that clock.
     meta_written: Option<Duration>,
+    /// Calls that got a verdict, by call id: the `action` their result record keeps for A3 J1.
+    verdicted: HashMap<String, Value>,
+    /// A3 R2's check: where the live task state goes after each append.
+    live_book: Option<Arc<std::sync::Mutex<Option<crate::auto::AutoBook>>>>,
 }
 
 impl Recorder {
@@ -542,6 +564,7 @@ impl Recorder {
         if let Some(then_body) = then_body {
             self.history.apply(&then_body);
         }
+        self.sync_book();
         Ok(Some(seq))
     }
 
@@ -580,7 +603,17 @@ impl Recorder {
             Fault
         })?;
         self.history.apply(&body);
+        self.sync_book();
         Ok(())
+    }
+
+    fn sync_book(&self) {
+        if let Some(live) = &self.live_book {
+            *live
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some(self.history.auto().clone());
+        }
     }
 
     /// A failure is a diagnostics warning, not a stop: the log is not the transcript.
@@ -696,6 +729,9 @@ impl Recorder {
             MODEL_COPY_FIELD.to_owned(),
             serde_json::to_value(model_copy).unwrap_or(Value::Null),
         );
+        if let Some(action) = self.verdicted.remove(&call.call_id) {
+            stored.insert(crate::auto::book::ACTION_FIELD.to_owned(), action);
+        }
         self.put(
             ChatEvent::ToolResult {
                 call_id: call.call_id.clone(),
@@ -1259,9 +1295,20 @@ impl Loop {
         );
         let mut stored = Map::new();
         stored.insert(task::MIRROR_FIELD.to_owned(), Value::Object(mirror.clone()));
+        let usage = {
+            let store = Arc::clone(&self.rec.store);
+            let chat = self.rec.chat_id.clone();
+            let task_id = self.rec.task_id.clone();
+            blocking(move || task::task_usage(&store, &chat, &task_id))
+                .await
+                .flatten()
+        };
         let seq = self
             .rec
-            .put(task::finished_event(&self.rec.task_id, kind, &done), stored)
+            .put(
+                task::finished_event(&self.rec.task_id, kind, &done, usage),
+                stored,
+            )
             .await?;
         let store = Arc::clone(&self.rec.store);
         let chat = self.rec.chat_id.clone();
@@ -1619,6 +1666,8 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         clock: Arc::clone(&clock),
         meta_written: None,
         cancel: Arc::clone(&cancel),
+        verdicted: HashMap::new(),
+        live_book: services.auto.seams.live_book.clone(),
     };
     let _ = folder;
     let mut agent = Loop {

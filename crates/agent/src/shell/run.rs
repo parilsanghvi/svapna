@@ -1,5 +1,6 @@
 //! Running one command (X1, X5 to X11, J1 to J4, T1, T2, K1, R1, R2).
 
+use std::ffi::OsString;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
@@ -12,7 +13,7 @@ use svapna_winsys::job::KillOnCloseJob;
 use svapna_winsys::launch::{Launch, launch, process_exe_names};
 
 use super::cmdline::{check_command, command_line};
-use super::env::{HeldKeys, add_git_bash, child_env};
+use super::env::{ChildEnv, HeldKeys, add_git_bash, child_env};
 use super::find::Shell;
 use super::output::{Copies, NO_OUTPUT, OutputSink};
 use crate::tools::Stop;
@@ -96,6 +97,13 @@ impl Timeout {
     }
 }
 
+/// A3 G1's variables, added after E2's removals: an empty `credential.helper` resets git's helper list.
+pub const GIT_LOGIN_OFF: [(&str, &str); 3] = [
+    ("GIT_CONFIG_COUNT", "1"),
+    ("GIT_CONFIG_KEY_0", "credential.helper"),
+    ("GIT_CONFIG_VALUE_0", ""),
+];
+
 /// One command to run (X1).
 #[derive(Clone, Copy)]
 pub struct RunRequest<'a> {
@@ -115,6 +123,8 @@ pub struct RunRequest<'a> {
     pub agent_job: &'a AgentJob,
     /// The chat's Stop signal (P1.5 S2).
     pub stop: Stop<'a>,
+    /// A3 G1: the command runs with git's credential helper list reset.
+    pub git_login_off: bool,
 }
 
 impl std::fmt::Debug for RunRequest<'_> {
@@ -205,6 +215,17 @@ enum End {
     Stopped,
 }
 
+fn add_login_off(mut env: ChildEnv, on: bool) -> ChildEnv {
+    if on {
+        env.vars.extend(
+            GIT_LOGIN_OFF
+                .iter()
+                .map(|(k, v)| (OsString::from(k), OsString::from(v))),
+        );
+    }
+    env
+}
+
 /// Runs one command and returns once it and everything it started have ended (X1, X11).
 #[must_use]
 pub fn run(req: &RunRequest<'_>) -> ShellRun {
@@ -241,7 +262,7 @@ pub fn run(req: &RunRequest<'_>) -> ShellRun {
             "could not start the shell: the start folder is not inside the workspace",
         );
     };
-    let mut env = child_env(std::env::vars_os(), keys);
+    let mut env = add_login_off(child_env(std::env::vars_os(), keys), req.git_login_off);
     let user_msys = req
         .shell
         .git_bash

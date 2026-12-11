@@ -115,8 +115,8 @@ fn t19e_quoting() {
 fn t25_wire_name_and_protocol() {
     assert_eq!(
         svapna_protocol::PROTOCOL_VERSION,
-        8,
-        "H5: 7 on c9b01d4, plus one"
+        9,
+        "H5: 7 on c9b01d4, plus one; A3 PR3 raised it to 9"
     );
     assert_eq!(
         serde_json::to_value(svapna_protocol::HarnessNoteKind::Handoff).expect("kind"),

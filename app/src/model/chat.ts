@@ -417,6 +417,7 @@ export function applyEvent(
     case "messageStarted":
     case "cancelRequested":
     case "modeChanged":
+    case "autoVerdict":
       return v;
   }
 }

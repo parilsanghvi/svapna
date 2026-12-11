@@ -1,5 +1,6 @@
 //! svapna's agent (P1.4): the loop, layer 1, the context builder and the read tools; chat clones (P2.2), shell execution (P2.3), the coding tools with layer 2 and the rules files (P2.4), and the task lifecycle (P2.5).
 
+pub mod auto;
 pub mod cancel;
 pub mod context;
 pub mod copy;

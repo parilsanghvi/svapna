@@ -257,6 +257,7 @@ export const CARD_COPY = {
   cantShow: "svapna can't show this change, so you can only deny it.",
   lines: (n: number) => (n === 1 ? "1 line" : `${String(n)} lines`),
   allowOnce: "Allow once",
+  allowForTask: "Allow for this task",
   alwaysAllow: "Always allow",
   deny: "Deny",
   yes: "Yes",
@@ -288,6 +289,8 @@ export function foldCopy(
   switch (status.answer) {
     case "allowOnce":
       return "Allowed once";
+    case "allowForTask":
+      return "Allowed for this task";
     case "alwaysAllow":
       return status.ruleId === null
         ? "Allowed once (the rule couldn't be saved)"
@@ -319,6 +322,7 @@ export const TOOL_GROUP_COPY = {
 export const MODE_LABEL: Record<ChatMode, string> = {
   ask: "Ask",
   acceptEdits: "Accept edits",
+  auto: "Auto",
 };
 
 export function taskTitle(by: TaskClosedBy, closedAs: TaskClosedAs): string {

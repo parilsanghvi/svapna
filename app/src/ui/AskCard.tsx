@@ -56,6 +56,7 @@ const PREVIEW_LINES = 20;
 
 const KEY_OF: Record<PermissionAnswer, string> = {
   allowOnce: "Y",
+  allowForTask: "T",
   alwaysAllow: "A",
   deny: "N",
 };
@@ -67,6 +68,8 @@ function label(row: AskRow, choice: PermissionAnswer): string {
   switch (choice) {
     case "allowOnce":
       return CARD_COPY.allowOnce;
+    case "allowForTask":
+      return CARD_COPY.allowForTask;
     case "alwaysAllow":
       return CARD_COPY.alwaysAllow;
     case "deny":

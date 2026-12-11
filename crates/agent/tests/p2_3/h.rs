@@ -157,6 +157,7 @@ pub fn run_opts(shell: &Shell, ws: &Path, command: &str, o: &Opts<'_>) -> ShellR
             None => agent_job(),
         },
         stop,
+        git_login_off: false,
     })
 }
 

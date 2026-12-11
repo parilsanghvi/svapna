@@ -327,6 +327,37 @@ pub fn open(path: &Path, read: bool) -> io::Result<Opened> {
     })
 }
 
+/// Opens `path` itself, a reparse point not followed, for reading with read sharing only, so no one can write, rename or delete it while the handle lives (A3 S2).
+/// # Errors
+/// Fails if it doesn't exist or can't be opened that way, as when another process has it open for writing.
+pub fn hold(path: &Path) -> io::Result<Opened> {
+    let name = wide(verbatim(path)?.as_os_str());
+    // SAFETY: `name` is NUL-terminated and outlives the call; null security attributes and template are allowed.
+    let handle: HANDLE = unsafe {
+        CreateFileW(
+            name.as_ptr(),
+            FILE_GENERIC_READ,
+            FILE_SHARE_READ,
+            ptr::null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            ptr::null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `handle` was just opened and is owned by nobody else; `OwnedHandle` closes it once.
+    let handle = unsafe { OwnedHandle::from_raw_handle(handle.cast()) };
+    let final_path = handle_final_path(&handle)?;
+    let info = handle_info(&handle)?;
+    Ok(Opened {
+        file: File::from(handle),
+        final_path,
+        info,
+    })
+}
+
 /// The target a link names, read without opening it (G6); a relative symbolic link comes back relative.
 /// # Errors
 /// Fails if `path` is not a link or cannot be read.

@@ -3,4 +3,4 @@
 /**
  * The `data.reason` of a -32602 to `project.resolve`, `project.answer` or a chat method (S37).
  */
-export type InvalidParamsReason = "folderNotFound" | "notAFolder" | "unknownAsk" | "invalidChoice" | "projectAskPending" | "unknownChat" | "invalidMessage" | "chatBusy" | "notRunning" | "seqAhead" | "notResumable" | "shuttingDown" | "notQueued" | "notToolResult" | "notPending" | "notOffered" | "unknownRule" | "hashMismatch" | "noOpenTask" | "workspaceBusy" | "commitFailed" | "discardFailed" | "readOnly";
+export type InvalidParamsReason = "folderNotFound" | "notAFolder" | "unknownAsk" | "invalidChoice" | "projectAskPending" | "unknownChat" | "invalidMessage" | "chatBusy" | "notRunning" | "seqAhead" | "notResumable" | "shuttingDown" | "notQueued" | "notToolResult" | "notPending" | "notOffered" | "unknownRule" | "hashMismatch" | "noOpenTask" | "workspaceBusy" | "commitFailed" | "discardFailed" | "readOnly" | "noTaskToBringBack" | "staleNotice" | "unknownProject" | "noticeNotAcknowledged" | "autoUnavailable" | "unknownScript";
