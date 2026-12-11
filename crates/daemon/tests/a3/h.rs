@@ -268,6 +268,7 @@ pub struct Opts {
     pub fault: Option<Arc<dyn Fn(&svapna_policy::Action) -> bool + Send + Sync>>,
     pub config: Option<String>,
     pub clock: Option<Arc<dyn Clock>>,
+    pub real_judge: bool,
 }
 
 impl Default for Opts {
@@ -283,6 +284,7 @@ impl Default for Opts {
             fault: None,
             config: None,
             clock: None,
+            real_judge: false,
         }
     }
 }
@@ -357,7 +359,7 @@ impl A {
                     elevation_reads: opts.reads.clone(),
                     notice_version: opts.notice,
                     availability: opts.avail,
-                    judge: Some(judge),
+                    judge: (!opts.real_judge).then_some(judge),
                     seams,
                 }),
             },
