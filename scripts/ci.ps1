@@ -1717,6 +1717,7 @@ elseif (Select-Step $plan 'rust' 'cargo test') {
                 $crate = @($allCrates | Where-Object { $_.Name -ceq $exe.Crate }) | Select-Object -First 1
                 $crateDir = ([System.IO.Path]::GetFullPath((Join-Path $root $crate.Dir))).TrimEnd('\', '/')
                 $exePath = $exe.Exe
+                if (-not $exePath -or -not (Test-Path -LiteralPath $exePath -PathType Leaf)) { Stop-Ci "the test executable for $pair is missing: $exePath (C24.20)." }
                 $env:CARGO_MANIFEST_DIR = $crateDir
                 $env:CARGO_PKG_NAME = $exe.Crate
                 $script:stepWhy = "selected test target (C24.20)"
