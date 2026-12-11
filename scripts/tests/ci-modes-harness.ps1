@@ -920,9 +920,15 @@ if (Select-Case 'T-P1.0-350') {
         $miss = @(Test-Commits @('796718e', '25de9c2'))
         if ($miss.Count) { $miss; return }
         try {
-            $null = Invoke-Git $c @('checkout', '-q', '--detach', '796718e')
-            $null = Invoke-Git $c @('checkout', '25de9c2', '--', 'crates/provider/Cargo.toml')
-            Save-Seed $c 'harness: the provider manifest PR 160 gives judge a feature of (the base)'
+            $null = Invoke-Git $c @('checkout', '-q', '--detach', '25de9c2')
+            $null = Invoke-Git $c @('rm', '-r', '-q', '--', 'crates/judge')
+            $lock = Join-Path $c 'Cargo.lock'
+            $lt = [System.IO.File]::ReadAllText($lock)
+            $judgePkg = [regex]::Match($lt, '(?s)\[\[package\]\]\r?\nname = "svapna-judge"\r?\n.*?\r?\n\r?\n')
+            if (-not $judgePkg.Success) { throw 'the svapna-judge entry is not in the 25de9c2 Cargo.lock' }
+            Write-Utf8 $lock $lt.Remove($judgePkg.Index, $judgePkg.Length)
+            Edit-Text (Join-Path $c 'Cargo.toml') "    `"crates/judge`",`n" ''
+            Save-Seed $c 'harness: 25de9c2 without judge (the base)'
             $b0 = Get-Head $c
             $null = Invoke-Git $c @('checkout', '25de9c2', '--', 'crates/judge', 'Cargo.lock')
             $jm = Join-Path $c 'crates/judge/Cargo.toml'
