@@ -318,6 +318,48 @@ fn git_form(args: &[Word]) -> Option<String> {
     }
 }
 
+/// What P6 makes of word 0 of `arg`.
+enum Wrap {
+    /// Not a wrapper: the command word.
+    No,
+    /// A wrapper taking this many words before the next command word, or `None` for a form P6 doesn't unwrap.
+    Takes(Option<usize>),
+}
+
+/// P6's wrapper at word 0 of `arg` (W16).
+fn wrapper_step<'a>(arg: impl Fn(usize) -> Option<&'a str>) -> Wrap {
+    let is_option = |k: usize| arg(k).is_some_and(|a| a.starts_with('-'));
+    let Some(first) = arg(0) else {
+        return Wrap::No;
+    };
+    Wrap::Takes(match command_key(first).as_str() {
+        "time" | "command" => (!is_option(1)).then_some(1),
+        "nice" => {
+            if arg(1) == Some("-n") && arg(2).is_some_and(is_number) {
+                Some(3)
+            } else {
+                (!is_option(1)).then_some(1)
+            }
+        }
+        "timeout" => arg(1).filter(|a| is_duration(a)).map(|_| 2),
+        "env" => None,
+        _ => return Wrap::No,
+    })
+}
+
+/// The command word a simple command runs after P6's wrappers (W16), as the engine unwraps them; `None` when a wrapper runs nothing or takes a form P6 doesn't unwrap.
+#[must_use]
+pub fn effective_command(words: &[String]) -> Option<&str> {
+    let mut e = 0;
+    loop {
+        let word = words.get(e)?;
+        match wrapper_step(|k| words.get(e + k).map(String::as_str)) {
+            Wrap::No => return Some(word),
+            Wrap::Takes(step) => e += step?,
+        }
+    }
+}
+
 /// Whether a word is a `nice -n` value: a non-negative number (P6).
 fn is_number(text: &str) -> bool {
     !text.is_empty() && text.chars().all(|c| c.is_ascii_digit())
@@ -627,21 +669,9 @@ impl<'a> Walker<'a> {
             if !w.known {
                 return Some(e);
             }
-            let name = command_key(&w.text);
-            let arg = |k: usize| words.get(e + k).map(|w| w.text.as_str());
-            let is_option = |k: usize| arg(k).is_some_and(|a| a.starts_with('-'));
-            let step = match name.as_str() {
-                "time" | "command" => (!is_option(1)).then_some(1),
-                "nice" => {
-                    if arg(1) == Some("-n") && arg(2).is_some_and(is_number) {
-                        Some(3)
-                    } else {
-                        (!is_option(1)).then_some(1)
-                    }
-                }
-                "timeout" => arg(1).filter(|a| is_duration(a)).map(|_| 2),
-                "env" => None,
-                _ => return Some(e),
+            let Wrap::Takes(step) = wrapper_step(|k| words.get(e + k).map(|w| w.text.as_str()))
+            else {
+                return Some(e);
             };
             if w.text.contains(path::is_sep) {
                 facts.wrapping = Wrapping::Path;

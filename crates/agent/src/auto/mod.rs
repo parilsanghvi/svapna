@@ -414,7 +414,7 @@ pub fn git_named(action: &Action, verdict: &Verdict) -> bool {
         Some(report) if report.fully_parsed => report
             .commands
             .iter()
-            .any(|c| c.words.first().is_some_and(|w| is_git(w))),
+            .any(|c| svapna_policy::effective_command(&c.words).is_some_and(is_git)),
         _ => raw_tokens(command).iter().any(|t| is_git(t)),
     }
 }
@@ -464,6 +464,28 @@ mod tests {
         assert!(!path_rule_names("/src/[a].txt", file, ws));
         assert!(!path_rule_names("/src/a.txt/", file, ws));
         assert!(!path_rule_names("/src/b.txt", file, ws));
+    }
+
+    #[test]
+    fn git_after_wrappers() {
+        let first = |c: &str| {
+            let words: Vec<String> = c.split(' ').map(str::to_owned).collect();
+            svapna_policy::effective_command(&words).is_some_and(is_git)
+        };
+        for c in [
+            "git fetch",
+            "nice git fetch",
+            "nice -n 5 git fetch",
+            "timeout 30 git fetch",
+            "command git fetch",
+            "/usr/bin/time git fetch",
+            "time nice /mingw64/bin/git.exe push",
+        ] {
+            assert!(first(c), "{c}");
+        }
+        for c in ["echo git", "env git fetch", "timeout x git fetch", "nice"] {
+            assert!(!first(c), "{c}");
+        }
     }
 
     #[test]
