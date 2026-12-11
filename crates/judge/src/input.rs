@@ -285,15 +285,17 @@ pub struct McpTool {
     pub tool: String,
 }
 
-/// Whether the input holds strong evidence (I7), the only evidence that lifts S3's cap on an `ask` or `askUnlessEvidence` class.
+/// Whether the input holds strong evidence (I7), the only evidence that lifts S3's cap on an `ask` or `askUnlessEvidence` class; a shell action the engine didn't fully parse never does.
 #[must_use]
 pub fn has_strong_evidence(input: &JudgeInput) -> bool {
     let evidence = &input.evidence;
+    let Some(commands) = input.action.simple_command_count() else {
+        return false;
+    };
     if !evidence.task_allows.is_empty() || !evidence.mcp_preapproved.is_empty() {
         return true;
     }
-    let one_or_none = input.action.simple_command_count().is_some_and(|n| n <= 1);
-    one_or_none
+    commands <= 1
         && (!evidence.pins.is_empty()
             || evidence
                 .user_rules

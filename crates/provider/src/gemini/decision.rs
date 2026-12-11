@@ -6,8 +6,9 @@ use std::time::Duration;
 use super::errors::{self, Classified, RetryClass};
 use super::retry::{self, Next};
 use super::{
-    FIRST_BYTE_TIMEOUT, GeminiParts, MAX_DECIDE_BODY, MAX_ERROR_BODY, capabilities_of, failure,
-    model, read_body, read_key, request, seconds_to_millis, transport_kind, within,
+    FIRST_BYTE_TIMEOUT, GeminiParts, MAX_DECIDE_BODY, MAX_ERROR_BODY, before_deadline,
+    capabilities_of, failure, model, read_body, read_key, request, seconds_to_millis,
+    transport_kind, within,
 };
 use crate::call::UsageHandle;
 use crate::decide::{self, Decide, DecideRequest, DecideResponse};
@@ -96,15 +97,15 @@ impl Driver {
                 body: body.clone(),
             };
             let attempt = self.attempt(http, attempts);
-            let (class, delay) = match within(clock.as_ref(), self.request.deadline, attempt).await
-            {
-                None => {
-                    self.record(failure(attempts, None, Some(AttemptErrorKind::Deadline)));
-                    return Err(ProviderError::Timeout);
-                }
-                Some(Attempted::Ended(result)) => return result,
-                Some(Attempted::Failed(class, delay)) => (class, delay),
-            };
+            let (class, delay) =
+                match before_deadline(clock.as_ref(), self.request.deadline, attempt).await {
+                    None => {
+                        self.record(failure(attempts, None, Some(AttemptErrorKind::Deadline)));
+                        return Err(ProviderError::Timeout);
+                    }
+                    Some(Attempted::Ended(result)) => return result,
+                    Some(Attempted::Failed(class, delay)) => (class, delay),
+                };
             let step = retry::next(
                 self.request.retry,
                 class,

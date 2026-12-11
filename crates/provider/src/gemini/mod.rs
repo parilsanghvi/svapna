@@ -231,6 +231,23 @@ async fn within<F: Future>(clock: &dyn Clock, limit: Duration, future: F) -> Opt
     .await
 }
 
+/// `future`'s output, or `None` once `limit` has passed; unlike `within`, an output due exactly at the limit counts as late (A2 C6).
+pub(crate) async fn before_deadline<F: Future>(
+    clock: &dyn Clock,
+    limit: Duration,
+    future: F,
+) -> Option<F::Output> {
+    let mut future = pin!(future);
+    let mut sleep = clock.sleep(limit);
+    poll_fn(|cx| {
+        if sleep.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(None);
+        }
+        future.as_mut().poll(cx).map(Some)
+    })
+    .await
+}
+
 /// How one attempt of a call ended.
 enum Attempted {
     /// The call ends here.
@@ -397,7 +414,7 @@ impl CallDriver {
             let deadline = self.request.deadline;
             let attempt = self.attempt(http, attempts, name, body_value, estimate, &mut counted);
             let outcome = match deadline {
-                Some(limit) => within(clock.as_ref(), limit, attempt).await,
+                Some(limit) => before_deadline(clock.as_ref(), limit, attempt).await,
                 None => Some(attempt.await),
             };
             let (class, delay) = match outcome {

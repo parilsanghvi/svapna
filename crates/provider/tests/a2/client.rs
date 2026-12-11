@@ -194,7 +194,6 @@ async fn t12_decide_deadlines() {
 
 /// T-A2-12: a response due at exactly the deadline loses to it, so the call ends with `timeout` at 5 s.
 #[tokio::test(start_paused = true)]
-#[ignore = "A2 mismatch: C6 and T-A2-12 say a response at 5 s never arrives; the code takes a response due at exactly the deadline"]
 async fn t12_response_at_exactly_the_deadline_times_out() {
     let h = Dh::new(vec![after(5.0, respond(RECORDED)), respond(RECORDED)]);
     let (result, usage, at) = h.decide(light_request(RetryPolicy::Judge, 5)).await;
