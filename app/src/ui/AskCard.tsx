@@ -346,6 +346,9 @@ function Script({
   };
   const endingsOnly =
     diff !== null && !diff.some((e) => e.op === "add" || e.op === "del");
+  // S2, Q7: a shown diff line carries firstLines' cut, so the 4,000-character cap holds for diffs too.
+  const cappedRow = (entry: DiffEntry, i: number): DiffEntry =>
+    entry.op === "skip" ? entry : { ...entry, text: shown[i] ?? entry.text };
   let block: React.ReactNode;
   if (diff !== null) {
     block = (
@@ -359,7 +362,9 @@ function Script({
           <div className="ask-count">{SCRIPT_COPY.endingsOnly}</div>
         ) : (
           <pre className="ask-block ask-diff ask-script-text">
-            {(all ? diff : diff.slice(0, shown.length)).map(diffRow)}
+            {(all ? diff : diff.slice(0, shown.length).map(cappedRow)).map(
+              diffRow,
+            )}
           </pre>
         )}
         {all && loaded !== null && (

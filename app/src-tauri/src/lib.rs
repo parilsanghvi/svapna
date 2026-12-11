@@ -154,7 +154,7 @@ impl Opener for RecordingOpener {
     }
 }
 
-/// A4 W1, W2, W4: Windows notifications from Rust, only while the main window isn't focused; no click action (Open 4).
+/// A4 W1, W2, W4: Windows notifications from Rust, only while the main window isn't focused; a click opens the waiting chat (Open 4).
 struct SystemNotifier(AppHandle);
 
 impl Notifier for SystemNotifier {
