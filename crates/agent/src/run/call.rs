@@ -415,10 +415,16 @@ impl Loop {
                 permit::judged_path(&verdict).unwrap_or_else(|| path.clone())
             }
         };
-        let description = (name == RUN_SHELL)
-            .then(|| call.args.get("description").and_then(Value::as_str))
-            .flatten()
+        let description = call
+            .args
+            .get("description")
+            .and_then(Value::as_str)
             .map(str::to_owned);
+        let mut offers = vec![PermissionAnswer::AllowOnce];
+        if offer.is_some() {
+            offers.push(PermissionAnswer::AlwaysAllow);
+        }
+        offers.push(PermissionAnswer::Deny);
         let event = ChatEvent::PermissionAsked {
             ask_id: ask_id.clone(),
             call_id: call.call_id.clone(),
@@ -427,7 +433,7 @@ impl Loop {
             reasons: permit::reason_kinds(&verdict),
             description,
             always_allow: offer.as_ref().map(ToString::to_string),
-            offers: Vec::new(),
+            offers,
             stop: None,
             scripts: None,
             git_login_off: None,
