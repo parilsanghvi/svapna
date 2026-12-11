@@ -323,15 +323,19 @@ fn t72_shipped_constants_false() {
     assert!(CLASSES_TOML.contains("\nlightFinal = false\n"));
     assert!(!shipped().light.light_final);
     let protocol = repo().join("crates/protocol/src");
+    let mut declared = 0;
     for path in src_files(&protocol) {
         let text = read(&path);
-        for line in text
-            .lines()
-            .filter(|l| l.contains("AUTO_RELEASED") && l.contains('='))
-        {
-            assert!(line.contains("= false"), "{}: {line}", path.display());
+        for line in text.lines().map(str::trim_start).filter(|l| {
+            l.strip_prefix("pub ")
+                .unwrap_or(l)
+                .starts_with("const AUTO_RELEASED")
+        }) {
+            declared += 1;
+            assert!(line.contains("= false;"), "{}: {line}", path.display());
         }
     }
+    assert_eq!(declared, 1, "one AUTO_RELEASED declaration");
 }
 
 /// T-A2-70 [S], 71 [S], 74 [S] and 52 [S]: no measured-models list, no data note, no agent dependency, no config key for the level.
