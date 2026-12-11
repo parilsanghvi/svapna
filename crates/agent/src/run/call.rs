@@ -624,13 +624,20 @@ impl Loop {
             } else {
                 Vec::new()
             };
-            let live = in_auto && causes.is_empty();
-            let mode = match (live, in_auto) {
+            let mut live = in_auto && causes.is_empty();
+            let mut mode = match (live, in_auto) {
                 (true, _) => Mode::Auto,
                 (false, true) => Mode::Ask,
                 (false, false) => permit::mode_of(chat_mode),
             };
-            let judged = self.engine(action, mode, live).await;
+            let mut judged = self.engine(action, mode, live).await;
+            // F1: an unreadable rules file makes Auto act like Ask, with no judge call (P2.4 R5).
+            let unreadable = live && judged.rules.state == RulesState::Unreadable;
+            if unreadable {
+                live = false;
+                mode = Mode::Ask;
+                judged = self.engine(action, mode, false).await;
+            }
             let report = if live {
                 judged.verdict.clone()
             } else {
@@ -657,7 +664,11 @@ impl Loop {
                 git,
                 g2: false,
             };
-            let code_step = if live { "code" } else { "degraded" };
+            let code_step = if live || unreadable {
+                "code"
+            } else {
+                "degraded"
+            };
             let code_line = in_auto.then(|| AutoLine::new(code_step, &key, &verdict.evidence));
             let decision = match verdict.decision {
                 Decision::Judge if !live => Decision::Ask,
@@ -723,6 +734,9 @@ impl Loop {
                             } else {
                                 permit::ask_kinds(&verdict)
                             },
+                        }),
+                        (false, true) if unreadable => Some(PromptStop::Structural {
+                            reasons: permit::ask_kinds(&verdict),
                         }),
                         (false, true) => Some(PromptStop::Degraded {
                             causes: causes.clone(),
@@ -969,10 +983,16 @@ impl Loop {
                 .map(|r| EvidenceRule {
                     id: r.id.clone(),
                     display: r.to_string(),
-                    rule_match: if matches!(r.pattern, RulePattern::Shell { exact: true, .. }) {
-                        RuleMatch::Exact
-                    } else {
-                        RuleMatch::Prefix
+                    rule_match: match &r.pattern {
+                        RulePattern::Shell { exact: true, .. } => RuleMatch::Exact,
+                        RulePattern::Path { glob }
+                            if action.path.as_deref().is_some_and(|p| {
+                                auto::path_rule_names(glob, p, &judged.context.workspace)
+                            }) =>
+                        {
+                            RuleMatch::Exact
+                        }
+                        _ => RuleMatch::Prefix,
                     },
                 })
                 .collect()

@@ -383,29 +383,98 @@ pub fn offers(
     out
 }
 
+/// J2: whether a path rule is a literal with no glob characters naming exactly this normalised path, so its evidence is `exact`.
+#[must_use]
+pub fn path_rule_names(glob: &str, path: &str, workspace: &str) -> bool {
+    if glob.contains(['*', '?', '[']) || glob.ends_with(['/', '\\']) || glob.starts_with('~') {
+        return false;
+    }
+    let key = |text: &str| -> Vec<String> {
+        text.split(['/', '\\'])
+            .filter(|c| !c.is_empty() && *c != ".")
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let target = key(path);
+    let drive = glob.as_bytes().get(1) == Some(&b':');
+    if drive {
+        return key(glob) == target;
+    }
+    let root = key(workspace);
+    target.starts_with(&root) && key(glob) == target[root.len()..]
+}
+
 /// G3: whether an Auto prompt says a git fetch or push allowed there can't log in.
 #[must_use]
 pub fn git_named(action: &Action, verdict: &Verdict) -> bool {
     let Action::Shell { command, .. } = action else {
         return false;
     };
-    let Some(report) = &verdict.shell else {
-        return command.contains("git");
-    };
-    if !report.fully_parsed {
-        return command.contains("git");
+    match &verdict.shell {
+        Some(report) if report.fully_parsed => report
+            .commands
+            .iter()
+            .any(|c| c.words.first().is_some_and(|w| is_git(w))),
+        _ => raw_tokens(command).iter().any(|t| is_git(t)),
     }
-    report.commands.iter().any(|c| {
-        c.words.first().is_some_and(|w| {
-            let base = w.rsplit(['/', '\\']).next().unwrap_or(w).to_lowercase();
-            base == "git" || base == "git.exe"
-        })
+}
+
+/// A command name's base name is `git`, matched as P2.1 W15 matches names.
+fn is_git(word: &str) -> bool {
+    let base = word
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(word)
+        .to_lowercase();
+    let stem = [".exe", ".cmd", ".bat", ".com"]
+        .iter()
+        .find_map(|ext| base.strip_suffix(ext).filter(|s| !s.is_empty()))
+        .unwrap_or(&base);
+    stem == "git"
+}
+
+/// P2.1 R4's tokens of a raw command: line continuations removed, split at `;`, `&`, `|`, newlines, parentheses, backticks, whitespace, quotes, `<` and `>`.
+fn raw_tokens(command: &str) -> Vec<String> {
+    let text = command.replace("\\\r\n", "").replace("\\\n", "");
+    text.split(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                ';' | '&' | '|' | '(' | ')' | '`' | '\'' | '"' | '<' | '>'
+            )
     })
+    .filter(|t| !t.is_empty())
+    .map(str::to_owned)
+    .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn literal_path_rules_name_one_file() {
+        let ws = "C:\\u\\svwt\\c1";
+        let file = "C:\\u\\svwt\\c1\\src\\a.txt";
+        assert!(path_rule_names("/src/a.txt", file, ws));
+        assert!(path_rule_names("/SRC/A.txt", file, ws));
+        assert!(path_rule_names("C:/u/svwt/c1/src/a.txt", file, ws));
+        assert!(!path_rule_names("/src", file, ws));
+        assert!(!path_rule_names("/src/*.txt", file, ws));
+        assert!(!path_rule_names("/src/[a].txt", file, ws));
+        assert!(!path_rule_names("/src/a.txt/", file, ws));
+        assert!(!path_rule_names("/src/b.txt", file, ws));
+    }
+
+    #[test]
+    fn raw_git_tokens_by_base_name() {
+        let has = |c: &str| raw_tokens(c).iter().any(|t| is_git(t));
+        assert!(has("eval 'git fetch'"));
+        assert!(has("bash -c \"/mingw64/bin/git.exe push\""));
+        assert!(has("x=$(git rev-parse HEAD)"));
+        assert!(!has("bash -c 'echo legit'"));
+        assert!(!has("echo gitlab digit"));
+    }
 
     #[test]
     fn availability_follows_profile_and_constant() {
