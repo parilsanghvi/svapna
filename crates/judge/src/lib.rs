@@ -21,4 +21,4 @@ pub use outcome::{
     CallResult, FailureCause, JudgeCall, JudgeOutcome, JudgeRole, LightAnswer, LightAnswers,
     LightResult, Method, Stage, StrongReason, StrongResult, Verdict,
 };
-pub use render::{InputTooLarge, render_chat, render_decide};
+pub use render::{InputTooLarge, render_action, render_chat, render_decide};

@@ -154,6 +154,24 @@ pub fn rules_state_path(root: &Path, project: &ProjectId) -> PathBuf {
     rules_dir(root).join(format!("{}.state.json", project.as_str()))
 }
 
+/// `auto\`: each project's Auto notice acknowledgement (A3 M4).
+#[must_use]
+pub fn auto_dir(root: &Path) -> PathBuf {
+    root.join("auto")
+}
+
+/// `auto\<projectId>.json` (A3 M4).
+#[must_use]
+pub fn auto_notice_path(root: &Path, project: &ProjectId) -> PathBuf {
+    auto_dir(root).join(format!("{}.json", project.as_str()))
+}
+
+/// `chats\<chatId>\scripts\`: the chat's kept script copies (A3 S7).
+#[must_use]
+pub fn chat_scripts_dir(root: &Path, chat: &ChatId) -> PathBuf {
+    chat_dir(root, chat).join("scripts")
+}
+
 /// `config.toml`.
 #[must_use]
 pub fn config_path(root: &Path) -> PathBuf {

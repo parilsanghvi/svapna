@@ -1,5 +1,6 @@
 //! svapna's plain-file store (P1.2): no database engine, nothing in the user's repo, no secrets (N1, N3, N4).
 
+mod auto;
 mod chat;
 mod clock;
 mod config;
@@ -15,6 +16,7 @@ mod store;
 mod usage;
 mod workspace;
 
+pub use auto::MAX_SCRIPT_COPY;
 pub use chat::{
     ChatMeta, ChatState, DELETED_TASKS_RETENTION, LoadedChat, QUEUE_ID_FIELD, TITLE_CHARS,
     USER_MESSAGE_TYPE, UserMessageError, title_of, user_message_from_wire,
