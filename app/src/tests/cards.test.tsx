@@ -84,6 +84,7 @@ function asked(o: AskOpts = {}): ChatEvent {
     summary: o.summary ?? "npm test",
     reasons: o.reasons ?? ["defaultAsk"],
     alwaysAllow: o.alwaysAllow === undefined ? "npm test" : o.alwaysAllow,
+    offers: [],
   };
   if (o.description !== undefined) {
     e.description = o.description;
@@ -2107,7 +2108,7 @@ describe("L4, N1, N5", () => {
     }
   });
 
-  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods plus P2.8 A2's task.bringBack", () => {
+  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods plus P2.8 A2's task.bringBack and A3 M5 and S8's two", () => {
     expect([...ALLOWED_METHODS].sort()).toEqual(
       [
         "chat.cancel",
@@ -2132,6 +2133,8 @@ describe("L4, N1, N5", () => {
         "task.close",
         "task.discard",
         "task.bringBack",
+        "autoNotice.acknowledge",
+        "permission.scriptText",
       ].sort(),
     );
   });

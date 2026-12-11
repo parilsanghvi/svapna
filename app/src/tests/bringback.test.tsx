@@ -229,7 +229,7 @@ describe("P2.8 task divider", () => {
 describe("P2.8 relay", () => {
   test("T-P2.8-35 the window's allow-list gains task.bringBack and nothing else", () => {
     expect(ALLOWED_METHODS as readonly string[]).toContain("task.bringBack");
-    expect(ALLOWED_METHODS).toHaveLength(22);
+    expect(ALLOWED_METHODS).toHaveLength(24); // 22, then A3 M5 and S8's two
     expect(ALLOWED_METHODS as readonly string[]).not.toContain(
       "daemon.shutdown",
     );
