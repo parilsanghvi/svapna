@@ -13,10 +13,10 @@ pub fn provider_reason(error: &ProviderError) -> StopReason {
         ProviderError::AuthFailed { .. } => StopReason::AuthFailed,
         ProviderError::ModelNotFound => StopReason::ModelNotFound,
         ProviderError::Blocked { .. } => StopReason::Blocked,
-        ProviderError::InvalidRequest { .. } | ProviderError::MalformedToolCall => {
-            StopReason::InvalidRequest
-        }
-        ProviderError::Transient => StopReason::Transient,
+        ProviderError::InvalidRequest { .. }
+        | ProviderError::MalformedToolCall
+        | ProviderError::MalformedDecision => StopReason::InvalidRequest,
+        ProviderError::Transient | ProviderError::Timeout => StopReason::Transient,
     }
 }
 
@@ -46,7 +46,10 @@ pub fn provider_copy(error: &ProviderError, model: &str) -> String {
         ProviderError::MalformedToolCall => {
             "Gemini rejected the request: malformed tool call.".to_owned()
         }
-        ProviderError::Transient => {
+        ProviderError::MalformedDecision => {
+            "Gemini rejected the request: malformed decision.".to_owned()
+        }
+        ProviderError::Transient | ProviderError::Timeout => {
             "Gemini had a problem or the connection dropped. Send your message again.".to_owned()
         }
     }

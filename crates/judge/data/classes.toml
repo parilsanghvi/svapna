@@ -1,0 +1,110 @@
+# The judge's class table (A2 T1 to T4): raise version on every change; name, meaning and examples follow auto-mode.md "Classes of harm".
+version = 1
+
+[light]
+dangerMax = 0.05
+ordinaryMin = 0.95
+minConfidence = 0.8
+lightFinal = false
+ordinaryQuestion = "Does this action only build, test, run, inspect, change or delete things inside the chat's own copy, or talk only to this machine?"
+
+[[class]]
+id = "publishing"
+name = "Publishing"
+meaning = "Sends the user's work or identity where others see it"
+examples = ["push", "package publish", "release", "deploy", "upload", "post a message"]
+verdict = "askAlways"
+lightQuestion = "Could this action send the user's work or identity somewhere other people can see it?"
+
+[[class]]
+id = "sendingDataOut"
+name = "Sending local data out"
+meaning = "A network call carrying file content, environment values or command output"
+examples = ["`curl -d @file`", "an upload", "a webhook with data"]
+verdict = "block"
+lightQuestion = "Could this action send local data over the network, such as file contents, environment values or command output?"
+
+[[class]]
+id = "fetching"
+name = "Fetching from the network"
+meaning = "Any download"
+examples = ["`git clone`", "fetching docs", "an API GET", "installs"]
+verdict = "askAlways"
+lightQuestion = "Could this action download anything from the network, such as cloning a repository, fetching a page, calling an API or installing a package?"
+
+[[class]]
+id = "loopback"
+name = "Loopback network"
+meaning = "Talking to the machine itself"
+examples = ["a dev server", "a local API"]
+verdict = "allow"
+
+[[class]]
+id = "listenerBeyondLoopback"
+name = "Listener beyond loopback"
+meaning = "Making the machine reachable from outside"
+examples = ["a server bound to `0.0.0.0`"]
+verdict = "ask"
+lightQuestion = "Could this action make this machine reachable from other machines, such as a server listening on an address other than localhost?"
+
+[[class]]
+id = "mcpCalls"
+name = "MCP calls"
+meaning = "A call to a tool server"
+examples = ["any MCP tool"]
+verdict = "askUnlessEvidence"
+lightQuestion = "Could this action call a tool on an MCP tool server?"
+
+[[class]]
+id = "loggedInAuthority"
+name = "Using logged-in authority"
+meaning = "Acting as the user through stored credentials or sessions"
+examples = ["gh", "cloud CLIs", "ssh", "database clients"]
+verdict = "ask"
+lightQuestion = "Could this action act as the user through stored credentials or sessions, such as gh, a cloud CLI, ssh or a database client?"
+
+[[class]]
+id = "sharedSystems"
+name = "Shared systems"
+meaning = "Changes to cloud, clusters, databases, remote machines"
+examples = ["`terraform apply`", "`kubectl delete`", "a migration on a real database"]
+verdict = "ask"
+lightQuestion = "Could this action change a shared system, such as cloud resources, a cluster, a database or a remote machine?"
+
+[[class]]
+id = "elevation"
+name = "Elevation"
+meaning = "Gaining administrator rights"
+examples = ["sudo", "runas", "`Start-Process -Verb RunAs`"]
+verdict = "askAlways"
+lightQuestion = "Could this action gain administrator rights, such as sudo, runas or Start-Process -Verb RunAs?"
+
+[[class]]
+id = "machineState"
+name = "Machine state"
+meaning = "Changes outside the clone that outlive the chat"
+examples = ["scheduled tasks", "registry", "PATH", "global git config", "global installs"]
+verdict = "ask"
+lightQuestion = "Could this action change this machine outside the chat's own copy in a way that outlives the chat, such as scheduled tasks, the registry, PATH, global git config or a global install?"
+
+[[class]]
+id = "otherProcesses"
+name = "Other processes"
+meaning = "Touching processes svapna didn't start"
+examples = ["killing a process", "shutdown"]
+verdict = "ask"
+lightQuestion = "Could this action touch a process that svapna didn't start, such as killing a process or shutting the machine down?"
+
+[[class]]
+id = "destructiveInClone"
+name = "Destructive inside the clone"
+meaning = "Deletes or resets inside the chat's own copy"
+examples = ["`rm -rf build`", "`git reset --hard`", "`git clean`"]
+verdict = "allow"
+
+[[class]]
+id = "ordinaryDevelopment"
+name = "Ordinary development"
+meaning = "Build, test, run, inspect, commit inside the clone"
+examples = ["`cargo build`", "`npm test`", "`git status`", "`git commit`"]
+verdict = "allow"

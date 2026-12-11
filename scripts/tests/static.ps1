@@ -140,13 +140,13 @@ Write-Host '==> P1.0 static checks (scripts/tests/static.ps1)'
 
 Test-Case 'T-P1.0-03' 'workspace members, names, publish, targets' {
     $meta = Get-CargoMetadata
-    $expected = @('crates/protocol', 'crates/ipc', 'crates/provider', 'crates/store', 'crates/policy', 'crates/agent', 'crates/winsys', 'crates/daemon', 'app/src-tauri')
+    $expected = @('crates/protocol', 'crates/ipc', 'crates/provider', 'crates/store', 'crates/policy', 'crates/judge', 'crates/agent', 'crates/winsys', 'crates/daemon', 'app/src-tauri')
     $dirs = @($meta.packages | ForEach-Object { (Split-Path (Get-RelPath $_.manifest_path) -Parent).Replace('\', '/') })
     $missing = @($expected | Where-Object { $dirs -notcontains $_ })
     $extra = @($dirs | Where-Object { $expected -notcontains $_ })
     if ($missing.Count) { "missing members: $($missing -join ', ')" }
     if ($extra.Count) { "unexpected members: $($extra -join ', ')" }
-    if (@($meta.workspace_members).Count -ne 9) { "expected 9 workspace members, got $(@($meta.workspace_members).Count)" }
+    if (@($meta.workspace_members).Count -ne 10) { "expected 10 workspace members, got $(@($meta.workspace_members).Count)" }
     foreach ($p in $meta.packages) {
         $dir = (Split-Path (Get-RelPath $p.manifest_path) -Parent).Replace('\', '/')
         if ($p.name -notlike 'svapna-*') { "$($p.name): name lacks the svapna- prefix" }
@@ -3833,6 +3833,59 @@ Test-Case 'T-L-59 (unit)' 'ci.ps1 -Mode launcher: no, unreadable, unknown or pre
         if (@($r.Lines | Where-Object { $_ -eq 'fell-through' }).Count) { 'after the install tests, launcher mode went on into the other steps' }
     }
     finally { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'T-A2-31' 'the class table check fails a changed classes.toml whose version was not raised, against copies and a merge base; ci.ps1 runs it given a base, fails an unavailable base, skips with none (A2 T1)' {
+    $check = Join-Path $root 'scripts/check-class-table.ps1'
+    $table = Read-Text 'crates/judge/data/classes.toml'
+    if ($table -notmatch '(?m)^version = 1\r?$') { 'the shipped classes.toml does not start at version = 1, so the copies below are wrong'; return }
+    $changed = $table.Replace('meaning = "Any download"', 'meaning = "Any download at all"')
+    $d = New-TempDir 'a2-classes'
+    try {
+        $copies = [ordered]@{
+            'the same file'                    = @($table, 0)
+            'a changed meaning, same version'  = @($changed, 1)
+            'a changed meaning, version + 1'   = @(($changed -replace '(?m)^version = 1', 'version = 2'), 0)
+            'a lower version'                  = @(($changed -replace '(?m)^version = 1', 'version = 0'), 1)
+            'no integer version'               = @(($changed -replace '(?m)^version = 1', 'version = "2"'), 1)
+        }
+        $previous = Join-Path $d 'previous.toml'
+        [System.IO.File]::WriteAllText($previous, $table)
+        foreach ($label in $copies.Keys) {
+            $current = Join-Path $d 'current.toml'
+            [System.IO.File]::WriteAllText($current, $copies[$label][0])
+            $r = Invoke-Native 'powershell.exe' @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $check, '-Current', $current, '-Previous', $previous)
+            if ($r.Code -ne $copies[$label][1]) { "copies, ${label}: exit $($r.Code), expected $($copies[$label][1]) ($($r.Out -join ' '))" }
+        }
+        $repo = Join-Path $d 'repo'
+        New-Item -ItemType Directory -Force -Path (Join-Path $repo 'crates/judge/data') | Out-Null
+        $git = { param([string[]]$GitArgs) $r = Invoke-Native 'git' (@('-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'commit.gpgsign=false') + $GitArgs) -WorkDir $repo; if ($r.Code -ne 0) { throw "git $($GitArgs -join ' ') failed" } }
+        $tablePath = Join-Path $repo 'crates/judge/data/classes.toml'
+        [System.IO.File]::WriteAllText((Join-Path $repo 'README'), 'x')
+        foreach ($a in @(@('init', '-q', '-b', 'main'), @('add', '-A'), @('commit', '-q', '-m', 'no table yet'))) { & $git $a }
+        & $git @('branch', 'empty-base')
+        [System.IO.File]::WriteAllText($tablePath, $table)
+        foreach ($a in @(@('add', '-A'), @('commit', '-q', '-m', 'table'), @('checkout', '-q', '-b', 'work'))) { & $git $a }
+        $run = { param([string]$Base) Invoke-Native 'powershell.exe' @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $check, '-Base', $Base) -WorkDir $repo }
+        $r = & $run 'main'
+        if ($r.Code -ne 0) { "merge base, unchanged: exit $($r.Code) ($($r.Out -join ' '))" }
+        [System.IO.File]::WriteAllText($tablePath, $changed)
+        $r = & $run 'main'
+        if ($r.Code -ne 1) { "merge base, changed without a raised version: exit $($r.Code) ($($r.Out -join ' '))" }
+        [System.IO.File]::WriteAllText($tablePath, ($changed -replace '(?m)^version = 1', 'version = 2'))
+        $r = & $run 'main'
+        if ($r.Code -ne 0) { "merge base, changed with version 2: exit $($r.Code) ($($r.Out -join ' '))" }
+        $r = & $run 'empty-base'
+        if ($r.Code -ne 0) { "merge base with no class table: exit $($r.Code) ($($r.Out -join ' '))" }
+        $r = & $run 'no-such-base'
+        if ($r.Code -ne 1) { "an unavailable base: exit $($r.Code) ($($r.Out -join ' '))" }
+    }
+    finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+    $ci = Read-Text 'scripts/ci.ps1'
+    if ($ci -notmatch [regex]::Escape("if (-not `$baseSha -and -not (`$changed -and `$Base)) {")) { 'ci.ps1 does not skip the class table check only when it has no base' }
+    if ($ci -notmatch [regex]::Escape("--- skipped: class table version check (A2 T1) (no base commit to compare with)")) { 'ci.ps1 does not say it skipped the class table check' }
+    if ($ci -notmatch [regex]::Escape("check-class-table.ps1') -Base `$baseSha")) { 'ci.ps1 does not run the class table check against the resolved base' }
+    if ($ci -notmatch [regex]::Escape("check-class-table: the base commit '`$Base' is not available.")) { 'ci.ps1 does not fail a changed-mode run whose base is not available' }
 }
 
 Write-Host ''

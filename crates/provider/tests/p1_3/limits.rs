@@ -359,6 +359,10 @@ async fn t102_capabilities() {
         tools: true,
         images: false,
         input_tpm: None,
+        decide: false,
+        chat: true,
+        thinking_levels: &[],
+        default_thinking_level: None,
     };
     assert_eq!(h.provider.capabilities("gemini-9-unlisted"), unknown);
     let hydrogen = h.provider.capabilities(MODEL);

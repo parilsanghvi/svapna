@@ -9,6 +9,8 @@ publish.workspace = true
 # Off by default, so they are never built for, or bundled with, the app;
 # scripts/ci.ps1 lints them with this feature on.
 devtools = ["dep:svapna-ipc", "dep:svapna-winsys", "tokio/net", "tokio/rt"]
+# Test-only (A2 F2): the trait-level FakeProvider; enabled only from [dev-dependencies].
+fake-provider = []
 
 [[bin]]
 name = "svapna-set-key"

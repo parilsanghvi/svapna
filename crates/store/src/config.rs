@@ -131,6 +131,12 @@ impl Config {
             .map_or_else(|| self.wake_model(), String::as_str)
     }
 
+    /// `models.<role>` as set and valid, with no fallback; the judge roles take their own defaults (A2 R1).
+    #[must_use]
+    pub fn role_model(&self, role: &str) -> Option<&str> {
+        self.models.get(role).map(String::as_str)
+    }
+
     /// `agent.layer1_retries`, 0 to 10.
     #[must_use]
     pub fn layer1_retries(&self) -> u32 {

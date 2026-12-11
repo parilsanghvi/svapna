@@ -1,4 +1,4 @@
-//! `svapna-record-fixture` (P1.3 F2, F5): records one scrubbed live Gemini call as a fixture; dev-only.
+//! `svapna-record-fixture` (P1.3 F2, F5; A2 F1 `--decide`): records one scrubbed live Gemini call as a fixture; dev-only.
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -11,7 +11,7 @@ use svapna_provider::fixture::{
     Fixture, FixtureRequest, FixtureResponse, allowed_headers, utf8_chunks,
 };
 use svapna_provider::gemini::model::{DEFAULT_WAKE_MODEL, is_valid_model_name};
-use svapna_provider::gemini::request::{count_tokens_path, stream_path};
+use svapna_provider::gemini::request::{DECISIONS_PATH, count_tokens_path, stream_path};
 use svapna_provider::gemini::{FIRST_BYTE_TIMEOUT, IDLE_TIMEOUT};
 use svapna_provider::keychain::{KeyEntry, KeyStore as _, WindowsKeyStore};
 use svapna_provider::scrub::{contains_key, scrub, scrub_chunks};
@@ -25,13 +25,14 @@ const EXIT_FAILED: u8 = 1;
 /// Exit code for a bad command line.
 const EXIT_USAGE: u8 = 2;
 
-const USAGE: &str = "usage: svapna-record-fixture <request.json> <fixture.json> [--model <name>] [--count-tokens] [--invalid-key]";
+const USAGE: &str = "usage: svapna-record-fixture <request.json> <fixture.json> [--model <name>] [--count-tokens | --decide] [--invalid-key]";
 
 struct Args {
     request: PathBuf,
     out: PathBuf,
     model: String,
     count_tokens: bool,
+    decide: bool,
     invalid_key: bool,
 }
 
@@ -39,23 +40,29 @@ fn parse_args() -> Option<Args> {
     let mut positional = Vec::new();
     let mut model = DEFAULT_WAKE_MODEL.to_owned();
     let mut count_tokens = false;
+    let mut decide = false;
     let mut invalid_key = false;
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--model") => model = args.next()?.into_string().ok()?,
             Some("--count-tokens") => count_tokens = true,
+            Some("--decide") => decide = true,
             Some("--invalid-key") => invalid_key = true,
             Some(flag) if flag.starts_with("--") => return None,
             _ => positional.push(PathBuf::from(arg)),
         }
     }
     let [request, out]: [PathBuf; 2] = positional.try_into().ok()?;
+    if count_tokens && decide {
+        return None;
+    }
     Some(Args {
         request,
         out,
         model,
         count_tokens,
+        decide,
         invalid_key,
     })
 }
@@ -90,7 +97,9 @@ fn main() -> ExitCode {
             Err(reason) => return fail(EXIT_FAILED, reason),
         }
     };
-    let path = if args.count_tokens {
+    let path = if args.decide {
+        DECISIONS_PATH.to_owned()
+    } else if args.count_tokens {
         count_tokens_path(&args.model)
     } else {
         stream_path(&args.model)
@@ -101,6 +110,10 @@ fn main() -> ExitCode {
     else {
         return fail(EXIT_FAILED, "the async runtime could not start");
     };
+    // A2 F1: a decide fixture keeps its request body, scrubbed like the response.
+    let kept_body = args
+        .decide
+        .then(|| scrub(&String::from_utf8_lossy(&body), key.expose()));
     let request = HttpRequest {
         method: "POST".to_owned(),
         path: path.clone(),
@@ -119,6 +132,7 @@ fn main() -> ExitCode {
         request: FixtureRequest {
             method: "POST".to_owned(),
             path: scrub(&path, k),
+            body: kept_body,
         },
         response: FixtureResponse {
             status: recorded.status,

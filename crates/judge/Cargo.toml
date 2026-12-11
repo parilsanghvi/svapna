@@ -1,0 +1,22 @@
+[package]
+name = "svapna-judge"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# The judge's input reuses the engine's shell kind and command reports (A2 I2; Paril, 10 Dec).
+svapna-policy = { path = "../policy" }
+svapna-provider = { path = "../provider" }
+# Reads the built-in class table (A2 T1).
+toml_edit = "0.25.21"
+
+[dev-dependencies]
+# Test-only (A2 F2): the trait-level FakeProvider.
+svapna-provider = { path = "../provider", features = ["fake-provider"] }
+tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "test-util", "time"] }
+
+[lints]
+workspace = true

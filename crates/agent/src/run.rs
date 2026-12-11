@@ -1083,6 +1083,9 @@ impl Loop {
             system: system.to_owned(),
             messages: self.rec.history.request_messages(self.task_start),
             tools: declarations.to_vec(),
+            retry: svapna_provider::RetryPolicy::Standard,
+            deadline: None,
+            thinking_level: None,
         }
     }
 

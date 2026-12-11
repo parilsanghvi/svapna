@@ -7,6 +7,7 @@ use std::task::{Context, Poll};
 
 use tokio::sync::mpsc;
 
+use crate::decide::{Decide, DecideRequest};
 use crate::types::{CallRequest, Event, ModelCapabilities, Usage};
 
 /// One provider (I1). Every provider implements this trait.
@@ -16,6 +17,9 @@ pub trait Provider: Send + Sync {
 
     /// Starts one logical call; nothing runs until polled, and dropping the stream aborts it at once (I1).
     fn call(&self, request: CallRequest) -> Call;
+
+    /// Starts one `decide` call (A2 C1); nothing runs until polled, and dropping the future aborts it at once.
+    fn decide(&self, request: DecideRequest) -> Decide;
 }
 
 /// A started call: its events and its usage.

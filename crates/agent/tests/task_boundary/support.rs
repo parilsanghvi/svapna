@@ -187,6 +187,9 @@ pub fn contents(messages: Vec<Message>) -> Vec<Value> {
         system: String::new(),
         messages,
         tools: vec![],
+        retry: svapna_provider::RetryPolicy::Standard,
+        deadline: None,
+        thinking_level: None,
     };
     request_body(&request)["contents"]
         .as_array()

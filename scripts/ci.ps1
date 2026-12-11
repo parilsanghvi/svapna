@@ -1021,6 +1021,23 @@ if ($changed -and -not $fullWhy) {
 if (Select-Step $plan 'static' 'test agent static checks') {
     Invoke-Step 'test agent static checks' { & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/tests/static.ps1') }
 }
+# A2 T1: a changed class table raises its version; a run given a base it can't find fails, a run with no base skips.
+if (-not $baseSha -and -not ($changed -and $Base)) {
+    Write-Host ''
+    Write-Host '--- skipped: class table version check (A2 T1) (no base commit to compare with)'
+    Add-StepLog 'class table version check (A2 T1)' 'skipped' $null 'no base commit to compare with'
+}
+elseif (Select-Step $plan 'static' 'class table version check (A2 T1)') {
+    Invoke-Step 'class table version check (A2 T1)' {
+        if ($baseSha) {
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/check-class-table.ps1') -Base $baseSha
+        }
+        else {
+            Write-Host "check-class-table: the base commit '$Base' is not available."
+            $global:LASTEXITCODE = 1
+        }
+    }
+}
 if (Select-Step $plan 'static' 'release config allow list (launcher L2)') {
     Invoke-Step 'release config allow list (launcher L2)' { Test-ReleaseConfig }
 }

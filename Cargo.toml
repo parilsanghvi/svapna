@@ -6,6 +6,7 @@ members = [
     "crates/provider",
     "crates/store",
     "crates/policy",
+    "crates/judge",
     "crates/agent",
     "crates/winsys",
     "crates/daemon",

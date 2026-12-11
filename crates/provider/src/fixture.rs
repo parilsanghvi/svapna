@@ -17,13 +17,16 @@ pub struct Fixture {
     pub response: FixtureResponse,
 }
 
-/// The request side of a fixture: method and path only.
+/// The request side of a fixture: method and path, and the body only for a decide fixture (A2 F1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FixtureRequest {
     /// The HTTP method.
     pub method: String,
     /// The path and query.
     pub path: String,
+    /// The request body, kept only by decide fixtures (A2 F1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
 }
 
 /// The response side of a fixture.
