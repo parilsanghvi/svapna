@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use relay::{
-    BoxFuture, Clock, Connector, Dialogs, EventSink, Opener, QuitOutcome, Relay, RelayError,
-    RelayParts,
+    BoxFuture, Clock, Connector, Dialogs, EventSink, Notifier, Opener, QuitOutcome, Relay,
+    RelayError, RelayParts, WaitingNotice,
 };
 use serde_json::Value;
 use svapna_ipc::{ClientConfig, ConnectError, Connection};
@@ -17,9 +17,10 @@ use tauri::ipc::Channel;
 use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_notification::NotificationExt;
 
 /// The window commands, the only ones the window may call (A2, A4); `build.rs` declares the same list.
-pub const COMMANDS: [&str; 10] = [
+pub const COMMANDS: [&str; 11] = [
     "daemon_request",
     "set_key",
     "daemon_status",
@@ -30,6 +31,7 @@ pub const COMMANDS: [&str; 10] = [
     "open_diagnostics_log",
     "pick_folder",
     "open_url",
+    "notify_waiting",
 ];
 
 const MAIN_WINDOW: &str = "main";
@@ -152,6 +154,32 @@ impl Opener for RecordingOpener {
     }
 }
 
+/// A4 W1, W2, W4: Windows notifications from Rust, only while the main window isn't focused; no click action (Open 4).
+struct SystemNotifier(AppHandle);
+
+impl Notifier for SystemNotifier {
+    fn focused(&self) -> bool {
+        self.0.get_webview_window(MAIN_WINDOW).is_some_and(|w| {
+            w.is_focused().unwrap_or(false)
+                && !w.is_minimized().unwrap_or(true)
+                && w.is_visible().unwrap_or(false)
+        })
+    }
+
+    fn show(&self, title: &str, body: &str) {
+        if let Err(e) = self
+            .0
+            .notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+        {
+            tracing::warn!(error = %e, "waiting notification failed");
+        }
+    }
+}
+
 struct ChannelSink(Channel<Value>);
 
 impl EventSink for ChannelSink {
@@ -240,6 +268,15 @@ async fn pick_folder(relay: State<'_, Arc<Relay>>) -> Result<Option<String>, Rel
 )]
 fn open_url(relay: State<'_, Arc<Relay>>, url: String) -> Result<(), RelayError> {
     relay.open_url(&url)
+}
+
+#[tauri::command]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri passes command arguments by value"
+)]
+fn notify_waiting(notice: State<'_, Arc<WaitingNotice>>, pending_ask_id: String) {
+    notice.notify(&pending_ask_id);
 }
 
 #[cfg(feature = "test-seam")]
@@ -340,6 +377,7 @@ pub fn run() {
     let (home, is_default) = folders();
     init_log(&home);
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             daemon_request,
             set_key,
@@ -351,6 +389,7 @@ pub fn run() {
             open_diagnostics_log,
             pick_folder,
             open_url,
+            notify_waiting,
             #[cfg(feature = "test-seam")]
             test_drop_connection,
         ])
@@ -370,6 +409,9 @@ pub fn run() {
                 daemon_log: svapna_ipc::home::log_path(&home),
             });
             app.manage(Arc::clone(&relay));
+            app.manage(Arc::new(WaitingNotice::new(Arc::new(SystemNotifier(
+                app.handle().clone(),
+            )))));
             #[cfg(feature = "test-seam")]
             app.add_capability(include_str!("../test-seam-capability.json"))?;
             build_window(app, &relay)?;

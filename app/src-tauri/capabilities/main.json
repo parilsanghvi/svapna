@@ -13,6 +13,7 @@
     "allow-quit-old-daemon",
     "allow-open-diagnostics-log",
     "allow-pick-folder",
-    "allow-open-url"
+    "allow-open-url",
+    "allow-notify-waiting"
   ]
 }

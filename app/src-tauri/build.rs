@@ -14,6 +14,7 @@ const COMMANDS: &[&str] = &[
     "open_diagnostics_log",
     "pick_folder",
     "open_url",
+    "notify_waiting",
 ];
 
 const TEST_SEAM_COMMANDS: &[&str] = &[
@@ -27,6 +28,7 @@ const TEST_SEAM_COMMANDS: &[&str] = &[
     "open_diagnostics_log",
     "pick_folder",
     "open_url",
+    "notify_waiting",
     "test_drop_connection",
 ];
 
