@@ -1,6 +1,7 @@
 //! Auto mode in the daemon (A3 M4 to M9, D1 to D3, S8, U5): the notice acknowledgements, the degraded causes, and the judge every run uses.
 
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -224,6 +225,21 @@ pub fn refresh(shared: &Shared, chat: &ChatId) {
         .broadcast(&degraded_key(chat), method::CHAT_AUTO_DEGRADED, &line);
 }
 
+/// [`refresh`] for every chat a client was shown, as when the shell is found and `powershellOnly` may change (D3). Blocking.
+pub fn refresh_shown(shared: &Shared) {
+    let chats: Vec<ChatId> = shared
+        .auto
+        .shown
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .keys()
+        .cloned()
+        .collect();
+    for chat in &chats {
+        refresh(shared, chat);
+    }
+}
+
 /// [`refresh`] on the blocking pool when a runtime is there, else here.
 pub fn refresh_soon(shared: &Arc<Shared>, chat: &ChatId) {
     let shared = Arc::clone(shared);
@@ -331,22 +347,31 @@ pub async fn script_text(shared: &Shared, params: Option<&Value>) -> Result<Valu
     let chat = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
     let store = Arc::clone(&shared.store);
     let content = blocking(move || -> Result<Option<String>, ChatError> {
-        let loaded = store.load_chat(&chat)?;
-        let view = loaded
-            .messages
-            .iter()
-            .filter(|r| r.get("type").and_then(Value::as_str) == Some("permissionAsked"))
-            .filter(|r| r.get("askId").and_then(Value::as_str) == Some(p.ask_id.as_str()))
-            .filter_map(|r| r.get("scripts").cloned())
-            .filter_map(|s| serde_json::from_value::<Vec<ScriptView>>(s).ok())
-            .flatten()
-            .find(|v| v.path == p.path);
-        let Some(blob) = view.and_then(|v| v.hash) else {
+        let mut view = None;
+        store.scan_messages(&chat, |record| {
+            let asked = record.get("type").and_then(Value::as_str) == Some("permissionAsked")
+                && record.get("askId").and_then(Value::as_str) == Some(p.ask_id.as_str());
+            if !asked {
+                return ControlFlow::Continue(());
+            }
+            view = record
+                .get("scripts")
+                .cloned()
+                .and_then(|s| serde_json::from_value::<Vec<ScriptView>>(s).ok())
+                .into_iter()
+                .flatten()
+                .find(|v| v.path == p.path);
+            ControlFlow::Break(())
+        })?;
+        let Some(view) = view.filter(|v| v.binary != Some(true)) else {
+            return Ok(None);
+        };
+        let Some(blob) = view.hash else {
             return Ok(None);
         };
         Ok(store
             .read_script_copy(&chat, &blob)
-            .and_then(|bytes| String::from_utf8(bytes).ok()))
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
     })
     .await??;
     let content = content.ok_or(ChatError::Reason(InvalidParamsReason::UnknownScript))?;
