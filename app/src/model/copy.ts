@@ -110,9 +110,9 @@ export function requestErrorCopy(e: unknown): string {
     case "notOffered":
       return "That choice isn't offered for this.";
     case "staleNotice":
-      return "This notice has changed. Read the new one to turn on Auto.";
+      return "This window and svapna's background service are from different versions. Restart svapna, then try again.";
     case "unknownProject":
-      return "svapna can't find this chat's project. Try again.";
+      return "svapna couldn't find this chat's project, so Auto can't be turned on here.";
     case "noticeNotAcknowledged":
       return "Auto needs the risk notice accepted first.";
     case "autoUnavailable":
