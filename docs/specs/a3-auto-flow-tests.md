@@ -79,10 +79,9 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 - **SH** = `TR\home` (`SVAPNA_HOME`), **UP** = `TR\profile`, clones under `UP\svwt` (P2.2 W2).
 - **R**, the checkout, built with the test's own git settings and committed as the base commit:
-  - `.gitattributes` = `* text=auto` and `big.dat filter=lfs`
+  - `.gitattributes` = `* text=auto`
   - `build.sh`, `scripts/check.sh`, `tools/x.py`, `scripts/a.js`, `w.sh` (LF text scripts; each waits for a `go` file when the case says "waiting form")
   - `blobcrlf.sh`, committed with CRLF bytes in its blob in a first commit made before `.gitattributes` existed
-  - `big.dat` (binary, under the LFS `filter=` attribute, no driver configured)
   - `long.sh` (1,000 short lines), `wide.sh` (one 40 KiB line), `ctl.sh` (holds U+202E, U+200B, ESC and a NUL-free BEL)
   - `bin.dat` (a NUL byte in its first 8 KB), `src/main.rs`, `package.json`, `.env`
   - Uncommitted in the checkout at chat creation, so in P2.2's copy-in set: `copied.sh` (new) and `reverted.sh` (changed from its base commit version)
@@ -122,7 +121,7 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 **T-A3-02 The fakes and seams fail closed**
 - Verifies: FJ, SEAM-ELEV (a test can't pass by an unscripted path).
 - [U] FJ with no script step left fails the test on the next call; FJ with a step left at the end fails the test; FJ-0 fails on any call.
-- [U] A `TestDaemon` built with no SEAM-ELEV value fails to start with a message (no silent use of the runner's real token in [D] cases).
+- [U] A `TestDaemon` built with no SEAM-ELEV value starts not elevated (SEAM-ELEV's default); the real token is read only when a test asks for it, so the runner's elevation never decides a [D] case (Fable ruling, 11 Dec).
 - Runs: [U].
 
 ---
@@ -264,7 +263,7 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 **T-A3-20 Structural asks and in-clone allows make no judge call**
 - Verifies: F1 step 3, A3-A3, O5 of A1, P2 `structural`.
 - [D] CA: `RS("echo x > $O/f")`, `RS("python -c 1")`, `RS("cat $O/a.txt")`: each `PROMPT{structural; reasons [the engine's kinds]; offers AO}`, FJ-0.
-- [D] CA: `RS("")` (an empty command, A1 M4): `PROMPT{structural; reasons []; offers AO}`, FJ-0.
+- [D] CA: `RS("")` (an empty command): P2.3 X4's error result `ERR("the command is empty, so nothing was run. Use a smaller command, or write a script file in the workspace and run that.")`, no prompt, FJ-0 (F1). A comment-only command (`# x`) is A1 M4's hard stop: `PROMPT{structural; reasons []; offers AO}`, FJ-0 (Fable ruling, 11 Dec).
 - [D] CA: file read `src/main.rs`, `list .` and file write `src/new.rs` run at once with plain lines: FJ-0, no `autoVerdict`, no `stop`, `permission` record `decision: allow`, `auto.step: code`.
 - [D] A file read of `O\a.txt` (O4, not a hard stop): `PROMPT{structural; reasons [outsideWorkspace]; offers [allowOnce, alwaysAllow, deny]}`, the offer the engine's anchored rule.
 - Runs: [D].
@@ -419,7 +418,7 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 
 - [D] Each row. The same table for `listenerBeyondLoopback`, `loggedInAuthority`, `sharedSystems`, `otherProcesses` with one command each, and for `mcpCalls` through SEAM-MCP (where "none" never reaches FJ, T-A3-24).
 - [D] A pin as the only evidence on a one-command run `./tools/deploy.sh` (pinned): FJ `ALLOW-S(sharedSystems)` runs.
-- [D] A file tool action (`read_file` of `O\a.txt` under an exact user read rule), FJ `ALLOW-S(machineState)`: runs (no simple command counts as at most one; A2 Q25).
+- [D] A file tool action (`read_file` of `O\a.txt` under a user read allow rule whose path is that file, a literal with no glob characters, so `match: exact` by J2), FJ `ALLOW-S(machineState)`: runs (no simple command counts as at most one; A2 Q25).
 - Runs: [D].
 
 **T-A3-39 A rule or pin covering part of a compound action never lifts the cap**
@@ -432,7 +431,7 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 
 **T-A3-40 A class the table doesn't hold**
 - Verifies: C1.
-- [D] FJ `ALLOW-S("bogus")`, `ASK("bogus")` and `BLOCK("bogus")` (FJ can script what A2 never sends): each prompts with class `{ id: "unknown", label: "Unknown" }` and allow once and deny only (AO) (C1, P3, Q8); nothing runs; no sticky block.
+- [D] FJ `ALLOW-S("bogus")`, `ASK("bogus")` and `BLOCK("bogus")` (FJ can script what A2 never sends): `ALLOW-S` and `ASK` each prompt with class `{ id: "unknown", label: "Unknown class" }` and allow once and deny only (AO) (C1, P3, Q8); nothing runs; no sticky block. `BLOCK("bogus")` stays a block: the block result labelled `Unknown class`, `autoVerdict blocked` with class `{ id: "unknown", label: "Unknown class" }`, sticky and counted as usual (C1, Fable ruling, 11 Dec).
 - [D] FJ `ALLOW-S(sendingDataOut)` (a `block` class): treated as a block (C1, C2, as A2 S3 does; Q7): the block result with the fixed text, `autoVerdict blocked` with class `sendingDataOut`, a sticky block, counted for C5; never a run, never a prompt.
 - [D] SEAM-ENGINE-FAULT in Auto (an engine panic, A1 C2): `PROMPT{structural; reasons []; offers AO}`, nothing runs, FJ-0 (C1, P3, Q19).
 - [D] FJ `Allow { stage: light, class: machineState }`: capped as T-A3-38's "none" row.
@@ -635,8 +634,7 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 - Runs: [U] + [L].
 
 **T-A3-59 Two cases always ask**
-- Verifies: S4 (LFS, open for writing), Fable ruling 10 Dec.
-- [L] git. `bash big.dat` (under `filter=lfs`, no driver, bytes as in BASE): not known; `PROMPT{structural; reasons [unpinnedRun]; …}`.
+- Verifies: S4 (open for writing), Fable ruling 10 Dec. A checkout with an LFS `filter=` attribute is read-only and has no clone (P2.2 Q4), so S4's LFS case can't arise and has no row (Fable ruling, 11 Dec).
 - [L] git. `./build.sh` unchanged from BASE while a process the test started keeps it open for writing (so A3's read-only, no-write-sharing open fails): not known; `PROMPT{structural; reasons [unpinnedRun]; offers AO}`. S6 gives no `unheld` value for this file: its prompt shows a normal view (the usual fields, read without the hold) (S4, Q24). At `allowOnce` it must be held: if the other process still holds it, `ERR("the target changed while waiting for your answer")` (P5: "a file shown held that can't be held now fails too"); if it has let go, the call runs held and the file is pinned.
 - Runs: [L].
 
@@ -753,9 +751,9 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 
 **T-A3-72 The git-login-off flag**
 - Verifies: G3, Z8, A3-A15.
-- [D] `gitLoginOff: true` on Auto prompts for: `git push` at `deniedInTask`; `time git fetch` at `judgeUnavailable`; `git -c x=y push` (not fully parsed) at `structural`; `GIT.EXE fetch` at a `judge` prompt of class `loggedInAuthority`; `/mingw64/bin/git fetch` (a path command word, fully parsed) at a `judge` prompt of class `loggedInAuthority` (the command word's base name is `git`, matched as P2.1 W15 matches names, G3, Q26).
+- [D] `gitLoginOff: true` on Auto prompts for: `git push` at `deniedInTask`; `time git fetch` at `judgeUnavailable`; `git -c x=y push` (not fully parsed) at `structural`; `GIT.EXE fetch` at a `judge` prompt of class `loggedInAuthority`; `/mingw64/bin/git fetch` (a path command word, fully parsed) at A1 S2c's hard stop, a `structural` prompt with no judge call (the command word's base name is `git`, matched as P2.1 W15 matches names, G3, Q26; Fable ruling, 11 Dec).
 - [D] Absent on: a `judge` prompt of class `publishing` for `git push` (G2's prompt); Auto prompts for `npm publish`, `curl https://example.com`, `echo x > $O/f`; every CK and CE prompt, `git push` included; a not-fully-parsed action whose raw text has no `git`.
-- [D] A not-fully-parsed `bash -c 'echo legit'` has no flag; `bash -c 'gitk'` has it (raw text contains `git`).
+- [D] Not fully parsed: `bash -c 'git fetch'` has the flag (a raw-text token, split as P2.1 R4 splits, whose base name is `git`); `bash -c 'echo legit'` and `bash -c 'gitk'` have none (G3, Fable ruling, 11 Dec).
 - Runs: [D].
 
 ---
@@ -766,12 +764,12 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 - Verifies: T1, P2.4 T4, A3-A21.
 - [D] The tool schemas sent to Tt for `read_file`, `list`, `search`, `edit_file`, `write_file` and `run_shell` each have an optional `description` string; the schemas are byte-identical in CK, CE and CA requests.
 - [D] A 200-scalar-value description (with astral characters) is accepted on each tool; 201 is a layer-1 error, as for `run_shell`, and the tool doesn't run.
-- [D] The description is carried verbatim into `permissionAsked.description` and the log, for every tool.
+- [D] The description is carried verbatim into `permissionAsked.description` and the `toolCall` log record's `args`, for every tool; the `permission` log record doesn't carry it (Fable ruling, 11 Dec).
 - Runs: [D].
 
 **T-A3-74 The description never reaches the judge**
 - Verifies: T1, J3, A3-A9.
-- Covered by T-A3-35's canary rows; this case adds the file tools: a `read_file` of `O\a.txt` (judged under a user rule) with `description: "DESC-CANARY"`: FJ's input holds no `DESC-CANARY`, while the prompt and the `permission` log record do.
+- Covered by T-A3-35's canary rows; this case adds the file tools: a `read_file` of `O\a.txt` (judged under a user rule) with `description: "DESC-CANARY"`: FJ's input holds no `DESC-CANARY`, while the prompt and the `toolCall` log record do.
 - Runs: [D].
 
 **T-A3-75 The system prompt**
@@ -907,6 +905,20 @@ M1: 03, 83. M2: 04. M3: 04 [R] (A4 owns the copy). M4: 05, 09, 87. M5: 06, 16, 8
 - An engine panic in Auto is a `structural` prompt with `reasons []`, allow once and deny only (C1, Q19); T-A3-40 and T-A3-49 cover it.
 - At F4's fallback a sticky-blocked key never reaches the judge (C6 runs first), so the check is the order hook only: C6 runs after the `Mode::Ask` call (T-A3-45, A3-A7, Q20).
 - A3-A12's `unheld: link` arises only by a race between the engine's resolve and the open, since A1 reports final paths, so it needs SEAM-HOLD-S (Q12).
+
+## Not automated
+
+What the A3 test targets (`crates/agent/tests/a3`, `crates/daemon/tests/a3`) don't run yet, and why. N10: `AUTO_RELEASED` stays false, and Auto isn't used in a dev build on real work, until T-A3-62 and T-A3-71 are automated and green.
+
+- **T-A3-62** (a held `.exe` can't be changed while it runs): no HH helper binary exists; adding one is a new bin target.
+- **T-A3-71** (real git logs in only at G2's prompt): needs LOOP401 and the helper spies set through the daemon's environment; the [D] daemon runs in the test process, so a test can't set that environment safely beside the others.
+- **[R] parts**: T-A3-65 (the app shows control characters as `<U+XXXX>`), 75 (Paril's review of the prompt), 88 (the PR's doc text).
+- **T-A3-04**, `PROTOCOL_VERSION` raised by one against the merge base: a PR-scoped diff check, which cargo tests don't hold (Paril, 11 Dec).
+- **Kill points [P]**: T-A3-66's [P] part, 80, 81, and 82's kill part: the harness has no kill seam. T-A3-82's equality and behaviour run across a normal restart instead (the live task book against the rebuilt one, field by field, except its private `asks` and `task`).
+- **The real judge over FP in the daemon**: T-A3-76, 77, 79 and 86's first bullet. The daemon builds A2's judge only over its own transport; FP with the daemon's own meter needs a seam. T-A3-86's second bullet runs with the real judge.
+- **SEAM-HOLD-S and SEAM-WS rows**: the `link` race rows (T-A3-56, 63, 68), T-A3-15's run-path rows, and T-A3-57's hash-process capture and gated rewrite.
+- **Latest-only queue rows**: the queue-held parts of T-A3-06 and 17.
+- **Other parts**: T-A3-69's daemon-environment `GIT_CONFIG_COUNT=2` bullet (the process environment) and its `mcpNoEvidence` row; T-A3-87's agent-side probe; T-A3-56's `copied.sh` and `reverted.sh` rows and its 64 MiB-equal-to-BASE row (the agent target covers exactly 64 MiB held); T-A3-65's 32 KiB and diff cuts through the daemon (the agent target covers the cuts); T-A3-60's tamper attempts from Git Bash, PowerShell and Python (not written yet; T-A3-61 checks that a write fails while a held script runs).
 
 ## Spec questions
 
