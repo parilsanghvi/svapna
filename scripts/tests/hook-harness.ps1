@@ -302,12 +302,14 @@ if (Select-Case 'T-P1.0-183') {
         $set = Invoke-Git $c @('update-ref', 'refs/remotes/origin/main', $base)
         if ($set.Code -ne 0) { "could not set origin/main: $($set.Text)"; return }
         try {
-            $p = Join-Path $c 'crates/agent/src/lib.rs'
-            $t = [System.IO.File]::ReadAllText($p)
-            $anchor = "pub fn new_task_id() -> String {`n    uuid"
-            if ($t.IndexOf($anchor) -lt 0) { "anchor not found in crates/agent/src/lib.rs: $anchor"; return }
-            Write-Utf8 $p $t.Replace($anchor, "pub fn new_task_id() -> String {`n    // harness: a comment`n    uuid")
+            # C24.18: svapna-policy's a1 scans every .rs file under crates/, comments included, so the comment-only seed lives in the app crate.
+            $appRs = Join-Path $c 'app/src-tauri/src/lib.rs'
+            $t = [System.IO.File]::ReadAllText($appRs)
+            $anchor = 'fn app_version() -> BuildVersion {'
+            if ($t.IndexOf($anchor) -lt 0) { "anchor not found in app/src-tauri/src/lib.rs: $anchor"; return }
+            Write-Utf8 $appRs $t.Replace($anchor, "// harness: a comment`n$anchor")
             Save-NoVerify 'comment only'
+            $p = Join-Path $c 'crates/agent/src/lib.rs'
             $mb = (Invoke-Git $c @('merge-base', 'HEAD', 'origin/main')).Text.Trim()
             if ($mb -ne $base) { "the merge base with origin/main is '$mb', expected the base commit $base"; return }
             $r = Invoke-Push
@@ -437,6 +439,8 @@ if (Select-Case 'T-P1.0-264') {
             $grew = $false
             foreach ($q in $meta.packages) { if (-not $set.Contains($q.name) -and @($q.dependencies | Where-Object { $ws -contains $_.name -and $set.Contains($_.name) }).Count) { [void]$set.Add($q.name); $grew = $true } }
         } while ($grew)
+        # Q46: hook clippy also covers the a1 scanner's crate, svapna-policy (C24.18: a1 reads every .rs file under crates/).
+        [void]$set.Add('svapna-policy')
         $m = [regex]::Match($r.Text, '(?m)^==> cargo clippy \(([^)]*)\)')
         $got = if ($m.Success) { (@($m.Groups[1].Value -split ',\s*' | Sort-Object) -join ',') } else { '' }
         if ($got -cne (@($set | Sort-Object) -join ',')) { "(c) the hook clippy named '$got', expected agent and its dependents '$(@($set | Sort-Object) -join ',')'" }
