@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 # Test-only counters and hooks for the file tools and clone prepare (perf PR 2C Q15, Q29). Never enabled in a shipped build.
 test-support = ["svapna-winsys/test-support"]

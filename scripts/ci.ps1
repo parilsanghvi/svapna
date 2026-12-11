@@ -3,6 +3,7 @@
 param(
     [ValidateSet('full', 'changed', 'advisories', 'hook', 'launcher')][string]$Mode = 'full',
     [string]$Base = '',
+    [string]$Head = '',
     [ValidateSet('debug', 'release')][string]$AppBuild = 'release'
 )
 
@@ -17,7 +18,7 @@ $readmeHint = 'See "Building svapna" in README.md for the setup steps.'
 # Job summary state (C24.5). Each step that ran or was skipped is logged.
 $script:stepLog = New-Object System.Collections.Generic.List[object]
 $script:stepWhy = ''
-$script:summary = @{ Mode = $Mode; Base = ''; FailClosed = ''; Records = @(); Result = '' }
+$script:summary = @{ Mode = $Mode; Base = ''; BaseWhy = ''; FailClosed = ''; Records = @(); Result = '' }
 $script:cargoTargetDir = $null
 
 function Add-StepLog([string]$Name, [string]$Status, $Seconds, [string]$Why) {
@@ -35,7 +36,10 @@ function Write-Summary {
         $md = New-Object System.Text.StringBuilder
         [void]$md.AppendLine('## svapna CI')
         [void]$md.AppendLine('')
-        if ($s.Mode -eq 'changed' -or $s.Mode -eq 'hook') { [void]$md.AppendLine("- **Mode:** changed files against ``$($s.Base)``") }
+        if ($s.Mode -eq 'changed' -or $s.Mode -eq 'hook') {
+            [void]$md.AppendLine("- **Mode:** changed files against ``$($s.Base)``")
+            if ($s.BaseWhy) { [void]$md.AppendLine("- **Base:** $(ConvertTo-MdCell $s.BaseWhy)") }
+        }
         elseif ($s.Mode -eq 'launcher') { [void]$md.AppendLine("- **Mode:** launcher install tests (LA2 to LA5), launcher files against ``$($s.Base)``") }
         elseif ($s.Mode -eq 'advisories') { [void]$md.AppendLine('- **Mode:** advisories only (pnpm audit and the cargo-deny advisory check); every other check was skipped') }
         else { [void]$md.AppendLine('- **Mode:** full (every check)') }
@@ -104,8 +108,11 @@ function Invoke-Step([string]$Name, [scriptblock]$Command) {
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $global:LASTEXITCODE = 0
     $ErrorActionPreference = 'Continue'
+    $errorsBefore = $global:Error.Count
     & $Command
     $code = $LASTEXITCODE
+    # A command that does not exist (a missing test executable, C24.20) leaves LASTEXITCODE at 0.
+    if ($code -eq 0 -and @($global:Error | Select-Object -First ([Math]::Max(0, $global:Error.Count - $errorsBefore)) | Where-Object { $_.Exception -is [System.Management.Automation.CommandNotFoundException] }).Count -gt 0) { $code = 1 }
     $ErrorActionPreference = 'Stop'
     $seconds = $clock.Elapsed.TotalSeconds
     if ($code -ne 0) {
@@ -181,7 +188,9 @@ function Get-FrontendFiles {
 # C24.2: directory names match case-sensitively, so anything unexpected is unclassified and fails closed.
 function Get-PathClass([string]$Path) {
     if ($Path -cmatch '^docs/' -or $Path -cmatch '^[^/]+\.md$') { return 'docs' }
-    if ($Path -cmatch '^(Cargo\.toml|Cargo\.lock|deny\.toml|rust-toolchain\.toml|\.?rustfmt\.toml|\.?clippy\.toml|\.gitattributes)$' -or
+    # C24.19: the root manifest and the lock file select by what changed in them.
+    if ($Path -cmatch '^(Cargo\.toml|Cargo\.lock)$') { return 'dependencies' }
+    if ($Path -cmatch '^(deny\.toml|rust-toolchain\.toml|\.?rustfmt\.toml|\.?clippy\.toml|\.gitattributes)$' -or
         $Path -cmatch '^\.cargo/') { return 'workspace-wide' }
     # C24.14: CI files run the static checks and the check that uses them, no Rust.
     if ($Path -cmatch '^(\.github|\.githooks|scripts)/') { return 'ci' }
@@ -220,7 +229,16 @@ function Get-WorkspaceCrates {
         $targets = @()
         foreach ($t in @($p.targets)) {
             $kinds = @($t.kind | ForEach-Object { [string]$_ })
-            $targets += @{ Name = [string]$t.name; Kinds = $kinds; Doctest = [bool]$t.doctest }
+            # C24.18: the module walk starts at src_path, repo-relative; $null when it lies outside the workspace.
+            $src = $null
+            if ($t.PSObject.Properties['src_path'] -and $t.src_path) {
+                $full = [string]$t.src_path
+                if ($full.StartsWith($wsRoot, [System.StringComparison]::OrdinalIgnoreCase)) { $src = $full.Substring($wsRoot.Length).TrimStart('\', '/').Replace('\', '/') }
+            }
+            $tested = if ($t.PSObject.Properties['test']) { [bool]$t.test } else { $true }
+            $features = @()
+            if ($t.PSObject.Properties['required-features']) { $features = @($t.'required-features' | Where-Object { $_ } | ForEach-Object { [string]$_ }) }
+            $targets += @{ Name = [string]$t.name; Kinds = $kinds; Doctest = [bool]$t.doctest; SrcPath = $src; Test = $tested; RequiredFeatures = $features }
         }
         $crates += @{ Name = [string]$p.name; Dir = "$rel/"; Edition = [string]$p.edition; Deps = $deps; NormalDeps = $normal; Targets = $targets }
     }
@@ -250,6 +268,386 @@ function Get-WithDependents([string[]]$Names, $Crates, [string]$Edges = 'Deps') 
         }
     }
     @($set | Sort-Object)
+}
+
+# C24.18: loads the C# that tells Rust code from strings, comments and char literals.
+function Import-RustScan {
+    if ('SvapnaRustScan' -as [type]) { return }
+    Add-Type -Language CSharp -TypeDefinition @'
+using System;
+public static class SvapnaRustScan {
+    static bool Ident(char c) { return char.IsLetterOrDigit(c) || c == '_'; }
+    static void Blank(char[] m, int from, int to) { for (int k = from; k < to; k++) m[k] = ' '; }
+    public static string Mask(string t) {
+        char[] m = t.ToCharArray();
+        int n = t.Length, i = 0;
+        while (i < n) {
+            char c = t[i];
+            char d = i + 1 < n ? t[i + 1] : '\0';
+            char e = i + 2 < n ? t[i + 2] : '\0';
+            if (c == '/' && d == '/') {
+                int end = i;
+                while (end < n && t[end] != '\n') end++;
+                Blank(m, i, end);
+                i = end;
+                continue;
+            }
+            if (c == '/' && d == '*') {
+                int depth = 1, j = i + 2;
+                while (j < n && depth > 0) {
+                    if (t[j] == '/' && j + 1 < n && t[j + 1] == '*') { depth++; j += 2; }
+                    else if (t[j] == '*' && j + 1 < n && t[j + 1] == '/') { depth--; j += 2; }
+                    else j++;
+                }
+                if (depth != 0) return null;
+                Blank(m, i, j);
+                i = j;
+                continue;
+            }
+            if (c == '"') {
+                int j = i + 1;
+                while (j < n && t[j] != '"') j += t[j] == '\\' ? 2 : 1;
+                if (j >= n) return null;
+                Blank(m, i + 1, j);
+                i = j + 1;
+                continue;
+            }
+            if (c == 'r' && (i == 0 || !Ident(t[i - 1]) || ((t[i - 1] == 'b' || t[i - 1] == 'c') && (i == 1 || !Ident(t[i - 2]))))) {
+                int j = i + 1, h = 0;
+                while (j < n && t[j] == '#') { h++; j++; }
+                if (j < n && t[j] == '"') {
+                    string close = "\"" + new string('#', h);
+                    int k = t.IndexOf(close, j + 1, StringComparison.Ordinal);
+                    if (k < 0) return null;
+                    Blank(m, j + 1, k);
+                    i = k + close.Length;
+                    continue;
+                }
+            }
+            if (c == '\'') {
+                if (d == '\\') {
+                    int k = i + 3 < n ? t.IndexOf('\'', i + 3) : -1;
+                    if (k < 0 || k - i > 12) return null;
+                    Blank(m, i, k + 1);
+                    i = k + 1;
+                    continue;
+                }
+                if (d != '\'' && d != '\0' && e == '\'') { Blank(m, i, i + 3); i += 3; continue; }
+                if (char.IsHighSurrogate(d) && i + 3 < n && t[i + 3] == '\'') { Blank(m, i, i + 4); i += 4; continue; }
+            }
+            i++;
+        }
+        return new string(m);
+    }
+    public static bool Balanced(string m) {
+        int depth = 0;
+        foreach (char c in m) {
+            if (c == '{') depth++;
+            else if (c == '}' && --depth < 0) return false;
+        }
+        return depth == 0;
+    }
+    public static int Depth(string m, int pos) {
+        int depth = 0;
+        for (int k = 0; k < pos; k++) { if (m[k] == '{') depth++; else if (m[k] == '}') depth--; }
+        return depth;
+    }
+}
+'@
+}
+
+# C24.18: $Rel joined to the repo-relative folder $Dir, with . and .. resolved; $null when it is absolute, escapes or leaves the repo.
+function Join-RepoPath([string]$Dir, [string]$Rel) {
+    if ($Rel -match '^([A-Za-z]:|[\\/])' -or $Rel.Contains('\')) { return $null }
+    $parts = New-Object System.Collections.Generic.List[string]
+    foreach ($seg in @(("$Dir/$Rel") -split '/')) {
+        if ($seg -eq '' -or $seg -eq '.') { continue }
+        if ($seg -eq '..') {
+            if ($parts.Count -eq 0) { return $null }
+            $parts.RemoveAt($parts.Count - 1)
+        }
+        else { $parts.Add($seg) }
+    }
+    if ($parts.Count -eq 0) { return $null }
+    return ($parts -join '/')
+}
+
+# C24.18: @{ Files = every file the module tree of the target rooted at $RootPath reaches; Error = why the target is unmappable, or '' }. $Reader returns a repo-relative file's text, or $null when there is no such file.
+function Get-TargetFiles([string]$RootPath, [scriptblock]$Reader) {
+    Import-RustScan
+    $modRe = '(?<attrs>(?:#\s*\[[^\]]*\]\s*)*)(?:pub\s*(?:\([^)]*\)\s*)?)?(?:unsafe\s+)?(?<![A-Za-z0-9_])(?<kw>mod)\s+(?:r#)?(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*(?<end>[;{])'
+    $incRe = '(?<![A-Za-z0-9_])(?<mac>include(?:_str|_bytes)?)\s*!\s*\(\s*"(?<lit>[^"]*)"\s*,?\s*\)'
+    $pathRe = '#\s*\[\s*path\s*=\s*"(?<lit>[^"]*)"\s*\]'
+    $files = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $queue = New-Object System.Collections.Generic.Queue[object]
+    $fail = { param($Why) @{ Files = @(); Error = $Why } }
+    if (-not $RootPath) { return (& $fail 'no source path inside the workspace') }
+    $queue.Enqueue(@{ Path = $RootPath; ModRs = $true; Included = $false })
+    while ($queue.Count -gt 0) {
+        $item = $queue.Dequeue()
+        if (-not $seen.Add("$($item.Path)|$($item.ModRs)|$($item.Included)")) { continue }
+        $text = & $Reader $item.Path
+        if ($null -eq $text) { return (& $fail "$($item.Path) does not exist") }
+        [void]$files.Add($item.Path)
+        $text = [string]$text
+        $mask = [SvapnaRustScan]::Mask($text)
+        if ($null -eq $mask -or -not [SvapnaRustScan]::Balanced($mask)) { return (& $fail "$($item.Path): code could not be told from strings and comments") }
+        $slash = $item.Path.LastIndexOf('/')
+        $dir = if ($slash -ge 0) { $item.Path.Substring(0, $slash) } else { '' }
+        $childDir = if ($item.ModRs) { $dir } else { $item.Path.Substring(0, $item.Path.Length - 3) }
+        foreach ($m in [regex]::Matches($mask, $modRe)) {
+            if ($m.Groups['end'].Value -ceq '{') { continue }
+            $name = $m.Groups['name'].Value
+            if ($item.Included) { return (& $fail "$($item.Path) is included with include! and declares the file module $name") }
+            if ([SvapnaRustScan]::Depth($mask, $m.Groups['kw'].Index) -ne 0) { return (& $fail "$($item.Path) declares the file module $name inside a block") }
+            $attrs = $m.Groups['attrs']
+            $paths = @([regex]::Matches($attrs.Value, $pathRe))
+            if (@([regex]::Matches($attrs.Value, '\bpath\b')).Count -ne $paths.Count -or $paths.Count -gt 1) { return (& $fail "$($item.Path): mod $name has a path attribute the walk cannot read") }
+            if ($paths.Count -eq 1) {
+                $g = $paths[0].Groups['lit']
+                $lit = $text.Substring($attrs.Index + $g.Index, $g.Length)
+                $target = Join-RepoPath $dir $lit
+                if ($null -eq $target -or $null -eq (& $Reader $target)) { return (& $fail "$($item.Path): #[path = `"$lit`"] on mod $name resolves to no file") }
+                $queue.Enqueue(@{ Path = $target; ModRs = $true; Included = $false })
+                continue
+            }
+            $found = 0
+            foreach ($cand in @(@{ Path = "$childDir/$name.rs"; ModRs = $false }, @{ Path = "$childDir/$name/mod.rs"; ModRs = $true })) {
+                $cp = $cand.Path.TrimStart('/')
+                if ($null -ne (& $Reader $cp)) { $found++; $queue.Enqueue(@{ Path = $cp; ModRs = $cand.ModRs; Included = $false }) }
+            }
+            if ($found -eq 0) { return (& $fail "$($item.Path): mod $name resolves to no file") }
+        }
+        if (@([regex]::Matches($mask, '(?<![A-Za-z0-9_])include(?:_str|_bytes)?\s*!')).Count -ne @([regex]::Matches($mask, $incRe)).Count) { return (& $fail "$($item.Path): an include macro without a plain string literal") }
+        foreach ($m in [regex]::Matches($mask, $incRe)) {
+            $g = $m.Groups['lit']
+            $lit = $text.Substring($g.Index, $g.Length)
+            $target = Join-RepoPath $dir $lit
+            if ($null -eq $target -or $null -eq (& $Reader $target)) { return (& $fail "$($item.Path): $($m.Groups['mac'].Value)!(`"$lit`") reaches no file") }
+            if ($m.Groups['mac'].Value -ceq 'include' -and $target -cmatch '\.rs$') { $queue.Enqueue(@{ Path = $target; ModRs = $true; Included = $true }) }
+            else { [void]$files.Add($target) }
+        }
+        # Matching is textual: a declaration or include in a comment or string only adds the files it names.
+        foreach ($m in [regex]::Matches($text, $modRe)) {
+            if ($mask[$m.Groups['kw'].Index] -ceq 'm' -or $m.Groups['end'].Value -ceq '{') { continue }
+            $name = $m.Groups['name'].Value
+            $lits = @([regex]::Matches($m.Groups['attrs'].Value, $pathRe) | ForEach-Object { Join-RepoPath $dir $_.Groups['lit'].Value })
+            foreach ($cp in @($lits + @("$childDir/$name.rs".TrimStart('/'), "$childDir/$name/mod.rs".TrimStart('/')))) {
+                if ($cp -and $null -ne (& $Reader $cp)) { [void]$files.Add($cp) }
+            }
+        }
+        foreach ($m in [regex]::Matches($text, $incRe)) {
+            if ($mask[$m.Index] -ceq 'i') { continue }
+            $cp = Join-RepoPath $dir $m.Groups['lit'].Value
+            if ($cp -and $null -ne (& $Reader $cp)) { [void]$files.Add($cp) }
+        }
+    }
+    return @{ Files = @($files | Sort-Object); Error = '' }
+}
+
+# C24.18: walks every target of every workspace crate. Returns @{ Reach = path -> @(@{ Crate; Target; Kinds }); Unmappable = 'crate/target: why' lines; Helpers; Scanners }.
+function Get-TestFileMap($Crates, [scriptblock]$Reader, $Helpers, $Scanners) {
+    $reach = @{}
+    $bad = New-Object System.Collections.Generic.List[string]
+    $cache = @{}
+    $read = { param([string]$P) if (-not $cache.ContainsKey($P)) { $cache[$P] = & $Reader $P }; $cache[$P] }.GetNewClosure()
+    foreach ($c in @($Crates)) {
+        foreach ($t in @($c.Targets)) {
+            $src = if ($t.ContainsKey('SrcPath')) { $t.SrcPath } else { $null }
+            try { $r = Get-TargetFiles $src $read }
+            catch { $r = @{ Files = @(); Error = "the walk failed: $($_.Exception.Message)" } }
+            if ($r.Error) { $bad.Add("$($c.Name)/$($t.Name): $($r.Error)"); continue }
+            foreach ($f in @($r.Files)) {
+                if (-not $reach.ContainsKey($f)) { $reach[$f] = New-Object System.Collections.Generic.List[object] }
+                $reach[$f].Add(@{ Crate = $c.Name; Target = $t.Name; Kinds = @($t.Kinds) })
+            }
+        }
+    }
+    return @{ Reach = $reach; Unmappable = $bad.ToArray(); Helpers = $Helpers; Scanners = $Scanners }
+}
+
+# C24.19: a Cargo.lock as @{ Version; Outside = the text outside [[package]] entries; Entries = key -> @{ Name; Version; Source; Deps; Text } }; throws when it cannot be read.
+function ConvertFrom-CargoLock([string]$Text) {
+    $lines = @($Text.Replace("`r`n", "`n").Split([char]10))
+    $outside = New-Object System.Collections.Generic.List[string]
+    $blocks = New-Object System.Collections.Generic.List[object]
+    $cur = $null
+    foreach ($l in $lines) {
+        if ($l -cmatch '^\s*\[') {
+            if ($l.Trim() -ceq '[[package]]') { $cur = New-Object System.Collections.Generic.List[string]; $blocks.Add($cur); continue }
+            $cur = $null
+        }
+        if ($null -ne $cur) { $cur.Add($l) } else { $outside.Add($l) }
+    }
+    $outsideText = ($outside -join "`n").Trim()
+    $v = [regex]::Match($outsideText, '(?m)^version\s*=\s*(\d+)\s*$')
+    if (-not $v.Success -or @('3', '4') -notcontains $v.Groups[1].Value) { throw 'unknown lock file version' }
+    $entries = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
+    $byName = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
+    foreach ($b in $blocks) {
+        $text = ($b -join "`n").Trim()
+        $e = @{ Name = $null; Version = $null; Source = ''; Deps = @(); Text = $text }
+        $inDeps = $false
+        foreach ($l in @($text.Split([char]10))) {
+            $t = $l.Trim()
+            if ($inDeps) {
+                if ($t -ceq ']') { $inDeps = $false }
+                elseif ($t -cmatch '^"([^"]+)",?$') { $e.Deps += $Matches[1] }
+                else { throw "unexpected dependency line '$t'" }
+                continue
+            }
+            if ($t -eq '') { continue }
+            if ($t -cmatch '^(name|version|source|checksum)\s*=\s*"([^"]*)"$') {
+                if ($Matches[1] -ceq 'name') { $e.Name = $Matches[2] }
+                elseif ($Matches[1] -ceq 'version') { $e.Version = $Matches[2] }
+                elseif ($Matches[1] -ceq 'source') { $e.Source = $Matches[2] }
+            }
+            elseif ($t -cmatch '^dependencies\s*=\s*\[$') { $inDeps = $true }
+            elseif ($t -cmatch '^dependencies\s*=\s*\[\s*\]$') { }
+            else { throw "unexpected line '$t' in a [[package]] entry" }
+        }
+        if ($inDeps -or -not $e.Name -or -not $e.Version) { throw 'a [[package]] entry without a name, a version or a closed dependency list' }
+        $key = "$($e.Name) $($e.Version) $($e.Source)"
+        if ($entries.ContainsKey($key)) { throw "two [[package]] entries for $key" }
+        $entries[$key] = $e
+        if (-not $byName.ContainsKey($e.Name)) { $byName[$e.Name] = New-Object System.Collections.Generic.List[string] }
+        $byName[$e.Name].Add($key)
+    }
+    return @{ Version = $v.Groups[1].Value; Outside = $outsideText; Entries = $entries; ByName = $byName }
+}
+
+# C24.19: the one entry key a dependency reference ("name", "name version" or "name version (source)") names; throws otherwise.
+function Resolve-LockRef($Lock, [string]$Ref) {
+    if ($Ref -cnotmatch '^(\S+)(?: (\S+)(?: \((.+)\))?)?$') { throw "unreadable dependency reference '$Ref'" }
+    $name = $Matches[1]
+    $version = $Matches[2]
+    $source = $Matches[3]
+    $hits = @()
+    if ($Lock.ByName.ContainsKey($name)) {
+        $hits = @($Lock.ByName[$name] | Where-Object {
+                $e = $Lock.Entries[$_]
+                (-not $version -or $e.Version -ceq $version) -and (-not $source -or $e.Source -ceq $source)
+            })
+    }
+    if ($hits.Count -ne 1) { throw "the dependency reference '$Ref' names $($hits.Count) entries" }
+    return $hits[0]
+}
+
+# C24.19: @{ All = why everything is tested, or ''; Crates = the members whose own entry or transitive dependencies changed }; $BaseText or $HeadText $null means unreadable.
+function Get-LockAffected([string]$BaseText, [string]$HeadText, [string[]]$Members) {
+    if ($null -eq $BaseText -or $null -eq $HeadText -or $BaseText -eq '' -or $HeadText -eq '') { return @{ All = 'a lock file could not be read'; Crates = @() } }
+    try {
+        $base = ConvertFrom-CargoLock $BaseText
+        $head = ConvertFrom-CargoLock $HeadText
+        if ($base.Outside -cne $head.Outside) { return @{ All = 'it changed outside its [[package]] entries'; Crates = @() } }
+        $affected = New-Object System.Collections.Generic.HashSet[string]
+        foreach ($side in @(@{ Lock = $head; Other = $base }, @{ Lock = $base; Other = $head })) {
+            $lock = $side.Lock
+            $changed = New-Object System.Collections.Generic.HashSet[string]
+            foreach ($k in @($lock.Entries.Keys)) {
+                if (-not $side.Other.Entries.ContainsKey($k) -or $side.Other.Entries[$k].Text -cne $lock.Entries[$k].Text) { [void]$changed.Add($k) }
+            }
+            $edges = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
+            foreach ($k in @($lock.Entries.Keys)) { $edges[$k] = @($lock.Entries[$k].Deps | ForEach-Object { Resolve-LockRef $lock $_ }) }
+            foreach ($k in @($lock.Entries.Keys)) {
+                $e = $lock.Entries[$k]
+                if ($e.Source -or @($Members) -cnotcontains $e.Name) { continue }
+                $seen = New-Object System.Collections.Generic.HashSet[string]
+                $queue = New-Object System.Collections.Generic.Queue[string]
+                [void]$seen.Add($k)
+                $queue.Enqueue($k)
+                while ($queue.Count -gt 0) {
+                    $n = $queue.Dequeue()
+                    if ($changed.Contains($n)) { [void]$affected.Add($e.Name); break }
+                    foreach ($d in @($edges[$n])) { if ($seen.Add($d)) { $queue.Enqueue($d) } }
+                }
+            }
+        }
+        return @{ All = ''; Crates = @($affected | Sort-Object) }
+    }
+    catch { return @{ All = "it could not be read ($($_.Exception.Message))"; Crates = @() } }
+}
+
+# C24.19: the root manifest without [workspace]'s members array, or $null when it has no [workspace] table or more than one members array.
+function Remove-WorkspaceMembers([string]$Text) {
+    $t = $Text.Replace("`r`n", "`n")
+    $ws = [regex]::Match($t, '(?m)^\[workspace\][ \t]*(#[^\n]*)?$')
+    if (-not $ws.Success) { return $null }
+    $start = $ws.Index + $ws.Length
+    $next = [regex]::Match($t.Substring($start), '(?m)^[ \t]*\[')
+    $end = if ($next.Success) { $start + $next.Index } else { $t.Length }
+    $members = [regex]::Matches($t.Substring($start, $end - $start), '(?m)^[ \t]*members[ \t]*=[ \t]*\[[^\]]*\][ \t]*(#[^\n]*)?\n?')
+    if ($members.Count -gt 1) { return $null }
+    if ($members.Count -eq 0) { return $t }
+    return $t.Remove($start + $members[0].Index, $members[0].Length)
+}
+
+# C24.19: whether the root manifest changed only in [workspace]'s members array.
+function Test-RootManifestMembersOnly([string]$BaseText, [string]$HeadText) {
+    if (-not $BaseText -or -not $HeadText) { return $false }
+    $a = Remove-WorkspaceMembers $BaseText
+    $b = Remove-WorkspaceMembers $HeadText
+    return ($null -ne $a -and $null -ne $b -and $a -ceq $b)
+}
+
+# C24.17: @{ Sha; Why }: HEAD's first parent when HEAD is GitHub's merge of $HeadSha (exactly two parents, the second $HeadSha), otherwise $BaseSha.
+function Get-RealBase([string]$BaseSha, [string]$HeadSha, [string[]]$Parents) {
+    $short = { param($s) if ($s.Length -gt 12) { $s.Substring(0, 12) } else { $s } }
+    $p = @($Parents | Where-Object { $_ })
+    if (-not $HeadSha) { return @{ Sha = $BaseSha; Why = 'the passed base: no pull request head commit was given' } }
+    if ($p.Count -ne 2) { return @{ Sha = $BaseSha; Why = "the passed base: HEAD has $($p.Count) parent$(if ($p.Count -ne 1) { 's' }), so it is not GitHub's merge commit" } }
+    if ($p[1] -cne $HeadSha) { return @{ Sha = $BaseSha; Why = "the passed base: HEAD's second parent $(& $short $p[1]) is not the pull request head $(& $short $HeadSha)" } }
+    return @{ Sha = $p[0]; Why = "HEAD^1: HEAD is GitHub's merge of the pull request head $(& $short $HeadSha) into $(& $short $p[0]), the base it was merged with (C24.17)" }
+}
+
+# C24.18, C24.21: problems with the helper and scanner lists and the ts-rs exports, from $Sources (repo-relative .rs path -> text).
+function Get-TestMapRuleProblems($Crates, $Sources, $Helpers, $Scanners) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $testsOf = @{}
+    foreach ($c in @($Crates)) { $testsOf[$c.Name] = @($c.Targets | Where-Object { $_.Kinds -ccontains 'test' } | ForEach-Object { $_.Name }) }
+    foreach ($crate in @($Helpers.Keys | Sort-Object)) {
+        foreach ($t in @($Helpers[$crate])) { if (-not $testsOf.ContainsKey($crate) -or $testsOf[$crate] -cnotcontains $t) { $problems.Add("the helper list names $crate/$t, which is no test target") } }
+    }
+    foreach ($crate in @($Scanners.Keys | Sort-Object)) {
+        foreach ($t in @($Scanners[$crate].Keys | Sort-Object)) { if (-not $testsOf.ContainsKey($crate) -or $testsOf[$crate] -cnotcontains $t) { $problems.Add("the scanner list names $crate/$t, which is no test target") } }
+    }
+    foreach ($path in @($Sources.Keys | Sort-Object)) {
+        $text = [string]$Sources[$path]
+        foreach ($m in [regex]::Matches($text, 'starts_with\(\s*"([A-Za-z0-9_-]+)-"\s*\)')) {
+            $name = $m.Groups[1].Value.Replace('-', '_')
+            foreach ($crate in @($testsOf.Keys | Sort-Object)) {
+                $hit = @($testsOf[$crate] | Where-Object { $_.Replace('-', '_') -ceq $name })
+                if ($hit.Count -gt 0 -and -not ($Helpers.ContainsKey($crate) -and @($Helpers[$crate]) -ccontains $hit[0])) { $problems.Add("${path} finds the test binary $crate/$($hit[0]) by name, but the helper list in scripts/ci.ps1 does not name it (C24.18)") }
+            }
+        }
+        if (-not $path.StartsWith('crates/protocol/src/', [System.StringComparison]::Ordinal)) {
+            $export = [regex]::Match($text, '\bts\s*\([^)\]]*\bexport(_to)?\b')
+            if (-not $export.Success -and $text -cmatch '\bts_rs\b') { $export = [regex]::Match($text, '(::|\.)\s*export(_all)?(_to)?\s*\(') }
+            if ($export.Success) { $problems.Add("${path} exports ts-rs bindings ($($export.Value)); only crates/protocol/src/ may (C24.21)") }
+        }
+    }
+    return $problems.ToArray()
+}
+
+# C24.18, C24.21: runs with the lint checks.
+function Test-TestMapRules {
+    $all = $script:crates
+    if ($null -eq $all) { $all = Get-WorkspaceCrates }
+    if ($null -eq $all) { Stop-Ci 'cargo metadata failed, so the test-map rules cannot be checked.' }
+    try { $paths = @(Get-GitRecords @('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.rs')) }
+    catch { Stop-Ci $_.Exception.Message }
+    $sources = @{}
+    foreach ($p in $paths) {
+        $full = Join-Path $root $p
+        if (Test-Path -LiteralPath $full -PathType Leaf) { $sources[$p] = [System.IO.File]::ReadAllText($full) }
+    }
+    $problems = @(Get-TestMapRuleProblems $all $sources $helperTargets $scannerTargets)
+    if ($problems.Count -gt 0) {
+        $problems | ForEach-Object { Write-Host "  $_" }
+        Stop-Ci 'the test-map rules failed (C24.18, C24.21).'
+    }
+    Write-Host "test-map rules: OK ($($sources.Count) Rust files)."
 }
 
 # C24.3: any failure (old version unreadable, either version not parseable) is no.
@@ -467,12 +865,51 @@ function Get-ChangedFiles([string]$BaseSha) {
     return , $records
 }
 
-# A value is the first file that needs the group (for the summary), or $null.
-function Get-Selection($Records, $Crates) {
+# C24.18: a .rs file under a workspace crate's tests/ folder.
+function Test-TestFilePath([string]$Path, $Crate) {
+    ($Path -cmatch '\.rs$') -and $Path.StartsWith("$($Crate.Dir)tests/", [System.StringComparison]::Ordinal)
+}
+
+# C24.18: the scanner pairs ('crate/target') whose folders hold $Path.
+function Get-ScannerPairs([string]$Path, $Scanners) {
+    $pairs = @()
+    if ($null -eq $Scanners) { return $pairs }
+    foreach ($crate in @($Scanners.Keys | Sort-Object)) {
+        foreach ($target in @($Scanners[$crate].Keys | Sort-Object)) {
+            foreach ($folder in @($Scanners[$crate][$target])) {
+                $hit = if (([string]$folder).Contains('*')) { $Path -like [string]$folder } else { $Path.StartsWith([string]$folder, [System.StringComparison]::OrdinalIgnoreCase) }
+                if ($hit) { $pairs += "$crate/$target"; break }
+            }
+        }
+    }
+    return $pairs
+}
+
+# C24.18: what a changed test file selects: @{ Crates = crates that count as changed; Pairs = 'crate/target' pairs; Why }.
+function Resolve-TestFile([string]$Path, [string]$Status, $Crate, $Map) {
+    $whole = { param($Why, $More = @()) @{ Crates = @(@($Crate.Name) + @($More) | Sort-Object -Unique); Pairs = @(); Why = $Why } }
+    $bad = @($Map['Unmappable'] | Where-Object { $_ })
+    if ($bad.Count -gt 0) { return (& $whole "the test-file map is incomplete ($($bad[0]))") }
+    if ($Status -ceq 'D') { return (& $whole 'deleted test file') }
+    $hits = @()
+    if ($null -ne $Map['Reach'] -and $Map['Reach'].ContainsKey($Path)) { $hits = @($Map['Reach'][$Path]) }
+    if ($hits.Count -eq 0) { return (& $whole 'test file reached by no target') }
+    $other = @($hits | Where-Object { (@($_.Kinds) -join ',') -cne 'test' })
+    if ($other.Count -gt 0) { return (& $whole "test file reached by the non-test target $($other[0].Crate)/$($other[0].Target)") }
+    $helpers = if ($null -ne $Map['Helpers']) { $Map['Helpers'] } else { @{} }
+    $inHelper = @($hits | Where-Object { $helpers.ContainsKey($_.Crate) -and @($helpers[$_.Crate]) -ccontains $_.Target })
+    if ($inHelper.Count -gt 0) { return (& $whole "test file in the tree of the helper $($inHelper[0].Crate)/$($inHelper[0].Target)" @($inHelper | ForEach-Object { $_.Crate })) }
+    return @{ Crates = @(); Pairs = @($hits | ForEach-Object { "$($_.Crate)/$($_.Target)" } | Sort-Object -Unique); Why = 'test file' }
+}
+
+# A value is the first file that needs the group (for the summary), or $null; $Map is Get-TestFileMap's result and $Deps @{ Lock = Get-LockAffected's result; RootManifestMembersOnly }, either $null to fall back to whole crates and running everything.
+function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null) {
     $s = @{ All = $null; Docs = $null; Rust = $null; Fmt = $null; Prettier = $null; Frontend = $null
-        Types = $null; CargoDeps = $null; NpmDeps = $null; Fixtures = $null; TestAll = $null; TestCrates = @(); Devtools = $null; App = $null; Lint = $null }
+        Types = $null; CargoDeps = $null; NpmDeps = $null; Fixtures = $null; TestAll = $null; TestCrates = @(); TestPairs = @(); Devtools = $null; App = $null; Lint = $null }
     $want = { param($Key, $Why) if ($null -eq $s[$Key]) { $s[$Key] = $Why } }
     $direct = @()
+    $pairs = @()
+    $scanners = if ($null -ne $Map) { $Map['Scanners'] } else { $null }
     foreach ($r in @($Records)) {
         $p = $r.Path
         # P1.3 F3: the fixture check scans every file under a fixtures/ folder.
@@ -482,6 +919,9 @@ function Get-Selection($Records, $Crates) {
         # C24.3a: the lint policy and static checks read source as text.
         if ($r.FormatOnly -eq 'comments') { & $want 'Fmt' "comment-only change: $p"; & $want 'Lint' "comment-only change: $p"; continue }
         if ($r.FormatOnly -eq 'prettier') { & $want 'Prettier' "formatting-only change: $p"; continue }
+        # C24.18 (Paril, 11 Dec): formatting-only and comment-only changes select no scanner; the weekly run covers them.
+        $scan = @(Get-ScannerPairs $p $scanners)
+        if ($scan.Count -gt 0) { $pairs += $scan; & $want 'Rust' "file a scanner test reads: $p" }
         switch ($r.Class) {
             'docs' { & $want 'Docs' "docs change: $p" }
             # C24.8: static checks only, plus the frontend steps for images the frontend bundles.
@@ -498,6 +938,11 @@ function Get-Selection($Records, $Crates) {
                 else {
                     $c = Find-Crate $p $Crates
                     if ($null -eq $c) { & $want 'TestAll' "Rust-class file outside every workspace crate: $p" }
+                    elseif ($null -ne $Map -and (Test-TestFilePath $p $c)) {
+                        $t = Resolve-TestFile $p $r.Status $c $Map
+                        $direct += @($t.Crates)
+                        $pairs += @($t.Pairs)
+                    }
                     else { $direct += $c.Name }
                 }
             }
@@ -511,6 +956,29 @@ function Get-Selection($Records, $Crates) {
                 if ($p -ceq 'scripts/check-fixtures.ps1') { & $want 'Fixtures' "fixture check change: $p" }
                 if ($p -ceq 'scripts/gen-types.ps1') { & $want 'Types' "type generator change: $p" }
             }
+            # C24.19: cargo deny and the lint and purity checks always; tests only for the members the change reaches.
+            'dependencies' {
+                & $want 'CargoDeps' "dependency change: $p"
+                & $want 'Lint' "dependency change: $p"
+                if ($p -ceq 'Cargo.lock') {
+                    $lock = if ($null -ne $Deps) { $Deps['Lock'] } else { $null }
+                    $lockCrates = @()
+                    if ($null -ne $lock) { $lockCrates = @($lock['Crates'] | Where-Object { $_ }) }
+                    if ($null -eq $lock) { & $want 'All' "workspace-wide change: $p (the lock files were not compared)" }
+                    elseif ($lock['All']) { & $want 'All' "workspace-wide change: $p ($($lock['All']))" }
+                    elseif ($lockCrates.Count -gt 0) {
+                        & $want 'Rust' "Cargo.lock changes what $($lockCrates -join ', ') build$(if ($lockCrates.Count -eq 1) { 's' }) with"
+                        $direct += $lockCrates
+                        if ($null -eq $Crates) { & $want 'TestAll' 'cargo metadata failed, so every crate is tested' }
+                        else {
+                            $users = @(Get-WithDependents @('svapna-protocol') $Crates)
+                            $hit = @($lockCrates | Where-Object { $users -ccontains $_ })
+                            if ($hit.Count -gt 0) { & $want 'Types' "Cargo.lock changes what $($hit[0]) builds with"; & $want 'Frontend' "Cargo.lock changes what $($hit[0]) builds with" }
+                        }
+                    }
+                }
+                elseif ($null -eq $Deps -or -not $Deps['RootManifestMembersOnly']) { & $want 'All' "workspace-wide change: $p" }
+            }
             'workspace-wide' { & $want 'All' "workspace-wide change: $p" }
             default { & $want 'All' "unclassified change: $p" }
         }
@@ -518,14 +986,19 @@ function Get-Selection($Records, $Crates) {
     if ($null -ne $s.TestAll) {
         & $want 'Devtools' $s.TestAll
         & $want 'App' $s.TestAll
+        return $s
     }
-    elseif ($direct.Count -gt 0) {
+    if ($direct.Count -gt 0) {
         $names = @($direct | Sort-Object -Unique)
         $s.TestCrates = @(Get-WithDependents $names $Crates)
         # C24.2a: the devtools clippy pass and the debug app build run only for the crates they build.
         if ($s.TestCrates -ccontains 'svapna-provider') { & $want 'Devtools' "svapna-provider is changed or depends on a changed crate ($($names -join ', '))" }
         if (@(Get-WithDependents $names $Crates 'NormalDeps') -ccontains 'svapna-app') { & $want 'App' "svapna-app is changed or depends on a changed crate through normal or build dependencies ($($names -join ', '))" }
     }
+    $s.TestPairs = @($pairs | Sort-Object -Unique | Where-Object { $s.TestCrates -cnotcontains ($_ -split '/', 2)[0] })
+    # C24.18: a2_devtools compiles only with the devtools feature.
+    $provider = @($s.TestPairs | Where-Object { $_.StartsWith('svapna-provider/', [System.StringComparison]::Ordinal) })
+    if ($provider.Count -gt 0) { & $want 'Devtools' "the test target $($provider[0]) is selected" }
     return $s
 }
 
@@ -558,15 +1031,22 @@ function Get-Plan($Sel, [string]$FullWhy) {
     elseif ($AppBuild -eq 'release') { $plan['app'] = @{ Run = $true; Why = 'the release build always runs (-AppBuild release)' } }
     else { & $pick 'app' @($a, (& $g 'App')) 'svapna-app is not changed and depends on no changed crate through normal or build dependencies (debug build, -AppBuild debug)' }
     & $pick 'devtools' @($a, (& $g 'Devtools')) 'svapna-provider is not changed and depends on no changed crate'
-    # An empty list means the whole workspace.
+    # Both lists empty means the whole workspace; testPairs holds 'crate/target' pairs the test-file map selects (C24.18).
     $plan['testCrates'] = @()
+    $plan['testPairs'] = @()
     $plan['testWhy'] = $plan['rust'].Why
     if ($plan['rust'].Run -and -not $FullWhy -and -not $a) {
         $testAll = & $g 'TestAll'
+        $crateSel = @(& $g 'TestCrates' | Where-Object { $_ })
+        $pairSel = @(& $g 'TestPairs' | Where-Object { $_ })
         if ($testAll) { $plan['testWhy'] = "$($plan['rust'].Why); whole workspace: $testAll" }
-        elseif (@($Sel.TestCrates).Count -gt 0) {
-            $plan['testCrates'] = @($Sel.TestCrates)
-            $plan['testWhy'] = "$($plan['rust'].Why); changed crates and their dependents (cargo metadata)"
+        elseif ($crateSel.Count -gt 0 -or $pairSel.Count -gt 0) {
+            $plan['testCrates'] = $crateSel
+            $plan['testPairs'] = $pairSel
+            $parts = @()
+            if ($crateSel.Count -gt 0) { $parts += 'changed crates and their dependents (cargo metadata)' }
+            if ($pairSel.Count -gt 0) { $parts += "test targets the test-file map selects: $($pairSel -join ', ')" }
+            $plan['testWhy'] = "$($plan['rust'].Why); $($parts -join '; ')"
         }
     }
     # M9b: the Tauri crate needs app/dist before any cargo build.
@@ -591,6 +1071,7 @@ function Get-AdvisoriesPlan {
     $plan['audit'] = @{ Run = $true; Why = 'advisories mode: new npm advisories surface without a diff' }
     $plan['deny'] = @{ Run = $true; Why = 'advisories mode: new RustSec advisories surface without a diff' }
     $plan['testCrates'] = @()
+    $plan['testPairs'] = @()
     $plan['testWhy'] = $why
     return $plan
 }
@@ -611,6 +1092,24 @@ function Select-Step($Plan, [string]$Key, [string]$Label) {
 $weeklyTier = @{
     'svapna-agent' = @{ Targets = @('p2_2', 'p2_8'); Covered = @('crates/agent/src/workspace/', 'crates/agent/tests/p2_2/', 'crates/agent/tests/p2_8/', 'crates/agent/tests/p1_4/fixture.rs') }
     'svapna-daemon' = @{ Targets = @('p2_5'); Covered = @('crates/daemon/', 'crates/agent/tests/p1_4/fixture.rs') }
+}
+
+# C24.18: test targets that other tests find by name at run time; a change in their tree counts as a change to their crate.
+$helperTargets = @{
+    'svapna-daemon' = @('stand_in', 'crash_stand_in')
+    'svapna-agent' = @('git_spy', 'shell_spy')
+    'svapna-winsys' = @('p2_3_spy')
+}
+
+# C24.18: test targets that read other test files as text, with the folders and files they read; they run when a changed file lies there.
+$scannerTargets = @{
+    'svapna-provider' = @{
+        'p1_3' = @('crates/provider/tests/', 'crates/daemon/tests/', 'crates/ipc/tests/', 'Cargo.lock', 'crates/*/Cargo.toml', 'app/src-tauri/Cargo.toml')
+        'a2' = @('crates/provider/tests/a2/', 'crates/provider/tests/a2_devtools.rs', 'crates/judge/tests/', 'crates/*/Cargo.toml', 'app/src-tauri/Cargo.toml')
+    }
+    'svapna-policy' = @{
+        'a1' = @('crates/*.rs', 'crates/*.md')
+    }
 }
 
 # C24.12: stops the run when a weekly-tier name matches no test target of its crate.
@@ -635,23 +1134,69 @@ function Get-TierOut([string]$Name, $Paths) {
     return @($weeklyTier[$Name].Targets | Sort-Object)
 }
 
-# C24.12: the cargo test argument lists that run every target of $Crate except $Out, the doc tests as a run of their own.
-function Get-TierRuns($Crate, [string[]]$Out) {
+# C24.20: the targets cargo test runs for a crate: library, binaries and integration tests with test = true and no required features.
+function Get-TestableTargets($Crate) {
     $libKinds = @('lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro')
-    $base = @('test', '-p', $Crate.Name, '--locked')
-    $sel = New-Object System.Collections.Generic.List[string]
-    $doc = $false
-    foreach ($t in @($Crate.Targets)) {
-        $isLib = @($t.Kinds | Where-Object { $libKinds -ccontains $_ }).Count -gt 0
-        if ($isLib) { if (-not $sel.Contains('--lib')) { $sel.Add('--lib') }; if ($t.Doctest) { $doc = $true } }
-        if ($t.Kinds -ccontains 'bin' -and -not $sel.Contains('--bins')) { $sel.Add('--bins') }
-        if ($t.Kinds -ccontains 'example' -and -not $sel.Contains('--examples')) { $sel.Add('--examples') }
+    @($Crate.Targets | Where-Object {
+            $t = $_
+            $kind = @($t.Kinds | Where-Object { $libKinds -ccontains $_ -or $_ -ceq 'bin' -or $_ -ceq 'test' }).Count -gt 0
+            $tested = if ($t.ContainsKey('Test')) { $t.Test } else { $true }
+            $features = @()
+            if ($t.ContainsKey('RequiredFeatures')) { $features = @($t.RequiredFeatures | Where-Object { $_ }) }
+            $kind -and $tested -and $features.Count -eq 0
+        })
+}
+
+# C24.20: @{ Run = 'crate/target' pairs to run; Out = pairs the weekly tier leaves out; Args = the one cargo test --no-run; Error }.
+function Get-TestRun($Crates, [string[]]$Whole, [string[]]$Pairs, $Paths) {
+    $libKinds = @('lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro')
+    $byName = @{}
+    foreach ($c in @($Crates)) { $byName[$c.Name] = $c }
+    $want = New-Object System.Collections.Generic.List[object]
+    foreach ($n in @($Whole | Where-Object { $_ } | Sort-Object -Unique)) {
+        if (-not $byName.ContainsKey($n)) { return @{ Run = @(); Out = @(); Args = @(); Error = "the selected crate $n is not a workspace member" } }
+        foreach ($t in @(Get-TestableTargets $byName[$n])) { $want.Add(@{ Crate = $n; Target = $t.Name; Kinds = @($t.Kinds); Whole = $true }) }
     }
-    foreach ($n in @($Crate.Targets | Where-Object { $_.Kinds -ccontains 'test' -and $Out -cnotcontains $_.Name } | ForEach-Object { $_.Name } | Sort-Object)) { $sel.Add('--test'); $sel.Add($n) }
-    $runs = New-Object System.Collections.Generic.List[object]
-    if ($sel.Count -gt 0) { $runs.Add([string[]]@($base + $sel.ToArray())) }
-    if ($doc) { $runs.Add([string[]]@($base + '--doc')) }
-    return $runs.ToArray()
+    foreach ($pair in @($Pairs | Where-Object { $_ } | Sort-Object -Unique)) {
+        $crate, $target = $pair -split '/', 2
+        if (@($Whole) -ccontains $crate) { continue }
+        $t = $null
+        if ($byName.ContainsKey($crate)) { $t = @(Get-TestableTargets $byName[$crate] | Where-Object { $_.Name -ceq $target -and $_.Kinds -ccontains 'test' }) | Select-Object -First 1 }
+        if ($null -eq $t) { return @{ Run = @(); Out = @(); Args = @(); Error = "the selected pair $pair is no integration test target that cargo test runs" } }
+        $want.Add(@{ Crate = $crate; Target = $target; Kinds = @($t.Kinds); Whole = $false })
+    }
+    $run = @()
+    $out = @()
+    foreach ($w in $want) {
+        $key = "$($w.Crate)/$($w.Target)"
+        if ($w.Kinds -ccontains 'test' -and @(Get-TierOut $w.Crate $Paths) -ccontains $w.Target) { $out += $key; continue }
+        $run += $key
+    }
+    # C24.20 (Paril, 11 Dec): the whole workspace, so dependency features match the weekly cache and every helper binary is current.
+    $cargoArgs = @('test', '--no-run', '--workspace', '--locked', '--message-format=json-render-diagnostics')
+    return @{ Run = @($run | Sort-Object -Unique); Out = @($out | Sort-Object -Unique); Args = $cargoArgs; Error = '' }
+}
+
+# C24.20: the test executables in cargo's JSON messages, in cargo's order: @{ Crate; Target; Exe } for each workspace crate's test-profile artifact.
+function Get-TestExecutables([string[]]$Lines, $Crates, [string]$Root) {
+    $dirs = @{}
+    foreach ($c in @($Crates)) {
+        $d = ([System.IO.Path]::GetFullPath((Join-Path $Root $c.Dir))).Replace('\', '/').TrimEnd('/')
+        $dirs[$d] = $c.Name
+    }
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($line in @($Lines)) {
+        if (-not $line -or $line.IndexOf('"compiler-artifact"', [System.StringComparison]::Ordinal) -lt 0) { continue }
+        $o = $line | ConvertFrom-Json
+        if ([string]$o.reason -cne 'compiler-artifact') { continue }
+        if (-not $o.PSObject.Properties['executable'] -or -not $o.executable) { continue }
+        if (-not $o.profile.test) { continue }
+        if (-not $o.PSObject.Properties['manifest_path']) { throw "a test artifact without manifest_path: $($o.target.name)" }
+        $d = ([System.IO.Path]::GetDirectoryName([string]$o.manifest_path)).Replace('\', '/').TrimEnd('/')
+        if (-not $dirs.ContainsKey($d)) { continue }
+        $found.Add(@{ Crate = $dirs[$d]; Target = [string]$o.target.name; Exe = [string]$o.executable })
+    }
+    return $found.ToArray()
 }
 
 # The licence allow list lives in deny.toml only; npm licences use it too.
@@ -928,6 +1473,8 @@ $baseSha = ''
 $fullWhy = ''
 $changed = $Mode -eq 'changed' -or $Mode -eq 'hook'
 $appNote = if ($Mode -eq 'hook') { 'none (hook mode)' } else { $AppBuild }
+$baseLabel = $Base
+if ($Head -and $Mode -ne 'changed') { Write-Host "ci.ps1: -Head $Head is ignored in $Mode mode." }
 if ($Mode -eq 'full') {
     $fullWhy = 'full mode'
     if ($Base) { Write-Host "ci.ps1: -Base $Base is ignored in full mode." }
@@ -941,17 +1488,40 @@ else {
     if ($rev.Code -ne 0) { $fullWhy = "fail closed: the base commit '$Base' is not available" }
     else {
         $baseSha = $rev.Out.Trim()
+        # C24.17: GitHub's merge commit is diffed against its first parent, the base it really merged with.
+        if ($Mode -eq 'changed') {
+            $headSha = ''
+            $parents = @()
+            $note = ''
+            if ($Head) {
+                $hr = Invoke-NativeUtf8 'git' @('rev-parse', '--verify', '--quiet', "$Head^{commit}")
+                $pr = Invoke-NativeUtf8 'git' @('rev-list', '--parents', '-n', '1', 'HEAD')
+                if ($hr.Code -ne 0) { $note = "the passed base: the head commit '$Head' is not available" }
+                elseif ($pr.Code -ne 0) { $note = 'the passed base: the parents of HEAD could not be read' }
+                else {
+                    $headSha = $hr.Out.Trim()
+                    $parents = @(($pr.Out.Trim() -split '\s+') | Select-Object -Skip 1)
+                }
+            }
+            $real = if ($note) { @{ Sha = $baseSha; Why = $note } } else { Get-RealBase $baseSha $headSha $parents }
+            if ($real.Sha -cne $baseSha) { $baseLabel = 'HEAD^1' }
+            $baseSha = $real.Sha
+            $script:summary.BaseWhy = $real.Why
+            Write-Host "ci.ps1: base: $($real.Why)."
+        }
         try { $records = Get-ChangedFiles $baseSha }
         catch {
             $records = @()
-            $fullWhy = "fail closed: the diff against '$Base' could not be computed ($($_.Exception.Message))"
+            $fullWhy = "fail closed: the diff against '$baseLabel' could not be computed ($($_.Exception.Message))"
         }
     }
 }
 if ($changed) {
-    $script:summary.Base = if ($baseSha) { "$Base ($($baseSha.Substring(0, 12)))" } else { $Base }
+    $script:summary.Base = if ($baseSha) { "$baseLabel ($($baseSha.Substring(0, 12)))" } else { $Base }
     $script:summary.FailClosed = $fullWhy
 }
+$testMap = $null
+$deps = $null
 if ($changed -and -not $fullWhy) {
     $crates = Get-WorkspaceCrates
     if ($null -ne $crates) {
@@ -963,12 +1533,32 @@ if ($changed -and -not $fullWhy) {
                 elseif (Test-RustFormatOnly $r.Path $c.Edition $baseSha -StripComments) { $r.FormatOnly = 'comments' }
             }
         }
+        # C24.18: the test-file map, from the working tree.
+        if (@($records | Where-Object { $_.Class -eq 'Rust' }).Count -gt 0) {
+            $repoReader = {
+                param([string]$Rel)
+                $full = Join-Path $root $Rel
+                if (Test-Path -LiteralPath $full -PathType Leaf) { [System.IO.File]::ReadAllText($full) } else { $null }
+            }.GetNewClosure()
+            $testMap = Get-TestFileMap $crates $repoReader $helperTargets $scannerTargets
+            foreach ($u in @($testMap.Unmappable)) { Write-Host "ci.ps1: test-file map: unmappable target $u" }
+        }
+    }
+    # C24.19: the lock files and the root manifest, base against working tree.
+    $deps = @{ Lock = $null; RootManifestMembersOnly = $false }
+    $readBase = { param([string]$Path) $b = Invoke-NativeBytes 'git' @('cat-file', 'blob', "${baseSha}:$Path") $null $root; if ($b.Code -eq 0) { [System.Text.Encoding]::UTF8.GetString($b.Bytes) } else { '' } }
+    $readHead = { param([string]$Path) $full = Join-Path $root $Path; if (Test-Path -LiteralPath $full -PathType Leaf) { [System.IO.File]::ReadAllText($full) } else { '' } }
+    if ($null -ne $crates -and @($records | Where-Object { $_.Path -ceq 'Cargo.lock' }).Count -gt 0) {
+        $deps.Lock = Get-LockAffected (& $readBase 'Cargo.lock') (& $readHead 'Cargo.lock') @($crates | ForEach-Object { $_.Name })
+    }
+    if (@($records | Where-Object { $_.Path -ceq 'Cargo.toml' }).Count -gt 0) {
+        $deps.RootManifestMembersOnly = Test-RootManifestMembersOnly (& $readBase 'Cargo.toml') (& $readHead 'Cargo.toml')
     }
 }
 $script:summary.Records = $records
 $plan = if ($Mode -eq 'advisories') { Get-AdvisoriesPlan }
 elseif ($fullWhy) { Get-Plan $null $fullWhy }
-else { Get-Plan (Get-Selection $records $crates) '' }
+else { Get-Plan (Get-Selection $records $crates $testMap $deps) '' }
 
 Write-Host ''
 if ($Mode -eq 'advisories') { Write-Host 'ci.ps1: advisories mode: pnpm audit and the cargo-deny advisory check only.' }
@@ -979,6 +1569,7 @@ else {
         $note = if ($r.FormatOnly -eq 'comments') { ', comments only' } elseif ($r.FormatOnly) { ', formatting only' } else { '' }
         Write-Host "    $($r.Status) $($r.Path) [$($r.Class)$note]"
     }
+    if (@($plan['testPairs']).Count -gt 0) { Write-Host "ci.ps1: test targets the test-file map selects: $(@($plan['testPairs']) -join ', ')" }
 }
 
 # 2. Lint policy, selected before the Prettier formatting-only check so it counts every Prettier-covered file.
@@ -989,6 +1580,9 @@ if (Select-Step $plan 'lint' 'lint policy check') {
 }
 if (Select-Step $plan 'lint' 'policy purity check (P2.1 N1)') {
     Invoke-Step 'policy purity check (P2.1 N1)' { Test-PolicyPurity }
+}
+if (Select-Step $plan 'lint' 'test-map rules (C24.18, C24.21)') {
+    Invoke-Step 'test-map rules (C24.18, C24.21)' { Test-TestMapRules }
 }
 # P1.3 F3: no key, project path or project number in any fixture.
 if (Select-Step $plan 'fixtures' 'fixture check (F3)') {
@@ -1012,7 +1606,7 @@ if ($changed -and -not $fullWhy) {
         if ($found -gt 0) {
             Write-Host "ci.ps1: $found Prettier file(s) changed in formatting only."
             $lintPlan = $plan['lint']
-            $plan = Get-Plan (Get-Selection $records $crates) ''
+            $plan = Get-Plan (Get-Selection $records $crates $testMap $deps) ''
             $plan['lint'] = $lintPlan
         }
     }
@@ -1065,7 +1659,7 @@ if (Select-Step $plan 'vite' 'vite build') { Invoke-Step 'vite build' { & pnpm -
 # 7. Rust; the second clippy pass lints the dev-only tools behind svapna-provider's devtools feature (P1.3 K5, F2).
 if (Select-Step $plan 'fmt' 'cargo fmt --check') { Invoke-Step 'cargo fmt --check' { & cargo fmt --all --check } }
 if (Select-Step $plan 'rust' 'cargo clippy') {
-    $clippyCrates = @($plan['testCrates'])
+    $clippyCrates = @(@($plan['testCrates']) + @($plan['testPairs'] | ForEach-Object { ($_ -split '/', 2)[0] }) | Where-Object { $_ } | Sort-Object -Unique)
     if ($Mode -eq 'hook' -and $clippyCrates.Count -gt 0) {
         $clippyArgs = @($clippyCrates | ForEach-Object { '-p'; $_ })
         Invoke-Step "cargo clippy ($($clippyCrates -join ', '))" { & cargo clippy @clippyArgs --all-targets --locked -- -D warnings }
@@ -1080,32 +1674,63 @@ if ($Mode -eq 'hook' -and $plan['rust'].Run) {
 }
 elseif (Select-Step $plan 'rust' 'cargo test') {
     $testCrates = @($plan['testCrates'])
+    $testPairs = @($plan['testPairs'])
     $testPaths = if ($fullWhy) { $null } else { @($records | Where-Object { -not $_.FormatOnly } | ForEach-Object { $_.Path }) }
     $allCrates = $crates
     if ($null -eq $allCrates) { $allCrates = Get-WorkspaceCrates }
     if ($null -ne $allCrates) { Test-WeeklyTierNames $allCrates }
     $script:stepWhy = $plan['testWhy']
-    $names = @()
-    if ($testCrates.Count -gt 0) { $names = $testCrates } elseif ($null -ne $allCrates) { $names = @($allCrates | ForEach-Object { $_.Name }) }
-    $tiered = @($names | Where-Object { @(Get-TierOut $_ $testPaths).Count -gt 0 })
-    if ($tiered.Count -eq 0 -and $testCrates.Count -eq 0) { Invoke-Step 'cargo test' { & cargo test --workspace --locked } }
-    elseif ($tiered.Count -eq 0) {
-        $testArgs = @($testCrates | ForEach-Object { '-p'; $_ })
-        Invoke-Step "cargo test ($($testCrates -join ', '))" { & cargo test --locked @testArgs }
-    }
+    if ($Mode -ne 'changed' -or $null -eq $allCrates) { Invoke-Step 'cargo test' { & cargo test --workspace --locked } }
     else {
-        $rest = @($names | Where-Object { $tiered -cnotcontains $_ })
-        if ($rest.Count -gt 0) {
-            $testArgs = @($rest | ForEach-Object { '-p'; $_ })
-            Invoke-Step "cargo test ($($rest -join ', '))" { & cargo test --locked @testArgs }
-        }
-        foreach ($n in $tiered) {
-            $out = @(Get-TierOut $n $testPaths)
+        # C24.20: one build, then only the selected test binaries, each from its crate's folder as cargo test runs it.
+        $whole = $testCrates
+        if ($whole.Count -eq 0 -and $testPairs.Count -eq 0) { $whole = @($allCrates | ForEach-Object { $_.Name }) }
+        $testRun = Get-TestRun $allCrates $whole $testPairs $testPaths
+        if ($testRun.Error) { Stop-Ci "$($testRun.Error) (C24.20)." }
+        foreach ($group in @($testRun.Out | Group-Object { ($_ -split '/', 2)[0] })) {
+            $left = @($group.Group | ForEach-Object { ($_ -split '/', 2)[1] }) -join ', '
             Write-Host ''
-            Write-Host "--- skipped: cargo test ($n`: $($out -join ', ')) (weekly tier, C24.12)"
-            Add-StepLog "cargo test ($n`: $($out -join ', '))" 'skipped' $null 'weekly tier: runs in the weekly full run (C24.12)'
-            $c = @($allCrates | Where-Object { $_.Name -ceq $n }) | Select-Object -First 1
-            foreach ($run in @(Get-TierRuns $c $out)) { Invoke-Step "cargo $($run -join ' ')" { & cargo @run } }
+            Write-Host "--- skipped: cargo test ($($group.Name): $left) (weekly tier, C24.12)"
+            Add-StepLog "cargo test ($($group.Name): $left)" 'skipped' $null 'weekly tier: runs in the weekly full run (C24.12)'
+        }
+        if (@($testRun.Run).Count -eq 0) {
+            Write-Host ''
+            Write-Host '--- skipped: cargo test (every selected test target is in the weekly tier)'
+            Add-StepLog 'cargo test' 'skipped' $null 'every selected test target is in the weekly tier (C24.12)'
+        }
+        else {
+            $buildArgs = @($testRun.Args)
+            $script:testBuildOut = ''
+            $script:stepWhy = $plan['testWhy']
+            Invoke-Step "cargo test --no-run ($(@($testRun.Run) -join ', '))" {
+                $built = Invoke-NativeUtf8 'cargo' $buildArgs
+                $script:testBuildOut = $built.Out
+                $global:LASTEXITCODE = $built.Code
+            }
+            try { $exes = @(Get-TestExecutables @($script:testBuildOut -split "`r?`n") $allCrates $root) }
+            catch { Stop-Ci "the cargo test build output could not be read: $($_.Exception.Message) (C24.20)." }
+            $keys = @($exes | ForEach-Object { "$($_.Crate)/$($_.Target)" })
+            $twice = @($keys | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+            if ($twice.Count -gt 0) { Stop-Ci "cargo built more than one test executable for $($twice -join ', ') (C24.20)." }
+            $missing = @($testRun.Run | Where-Object { $keys -cnotcontains $_ })
+            if ($missing.Count -gt 0) { Stop-Ci "no test executable was built for the selected $($missing -join ', ') (C24.20)." }
+            foreach ($exe in $exes) {
+                $pair = "$($exe.Crate)/$($exe.Target)"
+                if (@($testRun.Run) -cnotcontains $pair) { continue }
+                $crate = @($allCrates | Where-Object { $_.Name -ceq $exe.Crate }) | Select-Object -First 1
+                $crateDir = ([System.IO.Path]::GetFullPath((Join-Path $root $crate.Dir))).TrimEnd('\', '/')
+                $exePath = $exe.Exe
+                $env:CARGO_MANIFEST_DIR = $crateDir
+                $env:CARGO_PKG_NAME = $exe.Crate
+                $script:stepWhy = "selected test target (C24.20)"
+                Invoke-Step "test $pair" {
+                    Set-Location -LiteralPath $crateDir
+                    & $exePath
+                }
+                Set-Location -LiteralPath $root
+            }
+            $env:CARGO_MANIFEST_DIR = $null
+            $env:CARGO_PKG_NAME = $null
         }
     }
 }

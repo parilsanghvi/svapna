@@ -1040,12 +1040,14 @@ Test-Case 'T-P1.0-48' 'lockfiles committed; hooks and ci.ps1 use --locked / --fr
         foreach ($line in ($pair[1] -split "`n")) {
             if ($line -match '^\s*#') { continue }
             # A Stop-Ci message, or a step name that Select-Step or Add-StepLog checks, runs nothing.
-            $cmd = $line -replace 'Stop-Ci\s+"[^"]*"', '' -replace "(Select-Step\s+\`$\w+\s+'[^']*'|Add-StepLog)\s+'[^']*'", ''
+            $cmd = $line -replace 'Stop-Ci\s+"[^"]*"', '' -replace "(Select-Step\s+\`$\w+\s+'[^']*'|Add-StepLog)\s+'[^']*'", '' -replace '(Invoke-Step\s+|Error\s*=\s*)"[^"]*"', ''
             if ($cmd -cmatch '\bcargo\s+(clippy|test|build|deny)\b' -and $cmd -match "[&{]|^\s*run\s" -and $cmd -notmatch '--locked' -and $cmd -notmatch '--version') { "$($pair[0]): cargo call without --locked: $($line.Trim())" }
             if ($line -cmatch 'pnpm\s[^\r\n]*\binstall\b' -and $line -notmatch '--frozen-lockfile' -and $line -notmatch '^\s*#|Write-Host|fail ') { "$($pair[0]): pnpm install without --frozen-lockfile: $($line.Trim())" }
         }
     }
     if ($ciPs1 -notmatch 'install --frozen-lockfile') { 'ci.ps1 does not run pnpm install --frozen-lockfile' }
+    # C24.20: the changed-mode build runs from an argument list.
+    if ($ciPs1 -notmatch "(?m)^\s*\`$cargoArgs = @\('test', [^)]*'--locked'") { 'ci.ps1''s changed-mode cargo test --no-run build has no --locked' }
 }
 
 Test-Case 'T-P1.0-51' 'production and dev CSP (M13, C7)' {
@@ -1119,13 +1121,14 @@ Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C24.6)' 
     $exit0 = [regex]::Matches($preCommit, '(?m)^\s*exit\s+0')
     if ($exit0.Count -gt 1) { 'pre-commit has more than one exit 0' }
     elseif ($exit0.Count -eq 1 -and $preCommit.IndexOf('cargo fmt') -gt $exit0[0].Index) { 'pre-commit exits before cargo fmt' }
-    # C24.6: only -Mode, -Base and -AppBuild, each a validated string, never a [switch]; default full.
+    # C24.6, C24.17: only -Mode, -Base, -Head and -AppBuild, each a string, never a [switch]; default full.
     $param = [regex]::Match($ciPs1, '(?ms)^param\((.*?)^\)')
     if (-not $param.Success) { 'ci.ps1 has no param() block' }
     else {
         $pt = $param.Groups[1].Value
         $names = @([regex]::Matches($pt, '\$(\w+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
-        if (($names -join ',') -ne 'AppBuild,Base,Mode') { "ci.ps1 parameters are '$($names -join ', ')', expected Mode, Base and AppBuild (C24.6)" }
+        if (($names -join ',') -ne 'AppBuild,Base,Head,Mode') { "ci.ps1 parameters are '$($names -join ', ')', expected Mode, Base, Head and AppBuild (C24.6, C24.17)" }
+        if ($pt -notmatch "\[string\]\`$Head\s*=\s*''") { 'ci.ps1 -Head is not a string with an empty default (C24.17)' }
         if ($pt -match '\[switch\]') { 'ci.ps1 has a [switch] parameter' }
         if ($pt -notmatch "\[ValidateSet\('full',\s*'changed',\s*'advisories',\s*'hook',\s*'launcher'\)\]\[string\]\`$Mode\s*=\s*'full'") { 'ci.ps1 -Mode is not ValidateSet(full, changed, advisories, hook, launcher) with default full (launcher L13)' }
         if ($pt -notmatch "\[ValidateSet\('debug',\s*'release'\)\]\[string\]\`$AppBuild\s*=\s*'release'") { 'ci.ps1 -AppBuild is not ValidateSet(debug, release) with default release' }
@@ -1344,7 +1347,9 @@ Test-Case 'T-P1.5-62 (static)' 'daemon.stopAllTasks is gone from the types, the 
 }
 
 # --- C24 change selection, unit level: ci.ps1's functions loaded from its AST, so nothing in ci.ps1 runs.
-$selectionNames = @('Get-PathClass', 'Test-FixturePath', 'Test-PrettierPath', 'Find-Crate', 'Get-WithDependents', 'Get-Selection', 'Get-Plan', 'Get-AdvisoriesPlan', 'Get-WorkspaceCrates')
+$selectionNames = @('Get-PathClass', 'Test-FixturePath', 'Test-PrettierPath', 'Find-Crate', 'Get-WithDependents', 'Get-Selection', 'Get-Plan', 'Get-AdvisoriesPlan', 'Get-WorkspaceCrates',
+    'Test-TestFilePath', 'Get-ScannerPairs', 'Resolve-TestFile', 'Import-RustScan', 'Join-RepoPath', 'Get-TargetFiles', 'Get-TestFileMap', 'ConvertFrom-CargoLock', 'Resolve-LockRef', 'Get-LockAffected',
+    'Remove-WorkspaceMembers', 'Test-RootManifestMembersOnly', 'Get-RealBase', 'Get-TestMapRuleProblems', 'Get-TestExecutables')
 $selectionLoadError = $null
 try {
     $ciAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'scripts/ci.ps1'), [ref]$null, [ref]$null)
@@ -1382,7 +1387,7 @@ Test-Case 'T-P1.0-89/90/91/92 (unit)' 'every file class, Markdown outside docs/ 
         @('docs/x.md', 'docs'), @('docs/specs/p1.0-bootstrap.md', 'docs'), @('docs/img/a.png', 'docs'), @('README.md', 'docs'), @('CHANGELOG.md', 'docs'),
         @('crates/store/README.md', 'Rust'), @('crates/protocol/src/lib.rs', 'Rust'), @('app/src-tauri/tauri.conf.json', 'Rust'), @('app/src-tauri/build.rs', 'Rust'),
         @('app/NOTES.md', 'frontend'), @('app/src/main.tsx', 'frontend'), @('app/package.json', 'frontend'), @('app/pnpm-lock.yaml', 'frontend'), @('app/src/generated/X.ts', 'frontend'),
-        @('Cargo.toml', 'workspace-wide'), @('Cargo.lock', 'workspace-wide'), @('deny.toml', 'workspace-wide'), @('rust-toolchain.toml', 'workspace-wide'),
+        @('Cargo.toml', 'dependencies'), @('Cargo.lock', 'dependencies'), @('deny.toml', 'workspace-wide'), @('rust-toolchain.toml', 'workspace-wide'),
         @('rustfmt.toml', 'workspace-wide'), @('.rustfmt.toml', 'workspace-wide'), @('clippy.toml', 'workspace-wide'), @('.clippy.toml', 'workspace-wide'),
         @('.cargo/config.toml', 'workspace-wide'), @('.github/workflows/ci.yml', 'ci'), @('.githooks/pre-push', 'ci'),
         @('scripts/ci.ps1', 'ci'), @('scripts/tests/static.ps1', 'ci'), @('.gitattributes', 'workspace-wide'),
@@ -1426,7 +1431,7 @@ Test-Case 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)
         @('mixed: docs + Rust', @((New-Rec 'docs/x.md'), (New-Rec 'crates/d/src/lib.rs')), 'fmt,lint,rust,vite test=d'),
         @('Rust file outside every crate', @(New-Rec 'crates/README.md'), 'app,devtools,fmt,lint,rust,vite'),
         @('odd status', @(New-Rec 'crates/d/src/lib.rs' 'X'), 'app,deny,devtools,fmt,frontend,lint,npm,prettier,rust,types,vite'),
-        @('workspace-wide', @(New-Rec 'Cargo.lock'), 'app,deny,devtools,fmt,frontend,lint,npm,prettier,rust,types,vite'),
+        @('Cargo.lock, lock files not compared (C24.19 fails closed)', @(New-Rec 'Cargo.lock'), 'app,deny,devtools,fmt,frontend,lint,npm,prettier,rust,types,vite'),
         @('ci (C24.14)', @(New-Rec '.github/workflows/ci.yml'), ''),
         @('unclassified', @(New-Rec 'NOTES.txt' 'A'), 'app,deny,devtools,fmt,frontend,lint,npm,prettier,rust,types,vite'),
         # C24.8 (T-P1.0-116): an app/src-tauri icon runs static checks only; a bundled image runs the frontend steps.
@@ -1719,10 +1724,12 @@ Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: r
     }
 }
 
+# A path in the synthetic workspace C:\ws, with this platform's separator so ci.ps1's path functions read it.
+function Get-FakeWsPath([string]$Rel) { if ([System.IO.Path]::DirectorySeparatorChar -eq '\') { "C:\ws\$($Rel.Replace('/', '\'))".TrimEnd('\') } else { "/ws/$($Rel.Replace('\', '/'))".TrimEnd('/') } }
 # Graph G of the tests doc, as cargo metadata reports it, read through ci.ps1's own parser.
 function New-FakeMetadata {
-    $dep = { param($n, $k, $t) [ordered]@{ name = $n; kind = $k; target = $t; path = "C:\ws\crates\$n"; req = '*' } }
-    $pkg = { param($n, $dir, $deps) [ordered]@{ name = $n; edition = '2024'; manifest_path = "C:\ws\$dir\Cargo.toml"; dependencies = @($deps); targets = @([ordered]@{ name = $n.Replace('-', '_'); kind = @('lib'); doctest = $true }) } }
+    $dep = { param($n, $k, $t) [ordered]@{ name = $n; kind = $k; target = $t; path = (Get-FakeWsPath "crates\$n"); req = '*' } }
+    $pkg = { param($n, $dir, $deps) [ordered]@{ name = $n; edition = '2024'; manifest_path = (Get-FakeWsPath "$dir\Cargo.toml"); dependencies = @($deps); targets = @([ordered]@{ name = $n.Replace('-', '_'); kind = @('lib'); doctest = $true }) } }
     $plain = { param($n) & $pkg $n "crates\$n" @() }
     $serde = [ordered]@{ name = 'serde'; kind = $null; target = $null; req = '1' }
     $pkgs = @(
@@ -1735,7 +1742,7 @@ function New-FakeMetadata {
         (& $pkg 'svapna-app' 'app\src-tauri' @((& $dep 'svapna-ipc' $null $null), (& $dep 'mid' $null $null), (& $dep 'bld' 'build' $null), (& $dep 'devonly' 'dev' $null), (& $dep 'both' $null $null), (& $dep 'both' 'dev' $null), (& $dep 'tgt' $null 'cfg(windows)'), $serde)),
         (& $plain 'tfix'), (& $plain 'bld'), (& $plain 'devonly'), (& $plain 'both'), (& $plain 'tgt'), (& $plain 'leaf')
     )
-    [ordered]@{ packages = $pkgs; workspace_root = 'C:\ws'; target_directory = 'C:\ws\target' } | ConvertTo-Json -Depth 8
+    [ordered]@{ packages = $pkgs; workspace_root = (Get-FakeWsPath ''); target_directory = (Get-FakeWsPath 'target') } | ConvertTo-Json -Depth 8
 }
 $fakeMetadata = New-FakeMetadata
 function Get-ScopedPlan($Records, $Crates, [string]$FailWhy = '') {
@@ -1966,7 +1973,7 @@ Test-Case 'T-P1.0-286..289 (static)' 'pull requests run on opened, synchronize a
 
 $script:stepLog = New-Object System.Collections.Generic.List[object]
 $script:stepWhy = ''
-$stackNames = @('Invoke-NativeBytes', 'Remove-RustComments', 'Test-RustFormatOnly', 'Add-StepLog', 'Invoke-Step', 'Select-Step', 'Test-WeeklyTierNames', 'Get-TierOut', 'Get-TierRuns')
+$stackNames = @('Invoke-NativeBytes', 'Remove-RustComments', 'Test-RustFormatOnly', 'Add-StepLog', 'Invoke-Step', 'Select-Step', 'Test-WeeklyTierNames', 'Get-TierOut', 'Get-TestableTargets', 'Get-TestRun')
 $stackLoadError = $null
 try {
     if ($selectionLoadError) { throw $selectionLoadError }
@@ -1975,7 +1982,7 @@ try {
         if ($f.Count -ne 1) { throw "ci.ps1 has $($f.Count) definitions of $n" }
         . ([scriptblock]::Create($f[0].Extent.Text))
     }
-    foreach ($v in @('rustCommentsCs', 'weeklyTier')) {
+    foreach ($v in @('rustCommentsCs', 'weeklyTier', 'helperTargets', 'scannerTargets')) {
         $a = @($ciAst.FindAll({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -eq "`$$v" }, $false))
         if ($a.Count -ne 1) { throw "ci.ps1 has $($a.Count) top-level assignments of `$$v" }
         . ([scriptblock]::Create($a[0].Extent.Text))
@@ -1984,6 +1991,8 @@ try {
 }
 catch { $stackLoadError = $_.Exception.Message }
 $liveWeeklyTier = if (Test-Path variable:weeklyTier) { $weeklyTier } else { @{} }
+$liveHelpers = if (Test-Path variable:helperTargets) { $helperTargets } else { @{} }
+$liveScanners = if (Test-Path variable:scannerTargets) { $scannerTargets } else { @{} }
 
 function Get-Stripped([string]$Text) { [SvapnaRustComments]::Strip($Text) }
 # Rows: id, old, new, and S (same once stripped), D (differs) or N (stripping in doubt).
@@ -2320,41 +2329,43 @@ Test-Case 'T-P1.0-228 (static)' 'the weekly tier lists svapna-agent''s p2_2 and 
         foreach ($t in @($a.Targets)) { if ($tests -cnotcontains $t) { "$n has no test target $t" } }
     }
     $call = $ciPs1.IndexOf('if ($null -ne $allCrates) { Test-WeeklyTierNames $allCrates }')
-    $first = @(@("Invoke-Step 'cargo test' { & cargo test --workspace --locked }", 'Invoke-Step "cargo test ($($testCrates', 'Invoke-Step "cargo test ($($rest') | ForEach-Object { $ciPs1.IndexOf($_) })
+    $first = @(@("Invoke-Step 'cargo test' { & cargo test --workspace --locked }", '$testRun = Get-TestRun ', 'Invoke-Step "cargo test --no-run (') | ForEach-Object { $ciPs1.IndexOf($_) })
     if ($call -lt 0 -or @($first | Where-Object { $_ -lt 0 -or $_ -lt $call }).Count) { 'ci.ps1 does not check the weekly-tier names before every cargo test (T-P1.0-236)' }
 }
 
 # Metadata M of the tests doc, through ci.ps1's own parser.
 function New-TierMetadata {
     $t = { param($n, $k, $doc = $false) [ordered]@{ name = $n; kind = @($k); doctest = $doc } }
-    $pk = { param($n, $dir, $targets) [ordered]@{ name = $n; edition = '2024'; manifest_path = "C:\ws\$dir\Cargo.toml"; dependencies = @(); targets = @($targets) } }
+    $pk = { param($n, $dir, $targets) [ordered]@{ name = $n; edition = '2024'; manifest_path = (Get-FakeWsPath "$dir\Cargo.toml"); dependencies = @(); targets = @($targets) } }
     $pkgs = @(
         (& $pk 'svapna-agent' 'crates\agent' @((& $t 'svapna_agent' 'lib' $true), (& $t 'agentbin' 'bin'), (& $t 'ex' 'example'), (& $t 'build-script-build' 'custom-build'), (& $t 'p1_4' 'test'), (& $t 'p2_2' 'test'), (& $t 'p2_3' 'test'), (& $t 'p2_8' 'test'), (& $t 'p2_22' 'test'), (& $t 'harness_new' 'test'))),
         (& $pk 'svapna-daemon' 'crates\daemon' @((& $t 'svapna_daemon' 'lib' $true), (& $t 'svapna-daemon' 'bin'), (& $t 'p2_2' 'test'), (& $t 'p2_5' 'test'))),
         (& $pk 'svapna-provider' 'crates\provider' @((& $t 'svapna_provider' 'lib' $false), (& $t 'p1_3' 'test')))
     )
-    [ordered]@{ packages = $pkgs; workspace_root = 'C:\ws'; target_directory = 'C:\ws\target' } | ConvertTo-Json -Depth 8
+    [ordered]@{ packages = $pkgs; workspace_root = (Get-FakeWsPath ''); target_directory = (Get-FakeWsPath 'target') } | ConvertTo-Json -Depth 8
 }
 
-Test-Case 'T-P1.0-229/236 (unit)' 'a tiered run covers lib, bins, examples, doc tests and every other test target; an unknown weekly-tier name stops the run (C24.12)' {
+Test-Case 'T-P1.0-229/236 (unit)' 'a tiered run covers lib, bins and every other test target, built by one workspace build; an unknown weekly-tier name stops the run (C24.12, C24.20)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     $json = New-TierMetadata
     function Invoke-NativeUtf8 { @{ Code = 0; Out = $json } }
     function Stop-Ci([string]$Message) { throw "STOP-CI: $Message" }
     try { $m = Get-WorkspaceCrates } finally { $script:cargoTargetDir = $null }
     if ($null -eq $m) { 'Get-WorkspaceCrates rejected metadata M'; return }
-    $agent = @($m | Where-Object { $_.Name -ceq 'svapna-agent' })[0]
-    $runs = @(Get-TierRuns $agent @('p2_2', 'p2_8') | ForEach-Object { $_ -join ' ' })
-    $names = @('p1_4', 'p2_3', 'p2_22', 'harness_new') | Sort-Object
-    $want = @("test -p svapna-agent --locked --lib --bins --examples $(@($names | ForEach-Object { "--test $_" }) -join ' ')", 'test -p svapna-agent --locked --doc')
-    if (($runs -join ' | ') -cne ($want -join ' | ')) { "229: agent's tiered runs are '$($runs -join ' | ')', expected '$($want -join ' | ')'" }
-    foreach ($r in $runs) { if ($r -match '--test p2_(2|8)(\s|$)') { "229: a tiered run still names its weekly tier: $r" } }
-    $daemon = @($m | Where-Object { $_.Name -ceq 'svapna-daemon' })[0]
-    $dr = @(Get-TierRuns $daemon @('p2_5') | ForEach-Object { $_ -join ' ' })
-    if (($dr -join ' | ') -cne 'test -p svapna-daemon --locked --lib --bins --test p2_2 | test -p svapna-daemon --locked --doc') { "229: daemon's tiered runs are '$($dr -join ' | ')'" }
-    $provider = @($m | Where-Object { $_.Name -ceq 'svapna-provider' })[0]
-    $pr = @(Get-TierRuns $provider @() | ForEach-Object { $_ -join ' ' })
-    if (($pr -join ' | ') -cne 'test -p svapna-provider --locked --lib --test p1_3') { "229: a crate without doc tests runs '$($pr -join ' | ')'" }
+    $savedMode = $script:Mode
+    $savedFull = $env:SVAPNA_TESTS_FULL
+    $weeklyTier = $liveWeeklyTier
+    try {
+        $script:Mode = 'changed'
+        $env:SVAPNA_TESTS_FULL = $null
+        $run = Get-TestRun $m @('svapna-agent', 'svapna-daemon', 'svapna-provider') @() @('crates/agent/src/lib.rs')
+    }
+    finally { $script:Mode = $savedMode; $env:SVAPNA_TESTS_FULL = $savedFull }
+    $want = @('svapna-agent/agentbin', 'svapna-agent/harness_new', 'svapna-agent/p1_4', 'svapna-agent/p2_22', 'svapna-agent/p2_3', 'svapna-agent/svapna_agent', 'svapna-daemon/p2_2', 'svapna-daemon/svapna-daemon', 'svapna-daemon/svapna_daemon', 'svapna-provider/p1_3', 'svapna-provider/svapna_provider') | Sort-Object
+    if ($run.Error) { "229: Get-TestRun stopped: $($run.Error)" }
+    if ((@($run.Run) -join ',') -cne ($want -join ',')) { "229: the tiered runs are '$(@($run.Run) -join ', ')', expected '$($want -join ', ')'" }
+    if ((@($run.Out) -join ',') -cne 'svapna-agent/p2_2,svapna-agent/p2_8,svapna-daemon/p2_5') { "229: the run leaves out '$(@($run.Out) -join ', ')', expected agent's p2_2 and p2_8 and daemon's p2_5" }
+    if ((@($run.Args) -join ' ') -cne 'test --no-run --workspace --locked --message-format=json-render-diagnostics') { "229/334: the build is 'cargo $(@($run.Args) -join ' ')' (C24.20)" }
     $weeklyTier = $liveWeeklyTier
     try { Test-WeeklyTierNames $m } catch { "236: the live list fails on metadata M: $($_.Exception.Message)" }
     $bad = @(
@@ -2689,11 +2700,28 @@ $rustStepsText = ''
 $i7 = $ciPs1.IndexOf('# 7. Rust')
 $i8 = $ciPs1.IndexOf('# 8. Generated types.')
 if ($i7 -ge 0 -and $i8 -gt $i7) { $rustStepsText = $ciPs1.Substring($i7, $i8 - $i7) }
-function Invoke-RustSteps($Plan, [string]$RunMode, $Records, $Crates, [string]$FullWhy = '') {
+# C24.20: the JSON lines of a cargo test --no-run --workspace build of $Crates: one test executable per target cargo test runs, in crate order, with a dependency and other messages around them.
+function Get-FakeTestBuildOut($Crates, [string[]]$Omit = @()) {
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add('{"reason":"compiler-artifact","package_id":"registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230","manifest_path":"C:\\reg\\serde\\Cargo.toml","target":{"name":"serde","kind":["lib"]},"profile":{"test":false},"executable":null,"fresh":true}')
+    $lines.Add('{"reason":"compiler-message","message":{"rendered":"warning: x"}}')
+    foreach ($c in @($Crates)) {
+        $manifest = Join-Path ([System.IO.Path]::GetFullPath((Join-Path $root $c.Dir))) 'Cargo.toml'
+        foreach ($t in @(Get-TestableTargets $c)) {
+            if ($Omit -ccontains "$($c.Name)/$($t.Name)") { continue }
+            $o = [ordered]@{ reason = 'compiler-artifact'; package_id = "path+file:///ws/$($c.Dir.TrimEnd('/'))#$($c.Name)@0.1.0"; manifest_path = $manifest; target = [ordered]@{ name = $t.Name; kind = @($t.Kinds) }; profile = [ordered]@{ test = $true }; executable = (Join-Path $root "target/debug/deps/$($t.Name)-0123abcd.exe"); fresh = $false }
+            $lines.Add((ConvertTo-Json -InputObject $o -Compress -Depth 5))
+        }
+    }
+    $lines.Add('{"reason":"build-finished","success":true}')
+    $lines -join "`n"
+}
+function Invoke-RustSteps($Plan, [string]$RunMode, $Records, $Crates, [string]$FullWhy = '', [string[]]$Omit = @(), [string[]]$FailPairs = @(), [int]$BuildCode = 0) {
     if (-not $rustStepsText) { throw "ci.ps1 has no '# 7. Rust' to '# 8. Generated types.' section" }
     $calls = New-Object System.Collections.Generic.List[string]
     $logs = New-Object System.Collections.Generic.List[string]
     $savedMode = $script:Mode
+    $savedEnv = @($env:CARGO_MANIFEST_DIR, $env:CARGO_PKG_NAME)
     $script:Mode = $RunMode
     try {
         & {
@@ -2705,16 +2733,36 @@ function Invoke-RustSteps($Plan, [string]$RunMode, $Records, $Crates, [string]$F
             function Write-Host { }
             function Add-StepLog($N, $S, $C, $W) { $logs.Add("$N | $S | $W") }
             function Select-Step($P, [string]$K, [string]$L) { if ($P[$K].Run) { return $true }; Add-StepLog $L 'skipped' $null $P[$K].Why; return $false }
-            function Invoke-Step([string]$N, [scriptblock]$B) { & $B }
+            function Invoke-Step([string]$N, [scriptblock]$B) {
+                if ($N -cmatch '^test (\S+/\S+)$') {
+                    $p = $Matches[1]
+                    $calls.Add("run $p [$env:CARGO_PKG_NAME] [$env:CARGO_MANIFEST_DIR]")
+                    if ($FailPairs -ccontains $p) { Stop-Ci "step failed (exit code 101): $N" }
+                    return
+                }
+                $global:LASTEXITCODE = 0
+                & $B
+                if ($LASTEXITCODE -ne 0) { Stop-Ci "step failed (exit code $LASTEXITCODE): $N" }
+            }
             function cargo { $calls.Add((@($args | ForEach-Object { "$_" } | Where-Object { $_ -ne '--' }) -join ' ')) }
+            function Invoke-NativeUtf8([string]$File, [string[]]$ArgumentList) {
+                if (@($ArgumentList)[0] -ceq 'metadata') { return @{ Code = 1; Out = '' } }
+                $calls.Add((@($ArgumentList) -join ' '))
+                @{ Code = $BuildCode; Out = (Get-FakeTestBuildOut $crates $Omit) }
+            }
+            function Stop-Ci([string]$Message) { $logs.Add("stop | $Message"); throw "STOP-CI: $Message" }
             . ([scriptblock]::Create($rustStepsText))
         } | Out-Null
     }
-    finally { $script:Mode = $savedMode }
+    catch { if ($_.Exception.Message -notmatch '^STOP-CI: ') { throw } }
+    finally { $script:Mode = $savedMode; $env:CARGO_MANIFEST_DIR = $savedEnv[0]; $env:CARGO_PKG_NAME = $savedEnv[1] }
     [pscustomobject]@{ Calls = @($calls); Logs = @($logs) }
 }
 function Get-ClippyCalls($Run) { @($Run.Calls | Where-Object { $_ -cmatch '^clippy ' -and $_ -notmatch '--features devtools' }) }
 function Get-TestCalls($Run) { @($Run.Calls | Where-Object { $_ -cmatch '^test( |$)' }) }
+# C24.20: the 'crate/target' pairs whose test binary ran, in order.
+function Get-RunPairs($Run) { @($Run.Calls | Where-Object { $_ -cmatch '^run ' } | ForEach-Object { ($_ -split ' ')[1] }) }
+function Get-RunCrates($Run) { (@(Get-RunPairs $Run | ForEach-Object { ($_ -split '/', 2)[0] } | Sort-Object -Unique) -join ' ') }
 function Get-PFlags([string]$Call) { (@([regex]::Matches($Call, '(?:^|\s)-p\s+(\S+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object) -join ' ') }
 
 Test-Case 'T-P1.0-261/263/268/269 (unit)' 'hook mode runs no cargo test and plans no types check; its clippy names the changed crates and their dependents over every edge kind, or the workspace when everything is selected; the two flags change nothing; changed mode is unchanged (C24.13, C24.2, C24.2a)' {
@@ -2766,9 +2814,9 @@ Test-Case 'T-P1.0-261/263/268/269 (unit)' 'hook mode runs no cargo test and plan
             if ($cp['rust'].Run) {
                 if ($cc.Count -ne 1 -or $cc[0] -cne "clippy --workspace $flags") { "269 $($k[0]): changed-mode clippy runs '$($cc -join ' | ')', expected one workspace call" }
                 $tc = @(Get-TestCalls $rc)
-                if ($tc.Count -ne 1) { "269 $($k[0]): changed mode runs cargo test '$($tc -join ' | ')'" }
-                elseif ($k[2] -eq '*' -and $tc[0] -cne 'test --workspace --locked') { "269 $($k[0]): changed mode tests '$($tc[0])', expected the workspace" }
-                elseif ($k[2] -ne '*' -and (Get-PFlags $tc[0]) -cne $k[2]) { "269 $($k[0]): changed mode tests '$($tc[0])', expected -p $($k[2])" }
+                $wantCrates = if ($k[2] -eq '*') { (@($g | ForEach-Object { $_.Name } | Sort-Object) -join ' ') } else { (@($k[2] -split ' ' | Sort-Object) -join ' ') }
+                if ($tc.Count -ne 1 -or $tc[0] -cne 'test --no-run --workspace --locked --message-format=json-render-diagnostics') { "269 $($k[0]): changed mode builds '$($tc -join ' | ')', expected one cargo test --no-run --workspace build (C24.20)" }
+                if ((Get-RunCrates $rc) -cne $wantCrates) { "269 $($k[0]): changed mode runs the test binaries of '$(Get-RunCrates $rc)', expected '$wantCrates'" }
             }
             elseif ($cc.Count -or @(Get-TestCalls $rc).Count) { "269 $($k[0]): changed mode runs '$($rc.Calls -join ' | ')'" }
             if ($cp['types'].Run -ne $k[3]) { "269 $($k[0]): changed mode types=$($cp['types'].Run), expected $($k[3])" }
@@ -2836,13 +2884,13 @@ Test-Case 'T-P1.0-262 (unit)' 'hook mode keeps every other check changed mode se
     }
 }
 
-Test-Case 'T-P1.0-271 (unit)' 'files under .github/, .githooks/ and scripts/ are class ci, matched case-sensitively; workspace-wide keeps the root Rust and git config (C24.14, Q26)' {
+Test-Case 'T-P1.0-271 (unit)' 'files under .github/, .githooks/ and scripts/ are class ci, matched case-sensitively; workspace-wide keeps the root Rust and git config; the root manifest and the lock file are class dependencies (C24.14, C24.19, Q26)' {
     if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
     $table = @(
         @('.github/workflows/ci.yml', 'ci'), @('.github/CODEOWNERS', 'ci'), @('.githooks/pre-push', 'ci'), @('.githooks/lib.sh', 'ci'),
         @('scripts/ci.ps1', 'ci'), @('scripts/tests/static.ps1', 'ci'), @('scripts/harness-note.txt', 'ci'), @('scripts/package-lock.json', 'ci'),
         @('scripts/check-lint-policy.ps1', 'ci'), @('scripts/check-fixtures.ps1', 'ci'), @('scripts/gen-types.ps1', 'ci'),
-        @('Cargo.toml', 'workspace-wide'), @('Cargo.lock', 'workspace-wide'), @('deny.toml', 'workspace-wide'), @('rust-toolchain.toml', 'workspace-wide'),
+        @('Cargo.toml', 'dependencies'), @('Cargo.lock', 'dependencies'), @('deny.toml', 'workspace-wide'), @('rust-toolchain.toml', 'workspace-wide'),
         @('rustfmt.toml', 'workspace-wide'), @('clippy.toml', 'workspace-wide'), @('.cargo/config.toml', 'workspace-wide'), @('.gitattributes', 'workspace-wide'),
         @('scriptsx/a.ps1', 'unclassified'), @('.githubx/a.yml', 'unclassified'), @('Scripts/ci.ps1', 'unclassified'), @('.GitHub/workflows/ci.yml', 'unclassified'),
         @('scripts', 'unclassified'), @('.github', 'unclassified'),
@@ -2926,7 +2974,8 @@ Test-Case 'T-P1.0-276/277 (unit)' 'the tier is the weekly tier: a tiered changed
         $script:Mode = 'changed'
         $r = Invoke-RustSteps (Get-Plan (Get-Selection $recs $m) '') 'changed' $recs $m
         if (@($r.Logs | Where-Object { $_ -ceq 'cargo test (svapna-agent: p2_2, p2_8) | skipped | weekly tier: runs in the weekly full run (C24.12)' }).Count -ne 1) { "276a: the left-out targets are not logged as the weekly tier: $($r.Logs -join ' / ')" }
-        if (@(Get-TestCalls $r).Count -ne 2) { "276a: a tiered changed-mode run makes '$((Get-TestCalls $r) -join ' | ')', expected the tiered run and the doc tests" }
+        $ranAgent = @(Get-RunPairs $r | Where-Object { $_.StartsWith('svapna-agent/') })
+        if (@(Get-TestCalls $r).Count -ne 1 -or $ranAgent -ccontains 'svapna-agent/p2_2' -or $ranAgent -ccontains 'svapna-agent/p2_8' -or $ranAgent -cnotcontains 'svapna-agent/p1_4' -or $ranAgent -cnotcontains 'svapna-agent/svapna_agent') { "276a: a tiered changed-mode run builds '$((Get-TestCalls $r) -join ' | ')' and runs '$($ranAgent -join ', ')', expected one build and every agent binary but p2_2 and p2_8" }
         foreach ($l in @($r.Logs)) { if (@(Get-DailyTierWording $l).Count) { "276a: a step log says daily: $l" } }
         $script:Mode = 'hook'
         foreach ($p in @('crates/agent/src/lib.rs', 'crates/agent/src/workspace/a.rs', 'crates/daemon/src/lib.rs')) {
@@ -2946,6 +2995,829 @@ Test-Case 'T-P1.0-276/277 (unit)' 'the tier is the weekly tier: a tiered changed
     foreach ($bad in @("Add-StepLog `$n 'skipped' `$null 'daily tier: runs in the daily full run (C24.12)'", '$dailyTier = [ordered]@{', 'Write-Host "(daily tier, C24.12)"')) {
         if (@(Get-DailyTierWording $bad).Count -eq 0) { "276b self-test: the check misses '$bad'" }
     }
+}
+
+# --- Less test work per pull request (11 Dec 2026): T-P1.0-294 to 351 in docs/specs/p1.0-bootstrap-tests.md, on ci.ps1's own functions.
+if (-not (Test-Path variable:script:Mode)) { $script:Mode = 'changed' }
+if (-not (Test-Path variable:script:AppBuild)) { $script:AppBuild = 'debug' }
+
+function New-WTarget([string]$Name, [string]$Kind, [string]$Src) { @{ Name = $Name; Kinds = @($Kind); SrcPath = $Src; Test = $true; RequiredFeatures = @(); Doctest = $false } }
+# Tree W of the tests doc: a (lib, bin, build script, t1, t2, t3, helper spy), b (depends on a; lib, t1, u) and c (lib, v).
+function New-WCrates {
+    @(
+        @{ Name = 'a'; Dir = 'crates/a/'; Edition = '2024'; Deps = @(); NormalDeps = @(); Targets = @((New-WTarget 'a' 'lib' 'crates/a/src/lib.rs'), (New-WTarget 'a' 'bin' 'crates/a/src/main.rs'), (New-WTarget 'build-script-build' 'custom-build' 'crates/a/build.rs'), (New-WTarget 't1' 'test' 'crates/a/tests/t1.rs'), (New-WTarget 't2' 'test' 'crates/a/tests/t2/main.rs'), (New-WTarget 't3' 'test' 'crates/a/tests/t3/main.rs'), (New-WTarget 'spy' 'test' 'crates/a/tests/spy.rs')) },
+        @{ Name = 'b'; Dir = 'crates/b/'; Edition = '2024'; Deps = @('a'); NormalDeps = @('a'); Targets = @((New-WTarget 'b' 'lib' 'crates/b/src/lib.rs'), (New-WTarget 't1' 'test' 'crates/b/tests/t1/main.rs'), (New-WTarget 'u' 'test' 'crates/b/tests/u.rs')) },
+        @{ Name = 'c'; Dir = 'crates/c/'; Edition = '2024'; Deps = @(); NormalDeps = @(); Targets = @((New-WTarget 'c' 'lib' 'crates/c/src/lib.rs'), (New-WTarget 'v' 'test' 'crates/c/tests/v.rs')) }
+    )
+}
+function New-WFiles {
+    $f = @{}
+    foreach ($p in @('crates/a/src/lib.rs', 'crates/a/src/main.rs', 'crates/a/build.rs', 'crates/a/tests/t1.rs', 'crates/a/tests/t3/main.rs', 'crates/a/tests/spy.rs', 'crates/a/tests/t2/h.rs', 'crates/b/src/lib.rs', 'crates/b/tests/t1/main.rs', 'crates/b/tests/u.rs', 'crates/c/src/lib.rs', 'crates/c/tests/v.rs')) { $f[$p] = "//! W.`n" }
+    $f['crates/a/tests/t2/main.rs'] = "mod h;`n"
+    $f
+}
+function New-FileReader($Files, [string]$ThrowFor = '') {
+    { param([string]$P) if ($ThrowFor -and $P -ceq $ThrowFor) { throw "cannot read $P" }; if ($Files.ContainsKey($P)) { [string]$Files[$P] } else { $null } }.GetNewClosure()
+}
+# Changes are 'path' or 'path:status'; returns @{ Map; Sel; Text = 'whole=<crates> pairs=<pairs>' }.
+function Get-WSelection($Files, [string[]]$Changes, $Crates = $null, $Helpers = @{ 'a' = @('spy') }, $Scanners = @{}, [string]$ThrowFor = '') {
+    if ($null -eq $Crates) { $Crates = New-WCrates }
+    $map = Get-TestFileMap $Crates (New-FileReader $Files $ThrowFor) $Helpers $Scanners
+    $recs = @($Changes | ForEach-Object { $x = $_ -split ':'; if ($x.Count -gt 1) { New-Rec $x[0] $x[1] } else { New-Rec $x[0] } })
+    $sel = Get-Selection $recs $Crates $map @{ Lock = $null; RootManifestMembersOnly = $false }
+    @{ Map = $map; Sel = $sel; Text = "whole=$((@($sel.TestCrates) | Sort-Object) -join '+') pairs=$((@($sel.TestPairs) | Sort-Object) -join ',')" }
+}
+function Test-Sel($Got, [string[]]$Whole, [string[]]$Pairs, [string]$Label) {
+    $want = "whole=$((@($Whole | Where-Object { $_ }) | Sort-Object) -join '+') pairs=$((@($Pairs | Where-Object { $_ }) | Sort-Object) -join ',')"
+    if ($Got.Text -cne $want) { "${Label}: $($Got.Text), expected $want" }
+}
+
+# The live workspace: crates from cargo metadata, files from disk (cached) under an overlay of added, changed ($null: deleted) files.
+$script:liveTextCache = @{}
+$script:liveCratesCache = $null
+$script:liveMapCache = $null
+function Get-LiveCrates {
+    if ($null -eq $script:liveCratesCache) { $script:liveCratesCache = Get-WorkspaceCrates }
+    if ($null -eq $script:liveCratesCache) { throw 'cargo metadata failed, so the live workspace cannot be read' }
+    , $script:liveCratesCache
+}
+function New-LiveReader([hashtable]$Overlay = @{}) {
+    $cache = $script:liveTextCache
+    $rootDir = $root
+    { param([string]$P) if ($Overlay.ContainsKey($P)) { return $Overlay[$P] }; if (-not $cache.ContainsKey($P)) { $full = Join-Path $rootDir $P; $cache[$P] = if (Test-Path -LiteralPath $full -PathType Leaf) { [System.IO.File]::ReadAllText($full) } else { $null } }; $cache[$P] }.GetNewClosure()
+}
+function Get-LiveMap([hashtable]$Overlay = @{}, $Crates = $null) {
+    if ($Overlay.Count -eq 0 -and $null -eq $Crates) {
+        if ($null -eq $script:liveMapCache) { $script:liveMapCache = Get-TestFileMap (Get-LiveCrates) (New-LiveReader) $liveHelpers $liveScanners }
+        return $script:liveMapCache
+    }
+    if ($null -eq $Crates) { $Crates = Get-LiveCrates }
+    Get-TestFileMap $Crates (New-LiveReader $Overlay) $liveHelpers $liveScanners
+}
+# Records are New-Rec results; returns Get-Selection's result on the live workspace.
+function Get-LiveSelection($Records, [hashtable]$Overlay = @{}, $Crates = $null, $Deps = $null) {
+    $map = Get-LiveMap $Overlay $Crates
+    if ($null -eq $Crates) { $Crates = Get-LiveCrates }
+    if ($null -eq $Deps) { $Deps = @{ Lock = $null; RootManifestMembersOnly = $false } }
+    Get-Selection @($Records) $Crates $map $Deps
+}
+function Get-Reach($Map, [string]$Path) { @(@($Map['Reach'][$Path]) | Where-Object { $_ } | ForEach-Object { "$($_.Crate)/$($_.Target)" } | Sort-Object) }
+function Get-LiveP2_3File {
+    $dir = Join-Path $root 'crates/agent/tests/p2_3'
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { return $null }
+    $map = Get-LiveMap
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.rs' -File | Sort-Object Name)) {
+        if ($f.Name -ceq 'main.rs') { continue }
+        $p = "crates/agent/tests/p2_3/$($f.Name)"
+        if ((@(Get-Reach $map $p) -join ',') -ceq 'svapna-agent/p2_3') { return $p }
+    }
+    $null
+}
+function Get-ProviderRuns($Sel, [string]$Target) { (@($Sel.TestCrates) -ccontains 'svapna-provider') -or (@($Sel.TestPairs) -ccontains "svapna-provider/$Target") }
+
+Test-Case 'T-P1.0-294/297 (unit)' 'the base is HEAD^1 only for GitHub''s merge of the passed head: two parents, the second the head; any other shape, no head or no parents uses the passed base, with a reason; only changed mode chooses (C24.17)' {
+    if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
+    $b0 = 'b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0'; $b1 = 'b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1'
+    $h = '1111111111111111111111111111111111111111'; $h2 = '2222222222222222222222222222222222222222'; $k = '3333333333333333333333333333333333333333'
+    $rows = @(
+        @('294a M', $h, @($b1, $h), $b1),
+        @('294b M2, the second parent is not the head', $h, @($b1, $h2), $b0),
+        @('294c M3, an octopus merge', $h, @($b1, $h, $k), $b0),
+        @('294d M4, the parents swapped', $h, @($h, $b1), $b0),
+        @('294e HEAD is the head, no merge', $h, @($b1), $b0),
+        @('294f no head passed', '', @($b1, $h), $b0),
+        @('297a no parents (a shallow clone)', $h, @(), $b0)
+    )
+    foreach ($r in $rows) {
+        $got = Get-RealBase $b0 $r[1] $r[2]
+        if ($got.Sha -cne $r[3]) { "$($r[0]): base $($got.Sha), expected $($r[3])" }
+        if (-not $got.Why) { "$($r[0]): no reason given" }
+        if ($r[3] -ceq $b1 -and $got.Why -notmatch 'HEAD\^1') { "$($r[0]): the reason '$($got.Why)' does not name HEAD^1" }
+        if ($r[3] -ceq $b0 -and $got.Why -notmatch 'passed base') { "$($r[0]): the reason '$($got.Why)' does not say the passed base is used" }
+    }
+    # 294g, 341: only changed mode calls Get-RealBase; hook, full and advisories mode keep their own base.
+    $calls = @($ciAst.FindAll({ param($a) $a -is [System.Management.Automation.Language.CommandAst] -and $a.GetCommandName() -ceq 'Get-RealBase' }, $true))
+    if ($calls.Count -ne 1) { "ci.ps1 calls Get-RealBase $($calls.Count) times, expected once" }
+    foreach ($c in $calls) {
+        $p = $c.Parent
+        $guarded = $false
+        while ($null -ne $p) {
+            if ($p -is [System.Management.Automation.Language.IfStatementAst] -and @($p.Clauses | Where-Object { $_.Item1.Extent.Text -ceq "`$Mode -eq 'changed'" }).Count) { $guarded = $true }
+            $p = $p.Parent
+        }
+        if (-not $guarded) { '294g: Get-RealBase is called outside an if ($Mode -eq ''changed'') block' }
+    }
+    if ($ciPs1 -notmatch '\$headSha = \$hr\.Out\.Trim\(\)' -or $ciPs1 -notmatch "rev-list', '--parents', '-n', '1', 'HEAD'") { '297: ci.ps1 does not read the head commit and HEAD''s parents from git' }
+}
+
+Test-Case 'T-P1.0-296 (static)' 'the pull request step passes base.sha as -Base and head.sha as -Head, and the checkout fetches full history (C24.17)' {
+    $check = {
+        param([string]$Yaml)
+        $steps = @(Get-WorkflowSteps $Yaml | Where-Object { $_.Job -eq 'ci' })
+        $pr = @($steps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' -and $_.IfExpr -eq "github.event_name == 'pull_request'" })
+        if ($pr.Count -ne 1) { 'no single pull request ci.ps1 step'; return }
+        $t = $pr[0].Text
+        foreach ($k in @(@('Base', 'github\.event\.pull_request\.base\.sha'), @('Head', 'github\.event\.pull_request\.head\.sha'))) {
+            $m = [regex]::Match($t, "-$($k[0])\s+(%(\w+)%|\`$env:(\w+)|\`$\{\{[^}]+\}\})")
+            if (-not $m.Success) { "the pull request step passes no -$($k[0])"; continue }
+            $var = if ($m.Groups[2].Success) { $m.Groups[2].Value } elseif ($m.Groups[3].Success) { $m.Groups[3].Value } else { '' }
+            $src = if ($var) { [regex]::Match($t, "(?m)^\s+${var}:\s*(.+?)\s*$").Groups[1].Value } else { $m.Value }
+            if ($src -notmatch $k[1]) { "-$($k[0]) comes from '$src'" }
+        }
+        $co = @($steps | Where-Object { $_.Uses -like 'actions/checkout@*' })
+        if ($co.Count -ne 1 -or $co[0].Text -notmatch '(?m)^\s+fetch-depth:\s*0\s*$') { 'the checkout does not fetch full history, so HEAD^1 or the passed base may be missing' }
+    }
+    $problems = @(& $check $ciYml)
+    $problems
+    if ($problems.Count) { return }
+    foreach ($bad in @(
+            @('no -Head', $ciYml.Replace(' -Head %CI_HEAD%', '')),
+            @('-Head from the base', $ciYml.Replace('CI_HEAD: ${{ github.event.pull_request.head.sha }}', 'CI_HEAD: ${{ github.event.pull_request.base.sha }}')),
+            @('a checkout of depth 1', [regex]::Replace($ciYml, 'fetch-depth:\s*0', 'fetch-depth: 1')))) {
+        if ($bad[1] -ceq $ciYml) { "self-test: the sample '$($bad[0])' changed nothing"; continue }
+        if (@(& $check $bad[1]).Count -eq 0) { "self-test: the check misses $($bad[0])" }
+    }
+}
+
+Test-Case 'T-P1.0-298 (unit)' 'a test file is a .rs file under a workspace crate''s tests/ folder; other files there and elsewhere change their crate; paths outside every crate are as before (C24.18)' {
+    if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
+    $crates = Get-LiveCrates
+    foreach ($row in @(
+            @('crates/agent/tests/p2_3/b_run.rs', $true), @('crates/policy/tests/a1_golden/fixtures.rs', $true), @('app/src-tauri/tests/relay.rs', $true),
+            @('crates/agent/tests/fixtures/prompt_v4/system-v3.md', $false), @('crates/provider/tests/a2/fixtures/synthetic-decide-401.json', $false),
+            @('crates/agent/src/tests/x.rs', $false), @('crates/agent/fixtures/tests/x.rs', $false))) {
+        $c = Find-Crate $row[0] $crates
+        if ($null -eq $c) { "$($row[0]): no crate"; continue }
+        if ((Test-TestFilePath $row[0] $c) -ne $row[1]) { "$($row[0]): test file = $(-not $row[1]), expected $($row[1])" }
+        if (-not $row[1]) {
+            $sel = Get-LiveSelection @(New-Rec $row[0] 'A')
+            if (@($sel.TestCrates) -cnotcontains $c.Name) { "$($row[0]): $($c.Name) is not tested whole" }
+        }
+    }
+    $sel = Get-LiveSelection @(New-Rec 'crates/nope/tests/x.rs' 'A')
+    if ($null -eq $sel.TestAll) { 'crates/nope/tests/x.rs (no member): not every crate is tested, as before C24.18' }
+    if ((Get-PathClass 'tests/x.rs') -cne 'unclassified') { 'tests/x.rs at the root is not unclassified' }
+}
+
+Test-Case 'T-P1.0-299..304 (unit)' 'the module walk: every target kind from its src_path; mod in mod-rs and other files; both candidates; #[path] files are mod-rs and resolve from the holder''s folder in every attribute form (C24.18)' {
+    if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
+    $k = 'crates/a/tests/k.rs'
+    foreach ($row in @(@('lib', 'crates/a/src/lib.rs', '#[path = "../tests/k.rs"] mod k;', @('a', 'b'), @()), @('bin', 'crates/a/src/main.rs', '#[path = "../tests/k.rs"] mod k;', @('a', 'b'), @()),
+            @('build script', 'crates/a/build.rs', '#[path = "tests/k.rs"] mod k;', @('a', 'b'), @()), @('t1', 'crates/a/tests/t1.rs', 'mod k;', @(), @('a/t1')))) {
+        $f = New-WFiles
+        $f[$k] = "//! k.`n"
+        $f[$row[1]] = "$($row[2])`n"
+        Test-Sel (Get-WSelection $f @($k)) $row[3] $row[4] "299 $($row[0])"
+    }
+    $crates = New-WCrates
+    $crates[0].Targets += @(New-WTarget 'run' 'test' 'crates/a/tests/other/run.rs')
+    $f = New-WFiles
+    $f['crates/a/tests/other/run.rs'] = "mod k2;`n"
+    $f['crates/a/tests/other/k2.rs'] = "//! k2.`n"
+    Test-Sel (Get-WSelection $f @('crates/a/tests/other/k2.rs') $crates) @() @('a/run') '299 a custom src_path'
+    $f = New-WFiles
+    $f['crates/a/tests/t2/main.rs'] = "mod h;`nmod g;`n"
+    $f['crates/a/tests/t2/g/mod.rs'] = "mod k;`n"
+    $f['crates/a/tests/t2/g/k.rs'] = "//! k.`n"
+    $f['crates/a/tests/t2/g/g/k.rs'] = "//! not reached.`n"
+    $files = @((Get-TargetFiles 'crates/a/tests/t2/main.rs' (New-FileReader $f)).Files)
+    foreach ($p in @('crates/a/tests/t2/h.rs', 'crates/a/tests/t2/g/mod.rs', 'crates/a/tests/t2/g/k.rs')) { if ($files -cnotcontains $p) { "300: $p is not reached" } }
+    if ($files -ccontains 'crates/a/tests/t2/g/g/k.rs') { '300: mod k in g/mod.rs resolved to g/g/k.rs' }
+    $live = Get-LiveMap
+    foreach ($row in @(@('crates/daemon/tests/perf_common/mod.rs', 'svapna-daemon/perf_z5'), @('crates/ipc/tests/perf_script/mod.rs', 'svapna-ipc/perf_lines'))) {
+        if (@(Get-Reach $live $row[0]) -cnotcontains $row[1]) { "300 live: $($row[0]) is not reached by $($row[1])" }
+    }
+    $f = New-WFiles
+    $f['crates/a/tests/t2/h.rs'] = "mod k;`n"
+    $f['crates/a/tests/t2/h/k.rs'] = "//! k.`n"
+    $f['crates/a/tests/t2/k.rs'] = "//! beside.`n"
+    $w = Get-WSelection $f @('crates/a/tests/t2/h/k.rs')
+    Test-Sel $w @() @('a/t2') '301 h/k.rs'
+    Test-Sel (Get-WSelection $f @('crates/a/tests/t2/k.rs')) @('a', 'b') @() '301 k.rs beside h.rs is reached by no target'
+    foreach ($v in @(@('302a h.rs only', @('crates/a/tests/t2/h.rs')), @('302b h/mod.rs only', @('crates/a/tests/t2/h/mod.rs')), @('302c both', @('crates/a/tests/t2/h.rs', 'crates/a/tests/t2/h/mod.rs')))) {
+        $f = New-WFiles
+        $f.Remove('crates/a/tests/t2/h.rs')
+        foreach ($p in $v[1]) { $f[$p] = "//! h.`n" }
+        foreach ($p in $v[1]) {
+            $w = Get-WSelection $f @($p)
+            if (@($w.Map.Unmappable).Count) { "$($v[0]): unmappable: $(@($w.Map.Unmappable) -join '; ')" }
+            if (@($w.Sel.TestPairs) -cnotcontains 'a/t2' -and @($w.Sel.TestCrates) -cnotcontains 'a') { "$($v[0]) ${p}: t2 does not run ($($w.Text))" }
+        }
+    }
+    $f = New-WFiles
+    $f['crates/a/tests/t3/main.rs'] = "mod f;`n"
+    $f['crates/a/tests/t1.rs'] = "#[path = `"t3/f.rs`"]`nmod f;`n"
+    $f['crates/a/tests/t3/f.rs'] = "mod g;`n"
+    $f['crates/a/tests/t3/f/g.rs'] = "//! g under f.`n"
+    $f['crates/a/tests/t3/g.rs'] = "//! g beside f.`n"
+    Test-Sel (Get-WSelection $f @('crates/a/tests/t3/f/g.rs')) @() @('a/t3') '303 t3/f/g.rs'
+    Test-Sel (Get-WSelection $f @('crates/a/tests/t3/g.rs')) @() @('a/t1') '303 t3/g.rs (f.rs through #[path] is mod-rs)'
+    $lab = @(Get-Reach $live 'crates/agent/tests/p1_4/lab.rs')
+    foreach ($t in @('svapna-agent/p1_4', 'svapna-agent/perf_probe')) { if ($lab -cnotcontains $t) { "303 live: crates/agent/tests/p1_4/lab.rs is not reached by $t" } }
+    if ((@(Get-Reach $live 'crates/agent/tests/p1_4/lab_cases.rs') -join ',') -cne 'svapna-agent/p1_4,svapna-agent/p2_3') { "304 live: lab_cases.rs is reached by '$(@(Get-Reach $live 'crates/agent/tests/p1_4/lab_cases.rs') -join ', ')', expected agent p1_4 and p2_3" }
+    foreach ($form in @('#[path="x.rs"] mod y;', "#[path = `"x.rs`"]`n#[expect(dead_code, reason = `"seed`")]`nmod y;", '#[path = "x.rs"] pub mod y;', '#[path = "x.rs"] pub(crate) mod y;')) {
+        $f = New-WFiles
+        $f['crates/a/tests/t1.rs'] = "$form`n"
+        $f['crates/a/tests/x.rs'] = "//! x.`n"
+        $f['crates/a/tests/y.rs'] = "//! y.`n"
+        $r = Get-TargetFiles 'crates/a/tests/t1.rs' (New-FileReader $f)
+        if ($r.Error -or @($r.Files) -cnotcontains 'crates/a/tests/x.rs' -or @($r.Files) -ccontains 'crates/a/tests/y.rs') { "304 '$($form.Replace("`n", ' '))': reaches '$(@($r.Files) -join ', ')' $($r.Error)" }
+    }
+}
+
+Test-Case 'T-P1.0-305..307 (unit)' '#[path] may leave the crate and selects pairs in any crate; include!, include_str! and include_bytes! reach their file; a match in a comment or string only adds files (C24.18, Q38)' {
+    if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
+    $live = Get-LiveMap
+    if (@($live.Unmappable).Count) { "305: the live tree has unmappable targets: $(@($live.Unmappable) -join '; ')" }
+    $sel = Get-LiveSelection @(New-Rec 'crates/agent/tests/p2_2/h.rs')
+    $want = @('svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-agent/perf_probe', 'svapna-agent/perf_same', 'svapna-daemon/p2_2', 'svapna-daemon/perf_log', 'svapna-policy/a1') | Sort-Object
+    if ((@($sel.TestPairs) -join ',') -cne ($want -join ',') -or @($sel.TestCrates).Count) { "305: crates/agent/tests/p2_2/h.rs selects whole '$(@($sel.TestCrates) -join ', ')' and pairs '$(@($sel.TestPairs) -join ', ')', expected only '$($want -join ', ')'" }
+    foreach ($m in @('include!("gen/a.rs")', 'include_str!("gen/b.rs")', 'include_bytes!("gen/c.rs")')) {
+        $f = New-WFiles
+        $f['crates/a/tests/t1.rs'] = "fn f() {`n    let _ = $m;`n}`n"
+        $target = 'crates/a/tests/gen/' + [regex]::Match($m, '"gen/(.)\.rs"').Groups[1].Value + '.rs'
+        $f[$target] = "//! gen.`n"
+        Test-Sel (Get-WSelection $f @($target)) @() @('a/t1') "306 $m"
+    }
+    $sel = Get-LiveSelection @(New-Rec 'crates/agent/tests/fixtures/prompt_v4/system-v3.md')
+    if (@($sel.TestCrates) -cnotcontains 'svapna-agent') { '306d: system-v3.md (not a .rs file) does not test agent whole' }
+    $f = New-WFiles
+    $f['crates/a/tests/t2/main.rs'] = "mod h;`n// mod old;`n// mod gone;`nconst S: &str = `"mod older;`";`n"
+    $f['crates/a/tests/t2/old.rs'] = "//! old.`n"
+    $f['crates/a/tests/t2/older.rs'] = "//! older.`n"
+    $w = Get-WSelection $f @('crates/a/tests/t2/old.rs')
+    if (@($w.Map.Unmappable).Count) { "307c/Q38: a commented mod with no file makes a target unmappable: $(@($w.Map.Unmappable) -join '; ')" }
+    Test-Sel $w @() @('a/t2') '307a a mod in a comment'
+    Test-Sel (Get-WSelection $f @('crates/a/tests/t2/older.rs')) @() @('a/t2') '307a a mod in a string'
+    Test-Sel (Get-WSelection $f @('crates/a/tests/t2/h.rs')) @() @('a/t2') '307c the commented mod gone; changes nothing else'
+    if (@(Get-Reach $live 'crates/judge/tests/a2/table.rs') -cnotcontains 'svapna-judge/a2') { '307b: judge a2 does not reach table.rs' }
+    $sel = Get-LiveSelection @(New-Rec 'crates/judge/tests/a2/table.rs')
+    $want = @('svapna-judge/a2', 'svapna-policy/a1', 'svapna-provider/a2') | Sort-Object
+    if ((@($sel.TestPairs) -join ',') -cne ($want -join ',') -or @($sel.TestCrates).Count) { "307b: table.rs selects whole '$(@($sel.TestCrates) -join ', ')' and pairs '$(@($sel.TestPairs) -join ', ')', expected '$($want -join ', ')'" }
+}
+
+Test-Case 'T-P1.0-308/309 (unit)' 'one unmappable target or a walk failure anywhere makes each changed test file''s own crate whole, not the unmappable crate; inline modules without file modules are fine; a cycle ends (C24.18, Q37, Q38, Q39)' {
+    if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
+    $h = 'crates/a/tests/t2/h.rs'
+    foreach ($row in @(
+            @('308a mod missing; with no file', 'crates/a/tests/t3/main.rs', "mod missing;`n"),
+            @('308b a file module in an inline block', 'crates/a/tests/t3/main.rs', "mod inner {`n    mod deeper;`n}`n"),
+            @('308c #[path] to no file', 'crates/a/tests/t3/main.rs', "#[path = `"nope.rs`"]`nmod y;`n"),
+            @('308d (Q37) the unmappable target is c''s v', 'crates/c/tests/v.rs', "mod missing;`n"),
+            @('Q39 a path inside cfg_attr', 'crates/a/tests/t3/main.rs', "#[cfg_attr(test, path = `"x.rs`")]`nmod y;`n"),
+            @('Q39 include_str! without a plain literal', 'crates/a/tests/t3/main.rs', "const S: &str = include_str!(concat!(`"a`", `".txt`"));`n"),
+            @('Q38 a real include of a missing file', 'crates/a/tests/t3/main.rs', "const S: &str = include_str!(`"missing.txt`");`n"),
+            @('a file module in an include!d file', 'crates/a/tests/t3/main.rs', "include!(`"inc.rs`");`n"))) {
+        $f = New-WFiles
+        $f[$row[1]] = $row[2]
+        $f['crates/a/tests/t3/x.rs'] = "//! x.`n"
+        $f['crates/a/tests/t3/inc.rs'] = "mod hidden;`n"
+        $f['crates/a/tests/t3/hidden.rs'] = "//! hidden.`n"
+        $w = Get-WSelection $f @($h)
+        if (@($w.Map.Unmappable).Count -eq 0) { "$($row[0]): no target is unmappable" }
+        Test-Sel $w @('a', 'b') @() $row[0]
+    }
+    $f = New-WFiles
+    $f['crates/a/tests/t3/main.rs'] = "mod inner {`n    fn f() {}`n}`n"
+    Test-Sel (Get-WSelection $f @($h)) @() @('a/t2') '308e an inline module with no file module'
+    $sel = Get-Selection @(New-Rec 'crates/a/tests/t2/h.rs') $null $null $null
+    if ($null -eq $sel.TestAll) { '309a: cargo metadata failing does not test everything' }
+    $f = New-WFiles
+    $f.Remove('crates/a/tests/t3/main.rs')
+    Test-Sel (Get-WSelection $f @($h)) @('a', 'b') @() '309b a src_path that does not exist'
+    Test-Sel (Get-WSelection (New-WFiles) @($h) -ThrowFor 'crates/a/tests/t3/main.rs') @('a', 'b') @() '309c a file that cannot be read'
+    $f = New-WFiles
+    $f[$h] = "#[path = `"h.rs`"]`nmod again;`n"
+    $w = Get-WSelection $f @($h)
+    if (@($w.Sel.TestPairs) -cnotcontains 'a/t2' -and @($w.Sel.TestCrates) -cnotcontains 'a') { "309d a cycle: $($w.Text)" }
+}
+
+Test-Case 'T-P1.0-310..313 (unit)' 'a file only integration targets reach selects exactly those pairs in any crate; one a lib, bin or build script reaches, an unreached, a deleted or a renamed one makes its crate whole (C24.18)' {
+    if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
+    $f = New-WFiles
+    $f['crates/b/tests/u.rs'] = "#[path = `"../../a/tests/t2/h.rs`"]`nmod h;`n#[path = `"../../a/tests/only_u.rs`"]`nmod only;`n"
+    $f['crates/a/tests/only_u.rs'] = "//! only u.`n"
+    Test-Sel (Get-WSelection $f @('crates/a/tests/t2/h.rs')) @() @('a/t2', 'b/u') '310 reached by a''s t2 and b''s u'
+    Test-Sel (Get-WSelection $f @('crates/a/tests/only_u.rs')) @() @('b/u') '310 reached by b''s u only'
+    foreach ($row in @(@('311a the lib', 'crates/a/src/lib.rs', "#[cfg(test)]`n#[path = `"../tests/k.rs`"]`nmod k;`n"), @('311b the bin', 'crates/a/src/main.rs', "#[path = `"../tests/k.rs`"]`nmod k;`n"), @('311c the build script', 'crates/a/build.rs', "include!(`"tests/k.rs`");`n"))) {
+        foreach ($alsoT1 in @($false, $true)) {
+            $f = New-WFiles
+            $f['crates/a/tests/k.rs'] = "//! k.`n"
+            $f[$row[1]] = $row[2]
+            if ($alsoT1) { $f['crates/a/tests/t1.rs'] = "mod k;`n" }
+            Test-Sel (Get-WSelection $f @('crates/a/tests/k.rs')) @('a', 'b') @() "$($row[0])$(if ($alsoT1) { ' and t1 (311d)' })"
+        }
+    }
+    $crates = Get-LiveCrates
+    $agentWhole = @(Get-WithDependents @('svapna-agent') $crates)
+    $sel = Get-LiveSelection @(New-Rec 'crates/agent/tests/p2_3/k_new.rs' 'A') @{ 'crates/agent/tests/p2_3/k_new.rs' = "//! new.`n" }
+    if ((@($sel.TestCrates) -join ',') -cne ($agentWhole -join ',')) { "312a an unreached new file: whole '$(@($sel.TestCrates) -join ', ')', expected agent and its dependents '$($agentWhole -join ', ')'" }
+    $mainText = (New-LiveReader).Invoke('crates/agent/tests/p2_3/main.rs')[0]
+    $sel = Get-LiveSelection @((New-Rec 'crates/agent/tests/p2_3/k_new.rs' 'A'), (New-Rec 'crates/agent/tests/p2_3/main.rs')) @{ 'crates/agent/tests/p2_3/k_new.rs' = "//! new.`n"; 'crates/agent/tests/p2_3/main.rs' = "$mainText`nmod k_new;`n" }
+    if (@($sel.TestCrates).Count -or (@($sel.TestPairs) -join ',') -cne 'svapna-agent/p2_3,svapna-policy/a1') { "312b a new file with its mod: whole '$(@($sel.TestCrates) -join ', ')', pairs '$(@($sel.TestPairs) -join ', ')', expected agent p2_3 (and the a1 scanner)" }
+    $c2 = @(foreach ($c in $crates) { if ($c.Name -ceq 'svapna-agent') { $x = $c.Clone(); $x.Targets = @($c.Targets) + @(New-WTarget 'p3_0' 'test' 'crates/agent/tests/p3_0.rs'); $x } else { $c } })
+    $sel = Get-LiveSelection @(New-Rec 'crates/agent/tests/p3_0.rs' 'A') @{ 'crates/agent/tests/p3_0.rs' = "//! new target.`n" } $c2
+    if (@($sel.TestCrates).Count -or (@($sel.TestPairs) -join ',') -cne 'svapna-agent/p3_0,svapna-policy/a1') { "312c a new target root: whole '$(@($sel.TestCrates) -join ', ')', pairs '$(@($sel.TestPairs) -join ', ')', expected agent p3_0 (and the a1 scanner)" }
+    $f = New-WFiles
+    $f.Remove('crates/a/tests/t2/h.rs')
+    $f['crates/a/tests/t2/main.rs'] = "//! no mod.`n"
+    Test-Sel (Get-WSelection $f @('crates/a/tests/t2/h.rs:D', 'crates/a/tests/t2/main.rs')) @('a', 'b') @() '313a a deleted test file'
+    $f = New-WFiles
+    $f.Remove('crates/a/tests/t2/h.rs')
+    $f['crates/a/tests/t2/h2.rs'] = "//! W.`n"
+    $f['crates/a/tests/t2/main.rs'] = "mod h2;`n"
+    Test-Sel (Get-WSelection $f @('crates/a/tests/t2/h.rs:D', 'crates/a/tests/t2/h2.rs:A', 'crates/a/tests/t2/main.rs')) @('a', 'b') @() '313b a rename, as a delete and an add'
+    $crates = New-WCrates
+    $crates[0].Targets = @($crates[0].Targets | Where-Object { $_.Name -cne 't1' })
+    $f = New-WFiles
+    $f.Remove('crates/a/tests/t1.rs')
+    Test-Sel (Get-WSelection $f @('crates/a/tests/t1.rs:D') $crates) @('a', 'b') @() '313d a deleted target root'
+    $sel = Get-Selection @(New-Rec 'crates/a/tests/t2/h2.rs' 'R100') (New-WCrates) $null $null
+    if ($null -eq $sel.All) { '313: a rename record (R100) does not fail closed' }
+    $gcf = @($fnAsts | Where-Object { $_.Name -eq 'Get-ChangedFiles' })
+    if ($gcf.Count -ne 1 -or $gcf[0].Extent.Text -notmatch "'--no-renames'") { '313: Get-ChangedFiles does not diff with --no-renames, so diff.renames could turn a delete and an add into a rename' }
+}
+
+Test-Case 'T-P1.0-315/317 (unit)' 'the live tree maps with no unmappable target; lab.rs reaches agent p1_4, p2_3, perf_probe and daemon p2_5; a change in a helper''s tree makes its crate whole (C24.18)' {
+    if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
+    $live = Get-LiveMap
+    if (@($live.Unmappable).Count) { "315: unmappable: $(@($live.Unmappable) -join '; ')" }
+    $lab = @(Get-Reach $live 'crates/agent/tests/p1_4/lab.rs')
+    foreach ($t in @('svapna-agent/p1_4', 'svapna-agent/p2_3', 'svapna-agent/perf_probe', 'svapna-daemon/p2_5')) { if ($lab -cnotcontains $t) { "315: lab.rs is not reached by $t" } }
+    $crates = Get-LiveCrates
+    foreach ($row in @(@('crates/agent/tests/git_spy.rs', 'svapna-agent'), @('crates/daemon/tests/stand_in.rs', 'svapna-daemon'), @('crates/winsys/tests/p2_3_spy.rs', 'svapna-winsys'))) {
+        $sel = Get-LiveSelection @(New-Rec $row[0])
+        $want = @(Get-WithDependents @($row[1]) $crates)
+        if ((@($sel.TestCrates) -join ',') -cne ($want -join ',')) { "317 $($row[0]): whole '$(@($sel.TestCrates) -join ', ')', expected $($row[1]) and its dependents" }
+    }
+    $f = New-WFiles
+    $f['crates/a/tests/spy.rs'] = "#[path = `"t2/h.rs`"]`nmod h;`n"
+    Test-Sel (Get-WSelection $f @('crates/a/tests/t2/h.rs')) @('a', 'b') @() '317 W: t2/h.rs also in the helper spy''s tree'
+}
+
+# C24.18: problems with a scanner list against the spec's scanners, by what each path selects.
+function Test-ScannerList($Scanners) {
+    $keys = @(foreach ($c in @($Scanners.Keys | Sort-Object)) { foreach ($t in @($Scanners[$c].Keys | Sort-Object)) { "$c/$t" } })
+    if (($keys -join ',') -cne 'svapna-policy/a1,svapna-provider/a2,svapna-provider/p1_3') { "the scanners are '$($keys -join ', ')', expected policy a1, provider a2 and p1_3" }
+    $rows = @(
+        @('crates/provider/tests/p1_3/x.rs', 'svapna-policy/a1,svapna-provider/p1_3'), @('crates/daemon/tests/p1_1/support.rs', 'svapna-policy/a1,svapna-provider/p1_3'),
+        @('crates/ipc/tests/home.rs', 'svapna-policy/a1,svapna-provider/p1_3'), @('crates/daemon/tests/fixtures/x.json', 'svapna-provider/p1_3'),
+        @('Cargo.lock', 'svapna-provider/p1_3'), @('crates/agent/Cargo.toml', 'svapna-provider/a2,svapna-provider/p1_3'), @('app/src-tauri/Cargo.toml', 'svapna-provider/a2,svapna-provider/p1_3'),
+        @('crates/provider/tests/a2/client.rs', 'svapna-policy/a1,svapna-provider/a2,svapna-provider/p1_3'), @('crates/provider/tests/a2_devtools.rs', 'svapna-policy/a1,svapna-provider/a2,svapna-provider/p1_3'),
+        @('crates/judge/tests/a2/flow.rs', 'svapna-policy/a1,svapna-provider/a2'), @('crates/judge/tests/a2/data/x.toml', 'svapna-provider/a2'),
+        @('crates/agent/src/lib.rs', 'svapna-policy/a1'), @('crates/agent/README.md', 'svapna-policy/a1'), @('crates/protocol/build_id.rs', 'svapna-policy/a1'),
+        @('Cargo.toml', ''), @('app/src-tauri/src/lib.rs', ''), @('app/src-tauri/tests/relay.rs', ''), @('docs/x.md', ''), @('crates/agent/tests/fixtures/x.json', ''), @('crates/judge/src/lib.rs', 'svapna-policy/a1'),
+        @('crates/provider/tests/a2x/y.json', 'svapna-provider/p1_3'), @('crates/judge/Cargo.lock', '')
+    )
+    foreach ($r in $rows) {
+        $got = (@(Get-ScannerPairs $r[0] $Scanners) | Sort-Object) -join ','
+        if ($got -cne $r[1]) { "$($r[0]) selects the scanners '$got', expected '$($r[1])'" }
+    }
+}
+
+Test-Case 'T-P1.0-316/318/319/345 (static)' 'the helper and scanner lists match the spec and the live targets; every by-name binary lookup in a test names a listed helper; no ts-rs export outside crates/protocol/src/ (C24.18, C24.21, Q40, Q47)' {
+    if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
+    $want = @{ 'svapna-daemon' = 'crash_stand_in,stand_in'; 'svapna-agent' = 'git_spy,shell_spy'; 'svapna-winsys' = 'p2_3_spy' }
+    $got = @(foreach ($c in @($liveHelpers.Keys | Sort-Object)) { "${c}:$((@($liveHelpers[$c]) | Sort-Object) -join ',')" })
+    $exp = @(foreach ($c in @($want.Keys | Sort-Object)) { "${c}:$($want[$c])" })
+    if (($got -join ' ') -cne ($exp -join ' ')) { "316: the helper list is '$($got -join ' ')', expected '$($exp -join ' ')'" }
+    foreach ($p in @(Test-ScannerList $liveScanners)) { "319: $p" }
+    foreach ($c in @($liveScanners.Keys)) { foreach ($t in @($liveScanners[$c].Keys)) { foreach ($d in @($liveScanners[$c][$t])) { if (-not ([string]$d).Contains('*') -and -not (Test-Path -LiteralPath (Join-Path $root $d))) { "319: the scanner path $d of $c/$t is not in the tree" } } } }
+    $noJudge = @{ 'svapna-provider' = @{ 'p1_3' = $liveScanners['svapna-provider']['p1_3']; 'a2' = @($liveScanners['svapna-provider']['a2'] | Where-Object { $_ -cne 'crates/judge/tests/' }) }; 'svapna-policy' = $liveScanners['svapna-policy'] }
+    if (@(Test-ScannerList $noJudge).Count -eq 0) { '319 self-test: a scanner list without crates/judge/tests/ passes' }
+    $crates = Get-LiveCrates
+    $sources = @{}
+    foreach ($p in @(& git ls-files -- '*.rs')) { $full = Join-Path $root $p; if (Test-Path -LiteralPath $full -PathType Leaf) { $sources[$p] = [System.IO.File]::ReadAllText($full) } }
+    if ($sources.Count -lt 50) { "only $($sources.Count) tracked Rust files were read" }
+    foreach ($p in @(Get-TestMapRuleProblems $crates $sources $liveHelpers $liveScanners)) { "316/318/345 live: $p" }
+    $agentP2_3 = @{ 'svapna-daemon' = $liveHelpers['svapna-daemon']; 'svapna-agent' = @('git_spy', 'shell_spy', 'p2_3_spy'); 'svapna-winsys' = @() }
+    if (-not @(Get-TestMapRuleProblems $crates @{} $agentP2_3 $liveScanners | Where-Object { $_ -match 'svapna-agent/p2_3_spy, which is no test target' }).Count) { '316 self-test: p2_3_spy listed under agent passes' }
+    $noShell = @{ 'svapna-daemon' = $liveHelpers['svapna-daemon']; 'svapna-agent' = @('git_spy'); 'svapna-winsys' = $liveHelpers['svapna-winsys'] }
+    if (-not @(Get-TestMapRuleProblems $crates $sources $noShell $liveScanners | Where-Object { $_ -match '^crates/agent/tests/p2_3/h\.rs finds the test binary svapna-agent/shell_spy' }).Count) { '316/318 self-test: a list without shell_spy passes' }
+    $noGit = @{ 'svapna-daemon' = $liveHelpers['svapna-daemon']; 'svapna-agent' = @('shell_spy'); 'svapna-winsys' = $liveHelpers['svapna-winsys'] }
+    $gitHits = @(Get-TestMapRuleProblems $crates $sources $noGit $liveScanners | Where-Object { $_ -match 'svapna-agent/git_spy' })
+    foreach ($f in @('crates/agent/tests/perf_tools.rs', 'crates/agent/tests/p2_2/h.rs')) { if (-not @($gitHits | Where-Object { $_.StartsWith("$f ") }).Count) { "318 self-test: a list without git_spy does not name $f" } }
+    $sample = @{ 'crates/agent/tests/x.rs' = "fn f(name: &str) -> bool { name.starts_with(`"p1_4-`") }`n" }
+    if (-not @(Get-TestMapRuleProblems $crates $sample $liveHelpers $liveScanners | Where-Object { $_ -match '^crates/agent/tests/x\.rs finds the test binary svapna-agent/p1_4' }).Count) { '318 self-test: a lookup of p1_4- passes' }
+    foreach ($form in @('#[ts(export)]', '#[ts(export, export_to = "x.ts")]', '#[cfg_attr(test, ts(export))]', '#[ts(export_to = "x.ts")]')) {
+        foreach ($f in @('crates/agent/src/x.rs', 'crates/protocol/tests/protocol.rs', 'crates/protocol/build.rs', 'app/src-tauri/src/lib.rs')) {
+            $text = "use ts_rs::TS;`n#[derive(TS)]`n$form`npub struct X;`n"
+            if (-not @(Get-TestMapRuleProblems $crates @{ $f = $text } @{} @{} | Where-Object { $_.StartsWith("$f exports ts-rs bindings") }).Count) { "345 self-test: '$form' in $f passes" }
+        }
+        if (@(Get-TestMapRuleProblems $crates @{ 'crates/protocol/src/x.rs' = "#[derive(TS)]`n$form`npub struct X;`n" } @{} @{}).Count) { "345: '$form' in crates/protocol/src/ fails" }
+    }
+    if (@(Get-TestMapRuleProblems $crates @{ 'crates/agent/src/x.rs' = "use ts_rs::TS;`n#[derive(TS)]`npub struct X;`n" } @{} @{}).Count) { '345/Q47: a plain #[derive(TS)] counts as an export' }
+    if (-not @(Get-TestMapRuleProblems $crates @{ 'crates/agent/src/x.rs' = "use ts_rs::TS;`nfn f() { X::export_all_to(`"out`").unwrap(); }`n" } @{} @{}).Count) { '345/Q47 self-test: a call to export_all_to in a file that names ts_rs passes' }
+    if ($ciPs1 -notmatch "Select-Step \`$plan 'lint' 'test-map rules \(C24\.18, C24\.21\)'") { '316/318/345: ci.ps1 does not run the test-map rules with the lint checks' }
+}
+
+Test-Case 'T-P1.0-320..322/324 (unit)' 'scanners run on a code or text change under their paths, but a formatting-only or comment-only change selects none (Q48); a selected provider pair runs devtools clippy; a mapped weekly-tier target runs only when a covered path changed (C24.18, C24.12, C24.3)' {
+    if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
+    $liveP2_3 = Get-LiveP2_3File; if (-not $liveP2_3) { "no live test file under crates/agent/tests/p2_3/ (other than main.rs) is reached only by agent p2_3"; return }
+    $rows = @(
+        @('320a', 'crates/daemon/tests/p1_4/support.rs', 'M', $true, $false), @('320b', 'crates/ipc/tests/home.rs', 'M', $true, $false),
+        @('320c', 'crates/provider/tests/a2/client.rs', 'M', $true, $true), @('320d', 'crates/judge/tests/a2/flow.rs', 'M', $false, $true),
+        @('320e', 'crates/provider/tests/a2_devtools.rs', 'M', $true, $true), @('320f', $liveP2_3, 'M', $false, $false),
+        @('320g', 'crates/judge/tests/a2/roles.rs', 'D', $false, $true), @('320h', 'crates/daemon/tests/p1_4_log.rs', 'D', $true, $false)
+    )
+    foreach ($r in $rows) {
+        $ov = @{}
+        if ($r[2] -ceq 'D') { $ov[$r[1]] = $null }
+        $sel = Get-LiveSelection @(New-Rec $r[1] $r[2]) $ov
+        if ((Get-ProviderRuns $sel 'p1_3') -ne $r[3]) { "$($r[0]) $($r[1]): provider p1_3 runs=$(-not $r[3]), expected $($r[3])" }
+        if ((Get-ProviderRuns $sel 'a2') -ne $r[4]) { "$($r[0]) $($r[1]): provider a2 runs=$(-not $r[4]), expected $($r[4])" }
+        if ($r[2] -ceq 'D') {
+            $crate = (Find-Crate $r[1] (Get-LiveCrates)).Name
+            if (@($sel.TestCrates) -cnotcontains $crate) { "$($r[0]): the deleted file's crate $crate is not whole" }
+        }
+    }
+    $savedMode = $script:Mode; $savedApp = $script:AppBuild; $savedFull = $env:SVAPNA_TESTS_FULL
+    try {
+        $script:Mode = 'changed'; $script:AppBuild = 'debug'; $env:SVAPNA_TESTS_FULL = $null
+        foreach ($r in @(@('321a', 'crates/judge/tests/a2/flow.rs', $true), @('321b', 'crates/daemon/tests/p1_1/support.rs', $true), @('321c', $liveP2_3, $false), @('321d', 'crates/provider/src/lib.rs', $true))) {
+            $plan = Get-Plan (Get-LiveSelection @(New-Rec $r[1])) ''
+            if ($plan['devtools'].Run -ne $r[2]) { "$($r[0]) $($r[1]): devtools clippy runs=$($plan['devtools'].Run), expected $($r[2])" }
+        }
+        $weeklyTier = $liveWeeklyTier
+        $crates = Get-LiveCrates
+        $run = {
+            param([string]$Path, [string]$FormatOnly = '')
+            $recs = @(New-Rec $Path 'M' $FormatOnly)
+            $sel = Get-LiveSelection $recs
+            Get-TestRun $crates @($sel.TestCrates) @($sel.TestPairs) @($recs | Where-Object { -not $_.FormatOnly } | ForEach-Object { $_.Path })
+        }
+        $tier = @('svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-daemon/p2_5')
+        $a = & $run 'crates/agent/tests/p1_4/lab.rs'
+        if ((@($a.Out) -join ',') -cne ($tier -join ',')) { "322a lab.rs: left out '$(@($a.Out) -join ', ')', expected '$($tier -join ', ')'" }
+        foreach ($t in @('svapna-agent/p1_4', 'svapna-agent/p2_3', 'svapna-agent/perf_probe')) { if (@($a.Run) -cnotcontains $t) { "322a lab.rs: $t does not run" } }
+        $b = & $run 'crates/agent/tests/p1_4/fixture.rs'
+        if (@($b.Out).Count -or @($tier | Where-Object { @($b.Run) -cnotcontains $_ }).Count) { "322b fixture.rs (a covered path): left out '$(@($b.Out) -join ', ')'" }
+        $env:SVAPNA_TESTS_FULL = '1'
+        $e = & $run 'crates/agent/tests/p1_4/lab.rs'
+        $env:SVAPNA_TESTS_FULL = $null
+        if (@($e.Out).Count -or @($tier | Where-Object { @($e.Run) -cnotcontains $_ }).Count) { "322e lab.rs with SVAPNA_TESTS_FULL=1: left out '$(@($e.Out) -join ', ')'" }
+        $c = & $run 'crates/agent/tests/p2_2/h.rs'
+        if (@($c.Out).Count -or @(@('svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-daemon/p2_2') | Where-Object { @($c.Run) -cnotcontains $_ }).Count) { "322c p2_2/h.rs: runs '$(@($c.Run) -join ', ')', leaves out '$(@($c.Out) -join ', ')'" }
+        $d = & $run 'crates/daemon/tests/p2_5/h.rs'
+        if (@($d.Run) -cnotcontains 'svapna-daemon/p2_5' -or @($d.Out).Count) { "322d daemon p2_5/h.rs: runs '$(@($d.Run) -join ', ')', leaves out '$(@($d.Out) -join ', ')'" }
+        $f = & $run 'crates/daemon/tests/p1_1/support.rs'
+        if (@($f.Run) -ccontains 'svapna-daemon/p2_5' -or @($f.Out) -ccontains 'svapna-daemon/p2_5') { '322f daemon p1_1/support.rs: daemon p2_5 is run or named, though the map does not select it' }
+        foreach ($p in @($liveP2_3, 'crates/agent/tests/p1_4/fixture.rs')) {
+            foreach ($fo in @('rustfmt', 'comments')) {
+                $sel = Get-LiveSelection @(New-Rec $p 'M' $fo)
+                if (@($sel.TestCrates).Count -or @($sel.TestPairs).Count) { "324 $p ($fo): whole '$(@($sel.TestCrates) -join ', ')', pairs '$(@($sel.TestPairs) -join ', ')', expected no scanner (C24.18 Scanners, Q48)" }
+                if (-not $sel.Fmt -or ($fo -eq 'comments' -and -not $sel.Lint)) { "324 $p ($fo): the formatter check (or for comments the lint policy) is not selected" }
+                $r = & $run $p $fo
+                if (@($r.Run).Count -or @($r.Out).Count) { "324 $p ($fo): runs '$(@($r.Run) -join ', ')', leaves out '$(@($r.Out) -join ', ')'" }
+            }
+        }
+        foreach ($p in @('crates/agent/src/lib.rs')) {
+            foreach ($fo in @('rustfmt', 'comments')) {
+                $sel = Get-LiveSelection @(New-Rec $p 'M' $fo)
+                if (@($sel.TestPairs) -ccontains 'svapna-policy/a1') { "Q48 $p ($fo): a formatting-only or comment-only change selected the a1 scanner" }
+            }
+        }
+        $sel = Get-LiveSelection @(New-Rec 'crates/agent/src/lib.rs')
+        if (@($sel.TestPairs) -cnotcontains 'svapna-policy/a1') { 'Q48: a code change to a .rs under crates/ no longer selects svapna-policy/a1' }
+        $sel = Get-LiveSelection @(New-Rec 'crates/agent/README.md')
+        if (@($sel.TestPairs) -cnotcontains 'svapna-policy/a1') { 'Q48: a .md change under crates/ no longer selects svapna-policy/a1' }
+    }
+    finally { $script:Mode = $savedMode; $script:AppBuild = $savedApp; $env:SVAPNA_TESTS_FULL = $savedFull }
+}
+
+# Lock pair L of the tests doc: entries @{ Name; Version; Source; Checksum; Deps }, members without a source.
+function New-LockL {
+    $reg = 'registry+https://github.com/rust-lang/crates.io-index'
+    $e = { param($n, $v, $deps, [bool]$third = $true) @{ Name = $n; Version = $v; Source = $(if ($third) { $reg } else { '' }); Checksum = $(if ($third) { ('{0:x64}' -f [Math]::Abs($n.GetHashCode())).Substring(0, 64) } else { '' }); Deps = @($deps) } }
+    $l = New-Object System.Collections.Generic.List[object]
+    foreach ($x in @(
+            (& $e 'a' '0.1.0' @('x') $false), (& $e 'b' '0.1.0' @('a') $false), (& $e 'c' '0.1.0' @('w 1.0.0', 'z') $false), (& $e 'd' '0.1.0' @('svapna-protocol') $false),
+            (& $e 'ser' '1.0.0' @()), (& $e 'svapna-protocol' '0.1.0' @('ser') $false), (& $e 'w' '1.0.0' @()), (& $e 'w' '2.0.0' @()),
+            (& $e 'x' '1.0.0' @('y')), (& $e 'y' '1.0.0' @()), (& $e 'z' '1.0.0' @('zz')), (& $e 'zz' '1.0.0' @()))) { $l.Add($x) }
+    , $l
+}
+function ConvertTo-LockText($Entries, [string]$Header = "# This file is automatically @generated by Cargo.`n# It is not intended for manual editing.`nversion = 4`n") {
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append($Header)
+    foreach ($e in $Entries) {
+        [void]$sb.Append("`n[[package]]`nname = `"$($e.Name)`"`nversion = `"$($e.Version)`"`n")
+        if ($e.Source) { [void]$sb.Append("source = `"$($e.Source)`"`n") }
+        if ($e.Checksum) { [void]$sb.Append("checksum = `"$($e.Checksum)`"`n") }
+        if (@($e.Deps).Count) {
+            [void]$sb.Append("dependencies = [`n")
+            foreach ($d in @($e.Deps)) { [void]$sb.Append(' "' + $d + '",' + "`n") }
+            [void]$sb.Append("]`n")
+        }
+    }
+    $sb.ToString()
+}
+function Get-LockEntry($Entries, [string]$Name, [string]$Version = '') { @($Entries | Where-Object { $_.Name -ceq $Name -and (-not $Version -or $_.Version -ceq $Version) })[0] }
+$lockMembers = @('svapna-protocol', 'a', 'b', 'c', 'd')
+function Get-LockText([scriptblock]$Edit) { $l = New-LockL; if ($Edit) { & $Edit $l }; ConvertTo-LockText $l }
+
+Test-Case 'T-P1.0-325..328 (unit)' 'Cargo.lock: an added, removed or differing [[package]] entry changes every member whose own entry or transitive dependencies hold it, over the head graph and the base graph for removed entries (C24.19)' {
+    if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
+    $base = Get-LockText $null
+    $rows = @(
+        @('325a identical', $null, ''),
+        @('325b z''s version', { param($l) (Get-LockEntry $l 'z').Version = '1.1.0' }, 'c'),
+        @('325c z''s checksum', { param($l) (Get-LockEntry $l 'z').Checksum = ('f' * 64) }, 'c'),
+        @('325d z''s source', { param($l) (Get-LockEntry $l 'z').Source = 'registry+https://example.invalid/index' }, 'c'),
+        @('325e z''s dependencies', { param($l) (Get-LockEntry $l 'z').Deps = @('y', 'zz') }, 'c'),
+        @('325f/328a zz removed and dropped from z', { param($l) [void]$l.Remove((Get-LockEntry $l 'zz')); (Get-LockEntry $l 'z').Deps = @() }, 'c'),
+        @('325g a new entry n nobody uses', { param($l) $l.Add(@{ Name = 'n'; Version = '1.0.0'; Source = 'registry+https://github.com/rust-lang/crates.io-index'; Checksum = ('a' * 64); Deps = @() }) }, ''),
+        @('325g a new entry n that c uses', { param($l) $l.Add(@{ Name = 'n'; Version = '1.0.0'; Source = 'registry+https://github.com/rust-lang/crates.io-index'; Checksum = ('a' * 64); Deps = @() }); (Get-LockEntry $l 'c').Deps = @('n', 'w 1.0.0', 'z') }, 'c'),
+        @('326 a gains y', { param($l) (Get-LockEntry $l 'a').Deps = @('x', 'y') }, 'a,b'),
+        @('326 c''s own version', { param($l) (Get-LockEntry $l 'c').Version = '0.2.0' }, 'c'),
+        @('327a y''s checksum', { param($l) (Get-LockEntry $l 'y').Checksum = ('b' * 64) }, 'a,b'),
+        @('327b zz''s version', { param($l) (Get-LockEntry $l 'zz').Version = '1.0.1' }, 'c'),
+        @('327c w 2.0.0, which no member uses', { param($l) (Get-LockEntry $l 'w' '2.0.0').Checksum = ('c' * 64) }, ''),
+        @('328b y removed, only a''s base closure held it', { param($l) [void]$l.Remove((Get-LockEntry $l 'y')); (Get-LockEntry $l 'x').Deps = @() }, 'a,b')
+    )
+    foreach ($r in $rows) {
+        $got = Get-LockAffected $base (Get-LockText $r[1]) $lockMembers
+        if ($got.All) { "$($r[0]): tests everything ($($got.All))"; continue }
+        if (((@($got.Crates) | Sort-Object) -join ',') -cne $r[2]) { "$($r[0]): changes members '$((@($got.Crates) | Sort-Object) -join ',')', expected '$($r[2])'" }
+    }
+}
+
+Test-Case 'T-P1.0-329..332 (unit)' 'Cargo.lock: a member that is or depends on svapna-protocol adds the types check and the frontend steps; what tests everything; the live lock parses; cargo deny and the launcher file stay (C24.19, Q36, Q42, Q45)' {
+    if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
+    $crates = @(
+        @{ Name = 'svapna-protocol'; Dir = 'crates/protocol/'; Edition = '2024'; Deps = @(); NormalDeps = @(); Targets = @() },
+        @{ Name = 'a'; Dir = 'crates/a/'; Edition = '2024'; Deps = @(); NormalDeps = @(); Targets = @() },
+        @{ Name = 'b'; Dir = 'crates/b/'; Edition = '2024'; Deps = @('a'); NormalDeps = @('a'); Targets = @() },
+        @{ Name = 'c'; Dir = 'crates/c/'; Edition = '2024'; Deps = @(); NormalDeps = @(); Targets = @() },
+        @{ Name = 'd'; Dir = 'crates/d/'; Edition = '2024'; Deps = @('e'); NormalDeps = @('e'); Targets = @() },
+        @{ Name = 'e'; Dir = 'crates/e/'; Edition = '2024'; Deps = @('svapna-protocol'); NormalDeps = @('svapna-protocol'); Targets = @() }
+    )
+    $members = @('svapna-protocol', 'a', 'b', 'c', 'd', 'e')
+    $withE = { param($l) $l.Add(@{ Name = 'e'; Version = '0.1.0'; Source = ''; Checksum = ''; Deps = @('svapna-protocol') }); (Get-LockEntry $l 'd').Deps = @('e', 'svapna-protocol') }
+    $base = Get-LockText $withE
+    $map = @{ Reach = @{}; Unmappable = @(); Helpers = @{}; Scanners = $liveScanners }
+    $sel = {
+        param([scriptblock]$RowEdit, [string]$BaseText = $base)
+        $head = Get-LockText { param($l) & $withE $l; if ($RowEdit) { & $RowEdit $l } }
+        Get-Selection @(New-Rec 'Cargo.lock') $crates $map @{ Lock = (Get-LockAffected $BaseText $head $members); RootManifestMembersOnly = $false }
+    }
+    $rows = @(
+        @('329a ser', { param($l) (Get-LockEntry $l 'ser').Checksum = ('d' * 64) }, 'd+e+svapna-protocol', $true),
+        @('329b z', { param($l) (Get-LockEntry $l 'z').Checksum = ('d' * 64) }, 'c', $false),
+        @('329c/d (Q42) d only, which reaches svapna-protocol through e', { param($l) (Get-LockEntry $l 'd').Version = '0.2.0' }, 'd', $true),
+        @('332 w 2.0.0 only', { param($l) (Get-LockEntry $l 'w' '2.0.0').Checksum = ('d' * 64) }, '', $false)
+    )
+    foreach ($r in $rows) {
+        $s = & $sel $r[1]
+        if ($s.All) { "$($r[0]): tests everything ($($s.All))"; continue }
+        if (((@($s.TestCrates) | Sort-Object) -join '+') -cne $r[2]) { "$($r[0]): tests '$((@($s.TestCrates) | Sort-Object) -join '+')', expected '$($r[2])'" }
+        if (($null -ne $s.Types) -ne $r[3] -or ($null -ne $s.Frontend) -ne $r[3]) { "$($r[0]): the types check and the frontend steps are selected=$($null -ne $s.Types)/$($null -ne $s.Frontend), expected $($r[3])" }
+        if ($null -eq $s.CargoDeps) { "$($r[0]): cargo deny is not selected (332)" }
+        if ((@($s.TestPairs) -join ',') -cne 'svapna-provider/p1_3') { "$($r[0]) (Q36): the pairs are '$(@($s.TestPairs) -join ', ')', expected provider p1_3, the scanner that reads Cargo.lock" }
+    }
+    $hdr = "# This file is automatically @generated by Cargo.`n# It is not intended for manual editing.`n"
+    $fail = @(
+        @('330a version 4 to 3 in head', $base, ($base.Replace('version = 4', 'version = 3'))),
+        @('330b a [metadata] table added', $base, ($base + "`n[metadata]`nx = `"y`"`n")),
+        @('330c the header comment changed', $base, ($base.Replace('not intended for manual editing', 'not to be edited'))),
+        @('330d version = 5 in both', ($base.Replace('version = 4', 'version = 5')), ($base.Replace('version = 4', 'version = 5'))),
+        @('330e (Q45) no version line in both', (ConvertTo-LockText (New-LockL) $hdr), (ConvertTo-LockText (New-LockL) $hdr)),
+        @('330f a bare reference to w, which names two entries', $base, (Get-LockText { param($l) (Get-LockEntry $l 'c').Deps = @('w', 'z') })),
+        @('330g a reference to nope', $base, (Get-LockText { param($l) (Get-LockEntry $l 'c').Deps = @('nope', 'z') })),
+        @('330h a reference to w 3.0.0', $base, (Get-LockText { param($l) (Get-LockEntry $l 'c').Deps = @('w 3.0.0', 'z') })),
+        @('330i head is not valid TOML', $base, ($base.Replace("name = `"zz`"", "name = `"zz`"`n= = x"))),
+        @('330j no Cargo.lock on the base', '', $base),
+        @('330k the base lock could not be read', $null, $base)
+    )
+    foreach ($r in $fail) {
+        $got = Get-LockAffected $r[1] $r[2] $lockMembers
+        if (-not $got.All) { "$($r[0]): does not test everything (members '$(@($got.Crates) -join ',')')"; continue }
+        $s = Get-Selection @(New-Rec 'Cargo.lock') $crates $map @{ Lock = $got; RootManifestMembersOnly = $false }
+        if ($null -eq $s.All -or $s.All -notmatch 'Cargo\.lock') { "$($r[0]): the selection does not test everything naming Cargo.lock: '$($s.All)'" }
+    }
+    $live = [System.IO.File]::ReadAllText((Join-Path $root 'Cargo.lock'))
+    $liveMembers = @((Get-LiveCrates) | ForEach-Object { $_.Name })
+    $same = Get-LockAffected $live $live $liveMembers
+    if ($same.All -or @($same.Crates).Count) { "331: the live lock against itself: all='$($same.All)' members='$(@($same.Crates) -join ',')'" }
+    $deps = @{}
+    foreach ($blk in @($live -split '(?m)^\[\[package\]\]\s*$' | Select-Object -Skip 1)) {
+        $n = [regex]::Match($blk, '(?m)^name = "([^"]+)"').Groups[1].Value
+        if (-not $deps.ContainsKey($n)) { $deps[$n] = New-Object System.Collections.Generic.List[string] }
+        foreach ($d in [regex]::Matches($blk, '(?m)^ "([^" ]+)')) { $deps[$n].Add($d.Groups[1].Value) }
+    }
+    $want = @(foreach ($mem in $liveMembers) {
+            $seen = New-Object System.Collections.Generic.HashSet[string]
+            $q = New-Object System.Collections.Generic.Queue[string]
+            [void]$seen.Add($mem); $q.Enqueue($mem)
+            while ($q.Count) { $x = $q.Dequeue(); if ($deps.ContainsKey($x)) { foreach ($y in $deps[$x]) { if ($seen.Add($y)) { $q.Enqueue($y) } } } }
+            if ($seen.Contains('brush-parser')) { $mem }
+        }) | Sort-Object
+    $head = [regex]::Replace($live, '(?m)(^name = "brush-parser"\r?\nversion = "[^"]+"\r?\nsource = "[^"]+"\r?\nchecksum = ")[0-9a-f]+', '${1}' + ('0' * 64))
+    if ($head -ceq $live) { '331: the brush-parser checksum was not found in the live lock'; return }
+    $one = Get-LockAffected $live $head $liveMembers
+    if ($one.All) { "331: one changed checksum tests everything ($($one.All))" }
+    elseif (((@($one.Crates) | Sort-Object) -join ',') -cne ($want -join ',') -or @($want).Count -eq 0) { "331: brush-parser's checksum changes '$((@($one.Crates) | Sort-Object) -join ',')', expected the members that reach it '$($want -join ',')'" }
+    $lc = @($ciAst.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Test-LauncherChange' }, $false))
+    if ($lc.Count -ne 1) { "ci.ps1 has $($lc.Count) definitions of Test-LauncherChange" }
+    else {
+        . ([scriptblock]::Create($lc[0].Extent.Text))
+        if (-not (Test-LauncherChange @('Cargo.lock'))) { '332: Cargo.lock is no longer a launcher file' }
+    }
+}
+
+Test-Case 'T-P1.0-333 (unit)' 'the root Cargo.toml: equal after removing [workspace] members selects nothing through it, the added member by its own files; a removed member or any other difference tests everything (C24.19, Q44)' {
+    if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
+    $live = [System.IO.File]::ReadAllText((Join-Path $root 'Cargo.toml')).Replace("`r`n", "`n")
+    if ($live -notmatch '"crates/judge",\n') { 'the live root manifest has no "crates/judge" member line'; return }
+    $add = $live.Replace("    `"crates/judge`",`n", "    `"crates/judge`",`n    `"crates/newcrate`",`n")
+    $reorder = $live.Replace("    `"crates/judge`",`n", '').Replace("    `"crates/agent`",`n", "    `"crates/agent`",`n    `"crates/judge`",`n")
+    $remove = $live.Replace("    `"crates/judge`",`n", '')
+    $others = @(
+        @('resolver', $live.Replace('resolver = "3"', 'resolver = "2"')),
+        @('[workspace.lints]', $live.Replace('unsafe_code = "deny"', "unsafe_code = `"deny`"`nunused = `"warn`"")),
+        @('[workspace.package]', $live.Replace('edition = "2024"', 'edition = "2021"')),
+        @('a [profile]', $live.Replace("[profile.dev.package.brush-parser]`nopt-level = 3", "[profile.dev.package.brush-parser]`nopt-level = 2")),
+        @('a comment outside members', $live.Replace('# M2: every crate denies unsafe code.', '# M2: every crate denies unsafe code!')),
+        @('(e) a member added plus a resolver change', $add.Replace('resolver = "3"', 'resolver = "2"')),
+        @('(f) not valid TOML', ($live + "`n[workspace`n")),
+        @('a second members array', $live.Replace('resolver = "3"', "resolver = `"3`"`nmembers = []")),
+        @('no [workspace] table', $live.Replace('[workspace]', '[package]'))
+    )
+    foreach ($o in $others) { if ($o[1] -ceq $live) { "self-test: the sample '$($o[0])' changed nothing" } }
+    foreach ($ok in @(@('333a a member added', $add), @('333b members reordered', $reorder), @('333c a member removed (the file alone)', $remove))) {
+        if (-not (Test-RootManifestMembersOnly $live $ok[1])) { "$($ok[0]): counts as a workspace-wide change" }
+    }
+    foreach ($o in $others) { if (Test-RootManifestMembersOnly $live $o[1]) { "333d-f $($o[0]): counts as a members-only change" } }
+    $crates = @((New-WCrates) + @(@{ Name = 'newcrate'; Dir = 'crates/newcrate/'; Edition = '2024'; Deps = @(); NormalDeps = @(); Targets = @() }))
+    $map = @{ Reach = @{}; Unmappable = @(); Helpers = @{}; Scanners = @{} }
+    $s = Get-Selection @((New-Rec 'Cargo.toml'), (New-Rec 'crates/newcrate/src/lib.rs' 'A')) $crates $map @{ Lock = $null; RootManifestMembersOnly = $true }
+    if ($s.All -or $s.TestAll -or (@($s.TestCrates) -join ',') -cne 'newcrate') { "333a: the selection tests all='$($s.All)' testAll='$($s.TestAll)' crates '$(@($s.TestCrates) -join ',')', expected the new member alone" }
+    if ($null -eq $s.CargoDeps) { '333a: cargo deny is not selected for the root manifest' }
+    $s = Get-Selection @((New-Rec 'Cargo.toml'), (New-Rec 'crates/gone/src/lib.rs' 'D')) (New-WCrates) $map @{ Lock = $null; RootManifestMembersOnly = $true }
+    if ($null -eq $s.TestAll) { '333c (Q44): a removed member''s deleted files do not test everything' }
+    $s = Get-Selection @(New-Rec 'Cargo.toml') (New-WCrates) $map @{ Lock = $null; RootManifestMembersOnly = $false }
+    if ($null -eq $s.All) { '333d: a root manifest change beyond members does not test everything' }
+}
+
+# C24.20: a plan that runs the Rust steps with the given test selection.
+function New-TestPlan([string[]]$Whole = @(), [string[]]$Pairs = @()) { @{ fmt = @{ Run = $false; Why = 'unit' }; rust = @{ Run = $true; Why = 'unit' }; devtools = @{ Run = $false; Why = 'unit' }; testCrates = @($Whole | Where-Object { $_ }); testPairs = @($Pairs | Where-Object { $_ }); testWhy = 'unit' } }
+function New-RunCrates {
+    @(
+        @{ Name = 'svapna-agent'; Dir = 'crates/agent/'; Edition = '2024'; Deps = @(); NormalDeps = @(); Targets = @((New-WTarget 'svapna_agent' 'lib' 'crates/agent/src/lib.rs'), (New-WTarget 'git_spy' 'test' 'crates/agent/tests/git_spy.rs'), (New-WTarget 'p2_2' 'test' 'crates/agent/tests/p2_2/main.rs'), (New-WTarget 'p2_3' 'test' 'crates/agent/tests/p2_3/main.rs')) },
+        @{ Name = 'svapna-daemon'; Dir = 'crates/daemon/'; Edition = '2024'; Deps = @(); NormalDeps = @(); Targets = @((New-WTarget 'svapna_daemon_lib' 'lib' 'crates/daemon/src/lib.rs'), (New-WTarget 'svapna-daemon' 'bin' 'crates/daemon/src/main.rs'), (New-WTarget 'p2_2' 'test' 'crates/daemon/tests/p2_2/main.rs')) },
+        @{ Name = 'svapna-app'; Dir = 'app/src-tauri/'; Edition = '2024'; Deps = @(); NormalDeps = @(); Targets = @((New-WTarget 'relay' 'test' 'app/src-tauri/tests/relay.rs')) }
+    )
+}
+
+Test-Case 'T-P1.0-334..342 (unit)' 'changed mode: one cargo test --no-run --workspace build, then only the selected binaries from cargo''s JSON, in its order, each from its crate''s folder with CARGO_MANIFEST_DIR and CARGO_PKG_NAME; it stops at the first failure, a missing executable or a failed build; full and hook mode are unchanged (C24.20, C24.13, Q41, Q46)' {
+    if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
+    $liveP2_3 = Get-LiveP2_3File; if (-not $liveP2_3) { "no live test file under crates/agent/tests/p2_3/ (other than main.rs) is reached only by agent p2_3"; return }
+    $weeklyTier = @{ 'svapna-agent' = @{ Targets = @('p2_2'); Covered = @('crates/agent/tests/p2_2/') } }
+    $uc = New-RunCrates
+    $savedMode = $script:Mode; $savedFull = $env:SVAPNA_TESTS_FULL
+    $build = 'test --no-run --workspace --locked --message-format=json-render-diagnostics'
+    try {
+        $script:Mode = 'changed'; $env:SVAPNA_TESTS_FULL = $null
+        $recs = @(New-Rec $liveP2_3)
+        foreach ($row in @(@('334a only agent p2_3', @(), @('svapna-agent/p2_3'), 'svapna-agent/p2_3'), @('334b agent whole', @('svapna-agent'), @(), 'svapna-agent/git_spy,svapna-agent/p2_3,svapna-agent/svapna_agent'), @('334c agent p2_3 and daemon whole (Q41)', @('svapna-daemon'), @('svapna-agent/p2_3'), 'svapna-agent/p2_3,svapna-daemon/p2_2,svapna-daemon/svapna-daemon,svapna-daemon/svapna_daemon_lib'))) {
+            $t = Get-TestRun $uc $row[1] $row[2] @('crates/agent/src/lib.rs')
+            if ($t.Error -or ((@($t.Run) | Sort-Object) -join ',') -cne ((@($row[3] -split ',') | Sort-Object) -join ',') -or (@($t.Args) -join ' ') -cne $build) { "$($row[0]): runs '$(@($t.Run) -join ', ')' after 'cargo $(@($t.Args) -join ' ')' $($t.Error)" }
+        }
+        $t = Get-TestRun $uc @() @('svapna-agent/nope') @()
+        if (-not $t.Error) { '334: a selected pair that is no test target does not stop the run' }
+        $script:Mode = 'changed'
+        if (@([regex]::Matches($ciPs1, "'--no-run'")).Count -ne 1) { '334: ci.ps1 builds the tests more than once, or not with --no-run' }
+        $plan = New-TestPlan @() @('svapna-daemon/p2_2', 'svapna-agent/p2_3')
+        $r = Invoke-RustSteps $plan 'changed' $recs $uc
+        if ((@(Get-TestCalls $r) -join ' | ') -cne $build) { "334/336: the build calls are '$(@(Get-TestCalls $r) -join ' | ')'" }
+        if ((@(Get-RunPairs $r) -join ',') -cne 'svapna-agent/p2_3,svapna-daemon/p2_2') { "336/337: the binaries run are '$(@(Get-RunPairs $r) -join ', ')', expected agent p2_3 then daemon p2_2, in cargo's order" }
+        foreach ($c in @($r.Calls | Where-Object { $_ -cmatch '^run ' })) {
+            $m = [regex]::Match($c, '^run (\S+)/\S+ \[(.*?)\] \[(.*?)\]$')
+            $crate = @($uc | Where-Object { $_.Name -ceq $m.Groups[1].Value })[0]
+            $dir = ([System.IO.Path]::GetFullPath((Join-Path $root $crate.Dir))).TrimEnd('\', '/')
+            if ($m.Groups[2].Value -cne $crate.Name -or $m.Groups[3].Value -cne $dir) { "337: '$c' ran with CARGO_PKG_NAME '$($m.Groups[2].Value)' and CARGO_MANIFEST_DIR '$($m.Groups[3].Value)', expected $($crate.Name) and $dir" }
+        }
+        if ($env:CARGO_MANIFEST_DIR -or $env:CARGO_PKG_NAME) { '337: CARGO_MANIFEST_DIR or CARGO_PKG_NAME is left set after the run' }
+        $r = Invoke-RustSteps (New-TestPlan @('svapna-agent') @()) 'changed' @(New-Rec 'crates/agent/src/lib.rs') $uc
+        if ((@(Get-RunPairs $r) -join ',') -cne 'svapna-agent/svapna_agent,svapna-agent/git_spy,svapna-agent/p2_3') { "336: agent whole runs '$(@(Get-RunPairs $r) -join ', ')', expected its lib, git_spy and p2_3 (p2_2 is tiered)" }
+        $r = Invoke-RustSteps (New-TestPlan @() @('svapna-agent/p2_3', 'svapna-daemon/p2_2', 'svapna-app/relay')) 'changed' $recs $uc -FailPairs @('svapna-daemon/p2_2')
+        if ((@(Get-RunPairs $r) -join ',') -cne 'svapna-agent/p2_3,svapna-daemon/p2_2' -or -not @($r.Logs | Where-Object { $_ -match '^stop \| .*svapna-daemon/p2_2' }).Count) { "338: after daemon p2_2 failed, the run went '$(@(Get-RunPairs $r) -join ', ')' and logged '$($r.Logs -join ' / ')'" }
+        $r = Invoke-RustSteps $plan 'changed' $recs $uc -Omit @('svapna-agent/p2_3')
+        if (@(Get-RunPairs $r).Count -or -not @($r.Logs | Where-Object { $_ -match '^stop \| no test executable was built for the selected svapna-agent/p2_3' }).Count) { "339a: a selected pair with no executable ran '$(@(Get-RunPairs $r) -join ', ')' and logged '$($r.Logs -join ' / ')'" }
+        $r = Invoke-RustSteps $plan 'changed' $recs $uc -BuildCode 101
+        if (@(Get-RunPairs $r).Count -or -not @($r.Logs | Where-Object { $_ -match '^stop \| step failed \(exit code 101\): cargo test --no-run' }).Count) { "340: a failed build ran '$(@(Get-RunPairs $r) -join ', ')' and logged '$($r.Logs -join ' / ')'" }
+        $script:Mode = 'full'
+        $r = Invoke-RustSteps (Get-Plan $null 'full mode') 'full' $null $uc 'full mode'
+        if ((@(Get-TestCalls $r) -join ' | ') -cne 'test --workspace --locked' -or @(Get-RunPairs $r).Count) { "341: full mode runs '$($r.Calls -join ' | ')', expected one cargo test --workspace --locked" }
+        $script:Mode = 'hook'
+        $crates = Get-LiveCrates
+        foreach ($h in @(@('342a a test file', @(New-Rec $liveP2_3), $null), @('342b Cargo.lock', @(New-Rec 'Cargo.lock'), @{ Lock = @{ All = ''; Crates = @('svapna-store') }; RootManifestMembersOnly = $false }), @('342c agent''s lib', @(New-Rec 'crates/agent/src/lib.rs'), $null))) {
+            $hp = Get-Plan (Get-LiveSelection $h[1] @{} $null $h[2]) ''
+            $r = Invoke-RustSteps $hp 'hook' $h[1] $crates
+            if (@(Get-TestCalls $r).Count -or @(Get-RunPairs $r).Count -or $hp['types'].Run) { "342 $($h[0]): hook mode builds, runs or checks types: $($r.Calls -join ' | ')" }
+            if ($h[0] -match '342a') {
+                $cl = @(Get-ClippyCalls $r)
+                if ($cl.Count -ne 1 -or (Get-PFlags $cl[0]) -cne 'svapna-agent svapna-policy') { "342a (Q46): hook clippy is '$($cl -join ' | ')', expected -p svapna-agent (the pair's crate) and -p svapna-policy (the a1 scanner)" }
+            }
+        }
+    }
+    finally { $script:Mode = $savedMode; $env:SVAPNA_TESTS_FULL = $savedFull }
+}
+
+Test-Case 'T-P1.0-339b (unit)' 'a selected pair whose executable does not exist stops the run naming the pair (C24.20)' {
+    if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
+    # 339b in a runspace of its own: a surrounding try would turn the missing command into a terminating error, which ci.ps1's loop does not have.
+    $fns = @($fnAsts | Where-Object { @('Add-StepLog', 'Invoke-Step') -contains $_.Name } | ForEach-Object { $_.Extent.Text }) -join "`n"
+    $exe = Join-Path $root 'target/svapna-no-such-test-0123abcd.exe'
+    $body = 'Set-StrictMode -Version Latest; $ErrorActionPreference = ''Stop''; $script:stepLog = New-Object System.Collections.Generic.List[object]; $script:stepWhy = ''''; function Write-Host { }; function Stop-Ci([string]$Message) { "stop: $Message"; exit 1 }; $exePath = $args[0]; Invoke-Step ''test svapna-agent/p2_3'' { & $exePath }; @($script:stepLog | ForEach-Object { "log: $($_.Name) $($_.Status)" })'
+    $ps = [powershell]::Create()
+    try {
+        $out = @($ps.AddScript($fns + "`n" + $body).AddArgument($exe).Invoke() | ForEach-Object { "$_" })
+        if (-not @($out | Where-Object { $_ -match '^stop: .*svapna-agent/p2_3' }).Count) { "339b: a test executable that does not exist does not stop the run naming the pair; ci.ps1's Invoke-Step reports '$($out -join ' / ')'" }
+    }
+    finally { $ps.Dispose() }
+}
+
+Test-Case 'T-P1.0-335 (unit)' 'the build''s JSON: a compiler-artifact with a test profile and an executable gives its crate (by manifest folder) and target, fresh or not; nothing else does (C24.20)' {
+    if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
+    $crates = New-RunCrates
+    $man = { param($dir) ConvertTo-Json -Compress -InputObject (Join-Path ([System.IO.Path]::GetFullPath((Join-Path $root $dir))) 'Cargo.toml') }
+    $exe = { param($n) ConvertTo-Json -Compress -InputObject (Join-Path $root "target/debug/deps/$n-0123abcd.exe") }
+    $art = { param($dir, $pkg, $name, $kind, $test, $x, $fresh = 'false') "{`"reason`":`"compiler-artifact`",`"package_id`":`"$pkg`",`"manifest_path`":$(& $man $dir),`"target`":{`"name`":`"$name`",`"kind`":[`"$kind`"]},`"profile`":{`"test`":$test},`"executable`":$x,`"fresh`":$fresh}" }
+    $lines = @(
+        (& $art 'crates/agent/' 'path+file:///ws/crates/agent#svapna-agent@0.1.0' 'p2_3' 'test' 'true' (& $exe 'p2_3')),
+        (& $art 'crates/agent/' 'svapna-agent 0.1.0 (path+file:///ws/crates/agent)' 'p2_2' 'test' 'true' (& $exe 'p2_2') 'true'),
+        (& $art 'crates/daemon/' 'path+file:///ws/crates/daemon#svapna-daemon@0.1.0' 'p2_2' 'test' 'true' (& $exe 'p2_2d')),
+        (& $art 'crates/daemon/' 'path+file:///ws/crates/daemon#svapna-daemon@0.1.0' 'svapna_daemon_lib' 'lib' 'true' (& $exe 'svapna_daemon_lib')),
+        (& $art 'crates/daemon/' 'path+file:///ws/crates/daemon#svapna-daemon@0.1.0' 'svapna-daemon' 'bin' 'true' (& $exe 'svapna-daemon')),
+        (& $art 'crates/daemon/' 'path+file:///ws/crates/daemon#svapna-daemon@0.1.0' 'svapna-daemon' 'bin' 'false' (& $exe 'svapna-daemon-run')),
+        (& $art 'crates/daemon/' 'path+file:///ws/crates/daemon#svapna-daemon@0.1.0' 'build-script-build' 'custom-build' 'false' 'null'),
+        (& $art 'crates/agent/' 'path+file:///ws/crates/agent#svapna-agent@0.1.0' 'svapna_agent' 'lib' 'true' 'null'),
+        (& $art 'crates/elsewhere/' 'registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230' 'serde' 'lib' 'true' (& $exe 'serde')),
+        '{"reason":"compiler-message","package_id":"x","message":{"rendered":"compiler-artifact"}}',
+        '{"reason":"build-script-executed","package_id":"x","out_dir":"y"}',
+        '{"reason":"build-finished","success":true}',
+        ''
+    )
+    $got = @(Get-TestExecutables $lines $crates $root | ForEach-Object { "$($_.Crate)/$($_.Target)" })
+    $want = 'svapna-agent/p2_3,svapna-agent/p2_2,svapna-daemon/p2_2,svapna-daemon/svapna_daemon_lib,svapna-daemon/svapna-daemon'
+    if (($got -join ',') -cne $want) { "the executables are '$($got -join ', ')', expected '$want' in that order" }
+}
+
+Test-Case 'T-P1.0-343/344 (static)' 'every workspace library sets doctest = false; gen-types.ps1 runs exactly cargo test -p svapna-protocol --lib --locked export_bindings (C24.20, C24.21)' {
+    $doctest = {
+        param($Packages)
+        foreach ($p in @($Packages)) {
+            foreach ($t in @($p.targets | Where-Object { @($_.kind | Where-Object { $_ -in @('lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro') }).Count })) {
+                if ($t.doctest -ne $false) { "$($p.name): its library $($t.name) runs doc tests (no [lib] doctest = false)" }
+            }
+        }
+    }
+    $meta = Get-CargoMetadata
+    $libs = @($meta.packages | Where-Object { @($_.targets | Where-Object { @($_.kind) -contains 'lib' -or @($_.kind) -contains 'rlib' }).Count })
+    if ($libs.Count -lt 9) { "343: only $($libs.Count) workspace members have a library" }
+    & $doctest $meta.packages
+    $bad = @([pscustomobject]@{ name = 'svapna-judge'; targets = @([pscustomobject]@{ name = 'svapna_judge'; kind = @('lib'); doctest = $true }) })
+    if (@(& $doctest $bad).Count -eq 0) { '343 self-test: a library with doc tests passes' }
+    $check = {
+        param([string]$Text)
+        $calls = @($Text -split "`r?`n" | Where-Object { $_ -notmatch '^\s*#' -and $_ -match '\bcargo\b' -and $_ -notmatch 'Write-Host|throw ' })
+        if ($calls.Count -ne 1 -or $calls[0].Trim() -cne '& cargo test -p svapna-protocol --lib --locked export_bindings') { "gen-types.ps1's cargo calls are '$(($calls | ForEach-Object { $_.Trim() }) -join ' | ')'" }
+    }
+    $gt = Read-Text 'scripts/gen-types.ps1'
+    & $check $gt
+    foreach ($v in @(@('--workspace', '-p svapna-protocol --lib', '--workspace --lib'), @('another -p', '-p svapna-protocol --lib', '-p svapna-protocol -p svapna-agent --lib'), @('no --lib', '--lib --locked', '--locked'))) {
+        $s = $gt.Replace($v[1], $v[2])
+        if ($s -ceq $gt -or @(& $check $s).Count -eq 0) { "344 self-test: the check misses $($v[0])" }
+    }
+}
+
+Test-Case 'T-P1.0-346/347 (unit)' 'a test-only change skips the debug app build and, outside provider, devtools clippy; a test file under crates/protocol/tests/ selects its pair, the types check and the frontend steps (C24.21, C24.2, Q43)' {
+    if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
+    $liveP2_3 = Get-LiveP2_3File; if (-not $liveP2_3) { "no live test file under crates/agent/tests/p2_3/ (other than main.rs) is reached only by agent p2_3"; return }
+    $savedMode = $script:Mode; $savedApp = $script:AppBuild
+    try {
+        $script:Mode = 'changed'
+        $bRun = $liveP2_3
+        foreach ($row in @(
+                @('346a an agent test file', @(New-Rec $bRun), @{}, 'debug', $false, $false),
+                @('346b the app''s relay test', @(New-Rec 'app/src-tauri/tests/relay.rs'), @{}, 'debug', $false, $false),
+                @('346c a judge a2 test file (provider a2 scanner)', @(New-Rec 'crates/judge/tests/a2/flow.rs'), @{}, 'debug', $false, $true),
+                @('346d (a) plus protocol''s lib', @((New-Rec $bRun), (New-Rec 'crates/protocol/src/lib.rs')), @{}, 'debug', $true, $true),
+                @('346e an unreached new ipc test file', @(New-Rec 'crates/ipc/tests/x.rs' 'A'), @{ 'crates/ipc/tests/x.rs' = "//! new.`n" }, 'debug', $true, $true),
+                @('346f (a) with -AppBuild release', @(New-Rec $bRun), @{}, 'release', $true, $false))) {
+            $script:AppBuild = $row[3]
+            $sel = Get-LiveSelection $row[1] $row[2]
+            $plan = Get-Plan $sel ''
+            if ($plan['app'].Run -ne $row[4]) { "$($row[0]): the app build runs=$($plan['app'].Run), expected $($row[4])" }
+            if ($plan['devtools'].Run -ne $row[5]) { "$($row[0]): devtools clippy runs=$($plan['devtools'].Run), expected $($row[5])" }
+            if ($row[0] -match '346b' -and @($plan['testPairs']) -cnotcontains 'svapna-app/relay') { '346b: svapna-app relay does not run' }
+        }
+        $script:AppBuild = 'debug'
+        $sel = Get-LiveSelection @(New-Rec 'crates/protocol/tests/p2_2.rs')
+        if (@($sel.TestCrates).Count -or @($sel.TestPairs) -cnotcontains 'svapna-protocol/p2_2' -or @($sel.TestPairs | Where-Object { $_ -cne 'svapna-protocol/p2_2' -and $_ -cne 'svapna-policy/a1' }).Count) { "347: whole '$(@($sel.TestCrates) -join ', ')', pairs '$(@($sel.TestPairs) -join ', ')', expected protocol p2_2 (and the a1 scanner)" }
+        if ($null -eq $sel.Types -or $null -eq $sel.Frontend) { '347 (Q43): a protocol test file does not select the types check and the frontend steps' }
+    }
+    finally { $script:Mode = $savedMode; $script:AppBuild = $savedApp }
 }
 
 # --- P1.2 static checks (docs/specs/p1.2-storage-tests.md) -----------------

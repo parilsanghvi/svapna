@@ -4,10 +4,10 @@
 # commit SHA with the release tag in a comment. Versions and sources:
 # docs/versions.md.
 #
-# Modes (C24.1, C24.15): a pull request runs ci.ps1 in changed mode against
-# the PR's base commit with a debug app build; the weekly scheduled run is a
-# full run with the release app build, restoring no cache; the other days run
-# only the advisory checks; a manual run (workflow_dispatch, C24.1b) is the
+# Modes (C24.1, C24.15, C24.17): a pull request runs ci.ps1 in changed mode
+# against the base GitHub merged it with, with a debug app build; the weekly
+# scheduled run is a full run with the release app build, restoring no cache;
+# the other days run only the advisory checks; a manual run (workflow_dispatch, C24.1b) is the
 # weekly run without its gate. CI does not run on pushes to main (Paril, 29 Nov). There are no path filters: the single "ci" job always
 # reports, and the selection happens inside ci.ps1. Never use
 # pull_request_target here.
@@ -180,9 +180,11 @@ jobs:
       - name: Run CI checks (pull request, changed files, debug app build)
         if: github.event_name == 'pull_request'
         shell: cmd
+        # C24.17: ci.ps1 diffs against HEAD^1 when HEAD is GitHub's merge of the head commit, computed there since ^ is cmd's escape character.
         env:
           CI_BASE: ${{ github.event.pull_request.base.sha }}
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode changed -Base %CI_BASE% -AppBuild debug
+          CI_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode changed -Base %CI_BASE% -Head %CI_HEAD% -AppBuild debug
 
       # C24.4b: ci.ps1 writes build_ok=true once the builds and tests passed, before the dependency checks.
       - name: Run CI checks (weekly or manual, full, release app build, no cache restored)
