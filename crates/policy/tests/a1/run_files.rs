@@ -1,4 +1,4 @@
-//! Run files: S2b to S2f and V2 (T-A1-69 to T-A1-72, T-A1-74, T-A1-75, T-A1-77, T-A1-78).
+//! Run files: S2b to S2f and V2 (T-A1-69 to T-A1-72, T-A1-74, T-A1-75, T-A1-77 to T-A1-79).
 
 use svapna_policy::{Mode, ParseCause};
 
@@ -764,6 +764,46 @@ fn t_a1_77_deny_keeps_parse_report() {
                 parse(&auto),
                 parse(&ask)
             ));
+        }
+    }
+    rows.done();
+}
+
+/// T-A1-79: a script word that fails to resolve is refused or not fully parsed, except a stream-shaped word after bare `bun` or `deno` (S2f, Paril, 11 Dec), on FS-A-RUN.
+#[test]
+fn t_a1_79_script_words_that_fail_to_resolve() {
+    let mut rows = Rows::new();
+    let nfp = "ASK-HS[notFullyParsed]; nfp; cause:interpreter; no:autoJudge; no:unpinnedRun; norfs; calls{}; offer:none";
+    let refused = [
+        "python foo.py:evil",
+        "node a.js:ads",
+        "node @e/x.js",
+        "./bun run test:unit",
+    ];
+    for p in PREDICATES {
+        let s = S::auto().fs(Fsv::Run).p(p);
+        rows.rows(&s, &refused, nfp);
+        rows.row(
+            &s,
+            "node @r/x.js",
+            "DENY[refusedPath]; no:autoJudge; norfs; calls{}",
+        );
+        rows.rows(
+            &s,
+            &["deno run npm:chalk@5.3.0", "bun run test:unit"],
+            "JUDGE; AJ(1); total=1; no:unpinnedRun; norfs; calls{}",
+        );
+    }
+    for m in [Mode::Ask, Mode::AcceptEdits] {
+        for a in refused.iter().chain(&["node @r/x.js"]) {
+            let v = S::auto().fs(Fsv::Run).mode(m).raw(a).v;
+            if has_cause(&v, ParseCause::Interpreter)
+                || v.reasons
+                    .iter()
+                    .any(|r| r.kind == svapna_policy::ReasonKind::RefusedPath)
+            {
+                rows.fail(format!("{m:?} {a}: S2f's refusal outside Auto"));
+            }
         }
     }
     rows.done();

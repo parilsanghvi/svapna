@@ -10,7 +10,9 @@ use svapna_policy::{
 };
 
 use crate::fuzz_gen::{Rng, gen_bytes_command, gen_path_case, gen_structured, reachable_rules};
-use crate::harness::{Fsv, Kp, P, S, auto_alone, build_fs, h1_reason, lower, nx, switches};
+use crate::harness::{
+    Fsv, Kp, P, S, auto_alone, build_fs, h1_reason, lower, nx, s2f_remote, switches,
+};
 use crate::support::{Fs, contract_problems, ctx0};
 
 /// How long each time-boxed case runs: `SVAPNA_FUZZ_SECS`, else 10 s.
@@ -100,6 +102,11 @@ pub const DOC: &[&str] = &[
     "//server/share/time cat .env",
     "//server/share/tool.exe; cat .env",
     "bun run ./src",
+    "python foo.py:evil",
+    "node a.js:ads",
+    "node @r/x.js",
+    "node @e/x.js",
+    "./bun run test:unit",
     "cat < /c/other/a.txt",
     "cat < /c/other/a.txt > out.txt",
     "cat <<< /c/other/a.txt",
@@ -204,7 +211,9 @@ fn fuzz_one(e: &Env, a: &Action, n: usize, rng: &mut Rng) -> Vec<String> {
     out.extend(kc(e, a, &v, &calls));
     if n.is_multiple_of(10) {
         let (ask, _) = eval(e, a, Mode::Ask, &p);
-        if (v.decision == Decision::Deny) != (ask.decision == Decision::Deny) {
+        if (v.decision == Decision::Deny) != (ask.decision == Decision::Deny)
+            && !s2f_remote(&v, &ask)
+        {
             out.push(format!("DP: Auto {:?}, Ask {:?}", v.decision, ask.decision));
         }
         let may = v.decision == Decision::Judge || (v.decision == Decision::Ask && !v.hard_stop);
@@ -753,8 +762,9 @@ fn properties(s: &S, a: &str, rng: &mut Rng) -> Vec<String> {
             out.push("PA1".to_owned());
         }
     }
-    if reason_set(v, |r| r.decision == Decision::Deny)
-        != reason_set(&ask, |r| r.decision == Decision::Deny)
+    if !s2f_remote(v, &ask)
+        && reason_set(v, |r| r.decision == Decision::Deny)
+            != reason_set(&ask, |r| r.decision == Decision::Deny)
     {
         out.push("PA6: deny-decided reasons differ".to_owned());
     }

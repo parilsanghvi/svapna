@@ -35,7 +35,9 @@ pub fn build_fs(f: Fsv) -> Fs {
             .folder(r"C:\w\c1\@scope")
             .file(r"C:\w\c1\@scope\x.js")
             .file(r"C:\w\c1\name@1.py")
-            .file(r"C:\other\time"),
+            .file(r"C:\other\time")
+            .remote(r"C:\w\c1\@r")
+            .err(r"C:\w\c1\@e"),
     }
 }
 
@@ -584,7 +586,9 @@ impl S {
         if let Err(e) = nx(&ask.json) {
             out.push(format!("NX of the Ask verdict: {e}"));
         }
-        if (v.decision == Decision::Deny) != (ask.v.decision == Decision::Deny) {
+        if (v.decision == Decision::Deny) != (ask.v.decision == Decision::Deny)
+            && !s2f_remote(v, &ask.v)
+        {
             out.push(format!("DP (Ask gives {:?})", ask.v.decision));
         }
         out.extend(evs(v, &ask.v, rules));
@@ -1104,6 +1108,17 @@ impl Rows {
             self.fails.join("\n")
         );
     }
+}
+
+/// S2f (Paril, 11 Dec): an Auto deny whose deny reasons are all `refusedPath` where Ask denies nothing, a remote link under a script word Ask doesn't resolve.
+pub fn s2f_remote(v: &Verdict, ask: &Verdict) -> bool {
+    let deny = |r: &&svapna_policy::Reason| r.decision == Decision::Deny;
+    v.decision == Decision::Deny
+        && ask.decision != Decision::Deny
+        && v.reasons
+            .iter()
+            .filter(deny)
+            .all(|r| r.kind == ReasonKind::RefusedPath)
 }
 
 /// Whether an issue of this cause is in the verdict.

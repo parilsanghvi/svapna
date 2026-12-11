@@ -1,4 +1,4 @@
-//! A1 Auto mode tests (T-A1-01 to T-A1-78), automated from a1-auto-engine-tests.md against the public API with the fake resolver FR and the fake predicate KP. A case the code disagrees with stays `#[ignore = "A1 mismatch: <id>"]` and is reported, never bent.
+//! A1 Auto mode tests (T-A1-01 to T-A1-79), automated from a1-auto-engine-tests.md against the public API with the fake resolver FR and the fake predicate KP. A case the code disagrees with stays `#[ignore = "A1 mismatch: <id>"]` and is reported, never bent.
 #![expect(
     clippy::disallowed_methods,
     reason = "the static checks read git history"

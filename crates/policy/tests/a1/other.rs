@@ -550,28 +550,6 @@ fn git(args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// The merge base with main, else the goldens' first commit (made on main before A1's code).
-fn base() -> String {
-    for r in ["origin/main", "main"] {
-        if let Some(b) = git(&["merge-base", "HEAD", r]) {
-            return b.trim().to_owned();
-        }
-    }
-    let added = git(&[
-        "log",
-        "--diff-filter=A",
-        "--format=%H",
-        "--",
-        "crates/policy/tests/fixtures/a1/manifest.txt",
-    ])
-    .expect("git log");
-    added
-        .lines()
-        .last()
-        .expect("the goldens' first commit")
-        .to_owned()
-}
-
 fn tracked(ext: &str) -> Vec<String> {
     git(&["ls-files", &format!("*.{ext}")])
         .expect("git ls-files")
@@ -580,95 +558,28 @@ fn tracked(ext: &str) -> Vec<String> {
         .collect()
 }
 
-/// T-A1-66 [S]: `Judge` can't reach the wire in A1; the agent edits are only `known_run: None`.
+/// T-A1-66 [S]: no Rust or Markdown file under `crates/` names the predicate S1 removed; the PR-scoped diff checks were review-only for PR 159 (Paril, 11 Dec).
 #[test]
-fn t_a1_66_static_checks() {
-    let mut fails = Vec::new();
-    for f in tracked("rs") {
-        let text = std::fs::read_to_string(root().join(&f)).unwrap_or_default();
-        if !f.starts_with("crates/policy/") && text.contains("Mode::Auto") {
-            fails.push(format!("{f} names Mode::Auto"));
-        }
-    }
-    for f in tracked("rs")
+fn t_a1_66_old_predicate_removed() {
+    let fails: Vec<String> = tracked("rs")
         .into_iter()
         .chain(tracked("md"))
         .filter(|f| f.starts_with("crates/"))
-    {
-        let text = std::fs::read_to_string(root().join(&f)).unwrap_or_default();
-        if text.contains(OLD_TRAIT) || text.contains(OLD_FIELD) {
-            fails.push(format!("{f} names {OLD_TRAIT}"));
-        }
-    }
-    let b = base();
-    for f in AGENT_FILES {
-        let text = std::fs::read_to_string(root().join(f)).expect("agent file");
-        if !text.contains("known_run: None") {
-            fails.push(format!("{f} does not build its input with known_run: None"));
-        }
-    }
-    let protocol = git(&["diff", "--stat", &b, "--", "crates/protocol"]).expect("git diff");
-    if !protocol.trim().is_empty() {
-        fails.push(format!("crates/protocol changed: {protocol}"));
-    }
+        .filter(|f| {
+            let text = std::fs::read_to_string(root().join(f)).unwrap_or_default();
+            text.contains(OLD_TRAIT) || text.contains(OLD_FIELD)
+        })
+        .map(|f| format!("{f} names {OLD_TRAIT}"))
+        .collect();
     assert!(fails.is_empty(), "{fails:#?}");
 }
-
-const AGENT_FILES: [&str; 2] = [
-    "crates/agent/src/permit.rs",
-    "crates/agent/tests/p2_3/a_find.rs",
-];
 
 const OLD_TRAIT: &str = concat!("Changed", "ByAgent");
 const OLD_FIELD: &str = concat!("changed", "_by_agent");
 
-/// The agent crate's A1 placeholder lines, trimmed, with their diff sign: `known_run`, `Judge` as the ask path, the new reason kinds on the old wire names, and the verdict's new fields at their defaults.
-const AGENT_PLACEHOLDERS: [&str; 15] = [
-    concat!("-", "changed", "_by_agent: None,"),
-    "+known_run: None,",
-    "+hard_stop: false,",
-    "+evidence: Vec::new(),",
-    "-ReasonKind::DefaultAsk => PermissionReason::DefaultAsk,",
-    "+ReasonKind::DefaultAsk | ReasonKind::AutoJudge => PermissionReason::DefaultAsk,",
-    "-ReasonKind::ScriptChanged => PermissionReason::ScriptChanged,",
-    "+ReasonKind::ScriptChanged | ReasonKind::UnpinnedRun => PermissionReason::ScriptChanged,",
-    "-Decision::Ask => \"ask\",",
-    "+Decision::Judge | Decision::Ask => \"ask\",",
-    "-Decision::Ask => match self.ask(call, &action, verdict, &context).await? {",
-    "-},",
-    "+Decision::Judge | Decision::Ask => {",
-    "+match self.ask(call, &action, verdict, &context).await? {",
-    "+}",
-];
-
-/// T-A1-66 [S]: the agent crate's diff against the merge base holds only the placeholder lines (rustfmt's re-indented lines cancel out).
+/// T-A1-67 [S]: no hashing or file API in the crate's source (N5, S4).
 #[test]
-fn t_a1_66_agent_diffs_only_placeholders() {
-    let b = base();
-    let diff = git(&["diff", "-U0", &b, "--", "crates/agent"]).expect("git diff");
-    let changed: Vec<(char, String)> = diff
-        .lines()
-        .filter(|l| !l.starts_with("+++") && !l.starts_with("---"))
-        .filter_map(|l| {
-            let sign = l.chars().next()?;
-            matches!(sign, '+' | '-').then(|| (sign, l[1..].trim().to_owned()))
-        })
-        .collect();
-    let has = |sign: char, text: &str| changed.iter().any(|(s, t)| *s == sign && t == text);
-    let fails: Vec<String> = changed
-        .iter()
-        .filter(|(sign, text)| {
-            let moved = has(if *sign == '+' { '-' } else { '+' }, text);
-            !moved && !AGENT_PLACEHOLDERS.contains(&format!("{sign}{text}").as_str())
-        })
-        .map(|(sign, text)| format!("{sign}{text}"))
-        .collect();
-    assert!(fails.is_empty(), "{fails:#?}");
-}
-
-/// T-A1-67 [S]: no hashing or file API in the crate's source; the policy crate allowlist in ci.ps1 unchanged.
-#[test]
-fn t_a1_67_no_io_no_new_dependency() {
+fn t_a1_67_no_io_in_source() {
     let mut fails = Vec::new();
     for f in tracked("rs")
         .into_iter()
@@ -687,16 +598,6 @@ fn t_a1_67_no_io_no_new_dependency() {
                 fails.push(format!("{f} names {word}"));
             }
         }
-    }
-    let block = |text: &str| -> String {
-        let start = text.find("$policyAllowedCrates = @(").expect("allowlist");
-        let end = start + text[start..].find(')').expect("allowlist end");
-        text[start..end].to_owned()
-    };
-    let now = std::fs::read_to_string(root().join("scripts/ci.ps1")).expect("ci.ps1");
-    let then = git(&["show", &format!("{}:scripts/ci.ps1", base())]).expect("ci.ps1 at the base");
-    if block(&now) != block(&then) {
-        fails.push("the policy allowlist in ci.ps1 changed".to_owned());
     }
     assert!(fails.is_empty(), "{fails:#?}");
 }
