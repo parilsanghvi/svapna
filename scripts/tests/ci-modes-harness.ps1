@@ -772,7 +772,7 @@ if (Select-Case 'T-P1.0-314') {
         $r = Invoke-Changed $c $base
         foreach ($x in (Assert-Mode $r $true @('clippy', 'test') @())) { $x }
         foreach ($x in (Get-TestListProblems $r @('svapna-agent'))) { $x }
-        if (@(Get-RunList $r) -cnotcontains 'svapna-agent/svapna_agent') { 'agent''s lib unit tests do not run, so agent is not whole' }
+        if ((Get-RunList $r) -cnotcontains 'svapna-agent/svapna_agent') { 'agent''s lib unit tests do not run, so agent is not whole' }
     }
 }
 
@@ -784,7 +784,8 @@ if (Select-Case 'T-P1.0-323') {
         $n = Get-ShimLineCount
         $r = Invoke-Changed $c $base @{ SVAPNA_TESTS_FULL = $null }
         foreach ($x in (Assert-Mode $r $true @('test') @())) { $x }
-        $pairs = @(Get-RunList $r)
+        $pairs = Get-RunList $r
+        $pairs = @($pairs)
         foreach ($t in @('svapna-agent/p1_4', 'svapna-agent/p2_3', 'svapna-agent/perf_probe')) { if ($pairs -cnotcontains $t) { "$t does not run" } }
         foreach ($t in @('svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-daemon/p2_5')) { if ($pairs -ccontains $t) { "the weekly-tier target $t runs" } }
         if ($r.Text -notmatch $tierLine -or $r.Text -notmatch $daemonTierLine) { 'the output does not name agent''s and daemon''s weekly tiers as left out' }
@@ -822,7 +823,8 @@ foreach ($k in $threeCases) {
         finally { Set-ShimFailures }
         $runs = @(Get-ShimRuns $n)
         $mine = @($runs | Where-Object { $threePairs -ccontains $_.Pair })
-        $sel = @(Get-RunList $r)
+        $sel = Get-RunList $r
+        $sel = @($sel)
         foreach ($p in $threePairs) { if ($sel -cnotcontains $p) { "precondition: $p is not selected: '$($sel -join ', ')'" } }
         switch ($k[0]) {
             'T-P1.0-337' {
@@ -898,7 +900,8 @@ if (Select-Case 'T-P1.0-349') {
         Save-Seed $c 'harness: a new passing p2_3 test'
         $r = Invoke-Changed $c $b2
         foreach ($x in (Assert-Mode $r $true @('fmt', 'clippy', 'test') @('appDebug', 'devtools'))) { "(a) $x" }
-        $pairs = @(Get-RunList $r)
+        $pairs = Get-RunList $r
+        $pairs = @($pairs)
         if (($pairs -join ',') -cne 'svapna-agent/p2_3,svapna-policy/a1') { "(a) the runs are '$($pairs -join ', ')', expected agent p2_3 and the a1 scanner" }
         if ($r.Text -notmatch '(?m)^==> cargo test --no-run \(' -or @($r.Ran | Where-Object { $_ -match '^cargo test --no-run' }).Count -ne 1) { '(a) not one cargo test --no-run build' }
         Add-Utf8 (Join-Path $c 'crates/agent/tests/p2_3/b_run.rs') "`n#[test]`nfn harness_fails() {`n    assert_eq!(std::hint::black_box(1), 2);`n}`n"
@@ -927,7 +930,8 @@ if (Select-Case 'T-P1.0-350') {
             $r = Invoke-CiMode $c @('-Mode', 'changed', '-Base', '796718e', '-AppBuild', 'debug')
             foreach ($x in (Assert-Mode $r $true @('test', 'deny', 'devtools') @('appDebug'))) { $x }
             if ($r.Text -match 'fail closed|workspace-wide change') { "the run tested everything: $(Get-Tail $r.Text 6)" }
-            $pairs = @(Get-RunList $r)
+            $pairs = Get-RunList $r
+            $pairs = @($pairs)
             $crates = @($pairs | ForEach-Object { ($_ -split '/', 2)[0] } | Sort-Object -Unique)
             if (($crates -join ',') -cne 'svapna-judge,svapna-policy,svapna-provider') { "the runs are '$($pairs -join ', ')', expected judge whole, provider a2 and p1_3 and policy a1" }
             foreach ($t in @('svapna-provider/a2', 'svapna-provider/p1_3', 'svapna-policy/a1')) { if ($pairs -cnotcontains $t) { "$t does not run" } }

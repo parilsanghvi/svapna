@@ -3059,6 +3059,17 @@ function Get-LiveSelection($Records, [hashtable]$Overlay = @{}, $Crates = $null,
     Get-Selection @($Records) $Crates $map $Deps
 }
 function Get-Reach($Map, [string]$Path) { @(@($Map['Reach'][$Path]) | Where-Object { $_ } | ForEach-Object { "$($_.Crate)/$($_.Target)" } | Sort-Object) }
+function Get-LiveP2_3File {
+    $dir = Join-Path $root 'crates/agent/tests/p2_3'
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { return $null }
+    $map = Get-LiveMap
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.rs' -File | Sort-Object Name)) {
+        if ($f.Name -ceq 'main.rs') { continue }
+        $p = "crates/agent/tests/p2_3/$($f.Name)"
+        if ((@(Get-Reach $map $p) -join ',') -ceq 'svapna-agent/p2_3') { return $p }
+    }
+    $null
+}
 function Get-ProviderRuns($Sel, [string]$Target) { (@($Sel.TestCrates) -ccontains 'svapna-provider') -or (@($Sel.TestPairs) -ccontains "svapna-provider/$Target") }
 
 Test-Case 'T-P1.0-294/297 (unit)' 'the base is HEAD^1 only for GitHub''s merge of the passed head: two parents, the second the head; any other shape, no head or no parents uses the passed base, with a reason; only changed mode chooses (C24.17)' {
@@ -3399,10 +3410,11 @@ Test-Case 'T-P1.0-316/318/319/345 (static)' 'the helper and scanner lists match 
 
 Test-Case 'T-P1.0-320..322/324 (unit)' 'scanners run on a code or text change under their paths, but a formatting-only or comment-only change selects none (Q48); a selected provider pair runs devtools clippy; a mapped weekly-tier target runs only when a covered path changed (C24.18, C24.12, C24.3)' {
     if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
+    $liveP2_3 = Get-LiveP2_3File; if (-not $liveP2_3) { "no live test file under crates/agent/tests/p2_3/ (other than main.rs) is reached only by agent p2_3"; return }
     $rows = @(
         @('320a', 'crates/daemon/tests/p1_4/support.rs', 'M', $true, $false), @('320b', 'crates/ipc/tests/home.rs', 'M', $true, $false),
         @('320c', 'crates/provider/tests/a2/client.rs', 'M', $true, $true), @('320d', 'crates/judge/tests/a2/flow.rs', 'M', $false, $true),
-        @('320e', 'crates/provider/tests/a2_devtools.rs', 'M', $true, $true), @('320f', 'crates/agent/tests/p2_3/b_run.rs', 'M', $false, $false),
+        @('320e', 'crates/provider/tests/a2_devtools.rs', 'M', $true, $true), @('320f', $liveP2_3, 'M', $false, $false),
         @('320g', 'crates/judge/tests/a2/roles.rs', 'D', $false, $true), @('320h', 'crates/daemon/tests/p1_4_log.rs', 'D', $true, $false)
     )
     foreach ($r in $rows) {
@@ -3419,7 +3431,7 @@ Test-Case 'T-P1.0-320..322/324 (unit)' 'scanners run on a code or text change un
     $savedMode = $script:Mode; $savedApp = $script:AppBuild; $savedFull = $env:SVAPNA_TESTS_FULL
     try {
         $script:Mode = 'changed'; $script:AppBuild = 'debug'; $env:SVAPNA_TESTS_FULL = $null
-        foreach ($r in @(@('321a', 'crates/judge/tests/a2/flow.rs', $true), @('321b', 'crates/daemon/tests/p1_1/support.rs', $true), @('321c', 'crates/agent/tests/p2_3/b_run.rs', $false), @('321d', 'crates/provider/src/lib.rs', $true))) {
+        foreach ($r in @(@('321a', 'crates/judge/tests/a2/flow.rs', $true), @('321b', 'crates/daemon/tests/p1_1/support.rs', $true), @('321c', $liveP2_3, $false), @('321d', 'crates/provider/src/lib.rs', $true))) {
             $plan = Get-Plan (Get-LiveSelection @(New-Rec $r[1])) ''
             if ($plan['devtools'].Run -ne $r[2]) { "$($r[0]) $($r[1]): devtools clippy runs=$($plan['devtools'].Run), expected $($r[2])" }
         }
@@ -3447,7 +3459,7 @@ Test-Case 'T-P1.0-320..322/324 (unit)' 'scanners run on a code or text change un
         if (@($d.Run) -cnotcontains 'svapna-daemon/p2_5' -or @($d.Out).Count) { "322d daemon p2_5/h.rs: runs '$(@($d.Run) -join ', ')', leaves out '$(@($d.Out) -join ', ')'" }
         $f = & $run 'crates/daemon/tests/p1_1/support.rs'
         if (@($f.Run) -ccontains 'svapna-daemon/p2_5' -or @($f.Out) -ccontains 'svapna-daemon/p2_5') { '322f daemon p1_1/support.rs: daemon p2_5 is run or named, though the map does not select it' }
-        foreach ($p in @('crates/agent/tests/p2_3/b_run.rs', 'crates/agent/tests/p1_4/fixture.rs')) {
+        foreach ($p in @($liveP2_3, 'crates/agent/tests/p1_4/fixture.rs')) {
             foreach ($fo in @('rustfmt', 'comments')) {
                 $sel = Get-LiveSelection @(New-Rec $p 'M' $fo)
                 if (@($sel.TestCrates).Count -or @($sel.TestPairs).Count) { "324 $p ($fo): whole '$(@($sel.TestCrates) -join ', ')', pairs '$(@($sel.TestPairs) -join ', ')', expected no scanner (C24.18 Scanners, Q48)" }
@@ -3655,13 +3667,14 @@ function New-RunCrates {
 
 Test-Case 'T-P1.0-334..342 (unit)' 'changed mode: one cargo test --no-run --workspace build, then only the selected binaries from cargo''s JSON, in its order, each from its crate''s folder with CARGO_MANIFEST_DIR and CARGO_PKG_NAME; it stops at the first failure, a missing executable or a failed build; full and hook mode are unchanged (C24.20, C24.13, Q41, Q46)' {
     if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
+    $liveP2_3 = Get-LiveP2_3File; if (-not $liveP2_3) { "no live test file under crates/agent/tests/p2_3/ (other than main.rs) is reached only by agent p2_3"; return }
     $weeklyTier = @{ 'svapna-agent' = @{ Targets = @('p2_2'); Covered = @('crates/agent/tests/p2_2/') } }
     $uc = New-RunCrates
     $savedMode = $script:Mode; $savedFull = $env:SVAPNA_TESTS_FULL
     $build = 'test --no-run --workspace --locked --message-format=json-render-diagnostics'
     try {
         $script:Mode = 'changed'; $env:SVAPNA_TESTS_FULL = $null
-        $recs = @(New-Rec 'crates/agent/tests/p2_3/b_run.rs')
+        $recs = @(New-Rec $liveP2_3)
         foreach ($row in @(@('334a only agent p2_3', @(), @('svapna-agent/p2_3'), 'svapna-agent/p2_3'), @('334b agent whole', @('svapna-agent'), @(), 'svapna-agent/git_spy,svapna-agent/p2_3,svapna-agent/svapna_agent'), @('334c agent p2_3 and daemon whole (Q41)', @('svapna-daemon'), @('svapna-agent/p2_3'), 'svapna-agent/p2_3,svapna-daemon/p2_2,svapna-daemon/svapna-daemon,svapna-daemon/svapna_daemon_lib'))) {
             $t = Get-TestRun $uc $row[1] $row[2] @('crates/agent/src/lib.rs')
             if ($t.Error -or ((@($t.Run) | Sort-Object) -join ',') -cne ((@($row[3] -split ',') | Sort-Object) -join ',') -or (@($t.Args) -join ' ') -cne $build) { "$($row[0]): runs '$(@($t.Run) -join ', ')' after 'cargo $(@($t.Args) -join ' ')' $($t.Error)" }
@@ -3694,7 +3707,7 @@ Test-Case 'T-P1.0-334..342 (unit)' 'changed mode: one cargo test --no-run --work
         if ((@(Get-TestCalls $r) -join ' | ') -cne 'test --workspace --locked' -or @(Get-RunPairs $r).Count) { "341: full mode runs '$($r.Calls -join ' | ')', expected one cargo test --workspace --locked" }
         $script:Mode = 'hook'
         $crates = Get-LiveCrates
-        foreach ($h in @(@('342a a test file', @(New-Rec 'crates/agent/tests/p2_3/b_run.rs'), $null), @('342b Cargo.lock', @(New-Rec 'Cargo.lock'), @{ Lock = @{ All = ''; Crates = @('svapna-store') }; RootManifestMembersOnly = $false }), @('342c agent''s lib', @(New-Rec 'crates/agent/src/lib.rs'), $null))) {
+        foreach ($h in @(@('342a a test file', @(New-Rec $liveP2_3), $null), @('342b Cargo.lock', @(New-Rec 'Cargo.lock'), @{ Lock = @{ All = ''; Crates = @('svapna-store') }; RootManifestMembersOnly = $false }), @('342c agent''s lib', @(New-Rec 'crates/agent/src/lib.rs'), $null))) {
             $hp = Get-Plan (Get-LiveSelection $h[1] @{} $null $h[2]) ''
             $r = Invoke-RustSteps $hp 'hook' $h[1] $crates
             if (@(Get-TestCalls $r).Count -or @(Get-RunPairs $r).Count -or $hp['types'].Run) { "342 $($h[0]): hook mode builds, runs or checks types: $($r.Calls -join ' | ')" }
@@ -3777,10 +3790,11 @@ Test-Case 'T-P1.0-343/344 (static)' 'every workspace library sets doctest = fals
 
 Test-Case 'T-P1.0-346/347 (unit)' 'a test-only change skips the debug app build and, outside provider, devtools clippy; a test file under crates/protocol/tests/ selects its pair, the types check and the frontend steps (C24.21, C24.2, Q43)' {
     if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
+    $liveP2_3 = Get-LiveP2_3File; if (-not $liveP2_3) { "no live test file under crates/agent/tests/p2_3/ (other than main.rs) is reached only by agent p2_3"; return }
     $savedMode = $script:Mode; $savedApp = $script:AppBuild
     try {
         $script:Mode = 'changed'
-        $bRun = 'crates/agent/tests/p2_3/b_run.rs'
+        $bRun = $liveP2_3
         foreach ($row in @(
                 @('346a an agent test file', @(New-Rec $bRun), @{}, 'debug', $false, $false),
                 @('346b the app''s relay test', @(New-Rec 'app/src-tauri/tests/relay.rs'), @{}, 'debug', $false, $false),
