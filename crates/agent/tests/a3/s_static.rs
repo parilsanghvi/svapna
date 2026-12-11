@@ -59,32 +59,30 @@ fn t01_no_key_no_profile_no_live() {
     }
 }
 
-/// T-A3-01 [U] LAB-E: the lab root the A3 tests use is under cargo's target, never the system drive.
+/// T-A3-01 [U] LAB-E: the A3 tests use the shared lab root, which is cargo's target unless that sits in a git work tree (P1.0 C24.11), and never the system drive when it is cargo's target.
 #[test]
 fn t01_lab_on_target_drive() {
     let root = crate::fixture::Root::new("a3-t01");
-    let exe = std::env::current_exe().expect("test exe");
-    let target = exe
-        .ancestors()
-        .filter(|p| {
-            p.file_name()
-                .is_some_and(|n| n == "debug" || n == "release")
-        })
-        .last()
-        .and_then(Path::parent)
-        .expect("the target folder above the profile folder");
+    let base = crate::fixture::lab::base();
     assert!(
-        root.path.starts_with(target),
+        root.path.starts_with(base),
         "{} not under {}",
         root.path.display(),
-        target.display()
+        base.display()
     );
-    let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_owned());
-    let drive = |p: &Path| p.to_string_lossy().get(..2).map(str::to_ascii_uppercase);
-    if drive(target) == Some(system.to_ascii_uppercase()) {
-        println!("NOTE: this build's target is on the system drive; LAB-E would refuse it");
+    if base
+        .file_name()
+        .is_some_and(|n| n == crate::fixture::lab::LAB)
+    {
+        let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_owned());
+        let drive = |p: &Path| p.to_string_lossy().get(..2).map(str::to_ascii_uppercase);
+        if drive(base) == Some(system.to_ascii_uppercase()) {
+            println!("NOTE: this build's target is on the system drive; LAB-E would refuse it");
+        }
     } else {
-        assert_ne!(drive(&root.path), Some(system.to_ascii_uppercase()));
+        println!(
+            "NOTE: cargo's target sits in a git work tree, so the lab is the system temp folder"
+        );
     }
 }
 
