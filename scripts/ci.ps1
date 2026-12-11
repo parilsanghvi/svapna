@@ -416,6 +416,7 @@ function Get-TargetFiles([string]$RootPath, [scriptblock]$Reader) {
             }
             if ($found -eq 0) { return (& $fail "$($item.Path): mod $name resolves to no file") }
         }
+        if (@([regex]::Matches($mask, '(?<![A-Za-z0-9_])include(?:_str|_bytes)?\s*!')).Count -ne @([regex]::Matches($mask, $incRe)).Count) { return (& $fail "$($item.Path): an include macro without a plain string literal") }
         foreach ($m in [regex]::Matches($mask, $incRe)) {
             $g = $m.Groups['lit']
             $lit = $text.Substring($g.Index, $g.Length)
@@ -873,7 +874,8 @@ function Get-ScannerPairs([string]$Path, $Scanners) {
     foreach ($crate in @($Scanners.Keys | Sort-Object)) {
         foreach ($target in @($Scanners[$crate].Keys | Sort-Object)) {
             foreach ($folder in @($Scanners[$crate][$target])) {
-                if ($Path.StartsWith([string]$folder, [System.StringComparison]::OrdinalIgnoreCase)) { $pairs += "$crate/$target"; break }
+                $hit = if (([string]$folder).Contains('*')) { $Path -like [string]$folder } else { $Path.StartsWith([string]$folder, [System.StringComparison]::OrdinalIgnoreCase) }
+                if ($hit) { $pairs += "$crate/$target"; break }
             }
         }
     }
@@ -1099,8 +1101,11 @@ $helperTargets = @{
 # C24.18: test targets that read other test files as text, with the folders and files they read; they run when a changed file lies there.
 $scannerTargets = @{
     'svapna-provider' = @{
-        'p1_3' = @('crates/provider/tests/', 'crates/daemon/tests/', 'crates/ipc/tests/')
-        'a2' = @('crates/provider/tests/a2/', 'crates/provider/tests/a2_devtools.rs', 'crates/judge/tests/')
+        'p1_3' = @('crates/provider/tests/', 'crates/daemon/tests/', 'crates/ipc/tests/', 'Cargo.lock', 'crates/*/Cargo.toml', 'app/src-tauri/Cargo.toml')
+        'a2' = @('crates/provider/tests/a2/', 'crates/provider/tests/a2_devtools.rs', 'crates/judge/tests/', 'crates/*/Cargo.toml', 'app/src-tauri/Cargo.toml')
+    }
+    'svapna-policy' = @{
+        'a1' = @('crates/*.rs', 'crates/*.md')
     }
 }
 
@@ -1159,22 +1164,13 @@ function Get-TestRun($Crates, [string[]]$Whole, [string[]]$Pairs, $Paths) {
     }
     $run = @()
     $out = @()
-    $lib = $false
-    $bins = $false
     foreach ($w in $want) {
         $key = "$($w.Crate)/$($w.Target)"
         if ($w.Kinds -ccontains 'test' -and @(Get-TierOut $w.Crate $Paths) -ccontains $w.Target) { $out += $key; continue }
         $run += $key
-        if (@($w.Kinds | Where-Object { $libKinds -ccontains $_ }).Count -gt 0) { $lib = $true }
-        if ($w.Kinds -ccontains 'bin') { $bins = $true }
     }
-    $crates = @($run | ForEach-Object { ($_ -split '/', 2)[0] } | Sort-Object -Unique)
-    $cargoArgs = @('test', '--no-run', '--locked', '--message-format=json-render-diagnostics')
-    foreach ($n in $crates) { $cargoArgs += @('-p', $n) }
-    if ($lib) { $cargoArgs += '--lib' }
-    if ($bins) { $cargoArgs += '--bins' }
-    $tests = @($crates | ForEach-Object { Get-TestableTargets $byName[$_] } | Where-Object { $_.Kinds -ccontains 'test' } | ForEach-Object { $_.Name } | Sort-Object -Unique)
-    foreach ($n in $tests) { $cargoArgs += @('--test', $n) }
+    # C24.20 (Paril, 11 Dec): the whole workspace, so dependency features match the weekly cache and every helper binary is current.
+    $cargoArgs = @('test', '--no-run', '--workspace', '--locked', '--message-format=json-render-diagnostics')
     return @{ Run = @($run | Sort-Object -Unique); Out = @($out | Sort-Object -Unique); Args = $cargoArgs; Error = '' }
 }
 

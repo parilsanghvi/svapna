@@ -47,7 +47,7 @@ When `GITHUB_STEP_SUMMARY` is set, a job summary (C24.5) lists what ran, what wa
 A test file is a `.rs` file under a workspace crate's `tests/` folder. `ci.ps1` walks the module tree of every target `cargo metadata` reports (`mod` by Rust's rules, `#[path]`, and `include!`, `include_str!` and `include_bytes!` with a string literal). A changed test file reached only by integration test targets runs exactly those targets, in any crate, and pulls in no dependents. It counts as a change to its crate (all its targets and its dependents run) when it is reached by no target or by a library, binary or build script, was deleted, lies in a helper's tree, or when any target is unmappable (a file module that resolves to no file, or one declared inside a block).
 
 - **Helpers** (`$helperTargets` in `ci.ps1`): test targets other tests find by name at run time. A change in a helper's tree counts as a change to its crate.
-- **Scanners** (`$scannerTargets`): test targets that read other test files as text. A scanner runs whenever a changed file, formatting and comment changes included, lies under one of its folders.
+- **Scanners** (`$scannerTargets`): test targets that read other test files, `Cargo.lock` or manifests as text. A changed file under a scanner's paths (a folder prefix, an exact file, or a `*` pattern), formatting and comment changes included, runs that scanner target only.
 
 ## Dependency files (C24.19)
 
@@ -55,7 +55,7 @@ A test file is a `.rs` file under a workspace crate's `tests/` folder. `ci.ps1` 
 
 ## One build, then the selected binaries (C24.20)
 
-In changed mode one `cargo test --no-run --locked --message-format=json-render-diagnostics` builds, with `-p` for each crate that has a selected test target, the library and binary unit tests when a crate is selected whole, and every integration test target of those crates. `ci.ps1` then runs only the selected test executables from cargo's JSON output, in cargo's order, each from its crate's folder with `CARGO_MANIFEST_DIR` and `CARGO_PKG_NAME` set, and stops at the first failure; the log and the summary give each binary's time. A selected target with no executable stops the run. Full mode runs `cargo test --workspace --locked`. Every workspace library sets `doctest = false`.
+In changed mode one `cargo test --no-run --workspace --locked --message-format=json-render-diagnostics` builds every test target, so dependency features match the weekly cache and only what changed compiles. `ci.ps1` then runs only the selected test executables from cargo's JSON output, in cargo's order, each from its crate's folder with `CARGO_MANIFEST_DIR` and `CARGO_PKG_NAME` set, and stops at the first failure; the log and the summary give each binary's time. A selected target with no executable stops the run. Full mode runs `cargo test --workspace --locked`. Every workspace library sets `doctest = false`.
 
 ## Running it locally
 
