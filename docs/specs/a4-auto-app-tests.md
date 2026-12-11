@@ -384,11 +384,12 @@ Every [C] case also checks, at its end:
 - Runs: [C] + [R].
 
 **T-A4-36 Diffs**
-- Verifies: S3, A4-A8, Q8, Q11.
+- Verifies: S2, S3, A4-A8, Q7, Q8, Q11.
 - [C] SC-PIN: heading `Changes since you last allowed it:`; rows `a`, `b`, `c` plain (no prefix), `- old`, `+ new`, `… 12 unchanged lines`, `z`. SC-BASE: heading `Changes since the chat's starting copy:`, same rows.
 - [C] A diff of 60 entries: 40 rows shown, the truncation line with Q8's n (entries), Show all expands to 60, sends nothing (`truncated: false`).
 - [C] Diff texts with escapable characters are escaped; a `del` row whose text starts with `+` still shows `- +…`.
-- [C] A diff with only `same` and `skip` entries (only line endings differ, A3 S6): rows shown as given (Q11).
+- [C] Regression (PR 163 review, fixed in a495e53): S2's 4,000-character cap holds for a collapsed diff. One `add` row of 5,000 characters shows its first 4,000, `Showing the first 1 of 1 lines.` and Show all, which shows the whole row and sends nothing. Four rows of 1,500 characters show the first two whole and 1,000 of the third (4,000 in all), `Showing the first 3 of 4 lines.` (Q7's k), and Show all shows all four.
+- [C] A diff with only `same` and `skip` entries (only line endings differ, A3 S6): the line `Only line endings changed.` in place of the rows (Q11 (a)).
 - Runs: [C].
 
 **T-A4-37 Cut by the daemon: the whole text from `permission.scriptText`**

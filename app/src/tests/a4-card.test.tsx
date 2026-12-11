@@ -849,7 +849,7 @@ describe("S: scripts on the card", () => {
     expect(pre.querySelector("script")).toBeNull();
   });
 
-  test("T-A4-36 diffs: heading by diffAgainst, rows, 40-row cap over the diff's rows, only line endings", async () => {
+  test("T-A4-36 diffs: heading by diffAgainst, rows, 40-row and 4,000-character caps over the diff's rows, only line endings", async () => {
     for (const [script, heading] of [
       [SC_PIN, "Changes since you last allowed it:"],
       [SC_BASE, "Changes since the chat's starting copy:"],
@@ -879,6 +879,44 @@ describe("S: scripts on the card", () => {
     await click(scriptButton("Show all"));
     expect(rows()).toBe(60);
     expect(sent(s.fr, "permission.scriptText")).toEqual([]);
+    clear();
+    // PR 163 review, a495e53: a collapsed diff keeps S2's 4,000-character cap, one long row or several.
+    const rowTexts = () =>
+      Array.from(scriptEl().querySelectorAll("pre > span"), (e) =>
+        unescaped(e).replace(/^[+-] /, ""),
+      );
+    const long = "q".repeat(5000);
+    const one = await prompt({
+      scripts: [{ ...SC_PIN, diff: [{ op: "add", text: long }] }],
+      offers: AO,
+    });
+    expect(rowTexts()).toEqual(["q".repeat(4000)]);
+    expect(scriptEl().textContent).toContain("Showing the first 1 of 1 lines.");
+    await click(scriptButton("Show all"));
+    expect(rowTexts()).toEqual([long]);
+    expect(sent(one.fr, "permission.scriptText")).toEqual([]);
+    clear();
+    const wideRows = ["a", "b", "c", "d"].map((c) => c.repeat(1500));
+    await prompt({
+      scripts: [
+        {
+          ...SC_PIN,
+          diff: [
+            { op: "same", text: must(wideRows[0]) },
+            { op: "del", text: must(wideRows[1]) },
+            { op: "add", text: must(wideRows[2]) },
+            { op: "same", text: must(wideRows[3]) },
+          ],
+        },
+      ],
+      offers: AO,
+    });
+    expect(rowTexts()).toEqual([wideRows[0], wideRows[1], "c".repeat(1000)]);
+    expect(rowTexts().join("").length).toBe(4000);
+    expect(scriptEl().textContent).toContain("Showing the first 3 of 4 lines.");
+    expect(scriptButton("Show all")).toBeTruthy();
+    await click(scriptButton("Show all"));
+    expect(rowTexts()).toEqual(wideRows);
     clear();
     await prompt({
       scripts: [
