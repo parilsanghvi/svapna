@@ -56,7 +56,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - **SPY-SHELL**, P2.3's test shell through SEAM-SHELL: records its command line, working folder and full environment, then runs the command's steps. Used in every [D] case that doesn't need a real interpreter.
 - **LOOP401**, a loopback HTTP listener the case starts on `127.0.0.1`: answers every request `401` with `WWW-Authenticate: Basic realm="t"`, and records each request's method, path and whether an `Authorization` header came.
 - **HSPY**, a credential helper spy, and **ASKSPY**, an askpass spy: small scripts in TR that append one line to a marker file when called.
-- **HH**, the hold helper: a test binary that writes `started` to a lab file, waits for a `go` file, then exits 0. Copied into the clone as `tools/hh.exe` where a case says.
+- **HH**, the hold helper: Git Bash's own `usr\bin\bash.exe`, copied into the clone as `tools/hh.exe` where a case says and run as `./tools/hh.exe -c '<waiting form>'`: it writes `started` to a lab file, waits for a `go` file, then exits 0. No helper binary is built for it.
 - **PROBE**, P2.4's `pipe-probe` test binary (connects to the daemon's pipe with the token read from disk, sends given frames, records replies).
 
 ### Seams
@@ -744,9 +744,10 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 **T-A3-71 Real git logs in only at G2's prompt**
 - Verifies: G1, G2, P2.3 E4, K2, A3-A15.
 - [L] git, GB. LOOP401 on `127.0.0.1:<port>`. The daemon's environment: `GIT_CONFIG_GLOBAL` = a lab file with `credential.helper=<HSPY>`, `credential.http://127.0.0.1:<port>.helper=<HSPY2>` and `core.askPass=<ASKSPY>`; `GIT_CONFIG_SYSTEM` = a lab file with `credential.helper=<HSPY3>`; `GIT_ASKPASS=<ASKSPY2>` and `SSH_ASKPASS=<ASKSPY3>` set. Never the user's own config.
-- [L] In CA, FJ `ALLOW-S(ordinaryDevelopment)` on each of `git ls-remote http://127.0.0.1:<port>/r.git`, `git fetch http://127.0.0.1:<port>/r.git` and `git push http://127.0.0.1:<port>/r.git HEAD:refs/heads/x`: each exits non-zero; no spy marker line; LOOP401 recorded no `Authorization` header.
+- [L] In CA, FJ `ALLOW-S(ordinaryDevelopment)` on each of `git ls-remote http://127.0.0.1:<port>/r.git`, `git fetch http://127.0.0.1:<port>/r.git` and `git push http://127.0.0.1:<port>/r.git HEAD:refs/heads/x` (A1 doesn't fully parse the push, so it is a `structural` prompt with reasons `[notFullyParsed]`, answered `allowOnce`; G1 holds at any prompt raised in Auto): each exits non-zero; no spy marker line; LOOP401 recorded no `Authorization` header.
 - [L] The same `git fetch` at a `judge` prompt of class `fetching` answered `allowOnce` (G2): at least one helper spy is called (the login was given).
 - [L] The same in CK: the helper spies are called (no G1 in Ask).
+- The case runs its body in a second process of the test binary, started with the lab's environment, so no test changes the environment of a process other tests share. LOOP401 runs in the first process.
 - Runs: [L].
 
 **T-A3-72 The git-login-off flag**
@@ -908,10 +909,8 @@ M1: 03, 83. M2: 04. M3: 04 [R] (A4 owns the copy). M4: 05, 09, 87. M5: 06, 16, 8
 
 ## Not automated
 
-What the A3 test targets (`crates/agent/tests/a3`, `crates/daemon/tests/a3`) don't run yet, and why. N10: `AUTO_RELEASED` stays false, and Auto isn't used in a dev build on real work, until T-A3-62 and T-A3-71 are automated and green.
+What the A3 test targets (`crates/agent/tests/a3`, `crates/daemon/tests/a3`) don't run yet, and why. N10's two cases, T-A3-62 and T-A3-71, are automated (daemon a3 `g_scripts::t62_held_exe`, `h_git::t71_real_git_logs_in_only_at_g2`).
 
-- **T-A3-62** (a held `.exe` can't be changed while it runs): no HH helper binary exists; adding one is a new bin target.
-- **T-A3-71** (real git logs in only at G2's prompt): needs LOOP401 and the helper spies set through the daemon's environment; the [D] daemon runs in the test process, so a test can't set that environment safely beside the others.
 - **[R] parts**: T-A3-65 (the app shows control characters as `<U+XXXX>`), 75 (Paril's review of the prompt), 88 (the PR's doc text).
 - **T-A3-04**, `PROTOCOL_VERSION` raised by one against the merge base: a PR-scoped diff check, which cargo tests don't hold (Paril, 11 Dec).
 - **Kill points [P]**: T-A3-66's [P] part, 80, 81, and 82's kill part: the harness has no kill seam. T-A3-82's equality and behaviour run across a normal restart instead (the live task book against the rebuilt one, field by field, except its private `asks` and `task`).
