@@ -748,3 +748,73 @@ async fn t49_unreadable_rules_hold_nothing() {
     assert_eq!(a.fj.calls(), 0);
     a.fj.done();
 }
+
+/// HH: Git Bash's own `bash.exe`, copied into the clone; run as `./tools/hh.exe -c <waiting form>` it writes `started`, waits for `go`, then exits 0.
+fn hh_source() -> std::path::PathBuf {
+    let shell =
+        svapna_agent::shell::Shell::locate(&svapna_agent::shell::ShellLocatorInputs::from_system());
+    let bash = shell.path.with_file_name("bash.exe");
+    assert!(
+        shell.kind == svapna_policy::ShellKind::Bash && bash.is_file(),
+        "T-A3-62 needs Git Bash: no bash.exe beside {}",
+        shell.path.display()
+    );
+    bash
+}
+
+/// T-A3-62 [L]: a held `.exe` run as the command word: an `unpinnedRun` prompt with a binary view; allow once pins it and runs it held; while it waits it can't be deleted, renamed or overwritten; after `go` it can.
+#[tokio::test]
+async fn t62_held_exe() {
+    let (_w, a, mut c, ca) = auto_with("t62", &[]).await;
+    let hh = ca.clone.join("tools").join("hh.exe");
+    std::fs::create_dir_all(hh.parent().expect("tools")).expect("mkdir");
+    std::fs::copy(hh_source(), &hh).expect("copy HH");
+    let cmd = "./tools/hh.exe -c 'touch hh.started; for i in $(seq 300); do [ -f hh.go ] && break; sleep 0.1; done'";
+    script(&a, vec![rs(cmd)]);
+    let p = to_prompt(&a, &mut c, &ca.id).await;
+    assert_eq!(p["stop"]["kind"], "structural", "{p}");
+    assert!(
+        p["reasons"]
+            .as_array()
+            .expect("r")
+            .contains(&json!("unpinnedRun")),
+        "{p}"
+    );
+    assert_eq!(p["offers"], json!(AO));
+    let v = scripts(&p);
+    let view = v
+        .iter()
+        .find(|s| s["path"].as_str().is_some_and(|x| x.ends_with("hh.exe")))
+        .unwrap_or_else(|| panic!("{p}"));
+    let mut fields: Vec<&String> = view.as_object().expect("o").keys().collect();
+    fields.sort();
+    assert_eq!(
+        fields,
+        ["binary", "hash", "path", "size", "truncated"],
+        "{view}"
+    );
+    assert_eq!(view["binary"], true);
+    assert_eq!(view["size"], std::fs::metadata(&hh).expect("meta").len());
+    answered(&mut c, &ca.id, &p, "allowOnce").await;
+    wait_file(&ca.clone.join("hh.started")).await;
+    let moved = ca.clone.join("tools").join("hh2.exe");
+    assert!(std::fs::remove_file(&hh).is_err(), "delete while held");
+    assert!(std::fs::rename(&hh, &moved).is_err(), "rename while held");
+    assert!(
+        std::fs::OpenOptions::new().write(true).open(&hh).is_err(),
+        "overwrite while held"
+    );
+    std::fs::write(ca.clone.join("hh.go"), "").expect("go");
+    let _ = finish(&a, &mut c, &ca.id).await;
+    let (outcome, text) = results(&a, &ca.id).pop().expect("r");
+    assert_eq!(outcome, "ok", "{text}");
+    let ans = stored(&a, &ca.id, "permissionAnswered")
+        .pop()
+        .expect("answered");
+    assert_eq!(ans["pins"][0]["path"], "tools/hh.exe", "{ans}");
+    assert_eq!(ans["pins"][0]["blob"], view["hash"]);
+    std::fs::write(&hh, b"overwritten").expect("overwrite after go");
+    std::fs::rename(&hh, &moved).expect("rename after go");
+    std::fs::remove_file(&moved).expect("delete after go");
+    a.fj.done();
+}

@@ -272,3 +272,171 @@ async fn t72_wrapped_git() {
     }
     a.fj.done();
 }
+
+/// LOOP401: a loopback listener that answers every request 401 with a Basic challenge and records each request's head.
+fn loop401() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let port = listener.local_addr().expect("addr").port();
+    let heads = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = std::sync::Arc::clone(&heads);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut s) = stream else { continue };
+            let mut buf = Vec::new();
+            let mut byte = [0u8; 1];
+            while !buf.ends_with(b"\r\n\r\n") && buf.len() < 65_536 {
+                match s.read(&mut byte) {
+                    Ok(1) => buf.push(byte[0]),
+                    _ => break,
+                }
+            }
+            seen.lock()
+                .expect("heads")
+                .push(String::from_utf8_lossy(&buf).into_owned());
+            let _ = s.write_all(
+                b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"a3\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+        }
+    });
+    (port, heads)
+}
+
+const CHILD: &str = "SVAPNA_A3_T71_LAB";
+const PORT: &str = "SVAPNA_A3_T71_PORT";
+
+/// T-A3-71 [L]: runs `t71_child` in its own process, whose environment holds the lab's git config and askpass spies from the start, so no test changes this process's environment.
+#[test]
+fn t71_real_git_logs_in_only_at_g2() {
+    let lab = crate::fixture::Root::new("a3-t71");
+    let base = long(&lab.path);
+    let marker = base.join("spies.txt");
+    let m = posix(&marker);
+    let spy = |name: &str| -> String {
+        let p = base.join(format!("{name}.sh"));
+        std::fs::write(&p, format!("#!/bin/sh\necho {name} >> '{m}'\n")).expect("spy");
+        p.display().to_string().replace('\\', "/")
+    };
+    let (ask1, ask2, ask3) = (spy("askspy"), spy("askspy2"), spy("askspy3"));
+    let helper = |name: &str| format!("\"!f() {{ echo {name} >> '{m}'; }}; f\"");
+    let (port, heads) = loop401();
+    let global = base.join("global.gitconfig");
+    std::fs::write(
+        &global,
+        format!(
+            "[credential]\n\thelper = {}\n[credential \"http://127.0.0.1:{port}\"]\n\thelper = {}\n[core]\n\taskPass = {ask1}\n",
+            helper("hspy"),
+            helper("hspy2")
+        ),
+    )
+    .expect("global");
+    let system = base.join("system.gitconfig");
+    std::fs::write(
+        &system,
+        format!("[credential]\n\thelper = {}\n", helper("hspy3")),
+    )
+    .expect("system");
+    let exe = std::env::current_exe().expect("test exe");
+    let out = std::process::Command::new(exe)
+        .args([
+            "--exact",
+            "h_git::t71_child",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(CHILD, &base)
+        .env(PORT, port.to_string())
+        .env("GIT_CONFIG_GLOBAL", &global)
+        .env("GIT_CONFIG_SYSTEM", &system)
+        .env("GIT_ASKPASS", &ask2)
+        .env("SSH_ASKPASS", &ask3)
+        .env("NO_PROXY", "127.0.0.1")
+        .env("no_proxy", "127.0.0.1")
+        .output()
+        .expect("run the child");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "the child failed:\n{text}");
+    assert!(text.contains("1 passed"), "the child ran no case:\n{text}");
+    let asked = heads.lock().expect("heads").clone();
+    assert!(asked.len() >= 3, "git reached LOOP401: {asked:?}");
+    assert!(
+        asked
+            .iter()
+            .all(|h| !h.to_ascii_lowercase().contains("\nauthorization:")),
+        "no Authorization header: {asked:?}"
+    );
+}
+
+/// The spy lines written so far, cleared after reading.
+fn take_spies(marker: &std::path::Path) -> Vec<String> {
+    let lines = std::fs::read_to_string(marker)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let _ = std::fs::remove_file(marker);
+    lines
+}
+
+/// T-A3-71's body: runs only in the child `t71_real_git_logs_in_only_at_g2` starts; elsewhere it returns at once.
+#[tokio::test]
+async fn t71_child() {
+    let Some(base) = std::env::var_os(CHILD).map(std::path::PathBuf::from) else {
+        return;
+    };
+    let marker = base.join("spies.txt");
+    let port = std::env::var(PORT).expect("port");
+    let url = format!("http://127.0.0.1:{port}/r.git");
+    let (w, a, mut c, ca) = auto("t71").await;
+    for cmd in [
+        format!("git ls-remote {url}"),
+        format!("git fetch {url}"),
+        format!("git push {url} HEAD:refs/heads/x"),
+    ] {
+        a.fj.out(allow_s("ordinaryDevelopment"));
+        script(&a, vec![rs(&cmd)]);
+        let ev = run(&a, &mut c, &ca.id, always("allowOnce")).await;
+        let asked = events_of(&ev, "permissionAsked");
+        if let Some(p) = asked.first() {
+            println!("T71 {cmd}: {}", p["stop"]);
+            assert_eq!(
+                p["stop"]["kind"], "structural",
+                "{cmd}: only A1's hard stop may prompt: {p}"
+            );
+            a.fj.clear_steps();
+        }
+        let (outcome, out) = results(&a, &ca.id).pop().expect("r");
+        assert!(
+            outcome == "error" || out.contains("exit code") && !out.contains("[exit code 0"),
+            "{cmd} exits non-zero: {outcome} {out}"
+        );
+        assert_eq!(
+            take_spies(&marker),
+            Vec::<String>::new(),
+            "{cmd}: no spy ran"
+        );
+    }
+    end_task(&a, &mut c, &ca.id).await;
+    a.fj.out(ask("fetching"));
+    let p = allowed_at(&a, &mut c, &ca.id, &format!("git fetch {url}")).await;
+    assert_eq!(p["stop"]["class"]["id"], "fetching", "{p}");
+    let spies = take_spies(&marker);
+    assert!(
+        spies.iter().any(|s| s.starts_with("hspy")),
+        "G2's prompt gives the login: {spies:?}"
+    );
+    end_task(&a, &mut c, &ca.id).await;
+    let ck = chat_in(&a, &mut c, &w, "ask").await;
+    script(&a, vec![rs(&format!("git fetch {url}"))]);
+    let _ = run(&a, &mut c, &ck.id, always("allowOnce")).await;
+    let spies = take_spies(&marker);
+    assert!(
+        spies.iter().any(|s| s.starts_with("hspy")),
+        "no G1 in Ask: {spies:?}"
+    );
+    a.fj.done();
+}
