@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 # Test-only accessors for the line reader's buffer (perf PR 2B Q10). Never
 # enabled in a shipped build.

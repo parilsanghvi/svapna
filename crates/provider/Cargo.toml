@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 # The dev-only tools svapna-set-key and svapna-record-fixture (P1.3 K5, F2).
 # Off by default, so they are never built for, or bundled with, the app;

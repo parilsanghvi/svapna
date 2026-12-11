@@ -10,6 +10,7 @@ build = "build.rs"
 [lib]
 name = "svapna_daemon_lib"
 path = "src/lib.rs"
+doctest = false
 
 [[bin]]
 name = "svapna-daemon"

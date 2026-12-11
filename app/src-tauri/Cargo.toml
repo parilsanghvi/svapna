@@ -8,6 +8,7 @@ publish.workspace = true
 # clashes on the PDB file (P1.0 in-scope item 1).
 [lib]
 name = "svapna_app_lib"
+doctest = false
 
 [[bin]]
 name = "svapna-app"

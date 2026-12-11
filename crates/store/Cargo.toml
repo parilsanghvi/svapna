@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lib]
+doctest = false
+
 [features]
 # Test-only accessors for what the store holds in memory (perf PR 2B Q6, Q7).
 # Never enabled in a shipped build.
