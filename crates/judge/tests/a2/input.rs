@@ -705,6 +705,16 @@ async fn t44_strong_evidence() {
             false,
         ),
         (
+            "JI-MS+T not fully parsed",
+            not_fully_parsed(with_task_allow(ji_ms())),
+            false,
+        ),
+        (
+            "JI-MCP+M not fully parsed",
+            not_fully_parsed(with_mcp(ji_mcp())),
+            false,
+        ),
+        (
             "JI-MS+E no simpleCommands",
             {
                 let mut i = with_rule(ji_ms(), "x", RuleMatch::Exact);

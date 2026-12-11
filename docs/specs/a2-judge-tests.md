@@ -469,7 +469,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 | JI-FILE with one exact rule (zero simple commands) | yes (I7: a file tool action has none, so it counts) |
 | JI-MS+E and JI-MS+P with `fullyParsed: false` | no (I7, 8ef540e: a not-fully-parsed action never holds strong evidence) |
 | JI-MS+E with `fullyParsed: true` and no `simpleCommands` | no (I7: a shell action counts only with `simpleCommands` present) |
-| JI-MS+T and JI-MCP+M with `fullyParsed: false` | open, Q26: not asserted until settled |
+| JI-MS+T and JI-MCP+M with `fullyParsed: false` | no (I7, Q26: a not-fully-parsed action never holds strong evidence of any kind, task allows and MCP pre-approvals included) |
 
 - [U] Each row through `has_strong_evidence`, and through S3's cap with `ALLOW machineState` (yes gives `ALLOW-S(machineState)`, no gives `ASK(machineState)`).
 - [U] Every row's evidence is still rendered in full for the judge, whatever the answer.
@@ -810,7 +810,7 @@ Not covered here, by design: light and strong latency, the five-sends repeatabil
 
 ## Spec questions
 
-All questions but Q26 are resolved: each such row ends with the spec clause that now settles it, and the cases follow it. Q26 came from the 8ef540e wording and waits on the reviewer.
+All questions are resolved: each row ends with the spec clause or ruling that now settles it, and the cases follow it.
 
 | Q | Question | Default tested |
 | --- | --- | --- |
@@ -839,4 +839,4 @@ All questions but Q26 are resolved: each such row ends with the spec clause that
 | Q23 | I4 counts caps in scalar values, and a light allow's input and the strong input are the same rendering. Is the 24,000 cap (about 8K tokens) checked once for both stages? | Once; both stages get the same bytes (decide form and chat form of one rendering). Resolved by I4 (checked once for both stages). |
 | Q24 | (Note.) A2-A9 and Z6 say `high`; A2-A3 says "no config warning". With Paril's W2 and W3, A2-A3's assertion is general; tests apply CW to every case. | As written. Resolved by none needed. |
 | Q25 | I7 "at most one simple command": a file tool action has none. Does an exact read or write rule, or a pin, on a `read_file` action count as strong evidence? | Yes (zero is at most one) (T-A2-44). Resolved by I7. |
-| Q26 | I7 (8ef540e) says "a not-fully-parsed action never holds strong evidence", inside the clause about rules and pins. Does "never" also cover a `taskAllows` or `mcpPreapproved` entry on a not-fully-parsed shell action, or only the rule and pin branch? The code (7780776) counts a task allow or pre-approved MCP tool whatever the parse. | Open: T-A2-44's two rows for it are not asserted until settled. |
+| Q26 | I7 (8ef540e) says "a not-fully-parsed action never holds strong evidence", inside the clause about rules and pins. Does "never" also cover a `taskAllows` or `mcpPreapproved` entry on a not-fully-parsed shell action, or only the rule and pin branch? The code (7780776) counted a task allow or pre-approved MCP tool whatever the parse. | No strong evidence of any kind, task allows and MCP pre-approvals included (T-A2-44). Resolved by the ruling on Q26 (I7, the stricter reading). |
