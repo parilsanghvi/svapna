@@ -1,7 +1,6 @@
 //! The system prompt (PV1 to PV4, PN2, CP1): T-PV-01 to 04, 16 [S], T-CB-26 [S].
 
-use svapna_agent::prompt::{SYSTEM_PROMPT_SOURCE, class_lines, system_prompt};
-use svapna_judge::ClassTable;
+use svapna_agent::prompt::{SYSTEM_PROMPT_SOURCE, system_prompt};
 
 /// The prompt as it stood on c9b01d4 (BASE).
 const BASE: &str = include_str!("../fixtures/prompt_v4/system-v3.md");
@@ -10,10 +9,6 @@ const PV2: &str = "- Put calls that don't depend on each other in the same turn:
 const PV3: &str = "- Call `finish_task` once what the user asked for is done, including when you have answered their question. You can make it the last call of the same turn as your final check: it runs only if every earlier call in that turn succeeded, and otherwise it isn't run and you carry on.";
 const CP1: &str = "- After a task is finished, file contents and long results from earlier tasks are shortened. Read a file again before you edit it or rely on it.";
 const LOOK: &str = "- Look before you act.";
-/// A3 T2's lines, after the Permissions bullet that ends with DENIED (prompt v5).
-const DENIED: &str = "let the user decide.";
-const T2_FIRST: &str = "- Some actions may be blocked, or may wait for the user, because of what they could do. These are the kinds of action that are checked:";
-const T2_LAST: &str = "- A blocked action stays blocked for the rest of the task. Don't try it again or work around it; ask the user in the chat instead.";
 const FINISHING: &str = "Finishing a task:";
 
 fn version(text: &str) -> u32 {
@@ -36,16 +31,16 @@ fn finishing(text: &str) -> Vec<&str> {
 /// T-PV-01 (PV1, H1, P1.4 C2): `version:` is BASE's plus one, the file LF with no BOM, and the loader returns it.
 #[test]
 fn t01_version_and_bytes() {
-    let nv = version(BASE) + 2;
-    assert_eq!(nv, 5, "H1: 4 on c9b01d4; A3 T2 raised it to 5");
-    assert_eq!(SYSTEM_PROMPT_SOURCE.lines().next(), Some("version: 5"));
+    let nv = version(BASE) + 1;
+    assert_eq!(nv, 4, "H1: 4 on c9b01d4");
+    assert_eq!(SYSTEM_PROMPT_SOURCE.lines().next(), Some("version: 4"));
     assert!(!SYSTEM_PROMPT_SOURCE.contains('\r'));
     assert!(SYSTEM_PROMPT_SOURCE.ends_with('\n'));
     assert!(!SYSTEM_PROMPT_SOURCE.starts_with('\u{feff}'));
     assert_eq!(system_prompt().expect("prompt").version, nv);
 }
 
-/// T-PV-02, T-CB-26 (PV1, PV4, CP1): the prompt is BASE with the version raised, PV2 added after "Look before you act.", the first "Finishing a task" bullet replaced by PV3 and CP1 added at the end of that section, and A3 T2's lines after the denial bullet; every other byte is BASE's.
+/// T-PV-02, T-CB-26 (PV1, PV4, CP1): the prompt is BASE with the version raised, PV2 added after "Look before you act.", the first "Finishing a task" bullet replaced by PV3 and CP1 added at the end of that section; every other byte is BASE's.
 #[test]
 fn t02_only_the_changed_lines() {
     let base_first = finishing(BASE)[0];
@@ -53,7 +48,7 @@ fn t02_only_the_changed_lines() {
     let mut want = Vec::new();
     for (i, line) in BASE.lines().enumerate() {
         if i == 0 {
-            want.push("version: 5".to_owned());
+            want.push("version: 4".to_owned());
         } else if line == base_first {
             want.push(PV3.to_owned());
         } else {
@@ -64,12 +59,6 @@ fn t02_only_the_changed_lines() {
         }
         if line.starts_with(LOOK) {
             want.push(PV2.to_owned());
-        }
-        if line.ends_with(DENIED) {
-            want.push(T2_FIRST.to_owned());
-            let classes = class_lines(ClassTable::shipped());
-            want.extend(classes.lines().map(str::to_owned));
-            want.push(T2_LAST.to_owned());
         }
     }
     let want = format!("{}\n", want.join("\n"));

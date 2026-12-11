@@ -547,7 +547,7 @@ async fn t22_repair_adds_the_note_once() {
                 let text = std::fs::read_to_string(&p).expect("tasks");
                 std::fs::write(
                     &p,
-                    text.replace("\"systemPromptVersion\":5", "\"systemPromptVersion\":3"),
+                    text.replace("\"systemPromptVersion\":4", "\"systemPromptVersion\":3"),
                 )
                 .expect("version 3");
             }

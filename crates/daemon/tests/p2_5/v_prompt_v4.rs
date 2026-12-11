@@ -232,7 +232,7 @@ async fn t15_versions_in_records() {
     let t = task_of(&go(&d, &mut c, &chat).await);
     let open = trecs(&d, &chat, "");
     assert_eq!(open.len(), 1);
-    assert_eq!(open[0]["systemPromptVersion"], 5, "a: 5 since A3 T2");
+    assert_eq!(open[0]["systemPromptVersion"], 4, "a");
     drop(c);
     let id = chat.clone();
     let d = crash_at(&w, d, &opts, |home: &Path| {
@@ -240,7 +240,7 @@ async fn t15_versions_in_records() {
         let text = std::fs::read_to_string(&p).expect("tasks");
         std::fs::write(
             &p,
-            text.replace("\"systemPromptVersion\":5", "\"systemPromptVersion\":3"),
+            text.replace("\"systemPromptVersion\":4", "\"systemPromptVersion\":3"),
         )
         .expect("seed version 3");
     })
@@ -263,5 +263,5 @@ async fn t15_versions_in_records() {
     let _ = go(&d, &mut c, &chat).await;
     let open = trecs(&d, &chat, "");
     assert_eq!(open.len(), 2);
-    assert_eq!(open[1]["systemPromptVersion"], 5, "the next task");
+    assert_eq!(open[1]["systemPromptVersion"], 4, "the next task");
 }
