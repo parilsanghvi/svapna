@@ -58,7 +58,13 @@ export interface NotificationItem {
   params: unknown;
 }
 
-export type BatchItem = ConnectionItem | NotificationItem;
+// A4 W4: a click on the waiting notification for this pending ask.
+export interface WaitingClickedItem {
+  kind: "waitingClicked";
+  pendingAskId: string;
+}
+
+export type BatchItem = ConnectionItem | NotificationItem | WaitingClickedItem;
 
 export interface EventBatch {
   batchId: number;

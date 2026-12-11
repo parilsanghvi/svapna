@@ -318,6 +318,8 @@ export class AppStore {
   private applyItem(item: BatchItem): void {
     if (item.kind === "connection") {
       this.onConnection(item);
+    } else if (item.kind === "waitingClicked") {
+      this.openWaitingAsk(item.pendingAskId);
     } else {
       this.onNotification(item.method, item.params);
     }
@@ -1030,11 +1032,24 @@ export class AppStore {
         bestAt = at;
       }
     }
-    if (best === null) {
-      return;
+    if (best !== null) {
+      this.reveal(best);
     }
-    this.set({ reveal: best });
-    this.openChat(best);
+  }
+
+  // A4 W4: a notification click opens its chat as Ctrl+J does; an answered or gone prompt opens nothing.
+  openWaitingAsk(pendingAskId: string): void {
+    const chat = Object.values(this.state.sidebar).find(
+      ({ info }) => info.pendingAsk && info.pendingAskId === pendingAskId,
+    );
+    if (chat !== undefined) {
+      this.reveal(chat.info.chatId);
+    }
+  }
+
+  private reveal(chatId: string): void {
+    this.set({ reveal: chatId });
+    this.openChat(chatId);
   }
 
   revealed(): void {

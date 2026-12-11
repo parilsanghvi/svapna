@@ -166,17 +166,30 @@ impl Notifier for SystemNotifier {
         })
     }
 
-    fn show(&self, title: &str, body: &str) {
+    fn show(&self, number: i32, title: &str, body: &str) {
         if let Err(e) = self
             .0
             .notification()
             .builder()
+            .id(number)
             .title(title)
             .body(body)
             .show()
         {
             tracing::warn!(error = %e, "waiting notification failed");
         }
+    }
+}
+
+/// A4 W4: a click on the waiting notification brings the window forward, then the window opens the chat as Ctrl+J does.
+fn on_waiting_click(app: &AppHandle, notice: &WaitingNotice, relay: &Relay, number: Option<i32>) {
+    if let Some(w) = app.get_webview_window(MAIN_WINDOW) {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    if let Some(id) = number.and_then(|n| notice.clicked(n)) {
+        relay.waiting_clicked(id);
     }
 }
 
@@ -409,9 +422,19 @@ pub fn run() {
                 daemon_log: svapna_ipc::home::log_path(&home),
             });
             app.manage(Arc::clone(&relay));
-            app.manage(Arc::new(WaitingNotice::new(Arc::new(SystemNotifier(
+            let notice = Arc::new(WaitingNotice::new(Arc::new(SystemNotifier(
                 app.handle().clone(),
-            )))));
+            ))));
+            app.manage(Arc::clone(&notice));
+            let (handle, clicks) = (app.handle().clone(), Arc::clone(&relay));
+            app.notification().on_action(move |performed| {
+                if performed.action_id() == "tap" {
+                    let number = performed
+                        .notification()
+                        .map(tauri_plugin_notification::ActiveNotification::id);
+                    on_waiting_click(&handle, &notice, &clicks, number);
+                }
+            })?;
             #[cfg(feature = "test-seam")]
             app.add_capability(include_str!("../test-seam-capability.json"))?;
             build_window(app, &relay)?;
