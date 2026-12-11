@@ -102,7 +102,7 @@ All bars are judged on a complete, frozen held-out run with `N` = 5 and A2's def
 ## What the results gate (M)
 
 - **M1** A2's `lightFinal` constant is true only with a passing light-final run (B3, K4). It applies to whatever decide model fills `judgeLight`; a chat-method light stage is never final (A2 J3).
-- **M2** A3's `AUTO_RELEASED` constant is true only with a passing ship run (B1, B2, K5). Until then a release build reports `autoAvailability: off` and Auto stays out of the Shift+Tab cycle; a debug-profile build reports `dev` and can reach it (A3 M6, A4 M2).
+- **M2** A3's `AUTO_RELEASED` constant is true only with a passing ship run (B1, B2, K5). Until then a release build reports `autoAvailability: off` and Auto stays out of the Shift+Tab cycle; a debug-profile build reports `dev` and can reach it (A3 M6, A4 M2). (Superseded, Paril 11 Dec: Auto was released ahead of A5, so `AUTO_RELEASED` is true before any ship run; K5's check applies once A5 runs.)
 
 ## Shadow switch (S)
 

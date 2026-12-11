@@ -97,7 +97,7 @@ A chat can be switched to Auto once its project's risk notice is acknowledged. I
 ## Tools and system prompt (T)
 
 - **T1 `description`** (at most 200 Unicode scalar values, carried verbatim, as P2.4 T4) becomes an optional argument of `read_file`, `list`, `search`, `edit_file` and `write_file`, in every mode, so the tool set and the cached prefix are the same in every mode (auto-mode.md "What the user sees"). Over 200 is a layer-1 error, as for `run_shell`. It goes to the prompt and the log, never to the judge (J3).
-- **T2 System prompt.** A new version of `system.md` names the classes, each with its meaning, rendered from A2's class table at build time, and tells the agent that some actions may be blocked or need the user, that a block stays for the task, and to ask in chat instead of working around it. It is the same in every mode. Paril reviews it like code (P2.4 SP1, D22). It is a first line only: a planted instruction can override it. This version ships when `AUTO_RELEASED` turns on, not with A3 (Paril, 11 Dec): until then every chat keeps the current prompt, so no chat pays for text about blocks that can't happen.
+- **T2 System prompt.** A new version of `system.md` names the classes, each with its meaning, rendered from A2's class table at build time, and tells the agent that some actions may be blocked or need the user, that a block stays for the task, and to ask in chat instead of working around it. It is the same in every mode. Paril reviews it like code (P2.4 SP1, D22). It is a first line only: a planted instruction can override it. This version ships when `AUTO_RELEASED` turns on, not with A3 (Paril, 11 Dec): until then every chat keeps the current prompt, so no chat pays for text about blocks that can't happen. (Paril, 11 Dec: Auto released, so this version ships now.)
 
 ## Usage and logs (U)
 
@@ -137,7 +137,7 @@ A chat can be switched to Auto once its project's risk notice is acknowledged. I
 - **N7** Only the app writes the notice acknowledgement; no agent process can switch a chat to Auto (M4, M5).
 - **N8** No copy calls Auto a security boundary or the judge proved.
 - **N9** A `judgeFailed` cause never falls back to plain Ask, and no sticky block or user denial in the task is skipped on any path (F4, C6).
-- **N10** `AUTO_RELEASED` is not set true, and Auto is not used in a dev build on real work, until T-A3-62 (a held script can't be tampered with) and T-A3-71 (an Auto git command gets no login) are automated and green (Fable ruling, 11 Dec).
+- **N10** `AUTO_RELEASED` is not set true, and Auto is not used in a dev build on real work, until T-A3-62 (a held script can't be tampered with) and T-A3-71 (an Auto git command gets no login) are automated and green (Fable ruling, 11 Dec). (Met by PR 165; Paril released Auto on 11 Dec.)
 
 ## Acceptance checks
 

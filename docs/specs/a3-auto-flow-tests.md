@@ -8,7 +8,7 @@ Decisions by Paril or the reviewer that are not all in the spec text yet are tes
 - **P-K1** K1's held `.exe` check passed. Caveat: the DLLs beside the exe are not held. That is a known limit written below, not a case.
 - **P-RP** No new `RuleProblem` (Q1, A3 PR3, A1 N6): a rules file holding a `judge` verdict is `unreadable` under P2.4 R5, reported as R5 reports any unknown verdict.
 - **P-S2** Held handles also close when the verdict is a deny (S2; already in the spec text).
-- **P-A5** A5 is postponed: no live call in any A3 test, `AUTO_RELEASED = false` and `lightFinal = false` stay.
+- **P-A5** A5 is postponed: no live call in any A3 test, `AUTO_RELEASED = false` and `lightFinal = false` stay. (Paril, 11 Dec: `AUTO_RELEASED` is now true; `lightFinal` stays false and tests still make no live call.)
 - **P-TL** The judge's strong thinking level is `medium` (A2 Z6). A3 checks it only where a real judge runs under FP.
 - **P-CW** A2's judge reads `models.judgeLight` and `models.judgeStrong` with no `models.wake` fallback, and A3 reports the store's and the judge's config warnings together.
 

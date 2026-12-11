@@ -317,7 +317,7 @@ fn t58_written_lengths_match() {
     assert!(row.contains("under the 4,096-token minimum for an implicit cache hit"));
 }
 
-/// T-A2-72 [S]: the shipped `lightFinal` is false; A3's `AUTO_RELEASED`, once it exists, is false.
+/// T-A2-72 [S]: the shipped `lightFinal` is false; A3's `AUTO_RELEASED` is declared once, true since Paril released Auto (11 Dec).
 #[test]
 fn t72_shipped_constants_false() {
     assert!(CLASSES_TOML.contains("\nlightFinal = false\n"));
@@ -332,7 +332,7 @@ fn t72_shipped_constants_false() {
                 .starts_with("const AUTO_RELEASED")
         }) {
             declared += 1;
-            assert!(line.contains("= false;"), "{}: {line}", path.display());
+            assert!(line.contains("= true;"), "{}: {line}", path.display());
         }
     }
     assert_eq!(declared, 1, "one AUTO_RELEASED declaration");

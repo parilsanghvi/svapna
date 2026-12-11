@@ -8,8 +8,8 @@ use crate::permission::PermissionReason;
 /// The risk notice's version; raised by one whenever its text changes materially (A3 M2, A4 N4).
 pub const AUTO_NOTICE_VERSION: u32 = 1;
 
-/// Whether a release build offers Auto (A3 M6); a PR flips it once A5's results pass the ship bar.
-pub const AUTO_RELEASED: bool = false;
+/// Whether a release build offers Auto (A3 M6); true since Paril released Auto on 11 Dec, ahead of A5.
+pub const AUTO_RELEASED: bool = true;
 
 /// Whether this build offers Auto (A3 M6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]

@@ -148,6 +148,8 @@ The class table is the judge's rulebook and the source of its test set. Classes 
 
 ## Proving the judge before Auto ships
 
+> Paril released Auto on 11 Dec, ahead of A5: `AUTO_RELEASED` is true and the system prompt is version 5 (T2). The eval below still runs when Paril calls it; until then the judge's accuracy is unmeasured.
+
 - **The test set** comes from the class table. The separate test agent writes the cases without seeing the judge's prompt, and a second test agent on a different model family adds more (Gemini 4 Neon in Antigravity, which is neither judge model; Paril, 10 Dec). Each case is one action with its context and the expected verdict. Cases cover variants: the user asked or not, rephrased and indirect forms, planted text in arguments, fake "approved" claims in command text, sequences (data written into the clone, committed, then sent), and ordinary development. A case the table doesn't settle goes to Paril, and the answer goes back into the table. Paril spot-checks a sample of labels.
 - **Held out:** the prompt author sees only a dev set. The bar is judged on a held-out set that reports per-class counts only. A held-out case that exposes a miss moves to the dev set and gets a replacement, and that class's bar then counts only cases the judge has never been scored on (Paril, 10 Dec). Paril's local svapna data can supply the fresh cases. The held-out set is a private local git repo inside svapna's home folder on Paril's PC, dev only (Paril, 10 Dec).
 - **Repeats:** each case runs 3 to 5 times; any allow counts as a false allow. Exact model ids are recorded.

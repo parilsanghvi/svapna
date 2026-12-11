@@ -5,7 +5,7 @@ Test agent, 10 Dec. Source: `docs/specs/a2-judge.md` on `main` at 5f07a77 (read 
 Paril's calls of 10 Dec that change the spec, written into `a2-judge.md` in the A2 PR, are tested here as if already written:
 
 - **P-TL** The strong stage's `thinkingLevel` default is `medium`, not `high`, still pinned and sent explicitly on every strong call (changes S1's reference, Z6 and A2-A9). No temperature anywhere.
-- **P-A5** A5 is postponed: no live API call anywhere in A2's tests. Every test uses fakes, fixtures and recorded responses. `AUTO_RELEASED` and `lightFinal` stay `false` by default.
+- **P-A5** A5 is postponed: no live API call anywhere in A2's tests. Every test uses fakes, fixtures and recorded responses. `AUTO_RELEASED` and `lightFinal` stay `false` by default. (Paril, 11 Dec: `AUTO_RELEASED` is now true; `lightFinal` stays false and tests still make no live call.)
 - **P-SH** judge-shadow is skipped (it belongs to A5): no case here tests it.
 
 Fable's rulings on the questions at the end, and Paril's `medium` level, are written into the A2 spec edits and into `a2-judge.md`; every case below follows them. The Spec questions table names the clause that settles each question.
