@@ -463,18 +463,24 @@ async fn t85_judge_verdict_rule() {
     let mut c = a.ready().await;
     let ca = chat_in(&a, &mut c, &w, "auto").await;
     rules_outside(&a, &ca.project, &judge_rule_text());
-    a.fj.out(allow_l());
-    a.fj.out(ask("machineState"));
     script(&a, vec![rs("echo npm-test"), rs("npm test")]);
     let ev = run(&a, &mut c, &ca.id, always("deny")).await;
     let asked = events_of(&ev, "permissionAsked");
-    assert_eq!(asked.len(), 1, "{asked:?}");
-    assert!(
-        !asked[0]["offers"]
-            .as_array()
-            .expect("o")
-            .contains(&json!("alwaysAllow"))
+    assert_eq!(
+        asked.len(),
+        2,
+        "the allow rule beside it doesn't apply: {asked:?}"
     );
+    for p in &asked {
+        assert!(
+            !p["offers"]
+                .as_array()
+                .expect("o")
+                .contains(&json!("alwaysAllow")),
+            "{p}"
+        );
+    }
+    assert_eq!(a.fj.calls(), 0, "F1: judged in Ask, no judge call");
     for input in a.fj.inputs.lock().expect("i").iter() {
         assert!(input.evidence.user_rules.is_empty());
     }
@@ -488,7 +494,6 @@ async fn t85_judge_verdict_rule() {
 
 /// T-A3-85 [D]: while the rules are unreadable every action asks, reads too.
 #[tokio::test]
-#[ignore = "A3 case question: T-A3-85 expects every action to ask, reads too, while a judge-verdict rule makes the rules unreadable; in Auto an in-clone read_file runs with no prompt, the same as with any unreadable rules file (P2.4 R5's handling, not the judge verdict)"]
 async fn t85_reads_ask_while_unreadable() {
     let w = World::new("t85r");
     let a = A::start(&w, "t85r", &Opts::default());
@@ -498,6 +503,7 @@ async fn t85_reads_ask_while_unreadable() {
     script(&a, vec![one("read_file", &json!({ "path": "README.md" }))]);
     let ev = run(&a, &mut c, &ca.id, always("deny")).await;
     assert_eq!(events_of(&ev, "permissionAsked").len(), 1);
+    assert_eq!(a.fj.calls(), 0);
 }
 
 /// T-A3-86 [D]: a store warning and A2 R3's warning reach a new connection together, each once.

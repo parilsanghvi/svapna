@@ -124,25 +124,20 @@ async fn t20_structural_and_in_clone() {
     nj(&a, &ca.id, &ev);
 }
 
-/// T-A3-20 [D]: an empty command prompts `structural` with no reasons and allow once and deny (A1 M4).
+/// T-A3-20 [D]: an empty command gets P2.3 X4's error and no prompt; FJ-0 (F1, Fable ruling 11 Dec).
 #[tokio::test]
-#[ignore = "A3 mismatch: T-A3-20 expects RS(\"\") to prompt structural with reasons [] and AO (A1 M4); the call gets the layer-1 error 'the command is empty, so nothing was run' with no prompt"]
 async fn t20_empty_command() {
     let (_w, a, mut c, ca) = auto("t20e", &Opts::default()).await;
     script(&a, vec![rs("")]);
     let ev = run(&a, &mut c, &ca.id, always("deny")).await;
-    let asked = events_of(&ev, "permissionAsked");
+    assert!(events_of(&ev, "permissionAsked").is_empty());
     assert_eq!(
-        asked.len(),
-        1,
-        "a prompt for the empty command: {:?}",
-        results(&a, &ca.id)
+        results(&a, &ca.id).pop().expect("a result"),
+        (
+            "error".to_owned(),
+            "the command is empty, so nothing was run. Use a smaller command, or write a script file in the workspace and run that.".to_owned()
+        )
     );
-    assert_eq!(
-        asked[0]["stop"],
-        json!({ "kind": "structural", "reasons": [] })
-    );
-    assert_eq!(asked[0]["offers"], json!(AO));
     assert_eq!(a.fj.calls(), 0);
 }
 

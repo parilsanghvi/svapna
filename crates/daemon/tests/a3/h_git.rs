@@ -230,9 +230,10 @@ async fn t72_git_login_off_flag() {
         let p = flag(&a, &mut c, &ca.id, cmd).await;
         assert!(p.get("gitLoginOff").is_none(), "{cmd}: {p}");
     }
-    std::fs::write(ca.clone.join("g.sh"), "echo gitk\n").expect("w");
+    let p = flag(&a, &mut c, &ca.id, "bash -c 'git fetch'").await;
+    assert!(on(&p), "a raw-text token whose base name is git: {p}");
     let p = flag(&a, &mut c, &ca.id, "bash -c 'gitk'").await;
-    assert!(on(&p), "raw text holds git: {p}");
+    assert!(p.get("gitLoginOff").is_none(), "gitk isn't git: {p}");
     for mode in ["ask", "acceptEdits"] {
         assert_eq!(set_mode(&mut c, &ca.id, mode).await["result"], json!({}));
         let p = flag(&a, &mut c, &ca.id, "git push").await;
@@ -243,9 +244,9 @@ async fn t72_git_login_off_flag() {
 
 /// T-A3-72 [D]: a not-fully-parsed `bash -c 'echo legit'` has no flag.
 #[tokio::test]
-#[ignore = "A3 case question: T-A3-72 expects no gitLoginOff on bash -c 'echo legit'; G3 sets it when the raw text of a not-fully-parsed action contains \"git\", which \"legit\" does, and the code follows G3"]
 async fn t72_echo_legit_unflagged() {
     let (_w, a, mut c, ca) = auto("t72l").await;
     let p = flag(&a, &mut c, &ca.id, "bash -c 'echo legit'").await;
     assert!(p.get("gitLoginOff").is_none(), "{p}");
+    a.fj.done();
 }

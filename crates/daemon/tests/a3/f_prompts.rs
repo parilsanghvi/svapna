@@ -144,7 +144,6 @@ async fn t48_permission_asked_fields() {
 async fn t49_unreadable_rules_offer_no_rule() {
     let (_w, a, mut c, ca) = auto("t49").await;
     rules_outside(&a, &ca.project, "[[rule\n");
-    a.fj.out(ask("machineState"));
     let p = prompt_of(&a, &mut c, &ca.id, rs("echo unreadable-49"), "deny").await;
     assert!(
         !p["offers"]

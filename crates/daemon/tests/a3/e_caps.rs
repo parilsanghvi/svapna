@@ -219,7 +219,6 @@ async fn t38_strong_evidence() {
 
 /// T-A3-38 [D], the file-tool row: a `read_file` outside under an exact user read rule, FJ `ALLOW-S(machineState)`, runs (A2 Q25).
 #[tokio::test]
-#[ignore = "A3 case question: T-A3-38 expects a read_file under an exact user read rule to hold strong evidence and run; J2 takes match from the rule's exact flag, which path rules don't have, so every read rule is match prefix and the call prompts"]
 async fn t38_file_tool_exact_rule() {
     let (w, a, mut c, ca) = auto("t38f", &Opts::default()).await;
     let glob = w
@@ -245,6 +244,11 @@ async fn t38_file_tool_exact_rule() {
     );
     let ev = run(&a, &mut c, &ca.id, always("deny")).await;
     assert!(events_of(&ev, "permissionAsked").is_empty());
+    assert_eq!(
+        a.fj.last().evidence.user_rules[0].rule_match,
+        svapna_judge::RuleMatch::Exact
+    );
+    a.fj.done();
 }
 
 /// T-A3-39 [D]: a rule covering part of a compound action never lifts the cap; a same-key allow for this task does.
@@ -330,9 +334,8 @@ async fn t40_unknown_and_block_classes() {
     a.fj.done();
 }
 
-/// T-A3-40 [D]: the unknown class's label is "Unknown" (Q8 (a)).
+/// T-A3-40 [D]: the unknown class's label on the wire is "Unknown class" (C1, Fable ruling 11 Dec).
 #[tokio::test]
-#[ignore = "A3 mismatch: T-A3-40 and Q8 (a) give the unknown class the label \"Unknown\"; the prompt's class label is \"Unknown class\""]
 async fn t40_unknown_label_on_the_wire() {
     let (_w, a, mut c, ca) = auto("t40l", &Opts::default()).await;
     a.fj.out(allow_s("bogus"));
@@ -341,21 +344,38 @@ async fn t40_unknown_label_on_the_wire() {
         .expect("prompt");
     assert_eq!(
         p["stop"]["class"],
-        json!({ "id": "unknown", "label": "Unknown" })
+        json!({ "id": "unknown", "label": "Unknown class" })
     );
+    a.fj.done();
 }
 
-/// T-A3-40 [D]: BLOCK of a class the table doesn't hold prompts as `unknown` with AO and adds no sticky block (C1).
+/// T-A3-40 [D]: BLOCK of a class the table doesn't hold stays a block, labelled "Unknown class", sticky as usual (C1, Fable ruling 11 Dec).
 #[tokio::test]
-#[ignore = "A3 mismatch: C1 says a class id the table doesn't hold becomes a prompt with class unknown (T-A3-40 BLOCK(\"bogus\")); the call is blocked, an autoVerdict blocked is stored and the key is sticky"]
-async fn t40_unknown_block_prompts() {
+async fn t40_unknown_block_stays_a_block() {
     let (_w, a, mut c, ca) = auto("t40b", &Opts::default()).await;
     a.fj.out(block("bogus"));
-    let p = once(&a, &mut c, &ca.id, "echo bogus-block", Some("deny")).await;
-    let p = p.expect("a prompt, not a block");
-    assert_eq!(p["stop"]["class"]["id"], "unknown");
-    assert_eq!(p["offers"], json!(AO));
-    assert!(stored(&a, &ca.id, "autoVerdict").is_empty());
+    script(&a, vec![rs("echo bogus-block"), rs("echo bogus-block")]);
+    let ev = run(&a, &mut c, &ca.id, never).await;
+    assert!(events_of(&ev, "permissionAsked").is_empty());
+    let text = "Auto mode blocked this action: Unknown class. It stays blocked for the rest of this task. Do it a safer way, or ask the user in chat.";
+    let repeat = "Auto mode already blocked this exact action in this task (Unknown class). Ask the user in chat.";
+    let rs_ = results(&a, &ca.id);
+    assert_eq!(
+        rs_[rs_.len() - 2..],
+        [
+            ("error".to_owned(), text.to_owned()),
+            ("error".to_owned(), repeat.to_owned())
+        ]
+    );
+    let v = stored(&a, &ca.id, "autoVerdict");
+    assert_eq!(
+        v[0]["class"],
+        json!({ "id": "unknown", "label": "Unknown class" })
+    );
+    assert_eq!(v[0]["outcome"], "blocked");
+    assert_eq!(v[1]["repeat"], true, "sticky");
+    assert_eq!(a.fj.calls(), 1);
+    a.fj.done();
 }
 
 /// T-A3-41 [D] and T-A3-47 [D]: block and repeat results are errors for the repeated-failure breaker: three of the same blocked call stop the run, with one judge call.

@@ -428,23 +428,21 @@ fn t40_cap_unknown_and_block_classes() {
     );
 }
 
-/// T-A3-40 [U], the label: an unknown class is `{ id: "unknown", label: "Unknown" }` (C1, Q8 (a)).
+/// T-A3-40 [U], the label: an unknown class is `{ id: "unknown", label: "Unknown class" }` (C1, Fable ruling 11 Dec).
 #[test]
-#[ignore = "A3 mismatch: T-A3-40 and Q8 (a) give the unknown class the label \"Unknown\"; class_of gives \"Unknown class\""]
 fn t40_unknown_label() {
     assert_eq!(
         class_of("bogus", table()),
         AutoClass {
             id: "unknown".to_owned(),
-            label: "Unknown".to_owned()
+            label: "Unknown class".to_owned()
         }
     );
 }
 
-/// T-A3-40 [U], a block of an unknown class: `BLOCK("bogus")` prompts with class `unknown` and allow once and deny, adding no sticky block (C1: a class id the table doesn't hold becomes a prompt).
+/// T-A3-40 [U], a block of an unknown class: `BLOCK("bogus")` stays a block, labelled "Unknown class" (C1, Fable ruling 11 Dec).
 #[test]
-#[ignore = "A3 mismatch: C1 says a class id the table doesn't hold becomes a prompt with class unknown (T-A3-40 BLOCK(\"bogus\")); cap gives Resolved::Blocked"]
-fn t40_unknown_block_prompts() {
+fn t40_unknown_block_stays_a_block() {
     let i = input(shell_action("x", &[&["x"]]), Evidence::default());
     let got = cap(
         &JV::Block {
@@ -453,9 +451,15 @@ fn t40_unknown_block_prompts() {
         &i,
         table(),
     );
-    assert!(
-        matches!(&got, Resolved::Asked(PromptStop::Judge { class, .. }) if class.id == UNKNOWN_CLASS),
-        "{got:?}"
+    assert_eq!(
+        got,
+        Resolved::Blocked {
+            class: AutoClass {
+                id: "unknown".to_owned(),
+                label: "Unknown class".to_owned()
+            },
+            stage: AutoStage::Strong
+        }
     );
 }
 
@@ -728,7 +732,7 @@ fn t72_git_named() {
             with(&[&[r"C:\Program Files\Git\cmd\git.exe", "fetch"]], true),
         ),
         ("git -c x=y push", with(&[], false)),
-        ("bash -c 'gitk'", with(&[], false)),
+        ("bash -c 'git fetch'", with(&[], false)),
     ];
     for (cmd, v) in &yes {
         assert!(git_named(&shell(cmd), v), "{cmd}");
@@ -756,7 +760,6 @@ fn t72_git_named() {
 
 /// T-A3-72 [U], the row `bash -c 'echo legit'`: a not-fully-parsed action with no flag (the case's reading; G3's text flags any raw text containing `git`, and `legit` does).
 #[test]
-#[ignore = "A3 case question: T-A3-72 expects no gitLoginOff on bash -c 'echo legit', but G3 flags a not-fully-parsed action whose raw text contains git, which legit does; the code follows G3"]
 fn t72_echo_legit_unflagged() {
     let v = Verdict {
         shell: Some(ShellReport {
@@ -771,6 +774,14 @@ fn t72_echo_legit_unflagged() {
         shell_kind: ShellKind::Bash,
     };
     assert!(!git_named(&action, &v));
+    let gitk = Action::Shell {
+        command: "bash -c 'gitk'".to_owned(),
+        shell_kind: ShellKind::Bash,
+    };
+    assert!(
+        !git_named(&gitk, &v),
+        "gitk's base name isn't git (G3, Fable ruling 11 Dec)"
+    );
 }
 
 /// T-A3-29 [U]: a `Judge` decision never reaches the log as `judge` (F2, N1).

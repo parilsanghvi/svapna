@@ -261,25 +261,6 @@ async fn t59_open_for_writing_asks() {
     assert_eq!(ans["pins"][0]["path"], "build.sh", "{ans}");
 }
 
-/// T-A3-59 [L]: `bash big.dat` under `filter=lfs` with no driver, bytes as in BASE, is not known.
-#[tokio::test]
-#[ignore = "A3 case question: T-A3-59's lfs row needs a clone of a checkout with filter=lfs; P2.2 Q4 makes such a checkout read-only, so the chat gets no clone and the row can't be reached"]
-async fn t59_lfs_asks() {
-    let w = World::new("t59l");
-    commit(
-        &w,
-        &[
-            (".gitattributes", b"* text=auto\nbig.dat filter=lfs -text\n"),
-            ("big.dat", b"echo big\n"),
-        ],
-    );
-    let a = A::start(&w, "t59l", &Opts::default());
-    let mut c = a.ready().await;
-    let ca = chat_in(&a, &mut c, &w, "auto").await;
-    assert!(!known(&a, &mut c, &ca.id, "bash big.dat").await);
-    a.fj.done();
-}
-
 /// T-A3-61 [L]: handles close when the call won't run, and a held script can't be written while it runs.
 #[tokio::test]
 async fn t61_handles_close() {
