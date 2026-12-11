@@ -3111,6 +3111,12 @@ pub async fn set_mode(shared: &Shared, params: Option<&Value>) -> Result<Value, 
     let p: ChatSetModeParams = params_as(params)?;
     let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
     known(shared, &id).await?;
+    // WIP (A3 M7): until the notice check is built, nothing switches a chat to Auto.
+    if p.mode == ChatMode::Auto {
+        return Err(ChatError::Reason(
+            InvalidParamsReason::NoticeNotAcknowledged,
+        ));
+    }
     let store = Arc::clone(&shared.store);
     let hub = Arc::clone(&shared.chats);
     let mode = p.mode;
