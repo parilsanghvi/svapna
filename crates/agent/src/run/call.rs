@@ -579,6 +579,15 @@ impl Loop {
         causes
     }
 
+    /// Whether the project's rules file is unreadable now (P2.4 R5); a read that fails counts as unreadable.
+    async fn rules_unreadable(&self) -> bool {
+        let services = Arc::clone(&self.services);
+        let project = self.workspace.project_id.clone();
+        blocking(move || services.rules.current(&project).state)
+            .await
+            .is_none_or(|state| state == RulesState::Unreadable)
+    }
+
     /// Stores an `autoVerdict` (A3 C2); a first block keeps its key and summary for the task state.
     async fn auto_verdict(
         &mut self,
@@ -624,21 +633,22 @@ impl Loop {
             } else {
                 Vec::new()
             };
-            let mut live = in_auto && causes.is_empty();
+            // F1: an unreadable rules file makes Auto act like Ask, with no judge call and no script held (P2.4 R5).
+            let mut unreadable = in_auto && causes.is_empty() && self.rules_unreadable().await;
+            let mut live = in_auto && causes.is_empty() && !unreadable;
             let mut mode = match (live, in_auto) {
                 (true, _) => Mode::Auto,
                 (false, true) => Mode::Ask,
                 (false, false) => permit::mode_of(chat_mode),
             };
             let mut judged = self.engine(action, mode, live).await;
-            // F1: an unreadable rules file makes Auto act like Ask, with no judge call (P2.4 R5).
-            let unreadable = live && judged.rules.state == RulesState::Unreadable;
-            if unreadable {
+            if live && judged.rules.state == RulesState::Unreadable {
+                unreadable = true;
                 live = false;
                 mode = Mode::Ask;
                 judged = self.engine(action, mode, false).await;
             }
-            let report = if live {
+            let report = if live || !matches!(action, Action::Shell { .. }) {
                 judged.verdict.clone()
             } else {
                 self.engine(action, Mode::Auto, false).await.verdict
@@ -735,9 +745,7 @@ impl Loop {
                                 permit::ask_kinds(&verdict)
                             },
                         }),
-                        (false, true) if unreadable => Some(PromptStop::Structural {
-                            reasons: permit::ask_kinds(&verdict),
-                        }),
+                        (false, true) if unreadable => None,
                         (false, true) => Some(PromptStop::Degraded {
                             causes: causes.clone(),
                         }),
