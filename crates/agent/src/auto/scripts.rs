@@ -2,7 +2,7 @@
 
 use std::fs::File;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Component, Path};
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
@@ -102,15 +102,28 @@ fn strip_verbatim(path: &Path) -> String {
 /// The workspace-relative path of a normalised path, forward slashes, when it lies inside `workspace` (A3 S5).
 #[must_use]
 pub fn relative(path: &str, workspace: &str) -> Option<String> {
-    let lower = |s: &str| s.replace('/', "\\").to_lowercase();
-    let base = lower(workspace.trim_end_matches(['\\', '/']));
-    let full = lower(path);
-    let rest = full.strip_prefix(&base)?.strip_prefix('\\')?;
-    if rest.is_empty() {
-        return None;
+    let key = |c: Component<'_>| c.as_os_str().to_string_lossy().to_lowercase();
+    let mut full = Path::new(path).components();
+    for base in Path::new(workspace).components() {
+        if key(full.next()?) != key(base) {
+            return None;
+        }
     }
-    let start = path.len() - rest.len();
-    Some(path[start..].replace('\\', "/"))
+    let rest: Vec<String> = full
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    (!rest.is_empty()).then(|| rest.join("/"))
+}
+
+/// A file's bytes, read only up to the held cap (S2); `None` past it or on any error.
+fn read_capped(path: &str) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    File::open(path)
+        .ok()?
+        .take(MAX_HELD + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (u64::try_from(bytes.len()).unwrap_or(u64::MAX) <= MAX_HELD).then_some(bytes)
 }
 
 /// Opens and classifies one file as S2 says, holding it when it can.
@@ -135,7 +148,7 @@ pub fn hold_file(path: &str, seams: &AutoSeams) -> FileState {
                 Ok(info) if info.is_hard_linked() => FileState::Unheld(Unheld::MultiLink),
                 Ok(info) if info.size > MAX_HELD => FileState::Unheld(Unheld::TooLarge),
                 Ok(_) => FileState::Busy {
-                    bytes: std::fs::read(path).ok(),
+                    bytes: read_capped(path),
                 },
             };
         }
@@ -561,6 +574,11 @@ mod tests {
         assert_eq!(relative(r"C:\w\a\b.sh", r"C:\W").as_deref(), Some("a/b.sh"));
         assert_eq!(relative(r"C:\wx\b.sh", r"C:\w"), None);
         assert_eq!(relative(r"C:\w", r"C:\w"), None);
+        assert_eq!(
+            relative("C:\\İw\\İ\\b.sh", "c:/i\u{307}w").as_deref(),
+            Some("İ/b.sh")
+        );
+        assert_eq!(relative("C:\\İ\\b.sh", "C:\\X"), None);
     }
 
     #[test]
