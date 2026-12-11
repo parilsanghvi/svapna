@@ -29,3 +29,4 @@ mod a_mode;
 mod b_degraded;
 mod c_flow;
 mod d_input;
+mod e_caps;
