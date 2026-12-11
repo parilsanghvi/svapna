@@ -1,6 +1,6 @@
 //! The compiled-in system prompt (P1.4 C2, D22); its `version: <n>` line is never sent (T1).
 
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 /// The prompt file as written, version line included.
 pub const SYSTEM_PROMPT_SOURCE: &str = include_str!("../prompts/system.md");
@@ -57,11 +57,10 @@ pub fn system_prompt() -> Result<SystemPrompt<'static>, PromptError> {
 /// The judge's classes as the system prompt names them, one line each in table order (A3 T2).
 #[must_use]
 pub fn class_lines(table: &svapna_judge::ClassTable) -> String {
-    table
-        .classes()
-        .iter()
-        .map(|c| format!("  - {}: {}.\n", c.name, c.meaning))
-        .collect()
+    table.classes().iter().fold(String::new(), |mut out, c| {
+        let _ = writeln!(out, "  - {}: {}.", c.name, c.meaning);
+        out
+    })
 }
 
 #[cfg(test)]
