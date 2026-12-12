@@ -227,10 +227,16 @@ All seven layers ship in v1.
 - Three local metrics, tracked per memory version: **first-pass rate**, **corrections per task**, and **model calls per task**.
 - **Regression response**, when first-pass rate or corrections per task gets worse after a dream:
   - Nothing triggers before a **minimum sample**, for example 10 tasks in that project since the dream.
-  - The first response sends that dream's promoted learnings **back to the probation bench**, per project, flagged "regression suspect". Their evidence is kept.
+  - The first response sends that dream's promoted learnings **back to the probation bench**, per project, flagged "regression suspect". Their evidence is kept. Their score is frozen while benched: no decay, and no penalty from the dream-level drop alone.
   - A full revert of the dream's commit is kept for a large, clear drop.
   - Metrics are never compared across a model change or a dream-logic change.
-  - Re-promotion needs **fresh evidence from after the revert**, so the same chats can't rebuild the same learning.
+  - **Recovery check:** if the metrics don't recover after the benching (same minimum sample), the dream wasn't the cause. The suspects are cleared and return through the Layer 7 promotion check, with no debate and no fresh evidence needed. Metric changes caused by the benching itself never count as evidence for or against a learning.
+  - Otherwise, re-promotion needs **fresh evidence from after the revert**: at least one new distinct source, so the same chats can't rebuild the same learning. Old evidence is kept as context but can't meet this bar on its own.
+  - A suspect with fresh evidence goes through a **new debate** before promotion. The skeptic's case is the per-learning evidence from task records: the tasks that got worse where the agent declared the learning applied, and their failure attribution. Layer 7 still checks the written node afterwards.
+  - Suspects come back **one per dream**, so a later regression points at one learning.
+  - **Two strikes:** a learning benched for a regression a second time goes to the deletion bench.
+  - A suspect with no fresh evidence after a set number of active days in the project (for example 30) goes to the deletion bench, where use or the user can still rescue it. The clock starts once the recovery check has gone against it.
+  - **Explicit user instructions** that are suspects go back on the visible pending list, labelled as stated by the user and under review after a regression. The morning note asks the user to confirm or drop them, and a confirmation counts as fresh evidence. They never go to the deletion bench automatically, and the time limit doesn't apply.
   - The user's own edits are never rolled back automatically. If one looks like the cause, the morning note says so and the user decides.
   - Every revert appears in the morning note.
 - A **golden set** of recorded or synthetic chats, each with the learnings it should produce, re-runs whenever the dream logic changes, as a local regression check.
