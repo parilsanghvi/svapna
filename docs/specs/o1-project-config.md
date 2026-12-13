@@ -176,7 +176,7 @@ Interfaces only; each reader's spec sets the behaviour. Per O1-Q13 (b), `Project
 |---|---|
 | O2 install and copy | I1's state (S2); `install`, `copyIgnored` |
 | O3 gate runner | I1's state (S2's card); `test`, `constraint`, `gateRetries`, `escalation`; I3 for S18 |
-| O4 surface guard | `testFiles`, `checkConfig`, as arguments; I4 for svapna's own gate config on the surface (S21); I3 (S18) |
+| O4 surface guard | `testFiles`, `checkConfig` and the config-edit facts, all as arguments: O4 is pure and calls nothing in O1. O3 reads I3 (S18) and I4 (svapna's own gate config on the surface, S21) and passes them in (Paril, PR 174 review) |
 | O5 completion judge | `criteria`, and I2's "has criteria" (Q12) |
 | O6 review floor | I1's state (S2's `approve`); `criticalPaths`, `reviewMinimum` |
 | O7 onboarding | I1's `exists` and state (the card); P2 for Skip and Accept; C3's command rule and C4's glob rule for the proposal schema (S12) |
