@@ -27,7 +27,7 @@
 | Overeager agent, honest mistake, prompt injection | Reduced by the structural stops and the judge |
 | Misaligned model | Not designed against; the code stops still apply |
 | Code out of sight | Accepted (section 8). Scripts the agent wrote ask before their first run |
-| Bad dependency | Every install fetches from the network, so it asks |
+| Bad dependency | Every install the agent runs fetches from the network, so it asks (the project's clone-time install and gate commands run without the judge, V2.3 Q8) |
 | Hostile repo at clone time | Accepted once onboarding runs the project's install at clone creation, before Auto decides anything. V1 runs no install there |
 | The user | Prompts per task is a measured design target |
 | The judge | Measured against a labelled set before ship (below) |
@@ -43,17 +43,16 @@
 - **The notice is shown again whenever its text changes materially.** It says plainly:
   - a model's judgement, not a rule, is the only guard against publishing, sending data out, elevation, machine-state changes, shared systems and logins other than git's credential manager;
   - the judge inspects commands, not what they run;
-  - once onboarding runs the project's install at clone creation, that it runs without asking (V1 runs none, so the V1 notice leaves this out);
   - approving a script approves that file, not the other files it loads;
   - a judge outage turns Auto into Ask;
-  - the project's checks and its install run without the judge (V2.3 Q8; added in the same `AUTO_NOTICE_VERSION` bump as the install line).
-- **Project default** (V2.3, Paril 11 Dec): a project picks Ask, Accept edits or Auto as its default mode, default Ask. Auto is the default only where Auto is available and the notice is acknowledged; otherwise a chat starts in Ask.
+  - once onboarding exists, the project's clone-time install and gate checks run without asking and without the judge (V1 runs none, so the V1 notice leaves this out; V2.3 Q8 adds both in one `AUTO_NOTICE_VERSION` bump).
+- **Project default** (V2.3, Paril 11 Dec): a project picks Ask, Accept edits or Auto as its default mode, default Ask. Auto is taken only when Auto availability is not `off`, the current notice is acknowledged, and the project config is valid (`changedOutside` or `unreadable` starts in Ask, S2); otherwise a chat starts in Ask. Lasting causes (no clone, PowerShell-only, an elevated daemon) still start in degraded Auto with its indicator, not Ask (S26).
 - **Auto needs the chat's own clone.** Without one it acts like Ask and says why.
 - **If the daemon runs as administrator,** Auto acts like Ask and says why, because every command it starts would be elevated with no UAC prompt.
 - **When Auto can't act,** a lasting cause (no clone, a machine with only PowerShell, an elevated daemon) shows a degraded indicator, such as "Auto (asks: no private copy)". A passing cause keeps the indicator and is named on each prompt.
 - **Nothing switches a chat out of Auto by itself.** Denials that stick for a task survive a mode change. A mode change applies from the next verdict and never answers a pending prompt.
 - **Unattended:** a prompt waits, held by the daemon, and the task pauses. A prompt never times out into an allow. A Windows notification says a task is waiting.
-- Auto doesn't change the end-of-task gate or human review.
+- Auto keeps the same gate layers and review levels, while adding Auto's credential reset (A3 G1), unknown-script and sticky-block checks on gate commands (V2.3 S19, S20), a third Auto block as a struggle signal raising `auto` to `approve` (Q14), and the unattended waiting notification for held reviews (A4 W).
 - "No name lists" applies to Auto only. Ask and Accept edits keep their built-in rules.
 
 ## Order of checks in Auto
@@ -171,7 +170,7 @@ The class table is the judge's rulebook and the source of its test set. Classes 
 - **Approval channel:** the daemon authenticates the app on the pipe. Permission settings and modes change only from app actions, and on-disk changes the daemon didn't make are flagged.
 - **Hidden exits:** the app never loads remote images or links in model output by itself. Provider calls carry only svapna's own tools, never provider-side web fetch or code execution.
 - **Agent instructions:** agent-instruction files edited in the clone are not reloaded mid-task, so the agent can't re-instruct itself.
-- **Review:** diffs ignore `.gitattributes`. Changes to attributes, manifests, lockfiles, CI, hooks and agent-instruction files are shown separately. They raise the review floor only through the user's own lists and P2.8's risky list; there is no built-in table (V2.3 Q14, Paril 11 Dec).
+- **Review:** diffs ignore `.gitattributes`. The separate review section and the review floor run off the user's critical paths, gate surface and P2.8's risky list; there is no built-in manifest, lockfile, CI or agent-instruction table (V2.3 Q14, Paril 11 Dec).
 
 ## Later
 
