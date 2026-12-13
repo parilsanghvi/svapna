@@ -31,7 +31,7 @@ This document covers the **harness (the product)**. How we build it is a separat
  │          tool action ──► [2] action safety (allow / ask / deny rules) ──► execute              │
  │                        │                                                                       │
  │          "done" ───────► end-of-task gate: [3] tests → [4] constraints → [5] completion judge  │
- │                                             → [6] human review → apply to user's checkout      │
+ │                                             → commit → [6] human review → bring-back           │
  └──────────┬──────────────────────────────┬────────────────────────────────┬────────────────────┘
             ▼ chats (primary record)       ▼ task records                   ▼ logs (linked to chat)
  ┌──────────────────────────────────────── Records ───────────────────────────────────────────────┐
@@ -70,7 +70,7 @@ This document covers the **harness (the product)**. How we build it is a separat
   - Clones live in their own short folder, outside svapna's data folder. A clone has no remote pointing back at the user's checkout; svapna fetches finished work from the user's side.
   - Each finished task is a commit in the clone. That commit is the checkpoint. It covers files only: installs, migrations, pushes and writes outside the folder are not rolled back.
   - A task the orchestrator splits across child chats still lands as one commit: the children are merged into the parent's clone and the result is the task's commit ([task orchestrator](deep-dives/orchestrator.md)).
-  - After human review, an explicit **"apply to my checkout"** step brings the result back onto that same branch. If the user changed the same files meanwhile, it stops and asks.
+  - A task closed as done is committed in the clone, passes human review at its level (layer 6), and is then **brought back** onto that same branch on its own (P2.8). If the user changed the same files meanwhile, it stops and asks. This replaces the earlier explicit "apply to my checkout" step (Paril, 11 Dec).
   - Isolation is a **policy knob**. The alternative is working in place with a checkpoint commit or stash. Auto mode needs the clone; in place, a chat set to Auto behaves like Ask.
   - The clone is deleted when the chat is cleared.
 
@@ -99,12 +99,12 @@ All seven layers ship in v1.
 | 6 | Human review | At task end | Built in; level varies per task above a floor |
 | 7 | Memory validation | Sleep phase, before a learning is stored | Built in, fixed |
 
-- **End-of-task gate:** 3 → 4 → 5 → 6, stopping at the first failure. After 6, the result is applied to the user's checkout (section 2).
+- **End-of-task gate:** 3 → 4 → 5, stopping at the first failure. A passing run commits the task; then 6 reviews it at its level, and the commit is brought back to the user's checkout (section 2, P2.8). Mark done runs no gate, and layer 6 still applies by paths (Paril, 11 Dec; [onboarding-and-gates.md](deep-dives/onboarding-and-gates.md)).
 - **On failure:** the failure goes back to the agent, which decides. It retries a small, cheap mistake itself, and asks the user when it needs more input. Limits come from the policy knobs.
 - **Independent completion judge (5):** a separate agent with fresh context. It sees only the user's original request and the final result, never the coding agent's reasoning.
 - **Test-change guard:** any task that edits existing tests or gate config is flagged in code. The flag raises its review floor, and the review shows the test diff separately.
 - **Human review level:**
-  - A **floor is computed in code** from the onboarding critical paths and the change's blast radius (what it touches and depends on). Diff size is deliberately not used: a one-line fix can be the most important change.
+  - A **floor is computed in code** from the onboarding critical paths and the change's blast radius, by the paths it touches ("depends on" is deferred, Paril 11 Dec). Diff size is deliberately not used: a one-line fix can be the most important change.
   - The agent recommends a level from the task's risk, and struggle signals (retries, loops) can **only raise** it.
   - **Only the user can loosen** permissions or the floor. The agent never can.
 
@@ -112,7 +112,7 @@ All seven layers ship in v1.
 
 - **Think at chat level.** A **chat** is the primary record. One chat can contain many tasks, and a chat may drift across many unrelated tasks. Chats are the dream agent's main input.
 - **Task boundaries live inside the chat, set by the harness:**
-  1. A user request opens a task. Each gate run closes the current task, and the task gets a commit in the chat's clone.
+  1. A user request opens a task. A passing run of gate layers 3 to 5 closes the current task, and the task gets a commit in the chat's clone; a failed run leaves it open (P2.5; Paril, 11 Dec).
   2. The next request opens a new task in the same chat. The chat itself never has to close.
   3. A task's outcome label stays **provisional** for some active days.
   4. In v1, if the next task touches a file the last task changed while that label is provisional, it counts as a **correction** and downgrades the label. Otherwise it is a new task. Stage A's reading of the messages only breaks ties. (Line-level overlap can replace file-level later without changing anything else.)
@@ -260,7 +260,7 @@ All seven layers ship in v1.
 - **Data-folder reach:** agent commands or other people on the machine can reach svapna's data folder. The user's decision.
 - **Single device:** memory lives on one machine and one memory repo serves all projects.
 - **Cold start:** nothing is learned in the first days, by design.
-- **Agent code runs before review (Auto mode):** code the agent writes can run with the user's rights before they review it, for example through the project's test or build command. Such code can also use the network without a stop. Onboarding says so when it offers Auto. The [OS sandbox deep dive](deep-dives/os-sandbox.md) (Windows first) found no design that contains this code without admin rights or an always-running system service, which v1 rules out, so the sandbox is parked. Until a sandbox passes its spike, this risk stays open and nothing in Auto is relaxed because of a sandbox. Approving a script approves that file, not the files it loads.
+- **Agent code runs before review (every mode):** code the agent writes can run with the user's rights before they review it, for example through the project's test or build command. Such code can also use the network without a stop. The project's gate commands and its clone-time install run without a prompt in every mode, an accepted risk (Paril, 11 Dec, V2.3 Q8); the Auto notice and onboarding say so. The [OS sandbox deep dive](deep-dives/os-sandbox.md) (Windows first) found no design that contains this code without admin rights or an always-running system service, which v1 rules out, so the sandbox is parked. Until a sandbox passes its spike, this risk stays open and nothing in Auto is relaxed because of a sandbox. Approving a script approves that file, not the files it loads.
 - **The judge is the only guard for some classes (Auto mode, decided 2026-12-10):** with no name lists, nothing in code catches publishing, sending data out, elevation, machine-state changes, shared systems, or logins other than git's credential manager (ssh-agent, cloud CLIs, and the git logins Auto's helper reset leaves open: `_netrc`, a password inside a URL or added by `url.<x>.insteadOf`, a URL-scoped `http.<url>.extraHeader`, and Windows sign-in, pending a loopback test). A model judge does, measured against a labelled set before ship and described as measured, never proved. The risk notice lists these classes.
 - **Auto's fallback can be forced:** when the judge can't run, Auto behaves exactly as Ask, where prefix allow rules run. The agent could burn judge quota on purpose to reach that state.
 - **Hostile repo at clone time (with onboarding):** once onboarding runs the project's install when it creates a chat's clone, the repo's install scripts run before Auto decides anything. The risk notice says so from then. V1 runs no install at clone time.
@@ -292,8 +292,8 @@ These findings are settled in direction but decided in their component deep dive
 4. **Memory graph structure.** Node format, link types, and how a tree node becomes a shared node.
 5. **Scoring details.** The outcome-label taxonomy, reward, penalty and decay rates per tier, bench durations, the drop threshold, the recurrence threshold, and the regression window for auto-revert.
 6. **Storage technology** for the stores in section 5. *Decided:* files and folders in svapna's home folder (first build slice).
-7. **Policy knobs.** The exact knob set, their defaults, and how the onboarding session collects them.
-8. **Human review levels.** What the levels are, and how blast radius is computed.
+7. **Policy knobs.** The exact knob set, their defaults, and how the onboarding session collects them. *Decided* (Paril, 11 Dec; [onboarding-and-gates.md](deep-dives/onboarding-and-gates.md)): default mode, gate retries (default 2), escalation (`ask` or `showPlan`) and a raise-only review minimum, collected by a capped onboarding run and a form.
+8. **Human review levels.** What the levels are, and how blast radius is computed. *Decided* (Paril, 11 Dec; [onboarding-and-gates.md](deep-dives/onboarding-and-gates.md)): `auto`, `approve` and `inspect`; blast radius by paths only, from the user's lists and P2.8's risky list.
 9. **Desktop UI stack** and how it talks to the agent loop. *Decided:* Tauri 2 with strict TypeScript over local IPC; React (first build slice).
 10. **Provider interface contract.** *Decided* in the wake loop deep dive.
 11. **Deletion bench visibility.** "Rescued by use" needs a benched memory to stay visible; a learning benched for stale code shouldn't be rescued by use.

@@ -45,8 +45,9 @@
   - the judge inspects commands, not what they run;
   - once onboarding runs the project's install at clone creation, that it runs without asking (V1 runs none, so the V1 notice leaves this out);
   - approving a script approves that file, not the other files it loads;
-  - a judge outage turns Auto into Ask.
-- **No project default yet.** Every chat starts in Ask. A project default arrives with onboarding.
+  - a judge outage turns Auto into Ask;
+  - the project's checks and its install run without the judge (V2.3 Q8; added in the same `AUTO_NOTICE_VERSION` bump as the install line).
+- **Project default** (V2.3, Paril 11 Dec): a project picks Ask, Accept edits or Auto as its default mode, default Ask. Auto is the default only where Auto is available and the notice is acknowledged; otherwise a chat starts in Ask.
 - **Auto needs the chat's own clone.** Without one it acts like Ask and says why.
 - **If the daemon runs as administrator,** Auto acts like Ask and says why, because every command it starts would be elevated with no UAC prompt.
 - **When Auto can't act,** a lasting cause (no clone, a machine with only PowerShell, an elevated daemon) shows a degraded indicator, such as "Auto (asks: no private copy)". A passing cause keeps the indicator and is named on each prompt.
@@ -170,7 +171,7 @@ The class table is the judge's rulebook and the source of its test set. Classes 
 - **Approval channel:** the daemon authenticates the app on the pipe. Permission settings and modes change only from app actions, and on-disk changes the daemon didn't make are flagged.
 - **Hidden exits:** the app never loads remote images or links in model output by itself. Provider calls carry only svapna's own tools, never provider-side web fetch or code execution.
 - **Agent instructions:** agent-instruction files edited in the clone are not reloaded mid-task, so the agent can't re-instruct itself.
-- **Review:** diffs ignore `.gitattributes`. Changes to attributes, manifests, lockfiles, CI, hooks and agent-instruction files are shown separately.
+- **Review:** diffs ignore `.gitattributes`. Changes to attributes, manifests, lockfiles, CI, hooks and agent-instruction files are shown separately. They raise the review floor only through the user's own lists and P2.8's risky list; there is no built-in table (V2.3 Q14, Paril 11 Dec).
 
 ## Later
 
