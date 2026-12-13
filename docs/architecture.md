@@ -2,7 +2,7 @@
 
 > svapna (Sanskrit: "dream") is an agentic AI coding harness that dreams at night to improve itself alongside its human.
 
-**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md), [task orchestrator](deep-dives/orchestrator.md), [first build slice](deep-dives/first-slice.md), [Auto mode](deep-dives/auto-mode.md), [OS sandbox (parked)](deep-dives/os-sandbox.md). Open questions are listed at the end.
+**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md), [task orchestrator](deep-dives/orchestrator.md), [first build slice](deep-dives/first-slice.md), [Auto mode](deep-dives/auto-mode.md), [onboarding and end-of-task gate](deep-dives/onboarding-and-gates.md), [OS sandbox (parked)](deep-dives/os-sandbox.md). Open questions are listed at the end.
 
 This document covers the **harness (the product)**. How we build it is a separate document: [development-process.md](development-process.md).
 
@@ -70,7 +70,7 @@ This document covers the **harness (the product)**. How we build it is a separat
   - Clones live in their own short folder, outside svapna's data folder. A clone has no remote pointing back at the user's checkout; svapna fetches finished work from the user's side.
   - Each finished task is a commit in the clone. That commit is the checkpoint. It covers files only: installs, migrations, pushes and writes outside the folder are not rolled back.
   - A task the orchestrator splits across child chats still lands as one commit: the children are merged into the parent's clone and the result is the task's commit ([task orchestrator](deep-dives/orchestrator.md)).
-  - A task closed as done is committed in the clone, passes human review at its level (layer 6), and is then **brought back** onto that same branch on its own (P2.8). If the user changed the same files meanwhile, it stops and asks. This replaces the earlier explicit "apply to my checkout" step (Paril, 11 Dec).
+  - A task closed as done is committed in the clone; layer 6 then decides whether the commit is **brought back** onto that same branch on its own (`auto`, P2.8) or held on a review card for the user to bring back or keep in the clone (`approve` or `inspect`). If the user changed the same files meanwhile, bring-back stops and asks. This replaces the earlier explicit "apply to my checkout" step (Paril, 11 Dec).
   - Isolation is a **policy knob**. The alternative is working in place with a checkpoint commit or stash. Auto mode needs the clone; in place, a chat set to Auto behaves like Ask.
   - The clone is deleted when the chat is cleared.
 
@@ -79,7 +79,7 @@ This document covers the **harness (the product)**. How we build it is a separat
 Each project starts with an **onboarding session** with the user. It writes a project config with:
 
 - **Gate config:** the project's test command(s), its architectural constraint rules, and its task-completion criteria (validations 3–5). Any of these can be empty; svapna doesn't force them.
-- **Policy knobs:** retries, escalation, plan review, permissions, isolation (own clone or in place), and an **optional separate test writer** (off by default). These are **independent knobs, not a single "mode"**. They act as project defaults that a single task can override.
+- **Policy knobs:** retries, escalation, review minimum, plan review, permissions, isolation (own clone or in place), and an **optional separate test writer** (off by default). These are **independent knobs, not a single "mode"**. They act as project defaults that a single task can override. (V2.3 builds the four knobs in open question 7; isolation, plan review beyond `showPlan`, and the separate test writer are deferred.)
 - **Critical paths:** files and areas the user marks as sensitive. They feed the human review floor (section 4).
 - **Memory seeds:** only what the user states or what is inferred in the session. Seeds still go to the probation bench like any other candidate. A slow cold start is accepted.
 
@@ -99,10 +99,10 @@ All seven layers ship in v1.
 | 6 | Human review | At task end | Built in; level varies per task above a floor |
 | 7 | Memory validation | Sleep phase, before a learning is stored | Built in, fixed |
 
-- **End-of-task gate:** 3 → 4 → 5, stopping at the first failure. A passing run commits the task; then 6 reviews it at its level, and the commit is brought back to the user's checkout (section 2, P2.8). Mark done runs no gate, and layer 6 still applies by paths (Paril, 11 Dec; [onboarding-and-gates.md](deep-dives/onboarding-and-gates.md)).
+- **End-of-task gate:** 3 → 4 → 5, stopping at the first failure. A passing run—or a layer 5 second `NOT_DONE`, `UNSURE`, or couldn't-run (which raises the floor to `approve` rather than looping)—commits the task; layer 6 then brings it back automatically at `auto` or holds it for review at `approve`/`inspect` (section 2, P2.8). Mark done runs no gate, and layer 6 still applies by paths (Paril, 11 Dec; [onboarding-and-gates.md](deep-dives/onboarding-and-gates.md)).
 - **On failure:** the failure goes back to the agent, which decides. It retries a small, cheap mistake itself, and asks the user when it needs more input. Limits come from the policy knobs.
 - **Independent completion judge (5):** a separate agent with fresh context. It sees only the user's original request and the final result, never the coding agent's reasoning.
-- **Test-change guard:** any task that edits existing tests or gate config is flagged in code. The flag raises its review floor, and the review shows the test diff separately.
+- **Test-change guard:** any task that edits existing tests or gate config is flagged in code. The flag raises its review floor (except when the only cause is a user edit to gate config in the app, which flags for reward only), and the review shows the test diff separately.
 - **Human review level:**
   - A **floor is computed in code** from the onboarding critical paths and the change's blast radius, by the paths it touches ("depends on" is deferred, Paril 11 Dec). Diff size is deliberately not used: a one-line fix can be the most important change.
   - The agent recommends a level from the task's risk, and struggle signals (retries, loops) can **only raise** it.
@@ -112,7 +112,7 @@ All seven layers ship in v1.
 
 - **Think at chat level.** A **chat** is the primary record. One chat can contain many tasks, and a chat may drift across many unrelated tasks. Chats are the dream agent's main input.
 - **Task boundaries live inside the chat, set by the harness:**
-  1. A user request opens a task. A passing run of gate layers 3 to 5 closes the current task, and the task gets a commit in the chat's clone; a failed run leaves it open (P2.5; Paril, 11 Dec).
+  1. A user request opens a task. A passing run of gate layers 3 to 5—or a layer 5 second `NOT_DONE`, `UNSURE`, or couldn't-run—closes the current task and commits it in the chat's clone; a failed layer 3 or 4 run or a first `NOT_DONE` leaves it open (P2.5; Paril, 11 Dec). Mark done and Mark done anyway close and commit without running the gate; a task with no changes closes without a gate or commit.
   2. The next request opens a new task in the same chat. The chat itself never has to close.
   3. A task's outcome label stays **provisional** for some active days.
   4. In v1, if the next task touches a file the last task changed while that label is provisional, it counts as a **correction** and downgrades the label. Otherwise it is a new task. Stage A's reading of the messages only breaks ties. (Line-level overlap can replace file-level later without changing anything else.)
@@ -185,7 +185,7 @@ All seven layers ship in v1.
   - An edit lands right away as its own commit and still passes the integrity checker.
   - **Protected** means a dream can't rewrite the user's text. Scoring and decay still apply, but pinned and immune rules win.
   - If an edited node goes stale, or looks like the cause of a regression, the morning note tells the user and they decide.
-  - A restore puts the memory back with a fresh score and lifts its tombstone.
+  - A restore puts the memory back with a fresh score, resets its regression strikes, and lifts its tombstone.
   - If the user edits while a dream is mid-run, the dream rebases its staging branch on the user's commit and re-runs the checker before swapping. The user's text wins.
 - Each learning is stamped with the **model and dream-logic version** that produced it.
 
@@ -210,7 +210,7 @@ All seven layers ship in v1.
   6. A memory is penalized only when attribution points at it, or when the user's correction contradicts it.
 - **Decay counts active days only**, never days the user didn't use svapna. A holiday decays nothing.
 - **Tiered decay.** Different kinds of memory decay at different rates; the root profile has its own, slower timer.
-- **Deletion bench.** A memory whose score falls out doesn't vanish: it waits on a deletion bench first and can be rescued by use or by the user.
+- **Deletion bench.** A memory whose score falls out doesn't vanish: it waits on a deletion bench first and can be rescued by use or by the user. Learnings sent there for stale code or regression stay invisible to the wake agent and can only be rescued by the user.
 - **Immune memories** are exempt from time decay, but **bad outcomes still lower their score**.
   - When the user says "don't forget this", the memory has no timer. **Pinned memories are never deleted by penalties.**
   - The AI can mark a behavior immune only after repeated occurrence. *(Provisional, see open questions:)* the AI can mark a fact immune only if the code verifies it or the user stated it.
@@ -224,21 +224,28 @@ All seven layers ship in v1.
 
 ### Is dreaming helping?
 
-- Three local metrics, tracked per memory version: **first-pass rate**, **corrections per task**, and **model calls per task**.
-- **Regression response**, when first-pass rate or corrections per task gets worse after a dream:
-  - Nothing triggers before a **minimum sample**, for example 10 tasks in that project since the dream.
-  - The first response sends that dream's promoted learnings **back to the probation bench**, per project, flagged "regression suspect". Their evidence is kept. Their score is frozen while benched: no decay, and no penalty from the dream-level drop alone.
-  - A full revert of the dream's commit is kept for a large, clear drop.
-  - Metrics are never compared across a model change or a dream-logic change.
-  - **Recovery check:** if the metrics don't recover after the benching (same minimum sample), the dream wasn't the cause. The suspects are cleared and return through the Layer 7 promotion check, with no debate and no fresh evidence needed. Metric changes caused by the benching itself never count as evidence for or against a learning.
-  - Otherwise, re-promotion needs **fresh evidence from after the revert**: at least one new distinct source, so the same chats can't rebuild the same learning. Old evidence is kept as context but can't meet this bar on its own.
-  - A suspect with fresh evidence goes through a **new debate** before promotion. The skeptic's case is the per-learning evidence from task records: the tasks that got worse where the agent declared the learning applied, and their failure attribution. Layer 7 still checks the written node afterwards.
-  - Suspects come back **one per dream**, so a later regression points at one learning.
-  - **Two strikes:** a learning benched for a regression a second time goes to the deletion bench.
-  - A suspect with no fresh evidence after a set number of active days in the project (for example 30) goes to the deletion bench, where use or the user can still rescue it. The clock starts once the recovery check has gone against it.
-  - **Explicit user instructions** that are suspects go back on the visible pending list, labelled as stated by the user and under review after a regression. The morning note asks the user to confirm or drop them, and a confirmation counts as fresh evidence. They never go to the deletion bench automatically, and the time limit doesn't apply.
+- Three local metrics, tracked per project across memory versions: **first-pass rate**, **corrections per task**, and **model calls per task**.
+- **Regression response**, when first-pass rate or corrections per task gets worse after a dream (compared against a baseline with at least the same minimum sample):
+  - Nothing triggers before a **minimum sample** of **finalized** tasks in that project since the dream, for example 10 tasks (waiting for provisional task labels to settle so late corrections are included).
+  - Metrics are never compared across a model change, a dream-logic change, or a direct user edit to that project's memory.
+  - The first response temporarily rolls back that dream's **per-project delta** on a staging branch (passing the integrity checker and stashing any later links to removed nodes): promoted learnings that were exposed in the regressed window (declared applied, opened, always-loaded, or changing navigation hints) go back to the probation bench flagged "regression suspect", and edited or deleted nodes revert to their pre-dream state for the check. Unexposed promoted learnings that were never opened or applied stay active. Protected user edits and learnings already on the deletion bench are left untouched.
+  - A suspect's evidence is kept, and its score is frozen for that project while benched: no decay, and no penalty from the dream-level drop alone. While benched, Stage B matches new observations against it rather than creating a duplicate candidate.
+  - **Isolation during checks:** while a project has an active recovery check or a re-admitted suspect in its watch window, new promotions for that project wait on the probation bench so concurrent dreams cannot confound the sample.
+  - **Recovery check:** after benching, wait for the same minimum sample of finalized tasks in that project.
+    - If the regressed metric(s) do **not** recover (or the other tracked metric worsens), the dream wasn't the cause: no strike is recorded, and suspects are cleared and return together through Layer 7 with no debate and no fresh evidence needed (any individual node failing Layer 7 drops on its own). Metric changes caused by the benching itself never count as per-learning evidence.
+    - If a model change, dream-logic change, or user memory edit interrupts the recovery check, the check ends **inconclusively**: no strike is recorded, and suspects move to the fresh-evidence path below so they neither auto-clear nor stall indefinitely.
+    - If the regressed metric(s) **recover**, the dream was the cause: each suspect takes a strike and enters the fresh-evidence path (or the deletion bench on Strike 2).
+  - **Fresh evidence and new debate:** re-promotion needs at least one new distinct source from that project with a **source timestamp after the benching** (not merely processed later by a deferred dream). Evidence arriving during a recovery check is banked until the check finishes.
+    - Suspects are queued and re-admitted **alone, one per evaluation window** (no other promotions in that project until the watch window completes its minimum sample; a model or dream-logic change ends the watch inconclusively and unblocks the queue), so a later regression points at one learning.
+    - Right before a suspect's turn, it goes through a **new debate**. The skeptic receives per-learning task records with base rates (passes vs. retries, corrections and failures where declared applied, and their attribution), plus opened/always-loaded exposure and dream-level context for nodes that aren't declared applied (such as root-profile entries or retrieval hints).
+    - If the **advocate wins**, the morning note announces its promotion date and Layer 7 checks the node before promotion. A **middle-ground** rewrite inherits the strike count and waits a probation window so the user sees the new wording. If the **skeptic wins**, the suspect moves to the deletion bench.
+  - **Two strikes:** a learning whose **confirmed** regression triggers a second time (after a second recovery check confirms recovery) moves to the deletion bench. User restore resets its strike count to zero.
+  - **Expiry and quarantined deletion bench:** a suspect with no fresh evidence after a set number of active days in the project (for example 30, starting after the recovery check concludes) moves to the deletion bench. Regression suspects on the deletion bench stay **invisible to the wake agent** — only the user can rescue them, never "rescued by use". If deleted from the deletion bench, they leave a regression tombstone so future chats cannot re-learn them as fresh 0-strike candidates.
+  - **User-scoped and shared learnings:** regression benching, fresh evidence and the active-day clock apply **per project** (suppressed only in the regressed project while staying active elsewhere). On two strikes, debate loss or expiry in one project, a learning that remains healthy in other projects has its **scope narrowed** to exclude that project instead of being deleted globally.
+  - **Explicit user instructions** that are suspects are suppressed from wake context during the recovery check (so the check stays valid) and listed in the morning note and Memory View as under review after a regression. The user can **confirm** (queued after any active recovery check, then re-promoted via Layer 7 as user-protected without an AI skeptic override) or **drop** (creating a normal user-rejection tombstone). If ignored, they stay suppressed and never auto-delete; the time limit does not apply.
+  - **Large, clear drop:** triggers an immediate per-project rollback of that dream's entire delta (never rolling back other projects or protected user edits) and enters the same suspect/recovery flow.
   - The user's own edits are never rolled back automatically. If one looks like the cause, the morning note says so and the user decides.
-  - Every revert appears in the morning note.
+  - Every benching and rollback appears in the morning note.
 - A **golden set** of recorded or synthetic chats, each with the learnings it should produce, re-runs whenever the dream logic changes, as a local regression check.
 
 ## 7. Feedback into the next wake
@@ -263,7 +270,7 @@ All seven layers ship in v1.
 - **Agent code runs before review (every mode):** code the agent writes can run with the user's rights before they review it, for example through the project's test or build command. Such code can also use the network without a stop. The project's gate commands and its clone-time install run without a prompt in every mode, an accepted risk (Paril, 11 Dec, V2.3 Q8); the Auto notice and onboarding say so. The [OS sandbox deep dive](deep-dives/os-sandbox.md) (Windows first) found no design that contains this code without admin rights or an always-running system service, which v1 rules out, so the sandbox is parked. Until a sandbox passes its spike, this risk stays open and nothing in Auto is relaxed because of a sandbox. Approving a script approves that file, not the files it loads.
 - **The judge is the only guard for some classes (Auto mode, decided 2026-12-10):** with no name lists, nothing in code catches publishing, sending data out, elevation, machine-state changes, shared systems, or logins other than git's credential manager (ssh-agent, cloud CLIs, and the git logins Auto's helper reset leaves open: `_netrc`, a password inside a URL or added by `url.<x>.insteadOf`, a URL-scoped `http.<url>.extraHeader`, and Windows sign-in, pending a loopback test). A model judge does, measured against a labelled set before ship and described as measured, never proved. The risk notice lists these classes.
 - **Auto's fallback can be forced:** when the judge can't run, Auto behaves exactly as Ask, where prefix allow rules run. The agent could burn judge quota on purpose to reach that state.
-- **Hostile repo at clone time (with onboarding):** once onboarding runs the project's install when it creates a chat's clone, the repo's install scripts run before Auto decides anything. The risk notice says so from then. V1 runs no install at clone time.
+- **Hostile repo at clone time (with onboarding):** once onboarding runs the project's install when it creates a chat's clone, the repo's install scripts run without a prompt in every mode (and before Auto decides anything). The risk notice and onboarding form say so from then. V1 runs no install at clone time.
 
 ---
 
@@ -276,9 +283,9 @@ These findings are settled in direction but decided in their component deep dive
 | N6 | Scoring | A positive signal when gates are empty; what "first time" measures; whether "declared applied" is checked | Declared use refreshes the decay clock; a human approval above the lowest level counts as a check; the harness counts test runs inside the task; drop declarations for memories never opened; track declaration rate per model |
 | N7 | Records, Stage A | Provenance tags assigned by the harness at record time, not by a model; pastes; sources for project conventions; re-check after the validator | Harness stamps each message's author; pastes get their own tag from the UI paste event; conventions need a repo file on the default branch; a learning that says "run this command" needs user-typed text; code re-checks a "middle ground" claim |
 | N9 | Dream | One commit point for all dream state; where the score ledger lives; how a task pins a memory version | The memory commit hash is the commit record and other stores apply against it idempotently; each task records the memory commit it started on; a running task counts as "active"; memories get stable ids |
-| N10 | Validation | Define the "gate surface"; whether same-task tests count for reward | Onboarding records gate-surface paths (tests, runner and lint config, CI); separate weakening from adding; "passed first time" is a full positive only when pre-existing tests ran and passed |
+| N10 | Validation | Define the "gate surface"; whether same-task tests count for reward | **Partly decided ([onboarding-and-gates.md](deep-dives/onboarding-and-gates.md)):** two user-owned case-insensitive glob lists (test files and check config) plus svapna's gate config and gate commands' `runs_file`; weakening is flagged, adding tests is not (Q9, S21, S22). Still open (V2.5): the reward rule; V2.3 records the facts (S6) |
 | N11 | Scoring, git | Which git events count as hard evidence, the window, and the owner | Only explicit reverts and edits to the agent's lines within a short window are hard; later edits are weak; agent commits carry a task id; a git check at dream start writes late outcomes |
-| N12 | Validation | The completion judge's inputs; block or advise; an off switch | Inputs: every user message in the task, the diff, layer 3 and 4 output, read-only repo; a disputed verdict goes to human review, not a retry loop; skip when criteria are empty; a judge verdict weighs less than a test result |
+| N12 | Validation | The completion judge's inputs; block or advise; an off switch | **Decided ([onboarding-and-gates.md](deep-dives/onboarding-and-gates.md)):** one toolless call (`completionJudge` role) over capped user messages (typed/pasted marked), capped post-layer-4 diff, layer 3–4 pass results and criteria; first `NOT_DONE` retries, second `NOT_DONE`/`UNSURE`/couldn't-run commits and raises review floor to `approve`; runs only when criteria are non-empty, with no on/off knob (Q10–Q12, S14–S15, S25) |
 | N13 | Records, dream | Keep chats with live candidates; snippet rules; pool expiry; how Stage B narrows comparisons | Code copies snippets with context; keep chats that still have candidates, or accept snippet-only checks; expire a candidate after some active days without a second source; bucket by project, scope and type before any LLM merge; a user chat delete offers to purge what came from it |
 | N14 | Provider, dream | Budget unit, period and owner; the dream's share and cap; what a short-budget dream does first | **Decided (wake loop):** the quota is optional and user-set per provider, as calls per day and/or tokens per day, whichever is hit first; svapna owns the meter; dreams stay under 20% of it, with no reserved share. Still open: what the dream does first; the original suggestion was that the dream works in value order (Stage A, scoring, then debate on the most-recurring candidates) and stops cleanly; the morning note shows its cost |
 | N15 | Wake safety | The two absolute claims (only the user loosens permissions; nothing enters memory directly) against the accepted data-folder risk | **Partly decided (wake loop):** writes to the data folder, permission settings and gate settings always ask the user, even in Auto. Still open: the integrity checks. The original suggestion: built-in file tools deny the data folder; shell commands that name it default to "ask"; check memory and config integrity at wake start and before each dream, warn on mismatch (detection only) |
@@ -296,7 +303,7 @@ These findings are settled in direction but decided in their component deep dive
 8. **Human review levels.** What the levels are, and how blast radius is computed. *Decided* (Paril, 11 Dec; [onboarding-and-gates.md](deep-dives/onboarding-and-gates.md)): `auto`, `approve` and `inspect`; blast radius by paths only, from the user's lists and P2.8's risky list.
 9. **Desktop UI stack** and how it talks to the agent loop. *Decided:* Tauri 2 with strict TypeScript over local IPC; React (first build slice).
 10. **Provider interface contract.** *Decided* in the wake loop deep dive.
-11. **Deletion bench visibility.** "Rescued by use" needs a benched memory to stay visible; a learning benched for stale code shouldn't be rescued by use.
+11. **Deletion bench visibility.** "Rescued by use" needs a score-decayed memory to stay visible; learnings benched for stale code or regression stay invisible and can only be rescued by the user.
 12. **Process model.** *Decided:* a Rust daemon plus the Tauri app.
 13. **Retrieval misses.** How to measure them, and how to repair a bad "when to open" hint.
 14. **Golden set.** A meaning-level matcher, a fake clock for bench and decay, re-runs on model changes too; it depends on the parked taxonomy.
@@ -306,6 +313,6 @@ These findings are settled in direction but decided in their component deep dive
 18. **Root profile.** How an entry leaves the always-loaded set.
 19. **Self-assessment exit.** Define "self-caused" for reward as well as for evidence.
 20. **Scope rule.** Evidence from one project gives project scope unless the user said otherwise.
-21. **Project identity.** Not by path, since clones and moved repos differ. *Decided:* a svapna id kept in its home folder, matched by the repo's root commit, with the last-known path as fallback; it asks when they disagree (first build slice). First-class projects come later.
-22. **Parallel chats on one project.** *Decided:* allowed with no cap and no scheduler. Quota goes to whichever chat asks first, and overlapping files show up at apply. When one task needs parallel work, the agent can propose splitting it across child chats, and nothing splits until the user accepts ([task orchestrator](deep-dives/orchestrator.md)).
+21. **Project identity.** Not by path, since clones and moved repos differ. *Decided:* a svapna id kept in its home folder, matched by the repo's root commit, with the last-known path as fallback; it asks when they disagree (first build slice). First-class projects are decided in [onboarding-and-gates.md](deep-dives/onboarding-and-gates.md) (V2.3).
+22. **Parallel chats on one project.** *Decided:* allowed with no cap and no scheduler. Quota goes to whichever chat asks first, and overlapping files show up at bring-back. When one task needs parallel work, the agent can propose splitting it across child chats, and nothing splits until the user accepts ([task orchestrator](deep-dives/orchestrator.md)).
 23. **Deep-dive order.** Suggested start: the wake loop and records, which don't depend on the parked taxonomy.
