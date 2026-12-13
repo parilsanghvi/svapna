@@ -1,0 +1,253 @@
+# Spec O1: the project config store and protocol
+
+**Status:** planner draft, 13 Dec 2026, base main 9d36957. Not yet reviewed; the Fable reviewer checks it (package plan, O0-S table). Planner defaults are marked "(planner default, O1-Qn)" and listed under Open questions for Paril, through the reviewer. The `O1-` prefix keeps them apart from Paril's Q1 to Q15 of 11 Dec, which plain "Qn" means here.
+
+**Package:** O1 of V2.3 (issue #138), in the [package plan](../plans/v2.3-packages.md) of 11 Dec. **Decided design:** [onboarding-and-gates.md](../deep-dives/onboarding-and-gates.md) sections 1, 2, 5, 6 and 7; Paril's calls Q3, Q4, Q9, Q12 and Q15; the reviewer's settled items S2, S10, S12, S13, S17, S18, S21 and S22 (Paril, no veto, 11 Dec); [architecture.md](../architecture.md) sections 3 and 5. **Builds on:** P1.1 (wire conventions, generated TypeScript P2), P1.2 (layout D, ids D4, whole files R5, lock retries R6, config edits S13 and S35), P1.4 (slots C1, budgets C4, H10), P1.6 I2 (latest-only notifications), P2.1 R2 and R5 (globs; svapna home always asks), P2.4 (the rules file R2 to R7, the pipe caller check C), P2.6 L1 (the relay's allow-list), A1 O3 (a hard stop in Auto), A3 M4 and M5 (`auto/<projectId>.json` and its acknowledge method, the pattern for a per-project file).
+
+Since 11 Dec Auto is released (`AUTO_RELEASED = true`, Paril), so the plan's line "the Auto default works in dev builds only" no longer holds. O1 stores `auto` like any other value (planner default, O1-Q10); O8 applies A3 M7 when a chat is created (S26).
+
+## What this package delivers
+
+Each project gets one settings file in svapna home, beside its identity file. It holds the project's checks, completion criteria, the two gate-surface lists, critical paths, the install command, ignored files to copy, and four knobs. svapna checks every value against its cap and tracks the file's hash. An edit made outside the app is held until the user acknowledges it in the app, with the changes listed field by field. A file svapna can't use never falls back to looser settings. Only the app writes the file, over the authenticated pipe, and the user's comments and unknown keys survive. The protocol gains get, set, acknowledge and a status notification. A second PR puts a short summary of the checks, criteria and critical paths into the agent's context slot, byte-identical while the config is unchanged.
+
+O1 runs nothing from the config and decides nothing about the gate. O2 to O9 read it through the interfaces in I.
+
+Two PRs (plan, O1): PR1 is C, H, W, P, Y and I (store, protocol, daemon, policy tests). PR2 is X (agent). PR2 builds against O0-P's agreed text (plan, "One prompt change"). No spike comes first (plan, O1).
+
+## The file (C)
+
+- **C1 Where.** `projects/<projectId>.config.toml` under svapna home, beside `projects/<projectId>.json` (S2). Its path is built only from a validated project id (P1.2 D4). `list_projects` skips it and the state file (H2) without a warning. svapna writes nothing into the user's repo or clone (P1.2 N1; deep dive "What is explicitly not built").
+- **C2 Format.** TOML in UTF-8, a UTF-8 BOM accepted and kept, LF or CRLF. Keys are camelCase, as in the rules file (P2.4 R2) (planner default, O1-Q1):
+
+  ```toml
+  v = 1
+
+  defaultMode = "ask"      # ask, acceptEdits or auto
+  gateRetries = 2          # 0 to 10
+  escalation = "ask"       # ask or showPlan
+  reviewMinimum = "auto"   # auto, approve or inspect
+
+  criteria = """
+  The result does what I asked.
+  """
+
+  testFiles = ["tests/**", "**/*_test.go"]
+  checkConfig = ["jest.config.*", ".github/workflows/**"]
+  criticalPaths = ["src/auth/**"]
+
+  install = "pnpm install --frozen-lockfile"
+  copyIgnored = [".env"]
+
+  [[test]]
+  name = "unit tests"
+  command = "pnpm test"
+  folder = "."
+  timeoutMinutes = 10
+
+  [[constraint]]
+  name = "types"
+  command = "pnpm tsc --noEmit"
+  ```
+
+- **C3 Fields.** A missing field takes its default; a check's `name` and `command` are required. "Characters" are Unicode scalar values, as S14 and P2.4 T4 count them. "One line" means no CR or LF.
+
+  | Field | Type | Default | Rule |
+  |---|---|---|---|
+  | `v` | integer | required | Must be 1 (P2.4 R5) |
+  | `test` | check tables | empty | Layer 3, run in file order (deep dive 6, 8); at most 20 (planner default, O1-Q2) |
+  | `constraint` | check tables | empty | Layer 4, commands only (S5); at most 20 (planner default, O1-Q2) |
+  | check `name` | string | required | 1 to 80 characters, one line, unique across both lists (planner default, O1-Q2) |
+  | check `command` | string | required | 1 to 500 characters, one line: S12's proposal rule, kept for the file (planner default, O1-Q2) |
+  | check `folder` | string | `.` | The working folder, relative to the clone's root: no drive, no leading separator, no `..` component, no `:`; at most 260 characters (planner default, O1-Q1, O1-Q2). Whether it exists is O3's check |
+  | check `timeoutMinutes` | integer | 10 | 1 to 60 (S10) |
+  | `criteria` | string | empty | At most 1,000 characters (S13); line breaks allowed. Empty or only whitespace means no criteria, so no completion judge (Q12) |
+  | `testFiles` | globs | empty | Gate surface: test files (Q9) |
+  | `checkConfig` | globs | empty | Gate surface: check config (Q9) |
+  | `criticalPaths` | globs | empty | Deep dive 6 |
+  | `copyIgnored` | globs | empty | Ignored files to copy (deep dive 5) |
+  | `install` | string | empty | Empty means none; else 1 to 500 characters, one line (planner default, O1-Q2) |
+  | `defaultMode` | `ask`, `acceptEdits`, `auto` | `ask` | Q4 |
+  | `gateRetries` | integer | 2 | 0 to 10 (Q4) |
+  | `escalation` | `ask`, `showPlan` | `ask` | Q4 |
+  | `reviewMinimum` | `auto`, `approve`, `inspect` | `auto` | Q4, Q13. That it can only raise the floor is O6's rule (S7) |
+
+- **C4 Globs.** Each entry has 1 to 300 characters, and each list at most 200 entries (planner default, O1-Q2). An entry must compile with P2.1 R2's matcher (no empty pattern, `!` negation, unclosed `[` or `..` component) and be repo-relative: no `~/` and no drive letter (S22). Matching them, case-insensitively with P2.1's matcher (S22), is the readers' (O2, O4, O6).
+- **C5 Characters.** No field holds a control character other than tab, and line breaks in `criteria`. Bidi controls are allowed; wherever they are shown they are escaped (P2.6, S12) (planner default, O1-Q2).
+- **C6 Unknown keys,** at any level including inside a check table, are ignored when read and kept when written (P2.4 R2; plan, O1). The status lists them (P4).
+- **C7 Left out** (plan, O1): no completion-judge on/off knob (Q12); no isolation, separate test writer or plan-review field (Q15); no preferences or memory-seed field (Q3); no shell choice (the machine's shell runs the commands, P2.3 B2; the onboarding form names it, S17); no "run these checks without asking" tick (it writes rules, deep dive 7); no install time limit (planner default, O1-Q14). The one-tick default criterion "the result does what I asked" is stored as criteria text, not as a flag (Q12; planner default, O1-Q1). A key with one of these names is an unknown key (C6).
+- **C8 Unusable file.** The file is `unreadable` (H4) when it is not valid TOML (a duplicate key included), not UTF-8, empty, has a missing, non-integer or other `v`, has a field of the wrong type, breaks any rule in C3 to C5, is over 1 MiB, or is still locked after 2 seconds (P1.2 R6). No value falls back to its default, so a typo can never loosen a setting (P2.4 R5's rule for deny and ask rules) (planner default, O1-Q3; O1-Q2 for the size). The status names the first problem (P4).
+- **C9 No file** means every default, with `exists: false`. That is "a project with no config", where O7 offers its card (deep dive 2). V1 projects start there; nothing is migrated.
+
+## Hash and state (H)
+
+- **H1 Hash.** The SHA-256, lowercase hex, of the file's bytes as read (P2.4 R6); `null` when there is no file.
+- **H2 State file** (planner default, O1-Q4). `projects/<projectId>.config.state.json`, a whole file (P1.2 R5): `{ v: 1, hash, text, at }`. `hash` and `text` are the file as svapna last wrote it (W) or the user last acknowledged it (P3): `text` is its exact content, BOM included, so the changes can be listed (S2). Both are `null` for an acknowledged missing file. `at` is the RFC 3339 UTC time. A missing, damaged or newer state file, or one whose `text` does not hash to its `hash`, counts as nothing recorded (P2.4 R6). The daemon reads it when the project's config is first needed and keeps it in memory, as the rules code does. Tampering with it while the daemon is stopped is architecture section 8's same-user risk (P2.4 R6).
+- **H3 Reading.** The daemon reads the config when a reader first needs it (I1), and again whenever its size or modification time has changed, so an outside edit is noticed at the next read without a watcher (P2.4 R3).
+- **H4 States** (P2.4 R5, R6):
+  - `unreadable`: C8. It wins over `changedOutside`.
+  - `ok`: the file's hash is the recorded one, or there is no file and nothing recorded.
+  - `changedOutside`: anything else. That covers an edit made outside the app, a file with nothing recorded (svapna didn't write it), and a missing file whose hash was recorded.
+
+  A file that becomes readable again is `ok` only with the recorded hash.
+- **H5 While held.** While the state is `changedOutside` or `unreadable`, no check or install command from the file runs, the gate stops on the acknowledge card, every floor is at least `approve`, and new chats start in Ask (S2). Those rules are O2's, O3's, O6's and O8's; O1 gives them the state (I1). The agent's slot keeps the acknowledged content (X1).
+- **H6 Changes listed** (planner default, O1-Q5). For `changedOutside`, the status lists the changes from the recorded content to the file, field by field. Values are compared as read, defaults filled in, so writing out a default is no change.
+  - A knob, `criteria` or `install`: `changed`, with both values.
+  - A glob list: one `added` or `removed` per glob. Order is ignored.
+  - A check list, checks matched by name: `added` or `removed` per check; `changed` per differing `command`, `folder` or `timeoutMinutes`; and one `changed` with attribute `order` when the checks in both run in another order.
+
+  With nothing recorded, the file is compared with the defaults. A deleted file compares as the defaults, so its globs and checks show as `removed` and its other values as `changed` back to their defaults. An edit to comments, formatting or unknown keys alone is still `changedOutside`, with an empty list.
+- **H7 Deleted or never created** (planner default, O1-Q6). Acknowledging a deleted file records `null`, so the project is back to "no config" (C9), as if the file had never been made.
+
+## Writes (W)
+
+- **W1 Who.** Only `projectConfig.set` writes the file, and only the app calls it, over the authenticated pipe. P2.4 C1 refuses any caller inside the agent's job, so no agent process can reach it (P2.4 C2; deep dive 1). O7's Skip and Accept and O9a's settings page all write through it. Any other write to the file, by a person or by an agent action the user allowed (Y3), is a change outside the app (H4).
+- **W2 Path.** P2.4 R4's TOML path, serialised per project: re-read the file just before writing; apply the final values; keep comments, order, unknown keys, line endings and the BOM; write a temporary file, flush it to disk and rename it over the file (P1.2 R5, R3-2; P2.4 R4 and its test-round fix). Then the state file takes the new hash and text (H2). If the state file can't be written, the record held in memory still moves and a diagnostics warning is written; after a restart the file then shows as `changedOutside`, which fails safe, as the rules code does.
+- **W3 Not while held** (planner default, O1-Q7). `set` fails with -32602 `configHeld` while the state is `changedOutside`, and with `configUnreadable` while it is `unreadable`. Nothing is written. The settings page waits for the acknowledgement or the fix, as the rules list does (deep dive 4).
+- **W4 Stale values** (planner default, O1-Q7). `set` carries `baseHash`, the hash the app's values were based on (`null` for no file). If the file's hash at the re-read is another, `set` fails with -32602 `hashMismatch` and writes nothing, and a status goes out if the re-read found a change. So neither a second window nor an outside edit is overwritten unseen.
+- **W5 Validation.** Every value is checked against C3 to C5 before anything is written. A failure is -32602 `invalidConfig`, with `data.field` naming the first failing field in C3's order (planner default, O1-Q9). A value over its cap is refused, never cut or clamped. `defaultMode = "auto"` is accepted whatever Auto's availability and the project's notice (planner default, O1-Q10).
+- **W6 What changes in the file** (planner default, O1-Q8).
+  - A field whose value is unchanged keeps its bytes, whether present or absent.
+  - A changed scalar is replaced in place and keeps its line's comment. A key the file lacked goes at the end of the top-level keys (P1.2 S35).
+  - A changed glob list is written as one new array; comments inside that array are lost.
+  - Checks are matched by name within their list. A kept check keeps its table's comments and unknown keys. Tables follow the order sent. A removed check's table goes, with its comments. A renamed check is a removal and an addition.
+  - A `set` that changes no value writes nothing and returns the current hash.
+  - With no file, `set` writes a new file in C2's order, every field present, LF line endings, no comments.
+
+## Protocol (P)
+
+- **P1 `projectConfig.get { projectId }`** returns `{ status, config }`: `status` as P4, and `config` the file's values with defaults filled in, or `null` while `unreadable`. It reads the file first (H3).
+- **P2 `projectConfig.set { projectId, baseHash, config }`** returns `{ hash }` (planner default, O1-Q9). `config` is a whole `ProjectConfig`: the final values the user sees, not a proposal id (deep dive 2). The daemon checks, in order: the project (P5), the values (W5), the state (W3), `baseHash` (W4). Then it writes (W2) and sends the status (P4).
+- **P3 `projectConfig.acknowledge { projectId, hash }`** records the file as it is now, if its hash is `hash` (`null` for no file), and returns `{}`. Any other hash fails with -32602 `hashMismatch` and records nothing, so the user acknowledges exactly what they saw (P2.4 R7). While `unreadable` it fails with -32602 `configUnreadable`: there is nothing valid to accept, and P2.6 R1 offers no Acknowledge button for an unreadable file (planner default, O1-Q7). It works whatever mode the project's chats are in, and while O3's gate waits on the acknowledge card.
+- **P4 `projectConfig.status { projectId, state, exists, hash, file, changes?, problem?, unknownKeys }`.**
+  - `state` as H4; `exists`, whether the file is there; `hash` as H1; `file`, the file's full path, so the user can open it.
+  - `changes` for `changedOutside`, as H6.
+  - `problem` for `unreadable`: `{ kind, field? }`, `kind` one of `syntax`, `notUtf8`, `empty`, `version`, `wrongType`, `invalidValue`, `tooLarge`, `locked`; `field` for `wrongType` and `invalidValue` (planner default, O1-Q9).
+  - `unknownKeys`: the dotted paths of the keys C6 ignored (planner default, O1-Q9), like `rules.status`'s ignored rule ids (P2.4 R7).
+
+  It goes to every connection whenever a project's state or hash changes, after a `set` included (planner default, O1-Q9), and to each new connection for every project whose known state isn't `ok` (P2.4 R7). It is latest-only per project in every bounded queue (P1.6 I2).
+- **P5 Errors.** A project id that fails P1.2 D4, or that names no project file, fails with -32602 `unknownProject` and touches no file (A3 M5). New `InvalidParamsReason` values: `configHeld`, `configUnreadable`, `invalidConfig`. `hashMismatch` and `unknownProject` are reused. `InvalidParamsData` gains an optional `field`. A failed write answers -32603 and leaves the old file (P1.2 R5).
+- **P6 Types,** in `svapna-protocol`, exported with ts-rs to `app/src/generated/` and covered by P1.0's freshness check (P1.1 P2): `ProjectConfig`; `ProjectCheck { name, command, folder, timeoutMinutes }`; `ReviewLevel` (`auto`, `approve`, `inspect`), which O6 reuses; `Escalation` (`ask`, `showPlan`); `ProjectConfigState`; `ProjectConfigStatusParams`; `ConfigChange { field, check?, attribute?, change, before?, after? }`, `change` being `added`, `removed` or `changed`; `ConfigProblem`; and the params and results of P1 to P3. `defaultMode` is a `ChatMode` (A3 M1). C3's and C4's caps are constants in the same crate, for O7's proposal schema and O9's forms.
+- **P7 Wire bookkeeping.** The three methods join the relay's allow-list (P2.6 L1, `app/src-tauri/src/relay.rs`), and `projectConfig.status` joins the latest-only keys (`crates/ipc/src/queue.rs`), as A3 M5 and A3 PR3 did. `PROTOCOL_VERSION` goes up by one, 9 to 10 or the next number at merge, once for the stack (plan, "Order"). The PR lists every new wire name and on-disk field (P2.4 PR1).
+
+## The context slot (X), PR2
+
+- **X1 Source** (planner default, O1-Q11). The summary is built from the acknowledged values (H2): the file's while `ok`, the last acknowledged content while `changedOutside` or `unreadable`, and nothing when nothing was ever written or acknowledged. So text the user hasn't accepted never reaches the model, and a hold doesn't change the prompt.
+- **X2 Content and order** (S17). Lines joined by LF, with no trailing line break, in this order. A section with no entry is left out. The labels and line shapes are a planner default (O1-Q12):
+
+  ```
+  Tests:
+  - <name>: <command>
+  Constraints:
+  - <name>: <command>
+  Completion criteria:
+  <criteria>
+  Critical paths:
+  - <glob>
+  ```
+
+  Checks and globs come in file order. `<criteria>` is the text trimmed, with CRLF read as LF. Nothing else from the config enters the slot: no folder, time limit, knob, gate-surface list, install command or copy list.
+- **X3 Budget and cut** (S17; P1.4 C4, H10). The summary fits `context.budget_tokens.project_config`, whose default is 2,000, the figure S17 names, by P1.3 V12's estimate (UTF-8 bytes divided by 3, rounded up). When the whole text doesn't fit, whole lines are dropped from the end, a label left with no line under it goes too, and the fixed line `[cut: more settings than fit]` is added last, all within the budget (planner default for the marker and whole lines, O1-Q12). If not even one line fits, the slot is the marker alone, or empty when the marker doesn't fit. So the slot never stops a run with H10's `contextLimit`.
+- **X4 Same config, same bytes** (S17). The summary is a pure function of the acknowledged values and the budget. It holds no time, hash, id or state. Comments, formatting, unknown keys and the fields X2 leaves out never change it. So the cached prompt prefix holds while the config is unchanged, across runs and daemon restarts.
+- **X5 When.** The summary is read when a run starts, where the run builds its system instruction today (P1.4 C1; `crates/agent/src/run.rs`). A change applies from the next run, never in the middle of one.
+- **X6 Empty.** No checks, no criteria and no critical paths give an empty summary, so the slot is left out (P1.4 C1) and every call stays byte-identical to today's.
+- **X7 Heading and description** (planner default, O1-Q12). The slot's heading (today `Project config`, from `Slots::labelled` in `crates/agent/src/context.rs`) and the system prompt's text that labels the slot as project settings data are O0-P's (plan, O0-P; S17). O1 fills only the body. If O0-P's agreed text renames the heading, PR2 carries the rename and its tests pin those bytes.
+
+## Policy (Y)
+
+- **Y1 Already covered.** Both files are under svapna home. P2.1 R5's always-ask set covers every agent write there, by a file tool, a shell write target, a path argument or a raw token naming the home, in Ask and Accept edits, and A1 O3 makes it a hard stop in Auto (reason `alwaysAsk`, rule `builtin:svapna-home-ask`). The code checks the whole home (`in_home` and `in_or_above_home` in `crates/policy/src/judge.rs`), not a list of files, so the new paths need no policy code. Reads of both are denied (P2.1 R5), so the agent knows the config only through the slot (X).
+- **Y2 Tests only** (plan, O1), in `crates/policy`, with A1's golden verdict files unchanged:
+  - `write_file` and `edit_file` to `<home>\projects\<id>.config.toml` and to its state file ask with `alwaysAsk` and no Always allow offer, in Ask and in Accept edits, also with a user write allow rule covering the path. In Auto they are hard stops.
+  - Shell: `echo x > ~/.svapna/projects/<id>.config.toml`, `sed -i s/a/b/` and `cp f` on that path, the same path under a non-default home, and `$SVAPNA_HOME/projects/x` ask in every mode and are hard stops in Auto.
+  - `read_file` of the config is denied (`svapnaHome`).
+- **Y3 Writes the paths miss.** A write the user allows at that prompt, or a command that writes the file without naming it (P2.1 F4: hardening, not a guarantee), changes the file outside the app. H then holds it as `changedOutside` until it is acknowledged (S2; P2.4 C2). Whether it also flags the task (S18) is O4's, from I3 and I4.
+
+## Readers (I)
+
+Interfaces only; each reader's spec sets the behaviour. The names, and the crate I1 to I4 live in, are a planner default (O1-Q13).
+
+- **I1 `view(projectId)`** reads as H3 does and returns `{ state, exists, hash, current, acknowledged }`. `current` is the file's values with defaults filled in, `null` while `unreadable`. `acknowledged` is the recorded content's values (H2): the defaults for a recorded missing file, `null` when nothing is recorded. While `ok` the two are equal, except that `acknowledged` is `null` for a project that never had a file. Which one a reader uses while the config is held is that reader's call.
+- **I2 Values** come as one `ProjectConfig` type, shared with the wire (P6), named as C3 names them. "Has criteria" means `criteria` is not empty after trimming (C3, Q12).
+- **I3 Change listener.** Called after every change with `{ projectId, cause, state, hash }`. `cause` is `set` (an app write, W), `acknowledged` (an outside change accepted, P3) or `read` (a change of state that a read found, H3).
+- **I4 Paths.** The config and state file paths of a project (store layout), so a caller can tell an action on them from any other svapna home write.
+- **I5 Summary.** X's builder: a pure function in `svapna-agent`, values and budget in, text out.
+
+| Reader | Reads |
+|---|---|
+| O2 install and copy | I1's state (S2); `install`, `copyIgnored` |
+| O3 gate runner | I1's state (S2's card); `test`, `constraint`, `gateRetries`, `escalation`; I3 for S18 |
+| O4 surface guard | `testFiles`, `checkConfig`, as arguments; I4 for svapna's own gate config on the surface (S21); I3 (S18) |
+| O5 completion judge | `criteria`, and I2's "has criteria" (Q12) |
+| O6 review floor | I1's state (S2's `approve`); `criticalPaths`, `reviewMinimum` |
+| O7 onboarding | I1's `exists` and state (the card); P2 for Skip and Accept; C3's command rule and C4's glob rule for the proposal schema (S12) |
+| O8 new chats | I1's state (S2: Ask); `defaultMode` |
+| O9a settings | P1 to P4 |
+
+## Records (R)
+
+- **R1** O1 writes no chat or task record. The facts S18 and deep dive section 12 need, such as a config edit while a task is open, are recorded by O3 and O4, from I1 and I3.
+- **R2** Each `set`, acknowledgement and state change writes one diagnostics line (P1.1 L5): the project id, the cause, the state, the old and new hashes. Never the config's content, since commands and criteria may hold secrets.
+- **R3** The state file (H2) is the only new stored data besides the config itself.
+
+## Not in O1
+
+- Running anything from the config: the checks, retries and escalation (O3); the install and the copy (O2).
+- The surface guard (O4), the completion judge (O5), the floor and review (O6), the onboarding run and its proposal tool (O7), a new chat's mode and the notice bump (O8).
+- Every screen: the settings page, the acknowledge card, the knob controls, the onboarding form (O9a, O9b).
+- The slot's heading wording and its description in `system.md` (O0-P).
+- The "Let the agent run these checks without asking" tick, which writes exact allow rules to the rules file (deep dive 7). The rules file and the rules list are unchanged (P2.4; O9a).
+- Fields for the unbuilt knobs (Q15), a judge knob (Q12), preferences or memory seeds (Q3), per-task overrides (S8: card answers only), orchestrator fields.
+- A config file inside the repo, a file watcher (H3), a migration for V1 projects (C9).
+
+## Must nots
+
+- **N1** No agent process writes the config through the daemon (W1); an agent's write through the file system is held (Y3).
+- **N2** No invalid value falls back to a default or is clamped, on read or on `set` (C8, W5).
+- **N3** No value the user hasn't acknowledged reaches the agent's slot (X1).
+- **N4** The summary holds nothing that varies while the config doesn't (X4).
+- **N5** `acknowledge` never records a hash other than the one the user saw (P3), and `set` never overwrites a change the app didn't show (W3, W4).
+- **N6** Nothing is written into the user's repo or clone (C1).
+- **N7** No log line holds the config's content (R2).
+
+## Acceptance checks
+
+All in a temporary svapna home; no model calls.
+
+- **O1-A1 Paths.** The config and state paths are built only from a valid project id; an invalid id touches no file. `list_projects` skips both files with no warning.
+- **O1-A2 Reading.** A file with every field reads as written. No file gives the defaults, `exists: false` and `ok`. A BOM and CRLF are accepted. Each rule of C3 to C5 broken once (one at its cap plus one, one with a control character, a glob with `..`, `!`, `~/` or a drive letter, duplicate check names) makes the file `unreadable` with the right `problem`. So do bad TOML, a duplicate key, a missing, non-integer or newer `v`, an empty file, non-UTF-8 bytes, 1 MiB plus one byte, and a lock held past 2 seconds. Each value exactly at its cap reads. Unknown keys, top-level and in a check table, are ignored and listed.
+- **O1-A3 State.** A first file with nothing recorded is `changedOutside`, its changes listed against the defaults. An outside edit is `changedOutside` with H6's field-level list, including a check `order` change. A comment-only edit is `changedOutside` with an empty list. A deleted file with a recorded hash lists its changes back to the defaults. `unreadable` wins over `changedOutside`. A file made readable again is `ok` only with the recorded hash. A missing, damaged or newer state file, or one whose text doesn't match its hash, counts as nothing recorded. A changed size or modification time is noticed at the next read, with no watcher.
+- **O1-A4 Acknowledge.** With the shown hash: `ok`, the state file holds the hash and text, one status goes out. With another hash: `hashMismatch`, nothing recorded. While `unreadable`: `configUnreadable`. Acknowledging a deleted file gives `ok` and `exists: false`.
+- **O1-A5 Set.** A round trip keeps comments, order, unknown keys (also in a kept check's table), line endings and the BOM, and untouched lines keep their bytes. A changed scalar keeps its line's comment. A new file comes out in C2's order with every field. A `set` with no change writes nothing. Each value over its cap is refused with `invalidConfig` and its `field`. A stale `baseHash` gives `hashMismatch`; while held, `configHeld` or `configUnreadable`; nothing is written in any of these. Two sets at once are serialised.
+- **O1-A6 Wire.** `projectConfig.status` reaches every connection on a state or hash change, a new connection gets it for every known project not `ok`, and the ipc queue keeps the latest per project. An unknown or invalid project id gives `unknownProject`. The relay's allow-list holds the three methods. `PROTOCOL_VERSION` is one higher, and the generated TypeScript is fresh.
+- **O1-A7 Policy.** Y2's cases.
+- **O1-A8 Summary.** Golden bytes for a config with every field. The order of X2, and empty sections left out. An empty config adds no slot, and the system instruction equals today's bytes. A config whose body is over 6,000 bytes is cut at whole lines with the marker last, its estimate is at most 2,000, and the run doesn't stop with `contextLimit`. A small budget gives the marker alone or nothing. Two runs and a daemon restart with an unchanged config give identical bytes. An acknowledged edit to comments or unknown keys only leaves the bytes unchanged. A held config gives the acknowledged content. Criteria with CRLF give the same bytes as with LF.
+- **O1-A9 Readers.** `view` returns `current` and `acknowledged` as I1 says in each state. The listener fires once per `set`, per acknowledgement and per state change found by a read.
+
+## Contradictions and gaps in the sources
+
+- **Auto's release.** The plan's headline ("A5 stays postponed, so the Auto default works in dev builds only") and the deep dive's "What V2.3 needs", Order ("`AUTO_RELEASED` stays false") are out of date: the code has `AUTO_RELEASED = true`, and auto-mode.md and the deep dive's own section 3 note say Paril released Auto on 11 Dec. Section 3's bullet still says "A3 M6: `dev` builds now; release builds once `AUTO_RELEASED` is true, which waits on A5". The plan's B2 and O5 line "runs in release builds while `AUTO_RELEASED` is false" is now moot.
+- **The plan's O1 Touches** leaves out two files a new method and notification need, by A3's precedent: `app/src-tauri/src/relay.rs` (allow-list, P2.6 L1) and `crates/ipc/src/queue.rs` (latest-only keys, P1.6 I2). See P7.
+- **"Policy tests only"** (plan, O1) can't hold if C4 checks globs with P2.1's matcher, whose `Glob` is crate-private. See O1-Q13.
+- **P1.2 D6** says the daemon is the only writer under svapna home except `config.toml`. The rules file (P2.4 R2) and now this config are user-editable too, held until acknowledged. D6 needs a line.
+- **P2.4 R6's text** says the rules sidecar keeps the hash and is read only at start. The code reads it at first need and also keeps each rule's display form, to list changes (R7). H2 follows the code.
+- **Architecture section 3** still lists memory seeds in the project config, with no V2.3 note. The deep dive defers them (Q3; V2.4, V2.5). O1 leaves them out (C7).
+- **The install's limit.** Deep dive section 5 and the plan's O2 say "a 10-minute default limit", which suggests a setting, but no decided field list has one. See O1-Q14.
+- **S17's "2,000 tokens"** is P1.4 C4's default for a configurable budget, and P1.4 H10 stops a run whose slot is over its budget. X3 reads it so: the cut follows the configured budget.
+
+## Open questions
+
+For Paril, through the Fable reviewer. Each default is already written into the spec.
+
+- **O1-Q1 Field names and layout** (C2, C3, C7). (a) Flat camelCase keys as in the rules file, `[[test]]` and `[[constraint]]` tables named after the deep dive's layers, `timeoutMinutes`, `folder` relative to the clone's root with `.` as default, and the one-tick criterion stored as criteria text. (b) Tables grouped like the settings page (`[checks]`, `[review]`, `[newChats]`): mirrors the UI, but deeper nesting is easier to break by hand. (c) snake_case, like `config.toml`: matches the user's other file, not the rules file or the wire. A `folder` relative to the chat's start folder instead would follow P2.2 T3, but then one project check means different things in different chats. **Recommend (a).**
+- **O1-Q2 Caps the decided docs don't set** (C3 to C5, C8). Names 1 to 80 characters, unique across both lists; at most 20 checks per layer; commands and the install one line of at most 500 characters (S12's proposal rule, kept for the file); `folder` at most 260 characters; globs 1 to 300 characters, at most 200 per list, repo-relative; no control characters but tab, and line breaks in criteria; whitespace-only criteria count as none; the file at most 1 MiB. (a) These. (b) Looser or none: a hand-edited file can then hold lists no screen handles well. The numbers aim to be never hit in normal use. **Recommend (a).**
+- **O1-Q3 An invalid value** (C8). (a) The whole file is `unreadable`, P2.4 R5's rule for deny and ask rules: a hand typo stops the gate and holds every floor until it is fixed, but never loosens anything. (b) That key falls back to its default with a warning, as `config.toml` does (P1.2 C3): friendlier, but a mistyped `reviewMinimum` or a dropped check silently loosens. **Recommend (a).**
+- **O1-Q4 The state file** (H2). (a) `projects/<projectId>.config.state.json`, `{ v, hash, text, at }` with the exact text, checked against its hash, and skipped by `list_projects` without a warning. (b) Keep only the hash, as P2.4 R6's text says: changes can't then be listed, against S2. (c) Keep parsed values instead of the text: smaller, but loses the integrity check and a faithful re-read. **Recommend (a).**
+- **O1-Q5 What "lists the changes" means** (H6). (a) Field by field: knobs and text fields changed with both values, globs added or removed, checks matched by name with per-attribute and order changes; a comment-only edit lists nothing but is still held. (b) A line diff of the two files: complete, comments included, but noisier and not field-aware. (c) Only "the file changed": against S2's "with the changes listed". **Recommend (a),** P2.4 R7's pattern at field level.
+- **O1-Q6 Deleted versus never created** (H7). (a) Acknowledging a deletion returns the project to "no config", so O7's card can come back. (b) Treat it as an empty config, as Skip does, which needs a "was configured" mark in the state file. (c) Refuse to acknowledge a deletion; the user restores the file or saves the settings page. **Recommend (a):** it is P2.4's model, adds no mark, and offering setup again after the user deleted their settings is reasonable.
+- **O1-Q7 Writes while held, and races** (W3, W4, P3). (a) `set` is refused while `changedOutside` or `unreadable`; `acknowledge` is refused while `unreadable`; `set` carries `baseHash` and fails on a mismatch. (b) P2.4 R4's way: `set` writes on top of the outside change, the state stays `changedOutside` and the list grows (P2.4 Q21). Fewer refusals, but final values from a stale page silently overwrite fields the outside edit changed. (c) No `baseHash`: with two windows, the last write wins unseen. **Recommend (a).**
+- **O1-Q8 How `set` edits the file** (W6). (a) Unchanged fields keep their bytes; kept checks keep their comments and unknown keys; a changed glob list is rewritten whole, losing comments inside it; a new file lists every field. (b) A new file holds only values that differ from the defaults (P1.2 C1's "don't fill in defaults"): shorter, but a person opening it can't see the settings. (c) Keep comments inside arrays by editing elements one by one: more code for a rare case. **Recommend (a).**
+- **O1-Q9 Protocol details** beyond get, set, acknowledge and status (P2, P4, W5). `projectConfig.status` also after an `ok` write (`rules.status` isn't), so other windows refresh; `problem` and `unknownKeys` in the status; `data.field` on `invalidConfig`; `set` returning `{ hash }`. (a) All of these. (b) P2.4's exact shape: the user can't tell what is wrong with a hand edit, and a mistyped key is ignored with no sign. They add user-visible detail that O9a shows. **Recommend (a).**
+- **O1-Q10 `defaultMode = "auto"` at `set`.** (a) Stored with no daemon-side check: O8 applies A3 M7 at each new chat (S26), and the app shows the notice before Auto can be picked (deep dive 3). (b) Refuse a change to `auto` unless Auto is available and the notice acknowledged, as `chat.setMode` does (A3 M7): hardens against a stale app, at the cost of one more refusal path. **Recommend (a).**
+- **O1-Q11 The slot while the config is held** (X1). (a) The last acknowledged content. (b) Empty while held: simpler, but the prompt changes twice per outside edit. (c) The current file: puts text nobody accepted, perhaps written by an agent, into every call. **Recommend (a).**
+- **O1-Q12 The summary's format and heading** (X2, X3, X7). (a) Plain lines with the labels `Tests:`, `Constraints:`, `Completion criteria:` and `Critical paths:`, `- name: command` lines, a whole-line cut with the marker `[cut: more settings than fit]`; the heading stays O0-P's. (b) Compact JSON in a fixed delimiter, as A2 I5 renders judge input: sturdier against text posing as structure, but more tokens on every call, and only the user's own criteria can span lines. Heading: O0-P, since Paril reviews prompt bytes (P2.4 SP1), or O1. **Recommend (a),** heading with O0-P.
+- **O1-Q13 Where the code lives** (a structural call; I). (a) The file, its checks and the in-memory book in a new `svapna-store` module, as the plan says; `svapna-store` gains a dependency on `svapna-policy` (pure, no cycle), and `svapna-policy` exposes one public glob check, a small code change beyond the plan's "tests only". (b) The book in `svapna-agent` beside `rules.rs`, the rules file's precedent, with the store keeping only paths: against the plan's Touches. (c) Check globs only when they are used: a bad hand-written glob would pass as `ok` and fail later in O4 or O6. **Recommend (a).**
+- **O1-Q14 An install time limit** (C7). (a) No field: O2 uses a fixed 10 minutes. (b) Add `installTimeoutMinutes`, 1 to 60, default 10, like the checks' S10: a new knob. **Recommend (a).**
