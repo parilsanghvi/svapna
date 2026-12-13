@@ -185,7 +185,7 @@ All seven layers ship in v1.
   - An edit lands right away as its own commit and still passes the integrity checker.
   - **Protected** means a dream can't rewrite the user's text. Scoring and decay still apply, but pinned and immune rules win.
   - If an edited node goes stale, or looks like the cause of a regression, the morning note tells the user and they decide.
-  - A restore puts the memory back with a fresh score and lifts its tombstone.
+  - A restore puts the memory back with a fresh score, resets its regression strikes, and lifts its tombstone.
   - If the user edits while a dream is mid-run, the dream rebases its staging branch on the user's commit and re-runs the checker before swapping. The user's text wins.
 - Each learning is stamped with the **model and dream-logic version** that produced it.
 
@@ -210,7 +210,7 @@ All seven layers ship in v1.
   6. A memory is penalized only when attribution points at it, or when the user's correction contradicts it.
 - **Decay counts active days only**, never days the user didn't use svapna. A holiday decays nothing.
 - **Tiered decay.** Different kinds of memory decay at different rates; the root profile has its own, slower timer.
-- **Deletion bench.** A memory whose score falls out doesn't vanish: it waits on a deletion bench first and can be rescued by use or by the user.
+- **Deletion bench.** A memory whose score falls out doesn't vanish: it waits on a deletion bench first and can be rescued by use or by the user. Learnings sent there for stale code or regression stay invisible to the wake agent and can only be rescued by the user.
 - **Immune memories** are exempt from time decay, but **bad outcomes still lower their score**.
   - When the user says "don't forget this", the memory has no timer. **Pinned memories are never deleted by penalties.**
   - The AI can mark a behavior immune only after repeated occurrence. *(Provisional, see open questions:)* the AI can mark a fact immune only if the code verifies it or the user stated it.
@@ -224,21 +224,28 @@ All seven layers ship in v1.
 
 ### Is dreaming helping?
 
-- Three local metrics, tracked per memory version: **first-pass rate**, **corrections per task**, and **model calls per task**.
-- **Regression response**, when first-pass rate or corrections per task gets worse after a dream:
-  - Nothing triggers before a **minimum sample**, for example 10 tasks in that project since the dream.
-  - The first response sends that dream's promoted learnings **back to the probation bench**, per project, flagged "regression suspect". Their evidence is kept. Their score is frozen while benched: no decay, and no penalty from the dream-level drop alone.
-  - A full revert of the dream's commit is kept for a large, clear drop.
-  - Metrics are never compared across a model change or a dream-logic change.
-  - **Recovery check:** if the metrics don't recover after the benching (same minimum sample), the dream wasn't the cause. The suspects are cleared and return through the Layer 7 promotion check, with no debate and no fresh evidence needed. Metric changes caused by the benching itself never count as evidence for or against a learning.
-  - Otherwise, re-promotion needs **fresh evidence from after the revert**: at least one new distinct source, so the same chats can't rebuild the same learning. Old evidence is kept as context but can't meet this bar on its own.
-  - A suspect with fresh evidence goes through a **new debate** before promotion. The skeptic's case is the per-learning evidence from task records: the tasks that got worse where the agent declared the learning applied, and their failure attribution. Layer 7 still checks the written node afterwards.
-  - Suspects come back **one per dream**, so a later regression points at one learning.
-  - **Two strikes:** a learning benched for a regression a second time goes to the deletion bench.
-  - A suspect with no fresh evidence after a set number of active days in the project (for example 30) goes to the deletion bench, where use or the user can still rescue it. The clock starts once the recovery check has gone against it.
-  - **Explicit user instructions** that are suspects go back on the visible pending list, labelled as stated by the user and under review after a regression. The morning note asks the user to confirm or drop them, and a confirmation counts as fresh evidence. They never go to the deletion bench automatically, and the time limit doesn't apply.
+- Three local metrics, tracked per project across memory versions: **first-pass rate**, **corrections per task**, and **model calls per task**.
+- **Regression response**, when first-pass rate or corrections per task gets worse after a dream (compared against a baseline with at least the same minimum sample):
+  - Nothing triggers before a **minimum sample** of **finalized** tasks in that project since the dream, for example 10 tasks (waiting for provisional task labels to settle so late corrections are included).
+  - Metrics are never compared across a model change, a dream-logic change, or a direct user edit to that project's memory.
+  - The first response temporarily rolls back that dream's **per-project delta** on a staging branch (passing the integrity checker and stashing any later links to removed nodes): promoted learnings that were exposed in the regressed window (declared applied, opened, always-loaded, or changing navigation hints) go back to the probation bench flagged "regression suspect", and edited or deleted nodes revert to their pre-dream state for the check. Unexposed promoted learnings that were never opened or applied stay active. Protected user edits and learnings already on the deletion bench are left untouched.
+  - A suspect's evidence is kept, and its score is frozen for that project while benched: no decay, and no penalty from the dream-level drop alone. While benched, Stage B matches new observations against it rather than creating a duplicate candidate.
+  - **Isolation during checks:** while a project has an active recovery check or a re-admitted suspect in its watch window, new promotions for that project wait on the probation bench so concurrent dreams cannot confound the sample.
+  - **Recovery check:** after benching, wait for the same minimum sample of finalized tasks in that project.
+    - If the regressed metric(s) do **not** recover (or the other tracked metric worsens), the dream wasn't the cause: no strike is recorded, and suspects are cleared and return together through Layer 7 with no debate and no fresh evidence needed (any individual node failing Layer 7 drops on its own). Metric changes caused by the benching itself never count as per-learning evidence.
+    - If a model change, dream-logic change, or user memory edit interrupts the recovery check, the check ends **inconclusively**: no strike is recorded, and suspects move to the fresh-evidence path below so they neither auto-clear nor stall indefinitely.
+    - If the regressed metric(s) **recover**, the dream was the cause: each suspect takes a strike and enters the fresh-evidence path (or the deletion bench on Strike 2).
+  - **Fresh evidence and new debate:** re-promotion needs at least one new distinct source from that project with a **source timestamp after the benching** (not merely processed later by a deferred dream). Evidence arriving during a recovery check is banked until the check finishes.
+    - Suspects are queued and re-admitted **alone, one per evaluation window** (no other promotions in that project until the watch window completes its minimum sample; a model or dream-logic change ends the watch inconclusively and unblocks the queue), so a later regression points at one learning.
+    - Right before a suspect's turn, it goes through a **new debate**. The skeptic receives per-learning task records with base rates (passes vs. retries, corrections and failures where declared applied, and their attribution), plus opened/always-loaded exposure and dream-level context for nodes that aren't declared applied (such as root-profile entries or retrieval hints).
+    - If the **advocate wins**, the morning note announces its promotion date and Layer 7 checks the node before promotion. A **middle-ground** rewrite inherits the strike count and waits a probation window so the user sees the new wording. If the **skeptic wins**, the suspect moves to the deletion bench.
+  - **Two strikes:** a learning whose **confirmed** regression triggers a second time (after a second recovery check confirms recovery) moves to the deletion bench. User restore resets its strike count to zero.
+  - **Expiry and quarantined deletion bench:** a suspect with no fresh evidence after a set number of active days in the project (for example 30, starting after the recovery check concludes) moves to the deletion bench. Regression suspects on the deletion bench stay **invisible to the wake agent** — only the user can rescue them, never "rescued by use". If deleted from the deletion bench, they leave a regression tombstone so future chats cannot re-learn them as fresh 0-strike candidates.
+  - **User-scoped and shared learnings:** regression benching, fresh evidence and the active-day clock apply **per project** (suppressed only in the regressed project while staying active elsewhere). On two strikes, debate loss or expiry in one project, a learning that remains healthy in other projects has its **scope narrowed** to exclude that project instead of being deleted globally.
+  - **Explicit user instructions** that are suspects are suppressed from wake context during the recovery check (so the check stays valid) and listed in the morning note and Memory View as under review after a regression. The user can **confirm** (queued after any active recovery check, then re-promoted via Layer 7 as user-protected without an AI skeptic override) or **drop** (creating a normal user-rejection tombstone). If ignored, they stay suppressed and never auto-delete; the time limit does not apply.
+  - **Large, clear drop:** triggers an immediate per-project rollback of that dream's entire delta (never rolling back other projects or protected user edits) and enters the same suspect/recovery flow.
   - The user's own edits are never rolled back automatically. If one looks like the cause, the morning note says so and the user decides.
-  - Every revert appears in the morning note.
+  - Every benching and rollback appears in the morning note.
 - A **golden set** of recorded or synthetic chats, each with the learnings it should produce, re-runs whenever the dream logic changes, as a local regression check.
 
 ## 7. Feedback into the next wake
@@ -296,7 +303,7 @@ These findings are settled in direction but decided in their component deep dive
 8. **Human review levels.** What the levels are, and how blast radius is computed. *Decided* (Paril, 11 Dec; [onboarding-and-gates.md](deep-dives/onboarding-and-gates.md)): `auto`, `approve` and `inspect`; blast radius by paths only, from the user's lists and P2.8's risky list.
 9. **Desktop UI stack** and how it talks to the agent loop. *Decided:* Tauri 2 with strict TypeScript over local IPC; React (first build slice).
 10. **Provider interface contract.** *Decided* in the wake loop deep dive.
-11. **Deletion bench visibility.** "Rescued by use" needs a benched memory to stay visible; a learning benched for stale code shouldn't be rescued by use.
+11. **Deletion bench visibility.** "Rescued by use" needs a score-decayed memory to stay visible; learnings benched for stale code or regression stay invisible and can only be rescued by the user.
 12. **Process model.** *Decided:* a Rust daemon plus the Tauri app.
 13. **Retrieval misses.** How to measure them, and how to repair a bad "when to open" hint.
 14. **Golden set.** A meaning-level matcher, a fake clock for bench and decay, re-runs on model changes too; it depends on the parked taxonomy.
