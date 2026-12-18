@@ -6,7 +6,7 @@ Test agent, 18 Dec. Source: `docs/specs/o5-completion-judge.md` at 6cf02d3 on br
 
 Labels used by the cases:
 
-- **[PENDING P1]** Appendix A's prompt and re-ask note are provisional (pending Paril, O5-P1): rule 4 as option (c), rule 7, the pasted-span sentence, the `[cut N]` line and the `checks` line's "in its layer" (Fable's SQ11 wording). Cases tagged so pin those bytes and change if Paril answers differently. The rest of each case stands.
+- **O5-P1 (Paril, 18 Dec)** Paril accepted Fable's recommendation on Appendix A: rule 4 as option (c), rule 7, the pasted-span sentence, the `[cut N]` line and the `checks` line's "in its layer" (SQ11). He has not yet read the text, so T-O5-04 and T-O5-06 pin Appendix A's bytes as the spec holds them at 5328d27, and change with it if his reading changes it. (Updated 18 Dec from the spec at 5328d27: the former `[PENDING P1]` tags are dropped, since the decision matches what those cases tested.)
 - **(O5-Qn)** and **(SQn)** A case resting on a reviewer-settled item on Paril's veto list names it, so a veto points at the cases to change. SQn items are this document's questions as Fable settled them (18 Dec; Paril may veto).
 - **[O0-P]** The model-facing words around the reasons in `finish_task`'s result are O0-P's (H2). Cases pin the fields O5 fixes and treat O0-P's text as a fixture that PR2's tests pin once it lands.
 
@@ -108,28 +108,28 @@ Every [U] and [I] case that reaches the judge also checks:
 - [U] The completion builder's escaping of a string holding `<`, `>`, `&`, U+0000, U+001B and U+007F equals what A2's serialiser gives the same string inside `JudgeInput` (same escape sequences byte for byte).
 - Runs: [S] + [U].
 
-**T-O5-04 The prompt file, built in byte for byte [PENDING P1]**
+**T-O5-04 The prompt file, built in byte for byte**
 - Verifies: L3, K1, K3.
 - [S] `crates/judge/data/completion-prompt.txt` exists, is valid UTF-8 with no BOM, holds no CR, and does not end with a line break. `.gitattributes` keeps it from line-ending conversion (`-text` or `eol=lf`), so a Windows checkout gives the same bytes.
 - [U] `COMPLETION_PROMPT` equals the file's bytes (the test reads the file at run time and compares).
-- [U] [PENDING P1] Its bytes equal Appendix A's text: 2,995 bytes, all ASCII, 25 LF characters, SHA-256 `c2ec75c92c0aa5bb4854cd6d41acc259bdc48b9fa112e84ef94dffd8450ab92b` (measured from the spec at dd23667, which added "in its layer" to the `checks` line). Its P1.3 V12 estimate is 999 tokens, under A2 S5's 4,096-token cache floor. If Paril changes the text, the length, hash and estimate here change with it and nothing else in this document does.
+- [U] Its bytes equal Appendix A's text (Paril, 18 Dec, O5-P1): 2,995 bytes, all ASCII, 25 LF characters, SHA-256 `c2ec75c92c0aa5bb4854cd6d41acc259bdc48b9fa112e84ef94dffd8450ab92b` (measured from the spec at dd23667 and again at 5328d27, unchanged; dd23667 added "in its layer" to the `checks` line). Its P1.3 V12 estimate is 999 tokens, under A2 S5's 4,096-token cache floor. If Paril changes the text, the length, hash and estimate here change with it and nothing else in this document does.
 - [R] The spec's K3 records the approved prompt's length.
 - Runs: [S] + [U] + [R].
 
-**T-O5-05 The prompt's wording matches the input and the parser [PENDING P1]**
+**T-O5-05 The prompt's wording matches the input and the parser**
 - Verifies: O5-P1, L3, I7, I10, I11, V1, V3, N3.
-- [R] Paril reviews Appendix A as code (P2.4 SP1). The reviewer also checks, line by line:
+- [R] Paril accepted Fable's recommendation on Appendix A without reading it (O5-P1, 18 Dec); he reads it in the PR as code (P2.4 SP1). The reviewer also checks, line by line:
   - every top-level field the builder renders (I11) is named in the field list, in the same order: `v`, `criteria`, `userMessages`, `checks`, `testsAndCheckConfig`, `otherChanges`, `cuts`; the span origins (`typed`, `pasted`), check results (`passed`, `notRun`), statuses (`added`, `modified`, `deleted`, `typeChanged`), `content` values (`shown`, `cut`, `notShown`) and `why` values (`secret`, `binary`, `notAFile`, `budget`) match I5, I6, I7 exactly;
   - the three answer forms match V1, and "at most 1,000 characters" matches V3's cap;
-  - rule 4 is option (c), with the user's request as the exception; rule 7 is present; the pasted-span sentence is Fable's wording; the `[cut N]` line is present (all provisional);
+  - rule 4 is option (c), with the user's request as the exception; rule 7 is present; the pasted-span sentence is Fable's wording; the `[cut N]` line is present (all decided, Paril, 18 Dec, O5-P1);
   - the delimiter is `<completion_input>`, never `<judge_input>`;
-  - [PENDING P1] the `checks` line reads "notRun when it didn't run because the user declined a check in its layer" (Fable's SQ11 wording), which covers I5's later checks of a layer skipped after one deny.
+  - the `checks` line reads "notRun when it didn't run because the user declined a check in its layer" (Fable's SQ11 wording), which covers I5's later checks of a layer skipped after one deny.
 - [S] No line of the prompt says the judge is proven, guaranteed or a security boundary.
 - Runs: [R] + [S].
 
-**T-O5-06 The re-ask note [PENDING P1]**
+**T-O5-06 The re-ask note**
 - Verifies: K6, L3.
-- [U] [PENDING P1] `REASK_NOTE` equals Appendix A's re-ask note: 120 bytes, ASCII, no line break, SHA-256 `aa305ce6df03a822e0f343c6261f1d32d54b2422d2b614eb64b7a3e77829818f`.
+- [U] `REASK_NOTE` equals Appendix A's re-ask note: 120 bytes, ASCII, no line break, SHA-256 `aa305ce6df03a822e0f343c6261f1d32d54b2422d2b614eb64b7a3e77829818f`.
 - [U] It differs from A2 S4's strong re-ask note and A2 L4's light note, byte for byte.
 - Runs: [U].
 
@@ -858,11 +858,11 @@ Every [U] and [I] case that reaches the judge also checks:
 
 ## Count
 
-88 cases, T-O5-01 to T-O5-88. [U]: 03, 04, 06, 07, 15, 16, 18 to 26, 29 to 32, 34, 35, 38, 43, 45 to 47, 49 to 52, 55 to 58, 60, 72, 84 (some with other parts). [P]: 43, 48, 52, 61, and part of 84. [S]: 02, 54, 82, and parts of 01, 03 to 05, 07 to 09, 15, 19, 20, 43, 84, 86, 87. [I]: 08 to 14, 17, 22, 23, 27 to 31, 33, 36 to 42, 44, 53, 59, 62 to 81, 83, 85, 88. [R]: 05 (and parts of 01, 02, 04, 54, 86, 87). [PENDING P1]: 04, 05, 06.
+88 cases, T-O5-01 to T-O5-88. [U]: 03, 04, 06, 07, 15, 16, 18 to 26, 29 to 32, 34, 35, 38, 43, 45 to 47, 49 to 52, 55 to 58, 60, 72, 84 (some with other parts). [P]: 43, 48, 52, 61, and part of 84. [S]: 02, 54, 82, and parts of 01, 03 to 05, 07 to 09, 15, 19, 20, 43, 84, 86, 87. [I]: 08 to 14, 17, 22, 23, 27 to 31, 33, 36 to 42, 44, 53, 59, 62 to 81, 83, 85, 88. [R]: 05 (and parts of 01, 02, 04, 54, 86, 87). Pinning Paril's O5-P1 decision: 04, 05, 06.
 
 ## Coverage map (spec clause to cases)
 
-L1: 02. L2: 03. L3: 04, 05, 06. L4: 54. L5: 07. L6: 02, 08. G1: 09. G2: 10, 11. G3: 12. G4: 13. G5: 72, 70. G6: 14, 27, 70, 72. R1: 15. R2: 15. R3: 16, 08. R4: 17. R5: 18, 07. R6: 19. K1: 20, NT. K2: 22. K3: 21, 04. K4: 24. K5: 25. K6: 26, 56. K7: 27. K8: 28, 53. K9: 29, 30, 23. K10: 31 (the quota check's own failure included). I1: 32. I2: 33. I3: 34. I4: 35. I5: 36. I6: 37, 13. I6a: 13 (in-job writes; nothing is claimed about writers outside the job, O3 Z3). I7: 38, 42. I8: 39, 40, 41. I9: 42, 43, 44, 45. I10: 46, 47, 48, 49, 35. I11: 50, 51, 52, 32, 88, ESC. I12: 53, 54, 36, 59. V1: 55. V2: 56. V3: 57, 58. V4: 59, SRC. V5: 60, 55. V6: 22, 23, 25, 29, 31, 67. V7: 61, NX7. H1: 62. H2: 63, 65. H2a: 64, 74. H3: 66, 72. H4: 67, 22. H5: 62, 68. H6: 69. H7: 70, 75. H8: 71, 27. U1: 76, 07, MR. U2: 77, 31. U3: 78. U4: 77. D1: 79. D2: 80, 75. D3: 81, 25, 58, LG. D4: 82. D5: 83. P1: 84, 79. P2: 85, 66. P3: 84, 78, 83. P4: 86. P5: 84, 86. E1: 87. E2: 87. E3: 01. N1: 10, 12, 14. N2: 53, NT. N3: 51, 52, ESC. N4: 42, 44, 45, 30. N5: 61, 62, NX7. N6: 69. N7: 72, 66. N8: 57, 59, SRC. N9: 87. N10: 09. N11: 01, NN. O5-A1: 10. O5-A2: 12. O5-A3: 09. O5-A4: 20, 21, 19. O5-A5: 15, 16, 17, 18. O5-A6: 55. O5-A7: 56, 26, 25. O5-A8: 57, 58, 59, 64. O5-A9: 22, 23, 31, 67. O5-A10: 51. O5-A11: 34, 35, 33. O5-A12: 46, 49, 38. O5-A13: 37, 47. O5-A14: 39 to 45. O5-A15: 53. O5-A16: 36. O5-A17: 63, 65, 66, 70, 27, 62. O5-A18: 76, 77, 78. O5-A19: 79, 81, 83, 84. O5-A20: 87, 03, 19. O5-A21: 88, 52. O5-A22: 72. O5-A23: 29, 30, 58. Fable's rulings on this document's questions (18 Dec): SQ1 74; SQ2 34, 46, 47, 58; SQ3 55, 56, 57; SQ4 29; SQ5 43; SQ6 81; SQ7 39; SQ8 31; SQ9 77; SQ10 60; SQ11 05; SQ12 23. Settled items: O5-Q1 15; O5-Q2 22; O5-Q3 26, 56, 58; O5-Q4 38, 29; O5-Q5 47, 48; O5-Q6 79, 84; O5-Q7 43; O5-Q8 35, 49; O5-Q9 04. Pending: O5-P1 04, 05, 06. Crash and restart paths: 27, 70, 72, 73, 74, 75, 80, 83. Security boundaries: escaping 50 to 52; injection 51, 59; path checks and pathspec 41, 42, 43; secrets 42 to 45; caps at the edge and one past it: messages 34, 35; patches 46, 47; reasons 58; log result 58; request size 29; blob size 42, 44.
+L1: 02. L2: 03. L3: 04, 05, 06. L4: 54. L5: 07. L6: 02, 08. G1: 09. G2: 10, 11. G3: 12. G4: 13. G5: 72, 70. G6: 14, 27, 70, 72. R1: 15. R2: 15. R3: 16, 08. R4: 17. R5: 18, 07. R6: 19. K1: 20, NT. K2: 22. K3: 21, 04. K4: 24. K5: 25. K6: 26, 56. K7: 27. K8: 28, 53. K9: 29, 30, 23. K10: 31 (the quota check's own failure included). I1: 32. I2: 33. I3: 34. I4: 35. I5: 36. I6: 37, 13. I6a: 13 (in-job writes; nothing is claimed about writers outside the job, O3 Z3). I7: 38, 42. I8: 39, 40, 41. I9: 42, 43, 44, 45. I10: 46, 47, 48, 49, 35. I11: 50, 51, 52, 32, 88, ESC. I12: 53, 54, 36, 59. V1: 55. V2: 56. V3: 57, 58. V4: 59, SRC. V5: 60, 55. V6: 22, 23, 25, 29, 31, 67. V7: 61, NX7. H1: 62. H2: 63, 65. H2a: 64, 74. H3: 66, 72. H4: 67, 22. H5: 62, 68. H6: 69. H7: 70, 75. H8: 71, 27. U1: 76, 07, MR. U2: 77, 31. U3: 78. U4: 77. D1: 79. D2: 80, 75. D3: 81, 25, 58, LG. D4: 82. D5: 83. P1: 84, 79. P2: 85, 66. P3: 84, 78, 83. P4: 86. P5: 84, 86. E1: 87. E2: 87. E3: 01. N1: 10, 12, 14. N2: 53, NT. N3: 51, 52, ESC. N4: 42, 44, 45, 30. N5: 61, 62, NX7. N6: 69. N7: 72, 66. N8: 57, 59, SRC. N9: 87. N10: 09. N11: 01, NN. O5-A1: 10. O5-A2: 12. O5-A3: 09. O5-A4: 20, 21, 19. O5-A5: 15, 16, 17, 18. O5-A6: 55. O5-A7: 56, 26, 25. O5-A8: 57, 58, 59, 64. O5-A9: 22, 23, 31, 67. O5-A10: 51. O5-A11: 34, 35, 33. O5-A12: 46, 49, 38. O5-A13: 37, 47. O5-A14: 39 to 45. O5-A15: 53. O5-A16: 36. O5-A17: 63, 65, 66, 70, 27, 62. O5-A18: 76, 77, 78. O5-A19: 79, 81, 83, 84. O5-A20: 87, 03, 19. O5-A21: 88, 52. O5-A22: 72. O5-A23: 29, 30, 58. Fable's rulings on this document's questions (18 Dec): SQ1 74; SQ2 34, 46, 47, 58; SQ3 55, 56, 57; SQ4 29; SQ5 43; SQ6 81; SQ7 39; SQ8 31; SQ9 77; SQ10 60; SQ11 05; SQ12 23. Settled items: O5-Q1 15; O5-Q2 22; O5-Q3 26, 56, 58; O5-Q4 38, 29; O5-Q5 47, 48; O5-Q6 79, 84; O5-Q7 43; O5-Q8 35, 49; O5-Q9 04. Decided by Paril (18 Dec): O5-P1 04, 05, 06. Crash and restart paths: 27, 70, 72, 73, 74, 75, 80, 83. Security boundaries: escaping 50 to 52; injection 51, 59; path checks and pathspec 41, 42, 43; secrets 42 to 45; caps at the edge and one past it: messages 34, 35; patches 46, 47; reasons 58; log result 58; request size 29; blob size 42, 44.
 
 Not covered here, by design: what O6 does with the answers (O6's tests), the screens that draw the verdict, reasons and third usage line (O9c), the wording of `finish_task`'s result around the reasons (O0-P), and any live measurement of the judge (E3).
 
@@ -880,5 +880,5 @@ All twelve were ruled on 18 Dec (`E:\svapna-scratch\v2-plans\fable-test-question
 - **SQ8** The quota check failing: SETTLED, K10: no call, no row or record, one diagnostics line, `couldNotRun { transient }`. T-O5-31.
 - **SQ9** "Model calls per task": SETTLED, U2: never counted in `usage.agent.calls`; no other per-task count exists since P1.4 K1 was dropped. T-O5-77.
 - **SQ10** The model when no call was made: SETTLED, V5 and P1: the configured model as R2 and R3 resolve it, no `modelVersion`. T-O5-60.
-- **SQ11** Appendix A's `notRun` wording: FOLLOWS O5-P1: provisional wording "...declined a check in its layer". T-O5-04, 05 [PENDING P1].
+- **SQ11** Appendix A's `notRun` wording: FOLLOWS O5-P1, decided by Paril 18 Dec with Fable's wording "...declined a check in its layer". T-O5-04, 05.
 - **SQ12** A missing key's meter row: TEST-ONLY note: zero attempts, no row, the task still commits; T-O5-23 stands.
