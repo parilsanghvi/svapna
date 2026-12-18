@@ -1,6 +1,6 @@
 # Spec M1: the memory repo and the shared git runner
 
-**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. M1-P4 and one line for Q22 are still with Paril. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. One item is still open: the follow-up check on `gc.recentObjectsHook`, which blocks PR4 only (G4, H1). Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Where a batch 2 answer shapes M1, the deep dive's recommendation is written as the provisional default and marked "(pending Paril, Qn)". Plain "Qn" means the deep dive's questions.
+**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. M1-P4 and one line for Q22 are still with Paril. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. The follow-up check on `gc.recentObjectsHook` has also reported (MK6), so nothing from the spike is open. Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Where a batch 2 answer shapes M1, the deep dive's recommendation is written as the provisional default and marked "(pending Paril, Qn)". Plain "Qn" means the deep dive's questions.
 
 **Package:** M1 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 1, 2, 3, 10, 14 and 15; Paril's batch 1 (Q1 to Q7, Q20, Q24, Q26, P-R1, 18 Dec). **Settled items built on:** R1, R3, R4, R9, R10 to R14, R20, R22; A2, A4 to A11, A14 to A18; P-S1, P-S3 to P-S8, P-S12, P-S14, P-S16, P-S18 to P-S21, P-S24, P-S25 (on Paril's veto list). **Builds on:** P1.1 (one daemon per home), P1.2 (layout D, ids D4, whole files R5 and R3-2, lock retries R6, the clock), P2.2 (git rules G1, G3 to G5, G8), P2.1 R5 (svapna home), P2.3 (winsys kill-on-close jobs), P2.4 C1 (the pipe caller check), A1 O3 (a hard stop in Auto).
 
@@ -34,7 +34,7 @@ M1 has no caller in shipped code. M2 supplies the check, M3 reads for the wake, 
 - PR3 is S, W, K and C: state, writes, repair, commit messages.
 - PR4 is X and H: outside changes, housekeeping.
 
-PR2 to PR4 stack on PR1. M0-K has reported, so PR1 to PR3 are unblocked. PR4 also waits for the `gc.recentObjectsHook` follow-up check (H1).
+PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have reported, so PR1 to PR4 are unblocked.
 
 ## The git runner (G), PR1
 
@@ -61,7 +61,7 @@ PR2 to PR4 stack on PR1. M0-K has reported, so PR1 to PR3 are unblocked. PR4 als
   - **Paths.** `--git-dir` is `memory.git`'s absolute path, and there is no work tree. The working folder is `memory-tmp\`.
   - **The hooks path** is `NUL` (A2; M0-K K2.3: git accepts it, no hook runs and no file is made). No no-hooks folder is used in Memory or Checkout mode; Clone mode is unchanged.
   - **Overrides on every call:** `-c core.hooksPath=NUL -c core.attributesFile=NUL -c core.fsmonitor=false -c gc.auto=0 -c maintenance.auto=false -c core.symlinks=false -c core.commitGraph=false -c core.alternateRefsCommand= -c protocol.allow=never -c protocol.ext.allow=never -c protocol.file.allow=never -c protocol.ssh.allow=never -c protocol.git.allow=never -c protocol.http.allow=never -c protocol.https.allow=never -c core.fsync=committed,reference` (R10). A planted `protocol.<name>.allow=always` beats `protocol.allow=never` (M0-K K2.7), hence the per-scheme lines. `core.fsmonitor` and `core.alternateRefsCommand` are inert for svapna's call forms; their overrides stay, at no cost.
-  - **`gc.recentObjectsHook`.** Every call must also neutralise it. **Still open:** the spike ran before it was raised. A short follow-up check plants the key, finds the `-c` form that stops it, and lists, for each Memory-mode subcommand, what can start a process (V7). Placeholder: `-c gc.recentObjectsHook=`. PR4 (`gc`) waits for the check; PR1 to PR3 don't. If no form stops it, it goes back to Fable.
+  - **No `gc.recentObjectsHook`** (MK6). M1 sets no `gc.recentObjectsHook` and never passes an empty override. The key is multi-valued: a `-c` value adds to a planted hook instead of replacing it, and an empty value still runs the planted hook and then makes `gc` fail at its prune step. The only thing that stops a planted hook is G5 check 5's config rewrite, since L4 has no such key; check 5 runs before every Memory-mode process, `gc` included (H1).
   - **Identity.** Author and committer come from `GIT_AUTHOR_NAME=svapna`, `GIT_AUTHOR_EMAIL=svapna@localhost.invalid` and the same two for the committer (A18).
   - **Dates.** `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` are `@<unix seconds> +0000`, from the injected clock. A commit's id then doesn't depend on the machine's time zone, and golden ids hold in CI.
   - **Timeouts.** Reads 10 seconds, writes 120 seconds, `gc` 60 seconds.
@@ -516,12 +516,16 @@ These steps run once at daemon start, in this order, and again on `recheck()`. T
 ## Housekeeping (H), PR4
 
 - **H1 `gc`** (P-S19). `gc()` runs under the exclusive lock:
-  1. **Guards and check.** G5's check 3, then `check_live()`. Otherwise an outside force-move that svapna hasn't seen yet could leave no ref holding `last`, and `gc` could prune svapna's own history.
+  1. **Guards and check.** G5's check 3, then `check_live()`. Checks 1, 4 and 5 run again immediately before the `gc` process. That is what removes a planted `gc.recentObjectsHook` (MK6). Otherwise an outside force-move that svapna hasn't seen yet could leave no ref holding `last`, and `gc` could prune svapna's own history.
   2. **Refusals.** `gc` is refused with `notNow { reason }` unless the state is `ok` and the in-memory `pending` flag (S1) is clear.
   3. **Run.** The reader is stopped, then `git -c gc.writeCommitGraph=false gc --prune=2.weeks.ago` runs in Memory mode with its 60-second timeout. Reads that arrive meanwhile wait. The stop stays although `gc` succeeded with the session alive on 2.45.2 (M0-K K1.3): it costs a second a day and doesn't depend on one git version.
   4. **After.** The reader restarts. If `gc` was killed, K6's cleanup runs first.
 
-  M4 PR1 schedules it at most once a day while no task is open (P-S14). `live`, the kept refs and the rejected refs (X5) keep every trusted and every rejected commit reachable. Daily `gc` also keeps G5's walk cheap (9 files after it, 2,913 after 200 writes). PR4 waits for the `gc.recentObjectsHook` follow-up check (G4); if no `-c` form stops the hook, `gc` goes back to Fable.
+  M4 PR1 schedules it at most once a day while no task is open (P-S14). `live`, the kept refs and the rejected refs (X5) keep every trusted and every rejected commit reachable. Daily `gc` also keeps G5's walk cheap (9 files after it, 2,913 after 200 writes). No hook is needed to keep objects. Everything `gc` must keep is reachable from a ref, and objects reachable from refs under `refs/svapna/` that are not branches survive `gc --prune=now` (MK6). Commits are kept as follows:
+  - Every trusted commit is an ancestor of `live`, because svapna's commits and acknowledge commits each take the current tip as parent, and `gc` runs only when `live` equals `last`.
+  - An old tip off that line is under `refs/svapna/kept/<n>`.
+  - A reverted commit is under `refs/svapna/rejected/<n>`.
+  - A `pending` commit, which no ref names, can't exist while `gc` runs (step 2).
 - **H2 Never while held or unavailable** (covered by H1's refusal).
 
 ## Policy (Y), PR3
@@ -701,6 +705,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - `gc` after a cut write leaves `fsck --strict` clean, with every kept and rejected ref reachable.
   - `gc` is refused with `notNow` while `pending`, held or unavailable, and after an unseen outside move (found by H1's `check_live()`).
   - A killed `gc` and a killed `update-ref` leave no lock behind.
+  - A `gc.recentObjectsHook` planted in `memory.git\config` is removed by G5's rewrite before `gc`, and no marker appears. No call passes `gc.recentObjectsHook`. After `gc --prune=now` in a test fixture, every commit under `refs/svapna/kept/` and `refs/svapna/rejected/` is still readable (MK6).
 - **M1-A14 Write time.** A 3-file write within 2 seconds in tests, best of five; the 400 ms (Dev Drive) and 600 ms (NTFS) targets are reported, not asserted (W6).
 - **M1-A13 Policy.** Y2's cases.
 
@@ -750,7 +755,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **V4 A broken outside commit stays held:** revert is kept; a deleted or symbolic `live` is handled; moves while held are tracked (E2, S4, X1).
 - **V5 History from the trusted commit:** `GIT_LITERAL_PATHSPECS`; caps on every read (E5, E6, G4).
 - **V6 Stored bytes equal checked bytes:** `--no-filters`, one batch call, svapna's own blob ids, the tree read back, `ignorecase = false`, extra G5 paths, `core.attributesFile`, `GIT_ATTR_NOSYSTEM`, a random temporary folder (W4, L4, G4, G5).
-- **V7 Config swaps:** the `gc.recentObjectsHook` override (its form is the open follow-up check), `--no-pager`, the compare after each call. K2's report lists each subcommand's process-starting keys (G4, G6).
+- **V7 Config swaps:** `gc.recentObjectsHook`, settled by MK6 as no override and G5's rewrite before `gc`, `--no-pager`, the compare after each call. K2's report lists each subcommand's process-starting keys (G4, G6).
 - **V8 Killed calls:** lock cleanup after a killed call, kill-on-close jobs stated, `gc` at 60 seconds, a per-request reader limit (K6, G3, G4, G7, H1).
 - **V9 The session form and N1's wording** (G2, G7, N1).
 - **V10 Checkout mode's global-config parameter:** a neutral working folder (G8).
@@ -786,7 +791,12 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **MK3 Symbol checks per open node only,** with an in-memory cache. That is M2's rule, written in the plan.
 - **MK4 Protocol settings.** Per-scheme protocol overrides and `GIT_ALLOW_PROTOCOL=none` in both modes. No owner check in Checkout mode, and `refused` is gone (G4, G8, G10, M1-A3).
 - **MK5 The placeholders, filled.** `NUL` as the hooks path, with G5 check 2 dropped. The guard cost settled by MK2. No ref reads through the session (MK1). 6 processes per write. SHA-256 final, with the zero id 64 zeros (G4, G5, L3, L4, E1, W6).
-- **Still open:** the `gc.recentObjectsHook` follow-up check, which blocks PR4 only (G4, H1).
+- **MK6 No `gc.recentObjectsHook`, and G5 before every `gc`** (follow-up check, `v24-k\REPORT.md` "Follow-up: gc.recentObjectsHook", `k1\recent_hook.py`, git 2.45.2.windows.1, E: and C:).
+  - Objects reachable from non-branch refs under `refs/svapna/` survive `gc --prune=now` (case A), so M1 needs no hook.
+  - A `-c` value adds to a planted hook rather than replacing it (case G).
+  - An empty override still runs the planted hook and makes `gc` fail (cases E, F and H).
+  - Only G5's config rewrite stops a planted hook (case C), so G5 runs before every `gc` (G4, H1, M1-A12).
+  - This unblocks PR4.
 - **For issue #187, noted** (nothing is posted). The store probe's `rev-list --ignore-missing --max-parents=0 HEAD --branches` runs a planted transport today, by three routes. `status` and `hash-object --path` run a `filter.<x>.clean` driver from the checkout's config. The fixture is in `v24-k\k2\k2.py`.
 
 ### Carried from earlier reviews (on Paril's veto list)
