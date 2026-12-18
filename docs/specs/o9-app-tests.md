@@ -2,6 +2,8 @@
 
 Test agent, 18 Dec. Source: `docs/specs/o9-app.md` at 43b72dd, read from the working tree of `E:\svapna-scratch\v2-o9` (branch `claude/project-thread-axxeo8-o9spec`, HEAD e9671d3), in full, with its "Settled by the reviewer" (O9-Q1 to O9-Q17, the contradictions, Fable's fixes 1 to 8 and Antigravity's findings 1 to 14 as Fable triaged them) and "For Paril" (O9-P1 to O9-P3). Also used, for the interfaces O9 draws: `docs/specs/o1-project-config.md` (decided, same worktree: C2 to C9, H1 to H8, W1 to W6, P1 to P7, Z1 to Z13), `docs/specs/o3-gate-runner.md` and `docs/specs/o4-gate-surface.md` (same worktree), and from `E:\svapna-scratch\v2-push`: `o2-install-copy.md` (branch `o2spec` at 98d23e8: F2, J8, J9, R1, P1 to P5, PR4), `o5-completion-judge.md` (`o5spec` at c82f1b1: D1, P1, U3, V3, V6, H2), `o6-review-floor.md` (`o6spec` at 265c25a: F8, U1, U5, K1 to K5, A1, A2, W1, W2, P1 to P8), `o7-onboarding-run.md` (`o7spec` at 23dbc71: C1 to C3, G1 to G5, H3 to H9, R9, X3, P2 to P4, W1 to W4) and `o8-auto-default.md` (`o8spec` at 999d414: F5, F6, F10, F12, V1 to V8). For the use case: `docs/deep-dives/onboarding-and-gates.md` sections 1 to 4, 7 and 11, `docs/plans/v2.3-packages.md` (O9), `docs/architecture.md`, `docs/development-process.md` "Testing". For clauses O9 cites from earlier slices: `docs/specs/p2.6-app.md` (L1, P2, P5 to P7, R1, T1, T3, T4, W1, W4, C2, N1 to N3, A14) and `docs/specs/a4-auto-app.md` (M2, N1 to N4, B4, U1, U2, W1 to W4, X1 to X8). House format: `a2-judge-tests.md`, `a3-auto-flow-tests.md` and `a4-auto-app-tests.md`.
 
+**Aligned 18 Dec with the settled spec at d13eda0** (`docs/specs/o9-app.md`), after Fable's rulings on this document's spec questions (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, "O9 app": 13 settled, 3 test-only, 2 follows; plus O6's fix 1, O7's fix 11 and O4-T1, which touch O9). Changed cases: T-O9-13 (tag only), 22, 34, 35, 42, 44, 46, 47, 58, 69, 71, 76, 92, 102, 104, 109, 111, 115, 118, 121, 123; added: T-O9-129. Rulings are labelled "(test-question ruling)" in the cases they move.
+
 No O9 code exists. The only code file read is the existing vitest harness `app/src/tests/harness.tsx` (its `FakeRelay`, builders and helpers), read only to name realistic fixtures; no file under `app/src/ui`, `app/src/model`, `app/src/relay` or `crates/` was opened, and nothing was built or run.
 
 Rules marked "(Fable, 18 Dec; Paril may veto)" or "(Antigravity finding, Fable 18 Dec; Paril may veto)" are tested as written; the coverage table maps each to its cases, so a veto names the cases to change. Rules marked "(pending Paril, ...)" are tested at their provisional default and tagged:
@@ -11,6 +13,7 @@ Rules marked "(Fable, 18 Dec; Paril may veto)" or "(Antigravity finding, Fable 1
 - **[PENDING O9-P3]** S6's quiet line and its "Read the notice" button.
 - **[PENDING O7-P1]** C5's "Review the draft" card in place of Set up.
 - **[PENDING O6-P1]** V4's hidden secret-named file with "Show this file".
+- **[PENDING O4-T1]** Fable recommends a hint line on the glob fields (S4, F3) that a bare folder name such as `tests` matches nothing below it. Not in the spec yet; if Paril agrees, T-O9-13 and T-O9-88 gain an assertion for its string.
 
 ## Conventions used by every case
 
@@ -75,7 +78,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 ### Copy used in assertions [PENDING O9-P1]
 
-The test files hold one copy table with each Appendix string verbatim, by id: S-1 to S-48, H-1 to H-8, R-1 to R-16, C-1 to C-6, B-1 to B-6, F-1 to F-10, G-1 to G-13, V-1 to V-15, I-1 to I-8. Where an id holds several strings separated by ` · `, a case names the one it uses ("G-1#2" = the second string of G-1; ids such as V-13a or G-9a are the Appendix's own). `<…>` slots are filled as the case says and escaped (E1). A4's strings (the notice, mode labels, `Agent:`/`Judge:` usage lines) come from A4's copy table, and P2.6's (R1's rules line, request errors, T4's key rules) from P2.6's. Where the spec gives no string (see "Spec questions"), a case asserts one distinct, non-empty plain line with no raw reason, code or JSON, as A4's cases did before its copy was approved.
+The test files hold one copy table with each Appendix string verbatim, by id: S-1 to S-48, H-1 to H-8, R-1 to R-16, C-1 to C-6, B-1 to B-6, F-1 to F-10, G-1 to G-13, V-1 to V-15, I-1 to I-9, and A-1's singular forms. Where an id holds several strings separated by ` · `, a case names the one it uses ("G-1#2" = the second string of G-1; ids such as V-13a or G-9a are the Appendix's own). `<…>` slots are filled as the case says and escaped (E1). A4's strings (the notice, mode labels, `Agent:`/`Judge:` usage lines) come from A4's copy table, and P2.6's (R1's rules line, request errors, T4's key rules) from P2.6's. Where the spec reuses another method's line (G8's `workspaceBusy`, `commitFailed` and `shuttingDown` reuse `task.markDone`'s lines; V6's `shuttingDown` and S9's `unknownProject` reuse P2.6's lines) or a string is not yet approved (I4's `ioError` and `timedOut`, E5's general line until then), a case asserts a non-empty plain line with no raw reason, code or JSON, not a distinct one (test-question ruling, SQ3).
 
 ### Shared assertions
 
@@ -171,7 +174,7 @@ Every [A] case also checks, at its end:
 - Runs: [A].
 
 **T-O9-13 Glob lists and the empty-surface line**
-- Verifies: S4, S-15.
+- Verifies: S4, S-15, [PENDING O4-T1].
 - [A] Test files, Check config, Critical paths and Ignored files to copy each show one entry per row with Add and Remove; Add then typing `src/**` and Save sends it as one array entry.
 - [A] S-15 shows when Test files and Check config are both empty (DEF), and not when either has one entry. Removing the last entry of both makes it appear before any Save.
 - Runs: [A].
@@ -244,7 +247,7 @@ Every [A] case also checks, at its end:
 - [A] Success `{ hash: HB }`: the page sends one `projectConfig.get`; after its answer the draft is the saved values at `HB`, S-36 shows, S-35 goes, Save is disabled.
 - [A] `hashMismatch`: S-37 with S-38; the draft stays until Reload (T-O9-08).
 - [A] `configHeld` and `configUnreadable`: HELD shows on the page (H3, H4 from the status the page then gets).
-- [A] `rpcError(-32603)` and `disconnected()`: P2.6's request error line; no `-32603`, `internal` or JSON in the text (NO).
+- [A] `rpcError(-32603)`, `disconnected()` and `rpcError(-32602, "unknownProject")`: P2.6's request error line, a non-empty plain line; no `-32603`, `internal`, `unknownProject` or JSON in the text (NO) (test-question ruling, SQ3).
 - Runs: [A].
 
 **T-O9-23 Unknown keys and the file path**
@@ -318,11 +321,12 @@ Every [A] case also checks, at its end:
 - Verifies: H2, O9-Q5, O3 B4, O9-A4.
 - [A] p2 `changedOutside`, p1 `ok`: one line for p2 under the status line, beside P2.6 R1's rules line when that shows; HELD at the top of p2's PAGE; HELD above c3's composer. c1's view (p1) shows no HELD. Two held projects give two lines under the status line.
 - [A] A gate that stopped on the card (a `finish_task` error result, then `taskState waiting`) leaves HELD above the composer of that chat.
+- [A] p1 `changedOutside` with o1 open (no composer): HELD sits above B-2's line, in document order (test-question ruling, SQ15).
 - Runs: [A].
 
 **T-O9-35 The change list**
 - Verifies: H3, E1, O1 H6, O9-A4.
-- [A] `changedOutside` with `changes`: `defaultMode` ask → auto; `criteria` "a" → "b"; `install` "" → `npm ci`; `testFiles` added `tests/**`; `criticalPaths` removed `src/auth/**`; check `unit` attribute `command` `pnpm test` → `pnpm test --watch=false`; `order` (no `check`) `unit,e2e` → `e2e,unit`; an added check `lint` (three entries: `command` `pnpm lint`, `folder` `.`, `timeoutMinutes` `10`); a removed check `e2e` (three entries in `before`). HELD shows H-1 for `beta`, then one line per change in H-2's forms: knob values by their labels (`Ask → Auto`, never `ask → auto`); field names by H-3; the order line H-2#5; `lint`'s name, command, folder and time limit in full; `e2e`'s the same.
+- [A] `changedOutside` with `changes`: `defaultMode` ask → auto; `criteria` "a" → "b"; `install` "" → `npm ci`; `testFiles` added `tests/**`; `criticalPaths` removed `src/auth/**`; check `unit` attribute `command` `pnpm test` → `pnpm test --watch=false`; `order` (no `check`) `unit,e2e` → `e2e,unit`; an added check `lint` (three entries: `command` `pnpm lint`, `folder` `.`, `timeoutMinutes` `10`); a removed check `e2e` (three entries in `before`). HELD shows H-1 for `beta`, then one line per change in H-2's forms, labelled as H3 now says (test-question ruling, SQ5): field names by H-3; knob values by S-19, S-22 and S-26 (`Ask → Auto`, never `ask → auto`; `showPlan` as S-26#2's label); a check's attributes by S-8's labels (`Command`, `Folder`, `Time limit (minutes)`, never `command` or `timeoutMinutes`); the order change by H-2's last line, H-2#5; `lint`'s name, command, folder and time limit in full; `e2e`'s the same.
 - [A] A change value holding HS (an added command) shows escaped.
 - Runs: [A].
 
@@ -366,7 +370,7 @@ Every [A] case also checks, at its end:
 **T-O9-42 The list's rows**
 - Verifies: R1, E1, O9-A5.
 - [A] Opening PAGE sends `rules.list { projectId: "p1" }`; with RL, the Rules section shows R-1's columns and four rows: verdict (R-2), class (R-2), `display` (escaped), Exact or Prefix (R-2; Exact for RA1, Prefix for RA2), and the date of `createdAt`.
-- [A] A rule with no `createdAt` shows no date and no `undefined` or `Invalid Date`. A `display` holding HS shows escaped.
+- [A] A rule with no `createdAt` shows an empty Added cell: no date text, never `undefined` or `Invalid Date` (test-question ruling, SQ17). A `display` holding HS shows escaped.
 - [A] `rules: []`: R-15.
 - Runs: [A].
 
@@ -378,6 +382,7 @@ Every [A] case also checks, at its end:
 **T-O9-44 "(evidence in Auto)"**
 - Verifies: R2, A4 B2, B4, O9-A5.
 - [A] Availability `on` and `dev`: RA1's and RA2's rows end with R-3; RD1's and RK1's don't. Availability `off`: no row shows R-3.
+- [A] The mark follows `RuleView.verdict` (test-question ruling, SQ2): a rule with `verdict: "allow"` and a `display` not starting `allow ` shows R-3; a rule with `verdict: "deny"` and a `display` starting `allow ` doesn't.
 - Runs: [A].
 
 **T-O9-45 The interpreter warning**
@@ -389,12 +394,12 @@ Every [A] case also checks, at its end:
 **T-O9-46 Remove confirms once**
 - Verifies: R4, P2.6 T4, N1, O9-A5.
 - [A] Remove (R-5) on RA1 shows R-6 with R-8's buttons; on RD1 and RK1 shows R-7. Cancel sends nothing; Esc closes the confirmation and sends nothing; Enter with no confirmation button focused does nothing; Enter on the focused Remove sends.
-- [A] Confirming sends exactly `rules.remove { projectId: "p1", ruleId: "rd1" }`, with no `chatId` and no `askId`.
+- [A] Confirming sends exactly `rules.remove { projectId: "p1", ruleId: "rd1" }`, with no `chatId`, no `askId` and no `baseHash` (test-question ruling, SQ1).
 - Runs: [A].
 
 **T-O9-47 Remove's errors**
 - Verifies: R4, O9-A5.
-- [A] `unknownRule`: R-9, then `rules.list` is sent. `hashMismatch`: R-16, then `rules.list`. `rulesHeld` and `rulesUnreadable`: R-13.
+- [A] `unknownRule`: R-9, then `rules.list` is sent. `rulesHeld` and `rulesUnreadable`: R-13. R-16 never shows for a Remove (a list-side remove never answers `hashMismatch`; R-16 is `rules.add`'s, T-O9-50) (test-question ruling, SQ1).
 - Runs: [A].
 
 **T-O9-48 Remove and Add disabled while disconnected or in flight**
@@ -462,10 +467,10 @@ Every [A] case also checks, at its end:
 - [I] A valid add stores a new UUIDv7 `ruleId` and a `createdAt`, and the next permission check in a chat of the project uses it (P2.4 AU2): a deny rule on `rm -rf build` denies that command at once.
 - Runs: [I].
 
-**T-O9-58 Error order: unreadable, held, then stale**
+**T-O9-58 Error order: unreadable, held, then stale; a remove never stale**
 - Verifies: RW2, RW3, O9-A5a.
 - [I] `rules.add`: an unreadable file with a stale `baseHash` answers `rulesUnreadable`; a `changedOutside` file with a stale `baseHash` answers `rulesHeld`; an `ok` file with a stale `baseHash` answers `hashMismatch`; an unknown project id answers `unknownProject`. Nothing is written in any.
-- [I] List-side `rules.remove`: unreadable answers `rulesUnreadable` and `changedOutside` answers `rulesHeld`, before anything else; an unknown project id answers `unknownProject`. Its `hashMismatch` row waits on SQ1 (the method carries no `baseHash`).
+- [I] List-side `rules.remove`: unreadable answers `rulesUnreadable` and `changedOutside` answers `rulesHeld`; an unknown project id answers `unknownProject`. It carries no `baseHash` and never answers `hashMismatch`: after another connection's `rules.add` changed the file (and its recorded hash), a remove of an existing rule id succeeds and returns the new `{ hash }` (test-question ruling, SQ1).
 - Runs: [I].
 
 **T-O9-59 Writes keep the file and report**
@@ -542,7 +547,7 @@ Every [A] case also checks, at its end:
 **T-O9-69 Skip**
 - Verifies: C4, O7 W2, O1 W6, O9-A6.
 - [A] Skip sends `projectConfig.set { projectId: "p1", baseHash: null, config: DEF }`, every field present.
-- [A] After the `{ hash: HA }` answer and `cfgStatus("p1", "ok", { exists: true, hash: HA })`, the card goes. A new chat of p1 shows no card.
+- [A] On the `{ hash: HA }` answer, before any status, the card goes (test-question ruling, SQ11). Separately, with `fr.hold("projectConfig.set")`, a `cfgStatus("p1", "ok", { exists: true, hash: HA })` pushed before the answer makes the card go at once (whichever comes first). A new chat of p1 shows no card.
 - [A] Skip answered `hashMismatch` (a file appeared meanwhile): a line shows and the card stays until a status or re-get shows `exists: true`.
 - Runs: [A].
 
@@ -553,7 +558,7 @@ Every [A] case also checks, at its end:
 
 **T-O9-71 An unreviewed draft is offered in place of Set up [PENDING O7-P1]**
 - Verifies: C5, C-5.
-- [A] o1 holds an `onboardingProposal` (PROP), p1 still `exists: false`, o1 finished: c1's card shows C-5's line and its "Review the draft" button, and no Set up. The button opens FORM for o1's proposal; no `onboarding.start` is sent.
+- [A] o1 holds an `onboardingProposal` (PROP), p1 still `exists: false`, o1 finished: c1's card shows C-5's line and its "Review the draft" button, and no Set up. The button opens FORM for o1's proposal (`proposalChatId` o1, `returnChatId` c1, D); no `onboarding.start` is sent.
 - [A] After the form's Skip or Accept writes the config (`exists: true`), no card shows.
 - Runs: [A].
 
@@ -583,7 +588,8 @@ Every [A] case also checks, at its end:
 
 **T-O9-76 The proposal row**
 - Verifies: B4, O7 W1, O9-A7.
-- [A] `proposalEv` with PROP shows B-4 with B-4a's counts for what was drafted (2 tests, 1 constraint, 2 test-file patterns, 1 check-config pattern, 1 critical path, an install command, 1 ignored-file pattern) and B-5. PROP0 shows B-4b and B-5.
+- [A] `proposalEv` with PROP shows B-4 filled with exactly `2 tests, 1 constraint, 2 test-file patterns, 1 check-config pattern, 1 critical path, an install command, 1 ignored-file pattern` (B-4a's order, joined by a comma and a space, singular forms from A-1 at 1) and B-5 (test-question ruling, SQ14; [PENDING O9-P1] for the singulars). PROP0 shows B-4b and B-5.
+- [A] A proposal with only `test: [{ unit, pnpm test }]` and `install: null`: B-4 filled with exactly `1 test`; no zero count and no install item.
 - [A] B-5 opens FORM; Close; B-5 again opens FORM again with the same items, unticked. Opening sends no method with the proposal or its ids.
 - Runs: [A].
 
@@ -683,7 +689,7 @@ Every [A] case also checks, at its end:
 
 **T-O9-92 Skip and Close**
 - Verifies: F9, O7 W2, O9-A8.
-- [A] First run: Skip sends `projectConfig.set` with `baseHash: null` and DEF, and the main pane returns to the chat that opened the form (c1 when opened from C5's card; o1 when opened from the proposal row).
+- [A] First run: Skip sends `projectConfig.set` with `baseHash: null` and DEF, and the main pane returns to `returnChatId`, the chat that opened the form: c1 when opened from C5's card in c1, though the proposal was read from o1 (`proposalChatId`); o1 when opened from o1's proposal row (test-question ruling, SQ12).
 - [A] Re-run: Close sends nothing and returns to that chat.
 - [A] Ticks and edits made before Skip or Close are gone when the form is opened again.
 - Runs: [A].
@@ -748,7 +754,7 @@ Every [A] case also checks, at its end:
 
 **T-O9-102 The card's errors**
 - Verifies: G8, O3 P4, O9-A11.
-- [A] `unknownCard`: G-7#1. `chatBusy`: G-7#2. `commitFailed`: G-7#3. `workspaceBusy` and `shuttingDown`: a distinct plain line each (see Spec questions, SQ3). No raw reason shows.
+- [A] `unknownCard`: G-7#1. `chatBusy`: G-7#2. `workspaceBusy`, `commitFailed` and `shuttingDown`: each shows the same line the same reason shows for `task.markDone` (P2.6 T3), a non-empty plain line; no new string (test-question ruling, SQ3). No raw reason shows.
 - Runs: [A].
 
 **T-O9-103 Gate notes**
@@ -757,13 +763,14 @@ Every [A] case also checks, at its end:
 - Runs: [A].
 
 **T-O9-104 The strip's golden values**
-- Verifies: G10, O5 D1, P1, P2.6 T1, O9-A12.
+- Verifies: G10 (test-question ruling, SQ13), O5 D1, P1, P2.6 T1, O9-A12.
 - [A] `finishedG` with `checks: "ran"` and each `gate`; the divider shows, in `gate.layers` order, in place of "No checks ran":
 
   | `gate.layers` (and `failedRuns`) | Strip |
   | --- | --- |
   | LT-P, LC-F (2) | `Tests passed` · `Constraints failed: types` · `after 2 failed runs` |
   | LT-N (0) | `Tests not run: you declined a check`, no "after" item |
+  | tests failed with checks `unit` passed, `e2e` timedOut (1) | `Tests failed: e2e` (the first check whose `result` isn't `passed`) · `after 1 failed run` (A-1, [PENDING O9-P1]) |
   | LT-P, LJ(passed, `{ result: "done" }`) | … `Judge: done` |
   | LJ(failed, `{ result: "notDone", reasons }`) | `Judge: not done` |
   | LJ(disputed, `{ result: "notDone", reasons }`) | `Judge: still not done` |
@@ -805,7 +812,7 @@ Every [A] case also checks, at its end:
 **T-O9-109 The header and reasons**
 - Verifies: V2, O6 F8, O9-A15.
 - [A] RC-AP with one task: V-1#1 with the folder `C:\work\beta` escaped; with two tasks: V-1#2. RC-IN: V-2. RC-IN0: V-2a.
-- [A] One line per reason by `row` in V-3's words: each of `criticalPath`, `testChange`, `riskyPath`, `judge` `disputed`, `judge` `couldNotRun`, `layerNotRun` `tests`, `configHeld`, `struggle` × four details, `agent`, `minimum`, and an unknown row (`"zzz"`) reading the general V-3 line. A reason with 100 paths and `omitted: 7` shows the 100 paths escaped and V-7#2 with `7`.
+- [A] One line per reason by `row` in V-3's words: each of `criticalPath`, `testChange`, `riskyPath`, `judge` `disputed`, `judge` `couldNotRun`, `layerNotRun` `tests`, `configHeld`, `struggle` × four details, `agent`, `minimum`, `testChange` with `detail: "agentWrite"` and with `detail: "outside"` (V-3's two new lines, O6 fix 1, [PENDING O9-P1]), and an unknown row (`"zzz"`) reading the general V-3 line. A reason with 100 paths and `omitted: 7` shows the 100 paths escaped and V-7#2 with `7`.
 - Runs: [A].
 
 **T-O9-110 Each task: strip, judge, then the agent**
@@ -819,7 +826,7 @@ Every [A] case also checks, at its end:
 - Verifies: V4, O6 K2, K4, P4, O9-A15.
 - [A] RC-IN shows its sections in O6's order, each folded with V-7#1's count and `omitted` (V-7#2 when above 0); flagged ones show V-6. Paths show escaped with their status.
 - [A] Clicking `src/b.ts` sends `review.diff { chatId: "c3", cardId, path: "src/b.ts" }` with no `reveal`; text `"+a\n-b\n c"` shows as escaped `+` and `-` lines; a line holding HS is escaped.
-- [A] `binary: true`: V-8#1. `cut: true`: the text, then V-8#4. `unknownPath`: V-8#5. `readOnly`: a distinct line (SQ3). Another error: V-8#6.
+- [A] `binary: true`: V-8#1. `cut: true`: the text, then V-8#4. `unknownPath`: V-8#5. `unknownCard`: V-13#2. `readOnly`: V-8#6. Another error: V-8#6 (test-question ruling, SQ3).
 - Runs: [A].
 
 **T-O9-112 A secret-named file needs one click [PENDING O6-P1]**
@@ -846,7 +853,7 @@ Every [A] case also checks, at its end:
 - [A] RC-AP: Bring back (primary) sends `answer: "bringBack"` with no `opened`; Keep in the private copy (ghost) sends `answer: "keep"`.
 - [A] Folding follows the event: `rcAnswered(id, "bringBack")` folds to V-12#1, `"keep"` to V-12#2; a successful method answer with no event leaves the card pending.
 - [A] Disabled while disconnected, while `review.answer` is held, and while the chat is `running`, with V-15 in that last case.
-- [A] Errors: `sectionsNotOpened` V-13#1, `unknownCard` V-13#2, `chatBusy` V-13#3, `shuttingDown` a distinct line (SQ3).
+- [A] Errors: `sectionsNotOpened` V-13#1, `unknownCard` V-13#2, `chatBusy` V-13#3, `shuttingDown` P2.6's shutting-down line (test-question ruling, SQ3).
 - Runs: [A].
 
 **T-O9-116 Asking for changes**
@@ -863,7 +870,7 @@ Every [A] case also checks, at its end:
 **T-O9-118 Waiting on you**
 - Verifies: V9, P2.6 P7, O9-Q10, O9-A17.
 - [A] `ChatInfo` of c3 with `pendingReviewId: "rv1"`, state `idle`: the sidebar shows P2.6's "waiting on you" pill; Ctrl+J opens c3 and SCROLL records rv1's card.
-- [A] `stateChangedR("c3", "running", …, { pendingReviewId: "rv1" })`: no pill, and Ctrl+J doesn't count c3. Back to `idle`: the pill returns.
+- [A] `stateChangedR("c3", "running", …, { pendingReviewId: "rv1" })`: no pill, and Ctrl+J doesn't count c3. `waiting`: the pill shows and Ctrl+J counts it. Back to `idle`: the pill shows (test-question ruling, SQ18).
 - [A] A pill set from `chat.stateChanged` with a higher `lastSeq` wins over the `ChatInfo` value (P1.6 S2).
 - Runs: [A].
 
@@ -889,7 +896,8 @@ Every [A] case also checks, at its end:
   | `install` | Line |
   | --- | --- |
   | `passed`, `changed` 3 paths | I-3#1 with `3` |
-  | `passed`, `changed` empty | I-3#2 |
+  | `passed`, `changed` empty, no `installCommit` | I-3#2 (test-question ruling, SQ7) |
+  | `passed`, `changed` 1 path | A-1's I-3 form ([PENDING O9-P1]) |
   | `failed`, `exitCode` 1 | I-3#3 with `1`, then I-4 |
   | `timedOut` | I-3#4, I-4 |
   | `couldNotStart` (each of `keysUnreadable`, `commandTooLong`, `noShell`, `launchFailed`) | I-3#5, I-4 |
@@ -909,8 +917,9 @@ Every [A] case also checks, at its end:
 - Runs: [A].
 
 **T-O9-123 The ignored files report**
-- Verifies: I4, O2 P2, F2, O9-A18.
+- Verifies: I4, O2 P2, I10, F2, O9-A18.
 - [A] `report.ignored { copied: 2, bytes: 3_400_000, held: false, skipped: [{ path: "big.bin", reason: "sizeCap" }, { path: "many/", reason: "countCap", files: 25000 }, { path: "x", reason: "notIgnored" }, { path: "y", reason: "copyStopped" }, { path: "z", reason: "missing" }], capSkipped: 4, more: 6 }`: I-5#1 with `2` and the size; each skip with its reason (I-6's four, P2.6's copy for `missing`), paths escaped; I-8 with `4`; I-5#3 with `6`.
+- [A] A skip `{ path: "locked.db", reason: "ioError" }` and `timedOut: true` (test-question ruling, SQ6; [PENDING O9-P1]): the skip shows with I-6#5, and I-9 shows; until those strings are approved each is E5's general line, a non-empty plain line with no raw `ioError` or `timedOut`.
 - [A] `held: true`: I-5#2 and no skip list.
 - Runs: [A].
 
@@ -966,11 +975,17 @@ Every [A] case also checks, at its end:
 - [R] Each PR carries before and after screenshots from `scripts/tests/ui-shots.ps1` (U0) for its views.
 - Runs: [R].
 
+**T-O9-129 Singular forms at exactly 1 [PENDING O9-P1]**
+- Verifies: E5, A-1 (test-question ruling, SQ4: every counted string has a singular form, used at exactly 1).
+- [A] Each counted string at 1 shows A-1's form, and at 2 its plural: B-4a (T-O9-76); V-7 `1 file` and `and 1 more` (a section with one path; a reason with `omitted: 1`); G-12 `1 call` (`completionJudge.calls: 1`); G-9 `after 1 failed run`; I-3's passed line with one changed path; I-5 `1 ignored file copied, <size>` and `and 1 more not listed`; I-8 `and at least 1 more left out by the limit`.
+- [A] G-3#2 at `failedRuns: 1` (T-O9-99) and A4 U1's `1 call` on the Agent and Judge lines are unchanged.
+- Runs: [A].
+
 ---
 
 ## Count
 
-128 cases: 4 fixture and hygiene, 28 settings page, 9 held card, 12 rules list, 10 rules wire, 8 onboarding card, 5 onboarding chat, 17 form, 14 gate, 12 review card, 4 install line, 5 escaping and copy.
+129 cases: 4 fixture and hygiene, 28 settings page, 9 held card, 12 rules list, 10 rules wire, 8 onboarding card, 5 onboarding chat, 17 form, 14 gate, 12 review card, 4 install line, 6 escaping and copy.
 
 ## Coverage map (spec clause to cases)
 
@@ -985,7 +1000,7 @@ Every [A] case also checks, at its end:
 | E3 | 80, 125 |
 | E3a | 98, 105, 110, 126 |
 | E4 | 101 |
-| E5 | 22, 40, 104, 121, 127, 128 |
+| E5 | 22, 40, 104, 121, 127, 128, 129 |
 | S1 | 05, 06 |
 | S2 | 05 |
 | S3 | 07, 08, 09, 10 |
@@ -994,13 +1009,13 @@ Every [A] case also checks, at its end:
 | S6 | 30 |
 | S7 | 08, 09, 14, 15, 16, 17, 31 |
 | S8 | 12, 18, 19, 20, 21, 86, 89 |
-| S9 | 08, 22, 91 |
+| S9 | 08, 22 (`unknownProject`), 91 |
 | S10 | 23 |
 | S11 | 23 |
 | S12 | 24 |
 | S13 | 32 |
 | H1 | 33 |
-| H2 | 09, 34 |
+| H2 | 09, 34 (onboarding chat: above B-2) |
 | H3 | 35, 36, 37, 38, 39 |
 | H4 | 10, 39, 40 |
 | H5 | 41 |
@@ -1042,9 +1057,9 @@ Every [A] case also checks, at its end:
 | G5 | 41, 99 |
 | G6 | 100 |
 | G7 | 101 |
-| G8 | 102 |
+| G8 | 102 (`task.markDone`'s lines) |
 | G9 | 103 |
-| G10 | 104, 110 |
+| G10 | 104 (first non-passed check), 110 |
 | G11 | 105 |
 | G12 | 106 |
 | G13 | 107 |
@@ -1061,7 +1076,7 @@ Every [A] case also checks, at its end:
 | I1 | 120 |
 | I2 | 121 |
 | I3 | 122 |
-| I4 | 123 |
+| I4 | 123 (`ioError`, `timedOut`) |
 | P (table), P1 | 02, KC on every case |
 | P2 | 88 |
 | D | 03, 06, 17, 95, 112 |
@@ -1097,11 +1112,14 @@ Every [A] case also checks, at its end:
 | O9-A17 | 118, 119 |
 | O9-A18 | 120, 121, 123 |
 | O9-A19 | 01, 02, 04, 127 |
-| O9-P1 | every exact-text assertion; 128 |
+| O9-P1 | every exact-text assertion; 128; A-1 singulars 76, 104, 121, 129; I-6#5 and I-9 123; V-3's `testChange` details 109 |
 | O9-P2 | 24, 93 |
 | O9-P3 | 30 |
 | O7-P1 | 65 (last row), 71 |
 | O6-P1 | 112 |
+| O4-T1 | 13, 88 (assertion added only if Paril agrees) |
+| Test-question rulings (Fable, 18 Dec): SQ1 to SQ18 | SQ1: 46, 47, 58; SQ2: 44; SQ3: 22, 102, 111, 115; SQ4: 76, 104, 121, 129; SQ5: 35; SQ6: 123; SQ7: 121; SQ8: 18; SQ9: 19; SQ10: 32; SQ11: 69; SQ12: 71, 92; SQ13: 104; SQ14: 76; SQ15: 34; SQ16: 04; SQ17: 42; SQ18: 118 |
+| Other packages' rulings touching O9 | O6 fix 1: 109; O7 fix 11: 32 |
 | O9-Q1 (RW) | 54 to 63 |
 | O9-Q3 | 45, 55, 88 |
 | O9-Q4 | 05, 17, 77 |
@@ -1124,27 +1142,23 @@ Crash and restart paths: the app has no stored state of its own (03), so a resta
 
 Not covered here, by design: the daemon behaviour behind each method (O1 to O8's tests), the Rust notification gate (A4's [RR] cases, reused by V10), the notice text and its hash (O8 V; A4 T-A4-16), and the visual layout beyond the [R] items.
 
-## Spec questions
+## Spec questions (ruled by Fable, 18 Dec)
 
-These go back to the planner and Fable; the cases test the default named in the last column.
-
-| Q | Question | Default tested |
-| --- | --- | --- |
-| SQ1 | R4 handles `hashMismatch` for a list-side `rules.remove`, and RW3 checks held "before `hashMismatch`", but R4 and RW3 send `rules.remove { projectId, ruleId }` with no `baseHash`. What hash does a list-side remove compare, and should it carry `baseHash` as `rules.add` does? | The app sends no `baseHash`; it shows R-16 and refetches if `hashMismatch` ever comes (T-O9-46, 47). RW's [I] cases test `hashMismatch` only for `rules.add` until settled (T-O9-58). |
-| SQ2 | R2 marks allow rules "with A4 B4's allow-rule test" (display form starts with `allow `), while `RuleView` now carries `verdict`. Which decides when they disagree? | Fixtures keep them in agreement; T-O9-44 asserts on rows where both say allow. |
-| SQ3 | Missing copy: G8's `workspaceBusy` and `shuttingDown` (G-7 has three lines); V6's `shuttingDown` (V-13 has three); V4's `readOnly` and `unknownCard` from `review.diff` (V-8's "couldn't load" may be meant); `unknownProject` from the rules and config methods. | One distinct, non-empty plain line each, no raw reason (T-O9-102, 111, 115). |
-| SQ4 | Plurals. G-3 has a singular form and A4 U1 says "1 call", but B-4a ("<n> tests"), V-7 ("<n> files"), G-12 ("<calls> calls"), I-3#1, I-5 and I-8 have none. Which get a singular form? | Singular only for G-3; G-12 follows A4 U1 ("1 call"); the rest are tested only at counts above 1. |
-| SQ5 | H3 shows "knob values and attribute names by their labels (H-3)", but H-3 lists field labels only. Which labels name a check's attributes (`command`, `folder`, `timeoutMinutes`, `order`) and knob values? | S-8's field labels for attributes, H-2#5 for `order`, S-19/S-22/S-26 for knob values (T-O9-35). |
-| SQ6 | I4 omits O2 P2's `ioError` skip reason and the ignored report's `timedOut` (O2 I10), and I-6 has no string for either. | A general skip line for `ioError`; `timedOut` not tested (T-O9-123). |
-| SQ7 | I2 says `passed` shows "the number of changed files", and I-3 also has "The install ran." When does the second show? | When `changed` is empty (T-O9-121). |
-| SQ8 | S8's "check names unique as O1 C3 compares them": O1 C3 says "unique across both lists" without saying whether the comparison is case-sensitive. | Exact, case-sensitive, across both lists (T-O9-18). |
-| SQ9 | S8's window checks don't list O1 C3's no-leading-or-trailing-whitespace rule or Z1's folder component rules. Window-checked or daemon-only? | Daemon-only, through `invalidConfig` with `field` (T-O9-19). |
-| SQ10 | S13 takes the folder from the sidebar's `groupsOf` (project path, else the newest chat's folder); O7 G1 says `ChatInfo.projectPath`. Same value in every case? | S13's rule (T-O9-32). |
-| SQ11 | C4: "The card goes when the status or a re-get shows `exists: true`". Between Skip's success answer and that status, is the card still shown with live buttons? | It stays, buttons enabled once the call settles (T-O9-69). |
-| SQ12 | C5's "Review the draft" opens the form, which returns to `chatId` on Skip or Close (D). Is that the chat with the card or the onboarding chat holding the proposal? | The chat whose card or row opened the form (T-O9-92). |
-| SQ13 | G10 names "the failed check" for a failed layer. With several non-passing checks in a layer (a timeout after a failure), which name? | The first check in the layer whose `result` is not `passed` (T-O9-104). |
-| SQ14 | B-4a: are zero counts left out, and how are the items joined? | Each non-zero count appears and zero ones don't; the separator is not asserted (T-O9-76). |
-| SQ15 | H2 puts the held card "above the composer of an open chat of that project". An onboarding chat of the project has no composer (B2). Does it show the card in B-2's place, above it, or not at all? | Not tested. |
-| SQ16 | N1 allows `review.diff` without `reveal` "on open and reconnect", but V4 sends it only when a path is opened. Should an opened diff be fetched again after a reconnect? | Allowed, not required (T-O9-04 permits it). |
-| SQ17 | R1 doesn't say how an absent `createdAt` (optional in `RuleView`) shows. | No date text, never `undefined` or `Invalid Date` (T-O9-42). |
-| SQ18 | V9 counts a held review "only while the chat is not running". Is `waiting` (the run ended) "not running"? | Only `running` hides the pill; `idle` and `waiting` show it (T-O9-118). |
+- **SQ1** (list-side `rules.remove` and `hashMismatch`): SETTLED, fix 1. A list-side remove carries no `baseHash` and never answers `hashMismatch`; R-16 is `rules.add`'s only (T-O9-46, 47, 58).
+- **SQ2** (allow rule by `verdict` or display prefix): SETTLED, fix 2. Decided by `RuleView.verdict` being `allow` (T-O9-44).
+- **SQ3** (missing error lines): SETTLED, fix 3. No new string: `gate.answer`'s `workspaceBusy`, `commitFailed`, `shuttingDown` reuse `task.markDone`'s lines; `review.answer`'s `shuttingDown` P2.6's; `review.diff`'s `unknownCard` V-13#2 and `readOnly` V-8#6; `unknownProject` P2.6's request error copy. Tests assert a non-empty plain line, not a distinct one (T-O9-22, 102, 111, 115).
+- **SQ4** (plurals): FOLLOWS O9-P1. Every counted string has a singular form at exactly 1, proposed as A-1 (T-O9-76, 104, 121, 129, [PENDING O9-P1]).
+- **SQ5** (labels on the held card): SETTLED, fix 4. Field names by H-3, attributes by S-8, order by H-2's last line, knob values by S-19, S-22, S-26 (T-O9-35).
+- **SQ6** (`ioError`, `timedOut` in I4): SETTLED, fix 13, with strings following O9-P1 (I-6#5, I-9); E5's general line until approved (T-O9-123).
+- **SQ7** ("The install ran."): SETTLED, fix 5. `passed` with an empty `changed`, no install commit (T-O9-121).
+- **SQ8** (name uniqueness): TEST-ONLY. Exact, case-sensitive, across both lists, as tested (T-O9-18).
+- **SQ9** (whitespace and folder rules in the window): TEST-ONLY. Daemon-only, through `invalidConfig` with `field`, as tested (T-O9-19).
+- **SQ10** (Run onboarding again's folder): TEST-ONLY. S13's rule stands; O7 G1 follows it (O7 fix 11) (T-O9-32).
+- **SQ11** (card after Skip's answer): SETTLED, fix 6. The card goes on Skip's success answer or on a status or re-get showing `exists: true`, whichever comes first (T-O9-69).
+- **SQ12** (which chat the form returns to): SETTLED, fix 7. `returnChatId` (the chat whose card or row opened it); the proposal comes from `proposalChatId` (T-O9-71, 92).
+- **SQ13** (which failed check the strip names): SETTLED, fix 8. The first check whose `result` isn't `passed`; there is only one (T-O9-104).
+- **SQ14** (B-4's count format): SETTLED, fix 9. Zero counts left out; joined by a comma and a space in B-4a's order (T-O9-76).
+- **SQ15** (held card in an onboarding chat): SETTLED, fix 10. Above B-2's line (T-O9-34).
+- **SQ16** (re-fetching an opened diff on reconnect): TEST-ONLY. Allowed, not required, as tested (T-O9-04).
+- **SQ17** (no `createdAt`): SETTLED, fix 11. An empty Added cell (T-O9-42).
+- **SQ18** (pill while `waiting`): SETTLED, fix 12. Hidden only while `running`; `idle` and `waiting` show it (T-O9-118).
