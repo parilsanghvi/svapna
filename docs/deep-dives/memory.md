@@ -361,6 +361,7 @@ The reviewer agrees with the planner on Q8, Q9, Q10, Q12, Q14, Q15, Q16, Q19 and
 - (b) Automatic: when over the cap, code demotes the lowest-scored entries. No model involvement, but needs V2.5's ledger and moves entries without a commit the user can read as a decision.
 - (c) Root entries expire after N active days unused. Simple, but use of a root entry is only a declaration, which agents may skip.
 - **Recommendation: (a).** The dream half waits for V2.5.
+- **Reviewer (Fable, from Antigravity's plan review), for Paril as an addition to Q9:** with a root at its cap, Q9 (a)'s user relink can't be done in steps: a new `index` node linked from the root goes over the cap, and an entry unlinked first is an orphan. Options: (a) one Memory View action, "Group under a new heading", that makes the `index` node and moves the chosen entries in one commit (on top of the change-set write, P-S20); (b) no action in V2.4: at the cap the user deletes or shortens entries, and grouping waits for V2.5's dreams. **Recommendation: (a);** without it Q9 (a)'s user half does not work at the cap.
 
 **Q10. Code references (open question 2, first half).**
 - (a) Repo-relative path, optional symbol, and the branch and commit where confirmed; checked by `cat-file -e` and a fixed-string `git grep -w`, with R4's argument checks and R8's secret-path rule. Deterministic and cheap; a symbol check is textual, so a renamed but same-named symbol elsewhere in the file still passes.
@@ -503,6 +504,23 @@ R1 to R22 are Fable's own findings; A1 to A19 are Antigravity's findings that Fa
 | A17 | The secret-path helper lives in `svapna-policy` and doesn't wait for O5; `svapna-memory` depends on `svapna-store`, `svapna-policy` and the git runner, never `svapna-agent`; redaction values are a checker input over the whole file (header, body, evidence, tombstones); the daemon-start check skips the environment-based scan (Antigravity finding, Fable 18 Dec; Paril may veto) | 7, package split |
 | A18 | Formats pinned: ids lowercase Crockford base32; `code_refs` has `path`, `symbol?`, `branch`, full hex `commit`; `evidence.source` a closed list; tombstones have `v`, keys and a `reason` list; flags default false; header strings on one line; caps count scalar values; the text rule names its characters, the tag block and U+2028 and U+2029 included; exact trailer keys, the project among them; commits use a fixed svapna identity (Antigravity finding, Fable 18 Dec; Paril may veto) | 2, 7, 10 |
 | A19 | The Memory View lists deleted nodes from the tombstones; a restore drops links to anything not in `nodes/`, the bench included, and the user fixes an orphan or repeated title before saving; the tree stops, with a mark, at a node already above it on the same branch (Antigravity finding, Fable 18 Dec; Paril may veto) | 8, 9 |
+
+
+### Settled during the package plan review (Fable 18 Dec; on Paril's veto list)
+
+These come from Fable's and Antigravity's reviews of [v2.4-packages.md](../plans/v2.4-packages.md) and change the design above; the plan's "Settled by the reviewer" section has the full list.
+
+- **Object re-hash on read:** the reader hashes every object it reads and compares it with the id it asked for; a mismatch makes memory unavailable (A9's rule). An object replaced in place moves no ref, so Q20's hold would never fire.
+- **Git missing or below P2.2 G8's minimum (2.45.2)** puts memory in R12's unavailable state with that reason, and the resolver makes no call.
+- **A1's list grows:** `git grep` runs with `--no-recurse-submodules` and `--no-textconv`; every call on the user's checkout (including the HEAD and branch read that fills a new code ref, and the staleness lookups) uses the same hardened mode, built in the shared runner in M1 PR1 and reused by issue #187's fix.
+- **R1 takes P2.2 G4's whole list,** `config.worktree` and multiply-linked files included, not the shorter summary in section 1.
+- **Refs and locks:** `refs/heads/live` is spelled in full everywhere; start-up repair also removes a stale `packed-refs.lock`, only when no svapna git process is alive and after G4's checks pass; a symbolic or packed `live` that differs from the recorded commit is an outside change or a guard failure, never a silent move.
+- **Unchecked commits are read with caps:** sizes first, through `cat-file --batch-check`, for the acknowledge diff and the checker at acknowledge; the diff is built from plumbing with no external diff and no textconv.
+- **The check hook** takes the candidate tree, the base tree (A11 needs the difference), the redaction values built at that write from current values, and an optional resolver; the daemon-start check passes no resolver and no values. No git call on the user's checkout runs while the memory write lock is held.
+- **Change-set writes:** one write is a set of node changes in one commit, so create with its parent link, restore with its parent, delete with its inbound links and R21's choice, and a relink each land whole.
+- **`gc`** runs under the memory write lock, only with no `pending` entry and with A9's reader stopped; the daemon schedules it when no task is open.
+- **`code_refs`** keeps A18's shape, provisional until Q10 and Q11 are answered; `v = 1` is frozen only when a release build can first write a node.
+- **Judges:** the `memory_applied` note, like all memory text, never reaches the Auto judge or the completion judge.
 
 ## How this resolves the architecture's open questions
 
