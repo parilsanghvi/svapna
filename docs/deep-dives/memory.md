@@ -1,6 +1,6 @@
 # Deep dive: project-level memory foundation
 
-**Status:** planner draft, reviewed by Fable 18 Dec; questions pending Paril. Nothing here is decided until Paril answers Q1 to Q26 and P-R1. The reviewer's settled items (R1 to R22) and the Antigravity findings Fable accepted (A1 to A19) are on his veto list; where an A item amends an R item or the text above it, the A item wins. Base: main 9d36957. Issue #140 (V2.4). It builds on V2.3 ([onboarding-and-gates.md](onboarding-and-gates.md), [v2.3-packages.md](../plans/v2.3-packages.md)) and on the O1 spec in open PR #173. Nightly dreaming is V2.5 (#141).
+**Status:** planner draft, reviewed by Fable 18 Dec. Batch 1 (Q1 to Q7, Q20, Q24, Q26 and P-R1) is decided: Paril accepted the recommendations on 18 Dec, without yet reviewing this deep dive's content. Batches 2 and 3 are pending Paril; nothing they cover is decided until he answers them. The reviewer's settled items (R1 to R22) and the Antigravity findings Fable accepted (A1 to A19) are on his veto list; where an A item amends an R item or the text above it, the A item wins. Base: main 9d36957. Issue #140 (V2.4). It builds on V2.3 ([onboarding-and-gates.md](onboarding-and-gates.md), [v2.3-packages.md](../plans/v2.3-packages.md)) and on the O1 spec in open PR #173. Nightly dreaming is V2.5 (#141).
 
 **Scope:** the memory repo and its layout, the node format and links, the root profile, the wake agent's memory tools, declared and applied tracking, the zero-token integrity checker, the Memory View (inspect, edit, restore), project scoping, the interface V2.5 builds on, security, crash safety and cost. It lays out options for architecture open questions 1, 2, 4, 11, 13, 17, 18 and 20, and touches N6, N9 and N15 where V2.4 must record or detect something.
 
@@ -260,7 +260,7 @@ Token figures use P1.3 V12's estimate (bytes divided by 3).
 
 Grouped by the reviewer's three batches. Each question keeps the planner's recommendation; where the reviewer differs or adds, a "Reviewer:" line follows.
 
-### Batch 1: blocks the package split and M1 (send first)
+### Batch 1: blocks the package split and M1 (decided by Paril, 18 Dec)
 
 The reviewer agrees with the planner on Q1, Q2, Q3, Q4, Q6, Q7, Q20, Q24 and Q26. The real choices are Q5 and P-R1.
 
@@ -269,17 +269,20 @@ The reviewer agrees with the planner on Q1, Q2, Q3, Q4, Q6, Q7, Q20, Q24 and Q26
 - (b) Edit and restore only; nothing can be created until V2.5. Strictest reading of §0, but V2.4 ships an always-empty store.
 - (c) Also a dev-only seed import for tests and dogfooding.
 - **Recommendation: (a),** with (c) only as test fixtures, never in shipped builds.
+- **Decided: (a),** only the user writes memory, in the Memory View, with (c) only as test fixtures, never in shipped builds (Paril accepted recommendations 18 Dec).
 
 **Q2. Repo layout and project scoping (open question 4).**
 - (a) One repo, a folder per project plus `user/`. One commit per dream across projects (§6), one hash per task (N9), matches §8's "one memory repo serves all projects". Per-project rollback is a path-limited revert.
 - (b) A repo per project plus a user repo. Clean isolation and per-project history, but a dream touching three projects is three commits, and §8 changes.
 - (c) One repo, a branch per project. Isolation, but the wake must pin several refs and the user scope has no home.
 - **Recommendation: (a).**
+- **Decided: (a),** one repo, a folder per project plus `user/` (Paril accepted recommendations 18 Dec).
 
 **Q3. Repo mechanics.**
 - (a) Bare repo, written only through plumbing (temporary index, `commit-tree`, compare-and-swap `update-ref`), under R1's guards; the wake reads objects at a commit. Atomic by construction; a crash leaves only stray objects; nothing to edit by hand.
 - (b) A working tree the daemon commits from. Users could edit files in an editor, but every write needs dirty-tree handling, and a crash can leave a half-written tree.
 - **Recommendation: (a).** The Memory View is the edit surface.
+- **Decided: (a),** a bare repo written only through plumbing, under R1's guards (Paril accepted recommendations 18 Dec).
 
 **Q4. Node file format.**
 - (a) Markdown with a TOML header. TOML is what svapna's config and rules already use (`toml_edit`); readable in git diffs.
@@ -287,6 +290,7 @@ The reviewer agrees with the planner on Q1, Q2, Q3, Q4, Q6, Q7, Q20, Q24 and Q26
 - (c) JSON. Easy to parse, poor to read and diff.
 - Also: `pinned`, `protected` and `immune` in the header (they must be in the commit a task reads, and change rarely), scores and clocks in V2.5's ledger.
 - **Recommendation: (a),** with the flags in the header.
+- **Decided: (a),** Markdown with a TOML header, with `pinned`, `protected` and `immune` in the header (Paril accepted recommendations 18 Dec).
 
 **Q5. Node kinds and scopes (open question 1).** Taxonomy v0 is provisional and parked.
 - (a) A closed, versioned enum now: v0's six kinds (`userPreference`, `behavior`, `projectConvention`, `projectPointer`, `aiFailure`, `selfAssessment`) plus a structural `index`; scopes `user` and `project`. V2.5 can add kinds with a format version bump; tiered decay can key on kind.
@@ -295,6 +299,7 @@ The reviewer agrees with the planner on Q1, Q2, Q3, Q4, Q6, Q7, Q20, Q24 and Q26
 - (d) A closed enum with `index` and only the three kinds a user can sensibly pick (`userPreference`, `projectConvention`, `projectPointer`); V2.5 adds the rest with its format bump, once the taxonomy is decided.
 - **Recommendation: (a).** What dreams extract stays V2.5's.
 - **Reviewer: (d).** `aiFailure` and `selfAssessment` mean nothing for a node the user writes, and V2.4 has no other writer; (d) keeps the stable key and decides less of a parked question.
+- **Decided: (d),** a closed enum with `index` plus `userPreference`, `projectConvention` and `projectPointer`; V2.5 adds the rest through a format bump. It decides less of the taxonomy Paril parked. (Paril accepted recommendations 18 Dec; where planner and reviewer differed, the reviewer's narrower option was taken — Paril may change)
 
 **Q6. Scope rule (open question 20).**
 - (a) Project scope by default. User scope only from a user edit in V2.4; in V2.5, from user-typed text the harness tagged, or distinct sources in at least two projects. The checker enforces that user nodes never link to project nodes, and that a project node's evidence all comes from its project, which needs a project field on each evidence item.
@@ -302,12 +307,14 @@ The reviewer agrees with the planner on Q1, Q2, Q3, Q4, Q6, Q7, Q20, Q24 and Q26
 - (c) The dream model chooses scope. Flexible, but a model call decides what crosses projects.
 - **Recommendation: (a),** with a project field on evidence items so the rule is checkable.
 - **Reviewer:** agrees with (a); notes the evidence-field gap: either evidence gains a project or chat field, or the rule moves to V2.5's validator.
+- **Decided: (a),** project scope by default, user scope only from a user edit in V2.4, with a project field on each evidence item so the checker can enforce the rule (this closes the reviewer's evidence-field gap) (Paril accepted recommendations 18 Dec).
 
 **Q7. Links and hints (open question 4).**
 - (a) Links in the header only, types `open` and `conflicts`; the hint on the target node; parents' entries rendered by code; flat files, so a node becomes shared by gaining a second inbound link.
 - (b) Hint per link, so each parent can say why to open it from there. More precise, but a bad hint has many copies to repair (open question 13).
 - (c) Richer types (`supersedes`, `example`, `dependsOn`). More meaning, more checker rules, no consumer yet.
 - **Recommendation: (a).**
+- **Decided: (a),** links in the header only, types `open` and `conflicts`, the hint on the target node (Paril accepted recommendations 18 Dec).
 
 **Q20. Changes to the memory repo made outside svapna (N15).**
 - (a) Held, as rules (P2.4 R6) and the project config (O1 H5) are: the wake keeps using the last acknowledged commit; the Memory View shows the diff; acknowledging runs the checker, and a failing tree stays held. Checked at each task open (R9).
@@ -315,11 +322,13 @@ The reviewer agrees with the planner on Q1, Q2, Q3, Q4, Q6, Q7, Q20, Q24 and Q26
 - (c) Warn only (N15's original "detection only").
 - **Recommendation: (a).** It adds a card, where N15 said detection only.
 - **Reviewer (Antigravity):** offer two more things, both new user-visible behaviour, both recommended. A way out: an outside commit that fails the checker can never be acknowledged, and a bare repo leaves nothing to edit, so the hold card needs a second button that puts `live` back to the last acknowledged commit and keeps the rejected one under a kept ref. And a sign outside the Memory View that memory is held or unavailable, for a user who never opens that page.
+- **Decided: (a),** an outside change is held and acknowledging runs the checker, plus the reviewer's two additions: the hold card gets a second button that puts `live` back to the last acknowledged commit and keeps the rejected commit under a kept ref, and a sign outside the Memory View shows when memory is held or unavailable (Paril accepted recommendations 18 Dec).
 
 **Q24. The pending list and onboarding memory seeds.** V2.3 Q3 said the preferences box "arrives with the pending list (V2.4, V2.5)".
 - (a) V2.5. A pending instruction exists to be confirmed or rejected by the pipeline; in V2.4 it would sit forever.
 - (b) V2.4 builds the pending list and the onboarding box, and the slot shows items "stated by the user, not yet confirmed". Useful sooner, but V2.4 then owns harness tagging of user-typed instructions (N7), which is pipeline input.
 - **Recommendation: (a).** The `pending_list` slot stays empty in V2.4.
+- **Decided: (a),** the pending list and onboarding memory seeds are V2.5's; the `pending_list` slot stays empty in V2.4 (Paril accepted recommendations 18 Dec).
 
 **Q26. Where the code lives.**
 - (a) A new crate, `svapna-memory`: node format, repo transactions, the checker. It depends on `svapna-store` (layout, whole-file writes) and on the harness git runner, which moves from `svapna-agent`'s `workspace/git.rs` to a shared place, with P2.2 G3 to G5's guards. The tools and slot stay in `svapna-agent`.
@@ -327,6 +336,7 @@ The reviewer agrees with the planner on Q1, Q2, Q3, Q4, Q6, Q7, Q20, Q24 and Q26
 - (c) The checker in `svapna-policy` (pure, like B1), the rest in `svapna-store`. Keeps pure rules together; splits one format across two crates.
 - **Recommendation: (a).** Where the git runner moves is the M1 spec's to settle with the reviewer.
 - **Reviewer (Antigravity):** (a) should name `svapna-policy` among the new crate's dependencies: `svapna-memory` depends on `svapna-store`, `svapna-policy` and the git runner, never on `svapna-agent` (A17).
+- **Decided: (a),** a new crate, `svapna-memory`, depending on `svapna-store`, `svapna-policy` and the harness git runner, never on `svapna-agent` (A17); where the git runner moves is the M1 spec's to settle with the reviewer (Paril accepted recommendations 18 Dec).
 
 **P-R1. Forged memory after a daemon restart (raised by the reviewer; accepts a risk).**
 - *Part of svapna:* the memory repo and its state file, with the root slot every agent call carries.
@@ -335,6 +345,7 @@ The reviewer agrees with the planner on Q1, Q2, Q3, Q4, Q6, Q7, Q20, Q24 and Q26
 - (b) Ship V2.4 with no user scope, so a forgery stays inside its project (Q6 (b)).
 - (c) Hold memory after every daemon start until the user has looked, at a card per restart.
 - **Recommendation (planner and reviewer): (a).** No file-based check stops code that runs as the user; the same limit holds for rules, project settings and the Auto notice (O8-P3). It is one more reason to treat the OS sandbox as the real fix.
+- **Decided: (a),** accept it as §8's same-user risk, and say so there and in the memory spec (Paril accepted recommendations 18 Dec).
 
 ### Batch 2: blocks M2 and M3 (send once M1's spec is under way)
 
