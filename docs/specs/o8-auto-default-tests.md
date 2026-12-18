@@ -4,11 +4,11 @@ Test agent, 18 Dec. Source: `docs/specs/o8-auto-default.md` at 9edf980 (`E:\svap
 
 **Aligned 18 Dec** with the spec as the planner settled the test agent's questions (184ff23 and 84d2ac1; Fable's rulings in `E:\svapna-scratch\v2-plans\fable-test-questions.md`, "O8 Auto default"): R2's precedence and bullet order (T-O8-03, 06, 39), F1's no-push rule (T-O8-23), F11's list of first readers (new T-O8-56, T-O8-38), and the silent crash-cut chat (T-O8-28). No code was read for the alignment either.
 
-Cases for the open items test the spec's provisional defaults and are tagged:
+**Paril's answers (18 Dec, spec b485db1).** Paril accepted the recommendation on O8-P1, O8-P2 and O8-P3, the defaults these cases already tested, so the PENDING tags are gone and no case changed:
 
-- **[PENDING P1]**: the new notice item is V5's text, one item, placed last. Under option (b) T-O8-45 to 47 change to two items; under (c) to V5 placed after the second item.
-- **[PENDING P2]**: the closing paragraph is V6's ("svapna hasn't measured the judge on a test set yet. Even a measured judge isn't proved…"), with E4's and E6's string changes. Under (b) or (d) the "measured" rows of T-O8-45 to 48 and T-O8-52 change; under (c) the required string becomes "The judge can be wrong".
-- **[PENDING P3]**: forged files in svapna home are the accepted same-user risk (F11, N5, E7b). Under option (b) T-O8-38 inverts (a new chat stays Ask until a confirmation since start); under (c) the whole F block goes; under (d) (every project's config read at daemon start) T-O8-38's first row and T-O8-56's daemon-start and `chat.list` rows expect Ask, and only the restart row stays.
+- **O8-P1 (a)**: the new notice item is V5's text, one item, placed last (T-O8-44, 46).
+- **O8-P2 (a)**: the closing paragraph is V6's, with E4's, E6's and E7's changes, in the one bump (T-O8-44 to 47, 51).
+- **O8-P3 (a)**: forged files in svapna home are architecture section 8's accepted same-user risk, said in F11, N5 and E7b (T-O8-38, 56).
 
 The Antigravity findings marked "Paril may veto" are tested as written; a veto changes the cases that cite the clause.
 
@@ -352,14 +352,14 @@ Every [I] case also checks:
 - [I] In an Auto chat (CUR), an agent `run_shell` writing CFG, ST or ACK by name gets a prompt (never runs unasked), as P2.1's always-ask list and A3's structural stop give; denied, the file is unchanged and the next NEW keeps its mode.
 - Runs: [I]. PR2.
 
-**T-O8-38 The accepted same-user risk, pinned [PENDING P3]**
+**T-O8-38 The accepted same-user risk, pinned**
 - Verifies: F11, N5 (accepted part), O8-P3 option (a), E7b.
 - [I] ACK seeded CUR before start, P with NOFILE. Before the daemon has read P's config (no call of `view` or a `projectConfig.*` method for P since start, F11's list; `chat.list` may have run), the test writes CFG with `defaultMode = "auto"` and a matching ST while the daemon runs: the next NEW starts in Auto at once (the accepted risk, as F11 states).
 - [I] A forged ACK written while the daemon runs, then a restart: new chats of P with CFG(auto) start in Auto (accepted at the next start).
 - [R] PR2: architecture section 8 gains E7b's sentence (forged acknowledgement, config with an Auto default and a matching state file; at once before the first read, else after a restart).
-- Runs: [I] + [R]. PR2. Under option (b) both [I] rows expect Ask until the user confirms Auto since start.
+- Runs: [I] + [R]. PR2.
 
-**T-O8-56 The first read of a project's config is exactly F11's list [PENDING P3]**
+**T-O8-56 The first read of a project's config is exactly F11's list**
 - Verifies: F11 (the first read is the first `view` or `projectConfig.*` call; daemon start and `chat.list` read no config), N5, O1 H2, H3.
 - Setup for every row: ACK seeded CUR before start, P with CFG(ask) written by `set` in an earlier daemon run (so ST matches); the daemon restarted. The forgery F: the test writes CFG with `defaultMode = "auto"` and ST matching it, while the daemon runs.
 - [I] After daemon start only, then F: the next NEW is Auto (the window is open; the accepted risk).
@@ -367,7 +367,7 @@ Every [I] case also checks:
 - [I] After each of these as the first read, then F: the next NEW is Ask, `configHeld`: `chat.create` in P (F2); a run start, a `chat.send` to a chat of P created before the restart (O1 X5); the app's `projectConfig.get { P }`.
 - [I] The readers of other packages, each added by its package's cases with the same shape: a clone (O2 F1), a gate (O3 B4), a close (O6 I6), `onboarding.start` (O7 G2).
 - [I] A first read for P2 doesn't close P's window: after `projectConfig.get { P2 }`, then F on P, the next NEW in P is Auto.
-- Runs: [I]. PR2. Under option (d) the first two rows and the last expect Ask.
+- Runs: [I]. PR2.
 
 ---
 
@@ -415,7 +415,7 @@ Every [I] case also checks:
 - [A] The app's relay, given a hello error -32003, shows P1.6's version-mismatch state, as before (no new path).
 - Runs: [I] + [A]. PR1.
 
-**T-O8-44 The notice text, character for character [PENDING P1] [PENDING P2]**
+**T-O8-44 The notice text, character for character**
 - Verifies: V2, V5, V6, V8, A4 N2 (title, opening, first four items kept), E3.
 - [A] The test file holds its own copy of the expected text (never imported from `copy.ts`): A4 N2's title and opening paragraph, unchanged; "Before you turn it on, know that:"; the four existing items, unchanged and in order; then V5's item as the fifth and last; then V6's closing paragraph. `AUTO_NOTICE` equals it exactly.
 - [A] Rendered in the dialog for project display name `alpha`: five list items in that order; the fifth starts "If this project's settings have an install command or checks"; the closing paragraph is the last text before the buttons.
@@ -423,7 +423,7 @@ Every [I] case also checks:
 - [A] The text is plain: no element other than the dialog's own structure comes from it (no `strong`, `em`, `a` or `code` from markdown in V5 or V6).
 - Runs: [A]. PR1.
 
-**T-O8-45 The pinned hash follows the text [PENDING P2]**
+**T-O8-45 The pinned hash follows the text**
 - Verifies: V3, V4, A4 N4, T-A4-16, O8-A8, E4.
 - [A] SHA-256 of `AUTO_NOTICE` (UTF-8) equals `NOTICE_SHA256`'s entry for version 2; the record has an entry for the current version, 2.
 - [A] If the record keeps a version 1 entry, it is version 1's old hash, unchanged, and differs from version 2's.
@@ -432,7 +432,7 @@ Every [I] case also checks:
 - [S] Reverting only the text (or only the constant) on the PR1 branch makes T-A4-16 fail (V4: either half alone fails); run as a mutation check in the PR's test notes, or [R] if not automated.
 - Runs: [A] + [S]. PR1.
 
-**T-O8-46 What the notice must and must not say (T-A4-15 as amended) [PENDING P1] [PENDING P2]**
+**T-O8-46 What the notice must and must not say (T-A4-15 as amended)**
 - Verifies: V5, V6, E4, A4-A4 as amended, O8-A8, O8-A9, N9.
 - [A] Contains: `install command or checks`, `without the judge`, `without asking you`, `in every mode`, `with your rights and network access`, `nothing in Auto stops them from downloading or publishing`; the four old items' key phrases (publishing, sending data out, administrator rights, machine settings, shared systems, logins other than git's credential manager; the judge checks the command, not what it runs; allowing a script allows that file; `Auto works as Ask mode does`); `Auto lowers risk; it is not a security boundary`; `Even a measured judge isn't proved`; `svapna hasn't measured the judge`.
 - [A] Doesn't contain: `svapna measured the judge`, `Measured is not proved`, `before turning Auto on`. T-A4-15's old `not.toMatch(/install|onboarding|when svapna creates/i)` is gone, replaced by the rows above.
@@ -471,7 +471,7 @@ Every [I] case also checks:
 
 ## Spec and doc amendments (E)
 
-**T-O8-51 PR1's amendments [PENDING P2 for the measured rows]**
+**T-O8-51 PR1's amendments**
 - Verifies: E2, E3, E4, E6, E7.
 - [S] `docs/specs/a4-auto-app.md` N2's quoted block, with its `> ` markers and `<project>` placeholder stripped, equals `AUTO_NOTICE` with `<project>` in place of the name (one text, two places).
 - [S] `docs/specs/a3-auto-flow.md` M3 holds a fifth item naming the clone-time install and the checks running without asking and without the judge, and no longer holds "V1 leaves out the clone-time install line".
@@ -513,7 +513,7 @@ Every [I] case also checks:
 - Verifies: N7, V4, PR split ("PR2 merges after PR1"; "no release build from main before PR1").
 - [R] PR1 merges before, or in one stack with, the first PR that runs a clone-time install in an Auto chat (O2's Auto path) or a check in an Auto chat (O3's Auto branch); until PR1 is on main, O2 U4 answers `autoPending` and O3 runs no check in an Auto chat.
 - [R] PR2 merges after PR1 (otherwise new chats start in Auto under the version 1 notice).
-- [R] No release tag is cut from main before PR1 merges; PR1 waits for Paril's approval of V5 and V6 (O8-P1, O8-P2).
+- [R] No release tag is cut from main before PR1 merges; Paril approved V5 and V6 on 18 Dec (O8-P1, O8-P2), so PR1 is free to merge once built.
 - [S] On the PR2 branch, `AUTO_NOTICE_VERSION` is already 2 (PR2 is built on PR1).
 - Runs: [R] + [S]. PR1 and PR2.
 
@@ -521,7 +521,7 @@ Every [I] case also checks:
 
 ## Count
 
-56 cases, T-O8-01 to T-O8-56. [U]: 01 to 06; [P]: 04; [I]: 02, 05, 07 to 27, 29 to 35, 37 to 41, 43, 48, 56; [I-K]: 28, 36; [A]: 43 to 47, 49, 53, 54; [S]: 01, 02, 07, 42, 45, 47, 50 to 52, 55; review only: parts of 05, 38, 45, 50 to 52, 55. PR1: 01, 42 to 51, 55. PR2: 01 to 41, 50, 52 to 56. [PENDING P1]: 44, 46. [PENDING P2]: 44 to 46, 51. [PENDING P3]: 38, 56.
+56 cases, T-O8-01 to T-O8-56. [U]: 01 to 06; [P]: 04; [I]: 02, 05, 07 to 27, 29 to 35, 37 to 41, 43, 48, 56; [I-K]: 28, 36; [A]: 43 to 47, 49, 53, 54; [S]: 01, 02, 07, 42, 45, 47, 50 to 52, 55; review only: parts of 05, 38, 45, 50 to 52, 55. PR1: 01, 42 to 51, 55. PR2: 01 to 41, 50, 52 to 56.
 
 ## Coverage map (spec clause to cases)
 
@@ -599,9 +599,9 @@ Every [I] case also checks:
 | Settled O8-Q8 (two PRs, PR1 first) | 55 |
 | Settled: app draws nothing for seq-1 `modeChanged` | 53 |
 | Settled: Auto released, `on` in release | 07 |
-| O8-P1 (pending) | 44, 46 |
-| O8-P2 (pending) | 44 to 47, 51 |
-| O8-P3 (pending; options (a) to (d)) | 38, 56 |
+| O8-P1 (Paril, 18 Dec: (a)) | 44, 46 |
+| O8-P2 (Paril, 18 Dec: (a)) | 44 to 47, 51 |
+| O8-P3 (Paril, 18 Dec: (a)) | 38, 56 |
 | Test agent's questions as ruled (R2 both refusals; F1 no push; F11 first read; R2 order; crash-cut chat) | 39; 23; 56; 06; 28 |
 
 **Coverage gaps (not automatable here, or not covered by design):**
