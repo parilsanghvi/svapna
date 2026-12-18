@@ -1,6 +1,6 @@
 # Spec M1: the memory repo and the shared git runner
 
-**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. M1-P4 and one line for Q22 are still with Paril. Some items depend on the M0-K spike, which is still running. Each is marked "(waits on M0-K)" and holds a placeholder until K1 or K2 reports. Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Where a batch 2 answer shapes M1, the deep dive's recommendation is written as the provisional default and marked "(pending Paril, Qn)". Plain "Qn" means the deep dive's questions.
+**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. M1-P4 and one line for Q22 are still with Paril. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. One item is still open: the follow-up check on `gc.recentObjectsHook`, which blocks PR4 only (G4, H1). Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Where a batch 2 answer shapes M1, the deep dive's recommendation is written as the provisional default and marked "(pending Paril, Qn)". Plain "Qn" means the deep dive's questions.
 
 **Package:** M1 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 1, 2, 3, 10, 14 and 15; Paril's batch 1 (Q1 to Q7, Q20, Q24, Q26, P-R1, 18 Dec). **Settled items built on:** R1, R3, R4, R9, R10 to R14, R20, R22; A2, A4 to A11, A14 to A18; P-S1, P-S3 to P-S8, P-S12, P-S14, P-S16, P-S18 to P-S21, P-S24, P-S25 (on Paril's veto list). **Builds on:** P1.1 (one daemon per home), P1.2 (layout D, ids D4, whole files R5 and R3-2, lock retries R6, the clock), P2.2 (git rules G1, G3 to G5, G8), P2.1 R5 (svapna home), P2.3 (winsys kill-on-close jobs), P2.4 C1 (the pipe caller check), A1 O3 (a hard stop in Auto).
 
@@ -34,7 +34,7 @@ M1 has no caller in shipped code. M2 supplies the check, M3 reads for the wake, 
 - PR3 is S, W, K and C: state, writes, repair, commit messages.
 - PR4 is X and H: outside changes, housekeeping.
 
-PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
+PR2 to PR4 stack on PR1. M0-K has reported, so PR1 to PR3 are unblocked. PR4 also waits for the `gc.recentObjectsHook` follow-up check (H1).
 
 ## The git runner (G), PR1
 
@@ -46,7 +46,7 @@ PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
 
   Calls come in two forms:
   - **One-shot.** stdin is either closed or given fixed bytes and then closed.
-  - **Session.** Memory mode only (G7): one long-lived process with piped stdin and stdout, used for E1's reader.
+  - **Session.** Memory mode only (G7): one long-lived process with piped stdin and stdout, used for E1's reader. It reads objects by id only.
 
   The project-identity probe in `crates/store/src/git.rs` is not touched; moving it is issue #187's work (P-S12).
 - **G3 Common rules,** in every mode:
@@ -56,17 +56,18 @@ PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
   - Every call caps stdout at 16 MiB and stderr at 64 KiB (proposed defaults). Past a cap the process is killed and the call returns `outputTooLarge`.
   - Memory and Checkout modes also set `LC_ALL=C` and clear `LANGUAGE`, so no result depends on a translated message. Clone mode is unchanged.
 - **G4 Memory mode.**
-  - **Config isolation.** No system or global config (`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` set to the NUL device). `GIT_ATTR_NOSYSTEM=1`, `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `--no-pager`.
+  - **The binary.** Memory mode starts `<install>\mingw64\bin\git.exe` when it exists beside the located `cmd\git.exe`, else the located path. `cmd\git.exe` is a launcher, and starting the inner binary halves process start (M0-K: 21 against 43 ms). G9's version check runs on the binary used. Clone and Checkout modes, and P1.2 S27, are unchanged. M1's whole Memory-mode test target, `gc` included, must pass on the inner binary, or the launcher stays.
+  - **Config isolation.** No system or global config (`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` set to the NUL device). `GIT_ATTR_NOSYSTEM=1`, `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `GIT_ALLOW_PROTOCOL=none`, `--no-pager`. `GIT_ALLOW_PROTOCOL`, when set, replaces every `protocol.*` setting with its own list, so it also covers a scheme nobody listed.
   - **Paths.** `--git-dir` is `memory.git`'s absolute path, and there is no work tree. The working folder is `memory-tmp\`.
-  - **`<H>`, the hooks path.** An absolute path: the NUL device if M0-K K2 shows git accepts it, else `<home>\workspaces\no-hooks\` (A2). The NUL device's exact spelling waits on M0-K. Placeholder: the no-hooks folder.
-  - **Overrides on every call:** `-c core.hooksPath=<H> -c core.attributesFile=<NUL device> -c core.fsmonitor=false -c gc.auto=0 -c maintenance.auto=false -c core.symlinks=false -c core.commitGraph=false -c core.alternateRefsCommand= -c protocol.allow=never -c core.fsync=committed,reference` (R10).
-  - **`gc.recentObjectsHook`.** Every call also neutralises it. The override form that works waits on M0-K K2. Placeholder: `-c gc.recentObjectsHook=`. If K2 finds no form that works, `gc` goes back to Fable before PR4 (H1).
+  - **The hooks path** is `NUL` (A2; M0-K K2.3: git accepts it, no hook runs and no file is made). No no-hooks folder is used in Memory or Checkout mode; Clone mode is unchanged.
+  - **Overrides on every call:** `-c core.hooksPath=NUL -c core.attributesFile=NUL -c core.fsmonitor=false -c gc.auto=0 -c maintenance.auto=false -c core.symlinks=false -c core.commitGraph=false -c core.alternateRefsCommand= -c protocol.allow=never -c protocol.ext.allow=never -c protocol.file.allow=never -c protocol.ssh.allow=never -c protocol.git.allow=never -c protocol.http.allow=never -c protocol.https.allow=never -c core.fsync=committed,reference` (R10). A planted `protocol.<name>.allow=always` beats `protocol.allow=never` (M0-K K2.7), hence the per-scheme lines. `core.fsmonitor` and `core.alternateRefsCommand` are inert for svapna's call forms; their overrides stay, at no cost.
+  - **`gc.recentObjectsHook`.** Every call must also neutralise it. **Still open:** the spike ran before it was raised. A short follow-up check plants the key, finds the `-c` form that stops it, and lists, for each Memory-mode subcommand, what can start a process (V7). Placeholder: `-c gc.recentObjectsHook=`. PR4 (`gc`) waits for the check; PR1 to PR3 don't. If no form stops it, it goes back to Fable.
   - **Identity.** Author and committer come from `GIT_AUTHOR_NAME=svapna`, `GIT_AUTHOR_EMAIL=svapna@localhost.invalid` and the same two for the committer (A18).
   - **Dates.** `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` are `@<unix seconds> +0000`, from the injected clock. A commit's id then doesn't depend on the machine's time zone, and golden ids hold in CI.
   - **Timeouts.** Reads 10 seconds, writes 120 seconds, `gc` 60 seconds.
-- **G5 Memory guards.** Before every process svapna starts on `memory.git` (R1), svapna checks these in order. A failure starts no process and puts memory in `unavailable { guardFailed { check } }` (S3), unless the check says otherwise.
+- **G5 Memory guards.** Checks 1, 4 and 5 run before every Memory-mode process. Check 3 runs once at the start of each operation that holds the repo lock exclusively (a write, an acknowledge, a revert, `gc`, start-up), and before each process started outside such an operation (`history`, a session start). The checks run in number order. A failure starts no process and puts memory in `unavailable { guardFailed { check } }` (S3), unless the check says otherwise.
   1. `memory.git` is a real folder: not a file (a `gitdir:` pointer would pass a reparse-point test) and not a reparse point. `memory-tmp\` and `memory.state.json` are not reparse points (A2).
-  2. `<H>`, when it is the folder, exists, is empty and is not a reparse point (A2).
+  2. Deleted: the hooks path is `NUL` (G4), so there is no folder to check. The number is kept so references stay stable.
   3. Inside `memory.git` (P2.2 G4's whole list, P-S1):
      - nothing is a reparse point, and no file has a link count above 1;
      - none of these exist: `commondir`, `objects/info/alternates`, `objects/info/http-alternates`, `info/grafts`, `info/attributes`, `shallow`, `config.worktree`, `worktrees/`, `modules/`;
@@ -77,25 +78,24 @@ PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
      - Otherwise svapna checks that `config` is a regular file with one link, writes L4's bytes to a new temporary file, and renames it over `config`, under the exclusive lock (W3). A mismatch found under the shared lock is rewritten after taking the lock exclusive, then checked again.
      - The rewrite gets a diagnostics line (D2).
 
-  The cost of running this walk before every process waits on M0-K K1. If it makes a write too slow, it goes back to Fable. Placeholder: before every process, as R1 says.
+  Why check 3 runs once per operation (M0-K ruling 2): it costs 25 to 108 ms, growing with loose objects, and seven of them made a write miss its bound. With the hooks path at `NUL`, a planted hook can't run. A config change is still caught before and after every process (G6). The `-c` overrides hold regardless. What check 3 adds between two calls of one write is the integrity of object lookup, and E2's re-hash, W4's blob-id compare and the tree read-back cover that. The remaining risk is a file planted in a window under one second that can't run code and can't change what is committed.
 
   A guard that takes the lock is not taken again inside an operation that already holds it.
 - **G6 After each Memory-mode call,** `config` is compared with L4's bytes again. A change during the call gets a diagnostics line and puts memory in `unavailable { guardFailed { check: "configChangedDuringCall" } }`. This can't undo what ran, but the change is never silent. The `-c` overrides are the real defence against a swap between the compare and git's read.
 - **G7 Session form** (Memory mode only).
   - The same environment and overrides as G4, in a job.
   - Started only after G5 passes, under the shared lock.
-  - A session's reads are covered by E2's re-hash and by reading objects by id. A name lookup of `refs/heads/live` through the session (E1) can only say "moved" or "not moved".
+  - A session's reads are covered by E2's re-hash and by reading objects by id. The session never resolves a ref name (E1, E8).
   - Each request has a 10-second limit. A request over it kills the session and restarts it, and E3 counts the death.
 - **G8 Checkout mode** (A1, P-S2, P-S12).
   - **Global config.** `global_config: Off` reads no system or global config, as G4 does; that is for M2's resolver, built and tested in M1. `On` keeps the user's global config (`safe.directory`, global ignore rules), as P2.2 G2's reads do; that is for issue #187's reads, which #187 builds and tests. The untrusted part is the checkout's own config.
-  - **Environment and arguments.** `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `--no-pager`, `--git-dir` given explicitly.
+  - **Environment and arguments.** `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `GIT_ALLOW_PROTOCOL=none`, `--no-pager`, `--git-dir` given explicitly.
   - **Working folder.** An empty folder svapna owns in svapna home, never the checkout.
-  - **Overrides on every call:** `-c core.fsmonitor=false -c core.pager=cat -c core.hooksPath=<H> -c protocol.allow=never -c protocol.file.allow=never -c submodule.recurse=false -c core.alternateRefsCommand=`.
+  - **Overrides on every call:** `-c core.fsmonitor=false -c core.pager=cat -c core.hooksPath=NUL -c protocol.allow=never -c protocol.ext.allow=never -c protocol.file.allow=never -c protocol.ssh.allow=never -c protocol.git.allow=never -c protocol.http.allow=never -c protocol.https.allow=never -c submodule.recurse=false -c core.alternateRefsCommand=`.
   - **`git grep`** also takes `--no-recurse-submodules` and `--no-textconv`.
   - **Allowed calls.** Reads only: `cat-file`, `grep`, `rev-parse`, `symbolic-ref`, `for-each-ref`. Each is listed in the M2 spec with its exact arguments.
-  - **Before every call,** when `<H>` is the folder, it is created if absent (after checking its parent is not a reparse point) and then checked as in G5 check 2. M2 and #187 call Checkout mode whether or not memory is open.
   - **Limits.** 10 seconds per call.
-  - **Ownership.** A repo whose ownership git refuses gives `refused`. M2 shows that as "unchecked" (P-S1).
+  - **No owner check.** With `--git-dir`, git never refuses for ownership (M0-K K2.6), and svapna adds no owner check of its own. Git's check exists to stop a foreign repo's config from running code. G8 stops that for every repo, whoever owns it, and K2.4 showed it (11 plants, 15 forms, no marker). M2's "unchecked" keeps its other causes: no checkout, not a git folder, a timeout.
 - **G9 Version** (P-S8; P2.2 G8). Memory and Checkout modes need git 2.45.2 or later, read from `git --version` as P2.2 G8 reads it.
   - The result is held on the runner instance, not process-wide, and gates both new modes.
   - Git missing gives memory `unavailable { gitMissing }`; an older git gives `gitTooOld`. Either way, no Memory-mode or Checkout-mode call is made.
@@ -103,7 +103,7 @@ PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
   - `notFound` (git missing), `tooOld`
   - `timedOut`, `cancelled`, `outputTooLarge`
   - `exit { code, stderrHead }`: stderr cut to its first 2,000 bytes, never logged with object contents
-  - `guard { check }`, `refused` (G8's ownership case), `io`
+  - `guard { check }`, `io`
 
 ## Layout (L), PR2
 
@@ -128,7 +128,7 @@ PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
   - `<n>` is a decimal integer from 1 with no leading zeros, counted separately in each namespace.
   - `refs/svapna/staging/<run>` is reserved for V2.5, and M1 never writes it.
   - Every git argument names a ref in full; `live` alone is never passed (P-S19).
-  - The zero id is 64 zeros under SHA-256. Its width waits on M0-K K1 (M1-P2).
+  - The zero id is 64 zeros (SHA-256, M1-P2).
 - **L4 Repo config.** svapna owns `memory.git\config`. Its exact bytes, with LF line endings, are:
 
   ```
@@ -140,7 +140,7 @@ PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
   	ignorecase = false
   	logallrefupdates = false
   	fsmonitor = false
-  	hooksPath = "<H>"
+  	hooksPath = NUL
   [extensions]
   	objectformat = sha256
   [gc]
@@ -149,9 +149,8 @@ PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
   	auto = false
   ```
 
-  - `<H>` is G4's absolute path with forward slashes, quoted and escaped as git config requires (`\` as `\\`, `"` as `\"`).
   - `ignorecase` is `false`: L2 compares paths byte for byte, there is no work tree, and `true` would let the index fold names.
-  - The format lines follow M1-P2, settled as SHA-256 if M0-K K1 passes it (waits on M0-K). If K1 fails it and Paril takes SHA-1, the version is `0` and there is no `[extensions]` section.
+  - The format lines follow M1-P2: SHA-256, final. It works end to end on Git for Windows 2.45.2 (M0-K).
 - **L5 Creation.** Done only by K4, in a new `memory.git.init-<random>\`:
   - `git init --bare --template=<empty folder> --object-format=sha256`, so no sample hooks are written. The template folder is checked first: it exists, is empty and is not a reparse point.
   - `git init` runs with Memory mode's environment and is exempt from G5 checks 3 to 5.
@@ -261,15 +260,17 @@ PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
 
 ## Reads (E), PR2
 
-- **E1 Reader.** Each daemon has one session (G7) running `git cat-file --batch`, for reads at a commit by object id (deep dive section 14).
+- **E1 Reader.** One long-lived `git cat-file --batch` session in Memory mode per daemon (G7; deep dive section 14).
+  - **By id only.** It never resolves a ref name, and never a `<commit>:<path>` form: git resolves a path through trees it doesn't verify (M0-K K1.6). After a `packed-refs` rewrite it also served a stale tip by name (K1.10).
+  - **Trees** are walked by id, with E2's re-hash, and cached per commit id.
   - **Starts** after K6, and at the end of K4, since K7 and K8 read through it. It stops if they end in `unavailable`.
-  - **Ref reads through the session** wait on M0-K K1. If K1 shows the session resolves `refs/heads/live` by name and sees a moved ref, ref reads go through it, and a task open starts no git process (P-S3).
-  - **Placeholder ref read:** one `git rev-parse --verify --end-of-options refs/heads/live` call.
-  - **Checking the ref.** A read of `refs/heads/live` compares the ref's raw value and requires a commit. Nothing is peeled: a tag or any other object there is an outside change.
+  - **`live`** is read by E8, not through the session.
 - **E2 Re-hash** (P-S3). Each object read is hashed by svapna, as `<type> <size>`, NUL, then the content, with the repo's hash function, and compared with the id asked for.
   - **Trusted commit.** A mismatch, a missing object or a wrong type while reading the trusted commit puts memory in `unavailable { corruptObject }`.
   - **Outside commit.** The same failure while reading an outside commit keeps memory `held`, refuses acknowledge with `unreadable`, and leaves revert available (X1).
   - **Pending commit.** While probing a `pending` commit (K7), a failure only clears `pending`.
+  - **`missing`.** When the session answers `missing` for an object that a trusted commit or tree names, the read is retried once on a restarted session, and then it is `corruptObject`.
+  - **Partial objects.** Bytes after a header line are used only when the whole object and its LF have arrived and the re-hash passes. A session that dies mid-object (broken zlib, M0-K K1.5) is handled by E3.
   - **Dependencies.** `sha2` is already in the workspace, so SHA-256 adds no crate.
 - **E3 Lifecycle** (A9).
   - The reader stops before `gc` (H1) and when memory becomes `unavailable`.
@@ -296,6 +297,19 @@ PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
   - **Outside range.** A commit inside an acknowledged outside range (X6) is marked `outside`. Its trailers are not parsed, and its message is read under E5's commit cap.
   - **Unparseable versions.** A version of the file that fails to parse is returned as `unreadable`, not as an error.
 - **E7 No working tree.** Nothing is checked out. Every read is at a commit.
+- **E8 Reading `live`** (M0-K ruling 1). `read_live()` holds the repo lock shared (W3), so it never overlaps one of svapna's own ref updates, `pack-refs` or `gc`. It starts no git process and needs no G5 walk: it runs no code. If svapna's reading ever differed from git's, the write's compare-and-swap, which git does, fails safely.
+  1. **Loose file.** It reads `memory.git\refs\heads\live`. If that is a regular file, not a reparse point, holding exactly 64 lowercase hex characters and LF, that is the value.
+  2. **Packed.** If the loose file is absent, it reads `packed-refs` (at most 1 MiB) and takes the line `<64 hex> refs/heads/live`. A loose file always wins.
+  3. **Commit.** It asks the session for that id and requires a commit.
+
+  Results:
+  - `At(commit)`: the value.
+  - `Absent`: in neither file.
+  - `Foreign`: a symbolic ref, any other content, a non-commit, or an unreadable object.
+
+  A sharing violation, or `Absent`, is read again up to 3 times, 50 ms apart, before it is believed. `Absent` and `Foreign` are outside changes (`held`), never `unavailable`.
+
+  W4 steps 3 and 12, X1, X3, X4, K3, K7 and K8 read `live` through E8. For M3's spec: the task-open check (R9) is `check_live()`, with zero git processes, two file reads and one session request.
 
 ## State and repo states (S), PR3
 
@@ -315,7 +329,7 @@ PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
   Unknown keys are ignored. Tampering with the file while the daemon is stopped is P-R1's accepted risk.
 - **S3 Repo states.**
   - **`ok`:** `live` equals `last`.
-  - **`held { live, last }`** (Q20). Each of the two may be absent. `live` is absent when `refs/heads/live` was deleted outside. `last` is absent when the repo exists but nothing was recorded (K3).
+  - **`held { live, last }`** (Q20). Each of the two may be absent. `live` is absent when `refs/heads/live` was deleted outside (E8's `Absent`) or is not a readable commit (`Foreign`). `last` is absent when the repo exists but nothing was recorded (K3).
   - **`unavailable { reason }`**, where `reason` is one of:
     - `gitMissing`, `gitTooOld` (G9)
     - `guardFailed { check }` (G5, G6)
@@ -335,7 +349,7 @@ PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
   - **Moves.** If `live` moves again, the state updates and the listener fires. If `live` returns to `last`, the state is `ok`.
 - **S5 While unavailable.** No Memory-mode call is made except by `recheck()` (S7) and K. Every read and every write returns `unavailable`.
 - **S6 State file failure** (R11). This rule covers a failure to write `last` at the end of a write (W4 step 13) or an acknowledge (X3). The state held in memory still moves, and one diagnostics line records the failure. After a restart the repo shows as `held`, which fails safe. A failure to write `pending` is not covered here: it refuses the operation (W4 step 11).
-- **S7 `recheck()`.** It re-runs K under the exclusive lock, so a passing fault doesn't need a daemon restart. Examples: a filled no-hooks folder that was emptied, a transient I/O error, a newly installed git. M4 may call it when the Memory View opens. A user-visible "Check again" button rides with M1-P4.
+- **S7 `recheck()`.** It re-runs K under the exclusive lock, so a passing fault doesn't need a daemon restart. Examples: a planted file that was removed, a transient I/O error, a newly installed git. M4 may call it when the Memory View opens. A user-visible "Check again" button rides with M1-P4.
 
 ## Writes (W), PR3
 
@@ -359,13 +373,13 @@ PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
   - `inputs` is W5's.
   - `actor` and `action` go into the trailers (C2). `write` refuses the actions `init` and `acknowledge`.
 - **W3 The repo-access lock** (P-S14). One reader-writer lock per daemon, owned by `svapna-memory`.
-  - **Shared.** Processes svapna starts for reads take it shared, so their G5 walk never overlaps a writer's git process. Git links a temporary object before unlinking it, and G5's link-count check would catch that.
+  - **Shared.** Processes svapna starts for reads, and `read_live()` (E8), take it shared. A G5 walk then never overlaps a writer's git process: git links a temporary object before unlinking it, and G5's link-count check would catch that.
   - **Exclusive.** Writes, acknowledge, revert, `gc`, `recheck()` and G5's config rewrite take it exclusive.
   - **No Checkout calls.** No Checkout-mode call runs while it is held exclusive (P-S16). Callers gather code-ref results before calling (W5).
 - **W4 Order.** Under the exclusive lock:
-  1. **Guards.** G5's guards.
+  1. **Guards.** G5's check 3, once for the operation; checks 1, 4 and 5 then run before each process.
   2. **State.** Refuse with `held` or `unavailable` unless the state is `ok` (A5).
-  3. **Read `live`.** If it differs from `last`, move to `held` and refuse with `held` (R9's check, met at write).
+  3. **Read `live`** (E8). If it differs from `last`, move to `held` and refuse with `held` (R9's check, met at write).
   4. **Base.** If `base` differs from `live`, refuse with `staleBase { live }` (R20).
   5. **Candidate tree.** Build it in memory: `base`'s tree with the changes applied (W1's refusals apply here).
   6. **Parse.** Parse every changed file (F9). A failure refuses the write with `notCanonical`, `invalidPath`, `newerFormat` or `tooLarge`, naming the path.
@@ -383,7 +397,7 @@ PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
      - `git commit-tree` with C1's message, `base` as the only parent, and G4's dates.
   10. **Read back.** The new commit's tree is read back through the reader and compared path by path with the candidate tree, and its parent is checked against `base`. A mismatch fails the write.
   11. **Record `pending`.** Write `pending = { commit, base }` to the state file (S1). A failure refuses the write with `io`, and nothing moves.
-  12. **Move the ref.** `git update-ref --no-deref refs/heads/live <commit> <base>`. On any failure, including a timeout or a kill, svapna reads `live` again:
+  12. **Move the ref.** `git update-ref --no-deref refs/heads/live <commit> <base>`. On any failure, including a timeout or a kill, svapna reads `live` again (E8):
       - equal to `commit`: go on to step 13;
       - equal to `base`: clear `pending` and return the error;
       - anything else: clear `pending`, and the state becomes `held`, because an outside change won the swap.
@@ -399,18 +413,18 @@ PR2 to PR4 stack on PR1. PR1 needs M0-K K2's report; PR2 and PR3 need K1's.
   - **`values`.** Built by the caller at each write from current values, never once at start (P-S24).
   - **`refs`.** Results the caller gathered before taking the lock, never a live resolver. M1 makes no Checkout-mode call.
   - **Implementations.** M2 supplies the real hook, and M2's spec is written against this signature. M1's tests use a stub. Before M2 merges, no shipped code calls `write`.
-- **W6 Process count.** A write starts at most 6 git processes, and reads start none beyond E1's reader. This target waits on M0-K K1. K1 measures the count, and if a ref read needs its own process, the count is 7.
+- **W6 Process count and time.** A write starts 6 git processes: `hash-object`, `read-tree`, `update-index`, `write-tree`, `commit-tree`, `update-ref`. Reading `live` starts none (E8), and reads start none beyond E1's reader. Target for a 3-file write, best of five medians: 400 ms on a Dev Drive, 600 ms on NTFS (M0-K: 233 and 393 ms, with G5's walk once and the inner binary). Tests use a 2-second bound (timing rule, 9 Dec).
 - **W7 `protected`** (A15). M1 does not set it. M4 sets `protected = true` in the bytes it sends for a node whose title, summary, hint, body or code refs the user created, restored or edited. It never sets it on `root.md`, on a parent whose links changed because a child was added or removed, or for a pin. F10 refuses `protected = true` on `root.md`.
 - **W8 Commit identity and time** (A18). Commits use G4's fixed identity and dates from the injected clock. The commit time is the `updated` the caller is expected to use; M1 doesn't rewrite node bytes.
 
 ## Start-up and repair (K), PR3
 
-These steps run once at daemon start, in this order, before any other memory call. They also run on `recheck()`. M4 PR1 wires them (P-S7).
+These steps run once at daemon start, in this order, and again on `recheck()`. They run off the daemon's start path: checking 5,000 nodes takes 0.5 to 1.9 seconds (M0-K T3), so a memory call made before K ends waits for it. M4 PR1 wires them (P-S7).
 
 - **K1 Git.** G9. A failure gives `unavailable` and stops K.
 - **K2 Outside paths.**
-  - Create `memory-tmp\` and, when `<H>` is the folder, the no-hooks folder if absent, after checking their parents are not reparse points.
-  - Run G5 checks 1 and 2.
+  - Create `memory-tmp\` if absent, after checking its parent is not a reparse point.
+  - Run G5 check 1.
   - Empty `memory-tmp\`, deleting files as files and never through links.
   - Remove any leftover `memory.git.init-*\` folder.
 - **K3 Which start.**
@@ -431,7 +445,8 @@ These steps run once at daemon start, in this order, before any other memory cal
 - **K5 Inside the repo.** G5 checks 3 to 5.
 - **K6 Stale locks** (A7, P-S3, P-S19). Once K5 has passed, delete any `*.lock` under `refs/`, `packed-refs.lock` and `gc.pid`.
   - **When.** At start, and under the exclusive lock after any Memory-mode call that was killed, once its job is gone.
-  - **Why it is safe.** Memory-mode processes run in kill-on-close jobs, and one daemon owns a home (G3), so no svapna git process can still be holding them.
+  - **Why each matters** (M0-K K1.8, K1.9). `refs/heads/live.lock` blocks writes. `packed-refs.lock` blocks `pack-refs` and `gc`. A `gc.pid` naming a live process id, which may be a reused one, makes `gc` refuse.
+  - **Why removal is safe.** Memory-mode processes run in kill-on-close jobs, and one daemon owns a home (G3), so no svapna git process can still be holding them.
   - **Reader.** E1 starts after this step.
 - **K7 Pending repair** (A7). This runs when a usable state file has a `pending` entry.
   - **`live` equals `pending.commit`:** write `last = pending.commit, pending = null`.
@@ -454,14 +469,14 @@ These steps run once at daemon start, in this order, before any other memory cal
 ## Outside changes (X), PR4
 
 - **X1 Detection** (Q20, R9).
-  - **The check.** `check_live()` reads `live` (E1) and compares it with `last`. A mismatch moves the state to `held` and fires the listener.
+  - **The check.** `check_live()` reads `live` (E8) and compares it with `last`. A mismatch moves the state to `held` and fires the listener.
   - **When it runs.** At start (K8), at every write (W4 step 3), before `gc` (H1), and when M3 calls it at task open (R9) or M4 calls it.
-  - **Deleted ref.** If `refs/heads/live` was deleted, the state is `held { live: none }`.
-  - **Symbolic ref.** A loose `refs/heads/live` that is a symbolic ref is an outside change and is never followed.
+  - **Deleted ref.** If `refs/heads/live` was deleted (E8's `Absent`), the state is `held { live: none }`.
+  - **Symbolic ref or other content.** A loose `refs/heads/live` that is a symbolic ref, or holds anything but a commit id, is an outside change (E8's `Foreign`) and is never followed.
   - **Unreadable outside commit.** If the outside `live` points at a missing object, a non-commit, or an object that fails the re-hash, memory stays `held`. Acknowledge is refused with `unreadable`, and revert stays.
 - **X2 Diff for the card.** The acknowledge card's diff is M4's (P-S6). It is built from M1's reads: `read_tree` of `last` and of `live`, and `read_blob` (E4), under E5's caps. M1 adds no diff call.
 - **X3 Acknowledge** (A4, A6, Q20). `acknowledge(shown, inputs)` runs under the exclusive lock:
-  1. **Guards.** G5's guards, then `live` is read again.
+  1. **Guards.** G5's check 3, then `live` is read again (E8).
   2. **State.** Refused with `notHeld` unless the state is `held`, and with `staleAcknowledge { live }` unless `shown` equals `live`.
   3. **Read.** The `live` tree is read under E5's caps. A cap gives `tooLarge` and a read failure gives `unreadable`; memory stays held either way.
   4. **Paths.** Any entry outside L2 refuses with `invalidPath`. The empty root tree is allowed.
@@ -472,7 +487,7 @@ These steps run once at daemon start, in this order, before any other memory cal
   9. **Move the ref.** `update-ref --no-deref refs/heads/live <commit> <live>`. A failure is handled as in W4 step 12.
   10. **Record `last`.** Write `last = commit, pending = null`. A failure here follows S6.
 - **X4 Revert** (Q20). `revert(shown)` runs under the exclusive lock:
-  1. **Guards.** G5's guards, then `live` is read again.
+  1. **Guards.** G5's check 3, then `live` is read again (E8).
   2. **State.** Refused with `notHeld` unless the state is `held`, with `staleAcknowledge` unless `shown` equals `live`, and with `noLast` when there is no `last`.
   3. **Keep the rejected commit.** `live` is kept as `refs/svapna/rejected/<n>`. If a rejected ref already points at that commit, it is reused. When `live` is absent there is nothing to keep.
   4. **Move the ref.** `update-ref --no-deref refs/heads/live <last> <live>`, with the zero id as the old value when `live` is absent. This writes back over a symbolic ref.
@@ -501,12 +516,12 @@ These steps run once at daemon start, in this order, before any other memory cal
 ## Housekeeping (H), PR4
 
 - **H1 `gc`** (P-S19). `gc()` runs under the exclusive lock:
-  1. **Guards and check.** G5's guards, then `check_live()`. Otherwise an outside force-move that svapna hasn't seen yet could leave no ref holding `last`, and `gc` could prune svapna's own history.
+  1. **Guards and check.** G5's check 3, then `check_live()`. Otherwise an outside force-move that svapna hasn't seen yet could leave no ref holding `last`, and `gc` could prune svapna's own history.
   2. **Refusals.** `gc` is refused with `notNow { reason }` unless the state is `ok` and the in-memory `pending` flag (S1) is clear.
-  3. **Run.** The reader is stopped, then `git gc --prune=2.weeks.ago` runs in Memory mode with its 60-second timeout. Reads that arrive meanwhile wait.
+  3. **Run.** The reader is stopped, then `git -c gc.writeCommitGraph=false gc --prune=2.weeks.ago` runs in Memory mode with its 60-second timeout. Reads that arrive meanwhile wait. The stop stays although `gc` succeeded with the session alive on 2.45.2 (M0-K K1.3): it costs a second a day and doesn't depend on one git version.
   4. **After.** The reader restarts. If `gc` was killed, K6's cleanup runs first.
 
-  M4 PR1 schedules it at most once a day while no task is open (P-S14). `live`, the kept refs and the rejected refs (X5) keep every trusted and every rejected commit reachable. Whether `gc.recentObjectsHook` can be neutralised waits on M0-K K2 (G4).
+  M4 PR1 schedules it at most once a day while no task is open (P-S14). `live`, the kept refs and the rejected refs (X5) keep every trusted and every rejected commit reachable. Daily `gc` also keeps G5's walk cheap (9 files after it, 2,913 after 200 writes). PR4 waits for the `gc.recentObjectsHook` follow-up check (G4); if no `-c` form stops the hook, `gc` goes back to Fable.
 - **H2 Never while held or unavailable** (covered by H1's refusal).
 
 ## Policy (Y), PR3
@@ -535,6 +550,7 @@ These are for M2, M3 and M4. `svapna-memory` depends on `svapna-store`, `svapna-
   - `read_tombstones(commit, scope) -> Vec<Tombstone>`.
   - `read_blob(commit, path) -> CappedBytes`.
   - `history(commit, path, max) -> Vec<HistoryEntry>`.
+  - `read_live() -> LiveRef` (`At`, `Absent`, `Foreign`; E8).
   - `check_live() -> MemoryStatus`.
   - `new_id(commit) -> NodeId`.
   - `new_root(scope) -> Vec<u8>`.
@@ -545,7 +561,7 @@ These are for M2, M3 and M4. `svapna-memory` depends on `svapna-store`, `svapna-
   - `gc() -> ()` (H1).
 - **I5 Types.**
   - Format types, each parsing and serialising per F and T: `CommitId`, `NodeId`, `NodeFile`, `Tombstone`, `Kind`, `Scope`, `Author`, `Link`, `CodeRef`, `Evidence`, `Source`, `MemoryPath`.
-  - Read results: `Tree` (with its unexpected entries and outline), `HistoryEntry` (with `outside` and `unreadable`).
+  - Read results: `LiveRef`, `Tree` (with its unexpected entries and outline), `HistoryEntry` (with `outside` and `unreadable`).
   - Write types: `Change`, `ChangeSet`, `WriteInputs { values: RedactionValues, refs: Option<RefResults> }`, `Problem`.
   - Wire types are M4's.
 - **I6 Hook.** The `CheckHook` trait and `TreeView` (W5), plus a `StubHook` for tests.
@@ -577,7 +593,7 @@ The mapping to protocol error codes is M4's.
 ## Not in M1
 
 - The checks themselves: caps, the text rule, links, scope, secrets, code refs (M2).
-- The code-ref resolver and staleness (M2). Only Checkout mode is here.
+- The code-ref resolver, staleness and when symbol checks run (M2; M0-K ruling 3 is in the plan). Only Checkout mode is here.
 - The root slot, the memory tools, task pinning and exposure records (M3).
 - These are M4's and M5's (P-S6): the protocol, start-up wiring and `recheck()` calls, `gc` scheduling, building change sets from app actions, setting `protected`, and the acknowledge card and its diff.
 - Purging history (Q22 (b), pending) and whole-commit restore (Q23 (b), pending). Either would add an operation to M1, but neither changes what M1 builds now (P-S21).
@@ -586,7 +602,7 @@ The mapping to protocol error codes is M4's.
 
 ## Must nots
 
-- **N1** G5 runs before every process svapna starts on `memory.git`. Reads through a running session are covered by E2's re-hash and by reading objects by id. No call on a checkout runs outside G8.
+- **N1** G5's checks 1, 4 and 5 run before every process svapna starts on `memory.git`, and check 3 once per locked operation (G5). Reads through a running session are covered by E2's re-hash and by reading objects by id. No call on a checkout runs outside G8.
 - **N2** No object is stored before the check hook passes (R3). The stored blobs and tree are verified against the checked bytes (W4 steps 8 and 10).
 - **N3** `live` moves only by `update-ref --no-deref` with the expected old value, under the exclusive lock.
 - **N4** No reader sees a commit svapna did not write or the user did not acknowledge, except through E5's capped reads. History starts from the trusted commit.
@@ -604,10 +620,10 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - `Clone` mode's arguments and environment are byte-identical to today's.
   - Output caps kill a call with `outputTooLarge`.
   - Memory and Checkout calls run with `LC_ALL=C`.
+  - Memory mode starts the inner `mingw64\bin\git.exe` when present, and G9 checks that binary's version.
 - **M1-A2 Guards.** Each G5 case is planted in turn and detected before any process starts, giving `unavailable { guardFailed }` with the check named:
   - `memory.git` as a file and as a junction;
   - `memory-tmp\` and `memory.state.json` each as a junction;
-  - the no-hooks folder filled, and as a junction;
   - every P2.2 G4 item, plus `info/attributes`, `worktrees/` and `modules/`;
   - a non-empty `hooks/` and a non-empty `refs/replace/`;
   - a symbolic `HEAD` to another ref.
@@ -620,8 +636,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   A planted `reference-transaction` hook never runs during a write. The M0-K K2 fixtures are reused, with the guard-off control showing the marker.
 - **M1-A3 Checkout mode.**
   - Against M0-K K2's case (4) checkout, every Checkout-mode call form runs nothing planted, with `global_config: Off`.
-  - A checkout git refuses for ownership gives `refused`.
-  - A missing no-hooks folder is created before the call.
+  - K2's `ext::` plant with `GIT_NO_LAZY_FETCH` removed runs nothing, proving `GIT_ALLOW_PROTOCOL=none`. If the variable doesn't hold on Git for Windows, the per-scheme `-c` lines stand alone and the test proves them.
 - **M1-A4 Version.** Git missing gives `gitMissing`, and a fake `git --version` of 2.45.1 gives `gitTooOld`. Neither makes another call.
 - **M1-A5 Format.**
   - **Golden bytes** for a node with every key, a node with only required keys, a tombstone, and `new_root` for each scope.
@@ -656,11 +671,11 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - A cut inside acknowledge, between X3 steps 9 and 10, stays held, with `pending` cleared.
   - Cuts between each K4 step end in either a fresh first start or the adopted first commit, never a hold or `repoMissing`.
 - **M1-A9 Start-up.**
-  - A fresh home with no `memory-tmp\` or no-hooks folder starts `ok`.
+  - A fresh home with no `memory-tmp\` starts `ok`.
   - First start makes the repo, the empty first commit and the state file.
   - No repo plus a state file gives `repoMissing`, whether the file is usable or damaged. With `v = 2` it gives `newerFormat`.
   - A damaged state file with a repo whose `live` holds content gives `held` with no `last`.
-  - Stale `live.lock`, other `refs/**.lock`, `packed-refs.lock` and `gc.pid` are removed, and a write then succeeds.
+  - Stale `live.lock`, other `refs/**.lock`, `packed-refs.lock` and `gc.pid` are removed, and a write, `pack-refs` and `gc` then succeed.
   - A `live` equal to `last` that fails the start check gives `startCheckFailed`, with parse errors listed. A newer `v` in the trusted commit gives `newerFormat`.
   - `recheck()` after the fault is removed gives `ok` without a restart.
 - **M1-A10 Outside changes.**
@@ -678,17 +693,20 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - A replaced loose object (well formed, other bytes) is caught by E2: `corruptObject` in the trusted commit, `unreadable` in an outside one.
   - A reader killed once is restarted and the read retried; killed three times in 60 seconds, it gives `readerFailed`.
   - A request over 10 seconds restarts the reader.
+  - `read_live()`: a loose ref wins over `packed-refs`; after a move followed by `pack-refs` it returns the new tip in every one of 100 runs; a sharing violation and a transient `Absent` are read again; a symbolic ref, other content and a tag give `Foreign`. A task open starts no git process.
+  - A trusted object reported `missing` is retried once on a restarted session, then gives `corruptObject`.
   - `history` returns at most 200 entries and marks an acknowledged outside range `outside`.
 - **M1-A12 Housekeeping.**
   - `gc` beside 200 reads loses no read; the reader stops and restarts.
   - `gc` after a cut write leaves `fsck --strict` clean, with every kept and rejected ref reachable.
   - `gc` is refused with `notNow` while `pending`, held or unavailable, and after an unseen outside move (found by H1's `check_live()`).
   - A killed `gc` and a killed `update-ref` leave no lock behind.
+- **M1-A14 Write time.** A 3-file write within 2 seconds in tests, best of five; the 400 ms (Dev Drive) and 600 ms (NTFS) targets are reported, not asserted (W6).
 - **M1-A13 Policy.** Y2's cases.
 
 ## Contradictions and gaps in the sources
 
-- **R1 against A8.** R1 says the config is rewritten before every call; A8 says compare first and rewrite only on a mismatch. G5 follows A8, as the deep dive's status line says: an A item wins. R1's "every call" still governs when the walk runs (G5; the reviewer rejected running it once per operation).
+- **R1 against A8.** R1 says the config is rewritten before every call; A8 says compare first and rewrite only on a mismatch. G5 follows A8, as the deep dive's status line says: an A item wins. R1's "every call" now holds for checks 1, 4 and 5; check 3 runs once per locked operation (G5; M0-K ruling 2, which replaces the reviewer's earlier rejection).
 - **P-S16's "optional resolver".** P-S16 also says no checkout git runs under the write lock and that write-time results are gathered first. W5 reads "resolver" as results gathered before the lock, so M1 never calls a resolver.
 - **Key case.** The deep dive's node example uses snake_case. F4 uses camelCase, by svapna's other TOML files; the reviewer confirmed the example was not a decision.
 - **Evidence hash.** The deep dive's example has 12 hex characters, from the dream spike. F5 takes 64 opaque hex characters and leaves what is hashed to V2.5.
@@ -721,7 +739,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 ### Rulings on the planner's items (Fable 18 Dec; Paril may veto)
 
 - **M1-P1 The evidence `source` list: (a).** `userTyped`, `userPasted`, `repo`, `toolOutput`, the provenance kinds architecture section 6 and N7 already name. V2.5 changes the list with its format bump (F5).
-- **M1-P2 The repo's object format: (a) SHA-256, if M0-K K1 passes it** (waits on M0-K). K1 runs every subcommand M1 uses, plus `fsck --strict` and `gc`, on a SHA-256 repo with Git for Windows at G9's minimum. If any fails, this goes to Paril with (b), SHA-1 and a new crate (L4, L5, E2).
+- **M1-P2 The repo's object format: (a) SHA-256, final.** M0-K showed it works end to end on Git for Windows 2.45.2, G9's minimum (L3, L4, L5, E2).
 - **M1-P3 How long kept refs live: (a) keep them all in V2.4.** Q20 decided the rejected commit is kept. The purge concern is Q22's (X5, N7; the Q22 line under For Paril).
 
 ### Fable's findings (Fable 18 Dec; Paril may veto)
@@ -732,7 +750,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **V4 A broken outside commit stays held:** revert is kept; a deleted or symbolic `live` is handled; moves while held are tracked (E2, S4, X1).
 - **V5 History from the trusted commit:** `GIT_LITERAL_PATHSPECS`; caps on every read (E5, E6, G4).
 - **V6 Stored bytes equal checked bytes:** `--no-filters`, one batch call, svapna's own blob ids, the tree read back, `ignorecase = false`, extra G5 paths, `core.attributesFile`, `GIT_ATTR_NOSYSTEM`, a random temporary folder (W4, L4, G4, G5).
-- **V7 Config swaps:** the `gc.recentObjectsHook` override (its form waits on M0-K), `--no-pager`, the compare after each call. K2's report lists each subcommand's process-starting keys (G4, G6).
+- **V7 Config swaps:** the `gc.recentObjectsHook` override (its form is the open follow-up check), `--no-pager`, the compare after each call. K2's report lists each subcommand's process-starting keys (G4, G6).
 - **V8 Killed calls:** lock cleanup after a killed call, kill-on-close jobs stated, `gc` at 60 seconds, a per-request reader limit (K6, G3, G4, G7, H1).
 - **V9 The session form and N1's wording** (G2, G7, N1).
 - **V10 Checkout mode's global-config parameter:** a neutral working folder (G8).
@@ -751,24 +769,25 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **AG4** G5 and a fresh `live` read at the top of acknowledge and revert; first start through a renamed init folder; K7's check is a probe that never makes memory unavailable (X3, X4, K4, K7).
 - **AG5** `check_live()` before `gc`; `notNow { reason }`; the in-memory `pending` flag (H1, S1).
 - **AG6** A shared and exclusive repo-access lock; the config replaced by a rename; no rewrite of a newer config; the reader's start point; `git init` exempt from checks 3 to 5 with a checked template folder (W3, G5, E1, L5).
-- **AG7** K2 creates its folders; an absolute, quoted `<H>` (NUL spelling waits on M0-K); the `<H>` check in Checkout mode; `memory.git` a real folder (K2, L4, G8, G5).
+- **AG7** K2 creates `memory-tmp\`; `memory.git` a real folder (K2, G5). Its quoted `<H>` and Checkout-mode `<H>` check fell away with `NUL` (M0-K ruling 5).
 - **AG8** One `--index-info` call for puts and removals; `notFound` on a missing removal; the temporary folder removed on every exit (W4, W1).
 - **AG9** Fixed stdin bytes for one-shot calls; `LC_ALL=C`; output caps; a 10-second Checkout limit; the version held per runner (G2, G3, G8, G9).
 - **AG10** Size caps on commit and tree objects; per-object allocation limits; the depth defined; a per-read budget; the tree's unexpected entries and outline; `read_blob`; no bench in `read_node`; `newerFormat` at acknowledge stays held (E4, E5, X3).
 - **AG11** `v` read first; tombstone encoding, `digest`, `evidence` order and `reason` rules; the parser given the path; `model` refused on user nodes; no blank lines around evidence; optional `offset`; exact timestamps; trailer derivation; `write` refusing `init` and `acknowledge` (F1 to F5, T1, C2, W2).
-- **AG12** Separate `kept` and `rejected` namespaces; the zero id's width (waits on M0-K); M1-P4's rename-only rule if Paril takes (a) (L3, X4, For Paril).
+- **AG12** Separate `kept` and `rejected` namespaces; the zero id's width (64 zeros); M1-P4's rename-only rule if Paril takes (a) (L3, X4, For Paril).
 - **AG13** Restart and retry once in E3, with no corrupt-object clause; the raw ref compare with nothing peeled; `startCheckFailed` carries parse errors; `tooLarge` carries the path; the full type list (E1, E3, S3, I).
-- **Rejected:** running G5 once per locked operation instead of before each process. R1 says every call. The decision comes back if M0-K's guard cost is too high.
+- **Rejected, then replaced:** running G5 once per locked operation. Fable first rejected it, then M0-K's guard cost brought it back: check 3 now runs once per locked operation (M0-K ruling 2).
 - **Rejected:** that G3's three variables break M1-A1. P2.2 G1 already sets them on every call.
 
-### Waits on M0-K (placeholders in the rules)
+### M0-K rulings (Fable 18 Dec, on `v24-k\REPORT.md`; Paril may veto)
 
-- The NUL device's spelling as a hooks path (G4, L4).
-- The guard cost per process, which decides whether G5 stays before every call (G5).
-- Ref reads through the reader session (E1).
-- A write's process count, 6 or 7 (W6).
-- SHA-256 on Git for Windows, and with it the zero id's width (M1-P2, L3, L4).
-- The `gc.recentObjectsHook` override form (G4, H1).
+- **MK1 svapna reads `live` itself.** It reads the ref files under the shared lock, with retries, and the session reads by id only. No git process runs at task open. Two correctness fails drove this: the session served a stale tip after `packed-refs` was rewritten, and `rev-parse` saw a transient `missing` (E1, E2, E8, K6, X1).
+- **MK2 G5's walk once per locked operation.** Also: the inner git binary for Memory mode, the write target of 400 ms on a Dev Drive and 600 ms on NTFS, `gc.writeCommitGraph=false`, and K run off the start path (G4, G5, W6, H1, K).
+- **MK3 Symbol checks per open node only,** with an in-memory cache. That is M2's rule, written in the plan.
+- **MK4 Protocol settings.** Per-scheme protocol overrides and `GIT_ALLOW_PROTOCOL=none` in both modes. No owner check in Checkout mode, and `refused` is gone (G4, G8, G10, M1-A3).
+- **MK5 The placeholders, filled.** `NUL` as the hooks path, with G5 check 2 dropped. The guard cost settled by MK2. No ref reads through the session (MK1). 6 processes per write. SHA-256 final, with the zero id 64 zeros (G4, G5, L3, L4, E1, W6).
+- **Still open:** the `gc.recentObjectsHook` follow-up check, which blocks PR4 only (G4, H1).
+- **For issue #187, noted** (nothing is posted). The store probe's `rev-list --ignore-missing --max-parents=0 HEAD --branches` runs a planted transport today, by three routes. `status` and `hash-object --path` run a `filter.<x>.clean` driver from the checkout's config. The fixture is in `v24-k\k2\k2.py`.
 
 ### Carried from earlier reviews (on Paril's veto list)
 
@@ -784,7 +803,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 | R14 (pinned commit; M3's) | I3 |
 | R20 (writes carry their base) | W2, W4 |
 | R22 (scope narrowing needs a format bump) | Not in M1 |
-| A2 (links, the no-hooks folder, temporary index files, NUL device) | G4, G5, W4 |
+| A2 (links, temporary index files, the `NUL` hooks path) | G4, G5, W4 |
 | A4 (acknowledge names the commit) | X3 |
 | A5 (no writes while held or unavailable) | S4, W4 |
 | A6 (acknowledge writes svapna's commit; trust range) | X3, X6 |
@@ -798,7 +817,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 | A17 (crate dependencies; values over the whole file) | I, K8 |
 | A18 (pinned formats, identity, trailers) | F, T, C, G4 |
 | P-S1 (K2 cases, capped reads, G4's whole list) | G5, E5, M1-A2, M1-A10 |
-| P-S3 (re-hash on read; ref reads through the session; stale lock removal) | E1, E2, K6 |
+| P-S3 (re-hash on read; the task-open read starts no git process, now by E8; stale lock removal) | E1, E2, E8, K6 |
 | P-S4 (runner moves first with a re-export) | G1 |
 | P-S5 (`codeRefs` provisional; `v = 1` frozen at the first release that can write a node) | F6 |
 | P-S6 (the card's diff is M4's) | X2 |
