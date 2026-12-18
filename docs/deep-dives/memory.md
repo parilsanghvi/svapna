@@ -1,6 +1,6 @@
 # Deep dive: project-level memory foundation
 
-**Status:** planner draft, reviewed by Fable 18 Dec; questions pending Paril. Nothing here is decided until Paril answers Q1 to Q26 and P-R1. The reviewer's settled items (R1 to R22) are on his veto list. Base: main 9d36957. Issue #140 (V2.4). It builds on V2.3 ([onboarding-and-gates.md](onboarding-and-gates.md), [v2.3-packages.md](../plans/v2.3-packages.md)) and on the O1 spec in open PR #173. Nightly dreaming is V2.5 (#141).
+**Status:** planner draft, reviewed by Fable 18 Dec; questions pending Paril. Nothing here is decided until Paril answers Q1 to Q26 and P-R1. The reviewer's settled items (R1 to R22) and the Antigravity findings Fable accepted (A1 to A19) are on his veto list; where an A item amends an R item or the text above it, the A item wins. Base: main 9d36957. Issue #140 (V2.4). It builds on V2.3 ([onboarding-and-gates.md](onboarding-and-gates.md), [v2.3-packages.md](../plans/v2.3-packages.md)) and on the O1 spec in open PR #173. Nightly dreaming is V2.5 (#141).
 
 **Scope:** the memory repo and its layout, the node format and links, the root profile, the wake agent's memory tools, declared and applied tracking, the zero-token integrity checker, the Memory View (inspect, edit, restore), project scoping, the interface V2.5 builds on, security, crash safety and cost. It lays out options for architecture open questions 1, 2, 4, 11, 13, 17, 18 and 20, and touches N6, N9 and N15 where V2.4 must record or detect something.
 
@@ -59,7 +59,7 @@ tree at live:
 - Nodes are flat under `nodes/`. A node's place in the graph is its links, never its folder, so a node becoming shared moves no file (Q7).
 - Beside the repo, `<svapna home>\memory.state.json` (whole file, P1.2 R5) holds the last commit svapna wrote or the user acknowledged, and a pending commit with its base during a write (section 15).
 - Temporary index files go in `<svapna home>\memory-tmp\`, emptied at daemon start.
-- **Guards (R1).** Every git call on `memory.git` follows P2.2 G3: no system or global config, `core.hooksPath` at the empty `workspaces\no-hooks\` folder, the existing overrides, and `GIT_NO_REPLACE_OBJECTS=1` (already among them). Before every call svapna rewrites `memory.git\config` whole, as P2.2 G5 does, and applies P2.2 G4's checks: no reparse point inside the repo, and no `objects\info\alternates`, `info\grafts`, `shallow` or `commondir`. A failed check puts memory in the unavailable state (section 15). Otherwise a hook or config planted by code a project check ran (V2.3 Q8) would run inside the daemon, outside the agent's job, where P2.4 C1 does not refuse its pipe calls.
+- **Guards (R1).** Every git call on `memory.git` follows P2.2 G3: no system or global config, `core.hooksPath` at the empty `workspaces\no-hooks\` folder, the existing overrides, and `GIT_NO_REPLACE_OBJECTS=1` (already among them). Before every call svapna compares `memory.git\config` with its own copy and rewrites it whole only on a mismatch, under the memory lock (A8; P2.2 G5's content), checks the no-hooks folder is empty and not a link, and that `memory.git`, `memory-tmp` and the state file are not links (A2), and applies P2.2 G4's checks: no reparse point inside the repo, and no `objects\info\alternates`, `info\grafts`, `shallow` or `commondir`. A failed check puts memory in the unavailable state (section 15). Otherwise a hook or config planted by code a project check ran (V2.3 Q8) would run inside the daemon, outside the agent's job, where P2.4 C1 does not refuse its pipe calls.
 - The score ledger's location is V2.5's (N9). V2.4 reserves no file for it.
 
 ## 2. Node format
@@ -127,7 +127,7 @@ Two tools, in plain chats only; onboarding runs keep exactly their four tools (R
 
 ## 6. Declared and applied tracking
 
-- **The pinned commit** goes on the task's start record, as O3 W3 does for the config hash, so abandoned, discarded and cut-off tasks have it too (R14). The root entries shown follow from that commit and need no list.
+- **The pinned commit** goes on the task's start record, as O3 W3 does for the config hash, so abandoned, discarded and cut-off tasks have it too (R14). The start record also lists the root entries shown, since a lowered budget drops entries and the commit alone no longer says which (A13).
 - **Facts recorded per task** (Q14, Q16): each node listed as an entry (by which open); each node opened, with the first time; each declaration, with its note, its model id, and whether the node was seen in the root slot or opened (root entries are scored separately, §6; R16); each refused declaration and its reason (`notOpened`, `unknown`).
 - **A declaration counts** only for a node opened in this task or shown in the root slot. Anything else is refused, never use. This is N6's "drop declarations for memories never opened", widened to root entries, which are never opened (R16).
 - **No semantic check** of a declaration in V2.4 (Q14). The declaration rate per model is computable from the records (N6).
@@ -153,7 +153,7 @@ A pure function: a tree snapshot (paths to bytes), the scope it covers, and a co
 | Scope | A node sits in its scope's folder; whether evidence must come from its own project depends on Q6 (an evidence item has no project field today) |
 | Text | No control or bidi characters in title, summary, hint, ids, body (line breaks allowed), evidence snippets and code-ref fields; the same rule for the `memory_applied` note. The spec decides whether U+200C and U+200D stay allowed for Persian and Indic text (R5) |
 | Secrets | Q21's scan over every field |
-| Code refs at write | `commit` a full hex id and `branch` a valid ref name (R4); `path` not a secret-file name by P2.1 R5, using O5's helper (R8); the path (and symbol, if given) exists at the recorded commit (Q10) |
+| Code refs at write | `commit` a full hex id and `branch` a valid ref name (R4); `path` not a secret-file name by P2.1 R5 (R8; helper in `svapna-policy`, A17); for a ref added or changed in this write only, the path (and symbol, if given) exists at the recorded commit (Q10; A11) |
 
 **Warnings** (never block): a code ref stale at its branch tip or default branch (Q11); a project checkout the resolver can't reach (refs "unchecked"); a node no longer reachable after an outside change (section 15).
 
@@ -208,6 +208,7 @@ Memory is model-written data (from V2.5) shown back to the model in every call. 
 - **Provenance** is V2.5's (N7): the evidence `source` field exists now so the validator can require user-typed text for preferences and "run this command" learnings.
 - **Secrets** (Q21): the checker's scan refuses a write carrying a known secret, before any object is stored (R3); evidence snippets are redacted before they are stored; code refs can't name secret files (R8); evidence never reaches the agent (R7). Deleted text stays in history (Q22).
 - **Option injection:** every git argument from a node is validated or placed after `--` or `-e` (R4). From V2.5 these fields are model-written.
+- **The code-ref resolver can run code in the daemon** (A1). It runs `git cat-file` and `git grep` in the daemon, outside the agent job, against the user's checkout, whose `.git/config` svapna does not own. A config with a promisor remote and `core.sshCommand` makes `cat-file -e` on a missing object start a fetch that runs that command. Every resolver call therefore sets `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `GIT_NO_REPLACE_OBJECTS=1`, no system or global config, `--no-pager`, and `-c` overrides for `core.fsmonitor`, `core.pager`, `core.hooksPath` and `protocol.file.allow`; an empty `symbol` is refused; M0-K shows nothing runs against a fixture with a promisor remote and `core.sshCommand`. **P2.2 G2 reads the checkout the same way today, so it needs a separate issue** to check and fix it outside V2.4.
 - **Cross-project leaks:** section 3's link rule, section 7's scope rule, the open tool's single "no such memory" answer, and `memory_applied`'s single refusal (R6).
 - **Flooding and steering:** field and node caps; a hint that matches everything costs opens but can't grow the slot. V2.5 can use the opened-versus-applied counts against it (Q16).
 - **Display:** escaped everywhere, the body included (sections 7 and 8; R5).
@@ -233,7 +234,7 @@ Memory is model-written data (from V2.5) shown back to the model in every call. 
 
 - **No working tree** (Q3). A write: build the candidate tree in memory and run the checker on its bytes (R3); only then hash the files into objects, build the tree with a temporary index in `memory-tmp\`, and `commit-tree`; record the new commit and its base as `pending` in `memory.state.json`; `update-ref refs/heads/live <new> <old>`; record it as `last`. A crash before the ref update leaves only unreachable objects of checked content.
 - **Durability (R10):** harness git calls run with `core.fsync=committed,reference`, so the ref update is synced as well as the objects; the spike confirms it on Git for Windows.
-- **Start-up repair:** `live == last`: fine. `live == pending`: finish the record. `live ==` the base of `pending` (a ref update lost to a power cut): redo the ref update instead of holding (R10). Anything else: an outside change (Q20).
+- **Start-up repair** (A7, replacing R10's wording): a stale `refs/heads/live.lock` is removed first. With a `pending` entry: `live` equals it, finish the record; `live` equals its base, check the pending commit is whole and passes the checker, then redo the ref update; otherwise an outside change. Without one: `live == last` is fine, anything else is an outside change (Q20). A failed write clears `pending`.
 - **State file failure (R11):** if `memory.state.json` can't be written, the record held in memory still moves and a diagnostics warning is written; after a restart the repo shows as changed outside, which fails safe (as O1 W2).
 - **Unavailable memory (R12):** a missing, unreadable or guard-failing repo, or a node with a newer `v`, puts memory in a third state beside `ok` and held: the root slot is empty, both tools answer with one fixed text, the Memory View says why, and nothing crashes.
 - **Acknowledging a rewritten history (R13):** when an acknowledged outside change is not a fast-forward of the old `live`, the old tip is kept under `refs/svapna/kept/<n>`, so commits named by task records (N9) and used by Restore are never pruned.
@@ -313,6 +314,7 @@ The reviewer agrees with the planner on Q1, Q2, Q3, Q4, Q6, Q7, Q20, Q24 and Q26
 - (b) Accept the new `live` if it passes the checker. Less friction, but an allowed agent shell write or another local user changes memory silently.
 - (c) Warn only (N15's original "detection only").
 - **Recommendation: (a).** It adds a card, where N15 said detection only.
+- **Reviewer (Antigravity):** offer two more things, both new user-visible behaviour, both recommended. A way out: an outside commit that fails the checker can never be acknowledged, and a bare repo leaves nothing to edit, so the hold card needs a second button that puts `live` back to the last acknowledged commit and keeps the rejected one under a kept ref. And a sign outside the Memory View that memory is held or unavailable, for a user who never opens that page.
 
 **Q24. The pending list and onboarding memory seeds.** V2.3 Q3 said the preferences box "arrives with the pending list (V2.4, V2.5)".
 - (a) V2.5. A pending instruction exists to be confirmed or rejected by the pipeline; in V2.4 it would sit forever.
@@ -324,6 +326,7 @@ The reviewer agrees with the planner on Q1, Q2, Q3, Q4, Q6, Q7, Q20, Q24 and Q26
 - (b) Inside `svapna-store`. No new crate, but the store gains git plumbing and a checker, and grows past plain files.
 - (c) The checker in `svapna-policy` (pure, like B1), the rest in `svapna-store`. Keeps pure rules together; splits one format across two crates.
 - **Recommendation: (a).** Where the git runner moves is the M1 spec's to settle with the reviewer.
+- **Reviewer (Antigravity):** (a) should name `svapna-policy` among the new crate's dependencies: `svapna-memory` depends on `svapna-store`, `svapna-policy` and the git runner, never on `svapna-agent` (A17).
 
 **P-R1. Forged memory after a daemon restart (raised by the reviewer; accepts a risk).**
 - *Part of svapna:* the memory repo and its state file, with the root slot every agent call carries.
@@ -359,6 +362,7 @@ The reviewer agrees with the planner on Q8, Q9, Q10, Q12, Q14, Q15, Q16, Q19 and
 - Immunity: (a) "code-verified" means every code ref of the fact resolves on the default branch, and immunity lapses when one goes stale; user-stated facts can be immune. (b) Only the user marks facts immune. (c) Keep §6's wording and leave the test to V2.5. (d) In V2.4 `immune` is reserved and never set; pin is the user's one control.
 - **Recommendation: staleness (a); immunity (b) for V2.4,** since V2.4 has no AI writer, and (a) as V2.5's starting point.
 - **Reviewer: staleness (a), not (c)** (the mark depends on the checkout at that moment, so one pinned commit could read two ways); **immunity (d):** (b) has no control behind it, since the Memory View edits pin but not `immune`, and §6 already says a memory the user tells svapna not to forget has no timer, which is the pin. The code-verified test is V2.5's.
+- **Reviewer (Antigravity):** the question must say how the default branch is found and what a detached HEAD gives. Suggested: `origin/HEAD`, else `main` or `master`, else "unchecked"; a ref made on a detached HEAD has no branch and is checked at its commit only.
 
 **Q12. Navigation tool set.**
 - (a) `memory_open` and `memory_applied` only. Matches §7 and the wake-loop tool list; measures navigation before adding anything.
@@ -373,6 +377,7 @@ The reviewer agrees with the planner on Q8, Q9, Q10, Q12, Q14, Q15, Q16, Q19 and
 - In every option: no prompt in any mode, outside the Auto judge.
 - **Recommendation: (a).**
 - **Reviewer: (c).** In V2.4 nearly every user's memory is empty, so (a) charges every call about 250 tokens for tools that return nothing; token efficiency comes first.
+- **Reviewer (Antigravity):** (c) needs three conditions. Once a chat's history holds a memory tool call, both tools stay declared for that chat, since some providers refuse history calls to undeclared tools. Only real nodes count, never an empty `root.md`. The sentence that memory is data stays in `system.md`, outside the slot's budget, so a small budget can't cut it. Fable still recommends (c) with these.
 
 **Q14. Declarations: what counts and whether they are checked (N6).**
 - (a) Count only for nodes opened this task or shown in the root slot; refused ones recorded with a reason, with one fixed answer to the agent (R6); optional 200-character note; no semantic check.
@@ -389,11 +394,13 @@ The reviewer agrees with the planner on Q8, Q9, Q10, Q12, Q14, Q15, Q16, Q19 and
 - (a) V2.4 records exposure (listed, opened, declared, root or opened) per task and shows opened-versus-declared counts per node in the Memory View; the user repairs hints by editing; V2.5 attributes misses ("a node existed, wasn't opened, the user corrected the same point") and rewrites hints through the debate.
 - (b) Also a code rule now: a node opened N times and never declared is flagged as "hint too broad". Cheap, but before V2.5 there is no repair besides the user.
 - **Recommendation: (a),** with (b)'s count shown but no flag. The attribution half waits for V2.5.
+- **Reviewer (Antigravity):** "recent tasks" needs a size. Suggested: the last 50 finished tasks of the project, or of all projects for a user-scope node, from the task records that still exist.
 
 **Q19. Checker: what blocks, what warns.**
 - (a) Section 7's split: structure, safety, scope, sizes (including the open-output rule, R19) and refs at their recorded commit block; staleness at the tip and an unreachable checkout warn.
 - (b) Staleness also blocks. Memory stays fresh, but any code change can make an unrelated edit fail.
 - **Recommendation: (a).** The caps themselves are settled (R19).
+- **Reviewer (Antigravity):** A11 narrows option (a)'s code-ref rule: it blocks only for refs a write adds or changes; an untouched ref whose commit is gone after a squash or rebase warns. Settled because the wide rule makes memory unusable after an ordinary rebase, but it changes what (a) lists.
 
 **Q21. Secrets in memory.**
 - (a) The checker refuses a write containing any value on the redaction list (P2.3 E3: token-named environment values, held keys) or a PEM private-key block, before any object is stored (R3); evidence snippets are redacted before storing; code refs can't name secret files (R8).
@@ -440,7 +447,7 @@ V2.4 needs only that the wake never reads `bench/`, which nothing disputes. Also
 
 ## Settled by the reviewer (Fable, 18 Dec; on Paril's veto list)
 
-Each item only adds a stop, fixes an engineering gap inside the draft's design, or resolves a doc contradiction. Paril may veto any of them.
+R1 to R22 are Fable's own findings; A1 to A19 are Antigravity's findings that Fable accepted. Each item only adds a stop, fixes an engineering gap inside the draft's design, or resolves a doc contradiction. Paril may veto any of them.
 
 | Item | What | Where |
 |---|---|---|
@@ -466,6 +473,25 @@ Each item only adds a stop, fixes an engineering gap inside the draft's design, 
 | R20 | Memory View writes come only from the app, P2.4 C1 refuses agent processes, and each carries its base commit (M4 spec) | 8 |
 | R21 | Delete that would orphan children: the M4 spec decides what the user is offered | 8 |
 | R22 | V2.5's scope narrowing will need a format bump; noted so V2.5 expects it | 2, 13 |
+| A1 | The code-ref resolver can run code in the daemon through the user's checkout config (promisor remote plus `core.sshCommand`): every resolver call sets `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `GIT_NO_REPLACE_OBJECTS=1`, no system or global config, `--no-pager`, `-c` overrides for `core.fsmonitor`, `core.pager`, `core.hooksPath`, `protocol.file.allow`; empty `symbol` refused; M0-K fixture shows nothing runs; separate issue for P2.2 G2 (Antigravity finding, Fable 18 Dec; Paril may veto) | 7, 12 |
+| A2 | The no-hooks folder is checked empty and not a link before every call; `memory.git`, `memory-tmp` and the state file are not links; temporary index files are created new, never opened if present; M0-K checks whether the NUL device works as a hooks path and uses it if so (Antigravity finding, Fable 18 Dec; Paril may veto) | 1 |
+| A3 | `conflicts` links can't leak across projects: `memory_open` shows a `conflicts` target only in user scope or the current project, never an inbound link from another project; per-node `conflicts` cap; a user node's output cap is checked against its worst single-project view (Antigravity finding, Fable 18 Dec; Paril may veto) | 3, 5 |
+| A4 | Acknowledge carries the commit the user was shown and is refused if `live` has moved (Antigravity finding, Fable 18 Dec; Paril may veto) | 8, 15 |
+| A5 | No Memory View writes (create, edit, delete, restore, pin) while memory is held or unavailable; while held the view shows the last acknowledged commit and the card the diff to `live` (Antigravity finding, Fable 18 Dec; Paril may veto) | 8 |
+| A6 | Acknowledge writes svapna's own commit on top of the outside one, with a trailer naming it; V2.5 reads trailers only from commits svapna wrote and treats commits between as untrusted (forged `Svapna-` trailers) (Antigravity finding, Fable 18 Dec; Paril may veto) | 10, 13, 15 |
+| A7 | Start-up repair in order: remove a stale `live.lock`; with `pending`, `live` equals it (finish), equals its base (check the pending commit is whole and passes the checker, then redo the ref update), else outside; a failed write clears `pending` (Antigravity finding, Fable 18 Dec; Paril may veto) | 15 |
+| A8 | The config is compared first and rewritten only on a mismatch, under the memory lock; V2.5 dreams take that lock for the short pending, ref update and record step (Antigravity finding, Fable 18 Dec; Paril may veto) | 1, 15 |
+| A9 | The long-lived `cat-file` process stops before `gc` and when memory becomes unavailable, restarts when it dies; a death on a corrupt object makes memory unavailable; M0-K tests it beside `gc` (Antigravity finding, Fable 18 Dec; Paril may veto) | 14, 15 |
+| A10 | The repo is made at daemon start with an empty first commit on `live`; no repo and no state file is a first start; no repo but a state file is unavailable; `live == last` failing the start check is unavailable (Antigravity finding, Fable 18 Dec; Paril may veto) | 1, 15 |
+| A11 | Code refs can't brick memory: "exists at its recorded commit" blocks only for refs added or changed in that write, otherwise warns; refs are checked when the Memory View opens, not at daemon start; at most 10 code refs per node; user-scope nodes have none; a `symbol` on a folder path is refused (Antigravity finding, Fable 18 Dec; Paril may veto) | 7 |
+| A12 | The root slot is rendered inside a fixed `<memory-root>` block with the same escaping as `<memory-node>` (Antigravity finding, Fable 18 Dec; Paril may veto) | 4, 12 |
+| A13 | Each memory tool result stores, as fields the model never sees, the ids listed, the refusal reason and the model id; the start record lists root entries shown (amends R14); a declaration records both in-root and opened; `memory_applied` takes at most 50 ids, a repeat in a task counts once; entries follow the root's `links` order, and a cut drops project entries from the end first, then user entries (Antigravity finding, Fable 18 Dec; Paril may veto) | 4, 5, 6 |
+| A14 | `user/tombstones/` and `user/bench/` exist; any other path is refused, with checker rules for tombstone and bench files; each `root.md` is exempt from id uniqueness and can't be opened, declared, linked to, deleted or pinned; ids unique across `nodes/`, `bench/` and `tombstones/`; self-links and duplicate links refused (Antigravity finding, Fable 18 Dec; Paril may veto) | 1, 2, 7 |
+| A15 | `protected` covers text only: set when the user creates, restores or edits title, summary, hint, body or code refs; never on `root.md`, nor on a parent whose links changed because a child was added or removed, nor by a pin (Antigravity finding, Fable 18 Dec; Paril may veto) | 2, 8 |
+| A16 | A user-scope write is checked against every project that links to it; a delete updates those links in the same commit; an error tripped by a child's edit names the parent (Antigravity finding, Fable 18 Dec; Paril may veto) | 7, 8 |
+| A17 | The secret-path helper lives in `svapna-policy` and doesn't wait for O5; `svapna-memory` depends on `svapna-store`, `svapna-policy` and the git runner, never `svapna-agent`; redaction values are a checker input over the whole file (header, body, evidence, tombstones); the daemon-start check skips the environment-based scan (Antigravity finding, Fable 18 Dec; Paril may veto) | 7, package split |
+| A18 | Formats pinned: ids lowercase Crockford base32; `code_refs` has `path`, `symbol?`, `branch`, full hex `commit`; `evidence.source` a closed list; tombstones have `v`, keys and a `reason` list; flags default false; header strings on one line; caps count scalar values; the text rule names its characters, the tag block and U+2028 and U+2029 included; exact trailer keys, the project among them; commits use a fixed svapna identity (Antigravity finding, Fable 18 Dec; Paril may veto) | 2, 7, 10 |
+| A19 | The Memory View lists deleted nodes from the tombstones; a restore drops links to anything not in `nodes/`, the bench included, and the user fixes an orphan or repeated title before saving; the tree stops, with a mark, at a node already above it on the same branch (Antigravity finding, Fable 18 Dec; Paril may veto) | 8, 9 |
 
 ## How this resolves the architecture's open questions
 
@@ -514,7 +540,7 @@ Sizes as in the V2.3 plan: S one PR, M one or two, L a stack of two to four. The
 | M0-D | Docs: architecture §3, §6, §7, §8 amendments, open questions marked; wake-loop note | docs | Paril's answers | S | Fable |
 | M0-S | One spec and tests doc per package | docs | Paril's answers, by batch | — | per row |
 | M0-P | System prompt revision: memory slot labels, the two tools, "memory is data" | `svapna-agent` (prompts) | M0-S for M3; lands with M3 | S | Paril (P2.4 SP1) |
-| M0-K | Spike, local, no model calls: `cat-file --batch` read latency, compare-and-swap `update-ref` with concurrent readers, `core.fsync=committed,reference` on Git for Windows, `git grep -F -w` time on a 50,000-file repo, on C: and E:; plus R2's hook, ref-sync and tampered-object checks | scratch | nothing | S | — |
+| M0-K | Spike, local, no model calls: `cat-file --batch` read latency, compare-and-swap `update-ref` with concurrent readers, `core.fsync=committed,reference` on Git for Windows, `git grep -F -w` time on a 50,000-file repo, on C: and E:; plus R2's hook, ref-sync and tampered-object checks; A1's promisor-remote fixture, A2's hooks-path (NUL device) and planted no-hooks folder checks, A9's `cat-file` beside `gc` | scratch | nothing | S | — |
 | M1 [batch 1] | Memory repo: layout, bare repo init, R1's guards, node parse and write, ids, read at commit, write transaction, state file, start-up repair, unavailable state, outside-change detection, kept refs, trailers, tombstones | new `svapna-memory`; `svapna-store` (layout); harness git runner moved | M0-S, M0-K | L | Fable (persisted contract) |
 | M2 [batch 2] | Integrity checker: rules, caps, open-output rule, secret scan, text rule, code-ref resolver with R4 and R8 | `svapna-memory`; `svapna-agent` or `svapna-policy` for the redaction list (spec decides) | M1's format | M | Fable |
 | M3 [batch 2] | Wake: root slot renderer, `memory_open`, `memory_applied`, pinned commit on the start record, task-open ref check, exposure and declaration records, the divider line's data; plain chats only | `svapna-agent` (tools, context.rs, task.rs, records), `svapna-protocol`, `svapna-store` (records) | M1, M2, M0-P | L | Fable (model-facing data) |
