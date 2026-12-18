@@ -465,8 +465,8 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - Runs: [I].
 
 **T-O3-48 Mark done during a gate prompt, layer 5 or between checks**
-- Verifies: M2, Z28, R1, P2.4 A4.
-- [I] git, GB. Rows: a. CA, SEAM-PR `PR3`, a U2 prompt pending: the prompt is cancelled with `permissionCancelled`, then rows of T-O3-47. b. FL5 `hang`: FL5's future is dropped, `cancelled`, the close. c. SEAM-HOLD-G `afterGateStarted` (before any check): `cancelled` with `layers: []`. d. `afterT1`, before the guard: `cancelled`; K1 stages the work tree afresh (Mark done's staging, not T1). e. Mid-T1 staging (SEAM-GIT `hang=write-tree#2`, released after the request): the staging is finished or abandoned first, its tree is used nowhere (the commit's tree is K1's fresh staging, which includes a file the test wrote into the clone during the hang), then the M2 steps (Z28). T0 staging is before `gateStarted`; see NQ1.
+- Verifies: M2, Z28, Z28a, R1, P2.4 A4.
+- [I] git, GB. Rows: a. CA, SEAM-PR `PR3`, a U2 prompt pending: the prompt is cancelled with `permissionCancelled`, then rows of T-O3-47. b. FL5 `hang`: FL5's future is dropped, `cancelled`, the close. c. SEAM-HOLD-G `afterGateStarted` (before any check): `cancelled` with `layers: []`. d. `afterT1`, before the guard: `cancelled`; K1 stages the work tree afresh (Mark done's staging, not T1). e. Mid-T1 staging (SEAM-GIT `hang=write-tree#2`, released after the request): the staging is finished or abandoned first, its tree is used nowhere (the commit's tree is K1's fresh staging, which includes a file the test wrote into the clone during the hang), then the M2 steps (Z28). T0's staging is outside M2: T-O3-97 (Z28a).
 - Runs: [I].
 
 **T-O3-49 Mark done during a gate, then K1 fails**
@@ -845,21 +845,28 @@ Most must-nots are covered above; the coverage map names them. Three get their o
 - [U] The repair planner's rebuilt result equals the live run's result for the same `gateFinished`, field by field, `gateFailure` included.
 - Runs: [K] + [IS] + [U].
 
+**T-O3-97 Mark done during T0's staging answers `chatBusy`**
+- Verifies: Z28a, M2 (its span starts at `gateStarted`), P2.5 X5, B3.
+- [I] git, GB. CK, `CFG(test=[mk(x)])`, TASK; SEAM-GIT `hang=write-tree#1` holds T0's staging (SEAM-HOLD-G `afterT0` not yet reached, no `gateStarted` stored). `task.markDone` answers -32602 `chatBusy`, and nothing is stored: no `gateStarted`, `gateFinished`, `taskFinished` or `finish_task` result, and MSG, TASKS and the clone's branch are unchanged by the call.
+- [I] Release the hang: the gate goes on as if the call never came (`gateStarted`, `MK\x`, the pass and the commit with `by: "agent"`); ONE and CALLS hold.
+- [I] Contrast: the same call once `gateStarted` is stored (SEAM-HOLD-G `afterGateStarted`) cancels the gate as M2 says (T-O3-48 c).
+- Runs: [I].
+
 ---
 
 ## Count
 
-96 cases, T-O3-01 to T-O3-96. [U]: 01, 13, 17, 23, 25, 27, 29, 79, 88, 89, 96 (some with other parts). [P]: 23, 27, 58. [I] or [IS]: 03 to 36, 38, 39, 41 to 54, 56, 58, 60 to 78, 80 to 87, 90, 91, 93 to 96. [L]: 12, 37, 53. [L-OD]: 16, 37, 40. [K]: 50, 55 to 57, 59 to 62, 96. [S]: 01, 02, 79, 87, 91, 92. [R] parts: 02, 22, 29, 82, 91, 92.
+97 cases, T-O3-01 to T-O3-97. [U]: 01, 13, 17, 23, 25, 27, 29, 79, 88, 89, 96 (some with other parts). [P]: 23, 27, 58. [I] or [IS]: 03 to 36, 38, 39, 41 to 54, 56, 58, 60 to 78, 80 to 87, 90, 91, 93 to 97. [L]: 12, 37, 53. [L-OD]: 16, 37, 40. [K]: 50, 55 to 57, 59 to 62, 96. [S]: 01, 02, 79, 87, 91, 92. [R] parts: 02, 22, 29, 82, 91, 92.
 
 ## Coverage map (spec clause to cases)
 
-L1: 02. L2: 02, 06, 38. L3: 31, 35, 47, 83. L4: 02, 08. L5: 02. B1: 03. B2: 04. B3: 05, 06, 07, 40. B4: 08, 60, 84. B5: 09, 76. B6: 10. C1: 11, 72. C2: 12, 13. C3: 14. C4: 15. C5: 16. C6: 13, 14, 15, 16, 17, 66. C7: 18, 84, NOPERM. C8: 03, 19, 65. C9: 20, 73, 82. C10: 21, 95, NC. F1: 22. F2: 23. F3: 24, 93. F4: 25. F5: 26, 27. F6: 26. E1: 27, 39, 77. E2: 10, 27, 94. E3: 27, 42, 77. E4: 28. E5: 29, 30, 60. E6: 31, 62, 94. E7: 32, 61. E8: 33. E9: 34, 52. T1: 36, 37, 39, 40, 44. T2: 38. T3: 36. T4: 44, 76. T5: 41. T6: 41, 42. T7: 43, 54, 93. T8: 45. M1: 32, 46. M2: 47, 48, 49, 50. M3: 51. M4: 52. R1: 47, 48, 53, 54. R2: 55, 56. R3: 56. R4: 57. R5: 58. R6: 55, 59. R7: 08, 60. R8: 61. R9: 31, 62. R10: 50, 56, 96. U1: 63, 70, 74. U2: 63 to 68. U3: 69, 70, 71. U4: 72. U5: 73, 74. U6: 75. U7: 63, 69, 75. U8: 82, 92. H1: 09, 44, 76. H2: 77. H3: 45, 72, 78. H4: 79. W1: 38, 72, 80. W2: 81. W3: 58, 83, 84. W4: 85. W5: 02. D1: 86. D2: 10, 86. D3: 11, 39, 86, ONE. D4: 86. D5: 42, 87. D6: 87. D7: 87. P1: 05, 09, 42, 88. P2: 42, 43, 88, 89. P3: 19, 89. P4: 28, 35, 89. P5: 63, 89. P6: 31, 89. P7: 08, 28, 90. P8: 91, SCH. PR1 to PR5: 92; PR3 and PR4 also 82, 91.
+L1: 02. L2: 02, 06, 38. L3: 31, 35, 47, 83. L4: 02, 08. L5: 02. B1: 03. B2: 04. B3: 05, 06, 07, 40. B4: 08, 60, 84. B5: 09, 76. B6: 10. C1: 11, 72. C2: 12, 13. C3: 14. C4: 15. C5: 16. C6: 13, 14, 15, 16, 17, 66. C7: 18, 84, NOPERM. C8: 03, 19, 65. C9: 20, 73, 82. C10: 21, 95, NC. F1: 22. F2: 23. F3: 24, 93. F4: 25. F5: 26, 27. F6: 26. E1: 27, 39, 77. E2: 10, 27, 94. E3: 27, 42, 77. E4: 28. E5: 29, 30, 60. E6: 31, 62, 94. E7: 32, 61. E8: 33. E9: 34, 52. T1: 36, 37, 39, 40, 44. T2: 38. T3: 36. T4: 44, 76. T5: 41. T6: 41, 42. T7: 43, 54, 93. T8: 45. M1: 32, 46. M2: 47, 48, 49, 50, 97. M3: 51. M4: 52. R1: 47, 48, 53, 54. R2: 55, 56. R3: 56. R4: 57. R5: 58. R6: 55, 59. R7: 08, 60. R8: 61. R9: 31, 62. R10: 50, 56, 96. U1: 63, 70, 74. U2: 63 to 68. U3: 69, 70, 71. U4: 72. U5: 73, 74. U6: 75. U7: 63, 69, 75. U8: 82, 92. H1: 09, 44, 76. H2: 77. H3: 45, 72, 78. H4: 79. W1: 38, 72, 80. W2: 81. W3: 58, 83, 84. W4: 85. W5: 02. D1: 86. D2: 10, 86. D3: 11, 39, 86, ONE. D4: 86. D5: 42, 87. D6: 87. D7: 87. P1: 05, 09, 42, 88. P2: 42, 43, 88, 89. P3: 19, 89. P4: 28, 35, 89. P5: 63, 89. P6: 31, 89. P7: 08, 28, 90. P8: 91, SCH. PR1 to PR5: 92; PR3 and PR4 also 82, 91.
 
 Must nots: N1: 08, 84. N2: 18, 63, 75. N3: 63, 68. N4: 24, 93. N5: 27, 47, 53, 55. N6: 37, 38. N7: 23. N8: 46. N9: 31, 94. N10: 29, 30. N11: 55, 59. N12: 95, NC. N13: 82, 92.
 
 Acceptance checks: O3-A1: 05. O3-A2: 04. O3-A3: 08. O3-A4: 09. O3-A5: 11. O3-A6: 18. O3-A7: 22, 23. O3-A8: 16. O3-A9: 14, 15. O3-A10: 42. O3-A11: 36, 37, 38. O3-A12: 27, 28, 31, 32, 33, 34. O3-A13: 29, 30. O3-A14: 53, 54. O3-A15: 55, 56, 58, 60, 61, 62. O3-A16: 47, 49, 50, 51. O3-A17: 63, 64, 65, 66, 72. O3-A18: 69, 70, 71, 73, 74. O3-A19: 82. O3-A20: 43, 80, 83. O3-A21: 88, 89, 91, NC.
 
-Decisions and rulings: O3-Q1: 27. O3-Q2: 70. O3-Q3: 72. O3-Q4: 08. O3-Q5: 09. O3-Q6: 13 to 15, 17. O3-Q7: 18. O3-Q8: 21, 86, NC. O3-Q9: 88. O3-Q10: 31, 33, 34. O3-Q11: 29. O3-Q12: not testable as a behaviour (no notification exists; A4's notification tests stay as they are). Z1: 30, 92. Z2: 83. Z3: 37, 38. Z4: 06, 40. Z5: 54. Z6: 64. Z7: 14. Z8: 83. Z9: 83. Z10: 83. Z11: 31, 56, 60, 62. Z12: 10, 58. Z13: 43, 87, 88. Z14: 78. Z15: 11, 72, 76, 80. Z16: 95. Z17: 32, 61, 87. Z18: 05, 09, 85, 88. Z19: 29, 30, 60. Z20: 19, 21, 25, 72. Z21: 65, 66, 69. Z22: 07, 39, 82, 91. O3-P1 (Paril, 18 Dec, (a)): 83. AGY-O3-P1 (Paril, 18 Dec, (b)): 74. Z23: 21. Z24: 54. Z25: 23. Z26: 26, 31. Z27: 34. Z28: 48. Z29: 56, 60. Z30: 19. Z31: 56, 96. Z32: 35.
+Decisions and rulings: O3-Q1: 27. O3-Q2: 70. O3-Q3: 72. O3-Q4: 08. O3-Q5: 09. O3-Q6: 13 to 15, 17. O3-Q7: 18. O3-Q8: 21, 86, NC. O3-Q9: 88. O3-Q10: 31, 33, 34. O3-Q11: 29. O3-Q12: not testable as a behaviour (no notification exists; A4's notification tests stay as they are). Z1: 30, 92. Z2: 83. Z3: 37, 38. Z4: 06, 40. Z5: 54. Z6: 64. Z7: 14. Z8: 83. Z9: 83. Z10: 83. Z11: 31, 56, 60, 62. Z12: 10, 58. Z13: 43, 87, 88. Z14: 78. Z15: 11, 72, 76, 80. Z16: 95. Z17: 32, 61, 87. Z18: 05, 09, 85, 88. Z19: 29, 30, 60. Z20: 19, 21, 25, 72. Z21: 65, 66, 69. Z22: 07, 39, 82, 91. O3-P1 (Paril, 18 Dec, (a)): 83. AGY-O3-P1 (Paril, 18 Dec, (b)): 74. Z23: 21. Z24: 54. Z25: 23. Z26: 26, 31. Z27: 34. Z28: 48. Z28a: 97. Z29: 56, 60. Z30: 19. Z31: 56, 96. Z32: 35.
 
 K1 report scenarios: the four writer forms plus `delay` and `all`: 37; "tree lists every file written before it": 37, 36; "no writer alive at return", `leftoversStopped`: 12 d, 37; the WMI probe: named as out of scope in 37, with what S23 promises tested in 38; warm and cold tree timings: 40; the kept index: 06, 40; the pid-reuse slip: 01.
 
@@ -887,4 +894,4 @@ K1 report scenarios: the four writer forms plus `delay` and `all`: 37; "tree lis
 - **SQ11** (C8, progress for a prompted check): SETTLED, Z30: exactly one `gateProgress` per check, none after the answer. T-O3-19.
 - **SQ12** (PR4, C9, a switch to Auto before PR3): TEST-ONLY: the same result and `userStopped` as R1; only between PR2 and PR3. T-O3-82.
 - Also applied from other packages' rulings: Z31 (O5 SQ1, R10 rebuilds a `completion` failure's result; T-O3-96) and Z32 (O6 Q9, `gate.answer`'s error order; T-O3-35).
-- **NQ1** (new, M2 and Z28): Z28 names "a T0 or T1 staging", but T0 is staged before `gateStarted` (B3, B6), outside M2's span "between a `gateStarted` and its `gateFinished`". Does `task.markDone` during T0's staging cancel as M2 does, or answer `chatBusy` (P2.5 X5)? Untested until ruled; T-O3-48 e covers T1 only.
+- **NQ1** (M2, Mark done during T0's staging): SETTLED, Z28a: T0's staging is outside M2's span, which starts at `gateStarted`; `task.markDone` answers `chatBusy` (P2.5 X5) and nothing is stored. M2 step 1 names only T1. T-O3-97, T-O3-48 e.
