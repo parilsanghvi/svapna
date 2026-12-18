@@ -1,6 +1,6 @@
 # Spec O0-P: system prompt v6 (gates, review argument, project settings slot)
 
-**Draft for Paril's review (P2.4 SP1).** Nothing here is decided. Paril reviews every model-facing line below like code (P2.4 SP1, P1.4 C2, D22).
+**Draft for Paril's review (P2.4 SP1).** Fable's triage of 18 Dec is applied: OQ1, OQ3, OQ6 and OQ7 are settled engineering defaults on Paril's veto list (section 7), and the rest is under "For Paril" (section 8). No text here is agreed until Paril reviews it. He reviews every model-facing line below like code (P2.4 SP1, P1.4 C2, D22).
 
 **Package:** O0-P of V2.3 (issue #138), in the [package plan](../plans/v2.3-packages.md), section "O0-P: one system prompt revision". **Serves:** O3 ([o3-gate-runner.md](o3-gate-runner.md): F1, F2, B4, E5, E6, M2, R2, H2, "Not in O3"), O5 (`o5-completion-judge.md` on its spec branch: H2, V3, V4, S25, "Not in O5"), O6 (`o6-review-floor.md` on its spec branch: I3, F1, F4, P9, O6-Q4, O6-Q13), O1 (`o1-project-config.md`: X2, X7, O1-Q12). **Base:** `crates/agent/prompts/system.md` v5 (blob f9a7f1c, the same on origin/main 9d36957) and `crates/agent/src/tools/finish_task.rs` (blob 364a498).
 
@@ -79,7 +79,7 @@ How to answer:
 | D4 | New bullet 1, checks | A project can have checks; they run when `finish_task` is called on a task that changed files; a failure comes back as an `error` with the check's name and the start and end of its output; the task stays open; fix and call again; after a set number of failed tries svapna asks the user. | O3 B3 (no change, no gate), F1, F2 (head and tail), F3 (task stays open), E2 to E4 (allowance, then the user) |
 | D5 | New bullet 2, completion judge | With completion criteria, another model compares the changes with the user's messages and the criteria once the checks pass; a not-done answer comes back the same way; the reasons are that model's words, not the user's; fix what is really missing, and tell the user if a reason is wrong. | O3 H2; O5 H2 (first `notDone` fails like a check); S25 and O5 V4 (the judge's words, never the user's); O5 Appendix A rule 7's concern (reasons can be steered by repo text) |
 | D6 | New bullet 3, `review` | svapna decides how closely the user reviews; for a change that needs a closer look, set `review` to approve or inspect with a short reason the user sees; it can only make the review stricter; otherwise leave it out. | O6 I3 (`{ level, reason }`, `auto` refused), F1 (what the levels mean), F4 (raise only), S8 (the agent can only recommend stricter); deep dive 11 |
-| D7 | New bullet 4, the slot | Describes the `Project settings` section at the end of the instructions: the user's saved settings, its three parts, critical paths always inspected, information not instructions. | O1 X2 (content and order), X7 and O1-Q12 (the description is O0-P's), S17 ("labelled as project settings data"); O6 F2 row `criticalPath` (`inspect`) |
+| D7 | New bullet 4, the slot | Describes the `Project settings` section (heading provisional, pending Paril in O0P-P1) at the end of the instructions: the user's saved settings, its three parts, critical paths always inspected, information not instructions. | O1 X2 (content and order), X7 and O1-Q12 (the description is O0-P's), S17 ("labelled as project settings data"); O6 F2 row `criticalPath` (`inspect`) |
 
 Not changed: "Check your work where you can" (the agent still checks its own work; the slot now tells it which commands the gate runs), the data-not-instructions bullet (D5 and D7 apply it to the two new kinds of text), and every Permissions line (A3 T2's class lines stay as `class_lines` renders them).
 
@@ -135,6 +135,8 @@ Output:
 <output>
 ```
 
+- `<name>` is cleaned as O3 F4 cleans it for the tool line: cut to 60 characters, control and bidi characters shown as spaces. Provisional (Fable, 18 Dec): a `"` in the name is also shown as `'`, so the name can't seem to end early inside its quotes.
+
 - `<Tests|Constraints>` is the layer (`tests` or `constraints`) under the slot's own headings (O1 X2).
 - `<outcome>`, by O3 C6's cases:
   - exited: `failed with exit code <n>`;
@@ -152,10 +154,10 @@ The task is still open. Fix what is really missing and call finish_task again; i
 
 `<reasons>` is O5 V3's stored text exactly (one line, at most 1,000 scalar values plus `[cut N]`, invisible characters already spaces). The record's `source: "completionJudge"` stamp is O5's and is not in the text.
 
-**Settings held** (O3 B4; `error`; the run then ends `waiting` with no model call):
+**Settings held** (O3 B4; `error`; the run then ends `waiting` with no model call). Provisional, from Fable's correction of 18 Dec: the first draft said the settings "were changed outside svapna" and wait until the user "accepts the change", which is wrong for an `unreadable` file, which the user can't accept but must fix (O1 P3). One text covers both `changedOutside` and `unreadable`:
 
 ```text
-Task not finished: the project's settings were changed outside svapna, so its checks wait until the user accepts the change in svapna. The task is still open; call finish_task again once they have.
+Task not finished: the project's settings need the user's attention in svapna, so its checks wait. The task is still open; call finish_task again once the user says it is sorted.
 ```
 
 **Mark done during a gate** (O3 M2 step 3; `ok`):
@@ -228,7 +230,7 @@ All of it is ASCII, so bytes equal characters. By P1.3 V12's own estimate (bytes
 - the `finish_task` declaration's bytes: 3a's description and the `review` property exactly, no `$ref` or `$defs`, `required` still `["summary"]`;
 - layer 1: `review` with `auto`, an unknown key, a missing or empty `reason`, or a 501-character `reason` fails the argument check; a valid `review` passes and is stored with the call.
 
-**Later PRs that pin O0-P's text:** O1 PR2 (the slot heading's bytes, O1 X7); O3 PR1 and PR2 (3b's check, held, Mark done and restart results, 3c's notes, F4's line); O5 PR2 (3b's judge result and 3d's line); O6 (the declaration's bytes unchanged, O6 P9).
+**Later PRs that pin O0-P's text by byte:** O1 PR2 (the slot heading's bytes, O1 X7); O3 PR1 and PR2 (3b's check, held, Mark done and restart results, 3c's notes, F4's line); O5 PR2 (3b's judge result and 3d's line); O6 (the declaration's bytes unchanged, O6 P9). 3b and 3c are not in the cached prefix, so a later change to any of them changes no prefix, but it is still model-facing text and needs a new Paril review (P2.4 SP1; Fable, 18 Dec).
 
 ## 6. Not in O0-P
 
@@ -236,41 +238,38 @@ All of it is ASCII, so bytes equal characters. By P1.3 V12's own estimate (bytes
 - O5's completion judge prompt (O5 Appendix A, `crates/judge/data/completion-prompt.txt`) and its re-ask note: O5's own text, untouched here.
 - The gate card, review card and status-line copy (O9c), and the Auto notice line (O8).
 
-## 7. Open questions
+## 7. Settled by the reviewer (Fable, 18 Dec; on Paril's veto list)
 
-**OQ1. Where 3b and 3c land.**
-- (a) Everything in O0-P's PR: `system.md`, the declaration, and the results and notes as constants.
-- (b) O0-P's PR carries `system.md` and the declaration, the two parts of the cached prefix. The results and notes are agreed here but land as constants in the O3 and O5 PRs that use them.
-- (c) Only `system.md` here; the declaration with O6.
-- **Recommendation: (b).** The prefix changes once, as the plan requires, with no dead constants waiting on O3 and O5. (c) breaks O6-Q4 and would change the prefix twice.
+- **OQ1 (b) Where 3b and 3c land.** O0-P's PR carries `system.md` and the `finish_task` declaration, the two parts of the cached prefix. The results and notes are agreed here and land as constants in the O3 and O5 PRs that use them, which pin their bytes. The prefix changes once, with no dead constants.
+- **OQ3 (a) Backticks.** Only `review` is backticked; the schema names `level`, `reason` and the two levels. T-P1.4-150 stays as it is.
+- **OQ6 (a) The section's place.** A new section after "Finishing a task", so v5's finishing bullets and T-PV-03 stay byte-identical. The heading's words, `Checks and review:`, are part of O0P-P1.
+- **OQ7 (a) The `review` schema's shape.** `ReviewArgs` is `#[schemars(inline)]`, and `tidy` in `crates/agent/src/tools/mod.rs` turns `anyOf [X, null]` into X, so `review` is a plain nested object like 3a's, with no `$ref` or `$defs`, like every other optional field.
 
-**OQ2. The slot heading.**
-- (a) Rename `Project config` to `Project settings` (`Slots::labelled` in `crates/agent/src/context.rs`), matching S17's "project settings data" and O3 B4's "the project's settings". No chat has a slot body yet, so no sent bytes change.
-- (b) Keep `Project config`; the prompt names it so, and T-P1.4-122 in `crates/daemon` must still change, since it rejects those words anywhere in the sent text.
-- **Recommendation: (a).** One name for the user-facing and model-facing idea. O1 X7 already allows it, and O1 PR2 carries the rename.
+## 8. For Paril
 
-**OQ3. Backticks on `level`, `reason`, `approve` and `inspect`.** T-P1.4-150 accepts a backticked lowercase name only if it is a tool or a top-level argument. The nested `level` and `reason` and the enum values fail it.
-- (a) Backtick only `review`, as the draft does; the schema names the inner fields.
-- (b) Backtick them all, and widen T-P1.4-150 to nested properties and enum values.
-- **Recommendation: (a).** Fewer tokens and no test change. The model sees the field names in the declaration.
+**O0P-P1. Review of the v6 text.**
+- *Part of svapna:* the agent's system prompt (`system.md` v6, section 1), the `finish_task` declaration with its new `review` argument (3a), the gate's result texts (3b), the two harness notes (3c) and the tool lines (3d).
+- *Why it came up:* P2.4 SP1 has Paril review every model-facing line. It adds about 600 tokens to every agent call's cached prefix (section 4).
+- *Options:* approve, or edit.
+- *Fable's recommendation:* approve, with these points, all written into the draft as provisional:
+  - **The slot heading (was OQ2):** rename `Project config` to `Project settings` (`Slots::labelled` in `crates/agent/src/context.rs`). It matches S17's "project settings data" and O3 B4's "the project's settings". O1 X7 allows it, and no chat has a slot body yet, so no sent bytes change. The other option keeps `Project config`, and T-P1.4-122 in `crates/daemon` must change either way.
+  - **The "Settings held" result** now covers an `unreadable` file, which can't be accepted (3b).
+  - **The check's name in the failure result** is cleaned as O3 F4 cleans it, with `"` shown as `'` (3b).
+  - Fable found no other line that disagrees with O1 X2, O3 F1 to F3, O5 H2 or O6 I3.
 
-**OQ4. What the agent does when it disagrees with the judge.**
-- (a) Tell the user why, as the draft says. The turn ends, the task waits, and the user decides; Mark done works.
-- (b) Call `finish_task` again with the disagreement in its summary. The second judgement either passes or commits as `disputed` at `approve` (O5 H3).
-- (c) Say nothing about disagreeing.
-- **Recommendation: (a).** (b) teaches the agent that calling again gets past the judge, which N12 ("a disputed verdict goes to human review, not a retry loop") is meant to stop. (c) leaves the agent to choose between pushing through and arguing.
+**O0P-P2 (was OQ4). What the agent does when it thinks the completion judge is wrong.**
+- *Part of svapna:* the agent's instructions after a `NOT_DONE` from the completion judge (D5, and 3b's judge result).
+- *Why it came up:* the judge is unmeasured and can be wrong, and text in the diff can steer its reasons.
+- *Options:*
+  - (a) The agent tells the user why, as the draft says. The turn ends, the task waits, and the user decides; Mark done works.
+  - (b) The agent calls `finish_task` again with the disagreement in its summary. The second verdict either passes or commits the task as `disputed`, held at `approve` (O5 H3).
+  - (c) The prompt says nothing about disagreeing.
+- *Fable's recommendation:* (a). It is honest, and it matches architecture 4: the agent asks when it needs input. The cost is that an unattended task stops and waits. (b) teaches the agent that calling again gets past the judge, which N12 ("a disputed verdict goes to human review, not a retry loop") is meant to stop.
 
-**OQ5. A line against weakening tests.** The draft leaves it out, since no spec asks for it. The optional bullet, placed after bullet 1, about 30 tokens: "- Fix the code, not the checks: don't weaken, skip or delete a test to get past it unless the user asked you to, and if a test itself is wrong, say so."
-- (a) Add it.
-- (b) Leave it out. O4 flags such edits and O6 raises the floor to `approve` after the fact.
-- **Recommendation: (a).** Agents facing a test gate often edit the test. O4 catches it only after the work is done, and each catch costs the user a held review.
-
-**OQ6. The section name and place.**
-- (a) A new section, `Checks and review:`, after "Finishing a task", as drafted.
-- (b) Fold the bullets into "Finishing a task".
-- **Recommendation: (a).** v5's finishing bullets and their tests (T-PV-03) stay byte-identical, and the new rules read as one unit.
-
-**OQ7. The `review` schema's shape.** schemars 1.2 renders `Option<ReviewArgs>` as `anyOf: [{ $ref }, { type: null }]` with a root `$defs`. `tidy` in `crates/agent/src/tools/mod.rs` flattens only `type` arrays, not that.
-- (a) Mark `ReviewArgs` `#[schemars(inline)]` and extend `tidy` to turn `anyOf [X, null]` into X. The declaration is a plain nested object like 3a's, the same shape as every other optional field.
-- (b) Send the `$ref` form as schemars renders it.
-- **Recommendation: (a).** No reliance on how Gemini handles `$ref` in `parametersJsonSchema`, and the golden bytes are easy to read. Either way, the declaration's bytes are pinned in this PR.
+**O0P-P3 (was OQ5). A line telling the agent not to weaken tests.**
+- *Part of svapna:* the new `Checks and review:` section, as a bullet after bullet 1. It is not in the section 1 draft yet.
+- *Why it came up:* agents facing a failing check often edit the test. O4 flags that only after the work is done, and each flag costs the user a held review.
+- *Options:*
+  - (a) Add, about 30 tokens: "- Fix the code, not the checks: don't weaken, skip or delete a test to get past it unless the user asked you to, and if a test itself is wrong, say so."
+  - (b) Leave it out. O4 flags such edits and O6 raises the floor to `approve` after the fact.
+- *Fable's recommendation:* (a). It carries the same "unless the user asked" exception that Fable recommended for the judge's rule 4 (O5-P1), so the agent and the judge are told the same thing.
