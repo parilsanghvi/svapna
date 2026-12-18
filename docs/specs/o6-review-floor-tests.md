@@ -4,9 +4,9 @@ Test agent, 18 Dec. Source: `docs/specs/o6-review-floor.md` on branch `claude/pr
 
 No Rust or TypeScript file was read for O6's behaviour, and no O6 code exists yet. To name realistic fixtures I looked only at the folder listings of `crates/agent/tests/`, `crates/daemon/tests/` and `crates/policy/tests/` (which hold `p2_8`, `p2_5`, `a3`, `a1_golden` and `fixtures`). Nothing was built or run, and no model or network was used.
 
-The one pending item is tested at its provisional default and tagged so it can change:
+The one item that was waiting on Paril is decided (spec at 2e98519, "Decided by Paril (18 Dec)"):
 
-- **[PENDING P1]** O6-P1 (c): a secret-named file's diff is hidden at first (name, status, `secret: true`) and shown with `reveal: true`; `secret` is the name class, `true` with and without `reveal` (K4, extended by Q11). Each tagged row also gives the expected answer under (a) and (b); only (c)'s is asserted until Paril answers.
+- **O6-P1 (c), Paril, 18 Dec.** A secret-named file's diff is hidden at first (name, status, `secret: true`) and shown with `reveal: true`; `secret` is the name class, `true` with and without `reveal`, and `text` comes only with `reveal: true` (K4, extended by Q11). T-O6-56 already tested (c), so its tag is dropped and its rows for (a) and (b) are removed.
 
 **Aligned with the settled spec (18 Dec).** Fable ruled on this document's thirteen spec questions (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, "O6 review floor"), and the planner applied the eleven settled fixes in 93994bb on the same branch. The cases now follow that spec text: F8's `testChange` edit-cause reasons and `omitted` always beside `paths` (T-O6-07, 17, 19, 31 f); I2's caller contract for risky paths (T-O6-18); I3's skip of a call whose arguments failed the check (T-O6-27 g); U2's third term, the latest card not brought back (T-O6-48); U5 and A5's "last `reviewAnswered` is `broughtBack`" (T-O6-47, 63); U5's `sections` in the staleness test (T-O6-47); K2's empty sections, `criticalPaths` union and `rest` (T-O6-50, 52); K4's `readOnly` check (T-O6-53); A2's P2.5 X5 order (T-O6-58). Q12 was test-only (A5 as written, T-O6-47). Q11 follows O6-P1 (T-O6-56). The copy for `testChange`'s two edit-cause lines follows O9-P1, which is app copy and changes no case here. Former **[Qn]** tags are gone; each ruling is in the table at the end.
 
@@ -625,11 +625,10 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 - Rows: a. Diff text exactly 262,144 bytes: whole, `cut: false`. b. 262,145 bytes, ASCII: the first 262,144 bytes, `cut: true`. c. A 3-byte character starting at byte 262,143: the text ends before it (262,142 bytes), valid UTF-8, `cut: true`. d. A 4-byte emoji starting at byte 262,141: the text ends at 262,140 bytes. e. A diff of 5 MiB: 262,144 bytes or fewer, `cut: true`.
 - Runs: [I].
 
-**T-O6-56 `review.diff`: secret-named files [PENDING P1]**
+**T-O6-56 `review.diff`: secret-named files**
 - Verifies: K4 (secret-named files), P2.1 R5, O6-P1, O6-A16.
 - Pre: [I] git, CK with CFG and literal allow rules for the paths below; T1 adds or edits `.env`, `.env.local`, `.env.example`, `config/x.pem`, `id_rsa_backup`, `.npmrc`, `.ssh/config`, `credentials-prod.json`, `.envrc`, and the non-secret `env.txt`.
-- Expected under (c), the default: for each secret-named path, without `reveal` the answer is `{ path, status, binary: false, secret: true, cut: false }` with no `text`; with `reveal: true` it carries `text` exactly as for any file and still `secret: true` (`secret` is the name class, K4 as extended by Q11). `env.txt` gives `text` and `secret: false` without `reveal`. `.envrc` is also risky, so it sits in `riskyPaths` too. A secret-named binary file gives name and status only, with `reveal` too.
-- Under (a): no `text` even with `reveal: true` (the `reveal` field is refused or ignored, per the spec then). Under (b): `text` without `reveal`, `secret: false`. Neither is asserted now.
+- Expected (O6-P1 (c), Paril, 18 Dec): for each secret-named path, without `reveal` the answer is `{ path, status, binary: false, secret: true, cut: false }` with no `text`; with `reveal: true` it carries `text` exactly as for any file and still `secret: true` (`secret` is the name class, K4 as extended by Q11). `env.txt` gives `text` and `secret: false` without `reveal`. `.envrc` is also risky, so it sits in `riskyPaths` too. A secret-named binary file gives name and status only, with `reveal` too.
 - Runs: [I].
 
 **T-O6-57 Raw strings on the wire**
@@ -976,7 +975,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 | O6-Q13 | 26 |
 | O6-Q14 | 16, 19, 51 |
 | O6-Q15 | 45 |
-| O6-P1 [PENDING P1], extended by Q11 | 56 |
+| O6-P1 (Paril, 18 Dec: (c)), extended by Q11 | 56 |
 | O9-P1 (copy of `testChange`'s edit-cause lines) | none here: app copy, O9c's |
 | Plan O6 "Tests" | 09, 40, 41, 64, 69, 45, 75 (the notifier fake is O9c's: 76) |
 
@@ -998,6 +997,6 @@ All thirteen are ruled. The eleven settled fixes are in the spec at 93994bb; the
 | Q8 | Settled (K2): an empty section is left off the card; `rest` is the paths in none of the four path sections; `changedByChecks` is an overlay. | 50 |
 | Q9 | Settled (A2): P2.5 X5's order, `unknownChat`, `unknownCard`, `shuttingDown`, `chatBusy`, then `sectionsNotOpened`. | 58 |
 | Q10 | Settled (U5): the pending card is kept only when its `sections` also equal a fresh computation. | 47 stale sections |
-| Q11 | Follows O6-P1: under (c), `secret` is the name class, `true` with and without `reveal`; `text` only with `reveal: true`. | 56 [PENDING P1] |
+| Q11 | Follows O6-P1: under (c), `secret` is the name class, `true` with and without `reveal`; `text` only with `reveal: true`. | 56 |
 | Q12 | Test-only: A5 as written; a task whose last answer is `broughtBack` runs `Answered` at once unless G7 names a new risky path, whatever `reviewMinimum` does later. | 47 answered, minimum raised |
 | Q13 | Settled (I2): every path in `riskyPaths` raises `riskyPath`; passing only changed paths is the caller's contract. | 18 |
