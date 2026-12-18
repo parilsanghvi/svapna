@@ -1,13 +1,13 @@
 # O4 the gate surface and the test-change guard: test cases (written from the spec, before any code)
 
-Test agent, 18 Dec. Source: `docs/specs/o4-gate-surface.md` on branch `claude/project-thread-axxeo8-o4spec`, first at c377783 and now aligned with 2af74dd (read from the worktree `E:\svapna-scratch\v2-o4t`), with its Decisions O4-Q1 to O4-Q7, "Settled by the reviewer" Z1 to Z11 and "For Paril" AGY-O4-P1 and O4-T1. Fable's rulings on this document's spec questions are in `E:\svapna-scratch\v2-plans\fable-test-questions.md` ("O4 gate surface", 18 Dec). Also used, from the same worktree at c377783: `docs/specs/o1-project-config.md` (C1, C3, C4, C8, H3, I1, I3, I4, P3, Y1, Y2, O1-Q2, O1-Q13), `docs/specs/p2.1-policy.md` (I1 to I5, A2, A4, R2, E5, W24), `docs/specs/a1-auto-engine.md` (S2a to S2f, V2), `docs/specs/p2.2-workspace.md` (W4, G6, G7, K1, K4, N1), `docs/deep-dives/onboarding-and-gates.md` sections 6, 7, 11 and 12, `docs/plans/v2.3-packages.md` (O4, B1, the test approach), `docs/architecture.md` section 4 (the test-change guard) and `docs/development-process.md` "Testing". For the callers' side only: `docs/specs/o3-gate-runner.md` at 164cd75 (W1 to W4) and `docs/specs/o6-review-floor.md` at 265c25a (L1, F5, I5), read with `git show` from their branches. The house format is `a2-judge-tests.md` and `a3-auto-flow-tests.md`.
+Test agent, 18 Dec. Source: `docs/specs/o4-gate-surface.md` on branch `claude/project-thread-axxeo8-o4spec`, first at c377783, aligned with 2af74dd, and now following Paril's 18 Dec answers at d5433e2 (read from the worktree `E:\svapna-scratch\v2-o4t`), with its Decisions O4-Q1 to O4-Q7, "Settled by the reviewer" Z1 to Z11 and "For Paril" AGY-O4-P1 and O4-T1. Fable's rulings on this document's spec questions are in `E:\svapna-scratch\v2-plans\fable-test-questions.md` ("O4 gate surface", 18 Dec). Also used, from the same worktree at c377783: `docs/specs/o1-project-config.md` (C1, C3, C4, C8, H3, I1, I3, I4, P3, Y1, Y2, O1-Q2, O1-Q13), `docs/specs/p2.1-policy.md` (I1 to I5, A2, A4, R2, E5, W24), `docs/specs/a1-auto-engine.md` (S2a to S2f, V2), `docs/specs/p2.2-workspace.md` (W4, G6, G7, K1, K4, N1), `docs/deep-dives/onboarding-and-gates.md` sections 6, 7, 11 and 12, `docs/plans/v2.3-packages.md` (O4, B1, the test approach), `docs/architecture.md` section 4 (the test-change guard) and `docs/development-process.md` "Testing". For the callers' side only: `docs/specs/o3-gate-runner.md` at 164cd75 (W1 to W4) and `docs/specs/o6-review-floor.md` at 265c25a (L1, F5, I5), read with `git show` from their branches. The house format is `a2-judge-tests.md` and `a3-auto-flow-tests.md`.
 
 No Rust file was read for O4's behaviour, and no O4 code exists yet. To name realistic fixtures I looked only at `crates/policy/Cargo.toml` (its dev-dependencies: `serde_json` only), the folder listing of `crates/policy/tests/` (`a1`, `a1_golden`, `fixtures/a1`, `p2_1`) and the import and seed lines at the top of `crates/policy/tests/a1/fuzz.rs` (a seeded in-house `Rng` from `p2_1/fuzz_gen.rs`). Nothing was built or run, and no model or network was used.
 
-The two pending items are tested at their provisional defaults and tagged so they can change:
+Paril answered both open items on 18 Dec (spec d5433e2, "Decided by Paril (18 Dec)"), and no case carries a PENDING tag any more:
 
-- **[PENDING AGY-O4-P1]** `has_test_files` counts a path that matches `testFiles`, as G8's decided text, option (b), says until Paril rules. Fable recommends (a): count it only when it doesn't also match `checkConfig`. The tagged rows give the expected answer under both readings; only (b)'s is asserted until Paril answers (Fable's ruling on Q1).
-- **[PENDING O4-T1]** A bare folder name such as `tests` matches only a file of that name, never what lies below it (M1, M4). Fable recommends (b), a hint line in the app and the onboarding prompt, which changes no O4 behaviour; only option (c), matching below a pattern with no slash and no wildcard, would change the tagged rows (T-O4-10, T-O4-53).
+- **AGY-O4-P1, decided (a).** `has_test_files` takes `testFiles` and `checkConfig` and counts a path only when it matches `testFiles` and no `checkConfig` glob, as C2 does (G8, O4-A14). T-O4-47 to T-O4-49 test the decided text.
+- **O4-T1, decided (b).** A hint line under the glob fields and in `onboarding.md`; no O4 behaviour changes. A bare folder name such as `tests` still matches only a file of that name (M1, M4), as T-O4-10 and T-O4-53 pin. The hint's copy and prompt text are O9's and O7's, not tested here.
 
 ## Conventions used by every case
 
@@ -30,7 +30,7 @@ Names are placeholders (L4: only `weakening`, `adding`, `none` and `has_test_fil
 - `GateSurface::new(test_files: &[String], check_config: &[String]) -> Result<GateSurface, SurfaceError>`: the constructor of I2. It applies `validate_repo_glob` to every entry, then compiles with P2.1's matcher.
 - `guard(&GateSurface, &GuardInput) -> GuardResult`, with `GuardInput { changes: Vec<Change { path: String, status }>, clone_root: String, run_files: Vec<String>, edits: ConfigEdits { in_app, agent_write, outside } }` and `status` one of `Added`, `Modified`, `Deleted`, `TypeChanged` (I1).
 - `GuardResult { flag, raises_floor, causes, sections }`: `flag` one of `Weakening`, `Adding`, `None`; `causes: Vec<Cause>` where `Cause` is `Path { path, status, class }` or `Edit(InApp | AgentWrite | Outside)`; `class` one of `CheckConfig`, `TestFile`, `Other`; `sections { tests_and_check_config: Vec<{ path, status, class }>, rest: Vec<{ path, status }> }`. `GuardResult` is comparable for equality and printable.
-- `has_test_files(&GateSurface, paths: &[String]) -> bool` (G8). It takes the compiled lists and reads only `testFiles` at the default; under AGY-O4-P1 (a) it also reads `checkConfig`.
+- `has_test_files(&GateSurface, paths: &[String]) -> bool` (G8). It takes the compiled `testFiles` and `checkConfig` (Paril, 18 Dec, AGY-O4-P1).
 - `validate_repo_glob(&str) -> bool` (O1 C4, O1-Q13).
 - Oracles, crate-private, used only by [U] and [P] cases inside the crate: **MATCH(root, rel, glob)**, P2.1's matcher on `rel` joined to `root`, matched as a file (R2, M4); **PABS(s)**, P2.1's `parse_absolute`; **KEY(c)**, P2.1's case-folded component key with trailing dots and spaces stripped (A2).
 
@@ -157,9 +157,9 @@ Every [U] and [P] call of `guard` in this document also checks:
 | `A:a/b/x_test.go` | `AD`, `[]`, `S1[a/b/x_test.go tf]` |
 | `M:x_test.go.bak` | `N`, `S2[x_test.go.bak]` |
 | `M:x_test.gox` | `N` |
-| `M:pkg/x_test.go/y` | `N`: matched as a file, no resolver (M1, M4) [PENDING O4-T1] |
+| `M:pkg/x_test.go/y` | `N`: matched as a file, no resolver (M1, M4) |
 
-- [U] CC = `["jest.config.*"]`, TF = `[]`: `M:jest.config.ts`, `M:packages/a/jest.config.js` and `M:a/b/c/jest.config.mjs` are each `W` with class `cc`; `M:jest.config` (no dot after) is `N`; `M:packages/a/jest.config.d/x.js` is `N` (matched as a file, M4) [PENDING O4-T1]. If P2.1's matcher answers otherwise, the matcher wins and the row is the test agent's to fix.
+- [U] CC = `["jest.config.*"]`, TF = `[]`: `M:jest.config.ts`, `M:packages/a/jest.config.js` and `M:a/b/c/jest.config.mjs` are each `W` with class `cc`; `M:jest.config` (no dot after) is `N`; `M:packages/a/jest.config.d/x.js` is `N` (matched as a file, M4; O4-T1 decided (b)). If P2.1's matcher answers otherwise, the matcher wins and the row is the test agent's to fix.
 - Runs: [U].
 
 **T-O4-11 A pattern with a leading or middle slash is anchored at the clone root**
@@ -543,7 +543,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 ## Test files present (G8)
 
 **T-O4-47 `has_test_files`**
-- Verifies: G8, M1 to M4, C4, O4-Q5, O4-A14.
+- Verifies: G8, M1 to M4, C4, O4-Q5, O4-A14, AGY-O4-P1.
 - [U] With TF and CC as DEF:
 
 | Paths | Expected |
@@ -558,20 +558,26 @@ Every [U] and [P] call of `guard` in this document also checks:
 | `["crates/x/tests/a.rs"]` | false (anchored, M2) |
 | `["a/b/c/x_test.go"]`, `["tests\\a.rs"]`, `["tests./a.rs"]` | true |
 | `["jest.config.ts"]`, `["scripts/test.sh"]` | false (not `testFiles`; no run files here) |
+| `["tests/jest.config.js"]` | false (matches both lists, so check config, C2) |
+
+- [U] O4-A14's own row: TF DEF, `checkConfig = ["**/jest.config.js"]`, paths `["tests/jest.config.js"]`: false.
 
 - [U] With `testFiles` `[]`: false for every row.
 - Runs: [U].
 
-**T-O4-48 A path on both lists [PENDING AGY-O4-P1]**
-- Verifies: G8, AGY-O4-P1.
-- [U] TF and CC as DEF, paths `["tests/jest.config.js"]`: true at the default (G8 as written). Under (a), false.
-- [U] Paths `["tests/jest.config.js", "tests/a.rs"]`: true under both readings.
-- [U] TF = `["**/*.yml"]`, CC = `[".github/workflows/**"]`, paths `[".github/workflows/ci.yml"]`: true at the default; false under (a).
+**T-O4-48 A path on both lists doesn't count**
+- Verifies: G8, C2, AGY-O4-P1 (Paril, 18 Dec: (a)), O4-A14.
+- [U] TF and CC as DEF, paths `["tests/jest.config.js"]`: false.
+- [U] Paths `["tests/jest.config.js", "tests/a.rs"]`: true (the second path is a test file only).
+- [U] TF = `["**/*.yml"]`, CC = `[".github/workflows/**"]`: `[".github/workflows/ci.yml"]` gives false; `[".github/workflows/ci.yml", "docs/a.yml"]` gives true.
+- [U] TF DEF, CC `[]`: `["tests/jest.config.js"]` gives true (no `checkConfig` entry to exclude it).
+- [U] The answer equals the guard's view: for each row, `has_test_files` is true exactly when the guard, on the same lists with R0, no run files and the paths all added, puts some path in `S1` with class `tf`.
 - Runs: [U].
 
 **T-O4-49 `has_test_files` agrees with the guard**
 - Verifies: G8, M1 to M4, C4.
-- [P] Over generated lists and path lists (GP, malformed included): with P the paths minus the malformed ones, `has_test_files(surface, paths)` equals "the guard on a surface with the same `testFiles` and `checkConfig` `[]`, root R0, no run files, no edits, and P all added, gives `AD`" (at the default). [PENDING AGY-O4-P1] Under (a): it equals "some path of P matches a `testFiles` entry and no `checkConfig` entry".
+- [P] Over generated lists and path lists (GP, malformed included): with P the paths minus the malformed ones, `has_test_files(surface, paths)` equals "some path of P matches a `testFiles` entry and no `checkConfig` entry" (MATCH), and equals "the guard on the same surface, root R0, no run files, no edits, and P all added, classes some path `tf`" (G8 as C2, AGY-O4-P1).
+- [P] Adding a `checkConfig` entry never turns false into true.
 - [P] Adding a malformed path to the input never turns false into true.
 - [P] No call panics, for any path string, including arbitrary bytes made valid UTF-8 and strings of 0 to 10,000 characters.
 - Runs: [P].
@@ -607,12 +613,11 @@ Every [U] and [P] call of `guard` in this document also checks:
 
 ## Bare folder names (O4-T1)
 
-**T-O4-53 A bare folder name matches only a file of that name [PENDING O4-T1]**
-- Verifies: M1, M4, O4-T1 (at options (a) and (b); Fable recommends (b)).
+**T-O4-53 A bare folder name matches only a file of that name**
+- Verifies: M1, M4, O4-T1 (Paril, 18 Dec: (b), a hint line only; the matcher is unchanged).
 - [U] TF = `["tests"]`, CC = `[]`: `M:tests` (a file) gives `W`, class `tf`; `M:a/tests` (a file) gives `W` (no slash: any depth); `M:tests/x.rs`, `M:a/tests/x.rs` and `A:tests/new.rs` give `N`, all in `S2`.
 - [U] CC = `["node_modules"]`, TF = `[]`: `M:node_modules/.bin/eslint` gives `N`.
 - [U] TF = `["tests/"]` and TF = `["tests/**"]`, for contrast: `M:tests/x.rs` gives `W` under both.
-- Under option (c), the `N` rows above that lie below a folder the pattern names would become `W` (`AD` for the added one). Only the (a) and (b) answers are asserted until Paril rules.
 - If P2.1's matcher answers otherwise for any row, the matcher wins (M1) and the row is the test agent's to fix.
 - Runs: [U].
 
@@ -620,7 +625,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 
 ## Count
 
-53 cases, T-O4-01 to T-O4-53. [U]: 03 to 07, 09 to 16, 18 to 38, 41, 43 to 48, 50 to 53 (some with [S], [P] or [R] parts); [P]: 07, 17, 39, 40, 42, 44, 49; [S]: 01, 02, 03, 04, 08, 50; [I]: 02; [R]: 02, 04, 08, 52. T-O4-48 and the (a) half of T-O4-49 carry [PENDING AGY-O4-P1]; T-O4-53 and two rows of T-O4-10 carry [PENDING O4-T1].
+53 cases, T-O4-01 to T-O4-53. [U]: 03 to 07, 09 to 16, 18 to 38, 41, 43 to 48, 50 to 53 (some with [S], [P] or [R] parts); [P]: 07, 17, 39, 40, 42, 44, 49; [S]: 01, 02, 03, 04, 08, 50; [I]: 02; [R]: 02, 04, 08, 52. No case carries a PENDING tag: AGY-O4-P1 and O4-T1 were decided on 18 Dec.
 
 ## Coverage map (spec clause to cases)
 
@@ -689,7 +694,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 | O4-A11 | 27 |
 | O4-A12 | 05, 07, 08 (` tests/**` and `tests/** ` in 05) |
 | O4-A13 | 44, 45, SH-DET |
-| O4-A14 | 47 |
+| O4-A14 | 47, 48 |
 | O4-A15 | 02 |
 | O4-A16 | 51 (52 is a measured case outside A16) |
 | O4-Q1 | 18, 25, 27 |
@@ -706,15 +711,15 @@ Every [U] and [P] call of `guard` in this document also checks:
 | Z9 | 46 |
 | Z10 | 05, 07, 09 |
 | Z11 | 20 |
-| AGY-O4-P1 | 48, 49 |
-| O4-T1 | 10 (two rows), 53 |
+| AGY-O4-P1 (decided (a)) | 47, 48, 49 |
+| O4-T1 (decided (b)) | 10 (two rows), 53; the hint copy is O9's and O7's |
 
 Not covered here, by design: how O3 builds the edit facts and the run files (E1 to E4's bookkeeping, I4's engine call, Z1's "as written" construction, Z2, Z3), O6's call on Mark done and Bring back now with acknowledged lists (W3, Z5), the floor's levels (G6's `approve` is O6's), O5's diff caps and order (D4), and the PowerShell limit, where the caller passes no run files (X9; O4 only sees an empty list). O4 has no crash or restart path of its own: it is pure and keeps no state, and the edit facts survive a restart in O3's `configEdited` records (O3 W3; the rejected "restart loses the edit facts" finding).
 
 ## Spec questions (ruled by Fable, 18 Dec)
 
-- **Q1** Which side of AGY-O4-P1 is the default: FOLLOWS AGY-O4-P1. G8's decided text, option (b), stands until Paril rules; tests keep both answers (T-O4-48, 49).
-- **Q2** Paths below a no-slash pattern: TEST-ONLY. M1 and M4 are clear (P2.1's matcher, matched as a file, no resolver); the answers are pinned (T-O4-10). The user-facing gap is the new Paril item O4-T1 (T-O4-53, [PENDING O4-T1]).
+- **Q1** Which side of AGY-O4-P1 is the default: FOLLOWS AGY-O4-P1, which Paril decided on 18 Dec as (a): a path counts only when it matches `testFiles` and no `checkConfig` glob (T-O4-47 to 49).
+- **Q2** Paths below a no-slash pattern: TEST-ONLY. M1 and M4 are clear (P2.1's matcher, matched as a file, no resolver); the answers are pinned (T-O4-10). The user-facing gap became O4-T1, which Paril decided on 18 Dec as (b), a hint line only (T-O4-53).
 - **Q3** Paths in causes and sections: SETTLED as Z8 (G7, D2): carried exactly as given, keys only compare (SH-VERB, T-O4-15).
 - **Q4** Duplicate change entries: SETTLED as Z9 (D2): both kept, each once, each classed on its own (T-O4-46).
 - **Q5** Leading or trailing whitespace in an entry: SETTLED as Z10 (I2, O4-A12): refused by `validate_repo_glob` and so by the constructor; the caps stay O1's file checks (T-O4-05, 07, 09).
