@@ -4,6 +4,8 @@ Test agent, 18 Dec. Source: `docs/specs/o3-gate-runner.md` at 164cd75 on branch 
 
 No Rust or TypeScript file was read. Under `crates/` only the folder names of `crates/agent/tests/` and `crates/daemon/tests/` were listed, to name the target folders (`crates/agent/tests/o3`, `crates/daemon/tests/o3`); no file in them was opened. Nothing was built or run, and no model was called.
 
+**Aligned with the settled spec (18 Dec, still before any code).** Fable ruled on the twelve spec questions (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, "O3 gate runner"), and the planner applied the eight settled fixes plus two cross-package ones in d14112e (Z23 to Z32). The cases now follow d14112e: T-O3-19 (Z30), 21 (Z23), 23 (Z25), 26 and 31 (Z26 and SQ6's test-only half), 34 (Z27), 35 (Z32), 48 (Z28), 54 (Z24, SQ3), 56 and 60 (Z29, Z31), 84 (SQ9 corrected: `outside` raises the floor), and a new T-O3-96 (Z31). No new Paril item touches O3.
+
 Cases that rest on a provisional default the spec marks "(pending Paril, ...)" are tagged:
 
 - **[PENDING O3-P1]** O1 I3 gains `gateConfigChanged: bool`, which `set` computes (W3, option (a)). Under (b), the daemon's shadow copy, the observable `configEdited` records are the same; only the rows that read `gateConfigChanged` on the I3 event change.
@@ -205,7 +207,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - Verifies: C2, C6, P2.3 X4, O3-Q6.
 - [U] The gate maps each runner refusal (X4 "too long", R2 launch failure, E2 keys unreadable) to `GateCheck.result: "couldNotStart"` with its reason, never to `failed` with an exit code.
 - [I] SEAM-SHELL launch failure (the shell missing): the check is `couldNotStart`, the run fails as F says, and the agent's result says why.
-- Note: a valid config can't reach X4 (O1 caps a command at 500 characters, far inside the 8,000-unit bash limit even when every character is `"`), so X4 is tested at the mapping only (spec question SQ4).
+- Note: a valid config can't reach X4 (O1 caps a command at 500 characters, far inside the 8,000-unit bash limit even when every character is `"`), so X4 is tested at the mapping only (SQ4, ruled test-only: a mapping is all there is).
 - Runs: [U] + [I].
 
 **T-O3-14 The working folder (O3-A9, Z7)**
@@ -248,11 +250,11 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - [I] A check that writes the svapna config file (always-ask under P2.1 R5 for an agent call) runs with no prompt in CK; see T-O3-84 for what it flags.
 - Runs: [I].
 
-**T-O3-19 Progress before each check and before a prompt**
-- Verifies: C8, P3, Z20, R1.
-- [I] git, GB. `CFG(test=[pass, pass2], constraint=[pass3])`: `gateProgress` in order `{ tests, pass, 1, 2 }`, `{ tests, pass2, 2, 2 }`, `{ constraints, pass3, 1, 1 }`, each stored before that check's shell starts (SEAM-HOLD-G `beforeCheck#n`: the record exists, the shell hasn't launched).
+**T-O3-19 Exactly one progress record per check**
+- Verifies: C8, P3, Z20, Z30, R1.
+- [I] git, GB. `CFG(test=[pass, pass2], constraint=[pass3])`: `gateProgress` in order `{ tests, pass, 1, 2 }`, `{ tests, pass2, 2, 2 }`, `{ constraints, pass3, 1, 1 }`, each stored before that check's shell starts (SEAM-HOLD-G `beforeCheck#n`: the record exists, the shell hasn't launched); exactly three `gateProgress` records for the three checks.
 - [I] With FL5 `willRun: true`: a `gateProgress { layer: completion }` with no `name`, `index` or `count`, before FL5's call.
-- [I] CA, SEAM-PR `PR3`, a U2 prompt for the second check: its `gateProgress` is stored before the `permissionAsked` (Z20). After the allow, the last `gateProgress` before the check's start names it (SQ11).
+- [I] CA, SEAM-PR `PR3`, a U2 prompt for the second check: its one `gateProgress` is stored before the `permissionAsked` (Z20); after Allow once, no second `gateProgress` is stored before the check starts, so the run holds exactly one per check (Z30). The same with a U3 prompt, and with a deny (the denied check keeps its one record).
 - [I] The app's Stop is `chat.cancel` (T-O3-53 covers what it does).
 - Runs: [I].
 
@@ -262,10 +264,11 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - Auto switches are T-O3-79 (after PR3) and T-O3-82 (before PR3).
 - Runs: [I].
 
-**T-O3-21 One `gateCheck` log record per check**
-- Verifies: C10, Z20, O3-Q8, P2.3 O3, N12.
+**T-O3-21 One `gateCheck` log record per attempted check**
+- Verifies: C10, Z20, Z23, O3-Q8, P2.3 O3, N12.
 - [I] git, GB. `CFG(test=[pass, fail])` with SEAM-KEYS `[K1]` and `fail` printing K1: two `gateCheck` lines beside the run's `toolCall` lines, each `{ type, taskId, run, layer: "tests", name, outcome, exitCode, timedOut, stopped, leftoversStopped, shell, durationMs, output }`; `outcome` `passed` then `failed`; `output` is the redacted log copy (`[redacted:svapna key]` in place of K1); no key named `command`, `args` or `folder`; NC holds.
-- [I] `outcome` takes each `GateCheck.result` value across cases: `timedOut` (T-O3-16), `stopped` (T-O3-53), `couldNotStart` (T-O3-14 c, with `exitCode` null and empty `output`; SQ1).
+- [I] `outcome` takes each `GateCheck.result` value across cases: `timedOut` (T-O3-16), `stopped` (T-O3-53), `couldNotStart` (T-O3-14 c).
+- [I] Every check in `GateLayer.checks` has exactly one line, and no other check has one (Z23): a `couldNotStart` check (missing folder, keys unreadable, `targetChanged`) writes its line with `outcome: "couldNotStart"`, `exitCode` null, `durationMs` 0 and `output` empty; a check stopped at its U2 prompt (in `checks` per Z20) writes one with `stopped: true`; a check skipped after a deny, or after the first failure, writes none.
 - [I] `big(2 MiB)`: the line's `output` is bounded as P2.3 O3 says (the first and last 512 KB with a note).
 - Runs: [I].
 
@@ -285,7 +288,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - Verifies: F2, S11, N7, P2.3 O2, O4.
 - [U] `cut_output` over model copies of exactly 8,000 characters: returned whole, no marker. 8,001: the first 4,000 and the last 4,000 with P2.3 O2's marker line between them, saying 1 character left out. 1,000,000: first 4,000, marker (992,000 left out), last 4,000.
 - [U] Characters are Unicode scalar values: 8,000 `🙂` (32,000 bytes) is whole; 8,001 is cut, and no scalar is split.
-- [U] Empty output reads `(no output)`; output that is only ANSI escape sequences reads `(no output)` after O2's cleanup (SQ5).
+- [U] Output empty after O2's cleanup and redaction reads `(no output)` (Z25): no bytes; only ANSI escape sequences; only `\r` characters. Output that is only a redacted value is not empty (it reads as its marker); output that is only spaces is kept as is.
 - [I] GB. `big(1 MB)` with ANSI colour codes on every line and a CR progress bar (`10%\r50%\r100%\n`): the agent's output has no `ESC` byte, the progress line reads `100%`, the head is the pattern's first 4,000 characters after cleanup, the tail its last 4,000; the log's `output` is P2.3 O3's copy, with the escape bytes still in it.
 - [I] Redaction, `FOO_TOKEN` set in the daemon's environment to a 40-character value V: the check prints V three times, once split by a colour code (`V[:20]` `ESC[31m` `V[20:]`). The result and the log hold no V (P2.3 O4's second pass catches the split copy in the model copy); markers read `[redacted:FOO_TOKEN]`.
 - [P] For random outputs (lengths 0 to 40,000 around the 8,000 edge, random escape sequences, CRs, and up to three redaction values placed anywhere, overlapping the cut edges included): the result is never longer than 8,000 characters plus the marker line, holds no redaction value, and equals O2-cleanup-then-cut of the input.
@@ -305,9 +308,10 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O3-26 K2's breaker, with E first**
 - Verifies: F5, F6, P1.4 K2, E1.
-- [I] git, GB. `CFG(test=[fail], gateRetries=5)`; Tt `fin("same")` after each failure, three times: the third identical failure stops the run with `repeatedToolFailure` (K2), with no card; the task stays open; `failedRuns` is 3 (SQ6).
+- [I] git, GB. `CFG(test=[fail], gateRetries=5)`; Tt `fin("same")` after each failure, three times: the third identical failure stops the run with `repeatedToolFailure` (K2), with no card; the task stays open; `failedRuns` is 3 (an agent that calls `finish_task` again without doing anything; SQ6, ruled test-only).
 - [I] `gateRetries=2`, identical summaries: the third failure escalates (a card, `waiting`), never `repeatedToolFailure`.
 - [I] `gateRetries=5`, summaries `s1`, `s2`, `s3`: no K2 stop; the loop goes on.
+- [I] `gateRetries=5`, identical summaries, but the agent makes an `ok` edit between failures (`fin`, `ed`, `fin`, `ed`, `fin`, `ed`, `fin`): K2's count resets on each `ok` result (P1.4 K2 counts in a row), so no K2 stop; the 4th and 5th failures still go back.
 - Runs: [I].
 
 ---
@@ -351,6 +355,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - Verifies: E6, R9, P6, O3-Q10, N9, O3-A12.
 - [I] git, GB. `CFG(test=[fail], gateRetries=2)`, three failed runs, card pending. A sends `gate.answer { tryAgain }`: result `{}`; MSG gains `gateCardAnswered { cardId, answer: "tryAgain" }`, then `harnessNote { kind: "gateRetry" }` with TXT-RETRY, then a run starts with exactly one model call next (Tt REQ count grows by one, its history ends with the note). The chat is `running`.
 - [I] After the answer the allowance is 3, so the agent's next failed run (the 4th) stores a card again. Answering `tryAgain` on that card too makes the allowance 4: the 5th failed run stores the next card.
+- [I] The retry's run appends P1.4 H7's `continued` record (with the note's `seq` as `requestSeq`) and restarts K2's count (Z26): with `gateRetries=2` and identical `fin("same")` summaries through runs 1 to 3, the card, Let it try again, then a 4th identical failure: it is the first in K2's new count, so no `repeatedToolFailure`; it stores the card (allowance 3).
 - [I] The `gateRetry` note is a run start: `chat.get`'s run detection and the tail (`RunStart`) treat it as a user message (a later restart during this run is repaired as a run, T-O3-62).
 - Runs: [I].
 
@@ -368,13 +373,14 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O3-34 A pending card and messages**
 - Verifies: E9, O3-Q10, P2.5 R1, P1.6 Q5.
-- [I] git, GB. Card pending; A sends `chat.send "try y"` with no `gate.answer`: `gateCardAnswered { keepWorking }` is stored before the user message (SQ7), the task continues, and the card is no longer pending (`gate.answer` on it: `unknownCard`).
+- [I] git, GB. Card pending; A sends `chat.send "try y"` with no `gate.answer`: `gateCardAnswered { keepWorking }` is stored before the user message's own record (Z27), also for a message queued into the task while the card is pending, the task continues, and the card is no longer pending (`gate.answer` on it: `unknownCard`).
 - [I] A message queued while the run is about to store the card (Tt `hold` before the failure result, A queues, release): no `gateCard`, no plan call (also with `showPlan`), the queued message is delivered, and the task's records count it as Keep working (the next failed run with no new allowance stores a card).
 - [I] A card stops being pending when its task ends (Mark done, T-O3-52) and when a new gate run of its task starts (Keep working, then the agent's `fin` starts run n+1: the old `cardId` answers `unknownCard`).
 - Runs: [I].
 
 **T-O3-35 `gate.answer` errors**
 - Verifies: P4, E9.
+- [I] Error order (Z32, P2.5 X5's order): an unknown chat with any `cardId`: `unknownChat`; a wrong `cardId` during `daemon.shutdown`: `unknownCard`; the pending card during shutdown while a run is going: `shuttingDown`; the pending card while a run is going: `chatBusy`; `markDone` on the pending card while the workspace is `preparing` and no run is going: `workspaceBusy`.
 - [I] git. A malformed `chatId`: P1.4 H40's plain error; an unknown chat: -32602 `unknownChat`; a `cardId` that is not the chat's pending card (never existed, already answered, an earlier card of the task): `unknownCard`; while a run is going (the agent is mid-turn): `chatBusy`; during `daemon.shutdown`: `shuttingDown`; `markDone` while the workspace is `preparing` (SEAM-HOLD): `workspaceBusy`; `markDone` with K1 failing: `commitFailed`. Each error stores nothing.
 - [I] Answering the same card twice: the first succeeds, the second answers `unknownCard`.
 - Runs: [I].
@@ -459,8 +465,8 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - Runs: [I].
 
 **T-O3-48 Mark done during a gate prompt, layer 5 or between checks**
-- Verifies: M2, R1, P2.4 A4.
-- [I] git, GB. Rows: a. CA, SEAM-PR `PR3`, a U2 prompt pending: the prompt is cancelled with `permissionCancelled`, then rows of T-O3-47. b. FL5 `hang`: FL5's future is dropped, `cancelled`, the close. c. SEAM-HOLD-G `afterGateStarted` (before any check): `cancelled` with `layers: []`. d. `afterT1`, before the guard: `cancelled`; K1 stages the work tree afresh (Mark done's staging, not T1).
+- Verifies: M2, Z28, R1, P2.4 A4.
+- [I] git, GB. Rows: a. CA, SEAM-PR `PR3`, a U2 prompt pending: the prompt is cancelled with `permissionCancelled`, then rows of T-O3-47. b. FL5 `hang`: FL5's future is dropped, `cancelled`, the close. c. SEAM-HOLD-G `afterGateStarted` (before any check): `cancelled` with `layers: []`. d. `afterT1`, before the guard: `cancelled`; K1 stages the work tree afresh (Mark done's staging, not T1). e. Mid-T1 staging (SEAM-GIT `hang=write-tree#2`, released after the request): the staging is finished or abandoned first, its tree is used nowhere (the commit's tree is K1's fresh staging, which includes a file the test wrote into the clone during the hang), then the M2 steps (Z28). T0 staging is before `gateStarted`; see NQ1.
 - Runs: [I].
 
 **T-O3-49 Mark done during a gate, then K1 fails**
@@ -495,12 +501,13 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - [I] Stop at a U2 prompt (CA, `PR3`): `permissionCancelled`, `stopped`. Stop during FL5 `hang`: FL5 dropped, `stopped`.
 - Runs: [L] + [I].
 
-**T-O3-54 Stale git locks after a killed check (O3-A14)**
-- Verifies: R1, Z5, K2 (spike), P2.2 G4, N4.
+**T-O3-54 Stale git locks after a killed check, and before T1 (O3-A14)**
+- Verifies: R1, Z5, Z24, K2 (spike), P2.2 G4, N4.
 - [I] git, GB. For each lock `index.lock`, `HEAD.lock`, `config.lock`, `packed-refs.lock`, `refs/heads/svapna/x.lock`, `refs/tags/a/b.lock`, a check `lock(<p>)` killed three ways: Stop, a timeout (FC), Mark done. Expected each: the lock file is gone before any later tree or commit, after the job is empty (SEAM-HOLD-G shows the job's process count 0 when the delete happens); one diagnostics line names the lock; the next gate run (after Stop or timeout) passes and commits.
 - [I] (DM) `refs/heads/z.lock` made a symbolic link to `TR\outside\victim`: G4's check fails, nothing is deleted through the link, `victim` still exists, and the gate's next git step fails with G4's typed error (no silent success).
-- [I] A non-listed lock (`.git/info/x.lock`) is left in place (SQ3).
-- [I] A check that exits 0 but leaves `.git/HEAD.lock` behind (not killed): no cleanup runs, and the commit fails as T7 says (SQ2).
+- [I] Locks outside K2's closed list (`.git/shallow.lock`, `.git/logs/HEAD.lock`, `.git/objects/info/x.lock`) are left in place, and the commit still succeeds (SQ3, ruled test-only).
+- [I] Before T1 (Z24): a check that exits 0 after creating `.git/HEAD.lock`, and another that leaves a backgrounded `bash -c 'touch .git/refs/heads/y.lock; sleep 600' &` killed by P2.3 X11's wind-down: the cleanup runs once after the last check's job is empty and before T1 is staged (SEAM-HOLD-G `afterT1`: the locks are already gone), one diagnostics line names them, and the run passes and commits. With no lock present, the cleanup deletes nothing and writes no line.
+- [I] The cleanup before T1 runs only on a run whose layers finished without a failure (T1 is taken); after a failed run, locks a normally-exiting check left stay until the next kill or the next run's cleanup.
 - Runs: [I].
 
 **T-O3-55 A restart during a check**
@@ -518,7 +525,8 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
   | `afterGateStarted`, `inCheck#n`, `afterGateCheckLog#n` | `cutOff`, TXT-CUTOFF, no retry (R2) |
   | `afterT1` (before `gateFinished`) | `cutOff`, TXT-CUTOFF (R2) |
   | `afterGateFinished` with `failed`, within the allowance | `finish_task` gets the `error` result built from `gateFinished.failed` (layer, name), trailing `notRun`, then P1.5 R2's resumable row (R10) |
-  | `afterGateFinished` with `failed`, beyond the allowance | the `error` result, `notRun`, then the card and `taskState waiting` (R10, R7) |
+  | `afterGateFinished` with `failed`, beyond the allowance | the `error` result, `notRun`, then the card and `taskState waiting` (R10, R7); under `showPlan` with no `planRequest` stored, the card has `plan: "unavailable"` and FP gets no call (Z29) |
+  | `afterGateFinished` with `failed`, layer `completion` | O5 H2's result and its stored-only `gateFailure` rebuilt from the `completion` layer's verdict (T-O3-96, Z31) |
   | `afterGateFinished` with `stopped` | INT-U (R10) |
   | `afterGateFinished` with `cancelled` | TXT-CANCEL; the task stays open (R10) |
   | `afterGateFinished` with `passed` | TXT-CUTOFF; the task stays open; a later `fin` commits once (R3) |
@@ -546,12 +554,13 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - Runs: [K].
 
 **T-O3-60 Repair to `waiting` on a card or a held config (R7)**
-- Verifies: R7, Z11, Z19, E5, B4.
+- Verifies: R7, Z11, Z19, Z29, E5, B4.
 - [IS] + [K] git, GB. Rows:
   - a. `ask`, records ending with a failed run beyond the allowance and its result, no `gateCard`: repair stores `gateCard`, then `taskState waiting` (not P1.5's plain `waiting`).
   - b. `showPlan`, cut `afterPlanEnded` (the plan's `messageEnded` stored): card with `plan: "shown"`, `waiting`.
   - c. `showPlan`, cut `inPlanStream`: the plan message is closed as P1.5 R2 closes any message; card with `plan: "unavailable"`; FP gets no plan call after restart.
   - d. `showPlan`, cut `afterPlanRequest` (note stored, no output): card `unavailable`; no call is made again; a resume (or a `chat.send`) never sends a tool-enabled request whose last item is the `planRequest` note.
+  - d2. `showPlan`, cut after the failure result and trailing `notRun`, before the `planRequest` note: repair stores the card with `plan: "unavailable"` and `taskState waiting`, stores no `planRequest` note, and FP gets no call (Z29).
   - e. a clean Stop during the plan call (T-O3-30 f), then restart: no card (the run ended `stopped`).
   - f. records ending with `gateCard` and no `taskState`: repair stores `taskState waiting`, not `interruptedByRestart`.
   - g. records ending with B4's held result (with `gate: "held"`) and, in a second image, held result then a trailing `notRun`: `taskState waiting` in both (the marker is found whatever follows it).
@@ -703,7 +712,7 @@ All [I] cases here use SEAM-PR `PR3`, FJ-0 and SEAM-ELEV false unless a row says
 **T-O3-82 Before PR3: no check in an Auto chat (O3-A19)**
 - Verifies: U8, PR4, C9, N13, Z22.
 - [I] git, GB, SEAM-PR `pre-PR3`. CA, `CFG(test=[mk(x)])`, TASK: no `MK\x`, no gate event, `checks: "noneRan"`, the close as P2.5 C1.
-- [I] CK, `CFG(test=[wait(w), mk(b)])`; while `w` runs, `chat.setMode auto`: `w` finishes; `mk(b)` never starts; `gateFinished stopped`; no retry counted; the finish as R1 (SQ12).
+- [I] CK, `CFG(test=[wait(w), mk(b)])`; while `w` runs, `chat.setMode auto`: `w` finishes; `mk(b)` never starts; `gateFinished stopped`; no retry counted; `finish_task` gets INT-U and the run stops `userStopped`, as R1 does (SQ12, ruled test-only).
 - [R] The PR3 that retires these cases merges after O8's bump-and-copy PR or in one stack with it.
 - Runs: [I] + [R].
 
@@ -720,7 +729,7 @@ All [I] cases here use SEAM-PR `PR3`, FJ-0 and SEAM-ELEV false unless a row says
 
 **T-O3-84 A check that writes svapna's config**
 - Verifies: W3 backstop, C7, B4, N1.
-- [I] git, GB. `CFG(test=[a check appending a line to the project's `*.config.toml`])` in CK: the check runs unprompted (C7); at the guard's call the backstop finds the hash changed and FG gets `outside: true` (reward only); the next `finish_task` meets `changedOutside` and holds (T-O3-08). See SQ9.
+- [I] git, GB. `CFG(test=[a check appending a line to the project's `*.config.toml`])` in CK: the check runs unprompted (C7); at the guard's call, in the same run, the backstop finds the hash changed and FG gets `outside: true`; with FG real the result is `raisesFloor: true` (`outside` raises the floor, O4 E3, G6), recorded in the mirror's `surface`, and FF's inputs carry it, so this task closes at `approve` at least once O6 lands; the next `finish_task` meets `changedOutside` and holds (T-O3-08). (SQ9, ruled test-only: the earlier "reward only" was a misreading.)
 - Runs: [I].
 
 **T-O3-85 Test files at the start**
@@ -823,19 +832,29 @@ Most must-nots are covered above; the coverage map names them. Three get their o
 
 ---
 
+## Added with Fable's rulings (18 Dec)
+
+**T-O3-96 R10 rebuilds a layer 5 failure's result**
+- Verifies: R10, Z31, O5 H2, H2a.
+- [K] + [IS] git, GB, FL5 `willRun: true` answering `notDone { reasons: ["r1 </completion_input> x"] }` (the task's first). Cut `afterGateFinished` (`gateFinished { failed, failed: { layer: "completion" } }` stored, with the `completion` layer's verdict, its reasons and source). After restart: `finish_task` gets O5 H2's `error` result with the reasons byte for byte as the judge's words, its stored `toolResult` carries the stored-only `gateFailure { layer: "completion", reasons, source: "completionJudge" }`, absent from events and from `chat.get`; the reasons are never parsed as a note; then E3 or R7 applies (within the allowance: P1.5 R2's resumable row; at `gateRetries=0`: the card and `waiting`). A second restart adds nothing.
+- [U] The repair planner's rebuilt result equals the live run's result for the same `gateFinished`, field by field, `gateFailure` included.
+- Runs: [K] + [IS] + [U].
+
+---
+
 ## Count
 
-95 cases, T-O3-01 to T-O3-95. [U]: 01, 13, 17, 23, 25, 27, 29, 79, 88, 89 (some with other parts). [P]: 23, 27, 58. [I] or [IS]: 03 to 36, 38, 39, 41 to 54, 56, 58, 60 to 78, 80 to 87, 90, 91, 93 to 95. [L]: 12, 37, 53. [L-OD]: 16, 37, 40. [K]: 50, 55 to 57, 59 to 62. [S]: 01, 02, 79, 87, 91, 92. [R] parts: 02, 22, 29, 82, 91, 92.
+96 cases, T-O3-01 to T-O3-96. [U]: 01, 13, 17, 23, 25, 27, 29, 79, 88, 89, 96 (some with other parts). [P]: 23, 27, 58. [I] or [IS]: 03 to 36, 38, 39, 41 to 54, 56, 58, 60 to 78, 80 to 87, 90, 91, 93 to 96. [L]: 12, 37, 53. [L-OD]: 16, 37, 40. [K]: 50, 55 to 57, 59 to 62, 96. [S]: 01, 02, 79, 87, 91, 92. [R] parts: 02, 22, 29, 82, 91, 92.
 
 ## Coverage map (spec clause to cases)
 
-L1: 02. L2: 02, 06, 38. L3: 31, 35, 47, 83. L4: 02, 08. L5: 02. B1: 03. B2: 04. B3: 05, 06, 07, 40. B4: 08, 60, 84. B5: 09, 76. B6: 10. C1: 11, 72. C2: 12, 13. C3: 14. C4: 15. C5: 16. C6: 13, 14, 15, 16, 17, 66. C7: 18, 84, NOPERM. C8: 03, 19, 65. C9: 20, 73, 82. C10: 21, 95, NC. F1: 22. F2: 23. F3: 24, 93. F4: 25. F5: 26, 27. F6: 26. E1: 27, 39, 77. E2: 10, 27, 94. E3: 27, 42, 77. E4: 28. E5: 29, 30, 60. E6: 31, 62, 94. E7: 32, 61. E8: 33. E9: 34, 52. T1: 36, 37, 39, 40, 44. T2: 38. T3: 36. T4: 44, 76. T5: 41. T6: 41, 42. T7: 43, 54, 93. T8: 45. M1: 32, 46. M2: 47, 48, 49, 50. M3: 51. M4: 52. R1: 47, 48, 53, 54. R2: 55, 56. R3: 56. R4: 57. R5: 58. R6: 55, 59. R7: 08, 60. R8: 61. R9: 31, 62. R10: 50, 56. U1: 63, 70, 74. U2: 63 to 68. U3: 69, 70, 71. U4: 72. U5: 73, 74. U6: 75. U7: 63, 69, 75. U8: 82, 92. H1: 09, 44, 76. H2: 77. H3: 45, 72, 78. H4: 79. W1: 38, 72, 80. W2: 81. W3: 58, 83, 84. W4: 85. W5: 02. D1: 86. D2: 10, 86. D3: 11, 39, 86, ONE. D4: 86. D5: 42, 87. D6: 87. D7: 87. P1: 05, 09, 42, 88. P2: 42, 43, 88, 89. P3: 19, 89. P4: 28, 35, 89. P5: 63, 89. P6: 31, 89. P7: 08, 28, 90. P8: 91, SCH. PR1 to PR5: 92; PR3 and PR4 also 82, 91.
+L1: 02. L2: 02, 06, 38. L3: 31, 35, 47, 83. L4: 02, 08. L5: 02. B1: 03. B2: 04. B3: 05, 06, 07, 40. B4: 08, 60, 84. B5: 09, 76. B6: 10. C1: 11, 72. C2: 12, 13. C3: 14. C4: 15. C5: 16. C6: 13, 14, 15, 16, 17, 66. C7: 18, 84, NOPERM. C8: 03, 19, 65. C9: 20, 73, 82. C10: 21, 95, NC. F1: 22. F2: 23. F3: 24, 93. F4: 25. F5: 26, 27. F6: 26. E1: 27, 39, 77. E2: 10, 27, 94. E3: 27, 42, 77. E4: 28. E5: 29, 30, 60. E6: 31, 62, 94. E7: 32, 61. E8: 33. E9: 34, 52. T1: 36, 37, 39, 40, 44. T2: 38. T3: 36. T4: 44, 76. T5: 41. T6: 41, 42. T7: 43, 54, 93. T8: 45. M1: 32, 46. M2: 47, 48, 49, 50. M3: 51. M4: 52. R1: 47, 48, 53, 54. R2: 55, 56. R3: 56. R4: 57. R5: 58. R6: 55, 59. R7: 08, 60. R8: 61. R9: 31, 62. R10: 50, 56, 96. U1: 63, 70, 74. U2: 63 to 68. U3: 69, 70, 71. U4: 72. U5: 73, 74. U6: 75. U7: 63, 69, 75. U8: 82, 92. H1: 09, 44, 76. H2: 77. H3: 45, 72, 78. H4: 79. W1: 38, 72, 80. W2: 81. W3: 58, 83, 84. W4: 85. W5: 02. D1: 86. D2: 10, 86. D3: 11, 39, 86, ONE. D4: 86. D5: 42, 87. D6: 87. D7: 87. P1: 05, 09, 42, 88. P2: 42, 43, 88, 89. P3: 19, 89. P4: 28, 35, 89. P5: 63, 89. P6: 31, 89. P7: 08, 28, 90. P8: 91, SCH. PR1 to PR5: 92; PR3 and PR4 also 82, 91.
 
 Must nots: N1: 08, 84. N2: 18, 63, 75. N3: 63, 68. N4: 24, 93. N5: 27, 47, 53, 55. N6: 37, 38. N7: 23. N8: 46. N9: 31, 94. N10: 29, 30. N11: 55, 59. N12: 95, NC. N13: 82, 92.
 
 Acceptance checks: O3-A1: 05. O3-A2: 04. O3-A3: 08. O3-A4: 09. O3-A5: 11. O3-A6: 18. O3-A7: 22, 23. O3-A8: 16. O3-A9: 14, 15. O3-A10: 42. O3-A11: 36, 37, 38. O3-A12: 27, 28, 31, 32, 33, 34. O3-A13: 29, 30. O3-A14: 53, 54. O3-A15: 55, 56, 58, 60, 61, 62. O3-A16: 47, 49, 50, 51. O3-A17: 63, 64, 65, 66, 72. O3-A18: 69, 70, 71, 73, 74. O3-A19: 82. O3-A20: 43, 80, 83. O3-A21: 88, 89, 91, NC.
 
-Decisions and rulings: O3-Q1: 27. O3-Q2: 70. O3-Q3: 72. O3-Q4: 08. O3-Q5: 09. O3-Q6: 13 to 15, 17. O3-Q7: 18. O3-Q8: 21, 86, NC. O3-Q9: 88. O3-Q10: 31, 33, 34. O3-Q11: 29. O3-Q12: not testable as a behaviour (no notification exists; A4's notification tests stay as they are). Z1: 30, 92. Z2: 83 [PENDING O3-P1]. Z3: 37, 38. Z4: 06, 40. Z5: 54. Z6: 64. Z7: 14. Z8: 83. Z9: 83. Z10: 83. Z11: 31, 56, 60, 62. Z12: 10, 58. Z13: 43, 87, 88. Z14: 78. Z15: 11, 72, 76, 80. Z16: 95. Z17: 32, 61, 87. Z18: 05, 09, 85, 88. Z19: 29, 30, 60. Z20: 19, 21, 25, 72. Z21: 65, 66, 69. Z22: 07, 39, 82, 91. O3-P1: 83. AGY-O3-P1: 74.
+Decisions and rulings: O3-Q1: 27. O3-Q2: 70. O3-Q3: 72. O3-Q4: 08. O3-Q5: 09. O3-Q6: 13 to 15, 17. O3-Q7: 18. O3-Q8: 21, 86, NC. O3-Q9: 88. O3-Q10: 31, 33, 34. O3-Q11: 29. O3-Q12: not testable as a behaviour (no notification exists; A4's notification tests stay as they are). Z1: 30, 92. Z2: 83 [PENDING O3-P1]. Z3: 37, 38. Z4: 06, 40. Z5: 54. Z6: 64. Z7: 14. Z8: 83. Z9: 83. Z10: 83. Z11: 31, 56, 60, 62. Z12: 10, 58. Z13: 43, 87, 88. Z14: 78. Z15: 11, 72, 76, 80. Z16: 95. Z17: 32, 61, 87. Z18: 05, 09, 85, 88. Z19: 29, 30, 60. Z20: 19, 21, 25, 72. Z21: 65, 66, 69. Z22: 07, 39, 82, 91. O3-P1: 83. AGY-O3-P1: 74. Z23: 21. Z24: 54. Z25: 23. Z26: 26, 31. Z27: 34. Z28: 48. Z29: 56, 60. Z30: 19. Z31: 56, 96. Z32: 35.
 
 K1 report scenarios: the four writer forms plus `delay` and `all`: 37; "tree lists every file written before it": 37, 36; "no writer alive at return", `leftoversStopped`: 12 d, 37; the WMI probe: named as out of scope in 37, with what S23 promises tested in 38; warm and cold tree timings: 40; the kept index: 06, 40; the pid-reuse slip: 01.
 
@@ -848,22 +867,19 @@ K1 report scenarios: the four writer forms plus `delay` and `all`: 37; "tree lis
 - O0-P's wording is pinned by importing its constants; whether the words are right is Paril's review (P2.4 SP1), not a test.
 - The real elevated daemon: only SEAM-ELEV (as A3's tests).
 
-## Spec questions
+## Spec questions (ruled by Fable, 18 Dec)
 
-These go back to the planner and Fable; the cases test the default named in the last column.
-
-| # | Clause | Question | Default tested |
-| --- | --- | --- | --- |
-| SQ1 | C10, P2 | C10 says "each check that started writes one `log.jsonl` record", but `outcome` takes `GateCheck.result`'s values, which include `couldNotStart`, and such a check never started. Does a `couldNotStart` check get a `gateCheck` line? | Yes: one line per attempted check, `outcome: couldNotStart`, `exitCode` null, empty `output` (T-O3-21). |
-| SQ2 | R1 | Stale-lock cleanup runs "whenever a check's job is killed, on Stop, on a timeout or on Mark done". P2.3 X11 also terminates every check's job at a normal end, and a check that exits 0 can leave `.git/HEAD.lock` (its own, or a backgrounded `git` killed at wind-down). Then the commit fails (T7). Should cleanup run after every check? | No: only the three named kills; the commit fails as T7 says (T-O3-54). |
-| SQ3 | R1 | The lock list is `index.lock`, `HEAD.lock`, `config.lock`, `packed-refs.lock` and `*.lock` under `refs`. Others git can leave (`shallow.lock`, locks under `logs/`, `objects/info/`) are not named. Left on purpose? | Left in place (T-O3-54). |
-| SQ4 | C2, C6 | X4's "command line wouldn't fit" can't happen for a valid config: O1 caps a command at 500 characters, inside 8,000 bash units even all-`"`. Is the X4 row meant only as a mapping, or does O3 expect another way to reach it? | Tested at the mapping only (T-O3-13). |
-| SQ5 | F2 | "Empty output reads `(no output)`": empty before or after P2.3 O2's cleanup (output of only escape sequences, or only CRs)? | After cleanup (T-O3-23). |
-| SQ6 | F6, E2 | With identical `finish_task` summaries, K2 stops the third failed run with `repeatedToolFailure` whenever `gateRetries` is 3 or more, so allowances above 2 are reachable only if the agent varies its summary. Also: does the `gateRetry` note's run start reset K2's count, as a user message's `continued` does (P2.5 O1)? If not, the first failure after Let it try again is the fourth identical error and trips K2 at once. | K2 stops as written, no card, task open (T-O3-26); the `gateRetry` run start resets K2's count like a user message (T-O3-31 relies on it). |
-| SQ7 | E9 | "A message sent into the task answers it as Keep working first": is `gateCardAnswered { keepWorking }` stored before the user message record? | Yes, before (T-O3-34). |
-| SQ8 | M2 | M2 covers the whole span "between `gateStarted` and its `gateFinished`", which includes T1's staging and the guard. If Mark done lands mid-staging, is T1 abandoned and Mark done's own staging used? | Yes: K1 stages afresh (T-O3-48 d). |
-| SQ9 | W3, C7 | A check runs unprompted (Q8) with the user's rights, so it can write svapna's project config or its state file (outside the clone). That is not `agentWrite` (no prompt), so only the backstop catches it, as `outside` (reward only, no floor raise). Should a write to the config during a gate raise the floor as `agentWrite` does? | The backstop's `outside`, then the next gate holds (T-O3-84). For Paril if the floor should rise. |
-| SQ10 | E5, R7 | Under `showPlan`, a cut between the failure result and the `planRequest` note (the note not stored): R7 says "a cut plan call is not made again", but this call was never started. Card with `plan: "unavailable"`, or store the note and make the call? | Card with `unavailable`, no call (T-O3-56 beyond-allowance row, T-O3-60). |
-| SQ11 | C8 | "Before each check starts, and before a U2 or U3 prompt for it, the run stores `gateProgress`": one record for a prompted check, or two (before the prompt, and again before the start)? | At least one before the prompt; the last `gateProgress` before the start names the check (T-O3-19). |
-| SQ12 | PR4, C9 | Before PR3, a switch to Auto during a gate "stops the run as R1 does". R1 gives `finish_task` "interrupted by the user" and stops the run `userStopped`, though the user pressed no Stop. Same result and reason here? | Same as R1 (T-O3-82). |
-
+- **SQ1** (C10, `couldNotStart`'s log line): SETTLED, Z23: every check in `GateLayer.checks` logs one line; `couldNotStart` with `exitCode` null, `durationMs` 0, empty `output`. T-O3-21.
+- **SQ2** (R1, cleanup after a normal end): SETTLED, Z24: the cleanup also runs once before T1 is staged. T-O3-54.
+- **SQ3** (R1, locks outside the list): TEST-ONLY: K2's closed list; others are left, and the commit doesn't take them. T-O3-54.
+- **SQ4** (C2, C6, X4 unreachable): TEST-ONLY: a mapping only. T-O3-13.
+- **SQ5** (F2, empty output): SETTLED, Z25: empty after O2's cleanup and redaction. T-O3-23.
+- **SQ6** (F6, E6, K2 and retries): first half TEST-ONLY (K2 counts in a row; an `ok` result resets it; T-O3-26 stands); second half SETTLED, Z26: a retry's run appends `continued` and restarts K2's count. T-O3-26, 31.
+- **SQ7** (E9, record order): SETTLED, Z27: `keepWorking` is stored before the message's own record. T-O3-34.
+- **SQ8** (M2, Mark done mid-staging): SETTLED, Z28: the staging is finished or abandoned, its tree unused, K1 stages afresh. T-O3-48.
+- **SQ9** (W3, C7, a check writing the config): TEST-ONLY, misread: `outside` raises the floor (O4 E3, G6); the backstop runs at the same run's guard call. T-O3-84 corrected.
+- **SQ10** (R7, no `planRequest` stored): SETTLED, Z29: card with `plan: "unavailable"`, no model call. T-O3-56, 60.
+- **SQ11** (C8, progress for a prompted check): SETTLED, Z30: exactly one `gateProgress` per check, none after the answer. T-O3-19.
+- **SQ12** (PR4, C9, a switch to Auto before PR3): TEST-ONLY: the same result and `userStopped` as R1; only between PR2 and PR3. T-O3-82.
+- Also applied from other packages' rulings: Z31 (O5 SQ1, R10 rebuilds a `completion` failure's result; T-O3-96) and Z32 (O6 Q9, `gate.answer`'s error order; T-O3-35).
+- **NQ1** (new, M2 and Z28): Z28 names "a T0 or T1 staging", but T0 is staged before `gateStarted` (B3, B6), outside M2's span "between a `gateStarted` and its `gateFinished`". Does `task.markDone` during T0's staging cancel as M2 does, or answer `chatBusy` (P2.5 X5)? Untested until ruled; T-O3-48 e covers T1 only.
