@@ -6,10 +6,10 @@ No Rust or TypeScript file was read. Under `crates/` only the folder names of `c
 
 **Aligned with the settled spec (18 Dec, still before any code).** Fable ruled on the twelve spec questions (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, "O3 gate runner"), and the planner applied the eight settled fixes plus two cross-package ones in d14112e (Z23 to Z32). The cases now follow d14112e: T-O3-19 (Z30), 21 (Z23), 23 (Z25), 26 and 31 (Z26 and SQ6's test-only half), 34 (Z27), 35 (Z32), 48 (Z28), 54 (Z24, SQ3), 56 and 60 (Z29, Z31), 84 (SQ9 corrected: `outside` raises the floor), and a new T-O3-96 (Z31). No new Paril item touches O3.
 
-Cases that rest on a provisional default the spec marks "(pending Paril, ...)" are tagged:
+**Paril's answers (18 Dec, spec ecdedc7).** Both open items are decided, so no case carries a PENDING tag:
 
-- **[PENDING O3-P1]** O1 I3 gains `gateConfigChanged: bool`, which `set` computes (W3, option (a)). Under (b), the daemon's shadow copy, the observable `configEdited` records are the same; only the rows that read `gateConfigChanged` on the I3 event change.
-- **[PENDING AGY-O3-P1]** In degraded Auto, U2 doesn't apply whatever the cause, the elevated daemon included (U1 as written, option (a)). Under (b), the "elevated only" rows flip to "asks".
+- **O3-P1: (a).** O1 I3 gains `gateConfigChanged: bool`, which `set` computes (W3). This is what T-O3-83 already tested; its tag is dropped.
+- **AGY-O3-P1: (b).** When an elevated daemon is the only A3 D1 cause, U2's unknown-script stop still applies; with any other cause it doesn't (U1). T-O3-74 was written to the old text (a) and is rewritten to (b), and gets a row for elevated plus another cause.
 
 ## Conventions used by every case
 
@@ -647,9 +647,14 @@ All [I] cases here use SEAM-PR `PR3`, FJ-0 and SEAM-ELEV false unless a row says
 - [I] A U2 prompt raised in CA, then `chat.setMode ask`, then Allow once: the check runs with G1's three variables.
 - Runs: [I].
 
-**T-O3-74 Degraded Auto [PENDING AGY-O3-P1]**
-- Verifies: U1, A3 D1, A1 C1.
-- [I] git, GB. CA with the agent's changed `./scripts/test.sh` check and an earlier denied key on a second check. Rows: a. SEAM-ELEV true (elevated only): the changed script runs with no prompt **[PENDING AGY-O3-P1: under (b) it asks]**; the denied key asks. b. SEAM-SHELL kind `powershell` (a PowerShell-form check): no U2 prompt; U3 still asks. c. notice raised (`noticeChanged`): no U2 prompt; U3 still asks. Each: G1's variables present (T-O3-73).
+**T-O3-74 Degraded Auto: an elevated daemon keeps the unknown-script stop**
+- Verifies: U1, U2, AGY-O3-P1 (Paril, 18 Dec), A3 D1, A1 C1, O3-A18.
+- [I] git, GB. CA with the agent's changed `./scripts/test.sh` check and an earlier denied key on a second check. Rows:
+  - a. SEAM-ELEV true, the only D1 cause (`autoDegraded` = `[elevated]`): the changed script asks before it runs, exactly as T-O3-63 says (`unpinnedRun`, `scripts`, `stop: { kind: "structural" }`, allow once and deny, `gateCheck`); FJ got no call. Allow once runs it held and pins it, and the next gate run doesn't ask. The unchanged baseline script doesn't ask. The denied key asks with `deniedInTask`.
+  - b. SEAM-ELEV true and SEAM-SHELL kind `powershell` (`[elevated, powershellOnly]`, a PowerShell-form check): no U2 prompt, since a cause other than elevation is present; U3 still asks.
+  - c. SEAM-SHELL kind `powershell` alone: no U2 prompt; U3 still asks.
+  - d. notice raised (`noticeChanged`) alone, and with SEAM-ELEV true as well: no U2 prompt in either; U3 still asks.
+  - Each row: G1's variables are present (T-O3-73).
 - Runs: [I].
 
 **T-O3-75 No judge and ordinary prompt records**
@@ -719,7 +724,7 @@ All [I] cases here use SEAM-PR `PR3`, FJ-0 and SEAM-ELEV false unless a row says
 **T-O3-83 Config-edit facts (O3-A20)**
 - Verifies: W3, Z8, Z9, Z10, O4 E1 to E5, O1 I3.
 - [I] git. A task opens with the config `ok`: its start record holds `configHash` and `configState: "ok"`.
-- [I] **[PENDING O3-P1]** The app sets a config that changes `test`: O1's I3 event carries `gateConfigChanged: true`, and the chat's `tasks.jsonl` gains `configEdited { edit: "inApp", hash, gateChange: true }`. A set that changes only `defaultMode`: `gateConfigChanged: false`, a record with `gateChange: false`, and FG's facts have no `inApp`. Each field of `test`, `constraint`, `criteria`, `testFiles`, `checkConfig` alone gives `true`.
+- [I] The app sets a config that changes `test`: O1's I3 event carries `gateConfigChanged: true`, and the chat's `tasks.jsonl` gains `configEdited { edit: "inApp", hash, gateChange: true }`. A set that changes only `defaultMode`: `gateConfigChanged: false`, a record with `gateChange: false`, and FG's facts have no `inApp`. Each field of `test`, `constraint`, `criteria`, `testFiles`, `checkConfig` alone gives `true`.
 - [I] `outside`: an outside edit, then ACK: `configEdited { edit: "outside" }`. A hold present when the task started, then ACK during the task: no `outside` record. An outside edit found by a read (`projectConfig.get`) during the task: `outside`.
 - [I] Every chat of the project with an open task gets the record, a chat not loaded included (its `tasks.jsonl` gains it while unloaded); a chat with no open task gets none.
 - [I] Backstop (Z8, O3-A20): the daemon stopped, the file edited outside, the daemon started, then ACK: FG gets `outside: true`. Again with a test hook that drops O1 I3 events for the project (a missed event): no `configEdited` record exists, and at the guard's call O3's direct compare still gives FG `outside: true`; a hold that was there at the task's start still doesn't flag.
@@ -854,7 +859,7 @@ Must nots: N1: 08, 84. N2: 18, 63, 75. N3: 63, 68. N4: 24, 93. N5: 27, 47, 53, 5
 
 Acceptance checks: O3-A1: 05. O3-A2: 04. O3-A3: 08. O3-A4: 09. O3-A5: 11. O3-A6: 18. O3-A7: 22, 23. O3-A8: 16. O3-A9: 14, 15. O3-A10: 42. O3-A11: 36, 37, 38. O3-A12: 27, 28, 31, 32, 33, 34. O3-A13: 29, 30. O3-A14: 53, 54. O3-A15: 55, 56, 58, 60, 61, 62. O3-A16: 47, 49, 50, 51. O3-A17: 63, 64, 65, 66, 72. O3-A18: 69, 70, 71, 73, 74. O3-A19: 82. O3-A20: 43, 80, 83. O3-A21: 88, 89, 91, NC.
 
-Decisions and rulings: O3-Q1: 27. O3-Q2: 70. O3-Q3: 72. O3-Q4: 08. O3-Q5: 09. O3-Q6: 13 to 15, 17. O3-Q7: 18. O3-Q8: 21, 86, NC. O3-Q9: 88. O3-Q10: 31, 33, 34. O3-Q11: 29. O3-Q12: not testable as a behaviour (no notification exists; A4's notification tests stay as they are). Z1: 30, 92. Z2: 83 [PENDING O3-P1]. Z3: 37, 38. Z4: 06, 40. Z5: 54. Z6: 64. Z7: 14. Z8: 83. Z9: 83. Z10: 83. Z11: 31, 56, 60, 62. Z12: 10, 58. Z13: 43, 87, 88. Z14: 78. Z15: 11, 72, 76, 80. Z16: 95. Z17: 32, 61, 87. Z18: 05, 09, 85, 88. Z19: 29, 30, 60. Z20: 19, 21, 25, 72. Z21: 65, 66, 69. Z22: 07, 39, 82, 91. O3-P1: 83. AGY-O3-P1: 74. Z23: 21. Z24: 54. Z25: 23. Z26: 26, 31. Z27: 34. Z28: 48. Z29: 56, 60. Z30: 19. Z31: 56, 96. Z32: 35.
+Decisions and rulings: O3-Q1: 27. O3-Q2: 70. O3-Q3: 72. O3-Q4: 08. O3-Q5: 09. O3-Q6: 13 to 15, 17. O3-Q7: 18. O3-Q8: 21, 86, NC. O3-Q9: 88. O3-Q10: 31, 33, 34. O3-Q11: 29. O3-Q12: not testable as a behaviour (no notification exists; A4's notification tests stay as they are). Z1: 30, 92. Z2: 83. Z3: 37, 38. Z4: 06, 40. Z5: 54. Z6: 64. Z7: 14. Z8: 83. Z9: 83. Z10: 83. Z11: 31, 56, 60, 62. Z12: 10, 58. Z13: 43, 87, 88. Z14: 78. Z15: 11, 72, 76, 80. Z16: 95. Z17: 32, 61, 87. Z18: 05, 09, 85, 88. Z19: 29, 30, 60. Z20: 19, 21, 25, 72. Z21: 65, 66, 69. Z22: 07, 39, 82, 91. O3-P1 (Paril, 18 Dec, (a)): 83. AGY-O3-P1 (Paril, 18 Dec, (b)): 74. Z23: 21. Z24: 54. Z25: 23. Z26: 26, 31. Z27: 34. Z28: 48. Z29: 56, 60. Z30: 19. Z31: 56, 96. Z32: 35.
 
 K1 report scenarios: the four writer forms plus `delay` and `all`: 37; "tree lists every file written before it": 37, 36; "no writer alive at return", `leftoversStopped`: 12 d, 37; the WMI probe: named as out of scope in 37, with what S23 promises tested in 38; warm and cold tree timings: 40; the kept index: 06, 40; the pid-reuse slip: 01.
 
