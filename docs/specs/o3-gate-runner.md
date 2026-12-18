@@ -80,7 +80,7 @@ When the agent calls `finish_task` on a task that changed files, svapna runs the
 
 - **M1 No gate** (Q6). `task.markDone`, and Mark done anyway (E7), close as P2.5 X2 does, with no check run, whatever the config. Close task and Discard run no gate either (deep dive 7).
 - **M2 During a gate** (S17). `task.markDone` while the chat's run is between a `gateStarted` and its `gateFinished` (a gate prompt (U) or the layer 5 call included) no longer answers `chatBusy` (amends P2.5 X5). It cancels the gate, and the run closes the task as Mark done does:
-  1. a T0 or T1 staging in progress is finished or abandoned first, and its tree is not used; step 4's K1 stages afresh (Z28). The running check's job is killed (P2.3 K1), a pending gate prompt is cancelled with `permissionCancelled` (P2.4 A4), or the layer 5 call is cancelled (H1);
+  1. a T1 staging in progress is finished or abandoned first, and its tree is not used; step 4's K1 stages afresh (Z28). The running check's job is killed (P2.3 K1), a pending gate prompt is cancelled with `permissionCancelled` (P2.4 A4), or the layer 5 call is cancelled (H1);
   2. `gateFinished` with `result: "cancelled"`;
   3. `finish_task` gets an `ok` result saying the user stopped the checks to mark the task done (text O0-P's), and calls after it F3's `notRun`;
   4. P2.5 C1 with `by: "user"` and `closedAs: "done"`, K1 staging the work tree as Mark done does, with Mark done's message (P2.5 C2).
@@ -314,6 +314,7 @@ Rulings on the test agent's spec questions (`o3-gate-runner-tests.md`), and cros
 - **Z26 A retry's run appends `continued` and restarts K2's count** (E6). (test agent's question, Fable 18 Dec; Paril may veto)
 - **Z27 Keep working is stored before the message** (E9). (test agent's question, Fable 18 Dec; Paril may veto)
 - **Z28 Mark done during a staging abandons that tree** (M2). (test agent's question, Fable 18 Dec; Paril may veto)
+- **Z28a T0 staging is outside M2.** Mark done during T1's staging abandons that tree (M2). During T0's staging, before `gateStarted`, `task.markDone` answers `chatBusy` (P2.5 X5); M2's span starts at `gateStarted`. (test agent's NQ1, Fable 18 Dec; Paril may veto)
 - **Z29 R7 with no `planRequest` stored** (R7). (test agent's question, Fable 18 Dec; Paril may veto)
 - **Z30 Exactly one `gateProgress` per check** (C8). (test agent's question, Fable 18 Dec; Paril may veto)
 - **Z31 R10 rebuilds O5's result for a `completion` failure** (R10; from O5's tests, SQ1; O5 H2a points here). (test agent's question, Fable 18 Dec; Paril may veto)
