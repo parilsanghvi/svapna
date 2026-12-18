@@ -274,6 +274,7 @@ fn stage_and_place(
                 "--".into(),
                 patch.as_os_str().to_owned(),
             ])
+            .filter_drivers(&plan.drivers)
             .timeout(WRITE_TIMEOUT),
         )
         .map_err(|e| e.to_string())?;
@@ -290,7 +291,7 @@ fn stage_and_place(
                     && ids
                         .get(&c.path)
                         .cloned()
-                        .or_else(|| hash_at(git, at, &c.path, &staged))
+                        .or_else(|| hash_at(git, at, &plan.drivers, &c.path, &staged))
                         .as_deref()
                         == Some(after.as_str())
             }
@@ -346,6 +347,7 @@ fn staged_ids(
     let out = git.run(
         at,
         Call::new(["hash-object", "--stdin-paths"])
+            .filter_drivers(&plan.drivers)
             .stdin(list.path())
             .timeout(WRITE_TIMEOUT),
     );
@@ -363,6 +365,7 @@ fn staged_ids(
 fn checkout_blob(
     git: &Git,
     top: &Path,
+    drivers: &[String],
     rel: &str,
     scratch: &Path,
 ) -> Result<Option<String>, Blocked> {
@@ -379,7 +382,7 @@ fn checkout_blob(
         fs::create_dir_all(parent)?;
     }
     fs::write(&copy, bytes)?;
-    let id = hash(git, top, rel, &copy);
+    let id = hash(git, top, drivers, rel, &copy);
     let _ = fs::remove_file(&copy);
     id.map(Some)
         .ok_or_else(|| Blocked::Io(io::Error::other("the file could not be hashed")))
@@ -388,10 +391,10 @@ fn checkout_blob(
 /// W5: each added or modified path holds its postimage and each deleted path is gone, read through held folders; a link anywhere fails it.
 pub(crate) fn verify_with(git: &Git, plan: &Plan, backup: &Path) -> bool {
     let scratch = backup.join("verify");
-    let ok = plan
-        .changes
-        .iter()
-        .all(|c| checkout_blob(git, &plan.top, &c.path, &scratch).is_ok_and(|id| id == c.after));
+    let ok = plan.changes.iter().all(|c| {
+        checkout_blob(git, &plan.top, &plan.drivers, &c.path, &scratch)
+            .is_ok_and(|id| id == c.after)
+    });
     let _ = remove_entry(&scratch);
     ok
 }
@@ -450,7 +453,7 @@ fn restore_one(
             fs::create_dir_all(parent)?;
         }
         fs::write(&keep, &bytes)?;
-        if c.after.is_some() && hash(git, &plan.top, &c.path, &keep) == c.after {
+        if c.after.is_some() && hash(git, &plan.top, &plan.drivers, &c.path, &keep) == c.after {
             let _ = fs::remove_file(&keep);
         } else {
             saved = true;

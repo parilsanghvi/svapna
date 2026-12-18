@@ -12,6 +12,7 @@ use svapna_protocol::{BringBackHeldReason, ChatEvent, TaskClosedAs};
 use svapna_store::{ChatId, Store, StoreError, rfc3339_utc};
 
 use super::apply::{self, Change, Plan};
+use super::checks;
 use super::commit::InClone;
 use super::fsops::{path_key, remove_entry};
 use super::place;
@@ -603,6 +604,7 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
         changes,
         created: strings_of(&started, "created"),
         patch: None,
+        drivers: Vec::new(),
     };
     let Some(git) = env.runner() else {
         tracing::warn!(chat = %chat, "git is missing, so an interrupted bring-back waits for the next start");
@@ -610,6 +612,11 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
     };
     let lock = checkout_lock(&top);
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(drivers) = checks::read_driver_names(&git, &top) else {
+        tracing::warn!(chat = %chat, "the checkout's config could not be read, so an interrupted bring-back waits for the next start");
+        return Ok(Outcome::Nothing);
+    };
+    let plan = Plan { drivers, ..plan };
     if place::verify_with(&git, &plan, &backup) {
         let branch = apply::branch_with(&git, &top);
         return Ok(store_brought(store, chat, task_ids, &plan.changes, branch)?);

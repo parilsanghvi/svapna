@@ -11,7 +11,7 @@ use svapna_protocol::{BringBackHeldReason, ReadOnlyReason};
 use svapna_winsys::fsinfo;
 
 use super::WorkspaceError;
-use super::checks::{CheckoutInfo, DRIVERS, check_folder, path_value};
+use super::checks::{CheckoutInfo, DRIVERS, check_folder, driver_names, path_value};
 use super::commit::{InClone, PATCH_DIFF};
 use super::fsops::{TempFile, is_within, same_path, under};
 use super::git::{At, Call, Git, WRITE_TIMEOUT};
@@ -107,6 +107,8 @@ pub(crate) struct Plan {
     /// Folders the write makes for added files, `/`-separated, outermost first; removed again on a restore.
     pub(crate) created: Vec<String>,
     pub(crate) patch: Option<TempFile>,
+    /// The checkout's filter drivers from this bring-back's config read (I187 H6).
+    pub(crate) drivers: Vec<String>,
 }
 
 /// Why a change is held before anything is written.
@@ -498,6 +500,7 @@ pub(crate) fn check(
         changes,
         created,
         patch: Some(patch),
+        drivers: driver_names(&info),
     }))
 }
 
@@ -525,12 +528,24 @@ fn copy_file(src: &Path, dst: &Path) -> io::Result<Option<Stat>> {
 }
 
 /// The blob id `file` would get at repo path `rel` in the checkout, with its own config and attributes (G2, Q5).
-pub(crate) fn hash(git: &Git, top: &Path, rel: &str, file: &Path) -> Option<String> {
-    hash_at(git, At::Checkout(top), rel, file)
+pub(crate) fn hash(
+    git: &Git,
+    top: &Path,
+    drivers: &[String],
+    rel: &str,
+    file: &Path,
+) -> Option<String> {
+    hash_at(git, At::Checkout(top), drivers, rel, file)
 }
 
 /// As [`hash`], from wherever `at` runs.
-pub(crate) fn hash_at(git: &Git, at: At<'_>, rel: &str, file: &Path) -> Option<String> {
+pub(crate) fn hash_at(
+    git: &Git,
+    at: At<'_>,
+    drivers: &[String],
+    rel: &str,
+    file: &Path,
+) -> Option<String> {
     let mut path = std::ffi::OsString::from("--path=");
     path.push(rel);
     let out = git
@@ -542,6 +557,7 @@ pub(crate) fn hash_at(git: &Git, at: At<'_>, rel: &str, file: &Path) -> Option<S
                 "--".into(),
                 file.as_os_str().to_owned(),
             ])
+            .filter_drivers(drivers)
             .timeout(WRITE_TIMEOUT),
         )
         .ok()
@@ -563,7 +579,7 @@ pub(crate) fn back_up(
             changed.push(c.path.clone());
             continue;
         };
-        if hash(&op.git, &plan.top, &c.path, &copy) != c.before {
+        if hash(&op.git, &plan.top, &plan.drivers, &c.path, &copy) != c.before {
             changed.push(c.path.clone());
             continue;
         }

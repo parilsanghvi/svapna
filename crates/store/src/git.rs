@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
 use svapna_winsys::registry::{RegistryHive, read_string};
 
+pub mod checkout_guard;
+
 thread_local! {
     static STARTS: Cell<u64> = const { Cell::new(0) };
 }
@@ -121,18 +123,9 @@ fn read_all(mut r: impl io::Read + Send + 'static) -> thread::JoinHandle<Vec<u8>
 }
 
 impl Git {
-    /// `git --no-pager -c core.fsmonitor=false -C <folder> <args>`.
+    /// `git --no-pager -c core.fsmonitor=false -C <folder> <checkout guard> <args>` (I187 H9).
     pub(crate) fn run(&self, folder: &Path, args: &[&str]) -> Result<GitOutput, GitError> {
         let mut cmd = Command::new(&self.exe);
-        cmd.arg("--no-pager")
-            .args(["-c", "core.fsmonitor=false"])
-            .arg("-C")
-            .arg(folder)
-            .args(args)
-            .current_dir(&self.work_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
         for (name, _) in std::env::vars_os() {
             if name
                 .to_string_lossy()
@@ -142,6 +135,16 @@ impl Git {
                 cmd.env_remove(name);
             }
         }
+        cmd.arg("--no-pager")
+            .args(["-c", "core.fsmonitor=false"])
+            .arg("-C")
+            .arg(folder);
+        checkout_guard::apply(&mut cmd, false);
+        cmd.args(args)
+            .current_dir(&self.work_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         cmd.env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_OPTIONAL_LOCKS", "0")
             // git's messages in English, so a refusal can be recognised.
