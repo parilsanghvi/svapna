@@ -171,6 +171,8 @@ Antigravity's review, as Fable triaged it (18 Dec):
 - **PR2 after PR1:** otherwise main would start chats in Auto under the version 1 notice (Antigravity finding, Fable 18 Dec; Paril may veto).
 - **E6, E7:** A4 N3's reason is that the closing paragraph already says the judge is unmeasured; architecture section 8's measured claim and the deep dive's stale Order note change too (Antigravity finding, Fable 18 Dec; Paril may veto).
 - **N7:** names the gated behaviour (an install or a check in an Auto chat), not PR numbers (Antigravity finding, Fable 18 Dec; Paril may veto).
+- **Rejected: "earlier O2 and O3 PRs run in Auto under notice 1".** Both specs already skip Auto: O2 U4 answers `autoPending`, and O3 PR4 runs no check in an Auto chat until its PR3.
+
 Test agent's questions, as Fable ruled them (18 Dec):
 
 - **R2, both refusals:** availability `off` with no acknowledgement logs `autoUnavailable`, A3 M7's order (test agent's question, Fable 18 Dec; Paril may veto).
@@ -178,8 +180,6 @@ Test agent's questions, as Fable ruled them (18 Dec):
 - **F11, the first read:** the first `view` or `projectConfig.*` call for the project, listed by caller; daemon start and `chat.list` read no config, so the forgery window is exact (test agent's question, Fable 18 Dec; Paril may veto).
 - **R2, order:** the onboarding rule comes first; the held-config rule applies to any other chat (test agent's question, Fable 18 Dec; Paril may veto).
 - **Test-only, a chat cut off between meta and record:** Ask, silently, with no R2 line (F8, F10); no spec change.
-
-- **Rejected: "earlier O2 and O3 PRs run in Auto under notice 1".** Both specs already skip Auto: O2 U4 answers `autoPending`, and O3 PR4 runs no check in an Auto chat until its PR3.
 
 ## For Paril
 
