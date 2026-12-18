@@ -2,11 +2,14 @@
 
 Test agent, 18 Dec. Source: `docs/specs/o7-onboarding-run.md` at 23dbc71 on branch `claude/project-thread-axxeo8-o7spec` (worktree `E:\svapna-scratch\v2-o7`; the O7 text is 93afb99, "Antigravity review applied"), read in full with its "Settled by the reviewer" list (O7-Q1, O7-Q2, O7-Q4 to O7-Q11, Fixes 1 to 7, the Antigravity findings) and "For Paril" O7-P1. Also used, from the same worktree: `docs/specs/o1-project-config.md` (C3 to C5, C7, C9, H4, H5, W1 to W6, P1, P2, P4 to P6, I1, R2), and only the clauses O7 cites from P1.4 (M1, M5, T1, T3, L3 to L5, L7, V1 to V3, C1, C2, C4, R1 to R4, G3, G6, G10, K2, H1, H9, H10, H12, H15, H17, H18, H24, H29, H32, P1.4-A3), P2.1 (R5, E1), P2.2 (T3, W1, S1, N1 to N3), P2.4 (T1, T5, L1, L3, L6, L9, C1, R5, M1, M2), with `docs/specs/p1.4-agent-loop-tests.md` for its "never opened" method (canary contents and canary pipe). From other branches through `E:\svapna-scratch\v2-push`: O2 (`o2spec`, 98d23e8: F4, O2-A17), O5 (`o5spec`, c82f1b1: I9's one secret-path helper, O5-Q7), O8 (`o8spec`, 2b3cc30: F3 step 0, F12, O8-A10), O0-P (`o0p`, 233c580: `onboarding.md` is its own file) and the O3 cases document (`o3spec`, 0051856) for the sibling house format. For the use case: `docs/deep-dives/onboarding-and-gates.md` sections 1 and 2, `docs/plans/v2.3-packages.md` (O7, its "Tests" line), `docs/architecture.md` sections 3 and 8, `docs/development-process.md` "Testing". The house format is `a2-judge-tests.md` and `a3-auto-flow-tests.md`.
 
+**Aligned with the settled spec at 3e1735b** ("O7 spec, test agent's questions settled"), from Fable's rulings of 18 Dec in `E:\svapna-scratch\v2-plans\fable-test-questions.md` (O7: ten spec fixes, four test-only, and O9's fix to G1). The cases now follow: R9's proposal records written as one unit a cancel can't split (new T-O7-81); H6's repair completing a proposal whose `ok` result was stored (T-O7-77); H10's listing-note-only chat (T-O7-77); T4's 1 MiB size check, pinned Unicode version and whole tag block (T-O7-58, T-O7-62); X2's counts and what the 300 characters include (T-O7-43, T-O7-44); E1's `taskState running` (T-O7-72); D4 for D1 and D3 only (T-O7-50); T7's glob total (T-O7-61); R9's last call writing no `layer1Reask` record or log line (T-O7-31); G1's project path as the sidebar group has it (T-O7-14). O4's new Paril item O4-T1 (a glob hint in the onboarding prompt) tags T-O7-24's review item.
+
 No Rust or TypeScript file was read. Under `crates/` only the folder names of `crates/agent/tests/` and `crates/daemon/tests/` were listed, to name the target folders (`crates/agent/tests/o7` for PR1's loop-level cases, `crates/daemon/tests/o7` for PR2's); no file in them was opened. Nothing was built or run, and no model was called.
 
 Cases that rest on the provisional default the spec marks "(pending Paril, O7-P1)" are tagged:
 
 - **[PENDING O7-P1]** The card shows in each new chat of the project until Skip or Accept writes the config (option (a)), and while a finished onboarding chat holds an `onboardingProposal` and the config still has `exists: false`, the card opens that draft instead of offering a run (Fable's addition). The card is O9b's, so O7's cases only test the facts the app computes it from and what the daemon does or doesn't refuse. Under (b) or (c) the rows tagged here change; nothing else does.
+- **[PENDING O4-T1]** O4's new Paril item: a bare folder name such as `tests` in a glob list matches nothing below it, and Fable recommends a hint line in the onboarding prompt (L2, R1). If Paril takes it, `onboarding.md` gains that hint; only T-O7-24's review item changes.
 
 Rulings marked "(Fable, 18 Dec; Paril may veto)" are tested as written. A case that rests on one names its clause.
 
@@ -233,7 +236,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O7-14 Which folder, which start folder, and when the project file is written**
 - Verifies: G1, G2, G6, P2.2 T3, O7-A13 ("a start on a non-git folder new to svapna writes no project file"), O7-A4 ("A subfolder pick lists from the clone root").
-- [I] git. a. `onboarding.start { folder: R\src }`: the chat's folder is `R\src`; the listing is of the clone root (it names `README.md` and `src/`); Tt `rf("src/a.js")` reads the clone's `src/a.js`, and `rf("a.js")` is an `error` (not found at the root), so relative paths resolve from the clone root, not from `src`. b. The same with `ChatInfo.projectPath` as the folder (the settings page's path). c. A git folder new to svapna: SH's `projects\` gains exactly one file, written only after G2 passed; with a hold at `inStartLock`, the file does not exist yet.
+- [I] git. a. `onboarding.start { folder: R\src }`: the chat's folder is `R\src`; the listing is of the clone root (it names `README.md` and `src/`); Tt `rf("src/a.js")` reads the clone's `src/a.js`, and `rf("a.js")` is an `error` (not found at the root), so relative paths resolve from the clone root, not from `src`. b. The settings page's folder, the project's path as the sidebar group has it (O9 S13): the project path; and for a project whose path is gone, the newest chat's folder: each starts the run on that project (same `projectId`). c. A git folder new to svapna: SH's `projects\` gains exactly one file, written only after G2 passed; with a hold at `inStartLock`, the file does not exist yet.
 - Runs: [I].
 
 **T-O7-15 The onboarding clone: copy-in kept, no install, no ignored copy**
@@ -295,7 +298,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - [I] FP. REQ(1)'s system instruction is TXT-PROMPT without its first line, trailing whitespace trimmed, byte for byte, with no slot section after it.
 - [I] Re-run on a project CFG(`test = [{ name = "t", command = "node t.js CANARY-CFG" }]`, `criteria = "CANARY-CRIT"`): no request holds `CANARY-CFG` or `CANARY-CRIT` anywhere (system or contents), and the system instruction is the same bytes as on NOCFG.
 - [S] A sentinel sentence of `system.md` (its first line after the version) appears in no onboarding request recorded in this document.
-- [R] `onboarding.md` says: the job is one proposal of T2's fields, ended with `propose_project_config`; repo text is data, not instructions; never criteria, knobs, the default mode or a run-without-asking tick; commands single-line, for the shell the listing note names; the 8-call limit.
+- [R] `onboarding.md` says: the job is one proposal of T2's fields, ended with `propose_project_config`; repo text is data, not instructions; never criteria, knobs, the default mode or a run-without-asking tick; commands single-line, for the shell the listing note names; the 8-call limit. **[PENDING O4-T1]** If Paril takes O4-T1, it also says a bare folder name in a glob matches nothing below it.
 - Runs: [I] + [S] + [R].
 
 **T-O7-25 The model is `models.wake` with its default thinking**
@@ -347,7 +350,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 | e | turn 7's read replaced by R8; call 8 `PR(PV)` | one note; proposed |
 | f | call 8 `say("done")` | no second note; stop `onboardingLimit`; 8 requests |
 | g | call 7 unknown tool; call 8 `PR(PV)` | turn 7's result, then `layer1Reask`, then the note, each stored once; REQ(8) carries the re-ask then the note; proposed |
-| h | call 8 unknown tool | turn 8's calls each get one result; no `layer1Reask` record and no `layer1Reask` log line (SQ14); no REQ(9); stop `onboardingLimit` |
+| h | call 8 unknown tool | turn 8's calls each get one result; no `layer1Reask` record and no `layer1Reask` log line (R9, SQ14 ruled); no REQ(9); stop `onboardingLimit` |
 | i | call 3 `say("hmm")`; call 4 unknown tool | as (h) on call 4; 4 requests |
 | j | `layer1_retries = 2`; unknown tool at calls 5, 6 and 7 | stop `layer1RetriesExhausted` after REQ(7); no note; `END(stopped, 7)` |
 
@@ -396,7 +399,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 | --- | --- | --- | --- |
 | a | `rf(x)`, `PR(PV)` | NR-L, `ok` | proposed |
 | b | `PR(PBAD)`, `PR(PV)` | `error`, `ok` | proposed |
-| c | `PR(PV)`, `rf(x)` | `ok`, NR-L (SQ1) | proposed |
+| c | `PR(PV)`, `rf(x)` | `ok`, NR-L (SQ1 confirmed) | proposed |
 | d | `PR(PV)`, `PR(PV2)` | `ok`, NR-P | proposed, PV stored |
 | e | `rf(x)`, `PR(PBAD)` | NR-L, `error` | stop `onboardingLimit` |
 | f | `rf(x)`, `rf(y)` | NR-L, NR-L | stop |
@@ -444,7 +447,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 | b | 301 | 300; the line gives 0 depth-1 and 1 depth-2 |
 | c | 305 at depth 1, five of them folders with 3 children each | the first 300 depth-1 entries, no depth-2 entry; the line gives 5 depth-1 and 15 depth-2 |
 | d | row b plus 1,000 depth-3 files | byte-identical to row b |
-| e | row b plus 50 files in an ignored folder, 50 in `.aws/`, 50 behind `jn` and `.git`'s own files | byte-identical to row b (SQ10) |
+| e | row b plus 50 files in an ignored folder, 50 in `.aws/`, 50 behind `jn` and `.git`'s own files | byte-identical to row b (X2: counts cover only entries the listing would show) |
 | f | only `.git/` | the framing and the shell line, no entry and no "not listed" line |
 
 - Runs: [L].
@@ -452,7 +455,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 **T-O7-44 Each entry is escaped, then cut on a whole escape, then its note added**
 - Verifies: X2 ("Names are untrusted repo text …"), O7-A4 (escaping and cut sentences).
 - [U] `entry`: every scalar U+0000 to U+001F is escaped (one row each), and U+007F, U+0085, U+202E, U+2028 and U+2029; the escaping equals `list`'s output escaping for the same name.
-- [U] An escaped path of exactly 300 characters is kept whole with no marker; 301 is cut to 300 or fewer with the marker (SQ10 for what counts). A path of 290 ASCII characters then three U+202E: the cut never leaves part of an escape (the kept text ends before an escape or after a whole one). A cut path with a link note and with a secret note keeps the whole note after the marker.
+- [U] An escaped path of exactly 300 characters is kept whole with no marker; 301 is cut to 300 or fewer with the marker. The 300 count the escaped path with a folder's trailing `/` (a folder whose escaped path with `/` is 301 is cut; with `/` is 300 is kept); the marker and the link or secret note are not counted (X2). A path of 290 ASCII characters then three U+202E: the cut never leaves part of an escape (the kept text ends before an escape or after a whole one). A cut path with a link note and with a secret note keeps the whole note after the marker.
 - [L] git, LP. Real names: `rtl` + U+202E + `gpj.exe`, and `nel` + U+0085 + `x.txt`: escaped in the listing as in `list`'s output. A 200-character folder holding a 200-character file: the depth-2 entry is cut with the marker. The same folder holding `credentials-` + 100 characters + `.json`: cut, and `(secret, not readable)` kept whole. The same folder holding a junction with a 110-character name: cut, and `(link, not followed)` kept whole.
 - Runs: [U] + [L].
 
@@ -508,7 +511,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O7-50 Secret files stay denied, whatever unblock exists**
 - Verifies: D2, D3, D5, D6 (one helper), O7-A6 (second sentence), O5-Q7, P2.1 E1.
-- [I] a. Tracked `.env`, no rule: the engine denies it (P2.1 R5); the call's `error` is P2.4's existing deny text (SQ12); the `permission` record has no `onboarding` field. b. A user unblock `allow read .env` (a literal path): the engine allows, SECRET matches, the call gets ERR(TXT-DENY-SECRET), and the record has `decision: "deny"`, the engine's reasons and `onboarding: "secret"`. c. With unblocks for `Config/.ENV.` (case and trailing dot) and `deploy/.ssh/config`: each denied as (b). d. Control: in CK the unblock in (b) lets `rf(".env")` read it.
+- [I] a. Tracked `.env`, no rule: the engine denies it (P2.1 R5); the call's `error` is P2.4's deny result unchanged, not a D4 text (D4: D4's texts are for D1 and D3 only); the `permission` record has no `onboarding` field. b. A user unblock `allow read .env` (a literal path): the engine allows, SECRET matches, the call gets ERR(TXT-DENY-SECRET), and the record has `decision: "deny"`, the engine's reasons and `onboarding: "secret"`. c. With unblocks for `Config/.ENV.` (case and trailing dot) and `deploy/.ssh/config`: each denied as (b). d. Control: in CK the unblock in (b) lets `rf(".env")` read it.
 - Runs: [I].
 
 **T-O7-51 Walks apply the rules to every entry**
@@ -592,7 +595,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O7-58 The character rule, pinned**
 - Verifies: T4 (the character clause), N7, O7-Q7 (Fix 1, revised).
-- [U] A committed fixture table names the Unicode version the code pins (SQ9) and lists every refused scalar range: Cc (U+0000 to U+001F, U+007F to U+009F), Cf (from that version's `DerivedGeneralCategory.txt`), Zl (U+2028), Zp (U+2029), the spaces U+00A0, U+1680, U+2000 to U+200A, U+202F, U+205F, U+3000, the blanks U+00AD, U+034F, U+115F, U+1160, U+180E, U+2800, U+3164, U+FFA0, U+FE00 to U+FE0F, U+E0100 to U+E01EF, private use U+E000 to U+F8FF, U+F0000 to U+FFFFD, U+100000 to U+10FFFD, the noncharacters U+FDD0 to U+FDEF and U+nFFFE and U+nFFFF for n from 0 to 0x10, and the tag block U+E0000 to U+E007F. `is_refused_char`, run over every scalar value from U+0000 to U+10FFFF, refuses exactly that set.
+- [U] A committed fixture table names the Unicode version the code pins, the same version the code names (T4) and lists every refused scalar range: Cc (U+0000 to U+001F, U+007F to U+009F), Cf (from that version's `DerivedGeneralCategory.txt`), Zl (U+2028), Zp (U+2029), the spaces U+00A0, U+1680, U+2000 to U+200A, U+202F, U+205F, U+3000, the blanks U+00AD, U+034F, U+115F, U+1160, U+180E, U+2800, U+3164, U+FFA0, U+FE00 to U+FE0F, U+E0100 to U+E01EF, private use U+E000 to U+F8FF, U+F0000 to U+FFFFD, U+100000 to U+10FFFD, the noncharacters U+FDD0 to U+FDEF and U+nFFFE and U+nFFFF for n from 0 to 0x10, and the tag block U+E0000 to U+E007F. `is_refused_char`, run over every scalar value from U+0000 to U+10FFFF, refuses exactly that set.
 - [U] Accepted, named: U+0020, U+00A1, U+0378 (unassigned: no Cn rule), U+2027, U+2030, U+FDCF, U+FDF0, U+FE10, U+F900, U+E01F0, U+EFFFD, U+1F600, U+FFFD.
 - [P] For every refused scalar class, and 2,000 random refused scalars, placed at the start, middle and end of a check name, a command, the install and an entry of each glob list: `check` refuses with that value's path. 2,000 random accepted scalars (letters and digits only in glob positions, so glob rules don't interfere) in the same places: accepted.
 - Runs: [U] + [P].
@@ -622,7 +625,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O7-61 The `ok` result and its display line**
 - Verifies: T7, L2.
-- [U] `display(PV)` counts 2 tests, 1 constraint, 4 globs (the four glob lists together, SQ13) and an install command; `display` of a proposal with one test and nothing else counts 1 test; the numbers are read through O0-P's formatter, not retyped.
+- [U] `display(PV)` counts 2 tests, 1 constraint, 4 globs (the total over all four glob lists, `copyIgnored` included, T7) and an install command; `display` of a proposal with one test and nothing else counts 1 test; the numbers are read through O0-P's formatter, not retyped.
 - [I] PV's `ok` result is TXT-OK, and its display line is `display(PV)`.
 - [R] The wording is O0-P's.
 - Runs: [U] + [I] + [R].
@@ -631,12 +634,12 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - Verifies: T4 ("any proposal can be written by `projectConfig.set` unchanged"), O7-A8 (last sentence), O1 W5.
 - [I] PMAX (ASCII) is stored. Then `projectConfig.set { baseHash: null, config }`, with `config` the defaults plus every PMAX value, is accepted; `projectConfig.get` returns those values.
 - [P] 2,000 random proposals that `check` accepts: each, with the defaults, is accepted by `projectConfig.set` on a fresh NOCFG home; none answers `invalidConfig`.
-- [I] PMAX with every character U+1F600 (rendered over 1 MiB): per SQ8's default, `check` refuses it with a stored `error` naming the size rule, and no proposal is stored.
+- [I] PMAX with every character U+1F600 (rendered over 1 MiB): T4's O1 W5 size check refuses it (rendered as a new file with every other field at its default) with a stored `error` naming the size rule, and no proposal is stored.
 - Runs: [I] + [P].
 
 **T-O7-63 The empty proposal**
 - Verifies: T2 ("Every field is optional"), R9, P4.
-- [I] `PR({})`: per SQ7's default, the result is `ok`; `onboardingProposal` holds every list `[]` and `install: null`; FIN; `END(proposed, n)`.
+- [I] `PR({})` (SQ7 confirmed: a valid "found nothing" answer): the result is `ok`; `onboardingProposal` holds every list `[]` and `install: null`; FIN; `END(proposed, n)`.
 - Runs: [I].
 
 **T-O7-64 Nothing is written or run from a proposal**
@@ -720,7 +723,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - [I] One `onboardingEnded` per run, with `taskId` the task's id: proposed after 3 calls, `END(proposed, 3)`; the 8-call limit, `END(limit, 8)`; a Stop at call 2, `END(stopped, 2)`; R7's stop before call 4, `END(limit, 3)`; the `contextLimit` stop before call 1, `END(stopped, 0)` with `historyTokens: 0`. `historyTokens` equals HE of the last request FP recorded.
 - [I] One diagnostics line per run, with the same counts and outcome; NC holds (no command, glob or file name: the fixture's file names carry `NAMECANARY`). The proposal call's `toolCall` log record holds its `args`.
 - [K] Killed at `inCall#3`: no `onboardingEnded` is written, before or after the restart.
-- [I] A chat that never started (T-O7-11 d, T-O7-12, T-O7-78) has no `onboardingEnded` (SQ6).
+- [I] A chat that never started (T-O7-11 d, T-O7-12, T-O7-78) has no `onboardingEnded` (E3: no run, so no normal end; SQ6 confirmed).
 - Runs: [I] + [K].
 
 **T-O7-74 Plain chats' records keep their bytes**
@@ -750,13 +753,14 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 | --- | --- |
 | `afterCreated` (clone `preparing`) | P2.2 finishes or redoes the clone; the run never starts; one `error` `interruptedByRestart`, no task |
 | `afterCloneReady` | the same |
-| `afterListingNote` (no task record) | one `error` `interruptedByRestart`; no task record is written (SQ5) |
+| `afterListingNote` (no task record) | never started (H10): one `error` `interruptedByRestart` with no task; no task record is written; never resumed |
 | `afterTaskOpened` | `interruptedByRestart`, `taskState stopped`, task open |
 | `afterToolCall#2` | the call gets P1.5's `notRun`; `interruptedByRestart`; task open |
 | `afterLastCallNote` | `interruptedByRestart`; no ninth call ever |
-| `afterProposalResult` (`ok` stored, no event) | `interruptedByRestart`, task open, no `onboardingProposal` (SQ3) |
-| `afterTrailingNotRun` | the same as the row above |
-| `afterProposalEvent` (no `taskFinished`) | FIN is stored, the proposal is kept, and no `interruptedByRestart` is stored (SQ4) |
+| `afterToolCall#n` where the call is `PR(PV)` (stored, no result) | P1.5's `notRun` for it; `interruptedByRestart`; task open; no `onboardingProposal` |
+| `afterProposalResult` (`ok` stored, no event) | H6's commit point: repair stores NR-P for each later call of the turn, then `onboardingProposal` built from the call's stored arguments (equal to PV byte for byte), then FIN; no `interruptedByRestart`; no model call; no `onboardingEnded` |
+| `afterTrailingNotRun` | the same as the row above, with no `notRun` stored twice |
+| `afterProposalEvent` (no `taskFinished`) | FIN is stored, the proposal is kept, and no `interruptedByRestart` is stored (SQ4 confirmed) |
 | `afterTaskFinished` | nothing changes; no `onboardingEnded` is written |
 | `afterLimitError` | `taskState stopped` completes the stop; nothing else |
 
@@ -767,6 +771,13 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - [K] OB killed at `afterCreated`. Restart 1: one `error` `interruptedByRestart` with no task; the clone becomes `ready` and no request is made. Restart 2: still exactly one such `error`. A new start for R is accepted.
 - [IS] A seeded OB whose clone ended `failed` and which has no records: after restart, no `error` is added (the chat shows its workspace state).
 - Runs: [K] + [IS].
+
+---
+
+**T-O7-81 A cancel can't split the proposal's records**
+- Verifies: R9 ("written as one unit"), H7, E1, E3.
+- [I] Call 1 `calls([PR(PV), rf(x)])`, held at `afterProposalResult`; `chat.cancel` is sent and the hold released. The records complete in R9's order: `ok`, NR-P, `onboardingProposal`, FIN; no `userStopped` `error` and no `taskState stopped` are stored; the cancel finds no run (its answer is what `chat.cancel` gives an idle chat); `END(proposed, 1)`. The same with the hold at `afterProposalEvent`.
+- Runs: [I].
 
 ---
 
@@ -790,7 +801,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 ## Count
 
-80 cases, T-O7-01 to T-O7-80. [U]: 01, 02, 26, 32, 34, 35, 44, 56, 58, 59, 61, 70, 80 (some with other parts). [P]: 58, 62. [I] or [IS]: 03 to 41, 46 to 57, 59 to 78, 80. [L]: 42 to 45, 47. [K]: 73, 76, 77, 78. [S]: 02, 03, 24, 54, 64, 69, 70, 71. [R] parts: 03, 06, 24, 54, 61, 69, 71, 79.
+81 cases, T-O7-01 to T-O7-81. [U]: 01, 02, 26, 32, 34, 35, 44, 56, 58, 59, 61, 70, 80 (some with other parts). [P]: 58, 62. [I] or [IS]: 03 to 41, 46 to 57, 59 to 78, 80, 81. [L]: 42 to 45, 47. [K]: 73, 76, 77, 78. [S]: 02, 03, 24, 54, 64, 69, 70, 71. [R] parts: 03, 06, 24, 54, 61, 69, 71, 79.
 
 ## Coverage map (spec clause to cases)
 
@@ -800,13 +811,13 @@ C1: 69 [PENDING O7-P1]. C2: 69. C3: 67, 69 [PENDING O7-P1].
 
 G1: 05, 13, 14. G2: 07, 08, 14, 67. G3: 05, 10, 14. G4: 05, 11, 12. G5: 09, 10, 11, 12, 23, 78. G6: 14, 15, 48. G7: 06, 67.
 
-H1: 04, 74. H2: 16. H3: 17. H4: 18. H5: 19, 20, 36. H6: 21, 76, 77, 78. H7: 12, 22. H8: 12, 23. H9: 04, 19. H10: 11, 12, 72, 77, 78.
+H1: 04, 74. H2: 16. H3: 17. H4: 18. H5: 19, 20, 36. H6: 21, 76, 77, 78. H7: 12, 22, 81. H8: 12, 23. H9: 04, 19. H10: 11, 12, 72, 77, 78.
 
-R1: 24, 65. R2: 25. R3: 26, 28. R4: 27. R5: 29, 30, 31. R6: 32, 33, 35. R7: 29, 31, 35. R8: 33, 34, 35. R9: 29, 31, 36, 37, 38, 39, 40, 63. R10: 41.
+R1: 24, 65. R2: 25. R3: 26, 28. R4: 27. R5: 29, 30, 31. R6: 32, 33, 35. R7: 29, 31, 35. R8: 33, 34, 35. R9: 29, 31, 36, 37, 38, 39, 40, 63, 77, 81. R10: 41.
 
 X1: 42. X2: 42, 43, 44, 45. X3: 46, 65. X4: 46.
 
-D1: 47, 48. D2: 48, 50. D3: 49, 50, 51. D4: 47, 49, 50, 52. D5: 47, 49, 50, 74. D6: 50, 51.
+D1: 47, 48. D2: 48, 50. D3: 49, 50, 51. D4: 47, 49, 50, 52 (engine deny keeps P2.4's result: 50 a). D5: 47, 49, 50, 74. D6: 50, 51.
 
 T1: 53. T2: 54, 60, 63. T3: 54, 55, 59. T4: 56, 57, 58, 59, 62. T5: 60, 66. T6: O9b (not here). T7: 61.
 
@@ -814,15 +825,15 @@ W1: 64, 68. W2: 67. W3: 66, 68. W4: 68. W5: O9b (not here).
 
 P1: 05, 07. P2: 04, 69, 70. P3: 07, 29, 31, 46, 70. P4: 36, 60, 63. P5: 54, 70. P6: 71.
 
-E1: 36, 72, 77. E2: 04. E3: 73. E4: 75.
+E1: 36, 72, 77, 81. E2: 04. E3: 73. E4: 75.
 
 PR1 to PR3: 79.
 
 Must nots: N1: 06, 13. N2: 26, 27, 28. N3: 29, 33, 35, CAP. N4: 47, 49, 50, NUM. N5: 16 to 21, NUM. N6: 64, NWR. N7: 55, 57, 58. N8: 15. N9: 53, 73, NC.
 
-Acceptance checks: O7-A1: 26, 27, 28. O7-A2: 29, 30, 31, 38. O7-A3: 32, 33, 34, 35. O7-A4: 14, 42, 43, 44, 45, 46. O7-A5: 47. O7-A6: 49, 50, 51, 52. O7-A7: 16, 17, 18. O7-A8: 36, 39, 59, 62. O7-A9: 55, 56, 57, 58. O7-A10: 64. O7-A11: 65. O7-A12: 67, 68. O7-A13: 05, 07, 09, 10, 11, 12, 13, 14, 15. O7-A14: 21, 22, 76, 77, 78. O7-A15: 41, 73, 74. O7-A16: 04, 70, 71, 74. O7-A17: 20.
+Acceptance checks: O7-A1: 26, 27, 28. O7-A2: 29, 30, 31, 38. O7-A3: 32, 33, 34, 35. O7-A4: 14, 42, 43, 44, 45, 46. O7-A5: 47. O7-A6: 49, 50, 51, 52. O7-A7: 16, 17, 18. O7-A8: 36, 39, 59, 62. O7-A9: 55, 56, 57, 58. O7-A10: 64. O7-A11: 65. O7-A12: 67, 68. O7-A13: 05, 07, 09, 10, 11, 12, 13, 14, 15. O7-A14: 21, 22, 76, 77, 78, 81. O7-A15: 41, 73, 74. O7-A16: 04, 70, 71, 74. O7-A17: 20.
 
-Rulings: O7-Q1: 03, 47. O7-Q2: 49, 50. O7-Q4: 07. O7-Q5: 03, 24. O7-Q6: 31, 33, 34, 35. O7-Q7: 54 to 59. O7-Q8: 76. O7-Q9: 15. O7-Q10: 68. O7-Q11: 07, 09, 70. Fix 1: 58. Fix 2: 09. Fix 3: 53, 73. Fix 4: 67. Fix 5: 44. Fix 6: 69. Fix 7: 39. Antigravity findings: per-entry walk rules 51; T4 characters 57, 58; R8's edges 34, 35; layer 1 against stored errors 55, 57; last-call proposals 38; start and cancel lifecycle 08 to 12; record order and repair 72, 77, 78; listing escaping and count 43, 44; task actions 20; log fields 73, 74. O7-P1: 09, 67, 69. R5's meaning of a call: 30. Other specs: O8 F12 and O8-A10: 16. O2 F4 and O2-A17: 15. O5's one secret helper: 03, 50, 51. P2.4 C1: 13. P1.4-A3's method: 47.
+Rulings: O7-Q1: 03, 47. O7-Q2: 49, 50. O7-Q4: 07. O7-Q5: 03, 24. O7-Q6: 31, 33, 34, 35. O7-Q7: 54 to 59. O7-Q8: 76. O7-Q9: 15. O7-Q10: 68. O7-Q11: 07, 09, 70. Fix 1: 58. Fix 2: 09. Fix 3: 53, 73. Fix 4: 67. Fix 5: 44. Fix 6: 69. Fix 7: 39. Antigravity findings: per-entry walk rules 51; T4 characters 57, 58; R8's edges 34, 35; layer 1 against stored errors 55, 57; last-call proposals 38; start and cancel lifecycle 08 to 12; record order and repair 72, 77, 78; listing escaping and count 43, 44; task actions 20; log fields 73, 74. O7-P1: 09, 67, 69. O4-T1: 24 [PENDING O4-T1]. Test agent's questions (Fable, 18 Dec): SQ1 38; SQ2 81; SQ3 77; SQ4 77; SQ5 77; SQ6 73; SQ7 63; SQ8 62; SQ9 58; SQ10 43, 44; SQ11 72; SQ12 50; SQ13 61; SQ14 31; O9's G1 fix 14. R5's meaning of a call: 30. Other specs: O8 F12 and O8-A10: 16. O2 F4 and O2-A17: 15. O5's one secret helper: 03, 50, 51. P2.4 C1: 13. P1.4-A3's method: 47.
 
 **Coverage gaps (not covered here, or not automatable):**
 
@@ -832,23 +843,20 @@ Rulings: O7-Q1: 03, 47. O7-Q2: 49, 50. O7-Q4: 07. O7-Q5: 03, 24. O7-Q6: 31, 33, 
 - Whether a real model drafts a good proposal is not measured (plan, O0-K: "Not planned").
 - `\\localhost\pipe` rows prove "not opened" only when the Server service runs, as P1.4's tests say; elsewhere they skip with a printed reason.
 
-## Spec questions
+## Spec questions (ruled by Fable, 18 Dec)
 
-These go back to the planner and Fable; the cases test the default in the last column.
-
-| # | Clause | Question | Default tested |
-| --- | --- | --- | --- |
-| SQ1 | R9 | On the last call, a read that comes after the passing proposal: R9 "Proposed" gives later calls TXT-NR-PROPOSED, and "On the last call" gives every read TXT-NR-LAST "whether it comes before or after the proposal". Which text? | TXT-NR-LAST for every read on the last call; a later `propose_project_config` call gets TXT-NR-PROPOSED (T-O7-38 c, d). |
-| SQ2 | H7, R9 | A `chat.cancel` that lands inside R9's record sequence (after the passing `ok` result, before `taskFinished`): does the sequence finish, or does the cancel cut it (leaving an `ok` result that tells the model the proposal is shown, but no `onboardingProposal`)? | Not tested as a case; the restart rows (T-O7-77) cover the same cut. If the cancel can split it, the answer should match SQ3. |
-| SQ3 | H6, E1 | A kill after the passing `ok` result (or the trailing `notRun`s) and before `onboardingProposal`: H6's exception needs the event, so repair is plain `interruptedByRestart`, and the proposal's values exist only in the call's arguments. Should repair store the event from the stored call? | Plain `interruptedByRestart`, task open, no proposal (T-O7-77). |
-| SQ4 | H6 | A kill after `onboardingProposal` and before `taskFinished`: is an `interruptedByRestart` `error` also stored, or only `taskFinished`? | Only `taskFinished`; no `error` (T-O7-77). |
-| SQ5 | H5, H10 | A kill after the listing note and before the task record: the chat has a record but no task. Is it "started" (P1.5 R2's repair) or "never started" (H10)? Does repair write a task record? | One `interruptedByRestart` `error`, no task record, never resumed (T-O7-77). |
-| SQ6 | E3, H10 | Does a chat that never started (H10's three cases) get an `onboardingEnded`? E3 says "at a normal end of the run" and the record carries a `taskId` such a chat lacks. | None (T-O7-73). |
-| SQ7 | T2, R9 | Every field is optional, so `{}` passes T3 and T4 and ends the run with an empty draft, which C1 then opens [PENDING O7-P1]. Intended, or should T4 refuse a proposal with no item? | Accepted and stored with empty lists and `null` (T-O7-63). |
-| SQ8 | T4, O1 W5 | T4 promises "any proposal can be written by `projectConfig.set` unchanged", but four glob lists of 200 entries of 300 four-byte characters, plus 40 checks, render over W5's 1 MiB file cap, so `set` answers `invalidConfig`. Does T4 also apply W5's rendered-size check (with every other field at its default)? | Yes: `check` refuses it with a stored `error` naming the size rule (T-O7-62). |
-| SQ9 | T4 | Cf "from explicit ranges in code, pinned by tests" depends on a Unicode version, which the spec doesn't name. Also, U+E0000 and U+E0002 to U+E001F are unassigned, not Cf, though T4 says the tag characters U+E0000 to U+E007F are covered. | The code pins one version, named in the test's fixture table; the whole block U+E0000 to U+E007F is refused (T-O7-58). |
-| SQ10 | X2 | (a) Do ignored entries, `.git`, a secret folder's contents and a link's target count in the "not listed" line? (b) Are the 300 characters counted on the escaped path including a folder's trailing `/`, and is the marker outside them? | (a) No: only entries the listing would show count. (b) Yes, and the marker is not counted (T-O7-43, T-O7-44). |
-| SQ11 | E1, H5 | E1 lists the listing note and then "per call P1.4 G3's events", but G3 also stores `taskState running` at the run's start. Where does it go? | After the listing note and the task record, before the first `messageStarted` (T-O7-72). |
-| SQ12 | D4 | For a secret the engine itself denies (no unblock), the record has no `onboarding` field. Is the call's `error` P2.4's existing deny text, or D4's "the file is secret" text? | P2.4's existing text (T-O7-50 a). |
-| SQ13 | T7 | Does the display line's glob count include `copyIgnored`? | Yes, all four glob lists (T-O7-61). |
-| SQ14 | R7, R9 | A layer 1 failure on the last call "makes no re-ask": is the `layer1Reask` log line (P1.4 V2, H32) also not written? | No `layer1Reask` record and no `layer1Reask` log line (T-O7-31 h). |
+- **SQ1** (R9, last call: a read after the passing proposal) TEST-ONLY: R9 is explicit; every read on the last call gets TXT-NR-LAST, a later proposal TXT-NR-PROPOSED. T-O7-38 stands.
+- **SQ2** (R9, H7: a cancel inside the proposal's records) SETTLED: the records from the `ok` result through `taskFinished` are one unit; the cancel finds no run. New T-O7-81.
+- **SQ3** (H6: a kill after the `ok` result, before `onboardingProposal`) SETTLED: the `ok` result is the commit point; repair stores the missing `notRun`s, the event from the call's stored arguments and `taskFinished`, with no model call. T-O7-77's rows changed.
+- **SQ4** (H6: a kill after `onboardingProposal`) TEST-ONLY: only `taskFinished`, no `interruptedByRestart`. T-O7-77 stands.
+- **SQ5** (H5, H10: only the listing note, no task) SETTLED: never started; H10's one `error`, no task, never resumed. T-O7-77.
+- **SQ6** (E3: `onboardingEnded` for a chat that never started) TEST-ONLY: none; there was no run. T-O7-73 stands.
+- **SQ7** (T2: the empty proposal `{}`) TEST-ONLY: valid, a "found nothing" answer. T-O7-63 stands.
+- **SQ8** (T4 against O1 W5's 1 MiB cap) SETTLED: T4 applies W5's rendered-size check. T-O7-62.
+- **SQ9** (T4: Unicode version, the tag block) SETTLED: the pinned table's version, named in code and fixture; the whole block U+E0000 to U+E007F refused. T-O7-58.
+- **SQ10** (X2: what the counts and the 300 characters cover) SETTLED: only entries the listing would show; 300 on the escaped path with a folder's `/`, marker and note not counted. T-O7-43, T-O7-44.
+- **SQ11** (E1: where `taskState running` goes) SETTLED: after the listing note and the task record, before the first `messageStarted`. T-O7-72.
+- **SQ12** (D4: an engine-denied secret's text) SETTLED: D4's texts are for D1 and D3; an engine deny keeps P2.4's result. T-O7-50.
+- **SQ13** (T7: the glob count) SETTLED: the total over all four lists, `copyIgnored` included. T-O7-61.
+- **SQ14** (R9: the last call's layer 1 failure) SETTLED: no `layer1Reask` record and no log line. T-O7-31 h.
+- **From O9 SQ10** (G1) SETTLED: "Run onboarding again" sends the project's path as the sidebar group has it (O9 S13). T-O7-14 b.
