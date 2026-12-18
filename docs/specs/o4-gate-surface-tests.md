@@ -1,12 +1,13 @@
 # O4 the gate surface and the test-change guard: test cases (written from the spec, before any code)
 
-Test agent, 18 Dec. Source: `docs/specs/o4-gate-surface.md` on branch `claude/project-thread-axxeo8-o4spec` at c377783 (read from the worktree `E:\svapna-scratch\v2-o4t`), with its Decisions O4-Q1 to O4-Q7, "Settled by the reviewer" Z1 to Z7 and "For Paril" AGY-O4-P1. Also used, from the same worktree at c377783: `docs/specs/o1-project-config.md` (C1, C3, C4, C8, H3, I1, I3, I4, P3, Y1, Y2, O1-Q2, O1-Q13), `docs/specs/p2.1-policy.md` (I1 to I5, A2, A4, R2, E5, W24), `docs/specs/a1-auto-engine.md` (S2a to S2f, V2), `docs/specs/p2.2-workspace.md` (W4, G6, G7, K1, K4, N1), `docs/deep-dives/onboarding-and-gates.md` sections 6, 7, 11 and 12, `docs/plans/v2.3-packages.md` (O4, B1, the test approach), `docs/architecture.md` section 4 (the test-change guard) and `docs/development-process.md` "Testing". For the callers' side only: `docs/specs/o3-gate-runner.md` at 164cd75 (W1 to W4) and `docs/specs/o6-review-floor.md` at 265c25a (L1, F5, I5), read with `git show` from their branches. The house format is `a2-judge-tests.md` and `a3-auto-flow-tests.md`.
+Test agent, 18 Dec. Source: `docs/specs/o4-gate-surface.md` on branch `claude/project-thread-axxeo8-o4spec`, first at c377783 and now aligned with 2af74dd (read from the worktree `E:\svapna-scratch\v2-o4t`), with its Decisions O4-Q1 to O4-Q7, "Settled by the reviewer" Z1 to Z11 and "For Paril" AGY-O4-P1 and O4-T1. Fable's rulings on this document's spec questions are in `E:\svapna-scratch\v2-plans\fable-test-questions.md` ("O4 gate surface", 18 Dec). Also used, from the same worktree at c377783: `docs/specs/o1-project-config.md` (C1, C3, C4, C8, H3, I1, I3, I4, P3, Y1, Y2, O1-Q2, O1-Q13), `docs/specs/p2.1-policy.md` (I1 to I5, A2, A4, R2, E5, W24), `docs/specs/a1-auto-engine.md` (S2a to S2f, V2), `docs/specs/p2.2-workspace.md` (W4, G6, G7, K1, K4, N1), `docs/deep-dives/onboarding-and-gates.md` sections 6, 7, 11 and 12, `docs/plans/v2.3-packages.md` (O4, B1, the test approach), `docs/architecture.md` section 4 (the test-change guard) and `docs/development-process.md` "Testing". For the callers' side only: `docs/specs/o3-gate-runner.md` at 164cd75 (W1 to W4) and `docs/specs/o6-review-floor.md` at 265c25a (L1, F5, I5), read with `git show` from their branches. The house format is `a2-judge-tests.md` and `a3-auto-flow-tests.md`.
 
 No Rust file was read for O4's behaviour, and no O4 code exists yet. To name realistic fixtures I looked only at `crates/policy/Cargo.toml` (its dev-dependencies: `serde_json` only), the folder listing of `crates/policy/tests/` (`a1`, `a1_golden`, `fixtures/a1`, `p2_1`) and the import and seed lines at the top of `crates/policy/tests/a1/fuzz.rs` (a seeded in-house `Rng` from `p2_1/fuzz_gen.rs`). Nothing was built or run, and no model or network was used.
 
-The one pending item is tested at its provisional default and tagged so it can change:
+The two pending items are tested at their provisional defaults and tagged so they can change:
 
-- **[PENDING AGY-O4-P1]** `has_test_files` counts a path that matches `testFiles`, as G8's body says today. Fable recommends (a): count it only when it doesn't also match `checkConfig`. The tagged rows give the expected answer under both readings; only the default's is asserted until Paril answers (see Spec questions, Q1).
+- **[PENDING AGY-O4-P1]** `has_test_files` counts a path that matches `testFiles`, as G8's decided text, option (b), says until Paril rules. Fable recommends (a): count it only when it doesn't also match `checkConfig`. The tagged rows give the expected answer under both readings; only (b)'s is asserted until Paril answers (Fable's ruling on Q1).
+- **[PENDING O4-T1]** A bare folder name such as `tests` matches only a file of that name, never what lies below it (M1, M4). Fable recommends (b), a hint line in the app and the onboarding prompt, which changes no O4 behaviour; only option (c), matching below a pattern with no slash and no wildcard, would change the tagged rows (T-O4-10, T-O4-53).
 
 ## Conventions used by every case
 
@@ -50,7 +51,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 - **SH-CAUSE** (G7, N2) `causes` is empty unless the flag is `W`. Path causes are in input order and come before edit causes, which keep the order `inApp`, `agentWrite`, `outside`. A path cause is never a `tf` change with status added, and never an `ot` change.
 - **SH-FLAG** (G2 to G4) the flag is `W` exactly when `causes` is non-empty; otherwise `AD` exactly when the first section holds a `tf` change with status added; otherwise `N`.
 - **SH-FLOOR** (G6, N3) `raisesFloor` is true exactly when `causes` holds anything other than `inApp`.
-- **SH-VERB** (I1, Q3) every path in `causes` and `sections` is byte-equal to the input path: no case folding, slash change or trim.
+- **SH-VERB** (I1, G7, D2, Z8) every path in `causes` and `sections` is byte-equal to the input path: no case folding, slash change or trim.
 - **SH-DET** (L2, A13) a second call with the same input gives an equal result.
 
 ---
@@ -92,7 +93,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 ## The constructor (I2)
 
 **T-O4-05 Entries the constructor refuses**
-- Verifies: I2, N1, O4-A12, O1 C4, Z6.
+- Verifies: I2, N1, O4-A12, O1 C4, Z6, Z10.
 - [U] Each entry below, placed alone in `testFiles` with `checkConfig` DEF, and again alone in `checkConfig` with `testFiles` DEF, makes `GateSurface::new` return an error:
 
 | Entry | Why (O1 C4) |
@@ -107,6 +108,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 | `"C:foo"`, `"a:b"`, `"x:"`, `"a/b:c"` | `:` anywhere |
 | `"\\\\srv\\x"` (two leading backslashes), `"//srv/x"`, `"//"` | UNC prefix |
 | `"/"`, `"\\"`, `"/."` | bare root forms |
+| `" tests/**"`, `"tests/** "`, `"\ttests/**"` | leading or trailing whitespace (Z10) |
 
 - [U] Each refused entry placed first, in the middle and last of a list of three otherwise good entries (`tests/**`, `src/**`) also fails: one bad entry fails the whole constructor, so no surface exists with an entry dropped (N1).
 - [U] For every row, `validate_repo_glob` of that entry is false (the constructor and the validator agree).
@@ -122,7 +124,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 **T-O4-07 The constructor agrees with `validate_repo_glob`**
 - Verifies: I2, O4-A12, Z6.
 - [P] Over generated pairs of lists (0 to 10 entries each, drawn from GG below, about one entry in ten a refused form): `GateSurface::new` succeeds exactly when `validate_repo_glob` is true for every entry of both lists.
-- [U] Rows whose answer the spec leaves to the validator, each asserting only agreement: `a//b`, `a\\\\b` (two backslashes mid-entry), `./a`, `a/./b`, `~user/x`, `src\\auth\\**`, ` tests/**` (leading space), `tests/** ` (trailing space), a 301-character entry made of valid characters (Q5).
+- [U] Rows whose answer the spec leaves to the validator, each asserting only agreement: `a//b`, `a\\\\b` (two backslashes mid-entry), `./a`, `a/./b`, `~user/x`, `src\\auth\\**`, a 301-character entry made of valid characters. Leading and trailing whitespace are refused outright (T-O4-05, Z10).
 - **GG**: entries built from the parts `tests`, `src`, `auth`, `fixtures`, `jest.config`, `.github`, `workflows`, `x_test.go` in random letter case, joined by `/` or `\`, with `*`, `**`, `?`, `[ab]`, an optional leading `/` and an optional trailing `/`; plus, at one in ten, a form from T-O4-05's table or a random string over `~ : ! [ ] . / \ space a`.
 - Runs: [P] + [U].
 
@@ -136,7 +138,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 **T-O4-09 The caps are O1's, not O4's**
 - Verifies: I2, Z6.
 - [U] A `testFiles` list of 201 distinct valid entries (`d0/**` to `d200/**`) and a `checkConfig` list of 201 such entries construct: O4 adds no count cap.
-- [U] A 301-character entry gives the constructor exactly `validate_repo_glob`'s answer for it, and a 300-character one too: O4 adds no length check of its own.
+- [U] A 301-character entry gives the constructor exactly `validate_repo_glob`'s answer for it, and a 300-character one too: O4 adds no length check of its own. The 300-character and 200-entry caps are O1's file checks only (Z6, Z10).
 - Runs: [U].
 
 ---
@@ -155,9 +157,9 @@ Every [U] and [P] call of `guard` in this document also checks:
 | `A:a/b/x_test.go` | `AD`, `[]`, `S1[a/b/x_test.go tf]` |
 | `M:x_test.go.bak` | `N`, `S2[x_test.go.bak]` |
 | `M:x_test.gox` | `N` |
-| `M:pkg/x_test.go/y` | as MATCH says (Q2) |
+| `M:pkg/x_test.go/y` | `N`: matched as a file, no resolver (M1, M4) [PENDING O4-T1] |
 
-- [U] CC = `["jest.config.*"]`, TF = `[]`: `M:jest.config.ts`, `M:packages/a/jest.config.js` and `M:a/b/c/jest.config.mjs` are each `W` with class `cc`; `M:jest.config` (no dot after) is `N`; `M:packages/a/jest.config.d/x.js` is as MATCH says (Q2).
+- [U] CC = `["jest.config.*"]`, TF = `[]`: `M:jest.config.ts`, `M:packages/a/jest.config.js` and `M:a/b/c/jest.config.mjs` are each `W` with class `cc`; `M:jest.config` (no dot after) is `N`; `M:packages/a/jest.config.d/x.js` is `N` (matched as a file, M4) [PENDING O4-T1]. If P2.1's matcher answers otherwise, the matcher wins and the row is the test agent's to fix.
 - Runs: [U].
 
 **T-O4-11 A pattern with a leading or middle slash is anchored at the clone root**
@@ -225,7 +227,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 - [U] TF = `["*_test.go"]`: `M:pkg/x_test.go.`, `M:pkg/x_test.go  ` and `M:pkg/x_test.go. .` are each `W`.
 - [U] CC = `["/jest.config.js"]`: `M:jest.config.js.` is `W`, class `cc`.
 - [U] A leading space is not trimmed (M3 names trailing ones only): DEF, `M: tests/a.rs` is `N`.
-- [U] Every row's path comes back in causes and sections exactly as given (SH-VERB): `tests\a.rs` keeps its backslash, `tests./a.rs` its dot.
+- [U] Every row's path comes back in causes and sections exactly as given (SH-VERB, Z8): `tests\a.rs` keeps its backslash, `tests./a.rs` its dot.
 - Runs: [U].
 
 **T-O4-16 Glob characters**
@@ -282,11 +284,11 @@ Every [U] and [P] call of `guard` in this document also checks:
 - Runs: [U].
 
 **T-O4-20 A run file is never a folder prefix**
-- Verifies: M5, A1 S2b, O4-A7.
+- Verifies: M5, A1 S2b, O4-A7, Z11.
 - [U] Lists `[]` and `[]`. Run file `C:\w\c1\src` (a folder the engine reported, S2b): `M:src/lib.rs`, `D:src/a/b.rs` and `A:src/new.rs` give `N`.
 - [U] Run file `C:\w\c1` (the clone root itself) and `C:/w/c1/`: every change, such as `M:src/lib.rs` or `M:a`, gives `N`.
 - [U] Run file `C:/w/c1/scripts/test.sh`: `M:scripts/test.sh/x` (below it) and `M:scripts` (above it) give `N`.
-- [U] Run file `C:\w\c1\src` with the change `T:src` (same keys as the run file): `W`, class `cc`. Equality is by keys whatever the engine thought the path was (M5; Q10).
+- [U] Run file `C:\w\c1\src` with the change `T:src` (same keys as the run file): `W`, class `cc`. A change at exactly the run file's path is still that run file, whatever the engine thought it was (M5, Z11).
 - Runs: [U].
 
 **T-O4-21 The path as written is a run file**
@@ -302,7 +304,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 - [U] DEF, changes `[A:README.md, M:src/lib.rs, A:tests/new.rs]`: `W`, all three in `S1` with class `cc`, three causes in input order (the added test is check config here, so no `adding`).
 - [U] Lists `[]` and `[]`, change `A:x`: `W` (X1 doesn't loosen it).
 - [U] Any run files, inside-looking or not: the same results as with none.
-- [U] No changes and no edits: `N`, `S1[]`, `S2[]`. No changes and `inApp` only: `W`, `F-`, `[inApp]` (Q7).
+- [U] No changes and no edits: `N`, `S1[]`, `S2[]`. No changes and `inApp` only: `W`, `F-`, `[inApp]` (I3, G4, X7; Fable's ruling on Q7).
 - Runs: [U].
 
 **T-O4-23 A run file `parse_absolute` refuses fails closed**
@@ -369,7 +371,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 
 **T-O4-28 Paths near C4's edge that are not malformed**
 - Verifies: C4 (its list is closed), M3, N1.
-- [U] Lists `[]` and `[]`. Each of these gives `N`, class `ot`, in `S2`: `..a`, `a..`, `...a`, `.github/x`, `a.b/c`, `a/.x`, ` a` (leading space), `a\tb` (a tab), `a\u{1}b`, `a\u{202E}b`, `tests/a b.rs`, `é/ü.rs`, one component of 4,096 `a`s, and 1,000 components `a/a/…/a` (Q8).
+- [U] Lists `[]` and `[]`. Each of these gives `N`, class `ot`, in `S2`: `..a`, `a..`, `...a`, `.github/x`, `a.b/c`, `a/.x`, ` a` (leading space), `a\tb` (a tab), `a\u{1}b`, `a\u{202E}b`, `tests/a b.rs`, `é/ü.rs`, one component of 4,096 `a`s, and 1,000 components `a/a/…/a` (C4 is Paril's closed set, PR 174).
 - [U] DEF, `M:tests/..a.rs` and `M:tests/a..` are `W`, class `tf` (matched, not malformed).
 - Runs: [U].
 
@@ -529,9 +531,11 @@ Every [U] and [P] call of `guard` in this document also checks:
 - Runs: [U].
 
 **T-O4-46 Duplicate change entries are both kept**
-- Verifies: N1, D2 (Q4 default).
+- Verifies: N1, D2, Z8, Z9.
 - [U] DEF, `[M:tests/a.rs, M:tests/a.rs]`: `W`, two causes, `S1` holds both entries.
 - [U] DEF, `[M:tests/a.rs, M:TESTS/A.RS]`: two causes, each with its own spelling.
+- [U] Each entry is classed on its own: DEF, `[A:tests/a.rs, M:TESTS/A.RS]` gives `W` with one cause `[M:TESTS/A.RS tf]` and both in `S1`; `[A:tests/a.rs, A:tests/a.rs]` gives `AD`, `[]`, both in `S1`.
+- [U] Lists `[]` and `[]`, run file `C:/w/c1/s.sh`, `[M:s.sh, M:S.SH, M:src/x.rs, M:src/x.rs]`: `W`, two causes (`s.sh`, `S.SH`, both `cc`), `S2[src/x.rs, src/x.rs]`.
 - Runs: [U].
 
 ---
@@ -588,7 +592,7 @@ Every [U] and [P] call of `guard` in this document also checks:
   - **worst**: no change matches any entry or run file, so every entry is tried for every change;
   - **mixed**: about 5% match `testFiles`, 1% match `checkConfig`, 0.2% are run files, all four statuses.
 - [U] Correctness, untimed: both results put all 50,000 changes in the sections (SH-PART). For a fixed 1,000-change sample of each set, the classes equal the model's (T-O4-39).
-- [U] Timing: the constructor runs once outside the timer. For each set, take the best of 3 `guard` calls in the test profile CI uses; the best is under 30 s (Q6). The test prints the three times and never compares two single times.
+- [U] Timing: the constructor runs once outside the timer. For each set, take the best of 3 `guard` calls in the test profile CI uses; the best is under 30 s (the bound this document sets, A16; Fable's ruling on Q6). The test prints the three times and never compares two single times.
 - Runs: [U].
 
 **T-O4-52 Hostile patterns and paths finish**
@@ -596,13 +600,27 @@ Every [U] and [P] call of `guard` in this document also checks:
 - Each entry first passes `validate_repo_glob`; if it doesn't, the row asserts that the constructor refuses it and stops there.
 - [U] `testFiles` = one entry of `**/` repeated to 297 characters followed by `zz`, change `M:` a path of 2,000 components `a/a/…/a/y`: answers `N`; best of 3 under 10 s.
 - [U] `testFiles` = `*a*a*a…*b` of 300 characters, change `M:` one component of 4,096 `a`s: answers `N`; best of 3 under 10 s.
+- [R] A failure of T-O4-52 is filed against P2.1's matcher, not fixed in O4, and the bound is never edited by the coder (Fable's ruling on Q6).
+- Runs: [U] + [R].
+
+---
+
+## Bare folder names (O4-T1)
+
+**T-O4-53 A bare folder name matches only a file of that name [PENDING O4-T1]**
+- Verifies: M1, M4, O4-T1 (at options (a) and (b); Fable recommends (b)).
+- [U] TF = `["tests"]`, CC = `[]`: `M:tests` (a file) gives `W`, class `tf`; `M:a/tests` (a file) gives `W` (no slash: any depth); `M:tests/x.rs`, `M:a/tests/x.rs` and `A:tests/new.rs` give `N`, all in `S2`.
+- [U] CC = `["node_modules"]`, TF = `[]`: `M:node_modules/.bin/eslint` gives `N`.
+- [U] TF = `["tests/"]` and TF = `["tests/**"]`, for contrast: `M:tests/x.rs` gives `W` under both.
+- Under option (c), the `N` rows above that lie below a folder the pattern names would become `W` (`AD` for the added one). Only the (a) and (b) answers are asserted until Paril rules.
+- If P2.1's matcher answers otherwise for any row, the matcher wins (M1) and the row is the test agent's to fix.
 - Runs: [U].
 
 ---
 
 ## Count
 
-52 cases, T-O4-01 to T-O4-52. [U]: 03 to 07, 09 to 16, 18 to 38, 41, 43 to 48, 50 to 52 (some with [S], [P] or [R] parts); [P]: 07, 17, 39, 40, 42, 44, 49; [S]: 01, 02, 03, 04, 08, 50; [I]: 02; [R]: 02, 04, 08. One case, T-O4-48, and the (a) half of T-O4-49 carry [PENDING AGY-O4-P1].
+53 cases, T-O4-01 to T-O4-53. [U]: 03 to 07, 09 to 16, 18 to 38, 41, 43 to 48, 50 to 53 (some with [S], [P] or [R] parts); [P]: 07, 17, 39, 40, 42, 44, 49; [S]: 01, 02, 03, 04, 08, 50; [I]: 02; [R]: 02, 04, 08, 52. T-O4-48 and the (a) half of T-O4-49 carry [PENDING AGY-O4-P1]; T-O4-53 and two rows of T-O4-10 carry [PENDING O4-T1].
 
 ## Coverage map (spec clause to cases)
 
@@ -618,10 +636,10 @@ Every [U] and [P] call of `guard` in this document also checks:
 | I3 | 22, 24 |
 | I4 | 21, 23 |
 | I5 | 35 |
-| M1 | 10, 14, 16, 17 |
+| M1 | 10, 14, 16, 17, 53 |
 | M2 | 10, 11, 13, 17 |
 | M3 | 15, 18, 24, 45 |
-| M4 | 12, 10 |
+| M4 | 12, 10, 53 |
 | M5 | 18, 19, 20, 24, 25 |
 | C1 | 18, 25, 26, 32 |
 | C2 | 25, 26, 29 |
@@ -633,13 +651,13 @@ Every [U] and [P] call of `guard` in this document also checks:
 | G4 | 34, 38, SH-FLAG |
 | G5 | 33 |
 | G6 | 35, 36, 39, SH-FLOOR |
-| G7 | 35, 37, SH-CAUSE |
+| G7 | 35, 37, SH-CAUSE, SH-VERB |
 | G8 | 47, 48, 49, 50 |
 | E1, E2, E3 (as facts) | 35, 36 |
 | E4 | not O4's to test: the window is the caller's (O3 W3) |
 | E5 | 35 |
 | D1 | 30, 41 |
-| D2 | 41, 42, 46, SH-PART |
+| D2 | 41, 42, 46, SH-PART, SH-VERB |
 | D3 | 35, 41 |
 | D4 | not O4's (O5, O6) |
 | X1 | 22, 27, 43 |
@@ -669,11 +687,11 @@ Every [U] and [P] call of `guard` in this document also checks:
 | O4-A9 | 43 |
 | O4-A10 | 31 |
 | O4-A11 | 27 |
-| O4-A12 | 05, 07, 08 |
+| O4-A12 | 05, 07, 08 (` tests/**` and `tests/** ` in 05) |
 | O4-A13 | 44, 45, SH-DET |
 | O4-A14 | 47 |
 | O4-A15 | 02 |
-| O4-A16 | 51, 52 |
+| O4-A16 | 51 (52 is a measured case outside A16) |
 | O4-Q1 | 18, 25, 27 |
 | O4-Q2, O4-Q3, O4-Q6 | 35 (the facts); their bookkeeping is O3's |
 | O4-Q4 | 18, 21 (run files as given); building them is O3's |
@@ -684,23 +702,24 @@ Every [U] and [P] call of `guard` in this document also checks:
 | Z4 | 19, 22, 23, 24 |
 | Z6 | 05, 07, 09 |
 | Z7 | 13 |
+| Z8 | 15, 33, 46, SH-VERB |
+| Z9 | 46 |
+| Z10 | 05, 07, 09 |
+| Z11 | 20 |
 | AGY-O4-P1 | 48, 49 |
+| O4-T1 | 10 (two rows), 53 |
 
 Not covered here, by design: how O3 builds the edit facts and the run files (E1 to E4's bookkeeping, I4's engine call, Z1's "as written" construction, Z2, Z3), O6's call on Mark done and Bring back now with acknowledged lists (W3, Z5), the floor's levels (G6's `approve` is O6's), O5's diff caps and order (D4), and the PowerShell limit, where the caller passes no run files (X9; O4 only sees an empty list). O4 has no crash or restart path of its own: it is pure and keeps no state, and the edit facts survive a restart in O3's `configEdited` records (O3 W3; the rejected "restart loses the edit facts" finding).
 
-## Spec questions
+## Spec questions (ruled by Fable, 18 Dec)
 
-For the planner and Fable. Each row names the default the cases test.
-
-| Q | Question | Default tested |
-| --- | --- | --- |
-| Q1 | AGY-O4-P1 sits in G8 as "(pending Paril, ...)", but G8's body still says "any path matches a `testFiles` glob". Which is the provisional default: the body (b) or Fable's (a)? Under (a), `has_test_files` also needs `checkConfig`, so its input changes from "`testFiles`" to both lists. | The body (b) is asserted (T-O4-48, 49); (a)'s answers are written beside it. The placeholder API passes the compiled surface so either reading fits. |
-| Q2 | M4 says a change "is matched as a file", and R2 says a no-slash pattern matches "at any depth below its base", as in gitignore, where a matching folder takes everything under it. Does `*_test.go` match `pkg/x_test.go/y`, and `jest.config.*` match `jest.config.d/a.js`? For a user who writes `tests` (no slash, no `/**`), does `a/tests/x.rs` count? | As P2.1's matcher answers for the joined path matched as a file (T-O4-10). Matching more is the safe side for `checkConfig` and the loose side for "adding". |
-| Q3 | Do causes and sections carry each path exactly as given, or normalised (case, slashes, trimmed dots)? The judge's diff and the review card read them. | Exactly as given (SH-VERB, T-O4-15). |
-| Q4 | Two change entries with the same path (git can't produce one), or with equal keys and different spelling. D2 says "every change ... once"; N1 says none is dropped. | Both kept, each once (T-O4-46). |
-| Q5 | O1 C4 lists "no leading or trailing whitespace" and the 300-character cap beside `validate_repo_glob`; O4 I2's refused list names "whitespace-only" but not leading or trailing whitespace, and Z6 says the caps are O1's. Is ` tests/**` refused by `validate_repo_glob` (so by O4's constructor) or only by O1's file checks? | Only agreement with `validate_repo_glob` is asserted (T-O4-07); O4 adds no length or count check (T-O4-09). |
-| Q6 | O4-A16 is a wall-clock bound, which the test brief otherwise forbids; the spec leaves the bound to this document. The 30 s best-of-3 bound (T-O4-51) is set before any code and unmeasured, for the debug test profile CI uses. T-O4-52's hostile patterns aren't in A16; a failure there would be P2.1's matcher backtracking, not O4's loop. | Both run under the noisy-runners rule. If either bound proves wrong once code exists, it goes back to the planner, never edited by the coder. |
-| Q7 | A refused clone root or run file makes every change check config, but with no changes the flag is `none` (X7), so a broken root gives no signal on an empty task. Intended? | `none` with no changes and no edits (T-O4-22, 23). |
-| Q8 | C4's list is closed: control characters other than NUL (tab, U+0001, U+202E) and a leading space are not malformed. Intended? git can store such names, and Windows can create most of them. | Not malformed; matched normally (T-O4-28). |
-| Q9 | M3 trims trailing dots and spaces, so `tests./a.rs` and `tests /a.rs` match `tests/**`, and a root component `c1.` equals `c1` (T-O4-15, 24). Git stores them as different paths from `tests/a.rs`. Confirm the key rule applies to change paths and to the root comparison of Z4. | Keys apply to both. |
-| Q10 | M5: a run file the engine reported as a folder (A1 S2b) "matches no change" below it, but a change with the same keys (a `typeChanged` entry at that path) matches by M5's equality. | It matches: check config (T-O4-20). |
+- **Q1** Which side of AGY-O4-P1 is the default: FOLLOWS AGY-O4-P1. G8's decided text, option (b), stands until Paril rules; tests keep both answers (T-O4-48, 49).
+- **Q2** Paths below a no-slash pattern: TEST-ONLY. M1 and M4 are clear (P2.1's matcher, matched as a file, no resolver); the answers are pinned (T-O4-10). The user-facing gap is the new Paril item O4-T1 (T-O4-53, [PENDING O4-T1]).
+- **Q3** Paths in causes and sections: SETTLED as Z8 (G7, D2): carried exactly as given, keys only compare (SH-VERB, T-O4-15).
+- **Q4** Duplicate change entries: SETTLED as Z9 (D2): both kept, each once, each classed on its own (T-O4-46).
+- **Q5** Leading or trailing whitespace in an entry: SETTLED as Z10 (I2, O4-A12): refused by `validate_repo_glob` and so by the constructor; the caps stay O1's file checks (T-O4-05, 07, 09).
+- **Q6** The timing bounds: TEST-ONLY. 30 s best of 3 under the noisy-runners rule for A16 (T-O4-51); T-O4-52 stays a measured case outside A16, and a failure there is filed against P2.1's matcher, never edited by the coder.
+- **Q7** A refused root with no changes: TEST-ONLY. As written (I3, G4, X7): `none` with no change and no edit (T-O4-22, 23).
+- **Q8** Control characters and a leading space: TEST-ONLY. C4 is Paril's closed set; such paths are real, distinct paths, matched normally (T-O4-28).
+- **Q9** Trimmed keys: TEST-ONLY. M3's keys apply to change paths and to Z4's root comparison (T-O4-15, 24).
+- **Q10** A change at a folder run file's path: SETTLED as Z11 (M5): still that run file, so check config (T-O4-20).
