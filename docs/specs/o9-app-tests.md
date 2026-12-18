@@ -6,14 +6,16 @@ Test agent, 18 Dec. Source: `docs/specs/o9-app.md` at 43b72dd, read from the wor
 
 No O9 code exists. The only code file read is the existing vitest harness `app/src/tests/harness.tsx` (its `FakeRelay`, builders and helpers), read only to name realistic fixtures; no file under `app/src/ui`, `app/src/model`, `app/src/relay` or `crates/` was opened, and nothing was built or run.
 
-Rules marked "(Fable, 18 Dec; Paril may veto)" or "(Antigravity finding, Fable 18 Dec; Paril may veto)" are tested as written; the coverage table maps each to its cases, so a veto names the cases to change. Rules marked "(pending Paril, ...)" are tested at their provisional default and tagged:
+Rules marked "(Fable, 18 Dec; Paril may veto)" or "(Antigravity finding, Fable 18 Dec; Paril may veto)" are tested as written; the coverage table maps each to its cases, so a veto names the cases to change.
 
-- **[PENDING O9-P1]** every exact string. The whole Appendix waits on Paril, so every exact-text assertion below cites an Appendix id, and the test files hold the text in one copy table (see "Copy used in assertions"). An edit by id changes that table only, not a case.
-- **[PENDING O9-P2]** no "Let the agent run these checks without asking" tick on the form or the settings page (S12, F10).
-- **[PENDING O9-P3]** S6's quiet line and its "Read the notice" button.
-- **[PENDING O7-P1]** C5's "Review the draft" card in place of Set up.
-- **[PENDING O6-P1]** V4's hidden secret-named file with "Show this file".
-- **[PENDING O4-T1]** Fable recommends a hint line on the glob fields (S4, F3) that a bare folder name such as `tests` matches nothing below it. Not in the spec yet; if Paril agrees, T-O9-13 and T-O9-88 gain an assertion for its string.
+Paril answered every open item on 18 Dec by accepting the reviewer's recommendation (spec at 69c1316: "(pending Paril, X)" became "(Paril, 18 Dec, X)"). Each matches what the cases already tested, so the earlier PENDING tags are dropped:
+
+- **O9-P1** (the copy appendix, approved as written with Fable's corrections and the later additions, A-1, I-6's `ioError`, I-9 and V-3's two `testChange` lines): every exact-text assertion cites an Appendix id, and the test files hold the text in one copy table (see "Copy used in assertions"). Paril has not yet read the strings, so an edit by id later changes that table only, not a case.
+- **O9-P2** (a): no "Let the agent run these checks without asking" tick on the form or the settings page (S12, F10; T-O9-24, 93).
+- **O9-P3** (a): S6's quiet line and its "Read the notice" button (T-O9-30).
+- **O7-P1** (a) with Fable's addition: C5's "Review the draft" card in place of Set up (T-O9-71).
+- **O6-P1** (c): V4's hidden secret-named file with "Show this file" (T-O9-112).
+- **O4-T1** (b): a hint line on the glob fields (S4, F3). Its string is not yet in S4, F3 or the Appendix, so the case that needs it (T-O9-130) is tagged **[PENDING O4-T1 copy]** and asserts the line's presence only.
 
 ## Conventions used by every case
 
@@ -76,9 +78,9 @@ Names are placeholders; automation maps them to the real ones without changing a
 - **Review cards** (O6 K1): **RC-AP** level `approve`, one task `t1` with summary `Fixed the login bug.` and `agentReview { level: "approve", reason: "Touches auth." }`, reasons `[{ row: "criticalPath", level: "inspect", paths: ["src/auth/a.ts"], omitted: 0 }]`, sections `rest` with `src/a.ts` (modified), mode `auto`. **RC-IN** level `inspect`, sections `criticalPaths` (flagged, `src/auth/a.ts`), `weakenedTests` (flagged, `tests/a.test.ts`), `rest` (`src/b.ts`). **RC-IN0** level `inspect`, sections `testsAndCheckConfig` (not flagged, `jest.config.js`), `rest` (`src/c.ts`), none flagged.
 - **USG3** = A4's USG plus `completionJudge: { calls: 2, inputTokens: 9000, cachedInputTokens: null, outputTokens: 40 }`.
 
-### Copy used in assertions [PENDING O9-P1]
+### Copy used in assertions (O9-P1, Paril 18 Dec)
 
-The test files hold one copy table with each Appendix string verbatim, by id: S-1 to S-48, H-1 to H-8, R-1 to R-16, C-1 to C-6, B-1 to B-6, F-1 to F-10, G-1 to G-13, V-1 to V-15, I-1 to I-9, and A-1's singular forms. Where an id holds several strings separated by ` · `, a case names the one it uses ("G-1#2" = the second string of G-1; ids such as V-13a or G-9a are the Appendix's own). `<…>` slots are filled as the case says and escaped (E1). A4's strings (the notice, mode labels, `Agent:`/`Judge:` usage lines) come from A4's copy table, and P2.6's (R1's rules line, request errors, T4's key rules) from P2.6's. Where the spec reuses another method's line (G8's `workspaceBusy`, `commitFailed` and `shuttingDown` reuse `task.markDone`'s lines; V6's `shuttingDown` and S9's `unknownProject` reuse P2.6's lines) or a string is not yet approved (I4's `ioError` and `timedOut`, E5's general line until then), a case asserts a non-empty plain line with no raw reason, code or JSON, not a distinct one (test-question ruling, SQ3).
+The test files hold one copy table with each Appendix string verbatim, by id: S-1 to S-48, H-1 to H-8, R-1 to R-16, C-1 to C-6, B-1 to B-6, F-1 to F-10, G-1 to G-13, V-1 to V-15, I-1 to I-9, and A-1's singular forms. Where an id holds several strings separated by ` · `, a case names the one it uses ("G-1#2" = the second string of G-1; ids such as V-13a or G-9a are the Appendix's own). `<…>` slots are filled as the case says and escaped (E1). A4's strings (the notice, mode labels, `Agent:`/`Judge:` usage lines) come from A4's copy table, and P2.6's (R1's rules line, request errors, T4's key rules) from P2.6's. Where the spec reuses another method's line (G8's `workspaceBusy`, `commitFailed` and `shuttingDown` reuse `task.markDone`'s lines; V6's `shuttingDown` and S9's `unknownProject` reuse P2.6's lines) a case asserts a non-empty plain line with no raw reason, code or JSON, not a distinct one (test-question ruling, SQ3).
 
 ### Shared assertions
 
@@ -174,7 +176,7 @@ Every [A] case also checks, at its end:
 - Runs: [A].
 
 **T-O9-13 Glob lists and the empty-surface line**
-- Verifies: S4, S-15, [PENDING O4-T1].
+- Verifies: S4, S-15 (the O4-T1 hint line: T-O9-130).
 - [A] Test files, Check config, Critical paths and Ignored files to copy each show one entry per row with Add and Remove; Add then typing `src/**` and Save sends it as one array entry.
 - [A] S-15 shows when Test files and Check config are both empty (DEF), and not when either has one entry. Removing the last entry of both makes it appear before any Save.
 - Runs: [A].
@@ -257,7 +259,7 @@ Every [A] case also checks, at its end:
 - Runs: [A].
 
 **T-O9-24 What the page leaves out**
-- Verifies: S12, F10, O1 C7, [PENDING O9-P2].
+- Verifies: S12, F10, O1 C7, O9-P2 (Paril, 18 Dec).
 - [A] PAGE and FORM have no control labelled or describing: a completion judge on/off, isolation, a test writer, plan review, preferences, a shell choice, an install time limit, or "run these checks without asking" (any tick whose label contains "without asking").
 - Runs: [A].
 
@@ -288,7 +290,7 @@ Every [A] case also checks, at its end:
 - [A] p2 acknowledged at `V`: picking Auto opens no dialog, sends nothing, and shows Auto unsaved.
 - Runs: [A].
 
-**T-O9-30 The line for an Auto default not taken [PENDING O9-P3]**
+**T-O9-30 The line for an Auto default not taken (O9-P3, Paril 18 Dec)**
 - Verifies: S6, N6, O9-A3.
 - [A] CFG-A with `defaultMode: "auto"`, availability `on`, stale acknowledgement: S-32 and S-33 show under the control. S-33 opens NOTICE; TURNON sends `autoNotice.acknowledge`; after the `autoNotice.status` the line goes, the control still shows Auto, and Save stays disabled (the draft is unchanged).
 - [A] The same with availability `off`: S-31 shows, no S-33 and no S-32; the control still shows Auto though it can't be picked.
@@ -556,7 +558,7 @@ Every [A] case also checks, at its end:
 - [A] Type and send a message in c1: the card goes from c1. Create a new chat c4 of p1 (still `exists: false`): c4 shows the card.
 - Runs: [A].
 
-**T-O9-71 An unreviewed draft is offered in place of Set up [PENDING O7-P1]**
+**T-O9-71 An unreviewed draft is offered in place of Set up (O7-P1, Paril 18 Dec)**
 - Verifies: C5, C-5.
 - [A] o1 holds an `onboardingProposal` (PROP), p1 still `exists: false`, o1 finished: c1's card shows C-5's line and its "Review the draft" button, and no Set up. The button opens FORM for o1's proposal (`proposalChatId` o1, `returnChatId` c1, D); no `onboarding.start` is sent.
 - [A] After the form's Skip or Accept writes the config (`exists: true`), no card shows.
@@ -588,7 +590,7 @@ Every [A] case also checks, at its end:
 
 **T-O9-76 The proposal row**
 - Verifies: B4, O7 W1, O9-A7.
-- [A] `proposalEv` with PROP shows B-4 filled with exactly `2 tests, 1 constraint, 2 test-file patterns, 1 check-config pattern, 1 critical path, an install command, 1 ignored-file pattern` (B-4a's order, joined by a comma and a space, singular forms from A-1 at 1) and B-5 (test-question ruling, SQ14; [PENDING O9-P1] for the singulars). PROP0 shows B-4b and B-5.
+- [A] `proposalEv` with PROP shows B-4 filled with exactly `2 tests, 1 constraint, 2 test-file patterns, 1 check-config pattern, 1 critical path, an install command, 1 ignored-file pattern` (B-4a's order, joined by a comma and a space, singular forms from A-1 at 1) and B-5 (test-question ruling, SQ14; singulars from A-1). PROP0 shows B-4b and B-5.
 - [A] A proposal with only `test: [{ unit, pnpm test }]` and `install: null`: B-4 filled with exactly `1 test`; no zero count and no install item.
 - [A] B-5 opens FORM; Close; B-5 again opens FORM again with the same items, unticked. Opening sends no method with the proposal or its ids.
 - Runs: [A].
@@ -694,7 +696,7 @@ Every [A] case also checks, at its end:
 - [A] Ticks and edits made before Skip or Close are gone when the form is opened again.
 - Runs: [A].
 
-**T-O9-93 What the form leaves out [PENDING O9-P2]**
+**T-O9-93 What the form leaves out (O9-P2, Paril 18 Dec)**
 - Verifies: F10, Q3.
 - [A] FORM has no preferences box (no text area other than the criteria box and item fields) and no tick whose label contains "without asking".
 - Runs: [A].
@@ -770,7 +772,7 @@ Every [A] case also checks, at its end:
   | --- | --- |
   | LT-P, LC-F (2) | `Tests passed` · `Constraints failed: types` · `after 2 failed runs` |
   | LT-N (0) | `Tests not run: you declined a check`, no "after" item |
-  | tests failed with checks `unit` passed, `e2e` timedOut (1) | `Tests failed: e2e` (the first check whose `result` isn't `passed`) · `after 1 failed run` (A-1, [PENDING O9-P1]) |
+  | tests failed with checks `unit` passed, `e2e` timedOut (1) | `Tests failed: e2e` (the first check whose `result` isn't `passed`) · `after 1 failed run` (A-1) |
   | LT-P, LJ(passed, `{ result: "done" }`) | … `Judge: done` |
   | LJ(failed, `{ result: "notDone", reasons }`) | `Judge: not done` |
   | LJ(disputed, `{ result: "notDone", reasons }`) | `Judge: still not done` |
@@ -812,7 +814,7 @@ Every [A] case also checks, at its end:
 **T-O9-109 The header and reasons**
 - Verifies: V2, O6 F8, O9-A15.
 - [A] RC-AP with one task: V-1#1 with the folder `C:\work\beta` escaped; with two tasks: V-1#2. RC-IN: V-2. RC-IN0: V-2a.
-- [A] One line per reason by `row` in V-3's words: each of `criticalPath`, `testChange`, `riskyPath`, `judge` `disputed`, `judge` `couldNotRun`, `layerNotRun` `tests`, `configHeld`, `struggle` × four details, `agent`, `minimum`, `testChange` with `detail: "agentWrite"` and with `detail: "outside"` (V-3's two new lines, O6 fix 1, [PENDING O9-P1]), and an unknown row (`"zzz"`) reading the general V-3 line. A reason with 100 paths and `omitted: 7` shows the 100 paths escaped and V-7#2 with `7`.
+- [A] One line per reason by `row` in V-3's words: each of `criticalPath`, `testChange`, `riskyPath`, `judge` `disputed`, `judge` `couldNotRun`, `layerNotRun` `tests`, `configHeld`, `struggle` × four details, `agent`, `minimum`, `testChange` with `detail: "agentWrite"` and with `detail: "outside"` (V-3's two new lines, O6 fix 1), and an unknown row (`"zzz"`) reading the general V-3 line. A reason with 100 paths and `omitted: 7` shows the 100 paths escaped and V-7#2 with `7`.
 - Runs: [A].
 
 **T-O9-110 Each task: strip, judge, then the agent**
@@ -829,7 +831,7 @@ Every [A] case also checks, at its end:
 - [A] `binary: true`: V-8#1. `cut: true`: the text, then V-8#4. `unknownPath`: V-8#5. `unknownCard`: V-13#2. `readOnly`: V-8#6. Another error: V-8#6 (test-question ruling, SQ3).
 - Runs: [A].
 
-**T-O9-112 A secret-named file needs one click [PENDING O6-P1]**
+**T-O9-112 A secret-named file needs one click (O6-P1, Paril 18 Dec)**
 - Verifies: V4, N1, D, O9-A15.
 - [A] `review.diff` answers `{ secret: true, text: undefined }` for `.env.local`: the name, V-8#2 and V-8#3. V-8#3 sends one `review.diff` with `reveal: true`; the text shows escaped. A second click, a reconnect and a replay send no further `reveal: true`.
 - [A] After `rcAnswered` folds the card, or after leaving the chat and coming back, the revealed text is not in the document or in `store.getSnapshot()` (searched for its canary), and the file shows V-8#2 again.
@@ -897,7 +899,7 @@ Every [A] case also checks, at its end:
   | --- | --- |
   | `passed`, `changed` 3 paths | I-3#1 with `3` |
   | `passed`, `changed` empty, no `installCommit` | I-3#2 (test-question ruling, SQ7) |
-  | `passed`, `changed` 1 path | A-1's I-3 form ([PENDING O9-P1]) |
+  | `passed`, `changed` 1 path | A-1's I-3 form |
   | `failed`, `exitCode` 1 | I-3#3 with `1`, then I-4 |
   | `timedOut` | I-3#4, I-4 |
   | `couldNotStart` (each of `keysUnreadable`, `commandTooLong`, `noShell`, `launchFailed`) | I-3#5, I-4 |
@@ -919,7 +921,7 @@ Every [A] case also checks, at its end:
 **T-O9-123 The ignored files report**
 - Verifies: I4, O2 P2, I10, F2, O9-A18.
 - [A] `report.ignored { copied: 2, bytes: 3_400_000, held: false, skipped: [{ path: "big.bin", reason: "sizeCap" }, { path: "many/", reason: "countCap", files: 25000 }, { path: "x", reason: "notIgnored" }, { path: "y", reason: "copyStopped" }, { path: "z", reason: "missing" }], capSkipped: 4, more: 6 }`: I-5#1 with `2` and the size; each skip with its reason (I-6's four, P2.6's copy for `missing`), paths escaped; I-8 with `4`; I-5#3 with `6`.
-- [A] A skip `{ path: "locked.db", reason: "ioError" }` and `timedOut: true` (test-question ruling, SQ6; [PENDING O9-P1]): the skip shows with I-6#5, and I-9 shows; until those strings are approved each is E5's general line, a non-empty plain line with no raw `ioError` or `timedOut`.
+- [A] A skip `{ path: "locked.db", reason: "ioError" }` and `timedOut: true` (test-question ruling, SQ6; strings approved with O9-P1): the skip shows with I-6#5, and I-9 shows; no raw `ioError` or `timedOut`.
 - [A] `held: true`: I-5#2 and no skip list.
 - Runs: [A].
 
@@ -975,17 +977,24 @@ Every [A] case also checks, at its end:
 - [R] Each PR carries before and after screenshots from `scripts/tests/ui-shots.ps1` (U0) for its views.
 - Runs: [R].
 
-**T-O9-129 Singular forms at exactly 1 [PENDING O9-P1]**
+**T-O9-129 Singular forms at exactly 1 (A-1, O9-P1)**
 - Verifies: E5, A-1 (test-question ruling, SQ4: every counted string has a singular form, used at exactly 1).
 - [A] Each counted string at 1 shows A-1's form, and at 2 its plural: B-4a (T-O9-76); V-7 `1 file` and `and 1 more` (a section with one path; a reason with `omitted: 1`); G-12 `1 call` (`completionJudge.calls: 1`); G-9 `after 1 failed run`; I-3's passed line with one changed path; I-5 `1 ignored file copied, <size>` and `and 1 more not listed`; I-8 `and at least 1 more left out by the limit`.
 - [A] G-3#2 at `failedRuns: 1` (T-O9-99) and A4 U1's `1 call` on the Agent and Judge lines are unchanged.
+- Runs: [A].
+
+**T-O9-130 The hint on glob fields [PENDING O4-T1 copy]**
+- Verifies: S4, F3, O4-T1 (Paril, 18 Dec, (b)).
+- [A] On PAGE, each of the four glob lists (Test files, Check config, Critical paths, Ignored files to copy) shows one hint line, a non-empty plain line, that is not S-14, S-15, S-17 or S-30. On FORM, each glob item list and the Add your own glob field show the same line.
+- [A] The line shows whatever the entries are (empty list, a bare `tests`, `tests/**`): it is a static hint, and no `projectConfig.set` or other method is sent by it.
+- [A] Once the string is in the Appendix: its exact text (O4's draft "To cover a folder, end it with / or /**" until then is not asserted).
 - Runs: [A].
 
 ---
 
 ## Count
 
-129 cases: 4 fixture and hygiene, 28 settings page, 9 held card, 12 rules list, 10 rules wire, 8 onboarding card, 5 onboarding chat, 17 form, 14 gate, 12 review card, 4 install line, 6 escaping and copy.
+130 cases: 4 fixture and hygiene, 28 settings page, 9 held card, 12 rules list, 10 rules wire, 8 onboarding card, 5 onboarding chat, 17 form, 14 gate, 12 review card, 4 install line, 7 escaping and copy (with the O4-T1 hint).
 
 ## Coverage map (spec clause to cases)
 
@@ -1004,7 +1013,7 @@ Every [A] case also checks, at its end:
 | S1 | 05, 06 |
 | S2 | 05 |
 | S3 | 07, 08, 09, 10 |
-| S4 | 11, 12, 13 |
+| S4 | 11, 12, 13, 130 |
 | S5 | 25, 26, 27, 28, 29, 87 |
 | S6 | 30 |
 | S7 | 08, 09, 14, 15, 16, 17, 31 |
@@ -1042,7 +1051,7 @@ Every [A] case also checks, at its end:
 | B4 | 76 |
 | F1 | 77 |
 | F2 | 78, 81, 82, 83 |
-| F3 | 78, 79, 80, 81 |
+| F3 | 78, 79, 80, 81, 130 |
 | F4 | 79, 80 |
 | F5 | 79, 84, 85, 86 |
 | F6 | 81, 87 |
@@ -1112,12 +1121,12 @@ Every [A] case also checks, at its end:
 | O9-A17 | 118, 119 |
 | O9-A18 | 120, 121, 123 |
 | O9-A19 | 01, 02, 04, 127 |
-| O9-P1 | every exact-text assertion; 128; A-1 singulars 76, 104, 121, 129; I-6#5 and I-9 123; V-3's `testChange` details 109 |
-| O9-P2 | 24, 93 |
-| O9-P3 | 30 |
-| O7-P1 | 65 (last row), 71 |
-| O6-P1 | 112 |
-| O4-T1 | 13, 88 (assertion added only if Paril agrees) |
+| O9-P1 (Paril, 18 Dec) | every exact-text assertion; 128; A-1 singulars 76, 104, 121, 129; I-6#5 and I-9 123; V-3's `testChange` details 109 |
+| O9-P2 (Paril, 18 Dec, (a)) | 24, 93 |
+| O9-P3 (Paril, 18 Dec, (a)) | 30 |
+| O7-P1 (Paril, 18 Dec, (a)) | 65 (last row), 71 |
+| O6-P1 (Paril, 18 Dec, (c)) | 112 |
+| O4-T1 (Paril, 18 Dec, (b)) | 130 [PENDING O4-T1 copy] |
 | Test-question rulings (Fable, 18 Dec): SQ1 to SQ18 | SQ1: 46, 47, 58; SQ2: 44; SQ3: 22, 102, 111, 115; SQ4: 76, 104, 121, 129; SQ5: 35; SQ6: 123; SQ7: 121; SQ8: 18; SQ9: 19; SQ10: 32; SQ11: 69; SQ12: 71, 92; SQ13: 104; SQ14: 76; SQ15: 34; SQ16: 04; SQ17: 42; SQ18: 118 |
 | Other packages' rulings touching O9 | O6 fix 1: 109; O7 fix 11: 32 |
 | O9-Q1 (RW) | 54 to 63 |
@@ -1147,7 +1156,7 @@ Not covered here, by design: the daemon behaviour behind each method (O1 to O8's
 - **SQ1** (list-side `rules.remove` and `hashMismatch`): SETTLED, fix 1. A list-side remove carries no `baseHash` and never answers `hashMismatch`; R-16 is `rules.add`'s only (T-O9-46, 47, 58).
 - **SQ2** (allow rule by `verdict` or display prefix): SETTLED, fix 2. Decided by `RuleView.verdict` being `allow` (T-O9-44).
 - **SQ3** (missing error lines): SETTLED, fix 3. No new string: `gate.answer`'s `workspaceBusy`, `commitFailed`, `shuttingDown` reuse `task.markDone`'s lines; `review.answer`'s `shuttingDown` P2.6's; `review.diff`'s `unknownCard` V-13#2 and `readOnly` V-8#6; `unknownProject` P2.6's request error copy. Tests assert a non-empty plain line, not a distinct one (T-O9-22, 102, 111, 115).
-- **SQ4** (plurals): FOLLOWS O9-P1. Every counted string has a singular form at exactly 1, proposed as A-1 (T-O9-76, 104, 121, 129, [PENDING O9-P1]).
+- **SQ4** (plurals): FOLLOWS O9-P1. Every counted string has a singular form at exactly 1, proposed as A-1 (T-O9-76, 104, 121, 129); A-1 approved with O9-P1 (Paril, 18 Dec).
 - **SQ5** (labels on the held card): SETTLED, fix 4. Field names by H-3, attributes by S-8, order by H-2's last line, knob values by S-19, S-22, S-26 (T-O9-35).
 - **SQ6** (`ioError`, `timedOut` in I4): SETTLED, fix 13, with strings following O9-P1 (I-6#5, I-9); E5's general line until approved (T-O9-123).
 - **SQ7** ("The install ran."): SETTLED, fix 5. `passed` with an empty `changed`, no install commit (T-O9-121).
