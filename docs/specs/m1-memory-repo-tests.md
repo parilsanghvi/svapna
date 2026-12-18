@@ -4,7 +4,7 @@ Test agent, 18 Dec. Source: `docs/specs/m1-memory-repo.md` at a02c853 on branch 
 
 No Rust or TypeScript code was read. To name realistic fixtures only, I looked at the folder listings of `crates/agent/tests/p2_2`, `crates/store/tests/p1_2` and `crates/policy/tests`, the first 30 lines of the P2.2 spy git (`crates/agent/tests/git_spy.rs`), and the conventions section of `docs/specs/p2.2-workspace-tests.md`. Nothing was built or run, and nothing in the spike folder was run.
 
-**Update for the spec at 2dbb6fe (18 Dec), Fable's rulings Z1 to Z36 on this document's 36 questions** (`E:\svapna-scratch\v2-plans\fable-m1-testq.md`), and M0-K follow-up 2 (the held config handle, at the end of `REPORT.md`). The eight cases whose default changed now follow the ruling: Q3 in T-M1-83, Q13 in T-M1-21, Q14 in T-M1-113, Q24 in T-M1-137, Q26 in T-M1-131, Q27 in T-M1-133 and T-M1-139, Q31 in T-M1-12, T-M1-22 and T-M1-146, and Q35 in T-M1-74. New rules are covered by T-M1-164 to T-M1-168 and by rows added to existing cases. Each question below is replaced by its ruling. One new question, Q37, came up.
+**Update for the spec at 2dbb6fe (18 Dec), Fable's rulings Z1 to Z36 on this document's 36 questions** (`E:\svapna-scratch\v2-plans\fable-m1-testq.md`), and M0-K follow-up 2 (the held config handle, at the end of `REPORT.md`). The eight cases whose default changed now follow the ruling: Q3 in T-M1-83, Q13 in T-M1-21, Q14 in T-M1-113, Q24 in T-M1-137, Q26 in T-M1-131, Q27 in T-M1-133 and T-M1-139, Q31 in T-M1-12, T-M1-22 and T-M1-146, and Q35 in T-M1-74. New rules are covered by T-M1-164 to T-M1-168 and by rows added to existing cases. Each question below is replaced by its ruling. One new question, Q37, came up; it is ruled as Z37 (409219f).
 
 **Pending marks.** A case resting on a provisional default the spec marks "(pending Paril, Qn)" is tagged `[PENDING Qn]`: Q10 and Q11 (the `codeRefs` fields and `immune`) and the Q9 add-on (grouping as a set of puts). Cases for M1-P4 are tagged `[PENDING M1-P4]`; they test Fable's option (a) as the spec words it and apply only if Paril takes (a). The numbers the spec calls "proposed" (G3's output caps, E5's per-object limits, F10's root texts that M2 pins) are tested as written; if they change, only the numbers in those cases change.
 
@@ -238,7 +238,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-22 A config change during a call can't land; G6 still compares**
 - Verifies: G6, G5 check 5 (held handle, Z31), M1-A2 ("A config changed during a call gives guardFailed afterwards", now prevented by the handle), D2, follow-up 2.
 - Steps: (a) SG `touch-config=update-index:[core] fsmonitor = <marker>` during a write. (b) A session running past its first answer (handle released, HC); the test appends `[core] fsmonitor = <marker>` to `config`; then a write.
-- Expect: (a) SG logs the append refused (access denied); `config` is byte-identical to L4; SEAM-GUARDLOG shows G6's compare after `update-index` and after every other process, each finding no change; the write succeeds; no marker. (b) the append lands (the session read its config at start, so nothing in it changes); the write's first check 5 rewrites `config` with a diagnostics line before any process; no marker. The `configChangedDuringCall` outcome is no longer reachable by any planting a test can do; G6's compare is asserted to run, and Q37 covers a handle svapna can't take.
+- Expect: (a) SG logs the append refused (access denied); `config` is byte-identical to L4; SEAM-GUARDLOG shows G6's compare after `update-index` and after every other process, each finding no change; the write succeeds; no marker. (b) the append lands (the session read its config at start, so nothing in it changes); the write's first check 5 rewrites `config` with a diagnostics line before any process; no marker. The `configChangedDuringCall` outcome is no longer reachable by any planting a test can do; G6's compare is asserted to run, and T-M1-165 covers a handle svapna can't take (Z37).
 - Runs: [U] needs git.
 
 **T-M1-23 G7: the session form**
@@ -285,9 +285,9 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Runs: [U] needs git.
 
 **T-M1-165 svapna can't take the read-only handle**
-- Verifies: G5 check 5 (Z31), Q37.
-- Steps: a helper process holds `config` open with write access and read sharing; then a write, `history` and `gc`.
-- Expect (default, Q37): no process starts; memory is `unavailable { guardFailed { check: 5 } }` with a diagnostics line; nothing is written. After the helper closes, `recheck()` gives `ok`.
+- Verifies: G5 check 5 (Z31, Z37: a sharing violation on the handle is tried again up to 3 times, 50 ms apart, then `guardFailed { check: 5 }` with no process).
+- Rows, each on a write, `history` and `gc`, on FC (paused clock, no wall-clock sleep): (a) SEAM-FS gives a sharing violation on the first open of `config`'s handle only, so the second try succeeds; (b) a sharing violation on the first 3 opens; (c) a real helper process holds `config` open with write access and read sharing for the whole call (every open fails); then the helper closes and `recheck()`.
+- Expect: (a) and (b) the call goes on and succeeds, with FC advanced by 50 ms per retry (50 ms for (a), 150 ms for (b)), and the state stays `ok`. (c) four opens, FC advanced by 150 ms, then `unavailable { guardFailed { check: 5 } }` with a diagnostics line; no process starts and nothing is written; after the helper closes, `recheck()` gives `ok` (Z37).
 - Runs: [U] needs git.
 
 **T-M1-166 The session form has no total output cap**
@@ -1302,7 +1302,7 @@ These cases apply only if Paril takes Fable's option (a). Placeholder API: `star
 | M1-P4 `[PENDING M1-P4]` | 161, 162, 163 |
 | Errors | `held { live: LiveRef }` 87, 96, 104, 114, 126; `unavailable` 88; `notHeld` 128, 136; `noLast` 136; `notNow` 145, 88, 167; `staleBase` 96, 107; `staleAcknowledge { live: LiveRef }` 128, 136, 168; `emptyChange`, `noChange`, `notFound` 94; `invalidChange` 94, 95; `invalidPath` 31, 97, 74; `notCanonical` 39 to 47, 52, 97 (id against file stem 47; `v = 1` not first 40); `newerFormat` 40, 97, 21, 114, 123; `tooLarge` 38, 71, 72; `unreadable` 62, 75; `unreadable { what: live }` 127, 168; `checkFailed` 98, 131 (with parse failures); `git` 28, 150; `io` 103, 80 (inside each operation); `unavailable { guardFailed { check: 5 } }` 21, 165; `unavailable { guardFailed { check: "template" } }` 34; `unavailable { corruptObject }` from `live` 83; `GitError::NotAllowed` 24, 28 |
 | M0-K facts | K1.1 104; K1.3 83; K1.5 64, 65; K1.6 58, 61; K1.8 104, 118; K1.9 118, 150; K1.10 81, 80, 58; K2.1 17, 20, 127; K2.1a 16, 100; K2.3 11; K2.4 25; K2.5 73, 71; K2.6 26; K2.7 12, 25; T2 111; T3 125; follow-up cases A, C, E to H 146, 147, 09; follow-up 2 (held config) 12, 22, 146, 164 |
-| Rulings Z1 to Z36 | Z1 133; Z2 89; Z3 83; Z4 80; Z5 79; Z6 65; Z7 68; Z8 72; Z9 07, 166; Z10 08; Z11 24, 28; Z12 21; Z13 20, 21; Z14 113; Z15 113; Z16 34; Z17 47; Z18 40; Z19 44, 49; Z20 49; Z21 94, 95; Z22 108; Z23 86, 87, 128, 168; Z24 137, 158; Z25 127, 168; Z26 131; Z27 133, 139; Z28 88, 145; Z29 145, 167; Z30 123; Z31 12, 22, 146, 164, 165; Z32 55; Z33 124; Z34 163 `[PENDING M1-P4]`; Z35 74; Z36 85 |
+| Rulings Z1 to Z37 | Z1 133; Z2 89; Z3 83; Z4 80; Z5 79; Z6 65; Z7 68; Z8 72; Z9 07, 166; Z10 08; Z11 24, 28; Z12 21; Z13 20, 21; Z14 113; Z15 113; Z16 34; Z17 47; Z18 40; Z19 44, 49; Z20 49; Z21 94, 95; Z22 108; Z23 86, 87, 128, 168; Z24 137, 158; Z25 127, 168; Z26 131; Z27 133, 139; Z28 88, 145; Z29 145, 167; Z30 123; Z31 12, 22, 146, 164, 165; Z32 55; Z33 124; Z34 163 `[PENDING M1-P4]`; Z35 74; Z36 85; Z37 165 |
 
 Not covered here, by design: the checks themselves, the resolver and its staleness (M2); the root slot, the memory tools and task records (M3); the protocol, start-up wiring, `gc` scheduling, `protected` setting and the acknowledge card's diff (M4, M5); purge and whole-commit restore (Q22, Q23, pending).
 
@@ -1349,8 +1349,8 @@ Fable ruled on Q1 to Q36 (`E:\svapna-scratch\v2-plans\fable-m1-testq.md`); the p
 | Q35 | Z35: `history` takes a `MemoryPath`; anything else is `invalidPath` before any process. The literal run after `--` is tested at the runner. | 74 |
 | Q36 | Z36: not usable. | 85 |
 
-New question from this update:
+The question from this update, ruled in 409219f:
 
-| Q | Question | Default tested |
+| Q | Ruling | Cases |
 | --- | --- | --- |
-| Q37 | Z31 holds `config` open with read sharing only. If svapna can't open that handle, because another process already has `config` open for writing, what does the guarded call do? | No process starts; `unavailable { guardFailed { check: 5 } }`; `recheck()` recovers once the other handle closes (T-M1-165). |
+| Q37 | Z37 (409219f): a sharing violation opening `config`'s handle is tried again up to 3 times, 50 ms apart, then gives `unavailable { guardFailed { check: 5 } }` with no process started. | 165 |
