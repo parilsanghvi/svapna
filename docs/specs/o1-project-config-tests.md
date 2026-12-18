@@ -1,11 +1,12 @@
 # O1 the project config store and protocol: test cases (written from the spec, before any code)
 
-Test agent, 18 Dec. Source: `docs/specs/o1-project-config.md` at d61dda3 (`E:\svapna-scratch\v2-o1t`, branch `claude/project-thread-axxeo8-o0s`), with Paril's decisions O1-Q1 to O1-Q14, the reviewer's settled items Z1 to Z13 and the open item AGY-O1-P1. Also used, from the same worktree: `docs/deep-dives/onboarding-and-gates.md` sections 1, 2, 5 and 6, `docs/plans/v2.3-packages.md` (O1 and the order), `docs/architecture.md` section 3, `docs/development-process.md` "Testing", and only the clauses O1 cites from P2.4 (R1 to R7, C1 to C3), P1.2 (D4, D6, R5, R6, S13, S35, N1), P1.4 (C1, C4, H10), P1.3 V12, P1.6 I2, P1.1 L5 and A3 (M4, M5). The house format is that of `a2-judge-tests.md`, `a3-auto-flow-tests.md` and `p2.4-tools-permissions-tests.md`. To name realistic test targets I listed the folder names under `crates/*/tests/` (for example `crates/daemon/tests/p2_4/`, `crates/policy/tests/a1/`, `crates/policy/tests/a1_golden/`); I opened no file there. No Rust or TypeScript file was read, no file under `crates/` or `app/src/` was opened, and nothing was built or run.
+Test agent, 18 Dec. Source: `docs/specs/o1-project-config.md` at d61dda3 (`E:\svapna-scratch\v2-o1t`, branch `claude/project-thread-axxeo8-o0s`), with Paril's decisions O1-Q1 to O1-Q14, the reviewer's settled items Z1 to Z13 and the open item AGY-O1-P1. **Aligned 18 Dec** with the spec at 04192dc, which adds Z14 to Z27 from Fable's rulings on this document's questions (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, O1); the rulings are in the last section. Also used, from the same worktree: `docs/deep-dives/onboarding-and-gates.md` sections 1, 2, 5 and 6, `docs/plans/v2.3-packages.md` (O1 and the order), `docs/architecture.md` section 3, `docs/development-process.md` "Testing", and only the clauses O1 cites from P2.4 (R1 to R7, C1 to C3), P1.2 (D4, D6, R5, R6, S13, S35, N1), P1.4 (C1, C4, H10), P1.3 V12, P1.6 I2, P1.1 L5 and A3 (M4, M5). The house format is that of `a2-judge-tests.md`, `a3-auto-flow-tests.md` and `p2.4-tools-permissions-tests.md`. To name realistic test targets I listed the folder names under `crates/*/tests/` (for example `crates/daemon/tests/p2_4/`, `crates/policy/tests/a1/`, `crates/policy/tests/a1_golden/`); I opened no file there. No Rust or TypeScript file was read, no file under `crates/` or `app/src/` was opened, and nothing was built or run.
 
 Cases for the open item AGY-O1-P1 test the spec's provisional defaults and are tagged **[PENDING P1]**:
 
 - **P1-cap**: the state file is read with a 2 MiB bound (H2). If Paril takes option (a), the bound becomes 3 MiB and the rows marked change as the case says.
 - **P1-crit**: W6 compares `criteria` literally, so a CRLF `criteria` echoed back with LF is a change. Under option (a), it would be no change.
+- **P1-read**: whether a `criteria` value read from a CRLF file holds CRLF or LF (added to AGY-O1-P1 by Fable's ruling on Q6). Until Paril rules, cases assert line breaks only through H6's and X2's normalised comparisons.
 
 ## Conventions used by every case
 
@@ -24,7 +25,7 @@ A case's last line, **Runs:**, gives its tags. Daemon cases belong in `crates/da
 ### The $0 rule and the clock
 
 - **No network, no model, no key.** Tt is the only agent transport; no case makes a model call or reads a key or the user's store.
-- **Paused clock.** FC is P1.2 S10's injected clock. The 2-second lock retry (P1.2 R6) and the state file's `at` are read on FC. No wall-clock bound is asserted. If R6's backoff turns out not to run on the injected clock (spec question Q16), the lock rows use the noisy-runners rule: the best of several runs and bounds of at least 10 times the expected time, never a ratio.
+- **Paused clock.** FC is P1.2 S10's injected clock. The 2-second lock retry (P1.2 R6) and the state file's `at` are read on FC. No wall-clock bound is asserted. P1.2 R6 owns the retry (Fable, Q16). If R6's backoff turns out not to run on the injected clock, the lock rows use the noisy-runners rule: the best of several runs and bounds of at least 10 times the expected time, never a ratio.
 - **Labs on the Dev Drive.** **TR**, the per-test lab, is `<CARGO_TARGET_TMPDIR>\svapna-lab\o1\<test name>-<n>`. A guard fails the test before it creates anything when TR resolves to the system drive. No case touches the real svapna home or `%USERPROFILE%`. Cleanup is link-safe and ends only processes the case started.
 
 ### The API the cases assume
@@ -143,7 +144,7 @@ Every [I] case also checks:
 
 **T-O1-07 A BOM and CRLF are accepted**
 - Verifies: C2, H1, O1-A2.
-- [U] FULL-CRLF, FULL-BOM and FULL-BOM-CRLF each read with values equal to FULL's, apart from the line break that ends `criteria` (spec question Q6).
+- [U] FULL-CRLF, FULL-BOM and FULL-BOM-CRLF each read with values equal to FULL's, apart from the line break that ends `criteria`, which is compared only after CRLF becomes LF **[PENDING P1]** (P1-read).
 - [I] The status `hash` for each is H(bytes) of that variant, BOM included, so all four hashes differ.
 - Runs: [U] + [I].
 
@@ -206,7 +207,7 @@ Every [I] case also checks:
 - Runs: [U].
 
 **T-O1-12 Check names**
-- Verifies: C3 (check `name`), C5, P4 (second occurrence for a duplicate), O1-A2.
+- Verifies: C3 (check `name`), Z17, C5, P4 (second occurrence for a duplicate), O1-A2.
 
 | `name` | Result |
 | --- | --- |
@@ -216,7 +217,7 @@ Every [I] case also checks:
 | `"a\nb"`; `"a\rb"` | `invalidValue`, `test[0].name` |
 | two tests named `unit` | `invalidValue`, `test[1].name` |
 | test `unit` and constraint `unit` | `invalidValue`, `constraint[0].name` |
-| test `Unit` and constraint `unit` | reads (pending Q4) |
+| test `Unit` and constraint `unit`; tests `é` (U+00E9) and `e\u0301` (e and a combining accent) | reads: names are compared exactly, by scalar values, case-sensitively, with no normalisation (Z17) |
 
 - Runs: [U].
 
@@ -237,7 +238,7 @@ Every [I] case also checks:
 - Runs: [U].
 
 **T-O1-14 The check `folder`**
-- Verifies: C3 (`folder`), Z1, O1-A2.
+- Verifies: C3 (`folder`), Z1, Z16, O1-A2.
 
 | `folder` | Result |
 | --- | --- |
@@ -249,14 +250,14 @@ Every [I] case also checks:
 | `..`; `..\\x`; `a/../b`; `a\\..\\b` | `invalidValue` |
 | `".. "`; `"a."`; `"a /b"`; `"a./b"`; `"a\\b."` | `invalidValue` (component ends in a dot or space) |
 | `a//b`; `a\\\\b`; `a/`; `a\\` | `invalidValue` (empty component) |
-| `./src`; `src/.` | `invalidValue` (pending Q3) |
+| `./src`; `src/.`; `a/./b` | `invalidValue` (only a folder that is exactly `.` may be `.`, Z16) |
 | `"a\nb"`; `"a\u0007b"` | `invalidValue` |
 
 - Expected: whether the folder exists is never checked here (O3's job): `does-not-exist` reads.
 - Runs: [U].
 
 **T-O1-15 `criteria`**
-- Verifies: C3 (`criteria`), C5, Z11, I2, Q12, O1-A2.
+- Verifies: C3 (`criteria`), C5, Z11, Z19, I2, Q12, O1-A2.
 
 | `criteria` | Result |
 | --- | --- |
@@ -268,7 +269,7 @@ Every [I] case also checks:
 | `"a\u0000b"`; `"a\u001bb"`; `"a\u007fb"`; `"a\u0085b"` | `invalidValue`, `criteria` |
 | `"a\u202eb\u200b"` (bidi and zero-width) | reads, kept as written |
 
-- [U] A multi-line `criteria` of 999 characters plus one CRLF (1,001 scalar values) is `invalidValue` (pending Q6).
+- [U] Each line break counts as one character toward the 1,000, whatever the file's line ends and whatever the TOML library returns (Z19). In an LF file and in a CRLF file, a multi-line `criteria` of 999 other characters plus one line break reads, and one of 1,000 other characters plus one line break is `invalidValue` `criteria`. The same holds for a basic string with an escaped `\r\n`: 999 plus `\r\n` reads.
 - Runs: [U].
 
 **T-O1-16 Check counts, at 20 and 21**
@@ -315,15 +316,15 @@ Every [I] case also checks:
 - Runs: [U] + [P] + [S].
 
 **T-O1-20 Control characters in every field**
-- Verifies: C5, Z11, O1-A2.
+- Verifies: C5, Z11, Z20, O1-A2.
 - [U] Each of U+0000, U+0001, U+0007, U+001B, U+007F, U+0080, U+0085 and U+009F, written as a TOML `\u` escape, makes the file `invalidValue` in each of: a check `name`, `command` and `folder`, `install`, `criteria`, and an entry of each glob list, with that field.
 - [U] A tab inside `command`, `install`, `criteria` and inside a `name` (not at its ends) reads. A raw tab in a glob reads or fails only by T-O1-18's rules.
 - [U] U+202E, U+2066, U+200B and U+FEFF inside `name`, `command`, `criteria` and a glob read, and the values hold them unchanged (they are escaped where shown, P2.6, which is O9's job).
-- [U] A control character in an unknown key's value (`futureKnob = "a\u0007b"`) reads, and the key is listed (pending Q7).
+- [U] C5 covers C3's fields only (Z20). A control character in an unknown key's value (`futureKnob = "a\u0007b"`) and in an unknown key's name (`"a\u0007b" = 1`) both read, and the key is listed with its name as written (escaping it on screen is O9 E1).
 - Runs: [U].
 
 **T-O1-21 Which problem is named first**
-- Verifies: P4 (problem order), Z10, O1-Q9.
+- Verifies: P4 (problem order), Z10, Z18, O1-Q9.
 
 | File | `problem` |
 | --- | --- |
@@ -337,8 +338,10 @@ Every [I] case also checks:
 | `gateRetries = 11` and `reviewMinimum = 5` | `invalidValue`, `gateRetries` |
 | `reviewMinimum = 5` and `test[0].command` missing | `invalidValue`, `test[0].command` |
 | `testFiles = [""]` and `criteria` with a lone CR | `invalidValue`, `criteria` |
-| 21 tests, the third with a 501-character command | `invalidValue`, `test` (pending Q5) |
-| `test[0].timeoutMinutes = 0` and `test[1].name = ""` | `invalidValue`, `test[0].timeoutMinutes` (pending Q5) |
+| 21 tests, the third with a 501-character command | `invalidValue`, `test` (the count first, Z18) |
+| `test[0].timeoutMinutes = 0` and `test[1].name = ""` | `invalidValue`, `test[0].timeoutMinutes` (each test in turn, Z18) |
+| `test[0].folder = ".."` and `test[0].command` of 501 characters | `invalidValue`, `test[0].command` (attributes as name, command, folder, timeoutMinutes, Z18) |
+| tests `a`, `b`, `a`, with `test[2].timeoutMinutes = 0` | `invalidValue`, `test[2].name` (the duplicate, at the second occurrence's `name`, Z18) |
 | `constraint[0].name = ""` and `test[3].folder = ".."` | `invalidValue`, `test[3].folder` |
 
 - Runs: [U] + [I] (first three rows).
@@ -435,7 +438,7 @@ Every [I] case also checks:
 - Runs: [U].
 
 **T-O1-32 Glob and check changes**
-- Verifies: H6 (glob and check bullets, added and removed checks), Z3, O1-A3.
+- Verifies: H6 (glob and check bullets, added and removed checks), Z3, Z14, Z15, Z17, O1-A3.
 - [U] Globs: reordering `testFiles` is no change. Adding `b/**` and `a/**` and removing `spec/**` gives `added a/**`, `added b/**`, `removed spec/**`, sorted within the field.
 - [U] Checks, from SMALL:
   - `e2e`'s command changed: one `{test, e2e, command, changed, before "pnpm e2e", after "pnpm e2e --ci"}`.
@@ -444,7 +447,9 @@ Every [I] case also checks:
   - `lint` removed: three `removed` entries with `before` `"pnpm lint"`, `"."`, `"10"`.
   - `unit` renamed `unit-fast`: `unit`'s three `removed` and `unit-fast`'s three `added`.
   - `lint` moved from `constraint` to `test`: three `removed` under `constraint` and three `added` under `test`.
-  - `unit` and `e2e` swapped: exactly one `{test, order, changed, before, after}` with no `check`. `before` names `unit` then `e2e`, and `after` names `e2e` then `unit` (encoding pending Q1).
+  - `unit` renamed `Unit`: a removal and an addition, as names are compared case-sensitively (Z17).
+  - `unit` and `e2e` swapped: exactly one `{field: test, attribute: order, change: changed, before: "unit\ne2e", after: "e2e\nunit"}` with no `check`: names joined by one LF, in run order (Z14).
+  - `order` is judged over the checks in both lists only (Z15): tests `a`, `b` becoming `a`, `c`, `b` give `c`'s three `added` and no `order`. Tests `a`, `b`, `c` becoming `c`, `a` give `b`'s three `removed`, then `order` with before `"a\nc"` and after `"c\na"`.
 - Runs: [U].
 
 **T-O1-33 Edits that change no value**
@@ -453,14 +458,22 @@ Every [I] case also checks:
 - Runs: [I].
 
 **T-O1-34 The order of a mixed change list**
-- Verifies: Z3, H6, P6.
-- [U] From SMALL to a config that changes `reviewMinimum`, removes `spec/**`, adds `copyIgnored [".env"]`, changes `e2e`'s command, adds a constraint `types` after `lint`, and changes `criteria`: the entries come as `test` (`e2e` command), `constraint` (`types` command, folder, timeoutMinutes), `criteria`, `testFiles`, `copyIgnored`, `reviewMinimum`.
-- [U] Where an `order` entry sits among its field's entries, and where removed checks sit, are pending Q2. The case asserts only that each field's entries are contiguous and that fields follow C3's order.
+- Verifies: Z3, Z14, Z15, H6, P6.
+- [U] From SMALL to NEW, where NEW has tests `e2e` (command `pnpm e2e --ci`), `unit` and a new `smoke` (`pnpm smoke`), in that order; constraint `types` (`pnpm tsc`) in place of `lint`; `criteria` `Tests and lint pass.`; `testFiles` `["B/**", "a/**", "tests/**"]`; `copyIgnored [".env"]`; and `reviewMinimum = "approve"`. `list_changes(SMALL, NEW)` is exactly, in this order (Z3, Z15):
+  1. `{test, e2e, command, changed, "pnpm e2e", "pnpm e2e --ci"}`
+  2. `{test, smoke, command, added, after "pnpm smoke"}`, then `folder` `"."`, then `timeoutMinutes` `"10"`
+  3. `{test, order, changed, before "unit\ne2e", after "e2e\nunit"}`
+  4. `{constraint, types, command, added, after "pnpm tsc"}`, `folder` `"."`, `timeoutMinutes` `"10"`
+  5. `{constraint, lint, command, removed, before "pnpm lint"}`, `folder` `"."`, `timeoutMinutes` `"10"`
+  6. `{criteria, changed, "Tests pass.", "Tests and lint pass."}`
+  7. `{testFiles, added, after "B/**"}`, `{testFiles, added, after "a/**"}`, `{testFiles, removed, before "spec/**"}` (sorted by glob text in scalar-value order, so `B` comes before `a`)
+  8. `{copyIgnored, added, after ".env"}`
+  9. `{reviewMinimum, changed, "auto", "approve"}`
 - Runs: [U].
 
 **T-O1-35 A deleted file with a recorded hash**
 - Verifies: H4, H6 (deleted file), H1, O1-A3.
-- [I] SMALL is acknowledged, then OUT-EDIT delete. `get` gives `changedOutside`, `exists: false`, `hash: null`, and `config` = DEF. `changes` lists each check's three attributes as `removed` with their `before` values, `criteria` changed to `""`, `removed` for `spec/**`, `tests/**` and `src/auth/**`, and `gateRetries` changed from `"3"` to `"2"`.
+- [I] SMALL is acknowledged, then OUT-EDIT delete. `get` gives `changedOutside`, `exists: false`, `hash: null`, and `config` = DEF. `changes` is, in this order: `unit`'s three `removed`, then `e2e`'s three (the recorded content's order, Z15), each with its `before` value; `lint`'s three under `constraint`; `criteria` changed to `""`; `removed` `spec/**` then `tests/**`; `removed` `src/auth/**`; and `gateRetries` changed from `"3"` to `"2"`.
 - [I] `view` gives `current` = DEF and `acknowledged` = SMALL.
 - Runs: [I].
 
@@ -472,7 +485,7 @@ Every [I] case also checks:
 - Runs: [I].
 
 **T-O1-37 A state file that counts as nothing recorded**
-- Verifies: H2, Z6, P2.4 R6, O1-A3.
+- Verifies: H2, Z6, Z23, P2.4 R6, O1-A3.
 - [I] CFG = FULL. ST is seeded before start with each row below. After start, `get` gives `changedOutside` with FULL's changes against DEF (as if no ST), and `view` gives `acknowledged: null`. With no CFG instead, each row gives `ok`, `exists: false`.
 
 | ST |
@@ -483,14 +496,15 @@ Every [I] case also checks:
 | `v: 2`; `v: "1"`; `v` missing; `v: 1.0` |
 | `hash: null` with a valid `text`; `text: null` with a valid `hash` |
 | a `text` that does not hash to `hash` (one byte changed) |
-| `hash` as the right digest in uppercase hex (pending Q11) |
+| `hash` as the right digest in uppercase hex (Z23) |
+| `at` missing; `at: 5`; `at: null` (Z23) |
 | a `text` of 1 MiB + 1 character whose hash matches |
 | a `text` with bad TOML whose hash matches |
 | a `text` with `gateRetries = 11` whose hash matches (fails C3) |
 | a `text` with no `v` whose hash matches |
 | a file of 2 MiB + 1 byte, otherwise valid **[PENDING P1]** (P1-cap: under option (a) this row moves to 3 MiB + 1) |
 
-- [I] The control: ST `{ v: 1, hash: H(FULL), text: FULL, at: "2026-12-18T09:00:00Z" }` gives `ok`.
+- [I] The controls give `ok`: ST `{ v: 1, hash: H(FULL), text: FULL, at: "2026-12-18T09:00:00Z" }`; the same with `at: "not a time"` (its format is not checked); the same with an extra key `note: 1` (ignored) (Z23).
 - Runs: [I].
 
 **T-O1-38 A large config's state file across a restart** **[PENDING P1]**
@@ -545,7 +559,7 @@ Every [I] case also checks:
 - Runs: [I].
 
 **T-O1-45 How each kind of field is edited**
-- Verifies: W6, P1.2 S35, O1-A5.
+- Verifies: W6, P1.2 S35, Z17, Z26, O1-A5.
 - [U] From FULL-NOTED, `edit_file` with:
   - the same values: the output equals the input byte for byte;
   - `install` changed: replaced in place, its line's comment kept;
@@ -555,7 +569,15 @@ Every [I] case also checks:
   - `unit tests` kept, with its command changed: its table keeps its comments and `retries = 1`;
   - checks sent in a new order: tables follow the order sent, each with its comments;
   - `types` removed: its table and the comment above it are gone;
-  - `unit tests` renamed `unit`: the old table (with `retries`) goes, and a new table without `retries` is added.
+  - `unit tests` renamed `unit`: the old table (with `retries`) goes, and a new table without `retries` is added;
+  - `unit tests` renamed `Unit Tests`: the same, since names match case-sensitively (Z17).
+- [U] Where a key the file lacked goes (Z26):
+  - FULL-NOTED with `defaultMode` and `escalation` removed, set to `acceptEdits` and `showPlan`: two new lines, `defaultMode` then `escalation` (C2's order), on their own lines after the last top-level key line (`copyIgnored`) and before the first table header;
+  - a file `v = 1` then `[[test]]` tables, given `copyIgnored`, `install` and `defaultMode`: three lines after `v = 1`, in the order `defaultMode`, `install`, `copyIgnored`;
+  - a file whose last top-level key is a multi-line `criteria`: the new line goes after its closing `"""`;
+  - a BOM and a leading comment block, then `v = 1`: the new line goes after `v = 1`, and the BOM and the comments stay first;
+  - `edit_file` called by itself on a document with no top-level key (a BOM, a comment block, then `[[test]]`; not a readable config, since it lacks `v`): the new line goes after the BOM and the comment block, before `[[test]]`.
+  Each output parses.
 - [U] From FULL-INLINE plus an unknown key `x = 1` in the inline test: the same values keep the inline bytes. A second test added rewrites the `test` list as `[[test]]` tables, keeping `x = 1` in the kept check's table, while the unchanged inline `constraint` list keeps its bytes.
 - [U] Removing the last test and the last constraint leaves `test = []` and `constraint = []`.
 - [U] A file `v = 1` with no line break, `gateRetries` set to 3: the new line uses LF.
@@ -563,9 +585,33 @@ Every [I] case also checks:
 - Runs: [U] + [P].
 
 **T-O1-46 A new file, golden bytes**
-- Verifies: W6 (new file), C2, Z12, O1-Q8, O1-A5.
-- [U] `render_new(DEF)` holds, in this order, one line each: `v = 1`, `defaultMode = "ask"`, `gateRetries = 2`, `escalation = "ask"`, `reviewMinimum = "auto"`, `criteria = ""`, `testFiles = []`, `checkConfig = []`, `criticalPaths = []`, `install = ""`, `copyIgnored = []`, `test = []`, `constraint = []`. It has no comment, no BOM and no CR, ends in one LF, and re-parses to DEF with no unknown keys. Its bytes are recorded as GOLD once (blank lines between groups, as in C2's example, pending Q17).
-- [U] `render_new` of FULL's values puts the keys in the same order, then FULL's `[[test]]` and `[[constraint]]` tables, every check attribute present (`folder`, `timeoutMinutes`). Re-parsing gives FULL's values, and the bytes are recorded as GOLD once.
+- Verifies: W6 (new file), C2, Z12, Z27, O1-Q8, O1-A5.
+- [U] `render_new(DEF)` has C2's key order and C2's blank line between groups (Z27), LF only, no BOM, no comment, ending in one LF:
+
+  ```toml
+  v = 1
+
+  defaultMode = "ask"
+  gateRetries = 2
+  escalation = "ask"
+  reviewMinimum = "auto"
+
+  criteria = ""
+
+  testFiles = []
+  checkConfig = []
+  criticalPaths = []
+
+  install = ""
+  copyIgnored = []
+
+  test = []
+  constraint = []
+  ```
+
+  It re-parses to DEF with no unknown keys. PR1's golden file pins the exact bytes (Z27). C2's example has no `test = []` line, so where the empty check lists sit is the golden file's, and a difference only there is not a failure of this case.
+- [U] `criteria` with no line break is a one-line basic string (`criteria = "Tests pass."`). With a line break it is a multi-line basic string (`criteria = """` ...), and it re-parses to the same value (Z27).
+- [U] `render_new` of FULL's values keeps the same order and groups, then FULL's `[[test]]` and `[[constraint]]` tables, every check attribute present (`folder`, `timeoutMinutes`). Re-parsing gives FULL's values, and the bytes are pinned by PR1's golden file.
 - Runs: [U].
 
 **T-O1-47 O7's Skip writes a file even when every value is a default**
@@ -627,8 +673,9 @@ Every [I] case also checks:
 - Runs: [I-K].
 
 **T-O1-56 A failed write leaves the old file**
-- Verifies: P5 (-32603), P1.2 R5.
-- [I] SEAM-WRITE-FAULT on the temporary write, then on the rename: each `set` gets -32603. CFG and ST are byte-identical. The state stays `ok` with the old hash, and NT holds (pending Q12 for the status and the temporary file).
+- Verifies: P5 (-32603), P1.2 R5, Z24.
+- [I] SEAM-WRITE-FAULT on the temporary write, then on the rename: each `set` gets -32603. CFG and ST are byte-identical, the record in memory is unchanged (the state stays `ok` with the old hash), no status reaches A or B, FL records nothing, and the temporary file is removed (NT) (Z24).
+- [I] The rename fails and removing the temporary file fails too: the leftover is ignored by `get`, `view` and the next `set` (which succeeds once the fault is cleared), and `list_projects` returns the same projects and warnings as without it (Z24).
 - Runs: [I].
 
 ---
@@ -688,7 +735,7 @@ Every [I] case also checks:
 - Verifies: P4 (fan-out, new connections), P2.4 R7, O1-A6.
 - [I] Every state or hash change (an outside edit noticed, a `set`, an `acknowledge`, a fix) reaches A, B and C once each.
 - [I] P is `changedOutside` and P2 is `unreadable` (both loaded), and P3 is `ok`. A new connection D gets exactly two statuses after hello, for P and P2.
-- [I] A project whose config no reader has loaded since start sends nothing to D (pending Q9).
+- [I] A project whose config no reader has loaded since start sends nothing to D (as written, H3 and P4; Fable's ruling on Q9).
 - [U] The status JSON for each state has exactly the keys P4 lists: `changes` only for `changedOutside`, `problem` only for `unreadable`, `unknownKeys` always, and `file` the absolute CFG path under SH.
 - Runs: [I] + [U].
 
@@ -750,12 +797,13 @@ Every [I] case also checks:
 - Runs: [U] + [I].
 
 **T-O1-72 Order, and empty sections left out**
-- Verifies: X2, O1-Q12, O1-A8.
+- Verifies: X2, Z22, O1-Q12, O1-A8.
 - [U] Constraints and critical paths only: `Constraints:\n- lint: pnpm lint\nCritical paths:\n- src/auth/**`.
 - [U] Criteria only: `Completion criteria:\n<text>`. Whitespace-only criteria leave the section out.
 - [U] `criteria` `"\r\n  Line one\r\n\r\nLine two  \r\n"` renders as `Line one\n\nLine two`. Its inner blank line is kept.
 - [U] Three tests `c`, `a`, `b` and globs `z/**`, `a/**` keep file order.
-- [U] Commands with outer spaces, tabs or bidi controls appear as stored (pending Q10).
+- [U] Values enter the slot verbatim, with no escaping (Z22): commands with outer spaces, tabs, U+202E or U+200B appear as stored.
+- [U] `criteria` holding the lines `Critical paths:` and `[cut: more settings than fit]` renders them verbatim inside the criteria section (Fable's ruling on Q13).
 - Runs: [U].
 
 **T-O1-73 An empty summary adds no slot**
@@ -889,9 +937,9 @@ Every [I] case also checks:
 - Runs: [I].
 
 **T-O1-90 One diagnostics line per change, never the content**
-- Verifies: R2, N7, P1.1 L5.
+- Verifies: R2, Z21, N7, P1.1 L5.
 - [I] With KFULL: each `set` that wrote, each `acknowledge` that recorded, and each state change found by a read adds exactly one DIAG line, holding the project id, the cause, the state, the old hash and the new hash. NL holds over the whole log.
-- [I] A refused `set` or `acknowledge` (each reason) logs no config content. The no-op `set` line count is pending Q8.
+- [I] A no-op `set` and a refused `set` (each reason) whose re-read found nothing add no DIAG line. A refused `set` whose re-read found an outside edit adds exactly one line, for the found change (Z21). No refused `set` or `acknowledge` logs config content.
 - Runs: [I].
 
 **T-O1-91 The only new stored data**
@@ -914,38 +962,44 @@ Every [I] case also checks:
   - `unreadable`, restart: still `unreadable`.
 - Runs: [I].
 
+**T-O1-93 The same glob twice in one list**
+- Verifies: C4, H6, Z25.
+- [U] `testFiles = ["a/**", "a/**"]` reads, and the value holds both entries.
+- [U] The count is of entries as written: 200 entries with duplicates read, and 201 entries with duplicates are `invalidValue` `testFiles`.
+- [I] `set` with `criticalPaths: ["x/**", "x/**"]` writes both entries, and `get` returns both.
+- [U] Lists are compared as sets: `["a/**"]` against `["a/**", "a/**"]` is no change, and `["a/**", "a/**"]` against `[]` is one `removed` `a/**`.
+- Runs: [U] + [I].
+
 ---
 
 ## Count
 
-92 cases, T-O1-01 to T-O1-92. [U]: 01, 03, 05, 07 to 21, 23, 26, 27, 30 to 32, 34, 45, 46, 65 to 69, 71, 72, 75 to 77, 80 to 82, 86, 88 (some with other parts). [P]: 19, 28, 45, 53, 70, 75. [I]: 01, 02, 04 to 07, 21 to 30, 33, 35 to 42, 44, 47 to 54, 56 to 67, 70, 71, 73 to 78, 84, 85, 87, 89 to 92. [I-K]: 43, 55. [S]: 19, 40, 43, 66, 68, 69, 77, 79, 83. [R]: 22, 69, 79. Cases tagged [PENDING P1]: 37 (last row), 38, 48 (last part).
+93 cases, T-O1-01 to T-O1-93. [U]: 01, 03, 05, 07 to 21, 23, 26, 27, 30 to 32, 34, 45, 46, 65 to 69, 71, 72, 75 to 77, 80 to 82, 86, 88, 93 (some with other parts). [P]: 19, 28, 45, 53, 70, 75. [I]: 01, 02, 04 to 07, 21 to 30, 33, 35 to 42, 44, 47 to 54, 56 to 67, 70, 71, 73 to 78, 84, 85, 87, 89 to 93. [I-K]: 43, 55. [S]: 19, 40, 43, 66, 68, 69, 77, 79, 83. [R]: 22, 69, 79. Cases tagged [PENDING P1]: 07 (P1-read), 37 (last row), 38, 48 (last part).
 
 ## Coverage map (spec clause to cases)
 
-C1: 01, 03, 04. C2: 05, 07, 46. C3: 05, 08 to 17, 21, 27, 86. C4: 17, 18, 19, 27. C5: 12, 13, 15, 20. C6: 26, 44, 45, 70. C7: 26. C8: 09 to 11, 21 to 25, 28. C9: 06, 92. H1: 07, 22 to 25, 29, 35. H2: 37, 38, 39, 59, 92. H3: 24, 40, 92. H4: 30, 33, 35, 36, 85. H5: 28 (state to readers), 74 (slot keeps acknowledged); the rest is O2, O3, O6 and O8. H6: 30 to 35. H7: 63, 85. H8: 41, 42, 53. W1: 43. W2: 44, 53 to 56, 70. W3: 51. W4: 52. W5: 49, 50, 70. W6: 44 to 48. P1: 06, 40, 57. P2: 49, 51, 52, 58. P3: 42, 59 to 64. P4: 06, 21, 26, 58, 65, 66. P5: 01, 02, 56, 67. P6: 67, 68. P7: 66, 69. X1: 74. X2: 71, 72. X3: 75, 76. X4: 77. X5: 78. X6: 73. X7: 71, 79. Y1: 19, 80 to 83. Y2: 19, 80 to 82. Y3: 84. I1: 06, 28, 85. I2: 15, 86. I3: 40, 55, 84, 87. I4: 01, 88. I5: 71, 77, 88. R1: 89. R2: 90, NL. R3: 91. N1: 43, 84. N2: 11, 28, 49. N3: 74. N4: 77. N5: 52, 60, NW. N6: 04, NR. N7: 90, NL. O1-A1: 01, 02, 03. O1-A2: 05 to 28. O1-A3: 30 to 37, 40. O1-A4: 59 to 63. O1-A5: 41, 44 to 53. O1-A6: 65 to 69. O1-A7: 19, 80 to 83. O1-A8: 71 to 77. O1-A9: 48, 85, 87. Z1: 14. Z2: 18, 19. Z3: 30, 32, 34. Z4: 41, 42. Z5: 50. Z6: 37. Z7: 48, 87. Z8: 55, 59, 87, 92. Z9: 75, 76. Z10: 21 to 25, 29. Z11: 15, 20. Z12: 45, 46. Z13: 63, 64. AGY-O1-P1: 37, 38, 48. O1-Q10: 11, 49. O1-Q14: 26 (`installTimeoutMinutes` is unknown). Security edges: path checks 01, 02, 14, 18, 19; escaping and injection 20, 70, 72; caps at the edge and one past 11 to 17, 22, 27, 50, 75, 76; caller check 43; crash and restart 38, 39, 54, 55, 63, 64, 92.
+C1: 01, 03, 04. C2: 05, 07, 46. C3: 05, 08 to 17, 21, 27, 86. C4: 17, 18, 19, 27, 93. C5: 12, 13, 15, 20. C6: 26, 44, 45, 70. C7: 26. C8: 09 to 11, 21 to 25, 28. C9: 06, 92. H1: 07, 22 to 25, 29, 35. H2: 37, 38, 39, 59, 92. H3: 24, 40, 92. H4: 30, 33, 35, 36, 85. H5: 28 (state to readers), 74 (slot keeps acknowledged); the rest is O2, O3, O6 and O8. H6: 30 to 35, 93. H7: 63, 85. H8: 41, 42, 53. W1: 43. W2: 44, 53 to 56, 70. W3: 51. W4: 52. W5: 49, 50, 70. W6: 44 to 48. P1: 06, 40, 57. P2: 49, 51, 52, 58. P3: 42, 59 to 64. P4: 06, 21, 26, 58, 65, 66. P5: 01, 02, 56, 67. P6: 67, 68. P7: 66, 69. X1: 74. X2: 71, 72. X3: 75, 76. X4: 77. X5: 78. X6: 73. X7: 71, 79. Y1: 19, 80 to 83. Y2: 19, 80 to 82. Y3: 84. I1: 06, 28, 85. I2: 15, 86. I3: 40, 55, 84, 87. I4: 01, 88. I5: 71, 77, 88. R1: 89. R2: 90, NL. R3: 91. N1: 43, 84. N2: 11, 28, 49. N3: 74. N4: 77. N5: 52, 60, NW. N6: 04, NR. N7: 90, NL. O1-A1: 01, 02, 03. O1-A2: 05 to 28. O1-A3: 30 to 37, 40. O1-A4: 59 to 63. O1-A5: 41, 44 to 53. O1-A6: 65 to 69. O1-A7: 19, 80 to 83. O1-A8: 71 to 77. O1-A9: 48, 85, 87. Z1: 14. Z2: 18, 19. Z3: 30, 32, 34. Z4: 41, 42. Z5: 50. Z6: 37. Z7: 48, 87. Z8: 55, 59, 87, 92. Z9: 75, 76. Z10: 21 to 25, 29. Z11: 15, 20. Z12: 45, 46. Z13: 63, 64. Z14: 32, 34. Z15: 32, 34, 35. Z16: 14. Z17: 12, 32, 45. Z18: 21. Z19: 15. Z20: 20. Z21: 90. Z22: 72. Z23: 37. Z24: 56. Z25: 93. Z26: 45. Z27: 46, 47. AGY-O1-P1: 07, 37, 38, 48. O1-Q10: 11, 49. O1-Q14: 26 (`installTimeoutMinutes` is unknown). Security edges: path checks 01, 02, 14, 18, 19; escaping and injection 20, 70, 72; caps at the edge and one past 11 to 17, 22, 27, 50, 75, 76; caller check 43; crash and restart 38, 39, 54, 55, 63, 64, 92.
 
 Not covered here, by design: what the readers do with a held config (O2, O3, O6, O8); the app's acknowledge card, settings page and escaping on screen (O9a, O9b); O7's proposal schema, which only reuses P6's constants (T-O1-68).
 
-## Spec questions
+## Spec questions (ruled by Fable, 18 Dec)
 
-These go back to the planner and Fable. Each gives the default the cases test.
+Fable's rulings (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, O1), with the spec fixes in 04192dc. Every case above follows them.
 
-| Q | Question | Default tested |
-| --- | --- | --- |
-| Q1 | H6 and Z3: for an `order` change, `before` and `after` are strings, yet "the two values are the check names in order". How are the names put into one string (a JSON array, LF-joined, comma-joined)? A name may hold a comma. | T-O1-32 asserts only that the entry exists, with no `check`, and that each string lists the names in order. |
-| Q2 | H6 and Z3: with checks added or removed as well as reordered, is `order` judged over the checks present in both lists only? Where does the `order` entry sit among its field's entries? And where do removed checks sit, since "checks in file order" has no file position for them? | `order` is judged over the common checks. T-O1-34 asserts only that fields are contiguous and in C3's order. |
-| Q3 | C3 and Z1, `folder`: "no component that ends in a space or a dot other than the single component `.`". Does that allow `./src` and `src/.`, or only a folder that is exactly `.`? | Only `.` exactly. `./src` and `src/.` are refused (T-O1-14). Refusing is the closed direction. |
-| Q4 | C3: are check names unique case-sensitively, and are checks matched by name case-sensitively in H6 and W6? | Case-sensitive: `Unit` and `unit` may both exist (T-O1-12). |
-| Q5 | P4 and Z10, "C3 to C5 in C3's order": inside the check lists, which comes first, the list's count, each check in turn (all its attributes), or each attribute across all checks? Where does a duplicate name fall? | The count of `test`, then each test in file order with its attributes in C3's order (name, then command, folder, timeoutMinutes; a duplicate counts as its name), then `constraint` the same way, then the other fields (T-O1-21). |
-| Q6 | C2, C3 and W6: TOML lets a parser normalise the line breaks of a multi-line string. For a CRLF file, does the value of `criteria` hold CRLF or LF? Does a CRLF count as two characters toward the 1,000? This also decides P1-crit's effect. | The value as the TOML library gives it. A CRLF is two characters (T-O1-15). Line breaks are asserted only through H6's and X2's normalised comparisons. |
-| Q7 | C5 says "no field". Does a control character inside an unknown key's value or name make the file `unreadable`? | No: unknown keys are not fields, so they are ignored and listed (T-O1-20). |
-| Q8 | R2 says "each `set` ... writes one diagnostics line", and Z7 says a no-op `set` sends nothing. Does a no-op `set` log a line? | Not asserted either way. Only "no content" is asserted (T-O1-90). |
-| Q9 | P4: a new connection gets statuses for projects "whose known state isn't `ok`". A project nobody has read since start has no known state, so a held config of an idle project isn't shown until something reads it. Should the daemon load every project's config at start or at hello? | As written: only loaded projects (T-O1-65). |
-| Q10 | C5 says bidi controls "wherever they are shown ... are escaped". Is the model's slot "shown"? Are bidi or zero-width characters in names, commands and criteria escaped in the summary? | Verbatim in the slot (T-O1-72). |
-| Q11 | H2 and Z6: is a state file whose `hash` is the right digest in uppercase hex usable? Does a missing or malformed `at`, or an extra key, make it count as nothing recorded? | Uppercase counts as nothing recorded (fails safe). `at` and extra keys are not checked (T-O1-37). |
-| Q12 | P5: after a failed write (-32603), may a temporary file be left behind? Does a status go out? Does the record in memory stay? | No temporary file is left, no status goes out, and memory is unchanged (T-O1-56). |
-| Q13 | X2: `criteria` can span lines, so a criteria line reading `Critical paths:` or `[cut: more settings than fit]` looks exactly like the summary's own labels. Is that accepted, since O0-P labels the slot as data? | Rendered verbatim (T-O1-72); no case expects escaping. |
-| Q14 | C4 and H6: may a glob list hold the same entry twice? H6 lists one `added` or `removed` "per glob". Does a duplicate count once? | Duplicates read and are written as sent. In H6, a list is compared as a set (no case depends on the count). |
-| Q15 | W6, "A key the file lacked goes at the end of the top-level keys": with a BOM and a leading comment block, or a file holding only tables after `v`, where exactly does it go? | After the last top-level key line and before the first table header. The file must still parse (T-O1-45). |
-| Q16 | Conventions: does P1.2 R6's 2-second lock retry read the injected clock (P1.2 S10)? If not, T-O1-24 and the `locked` rows need real time. | The injected clock. If not, those rows follow the noisy-runners rule (generous bounds, best of several runs). |
-| Q17 | W6 and C2: a new file is written "in C2's order". Are C2's blank lines between groups part of that order, and is `criteria` written as a one-line or a multi-line string? | Key order and the parse are asserted; the bytes are recorded once as GOLD (T-O1-46). |
+- **Q1** (`order` values): SETTLED, Z14. The check names joined by one LF, in run order (T-O1-32, 34).
+- **Q2** (what `order` compares, and entry order): SETTLED, Z15. Only checks in both lists count. Within each check list: file checks in file order, then removed checks in the recorded order, then `order` last. Globs are sorted by scalar value (T-O1-32, 34, 35).
+- **Q3** (`./src`): SETTLED, Z16. Only a folder that is exactly `.`; `./src` and `src/.` are refused (T-O1-14).
+- **Q4** (name case): SETTLED, Z17. Exact, case-sensitive, no normalisation, for uniqueness and matching (T-O1-12, 32, 45).
+- **Q5** (problem order in the check lists): SETTLED, Z18. The count, then each check in turn (name, command, folder, timeoutMinutes); a duplicate is reported at the second `name` (T-O1-21).
+- **Q6** (CRLF in `criteria`): SETTLED, Z19. A line break counts as one character. Whether the value holds CRLF or LF goes to AGY-O1-P1, tagged P1-read (T-O1-07, 15).
+- **Q7** (controls in unknown keys): SETTLED, Z20. C5 covers C3's fields only; unknown keys are never checked (T-O1-20).
+- **Q8** (diagnostics for a no-op `set`): SETTLED, Z21. No line for a no-op or refused `set`, unless its re-read found a change (T-O1-90).
+- **Q9** (status for unloaded projects): TEST-ONLY. As written: only projects the daemon has read get a status at connect (T-O1-65).
+- **Q10** (bidi in the slot): SETTLED, Z22. Verbatim (T-O1-72).
+- **Q11** (state file `hash` and `at`): SETTLED, Z23. Uppercase hex, or a missing or non-string `at`, counts as nothing recorded. `at`'s format is not checked, and extra keys are ignored (T-O1-37).
+- **Q12** (after a failed write): SETTLED, Z24. Nothing changes, no status, no I3. The temporary file is removed, and a leftover is ignored (T-O1-56).
+- **Q13** (criteria lines that look like labels): TEST-ONLY. Verbatim; it is the user's acknowledged text (T-O1-72).
+- **Q14** (duplicate globs): SETTLED, Z25. They read and are written as sent, and H6 compares as sets (T-O1-93).
+- **Q15** (where a new key goes): SETTLED, Z26. After the last top-level key line, before the first table header; with no top-level key, after the BOM and leading comments; several in C2's order (T-O1-45).
+- **Q16** (lock retry clock): TEST-ONLY. P1.2 R6 owns it: the injected clock if it drives R6, else the noisy-runners rule (Conventions, T-O1-24).
+- **Q17** (new file layout): SETTLED, Z27. C2's order and blank lines; `criteria` one-line unless it holds a break; PR1's golden file pins the bytes (T-O1-46).
