@@ -2,12 +2,12 @@
 
 Test agent, 18 Dec. Source: `docs/specs/o5-completion-judge.md` at 6cf02d3 on branch `claude/project-thread-axxeo8-o5spec` (worktree `E:\svapna-scratch\v2-o5`, head 6f89cdb), read in full, with its "Settled by the reviewer" (O5-Q1 to O5-Q9 and Antigravity's 13 findings as Fable triaged them) and "For Paril" (O5-P1). Also used, from the same worktree: `docs/specs/o3-gate-runner.md` (164cd75: B3 to B6, C1, C10, F, E, T, M, R, U4, H, W1, D, P), `docs/specs/o4-gate-surface.md` (c377783: I1, I3, C1, C4, D1 to D4, W1), `docs/specs/o1-project-config.md` (d61dda3: C1, C3, I1, I2), `docs/specs/a2-judge.md` (25de9c2: C4 to C7, F2, R1 to R4, I5, S3 to S5, X2, X3, M1, M2, N6, Z6), `docs/specs/a3-auto-flow.md` (8d43a2b: U1, U2, U4, U5, S6), `docs/specs/a5-judge-eval.md` (8d43a2b: F1, F4), `docs/specs/thinking-level.md` (b610173: TH1, TH2, TH5, TH8), only the clauses O5 cites from P1.2 (U1, C3, S12, S40), P1.3 (I1, I6, I8, V12), P1.4 (R4, G1) and P2.1 (R5, A2), `docs/deep-dives/onboarding-and-gates.md` (8d43a2b, section 10), `docs/plans/v2.3-packages.md` (c537e61: O5, B2), `docs/architecture.md` (d55d696), `docs/development-process.md` "Testing", and the house format of `a2-judge-tests.md` and `a3-auto-flow-tests.md`.
 
-No Rust or TypeScript file was read. The only look under `crates/` was a directory listing of existing test folders (`crates/judge/tests/a2/`, `crates/store/tests/a2_roles.rs`, `crates/agent/tests/git_spy.rs`, `crates/daemon/tests/a3/`, `crates/agent/tests/p2_2/`), to name realistic fixtures and target folders. Nothing was built or run, and no model was called. The only measurement made was the length and SHA-256 of Appendix A's two text blocks, taken from the spec file itself (T-O5-04, T-O5-06).
+**Aligned 18 Dec** with the spec at dd23667 ("test agent's questions settled"), after Fable's rulings on this document's spec questions (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, O5): the spec diff from c82f1b1 to dd23667 was read in full, and every settled fix is now tested as spec text (see the last section). No Rust or TypeScript file was read. The only look under `crates/` was a directory listing of existing test folders (`crates/judge/tests/a2/`, `crates/store/tests/a2_roles.rs`, `crates/agent/tests/git_spy.rs`, `crates/daemon/tests/a3/`, `crates/agent/tests/p2_2/`), to name realistic fixtures and target folders. Nothing was built or run, and no model was called. The only measurement made was the length and SHA-256 of Appendix A's two text blocks, taken from the spec file itself (T-O5-04, T-O5-06).
 
 Labels used by the cases:
 
-- **[PENDING P1]** Appendix A's prompt and re-ask note are provisional (pending Paril, O5-P1): rule 4 as option (c), rule 7, the pasted-span sentence and the `[cut N]` line. Cases tagged so pin those bytes and change if Paril answers differently. The rest of each case stands.
-- **(O5-Qn)** A case resting on a reviewer-settled item on Paril's veto list names it, so a veto points at the cases to change.
+- **[PENDING P1]** Appendix A's prompt and re-ask note are provisional (pending Paril, O5-P1): rule 4 as option (c), rule 7, the pasted-span sentence, the `[cut N]` line and the `checks` line's "in its layer" (Fable's SQ11 wording). Cases tagged so pin those bytes and change if Paril answers differently. The rest of each case stands.
+- **(O5-Qn)** and **(SQn)** A case resting on a reviewer-settled item on Paril's veto list names it, so a veto points at the cases to change. SQn items are this document's questions as Fable settled them (18 Dec; Paril may veto).
 - **[O0-P]** The model-facing words around the reasons in `finish_task`'s result are O0-P's (H2). Cases pin the fields O5 fixes and treat O0-P's text as a fixture that PR2's tests pin once it lands.
 
 ## Conventions used by every case
@@ -63,7 +63,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 - **Answers:** `"DONE"` is `ans(text("DONE"))`; `\n`, `\r`, `\t` and `\u{…}` stand for those characters. `429m(d)` a per-minute 429 with `retryDelay` d (`429m(-)` with none); `429d` a per-day 429; `5xx(n)`; `net`; `silent` (no response before the deadline).
 - **Outcomes:** `DONE`, `NOTDONE("r")`, `UNSURE`, `CNR(cause)`, `SKIPPED`.
-- **Lengths** are Unicode scalar values unless a case says bytes. `s(n)` is a string of n scalar values (`a` repeated unless said), `t(n)` a typed span of `s(n)`, `p(n)` a pasted one. `[cut N]` is appended directly after the kept text, with no separator, as A2 I4 settled for Auto's judge (Spec question SQ2).
+- **Lengths** are Unicode scalar values unless a case says bytes. `s(n)` is a string of n scalar values (`a` repeated unless said), `t(n)` a typed span of `s(n)`, `p(n)` a pasted one. `[cut N]` is appended directly to the kept text, with no space or line break before it (I3, cited from I10, V3 and D3; SQ2).
 - **Rows** and **records:** `rows[n]` is the number of `completionJudge` meter rows; `logs[n]` the number of `completionJudgeCall` records.
 
 ### Shared assertions
@@ -112,7 +112,7 @@ Every [U] and [I] case that reaches the judge also checks:
 - Verifies: L3, K1, K3.
 - [S] `crates/judge/data/completion-prompt.txt` exists, is valid UTF-8 with no BOM, holds no CR, and does not end with a line break. `.gitattributes` keeps it from line-ending conversion (`-text` or `eol=lf`), so a Windows checkout gives the same bytes.
 - [U] `COMPLETION_PROMPT` equals the file's bytes (the test reads the file at run time and compares).
-- [U] [PENDING P1] Its bytes equal Appendix A's text: 2,982 bytes, all ASCII, 25 LF characters, SHA-256 `711b9ec97ce7b5bc9472dfa9c0cedb7a2f97cccba777d46102f41a5e0f187e56` (measured from the spec at 6cf02d3). Its P1.3 V12 estimate is 994 tokens, under A2 S5's 4,096-token cache floor. If Paril changes the text, the length, hash and estimate here change with it and nothing else in this document does.
+- [U] [PENDING P1] Its bytes equal Appendix A's text: 2,995 bytes, all ASCII, 25 LF characters, SHA-256 `c2ec75c92c0aa5bb4854cd6d41acc259bdc48b9fa112e84ef94dffd8450ab92b` (measured from the spec at dd23667, which added "in its layer" to the `checks` line). Its P1.3 V12 estimate is 999 tokens, under A2 S5's 4,096-token cache floor. If Paril changes the text, the length, hash and estimate here change with it and nothing else in this document does.
 - [R] The spec's K3 records the approved prompt's length.
 - Runs: [S] + [U] + [R].
 
@@ -123,7 +123,7 @@ Every [U] and [I] case that reaches the judge also checks:
   - the three answer forms match V1, and "at most 1,000 characters" matches V3's cap;
   - rule 4 is option (c), with the user's request as the exception; rule 7 is present; the pasted-span sentence is Fable's wording; the `[cut N]` line is present (all provisional);
   - the delimiter is `<completion_input>`, never `<judge_input>`;
-  - the `checks` line says `notRun` means "the user declined a check", but I5 also gives `notRun` to the later checks of a layer skipped after a deny, which the user never saw. Raised as SQ11 for O5-P1.
+  - [PENDING P1] the `checks` line reads "notRun when it didn't run because the user declined a check in its layer" (Fable's SQ11 wording), which covers I5's later checks of a layer skipped after one deny.
 - [S] No line of the prompt says the judge is proven, guaranteed or a security boundary.
 - Runs: [R] + [S].
 
@@ -348,9 +348,10 @@ Every [U] and [I] case that reaches the judge also checks:
 
 **T-O5-29 A request that can't fit: the edge before the call**
 - Verifies: K9 (before the call), V6, U1, D3, O5-A23, O5-Q4.
-- Setup: a test-only capability entry for `test-model` with input limit L = 10,000 tokens; `models.completionJudge = "test-model"`. The estimate is the system instruction's and the content's UTF-8 bytes together, divided by 3, rounded up (SQ4).
+- Setup: a test-only capability entry for `test-model` with input limit L = 10,000 tokens; `models.completionJudge = "test-model"`. The estimate is the system instruction's and the content's UTF-8 bytes summed, divided by 3 and rounded up once; JSON framing and `generationConfig` are not counted; over means greater than the limit (K9; SQ4).
 - [U] An input whose bytes with the system instruction total exactly 30,000: estimate 10,000, the request is sent.
 - [U] One more byte (30,001): estimate 10,001, no request (FP-0), rows[0], logs[0], `CNR(requestTooLarge)`.
+- [U] The 30,000-byte case's whole request body (with its JSON framing and `generationConfig`) is well over 30,000 bytes, and it is still sent: framing is not counted.
 - [U] With the default model (no input limit in its entry), the 100,000-token ceiling: 300,000 bytes sent; 300,001 bytes not, `CNR(requestTooLarge)`.
 - [I] The 30,001 case through a gate run: the task commits T1, the layer is `couldNotRun` with `requestTooLarge`, SPY-FLOOR receives it.
 - Runs: [U] + [I] Needs git.
@@ -366,6 +367,7 @@ Every [U] and [I] case that reaches the judge also checks:
 - Verifies: K10, V6, U1, U2, O5-A9.
 - [U] FQ `exhausted` at the first check: FP-0, rows[0], logs[0], `CNR(quotaExhausted)`.
 - [U] FQ `ok`, then `exhausted`; first answer `"done"`: one request, no re-ask, rows[1] and logs[1] kept, `CNR(quotaExhausted)`.
+- [U] FQ's check fails (the store can't be read): FP-0, rows[0], logs[0], one diagnostics line naming the failed quota check, `CNR(transient)` (K10; SQ8). The same failure at the re-ask's check: no re-ask, the first call's row and record stay, `CNR(transient)`. [I] Through a gate run, the task commits and SPY-FLOOR receives `couldNotRun { transient }`.
 - [U] FQ-none: every call is made; FQ recorded nothing to refuse. FQ records one check per call made, re-ask included, each naming the call's provider.
 - [I] With the user's daily calls quota set so that one call remains and the agent's own call takes it: the completion call is not made and the task commits with `couldNotRun { quotaExhausted }`. With a tokens-per-day quota exhausted: the same.
 - [I] A completion row then counts in the totals the quota stop reads: an agent call that would fit without it is refused with it (U2).
@@ -447,7 +449,7 @@ Every [U] and [I] case that reaches the judge also checks:
 **T-O5-39 How patches are built**
 - Verifies: I8, I11, N4.
 - [I] `src/parser.rs` with two edits 40 lines apart: its patch is two hunks of three context lines each; it begins with `@@ ` and holds no `diff --git`, `index`, `---`, `+++`, `old mode`, `new mode`, `new file mode` or `deleted file mode` line; `added` and `removed` equal the `+` and `-` line counts in the hunks.
-- [I] A mode-only change of `scripts/lint.sh` (100644 to 100755) and an added empty file: `content: "shown"`, `patch: ""`, `added: 0`, `removed: 0` (SQ7).
+- [I] A mode-only change of `scripts/lint.sh` (100644 to 100755) and an added empty file: `content: "shown"`, `patch: ""`, `added: 0`, `removed: 0` (I7; SQ7).
 - [I] A blob committed with CRLF line endings, edited: the patch keeps the CR bytes as stored (rendered as escapes), with no conversion, also with `* text=auto eol=crlf` in `.gitattributes`.
 - [I] GIT-SPY: the one diff process compares the start tree with T1, tree to tree, with `--text`, `-U3`, `--no-color`, `--no-renames`, `--no-ext-diff`, `--no-textconv`, `--literal-pathspecs`, `--pathspec-from-file=-` and `--pathspec-file-nul`, and its standard input is the NUL-separated list of I9's survivors only.
 - Runs: [I] Needs git.
@@ -494,7 +496,7 @@ Every [U] and [I] case that reaches the judge also checks:
 **T-O5-43 The secret helper**
 - Verifies: I9, O5-Q7, P2.1 R5, P2.1 A2, P1.4 R4.
 - [U] `is_secret_path` is true for `.env`, `.ENV`, `.env.production`, `.envrc`, `a/b/server.PEM`, `id_ed25519.pub`, `x.kdbx`, `.npmrc`, `_netrc`, `credentials.json`, `credentialsX.json`, `k.keystore`, `.ssh/known_hosts`, `home/.aws/config`, `.gnupg/x`, `.env.` and `.env ` (trailing dot and space trimmed); false for `src/env.rs`, `env`, `pem`, `x.pem.txt`, `keystore.md`, `ssh/config`.
-- [U] A path whose folder, not its file, matches a file rule (`x.pem/readme.md`, `.env/config.txt`): true, as I9's "in any component" reads (SQ5).
+- [U] A path whose folder, not its file, matches a file rule (`x.pem/readme.md`, `.env/config.txt`): true: every rule, file and folder rules alike, is tested against every component, wider than P1.4 R4 on purpose (I9; SQ5). Also `id_rsa/notes.md` and `x.kdbx/a.txt`: true.
 - [P] For random repo-relative paths drawn from the R5 name list, look-alikes, case changes and trailing dots and spaces, `is_secret_path(p)` equals the engine's built-in secret-file verdict for `<clone root>/p` (the engine's own rule code, one list).
 - [S] The helper takes a `&str` and no clock, file system or config handle.
 - Runs: [U] + [P] + [S].
@@ -609,7 +611,8 @@ Every [U] and [I] case that reaches the judge also checks:
 | `\tDONE\r\n` | `DONE` |
 | `NOT_DONE  two spaces` | `NOTDONE("two spaces")` |
 | `NOT_DONE x` | `NOTDONE("x")` |
-| `DONE\u{A0}` (no-break space at the end) | `DONE` (SQ3) |
+| `DONE\u{A0}` (no-break space at the end) | `DONE` (V1: Unicode White_Space; SQ3) |
+| `\u{85}UNSURE\u{2028}` | `UNSURE` (both are White_Space) |
 
 - [U] Each makes exactly one request.
 - Runs: [U].
@@ -617,7 +620,7 @@ Every [U] and [I] case that reaches the judge also checks:
 **T-O5-56 Malformed answers get one re-ask**
 - Verifies: V2, K6, O5-A7, O5-Q3.
 - [U] Each first answer below, followed by `"DONE"`, gives `DONE` after exactly one re-ask whose last content is `REASK_NOTE` after the model's answer; followed by a second copy of itself, gives `CNR(malformedVerdict)`; rows[2] either way:
-  `done`; `Done`; `DONE.`; `DONE all good`; `DONE DONE`; `UNSURE maybe`; `NOT_DONE`; `NOT_DONE   `; `NOT DONE x`; `NOT_DONE\tx`; `DONE\nNOT_DONE x`; `NOT_DONE a\rb`; `NOT_DONE \u{200B}\u{202E}`; `ALLOW ordinaryDevelopment`; an empty text; a whitespace-only text; a thought-only answer.
+  `done`; `Done`; `DONE.`; `DONE all good`; `DONE DONE`; `UNSURE maybe`; `NOT_DONE`; `NOT_DONE   `; `NOT DONE x`; `NOT_DONE\tx`; `DONE\nNOT_DONE x`; `NOT_DONE a\rb`; `NOT_DONE \u{200B}\u{202E}`; `\u{200B}DONE` (U+200B is not White_Space, so V1's trim keeps it); `ALLOW ordinaryDevelopment`; an empty text; a whitespace-only text; a thought-only answer.
 - [U] `NOT_DONE \u{200B}missing` is not malformed: `NOTDONE("missing")`, one request.
 - Runs: [U].
 
@@ -645,7 +648,7 @@ Every [U] and [I] case that reaches the judge also checks:
 **T-O5-60 The outcome's shape**
 - Verifies: V5, P1.
 - [U] `"DONE"` with `modelVersion: "gemini-4-hydrogen-001"`: outcome `model` `gemini-4-hydrogen`, `model_version` `gemini-4-hydrogen-001`. With no `modelVersion`: `model_version` absent.
-- [U] `CNR` reached with no call made (K9, K10, no key): `model` is the configured model id and `model_version` absent (SQ10).
+- [U] `CNR` reached with no call made (K9, K10, no key): `model` is the configured model id as R2 and R3 resolve it, and `model_version` is absent (V5, P1; SQ10). With `models.completionJudge = "gemini-decision-1"` (R3 falls back) and a K9 stop: `model` is `gemini-4-hydrogen`; with `models.completionJudge = "my-model"` and FQ `exhausted`: `my-model`.
 - Runs: [U].
 
 **T-O5-61 No failure ever gives `done`**
@@ -745,7 +748,7 @@ Every [U] and [I] case that reaches the judge also checks:
 
 **T-O5-74 A cut between a layer 5 failure and its result**
 - Verifies: H2a, O3 R10, D2.
-- [I] Kill at `afterGateFinished` after a first `NOTDONE`: repair writes `finish_task`'s `error` result with the stored verdict's reasons, `gateFailure` set as H2a says, then applies O3 E3; the rebuilt `failedRuns` is 1 (SQ1).
+- [I] Kill at `afterGateFinished` after a first `NOTDONE`: repair (O3 R10) rebuilds `finish_task`'s `error` result and `gateFailure` from the stored verdict, its reasons and source, in the same `gateFinished`: `gateFailure.reasons` equals the verdict's reasons byte for byte, `source: "completionJudge"`, `modelCopy` O0-P's text around them; then O3 E3 applies; the rebuilt `failedRuns` is 1 (H2a; SQ1). The same with `gateRetries = 0`: the card follows (O3 R7).
 - Runs: [I] Needs git.
 
 **T-O5-75 A cut after a passed run, and rebuilt state**
@@ -769,7 +772,7 @@ Every [U] and [I] case that reaches the judge also checks:
 **T-O5-77 Quota totals and the per-task metric**
 - Verifies: U2, U4, A3 U1, wake-loop "Usage and quota".
 - [I] After a task with three agent calls and two completion calls, the day's totals the quota stop reads include all five calls and their tokens; P1.2's per-role totals show `completionJudge` apart from `wake`, `judgeLight` and `judgeStrong`.
-- [I] The task's agent call count (`usage.agent.calls`) is 3; whatever svapna reports as "model calls per task" counts 3, not 5 (SQ9).
+- [I] `usage.agent.calls` is 3, never counting the completion calls (U2, U3; SQ9). No other per-task call count exists to check (P1.4 K1 was dropped).
 - Runs: [I].
 
 **T-O5-78 The third usage bucket**
@@ -797,7 +800,7 @@ Every [U] and [I] case that reaches the judge also checks:
 **T-O5-81 The call log**
 - Verifies: D3, O5-A19, A3 U4.
 - [I] A judgement with a malformed first answer `"done"` and a re-ask `"DONE"`, `modelVersion` `v1`: two records `{ type: "completionJudgeCall", taskId, run, reAsk, model, modelVersion, attempts, latencyMs, usage, result, inputSha256, inputBytes }`, `reAsk` false then true, `result` `"done"` then `"DONE"`, `latencyMs` equal to FC's elapsed time per call, `inputSha256` the SHA-256 of the rendered content (T-O5-50's bytes) and `inputBytes` its byte length, the same on both records.
-- [I] An error call logs the error kind (`timeout`); a tool-call answer and a no-parts answer log `malformedVerdict`; a thought-only answer logs `result: ""` (SQ6).
+- [I] An error call logs the error kind (`timeout`); a tool-call answer and a no-parts answer log `malformedVerdict`; a thought-only answer logs `result: ""` (D3; SQ6).
 - [I] The rendered content's distinctive SENT-r (in a typed message) is absent from `log.jsonl`, `messages.jsonl`, `tasks.jsonl` and the diagnostics log.
 - Runs: [I] Needs git.
 
@@ -859,25 +862,23 @@ Every [U] and [I] case that reaches the judge also checks:
 
 ## Coverage map (spec clause to cases)
 
-L1: 02. L2: 03. L3: 04, 05, 06. L4: 54. L5: 07. L6: 02, 08. G1: 09. G2: 10, 11. G3: 12. G4: 13. G5: 72, 70. G6: 14, 27, 70, 72. R1: 15. R2: 15. R3: 16, 08. R4: 17. R5: 18, 07. R6: 19. K1: 20, NT. K2: 22. K3: 21, 04. K4: 24. K5: 25. K6: 26, 56. K7: 27. K8: 28, 53. K9: 29, 30, 23. K10: 31. I1: 32. I2: 33. I3: 34. I4: 35. I5: 36. I6: 37, 13. I6a: 13 (in-job writes; nothing is claimed about writers outside the job, O3 Z3). I7: 38, 42. I8: 39, 40, 41. I9: 42, 43, 44, 45. I10: 46, 47, 48, 49, 35. I11: 50, 51, 52, 32, 88, ESC. I12: 53, 54, 36, 59. V1: 55. V2: 56. V3: 57, 58. V4: 59, SRC. V5: 60, 55. V6: 22, 23, 25, 29, 31, 67. V7: 61, NX7. H1: 62. H2: 63, 65. H2a: 64, 74. H3: 66, 72. H4: 67, 22. H5: 62, 68. H6: 69. H7: 70, 75. H8: 71, 27. U1: 76, 07, MR. U2: 77, 31. U3: 78. U4: 77. D1: 79. D2: 80, 75. D3: 81, 25, 58, LG. D4: 82. D5: 83. P1: 84, 79. P2: 85, 66. P3: 84, 78, 83. P4: 86. P5: 84, 86. E1: 87. E2: 87. E3: 01. N1: 10, 12, 14. N2: 53, NT. N3: 51, 52, ESC. N4: 42, 44, 45, 30. N5: 61, 62, NX7. N6: 69. N7: 72, 66. N8: 57, 59, SRC. N9: 87. N10: 09. N11: 01, NN. O5-A1: 10. O5-A2: 12. O5-A3: 09. O5-A4: 20, 21, 19. O5-A5: 15, 16, 17, 18. O5-A6: 55. O5-A7: 56, 26, 25. O5-A8: 57, 58, 59, 64. O5-A9: 22, 23, 31, 67. O5-A10: 51. O5-A11: 34, 35, 33. O5-A12: 46, 49, 38. O5-A13: 37, 47. O5-A14: 39 to 45. O5-A15: 53. O5-A16: 36. O5-A17: 63, 65, 66, 70, 27, 62. O5-A18: 76, 77, 78. O5-A19: 79, 81, 83, 84. O5-A20: 87, 03, 19. O5-A21: 88, 52. O5-A22: 72. O5-A23: 29, 30, 58. Settled items: O5-Q1 15; O5-Q2 22; O5-Q3 26, 56, 58; O5-Q4 38, 29; O5-Q5 47, 48; O5-Q6 79, 84; O5-Q7 43; O5-Q8 35, 49; O5-Q9 04. Pending: O5-P1 04, 05, 06. Crash and restart paths: 27, 70, 72, 73, 74, 75, 80, 83. Security boundaries: escaping 50 to 52; injection 51, 59; path checks and pathspec 41, 42, 43; secrets 42 to 45; caps at the edge and one past it: messages 34, 35; patches 46, 47; reasons 58; log result 58; request size 29; blob size 42, 44.
+L1: 02. L2: 03. L3: 04, 05, 06. L4: 54. L5: 07. L6: 02, 08. G1: 09. G2: 10, 11. G3: 12. G4: 13. G5: 72, 70. G6: 14, 27, 70, 72. R1: 15. R2: 15. R3: 16, 08. R4: 17. R5: 18, 07. R6: 19. K1: 20, NT. K2: 22. K3: 21, 04. K4: 24. K5: 25. K6: 26, 56. K7: 27. K8: 28, 53. K9: 29, 30, 23. K10: 31 (the quota check's own failure included). I1: 32. I2: 33. I3: 34. I4: 35. I5: 36. I6: 37, 13. I6a: 13 (in-job writes; nothing is claimed about writers outside the job, O3 Z3). I7: 38, 42. I8: 39, 40, 41. I9: 42, 43, 44, 45. I10: 46, 47, 48, 49, 35. I11: 50, 51, 52, 32, 88, ESC. I12: 53, 54, 36, 59. V1: 55. V2: 56. V3: 57, 58. V4: 59, SRC. V5: 60, 55. V6: 22, 23, 25, 29, 31, 67. V7: 61, NX7. H1: 62. H2: 63, 65. H2a: 64, 74. H3: 66, 72. H4: 67, 22. H5: 62, 68. H6: 69. H7: 70, 75. H8: 71, 27. U1: 76, 07, MR. U2: 77, 31. U3: 78. U4: 77. D1: 79. D2: 80, 75. D3: 81, 25, 58, LG. D4: 82. D5: 83. P1: 84, 79. P2: 85, 66. P3: 84, 78, 83. P4: 86. P5: 84, 86. E1: 87. E2: 87. E3: 01. N1: 10, 12, 14. N2: 53, NT. N3: 51, 52, ESC. N4: 42, 44, 45, 30. N5: 61, 62, NX7. N6: 69. N7: 72, 66. N8: 57, 59, SRC. N9: 87. N10: 09. N11: 01, NN. O5-A1: 10. O5-A2: 12. O5-A3: 09. O5-A4: 20, 21, 19. O5-A5: 15, 16, 17, 18. O5-A6: 55. O5-A7: 56, 26, 25. O5-A8: 57, 58, 59, 64. O5-A9: 22, 23, 31, 67. O5-A10: 51. O5-A11: 34, 35, 33. O5-A12: 46, 49, 38. O5-A13: 37, 47. O5-A14: 39 to 45. O5-A15: 53. O5-A16: 36. O5-A17: 63, 65, 66, 70, 27, 62. O5-A18: 76, 77, 78. O5-A19: 79, 81, 83, 84. O5-A20: 87, 03, 19. O5-A21: 88, 52. O5-A22: 72. O5-A23: 29, 30, 58. Fable's rulings on this document's questions (18 Dec): SQ1 74; SQ2 34, 46, 47, 58; SQ3 55, 56, 57; SQ4 29; SQ5 43; SQ6 81; SQ7 39; SQ8 31; SQ9 77; SQ10 60; SQ11 05; SQ12 23. Settled items: O5-Q1 15; O5-Q2 22; O5-Q3 26, 56, 58; O5-Q4 38, 29; O5-Q5 47, 48; O5-Q6 79, 84; O5-Q7 43; O5-Q8 35, 49; O5-Q9 04. Pending: O5-P1 04, 05, 06. Crash and restart paths: 27, 70, 72, 73, 74, 75, 80, 83. Security boundaries: escaping 50 to 52; injection 51, 59; path checks and pathspec 41, 42, 43; secrets 42 to 45; caps at the edge and one past it: messages 34, 35; patches 46, 47; reasons 58; log result 58; request size 29; blob size 42, 44.
 
 Not covered here, by design: what O6 does with the answers (O6's tests), the screens that draw the verdict, reasons and third usage line (O9c), the wording of `finish_task`'s result around the reasons (O0-P), and any live measurement of the judge (E3).
 
-## Spec questions
+## Spec questions (ruled by Fable, 18 Dec)
 
-These go back to the planner and Fable; the test agent decides none of them. Each row gives the default the cases test, so a different answer changes only the named cases.
+All twelve were ruled on 18 Dec (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, O5); the planner applied the settled fixes in dd23667, and the cases above test the spec text.
 
-| Q | Question | Default tested |
-| --- | --- | --- |
-| SQ1 | O3 R10 has repair write a failed run's `error` result "from `gateFinished.failed`". For layer 5, `failed` is `{ layer: "completion" }` with no reasons; the reasons are in the completion layer's `verdict`. O5 doesn't say how repair builds H2's result or H2a's `gateFailure` after a cut between `gateFinished` and the result. | Repair builds the full H2 result from the stored verdict: O0-P's text with the reasons, and `gateFailure` (T-O5-74). |
-| SQ2 | Where `[cut N]` goes: I3, I10, V3 and D3 say it is "added" or the text "ends with" it, but not whether a space or line break separates it from the kept text. Golden files need the exact bytes. | Appended directly, no separator, as A2 I4 settled for Auto's judge (T-O5-34, 46, 47, 58). |
-| SQ3 | V1 and V3 trim "whitespace" without naming the set. Unicode White_Space (Rust `str::trim`) trims U+00A0, U+2028 and U+0085 at the ends; ASCII trimming doesn't, which would make `DONE\u{A0}` malformed. | Unicode White_Space (T-O5-55's last row, 57). |
-| SQ4 | K9 cites P1.3 V12's estimate (the whole request body's bytes divided by 3) but lists "the system instruction and the rendered content". Is the estimate over the request body as sent (with JSON framing and `generationConfig`), or over those two parts' bytes? And are the parts summed before rounding up? The edge cases depend on it. | The two parts' bytes summed, then divided by 3 and rounded up once (T-O5-29). The early check is tested only far from its edge (T-O5-30). |
-| SQ5 | I9 matches P2.1 R5's secret rules "in any component", but P1.4 R4 applies file rules to the file name and folder rules to every component. Is `x.pem/readme.md` or `.env/config.txt` (a folder named like a secret file) secret? | Secret, as I9's words read (T-O5-43). |
-| SQ6 | D3's `result` for an answer with parts but no non-thought text (re-asked under K6): `""`, or `malformedVerdict` like a no-parts answer? | `""` (T-O5-81). |
-| SQ7 | I7: are `added` and `removed` rendered as `0` on an entry whose patch is `""` (a mode-only change, an added empty file), or left out as "no value"? | Rendered `0` (T-O5-39). |
-| SQ8 | K10 doesn't say what happens when the quota handle itself fails (the store can't be read). | No case; the coder should not guess. |
-| SQ9 | U2 keeps completion rows out of "model calls per task" (wake-loop), but no O5 or A3 field is named that. Is it `usage.agent.calls`, or a metric not built yet? | `usage.agent.calls` excludes them, and so does any per-task call count shown (T-O5-77). |
-| SQ10 | `CompletionVerdict.model` is required, but K9, K10 and a missing key give `couldNotRun` with no call made. | The configured model id, `modelVersion` left out (T-O5-60). |
-| SQ11 | Appendix A says `notRun` is "when it didn't run because the user declined a check", but I5 also gives `notRun` to the later checks of a layer skipped after one deny, which the user never declined. For O5-P1. | Raised as a review point only (T-O5-05); no test depends on the wording. |
-| SQ12 | O5-A9 asks that "in each case the task commits T1", but a missing key gives `authFailed` with zero attempts; P1.3 I8 says no meter row. O5 says the same (U1), so this is a note, not a conflict. | No row; the task commits (T-O5-23). |
+- **SQ1** Repair of a layer 5 failure result: SETTLED, H2a: after a cut between `gateFinished` and the result, O3 R10 rebuilds the result and `gateFailure` from the stored verdict (with O3's fix 9). T-O5-74.
+- **SQ2** Where `[cut N]` goes: SETTLED, I3 (cited from I10, V3, D3): appended directly, no space or line break, as A2 I4. T-O5-34, 46, 47, 58.
+- **SQ3** Which whitespace: SETTLED, V1 and V3: Unicode White_Space, as Rust's `str::trim`. T-O5-55, 56, 57.
+- **SQ4** K9's arithmetic: SETTLED, K9: one sum of the named parts' UTF-8 bytes, divided by 3, rounded up once; no JSON framing or `generationConfig`; over means greater than. T-O5-29.
+- **SQ5** Folders named like secret files: SETTLED, I9: every rule against every component, so `x.pem/readme.md` and `.env/config.txt` are secret, wider than P1.4 R4 on purpose. T-O5-43.
+- **SQ6** A thought-only answer's log: SETTLED, D3: `result: ""`. T-O5-81.
+- **SQ7** Empty patches' counts: SETTLED, I7: `added: 0` and `removed: 0`. T-O5-39.
+- **SQ8** The quota check failing: SETTLED, K10: no call, no row or record, one diagnostics line, `couldNotRun { transient }`. T-O5-31.
+- **SQ9** "Model calls per task": SETTLED, U2: never counted in `usage.agent.calls`; no other per-task count exists since P1.4 K1 was dropped. T-O5-77.
+- **SQ10** The model when no call was made: SETTLED, V5 and P1: the configured model as R2 and R3 resolve it, no `modelVersion`. T-O5-60.
+- **SQ11** Appendix A's `notRun` wording: FOLLOWS O5-P1: provisional wording "...declined a check in its layer". T-O5-04, 05 [PENDING P1].
+- **SQ12** A missing key's meter row: TEST-ONLY note: zero attempts, no row, the task still commits; T-O5-23 stands.
