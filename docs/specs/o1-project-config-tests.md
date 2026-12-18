@@ -1,12 +1,12 @@
 # O1 the project config store and protocol: test cases (written from the spec, before any code)
 
-Test agent, 18 Dec. Source: `docs/specs/o1-project-config.md` at d61dda3 (`E:\svapna-scratch\v2-o1t`, branch `claude/project-thread-axxeo8-o0s`), with Paril's decisions O1-Q1 to O1-Q14, the reviewer's settled items Z1 to Z13 and the open item AGY-O1-P1. **Aligned 18 Dec** with the spec at 04192dc, which adds Z14 to Z27 from Fable's rulings on this document's questions (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, O1); the rulings are in the last section. Also used, from the same worktree: `docs/deep-dives/onboarding-and-gates.md` sections 1, 2, 5 and 6, `docs/plans/v2.3-packages.md` (O1 and the order), `docs/architecture.md` section 3, `docs/development-process.md` "Testing", and only the clauses O1 cites from P2.4 (R1 to R7, C1 to C3), P1.2 (D4, D6, R5, R6, S13, S35, N1), P1.4 (C1, C4, H10), P1.3 V12, P1.6 I2, P1.1 L5 and A3 (M4, M5). The house format is that of `a2-judge-tests.md`, `a3-auto-flow-tests.md` and `p2.4-tools-permissions-tests.md`. To name realistic test targets I listed the folder names under `crates/*/tests/` (for example `crates/daemon/tests/p2_4/`, `crates/policy/tests/a1/`, `crates/policy/tests/a1_golden/`); I opened no file there. No Rust or TypeScript file was read, no file under `crates/` or `app/src/` was opened, and nothing was built or run.
+Test agent, 18 Dec. Source: `docs/specs/o1-project-config.md` at d61dda3 (`E:\svapna-scratch\v2-o1t`, branch `claude/project-thread-axxeo8-o0s`), with Paril's decisions O1-Q1 to O1-Q14, the reviewer's settled items Z1 to Z13 and the open item AGY-O1-P1. **Aligned 18 Dec** with the spec at 04192dc, and then with 7d6a302 (Paril's answers), which adds Z14 to Z27 from Fable's rulings on this document's questions (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, O1); the rulings are in the last section. Also used, from the same worktree: `docs/deep-dives/onboarding-and-gates.md` sections 1, 2, 5 and 6, `docs/plans/v2.3-packages.md` (O1 and the order), `docs/architecture.md` section 3, `docs/development-process.md` "Testing", and only the clauses O1 cites from P2.4 (R1 to R7, C1 to C3), P1.2 (D4, D6, R5, R6, S13, S35, N1), P1.4 (C1, C4, H10), P1.3 V12, P1.6 I2, P1.1 L5 and A3 (M4, M5). The house format is that of `a2-judge-tests.md`, `a3-auto-flow-tests.md` and `p2.4-tools-permissions-tests.md`. To name realistic test targets I listed the folder names under `crates/*/tests/` (for example `crates/daemon/tests/p2_4/`, `crates/policy/tests/a1/`, `crates/policy/tests/a1_golden/`); I opened no file there. No Rust or TypeScript file was read, no file under `crates/` or `app/src/` was opened, and nothing was built or run.
 
-Cases for the open item AGY-O1-P1 test the spec's provisional defaults and are tagged **[PENDING P1]**:
+Paril decided AGY-O1-P1 on 18 Dec (spec at 7d6a302), taking option (a). The cases that depended on it now test the decided text:
 
-- **P1-cap**: the state file is read with a 2 MiB bound (H2). If Paril takes option (a), the bound becomes 3 MiB and the rows marked change as the case says.
-- **P1-crit**: W6 compares `criteria` literally, so a CRLF `criteria` echoed back with LF is a change. Under option (a), it would be no change.
-- **P1-read**: whether a `criteria` value read from a CRLF file holds CRLF or LF (added to AGY-O1-P1 by Fable's ruling on Q6). Until Paril rules, cases assert line breaks only through H6's and X2's normalised comparisons.
+- **P1-cap**: the state file is read with a 3 MiB bound (H2) (T-O1-37, 38).
+- **P1-crit**: W6 compares `criteria` with CRLF read as LF, so echoing a CRLF `criteria` back with LF is no change (T-O1-48).
+- **P1-read**: a `criteria` value read from a CRLF file holds LF (CRLF read as LF) (T-O1-07).
 
 ## Conventions used by every case
 
@@ -144,7 +144,7 @@ Every [I] case also checks:
 
 **T-O1-07 A BOM and CRLF are accepted**
 - Verifies: C2, H1, O1-A2.
-- [U] FULL-CRLF, FULL-BOM and FULL-BOM-CRLF each read with values equal to FULL's, apart from the line break that ends `criteria`, which is compared only after CRLF becomes LF **[PENDING P1]** (P1-read).
+- [U] FULL-CRLF, FULL-BOM and FULL-BOM-CRLF each read with values equal to FULL's, `criteria` included: its line breaks read as LF, so the value is `The result does what I asked.\n` in every variant (P1-read; Paril, 18 Dec, AGY-O1-P1).
 - [I] The status `hash` for each is H(bytes) of that variant, BOM included, so all four hashes differ.
 - Runs: [U] + [I].
 
@@ -502,14 +502,15 @@ Every [I] case also checks:
 | a `text` with bad TOML whose hash matches |
 | a `text` with `gateRetries = 11` whose hash matches (fails C3) |
 | a `text` with no `v` whose hash matches |
-| a file of 2 MiB + 1 byte, otherwise valid **[PENDING P1]** (P1-cap: under option (a) this row moves to 3 MiB + 1) |
+| a file of 3 MiB + 1 byte, otherwise valid (P1-cap; Paril, 18 Dec, AGY-O1-P1) |
 
+- [I] A valid ST of 2.5 MiB (its `text` a large config of quotes and backslashes, so the JSON escaping makes it that big) gives `ok`, as does one of exactly 3 MiB (P1-cap).
 - [I] The controls give `ok`: ST `{ v: 1, hash: H(FULL), text: FULL, at: "2026-12-18T09:00:00Z" }`; the same with `at: "not a time"` (its format is not checked); the same with an extra key `note: 1` (ignored) (Z23).
 - Runs: [I].
 
-**T-O1-38 A large config's state file across a restart** **[PENDING P1]**
-- Verifies: H2 (the 2 MiB bound), AGY-O1-P1, W2.
-- [I] A valid CFG of just under 1 MiB, almost all of it comment lines of `"` and `\` characters, so the JSON-escaped `text` in ST exceeds 2 MiB. `set` writes it (status `ok`). After a daemon restart, under the spec as written (P1-cap at 2 MiB), the project is `changedOutside` with `changes: []`, failing safe. Under option (a) (3 MiB), it is `ok`. The case asserts whichever bound the spec holds at merge.
+**T-O1-38 A large config's state file across a restart**
+- Verifies: H2 (the 3 MiB bound), AGY-O1-P1 (Paril, 18 Dec), W2.
+- [I] CFG is a valid file of just under 1 MiB, almost all of it comment lines of `"` and `\` characters, so the JSON-escaped `text` in ST is over 2 MiB and under 3 MiB. `set` writes it (status `ok`), and ST is over 2 MiB. After a daemon restart the project is `ok`, with no status at first load, and `view` gives `acknowledged` equal to `current`.
 - Runs: [I].
 
 **T-O1-39 The state file is read once and kept in memory**
@@ -621,10 +622,10 @@ Every [I] case also checks:
 - Runs: [I].
 
 **T-O1-48 A `set` that changes nothing on an existing file**
-- Verifies: W6 (no-op), Z7, O1-A5, O1-A9.
+- Verifies: W6 (no-op; `criteria` compared with CRLF read as LF), Z7, AGY-O1-P1, O1-A5, O1-A9.
 - [I] FULL-NOTED is acknowledged with hash H. `set { baseHash: H, config: <current values> }` returns `{ hash: H }`. CFG's bytes and last-write time are unchanged, ST is unchanged, no status reaches A or B (NOEVENT), and FL records nothing.
 - [I] The same with values that differ only by explicit defaults (`folder: "."`) also writes nothing.
-- [I] **[PENDING P1]** (P1-crit) CFG has `criteria` written with CRLF breaks in a multi-line string. The app echoes the values with `criteria` holding LF. Under the spec as written (literal compare), the `set` writes: only the `criteria` value changes, and a status goes out. Under option (a), it writes nothing.
+- [I] (P1-crit; Paril, 18 Dec, AGY-O1-P1) CFG is a CRLF file with a multi-line `criteria`. The app echoes the values with `criteria` holding LF: the `set` writes nothing (bytes and last-write time unchanged), sends no status and fires no I3. A `set` that changes a word of `criteria` writes it, and the file's other lines keep their CRLF bytes.
 - Runs: [I].
 
 **T-O1-49 Values are checked before anything is written**
@@ -974,7 +975,7 @@ Every [I] case also checks:
 
 ## Count
 
-93 cases, T-O1-01 to T-O1-93. [U]: 01, 03, 05, 07 to 21, 23, 26, 27, 30 to 32, 34, 45, 46, 65 to 69, 71, 72, 75 to 77, 80 to 82, 86, 88, 93 (some with other parts). [P]: 19, 28, 45, 53, 70, 75. [I]: 01, 02, 04 to 07, 21 to 30, 33, 35 to 42, 44, 47 to 54, 56 to 67, 70, 71, 73 to 78, 84, 85, 87, 89 to 93. [I-K]: 43, 55. [S]: 19, 40, 43, 66, 68, 69, 77, 79, 83. [R]: 22, 69, 79. Cases tagged [PENDING P1]: 07 (P1-read), 37 (last row), 38, 48 (last part).
+93 cases, T-O1-01 to T-O1-93. [U]: 01, 03, 05, 07 to 21, 23, 26, 27, 30 to 32, 34, 45, 46, 65 to 69, 71, 72, 75 to 77, 80 to 82, 86, 88, 93 (some with other parts). [P]: 19, 28, 45, 53, 70, 75. [I]: 01, 02, 04 to 07, 21 to 30, 33, 35 to 42, 44, 47 to 54, 56 to 67, 70, 71, 73 to 78, 84, 85, 87, 89 to 93. [I-K]: 43, 55. [S]: 19, 40, 43, 66, 68, 69, 77, 79, 83. [R]: 22, 69, 79. No case is pending. AGY-O1-P1's decision is tested by 07, 37, 38 and 48.
 
 ## Coverage map (spec clause to cases)
 
@@ -991,7 +992,7 @@ Fable's rulings (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, O1), with
 - **Q3** (`./src`): SETTLED, Z16. Only a folder that is exactly `.`; `./src` and `src/.` are refused (T-O1-14).
 - **Q4** (name case): SETTLED, Z17. Exact, case-sensitive, no normalisation, for uniqueness and matching (T-O1-12, 32, 45).
 - **Q5** (problem order in the check lists): SETTLED, Z18. The count, then each check in turn (name, command, folder, timeoutMinutes); a duplicate is reported at the second `name` (T-O1-21).
-- **Q6** (CRLF in `criteria`): SETTLED, Z19. A line break counts as one character. Whether the value holds CRLF or LF goes to AGY-O1-P1, tagged P1-read (T-O1-07, 15).
+- **Q6** (CRLF in `criteria`): SETTLED, Z19. A line break counts as one character. Whether the value holds CRLF or LF went to AGY-O1-P1, which Paril decided on 18 Dec: CRLF is read as LF (T-O1-07, 15).
 - **Q7** (controls in unknown keys): SETTLED, Z20. C5 covers C3's fields only; unknown keys are never checked (T-O1-20).
 - **Q8** (diagnostics for a no-op `set`): SETTLED, Z21. No line for a no-op or refused `set`, unless its re-read found a change (T-O1-90).
 - **Q9** (status for unloaded projects): TEST-ONLY. As written: only projects the daemon has read get a status at connect (T-O1-65).
