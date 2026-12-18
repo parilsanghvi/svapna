@@ -4,11 +4,11 @@ Test agent, 18 Dec. Source: `docs/specs/o2-install-copy.md` as last changed at 0
 
 **Aligned with the settled spec (18 Dec).** Fable ruled on SQ1 to SQ14 (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, "O2 install and copy"), and the planner applied the settled fixes at 016415a. The cases now follow that text: SQ1 (I2, T-O2-10), SQ3 (F4, T-O2-06), SQ5 (C6, T-O2-45), SQ6 (I9, T-O2-16), SQ9 (D4, T-O2-30, 54, 62), SQ10 (I6, T-O2-15, 22, new T-O2-71), SQ12 (L2, T-O2-21), SQ13 (I9, I11, T-O2-18), SQ14 (O2-A6, T-O2-70); SQ7 and SQ8 as written (T-O2-53, 54); SQ4 and SQ11 under O2-P1 (T-O2-25); SQ2 became Paril item O2-T1 (T-O2-15). Still no code was read.
 
-Cases for the spec's provisional defaults are tagged with the Paril item they rest on, so they can change if Paril answers differently:
+**Paril's answers (18 Dec).** Paril accepted the recommendation on every open item (spec at e29f86e, "Decided by Paril (18 Dec)"). Each decision matches the provisional default these cases already tested, so the `[PENDING]` tags are dropped and no case changed its expected result:
 
-- **[PENDING P1]** O2-P1 with AGY-O2-P1, provisional default (b2 plus c): I6's last sentence, I12, C1's leave-out, D1 `copiedItems`, D2's `copiedItems` trigger, P4, N3's second half, O2-A7.
-- **[PENDING P2]** O2-P2, provisional default (b): J2 and the folder part of O2-A18.
-- **[PENDING O2-T1]** O2-T1, provisional default (b): I6's check sees the candidate item's own `.gitignore` files, so a folder ignored only by its own `.gitignore` is copied whole.
+- O2-P1 with AGY-O2-P1: (b2 plus c). I6's last sentence, I12, C1's leave-out, D1 `copiedItems`, D2's `copiedItems` trigger, P4, N3, O2-A7 (T-O2-10, 22 to 26, 54, 61, 64, 69).
+- O2-P2: (b). J2 and the folder part of O2-A18 (T-O2-28).
+- O2-T1: (b). I6's check sees the candidate item's own `.gitignore` files, so a folder ignored only by its own `.gitignore` is copied whole (T-O2-15).
 
 Every rule marked "(Fable, 18 Dec; Paril may veto)", "(Antigravity finding, Fable 18 Dec; Paril may veto)" or "(test agent's question, Fable 18 Dec; Paril may veto)" is tested as written. A case that rests on one of the ruled questions at the end names it as "SQn".
 
@@ -195,7 +195,7 @@ Every [I] dmn and [P] case also checks:
 - Setup: [I] lib, git. RO plus: `vendor/` holding tracked `vendor/keep.txt` and ignored `vendor/node_modules/x.js` (so `vendor/` is not wholly ignored); a nested repo `ignored-dir/sub/.git`; a plain folder `ignored-dir/data/.Git/` (not a repo) holding a file `HEAD`; RO's own `.git`.
 - Steps: (a) `CFG([".env"]; -)`; (b) `CFG(["**"]; -)`; (c) `CFG(["node_modules/"]; -)`.
 - Expected: (a) `.env` and `config/.env` are copied; `ignored-dir/.env` is not (it lies inside the wholly ignored `ignored-dir/`, which git lists as one entry, and `.env` is a file pattern). (b) Every ignored item is copied except that no path with a component `.git` in any letter case is listed, scanned or copied: no `.git` or `.Git` folder from `ignored-dir/` appears in the clone, nor does anything of RO's `.git`; the nested repo `ignored-dir/sub` is one `nestedRepo` skip. The clone's own `.git` is unchanged by the copy (G4's checks still pass and the owned files equal what svapna wrote). Tracked `vendor/keep.txt` is never a candidate. (c) `vendor/node_modules/x.js` is listed by git one by one (its folder is not wholly ignored) and copied as a single-file item. Ignored files from all three sources reach the listing: with `CFG(["scripts/local.sh", "edit.swp"]; -)`, both are candidates (one from `info/exclude`, one from global excludes).
-- Partial entries (I2, SQ1): with `CFG(["ignored-dir/x.txt"]; -)`, and again with `CFG(["node_modules/foo/**"]; -)` where RO's `node_modules/foo/` exists, nothing is a candidate: no file of `ignored-dir/` or `node_modules/` is in the clone, `skipped` is empty, `copiedItems` is absent [PENDING P1], and `report.ignored` is present with `copied: 0`. With `CFG(["ignored-dir/"]; -)` and with `CFG(["**/ignored-dir/**"]; -)`, the folder is a candidate and copied whole (its nested repo still one `nestedRepo` skip). No file an entry doesn't name is ever copied.
+- Partial entries (I2, SQ1): with `CFG(["ignored-dir/x.txt"]; -)`, and again with `CFG(["node_modules/foo/**"]; -)` where RO's `node_modules/foo/` exists, nothing is a candidate: no file of `ignored-dir/` or `node_modules/` is in the clone, `skipped` is empty, `copiedItems` is absent, and `report.ignored` is present with `copied: 0`. With `CFG(["ignored-dir/"]; -)` and with `CFG(["**/ignored-dir/**"]; -)`, the folder is a candidate and copied whole (its nested repo still one `nestedRepo` skip). No file an entry doesn't name is ever copied.
 - Runs: [I].
 
 **T-O2-11 Order: list order, first matching entry, byte order, repeatable**
@@ -231,7 +231,7 @@ Every [I] dmn and [P] case also checks:
 - Setup: [I] dmn, git, GB. RO plus: SELF; `.venv2/` made as `python -m venv` makes it, ignored only by its own `.venv2/.gitignore` = `*`; and `sub/` (not wholly ignored, holds tracked `sub/a.txt`) with `sub/.gitignore` = `gen.txt`, where RO's root `.gitignore` also ignores `sub/.gitignore` itself, and an ignored `sub/gen.txt`. So `sub/gen.txt` is ignored in RO, but the clone never gets `sub/.gitignore` (copy-in skips ignored files) and a single file has no `.gitignore` of its own.
 - Steps: `CFG(["sub/gen.txt", ".env"]; -)`; create CA; wait for `ready`; run a first task where the agent edits `src/app.js` and finishes.
 - Expected: `sub/gen.txt` is skipped with `notIgnored` (one entry) and is absent from the clone, BASE and the task commit; `.env` and `config/.env` are copied. Spy git records one `check-ignore --stdin` call per candidate item (three here: `sub/gen.txt`, `.env`, `config/.env`), each made when that item is taken in I8's order, each in the clone with G1's overrides and G3's config (no user global config), and no call per file. With `CFG(["debug.log"]; -)` (a file RO ignores by `*.log`, which the clone's `.gitignore` also ignores) the file is copied, so the check passes when the rules agree.
-- Folders ignored by their own `.gitignore` [PENDING O2-T1]: with `CFG([".pytest_cache/", ".venv2/"]; -)`, each folder is copied whole with its own `.gitignore` (the check sees the item's own `.gitignore` rules), one `check-ignore` call per folder covers its files; afterwards harness `git status --ignored` in the clone lists every file of both as ignored, no commit holds any of them, and `skipped` is empty. Under O2-T1's option (a), every file of both folders would instead be a `notIgnored` skip, one entry per path.
+- Folders ignored by their own `.gitignore`: with `CFG([".pytest_cache/", ".venv2/"]; -)`, each folder is copied whole with its own `.gitignore` (the check sees the item's own `.gitignore` rules), one `check-ignore` call per folder covers its files; afterwards harness `git status --ignored` in the clone lists every file of both as ignored, no commit holds any of them, and `skipped` is empty.
 - Runs: [I].
 
 **T-O2-16 The caps at the exact edge and one past it**
@@ -306,12 +306,12 @@ Every [I] dmn and [P] case also checks:
 **T-O2-22 Where the copy sits among preparation's steps**
 - Verifies: I1, L1, J1, P2.2 C6.
 - Setup: [I] lib, git, GB. RO with one uncommitted change to `src/app.js` (so copy-in copies it). `CFG([".env"]; INST-PASS)`. Spy git and a step log at each SEAM-HOLD-O2 point.
-- Expected: order is copy-in, the ignored listing, then per candidate item its `check-ignore` call and its copy (the call for item n+1 after item n's copy ends), `copiedItems` written [PENDING P1], the baseline commit, `sync_indexes`, then the install's launch. BASE holds `src/app.js`'s change and no `.env`.
+- Expected: order is copy-in, the ignored listing, then per candidate item its `check-ignore` call and its copy (the call for item n+1 after item n's copy ends), `copiedItems` written, the baseline commit, `sync_indexes`, then the install's launch. BASE holds `src/app.js`'s change and no `.env`.
 - Runs: [I].
 
 ---
 
-## Copied files never committed (I12) [PENDING P1]
+## Copied files never committed (I12)
 
 **T-O2-23 `copiedItems` is recorded before the baseline commit**
 - Verifies: I12, D1 `copiedItems`, D2, O2-A7 (last sentence).
@@ -351,7 +351,7 @@ Every [I] dmn and [P] case also checks:
 - Expected: during the wait the workspace is `preparing` with `stage: "installing"`, and BASE is already committed; after it, `stage` is absent from `chat.workspace` and the record. The install marker has exactly one line after all three tasks and the restart.
 - Runs: [I].
 
-**T-O2-28 The install runs at the clone's root** [PENDING P2]
+**T-O2-28 The install runs at the clone's root**
 - Verifies: J2, O2-A18 (folder), O1-Q1.
 - Setup: [I] dmn, git, GB. `CFG(-; INST-ENV)`. Chats CA and CS.
 - Expected: `env.txt`'s `pwd` is the clone root (as Git Bash spells it) in both; CS's agent commands still start in `src` (P2.2 T3 unchanged).
@@ -563,7 +563,7 @@ Every [I] dmn and [P] case also checks:
 - Verifies: R2, C3, C6, D1 `stage`, D4, AGY 10, AGY 11, O2-A14, O2-Q9, P2.2 Y9, P2.3 J3; SQ8, SQ9.
 - Setup: [P] git, GB. `CFG([".env"]; INST-WAIT)` (with CMD-CANARY).
 - Steps: for each kill point `inInstall` (at SP-LOCK), `inInstallAdd`, `afterInstallCommit` (INST-PASS) and `inReset` (after a Stop): kill the daemon with `Child::kill`, restart it on the same home.
-- Expected: no install process survives the kill (J3); at the restart `recover_at_start` gives `install.outcome` `cutOff`, removes listed stale locks (one diagnostics line each), runs G4 and G5, resets to BASE (lockfile as BASE's, `install-notes.txt` gone, clone index clean), clears `stage`, sets `ready`, and leaves `attempts` unchanged; `.env` and `copiedItems` are still there [PENDING P1]; the install marker has exactly one line (no second install); `log.jsonl` has exactly one `install` record for the chat, `{ outcome: "cutOff", exitCode: null, timedOut: false, stopped: false, leftoversStopped: false, configHash: <snapshot's hash> }` with no `shell`, `durationMs` or `output` (D4, SQ9). At `afterInstallCommit`, by R2 as written (SQ8), the result is `cutOff`, no `installCommit`, and `svapna/<short>` and `HEAD` at BASE (the commit object may remain unreachable; no record names it). At `inReset`, the earlier `stopped` becomes `cutOff` and the reset completes.
+- Expected: no install process survives the kill (J3); at the restart `recover_at_start` gives `install.outcome` `cutOff`, removes listed stale locks (one diagnostics line each), runs G4 and G5, resets to BASE (lockfile as BASE's, `install-notes.txt` gone, clone index clean), clears `stage`, sets `ready`, and leaves `attempts` unchanged; `.env` and `copiedItems` are still there; the install marker has exactly one line (no second install); `log.jsonl` has exactly one `install` record for the chat, `{ outcome: "cutOff", exitCode: null, timedOut: false, stopped: false, leftoversStopped: false, configHash: <snapshot's hash> }` with no `shell`, `durationMs` or `output` (D4, SQ9). At `afterInstallCommit`, by R2 as written (SQ8), the result is `cutOff`, no `installCommit`, and `svapna/<short>` and `HEAD` at BASE (the commit object may remain unreachable; no record names it). At `inReset`, the earlier `stopped` becomes `cutOff` and the reset completes.
 - SEAM-RESETFAIL during recovery: `failed`, the attempt counted, folder deleted.
 - A seeded `preparing` record with no `stage` (a kill at `inIgnoredCopy` or `afterCopiedItems`): a failed attempt as P2.2 Y9 says (folder deleted, one retry at the next run start).
 - Runs: [P].
@@ -623,7 +623,7 @@ Every [I] dmn and [P] case also checks:
 - Steps and expected:
   - At `beforeLaunch`: `workspace.json` holds `state: "preparing"`, `stage: "installing"`, `baselineCommit`, `report` and `configHash`, `v: 2`, before the shell starts (SPY-SHELL has no launch yet).
   - After the install: `stage` absent; `install` present; `installCommit` when IC exists.
-  - `v` is 2 for each of: a record with only `stage` (held at `beforeLaunch`); only `report.ignored` (copy set, no install); only `install` (INST-NOOP, no ignored setting); `installCommit`; `copiedItems` [PENDING P1]. `v` is 1, with P2.2's bytes, when none is present (T-O2-03).
+  - `v` is 2 for each of: a record with only `stage` (held at `beforeLaunch`); only `report.ignored` (copy set, no install); only `install` (INST-NOOP, no ignored setting); `installCommit`; `copiedItems`. `v` is 1, with P2.2's bytes, when none is present (T-O2-03).
   - [U] A reader that knows only `v` 1 fails on each `v` 2 record with P2.2 B1's typed error (the chat fails to load), never falls back to the baseline. A `v` 1 record without the new fields reads in the O2 build, and its chat's first task starts at BASE.
 - Runs: [I] + [U].
 
@@ -640,7 +640,7 @@ Every [I] dmn and [P] case also checks:
 - Runs: [I].
 
 **T-O2-64 The wire: golden JSON and new names**
-- Verifies: P1, P2, P3, P4 [PENDING P1 for P4], P5, I5, O2-A23.
+- Verifies: P1, P2, P3, P4, P5, I5, O2-A23.
 - [U] Golden JSON for `chat.workspace` with `stage`, `installCommit`, `install` (every outcome and every reason value) and `report.ignored` (with one skip of each new reason, a cap skip with `files` and `bytes`, and a path holding U+202E and a non-BMP character, serialised as the scalars and round-tripping exactly). Serde round-trip of `CopySkipReason` `sizeCap`, `countCap`, `notIgnored`, `copyStopped`, `ioError`; `TaskFlag` `copiedPathLeftOut`; `InstallResult` with `changedMore` and `resetMore`.
 - [U] An `IgnoredCopyReport` holding a `secret` skip is refused by the report builder (I5: never in the ignored section).
 - [I] dmn: `chat.workspace` is sent when the stage starts and when preparation ends; with a slow client, only the latest per chat is queued (latest-only, unchanged keys); the subscribe answer carries the same fields (T-O2-36).
@@ -677,7 +677,7 @@ Every [I] dmn and [P] case also checks:
 - Runs: [I].
 
 **T-O2-69 Must nots summary checks**
-- Verifies: N1, N2, N3 [PENDING P1 for the second half], N5, N6, N7, N8, N9, N10, N12.
+- Verifies: N1, N2, N3, N5, N6, N7, N8, N9, N10, N12.
 - [R] Each must not is covered by the cases in the coverage map; the PR's description lists the must nots and the case that proves each.
 - Runs: [R].
 
@@ -705,11 +705,11 @@ Every [I] dmn and [P] case also checks:
 
 ## Count
 
-71 cases, T-O2-01 to T-O2-71. [U]: 01, 02, 09, 11, 16, 33, 61, 64 (parts). [I] lib: 10, 11, 13, 16, 18 to 22, 42, 47, 68, 70, 71. [I] dmn: 03 to 09, 12, 14, 15, 17, 23 to 41, 43 to 46, 48 to 53, 55 to 59, 61 to 64, 66, 67. [P]: 07, 21, 23, 46, 54 to 56. [S]: 01, 02, 60, 65. [R]: 60, 65, 69. HEAVY: 16's 20,000-file rows, 70. Pending Paril: [PENDING P1] 22 (one step), 23 to 26, 54 (one row), 61 (one row), 64 (P4), 69 (N3); [PENDING P2] 28; [PENDING O2-T1] 15 (one row).
+71 cases, T-O2-01 to T-O2-71. [U]: 01, 02, 09, 11, 16, 33, 61, 64 (parts). [I] lib: 10, 11, 13, 16, 18 to 22, 42, 47, 68, 70, 71. [I] dmn: 03 to 09, 12, 14, 15, 17, 23 to 41, 43 to 46, 48 to 53, 55 to 59, 61 to 64, 66, 67. [P]: 07, 21, 23, 46, 54 to 56. [S]: 01, 02, 60, 65. [R]: 60, 65, 69. HEAVY: 16's 20,000-file rows, 70. No case is pending Paril (his 18 Dec answers matched the tested defaults).
 
 ## Coverage map (spec clause to cases)
 
-L1: 22, 27. L2: 18, 21, 53. L3: 09, 65. L4: 04, 57. L5: 61, 64. L6: 02, 65. L7: 65. F1: 04. F2: 05, 57. F3: 03, 38. F4: 06. F5: 07, 43, 44, 56. I1: 08, 20, 22, 71. I2: 08, 10, 67, 70. I3: 09. I4: 11, 12, 13. I5: 08, 14, 64. I6: 11, 15, 16, 22, 71 (its own-`.gitignore` sentence [O2-T1]: 15). I7: 14. I8: 11, 17, 68. I9: 16, 17, 18, 70. I10: 20, 21, 68, 71. I11: 05, 06, 08, 17, 18, 19. I12 [P1]: 23 to 26. J1: 22, 27, 36. J2 [P2]: 28. J3: 29. J4: 30. J5: 02, 31. J6: 32, NP. J7: 29. J8: 31, 33, 43. J9: 34, 66, NM. J10: 41, 43, 44, 46. J11: 35. C1: 37, 40, 43, 46, 47, 24. C2: 37, 38, 39. C3: 39, 41, 46, 52, 54. C4: 38, 40, 46, 24. C5: 43, 44, 54. C6: 45, 52, 54. E1: 37, 48. E2: 49. E3: 50. E4: 26, 48, 51. E5: 49. R1: 52, 53. R2: 21, 23, 46, 54. R3: 53, 55. R4: 27, 56. U1: 57, 58. U2: 32, 58. U3: 57, 59. U4: 57, 60. D1: 06, 23, 61. D2: 05, 19, 37, 61. D3: 34. D4: 30, 34, 41, 54, 62, CMD (the `cutOff` and `couldNotStart` field values: 30, 54, 62). D5: 45, 63. P1: 27, 36, 64. P2: 08, 19, 20, 64. P3: 33, 37, 41, 42, 62, 64. P4 [P1]: 24, 25, 64. P5: 52, 53. P6: 65. PR1: 03, 65. PR2: 61. PR3: 58, 60. PR4: no case (screens; coverage gaps). N1: 05. N2: 10, 12, 13. N3: 08, 15, 23 to 26. N4: 16, 17, 18, 68. N5: 29, 32, 58. N6: 41, 43, 44. N7: 50. N8: 49. N9: 34, 63, CMD. N10: 57, 60. N11: 67, OUT. N12: 61. O2-A1: 03. O2-A2: 08, 09, 10, 19. O2-A3: 14. O2-A4: 12. O2-A5: 15. O2-A6: 11, 16, 17, 18, 19, 70. O2-A7 [P1]: 23, 24, 25. O2-A8: 37, 38, 39, 49. O2-A9: 27, 36. O2-A10: 41, 62. O2-A11: 43. O2-A12: 31. O2-A13: 45, 52, 53. O2-A14: 54. O2-A15: 44. O2-A16: 05. O2-A17: 06. O2-A18: 28, 30, 57, 58. O2-A19: 29. O2-A20: 50. O2-A21: 46. O2-A22: 51, 55. O2-A23: 61, 64, 65. O2-A24: 48. O2-A25: 18, 20, 21. Settled items: O2-Q1 14; O2-Q2 15; O2-Q3 19; O2-Q4 08, 20; O2-Q5 05; O2-Q6 41; O2-Q7 37; O2-Q8 52; O2-Q9 54; O2-Q10 34, 61; O2-Q11 35, 66; O2-Q12 09, 65; O2-Q13 65; K1-1 47; K2-1 37, 41; K2-2 41; K2-3 45; K2-4 39; K2-5 10, 11, 17; K2-6 17, 19; K2-7 12; AGY 1 43; AGY 2 38; AGY 3 61; AGY 4 04, 57; AGY 5 09; AGY 6 10; AGY 7 11, 15; AGY 8 19, 20; AGY 9 21; AGY 10 30, 54, 62; AGY 11 46, 54; AGY 12 42, 64; AGY 13 53; AGY 14 48; AGY-O2-P1 24, 25; O2-P2 28; O2-T1 15. Fable's rulings on the test agent's questions: SQ1 10; SQ3 06; SQ4 25; SQ5 45; SQ6 16; SQ7 53; SQ8 54; SQ9 30, 54, 62; SQ10 15, 22, 71; SQ11 25; SQ12 21, 53; SQ13 18; SQ14 70. Earlier specs cited: P2.2 W7 07, 21, 43, 44; P2.2 Y9 54; P2.2 G4 46, 51; P2.2 G5 46; P2.2 K3 37; P2.2 X2 26, 51; P2.3 X3 29; P2.3 X11 29, 43; P2.3 E2 30; P2.3 T1 31; P2.4 C1 29; P2.8 B4 49; A3 G1 58; A3 S4 50; O7 G6 06; O6 floor row 25.
+L1: 22, 27. L2: 18, 21, 53. L3: 09, 65. L4: 04, 57. L5: 61, 64. L6: 02, 65. L7: 65. F1: 04. F2: 05, 57. F3: 03, 38. F4: 06. F5: 07, 43, 44, 56. I1: 08, 20, 22, 71. I2: 08, 10, 67, 70. I3: 09. I4: 11, 12, 13. I5: 08, 14, 64. I6: 11, 15, 16, 22, 71 (its own-`.gitignore` sentence (O2-T1): 15). I7: 14. I8: 11, 17, 68. I9: 16, 17, 18, 70. I10: 20, 21, 68, 71. I11: 05, 06, 08, 17, 18, 19. I12: 23 to 26. J1: 22, 27, 36. J2: 28. J3: 29. J4: 30. J5: 02, 31. J6: 32, NP. J7: 29. J8: 31, 33, 43. J9: 34, 66, NM. J10: 41, 43, 44, 46. J11: 35. C1: 37, 40, 43, 46, 47, 24. C2: 37, 38, 39. C3: 39, 41, 46, 52, 54. C4: 38, 40, 46, 24. C5: 43, 44, 54. C6: 45, 52, 54. E1: 37, 48. E2: 49. E3: 50. E4: 26, 48, 51. E5: 49. R1: 52, 53. R2: 21, 23, 46, 54. R3: 53, 55. R4: 27, 56. U1: 57, 58. U2: 32, 58. U3: 57, 59. U4: 57, 60. D1: 06, 23, 61. D2: 05, 19, 37, 61. D3: 34. D4: 30, 34, 41, 54, 62, CMD (the `cutOff` and `couldNotStart` field values: 30, 54, 62). D5: 45, 63. P1: 27, 36, 64. P2: 08, 19, 20, 64. P3: 33, 37, 41, 42, 62, 64. P4: 24, 25, 64. P5: 52, 53. P6: 65. PR1: 03, 65. PR2: 61. PR3: 58, 60. PR4: no case (screens; coverage gaps). N1: 05. N2: 10, 12, 13. N3: 08, 15, 23 to 26. N4: 16, 17, 18, 68. N5: 29, 32, 58. N6: 41, 43, 44. N7: 50. N8: 49. N9: 34, 63, CMD. N10: 57, 60. N11: 67, OUT. N12: 61. O2-A1: 03. O2-A2: 08, 09, 10, 19. O2-A3: 14. O2-A4: 12. O2-A5: 15. O2-A6: 11, 16, 17, 18, 19, 70. O2-A7: 23, 24, 25. O2-A8: 37, 38, 39, 49. O2-A9: 27, 36. O2-A10: 41, 62. O2-A11: 43. O2-A12: 31. O2-A13: 45, 52, 53. O2-A14: 54. O2-A15: 44. O2-A16: 05. O2-A17: 06. O2-A18: 28, 30, 57, 58. O2-A19: 29. O2-A20: 50. O2-A21: 46. O2-A22: 51, 55. O2-A23: 61, 64, 65. O2-A24: 48. O2-A25: 18, 20, 21. Settled items: O2-Q1 14; O2-Q2 15; O2-Q3 19; O2-Q4 08, 20; O2-Q5 05; O2-Q6 41; O2-Q7 37; O2-Q8 52; O2-Q9 54; O2-Q10 34, 61; O2-Q11 35, 66; O2-Q12 09, 65; O2-Q13 65; K1-1 47; K2-1 37, 41; K2-2 41; K2-3 45; K2-4 39; K2-5 10, 11, 17; K2-6 17, 19; K2-7 12; AGY 1 43; AGY 2 38; AGY 3 61; AGY 4 04, 57; AGY 5 09; AGY 6 10; AGY 7 11, 15; AGY 8 19, 20; AGY 9 21; AGY 10 30, 54, 62; AGY 11 46, 54; AGY 12 42, 64; AGY 13 53; AGY 14 48; AGY-O2-P1 24, 25; O2-P2 28; O2-T1 15 (all three decided by Paril, 18 Dec). Fable's rulings on the test agent's questions: SQ1 10; SQ3 06; SQ4 25; SQ5 45; SQ6 16; SQ7 53; SQ8 54; SQ9 30, 54, 62; SQ10 15, 22, 71; SQ11 25; SQ12 21, 53; SQ13 18; SQ14 70. Earlier specs cited: P2.2 W7 07, 21, 43, 44; P2.2 Y9 54; P2.2 G4 46, 51; P2.2 G5 46; P2.2 K3 37; P2.2 X2 26, 51; P2.3 X3 29; P2.3 X11 29, 43; P2.3 E2 30; P2.3 T1 31; P2.4 C1 29; P2.8 B4 49; A3 G1 58; A3 S4 50; O7 G6 06; O6 floor row 25.
 
 **Coverage gaps (not automatable here, or not covered by design):**
 
@@ -726,16 +726,16 @@ L1: 22, 27. L2: 18, 21, 53. L3: 09, 65. L4: 04, 57. L5: 61, 64. L6: 02, 65. L7: 
 Fable's rulings are in `E:\svapna-scratch\v2-plans\fable-test-questions.md`, "O2 install and copy"; the planner applied the settled fixes at 016415a. The cases above follow them.
 
 - **SQ1** (partial entries for a wholly ignored folder): settled. A folder is a candidate only when an entry matches the folder itself as a folder pattern (`X/`, `X/**`, `**/X/**`); a partial entry makes nothing a candidate and reports nothing (I2, O2-A2). T-O2-10.
-- **SQ2** (a folder ignored only by its own `.gitignore`): new Paril item O2-T1; provisional default (b), the check sees the item's own `.gitignore` and copies the folder whole (I6). T-O2-15 [PENDING O2-T1].
+- **SQ2** (a folder ignored only by its own `.gitignore`): Paril item O2-T1, decided (b) on 18 Dec: the check sees the item's own `.gitignore` and copies the folder whole (I6). T-O2-15.
 - **SQ3** (the onboarding clone's record): settled. No O2 field, `v` 1 (F4, I11, D1). T-O2-06.
-- **SQ4** (when `copiedPathLeftOut` fires): follows O2-P1; under (b2 plus c), only when the filter actually left out a path K1 would have staged (I12). T-O2-25 [PENDING P1].
+- **SQ4** (when `copiedPathLeftOut` fires): follows O2-P1, decided (b2 plus c) on 18 Dec: only when the filter actually left out a path K1 would have staged (I12). T-O2-25.
 - **SQ5** (a link at a lock file): settled. A reparse point at or above a lock file fails G4 first: `damaged`, nothing deleted (C6, O2-A13). T-O2-45.
 - **SQ6** (folders and the count cap): settled. Only files count; an empty ignored folder is not copied and not reported (I9). T-O2-16.
 - **SQ7** (Stop during the ignored copy): test-only, R1 as written; `notRunning`, and `chat.delete` still cancels the copy. T-O2-53.
 - **SQ8** (a kill after the install commit): test-only, R2 as written; recovers as `cutOff` and resets. T-O2-54.
 - **SQ9** (`cutOff` and `couldNotStart` log fields): settled. `exitCode` null; `timedOut`, `stopped` and `leftoversStopped` false (D4). T-O2-30, 54, 62.
 - **SQ10** (the ignore check's batching and limit): settled. One `check-ignore --stdin` call per candidate item, under the time left of the shared copy limit; a failed or timed-out call skips that item with `ioError`; the shared limit passing is I10 (I6). T-O2-15, 22, 71.
-- **SQ11** (which PR carries I12's other amendments): follows O2-P1; the filter lives in K1's staging rule in O2's PR1, so O3's trees inherit it; the floor row goes with whichever of O2's PR1 and O6's PR2 merges second (I12). T-O2-25 [PENDING P1].
+- **SQ11** (which PR carries I12's other amendments): follows O2-P1, decided (b2 plus c) on 18 Dec; the filter lives in K1's staging rule in O2's PR1, so O3's trees inherit it; the floor row goes with whichever of O2's PR1 and O6's PR2 merges second (I12). T-O2-25.
 - **SQ12** (the staging folder): settled. A sibling of the clone folder under `svwt`, same volume, removed at the end pass or fail, with the partial folder by W7 and Y9, and by `recover_at_start` after a crash (L2). T-O2-21, 53.
 - **SQ13** (a grown item and `capSkipped`): settled. It counts (I9, I11). T-O2-18.
 - **SQ14** (timing): settled. On demand on the dev PC before the PR, on C: and E:, best of five, never in pull-request CI (O2-A6). T-O2-70.
