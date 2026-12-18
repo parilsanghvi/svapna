@@ -6,9 +6,9 @@ No Rust or TypeScript file was read for O6's behaviour, and no O6 code exists ye
 
 The one pending item is tested at its provisional default and tagged so it can change:
 
-- **[PENDING P1]** O6-P1 (c): a secret-named file's diff is hidden at first (name, status, `secret: true`) and shown with `reveal: true`. Each tagged row also gives the expected answer under (a) and (b); only (c)'s is asserted until Paril answers.
+- **[PENDING P1]** O6-P1 (c): a secret-named file's diff is hidden at first (name, status, `secret: true`) and shown with `reveal: true`; `secret` is the name class, `true` with and without `reveal` (K4, extended by Q11). Each tagged row also gives the expected answer under (a) and (b); only (c)'s is asserted until Paril answers.
 
-Rows that rest on a reading this document had to choose are tagged **[Qn]**, pointing at the Spec questions table at the end. Their expectation is the default written there and changes if the planner or Fable rules otherwise.
+**Aligned with the settled spec (18 Dec).** Fable ruled on this document's thirteen spec questions (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, "O6 review floor"), and the planner applied the eleven settled fixes in 93994bb on the same branch. The cases now follow that spec text: F8's `testChange` edit-cause reasons and `omitted` always beside `paths` (T-O6-07, 17, 19, 31 f); I2's caller contract for risky paths (T-O6-18); I3's skip of a call whose arguments failed the check (T-O6-27 g); U2's third term, the latest card not brought back (T-O6-48); U5 and A5's "last `reviewAnswered` is `broughtBack`" (T-O6-47, 63); U5's `sections` in the staleness test (T-O6-47); K2's empty sections, `criticalPaths` union and `rest` (T-O6-50, 52); K4's `readOnly` check (T-O6-53); A2's P2.5 X5 order (T-O6-58). Q12 was test-only (A5 as written, T-O6-47). Q11 follows O6-P1 (T-O6-56). The copy for `testChange`'s two edit-cause lines follows O9-P1, which is app copy and changes no case here. Former **[Qn]** tags are gone; each ruling is in the table at the end.
 
 ## Conventions used by every case
 
@@ -37,7 +37,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Pure (L1): `CriticalPaths::new(&[String]) -> Result<CriticalPaths, _>`, built with O4's compiled list type and constructor (O4 I2); `review_floor(&CriticalPaths, &FloorInput) -> Floor`.
 - `FloorInput { changes: Vec<Change { path, status }>, clone_root: String, risky_paths: Vec<String>, guard: Option<GuardResult>, failed_runs: u32, not_done_count: u32, unsure: bool, could_not_run: bool, layers_not_run: Vec<Layer>, auto_blocks: u32, config_held: Option<ConfigState>, agent: Option<ReviewLevel>, minimum: ReviewLevel }` (I).
 - `Floor { level: ReviewLevel, reasons: Vec<Reason { row, level, paths: Option<Vec<String>>, omitted: Option<u32>, detail: Option<String> }> }` (F8). `Floor` is comparable for equality and printable.
-- If the union of U2 is a pure helper (`union_floor(stored: &[Floor], whole: &Floor) -> Floor`), [U] cases call it; if it is private to `crates/agent`, the same rows run through the daemon.
+- If the union of U2 is a pure helper (`union_floor(stored: &[Floor], whole: &Floor, unbrought_card: Option<&Floor>) -> Floor`, the last argument being U2's third term), [U] cases call it; if it is private to `crates/agent`, the same rows run through the daemon.
 - Wire (P): `review.answer { chatId, cardId, answer, opened? }`, `review.diff { chatId, cardId, path, reveal? }`, events `reviewCard` and `reviewCardAnswered`, `TaskFinished.review`, `TaskBringBackResult.reviewCardId?`, `ChatInfo` and `chat.stateChanged` `pendingReviewId?` and `pendingReviewMode?`; records `reviewAnswered` in `tasks.jsonl`.
 - `finish_task { summary, review?: { level, reason } }` (I3, P9).
 
@@ -47,6 +47,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - **FJ**, A3's fake Auto judge: scripted `ALLOW-L` or `BLOCK(c)` per call (A3's notation).
 - **FCJ**, the completion layer's answers per gate run, in order: `done`, `notDone`, `unsure`, `couldNotRun(cause)`. Once O5 merges, FCJ is O5's real judge over A2's `FakeProvider` scripting `DONE`, `NOT_DONE r`, `UNSURE` or an error; before that, a scripted function at O3 H1's hook seam (O3 H4). Rows that only need the stored history seed `gateFinished` records with O5 D1's `completion` layer instead ([I] seeded).
 - **CHK**, the fixture's layer 3 check `bash scripts/check.sh`, which exits 1 while the control file `TR\ctl\fail` exists and 0 otherwise; the test creates and deletes the control file (outside the clone, so the agent can't touch it).
+- **SEAM-WS**, A3's seam forcing the chat's workspace state to `readOnly`, `failed` or `damaged` (P2.2 S1).
 - **SEAM-GIT**, P2.2's spy git, which logs every harness git call's argv and can fail a named subcommand (`diff=fail`).
 - **SEAM-CLOSE**, gates in the close and review step, each reporting when reached: `clAfterCommit` (P2.5 C1 step 1 done, floor not computed), `clAfterFloor` (floor computed, `taskFinished` not stored), `rvAfterRecheck` (A3a's G7 recheck passed, `reviewAnswered` not stored), `rvBeforeBring` (`reviewCardAnswered` stored, `bring_back` not called).
 - **Kill points** for the stand-in daemon, each also a seeded crash image: `afterTaskFinished` (`taskFinished` stored, mirror not), `afterMirror` (mirror stored, no card and no bring-back record), `afterReviewCard`, `afterReviewAnswered` (`reviewAnswered` stored, `reviewCardAnswered` not), `afterReviewCardAnswered` (no `bringBackStarted`), and P2.8's `bbAfterChecks` and `bbBeforeApply`.
@@ -66,7 +67,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - **Pure defaults DEF**: `CriticalPaths::new(["src/auth/**"])`, clone root **R0** = `C:/w/c1`, changes `[M:src/app.rs]`, `risky_paths = []`, `guard` = **GN** (O4's `none`, `raisesFloor` false, no causes), every count 0, every flag false, `layers_not_run = []`, `config_held` absent, `agent` absent, `minimum = auto`. A row states only what differs.
 - **Changes**: `A:p`, `M:p`, `D:p`, `T:p` for added, modified, deleted, typeChanged.
 - **Guard results** (built by O4's `guard` with `testFiles = ["tests/**"]`, `checkConfig = ["jest.config.*"]`): **GW(p)** weakening with a path cause p; **GA** adding; **GI** weakening whose only cause is `inApp`; **GAW** weakening with only `agentWrite`; **GO** weakening with only `outside`.
-- **Reasons**: `row:level[p1, p2]` for a reason with paths; `row:level(detail)` for one with a detail; `+N` after the paths means `omitted: N`. `[]` is no reasons. `L(x)` is the floor's level.
+- **Reasons**: `row:level[p1, p2]` for a reason with paths, which always carries `omitted` too (F8): `0` unless written `+N` after the paths for `omitted: N`; `row:level(detail)` for one with a detail and no paths or `omitted`. `[]` is no reasons. `L(x)` is the floor's level.
 - **Integration checks**: **NOWRITE**, **BROUGHT(ids, paths)**, **HELD(ids, reason, paths)** and **SNAPGIT** as `p2.8-bring-back-tests.md` defines them. **CARD(ids, level, reasons, sections)** means `messages.jsonl` holds one new `reviewCard` with those `taskIds`, `level`, `reasons` and section ids (flagged ones marked `*`), every subscribed client got it once, and it is the chat's pending card. **ANS(id, answer)** means `tasks.jsonl` holds `reviewAnswered { cardId: id, answer }`.
 - **Path order.** Within a reason or a section, paths are in change order (P2.2 K4's order, which is git's path order); F8 doesn't say so for a single floor, and U2 and K2 do for the union and the sections, so the cases assume it throughout.
 
@@ -75,8 +76,8 @@ Names are placeholders; automation maps them to the real ones without changing a
 Every [U] and [P] call of `review_floor` also checks:
 
 - **SH-MAX** (F2) `level` is the highest `level` among `reasons`, or `auto` when `reasons` is empty.
-- **SH-ORD** (F2, F8) reasons are in table order (`criticalPath`, `testChange`, `riskyPath`, `judge`, `layerNotRun`, `configHeld`, `struggle`, `agent`, `minimum`), and within a row in F8's detail order.
-- **SH-TOK** (F8, N9) every `detail` is one of the fixed tokens `disputed`, `couldNotRun`, `tests`, `constraints`, `changedOutside`, `unreadable`, `failedRuns`, `judgeNotDone`, `judgeUnsure`, `thirdBlock`, `approve`, `inspect`; `paths` appears only on `criticalPath`, `testChange` and `riskyPath` and holds at most 100 entries.
+- **SH-ORD** (F2, F8) reasons are in table order (`criticalPath`, `testChange`, `riskyPath`, `judge`, `layerNotRun`, `configHeld`, `struggle`, `agent`, `minimum`), and within a row in F8's order (for `testChange`: the path reason, then `agentWrite`, then `outside`).
+- **SH-TOK** (F8, N9) every `detail` is one of the fixed tokens `agentWrite`, `outside`, `disputed`, `couldNotRun`, `tests`, `constraints`, `changedOutside`, `unreadable`, `failedRuns`, `judgeNotDone`, `judgeUnsure`, `thirdBlock`, `approve`, `inspect`; `paths` appears only on `criticalPath`, `testChange` and `riskyPath` and holds at most 100 entries; `omitted` is present exactly when `paths` is.
 - **SH-DET** (F8) a second call with the same input gives an equal `Floor`.
 
 Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` and every message a client received:
@@ -253,8 +254,10 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 | GN | auto | `[]` |
 | GA (changes `[A:tests/new.rs]`) | auto | `[]` |
 | GI (only `inApp`) | auto | `[]` |
-| GAW (only `agentWrite`) | approve | `testChange:approve` with no paths **[Q1]** |
-| GO (only `outside`) | approve | `testChange:approve` with no paths **[Q1]** |
+| GAW (only `agentWrite`) | approve | `testChange:approve(agentWrite)`, no `paths`, no `omitted` |
+| GO (only `outside`) | approve | `testChange:approve(outside)`, no `paths`, no `omitted` |
+| weakening with `agentWrite` and `outside` only | approve | `testChange:approve(agentWrite)`, `testChange:approve(outside)` |
+| weakening from `M:tests/a.rs` plus `inApp`, `agentWrite` and `outside` (changes `[M:tests/a.rs]`) | approve | `testChange:approve[tests/a.rs]`, `testChange:approve(agentWrite)`, `testChange:approve(outside)` (`inApp` gives no reason) |
 | GW(tests/a.rs) plus `inApp` (changes `[M:tests/a.rs]`) | approve | `testChange:approve[tests/a.rs]` |
 | weakening from `D:tests/b.rs` and `T:tests/a.rs` | approve | `testChange:approve[tests/a.rs, tests/b.rs]` (change order) |
 | weakening from `A:jest.config.js` (check config added) | approve | `testChange:approve[jest.config.js]` |
@@ -266,12 +269,13 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 - Verifies: F2 `riskyPath`, I2, O6-Q7.
 - [U] Changes `[M:.vscode/tasks.json, M:src/app.rs, A:.envrc]`, `risky_paths = [".envrc", ".vscode/tasks.json"]`: `riskyPath:approve[.vscode/tasks.json, .envrc]` (change order, not input order).
 - [U] Changes `[M:.husky/pre-commit]` with `risky_paths = []`: `L(auto)`: the floor has no risky list of its own; G7's list stays in `apply.rs`.
+- [U] Changes `[M:src/app.rs]` with `risky_paths = [".githooks/x"]` (not among the changes): `riskyPath:approve[.githooks/x]`. The floor doesn't test membership; passing only changed paths is the caller's contract (I2, Q13).
 - [S] The floor module holds none of the strings `.husky`, `.githooks`, `.vscode`, `.envrc`, `hooksPath`.
 - Runs: [U] + [S].
 
 **T-O6-19 Path caps on reasons**
 - Verifies: F8 (at most 100 paths each, `omitted` the number left out).
-- [U] 100 changes `M:src/auth/f000.rs` to `f099.rs`: one `criticalPath` reason with all 100 paths in order and no `omitted` **[Q2]**.
+- [U] 100 changes `M:src/auth/f000.rs` to `f099.rs`: one `criticalPath` reason with all 100 paths in order and `omitted: 0` (Q2).
 - [U] 101 such changes: the first 100 paths, `omitted: 1`.
 - [U] 250: the first 100, `omitted: 150`.
 - [U] The same three rows for `riskyPath` (risky paths `.githooks/h000` up) and for `testChange` (101 modified tests, guard from O4).
@@ -348,7 +352,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 - Runs: [I].
 
 **T-O6-27 Which call's `review` counts**
-- Verifies: I3, O6-Q3, P2.5 F2, O6-A5 (after a restart while a gate card waits, Mark done anyway still uses the last clean-turn call's `inspect`), Antigravity 10.
+- Verifies: I3 (as amended by Q6), O6-Q3, P2.5 F2, O6-A5 (after a restart while a gate card waits, Mark done anyway still uses the last clean-turn call's `inspect`), Antigravity 10.
 - Pre: [I] git, CK with CFG, `gateRetries = 0`.
 - Rows:
   - a. `fin("s", inspect)` closes on a gate pass with no other signal: `L(inspect)`, `agent:inspect(inspect)`.
@@ -357,7 +361,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
   - d. As c, but the daemon is stopped and restarted while the gate card waits, then Mark done anyway: the same `agent:inspect(inspect)` (rebuilt from the stored call).
   - e. In one turn Tt sends `ed("missing/file")` (fails) then `fin("s", inspect)` (gets F2's `notRun`); next turn the user presses Mark done: no `agent` reason (the only call has `notRun`).
   - f. `fin("s1", inspect)` fails CHK; next turn `ed` fails then `fin("s2", approve)` gets `notRun`; Mark done: `agent:inspect(inspect)` (the last call whose result is not `notRun`).
-  - g. `fin("s1", inspect)` fails CHK; then the agent sends `fin("s2", { level: "auto", reason: "x" })`, refused by the argument check; Mark done: no `agent` reason **[Q6]**.
+  - g. `fin("s1", inspect)` fails CHK; then the agent sends `fin("s2", { level: "auto", reason: "x" })`, refused by the argument check; Mark done: `agent:inspect(inspect)` (the refused call is skipped, so the earlier valid `inspect` stays; Q6).
   - h. As c, but closed by Close task: the abandoned task's stored floor has `agent:inspect(inspect)`.
 - Runs: [I].
 
@@ -398,7 +402,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
   - c. Same, Close task: the abandoned task's stored floor is `approve` and its mirror holds `surface` and `testFilesAtStart`.
   - d. T1 adds only `tests/new.rs`; Mark done: `surface.flag` `adding`, `L(auto)`, brought back.
   - e. T1 modifies `scripts/check.sh` (CHK's run file inside the clone, so check config by O4 C1); Mark done: `testChange:approve[scripts/check.sh]`.
-  - f. During T1 the agent writes the config file after the user allows it at the always-ask prompt (O3 W3 stores `configEdited` `agentWrite`); T1 edits `src/app.rs`; Mark done: `testChange:approve` with no paths **[Q1]**.
+  - f. During T1 the agent writes the config file after the user allows it at the always-ask prompt (O3 W3 stores `configEdited` `agentWrite`); T1 edits `src/app.rs`; Mark done: `testChange:approve(agentWrite)`, no `paths` (Q1).
   - g. During T1 the user edits the config in the app (only `inApp`); Mark done: `L(auto)`, `surface.flag` `weakening` with only `inApp`, brought back.
   - h. Run files from the task's commit: before Mark done the test replaces the work tree's `scripts/` folder with a junction to `TR\elsewhere` (holding a `check.sh`), and T1's changes include `scripts/check.sh` as committed: the guard still classes `scripts/check.sh` as a run file (lexical view of the commit), so `testChange` holds; no file under `TR\elsewhere` is opened (SEAM-GIT and a handle count show none).
   - i. CRO (read-only): Mark done closes with no commit: no O4 call, no `review`, no `surface` written by O6.
@@ -538,15 +542,21 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
   - newly risky. As "answered" up to the hold; then the user sets `core.hooksPath = src` in the checkout (so `src/app.rs` is risky); Bring back now: writes nothing, stores a new card whose stored risky set holds `src/app.rs` and `.husky/pre-commit`, answers `reviewCardId`.
   - held. T1 edits `src/auth/login.rs` (card C1 pending); Bring back now: writes nothing, answers `{ taskIds: [T1], broughtBack: false, reviewCardId: C1 }`, and stores no new `reviewCard` event (C1 equals a fresh computation).
   - stale. As "held", then `reviewMinimum` raised to `inspect` with T1's own floor `approve` (use `.husky/pre-commit` instead of the critical path); Bring back now: a new card C2 at `inspect` supersedes C1; answers `reviewCardId: C2`.
-  - kept. T1's card answered Keep; Bring back now: a card (not `Answered`), `reviewCardId` set **[Q5]**.
+  - kept. T1's card answered Keep; Bring back now: a card (not `Answered`), `reviewCardId` set.
+  - answered then kept. As "answered" up to the hold; T2 edits `src/util.rs` and closes done, giving card C2 over [T1, T2]; the user answers C2 Keep; then the user restores the checkout and presses Bring back now: T1's last `reviewAnswered` is `kept`, so a card is stored, never `Answered` (U5, A5, Q5).
+  - answered, minimum raised. As "answered" up to the hold; the user raises `reviewMinimum` to `inspect`, restores `src/app.rs` and presses Bring back now: `Answered([T1], [.husky/pre-commit])` at once, no card (A5: the answer names commits; Q12).
+  - stale sections. As "held"; the user adds `src/app.rs` to `checkConfig` (T1 also edited `src/app.rs`), which changes the `testsAndCheckConfig` section but no reason or level; Bring back now: a new card C2 supersedes C1, answering `reviewCardId: C2` (U5 compares `sections`, Q10).
 - [I] In every row `noTaskToBringBack`, `chatBusy` and `readOnly` behave as P2.8 H3 says (run with no waiting task, during a run, on CRO).
 - Runs: [I].
 
-**T-O6-48 A pending card or Keep with a union that is `auto` again**
-- Verifies: U6, S4, R4, N1 **[Q4]**.
+**T-O6-48 A card not brought back keeps the union up**
+- Verifies: U2 (third term), U6, S4, U5, A6, R4, N1, Q4.
 - Pre: [I] git, CK with CFG.
 - Steps: T1 edits `src/app.rs`; P2.8 holds it `changedSince` (floor `auto`). The user adds `src/app.rs` to `criticalPaths`; Bring back now stores card C at `inspect`. Rows: a. The user presses Keep on C, then removes `src/app.rs` from `criticalPaths`; T2 edits `src/util.rs` and closes done. b. C left pending, the user removes the critical path, then T2 closes done.
-- Expected (default of [Q4], U6's wording): T2's close does not bring T1 back on its own: a card over [T1, T2] is stored, NOWRITE. The `pendingReviewId` after the step is that card's.
+- Expected in both rows: the union over [T1, T2] takes C's level and reasons (U2's third term), so it is `inspect` with `criticalPath:inspect[src/app.rs]` though today's list no longer matches; T2's close stores a card over [T1, T2] at `inspect` and writes nothing (NOWRITE); `pendingReviewId` is that card's.
+- Row c: as b, but instead of T2 the user presses Bring back now: the fresh computation equals C (tasks, level, reasons, sections, risky paths), so C is kept, the answer is `{ taskIds: [T1], broughtBack: false, reviewCardId: C }`, no new `reviewCard` is stored, NOWRITE. C stays until Bring back (the veto-list cost).
+- Row d: as a, then the user answers the new card with Bring back and `opened: ["criticalPaths"]`: BROUGHT([T1, T2], [src/app.rs, src/util.rs]); afterwards T3 on `README.md` closes `auto` and is brought back with no card (no waiting task is named by a card not brought back).
+- [U] `union_floor` with stored floors both `auto`, whole change `auto`, and an unbrought card floor `criticalPath:inspect[src/app.rs]`: `L(inspect)` with that reason. With no unbrought card: `L(auto)`.
 - Runs: [I].
 
 ---
@@ -570,7 +580,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
   - `testsAndCheckConfig` `[jest.config.js, tests/a.rs]` with O4's classes, not flagged;
   - `riskyPaths` `[.husky/pre-commit]`;
   - `changedByChecks` `[src/gen.rs]`;
-  - `rest` `[src/app.rs, src/gen.rs]`: the paths in none of the first four sections, so `src/gen.rs` sits in both `changedByChecks` and `rest`, and `src/auth/login.rs` is not in `rest` **[Q8]**.
+  - `rest` `[src/app.rs, src/gen.rs]`: the paths in none of the first four sections, so `src/gen.rs` sits in both `changedByChecks` and `rest` (`changedByChecks` is an overlay), and `src/auth/login.rs` is not in `rest` (Q8).
 - [I] A card over a change touching only `src/app.rs` has exactly one section, `rest`; no section with an empty `paths` list is present; no section has id `diff`.
 - Runs: [I].
 
@@ -584,7 +594,9 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 - Verifies: K2 (flagged at `inspect`), K3, O6-Q8.
 - Pre: [I] git, CK with CFG.
 - Rows: a. `approve` card with a weakened test (T1 modifies `tests/a.rs`): `weakenedTests` present, not flagged. b. `inspect` card from `criticalPath` plus a weakened test: both flagged. c. `reviewMinimum = "inspect"`, T1 edits `src/app.rs`: level `inspect`, no `criticalPaths` or `weakenedTests` section, so nothing flagged; Bring back needs `opened` holding `diff` (T-O6-60). d. `agent = inspect` with a weakened test and no critical path: `weakenedTests` flagged, `criticalPaths` absent.
-- [I] Row e **[Q3]**: T1 edits `src/auth/login.rs` (stored `inspect`); the user removes `src/auth/**`; Bring back now stores a new card (U5, list changed): its `criticalPaths` section still lists `src/auth/login.rs`, flagged.
+- [I] Row e (Q3): T1 edits `src/auth/login.rs` (stored `inspect`); the user removes `src/auth/**`; Bring back now: the card (kept or replaced per U5) has a `criticalPaths` section still listing `src/auth/login.rs`, flagged, so Bring back needs `criticalPaths` in `opened`, not `diff`.
+- [I] Row f (Q3): T1 edits `src/auth/login.rs` (stored `inspect`) and `src/app.rs`; the user replaces `src/auth/**` with `src/app.rs` in `criticalPaths`; Bring back now: the section is `[src/app.rs, src/auth/login.rs]` (today's match united with the stored path, change order).
+- [I] Row g: T1 edits `src/auth/login.rs` (stored `inspect`), T2 restores it byte for byte: the stored path is not in the whole change, so the section leaves it out; with no other match the section is absent and Bring back at `inspect` needs `diff`.
 - Runs: [I].
 
 **T-O6-53 `review.diff`: checks, exact paths, commits only**
@@ -594,11 +606,11 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
   - a. `review.diff { C, "src/app.rs" }`: `{ path, status: modified, text, binary: false, secret: false, cut: false }`, `text` equal to `git diff baseCommit headCommit -- src/app.rs` as HG gives it with the same flags.
   - b. The test then edits `src/app.rs` in the clone's work tree and stages a change there: the answer to a is byte-identical.
   - c. While a run holds the chat (T2 running), `review.diff` answers at once (no `chatBusy`).
-  - d. Errors, each -32602 and writing nothing: unknown chat id `unknownChat` (checked first, even with a bad card id); a random card id `unknownCard`; C after it is answered `unknownCard`; C after it is superseded `unknownCard`; C's id sent with another chat's id `unknownCard`.
+  - d. Errors, each -32602 and writing nothing, in K4's order (`unknownChat`, `readOnly`, `unknownCard`, `unknownPath`): unknown chat id `unknownChat` (checked first, even with a bad card id); a random card id `unknownCard`; C after it is answered `unknownCard`; C after it is superseded `unknownCard`; C's id sent with another chat's id `unknownCard`.
   - e. `unknownPath` for each: `src/README.md` (not in the change), `SRC/app.rs`, `src\app.rs`, `./src/app.rs`, `src/app.rs ` (trailing space), `.`, `:(glob)*`, `:/`, `*`, `-p`, `--output=TR/x`, `src/auth` (a folder), `""`. An unknown path with an unknown card answers `unknownCard` (order).
   - f. SEAM-GIT shows each `review.diff` git call has `--no-renames --no-ext-diff --no-textconv --text --literal-pathspecs`, no `--binary`, both commit ids from the card, and the path as the only argument after `--`; no call runs `status`, `add`, `checkout` or reads the work tree.
   - g. SNAPGIT of the clone and the checkout are unchanged by any number of `review.diff` calls.
-  - h. CRO: `review.diff` answers `readOnly` **[Q7]**.
+  - h. CRO with any card id: `readOnly`. With C pending, SEAM-WS forces the workspace `failed`, then `damaged`: `review.diff { C, "src/app.rs" }` and `review.diff { "random", "x" }` both answer `readOnly` (before `unknownCard`), and SEAM-GIT shows no git call on the clone (Q7).
 - Runs: [I].
 
 **T-O6-54 `review.diff`: attributes can't blank a diff; binary from the bytes**
@@ -616,9 +628,8 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 **T-O6-56 `review.diff`: secret-named files [PENDING P1]**
 - Verifies: K4 (secret-named files), P2.1 R5, O6-P1, O6-A16.
 - Pre: [I] git, CK with CFG and literal allow rules for the paths below; T1 adds or edits `.env`, `.env.local`, `.env.example`, `config/x.pem`, `id_rsa_backup`, `.npmrc`, `.ssh/config`, `credentials-prod.json`, `.envrc`, and the non-secret `env.txt`.
-- Expected under (c), the default: for each secret-named path, without `reveal` the answer is `{ path, status, binary: false, secret: true, cut: false }` with no `text`; with `reveal: true` it carries `text` exactly as for any file. `env.txt` gives `text` and `secret: false` without `reveal`. `.envrc` is also risky, so it sits in `riskyPaths` too. A secret-named binary file gives name and status only, with `reveal` too.
+- Expected under (c), the default: for each secret-named path, without `reveal` the answer is `{ path, status, binary: false, secret: true, cut: false }` with no `text`; with `reveal: true` it carries `text` exactly as for any file and still `secret: true` (`secret` is the name class, K4 as extended by Q11). `env.txt` gives `text` and `secret: false` without `reveal`. `.envrc` is also risky, so it sits in `riskyPaths` too. A secret-named binary file gives name and status only, with `reveal` too.
 - Under (a): no `text` even with `reveal: true` (the `reveal` field is refused or ignored, per the spec then). Under (b): `text` without `reveal`, `secret: false`. Neither is asserted now.
-- [I] The `secret` value with `reveal: true` is `false` **[Q11]**.
 - Runs: [I].
 
 **T-O6-57 Raw strings on the wire**
@@ -633,14 +644,15 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 ## The answer (A)
 
 **T-O6-58 `review.answer` checks, in order**
-- Verifies: A1, A2, P3, P7, O6-A8 (stale card `unknownCard`; during a run `chatBusy`).
+- Verifies: A1, A2 (P2.5 X5's order, Q9), P3, P7, O6-A8 (stale card `unknownCard`; during a run `chatBusy`).
 - Pre: [I] git, CK with CFG; card C pending at `approve` (T1 on `.husky/pre-commit`); card D pending at `inspect` in another chat.
 - Rows, each -32602, each storing nothing and writing nothing (NOWRITE, no record, no event):
   - unknown chat id with a bad card: `unknownChat`;
   - a superseded card, an answered card, a random id, D's id in C's chat: `unknownCard`;
   - C while T2 runs, and C while a Mark done holds the claim (SEAM-CLOSE `clAfterCommit` on T2): `chatBusy`;
   - C during daemon shutdown with the chat idle: `shuttingDown`;
-  - C during shutdown while a run holds the claim: `chatBusy` (A2's order) **[Q9]**;
+  - C during shutdown while a run holds the claim: `shuttingDown` (checked before `chatBusy`, Q9);
+  - D during shutdown with `bringBack` and no `opened`: `shuttingDown` (before `sectionsNotOpened`);
   - D with `bringBack` and no `opened`: `sectionsNotOpened`.
 - [I] `opened: ["nonsense", "diff"]` on C (`approve`) is ignored and C brings back. `keep` on D with no `opened` is accepted.
 - [I] A malformed `answer` (`"reject"`) fails the params check.
@@ -864,10 +876,10 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 | F5 | 15, 16 |
 | F6 | 09, 10, 11, 29, 33 |
 | F7 | 29 (rows e, f), 31 |
-| F8 | 07, 08, 10, 12, 13, 19, 21, 22 |
+| F8 | 07, 08, 10, 12, 13, 17 (Q1 rows), 19 (Q2), 21, 22, 31 (f) |
 | I1 | 23, 24 |
-| I2 | 18, 25, 36 |
-| I3 | 26, 27, 28 |
+| I2 | 18 (Q13 row), 25, 36 |
+| I3 | 26, 27 (g: Q6), 28 |
 | I4 | 29, 30 |
 | I5 | 31, 32 (d) |
 | I6 | 32 |
@@ -876,27 +888,27 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 | S1 | 35, 05 |
 | S2 | 39, 37 |
 | S3 | 35, 36 |
-| S4 | 37, 38, 48, 63 |
+| S4 | 37, 38, 48 (third term keeps kept tasks out of the `auto` branch), 63 |
 | S5 | 38 |
 | U1 | 40, 58, 65 |
-| U2 | 41, 42, 43, 44, 80 |
+| U2 | 41, 42, 43, 44, 48 (third term), 80 |
 | U3 | 45 |
 | U4 | 44, 46, 84 |
-| U5 | 36, 45, 47, 63, 64 |
+| U5 | 36, 45, 47 (kept, answered then kept, stale sections), 48 (c), 63, 64 |
 | U6 | 40, 45 (d), 48, 64, 84 |
 | U7 | 25, 36, 61, 69 (b) |
 | K1 | 49, 73 |
-| K2 | 50, 51, 52 |
+| K2 | 50 (Q8), 51, 52 (e, f, g: Q3) |
 | K3 | 52, 60 |
-| K4 | 53, 54, 55, 56 |
+| K4 | 53 (h: `readOnly`, Q7), 54, 55, 56 (Q11) |
 | K5 | 57, 85 |
 | A1 | 58, 65 |
-| A2 | 58, 60 |
+| A2 | 58 (Q9 order), 60 |
 | A3 | 59, 46 |
 | A3a | 61 |
 | A3b | 61, 62, 47, 69 |
 | A4 | 59 (p28), 47 |
-| A5 | 47, 63 |
+| A5 | 47 (answered then kept, minimum raised), 63 |
 | A6 | 64 |
 | A7 | 66 |
 | R (order) | 67 |
@@ -914,7 +926,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 | P1 | 81, 77 |
 | P2 | 81, 49, 68 |
 | P3 | 58, 81 |
-| P4 | 53, 81 |
+| P4 | 53 (K4's order), 81 |
 | P5 | 47, 81 |
 | P6 | 75, 81 |
 | P7 | 81, 58, 53 |
@@ -964,27 +976,28 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 | O6-Q13 | 26 |
 | O6-Q14 | 16, 19, 51 |
 | O6-Q15 | 45 |
-| O6-P1 [PENDING P1] | 56 |
+| O6-P1 [PENDING P1], extended by Q11 | 56 |
+| O9-P1 (copy of `testChange`'s edit-cause lines) | none here: app copy, O9c's |
 | Plan O6 "Tests" | 09, 40, 41, 64, 69, 45, 75 (the notifier fake is O9c's: 76) |
 
 Not covered here, by design: the card's drawing, `inspect`'s gating in the app, the divider's lines and the notification's app side (O9c); the completion judge's own behaviour (O5); the guard's own classing (O4's tests, used here as an oracle); P2.8's checks other than G7's consent (P2.8's tests, which still pass).
 
-## Spec questions
+## Spec questions (ruled by Fable, 18 Dec)
 
-These go back to the planner and Fable. Each case tagged **[Qn]** asserts the default below until it is settled.
+All thirteen are ruled. The eleven settled fixes are in the spec at 93994bb; the cases above follow them.
 
-| Q | Question | Default tested |
+| Q | Ruling | Cases |
 | --- | --- | --- |
-| Q1 | F8 gives `testChange` the path causes as `paths`. When the guard's only raising causes are edit causes (`agentWrite`, `outside`), is `paths` absent, or an empty list? And is there any way for the card to say which edit kind raised it, since `detail` has no token for it? | `paths` and `omitted` absent; no detail (T-O6-17, 31 f). |
-| Q2 | F8: at exactly 100 paths nothing is left out. Is `omitted` absent, or `0`? (`ReviewSection.omitted` is not optional, so sections give `0`.) | Absent on a reason; `0` on a section (T-O6-19, 51). |
-| Q3 | K2's `criticalPaths` section is "the paths `criticalPath` matched". After the user removes a critical path, a held task's stored floor stays `inspect` with its stored paths (U2), but today's list matches nothing in the whole change, so the section would be empty, nothing flagged, and K3 would ask for `diff` instead. Is the section today's whole-change matches only, or also the covered tasks' stored `criticalPath` paths that are in the whole change? Note that reasons cap at 100 and sections at 500, so the section can't simply be the union reason's list. | Today's matches united with the stored paths in the whole change, flagged (T-O6-52 e). |
-| Q4 | U6 says a later done task never reaches the folder on its own while a card is pending or its tasks were kept, but S4 runs `bring_back` with `Closed` whenever the union is `auto`. A card made only by whole-change rows (a list edit after the tasks closed `auto`), then Keep or left pending, then the list edit undone: the union is `auto` again, so S4 would write the kept tasks without a press, and a pending card would stay "pending" for ever under R4 (no record ends it), with `pendingReviewId` still set. Which rule wins, and what ends such a card? | U6 wins: a card is stored over all waiting tasks and nothing is written (T-O6-48). What ends a stale pending card after a U5 `auto` bring-back is not asserted. |
-| Q5 | U5 and A5 test "covered by a stored `broughtBack` answer", while D3 says a task's answer is the last `reviewAnswered` naming it. A task answered Bring back (then held by P2.8), later in a card answered Keep: still covered? | No: the last answer decides, so a card is stored (T-O6-47 kept, 63). |
-| Q6 | I3 picks "the task's last `finish_task` call whose stored result is not F2's `notRun`". If that call's `review` failed the argument check, does it count as a call with no review (dropping an earlier valid `inspect`), or is it skipped? | It counts, with no review (T-O6-27 g). Skipping it would be the safer reading. |
-| Q7 | P4 lists `readOnly` among `review.diff`'s errors, but K4's ordered checks name only `unknownChat`, `unknownCard` and `unknownPath`, and a read-only chat can't have a card. Where does `readOnly` sit, or is it `unknownCard`? | `readOnly` after `unknownChat` (T-O6-53 h). |
-| Q8 | K2 says "a section with no path left out" and `rest` is "every other path", and also "a path may sit in more than one section". Is `rest` the paths in no earlier section, or every path not in `criticalPaths`, `weakenedTests`, `testsAndCheckConfig` and `riskyPaths` (so a `changedByChecks` path is also in `rest`)? The default reads `changedByChecks` as an overlay, not a partition. | `rest` excludes paths in the first four sections; a `changedByChecks` path that is in none of them is also in `rest`; empty sections are absent (T-O6-50). |
-| Q9 | A2 orders `chatBusy` before `shuttingDown`; P2.5 X5 orders `shuttingDown` first. During shutdown while a run holds the claim, which answer? | `chatBusy` (A2's order) (T-O6-58). |
-| Q10 | U5 keeps the pending card when its tasks, level, reasons and stored risky paths equal a fresh computation, but sections are not compared. A `checkConfig` or `testFiles` edit that changes `testsAndCheckConfig` without changing a reason keeps a card whose sections are stale. Should sections be compared too? | As written (sections not compared); no case asserts either way. |
-| Q11 | K4 and P4: with `reveal: true` on a secret-named file, is `secret` `false` ("as for any file") or still `true` (the name class, for the app's label)? Depends on O6-P1 too. | `false` (T-O6-56). |
-| Q12 | U5's "answered" branch needs every waiting task covered and no new risky path, but doesn't say whether the union floor is recomputed: a `reviewMinimum` raised to `inspect` after a Bring back answer at `approve`, then a P2.8 hold and a fix: `Answered` at once (A5: the answer names commits), or a new card at `inspect`? | `Answered` at once (A5's reasoning); not asserted beyond T-O6-47's "answered" row, which has no list change. |
-| Q13 | F2's `riskyPath` row reads the caller's list. The floor doesn't check that a risky path is among `changes`. Should a risky path not in `changes` be ignored, or is that the caller's contract only? | The caller's contract; no case passes such a path. |
+| Q1 | Settled (F8): `testChange` gives one reason with `paths` for path causes, then one per edit cause, `detail` `agentWrite` or `outside`, no `paths`; their copy follows O9-P1. | 17, 31 f |
+| Q2 | Settled (F8): `omitted` is present exactly when `paths` is, `0` when nothing was left out. | 19, SH-TOK |
+| Q3 | Settled (K2): the `criticalPaths` section unites today's matches with the covered tasks' stored `criticalPath` paths in the whole change. | 52 e, f, g |
+| Q4 | Settled (U2, S4, U6): the union gains the latest card naming a waiting task not brought back, pending or kept; such a card stays after a list edit is undone, until Bring back. | 48 |
+| Q5 | Settled (U5, A5): a task is covered only when its last `reviewAnswered` is `broughtBack`; a later Keep uncovers it. | 47 |
+| Q6 | Settled (I3): a call whose arguments failed the check is skipped, so an earlier valid `inspect` stays. | 27 g |
+| Q7 | Settled (K4, P4): `readOnly` (read-only, `failed` or `damaged`) after `unknownChat`, before `unknownCard`, before the clone is read. | 53 h |
+| Q8 | Settled (K2): an empty section is left off the card; `rest` is the paths in none of the four path sections; `changedByChecks` is an overlay. | 50 |
+| Q9 | Settled (A2): P2.5 X5's order, `unknownChat`, `unknownCard`, `shuttingDown`, `chatBusy`, then `sectionsNotOpened`. | 58 |
+| Q10 | Settled (U5): the pending card is kept only when its `sections` also equal a fresh computation. | 47 stale sections |
+| Q11 | Follows O6-P1: under (c), `secret` is the name class, `true` with and without `reveal`; `text` only with `reveal: true`. | 56 [PENDING P1] |
+| Q12 | Test-only: A5 as written; a task whose last answer is `broughtBack` runs `Answered` at once unless G7 names a new risky path, whatever `reviewMinimum` does later. | 47 answered, minimum raised |
+| Q13 | Settled (I2): every path in `riskyPaths` raises `riskyPath`; passing only changed paths is the caller's contract. | 18 |
