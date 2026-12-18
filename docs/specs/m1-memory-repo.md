@@ -74,7 +74,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
      - `hooks/` and `refs/replace/` are absent or empty.
   4. `HEAD` is exactly `ref: refs/heads/live` followed by LF.
   5. `config` equals L4's bytes (A8: compare first, rewrite only on a mismatch).
-     - The compare is made through a handle on `config` opened with read sharing only (no write, no delete sharing). svapna keeps that handle open until the process it guards has exited; for a session, until its first answer. Nothing can then change `config` between the compare and git's read. svapna closes the handle before its own rewrite (Z31; confirmed by M0-K follow-up 2).
+     - The compare is made through a handle on `config` opened with read sharing only (no write, no delete sharing). svapna keeps that handle open until the process it guards has exited; for a session, until its first answer. Nothing can then change `config` between the compare and git's read. svapna closes the handle before its own rewrite (Z31; confirmed by M0-K follow-up 2). If the handle can't be opened for a sharing violation, svapna tries again up to 3 times, 50 ms apart. If it still fails: `unavailable { guardFailed { check: 5 } }`, and no process starts (Z37).
      - If it shows a `repositoryformatversion` above 1, any `[extensions]` key L4 doesn't have, or another `objectformat`, svapna does not rewrite it. Memory is `unavailable { newerFormat }`, so a downgrade never overwrites a newer svapna's repo settings. A lower or unreadable `repositoryformatversion` is an ordinary mismatch and is rewritten (Z13).
      - If `config` is not a regular file with one link, nothing is written and memory is `unavailable { guardFailed { check: 5 } }` (Z12).
      - Otherwise svapna writes L4's bytes to a new temporary file, and renames it over `config`, under the exclusive lock (W3). A mismatch found under the shared lock is rewritten after taking the lock exclusive, then checked again.
@@ -850,6 +850,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **Z34** Follows M1-P4, pending Paril: how "Start memory fresh" handles a refused rename (For Paril).
 - **Z35** `history` takes a `MemoryPath`; anything else is `invalidPath` (E6).
 - **Z36** `"v":1.0` in the state file is not usable (S2).
+- **Z37** A sharing violation opening `config`'s handle is retried up to 3 times, 50 ms apart, then gives `guardFailed { check: 5 }` with no process started (G5; test agent's Q37, Fable 18 Dec).
 
 ### Carried from earlier reviews (on Paril's veto list)
 
