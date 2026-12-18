@@ -1,6 +1,6 @@
 # Spec O6: the review floor and layer 6
 
-**Status:** planner draft, reviewed by Fable 18 Dec; Paril items pending. Base 96e94aa (branch `claude/project-thread-axxeo8-o6spec`, on main 9d36957 with the decided O1, O4 and O3 specs). Rules Fable settled are marked "(O6-Qn, Fable, 18 Dec; Paril may veto)" and listed under "Settled by the reviewer"; the one rule waiting on Paril is marked "(pending Paril, O6-P1)" and listed under "For Paril". The `O6-` prefix keeps these apart from Paril's Q1 to Q15 of 11 Dec, which plain "Qn" means here.
+**Status:** Fable- and Antigravity-reviewed; Paril answered every open item 18 Dec by accepting the recommendations (PR content not yet reviewed by him). Planner draft. Base 96e94aa (branch `claude/project-thread-axxeo8-o6spec`, on main 9d36957 with the decided O1, O4 and O3 specs). Rules Fable settled are marked "(O6-Qn, Fable, 18 Dec; Paril may veto)" and listed under "Settled by the reviewer"; the one rule Paril decided is marked "(Paril, 18 Dec, O6-P1)" and listed under "Decided by Paril (18 Dec)". The `O6-` prefix keeps these apart from Paril's Q1 to Q15 of 11 Dec, which plain "Qn" means here.
 
 **Package:** O6 of V2.3 (issue #138), in the [package plan](../plans/v2.3-packages.md) of 11 Dec. **Decided design:** [onboarding-and-gates.md](../deep-dives/onboarding-and-gates.md) sections 6, 7, 11 and 12; Paril's calls Q6, Q7 (a), Q13 (a) and Q14 (paths only; no built-in table; the struggle signal is a second failed gate run, a judge `NOT_DONE` or `UNSURE`, or a third Auto block); the reviewer's settled items S2, S7, S8, S18, S20, S23, S24, S25 and S27, and structural call B1 (Paril, no veto, 11 Dec); [architecture.md](../architecture.md) sections 2 and 4 and [auto-mode.md](../deep-dives/auto-mode.md) "Review", as PR 172 amended them: bring-back is automatic at `auto`; at `approve` or `inspect` the commit is held on a review card, to bring back or keep in the clone. **Builds on:** O1 (C3 `criticalPaths` and `reviewMinimum`, H4, H5, I1, P6 `ReviewLevel`), O3 (H1 to H4, T1, T3, E1, U4, W3, W4, D3, D5, P1, P2), O4 (I1 to I5, M1 to M4, C1 to C4, G1 to G8, D1, W3, O4-Q7), P2.8 (B1 to B4, G7, W1 to W5, H1 to H3, Q1, R1), P2.5 (C1, C3, C7, F2, X2, X5), P2.2 K1, K4 and K7, A3 (C5, R2, P10), A4 W, P1.4 M6, P2.1 R2.
 
@@ -113,7 +113,7 @@ Q7 (a): layers 3 to 5, then the commit, then layer 6, then bring-back.
   - **Commits, never the work tree.** It reads `baseCommit` and `headCommit` from the card (K1), by harness git with P2.2 G4's and G5's checks, `--no-renames --no-ext-diff --no-textconv --text --literal-pathspecs`, and the path after `--`, so a pathspec such as `.` can't return other files and a leading `-` can't become an option. `--binary` is not passed (Antigravity finding, Fable 18 Dec; Paril may veto). It takes no chat claim, since it never reads the work tree the agent may be changing for the next task, and writes nothing.
   - **Binary from the bytes.** Whether a file is binary is decided from its two blobs' bytes (a NUL byte in the first 8,000 bytes, git's own test), never from `.gitattributes`, in the commit or in the work tree; a text file is diffed with `--text`, so a `-diff` or `binary` attribute can't blank it (Antigravity finding, Fable 18 Dec; Paril may veto). A binary file gives its name and status only, with `reveal` too.
   - **The cut.** The text is cut at 262,144 bytes on a character boundary, with `cut: true` (Antigravity finding, Fable 18 Dec; Paril may veto).
-  - **Secret-named files.** A path matching P2.1 R5's secret-file rules is hidden at first: without `reveal`, the answer gives its name and status with `secret: true`; with `reveal: true`, the text, as for any file. The app shows it after one click (pending Paril, O6-P1). `secret` is the name class: `true` with and without `reveal`; `text` is present only with `reveal: true` (test agent's question, Fable 18 Dec; pending Paril, O6-P1).
+  - **Secret-named files.** A path matching P2.1 R5's secret-file rules is hidden at first: without `reveal`, the answer gives its name and status with `secret: true`; with `reveal: true`, the text, as for any file. The app shows it after one click (Paril, 18 Dec, O6-P1). `secret` is the name class: `true` with and without `reveal`; `text` is present only with `reveal: true` (test agent's question, Fable 18 Dec; Paril, 18 Dec, O6-P1).
 - **K5 Raw on the wire.** O6 stores and sends paths, summaries and the agent's reason as raw UTF-8 strings, and `review.diff` returns raw text. Escaping them for display, control and bidi characters included (P2.6; S25), is O9c's (Antigravity finding, Fable 18 Dec; Paril may veto).
 
 ## The answer (A)
@@ -267,7 +267,7 @@ Test agent's questions (18 Dec), as Fable ruled: eleven settled, applied in the 
 10. Q10: a pending card is kept only when its `sections` also equal a fresh computation (U5).
 11. Q13: every path in `riskyPaths` raises `riskyPath`; passing only changed paths is the caller's contract (I2).
 
-Test-only: Q12, A5 as written (a task whose last answer is `broughtBack` needs no new card unless G7 names a new risky path). Follows: Q11, under O6-P1 (K4, For Paril).
+Test-only: Q12, A5 as written (a task whose last answer is `broughtBack` needs no new card unless G7 names a new risky path). Follows: Q11, under O6-P1 (K4, Decided by Paril (18 Dec)).
 
 Contradictions:
 
@@ -286,12 +286,13 @@ Contradictions:
 - **`chatBusy` on the card:** as P2.8 H3 (A1). O9c's card must say why it can't be answered while the agent works; that line is copy for Paril.
 - **O3 H3's "changed by checks":** it feeds the card (K2), not the floor.
 
-## For Paril
+## Decided by Paril (18 Dec)
 
 **O6-P1 Does the review card show the diff of a secret-named file?**
 
 - *Part of svapna:* the held review card's diff (K4, `review.diff`), which the user reads before pressing Bring back.
 - *Why it came up:* the planner hid the diff of any path matching the secret-file names (`.env`, `.env.*`, `*.pem`, `.npmrc` and the rest), as the completion judge does (S14). The judge's rule exists because the agent's read rules deny those files; the user is not the agent. With the diff hidden, the user approves a change to their own `.env.example` or `.npmrc` without seeing it, and at `inspect` "open the diff" shows nothing for it. If O2-P1 is answered (a), a copied `.env` could be in the change, which makes this matter more.
 - *Options:* (a) name and status only, as first drafted; (b) shown like any file; (c) hidden at first, with one click to show it.
-- *Fable's recommendation:* (c). The user must be able to see what Bring back writes into their folder, and a hidden default keeps a secret off a shared screen. K4 is written to (c) for now (pending Paril, O6-P1).
-- *Added from the test agent's question Q11:* what `secret` means with `reveal`. Under (c), `secret` is the name class, `true` with and without `reveal`, and `text` is present only with `reveal: true`; K4 says so (pending Paril, O6-P1). Under (a) or (b) that line changes with the option.
+- *Fable's recommendation:* (c). The user must be able to see what Bring back writes into their folder, and a hidden default keeps a secret off a shared screen. K4 is written to (c) for now (Paril, 18 Dec, O6-P1).
+- *Added from the test agent's question Q11:* what `secret` means with `reveal`. Under (c), `secret` is the name class, `true` with and without `reveal`, and `text` is present only with `reveal: true`; K4 says so (Paril, 18 Dec, O6-P1). Under (a) or (b) that line changes with the option.
+- Decided: (c), hidden at first, with one click to show it; `secret` is the name class and `text` comes only with `reveal: true`, Paril, 18 Dec (accepted the reviewer's recommendation)
