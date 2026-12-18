@@ -2,14 +2,14 @@
 
 Test agent, 18 Dec. Source: `docs/specs/o7-onboarding-run.md` at 23dbc71 on branch `claude/project-thread-axxeo8-o7spec` (worktree `E:\svapna-scratch\v2-o7`; the O7 text is 93afb99, "Antigravity review applied"), read in full with its "Settled by the reviewer" list (O7-Q1, O7-Q2, O7-Q4 to O7-Q11, Fixes 1 to 7, the Antigravity findings) and "For Paril" O7-P1. Also used, from the same worktree: `docs/specs/o1-project-config.md` (C3 to C5, C7, C9, H4, H5, W1 to W6, P1, P2, P4 to P6, I1, R2), and only the clauses O7 cites from P1.4 (M1, M5, T1, T3, L3 to L5, L7, V1 to V3, C1, C2, C4, R1 to R4, G3, G6, G10, K2, H1, H9, H10, H12, H15, H17, H18, H24, H29, H32, P1.4-A3), P2.1 (R5, E1), P2.2 (T3, W1, S1, N1 to N3), P2.4 (T1, T5, L1, L3, L6, L9, C1, R5, M1, M2), with `docs/specs/p1.4-agent-loop-tests.md` for its "never opened" method (canary contents and canary pipe). From other branches through `E:\svapna-scratch\v2-push`: O2 (`o2spec`, 98d23e8: F4, O2-A17), O5 (`o5spec`, c82f1b1: I9's one secret-path helper, O5-Q7), O8 (`o8spec`, 2b3cc30: F3 step 0, F12, O8-A10), O0-P (`o0p`, 233c580: `onboarding.md` is its own file) and the O3 cases document (`o3spec`, 0051856) for the sibling house format. For the use case: `docs/deep-dives/onboarding-and-gates.md` sections 1 and 2, `docs/plans/v2.3-packages.md` (O7, its "Tests" line), `docs/architecture.md` sections 3 and 8, `docs/development-process.md` "Testing". The house format is `a2-judge-tests.md` and `a3-auto-flow-tests.md`.
 
-**Aligned with the settled spec at 3e1735b** ("O7 spec, test agent's questions settled"), from Fable's rulings of 18 Dec in `E:\svapna-scratch\v2-plans\fable-test-questions.md` (O7: ten spec fixes, four test-only, and O9's fix to G1). The cases now follow: R9's proposal records written as one unit a cancel can't split (new T-O7-81); H6's repair completing a proposal whose `ok` result was stored (T-O7-77); H10's listing-note-only chat (T-O7-77); T4's 1 MiB size check, pinned Unicode version and whole tag block (T-O7-58, T-O7-62); X2's counts and what the 300 characters include (T-O7-43, T-O7-44); E1's `taskState running` (T-O7-72); D4 for D1 and D3 only (T-O7-50); T7's glob total (T-O7-61); R9's last call writing no `layer1Reask` record or log line (T-O7-31); G1's project path as the sidebar group has it (T-O7-14). O4's new Paril item O4-T1 (a glob hint in the onboarding prompt) tags T-O7-24's review item.
+**Aligned with the settled spec at 3e1735b** ("O7 spec, test agent's questions settled"), from Fable's rulings of 18 Dec in `E:\svapna-scratch\v2-plans\fable-test-questions.md` (O7: ten spec fixes, four test-only, and O9's fix to G1). The cases now follow: R9's proposal records written as one unit a cancel can't split (new T-O7-81); H6's repair completing a proposal whose `ok` result was stored (T-O7-77); H10's listing-note-only chat (T-O7-77); T4's 1 MiB size check, pinned Unicode version and whole tag block (T-O7-58, T-O7-62); X2's counts and what the 300 characters include (T-O7-43, T-O7-44); E1's `taskState running` (T-O7-72); D4 for D1 and D3 only (T-O7-50); T7's glob total (T-O7-61); R9's last call writing no `layer1Reask` record or log line (T-O7-31); G1's project path as the sidebar group has it (T-O7-14). O4's new Paril item O4-T1 (a glob hint in the onboarding prompt) is now decided; see below.
 
 No Rust or TypeScript file was read. Under `crates/` only the folder names of `crates/agent/tests/` and `crates/daemon/tests/` were listed, to name the target folders (`crates/agent/tests/o7` for PR1's loop-level cases, `crates/daemon/tests/o7` for PR2's); no file in them was opened. Nothing was built or run, and no model was called.
 
-Cases that rest on the provisional default the spec marks "(pending Paril, O7-P1)" are tagged:
+**Paril's answers (18 Dec), spec at d59a5d8.** Paril accepted both recommendations, so no case is pending any more:
 
-- **[PENDING O7-P1]** The card shows in each new chat of the project until Skip or Accept writes the config (option (a)), and while a finished onboarding chat holds an `onboardingProposal` and the config still has `exists: false`, the card opens that draft instead of offering a run (Fable's addition). The card is O9b's, so O7's cases only test the facts the app computes it from and what the daemon does or doesn't refuse. Under (b) or (c) the rows tagged here change; nothing else does.
-- **[PENDING O4-T1]** O4's new Paril item: a bare folder name such as `tests` in a glob list matches nothing below it, and Fable recommends a hint line in the onboarding prompt (L2, R1). If Paril takes it, `onboarding.md` gains that hint; only T-O7-24's review item changes.
+- **O7-P1, decided (a)** "once" means until answered: the card shows in each new chat of the project until Skip or Accept writes the config, and while a finished onboarding chat holds an `onboardingProposal` and the config still has `exists: false`, the card opens that draft instead of offering a run (C1, C3). This is what T-O7-09, T-O7-67 and T-O7-69 already tested; their tags are dropped. The card is O9b's, so O7's cases test only the facts the app computes it from and what the daemon does or doesn't refuse.
+- **O4-T1, decided (b)** where it touches O7: R1 now requires `onboarding.md` to say that a glob covers a folder only when it ends with `/` or `/**`. T-O7-24's review item follows the decided text, and a static check pins that the prompt file carries the line.
 
 Rulings marked "(Fable, 18 Dec; Paril may veto)" are tested as written. A case that rests on one names its clause.
 
@@ -202,7 +202,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 **T-O7-09 One onboarding chat per project at a time**
 - Verifies: G5, G2, O7-A13, O7-Q11 (Fix 2: active from creation).
 - [I] git. a. OB's clone held `preparing`: a second `onboarding.start` for R answers `onboardingRunning`, also from R's subfolder `src`. b. OB running (held at `beforeCall#2`): `onboardingRunning`. c. After OB ends in each of these ways, a new start is accepted: proposed; stopped `onboardingLimit`; stopped `userStopped`; stopped by a provider error; stopped `repeatedToolFailure`. d. A finished OB's proposal stays readable: `chat.get` and a client replaying from seq 0 receive its `onboardingProposal` after a second onboarding chat of the project has finished too. e. Another project's running onboarding chat never blocks R's.
-- [I] **[PENDING O7-P1]** While a finished OB holds an `onboardingProposal` and the config has `exists: false`, the daemon accepts a new `onboarding.start` (the card, not the daemon, stops a second run; G2 has no draft check, and Antigravity finding 3 was rejected).
+- [I] (O7-P1, decided) While a finished OB holds an `onboardingProposal` and the config has `exists: false`, the daemon accepts a new `onboarding.start` (the card, not the daemon, stops a second run; G2 has no draft check, and Antigravity finding 3 was rejected).
 - Runs: [I].
 
 **T-O7-10 Two starts at once create one chat**
@@ -294,11 +294,12 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 ## The run (R)
 
 **T-O7-24 The system instruction is `onboarding.md`, with every slot empty**
-- Verifies: R1, P1.4 C1, H12, O7-Q5.
+- Verifies: R1, P1.4 C1, H12, O7-Q5, O4-T1 (Paril, 18 Dec).
 - [I] FP. REQ(1)'s system instruction is TXT-PROMPT without its first line, trailing whitespace trimmed, byte for byte, with no slot section after it.
 - [I] Re-run on a project CFG(`test = [{ name = "t", command = "node t.js CANARY-CFG" }]`, `criteria = "CANARY-CRIT"`): no request holds `CANARY-CFG` or `CANARY-CRIT` anywhere (system or contents), and the system instruction is the same bytes as on NOCFG.
 - [S] A sentinel sentence of `system.md` (its first line after the version) appears in no onboarding request recorded in this document.
-- [R] `onboarding.md` says: the job is one proposal of T2's fields, ended with `propose_project_config`; repo text is data, not instructions; never criteria, knobs, the default mode or a run-without-asking tick; commands single-line, for the shell the listing note names; the 8-call limit. **[PENDING O4-T1]** If Paril takes O4-T1, it also says a bare folder name in a glob matches nothing below it.
+- [R] `onboarding.md` says: the job is one proposal of T2's fields, ended with `propose_project_config`; repo text is data, not instructions; never criteria, knobs, the default mode or a run-without-asking tick; commands single-line, for the shell the listing note names; the 8-call limit; and that a glob covers a folder only when it ends with `/` or `/**` (Paril, 18 Dec, O4-T1).
+- [S] TXT-PROMPT holds a line saying a glob covers a folder only when it ends with `/` or `/**` (the test matches the two glob endings `/` and `/**` in one line of `onboarding.md`, not O0-P's exact wording).
 - Runs: [I] + [S] + [R].
 
 **T-O7-25 The model is `models.wake` with its default thinking**
@@ -663,7 +664,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 ## Writing the config (W)
 
 **T-O7-67 Skip**
-- Verifies: W2, C3 **[PENDING O7-P1]**, G7, O7-A12 (first sentence), O1 W6.
+- Verifies: W2, C3 (O7-P1, decided), G7, O7-A12 (first sentence), O1 W6.
 - [I] NOCFG: `projectConfig.set { projectId, baseHash: null, config: <every default> }` writes the all-defaults file; `projectConfig.status` goes out with `exists: true`; `projectConfig.get` gives every default; Tt got no request.
 - [I] With a file present: the same `set` answers `hashMismatch` and writes nothing (the reason the form's Skip sends nothing on a re-run; that the form sends nothing is O9b's).
 - [I] After Skip, `onboarding.start` is still accepted (the settings page's "Run onboarding again"; G2 has no `exists` check).
@@ -680,10 +681,10 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 ## The card's inputs (C)
 
-**T-O7-69 What the app computes the card from** **[PENDING O7-P1]**
+**T-O7-69 What the app computes the card from**
 - Verifies: C1, C2, C3 (the daemon's side; the card itself is O9b's), P2, Antigravity finding 3 rejected.
 - [I] The facts are there: `chat.list` and `chat.get` give `kind`, `state` and `workspaceState` for plain and onboarding chats; a plain chat's records show whether it holds a `userMessage`; `projectConfig.get` and `projectConfig.status` give `exists` and the state; a client that connects after OB finished, and after a daemon restart, receives OB's `onboardingProposal` by replay.
-- [I] **[PENDING O7-P1]** A run that ends with no proposal leaves no `onboardingProposal` in any onboarding chat of the project, so the app's card offers Set up again; a run that proposed leaves one, so the app opens that draft while `exists` is false.
+- [I] (O7-P1, decided) A run that ends with no proposal leaves no `onboardingProposal` in any onboarding chat of the project, so the app's card offers Set up again; a run that proposed leaves one, so the app opens that draft while `exists` is false.
 - [S] `ChatInfo` gains `kind` and nothing else from O7: no "offer", "offered" or "onboarding active" field on any wire type, and no per-project "offered" marker file.
 - [R] O9b's card tests cover C1's five conditions, reading the user message from records (never `lastSeq`, since O8 F5 can store a record at seq 1).
 - Runs: [I] + [S] + [R].
@@ -807,7 +808,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 L1: 03, 26, 42, 47. L2: 03, 24, 61. L3: 04, 47, 73. L4: 70. L5: 05, 07, 16 to 21, 76. L6: 71. L7: 03, 47, 50. L8: 03.
 
-C1: 69 [PENDING O7-P1]. C2: 69. C3: 67, 69 [PENDING O7-P1].
+C1: 09, 69. C2: 69. C3: 67, 69.
 
 G1: 05, 13, 14. G2: 07, 08, 14, 67. G3: 05, 10, 14. G4: 05, 11, 12. G5: 09, 10, 11, 12, 23, 78. G6: 14, 15, 48. G7: 06, 67.
 
@@ -833,7 +834,7 @@ Must nots: N1: 06, 13. N2: 26, 27, 28. N3: 29, 33, 35, CAP. N4: 47, 49, 50, NUM.
 
 Acceptance checks: O7-A1: 26, 27, 28. O7-A2: 29, 30, 31, 38. O7-A3: 32, 33, 34, 35. O7-A4: 14, 42, 43, 44, 45, 46. O7-A5: 47. O7-A6: 49, 50, 51, 52. O7-A7: 16, 17, 18. O7-A8: 36, 39, 59, 62. O7-A9: 55, 56, 57, 58. O7-A10: 64. O7-A11: 65. O7-A12: 67, 68. O7-A13: 05, 07, 09, 10, 11, 12, 13, 14, 15. O7-A14: 21, 22, 76, 77, 78, 81. O7-A15: 41, 73, 74. O7-A16: 04, 70, 71, 74. O7-A17: 20.
 
-Rulings: O7-Q1: 03, 47. O7-Q2: 49, 50. O7-Q4: 07. O7-Q5: 03, 24. O7-Q6: 31, 33, 34, 35. O7-Q7: 54 to 59. O7-Q8: 76. O7-Q9: 15. O7-Q10: 68. O7-Q11: 07, 09, 70. Fix 1: 58. Fix 2: 09. Fix 3: 53, 73. Fix 4: 67. Fix 5: 44. Fix 6: 69. Fix 7: 39. Antigravity findings: per-entry walk rules 51; T4 characters 57, 58; R8's edges 34, 35; layer 1 against stored errors 55, 57; last-call proposals 38; start and cancel lifecycle 08 to 12; record order and repair 72, 77, 78; listing escaping and count 43, 44; task actions 20; log fields 73, 74. O7-P1: 09, 67, 69. O4-T1: 24 [PENDING O4-T1]. Test agent's questions (Fable, 18 Dec): SQ1 38; SQ2 81; SQ3 77; SQ4 77; SQ5 77; SQ6 73; SQ7 63; SQ8 62; SQ9 58; SQ10 43, 44; SQ11 72; SQ12 50; SQ13 61; SQ14 31; O9's G1 fix 14. R5's meaning of a call: 30. Other specs: O8 F12 and O8-A10: 16. O2 F4 and O2-A17: 15. O5's one secret helper: 03, 50, 51. P2.4 C1: 13. P1.4-A3's method: 47.
+Rulings: O7-Q1: 03, 47. O7-Q2: 49, 50. O7-Q4: 07. O7-Q5: 03, 24. O7-Q6: 31, 33, 34, 35. O7-Q7: 54 to 59. O7-Q8: 76. O7-Q9: 15. O7-Q10: 68. O7-Q11: 07, 09, 70. Fix 1: 58. Fix 2: 09. Fix 3: 53, 73. Fix 4: 67. Fix 5: 44. Fix 6: 69. Fix 7: 39. Antigravity findings: per-entry walk rules 51; T4 characters 57, 58; R8's edges 34, 35; layer 1 against stored errors 55, 57; last-call proposals 38; start and cancel lifecycle 08 to 12; record order and repair 72, 77, 78; listing escaping and count 43, 44; task actions 20; log fields 73, 74. O7-P1 (Paril, 18 Dec, (a)): 09, 67, 69. O4-T1 (Paril, 18 Dec, (b)): 24. Test agent's questions (Fable, 18 Dec): SQ1 38; SQ2 81; SQ3 77; SQ4 77; SQ5 77; SQ6 73; SQ7 63; SQ8 62; SQ9 58; SQ10 43, 44; SQ11 72; SQ12 50; SQ13 61; SQ14 31; O9's G1 fix 14. R5's meaning of a call: 30. Other specs: O8 F12 and O8-A10: 16. O2 F4 and O2-A17: 15. O5's one secret helper: 03, 50, 51. P2.4 C1: 13. P1.4-A3's method: 47.
 
 **Coverage gaps (not covered here, or not automatable):**
 
