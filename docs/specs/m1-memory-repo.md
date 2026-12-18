@@ -810,7 +810,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - An empty override still runs the planted hook and makes `gc` fail (cases E, F and H).
   - Only G5's config rewrite stops a planted hook (case C), so G5 runs before every `gc` (G4, H1, M1-A12).
   - This unblocks PR4.
-- **For issue #187, noted** (nothing is posted). The store probe's `rev-list --ignore-missing --max-parents=0 HEAD --branches` runs a planted transport today, by three routes. `status` and `hash-object --path` run a `filter.<x>.clean` driver from the checkout's config. The fixture is in `v24-k\k2\k2.py`.
+- **For issue #187, noted.** The spike's K2 findings for the checkout call forms went to the issue's fix (Paril, 18 Dec).
 
 ### The test agent's questions (Fable 18 Dec, `fable-m1-testq.md`, on tests doc 062cbd3; Paril may veto)
 
