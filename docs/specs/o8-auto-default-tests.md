@@ -2,11 +2,13 @@
 
 Test agent, 18 Dec. Source: `docs/specs/o8-auto-default.md` at 9edf980 (`E:\svapna-scratch\v2-o8`, branch `claude/project-thread-axxeo8-o8spec`, HEAD 999d414), with its "Settled by the reviewer" items (Fable's and the Antigravity findings Fable triaged, 18 Dec) and the three open items O8-P1 to O8-P3, whose provisional defaults are written into V5, V6, F11 and N5. Also used, from the same worktree: `docs/specs/o1-project-config.md` (C3, C9, H1 to H5, H7, I1, W1, W5, Y3, R2, O1-Q10), `docs/specs/a3-auto-flow.md` (M1 to M9, D1 to D4, A3-A1), `docs/specs/a4-auto-app.md` (M1 to M7, N1 to N4, I2, X8, A4-A1 to A4-A5), `docs/specs/a4-auto-app-tests.md` (T-A4-05, T-A4-15, T-A4-16, T-A4-18, and its test file names), `docs/specs/a3-auto-flow-tests.md` (seams FJ, SEAM-ELEV, SEAM-NOTICE, SEAM-AVAIL, SEAM-SHELL, SEAM-WS, SEAM-ENGINE-LOG), `docs/deep-dives/auto-mode.md` ("The mode", "Project default", "Proving the judge"), `docs/deep-dives/onboarding-and-gates.md` sections 2 and 3 and "What V2.3 needs from V2.2", `docs/plans/v2.3-packages.md` (O8 and the order), `docs/architecture.md` sections 2 and 8, `docs/development-process.md` "Testing", and only the clauses O8 cites from P2.4 (M1, M2, C1), P1.1 (H1, H4, L5), P1.4 M1, P1.5 M3 and P2.2 W1. From other branches: `docs/specs/o7-onboarding-run.md` at 23dbc71 (`claude/project-thread-axxeo8-o7spec`; H2 and C2 only) and `docs/specs/o1-project-config-tests.md` at db2bf87 (`claude/project-thread-axxeo8-o0s`; its fixture names, reused so O1's and O8's cases read alike). The house format is that of `a2-judge-tests.md` and `a3-auto-flow-tests.md`. To name realistic test targets I listed the folder names under `crates/daemon/tests/` and `crates/agent/tests/` and the file names under `app/src/tests/` (for example `harness.tsx`, `a4-mode.test.tsx`, `a4-bump.test.tsx`); I opened none of them. No Rust or TypeScript file was read, no file under `crates/` or `app/src/` was opened, and nothing was built or run.
 
+**Aligned 18 Dec** with the spec as the planner settled the test agent's questions (184ff23 and 84d2ac1; Fable's rulings in `E:\svapna-scratch\v2-plans\fable-test-questions.md`, "O8 Auto default"): R2's precedence and bullet order (T-O8-03, 06, 39), F1's no-push rule (T-O8-23), F11's list of first readers (new T-O8-56, T-O8-38), and the silent crash-cut chat (T-O8-28). No code was read for the alignment either.
+
 Cases for the open items test the spec's provisional defaults and are tagged:
 
 - **[PENDING P1]**: the new notice item is V5's text, one item, placed last. Under option (b) T-O8-45 to 47 change to two items; under (c) to V5 placed after the second item.
 - **[PENDING P2]**: the closing paragraph is V6's ("svapna hasn't measured the judge on a test set yet. Even a measured judge isn't proved…"), with E4's and E6's string changes. Under (b) or (d) the "measured" rows of T-O8-45 to 48 and T-O8-52 change; under (c) the required string becomes "The judge can be wrong".
-- **[PENDING P3]**: forged files in svapna home are the accepted same-user risk (F11, N5, E7b). Under option (b) T-O8-38 inverts (a new chat stays Ask until a confirmation since start); under (c) the whole F block goes.
+- **[PENDING P3]**: forged files in svapna home are the accepted same-user risk (F11, N5, E7b). Under option (b) T-O8-38 inverts (a new chat stays Ask until a confirmation since start); under (c) the whole F block goes; under (d) (every project's config read at daemon start) T-O8-38's first row and T-O8-56's daemon-start and `chat.list` rows expect Ask, and only the restart row stays.
 
 The Antigravity findings marked "Paril may veto" are tested as written; a veto changes the cases that cite the clause.
 
@@ -103,7 +105,7 @@ Every [I] case also checks:
   - else `changedOutside`: `ask`, no record, diag `configHeld`; `unreadable`: `ask`, no record, diag `configUnreadable` (step 1), whatever `current_default` says;
   - else `exists: false`: `ask`, no record, no diag (step 2);
   - else `ask`: `ask`, no record, no diag; `acceptEdits`: `acceptEdits`, record (step 3);
-  - else `auto`: `auto` with record only when availability is not `off` and the notice is exactly 2; otherwise `ask`, no record, diag `autoUnavailable` or `noticeNotAcknowledged` (step 4; precedence per spec question Q1).
+  - else `auto`: `auto` with record only when availability is not `off` and the notice is exactly 2; otherwise `ask`, no record, diag `autoUnavailable` when availability is `off` (whatever the notice, R2's precedence, A3 M7's order), else `noticeNotAcknowledged` (step 4).
 - [U] Named rows (O8-A1's "among them"): `auto`/`on`/2/`ok` gives `auto`; `auto` with `off`, with 1, with `None` gives `ask`; `acceptEdits` with `changedOutside` gives `ask`; `exists: false` gives `ask`.
 - Runs: [U]. PR2.
 
@@ -127,7 +129,7 @@ Every [I] case also checks:
 
 **T-O8-06 Onboarding chats start in Ask (step 0)**
 - Verifies: F3 step 0, F12, R2 (onboarding writes none), O8-A10, O7 H2.
-- [U] `first_mode` with kind `Onboarding` and each of: CFG(auto) with CUR and `on`; CFG(acceptEdits); HELD-CO(auto, auto); HELD-UR(none); NOFILE: `ask`, no record, no diag. Step 0 wins over a held config's "always writes" (F3's order; spec question Q4).
+- [U] `first_mode` with kind `Onboarding` and each of: CFG(auto) with CUR and `on`; CFG(acceptEdits); HELD-CO(auto, auto); HELD-UR(none); NOFILE: `ask`, no record, no diag. Step 0 wins over a held config's "always writes": R2 puts the onboarding rule first, and the held-config rule applies to any other chat.
 - [U] The kind is an input of the step, so O7 can pass it (F12's unit seam): the step with kind `Normal` and the same inputs gives T-O8-03's answers.
 - [I] (once O7 lands; O7 adds it) An onboarding chat created by O7's method in a project with CFG(auto), CUR, `on`: `ChatInfo.mode` `ask`, BYTES absent, D2LINES empty.
 - Runs: [U] now; [I] with O7. PR2 (and O7).
@@ -248,7 +250,7 @@ Every [I] case also checks:
 - [I] CFG(auto), CUR, `on`; NEW(R) from A with SEAM-HOLD-C held. The test learns the new chat id from SH (the new chat folder). While held:
   - `chat.list` from B, and from A on a second request, doesn't list it;
   - from B, each of `chat.subscribe`, `chat.send`, `chat.setMode { mode: "ask" }`, `chat.setMode { mode: "auto" }` and every other method that takes a chat id gets the same error, code and data, as for an id that never existed (`unknownChat`);
-  - NOEVENT(B): no notification names the chat id (spec question Q2).
+  - NOEVENT(A) apart from the coming answer, and NOEVENT(B): no notification names the chat id, `chat.stateChanged` or any other push (F1's no-push rule).
 - [I] Release: A gets the answer; RECS seq 1 is the `modeChanged`; none of B's refused calls left a record; `chat.list` from B now lists it in Auto.
 - [I] The same with SEAM-HOLD-C2 (record written, answer not sent): still not listed and still `unknownChat` until the answer is sent.
 - Runs: [I]. PR2.
@@ -287,7 +289,7 @@ Every [I] case also checks:
 
 **T-O8-28 Crash points inside `chat.create`**
 - Verifies: F8, F1, R1.
-- [I-K] Kill at `createAfterMeta` (Auto default, CUR): after restart the chat is listed, `ChatInfo.mode` `ask`, BYTES absent, and it can be sent to (in Ask).
+- [I-K] Kill at `createAfterMeta` (Auto default, CUR): after restart the chat is listed, `ChatInfo.mode` `ask`, BYTES absent, and it can be sent to (in Ask). It is silent: D2LINES is empty for it, before and after the restart (F8, F10; Fable's ruling on Q5).
 - [I-K] Kill at `createMidRecord`: after restart the half line is handled by P1.2's torn-tail rule; the chat is Ask; the next record appended is well-formed.
 - [I-K] Kill at `createAfterRecord` (the client never got an answer): after restart the chat is listed in Auto with RECS seq 1 `modeChanged auto`.
 - [I-K] No crash point leaves a chat whose `ChatInfo.mode` disagrees with its records.
@@ -352,10 +354,20 @@ Every [I] case also checks:
 
 **T-O8-38 The accepted same-user risk, pinned [PENDING P3]**
 - Verifies: F11, N5 (accepted part), O8-P3 option (a), E7b.
-- [I] ACK seeded CUR before start, P with NOFILE. Before the daemon has read P's config (no chat created, no method touching P since start), the test writes CFG with `defaultMode = "auto"` and a matching ST while the daemon runs: the next NEW starts in Auto at once (the accepted risk, as F11 states).
+- [I] ACK seeded CUR before start, P with NOFILE. Before the daemon has read P's config (no call of `view` or a `projectConfig.*` method for P since start, F11's list; `chat.list` may have run), the test writes CFG with `defaultMode = "auto"` and a matching ST while the daemon runs: the next NEW starts in Auto at once (the accepted risk, as F11 states).
 - [I] A forged ACK written while the daemon runs, then a restart: new chats of P with CFG(auto) start in Auto (accepted at the next start).
 - [R] PR2: architecture section 8 gains E7b's sentence (forged acknowledgement, config with an Auto default and a matching state file; at once before the first read, else after a restart).
 - Runs: [I] + [R]. PR2. Under option (b) both [I] rows expect Ask until the user confirms Auto since start.
+
+**T-O8-56 The first read of a project's config is exactly F11's list [PENDING P3]**
+- Verifies: F11 (the first read is the first `view` or `projectConfig.*` call; daemon start and `chat.list` read no config), N5, O1 H2, H3.
+- Setup for every row: ACK seeded CUR before start, P with CFG(ask) written by `set` in an earlier daemon run (so ST matches); the daemon restarted. The forgery F: the test writes CFG with `defaultMode = "auto"` and ST matching it, while the daemon runs.
+- [I] After daemon start only, then F: the next NEW is Auto (the window is open; the accepted risk).
+- [I] After `chat.list` from A (several times, also with an existing chat of P listed), then F: the next NEW is Auto (`chat.list` read no config).
+- [I] After each of these as the first read, then F: the next NEW is Ask, `configHeld`: `chat.create` in P (F2); a run start, a `chat.send` to a chat of P created before the restart (O1 X5); the app's `projectConfig.get { P }`.
+- [I] The readers of other packages, each added by its package's cases with the same shape: a clone (O2 F1), a gate (O3 B4), a close (O6 I6), `onboarding.start` (O7 G2).
+- [I] A first read for P2 doesn't close P's window: after `projectConfig.get { P2 }`, then F on P, the next NEW in P is Auto.
+- Runs: [I]. PR2. Under option (d) the first two rows and the last expect Ask.
 
 ---
 
@@ -369,6 +381,7 @@ Every [I] case also checks:
   - HELD-UR(auto): default `auto`, `configUnreadable`; HELD-UR(none): `unknown`, `configUnreadable`;
   - CFG(auto), `off`: `auto`, `autoUnavailable`;
   - CFG(auto), STALE and NONE: `auto`, `noticeNotAcknowledged`;
+  - CFG(auto), `off` with NONE, and `off` with STALE: `auto`, `autoUnavailable` (both refusals: A3 M7's order, the error `chat.setMode` returns);
   - SEAM-REC-FAULT with CFG(auto) and CFG(acceptEdits): `writeFailed`.
 - Runs: [I]. PR2.
 
@@ -508,7 +521,7 @@ Every [I] case also checks:
 
 ## Count
 
-55 cases, T-O8-01 to T-O8-55. [U]: 01 to 06; [P]: 04; [I]: 02, 05, 07 to 27, 29 to 35, 37 to 41, 43, 48; [I-K]: 28, 36; [A]: 43 to 47, 49, 53, 54; [S]: 01, 02, 07, 42, 45, 47, 50 to 52, 55; review only: parts of 05, 38, 45, 50 to 52, 55. PR1: 01, 42 to 51, 55. PR2: 01 to 41, 50, 52 to 55. [PENDING P1]: 44, 46. [PENDING P2]: 44 to 46, 51. [PENDING P3]: 38.
+56 cases, T-O8-01 to T-O8-56. [U]: 01 to 06; [P]: 04; [I]: 02, 05, 07 to 27, 29 to 35, 37 to 41, 43, 48, 56; [I-K]: 28, 36; [A]: 43 to 47, 49, 53, 54; [S]: 01, 02, 07, 42, 45, 47, 50 to 52, 55; review only: parts of 05, 38, 45, 50 to 52, 55. PR1: 01, 42 to 51, 55. PR2: 01 to 41, 50, 52 to 56. [PENDING P1]: 44, 46. [PENDING P2]: 44 to 46, 51. [PENDING P3]: 38, 56.
 
 ## Coverage map (spec clause to cases)
 
@@ -517,7 +530,7 @@ Every [I] case also checks:
 | What this package delivers (default mode, bump, amendments) | 03, 08, 42, 44, 51, 52 |
 | "O8 adds no method, notification, wire field or store" | 50, NR3 (21) |
 | Where it lives (`conn.rs`, `daemon/src/auto.rs`, one predicate; Touches line; `ProjectConfigBook::view`) | 05, 52 |
-| F1 When (after meta, before answer; hidden from `chat.list`; unknown-chat errors) | 20, 23, 24, 28 |
+| F1 When (after meta, before answer; hidden from `chat.list`; unknown-chat errors; no notification names the chat) | 20, 23, 24, 28 |
 | F2 Inputs (kind, state, exists, current and acknowledged default, availability, notice) | 03, 06, 11, 39 |
 | F3 step 0 | 03, 06 |
 | F3 step 1 | 03, 10, 33, 34 |
@@ -528,10 +541,11 @@ Every [I] case also checks:
 | F5 Storage (seq 1, write lock, hub, event; no D3 refresh; Ask writes nothing) | 20, 21, 25, ONE |
 | F6 No race, nothing drawn (run reads records; app draws nothing; comment) | 22, 23, 24, 52, 53, 54 |
 | F7 Write failure | 26 |
-| F8 Restart | 26, 27, 28, 29 |
+| F8 Restart (a crash-cut chat is Ask, silently) | 26, 27, 28, 29 |
 | F9 Only at creation | 27, 29, 30, 31, 32 |
 | F10 Silent fallback | 40 |
 | F11 No agent route (after first read; acknowledgement held from start; same-user risk) | 33, 34, 35, 36, 37, 38 |
+| F11 The first read (the first `view` or `projectConfig.*` call, by caller; daemon start and `chat.list` read none) | 38, 56 |
 | F12 Onboarding chats | 06 |
 | F13 Availability values | 03, 04, 07 |
 | V1 The version | 42 |
@@ -552,7 +566,8 @@ Every [I] case also checks:
 | E7b | 38, 52 |
 | Protocol (no new surface; constant; existing `modeChanged` shape; `PROTOCOL_VERSION` +1; hello mismatch; `staleNotice` second guard) | 20, 42, 43, 48, 50 |
 | R1 | 20, 21 |
-| R2 (fields; acknowledged default or `unknown`; held always; onboarding none; otherwise only fallbacks and F7; no content) | 06, 26, 39, 40, 41 |
+| R2 (fields; acknowledged default or `unknown`; onboarding none, first; held always for any other chat; otherwise only fallbacks and F7; no content) | 06, 26, 39, 40, 41 |
+| R2 both refusals: `autoUnavailable` (A3 M7's order) | 03, 05, 39 |
 | R3 | 21, NR3 |
 | PR split and order | 50, 55 |
 | Tests line ($0; separate agent; CI-like) | 01, 02 |
@@ -586,26 +601,23 @@ Every [I] case also checks:
 | Settled: Auto released, `on` in release | 07 |
 | O8-P1 (pending) | 44, 46 |
 | O8-P2 (pending) | 44 to 47, 51 |
-| O8-P3 (pending) | 38 |
+| O8-P3 (pending; options (a) to (d)) | 38, 56 |
+| Test agent's questions as ruled (R2 both refusals; F1 no push; F11 first read; R2 order; crash-cut chat) | 39; 23; 56; 06; 28 |
 
 **Coverage gaps (not automatable here, or not covered by design):**
 
 - `on` from a real release-profile build: only SEAM-AVAIL and the [S] check of `AUTO_RELEASED`; no release build runs in tests (as in A3).
 - O8-A10 runs only once O7 lands; until then step 0 is covered at the unit seam (T-O8-06).
 - N7 and the release rule are merge-order rules: review only, plus the one [S] row in T-O8-55.
-- The accepted same-user risk (T-O8-38) is pinned, not prevented; it depends on what counts as the config's "first need" (spec question Q3).
+- The accepted same-user risk (T-O8-38, 56) is pinned, not prevented. The first readers owned by O2, O3, O6 and O7 are tested by those packages, in T-O8-56's shape.
 - V4's "either half alone fails" is a mutation check on the branch; if the PR's CI can't run it, it is review only.
 - The F1 hold relies on SEAM-HOLD-C; a race without the seam is not exercised (no timing test, by the noisy-runners rule).
 - E7's doc notes in auto-mode.md, architecture.md and the deep dive are prose: review only.
 
-## Spec questions
+## Spec questions (ruled by Fable, 18 Dec)
 
-These go back to the planner and Fable; the cases test the recommended reading.
-
-| Q | Question | Options | Recommended reading (tested by default) |
-| --- | --- | --- | --- |
-| Q1 | R2's reason when both checks fail: availability `off` and the notice not acknowledged. R2 lists both reasons but no precedence. | (a) `autoUnavailable`, A3 M7's order (availability first). (b) `noticeNotAcknowledged`. (c) Both reasons in one line. | (a): the same error `chat.setMode` returns, which T-O8-05 asserts equal. T-O8-03, 05, 39. |
-| Q2 | F1 says the creating chat isn't visible to any connection and names `chat.list` and methods naming it. Does that cover notifications (for example a `chat.stateChanged` or any push naming the chat) sent before the record? | (a) Yes: no notification names the chat before F3 is decided and F5's record is written or failed. (b) Only `chat.list` and methods. | (a): "not visible to any connection". T-O8-23 asserts NOEVENT. |
-| Q3 | F11 and O8-P3 hinge on when the daemon first reads a project's config ("when that config is first needed", O1 H2). Does anything other than `chat.create` read it first, for example `chat.list`, a system-slot build for an existing chat's run, or daemon start? The accepted-risk window depends on it. | (a) Name the readers in O8 (or O1) so the window is testable. (b) Leave it to O1's code. | (a). T-O8-38 takes "no chat created and no method touching the project since start" as the window. |
-| Q4 | R2 says "A held config always writes its line" and "An onboarding chat writes no line". An onboarding chat in a project with a held config fits both. | (a) No line: F3's step 0 comes first. (b) A line. | (a), F3's order. T-O8-06. |
-| Q5 | F8: a chat cut off between its meta and its record restarts in Ask silently, though its default may have been Auto, with no R2 line (none was written before the crash). | (a) Accept: no line, as F10's silent fallback. (b) Write an R2 line at load. | (a): no new behaviour. T-O8-28 asserts Ask and no line. |
+- **Q1** R2's reason when availability is `off` and the notice is unacknowledged: spec fix, `autoUnavailable`, A3 M7's order (R2). T-O8-03, 05, 39.
+- **Q2** Does F1's hiding cover notifications: spec fix, yes, no notification names the chat (`chat.stateChanged` or any other push) until its first mode is set (F1). T-O8-23.
+- **Q3** What counts as the config's first read: spec fix, the first `view` or `projectConfig.*` call for the project, listed by caller; daemon start and `chat.list` read none (F11). O8-P3 gains option (d), reading every config at start. T-O8-38, 56.
+- **Q4** Onboarding chat versus held config in R2: spec fix, the onboarding rule comes first; the held-config rule applies to any other chat (R2). T-O8-06.
+- **Q5** A chat cut off between meta and record: test-only, Ask, silently, with no R2 line (F8, F10); no spec change. T-O8-28.
