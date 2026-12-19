@@ -26,7 +26,7 @@ async fn t65_t69_t134_rows_and_task() {
     assert_eq!(rows.len(), 3, "the re-ask call is metered too (T-P1.4-69)");
     for r in &rows {
         assert_eq!(r["provider"], "gemini");
-        assert_eq!(r["model"], "gemini-4-hydrogen");
+        assert_eq!(r["model"], "gemini-helium");
         assert_eq!(
             (r["calls"].clone(), r["attempts"].clone()),
             (json!(1), json!(1))
@@ -57,7 +57,7 @@ async fn t65_t69_t134_rows_and_task() {
         .expect("version");
     assert_eq!(t["taskId"], task.as_str());
     assert_eq!(t["systemPromptVersion"], version);
-    assert_eq!(t["model"], "gemini-4-hydrogen");
+    assert_eq!(t["model"], "gemini-helium");
     assert_eq!(t["requestSeq"], ev[0].0);
     assert!(is_rfc3339_utc(t["startedAt"].as_str().unwrap_or_default()));
     assert!(t["v"].is_u64());
@@ -198,7 +198,7 @@ async fn t135_model_call_records() {
     assert_eq!(mc[1]["modelVersion"], Value::Null);
     assert_eq!(mc[2]["endedWith"], "quotaExhausted");
     for m in &mc {
-        assert_eq!(m["model"], "gemini-4-hydrogen");
+        assert_eq!(m["model"], "gemini-helium");
         assert!(m["taskId"].is_string());
     }
 }
@@ -219,6 +219,39 @@ async fn t136_wake_model() {
     );
     assert_eq!(d.tasks(&chat)[0]["model"], "gemini-test-model");
     assert_eq!(d.meter()[0]["model"], "gemini-test-model");
+}
+
+/// T-P1.4-136 (L4, P1.3 G6): an empty config calls `gemini-helium`; a config naming the old default still calls hydrogen.
+#[tokio::test]
+async fn t136_default_and_old_wake_model() {
+    let f = F0::new("t136c");
+    for (config, model) in [
+        ("", "gemini-helium"),
+        (
+            "[models]\nwake = \"gemini-4-hydrogen\"\n",
+            "gemini-4-hydrogen",
+        ),
+    ] {
+        let d = D::with_config("t136c", config);
+        d.tt.push(say("ok"));
+        let mut c = d.ready().await;
+        assert!(
+            c.notes
+                .iter()
+                .all(|n| n["method"] != "daemon.configWarning"),
+            "{model}"
+        );
+        let chat = d.create(&mut c, &f.repo).await;
+        let _ = d.run(&mut c, &chat, "go").await;
+        let sent = d.tt.model_requests();
+        assert_eq!(sent.len(), 1, "{model}");
+        assert_eq!(
+            sent[0].path,
+            format!("/v1beta/models/{model}:streamGenerateContent?alt=sse")
+        );
+        assert_eq!(d.tasks(&chat)[0]["model"], model);
+        assert_eq!(d.meter()[0]["model"], model);
+    }
 }
 
 /// T-P1.4-136 (L4, P1.3 V29): an invalid `models.wake` falls back to the default with a warning naming the key.
@@ -242,7 +275,7 @@ async fn t136_invalid_wake_model() {
     );
     let chat = d.create(&mut c, &f.repo).await;
     let _ = d.run(&mut c, &chat, "go").await;
-    assert_eq!(d.tasks(&chat)[0]["model"], "gemini-4-hydrogen");
+    assert_eq!(d.tasks(&chat)[0]["model"], "gemini-helium");
 }
 
 /// T-P1.4-137 (L4): invalid TPM overrides fall back with a warning, and no `countTokens` is made.
@@ -252,7 +285,7 @@ async fn t137_tpm_config() {
     for bad in ["0", "100000001", "\"x\""] {
         let d = D::with_config(
             "t137",
-            &format!("[providers.gemini.input_tpm]\n\"gemini-4-hydrogen\" = {bad}\n"),
+            &format!("[providers.gemini.input_tpm]\n\"gemini-helium\" = {bad}\n"),
         );
         d.tt.push(say("ok"));
         let mut c = d.ready().await;

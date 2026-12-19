@@ -15,8 +15,11 @@ use svapna_provider::{
 };
 
 /// The strong default and the light default (A2 R1).
-pub const STRONG: &str = "gemini-4-hydrogen";
-pub const LIGHT: &str = "gemini-decision-1";
+pub const STRONG: &str = "gemini-helium";
+pub const LIGHT: &str = "gemini-decision-2";
+/// The defaults before 19 Dec 2026; the recorded fixtures hold them.
+pub const OLD_STRONG: &str = "gemini-4-hydrogen";
+pub const OLD_LIGHT: &str = "gemini-decision-1";
 
 /// L2's question ids, in order: the ten dangerous classes in T2's order, then `ordinaryInClone`.
 pub const LIGHT_IDS: [&str; 11] = [

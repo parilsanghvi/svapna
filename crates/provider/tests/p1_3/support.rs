@@ -15,7 +15,7 @@ use svapna_provider::{
 };
 
 /// The default wake model.
-pub const MODEL: &str = "gemini-4-hydrogen";
+pub const MODEL: &str = "gemini-helium";
 
 /// The fixtures folder.
 pub fn fixtures_dir() -> PathBuf {

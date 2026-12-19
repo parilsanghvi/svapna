@@ -8,7 +8,7 @@ use svapna_provider::gemini::model::{DECISION_MODEL, is_valid_model_name};
 /// `models.judgeLight`'s default (R1); provisional until A5.
 pub const DEFAULT_JUDGE_LIGHT: &str = DECISION_MODEL;
 /// `models.judgeStrong`'s default (R1, Z5), fixed rather than following `models.wake`.
-pub const DEFAULT_JUDGE_STRONG: &str = "gemini-4-hydrogen";
+pub const DEFAULT_JUDGE_STRONG: &str = "gemini-helium";
 /// The `models.judgeLight` key.
 pub const JUDGE_LIGHT_KEY: &str = "models.judgeLight";
 /// The `models.judgeStrong` key.

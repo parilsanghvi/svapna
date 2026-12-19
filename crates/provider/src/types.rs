@@ -99,7 +99,7 @@ pub struct ToolDeclaration {
 /// One model call (I1).
 #[derive(Debug, Clone, PartialEq)]
 pub struct CallRequest {
-    /// The model name, for example `gemini-4-hydrogen`.
+    /// The model name, for example `gemini-helium`.
     pub model: String,
     /// The system instruction. Left out of the request when empty (V27).
     pub system: String,

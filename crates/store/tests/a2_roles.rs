@@ -82,12 +82,11 @@ fn t24_invalid_names_dropped_with_one_warning() {
 #[test]
 fn t26_store_keeps_a_valid_strong_name() {
     let d = Dir::new("t26");
-    let c = d.config("[models]\njudgeStrong = \"gemini-decision-1\"\n");
-    assert_eq!(c.warnings, vec![]);
-    assert_eq!(
-        c.config.role_model("judgeStrong"),
-        Some("gemini-decision-1")
-    );
+    for name in ["gemini-decision-1", "gemini-decision-2"] {
+        let c = d.config(&format!("[models]\njudgeStrong = \"{name}\"\n"));
+        assert_eq!(c.warnings, vec![]);
+        assert_eq!(c.config.role_model("judgeStrong"), Some(name));
+    }
 }
 
 /// T-A2-27: a changed file is read on the next load (the restart); nothing rereads it in between.

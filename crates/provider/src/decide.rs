@@ -30,7 +30,7 @@ pub struct DecideQuestion {
 /// One `decide` call (A2 C2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecideRequest {
-    /// The decision model, for example `gemini-decision-1`.
+    /// The decision model, for example `gemini-decision-2`.
     pub model: String,
     /// The input every question is asked about.
     pub input: String,
