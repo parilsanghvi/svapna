@@ -1,6 +1,6 @@
 # Spec M1: the memory repo and the shared git runner
 
-**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. M1-P4 and one line for Q22 are still with Paril. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. The follow-up check on `gc.recentObjectsHook` has also reported (MK6), so nothing from the spike is open. Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Paril answered batch 2 on 19 Dec, accepting the recommendations (Fable's pick on Q11's immunity half), so the code-ref fields, `immune` and Q9's grouping action are decided. He has not reviewed this spec; those are answers to questions, not its approval. Plain "Qn" means the deep dive's questions.
+**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. Paril decided M1-P4 (a) on 19 Dec, and it is written as rules B1 to B7 and S7. One line for Q22 is still with him. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. The follow-up check on `gc.recentObjectsHook` has also reported (MK6), so nothing from the spike is open. Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Paril answered batch 2 on 19 Dec, accepting the recommendations (Fable's pick on Q11's immunity half), so the code-ref fields, `immune` and Q9's grouping action are decided. He has not reviewed this spec; those are answers to questions, not its approval. Plain "Qn" means the deep dive's questions.
 
 **Package:** M1 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 1, 2, 3, 10, 14 and 15; Paril's batch 1 (Q1 to Q7, Q20, Q24, Q26, P-R1, 18 Dec) and, from batch 2, Q9 with its add-on, Q10 and Q11 (19 Dec). **Settled items built on:** R1, R3, R4, R9, R10 to R14, R20, R22; A2, A4 to A11, A14 to A18; P-S1, P-S3 to P-S8, P-S12, P-S14, P-S16, P-S18 to P-S21, P-S24, P-S25 (on Paril's veto list). **Builds on:** P1.1 (one daemon per home), P1.2 (layout D, ids D4, whole files R5 and R3-2, lock retries R6, the clock), P2.2 (git rules G1, G3 to G5, G8), P2.1 R5 (svapna home), P2.3 (winsys kill-on-close jobs), P2.4 C1 (the pipe caller check), A1 O3 (a hard stop in Auto).
 
@@ -21,6 +21,7 @@ Outside changes:
 Safety:
 - Git can't run code through the repo.
 - A repo svapna can't trust puts memory in a plain "unavailable" state instead of crashing.
+- From that state the user can check again, or start memory fresh. The damaged memory is moved to a folder and never deleted.
 
 The runner:
 - The harness git runner moves to a shared place first.
@@ -32,7 +33,7 @@ M1 has no caller in shipped code. M2 supplies the check, M3 reads for the wake, 
 - PR1 is G: the runner move, its modes and the session form.
 - PR2 is L, F, T and E: layout, format, tombstones, reads.
 - PR3 is S, W, K and C: state, writes, repair, commit messages.
-- PR4 is X and H: outside changes, housekeeping.
+- PR4 is X, B and H: outside changes, starting fresh, housekeeping.
 
 PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have reported, so PR1 to PR4 are unblocked.
 
@@ -115,7 +116,8 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - `memory.git\`, a bare repo;
   - `memory.state.json` (S1);
   - `memory-tmp\`, for temporary folders;
-  - `memory.git.init-<random>\`, which exists only during a first start (K4).
+  - `memory.git.init-<random>\`, which exists only during a first start (K4);
+  - `memory.broken-<time>\`, damaged memory the user set aside (B3).
 - **L2 Paths in the tree.** Only these paths may exist in a commit on `live` (A14). `<pid>` is a lowercase-UUID project id (P1.2 D4), and `<id>` is an F3 id.
   - `user/root.md`, `user/nodes/<id>.md`, `user/bench/<id>.md`, `user/tombstones/<id>.toml`
   - `projects/<pid>/root.md`, `projects/<pid>/nodes/<id>.md`, `projects/<pid>/bench/<id>.md`, `projects/<pid>/tombstones/<id>.toml`
@@ -271,7 +273,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - **Starts** after K6, and at the end of K4, since K7 and K8 read through it. It stops if they end in `unavailable`.
   - **`live`** is read by E8, not through the session.
 - **E2 Re-hash** (P-S3). Each object read is hashed by svapna, as `<type> <size>`, NUL, then the content, with the repo's hash function, and compared with the id asked for.
-  - **Trusted commit.** A mismatch, a missing object or a wrong type while reading the trusted commit puts memory in `unavailable { corruptObject }`.
+  - **Trusted commit.** A mismatch, a missing object or a wrong type while reading the trusted commit puts memory in `unavailable { corruptObject }`. B7 covers a requested commit that isn't in the repo at all.
   - **Outside commit.** The same failure while reading an outside commit keeps memory `held`, refuses acknowledge with `unreadable`, and leaves revert available (X1).
   - **Pending commit.** While probing a `pending` commit (K7), a failure only clears `pending`.
   - **`missing`.** When the session answers `missing` for an object that a trusted commit or tree names, the read is retried once on a restarted session, and then it is `corruptObject`.
@@ -353,9 +355,9 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - **No `last`.** Acknowledge works with no base, and revert is refused (`noLast`).
   - **No `live`.** Only revert is offered.
   - **Moves.** If `live` moves again, the state updates and the listener fires. If `live` returns to `last`, the state is `ok`.
-- **S5 While unavailable.** No Memory-mode call is made except by `recheck()` (S7) and K. Every read and every write returns `unavailable`; `gc` returns `notNow` (H1) (Z28).
+- **S5 While unavailable.** No Memory-mode call is made except by `recheck()` (S7) and K, which `start_fresh()` also runs (B3). Every read and every write returns `unavailable`; `gc` returns `notNow` (H1) (Z28).
 - **S6 State file failure** (R11). This rule covers a failure to write `last` at the end of a write (W4 step 13) or an acknowledge (X3). The state held in memory still moves, and one diagnostics line records the failure. After a restart the file still holds `pending`, `live` equals `pending.commit`, and K7 finishes it: the state is `ok`. If the file can't be read either, K3's "no usable state file" rule applies and the state is `held` (Z2). A failure to write `pending` is not covered here: it refuses the operation (W4 step 11).
-- **S7 `recheck()`.** It re-runs K under the exclusive lock, so a passing fault doesn't need a daemon restart. Examples: a planted file that was removed, a transient I/O error, a newly installed git. M4 may call it when the Memory View opens. A user-visible "Check again" button rides with M1-P4.
+- **S7 `recheck()`.** It re-runs K under the exclusive lock, so a passing fault doesn't need a daemon restart. Examples: a planted file that was removed, a transient I/O error, a newly installed git. M4 may call it when the Memory View opens. The Memory View shows a "Check again" button that calls it whenever memory is `unavailable`, missing or old git included (M1-P4 (a), Paril 19 Dec). It sits beside "Start memory fresh" where B1 offers that.
 
 ## Writes (W), PR3
 
@@ -380,7 +382,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - `actor` and `action` go into the trailers (C2). `write` refuses the actions `init` and `acknowledge` with `invalidChange` (Z21).
 - **W3 The repo-access lock** (P-S14). One reader-writer lock per daemon, owned by `svapna-memory`.
   - **Shared.** Processes svapna starts for reads, and `read_live()` (E8), take it shared. A G5 walk then never overlaps a writer's git process: git links a temporary object before unlinking it, and G5's link-count check would catch that.
-  - **Exclusive.** Writes, acknowledge, revert, `gc`, `recheck()` and G5's config rewrite take it exclusive.
+  - **Exclusive.** Writes, acknowledge, revert, `gc`, `recheck()`, `start_fresh()` and G5's config rewrite take it exclusive.
   - **No Checkout calls.** No Checkout-mode call runs while it is held exclusive (P-S16). Callers gather code-ref results before calling (W5).
 - **W4 Order.** Under the exclusive lock:
   1. **Guards.** G5's check 3, once for the operation; checks 1, 4 and 5 then run before each process.
@@ -509,6 +511,33 @@ These steps run once at daemon start, in this order, and again on `recheck()`. T
   - An acknowledge commit with no `Svapna-Outside-From` marks its whole ancestry as outside.
   - M1 only writes the trailers that mark the range, and E6 marks those commits `outside`.
 
+## Starting memory fresh (B), PR4
+
+Paril chose M1-P4 (a) on 19 Dec: a "Start memory fresh" button, plus "Check again" (S7). The damaged memory is moved to a folder and never deleted.
+
+- **B1 When it is offered.** `can_start_fresh` in `MemoryStatus` is true in two cases:
+  - memory is `unavailable` for any reason except `gitMissing` and `gitTooOld`, since a new repo needs git too;
+  - memory is `held` with no `last`, where there is nothing to revert to (S4).
+
+  Otherwise `start_fresh()` is refused with `notNow { reason }`, and nothing changes. The state is judged under the lock, so a state that changed after the user saw the button counts.
+- **B2 Who calls it.** Only the app, through M4 (P2.4 C1 refuses a caller inside the agent's job), after a confirmation that says all memory will be set aside. svapna never does it on its own.
+- **B3 Order.** Under the exclusive lock:
+  1. Check B1.
+  2. Stop the reader (E1).
+  3. Create a new folder, `memory.broken-<time>\`, in svapna home. `<time>` is `YYYYMMDDTHHMMSSZ` from the injected clock. The create fails if the name exists, and then `-2`, `-3` and so on is added.
+  4. Move whichever of these exist into it, in this order: `memory.git\`, `memory.state.json`, `memory-tmp\`.
+  5. Run K. With no repo and no state file, it makes a new empty memory (K4), and the state is `ok`. If K fails, the state is what K found.
+- **B4 Rename only** (AG12). Each move is one rename within svapna home. svapna never opens, lists, checks or copies what it moves. An item that is a link is moved as a link, and its target isn't touched. No G5 check runs first, since a failed check may be why the user is here.
+- **B5 A refused rename** (Z34). The call stops with `io { path }`, and nothing is deleted or moved back.
+  - K doesn't run.
+  - If nothing had moved, the state is unchanged, and the new folder is removed if it is empty. In the `held` case the reader starts again.
+  - If something had moved, the state is `unavailable { ioFailed }`, so the button is still offered.
+  - Calling again moves the rest, into a new folder of its own.
+- **B6 A cut part-way.** The next start needs no new repair step. With the repo moved and the state file left, K3 gives `repoMissing`, and the button is offered again. With both moved, K3 makes a first start.
+- **B7 Afterwards.**
+  - svapna never reads, cleans up or deletes a `memory.broken-*` folder. K2 leaves it alone. It keeps its text, the same exposure as Q22.
+  - A commit id from the old repo doesn't exist in the new one. A read at a commit that is missing and isn't `last` returns `unreadable { what }` and leaves the state alone, so a task that pinned an old commit can't make the new memory unavailable. This narrows E2's trusted rule for the requested commit only; anything missing below a commit that exists is still `corruptObject` (planner, 19 Dec; for Fable to confirm).
+
 ## Commit messages (C), PR3
 
 - **C1 Message.** The exact bytes are: the subject `svapna memory: <action>`, LF, a blank line, then the trailer lines, each ending in LF. No node text ever goes in a message, because a title or body could hold what the checker refuses.
@@ -543,7 +572,7 @@ These steps run once at daemon start, in this order, and again on `recheck()`. T
 
 - **Y1 Already covered.** Every L1 path is under svapna home. P2.1 R5 denies agent reads of them and makes agent writes always ask, and A1 O3 makes those writes a hard stop in Auto. No verdict-engine code changes, and A1's golden verdict files stay byte-identical.
 - **Y2 Tests** (P-S25), in `crates/policy`:
-  - `read_file` is denied for `memory.git\HEAD`, a node path under `memory.git`, `memory.state.json`, and a file in `memory-tmp\`.
+  - `read_file` is denied for `memory.git\HEAD`, a node path under `memory.git`, `memory.state.json`, a file in `memory-tmp\`, and a file under `memory.broken-<time>\`.
   - `write_file` and `edit_file` to those paths ask with no Always allow offer, in Ask and Accept edits, and are hard stops in Auto.
   - These shell commands ask in every mode and are hard stops in Auto: `git -C ~/.svapna/memory.git commit ...`, `echo x > ~/.svapna/memory.state.json`, and `rm -rf ~/.svapna/memory-tmp`.
 
@@ -555,7 +584,7 @@ These are for M2, M3 and M4. `svapna-memory` depends on `svapna-store`, `svapna-
   - `MemoryRepo::open(home, runner, clock, hook) -> MemoryRepo` returns at once and starts K on a worker. Every other call, `status()` included, waits for K to end. It never fails: problems become `unavailable`. The threading is M1's (Z33).
   - `recheck()` (S7).
 - **I2 Status.**
-  - `status() -> MemoryStatus { state, reason?, live: LiveRef, last?: CommitId }` (Z23).
+  - `status() -> MemoryStatus { state, reason?, live: LiveRef, last?: CommitId, can_start_fresh }` (Z23; B1).
   - `on_change(listener)` fires once per state change with the new status.
 - **I3 Reads.**
   - `trusted_commit() -> Option<CommitId>`: `live` when `ok`, `last` when `held`.
@@ -574,6 +603,7 @@ These are for M2, M3 and M4. `svapna-memory` depends on `svapna-store`, `svapna-
   - `write(...) -> CommitId` (W2).
   - `acknowledge(shown: LiveRef, inputs: WriteInputs) -> CommitId` (X3).
   - `revert(shown: LiveRef) -> ()` (X4).
+  - `start_fresh() -> ()` (B).
   - `gc() -> ()` (H1).
 - **I5 Types.**
   - Format types, each parsing and serialising per F and T: `CommitId`, `NodeId`, `NodeFile`, `Tombstone`, `Kind`, `Scope`, `Author`, `Link`, `CodeRef`, `Evidence`, `Source`, `MemoryPath`.
@@ -601,6 +631,7 @@ The mapping to protocol error codes is M4's.
 - **D1** M1 writes no chat or task record. The pinned commit and exposure records are M3's.
 - **D2 Diagnostics** (P1.1 L5). One line each for:
   - every write, acknowledge, revert and state change;
+  - every fresh start: the old state and reason, the new folder's name, and what was moved;
   - every config rewrite (G5) or config change during a call (G6);
   - every `gc`, lock cleanup and repair outcome.
 
@@ -611,7 +642,7 @@ The mapping to protocol error codes is M4's.
 - The checks themselves: caps, the text rule, links, scope, secrets, code refs (M2).
 - The code-ref resolver, staleness and when symbol checks run (M2; M0-K ruling 3 is in the plan). Only Checkout mode is here.
 - The root slot, the memory tools, task pinning and exposure records (M3).
-- These are M4's and M5's (P-S6): the protocol, start-up wiring and `recheck()` calls, `gc` scheduling, building change sets from app actions, setting `protected`, and the acknowledge card and its diff.
+- These are M4's and M5's (P-S6): the protocol, start-up wiring and `recheck()` calls, `gc` scheduling, building change sets from app actions, setting `protected`, the acknowledge card and its diff, and the "Start memory fresh" and "Check again" buttons with the confirmation.
 - Purging history (Q22 (b), pending) and whole-commit restore (Q23 (b), pending). Either would add an operation to M1, but neither changes what M1 builds now (P-S21).
 - Dream staging, the ledger, benches' movers, and scope narrowing (V2.5; R22 expects a format bump).
 - Moving the project-identity probe to Checkout mode, with global config on (#187).
@@ -624,7 +655,7 @@ The mapping to protocol error codes is M4's.
 - **N4** No reader sees a commit svapna did not write or the user did not acknowledge, except through E5's capped reads. History starts from the trusted commit.
 - **N5** Nothing is ever checked out, and nothing is written into a user's repo or clone.
 - **N6** No commit message or diagnostics line holds node text.
-- **N7** No kept or rejected ref is deleted (M1-P3).
+- **N7** No kept or rejected ref is deleted (M1-P3), and no set-aside memory (B7).
 - **N8** A broken repo never crashes the daemon: every failure is a typed error, `held` or `unavailable`. A broken outside commit never takes away revert.
 
 ## Acceptance checks
@@ -720,6 +751,15 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - A `gc.recentObjectsHook` planted in `memory.git\config` is removed by G5's rewrite before `gc`, and no marker appears. No call passes `gc.recentObjectsHook`. After `gc --prune=now` in a test fixture, every commit under `refs/svapna/kept/` and `refs/svapna/rejected/` is still readable (MK6).
 - **M1-A14 Write time.** A 3-file write within 2 seconds in tests, best of five; the 400 ms (Dev Drive) and 600 ms (NTFS) targets are reported, not asserted (W6).
 - **M1-A13 Policy.** Y2's cases.
+- **M1-A15 Starting fresh.**
+  - Offered for every `unavailable` reason except `gitMissing` and `gitTooOld`, and for `held` with no `last`. Refused with `notNow` in every other state, with nothing changed.
+  - The three items arrive in the new folder byte-identical, and memory is `ok` and empty. With only some of them present, those are moved.
+  - `memory.git` as a junction is moved as a junction, and its target is untouched.
+  - A second fresh start in the same second gets its own folder.
+  - A refused rename of each item in turn gives `io`, deletes nothing, and a second call moves the rest (Z34).
+  - A cut after each B3 step ends in `repoMissing` or a first start, with every moved byte still there.
+  - A read at an old commit gives `unreadable`, and memory stays `ok`.
+  - After the next start, the set-aside folder is unchanged.
 
 ## Contradictions and gaps in the sources
 
@@ -735,7 +775,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 
 ## For Paril
 
-**M1-P4. Leaving the unavailable state.**
+**M1-P4. Leaving the unavailable state: decided, (a)** (Paril, 19 Dec). The rules are B1 to B7 and S7. Kept here with its options:
 - *Part of svapna:* the Memory View and the memory repo in svapna home.
 - *Why it came up:* R12 decided that a missing, damaged or newer-format repo makes memory unavailable and that the Memory View says why. Nothing decided gives the user a way back. `recheck()` (S7) clears passing faults, but a repo that is really broken stays unavailable. There is a second stuck case: memory held with no recorded commit, where the outside content fails the check and there is nothing to revert to (S4).
 - *Options:*
@@ -743,14 +783,10 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - (b) "Check again" only. A broken repo is repaired or removed by hand.
   - (c) Nothing in V2.4: restart the daemon, or fix the folder by hand.
   - (d) Start fresh automatically. No step for the user, but a downgrade would set newer memory aside without asking.
-- *Fable recommends (a).*
-  - It is offered for every unavailable reason except missing or old git, and for held with no `last`.
-  - The call comes only from the app (P2.4 C1).
-  - The operation is rename-only into the new folder. It never walks into what it moves, stops the reader first, and returns a typed error if Windows refuses the rename.
-  - If Paril takes (a): the operation moves whichever of the three items exist, the repo first. A refused rename returns a typed error with nothing deleted, and calling it again moves the rest (Fable, test question Q34).
-  - Two things to know: the set-aside folder is never deleted, so it keeps its text, the same exposure as Q22; and it adds one new folder name in svapna home.
+- *Decided: (a),* with Fable's terms (AG12, Z34): offered for every unavailable reason except missing or old git, and for held with no `last`; called only from the app; rename-only; the damaged memory is moved to a folder and never deleted.
+- *Two effects:* the set-aside folder keeps its text, the same exposure as Q22, and svapna home gains one new folder name.
 
-**One line to add to Q22** (Paril has not yet answered Q22): a reverted outside commit also stays in the repo, under `refs/svapna/rejected/<n>`, like deleted nodes. Any later "delete forever" must cover the kept and rejected refs. (Fable, M1-P3 ruling.)
+**One line to add to Q22** (Paril has not yet answered Q22): a reverted outside commit also stays in the repo, under `refs/svapna/rejected/<n>`, like deleted nodes. Any later "delete forever" must cover the kept and rejected refs (Fable, M1-P3 ruling), and the `memory.broken-*` folders (B7).
 
 ## Settled by the reviewer
 
@@ -792,7 +828,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **AG9** Fixed stdin bytes for one-shot calls; `LC_ALL=C`; output caps; a 10-second Checkout limit; the version held per runner (G2, G3, G8, G9).
 - **AG10** Size caps on commit and tree objects; per-object allocation limits; the depth defined; a per-read budget; the tree's unexpected entries and outline; `read_blob`; no bench in `read_node`; `newerFormat` at acknowledge stays held (E4, E5, X3).
 - **AG11** `v` read first; tombstone encoding, `digest`, `evidence` order and `reason` rules; the parser given the path; `model` refused on user nodes; no blank lines around evidence; optional `offset`; exact timestamps; trailer derivation; `write` refusing `init` and `acknowledge` (F1 to F5, T1, C2, W2).
-- **AG12** Separate `kept` and `rejected` namespaces; the zero id's width (64 zeros); M1-P4's rename-only rule if Paril takes (a) (L3, X4, For Paril).
+- **AG12** Separate `kept` and `rejected` namespaces; the zero id's width (64 zeros); M1-P4's rename-only rule, in force since Paril took (a) (L3, X4, B4).
 - **AG13** Restart and retry once in E3, with no corrupt-object clause; the raw ref compare with nothing peeled; `startCheckFailed` carries parse errors; `tooLarge` carries the path; the full type list (E1, E3, S3, I).
 - **Rejected, then replaced:** running G5 once per locked operation. Fable first rejected it, then M0-K's guard cost brought it back: check 3 now runs once per locked operation (M0-K ruling 2).
 - **Rejected:** that G3's three variables break M1-A1. P2.2 G1 already sets them on every call.
@@ -847,7 +883,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **Z31** `config` is held open with read sharing only from the compare until the guarded process exits (G5; confirmed by M0-K follow-up 2). If git can't read it under that handle, the remaining risk goes to Paril, with housekeeping that never prunes as the alternative.
 - **Z32** `Tombstone::for_node`; digest matching is M2's (I3).
 - **Z33** `open` returns at once and other calls wait for K (I1).
-- **Z34** Follows M1-P4, pending Paril: how "Start memory fresh" handles a refused rename (For Paril).
+- **Z34** Followed M1-P4, which Paril decided as (a) on 19 Dec: how "Start memory fresh" handles a refused rename (B5).
 - **Z35** `history` takes a `MemoryPath`; anything else is `invalidPath` (E6).
 - **Z36** `"v":1.0` in the state file is not usable (S2).
 - **Z37** A sharing violation opening `config`'s handle is retried up to 3 times, 50 ms apart, then gives `guardFailed { check: 5 }` with no process started (G5; test agent's Q37, Fable 18 Dec).
