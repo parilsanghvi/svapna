@@ -24,6 +24,7 @@ use super::{AnswerRequest, Fault, Loop, OpenAsk, RunWorkspace, TurnCall, Writabl
 use crate::auto::book::{VERDICT_KEY_FIELD, VERDICT_SUMMARY_FIELD};
 use crate::auto::scripts::{self, Hasher, Predicate, RunFile, ViewSources};
 use crate::auto::{self, EngineCall, Resolved, StoreMeter};
+use crate::gate;
 use crate::permit::{self, INIT_DECLINED, TARGET_CHANGED, USER_DENIED};
 use crate::rules::RulesView;
 use crate::shell::{self, HeldKeys, RunRequest, Timeout};
@@ -1418,6 +1419,9 @@ impl Loop {
         )
         .await?;
         let _ = request.reply.send(finish(rule_saved));
+        if !matches!(action, Action::Read { .. }) {
+            self.note_config_write(&again.verdict).await?;
+        }
         if let Some(gate) = &self.services.auto.seams.before_run {
             gate();
         }
@@ -1425,6 +1429,30 @@ impl Loop {
         let auto_now = self.rec.sink.mode(&self.rec.chat_id) == ChatMode::Auto;
         let login_off = !g2 && (spec.in_auto || auto_now);
         Ok(Asked::Run(Box::new(Plan::of(again, login_off))))
+    }
+
+    /// O3 W3: an allowed write to the project's config is a task fact, stored before the action runs.
+    async fn note_config_write(&self, verdict: &Verdict) -> Result<(), Fault> {
+        let book = Arc::clone(&self.services.project_configs);
+        let project = self.workspace.project_id.clone();
+        let verdict = verdict.clone();
+        let store = Arc::clone(&self.rec.store);
+        let chat = self.rec.chat_id.clone();
+        let record = gate::agent_write_record(&self.rec.task_id, &self.rec.now_rfc3339());
+        let stored = blocking(move || {
+            let files = [book.file(&project), book.state_file(&project)];
+            if gate::writes_config(&verdict, &files) {
+                store.append_task(&chat, &record)
+            } else {
+                Ok(())
+            }
+        })
+        .await
+        .ok_or(Fault)?;
+        stored.map_err(|e| {
+            tracing::error!(chat = %self.rec.chat_id, error = %e, "an allowed config write could not be recorded, so it does not run");
+            Fault
+        })
     }
 
     /// Whether an init offer was already made in this chat (N2, Q33): declined, or answered yes with P2.2 N3 started, as its `initStarted` log record shows.
@@ -1519,7 +1547,7 @@ impl Loop {
     }
 
     /// The run's Stop check for a tool, with the test hook (P1.5 S2, W15).
-    fn stop_check(&self) -> impl Fn() -> bool + Send + Sync + 'static {
+    pub(super) fn stop_check(&self) -> impl Fn() -> bool + Send + Sync + 'static {
         let cancel = Arc::clone(&self.cancel);
         let hook = self.tool_hook.clone();
         move || {
