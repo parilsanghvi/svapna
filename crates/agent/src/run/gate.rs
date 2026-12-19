@@ -576,6 +576,7 @@ impl Loop {
         going: Running,
         e: CloseError,
     ) -> Result<RunOutcome, Fault> {
+        tracing::warn!(chat = %self.rec.chat_id, run = going.run, error = %e, "the gate run was cut off with no tree to commit");
         self.end_gate(going.run, GateResult::CutOff, Vec::new(), None)
             .await?;
         self.close_failed(call, rest, e, begun).await
@@ -653,6 +654,7 @@ impl Loop {
         let store = Arc::clone(&self.rec.store);
         let chat = self.rec.chat_id.clone();
         let task_id = self.rec.task_id.clone();
+        let at = self.rec.now_rfc3339();
         blocking(move || {
             let view = services.project_configs.view(&project);
             let baseline = store.read_tasks(&chat).and_then(|tasks| {
@@ -661,7 +663,7 @@ impl Loop {
                 }
                 store.append_task(
                     &chat,
-                    &gate::baseline_record(&task_id, view.hash.as_deref(), view.state),
+                    &gate::baseline_record(&task_id, &at, view.hash.as_deref(), view.state),
                 )
             });
             if let Err(e) = baseline {

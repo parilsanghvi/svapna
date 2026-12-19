@@ -39,6 +39,10 @@ pub const HELD_DISPLAY: &str = "checks waiting: project settings need attention"
 /// The result of a run a restart cut off (R2).
 pub const RESTARTED: &str = "interrupted by a restart while the checks ran; the task is still open";
 
+/// The end of a failure's result when repair rebuilt it (R10).
+pub const OUTPUT_NOT_SHOWN: &str =
+    "svapna restarted before it could pass on the check's output, so it is not shown here.";
+
 /// The `log.jsonl` record of one attempted check (C10).
 pub const GATE_CHECK_TYPE: &str = "gateCheck";
 
@@ -164,7 +168,7 @@ pub fn rebuilt_failure(end: &GateEnd) -> Option<(String, String)> {
         .and_then(|l| l.checks.last());
     let fault = match check {
         Some(c) if c.result == GateCheckResult::TimedOut => CheckFault::TimedOut {
-            minutes: (c.duration_ms / 60_000).max(1),
+            minutes: (c.duration_ms.saturating_add(30_000) / 60_000).max(1),
         },
         Some(GateCheck {
             exit_code: Some(code),
@@ -172,10 +176,8 @@ pub fn rebuilt_failure(end: &GateEnd) -> Option<(String, String)> {
         }) => CheckFault::Exit(*code),
         _ => CheckFault::StartUnknown,
     };
-    Some((
-        failed_text(failed.layer, name, &fault, None),
-        failed_display(name),
-    ))
+    let text = failed_text(failed.layer, name, &fault, None);
+    Some((format!("{text} {OUTPUT_NOT_SHOWN}"), failed_display(name)))
 }
 
 /// A check's folder `/`-separated, and empty for the clone's root.

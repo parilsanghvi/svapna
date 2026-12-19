@@ -137,12 +137,14 @@ pub fn start_fields(hash: Option<&str>, state: ProjectConfigState) -> Map<String
 #[must_use]
 pub fn baseline_record(
     task_id: &str,
+    at: &str,
     hash: Option<&str>,
     state: ProjectConfigState,
 ) -> Map<String, Value> {
     let mut out = start_fields(hash, state);
     out.insert("type".to_owned(), Value::from(CONFIG_BASELINE_TYPE));
     out.insert("taskId".to_owned(), Value::from(task_id));
+    out.insert("at".to_owned(), Value::from(at));
     out
 }
 
@@ -190,7 +192,7 @@ pub fn event_record(
     }
     let facts = ConfigFacts::of(tasks, task_id);
     let Some(expected) = &facts.expected else {
-        return Some(baseline_record(task_id, hash, event.state));
+        return Some(baseline_record(task_id, at, hash, event.state));
     };
     let outside = match event.cause {
         ProjectConfigCause::Acknowledged => expected.hash.as_deref() != hash,
