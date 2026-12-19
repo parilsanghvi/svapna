@@ -1,6 +1,6 @@
 # Spec M4: the daemon and protocol for the Memory View
 
-**Status:** Fable-reviewed together with M5, and Antigravity's review triaged by Fable, 19 Dec 2026 (`fable-m4m5.md`). Every SETTLED item and accepted Antigravity part is applied below and listed under "Settled by the reviewer", on Paril's veto list. MD1 to MD10 are accepted, some with conditions. Base: `ca92652` (the V2.4 docs after Paril's last answers of 19 Dec). **Three questions are pending with Paril (M4-P1 to M4-P3).** Until he answers, the recommended option is written in as the provisional default, and marked. He has not reviewed this spec. Plain "Qn" means the deep dive's questions, and plain "Rn" and "An" its settled items. Ids from other specs carry their spec's name: "M1 X3", "M2 GR6", "P2.6 P2".
+**Status:** Fable-reviewed together with M5, and Antigravity's review triaged by Fable, 19 Dec 2026 (`fable-m4m5.md`). Every SETTLED item and accepted Antigravity part, and Fable's rulings on the test agent's questions (`fable-m4m5-testq.md`, TQ1 to TQ19), are applied below and listed under "Settled by the reviewer", on Paril's veto list. MD1 to MD10 are accepted, some with conditions. Base: `ca92652` (the V2.4 docs after Paril's last answers of 19 Dec). **Three questions are pending with Paril (M4-P1 to M4-P3).** Until he answers, the recommended option is written in as the provisional default, and marked. He has not reviewed this spec. Plain "Qn" means the deep dive's questions, and plain "Rn" and "An" its settled items. Ids from other specs carry their spec's name: "M1 X3", "M2 GR6", "P2.6 P2".
 
 **Package:** M4 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 7 to 10 and 12; Paril's Q1, Q20 (18 Dec), Q9 with its add-on, Q10, Q11, Q16, Q19, Q21, P2 with its exception, P3, M1-P4, M2-P1, Q22 and Q23 (19 Dec). **Settled items built on:** R9, R20, R21; A4, A5, A11, A15 to A17, A19; P-S1, P-S6 to P-S8, P-S13 to P-S18, P-S20, P-S23, P-S24; P-K3 (on Paril's veto list). **Builds on:** [M1](m1-memory-repo.md), M2 (`m2-memory-checker.md`), M3 (`m3-memory-wake.md`), P1.1 (the wire, W1 to W4), P1.2 (project records), P1.6 I2 and A3 (latest-only notifications), P2.3 E3 (the redaction list), P2.4 C1 (the caller check), P2.6 L1 and P2 (the allow-list; escaping), and V2.3's O1 (the wire bookkeeping this follows).
 
@@ -55,7 +55,7 @@ No new crate, store or knob. Nothing M4 keeps outlives the daemon.
   - the last tidy in this daemon's life was at least 24 hours ago, or there was none (MD2).
 
   What needs a tidy is a count of writes, read before `gc` starts, so a write made during it still counts. `memory.startFresh` sets it to zero. The daemon looks every 10 minutes, on the injected clock.
-- **HK3 Outcome.** `notNow` is tried again at the next look. Any other failure waits 24 hours. Both give one diagnostics line. Neither is shown to the user.
+- **HK3 Outcome.** `notNow` is tried again at the next look. Any other failure waits 24 hours. A failed tidy doesn't clear the count of writes. Both give one diagnostics line. Neither is shown to the user.
 - **HK4 In the way.** A task that opens during a tidy waits at most 5 seconds (M3 PN4). A Memory View read waits up to SV4's deadline. A memory tool's read in a running task waits the same 5 seconds (M3 UH3).
 
 ## Serving (SV), PR1
@@ -65,7 +65,7 @@ No new crate, store or knob. Nothing M4 keeps outlives the daemon.
   - For a method that changes memory, the answer is queued on the calling connection before `memory.status` is queued on any connection.
   - A `checkId` is registered on the connection's own loop before the method's task starts, so a `memory.cancelCheck` that follows it always finds it.
 - **SV3 At most 8** memory methods run at once per connection. The next one is refused with `busy`. Answers are never dropped, and each is at most 4 MiB. An answer that would pass 4 MiB is a bug: -32603 and one diagnostics line.
-- **SV4 Deadlines.** Each read has 10 seconds in all, unless its rule says otherwise. Past it the answer is `notReady`, and the app may ask again. A write isn't cut off: M1 bounds each git call. M4 gives a write no deadline; it waits for M1's lock, which a tidy holds for at most 60 seconds.
+- **SV4 Deadlines.** Each read has 10 seconds in all, unless its rule says otherwise. Past it the answer is `notReady`, and the app may ask again. A write isn't cut off: M1 bounds each git call. M4 gives a write no deadline; it waits for M1's lock, which a tidy holds for at most 60 seconds. The reads a write makes for itself wait for a tidy too; SV4's 10 seconds are for read methods only.
 - **SV5 A closed connection** cancels its checks and any gathering for a write that hasn't reached M1's `write`. It also gives up the connection's running reads. Once `write`, `acknowledge`, `revert` or `start_fresh` has been called, it runs to its end.
 - **SV6 No partial answers.** A method answers in full, or with one error. Lists that can be cut say so (`more`). Every `more` and `...More` field is a number, 0 when nothing was left out, except in RD5 and RD7, where `more` is true or false.
 
@@ -93,9 +93,10 @@ Names are camelCase. Commits are full lowercase hex. Times are RFC 3339 in UTC. 
   - A `MemoryRef` for a root has no `title`; the app shows its own words. `projectPath` is the record's `lastKnownPath`, absent with no readable record.
   - Closed values go out as M1's names, each a generated string union.
 - **WT3 Raw text.** Every string from memory goes out as stored. M4 never escapes or cuts a title, body or snippet. How the app must show them is DI.
-- **WT4 Request size.** A draft is at most 64 KiB of text in all. A longer one is a plain -32602. OP5's three text fields count the same way. In OP4 a list holds at most 30 links; more, no items, over 50 items or a memory named twice is a plain -32602. The exact limits, and which field broke one, are M2's.
+- **WT4 Request size.** A draft is at most 64 KiB of text in all. A longer one is a plain -32602. The 64 KiB is the UTF-8 bytes, as sent, of the title, summary, hint, body, every link id and every code-reference string. OP5's three text fields count the same way. In OP4 a list holds at most 30 links; more, no items, over 50 items or a memory named twice is a plain -32602. The exact limits, and which field broke one, are M2's.
 - **WT5 Bookkeeping** (as O1 P7). The methods join the relay's allow-list. `memory.status` joins the latest-only set in the daemon's outbox and the client's queue (P1.6 I2), and the relay gives a newly attached window the latest one, as it does for `usage.totals`. `PROTOCOL_VERSION` goes up once for each PR that merges on its own, to the next number at merge. Each PR lists its new wire names.
 - **WT6 Limits for the app.** M2's SZ1 and SZ2 limits are exported as generated constants, as O1 P6 does, with a test that they equal `svapna-memory`'s.
+- **WT7 Form first.** A memory id, a commit or a closed value that hasn't its form is a plain -32602, before anything is read. No badly formed value reaches M1.
 
 **The methods:**
 
@@ -162,7 +163,7 @@ One notification: `memory.status` (ST2).
   - While `unavailable`, every read is refused with `unavailable`.
   - While held with nothing accepted yet, reads give an empty graph and `commit` is absent (M1 S4). RD4 to RD6, OP6 and OP8 answer `unknownMemory`, and CC1 answers empty lists.
   - Nothing outside the trusted commit and its history is read, except by OC.
-- **RD2 `memory.scopes {}`** returns `{ commit?, scopes: [{ scope, projectPath?, memories, deleted }] }`: the user scope first, then every project folder in the tree, by id. `projectPath` is the record's `lastKnownPath`. At most 1,000, then `more`. What the app does with a project that has no chats is pending with Paril (M4-P3).
+- **RD2 `memory.scopes {}`** returns `{ commit?, scopes: [{ scope, projectPath?, memories, deleted }] }`: the user scope first, then every project folder in the tree, by id. `projectPath` is the record's `lastKnownPath`. At most 1,000, then `more`. What the app does with a project that has no chats is pending with Paril (M4-P3). The user scope is always the first entry, with zeros when it holds nothing or nothing is accepted yet.
 - **RD3 `memory.graph { scope }`** returns `{ commit?, scope, root: [MemoryLink], items: [MemoryItem], linked: [MemoryItem] }`.
   - `root` is the scope root's links in file order. It is empty when there is no `root.md`.
   - `items` is every memory in the scope's `nodes/`, by id.
@@ -173,19 +174,20 @@ One notification: `memory.status` (ST2).
 - **RD4 `memory.node { scope, id }`** returns `{ commit, node: MemoryNode, linkedFrom: [{ from: MemoryRef, rel }], linkedFromMore }`.
   - `linkedFrom` is every memory and root, in any scope, that links to this one, at most 200. For a user memory that covers every project (A16). Ordered by scope (user first, then project id), then id. The user is the only reader, so nothing here is hidden between projects.
   - `root` is `unknownMemory`. A deleted memory is `deletedMemory`, so M5c's link can open the deleted list instead (P-S23).
-- **RD5 `memory.history { scope, id }`** returns `{ commit, versions: [{ commit, at, actor?, action?, own?, outside, state }], more }`, newest first, at most 200 (M1 E6). It works for a deleted memory too.
+- **RD5 `memory.history { scope, id }`** returns `{ commit, versions: [{ commit, at?, actor?, action?, own?, outside, state }], more }`, newest first, at most 200 (M1 E6). It works for a deleted memory too. `id: root` is `unknownMemory`.
   - Each version also carries `own?`: true when the commit's action was about this memory, worked out by the daemon. `create`: the file isn't in the commit's parent. `restore`: `Svapna-Restore` names this id. `delete`: `state` is `removed`. `edit`, `pin`, `relink`: always true. Absent when `outside`.
   - `state` is `present`, `removed` or `unreadable`. Only `present` can be opened or restored.
   - A version whose commit, tree or file can't be read within M1 E5's limits has `state: unreadable`; the call doesn't fail for it. If the 10 seconds end first, the answer holds the versions read so far and `more` is true.
+  - `at` is absent on an entry whose commit couldn't be read (M1 E6, MR20). Such an entry has no `actor`, `action` or `own` either.
   - `actor` and `action` come from svapna's own trailers, and are absent when `outside` is true (M1 X6).
   - `more` is true when there are more than 200.
-- **RD6 `memory.version { scope, id, commit }`** returns `{ commit, node: MemoryNode }` at that commit. `commit` must be one of RD5's `present` versions, worked out again by the daemon. Anything else is `unknownVersion`. So no request can read a commit the user hasn't accepted.
+- **RD6 `memory.version { scope, id, commit }`** returns `{ commit, node: MemoryNode }` at that commit. `commit` must be one of RD5's `present` versions, worked out again by the daemon. Anything else is `unknownVersion`. So no request can read a commit the user hasn't accepted. `id: root` is `unknownMemory`.
 - **RD7 `memory.deleted { scope, id? }`** returns `{ commit?, items: [{ id, title, deleted }], more }` from the tombstones, by `deleted`, newest first, then id, at most 1,000 (A19). With `id` it returns that one entry or none.
 - **RD8 Headers are read once.** RD2 to RD4 need only headers, and reading 5,000 of them cold takes 0.5 to 1.9 seconds. M4 reads them through the checker's cache by blob id (M2 CK8), which the start check has filled. M2 gives a read-only `header(blob_id)`. M4 asks only for blob ids it read from the trusted tree, and a miss falls back to M1's read without filling the cache. It keeps no cache of its own. Target once filled: 100 ms for `memory.graph` on a 500-memory project. Tests use a 2-second bound, best of three.
 
 ## An outside change (OC), PR1, with OC5 in PR2
 
-All of these need `held`; otherwise `notHeld`. They are the only reads of a commit the user hasn't accepted. OC6 says how each is tied to what the user was shown.
+All of these need `held`; otherwise `notHeld`. While `starting`, accept, undo, start fresh and check again answer `notReady`; the OC reads wait as other reads do (SV4). While `unavailable`, the OC reads, accept and undo answer `notHeld` with the status. They are the only reads of a commit the user hasn't accepted. OC6 says how each is tied to what the user was shown.
 
 - **OC1 `memory.outsideChange { after? }`** returns `{ last?, live: MemoryLive, files, more, capped?, unexpected, unexpectedMore }` (Q20, P-S6).
   - svapna compares the trees of `last` and `live` itself, by path and blob id, under M1 E5's caps. There is no git diff, external diff or textconv (P-S18).
@@ -194,13 +196,14 @@ All of these need `held`; otherwise `notHeld`. They are the only reads of a comm
   - With `after` (a path), the answer holds the next 1,000 files after it in path order, and `more` is the number still left.
   - A file under `bench/` keeps `what: bench`. V2.4 lists nothing from `bench/` (RD3), so M5 says on the card that svapna won't use it or show it.
   - `unexpected` lists entries outside the repo's layout, at most 100. It is `[{ path, cut }]`. Every path on the wire is cut at 1,024 bytes (ER5), and `cut` says so. Their content is never read (M1 E5).
-  - `capped` names the cap that was hit. The list then covers only what was read, and the change can't be accepted, only undone.
+  - A file that can't be read is still listed, with no title from it. A tree that is missing or damaged is `outsideUnreadable`. A tree over a cap is `capped`, never an error.
+  - `capped` names the cap that was hit. `capped` is a generated string union with one name for each of M1 E5's caps, the names M1's `tooLarge { what }` uses. The app shows none of them (M5 HC3). The list then covers only what was read, and the change can't be accepted, only undone.
   - With no `last`, every file is `added`. With `live` `absent` or `foreign`, the lists are empty and only undo is offered.
 - **OC2 Deadline.** 20 seconds. A commit that can't be read in that time answers `notReady`. The card then shows no list, and undo still works.
 - **OC3 `memory.outsideFile { live, last?, path, skip? }`** returns `{ entries, cut, binary, lineEndingsOnly }` for one path in OC1's list.
-  - `path` must be one of OC1's `files`, worked out again by the daemon. A path in `unexpected` is `unknownPath`; nothing outside the layout is ever read.
-  - With `skip` (entries), the answer starts there, and `cut` is true while entries remain. Each call keeps the 400-entry and 32 KiB bounds.
-  - `entries` is the line diff between the two versions, in the shape and with the cut that A3 S6's script diff already uses: 3 context lines, at most 400 entries and 32 KiB of text. Its function is reused.
+  - `path` must be one of OC1's `files`, worked out again by the daemon. A path in `unexpected` is `unknownPath`; nothing outside the layout is ever read. A file that is missing or damaged is `outsideUnreadable { path, what }`.
+  - With `skip` (entries), the answer starts there, and `cut` is true while entries remain. A call never ends inside a line. It stops before the first entry that would pass 400 entries or 32 KiB. An entry that alone passes 32 KiB is sent alone and whole (a file is at most 64 KiB, M1 E5). `skip` counts whole entries, so the joined calls give every line once.
+  - `entries` is the line diff between the two versions, in the shape that A3 S6's script diff already uses, with 3 context lines. Its diff function is reused. Its cut isn't, since that one can end inside a line.
   - `binary` is true when either version isn't UTF-8 or holds a NUL. `entries` is then empty.
   - That function ignores CR. When two versions differ only in line endings, `lineEndingsOnly` is true, so the card never shows a changed file as unchanged. `lineEndingsOnly` is only for a `changed` file.
 - **OC4 Nothing is trusted.** Every path, title and line from OC is text from outside svapna. DI applies, paths included. A path that isn't UTF-8 is sent with U+FFFD in place of the bad bytes, for display only.
@@ -237,7 +240,7 @@ All of these need `held`; otherwise `notHeld`. They are the only reads of a comm
 
   No lock of M1's is held during steps 1 to 6 (P-S16). If two windows write at once, one gets its commit and the other `staleBase`.
 - **WR4 Answer.** `{ commit, id }` for OP1, OP5 and OP9; `{ commit, ids }` for OP7; `{ commit }` for the rest. `commit` is the new commit, and the ids are what was created, restored or deleted.
-- **WR5 Nothing changed.** An action that would change nothing writes nothing and answers with the current commit, as O1 W6 does. M1's `noChange` is answered the same way. A change set that is empty after step 4 is answered at once with the current commit: no list, no gathering, no M1 call, no status. In OP4 an item equal to the stored list is left out, so its `updated` doesn't move.
+- **WR5 Nothing changed.** An action that would change nothing writes nothing and answers with the current commit, as O1 W6 does. M1's `noChange` is answered the same way. A change set that is empty after step 4 is answered at once with the current commit: no list, no gathering, no M1 call, no status. The comparison is of every file the action would write, with `updated` left out. A flag the action would turn on, `protected` included, is a change. In OP4 an item equal to the stored list is left out, so its `updated` doesn't move.
 - **WR6 What svapna sets.** The user never sends these:
 
   | Field | Value |
@@ -251,19 +254,19 @@ All of these need `held`; otherwise `notHeld`. They are the only reads of a comm
   | `protected` | WR7 |
   | `immune` | `false` |
 
-  "Now" is one reading of the injected clock per action, in whole seconds.
+  "Now" is one reading of the injected clock per action, in whole seconds. A field the user may not send (`id`, `protected`, `author` and the rest of this table) never takes effect, whatever the params hold.
 - **WR7 `protected`** (A15, M1 W7). It becomes `true` on a memory whose title, summary, hint, body or code references this action creates, restores or changes. A change of links or of the pin alone leaves it as it was. A `root.md` never has it. Nothing turns it off.
 - **WR8 First memory in a scope.** The same commit adds that scope's `root.md` from M1's `new_root`.
 - **WR9 Order of links.** Links the action doesn't touch keep their place. New ones go last, unless the action says where.
 
 ## The actions (OP), PR2
 
-A `parent` is `root` or the id of a memory in the same scope. A parent in another scope is refused with `badParent`, since it wouldn't reach the memory from its own root (M2 LK5). In OP2, OP3 and OP6 to OP9, `id: root` is `unknownMemory`.
+A `parent` is `root` or the id of a memory in the same scope. A parent in another scope is refused with `badParent`, since it wouldn't reach the memory from its own root (M2 LK5). In OP2, OP3 and OP6 to OP9, `id: root` is `unknownMemory`. A `parent`, `under` or `from` that is unknown, deleted or in `bench/` is `badParent` too.
 
 - **OP1 `memory.create { base, scope, parent, draft }`** (Q1). Writes the new memory and an `open` link to it at the end of the parent's links.
 - **OP2 `memory.edit { base, scope, id, draft }`.** `draft` holds every value as the user sees it, changed or not. `kind` must be the stored one, otherwise a plain -32602; the app never sends it. Changing a memory's kind isn't offered, since the deep dive doesn't list it. The scope can't be changed either. The daemon compares with the stored memory and sets WR6 and WR7 from what differs. When the pin is the only difference, the action word is `pin`. When only links differ, it is `relink`. Otherwise it is `edit`.
 - **OP3 `memory.pin { base, scope, id, pinned }`.** Sets the flag and nothing else. Its action word is `pin` both ways.
-- **OP4 `memory.relink { base, changes: [{ scope, id, links }] }`** (Q9 (a)). Each item gives one memory's or root's whole new link list, in order. 1 to 50 items, each memory once (WT4). It covers moving, reordering and adding or removing a link, `conflicts` links included, across the user scope and any project.
+- **OP4 `memory.relink { base, changes: [{ scope, id, links }] }`** (Q9 (a)). Each item gives one memory's or root's whole new link list, in order. 1 to 50 items, each memory once (WT4). It covers moving, reordering and adding or removing a link, `conflicts` links included, across the user scope and any project. `id: root` in a scope with no `root.md` is `unknownMemory`. WR8 makes a root only with a scope's first memory.
 - **OP5 `memory.group { base, scope, from, title, summary, openWhen, entries }`** (Q9 add-on). Makes one `index` memory and moves the chosen entries under it, in one commit. The action word is `create`.
   - `from` is the parent whose entries they are, usually `root`. `entries` is 1 to 20 distinct ids that `from` links to with `open`. Anything else is `badEntries`.
   - The new memory has an empty body, and its `open` links are the entries in the order they had in `from`.
@@ -287,7 +290,7 @@ A `parent` is `root` or the id of a memory in the same scope. A parent in anothe
   - For a deleted memory, `deleted` is true and `parents` is every memory or root that linked to it with `open` in that version's commit and still exists. `parents` holds only memories and the root of the same scope, ordered by their distance from the root in the current commit, ties by id. It may be empty; the user then picks any parent.
   - The kind comes from the version. For a memory that still exists, the pin is the current one.
 - **OP9 `memory.restore { base, scope, id, from, draft, parent? }`.** Writes the draft as the memory's new text. `deleted` means the id has a tombstone. An id in neither `nodes/` nor `tombstones/` is `unknownMemory`. WR8 applies when the scope has no `root.md`. `draft.kind` must be the version's; otherwise a plain -32602. The user may have changed it first, to fix a repeated title or remove a code reference (A19, M2 CR7).
-  - For a deleted memory, `parent` is required (`badParent` otherwise), an `open` link is added at its end, and the tombstone is removed in the same commit. For one that still exists, `parent` is refused and its place doesn't change.
+  - For a deleted memory, `parent` is required (`badParent` otherwise), an `open` link is added at its end, and the tombstone is removed in the same commit. For one that still exists, a `parent` is `badParent`, and its place doesn't change.
   - `from` must be a `present` version. `author`, `model`, `dreamLogic`, evidence and `created` come from it.
   - It is always `protected` (WR7). The action word is `restore`.
   - Only this one memory comes back. Memories deleted with it are restored one at a time.
@@ -295,11 +298,11 @@ A `parent` is `root` or the id of a memory in the same scope. A parent in anothe
 - **OP11 `memory.revert { live, last? }`** (Q20). Undoes the outside change the user was shown (OC6). Calls M1's `revert`: memory goes back to the last accepted commit, and the rejected one is kept. It needs no check, no secret list and no resolver, so it works however broken the change is. `noLast` when there is nothing to go back to.
 - **OP12 `memory.startFresh { seen: { state, reasonKind? } }`** (M1-P4 (a)). Calls M1's `start_fresh`. The app asks first, saying that all memory will be set aside (M1 B2). `notAllowed` when M1 B1 doesn't offer it. If `seen` isn't the current state and reason, the answer is `notAllowed` with the status, before M1 is called. M1 still judges B1 under its lock.
 - **OP13 `memory.recheck {}`** ("Check again"; M1 S7). Looks for git again (UP5), then calls M1's `recheck`. Allowed in any state but `starting`, which is `notReady`.
-- **OP14 Their answers.** OP10 to OP13 answer with the new `MemoryStatus`.
+- **OP14 Their answers.** OP10 to OP13 answer with the new `MemoryStatus`. While `starting`, accept, undo, start fresh and check again answer `notReady`; the OC reads wait as other reads do (SV4). While `unavailable`, the OC reads, accept and undo answer `notHeld` with the status.
 
 ## The text the user types (NT), PR2
 
-- **NT1 Line breaks.** In a body, CRLF and a lone CR become LF. Line breaks at the end are reduced to exactly one LF. A body of nothing but line breaks becomes empty (M1 F8).
+- **NT1 Line breaks.** In a body, CRLF and a lone CR become LF. Line breaks at the end are reduced to exactly one LF. A body that isn't empty and has no line break at its end gets one LF. A body of nothing but line breaks becomes empty (M1 F8).
 - **NT2 A `+++` first line** would read as the end of the header. M1 refuses such a body, so M4 refuses the save first with `badBody`, and the app says why.
 - **NT3 Pasted characters** (**pending Paril, M4-P1**; provisional default). Before anything is checked, U+00AD (the soft hyphen) is removed from every text field and the body. A tab becomes 4 spaces in a body and one space in a one-line field.
 - **NT4 Nothing else is changed.** No trimming, no Unicode normalisation, no shortening. Any other character M2 refuses comes back as `badCharacter`, with its field and place (M2 TX1). In a code reference nothing is changed except a soft hyphen in `symbol`. A tab in any of its fields is refused as typed.
@@ -323,10 +326,10 @@ A `parent` is `root` or the id of a memory in the same scope. A parent in anothe
 
 ## Code references (CC), PR2
 
-- **CC1 `memory.checkCodeRefs { projectId, commit, id?, checkId }`** returns `{ commit, refs, tips }` (P-K3, M2 ST4 to M2 ST7).
+- **CC1 `memory.checkCodeRefs { projectId, commit?, id?, checkId }`** returns `{ commit?, refs, tips }` (P-K3, M2 ST4 to M2 ST7).
   - Without `id` it is the whole project's check: paths and commits, no symbol search, 20 seconds in all. The app asks after the view's first paint.
   - With `id` it is one memory's check, symbols included, 10 seconds in all. The app asks after that page paints.
-  - `commit` is the one the view shows. Another one is `staleView`, with the current commit.
+  - `commit` is the one the view shows. Another one is `staleView`, with the current commit. With nothing accepted yet, `commit` is left out of the request and of the answer.
 - **CC2 One reference.** `refs` is `{ id, index, atCommit, atTip, symbol, tip?, cause?, stale, commitGone }`: M2 ST6's states, with `stale` and `commitGone` worked out by the daemon as M2 ST6 defines them. `index` is the reference's place in the memory's list. `tip` is an index into `tips`, a list of `{ ref, commit }`, so a branch name is sent once. `refs` is ordered by id, then `index`.
 - **CC3 Only a warning** (Q11 (a)). The result reaches the Memory View and nothing else. It is never stored, never shown to the agent and never blocks a save.
 - **CC4 Never on its own.** The daemon never starts a check at start, at a task open or on a timer (A11).
@@ -340,7 +343,7 @@ A `parent` is `root` or the id of a memory in the same scope. A parent in anothe
 - **CN1 `memory.counts { scope }`** returns `{ tasks, items: [{ id, shown, listed, opened, declared }] }` (Q16 (a)). `tasks` is how many finished tasks were counted, at most 50. Each number is tasks, not calls. Memories with no use are left out. Ordered by id. No flag or judgement is sent.
 - **CN2 The window** is M3 RC6's, through the function M3 ships (IF3). For a user memory it covers every project, so a project page asks for the user scope separately.
 - **CN3 Read when asked.** The counts are worked out from `tasks.jsonl` on each call. There is no index or cache (P-S17). The app asks after first paint. A record that can't be read is skipped, with one diagnostics line per call, giving the number of records skipped.
-- **CN4 `memory.chatNotices { chatId }`** returns `{ notices: [{ taskId, state, reasonKind? }], more }`: the chat's tasks that opened while memory was `held` or `unavailable`, from their start records (M3 PN6), newest task first, at most 200. Records that can't be read are skipped as in CN3.
+- **CN4 `memory.chatNotices { chatId }`** returns `{ notices: [{ taskId, state, reasonKind? }], more }`: the chat's tasks that opened while memory was `held` or `unavailable`, from their start records (M3 PN6), newest task first, at most 200. Records that can't be read are skipped as in CN3. `reasonKind` is one of M1's reason names or M3's `readFailed`, and the generated union holds both.
   - Tasks whose reason is `gitMissing` or `gitTooOld` are left out (P2's exception). So are `notReady` tasks: they ran without memory for one task, and nothing needs the user.
   - The app asks when it opens a chat and when a new task starts in it, and draws the one-line notice at that task (P2 (a)). For a chat with no task yet it uses ST2.
   - No chat event carries this (M3 PN6), so a notice survives a window reload.
@@ -367,7 +370,7 @@ M4 sends raw text (WT3). These are the safety rules M5 builds to, and M5 adds no
   |---|---|---|
   | `held` | `status` | M1 `held` |
   | `unavailable` | `status` | M1 `unavailable` |
-  | `notReady` | | M1 `notNow { deadline }`; a deadline here; a write or a recheck while `starting` |
+  | `notReady` | | M1 `notNow { deadline }`; a deadline here; a write, accept, undo, start fresh or check again while `starting` |
   | `busy` | | SV3, CC5 |
   | `shuttingDown` | | UP6 |
   | `staleBase` | `commit` | M1 `staleBase` |
@@ -382,7 +385,7 @@ M4 sends raw text (WT3). These are the safety rules M5 builds to, and M5 adds no
   | `tooManyChanges` | | OP7 |
   | `tooLarge` | | M1 `tooLarge` on a write |
   | `checkFailed` | `problems`, `more` | M1 `checkFailed` |
-  | `outsideUnreadable` | `path?`, `what?` | M1 `unreadable`, `tooLarge`, `invalidPath` at OC5 or an acknowledge; OC6 |
+  | `outsideUnreadable` | `path?`, `what?` | M1 `unreadable`, `tooLarge`, `invalidPath` at OC5 or an acknowledge; OC1, OC3, OC6 |
   | `outsideNewer` | `path` | M1 `newerFormat` at OC5 or an acknowledge |
   | `secretsUnavailable` | | SL2 |
   | `noHead`, `noCommits` | `cause?` | CC6 |
@@ -395,7 +398,7 @@ M4 sends raw text (WT3). These are the safety rules M5 builds to, and M5 adds no
   - A root's problem has `id: root`.
 
   The words for each code are M5's.
-- **ER5 Caps.** At most 200 problems on the wire, M1's parse errors first, then `more`. `ids` holds at most 20; when it is cut, the problem's `count` is the whole number. A `path` is cut at 1,024 bytes. A cut falls on a character boundary, after `scope` and `id` are read from the path, and the problem says `pathCut`.
+- **ER5 Caps.** At most 200 problems on the wire, M1's parse errors first, then `more`. M2's `moreProblems` is never sent as a problem. Its count is added to `more`. `ids` holds at most 20; when it is cut, the problem's `count` is the whole number. A `path` is cut at 1,024 bytes. A cut falls on a character boundary, after `scope` and `id` are read from the path, and the problem says `pathCut`.
 - **ER6 No text in a message.** The fixed `message` never holds params or memory text (P1.1 W4). `title` follows M2's rule, so a secret never rides in one.
 
 ## Records (LG)
@@ -533,7 +536,7 @@ Fable, 19 Dec 2026 (`fable-m4m5.md`). All of it is on Paril's veto list.
 | MD4 | A new error code, -32011, with its own data type (ER1) | Accepted |
 | MD5 | One method per action (WT) | Accepted. Exact types per method, and each can be refused alone |
 | MD6 | Headers come through M2's cache by blob id (RD8) | Accepted. M2 gives a read-only `header(blob_id)`; a miss falls back to M1's read without filling the cache |
-| MD7 | The diff reuses A3 S6's function and cut (OC3) | Accepted, with M4-4's `skip` |
+| MD7 | The diff reuses A3 S6's function and cut (OC3) | Accepted, with M4-4's `skip`. TQ7 replaced the cut |
 | MD8 | `updated` moves on every rewritten memory and root, parents included (WR6) | Accepted. `updated` is when the file last changed |
 | MD9 | Chat notices are read on request from the start records (CN4) | Accepted. M3 PN6 says chat events never carry it |
 | MD10 | Numbers: 10, 20 and 40 seconds; 10 minutes and 24 hours; 200, 1,000, 50 and 20 items; 4 MiB | Accepted |
@@ -596,6 +599,32 @@ M5's eight "For M4" items: 1, 3, 6 and 8 are in M4-15, 2 in M4-10, 4 in M4-16 (w
 | AG-M4-17 | Accepted | CC8, SV4 |
 | AG-M4-18 | Accepted | M4-A2, M4-A3, M4-A6, M4-A7, SV5, WT5 |
 | AG-M4-19 | Accepted | RD4, OP6, RD7, CN1, CN4, CC2, ER4, ER5, OC3, WR4, RD6, CN3 |
+
+### The test agent's questions, ruled by Fable
+
+19 Dec 2026 (`fable-m4m5-testq.md`). TQ5, TQ7 and TQ8 changed the tested default; the others confirmed it.
+
+| Item | Where |
+|---|---|
+| TQ1 (an unknown, deleted or benched parent) | OP |
+| TQ2 (the user scope is always listed) | RD2 |
+| TQ3 (badly formed values) | WT7 |
+| TQ4 (`moreProblems`) | ER5 |
+| TQ5 (what OC1 and OC3 can't read) | OC1, OC3, ER2 |
+| TQ6 (`capped`'s names) | OC1 |
+| TQ7 (a cut never ends inside a line) | OC3 |
+| TQ8 (answers while `starting` and `unavailable`) | OC, OP14, ER2 |
+| TQ9 (a `parent` for a memory that still exists) | OP9 |
+| TQ10 (what the 64 KiB counts) | WT4 |
+| TQ11 (a body with no final line break) | NT1 |
+| TQ12, TQ13 (`id: root`) | OP4, RD5, RD6 |
+| TQ14 (code references with nothing accepted) | CC1 |
+| TQ15 (a write's own reads) | SV4 |
+| TQ16 (what counts as no change) | WR5 |
+| TQ17 (a failed tidy) | HK3 |
+| TQ18 (fields the user may not send) | WR6 |
+| TQ19 (`reasonKind`) | CN4 |
+| M1 tests Q42 (`at` is optional) | RD5 |
 
 ### Carried from earlier reviews (on Paril's veto list)
 
