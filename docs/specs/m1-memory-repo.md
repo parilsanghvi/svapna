@@ -1,6 +1,6 @@
 # Spec M1: the memory repo and the shared git runner
 
-**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. Paril decided M1-P4 (a) on 19 Dec, and it is written as rules B1 to B7 and S7. One line for Q22 is still with him. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. The follow-up check on `gc.recentObjectsHook` has also reported (MK6), so nothing from the spike is open. Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Paril answered batch 2 on 19 Dec, accepting the recommendations (Fable's pick on Q11's immunity half), so the code-ref fields, `immune` and Q9's grouping action are decided. He has not reviewed this spec; those are answers to questions, not its approval. Plain "Qn" means the deep dive's questions.
+**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. Paril decided M1-P4 (a) on 19 Dec, and it is written as rules B1 to B7 and S7. Fable confirmed those rules on 19 Dec, and the M1 items of his M2 and M3 review (`fable-m2m3.md`) are applied (MR1 to MR6). One line for Q22 is still with him. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. The follow-up check on `gc.recentObjectsHook` has also reported (MK6), so nothing from the spike is open. Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Paril answered batch 2 on 19 Dec, accepting the recommendations (Fable's pick on Q11's immunity half), so the code-ref fields, `immune` and Q9's grouping action are decided. He has not reviewed this spec; those are answers to questions, not its approval. Plain "Qn" means the deep dive's questions.
 
 **Package:** M1 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 1, 2, 3, 10, 14 and 15; Paril's batch 1 (Q1 to Q7, Q20, Q24, Q26, P-R1, 18 Dec) and, from batch 2, Q9 with its add-on, Q10 and Q11 (19 Dec). **Settled items built on:** R1, R3, R4, R9, R10 to R14, R20, R22; A2, A4 to A11, A14 to A18; P-S1, P-S3 to P-S8, P-S12, P-S14, P-S16, P-S18 to P-S21, P-S24, P-S25 (on Paril's veto list). **Builds on:** P1.1 (one daemon per home), P1.2 (layout D, ids D4, whole files R5 and R3-2, lock retries R6, the clock), P2.2 (git rules G1, G3 to G5, G8), P2.1 R5 (svapna home), P2.3 (winsys kill-on-close jobs), P2.4 C1 (the pipe caller check), A1 O3 (a hard stop in Auto).
 
@@ -273,7 +273,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - **Starts** after K6, and at the end of K4, since K7 and K8 read through it. It stops if they end in `unavailable`.
   - **`live`** is read by E8, not through the session.
 - **E2 Re-hash** (P-S3). Each object read is hashed by svapna, as `<type> <size>`, NUL, then the content, with the repo's hash function, and compared with the id asked for.
-  - **Trusted commit.** A mismatch, a missing object or a wrong type while reading the trusted commit puts memory in `unavailable { corruptObject }`. B7 covers a requested commit that isn't in the repo at all.
+  - **Trusted commit.** A mismatch, a missing object or a wrong type while reading the trusted commit puts memory in `unavailable { corruptObject }`. A read that names another commit, whose own object is missing or is not a commit, follows B7.
   - **Outside commit.** The same failure while reading an outside commit keeps memory `held`, refuses acknowledge with `unreadable`, and leaves revert available (X1).
   - **Pending commit.** While probing a `pending` commit (K7), a failure only clears `pending`.
   - **`missing`.** When the session answers `missing` for an object that a trusted commit or tree names, the read is retried once on a restarted session, and then it is `corruptObject`.
@@ -283,7 +283,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - The reader stops before `gc` (H1) and when memory becomes `unavailable`.
   - A reader that dies is restarted and the read is retried once. If the retry also dies on the same object, the read fails as E2 says for its kind: `corruptObject` for a trusted object, `unreadable` for an outside one, a cleared `pending` for a probe. Both deaths count toward the three (Z6).
   - A third death less than 60 seconds after the first of the three, on the injected clock, gives `unavailable { readerFailed }`. At exactly 60.000 seconds it is outside the window (Z7).
-  - A read that arrives while `gc` runs waits for it.
+  - A read that arrives while `gc` runs waits for it, up to its deadline (I3).
 - **E4 Trees and files.** `read_tree(commit)` walks the tree through the reader. The result carries:
   - the files on L2 paths, as path to blob id and size;
   - the entries outside L2 (a wrong path or a wrong mode), reported and not followed;
@@ -293,10 +293,10 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - `read_node(commit, scope, id)` reads `root.md` and `nodes/` only. `read_bench(commit, scope, id)` reads `bench/`.
   - `read_tombstones(commit, scope)` reads tombstones.
   - `read_blob(commit, path)` gives a file's capped raw bytes, for the acknowledge card's diff, since `read_node` fails on a file that isn't canonical.
-- **E5 Caps on every read** (P-S1). These apply to every commit, trusted or not. Trusted files always fit within them.
+- **E5 Caps on every read** (P-S1). These apply to every commit, trusted or not. Trusted files always fit the per-object limits. The 64 MiB budget applies to reads of an outside commit: an acknowledge's, and the card's diff (X2). The start check reads trusted files one at a time under the per-object limits, with no budget.
   - **Sizes first.** Sizes are read through `cat-file --batch-check` for commits and trees as well as blobs, before any content.
   - **Per-object limits.** The reader never allocates past these: a commit object 64 KiB, a tree object 8 MiB, a blob on a node or tombstone path 64 KiB (proposed). Blobs on paths outside L2 are never read.
-  - **Per-read limits.** 100,000 tree entries; at most four path components (L2); 64 MiB per `read_tree` or per acknowledge, counted as the content sizes of every object the operation fetches (commits, trees and blobs). The size is known first, so an object that would pass the budget is not fetched. Blobs that are listed but not read are not counted; the entry cap bounds those (Z8).
+  - **Per-read limits.** 100,000 tree entries; at most four path components (L2); 64 MiB per `read_tree` of an outside commit or per acknowledge, counted as the content sizes of every object the operation fetches (commits, trees and blobs). The size is known first, so an object that would pass the budget is not fetched. Blobs that are listed but not read are not counted; the entry cap bounds those (Z8).
   - **On a cap.** The read stops, typed `tooLarge { path, what }`, and returns an outline. A capped outside commit can't be acknowledged (X3), but it can be reverted.
 - **E6 History** (deep dive section 8). `history(commit, path, max)` lists the commits that touched a path, newest first, starting from `commit`. `max` is capped at 200.
   - **Path.** `path` is a `MemoryPath` (L2). Anything else is `invalidPath` before any process starts. The literal run after `--` stays as the second layer and is tested at the runner (Z35).
@@ -427,7 +427,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
 
 ## Start-up and repair (K), PR3
 
-These steps run once at daemon start, in this order, and again on `recheck()`. They run off the daemon's start path: checking 5,000 nodes takes 0.5 to 1.9 seconds (M0-K T3), so a memory call made before K ends waits for it. M4 PR1 wires them (P-S7).
+These steps run once at daemon start, in this order, and again on `recheck()`. They run off the daemon's start path: checking 5,000 nodes takes 0.5 to 1.9 seconds (M0-K T3), so a memory call made before K ends waits for it, a read up to its deadline (I3). M4 PR1 wires them (P-S7).
 
 - **K1 Git.** G9. A failure gives `unavailable` and stops K.
 - **K2 Outside paths.**
@@ -523,7 +523,7 @@ Paril chose M1-P4 (a) on 19 Dec: a "Start memory fresh" button, plus "Check agai
 - **B2 Who calls it.** Only the app, through M4 (P2.4 C1 refuses a caller inside the agent's job), after a confirmation that says all memory will be set aside. svapna never does it on its own.
 - **B3 Order.** Under the exclusive lock:
   1. Check B1.
-  2. Stop the reader (E1).
+  2. Stop the reader (E1), and drop its tree cache, the `last` held in memory and the in-memory `pending` flag.
   3. Create a new folder, `memory.broken-<time>\`, in svapna home. `<time>` is `YYYYMMDDTHHMMSSZ` from the injected clock. The create fails if the name exists, and then `-2`, `-3` and so on is added.
   4. Move whichever of these exist into it, in this order: `memory.git\`, `memory.state.json`, `memory-tmp\`.
   5. Run K. With no repo and no state file, it makes a new empty memory (K4), and the state is `ok`. If K fails, the state is what K found.
@@ -533,10 +533,10 @@ Paril chose M1-P4 (a) on 19 Dec: a "Start memory fresh" button, plus "Check agai
   - If nothing had moved, the state is unchanged, and the new folder is removed if it is empty. In the `held` case the reader starts again.
   - If something had moved, the state is `unavailable { ioFailed }`, so the button is still offered.
   - Calling again moves the rest, into a new folder of its own.
-- **B6 A cut part-way.** The next start needs no new repair step. With the repo moved and the state file left, K3 gives `repoMissing`, and the button is offered again. With both moved, K3 makes a first start.
+- **B6 A cut part-way.** The next start needs no new repair step. With the repo moved and the state file left, K3 gives `repoMissing`, or `newerFormat` when the file's `v` is above 1, and the button is offered again. With both moved, K3 makes a first start.
 - **B7 Afterwards.**
   - svapna never reads, cleans up or deletes a `memory.broken-*` folder. K2 leaves it alone. It keeps its text, the same exposure as Q22.
-  - A commit id from the old repo doesn't exist in the new one. A read at a commit that is missing and isn't `last` returns `unreadable { what }` and leaves the state alone, so a task that pinned an old commit can't make the new memory unavailable. This narrows E2's trusted rule for the requested commit only; anything missing below a commit that exists is still `corruptObject` (planner, 19 Dec; for Fable to confirm).
+  - A commit id from the old repo doesn't exist in the new one. When a read names a commit that isn't the trusted commit, and that commit's own object is missing after E2's one retry or is not a commit, the read returns `unreadable { what }` and the state doesn't change. So a task that pinned an old commit can't make the new memory unavailable. A commit object that fails its re-hash, and anything missing or wrong below a commit that exists, is still `corruptObject` (E2).
 
 ## Commit messages (C), PR3
 
@@ -586,7 +586,7 @@ These are for M2, M3 and M4. `svapna-memory` depends on `svapna-store`, `svapna-
 - **I2 Status.**
   - `status() -> MemoryStatus { state, reason?, live: LiveRef, last?: CommitId, can_start_fresh }` (Z23; B1).
   - `on_change(listener)` fires once per state change with the new status.
-- **I3 Reads.**
+- **I3 Reads.** Every read and `check_live()` takes a deadline and can be given up without harming the reader. A deadline of zero answers at once or returns `notNow`.
   - `trusted_commit() -> Option<CommitId>`: `live` when `ok`, `last` when `held`.
   - `read_tree(commit) -> Tree`.
   - `read_node(commit, scope, id) -> NodeFile`.
@@ -740,6 +740,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - A replaced loose object (well formed, other bytes) is caught by E2: `corruptObject` in the trusted commit, `unreadable` in an outside one.
   - A reader killed once is restarted and the read retried; killed three times in 60 seconds, it gives `readerFailed`.
   - A request over 10 seconds restarts the reader.
+  - A read and a `check_live()` given up at their deadline, during K and during `gc`, leave the reader working for the next read. With a deadline of zero, each answers at once or returns `notNow`.
   - `read_live()`: a loose ref wins over `packed-refs`; after a move followed by `pack-refs` it returns the new tip in every one of 100 runs; a sharing violation and a transient `Absent` are read again; a symbolic ref, other content and a tag give `Foreign`. A task open starts no git process.
   - A trusted object reported `missing` is retried once on a restarted session, then gives `corruptObject`.
   - `history` returns at most 200 entries and marks an acknowledged outside range `outside`.
@@ -757,8 +758,8 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - `memory.git` as a junction is moved as a junction, and its target is untouched.
   - A second fresh start in the same second gets its own folder.
   - A refused rename of each item in turn gives `io`, deletes nothing, and a second call moves the rest (Z34).
-  - A cut after each B3 step ends in `repoMissing` or a first start, with every moved byte still there.
-  - A read at an old commit gives `unreadable`, and memory stays `ok`.
+  - A cut after each B3 step needs no new repair step, and every moved byte is still there. Before any move (steps 1 to 3), the next start finds the state from before the call, and an empty `memory.broken-*` folder may remain. With the repo moved and the state file left, it is `repoMissing`, or `newerFormat` when that file's `v` is above 1 (K3). With both moved, it is a first start: `ok` and empty. The button is offered again whenever the result isn't `ok`.
+  - A read at an old commit gives `unreadable`, and memory stays `ok`, also when that commit's tree was cached before the fresh start. A tampered commit object, and a missing file below a commit that exists, still give `corruptObject`.
   - After the next start, the set-aside folder is unchanged.
 
 ## Contradictions and gaps in the sources
@@ -887,6 +888,15 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **Z35** `history` takes a `MemoryPath`; anything else is `invalidPath` (E6).
 - **Z36** `"v":1.0` in the state file is not usable (S2).
 - **Z37** A sharing violation opening `config`'s handle is retried up to 3 times, 50 ms apart, then gives `guardFailed { check: 5 }` with no process started (G5; test agent's Q37, Fable 18 Dec).
+
+### From the M2 and M3 review (Fable 19 Dec, `fable-m2m3.md`; Paril may veto)
+
+- **MR1** B1 to B6 confirmed; a fresh start also drops the tree cache, the `last` held in memory and the `pending` flag (S-6; B3).
+- **MR2** B7's rule on a missing commit confirmed, with its edges (S-7; B7, E2).
+- **MR3** M1-A15's cut cases and B6's `newerFormat` case (S-8; test agent's Q38).
+- **MR4** Every read and `check_live()` takes a deadline (Antigravity finding AG-M3-3; I3, E3, K).
+- **MR5** What E5's 64 MiB budget applies to (shared note N1; E5).
+- **MR6** `unreadable { what }` is M1's error. M2's problem code of the same name carries a path (S-5).
 
 ### Carried from earlier reviews (on Paril's veto list)
 
