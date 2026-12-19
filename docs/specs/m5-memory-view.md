@@ -203,7 +203,7 @@ These build M4's DI rules (P-S15, P-S18).
 - **ES8 Text does nothing** (M4 DI5). No value from memory becomes a class name, an address, a key or a command. Links between memories use ids. Maps keyed by scope or id are `Map`s. Ids and scopes are closed forms; no free text from memory is ever a key.
 - **ES9 Whose words** (M4 DI7).
   - A title inside one of svapna's sentences is set off in its own styled element, with quotation marks in the text and in the accessible name.
-  - svapna's stand-in words (ND-7, ND-18, TL-3, DR-13, PG-9) are drawn in a muted style that no title uses, and are never links by themselves.
+  - svapna's stand-in words (ND-7, ND-18, TL-3, DR-13, PG-9) are drawn in a muted style that no title uses, and are never links by themselves. The id is a link only when it has its closed form (M1 F3, or P1.2 D4 for a project); otherwise there is no link. It is drawn in monospace.
   - A row's marks (TR3) are badges, never part of the title's text. In a row's accessible name they come before the title, so a title can't add a mark after itself.
 
 ## Keyboard and screen readers (KB), M5a and M5b
@@ -741,7 +741,7 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | FM-19 | Saved value | Saved now: <value> | |
 | FM-20 | 10 references | A memory can have at most 10 code references. | |
 | FM-21 | Over 64 KiB, `tooLarge` | This is far too long to save. | |
-| FM-23 | References hidden by Where | A memory for all projects can't point to code. The code references you added stay here and aren't saved. | |
+| FM-23 | References hidden by Where | A memory for all projects can't point to code. Your code references are kept in case you switch back to This project. Otherwise they aren't saved. | |
 
 ### Problems and refusals
 
@@ -753,7 +753,7 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | PB-2 | `tooLong` | Too long: <actual>, and the limit is <limit>. |
 | PB-3 | `tooMany` | <where> has too many items: <actual>, and the limit is <limit>. |
 | PB-4 | `badCharacter` | This has a hidden or control character memory doesn't store: <mark>. Remove it. |
-| PB-5 | `duplicateTitle` | Another memory here already has this title: "<title>". / Another memory here already has this title: <path> |
+| PB-5 | `duplicateTitle` | Another memory here already has this title: "<title>". / More than one memory here has this title: <path> |
 | PB-6 | `rootTooLarge` | The top level is full. Group some memories under a heading, move them lower, or shorten their titles and hints. |
 | PB-7 | `openOutputTooLarge` | <where> is too long to open, counting the titles and hints of what it leads to. Shorten it or link fewer memories. |
 | PB-8 | `orphan` | Nothing would lead to "<title>" any more. List it somewhere first. / Nothing would lead to this memory any more: <path> |
