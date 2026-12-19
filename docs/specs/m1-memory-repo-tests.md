@@ -14,7 +14,7 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **Update for the spec at 5429368 (19 Dec), MR7 to MR10** (`E:\svapna-scratch\v2-plans\fable-m2m3-testq.md`, section 3). A passed deadline gives `notNow { reason: deadline }` (T-M1-173 to T-M1-175). The hook runs once over the whole tree (T-M1-123, T-M1-129, T-M1-131), and at an acknowledge it sees a failed file's path with no record (T-M1-131). `MR-5000` is laid out so M2's hook accepts it. The cases that keep the stub when M2's hook is used say so. One new question, Q40, came up; it is settled as MR11 (4c66366).
 
-**Update for the spec at de65d96 (19 Dec), MR12 to MR18 from Fable's M4 and M5 review** (`E:\svapna-scratch\v2-plans\fable-m4m5.md`). T-M1-178 to T-M1-186 are new: `check_outside`, the `last` the user was shown, `Svapna-Restore` on every restore, `MemoryReader`, the listener at `open`, `recheck` with a git, and `history`'s states and deadline. MR18 is tested as the spec words it, with Fable's confirmation still to come. T-M1-75's 1 MiB message moved off the acknowledged tip, since a capped tip can't be acknowledged. Two new questions, Q41 and Q42, came up.
+**Update for the spec at de65d96 (19 Dec), MR12 to MR18 from Fable's M4 and M5 review** (`E:\svapna-scratch\v2-plans\fable-m4m5.md`). T-M1-178 to T-M1-186 are new: `check_outside`, the `last` the user was shown, `Svapna-Restore` on every restore, `MemoryReader`, the listener at `open`, `recheck` with a git, and `history`'s states and deadline. T-M1-75's 1 MiB message moved off the acknowledged tip, since a capped tip can't be acknowledged. Two new questions, Q41 and Q42, came up; they are settled as MR19 and MR20 (00f7e01).
 
 **Pending marks.** None is left. The numbers the spec calls "proposed" (G3's output caps, E5's per-object limits, F10's root texts that M2 pins) are tested as written; if they change, only the numbers in those cases change.
 
@@ -637,14 +637,14 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-75 `history`: outside ranges and unreadable versions**
 - Verifies: E6 (outside range, messages under the commit cap, unreadable versions), X6, A6.
 - Steps: an outside commit with a forged `Svapna-Actor: user` trailer, whose parent, also outside, has a 1 MiB message and changes the same file, acknowledged; a held repo with no `last` acknowledged (no `Svapna-Outside-From`); a commit in which the node fails to parse (made by HG, then acknowledged); `history` over each.
-- Expect: the commits in `Svapna-Outside-From..Svapna-Acknowledged` are marked `outside`, their trailers are not parsed (the forged trailer appears nowhere), and the commit with the 1 MiB message is an `unreadable` entry (MR18), its content never requested past the 64 KiB commit cap (allocator bound). With no `Svapna-Outside-From`, every ancestor of the acknowledge commit is `outside`. The unparseable version's entry has `state` `unreadable`, not an error.
+- Expect: the commits in `Svapna-Outside-From..Svapna-Acknowledged` are marked `outside`, their trailers are not parsed (the forged trailer appears nowhere), and the commit with the 1 MiB message is an `unreadable` entry with no time (MR18, MR20), its content never requested past the 64 KiB commit cap (allocator bound). With no `Svapna-Outside-From`, every ancestor of the acknowledge commit is `outside`. The unparseable version's entry has `state` `unreadable`, not an error.
 - Runs: [U] needs git.
 
 **T-M1-185 `history`: each entry's state**
-- Verifies: E6 (State, Unparseable versions) (MR18), E5, I5, M1-A10 (history).
+- Verifies: E6 (Entries, State, Unparseable versions) (MR18, MR20), E5, I5, M1-A10 (history).
 - Setup: one path `user/nodes/k3m9q2xa.md` with, oldest first: a create, an edit, a delete and a restore through `write`; then an acknowledged outside range, whose tip is clean, holding one commit each with the file at 65,537 bytes, the file non-canonical, the file with `v = 2`, the file removed, a tree on its path over 8 MiB, and a commit object over 64 KiB, the last two also changing the file.
 - Steps: `history(trusted_commit(), path, 200)`; then `read_node` at the new `last`.
-- Expect: one entry per commit that touched the path, newest first, and the call never fails. `state` is `present` for the create, the edit, the restore and the clean tip; `removed` for svapna's delete and the outside removal; `unreadable` for the other five outside versions. Every outside entry is also marked `outside`, with no trailers. The oversized file, tree and commit are never requested by content (sizes first), and the counting allocator stays within T-M1-71's bound. Memory stays `ok` and the last read succeeds. The time of the entry whose commit is over the cap isn't asserted (Q42).
+- Expect: one entry per commit that touched the path, newest first, and the call never fails. `state` is `present` for the create, the edit, the restore and the clean tip; `removed` for svapna's delete and the outside removal; `unreadable` for the other five outside versions. Every outside entry is also marked `outside`, with no trailers. The oversized file, tree and commit are never requested by content (sizes first), and the counting allocator stays within T-M1-71's bound. Memory stays `ok` and the last read succeeds. The entry whose commit is over the cap has its id, `unreadable` and `outside`, and no time and no trailers (MR20). Every other entry has its commit's time, the other four unreadable ones included.
 - Runs: [I] needs git.
 
 **T-M1-186 `history` cut by its deadline**
@@ -1128,9 +1128,9 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Runs: [U] + [R] needs git.
 
 **T-M1-181 `Svapna-Restore` on every restore**
-- Verifies: C2 (MR14), M1-A7.
-- Rows, action `restore` unless named: (a) Put of an older version's text for a live node; (b) the same with a Put of `user/root.md` as its parent; (c) a deleted node Put, its parent node Put and its tombstone removed; (d) two deleted nodes Put and both tombstones removed, with a parent node Put; (e) row (a)'s set with action `edit`; (f) row (c)'s set with action `create`.
-- Expect: (a) and (b) one line, `Svapna-Restore: k3m9q2xa`, and none for the root. (c) one line for the restored node, none for the parent, which still has its `Svapna-Node` line. (d) two lines, in byte order, none for the parent. (e) and (f) no `Svapna-Restore` line. Each message matches its GOLD file, with the trailer after the Node lines. What a `restore` of two live nodes with no tombstone removed gives isn't asserted (Q41).
+- Verifies: C2 (MR14), W2 (MR19), M1-A7.
+- Rows, action `restore` unless named: (a) Put of an older version's text for a live node; (b) the same with a Put of `user/root.md` as its parent; (c) a deleted node Put, its parent node Put and its tombstone removed; (d) two deleted nodes Put and both tombstones removed, with a parent node Put; (e) row (a)'s set with action `edit`; (f) row (c)'s set with action `create`. Refused, each a `restore` that removes no tombstone: (g) Puts of two live nodes; (h) Puts of a node in `user` and one in `projects/PA`, with `user/root.md`; (i) a Put of `user/root.md` alone; (j) a Put of a bench file alone; (k) a Remove of a node alone.
+- Expect: (a) and (b) one line, `Svapna-Restore: k3m9q2xa`, and none for the root. (c) one line for the restored node, none for the parent, which still has its `Svapna-Node` line. (d) two lines, in byte order, none for the parent. (e) and (f) no `Svapna-Restore` line. Each message matches its GOLD file, with the trailer after the Node lines. (g) to (k) give `invalidChange` before any git process, with nothing stored (MR19); (g)'s set with action `relink` commits.
 - Runs: [U] needs git.
 
 **T-M1-143 No node text in messages or diagnostics**
@@ -1374,7 +1374,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | S6 | 89, 103 |
 | S7 | 90, 22, 161, 163, 184 |
 | W1 | 91, 92, 93, 94, 56, 53 |
-| W2 | 91, 95 |
+| W2 | 91, 95, 181 |
 | W3 | 82, 107, 158, 159, 161, 162, 179 |
 | W4 steps 1 to 7 | 96, 97, 98, 15 |
 | W4 step 8 | 100 |
@@ -1454,10 +1454,10 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | MK6 | 146, 147, 144 |
 | M1-P1, M1-P2, M1-P3 | 49; 32, 33, 67; 139 |
 | M1-P4 (a), decided 19 Dec | 161, 162, 163, 169, 170, 171, 172, 177 |
-| Errors | `held { live: LiveRef }` 87, 96, 104, 114, 126; `unavailable` 88; `notHeld` 128, 136; `noLast` 136; `notNow` 145, 88, 167, 161; `notNow { reason: deadline }` 173, 174, 175, 179, 186; `staleBase` 96, 107; `staleAcknowledge { live: LiveRef }` 128, 136, 168, 179, 180; `emptyChange`, `noChange`, `notFound` 94; `invalidChange` 94, 95; `invalidPath` 31, 97, 74; `notCanonical` 39 to 47, 52, 97 (id against file stem 47; `v = 1` not first 40); `newerFormat` 40, 97, 21, 114, 123; `tooLarge` 38, 71, 72; `unreadable` 62, 75; `unreadable { what: live }` 127, 168; `unreadable` for a requested commit that isn't there 172, 177; `checkFailed` 98, 131 (with parse failures); `git` 28, 150; `io` 103, 80 (inside each operation); `unavailable { guardFailed { check: 5 } }` 21, 165; `unavailable { guardFailed { check: "template" } }` 34; `unavailable { corruptObject }` from `live` 83; `GitError::NotAllowed` 24, 28 |
+| Errors | `held { live: LiveRef }` 87, 96, 104, 114, 126; `unavailable` 88; `notHeld` 128, 136; `noLast` 136; `notNow` 145, 88, 167, 161; `notNow { reason: deadline }` 173, 174, 175, 179, 186; `staleBase` 96, 107; `staleAcknowledge { live: LiveRef }` 128, 136, 168, 179, 180; `emptyChange`, `noChange`, `notFound` 94; `invalidChange` 94, 95, 181; `invalidPath` 31, 97, 74; `notCanonical` 39 to 47, 52, 97 (id against file stem 47; `v = 1` not first 40); `newerFormat` 40, 97, 21, 114, 123; `tooLarge` 38, 71, 72; `unreadable` 62, 75; `unreadable { what: live }` 127, 168; `unreadable` for a requested commit that isn't there 172, 177; `checkFailed` 98, 131 (with parse failures); `git` 28, 150; `io` 103, 80 (inside each operation); `unavailable { guardFailed { check: 5 } }` 21, 165; `unavailable { guardFailed { check: "template" } }` 34; `unavailable { corruptObject }` from `live` 83; `GitError::NotAllowed` 24, 28 |
 | M0-K facts | K1.1 104; K1.3 83; K1.5 64, 65; K1.6 58, 61; K1.8 104, 118; K1.9 118, 150; K1.10 81, 80, 58; K2.1 17, 20, 127; K2.1a 16, 100; K2.3 11; K2.4 25; K2.5 73, 71; K2.6 26; K2.7 12, 25; T2 111; T3 125; follow-up cases A, C, E to H 146, 147, 09; follow-up 2 (held config) 12, 22, 146, 164 |
 | Rulings Z1 to Z37 | Z1 133; Z2 89; Z3 83; Z4 80; Z5 79; Z6 65; Z7 68; Z8 72; Z9 07, 166; Z10 08; Z11 24, 28; Z12 21; Z13 20, 21; Z14 113; Z15 113; Z16 34; Z17 47; Z18 40; Z19 44, 49; Z20 49; Z21 94, 95; Z22 108; Z23 86, 87, 128, 168; Z24 137, 158; Z25 127, 168; Z26 131; Z27 133, 139; Z28 88, 145; Z29 145, 167; Z30 123; Z31 12, 22, 146, 164, 165; Z32 55; Z33 124; Z34 163, 169; Z35 74; Z36 85; Z37 165 |
-| Rulings MR1 to MR18 | MR1 177, 162; MR2 172; MR3 170; MR4 173, 174, 175; MR5 72, 176; MR6 156, 172; MR7 173, 174, 175; MR8 131; MR9 123, 129, 131; MR10 45; MR11 123; MR12 178, 179; MR13 180; MR14 181; MR15 182; MR16 183; MR17 184; MR18 75, 185, 186 |
+| Rulings MR1 to MR20 | MR1 177, 162; MR2 172; MR3 170; MR4 173, 174, 175; MR5 72, 176; MR6 156, 172; MR7 173, 174, 175; MR8 131; MR9 123, 129, 131; MR10 45; MR11 123; MR12 178, 179; MR13 180; MR14 181; MR15 182; MR16 183; MR17 184; MR18 75, 185, 186; MR19 181; MR20 75, 185 |
 
 Not covered here, by design: the checks themselves, the resolver and its staleness (M2); the root slot, the memory tools and task records (M3); the protocol, start-up wiring, `gc` scheduling, `protected` setting and the acknowledge card's diff (M4, M5); purge and whole-commit restore, which V2.4 doesn't have (Q22 (a), Q23 (a), Paril 19 Dec).
 
@@ -1528,9 +1528,9 @@ The question from the 5429368 update, ruled in 4c66366:
 | --- | --- | --- |
 | Q40 | MR11: at the start check, a file that fails to parse is listed in `startCheckFailed` with its error, and the hook still runs once over the tree, with that file listed by path and no record, as at an acknowledge. | 123 |
 
-New questions from the de65d96 update:
+The questions from the de65d96 update, ruled in 00f7e01:
 
-| Q | Question | Default tested |
+| Q | Ruling | Cases |
 | --- | --- | --- |
-| Q41 | C2 (MR14): with no tombstone removed, a `restore` gets one line "for the single node the set puts". M1-A7 says "none for a parent", so a set could put a live node and its parent node. Which id gets the line, or does M1 refuse a `restore` that puts two nodes and removes no tombstone? | Not asserted. One node, alone or with a `root.md`, gives one line (T-M1-181). |
-| Q42 | E6 (MR18): an entry has an id, a time and trailers. A commit over E5's cap isn't read, so what time does its `unreadable` entry carry? | Not asserted; the entry is there, `unreadable` and `outside` (T-M1-185). |
+| Q41 | MR19: a `restore` that removes no tombstone puts exactly one file under `nodes/`, a `root.md` beside it not counting; anything else is `invalidChange`. The trailer stays as MR14 wrote it. | 181 |
+| Q42 | MR20: an entry has an id and a `state`; its time and trailers are there when its commit could be read, so one whose commit is over E5's cap has neither. | 185, 75 |
