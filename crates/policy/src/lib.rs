@@ -3,6 +3,7 @@
 mod context;
 mod engine;
 mod glob;
+mod guard;
 mod judge;
 mod model;
 mod path;
@@ -15,6 +16,11 @@ pub use context::{
     Context, EntryKind, EnvVars, KnownRun, MountTable, PathFacts, ResolveError, Resolver,
 };
 pub use engine::{Engine, EngineOptions, Input};
+pub use glob::validate_repo_glob;
+pub use guard::{
+    Cause, Change, ChangeStatus, ConfigEdit, ConfigEdits, GateFlag, GateLists, GuardInput,
+    GuardResult, InvalidGateGlob, SurfaceChange, SurfaceClass, has_test_files, test_change_guard,
+};
 pub use model::{
     Action, CommandReport, Decision, Mode, ParseCause, ParseIssue, PathProblem, Reason, ReasonKind,
     Rule, RuleDraft, RulePattern, RuleSource, ShellKind, ShellReport, ToolClass, Verdict,
