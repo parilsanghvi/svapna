@@ -101,14 +101,18 @@ impl RepoGlobs {
             .map(Self)
     }
 
-    /// The position of the first entry matching a repo-relative file, or a folder itself when `is_folder`; a malformed path matches none (O2 I2, I3).
+    /// The position of the first entry matching a repo-relative file, or, when `is_folder`, a folder itself or every file below it; a malformed path matches none (O2 I2, I3).
     #[must_use]
     pub fn first_match(&self, path: &str, is_folder: bool) -> Option<usize> {
         let keys = repo_keys(path)?;
         let mut row = Vec::new();
-        self.0
-            .iter()
-            .position(|glob| glob.matches_below(&keys, Some(is_folder), &mut row))
+        self.0.iter().position(|glob| {
+            if is_folder {
+                glob.matches_folder(&keys, &mut row)
+            } else {
+                glob.matches_below(&keys, Some(false), &mut row)
+            }
+        })
     }
 
     pub(crate) fn matches_file(&self, keys: &[String], row: &mut Vec<bool>) -> bool {
