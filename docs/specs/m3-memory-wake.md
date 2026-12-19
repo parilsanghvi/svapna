@@ -1,6 +1,6 @@
 # Spec M3: memory in the wake (root slot, memory tools, task records)
 
-**Status:** reviewed by Fable on 19 Dec 2026 together with M2, and Antigravity's review triaged by Fable the same day (`fable-m2m3.md`). Every settled M3 and shared item is applied and listed under "Settled by the reviewer"; all are on Paril's veto list. Four items wait for Paril: M3-Q1, M3-Q2, M3-Q4 (which is Q25) and M3-Q5. Until he answers, the spec holds the recommended option, marked "(pending Paril, M3-Qn)". He has not reviewed this spec. One small question for the reviewer is open (M3-Q7). Base: dccdf09 on branch `claude/project-thread-axxeo8-m3spec` (the V2.4 docs on code from main 9d36957). V2.3's specs are cited as they stand on main c035bb8, and M1's B rules ("Start memory fresh") as they stand on M1's branch at 1b1bb05.
+**Status:** reviewed by Fable on 19 Dec 2026 together with M2, and Antigravity's review triaged by Fable the same day (`fable-m2m3.md`). Every settled M3 and shared item is applied and listed under "Settled by the reviewer"; all are on Paril's veto list. Four items wait for Paril: M3-Q1, M3-Q2, M3-Q4 (which is Q25) and M3-Q5. Until he answers, the spec holds the recommended option, marked "(pending Paril, M3-Qn)". He has not reviewed this spec. Base: dccdf09 on branch `claude/project-thread-axxeo8-m3spec` (the V2.4 docs on code from main 9d36957). V2.3's specs are cited as they stand on main c035bb8, and M1's B rules ("Start memory fresh") as they stand on M1's branch at 1b1bb05.
 
 **Package:** M3 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 4, 5, 6, 12, 14, 15 and 16; Q8, Q12 to Q16; Q10 and Q11 for code refs; Q20 and Q24. **Settled items built on:** R5 to R7, R9, R12, R14, R16, R18, R19; A3, A5, A12 to A14, A18; P-S3, P-S8 to P-S10, P-S13, P-S17, P-S22, P-S25; P-K1; `fable-m2m3.md` sections 2 to 4. Where an R item and an A item differ, the A item holds. **Builds on:** [M1](m1-memory-repo.md) (reads, states, B7), M2 (the renderer and the text rule), P1.3 V12 (the token estimate), P1.4 (context C, layer 1 V, repeats K2), P1.5 (repair R2, C3), P2.4 T1, P2.5 (C1, C3, C7, O1), the task boundary spec (CB1 to CB5), and from V2.3 O0-P v6, O1 X, O3 W3 and D5, O5 I12, O6 D2 and O7 R.
 
@@ -92,7 +92,7 @@ With no memory stored, an agent call is byte-identical to one without this packa
   ```
 
   The paragraph is fixed text inside the slot and its budget (Q13). PR1 ships it without the sentences that name the tools ("Open one with..." and "If a memory..."); PR2 adds them with the tools. The wording is reviewed with M0-P (pending Paril, M3-Q5).
-- **RS5 Entry line.** `- <id>: <title> | <summary> | open when: <openWhen>`. The three fields go through DS2, so an entry is always one line. The same line is used in `memory_open`'s output. With empty fields it is 30 bytes, its LF included.
+- **RS5 Entry line.** `- <id>: <title> | <summary> | open when: <openWhen>`. The three fields go through DS2, so an entry is always one line. The same line is used in `memory_open`'s output. With empty fields it is 30 bytes, its LF included. The slot builds no view. For each root link, in order, it calls M1's `read_node(commit, scope, id)` (the user scope for the user root; the project, then the user scope, for the project root) and `render_entry`. `read_node` reads only `nodes/`, so nothing benched or foreign can appear.
 - **RS6 Order.** Entries follow the root's `open` links in file order (A13). A memory already listed under the user isn't repeated under the project. A label with no entry under it is left out. A link whose node isn't in the pinned tree is skipped and logged; M2's rules keep that from happening in a trusted commit.
 - **RS7 Same memory, same bytes.** The text is a pure function of the pinned nodes' fields, the project and the budget. It holds no commit, time, count or state. So a hold, or an edit to a memory that isn't a root entry, changes no byte.
 - **RS8 Budget and cut** (A13). The slot fits `context.budget_tokens.root_profile` (default 2,000) by P1.3 V12's estimate, with heading and separator counted, as O1 Z9 does. When it doesn't fit, whole entries go: project entries from the end first, then user entries from the end. When the last project entry goes, its label goes with it, and those bytes are free before a user entry is cut. The line `[cut: more memories than fit]` then stands before `</memory-root>`, counted too. If no entry fits, the slot is left out. The slot never stops a run with `contextLimit`.
@@ -268,7 +268,7 @@ If Paril picks another Q25 option, only PR3 changes: RC2 already holds the facts
 
   M3 maps both `unreadable { what }` and `unavailable { reason }` to UH3.
 - **IF2 Shared with M2.** `svapna-memory` holds these, M2 PR1 builds them, and M2's spec states the same:
-  1. **The view.** `MemoryView::build(tree, project?)` reads the headers of the nodes the view can see (the user scope, plus one project or none) and holds them with the inbound `conflicts` index. `render_entries(view, ids)` and `render_open(view, node)` take it. M3 builds one per run at the first successful open and keeps it for the run. The checker builds one per project view. Nothing outside the view can reach either function. Only files in `nodes/` are read for the view. A `conflicts` link from a benched node is never listed. If a read fails while the view is being built, nothing of it is kept and the call gets UH3's answer. The slot needs the same entry lines before any open; see M3-Q7.
+  1. **The view.** `MemoryView::build(tree, project?)` reads the headers of the nodes the view can see (the user scope, plus one project or none) and holds them with the inbound `conflicts` index. `render_entries(view, ids)` and `render_open(view, node)` take it. M3 builds one per run at the first successful open and keeps it for the run. The checker builds one per project view. Nothing outside the view can reach either function. Only files in `nodes/` are read for the view. A `conflicts` link from a benched node is never listed. If a read fails while the view is being built, nothing of it is kept and the call gets UH3's answer. `render_entry` gives one entry line from a node alone, and `render_entries` repeats it. The slot uses it, with no view (RS5).
   2. **The root caps** measure the entry lines only (M2 SZ6), before RS6's duplicate rule: at most 1,800 bytes for the user root's entries and 3,600 for a project root's.
   3. **The 6,000-byte rule** measures MO3's whole output. A user node is measured with the user scope plus its worst single project (A3).
   4. **The text rule.** `svapna-memory` exports:
@@ -307,7 +307,7 @@ If Paril picks another Q25 option, only PR3 changes: RC2 already holds the facts
 
 PR1:
 
-- **M3-A1** Golden bytes of the slot: user only, project only, both, a shared entry once, every escape of DS2, and a cut. The frame count of RS9.
+- **M3-A1** Golden bytes of the slot: user only, project only, both, a shared entry once, every escape of DS2, and a cut. Slot lines equal `render_entries` bytes. The frame count of RS9.
 - **M3-A2** Budgets: at the caps the default 2,000 fits whole; lowered budgets drop project entries from the end, then user entries; the recorded `shown` lists match what was sent, with a user memory linked from both roots in the user list; the project label goes with its last entry; too small for one entry gives no slot; none ends in `contextLimit`.
 - **M3-A3** With no memory, the request is byte-identical to one at M0-P's `system.md` with the memory code absent.
 - **M3-A4** The slot and tool list are byte-identical across a task's calls, a stop and continue, and a resume after a restart, also when the budget was raised after a cut; and across tasks while memory is unchanged, held, or edited outside the root entries.
@@ -349,7 +349,7 @@ Timing checks use a generous bound and the best of several runs (9 Dec rule). Th
 10. **`&` in commands.** A2 I5's escaping makes `a && b` read as `a \u0026\u0026 b`. The slot's paragraph explains it. Leaving `&` alone would be safe for these delimiters, but A12 asks for the same escaping.
 11. **A secret saved after a memory was written** still reaches the model (DS5). P-S24 settles that the start check doesn't look for it.
 12. **PN4 has no source.** M1 says calls wait for start-up and `gc`, which has a 60-second timeout. No decided doc says what a user's message does meanwhile. It is M3-Q1.
-13. **The slot's lines come before the view.** The reviewer settled that a run builds its `MemoryView` at the first successful open, and that `render_entries` takes a view. The slot is rendered at task open, before any open. It is M3-Q7.
+13. **The slot's lines come before the view.** The reviewer settled that a run builds its `MemoryView` at the first successful open, and that `render_entries` takes a view. The slot is rendered at task open, before any open. Settled (M3-Q7): the slot builds no view (RS5).
 
 ## For Paril
 
@@ -412,16 +412,6 @@ Each item stands alone. Until it is answered, the spec holds the recommended opt
   - (b) M0-P drafts them fresh.
 - **Recommendation (Fable and planner): (a).** Two limits hold either way. Everything in the slot that isn't an entry line stays within 600 bytes (RS9). The labels inside an opened memory can't grow after the first release that can write a memory, or a stored memory could pass its size cap (M2 CK10).
 
-## For the reviewer
-
-### M3-Q7: the entry lines of the slot
-
-- **Why it came up:** gap 13. Building a whole view at every task open would read up to 700 nodes (0.1 to 0.3 s) to show about 30 lines.
-- **Options:**
-  - (a) `svapna-memory` also exports the one-line function that `render_entries` repeats, taking a node alone. The slot reads only the root's targets and uses it. Nothing else changes.
-  - (b) Build the view at every task open and keep it for the run. One function fewer, a slower start for every task with memory.
-- **Recommendation: (a).** Both give the same bytes. PN9 assumes (a).
-
 ## Settled by the reviewer
 
 From `fable-m2m3.md`, 19 Dec 2026. Paril may veto any of them.
@@ -439,6 +429,7 @@ From `fable-m2m3.md`, 19 Dec 2026. Paril may veto any of them.
 | M3-10 | The note: trim, cut, then check | MA5 |
 | M3-11 | M3-Q3 as written: one entry per memory across the roots; 12-character commits; a long note cut, a bad one dropped | RS6, MO3, MA5 |
 | M3-12 | M3-Q6 (a): one fixed answer while memory can't be read, also for ids already shown or opened | UH4 |
+| M3-Q7 | (a): the slot builds no view; it reads each root link and uses the one-line `render_entry` | RS5, IF2, M3-A1 |
 
 ### Shared with M2 and M1 (Fable 19 Dec; Paril may veto)
 
