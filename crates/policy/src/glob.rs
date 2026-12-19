@@ -1,5 +1,7 @@
 //! Gitignore-style path globs (R2), matched case-insensitively against normalised paths.
 
+use std::str::Chars;
+
 use crate::path::{NormPath, is_sep};
 
 /// What a pattern is anchored to (R2).
@@ -130,20 +132,20 @@ fn tok_matches(tok: &Tok, c: char) -> bool {
 
 /// Whether a component pattern matches a whole component key, with single-point backtracking on `*`.
 fn component_matches(toks: &[Tok], key: &str) -> bool {
-    let chars: Vec<char> = key.chars().collect();
-    let (mut t, mut c) = (0, 0);
-    let mut star: Option<(usize, usize)> = None;
-    while c < chars.len() {
-        if t < toks.len() && toks[t] == Tok::Star {
-            star = Some((t, c));
+    let mut rest = key.chars();
+    let mut t = 0;
+    let mut star: Option<(usize, Chars<'_>)> = None;
+    while let Some(c) = rest.clone().next() {
+        if toks.get(t) == Some(&Tok::Star) {
             t += 1;
-        } else if t < toks.len() && tok_matches(&toks[t], chars[c]) {
+            star = Some((t, rest.clone()));
+        } else if toks.get(t).is_some_and(|tok| tok_matches(tok, c)) {
             t += 1;
-            c += 1;
-        } else if let Some((st, sc)) = star {
-            t = st + 1;
-            c = sc + 1;
-            star = Some((st, sc + 1));
+            rest.next();
+        } else if let Some((after_star, from)) = &mut star {
+            from.next();
+            rest = from.clone();
+            t = *after_star;
         } else {
             return false;
         }
@@ -228,27 +230,32 @@ impl Glob {
         }
     }
 
-    /// For each prefix length `k` of `rel`, whether the whole pattern matches `rel[..k]`.
-    fn prefix_matches(&self, rel: &[String]) -> Vec<bool> {
-        let n = rel.len();
-        let mut row = vec![false; n + 1];
+    /// Fills `row` so that `row[k]` says whether the whole pattern matches `rel[..k]`.
+    fn fill_prefix_matches(&self, rel: &[String], row: &mut Vec<bool>) {
+        row.clear();
+        row.resize(rel.len() + 1, false);
         row[0] = true;
         for seg in &self.segs {
-            let mut next = vec![false; n + 1];
             match seg {
                 Seg::Any => {
-                    for j in 0..=n {
-                        next[j] = row[j] || (j > 0 && next[j - 1]);
+                    for j in 1..row.len() {
+                        row[j] |= row[j - 1];
                     }
                 }
                 Seg::Pat(toks) => {
-                    for j in 0..n {
-                        next[j + 1] = row[j] && component_matches(toks, &rel[j]);
+                    for j in (0..rel.len()).rev() {
+                        row[j + 1] = row[j] && component_matches(toks, &rel[j]);
                     }
+                    row[0] = false;
                 }
             }
-            row = next;
         }
+    }
+
+    /// For each prefix length `k` of `rel`, whether the whole pattern matches `rel[..k]`.
+    fn prefix_matches(&self, rel: &[String]) -> Vec<bool> {
+        let mut row = Vec::new();
+        self.fill_prefix_matches(rel, &mut row);
         row
     }
 
@@ -259,15 +266,20 @@ impl Glob {
         bases: Bases<'_>,
         is_folder: Option<bool>,
     ) -> bool {
-        let Some(rel) = self.relative(path, bases) else {
-            return false;
-        };
-        let row = self.prefix_matches(rel);
+        self.relative(path, bases)
+            .is_some_and(|rel| self.matches_below(rel, is_folder, &mut Vec::new()))
+    }
+
+    /// As [`Self::matches`], for the component keys below the base; `row` is scratch space to reuse between calls.
+    pub(crate) fn matches_below(
+        &self,
+        rel: &[String],
+        is_folder: Option<bool>,
+        row: &mut Vec<bool>,
+    ) -> bool {
+        self.fill_prefix_matches(rel, row);
         let n = rel.len();
-        if row[..n].iter().any(|m| *m) {
-            return true;
-        }
-        row[n] && (!self.dir_only || is_folder != Some(false))
+        row[..n].iter().any(|m| *m) || (row[n] && (!self.dir_only || is_folder != Some(false)))
     }
 
     /// Whether an allow rule covers `path`; an anchored literal also covers what is under it only when it names an existing folder (R2, L3).
