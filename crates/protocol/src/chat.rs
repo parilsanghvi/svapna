@@ -9,7 +9,9 @@ use crate::auto::{
     AutoAvailability, AutoClass, AutoDegraded, AutoOutcome, AutoStage, PromptStop, ScriptPin,
     ScriptView, TaskUsage,
 };
-use crate::gate::{GateFailed, GateLayer, GateLayerKind, GateResult, TaskGate};
+use crate::gate::{
+    GateCardAnswer, GateFailed, GateLayer, GateLayerKind, GatePlan, GateResult, TaskGate,
+};
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::workspace::{TaskFlag, WorkspaceState};
 
@@ -272,6 +274,10 @@ pub enum HarnessNoteKind {
     Discarded,
     /// `finish_task` closed the task: its changed files, for the next task (CH1).
     Handoff,
+    /// The user let the agent try again after the last failed checks (O3 E6); it starts a run.
+    GateRetry,
+    /// The agent is asked for a plan before the gate card (O3 E5).
+    PlanRequest,
 }
 
 /// Why a run stopped (L7, V3, C5, K2): `taskState stopped`'s `reason` and the `error` event's `kind`.
@@ -790,6 +796,27 @@ pub enum ChatEvent {
         /// What failed, for `failed`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         failed: Option<GateFailed>,
+    },
+    /// The task's failed runs passed its allowance, so the user decides (O3 E4, P4).
+    GateCard {
+        /// The task.
+        task_id: String,
+        /// The card, answered with `gate.answer`.
+        card_id: String,
+        /// The task's failed runs.
+        failed_runs: u32,
+        /// How many of them could go back to the agent.
+        allowance: u32,
+        /// Whether a plan is above the card; absent unless the project asks for one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plan: Option<GatePlan>,
+    },
+    /// The user answered a gate card, or wrote a message instead (O3 E6 to E9).
+    GateCardAnswered {
+        /// The card.
+        card_id: String,
+        /// The answer.
+        answer: GateCardAnswer,
     },
     /// A task was closed and its changes committed: the close's commit point (P2.5 C1).
     TaskFinished {

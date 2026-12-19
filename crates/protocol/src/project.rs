@@ -173,6 +173,8 @@ pub enum InvalidParamsReason {
     ReadOnly,
     /// `task.bringBack`: the chat has no finished task waiting to be brought back (P2.8 H3).
     NoTaskToBringBack,
+    /// `gate.answer`: the card is not the chat's pending one (O3 P4).
+    UnknownCard,
     /// `autoNotice.acknowledge`: the version is not the current notice's (A3 M5).
     StaleNotice,
     /// `autoNotice.acknowledge`, `projectConfig.*`: no project has that id (A3 M5, O1 P5).

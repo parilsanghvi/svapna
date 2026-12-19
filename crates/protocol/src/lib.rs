@@ -37,9 +37,10 @@ pub use envelope::{
 };
 pub use error::ErrorCode;
 pub use gate::{
-    GateCause, GateChange, GateCheck, GateCheckResult, GateConfigEdit, GateFailed, GateFlag,
-    GateLayer, GateLayerKind, GateLayerState, GateNotRunReason, GatePathStatus, GateResult,
-    GateSurface, GateSurfaceClass, TaskGate,
+    GateAnswerParams, GateAnswerResult, GateCardAnswer, GateCause, GateChange, GateCheck,
+    GateCheckResult, GateConfigEdit, GateFailed, GateFlag, GateLayer, GateLayerKind,
+    GateLayerState, GateNotRunReason, GatePathStatus, GatePlan, GateResult, GateSurface,
+    GateSurfaceClass, TaskGate,
 };
 pub use permission::{
     ChatMode, ChatSetModeParams, ChatSetModeResult, PermissionAnswer, PermissionAnswerParams,
@@ -153,6 +154,8 @@ pub mod method {
     pub const TASK_DISCARD: &str = "task.discard";
     /// Brings a chat's finished tasks not yet brought back into the user's checkout (P2.8 H3).
     pub const TASK_BRING_BACK: &str = "task.bringBack";
+    /// Answers a pending gate card (O3 P4).
+    pub const GATE_ANSWER: &str = "gate.answer";
     /// Acknowledges a project's Auto risk notice (A3 M5).
     pub const AUTO_NOTICE_ACKNOWLEDGE: &str = "autoNotice.acknowledge";
     /// The notification of a project's acknowledged notice version (A3 M5).

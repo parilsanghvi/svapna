@@ -44,6 +44,7 @@ pub const ALLOWED_METHODS: [&str; 27] = [
     method::TASK_CLOSE,
     method::TASK_DISCARD,
     method::TASK_BRING_BACK,
+    method::GATE_ANSWER,
     method::PROVIDER_HAS_KEY,
     method::AUTO_NOTICE_ACKNOWLEDGE,
     method::PERMISSION_SCRIPT_TEXT,

@@ -4,9 +4,11 @@ import type { AutoOutcome } from "./AutoOutcome";
 import type { AutoStage } from "./AutoStage";
 import type { BringBackHeldReason } from "./BringBackHeldReason";
 import type { ChatMode } from "./ChatMode";
+import type { GateCardAnswer } from "./GateCardAnswer";
 import type { GateFailed } from "./GateFailed";
 import type { GateLayer } from "./GateLayer";
 import type { GateLayerKind } from "./GateLayerKind";
+import type { GatePlan } from "./GatePlan";
 import type { GateResult } from "./GateResult";
 import type { HarnessNoteKind } from "./HarnessNoteKind";
 import type { MessageRole } from "./MessageRole";
@@ -344,7 +346,35 @@ layers: Array<GateLayer>,
 /**
  * What failed, for `failed`.
  */
-failed?: GateFailed | null, } | { "type": "taskFinished", 
+failed?: GateFailed | null, } | { "type": "gateCard", 
+/**
+ * The task.
+ */
+taskId: string, 
+/**
+ * The card, answered with `gate.answer`.
+ */
+cardId: string, 
+/**
+ * The task's failed runs.
+ */
+failedRuns: number, 
+/**
+ * How many of them could go back to the agent.
+ */
+allowance: number, 
+/**
+ * Whether a plan is above the card; absent unless the project asks for one.
+ */
+plan?: GatePlan | null, } | { "type": "gateCardAnswered", 
+/**
+ * The card.
+ */
+cardId: string, 
+/**
+ * The answer.
+ */
+answer: GateCardAnswer, } | { "type": "taskFinished", 
 /**
  * The task.
  */
