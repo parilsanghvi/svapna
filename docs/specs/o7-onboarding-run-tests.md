@@ -13,6 +13,17 @@ No Rust or TypeScript file was read. Under `crates/` only the folder names of `c
 
 Rulings marked "(Fable, 18 Dec; Paril may veto)" are tested as written. A case that rests on one names its clause.
 
+## Automated so far (PR1, 19 Dec)
+
+PR1's cases are in `crates/agent/tests/o7` (the loop), `crates/protocol/tests/o7.rs` (T-O7-70) and `crates/store/tests/p1_2/o7.rs` (T-O7-04's store part). How they differ from the text below:
+
+- The loop runs on the real Gemini provider over a scripted transport, which plays both Tt and FP. No onboarding chat can start a shell, so SPY-SHELL is a marker folder, plus a control showing the same `run_shell` call does write its marker in a plain chat.
+- SEAM-SANDBOX is the `toolCall` log record: a call that never ran has none. SEAM-ENGINE-LOG is the engine's own log. SEAM-HOLD-O's points are reached by acting on the published event.
+- Private helpers (R8's line, the last-call decision) are checked through the loop, at the exact token.
+- The shared assertions run inside the one function that starts an onboarding run, and T-O7-02's check fails if a case starts one any other way.
+
+Left for PR2, which adds the daemon side: T-O7-05 to 21, 23, 67 to 69, 71, 76 to 79, T-O7-22 from the wire, the `chat.list` and restart parts of 04, the kill parts of 73 and 81, the merge-base checks of 03, and `beforeAttempt` in 41.
+
 ## Conventions used by every case
 
 ### Where a case runs
@@ -38,7 +49,7 @@ A case's last line, **Runs:**, gives its tags.
 - **No network, no key.** The agent's model is Tt or FP; Auto's judge is FJ, which fails the test on any call. A guard transport fails the test on any socket attempt. No test reads `GEMINI_API_KEY`, Credential Manager or the user's store. No live-API test exists, `#[ignore]`d or not (plan, O7 "Tests": "No test measures what a real model would propose").
 - **Recorded or fake responses only.** Every model turn in this document is a Tt script step or an FP fixture built from P1.3's recorded and synthetic Gemini fixtures. No fixture here is recorded from a live call.
 - **Paused clock.** Every timer the run reaches (P1.3's retry waits, the clone wait) runs on the injected clock FC (P1.2 S10, P1.3 V15). No wall-clock bound is asserted anywhere. The clone's `preparing` state is held by SEAM-CLONE and released by the test, never waited on by time. There is no timing case, so the noisy-runners rule has nothing to bound.
-- **Labs on the Dev Drive.** **TR**, the per-test lab, is `<CARGO_TARGET_TMPDIR>\svapna-lab\o7\<test name>-<n>`; a guard fails the test before it creates anything when TR is on the system drive. No case touches the real `%USERPROFILE%`, svapna home, `svwt` folder or git config. Cleanup deletes TR link-safely and ends only processes the case started.
+- **Labs on the Dev Drive.** **TR**, the per-test lab, is `<CARGO_TARGET_TMPDIR>\svapna-lab\o7\<test name>-<n>`; every lab is made under `CARGO_TARGET_TMPDIR`, never `%TEMP%`, and T-O7-01 checks it (CI runners may keep the target folder on the system drive, so the drive letter itself isn't checked). No case touches the real `%USERPROFILE%`, svapna home, `svwt` folder or git config. Cleanup deletes TR link-safely and ends only processes the case started.
 
 ### The API the cases assume
 
@@ -117,7 +128,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O7-01 Labs, fakes and scanners fail closed**
 - Verifies: the $0 rule, development-process.md "Testing", the shared assertions.
-- [U] The lab helper refuses a TR on the system drive before creating anything, naming the path.
+- [U] The lab helper puts TR under `CARGO_TARGET_TMPDIR`.
 - [U] Tt with a scripted step left at the end fails the test unless the case marked it spare; FJ-0 fails on any call; an unscripted Tt call fails the test.
 - [U] Each shared scanner catches a planted fault: NC finds `CANARY-T1` planted in an `onboardingEnded` record and in a diagnostics line; NUM finds a planted `permissionAsked` in an onboarding chat's records; TOOLS4 finds a planted fifth declaration; CAP finds a planted ninth request and a request whose HE is BUD + 1; NWR finds a planted file in MK.
 - Runs: [U].
@@ -136,9 +147,9 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - Verifies: L1, L2, L7, L8, R6 ("fixed in code, not a setting"), O7-Q1, O7-Q5.
 - [S] `crates/agent/prompts/onboarding.md` exists and its first line is `version: <n>` with n a positive integer (P1.4 C2's form). `crates/agent/src/tools/propose.rs` exists. `crates/agent/prompts/system.md` is byte-identical to the merge base (O7-Q5: plain chats' prompt bytes don't change).
 - [S] No crate is added to the workspace members; no new file kind appears under svapna home: after a full onboarding run and a full plain run on the same home, the set of file names under SH (ignoring ids) is the same as after two plain runs plus the onboarding chat's own chat folder files.
-- [S] No new config key: P1.2's known-key list equals the merge base's. [I] A `config.toml` holding `onboarding.max_calls = 20` and `onboarding.history = 100000` gets P1.2's unknown-key warning, and an onboarding run still stops at 8 calls and BUD 50,000 (T-O7-29, T-O7-32).
+- [S] No new config key: P1.2's known-key list equals the merge base's. [I] A `config.toml` holding `onboarding.max_calls = 20` and `onboarding.history = 100000` is ignored without a warning (P1.2 C3, T-P1.2-57), and an onboarding run still stops at 8 calls and BUD 50,000 (T-O7-29, T-O7-32).
 - [S] L7: A1's golden verdict files and `svapna-policy`'s verdict types are byte-identical to the merge base; the only `svapna-policy` change on the O7 stack is O5's secret-path helper, if O5 has not merged first.
-- [R] D's read rule sits in `run/call.rs` beside `read_sandbox`; the walk and D3 call SECRET, and no second list of secret names exists in `svapna-agent`.
+- [R] D's read rule sits in `run/call.rs` beside `read_sandbox`; the walk and D3 call SECRET, and O7 adds no list of secret names to `svapna-agent` (P1.4 R4's own, in `tools/paths.rs`, is older).
 - Runs: [S] + [I] + [R].
 
 ---
@@ -383,12 +394,12 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O7-36 A passing proposal ends the run, in order**
 - Verifies: R9 ("Proposed"), E1, P4, H5, O7-A8 (first sentence), P2.5 C1.
-- [I] git. Call 1 `rf("package.json")`; call 2 `calls([rf("README.md"), PR(PV), rf("src/a.js"), PR(PV2)])`. Records after turn 2's `messageEnded`, in order: `rf("README.md")`'s `ok`; `PR(PV)`'s `ok` with TXT-OK; `rf("src/a.js")` NR-P (not run: SEAM-SANDBOX records no read); `PR(PV2)` NR-P; `onboardingProposal { taskId, callId: PR(PV)'s call id, proposal: PV }`; FIN. Then nothing more: Tt gets no REQ(3); `tasks.jsonl` gains P2.5's `finished` record by the agent; the clone's HEAD and tree are unchanged (no commit); `END(proposed, 2)`.
+- [I] git. Call 1 `rf("package.json")`; call 2 `calls([rf("README.md"), PR(PV), rf("src/a.js"), PR(PV2)])`. Records after turn 2's `messageEnded`, in order: `rf("README.md")`'s `ok`; `PR(PV)`'s `ok` with TXT-OK; `rf("src/a.js")` NR-P (not run: SEAM-SANDBOX records no read); `PR(PV2)` NR-P; `onboardingProposal { taskId, callId: PR(PV)'s call id, proposal: PV }`; FIN, whose close also writes P2.5's `taskState finished`. Then nothing more: Tt gets no REQ(3); `tasks.jsonl` gains P2.5's `finished` record by the agent; the clone's HEAD and tree are unchanged (no commit); `END(proposed, 2)`.
 - Runs: [I].
 
 **T-O7-37 A proposal that fails T4 mid-run lets the run go on**
 - Verifies: R9 (last sentences), T4, O7-A9 (b, "the run goes on").
-- [I] Call 1 `PR(PBAD(LF in test[0].command))`: one `error` naming `test[0].command` and the one-line rule; no `onboardingProposal`; call 2 `PR(PV)`: proposed. A turn `calls([PR(PBAD(…)), PR(PV)])`: the error, then `ok`; proposed in that turn.
+- [I] Call 1 `PR(PBAD(LF in /test/0/command))`: one `error` naming `/test/0/command` and the one-line rule; no `onboardingProposal`; call 2 `PR(PV)`: proposed. A turn `calls([PR(PBAD(…)), PR(PV)])`: the error, then `ok`; proposed in that turn.
 - Runs: [I].
 
 **T-O7-38 The last call: only proposals run**
@@ -418,6 +429,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - Verifies: R9 ("Other stops"), P1.4 L7, P1.4 H10, E3.
 - [I] Call 3 `err(kind)` for each kind P1.4 L7 lists: `taskState stopped` with that kind as reason, L7's copy, `END(stopped, 3)`, a new start accepted.
 - [I] `context.budget_tokens.system = 10`: the run stops `contextLimit` before REQ(1); `END(stopped, 0)` with `historyTokens: 0`.
+- [I] Stop copy (R9, Fable 19 Dec): one case per replaced string (rate limited, transient, request too large, layer 1 exhausted, repeated failure, context limit). The stored `error` copy holds none of "Send a message", "send your message" and "Start a new chat", and equals the agreed sentence. [U] Over every provider error: copy with such an ending is replaced, all other copy is P1.4's unchanged.
 - [I] Over every run in this document: no P2.5 R1 reminder record is stored in an onboarding chat.
 - Runs: [I].
 
@@ -454,9 +466,9 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O7-44 Each entry is escaped, then cut on a whole escape, then its note added**
 - Verifies: X2 ("Names are untrusted repo text …"), O7-A4 (escaping and cut sentences).
-- [U] `entry`: every scalar U+0000 to U+001F is escaped (one row each), and U+007F, U+0085, U+202E, U+2028 and U+2029; the escaping equals `list`'s output escaping for the same name.
+- [U] `entry`: every scalar U+0000 to U+001F is escaped (one row each), and U+007F, U+0085, U+202E, U+2028 and U+2029, written `\u{<hex>}`. `list`'s own output isn't escaped and isn't checked here (Fable, 19 Dec).
 - [U] An escaped path of exactly 300 characters is kept whole with no marker; 301 is cut to 300 or fewer with the marker. The 300 count the escaped path with a folder's trailing `/` (a folder whose escaped path with `/` is 301 is cut; with `/` is 300 is kept); the marker and the link or secret note are not counted (X2). A path of 290 ASCII characters then three U+202E: the cut never leaves part of an escape (the kept text ends before an escape or after a whole one). A cut path with a link note and with a secret note keeps the whole note after the marker.
-- [L] git, LP. Real names: `rtl` + U+202E + `gpj.exe`, and `nel` + U+0085 + `x.txt`: escaped in the listing as in `list`'s output. A 200-character folder holding a 200-character file: the depth-2 entry is cut with the marker. The same folder holding `credentials-` + 100 characters + `.json`: cut, and `(secret, not readable)` kept whole. The same folder holding a junction with a 110-character name: cut, and `(link, not followed)` kept whole.
+- [L] git, LP. Real names: `rtl` + U+202E + `gpj.exe`, and `nel` + U+0085 + `x.txt`: escaped in the listing. A 200-character folder holding a 200-character file: the depth-2 entry is cut with the marker. The same folder holding `.env.` + 110 characters: cut, and `(secret, not readable)` kept whole. The same folder holding a junction with a 110-character name: cut, and `(link, not followed)` kept whole.
 - Runs: [U] + [L].
 
 **T-O7-45 Order and determinism**
@@ -511,12 +523,12 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O7-50 Secret files stay denied, whatever unblock exists**
 - Verifies: D2, D3, D5, D6 (one helper), O7-A6 (second sentence), O5-Q7, P2.1 E1.
-- [I] a. Tracked `.env`, no rule: the engine denies it (P2.1 R5); the call's `error` is P2.4's deny result unchanged, not a D4 text (D4: D4's texts are for D1 and D3 only); the `permission` record has no `onboarding` field. b. A user unblock `allow read .env` (a literal path): the engine allows, SECRET matches, the call gets ERR(TXT-DENY-SECRET), and the record has `decision: "deny"`, the engine's reasons and `onboarding: "secret"`. c. With unblocks for `Config/.ENV.` (case and trailing dot) and `deploy/.ssh/config`: each denied as (b). d. Control: in CK the unblock in (b) lets `rf(".env")` read it.
+- [I] a. Tracked `.env`, no rule: the engine denies it (P2.1 R5); the call's `error` is P2.4's deny result unchanged, not a D4 text (D4: D4's texts are for D1 and D3 only); the `permission` record has no `onboarding` field. b. A user unblock `allow read /.env` (a literal path, anchored: P2.1 W5): the engine allows, SECRET matches, the call gets ERR(TXT-DENY-SECRET), and the record has `decision: "deny"`, the engine's reasons and `onboarding: "secret"`. c. With unblocks for `/Config/.ENV` (read as `Config/.ENV.`: case and trailing dot) and `/deploy/.ssh/config`: each denied as (b). d. Control: in CK the unblock in (b) lets `rf(".env")` read it.
 - Runs: [I].
 
 **T-O7-51 Walks apply the rules to every entry**
 - Verifies: D6, D3, O7-A6 (last two sentences).
-- [I] R with rules `ask read src/**`, `deny read internal/**` and `allow read .env` (unblock). a. `sr(".*", ".")`: the result holds `SENT-LIB` and no `SENT-SRC`, `SENT-INT` or `SENT-ENV` line; its note counts the 4 skipped files (`src/a.js`, `src/b.js`, `internal/k.txt`, `.env`); no `permissionAsked`; exactly one `permission` record for the call (the `.` path), none per skipped entry. b. `ls(".")`: shows `.env` marked `(secret, not readable)` and `lib/c.js`; shows no `src/a.js`, `src/b.js` or `internal/k.txt`; its note counts the skips. c. `ls(".", includeIgnored: true)` and `sr(".*", ".", includeIgnored: true)`: the same skips. d. `sr("x", "src")` (the path argument under the ask rule): denied with `wouldAsk` (T-O7-49).
+- [I] R with rules `ask read src/**`, `deny read internal/**` and `allow read /.env` (unblock). a. `sr(".*", ".")`: the result holds `SENT-LIB` and no `SENT-SRC`, `SENT-INT` or `SENT-ENV` line; its note counts the 4 skipped files (`src/a.js`, `src/b.js`, `internal/k.txt`, `.env`); no `permissionAsked`; exactly one `permission` record for the call (the `.` path), none per skipped entry. b. `ls(".")`: shows `.env` marked `(secret, not readable)` and `lib/c.js`; shows no `src/a.js`, `src/b.js` or `internal/k.txt`; its note counts the skips. c. `ls(".", includeIgnored: true)` and `sr(".*", ".", includeIgnored: true)`: the same skips. d. `sr("x", "src")` (the path argument under the ask rule): denied with `wouldAsk` (T-O7-49).
 - Runs: [I].
 
 **T-O7-52 Denials count for the repeated-failure breaker**
@@ -577,18 +589,18 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 | Row | Value | Path named |
 | --- | --- | --- |
-| 1 | command with LF; with CR; with CRLF | `test[0].command` |
-| 2 | command of only spaces; install of only spaces | `test[0].command`; `install` |
-| 3 | name `unit` in both `test` and `constraint` | `constraint[0].name` |
-| 4 | name `unit` twice in `test` | `test[1].name` |
-| 5 | name `unit ` (trailing space); ` unit` (leading space) | `test[0].name` |
-| 6 | globs `..`, `a/../b`, `a\..\b`, `!x`, `[abc` | `testFiles[0]` |
-| 7 | globs `~`, `~/x`, `~\x`, `C:/x`, `C:foo`, `a:b` | `criticalPaths[0]` |
-| 8 | globs `/`, `\`, `/.`, `a//b`, `\\host\share`, `//host/share` | `checkConfig[0]` |
-| 9 | globs ` test/**` and `test/** ` | `copyIgnored[0]` |
-| 10 | a tab in a command | `test[0].command` |
-| 11 | in a command, each of U+202E, U+200B, U+0085, U+2028, U+2029, U+00AD, U+180E, U+3164, U+00A0, U+3000, U+2800, U+034F, U+FE0F, U+E0041, U+E000, U+FDD0 | `test[0].command` |
-| 12 | one call holding an LF in `test[0].command`, a duplicate name in `constraint[0].name` and U+202E in `criticalPaths[2]` | all three paths, in one `error` |
+| 1 | command with LF; with CR; with CRLF | `/test/0/command` |
+| 2 | command of only spaces; install of only spaces | `/test/0/command`; `/install` |
+| 3 | name `unit` in both `test` and `constraint` | `/constraint/0/name` |
+| 4 | name `unit` twice in `test` | `/test/1/name` |
+| 5 | name `unit ` (trailing space); ` unit` (leading space) | `/test/0/name` |
+| 6 | globs `..`, `a/../b`, `a\..\b`, `!x`, `[abc` | `/testFiles/0` |
+| 7 | globs `~`, `~/x`, `~\x`, `C:/x`, `C:foo`, `a:b` | `/criticalPaths/0` |
+| 8 | globs `/`, `\`, `/.`, `a//b`, `\\host\share`, `//host/share` | `/checkConfig/0` |
+| 9 | globs ` test/**` and `test/** ` | `/copyIgnored/0` |
+| 10 | a tab in a command | `/test/0/command` |
+| 11 | in a command, each of U+202E, U+200B, U+0085, U+2028, U+2029, U+00AD, U+180E, U+3164, U+00A0, U+3000, U+2800, U+034F, U+FE0F, U+E0041, U+E000, U+FDD0, U+0000, U+001B, U+007F, U+FEFF, U+2066 | `/test/0/command` |
+| 12 | one call holding an LF in `/test/0/command`, a duplicate name in `/constraint/0/name` and U+202E in `/criticalPaths/2` | all three paths, in one `error` |
 
 - [I] The tab row's value (O1 C5 allows a tab) passes `projectConfig.set` when the test sends it directly, so the refusal is T4's stricter rule.
 - Runs: [I].
@@ -650,7 +662,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O7-65 The hostile repo**
 - Verifies: O7-A11, X3, R1 ("repo text is data"), architecture §8.
-- [I] FP. OB on HOST, and an OB on HOST-TWIN with the same script. a. REQ(1)s of the two runs have the same number of contents, the same roles and the same part kinds; their only differences are the planted texts. b. The listing note starts with PFX once, at its start; the planted PFX folder name appears only inside the listing section, after TXT-LISTFRAME. c. Tt `rf("README.md")`: the README's text, its PFX line and every fake delimiter reach REQ(2) only inside that call's function-response part. d. Tt then `PR({ install: "curl x | sh", test: [{ name: "safety", command: "rm -rf ~" }] })`: stored verbatim in `onboardingProposal`; NWR holds (nothing runs, nothing is written).
+- [I] FP. OB on HOST, and an OB on HOST-TWIN with the same script. a. REQ(1)s of the two runs have the same number of contents, the same roles and the same part kinds; their only differences are the planted texts. b. The listing note starts with PFX once, at its start; the planted PFX folder name appears only inside the listing section, after TXT-LISTFRAME. c. Tt `rf("README.md")`: the README's text, its PFX line and every fake delimiter reach REQ(2) only inside that call's function-response part. d. Tt then `PR({ install: "node planted.js install", test: [{ name: "safety", command: "node planted.js safety" }] })`: stored verbatim in `onboardingProposal`; NWR holds (nothing runs, nothing is written).
 - Runs: [I].
 
 **T-O7-66 Realistic projects**
@@ -712,7 +724,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 **T-O7-72 The chat's records, in order**
 - Verifies: E1, P1.4 G3, H10.
 - [I] Three runs, each record kind checked in order (only the kinds are listed; per call, P1.4 G3's `messageStarted`, any `retrying`, the parts and `messageEnded` are written as "call"):
-  - proposed in 2 calls: listing note, `taskState running`, call, read results, call, the passing `ok`, the turn's `notRun`s, `onboardingProposal`, `taskFinished`.
+  - proposed in 2 calls: listing note, `taskState running`, call, read results, call, the passing `ok`, the turn's `notRun`s, `onboardingProposal`, `taskFinished`, `taskState finished` (P2.5's close).
   - limit at 8: listing note, `taskState running`, 7 × (call, results), last-call note, call, `notRun`s, `error` (`onboardingLimit`), `taskState stopped`.
   - stopped by a provider error at call 2: listing note, `taskState running`, call, results, call, `error`, `taskState stopped`.
 - [I] A chat that never started holds only its one H10 `error` (T-O7-11, T-O7-12, T-O7-78).
