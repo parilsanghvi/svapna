@@ -25,8 +25,8 @@ A case's last line, **Runs:**, gives its tags. Daemon cases belong in `crates/da
 ### The $0 rule and the clock
 
 - **No network, no model, no key.** Tt is the only agent transport; no case makes a model call or reads a key or the user's store.
-- **Paused clock.** FC is P1.2 S10's injected clock. The 2-second lock retry (P1.2 R6) and the state file's `at` are read on FC. No wall-clock bound is asserted. P1.2 R6 owns the retry (Fable, Q16). If R6's backoff turns out not to run on the injected clock, the lock rows use the noisy-runners rule: the best of several runs and bounds of at least 10 times the expected time, never a ratio.
-- **Labs on the Dev Drive.** **TR**, the per-test lab, is `<CARGO_TARGET_TMPDIR>\svapna-lab\o1\<test name>-<n>`. A guard fails the test before it creates anything when TR resolves to the system drive. No case touches the real svapna home or `%USERPROFILE%`. Cleanup is link-safe and ends only processes the case started.
+- **The real clock** (test agent, 19 Dec). Neither the 2-second lock retry (P1.2 R6) nor the state file's `at` runs on an injected clock, so FC is the system clock. A lock that must be waited out is let go after 500 ms, a quarter of the window. A lock that must win is held until the call returns, and the call takes between 1.9 and 20 seconds. `at` must lie between the test's clock before and after the call.
+- **Labs.** **TR**, the per-test lab, is a new folder of the shared lab root (P1.0 C24.11): under `svapna-lab` in cargo's `CARGO_TARGET_TMPDIR`, or in the system temp folder when that is inside a git working tree, as it is in a normal checkout. T-P1.0-222 refuses a lab root of O1's own (test agent, 19 Dec). No case touches the real svapna home or `%USERPROFILE%`. Cleanup is link-safe and ends only processes the case started.
 
 ### The API the cases assume
 
@@ -79,14 +79,16 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 ### Seams
 
-- **SEAM-STATE-FAULT**: makes writing, or removing, ST fail with an I/O error.
-- **SEAM-WRITE-FAULT**: makes the config's temporary write, flush or rename fail.
-- **SEAM-HOLD-W**: a gate inside `set` and `acknowledge`, after the config's rename (or the acknowledge's re-read) and before the state update.
-- **SEAM-HOLD-RR**: a gate inside `set` after its pre-write re-read and before it writes.
-- **SEAM-HOLD-RN**: a gate inside `set` after the temporary file is flushed and before the rename.
-- **SEAM-AVAIL**: A3's availability input (`debug` or `release`, and `AUTO_RELEASED`) given by the test.
-- **SEAM-READ-COUNT**: counts the bytes the config reader takes from the file.
-- **Kill point** `cfgAfterRename` for [I-K]: the config renamed, ST not yet written.
+The product has no fault seams. Each fault comes from the file system instead (test agent, 19 Dec):
+
+- **SEAM-STATE-FAULT**: the test holds ST open, sharing only reads, so it can't be replaced or removed. The store retries for 2 seconds, then gives up.
+- **SEAM-WRITE-FAULT**: for the temporary write, an access entry that denies new files in `SH\projects`. For the rename, CFG held open as ST is above. For a rename and a removal that both fail, an access entry that denies deletes in the folder and in the files made there.
+- **SEAM-HOLD-W**: ST held open as above while the call runs. CFG is already renamed and the call waits, still inside the project's lock, until the test lets ST go (in well under 2 seconds).
+- **SEAM-HOLD-RR** and **SEAM-HOLD-RN**: CFG held open as above. The re-read works, the temporary file is written, and the rename waits until the test lets CFG go.
+- A gate with no time limit under a project's lock: a status listener that waits (T-O1-41's other-project row).
+- **SEAM-AVAIL**: not needed. No O1 code reads Auto's availability.
+- **SEAM-READ-COUNT**: none. T-O1-22's [R] row covers the bounded read.
+- **Kill point** `cfgAfterRename` for [I-K]: a child process running the book's `set`, ended once CFG holds the new bytes while the test holds ST.
 
 ### Shared assertions
 
@@ -350,7 +352,7 @@ Every [I] case also checks:
 - Verifies: C8 (size, bounded read), H1, Z10, O1-A2.
 - [I] A valid file of exactly 1,048,576 bytes (FULL padded with comment lines) reads, and `hash` is H(bytes).
 - [I] 1,048,577 bytes is `unreadable` with `tooLarge`, `hash: null`, `exists: true`, `unknownKeys: []`, and `get` returns `config: null`.
-- [I] A 64 MiB file (and a sparse file of 4 GiB) is `tooLarge`. SEAM-READ-COUNT shows at most 1,048,577 bytes taken on each read.
+- [I] A 64 MiB file (and a sparse file of 4 GiB) is `tooLarge`. The sparse file answers `tooLarge` like the others, which an unbounded read of 4 GiB would not.
 - [R] The reader uses `take(1 MiB + 1)` or an equal bound, never `read_to_end` on the file unbounded.
 - Runs: [I] + [R].
 
@@ -374,8 +376,8 @@ Every [I] case also checks:
 
 **T-O1-24 A lock held past 2 seconds**
 - Verifies: C8 (locked), P1.2 R6, H1, H3, Z10, O1-A2.
-- [I] CFG = FULL is acknowledged (`ok`). Then OUT-EDIT lock(1.9 s): `get` returns `ok` with the same hash before FC reaches 2 s.
-- [I] OUT-EDIT lock(3 s): `get` returns at FC 2 s with `unreadable`, `locked`, `hash: null`, `exists: true`, and one status goes to A. After FC 3 s, the next `view` re-reads (a cached `unreadable` is always re-read, H3) and gives `ok` with the acknowledged hash, sending one status.
+- [I] CFG = FULL is acknowledged (`ok`). Then OUT-EDIT lock(0.5 s): `get` waits and returns `ok` with the same hash.
+- [I] OUT-EDIT lock held until `get` returns: after 2 s it gives `unreadable`, `locked`, `hash: null`, `exists: true`, and one status goes to A. Once the lock is gone, the next `view` re-reads (a cached `unreadable` is always re-read, H3) and gives `ok` with the acknowledged hash, sending one status.
 - Runs: [I].
 
 **T-O1-25 Other I/O errors**
@@ -504,13 +506,13 @@ Every [I] case also checks:
 | a `text` with no `v` whose hash matches |
 | a file of 3 MiB + 1 byte, otherwise valid (P1-cap; Paril, 18 Dec, AGY-O1-P1) |
 
-- [I] A valid ST of 2.5 MiB (its `text` a large config of quotes and backslashes, so the JSON escaping makes it that big) gives `ok`, as does one of exactly 3 MiB (P1-cap).
+- [I] A valid ST of 2.5 MiB gives `ok`, as does one of exactly 3 MiB (P1-cap). Both are padded with spaces after the JSON: the escaping svapna writes at most doubles a 1 MiB `text`, so it can't reach 2.5 MiB (test agent, 19 Dec). An ST whose `text` is written all in `\u` escapes also gives `ok`.
 - [I] The controls give `ok`: ST `{ v: 1, hash: H(FULL), text: FULL, at: "2026-12-18T09:00:00Z" }`; the same with `at: "not a time"` (its format is not checked); the same with an extra key `note: 1` (ignored) (Z23).
 - Runs: [I].
 
 **T-O1-38 A large config's state file across a restart**
 - Verifies: H2 (the 3 MiB bound), AGY-O1-P1 (Paril, 18 Dec), W2.
-- [I] CFG is a valid file of just under 1 MiB, almost all of it comment lines of `"` and `\` characters, so the JSON-escaped `text` in ST is over 2 MiB and under 3 MiB. `set` writes it (status `ok`), and ST is over 2 MiB. After a daemon restart the project is `ok`, with no status at first load, and `view` gives `acknowledged` equal to `current`.
+- [I] CFG is a valid file of just under 1 MiB, almost all of it one comment line of `"` and `\` characters, so the JSON-escaped `text` in ST is over 2 MiB and under 3 MiB. `set` writes it (status `ok`), and ST is over 2 MiB. After a daemon restart the project is `ok`, with no status at first load, and `view` gives `acknowledged` equal to `current`.
 - Runs: [I].
 
 **T-O1-39 The state file is read once and kept in memory**
@@ -556,7 +558,7 @@ Every [I] case also checks:
 - Verifies: W2, W6 (first two bullets), C6, P1.2 S13, O1-A5.
 - [I] CFG = FULL-NOTED, acknowledged. `set` changes only `gateRetries` to 4. The new file equals the old byte for byte, except that the `gateRetries` value is now `4`. Its comment stays on its line, CRLF line ends stay, the BOM stays, `futureKnob`, `[extra]` and `test[0].retries` stay, and every untouched line keeps its bytes.
 - [I] The result's hash is returned, ST holds the new hash and text, and the state is `ok`.
-- [I] SEAM-HOLD-RN closed (the temporary file flushed, not yet renamed): a `get` from B returns the old bytes' hash. NT holds after.
+- [I] SEAM-HOLD-RN closed (the temporary file flushed, not yet renamed): CFG read directly still has the old bytes. A `get` from B waits for the lock (H8) and then returns the new hash. NT holds after.
 - Runs: [I].
 
 **T-O1-45 How each kind of field is edited**
@@ -658,7 +660,7 @@ Every [I] case also checks:
 
 **T-O1-53 Two sets at once are serialised**
 - Verifies: W2 ("serialised per project"), H8, O1-A5.
-- [I] SEAM-HOLD-RR closed after A's re-read. B's `set` (same `baseHash` H0, other values) is sent and does not re-read while the gate is closed. Opening it: A writes H1. B then re-reads, finds H1, and gets `hashMismatch`. CFG holds A's values.
+- [I] SEAM-HOLD-RR closed after A's re-read. B's `set` (same `baseHash` H0, other values) is sent and waits. Opening it: A writes H1. B then re-reads, finds H1, and gets `hashMismatch`. CFG holds A's values.
 - [P] 50 rounds of two concurrent `set`s with the same `baseHash`: exactly one succeeds each round, and the file always parses to the winner's values.
 - Runs: [I] + [P].
 
@@ -670,7 +672,7 @@ Every [I] case also checks:
 
 **T-O1-55 A crash between the rename and the state write**
 - Verifies: W2, P1.2 R5, the restart path.
-- [I-K] The stand-in daemon is killed at `cfgAfterRename` during a `set` from SMALL to FULL. On restart, CFG holds FULL's bytes, ST still holds SMALL, and the first `get` gives `changedOutside` with SMALL-to-FULL changes. FL fires `read` and a status goes out on that first load (Z8). No temporary file remains.
+- [I-K] A child process is killed at `cfgAfterRename` during a `set` from SMALL to FULL. On restart (a new book), CFG holds FULL's bytes, ST still holds SMALL, and the first `get` gives `changedOutside` with SMALL-to-FULL changes. FL fires `read` and a status goes out on that first load (Z8). ST's own temporary file may remain, as the kill comes while it waits to be renamed. It is ignored (Z24), and the next `acknowledge` and `set` work.
 - Runs: [I-K].
 
 **T-O1-56 A failed write leaves the old file**
@@ -697,7 +699,7 @@ Every [I] case also checks:
 
 **T-O1-59 `projectConfig.acknowledge` with the shown hash**
 - Verifies: P3, H2, O1-A4.
-- [I] CFG = FULL-BOM-CRLF with nothing recorded (`changedOutside`, hash H1). At FC `2026-12-18T09:30:00Z`, `acknowledge { hash: H1 }` returns `{}`. ST is `{ v: 1, hash: H1, text: <FULL-BOM-CRLF exactly, the BOM as U+FEFF and the CRLFs kept>, at: "2026-12-18T09:30:00Z" }`, and the UTF-8 of `text` hashes to H1. One status `ok` goes to A and B, and FL records one `acknowledged`. `view` gives `current` equal to `acknowledged`.
+- [I] CFG = FULL-BOM-CRLF with nothing recorded (`changedOutside`, hash H1). `acknowledge { hash: H1 }` returns `{}`. ST is `{ v: 1, hash: H1, text: <FULL-BOM-CRLF exactly, the BOM as U+FEFF and the CRLFs kept>, at: <the time of the call> }`, and the UTF-8 of `text` hashes to H1. One status `ok` goes to A and B, and FL records one `acknowledged`. `view` gives `current` equal to `acknowledged`.
 - [I] After a restart, the project is `ok` with no status at the first load (Z8).
 - Runs: [I].
 
@@ -757,7 +759,7 @@ Every [I] case also checks:
 - Verifies: P6, P1.1 P2, O1-A6.
 - [S] `app/src/generated/` holds `ProjectConfig`, `ProjectCheck`, `ReviewLevel`, `Escalation`, `ProjectConfigState`, `ProjectConfigStatusParams`, `ConfigChange`, `ConfigProblem`, and the params and results of `get`, `set` and `acknowledge`. P1.0's freshness check passes.
 - [U] `ProjectConfig` serialises with camelCase keys (`defaultMode`, `gateRetries`, `reviewMinimum`, `testFiles`, `checkConfig`, `criticalPaths`, `copyIgnored`, `timeoutMinutes`). `ReviewLevel` is `auto` / `approve` / `inspect`, `Escalation` is `ask` / `showPlan`, `ConfigChange.change` is `added` / `removed` / `changed`, and `ConfigProblem.kind` has exactly P4's nine values. `defaultMode` is A3's `ChatMode` type.
-- [U] The cap constants in `svapna-protocol` equal C3 and C4: 20 checks, 80 for a name, 500 for a command and for install, 260 for a folder, 1 to 60 for the timeout, 1,000 for criteria, 300 for a glob, 200 globs, 0 to 10 for retries, and 1 MiB for the file.
+- [U] The cap constants in `svapna-protocol` equal C3 and C4: 20 checks, 80 for a name, 500 for a command and for install, 260 for a folder, 1 to 60 for the timeout, 1,000 for criteria, 300 for a glob, 200 globs and 0 to 10 for retries. The file's 1 MiB (C8) is a constant of the book, not of the wire (T-O1-22).
 - Runs: [S] + [U].
 
 **T-O1-69 Wire bookkeeping**
@@ -881,11 +883,11 @@ Every [I] case also checks:
 **T-O1-83 The policy crate's goldens and code stay put**
 - Verifies: Y1, Y2.
 - [S] The files under `crates/policy/tests/a1_golden/` are byte-identical to the merge base, and O1 leaves `crates/policy/src/judge.rs` (`in_home`, `in_or_above_home`) unchanged.
-- Runs: [S].
+- Runs: [S], once for the PR with `git diff` against its base: after the merge there is no merge base to compare with. A1's own golden cases keep the goldens from then on.
 
 **T-O1-84 A write the user allowed is held**
 - Verifies: Y3, S2, P2.4 C2, H4, I3, N1.
-- [I] CFG = SMALL, acknowledged. In a chat on P, Tt calls `write_file` on CFG with SMALL plus `gateRetries = 9`, and the user answers `allowOnce`. The next `view` gives `changedOutside` with `{gateRetries, changed, "3", "9"}`. FL records `read` with the new hash, and a status goes out. The next run's SLOT is SMALL's. The app's `set` gets `configHeld` until `acknowledge`.
+- [I] CFG = SMALL, acknowledged. In a chat on P, Tt calls `write_file` on CFG with SMALL plus `gateRetries = 9`, and the user answers `allowOnce`. The next `view` gives `changedOutside` with `{gateRetries, changed, "3", "9"}`. FL records `read` with the new hash, and a status goes out. The next run's SLOT is SMALL's (PR2). The app's `set` gets `configHeld` until `acknowledge`.
 - [I] The same through `run_shell` with a command that writes CFG without naming it (`cp new.toml "$(cat p.txt)"`), answered `allowOnce`: the same holding.
 - Runs: [I].
 
@@ -911,7 +913,7 @@ Every [I] case also checks:
 
 **T-O1-86 "Has criteria"**
 - Verifies: I2, C3, Q12.
-- [U] `has_criteria` is false for `""`, `"   "` and `"\r\n\t"`, and true for `"x"` and `" x "`.
+- [U] "Has criteria" is false for `""`, `"   "` and `"\r\n\t"`, and true for `"x"` and `" x "`. PR1 has no function for it, so the case checks the trimmed value `get` returns; X2 and its readers test their own use.
 - [U] The values `view` returns are the protocol's `ProjectConfig` type (one type, P6).
 - Runs: [U].
 
@@ -925,7 +927,7 @@ Every [I] case also checks:
 **T-O1-88 Paths and the summary builder for readers**
 - Verifies: I4, I5.
 - [U] I4's paths equal T-O1-01's. For a path `p`, a caller can tell `p == config path` or `p == state path` from any other path under SH (for example `rules/<P>.toml`, `projects/<P>.json`).
-- [U] I5 is callable with values and a budget and no home, book or clock.
+- [U] I5 is callable with values and a budget and no home, book or clock (PR2).
 - Runs: [U].
 
 ---
