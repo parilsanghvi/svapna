@@ -153,13 +153,14 @@ fn component_matches(toks: &[Tok], key: &str) -> bool {
     toks[t..].iter().all(|tok| *tok == Tok::Star)
 }
 
-/// Whether `text` is a glob a project config may hold: one that compiles and stays below the clone root (O1 C4).
+/// Whether `text` is a glob a project config may hold: one that compiles and stays below the clone root (O1 C4, C5).
 #[must_use]
 pub fn validate_repo_glob(text: &str) -> bool {
     let body = text.strip_prefix(is_sep).unwrap_or(text);
     let body = body.strip_suffix(is_sep).unwrap_or(body);
     text.trim() == text
         && !text.contains(':')
+        && !text.chars().any(|c| c.is_control() && c != '\t')
         && text.split(is_sep).next() != Some("~")
         && body.split(is_sep).all(|comp| !comp.is_empty())
         && body.split(is_sep).any(|comp| comp != ".")

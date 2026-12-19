@@ -2,14 +2,15 @@
 
 use std::sync::Arc;
 
-use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
-use svapna_agent::{ProjectConfigBook, ProjectConfigError, ProjectConfigEvent, gate};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use svapna_agent::{
+    ProjectConfigBook, ProjectConfigError, ProjectConfigEvent, config_from_wire, gate,
+};
 use svapna_protocol::{
     InvalidParamsReason, ProjectConfigAcknowledgeParams, ProjectConfigAcknowledgeResult,
-    ProjectConfigGetParams, ProjectConfigSetParams, ProjectConfigSetResult,
-    ProjectConfigStatusParams, method,
+    ProjectConfigGetParams, ProjectConfigSetResult, ProjectConfigStatusParams, method,
 };
 use svapna_store::{ChatId, ProjectId, Store, StoreError, rfc3339_utc};
 
@@ -113,13 +114,23 @@ pub async fn get(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatE
     with_project(shared, &p.project_id, |book, project| Ok(book.get(project))).await
 }
 
+/// `ProjectConfigSetParams` with the values as sent, so a wrong one is named (W5).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetParams {
+    project_id: String,
+    base_hash: Option<String>,
+    config: Map<String, Value>,
+}
+
 /// `projectConfig.set` (P2).
 /// # Errors
 /// `unknownProject`, `invalidConfig`, `configHeld`, `configUnreadable`, `hashMismatch`, or a failed write.
 pub async fn set(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
-    let p: ProjectConfigSetParams = params_as(params)?;
+    let p: SetParams = params_as(params)?;
     with_project(shared, &p.project_id, move |book, project| {
-        book.set(project, p.base_hash.as_deref(), &p.config)
+        let config = config_from_wire(&p.config)?;
+        book.set(project, p.base_hash.as_deref(), &config)
             .map(|hash| ProjectConfigSetResult { hash })
     })
     .await
