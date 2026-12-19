@@ -10,14 +10,14 @@ use std::sync::{Arc, Mutex};
 use svapna_policy::GuardResult;
 use svapna_protocol::{
     ChatEvent, GateChange, GateCheck, GateCheckResult, GateLayer, GateLayerKind, GateLayerState,
-    HarnessNoteKind,
+    GateNotRunReason, HarnessNoteKind,
 };
 use svapna_winsys::fsinfo;
 
 pub(crate) use book::{ANSWERED_FIELDS, STARTED_FIELDS, started_fields};
 pub use book::{
-    GateBook, GateCard, GateEnd, GatePass, GateRun, answered_fields, mark_done_answer, mirror,
-    task_gate,
+    GateBook, GateCard, GateEnd, GatePass, GateRun, answered_fields, denied_layers,
+    mark_done_answer, mirror, task_gate,
 };
 pub use config_edits::{
     CONFIG_BASELINE_TYPE, CONFIG_EDITED_TYPE, CONFIG_HASH_FIELD, CONFIG_STATE_FIELD,
@@ -109,6 +109,8 @@ pub enum StartFault {
     TooLong,
     /// E2: the held keys.
     Keys,
+    /// U2: what it runs changed while its prompt waited.
+    TargetChanged,
 }
 
 impl StartFault {
@@ -119,7 +121,7 @@ impl StartFault {
             StartRefusal::Command(_) => Self::TooLong,
             StartRefusal::KeysUnreadable => Self::Keys,
             StartRefusal::ShellGone(_) => Self::Shell("not found".to_owned()),
-            StartRefusal::Folder => Self::Folder(folder.to_owned()),
+            StartRefusal::Folder => folder_fault(folder),
             StartRefusal::Launch(e) => Self::Shell(match e.kind() {
                 std::io::ErrorKind::NotFound => "not found".to_owned(),
                 std::io::ErrorKind::PermissionDenied => "access denied".to_owned(),
@@ -137,6 +139,9 @@ impl StartFault {
             Self::Shell(kind) => format!("the shell could not be started: {kind}"),
             Self::TooLong => "its command is too long to run".to_owned(),
             Self::Keys => "svapna couldn't read the keys it holds, so it can't make sure they stay out of the check's environment".to_owned(),
+            Self::TargetChanged => {
+                "a file it runs changed while the user was being asked about it".to_owned()
+            }
         }
     }
 }
@@ -226,6 +231,12 @@ pub fn folder_rel(folder: &str) -> String {
         .join("/")
 }
 
+/// C3's fault for a check in `rel`.
+#[must_use]
+pub fn folder_fault(rel: &str) -> StartFault {
+    StartFault::Folder(if rel.is_empty() { "." } else { rel }.to_owned())
+}
+
 /// C3: whether every component from the clone's root down to the check's folder is a real folder.
 #[must_use]
 pub fn folder_usable(root: &Path, rel: &str) -> bool {
@@ -258,6 +269,17 @@ pub fn layer_of(layer: GateLayerKind, checks: Vec<GateCheck>, stopped: bool) -> 
         layer,
         state,
         reason: None,
+        checks,
+    }
+}
+
+/// The record of a layer whose check the user denied, after `checks` ran (U4).
+#[must_use]
+pub fn denied_layer(layer: GateLayerKind, checks: Vec<GateCheck>) -> GateLayer {
+    GateLayer {
+        layer,
+        state: GateLayerState::NotRun,
+        reason: Some(GateNotRunReason::Denied),
         checks,
     }
 }
