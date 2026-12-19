@@ -3230,7 +3230,7 @@ Test-Case 'T-P1.0-305..307 (unit)' '#[path] may leave the crate and selects pair
     $live = Get-LiveMap
     if (@($live.Unmappable).Count) { "305: the live tree has unmappable targets: $(@($live.Unmappable) -join '; ')" }
     $sel = Get-LiveSelection @(New-Rec 'crates/agent/tests/p2_2/h.rs')
-    $want = @('svapna-agent/i187', 'svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-agent/perf_probe', 'svapna-agent/perf_same', 'svapna-daemon/p2_2', 'svapna-daemon/perf_log', 'svapna-policy/a1') | Sort-Object
+    $want = @('svapna-agent/i187', 'svapna-agent/o2', 'svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-agent/perf_probe', 'svapna-agent/perf_same', 'svapna-daemon/p2_2', 'svapna-daemon/perf_log', 'svapna-policy/a1') | Sort-Object
     if ((@($sel.TestPairs) -join ',') -cne ($want -join ',') -or @($sel.TestCrates).Count) { "305: crates/agent/tests/p2_2/h.rs selects whole '$(@($sel.TestCrates) -join ', ')' and pairs '$(@($sel.TestPairs) -join ', ')', expected only '$($want -join ', ')'" }
     foreach ($m in @('include!("gen/a.rs")', 'include_str!("gen/b.rs")', 'include_bytes!("gen/c.rs")')) {
         $f = New-WFiles
