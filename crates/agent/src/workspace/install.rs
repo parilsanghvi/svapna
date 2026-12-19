@@ -228,10 +228,8 @@ pub(super) fn install(
     };
     if !emptied {
         record.install = Some(result);
-        return Settled::Failed(
-            record,
-            "the project's install left a process running that svapna couldn't stop".to_owned(),
-        );
+        // The agent can read a failed workspace's message, and it isn't told about the install.
+        return Settled::Failed(record, "a process in it couldn't be stopped".to_owned());
     }
     settle(job, record, result, started)
 }
@@ -293,7 +291,7 @@ fn settle(
             Settled::Kept(*record)
         }
         Err(WorkspaceError::Cancelled) => Settled::Cancelled,
-        Err(e) => Settled::Failed(record, format!("the project's install: {e}")),
+        Err(e) => Settled::Failed(record, format!("its files couldn't be put in order: {e}")),
     }
 }
 
