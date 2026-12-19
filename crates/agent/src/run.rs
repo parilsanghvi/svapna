@@ -1,6 +1,7 @@
 //! The agent loop (P1.4 L1 to L7, H1 to H8; P2.4 L1 to L10, A1 to A7, N1 to N4); every event is stored before it is sent (N3).
 
 mod call;
+mod onboarding;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -254,6 +255,19 @@ pub struct RunSettings {
     pub meter_provider: svapna_store::Provider,
 }
 
+/// Which loop a run takes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RunMode {
+    /// A chat's task.
+    #[default]
+    Chat,
+    /// An onboarding chat's one run (O7 R), which stores its own first record and task.
+    Onboarding {
+        /// `onboarding.md`'s version, for the task record.
+        prompt_version: u32,
+    },
+}
+
 /// Everything one run needs.
 pub struct TaskRun {
     /// The store.
@@ -268,6 +282,8 @@ pub struct TaskRun {
     pub chat_id: ChatId,
     /// The task this run belongs to.
     pub task_id: String,
+    /// Which loop it takes.
+    pub mode: RunMode,
     /// The chat folder, as picked.
     pub folder: PathBuf,
     /// svapna home, which the tools never read (F3).
@@ -727,37 +743,56 @@ impl Recorder {
         model_copy: &ToolOutcome,
         display: String,
     ) -> Result<(), Fault> {
+        let record = Self::result_event(call, outcome, model_copy, display);
+        self.put_result(call, record).await
+    }
+
+    async fn put_result(
+        &mut self,
+        call: &TurnCall,
+        (event, mut stored): (ChatEvent, Map<String, Value>),
+    ) -> Result<(), Fault> {
+        if let Some(action) = self.verdicted.remove(&call.call_id) {
+            stored.insert(crate::auto::book::ACTION_FIELD.to_owned(), action);
+        }
+        self.put(event, stored).await.map(|_| ())
+    }
+
+    /// A result's event with its stored-only model copy (G1).
+    fn result_event(
+        call: &TurnCall,
+        outcome: ToolResultOutcome,
+        model_copy: &ToolOutcome,
+        display: String,
+    ) -> (ChatEvent, Map<String, Value>) {
         let mut stored = Map::new();
         stored.insert(
             MODEL_COPY_FIELD.to_owned(),
             serde_json::to_value(model_copy).unwrap_or(Value::Null),
         );
-        if let Some(action) = self.verdicted.remove(&call.call_id) {
-            stored.insert(crate::auto::book::ACTION_FIELD.to_owned(), action);
-        }
-        self.put(
-            ChatEvent::ToolResult {
-                call_id: call.call_id.clone(),
-                name: call.name.clone(),
-                outcome,
-                display,
-            },
-            stored,
-        )
-        .await
-        .map(|_| ())
+        let event = ChatEvent::ToolResult {
+            call_id: call.call_id.clone(),
+            name: call.name.clone(),
+            outcome,
+            display,
+        };
+        (event, stored)
     }
 
     /// A `notRun` result (L3, V2, G1): Gemini gets an error with the text.
-    async fn not_run(&mut self, call: &TurnCall, text: String) -> Result<(), Fault> {
+    fn not_run_event(call: &TurnCall, text: String) -> (ChatEvent, Map<String, Value>) {
         let display = format!("{}: not run", tools::text::one_line(&call.name, 40));
-        self.result(
+        Self::result_event(
             call,
             ToolResultOutcome::NotRun,
             &ToolOutcome::Error { message: text },
             display,
         )
-        .await
+    }
+
+    /// Stores a `notRun` result.
+    async fn not_run(&mut self, call: &TurnCall, text: String) -> Result<(), Fault> {
+        self.put_result(call, Self::not_run_event(call, text)).await
     }
 }
 
@@ -1362,6 +1397,132 @@ impl Loop {
         }
     }
 
+    /// Stores `messageEnded` for a turn that started a message (G3).
+    async fn end_message(&mut self, turn: &Turn) -> Result<(), Fault> {
+        let Some(id) = &turn.message_id else {
+            return Ok(());
+        };
+        let finish_reason = match &turn.ending {
+            Ending::Finished(reason) => reason.clone(),
+            Ending::Error(_) => "error".to_owned(),
+            Ending::Cancelled => INTERRUPTED_BY_USER.to_owned(),
+        };
+        self.rec
+            .put(
+                ChatEvent::MessageEnded {
+                    message_id: id.clone(),
+                    finish_reason,
+                },
+                Map::new(),
+            )
+            .await
+            .map(|_| ())
+    }
+
+    /// A provider error's stop (L7), with `notRun` for the turn's calls.
+    async fn provider_stop(
+        &mut self,
+        calls: &[TurnCall],
+        error: &ProviderError,
+    ) -> Result<RunOutcome, Fault> {
+        let reason = copy::provider_reason(error);
+        for call in calls {
+            self.rec
+                .not_run(call, copy::not_run_stopped(reason))
+                .await?;
+        }
+        let message = copy::provider_copy(error, &self.settings.model);
+        self.rec.stop(reason, message).await
+    }
+
+    /// The results of a turn that failed layer 1 (V2, G5): the error of each invalid call, `notRun` for the rest.
+    async fn invalid_turn(
+        &mut self,
+        calls: &[TurnCall],
+        results: &[Option<String>],
+        malformation: Option<&str>,
+    ) -> Result<(), Fault> {
+        for (call, error) in calls.iter().zip(results) {
+            match error {
+                Some(e) => {
+                    let display =
+                        format!("{}: invalid call", tools::text::one_line(&call.name, 40));
+                    self.rec
+                        .result(
+                            call,
+                            ToolResultOutcome::Error,
+                            &ToolOutcome::Error { message: e.clone() },
+                            display,
+                        )
+                        .await?;
+                }
+                None => {
+                    self.rec
+                        .not_run(call, copy::not_run_invalid_turn(malformation))
+                        .await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The re-ask after a layer 1 failure (V2), or the stop once the re-asks ran out (V3, F5, H2).
+    async fn reask(
+        &mut self,
+        reasks: &mut u32,
+        errors: &[String],
+    ) -> Result<Option<RunOutcome>, Fault> {
+        let joined = errors.join("; ");
+        if *reasks >= self.settings.layer1_retries {
+            return self
+                .rec
+                .stop(
+                    StopReason::Layer1RetriesExhausted,
+                    copy::layer1_exhausted(&joined),
+                )
+                .await
+                .map(Some);
+        }
+        *reasks += 1;
+        self.rec
+            .put(
+                ChatEvent::Layer1Reask {
+                    attempt: *reasks,
+                    error: joined,
+                },
+                Map::new(),
+            )
+            .await?;
+        self.rec
+            .log(json!({
+                "type": "layer1Reask",
+                "taskId": self.rec.task_id,
+                "attempt": *reasks,
+                "errors": errors,
+            }))
+            .await;
+        Ok(None)
+    }
+
+    /// K2's stop after the third identical failure, with `notRun` for the turn's later calls.
+    async fn repeated_stop(
+        &mut self,
+        call: &TurnCall,
+        args: &str,
+        rest: &[TurnCall],
+    ) -> Result<RunOutcome, Fault> {
+        let reason = StopReason::RepeatedToolFailure;
+        for later in rest {
+            self.rec
+                .not_run(later, copy::not_run_stopped(reason))
+                .await?;
+        }
+        let shown = tools::text::one_line(args, 200);
+        self.rec
+            .stop(reason, copy::repeated_failure(&call.name, &shown))
+            .await
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "the loop's turn order (G3) reads best as one sequence"
@@ -1461,22 +1622,7 @@ impl Loop {
             let started_at = self.rec.now_rfc3339();
             let turn = self.model_call(request).await?;
             self.account(&turn, started_at).await;
-            if let Some(id) = &turn.message_id {
-                let finish_reason = match &turn.ending {
-                    Ending::Finished(reason) => reason.clone(),
-                    Ending::Error(_) => "error".to_owned(),
-                    Ending::Cancelled => INTERRUPTED_BY_USER.to_owned(),
-                };
-                self.rec
-                    .put(
-                        ChatEvent::MessageEnded {
-                            message_id: id.clone(),
-                            finish_reason,
-                        },
-                        Map::new(),
-                    )
-                    .await?;
-            }
+            self.end_message(&turn).await?;
             // Layer 1 (V1, V2, G5): every call of the turn is checked first.
             let failure = match &turn.ending {
                 // P1.5 S3, S4: what was produced stays; every unanswered call gets `notRun`.
@@ -1486,16 +1632,7 @@ impl Loop {
                     let results: Vec<Option<String>> = turn.calls.iter().map(|_| None).collect();
                     Some((errors, results, Some(copy::MALFORMED_TOOL_CALL)))
                 }
-                Ending::Error(e) => {
-                    let reason = copy::provider_reason(e);
-                    for call in &turn.calls {
-                        self.rec
-                            .not_run(call, copy::not_run_stopped(reason))
-                            .await?;
-                    }
-                    let message = copy::provider_copy(e, &self.settings.model);
-                    return self.rec.stop(reason, message).await;
-                }
+                Ending::Error(e) => return self.provider_stop(&turn.calls, e).await,
                 Ending::Finished(_) if turn.calls.is_empty() => {
                     // P2.5 R1: one reminder per task, in the same run, before any `waiting`.
                     if !self.cancel.is_cancelled() && self.reminder_due().await {
@@ -1529,56 +1666,11 @@ impl Loop {
                 }
             };
             if let Some((errors, results, malformation)) = failure {
-                for (call, error) in turn.calls.iter().zip(&results) {
-                    match error {
-                        Some(e) => {
-                            let display =
-                                format!("{}: invalid call", tools::text::one_line(&call.name, 40));
-                            self.rec
-                                .result(
-                                    call,
-                                    ToolResultOutcome::Error,
-                                    &ToolOutcome::Error { message: e.clone() },
-                                    display,
-                                )
-                                .await?;
-                        }
-                        None => {
-                            self.rec
-                                .not_run(call, copy::not_run_invalid_turn(malformation))
-                                .await?;
-                        }
-                    }
-                }
-                let joined = errors.join("; ");
-                // V3, F5, H2: the turn that exhausts layer 1 gets no re-ask.
-                if reasks >= self.settings.layer1_retries {
-                    return self
-                        .rec
-                        .stop(
-                            StopReason::Layer1RetriesExhausted,
-                            copy::layer1_exhausted(&joined),
-                        )
-                        .await;
-                }
-                reasks += 1;
-                self.rec
-                    .put(
-                        ChatEvent::Layer1Reask {
-                            attempt: reasks,
-                            error: joined,
-                        },
-                        Map::new(),
-                    )
+                self.invalid_turn(&turn.calls, &results, malformation)
                     .await?;
-                self.rec
-                    .log(json!({
-                        "type": "layer1Reask",
-                        "taskId": self.rec.task_id,
-                        "attempt": reasks,
-                        "errors": errors,
-                    }))
-                    .await;
+                if let Some(stopped) = self.reask(&mut reasks, &errors).await? {
+                    return Ok(stopped);
+                }
                 continue;
             }
             reasks = 0;
@@ -1608,17 +1700,7 @@ impl Loop {
                 }
                 let args = canonical_json(&Value::Object(call.args.clone()));
                 if repeat.observe(&call.name, &args, !ok) {
-                    let reason = StopReason::RepeatedToolFailure;
-                    for rest in &turn.calls[i + 1..] {
-                        self.rec
-                            .not_run(rest, copy::not_run_stopped(reason))
-                            .await?;
-                    }
-                    let shown = tools::text::one_line(&args, 200);
-                    return self
-                        .rec
-                        .stop(reason, copy::repeated_failure(&call.name, &shown))
-                        .await;
+                    return self.repeated_stop(call, &args, &turn.calls[i + 1..]).await;
                 }
             }
             at_boundary = true;
@@ -1635,6 +1717,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         clock,
         chat_id,
         task_id,
+        mode,
         folder,
         home,
         global_excludes,
@@ -1703,7 +1786,11 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         services,
         task_start,
     };
-    let outcome = agent.run().await.unwrap_or(RunOutcome::Failed);
+    let outcome = match mode {
+        RunMode::Chat => agent.run().await,
+        RunMode::Onboarding { prompt_version } => agent.run_onboarding(prompt_version).await,
+    }
+    .unwrap_or(RunOutcome::Failed);
     // A store failure leaves the run cut off for the next repair (P1.5 R2, H38); `stopped` until then.
     if !agent.rec.finished && set_state(ChatState::Stopped).await {
         let last = store.last_seq(&chat_id).unwrap_or(0);
@@ -1715,6 +1802,24 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
     RunEnd {
         outcome,
         history: agent.rec.history,
+    }
+}
+
+/// Appends one record of a close stored as a unit and gives it back with its seq; a failure is left to repair.
+fn append_record(
+    store: &Store,
+    chat: &ChatId,
+    mut body: Map<String, Value>,
+) -> Option<(u64, Map<String, Value>)> {
+    match store.append_message_quiet(chat, &body) {
+        Ok(seq) => {
+            body.insert("seq".to_owned(), Value::from(seq));
+            Some((seq, body))
+        }
+        Err(e) => {
+            tracing::error!(chat = %chat, error = %e, "a chat record could not be stored; the run stops");
+            None
+        }
     }
 }
 

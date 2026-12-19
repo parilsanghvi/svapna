@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use svapna_judge::{
@@ -10,7 +11,7 @@ use svapna_judge::{
 };
 use svapna_policy::{
     Action, Context, Decision, EnvVars, KnownRun, Mode, MountTable, ReasonKind, RuleDraft,
-    RulePattern, Verdict,
+    RulePattern, ToolClass, Verdict,
 };
 use svapna_protocol::{
     AutoClass, AutoDegraded, AutoOutcome, AutoStage, BlockEntry, ChatEvent, ChatMode, JudgeCause,
@@ -20,7 +21,9 @@ use svapna_protocol::{
 use svapna_provider::ToolOutcome;
 use tokio::sync::{oneshot, watch};
 
-use super::{AnswerRequest, Fault, Loop, OpenAsk, RunWorkspace, TurnCall, Writable, blocking};
+use super::{
+    AnswerRequest, Fault, Loop, OpenAsk, RunServices, RunWorkspace, TurnCall, Writable, blocking,
+};
 use crate::auto::book::{VERDICT_KEY_FIELD, VERDICT_SUMMARY_FIELD};
 use crate::auto::scripts::{self, Hasher, Predicate, RunFile, ViewSources};
 use crate::auto::{self, EngineCall, Resolved, StoreMeter};
@@ -28,7 +31,7 @@ use crate::permit::{self, INIT_DECLINED, TARGET_CHANGED, USER_DENIED};
 use crate::rules::RulesView;
 use crate::shell::{self, HeldKeys, RunRequest, Timeout};
 use crate::tools::files::Target;
-use crate::tools::paths::{PathError, Sandbox, is_secret_path};
+use crate::tools::paths::{PathError, RefusedEntry, Sandbox, is_secret_path};
 use crate::tools::{
     self, EDIT_FILE, LIST, READ_FILE, RUN_SHELL, SEARCH, ToolContext, ToolRun, WRITE_FILE, edit,
     write,
@@ -39,13 +42,13 @@ use crate::workspace::scripts::ScriptGit;
 pub const INIT_STARTED: &str = "initStarted";
 
 /// A call's result and the fields its `toolCall` log record adds.
-struct Done {
-    run: ToolRun,
+pub(super) struct Done {
+    pub(super) run: ToolRun,
     log: Map<String, Value>,
 }
 
 impl Done {
-    fn of(run: ToolRun) -> Self {
+    pub(super) fn of(run: ToolRun) -> Self {
         Self {
             run,
             log: Map::new(),
@@ -251,6 +254,18 @@ enum Init {
     Stopped,
 }
 
+/// A tool run as the model gets it (G1).
+pub(super) fn model_copy(run: &ToolRun) -> ToolOutcome {
+    let text = run.model_text.clone();
+    if run.ok {
+        ToolOutcome::Ok {
+            output: Value::String(text),
+        }
+    } else {
+        ToolOutcome::Error { message: text }
+    }
+}
+
 /// The tools a read-only chat never runs (N1).
 fn writes(name: &str) -> bool {
     matches!(name, EDIT_FILE | WRITE_FILE | RUN_SHELL)
@@ -343,7 +358,137 @@ fn read_sandbox(
     })
 }
 
+/// A read an onboarding run refuses by its own rule, not the engine's (O7 D1, D3).
+#[derive(Debug, Clone, Copy)]
+enum ReadDenial {
+    OutsideClone,
+    WouldAsk,
+    Secret,
+}
+
+impl ReadDenial {
+    /// The `onboarding` field of its `permission` record (O7 D5).
+    const fn name(self) -> &'static str {
+        match self {
+            Self::OutsideClone => "outsideClone",
+            Self::WouldAsk => "wouldAsk",
+            Self::Secret => "secret",
+        }
+    }
+
+    /// What the model is told (O7 D4).
+    const fn text(self) -> &'static str {
+        match self {
+            Self::OutsideClone => {
+                "denied: this run reads only inside the project's private copy, and this path is outside it."
+            }
+            Self::WouldAsk => {
+                "denied: reading this needs the user's permission, and this run can't ask for it."
+            }
+            Self::Secret => "denied: this is a secret file, and this run never reads secret files.",
+        }
+    }
+}
+
+/// Whether the project has a read rule that an entry of a walk must be judged by (O7 D6).
+fn has_read_limits(rules: &RulesView) -> bool {
+    rules.state == RulesState::Unreadable
+        || rules
+            .rules
+            .rules()
+            .iter()
+            .any(|r| r.class == ToolClass::Read && r.verdict != Decision::Allow)
+}
+
+/// O7 D6: each entry of a walk judged as a read of it would be, with nothing prompting; a hard link or a link out is the tool's own to mark or skip.
+fn refused_entry(services: Arc<RunServices>, judged: Judged) -> RefusedEntry {
+    let Judged { context, rules, .. } = judged;
+    let limited = has_read_limits(&rules);
+    Arc::new(move |path, link| {
+        if !limited {
+            return false;
+        }
+        let action = Action::Read {
+            path: path.to_string_lossy().into_owned(),
+        };
+        let verdict = permit::judge(&services.engine, &action, Mode::Ask, &rules, &context);
+        let has = |kind| verdict.reasons.iter().any(|r| r.kind == kind);
+        if has(ReasonKind::UserDeny) || has(ReasonKind::UserAsk) {
+            return true;
+        }
+        verdict.decision != Decision::Allow && !link && !has(ReasonKind::HardLink)
+    })
+}
+
 impl Loop {
+    /// One read of an onboarding run (O7 D): inside the clone or refused before the engine is asked, judged in `Mode::Ask`, and never a prompt.
+    pub(super) async fn onboarding_read(&self, call: &TurnCall) -> Done {
+        let name = call.name.as_str();
+        let action = permit::action_of(name, &call.args, self.services.shell.kind);
+        let Some(Action::Read { path }) = &action else {
+            return failure(name, "this run can only read", "invalid call");
+        };
+        let sandbox = Sandbox::with_base(&self.workspace.root, &self.workspace.root, &self.home);
+        let (checked, input) = (sandbox.clone(), path.clone());
+        match blocking(move || checked.contained(&input)).await {
+            Some(Ok(())) => {}
+            Some(Err(e)) if !e.is_refusal() => return failure(name, &e.to_string(), "failed"),
+            _ => {
+                return self
+                    .deny_read(call, ReadDenial::OutsideClone, &asks())
+                    .await;
+            }
+        }
+        let judged = self
+            .engine(&Action::Read { path: path.clone() }, Mode::Ask, false)
+            .await;
+        match judged.verdict.decision {
+            Decision::Allow => {}
+            Decision::Deny => {
+                self.log_decision(call, Decision::Deny, &judged.verdict, None)
+                    .await;
+                return denied(name, &judged.verdict);
+            }
+            Decision::Ask | Decision::Judge => {
+                return self
+                    .deny_read(call, ReadDenial::WouldAsk, &judged.verdict)
+                    .await;
+            }
+        }
+        let leads_to_secret = permit::judged_path(&judged.verdict)
+            .is_some_and(|p| svapna_policy::is_secret_path(&sandbox.relative(Path::new(&p))));
+        if leads_to_secret || sandbox.names_secret(path) {
+            return self
+                .deny_read(call, ReadDenial::Secret, &judged.verdict)
+                .await;
+        }
+        self.log_decision(call, Decision::Allow, &judged.verdict, None)
+            .await;
+        let ctx = ToolContext {
+            sandbox: sandbox.with_entry_rule(refused_entry(Arc::clone(&self.services), judged)),
+            global_excludes: self.global_excludes.clone(),
+        };
+        let stop = self.stop_check();
+        let (tool, args) = (call.name.clone(), call.args.clone());
+        blocking(move || Done::of(tools::run_with_stop(&ctx, &tool, &args, &stop)))
+            .await
+            .unwrap_or_else(|| failure(name, "the tool failed unexpectedly", "failed"))
+    }
+
+    /// Logs and answers a read the run refuses itself (O7 D4, D5).
+    async fn deny_read(&self, call: &TurnCall, denial: ReadDenial, verdict: &Verdict) -> Done {
+        let mut record = permit::log_record_as(
+            &self.rec.task_id,
+            &call.call_id,
+            Decision::Deny,
+            verdict,
+            None,
+        );
+        record["onboarding"] = Value::from(denial.name());
+        self.rec.log(record).await;
+        failure(&call.name, denial.text(), "denied")
+    }
+
     /// Runs one valid call and stores its result (L2, R5, H32); `None` when a Stop ended its prompt (A4).
     pub(super) async fn run_call(&mut self, call: &TurnCall) -> Result<Option<bool>, Fault> {
         let started_at = self.rec.now_rfc3339();
@@ -351,9 +496,27 @@ impl Loop {
         let Some(done) = self.act(call).await? else {
             return Ok(None);
         };
+        let ok = done.run.ok;
+        self.store_done(call, done, started_at, started, None)
+            .await?;
+        Ok(Some(ok))
+    }
+
+    /// The call's `toolCall` log record, then its result; `instead` is stored and shown in place of what the log keeps (O7 R8).
+    pub(super) async fn store_done(
+        &mut self,
+        call: &TurnCall,
+        done: Done,
+        started_at: String,
+        started: Duration,
+        instead: Option<ToolRun>,
+    ) -> Result<(), Fault> {
         let duration_ms =
             u64::try_from(self.clock.now().saturating_sub(started).as_millis()).unwrap_or(u64::MAX);
-        let outcome = if done.run.ok {
+        let mut run = done.run;
+        let full_text = std::mem::take(&mut run.full_text);
+        let run = instead.unwrap_or(run);
+        let outcome = if run.ok {
             ToolResultOutcome::Ok
         } else {
             ToolResultOutcome::Error
@@ -365,7 +528,7 @@ impl Loop {
             "name": call.name,
             "args": call.args,
             "outcome": outcome,
-            "fullResult": done.run.full_text,
+            "fullResult": full_text,
             "startedAt": started_at,
             "durationMs": duration_ms,
         }) {
@@ -374,19 +537,9 @@ impl Loop {
         };
         record.extend(done.log);
         self.rec.log(Value::Object(record)).await;
-        let model_copy = if done.run.ok {
-            ToolOutcome::Ok {
-                output: Value::String(done.run.model_text),
-            }
-        } else {
-            ToolOutcome::Error {
-                message: done.run.model_text,
-            }
-        };
         self.rec
-            .result(call, outcome, &model_copy, done.run.display)
-            .await?;
-        Ok(Some(done.run.ok))
+            .result(call, outcome, &model_copy(&run), run.display)
+            .await
     }
 
     /// Checks of the arguments alone, before any verdict: edit and write sizes and texts (T2, T3), and a command that could never run (L7).
