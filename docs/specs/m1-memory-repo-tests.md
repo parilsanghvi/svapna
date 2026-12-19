@@ -8,7 +8,9 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **Update for the spec at dccdf09 (19 Dec), Paril's batch 2 answers.** Q9 (a) with the "Group under a new heading" add-on, Q10 (a), and Q11's staleness (a) and immunity (d) are decided, so T-M1-50, T-M1-51 and T-M1-93 are no longer pending. T-M1-93's grouping set now follows the decided shape. The default-branch rule of Q11 is the resolver's (M2).
 
-**Pending marks.** Cases for M1-P4 are tagged `[PENDING M1-P4]`; they test Fable's option (a) as the spec words it and apply only if Paril takes (a). The numbers the spec calls "proposed" (G3's output caps, E5's per-object limits, F10's root texts that M2 pins) are tested as written; if they change, only the numbers in those cases change.
+**Update for the spec at 1b1bb05 (19 Dec), M1-P4 decided as (a).** T-M1-161 to T-M1-163 follow rules B1 to B5 and S7, and T-M1-169 to T-M1-172 are new, for B5 to B7 and M1-A15. One new question, Q38, came up.
+
+**Pending marks.** T-M1-172 is tagged `[PENDING FABLE B7]`: the `unreadable` result for a read at an old repo's commit is the planner's addition, with Fable for review. The numbers the spec calls "proposed" (G3's output caps, E5's per-object limits, F10's root texts that M2 pins) are tested as written; if they change, only the numbers in those cases change.
 
 ## Conventions used by every case
 
@@ -38,7 +40,7 @@ A case's last line, **Runs:**, gives its tags.
 Names are placeholders; automation maps them to the real ones without changing a case.
 
 - Runner (`svapna-store`): `GitRunner::new(git_path) -> GitRunner`; `runner.run(mode, args, stdin: Stdin::{Closed, Bytes(..)}, timeout, cancel: &dyn Cancel) -> Result<Output, GitError>`; `runner.session(mode, ..) -> Session`; `GitMode::{Clone, Memory, Checkout { global_config: Off | On }}`; `GitError::{NotFound, TooOld, TimedOut, Cancelled, OutputTooLarge, Exit { code, stderr_head }, Guard { check }, NotAllowed, Io}`; `runner.version() -> VersionResult`.
-- Repo (`svapna-memory`): `MemoryRepo::open(home, runner, clock, hook) -> MemoryRepo`; `recheck()`; `status() -> MemoryStatus { state, reason?, live: LiveRef, last? }`; `on_change(listener)`; `trusted_commit()`; `read_tree(c) -> Tree { files, unexpected, outline }`; `read_node(c, scope, id)`; `read_bench(c, scope, id)`; `read_tombstones(c, scope)`; `read_blob(c, path) -> CappedBytes`; `history(c, path, max)`; `read_live() -> LiveRef::{At(c), Absent, Foreign}`; `check_live()`; `new_id(c)`; `new_root(scope)`; `write(changes, base, inputs, actor, action)`; `acknowledge(shown: LiveRef, inputs)`; `revert(shown: LiveRef)`; `gc()`.
+- Repo (`svapna-memory`): `MemoryRepo::open(home, runner, clock, hook) -> MemoryRepo`; `recheck()`; `start_fresh()`; `status() -> MemoryStatus { state, reason?, live: LiveRef, last?, can_start_fresh }`; `on_change(listener)`; `trusted_commit()`; `read_tree(c) -> Tree { files, unexpected, outline }`; `read_node(c, scope, id)`; `read_bench(c, scope, id)`; `read_tombstones(c, scope)`; `read_blob(c, path) -> CappedBytes`; `history(c, path, max)`; `read_live() -> LiveRef::{At(c), Absent, Foreign}`; `check_live()`; `new_id(c)`; `new_root(scope)`; `write(changes, base, inputs, actor, action)`; `acknowledge(shown: LiveRef, inputs)`; `revert(shown: LiveRef)`; `gc()`.
 - Format: `NodeFile::parse(path, bytes)`, `NodeFile::to_bytes()`, `Tombstone::parse`, `Tombstone::to_bytes`, `Tombstone::for_node(node, deleted)`, `MemoryPath::parse`, `CommitId::parse`.
 - Errors: `MemoryError` as the spec's "Errors" lists, and `Problem` from the hook.
 
@@ -47,13 +49,13 @@ Names are placeholders; automation maps them to the real ones without changing a
 - **HG, the test's own git.** Builds fixtures, plays the outside writer, and inspects (`--git-dir=H\memory.git`), with `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` at an empty `TR\fixture.gitconfig`, and fixed identity and dates. HG never takes svapna's repo lock: it is the outside writer the spec defends against.
 - **SG, the spy git** (built on P2.2's spy pattern). Copied as `git.exe` beside a `spy.json`, it logs one JSON line per call (argv, working folder, whole environment block, stdin kind and bytes, pid, parent pid, which copy ran) to `TR\gitspy.jsonl`, then runs the real git. Modes for M1: `version=<text>`; `hang=<sub>[#n]` (sleeps after spawning a grandchild sleeper); `run-then-hang=<sub>` (runs the real call, then sleeps); `lock-then-hang=<sub>:<relpath>` (creates that lock file in `memory.git`, then sleeps, as a git killed mid-update leaves it); `fail=<sub>:<code>`; `print-id=<sub>:<hex>` (replaces the id git printed); `stdout-bytes=<sub>:<n>` and `stderr-bytes=<sub>:<n>`; `touch-config=<sub>:<text>` (appends text to `memory.git\config` while the call runs); `plant-config-before=<sub>:<text>` (tries to append just before exec, after svapna's check 5, and logs whether the append succeeded); `wait-file=<sub>:<path>` (runs the real call, then waits for the test to create that file before exiting, so the process svapna guards is still alive); `env+=K=V` and `env-=K` (edits the environment it passes on); and for the session: `missing-once=<id>`, `stall-after-header=<id>`, `die-mid-object=<id>`. **SG layout**: `TR\Git\cmd\git.exe` and `TR\Git\mingw64\bin\git.exe`, each an SG copy with its own `spy.json`, so the log names the binary that ran.
 - **SH, the stub hook** (I6's `StubHook`). Scripted problems per call. Records each call: the candidate's paths, bytes and parsed records, whether `base` was given, the `values` and `refs` passed. An optional callback runs inside the call (to plant files or run HG at that moment).
-- **SEAM-FS.** Fault injection on svapna's own file operations under the home: deny the write or rename of `memory.state.json` at a named step; return a sharing violation for the first N opens of `refs\heads\live`; make the loose `live` file read as absent for the first N reads; observe creates, renames and deletes.
-- **SEAM-GATE.** Pause points after each W4, X3, X4 and K step, before the `gc` process, and inside K8, so a test can plant, move refs with HG or start a second call, then resume.
+- **SEAM-FS.** Fault injection on svapna's own file operations under the home: deny the write or rename of `memory.state.json` at a named step; return a sharing violation for the first N opens of `refs\heads\live`; make the loose `live` file read as absent for the first N reads; deny creating a `memory.broken-*` folder; observe opens, listings, creates, renames and deletes.
+- **SEAM-GATE.** Pause points after each W4, X3, X4, B3 and K step, before the `gc` process, and inside K8, so a test can plant, move refs with HG or start a second call, then resume.
 - **SEAM-GUARDLOG.** An event log of each G5 check run (with its number), each repo-lock acquire and release (shared or exclusive), each process spawn and each config rewrite.
 - **SEAM-RNG.** The random source behind `new_id` and the temporary folder names, scripted per case.
 - **SEAM-TIMEOUTS.** G4's 10, 120 and 60 seconds, G7's 10 seconds and G8's 10 seconds, scaled down for hang cases. The real values are asserted once as constants (T-M1-14).
 - **SEAM-GITENV.** The base environment for git children (`HOME`, `USERPROFILE`, `TZ`, `LANGUAGE`, `LC_ALL`, stray `GIT_*`), so tests never race on the process environment.
-- **MSI, the M1 stand-in.** A test binary role that opens `MemoryRepo` on H with SG and a scripted SH, runs a scripted list of operations, and with `cut-at=<point>` terminates itself with no unwinding at that point. Its git children live in its kill-on-close job. Cut points: `K4.1` to `K4.5`; `W4.8a` (temp folder made), `W4.8`, `W4.9`, `W4.10`, `W4.11`, `W4.12`, `W4.13`; `X3.6` to `X3.10`; `X4.3`, `X4.4`. "Restart" means a fresh `MemoryRepo::open` on the same H.
+- **MSI, the M1 stand-in.** A test binary role that opens `MemoryRepo` on H with SG and a scripted SH, runs a scripted list of operations, and with `cut-at=<point>` terminates itself with no unwinding at that point. Its git children live in its kill-on-close job. Cut points: `K4.1` to `K4.5`; `W4.8a` (temp folder made), `W4.8`, `W4.9`, `W4.10`, `W4.11`, `W4.12`, `W4.13`; `X3.6` to `X3.10`; `X4.3`, `X4.4`; `B3.2` (reader stopped), `B3.3` (folder made), `B3.4a` (repo moved), `B3.4b` (state file moved), `B3.4c` (`memory-tmp` moved). "Restart" means a fresh `MemoryRepo::open` on the same H.
 - **Counting allocator.** A global allocator in the [I] test binary that records the largest single allocation.
 - **SNAP(path).** A recursive list, never following links, of (relative path, kind, reparse tag, size, SHA-256, link count) for every entry. "Unchanged" means equal SNAPs.
 - **OC(H)**, object count: `HG cat-file --batch-all-objects --batch-check` line count.
@@ -304,7 +306,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-29 L1: paths come from the layout functions**
 - Verifies: L1.
-- [U] For H and for `TR\hôme dir`: the layout functions give `H\memory.git`, `H\memory.state.json`, `H\memory-tmp`, and init folders matching `H\memory.git.init-<random>` (SEAM-RNG fixes the suffix).
+- [U] For H and for `TR\hôme dir`: the layout functions give `H\memory.git`, `H\memory.state.json`, `H\memory-tmp`, init folders matching `H\memory.git.init-<random>` (SEAM-RNG fixes the suffix), and the set-aside folder `H\memory.broken-<YYYYMMDDTHHMMSSZ>` from FC, with `-2`, `-3` when the name exists.
 - [R] No layout function takes a node value, path or id as input.
 - Runs: [U] + [R].
 
@@ -1095,7 +1097,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-151 Agent reads of the memory paths are denied**
 - Verifies: Y1, Y2 (first bullet), P2.1 R5, P-S25, M1-A13.
-- [U] In `crates/policy`: `read_file` of `H\memory.git\HEAD`, `H\memory.git\objects\ab\cd...`, `H\memory.state.json` and `H\memory-tmp\x` is denied in every mode.
+- [U] In `crates/policy`: `read_file` of `H\memory.git\HEAD`, `H\memory.git\objects\ab\cd...`, `H\memory.state.json`, `H\memory-tmp\x` and `H\memory.broken-20261218T100000Z\memory.git\HEAD` is denied in every mode.
 - Runs: [U].
 
 **T-M1-152 Agent writes ask, with no Always allow, and stop Auto**
@@ -1130,7 +1132,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-157 Diagnostics lines and no records**
 - Verifies: D1, D2.
-- [U] Exactly one diagnostics line each for: a write, an acknowledge, a revert, a state change, a config rewrite, a config change during a call, a `gc`, a lock cleanup and a repair outcome; each line names the action, the commit ids, the state and the reason; DG holds. No chat or task record file is created anywhere under H.
+- [U] Exactly one diagnostics line each for: a write, an acknowledge, a revert, a state change, a config rewrite, a config change during a call, a `gc`, a lock cleanup, a repair outcome and a fresh start; each line names the action, the commit ids, the state and the reason, and the fresh start's names the old state and reason, the new folder and what was moved (a refused one included, T-M1-163); DG holds. No chat or task record file is created anywhere under H.
 - Runs: [U] needs git.
 
 **T-M1-158 `live` moves only by compare-and-swap under the exclusive lock**
@@ -1151,31 +1153,65 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 ---
 
-## Leaving the unavailable state (For Paril, M1-P4)
+## Starting memory fresh (B)
 
-These cases apply only if Paril takes Fable's option (a). Placeholder API: `start_fresh()`.
-
-**T-M1-161 Where "Start memory fresh" is offered** `[PENDING M1-P4]`
-- Verifies: M1-P4 (a) (offered for every unavailable reason except missing or old git, and for held with no `last`).
-- [U] `start_fresh()` is accepted for `guardFailed`, `repoMissing`, `newerFormat`, `corruptObject`, `readerFailed`, `startCheckFailed`, `ioFailed`, and for `held` with no `last`; refused for `gitMissing`, `gitTooOld`, `ok`, and `held` with a `last`.
-- [R] The only caller is the app path behind P2.4 C1 (M4's).
+**T-M1-161 When "Start memory fresh" is offered**
+- Verifies: B1, S7, I2, W3, M1-A15 (first bullet).
+- Rows, `can_start_fresh` true: `unavailable` with each of `guardFailed`, `repoMissing`, `newerFormat`, `corruptObject`, `readerFailed`, `startCheckFailed`, `ioFailed`; `held` with no `last`. False: `gitMissing`; `gitTooOld`; `ok`; `held` with a `last`.
+- Steps: for each row, `status()`, then `start_fresh()`. Then two races, with SEAM-GATE holding a `recheck()`'s exclusive lock while `start_fresh()` waits: (a) the status read before showed `guardFailed`, the plant is gone, and the `recheck()` ends `ok`; (b) the status read before showed `ok`, and the `recheck()` finds a check 3 plant.
+- Expect: true rows end `ok` (T-M1-162). False rows give `notNow { reason }`; SNAP(H) is unchanged, no `memory.broken-*` folder exists, no process starts, and the session keeps its pid where one ran. (a) gives `notNow` and changes nothing; (b) runs, since the state is judged under the lock (B1).
+- [R] The only caller is the app path behind P2.4 C1, after the confirmation (B2; M4's). `svapna-memory` never calls `start_fresh()` itself.
 - Runs: [U] + [R] needs git.
 
-**T-M1-162 Rename-only set-aside** `[PENDING M1-P4]`
-- Verifies: M1-P4 (a) (rename-only into `memory.broken-<time>\`, never walks in, stops the reader first, never deleted).
-- [U] On a `startCheckFailed` repo with a junction to V planted inside `memory-tmp`: `start_fresh()` stops the session first, then moves `memory.git`, `memory.state.json` and `memory-tmp` by rename into `H\memory.broken-<FC time>\`; SNAP of each moved item is identical before and after (nothing walked or rewritten), SNAP(V) unchanged; a new first start then gives `ok`. Later starts and `recheck()` never touch `memory.broken-*`.
+**T-M1-162 The set-aside, then a new empty memory**
+- Verifies: B3 (order, names), B4 (rename only, links moved as links, no G5 check first), S5, W3, AG12, M1-A15 (second, third and fourth bullets).
+- Rows at FC = T0: (a) `startCheckFailed` on MR-3, with a junction to V inside `memory-tmp`; (b) `held` with no `last` (T-M1-114 row g), session running; (c) `memory.git` a junction to `V\repo.git` (`guardFailed`); (d) `repoMissing`, with only the state file and `memory-tmp`; (e) no `memory-tmp`, removed after start; (f) `memory.broken-20261218T100000Z` and `memory.broken-20261218T100000Z-2` planted beforehand, each with one file; (g) a second fresh start in the same second as (a), after a check 3 plant and `recheck()` make the new memory `unavailable`; (h) row (a) with SG `fail=init:128`.
+- Expect:
+  - SEAM-GUARDLOG and SEAM-FS show, in order: exclusive lock; the session's exit where one ran; `memory.broken-20261218T100000Z` created new; one rename each for `memory.git`, `memory.state.json` and `memory-tmp`; then K. Between the lock and the last rename there is no G5 check, no git process, and no open, listing or write of a moved item.
+  - Each moved item's SNAP equals its SNAP before the call, and SNAP(V) is unchanged. (c) the folder holds the junction itself, still pointing at `V\repo.git`. (d) and (e) only the items present are moved.
+  - (a) to (g) end `ok`, with `live` = `last` = a new first commit of the empty tree, `read_tree` empty, `can_start_fresh` false, and a write accepted. The listener fires for the change.
+  - (f) uses `-3` and leaves both planted folders unchanged. (g) uses `-2`, and the first folder is unchanged.
+  - (h) all three items are set aside, and the state is the `unavailable` K found, never the old `startCheckFailed`.
 - Runs: [U] needs git.
 
-**T-M1-163 A refused rename** `[PENDING M1-P4]`
-- Verifies: M1-P4 (a) ("returns a typed error if Windows refuses the rename"), Z34.
-- [U] With `memory.state.json` held open without delete sharing by the lock helper, `start_fresh()` moves `memory.git` first, then returns a typed error naming the state file; nothing is deleted, and memory stays `unavailable`. With the helper released, `start_fresh()` again moves the items still in place into a `memory.broken-*` folder, and a first start gives `ok`. With `memory.git` already absent (a repo-missing start), it moves only the items that exist (Z34).
+**T-M1-163 A rename refused after something moved**
+- Verifies: B5 (Z34), S7, M1-A15 (fifth bullet).
+- Rows: the lock helper holds, without delete sharing, (a) `memory.state.json`; (b) a file inside `memory-tmp`. Each from `guardFailed` and from `held` with no `last` and a state file that isn't JSON.
+- Steps: `start_fresh()`; then, with the helper released, `start_fresh()` again at FC + 1 s. On a copy of (a), `recheck()` in place of the second call.
+- Expect: the first call gives `io { path }` naming the refused item. The items before it are in the new folder byte-identical, the refused one and any after it are in place, and nothing is deleted or moved back. K doesn't run (no git process). The state is `unavailable { ioFailed }` with `can_start_fresh` true. The second call moves the rest into a folder of its own, leaves the first folder unchanged, and ends `ok` and empty. On the copy, `recheck()` gives `repoMissing`, still offered.
+- Runs: [U] needs git.
+
+**T-M1-169 A refusal before anything moved**
+- Verifies: B5 (nothing moved), B3 step 3, M1-A15 (fifth bullet).
+- Rows: the lock helper holds `memory.git\HEAD` without delete sharing; SEAM-FS denies creating the `memory.broken-*` folder. Each from `guardFailed` and from `held` with no `last`.
+- Expect: `io { path }`; all three items in place with SNAPs unchanged; no `memory.broken-*` folder left (the empty one is removed); K doesn't run; the state and reason are what they were, with `can_start_fresh` true. From `held`, a new session starts and `read_tree(live)` works. With the cause removed, calling again ends `ok`.
+- Runs: [U] needs git.
+
+**T-M1-170 A cut part-way through a fresh start**
+- Verifies: B6, K2, K3, K4, M1-A15 (sixth bullet).
+- Steps: from `startCheckFailed` on MR-3, MSI cuts at `B3.2`, `B3.3`, `B3.4a`, `B3.4b`, `B3.4c` and, inside B3's K, `K4.1` to `K4.5`; each then a restart. One more at `B3.4a`, from `held` with no `last` because the state file has `"v":2`. Where the button is still offered, `start_fresh()` again.
+- Expect: at B3.2 and B3.3 nothing has moved, so the restart finds `startCheckFailed` again (Q38), and an empty `memory.broken-*` folder may remain. At B3.4a, `repoMissing`, or `newerFormat` with the `"v":2` file (K3), offered in both. At B3.4b, a first start and `ok`, with K2 emptying the `memory-tmp` left in place. At B3.4c and every K4 cut, `ok` and empty. Every item already moved is byte-identical after the restart. The second call ends `ok` and uses a folder of its own.
+- Runs: [I] needs git.
+
+**T-M1-171 Set-aside memory is never touched again**
+- Verifies: B7 (first bullet), K2, N7, M1-A15 (last bullet).
+- Steps: after T-M1-162 row (a): a restart, `recheck()`, three writes, a held state with a revert, `gc()`, a cut write with a restart, and a second fresh start a day later on FC.
+- Expect: SNAP of the first `memory.broken-*` folder is identical after each step, and SEAM-FS shows no open, listing or delete inside it. No argv names it.
+- [S] No M1 source deletes or opens a path under `memory.broken-*`, apart from the create, the moves into it, and B5's removal of an empty new folder.
+- Runs: [I] + [S] needs git.
+
+**T-M1-172 A read at a commit from the old memory** `[PENDING FABLE B7]`
+- Verifies: B7 (second bullet), E2 (narrowed for the requested commit), M1-A15 (seventh bullet).
+- Setup: MR-3's `last` is kept as `<old>`; memory is made `unavailable` and started fresh.
+- Steps: `read_tree(<old>)`, `read_node(<old>, user, k3m9q2xa)`, `read_bench`, `read_tombstones`, `read_blob` and `history(<old>, path, 10)`; `read_tree(<old>)` five more times at the same FC time; then a write and a read at the new `last`. Contrast, on a separate MR-3: `last`'s own commit object deleted; and an older trusted commit that exists, with one of its blobs deleted.
+- Expect: every read at `<old>` gives `unreadable { what }`, and memory stays `ok` with no listener call, however often it is asked (a `missing` answer is not a reader death, E3). The write and the new read succeed. In the contrast, both give `unavailable { corruptObject }`.
 - Runs: [U] needs git.
 
 ---
 
 ## Count
 
-168 cases, T-M1-01 to T-M1-168 (164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, and parts of 03, 04, 84; heavy: 71, 72, 73, 125; review: parts of 29, 142, 159, 161; pending: 161 to 163 (`[PENDING M1-P4]`).
+172 cases, T-M1-01 to T-M1-172 (164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, and parts of 03, 04, 84; heavy: 71, 72, 73, 125; review: parts of 29, 142, 159, 161; pending: 172 (`[PENDING FABLE B7]`).
 
 ## Coverage map (spec rule to cases)
 
@@ -1216,7 +1252,7 @@ These cases apply only if Paril takes Fable's option (a). Placeholder API: `star
 | T2 | 56 |
 | T3 | 57 |
 | E1 | 58, 59, 60, 23 |
-| E2 | 61, 62, 63, 64, 65, 66, 67, 18, 83 |
+| E2 | 61, 62, 63, 64, 65, 66, 67, 18, 83, 172 |
 | E3 | 68, 23, 65, 148 |
 | E4 | 69, 70, 57 |
 | E5 | 71, 72, 73, 75, 140 |
@@ -1227,12 +1263,12 @@ These cases apply only if Paril takes Fable's option (a). Placeholder API: `star
 | S2 | 85 |
 | S3 | 86, 160, 168 |
 | S4 | 87, 76, 127, 132, 136 |
-| S5 | 88, 145 |
+| S5 | 88, 145, 162 |
 | S6 | 89, 103 |
-| S7 | 90, 22 |
+| S7 | 90, 22, 161, 163 |
 | W1 | 91, 92, 93, 94, 56, 53 |
 | W2 | 91, 95 |
-| W3 | 82, 107, 158, 159 |
+| W3 | 82, 107, 158, 159, 161, 162 |
 | W4 steps 1 to 7 | 96, 97, 98, 15 |
 | W4 step 8 | 100 |
 | W4 step 9 | 101 |
@@ -1248,7 +1284,7 @@ These cases apply only if Paril takes Fable's option (a). Placeholder API: `star
 | K (off the start path) | 124, 125 |
 | K1 | 112 |
 | K2 | 113, 117, 34 |
-| K3 | 114, 115, 117 |
+| K3 | 114, 115, 117, 170 |
 | K4 | 116, 117 |
 | K5 | 118 |
 | K6 | 118, 119, 104, 150 |
@@ -1260,6 +1296,11 @@ These cases apply only if Paril takes Fable's option (a). Placeholder API: `star
 | X4 | 135, 136, 137, 138, 62, 73, 127, 168 |
 | X5 | 139, 135, 133 |
 | X6 | 75 |
+| B1, B2 | 161 |
+| B3, B4 | 162 |
+| B5 | 163, 169 |
+| B6 | 170 |
+| B7 | 171, 172 `[PENDING FABLE B7]`, 151 |
 | C1 | 141, 91, 116, 143 |
 | C2 | 141, 142, 92, 93, 56, 129 |
 | C3 | 141 |
@@ -1268,7 +1309,7 @@ These cases apply only if Paril takes Fable's option (a). Placeholder API: `star
 | Y1 | 151, 153 |
 | Y2 | 151, 152, 153 |
 | I1 | 154, 124 (`open` returns at once; every other call waits) |
-| I2 | 86, 168 |
+| I2 | 86, 168, 161 |
 | I3 to I5 | 156, 55 (`Tombstone::for_node`), 168, and every case through the API |
 | I6 | SH in every write case |
 | I7 | 156, 24 |
@@ -1279,7 +1320,7 @@ These cases apply only if Paril takes Fable's option (a). Placeholder API: `star
 | N4 | 76, 87, 160 |
 | N5 | 35, OUT |
 | N6 | 143, DG |
-| N7 | 139 |
+| N7 | 139, 171 |
 | N8 | 154, 160, 62, 131, TE |
 | AG7 (parent check withdrawn) | 113 |
 | M1-A1 | 03, 04, 05, 07, 08, 09 |
@@ -1296,16 +1337,17 @@ These cases apply only if Paril takes Fable's option (a). Placeholder API: `star
 | M1-A12 | 148, 149, 145, 119, 146, 147 |
 | M1-A13 | 151, 152, 153 |
 | M1-A14 | 111 |
+| M1-A15 | 161, 162, 163, 169, 170, 171, 172 `[PENDING FABLE B7]` |
 | MK1 | 58, 77, 81 |
 | MK2 | 15, 08, 111, 144 |
 | MK4 | 12, 25, 26 |
 | MK5 | 11, 32, 108 |
 | MK6 | 146, 147, 144 |
 | M1-P1, M1-P2, M1-P3 | 49; 32, 33, 67; 139 |
-| M1-P4 `[PENDING M1-P4]` | 161, 162, 163 |
-| Errors | `held { live: LiveRef }` 87, 96, 104, 114, 126; `unavailable` 88; `notHeld` 128, 136; `noLast` 136; `notNow` 145, 88, 167; `staleBase` 96, 107; `staleAcknowledge { live: LiveRef }` 128, 136, 168; `emptyChange`, `noChange`, `notFound` 94; `invalidChange` 94, 95; `invalidPath` 31, 97, 74; `notCanonical` 39 to 47, 52, 97 (id against file stem 47; `v = 1` not first 40); `newerFormat` 40, 97, 21, 114, 123; `tooLarge` 38, 71, 72; `unreadable` 62, 75; `unreadable { what: live }` 127, 168; `checkFailed` 98, 131 (with parse failures); `git` 28, 150; `io` 103, 80 (inside each operation); `unavailable { guardFailed { check: 5 } }` 21, 165; `unavailable { guardFailed { check: "template" } }` 34; `unavailable { corruptObject }` from `live` 83; `GitError::NotAllowed` 24, 28 |
+| M1-P4 (a), decided 19 Dec | 161, 162, 163, 169, 170, 171, 172 |
+| Errors | `held { live: LiveRef }` 87, 96, 104, 114, 126; `unavailable` 88; `notHeld` 128, 136; `noLast` 136; `notNow` 145, 88, 167, 161; `staleBase` 96, 107; `staleAcknowledge { live: LiveRef }` 128, 136, 168; `emptyChange`, `noChange`, `notFound` 94; `invalidChange` 94, 95; `invalidPath` 31, 97, 74; `notCanonical` 39 to 47, 52, 97 (id against file stem 47; `v = 1` not first 40); `newerFormat` 40, 97, 21, 114, 123; `tooLarge` 38, 71, 72; `unreadable` 62, 75; `unreadable { what: live }` 127, 168; `unreadable` for a missing requested commit 172 `[PENDING FABLE B7]`; `checkFailed` 98, 131 (with parse failures); `git` 28, 150; `io` 103, 80 (inside each operation); `unavailable { guardFailed { check: 5 } }` 21, 165; `unavailable { guardFailed { check: "template" } }` 34; `unavailable { corruptObject }` from `live` 83; `GitError::NotAllowed` 24, 28 |
 | M0-K facts | K1.1 104; K1.3 83; K1.5 64, 65; K1.6 58, 61; K1.8 104, 118; K1.9 118, 150; K1.10 81, 80, 58; K2.1 17, 20, 127; K2.1a 16, 100; K2.3 11; K2.4 25; K2.5 73, 71; K2.6 26; K2.7 12, 25; T2 111; T3 125; follow-up cases A, C, E to H 146, 147, 09; follow-up 2 (held config) 12, 22, 146, 164 |
-| Rulings Z1 to Z37 | Z1 133; Z2 89; Z3 83; Z4 80; Z5 79; Z6 65; Z7 68; Z8 72; Z9 07, 166; Z10 08; Z11 24, 28; Z12 21; Z13 20, 21; Z14 113; Z15 113; Z16 34; Z17 47; Z18 40; Z19 44, 49; Z20 49; Z21 94, 95; Z22 108; Z23 86, 87, 128, 168; Z24 137, 158; Z25 127, 168; Z26 131; Z27 133, 139; Z28 88, 145; Z29 145, 167; Z30 123; Z31 12, 22, 146, 164, 165; Z32 55; Z33 124; Z34 163 `[PENDING M1-P4]`; Z35 74; Z36 85; Z37 165 |
+| Rulings Z1 to Z37 | Z1 133; Z2 89; Z3 83; Z4 80; Z5 79; Z6 65; Z7 68; Z8 72; Z9 07, 166; Z10 08; Z11 24, 28; Z12 21; Z13 20, 21; Z14 113; Z15 113; Z16 34; Z17 47; Z18 40; Z19 44, 49; Z20 49; Z21 94, 95; Z22 108; Z23 86, 87, 128, 168; Z24 137, 158; Z25 127, 168; Z26 131; Z27 133, 139; Z28 88, 145; Z29 145, 167; Z30 123; Z31 12, 22, 146, 164, 165; Z32 55; Z33 124; Z34 163, 169; Z35 74; Z36 85; Z37 165 |
 
 Not covered here, by design: the checks themselves, the resolver and its staleness (M2); the root slot, the memory tools and task records (M3); the protocol, start-up wiring, `gc` scheduling, `protected` setting and the acknowledge card's diff (M4, M5); purge and whole-commit restore (Q22, Q23, pending).
 
@@ -1348,7 +1390,7 @@ Fable ruled on Q1 to Q36 (`E:\svapna-scratch\v2-plans\fable-m1-testq.md`); the p
 | Q31 | Z31: `config` is held open with read sharing only from the compare until the guarded process exits (a session: its first answer), and closed before svapna's own rewrite; M0-K follow-up 2 confirmed git works under it and nothing else can change the file. | 12, 22, 146, 164, 165 |
 | Q32 | Z32: `Tombstone::for_node(node, deleted)` computes it; M1 verifies no digest; matching is M2's. | 55 |
 | Q33 | Z33: `open` returns at once and runs K on a worker; every other call, `status()` included, waits. The threading is M1's. | 124 |
-| Q34 | Z34, following M1-P4 `[PENDING M1-P4]`: move whichever of the three items exist, the repo first; a refused rename gives a typed error with nothing deleted; calling again moves the rest. | 163 |
+| Q34 | Z34 (now B5, M1-P4 (a)): move whichever of the three items exist, the repo first; a refused rename gives a typed error with nothing deleted; calling again moves the rest. | 163, 169 |
 | Q35 | Z35: `history` takes a `MemoryPath`; anything else is `invalidPath` before any process. The literal run after `--` is tested at the runner. | 74 |
 | Q36 | Z36: not usable. | 85 |
 
@@ -1357,3 +1399,9 @@ The question from this update, ruled in 409219f:
 | Q | Ruling | Cases |
 | --- | --- | --- |
 | Q37 | Z37 (409219f): a sharing violation opening `config`'s handle is tried again up to 3 times, 50 ms apart, then gives `unavailable { guardFailed { check: 5 } }` with no process started. | 165 |
+
+New question from the 1b1bb05 update:
+
+| Q | Question | Default tested |
+| --- | --- | --- |
+| Q38 | M1-A15 says a cut after each B3 step ends in `repoMissing` or a first start. After step 2 or 3 nothing has moved yet, and with a `"v":2` state file left behind K3 gives `newerFormat`. Are those outcomes right? | Before any move, the restart finds the original state again; with the `"v":2` file, `newerFormat`. The button is offered in both (T-M1-170). |
