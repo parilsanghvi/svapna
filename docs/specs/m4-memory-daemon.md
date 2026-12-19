@@ -1,6 +1,6 @@
 # Spec M4: the daemon and protocol for the Memory View
 
-**Status:** Fable-reviewed together with M5, and Antigravity's review triaged by Fable, 19 Dec 2026 (`fable-m4m5.md`). Every SETTLED item and accepted Antigravity part, and Fable's rulings on the test agent's questions (`fable-m4m5-testq.md`, TQ1 to TQ19), are applied below and listed under "Settled by the reviewer", on Paril's veto list. MD1 to MD10 are accepted, some with conditions. Base: `ca92652` (the V2.4 docs after Paril's last answers of 19 Dec). **Three questions are pending with Paril (M4-P1 to M4-P3).** Until he answers, the recommended option is written in as the provisional default, and marked. He has not reviewed this spec. Plain "Qn" means the deep dive's questions, and plain "Rn" and "An" its settled items. Ids from other specs carry their spec's name: "M1 X3", "M2 GR6", "P2.6 P2".
+**Status:** Fable-reviewed together with M5, and Antigravity's review triaged by Fable, 19 Dec 2026 (`fable-m4m5.md`). Every SETTLED item and accepted Antigravity part, and Fable's rulings on the test agent's questions (`fable-m4m5-testq.md`, TQ1 to TQ20), are applied below and listed under "Settled by the reviewer", on Paril's veto list. MD1 to MD10 are accepted, some with conditions. Base: `ca92652` (the V2.4 docs after Paril's last answers of 19 Dec). **Paril decided M4-P1 to M4-P3 on 19 Dec, each as (a), and they are written in.** Those are answers to questions; he has not reviewed this spec. Plain "Qn" means the deep dive's questions, and plain "Rn" and "An" its settled items. Ids from other specs carry their spec's name: "M1 X3", "M2 GR6", "P2.6 P2".
 
 **Package:** M4 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 7 to 10 and 12; Paril's Q1, Q20 (18 Dec), Q9 with its add-on, Q10, Q11, Q16, Q19, Q21, P2 with its exception, P3, M1-P4, M2-P1, Q22 and Q23 (19 Dec). **Settled items built on:** R9, R20, R21; A4, A5, A11, A15 to A17, A19; P-S1, P-S6 to P-S8, P-S13 to P-S18, P-S20, P-S23, P-S24; P-K3 (on Paril's veto list). **Builds on:** [M1](m1-memory-repo.md), M2 (`m2-memory-checker.md`), M3 (`m3-memory-wake.md`), P1.1 (the wire, W1 to W4), P1.2 (project records), P1.6 I2 and A3 (latest-only notifications), P2.3 E3 (the redaction list), P2.4 C1 (the caller check), P2.6 L1 and P2 (the allow-list; escaping), and V2.3's O1 (the wire bookkeeping this follows).
 
@@ -163,7 +163,7 @@ One notification: `memory.status` (ST2).
   - While `unavailable`, every read is refused with `unavailable`.
   - While held with nothing accepted yet, reads give an empty graph and `commit` is absent (M1 S4). RD4 to RD6, OP6 and OP8 answer `unknownMemory`, and CC1 answers empty lists.
   - Nothing outside the trusted commit and its history is read, except by OC.
-- **RD2 `memory.scopes {}`** returns `{ commit?, scopes: [{ scope, projectPath?, memories, deleted }] }`: the user scope first, then every project folder in the tree, by id. `projectPath` is the record's `lastKnownPath`. At most 1,000, then `more`. What the app does with a project that has no chats is pending with Paril (M4-P3). The user scope is always the first entry, with zeros when it holds nothing or nothing is accepted yet.
+- **RD2 `memory.scopes {}`** returns `{ commit?, scopes: [{ scope, projectPath?, memories, deleted }] }`: the user scope first, then every project folder in the tree, by id. `projectPath` is the record's `lastKnownPath`. At most 1,000, then `more`. The app lists the projects here that have memories but no chats on its "Memory" page (M4-P3 (a)). The user scope is always the first entry, with zeros when it holds nothing or nothing is accepted yet.
 - **RD3 `memory.graph { scope }`** returns `{ commit?, scope, root: [MemoryLink], items: [MemoryItem], linked: [MemoryItem] }`.
   - `root` is the scope root's links in file order. It is empty when there is no `root.md`.
   - `items` is every memory in the scope's `nodes/`, by id.
@@ -277,7 +277,7 @@ A `parent` is `root` or the id of a memory in the same scope. A parent in anothe
   - `orphans` is every memory in the scope that only this one leads to, by id, at most 200 (R21). A memory is an orphan when, without the deleted one, no path of `open` links inside its scope leads to it from the root.
   - `keepUnder` is the parent svapna suggests for them: the memory's own `open` parent nearest to the root, ties by id. Absent with no orphans.
 - **OP7 `memory.delete { base, scope, id, orphans? }`** (R21, Q22 (a)). Removes the memory and every link to it, in every scope (A16), and writes its tombstone with M1's `Tombstone::for_node`.
-  - `orphans` is what to do with the memories only this one leads to (**pending Paril, M4-P2**; provisional default):
+  - `orphans` is what to do with the memories only this one leads to (M4-P2 (a), Paril 19 Dec). The dialog offers both, with keep chosen at first:
     - `{ kind: "keep", under }`: the orphans that the deleted memory linked to with `open` get an `open` link from `under`, in that order. If `under` itself had an `open` link to the deleted memory, they take that link's place; otherwise they go last (WR9). No `conflicts` link becomes `open`. What they lead to stays reachable through them. `under` can't be the deleted memory or an orphan (`badParent`).
     - `{ kind: "delete", count }`: they are all deleted too, each with its own tombstone and with every link to it removed.
   - If there are orphans and no choice, the answer is `wouldOrphan` and nothing is written. An `orphans` choice sent when there are none is ignored. `count` is the whole number of orphans the user was shown, cut or not. If it isn't the number now, the answer is `wouldOrphan` again, so nobody deletes more than they saw.
@@ -304,7 +304,7 @@ A `parent` is `root` or the id of a memory in the same scope. A parent in anothe
 
 - **NT1 Line breaks.** In a body, CRLF and a lone CR become LF. Line breaks at the end are reduced to exactly one LF. A body that isn't empty and has no line break at its end gets one LF. A body of nothing but line breaks becomes empty (M1 F8).
 - **NT2 A `+++` first line** would read as the end of the header. M1 refuses such a body, so M4 refuses the save first with `badBody`, and the app says why.
-- **NT3 Pasted characters** (**pending Paril, M4-P1**; provisional default). Before anything is checked, U+00AD (the soft hyphen) is removed from every text field and the body. A tab becomes 4 spaces in a body and one space in a one-line field.
+- **NT3 Pasted characters** (M4-P1 (a), Paril 19 Dec). Before anything is checked, U+00AD (the soft hyphen) is removed from every text field and the body. A tab becomes 4 spaces in a body and one space in a one-line field. The app shows no message about it.
 - **NT4 Nothing else is changed.** No trimming, no Unicode normalisation, no shortening. Any other character M2 refuses comes back as `badCharacter`, with its field and place (M2 TX1). In a code reference nothing is changed except a soft hyphen in `symbol`. A tab in any of its fields is refused as typed.
 - **NT5 One place.** The daemon does this, not the app, so every window stores the same text. The app shows what was stored by reading the memory again after the save.
 - **NT6 Order.** NT3, then NT1, then NT2, then OP. So a body that only starts with `+++` after cleaning is still `badBody`.
@@ -452,7 +452,7 @@ Through the daemon's test harness over the real pipe, with temporary svapna home
 - **M4-A10 Restore.** Links to a deleted and to a benched memory are dropped and listed. A deleted memory with no parent left needs one. A repeated title is refused, and passes once the draft's title is changed. A dead code reference is refused, and passes once removed.
 - **M4-A11 Races.** Two windows saving at once get one commit and one `staleBase`. An outside commit is seen at a write: every connection gets one `held`, and the write is refused. A write while `starting` is `notReady`. The answer to a save reaches its connection before the status does. A repeated request after a lost answer is `staleBase`, never a second commit.
 - **M4-A12 Accept and undo.** Accepting or undoing another commit than the one shown is `staleChange`, and so is either with another `last` (the case of two windows and a commit put back). Undo works from `absent` and from `foreign`; accepting them is `outsideUnreadable`. An outside commit that fails the checker stays held, with the same problems `checkOutside` listed, and can be undone. Undo works with the key store unreadable and with the project folder gone. A task opened while `checkOutside` runs isn't held up.
-- **M4-A13 Text.** CRLF, a lone CR, trailing line breaks and an empty body store as NT1 says. A `+++` first line is `badBody`. Each NT3 case (pending Paril, M4-P1). A soft hyphen in front of a `+++` first line is removed, and the body is still `badBody`. A tab in a code reference is refused. A zero-width space is refused with its field and offset. A file over M1's 64 KiB is `tooLarge`. What `memory.node` returns after a save equals what was stored.
+- **M4-A13 Text.** CRLF, a lone CR, trailing line breaks and an empty body store as NT1 says. A `+++` first line is `badBody`. Each NT3 case. A soft hyphen in front of a `+++` first line is removed, and the body is still `badBody`. A tab in a code reference is refused. A zero-width space is refused with its field and offset. A file over M1's 64 KiB is `tooLarge`. What `memory.node` returns after a save equals what was stored.
 - **M4-A14 Secrets.** A held key and a token-named variable in a title, a body and a symbol are each refused by name. The value is in no error, problem, status, notification or log line (XN5). With the key store unreadable, a write is `secretsUnavailable` and stores nothing.
 - **M4-A15 Checkouts.** Each CO1 case, and an identity read that fails. No project record changes. No checkout call runs while M1's lock is held, shown by a runner that records both.
 - **M4-A16 Code references.** Whole-project and one-memory checks return M2's states. Two windows asking for the same check start one, and cancelling one leaves the other's answer. `head` on a branch, a detached HEAD, an empty repo and a missing folder.
@@ -472,7 +472,7 @@ Through the daemon's test harness over the real pipe, with temporary svapna home
 4. **No way to ask without accepting.** M1's `acknowledge` runs the checker, but only as part of accepting. The card has to show problems before the user presses the button. Closed by M1 X3a (S-1).
 5. **`Svapna-Restore`.** Deep dive section 9 puts it on every restore commit, and M1 C2 added it only when a tombstone was removed. Closed: M1 C2 now follows the deep dive (S-3).
 6. **The secret list and "current values"** (P-S24). The daemon sees its own environment, which Windows fixes when a process starts. A variable the user sets later counts only after the daemon restarts. Commands have the same limit today (P2.3 E1, E3).
-7. **Pasted characters.** M1 F8 only asks for one final LF, and M2 refuses tabs and soft hyphens outright (TX1, TX4). Nothing decided says who changes a paste that holds them (M4-P1).
+7. **Pasted characters.** M1 F8 only asks for one final LF, and M2 refuses tabs and soft hyphens outright (TX1, TX4). Nothing decided said who changes a paste that holds them. Closed by M4-P1 (a): M4 does (NT3).
 8. **One base for all memory** (R20). Saving in one project makes an open draft in another stale. The app's reload keeps the draft, so the user presses Save again. A base per scope would avoid that, but M1's compare-and-swap is per commit.
 9. **The spec's name.** The plan called this file `m4-memory-protocol.md`. It is `m4-memory-daemon.md`, and the plan now says so.
 
@@ -484,7 +484,7 @@ Items 1 to 3 are in the M1 spec as MR12 to MR18, with S-1 to S-5's other additio
 2. **M1:** `recheck` takes the git path to use from now on (UP5, OP13). Done, within UP5's limit.
 3. **M1:** a `HistoryEntry` says whether the file is `present`, `removed` or `unreadable` at that commit, and `history` returns what it has read when its deadline passes (RD5). Done.
 4. **M2:** a read-only `header(blob_id)` (RD8). Accepted (MD6); M2's spec gains it.
-5. **M2:** its two lines for M4, on soft hyphens and tabs, are answered by M4-P1 when Paril decides. The checker refuses both whatever the answer is.
+5. **M2:** its two lines for M4, on soft hyphens and tabs, are answered by M4-P1 (a): M4 changes both before the check (NT3). The checker still refuses both.
 6. **M3:** it gets M1's `MemoryReader`, which is all its IF1 and IF4 ask for (UP2).
 7. **M5:** DI; the reading order after first paint (CC1, CN1); keeping a draft over `staleBase` (WR2); the words for every reason and code. M5c also needs PR3: it draws the counts and the chat notices.
 8. **P1.2:** nothing from M4. The project identity read is issue #187's function (CO2).
@@ -493,7 +493,7 @@ Items 1 to 3 are in the M1 spec as MR12 to MR18, with S-1 to S-5's other additio
 
 ## For Paril
 
-**All three are pending.** Each item stands alone. Until it is answered, the spec holds the recommended option as the provisional default. Fable recommends (a) on all three.
+**All three are decided:** Paril took the recommendation, (a), on each on 19 Dec. They are kept here with their options. Fable recommended (a) on all three.
 
 **M4-P1. Characters in pasted text that svapna can't store.**
 - *Part of svapna:* saving a memory in the Memory View, when text was pasted into it.
@@ -502,7 +502,8 @@ Items 1 to 3 are in the M1 spec as MR12 to MR18, with S-1 to S-5's other additio
   - (a) svapna fixes both while saving: soft hyphens are removed, a tab becomes 4 spaces (one space in a one-line field). No message. The saved text can differ slightly from the paste, for example in a Makefile, where tabs matter.
   - (b) The same, with a quiet line after the save: "svapna replaced tabs and removed hidden hyphens." The user knows why the text changed. The line shows only on a save where something was changed.
   - (c) Refuse the save and name the character. Nothing changes unseen, but the user has to find and remove something invisible.
-- *Recommendation: (a).* A memory is a note, not a file to run, and the saved text is on screen right after. Fable agrees, and notes that (b) is cheap if Paril would rather be told. Antigravity prefers (b). *Pending; (a) is used in NT3 for now.*
+- *Recommendation: (a).* A memory is a note, not a file to run, and the saved text is on screen right after. Fable agrees, and notes that (b) is cheap if Paril would rather be told. Antigravity preferred (b).
+- **Decided: (a)** (Paril, 19 Dec). Used in NT3.
 
 **M4-P2. Deleting a memory that others hang from.**
 - *Part of svapna:* Delete in the Memory View.
@@ -511,7 +512,8 @@ Items 1 to 3 are in the M1 spec as MR12 to MR18, with S-1 to S-5's other additio
   - (a) The dialog lists them and offers two choices: keep them, moved up to where the deleted memory was (chosen at first), or delete them too.
   - (b) Only keep them, always moved up. One less choice. Clearing out a whole heading then takes one delete per memory.
   - (c) Refuse, and ask the user to move them first. Simplest to build, and the most steps for the user.
-- *Recommendation: (a).* Nothing is lost by default, and a whole branch can still go in one step. If moving them up would break the top level's size cap, the save is refused, and the user can delete them or group them first. *Pending; (a) is used in OP6 and OP7 for now.*
+- *Recommendation: (a).* Nothing is lost by default, and a whole branch can still go in one step. If moving them up would break the top level's size cap, the save is refused, and the user can delete them or group them first.
+- **Decided: (a)** (Paril, 19 Dec). Used in OP6 and OP7.
 
 **M4-P3. Memory of a project that has no chats left.**
 - *Part of svapna:* the sidebar and the "Memory" page.
@@ -520,7 +522,8 @@ Items 1 to 3 are in the M1 spec as MR12 to MR18, with S-1 to S-5's other additio
   - (a) The "Memory" page at the foot of the sidebar also lists projects that have memories but no chats, by folder, each opening its Memory View.
   - (b) Nothing in V2.4. Starting a new chat in that folder brings the group and its memory back.
   - (c) The "Memory" page lists every project. One place for everything, and a second way to reach the same pages.
-- *Recommendation: (a).* A small list, shown only when it is needed, and no memory svapna holds is out of the user's sight. `memory.scopes` (RD2) serves (a) and (c). Under (b) it is dropped. *Pending; (a) is used in RD2 for now.*
+- *Recommendation: (a).* A small list, shown only when it is needed, and no memory svapna holds is out of the user's sight. `memory.scopes` (RD2) serves (a) and (c). Under (b) it is dropped.
+- **Decided: (a)** (Paril, 19 Dec). Used in RD2.
 
 ## Settled by the reviewer
 
@@ -592,7 +595,7 @@ M5's eight "For M4" items: 1, 3, 6 and 8 are in M4-15, 2 in M4-10, 4 in M4-16 (w
 | AG-M4-10 | Accepted | WR2, OP13, RD1, CN5 |
 | AG-M4-11 | Accepted | WT1, CC6 |
 | AG-M4-12 | Accepted: the second look finds a newly installed git | UP5, M4-A17 |
-| AG-M4-13 | (a) to (c) accepted; (d) is M4-P1, with Paril | NT4, NT6, ER4 |
+| AG-M4-13 | (a) to (c) accepted; (d) is M4-P1, decided as (a) | NT4, NT6, ER4 |
 | AG-M4-14 | Accepted | DI1, DI6 |
 | AG-M4-15 | Accepted | SL1, WR5, ER3 |
 | AG-M4-16 | Accepted | HK2, HK4 |
