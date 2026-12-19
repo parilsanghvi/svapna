@@ -133,14 +133,14 @@ impl Loop {
         .ok_or(Fault)
     }
 
-    /// The stop a check meets: the task's own first, then an unknown script (U2, U3, A3 F1).
+    /// The stop a check meets: the task's own first, then an unknown script or a failed engine (U2, U3, A3 F1).
     fn stop_of(&self, look: &Look, hold: bool) -> Option<PromptStop> {
         let book = self.rec.history.auto();
         if book.denied(&look.key) {
             Some(PromptStop::DeniedInTask {})
         } else if book.sticky(&look.key).is_some() {
             Some(PromptStop::BlockedInTask {})
-        } else if hold && (look.failed || !look.unknown.is_empty()) {
+        } else if !look.unknown.is_empty() || (look.failed && (hold || book.holds_any())) {
             Some(PromptStop::Structural {
                 reasons: unpinned(look),
             })

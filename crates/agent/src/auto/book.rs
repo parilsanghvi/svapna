@@ -103,6 +103,12 @@ impl AutoBook {
         self.current.denied.iter().any(|k| k == key)
     }
 
+    /// Whether the task holds any live denial or sticky block (O3 U3).
+    #[must_use]
+    pub fn holds_any(&self) -> bool {
+        !self.current.denied.is_empty() || !self.current.sticky.is_empty()
+    }
+
     /// The live sticky block for `key` (C3).
     #[must_use]
     pub fn sticky(&self, key: &str) -> Option<&Sticky> {
