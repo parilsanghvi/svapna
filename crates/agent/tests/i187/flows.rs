@@ -178,6 +178,58 @@ fn t47_a_failed_name_read_stops_the_operation() {
     k.fx.assert_none("prepare after a failed config read");
 }
 
+/// T-I187-47: with the workspace ready and only bring-back's own config read failing, no content read runs, the bring-back is held as a checkout git refuses, and the checkout is unchanged (H6 failed read).
+#[test]
+fn t47_a_name_read_failing_at_bring_back_holds_it() {
+    let k = Kit::new("t47b");
+    let b = k.flow("flow");
+    let spy = k.spy(&json!({}));
+    let env = k.env(Some(&spy));
+    let (chat, rec) = k.prepare(&env, &b.path);
+    assert_eq!(rec.state, WorkspaceState::Ready, "{rec:?}");
+    k.task(&env, &chat, &rec);
+    let names = r"^(filter|diff)\.";
+    let before = Call::all(&spy);
+    let seen = before
+        .iter()
+        .filter(|c| c.sub == "config" && c.args.iter().any(|a| a.contains(names)))
+        .count();
+    assert!(seen > 0, "prepare read the names");
+    let hooks: Vec<Value> = (seen + 1..=seen + 10)
+        .map(|n| json!({ "sub": "config", "arg": names, "nth": n, "real": false, "exit": 128 }))
+        .collect();
+    spy.set(&json!({ "hooks": hooks }));
+    let kept = std::fs::read(b.path.join("x/keep.hc")).expect("keep");
+    let out = k.bring(&env, &chat);
+    let BringOutcome::Held(held) = &out else {
+        panic!("the bring-back stops: {out:?}");
+    };
+    assert_eq!(
+        held.reason,
+        svapna_protocol::BringBackHeldReason::CheckoutNotReady,
+        "{held:?}"
+    );
+    let calls = Call::all(&spy);
+    let after = &calls[before.len()..];
+    assert!(
+        after
+            .iter()
+            .any(|c| c.sub == "config" && c.args.iter().any(|a| a.contains(names))),
+        "bring-back read the names itself"
+    );
+    assert!(
+        content_reads(after).is_empty(),
+        "a content read ran after the failed read"
+    );
+    assert!(!b.path.join("added/new.txt").exists());
+    assert_eq!(
+        std::fs::read(b.path.join("x/keep.hc")).expect("keep"),
+        kept,
+        "the checkout is unchanged"
+    );
+    k.fx.assert_none(&format!("{out:?}"));
+}
+
 /// Brings task T1 back, then cuts the `broughtBack` record, so the next start finds the bring-back cut off.
 fn crash_image(k: &Kit, b: &fx::Built) -> svapna_store::ChatId {
     let (chat, rec) = k.prepare(&k.lab.env, &b.path);

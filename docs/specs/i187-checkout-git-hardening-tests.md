@@ -424,6 +424,7 @@ Every [I] case also checks:
 **T-I187-47 A failed name read stops the operation**
 - Verifies: H6 "A failed read stops the operation", "The names".
 - [I] The spy git fails the `CHECKOUT_CONFIG` read of W4 (exit 128) during prepare, and again during bring-back: no CONTENT call runs in that operation (SPY), and the operation ends with that read's error, as a failed `check_folder` does on GOLD. No content read runs under an empty list.
+- [I] With prepare done and only bring-back's own read failing, bring-back is held with `checkoutNotReady`, no CONTENT call runs and the checkout is unchanged.
 - [I] On CLEAN, where the read succeeds and finds no driver, the CONTENT calls run with an empty list (T-I187-44).
 - Runs: [I]. Needs git.
 
@@ -566,5 +567,7 @@ How the stand-ins work:
 - **GOLD** is approximated by running the probe's base flags without the guard (T-I187-14, 54), and by the house targets passing unmodified (57).
 - **A4's capture** comes from one flow on the flow repo through the spy git, whose real git reads no system config and an empty global; each checkout call is replayed with the fixture's paths and the repo's own BLANKS. A replayed call that names a temp path already gone is skipped. Calls that read stdin replay with stdin closed.
 - The runner is crate-private, so H10's missing-names refusal (37) and the [U] parts of 36 and 46 are not reachable from the targets; 37 is left to review; the spy shows every content read the flows make stating BLANKS (43, 45).
+
+**Re-recorded digest (19 Dec).** `perf_same`'s row `23a-regexp-128` (T-PERF-23a) fails every plain config read. Prepare used to carry on with no keys; H6's "A failed read stops the operation" now ends it `readOnly` / `gitRefused` with no clone, which is what T-PERF-23a already expected, so that one digest was recorded again. The row no longer gets as far as bring-back; T-I187-47 covers the read failing only there.
 
 Not automated here: 11, 13, 21's per-form split, 22 to 26, 31's upload-pack child check beyond "no marker", 32, 37, 38's LFSG row, 42, 44, 48, 50, 51, 53, 55 to 57, 60, 61. T-I187-05 records E6 and E7 controls instead of asserting them.
