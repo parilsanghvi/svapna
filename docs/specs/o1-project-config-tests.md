@@ -953,7 +953,7 @@ Every [I] case also checks:
 
 **T-O1-91 The only new stored data**
 - Verifies: R3.
-- [I] After the lifecycle of T-O1-89 and a `set` on P2, SNAP(SH) compared with before differs only in `projects/<P>.config.toml`, `projects/<P>.config.state.json`, the same two for P2, and log files.
+- [I] After the lifecycle of T-O1-89 and a `set` on P2, SNAP(SH) compared with before differs only in `projects/<P>.config.toml`, `projects/<P>.config.state.json`, the same two for P2, log files, and the `configEdited` facts of O3 W3 in the `tasks.jsonl` of a chat with an open task.
 - Runs: [I].
 
 ---
