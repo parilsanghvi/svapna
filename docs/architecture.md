@@ -264,7 +264,7 @@ All seven layers ship in v1.
 ## 8. Accepted risks and limits
 
 - **Free-tier privacy:** Google's unpaid Gemini terms allow use of submitted content. Accepted while building svapna on our own code. Users bring their own API and choose their own terms.
-- **Data-folder reach:** agent commands or other people on the machine can reach svapna's data folder. The user's decision.
+- **Data-folder reach:** agent commands or other people on the machine can reach svapna's data folder. The user's decision. Forged files there (an acknowledgement, a config with an Auto default and a matching state file) make new chats start in Auto: at once for a project whose config the daemon hasn't read since it started, else after a restart (Paril, 18 Dec, V2.3 O8).
 - **Single device:** memory lives on one machine and one memory repo serves all projects.
 - **Cold start:** nothing is learned in the first days, by design.
 - **Agent code runs before review (every mode):** code the agent writes can run with the user's rights before they review it, for example through the project's test or build command. Such code can also use the network without a stop. The project's gate commands and its clone-time install run without a prompt in every mode, an accepted risk (Paril, 11 Dec, V2.3 Q8); the Auto notice and onboarding say so. The [OS sandbox deep dive](deep-dives/os-sandbox.md) (Windows first) found no design that contains this code without admin rights or an always-running system service, which v1 rules out, so the sandbox is parked. Until a sandbox passes its spike, this risk stays open and nothing in Auto is relaxed because of a sandbox. Approving a script approves that file, not the files it loads.
