@@ -1,6 +1,6 @@
 # Spec M1: the memory repo and the shared git runner
 
-**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. Paril decided M1-P4 (a) on 19 Dec, and it is written as rules B1 to B7 and S7. Fable confirmed those rules on 19 Dec, and the M1 items of his M2 and M3 review (`fable-m2m3.md`) are applied (MR1 to MR7), as are his rulings on the test agents' questions (`fable-m2m3-testq.md`; MR8 to MR10). Paril answered Q22 (a) and Q23 (a) on 19 Dec; neither adds anything here. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. The follow-up check on `gc.recentObjectsHook` has also reported (MK6), so nothing from the spike is open. Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Paril answered batch 2 on 19 Dec, accepting the recommendations (Fable's pick on Q11's immunity half), so the code-ref fields, `immune` and Q9's grouping action are decided. He has not reviewed this spec; those are answers to questions, not its approval. Plain "Qn" means the deep dive's questions.
+**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. Paril decided M1-P4 (a) on 19 Dec, and it is written as rules B1 to B7 and S7. Fable confirmed those rules on 19 Dec, and the M1 items of his M2 and M3 review (`fable-m2m3.md`) are applied (MR1 to MR7), as are his rulings on the test agents' questions (`fable-m2m3-testq.md`; MR8 to MR11), and the M1 additions of his M4 and M5 review (`fable-m4m5.md`; MR12 to MR18). Paril answered Q22 (a) and Q23 (a) on 19 Dec; neither adds anything here. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. The follow-up check on `gc.recentObjectsHook` has also reported (MK6), so nothing from the spike is open. Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Paril answered batch 2 on 19 Dec, accepting the recommendations (Fable's pick on Q11's immunity half), so the code-ref fields, `immune` and Q9's grouping action are decided. He has not reviewed this spec; those are answers to questions, not its approval. Plain "Qn" means the deep dive's questions.
 
 **Package:** M1 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 1, 2, 3, 10, 14 and 15; Paril's batch 1 (Q1 to Q7, Q20, Q24, Q26, P-R1, 18 Dec) and, from batch 2, Q9 with its add-on, Q10 and Q11 (19 Dec). **Settled items built on:** R1, R3, R4, R9, R10 to R14, R20, R22; A2, A4 to A11, A14 to A18; P-S1, P-S3 to P-S8, P-S12, P-S14, P-S16, P-S18 to P-S21, P-S24, P-S25 (on Paril's veto list). **Builds on:** P1.1 (one daemon per home), P1.2 (layout D, ids D4, whole files R5 and R3-2, lock retries R6, the clock), P2.2 (git rules G1, G3 to G5, G8), P2.1 R5 (svapna home), P2.3 (winsys kill-on-close jobs), P2.4 C1 (the pipe caller check), A1 O3 (a hard stop in Auto).
 
@@ -303,7 +303,9 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - **Call.** One `git rev-list --max-count=<max> --end-of-options <commit> -- <path>`, plus reads through E1. The caller passes the trusted commit's id, so a held repo never walks outside commits.
   - **Entries.** Each has its id, time and trailers (C2).
   - **Outside range.** A commit inside an acknowledged outside range (X6) is marked `outside`. Its trailers are not parsed, and its message is read under E5's commit cap.
-  - **Unparseable versions.** A version of the file that fails to parse is returned as `unreadable`, not as an error.
+  - **Unparseable versions.** A version of the file that fails to parse is returned as `unreadable`, not as an error. So is one whose commit, tree or file can't be read within E5's limits (MR18).
+  - **State.** Each entry has a `state`: `present`, `removed` (the file isn't at that commit) or `unreadable` (MR18).
+  - **Deadline.** If the deadline passes first, the entries read so far are returned, marked as cut. With none, the answer is `notNow` (I3) (MR18).
 - **E7 No working tree.** Nothing is checked out. Every read is at a commit.
 - **E8 Reading `live`** (M0-K ruling 1). `read_live()` holds the repo lock shared (W3), so it never overlaps one of svapna's own ref updates, `pack-refs` or `gc`. It starts no git process and needs no G5 walk: it runs no code. If svapna's reading ever differed from git's, the write's compare-and-swap, which git does, fails safely.
   1. **Loose file.** It reads `memory.git\refs\heads\live`. If that is a regular file, not a reparse point, holding exactly 64 lowercase hex characters and LF, that is the value.
@@ -381,7 +383,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - `inputs` is W5's.
   - `actor` and `action` go into the trailers (C2). `write` refuses the actions `init` and `acknowledge` with `invalidChange` (Z21).
 - **W3 The repo-access lock** (P-S14). One reader-writer lock per daemon, owned by `svapna-memory`.
-  - **Shared.** Processes svapna starts for reads, and `read_live()` (E8), take it shared. A G5 walk then never overlaps a writer's git process: git links a temporary object before unlinking it, and G5's link-count check would catch that.
+  - **Shared.** Processes svapna starts for reads, `read_live()` (E8) and `check_outside` (X3a) take it shared. A G5 walk then never overlaps a writer's git process: git links a temporary object before unlinking it, and G5's link-count check would catch that.
   - **Exclusive.** Writes, acknowledge, revert, `gc`, `recheck()`, `start_fresh()` and G5's config rewrite take it exclusive.
   - **No Checkout calls.** No Checkout-mode call runs while it is held exclusive (P-S16). Callers gather code-ref results before calling (W5).
 - **W4 Order.** Under the exclusive lock:
@@ -483,9 +485,9 @@ These steps run once at daemon start, in this order, and again on `recheck()`. T
   - **Symbolic ref or other content.** A loose `refs/heads/live` that is a symbolic ref, or holds anything but a commit id, is an outside change (E8's `Foreign`) and is never followed.
   - **Unreadable outside commit.** If the outside `live` points at a missing object, a non-commit, or an object that fails the re-hash, memory stays `held`. Acknowledge is refused with `unreadable`, and revert stays.
 - **X2 Diff for the card.** The acknowledge card's diff is M4's (P-S6). It is built from M1's reads: `read_tree` of `last` and of `live`, and `read_blob` (E4), under E5's caps. M1 adds no diff call.
-- **X3 Acknowledge** (A4, A6, Q20). `acknowledge(shown, inputs)` runs under the exclusive lock:
+- **X3 Acknowledge** (A4, A6, Q20). `acknowledge(shown, shown_last, inputs)` runs under the exclusive lock:
   1. **Guards.** G5's check 3, then `live` is read again (E8).
-  2. **State.** Refused with `notHeld` unless the state is `held`, and with `staleAcknowledge { live }` unless `shown` equals `live`. `shown` equals `live` when both are `At` the same commit, both `Absent`, or both `Foreign`; two foreign values are not told apart (Z23). Refused with `unreadable { what: live }` when `live` is `Absent` or `Foreign` (Z25).
+  2. **State.** Refused with `notHeld` unless the state is `held`, and with `staleAcknowledge { live }` unless `shown` equals `live`. `shown` equals `live` when both are `At` the same commit, both `Absent`, or both `Foreign`; two foreign values are not told apart (Z23). `acknowledge`, `revert` and `check_outside` also take the `last` the user was shown, and are refused with `staleAcknowledge` unless it equals the recorded `last` (both absent counts as equal) (MR13). Refused with `unreadable { what: live }` when `live` is `Absent` or `Foreign` (Z25).
   3. **Read.** The `live` tree is read under E5's caps. A cap gives `tooLarge` and a read failure gives `unreadable`; memory stays held either way.
   4. **Paths.** Any entry outside L2 refuses with `invalidPath`. The empty root tree is allowed.
   5. **Parse and check.** Every file is parsed. A `v` above 1 is returned alone, as `newerFormat`, while memory stays held. Every file that fails to parse is listed, with its error and path, in `checkFailed { problems }` beside the hook's problems, and the hook runs once over the whole tree, which lists those files with no record (Z26; W5). The check hook runs with the caller's `values`, with code-ref results gathered before the lock (what M2 does without them is M2's), and with base `last`, or no base when there is no `last`. Problems give `checkFailed { problems }`, and memory stays held (Q20).
@@ -494,9 +496,10 @@ These steps run once at daemon start, in this order, and again on `recheck()`. T
   8. **Record `pending`.** Write `pending = { commit, base: <live> }`. A failure refuses with `io`.
   9. **Move the ref.** `update-ref --no-deref refs/heads/live <commit> <live>`. A failure is handled as in W4 step 12.
   10. **Record `last`.** Write `last = commit, pending = null`. A failure here follows S6.
-- **X4 Revert** (Q20). `revert(shown)` runs under the exclusive lock:
+- **X3a Checking without accepting** (MR12). `check_outside(shown, shown_last, inputs, deadline) -> Vec<Problem>` runs X3's steps 2 to 5 and nothing after them. It takes the lock shared, as a read does, never exclusive. It writes no object, no ref and no state, and it can be given up at its deadline without harming the reader. It returns the errors those steps return. A state that moves while it runs makes it `staleAcknowledge`.
+- **X4 Revert** (Q20). `revert(shown, shown_last)` runs under the exclusive lock:
   1. **Guards.** G5's check 3, then `live` is read again (E8).
-  2. **State.** Refused with `notHeld` unless the state is `held`, with `staleAcknowledge` unless `shown` equals `live` (as X3 step 2 compares them; a revert discards whatever is there, Z23), and with `noLast` when there is no `last`.
+  2. **State.** Refused with `notHeld` unless the state is `held`, with `staleAcknowledge` unless `shown` equals `live` (as X3 step 2 compares them; a revert discards whatever is there, Z23), and with `noLast` when there is no `last`. `acknowledge`, `revert` and `check_outside` also take the `last` the user was shown, and are refused with `staleAcknowledge` unless it equals the recorded `last` (both absent counts as equal) (MR13).
   3. **Keep the rejected commit.** `live` is kept as `refs/svapna/rejected/<n>`. If a rejected ref already points at that commit, it is reused. Only an `At` value is kept (Z24).
   4. **Move the ref** (Z24).
      - `At(c)`: `update-ref --no-deref refs/heads/live <last> <c>`.
@@ -546,7 +549,7 @@ Paril chose M1-P4 (a) on 19 Dec: a "Start memory fresh" button, plus "Check agai
   - `Svapna-Action: <init|create|edit|delete|restore|pin|relink|acknowledge>`.
   - `Svapna-Project: <pid|user>`: one line per scope the change touches, in byte order. For an acknowledge, one line per scope that differs between `last` and `live`.
   - `Svapna-Node: <id>`: one line per id whose file under `nodes/` or `bench/` is put or removed, once each, in byte order. Roots and tombstones add no line, and an acknowledge has none.
-  - `Svapna-Restore: <id>`: derived, never passed in. It is added for each id whose node is put and whose tombstone is removed in the same set (deep dive section 9).
+  - `Svapna-Restore: <id>`: derived, never passed in. On a `restore`, one line for each id whose node is put and whose tombstone is removed; if there is none, one line for the single node the set puts (deep dive section 9; MR14).
   - `Svapna-Acknowledged: <commit>` and `Svapna-Outside-From: <commit>`: on an acknowledge (X3).
 
   `<action>` in the subject is the same word as in `Svapna-Action`.
@@ -581,11 +584,11 @@ Paril chose M1-P4 (a) on 19 Dec: a "Start memory fresh" button, plus "Check agai
 These are for M2, M3 and M4. `svapna-memory` depends on `svapna-store`, `svapna-policy` and the runner, never on `svapna-agent` (Q26, A17).
 
 - **I1 Open.**
-  - `MemoryRepo::open(home, runner, clock, hook) -> MemoryRepo` returns at once and starts K on a worker. Every other call, `status()` included, waits for K to end. It never fails: problems become `unavailable`. The threading is M1's (Z33).
-  - `recheck()` (S7).
+  - `MemoryRepo::open(home, runner, clock, hook, listener) -> MemoryRepo` returns at once and starts K on a worker. The listener is called once when K ends, with the first status, and then once for each change (MR16). Every other call, `status()` included, waits for K to end. It never fails: problems become `unavailable`. The threading is M1's (Z33).
+  - `recheck(git?)` (S7). With a path, Memory mode and M2's resolver use that git from then on (MR17). The rest of svapna keeps its own.
 - **I2 Status.**
   - `status() -> MemoryStatus { state, reason?, live: LiveRef, last?: CommitId, can_start_fresh }` (Z23; B1).
-  - `on_change(listener)` fires once per state change with the new status.
+  - `on_change(listener)` fires once per state change with the new status. It is for listeners added after `open` (MR16).
 - **I3 Reads.** Every read and `check_live()` takes a deadline and can be given up without harming the reader. If no answer is ready when the deadline passes, zero included, the call returns `notNow { reason: deadline }`, and the state doesn't change.
   - `trusted_commit() -> Option<CommitId>`: `live` when `ok`, `last` when `held`.
   - `read_tree(commit) -> Tree`.
@@ -593,7 +596,7 @@ These are for M2, M3 and M4. `svapna-memory` depends on `svapna-store`, `svapna-
   - `read_bench(commit, scope, id) -> NodeFile`.
   - `read_tombstones(commit, scope) -> Vec<Tombstone>`.
   - `read_blob(commit, path) -> CappedBytes`.
-  - `history(commit, path, max) -> Vec<HistoryEntry>`.
+  - `history(commit, path, max) -> Vec<HistoryEntry>`, with a flag when the deadline cut it (E6).
   - `read_live() -> LiveRef` (`At`, `Absent`, `Foreign`; E8).
   - `check_live() -> MemoryStatus`.
   - `new_id(commit) -> NodeId`.
@@ -601,17 +604,19 @@ These are for M2, M3 and M4. `svapna-memory` depends on `svapna-store`, `svapna-
   - `Tombstone::for_node(node, deleted) -> Tombstone`, which M4 uses for a delete. M1 doesn't verify a digest; whether a delete's tombstone matches the node it removes is M2's check (Z32).
 - **I4 Changes.**
   - `write(...) -> CommitId` (W2).
-  - `acknowledge(shown: LiveRef, inputs: WriteInputs) -> CommitId` (X3).
-  - `revert(shown: LiveRef) -> ()` (X4).
+  - `acknowledge(shown: LiveRef, shown_last: Option<CommitId>, inputs: WriteInputs) -> CommitId` (X3).
+  - `check_outside(shown: LiveRef, shown_last: Option<CommitId>, inputs: WriteInputs, deadline) -> Vec<Problem>` (X3a). It changes nothing.
+  - `revert(shown: LiveRef, shown_last: Option<CommitId>) -> ()` (X4).
   - `start_fresh() -> ()` (B).
   - `gc() -> ()` (H1).
 - **I5 Types.**
   - Format types, each parsing and serialising per F and T: `CommitId`, `NodeId`, `NodeFile`, `Tombstone`, `Kind`, `Scope`, `Author`, `Link`, `CodeRef`, `Evidence`, `Source`, `MemoryPath`.
-  - Read results: `LiveRef`, `Tree` (with its unexpected entries and outline), `HistoryEntry` (with `outside` and `unreadable`).
+  - Read results: `LiveRef`, `Tree` (with its unexpected entries and outline), `HistoryEntry` (with `outside` and `state`, E6).
   - Write types: `Change`, `ChangeSet`, `WriteInputs { values: RedactionValues, refs: Option<RefResults> }`, `Problem`.
   - Wire types are M4's.
 - **I6 Hook.** The `CheckHook` trait and `TreeView` (W5), plus a `StubHook` for tests.
 - **I7 Runner.** `GitMode::{Clone, Memory, Checkout { global_config }}` and the session form (G2), used by M2's resolver and by #187's fix.
+- **I8 `MemoryReader`** (MR15). `check_live()` and I3's reads, and nothing else. It is what M3 and any code in `svapna-agent` holds. `MemoryRepo` is held only by the daemon's `MemoryHub`.
 
 ## Errors
 
@@ -703,7 +708,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - Each L2 form is accepted, and so is the empty root tree.
   - Refused: `user/nodes/x.txt`, `projects/<non-uuid>/root.md`, `Projects/...`, `user/nodes/<id>.md/` as a tree, a five-component path, a symlink entry, an executable entry, a submodule entry.
 - **M1-A7 Writes.**
-  - **One commit each,** with C's exact message: a create with its parent (and the scope's first root), a delete with its inbound links and tombstone, a restore with its parent and tombstone removal (with a derived `Svapna-Restore`), and a relink.
+  - **One commit each,** with C's exact message: a create with its parent (and the scope's first root), a delete with its inbound links and tombstone, a restore with its parent and tombstone removal (with a derived `Svapna-Restore`), a restore of an older version of a live node (one `Svapna-Restore` line for that node, none for a parent; MR14), and a relink.
   - **Refused, storing nothing:** an empty set, a set that changes nothing (`noChange`), a repeated path, a removal of a missing path (`notFound`), a stale base (`staleBase`), a held or unavailable state, a hook problem.
   - **A hook refusal** leaves no new object in the repo, counted before and after.
   - **A fake git** that prints a blob id other than svapna's own fails the write, and so does a written tree that differs from the candidate.
@@ -724,10 +729,12 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - A damaged state file with a repo whose `live` holds content gives `held` with no `last`.
   - Stale `live.lock`, other `refs/**.lock`, `packed-refs.lock` and `gc.pid` are removed, and a write, `pack-refs` and `gc` then succeed.
   - A `live` equal to `last` that fails the start check gives `startCheckFailed`, with parse errors listed. A newer `v` in the trusted commit gives `newerFormat`.
-  - `recheck()` after the fault is removed gives `ok` without a restart.
+  - `recheck()` after the fault is removed gives `ok` without a restart. After `gitMissing`, `recheck` with a git path gives `ok` (MR17).
+  - The listener given to `open` gets the first status once, when K ends, and none before it (MR16).
 - **M1-A10 Outside changes.**
   - **Held.** An outside commit on `live` is `held` at start, at write and at `check_live`. Reads use `last`, and writes are refused.
-  - **Stale acknowledge.** `acknowledge` with another commit gives `staleAcknowledge`.
+  - **Stale acknowledge.** `acknowledge` with another commit gives `staleAcknowledge`. So do `acknowledge`, `revert` and `check_outside` with another `last` (MR13).
+  - **Checking only.** `check_outside` returns the problems the acknowledge would, leaves no new object, ref or state, and doesn't hold up a `check_live()` made while it runs. Given up at its deadline, it leaves the reader working (MR12).
   - **Failing commit.** An outside commit that fails the hook stays held after acknowledge. `revert` then restores `last` and keeps the rejected commit under `refs/svapna/rejected/1`, and a repeated revert reuses that ref.
   - **Passing acknowledge.** It writes the acknowledge commit with both trailers and the right `Svapna-Project` lines.
   - **Non-fast-forward.** An acknowledge keeps the old `last` under `refs/svapna/kept/1`.
@@ -743,7 +750,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - A read and a `check_live()` given up at their deadline, during K and during `gc`, leave the reader working for the next read. With a deadline of zero, each answers at once or returns `notNow`.
   - `read_live()`: a loose ref wins over `packed-refs`; after a move followed by `pack-refs` it returns the new tip in every one of 100 runs; a sharing violation and a transient `Absent` are read again; a symbolic ref, other content and a tag give `Foreign`. A task open starts no git process.
   - A trusted object reported `missing` is retried once on a restarted session, then gives `corruptObject`.
-  - `history` returns at most 200 entries and marks an acknowledged outside range `outside`.
+  - `history` returns at most 200 entries and marks an acknowledged outside range `outside`. Each `state` is right, with a removed file and one oversized outside version in the same history (MR18).
 - **M1-A12 Housekeeping.**
   - `gc` beside 200 reads loses no read; the reader stops and restarts.
   - `gc` after a cut write leaves `fsck --strict` clean, with every kept and rejected ref reachable.
@@ -902,6 +909,16 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **MR9** The check hook runs once over the whole tree, at the start check and at an acknowledge (M2 tests Q3; K8, X3).
 - **MR10** No change to F4: `to` is a `NodeId`, which holds `root`, and M2 refuses the link (M2 tests Q4; F4).
 - **MR11** The start check runs the hook even when a file fails to parse (M1 tests Q40; K8, W5).
+
+### From the M4 and M5 review (Fable 19 Dec, `fable-m4m5.md`; Paril may veto)
+
+- **MR12** `check_outside`: what an acknowledge would be refused for, without accepting, under the shared lock (S-1; X3a, W3, I4).
+- **MR13** `acknowledge`, `revert` and `check_outside` also compare the `last` the user was shown (S-2; X3, X4).
+- **MR14** `Svapna-Restore` is on every restore commit, as deep dive section 9 says. `v = 1` isn't frozen yet (P-S5), so no stored data changes (S-3; C2).
+- **MR15** `MemoryReader`, a handle that can only read, for M3 and the agent (S-4; I8).
+- **MR16** `open` takes the listener, so no change is missed (S-5; I1, I2).
+- **MR17** `recheck` can be given the git to use from then on, for memory and M2's resolver only (M4's item 2; M4-13; I1).
+- **MR18** A `HistoryEntry` has a `state` (M4's item 3; E6, I5). From M4-11: a version that can't be read within E5's limits is `unreadable`, and a deadline returns the entries read so far. Fable's text puts those two in M4; M1's `history` has to allow them, and he hasn't seen that wording.
 
 ### Carried from earlier reviews (on Paril's veto list)
 
