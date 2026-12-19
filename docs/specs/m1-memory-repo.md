@@ -416,7 +416,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
 
   `CheckHook::check(candidate: &dyn TreeView, base: Option<&dyn TreeView>, values: &RedactionValues, refs: Option<&RefResults>) -> Vec<Problem>`
 
-  - **`TreeView`.** It yields paths, bytes and parsed records. Changed files come from in-memory bytes, which are not in the repo yet (R3). The rest are read through E1. At an acknowledge, a file that failed to parse is listed with its path and no record (M2 CK4).
+  - **`TreeView`.** It yields paths, bytes and parsed records. Changed files come from in-memory bytes, which are not in the repo yet (R3). The rest are read through E1. At an acknowledge or the start check, a file that failed to parse is listed with its path and no record (M2 CK4).
   - **`base`.** Absent at K8, at K7's probe, and at an acknowledge with no `last`.
   - **`values`.** Built by the caller at each write from current values, never once at start (P-S24).
   - **`refs`.** Results the caller gathered before taking the lock, never a live resolver. M1 makes no Checkout-mode call.
@@ -469,7 +469,7 @@ These steps run once at daemon start, in this order, and again on `recheck()`. T
 - **K8 State and start check.**
   - **State.** Without a `pending` entry, `live == last` is `ok`, and anything else is `held`.
   - **Trusted commit.** It is `live` when `ok` and `last` when `held`.
-  - **Check.** Every node and tombstone in the trusted commit is parsed (F9), and the check hook runs once over the whole tree, with no base, no refs and no values (A17, P-S24). A failure gives `unavailable { startCheckFailed { problems } }` (A10); a newer `v` gives `newerFormat`. A newer `v` anywhere wins over every other failure (Z30).
+  - **Check.** Every node and tombstone in the trusted commit is parsed (F9), and the check hook runs once over the whole tree, with no base, no refs and no values (A17, P-S24). A file that fails to parse is listed in `startCheckFailed` with its error, and the hook still runs once over the tree, with that file listed by path and no record, as at an acknowledge (W5). A failure gives `unavailable { startCheckFailed { problems } }` (A10); a newer `v` gives `newerFormat`. A newer `v` anywhere wins over every other failure (Z30).
   - **Skipped** when there is no `last` while held.
   - **Outside commits** are not checked at start; X3 checks them.
   - **Reader.** It stops if this step ends in `unavailable`.
@@ -901,6 +901,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **MR8** At an acknowledge, the `TreeView` lists a file that failed to parse with its path and no record (M2 tests Q3; W5).
 - **MR9** The check hook runs once over the whole tree, at the start check and at an acknowledge (M2 tests Q3; K8, X3).
 - **MR10** No change to F4: `to` is a `NodeId`, which holds `root`, and M2 refuses the link (M2 tests Q4; F4).
+- **MR11** The start check runs the hook even when a file fails to parse (M1 tests Q40; K8, W5).
 
 ### Carried from earlier reviews (on Paril's veto list)
 
