@@ -892,6 +892,8 @@ const STORED_ONLY: &[(&str, &[&str])] = &[
         "gateStarted",
         &["configHash", "gateRetries", "escalation", "startedAt"],
     ),
+    ("gateCardAnswered", &["at"]),
+    ("userMessage", &["queueId"]),
     ("userMessage", &["author"]),
     ("taskFinished", &["taskRecord"]),
     ("taskDiscarded", &["taskRecord"]),

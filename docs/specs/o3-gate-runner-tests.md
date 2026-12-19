@@ -15,6 +15,8 @@ No Rust or TypeScript file was read. Under `crates/` only the folder names of `c
 
 Until SEAM-GIT and the named kill points reach a daemon in the test process, a git failure is made with a lock file (the kept index's for T0 and T1, the clone's branch's for the commit), and a kill point is a home cut back to the record it names.
 
+**Automated for PR2 (20 Dec).** Changed here: T-O3-29 (the request's flag is `no_tool_calls`), 37 (the rows run at the same time and share one 30 s watch), 48 and 97 (a staging is held by a large sparse file, not SEAM-GIT), and 91 (the protocol version). Still waiting for a seam or a later package: T-O3-35's `workspaceBusy` row, 48 a (PR3's prompts), b (O5's call) and c (a hold between `gateStarted` and the first check), and 52's `k1Start` row; 52's plan-call row covers M4.
+
 ## Conventions used by every case
 
 ### Where a case runs
@@ -338,8 +340,8 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 **T-O3-29 Escalation `showPlan`: the request (O3-A13)**
 - Verifies: E5, N10, Z19, O3-Q11, O3-A13.
 - [I] git, GB, FP over FT. `CFG(test=[fail], gateRetries=0, escalation=showPlan)`, TASK; FP answers the plan call `text("plan: fix x")`.
-- Expected for the plan request against the previous agent request: the model and `systemInstruction` bytes equal; `tools` bytes equal; the body adds `toolConfig: { functionCallingConfig: { mode: "NONE" } }` and nothing else outside `contents`; FP recorded `ToolCalls::None`; `contents` is the previous request's plus the `finish_task` call, its failure result, the trailing calls' `notRun` results, then the `planRequest` note with TXT-PLANREQ, last. The note is stored before the call (MSG: `harnessNote { kind: "planRequest" }` precedes the request's send).
-- [U] `request_body` with `ToolCalls::None` and the same `tools`: byte-equal to the `ToolCalls::Allowed` body except the added `toolConfig`. The `countTokens` body for the same request carries the same `toolConfig` (or, if the live check below finds `countTokens` refuses it, omits only it).
+- Expected for the plan request against the previous agent request: the model and `systemInstruction` bytes equal; `tools` bytes equal; the body adds `toolConfig: { functionCallingConfig: { mode: "NONE" } }` and nothing else outside `contents`; the call's `CallRequest.no_tool_calls` is true; `contents` is the previous request's plus the `finish_task` call, its failure result, the trailing calls' `notRun` results, then the `planRequest` note with TXT-PLANREQ, last. The note is stored before the call (MSG: `harnessNote { kind: "planRequest" }` precedes the request's send).
+- [U] `request_body` with `no_tool_calls` and the same `tools`: byte-equal to the body without it except the added `toolConfig`. The `countTokens` body for the same request carries the same `toolConfig` (or, if the live check below finds `countTokens` refuses it, omits only it).
 - [R] Before PR2: a live check (outside the test suite, by hand) that Gemini's `countTokens` accepts `toolConfig`; the PR records the answer (Z19).
 - Runs: [I] + [U] + [R].
 
@@ -401,9 +403,9 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O3-37 Nothing in the check's job writes after T1 (K1's forms)**
 - Verifies: T1, Z3, S23, N6, P2.3 X11, O3-A11.
-- [L] GB, ND, PS, on the Dev Drive. For each K1 writer form (`bgBash`, `bgNode`, `bgPs`, `bgCmd`, `delay`, `all`) as the only check, repeated 5 times each: after the gate closes the task,
-  - the commit's tree holds `pre-<form>.txt`, `bg-<form>.log` and `tracked-<form>.txt` exactly as they were when the check's runner returned (S0, snapshotted at SEAM-HOLD-G `afterCheck#1`);
-  - a recursive watch on the clone (outside `.git`), started before the run, sees no event after `afterCheck#1` for 30 s, and a second snapshot S1 equals S0;
+- [L] GB, ND, PS, on the Dev Drive. For each K1 writer form (`bgBash`, `bgNode`, `bgPs`, `bgCmd`, `delay`, `all`) as the only check, repeated 5 times each, each form in its own chat and all at the same time; the check ends once its writers have written. After the gate closes the task,
+  - the commit's tree holds `pre-<form>.txt`, `bg-<form>.log` and `tracked-<form>.txt` exactly as they were when the check's runner returned (the commit's tree is a T1, and every file of the clone equals it once the task is closed);
+  - a recursive watch on the clone (outside `.git`), started before the run, sees no event after `afterCheck#1` for 30 s (the test takes two snapshots, 30 s apart, after the last run of every form, and they are equal);
   - no writer pid recorded by the form is alive at `afterCheck#1`; the `gateCheck` line has `leftoversStopped: true`; no line in `bg-<form>.log` is stamped after the runner returned; there is no `late.txt` (O3-A11).
 - [L-OD] The same 30 runs on an NTFS folder given by `O3_LAB_C` (K1 ran both drives).
 - Not a case: a writer started through WMI, Task Scheduler, a service or a COM broker is outside every job and can write on (K1 note 1); no case claims anything about it (Z3). T-O3-38 tests what S23 does promise there.
@@ -470,7 +472,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O3-48 Mark done during a gate prompt, layer 5 or between checks**
 - Verifies: M2, Z28, Z28a, R1, P2.4 A4.
-- [I] git, GB. Rows: a. CA, SEAM-PR `PR3`, a U2 prompt pending: the prompt is cancelled with `permissionCancelled`, then rows of T-O3-47. b. FL5 `hang`: FL5's future is dropped, `cancelled`, the close. c. SEAM-HOLD-G `afterGateStarted` (before any check): `cancelled` with `layers: []`. d. `afterT1`, before the guard: `cancelled`; K1 stages the work tree afresh (Mark done's staging, not T1). e. Mid-T1 staging (SEAM-GIT `hang=write-tree#2`, released after the request): the staging is finished or abandoned first, its tree is used nowhere (the commit's tree is K1's fresh staging, which includes a file the test wrote into the clone during the hang), then the M2 steps (Z28). T0's staging is outside M2: T-O3-97 (Z28a).
+- [I] git, GB. Rows: a. CA, SEAM-PR `PR3`, a U2 prompt pending: the prompt is cancelled with `permissionCancelled`, then rows of T-O3-47. b. FL5 `hang`: FL5's future is dropped, `cancelled`, the close. c. SEAM-HOLD-G `afterGateStarted` (before any check): `cancelled` with `layers: []`. d. `afterT1`, before the guard: `cancelled`; K1 stages the work tree afresh (Mark done's staging, not T1). e. Mid-T1 staging (the check leaves a 700 MB sparse file, so staging takes a second or more; the request comes once the check's log line is there): the staging is finished or abandoned first, its tree is used nowhere (the commit's tree is K1's fresh staging, which includes a file the test wrote into the clone during the hang), then the M2 steps (Z28). T0's staging is outside M2: T-O3-97 (Z28a).
 - Runs: [I].
 
 **T-O3-49 Mark done during a gate, then K1 fails**
@@ -804,7 +806,7 @@ All [I] cases here use SEAM-PR `PR3`, FJ-0 and SEAM-ELEV false unless a row says
 - Verifies: P8, PR3, Z22, O3-A21.
 - [S] `gate.answer` is on `app/src-tauri/src/relay.rs`'s allow-list; the relay refuses a method not on it.
 - [S] The generated TypeScript is fresh (the ts-rs check); every new type is exported.
-- [S] `PROTOCOL_VERSION` is one higher than on the merge base of the stack; PR3 raises it again only if it rides a separate stack.
+- [S] `PROTOCOL_VERSION` stays 10 in every O3 PR: V2.3 raises it once for the whole stack, and O1 did that.
 - [I] `gate.answer` for a card that isn't pending answers `unknownCard` (T-O3-35).
 - [R] The PR lists every new wire name and on-disk field (P2.4 PR1).
 - Runs: [S] + [I] + [R].
@@ -852,8 +854,8 @@ Most must-nots are covered above; the coverage map names them. Three get their o
 
 **T-O3-97 Mark done during T0's staging answers `chatBusy`**
 - Verifies: Z28a, M2 (its span starts at `gateStarted`), P2.5 X5, B3.
-- [I] git, GB. CK, `CFG(test=[mk(x)])`, TASK; SEAM-GIT `hang=write-tree#1` holds T0's staging (SEAM-HOLD-G `afterT0` not yet reached, no `gateStarted` stored). `task.markDone` answers -32602 `chatBusy`, and nothing is stored: no `gateStarted`, `gateFinished`, `taskFinished` or `finish_task` result, and MSG, TASKS and the clone's branch are unchanged by the call.
-- [I] Release the hang: the gate goes on as if the call never came (`gateStarted`, `MK\x`, the pass and the commit with `by: "agent"`); ONE and CALLS hold.
+- [I] git, GB. CK, `CFG(test=[mk(x)])`, TASK; a 700 MB sparse file the task made holds T0's staging for a second or more (no `gateStarted` is stored yet, checked after the answer). `task.markDone` answers -32602 `chatBusy`, and nothing is stored: no `gateStarted`, `gateFinished`, `taskFinished` or `finish_task` result, and MSG, TASKS and the clone's branch are unchanged by the call.
+- [I] The staging ends: the gate goes on as if the call never came (`gateStarted`, `MK\x`, the pass and the commit with `by: "agent"`); ONE and CALLS hold.
 - [I] Contrast: the same call once `gateStarted` is stored (SEAM-HOLD-G `afterGateStarted`) cancels the gate as M2 says (T-O3-48 c).
 - Runs: [I].
 

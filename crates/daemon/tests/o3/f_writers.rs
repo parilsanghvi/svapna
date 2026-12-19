@@ -1,8 +1,9 @@
 //! Processes a check leaves behind (T1, K1's writer forms): T-O3-37.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+use serde_json::Value;
 
 use crate::h::*;
 
@@ -27,6 +28,9 @@ while ((Get-Date) -lt $end) {
 }
 "#;
 
+/// The rows: each writer alone, a late write, and every writer at once.
+const ROWS: [&str; 6] = ["bgBash", "bgNode", "bgPs", "bgCmd", "delay", "all"];
+
 /// The forms that run a writer of their own.
 const WRITERS: [(&str, &str); 4] = [
     ("bgBash", "bash.exe"),
@@ -46,11 +50,11 @@ fn work_tree(clone: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     files
 }
 
-/// The line of the check's script that starts `form`'s writer.
-fn start_line(g: &G, tools: &Path, form: &str) -> String {
+/// The line of the script of `row` that starts `form`'s writer.
+fn start_line(g: &G, tools: &Path, row: &str, form: &str) -> String {
     let native = |p: &Path| p.display().to_string().replace('\\', "/");
     let tool = |name: &str| native(&tools.join(name));
-    let pid = native(&g.mark(&format!("pid-{form}")));
+    let pid = native(&g.mark(&format!("pid-{row}-{form}")));
     match form {
         "bgBash" => format!("bash '{}' bgBash & {PID_OF} > '{pid}'", tool("w.sh")),
         "bgNode" => format!(
@@ -70,11 +74,115 @@ fn start_line(g: &G, tools: &Path, form: &str) -> String {
     }
 }
 
-/// T-O3-37 (T1, Z3, N6, P2.3 X11, O3-A11): five runs of one form; what it had written by the runner's return is in the commit and nothing changes after.
-async fn five_runs(form: &str) {
-    let g = G::new(&format!("t37-{form}"));
+fn writers(row: &str) -> impl Iterator<Item = (&'static str, &'static str)> {
+    WRITERS
+        .into_iter()
+        .filter(move |(form, _)| row == "all" || *form == row)
+}
+
+/// The script of `row`: it ends once each of its writers has written, so each is writing when the check returns.
+fn script(g: &G, tools: &Path, row: &str) -> String {
+    let mut lines = vec![format!("echo pre >> pre-{row}.txt")];
+    if row == "delay" {
+        lines.push(start_line(g, tools, row, row));
+    }
+    for (form, _) in writers(row) {
+        lines.push(format!("rm -f tracked-{form}.txt"));
+        lines.push(start_line(g, tools, row, form));
+    }
+    for (form, _) in writers(row) {
+        lines.push(format!(
+            "until [ -s tracked-{form}.txt ]; do sleep 0.05; done"
+        ));
+    }
+    if row != "delay" {
+        lines.push("sleep 0.3".to_owned());
+    }
+    lines.join("\n") + "\nexit 0\n"
+}
+
+/// The model of every chat: its user's message names the row; it writes that and the run's number, then finishes.
+fn model(body: &Value) -> Option<Reply> {
+    let contents = body["contents"].as_array()?;
+    let said: Vec<&str> = contents
+        .iter()
+        .filter_map(|c| c["parts"][0]["text"].as_str())
+        .filter(|t| ROWS.contains(t))
+        .collect();
+    let row = said.first()?;
+    let last = &contents.last()?["parts"][0];
+    Some(if last["functionResponse"].is_object() {
+        fin("x")
+    } else {
+        let text = format!("{row} {}\n", said.len());
+        calls(&[wr("src/n.txt", &text)])
+    })
+}
+
+/// Every file of the work tree but the writers' logs, which R ignores, is in `commit` with the same content, and nothing else is.
+#[track_caller]
+fn same_as_commit(clone: &Path, commit: &str, at: &str) {
+    let listed = gout(clone, &["ls-tree", "-r", commit]);
+    let mut stored: Vec<(String, String)> = listed
+        .lines()
+        .filter_map(|l| {
+            let (meta, path) = l.split_once('\t')?;
+            Some((path.to_owned(), meta.split(' ').nth(2)?.to_owned()))
+        })
+        .collect();
+    stored.sort();
+    let mut on_disk: Vec<(String, String)> = work_tree(clone)
+        .into_iter()
+        .map(|(p, _)| {
+            let rel = p.strip_prefix(clone).expect("in the clone");
+            rel.display().to_string().replace('\\', "/")
+        })
+        .filter(|rel| !rel.starts_with("bg-"))
+        .map(|rel| {
+            let hash = gout(clone, &["hash-object", "--", &rel]);
+            (rel, hash.trim().to_owned())
+        })
+        .collect();
+    on_disk.sort();
+    assert_eq!(on_disk, stored, "{at}: after T1");
+}
+
+/// T-O3-37 (T1, Z3, N6, P2.3 X11, O3-A11): five runs of one row; what it had written by the runner's return is in the commit, and nothing changes after.
+async fn five_runs(g: &G, c: &mut Client, chat: &Chat, row: &str) {
+    for n in 0..5 {
+        for (form, _) in writers(row) {
+            let _ = std::fs::remove_file(g.mark(&format!("pid-{row}-{form}")));
+        }
+        let at = format!("{row} {n}");
+        let r = g.d.send(c, &chat.id, row).await;
+        assert!(r.get("result").is_some(), "{at}: {r}");
+        let ev = g.rest(c, chat).await;
+        let commit = word(&g.task_finished(chat)["commit"]);
+        let tree = tree(&chat.clone, &commit);
+        assert!(g.seams.judged().iter().any(|j| j.tree == tree), "{at}: T1");
+        same_as_commit(&chat.clone, &commit, &at);
+        let names = gout(&chat.clone, &["ls-tree", "-r", "--name-only", &commit]);
+        assert!(names.contains(&format!("pre-{row}.txt")), "{names}");
+        assert!(!names.contains("late.txt"), "{names}");
+        assert_eq!(g.logged(chat)[n]["leftoversStopped"], true, "{at}");
+        for (form, exe) in writers(row) {
+            assert!(
+                names.contains(&format!("tracked-{form}.txt")),
+                "{at}: {names}"
+            );
+            let pid = marked_pid(&g.marked_text(&format!("pid-{row}-{form}")));
+            assert!(!alive(pid, exe), "{at} {form}: {pid} lives");
+        }
+        g.audit(chat, &ev);
+        g.d.wait_idle(&chat.id).await;
+    }
+}
+
+/// T-O3-37: every row in its own chat of one project, at the same time, then 30 s in which no clone changes.
+#[tokio::test]
+async fn t37_nothing_writes_after_the_check() {
+    let g = G::new("t37");
     let mut c = g.d.client().await;
-    let chat = g.chat(&mut c).await;
     let tools = g.w.base.join("tools");
     std::fs::create_dir_all(&tools).expect("tools");
     for (name, text) in [
@@ -82,89 +190,40 @@ async fn five_runs(form: &str) {
         ("w.js", JS),
         ("launch.js", LAUNCH),
         ("w.ps1", PS),
+        ("check.sh", "read -r row n < src/n.txt; . \"$1/$row.sh\"\n"),
     ] {
         std::fs::write(tools.join(name), text).expect("tool");
     }
-    let writers: Vec<_> = WRITERS
-        .into_iter()
-        .filter(|(f, _)| form == "all" || *f == form)
-        .collect();
-    let mut script = format!("echo pre >> pre-{form}.txt\n");
-    if form == "delay" {
-        script.push_str(&start_line(&g, &tools, form));
-        script.push_str("\nexit 0\n");
-    } else {
-        for (f, _) in &writers {
-            script.push_str(&start_line(&g, &tools, f));
-            script.push('\n');
-        }
-        script.push_str("sleep 3\n");
+    let mut chats = Vec::new();
+    for row in ROWS {
+        let text = script(&g, &tools, row);
+        std::fs::write(tools.join(format!("{row}.sh")), text).expect("script");
+        chats.push((row, g.chat(&mut c).await, g.d.client().await));
     }
-    std::fs::write(tools.join("check.sh"), script).expect("check.sh");
-    let check = ck("w", &format!("bash '{}'", posix(&tools.join("check.sh"))));
-    g.set(&mut c, &chat, &cfg(vec![check], vec![])).await;
-    let at_t1 = Arc::new(Mutex::new(Vec::new()));
-    g.seams.after_t1(Some(Box::new({
-        let (clone, at_t1) = (chat.clone.clone(), Arc::clone(&at_t1));
-        move || *at_t1.lock().expect("lock") = work_tree(&clone)
-    })));
-    for n in 0..5 {
-        for (f, _) in WRITERS {
-            let _ = std::fs::remove_file(g.mark(&format!("pid-{f}")));
-        }
-        g.d.tt
-            .push_all([calls(&[wr("src/n.txt", &format!("{n}\n"))]), fin("x")]);
-        let ev = g.go(&mut c, &chat).await;
-        let commit = word(&g.task_finished(&chat)["commit"]);
-        assert_eq!(tree(&chat.clone, &commit), g.seams.judged()[n].tree);
-        let held = at_t1.lock().expect("lock").clone();
-        assert!(work_tree(&chat.clone) == held, "{form} {n}: after T1");
-        let names = gout(&chat.clone, &["ls-tree", "-r", "--name-only", &commit]);
-        assert!(names.contains(&format!("pre-{form}.txt")), "{names}");
-        assert!(!names.contains("late.txt"), "{names}");
-        assert_eq!(g.logged(&chat)[n]["leftoversStopped"], true, "{form} {n}");
-        for (f, exe) in &writers {
-            let file = format!("tracked-{f}.txt");
-            let stored = gout(&chat.clone, &["show", &format!("{commit}:{file}")]);
-            let on_disk = std::fs::read_to_string(chat.clone.join(&file)).expect("tracked");
-            assert_eq!(stored, on_disk.trim(), "{f} {n}");
-            let pid = marked_pid(&g.marked_text(&format!("pid-{f}")));
-            assert!(!alive(pid, exe), "{f} {n}: {pid} lives");
-        }
-        g.audit(&chat, &ev);
-        g.d.wait_idle(&chat.id).await;
-    }
-    let before = work_tree(&chat.clone);
+    let folder = posix(&tools);
+    let check = ck("w", &format!("bash '{folder}/check.sh' '{folder}'"));
+    g.set(&mut c, &chats[0].1, &cfg(vec![check], vec![])).await;
+    g.d.tt.route(model);
+    let [a, b, d, e, f, h] = chats.as_mut_slice() else {
+        panic!("six rows");
+    };
+    tokio::join!(
+        five_runs(&g, &mut a.2, &a.1, a.0),
+        five_runs(&g, &mut b.2, &b.1, b.0),
+        five_runs(&g, &mut d.2, &d.1, d.0),
+        five_runs(&g, &mut e.2, &e.1, e.0),
+        five_runs(&g, &mut f.2, &f.1, f.0),
+        five_runs(&g, &mut h.2, &h.1, h.0),
+    );
+    let trees = || -> Vec<_> {
+        chats
+            .iter()
+            .map(|(_, chat, _)| work_tree(&chat.clone))
+            .collect()
+    };
+    let before = trees();
     tokio::time::sleep(Duration::from_secs(30)).await;
-    assert!(work_tree(&chat.clone) == before, "{form}: 30 s later");
-}
-
-#[tokio::test]
-async fn t37_bash_in_the_background() {
-    five_runs("bgBash").await;
-}
-
-#[tokio::test]
-async fn t37_a_detached_node_child() {
-    five_runs("bgNode").await;
-}
-
-#[tokio::test]
-async fn t37_start_process() {
-    five_runs("bgPs").await;
-}
-
-#[tokio::test]
-async fn t37_cmd_start() {
-    five_runs("bgCmd").await;
-}
-
-#[tokio::test]
-async fn t37_a_delayed_write() {
-    five_runs("delay").await;
-}
-
-#[tokio::test]
-async fn t37_every_writer_at_once() {
-    five_runs("all").await;
+    for ((row, ..), (then, now)) in chats.iter().zip(before.iter().zip(trees())) {
+        assert!(*then == now, "{row}: 30 s later");
+    }
 }

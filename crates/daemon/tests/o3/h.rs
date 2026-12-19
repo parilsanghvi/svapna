@@ -12,7 +12,7 @@ use svapna_daemon_lib::provider::{
     GeminiOptions, KeyEntry, KeyStore, KeyStoreError, MemoryKeyStore, TokioClock,
 };
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
-use svapna_protocol::{ProjectCheck, ProjectConfig, Secret};
+use svapna_protocol::{Escalation, ProjectCheck, ProjectConfig, Secret};
 
 pub use crate::h25::*;
 
@@ -24,6 +24,12 @@ pub const STOPPED: &str = "interrupted by the user";
 pub const HELD: &str = "Task not finished: the project's settings need the user's attention in svapna, so its checks wait. The task is still open; call finish_task again once the user says it is sorted.";
 /// O0-P 3b's result of a run a restart cut off.
 pub const CUT_OFF: &str = "interrupted by a restart while the checks ran; the task is still open";
+/// O0-P 3b's result of a run that Mark done cancelled.
+pub const CANCELLED: &str = "The user stopped the checks and marked the task done.";
+/// O0-P 3b's note of Let it try again.
+pub const RETRY: &str = "[svapna harness note, not from the user] The user chose to let you try again after the last failed finish_task. Fix the cause, then call finish_task again.";
+/// O0-P 3b's note that asks for a plan.
+pub const PLAN: &str = "[svapna harness note, not from the user] finish_task has failed more times than this project allows, so svapna will ask the user what to do. Don't call any tool. Write a short plan for the user: what fails, what you think causes it, and what you would change next.";
 
 static NEXT: AtomicU32 = AtomicU32::new(1);
 
@@ -65,6 +71,22 @@ pub fn cfg(test: Vec<ProjectCheck>, constraint: Vec<ProjectCheck>) -> ProjectCon
         test,
         constraint,
         ..ProjectConfig::default()
+    }
+}
+
+/// `config` with `gateRetries = retries`.
+pub fn allowing(retries: i64, config: ProjectConfig) -> ProjectConfig {
+    ProjectConfig {
+        gate_retries: retries,
+        ..config
+    }
+}
+
+/// `config` with `escalation = showPlan`.
+pub fn planned(config: ProjectConfig) -> ProjectConfig {
+    ProjectConfig {
+        escalation: Escalation::ShowPlan,
+        ..config
     }
 }
 
@@ -345,7 +367,7 @@ impl G {
             .await
     }
 
-    /// Sets `config` and lets the open task call `finish_task` again in a new message, which ends with the failure's answer or the close.
+    /// Sets `config`, with room for ten failed runs, and lets the open task call `finish_task` again in a new message, which ends with the failure's answer or the close.
     pub async fn retry(
         &self,
         c: &mut Client,
@@ -353,7 +375,11 @@ impl G {
         config: &ProjectConfig,
         fails: bool,
     ) -> Vec<(u64, Value)> {
-        self.set(c, chat, config).await;
+        let config = ProjectConfig {
+            gate_retries: 10,
+            ..config.clone()
+        };
+        self.set(c, chat, &config).await;
         self.d.tt.push(fin("again"));
         if fails {
             self.d.tt.push(say("it failed"));
@@ -431,9 +457,14 @@ impl G {
 
     /// Waits for the check `name` to run, answering the run's prompts until then.
     pub async fn started(&self, c: &mut Client, chat: &Chat, name: &str) -> Vec<(u64, Value)> {
+        self.started_at(c, chat, &format!("{name}.started")).await
+    }
+
+    /// Waits for the mark `name`, answering the run's prompts until then.
+    pub async fn started_at(&self, c: &mut Client, chat: &Chat, name: &str) -> Vec<(u64, Value)> {
         let mut seen = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(60);
-        while !self.marked(&format!("{name}.started")) {
+        while !self.marked(name) {
             assert!(Instant::now() < deadline, "{name} never ran: {seen:#?}");
             let Some(n) = c.chat_event(&chat.id, Duration::from_millis(100)).await else {
                 continue;
@@ -483,6 +514,109 @@ impl G {
             )
             .await;
         assert!(r.get("result").is_some(), "projectConfig.acknowledge: {r}");
+    }
+
+    /// The chat's last gate card.
+    pub fn card(&self, chat: &Chat) -> Value {
+        recs(&self.d, &chat.id, "gateCard")
+            .pop()
+            .unwrap_or_else(|| panic!("no card: {:#?}", self.d.messages(&chat.id)))
+    }
+
+    /// The card's answers as stored, oldest first.
+    pub fn card_answers(&self, chat: &Chat) -> Vec<(String, String)> {
+        recs(&self.d, &chat.id, "gateCardAnswered")
+            .iter()
+            .map(|r| (word(&r["cardId"]), word(&r["answer"])))
+            .collect()
+    }
+
+    /// Runs `message` with replies that call `finish_task` with each of `summaries`, then `after` if the run goes on.
+    pub async fn calls_finish(
+        &self,
+        c: &mut Client,
+        chat: &Chat,
+        summaries: &[&str],
+        after: Option<&str>,
+    ) -> Vec<(u64, Value)> {
+        self.d.tt.push_all(summaries.iter().map(|s| fin(s)));
+        self.d.tt.push_all(after.map(say));
+        let ev = self.go(c, chat).await;
+        assert_eq!(self.d.tt.remaining(), 0, "unused replies: {ev:#?}");
+        ev
+    }
+
+    /// TASK under `config` with `gateRetries = 0`, whose first failed run stores a card.
+    pub async fn to_card(
+        &self,
+        c: &mut Client,
+        chat: &Chat,
+        config: ProjectConfig,
+    ) -> Vec<(u64, Value)> {
+        self.set(c, chat, &allowing(0, config)).await;
+        let ev = self.task(c, chat, []).await;
+        assert_eq!(end_state(&ev)["state"], "waiting", "{ev:#?}");
+        self.d.wait_idle(&chat.id).await;
+        ev
+    }
+
+    /// `gate.answer` for the card `card`.
+    pub async fn answer_once(
+        &self,
+        c: &mut Client,
+        chat: &Chat,
+        card: &str,
+        answer: &str,
+    ) -> Value {
+        c.call(
+            "gate.answer",
+            json!({ "chatId": chat.id, "cardId": card, "answer": answer }),
+        )
+        .await
+    }
+
+    /// `gate.answer` for the chat's last card, sent again while the run that stored it still lets go of the chat.
+    pub async fn answer_card(&self, c: &mut Client, chat: &Chat, answer: &str) -> Value {
+        let card = word(&self.card(chat)["cardId"]);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let r = self.answer_once(c, chat, &card, answer).await;
+            if reason(&r) != Some("chatBusy") || Instant::now() > deadline {
+                return r;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Let it try again on the chat's last card, then its run to the end, scripted with `replies`.
+    pub async fn try_again(
+        &self,
+        c: &mut Client,
+        chat: &Chat,
+        replies: Vec<Reply>,
+    ) -> Vec<(u64, Value)> {
+        self.d.tt.push_all(replies);
+        let r = self.answer_card(c, chat, "tryAgain").await;
+        assert_eq!(r["result"], json!({}), "{r}");
+        let ev = self.rest(c, chat).await;
+        assert_eq!(self.d.tt.remaining(), 0, "unused replies: {ev:#?}");
+        ev
+    }
+
+    /// The events already sent for the chat and not yet read.
+    pub async fn drain(&self, c: &mut Client, chat: &Chat) -> Vec<(u64, Value)> {
+        let last = self
+            .d
+            .messages(&chat.id)
+            .last()
+            .map_or(0, |r| r["seq"].as_u64().expect("seq"));
+        let mut out: Vec<(u64, Value)> = Vec::new();
+        while out.last().is_none_or(|(seq, _)| *seq < last) {
+            let n = c.chat_event(&chat.id, Duration::from_secs(10)).await;
+            let n = n.unwrap_or_else(|| panic!("no event {last} after {out:#?}"));
+            out.push((n["seq"].as_u64().expect("seq"), n["event"].clone()));
+        }
+        out
     }
 
     /// Waits for P2.8's record of the closed task, which a stopped daemon in this process could still write into the next one's files.

@@ -452,7 +452,12 @@ pub fn closed_on(
             handoffs.is_empty(),
             "CH2: no handoff note for a user close: {handoffs:?}"
         );
-        assert!(before_state.is_empty(), "C1, user close: {after:?}");
+        // O3 E7: Mark done anyway stores its answer right after taskFinished.
+        let answered = usize::from(after[0] == "gateCardAnswered");
+        assert!(
+            before_state[answered..].is_empty(),
+            "C1, user close: {after:?}"
+        );
         assert_eq!(
             after.get(state_at + 1).map(String::as_str),
             Some("harnessNote"),

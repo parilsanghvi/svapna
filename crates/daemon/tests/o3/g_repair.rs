@@ -13,18 +13,18 @@ const NOT_SHOWN: &str =
     "svapna restarted before it could pass on the check's output, so it is not shown here.";
 
 /// Cuts the chat back to the record `seq`, as a crash right after it would have left it, its close undone.
-fn cut_to(home: &Path, chat: &Chat, seq: u64) {
+pub fn cut_to(home: &Path, chat: &Chat, seq: u64) {
     keep_messages(home, &chat.id, |r| r["seq"].as_u64() <= Some(seq));
     keep_tasks(home, &chat.id, |r| r["type"] != "finished");
 }
 
 /// The `type`s of the records after `seq`.
-fn types(g: &G, chat: &Chat, seq: u64) -> Vec<String> {
+pub fn types(g: &G, chat: &Chat, seq: u64) -> Vec<String> {
     types_after(&g.d, &chat.id, seq)
 }
 
 #[track_caller]
-fn stopped_by_restart(g: &G, chat: &Chat) {
+pub fn stopped_by_restart(g: &G, chat: &Chat) {
     let last = g.d.messages(&chat.id).pop().expect("last");
     assert_eq!(last["type"], "taskState");
     assert_eq!(last["state"], "stopped", "{last}");
@@ -35,9 +35,10 @@ fn stopped_by_restart(g: &G, chat: &Chat) {
 #[tokio::test]
 async fn t53_stop_during_a_check() {
     let mut gone = Vec::new();
+    let g = G::new("t53");
+    let mut c = g.d.client().await;
     for n in 0..5 {
-        let g = G::new("t53");
-        let mut c = g.d.client().await;
+        let _ = std::fs::remove_file(g.mark("sleeper"));
         let chat = g.chat(&mut c).await;
         let before = tip(&chat.clone);
         let slow = ck(
@@ -134,7 +135,7 @@ const LOCKS: [&str; 5] = [
 ];
 const KEPT: [&str; 3] = ["shallow.lock", "logs/HEAD.lock", "objects/info/x.lock"];
 
-fn cleanups(chat: &Chat) -> usize {
+pub fn cleanups(chat: &Chat) -> usize {
     diagnosed(chat)
         .iter()
         .filter(|l| l.contains("stale git locks"))
@@ -331,14 +332,15 @@ async fn t55_a_crash_during_a_check() {
 /// T-O3-56 (R2, R3, R10, Z11, O3-A15): a crash before the pass is in `gateFinished` cuts the run off; one after it leaves the task open for a later run, which commits once.
 #[tokio::test]
 async fn t56_cuts_in_a_passing_run() {
+    let g = G::with("t56p", with_config(NO_RESUME));
+    let mut c = g.d.client().await;
+    let mut cuts = Vec::new();
     for at in [
         "gateStarted",
         "gateProgress",
         "before gateFinished",
         "gateFinished",
     ] {
-        let g = G::with("t56p", with_config(NO_RESUME));
-        let mut c = g.d.client().await;
         let chat = g.chat(&mut c).await;
         let start = baseline(&g.d, &chat.id);
         g.set(&mut c, &chat, &cfg(vec![g.mk("p")], vec![])).await;
@@ -354,40 +356,45 @@ async fn t56_cuts_in_a_passing_run() {
             "gateFinished" => end,
             _ => seq_of(&g.d, &chat.id, |r| r["type"] == at),
         };
-        let branch = branch_ref(&chat.clone);
-        drop(c);
-        let g = g
-            .restart(|home| {
-                cut_to(home, &chat, seq);
-                gout(&chat.clone, &["update-ref", &branch, &start]);
-            })
-            .await;
-        let finished = at == "gateFinished";
+        cuts.push((at, chat, start, seq));
+    }
+    drop(c);
+    let ran = g.marked_text("order");
+    let g = g
+        .restart(|home| {
+            for (_, chat, start, seq) in &cuts {
+                cut_to(home, chat, *seq);
+                let branch = branch_ref(&chat.clone);
+                gout(&chat.clone, &["update-ref", &branch, start]);
+            }
+        })
+        .await;
+    for (at, chat, _, seq) in &cuts {
+        let finished = *at == "gateFinished";
         let mut want = vec!["toolResult", "toolResult", "error", "taskState"];
         if !finished {
             want.insert(0, "gateFinished");
         }
-        assert_eq!(types(&g, &chat, seq), want, "{at}");
+        assert_eq!(types(&g, chat, *seq), want, "{at}");
         let result = if finished { "passed" } else { "cutOff" };
-        assert_eq!(g.finished(&chat)[0]["result"], result, "{at}");
-        assert_eq!(
-            g.answers(&chat),
-            [("error".to_owned(), CUT_OFF.to_owned())],
-            "{at}"
-        );
-        stopped_by_restart(&g, &chat);
-        g.audit(&chat, &[]);
-        let before = g.records(&chat);
-        let g = g.restart(|_| {}).await;
-        assert_eq!(g.records(&chat), before, "{at}: a second repair");
-        assert_eq!(g.marked_text("order"), "p\n", "{at}: no check ran");
-        let mut c = g.d.client().await;
+        assert_eq!(g.finished(chat)[0]["result"], result, "{at}");
+        let cut_off = [("error".to_owned(), CUT_OFF.to_owned())];
+        assert_eq!(g.answers(chat), cut_off, "{at}");
+        stopped_by_restart(&g, chat);
+        g.audit(chat, &[]);
+    }
+    let before: Vec<_> = cuts.iter().map(|cut| g.records(&cut.1)).collect();
+    let g = g.restart(|_| {}).await;
+    assert_eq!(g.marked_text("order"), ran, "no check ran");
+    let mut c = g.d.client().await;
+    for ((at, chat, start, _), before) in cuts.iter().zip(&before) {
+        assert_eq!(&g.records(chat), before, "{at}: a second repair");
         assert_eq!(info(&mut c, &chat.id).await["openTask"], true, "{at}");
         g.d.tt.push(fin("later"));
-        let ev = g.go(&mut c, &chat).await;
-        assert_eq!(commits_after(&chat.clone, &start).len(), 1, "{at}");
-        assert_eq!(g.task_finished(&chat)["gate"]["runs"], 1, "{at}");
-        g.audit(&chat, &ev);
+        let ev = g.go(&mut c, chat).await;
+        assert_eq!(commits_after(&chat.clone, start).len(), 1, "{at}");
+        assert_eq!(g.task_finished(chat)["gate"]["runs"], 1, "{at}");
+        g.audit(chat, &ev);
     }
 }
 
@@ -421,9 +428,10 @@ async fn t56_cuts_after_a_failed_run() {
             "could not start",
         ),
     ];
+    let g = G::with("t56f", with_config(NO_RESUME));
+    let mut c = g.d.client().await;
+    let mut cuts = Vec::new();
     for (row, end, outcome) in rows {
-        let g = G::with("t56f", with_config(NO_RESUME));
-        let mut c = g.d.client().await;
         let chat = g.chat(&mut c).await;
         g.set(&mut c, &chat, &cfg(vec![ex("f", 7)], vec![])).await;
         g.d.tt.push_all([
@@ -433,25 +441,30 @@ async fn t56_cuts_after_a_failed_run() {
         ]);
         g.go(&mut c, &chat).await;
         let live = results_of(&g.d, &chat.id);
-        let at = g.finished(&chat)[0].clone();
-        let seq = at["seq"].as_u64().expect("seq");
-        drop(c);
-        let g = g
-            .restart(|home| {
-                cut_to(home, &chat, seq - 1);
-                let mut at = at.clone();
-                let mut check = end.clone();
-                check["name"] = json!("f");
-                at["layers"][0]["checks"] = json!([check]);
-                append_message(home, &chat.id, &at);
-            })
-            .await;
+        g.d.wait_idle(&chat.id).await;
+        let mut at = g.finished(&chat)[0].clone();
+        let mut check = end;
+        check["name"] = json!("f");
+        at["layers"][0]["checks"] = json!([check]);
+        cuts.push((row, outcome, chat, at, live));
+    }
+    drop(c);
+    let seq_at = |at: &Value| at["seq"].as_u64().expect("seq");
+    let g = g
+        .restart(|home| {
+            for (_, _, chat, at, _) in &cuts {
+                cut_to(home, chat, seq_at(at) - 1);
+                append_message(home, &chat.id, at);
+            }
+        })
+        .await;
+    for (row, outcome, chat, at, live) in &cuts {
         assert_eq!(
-            types(&g, &chat, seq),
+            types(&g, chat, seq_at(at)),
             ["toolResult", "toolResult", "error", "taskState"],
             "{row}"
         );
-        let said = g.answers(&chat).pop().expect("answer");
+        let said = g.answers(chat).pop().expect("answer");
         assert_eq!(said.0, "error");
         let want = format!(
             "Task not finished: the check \"f\" under Tests {outcome}. The task is still open. If the cause is in the code, fix it and call finish_task again; if not, tell the user. {NOT_SHOWN}"
@@ -460,16 +473,18 @@ async fn t56_cuts_after_a_failed_run() {
         assert!(!said.1.contains("Output:"), "{row}");
         let now = results_of(&g.d, &chat.id);
         assert_eq!(now.last(), live.last(), "{row}: the trailing call");
-        stopped_by_restart(&g, &chat);
-        g.audit(&chat, &[]);
-        let before = g.records(&chat);
-        let g = g.restart(|_| {}).await;
-        assert_eq!(g.records(&chat), before, "{row}: a second repair");
-        let mut c = g.d.client().await;
+        stopped_by_restart(&g, chat);
+        g.audit(chat, &[]);
+    }
+    let before: Vec<_> = cuts.iter().map(|cut| g.records(&cut.2)).collect();
+    let g = g.restart(|_| {}).await;
+    let mut c = g.d.client().await;
+    for ((row, _, chat, ..), before) in cuts.iter().zip(&before) {
+        assert_eq!(&g.records(chat), before, "{row}: a second repair");
         g.d.tt.push(say("still failing"));
-        g.go(&mut c, &chat).await;
+        g.go(&mut c, chat).await;
         let book = g.seams.book().expect("book");
-        assert_eq!(book.failed_runs(&g.task_id(&chat)), 1, "{row}");
+        assert_eq!(book.failed_runs(&g.task_id(chat)), 1, "{row}");
     }
 }
 
@@ -498,7 +513,7 @@ async fn t56_a_cut_after_a_stopped_run() {
     g.audit(&chat, &[]);
 }
 
-fn end_of(g: &G, chat: &Chat) -> Value {
+pub fn end_of(g: &G, chat: &Chat) -> Value {
     recs(&g.d, &chat.id, "taskState").pop().expect("taskState")
 }
 
@@ -562,9 +577,11 @@ async fn t58_rebuilt_equals_live() {
         gate_retries: 4,
         ..cfg(vec![ex("f", 3)], vec![])
     };
-    g.retry(&mut c, &chat, &third, true).await;
+    g.set(&mut c, &chat, &third).await;
+    g.calls_finish(&mut c, &chat, &["z"], Some("it failed"))
+        .await;
     let task = g.task_id(&chat);
-    let live = g.seams.book().expect("live");
+    let mut live = g.seams.book().expect("live");
     assert_eq!(live.failed_runs(&task), 2);
     assert_eq!(live.allowance(&task), Some(4));
     let later = ProjectConfig {
@@ -577,6 +594,8 @@ async fn t58_rebuilt_equals_live() {
     let mut c = g.d.client().await;
     g.d.tt.push(say("nothing new"));
     g.go(&mut c, &chat).await;
+    let said = recs(&g.d, &chat.id, "userMessage").pop().expect("message");
+    live.apply(said.as_object().expect("a record"));
     assert_eq!(g.seams.book(), Some(live));
 }
 
