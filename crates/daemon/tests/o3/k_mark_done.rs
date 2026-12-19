@@ -9,7 +9,7 @@ use crate::g_repair::{cleanups, cut_to, end_of, stopped_by_restart, types};
 use crate::h::*;
 
 /// Large enough that hashing it holds a staging for a second or more; sparse, so making it costs nothing.
-const BIG: &str = "truncate -s 700M big.bin";
+const BIG: &str = "truncate -s 300M big.bin";
 
 /// A check that takes the clone's index lock, starts a sleeper and waits.
 fn locking(g: &G) -> ProjectCheck {
@@ -134,29 +134,29 @@ async fn t47_two_windows() {
         g.begin(&mut a, &chat, finishing(&g)).await;
         let mut ev = g.started(&mut a, &chat, "w").await;
         let start = baseline(&g.d, &chat.id);
-        let (y, x) = tokio::join!(b.call(other, json!({ "chatId": chat.id })), async {
+        let (rival, mark) = tokio::join!(b.call(other, json!({ "chatId": chat.id })), async {
             tokio::time::sleep(Duration::from_millis(gap)).await;
             act(&mut third, "markDone", &chat.id).await
         });
         ev.extend(g.rest(&mut a, &chat).await);
         g.d.wait_idle(&chat.id).await;
-        let row = format!("{other} {gap}: {x} {y}");
+        let row = format!("{other} {gap}: {mark} {rival}");
         assert_eq!(g.finished(&chat).len(), 1, "{row}");
         let result = word(&g.finished(&chat)[0]["result"]);
         let closes = recs(&g.d, &chat.id, "taskFinished").len();
         assert_eq!(commits_after(&chat.clone, &start).len(), closes, "{row}");
-        let won = [&x, &y].map(|r| r.get("result").is_some());
+        let won = [&mark, &rival].map(|r| r.get("result").is_some());
         assert_ne!(won[0], won[1], "{row}");
-        let why = reason(if won[0] { &y } else { &x });
+        let why = reason(if won[0] { &rival } else { &mark });
         if other == "task.markDone" {
             assert_eq!(why, Some("chatBusy"), "{row}");
         } else {
             let want = if won[0] { "notRunning" } else { "chatBusy" };
             assert_eq!(why, Some(want), "Q10: {row}");
         }
-        let closed = won[0] || other == "task.markDone";
-        assert_eq!(closes, usize::from(closed), "{row}");
-        let want = if closed { "cancelled" } else { "stopped" };
+        let ended = won[0] || other == "task.markDone";
+        assert_eq!(closes, usize::from(ended), "{row}");
+        let want = if ended { "cancelled" } else { "stopped" };
         assert_eq!(result, want, "{row}");
         g.audit(&chat, &ev);
     }

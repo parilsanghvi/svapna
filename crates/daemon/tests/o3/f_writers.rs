@@ -131,18 +131,20 @@ fn same_as_commit(clone: &Path, commit: &str, at: &str) {
         })
         .collect();
     stored.sort();
-    let mut on_disk: Vec<(String, String)> = work_tree(clone)
+    let files: Vec<String> = work_tree(clone)
         .into_iter()
         .map(|(p, _)| {
             let rel = p.strip_prefix(clone).expect("in the clone");
             rel.display().to_string().replace('\\', "/")
         })
         .filter(|rel| !rel.starts_with("bg-"))
-        .map(|rel| {
-            let hash = gout(clone, &["hash-object", "--", &rel]);
-            (rel, hash.trim().to_owned())
-        })
         .collect();
+    let mut args = vec!["hash-object", "--"];
+    args.extend(files.iter().map(String::as_str));
+    let hashes = gout(clone, &args);
+    let hashes: Vec<String> = hashes.lines().map(str::to_owned).collect();
+    assert_eq!(hashes.len(), files.len(), "{at}");
+    let mut on_disk: Vec<(String, String)> = files.into_iter().zip(hashes).collect();
     on_disk.sort();
     assert_eq!(on_disk, stored, "{at}: after T1");
 }
@@ -204,16 +206,16 @@ async fn t37_nothing_writes_after_the_check() {
     let check = ck("w", &format!("bash '{folder}/check.sh' '{folder}'"));
     g.set(&mut c, &chats[0].1, &cfg(vec![check], vec![])).await;
     g.d.tt.route(model);
-    let [a, b, d, e, f, h] = chats.as_mut_slice() else {
+    let [one, two, three, four, five, six] = chats.as_mut_slice() else {
         panic!("six rows");
     };
     tokio::join!(
-        five_runs(&g, &mut a.2, &a.1, a.0),
-        five_runs(&g, &mut b.2, &b.1, b.0),
-        five_runs(&g, &mut d.2, &d.1, d.0),
-        five_runs(&g, &mut e.2, &e.1, e.0),
-        five_runs(&g, &mut f.2, &f.1, f.0),
-        five_runs(&g, &mut h.2, &h.1, h.0),
+        five_runs(&g, &mut one.2, &one.1, one.0),
+        five_runs(&g, &mut two.2, &two.1, two.0),
+        five_runs(&g, &mut three.2, &three.1, three.0),
+        five_runs(&g, &mut four.2, &four.1, four.0),
+        five_runs(&g, &mut five.2, &five.1, five.0),
+        five_runs(&g, &mut six.2, &six.1, six.0),
     );
     let trees = || -> Vec<_> {
         chats

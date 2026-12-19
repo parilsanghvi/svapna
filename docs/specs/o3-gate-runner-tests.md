@@ -472,7 +472,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O3-48 Mark done during a gate prompt, layer 5 or between checks**
 - Verifies: M2, Z28, Z28a, R1, P2.4 A4.
-- [I] git, GB. Rows: a. CA, SEAM-PR `PR3`, a U2 prompt pending: the prompt is cancelled with `permissionCancelled`, then rows of T-O3-47. b. FL5 `hang`: FL5's future is dropped, `cancelled`, the close. c. SEAM-HOLD-G `afterGateStarted` (before any check): `cancelled` with `layers: []`. d. `afterT1`, before the guard: `cancelled`; K1 stages the work tree afresh (Mark done's staging, not T1). e. Mid-T1 staging (the check leaves a 700 MB sparse file, so staging takes a second or more; the request comes once the check's log line is there): the staging is finished or abandoned first, its tree is used nowhere (the commit's tree is K1's fresh staging, which includes a file the test wrote into the clone during the hang), then the M2 steps (Z28). T0's staging is outside M2: T-O3-97 (Z28a).
+- [I] git, GB. Rows: a. CA, SEAM-PR `PR3`, a U2 prompt pending: the prompt is cancelled with `permissionCancelled`, then rows of T-O3-47. b. FL5 `hang`: FL5's future is dropped, `cancelled`, the close. c. SEAM-HOLD-G `afterGateStarted` (before any check): `cancelled` with `layers: []`. d. `afterT1`, before the guard: `cancelled`; K1 stages the work tree afresh (Mark done's staging, not T1). e. Mid-T1 staging (the check leaves a 300 MB sparse file, so staging takes a second or more; the request comes once the check's log line is there): the staging is finished or abandoned first, its tree is used nowhere (the commit's tree is K1's fresh staging, which includes a file the test wrote into the clone during the hang), then the M2 steps (Z28). T0's staging is outside M2: T-O3-97 (Z28a).
 - Runs: [I].
 
 **T-O3-49 Mark done during a gate, then K1 fails**
@@ -854,7 +854,7 @@ Most must-nots are covered above; the coverage map names them. Three get their o
 
 **T-O3-97 Mark done during T0's staging answers `chatBusy`**
 - Verifies: Z28a, M2 (its span starts at `gateStarted`), P2.5 X5, B3.
-- [I] git, GB. CK, `CFG(test=[mk(x)])`, TASK; a 700 MB sparse file the task made holds T0's staging for a second or more (no `gateStarted` is stored yet, checked after the answer). `task.markDone` answers -32602 `chatBusy`, and nothing is stored: no `gateStarted`, `gateFinished`, `taskFinished` or `finish_task` result, and MSG, TASKS and the clone's branch are unchanged by the call.
+- [I] git, GB. CK, `CFG(test=[mk(x)])`, TASK; a 300 MB sparse file the task made holds T0's staging for a second or more (no `gateStarted` is stored yet, checked after the answer). `task.markDone` answers -32602 `chatBusy`, and nothing is stored: no `gateStarted`, `gateFinished`, `taskFinished` or `finish_task` result, and MSG, TASKS and the clone's branch are unchanged by the call.
 - [I] The staging ends: the gate goes on as if the call never came (`gateStarted`, `MK\x`, the pass and the commit with `by: "agent"`); ONE and CALLS hold.
 - [I] Contrast: the same call once `gateStarted` is stored (SEAM-HOLD-G `afterGateStarted`) cancels the gate as M2 says (T-O3-48 c).
 - Runs: [I].

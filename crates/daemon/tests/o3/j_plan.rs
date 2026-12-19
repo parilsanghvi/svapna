@@ -50,15 +50,15 @@ async fn t29_the_plan_request() {
     assert!(r.get("result").is_some(), "{r}");
     let mut ev = Vec::new();
     while g.d.tt.model_requests().len() < 3 {
-        let n = c
+        let next = c
             .chat_event(&chat.id, std::time::Duration::from_millis(50))
             .await;
-        let Some(n) = n else { continue };
-        let e = n["event"].clone();
+        let Some(next) = next else { continue };
+        let e = next["event"].clone();
         if e["type"] == "permissionAsked" {
             answer(&mut c, &chat.id, &e, "allowOnce").await;
         }
-        ev.push((n["seq"].as_u64().expect("seq"), e));
+        ev.push((next["seq"].as_u64().expect("seq"), e));
     }
     let note = g.d.messages(&chat.id).pop().expect("records");
     assert_eq!(note["type"], "harnessNote", "stored before the call");

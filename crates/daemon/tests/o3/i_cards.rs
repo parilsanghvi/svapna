@@ -647,17 +647,17 @@ async fn t35_two_windows() {
         let card = word(&g.card(&chat)["cardId"]);
         let (sent, last) = (requests(&g), g.d.messages(&chat.id).len() as u64);
         g.d.tt.route(|_| Some(say("looking")));
-        let (x, y) = tokio::join!(
+        let (left, right) = tokio::join!(
             g.answer_once(&mut a, &chat, &card, one),
             g.answer_once(&mut b, &chat, &card, two)
         );
-        let won: Vec<&str> = [(&x, one), (&y, two)]
+        let won: Vec<&str> = [(&left, one), (&right, two)]
             .into_iter()
             .filter(|(r, _)| r.get("result").is_some())
             .map(|(_, answer)| answer)
             .collect();
-        assert_eq!(won.len(), 1, "{row}: {x} {y}");
-        for r in [&x, &y] {
+        assert_eq!(won.len(), 1, "{row}: {left} {right}");
+        for r in [&left, &right] {
             assert!(
                 matches!(reason(r), None | Some("unknownCard" | "chatBusy")),
                 "{row}: {r}"
