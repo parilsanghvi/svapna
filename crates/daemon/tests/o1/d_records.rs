@@ -1,4 +1,4 @@
-//! The diagnostics log (R2, N7, Z13, Z21): T-O1-54, 63, 64 and 90.
+//! The diagnostics log (R2, N7, Z13, Z21): T-O1-54, 63, 64, 90 and 94.
 
 use serde_json::{Value, json};
 
@@ -152,4 +152,48 @@ async fn t54_state_file_warnings() {
         ack_ok(&mut c, &p, &l.hash(&p)).await;
         assert_eq!(get(&mut c, &p).await["status"]["state"], "ok", "{what}");
     }
+}
+
+/// T-O1-94 (H2, H4, P4, P5, R2): over the pipe, a recorded config that was deleted is `unreadable` while its state file can't be opened, nothing is written, one warning names the state file, and one status goes out when it opens.
+#[tokio::test]
+async fn t94_unopened_state_file() {
+    let l = L::new("t94");
+    let mut c = l.d.client().await;
+    let p = l.project();
+    l.acked(&mut c, &p, &kfull(1)).await;
+    std::fs::remove_file(l.cfg(&p)).expect("delete");
+    let l = l.restart().await;
+    let mut c = l.d.client().await;
+    let before = l.files(&p);
+    let seen = logged(&p).len();
+    let deny = Deny::new(&l.st(&p), &["(RD)"]);
+    let got = get(&mut c, &p).await;
+    assert_eq!(got["config"], Value::Null);
+    let want = json!({
+        "projectId": p, "state": "unreadable", "exists": false, "hash": null,
+        "file": l.cfg(&p).to_str().expect("utf-8"), "problem": { "kind": "io" }, "unknownKeys": [],
+    });
+    assert_eq!(got["status"], want);
+    let unreadable = json!({ "reason": "configUnreadable" });
+    let defaults = values(&svapna_protocol::ProjectConfig::default());
+    refused(&set(&mut c, &p, &Value::Null, &defaults).await, &unreadable);
+    refused(&ack(&mut c, &p, &Value::Null).await, &unreadable);
+    assert_eq!(statuses(&mut c, &p, 1).await[0], want);
+    let mut late = l.d.client().await;
+    assert_eq!(statuses(&mut late, &p, 1).await[0], want, "at connect");
+    let lines = logged(&p).split_off(seen);
+    let warnings: Vec<&Value> = lines.iter().filter(|l| l["level"] == "WARN").collect();
+    assert_eq!(warnings.len(), 1, "{lines:#?}");
+    assert!(warnings[0].to_string().contains("state file"), "{lines:#?}");
+    drop(deny);
+    assert_eq!(l.files(&p), before);
+
+    let got = get(&mut c, &p).await["status"].clone();
+    assert_eq!(got["state"], "changedOutside");
+    for c in [&mut c, &mut late] {
+        assert_eq!(statuses(c, &p, 1).await[0], got);
+    }
+    ack_ok(&mut c, &p, &Value::Null).await;
+    assert_eq!(get(&mut c, &p).await["status"]["state"], "ok");
+    no_content();
 }

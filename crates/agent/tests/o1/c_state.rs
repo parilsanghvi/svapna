@@ -1,9 +1,9 @@
-//! The state against the recorded file (H2 to H4, H7): T-O1-06, 33, 35 to 40, 85 and 92, and a state file that can't be opened.
+//! The state against the recorded file (H2 to H4, H7): T-O1-06, 33, 35 to 40, 85, 92 and 94.
 
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
-use svapna_agent::ProjectConfigCause as C;
+use svapna_agent::{ProjectConfigCause as C, ProjectConfigError as E};
 use svapna_protocol::{ConfigProblemKind as K, ProjectConfig, ProjectConfigState as S};
 
 use crate::h::*;
@@ -197,15 +197,26 @@ fn t37_states_not_counted() {
     }
 }
 
-/// T-O1-37 (H2, Z6): a folder at the state file's path counts as nothing recorded.
+/// T-O1-94 (H2, H4, C8): a folder at the state file's path is not nothing recorded: `unreadable` until it goes.
 #[test]
-fn t37_a_folder_as_the_state_file() {
-    let b = B::new("t37-dir");
-    std::fs::create_dir(b.st()).expect("a folder in its place");
-    assert_eq!(b.get().status.state, S::Ok, "no file");
-    b.put(FULL);
-    assert_eq!(b.get().status.state, S::ChangedOutside);
-    assert_eq!(b.view().acknowledged, None);
+fn t94_a_folder_as_the_state_file() {
+    for text in [None, Some(FULL)] {
+        let b = B::new("t94-dir");
+        if let Some(text) = text {
+            b.put(text);
+        }
+        std::fs::create_dir(b.st()).expect("a folder in its place");
+        let status = b.get().status;
+        assert_eq!(status.state, S::Unreadable);
+        assert_eq!(status.problem, Some(problem(K::Io, None)));
+        assert_eq!(status.exists, text.is_some());
+        assert_eq!(b.view().acknowledged, None);
+        assert_eq!(b.told(), [(C::Read, S::Unreadable)]);
+        std::fs::remove_dir(b.st()).expect("remove the folder");
+        let want = text.map_or(S::Ok, |_| S::ChangedOutside);
+        assert_eq!(b.view().state, want, "nothing recorded now");
+        assert_eq!(b.told(), [(C::Read, want)]);
+    }
 }
 
 /// T-O1-37 (H2, Z23, AGY-O1-P1): state files svapna could have written count, up to 3 MiB.
@@ -409,21 +420,131 @@ fn t92_restarts() {
     assert_eq!(b.told(), []);
 }
 
-/// T-O1-92 (H2, H4): a state file locked at the first read counts as soon as it opens, so a deleted or edited config is held from then on.
-#[test]
-fn t92_state_locked_at_first() {
-    for deleted in [true, false] {
-        let mut b = B::acked("t92-lock", SMALL);
-        if deleted {
-            b.remove();
-        }
-        b.restart();
-        let held = hold(&b.st(), 0);
-        let _ = b.view();
-        drop(held);
-        let view = b.view();
-        let want = if deleted { S::ChangedOutside } else { S::Ok };
-        assert_eq!(view.state, want, "deleted: {deleted}");
-        assert_eq!(view.acknowledged, Some(small()));
+/// What the config file is like while its state file, recorded for SMALL, can't be opened.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Cfg {
+    Recorded,
+    Changed,
+    Deleted,
+}
+
+/// T-O1-94: one row: every call while ST can't be opened, then the state once it opens.
+fn unopened<F>(cfg: Cfg, kind: K, fault: impl FnOnce(&B) -> F) {
+    let mut b = B::acked("t94", SMALL);
+    match cfg {
+        Cfg::Recorded => {}
+        Cfg::Changed => b.put(FULL),
+        Cfg::Deleted => b.remove(),
     }
+    b.restart();
+    let before = b.files();
+    let names = b.names();
+    let hash = b.hash();
+    let exists = cfg != Cfg::Deleted;
+    let fault = fault(&b);
+
+    let got = b.get();
+    assert_eq!(got.config, None, "{cfg:?}");
+    assert_eq!(got.status.state, S::Unreadable, "{cfg:?}");
+    assert_eq!(got.status.problem, Some(problem(kind, None)));
+    assert_eq!((got.status.exists, &got.status.hash), (exists, &hash));
+    assert_eq!(got.status.changes, None);
+    assert_eq!(b.told(), [(C::Read, S::Unreadable)], "{cfg:?}");
+    let view = b.view();
+    assert_eq!((view.state, view.exists), (S::Unreadable, exists));
+    assert_eq!(view.hash, hash);
+    assert_eq!((view.current, view.acknowledged), (None, None));
+    assert_eq!(b.book.known_not_ok(), [got.status]);
+    let set = b.set(hash.as_deref(), &full());
+    assert!(matches!(set, Err(E::Unreadable)), "{cfg:?}: {set:?}");
+    let ack = b.book.acknowledge(&b.p, hash.as_deref());
+    assert!(matches!(ack, Err(E::Unreadable)), "{cfg:?}: {ack:?}");
+    assert_eq!(b.told(), [], "told once");
+    assert_eq!(kept(&b.cfg()), before.0);
+    assert_eq!(b.names(), names);
+
+    drop(fault);
+    assert_eq!(b.files(), before, "nothing was written");
+    let want = match cfg {
+        Cfg::Recorded => S::Ok,
+        Cfg::Changed | Cfg::Deleted => S::ChangedOutside,
+    };
+    let view = b.view();
+    assert_eq!((view.state, view.exists, view.hash), (want, exists, hash));
+    assert_eq!(view.acknowledged, Some(small()));
+    assert_eq!(b.told(), [(C::Read, want)], "{cfg:?}");
+    b.ack();
+    b.set_ok(&full());
+}
+
+const CFGS: [Cfg; 3] = [Cfg::Recorded, Cfg::Changed, Cfg::Deleted];
+
+/// T-O1-94 (H2, H4, P4, I1, O1-A3): a state file that can't be read for another reason is `io`.
+#[test]
+fn t94_denied() {
+    for cfg in CFGS {
+        unopened(cfg, K::Io, |b| Deny::new(&b.st(), &["(RD)"]));
+    }
+}
+
+/// T-O1-94 (H2, H4, P4, I1, O1-A3): a state file still locked after 2 seconds is `locked`.
+#[test]
+fn t94_locked() {
+    std::thread::scope(|s| {
+        for cfg in CFGS {
+            s.spawn(move || unopened(cfg, K::Locked, |b| hold(&b.st(), 0)));
+        }
+    });
+}
+
+/// T-O1-94 (C8, P4, P2): the config file's own problem is named first, also once the state file opens, and `set` still checks values first.
+#[test]
+fn t94_own_problem_first() {
+    let mut b = B::acked("t94-both", SMALL);
+    b.put("v = = 1");
+    b.restart();
+    let deny = Deny::new(&b.st(), &["(RD)"]);
+    let problem_now = || b.get().status.problem;
+    assert_eq!(problem_now(), Some(problem(K::Syntax, None)));
+    b.put(SMALL);
+    assert_eq!(problem_now(), Some(problem(K::Io, None)));
+    let eleven = ProjectConfig {
+        gate_retries: 11,
+        ..small()
+    };
+    assert_eq!(refused(&b, &eleven).as_deref(), Some("gateRetries"));
+    b.put("v = = 1");
+    assert_eq!(problem_now(), Some(problem(K::Syntax, None)));
+    drop(deny);
+    assert_eq!(problem_now(), Some(problem(K::Syntax, None)));
+    b.put(SMALL);
+    assert_eq!(b.view().state, S::Ok);
+}
+
+/// T-O1-94 (H2): a state file already read is kept in memory, so one that can't be opened later changes nothing.
+#[test]
+fn t94_already_read() {
+    let b = B::acked("t94-read", SMALL);
+    let deny = Deny::new(&b.st(), &["(RD)"]);
+    assert_eq!(b.get().status.state, S::Ok);
+    assert_eq!(b.view().acknowledged, Some(small()));
+    drop(deny);
+    assert_eq!(b.told(), []);
+}
+
+/// T-O1-94 (H2, P1.2 R6): a lock let go within 2 seconds is waited out, and an `ok` first load tells nothing.
+#[test]
+fn t94_short_lock() {
+    let mut b = B::acked("t94-short", SMALL);
+    b.restart();
+    let held = hold(&b.st(), 0);
+    let view = std::thread::scope(|s| {
+        let view = s.spawn(|| b.view());
+        std::thread::sleep(Duration::from_millis(500));
+        drop(held);
+        view.join().expect("view")
+    });
+    assert_eq!(view.state, S::Ok);
+    assert_eq!(view.acknowledged, Some(small()));
+    assert_eq!(b.told(), []);
 }
