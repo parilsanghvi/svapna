@@ -2,10 +2,13 @@
 
 use std::sync::Arc;
 
-use svapna_policy::{Action, KnownRun, Mode, RuleSet, Verdict};
+use svapna_policy::{
+    Action, KnownRun, Mode, ParseCause, ParseIssue, PathProblem, ReasonKind, RuleSet, Verdict,
+};
 use svapna_protocol::{
     AutoDegraded, ChatEvent, ChatMode, GateLayerKind, PermissionAnswer, PermissionAnswerResult,
-    PermissionReason, ProjectCheck, PromptGateCheck, PromptStop, RulesState, ScriptPin,
+    PermissionReason, ProjectCheck, PromptGateCheck, PromptStop, RulesState, ScriptPin, ScriptView,
+    Unheld,
 };
 
 use super::call::pins_shown;
@@ -32,6 +35,30 @@ pub(super) enum Cleared {
     Stopped,
 }
 
+/// What the engine refused, could not follow or did not report (U2).
+#[derive(Debug, PartialEq, Eq)]
+enum Untraced {
+    NoReport,
+    Refused(Option<String>),
+    Issue(ParseIssue),
+}
+
+impl Untraced {
+    /// The path to show as a link, when it is one.
+    fn link(&self) -> Option<&str> {
+        match self {
+            Self::Refused(path) => path.as_deref(),
+            Self::Issue(issue) => issue.detail.as_deref().filter(|_| {
+                matches!(
+                    issue.path_problem,
+                    Some(PathProblem::RemoteLink | PathProblem::LinkBeforeDotDot)
+                )
+            }),
+            Self::NoReport => None,
+        }
+    }
+}
+
 /// A check's command as the engine reports it; no verdict, rule or decision is taken from it (Q8).
 struct Look {
     action: Action,
@@ -40,6 +67,7 @@ struct Look {
     key: String,
     files: Vec<RunFile>,
     unknown: Vec<String>,
+    untraced: Vec<Untraced>,
     /// The engine failed, so what it runs can't be told.
     failed: bool,
 }
@@ -59,6 +87,31 @@ fn run_files(report: &Verdict) -> Vec<String> {
         }
     }
     out
+}
+
+fn untraced(report: &Verdict) -> Vec<Untraced> {
+    let refused = report
+        .reasons
+        .iter()
+        .filter(|r| r.kind == ReasonKind::RefusedPath)
+        .map(|r| Untraced::Refused(r.path.clone()));
+    let Some(shell) = &report.shell else {
+        return std::iter::once(Untraced::NoReport).chain(refused).collect();
+    };
+    let issues = shell.issues.iter().filter(|i| match i.path_problem {
+        Some(
+            PathProblem::RemoteLink | PathProblem::LinkBeforeDotDot | PathProblem::ResolverError,
+        ) => true,
+        Some(_) => i.cause == ParseCause::Interpreter,
+        None => false,
+    });
+    refused
+        .chain(issues.cloned().map(Untraced::Issue))
+        .collect()
+}
+
+fn same_set(a: &[Untraced], b: &[Untraced]) -> bool {
+    a.iter().all(|u| b.contains(u)) && b.iter().all(|u| a.contains(u))
 }
 
 impl Loop {
@@ -118,6 +171,11 @@ impl Loop {
                     verdict: report.clone(),
                 });
             }
+            let untraced = if hold && !failed {
+                untraced(&report)
+            } else {
+                Vec::new()
+            };
             let key = auto::action_key(&auto::judge_action(RUN_SHELL, &action, &report, &context));
             Look {
                 action,
@@ -126,6 +184,7 @@ impl Loop {
                 key,
                 files: predicate.into_files(),
                 unknown,
+                untraced,
                 failed,
             }
         })
@@ -140,7 +199,10 @@ impl Loop {
             Some(PromptStop::DeniedInTask {})
         } else if book.sticky(&look.key).is_some() {
             Some(PromptStop::BlockedInTask {})
-        } else if !look.unknown.is_empty() || (look.failed && (hold || book.holds_any())) {
+        } else if !look.unknown.is_empty()
+            || !look.untraced.is_empty()
+            || (look.failed && (hold || book.holds_any()))
+        {
             Some(PromptStop::Structural {
                 reasons: unpinned(look),
             })
@@ -203,9 +265,19 @@ impl Loop {
         let reasons = unpinned(&look);
         let git = in_auto && auto::git_named(&look.action, &look.report);
         let (key, failed) = (look.key, look.failed);
-        let (views, shown) = self
+        let untraced = look.untraced;
+        let (mut views, shown) = self
             .script_views(look.unknown, look.files, look.workspace)
             .await;
+        for path in untraced.iter().filter_map(Untraced::link) {
+            if !views.iter().any(|v| v.path == path) {
+                views.push(ScriptView {
+                    path: path.to_owned(),
+                    unheld: Some(Unheld::Link),
+                    ..ScriptView::default()
+                });
+            }
+        }
         let offers = vec![PermissionAnswer::AllowOnce, PermissionAnswer::Deny];
         let event = ChatEvent::PermissionAsked {
             ask_id: ask_id.clone(),
@@ -262,6 +334,7 @@ impl Loop {
         let mut again = self.look(check, hold).await?;
         let same = again.key == key
             && again.failed == failed
+            && same_set(&again.untraced, &untraced)
             && self
                 .recheck(&shown, &again.unknown, &mut again.files, again.workspace)
                 .await;
@@ -294,7 +367,7 @@ impl Loop {
 }
 
 fn unpinned(look: &Look) -> Vec<PermissionReason> {
-    if look.unknown.is_empty() {
+    if look.unknown.is_empty() && look.untraced.is_empty() {
         Vec::new()
     } else {
         vec![PermissionReason::UnpinnedRun]
