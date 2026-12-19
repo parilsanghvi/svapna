@@ -17,7 +17,7 @@ use crate::fsx;
 use crate::git::{self, GIT_TIMEOUT, Git, Probe};
 use crate::ids::{ProjectId, new_uuid_v7};
 use crate::jsonl::SCHEMA_VERSION;
-use crate::layout::{FOLDERS_FILE, folders_path, project_path, projects_dir};
+use crate::layout::{CONFIG_STATE_SUFFIX, FOLDERS_FILE, folders_path, project_path, projects_dir};
 use crate::store::Store;
 
 /// A project file, `projects\<projectId>.json` (D, P4).
@@ -96,7 +96,7 @@ impl Store {
         decode_project(&file, id, &bytes)
     }
 
-    /// Every project, in id order; files that are not `<projectId>.json` are skipped.
+    /// Every project, in id order; files that are not `<projectId>.json` are skipped, a project's config state file without a warning (O1 C1).
     /// # Errors
     /// As for [`Store::load_project`], for any project file.
     pub fn list_projects(&self) -> Result<Vec<Project>, StoreError> {
@@ -112,7 +112,14 @@ impl Store {
             let Some(stem) = name.to_str().and_then(|n| n.strip_suffix(".json")) else {
                 continue;
             };
-            if name == FOLDERS_FILE || !entry.file_type().is_ok_and(|t| t.is_file()) {
+            let is_config_state = name
+                .to_str()
+                .and_then(|n| n.strip_suffix(CONFIG_STATE_SUFFIX))
+                .is_some_and(|id| ProjectId::parse(id).is_ok());
+            if name == FOLDERS_FILE
+                || is_config_state
+                || !entry.file_type().is_ok_and(|t| t.is_file())
+            {
                 continue;
             }
             match ProjectId::parse(stem) {
