@@ -12,9 +12,9 @@ use svapna_winsys::fsinfo;
 use super::commit::{InClone, PATCH_DIFF};
 use super::fsops::{TempFile, is_link, path_key, remove_entry, same_path};
 use super::git::{At, Call};
-use super::ignored::staging_path;
+use super::ignored::is_staging_name;
 use super::install::{Job, Settled, cut_off};
-use super::prepare::{failed, save};
+use super::prepare::{discard_folder, failed, save};
 use super::{
     SkipKind, TASK_COMMIT_FIELD, TASK_PATCH_ID_FIELD, TASK_START_COMMIT_FIELD, WorkspaceEnv,
 };
@@ -368,9 +368,22 @@ pub fn sweep_pending_deletes(env: &WorkspaceEnv, store: &Store) {
     }
 }
 
+/// Deletes the staging folders a crash left, whichever chat they were for: nothing is being copied yet (O2 L2).
+fn discard_staging(env: &WorkspaceEnv, store: &Store) {
+    let Ok(entries) = fs::read_dir(&env.clones_root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_str().is_some_and(is_staging_name) {
+            discard_folder(env, store, &entry.path());
+        }
+    }
+}
+
 /// At daemon start: a chat found `preparing` counts as a failed attempt, its partial folder recorded for the sweep; one whose install was cut off is put back to its baseline instead (W7, Y9; O2 R2). Blocking.
 pub fn recover_at_start(env: &WorkspaceEnv, store: &Store) -> usize {
     let _ = fs::remove_dir_all(env.tmp());
+    discard_staging(env, store);
     let Ok(chats) = store.list_chats() else {
         return 0;
     };
@@ -380,13 +393,6 @@ pub fn recover_at_start(env: &WorkspaceEnv, store: &Store) -> usize {
             continue;
         };
         if record.state != WorkspaceState::Preparing {
-            continue;
-        }
-        if let Some(staging) = record.path.as_deref().map(|p| staging_path(Path::new(p)))
-            && super::fsops::exists(&staging)
-            && let Err(e) = store.add_pending_delete(&staging.to_string_lossy())
-        {
-            tracing::warn!(chat = %chat, error = %e, "a partial copy could not be recorded for deletion");
             continue;
         }
         let mut why = "svapna was restarted while making it".to_owned();

@@ -34,10 +34,28 @@ fn last_value_end(table: &Table) -> Option<usize> {
         .max()
 }
 
-/// Where the line after `table`'s header and own keys starts.
+/// The end of the comment block the text opens with, 0 without one.
+fn opening_comments_end(text: &str) -> usize {
+    let mut at = 0;
+    let mut end = 0;
+    for line in text.split_inclusive('\n') {
+        at += line.len();
+        if line.trim_start().starts_with('#') {
+            end = at;
+        } else if end > 0 || !line.trim().is_empty() {
+            break;
+        }
+    }
+    end
+}
+
+/// Where the line after `table`'s header and own keys starts; for a root with no key, where its first one goes (Z26).
 fn body_end(text: &str, table: &Table) -> usize {
     let header = table.span().map_or(0, |s| s.end);
-    next_line(text, last_value_end(table).unwrap_or(0).max(header))
+    match last_value_end(table).unwrap_or(0).max(header) {
+        0 => opening_comments_end(text),
+        end => next_line(text, end),
+    }
 }
 
 /// Replaces byte ranges that don't overlap.
@@ -72,7 +90,7 @@ fn set_values(
     }
     if !added.is_empty() {
         let at = body_end(text, table);
-        if !text[..at].ends_with('\n') {
+        if at > 0 && !text[..at].ends_with('\n') {
             added.insert_str(0, line_break);
         }
         edits.push((at..at, added));

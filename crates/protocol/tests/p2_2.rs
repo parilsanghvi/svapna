@@ -10,7 +10,7 @@ use svapna_protocol::{
 #[test]
 fn t42_protocol_additions() {
     // P2.4 PR1 raised it to 5, P2.5 PR1 to 6.
-    assert_eq!(PROTOCOL_VERSION, 9, "A3 PR3 raised it to 9");
+    assert_eq!(PROTOCOL_VERSION, 10, "A3 PR3 raised it to 9, O1 P7 to 10");
     assert_eq!(method::CHAT_WORKSPACE, "chat.workspace");
     assert_eq!(method::CHAT_DELETE, "chat.delete");
     assert_eq!(method::CHAT_DELETED, "chat.deleted");
@@ -27,10 +27,8 @@ fn t42_protocol_additions() {
             copied: 1,
             deleted: 2,
             bytes: 3,
-            skipped: vec![CopySkip {
-                path: ".env".into(),
-                reason: CopySkipReason::Secret,
-            }],
+            skipped: vec![CopySkip::new(".env".into(), CopySkipReason::Secret)],
+            ignored: None,
         }),
         reason: None,
         message: None,

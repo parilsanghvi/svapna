@@ -31,6 +31,9 @@ const MAX_BYTES: u64 = 200 * 1024 * 1024;
 /// The most entries its report lists (I11).
 const MAX_LISTED: usize = 1_000;
 
+/// What a staging folder's name adds to its clone's (L2).
+const STAGING_SUFFIX: &str = ".copy";
+
 /// What the ignored copy did.
 #[derive(Debug, Default)]
 pub(super) struct IgnoredCopy {
@@ -83,6 +86,8 @@ impl Found {
 struct Run {
     /// Entries not yet looked at, the next one last.
     stack: Vec<String>,
+    /// Every file looked at, lower-cased, so a second look finds only new ones (I9).
+    seen: HashSet<String>,
     files: u64,
     bytes: u64,
     copied: Vec<String>,
@@ -272,24 +277,59 @@ impl Copier<'_> {
             run.skip(item.path.clone(), CopySkipReason::NestedRepo);
             return Ok(());
         }
+        let mut copied = Vec::new();
+        for mut file in self.size_up(item, run, Vec::new())? {
+            if file.hard_linked {
+                run.skip(file.path, CopySkipReason::HardLink);
+            } else if file.online_only {
+                run.skip(file.path, CopySkipReason::OnlineOnly);
+            } else {
+                let before = (run.copied.len(), run.copied_bytes);
+                self.copy(run, file.path.clone())?;
+                if run.copied.len() > before.0 {
+                    file.size = run.copied_bytes - before.1;
+                    copied.push(file);
+                }
+            }
+        }
+        self.still_fits(item, run, copied)
+    }
+
+    /// Adds the item's files not seen yet to the known ones, or stops where they pass a cap (I9).
+    fn size_up(
+        &mut self,
+        item: &Item,
+        run: &mut Run,
+        mut files: Vec<Found>,
+    ) -> Result<Vec<Found>, Stop> {
         run.stack.push(item.path.clone());
-        let mut files = Vec::new();
         while !run.stack.is_empty() {
             let found = self.scan(run, &files)?;
             files.extend(self.ignored_in_clone(item, run, found)?);
             (run.files, run.bytes) = size_of(&files);
             self.fits(run.files, run.bytes)?;
         }
-        for file in files {
-            if file.hard_linked {
-                run.skip(file.path, CopySkipReason::HardLink);
-            } else if file.online_only {
-                run.skip(file.path, CopySkipReason::OnlineOnly);
-            } else {
-                self.copy(run, file.path)?;
-            }
+        Ok(files)
+    }
+
+    /// Gives up a copied item that new files took past a cap meanwhile; a second look that can't finish keeps it (I9).
+    fn still_fits(&mut self, item: &Item, run: &mut Run, copied: Vec<Found>) -> Result<(), Stop> {
+        if copied.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        let mut again = Run {
+            seen: std::mem::take(&mut run.seen),
+            rules: run.rules.clone(),
+            ruled_out: run.ruled_out.clone(),
+            ..Run::default()
+        };
+        match self.size_up(item, &mut again, copied) {
+            Err(stop @ (Stop::Cap(_) | Stop::Fatal(_))) => {
+                (run.files, run.bytes) = (again.files, again.bytes);
+                Err(stop)
+            }
+            Ok(_) | Err(Stop::Io | Stop::Time) => Ok(()),
+        }
     }
 
     fn fits(&self, files: u64, bytes: u64) -> Result<(), Stop> {
@@ -333,7 +373,8 @@ impl Copier<'_> {
                     .extend(names.into_iter().map(|name| format!("{path}/{name}")));
                 continue;
             }
-            if self.done.contains(&path.to_lowercase()) {
+            let key = path.to_lowercase();
+            if self.done.contains(&key) || !run.seen.insert(key) {
                 continue;
             }
             let file = Found {
@@ -536,10 +577,22 @@ fn not_removed(e: &std::io::Error) -> Fail {
 }
 
 /// The staging folder beside a clone folder, under `svwt` (L2).
-pub(super) fn staging_path(clone: &Path) -> PathBuf {
+fn staging_path(clone: &Path) -> PathBuf {
     let mut name = clone.file_name().unwrap_or_default().to_owned();
-    name.push(".copy");
+    name.push(STAGING_SUFFIX);
     clone.with_file_name(name)
+}
+
+/// Whether a name under `svwt` is a staging folder's: a clone folder's, `<short>` or `<short>-<n>`, with the suffix (L2).
+pub(super) fn is_staging_name(name: &str) -> bool {
+    let Some(clone) = name.strip_suffix(STAGING_SUFFIX) else {
+        return false;
+    };
+    let (short, n) = clone.split_once('-').unwrap_or((clone, "2"));
+    short.len() == 8
+        && short.bytes().all(|b| b.is_ascii_hexdigit())
+        && !n.is_empty()
+        && n.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// The checkout's ignored entries as git lists them, a wholly ignored folder as one entry (I2).
