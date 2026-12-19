@@ -161,6 +161,9 @@ pub struct IgnoredCopyReport {
     pub held: bool,
     /// True when the copy's time limit stopped it (O2 I10).
     pub timed_out: bool,
+    /// True when git could not list the ignored files, so nothing was looked at (O2 I10).
+    #[serde(default)]
+    pub list_failed: bool,
     /// What was left out, in copy order, at most 1,000 entries.
     pub skipped: Vec<CopySkip>,
     /// Items a cap left out.

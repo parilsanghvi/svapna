@@ -1068,6 +1068,7 @@ fn log_ignored(chat: &ChatId, report: &IgnoredCopyReport) {
         count_cap = left_out(CopySkipReason::CountCap),
         size_cap = left_out(CopySkipReason::SizeCap),
         timed_out = report.timed_out,
+        list_failed = report.list_failed,
         "ignored files copied"
     );
 }

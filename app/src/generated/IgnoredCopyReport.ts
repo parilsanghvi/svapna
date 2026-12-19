@@ -22,6 +22,10 @@ held: boolean,
  */
 timedOut: boolean, 
 /**
+ * True when git could not list the ignored files, so nothing was looked at (O2 I10).
+ */
+listFailed: boolean, 
+/**
  * What was left out, in copy order, at most 1,000 entries.
  */
 skipped: Array<CopySkip>, 

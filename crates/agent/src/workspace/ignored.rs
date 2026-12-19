@@ -15,7 +15,7 @@ use super::commit::is_or_is_below;
 use super::fsops::{
     TempFile, exists, first_link, is_link, prune_empty_parents, remove_entry, remove_under, under,
 };
-use super::git::{At, Call, GitFail};
+use super::git::{At, Call, GitFail, Out};
 use super::prepare::{
     CopyOutcome, Fail, Halt, MadeDirs, Making, copy_file, discard_folder, make_folder, nested_above,
 };
@@ -558,9 +558,20 @@ fn ignored_entries(m: &Making<'_>, top: &Path, halt: Halt<'_>) -> Result<Vec<Str
     match m.git.run(At::Checkout(top), call) {
         Ok(out) if out.ok => Ok(out.nul_list()),
         Err(GitFail::Cancelled) => Err(Stop::Fatal(Fail::Git(GitFail::Cancelled))),
-        Ok(_) | Err(_) if halt.halted() => Err(Stop::Time),
-        Ok(_) | Err(_) => Err(Stop::Io),
+        failed => Err(not_listed(&failed, halt)),
     }
+}
+
+/// What a failed listing means: the time limit, or a failure whose cause is logged (I10).
+fn not_listed(failed: &Result<Out, GitFail>, halt: Halt<'_>) -> Stop {
+    if halt.halted() {
+        return Stop::Time;
+    }
+    match failed {
+        Ok(out) => tracing::warn!(code = ?out.code, "git could not list the ignored files"),
+        Err(e) => tracing::warn!(cause = ?e, "git could not list the ignored files"),
+    }
+    Stop::Io
 }
 
 /// The entries the list matches, in the list's order then by path, without one inside a folder that is taken no later (I2, I8).
@@ -653,7 +664,7 @@ pub(super) fn copy_ignored(
             Ok(())
         }
         Err(Stop::Io | Stop::Cap(_)) => {
-            tracing::warn!("the ignored files could not be listed, so none are copied");
+            copier.report.list_failed = true;
             Ok(())
         }
     };
@@ -675,7 +686,10 @@ fn find_items(
     copied_in: &[String],
     halt: Halt<'_>,
 ) -> Result<(Vec<Item>, Tracked), Stop> {
-    let globs = RepoGlobs::new(list).map_err(|_| Stop::Io)?;
+    let globs = RepoGlobs::new(list).map_err(|_| {
+        tracing::warn!("the list of ignored files to copy is not valid");
+        Stop::Io
+    })?;
     let entries = ignored_entries(m, &info.top_path, halt)?;
     let items = items_of(&globs, &info.top_path, &entries);
     if items.is_empty() {
@@ -687,8 +701,7 @@ fn find_items(
     let mut own = match m.git.run(m.at(), call) {
         Ok(out) if out.ok => out.nul_list(),
         Err(GitFail::Cancelled) => return Err(Stop::Fatal(Fail::Git(GitFail::Cancelled))),
-        Ok(_) | Err(_) if halt.halted() => return Err(Stop::Time),
-        Ok(_) | Err(_) => return Err(Stop::Io),
+        failed => return Err(not_listed(&failed, halt)),
     };
     own.extend_from_slice(copied_in);
     Ok((items, Tracked::new(&own)))
