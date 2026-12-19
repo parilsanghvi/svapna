@@ -39,6 +39,8 @@ pub enum TaskFlag {
     NestedRepoSkipped,
     /// A link or hard-linked file was left out (G7, Y3, Y4).
     LinkSkipped,
+    /// A copied ignored file that is no longer ignored was left out (O2 I12).
+    CopiedPathLeftOut,
 }
 
 /// Whether a chat has a clone or works read-only on the picked folder (P2.2 B1).
@@ -81,7 +83,7 @@ pub enum ReadOnlyReason {
     UnsupportedRepo,
 }
 
-/// Why copy-in left an entry out (P2.2 C2, C3, Y3, Y5).
+/// Why copy-in or the ignored copy left an entry out (P2.2 C2, C3, Y3, Y5; O2 I4, I6, I9, I10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -100,9 +102,19 @@ pub enum CopySkipReason {
     Locked,
     /// An online-only cloud placeholder, which reading would download.
     OnlineOnly,
+    /// An ignored item that would take the ignored copy past its size cap (O2 I9).
+    SizeCap,
+    /// An ignored item that would take the ignored copy past its file cap (O2 I9).
+    CountCap,
+    /// The clone would not ignore it (O2 I6).
+    NotIgnored,
+    /// The ignored item being copied when the copy's time ran out (O2 I10).
+    CopyStopped,
+    /// An ignored item with a file that could not be read or written (O2 I10).
+    IoError,
 }
 
-/// One entry copy-in left out (P2.2 C2, C5).
+/// One entry copy-in or the ignored copy left out (P2.2 C2, C5; O2 I11).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -111,6 +123,52 @@ pub struct CopySkip {
     pub path: String,
     /// Why it was left out.
     pub reason: CopySkipReason,
+    /// The files a scan found in an ignored item a cap or the time limit left out, at least (O2 I11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number | null")]
+    pub files: Option<u64>,
+    /// Those files' total size in bytes, at least (O2 I11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number | null")]
+    pub bytes: Option<u64>,
+}
+
+impl CopySkip {
+    /// A skip with no file count or size.
+    #[must_use]
+    pub fn new(path: String, reason: CopySkipReason) -> Self {
+        Self {
+            path,
+            reason,
+            files: None,
+            bytes: None,
+        }
+    }
+}
+
+/// What copying the project's listed ignored files did (O2 I11).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct IgnoredCopyReport {
+    /// Files copied.
+    #[ts(type = "number")]
+    pub copied: u64,
+    /// Total bytes copied.
+    #[ts(type = "number")]
+    pub bytes: u64,
+    /// True when the project config could not be used, so nothing was copied (O2 F2).
+    pub held: bool,
+    /// True when the copy's time limit stopped it (O2 I10).
+    pub timed_out: bool,
+    /// What was left out, in copy order, at most 1,000 entries.
+    pub skipped: Vec<CopySkip>,
+    /// Items a cap left out.
+    #[ts(type = "number")]
+    pub cap_skipped: u64,
+    /// Entries left out of `skipped`.
+    #[ts(type = "number")]
+    pub more: u64,
 }
 
 /// What copy-in did (P2.2 C5).
@@ -129,6 +187,9 @@ pub struct CopyReport {
     pub bytes: u64,
     /// Every entry left out, with its reason.
     pub skipped: Vec<CopySkip>,
+    /// The ignored copy; absent when the project lists no ignored files (O2 I11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignored: Option<IgnoredCopyReport>,
 }
 
 /// Params of the `chat.workspace` notification (P2.2 S2).
