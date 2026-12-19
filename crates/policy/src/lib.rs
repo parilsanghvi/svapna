@@ -26,4 +26,5 @@ pub use model::{
     Rule, RuleDraft, RulePattern, RuleSource, ShellKind, ShellReport, ToolClass, Verdict,
 };
 pub use rules::{BUILTIN_RULES, BuiltinRule, InvalidRule, RuleProblem, RuleSet, builtin};
+pub use secret::is_secret_path;
 pub use shell::analyze::effective_command;
