@@ -311,10 +311,12 @@ Every [I] case also checks:
 - Runs: [U].
 
 **T-O1-19 `validate_repo_glob` by itself**
-- Verifies: Y1, Y2 (its unit tests), C4, Z2, O1-A7.
+- Verifies: Y1, Y2 (its unit tests), C4, C5, Z2, O1-A7.
 - [U] `validate_repo_glob` returns true for every "reads" row of T-O1-18 and false for every refused row. It is also false for `""`, `" "`, `" a"`, `"a "`, `"a\\..\\b"` and `"a\\\\b"`.
-- [P] For any generated string: if it contains `:`, or begins with `~/`, `~\`, `\\` or `//`, or is exactly `~`, or has a `..` component or an empty component when split on both `/` and `\`, the result is false.
+- [U] Control characters (C5; Fable, 19 Dec, O4 Q4): false for `a` and `b` around each of U+0000, U+0007, U+000A, U+001B, U+007F, U+0085 and U+009F. True for `a` and `b` around a tab, U+202E or U+200B.
+- [P] For any generated string: if it contains `:` or a control character other than tab, or begins with `~/`, `~\`, `\\` or `//`, or is exactly `~`, or has a `..` component or an empty component when split on both `/` and `\`, the result is false.
 - [S] `validate_repo_glob(&str) -> bool` is public in `svapna-policy`. It reuses `glob.rs`, and `crates/policy/Cargo.toml` gains no dependency.
+- Automated in O4's target `o4` (`crates/policy/tests/o4/`), since O4 merged first: the control characters in T-O4-05 and T-O4-06, and the function by itself in T-O4-55.
 - Runs: [U] + [P] + [S].
 
 **T-O1-20 Control characters in every field**
@@ -493,7 +495,6 @@ Every [I] case also checks:
 | ST |
 | --- |
 | missing |
-| a directory at the path |
 | not JSON; empty; `null` |
 | `v: 2`; `v: "1"`; `v` missing; `v: 1.0` |
 | `hash: null` with a valid `text`; `text: null` with a valid `hash` |
@@ -508,6 +509,7 @@ Every [I] case also checks:
 
 - [I] A valid ST of 2.5 MiB gives `ok`, as does one of exactly 3 MiB (P1-cap). Both are padded with spaces after the JSON: the escaping svapna writes at most doubles a 1 MiB `text`, so it can't reach 2.5 MiB (test agent, 19 Dec). An ST whose `text` is written all in `\u` escapes also gives `ok`.
 - [I] The controls give `ok`: ST `{ v: 1, hash: H(FULL), text: FULL, at: "2026-12-18T09:00:00Z" }`; the same with `at: "not a time"` (its format is not checked); the same with an extra key `note: 1` (ignored) (Z23).
+- A state file that is there but can't be opened is not nothing recorded: T-O1-94.
 - Runs: [I].
 
 **T-O1-38 A large config's state file across a restart**
@@ -919,7 +921,7 @@ Every [I] case also checks:
 
 **T-O1-87 The change listener**
 - Verifies: I3, Z7, Z8, O1-A9.
-- [I] FL records exactly one event `{ projectId, cause, state, hash }` for each of: a `set` that wrote (`set`); an `acknowledge` that recorded (`acknowledged`); a `view` that found an outside edit (`read`); a second outside edit while still `changedOutside` (`read` with the new hash); a `get` that found a change (`read`); the re-read in a refused `set` that found a change (`read`, then no `set` event); the re-read in a refused `acknowledge` that found a change (`read`); a file fixed back to `ok` (`read`).
+- [I] FL records exactly one event `{ projectId, cause, state, hash, gateConfigChanged }` (the last in T-O1-95) for each of: a `set` that wrote (`set`); an `acknowledge` that recorded (`acknowledged`); a `view` that found an outside edit (`read`); a second outside edit while still `changedOutside` (`read` with the new hash); a `get` that found a change (`read`); the re-read in a refused `set` that found a change (`read`, then no `set` event); the re-read in a refused `acknowledge` that found a change (`read`); a file fixed back to `ok` (`read`).
 - [I] FL records nothing for: a no-op `set`; an idempotent `acknowledge`; a `view` or `get` with no change; a refused `set` whose re-read found nothing.
 - [I] Cold start: with CFG and ST matching, the first load sends no status and FL records nothing. With an outside edit made while stopped, the first load sends a status and FL records `read`. The same with a broken file.
 - Runs: [I].
@@ -973,15 +975,36 @@ Every [I] case also checks:
 - [U] Lists are compared as sets: `["a/**"]` against `["a/**", "a/**"]` is no change, and `["a/**", "a/**"]` against `[]` is one `removed` `a/**`.
 - Runs: [U] + [I].
 
+**T-O1-94 A state file that is there but can't be opened**
+- Verifies: H2, H4, C8, P4, I1, W3, P3, R2, O1-A3 (Fable, 19 Dec).
+- [I] SMALL is recorded and the daemon restarted. CFG is as recorded, changed to FULL, or deleted. ST can't be opened: an access entry denies reading it (`io`), or the test holds it with no sharing for longer than 2 seconds (`locked`). In all six rows:
+  - `get` gives `unreadable` with that `problem` and no `field`, no `changes`, `config: null`, and `exists` and `hash` as CFG gives them. One status goes out and FL records one `read`;
+  - `view` gives the same, with `current` and `acknowledged` `null`;
+  - `set` and `acknowledge` with CFG's own hash fail with `configUnreadable`. NW and NT hold, and no second status goes out;
+  - once ST opens, the next `view` gives `ok` (as recorded) or `changedOutside` (changed, deleted) with `acknowledged` SMALL, one status goes out, and `acknowledge` and `set` work again.
+- [I] A directory at ST's path: `unreadable`, `io`, with and without CFG. With the directory gone, nothing is recorded: `changedOutside` with CFG, `ok` without.
+- [I] A problem of CFG itself is named first: bad TOML is `syntax` whether or not ST opens. `set` with a broken value is still `invalidConfig` first (P2).
+- [I] An ST already read that can't be opened later changes nothing. A lock let go after 500 ms is waited out: `ok`, and nothing is told.
+- [I] Over the pipe, for the deleted config: the status above, also to a client that connects while ST can't be opened; `configUnreadable` from `set` and `acknowledge`; DIAG has one warning that names the state file, with no content (NL).
+- Runs: [I].
+
+**T-O1-95 `gateConfigChanged`**
+- Verifies: I3 (Paril, 18 Dec, O3-P1 (a); O3 W3).
+- [I] From FULL, each `set` that changes one of `test`, `constraint`, `criteria`, `testFiles` and `checkConfig` fires one event with `gateConfigChanged: true`: a check added, removed, moved or put in another order, each of a check's four attributes, and a field changed together with a knob.
+- [I] It is false for a `set` that changes only `criticalPaths`, `copyIgnored`, `install`, `defaultMode`, `gateRetries`, `escalation` or `reviewMinimum`, or all four knobs, and for one whose `criteria` differs only in its line ends.
+- [I] A first file is compared with the defaults: false for the defaults and for a knob, true for `criteria`.
+- [I] It is false for `read` (a `view`, a `get`, a refused `set`, a broken file, a deletion) and for `acknowledged`, though the outside edit changed all five fields.
+- Runs: [I].
+
 ---
 
 ## Count
 
-93 cases, T-O1-01 to T-O1-93. [U]: 01, 03, 05, 07 to 21, 23, 26, 27, 30 to 32, 34, 45, 46, 65 to 69, 71, 72, 75 to 77, 80 to 82, 86, 88, 93 (some with other parts). [P]: 19, 28, 45, 53, 70, 75. [I]: 01, 02, 04 to 07, 21 to 30, 33, 35 to 42, 44, 47 to 54, 56 to 67, 70, 71, 73 to 78, 84, 85, 87, 89 to 93. [I-K]: 43, 55. [S]: 19, 40, 43, 66, 68, 69, 77, 79, 83. [R]: 22, 69, 79. No case is pending. AGY-O1-P1's decision is tested by 07, 37, 38 and 48.
+95 cases, T-O1-01 to T-O1-95. [U]: 01, 03, 05, 07 to 21, 23, 26, 27, 30 to 32, 34, 45, 46, 65 to 69, 71, 72, 75 to 77, 80 to 82, 86, 88, 93 (some with other parts). [P]: 19, 28, 45, 53, 70, 75. [I]: 01, 02, 04 to 07, 21 to 30, 33, 35 to 42, 44, 47 to 54, 56 to 67, 70, 71, 73 to 78, 84, 85, 87, 89 to 95. [I-K]: 43, 55. [S]: 19, 40, 43, 66, 68, 69, 77, 79, 83. [R]: 22, 69, 79. No case is pending. AGY-O1-P1's decision is tested by 07, 37, 38 and 48.
 
 ## Coverage map (spec clause to cases)
 
-C1: 01, 03, 04. C2: 05, 07, 46. C3: 05, 08 to 17, 21, 27, 86. C4: 17, 18, 19, 27, 93. C5: 12, 13, 15, 20. C6: 26, 44, 45, 70. C7: 26. C8: 09 to 11, 21 to 25, 28. C9: 06, 92. H1: 07, 22 to 25, 29, 35. H2: 37, 38, 39, 59, 92. H3: 24, 40, 92. H4: 30, 33, 35, 36, 85. H5: 28 (state to readers), 74 (slot keeps acknowledged); the rest is O2, O3, O6 and O8. H6: 30 to 35, 93. H7: 63, 85. H8: 41, 42, 53. W1: 43. W2: 44, 53 to 56, 70. W3: 51. W4: 52. W5: 49, 50, 70. W6: 44 to 48. P1: 06, 40, 57. P2: 49, 51, 52, 58. P3: 42, 59 to 64. P4: 06, 21, 26, 58, 65, 66. P5: 01, 02, 56, 67. P6: 67, 68. P7: 66, 69. X1: 74. X2: 71, 72. X3: 75, 76. X4: 77. X5: 78. X6: 73. X7: 71, 79. Y1: 19, 80 to 83. Y2: 19, 80 to 82. Y3: 84. I1: 06, 28, 85. I2: 15, 86. I3: 40, 55, 84, 87. I4: 01, 88. I5: 71, 77, 88. R1: 89. R2: 90, NL. R3: 91. N1: 43, 84. N2: 11, 28, 49. N3: 74. N4: 77. N5: 52, 60, NW. N6: 04, NR. N7: 90, NL. O1-A1: 01, 02, 03. O1-A2: 05 to 28. O1-A3: 30 to 37, 40. O1-A4: 59 to 63. O1-A5: 41, 44 to 53. O1-A6: 65 to 69. O1-A7: 19, 80 to 83. O1-A8: 71 to 77. O1-A9: 48, 85, 87. Z1: 14. Z2: 18, 19. Z3: 30, 32, 34. Z4: 41, 42. Z5: 50. Z6: 37. Z7: 48, 87. Z8: 55, 59, 87, 92. Z9: 75, 76. Z10: 21 to 25, 29. Z11: 15, 20. Z12: 45, 46. Z13: 63, 64. Z14: 32, 34. Z15: 32, 34, 35. Z16: 14. Z17: 12, 32, 45. Z18: 21. Z19: 15. Z20: 20. Z21: 90. Z22: 72. Z23: 37. Z24: 56. Z25: 93. Z26: 45. Z27: 46, 47. AGY-O1-P1: 07, 37, 38, 48. O1-Q10: 11, 49. O1-Q14: 26 (`installTimeoutMinutes` is unknown). Security edges: path checks 01, 02, 14, 18, 19; escaping and injection 20, 70, 72; caps at the edge and one past 11 to 17, 22, 27, 50, 75, 76; caller check 43; crash and restart 38, 39, 54, 55, 63, 64, 92.
+C1: 01, 03, 04. C2: 05, 07, 46. C3: 05, 08 to 17, 21, 27, 86. C4: 17, 18, 19, 27, 93. C5: 12, 13, 15, 19, 20. C6: 26, 44, 45, 70. C7: 26. C8: 09 to 11, 21 to 25, 28, 94. C9: 06, 92. H1: 07, 22 to 25, 29, 35. H2: 37, 38, 39, 59, 92, 94. H3: 24, 40, 92. H4: 30, 33, 35, 36, 85, 94. H5: 28 (state to readers), 74 (slot keeps acknowledged); the rest is O2, O3, O6 and O8. H6: 30 to 35, 93. H7: 63, 85. H8: 41, 42, 53. W1: 43. W2: 44, 53 to 56, 70. W3: 51. W4: 52. W5: 49, 50, 70. W6: 44 to 48. P1: 06, 40, 57. P2: 49, 51, 52, 58. P3: 42, 59 to 64. P4: 06, 21, 26, 58, 65, 66, 94. P5: 01, 02, 56, 67. P6: 67, 68. P7: 66, 69. X1: 74. X2: 71, 72. X3: 75, 76. X4: 77. X5: 78. X6: 73. X7: 71, 79. Y1: 19, 80 to 83. Y2: 19, 80 to 82. Y3: 84. I1: 06, 28, 85, 94. I2: 15, 86. I3: 40, 55, 84, 87, 95. I4: 01, 88. I5: 71, 77, 88. R1: 89. R2: 90, 94, NL. R3: 91. N1: 43, 84. N2: 11, 28, 49. N3: 74. N4: 77. N5: 52, 60, NW. N6: 04, NR. N7: 90, NL. O1-A1: 01, 02, 03. O1-A2: 05 to 28. O1-A3: 30 to 37, 40, 94. O1-A4: 59 to 63. O1-A5: 41, 44 to 53. O1-A6: 65 to 69. O1-A7: 19, 80 to 83. O1-A8: 71 to 77. O1-A9: 48, 85, 87. Z1: 14. Z2: 18, 19. Z3: 30, 32, 34. Z4: 41, 42. Z5: 50. Z6: 37. Z7: 48, 87. Z8: 55, 59, 87, 92. Z9: 75, 76. Z10: 21 to 25, 29. Z11: 15, 20. Z12: 45, 46. Z13: 63, 64. Z14: 32, 34. Z15: 32, 34, 35. Z16: 14. Z17: 12, 32, 45. Z18: 21. Z19: 15. Z20: 20. Z21: 90. Z22: 72. Z23: 37. Z24: 56. Z25: 93. Z26: 45. Z27: 46, 47. AGY-O1-P1: 07, 37, 38, 48. O1-Q10: 11, 49. O1-Q14: 26 (`installTimeoutMinutes` is unknown). Security edges: path checks 01, 02, 14, 18, 19; escaping and injection 20, 70, 72; caps at the edge and one past 11 to 17, 22, 27, 50, 75, 76; caller check 43; crash and restart 38, 39, 54, 55, 63, 64, 92.
 
 Not covered here, by design: what the readers do with a held config (O2, O3, O6, O8); the app's acknowledge card, settings page and escaping on screen (O9a, O9b); O7's proposal schema, which only reuses P6's constants (T-O1-68).
 
