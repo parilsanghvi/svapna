@@ -1,6 +1,6 @@
 # Spec M5: the Memory page in the app
 
-**Status:** planner draft, reviewed by Fable on 19 Dec 2026, with Antigravity's findings triaged by Fable. Fable also ruled on the test agent's questions (SQ1 to SQ27). Every settled item is applied and is on Paril's veto list. Base: `289749c` (M4's planner draft); M4's reviewed text is applied in its own branch, and this spec uses its names. One question is with Paril (M5-P1, the copy). M4-P1 to M4-P3 are with him too; where they touch this page, M4's recommended option is written in and marked pending. Plain "Qn" means the deep dive's questions, and plain "Rn" and "An" its settled items. Ids from other specs carry their spec's name: "M4 RD3", "O9 S7", "P2.6 P2". "M5-n", "AG-M5-n", "M4-n" and "S-n" are review findings ("Settled by the reviewer").
+**Status:** planner draft, reviewed by Fable on 19 Dec 2026, with Antigravity's findings triaged by Fable. Fable also ruled on the test agent's questions (SQ1 to SQ27). Every settled item is applied and is on Paril's veto list. Base: `289749c` (M4's planner draft); M4's reviewed text is applied in its own branch, and this spec uses its names. Paril decided M5-P1 (the copy) and M4-P1 to M4-P3 on 19 Dec, each as recommended (a). No question is open. His answers are not a review of this spec's content. Plain "Qn" means the deep dive's questions, and plain "Rn" and "An" its settled items. Ids from other specs carry their spec's name: "M4 RD3", "O9 S7", "P2.6 P2". "M5-n", "AG-M5-n", "M4-n" and "S-n" are review findings ("Settled by the reviewer").
 
 **Package:** M5 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 8 to 10; Paril's Q1, Q5, Q6, Q20 (18 Dec), Q9 with its add-on, Q11, Q16, Q19, Q21, Q22, Q23, Q25, P2 with its exception, P3, M1-P4, M2-P1 (19 Dec). **Settled items built on:** R20, R21; A4, A5, A11, A15, A16, A19; P-S15, P-S18, P-S20, P-S21, P-S23 (on Paril's veto list). **Builds on:** [M4](m4-memory-daemon.md), M3 (`m3-memory-wake.md`, DV), M2 (`m2-memory-checker.md`, the problem codes), O9 (`o9-app.md`, the settings page, the sidebar group and the divider), P1.6 (the store, the live regions) and P2.6 (escaping, cards, copy).
 
@@ -38,7 +38,7 @@ No new Tauri command, file, local storage, timer or poll (O9 L2, L4). Existing p
 - **PG3 Pages.** Each scope has the list (TR), a memory (ND), an older version (ND7), the deleted list (DL), and in M5b the forms (FM, LN). Each has one heading and a Back button to the page it was opened from. With no such page, Back goes to the scope's list. Back to a list returns it as it was left: opened branches, the filter, scroll.
 - **PG4 The user page** ("Memory for all projects") shows, in order: the held card (HC) or the reason memory isn't working (UN), the list, and PG6.
 - **PG5 A project page** shows the project's path under its heading, as O9 S2 does. While memory is held or unavailable, its first line is SN3's. The card itself is only on the user page, since the hold covers all memory.
-- **PG6 Projects with no chats** (pending Paril, M4-P3 (a)). The user page lists each project from `memory.scopes` (M4 RD2) that has memories or deleted memories and no group in the sidebar. Each shows its folder name and path and opens its page. One with no readable record shows PG-9 and its id, which is the link (ES9). `more` shows PG-10. With none, the section is absent.
+- **PG6 Projects with no chats** (Paril, 19 Dec, M4-P3 (a)). The user page lists each project from `memory.scopes` (M4 RD2) that has memories or deleted memories and no group in the sidebar. Each shows its folder name and path and opens its page. One with no readable record shows PG-9 and its id, which is the link (ES9). `more` shows PG-10. With none, the section is absent.
 - **PG7 A project with no chats** has no sidebar group. Its page works as any other, reads and writes both (M4 WT1), and takes its name from PG6's entry. With no readable record its heading is PG-11, with the id.
 
 ## Loading and reading (LD), M5a
@@ -231,7 +231,7 @@ These build M4's DI rules (P-S15, P-S18).
   Save sends `memory.create` and opens the new memory's page. If the user has left the form, the new page doesn't open; FM-13 is announced.
 - **FM3 Editing** shows kind and scope as text, since neither can change (M4 OP2). Save sends `memory.edit` and goes back to the memory's page, read again, so the user sees the stored text (M4 NT5).
 - **FM4 Code references.** Each has path, name in the file (optional), branch (optional) and commit. "Add a reference" asks `memory.head` and fills in the branch and commit (Q10, Q11); the user types the path and the name. `noHead` and `noCommits` show their line. On `noCommits` no reference can be added. Only `noHead` lets the user type the branch and commit. At most 10, then the button is off, with a line. Each has Remove.
-- **FM5 While typing.** Each text box shows its count against M2 SZ1's limit, in characters, the text in bytes. Over a limit the count says so, but Save stays on: the daemon decides, after cleaning the text (M4 NT; soft hyphens and tabs pending Paril, M4-P1). Save is off while the title, summary or hint is blank, while nothing has changed, under LD8, and over 64 KiB in all, which M4 WT4 would refuse without a reason (FM-21). "While nothing has changed" applies to Edit only. Restore is off while a deleted memory has no parent chosen. Characters are Unicode scalar values and bytes are UTF-8. FM-21's 64 KiB is the UTF-8 bytes of the form's text fields, as M4 WT4 counts them. The limits come from M4's generated constants.
+- **FM5 While typing.** Each text box shows its count against M2 SZ1's limit, in characters, the text in bytes. Over a limit the count says so, but Save stays on: the daemon decides, after cleaning the text (M4 NT; soft hyphens and tabs as M4-P1 (a), Paril, 19 Dec). Save is off while the title, summary or hint is blank, while nothing has changed, under LD8, and over 64 KiB in all, which M4 WT4 would refuse without a reason (FM-21). "While nothing has changed" applies to Edit only. Restore is off while a deleted memory has no parent chosen. Characters are Unicode scalar values and bytes are UTF-8. FM-21's 64 KiB is the UTF-8 bytes of the form's text fields, as M4 WT4 counts them. The limits come from M4's generated constants.
 - **FM6 Drafts** (as O9 S7). A draft lives in memory with the commit and the stored values it started from, until it is saved, discarded or the app closes. Leaving the page keeps it, and the memory's page and row show "Unsaved changes". "Discard changes" drops it at once. A draft's key is the form, the scope and the memory. An Add draft's scope is the page it was opened on, whatever Where says. Its mark shows beside "Add a memory" on that page; a restore's mark shows on its entry in the deleted list; both are in the "Unsaved drafts" list. Above the list, "Unsaved drafts" (TR-16) lists every draft whose memory has no row on the page (a new memory, a deleted one, a restore), each opening its form. It is absent with none. Deleting a memory drops its drafts. Add a memory under this, with an Add draft already open, opens that draft and leaves its Under alone. "Unsaved drafts" shows on a scope's list page in every state, also where no list is drawn (unavailable, or held with nothing accepted), below UN, HC or SN3. There it lists every draft of the scope. A draft with a blank title is named by TR-17.
 - **FM7 Memory moved while a draft is open** (R20, P-S20). On `staleBase`, or a `memory.status` with a new commit, the app reads the memory again and compares it with the values the draft started from:
   - **this memory didn't change:** the draft takes the new commit, quietly. After a `staleBase`, FM-14 says to press Save again;
@@ -304,7 +304,7 @@ These build M4's DI rules (P-S15, P-S18).
   Cancel comes first and has focus. Delete sends the preview's commit as `base`. While the preview loads the dialog shows LD-1; a failed read shows LD-3 and Try again. A refusal of the delete shows inside the dialog. A root `keepUnder` reads "the top level".
 
   **A secret in the title.** A `secret` problem whose path is a deleted entry shows DR-14 in the dialog, naming the variable, with a button that opens that memory's edit form. With "Delete them too", the memory is named by its row in the dialog's own list.
-- **DR3 Memories that hang from it** (pending Paril, M4-P2 (a)). Two choices: "Keep them" (chosen at first), moved up under `keepUnder`, which is named; or "Delete them too", with their whole number, cut list or not, which is sent as `count`. They are listed by title, with how many more when the list was cut. With `delete`, Q22's two lines stay and DR-8 adds that each can be restored on its own.
+- **DR3 Memories that hang from it** (Paril, 19 Dec, M4-P2 (a)). Two choices: "Keep them" (chosen at first), moved up under `keepUnder`, which is named; or "Delete them too", with their whole number, cut list or not, which is sent as `count`. They are listed by title, with how many more when the list was cut. With `delete`, Q22's two lines stay and DR-8 adds that each can be restored on its own.
 - **DR4 After a delete** the page goes back to the list, focus goes to its heading, and DR-9 is announced.
 - **DR5 Restore** (Q23 (a)), from an older version or a deleted entry, reads `memory.restorePreview` and opens FM1's form filled with its draft:
   - DR-11 says which version it is, and that Save brings back this one memory;
@@ -412,11 +412,9 @@ With vitest and the fake relay of `app/src/tests/harness.tsx`. No network, no mo
 | 7 | `chatNotices` moves to PR2 | Declined. It stays in M4 PR3, and SN5 is M5c's |
 | 8 | The `...More` fields as counts | Accepted; `count` is the whole number of orphans (DR3) |
 
-## For Paril
+## Decided by Paril (19 Dec)
 
-The item stands alone. Until it is answered, the spec holds the proposed text.
-
-**M5-P1. The words on the Memory page.**
+**M5-P1. The words on the Memory page. Decided: (a),** the appendix is approved before the page is built, and each PR's screenshots are a second look (Paril accepted recommendations 19 Dec). TR-17, and any string added after he was asked, gets its look with those screenshots. The item as it was put to him:
 - *The ones to really read.* The appendix is long. These ten groups warn about lost data or security, so please read at least them:
   1. **Deleting a memory** (your own words from Q22, unchanged).
      - DR-1: "Delete this memory?"
@@ -460,7 +458,7 @@ The item stands alone. Until it is answered, the spec holds the proposed text.
 - *Options:*
   - (a) Approve the appendix as it is, with any edits you want, before M5a is built.
   - (b) Approve each PR's strings with its screenshots. You see them in place, and tests that pin the words change if you edit them.
-- *Recommendation: (a),* with the screenshots of each PR as a second look. Fable agrees. One thing you could cut: a memory's page (ND-13) shows four use numbers, and Q16 decided two, opened and declared. "Shown at the start" and "listed" help you repair a hint. If you change an answer to M4-P1, M4-P2 or M4-P3, the strings marked "pending" change with it.
+- *Recommendation: (a),* with the screenshots of each PR as a second look. Fable agrees. One thing you could cut: a memory's page (ND-13) shows four use numbers, and Q16 decided two, opened and declared. "Shown at the start" and "listed" help you repair a hint.
 
 ## Settled by the reviewer
 
@@ -568,7 +566,7 @@ From `m5-memory-view-tests.md`, SQ1 to SQ27, and `m1-memory-repo-tests.md`, Q42.
 | P-S21 (Q22 (a) and Q23 (a) add no operation; Q19's problems are M5b's) | Not in M5, PB1 |
 | P-S23 (a divider link to a deleted memory, or while unavailable) | TL4, TL5, DL3 |
 
-## Appendix: proposed copy (M5-P1)
+## Appendix: copy (approved by Paril, 19 Dec, M5-P1)
 
 Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES1). " / " separates alternatives, " · " separate controls. A count of exactly 1 uses the singular. "Source" names a decided wording.
 
@@ -583,7 +581,7 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | PG-5 | Under PG-3 | What svapna remembers in every project. A new task starts with the top level, and the agent can open the rest. | |
 | PG-6 | Under PG-4 | What svapna remembers in this project. A new task starts with the top level, and the agent can open the rest. | |
 | PG-7 | Button | Back | |
-| PG-8 | Section, pending M4-P3 | Projects with no chats | |
+| PG-8 | Section | Projects with no chats | M4-P3 |
 | PG-9 | No record | A project svapna has no folder for | |
 | PG-10 | Cut list | And <n> more projects. | |
 | PG-11 | Heading, no record | Memory for a project with no folder | |
@@ -852,9 +850,9 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | DR-1 | Dialog heading | Delete this memory? | Q22, exact |
 | DR-2 | Dialog | svapna stops using it, but its text stays in the memory history on this PC, so you can restore it. If it holds a password or key, change that password or key too. | Q22, exact |
 | DR-3 | Links that go | These links to it go too: | deep dive 8 |
-| DR-4 | Hanging memories, pending M4-P2 | Only this memory leads to these: | R21 |
-| DR-5 | Choice, pending M4-P2 | Keep them, moved up under "<title>" / Keep them, moved up under the top level | R21 |
-| DR-6 | Choice, pending M4-P2 | Delete them too (<n>) | R21 |
+| DR-4 | Hanging memories | Only this memory leads to these: | R21, M4-P2 |
+| DR-5 | Choice | Keep them, moved up under "<title>" / Keep them, moved up under the top level | R21, M4-P2 |
+| DR-6 | Choice | Delete them too (<n>) | R21, M4-P2 |
 | DR-7 | Buttons | Cancel · Delete | |
 | DR-8 | With DR-6 | Each can be restored on its own. | Q23 |
 | DR-9 | Done, announced | Deleted. | |
