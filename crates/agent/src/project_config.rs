@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use svapna_protocol::{
     ConfigProblem, ConfigProblemKind, ProjectConfig, ProjectConfigGetResult, ProjectConfigState,
     ProjectConfigStatusParams,
@@ -63,6 +63,8 @@ pub struct ProjectConfigEvent {
     pub state: ProjectConfigState,
     /// The file's hash now.
     pub hash: Option<String>,
+    /// Whether a `set` changed what the gate runs or judges by; false for the other causes (O3-P1).
+    pub gate_config_changed: bool,
 }
 
 /// Told of every change (I3), under the project's lock, so it must not call the book back.
@@ -162,6 +164,8 @@ struct Snapshot {
 #[derive(Debug, Default)]
 struct Project {
     recorded_read: bool,
+    /// Why the state file can't be opened, so the record is unknown (H2).
+    record_problem: Option<ConfigProblemKind>,
     recorded: Option<Recorded>,
     snapshot: Option<Snapshot>,
     /// The state and hash last told, or first found `ok`.
@@ -171,6 +175,9 @@ struct Project {
 impl Project {
     /// How the file stands against the recorded one (H4).
     fn state(&self) -> ProjectConfigState {
+        if self.record_problem.is_some() {
+            return ProjectConfigState::Unreadable;
+        }
         match (self.snapshot.as_ref(), self.recorded.as_ref()) {
             (
                 None
@@ -190,8 +197,11 @@ impl Project {
         self.snapshot.as_ref().and_then(|s| s.hash.clone())
     }
 
-    /// The file's values with defaults filled in, all defaults without a file (C9).
+    /// The file's values with defaults filled in, all defaults without a file (C9); `None` while unreadable.
     fn current(&self) -> Option<ProjectConfig> {
+        if self.record_problem.is_some() {
+            return None;
+        }
         match &self.snapshot.as_ref()?.content {
             Content::Missing => Some(ProjectConfig::default()),
             Content::Unreadable { .. } => None,
@@ -306,6 +316,28 @@ fn new_text(
     }
 }
 
+/// Whether a value the gate runs or judges by differs (O3 W3).
+fn gate_config_differs(a: &ProjectConfig, b: &ProjectConfig) -> bool {
+    a.test != b.test
+        || a.constraint != b.constraint
+        || a.criteria != b.criteria
+        || a.test_files != b.test_files
+        || a.check_config != b.check_config
+}
+
+fn invalid(problem: ConfigProblem) -> ProjectConfigError {
+    ProjectConfigError::Invalid {
+        field: problem.field,
+    }
+}
+
+/// The config of a `projectConfig.set` as sent (W5).
+/// # Errors
+/// [`ProjectConfigError::Invalid`] with the first field, in C3's order, that is missing, of another type or breaks a rule.
+pub fn config_from_wire(config: &Map<String, Value>) -> Result<ProjectConfig, ProjectConfigError> {
+    file::from_wire(config).map_err(invalid)
+}
+
 impl ProjectConfigBook {
     /// The configs of the projects under `home`.
     #[must_use]
@@ -354,6 +386,7 @@ impl ProjectConfigBook {
         });
         let (problem, unknown_keys) = match p.snapshot.as_ref().map(|s| &s.content) {
             Some(Content::Unreadable { problem, .. }) => (Some(problem.clone()), Vec::new()),
+            _ if p.record_problem.is_some() => (p.record_problem.map(file::problem), Vec::new()),
             Some(Content::Usable(parsed)) => (None, parsed.unknown_keys.clone()),
             None | Some(Content::Missing) => (None, Vec::new()),
         };
@@ -370,7 +403,13 @@ impl ProjectConfigBook {
     }
 
     /// Tells and logs a write, an acknowledge, or a read that found another state or hash; a first `ok` is not told (I3, P4, R2).
-    fn notify(&self, project: &ProjectId, p: &mut Project, cause: ProjectConfigCause) {
+    fn notify(
+        &self,
+        project: &ProjectId,
+        p: &mut Project,
+        cause: ProjectConfigCause,
+        gate_config_changed: bool,
+    ) {
         let now = (p.state(), p.hash());
         let told = match &p.told {
             _ if cause != ProjectConfigCause::Read => true,
@@ -400,20 +439,33 @@ impl ProjectConfigBook {
             cause,
             state,
             hash,
+            gate_config_changed,
         };
         for listener in listeners {
             listener(&event);
         }
     }
 
-    /// Reads the state file once; one that can't be opened now counts as nothing recorded and is tried again at the next read (H2).
+    /// Reads the state file once; while it can't be opened the record is unknown, and every read tries again (H2).
     fn load_recorded(&self, project: &ProjectId, p: &mut Project) {
         if p.recorded_read {
             return;
         }
-        if let Ok(bytes) = read_capped(&self.state_file(project), MAX_STATE_BYTES) {
-            p.recorded_read = true;
-            p.recorded = bytes.as_deref().and_then(recorded_of);
+        let read = read_capped(&self.state_file(project), MAX_STATE_BYTES);
+        let found = read.as_ref().err().map(|e| match e {
+            StoreError::Locked { .. } => ConfigProblemKind::Locked,
+            _ => ConfigProblemKind::Io,
+        });
+        let before = std::mem::replace(&mut p.record_problem, found);
+        match read {
+            Ok(bytes) => {
+                p.recorded_read = true;
+                p.recorded = bytes.as_deref().and_then(recorded_of);
+            }
+            Err(e) if before != found => {
+                tracing::warn!(project = %project, error = %e, "the project config's state file could not be opened");
+            }
+            Err(_) => {}
         }
     }
 
@@ -457,7 +509,7 @@ impl ProjectConfigBook {
             hash,
             content,
         });
-        self.notify(project, p, ProjectConfigCause::Read);
+        self.notify(project, p, ProjectConfigCause::Read, false);
         read.ok().flatten()
     }
 
@@ -542,11 +594,11 @@ impl ProjectConfigBook {
         base_hash: Option<&str>,
         config: &ProjectConfig,
     ) -> Result<String, ProjectConfigError> {
+        file::validate(config).map_err(invalid)?;
         let config = ProjectConfig {
             criteria: file::lf(&config.criteria),
             ..config.clone()
         };
-        file::validate(&config).map_err(|p| ProjectConfigError::Invalid { field: p.field })?;
         let slot = self.project(project);
         let mut p = lock(&slot);
         let bytes = self.reread(project, &mut p);
@@ -568,6 +620,7 @@ impl ProjectConfigBook {
         let (text, parsed) = new_text(bytes.as_deref(), &current, &config)?;
         write_file_whole(&self.file(project), text.as_bytes())
             .map_err(ProjectConfigError::Store)?;
+        let gate_config_changed = gate_config_differs(&current, &config);
         let hash = sha256_hex(text.as_bytes());
         let recorded = Recorded {
             hash: hash.clone(),
@@ -579,7 +632,12 @@ impl ProjectConfigBook {
             hash: Some(hash.clone()),
             content: Content::Usable(parsed),
         });
-        self.notify(project, &mut p, ProjectConfigCause::Set);
+        self.notify(
+            project,
+            &mut p,
+            ProjectConfigCause::Set,
+            gate_config_changed,
+        );
         Ok(hash)
     }
 
@@ -609,7 +667,7 @@ impl ProjectConfigBook {
             .unwrap_or_default();
         let file = p.hash().map(|hash| (Recorded { hash, config }, text));
         self.record(project, &mut p, file);
-        self.notify(project, &mut p, ProjectConfigCause::Acknowledged);
+        self.notify(project, &mut p, ProjectConfigCause::Acknowledged, false);
         Ok(())
     }
 }
