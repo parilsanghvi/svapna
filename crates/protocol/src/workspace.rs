@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::gate::GateChange;
+
 /// A chat's workspace state (P2.2 S1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -18,6 +20,88 @@ pub enum WorkspaceState {
     Failed,
     /// The clone's git state can't be trusted any more (G4).
     Damaged,
+}
+
+/// What a preparation is doing, shown while it can take minutes (O2 P1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum WorkspaceStage {
+    /// The project's install command runs.
+    Installing,
+}
+
+/// How a clone's install ended (O2 J8, P3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum InstallOutcome {
+    /// It exited with code 0.
+    Passed,
+    /// It exited with another code, or left a process that could not be stopped.
+    Failed,
+    /// It ran past its time limit.
+    TimedOut,
+    /// It never started.
+    CouldNotStart,
+    /// The user stopped it.
+    Stopped,
+    /// The daemon ended while it ran.
+    CutOff,
+    /// svapna did not run it.
+    NotRun,
+}
+
+/// Why an install failed, could not start or was not run (O2 P3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum InstallReason {
+    /// `failed`: a process it started could not be stopped.
+    JobNotEmpty,
+    /// `couldNotStart`: the keys svapna holds could not be read.
+    KeysUnreadable,
+    /// `couldNotStart`: the command is too long for Windows.
+    CommandTooLong,
+    /// `couldNotStart`: the shell is gone.
+    NoShell,
+    /// `couldNotStart`: Windows did not start the shell.
+    LaunchFailed,
+    /// `notRun`: the project config could not be used.
+    ConfigHeld,
+    /// `notRun`: the chat was in Auto.
+    AutoPending,
+}
+
+/// A clone's install, in the workspace record and on the wire (O2 P3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InstallResult {
+    /// How it ended.
+    pub outcome: InstallOutcome,
+    /// Why, where the outcome alone doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<InstallReason>,
+    /// Its exit code, when it exited by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// How long it ran, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number | null")]
+    pub duration_ms: Option<u64>,
+    /// What its commit changed, at most 1,000 paths.
+    pub changed: Vec<GateChange>,
+    /// Paths left out of `changed`.
+    #[ts(type = "number")]
+    pub changed_more: u64,
+    /// What was put back or removed after it didn't pass, at most 1,000 paths.
+    pub reset: Vec<GateChange>,
+    /// Paths left out of `reset`.
+    #[ts(type = "number")]
+    pub reset_more: u64,
+    /// The flags the commit or the reset raised (O2 C4).
+    pub flags: Vec<TaskFlag>,
 }
 
 /// A flag on a task commit or discard, recorded and never fixed silently (P2.2 K6, D2, Y3, Y4).
@@ -230,6 +314,15 @@ pub struct ChatWorkspaceParams {
     /// Plain copy for the user: the read-only reason, the failure or the damage.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// What the preparation is doing, while the install runs (O2 P1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<WorkspaceStage>,
+    /// The commit of what the install changed (O2 C2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_commit: Option<String>,
+    /// How the project's install ended, or why it didn't run (O2 P3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install: Option<InstallResult>,
 }
 
 /// Params of `chat.delete` (P2.2 X1).

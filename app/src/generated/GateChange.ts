@@ -2,7 +2,7 @@
 import type { GatePathStatus } from "./GatePathStatus";
 
 /**
- * A path the checks themselves changed (O3 T3).
+ * A path the checks or the install changed (O3 T3, O2 P3).
  */
 export type GateChange = { 
 /**
