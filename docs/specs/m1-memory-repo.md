@@ -1,6 +1,6 @@
 # Spec M1: the memory repo and the shared git runner
 
-**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. Paril decided M1-P4 (a) on 19 Dec, and it is written as rules B1 to B7 and S7. Fable confirmed those rules on 19 Dec, and the M1 items of his M2 and M3 review (`fable-m2m3.md`) are applied (MR1 to MR7), as are his rulings on the test agents' questions (`fable-m2m3-testq.md`; MR8 to MR11), and the M1 additions of his M4 and M5 review (`fable-m4m5.md`; MR12 to MR18). Paril answered Q22 (a) and Q23 (a) on 19 Dec; neither adds anything here. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. The follow-up check on `gc.recentObjectsHook` has also reported (MK6), so nothing from the spike is open. Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Paril answered batch 2 on 19 Dec, accepting the recommendations (Fable's pick on Q11's immunity half), so the code-ref fields, `immune` and Q9's grouping action are decided. He has not reviewed this spec; those are answers to questions, not its approval. Plain "Qn" means the deep dive's questions.
+**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. Paril decided M1-P4 (a) on 19 Dec, and it is written as rules B1 to B7 and S7. Fable confirmed those rules on 19 Dec, and the M1 items of his M2 and M3 review (`fable-m2m3.md`) are applied (MR1 to MR7), as are his rulings on the test agents' questions (`fable-m2m3-testq.md`; MR8 to MR11), and the M1 additions of his M4 and M5 review (`fable-m4m5.md`; MR12 to MR18) and his rulings on the test agent's questions about them (`fable-m4m5-testq.md`; MR19, MR20). Paril answered Q22 (a) and Q23 (a) on 19 Dec; neither adds anything here. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. The follow-up check on `gc.recentObjectsHook` has also reported (MK6), so nothing from the spike is open. Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Paril answered batch 2 on 19 Dec, accepting the recommendations (Fable's pick on Q11's immunity half), so the code-ref fields, `immune` and Q9's grouping action are decided. He has not reviewed this spec; those are answers to questions, not its approval. Plain "Qn" means the deep dive's questions.
 
 **Package:** M1 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 1, 2, 3, 10, 14 and 15; Paril's batch 1 (Q1 to Q7, Q20, Q24, Q26, P-R1, 18 Dec) and, from batch 2, Q9 with its add-on, Q10 and Q11 (19 Dec). **Settled items built on:** R1, R3, R4, R9, R10 to R14, R20, R22; A2, A4 to A11, A14 to A18; P-S1, P-S3 to P-S8, P-S12, P-S14, P-S16, P-S18 to P-S21, P-S24, P-S25 (on Paril's veto list). **Builds on:** P1.1 (one daemon per home), P1.2 (layout D, ids D4, whole files R5 and R3-2, lock retries R6, the clock), P2.2 (git rules G1, G3 to G5, G8), P2.1 R5 (svapna home), P2.3 (winsys kill-on-close jobs), P2.4 C1 (the pipe caller check), A1 O3 (a hard stop in Auto).
 
@@ -301,7 +301,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
 - **E6 History** (deep dive section 8). `history(commit, path, max)` lists the commits that touched a path, newest first, starting from `commit`. `max` is capped at 200.
   - **Path.** `path` is a `MemoryPath` (L2). Anything else is `invalidPath` before any process starts. The literal run after `--` stays as the second layer and is tested at the runner (Z35).
   - **Call.** One `git rev-list --max-count=<max> --end-of-options <commit> -- <path>`, plus reads through E1. The caller passes the trusted commit's id, so a held repo never walks outside commits.
-  - **Entries.** Each has its id, time and trailers (C2).
+  - **Entries.** Each has its id and `state`. Its time and trailers (C2) are present when its commit could be read; an entry whose commit is over E5's cap has neither (MR20).
   - **Outside range.** A commit inside an acknowledged outside range (X6) is marked `outside`. Its trailers are not parsed, and its message is read under E5's commit cap.
   - **Unparseable versions.** A version of the file that fails to parse is returned as `unreadable`, not as an error. So is one whose commit, tree or file can't be read within E5's limits (MR18).
   - **State.** Each entry has a `state`: `present`, `removed` (the file isn't at that commit) or `unreadable` (MR18).
@@ -382,6 +382,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - `base` is the commit the caller's view came from (R20).
   - `inputs` is W5's.
   - `actor` and `action` go into the trailers (C2). `write` refuses the actions `init` and `acknowledge` with `invalidChange` (Z21).
+  - A `restore` that removes no tombstone must put exactly one file under `nodes/`; a `root.md` beside it doesn't count. Anything else is `invalidChange` (MR19).
 - **W3 The repo-access lock** (P-S14). One reader-writer lock per daemon, owned by `svapna-memory`.
   - **Shared.** Processes svapna starts for reads, `read_live()` (E8) and `check_outside` (X3a) take it shared. A G5 walk then never overlaps a writer's git process: git links a temporary object before unlinking it, and G5's link-count check would catch that.
   - **Exclusive.** Writes, acknowledge, revert, `gc`, `recheck()`, `start_fresh()` and G5's config rewrite take it exclusive.
@@ -709,7 +710,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - Refused: `user/nodes/x.txt`, `projects/<non-uuid>/root.md`, `Projects/...`, `user/nodes/<id>.md/` as a tree, a five-component path, a symlink entry, an executable entry, a submodule entry.
 - **M1-A7 Writes.**
   - **One commit each,** with C's exact message: a create with its parent (and the scope's first root), a delete with its inbound links and tombstone, a restore with its parent and tombstone removal (with a derived `Svapna-Restore`), a restore of an older version of a live node (one `Svapna-Restore` line for that node, none for a parent; MR14), and a relink.
-  - **Refused, storing nothing:** an empty set, a set that changes nothing (`noChange`), a repeated path, a removal of a missing path (`notFound`), a stale base (`staleBase`), a held or unavailable state, a hook problem.
+  - **Refused, storing nothing:** an empty set, a set that changes nothing (`noChange`), a repeated path, a removal of a missing path (`notFound`), a stale base (`staleBase`), a held or unavailable state, a hook problem, a `restore` that removes no tombstone and puts two nodes or none (`invalidChange`; MR19).
   - **A hook refusal** leaves no new object in the repo, counted before and after.
   - **A fake git** that prints a blob id other than svapna's own fails the write, and so does a written tree that differs from the candidate.
   - **Two writes at once** are serialised.
@@ -750,7 +751,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - A read and a `check_live()` given up at their deadline, during K and during `gc`, leave the reader working for the next read. With a deadline of zero, each answers at once or returns `notNow`.
   - `read_live()`: a loose ref wins over `packed-refs`; after a move followed by `pack-refs` it returns the new tip in every one of 100 runs; a sharing violation and a transient `Absent` are read again; a symbolic ref, other content and a tag give `Foreign`. A task open starts no git process.
   - A trusted object reported `missing` is retried once on a restarted session, then gives `corruptObject`.
-  - `history` returns at most 200 entries and marks an acknowledged outside range `outside`. Each `state` is right, with a removed file and one oversized outside version in the same history (MR18).
+  - `history` returns at most 200 entries and marks an acknowledged outside range `outside`. Each `state` is right, with a removed file and one oversized outside version in the same history (MR18). An entry whose commit is over E5's cap has no time and no trailers (MR20).
 - **M1-A12 Housekeeping.**
   - `gc` beside 200 reads loses no read; the reader stops and restarts.
   - `gc` after a cut write leaves `fsck --strict` clean, with every kept and rejected ref reachable.
@@ -919,6 +920,11 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **MR16** `open` takes the listener, so no change is missed (S-5; I1, I2).
 - **MR17** `recheck` can be given the git to use from then on, for memory and M2's resolver only (M4's item 2; M4-13; I1).
 - **MR18** A `HistoryEntry` has a `state` (M4's item 3; E6, I5). From M4-11: a version that can't be read within E5's limits is `unreadable`, and a deadline returns the entries read so far. Fable's text puts those two in M4; M1's `history` has to allow them, and he hasn't seen that wording.
+
+### From the test agent's questions (Fable 19 Dec, `fable-m4m5-testq.md`; Paril may veto)
+
+- **MR19** A `restore` that removes no tombstone puts exactly one node, or it is `invalidChange`. C2's line stands as MR14 wrote it (M1 tests Q41; W2).
+- **MR20** An entry whose commit can't be read has an id and a `state`, and no time or trailers (M1 tests Q42; E6).
 
 ### Carried from earlier reviews (on Paril's veto list)
 
