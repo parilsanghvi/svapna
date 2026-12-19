@@ -1,6 +1,6 @@
 # M3 memory in the wake: test cases (written from the spec, before any code)
 
-Test agent, 19 Dec. Source: `docs/specs/m3-memory-wake.md` at 0248260 on branch `claude/project-thread-axxeo8-m3spec` (worktree `E:\svapna-scratch\v2-m3`), with its "Settled by the reviewer" and "For Paril". Also used, from the same branch: `docs/deep-dives/memory.md` (sections 4 to 6, 12 and 14; Q8 to Q16; the R and A items) and `docs/plans/v2.4-packages.md` (M3, M0-P, the P-S and P-K items).
+Test agent, 19 Dec. Source: `docs/specs/m3-memory-wake.md` at 9514d4e on branch `claude/project-thread-axxeo8-m3spec` (worktree `E:\svapna-scratch\v2-m3`), with its "Settled by the reviewer" and "Decisions (Paril, 19 Dec)". Also used, from the same branch: `docs/deep-dives/memory.md` (sections 4 to 6, 12 and 14; Q8 to Q16; the R and A items) and `docs/plans/v2.4-packages.md` (M3, M0-P, the P-S and P-K items).
 
 Contracts read:
 
@@ -12,14 +12,9 @@ No file under `crates/` or `app/src/` was read. Nothing was built or run. The by
 
 **Update for the spec at 0248260 (19 Dec), Fable's rulings on this document's questions TQ1 to TQ11** (`E:\svapna-scratch\v2-plans\fable-m2m3-testq.md`, section 2). TQ2 and TQ7 changed the default tested: T-M3-56, 68, 72 and 79, and T-M3-67. T-M3-101 is new, for UH3's line that an answer "not available" ends `ok` but isn't a successful open. The other rulings confirm the defaults, and T-M3-08, 14, 28, 32, 57 and 98 now assert what had been left open.
 
-## Pending marks
+**Update for the spec at 9514d4e (19 Dec), Paril's answers.** He took option (a) on M3-Q1 (a new task waits at most 5 seconds), M3-Q2 (an earlier task's opened memory is always a stub), M3-Q4, which is Q25 (the divider field), and M3-Q5 (the drafted texts are M0-P's starting point). Every case already tested (a), so all pending tags are dropped and no expected result changes.
 
-| Mark | Waits for | What changes with another answer |
-| --- | --- | --- |
-| `[PENDING M3-Q1]` | How long a new task waits for memory (option (a), 5 seconds) | The bound in those cases, or the whole case under (b) or (c) |
-| `[PENDING M3-Q2]` | Old memory text in a long chat (option (a), always a stub) | Those cases then test CB3 as it is |
-| `[PENDING M3-Q4]` | The divider field (option (a); Q25 of batch 3) | Only those cases; they go under (c) |
-| `[PENDING M3-Q5]` | The fixed texts | Only the constants in "Fixed texts" and the golden files. A case that merely uses a `TXT-` constant is not tagged |
+**Text that can still change.** Paril reviews the final model-facing wording with M0-P. If he edits it, only the constants in "Fixed texts", the golden files and the byte counts change, in T-M3-21, 28, 32, 35, 41, 48, 49, 51, 61 and 72.
 
 "TQn" names a ruling in "Spec questions: rulings" at the end.
 
@@ -72,7 +67,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 ### Fixed texts
 
-Tests import these as constants and never retype them. Exact wording is tested once, in the cases tagged `[PENDING M3-Q5]`.
+Tests import these as constants and never retype them. Exact wording is tested once, in T-M3-21, 35, 41, 48, 49, 51, 61 and 72.
 
 | Constant | Text |
 | --- | --- |
@@ -210,19 +205,19 @@ Every [I] case also checks:
 - Expect: each run gets its own commit's bytes each time.
 - Runs: [I], PR2.
 
-**T-M3-12 The 5-second bound at a task open** `[PENDING M3-Q1]`
+**T-M3-12 The 5-second bound at a task open**
 - Verifies: PN4, MN7, M3-A7.
 - Rows, each with one read held: `check_live`; `read_tree`; the user root; the project root; the third entry. FC moves to 4,999 ms after the start, or to 5,001 ms, and then the gate opens. A sixth row holds `check_live`, `read_tree` and an entry for 2 seconds each.
 - Expect: at 4,999 ms the task opens `ok` with its full slot. At 5,001 ms it opens `notReady` with no `commit`, empty `shown` and no slot, and runs; the late answer is used nowhere. The sixth row is `notReady`: the bound covers the reads together. The constant is 5 seconds. The exact millisecond 5,000 is not asserted. The next task opens `ok`.
 - Runs: [I], PR1.
 
-**T-M3-13 A task open during start-up and during `gc`** `[PENDING M3-Q1]`
+**T-M3-13 A task open during start-up and during `gc`**
 - Verifies: PN4, M1 I1, E3, MN7.
 - Steps: (a) hold M1's start-up worker; send a message; pass the bound; release. (b) start `gc()` with SG holding the `gc` process; send a message; pass the bound; release.
 - Expect: each task opens `notReady` and runs. After the release the reader is the same process (a given-up read doesn't kill it, M1 I3), `status()` is `ok`, and the next task opens `ok`.
 - Runs: [I], PR1.
 
-**T-M3-14 A Stop, and a crash, during the wait** `[PENDING M3-Q1]`
+**T-M3-14 A Stop, and a crash, during the wait**
 - Verifies: PN4 (the Stop bullet; what is stored and answered), P1.5 S1 as amended, TQ6, M3-A7.
 - Steps: hold `check_live`; A sends a message. Look at MSG, TASKS and A's pipe. Then, per row:
   - (a) `chat.cancel`, then release the gate, then A sends another message;
@@ -261,7 +256,7 @@ Every [I] case also checks:
 - Expect: the first script: SYS and TOOLS byte-identical across all runs. The second: run 2's SLOT equals run 1's, TXT-CUT included, and shows no entry beyond the recorded `shown`. Run 3 cuts further by RS8 and START is unchanged; an id cut only in run 3 is still accepted by ma there (PR2). Run 4 equals run 1.
 - Runs: [I], PR1.
 
-**T-M3-19 A later run past the bound has no slot** `[PENDING M3-Q1]`
+**T-M3-19 A later run past the bound has no slot**
 - Verifies: PN8, UH4, M3-A7 (last sentence), PN4.
 - Steps: run 1 with the slot; Stop; hold an entry read; continue; FC past 5 seconds. Release. mo in the same run. Stop, continue again.
 - Expect: run 2 has no slot, TOOLS unchanged (`offered` decides), START unchanged. Its mo, once reads answer, works at the pin (UH6). Run 3 has run 1's slot again, byte for byte.
@@ -278,7 +273,7 @@ Every [I] case also checks:
 
 ## The root slot (RS)
 
-**T-M3-21 Golden slot** `[PENDING M3-Q5]`
+**T-M3-21 Golden slot**
 - Verifies: RS1, RS3, RS4, RS5, RS6, Q8, A12, S-1, M3-A1.
 - [U] The body for MEM in CA, PR2's form, is exactly (773 bytes, LF joined, no final LF):
 
@@ -373,9 +368,9 @@ Every [I] case also checks:
 - [I] A chat whose other slots are over budget still behaves as H10 and O1 X3 say.
 - Runs: [I], PR1 (tools PR2).
 
-**T-M3-32 At the caps the default fits** `[PENDING M3-Q5]`
+**T-M3-32 At the caps the default fits**
 - Verifies: RS9, R19, S-2, M3-A1, M3-A2, RS4, IF2.
-- [U] The fixed part (heading, TXT-PARA, both tags, both labels, with their line breaks) is counted from the constants and is exactly 372 bytes: 13 for the heading, 294 for TXT-PARA, 27 for the tags, 34 for the labels and 4 for the line breaks between them. It is at most 600 whatever wording Paril picks. With TXT-PARA1 it is 241.
+- [U] The fixed part (heading, TXT-PARA, both tags, both labels, with their line breaks) is counted from the constants and is exactly 372 bytes: 13 for the heading, 294 for TXT-PARA, 27 for the tags, 34 for the labels and 4 for the line breaks between them. It is at most 600 whatever the final wording (M0-P). With TXT-PARA1 it is 241.
 - [I] MEM-CAP with the default budget: 30 entries, no cut, EST 1,924.
 - Runs: [U] + [I], PR1, again in PR2.
 
@@ -389,7 +384,7 @@ Every [I] case also checks:
 - [I] GOLD is recorded on PR1's merge base with only M0-P's `system.md` applied, for a fixed script (a read, an edit, a continue, a second task). On MEM-0 and MEM-ROOTS, every request body is byte-identical to GOLD, after PR1, PR2 and PR3.
 - Runs: [I], PR1, PR2, PR3.
 
-**T-M3-35 The `system.md` bullet** `[PENDING M3-Q5]`
+**T-M3-35 The `system.md` bullet**
 - Verifies: RS11, Q13's third condition, M0-P, P-S22, DS1.
 - [S] v7 is v6 plus `version: 7` and exactly RS11's bullet; every other byte is the same. The bullet backticks no name, so T-P1.4-150 passes unchanged, and names neither tool.
 - [I] With a slot budget of 0 and MEM, SYS still holds the bullet. SYS without the slot is the same text with and without memory.
@@ -445,7 +440,7 @@ Every [I] case also checks:
 - Expect: (a) no tools and no slot in any run of the task; the next task has both. (b) both tools and the slot in every run; the next task has no slot, and no tools unless (b)'s task called one.
 - Runs: [I], PR2.
 
-**T-M3-41 Place and bytes** `[PENDING M3-Q5]`
+**T-M3-41 Place and bytes**
 - Verifies: TD3, MO1, MA1, M3-A9, TD8.
 - [I] With `offered`, TOOLS is GOLD's declarations byte for byte, then `memory_open`, then `memory_applied`, last. Nothing follows them.
 - [U] Golden declarations: the drafts' descriptions and argument texts exactly. `memory_open`: one required string `id`, no `pattern`. `memory_applied`: `ids` required, an array of strings, `minItems` 1, `maxItems` 50; `note` optional, with no `maxLength`. Both refuse other properties and hold no `$ref`.
@@ -489,7 +484,7 @@ Every [I] case also checks:
 - [S] A1's golden verdict files, A2's golden inputs and the Auto notice's text and version are byte-identical to the merge base.
 - Runs: [I] + [S], PR2.
 
-**T-M3-46 An earlier task's opened memory is always a stub** `[PENDING M3-Q2]`
+**T-M3-46 An earlier task's opened memory is always a stub**
 - Verifies: TD7, CB3, CB4, MO8, AG-M3-10, M3-A17.
 - Steps: task 1 on MEM: mo(`5b1n0wqe`) (146 bytes, far under 500 tokens), mo(`0d4vh8tr`), mo(`abcdefgh`) (TXT-NONE), ma([`0d4vh8tr`], "used it"), `fin`. EDIT(`0d4vh8tr`). Task 2.
 - Expect: in task 2's requests the two successful results are exactly `[shortened by svapna: memory_open <id>, from an earlier task. Run or read it again if you need it.]` with the same `callId`, name and outcome. The failed one and the `memory_applied` answer are sent as they were. No title, summary or body of the two is in any request of task 2, except a root entry's own slot line. MSG still holds the full results.
@@ -505,7 +500,7 @@ Every [I] case also checks:
 
 ## `memory_open` (MO)
 
-**T-M3-48 Golden: a full memory** `[PENDING M3-Q5]`
+**T-M3-48 Golden: a full memory**
 - Verifies: MO3, MO4, Q10, Q11, R7, DS2, S-1, M3-A10.
 - [U] mo(`0d4vh8tr`) in CA ends `ok` with exactly (750 bytes, no final LF):
 
@@ -531,7 +526,7 @@ Every [I] case also checks:
 - [I] The tool result in the next request holds exactly this text, and it equals `render_open` of the node. The golden file is M2-A10's.
 - Runs: [U] + [I], PR2.
 
-**T-M3-49 Golden: a bare memory** `[PENDING M3-Q5]`
+**T-M3-49 Golden: a bare memory**
 - Verifies: MO3 (empty sections left out), M3-A10.
 - [U] mo(`5b1n0wqe`) is the opening tag with `kind="projectPointer"`, `Title:`, `Summary:`, and the closing tag: four lines, 146 bytes, no `Body:`.
 - Runs: [U], PR2.
@@ -543,7 +538,7 @@ Every [I] case also checks:
 - [U] A 40-character and a 64-character code-ref commit both show 12 characters. Each mix of absent symbol and branch leaves out only that part.
 - Runs: [U], PR2.
 
-**T-M3-51 One fixed "no such memory"** `[PENDING M3-Q5]`
+**T-M3-51 One fixed "no such memory"**
 - Verifies: MO2, MO5, R6, MN4, MN5, M3-A11, RC1.
 - Rows: an unknown valid id; `root`; `00000000` (bench); `zzzzzzzz` (tombstone); `b7b7b7b7` (PB); a PA node opened from CN; `0D4VH8TR`; ` 0d4vh8tr`; `0d4vh8t`; `0d4vh8trr`; `0d4vh8ti` (not in the alphabet); empty; `../root`; `..\..\user\nodes\7k2m9qxa`; `7k2m9qxa.md`; `nodes/7k2m9qxa`; a 100,000-character string; U+202E.
 - Expect: every row ends `error` with exactly TXT-NONE, the same bytes; TR-M is `{ listed: [], refused: "unknown", model }`. For rows that don't parse, SEAM-MEMGATE shows no node read with the id. For `root` it shows no read at all (MO2).
@@ -622,7 +617,7 @@ Every [I] case also checks:
 - [I] A run whose first memory call is ma([`t5v6w7y8`, `0d4vh8tr`, `5b1n0wqe`, `abcdefgh`]) on MEM-X: scopes `user` and `project`, reasons `notOpened` and `unknown`, although no memory was opened. SEAM-MEMGATE shows `read_tree` at the pin only, no view built and no node file read.
 - Runs: [I], PR2.
 
-**T-M3-61 Refusals tell nothing** `[PENDING M3-Q5]`
+**T-M3-61 Refusals tell nothing**
 - Verifies: MA4, R6, MN4, MN5, M3-A12.
 - [U] The answers for a listed, an unknown, a benched, a tombstoned and PB's id, all of eight characters, differ only in the id. The exact answer for `0d4vh8tr` (shown) and `k3m9q2xa` is three lines: `0d4vh8tr: recorded`, `k3m9q2xa: not recorded`, TXT-ONLY, LF joined, no final LF.
 - [I] No request, event or `chat.get` holds `notOpened`.
@@ -692,7 +687,7 @@ Every [I] case also checks:
 - [I] In a chat with an earlier memory call: no slot; mo of any id gives TXT-NONE with `refused: "unknown"`; ma gives `not recorded` with `unknown`. TXT-OUT never appears.
 - Runs: [I], PR2.
 
-**T-M3-72 Unavailable at the open, in a chat with a memory call** `[PENDING M3-Q5]`
+**T-M3-72 Unavailable at the open, in a chat with a memory call**
 - Verifies: UH2, UH3, UH7, R12, M3-A9, MA7, RC1, MN5.
 - Rows: each of M1's nine reasons (`gitMissing` and `gitTooOld` included), and `notReady`.
 - Expect: no slot; both tools declared. mo(`0d4vh8tr`) and ma(two ids, one twice, with a note) both end `ok` with exactly TXT-OUT. No TXT-ONLY or TXT-NOTE, and no note stored. Displays: `memory_open 0d4vh8tr` and `memory_applied: not available`. TR-M: `refused: "unavailable"` with `listed: []` and no `opened`; `applied: []` and one `{ id, reason: "unavailable" }` per distinct id. The answers are the same bytes in every row.
@@ -728,7 +723,7 @@ Every [I] case also checks:
 - Expect: every memory call gives TXT-OUT with reason `unavailable`, the first ma included. Run 2 has no slot; both tools stay declared. M1's state is `ok` throughout, and no `on_change` fires for the old pin. CLOSED. The new task pins the new commit and shows the new memory.
 - Runs: [I], PR2.
 
-**T-M3-78 The bound inside a tool call** `[PENDING M3-Q1]`
+**T-M3-78 The bound inside a tool call**
 - Verifies: PN4 (third bullet), UH3, MN7.
 - [I] mo with a view read held: at 4,999 ms, released, it gives the golden bytes; at 5,001 ms it gives TXT-OUT and the run goes on. The same for ma's reads. The next mo, not held, works. A Stop during a held mo ends it as P1.5 S2 says, with no FC movement.
 - Runs: [I], PR2.
@@ -740,7 +735,7 @@ Every [I] case also checks:
   - Both early ma calls answer `not recorded`, with reason `notOpened`, the one after the restart included: what is open is rebuilt from TR-M's `opened`, never from the outcome.
   - SEAM-MEMGATE shows the view built at the last mo, not at the first.
   - FM: `opened` has `5b1n0wqe` once, with the last mo's time; `listed` has nothing from the first; `declared` has it with `opened: true`.
-  - `[PENDING M3-Q2]` for this bullet: in the second task, the TXT-OUT result is sent as it was and the last mo's result as CB4's stub.
+  - In the second task (TD7), the TXT-OUT result is sent as it was and the last mo's result as CB4's stub.
 - Runs: [I], PR2.
 
 **T-M3-79 No memory failure stops a task**
@@ -864,20 +859,20 @@ Every [I] case also checks:
 
 ## The divider field (DV), PR3
 
-**T-M3-95 The declared memories on `taskFinished`** `[PENDING M3-Q4]`
+**T-M3-95 The declared memories on `taskFinished`**
 - Verifies: DV1, DV3, M3-A19.
 - [I] T-M3-86's script: `memories` is `[{ id: "0d4vh8tr", scope: "project", title: "Snapshot tests need a flag" }, { id: "7k2m9qxa", scope: "user", title: "Prefers small commits" }]`, in that order. No opened-only or refused id, and no note. With nothing declared the key is absent, as is `memoriesMore`.
 - [I] 50 declared: 50 items, no `memoriesMore`. 51, over two calls: the first 50 and `memoriesMore: 1`.
 - [I] Mark done and Close task carry it too. A replay and `chat.get` give the same field, and repair after `afterTaskFinished` doesn't change it.
 - Runs: [I] + [I-K], PR3.
 
-**T-M3-96 The title** `[PENDING M3-Q4]`
+**T-M3-96 The title**
 - Verifies: DV2, M3-6, MN7, M3-A19.
 - [I] The title is the pinned commit's, after an edit mid-task and after a later edit. `a < b & c` is sent unescaped. Under SH-ANY, a title with U+202E is left out, with `id` and `scope` kept.
 - [I] With memory `unavailable`, started fresh, or a read held at the close: `title` is absent, the close is CLOSED, and FC doesn't move. Mark done with no run alive follows PR3's settled source.
 - Runs: [I], PR3.
 
-**T-M3-97 Protocol** `[PENDING M3-Q4]`
+**T-M3-97 Protocol**
 - Verifies: DV4.
 - [S] `PROTOCOL_VERSION` goes up by one, once, in PR3; the TypeScript types are fresh, with `memories?` and `memoriesMore?` optional. [I] A seeded chat with older `taskFinished` events replays without the field.
 - Runs: [S] + [I], PR3.
@@ -908,7 +903,7 @@ Every [I] case also checks:
 
 ## Count
 
-101 cases: T-M3-01 to T-M3-101 (101 stands after 78). Tagged `[PENDING M3-Q1]`: 12, 13, 14, 19, 78. `[PENDING M3-Q2]`: 46, and one bullet of 101. `[PENDING M3-Q4]`: 95, 96, 97. `[PENDING M3-Q5]`: 21, 32, 35, 41, 48, 49, 51, 61, 72.
+101 cases: T-M3-01 to T-M3-101 (101 stands after 78). None is pending.
 
 ## Coverage map (spec rule to cases)
 
