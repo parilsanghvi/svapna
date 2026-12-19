@@ -1,6 +1,6 @@
 # M4 the daemon and protocol for the Memory View: test cases (written from the spec, before any code)
 
-Test agent, 19 Dec. Source: `docs/specs/m4-memory-daemon.md`, first at aabfc26 and aligned to 8eb64b4, on branch `claude/project-thread-axxeo8-m4spec` (worktree `E:\svapna-scratch\v2-m4`), with its "Settled by the reviewer", "Contradictions and gaps" and "For Paril". Use case: `docs/deep-dives/memory.md` (sections 7 to 12) and `docs/plans/v2.4-packages.md` (M4), at the same commit.
+Test agent, 19 Dec. Source: `docs/specs/m4-memory-daemon.md`, first at aabfc26 and aligned to e9103e1 (Paril's answers of 19 Dec on M4-P1 to M4-P3, each (a)), on branch `claude/project-thread-axxeo8-m4spec` (worktree `E:\svapna-scratch\v2-m4`), with its "Settled by the reviewer", "Contradictions and gaps" and "For Paril". Use case: `docs/deep-dives/memory.md` (sections 7 to 12) and `docs/plans/v2.4-packages.md` (M4), at the same commit.
 
 Contracts read:
 
@@ -8,11 +8,11 @@ Contracts read:
 - M2: `m2-memory-checker.md`, and the conventions of its tests doc, at c2442d4 (worktree `E:\svapna-scratch\v2-m2`).
 - M3: `m3-memory-wake.md`, and the conventions of its tests doc, at d2da44f (worktree `E:\svapna-scratch\v2-m3`).
 - Only the cited rules of P1.1 (W1 to W4, L5), P1.2 (D4, S26, S31, S41), P1.6 (I2, A3), P2.3 (E3), P2.4 (C1 to C3), P2.6 (L1), A3 (S6) and O1 (P5 to P7).
-- Fable's review of M4 and M5 (`fable-m4m5.md`), for the reasons behind the settled items, and the rulings on this document's questions (`fable-m4m5-testq.md`). M1's MR20 (its tests' Q42) is in the M1 spec at 00f7e01.
+- Fable's review of M4 and M5 (`fable-m4m5.md`), for the reasons behind the settled items, and the rulings on this document's questions (`fable-m4m5-testq.md`). M1's MR20 is its tests' Q42.
 
 No product code was read for behaviour. To name realistic fixtures only, I looked at existing test harness files: the folder listings of `crates/*/tests` and `app/src-tauri/tests`, `crates/daemon/tests/p1_1/support.rs`, `p1_4/support.rs`, `p2_4/h.rs` (the pipe probe), the top of `p2_4/f_caller.rs`, one test in `p1_6/info.rs`, and the function names in `app/src-tauri/tests/relay.rs`. A listing command also printed the opening doc comment of `crates/protocol/src/error.rs`. Nothing was built or run.
 
-**Pending marks.** M4-P1 (soft hyphens and tabs), M4-P2 (deleting a memory others hang from) and M4-P3 (a project with no chats left) are with Paril. Cases that depend on them carry `[PENDING M4-Pn]` and test the recommended option (a). "TQn" names an entry in "Spec questions and rulings" at the end. TQ1 to TQ19 are ruled on and the cases follow the rulings; TQ20 is open, and its row tests the default given there.
+"TQn" names an entry in "Spec questions and rulings" at the end. All of them are ruled on, and the cases follow the rulings.
 
 ## Conventions used by every case
 
@@ -438,7 +438,7 @@ Every [I] case also checks:
 - Expect: the answer is wholly the old commit's, with that commit as `commit`. The next `graph` is wholly the new one's.
 - Runs: [I], PR1.
 
-**T-M4-50 `scopes` `[PENDING M4-P3]`**
+**T-M4-50 `scopes`**
 - Verifies: RD2, XN9.
 - Steps: MV; then MV-EMPTY; then a tree with 999, 1,000 and 1,001 scopes.
 - Expect: MV gives the user scope first (3 memories, 0 deleted), then PA (4, 1), PB (1, 0), PC (1, 0) by id. PE, with no folder in the tree, isn't listed. PA and PB have `projectPath`, PC none. A project with a record and no chats is listed like any other. MV-EMPTY lists the user scope with zeros. 1,000 scopes have `more` 0; 1,001 give the first 1,000 and `more` 1.
@@ -820,41 +820,41 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-108 Delete one memory, in every scope that links to it**
 - Verifies: OP7, A16, A14, Q22 (a), WR4, M4-A9 (first sentence), M4-A8.
-- Steps: `delete` U1 in MV, with U3 kept under the user root `[PENDING M4-P2]`; `delete` A4 with no `orphans`, and with an `orphans` choice it doesn't need.
+- Steps: `delete` U1 in MV, with U3 kept under the user root; `delete` A4 with no `orphans`, and with an `orphans` choice it doesn't need.
 - Expect: U1: one commit. The links from the user root, PA's root, PB's root and B1 are gone, in one commit with three `Svapna-Project` lines. Its tombstone is M1's `Tombstone::for_node`. `version` at its last commit still gives the text. A4 is deleted both times; the choice that isn't needed is ignored.
 - Runs: [U] + [I], PR2.
 
-**T-M4-109 Orphans need a choice, and the number must still be right `[PENDING M4-P2]`**
+**T-M4-109 Orphans need a choice, and the number must still be right**
 - Verifies: OP7 (`wouldOrphan`, `count`), R21, M4-A9.
 - Rows for H in MO: no `orphans`; `delete` with `count` 3; 2; 4; `count` 3 after another window added a fourth orphan and the base was refreshed; a heading with 201 orphans and `count` 200, then 201.
 - Expect: the first ERR(`wouldOrphan`, `count: 3`); `count` 3 deletes; every wrong number is ERR(`wouldOrphan`) with the true one, 4 and 201 where it is so. The whole number is asked for, not the cut list's 200.
 - Runs: [I], PR2.
 
-**T-M4-110 Keep them `[PENDING M4-P2]`**
+**T-M4-110 Keep them**
 - Verifies: OP7 (`keep`), WR9, AG-M4-6, M4-A9.
 - Steps: delete H in MO with `keep` under `root`; under K; under the parent `keepUnder` names where that isn't the root.
 - Expect: under `root`, which linked to H: O1 and O2 take H's place, in H's order, and K stays after them. Under K, which didn't: they go last. O3, which H named only with `conflicts`, gets no `open` link and is reached through O1. K2 isn't moved. O1's `open` link to H is gone. Only H is deleted and has a tombstone. The checker accepts, so nothing is orphaned.
 - Runs: [U] + [I], PR2.
 
-**T-M4-111 Delete them too `[PENDING M4-P2]`**
+**T-M4-111 Delete them too**
 - Verifies: OP7 (`delete`), M4-A9.
 - Steps: delete H in MO with `delete`, with K also holding a `conflicts` link to O2.
 - Expect: H, O1, O2 and O3 are gone, and only those. Four tombstones, one each, with one `deleted` time. K's `conflicts` link to O2 is gone and K2 is untouched. `ids` holds the four. Each can be restored on its own.
 - Runs: [U] + [I], PR2.
 
-**T-M4-112 Where kept memories can't go `[PENDING M4-P2]`**
+**T-M4-112 Where kept memories can't go**
 - Verifies: OP7 (`badParent`), ER2.
 - Rows for `under`: H; O3; a PB memory; an unknown id; a deleted id; a benched id; a memory that would pass 20 `open` links; the root at its byte cap.
 - Expect: the first six ERR(`badParent`); the last two ERR(`checkFailed`) with `tooMany` and `rootTooLarge`. Nothing is written in any.
 - Runs: [I], PR2.
 
-**T-M4-113 A delete never leaves anything unreachable `[PENDING M4-P2]`**
+**T-M4-113 A delete never leaves anything unreachable**
 - Verifies: OP7, M2 LK5, LK9, M4-A9 ("through a cycle too").
 - Steps: [P] over random valid graphs of two scopes with cycles, shared memories and `conflicts` links, delete a random memory with `keep` under a random allowed parent, or with `delete` and the right count.
 - Expect: M2's checker finds no problem other than a size cap. After `keep`, the set of memories is the old one less the deleted; after `delete`, less exactly the preview's set. No link in any scope names a deleted id. No new `open` link was a `conflicts` link's.
 - Runs: [P], PR2.
 
-**T-M4-114 A delete too large for one commit `[PENDING M4-P2]`**
+**T-M4-114 A delete too large for one commit**
 - Verifies: OP7 (`tooManyChanges`), M1 W1.
 - Rows: PA with a heading over 498 orphans, plus one more memory that links to one of them with `conflicts`; PA with a heading over 499 orphans. Both with `delete`.
 - Expect: the first is 499 memories removed, 499 tombstones and 2 parents, 1,000 changes: one commit. The second is 1,001: ERR(`tooManyChanges`), nothing written. `keep` works on both.
@@ -940,7 +940,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 - Expect: the first three ERR(`badBody`), with nothing written and no key read. The others are stored as typed, with NT1's ending. A title `+++` is stored.
 - Runs: [U] + [I], PR2.
 
-**T-M4-127 Soft hyphens and tabs `[PENDING M4-P1]`**
+**T-M4-127 Soft hyphens and tabs**
 - Verifies: NT3, M4-A13.
 - Rows: U+00AD at the start, middle and end of the title, summary, hint and body; several together; a tab in the body at the start of a line and inside it; a tab in the title, the summary and the hint; a title of soft hyphens only; a body of soft hyphens and line breaks only. Through `create`, `edit`, `restore` and `group`'s three fields.
 - Expect: every U+00AD is gone. A body tab is 4 spaces wherever it stands, a one-line field's tab is one space. The title of soft hyphens is then empty: ERR(`checkFailed`, `empty`). The body is empty. The save succeeds with no message about it.
@@ -949,16 +949,16 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 **T-M4-128 Nothing else is changed**
 - Verifies: NT4, M2 TX1, ER4 (`codePoint`, `offset`), M4-A13.
 - Rows, stored as typed: spaces at both ends of a title; `e` with a combining accent beside `é`; a 79-character title with a double space; a Persian word with U+200C. Refused: U+200B, U+202E, U+0007 and a line break in a title; U+2028 in a body.
-- Expect: the first are byte-identical in the file. The refused ones are ERR(`checkFailed`) with `badCharacter`, the `field`, `codePoint`, and `offset` in UTF-8 bytes of the field as cleaned: with a soft hyphen and an `é` before a U+200B, the offset is 2 plus the other bytes before it (the soft-hyphen row is `[PENDING M4-P1]`).
+- Expect: the first are byte-identical in the file. The refused ones are ERR(`checkFailed`) with `badCharacter`, the `field`, `codePoint`, and `offset` in UTF-8 bytes of the field as cleaned: with a soft hyphen and an `é` before a U+200B, the offset is 2 plus the other bytes before it.
 - Runs: [U] + [I], PR2.
 
-**T-M4-129 Code-reference fields `[PENDING M4-P1]` for the soft hyphen**
+**T-M4-129 Code-reference fields**
 - Verifies: NT4 (last two sentences), AG-M4-13, M4-A13.
 - Rows: U+00AD in `symbol`, `path` and `branch`; a tab in each; a space at the end of `symbol`.
 - Expect: only the soft hyphen in `symbol` is removed, and the cleaned symbol is the one searched for. The others are ERR(`checkFailed`) with `badCharacter` (or M2's own code for a `branch`), and start no git process.
 - Runs: [U] + [I], PR2.
 
-**T-M4-130 The order of cleaning `[PENDING M4-P1]`**
+**T-M4-130 The order of cleaning**
 - Verifies: NT6, M4-A13.
 - Rows: U+00AD then `+++¶x`; `+` U+00AD `++`; a tab then `+++`; `a¶` U+00AD `¶`; `a` U+00AD then CR.
 - Expect: `badBody`; `badBody`; stored as 4 spaces and `+++`; `a¶`; `a¶`.
@@ -1215,7 +1215,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 ## Count
 
-167 cases, T-M4-01 to T-M4-167. Pending: M4-P1 in 127, 129 and 128 (their soft hyphens) and 130; M4-P2 in 109 to 114 and part of 108; M4-P3 in 50. Heavy: 04, 68, 114. [P]: 113, and parts of 46, 52, 73, 107, 125. Review only: 166, and parts of 36, 141, 167. Wall clock: 62 only.
+167 cases, T-M4-01 to T-M4-167. Heavy: 04, 68, 114. [P]: 113, and parts of 46, 52, 73, 107, 125. Review only: 166, and parts of 36, 141, 167. Wall clock: 62 only.
 
 ## Coverage map (spec rule to cases)
 
@@ -1346,7 +1346,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 | M4-A18 | 154 |
 | M4-A19 | 156, 158 |
 | "Every PR" | 34 |
-| M4-P1, M4-P2, M4-P3 (pending) | 127, 129, 130; 108 to 114; 50 |
+| M4-P1 (a), M4-P2 (a), M4-P3 (a) | 127 to 130; 108 to 114; 50 |
 | MD1 to MD10 | 13; 16, 167; 23, 24; 159; 34; 62; 72; 93; 156; 14, 27, 28, 37, 55, 58, 61, 65 |
 | Fable M4-1 to M4-16 | 07; 81; 66, 76; 65, 73; 78, 122; 137; 25; 13; 88, 100, 131; 57, 104; 58; 33; 08, 10; 141; 31, 41, 161; 166 |
 | S-6 | 123 |
@@ -1356,7 +1356,7 @@ Not covered here, by design: the format, storage, locks and repair (M1); the rul
 
 ## Spec questions and rulings
 
-Fable ruled on TQ1 to TQ19 on 19 Dec (`fable-m4m5-testq.md`), and the spec holds them at 8eb64b4. TQ5, TQ7 and TQ8 changed the default first tested here; the others confirmed it.
+Fable ruled on TQ1 to TQ20 on 19 Dec (TQ1 to TQ19 in `fable-m4m5-testq.md`), and the spec holds them. TQ5, TQ7 and TQ8 changed the default first tested here; the others confirmed it.
 
 | TQ | Ruling | Spec | Cases |
 | --- | --- | --- | --- |
@@ -1379,10 +1379,5 @@ Fable ruled on TQ1 to TQ19 on 19 Dec (`fable-m4m5-testq.md`), and the spec holds
 | TQ17 | A failed tidy doesn't clear the count of writes. | HK3 | 17 |
 | TQ18 | A field the user may not send never takes effect. M4 adds no rule of its own on refusing or ignoring it. | WR6 | 93 |
 | TQ19 | `reasonKind` is one of M1's reason names or M3's `readFailed`, and the union holds both. | CN4 | 156 |
+| TQ20 | A `checkCodeRefs` with no `commit` gets empty lists only while nothing is accepted. Once there is a commit, it is `staleView` with that commit. | CC1 | 146 |
 | M1 Q42 | `at` is absent on a version whose commit couldn't be read, and so are `actor`, `action` and `own`. | RD5, M1 MR20 | 58 |
-
-Open, for the planner and Fable:
-
-| TQ | Question | Default tested | Cases |
-| --- | --- | --- | --- |
-| TQ20 | TQ14 made `commit` optional in `checkCodeRefs`. A view opened with nothing accepted sends none, but another window may have accepted the change by then. What does a request with no `commit` get while there is an accepted one? | `staleView` with the current commit, so the view reads again. Confirmed by Fable (CC1) | 146 |
