@@ -4,6 +4,7 @@ pub mod auto;
 pub mod cancel;
 pub mod context;
 pub mod copy;
+pub mod gate;
 pub mod history;
 pub mod permit;
 pub mod project_config;

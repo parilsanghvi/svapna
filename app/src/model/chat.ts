@@ -478,6 +478,9 @@ export function applyEvent(
       );
     case "messageStarted":
     case "cancelRequested":
+    case "gateStarted":
+    case "gateProgress":
+    case "gateFinished":
       return v;
   }
 }

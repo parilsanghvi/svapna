@@ -1,6 +1,7 @@
 //! The agent loop (P1.4 L1 to L7, H1 to H8; P2.4 L1 to L10, A1 to A7, N1 to N4); every event is stored before it is sent (N3).
 
 mod call;
+mod gate;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -27,13 +28,17 @@ use tokio::sync::oneshot;
 use crate::cancel::CancelToken;
 use crate::context::{Slots, check_budgets, system_instruction};
 use crate::copy;
+use crate::gate::{self as gates, FloorInput};
 use crate::history::ChatHistory;
+use crate::project_config::ProjectConfigBook;
 use crate::records::{MODEL_COPY_FIELD, PROVIDER_FIELD, TEXT_FIELD, record_body};
 use crate::rules::RulesBook;
 use crate::shell::{AgentJob, Shell};
-use crate::task::{self, CloseError, CloseKind};
+use crate::task::{self, CloseKind};
 use crate::tools::{self, FINISH_TASK, finish_task};
-use crate::workspace::{WorkspaceEnv, WorkspaceError};
+use crate::workspace::WorkspaceEnv;
+
+use gate::{Begun, Gated};
 
 /// Text deltas of one part are coalesced into one record per window (M8, H30).
 pub const DELTA_WINDOW: Duration = Duration::from_millis(100);
@@ -206,6 +211,8 @@ pub type HeldKeysSource = Arc<dyn Fn() -> Option<Vec<Secret>> + Send + Sync>;
 pub struct RunServices {
     /// Every project's rules (R).
     pub rules: Arc<RulesBook>,
+    /// Every project's config (O1 I1), for the gate.
+    pub project_configs: Arc<ProjectConfigBook>,
     /// The permission engine.
     pub engine: Engine,
     /// The shell found at daemon start or when the workspace became ready (P2.3 B3).
@@ -226,6 +233,8 @@ pub struct RunServices {
     pub workspace_env: WorkspaceEnv,
     /// The judge and Auto's test inputs (A3).
     pub auto: crate::auto::AutoServices,
+    /// The gate's test hooks (O3).
+    pub gate: crate::gate::GateSeams,
 }
 
 impl std::fmt::Debug for RunServices {
@@ -448,6 +457,8 @@ struct Recorder {
     verdicted: HashMap<String, Value>,
     /// A3 R2's check: where the live task state goes after each append.
     live_book: Option<Arc<std::sync::Mutex<Option<crate::auto::AutoBook>>>>,
+    /// O3 R5's check, as `live_book`.
+    live_gate: Option<Arc<std::sync::Mutex<Option<crate::gate::GateBook>>>>,
 }
 
 impl Recorder {
@@ -614,6 +625,12 @@ impl Recorder {
                 .unwrap_or_else(std::sync::PoisonError::into_inner) =
                 Some(self.history.auto().clone());
         }
+        if let Some(live) = &self.live_gate {
+            *live
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some(self.history.gate().clone());
+        }
     }
 
     /// A failure is a diagnostics warning, not a stop: the log is not the transcript.
@@ -724,7 +741,19 @@ impl Recorder {
         model_copy: &ToolOutcome,
         display: String,
     ) -> Result<(), Fault> {
-        let mut stored = Map::new();
+        self.result_with(call, outcome, model_copy, display, Map::new())
+            .await
+    }
+
+    /// As [`Recorder::result`], with stored-only fields of its own.
+    async fn result_with(
+        &mut self,
+        call: &TurnCall,
+        outcome: ToolResultOutcome,
+        model_copy: &ToolOutcome,
+        display: String,
+        mut stored: Map<String, Value>,
+    ) -> Result<(), Fault> {
         stored.insert(
             MODEL_COPY_FIELD.to_owned(),
             serde_json::to_value(model_copy).unwrap_or(Value::Null),
@@ -1096,6 +1125,17 @@ impl Loop {
         );
     }
 
+    /// Ends the run on K2's breaker.
+    async fn repeated(&mut self, name: &str, args: &str) -> Result<RunOutcome, Fault> {
+        let shown = tools::text::one_line(args, 200);
+        self.rec
+            .stop(
+                StopReason::RepeatedToolFailure,
+                copy::repeated_failure(name, &shown),
+            )
+            .await
+    }
+
     /// Ends the run as the user's Stop (P1.5 S3, S4), with `notRun` for each unanswered call.
     async fn user_stop(&mut self, unanswered: &[TurnCall]) -> Result<RunOutcome, Fault> {
         for call in unanswered {
@@ -1158,10 +1198,11 @@ impl Loop {
         Ok(())
     }
 
-    /// R1: the clone has changes against the task's start commit, by stat data alone, no queued message waits, and the task has had no reminder.
+    /// R1: the gate did not just fail (O0-P 3b), the clone has changes against the task's start commit, by stat data alone, no queued message waits, and the task has had no reminder.
     async fn reminder_due(&self) -> bool {
         if self.workspace.writable != Writable::Yes
             || self.rec.history.tail().reminded(&self.rec.task_id)
+            || self.rec.history.tail().gate_failed()
             || self.rec.sink.has_queued(&self.rec.chat_id)
         {
             return false;
@@ -1195,11 +1236,10 @@ impl Loop {
         call: &TurnCall,
         outcome: ToolResultOutcome,
         text: &str,
-        started_at: String,
-        started: Duration,
+        begun: &Begun,
     ) {
-        let duration_ms =
-            u64::try_from(self.clock.now().saturating_sub(started).as_millis()).unwrap_or(u64::MAX);
+        let took = self.clock.now().saturating_sub(begun.clock);
+        let duration_ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
         self.rec
             .log(json!({
                 "type": "toolCall",
@@ -1209,20 +1249,31 @@ impl Loop {
                 "args": call.args,
                 "outcome": outcome,
                 "fullResult": text,
-                "startedAt": started_at,
+                "startedAt": begun.at,
                 "durationMs": duration_ms,
             }))
             .await;
     }
 
-    /// P2.5 C1 for `finish_task`: K1, `taskFinished` (the commit point), the mirror, the call's result and `notRun` for the calls after it, then `taskState finished`; C5 and C6 when K1 fails or a Stop cancels it first.
+    /// P2.5 C1 for `finish_task`, after the gate (O3 B1), whose failure answers `None` and the loop goes on: K1, `taskFinished` (the commit point), the mirror, the call's result and `notRun` for the calls after it, then `taskState finished`; C5 and C6 when K1 fails or a Stop cancels it first.
     #[expect(
         clippy::too_many_lines,
         reason = "C1's steps and C5's failure read best as one sequence"
     )]
-    async fn finish(&mut self, call: &TurnCall, rest: &[TurnCall]) -> Result<RunOutcome, Fault> {
-        let started_at = self.rec.now_rfc3339();
-        let started = self.clock.now();
+    async fn finish(
+        &mut self,
+        call: &TurnCall,
+        rest: &[TurnCall],
+    ) -> Result<Option<RunOutcome>, Fault> {
+        let begun = Begun {
+            at: self.rec.now_rfc3339(),
+            clock: self.clock.now(),
+        };
+        let (taken, pass) = match self.gate(call, rest, &begun).await? {
+            Gated::Close(closing) => (closing.taken, closing.pass),
+            Gated::Failed => return Ok(None),
+            Gated::Ended(outcome) => return Ok(Some(outcome)),
+        };
         let summary = call
             .args
             .get("summary")
@@ -1244,51 +1295,41 @@ impl Loop {
             if !writable {
                 return Ok(task::Committed::default());
             }
-            task::commit_close(&env, &store, &chat, &task_id, &message, Some(&cancel))
+            task::commit_close(
+                &env,
+                &store,
+                &chat,
+                &task_id,
+                &message,
+                taken.as_ref(),
+                Some(&cancel),
+            )
         })
         .await
         .ok_or(Fault)?;
         let done = match closed {
             Ok(done) => done,
-            Err(CloseError::Workspace(WorkspaceError::Cancelled)) => {
-                let mut cut: Vec<TurnCall> = vec![call.clone()];
-                cut.extend(rest.iter().cloned());
-                return self.user_stop(&cut).await;
-            }
-            Err(CloseError::Store(e)) => {
-                tracing::error!(chat = %self.rec.chat_id, error = %e, "the close could not read svapna's records; the run stops");
-                return Err(Fault);
-            }
-            Err(CloseError::Workspace(e)) => {
-                if let WorkspaceError::Damaged { record, .. } = &e {
-                    self.rec.sink.workspace_changed(&self.rec.chat_id, record);
-                }
-                let reason = e.to_string();
-                let text = finish_task::commit_failed_text(&reason);
-                self.log_finish(call, ToolResultOutcome::Error, &text, started_at, started)
-                    .await;
-                let display = format!("{FINISH_TASK}: failed");
-                self.rec
-                    .result(
-                        call,
-                        ToolResultOutcome::Error,
-                        &ToolOutcome::Error { message: text },
-                        display,
-                    )
-                    .await?;
-                for later in rest {
-                    self.rec
-                        .not_run(later, finish_task::NOT_RUN_FINISHING.to_owned())
-                        .await?;
-                }
-                return self
-                    .rec
-                    .stop(StopReason::CommitFailed, copy::commit_failed(&reason))
-                    .await;
-            }
+            Err(e) => return self.close_failed(call, rest, e, &begun).await.map(Some),
         };
+        let book = self.rec.history.gate();
+        let task_gate = gates::task_gate(book, &self.rec.task_id, pass.as_ref());
+        let gate_mirror = gates::mirror(book, &self.rec.task_id, pass.as_ref());
+        gates::floor(&FloorInput {
+            guard: pass.as_ref().and_then(|p| p.guard.as_ref()),
+            failed_runs: book.failed_runs(&self.rec.task_id),
+            denied_layers: &[],
+            completion_answers: &[],
+            changed_by_checks: pass.as_ref().map_or(&[], |p| &p.changed_by_checks),
+        });
         let at = self.rec.now_rfc3339();
-        let mirror = task::finished_mirror(&self.rec.task_id, &at, kind, Some(&summary), &done);
+        let mirror = task::finished_mirror(
+            &self.rec.task_id,
+            &at,
+            kind,
+            Some(&summary),
+            &done,
+            &gate_mirror,
+        );
         let handoff = task::handoff_note(
             &self.rec.task_id,
             mirror.get("files").unwrap_or(&Value::Null),
@@ -1306,7 +1347,7 @@ impl Loop {
         let seq = self
             .rec
             .put(
-                task::finished_event(&self.rec.task_id, kind, &done, usage),
+                task::finished_event(&self.rec.task_id, kind, &done, task_gate, usage),
                 stored,
             )
             .await?;
@@ -1323,7 +1364,7 @@ impl Loop {
             }
         }
         let text = finish_task::result_text(done.commit.as_deref());
-        self.log_finish(call, ToolResultOutcome::Ok, &text, started_at, started)
+        self.log_finish(call, ToolResultOutcome::Ok, &text, &begun)
             .await;
         self.rec
             .result(
@@ -1335,13 +1376,9 @@ impl Loop {
                 finish_task::display(done.files.len()),
             )
             .await?;
-        for later in rest {
-            self.rec
-                .not_run(later, finish_task::NOT_RUN_FINISHING.to_owned())
-                .await?;
-        }
+        self.not_run_finishing(rest).await?;
         self.rec.finished_with_note(handoff).await?;
-        Ok(RunOutcome::Finished)
+        Ok(Some(RunOutcome::Finished))
     }
 
     #[expect(
@@ -1573,7 +1610,15 @@ impl Loop {
                 }
                 if call.name == FINISH_TASK {
                     if turn_ok {
-                        return self.finish(call, &turn.calls[i + 1..]).await;
+                        if let Some(outcome) = self.finish(call, &turn.calls[i + 1..]).await? {
+                            return Ok(outcome);
+                        }
+                        // O3 F3, F6: the task is still open, and the calls after it have their results.
+                        let args = canonical_json(&Value::Object(call.args.clone()));
+                        if repeat.observe(&call.name, &args, true) {
+                            return self.repeated(&call.name, &args).await;
+                        }
+                        break;
                     }
                     self.rec
                         .not_run(call, finish_task::NOT_RUN_EARLIER_FAILED.to_owned())
@@ -1596,11 +1641,7 @@ impl Loop {
                             .not_run(rest, copy::not_run_stopped(reason))
                             .await?;
                     }
-                    let shown = tools::text::one_line(&args, 200);
-                    return self
-                        .rec
-                        .stop(reason, copy::repeated_failure(&call.name, &shown))
-                        .await;
+                    return self.repeated(&call.name, &args).await;
                 }
             }
             at_boundary = true;
@@ -1668,6 +1709,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         cancel: Arc::clone(&cancel),
         verdicted: HashMap::new(),
         live_book: services.auto.seams.live_book.clone(),
+        live_gate: services.gate.live_book.clone(),
     };
     let _ = folder;
     let mut agent = Loop {

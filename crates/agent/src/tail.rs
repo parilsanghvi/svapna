@@ -3,9 +3,11 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
-use svapna_protocol::{ChatMode, ResumeCause, StopReason, TaskRunState};
+use svapna_protocol::{ChatMode, GateResult, ResumeCause, StopReason, TaskRunState};
 
+use crate::gate::{GATE_FIELD, GateEnd, MARK_FAILED, MARK_HELD};
 use crate::records::MODEL_COPY_FIELD;
+use crate::tools::FINISH_TASK;
 
 /// The provider-error stops `chat.resume` also accepts (P1.6 I8).
 #[must_use]
@@ -76,6 +78,17 @@ pub struct PendingClose {
     pub note_stored: bool,
 }
 
+/// A gate run whose `finish_task` call has no result yet (O3 R2, R10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingGate {
+    /// Its number in the task.
+    pub run: u32,
+    /// The `finish_task` call.
+    pub call_id: String,
+    /// How it ended; `None` with no `gateFinished`.
+    pub end: Option<GateEnd>,
+}
+
 /// The last run's state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[expect(
@@ -117,6 +130,12 @@ pub struct Tail {
     pub note_due: Option<(String, TaskRunState)>,
     /// A `finish_task` close whose terminal `taskState` is stored and whose handoff note is not yet (CH3).
     pub handoff_due: Option<PendingClose>,
+    /// The gate run still to be answered (O3 R2, R10).
+    pub pending_gate: Option<PendingGate>,
+    /// Whether the gate failed or held this turn's `finish_task`, so the calls after it never run (O3 F3).
+    pub gate_ended_turn: bool,
+    /// The gate's mark on the run's last `finish_task` result (O3 R7).
+    gate_mark: Option<String>,
     /// Tasks that already had their one reminder (P2.5 R2).
     reminded: Vec<String>,
     /// Init offers made in this chat, whether one was declined, and the ones answered yes (P2.4 N2, Q33).
@@ -164,6 +183,18 @@ impl Tail {
     #[must_use]
     pub fn reminded(&self, task_id: &str) -> bool {
         self.reminded.iter().any(|t| t == task_id)
+    }
+
+    /// Whether the run's last `finish_task` returned a gate failure, which sends no reminder (O0-P 3b).
+    #[must_use]
+    pub fn gate_failed(&self) -> bool {
+        self.gate_mark.as_deref() == Some(MARK_FAILED)
+    }
+
+    /// Whether the run's last `finish_task` found the project's settings held (O3 R7).
+    #[must_use]
+    pub fn gate_held(&self) -> bool {
+        self.gate_mark.as_deref() == Some(MARK_HELD)
     }
 
     /// Whether the user declined an init offer in this chat (P2.4 N2).
@@ -311,6 +342,30 @@ impl Tail {
                     ..OpenMessage::default()
                 });
                 self.tool_calls_in_open = false;
+                self.gate_ended_turn = false;
+            }
+            "gateStarted" => {
+                self.pending_gate = text("callId").map(|call_id| PendingGate {
+                    run: record
+                        .get("run")
+                        .and_then(Value::as_u64)
+                        .and_then(|r| u32::try_from(r).ok())
+                        .unwrap_or(0),
+                    call_id,
+                    end: None,
+                });
+            }
+            "gateFinished" => {
+                let end = GateEnd::of(record);
+                if end
+                    .as_ref()
+                    .is_some_and(|e| e.result == GateResult::Stopped)
+                {
+                    self.user_stopped = true;
+                }
+                if let Some(gate) = self.pending_gate.as_mut() {
+                    gate.end = end;
+                }
             }
             "retrying" => {
                 if let Some(open) = self.open_message.as_mut() {
@@ -347,13 +402,29 @@ impl Tail {
             "toolResult" => {
                 if let Some(call) = text("callId") {
                     self.unanswered.retain(|(c, _)| *c != call);
+                    if self
+                        .pending_gate
+                        .as_ref()
+                        .is_some_and(|g| g.call_id == call)
+                    {
+                        self.pending_gate = None;
+                    }
+                }
+                let mark = text(GATE_FIELD);
+                // A second `finish_task` of the turn that never ran says nothing of the gate.
+                if text("name").as_deref() == Some(FINISH_TASK)
+                    && text("outcome").as_deref() != Some("notRun")
+                {
+                    self.gate_ended_turn = mark.is_some();
+                    self.gate_mark.clone_from(&mark);
                 }
                 let interrupted = record
                     .get(MODEL_COPY_FIELD)
                     .and_then(|c| c.get("message"))
                     .and_then(Value::as_str)
                     .is_some_and(|m| m.contains(INTERRUPTED_TEXT));
-                if interrupted {
+                // A failed check's output may hold any text.
+                if interrupted && mark.is_none() {
                     self.user_stopped = true;
                 }
             }
@@ -439,5 +510,8 @@ impl Tail {
         self.tool_calls_in_open = false;
         self.user_stopped = false;
         self.pending_ask = None;
+        self.pending_gate = None;
+        self.gate_ended_turn = false;
+        self.gate_mark = None;
     }
 }

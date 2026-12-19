@@ -4,6 +4,7 @@ mod auto;
 mod chat;
 mod envelope;
 mod error;
+mod gate;
 mod permission;
 mod project;
 mod project_config;
@@ -35,6 +36,11 @@ pub use envelope::{
     SuccessResponse,
 };
 pub use error::ErrorCode;
+pub use gate::{
+    GateCause, GateChange, GateCheck, GateCheckResult, GateConfigEdit, GateFailed, GateFlag,
+    GateLayer, GateLayerKind, GateLayerState, GateNotRunReason, GatePathStatus, GateResult,
+    GateSurface, GateSurfaceClass, TaskGate,
+};
 pub use permission::{
     ChatMode, ChatSetModeParams, ChatSetModeResult, PermissionAnswer, PermissionAnswerParams,
     PermissionAnswerResult, PermissionReason, RuleChange, RuleChangeKind, RulesAcknowledgeParams,

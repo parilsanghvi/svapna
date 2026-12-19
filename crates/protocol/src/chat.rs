@@ -9,6 +9,7 @@ use crate::auto::{
     AutoAvailability, AutoClass, AutoDegraded, AutoOutcome, AutoStage, PromptStop, ScriptPin,
     ScriptView, TaskUsage,
 };
+use crate::gate::{GateFailed, GateLayer, GateLayerKind, GateResult, TaskGate};
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::workspace::{TaskFlag, WorkspaceState};
 
@@ -215,7 +216,7 @@ pub enum RetryingReason {
 pub enum TaskRunState {
     /// The loop is running.
     Running,
-    /// The model ended its turn with no tool call.
+    /// The model ended its turn with no tool call, or the checks wait for the project's settings (O3 P7).
     Waiting,
     /// The run stopped; `reason` says why.
     Stopped,
@@ -247,13 +248,15 @@ pub enum TaskClosedAs {
     Abandoned,
 }
 
-/// Which end-of-task checks ran (P2.5 C1); none until the gate exists.
+/// Whether the task's checks ran (P2.5 C1, O3 P1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum TaskChecks {
     /// No checks ran.
     NoneRan,
+    /// A gate run of the task passed or failed; `gate` has the results.
+    Ran,
 }
 
 /// What a harness note is for (P2.5 R1, Q7); absent for P1.5's resume notes.
@@ -747,6 +750,47 @@ pub enum ChatEvent {
         /// The new mode.
         mode: ChatMode,
     },
+    /// The project's checks start on the task; stored before anything of the run (O3 D2).
+    GateStarted {
+        /// The task.
+        task_id: String,
+        /// The task's gate run, from 1.
+        run: u32,
+        /// The `finish_task` call it belongs to.
+        call_id: String,
+    },
+    /// A check is about to start (O3 P3).
+    GateProgress {
+        /// The task.
+        task_id: String,
+        /// The gate run.
+        run: u32,
+        /// The check's layer.
+        layer: GateLayerKind,
+        /// The check's name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// Its place among the layer's checks, from 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<u32>,
+        /// How many checks the layer has.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        count: Option<u32>,
+    },
+    /// A gate run ended; exactly one per `gateStarted` (O3 D3).
+    GateFinished {
+        /// The task.
+        task_id: String,
+        /// The gate run.
+        run: u32,
+        /// How it ended.
+        result: GateResult,
+        /// The layers that started; empty for `cutOff`.
+        layers: Vec<GateLayer>,
+        /// What failed, for `failed`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failed: Option<GateFailed>,
+    },
     /// A task was closed and its changes committed: the close's commit point (P2.5 C1).
     TaskFinished {
         /// The task.
@@ -760,8 +804,11 @@ pub enum ChatEvent {
         commit: Option<String>,
         /// How many paths the commit changed.
         files_changed: u32,
-        /// Which checks ran.
+        /// Whether checks ran.
         checks: TaskChecks,
+        /// The checks' results, exactly when `checks` is `ran` (O3 P1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gate: Option<TaskGate>,
         /// The commit's flags (P2.2 K6).
         flags: Vec<TaskFlag>,
         /// The task's model usage, agent and judge apart (A3 U2).
