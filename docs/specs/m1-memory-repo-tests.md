@@ -6,7 +6,9 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **Update for the spec at 2dbb6fe (18 Dec), Fable's rulings Z1 to Z36 on this document's 36 questions** (`E:\svapna-scratch\v2-plans\fable-m1-testq.md`), and M0-K follow-up 2 (the held config handle, at the end of `REPORT.md`). The eight cases whose default changed now follow the ruling: Q3 in T-M1-83, Q13 in T-M1-21, Q14 in T-M1-113, Q24 in T-M1-137, Q26 in T-M1-131, Q27 in T-M1-133 and T-M1-139, Q31 in T-M1-12, T-M1-22 and T-M1-146, and Q35 in T-M1-74. New rules are covered by T-M1-164 to T-M1-168 and by rows added to existing cases. Each question below is replaced by its ruling. One new question, Q37, came up; it is ruled as Z37 (409219f).
 
-**Pending marks.** A case resting on a provisional default the spec marks "(pending Paril, Qn)" is tagged `[PENDING Qn]`: Q10 and Q11 (the `codeRefs` fields and `immune`) and the Q9 add-on (grouping as a set of puts). Cases for M1-P4 are tagged `[PENDING M1-P4]`; they test Fable's option (a) as the spec words it and apply only if Paril takes (a). The numbers the spec calls "proposed" (G3's output caps, E5's per-object limits, F10's root texts that M2 pins) are tested as written; if they change, only the numbers in those cases change.
+**Update for the spec at dccdf09 (19 Dec), Paril's batch 2 answers.** Q9 (a) with the "Group under a new heading" add-on, Q10 (a), and Q11's staleness (a) and immunity (d) are decided, so T-M1-50, T-M1-51 and T-M1-93 are no longer pending. T-M1-93's grouping set now follows the decided shape. The default-branch rule of Q11 is the resolver's (M2).
+
+**Pending marks.** Cases for M1-P4 are tagged `[PENDING M1-P4]`; they test Fable's option (a) as the spec words it and apply only if Paril takes (a). The numbers the spec calls "proposed" (G3's output caps, E5's per-object limits, F10's root texts that M2 pins) are tested as written; if they change, only the numbers in those cases change.
 
 ## Conventions used by every case
 
@@ -433,17 +435,18 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Refused: `hash` of 63 and 65 characters, uppercase hex, a non-hex character; `source = "userSaid"`; `project` not a lowercase UUID, and an uppercase UUID (Z20); `date = "2026-12-17T00:00:00Z"`; `date = "2026-02-30"` and `"2025-02-29"` (Z19); no `snippet`; keys out of order inside one table.
 - Runs: [U].
 
-**T-M1-50 Code refs** `[PENDING Q10]` `[PENDING Q11]`
-- Verifies: F6 (provisional per P-S5), F9 (what is M2's).
-- Accepted: a code ref with `path`, `symbol`, `branch`, `commit`; with `symbol` absent; with `branch` absent (a ref made on a detached HEAD, `[PENDING Q11]`); `commit` of 7, 40 and 64 hex characters (the length is M2's); a `path` holding `..`; code refs on a user node (A11's rule is M2's).
+**T-M1-50 Code refs**
+- Verifies: F6 (Q10 (a), Q11), P-S5, F9 (what is M2's).
+- Accepted: a code ref with `path`, `symbol`, `branch`, `commit`; with `symbol` absent; with `branch` absent (a ref made on a detached HEAD, Q11); `commit` of 7, 40 and 64 hex characters (the length is M2's); a `path` holding `..`; code refs on a user node (A11's rule is M2's).
 - Refused: keys out of order; `branch` as an integer; an unknown key `line`.
 - Runs: [U].
 
 **T-M1-51 Flags**
-- Verifies: F4 (`pinned`, `protected`, `immune` booleans, required).
-- Accepted: each `true` and `false`, including `immune = true` (M1 checks the type only; V2.4 never sets it, `[PENDING Q11]`).
-- Refused: `pinned = "false"`; `protected = 0`.
-- Runs: [U].
+- Verifies: F4 (`pinned`, `protected`, `immune` booleans, required; `immune` reserved, Q11 (d)).
+- Accepted: each `true` and `false`, including `immune = true` (M1 checks the type only).
+- Refused: `pinned = "false"`; `protected = 0`; `immune = "false"`.
+- [S] No non-test source in `svapna-memory` sets `immune` to true (reserved, never set in V2.4); `new_root` gives `false` for both scopes.
+- Runs: [U] + [S].
 
 **T-M1-52 Body**
 - Verifies: F8, M1-A5 (body rows).
@@ -710,10 +713,10 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Expect: one commit; `Svapna-Project: 3f2a9c4e-...` then `Svapna-Project: user` (byte order); `Svapna-Node: k3m9q2xa` then `Svapna-Node: p8d2r7wc` (byte order); no line for the root or the tombstone.
 - Runs: [U] needs git.
 
-**T-M1-93 Restore and relink** (grouping `[PENDING Q9]`)
-- Verifies: W1 (restore, relink), C2 (`Svapna-Restore`), M1-A7.
-- Steps: restore the node T-M1-92 deleted (Put node, Put parent, Remove tombstone, action restore). A relink (Put two nodes, action relink). A grouping set as Q9's add-on would build it: Put a new `index` node and Put the root and two moved nodes, action relink `[PENDING Q9]`.
-- Expect: each one commit with the action word in subject and trailer; the restore has `Svapna-Restore: k3m9q2xa`; the relink and grouping sets have Node lines for each put node and no Restore line.
+**T-M1-93 Restore, relink and group**
+- Verifies: W1 (restore, relink, "Group under a new heading", Q9 add-on), C2 (`Svapna-Restore`), M1-A7.
+- Steps: restore the node T-M1-92 deleted (Put node, Put parent, Remove tombstone, action restore). A relink (Put two nodes, action relink). A grouping set: two nodes, one linked from `user/root.md` and one from `user/nodes/p8d2r7wc.md`, are grouped by Put of a new `index` node linking both, Put of the root with its link to the first replaced by one to the index, and Put of `p8d2r7wc` with its link to the second removed, action relink.
+- Expect: each one commit with the action word in subject and trailer; the restore has `Svapna-Restore: k3m9q2xa`; the relink and grouping sets have Node lines for each put node (none for the root) and no Restore line. The grouping commit holds exactly its three Puts: the two grouped nodes' blob ids are unchanged and they have no Node line.
 - Runs: [U] needs git.
 
 **T-M1-94 Change-set size and set refusals**
@@ -1172,7 +1175,7 @@ These cases apply only if Paril takes Fable's option (a). Placeholder API: `star
 
 ## Count
 
-168 cases, T-M1-01 to T-M1-168 (164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 67, 139, 140, 141, 153, 155, 158; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, and parts of 03, 04, 84; heavy: 71, 72, 73, 125; review: parts of 29, 142, 159, 161; pending: 50, 51 (`[PENDING Q10]`, `[PENDING Q11]`), 93 (`[PENDING Q9]`), 161 to 163 (`[PENDING M1-P4]`).
+168 cases, T-M1-01 to T-M1-168 (164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, and parts of 03, 04, 84; heavy: 71, 72, 73, 125; review: parts of 29, 142, 159, 161; pending: 161 to 163 (`[PENDING M1-P4]`).
 
 ## Coverage map (spec rule to cases)
 
@@ -1308,7 +1311,7 @@ Not covered here, by design: the checks themselves, the resolver and its stalene
 
 ## Spec questions: rulings
 
-Fable ruled on Q1 to Q36 (`E:\svapna-scratch\v2-plans\fable-m1-testq.md`); the planner applied them to the spec in 2dbb6fe as Z1 to Z36. Each Qn here is ruled by Zn. (These Qn are this document's questions; `[PENDING Q9]`, `[PENDING Q10]` and `[PENDING Q11]` are the spec's own questions for Paril, unchanged.)
+Fable ruled on Q1 to Q36 (`E:\svapna-scratch\v2-plans\fable-m1-testq.md`); the planner applied them to the spec in 2dbb6fe as Z1 to Z36. Each Qn here is ruled by Zn. (These Qn are this document's questions. Q9, Q10 and Q11 in T-M1-50, T-M1-51 and T-M1-93 are the deep dive's, decided by Paril on 19 Dec.)
 
 | Q | Ruling | Cases |
 | --- | --- | --- |
