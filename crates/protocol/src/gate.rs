@@ -247,7 +247,7 @@ pub enum GatePlan {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum GateCardAnswer {
-    /// Let it try again: one more failed run may go back to the agent.
+    /// Let it try again: the allowance grows by one, and a run starts.
     TryAgain,
     /// Mark done anyway.
     MarkDone,
