@@ -44,7 +44,7 @@ fn t03_nothing_set() {
         let tracked = w.lab.tree(&clone, "HEAD");
         assert!(sizes(&clone, "").keys().all(|p| tracked.contains_key(p)));
     }
-    assert!(calls(&spy, "check-ignore").is_empty());
+    assert_eq!(calls(&spy, "check-ignore").len(), 0);
     let listings = calls(&spy, "ls-files");
     assert!(!listings.iter().any(|c| c.contains("--ignored")));
 }
@@ -75,7 +75,7 @@ fn t05_held() {
         w.check(&done);
         assert_eq!(w.file(&done.chat)["v"], 2);
     }
-    assert!(calls(&spy, "check-ignore").is_empty());
+    assert_eq!(calls(&spy, "check-ignore").len(), 0);
     let listings = calls(&spy, "ls-files");
     assert!(!listings.iter().any(|c| c.contains("--ignored")));
 }

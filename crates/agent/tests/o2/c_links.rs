@@ -155,7 +155,7 @@ fn t13_link_in_the_clone() {
     let items = ["packages/a/node_modules", ".env", "config/.env"];
     assert_eq!(done.items(), items);
     let skips = done.skips();
-    assert!(!skips.is_empty());
+    assert_ne!(skips.len(), 0);
     assert!(skips.iter().all(|s| s.0.starts_with("node_modules")));
 }
 

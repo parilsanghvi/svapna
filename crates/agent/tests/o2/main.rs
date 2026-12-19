@@ -1,5 +1,9 @@
 //! O2 library tests (T-O2-NN), written by the test agent from o2-install-copy-tests.md: the ignored copy at clone time and the rule that keeps copied files out of every commit; real git on fixture repos in the lab, never the real profile, home or global git config.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
+#![expect(
+    clippy::format_push_string,
+    reason = "the shared fixture favours plain formatting"
+)]
 
 #[expect(dead_code, reason = "the fixture module is shared with the P1.4 tests")]
 #[path = "../p1_4/fixture.rs"]

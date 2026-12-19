@@ -239,7 +239,7 @@ impl W {
         let args = ["cat-file", "--batch-all-objects", "--batch", "--unordered"];
         let out = self.lab.hg_out(clone, &args);
         assert!(out.status.success());
-        assert!(!out.stdout.is_empty());
+        assert_ne!(out.stdout.len(), 0);
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(!text.contains(SECRET), "a secret is in the clone's objects");
     }

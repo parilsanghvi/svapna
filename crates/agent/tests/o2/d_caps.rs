@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Instant;
 
 use svapna_agent::seams;
 use svapna_protocol::CopySkipReason;
@@ -263,4 +264,35 @@ fn o2_heavy_file_cap() {
     assert_eq!(done.items(), ["t-edge"]);
     assert_eq!(done.ignored().copied, 20_000);
     assert_eq!(calls(&spy, "check-ignore").len(), 2);
+}
+
+/// T-O2-70 (HEAVY): a whole preparation with each of K2's trees copied stays under three times K2's copy median for the lab's drive, best of five (O2-A6).
+#[test]
+#[ignore = "o2_heavy: on demand on the dev PC, 32,000 files"]
+fn o2_heavy_times() {
+    let w = W::new("times");
+    w.fill("t-deps", 7_000, 6_890);
+    w.fill("t-npm", 4_500, 9_018);
+    w.fill("t-tiny", 20_000, 1);
+    let system = w.lab.base().starts_with("C:\\");
+    let mut slow = Vec::new();
+    for (folder, medians) in [
+        ("t-deps", [5.9, 10.1]),
+        ("t-npm", [4.0, 5.9]),
+        ("t-tiny", [12.6, 24.4]),
+    ] {
+        let time = |_| {
+            let from = Instant::now();
+            let done = w.attempt(&w.lab.env, &listing(&[folder]));
+            let took = from.elapsed().as_secs_f64();
+            assert_eq!(done.items(), [folder]);
+            took
+        };
+        let best = (0..5).map(time).fold(f64::MAX, f64::min);
+        println!("{folder}: best of five {best:.1} s");
+        if best >= 3.0 * medians[usize::from(system)] {
+            slow.push((folder, best));
+        }
+    }
+    assert_eq!(slow.len(), 0, "{slow:?}");
 }

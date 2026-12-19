@@ -122,7 +122,7 @@ fn t20_listing_fails() {
         (report.copied, report.skipped.len(), report.more),
         (0, 0, 0)
     );
-    assert!(calls(&spy, "check-ignore").is_empty());
+    assert_eq!(calls(&spy, "check-ignore").len(), 0);
     let file = w.file(&done.chat);
     assert_eq!(file["report"]["ignored"]["listFailed"], json!(true));
     assert!(file.get("copiedItems").is_none());
@@ -213,7 +213,7 @@ fn t21_item_not_removable() {
     assert_eq!(failed.rec.state, WorkspaceState::Failed);
     assert_eq!(failed.rec.attempts, 1);
     assert!(failed.rec.path.is_none() && failed.rec.copied_items.is_none());
-    assert!(calls(&spy, "commit-tree").is_empty());
+    assert_eq!(calls(&spy, "commit-tree").len(), 0);
     assert!(w.clones().is_empty(), "{:?}", w.clones());
     let done = w.attempt_for(&env, &chat, 1, &|| listing(&LIST));
     assert_eq!(done.rec.state, WorkspaceState::Ready, "{:?}", done.rec);

@@ -191,7 +191,7 @@ fn t14_listed_secrets() {
     let clone = done.clone();
     let items = [".env", "config/.env", ".npmrc", "key.pem", ".ssh"];
     assert_eq!(done.items(), items);
-    assert!(done.ignored().skipped.is_empty());
+    assert_eq!(done.ignored().skipped.len(), 0);
     let report = done.rec.report.as_ref().expect("report");
     let mut main: Vec<_> = report.skipped.iter().map(bare).collect();
     main.sort_unstable_by_key(|s| s.0);
@@ -249,7 +249,7 @@ fn t15_not_ignored_in_the_clone() {
     );
     let items = [".pytest_cache", ".venv2", ".half", MODULES[0], MODULES[1]];
     assert_eq!(done.items(), items);
-    assert!(done.ignored().skipped.is_empty());
+    assert_eq!(done.ignored().skipped.len(), 0);
     assert_eq!(calls(&spy, "check-ignore").len(), 5);
     put(&done.clone(), "src/app.js", "the agent\n");
     let start = done.rec.baseline_commit.as_deref();
