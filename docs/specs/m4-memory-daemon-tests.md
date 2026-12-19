@@ -1,6 +1,6 @@
 # M4 the daemon and protocol for the Memory View: test cases (written from the spec, before any code)
 
-Test agent, 19 Dec. Source: `docs/specs/m4-memory-daemon.md` at aabfc26 on branch `claude/project-thread-axxeo8-m4spec` (worktree `E:\svapna-scratch\v2-m4`), with its "Settled by the reviewer", "Contradictions and gaps" and "For Paril". Use case: `docs/deep-dives/memory.md` (sections 7 to 12) and `docs/plans/v2.4-packages.md` (M4), at the same commit.
+Test agent, 19 Dec. Source: `docs/specs/m4-memory-daemon.md`, first at aabfc26 and aligned to 8eb64b4, on branch `claude/project-thread-axxeo8-m4spec` (worktree `E:\svapna-scratch\v2-m4`), with its "Settled by the reviewer", "Contradictions and gaps" and "For Paril". Use case: `docs/deep-dives/memory.md` (sections 7 to 12) and `docs/plans/v2.4-packages.md` (M4), at the same commit.
 
 Contracts read:
 
@@ -8,11 +8,11 @@ Contracts read:
 - M2: `m2-memory-checker.md`, and the conventions of its tests doc, at c2442d4 (worktree `E:\svapna-scratch\v2-m2`).
 - M3: `m3-memory-wake.md`, and the conventions of its tests doc, at d2da44f (worktree `E:\svapna-scratch\v2-m3`).
 - Only the cited rules of P1.1 (W1 to W4, L5), P1.2 (D4, S26, S31, S41), P1.6 (I2, A3), P2.3 (E3), P2.4 (C1 to C3), P2.6 (L1), A3 (S6) and O1 (P5 to P7).
-- Fable's review of M4 and M5 (`fable-m4m5.md`), for the reasons behind the settled items.
+- Fable's review of M4 and M5 (`fable-m4m5.md`), for the reasons behind the settled items, and the rulings on this document's questions (`fable-m4m5-testq.md`). M1's MR20 (its tests' Q42) is in the M1 spec at 00f7e01.
 
 No product code was read for behaviour. To name realistic fixtures only, I looked at existing test harness files: the folder listings of `crates/*/tests` and `app/src-tauri/tests`, `crates/daemon/tests/p1_1/support.rs`, `p1_4/support.rs`, `p2_4/h.rs` (the pipe probe), the top of `p2_4/f_caller.rs`, one test in `p1_6/info.rs`, and the function names in `app/src-tauri/tests/relay.rs`. A listing command also printed the opening doc comment of `crates/protocol/src/error.rs`. Nothing was built or run.
 
-**Pending marks.** M4-P1 (soft hyphens and tabs), M4-P2 (deleting a memory others hang from) and M4-P3 (a project with no chats left) are with Paril. Cases that depend on them carry `[PENDING M4-Pn]` and test the recommended option (a). "TQn" names a question in "Spec questions" at the end; the case tests the default given there.
+**Pending marks.** M4-P1 (soft hyphens and tabs), M4-P2 (deleting a memory others hang from) and M4-P3 (a project with no chats left) are with Paril. Cases that depend on them carry `[PENDING M4-Pn]` and test the recommended option (a). "TQn" names an entry in "Spec questions and rulings" at the end. TQ1 to TQ19 are ruled on and the cases follow the rulings; TQ20 is open, and its row tests the default given there.
 
 ## Conventions used by every case
 
@@ -212,7 +212,7 @@ Every [I] case also checks:
 **T-M4-17 What follows a tidy that didn't run or failed**
 - Verifies: HK3, LG2.
 - Rows: `gc` returns `notNow`; `gc` returns `git(timedOut)`; `git(exit)`; `io`.
-- Expect: after `notNow`, another call at the next look. After any other failure, none for 24 hours, then one, with no new write needed (TQ17). One diagnostics line per tidy, with the outcome. No connection gets a notification or an error.
+- Expect: after `notNow`, another call at the next look. After any other failure, none for 24 hours, then one, with no new write needed: a failure doesn't clear the count of writes. One diagnostics line per tidy, with the outcome. No connection gets a notification or an error.
 - Runs: [I], PR1.
 
 **T-M4-18 Calls that meet a tidy**
@@ -290,7 +290,7 @@ Every [I] case also checks:
 **T-M4-29 A write has no deadline**
 - Verifies: SV4 (last two sentences), HK4, A5 (writes during `gc`).
 - Steps: hold `gc` at its process. Send `create` from A, then move FC by 59 s and release.
-- Expect: no answer and no refusal meanwhile; then the commit. The same for `edit`, `delete` and `restore` (TQ15). `getStatus` from B at 10 s is ERR(`notReady`).
+- Expect: no answer and no refusal meanwhile; then the commit. The same for `edit`, `delete` and `restore`: the reads a write makes for itself wait for the tidy too. `getStatus` from B at 10 s is ERR(`notReady`).
 - Runs: [I], PR2.
 
 **T-M4-30 A closed connection**
@@ -344,14 +344,14 @@ Every [I] case also checks:
 
 **T-M4-37 Request sizes at their edge**
 - Verifies: WT4, M4-A13 (with T-M4-131), OP4.
-- Rows: a `create` draft whose text is 65,536 bytes and one whose text is 65,537 (TQ10), in ASCII and in four-byte text; `group` with its three fields at both sizes; `relink` with an item of 30 and of 31 links; with 0, 1, 50 and 51 items; with one memory named twice; with two items for `root` of two scopes.
+- Rows: a `create` draft whose text is 65,536 bytes and one whose text is 65,537, counted as the UTF-8 bytes, as sent, of the title, summary, hint, body, every link id and every code-reference string; each of those fields once as the one that passes the limit; in ASCII and in four-byte text; a draft over the limit only by CRLFs that NT would shorten; `group` with its three fields at both sizes; `relink` with an item of 30 and of 31 links; with 0, 1, 50 and 51 items; with one memory named twice; with two items for `root` of two scopes.
 - Expect: past a limit the answer is BAD, before any read of memory (SEAM-MEMGATE logs none). At the limit the request goes on, and any refusal is M2's, with its field. Two roots of different scopes aren't a repeat.
 - Runs: [I], PR2.
 
 **T-M4-38 Malformed params**
-- Verifies: ER1 (malformed params keep -32602), WT1, ER6, TQ3, XN2.
-- Rows: a missing `scope`; `base` of 63 characters, in capitals, and `live`; an id of 7 characters, one with `i`, and `../x`; an unknown `kind` and `rel`; a number for a string; `orphans` with an unknown `kind`, and `delete` with no `count`; `live` of an unknown kind; a `null` draft.
-- Expect: each is BAD, with nothing read, built or written. No message repeats a value.
+- Verifies: ER1 (malformed params keep -32602), WT1, WT7, ER6, XN2.
+- Rows: a missing `scope`; `base` of 63 characters, in capitals, and `live`; an id of 7 characters, one with `i`, and `../x`, as an `id`, a link's `to`, a `parent` and an entry; a `commit` of 63 characters in `version` and `checkCodeRefs`; an unknown `kind` and `rel`; a number for a string; `orphans` with an unknown `kind`, and `delete` with no `count`; `live` of an unknown kind; a `null` draft.
+- Expect: each is BAD, with nothing read, built or written: SEAM-MEMGATE logs no call, so no badly formed value reaches M1. No message repeats a value.
 - Runs: [I], PR1 (reads), PR2 (writes).
 
 **T-M4-39 The latest status only, at every queue**
@@ -429,7 +429,7 @@ Every [I] case also checks:
 **T-M4-48 Which commit a read serves**
 - Verifies: RD1, A5, P-S18, XN6, M4-A4 (last point).
 - Rows: `ok`; held with a `last`; HELD0; each `unavailable` reason; `starting`, released at 3 s and at 11 s. Methods: `scopes`, `graph`, `node`, `history`, `version`, `deleted`; PR2 adds `deletePreview` and `restorePreview`.
-- Expect: `ok` and held answer from ST1's `commit` and return it; in held, no answer holds any text, title, path or id that only the outside commit has. HELD0: `graph` is empty with no `commit`, `deleted` is empty, `scopes` has no project, and `node`, `history`, `version`, `deletePreview` and `restorePreview` are ERR(`unknownMemory`). `unavailable`: ERR(`unavailable`, `status`) from all. `starting`: the answer once ready, or ERR(`notReady`) at 10 s.
+- Expect: `ok` and held answer from ST1's `commit` and return it; in held, no answer holds any text, title, path or id that only the outside commit has. HELD0: `graph` is empty with no `commit`, `deleted` is empty, `scopes` lists the user scope alone, with zeros, and `node`, `history`, `version`, `deletePreview` and `restorePreview` are ERR(`unknownMemory`). `unavailable`: ERR(`unavailable`, `status`) from all. `starting`: the answer once ready, or ERR(`notReady`) at 10 s.
 - Runs: [I], PR1; the previews PR2.
 
 **T-M4-49 One read, one commit**
@@ -441,7 +441,7 @@ Every [I] case also checks:
 **T-M4-50 `scopes` `[PENDING M4-P3]`**
 - Verifies: RD2, XN9.
 - Steps: MV; then MV-EMPTY; then a tree with 999, 1,000 and 1,001 scopes.
-- Expect: MV gives the user scope first (3 memories, 0 deleted), then PA (4, 1), PB (1, 0), PC (1, 0) by id. PE, with no folder in the tree, isn't listed. PA and PB have `projectPath`, PC none. A project with a record and no chats is listed like any other. MV-EMPTY lists the user scope with zeros (TQ2). 1,000 scopes have `more` 0; 1,001 give the first 1,000 and `more` 1.
+- Expect: MV gives the user scope first (3 memories, 0 deleted), then PA (4, 1), PB (1, 0), PC (1, 0) by id. PE, with no folder in the tree, isn't listed. PA and PB have `projectPath`, PC none. A project with a record and no chats is listed like any other. MV-EMPTY lists the user scope with zeros. 1,000 scopes have `more` 0; 1,001 give the first 1,000 and `more` 1.
 - Runs: [I], PR1.
 
 **T-M4-51 A scope's graph**
@@ -489,9 +489,9 @@ Every [I] case also checks:
 - Runs: [I] + [U], PR1.
 
 **T-M4-58 History's caps, deadline and unreadable versions**
-- Verifies: RD5 (200, deadline, unreadable), M4-11, M1 MR18, M4-A4.
+- Verifies: RD5 (200, deadline, unreadable, `at`), M4-11, M1 MR18, M1 MR20, M4-A4.
 - Rows: 199, 200 and 201 versions; a read held after the 5th version, with FC moved to 10 s; a history whose accepted outside range holds one version of 64 KiB and one byte, one with a commit message over M1's cap, and one that doesn't parse.
-- Expect: 199 and 200 whole with `more` false; 201 gives the newest 200 and `more` true. At the deadline, the 5 versions read and `more` true, not an error. The bad versions have `state: unreadable`; every other version is as usual.
+- Expect: 199 and 200 whole with `more` false; 201 gives the newest 200 and `more` true. At the deadline, the 5 versions read and `more` true, not an error. The bad versions have `state: unreadable`; every other version is as usual. The one whose commit is over the cap has its `commit` id and no `at`, `actor`, `action` or `own`; it keeps its place in the order. The other two, whose commits were read, have `at`. Every `present` and `removed` version has `at`.
 - Runs: [I], PR1.
 
 **T-M4-59 Versions svapna didn't write**
@@ -502,8 +502,8 @@ Every [I] case also checks:
 
 **T-M4-60 Only a version the user accepted can be opened**
 - Verifies: RD6, XN6, A5, M4-A4.
-- Rows for `version(A4, commit)`: each `present` commit; a `removed` one; an `unreadable` one; a trusted commit that didn't touch A4; the held outside commit; a commit kept under `refs/svapna/rejected/1`; a tree's id; an id that isn't in the repo; a `present` commit of another memory; with `id: root` (TQ13).
-- Expect: the first gives that version's whole text and the trusted `commit`. All others are ERR(`unknownVersion`), and `root` ERR(`unknownMemory`). No object of the held or rejected commit is asked for (the reader's request log).
+- Rows for `version(A4, commit)`: each `present` commit; a `removed` one; an `unreadable` one; a trusted commit that didn't touch A4; the held outside commit; a commit kept under `refs/svapna/rejected/1`; a tree's id; an id that isn't in the repo; a `present` commit of another memory; a `present` commit of the root with `id: root`. Then `history` with `id: root`, in PA and in the user scope.
+- Expect: the first gives that version's whole text and the trusted `commit`. All others are ERR(`unknownVersion`), and both methods answer `root` with ERR(`unknownMemory`). No object of the held or rejected commit is asked for (the reader's request log).
 - Runs: [I], PR1.
 
 **T-M4-61 The deleted list**
@@ -529,10 +529,10 @@ Every [I] case also checks:
 - Runs: [I], PR1.
 
 **T-M4-64 Needs a hold, looked at afresh**
-- Verifies: OC (first line), XN6, ER2 (`notHeld`), OC6.
-- Rows for `outsideChange` and `outsideFile`: `ok`; held, then HG puts `live` back with no `getStatus`; held on X, then HG moves `live` to Y; `unavailable` and `starting` (TQ8).
-- Expect: `ok` and the put-back row are ERR(`notHeld`, `status`), and the second also sends `ok` to every connection. On the moved row `outsideChange` answers for Y, never X, and every connection gets the new hold.
-- Runs: [I], PR1.
+- Verifies: OC (first line), XN6, ER2 (`notHeld`), OC6, OP14, SV4.
+- Rows for `outsideChange` and `outsideFile`: `ok`; held, then HG puts `live` back with no `getStatus`; held on X, then HG moves `live` to Y; `unavailable`; `starting`, released into a hold, released into `ok`, and not released. PR2: the same for `checkOutside`.
+- Expect: `ok` and the put-back row are ERR(`notHeld`, `status`), and the second also sends `ok` to every connection. On the moved row `outsideChange` answers for Y, never X, and every connection gets the new hold. `unavailable`: ERR(`notHeld`, `status`), not `unavailable`. `starting`: the call waits; then it answers the hold, or ERR(`notHeld`, `status`); not released, it is ERR(`notReady`) at the method's own deadline.
+- Runs: [I], PR1; `checkOutside` PR2.
 
 **T-M4-65 A thousand files and the rest**
 - Verifies: OC1 (`after`, `more`), M4-4, M4-A5 (1,001 files), XN9.
@@ -556,8 +556,9 @@ Every [I] case also checks:
 **T-M4-68 Hostile outside commits stay within the caps**
 - Verifies: OC1 (`capped`), P-S1, M1 E5, M4-A5.
 - Rows: 100,000 and 100,001 entries; a commit whose files come to 65 MiB; a 1 GiB file outside the layout; a tree object over 8 MiB; `OC-HOSTILE`. For each: `outsideChange`, then `revert` (in PR1, M1's).
-- Expect: 100,000 entries are read with no `capped`. The 100,001, 65 MiB and tree rows answer with `capped` naming that cap (TQ6) and only what was read. The 1 GiB file is in `unexpected`, its content is never asked for, and nothing is `capped` for it. No allocation is over M1's per-object limits (counting allocator), no answer over 4 MiB. Each can be undone.
-- Runs: [I] heavy, PR1.
+- Expect: 100,000 entries are read with no `capped`. The 100,001, 65 MiB and tree rows answer with `capped` naming that cap and only what was read: an answer, never an error. The 1 GiB file is in `unexpected`, its content is never asked for, and nothing is `capped` for it. No allocation is over M1's per-object limits (counting allocator), no answer over 4 MiB. Each can be undone.
+- [U] `capped` is a generated union with one name for each of M1 E5's caps, the same names as M1's `tooLarge { what }`; a `what` with no name in it doesn't compile.
+- Runs: [I] heavy + [U], PR1.
 
 **T-M4-69 Nothing accepted yet, and no readable `live`**
 - Verifies: OC1 (last bullet), OC6 (second bullet), M1 E8.
@@ -581,14 +582,16 @@ Every [I] case also checks:
 **T-M4-72 One file's change**
 - Verifies: OC3, MD7, A3 S6.
 - Steps: `outsideFile` for an added, a removed and a changed file; a change of two far-apart lines in a 100-line body.
-- Expect: the added file is all `add`, the removed all `del`. The changed one has `same`, `add` and `del` entries with 3 lines of context and a `skip` with its count between the two places. `cut`, `binary` and `lineEndingsOnly` are false. The entries equal A3 S6's function over the same texts.
+- Expect: the added file is all `add`, the removed all `del`. The changed one has `same`, `add` and `del` entries with 3 lines of context and a `skip` with its count between the two places. `cut`, `binary` and `lineEndingsOnly` are false. The entries equal those of A3 S6's diff function over the same texts, before its cut.
 - Runs: [I], PR1.
 
 **T-M4-73 Every line can be reached**
-- Verifies: OC3 (`skip`, 400 entries, 32 KiB), M4-4, M4-A5 (1,500 changed lines), XN9, TQ7.
-- Rows: changes of 400, 401 and 1,500 entries; texts that come to 32,768 bytes and one more; a file M2 accepts whose one `codeRefs` line is about 27 KB, after 10 KB of other changed lines; `skip` past the end.
-- Expect: 400 entries and 32,768 bytes come whole, `cut` false. One past either: `cut` true. Following `skip` until `cut` is false, the joined calls give every entry, each line whole and none lost at a boundary. No call passes 400 entries. Past the end: empty, `cut` false.
-- Runs: [I], PR1.
+- Verifies: OC3 (`skip`, 400 entries, 32 KiB), M4-4, M4-A5 (1,500 changed lines), XN9.
+- Rows: (a) changes of 400, 401 and 1,500 entries; (b) texts that come to 32,768 bytes and to one more, in ASCII and with a four-byte character across the limit; (c) a 27 KB changed line after 10 KB of other changed lines; (d) a 40 KB line between short changed lines; (e) a file that is one line of 65,000 bytes in both versions, the two different; (f) a single entry of exactly 32,768 bytes followed by a short one; (g) `skip` past the end.
+- Expect: 400 entries and 32,768 bytes come whole, `cut` false. One past either: `cut` true, and the call stops before the entry that would pass the limit. (c): the first call ends before the long line, and the next starts with it. (d): the 40 KB entry comes alone in its call, whole, and the next call goes on after it. (e): two calls, the `del` and then the `add`, each whole. (f): the first call holds that entry only. (g): empty, `cut` false.
+- In every row, `skip` is the number of entries received so far. Following it until `cut` is false gives every line once, in order, each whole; no call is empty before that, so the walk always ends. No call passes 400 entries, and none passes 32 KiB unless it holds one entry.
+- [P] The same over random line lengths from 0 to 65,000 bytes in files of at most 64 KiB: the joined calls equal the uncut diff.
+- Runs: [I] + [P], PR1.
 
 **T-M4-74 Binary files and line endings**
 - Verifies: OC3 (`binary`, `lineEndingsOnly`), M4-A5.
@@ -609,9 +612,9 @@ Every [I] case also checks:
 - Runs: [I], PR1.
 
 **T-M4-77 What can't be read in an outside commit**
-- Verifies: OC1, OC3, ER2 (`outsideUnreadable`), M1 E2, TQ5.
-- Rows: a memory file of 65,537 bytes; a blob that is missing; a blob whose bytes were replaced; a subtree that is missing.
-- Expect: memory stays held, never `unavailable`. `outsideChange` lists the file, with no title from it. `outsideFile` for it is ERR(`outsideUnreadable`, `path`, `what`). For the subtree, `outsideChange` is ERR(`outsideUnreadable`). Undo works in every row, and none of the replaced bytes is in any answer.
+- Verifies: OC1, OC3, ER2 (`outsideUnreadable`), M1 E2, M1 E5.
+- Rows: a memory file of 65,537 bytes; a blob that is missing; a blob whose bytes were replaced; a subtree that is missing; a subtree whose bytes were replaced; a subtree over 8 MiB.
+- Expect: memory stays held, never `unavailable`. In the first three rows `outsideChange` lists the file among the others, with no title from it, and `outsideFile` for it is ERR(`outsideUnreadable`, `path`, `what`); the other files still open. A missing or damaged subtree makes `outsideChange` ERR(`outsideUnreadable`). The one over the cap doesn't: `outsideChange` answers with `capped` (T-M4-68). Undo works in every row, and none of the replaced bytes is in any answer.
 - Runs: [I], PR1.
 
 **T-M4-78 The change the user was shown**
@@ -680,19 +683,19 @@ Every [I] case also checks:
 - Runs: [I], PR2.
 
 **T-M4-88 No write in any state but `ok`**
-- Verifies: XN3, A5, WR3 step 2, OP13, ER2, M4-A11 (`starting`), OP12.
-- Rows: every method of OP1 to OP13 in each of `starting`, held with a `last`, HELD0, `unavailable { guardFailed }`, `unavailable { gitMissing }`, with otherwise good params.
+- Verifies: XN3, A5, WR3 step 2, OP13, OP14, ER2, M4-A11 (`starting`), OP12.
+- Rows: every method in the table in each of `starting`, held with a `last`, HELD0, `unavailable { guardFailed }`, `unavailable { gitMissing }`, with otherwise good params.
 - Expect:
 
   | Methods | `starting` | held | HELD0 | `guardFailed` | `gitMissing` |
   | --- | --- | --- | --- | --- | --- |
   | `create`, `edit`, `pin`, `relink`, `group`, `delete`, `restore` | `notReady` | `held` | `held` | `unavailable` | `unavailable` |
-  | `acknowledge` | `notReady` (TQ8) | works | works | `notHeld` (TQ8) | `notHeld` (TQ8) |
-  | `revert` | `notReady` (TQ8) | works | `noLast` | `notHeld` (TQ8) | `notHeld` (TQ8) |
-  | `startFresh` | `notAllowed` (TQ8) | `notAllowed` | works | works | `notAllowed` |
+  | `acknowledge` | `notReady` | works | works | `notHeld` | `notHeld` |
+  | `revert` | `notReady` | works | `noLast` | `notHeld` | `notHeld` |
+  | `startFresh` | `notReady` | `notAllowed` | works | works | `notAllowed` |
   | `recheck` | `notReady` | works | works | works | works |
 
-  Every ERR with a status carries the current one. A refused call moves no ref, writes no object and changes no file.
+  While `starting`, every method of the table gives the one answer, whatever `live`, `last`, `seen` or `base` it carries. Every ERR with a status carries the current one. A refused call moves no ref, writes no object and changes no file.
 - Runs: [I], PR2.
 
 **T-M4-89 Writes, accepts and undos during a tidy**
@@ -713,15 +716,15 @@ Every [I] case also checks:
 - Runs: [I], PR2.
 
 **T-M4-92 An action that changes nothing**
-- Verifies: WR5, AG-M4-15, M4-A8 (last sentence), ST2, TQ16.
+- Verifies: WR5, AG-M4-15, M4-A8 (last sentence), ST2.
 - Rows: `edit` with the draft as read; the same typed with CRLF and two extra line breaks at the end; `pin` to its present value; `relink` with the stored lists; `restore` of a live, protected memory's newest version with nothing changed; the first row with a stale `base`.
-- Expect: the current commit, at once. No key-store read, no identity call, no M1 `write`, no status, no diagnostics beyond the method's line, and `updated` unchanged. The last row is ERR(`staleBase`). In a `relink` of three items with one changed, only that one is rewritten and gets a new `updated`.
+- Expect: the current commit, at once. No key-store read, no identity call, no M1 `write`, no status, no diagnostics beyond the method's line, and `updated` unchanged. The last row is ERR(`staleBase`). Not among these: `restore` of a live memory that isn't `protected`, at its newest version and unchanged, turns the flag on, so it is one commit. In a `relink` of three items with one changed, only that one is rewritten and gets a new `updated`.
 - Runs: [I], PR2.
 
 **T-M4-93 What svapna sets**
 - Verifies: WR6, WR1, MD8, M4-17 (first note).
-- Steps: at `T0` + 1 h, `create`, `edit`, `restore` of a dream's version (SH-ANY), each with a clock that moves 7 s between two readings. A `create` whose draft also holds `author`, `protected`, `created`, `id`, `model` and `immune` (TQ18).
-- Expect: a new memory has a fresh id from M1's `new_id`, `author: user`, no model, logic or evidence, and `created` = `updated`. An edit keeps id, author, model, logic, evidence and `created`. Every file one action writes, parents and tombstone included, carries one time, in whole seconds. `immune` is false. The extra fields never reach the file.
+- Steps: at `T0` + 1 h, `create`, `edit`, `restore` of a dream's version (SH-ANY), each with a clock that moves 7 s between two readings. A `create` whose draft also holds `author`, `protected`, `created`, `id`, `model` and `immune`; the same on `edit` and `restore`.
+- Expect: a new memory has a fresh id from M1's `new_id`, `author: user`, no model, logic or evidence, and `created` = `updated`. An edit keeps id, author, model, logic, evidence and `created`. Every file one action writes, parents and tombstone included, carries one time, in whole seconds. `immune` is false. The extra fields never take effect, whatever the params hold; whether the call is refused or they are ignored is the protocol's, as for every other method.
 - Runs: [I], PR2.
 
 **T-M4-94 `protected`**
@@ -755,7 +758,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 - Runs: [U] + [I], PR2.
 
 **T-M4-98 Where a memory can't go**
-- Verifies: OP (the parent rule), ER2 (`badParent`), TQ1, OP1, OP9.
+- Verifies: OP (the parent rule), ER2 (`badParent`), OP1, OP9.
 - Rows for `parent` in `create`, `restore`, and `from` in `group`: a memory of another scope (PB's; the user's, from PA); an unknown id; a deleted id; a benched id; for `restore`, the memory itself.
 - Expect: ERR(`badParent`), nothing written. A parent already at 20 `open` links is ERR(`checkFailed`) with `tooMany`, naming the parent.
 - Runs: [I], PR2.
@@ -785,8 +788,8 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-103 Relinks that are refused**
 - Verifies: OP4, XN3, M2 LK.
-- Rows: a list that leaves A4 with no way to it; a link to `root`; a link to TS; a PA link to B1; a user memory linked to A1; a `conflicts` link on a root; the same link twice; an unknown item id; a deleted one; `id: root` in PE, which has no `root.md` (TQ12).
-- Expect: the first seven ERR(`checkFailed`) with M2's code and the memory named; then ERR(`unknownMemory`), ERR(`deletedMemory`), ERR(`unknownMemory`). Moving a link in the same request that makes the orphan reachable again passes.
+- Rows: a list that leaves A4 with no way to it; a link to `root`; a link to TS; a PA link to B1; a user memory linked to A1; a `conflicts` link on a root; the same link twice; an unknown item id; a deleted one; `id: root` in PE, which has no `root.md`, with a user memory as its one link.
+- Expect: the first seven ERR(`checkFailed`) with M2's code and the memory named; then ERR(`unknownMemory`), ERR(`deletedMemory`), ERR(`unknownMemory`). The last makes no `root.md`: only a scope's first memory does (WR8). Moving a link in the same request that makes the orphan reachable again passes.
 - Runs: [I], PR2.
 
 **T-M4-104 Group under a new heading**
@@ -841,8 +844,8 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-112 Where kept memories can't go `[PENDING M4-P2]`**
 - Verifies: OP7 (`badParent`), ER2.
-- Rows for `under`: H; O3; a PB memory; an unknown id; a memory that would pass 20 `open` links; the root at its byte cap.
-- Expect: the first four ERR(`badParent`); the last two ERR(`checkFailed`) with `tooMany` and `rootTooLarge`. Nothing is written in any.
+- Rows for `under`: H; O3; a PB memory; an unknown id; a deleted id; a benched id; a memory that would pass 20 `open` links; the root at its byte cap.
+- Expect: the first six ERR(`badParent`); the last two ERR(`checkFailed`) with `tooMany` and `rootTooLarge`. Nothing is written in any.
 - Runs: [I], PR2.
 
 **T-M4-113 A delete never leaves anything unreachable `[PENDING M4-P2]`**
@@ -878,13 +881,13 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 **T-M4-118 Restore an older version**
 - Verifies: OP9, WR7, M1 C2, M4-A8.
 - Steps: `restore` A2 from its second version, unchanged; then with an edited title and one code reference removed; with a `parent`; with another `kind`.
-- Expect: one file, `protected`, with `author`, model, logic, evidence and `created` from that version, and the typed text. Action `restore` and one `Svapna-Restore: <A2>`. Its place in the tree is unchanged. With a `parent`: ERR(`badParent`) (TQ9). With another `kind`: BAD.
+- Expect: one file, `protected`, with `author`, model, logic, evidence and `created` from that version, and the typed text. Action `restore` and one `Svapna-Restore: <A2>`. Its place in the tree is unchanged. With a `parent`, its present one included: ERR(`badParent`). With another `kind`: BAD.
 - Runs: [U] + [I], PR2.
 
 **T-M4-119 Bring a deleted memory back**
 - Verifies: OP9, Q23 (a), A19, M2 CR7, M4-A10, M4-A8.
 - Steps: delete a heading with its two orphans; `restore` one of the three with a parent. With no `parent`. With an id never used. With a title now used by another memory, then changed. With a code reference whose commit has gone (CO-REB), then removed. A second `restore` of the same id with the old base, then a new one.
-- Expect: one commit with the memory, the parent's new last link and the tombstone removed; the other two stay deleted. No `parent`: ERR(`badParent`). Never used: ERR(`unknownMemory`). The repeated title: ERR(`checkFailed`, `duplicateTitle` with both `ids`), then it passes. The reference: ERR(`checkFailed`, `codeRefNotFound`), then it passes. The last: `staleBase`, then, the memory being live now, ERR(`badParent`) for its `parent` (TQ9).
+- Expect: one commit with the memory, the parent's new last link and the tombstone removed; the other two stay deleted. No `parent`: ERR(`badParent`). Never used: ERR(`unknownMemory`). The repeated title: ERR(`checkFailed`, `duplicateTitle` with both `ids`), then it passes. The reference: ERR(`checkFailed`, `codeRefNotFound`), then it passes. The last: `staleBase`, then, the memory being live now, ERR(`badParent`) for its `parent`.
 - Runs: [U] + [I], PR2.
 
 **T-M4-120 Accept an outside change**
@@ -926,7 +929,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-125 Line breaks in a body**
 - Verifies: NT1, M1 F8, M4-A13.
-- Rows (body in, body stored), with `¶` for LF: `a CRLF b CRLF` to `a¶b¶`; `a CR b` to `a¶b¶`; `a CR CRLF b` to `a¶¶b¶`; `a¶¶¶` to `a¶`; `a CRLF CRLF` to `a¶`; `a` to `a¶` (TQ11); `a¶` the same; `¶¶a¶` the same; three line breaks to empty; a lone CR to empty; empty to empty; two spaces and `¶` the same.
+- Rows (body in, body stored), with `¶` for LF: `a CRLF b CRLF` to `a¶b¶`; `a CR b` to `a¶b¶`; `a CR CRLF b` to `a¶¶b¶`; `a¶¶¶` to `a¶`; `a CRLF CRLF` to `a¶`; `a` to `a¶`; `a¶` the same; `¶¶a¶` the same; three line breaks to empty; a lone CR to empty; empty to empty; two spaces and `¶` the same.
 - Expect: the stored bytes are exactly those, and `memory.node` returns them.
 - [P] For random mixes of CR, LF and text: no CR is left; the result is empty or ends in exactly one LF; everything else is in place; cleaning twice changes nothing.
 - Runs: [U] + [P] + [I], PR2.
@@ -1065,8 +1068,8 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-146 Checks that don't run**
 - Verifies: CC1 (`staleView`), CC8, RD1, WT1.
-- Rows: an older `commit`; `id` `root`, unknown, deleted; a project with no references; a memory with none; held, with `last` as `commit`; held, with the outside commit; HELD0 (TQ14); `unavailable`.
-- Expect: ERR(`staleView`, current commit); ERR(`unknownMemory`) three times; empty lists with no identity or git call, twice; an answer about the accepted memory; ERR(`staleView`); empty lists; ERR(`unavailable`).
+- Rows: an older `commit`; `id` `root`, unknown, deleted; a project with no references; a memory with none; held, with `last` as `commit`; held, with the outside commit; HELD0, with no `commit` in the request; `unavailable`; no `commit` in the request while there is an accepted one (TQ20).
+- Expect: ERR(`staleView`, current commit); ERR(`unknownMemory`) three times; empty lists with no identity or git call, twice; an answer about the accepted memory; ERR(`staleView`); empty lists and no `commit` in the answer; ERR(`unavailable`); ERR(`staleView`, current commit).
 - Runs: [I], PR2.
 
 **T-M4-147 Two windows, one check**
@@ -1131,8 +1134,9 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 **T-M4-156 Notices for a chat**
 - Verifies: CN4, P2 (a) with its exception, MD9, M4-A19.
 - Setup: a chat with tasks opened as `ok`, `held`, `unavailable` for `guardFailed`, `gitMissing`, `gitTooOld` and `readFailed`, as `notReady`, one discarded, one abandoned, one still open, and one with no `memory` field.
-- Expect: the held, `guardFailed` and `readFailed` ones, discarded, abandoned and open ones included, newest first, each with `taskId`, `state`, and `reasonKind` only when `unavailable` (TQ19). The `ok`, git, `notReady` and field-less ones aren't there. After a daemon restart the answer is the same. No chat event carries it.
-- Runs: [I], PR3.
+- Expect: the held, `guardFailed` and `readFailed` ones, discarded, abandoned and open ones included, newest first, each with `taskId`, `state`, and `reasonKind` only when `unavailable`; the last has `readFailed`. The `ok`, git, `notReady` and field-less ones aren't there. After a daemon restart the answer is the same. No chat event carries it.
+- [U] The generated union of `reasonKind` holds M1's reason names and `readFailed`, and nothing else.
+- Runs: [I] + [U], PR3.
 
 **T-M4-157 Notices at their cap**
 - Verifies: CN4 (200), XN9.
@@ -1152,7 +1156,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-159 Every refusal of M1 and its answer**
 - Verifies: ER1, ER2, ER3, MD4, M1 "Errors".
-- [U] For each `MemoryError`, returned by SEAM-MEMGATE from a read, a write, `check_outside`, `acknowledge`, `revert` and `start_fresh` as it can occur: `held`, `unavailable`, `notHeld`, `noLast`, `notNow { deadline }`, `staleBase`, `staleAcknowledge`, `checkFailed`, `notFound`, and `tooLarge` map to ER2's rows, with the fields named there and no others. `tooLarge`, `unreadable` and `invalidPath` from `check_outside` or `acknowledge` are `outsideUnreadable`; `newerFormat` there is `outsideNewer`. `noChange` from a write is WR5's answer.
+- [U] For each `MemoryError`, returned by SEAM-MEMGATE from a read, a write, `check_outside`, `acknowledge`, `revert` and `start_fresh` as it can occur: `held`, `unavailable`, `notHeld`, `noLast`, `notNow { deadline }`, `staleBase`, `staleAcknowledge`, `checkFailed`, `notFound`, and `tooLarge` map to ER2's rows, with the fields named there and no others. `tooLarge`, `unreadable` and `invalidPath` from `check_outside` or `acknowledge`, and `tooLarge` and `unreadable` of one file in OC3 or `unreadable` of a tree in OC1, are `outsideUnreadable`; `newerFormat` there is `outsideNewer`. `noChange` from a write is WR5's answer.
 - [S] Every reason in ER2 has a golden, and the generated union holds exactly ER2's names.
 - Runs: [U] + [S], PR1; write rows PR2.
 
@@ -1165,13 +1169,13 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 **T-M4-161 A problem on the wire**
 - Verifies: ER4, AG-M4-13, M4-15, M2 Errors.
 - [U] For every problem code of M2 and every parse error of M1: the named fields are there with the right names and no detail is lost: `limit`, `actual`, `index`, `what`, `ids`, `paths`, `codePoint`, `offset`, `name`, `result`, `cause`. `scope` and `id` come from the path; a root's `id` is `root`; a path outside the layout gives neither. `projectPath` is there for a project with a record.
-- [U] M2's closing `moreProblems` isn't sent as a problem: its count goes into `more` (TQ4).
+- [U] M2's closing `moreProblems` isn't sent as a problem: its count is added to `more`.
 - Runs: [U], PR1 (the start check's), PR2.
 
 **T-M4-162 The problem list's caps**
 - Verifies: ER5, XN9, AG-M4-8.
-- Rows: 200 and 201 problems at an accept, parse errors among them; `duplicateTitle` with 20 and 21 ids; `duplicateId` with 20 and 21 paths; a problem path of 1,024 and 1,025 bytes, and one whose cut would split a character.
-- Expect: 200 with `more` 0; the first 200 with `more` 1, M1's parse errors first. 20 ids with no `count`; 21 give 20 and `count` 21. 20 paths at most. Past 1,024 bytes the path is cut on a character boundary with `pathCut`, and `scope` and `id` were read from the whole one. The same for `startCheckFailed` in the status.
+- Rows: 200 and 201 problems at an accept, parse errors among them; 3 parse errors with M2's full 100 and a `moreProblems` of 7; `duplicateTitle` with 20 and 21 ids; `duplicateId` with 20 and 21 paths; a problem path of 1,024 and 1,025 bytes, and one whose cut would split a character.
+- Expect: 200 with `more` 0; the first 200 with `more` 1, M1's parse errors first. The third gives 103 problems and `more` 7. 20 ids with no `count`; 21 give 20 and `count` 21. 20 paths at most. Past 1,024 bytes the path is cut on a character boundary with `pathCut`, and `scope` and `id` were read from the whole one. The same for `startCheckFailed` in the status.
 - Runs: [U] + [I], PR1 (status), PR2.
 
 **T-M4-163 Messages say nothing**
@@ -1211,7 +1215,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 ## Count
 
-167 cases, T-M4-01 to T-M4-167. Pending: M4-P1 in 127, 129 and 128 (their soft hyphens) and 130; M4-P2 in 109 to 114 and part of 108; M4-P3 in 50. Heavy: 04, 68, 114. [P]: 113, and parts of 46, 52, 107, 125. Review only: 166, and parts of 36, 141, 167. Wall clock: 62 only.
+167 cases, T-M4-01 to T-M4-167. Pending: M4-P1 in 127, 129 and 128 (their soft hyphens) and 130; M4-P2 in 109 to 114 and part of 108; M4-P3 in 50. Heavy: 04, 68, 114. [P]: 113, and parts of 46, 52, 73, 107, 125. Review only: 166, and parts of 36, 141, 167. Wall clock: 62 only.
 
 ## Coverage map (spec rule to cases)
 
@@ -1230,7 +1234,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 | SV1 | 20, 21 |
 | SV2 | 23, 24, 25, 148 |
 | SV3 | 26, 27 |
-| SV4 | 18, 28, 29, 89, 153 |
+| SV4 | 18, 28, 29, 89, 153, 64 |
 | SV5 | 30 |
 | SV6 | 31 |
 | WT1 | 32, 33, 38, 53, 139, 146 |
@@ -1239,6 +1243,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 | WT4 | 37 |
 | WT5 | 22, 34, 39 |
 | WT6 | 40 |
+| WT7 | 38 |
 | ST1 | 03, 05, 41, 42 |
 | ST2 | 03, 39, 43, 44, 45, 46, 87, 160, 08, 92 |
 | ST3 | 47 |
@@ -1279,7 +1284,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 | OP11 | 121, 122, 78 |
 | OP12 | 123, 88 |
 | OP13 | 09, 10, 124, 88 |
-| OP14 | 25, 91, 121 |
+| OP14 | 25, 91, 121, 64, 88 |
 | NT1 | 125 |
 | NT2 | 126, 83 |
 | NT3 | 127 |
@@ -1349,28 +1354,35 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 Not covered here, by design: the format, storage, locks and repair (M1); the rules and the resolver's own answers (M2); the slot, the tools and how a record is written (M3); all drawing, wording and badges, DI's display rules included (M5); the identity function itself (issue #187).
 
-## Spec questions
+## Spec questions and rulings
 
-For the planner and Fable. Each case tests the default until it is ruled on.
+Fable ruled on TQ1 to TQ19 on 19 Dec (`fable-m4m5-testq.md`), and the spec holds them at 8eb64b4. TQ5, TQ7 and TQ8 changed the default first tested here; the others confirmed it.
+
+| TQ | Ruling | Spec | Cases |
+| --- | --- | --- | --- |
+| TQ1 | A `parent`, `under` or `from` that is unknown, deleted or benched is `badParent`. | OP | 98, 112 |
+| TQ2 | The user scope is always listed first, with zeros when it holds nothing or nothing is accepted yet. | RD2 | 48, 50 |
+| TQ3 | A badly formed memory id, commit or closed value is a plain -32602 before anything is read. | WT7 | 38 |
+| TQ4 | M2's `moreProblems` is never sent as a problem. Its count is added to `more`. | ER5 | 161, 162 |
+| TQ5 | **Changed.** A file that can't be read is still listed, with no title from it, and opening it is `outsideUnreadable { path, what }`. A missing or damaged tree is `outsideUnreadable`. A tree over a cap is `capped`, never an error. | OC1, OC3, ER2 | 68, 77 |
+| TQ6 | `capped` is a generated union, one name for each of M1 E5's caps, as in M1's `tooLarge { what }`. | OC1 | 68 |
+| TQ7 | **Changed.** A call never ends inside a line. It stops before the first entry that would pass 400 entries or 32 KiB, and an entry that alone passes 32 KiB is sent alone and whole. `skip` counts whole entries. | OC3 | 73 |
+| TQ8 | **Changed** for `startFresh`. While `starting`, accept, undo, start fresh and check again are `notReady`, and the OC reads wait. While `unavailable`, the OC reads, accept and undo are `notHeld` with the status. | OC, OP14, ER2 | 64, 88 |
+| TQ9 | A `parent` for a memory that still exists is `badParent`. | OP9 | 118, 119 |
+| TQ10 | The 64 KiB is the UTF-8 bytes, as sent, of the title, summary, hint, body, every link id and every code-reference string. | WT4 | 37 |
+| TQ11 | A body that isn't empty and has no line break at its end gets one LF. | NT1 | 125 |
+| TQ12 | `id: root` in a scope with no `root.md` is `unknownMemory` in `relink`. | OP4 | 103 |
+| TQ13 | `id: root` is `unknownMemory` in `history` and `version`. | RD5, RD6 | 60 |
+| TQ14 | With nothing accepted yet, `commit` is left out of `checkCodeRefs` and of its answer. | CC1 | 146 |
+| TQ15 | The reads a write makes for itself wait for a tidy too. | SV4 | 29, 89 |
+| TQ16 | Every file the action would write is compared, with `updated` left out. A flag the action would turn on is a change. | WR5 | 92 |
+| TQ17 | A failed tidy doesn't clear the count of writes. | HK3 | 17 |
+| TQ18 | A field the user may not send never takes effect. M4 adds no rule of its own on refusing or ignoring it. | WR6 | 93 |
+| TQ19 | `reasonKind` is one of M1's reason names or M3's `readFailed`, and the union holds both. | CN4 | 156 |
+| M1 Q42 | `at` is absent on a version whose commit couldn't be read, and so are `actor`, `action` and `own`. | RD5, M1 MR20 | 58 |
+
+Open, for the planner and Fable:
 
 | TQ | Question | Default tested | Cases |
 | --- | --- | --- | --- |
-| TQ1 | OP says a parent in another scope is `badParent`. A `parent`, `under` or `from` that is unknown, deleted or benched has no stated answer. | `badParent` | 98, 112 |
-| TQ2 | RD2 with no memory stored, or nothing accepted yet: is the user scope still listed? | Yes, with zeros | 48, 50 |
-| TQ3 | A badly formed memory id, commit or closed value in the params: a plain -32602, or a reason? If one got as far as M1, ER3 would report it as svapna's bug. | Plain -32602, before any read | 38 |
-| TQ4 | M2 returns at most 100 problems and then `moreProblems { count }`. ER5 caps at 200 with `more`, and doesn't say what becomes of that entry. | Not sent as a problem; its count is added to `more` | 161, 162 |
-| TQ5 | OC1 and OC3 on a file or tree that is over a cap, missing or damaged. ER2 gives `outsideUnreadable` only for OC5, an accept and OC6. | `outsideFile`: `outsideUnreadable { path, what }`. `outsideChange`: lists the file with no title from it, and is `outsideUnreadable` only when a tree can't be read | 77 |
-| TQ6 | `capped` "names the cap that was hit", with no list of values. The app needs a closed one. | A generated string union, one name per M1 E5 cap | 68 |
-| TQ7 | OC3 reuses A3 S6's cut, which may end inside a line, while `skip` counts whole entries. The rest of a line cut at 32 KiB would then be out of reach, against M4-4. | The joined calls give every line whole; the next call starts at the entry that was cut | 73 |
-| TQ8 | Accept, undo and the OC reads while memory is `unavailable` or `starting`. OC says `notHeld` unless held; RD1 and M1 S5 say `unavailable`; ER2 gives `notReady` for "a write" while starting. | `notHeld` with the status while `unavailable`; accept and undo `notReady` while `starting`, and `startFresh` `notAllowed`; OC reads wait, as other reads do | 64, 88 |
-| TQ9 | OP9 says `parent` "is refused" for a memory that still exists, without the reason. | `badParent` | 118, 119 |
-| TQ10 | WT4's "64 KiB of text in all": which fields, and in bytes? | UTF-8 bytes, as sent, of title, summary, hint, body, link ids and code-reference strings | 37 |
-| TQ11 | NT1 only reduces line breaks at the end. M1 F8 needs exactly one LF, so a body with none would be refused as svapna's bug. | One LF is added | 125 |
-| TQ12 | `relink` with `id: root` in a scope that has no `root.md`, for example to put a user memory in a new project's root. WR8 speaks only of a first memory. | `unknownMemory` | 103 |
-| TQ13 | `history` and `version` with `id: root`. RD4 and OP name their answer; RD5 and RD6 don't. | `unknownMemory` | 60 |
-| TQ14 | `checkCodeRefs` needs `commit`, and returns it, but there is none when nothing has been accepted (RD1 says it answers empty lists). | `commit` may be left out then, and is absent in the answer | 146 |
-| TQ15 | A write has no deadline, but its first steps read memory, and a read during a tidy has 10 s. | A write's own reads wait for the tidy too | 29, 89 |
-| TQ16 | WR5's "would change nothing": does `updated` count, and the fields a restore takes from the old version? | Only `updated` is left out of the comparison | 92 |
-| TQ17 | After a tidy that failed, does the next one, 24 hours later, need a new write? | No: the count isn't cleared by a failure | 17 |
-| TQ18 | Params with fields the spec doesn't name, such as `protected` in a draft: refused, or ignored? | Either; the case only asserts that they never take effect | 93 |
-| TQ19 | A task's recorded reason can be M3's `readFailed`, which isn't one of M1's names. | CN4 sends it as `reasonKind`, and the union holds it | 156 |
+| TQ20 | TQ14 made `commit` optional in `checkCodeRefs`. A view opened with nothing accepted sends none, but another window may have accepted the change by then. What does a request with no `commit` get while there is an accepted one? | `staleView` with the current commit, so the view reads again | 146 |
