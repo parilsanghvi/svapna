@@ -1,8 +1,8 @@
 # Spec M1: the memory repo and the shared git runner
 
-**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. M1-P4 and one line for Q22 are still with Paril. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. The follow-up check on `gc.recentObjectsHook` has also reported (MK6), so nothing from the spike is open. Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Where a batch 2 answer shapes M1, the deep dive's recommendation is written as the provisional default and marked "(pending Paril, Qn)". Plain "Qn" means the deep dive's questions.
+**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. M1-P4 and one line for Q22 are still with Paril. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. The follow-up check on `gc.recentObjectsHook` has also reported (MK6), so nothing from the spike is open. Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Paril answered batch 2 on 19 Dec, accepting the recommendations (Fable's pick on Q11's immunity half), so the code-ref fields, `immune` and Q9's grouping action are decided. He has not reviewed this spec; those are answers to questions, not its approval. Plain "Qn" means the deep dive's questions.
 
-**Package:** M1 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 1, 2, 3, 10, 14 and 15; Paril's batch 1 (Q1 to Q7, Q20, Q24, Q26, P-R1, 18 Dec). **Settled items built on:** R1, R3, R4, R9, R10 to R14, R20, R22; A2, A4 to A11, A14 to A18; P-S1, P-S3 to P-S8, P-S12, P-S14, P-S16, P-S18 to P-S21, P-S24, P-S25 (on Paril's veto list). **Builds on:** P1.1 (one daemon per home), P1.2 (layout D, ids D4, whole files R5 and R3-2, lock retries R6, the clock), P2.2 (git rules G1, G3 to G5, G8), P2.1 R5 (svapna home), P2.3 (winsys kill-on-close jobs), P2.4 C1 (the pipe caller check), A1 O3 (a hard stop in Auto).
+**Package:** M1 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 1, 2, 3, 10, 14 and 15; Paril's batch 1 (Q1 to Q7, Q20, Q24, Q26, P-R1, 18 Dec) and, from batch 2, Q9 with its add-on, Q10 and Q11 (19 Dec). **Settled items built on:** R1, R3, R4, R9, R10 to R14, R20, R22; A2, A4 to A11, A14 to A18; P-S1, P-S3 to P-S8, P-S12, P-S14, P-S16, P-S18 to P-S21, P-S24, P-S25 (on Paril's veto list). **Builds on:** P1.1 (one daemon per home), P1.2 (layout D, ids D4, whole files R5 and R3-2, lock retries R6, the clock), P2.2 (git rules G1, G3 to G5, G8), P2.1 R5 (svapna home), P2.3 (winsys kill-on-close jobs), P2.4 C1 (the pipe caller check), A1 O3 (a hard stop in Auto).
 
 ## What this package delivers
 
@@ -195,7 +195,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   | `codeRefs` | array of inline tables | yes, may be `[]` | F6 |
   | `pinned` | boolean | yes | default `false` (A18) |
   | `protected` | boolean | yes | default `false`; set as A15 says (W7) |
-  | `immune` | boolean | yes | default `false`; V2.4 never sets it (pending Paril, Q11: the reviewer's (d)) |
+  | `immune` | boolean | yes | default `false`; reserved, V2.4 never sets it (Q11 (d)) |
   | `author` | string | yes | `user`, `dream` |
   | `model` | string | only when `author = "dream"`; refused when `user` | — |
   | `dreamLogic` | string | only when `author = "dream"`; refused when `user` | — |
@@ -211,10 +211,10 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - `snippet`.
 
   There are no blank lines before or between `[[evidence]]` tables. A user node's evidence is optional.
-- **F6 Code refs** (pending Paril, Q10 and Q11; provisional per P-S5). Each code ref is an inline table with these keys in order:
+- **F6 Code refs** (Q10 (a), Q11; A18). Each code ref is an inline table with these keys in order:
   - `path`: repo-relative, `/` separated.
   - `symbol`: optional.
-  - `branch`: optional, absent for a ref made on a detached HEAD (pending Paril, Q11).
+  - `branch`: optional, absent for a ref made on a detached HEAD, which is checked at its commit only (Q11).
   - `commit`: a full lowercase hex object id in the project repo's format.
 
   M1 checks only the types and the order. These belong to M2: the path rules, the count cap, "none on user nodes" (A11), the hex length, the ref-name rules (R4), and whether the ref exists.
@@ -371,7 +371,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
     - A create is the node's `Put` plus its parent's `Put`. The first create in a scope also puts that scope's `root.md` (`new_root`).
     - A delete is the node's `Remove`, a `Put` for each parent with the link removed (A16), and the tombstone's `Put`.
     - A restore is the node's `Put`, a parent's `Put`, and the tombstone's `Remove`.
-    - A relink, and Q9's grouping action if Paril takes it, is a set of `Put`s (pending Paril, Q9 add-on).
+    - A relink is a set of `Put`s. So is "Group under a new heading" (Q9 add-on): the new `index` node, plus each parent whose links change.
 
   Building a set is M4's job. M1 checks only paths, the parse (F9) and the hook (W5).
 - **W2 Entry.** `write(changes, base: CommitId, inputs: WriteInputs, actor, action) -> CommitId`.
@@ -882,7 +882,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 | P-S1 (K2 cases, capped reads, G4's whole list) | G5, E5, M1-A2, M1-A10 |
 | P-S3 (re-hash on read; the task-open read starts no git process, now by E8; stale lock removal) | E1, E2, E8, K6 |
 | P-S4 (runner moves first with a re-export) | G1 |
-| P-S5 (`codeRefs` provisional; `v = 1` frozen at the first release that can write a node) | F6 |
+| P-S5 (`codeRefs` in A18's shape, confirmed by Q10 and Q11 on 19 Dec; `v = 1` frozen at the first release that can write a node) | F6 |
 | P-S6 (the card's diff is M4's) | X2 |
 | P-S7 (M4 PR1 wires start-up) | K |
 | P-S8 (git missing or too old) | G9 |

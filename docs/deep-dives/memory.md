@@ -1,6 +1,6 @@
 # Deep dive: project-level memory foundation
 
-**Status:** planner draft, reviewed by Fable 18 Dec. Batch 1 (Q1 to Q7, Q20, Q24, Q26 and P-R1) is decided: Paril accepted the recommendations on 18 Dec, without yet reviewing this deep dive's content. Batches 2 and 3 are pending Paril; nothing they cover is decided until he answers them. The reviewer's settled items (R1 to R22) and the Antigravity findings Fable accepted (A1 to A19) are on his veto list; where an A item amends an R item or the text above it, the A item wins. Base: main 9d36957. Issue #140 (V2.4). It builds on V2.3 ([onboarding-and-gates.md](onboarding-and-gates.md), [v2.3-packages.md](../plans/v2.3-packages.md)) and on the O1 spec in open PR #173. Nightly dreaming is V2.5 (#141).
+**Status:** planner draft, reviewed by Fable 18 Dec. Batch 1 (Q1 to Q7, Q20, Q24, Q26 and P-R1) is decided: Paril accepted the recommendations on 18 Dec, without yet reviewing this deep dive's content. Batch 2 (Q8 to Q16, Q19, Q21 and the Q9 add-on) is decided: Paril accepted the recommendations on 19 Dec, taking Fable's pick where planner and reviewer differed (Q11's immunity half, Q13). These are answers to the questions, not approval of this document or the specs. Batch 3 (Q22, Q23, Q25) is pending Paril; nothing it covers is decided until he answers it. The reviewer's settled items (R1 to R22) and the Antigravity findings Fable accepted (A1 to A19) are on his veto list; where an A item amends an R item or the text above it, the A item wins. Base: main 9d36957. Issue #140 (V2.4). It builds on V2.3 ([onboarding-and-gates.md](onboarding-and-gates.md), [v2.3-packages.md](../plans/v2.3-packages.md)) and on the O1 spec in open PR #173. Nightly dreaming is V2.5 (#141).
 
 **Scope:** the memory repo and its layout, the node format and links, the root profile, the wake agent's memory tools, declared and applied tracking, the zero-token integrity checker, the Memory View (inspect, edit, restore), project scoping, the interface V2.5 builds on, security, crash safety and cost. It lays out options for architecture open questions 1, 2, 4, 11, 13, 17, 18 and 20, and touches N6, N9 and N15 where V2.4 must record or detect something.
 
@@ -11,7 +11,7 @@
 - The wake agent in a plain chat gets a small root profile (the user root plus the current project's root, never another project's). It opens deeper nodes with one tool and declares what it applied with another. No vector store and no search (Q8, Q12). Onboarding chats get neither (R18).
 - The integrity checker is pure code over a tree: it runs before every memory write and on the live commit at daemon start. It never calls a model (Q19).
 - In V2.4 only the user writes memory, in the Memory View: create, edit, delete, restore, pin. The dream pipeline, scoring, benches and the pending list are V2.5; V2.4 leaves them a stable interface (Q1, Q24, section 13).
-- Cost: zero model calls of its own. Per agent call, the root slot (cached, at most 2,000 estimated tokens, empty while memory is empty) and two tool declarations (Q13 decides whether those are sent while memory is empty); per opened node, at most about 2,000 estimated tokens in history.
+- Cost: zero model calls of its own. Per agent call, the root slot (cached, at most 2,000 estimated tokens, empty while memory is empty) and two tool declarations, sent only when the task's commit holds a node the task can see (Q13 (c)); per opened node, at most about 2,000 estimated tokens in history.
 
 ## What V2.4 is not
 
@@ -95,7 +95,7 @@ Body: the learning, in a few lines.
 - **Id:** 8 lowercase base32 characters made by code, unique in the repo, never reused; the file name is `<id>.md`. Short ids keep listings cheap (proposed default; N9's stable ids).
 - **Required for every node:** `v`, `id`, `title`, `kind`, `scope`, `summary`, `open_when`, `author`, `created`, `updated`.
 - **Required when `author = "dream"`** (V2.5): `evidence` (at least one), `model`, `dream_logic`. A user-authored node needs no evidence.
-- **`protected`** is set by any user edit and means a dream can't rewrite the text (§6). **`pinned`** is the user's "don't forget this". **`immune`** is exemption from time decay (§6); Q11 decides whether V2.4 ever sets it. All three are rare and must be in the commit a task reads, so they live in the header (Q4). Scores, clocks, strikes and bench state live in V2.5's ledger.
+- **`protected`** is set by any user edit and means a dream can't rewrite the text (§6). **`pinned`** is the user's "don't forget this". **`immune`** is exemption from time decay (§6); V2.4 reserves it and never sets it; the pin is the user's one control (Q11 (d)). All three are rare and must be in the commit a task reads, so they live in the header (Q4). Scores, clocks, strikes and bench state live in V2.5's ledger.
 - **Format version (R12).** `v` above the version this build knows, anywhere in the tree, puts memory in the unavailable state (section 15), never a per-node failure.
 - **Evidence never reaches the agent (R7).** No tool output, slot or prompt carries evidence snippets: a user-scope node's snippet can quote another project's chat.
 - Root nodes (`root.md`) have the fixed id `root`, kind `index`, and links that are the root profile's entries.
@@ -118,7 +118,11 @@ Body: the learning, in a few lines.
 
 ## 5. Navigation tools
 
-Two tools, in plain chats only; onboarding runs keep exactly their four tools (R18; O7 R3). Whether they are declared while the task's pinned commit holds no visible node is Q13.
+Two tools, in plain chats only; onboarding runs keep exactly their four tools (R18; O7 R3). They are declared, and the memory paragraph is sent as part of the root slot, only when the task's pinned commit holds at least one node the task can see (Q13 (c)). That is fixed for the whole task, so the cached prefix holds within it. Three conditions:
+
+- Once a chat's history holds a memory tool call, both tools stay declared for that chat, since some providers refuse history calls to undeclared tools.
+- Only real nodes count, never an empty `root.md`.
+- The sentence that memory is data stays in `system.md`, outside the slot's budget, so a small budget can't cut it.
 
 - **`memory_open { id }`:** returns the node at the task's pinned commit: title, kind, scope, summary, body, code refs, and its `open` and `conflicts` targets as entry lines. Never evidence (R7). Ids come from the root slot or an earlier open. A node in `bench/`, a tombstoned id, another project's node or an unknown id returns "no such memory", one fixed text for all. Output is capped at 6,000 bytes (about 2,000 estimated tokens); the checker guarantees every node's rendered output fits, so nothing is cut at read time (R19).
 - **`memory_applied { ids, note? }`:** records that the agent applied these memories in this task, with an optional note of at most 200 characters on how. The agent gets one answer per refused id, the same fixed text whatever the reason; the reason goes only in the record, so the tool can't be used to probe which ids exist (R6).
@@ -155,21 +159,21 @@ A pure function: a tree snapshot (paths to bytes), the scope it covers, and a co
 | Secrets | Q21's scan over every field |
 | Code refs at write | `commit` a full hex id and `branch` a valid ref name (R4); `path` not a secret-file name by P2.1 R5 (R8; helper in `svapna-policy`, A17); for a ref added or changed in this write only, the path (and symbol, if given) exists at the recorded commit (Q10; A11) |
 
-**Warnings** (never block): a code ref stale at its branch tip or default branch (Q11); a project checkout the resolver can't reach (refs "unchecked"); a node no longer reachable after an outside change (section 15).
+**Warnings** (never block): a code ref stale at its branch tip, or at the default branch once its branch is merged or deleted (Q11 (a)); a project checkout the resolver can't reach (refs "unchecked"); a node no longer reachable after an outside change (section 15).
 
 **Caps** (settled by the reviewer, R19): title 80 characters; summary 200; `open_when` 160; body 3,000 bytes; at most 5 evidence items of 300-character snippets; at most 20 `open` links per node, within the open-output rule; at most 500 nodes per project and 200 user nodes; user root 600 and project root 1,200 estimated tokens rendered.
 
 **When it runs:** on the candidate tree of every write, before any object is stored and before the ref moves; on the live commit at daemon start and after an acknowledged outside change (N15's "check at wake start", here as detection plus a hold, Q20). V2.5 runs it on each staging tree.
 
-**Code-ref resolver:** harness git, read-only, against the project's last-known checkout: `git cat-file -e <commit>:<path>`, and for a symbol `git grep -F -w -q -e <symbol> <commit> -- <path>`; branches are passed as `refs/heads/<branch>` (R4). Fixed arguments, no shell, store/git.rs's timeouts. Paths are validated repo-relative first (no `..`, absolute, UNC or device paths).
+**Code-ref resolver:** harness git, read-only, against the project's last-known checkout: `git cat-file -e <commit>:<path>`, and for a symbol `git grep -F -w -q -e <symbol> <commit> -- <path>`; branches are passed as `refs/heads/<branch>` (R4). The default branch is `origin/HEAD`, else `main` or `master`, else the ref is "unchecked"; a ref made on a detached HEAD has no branch and is checked at its commit only (Q11). Fixed arguments, no shell, store/git.rs's timeouts. Paths are validated repo-relative first (no `..`, absolute, UNC or device paths).
 
 ## 8. The Memory View
 
 A page per project in the app, reached from the project's sidebar group beside its settings page, plus a "Memory for all projects" page for user scope.
 
-- **Inspect:** the graph as an expandable tree from the root (a node linked twice shows under both parents, marked shared), with kind, scope, pinned, protected and stale badges, and per node how often it was opened and declared over recent tasks (Q16). A filter box over titles. No graph drawing.
+- **Inspect:** the graph as an expandable tree from the root (a node linked twice shows under both parents, marked shared), with kind, scope, pinned, protected and stale badges, and per node how often it was opened and declared over the last 50 finished tasks, with no flag (Q16). A filter box over titles. No graph drawing.
 - **Node page:** every header field, the body, code refs with their stale or unchecked state, evidence snippets, and the node's history (each commit that touched it, with author and time).
-- **Edit directly:** title, summary, hint, body, links, code refs (branch and commit filled from the checkout's HEAD), pin. Save runs the checker; a failure lists the problems inline and writes nothing. A saved node is `protected`.
+- **Edit directly:** title, summary, hint, body, links, code refs (branch and commit filled from the checkout's HEAD), pin. "Group under a new heading" makes an `index` node and moves the chosen entries under it in one commit (Q9 add-on). Save runs the checker; a failure lists the problems inline and writes nothing. A saved node is `protected`.
 - **Create** a node under a chosen parent, with kind and scope (Q1). **Delete** removes the node and its inbound links (listed before confirming) and writes a tombstone (section 10). A delete that would orphan nodes reachable only through it is refused by the checker; the M4 spec decides what the user is offered (relink them, or delete them too).
 - **Restore** (Q23): a past version of a node, or a deleted node, back to live.
 - **Outside change:** an acknowledge card with the diff, while memory is held (Q20).
@@ -248,7 +252,7 @@ Token figures use P1.3 V12's estimate (bytes divided by 3).
 | Item | Size | When |
 |---|---|---|
 | Root slot | 0 while memory is empty; at most 2,000; an entry line about 100 to 150 | Every plain-chat agent call; part of the cached prefix, changes only between tasks |
-| Two tool declarations | about 250 | Every plain-chat agent call, cached; under Q13 (c), only when the task's commit holds a visible node |
+| Two tool declarations | about 250 | Plain-chat agent calls, cached, only when the task's commit holds a visible node or the chat's history holds a memory tool call (Q13 (c)) |
 | `memory_open` result | at most about 2,000; a typical node 300 to 800 | Per open; then resent in history on later calls |
 | `memory_applied` | about 50 to 100 | Per declaration |
 | Checker, Memory View, records | 0 | Never a model call |
@@ -347,7 +351,7 @@ The reviewer agrees with the planner on Q1, Q2, Q3, Q4, Q6, Q7, Q20, Q24 and Q26
 - **Recommendation (planner and reviewer): (a).** No file-based check stops code that runs as the user; the same limit holds for rules, project settings and the Auto notice (O8-P3). It is one more reason to treat the OS sandbox as the real fix.
 - **Decided: (a),** accept it as §8's same-user risk, and say so there and in the memory spec (Paril accepted recommendations 18 Dec).
 
-### Batch 2: blocks M2 and M3 (send once M1's spec is under way)
+### Batch 2: blocks M2 and M3 (decided by Paril, 19 Dec)
 
 The reviewer agrees with the planner on Q8, Q9, Q10, Q12, Q14, Q15, Q16, Q19 and Q21. The real choices are Q13 and Q11.
 
@@ -355,6 +359,7 @@ The reviewer agrees with the planner on Q8, Q9, Q10, Q12, Q14, Q15, Q16, Q19 and
 - (a) The user root plus the current project's root; other projects never shown. Fewer tokens, and no cross-project leak.
 - (b) As §7's example: every project with a one-line summary, plus the current project's root. Lets the agent know other work exists, at a cost on every call and a leak of project names.
 - **Recommendation: (a),** and amend §7's example.
+- **Decided: (a),** the user root plus the current project's root, other projects never shown; §7's example is amended (Paril accepted recommendations 19 Dec).
 
 **Q9. How an entry leaves the root profile (open question 18).**
 - (a) Explicit relink only (user, or V2.5 dream); the checker caps each root's size, so adding means demoting; demotion goes under an `index` node, never deletion; pinned entries never demoted by a dream; V2.5 picks what to demote (lowest root score first).
@@ -362,12 +367,14 @@ The reviewer agrees with the planner on Q8, Q9, Q10, Q12, Q14, Q15, Q16, Q19 and
 - (c) Root entries expire after N active days unused. Simple, but use of a root entry is only a declaration, which agents may skip.
 - **Recommendation: (a).** The dream half waits for V2.5.
 - **Reviewer (Fable, from Antigravity's plan review), for Paril as an addition to Q9:** with a root at its cap, Q9 (a)'s user relink can't be done in steps: a new `index` node linked from the root goes over the cap, and an entry unlinked first is an orphan. Options: (a) one Memory View action, "Group under a new heading", that makes the `index` node and moves the chosen entries in one commit (on top of the change-set write, P-S20); (b) no action in V2.4: at the cap the user deletes or shortens entries, and grouping waits for V2.5's dreams. **Recommendation: (a);** without it Q9 (a)'s user half does not work at the cap.
+- **Decided: (a),** explicit relink only, with the root caps enforced by the checker; V2.5 picks what a dream demotes. **The add-on: yes,** "Group under a new heading" in the Memory View makes the `index` node and moves the chosen entries in one commit (Paril accepted recommendations 19 Dec).
 
 **Q10. Code references (open question 2, first half).**
 - (a) Repo-relative path, optional symbol, and the branch and commit where confirmed; checked by `cat-file -e` and a fixed-string `git grep -w`, with R4's argument checks and R8's secret-path rule. Deterministic and cheap; a symbol check is textual, so a renamed but same-named symbol elsewhere in the file still passes.
 - (b) Paths only. Simplest; misses a deleted function in a surviving file.
 - (c) Symbols resolved by a language parser. Precise, but a per-language table, which svapna avoids (V2.3 Q14).
 - **Recommendation: (a).** No line numbers (§6).
+- **Decided: (a),** a repo-relative path, an optional symbol, and the branch and commit where confirmed; no line numbers (Paril accepted recommendations 19 Dec).
 
 **Q11. Staleness and immunity for facts (open question 2, second half).** Paril is unsure.
 - Staleness: (a) refs must resolve at their recorded commit to be written; staleness at the branch tip (then the default branch once merged or deleted) is a warning shown in the Memory View; V2.5's dream moves stale nodes to the bench. (b) Also hide stale nodes from the wake in V2.4. Safer, but code that hides memory with no user-visible decision. (c) Show the agent a "may be stale" mark on a code ref in `memory_open`'s output.
@@ -375,12 +382,14 @@ The reviewer agrees with the planner on Q8, Q9, Q10, Q12, Q14, Q15, Q16, Q19 and
 - **Recommendation: staleness (a); immunity (b) for V2.4,** since V2.4 has no AI writer, and (a) as V2.5's starting point.
 - **Reviewer: staleness (a), not (c)** (the mark depends on the checkout at that moment, so one pinned commit could read two ways); **immunity (d):** (b) has no control behind it, since the Memory View edits pin but not `immune`, and §6 already says a memory the user tells svapna not to forget has no timer, which is the pin. The code-verified test is V2.5's.
 - **Reviewer (Antigravity):** the question must say how the default branch is found and what a detached HEAD gives. Suggested: `origin/HEAD`, else `main` or `master`, else "unchecked"; a ref made on a detached HEAD has no branch and is checked at its commit only.
+- **Decided: staleness (a),** a warning in the Memory View, never hidden from or marked to the agent in V2.4. **Immunity (d),** the reviewer's pick: `immune` is reserved and never set in V2.4, and the pin is the user's one control. The default branch is `origin/HEAD`, then `main` or `master`, else "unchecked". A ref made on a detached HEAD has no branch and is checked at its commit only (Paril accepted recommendations 19 Dec; where planner and reviewer differed, he took the reviewer's).
 
 **Q12. Navigation tool set.**
 - (a) `memory_open` and `memory_applied` only. Matches §7 and the wake-loop tool list; measures navigation before adding anything.
 - (b) Also a keyword search over titles and hints. Fewer hops on a deep graph, but drifts toward retrieval-by-query, which §7 replaced with hints.
 - (c) Full-text grep over memory. Most powerful; least aligned with §7.
 - **Recommendation: (a).** Revisit with Q16's numbers.
+- **Decided: (a),** `memory_open` and `memory_applied` only (Paril accepted recommendations 19 Dec).
 
 **Q13. When the tools are offered and whether they ask.**
 - (a) Declared in every plain-chat agent call, even with empty memory; no prompt in any mode; outside the Auto judge. The prefix never changes with memory; they read only svapna's own data and write only the task record.
@@ -390,35 +399,41 @@ The reviewer agrees with the planner on Q8, Q9, Q10, Q12, Q14, Q15, Q16, Q19 and
 - **Recommendation: (a).**
 - **Reviewer: (c).** In V2.4 nearly every user's memory is empty, so (a) charges every call about 250 tokens for tools that return nothing; token efficiency comes first.
 - **Reviewer (Antigravity):** (c) needs three conditions. Once a chat's history holds a memory tool call, both tools stay declared for that chat, since some providers refuse history calls to undeclared tools. Only real nodes count, never an empty `root.md`. The sentence that memory is data stays in `system.md`, outside the slot's budget, so a small budget can't cut it. Fable still recommends (c) with these.
+- **Decided: (c),** the reviewer's pick, with its three conditions: the tools stay declared once a chat's history holds a memory tool call, only real nodes count, and the sentence that memory is data stays in `system.md`. No prompt in any mode, outside the Auto judge (Paril accepted recommendations 19 Dec; where planner and reviewer differed, he took the reviewer's).
 
 **Q14. Declarations: what counts and whether they are checked (N6).**
 - (a) Count only for nodes opened this task or shown in the root slot; refused ones recorded with a reason, with one fixed answer to the agent (R6); optional 200-character note; no semantic check.
 - (b) Also a model check that the change reflects the memory. Catches false declarations, at a call per declaration.
 - (c) Accept every declaration. Cheapest, but inflates use with ids the agent never read.
 - **Recommendation: (a).**
+- **Decided: (a),** only nodes opened this task or shown in the root slot count; no semantic check (Paril accepted recommendations 19 Dec).
 
 **Q15. Which memory a task sees (N9).**
 - (a) The `live` commit when the task opened, for the whole task. The cached prefix holds; a task's record names exactly what it saw; a user edit reaches the next task.
 - (b) Always the latest `live`. Edits reach a running task, but the prefix breaks mid-task and records get muddier.
 - **Recommendation: (a).** This reads §6's "lands right away" as landing in the repo at once.
+- **Decided: (a),** the `live` commit when the task opened, for the whole task (Paril accepted recommendations 19 Dec).
 
 **Q16. Retrieval misses (open question 13).**
 - (a) V2.4 records exposure (listed, opened, declared, root or opened) per task and shows opened-versus-declared counts per node in the Memory View; the user repairs hints by editing; V2.5 attributes misses ("a node existed, wasn't opened, the user corrected the same point") and rewrites hints through the debate.
 - (b) Also a code rule now: a node opened N times and never declared is flagged as "hint too broad". Cheap, but before V2.5 there is no repair besides the user.
 - **Recommendation: (a),** with (b)'s count shown but no flag. The attribution half waits for V2.5.
 - **Reviewer (Antigravity):** "recent tasks" needs a size. Suggested: the last 50 finished tasks of the project, or of all projects for a user-scope node, from the task records that still exist.
+- **Decided: (a),** exposure recorded per task, and opened-versus-declared counts shown per node over the last 50 finished tasks, with no flag (Paril accepted recommendations 19 Dec).
 
 **Q19. Checker: what blocks, what warns.**
 - (a) Section 7's split: structure, safety, scope, sizes (including the open-output rule, R19) and refs at their recorded commit block; staleness at the tip and an unreachable checkout warn.
 - (b) Staleness also blocks. Memory stays fresh, but any code change can make an unrelated edit fail.
 - **Recommendation: (a).** The caps themselves are settled (R19).
 - **Reviewer (Antigravity):** A11 narrows option (a)'s code-ref rule: it blocks only for refs a write adds or changes; an untouched ref whose commit is gone after a squash or rebase warns. Settled because the wide rule makes memory unusable after an ordinary rebase, but it changes what (a) lists.
+- **Decided: (a),** section 7's split, as A11 narrows it: a code ref blocks only when the write adds or changes it (Paril accepted recommendations 19 Dec).
 
 **Q21. Secrets in memory.**
 - (a) The checker refuses a write containing any value on the redaction list (P2.3 E3: token-named environment values, held keys) or a PEM private-key block, before any object is stored (R3); evidence snippets are redacted before storing; code refs can't name secret files (R8).
 - (b) Also a table of key shapes (cloud key prefixes, high-entropy strings). Catches more, but it is a static name table and false positives block user edits.
 - (c) No scan; rely on provenance. Cheapest; accepts the risk that a secret pasted in chat ends up in every agent call.
 - **Recommendation: (a).**
+- **Decided: (a),** refuse known secret values and PEM private-key blocks before anything is stored; no table of key shapes (Paril accepted recommendations 19 Dec).
 
 ### Batch 3: blocks only M4 and M5 (can wait a week)
 
@@ -519,7 +534,7 @@ These come from Fable's and Antigravity's reviews of [v2.4-packages.md](../plans
 - **The check hook** takes the candidate tree, the base tree (A11 needs the difference), the redaction values built at that write from current values, and an optional resolver; the daemon-start check passes no resolver and no values. No git call on the user's checkout runs while the memory write lock is held.
 - **Change-set writes:** one write is a set of node changes in one commit, so create with its parent link, restore with its parent, delete with its inbound links and R21's choice, and a relink each land whole.
 - **`gc`** runs under the memory write lock, only with no `pending` entry and with A9's reader stopped; the daemon schedules it when no task is open.
-- **`code_refs`** keeps A18's shape, provisional until Q10 and Q11 are answered; `v = 1` is frozen only when a release build can first write a node.
+- **`code_refs`** keeps A18's shape, confirmed by Q10 (a) and Q11 on 19 Dec, with `branch` absent for a detached HEAD; `v = 1` is frozen only when a release build can first write a node.
 - **Judges:** the `memory_applied` note, like all memory text, never reaches the Auto judge or the completion judge.
 
 ## How this resolves the architecture's open questions
@@ -537,8 +552,8 @@ These come from Fable's and Antigravity's reviews of [v2.4-packages.md](../plans
 
 ## Contradictions and tensions with existing docs
 
-1. **§7's root profile example** ("the projects a user works on, each with a one-line summary") against project isolation. Decided by Q8.
-2. **§6 "An edit lands right away as its own commit"** against a task pinned to its start commit. Decided by Q15.
+1. **§7's root profile example** ("the projects a user works on, each with a one-line summary") against project isolation. Decided by Q8 (a) (19 Dec); §7 is amended.
+2. **§6 "An edit lands right away as its own commit"** against a task pinned to its start commit. Decided by Q15 (a) (19 Dec): it lands in the repo at once and reaches the next task.
 3. **N6's "drop declarations for memories never opened"** would refuse every root entry. Settled (R16).
 4. **§6's "no orphan nodes"** against benched nodes and tombstones. Settled (R15).
 5. **§0 "editing or restoring"** may not cover creating a node. Decided by Q1.
@@ -548,11 +563,11 @@ These come from Fable's and Antigravity's reviews of [v2.4-packages.md](../plans
 9. **§6 "A stale learning goes to the deletion bench"** has no mover in V2.4. Settled (R17): not a contradiction while V2.4 has no AI writer.
 10. **wake-loop "v1 tools"** lists the memory tools as v1; they arrive in V2.4. Settled (R17): a docs note.
 11. **O7 R1 and R3** give onboarding runs no slots and exactly four tools, against "declared in every agent call". Settled (R18): plain chats only.
-12. **P2.4 T1** ("same tool set for every chat") would gain an exception under Q13 (c).
+12. **P2.4 T1** ("same tool set for every chat") gains an exception under Q13 (c), decided 19 Dec; the amendment rides with M3.
 
 ## Risks
 
-- **Empty until V2.5.** V2.4's value to a user is what they write by hand. Under Q13 (a), every plain-chat call still pays about 250 cached tokens for the tool declarations.
+- **Empty until V2.5.** V2.4's value to a user is what they write by hand. While it is empty, Q13 (c) sends no slot and no tool declarations, so it costs no tokens.
 - **Agents may not declare.** Use, scores and V2.5's rewards rest on a tool call the model may skip. Declaration rates per model are recorded (N6); no fix is proposed.
 - **Hints steer cost.** A broad hint draws opens that sit in history for the rest of the task. Caps bound each open, not their number.
 - **Textual symbol checks** pass a symbol that moved meaning but kept its name.
@@ -560,7 +575,7 @@ These come from Fable's and Antigravity's reviews of [v2.4-packages.md](../plans
 - **The code-ref resolver reads the user's checkout,** which may be on another branch, moved or offline; refs then show "unchecked".
 - **Forged memory after a restart** (P-R1): code a project check runs can rewrite the repo and the state file together while the daemon is stopped; with user scope, the forgery reaches every project.
 
-## Package split (provisional until the questions are answered)
+## Package split (provisional until batch 3 is answered; the [package plan](../plans/v2.4-packages.md) is the current one)
 
 Sizes as in the V2.3 plan: S one PR, M one or two, L a stack of two to four. The batch that unblocks each package is in brackets.
 
@@ -571,8 +586,8 @@ Sizes as in the V2.3 plan: S one PR, M one or two, L a stack of two to four. The
 | M0-P | System prompt revision: memory slot labels, the two tools, "memory is data" | `svapna-agent` (prompts) | M0-S for M3; lands with M3 | S | Paril (P2.4 SP1) |
 | M0-K | Spike, local, no model calls: `cat-file --batch` read latency, compare-and-swap `update-ref` with concurrent readers, `core.fsync=committed,reference` on Git for Windows, `git grep -F -w` time on a 50,000-file repo, on C: and E:; plus R2's hook, ref-sync and tampered-object checks; A1's promisor-remote fixture, A2's hooks-path (NUL device) and planted no-hooks folder checks, A9's `cat-file` beside `gc` | scratch | nothing | S | — |
 | M1 [batch 1] | Memory repo: layout, bare repo init, R1's guards, node parse and write, ids, read at commit, write transaction, state file, start-up repair, unavailable state, outside-change detection, kept refs, trailers, tombstones | new `svapna-memory`; `svapna-store` (layout); harness git runner moved | M0-S, M0-K | L | Fable (persisted contract) |
-| M2 [batch 2] | Integrity checker: rules, caps, open-output rule, secret scan, text rule, code-ref resolver with R4 and R8 | `svapna-memory`; `svapna-agent` or `svapna-policy` for the redaction list (spec decides) | M1's format | M | Fable |
-| M3 [batch 2] | Wake: root slot renderer, `memory_open`, `memory_applied`, pinned commit on the start record, task-open ref check, exposure and declaration records, the divider line's data; plain chats only | `svapna-agent` (tools, context.rs, task.rs, records), `svapna-protocol`, `svapna-store` (records) | M1, M2, M0-P | L | Fable (model-facing data) |
+| M2 [batch 2, decided] | Integrity checker: rules, caps, open-output rule, secret scan, text rule, code-ref resolver with R4 and R8 | `svapna-memory`; `svapna-agent` or `svapna-policy` for the redaction list (spec decides) | M1's format | M | Fable |
+| M3 [batch 2, decided] | Wake: root slot renderer, `memory_open`, `memory_applied`, pinned commit on the start record, task-open ref check, exposure and declaration records, the divider line's data; plain chats only | `svapna-agent` (tools, context.rs, task.rs, records), `svapna-protocol`, `svapna-store` (records) | M1, M2, M0-P | L | Fable (model-facing data) |
 | M4 [batch 3] | Daemon and protocol for the Memory View: list, get, history, create, edit, delete, restore, pin, acknowledge, status notification, write lock, base-commit writes from the app only | `svapna-daemon`, `svapna-protocol` (generated TypeScript), `svapna-ipc` relay | M1, M2 | M | Fable (write path) |
 | M5 [batch 3] | App: Memory View pages (M5a inspect and history; M5b edit, create, delete, restore, pin, acknowledge), divider line (M5c) | `app/src/ui`, `app/src/model`, `app/src/generated` | M4; M3 for M5c | L | Opus max |
 

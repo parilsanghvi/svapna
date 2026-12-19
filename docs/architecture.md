@@ -252,7 +252,7 @@ All seven layers ship in v1.
 
 - A **root profile is always loaded**. Everything else is **retrieved on demand**.
 - Memory is a **graph of files**:
-  - The root profile holds only brief entries, for example the projects a user works on, each with a one-line summary.
+  - The root profile holds only brief entries, for example a user preference or a convention of the current project, each with a one-line summary. It covers the user and the current project only; other projects are never shown. (Paril, 19 Dec; [memory.md](deep-dives/memory.md) Q8.)
   - Each entry points to a deeper file, and so on down.
   - The agent opens deeper files only when the task needs them.
 - **Every entry says when to open it,** not just what it is. For example: "frontend.md: React conventions, open when touching UI."
