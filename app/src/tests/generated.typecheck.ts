@@ -70,7 +70,7 @@ export const badCount: HelloResult = {
   runningTasks: 1n,
 };
 
-// P1.5 W1, W4 and W21 added cancelRequested, resumed and harnessNote; P2.4 PR1 the six permission events; P2.5 PR1 taskFinished and taskDiscarded; P2.8 taskBroughtBack and taskBringBackHeld; A3 autoVerdict.
+// P1.5 W1, W4 and W21 added cancelRequested, resumed and harnessNote; P2.4 PR1 the six permission events; P2.5 PR1 taskFinished and taskDiscarded; P2.8 taskBroughtBack and taskBringBackHeld; A3 autoVerdict; O7 P4 onboardingProposal.
 export function isTextDelta(e: ChatEvent): boolean {
   switch (e.type) {
     case "textDelta":
@@ -99,6 +99,7 @@ export function isTextDelta(e: ChatEvent): boolean {
     case "taskBroughtBack":
     case "taskBringBackHeld":
     case "autoVerdict":
+    case "onboardingProposal":
       return false;
   }
 }
