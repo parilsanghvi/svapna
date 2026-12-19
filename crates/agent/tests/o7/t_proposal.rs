@@ -543,7 +543,7 @@ impl Rng {
 /// T-O7-62, the property: whatever the check accepts, O1 writes and reads back.
 #[test]
 fn t62_accepted_is_writable() {
-    let root = crate::fixture::Root::in_base(&lab_base(), "t62p");
+    let root = crate::fixture::Root::new("t62p");
     let project = svapna_store::ProjectId::parse(PROJECT).expect("project id");
     let mut rng = Rng(0x0071_5eed);
     let mut accepted = 0;

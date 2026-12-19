@@ -49,7 +49,7 @@ A case's last line, **Runs:**, gives its tags.
 - **No network, no key.** The agent's model is Tt or FP; Auto's judge is FJ, which fails the test on any call. A guard transport fails the test on any socket attempt. No test reads `GEMINI_API_KEY`, Credential Manager or the user's store. No live-API test exists, `#[ignore]`d or not (plan, O7 "Tests": "No test measures what a real model would propose").
 - **Recorded or fake responses only.** Every model turn in this document is a Tt script step or an FP fixture built from P1.3's recorded and synthetic Gemini fixtures. No fixture here is recorded from a live call.
 - **Paused clock.** Every timer the run reaches (P1.3's retry waits, the clone wait) runs on the injected clock FC (P1.2 S10, P1.3 V15). No wall-clock bound is asserted anywhere. The clone's `preparing` state is held by SEAM-CLONE and released by the test, never waited on by time. There is no timing case, so the noisy-runners rule has nothing to bound.
-- **Labs on the Dev Drive.** **TR**, the per-test lab, is `<CARGO_TARGET_TMPDIR>\svapna-lab\o7\<test name>-<n>`; every lab is made under `CARGO_TARGET_TMPDIR`, never `%TEMP%`, and T-O7-01 checks it (CI runners may keep the target folder on the system drive, so the drive letter itself isn't checked). No case touches the real `%USERPROFILE%`, svapna home, `svwt` folder or git config. Cleanup deletes TR link-safely and ends only processes the case started.
+- **Labs on the Dev Drive.** **TR**, the per-test lab, is a fresh folder under P1.4's shared lab root, the only place allowed to choose it (T-P1.0-222): `<CARGO_TARGET_TMPDIR>\svapna-lab`, or `%TEMP%` when the target folder sits inside a git checkout. No case touches the real `%USERPROFILE%`, svapna home, `svwt` folder or git config. Cleanup deletes TR link-safely and ends only processes the case started.
 
 ### The API the cases assume
 
@@ -128,7 +128,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O7-01 Labs, fakes and scanners fail closed**
 - Verifies: the $0 rule, development-process.md "Testing", the shared assertions.
-- [U] The lab helper puts TR under `CARGO_TARGET_TMPDIR`.
+- [S] No O7 test picks its own lab folder (T-P1.0-222 checks it for every test).
 - [U] Tt with a scripted step left at the end fails the test unless the case marked it spare; FJ-0 fails on any call; an unscripted Tt call fails the test.
 - [U] Each shared scanner catches a planted fault: NC finds `CANARY-T1` planted in an `onboardingEnded` record and in a diagnostics line; NUM finds a planted `permissionAsked` in an onboarding chat's records; TOOLS4 finds a planted fifth declaration; CAP finds a planted ninth request and a request whose HE is BUD + 1; NWR finds a planted file in MK.
 - Runs: [U].

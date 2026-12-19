@@ -95,7 +95,6 @@ fn t01_the_scanners() {
     assert!(scan::nwr(&w.marks).is_ok());
     fix::put(&w.marks, "unit", "");
     assert!(scan::nwr(&w.marks).is_err());
-    assert!(w.root.path.starts_with(env!("CARGO_TARGET_TMPDIR")));
 }
 
 /// T-O7-01: a step left over or a call with no answer fails the case.

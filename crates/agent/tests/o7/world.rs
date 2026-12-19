@@ -231,14 +231,6 @@ pub fn rule_id(n: usize) -> String {
     format!("0193a1b2-c3d4-7e5f-8a9b-{n:012x}")
 }
 
-pub fn lab_base() -> PathBuf {
-    let base = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("svapna-lab")
-        .join("o7");
-    std::fs::create_dir_all(&base).expect("the lab folder");
-    base
-}
-
 /// What one run did.
 pub struct Ran {
     pub seen: Seen,
@@ -256,7 +248,7 @@ impl W {
     /// A world whose clone `fill` writes; `.git` is there, without running git.
     pub fn new(label: &str, fill: impl FnOnce(&Path)) -> Self {
         diagnostics();
-        let root = Root::in_base(&lab_base(), label);
+        let root = Root::new(label);
         let clone = root.dir("clone");
         fix::bare_git(&clone);
         fill(&clone);
