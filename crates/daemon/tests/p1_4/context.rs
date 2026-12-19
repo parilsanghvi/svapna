@@ -204,7 +204,7 @@ async fn t122_system_instruction() {
         !text.contains("version:")
             && !text.contains("Root profile")
             && !text.contains("Pending list")
-            && !text.contains("Project config")
+            && !text.contains("## Project settings")
     );
 }
 

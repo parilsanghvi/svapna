@@ -217,8 +217,13 @@ pub fn validate(name: &str, args: &Map<String, Value>) -> Result<(), String> {
             text::one_line(name, 80)
         ));
     };
-    let instance = Value::Object(args.clone());
-    let errors: Vec<String> = spec
+    let finishing = name == FINISH_TASK;
+    let instance = Value::Object(if finishing {
+        finish_task::without_null_review(args)
+    } else {
+        args.clone()
+    });
+    let mut errors: Vec<String> = spec
         .validator
         .iter_errors(&instance)
         .map(|e| {
@@ -230,6 +235,9 @@ pub fn validate(name: &str, args: &Map<String, Value>) -> Result<(), String> {
             }
         })
         .collect();
+    if finishing {
+        errors.extend(finish_task::blank_reason(args).map(str::to_owned));
+    }
     if errors.is_empty() {
         Ok(())
     } else {

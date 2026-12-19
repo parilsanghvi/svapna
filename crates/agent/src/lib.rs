@@ -30,6 +30,7 @@ pub use history::{ChatHistory, PROVIDER_ERROR_NOTE, RESUME_NOTE, TaskMark};
 pub use project_config::{
     ProjectConfigBook, ProjectConfigCause, ProjectConfigError, ProjectConfigEvent,
     ProjectConfigListener, ProjectConfigStatusListener, ProjectConfigView, config_from_wire,
+    project_config_summary,
 };
 pub use prompt::{SystemPrompt, system_prompt};
 pub use repair::{RepairSettings, repair_history, repair_tail, state_of};

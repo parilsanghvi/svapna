@@ -33,19 +33,37 @@ fn finishing(text: &str) -> Vec<&str> {
         .collect()
 }
 
-/// T-PV-01 (PV1, H1, P1.4 C2): `version:` is BASE's plus one, the file LF with no BOM, and the loader returns it.
+/// The prompt with O0-P's D1, D2 and its new section taken out again.
+fn before_v6() -> String {
+    let (head, rest) = SYSTEM_PROMPT_SOURCE
+        .split_once("Checks and review:\n")
+        .expect("the section");
+    let (_, tail) = rest.split_once("\n\n").expect("its end");
+    format!("{head}{tail}")
+        .replacen("version: 6\n", "version: 5\n", 1)
+        .replacen(
+            "svapna then runs the project's checks, if it has any, and commits the task's changes",
+            "svapna then commits the task's changes",
+            1,
+        )
+}
+
+/// T-PV-01 (PV1, H1, P1.4 C2): `version:` is BASE's plus one for each later revision, the file LF with no BOM, and the loader returns it.
 #[test]
 fn t01_version_and_bytes() {
-    let nv = version(BASE) + 2;
-    assert_eq!(nv, 5, "H1: 4 on c9b01d4; A3 T2 raised it to 5");
-    assert_eq!(SYSTEM_PROMPT_SOURCE.lines().next(), Some("version: 5"));
+    let nv = version(BASE) + 3;
+    assert_eq!(
+        nv, 6,
+        "H1: 4 on c9b01d4; A3 T2 raised it to 5 and O0-P to 6"
+    );
+    assert_eq!(SYSTEM_PROMPT_SOURCE.lines().next(), Some("version: 6"));
     assert!(!SYSTEM_PROMPT_SOURCE.contains('\r'));
     assert!(SYSTEM_PROMPT_SOURCE.ends_with('\n'));
     assert!(!SYSTEM_PROMPT_SOURCE.starts_with('\u{feff}'));
     assert_eq!(system_prompt().expect("prompt").version, nv);
 }
 
-/// T-PV-02, T-CB-26 (PV1, PV4, CP1): the prompt is BASE with the version raised, PV2 added after "Look before you act.", the first "Finishing a task" bullet replaced by PV3 and CP1 added at the end of that section, and A3 T2's lines after the denial bullet; every other byte is BASE's.
+/// T-PV-02, T-CB-26 (PV1, PV4, CP1): the prompt is BASE with the version raised, PV2 added after "Look before you act.", the first "Finishing a task" bullet replaced by PV3 and CP1 added at the end of that section, and A3 T2's lines after the denial bullet; every other byte is BASE's, v6's own changes undone (T-O0P-02 checks those).
 #[test]
 fn t02_only_the_changed_lines() {
     let base_first = finishing(BASE)[0];
@@ -73,7 +91,7 @@ fn t02_only_the_changed_lines() {
         }
     }
     let want = format!("{}\n", want.join("\n"));
-    assert_eq!(SYSTEM_PROMPT_SOURCE, want);
+    assert_eq!(before_v6(), want);
 }
 
 /// T-PV-03, 04, T-CB-26 (PV2, PV3, PV4, CP1): each new bullet once and in its place; BASE's first "Finishing a task" bullet and "on its own" are gone; the other bullets keep their order.

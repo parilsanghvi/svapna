@@ -31,7 +31,7 @@ use crate::context::{Slots, check_budgets, system_instruction};
 use crate::copy;
 use crate::gate::{self as gates, FloorInput};
 use crate::history::ChatHistory;
-use crate::project_config::ProjectConfigBook;
+use crate::project_config::{ProjectConfigBook, project_config_summary};
 use crate::records::{MODEL_COPY_FIELD, PROVIDER_FIELD, TEXT_FIELD, record_body};
 use crate::rules::RulesBook;
 use crate::shell::{AgentJob, Shell};
@@ -240,7 +240,7 @@ pub type HeldKeysSource = Arc<dyn Fn() -> Option<Vec<Secret>> + Send + Sync>;
 pub struct RunServices {
     /// Every project's rules (R).
     pub rules: Arc<RulesBook>,
-    /// Every project's config (O1 I1), for the gate.
+    /// Every project's config: the gate's checks (O1 I1) and the summary in the context (O1 X).
     pub project_configs: Arc<ProjectConfigBook>,
     /// The permission engine.
     pub engine: Engine,
@@ -1460,6 +1460,21 @@ impl Loop {
         Ok(files)
     }
 
+    /// The context's slots, read once as the run starts; only acknowledged settings enter (O1 X1, X5).
+    async fn slots(&self) -> Slots {
+        let configs = Arc::clone(&self.services.project_configs);
+        let project = self.workspace.project_id.clone();
+        let acknowledged = blocking(move || configs.view(&project).acknowledged)
+            .await
+            .flatten();
+        Slots {
+            project_config: acknowledged.map_or_default(|c| {
+                project_config_summary(&c, self.settings.budgets.project_config)
+            }),
+            ..Slots::default()
+        }
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "the loop's turn order (G3) reads best as one sequence"
@@ -1515,7 +1530,7 @@ impl Loop {
         }
         let declarations =
             tools::declarations_with(self.services.shell_timeout, self.services.shell_max_timeout);
-        let slots = Slots::default();
+        let slots = self.slots().await;
         let system = system_instruction(&self.system_prompt, &slots);
         let context_tokens = self
             .provider
