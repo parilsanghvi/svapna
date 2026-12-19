@@ -1409,6 +1409,8 @@ pub enum ChatError {
     Store(StoreError),
     /// -32602 with a reason and `data.message` (P2.5 C5, X5).
     Failed(InvalidParamsReason, String),
+    /// -32602 `invalidConfig`, with `data.field` when one field is at fault (O1 W5).
+    InvalidConfig(Option<String>),
     /// -32603.
     Internal,
 }

@@ -69,6 +69,8 @@ pub struct Shared {
     pub agent_job: Arc<svapna_agent::shell::AgentJob>,
     /// Every project's rules (P2.4 R).
     pub rules: Arc<svapna_agent::RulesBook>,
+    /// Every project's config (O1 I).
+    pub project_configs: Arc<svapna_agent::ProjectConfigBook>,
     /// The shell commands run in, found once at start and again when a workspace becomes ready (P2.3 B3).
     pub shell: std::sync::Mutex<Option<Arc<svapna_agent::shell::Shell>>>,
     /// Auto's notices, degraded causes and judge (A3).
@@ -452,7 +454,7 @@ impl Connection {
         Flow::Continue
     }
 
-    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8); any other method is not found.
+    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), then the project config's methods.
     async fn auto_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         match method {
             method::AUTO_NOTICE_ACKNOWLEDGE => {
@@ -465,11 +467,26 @@ impl Connection {
                 self.reply_chat(id, method::PERMISSION_SCRIPT_TEXT, outcome)
                     .await;
             }
+            _ => self.project_config_method(id, method, params).await,
+        }
+    }
+
+    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3); any other method is not found.
+    async fn project_config_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
+        let params = params.as_ref();
+        let outcome = match method {
+            method::PROJECT_CONFIG_GET => crate::project_config::get(&self.shared, params).await,
+            method::PROJECT_CONFIG_SET => crate::project_config::set(&self.shared, params).await,
+            method::PROJECT_CONFIG_ACKNOWLEDGE => {
+                crate::project_config::acknowledge(&self.shared, params).await
+            }
             _ => {
                 self.reply_error(Some(id), Some(method), ErrorCode::MethodNotFound)
                     .await;
+                return;
             }
-        }
+        };
+        self.reply_chat(id, method, outcome).await;
     }
 
     /// `task.markDone`, `task.close` and `task.discard` (P2.5 X5): the events the method stored go out before its answer (Q27).
@@ -689,6 +706,22 @@ impl Connection {
                 )
                 .await;
             }
+            Err(ChatError::InvalidConfig(field)) => {
+                let data = serde_json::to_value(InvalidParamsData {
+                    reason: InvalidParamsReason::InvalidConfig,
+                    ask_id: None,
+                    last_seq: None,
+                    message: None,
+                    field,
+                })
+                .unwrap_or(Value::Null);
+                self.reply(
+                    Some(id),
+                    m,
+                    Err(ErrorObject::with_data(ErrorCode::InvalidParams, data)),
+                )
+                .await;
+            }
             Err(ChatError::Store(e)) => self.reply_store_error(id, m, &e).await,
             Err(ChatError::Internal) => {
                 self.reply_error(Some(id), m, ErrorCode::InternalError)
@@ -761,6 +794,16 @@ impl Connection {
         for status in self.shared.rules.known_not_ok() {
             self.notify(
                 method::RULES_STATUS,
+                serde_json::to_value(status).unwrap_or(Value::Null),
+            )
+            .await;
+        }
+        // O1 P4: every project whose known config state isn't `ok`.
+        let configs = Arc::clone(&self.shared.project_configs);
+        let held = tokio::task::spawn_blocking(move || configs.known_not_ok()).await;
+        for status in held.unwrap_or_default() {
+            self.notify(
+                method::PROJECT_CONFIG_STATUS,
                 serde_json::to_value(status).unwrap_or(Value::Null),
             )
             .await;
