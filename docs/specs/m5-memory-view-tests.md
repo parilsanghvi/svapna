@@ -1,10 +1,10 @@
 # M5 the Memory page in the app: test cases (written from the spec, before any code)
 
-Test agent, 19 Dec 2026. Source: `docs/specs/m5-memory-view.md` at 5efa742 (branch `claude/project-thread-axxeo8-m5spec`, worktree `E:\svapna-scratch\v2-m5`), read in full, with "Settled by the reviewer", "For Paril" and the appendix.
+Test agent, 19 Dec 2026. Source: `docs/specs/m5-memory-view.md`, first written at 5efa742 and aligned at 2e7cf2a with Fable's rulings on this document's questions (`E:\svapna-scratch\v2-plans\fable-m4m5-testq.md`, section 2, and M1's Q42, which lets a history entry have no time), on branch `claude/project-thread-axxeo8-m5spec`, worktree `E:\svapna-scratch\v2-m5`, read in full, with "Settled by the reviewer", "For Paril" and the appendix.
 
 Also read:
 
-- **The contract:** `docs/specs/m4-memory-daemon.md`, same worktree and commit, for every wire type and answer the fake relay serves.
+- **The contract:** `docs/specs/m4-memory-daemon.md`, same worktree, with Fable's rulings on its own test questions (section 1 of the same file), for every wire type and answer the fake relay serves.
 - **The use case:** `docs/deep-dives/memory.md` (headline, sections 2 to 5, 8 to 12; Q22, Q23, Q25) and `docs/plans/v2.4-packages.md` (M5, the order, P2, P3, the Q9 add-on).
 - **Clauses M5 and M4 cite:** M1 (`m1-memory-repo.md`: F3 to F5, F8, S3, B1, C2, X, Errors); M2 (`m2-memory-checker.md`, branch `m2spec-pr`: LK, SZ, TX, SC, SE, CR, GR6, ST2 to ST8, Errors); M3 (`m3-memory-wake.md`, branch `m3spec`: PN, RC6, DV).
 - **From `origin/main`:** `o9-app.md` (L, E, S1, S2, S7, H5, G10, the must nots), `o9-app-tests.md` (the format and shared assertions) and `p2.6-app.md` (P2, P3, T4, W4, A14).
@@ -23,7 +23,7 @@ No M5 code exists. The only code file opened is the existing vitest harness, `ap
 
 DR-1 and DR-2 are not pending: they are Q22's words, decided on 19 Dec. All other strings sit in one copy table in the test files, so an edit by Paril changes that table and no case.
 
-**SQn** names an item in "Spec questions" at the end. A case that cites one tests the default written there.
+**SQn** names a ruling in "Spec questions: rulings" at the end. SQ26 and SQ27 are still open; a case that cites one tests the default written there.
 
 ## Conventions used by every case
 
@@ -44,7 +44,7 @@ A case's last line, **Runs:**, gives its tags and the PR that must pass it.
 - No wall-clock timing. Where a case counts timers (`appTimerCount`) it uses `vi.useFakeTimers()`. No case asserts a duration.
 - The oracle is never imported from the code under test. The copy table is typed from the appendix, never read from `copy.ts`. Limits (80, 200, 160, 3,000 and so on) are typed from M2 SZ1 and SZ2, never read from the generated constants.
 - "After the first paint" is tested by order: the check or the counts request isn't in `fr.calls` while the page's own reads are held, nor before the page's content is in the document.
-- The spec gives no format for dates and times. A case asserts text that isn't empty, isn't the raw RFC 3339 string, and differs for different days (SQ25).
+- Times show in local time, in the form the chat's dividers already use (SQ25). The test sets the time zone to one that isn't UTC, so a UTC time fails.
 
 ### The API the cases assume
 
@@ -188,7 +188,7 @@ Every [A] case also checks, at its end:
 - Verifies: PG3, KB2.
 - [A] List, A1, then UH through A1's link, then U2. Back three times shows UH, A1 and p1's list.
 - [A] A memory page with nothing before it in this window: Back shows its scope's list.
-- [A] The list that Back shows still has its opened branches and its filter text (SQ17).
+- [A] The list that Back shows is as it was left: opened branches, filter text and scroll (SQ17).
 - [A] Back from a memory opened through a row, a "Leads to" entry, a "Linked from" entry and a history line puts focus on that row or link. If it has gone, focus is on the heading.
 - Runs: [A]. M5a.
 
@@ -313,8 +313,8 @@ Every [A] case also checks, at its end:
 - Runs: [A]. M5a.
 
 **T-M5-22 What is disabled, and why [PENDING M5-P1]**
-- Verifies: LD8, SN3, M5-A12, MX1.
-- [A] INERT for every writing button on every page (Add, Arrange, Group, Edit, Pin, Move, Change links, Add under this, Delete, Restore, and Save in every form), with this reason in view:
+- Verifies: LD8, SN3, MX6, M5-A12, MX1.
+- [A] With no draft open, INERT for every writing button on every page (Add, Arrange, Group, Edit, Pin, Move, Change links, Add under this, Delete, Restore, and Save in every form), with this reason in view:
 
   | Cause | Reason |
   | --- | --- |
@@ -324,6 +324,7 @@ Every [A] case also checks, at its end:
   | disconnected | today's banner |
   | a write from this window is running | LD-10 |
 
+- [A] With a draft of A1, Edit on A1's page opens its form in each of these states, with the typed text readable and selectable and Save off. The same for a draft of each other form. Nothing is sent by opening it (SQ10).
 - [A] In the same states Back, the filter, opening branches and memories, Deleted memories, the body's switch, copy buttons and Details still work.
 - [A] Accept, Undo, Start memory fresh and the UN page's Check again work while held or unavailable, and are off while disconnected and while any of accept, undo, fresh start, recheck or a write is in flight.
 - [A] Back to OK(C1): every one is on again.
@@ -356,6 +357,7 @@ Every [A] case also checks, at its end:
 - Verifies: SN4, SN7, M5-A8.
 - [A] c1 under HELD: SN-5, one line, above the composer. UNAV(`corruptObject`): SN-6. Back to ok: gone. It follows statuses with the chat open.
 - [A] "Open Memory" opens the user page. There is no dismiss button, and Escape doesn't hide it.
+- [A] It shows in the new-chat view, before a chat exists. An onboarding chat shows neither it nor SN-7 or SN-8, in any state (SQ15).
 - [A] c2, which has a task, shows neither. c1's goes away when its first task starts.
 - Runs: [A]. M5a.
 
@@ -377,7 +379,7 @@ Every [A] case also checks, at its end:
 - Verifies: SN5, SN7, M5-A16.
 - [A] Notices for t1 `held` and t2 `unavailable`: SN-7 under the message that started t1, SN-8 under t2's, one each.
 - [A] They stay after STAT(OK(C2)), after a fresh `AppStore` with the history replayed, and after a reconnect, with no double.
-- [A] A notice for a task with no row on screen draws nothing. A failed read draws nothing and shows no error. "Open Memory" opens the user page.
+- [A] `more: 12` draws nothing (SQ16). A notice for a task with no row on screen draws nothing. A failed read draws nothing and shows no error. "Open Memory" opens the user page.
 - [A] The line is svapna's own row, outside the user's message.
 - Runs: [A]. M5c.
 
@@ -412,7 +414,8 @@ Every [A] case also checks, at its end:
 - Verifies: TR3, TR8, M5-A2.
 - [A] While the check is held: TR-12 once above the list, and no TR-5. The answer has A1's second reference `stale: true`: A1 alone has TR-5, and TR-12 goes. With no stale reference: no mark, no line.
 - [A] `commitGone` without `stale` gives no TR-5.
-- [A] The check answers `notReady`, `busy` or -32603: TR-13 with Check again, no mark, and Check again sends a new check with a new `checkId`. Marks from an earlier check don't stay beside TR-13 (SQ9 for an answer whose references are `unchecked`).
+- [A] The check answers `notReady`, `busy` or -32603: TR-13 with Check again, no mark, and Check again sends a new check with a new `checkId`.
+- [A] An answer with one reference `unchecked` shows TR-13 beside the marks of the others, for each cause: `noCheckout`, `mismatched`, `notGit`, `gitMissing`, `gitTooOld`, `partialClone`, `noDefaultBranch`, `timedOut`, `cancelled`, `gitFailed`, `invalid`. With `notCheckedYet` as the only cause: no line (SQ9).
 - [A] The user page has neither line.
 - Runs: [A]. M5a.
 
@@ -449,7 +452,7 @@ Every [A] case also checks, at its end:
 **T-M5-39 Every field is on the page [PENDING M5-P1]**
 - Verifies: ND1, ND9, M5-A5.
 - [A] A1's page shows, in ND1's order under ND-1's labels: title, marks, summary, when to open it, text, links, code references, evidence, history, details. Every `MemoryNode` field with a value is on the page once Details is open.
-- [A] Details is closed at first. Open, it shows ND-15's labels with the id, ND-55, the kind, ND-54 `You`, created and changed. `Model` and `Dream version` are absent for a user's memory and present for NFULL, with ND-54 `svapna`.
+- [A] Details is closed at first. Open, it shows ND-15's labels with the id, ND-60, the kind, ND-59 `You`, created and changed. `Model` and `Dream version` are absent for a user's memory and present for NFULL, with ND-59 `svapna`.
 - [A] `protected` true shows ND-16; false shows ND-56.
 - Runs: [A]. M5a.
 
@@ -476,20 +479,24 @@ Every [A] case also checks, at its end:
   | Answer | Line |
   | --- | --- |
   | check held | ND-20 |
-  | found at a tip; found with no branch | ND-21#1; ND-21#2 |
+  | `atTip: present`; no tip and `atCommit: present` | ND-21#1; ND-21#2 |
+  | no tip and `atCommit: pathMissing`, not `stale` | ND-22#2, never ND-21 |
   | `stale`, `atTip: pathMissing` | ND-22#1, with the tip's branch |
   | `stale`, `symbol: missing`, with a tip; with none | ND-23#1; ND-23#2 |
   | `commitGone`, `atTip: pathMissing` | ND-22#1 and ND-24, two lines |
-  | `commitGone`, no branch | ND-24, and never ND-21 |
+  | `commitGone`, `atTip: present` | ND-21#1 and ND-24, two lines |
+  | `commitGone`, no tip (`atCommit: commitMissing`), with and without a symbol | ND-24 alone, never ND-21 or ND-31 |
+  | `commitGone` and `unchecked` | the cause's line and ND-24 |
   | cause `noCheckout`, `mismatched` | ND-25 |
   | `notGit` | ND-26 |
   | `gitMissing`, `gitTooOld` | ND-27 |
   | `partialClone` | ND-28 |
   | `noDefaultBranch` | ND-29 |
   | `timedOut`, `cancelled`, `gitFailed`, `notCheckedYet`, an unknown one | ND-30 with Check again |
-  | `invalid`, `commitMissing` | ND-31 |
+  | `invalid` | ND-31 |
+  | `atTip: present`, `symbol` unchecked by `timedOut` | ND-30, never ND-21 (SQ27) |
 
-- [A] The branch named is the one it was checked on, `tips[tip].ref`, also when that differs from the reference's own, and no `refs/` prefix shows (SQ8).
+- [A] The branch named is the one it was checked on, `tips[tip].ref`, also when that differs from the reference's own. `refs/heads/feat/x` shows as `feat/x`, `refs/remotes/origin/main` as `origin/main`, and `refs/` is never shown (SQ8).
 - [A] States are matched by `id` and `index`, so an answer in another order puts each state on its own reference.
 - [A] Two references where one is stale: only that one says so.
 - Runs: [A]. M5a.
@@ -516,6 +523,7 @@ Every [A] case also checks, at its end:
   | `acknowledge` by the user; an unknown action by the user | ND-58 |
 
 - [A] No line with `own: false` contains ND-42, ND-47 or ND-49.
+- [A] A version with no `at`, as an unreadable one can be, shows ND-52 alone, with no empty, `Invalid Date` or 1970 time (Q42). It keeps its place in the order.
 - [A] An `outside` version never gets a line that starts with "You".
 - Runs: [A]. M5a.
 
@@ -529,14 +537,14 @@ Every [A] case also checks, at its end:
 - Verifies: ND7, M5-A5.
 - [A] Opening one sends `memory.version` with that commit. ND-17 with its time is above the fields. History, use, code-reference states and "Linked from" aren't there, and no `checkCodeRefs` is sent.
 - [A] A link to a memory in either graph shows its title. One in neither shows ND-18, muted, with no link.
-- [A] A version marked `outside` opens "As written" with ND-3, and says it wasn't written by svapna, even when its body would format (SQ22 for switching).
+- [A] A version marked `outside` opens "As written" with ND-3, and says it wasn't written by svapna, even when its body would format. The user can then switch to Formatted. With a body ES5 refuses, Formatted is off, with ND-4 (SQ22).
 - [A] NFULL as an older version shows its model, dream version and evidence.
 - [A] Nothing but Restore (M5b) can change anything from this page.
 - Runs: [A]. M5a.
 
-**T-M5-47 Evidence**
+**T-M5-47 Evidence [PENDING M5-P1]**
 - Verifies: ND8, M5-A5.
-- [A] No evidence: no Evidence label on the page. NFULL: date, source, project, hash and snippet all show, the snippet as plain text. `source: userTyped` isn't shown as that raw name (SQ7).
+- [A] No evidence: no Evidence label on the page. NFULL: date, source, project, snippet and hash all show under ND-54's labels, the snippet as plain text. `userTyped`, `userPasted`, `repo`, `toolOutput` and an unknown source read ND-55's words, never the raw name (SQ7).
 - Runs: [A]. M5a.
 
 **T-M5-48 Use on a memory's page [PENDING M5-P1]**
@@ -574,15 +582,16 @@ Every [A] case also checks, at its end:
 - [A] OCH-A: grouped under the user scope, then p1, each change with HC-6's word, HC-7's kind and its title. The `bench` file has HC-7b. A file with no `title` shows its path.
 - [A] While the list is held: HC-10.
 - [A] `unexpected` files are under HC-8, apart from the list, path only, with no button to open them.
+- [A] An `unexpected` path with `cut: true`, and a problem with `pathCut`, show HC-32 beside the path. Without the flag it isn't there (SQ7).
 - Runs: [A]. M5a.
 
 **T-M5-53 Show more reaches the last file [PENDING M5-P1]**
-- Verifies: HC3, MX4, M5-A6.
+- Verifies: HC3, HC8, MX4, M5-A6.
 - [A] 1,000 files with `more: 1500`: HC-9#1 with 1,500 and HC-9b#1. A press sends `outsideChange { after: <the last path shown> }`, and the rows are added after the first 1,000, with none twice. A third part ends it: the 2,500th file shows, and HC-9#1 and Show more are gone.
 - [A] `more: 1`: the singular.
 - [A] `unexpectedMore: 4`: HC-9#2 with 4.
 - [A] A part that fails leaves the rows and Show more, so it can be pressed again.
-- [A] A later part carrying another `live` or `last` is never added to the first: the card reads itself again, as HC8 says (SQ2).
+- [A] A later part carrying another `live` or `last` is never added to the first: the card reads itself again with HC-21, as HC8 says, and no row of the first change stays beside one of the second (SQ2).
 - Runs: [A]. M5a.
 
 **T-M5-54 A change too large to show [PENDING M5-P1]**
@@ -619,6 +628,8 @@ Every [A] case also checks, at its end:
   | two problems, `more: 3` | HC-16, each starting with its title or path, PB-60 with 3, Check again | INERT, HC-16 |
   | `notReady`, `busy`, `secretsUnavailable` | HC-17 with Check again | on |
   | `outsideUnreadable { path }` | PB-86 with the path, no HC-17 | INERT, PB-86 |
+  | `outsideUnreadable` with no `path` | PB-86b, with no `undefined` | INERT, PB-86b |
+  | -32603, an unknown reason | HC-17 with Check again | on (SQ11) |
   | `outsideNewer { path }` | PB-87 with the path, no HC-17 | INERT, PB-87 |
   | `staleChange` | T-M5-63 | |
   | `notHeld` | the page as it now is | gone |
@@ -636,7 +647,7 @@ Every [A] case also checks, at its end:
 - Verifies: HC6, LD8, MX5, M5-A6.
 - [A] INERT with: HC-10 while the list loads; HC-18 while the check runs; HC-11 when the list couldn't be read; HC-12 when `capped`; HC-26 with one unexpected file; HC-16 with problems; HC-30 for `canAcknowledge: false` and nothing else.
 - [A] For every pair of these causes Accept is off, with at least one of the two lines.
-- [A] `more` above 0 doesn't turn it off (SQ23).
+- [A] `more` above 0 doesn't turn it off, before or after Show more (SQ23).
 - Runs: [A]. M5a.
 
 **T-M5-61 Accept [PENDING M5-P1]**
@@ -672,6 +683,7 @@ Every [A] case also checks, at its end:
 - Verifies: HC7, HC9, M5-A6.
 - [A] `outsideChange`, `graph` and `scopes` all fail: HC-11#2 with LD-5, and Undo is on. It sends `live` and `commit` as `memory.status` gave them.
 - [A] `canRevert: false`: HC-11#1, and no Undo.
+- [A] `outsideChange` answers `outsideUnreadable`, as for a damaged tree: PB-86, or PB-86b with no path, in the list's place, Accept off, Undo on.
 - Runs: [A]. M5a.
 
 **T-M5-66 Nothing to show: absent and foreign [PENDING M5-P1]**
@@ -807,9 +819,9 @@ Every [A] case also checks, at its end:
 - [A] Each allowed construct, alone and all together, opens "Formatted": paragraphs, emphasis, strong, inline code, a fence with no info line, headings, lists, block quotes, line breaks, rules, tables.
 - Runs: [A]. M5a.
 
-**T-M5-82 Text a parser can drop by itself**
+**T-M5-82 Text a parser can drop by itself [PENDING M5-P1]**
 - Verifies: ES5, MX4.
-- [A] As soon as the page opens, the word `HIDDEN` is in the visible text for a table row with more cells than its header, for `~~HIDDEN~~` with its tildes, and for `- [x] HIDDEN` with its box as text. For a body that starts with U+FEFF, one that holds U+0000 and one with a lone CR, the mark for that character is visible. For `\*HIDDEN\*` the backslashes are. The default tested is that all of these open "As written" (SQ6).
+- [A] As soon as the page opens, the word `HIDDEN` is in the visible text for a table row with more cells than its header, for `~~HIDDEN~~` with its tildes, and for `- [x] HIDDEN` with its box as text. For a body that starts with U+FEFF, one that holds U+0000 and one with a lone CR, the mark for that character is visible. For `\*HIDDEN\*` the backslashes are. Each opens "As written", with Formatted off and ND-4. So does a table with a row that has fewer cells than its header (SQ6).
 - Runs: [A]. M5a.
 
 **T-M5-83 The formatted view has no way out, even when driven directly**
@@ -905,7 +917,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-98 Announced politely [PENDING M5-P1]**
 - Verifies: KB5, M5-A7.
-- [A] POLITE, once each: the user page's TR-9 when loaded (SQ13 for a project's); FM-13; the end of a card check; a change to held, to unavailable, and back to ok. Nothing for the two git reasons, and nothing for a status that changes nothing.
+- [A] POLITE, once each: TR-9 when a list has loaded, with 3 on the user page and 4 on p1's, whose 3 user memories aren't counted, while the filter's count includes them; on any other page, its heading (SQ13); FM-13; the end of a card check; a change to held, to unavailable, and back to ok. Nothing for the two git reasons, and nothing for a status that changes nothing.
 - Runs: [A]. M5a, M5b.
 
 **T-M5-99 Announced at once**
@@ -945,7 +957,7 @@ Every [A] case also checks, at its end:
 - [A] On p1's form add one reference and pick H1 under Under. Choose "All projects": Under is "Top level" again, the references are gone from the form, and FM-23 shows word for word.
 - [A] Save now sends the user scope with `codeRefs: []`.
 - [A] Back to "This project" instead: the reference is there as it was, FM-23 is gone, and Save sends it. The picker under Under follows the scope each time.
-- [A] A kind the user picked stays picked (SQ20 for one he didn't touch).
+- [A] A kind the user hasn't picked follows Where: Convention, then Preference, then Convention again. One he picked stays, even if he picked the default (SQ20).
 - Runs: [A]. M5b.
 
 **T-M5-105 Add a memory under this**
@@ -1012,7 +1024,8 @@ Every [A] case also checks, at its end:
 **T-M5-112 Drafts stay [PENDING M5-P1]**
 - Verifies: FM6, MX6, M5-A12.
 - [A] Type in A1's form, then open c2, p2's page and back: the draft is whole, and A1's page and its row show TR-15.
-- [A] Drafts of A1, A2, an Add in p1, an Add in the user scope and A1's Restore live side by side and never mix. U1 edited from p1's page and from the user page is one draft.
+- [A] Drafts of A1's Edit, A1's links, A1's Move, A2's Edit, an Add in p1 and an Add in the user scope live side by side and never mix. U1 edited from p1's page and from the user page is one draft (SQ19).
+- [A] An Add draft opened on p1's page with Where at "All projects" is p1's: TR-15 shows beside Add a memory there and not on the user page, whose Add opens an empty form.
 - [A] "Discard changes" drops one at once, with no question. TR-15 goes, and the form shows the stored values.
 - [A] Deleting A1 in this window drops its drafts and no other.
 - Runs: [A]. M5b.
@@ -1027,7 +1040,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-114 This memory changed [PENDING M5-P1]**
 - Verifies: FM7, M5-A11.
-- [A] The draft changed the summary; elsewhere the title and the summary were changed (C2). FM-15 shows, with FM-19 and the stored value under both fields, escaped, and Save is off.
+- [A] The draft changed the summary; elsewhere the title and the summary were changed (C2). FM-15 shows, with FM-19 and the stored value under both fields, escaped, and Save is off. A hint that only the user changed has no FM-19 under it. A field both sides changed to the same value has one, since stored differs from the start (SQ12).
 - [A] "Reload": every field is the stored one, the draft is at C2, the lines go, and Save is off (nothing changed).
 - [A] "Keep my text": every field as it was in the form, Save on. It sends `base: C2` and the form's title and summary.
 - [A] A change to the pin or to a code reference elsewhere counts as a change. STAT(OK(C3)) while FM-15 shows: the saved values follow C3, and neither button was pressed for the user.
@@ -1042,7 +1055,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-116 This memory was deleted elsewhere [PENDING M5-P1]**
 - Verifies: FM7, PB5, MX6, M5-A11.
-- [A] `node` answers `deletedMemory` after a status, or `memory.edit` answers it: FM-16, Save off, and every typed value still in its box, selectable.
+- [A] `node` answers `deletedMemory` after a status, or `memory.edit` answers it: FM-16, Save off, and every typed value still in its box, selectable. After leaving, the draft is in TR-16's list and opens again with FM-16 and the text (SQ10).
 - Runs: [A]. M5b.
 
 **T-M5-117 The chosen parent is gone [PENDING M5-P1]**
@@ -1063,15 +1076,17 @@ Every [A] case also checks, at its end:
 - [A] With the save in flight, STAT(OK(C2)) arrives before the answer `{ commit: C2 }`: no FM-14, FM-15 or re-read until the answer, and none after it but the saved memory's own re-read.
 - [A] STAT(OK(C3)) arrives in flight, the answer says C2: after the answer the page reads C3.
 - [A] STAT(HELD) arrives in flight and the answer is `held { status }`: SN-3 shows after the answer, with the draft kept.
-- [A] A draft of A2 that was open at C1 when A1 was saved here: no line shows on it, and its Save sends `base: C2` (SQ5).
+- [A] What other open drafts do is T-M5-165.
 - Runs: [A]. M5b.
 
 **T-M5-120 The answer to a save is lost [PENDING M5-P1]**
 - Verifies: FM9, MX1, MX6, M5-A11.
-- [A] Drop the connection with `memory.edit` in flight, the draft's text already in its stored form (SQ1). After the reconnect `node` is read, and:
+- [A] Drop the connection with `memory.edit` in flight. After the reconnect `node` is read, and:
   - it has the values the draft started from: the draft stays, Save is on, no FM-18, and nothing is claimed as saved;
   - it equals the draft: it counts as saved, and the draft is gone;
-  - neither: FM-18, the stored value under each field that differs, Reload and Keep my text. Each works as in T-M5-114.
+  - neither: FM-18, FM-19 under each field where stored differs from the draft and under no other, Reload and Keep my text. Each works as in T-M5-114.
+- [A] What "equals" allows, and no more (SQ1). A typed text `abc` stored as `abc\n`, `abc\n\n\n` as `abc\n`, and `a\r\nb` as `a\nb\n`: saved. A tab stored as 4 spaces, a soft hyphen that is gone, a trailing space that is gone, or a line break that is gone inside the text: FM-18. A title never gets the allowance.
+- [A] The draft started from `abc\n` and the user only added line breaks at its end: whichever way it counts, no typed word is lost and nothing is sent.
 - [A] No second `memory.edit` goes out without a press in any of them.
 - [A] Dropped during create, restore, relink, group, pin or delete: FM-18, the draft kept where there is one, and nothing sent again.
 - Runs: [A]. M5b.
@@ -1194,9 +1209,11 @@ Every [A] case also checks, at its end:
 - [A] Headed LN-1#2, p1's form lists H1, A1 and U1, with no conflicts part. Save sends `id: "root"` and the whole list in its new order. On the user page it is the user scope's root.
 - Runs: [A]. M5b.
 
-**T-M5-132 Too many links**
-- Verifies: LN1, PB1.
-- [A] 21 `open` links: Save sends them, and the daemon's `tooMany` shows PB-3 on the form, with the list kept. The window's own answer to more than 30 links in all, or 50 items, which M4 refuses without a reason, is SQ3; the default is PB-80.
+**T-M5-132 Too many links [PENDING M5-P1]**
+- Verifies: LN1, LN2, PB1.
+- [A] "Leads to" with 19 entries: "Add a link" is on. With 20 it is off, with LN-7. "May conflict with": on at 9, off at 10, with LN-7. Each part has its own limit, and Remove turns it on again. The top level's limit is 20. So no list over 30 links is ever sent (SQ3).
+- [A] Move with 50 parents that would change: Save is on and sends 50 items. With 51 it is off, with PB-85.
+- [A] Move to a parent that has 20 links already: sent, and the daemon's `tooMany` shows PB-3 with that parent's title, with the form kept.
 - Runs: [A]. M5b.
 
 **T-M5-133 Move [PENDING M5-P1]**
@@ -1216,7 +1233,7 @@ Every [A] case also checks, at its end:
 - Verifies: LN4, ND10, TR7, M5-A13.
 - [A] From p1's list: LN-5, and checkboxes for H1, A1 and U1, none ticked. Tick U1, then H1, fill in title, summary and hint: one `memory.group { base: C1, scope: p1, from: "root", title, summary, openWhen, entries }` with exactly those two ids.
 - [A] From H1's page: A2 and A3, `from: "0d4vh8tr"`. A memory with no `open` links has no such button. `conflicts` links aren't offered.
-- [A] Nothing ticked: Save is off. 20 ticked is sent; 21 can't be (SQ18).
+- [A] 20 ticked is sent. What turns Save off is T-M5-163.
 - Runs: [A]. M5b.
 
 **T-M5-136 The picker [PENDING M5-P1]**
@@ -1320,7 +1337,7 @@ Every [A] case also checks, at its end:
 - Verifies: DR5, FM7, PB5, MX6, M5-A11.
 - [A] The user changed the title; Restore answers `staleBase`: the preview is read again, its links and `droppedLinks` are taken, the typed title stays, FM-14 shows, and the next press sends the new commit and the new links.
 - [A] The chosen parent has gone: FM-17.
-- [A] Deleted memory restored by W2X meanwhile (`deleted: false` in the new preview): Restore never sends a `parent` with it. What the form says then is SQ4.
+- [A] A memory that changed sides meanwhile is T-M5-164.
 - Runs: [A]. M5b.
 
 **T-M5-151 Links that can't come back [PENDING M5-P1]**
@@ -1368,9 +1385,10 @@ Every [A] case also checks, at its end:
 - [A] The line and its titles stay readable.
 - Runs: [A]. M5c.
 
-**T-M5-158 While held [PENDING M5-P1]**
-- Verifies: TL5, LD7, M5-A14.
+**T-M5-158 While held, starting or disconnected [PENDING M5-P1]**
+- Verifies: TL5, LD6, LD7, M5-A14.
 - [A] HELD: the link opens A1 as last accepted, under SN-3. HELD0: the page opens with SN-3 alone.
+- [A] START: the link works, and the page shows LD-2, then A1 at the next OK. Disconnected: the link works, the page opens with the banner and sends nothing until the reconnect, then starts at `getStatus` (SQ24).
 - Runs: [A]. M5c.
 
 ## Copy
@@ -1392,11 +1410,46 @@ Every [A] case also checks, at its end:
 - [R] Each PR lists its new strings by appendix id, and carries before and after screenshots from `scripts/tests/ui-shots.ps1`.
 - Runs: [R]. Every PR.
 
+## Added with the rulings
+
+**T-M5-162 Unsaved drafts can always be reached [PENDING M5-P1]**
+- Verifies: FM6, LD8, MX6, M5-A12.
+- [A] On p1's list, with an Add draft, an Edit draft of A1 that was deleted elsewhere, and a Restore draft of a deleted memory: TR-16 stands above the list with these three, and each opens its form with its text. An Edit draft of A2, which has a row, isn't in it. With none of the three, TR-16 isn't there.
+- [A] TR-15 shows beside Add a memory, and on the restored memory's entry in the deleted list.
+- [A] Discarding or saving one takes it out. The user page lists only its own scope's drafts.
+- [A] Under HELD and while disconnected, TR-16's entries open their forms, with Save off. Under UNAV(`ioFailed`) and HELD0, where there is no list, every draft of the scope can still be opened (SQ26).
+- [A] An Add draft with no title yet has an entry with some text, and can be opened (SQ26). A typed title with U+202E is shown escaped.
+- Runs: [A]. M5b.
+
+**T-M5-163 Save on the link and Group forms**
+- Verifies: LN7, LD8, M5-A13.
+- [A] Change links, Arrange and Move: off with nothing changed. On after one change, and off again when the change is taken back (moved down, then up).
+- [A] Group: off with a blank title, summary or hint (white space only too), with 0 ticked, and with 21. On with 1 and with 20.
+- [A] All of them are off under HELD, UNAV(`ioFailed`), a dropped connection and a running write, with LD8's reasons.
+- Runs: [A]. M5b.
+
+**T-M5-164 A restore whose memory changed sides [PENDING M5-P1]**
+- Verifies: DR5, FM7, MX1, MX6, M5-A9, M5-A11.
+- [A] Restoring a deleted memory with Under at H1 and a changed title; W2X restores it. From `memory.status`, and again from `staleBase`, the new preview has `deleted: false`: Under goes, DR-15 shows, the typed title stays, FM-16 doesn't show. Restore sends the new commit, the new links and no `parent`.
+- [A] Restoring an older version of A1; W2X deletes A1. The new preview has `deleted: true`: Under appears with nothing chosen, even when `parents` holds some, DR-16 shows, DR-11b goes, and Restore is off until a place is picked. It then sends that `parent`.
+- [A] Restore is never on, and no `memory.restore` is sent, between the change and its line being on the page. A press made before the line showed isn't repeated.
+- [A] Changing sides twice ends with the form that fits the newest preview, and only its line.
+- Runs: [A]. M5b.
+
+**T-M5-165 Other drafts after this window's own write [PENDING M5-P1]**
+- Verifies: FM8, FM7, LN5, M5-A11.
+- [A] Edit drafts of A1 and A2 at C1. A1 is saved here at C2: A2's draft takes C2 with no line, and its Save sends `base: C2`. FM-14 is never shown.
+- [A] A draft of H1's links at C1, then A3 is deleted here: H1's stored list changed, so FM-15 shows on that draft.
+- [A] An Edit draft of A1, then Pin on A1's page: A1's pin changed, so FM-15 shows with the pin's stored value.
+- [A] An Edit draft of H1, then H1's links are saved here: no field on the form changed, so no line shows, and its Save sends C2's links.
+- [A] An Add draft with Under at H1, then H1 is deleted here: FM-17.
+- Runs: [A]. M5b.
+
 ---
 
 ## Coverage
 
-161 cases. Every rule, must-not and acceptance check of the spec is here; the numbers are T-M5 cases.
+165 cases. Every rule, must-not and acceptance check of the spec is here; the numbers are T-M5 cases.
 
 | Rule | Cases |
 | --- | --- |
@@ -1412,9 +1465,9 @@ Every [A] case also checks, at its end:
 | LD3 | 13 |
 | LD4 | 14, 15, 95 |
 | LD5 | 16 |
-| LD6 | 17 |
+| LD6 | 17, 158 |
 | LD7 | 15, 18, 19, 20, 21, 23, 50, 122, 142, 156, 158 |
-| LD8 | 17, 22, 60, 61, 62, 68, 71, 73, 110, 118, 122, 139, 145 |
+| LD8 | 17, 22, 60, 61, 62, 68, 71, 73, 110, 118, 122, 139, 145, 162, 163 |
 | SN1 | 25 |
 | SN2 | 26 |
 | SN3 | 08, 21, 22, 122 |
@@ -1452,7 +1505,7 @@ Every [A] case also checks, at its end:
 | HC5 | 58, 59 |
 | HC6 | 54, 58, 60, 61 |
 | HC7 | 62, 65 |
-| HC8 | 61, 63, 64 |
+| HC8 | 53, 61, 63, 64 |
 | HC9 | 65, 66 |
 | HC10 | 51, 67 |
 | UN1 | 69, 70, 129 |
@@ -1482,9 +1535,9 @@ Every [A] case also checks, at its end:
 | FM3 | 107, 121 |
 | FM4 | 108, 125 |
 | FM5 | 100, 109, 110, 111, 121, 149 |
-| FM6 | 03, 101, 105, 112, 137 |
-| FM7 | 113, 114, 115, 116, 117, 119, 126, 138, 150 |
-| FM8 | 61, 106, 118, 119, 137 |
+| FM6 | 03, 101, 105, 112, 137, 162 |
+| FM7 | 113, 114, 115, 116, 117, 119, 126, 138, 150, 164, 165 |
+| FM8 | 61, 106, 118, 119, 137, 165 |
 | FM9 | 68, 120, 137, 145 |
 | PB1 | 58, 70, 99, 123, 124, 132, 134, 152, 160 |
 | PB2 | 123, 129 |
@@ -1492,28 +1545,29 @@ Every [A] case also checks, at its end:
 | PB4 | 127, 147 |
 | PB5 | 19, 35, 43, 58, 61, 75, 111, 116, 117, 128, 129, 138, 146, 150 |
 | LN1 | 130, 131, 132 |
-| LN2 | 133 |
+| LN2 | 132, 133 |
 | LN3 | 134 |
 | LN4 | 126, 135 |
-| LN5 | 137, 138 |
+| LN5 | 137, 138, 165 |
 | LN6 | 136 |
+| LN7 | 163 |
 | DR1 | 139 |
 | DR2 | 140, 141, 142, 143, 145, 146, 147 |
 | DR3 | 143, 144 |
 | DR4 | 145 |
-| DR5 | 148, 149, 150, 151, 152 |
+| DR5 | 148, 149, 150, 151, 152, 164 |
 | DR6 | 139, 146 |
 | TL1 | 153 |
 | TL2 | 154 |
 | TL3 | 155 |
 | TL4 | 156 |
 | TL5 | 157, 158 |
-| MX1 | 02, 04, 22, 63, 68, 74, 120, 145, 146 |
+| MX1 | 02, 04, 22, 63, 68, 74, 120, 145, 146, 164 |
 | MX2 | 76, 77, 92, 127 |
 | MX3 | 76, 83, 85, 88, 92 |
 | MX4 | 14, 23, 45, 53, 56, 79, 82, 144 |
 | MX5 | 54, 60 |
-| MX6 | 17, 97, 112, 116, 118, 120, 122, 124, 150 |
+| MX6 | 17, 22, 97, 112, 116, 118, 120, 122, 124, 150, 162, 164 |
 | MX7 | 129, 159, 161 |
 | MX8 | 01 |
 | M5-A1 | 02, 05, 09, 10, 25 |
@@ -1524,47 +1578,58 @@ Every [A] case also checks, at its end:
 | M5-A6 | 52, 53, 54, 55, 56, 58, 59, 60, 61, 62, 63, 65, 66, 67 |
 | M5-A7 | 25, 28, 69, 70, 71, 73, 74, 98 |
 | M5-A8 | 27 |
-| M5-A9 | 103, 104, 107, 108, 109, 110, 140, 141, 143, 147, 148, 149, 151, 152, 159 |
+| M5-A9 | 103, 104, 107, 108, 109, 110, 140, 141, 143, 147, 148, 149, 151, 152, 159, 164 |
 | M5-A10 | 123, 124, 125, 126, 128, 129, 152, 159 |
-| M5-A11 | 113, 114, 115, 116, 117, 119, 120, 138, 150 |
-| M5-A12 | 21, 22, 112, 122 |
-| M5-A13 | 130, 131, 133, 134, 135, 136 |
+| M5-A11 | 113, 114, 115, 116, 117, 119, 120, 138, 150, 164, 165 |
+| M5-A12 | 21, 22, 112, 122, 162 |
+| M5-A13 | 130, 131, 133, 134, 135, 136, 163 |
 | M5-A14 | 153, 154, 155, 156, 157, 158 |
 | M5-A15 | 12, 38, 48 |
 | M5-A16 | 29, 30 |
 
-**Restart and crash paths.** The app stores nothing (T-M5-03), so a restart is a fresh `AppStore`: drafts are gone by design, and notices and divider lines come back from the daemon (T-M5-30, 153). A dropped connection is T-M5-17, 68, 120, 122, 137 and 145. A daemon that restarts looks like a reconnect followed by START (T-M5-18, 28).
+**Restart and crash paths.** The app stores nothing (T-M5-03), so a restart is a fresh `AppStore`: drafts are gone by design, and notices and divider lines come back from the daemon (T-M5-30, 153). A dropped connection is T-M5-17, 68, 120, 122, 137, 145 and 158. A daemon that restarts looks like a reconnect followed by START (T-M5-18, 28).
 
 **Not covered here, by design.** What the daemon does behind each method (M4's, M2's and M1's tests), the relay's Rust allow-list itself, and the look of the page beyond the [R] items. KB8 can't be checked in jsdom, which has no layout, so it is a review item only.
 
-## Spec questions
+## Spec questions: rulings
 
-For the planner and Fable. None is decided here. Each gives the default the cases test now.
+Fable, 19 Dec 2026 (`E:\svapna-scratch\v2-plans\fable-m4m5-testq.md`, section 2), applied in the spec at 2e7cf2a. All are on Paril's veto list. "Changed" and "confirmed" are about the default this document tested first.
+
+| | Ruling | Cases |
+| --- | --- | --- |
+| SQ1 | **Changed.** After a lost answer, FM9 reads line ends as LF and ignores line breaks at the end of the text. Nothing else is allowed for | 120 |
+| SQ2 | **Confirmed.** A later part of the list with another `live` or `last` is HC8's moved change | 53 |
+| SQ3 | **Changed.** "Add a link" is off at 20 in "Leads to" and 10 in "May conflict with" (LN-7). Move's Save is off over 50 changed parents (PB-85) | 132 |
+| SQ4 | **Changed.** A Restore form follows the newest preview, never FM-16, with DR-15 or DR-16 | 150, 164 |
+| SQ5 | **Changed.** After the window's own write, every other draft goes through FM7. FM-14 is never shown for it | 119, 165 |
+| SQ6 | **Confirmed.** A table with uneven rows, a backslash escape, U+0000, a leading U+FEFF, a CR, strikethrough and task lists open "As written" | 82 |
+| SQ7 | **Changed.** New strings: ND-54, ND-55, HC-32, PB-86b | 47, 52, 58 |
+| SQ8 | **Changed.** ND4 gives each reference one line for where it is now, and ND-24 as a second whenever `commitGone` | 42 |
+| SQ9 | **Changed.** TR-13 also shows when any reference is `unchecked` for a cause other than `notCheckedYet` | 34 |
+| SQ10 | **Changed.** A form with a draft opens in every state, with Save off, and "Unsaved drafts" lists those with no row | 22, 116, 162 |
+| SQ11 | **Changed.** Accept is on whenever the check couldn't run, whatever the cause | 58 |
+| SQ12 | **Changed.** FM-15 marks the fields where stored differs from the draft's start; FM-18 those where it differs from the draft | 114, 120 |
+| SQ13 | **Changed.** A list announces the scope's own memories; any other page announces its heading | 98 |
+| SQ14 | **Confirmed.** Saying so is enough. MX4's reach is about a change that can be accepted | 23, 53, 56 |
+| SQ15 | **Changed.** SN4 also shows in the new-chat view, and never in an onboarding chat, nor does SN5 | 27 |
+| SQ16 | **Confirmed.** `chatNotices.more` shows nothing | 30 |
+| SQ17 | **Confirmed.** Back returns a list as it was left | 07 |
+| SQ18 | **Changed.** LN7 says when Save is off on the link and Group forms | 163 |
+| SQ19 | **Changed.** A draft's key is the form, the scope and the memory. An Add draft's scope is the page it was opened on | 112, 162 |
+| SQ20 | **Confirmed.** A kind the user hasn't picked follows Where | 104 |
+| SQ21 | **Confirmed.** Once the user has left the form, the new page doesn't open | 106 |
+| SQ22 | **Confirmed.** An outside version opens as written, and the user can switch when ES5 allows it | 46 |
+| SQ23 | **Confirmed.** `more` above 0 doesn't turn Accept off | 60 |
+| SQ24 | **Changed.** Divider links work while `starting` (LD-2) and while disconnected (LD6) | 158 |
+| SQ25 | **Confirmed.** Times are local, as the chat's dividers show them | 44 to 46, 49 |
+
+From M1's questions, **Q42:** a history entry whose commit is too large has no time, and shows ND-52 alone (T-M5-44).
+
+### Open
+
+Two came up while applying the rulings. Neither is decided here.
 
 | | Question | Tested now |
 | --- | --- | --- |
-| SQ1 | **FM9 compares the stored values with the draft, but the daemon cleans the text** (NT1, NT3). A text typed without a final line break is stored with one, so a save that worked doesn't "equal the draft" and shows FM-18 and "Saved now". Should the comparison allow for NT1 and NT3? | A draft already in stored form (T-M5-120) |
-| SQ2 | **Show more has no tie to the change on screen.** OC1's `after` takes no `live` or `last`, so a later part can describe another change. HC8 names only `staleChange` and `memory.status` | Another `live` or `last` in a part is treated as HC8, and parts never mix (T-M5-53) |
-| SQ3 | **LN1 sets no limit, and M4 WT4 refuses over 30 links, or 50 items, with no reason.** The user would see PB-80, "Something went wrong". 20 `open` and 10 `conflicts` are M2's limits. Should the form stop adding, or say PB-3 itself? | PB-80 (T-M5-132) |
-| SQ4 | **A Restore form whose memory changes sides.** While it is open, the deleted memory is restored elsewhere, or the existing one is deleted elsewhere. FM7's FM-16 would switch off a restore that is still possible, and M4 OP9 refuses a `parent` for a memory that exists | No `parent` is sent with `deleted: false`; the words aren't asserted (T-M5-150) |
-| SQ5 | **Other open drafts after this window's own write.** FM8 says FM7 never runs against the window's own save. Then a draft of another memory keeps the old base, and its Save gets FM-14, "changed somewhere else", which isn't true | Other drafts take the new commit with no line (T-M5-119) |
-| SQ6 | **Text a Markdown parser drops inside constructs ES5 allows.** A table row's extra cells are dropped when drawn. U+0000 becomes U+FFFD, and a leading U+FEFF and a lone CR vanish, before anything can be escaped. Backslashes of `\*` vanish. `~~x~~` and `- [x]` aren't on the list or named. M4 DI2 says formatted only when nothing is left out | All of them open "As written" (T-M5-82) |
-| SQ7 | **Strings that are missing from the appendix:** labels for evidence's fields and words for its `source` values (ND8, and MX7 forbids the raw names); "this path was cut" (HC3, M4's `cut` and `pathCut`); PB-86 when `outsideUnreadable` has no `path` (it is optional) | No raw name; the rest not asserted (T-M5-47) |
-| SQ8 | **Code-reference states ND4 doesn't settle.** (a) `commitGone` with the file found at the tip: is ND-21 shown beside ND-24? (b) A reference with no branch whose file is gone at its commit is neither `stale` nor `commitGone`, so ND4 says "Found". (c) `commitMissing` gives ND-31 as well as ND-24. (d) How `tips.ref` (`refs/remotes/origin/main`) becomes `<branch>` | Only: ND-24 shows, "Found" never shows for a commit that is gone with no branch, and no `refs/` (T-M5-42) |
-| SQ9 | **TR-13 when the list's check answers, but some references are `unchecked`** (no folder, timed out). TR8 shows it only if the check "didn't finish", so the list would say nothing | Only a refused check is asserted (T-M5-34) |
-| SQ10 | **Drafts that can't be reached.** Edit is disabled while held (LD8), and a memory deleted elsewhere has no page (FM-16). Once the user has left such a form, nothing opens it again to copy the text, against MX6 | The buttons that open forms count as writing buttons and are off (T-M5-22); re-opening isn't asserted |
-| SQ11 | **Accept after `checkOutside` fails with -32603 or an unknown reason.** HC6 keeps it on "only" for four causes, but HC5 shows HC-17, which says svapna checks again on accept | Not asserted; only the named causes are (T-M5-58) |
-| SQ12 | **FM-15 and FM-18: "under each field that differs".** Differs from the draft (so the user's own edits show too), or only fields changed elsewhere? | Fields that differ in both senses (T-M5-114, 120) |
-| SQ13 | **"<n> memories" on a project's page** (KB5): with the user memories it shows, or without? And what is announced for a page that isn't a list? | The user page only (T-M5-98) |
-| SQ14 | **MX4 says no cut part is out of reach,** but these are: unexpected files past 100, an unexpected path over 200 characters (no diff shows it whole), history past 200 versions, deleted memories past 1,000, linked-from past 200, projects past 1,000. Is "says so" enough there? | Each says so (T-M5-23, 53) |
-| SQ15 | **SN4 in other chats.** Does the notice show in the new-chat view before a chat exists, and in an onboarding chat, which never uses memory? | Only a chat with no task (T-M5-27) |
-| SQ16 | **`chatNotices.more`** (over 200) has no words in M5 | Not asserted |
-| SQ17 | **Back to a list:** KB2 needs the row that was left, so the opened branches and the filter must be kept. The spec says so only for a re-read | Kept (T-M5-07) |
-| SQ18 | **Save on the link and Group forms:** off with nothing changed, with a blank heading title, with 0 or more than 20 entries? FM5 covers FM1's form | Off at 0 and past 20 entries; the rest not asserted (T-M5-135) |
-| SQ19 | **Draft keys.** FM6 says both "one per memory" and "the form, the scope and the memory". Where does an Add draft, or a restore of a deleted memory, show "Unsaved changes"? Which key has an Add draft from a project's page with "All projects" chosen? | One per form and memory (T-M5-112) |
-| SQ20 | **Kind after Where changes,** when the user hasn't picked one: does it follow VD4's default for the new scope? | Only a picked kind is asserted (T-M5-104) |
-| SQ21 | **Add saved after the user left the form:** does the new memory's page still open? | No (T-M5-106) |
-| SQ22 | **An outside version "opens" as written.** Can the user switch to Formatted? | Only how it opens (T-M5-46) |
-| SQ23 | **Accept with `more` above 0.** HC6 doesn't list it, so a change can be accepted before its last files were shown | On (T-M5-60) |
-| SQ24 | **Divider links while `starting` or disconnected** | Not asserted |
-| SQ25 | **The format of times and dates,** local or UTC, isn't given | Not raw, not empty (conventions) |
+| SQ26 | **"Unsaved drafts" (FM6).** (a) LD7 shows the card, UN or SN3 alone while `unavailable`, or held with nothing accepted, so there is no list and no row. Does TR-16 show there with every draft, as LD8's "opens in every state" needs? (b) What is the entry called for an Add draft with no title yet? No string says | Every draft can be opened there, and the untitled entry has some text (T-M5-162) |
+| SQ27 | **ND4 when the file is at the tip but its name couldn't be checked** (`atTip: present`, `symbol` unchecked). "`atTip` is `present`: ND-21" and "`unchecked`: the line for its cause" both fit | The cause's line, never "Found" (T-M5-42) |
