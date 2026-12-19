@@ -1,6 +1,6 @@
 # Spec M2: the memory checker and the code-reference resolver
 
-**Status:** Fable-reviewed together with M3, and Antigravity's review triaged by Fable, 19 Dec 2026 (`fable-m2m3.md`). Fable also ruled on the test agent's 19 questions the same day (`fable-m2m3-testq.md`). Every SETTLED item is applied below and listed under "Settled by the reviewer". One question is with Paril, M2-P1; its default is written in and marked. Only PR2 waits for it. Nothing here waits on a batch 3 question (Q22, Q23, Q25). Paril's batch 2 answers are answers to questions, not approval of this spec. Plain "Qn" means the deep dive's questions. Ids from other specs carry their spec's name: "M1 F9", "P2.1 R5". Plain "Rn" and "An" are the deep dive's settled items. The rule groups defined here have two or three letters: CK, LK, SZ, TX, SC, SE, CR, GR, ST, OUT, NV. M3's rules are cited as "M3 RS5"; M3's spec is `m3-memory-wake.md`.
+**Status:** Fable-reviewed together with M3, and Antigravity's review triaged by Fable, 19 Dec 2026 (`fable-m2m3.md`). Fable also ruled on the test agent's 19 questions the same day (`fable-m2m3-testq.md`). Every SETTLED item is applied below and listed under "Settled by the reviewer". Paril decided M2-P1 (a) on 19 Dec. No question here is open. Paril's batch 2 answers are answers to questions, not approval of this spec. Plain "Qn" means the deep dive's questions. Ids from other specs carry their spec's name: "M1 F9", "P2.1 R5". Plain "Rn" and "An" are the deep dive's settled items. The rule groups defined here have two or three letters: CK, LK, SZ, TX, SC, SE, CR, GR, ST, OUT, NV. M3's rules are cited as "M3 RS5"; M3's spec is `m3-memory-wake.md`.
 
 **Package:** M2 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 2, 3, 4, 5, 7 and 12; Paril's Q4 to Q7, Q20 and Q26 (18 Dec), and Q9, Q10, Q11, Q19 and Q21 (19 Dec). **Settled items built on:** R3 to R5, R7, R8, R15, R19; A1, A3, A11, A14, A16 to A18; P-S2, P-S6, P-S8, P-S16, P-S20, P-S24, P-K2, P-K3 (on Paril's veto list). **Builds on:** [M1](m1-memory-repo.md) (the format F, tombstones T, the hook W5, Checkout mode G8, the version gate G9, interfaces I), P1.2 (S26, S31: a project's `lastKnownPath`), P1.3 V12 (the token estimate), P2.1 R5 (secret file names), P2.3 E3 (the redaction list), A2 I5 (escaping).
 
@@ -179,7 +179,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
 - **CR5 A new ref must exist** (Q11 (a); Q19 (a) as A11 narrows it).
   - **Which refs.** Only refs of files in `nodes/`. A ref is untouched when the base has a ref equal to it in all four fields, under the same id, in `nodes/` or `bench/`. Order doesn't count. Any other ref is new. A restored node has neither file in the base, so all its refs are new.
   - **What passes.** Only `Present` (GR6): the path, and the symbol when given, exist at the recorded commit.
-  - **What blocks.** Any other result is `codeRefNotFound { path, index, result }`. `Unchecked` blocks too, and a new ref with no result at all counts as not checked (pending Paril, M2-P1). A new ref that fails CR1 to CR4, TX or SZ gets only that problem, never `codeRefNotFound` as well.
+  - **What blocks.** Any other result is `codeRefNotFound { path, index, result }`. `Unchecked` blocks too, and a new ref with no result at all counts as not checked (M2-P1 (a), Paril 19 Dec). A new ref that fails CR1 to CR4, TX or SZ gets only that problem, never `codeRefNotFound` as well.
   - **An untouched ref never blocks,** whatever its state (A11). ST reports it.
 - **CR6 Gathering** (P-S16). `new_refs(changes, base, values) -> Vec<(ProjectId, CodeRef)>` names the refs a write must check. It leaves out a new ref whose `path`, `symbol` or `branch` holds a redaction value or SE4's marker. Such a ref gets no result, and the checker reports it as `secret` only (CR5's rule). It also returns only refs that pass GR11's rules; the checker reports the others under their own codes. The caller passes them to GR6 before calling `write` or `acknowledge`, while holding no memory lock. If the base moved meanwhile, M1 refuses the write (`staleBase`, `staleAcknowledge`), so results never apply to the wrong tree.
 - **CR7 When the user is stuck.** A restore or an edit can fail CR5 because the commit has gone or the folder is missing. Removing that ref always clears it. What the app offers is M4's and M5's.
@@ -400,7 +400,7 @@ Temporary svapna homes and fixture repos. No model calls and no network.
   - Each refused `path`, `branch` and `commit` form in CR2 and CR3 starts no process. Values that look like options are refused, or have no effect as a `path` or `symbol`.
   - Each GR6 result from a real fixture: `Present` for a file, a folder and a symbol; the others one by one. A path that differs only in letter case is `PathMissing`.
   - After a rebase and `gc`, an edit of a node's title passes with its old ref untouched. Adding a ref to the gone commit is refused. A restored node with such a ref is refused, and passes with the ref removed (A11).
-  - (pending Paril, M2-P1) A new ref is refused as not checked when the checkout is missing, not git, mismatched or timed out.
+  - (M2-P1) A new ref is refused as not checked when the checkout is missing, not git, mismatched or timed out.
   - An acknowledge with no `last` accepts refs whose commit has gone (CK6).
   - A 40-character id in a SHA-256 repo, and a tag's id, are `CommitMissing`.
   - In a partial clone with the content missing, the result is `Unchecked`, not missing, for a path and for a symbol.
@@ -449,7 +449,7 @@ Temporary svapna homes and fixture repos. No model calls and no network.
 
 ## For Paril
 
-**M2-P1. A new code reference svapna couldn't check.**
+**M2-P1. A new code reference svapna couldn't check: decided, (a)** (Paril, 19 Dec). Kept here with its options:
 - *Part of svapna:* saving a memory in the Memory View when it adds or changes a code reference. Also a restore, and acknowledging an outside change.
 - *Why it came up:* two decided lines pull apart. Q11 (a) says a reference "must resolve at its recorded commit to be written". Q19 (a) lists "an unreachable checkout" among the things that only warn.
 - *When it happens:* the project folder is missing or moved, the folder isn't a git repo, git fails or takes over 30 seconds, or the file's content was never downloaded (a partial clone). References already stored never block (A11).
@@ -457,7 +457,7 @@ Temporary svapna homes and fixture repos. No model calls and no network.
   - (a) Refuse the save. The problem says the reference couldn't be checked. Removing that reference always lets the save through (CR7). Every stored reference has then been seen to exist once, which V2.5's "code-verified" test can build on.
   - (b) Save it, and show the reference as "unchecked" in the Memory View. Less friction for a restore while the folder is away. A stored reference then proves nothing, and the free symbol shortcut (ST5) must go.
 - *Fable recommends (a).* In V2.4 a user can only make a reference from the checkout's HEAD, so the folder is there anyway. The cases left are a restore and an acknowledge, and both have a way out.
-- CR5 is written as (a), the provisional default (pending Paril, M2-P1). Under (b), CR5's "What blocks" loses `Unchecked`, and ST5's second bullet is deleted. Only PR2 is affected.
+- *Decided: (a).* The save is refused and says why, and removing the reference lets it through (CR5, CR7, ST5).
 
 One effect of an answer already given: a secret refusal names the variable and has no "save anyway" (Q21 (a); SE1).
 
@@ -468,14 +468,14 @@ One effect of an answer already given: a secret refusal names the variable and h
 | | Default | Ruling |
 |---|---|---|
 | DF1 | Joiners allowed singly; the wider character list; the tab | Changed: joiners confirmed, list widened, tab refused (TX) |
-| DF2 | "Not checked" blocks a new ref, and never with no base | The first half goes to Paril (M2-P1). The second is confirmed (CK6) |
+| DF2 | "Not checked" blocks a new ref, and never with no base | The first half was Paril's, decided (a) (M2-P1). The second is confirmed (CK6) |
 | DF3 | Secret scan of changed files only; the private-key marker alone is enough | Confirmed, both halves (SE2, SE4) |
 | DF4 | The new numbers | Confirmed: 10 `conflicts` links, the field limits, 100 problems, 30, 20 and 10 seconds, 50,000 cache entries |
 | DF5 | No id disappears, and a delete's tombstone matches its node, at an acknowledge as well | Confirmed (LK8, LK9) |
 | DF6 | Rules only loosen within `v = 1` | Confirmed and widened (CK10, CR2) |
 | DF7 | Checking only what a change can affect | Confirmed, with a proof test (CK7, M2-A1) |
 | DF8 | The renderer in M2 PR1, 600 bytes left for M3's fixed text | Confirmed. The bytes are M3's lines, not JSON (OUT) |
-| DF9 | The same-content shortcut for symbols | Confirmed if Paril picks M2-P1 (a); deleted under (b) (ST5) |
+| DF9 | The same-content shortcut for symbols | Confirmed; Paril picked M2-P1 (a) (ST5) |
 | DF10 | The partial-clone rule through `*.promisor` files | Confirmed with its limits (GR7) |
 | DF11 | `immune = true`, and dream nodes in user scope, refused until V2.5 | Confirmed (SC3, SC5) |
 | DF12 | `origin/HEAD`'s tip as the default; a squash-merged branch followed until deleted | Confirmed (ST2, ST3) |
