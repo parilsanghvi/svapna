@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 use svapna_agent::workspace::{PrepareRequest, Prepared, prepare_clone};
@@ -12,8 +12,12 @@ use svapna_protocol::{CopySkipReason, WorkspaceState};
 
 use crate::w::*;
 
-/// Long enough for a clone on a busy runner, short enough to wait out once.
-const LIMIT: Duration = Duration::from_secs(8);
+/// The limit's clock starts before the clone, so a clone too slow for one is made again under the next.
+const LIMITS: [Duration; 3] = [
+    Duration::from_secs(8),
+    Duration::from_secs(40),
+    Duration::from_secs(200),
+];
 
 const LIST: [&str; 4] = ["t-a/", "t-b/", "t-c/", "t-d/"];
 
@@ -25,8 +29,19 @@ fn four(label: &str) -> W {
     w
 }
 
-fn sleep_until(at: Instant) {
-    std::thread::sleep(at.saturating_duration_since(Instant::now()));
+/// Makes clones under longer and longer limits until one gets to the point where the case lets its limit pass.
+fn under_limit(run: impl Fn(Duration) -> (bool, Done)) -> Done {
+    let mut last = None;
+    for limit in LIMITS {
+        seams::set_copy_timeout(Some(limit));
+        let (reached, done) = run(limit);
+        seams::set_copy_timeout(None);
+        last = Some(done);
+        if reached {
+            break;
+        }
+    }
+    last.expect("a clone")
 }
 
 /// T-O2-20: an I/O error on one file takes its item out whole, lists it as `ioError` and goes on (I10).
@@ -55,28 +70,30 @@ fn t20_limit_inside_an_item() {
     let w = four("t20l");
     let spy = w.lab.spy(&json!({}));
     let env = w.lab.env_with_git(Some(spy.exe.clone()));
-    seams::set_copy_timeout(Some(LIMIT));
-    seams::set_ignored_copy_fault(Some(Box::new({
-        let end = Instant::now() + LIMIT;
-        move |src| {
+    let before = Cell::new(0);
+    let done = under_limit(|limit| {
+        before.set(calls(&spy, "check-ignore").len());
+        let reached = Rc::new(Cell::new(false));
+        let inside = reached.clone();
+        seams::set_ignored_copy_fault(Some(Box::new(move |src| {
             if src.ends_with("t-b/00005") {
-                sleep_until(end + Duration::from_secs(2));
+                inside.set(true);
+                std::thread::sleep(limit);
             }
             None
-        }
-    })));
-    let done = w.copy_in(&env, &LIST);
-    seams::set_ignored_copy_fault(None);
-    seams::set_copy_timeout(None);
+        })));
+        let done = w.attempt(&env, &listing(&LIST));
+        seams::set_ignored_copy_fault(None);
+        (reached.get(), done)
+    });
+    assert_eq!(done.rec.state, WorkspaceState::Ready, "{:?}", done.rec);
+    w.check(&done);
     assert_eq!(done.items(), ["t-a"]);
     assert_eq!(done.skips(), [("t-b", CopySkipReason::CopyStopped)]);
     assert_eq!((done.ignored().more, done.ignored().timed_out), (2, true));
     assert!(!done.ignored().list_failed);
-    assert_eq!(
-        calls(&spy, "check-ignore").len(),
-        2,
-        "a later item was scanned"
-    );
+    let checks = calls(&spy, "check-ignore").len() - before.get();
+    assert_eq!(checks, 2, "a later item was scanned");
     for dir in ["t-b", "t-c", "t-d"] {
         assert!(!done.clone().join(dir).exists(), "{dir}");
     }
@@ -86,12 +103,14 @@ fn t20_limit_inside_an_item() {
 #[test]
 fn t20_limit_is_shared() {
     let w = four("t20s");
-    let end = Instant::now() + LIMIT;
-    seams::set_copy_timeout(Some(LIMIT));
-    let chat = w.lab.chat();
-    let done = w.attempt_for(&w.lab.env, &chat, 0, &|| {
-        sleep_until(end + Duration::from_secs(2));
-        listing(&LIST)
+    let done = under_limit(|limit| {
+        let reached = Cell::new(false);
+        let done = w.attempt_for(&w.lab.env, &w.lab.chat(), 0, &|| {
+            reached.set(true);
+            std::thread::sleep(limit);
+            listing(&LIST)
+        });
+        (reached.get(), done)
     });
     assert_eq!(done.rec.state, WorkspaceState::Ready, "{:?}", done.rec);
     w.check(&done);
@@ -100,11 +119,11 @@ fn t20_limit_is_shared() {
     assert_eq!((report.copied, done.items().len()), (0, 0));
     w.lab.put("src/app.js", "changed\n");
     seams::set_copy_timeout(Some(Duration::from_millis(1)));
-    let done = w.attempt(&w.lab.env, &listing(&LIST));
+    let late = w.attempt(&w.lab.env, &listing(&LIST));
     seams::set_copy_timeout(None);
-    assert_eq!(done.rec.state, WorkspaceState::Failed);
-    assert!(done.rec.path.is_none() && done.rec.copied_items.is_none());
-    assert_eq!(w.clones(), [chat.short().to_string()]);
+    assert_eq!(late.rec.state, WorkspaceState::Failed);
+    assert!(late.rec.path.is_none() && late.rec.copied_items.is_none());
+    assert_eq!(w.clones(), [done.chat.short().to_string()]);
 }
 
 /// T-O2-20, 64: when git can't list the ignored files nothing is copied, the clone is ready and the report says so (I10, P2).
@@ -268,21 +287,29 @@ fn t71_check_hangs() {
     let w = four("t71h");
     let spy = w.lab.spy(&json!({}));
     let env = w.lab.env_with_git(Some(spy.exe.clone()));
-    let config = spy.dir.join("spy.json");
-    seams::set_copy_timeout(Some(LIMIT));
-    seams::set_ignored_copy_fault(Some(Box::new(move |src: &Path| {
-        if src.ends_with("t-a/00009") {
-            let text = String::from_utf8(read(&config)).expect("utf-8");
-            let text = text.replacen('{', r#"{"hang":"check-ignore","#, 1);
-            std::fs::write(&config, text).expect("spy config");
-        }
-        None
-    })));
-    let done = w.copy_in(&env, &LIST);
-    seams::set_ignored_copy_fault(None);
-    seams::set_copy_timeout(None);
+    let file = spy.dir.join("spy.json");
+    let plain = String::from_utf8(read(&file)).expect("utf-8");
+    let checks = Cell::new(0);
+    let done = under_limit(|_| {
+        std::fs::write(&file, &plain).expect("spy config");
+        let before = calls(&spy, "check-ignore").len();
+        let hang = plain.replacen('{', r#"{"hang":"check-ignore","#, 1);
+        let config = file.clone();
+        seams::set_ignored_copy_fault(Some(Box::new(move |src: &Path| {
+            if src.ends_with("t-a/00009") {
+                std::fs::write(&config, &hang).expect("spy config");
+            }
+            None
+        })));
+        let done = w.attempt(&env, &listing(&LIST));
+        seams::set_ignored_copy_fault(None);
+        checks.set(calls(&spy, "check-ignore").len() - before);
+        (checks.get() == 2, done)
+    });
+    assert_eq!(done.rec.state, WorkspaceState::Ready, "{:?}", done.rec);
+    w.check(&done);
     assert_eq!(done.items(), ["t-a"]);
     assert_eq!(done.skips(), [("t-b", CopySkipReason::CopyStopped)]);
     assert_eq!((done.ignored().more, done.ignored().timed_out), (2, true));
-    assert_eq!(calls(&spy, "check-ignore").len(), 2);
+    assert_eq!(checks.get(), 2);
 }

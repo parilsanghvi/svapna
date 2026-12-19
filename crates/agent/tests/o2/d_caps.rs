@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use svapna_agent::seams;
@@ -266,7 +267,46 @@ fn o2_heavy_file_cap() {
     assert_eq!(calls(&spy, "check-ignore").len(), 2);
 }
 
-/// T-O2-70 (HEAVY): a whole preparation with each of K2's trees copied stays under three times K2's copy median for the lab's drive, best of five (O2-A6).
+/// When preparation logged that the ignored copy was over, its first line after the copy.
+#[derive(Clone, Default)]
+struct CopyEnd(Arc<Mutex<Option<Instant>>>);
+
+struct IsCopyLine(bool);
+
+impl tracing::field::Visit for IsCopyLine {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        self.0 |= field.name() == "message" && format!("{value:?}") == "ignored files copied";
+    }
+}
+
+impl tracing::Subscriber for CopyEnd {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        let now = Instant::now();
+        let mut line = IsCopyLine(false);
+        event.record(&mut line);
+        if line.0 {
+            *self.0.lock().expect("the end") = Some(now);
+        }
+    }
+
+    fn enter(&self, _: &tracing::span::Id) {}
+
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+/// T-O2-70 (HEAVY): the copy step, scan and copy together, stays under three times K2's median for each tree on the lab's drive, best of five (O2-A6).
 #[test]
 #[ignore = "o2_heavy: on demand on the dev PC, 32,000 files"]
 fn o2_heavy_times() {
@@ -282,14 +322,21 @@ fn o2_heavy_times() {
         ("t-tiny", [12.6, 24.4]),
     ] {
         let time = |_| {
-            let from = Instant::now();
-            let done = w.attempt(&w.lab.env, &listing(&[folder]));
-            let took = from.elapsed().as_secs_f64();
+            let from = Cell::new(None);
+            let end = CopyEnd::default();
+            let done = tracing::subscriber::with_default(end.clone(), || {
+                w.attempt_for(&w.lab.env, &w.lab.chat(), 0, &|| {
+                    from.set(Some(Instant::now()));
+                    listing(&[folder])
+                })
+            });
             assert_eq!(done.items(), [folder]);
-            took
+            let end = end.0.lock().expect("the end").expect("the copy's log line");
+            (end - from.get().expect("the config was read")).as_secs_f64()
         };
-        let best = (0..5).map(time).fold(f64::MAX, f64::min);
-        println!("{folder}: best of five {best:.1} s");
+        let times: Vec<f64> = (0..5).map(time).collect();
+        let best = times.iter().copied().fold(f64::MAX, f64::min);
+        println!("{folder}: best {best:.1} s of {times:.1?}");
         if best >= 3.0 * medians[usize::from(system)] {
             slow.push((folder, best));
         }
