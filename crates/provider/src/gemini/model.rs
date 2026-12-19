@@ -38,12 +38,12 @@ const DECIDE_ONLY: ModelCapabilities = ModelCapabilities {
     default_thinking_level: None,
 };
 
-/// The capability table (I6); hydrogen's context and TPM stay unknown until read in AI Studio (`docs/versions.md`).
+/// The capability table (I6); Helium's documented context is left out until O5 K9's ceiling is settled (`docs/versions.md`).
 const TABLE: &[(&str, ModelCapabilities)] = &[
     (
         DEFAULT_WAKE_MODEL,
         ModelCapabilities {
-            context_tokens: Some(1_048_576),
+            context_tokens: None,
             tools: true,
             images: false,
             input_tpm: None,

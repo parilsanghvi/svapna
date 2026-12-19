@@ -201,7 +201,7 @@ The judge on A2 F2's `FakeProvider` (scripted answers, errors and delays on the 
 
 Fable settled every contradiction the draft listed (see the next section). One gap remains open:
 
-- **The input TPM limit is unknown.** `gemini-helium`'s context is in the table (1,048,576), but its TPM isn't, and both are unknown for `gemini-4-hydrogen` (`crates/provider/src/gemini/model.rs`, `docs/versions.md`). Until they are recorded, K9 uses its fixed 100,000-token ceiling for it, so an oversized request is still never sent; a request under the ceiling but over the real limit sends one request, which the provider refuses and V6 records as `couldNotRun`. The real limit is checked and recorded when PR1 is built (K9).
+- **Helium's input limit is not in the table.** `gemini-helium`'s context (documented as 1,048,576 tokens) and TPM are both left unknown in the table (`crates/provider/src/gemini/model.rs`, `docs/versions.md`). Until they are recorded, K9 uses its fixed 100,000-token ceiling for it, so an oversized request is still never sent; a request under the ceiling but over the real limit sends one request, which the provider refuses and V6 records as `couldNotRun`. The real limit is checked and recorded when PR1 is built (K9).
 
 ## Settled by the reviewer (Fable, 18 Dec; on Paril's veto list)
 
