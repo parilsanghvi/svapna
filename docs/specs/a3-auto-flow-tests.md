@@ -858,7 +858,7 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 
 **T-A3-86 Config warnings reported together; no wake fallback for judge roles**
 - Verifies: P-CW, U5, A2 R1, R3, P1.2 C3, S12, S14 (Q22).
-- [D] Config: `models.wake = "gemini-x-test"`, judge roles unset: the real judge's requests (FP) use `gemini-decision-1` (decide) and `gemini-4-hydrogen` (strong), never `gemini-x-test`.
+- [D] Config: `models.wake = "gemini-x-test"`, and apart `"gemini-4-hydrogen"`, judge roles unset: the real judge's requests (FP) use `gemini-decision-2` (decide) and `gemini-helium` (strong), never the `models.wake` model.
 - [D] Config: `models.judgeLight` an invalid name (store warning) and `models.judgeStrong = "gemini-decision-1"` (A2 R3's warning): a new connection gets both warnings in the config warnings it receives on connect, each once, naming `models.judgeLight` and `models.judgeStrong`.
 - Runs: [D].
 
