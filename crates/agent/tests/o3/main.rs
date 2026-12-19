@@ -26,12 +26,7 @@ mod env {
     }
 }
 
-/// The text helpers the included `output` module takes from the crate.
-mod tools {
-    #[path = "../../../src/tools/text.rs"]
-    #[expect(dead_code, reason = "the output module uses two of them")]
-    pub mod text;
-}
+mod tools;
 
 mod a_output;
 mod b_texts;
