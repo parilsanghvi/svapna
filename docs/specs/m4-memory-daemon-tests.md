@@ -1385,4 +1385,4 @@ Open, for the planner and Fable:
 
 | TQ | Question | Default tested | Cases |
 | --- | --- | --- | --- |
-| TQ20 | TQ14 made `commit` optional in `checkCodeRefs`. A view opened with nothing accepted sends none, but another window may have accepted the change by then. What does a request with no `commit` get while there is an accepted one? | `staleView` with the current commit, so the view reads again | 146 |
+| TQ20 | TQ14 made `commit` optional in `checkCodeRefs`. A view opened with nothing accepted sends none, but another window may have accepted the change by then. What does a request with no `commit` get while there is an accepted one? | `staleView` with the current commit, so the view reads again. Confirmed by Fable (CC1) | 146 |

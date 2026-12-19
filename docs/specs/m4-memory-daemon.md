@@ -329,7 +329,7 @@ A `parent` is `root` or the id of a memory in the same scope. A parent in anothe
 - **CC1 `memory.checkCodeRefs { projectId, commit?, id?, checkId }`** returns `{ commit?, refs, tips }` (P-K3, M2 ST4 to M2 ST7).
   - Without `id` it is the whole project's check: paths and commits, no symbol search, 20 seconds in all. The app asks after the view's first paint.
   - With `id` it is one memory's check, symbols included, 10 seconds in all. The app asks after that page paints.
-  - `commit` is the one the view shows. Another one is `staleView`, with the current commit. With nothing accepted yet, `commit` is left out of the request and of the answer.
+  - `commit` is the one the view shows. Another one is `staleView`, with the current commit. With nothing accepted yet, `commit` is left out of the request and of the answer. A request with no `commit` is answered with empty lists only while nothing is accepted. Once there is a commit, it is `staleView` with that commit.
 - **CC2 One reference.** `refs` is `{ id, index, atCommit, atTip, symbol, tip?, cause?, stale, commitGone }`: M2 ST6's states, with `stale` and `commitGone` worked out by the daemon as M2 ST6 defines them. `index` is the reference's place in the memory's list. `tip` is an index into `tips`, a list of `{ ref, commit }`, so a branch name is sent once. `refs` is ordered by id, then `index`.
 - **CC3 Only a warning** (Q11 (a)). The result reaches the Memory View and nothing else. It is never stored, never shown to the agent and never blocks a save.
 - **CC4 Never on its own.** The daemon never starts a check at start, at a task open or on a timer (A11).
@@ -624,6 +624,7 @@ M5's eight "For M4" items: 1, 3, 6 and 8 are in M4-15, 2 in M4-10, 4 in M4-16 (w
 | TQ17 (a failed tidy) | HK3 |
 | TQ18 (fields the user may not send) | WR6 |
 | TQ19 (`reasonKind`) | CN4 |
+| TQ20 (`checkCodeRefs` with no `commit`) | CC1 |
 | M1 tests Q42 (`at` is optional) | RD5 |
 
 ### Carried from earlier reviews (on Paril's veto list)
