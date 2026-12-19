@@ -60,6 +60,8 @@ pub struct ProjectConfigEvent {
     pub state: ProjectConfigState,
     /// The file's hash now.
     pub hash: Option<String>,
+    /// Whether a `set` changed what the gate runs or judges by; false for the other causes (O3-P1).
+    pub gate_config_changed: bool,
 }
 
 /// Told of every change (I3), under the project's lock, so it must not call the book back.
@@ -311,6 +313,15 @@ fn new_text(
     }
 }
 
+/// Whether a value the gate runs or judges by differs (O3 W3).
+fn gate_config_differs(a: &ProjectConfig, b: &ProjectConfig) -> bool {
+    a.test != b.test
+        || a.constraint != b.constraint
+        || a.criteria != b.criteria
+        || a.test_files != b.test_files
+        || a.check_config != b.check_config
+}
+
 fn invalid(problem: ConfigProblem) -> ProjectConfigError {
     ProjectConfigError::Invalid {
         field: problem.field,
@@ -389,7 +400,13 @@ impl ProjectConfigBook {
     }
 
     /// Tells and logs a write, an acknowledge, or a read that found another state or hash; a first `ok` is not told (I3, P4, R2).
-    fn notify(&self, project: &ProjectId, p: &mut Project, cause: ProjectConfigCause) {
+    fn notify(
+        &self,
+        project: &ProjectId,
+        p: &mut Project,
+        cause: ProjectConfigCause,
+        gate_config_changed: bool,
+    ) {
         let now = (p.state(), p.hash());
         let told = match &p.told {
             _ if cause != ProjectConfigCause::Read => true,
@@ -419,6 +436,7 @@ impl ProjectConfigBook {
             cause,
             state,
             hash,
+            gate_config_changed,
         };
         for listener in listeners {
             listener(&event);
@@ -488,7 +506,7 @@ impl ProjectConfigBook {
             hash,
             content,
         });
-        self.notify(project, p, ProjectConfigCause::Read);
+        self.notify(project, p, ProjectConfigCause::Read, false);
         read.ok().flatten()
     }
 
@@ -599,6 +617,7 @@ impl ProjectConfigBook {
         let (text, parsed) = new_text(bytes.as_deref(), &current, &config)?;
         write_file_whole(&self.file(project), text.as_bytes())
             .map_err(ProjectConfigError::Store)?;
+        let gate_config_changed = gate_config_differs(&current, &config);
         let hash = sha256_hex(text.as_bytes());
         let recorded = Recorded {
             hash: hash.clone(),
@@ -610,7 +629,12 @@ impl ProjectConfigBook {
             hash: Some(hash.clone()),
             content: Content::Usable(parsed),
         });
-        self.notify(project, &mut p, ProjectConfigCause::Set);
+        self.notify(
+            project,
+            &mut p,
+            ProjectConfigCause::Set,
+            gate_config_changed,
+        );
         Ok(hash)
     }
 
@@ -640,7 +664,7 @@ impl ProjectConfigBook {
             .unwrap_or_default();
         let file = p.hash().map(|hash| (Recorded { hash, config }, text));
         self.record(project, &mut p, file);
-        self.notify(project, &mut p, ProjectConfigCause::Acknowledged);
+        self.notify(project, &mut p, ProjectConfigCause::Acknowledged, false);
         Ok(())
     }
 }
