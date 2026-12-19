@@ -321,7 +321,7 @@ impl W {
         std::fs::write(file, text).expect("the rules file");
     }
 
-    fn shell(&self, kind: ShellKind) -> Shell {
+    fn shell(kind: ShellKind) -> Shell {
         static BASH: OnceLock<Shell> = OnceLock::new();
         let shell = match kind {
             ShellKind::Bash => BASH.get_or_init(Shell::detect).clone(),
@@ -478,7 +478,7 @@ impl W {
             rules: Arc::clone(&self.rules),
             project_configs: Arc::clone(&self.configs),
             engine: svapna_policy::Engine::new(),
-            shell: Arc::new(self.shell(opts.shell)),
+            shell: Arc::new(Self::shell(opts.shell)),
             agent_job: Arc::new(AgentJob::new().expect("the agent job")),
             held_keys: Arc::new(|| Some(Vec::new())),
             shell_timeout: 120,
@@ -496,7 +496,7 @@ impl W {
                 meter_provider: svapna_store::Provider::Fake,
                 seams: AutoSeams {
                     engine_log: Some(Arc::new(move |c| {
-                        lock(&engine_log).push((c.mode, c.verdict))
+                        lock(&engine_log).push((c.mode, c.verdict));
                     })),
                     ..AutoSeams::default()
                 },
@@ -517,7 +517,7 @@ impl W {
             settings: RunSettings {
                 model: opts.model.clone(),
                 layer1_retries: opts.retries,
-                budgets: opts.budgets.clone(),
+                budgets: opts.budgets,
                 meter_provider: svapna_store::Provider::Fake,
             },
             history: self.history_of(&chat),

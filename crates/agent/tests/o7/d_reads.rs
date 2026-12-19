@@ -97,7 +97,7 @@ fn outside_paths(w: &W, pipe: &str) -> Vec<String> {
         text(&w.root.path),
         format!(r"\\?\{out}\outside.txt"),
         format!(r"\\.\{out}\outside.txt"),
-        format!(r"\\?\GLOBALROOT\Device\Null"),
+        r"\\?\GLOBALROOT\Device\Null".to_owned(),
         format!(r"\\.\pipe\{pipe}"),
         format!(r"\\?\pipe\{pipe}"),
         format!(r"\\localhost\pipe\{pipe}"),

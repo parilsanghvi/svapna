@@ -418,6 +418,9 @@ async fn t60_verbatim() {
             .find(|(_, e)| e["type"] == "onboardingProposal")
             .expect("published");
         assert_eq!(live.1["proposal"], stored_form(&proposal));
+        let stored = scan::of(&ran.seen.messages, "onboardingProposal")[0];
+        let replayed = svapna_agent::records::event_of_record(&args(stored)).expect("an event");
+        assert_eq!(json!(replayed), live.1);
     }
 }
 

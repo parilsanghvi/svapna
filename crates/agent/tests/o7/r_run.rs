@@ -98,7 +98,7 @@ async fn t24_the_system_instruction() {
     assert_eq!(system_text(&ran.seen.requests[0]), text.trim_end());
     assert_eq!(ran.seen.tasks[0]["systemPromptVersion"], 1);
 
-    let set = ProjectConfig {
+    let config = ProjectConfig {
         test: vec![ProjectCheck {
             name: "t".to_owned(),
             command: "node t.js CFGMARK".to_owned(),
@@ -108,7 +108,9 @@ async fn t24_the_system_instruction() {
         criteria: "CRITMARK".to_owned(),
         ..ProjectConfig::default()
     };
-    w.configs.set(&w.project, None, &set).expect("the config");
+    w.configs
+        .set(&w.project, None, &config)
+        .expect("the config");
     let again = w.ob(vec![one(pr(pv()))]).await;
     assert_eq!(
         system_text(&again.seen.requests[0]),

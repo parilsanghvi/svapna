@@ -130,13 +130,16 @@ async fn t37_a_refused_proposal() {
     ran.proposed(&pv(), 1);
 }
 
+/// The last turn, each call's result (`None`: any error), and the proposal it ends with.
+type LastTurn = (Vec<C>, Vec<Option<Res>>, Option<Value>);
+
 /// T-O7-38 (R9): on the last call only proposals run, until one passes.
 #[tokio::test]
 async fn t38_the_last_call() {
     let w = W::r("t38");
     let read = || rf("README.md");
     let late = || not_run(NR_L);
-    let rows: Vec<(Vec<C>, Vec<Option<Res>>, Option<Value>)> = vec![
+    let rows: Vec<LastTurn> = vec![
         (
             vec![read(), pr(pv())],
             vec![Some(late()), Some(ok())],
