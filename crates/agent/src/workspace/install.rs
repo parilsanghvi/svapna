@@ -145,10 +145,6 @@ fn log_record(
     }
     record.insert("configHash".to_owned(), json!(config_hash));
     if let Some((ran, shell)) = ran {
-        let shell = match shell {
-            ShellKind::Bash => "bash",
-            ShellKind::Powershell => "powershell",
-        };
         record.insert("shell".to_owned(), json!(shell));
         record.insert("durationMs".to_owned(), json!(result.duration_ms));
         record.insert("output".to_owned(), json!(ran.log_text));
