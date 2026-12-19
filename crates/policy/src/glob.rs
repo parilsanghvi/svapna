@@ -154,7 +154,8 @@ fn component_matches(toks: &[Tok], key: &str) -> bool {
 }
 
 /// Whether `text` is a glob a project config may hold: one that compiles and stays below the clone root (O1 C4).
-pub(crate) fn validate_repo_glob(text: &str) -> bool {
+#[must_use]
+pub fn validate_repo_glob(text: &str) -> bool {
     let body = text.strip_prefix(is_sep).unwrap_or(text);
     let body = body.strip_suffix(is_sep).unwrap_or(body);
     text.trim() == text

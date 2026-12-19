@@ -16,6 +16,7 @@ pub use context::{
     Context, EntryKind, EnvVars, KnownRun, MountTable, PathFacts, ResolveError, Resolver,
 };
 pub use engine::{Engine, EngineOptions, Input};
+pub use glob::validate_repo_glob;
 pub use guard::{
     Cause, Change, ChangeStatus, ConfigEdit, ConfigEdits, GateFlag, GateLists, GuardInput,
     GuardResult, InvalidGateGlob, SurfaceChange, SurfaceClass, has_test_files, test_change_guard,
