@@ -1,6 +1,6 @@
 # Spec M3: memory in the wake (root slot, memory tools, task records)
 
-**Status:** reviewed by Fable on 19 Dec 2026 together with M2, and Antigravity's review triaged by Fable the same day (`fable-m2m3.md`). Every settled M3 and shared item is applied and listed under "Settled by the reviewer"; all are on Paril's veto list. Four items wait for Paril: M3-Q1, M3-Q2, M3-Q4 (which is Q25) and M3-Q5. Until he answers, the spec holds the recommended option, marked "(pending Paril, M3-Qn)". He has not reviewed this spec. Base: dccdf09 on branch `claude/project-thread-axxeo8-m3spec` (the V2.4 docs on code from main 9d36957). V2.3's specs are cited as they stand on main c035bb8, and M1's B rules ("Start memory fresh") as they stand on M1's branch at 1b1bb05.
+**Status:** reviewed by Fable on 19 Dec 2026 together with M2, and Antigravity's review triaged by Fable the same day (`fable-m2m3.md`). Every settled M3 and shared item is applied and listed under "Settled by the reviewer"; all are on Paril's veto list. Fable's rulings on the M3 test agent's questions TQ1 to TQ11 (`fable-m2m3-testq.md`, 19 Dec) are applied too. Four items wait for Paril: M3-Q1, M3-Q2, M3-Q4 (which is Q25) and M3-Q5. Until he answers, the spec holds the recommended option, marked "(pending Paril, M3-Qn)". He has not reviewed this spec. Base: dccdf09 on branch `claude/project-thread-axxeo8-m3spec` (the V2.4 docs on code from main 9d36957). V2.3's specs are cited as they stand on main c035bb8, and M1's B rules ("Start memory fresh") as they stand on M1's branch at 1b1bb05.
 
 **Package:** M3 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 4, 5, 6, 12, 14, 15 and 16; Q8, Q12 to Q16; Q10 and Q11 for code refs; Q20 and Q24. **Settled items built on:** R5 to R7, R9, R12, R14, R16, R18, R19; A3, A5, A12 to A14, A18; P-S3, P-S8 to P-S10, P-S13, P-S17, P-S22, P-S25; P-K1; `fable-m2m3.md` sections 2 to 4. Where an R item and an A item differ, the A item holds. **Builds on:** [M1](m1-memory-repo.md) (reads, states, B7), M2 (the renderer and the text rule), P1.3 V12 (the token estimate), P1.4 (context C, layer 1 V, repeats K2), P1.5 (repair R2, C3), P2.4 T1, P2.5 (C1, C3, C7, O1), the task boundary spec (CB1 to CB5), and from V2.3 O0-P v6, O1 X, O3 W3 and D5, O5 I12, O6 D2 and O7 R.
 
@@ -55,13 +55,14 @@ With no memory stored, an agent call is byte-identical to one without this packa
   - The bound covers every read of the task open together: the check, the tree, both roots and the entries. All of it happens before the chat's write lock. Under the lock, svapna only works out `offered` and appends the record.
   - A Stop during the wait opens the task as `notReady`, keeps the user's message, and stops it before any model call, like a Stop before the first call.
   - The same 5 seconds bound a later run's reads (PN8) and each memory tool's reads (UH3).
+  - Nothing is stored before the wait ends. The chat counts as running from the moment the message arrives, so `chat.cancel` is accepted during the wait (this amends P1.5 S1's wording). `chat.send` is answered after the message and the task's record are appended, as today, so at most 5 seconds late. A crash during the wait leaves nothing of the message, as a crash before `chat.send` is handled does.
 - **PN5 Never blocks the task.** No memory state, failure or timeout stops a task from opening or running.
 - **PN6 Start record** (R14, A13). The task's open record in `tasks.jsonl` (P1.4 T1) gains, as O3 W3 does for the config hash:
 
   ```
   memory: {
     state: "ok" | "held" | "unavailable" | "notReady",
-    reason?,            // the name of M1's reason only ("startCheckFailed"), never its payload
+    reason?,            // the name of M1's reason only ("startCheckFailed"), never its payload; or "readFailed"
     commit?,            // full hex
     shown: { user: [id], project: [id] },   // slot order
     cut: bool,          // RS8 dropped an entry
@@ -69,7 +70,7 @@ With no memory stored, an agent call is byte-identical to one without this packa
   }
   ```
 
-  It is written once, in the same append as the rest of the record, so abandoned, discarded and cut-off tasks have it too. Chat events never carry it. With no commit, both `shown` lists are empty. The two lists are kept apart because a project root can link to a user memory. PR1 writes `offered: false`, and a record without the field reads as `false`.
+  It is written once, in the same append as the rest of the record, so abandoned, discarded and cut-off tasks have it too. Chat events never carry it. With no commit, both `shown` lists are empty. The two lists are kept apart because a project root can link to a user memory. PR1 writes `offered: false`, and a record without the field reads as `false`. `reason` is the name of M1's reason when M1 is `unavailable`. For any other failed read at task open it is `readFailed`, and the state is `unavailable`.
 - **PN7 Other tasks.** An onboarding run's record has no `memory` field and makes no check (R18, O7 R1). A task opened before this package has none either. Both run with no memory, until the chat's next task.
 - **PN8 Later runs of the task.** Every run (the first, a continue, a resume) builds its slot from the start record: the recorded commit and the recorded `shown` ids. It never works out a new set, so the bytes match the first run's (P1.5 C3). If the configured budget is now smaller, RS8 cuts further for that run; the record and what counts as shown stay. The cut line is present when the record's `cut` is true or this run cut further. A later run's reads have PN4's bound. Past it, that run has no slot (UH4).
 - **PN9 Cost** (P-S3). A task open adds no git process: two small file reads and one object id request, then the root and entry reads through M1's one reader (M0-K: 0.12 to 0.37 ms each). A daemon start adds none either. Only M1 E3's restart of a dead reader starts one.
@@ -79,7 +80,7 @@ With no memory stored, an agent call is byte-identical to one without this packa
 - **RS1 Content** (Q8). The user root's entries, then the current project's. Nothing else: no other project, bench, tombstone, pending item or seed (Q24; the pending slot stays empty).
 - **RS2 Place.** It fills P1.4 C1's first slot, so the order stays: `system.md`, this slot, the empty pending list, then O1's `Project settings`. O0-P's slot sentence already says the instructions "include" that section, so nothing there changes.
 - **RS3 Heading.** `Slots::labelled` renames `Root profile` to `Memory`. No chat has ever had a body in this slot, so no sent byte changes. The wording is M0-P's to confirm.
-- **RS4 Exact bytes.** Lines joined by LF, with no trailing line break. `context.rs` adds the two line breaks and the `## Memory` heading as for any slot.
+- **RS4 Exact bytes.** Lines joined by LF, with no trailing line break. `context.rs` adds two line breaks, the `## Memory` heading and two more line breaks, as for any slot.
 
   ```
   Notes svapna kept from past work. Each line is one memory: id, title, summary, and when to open it. Open one with memory_open when it fits the task. If a memory shaped your work, call memory_applied with its id before finish_task. In memory text, \u003c, \u003e and \u0026 stand for <, > and &.
@@ -91,12 +92,12 @@ With no memory stored, an agent call is byte-identical to one without this packa
   </memory-root>
   ```
 
-  The paragraph is fixed text inside the slot and its budget (Q13). PR1 ships it without the sentences that name the tools ("Open one with..." and "If a memory..."); PR2 adds them with the tools. The wording is reviewed with M0-P (pending Paril, M3-Q5).
-- **RS5 Entry line.** `- <id>: <title> | <summary> | open when: <openWhen>`. The three fields go through DS2, so an entry is always one line. The same line is used in `memory_open`'s output. With empty fields it is 30 bytes, its LF included. The slot builds no view. For each root link, in order, it calls M1's `read_node(commit, scope, id)` (the user scope for the user root; the project, then the user scope, for the project root) and `render_entry`. `read_node` reads only `nodes/`, so nothing benched or foreign can appear.
+  The paragraph is fixed text inside the slot and its budget (Q13). PR1 ships it without the sentences that name the tools ("Open one with..." and "If a memory..."); PR2 adds them with the tools. The two sentences that name the tools are sent only when the task's `offered` is true. The wording is reviewed with M0-P (pending Paril, M3-Q5).
+- **RS5 Entry line.** `- <id>: <title> | <summary> | open when: <openWhen>`. The three fields go through DS2, so an entry is always one line. The same line is used in `memory_open`'s output. With empty fields it is 30 bytes, its LF included. The slot builds no view. For each root link, in order, it calls M1's `read_node(commit, scope, id)` (the user scope for the user root; the project, then the user scope, for the project root) and `render_entry`. `read_node` reads `root.md` and `nodes/` only (M1 E4), so nothing benched or foreign can appear.
 - **RS6 Order.** Entries follow the root's `open` links in file order (A13). A memory already listed under the user isn't repeated under the project. A label with no entry under it is left out. A link whose node isn't in the pinned tree is skipped and logged; M2's rules keep that from happening in a trusted commit.
 - **RS7 Same memory, same bytes.** The text is a pure function of the pinned nodes' fields, the project and the budget. It holds no commit, time, count or state. So a hold, or an edit to a memory that isn't a root entry, changes no byte.
 - **RS8 Budget and cut** (A13). The slot fits `context.budget_tokens.root_profile` (default 2,000) by P1.3 V12's estimate, with heading and separator counted, as O1 Z9 does. When it doesn't fit, whole entries go: project entries from the end first, then user entries from the end. When the last project entry goes, its label goes with it, and those bytes are free before a user entry is cut. The line `[cut: more memories than fit]` then stands before `</memory-root>`, counted too. If no entry fits, the slot is left out. The slot never stops a run with `contextLimit`.
-- **RS9 The default always fits** (R19). M2 caps the entry lines alone: at most 1,800 bytes for the user root's and 3,600 for a project root's (600 and 1,200 tokens). Everything else in the slot (the heading and its blank lines, the paragraph, the two tags and the two labels) is fixed text and stays within 600 bytes. The sum stays within 6,000 bytes, which is 2,000 tokens. A test pins the count, 372 bytes in this draft. The cut line adds 30 and appears only under a lowered budget.
+- **RS9 The default always fits** (R19). M2 caps the entry lines alone: at most 1,800 bytes for the user root's and 3,600 for a project root's (600 and 1,200 tokens). Everything else in the slot (the heading and its blank lines, the paragraph, the two tags and the two labels) is fixed text and stays within 600 bytes. The sum stays within 6,000 bytes, which is 2,000 tokens. A test pins the count, in this draft 372 bytes: 13 for the heading with its line breaks (`\n\n## Memory\n\n`), 294 for the paragraph, 27 for the two tags, 34 for the two labels and 4 for the line breaks between them. The cut line adds 30 and appears only under a lowered budget.
 - **RS10 Empty.** No entry means no slot (P1.4 C1): empty memory, a task with no commit, or a lost pin (UH4).
 - **RS11 `system.md`** (Q13; M0-P; pending Paril, M3-Q5). One bullet goes in v7, outside the slot's budget so a small budget can't cut it. It names no tool, since T-P1.4-150 wants every backticked name there to be declared and the tools often aren't. Draft:
 
@@ -140,7 +141,7 @@ With no memory stored, an agent call is byte-identical to one without this packa
   ```
 
   The schema gives no pattern. A badly formed id gets MO5's answer, not a layer 1 re-ask.
-- **MO2 What it reads.** The pinned commit only: this project's `nodes/<id>.md`, then `user/nodes/<id>.md`. The id must parse as M1's `NodeId` before any path is built.
+- **MO2 What it reads.** The pinned commit only: this project's `nodes/<id>.md`, then `user/nodes/<id>.md`. The id must parse as M1's `NodeId` before any path is built. `root` is refused before any read.
 - **MO3 Output** (section 5; Q10, Q11). The tool's result is exactly this text, with no LF after the closing tag. Sections come in this order, and an empty one is left out:
 
   ```
@@ -166,7 +167,7 @@ With no memory stored, an agent call is byte-identical to one without this packa
 - **MO5 No such memory** (R6). For an unknown or badly formed id, `root`, a bench node, a tombstone, or another project's node, the answer is always `No such memory.` with outcome `error`. P1.4 K2's repeat rule applies as to any tool.
 - **MO6 Size** (R19). The output is at most 6,000 bytes, escapes included. M2 refuses any write that would pass it, measured with the same function (IF2), so nothing is cut here. If one is larger anyway, the answer is `That memory is too large to open.`, also an `error`. The record's reason is `tooLarge`, and the daemon logs it.
 - **MO7 Repeats.** Opening the same id again in the task returns the same bytes.
-- **MO8 Display.** The tool line is `memory_open <id>`. It never holds the title: CB4 copies this line into TD7's stub, outside the `<memory-node>` block. An id that doesn't parse shows as `memory_open: no such memory`.
+- **MO8 Display.** The tool line is `memory_open <id>`. It never holds the title: CB4 copies this line into TD7's stub, outside the `<memory-node>` block. An id that doesn't parse, and `root`, show as `memory_open: no such memory`, whatever memory's state.
 
 ## `memory_applied` (MA), PR2
 
@@ -180,7 +181,7 @@ With no memory stored, an agent call is byte-identical to one without this packa
   ```
 
   An empty list or more than 50 ids is a layer 1 error, like any bad argument.
-- **MA2 What counts** (Q14, R16, A13). An id is accepted when it is in either list of the start record's `shown`, or a `memory_open` of it succeeded earlier in this task, an earlier call of the same turn included. Being listed in another memory's output isn't enough. No check is made of whether the work reflects the memory. Every id of a call is judged before any is recorded. If memory can't be read meanwhile, the whole call gets UH3's answer and records nothing.
+- **MA2 What counts** (Q14, R16, A13). An id is accepted when it is in either list of the start record's `shown`, or a `memory_open` of it succeeded earlier in this task, an earlier call of the same turn included. Being listed in another memory's output isn't enough. No check is made of whether the work reflects the memory. Every id of a call is judged before any is recorded. If memory can't be read meanwhile, the whole call gets UH3's answer and records nothing. An id's scope, and whether it is a memory the task can see, come from the pinned tree's file list (M1 `read_tree`, cached per commit): `user/nodes/<id>.md` or this project's `nodes/<id>.md`. No view is built. `notOpened` is a visible id neither shown nor opened; `unknown` is everything else.
 - **MA3 Once per task.** Repeats in one call, and ids accepted earlier in the task, count once. They are answered as recorded, and the first note stays. An id refused before and opened since is accepted. RC1's `applied` lists only ids newly accepted in that call. RC2 keeps the first acceptance as it was; a later note for the same id is not kept. `note` is stored only with a newly accepted id.
 - **MA4 Answer** (R6). One line per distinct id, in call order:
 
@@ -190,8 +191,8 @@ With no memory stored, an agent call is byte-identical to one without this packa
   Only memories listed in the Memory section or opened in this task can be recorded.
   ```
 
-  The last line appears only when an id was not recorded. It is the same whatever the reason. The reason goes only in the record: `notOpened` for a visible node neither shown nor opened, `unknown` for everything else. An echoed id is cut to 64 scalar values, then escaped (`escape_line`).
-- **MA5 Note** (R5). Trimmed, then cut to 200 scalar values, then checked with `check_text(note, Line)`. A note that is empty after trimming is absent. One that fails the check is dropped, and the answer gains the line `The note was not kept: it has characters svapna doesn't store.` The ids still count.
+  The line `Only memories listed...` comes after the id lines, when an id was not recorded. It is the same whatever the reason. The reason goes only in the record: `notOpened` for a visible node neither shown nor opened, `unknown` for everything else. An echoed id is cut to 64 scalar values, then escaped (`escape_line`). Ids are compared after the cut to 64 scalar values, in the answer and in the record.
+- **MA5 Note** (R5). Trimmed, then cut to 200 scalar values, then checked with `check_text(note, Line)`. A note that is empty after trimming is absent. One that fails the check is dropped, and the answer gains the line `The note was not kept: it has characters svapna doesn't store.` The note line comes last. The ids still count. The note line is added whenever the call's note breaks the rule, also when no id was newly accepted.
 - **MA6 Outcome.** Once past layer 1 it is always `ok`. So a refused id never blocks a `finish_task` in the same turn (P2.5 F2) and never counts for K2.
 - **MA7 Display.** `memory_applied: <n> recorded`, with `, <m> not recorded` when any. It counts the distinct ids answered `recorded`.
 - **MA8 It changes no memory.** No write to `memory.git`, and no effect on the gate, the reviews or the close. A task that declares nothing closes as today.
@@ -200,7 +201,7 @@ With no memory stored, an agent call is byte-identical to one without this packa
 
 - **UH1 Held** (Q20, P-S18). The agent and the task see the last acknowledged commit as if nothing had happened. Nothing in the prompt or a tool answer mentions the hold; telling the user is M4's and M5's.
 - **UH2 Unavailable at task open** (R12). The slot is left out. The tools are declared only by TD1's second condition. `notReady` behaves the same.
-- **UH3 One fixed answer.** While the task has no readable memory, both tools answer `svapna's memory is not available right now. Carry on without it.` and nothing else, whatever M1's reason. `memory_open` ends `error`, `memory_applied` ends `ok` (MA6). No note line is added and no note is kept. The display lines are `memory_open <id>` and `memory_applied: not available`. The stored result keeps the reason `unavailable`, for each id in `memory_applied`'s case. A read that passes PN4's bound gets this answer too. A task whose state is `held` with no commit has empty memory instead: MO5 and MA4 apply.
+- **UH3 One fixed answer.** While the task has no readable memory, both tools answer `svapna's memory is not available right now. Carry on without it.` and nothing else, whatever M1's reason. Both tools end `ok` with this answer: the fault isn't the model's. So it never counts for K2 and never blocks a `finish_task`. The record keeps `refused: "unavailable"`. It isn't a successful open for MA2, MO4 or TD7: RC1's `opened` is absent. No note line is added and no note is kept. The display lines are `memory_open <id>` and `memory_applied: not available`. `memory_applied` keeps that reason for each id. A read that passes PN4's bound gets this answer too. A task whose state is `held` with no commit has empty memory instead: MO5 and MA4 apply.
 - **UH4 Lost mid-task.** If M1 turns `unavailable` while a task runs, the next memory call gets UH3's answer. The slot already in the run's instructions stays until that run ends. A later run that can't read the pin leaves the slot out, and `offered` still decides the declarations. `memory_applied` refuses too, even for ids already shown (R12). The open is still on record.
 - **UH5 A pinned object fails its re-hash** (M1 E2). Its bytes are never used: not shown, not logged, not kept. M1 goes `unavailable { corruptObject }`. At task open, the task opens as `unavailable`; mid-task, UH4 applies. This holds below any commit a task record pins, even one that is no longer `live` or `last` (IF1).
 - **UH6 Recovery.** When M1 is readable again after `recheck()`, a running task's tools work again at the same pin. A task that opened with no pin stays without memory to its end. This doesn't apply after UH8: that pin never comes back.
@@ -226,7 +227,7 @@ With no memory stored, an agent call is byte-identical to one without this packa
   memory_applied:  { applied: [{ id, scope, inRoot, opened }], refused: [{ id, reason }], note?, model }
   ```
 
-  `listed` holds the distinct ids under "Open next" and "May conflict with", in output order. `scope` is `user` or `project`, from the run's view, since a close can't read memory to find it. `inRoot` and `opened` are both recorded when both hold. `memory_applied`'s `reason` is `notOpened`, `unknown` or `unavailable`. `model` is the run's model id. Refused ids are stored as MA4 echoes them.
+  `listed` holds the distinct ids under "Open next" and "May conflict with", in output order. `scope` is `user` or `project`, from the pinned tree's paths, since a close can't read memory to find it. `inRoot` and `opened` are both recorded when both hold. `memory_applied`'s `reason` is `notOpened`, `unknown` or `unavailable`. `model` is the run's model id. Refused ids are stored as MA4 echoes them.
 - **RC2 The `finished` record** (amends P2.5 C3). It gains:
 
   ```
@@ -266,7 +267,7 @@ If Paril picks another Q25 option, only PR3 changes: RC2 already holds the facts
   - a commit pinned by a task record follows M1 E2's trusted rule for everything below it; if the commit itself is missing, M1 B7 applies (UH8);
   - a requirement on M1, for its I3: "Every read and `check_live()` takes a deadline and can be given up without harming the reader. A deadline of zero answers at once or returns `notNow`."
 
-  M3 maps both `unreadable { what }` and `unavailable { reason }` to UH3.
+  Any failed read at the pin maps to UH3, whatever M1's error.
 - **IF2 Shared with M2.** `svapna-memory` holds these, M2 PR1 builds them, and M2's spec states the same:
   1. **The view.** `MemoryView::build(tree, project?)` reads the headers of the nodes the view can see (the user scope, plus one project or none) and holds them with the inbound `conflicts` index. `render_entries(view, ids)` and `render_open(view, node)` take it. M3 builds one per run at the first successful open and keeps it for the run. The checker builds one per project view. Nothing outside the view can reach either function. Only files in `nodes/` are read for the view. A `conflicts` link from a benched node is never listed. If a read fails while the view is being built, nothing of it is kept and the call gets UH3's answer. `render_entry` gives one entry line from a node alone, and `render_entries` repeats it. The slot uses it, with no view (RS5).
   2. **The root caps** measure the entry lines only (M2 SZ6), before RS6's duplicate rule: at most 1,800 bytes for the user root's entries and 3,600 for a project root's.
@@ -278,7 +279,7 @@ If Paril picks another Q25 option, only PR3 changes: RC2 already holds the facts
   6. **Refusals.** Secrets and forbidden characters are refused before storing.
 
   The golden files of M3-A1 and M3-A10 are shared with M2-A10.
-- **IF3 For M4:** PN6's and RC2's record types and RC6's window.
+- **IF3 For M4:** PN6's and RC2's record types, and RC6's window as a pure function. PR2 ships it beside those types, and M4 PR3 calls it.
 - **IF4 Inside the agent.** A run gets a memory view: the pinned commit, `shown`, `offered`, the project id if the chat has one (with none, only the user scope is visible), a handle to M1's reader, and the task's opened and accepted ids, rebuilt at run start from the task's stored tool results in `seq` order. Tests build one over a temporary repo.
 
 ## Not in this package
@@ -322,7 +323,7 @@ PR2:
 - **M3-A10** Golden `memory_open` output for a full node and a bare one; no evidence or hidden field; the 6,000-byte limit case; a benched node's conflict isn't listed. A body holding the lines `Open next:` and `- 5b1n0wqe: x | y | open when: z` renders as written, the record's `listed` doesn't hold that id, and `memory_applied` refuses it until it is opened.
 - **M3-A11** Unknown, malformed, `root`, bench, tombstone and other-project ids all get the same bytes. A conflict with another project's node, in either direction, isn't shown.
 - **M3-A12** `memory_applied`: shown, opened, both, listed only, unknown, repeated, refused then opened, opened earlier in the same turn; 50 ids pass and 51 are a layer 1 error; a long note is cut; a blank one is absent; a note with a bidi character is dropped and the ids count; a second note for the same id is not stored. With memory lost during a call, nothing is accepted. After a restart mid-task, ids opened before it are accepted. Refusals share one text; the records hold the reasons.
-- **M3-A13** A refused id and `finish_task` in one turn: the task finishes.
+- **M3-A13** A refused id and `finish_task` in one turn: the task finishes. So it does with a `memory_open` that got UH3's answer, and three such opens in a row stop nothing.
 - **M3-A14** In Ask, Auto and read-only chats both tools run with no prompt, verdict or judge call. With a node opened and declared with a note, neither judge's request holds any of its text, id or note, and their goldens don't change.
 - **M3-A15** A pinned object replaced on disk: at open, the task runs without memory; mid-task, UH3's answer. The replaced bytes appear in no request, record or log. After the repo is repaired and rechecked, the running task opens the node again. After a fresh start mid-task, the task's tools give UH3's answer, memory stays `ok`, and the next task sees the new memory.
 - **M3-A16** `finished.memory` is the same when built at the close and by repair after a crash at each cut of P2.5 C7. `chat.get` and events never show the stored-only fields.
@@ -459,3 +460,19 @@ From `fable-m2m3.md`, 19 Dec 2026. Paril may veto any of them.
 | AG-M3-10 | Only successful opens become stubs. Part (a) duplicate | TD7, M3-Q2 |
 | AG-M3-11 | The count window skips records with no `memory` section | RC6 |
 | AG-M2-6 | A benched node never appears as a conflict | MO4, IF2, M3-A10 |
+
+### The test agent's questions (Fable 19 Dec, `fable-m2m3-testq.md`, on tests doc c4c5208; Paril may veto)
+
+| Item | Ruling | Where |
+|---|---|---|
+| TQ1 | 372 bytes is right; its parts and the heading's line breaks are stated | RS4, RS9 |
+| TQ2 | Changed: "memory is not available" ends `ok` for both tools, so it never counts for K2 or blocks `finish_task` | UH3, M3-A13 |
+| TQ3 | The order of the answer's last lines: "Only memories listed...", then the note line | MA4, MA5 |
+| TQ4 | An id's scope and visibility come from the pinned tree's paths; no view is built | MA2, RC1 |
+| TQ5 | `root` is refused before any read; the display for it and for an unparsed id is fixed | RS5, MO2, MO8 |
+| TQ6 | What is stored, cancelled and answered during the wait (amends P1.5 S1's wording) | PN4 |
+| TQ7 | Changed: ids are compared after the cut to 64, in the answer and the record | MA4 |
+| TQ8 | Any failed read at the pin gets UH3's answer; `readFailed` at task open | PN6, IF1 |
+| TQ9 | The note line also shows when no id was newly accepted | MA5 |
+| TQ10 | The count window ships in M3 PR2 as a pure function; M4 PR3 calls it | IF3 |
+| TQ11 | The two tool sentences are sent only when `offered` is true | RS4 |
