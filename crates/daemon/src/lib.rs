@@ -34,7 +34,7 @@ use tokio::task::JoinSet;
 /// The provider crate, for callers of the test-only constructor.
 pub use svapna_provider as provider;
 
-pub use auto::AutoSetup;
+pub use auto::{AutoSetup, DefaultNotTaken, FirstMode, NewChatKind, first_mode};
 
 /// Exit code for a failed start-up before the pipe exists.
 pub const EXIT_STARTUP_FAILED: u8 = 1;

@@ -257,6 +257,11 @@ impl TestDaemon {
             .publish_as(chat, seq, event, &Unserializable);
     }
 
+    /// Calls `hook` on the blocking pool each time a new chat's folder exists but its first mode isn't decided yet (O8 F1, F7); only the first hook set counts.
+    pub fn on_chat_creating(&self, hook: Arc<dyn Fn(&ChatId) + Send + Sync>) {
+        self.shared.chats.set_creating_hook(hook);
+    }
+
     /// Closes every open connection at once, as a dropped pipe would; the daemon keeps serving (P1.6 C26).
     pub fn drop_all_connections(&self) {
         self.shared.drop_all.send_modify(|n| *n += 1);

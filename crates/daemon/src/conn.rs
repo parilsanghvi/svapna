@@ -24,6 +24,7 @@ use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::sync::watch;
 
+use crate::auto::NewChatKind;
 use crate::chats::{self, ChatError, ChatHub, TaskAction};
 use crate::outbox::Outbox;
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
@@ -609,10 +610,12 @@ impl Connection {
                 return;
             }
         };
-        let store = Arc::clone(&self.shared.store);
+        let shared = Arc::clone(&self.shared);
         let folder = params.folder.clone();
-        let created =
-            tokio::task::spawn_blocking(move || store.create_chat(&project_id, &folder)).await;
+        let created = tokio::task::spawn_blocking(move || {
+            chats::create(&shared, &project_id, &folder, NewChatKind::Normal)
+        })
+        .await;
         match created {
             Ok(Ok(meta)) => {
                 let result = ChatCreateResult {
