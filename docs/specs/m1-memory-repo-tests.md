@@ -14,6 +14,8 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **Update for the spec at 5429368 (19 Dec), MR7 to MR10** (`E:\svapna-scratch\v2-plans\fable-m2m3-testq.md`, section 3). A passed deadline gives `notNow { reason: deadline }` (T-M1-173 to T-M1-175). The hook runs once over the whole tree (T-M1-123, T-M1-129, T-M1-131), and at an acknowledge it sees a failed file's path with no record (T-M1-131). `MR-5000` is laid out so M2's hook accepts it. The cases that keep the stub when M2's hook is used say so. One new question, Q40, came up; it is settled as MR11 (4c66366).
 
+**Update for the spec at de65d96 (19 Dec), MR12 to MR18 from Fable's M4 and M5 review** (`E:\svapna-scratch\v2-plans\fable-m4m5.md`). T-M1-178 to T-M1-186 are new: `check_outside`, the `last` the user was shown, `Svapna-Restore` on every restore, `MemoryReader`, the listener at `open`, `recheck` with a git, and `history`'s states and deadline. MR18 is tested as the spec words it, with Fable's confirmation still to come. T-M1-75's 1 MiB message moved off the acknowledged tip, since a capped tip can't be acknowledged. Two new questions, Q41 and Q42, came up.
+
 **Pending marks.** None is left. The numbers the spec calls "proposed" (G3's output caps, E5's per-object limits, F10's root texts that M2 pins) are tested as written; if they change, only the numbers in those cases change.
 
 ## Conventions used by every case
@@ -44,9 +46,10 @@ A case's last line, **Runs:**, gives its tags.
 Names are placeholders; automation maps them to the real ones without changing a case.
 
 - Runner (`svapna-store`): `GitRunner::new(git_path) -> GitRunner`; `runner.run(mode, args, stdin: Stdin::{Closed, Bytes(..)}, timeout, cancel: &dyn Cancel) -> Result<Output, GitError>`; `runner.session(mode, ..) -> Session`; `GitMode::{Clone, Memory, Checkout { global_config: Off | On }}`; `GitError::{NotFound, TooOld, TimedOut, Cancelled, OutputTooLarge, Exit { code, stderr_head }, Guard { check }, NotAllowed, Io}`; `runner.version() -> VersionResult`.
-- Repo (`svapna-memory`): `MemoryRepo::open(home, runner, clock, hook) -> MemoryRepo`; `recheck()`; `start_fresh()`; `status() -> MemoryStatus { state, reason?, live: LiveRef, last?, can_start_fresh }`; `on_change(listener)`; `trusted_commit()`; `read_tree(c) -> Tree { files, unexpected, outline }`; `read_node(c, scope, id)`; `read_bench(c, scope, id)`; `read_tombstones(c, scope)`; `read_blob(c, path) -> CappedBytes`; `history(c, path, max)`; `read_live() -> LiveRef::{At(c), Absent, Foreign}`; `check_live()`; `new_id(c)`; `new_root(scope)`; `write(changes, base, inputs, actor, action)`; `acknowledge(shown: LiveRef, inputs)`; `revert(shown: LiveRef)`; `gc()`.
+- Repo (`svapna-memory`): `MemoryRepo::open(home, runner, clock, hook, listener) -> MemoryRepo`; `reader() -> MemoryReader`; `recheck(git?)`; `start_fresh()`; `status() -> MemoryStatus { state, reason?, live: LiveRef, last?, can_start_fresh }`; `on_change(listener)`; `trusted_commit()`; `read_tree(c) -> Tree { files, unexpected, outline }`; `read_node(c, scope, id)`; `read_bench(c, scope, id)`; `read_tombstones(c, scope)`; `read_blob(c, path) -> CappedBytes`; `history(c, path, max) -> entries { id, time, trailers, outside, state }, cut`; `read_live() -> LiveRef::{At(c), Absent, Foreign}`; `check_live()`; `new_id(c)`; `new_root(scope)`; `write(changes, base, inputs, actor, action)`; `acknowledge(shown: LiveRef, shown_last, inputs)`; `check_outside(shown: LiveRef, shown_last, inputs, deadline) -> Vec<Problem>`; `revert(shown: LiveRef, shown_last)`; `gc()`.
 - Format: `NodeFile::parse(path, bytes)`, `NodeFile::to_bytes()`, `Tombstone::parse`, `Tombstone::to_bytes`, `Tombstone::for_node(node, deleted)`, `MemoryPath::parse`, `CommitId::parse`.
 - Deadlines (I3): every read and `check_live()` takes a deadline on FC, left out of the signatures above. Where a case doesn't name one, it passes one hour, which the case never reaches.
+- `shown_last` (MR13): where a case doesn't name it, it passes the recorded `last`, none included. A case that counts listener calls starts counting after the first status, unless it is about `open`.
 - Errors: `MemoryError` as the spec's "Errors" lists, and `Problem` from the hook.
 
 ### Fakes, seams and helpers
@@ -489,7 +492,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-56 Delete and restore land whole**
 - Verifies: T2, W1 (shapes), C2 (`Svapna-Restore` derived).
-- Steps: on MR-3, a delete set (Remove `user/nodes/k3m9q2xa.md`, Put the parent node `user/nodes/p8d2r7wc.md` with the link removed, Put `user/tombstones/k3m9q2xa.toml`). Then a restore set (Put the node, Put the parent, Remove the tombstone). Then a Put of a node with no tombstone removal, and a tombstone removal with no node put.
+- Steps: on MR-3, a delete set (Remove `user/nodes/k3m9q2xa.md`, Put the parent node `user/nodes/p8d2r7wc.md` with the link removed, Put `user/tombstones/k3m9q2xa.toml`). Then a restore set (Put the node, Put the parent, Remove the tombstone). Then a Put of a node with no tombstone removal (action edit), and a tombstone removal with no node put (action restore).
 - Expect: each is one commit. The delete has `Svapna-Node` lines for both node ids, none for the tombstone. The restore has `Svapna-Restore: k3m9q2xa`. The last two have no `Svapna-Restore`.
 - Hook: SH only. M2's hook refuses a tombstone removed with no node, so the case keeps the stub when M2-A11 runs M1's cases with M2's hook.
 - Runs: [U] needs git.
@@ -586,7 +589,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Verifies: I3 (MR4, MR7), M1-A11 (deadline bullet).
 - Rows: idle and `ok`; SEAM-GATE inside K8; SEAM-GATE holding `gc`; a write held at SEAM-GATE after W4 step 12 (`check_live()` only); SG `hold-answer` on another read; memory `unavailable`.
 - Steps: each read of I3 and `check_live()` with a deadline of zero, FC paused.
-- Expect: every call returns while the gate or hold is still in place, with FC not advanced. Every `notNow` here is `notNow { reason: deadline }`. Idle: the right answer or `notNow`, never wrong bytes. In the K8 and `gc` rows every call gives `notNow`; in the write row `check_live()` gives `notNow`; behind a held answer, the right answer or `notNow`. `unavailable` gives `unavailable { reason }` (S5). After each row a read with a long deadline succeeds where memory is `ok`, and the state never changed.
+- Expect: every call returns while the gate or hold is still in place, with FC not advanced. `history` may also return a right prefix marked as cut (MR18). Every `notNow` here is `notNow { reason: deadline }`. Idle: the right answer or `notNow`, never wrong bytes. In the K8 and `gc` rows every call gives `notNow`; in the write row `check_live()` gives `notNow`; behind a held answer, the right answer or `notNow`. `unavailable` gives `unavailable { reason }` (S5). After each row a read with a long deadline succeeds where memory is `ok`, and the state never changed.
 - Runs: [U] needs git.
 
 **T-M1-69 `read_tree`'s result**
@@ -633,8 +636,21 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-75 `history`: outside ranges and unreadable versions**
 - Verifies: E6 (outside range, messages under the commit cap, unreadable versions), X6, A6.
-- Steps: an outside commit with a forged `Svapna-Actor: user` trailer and a 1 MiB message, acknowledged; a held repo with no `last` acknowledged (no `Svapna-Outside-From`); a commit in which the node fails to parse (made by HG, then acknowledged); `history` over each.
-- Expect: the commits in `Svapna-Outside-From..Svapna-Acknowledged` are marked `outside`, their trailers are not parsed (the forged trailer appears nowhere), and the 1 MiB message is read under the 64 KiB commit cap (allocator bound). With no `Svapna-Outside-From`, every ancestor of the acknowledge commit is `outside`. The unparseable version is an `unreadable` entry, not an error.
+- Steps: an outside commit with a forged `Svapna-Actor: user` trailer, whose parent, also outside, has a 1 MiB message and changes the same file, acknowledged; a held repo with no `last` acknowledged (no `Svapna-Outside-From`); a commit in which the node fails to parse (made by HG, then acknowledged); `history` over each.
+- Expect: the commits in `Svapna-Outside-From..Svapna-Acknowledged` are marked `outside`, their trailers are not parsed (the forged trailer appears nowhere), and the commit with the 1 MiB message is an `unreadable` entry (MR18), its content never requested past the 64 KiB commit cap (allocator bound). With no `Svapna-Outside-From`, every ancestor of the acknowledge commit is `outside`. The unparseable version's entry has `state` `unreadable`, not an error.
+- Runs: [U] needs git.
+
+**T-M1-185 `history`: each entry's state**
+- Verifies: E6 (State, Unparseable versions) (MR18), E5, I5, M1-A10 (history).
+- Setup: one path `user/nodes/k3m9q2xa.md` with, oldest first: a create, an edit, a delete and a restore through `write`; then an acknowledged outside range, whose tip is clean, holding one commit each with the file at 65,537 bytes, the file non-canonical, the file with `v = 2`, the file removed, a tree on its path over 8 MiB, and a commit object over 64 KiB, the last two also changing the file.
+- Steps: `history(trusted_commit(), path, 200)`; then `read_node` at the new `last`.
+- Expect: one entry per commit that touched the path, newest first, and the call never fails. `state` is `present` for the create, the edit, the restore and the clean tip; `removed` for svapna's delete and the outside removal; `unreadable` for the other five outside versions. Every outside entry is also marked `outside`, with no trailers. The oversized file, tree and commit are never requested by content (sizes first), and the counting allocator stays within T-M1-71's bound. Memory stays `ok` and the last read succeeds. The time of the entry whose commit is over the cap isn't asserted (Q42).
+- Runs: [I] needs git.
+
+**T-M1-186 `history` cut by its deadline**
+- Verifies: E6 (Deadline) (MR18), I3, MR7.
+- Steps, on FC: a path with 10 versions. (a) SG `hold-answer` on the 4th newest version's blob, with a 10-second deadline; (b) SG `hold-answer` on the newest version's commit; (c) SG `hang=rev-list`; (d) no hold, `max` 5. After each, the hold released and the same call again with no hold.
+- Expect: (a) at 10 s, the three newest entries, in order and whole, with the cut flag set. (b) and (c) `notNow { reason: deadline }`, never an empty list with the flag. (d) five entries, with the cut flag clear: `max` isn't a cut. Each repeat, with `max` 200, returns all 10 entries with the flag clear; the state never changes, and no give-up counts as a reader death where the answer came after release.
 - Runs: [U] needs git.
 
 **T-M1-76 `history` while held**
@@ -709,6 +725,13 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Expect: `status()` gives the state, reason, `live` as a `LiveRef` (`At(c)`, `Absent` or `Foreign`, Z23) and `last` for each; `on_change` fires exactly once per change with the new status; after the plant is removed the state is `held` again, not `ok`; no fire when nothing changed.
 - Runs: [U] needs git.
 
+**T-M1-183 The listener given to `open`**
+- Verifies: I1 and I2 (MR16), K, M1-A9.
+- Rows: a first start; a start that ends `ok`; `held`; `unavailable { gitMissing }`; `unavailable { startCheckFailed }`; a K7 repair that ends `ok`.
+- Steps: SEAM-GATE inside K8 holds (K1 for `gitMissing`), `open` returns, the gate is released. Then a change (a check 3 plant with `recheck()`, or its removal). A second listener is added with `on_change` after K has ended, before that change.
+- Expect: the listener given to `open` isn't called while the gate holds. When K ends it is called exactly once, with the status `status()` then gives, and never with an interim one. It is called once more for the change. A change made by HG right after K, found by `check_live()`, reaches it too. The `on_change` listener gets no first status, only the change.
+- Runs: [U] needs git.
+
 **T-M1-87 While held**
 - Verifies: S4, A5, P-S18, M1-A10 (held, moves while held, no `last`).
 - Steps: OC-GOOD on `live`: `trusted_commit()`, `read_tree(trusted_commit())`, `read_node`, `write`. HG moves `live` to a second outside commit; then back to `last`. Separately a held repo with no `last`: `trusted_commit()` and the reads.
@@ -732,6 +755,15 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Steps: a check 3 plant, removed, then `recheck()`; SG reports git missing, then is installed (`version=git version 2.45.2.windows.1`), then `recheck()`; `recheck()` while a write is held at SEAM-GATE; `recheck()` while `ok`.
 - Expect: `ok` without a restart in the first two, the listener firing once; the third waits for the write's exclusive lock, then runs K in its order (SEAM-GUARDLOG); the fourth stays `ok` with no listener call.
 - Runs: [U] needs git.
+
+**T-M1-184 `recheck` with the git to use**
+- Verifies: I1 and S7 (MR17), G9, M1-A9.
+- Setup: two SG layouts, `TR\GitA` (the one the runner was built with) and `TR\GitB`, each logging apart.
+- Rows: (a) no git at GitA, so `gitMissing`; `recheck(GitB's cmd\git.exe)`. (b) GitA at 2.45.1, so `gitTooOld`; the same. (c) `ok` on GitA; the same. (d) from (a), `recheck` with a path that has no git, then with one at 2.45.1, then with GitB.
+- Steps: after (a) to (c), a write, reads, `gc()`, a plain `recheck()`, then a Clone-mode and a Checkout-mode call through the runner the test built for the rest of svapna.
+- Expect: (a) to (c) end `ok` with no restart of svapna. Every Memory-mode process from then on, the session included, is in GitB's log, from its inner `mingw64\bin\git.exe` (G4), with G9's check made once on it; the plain `recheck()` keeps GitB. The Clone and Checkout calls still use GitA, and `runner.version()` there is unchanged. In (c) the old session exits before a GitB one starts. (d) `gitMissing`, `gitTooOld`, then `ok`.
+- [R] M2's resolver takes the same git after a `recheck` with a path (its own tests are M2's).
+- Runs: [U] + [R] needs git.
 
 ---
 
@@ -985,6 +1017,13 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Expect: equal for the first, third and fourth rows (two foreign values are not told apart); the others refuse with `staleAcknowledge { live }`, naming the current `LiveRef`. For acknowledge, the equal `Absent` and `Foreign` rows then refuse with `unreadable { what: live }` (Z25); the `At(c)` row goes on to step 3. For revert, every equal row goes on and gives `ok` (T-M1-137).
 - Runs: [U] needs git.
 
+**T-M1-180 The `last` the user was shown**
+- Verifies: X3 step 2, X3a and X4 step 2 (MR13), M1-A10 (stale acknowledge).
+- Setup: `live` at outside commit X with `last` L1, as the card showed it. Then a revert, a svapna write (L2), and HG moves `live` back to X: the same `live`, another `last`.
+- Rows, each for `acknowledge`, `revert` and `check_outside`: `shown_last` L1 against L2; none against L2; L2 against L2; on a held repo with no `last`, none against none, and L1 against none.
+- Expect: unequal rows refuse with `staleAcknowledge { live: At(X) }`; OC, refs, the state file and the listener show nothing happened, and SH isn't called. For `revert` on the repo with no `last`, L1 gives `staleAcknowledge` or `noLast`, either one, and changes nothing. L2 against L2 goes on as usual. None against none is equal: `acknowledge` and `check_outside` go on, and `revert` gives `noLast`.
+- Runs: [U] needs git.
+
 **T-M1-129 Acknowledge a fast-forward**
 - Verifies: X3 steps 3 to 10, C2, A6, M1-A10 (passing acknowledge).
 - Steps: OC-GOOD (a child of `last` that edits a PA node and adds a user node); `acknowledge(OC-GOOD, inputs)`.
@@ -1001,6 +1040,20 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Verifies: X3 steps 3 to 5 (step 5 per Z26, MR9), W5 (MR8), Q20, N8, M1-A10 (failing commit).
 - Rows: OC-BAD (SH problem); OC-HOSTILE (cap); OC-OUT (path); OC-CRLF (parse); OC-CRLF plus a second node with a CR in its body and a third, canonical node that SH flags; OC-NEWER (`v = 2`); OC-NEWER plus a CRLF node and a node SH flags; an outside commit with a missing blob.
 - Expect: `checkFailed`, `tooLarge`, `invalidPath`; for OC-CRLF, `checkFailed { problems }` with one problem naming the node's path and its `notCanonical` error; for the three-node row, `checkFailed { problems }` listing both parse failures with their paths beside SH's problem, and SH called once, its `TreeView` holding every file of the tree: the two failed ones with their path and no record, the rest with bytes and record (MR8, MR9); `newerFormat` for OC-NEWER, and `newerFormat` alone, with no other problem, for the mixed row (Z26); `unreadable` for the missing blob; memory stays `held` (never `unavailable`, even for OC-NEWER); no commit, kept ref or `pending` is written; `revert` then gives `ok`.
+- Runs: [U] needs git.
+
+**T-M1-178 `check_outside` gives acknowledge's answer and changes nothing**
+- Verifies: X3a (MR12), X3 steps 2 to 5, W5, M1-A10 (checking only).
+- Rows: OC-GOOD; every row of T-M1-131; OC-REWRITE; OC-EMPTY; a held repo with no `last` (`shown_last` none); `ok`; `live` deleted; `live` junk text; `shown` another commit.
+- Steps: on each, `check_outside(status().live, status().last, inputs, deadline)`, then on the same repo `acknowledge` with the same arguments.
+- Expect: OC-GOOD, OC-REWRITE and OC-EMPTY give an empty list, and the acknowledge then succeeds. Where the acknowledge gives `checkFailed { problems }`, `check_outside` returns the same problems in the same order, parse failures included. Every other row gives the error the acknowledge gives: `tooLarge`, `invalidPath`, `newerFormat`, `unreadable`, `unreadable { what: live }`, `notHeld`, `staleAcknowledge`. SH's two recorded calls are equal: same tree, base, `values` and `refs`.
+- After each `check_outside`: OC, all refs, the state file's bytes and `memory-tmp` are unchanged; SG shows no `hash-object`, `commit-tree` or `update-ref`, and none of X3 step 6's ancestry test; the state is the same and the listener isn't called.
+- Runs: [I] needs git.
+
+**T-M1-179 `check_outside` holds nobody up**
+- Verifies: X3a (MR12), W3 (shared), I3, M1-A10 (checking only).
+- Steps: (a) SH's callback blocks inside a `check_outside`; meanwhile `check_live()`, `read_tree(trusted_commit())` and a second `check_outside` from other threads, then an `acknowledge`; then SH is released. (b) SG `hold-answer` on one of the outside commit's blobs, with a 2-second deadline on FC; then released. (c) a deadline of zero while a write holds the exclusive lock. (d) SH blocks; HG moves `live` to a second outside commit and `check_live()` records it; SH is released.
+- Expect: (a) the first three return while SH still blocks; the `acknowledge` waits for the shared lock to be released, then succeeds. SEAM-GUARDLOG shows `check_outside` take the lock shared and never exclusive. (b) `notNow { reason: deadline }` at 2 s; the next read returns its own right bytes, the state is still `held`, and no reader death is counted. (c) `notNow { reason: deadline }` at once. (d) `staleAcknowledge { live }`, naming the second commit, never the first one's problems.
 - Runs: [U] needs git.
 
 **T-M1-132 Acknowledge with no `last`**
@@ -1070,9 +1123,15 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-142 Trailer derivation**
 - Verifies: C2 (scopes, nodes, restore derived, never passed in), AG11.
-- Steps and expect: a set touching `projects/PB`, `projects/PA` and `user` gives three Project lines in byte order, each once; Puts of two nodes and one bench file give Node lines for the three ids once each in byte order; a move (Remove from `nodes/`, Put to `bench/`, same id) gives one Node line; a set touching only `root.md` files and a tombstone gives no Node line; a node Put with its tombstone's Remove gives `Svapna-Restore`.
+- Steps and expect: a set touching `projects/PB`, `projects/PA` and `user` gives three Project lines in byte order, each once; Puts of two nodes and one bench file give Node lines for the three ids once each in byte order; a move (Remove from `nodes/`, Put to `bench/`, same id) gives one Node line; a set touching only `root.md` files and a tombstone gives no Node line; a node Put with its tombstone's Remove, action restore, gives `Svapna-Restore` (T-M1-181 for the rest).
 - [R] The `write` API has no parameter for `Svapna-Restore` or any trailer beyond actor and action.
 - Runs: [U] + [R] needs git.
+
+**T-M1-181 `Svapna-Restore` on every restore**
+- Verifies: C2 (MR14), M1-A7.
+- Rows, action `restore` unless named: (a) Put of an older version's text for a live node; (b) the same with a Put of `user/root.md` as its parent; (c) a deleted node Put, its parent node Put and its tombstone removed; (d) two deleted nodes Put and both tombstones removed, with a parent node Put; (e) row (a)'s set with action `edit`; (f) row (c)'s set with action `create`.
+- Expect: (a) and (b) one line, `Svapna-Restore: k3m9q2xa`, and none for the root. (c) one line for the restored node, none for the parent, which still has its `Svapna-Node` line. (d) two lines, in byte order, none for the parent. (e) and (f) no `Svapna-Restore` line. Each message matches its GOLD file, with the trailer after the Node lines. What a `restore` of two live nodes with no tombstone removed gives isn't asserted (Q41).
+- Runs: [U] needs git.
 
 **T-M1-143 No node text in messages or diagnostics**
 - Verifies: C1, N6, D2.
@@ -1158,6 +1217,13 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Verifies: I (dependencies), Q26, A17.
 - [S] `cargo metadata`: `svapna-memory` depends on `svapna-store` and `svapna-policy` (the runner is in `svapna-store`) and never, directly or through another crate, on `svapna-agent`. `Cargo.lock` adds no third-party crate; `deny.toml` covers the new crate.
 - Runs: [S].
+
+**T-M1-182 `MemoryReader` can only read**
+- Verifies: I8 (MR15), I3, B3, P-S14.
+- [S] The public methods of `MemoryReader` equal a list in this test: `check_live()` and I3's reads. It has no way to reach `write`, `acknowledge`, `check_outside`, `revert`, `gc`, `recheck` or `start_fresh`, and none that returns a `MemoryRepo`. No source in `svapna-agent` names `MemoryRepo`.
+- [U] A `MemoryReader` made right after `open` waits for K as `MemoryRepo`'s reads do, gives the same results as they do in `ok`, `held` and `unavailable`, keeps their deadlines, and still works after `recheck()`, `gc()` and `start_fresh()`.
+- [R] Only the daemon's `MemoryHub` holds a `MemoryRepo` (M4).
+- Runs: [U] + [S] + [R] needs git.
 
 **T-M1-156 Types**
 - Verifies: I5, I7, L3.
@@ -1252,7 +1318,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 ## Count
 
-177 cases, T-M1-01 to T-M1-177 (164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128, 173 to 175 follow T-M1-68, 176 follows T-M1-72, 177 follows T-M1-162). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, 176, and parts of 03, 04, 84; heavy: 71, 72, 73, 125, 176; review: parts of 29, 142, 159, 161; pending: none.
+186 cases, T-M1-01 to T-M1-186 (164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128, 173 to 175 follow T-M1-68, 176 follows T-M1-72, 177 follows T-M1-162, 178 and 179 follow T-M1-131, 180 follows T-M1-168, 181 follows T-M1-142, 182 follows T-M1-155, 183 follows T-M1-86, 184 follows T-M1-90, 185 and 186 follow T-M1-75). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171, 182; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, 176, 178, 185, and parts of 03, 04, 84; heavy: 71, 72, 73, 125, 176; review: parts of 29, 142, 159, 161, 182, 184; pending: none.
 
 ## Coverage map (spec rule to cases)
 
@@ -1297,7 +1363,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | E3 | 68, 23, 65, 148, 172, 173, 174 |
 | E4 | 69, 70, 57 |
 | E5 | 71, 72, 73, 75, 140, 176 |
-| E6 | 74, 75, 76 (path a `MemoryPath`: 74) |
+| E6 | 74, 75, 76, 185, 186 (path a `MemoryPath`: 74) |
 | E7 | 35 |
 | E8 | 77, 78, 79, 80, 81, 82, 83, 12 |
 | S1 | 84, 105, 167 (in-memory `pending` flag: 145, 167) |
@@ -1306,10 +1372,10 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | S4 | 87, 76, 127, 132, 136 |
 | S5 | 88, 145, 162 |
 | S6 | 89, 103 |
-| S7 | 90, 22, 161, 163 |
+| S7 | 90, 22, 161, 163, 184 |
 | W1 | 91, 92, 93, 94, 56, 53 |
 | W2 | 91, 95 |
-| W3 | 82, 107, 158, 159, 161, 162 |
+| W3 | 82, 107, 158, 159, 161, 162, 179 |
 | W4 steps 1 to 7 | 96, 97, 98, 15 |
 | W4 step 8 | 100 |
 | W4 step 9 | 101 |
@@ -1333,8 +1399,9 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | K8 | 123, 60, 176 |
 | X1 | 126, 127, 62 |
 | X2 | 140 |
-| X3 | 128, 129, 130, 131, 132, 133, 134, 168, 72 |
-| X4 | 135, 136, 137, 138, 62, 73, 127, 168 |
+| X3 | 128, 129, 130, 131, 132, 133, 134, 168, 72, 180 |
+| X3a | 178, 179, 180 |
+| X4 | 135, 136, 137, 138, 62, 73, 127, 168, 180 |
 | X5 | 139, 135, 133 |
 | X6 | 75 |
 | B1, B2 | 161 |
@@ -1343,17 +1410,18 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | B6 | 170 |
 | B7 | 171, 172, 177, 151 |
 | C1 | 141, 91, 116, 143 |
-| C2 | 141, 142, 92, 93, 56, 129 |
+| C2 | 141, 142, 92, 93, 56, 129, 181 |
 | C3 | 141 |
 | H1 | 144, 145, 146, 147, 148, 149, 150 |
 | H2 | 145 |
 | Y1 | 151, 153 |
 | Y2 | 151, 152, 153 |
-| I1 | 154, 124 (`open` returns at once; every other call waits) |
-| I2 | 86, 168, 161 |
+| I1 | 154, 183, 184, 124 (`open` returns at once; every other call waits) |
+| I2 | 86, 168, 161, 183 |
 | I3 to I5 | 156, 55 (`Tombstone::for_node`), 168, 173, 174, 175 (deadlines), and every case through the API |
 | I6 | SH in every write case |
 | I7 | 156, 24 |
+| I8 | 182 |
 | D1, D2 | 157, 143, DG |
 | N1 | 15, 17, GM |
 | N2 | 98, 99, 102 |
@@ -1370,10 +1438,10 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | M1-A4 | 27, 112 |
 | M1-A5 | 36 to 47, 52, 54, 55 |
 | M1-A6 | 30, 31 |
-| M1-A7 | 91 to 94, 96, 98, 100, 102, 107, 110 |
+| M1-A7 | 91 to 94, 96, 98, 100, 102, 107, 110, 181 |
 | M1-A8 | 122, 121, 63, 120, 104, 103, 133, 117, 167 |
-| M1-A9 | 113, 114, 116, 118, 123, 90 |
-| M1-A10 | 126 to 135, 73, 76, 87, 168 |
+| M1-A9 | 113, 114, 116, 118, 123, 90, 183, 184 |
+| M1-A10 | 126 to 135, 73, 76, 87, 168, 178, 179, 180, 185 |
 | M1-A11 | 61, 62, 64, 68, 23, 77 to 81, 83, 173, 174, 175 |
 | M1-A12 | 148, 149, 145, 119, 146, 147 |
 | M1-A13 | 151, 152, 153 |
@@ -1386,12 +1454,12 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | MK6 | 146, 147, 144 |
 | M1-P1, M1-P2, M1-P3 | 49; 32, 33, 67; 139 |
 | M1-P4 (a), decided 19 Dec | 161, 162, 163, 169, 170, 171, 172, 177 |
-| Errors | `held { live: LiveRef }` 87, 96, 104, 114, 126; `unavailable` 88; `notHeld` 128, 136; `noLast` 136; `notNow` 145, 88, 167, 161; `notNow { reason: deadline }` 173, 174, 175; `staleBase` 96, 107; `staleAcknowledge { live: LiveRef }` 128, 136, 168; `emptyChange`, `noChange`, `notFound` 94; `invalidChange` 94, 95; `invalidPath` 31, 97, 74; `notCanonical` 39 to 47, 52, 97 (id against file stem 47; `v = 1` not first 40); `newerFormat` 40, 97, 21, 114, 123; `tooLarge` 38, 71, 72; `unreadable` 62, 75; `unreadable { what: live }` 127, 168; `unreadable` for a requested commit that isn't there 172, 177; `checkFailed` 98, 131 (with parse failures); `git` 28, 150; `io` 103, 80 (inside each operation); `unavailable { guardFailed { check: 5 } }` 21, 165; `unavailable { guardFailed { check: "template" } }` 34; `unavailable { corruptObject }` from `live` 83; `GitError::NotAllowed` 24, 28 |
+| Errors | `held { live: LiveRef }` 87, 96, 104, 114, 126; `unavailable` 88; `notHeld` 128, 136; `noLast` 136; `notNow` 145, 88, 167, 161; `notNow { reason: deadline }` 173, 174, 175, 179, 186; `staleBase` 96, 107; `staleAcknowledge { live: LiveRef }` 128, 136, 168, 179, 180; `emptyChange`, `noChange`, `notFound` 94; `invalidChange` 94, 95; `invalidPath` 31, 97, 74; `notCanonical` 39 to 47, 52, 97 (id against file stem 47; `v = 1` not first 40); `newerFormat` 40, 97, 21, 114, 123; `tooLarge` 38, 71, 72; `unreadable` 62, 75; `unreadable { what: live }` 127, 168; `unreadable` for a requested commit that isn't there 172, 177; `checkFailed` 98, 131 (with parse failures); `git` 28, 150; `io` 103, 80 (inside each operation); `unavailable { guardFailed { check: 5 } }` 21, 165; `unavailable { guardFailed { check: "template" } }` 34; `unavailable { corruptObject }` from `live` 83; `GitError::NotAllowed` 24, 28 |
 | M0-K facts | K1.1 104; K1.3 83; K1.5 64, 65; K1.6 58, 61; K1.8 104, 118; K1.9 118, 150; K1.10 81, 80, 58; K2.1 17, 20, 127; K2.1a 16, 100; K2.3 11; K2.4 25; K2.5 73, 71; K2.6 26; K2.7 12, 25; T2 111; T3 125; follow-up cases A, C, E to H 146, 147, 09; follow-up 2 (held config) 12, 22, 146, 164 |
 | Rulings Z1 to Z37 | Z1 133; Z2 89; Z3 83; Z4 80; Z5 79; Z6 65; Z7 68; Z8 72; Z9 07, 166; Z10 08; Z11 24, 28; Z12 21; Z13 20, 21; Z14 113; Z15 113; Z16 34; Z17 47; Z18 40; Z19 44, 49; Z20 49; Z21 94, 95; Z22 108; Z23 86, 87, 128, 168; Z24 137, 158; Z25 127, 168; Z26 131; Z27 133, 139; Z28 88, 145; Z29 145, 167; Z30 123; Z31 12, 22, 146, 164, 165; Z32 55; Z33 124; Z34 163, 169; Z35 74; Z36 85; Z37 165 |
-| Rulings MR1 to MR11 | MR1 177, 162; MR2 172; MR3 170; MR4 173, 174, 175; MR5 72, 176; MR6 156, 172; MR7 173, 174, 175; MR8 131; MR9 123, 129, 131; MR10 45; MR11 123 |
+| Rulings MR1 to MR18 | MR1 177, 162; MR2 172; MR3 170; MR4 173, 174, 175; MR5 72, 176; MR6 156, 172; MR7 173, 174, 175; MR8 131; MR9 123, 129, 131; MR10 45; MR11 123; MR12 178, 179; MR13 180; MR14 181; MR15 182; MR16 183; MR17 184; MR18 75, 185, 186 |
 
-Not covered here, by design: the checks themselves, the resolver and its staleness (M2); the root slot, the memory tools and task records (M3); the protocol, start-up wiring, `gc` scheduling, `protected` setting and the acknowledge card's diff (M4, M5); purge and whole-commit restore (Q22, Q23, pending).
+Not covered here, by design: the checks themselves, the resolver and its staleness (M2); the root slot, the memory tools and task records (M3); the protocol, start-up wiring, `gc` scheduling, `protected` setting and the acknowledge card's diff (M4, M5); purge and whole-commit restore, which V2.4 doesn't have (Q22 (a), Q23 (a), Paril 19 Dec).
 
 ## Spec questions: rulings
 
@@ -1459,3 +1527,10 @@ The question from the 5429368 update, ruled in 4c66366:
 | Q | Ruling | Cases |
 | --- | --- | --- |
 | Q40 | MR11: at the start check, a file that fails to parse is listed in `startCheckFailed` with its error, and the hook still runs once over the tree, with that file listed by path and no record, as at an acknowledge. | 123 |
+
+New questions from the de65d96 update:
+
+| Q | Question | Default tested |
+| --- | --- | --- |
+| Q41 | C2 (MR14): with no tombstone removed, a `restore` gets one line "for the single node the set puts". M1-A7 says "none for a parent", so a set could put a live node and its parent node. Which id gets the line, or does M1 refuse a `restore` that puts two nodes and removes no tombstone? | Not asserted. One node, alone or with a `root.md`, gives one line (T-M1-181). |
+| Q42 | E6 (MR18): an entry has an id, a time and trailers. A commit over E5's cap isn't read, so what time does its `unreadable` entry carry? | Not asserted; the entry is there, `unreadable` and `outside` (T-M1-185). |
