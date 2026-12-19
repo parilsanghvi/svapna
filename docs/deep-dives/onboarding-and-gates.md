@@ -298,7 +298,7 @@ With held tasks the table is applied to the whole change Bring back will write (
 - **A4 W:** the waiting notification, reused for a held review in an Auto chat.
 - **A2:** the per-role model config and meter roles (`completionJudge` joins them), `CallRequest`'s retry and deadline (A2 C5 to C7), the I5 rendering rules, and the trait-level `FakeProvider` (A2 F2) for tests.
 - **A3 U2:** the task usage split gains a completion-judge line.
-- **Order:** V2.3's packages that touch modes, prompts or the notice land after A3 and A4 merge. A5 is postponed (Paril, 10 Dec), so `AUTO_RELEASED` stays false and the Auto default works only in dev builds until A5 passes.
+- **Order:** V2.3's packages that touch modes, prompts or the notice land after A3 and A4 merge. A5 is postponed (Paril, 10 Dec), so `AUTO_RELEASED` stays false and the Auto default works only in dev builds until A5 passes. (The last sentence is superseded: Paril released Auto on 11 Dec, ahead of A5, so `AUTO_RELEASED` is true and the Auto default works in release builds too.)
 
 **Doc and spec amendments this needs:** architecture §1 diagram, §2 and §4 (apply step superseded by P2.8), §5.1 (a passing gate run closes the task), §4 blast radius (paths only, "depends on" deferred), §8 (agent code runs before review in every mode); auto-mode "The mode" (project default; notice items) and "Review" (runs off the user's lists); P2.2 C2 (listed secret-named files are copied); P2.5 C3 (the gate record).
 
