@@ -12,6 +12,7 @@ use svapna_winsys::fsinfo;
 use super::commit::{InClone, PATCH_DIFF};
 use super::fsops::{TempFile, is_link, path_key, remove_entry, same_path};
 use super::git::{At, Call};
+use super::ignored::staging_path;
 use super::{
     SkipKind, TASK_COMMIT_FIELD, TASK_PATCH_ID_FIELD, TASK_START_COMMIT_FIELD, WorkspaceEnv,
 };
@@ -201,16 +202,25 @@ pub fn check_unbrought(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Unbr
         return Unbrought::Unknown(e.to_string());
     }
     let uncommitted = match op.stage(reference.as_deref()) {
-        // Y14 on Q14: a link or nested repository left out of the tree is work the clone holds too.
-        Ok(staged) => {
-            staged.tree != staged.start_tree
-                || staged.skipped.iter().any(|s| {
+        // Y14 on Q14: a link or nested repository left out of the tree is work the clone holds too, unless it is inside a copied item (O2 I12).
+        Ok(staged) if staged.tree == staged.start_tree => {
+            let left: Vec<String> = staged
+                .skipped
+                .into_iter()
+                .filter(|s| {
                     matches!(
                         s.reason,
                         SkipKind::NestedRepo | SkipKind::Link | SkipKind::HardLink
                     )
                 })
+                .map(|s| s.path)
+                .collect();
+            match op.split_copied(left) {
+                Ok((own, _)) => !own.is_empty(),
+                Err(e) => return Unbrought::Unknown(e.to_string()),
+            }
         }
+        Ok(_) => true,
         Err(e) => return Unbrought::Unknown(e.to_string()),
     };
     let mut ids = Vec::with_capacity(commits.len());
@@ -370,6 +380,13 @@ pub fn recover_at_start(env: &WorkspaceEnv, store: &Store) -> usize {
         if record.state != WorkspaceState::Preparing {
             continue;
         }
+        if let Some(staging) = record.path.as_deref().map(|p| staging_path(Path::new(p)))
+            && super::fsops::exists(&staging)
+            && let Err(e) = store.add_pending_delete(&staging.to_string_lossy())
+        {
+            tracing::warn!(chat = %chat, error = %e, "a partial copy could not be recorded for deletion");
+            continue;
+        }
         if let Some(path) = record.path.take()
             && let Err(e) = store.add_pending_delete(&path)
         {
@@ -379,6 +396,7 @@ pub fn recover_at_start(env: &WorkspaceEnv, store: &Store) -> usize {
         }
         record.state = WorkspaceState::Failed;
         record.attempts += 1;
+        record.copied_items = None;
         record.message = Some(
             "svapna couldn't make this chat's copy of the repo: svapna was restarted while making it"
                 .to_owned(),

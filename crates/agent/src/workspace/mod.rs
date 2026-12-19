@@ -8,6 +8,7 @@ mod delete;
 mod fsops;
 mod git;
 mod guard;
+mod ignored;
 mod place;
 mod prepare;
 pub mod scripts;
@@ -31,7 +32,9 @@ pub use delete::{
     DeleteOutcome, Unbrought, check_unbrought, delete_clone_folder, recover_at_start,
     sweep_pending_deletes, validate_clone_folder,
 };
-pub use prepare::{MAX_ATTEMPTS, Prepared, init_repo, prepare};
+pub use prepare::{
+    MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, init_repo, prepare, prepare_clone,
+};
 
 /// The `tasks.jsonl` field holding a task's start commit (T6, B2), written by P2.5.
 pub const TASK_START_COMMIT_FIELD: &str = "startCommit";

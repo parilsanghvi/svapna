@@ -68,6 +68,11 @@ pub type WriteFault = Box<dyn FnMut(u64) -> Option<io::Error>>;
 /// Called before each rename attempt with the attempt number from 1; an error fails that attempt.
 pub type RenameFault = Box<dyn FnMut(u32) -> Option<io::Error>>;
 
+/// Called before each file of the ignored copy with its source; an error fails that file (O2 I10).
+pub type IgnoredCopyFault = Box<dyn FnMut(&Path) -> Option<io::Error>>;
+/// Called before each file of a rolled-back ignored item is removed from the clone, with its path; an error fails the removal (O2 L2).
+pub type ItemRemoveFault = Box<dyn FnMut(&Path) -> Option<io::Error>>;
+
 #[derive(Default)]
 struct CopyHooks {
     chunk: Option<ChunkHook>,
@@ -75,6 +80,8 @@ struct CopyHooks {
     write: Option<WriteFault>,
     rename: Option<RenameFault>,
     dir_create: Option<DirCreateFault>,
+    ignored_copy: Option<IgnoredCopyFault>,
+    item_remove: Option<ItemRemoveFault>,
 }
 
 thread_local! {
@@ -100,6 +107,7 @@ thread_local! {
     static COPY: Cell<CopyCounts> = const { Cell::new(CopyCounts { create_dir_all: 0 }) };
     static MARKED_DIRS: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
     static COPY_TIMEOUT: Cell<Option<Duration>> = const { Cell::new(None) };
+    static IGNORED_CAPS: Cell<Option<(u64, u64)>> = const { Cell::new(None) };
     static COPY_HOOKS: RefCell<CopyHooks> = RefCell::new(CopyHooks::default());
 }
 
@@ -233,6 +241,25 @@ pub(crate) fn copy_timeout() -> Option<Duration> {
     COPY_TIMEOUT.with(Cell::get)
 }
 
+/// Sets the ignored copy's caps on files and bytes for prepares on this thread, `None` for the real ones (O2 I9).
+pub fn set_ignored_caps(caps: Option<(u64, u64)>) {
+    IGNORED_CAPS.with(|c| c.set(caps));
+}
+
+pub(crate) fn ignored_caps() -> Option<(u64, u64)> {
+    IGNORED_CAPS.with(Cell::get)
+}
+
+/// Sets the fault hook called before each file of the ignored copy (O2 I10).
+pub fn set_ignored_copy_fault(hook: Option<IgnoredCopyFault>) {
+    COPY_HOOKS.with(|h| h.borrow_mut().ignored_copy = hook);
+}
+
+/// Sets the fault hook called before each file of a rolled-back ignored item is removed from the clone (O2 L2).
+pub fn set_item_remove_fault(hook: Option<ItemRemoveFault>) {
+    COPY_HOOKS.with(|h| h.borrow_mut().item_remove = hook);
+}
+
 /// Sets the hook called before each 64 KB read of a copy.
 pub fn set_copy_chunk_hook(hook: Option<ChunkHook>) {
     COPY_HOOKS.with(|h| h.borrow_mut().chunk = hook);
@@ -293,4 +320,12 @@ pub(crate) fn copy_rename_fault(attempt: u32) -> Option<io::Error> {
 
 pub(crate) fn dir_create_fault(dir: &Path) -> Option<io::Error> {
     with_hook(|h| &mut h.dir_create, |hook| hook(dir)).flatten()
+}
+
+pub(crate) fn ignored_copy_fault(src: &Path) -> Option<io::Error> {
+    with_hook(|h| &mut h.ignored_copy, |hook| hook(src)).flatten()
+}
+
+pub(crate) fn item_remove_fault(path: &Path) -> Option<io::Error> {
+    with_hook(|h| &mut h.item_remove, |hook| hook(path)).flatten()
 }

@@ -408,6 +408,10 @@ impl<'a> InClone<'a> {
                 Err(_) => {}
             }
         }
+        let (adds, copied) = self.split_copied(adds)?;
+        if !copied.is_empty() {
+            self.flag(TaskFlag::CopiedPathLeftOut);
+        }
         let mut dirty_args = vec![
             "diff-files".to_owned(),
             "-z".to_owned(),
@@ -736,6 +740,48 @@ impl<'a> InClone<'a> {
         Ok(out)
     }
 
+    /// Splits off the paths that are a copied ignored item or inside one and not in the baseline commit's tree, letter case ignored; no tree svapna takes holds those (O2 I12).
+    pub(crate) fn split_copied(
+        &self,
+        paths: Vec<String>,
+    ) -> Result<(Vec<String>, Vec<String>), WorkspaceError> {
+        let items: std::collections::HashSet<String> = self
+            .record
+            .copied_items
+            .iter()
+            .flatten()
+            .map(|item| item.to_lowercase())
+            .collect();
+        let (copied, mut kept): (Vec<String>, Vec<String>) = paths
+            .into_iter()
+            .partition(|path| !items.is_empty() && is_or_is_below(&items, path));
+        if copied.is_empty() {
+            return Ok((kept, copied));
+        }
+        let in_baseline = match &self.record.baseline_commit {
+            Some(commit) => self
+                .must(
+                    self.at(),
+                    Call::new([
+                        "ls-tree",
+                        "-r",
+                        "-z",
+                        "--name-only",
+                        "--full-tree",
+                        commit.as_str(),
+                    ]),
+                    "the baseline tree could not be listed",
+                )?
+                .nul_list(),
+            None => Vec::new(),
+        };
+        let in_baseline = Tracked::new(&in_baseline);
+        let (tracked, copied): (Vec<String>, Vec<String>) =
+            copied.into_iter().partition(|p| in_baseline.is_file(p));
+        kept.extend(tracked);
+        Ok((kept, copied))
+    }
+
     /// Drops the paths git ignores, as git itself decides (M4).
     fn not_ignored(&self, paths: &[String]) -> Result<Vec<String>, WorkspaceError> {
         if paths.is_empty() {
@@ -908,6 +954,15 @@ fn set_index_time(index: &Path, time: std::time::SystemTime) -> Result<(), Works
         .open(index)
         .and_then(|f| f.set_modified(time))
         .map_err(|e| io_error(&e))
+}
+
+/// Whether a path or a folder above it is in `lowered`, letter case ignored.
+pub(crate) fn is_or_is_below(lowered: &std::collections::HashSet<String>, path: &str) -> bool {
+    let path = path.to_lowercase();
+    lowered.contains(&path)
+        || path
+            .match_indices('/')
+            .any(|(i, _)| lowered.contains(&path[..i]))
 }
 
 fn skip(path: &str, reason: SkipKind) -> SkippedPath {
@@ -1165,10 +1220,19 @@ pub fn discard_task(
         .cloned()
         .collect();
     let untracked = op.not_ignored(&untracked)?;
-    for path in found.links.iter().chain(&found.nested).chain(&untracked) {
-        if remove_under(&op.root, path).map_err(|e| io_error(&e))? {
-            prune_empty_parents(&op.root, path);
-            removed.push(path.clone());
+    let (removable, _) = op.split_copied(
+        found
+            .links
+            .iter()
+            .chain(&found.nested)
+            .chain(&untracked)
+            .cloned()
+            .collect(),
+    )?;
+    for path in removable {
+        if remove_under(&op.root, &path).map_err(|e| io_error(&e))? {
+            prune_empty_parents(&op.root, &path);
+            removed.push(path);
         }
     }
     // A case-only rename the agent made is put back to the tracked spelling, children before their folders, since the reset sees the same file on a case-insensitive disk.
@@ -1269,5 +1333,6 @@ pub fn has_changes(
         Call::new(["ls-files", "-z", "--others", "--exclude-standard"]),
         "the new files could not be listed",
     )?;
-    Ok(untracked.nul_list().iter().any(|p| counts(p, true)))
+    let (new, _) = op.split_copied(untracked.nul_list())?;
+    Ok(new.iter().any(|p| counts(p, true)))
 }
