@@ -37,9 +37,9 @@ pub use envelope::{
 };
 pub use error::ErrorCode;
 pub use gate::{
-    GateCause, GateCheck, GateCheckResult, GateConfigEdit, GateFailed, GateFlag, GateLayer,
-    GateLayerKind, GateLayerState, GateNotRunReason, GatePathStatus, GateResult, GateSurface,
-    GateSurfaceClass, TaskGate,
+    GateCause, GateChange, GateCheck, GateCheckResult, GateConfigEdit, GateFailed, GateFlag,
+    GateLayer, GateLayerKind, GateLayerState, GateNotRunReason, GatePathStatus, GateResult,
+    GateSurface, GateSurfaceClass, TaskGate,
 };
 pub use permission::{
     ChatMode, ChatSetModeParams, ChatSetModeResult, PermissionAnswer, PermissionAnswerParams,

@@ -130,7 +130,7 @@ pub enum GateFlag {
     None,
 }
 
-/// How a path on the gate surface changed (O4 I1).
+/// How a path changed (O3 T3, O4 I1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -143,6 +143,17 @@ pub enum GatePathStatus {
     Deleted,
     /// Became another kind of entry.
     TypeChanged,
+}
+
+/// A path the checks themselves changed (O3 T3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GateChange {
+    /// The path, repo-relative with forward slashes.
+    pub path: String,
+    /// How it changed.
+    pub status: GatePathStatus,
 }
 
 /// What a path on the gate surface is (O4 C1, C2).
@@ -215,7 +226,7 @@ pub struct TaskGate {
     /// That run's layers.
     pub layers: Vec<GateLayer>,
     /// The paths the checks themselves changed, empty unless `last` is `passed`.
-    pub changed_by_checks: Vec<String>,
+    pub changed_by_checks: Vec<GateChange>,
     /// The test-change guard's answer; `null` when it wasn't asked.
     pub surface: Option<GateSurface>,
 }
