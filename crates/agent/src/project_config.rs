@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use svapna_protocol::{
     ConfigProblem, ConfigProblemKind, ProjectConfig, ProjectConfigGetResult, ProjectConfigState,
     ProjectConfigStatusParams,
@@ -311,6 +311,19 @@ impl ProjectConfigBook {
             home,
             projects: Mutex::new(HashMap::new()),
             status_listener: Mutex::new(None),
+fn invalid(problem: ConfigProblem) -> ProjectConfigError {
+    ProjectConfigError::Invalid {
+        field: problem.field,
+    }
+}
+
+/// The config of a `projectConfig.set` as sent (W5).
+/// # Errors
+/// [`ProjectConfigError::Invalid`] with the first field, in C3's order, that is missing, of another type or breaks a rule.
+pub fn config_from_wire(config: &Map<String, Value>) -> Result<ProjectConfig, ProjectConfigError> {
+    file::from_wire(config).map_err(invalid)
+}
+
             listeners: Mutex::new(Vec::new()),
         }
     }
@@ -543,7 +556,6 @@ impl ProjectConfigBook {
             criteria: file::lf(&config.criteria),
             ..config.clone()
         };
-        file::validate(&config).map_err(|p| ProjectConfigError::Invalid { field: p.field })?;
         let slot = self.project(project);
         let mut p = lock(&slot);
         let bytes = self.reread(project, &mut p);
@@ -560,6 +572,7 @@ impl ProjectConfigBook {
         if let Some(hash) = hash
             && current == config
         {
+        file::validate(config).map_err(invalid)?;
             return Ok(hash);
         }
         let (text, parsed) = new_text(bytes.as_deref(), &current, &config)?;

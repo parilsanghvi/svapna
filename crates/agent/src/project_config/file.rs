@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use svapna_policy::validate_repo_glob;
 use svapna_protocol::{
     ConfigProblem, ConfigProblemKind, DEFAULT_FOLDER, DEFAULT_GATE_RETRIES,
@@ -13,7 +13,7 @@ use svapna_protocol::{
     MAX_CRITERIA_CHARS, MAX_FOLDER_CHARS, MAX_GATE_RETRIES, MAX_GLOB_CHARS, MAX_GLOBS,
     MAX_INSTALL_CHARS, MAX_TIMEOUT_MINUTES, MIN_TIMEOUT_MINUTES, ProjectCheck, ProjectConfig,
 };
-use toml_edit::{Document, Item, Table, TableLike, Value as Toml};
+use toml_edit::{Array, Document, InlineTable, Item, Table, TableLike, Value as Toml};
 
 /// The config file's format version (C3).
 const CONFIG_VERSION: i64 = 1;
@@ -259,18 +259,10 @@ fn unknown_keys(doc: &Table) -> Vec<String> {
     keys
 }
 
-/// Reads a config's text, its BOM set aside; the values are read in C3's order, so the first problem is P4's.
-fn parse_text(text: &str) -> Read<Parsed> {
-    if text.is_empty() {
-        return Err(problem(ConfigProblemKind::Empty));
-    }
-    let doc = Document::parse(text).map_err(|_| problem(ConfigProblemKind::Syntax))?;
-    let doc = doc.as_table();
-    if doc.get("v").and_then(Item::as_integer) != Some(CONFIG_VERSION) {
-        return Err(problem(ConfigProblemKind::Version));
-    }
+/// Reads every value in C3's order, so the first problem is P4's.
+fn config_at(doc: &Table) -> Read<ProjectConfig> {
     let mut names = HashSet::new();
-    let config = ProjectConfig {
+    Ok(ProjectConfig {
         test: checks_at(doc, "test", &mut names)?,
         constraint: checks_at(doc, "constraint", &mut names)?,
         criteria: criteria_at(doc)?,
@@ -283,9 +275,21 @@ fn parse_text(text: &str) -> Read<Parsed> {
         gate_retries: gate_retries_at(doc)?,
         escalation: choice_at(doc, "escalation")?,
         review_minimum: choice_at(doc, "reviewMinimum")?,
-    };
+    })
+}
+
+/// Reads a config's text, its BOM set aside.
+fn parse_text(text: &str) -> Read<Parsed> {
+    if text.is_empty() {
+        return Err(problem(ConfigProblemKind::Empty));
+    }
+    let doc = Document::parse(text).map_err(|_| problem(ConfigProblemKind::Syntax))?;
+    let doc = doc.as_table();
+    if doc.get("v").and_then(Item::as_integer) != Some(CONFIG_VERSION) {
+        return Err(problem(ConfigProblemKind::Version));
+    }
     Ok(Parsed {
-        config,
+        config: config_at(doc)?,
         unknown_keys: unknown_keys(doc),
     })
 }
@@ -300,9 +304,49 @@ pub(super) fn parse(bytes: &[u8]) -> Read<Parsed> {
     parse_text(text)
 }
 
-/// Checks values sent by the app with the file's own rules, by reading them back from a new file's text (W5).
+/// A JSON value as TOML; null becomes a boolean, which no field takes.
+fn toml_of(value: &Value) -> Toml {
+    match value {
+        Value::Null => false.into(),
+        Value::Bool(b) => (*b).into(),
+        Value::Number(n) => n
+            .as_i64()
+            .map_or_else(|| n.as_f64().unwrap_or_default().into(), Into::into),
+        Value::String(s) => s.as_str().into(),
+        Value::Array(entries) => Toml::Array(entries.iter().map(toml_of).collect::<Array>()),
+        Value::Object(entries) => Toml::InlineTable(
+            entries
+                .iter()
+                .map(|(key, value)| (key.as_str(), toml_of(value)))
+                .collect::<InlineTable>(),
+        ),
+    }
+}
+
+/// Reads a config sent by the app with the file's own rules; a missing value is a problem, never a default (W5).
+pub(super) fn from_wire(config: &Map<String, Value>) -> Read<ProjectConfig> {
+    let mut doc = Table::new();
+    for field in ["test", "constraint"].into_iter().chain(FIELDS) {
+        let mut value = toml_of(config.get(field).unwrap_or(&Value::Null));
+        if field == "test" || field == "constraint" {
+            let checks = value.as_array_mut().into_iter().flat_map(Array::iter_mut);
+            for check in checks.filter_map(Toml::as_inline_table_mut) {
+                for attribute in ["name"].into_iter().chain(ATTRIBUTES) {
+                    check.get_or_insert(attribute, false);
+                }
+            }
+        }
+        doc.insert(field, Item::Value(value));
+    }
+    config_at(&doc)
+}
+
+/// Checks values with the file's own rules (W5).
 pub(super) fn validate(config: &ProjectConfig) -> Read<()> {
-    parse_text(&new_file(config)).map(|_| ())
+    match serde_json::to_value(config) {
+        Ok(Value::Object(config)) => from_wire(&config).map(|_| ()),
+        _ => Err(problem(ConfigProblemKind::WrongType)),
+    }
 }
 
 /// The wire name of a unit enum value, which is also its name in the file.
