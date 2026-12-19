@@ -1,6 +1,6 @@
 # M2 the memory checker and the code-reference resolver: test cases (written from the spec, before any code)
 
-Test agent, 19 Dec. Source: `docs/specs/m2-memory-checker.md` at fb65471 on branch `claude/project-thread-axxeo8-m2spec-pr`, with its "Settled by the reviewer", "Contradictions and gaps" and "For Paril" (M2-P1). Use case: `docs/deep-dives/memory.md` (the decided design, R and A items) and `docs/plans/v2.4-packages.md` (M2's scope and tests lines, P-S and P-K items), at the same commit. Contracts it builds on: the M1 spec and its tests doc (`m1-memory-repo.md`, `m1-memory-repo-tests.md`, 88f939e) and the M3 spec (`m3-memory-wake.md`, branch `claude/project-thread-axxeo8-m3spec`) for the rendered bytes (RS5, MO3, MO4, DS2). Cited rules read: P1.2 S31, P1.3 V12, P1.4 R4 and H19 to H21, P2.1 R5, P2.3 E3 and O4. Git's real behaviour on Windows comes from the M0-K report (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1: K2.4, K2.6, T4, T5). The house format is `docs/specs/a2-judge-tests.md` and `docs/specs/a3-auto-flow-tests.md`.
+Test agent, 19 Dec. Source: `docs/specs/m2-memory-checker.md` at a36b5fa on branch `claude/project-thread-axxeo8-m2spec-pr`, with its "Settled by the reviewer", "Contradictions and gaps" and "For Paril" (M2-P1). Use case: `docs/deep-dives/memory.md` (the decided design, R and A items) and `docs/plans/v2.4-packages.md` (M2's scope and tests lines, P-S and P-K items), at the same commit. Contracts it builds on: the M1 spec and its tests doc (`m1-memory-repo.md`, `m1-memory-repo-tests.md`, 88f939e) and the M3 spec (`m3-memory-wake.md`, branch `claude/project-thread-axxeo8-m3spec`) for the rendered bytes (RS5, MO3, MO4, DS2). Cited rules read: P1.2 S31, P1.3 V12, P1.4 R4 and H19 to H21, P2.1 R5, P2.3 E3 and O4. Git's real behaviour on Windows comes from the M0-K report (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1: K2.4, K2.6, T4, T5). The house format is `docs/specs/a2-judge-tests.md` and `docs/specs/a3-auto-flow-tests.md`.
 
 **Update, 19 Dec.** Fable ruled on this document's first 19 questions (`E:\svapna-scratch\v2-plans\fable-m2m3-testq.md`), and three later ones are settled too. The spec has them as TQ1 to TQ22. The cases below follow them, and the rulings are at the end. No question is open. "TQn" always means these; a plain "Qn" is the deep dive's.
 
@@ -31,7 +31,7 @@ The conventions of `m1-memory-repo-tests.md` hold here: the run tags, the $0 rul
 
 Names are placeholders; automation maps them to the real ones without changing a case.
 
-- Checker: `MemoryChecker::new() -> MemoryChecker`, an M1 `CheckHook`: `check(candidate: &dyn TreeView, base: Option<&dyn TreeView>, values: &RedactionValues, refs: Option<&RefResults>) -> Vec<Problem>`. A test-only `check_whole(..)` runs every rule over the whole candidate with the same inputs.
+- Checker: `MemoryChecker::new() -> MemoryChecker`, an M1 `CheckHook`: `check(candidate: &dyn TreeView, base: Option<&dyn TreeView>, values: &RedactionValues, refs: Option<&RefResults>) -> Vec<Problem>`. A test-only `check_whole(..)` runs every rule over the whole candidate with the same inputs. `MemoryChecker::header(blob_id) -> Option<Header>` (CK8).
 - `Problem { code, path, id?, title?, field?, detail }`. A code's own values (`limit`, `actual`, `index`, `ids`, `codePoint`, `offset`, `count` and so on) are read as the spec names them. `index` counts from 0. A problem has a `title` only when `values` isn't empty (Errors), so each case that expects one passes `[RV1]`.
 - Text: `check_text(text, TextKind::{Line, Body}) -> Result<(), BadCharacter { codePoint, offset }>`, `escape_line(text) -> String`, `estimate_tokens(bytes) -> usize`.
 - Rendering: `MemoryView::build(tree, project?)`, `render_entry(node)`, `render_entries(view, ids)`, `render_open(view, node)`.
@@ -145,11 +145,17 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Runs: [P].
 
 **T-M2-11 Cost, and what the cache may hold**
-- Verifies: CK8, AG-M2-3, M2-A9 (CK8's bound).
+- Verifies: CK8, I2, AG-M2-3, M2-A9 (CK8's bound).
 - [U] A start check over a 500-node project reads each file. A write that changes one node then reads only changed files (TV's log).
 - [U] Right after that, a node whose own file didn't change but whose child's title did is measured with the new title (6,001 bytes is refused). A refused candidate doesn't change later answers: the next check of the old tree passes. After 20 writes, entries for blobs in neither the last accepted tree nor the candidate are gone, and entries for the rest are kept.
+- [U] The header lookup, `header(blob_id)`, with TV's read log watched around each call:
+  - a hit: after a start check, each node's blob gives the header M1's parser gives for those bytes, also once the test has dropped TV;
+  - a miss: none, before any check; for an id that is in no tree; for a node's blob that no check has seen, though TV could serve it; for a file that failed to parse; and for a blob whose entry was dropped in the 20 writes above;
+  - no fill after a miss: the same call again gives none, and the next check with that blob in its candidate still reads its content, once. After that check the call is a hit.
+  - Expect also: no call reads anything (the log doesn't grow), and a hit or a miss changes no later check's answer.
+- [I] The same hit and two misses (an id in no tree, and a blob HG wrote to `memory.git` that no check has seen) with the checker as the hook of M1's repo: no git process starts, no request goes to M1's reader, and SEAM-FS sees nothing under `memory.git` opened.
 - [I] The second check on a 500-node project takes at most 2 seconds, best of three. The 50 ms target is reported.
-- Runs: [U] + [I].
+- Runs: [U] + [I] needs git.
 
 **T-M2-12 A read failure ends the check**
 - Verifies: CK9, S-5, Errors (`unreadable` carries a path).
@@ -1097,7 +1103,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 | OUT3 | 101, 105, 34 |
 | OUT4 | 106, 36 |
 | OUT5 | 107 |
-| I1, I2 | 109, and every case through the API |
+| I1, I2 | 109, 11 (`header`), and every case through the API |
 | I3 | I3a 101, 102; I3b 107; I3c 37; I3d 108; I3e 45, 104; I3f 107 |
 | I4 | 60 |
 | Errors | 02, 12, 52, 62, 84 |
