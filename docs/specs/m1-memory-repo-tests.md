@@ -12,7 +12,7 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **Update for the spec at 88f939e (19 Dec), Fable's M2 and M3 review items MR1 to MR6** (`E:\svapna-scratch\v2-plans\fable-m2m3.md`). B7 is confirmed, so T-M1-172 is no longer pending and covers its edges. T-M1-173 to T-M1-177 are new: the read deadline, what the 64 MiB budget applies to, and what a fresh start forgets. T-M1-72 and T-M1-170 are aligned. One new question, Q39, came up; it is ruled as MR7.
 
-**Update for the spec at 5429368 (19 Dec), MR7 to MR10** (`E:\svapna-scratch\v2-plans\fable-m2m3-testq.md`, section 3). A passed deadline gives `notNow { reason: deadline }` (T-M1-173 to T-M1-175). The hook runs once over the whole tree (T-M1-123, T-M1-129, T-M1-131), and at an acknowledge it sees a failed file's path with no record (T-M1-131). `MR-5000` is laid out so M2's hook accepts it. The cases that keep the stub when M2's hook is used say so. One new question, Q40, came up.
+**Update for the spec at 5429368 (19 Dec), MR7 to MR10** (`E:\svapna-scratch\v2-plans\fable-m2m3-testq.md`, section 3). A passed deadline gives `notNow { reason: deadline }` (T-M1-173 to T-M1-175). The hook runs once over the whole tree (T-M1-123, T-M1-129, T-M1-131), and at an acknowledge it sees a failed file's path with no record (T-M1-131). `MR-5000` is laid out so M2's hook accepts it. The cases that keep the stub when M2's hook is used say so. One new question, Q40, came up; it is settled as MR11 (4c66366).
 
 **Pending marks.** None is left. The numbers the spec calls "proposed" (G3's output caps, E5's per-object limits, F10's root texts that M2 pins) are tested as written; if they change, only the numbers in those cases change.
 
@@ -940,9 +940,9 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Runs: [I] needs git.
 
 **T-M1-123 K8: the start check**
-- Verifies: K8 (MR9), A10, A17, P-S24, AG1, M1-A9 (sixth bullet).
+- Verifies: K8 (MR9, MR11), W5, A10, A17, P-S24, AG1, M1-A9 (sixth bullet).
 - Rows: (a) a clean trusted commit; (b) SH flags a node; (c) a non-canonical node in the trusted commit, and SH flags another node; (d) a `v = 2` node, with a non-canonical node beside it and SH flagging a third (Z30); (e) held with `last`: an outside commit on `live` and `last` clean; (f) held with no `last`.
-- Expect: (a) SH is called exactly once, and that call's `TreeView` holds every node, root and tombstone of the commit, with no base, no refs and no values; `ok`. (b) `unavailable { startCheckFailed { problems } }`. (c) `startCheckFailed` listing the parse error with its path beside SH's problem; SH is called once, and its `TreeView` lists the failed file with its path and no record (Q40). (d) `newerFormat { path }` alone, over the parse error and SH's problem (Z30). (e) the check runs on `last`, SH sees no path from the outside commit, `held`. (f) the check is skipped (no SH call), `held`. In (b) to (d) the session is stopped.
+- Expect: (a) SH is called exactly once, and that call's `TreeView` holds every node, root and tombstone of the commit, with no base, no refs and no values; `ok`. (b) `unavailable { startCheckFailed { problems } }`. (c) `startCheckFailed` listing the parse error with its path beside SH's problem; SH is called once, and its `TreeView` lists the failed file with its path and no record (MR11). (d) `newerFormat { path }` alone, over the parse error and SH's problem (Z30). (e) the check runs on `last`, SH sees no path from the outside commit, `held`. (f) the check is skipped (no SH call), `held`. In (b) to (d) the session is stopped.
 - Runs: [U] needs git.
 
 **T-M1-124 Calls made before K ends wait for it**
@@ -1318,7 +1318,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | W4 step 12 | 104, 134 |
 | W4 step 13 | 105, 89 |
 | W4 temp folder | 106, TMP |
-| W5 | 98, 99, 159, 131 |
+| W5 | 98, 99, 159, 131, 123 |
 | W6 | 108 (five with no `Put`), 111 |
 | W7 | 109, 54 |
 | W8 | 91, 109, 13 |
@@ -1389,7 +1389,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | Errors | `held { live: LiveRef }` 87, 96, 104, 114, 126; `unavailable` 88; `notHeld` 128, 136; `noLast` 136; `notNow` 145, 88, 167, 161; `notNow { reason: deadline }` 173, 174, 175; `staleBase` 96, 107; `staleAcknowledge { live: LiveRef }` 128, 136, 168; `emptyChange`, `noChange`, `notFound` 94; `invalidChange` 94, 95; `invalidPath` 31, 97, 74; `notCanonical` 39 to 47, 52, 97 (id against file stem 47; `v = 1` not first 40); `newerFormat` 40, 97, 21, 114, 123; `tooLarge` 38, 71, 72; `unreadable` 62, 75; `unreadable { what: live }` 127, 168; `unreadable` for a requested commit that isn't there 172, 177; `checkFailed` 98, 131 (with parse failures); `git` 28, 150; `io` 103, 80 (inside each operation); `unavailable { guardFailed { check: 5 } }` 21, 165; `unavailable { guardFailed { check: "template" } }` 34; `unavailable { corruptObject }` from `live` 83; `GitError::NotAllowed` 24, 28 |
 | M0-K facts | K1.1 104; K1.3 83; K1.5 64, 65; K1.6 58, 61; K1.8 104, 118; K1.9 118, 150; K1.10 81, 80, 58; K2.1 17, 20, 127; K2.1a 16, 100; K2.3 11; K2.4 25; K2.5 73, 71; K2.6 26; K2.7 12, 25; T2 111; T3 125; follow-up cases A, C, E to H 146, 147, 09; follow-up 2 (held config) 12, 22, 146, 164 |
 | Rulings Z1 to Z37 | Z1 133; Z2 89; Z3 83; Z4 80; Z5 79; Z6 65; Z7 68; Z8 72; Z9 07, 166; Z10 08; Z11 24, 28; Z12 21; Z13 20, 21; Z14 113; Z15 113; Z16 34; Z17 47; Z18 40; Z19 44, 49; Z20 49; Z21 94, 95; Z22 108; Z23 86, 87, 128, 168; Z24 137, 158; Z25 127, 168; Z26 131; Z27 133, 139; Z28 88, 145; Z29 145, 167; Z30 123; Z31 12, 22, 146, 164, 165; Z32 55; Z33 124; Z34 163, 169; Z35 74; Z36 85; Z37 165 |
-| Rulings MR1 to MR10 | MR1 177, 162; MR2 172; MR3 170; MR4 173, 174, 175; MR5 72, 176; MR6 156, 172; MR7 173, 174, 175; MR8 131; MR9 123, 129, 131; MR10 45 |
+| Rulings MR1 to MR11 | MR1 177, 162; MR2 172; MR3 170; MR4 173, 174, 175; MR5 72, 176; MR6 156, 172; MR7 173, 174, 175; MR8 131; MR9 123, 129, 131; MR10 45; MR11 123 |
 
 Not covered here, by design: the checks themselves, the resolver and its staleness (M2); the root slot, the memory tools and task records (M3); the protocol, start-up wiring, `gc` scheduling, `protected` setting and the acknowledge card's diff (M4, M5); purge and whole-commit restore (Q22, Q23, pending).
 
@@ -1454,8 +1454,8 @@ The question from the 88f939e update, ruled in 797edb4:
 | --- | --- | --- |
 | Q39 | MR7: a read or `check_live()` with no answer ready when its deadline passes, zero included, returns `notNow { reason: deadline }`, and the state doesn't change. | 173, 174, 175 |
 
-New question from the 5429368 update:
+The question from the 5429368 update, ruled in 4c66366:
 
-| Q | Question | Default tested |
+| Q | Ruling | Cases |
 | --- | --- | --- |
-| Q40 | W5 lists a failed file with its path and no record "at an acknowledge". Does the start check (K8) do the same when a trusted file fails to parse, with the hook still run and its problems beside the parse error? | Yes: one hook call, the failed file listed with no record, both problems in `startCheckFailed` (T-M1-123 row c). |
+| Q40 | MR11: at the start check, a file that fails to parse is listed in `startCheckFailed` with its error, and the hook still runs once over the tree, with that file listed by path and no record, as at an acknowledge. | 123 |
