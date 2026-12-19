@@ -256,6 +256,33 @@ fn filter_drivers(config: &ConfigEntries) -> HashSet<String> {
         .collect()
 }
 
+/// The checkout's configured filter drivers exactly as git prints them, for the guard's blanks (I187 H6).
+pub(crate) fn driver_names(info: &CheckoutInfo) -> Vec<String> {
+    names_of_drivers(&info.config)
+}
+
+/// The driver names from a fresh W4 read, for an operation that runs no `check_folder`; `None` when the read fails (I187 H6).
+pub(crate) fn read_driver_names(git: &Git, top: &Path) -> Option<Vec<String>> {
+    config_entries(git, top, false, CHECKOUT_CONFIG)
+        .ok()
+        .flatten()
+        .map(|config| names_of_drivers(&config))
+}
+
+fn names_of_drivers(config: &ConfigEntries) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for (key, _) in config.matching(FILTERS) {
+        let Some((name, field)) = key.strip_prefix("filter.").and_then(|k| k.rsplit_once('.'))
+        else {
+            continue;
+        };
+        if matches!(field, "clean" | "smudge" | "process") && !names.iter().any(|n| n == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
 /// Whether an attributes text names `lfs` or a configured driver (N1 `filters`).
 fn names_filter(text: &str, drivers: &HashSet<String>) -> bool {
     filters_named(text).iter().any(|name| {
@@ -474,10 +501,10 @@ pub(crate) fn check_folder(
             read_only(ReadOnlyReason::GitRefused, Some(v))
         });
     }
-    // Y8: shallow or partial, from files and config, before any object is read; the one config read serves every later plain key (perf Z2.2).
+    // Y8: shallow or partial, from files and config, before any object is read; the one config read serves every later plain key and the guard's driver names, so a failed read stops the operation (perf Z2.2, I187 H6).
     let config = config_entries(git, &top_path, false, CHECKOUT_CONFIG)
         .map_err(|e| refused(&e, v))?
-        .unwrap_or_default();
+        .ok_or_else(|| read_only(ReadOnlyReason::GitRefused, Some(v)))?;
     let partial = config.matching(PARTIAL).into_iter().any(|(_, value)| {
         let value = value.unwrap_or("").trim();
         !value.is_empty() && !value.eq_ignore_ascii_case("false")

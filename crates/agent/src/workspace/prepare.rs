@@ -727,6 +727,7 @@ fn copy_in(m: &Making<'_>, info: &CheckoutInfo, deadline: Instant) -> Result<Cop
             "--ignore-submodules=all",
             "--no-renames",
         ])
+        .filter_drivers(&checks::driver_names(info))
         .cancel(Some(m.cancel)),
     )?;
     require(&status, "the checkout's status could not be read")?;

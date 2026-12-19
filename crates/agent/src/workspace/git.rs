@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use svapna_store::git::checkout_guard;
 use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
 
 use crate::cancel::CancelToken;
@@ -37,6 +38,17 @@ const OVERRIDES: [&str; 6] = [
     "core.symlinks=false",
     "core.logAllRefUpdates=false",
     "core.commitGraph=false",
+];
+
+/// Checkout subcommands that read work-tree content through attributes, so each must state its filter drivers (I187 H10).
+const CONTENT_READS: [&str; 7] = [
+    "status",
+    "hash-object",
+    "apply",
+    "add",
+    "diff",
+    "checkout",
+    "stash",
 ];
 
 /// Where a call runs, which decides whose config it reads.
@@ -74,6 +86,7 @@ pub(crate) struct Call<'a> {
     cancel: Option<&'a CancelToken>,
     env: Vec<(&'static str, OsString)>,
     config: Vec<OsString>,
+    drivers: Option<Vec<String>>,
 }
 
 impl<'a> Call<'a> {
@@ -91,6 +104,7 @@ impl<'a> Call<'a> {
             cancel: None,
             env: Vec::new(),
             config: Vec::new(),
+            drivers: None,
         }
     }
 
@@ -125,6 +139,18 @@ impl<'a> Call<'a> {
     pub(crate) fn config(mut self, pair: impl Into<OsString>) -> Self {
         self.config.push(pair.into());
         self
+    }
+
+    /// The checkout's filter drivers, from this operation's config read, each blanked for this call (I187 H6).
+    pub(crate) fn filter_drivers(mut self, names: &[String]) -> Self {
+        self.drivers = Some(names.to_vec());
+        self
+    }
+
+    fn first_arg_is(&self, names: &[&str]) -> bool {
+        self.args
+            .first()
+            .is_some_and(|a| names.iter().any(|n| a.as_os_str() == *n))
     }
 }
 
@@ -174,6 +200,10 @@ pub(crate) enum GitFail {
     Cancelled,
     /// A stdin or stdout file could not be opened.
     Io(io::Error),
+    /// A checkout content read stated no filter drivers, so it was not started (I187 H10).
+    DriversUnstated,
+    /// A checkout content read named more filter drivers than the guard blanks, so it was not started (I187 H6).
+    TooManyDrivers,
 }
 
 impl std::fmt::Display for GitFail {
@@ -183,6 +213,8 @@ impl std::fmt::Display for GitFail {
             Self::Timeout => f.write_str("git timed out"),
             Self::Cancelled => f.write_str("cancelled"),
             Self::Io(e) => write!(f, "{e}"),
+            Self::DriversUnstated => f.write_str("a checkout read stated no filter drivers"),
+            Self::TooManyDrivers => f.write_str("the checkout defines too many filter drivers"),
         }
     }
 }
@@ -202,6 +234,14 @@ fn read_all(mut r: impl io::Read + Send + 'static) -> thread::JoinHandle<Vec<u8>
         let _ = r.read_to_end(&mut buf);
         buf
     })
+}
+
+/// Whether a call's repository is a user's checkout, so it carries the checkout guard set (I187 H1).
+fn in_checkout(at: At<'_>) -> bool {
+    matches!(
+        at,
+        At::Checkout(_) | At::CheckoutNeutral(_) | At::CheckoutRepo { .. }
+    )
 }
 
 /// `x.y.z` from `git version x.y.z[.windows.n]` (G8).
@@ -238,6 +278,15 @@ impl Git {
 
     fn command(&self, at: At<'_>, call: &Call<'_>) -> Command {
         let mut cmd = Command::new(&self.exe);
+        for (name, _) in std::env::vars_os() {
+            if name
+                .to_string_lossy()
+                .to_ascii_uppercase()
+                .starts_with("GIT_")
+            {
+                cmd.env_remove(name);
+            }
+        }
         cmd.arg("--no-pager");
         for pair in OVERRIDES {
             cmd.arg("-c").arg(pair);
@@ -262,6 +311,14 @@ impl Git {
         for pair in &call.config {
             cmd.arg("-c").arg(pair);
         }
+        if in_checkout(at) {
+            checkout_guard::apply(&mut cmd, call.first_arg_is(&["config"]));
+            if let Some(drivers) = &call.drivers {
+                for (name, value) in checkout_guard::filter_blanks(drivers) {
+                    cmd.env(name, value);
+                }
+            }
+        }
         match at {
             At::Checkout(dir) | At::CheckoutNeutral(dir) => {
                 cmd.arg("-C").arg(dir);
@@ -283,15 +340,6 @@ impl Git {
             At::Nowhere => {}
         }
         cmd.args(&call.args).current_dir(&self.work_dir);
-        for (name, _) in std::env::vars_os() {
-            if name
-                .to_string_lossy()
-                .to_ascii_uppercase()
-                .starts_with("GIT_")
-            {
-                cmd.env_remove(name);
-            }
-        }
         cmd.env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_NO_REPLACE_OBJECTS", "1")
@@ -321,6 +369,20 @@ impl Git {
         reason = "a call is built for one run and given to it"
     )]
     pub(crate) fn run(&self, at: At<'_>, call: Call<'_>) -> Result<Out, GitFail> {
+        if in_checkout(at) && call.first_arg_is(&CONTENT_READS) {
+            match &call.drivers {
+                None => return Err(GitFail::DriversUnstated),
+                Some(d) if d.len() > checkout_guard::MAX_FILTER_DRIVERS => {
+                    tracing::warn!(
+                        drivers = d.len(),
+                        limit = checkout_guard::MAX_FILTER_DRIVERS,
+                        "a checkout content read was refused: the checkout defines more than 256 filter drivers"
+                    );
+                    return Err(GitFail::TooManyDrivers);
+                }
+                Some(_) => {}
+            }
+        }
         let mut cmd = self.command(at, &call);
         match call.stdin {
             Some(file) => cmd.stdin(Stdio::from(File::open(file).map_err(GitFail::Io)?)),
