@@ -12,7 +12,7 @@ use svapna_agent::task::{self, CloseError, CloseKind};
 use svapna_agent::workspace::{BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back};
 use svapna_agent::{
     AnswerRequest, CancelToken, ChatHistory, EventSink, OpenAsk, RepairSettings, RulesError,
-    RunOutcome, RunSettings, Tail, TaskMark, TaskRun, continued_record, new_message_id,
+    RunOutcome, RunSettings, Tail, TaskMark, TaskRun, continued_record, gate, new_message_id,
     new_task_id, records, repair_history, repair_tail, run_task, state_of, system_prompt,
     task_record,
 };
@@ -1877,16 +1877,16 @@ async fn store_turn(
     let settings = repair_settings(shared, prompt.version);
     let target = chat.clone();
     let send_hub = Arc::clone(&hub);
+    let configs = Arc::clone(&shared.project_configs);
     let stored = blocking(move || {
-        store_send(
-            &store,
-            &send_hub,
-            &target,
-            claim,
-            &messages,
+        // O3 W3: read before the chat's write lock, since a change it finds is stored on open tasks.
+        let config = configs.view(&store.chat_meta(&target)?.project_id);
+        let sending = Sending {
+            messages: &messages,
             took_pending,
-            &settings,
-        )
+            config_fields: gate::start_fields(config.hash.as_deref(), config.state),
+        };
+        store_send(&store, &send_hub, &target, claim, &sending, &settings)
     })
     .await;
     let stored = match stored {
@@ -2098,20 +2098,27 @@ pub async fn tool_result(shared: &Shared, params: Option<&Value>) -> Result<Valu
     serde_json::to_value(ChatToolResultResult { model_copy }).map_err(|_| ChatError::Internal)
 }
 
+/// What a send-like turn stores.
+struct Sending<'a> {
+    messages: &'a [Outgoing],
+    took_pending: bool,
+    /// The config as a task it opens starts with it (O3 W3).
+    config_fields: Map<String, Value>,
+}
+
 /// The blocking part of a send-like turn, under the chat's write lock; a failure puts the chat's state back.
 fn store_send(
     store: &Store,
     hub: &ChatHub,
     chat: &ChatId,
     claim: u64,
-    messages: &[Outgoing],
-    took_pending: bool,
+    sending: &Sending<'_>,
     settings: &RepairSettings,
 ) -> Result<Stored, StoreError> {
     let lock = hub.write_lock(chat);
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
     let before = store.chat_meta(chat)?.state;
-    let stored = store_send_held(store, hub, chat, claim, messages, took_pending, settings);
+    let stored = store_send_held(store, hub, chat, claim, sending, settings);
     if stored.is_err()
         && let Err(e) = store.hold_chat_state(chat, before)
     {
@@ -2126,8 +2133,7 @@ fn store_send_held(
     hub: &ChatHub,
     chat: &ChatId,
     claim: u64,
-    messages: &[Outgoing],
-    took_pending: bool,
+    sending: &Sending<'_>,
     settings: &RepairSettings,
 ) -> Result<Stored, StoreError> {
     let meta = store.chat_meta(chat)?;
@@ -2164,8 +2170,8 @@ fn store_send_held(
     }
     let task_id = continued.clone().unwrap_or_else(new_task_id);
     hub.set_run_task(chat, claim, &task_id);
-    let mut seqs = Vec::with_capacity(messages.len());
-    for message in messages {
+    let mut seqs = Vec::with_capacity(sending.messages.len());
+    for message in sending.messages {
         let message_id = new_message_id();
         let seq = store.record_queued_user_message(
             chat,
@@ -2197,7 +2203,7 @@ fn store_send_held(
         store.sidebar_fields(chat),
     );
     // P1.6 C12: only taking pending entries changes the queue file.
-    if took_pending {
+    if sending.took_pending {
         persist_queue_held(store, hub, chat);
     }
     if continued.is_some() {
@@ -2210,6 +2216,7 @@ fn store_send_held(
             settings.prompt_version,
             &settings.model,
         );
+        record.extend(sending.config_fields.clone());
         // O2: the open record holds the start commit when the clone is ready now.
         if let Some(ready) = &ready {
             let start = task::next_start_commit(&tasks, ready.baseline_commit.as_deref());
@@ -3015,7 +3022,10 @@ fn run_task_action(
     }
     let kind = action.kind();
     let message = task::commit_message(kind, None);
-    let done = match task::commit_close(env, store, chat, task_id, &message, Some(cancel)) {
+    // Read before the commit, so nothing between it and its record can fail.
+    let history = read_history(store, chat)?;
+    let book = history.gate();
+    let done = match task::commit_close(env, store, chat, task_id, &message, None, Some(cancel)) {
         Ok(done) => done,
         Err(CloseError::Store(e)) => return Err(e.into()),
         Err(CloseError::Workspace(e)) => {
@@ -3028,13 +3038,33 @@ fn run_task_action(
         }
     };
     let at = rfc3339_utc(store.clock().now());
+    gate::floor(&gate::FloorInput {
+        guard: None,
+        failed_runs: book.failed_runs(task_id),
+        denied_layers: &[],
+        completion_answers: &[],
+        changed_by_checks: &[],
+    });
     store_close(
         store,
         hub,
         chat,
         task_id,
-        &task::finished_event(task_id, kind, &done, task::task_usage(store, chat, task_id)),
-        task::finished_mirror(task_id, &at, kind, None, &done),
+        &task::finished_event(
+            task_id,
+            kind,
+            &done,
+            gate::task_gate(book, task_id, None),
+            task::task_usage(store, chat, task_id),
+        ),
+        task::finished_mirror(
+            task_id,
+            &at,
+            kind,
+            None,
+            &done,
+            &gate::mirror(book, task_id, None),
+        ),
         TaskRunState::Finished,
     )?;
     // P2.8 B1: Mark done brings the task back right after its commit point; Close task waits for a click.
