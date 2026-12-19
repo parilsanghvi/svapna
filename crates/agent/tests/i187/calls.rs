@@ -1,6 +1,6 @@
 //! The agent runner's calls, read back from the spy git (T-I187-19 to 26, 35 to 42): each checkout call's guard, its order and its flags, then every captured checkout call replayed against the planted repos.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde_json::json;
@@ -135,14 +135,49 @@ fn names_missing_path(arg: &str) -> bool {
     b.len() > 2 && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/') && !Path::new(p).exists()
 }
 
+/// `p` with every short name and link resolved, without the `\\?\` prefix.
+fn long(p: &Path) -> PathBuf {
+    let full = std::fs::canonicalize(p).expect("an existing path");
+    let text = full.display().to_string();
+    PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
+}
+
+/// `text` with `from` replaced by `to`, whether it names `from` as the lab was given it or by its long path.
+fn swap(text: &str, from: &Path, to: &Path) -> String {
+    let to = to.display().to_string();
+    [from.to_path_buf(), long(from)]
+        .iter()
+        .fold(text.to_owned(), |t, f| {
+            t.replace(&f.display().to_string(), &to)
+        })
+}
+
+/// Whether any `=`-separated part of `text` names an existing path in `dir`, however it is spelled.
+fn names_path_in(text: &str, dir: &Path) -> bool {
+    let dir = long(dir);
+    text.split('=')
+        .map(Path::new)
+        .any(|p| p.is_absolute() && p.exists() && long(p).starts_with(&dir))
+}
+
 /// Replays a captured checkout call against `to`; `guard` false strips the guard's pairs and variables. None when the call names a temp path that is gone.
 fn replay(k: &Kit, c: &Call, from: &Path, to: &Path, guard: bool) -> Option<()> {
-    let from_s = from.display().to_string();
-    let to_s = to.display().to_string();
-    let args: Vec<String> = c.args.iter().map(|a| a.replace(&from_s, &to_s)).collect();
+    let args: Vec<String> = c.args.iter().map(|a| swap(a, from, to)).collect();
     if args.iter().any(|a| names_missing_path(a)) {
         return None;
     }
+    for a in &args {
+        assert!(
+            !names_path_in(a, from),
+            "the replay still points at the captured repo: {a} in {}",
+            c.line()
+        );
+    }
+    assert!(
+        args.iter().any(|a| names_path_in(a, to)),
+        "the replay doesn't point at {}: {args:?}",
+        to.display()
+    );
     let mut kept: Vec<String> = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -170,7 +205,7 @@ fn replay(k: &Kit, c: &Call, from: &Path, to: &Path, guard: bool) -> Option<()> 
         if !guard && matches!(name.as_str(), "GIT_ALLOW_PROTOCOL" | "GIT_NO_LAZY_FETCH") {
             continue;
         }
-        cmd.env(name, value.as_str().unwrap_or("").replace(&from_s, &to_s));
+        cmd.env(name, swap(value.as_str().unwrap_or(""), from, to));
     }
     if c.env("GIT_CONFIG_GLOBAL").is_none() {
         cmd.env("GIT_CONFIG_GLOBAL", &k.fx.global);
