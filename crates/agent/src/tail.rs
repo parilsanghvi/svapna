@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 use svapna_protocol::{ChatMode, GateResult, ResumeCause, StopReason, TaskRunState};
 
-use crate::gate::{GATE_FIELD, GateEnd, MARK_FAILED, MARK_HELD};
+use crate::gate::{GATE_FIELD, GateBook, GateEnd, MARK_FAILED, MARK_HELD};
 use crate::records::MODEL_COPY_FIELD;
 use crate::tools::FINISH_TASK;
 
@@ -34,9 +34,9 @@ pub const INTERRUPTED_TEXT: &str = "interrupted by the user";
 /// How the last run started (R1, R4, W21).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunStart {
-    /// A user message, at this seq.
+    /// A user message, or the note of Let it try again (O3 E6), at this seq.
     User {
-        /// The user message's seq.
+        /// The record's seq.
         seq: u64,
     },
     /// A `resumed` record, with its cause (R3, P1.6 I8).
@@ -76,6 +76,8 @@ pub struct PendingClose {
     pub mirror: Option<Map<String, Value>>,
     /// Whether the close already stored its note (Q7, CH1).
     pub note_stored: bool,
+    /// Whether a gate card's answer followed the commit point (O3 R8).
+    pub card_answered: bool,
 }
 
 /// A gate run whose `finish_task` call has no result yet (O3 R2, R10).
@@ -134,6 +136,10 @@ pub struct Tail {
     pub pending_gate: Option<PendingGate>,
     /// Whether the gate failed or held this turn's `finish_task`, so the calls after it never run (O3 F3).
     pub gate_ended_turn: bool,
+    /// The task let to try again whose note, which starts its run, is not stored yet (O3 R9).
+    pub retry_due: Option<String>,
+    /// The task's gate runs and cards (O3 R5).
+    gate: GateBook,
     /// The gate's mark on the run's last `finish_task` result (O3 R7).
     gate_mark: Option<String>,
     /// Tasks that already had their one reminder (P2.5 R2).
@@ -189,6 +195,12 @@ impl Tail {
     #[must_use]
     pub fn gate_failed(&self) -> bool {
         self.gate_mark.as_deref() == Some(MARK_FAILED)
+    }
+
+    /// The task's gate runs and cards from the same records (O3 R5).
+    #[must_use]
+    pub fn gate(&self) -> &GateBook {
+        &self.gate
     }
 
     /// Whether the run's last `finish_task` found the project's settings held (O3 R7).
@@ -266,6 +278,7 @@ impl Tail {
         if let Some(task) = text("taskId") {
             self.task_id = Some(task);
         }
+        self.gate.apply(record);
         match kind.as_str() {
             // P1.6 C14: a user message is a run start only when no run is open.
             "userMessage" if self.run_start.is_some() && self.terminal.is_none() => {}
@@ -315,6 +328,7 @@ impl Tail {
                         .and_then(Value::as_object)
                         .cloned(),
                     note_stored: false,
+                    card_answered: false,
                 });
             }
             "harnessNote" => {
@@ -327,6 +341,15 @@ impl Tail {
                     if let Some(pending) = self.pending_close.as_mut() {
                         pending.note_stored = true;
                     }
+                }
+                if record.get("kind").and_then(Value::as_str) == Some("gateRetry")
+                    && !self.is_cut_off()
+                {
+                    self.start_run(RunStart::User {
+                        seq: record.get("seq").and_then(Value::as_u64).unwrap_or(0),
+                    });
+                    self.continued_task = text("taskId");
+                    self.user_since_terminal = true;
                 }
                 if record.get("kind").and_then(Value::as_str) == Some("reminder")
                     && let Some(task) = text("taskId")
@@ -365,6 +388,14 @@ impl Tail {
                 }
                 if let Some(gate) = self.pending_gate.as_mut() {
                     gate.end = end;
+                }
+            }
+            "gateCardAnswered" => {
+                if let Some(pending) = self.pending_close.as_mut() {
+                    pending.card_answered = true;
+                }
+                if text("answer").as_deref() == Some("tryAgain") {
+                    self.retry_due = self.task_id.clone();
                 }
             }
             "retrying" => {
@@ -513,5 +544,6 @@ impl Tail {
         self.pending_gate = None;
         self.gate_ended_turn = false;
         self.gate_mark = None;
+        self.retry_due = None;
     }
 }

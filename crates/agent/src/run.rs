@@ -1,6 +1,7 @@
 //! The agent loop (P1.4 L1 to L7, H1 to H8; P2.4 L1 to L10, A1 to A7, N1 to N4); every event is stored before it is sent (N3).
 
 mod call;
+mod escalate;
 mod gate;
 
 use std::collections::{BTreeMap, HashMap};
@@ -13,7 +14,7 @@ use svapna_policy::Engine;
 use svapna_protocol::{
     AutoDegraded, ChatEvent, ChatMode, HarnessNoteKind, MessageRole, PermissionAnswer,
     PermissionAnswerResult, ReadOnlyReason, ResumeCause, RetryingReason, Secret, StopReason,
-    TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
+    TaskActionResult, TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
 };
 use svapna_provider::{
     AttemptErrorKind, AttemptFailure, CallRequest, Clock, Event, Provider, ProviderError,
@@ -34,10 +35,11 @@ use crate::project_config::ProjectConfigBook;
 use crate::records::{MODEL_COPY_FIELD, PROVIDER_FIELD, TEXT_FIELD, record_body};
 use crate::rules::RulesBook;
 use crate::shell::{AgentJob, Shell};
-use crate::task::{self, CloseKind};
+use crate::task::{self, CloseError, CloseKind};
 use crate::tools::{self, FINISH_TASK, finish_task};
-use crate::workspace::WorkspaceEnv;
+use crate::workspace::{TakenTree, WorkspaceEnv};
 
+use escalate::Escalated;
 use gate::{Begun, Gated};
 
 /// Text deltas of one part are coalesced into one record per window (M8, H30).
@@ -136,6 +138,17 @@ pub trait EventSink: Send + Sync {
         Vec::new()
     }
 
+    /// A gate run is about to start: Mark done may cancel it through `cancel` (O3 M2).
+    fn open_gate(&self, chat_id: &ChatId, cancel: Arc<CancelToken>) {
+        let _ = (chat_id, cancel);
+    }
+
+    /// The gate run's checks are over: the Mark done that came first, if any; none is taken after this (O3 M2, M4).
+    fn close_gate(&self, chat_id: &ChatId) -> Option<MarkDone> {
+        let _ = chat_id;
+        None
+    }
+
     /// The chat's mode as it changes, so a judge call in flight can be dropped (A3 M9); `None` when nothing reports changes.
     fn mode_watch(&self, chat_id: &ChatId) -> Option<tokio::sync::watch::Receiver<ChatMode>> {
         let _ = chat_id;
@@ -163,6 +176,22 @@ pub struct AnswerRequest {
     pub answer: PermissionAnswer,
     /// The `permission.answer` result.
     pub reply: oneshot::Sender<PermissionAnswerResult>,
+}
+
+/// A `task.markDone` that cancelled a gate run (O3 M2).
+#[derive(Debug)]
+pub struct MarkDone {
+    /// Where the method's answer goes, once the close is stored or failed.
+    pub reply: oneshot::Sender<Result<TaskActionResult, MarkDoneFault>>,
+}
+
+/// Why a Mark done during a gate closed nothing (O3 M2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MarkDoneFault {
+    /// The commit failed, with its reason.
+    Commit(String),
+    /// Quit came before the commit.
+    Quit,
 }
 
 /// Whether the chat's workspace takes edits, writes and shell commands (P2.4 N1 to N3).
@@ -430,6 +459,9 @@ struct Turn {
     ending: Ending,
     usage: Usage,
 }
+
+/// The text so far of each part of a model message.
+type TextParts = BTreeMap<usize, String>;
 
 /// A text delta waiting for its window to close (M8).
 struct PendingDelta {
@@ -910,11 +942,12 @@ impl Loop {
         reason = "one match over the stream's event kinds reads best in one place"
     )]
     async fn model_call(&mut self, request: CallRequest) -> Result<Turn, Fault> {
+        let text_only = request.no_tool_calls;
         let call = self.provider.call(request);
         let mut events = call.events;
         let handle = call.usage;
         let mut message_id: Option<String> = None;
-        let mut open_text: BTreeMap<usize, String> = BTreeMap::new();
+        let mut open_text = TextParts::new();
         let mut pending: Option<PendingDelta> = None;
         let mut calls = Vec::new();
         let mut usage: Option<Usage> = None;
@@ -934,7 +967,7 @@ impl Loop {
                 () = sleep => None,
                 () = self.cancel.cancelled() => break Ending::Cancelled,
                 // B1: the message starts when its request is sent, so an early Stop or kill finds it.
-                () = handle.sent(), if message_id.is_none() => {
+                () = handle.sent(), if message_id.is_none() && !text_only => {
                     message_id = Some(self.start_message().await?);
                     continue;
                 }
@@ -957,8 +990,21 @@ impl Loop {
                 {
                     break Ending::Error(e.clone());
                 }
-                message_id = Some(self.start_message().await?);
+                if !text_only {
+                    message_id = Some(self.start_message().await?);
+                }
             }
+            let event = if text_only {
+                let kept = self
+                    .plan_event(event, &mut message_id, &mut open_text)
+                    .await?;
+                let Some(kept) = kept else {
+                    continue;
+                };
+                kept
+            } else {
+                event
+            };
             let id = message_id.clone().unwrap_or_default();
             match event {
                 Event::TextDelta { part_index, text } => {
@@ -1049,6 +1095,28 @@ impl Loop {
             ending,
             usage: usage.unwrap_or_else(|| handle.get()),
         })
+    }
+
+    /// Stores `messageEnded` for a call that started a message (M5, M7).
+    async fn end_message(&mut self, turn: &Turn) -> Result<(), Fault> {
+        let Some(id) = &turn.message_id else {
+            return Ok(());
+        };
+        let finish_reason = match &turn.ending {
+            Ending::Finished(reason) => reason.clone(),
+            Ending::Error(_) => "error".to_owned(),
+            Ending::Cancelled => INTERRUPTED_BY_USER.to_owned(),
+        };
+        self.rec
+            .put(
+                ChatEvent::MessageEnded {
+                    message_id: id.clone(),
+                    finish_reason,
+                },
+                Map::new(),
+            )
+            .await
+            .map(|_| ())
     }
 
     /// The meter row, the `modelCall` log record and the diagnostics line of one call (L5, L6, H3).
@@ -1257,10 +1325,6 @@ impl Loop {
     }
 
     /// P2.5 C1 for `finish_task`, after the gate (O3 B1), whose failure answers `None` and the loop goes on: K1, `taskFinished` (the commit point), the mirror, the call's result and `notRun` for the calls after it, then `taskState finished`; C5 and C6 when K1 fails or a Stop cancels it first.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "C1's steps and C5's failure read best as one sequence"
-    )]
     async fn finish(
         &mut self,
         call: &TurnCall,
@@ -1286,84 +1350,14 @@ impl Loop {
             closed_as: TaskClosedAs::Done,
         };
         let message = task::commit_message(kind, Some(&summary));
-        let store = Arc::clone(&self.rec.store);
-        let chat = self.rec.chat_id.clone();
-        let task_id = self.rec.task_id.clone();
-        let env = self.services.workspace_env.clone();
-        let cancel = Arc::clone(&self.cancel);
-        let writable = self.workspace.writable == Writable::Yes;
-        let closed = blocking(move || {
-            if !writable {
-                return Ok(task::Committed::default());
-            }
-            task::commit_close(
-                &env,
-                &store,
-                &chat,
-                &task_id,
-                &message,
-                taken.as_ref(),
-                Some(&cancel),
-            )
-        })
-        .await
-        .ok_or(Fault)?;
-        let done = match closed {
+        let done = match self.commit(message, taken).await? {
             Ok(done) => done,
             Err(e) => return self.close_failed(call, rest, e, &begun).await.map(Some),
         };
-        let book = self.rec.history.gate();
-        let task_gate = gates::task_gate(book, &self.rec.task_id, pass.as_ref());
-        let gate_mirror = gates::mirror(book, &self.rec.task_id, pass.as_ref());
-        gates::floor(&FloorInput {
-            guard: pass.as_ref().and_then(|p| p.guard.as_ref()),
-            failed_runs: book.failed_runs(&self.rec.task_id),
-            denied_layers: &[],
-            completion_answers: &[],
-            changed_by_checks: pass.as_ref().map_or(&[], |p| &p.changed_by_checks),
-        });
-        let at = self.rec.now_rfc3339();
-        let mirror = task::finished_mirror(
-            &self.rec.task_id,
-            &at,
-            kind,
-            Some(&summary),
-            &done,
-            &gate_mirror,
-        );
-        let handoff = task::handoff_note(
-            &self.rec.task_id,
-            mirror.get("files").unwrap_or(&Value::Null),
-        );
-        let mut stored = Map::new();
-        stored.insert(task::MIRROR_FIELD.to_owned(), Value::Object(mirror.clone()));
-        let usage = {
-            let store = Arc::clone(&self.rec.store);
-            let chat = self.rec.chat_id.clone();
-            let task_id = self.rec.task_id.clone();
-            blocking(move || task::task_usage(&store, &chat, &task_id))
-                .await
-                .flatten()
-        };
-        let seq = self
-            .rec
-            .put(
-                task::finished_event(&self.rec.task_id, kind, &done, task_gate, usage),
-                stored,
-            )
+        let files = self
+            .store_finished(kind, Some(&summary), &done, pass.as_ref())
             .await?;
-        let store = Arc::clone(&self.rec.store);
-        let chat = self.rec.chat_id.clone();
-        let record = task::mirror_with_seq(mirror, seq);
-        match blocking(move || store.append_task(&chat, &record)).await {
-            Some(Ok(())) => {}
-            other => {
-                if let Some(Err(e)) = other {
-                    tracing::error!(chat = %self.rec.chat_id, error = %e, "the finished task record could not be stored; repair completes the close");
-                }
-                return Err(Fault);
-            }
-        }
+        let handoff = task::handoff_note(&self.rec.task_id, &files);
         let text = finish_task::result_text(done.commit.as_deref());
         self.log_finish(call, ToolResultOutcome::Ok, &text, &begun)
             .await;
@@ -1380,6 +1374,90 @@ impl Loop {
         self.not_run_finishing(rest).await?;
         self.rec.finished_with_note(handoff).await?;
         Ok(Some(RunOutcome::Finished))
+    }
+
+    /// P2.2 K1 on the tree the gate took, or on the work tree as it is.
+    async fn commit(
+        &self,
+        message: String,
+        taken: Option<TakenTree>,
+    ) -> Result<Result<task::Committed, CloseError>, Fault> {
+        let store = Arc::clone(&self.rec.store);
+        let chat = self.rec.chat_id.clone();
+        let task_id = self.rec.task_id.clone();
+        let env = self.services.workspace_env.clone();
+        let cancel = Arc::clone(&self.cancel);
+        let writable = self.workspace.writable == Writable::Yes;
+        blocking(move || {
+            if !writable {
+                return Ok(task::Committed::default());
+            }
+            task::commit_close(
+                &env,
+                &store,
+                &chat,
+                &task_id,
+                &message,
+                taken.as_ref(),
+                Some(&cancel),
+            )
+        })
+        .await
+        .ok_or(Fault)
+    }
+
+    /// P2.5 C1 steps 2 and 3: `taskFinished`, then its mirror, whose `files` it answers.
+    async fn store_finished(
+        &mut self,
+        kind: CloseKind,
+        summary: Option<&str>,
+        done: &task::Committed,
+        pass: Option<&gates::GatePass>,
+    ) -> Result<Value, Fault> {
+        let book = self.rec.history.gate();
+        let task_gate = gates::task_gate(book, &self.rec.task_id, pass);
+        let gate_mirror = gates::mirror(book, &self.rec.task_id, pass);
+        gates::floor(&FloorInput {
+            guard: pass.and_then(|p| p.guard.as_ref()),
+            failed_runs: book.failed_runs(&self.rec.task_id),
+            denied_layers: &[],
+            completion_answers: &[],
+            changed_by_checks: pass.map_or(&[], |p| &p.changed_by_checks),
+        });
+        let at = self.rec.now_rfc3339();
+        let mirror =
+            task::finished_mirror(&self.rec.task_id, &at, kind, summary, done, &gate_mirror);
+        let files = mirror.get("files").cloned().unwrap_or(Value::Null);
+        let mut stored = Map::new();
+        stored.insert(task::MIRROR_FIELD.to_owned(), Value::Object(mirror.clone()));
+        let usage = {
+            let store = Arc::clone(&self.rec.store);
+            let chat = self.rec.chat_id.clone();
+            let task_id = self.rec.task_id.clone();
+            blocking(move || task::task_usage(&store, &chat, &task_id))
+                .await
+                .flatten()
+        };
+        let seq = self
+            .rec
+            .put(
+                task::finished_event(&self.rec.task_id, kind, done, task_gate, usage),
+                stored,
+            )
+            .await?;
+        let store = Arc::clone(&self.rec.store);
+        let chat = self.rec.chat_id.clone();
+        let record = task::mirror_with_seq(mirror, seq);
+        match blocking(move || store.append_task(&chat, &record)).await {
+            Some(Ok(())) => {}
+            other => {
+                if let Some(Err(e)) = other {
+                    tracing::error!(chat = %self.rec.chat_id, error = %e, "the finished task record could not be stored; repair completes the close");
+                }
+                return Err(Fault);
+            }
+        }
+        Ok(files)
     }
 
     #[expect(
@@ -1449,23 +1527,38 @@ impl Loop {
         let mut at_boundary = true;
         let prompt = self.system_prompt.clone();
         let budgets = self.settings.budgets;
+        let over = |request: &CallRequest| {
+            check_budgets(&prompt, &slots, request, &budgets, context_tokens).is_err()
+        };
         loop {
             if self.cancel.is_cancelled() {
                 return self.user_stop(&[]).await;
             }
+            // O3 E3 to E5, E9: past the allowance only the user's messages go on.
+            let mut taken = None;
+            if self.rec.history.gate().card_due(&self.rec.task_id) {
+                match self.escalate(&system, &declarations, &over).await? {
+                    Escalated::Ended(outcome) => return Ok(outcome),
+                    Escalated::Queued(entries) => taken = Some(entries),
+                }
+                repeat = RepeatGuard::default();
+            }
             let mut request = self.request(&system, &declarations);
             // C5, H9, H10: over budget stops before any call.
-            let over = |request: &CallRequest| {
-                check_budgets(&prompt, &slots, request, &budgets, context_tokens).is_err()
-            };
             if over(&request) {
+                if let Some(entries) = taken {
+                    self.rec.sink.restore_queued(&self.rec.chat_id, entries);
+                }
                 return self
                     .rec
                     .stop(StopReason::ContextLimit, copy::CONTEXT_LIMIT.to_owned())
                     .await;
             }
             // P1.6 C13: queued messages go in only right before a call that is made.
-            if at_boundary && let Some(entries) = self.take_queued() {
+            if at_boundary && taken.is_none() {
+                taken = self.take_queued();
+            }
+            if let Some(entries) = taken {
                 request.messages = self.messages_with(&entries);
                 if over(&request) {
                     self.rec.sink.restore_queued(&self.rec.chat_id, entries);
@@ -1481,22 +1574,7 @@ impl Loop {
             let started_at = self.rec.now_rfc3339();
             let turn = self.model_call(request).await?;
             self.account(&turn, started_at).await;
-            if let Some(id) = &turn.message_id {
-                let finish_reason = match &turn.ending {
-                    Ending::Finished(reason) => reason.clone(),
-                    Ending::Error(_) => "error".to_owned(),
-                    Ending::Cancelled => INTERRUPTED_BY_USER.to_owned(),
-                };
-                self.rec
-                    .put(
-                        ChatEvent::MessageEnded {
-                            message_id: id.clone(),
-                            finish_reason,
-                        },
-                        Map::new(),
-                    )
-                    .await?;
-            }
+            self.end_message(&turn).await?;
             // Layer 1 (V1, V2, G5): every call of the turn is checked first.
             let failure = match &turn.ending {
                 // P1.5 S3, S4: what was produced stays; every unanswered call gets `notRun`.
@@ -1616,7 +1694,9 @@ impl Loop {
                         }
                         // O3 F3, F6: the task is still open, and the calls after it have their results.
                         let args = canonical_json(&Value::Object(call.args.clone()));
-                        if repeat.observe(&call.name, &args, true) {
+                        if !self.rec.history.gate().card_due(&self.rec.task_id)
+                            && repeat.observe(&call.name, &args, true)
+                        {
                             return self.repeated(&call.name, &args).await;
                         }
                         break;

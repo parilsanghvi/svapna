@@ -24,6 +24,7 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
             crate::gate::GATE_FIELD,
         ],
         "gateStarted" => &crate::gate::STARTED_FIELDS,
+        "gateCardAnswered" => &crate::gate::ANSWERED_FIELDS,
         "autoVerdict" => &[
             crate::auto::book::VERDICT_KEY_FIELD,
             crate::auto::book::VERDICT_SUMMARY_FIELD,

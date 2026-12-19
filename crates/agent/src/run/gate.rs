@@ -8,17 +8,18 @@ use svapna_policy::ShellKind;
 use svapna_protocol::{
     ChatEvent, ChatMode, GateChange, GateCheck, GateCheckResult, GateFailed, GateLayer,
     GateLayerKind, GateResult, ProjectCheck, ProjectConfig, ProjectConfigState, StopReason,
-    TaskRunState, ToolResultOutcome,
+    TaskActionResult, TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
 };
 use svapna_provider::ToolOutcome;
 
-use super::{Fault, Loop, RunOutcome, TurnCall, Writable, blocking};
+use super::{Fault, Loop, MarkDone, MarkDoneFault, RunOutcome, TurnCall, Writable, blocking};
+use crate::cancel::CancelToken;
 use crate::copy;
 use crate::gate::{
     self, CheckFault, CompletionInput, ConfigFacts, GatePass, StartFault, SurfaceInput,
 };
 use crate::shell::{self, CheckRun, HeldKeys, RunRequest, Timeout};
-use crate::task::{self, CloseError};
+use crate::task::{self, CloseError, CloseKind};
 use crate::tools::{FINISH_TASK, INTERRUPTED, finish_task};
 use crate::workspace::{self, TakenTree, WorkspaceError};
 
@@ -56,6 +57,17 @@ struct Running {
     layers: Vec<GateLayer>,
     /// Every process of every check so far is gone.
     settled: bool,
+    /// Set by a Mark done (M2).
+    cancel: Arc<CancelToken>,
+}
+
+/// How a gate run's checks ended.
+enum GateEnding {
+    Passed(Box<(TakenTree, GatePass)>),
+    Failed(Failure),
+    Stopped,
+    /// T1: there is no tree to commit.
+    NoTree(CloseError),
 }
 
 /// How a layer ended.
@@ -120,8 +132,48 @@ impl Loop {
         {
             return close(Some(before.tree), None);
         }
-        let run = self.start_gate(call, &config, view.hash.as_deref()).await?;
-        self.run_gate(call, rest, begun, &config, before, run).await
+        let cancel = Arc::new(CancelToken::new());
+        let run = self
+            .start_gate(call, &config, view.hash.as_deref(), &cancel)
+            .await?;
+        let mut going = Running {
+            run,
+            layers: Vec::new(),
+            settled: true,
+            cancel,
+        };
+        let ending = self.run_checks(&config, &before, &mut going).await?;
+        // M2, M4: the last moment a Mark done can cancel the run.
+        if let Some(mark) = self.rec.sink.close_gate(&self.rec.chat_id) {
+            return self
+                .gate_cancelled(call, rest, begun, going, mark)
+                .await
+                .map(Gated::Ended);
+        }
+        match ending {
+            GateEnding::Passed(passed) => {
+                let (tree, pass) = *passed;
+                self.end_gate(going.run, GateResult::Passed, going.layers, None)
+                    .await?;
+                close(Some(tree), Some(pass))
+            }
+            GateEnding::Failed(failure) => {
+                self.gate_failed(call, rest, begun, going, failure).await?;
+                Ok(Gated::Failed)
+            }
+            GateEnding::Stopped => self
+                .gate_stopped(call, rest, begun, going)
+                .await
+                .map(Gated::Ended),
+            GateEnding::NoTree(e) => self
+                .tree_failed(call, rest, begun, going, e)
+                .await
+                .map(Gated::Ended),
+        }
+    }
+
+    fn gate_over(&self, going: &Running) -> bool {
+        self.cancel.is_cancelled() || going.cancel.is_cancelled()
     }
 
     /// B6, D2: `gateStarted`, stored before anything of the run.
@@ -130,8 +182,12 @@ impl Loop {
         call: &TurnCall,
         config: &ProjectConfig,
         hash: Option<&str>,
+        cancel: &Arc<CancelToken>,
     ) -> Result<u32, Fault> {
         let run = self.rec.history.gate().next_run(&self.rec.task_id);
+        self.rec
+            .sink
+            .open_gate(&self.rec.chat_id, Arc::clone(cancel));
         let stored = gate::started_fields(
             hash,
             config.gate_retries,
@@ -151,98 +207,54 @@ impl Loop {
         Ok(run)
     }
 
-    async fn run_gate(
+    /// C1, T1 to T4: layers 3 and 4, then the one tree and everything read from it.
+    async fn run_checks(
         &mut self,
-        call: &TurnCall,
-        rest: &[TurnCall],
-        begun: &Begun,
         config: &ProjectConfig,
-        before: Before,
-        run: u32,
-    ) -> Result<Gated, Fault> {
-        let mut going = Running {
-            run,
-            layers: Vec::new(),
-            settled: true,
-        };
+        before: &Before,
+        going: &mut Running,
+    ) -> Result<GateEnding, Fault> {
         let layers = [
             (GateLayerKind::Tests, &config.test),
             (GateLayerKind::Constraints, &config.constraint),
         ];
         for (layer, checks) in layers {
-            match self.run_layer(&mut going, layer, checks).await? {
+            match self.run_layer(going, layer, checks).await? {
                 LayerEnd::Passed => {}
-                LayerEnd::Stopped => {
-                    return self
-                        .gate_stopped(call, rest, begun, going)
-                        .await
-                        .map(Gated::Ended);
-                }
-                LayerEnd::Failed(failure) => {
-                    self.gate_failed(call, rest, begun, going, failure).await?;
-                    return Ok(Gated::Failed);
-                }
+                LayerEnd::Stopped => return Ok(GateEnding::Stopped),
+                LayerEnd::Failed(failure) => return Ok(GateEnding::Failed(failure)),
             }
         }
-        if self.cancel.is_cancelled() {
-            return self
-                .gate_stopped(call, rest, begun, going)
-                .await
-                .map(Gated::Ended);
+        if self.gate_over(going) {
+            return Ok(GateEnding::Stopped);
         }
-        let after = if going.settled {
-            self.clear_locks().await?;
-            self.take_tree().await?
-        } else {
-            Err(CloseError::Workspace(WorkspaceError::Git(
-                "a check's processes could not be stopped".to_owned(),
-            )))
-        };
-        let after = match after {
+        if !going.settled {
+            return Ok(GateEnding::NoTree(unsettled()));
+        }
+        self.clear_locks().await?;
+        let after = match self.take_tree().await? {
             Ok(Some(after)) => after,
-            Err(CloseError::Workspace(WorkspaceError::Cancelled)) => {
-                return self
-                    .gate_stopped(call, rest, begun, going)
-                    .await
-                    .map(Gated::Ended);
-            }
             Ok(None) => {
-                let e = CloseError::Workspace(WorkspaceError::Git(
-                    "the chat's clone is no longer ready".to_owned(),
-                ));
-                return self
-                    .tree_failed(call, rest, begun, going, e)
-                    .await
-                    .map(Gated::Ended);
+                return Ok(GateEnding::NoTree(CloseError::Workspace(
+                    WorkspaceError::Git("the chat's clone is no longer ready".to_owned()),
+                )));
             }
-            Err(e) => {
-                return self
-                    .tree_failed(call, rest, begun, going, e)
-                    .await
-                    .map(Gated::Ended);
+            Err(CloseError::Workspace(WorkspaceError::Cancelled)) => {
+                return Ok(GateEnding::Stopped);
             }
+            Err(e) => return Ok(GateEnding::NoTree(e)),
         };
-        let pass = match self.judge_tree(config, &before, &after, &going).await? {
-            Ok(pass) => pass,
-            Err(e) => {
-                return self
-                    .tree_failed(call, rest, begun, going, e)
-                    .await
-                    .map(Gated::Ended);
-            }
-        };
-        if self.cancel.is_cancelled() {
-            return self
-                .gate_stopped(call, rest, begun, going)
-                .await
-                .map(Gated::Ended);
+        if self.gate_over(going) {
+            return Ok(GateEnding::Stopped);
         }
-        self.end_gate(going.run, GateResult::Passed, going.layers, None)
-            .await?;
-        Ok(Gated::Close(Box::new(Closing {
-            taken: Some(after.tree),
-            pass: Some(pass),
-        })))
+        let pass = match self.judge_tree(config, before, &after, going).await? {
+            Ok(pass) => pass,
+            Err(e) => return Ok(GateEnding::NoTree(e)),
+        };
+        if self.gate_over(going) {
+            return Ok(GateEnding::Stopped);
+        }
+        Ok(GateEnding::Passed(Box::new((after.tree, pass))))
     }
 
     /// C1: a layer's checks in config order, up to the first that fails.
@@ -255,8 +267,7 @@ impl Loop {
         let mut done: Vec<GateCheck> = Vec::new();
         for (i, check) in checks.iter().enumerate() {
             // C9, PR4: a switch to Auto stops the gate as R1 does.
-            if self.cancel.is_cancelled() || self.rec.sink.mode(&self.rec.chat_id) == ChatMode::Auto
-            {
+            if self.gate_over(going) || self.rec.sink.mode(&self.rec.chat_id) == ChatMode::Auto {
                 if !done.is_empty() {
                     going.layers.push(gate::layer_of(layer, done, true));
                 }
@@ -275,7 +286,7 @@ impl Loop {
                     Map::new(),
                 )
                 .await?;
-            let checked = self.run_one(going.run, layer, check).await?;
+            let checked = self.run_one(going, layer, check).await?;
             going.settled &= checked.settled;
             if checked.killed && checked.settled {
                 self.clear_locks().await?;
@@ -305,13 +316,15 @@ impl Loop {
     /// C2 to C6, C10: one check through P2.3's runner and its log record.
     async fn run_one(
         &self,
-        run: u32,
+        going: &Running,
         layer: GateLayerKind,
         check: &ProjectCheck,
     ) -> Result<Checked, Fault> {
         let services = Arc::clone(&self.services);
         let root = self.workspace.root.clone();
-        let stop = self.stop_check();
+        let user_stop = self.stop_check();
+        let marked_done = Arc::clone(&going.cancel);
+        let stop = move || user_stop() || marked_done.is_cancelled();
         let folder = gate::folder_rel(&check.folder);
         let shown_folder = if folder.is_empty() {
             ".".to_owned()
@@ -350,7 +363,7 @@ impl Loop {
         })
         .await
         .ok_or(Fault)?;
-        self.log_check(run, layer, &check.name, ran.as_ref().ok())
+        self.log_check(going.run, layer, &check.name, ran.as_ref().ok())
             .await;
         Ok(checked(&check.name, minutes, ran))
     }
@@ -567,6 +580,84 @@ impl Loop {
         self.user_stop(rest).await
     }
 
+    /// M2: the checks are cancelled, `finish_task` is answered, then the task closes as Mark done closes it.
+    async fn gate_cancelled(
+        &mut self,
+        call: &TurnCall,
+        rest: &[TurnCall],
+        begun: &Begun,
+        going: Running,
+        mark: MarkDone,
+    ) -> Result<RunOutcome, Fault> {
+        self.end_gate(going.run, GateResult::Cancelled, going.layers, None)
+            .await?;
+        self.log_finish(call, ToolResultOutcome::Ok, gate::CANCELLED, begun)
+            .await;
+        self.rec
+            .put(
+                ChatEvent::ToolResult {
+                    call_id: call.call_id.clone(),
+                    name: call.name.clone(),
+                    outcome: ToolResultOutcome::Ok,
+                    display: gate::CANCELLED_DISPLAY.to_owned(),
+                },
+                crate::repair::cancelled_fields(),
+            )
+            .await?;
+        self.not_run_finishing(rest).await?;
+        let kind = CloseKind {
+            by: TaskClosedBy::User,
+            closed_as: TaskClosedAs::Done,
+        };
+        let closed = if going.settled {
+            self.clear_locks().await?;
+            self.commit(task::commit_message(kind, None), None).await?
+        } else {
+            Err(unsettled())
+        };
+        let done = match closed {
+            Ok(done) => done,
+            Err(CloseError::Workspace(WorkspaceError::Cancelled)) => {
+                let outcome = self.user_stop(&[]).await;
+                let _ = mark.reply.send(Err(MarkDoneFault::Quit));
+                return outcome;
+            }
+            Err(e) => {
+                let e = self.workspace_error(e)?;
+                let reason = e.to_string();
+                let outcome = self
+                    .rec
+                    .stop(StopReason::CommitFailed, copy::commit_failed(&reason))
+                    .await;
+                let _ = mark.reply.send(Err(MarkDoneFault::Commit(reason)));
+                return outcome;
+            }
+        };
+        self.store_finished(kind, None, &done, None).await?;
+        let note = task::user_action_note(&self.rec.task_id, TaskRunState::Finished);
+        self.rec.finished_with_note(note).await?;
+        let _ = mark.reply.send(Ok(TaskActionResult {
+            task_id: self.rec.task_id.clone(),
+            commit: done.commit,
+        }));
+        Ok(RunOutcome::Finished)
+    }
+
+    /// The workspace's failure, a damaged clone announced; a store failure ends the run with no record.
+    fn workspace_error(&self, e: CloseError) -> Result<WorkspaceError, Fault> {
+        let e = match e {
+            CloseError::Workspace(e) => e,
+            CloseError::Store(e) => {
+                tracing::error!(chat = %self.rec.chat_id, error = %e, "the close could not read svapna's records; the run stops");
+                return Err(Fault);
+            }
+        };
+        if let WorkspaceError::Damaged { record, .. } = &e {
+            self.rec.sink.workspace_changed(&self.rec.chat_id, record);
+        }
+        Ok(e)
+    }
+
     /// T1, D3: the tree could not be taken, so the run is cut off and nothing is counted.
     async fn tree_failed(
         &mut self,
@@ -590,22 +681,12 @@ impl Loop {
         e: CloseError,
         begun: &Begun,
     ) -> Result<RunOutcome, Fault> {
-        let e = match e {
-            CloseError::Workspace(WorkspaceError::Cancelled) => {
-                let mut cut: Vec<TurnCall> = vec![call.clone()];
-                cut.extend(rest.iter().cloned());
-                return self.user_stop(&cut).await;
-            }
-            CloseError::Store(e) => {
-                tracing::error!(chat = %self.rec.chat_id, error = %e, "the close could not read svapna's records; the run stops");
-                return Err(Fault);
-            }
-            CloseError::Workspace(e) => e,
-        };
-        if let WorkspaceError::Damaged { record, .. } = &e {
-            self.rec.sink.workspace_changed(&self.rec.chat_id, record);
+        if matches!(e, CloseError::Workspace(WorkspaceError::Cancelled)) {
+            let mut cut: Vec<TurnCall> = vec![call.clone()];
+            cut.extend(rest.iter().cloned());
+            return self.user_stop(&cut).await;
         }
-        let reason = e.to_string();
+        let reason = self.workspace_error(e)?.to_string();
         let text = finish_task::commit_failed_text(&reason);
         self.log_finish(call, ToolResultOutcome::Error, &text, begun)
             .await;
@@ -688,6 +769,12 @@ impl Loop {
         }
         Ok(())
     }
+}
+
+fn unsettled() -> CloseError {
+    CloseError::Workspace(WorkspaceError::Git(
+        "a check's processes could not be stopped".to_owned(),
+    ))
 }
 
 fn duration_ms(ran: &CheckRun) -> u64 {
