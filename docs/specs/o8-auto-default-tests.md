@@ -12,6 +12,14 @@ Test agent, 18 Dec. Source: `docs/specs/o8-auto-default.md` at 9edf980 (`E:\svap
 
 The Antigravity findings marked "Paril may veto" are tested as written; a veto changes the cases that cite the clause.
 
+**As automated for PR2 (20 Dec)**, against the built code; what each case checks is unchanged unless listed here:
+
+- `chat.create` answers only `{ chatId, projectId }`, so "the answer's `ChatInfo`" is read from a `chat.list` sent right after the answer.
+- The crash points of T-O8-28 are copies of the home taken at each point (P2.4's crash image), not killed processes.
+- SEAM-HOLD-C is `TestDaemon::on_chat_creating`. SEAM-REC-FAULT is the same hook putting a folder in the place of `messages.jsonl`. There is no SEAM-HOLD-C2 and no SEAM-WS-PREP: T-O8-20 reads the record straight after the answer, T-O8-23's second hold is dropped (F1 hides the chat only until F5's record is written or has failed), and T-O8-18 clones a repo of 3,000 files so the workspace is still being prepared at the first `chat.list`.
+- A config can't be absent and have a default other than Ask (O1 C9), so T-O8-03 leaves those cells out. It checks every other cell, so T-O8-04's properties need no random inputs.
+- The fakes of T-O8-01 and 02 are the shared A3 harness's and are checked by its own target.
+
 ## Conventions used by every case
 
 ### Where a case runs
@@ -49,8 +57,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - **SEAM-AVAIL**: availability given by the test (`off`, `dev`, `on`). Default `dev` (a debug test build).
 - **SEAM-NOTICE**: the daemon's notice version in place of `AUTO_NOTICE_VERSION` (test-only). Default: the real constant, 2.
 - **SEAM-ELEV**, **SEAM-SHELL** (Git Bash, or kind `powershell`), **SEAM-WS** (workspace forced `readOnly`, `failed` or `damaged`), **SEAM-ENGINE-LOG** (records each engine call's mode): as in the A3 cases.
-- **SEAM-HOLD-C** (new for O8): a gate inside `chat.create` after `Store::create_chat` has written the chat's meta and before F3's decision. A second gate **SEAM-HOLD-C2** after F5's record is written and before the answer is sent.
-- **SEAM-WS-PREP** (new for O8, unless P2.2's seams already give it): a gate that keeps a new chat's workspace in `preparing` until the test releases it.
+- **SEAM-HOLD-C** (new for O8): a gate inside `chat.create` after `Store::create_chat` has written the chat's meta and before F3's decision.
 - **SEAM-REC-FAULT** (new for O8): makes the first append to a new chat's `messages.jsonl` fail with an I/O error.
 - **Kill points** for [I-K]: `createAfterMeta` (meta written, F3 not decided), `createMidRecord` (half of the seq-1 line written and flushed), `createAfterRecord` (record written, answer not sent).
 
@@ -91,7 +98,7 @@ Every [I] case also checks:
 - [U] FJ fails the test on an unscripted call and on a step left at the end; FJ-0 fails on any call.
 - [I] A `TestDaemon` built with no seam values is not elevated, has availability `dev` and notice version 2.
 - [I] SEAM-HOLD-C held and never released fails the test at its generous bound, naming the gate; released, `chat.create` answers. SEAM-REC-FAULT armed but never hit fails the test at the end.
-- [S] SEAM-HOLD-C, SEAM-HOLD-C2, SEAM-WS-PREP and SEAM-REC-FAULT exist only under the daemon's test cfg; no product setting or environment variable reaches them.
+- [S] SEAM-HOLD-C and SEAM-REC-FAULT exist only under the daemon's test cfg; no product setting or environment variable reaches them.
 - Runs: [U] + [I] + [S]. PR2.
 
 ---
@@ -201,7 +208,7 @@ Every [I] case also checks:
 
 **T-O8-16 No private copy: a folder outside git, and a failed or damaged workspace**
 - Verifies: F4, N3, A3 D1 (`noClone`), O8-A2.
-- [I] P registered on NG (outside git, workspace read-only, P2.2), CFG(auto), CUR, `on`: starts in Auto; after `preparing`, causes `["noClone"]`; prompts degraded; FJ-0.
+- [I] P registered on NG (outside git, workspace read-only, P2.2), CFG(auto), CUR, `on`: starts in Auto; after `preparing`, causes `["noClone"]`; prompts degraded (a read outside the folder, since a command there gets P2.4 N2's init offer instead); FJ-0.
 - [I] On R with SEAM-WS `failed`, and with `damaged`: the same.
 - Runs: [I]. PR2.
 
@@ -212,7 +219,7 @@ Every [I] case also checks:
 
 **T-O8-18 No cause and no `noticeChanged` at creation**
 - Verifies: F4 ("a chat still preparing has no cause"; "`noticeChanged` can't hold at creation"), F5 (no D3 refresh at creation).
-- [I] Elevated, Auto default, CUR, SEAM-WS-PREP holding the workspace in `preparing`: the answer's `ChatInfo.autoDegraded` is `[]`, and so is `chat.list`'s from B; no `chat.autoDegraded` is sent until the gate is released.
+- [I] Elevated, CUR, a large repo, once with an Ask default and once with an Auto default: a `chat.list` during `preparing` gives `autoDegraded: []`; the one `chat.autoDegraded` (`["elevated"]`) comes once the workspace is `ready`.
 - [I] For every Auto start in T-O8-08 and T-O8-14 to 17, neither the answer's `ChatInfo.autoDegraded` nor any later `chat.autoDegraded` contains `noticeChanged`.
 - [I] A chat with no lasting cause and an Auto start: no `chat.autoDegraded` is ever sent for it (A3 D3: none means no cause).
 - Runs: [I]. PR2.
@@ -228,8 +235,8 @@ Every [I] case also checks:
 
 **T-O8-20 One `modeChanged` at seq 1, written before the answer**
 - Verifies: F5, R1, F6, Protocol (existing shape), O8-A3.
-- [I] CFG(acceptEdits) and CFG(auto) with CUR, `on`, each with SEAM-HOLD-C2: while held, RECS (read from disk by the test) is exactly one record, seq 1, `modeChanged { mode }` with the default's mode, and A has no answer yet.
-- [I] After release: the answer's `ChatInfo.mode` matches; `chat.subscribe` from A replays the `modeChanged` first, at seq 1, then nothing else; `chat.list` from B shows the same mode.
+- [I] CFG(acceptEdits) and CFG(auto) with CUR, `on`, read from disk right after the answer: RECS is exactly one record, seq 1, `modeChanged { mode }` with the default's mode.
+- [I] The answer's `ChatInfo.mode` matches; `chat.subscribe` from A replays the `modeChanged` first, at seq 1, then nothing else; `chat.list` from B shows the same mode.
 - [I] After a `chat.send`, the first `userMessage` is at seq 2; the `modeChanged` record is byte-identical to one `chat.setMode` would write (field set and order, P2.4 M2).
 - Runs: [I]. PR2.
 
@@ -252,7 +259,6 @@ Every [I] case also checks:
   - from B, each of `chat.subscribe`, `chat.send`, `chat.setMode { mode: "ask" }`, `chat.setMode { mode: "auto" }` and every other method that takes a chat id gets the same error, code and data, as for an id that never existed (`unknownChat`);
   - NOEVENT(A) apart from the coming answer, and NOEVENT(B): no notification names the chat id, `chat.stateChanged` or any other push (F1's no-push rule).
 - [I] Release: A gets the answer; RECS seq 1 is the `modeChanged`; none of B's refused calls left a record; `chat.list` from B now lists it in Auto.
-- [I] The same with SEAM-HOLD-C2 (record written, answer not sent): still not listed and still `unknownChat` until the answer is sent.
 - Runs: [I]. PR2.
 
 **T-O8-24 No other connection can take seq 1**
@@ -265,7 +271,7 @@ Every [I] case also checks:
 **T-O8-25 Setting the mode publishes as `chat.setMode` does, with no D3 refresh**
 - Verifies: F5 (write lock, hub mode, event; no A3 D3 refresh at creation).
 - [I] Auto start with no lasting cause: B subscribed to nothing; after the answer, A subscribes: the replay holds the seq-1 `modeChanged` once, and no second live copy of it arrives (WAIT on a sentinel).
-- [I] Auto start with SEAM-ELEV true: no `chat.autoDegraded` before the answer (T-O8-14), and exactly one after `preparing`.
+- [I] Auto start with SEAM-ELEV true: no `chat.autoDegraded` before the answer (T-O8-14), and exactly one after `preparing`, up to the first run (a run prepares a chat outside git again, so its causes may go and come back, D1).
 - [I] A `chat.setMode ask` sent by A immediately after the answer lands at seq 2 and `ChatInfo.mode` then reads `ask` (the hub was set to the default first, not left at Ask).
 - Runs: [I]. PR2.
 
@@ -364,8 +370,8 @@ Every [I] case also checks:
 - Setup for every row: ACK seeded CUR before start, P with CFG(ask) written by `set` in an earlier daemon run (so ST matches); the daemon restarted. The forgery F: the test writes CFG with `defaultMode = "auto"` and ST matching it, while the daemon runs.
 - [I] After daemon start only, then F: the next NEW is Auto (the window is open; the accepted risk).
 - [I] After `chat.list` from A (several times, also with an existing chat of P listed), then F: the next NEW is Auto (`chat.list` read no config).
-- [I] After each of these as the first read, then F: the next NEW is Ask, `configHeld`: `chat.create` in P (F2); a run start, a `chat.send` to a chat of P created before the restart (O1 X5); the app's `projectConfig.get { P }`.
-- [I] The readers of other packages, each added by its package's cases with the same shape: a clone (O2 F1), a gate (O3 B4), a close (O6 I6), `onboarding.start` (O7 G2).
+- [I] After each of these as the first read, then F: the next NEW is Ask, `configHeld`: `chat.create` in P (F2); the app's `projectConfig.get { P }`.
+- [I] The readers of other packages, each added by its package's cases with the same shape: a run start (O1 X5, which lands with the summary in the system instruction), a clone (O2 F1), a gate (O3 B4), a close (O6 I6), `onboarding.start` (O7 G2).
 - [I] A first read for P2 doesn't close P's window: after `projectConfig.get { P2 }`, then F on P, the next NEW in P is Auto.
 - Runs: [I]. PR2.
 
@@ -375,7 +381,7 @@ Every [I] case also checks:
 
 **T-O8-39 Each reason writes one line with the acknowledged default**
 - Verifies: R2, O8-A7.
-- [I] Each line carries exactly: chat id, project id, the default, the mode started (`ask`) and the reason, and nothing else from the config:
+- [I] Each line carries exactly: chat id, project id, the default, the mode started (`ask`) and the reason (and the I/O error for `writeFailed`, null otherwise), and nothing from the config:
   - HELD-CO(auto, acceptEdits): default `acceptEdits` (acknowledged, never the file's `auto`), reason `configHeld`;
   - HELD-CO(auto, none): default `unknown`, `configHeld`;
   - HELD-UR(auto): default `auto`, `configUnreadable`; HELD-UR(none): `unknown`, `configUnreadable`;
@@ -500,7 +506,7 @@ Every [I] case also checks:
 
 **T-O8-54 `modeAt` reads the first record**
 - Verifies: F6, P2.4 M1 (no `modeChanged` is Ask).
-- [A] `modeAt(events, seq)`: with no `modeChanged`, `ask` at every seq; with seq 1 `modeChanged auto`, `auto` from seq 1 on; with seq 1 `auto` and seq 4 `ask`, `auto` at 1 to 3 and `ask` from 4.
+- [A] `modeAt(events, seq)`: with no `modeChanged`, the chat's current mode (`ask`, since a chat with no record is in Ask) at every seq; with seq 1 `modeChanged auto`, `auto` from seq 1 on; with seq 1 `auto` and seq 4 `ask`, `auto` at 1 to 3 and `ask` from 4.
 - [A] A pending prompt at seq 3 in a chat whose seq 1 is `modeChanged auto` is drawn as an Auto prompt (A4's `pendingAskMode` and card rules), as when the mode came from a later `chat.setMode`.
 - [A] A chat created in Auto whose `chat.autoDegraded ["elevated"]` arrives after load shows A4 I2's elevated label (no change from A4).
 - Runs: [A]. PR2.
