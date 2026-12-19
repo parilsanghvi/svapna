@@ -1,12 +1,12 @@
 # M2 the memory checker and the code-reference resolver: test cases (written from the spec, before any code)
 
-Test agent, 19 Dec. Source: `docs/specs/m2-memory-checker.md` at 9b81d65 on branch `claude/project-thread-axxeo8-m2spec`, with its "Settled by the reviewer", "Contradictions and gaps" and "For Paril" (M2-P1). Use case: `docs/deep-dives/memory.md` (the decided design, R and A items) and `docs/plans/v2.4-packages.md` (M2's scope and tests lines, P-S and P-K items), at the same commit. Contracts it builds on: the M1 spec and its tests doc (`m1-memory-repo.md`, `m1-memory-repo-tests.md`, 88f939e) and the M3 spec (`m3-memory-wake.md`, branch `claude/project-thread-axxeo8-m3spec`) for the rendered bytes (RS5, MO3, MO4, DS2). Cited rules read: P1.2 S31, P1.3 V12, P1.4 R4 and H19 to H21, P2.1 R5, P2.3 E3 and O4. Git's real behaviour on Windows comes from the M0-K report (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1: K2.4, K2.6, T4, T5). The house format is `docs/specs/a2-judge-tests.md` and `docs/specs/a3-auto-flow-tests.md`.
+Test agent, 19 Dec. Source: `docs/specs/m2-memory-checker.md` at fb65471 on branch `claude/project-thread-axxeo8-m2spec-pr`, with its "Settled by the reviewer", "Contradictions and gaps" and "For Paril" (M2-P1). Use case: `docs/deep-dives/memory.md` (the decided design, R and A items) and `docs/plans/v2.4-packages.md` (M2's scope and tests lines, P-S and P-K items), at the same commit. Contracts it builds on: the M1 spec and its tests doc (`m1-memory-repo.md`, `m1-memory-repo-tests.md`, 88f939e) and the M3 spec (`m3-memory-wake.md`, branch `claude/project-thread-axxeo8-m3spec`) for the rendered bytes (RS5, MO3, MO4, DS2). Cited rules read: P1.2 S31, P1.3 V12, P1.4 R4 and H19 to H21, P2.1 R5, P2.3 E3 and O4. Git's real behaviour on Windows comes from the M0-K report (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1: K2.4, K2.6, T4, T5). The house format is `docs/specs/a2-judge-tests.md` and `docs/specs/a3-auto-flow-tests.md`.
 
-**Update, 19 Dec.** Fable ruled on this document's first 19 questions (`E:\svapna-scratch\v2-plans\fable-m2m3-testq.md`), and three later ones are settled too. The spec has them as TQ1 to TQ22 (6a7e8b0, 0647825, 9b81d65). The cases below follow them, and the rulings are at the end. No question is open. "TQn" always means these; a plain "Qn" is the deep dive's.
+**Update, 19 Dec.** Fable ruled on this document's first 19 questions (`E:\svapna-scratch\v2-plans\fable-m2m3-testq.md`), and three later ones are settled too. The spec has them as TQ1 to TQ22. The cases below follow them, and the rulings are at the end. No question is open. "TQn" always means these; a plain "Qn" is the deep dive's.
 
 No Rust or TypeScript code was read. Fixture and harness names come from the M1 tests doc. Nothing was built or run. The byte counts below were worked out from M3's line forms.
 
-**Pending marks.** Cases tagged `[PENDING M2-P1]` follow the provisional default (a): a new reference svapna couldn't check is refused. Each says what changes under (b). The numbers the spec calls "proposed" are tested as written.
+**M2-P1 is decided** (Paril, 19 Dec): (a). A new reference svapna couldn't check is refused, the problem says why, and removing the reference lets the save through. Cases 62, 65 and 90 test it, and nothing is pending. The numbers the spec calls "proposed" are tested as written.
 
 ## Conventions used by every case
 
@@ -571,11 +571,10 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Expect: as the table, with `[RV1]` as the values, each with its project's id. The checker, given no results, reports `codeRefNotFound` for the same refs and no others.
 - Runs: [U].
 
-**T-M2-62 What passes and what blocks** `[PENDING M2-P1]` (the `Unchecked` and missing rows)
-- Verifies: CR5, Q11 (a), Q19 (a).
+**T-M2-62 What passes and what blocks**
+- Verifies: CR5, M2-P1 (a), Q11 (a), Q19 (a).
 - Steps: a new ref with each GR6 result through RR: `Present`, `CommitMissing`, `PathMissing`, `SymbolOnFolder`, `SymbolMissing`, and `Unchecked` with each of its ten causes. Then no entry for the ref; an entry under another project; an entry that differs in `branch` only; `refs` absent altogether.
 - Expect: `Present` passes. Every other row is `codeRefNotFound { path, index, result }`, with `path` the node's file; a missing entry counts as not checked. The same results for an untouched ref give no problem in any row (NV6).
-- Under M2-P1 (b): the `Unchecked` rows and the missing entries pass.
 - Runs: [U].
 
 **T-M2-63 A ref refused for its form or a secret has only that problem, and never reaches git**
@@ -593,11 +592,10 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Expect: passes; `codeRefNotFound { result: CommitMissing }` for the added one only; passes; the restore is refused the same way; passes.
 - Runs: [I] needs git.
 
-**T-M2-65 A checkout svapna can't reach** `[PENDING M2-P1]`
-- Verifies: CR5, CR7, GR2, GR3, M2-A6 (fourth bullet).
+**T-M2-65 A checkout svapna can't reach**
+- Verifies: CR5, CR7, M2-P1 (a), GR2, GR3, M2-A6 (fourth bullet).
 - Steps: a write adding one ref with the checkout `None`, `Mismatched`, CO-NOGIT, a folder that has gone, and one where git hangs past the bound. Then each again with the ref removed. Then a title edit in each, with a stored ref untouched.
-- Expect: refused with `Unchecked { noCheckout }`, `{ mismatched }`, `{ notGit }`, `{ notGit }`, `{ timedOut }`; no process in the first four. Every later write passes.
-- Under M2-P1 (b): the first writes pass and the refs are stored.
+- Expect: refused with `codeRefNotFound`, whose `result` says why: `Unchecked { noCheckout }`, `{ mismatched }`, `{ notGit }`, `{ notGit }`, `{ timedOut }`; no process in the first four. Every later write passes.
 - Runs: [I] needs git.
 
 **T-M2-66 Acknowledging outside changes with code refs**
@@ -824,7 +822,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Runs: [I] needs git.
 
 **T-M2-89 The symbol's state, every case**
-- Verifies: ST6, ST5, AG-M2-12, Fable's ruling of 19 Dec (4fa271b), M2-A8 (fourth bullet).
+- Verifies: ST6, ST5, AG-M2-12, Fable's ruling of 19 Dec, M2-A8 (fourth bullet).
 
   | The ref, with a symbol unless it says otherwise | `check_project` | `check_node` | Stale then |
   | --- | --- | --- | --- |
@@ -845,11 +843,10 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Expect: as the table. The last row has `atCommit: commitMissing`, `atTip: none`, no `tip`, and only A11's "recorded commit not in this checkout" warning.
 - Runs: [I] + [U] needs git.
 
-**T-M2-90 An unchanged file needs no search** `[PENDING M2-P1]`
-- Verifies: ST5 (second bullet), DF9, M2-A8 (third bullet).
+**T-M2-90 An unchanged file needs no search**
+- Verifies: ST5 (second bullet), M2-P1 (a), DF9, M2-A8 (third bullet).
 - Rows: the tip moved and the file kept its blob id; the file changed and changed back; a ref stored by an acknowledge with no `last`, whose symbol was never in the file, with the file unchanged at the tip (TQ9, accepted as a display only); the commit gone, so there is no blob to compare.
 - Expect: for the first three, `symbol: present` from `check_project` and `check_node` alike, with no V2 call. For the last, `notCheckedYet` and one V2 in the node check.
-- Under M2-P1 (b): every row reads as the last.
 - Runs: [U].
 
 **T-M2-91 When one of the four calls fails**
@@ -1020,7 +1017,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 ## Count
 
-111 cases, T-M2-01 to T-M2-111. With PR1: 01 to 60 and 101 to 111 (111 runs its code-ref parts once PR2 is in). With PR2: 61 to 100. [P]: 10, and parts of 02, 18, 34, 39, 42, 48, 56, 75, 102, 103, 104. [S]: parts of 13, 45, 53, 60, 100, 101, 109. [R]: parts of 13, 100. Heavy: 99, 111. Pending: 62 (its `Unchecked` and missing rows), 65, 90 `[PENDING M2-P1]`.
+111 cases, T-M2-01 to T-M2-111. With PR1: 01 to 60 and 101 to 111 (111 runs its code-ref parts once PR2 is in). With PR2: 61 to 100. [P]: 10, and parts of 02, 18, 34, 39, 42, 48, 56, 75, 102, 103, 104. [S]: parts of 13, 45, 53, 60, 100, 101, 109. [R]: parts of 13, 100. Heavy: 99, 111. Pending: none.
 
 ## Coverage map (spec rule to cases)
 
@@ -1090,7 +1087,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 | ST2 | 85, 87 |
 | ST3 | 86 |
 | ST4 | 87 |
-| ST5 | 89, 90 `[PENDING M2-P1]`, 93 |
+| ST5 | 89, 90, 93 |
 | ST6 | 88, 89, 86, 91 |
 | ST7 | 96, 97, 100 |
 | ST8 | 98, 99 |
@@ -1126,6 +1123,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 | M2-A11 | 111 |
 | Reviewer items | M2-2 79, 75; M2-3 70; M2-4 59; M2-5 13; M2-6 39, 44; M2-7 77; M2-9 10; M2-10 84, 76; S-1 101; S-2 37; S-3 107; S-4 45, 104; S-5 12; M3-Q7 102; AG-M2-1 52; AG-M2-2 42, 43; AG-M2-3 11; AG-M2-4 69; AG-M2-6 106; AG-M2-7 22 to 26; AG-M2-8 94; AG-M2-10 82, 96, 97; AG-M2-11 74, 77; AG-M2-12 89; AG-M2-13 78; AG-M2-14 51; AG-M2-15 16, 19, 07, 61, 60, 04, 43, 15, 37 |
 | Test-agent rulings | TQ1 39, 40, 41, 43, 104; TQ2 111; TQ3 07, 111; TQ4 16; TQ5 23; TQ6 63; TQ7 02, 03, 19, 21, 22, 33, 46; TQ8 89; TQ9 90; TQ10 47, 48; TQ11 52; TQ12 82; TQ13 80; TQ14 79; TQ15 70; TQ16 86; TQ17 57, 79; TQ18 75, 78; TQ19 63; TQ20 42, 43; TQ21 75; TQ22 47 |
+| Paril's answer | M2-P1 (a) 62, 65, 90 |
 | M0-K facts | K2.4 71; T5 87, 99 |
 
 Not covered here, by design: parsing, storage and the lock (M1); the slot, the tools and their fixed answers (M3); building change sets, the redaction list and GR2's value, the protocol, wording and badges (M4, M5); redacting evidence and the rules V2.5 replaces.
