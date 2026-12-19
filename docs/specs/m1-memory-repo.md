@@ -1,6 +1,6 @@
 # Spec M1: the memory repo and the shared git runner
 
-**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. Paril decided M1-P4 (a) on 19 Dec, and it is written as rules B1 to B7 and S7. Fable confirmed those rules on 19 Dec, and the M1 items of his M2 and M3 review (`fable-m2m3.md`) are applied (MR1 to MR6). One line for Q22 is still with him. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. The follow-up check on `gc.recentObjectsHook` has also reported (MK6), so nothing from the spike is open. Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Paril answered batch 2 on 19 Dec, accepting the recommendations (Fable's pick on Q11's immunity half), so the code-ref fields, `immune` and Q9's grouping action are decided. He has not reviewed this spec; those are answers to questions, not its approval. Plain "Qn" means the deep dive's questions.
+**Status:** Fable-reviewed, and Antigravity's review triaged by Fable, 18 Dec 2026 (`fable-m1.md`). Every SETTLED fix and accepted Antigravity part is applied below and listed under "Settled by the reviewer". M1-P1 to M1-P3 are settled by the reviewer. Paril decided M1-P4 (a) on 19 Dec, and it is written as rules B1 to B7 and S7. Fable confirmed those rules on 19 Dec, and the M1 items of his M2 and M3 review (`fable-m2m3.md`) are applied (MR1 to MR7), as are his rulings on the test agents' questions (`fable-m2m3-testq.md`; MR8 to MR10). One line for Q22 is still with him. The M0-K spike has reported (`E:\svapna-scratch\v24-k\REPORT.md`, git 2.45.2.windows.1), and Fable's "M0-K rulings" are applied below: the six placeholders are filled. The follow-up check on `gc.recentObjectsHook` has also reported (MK6), so nothing from the spike is open. Base: main 9d36957 plus the V2.4 docs on branch `claude/project-thread-axxeo8-v24dd`. Paril answered batch 2 on 19 Dec, accepting the recommendations (Fable's pick on Q11's immunity half), so the code-ref fields, `immune` and Q9's grouping action are decided. He has not reviewed this spec; those are answers to questions, not its approval. Plain "Qn" means the deep dive's questions.
 
 **Package:** M1 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 1, 2, 3, 10, 14 and 15; Paril's batch 1 (Q1 to Q7, Q20, Q24, Q26, P-R1, 18 Dec) and, from batch 2, Q9 with its add-on, Q10 and Q11 (19 Dec). **Settled items built on:** R1, R3, R4, R9, R10 to R14, R20, R22; A2, A4 to A11, A14 to A18; P-S1, P-S3 to P-S8, P-S12, P-S14, P-S16, P-S18 to P-S21, P-S24, P-S25 (on Paril's veto list). **Builds on:** P1.1 (one daemon per home), P1.2 (layout D, ids D4, whole files R5 and R3-2, lock retries R6, the clock), P2.2 (git rules G1, G3 to G5, G8), P2.1 R5 (svapna home), P2.3 (winsys kill-on-close jobs), P2.4 C1 (the pipe caller check), A1 O3 (a hard stop in Auto).
 
@@ -416,7 +416,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
 
   `CheckHook::check(candidate: &dyn TreeView, base: Option<&dyn TreeView>, values: &RedactionValues, refs: Option<&RefResults>) -> Vec<Problem>`
 
-  - **`TreeView`.** It yields paths, bytes and parsed records. Changed files come from in-memory bytes, which are not in the repo yet (R3). The rest are read through E1.
+  - **`TreeView`.** It yields paths, bytes and parsed records. Changed files come from in-memory bytes, which are not in the repo yet (R3). The rest are read through E1. At an acknowledge, a file that failed to parse is listed with its path and no record (M2 CK4).
   - **`base`.** Absent at K8, at K7's probe, and at an acknowledge with no `last`.
   - **`values`.** Built by the caller at each write from current values, never once at start (P-S24).
   - **`refs`.** Results the caller gathered before taking the lock, never a live resolver. M1 makes no Checkout-mode call.
@@ -469,7 +469,7 @@ These steps run once at daemon start, in this order, and again on `recheck()`. T
 - **K8 State and start check.**
   - **State.** Without a `pending` entry, `live == last` is `ok`, and anything else is `held`.
   - **Trusted commit.** It is `live` when `ok` and `last` when `held`.
-  - **Check.** Every node and tombstone in the trusted commit is parsed (F9) and run through the check hook with no base, no refs and no values (A17, P-S24). A failure gives `unavailable { startCheckFailed { problems } }` (A10); a newer `v` gives `newerFormat`. A newer `v` anywhere wins over every other failure (Z30).
+  - **Check.** Every node and tombstone in the trusted commit is parsed (F9), and the check hook runs once over the whole tree, with no base, no refs and no values (A17, P-S24). A failure gives `unavailable { startCheckFailed { problems } }` (A10); a newer `v` gives `newerFormat`. A newer `v` anywhere wins over every other failure (Z30).
   - **Skipped** when there is no `last` while held.
   - **Outside commits** are not checked at start; X3 checks them.
   - **Reader.** It stops if this step ends in `unavailable`.
@@ -488,7 +488,7 @@ These steps run once at daemon start, in this order, and again on `recheck()`. T
   2. **State.** Refused with `notHeld` unless the state is `held`, and with `staleAcknowledge { live }` unless `shown` equals `live`. `shown` equals `live` when both are `At` the same commit, both `Absent`, or both `Foreign`; two foreign values are not told apart (Z23). Refused with `unreadable { what: live }` when `live` is `Absent` or `Foreign` (Z25).
   3. **Read.** The `live` tree is read under E5's caps. A cap gives `tooLarge` and a read failure gives `unreadable`; memory stays held either way.
   4. **Paths.** Any entry outside L2 refuses with `invalidPath`. The empty root tree is allowed.
-  5. **Parse and check.** Every file is parsed. A `v` above 1 is returned alone, as `newerFormat`, while memory stays held. Every file that fails to parse is listed, with its error and path, in `checkFailed { problems }` beside the hook's problems, and the hook runs over the files that did parse (Z26). The check hook runs with the caller's `values`, with code-ref results gathered before the lock (what M2 does without them is M2's), and with base `last`, or no base when there is no `last`. Problems give `checkFailed { problems }`, and memory stays held (Q20).
+  5. **Parse and check.** Every file is parsed. A `v` above 1 is returned alone, as `newerFormat`, while memory stays held. Every file that fails to parse is listed, with its error and path, in `checkFailed { problems }` beside the hook's problems, and the hook runs once over the whole tree, which lists those files with no record (Z26; W5). The check hook runs with the caller's `values`, with code-ref results gathered before the lock (what M2 does without them is M2's), and with base `last`, or no base when there is no `last`. Problems give `checkFailed { problems }`, and memory stays held (Q20).
   6. **Keep the old tip.** If `live` is not a descendant of `last`, or the ancestry test fails or times out, `last` is kept as `refs/svapna/kept/<n>`, reusing a kept ref that already points at it (R13; Z27). This step is skipped when there is no `last`.
   7. **Commit.** A commit is built whose tree is `live`'s tree and whose only parent is `live`. Its message follows C1 and C2: actor `user`, action `acknowledge`, a `Svapna-Project` line per scope that differs between `last` and `live`, no `Svapna-Node` lines, `Svapna-Acknowledged: <live>`, and `Svapna-Outside-From: <last>`. The last trailer is left out when there is no `last`.
   8. **Record `pending`.** Write `pending = { commit, base: <live> }`. A failure refuses with `io`.
@@ -898,6 +898,9 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **MR5** What E5's 64 MiB budget applies to (shared note N1; E5).
 - **MR6** `unreadable { what }` is M1's error. M2's problem code of the same name carries a path (S-5).
 - **MR7** A read or `check_live()` whose deadline passes returns `notNow { reason: deadline }` (I3). This answers the test agent's Q39.
+- **MR8** At an acknowledge, the `TreeView` lists a file that failed to parse with its path and no record (M2 tests Q3; W5).
+- **MR9** The check hook runs once over the whole tree, at the start check and at an acknowledge (M2 tests Q3; K8, X3).
+- **MR10** No change to F4: `to` is a `NodeId`, which holds `root`, and M2 refuses the link (M2 tests Q4; F4).
 
 ### Carried from earlier reviews (on Paril's veto list)
 
