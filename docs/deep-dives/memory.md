@@ -1,6 +1,6 @@
 # Deep dive: project-level memory foundation
 
-**Status:** planner draft, reviewed by Fable 18 Dec. Batch 1 (Q1 to Q7, Q20, Q24, Q26 and P-R1) is decided: Paril accepted the recommendations on 18 Dec, without yet reviewing this deep dive's content. Batch 2 (Q8 to Q16, Q19, Q21 and the Q9 add-on) is decided: Paril accepted the recommendations on 19 Dec, taking Fable's pick where planner and reviewer differed (Q11's immunity half, Q13). These are answers to the questions, not approval of this document or the specs. Batch 3 (Q22, Q23, Q25) is pending Paril; nothing it covers is decided until he answers it. The reviewer's settled items (R1 to R22) and the Antigravity findings Fable accepted (A1 to A19) are on his veto list; where an A item amends an R item or the text above it, the A item wins. Base: main 9d36957. Issue #140 (V2.4). It builds on V2.3 ([onboarding-and-gates.md](onboarding-and-gates.md), [v2.3-packages.md](../plans/v2.3-packages.md)) and on the O1 spec in open PR #173. Nightly dreaming is V2.5 (#141).
+**Status:** planner draft, reviewed by Fable 18 Dec. Batch 1 (Q1 to Q7, Q20, Q24, Q26 and P-R1) is decided: Paril accepted the recommendations on 18 Dec, without yet reviewing this deep dive's content. Batch 2 (Q8 to Q16, Q19, Q21 and the Q9 add-on) is decided: Paril accepted the recommendations on 19 Dec, taking Fable's pick where planner and reviewer differed (Q11's immunity half, Q13). Answers to questions are not approval of this document or the specs. Batch 3 (Q22, Q23, Q25) is decided too: Paril accepted the recommendations on 19 Dec, with the exception to the plan's P2 for missing or old git. The reviewer's settled items (R1 to R22) and the Antigravity findings Fable accepted (A1 to A19) are on his veto list; where an A item amends an R item or the text above it, the A item wins. Base: main 9d36957. Issue #140 (V2.4). It builds on V2.3 ([onboarding-and-gates.md](onboarding-and-gates.md), [v2.3-packages.md](../plans/v2.3-packages.md)) and on the O1 spec in open PR #173. Nightly dreaming is V2.5 (#141).
 
 **Scope:** the memory repo and its layout, the node format and links, the root profile, the wake agent's memory tools, declared and applied tracking, the zero-token integrity checker, the Memory View (inspect, edit, restore), project scoping, the interface V2.5 builds on, security, crash safety and cost. It lays out options for architecture open questions 1, 2, 4, 11, 13, 17, 18 and 20, and touches N6, N9 and N15 where V2.4 must record or detect something.
 
@@ -175,7 +175,8 @@ A page per project in the app, reached from the project's sidebar group beside i
 - **Node page:** every header field, the body, code refs with their stale or unchecked state, evidence snippets, and the node's history (each commit that touched it, with author and time).
 - **Edit directly:** title, summary, hint, body, links, code refs (branch and commit filled from the checkout's HEAD), pin. "Group under a new heading" makes an `index` node and moves the chosen entries under it in one commit (Q9 add-on). Save runs the checker; a failure lists the problems inline and writes nothing. A saved node is `protected`.
 - **Create** a node under a chosen parent, with kind and scope (Q1). **Delete** removes the node and its inbound links (listed before confirming) and writes a tombstone (section 10). A delete that would orphan nodes reachable only through it is refused by the checker; the M4 spec decides what the user is offered (relink them, or delete them too).
-- **Restore** (Q23): a past version of a node, or a deleted node, back to live.
+- **Restore** (Q23): a past version of a node, or a deleted node, back to live, one memory at a time.
+- **When memory is held or unavailable,** the sidebar badge and a chat notice say so (Q20, the plan's P2). When it is unavailable only because git is missing or too old, the badge and the reason show on the Memory page, with no notice in chats (19 Dec).
 - **Outside change:** an acknowledge card with the diff, while memory is held (Q20).
 - **Write path (R20):** only the app calls the write methods, P2.4 C1 refuses callers inside the agent's job, and each write carries the commit it was based on, so a second window or a dream is never overwritten unseen.
 - Text is shown escaped: control and bidi characters visible, Markdown rendered without links, images or HTML (auto-mode "Hidden exits").
@@ -186,7 +187,7 @@ A page per project in the app, reached from the project's sidebar group beside i
 - **A node version:** pick a commit in the node's history; its file is written back as a new user commit, `protected`, through the checker. Links to nodes that no longer exist are dropped and listed.
 - **A deleted node:** brought back from its last live version; the user picks a parent if the old ones are gone; its tombstone is removed.
 - Each restore commit carries a `Svapna-Restore: <id>` trailer, so V2.5's ledger gives a fresh score, clears strikes and lifts the tombstone, as §6 requires, idempotently against the commit (section 13).
-- Whole-commit rollback ("undo last night's dream") is not V2.4's (Q23).
+- Whole-commit rollback ("undo last night's dream") waits for V2.5 (Q23, decided 19 Dec).
 
 ## 10. Writes and tombstones
 
@@ -435,26 +436,27 @@ The reviewer agrees with the planner on Q8, Q9, Q10, Q12, Q14, Q15, Q16, Q19 and
 - **Recommendation: (a).**
 - **Decided: (a),** refuse known secret values and PEM private-key blocks before anything is stored; no table of key shapes (Paril accepted recommendations 19 Dec).
 
-### Batch 3: blocks only M4 and M5 (can wait a week)
-
-The reviewer agrees with the planner on Q23 and Q25. Q22 needs Paril's wording.
+### Batch 3: decided 19 Dec
 
 **Q22. Deleted text stays in git history.**
 - (a) Delete removes the node from `live` only; history keeps it, which is what Restore uses. The confirm dialog says so. No purge in V2.4.
 - (b) Also "Delete forever", rewriting history. Real forgetting, but it changes every later commit hash, which N9 uses as the record key.
 - **Recommendation: (a),** with (b) as a later item if users ask.
 - **Reviewer: (a), but this accepts a risk the draft undersells.** A user who deletes a node because it holds a secret has not removed it: it stays in the repo's objects in svapna home, where code a project check runs can read it. The confirm dialog must say so in plain words, and that wording is Paril's. "Delete forever" will be needed as soon as dreams write memory.
+- **Decided: (a),** deleting keeps the text in history, and outside commits the user reverts are kept too. The confirm dialog says: "Delete this memory? svapna stops using it, but its text stays in the memory history on this PC, so you can restore it. If it holds a password or key, change that password or key too." "Delete forever" is looked at when dreams write memory (V2.5) (Paril accepted recommendations 19 Dec).
 
 **Q23. What Restore covers.**
 - (a) Node level only: a past version, or a deleted node. Whole-commit rollback waits for V2.5's morning note, where "undo a dream" means something.
 - (b) Also "restore all memory to a commit". Powerful, but it would undo user edits and later dream work together.
 - **Recommendation: (a).**
+- **Decided: (a),** one memory at a time; rolling all memory back waits for V2.5 (Paril accepted recommendations 19 Dec).
 
 **Q25. Showing applied memories in the chat (§7 "Transparency").**
 - (a) A quiet line on the task divider listing declared nodes by title, each opening the Memory View; opens are not listed.
 - (b) Also list opened nodes. More detail, more noise.
 - (c) Only in the Memory View. Quietest, but the chat no longer shows it as §7 asks.
 - **Recommendation: (a).** Blocks M5c only.
+- **Decided: (a),** a quiet line on the task divider lists the memories the agent declared, by title, and each opens in the Memory View (Paril accepted recommendations 19 Dec).
 
 ### Can wait for the V2.5 deep dive
 
@@ -575,7 +577,7 @@ These come from Fable's and Antigravity's reviews of [v2.4-packages.md](../plans
 - **The code-ref resolver reads the user's checkout,** which may be on another branch, moved or offline; refs then show "unchecked".
 - **Forged memory after a restart** (P-R1): code a project check runs can rewrite the repo and the state file together while the daemon is stopped; with user scope, the forgery reaches every project.
 
-## Package split (provisional until batch 3 is answered; the [package plan](../plans/v2.4-packages.md) is the current one)
+## Package split (as first drafted; the [package plan](../plans/v2.4-packages.md) is the current one)
 
 Sizes as in the V2.3 plan: S one PR, M one or two, L a stack of two to four. The batch that unblocks each package is in brackets.
 
@@ -588,8 +590,8 @@ Sizes as in the V2.3 plan: S one PR, M one or two, L a stack of two to four. The
 | M1 [batch 1] | Memory repo: layout, bare repo init, R1's guards, node parse and write, ids, read at commit, write transaction, state file, start-up repair, unavailable state, outside-change detection, kept refs, trailers, tombstones | new `svapna-memory`; `svapna-store` (layout); harness git runner moved | M0-S, M0-K | L | Fable (persisted contract) |
 | M2 [batch 2, decided] | Integrity checker: rules, caps, open-output rule, secret scan, text rule, code-ref resolver with R4 and R8 | `svapna-memory`; `svapna-agent` or `svapna-policy` for the redaction list (spec decides) | M1's format | M | Fable |
 | M3 [batch 2, decided] | Wake: root slot renderer, `memory_open`, `memory_applied`, pinned commit on the start record, task-open ref check, exposure and declaration records, the divider line's data; plain chats only | `svapna-agent` (tools, context.rs, task.rs, records), `svapna-protocol`, `svapna-store` (records) | M1, M2, M0-P | L | Fable (model-facing data) |
-| M4 [batch 3] | Daemon and protocol for the Memory View: list, get, history, create, edit, delete, restore, pin, acknowledge, status notification, write lock, base-commit writes from the app only | `svapna-daemon`, `svapna-protocol` (generated TypeScript), `svapna-ipc` relay | M1, M2 | M | Fable (write path) |
-| M5 [batch 3] | App: Memory View pages (M5a inspect and history; M5b edit, create, delete, restore, pin, acknowledge), divider line (M5c) | `app/src/ui`, `app/src/model`, `app/src/generated` | M4; M3 for M5c | L | Opus max |
+| M4 [batch 3, decided] | Daemon and protocol for the Memory View: list, get, history, create, edit, delete, restore, pin, acknowledge, status notification, write lock, base-commit writes from the app only | `svapna-daemon`, `svapna-protocol` (generated TypeScript), `svapna-ipc` relay | M1, M2 | M | Fable (write path) |
+| M5 [batch 3, decided] | App: Memory View pages (M5a inspect and history; M5b edit, create, delete, restore, pin, acknowledge), divider line (M5c) | `app/src/ui`, `app/src/model`, `app/src/generated` | M4; M3 for M5c | L | Opus max |
 
 - **Order:** M0-K and M0-S first; M1; M2; then M3 beside M4; M5 after M4. The critical path is M1, M2, M4, M5.
 - **Prompt:** M0-P is one revision, landing with M3, so the cached prefix changes once. If V2.3's O0-P has not landed by then, the two revisions are combined.
