@@ -63,6 +63,8 @@ fn t12_folder_patterns() {
         ("M:fixturesx/y", "ot"),
         ("M:x/myfixtures/y", "ot"),
     ]);
+    S::empty().tf(&["tests/**"]).one("M:tests", "tf");
+    S::empty().tf(&["tests/"]).one("M:tests", "ot");
 }
 
 /// T-O4-13 (M2, Z7, O4-A6): the clone root never takes part in matching.
@@ -88,6 +90,16 @@ fn t13_the_root_is_not_matched() {
         "ot",
     );
     cc("C:/w/jest.config.d", "jest.config.*", "M:a.js", "ot");
+}
+
+/// T-O4-13 (M2, Z7, O4-A6): a pattern made only of `**` matches every change, root-level files included.
+#[test]
+fn t13_only_double_stars() {
+    for entry in ["**/", "/**/", "**/**/", "**", "/**"] {
+        S::empty()
+            .tf(&[entry])
+            .each(&[("M:a.rs", "tf"), ("M:x/a.rs", "tf")]);
+    }
 }
 
 /// T-O4-14 (M1, S22, X5, O4-A5): matching ignores case, by the path keys' folding.

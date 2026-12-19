@@ -7,7 +7,7 @@ No Rust file was read for O4's behaviour, and no O4 code exists yet. To name rea
 Paril answered both open items on 18 Dec (spec d5433e2, "Decided by Paril (18 Dec)"), and no case carries a PENDING tag any more:
 
 - **AGY-O4-P1, decided (a).** `has_test_files` takes `testFiles` and `checkConfig` and counts a path only when it matches `testFiles` and no `checkConfig` glob, as C2 does (G8, O4-A14). T-O4-47 to T-O4-49 test the decided text.
-- **O4-T1, decided (b).** A hint line under the glob fields and in `onboarding.md`; no O4 behaviour changes. A bare folder name such as `tests` matches a file of that name and, by P2.1's matcher, everything below a folder of that name (corrected in automation, 19 Dec: see T-O4-53 and Q2). The hint's copy and prompt text are O9's and O7's, not tested here.
+- **O4-T1, decided (b).** A hint line under the glob fields and in `onboarding.md`; no O4 behaviour changes. A bare folder name such as `tests` matches a file of that name and, by P2.1's matcher, everything below a folder of that name (M4; corrected in automation, 19 Dec: see T-O4-53 and Q2). The decision rested on the opposite, so the hint is on hold until Paril rules again. The hint's copy and prompt text are O9's and O7's, not tested here.
 
 **Automated 19 Dec** as the integration target `o4` in `crates/policy/tests/o4/`, against the public API. What automation changed here: the oracles below, the checks against main in T-O4-01 and T-O4-02, rows in T-O4-10 and T-O4-53, cause classes in T-O4-40, and two new cases, T-O4-54 and T-O4-55.
 
@@ -114,6 +114,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 | `"\\\\srv\\x"` (two leading backslashes), `"//srv/x"`, `"//"` | UNC prefix |
 | `"/"`, `"\\"`, `"/."` | bare root forms |
 | `" tests/**"`, `"tests/** "`, `"\ttests/**"` | leading or trailing whitespace (Z10) |
+| `a` and `b` around each of U+0000, U+0007, U+000A, U+001B, U+007F, U+0085 and U+009F | a control character other than tab (O1 C5) |
 
 - [U] Each refused entry placed first, in the middle and last of a list of three otherwise good entries (`tests/**`, `src/**`) also fails: one bad entry fails the whole constructor, so no surface exists with an entry dropped (N1).
 - [U] For every row, `validate_repo_glob` of that entry is false (the constructor and the validator agree).
@@ -121,7 +122,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 
 **T-O4-06 Entries the constructor accepts, and empty lists**
 - Verifies: I2, X1, W3 (O6 passes none while nothing is recorded).
-- [U] Each of `tests/**`, `**/*_test.go`, `jest.config.*`, `.github/workflows/**`, `/jest.config.js`, `fixtures/`, `src/auth/**`, `Tests/**`, `*`, `**`, `[ab].rs`, `test?.rs` constructs in either list, and `validate_repo_glob` of each is true.
+- [U] Each of `tests/**`, `**/*_test.go`, `jest.config.*`, `.github/workflows/**`, `/jest.config.js`, `fixtures/`, `src/auth/**`, `Tests/**`, `*`, `**`, `[ab].rs`, `test?.rs`, and `a` and `b` around a tab, U+202E or U+200B (not Cc, or allowed by O1 C5) constructs in either list, and `validate_repo_glob` of each is true.
 - [U] `GateSurface::new(&[], &[])` constructs, and `guard` on it answers (T-O4-43).
 - [U] DEF's two lists together construct.
 - Runs: [U].
@@ -149,10 +150,10 @@ Every [U] and [P] call of `guard` in this document also checks:
 ---
 
 **T-O4-55 `validate_repo_glob` by itself**
-- Verifies: O1 C4, O1 Z2, I2, Z6, Z10, O4-A12. It is in this PR because O4 merges before O1.
-- [U] True for `tests/**`, `**/*_test.go`, `.github/workflows/**`, `src\auth\**`, `[ab].txt`, `é/**`, `a`, `/jest.config.js`, `\jest.config.js`, `fixtures/`, `~name/x`, `a~b`, `a b/c`, `a!b`, `..a/b..c` and `.env`.
+- Verifies: O1 C4, O1 C5, O1 Z2, I2, Z6, Z10, O4-A12. It is in this PR because O4 merges before O1.
+- [U] True for `tests/**`, `**/*_test.go`, `.github/workflows/**`, `src\auth\**`, `[ab].txt`, `é/**`, `a`, `/jest.config.js`, `\jest.config.js`, `fixtures/`, `~name/x`, `a~b`, `a b/c`, `a!b`, `..a/b..c`, `.env`, and `a` and `b` around a tab, U+202E or U+200B.
 - [U] False for every entry of T-O4-05's table and for `src/[a`, `src/[]`, `../x`, `..\x`, `/../x`, `tests/..`, `tests\..`, `!src/**`, `c:`, `\\server\share`, `//server/share`, `a//b`, `a\\b` (two backslashes), `a/\b`, `a//`, a leading no-break space and a trailing line break.
-- [P] 20,000 seeded strings: one that is blank, has outer whitespace, holds `:`, starts with `!`, `~/`, `~\`, `//` or `\\`, is `~`, or has an empty or `..` component is never valid; and every valid one compiles as a permission path rule.
+- [P] 20,000 seeded strings: one that is blank, has outer whitespace, holds `:` or a control character other than tab, starts with `!`, `~/`, `~\`, `//` or `\\`, is `~`, or has an empty or `..` component is never valid; and every valid one compiles as a permission path rule.
 - Runs: [U] + [P].
 
 ---
@@ -209,10 +210,13 @@ Every [U] and [P] call of `guard` in this document also checks:
 | `M:fixturesx/y` | `N` |
 | `M:x/myfixtures/y` | `N` |
 
+- [U] A file of the folder's own name, `M:tests`: `W` under TF = `["tests/**"]`, since `**` matches no component too, and `N` under TF = `["tests/"]` (M4, Fable's ruling of 19 Dec).
 - Runs: [U].
 
 **T-O4-13 The clone root never takes part in matching**
 - Verifies: M2, Z7, O4-A6.
+- [U] A pattern made only of `**` matches every change, since the matcher counts its base as a matched folder (M2, Fable's ruling of 19 Dec): TF = `["**/"]`, `["/**/"]`, `["**/**/"]`, `["**"]` and `["/**"]` each give `W` for `M:a.rs` at the root and for `M:x/a.rs`.
+- [U] The root's own components:
 
 | Clone root | Lists | Change | Expected |
 | --- | --- | --- | --- |
@@ -642,7 +646,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 - [U] TF = `["tests"]`, CC = `[]`: `M:tests` (a file) gives `W`, class `tf`; `M:a/tests` (a file) gives `W` (no slash: any depth); `M:tests/x.rs` and `M:a/tests/x.rs` give `W` and `A:tests/new.rs` gives `AD` (below a folder of that name); `M:tests2/x.rs` gives `N`.
 - [U] CC = `["node_modules"]`, TF = `[]`: `M:node_modules/.bin/eslint` gives `W`, class `cc`.
 - [U] TF = `["tests/"]` and TF = `["tests/**"]`, for contrast: `M:tests/x.rs` gives `W` under both.
-- The rows below a folder said `N` until automation. P2.1's matcher covers a matched folder's contents whatever the pattern's form, so by M1 the matcher wins and the rows were wrong. O4-T1's text in the spec rests on the old reading, so it is reported as a question.
+- The rows below a folder said `N` until automation. P2.1's matcher covers a matched folder's contents whatever the pattern's form, so by M1 the matcher wins and the rows were wrong. M4 now says so, and O4-T1's hint is on hold until Paril rules again (Fable, 19 Dec).
 - Runs: [U].
 
 ---
@@ -743,7 +747,7 @@ Not covered here, by design: how O3 builds the edit facts and the run files (E1 
 ## Spec questions (ruled by Fable, 18 Dec)
 
 - **Q1** Which side of AGY-O4-P1 is the default: FOLLOWS AGY-O4-P1, which Paril decided on 18 Dec as (a): a path counts only when it matches `testFiles` and no `checkConfig` glob (T-O4-47 to 49).
-- **Q2** Paths below a no-slash pattern: TEST-ONLY. M1 and M4 are clear (P2.1's matcher, matched as a file, no resolver); the answers are pinned (T-O4-10). Automation found the pinned answers wrong: the matcher does cover what is below a folder such a pattern names (T-O4-10, T-O4-53). The user-facing gap became O4-T1, which Paril decided on 18 Dec as (b), a hint line only (T-O4-53).
+- **Q2** Paths below a no-slash pattern: TEST-ONLY. M1 and M4 are clear (P2.1's matcher, matched as a file, no resolver); the answers are pinned (T-O4-10). Automation found the pinned answers wrong: the matcher does cover what is below a folder such a pattern names (T-O4-10, T-O4-53). The user-facing gap became O4-T1, which Paril decided on 18 Dec as (b), a hint line only; its premise was this wrong answer, so the hint is on hold until he rules again (Fable, 19 Dec; T-O4-53).
 - **Q3** Paths in causes and sections: SETTLED as Z8 (G7, D2): carried exactly as given, keys only compare (SH-VERB, T-O4-15).
 - **Q4** Duplicate change entries: SETTLED as Z9 (D2): both kept, each once, each classed on its own (T-O4-46).
 - **Q5** Leading or trailing whitespace in an entry: SETTLED as Z10 (I2, O4-A12): refused by `validate_repo_glob` and so by the constructor; the caps stay O1's file checks (T-O4-05, 07, 09).

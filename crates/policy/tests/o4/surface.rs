@@ -52,6 +52,9 @@ fn t06_accepted_entries() {
         "**",
         "[ab].rs",
         "test?.rs",
+        "a\tb",
+        "a\u{202e}b",
+        "a\u{200b}b",
     ] {
         let alone = strings(&[e]);
         assert!(constructs(&alone, &[]) && constructs(&[], &alone), "{e:?}");
@@ -106,7 +109,7 @@ fn t09_no_caps() {
     }
 }
 
-/// T-O4-55 (O1 C4, Z2, Z10, O4-A12): every form the two specs name.
+/// T-O4-55 (O1 C4, C5, Z2, Z10, O4-A12): every form the two specs name.
 #[test]
 fn t55_validator_forms() {
     for e in [
@@ -126,6 +129,9 @@ fn t55_validator_forms() {
         "a!b",
         "..a/b..c",
         ".env",
+        "a\tb",
+        "a\u{202e}b",
+        "a\u{200b}b",
     ] {
         assert!(validate_repo_glob(e), "valid {e:?}");
     }
@@ -152,7 +158,7 @@ fn t55_validator_forms() {
     }
 }
 
-/// T-O4-55 (O1 C4, Z2): no string with a refused form passes, and every one that passes compiles as a path rule.
+/// T-O4-55 (O1 C4, C5, Z2): no string with a refused form passes, and every one that passes compiles as a path rule.
 #[test]
 fn t55_validator_properties() {
     property(20_000, |rng| {
@@ -170,6 +176,7 @@ fn t55_validator_properties() {
         let refused = e.trim().is_empty()
             || e.trim() != e
             || e.contains(':')
+            || e.chars().any(|c| c.is_control() && c != '\t')
             || e.starts_with('!')
             || e == "~"
             || ["~/", "~\\", "//", "\\\\"].iter().any(|p| e.starts_with(p))

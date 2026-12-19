@@ -21,7 +21,7 @@ const PARTS: [&str; 11] = [
 ];
 
 /// T-O4-05's refused forms.
-pub const REFUSED: [&str; 30] = [
+pub const REFUSED: [&str; 37] = [
     "",
     "   ",
     "!x",
@@ -52,6 +52,13 @@ pub const REFUSED: [&str; 30] = [
     "../x",
     "!src/**",
     "c:",
+    "a\0b",
+    "a\u{7}b",
+    "a\nb",
+    "a\u{1b}b",
+    "a\u{7f}b",
+    "a\u{85}b",
+    "a\u{9f}b",
 ];
 
 fn recase(rng: &mut Rng, text: &str) -> String {
@@ -116,8 +123,7 @@ pub fn pattern_body(rng: &mut Rng) -> String {
         out.push(sep(rng));
         out.push_str(&pattern_component(rng));
     }
-    let deep_only = out.split(['/', '\\']).all(|c| c == "**");
-    if !deep_only && rng.chance(15) {
+    if rng.chance(15) {
         out.push(sep(rng));
     }
     out
