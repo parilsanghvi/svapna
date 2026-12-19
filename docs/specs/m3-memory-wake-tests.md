@@ -1,6 +1,6 @@
 # M3 memory in the wake: test cases (written from the spec, before any code)
 
-Test agent, 19 Dec. Source: `docs/specs/m3-memory-wake.md` at ef159ff on branch `claude/project-thread-axxeo8-m3spec` (worktree `E:\svapna-scratch\v2-m3`), which includes the M3-Q7 ruling, with its "Settled by the reviewer" and "For Paril". Also used, from the same branch: `docs/deep-dives/memory.md` (sections 4 to 6, 12 and 14; Q8 to Q16; the R and A items) and `docs/plans/v2.4-packages.md` (M3, M0-P, the P-S and P-K items).
+Test agent, 19 Dec. Source: `docs/specs/m3-memory-wake.md` at 0248260 on branch `claude/project-thread-axxeo8-m3spec` (worktree `E:\svapna-scratch\v2-m3`), with its "Settled by the reviewer" and "For Paril". Also used, from the same branch: `docs/deep-dives/memory.md` (sections 4 to 6, 12 and 14; Q8 to Q16; the R and A items) and `docs/plans/v2.4-packages.md` (M3, M0-P, the P-S and P-K items).
 
 Contracts read:
 
@@ -9,6 +9,8 @@ Contracts read:
 - On origin/main at c035bb8: `o0p-system-prompt.md`, `o1-project-config.md` (X1 to X7, Z9), `task-boundary-context.md` (CB1 to CB7), and only the clauses M3 cites from P1.3 (V12), P1.4 (T1, V, C, K2, H9, H10, H32), P1.5 (S, R2, C3, N1, W18), P2.4 (T1, SP1), P2.5 (O1, F, C1, C3, C7), A2 (I), A4 (N2), O3 (W3, D5), O5 (I12) and O7 (R1, R3). The conventions of their tests docs were read for format.
 
 No file under `crates/` or `app/src/` was read. Nothing was built or run. The byte counts below were worked out from the spec's text with a throwaway script.
+
+**Update for the spec at 0248260 (19 Dec), Fable's rulings on this document's questions TQ1 to TQ11** (`E:\svapna-scratch\v2-plans\fable-m2m3-testq.md`, section 2). TQ2 and TQ7 changed the default tested: T-M3-56, 68, 72 and 79, and T-M3-67. T-M3-101 is new, for UH3's line that an answer "not available" ends `ok` but isn't a successful open. The other rulings confirm the defaults, and T-M3-08, 14, 28, 32, 57 and 98 now assert what had been left open.
 
 ## Pending marks
 
@@ -19,7 +21,7 @@ No file under `crates/` or `app/src/` was read. Nothing was built or run. The by
 | `[PENDING M3-Q4]` | The divider field (option (a); Q25 of batch 3) | Only those cases; they go under (c) |
 | `[PENDING M3-Q5]` | The fixed texts | Only the constants in "Fixed texts" and the golden files. A case that merely uses a `TXT-` constant is not tagged |
 
-"TQn" names a question in "Spec questions" at the end. A case that rests on one tests the default written there.
+"TQn" names a ruling in "Spec questions: rulings" at the end.
 
 ## Conventions used by every case
 
@@ -49,7 +51,7 @@ Every [I] case, and every [U] case over a repo, needs Git for Windows 2.45.2 or 
 Names are placeholders; automation maps them to the real ones without changing a case.
 
 - `svapna-memory` (M1, M2): as I3, I4 and OUT name them: `check_live`, `read_tree`, `read_node`, `recheck`, `start_fresh`, `gc`, `render_entry`, `render_entries`, `render_open`, `MemoryView::build`, `check_text`, `escape_line`.
-- `svapna-agent`: `root_slot(shown_user, shown_project, cut_before, budget, offered) -> Option<String>` (the slot's body); `Slots::labelled`; `declarations(offered)`; `RunMemory` (IF4); `memory_open(run, args)` and `memory_applied(run, args)`, each giving `{ outcome, model_copy, display, memory }`; `finished_memory(start_record, tool_results) -> Option<MemorySection>` (RC3); `count_window(records, node) -> Counts` (RC6, TQ10).
+- `svapna-agent`: `root_slot(shown_user, shown_project, cut_before, budget, offered) -> Option<String>` (the slot's body); `Slots::labelled`; `declarations(offered)`; `RunMemory` (IF4); `memory_open(run, args)` and `memory_applied(run, args)`, each giving `{ outcome, model_copy, display, memory }`; `finished_memory(start_record, tool_results) -> Option<MemorySection>` (RC3); `count_window(records, node) -> Counts` (RC6, IF3).
 - `TestDaemon` takes the memory hook, the clock, the gates and the fake judges through `TestParts`.
 
 ### Fakes and seams
@@ -61,12 +63,12 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 ### Notation for requests and records
 
-- **REQ(n)**, the n-th agent request recorded by Tt. **SYS(n)**, its system instruction text. **SLOT(n)**, the part of SYS(n) from `\n\n## Memory\n` up to the next slot's heading or the end, or none. **TOOLS(n)**, its tool declarations as raw bytes.
+- **REQ(n)**, the n-th agent request recorded by Tt. **SYS(n)**, its system instruction text. **SLOT(n)**, the part of SYS(n) from `\n\n## Memory\n\n` up to the next slot's heading or the end, or none. **TOOLS(n)**, its tool declarations as raw bytes.
 - **START(t)**, task t's open record in TASKS; **SM(t)**, its `memory` field. **FIN(t)**, its `finished` record; **FM(t)**, that record's `memory` section.
 - **TR-M(call)**, the stored `toolResult`'s stored-only `memory` field.
 - **mo(id)** = `call(memory_open, { id })`. **ma(ids, note?)** = `call(memory_applied, { ids, note })`.
 - **BYTES(x)** is the UTF-8 length. **EST(x)** = ceil(BYTES(x) / 3) (P1.3 V12).
-- **HB** is the heading's bytes: `Slots::labelled`'s output less the body. RS4's words give `\n\n## Memory\n`, 12 bytes (TQ1). The test measures HB, so a case's budget follows it.
+- **HB** is the heading's bytes: `Slots::labelled`'s output less the body. It is `\n\n## Memory\n\n`, 13 bytes (RS4, RS9, TQ1).
 
 ### Fixed texts
 
@@ -185,8 +187,8 @@ Every [I] case also checks:
 
 **T-M3-08 A read that fails at the task open**
 - Verifies: PN2 (last paragraph), UH5, IF1, TQ8.
-- Steps: `check_live` answers `ok`. Then, one per row, SEAM-MEMGATE fails `read_tree`, the user root, the project root, the first entry, the last entry, with `unavailable { corruptObject }`, `unreadable`, and `io`.
-- Expect: SM is `unavailable`, with no `commit`, both `shown` lists empty and `cut: false`, even when earlier entries had been read. No part of the slot is sent. `offered` is false in a chat with no earlier memory call and true in one that has one (TD1). For `unavailable`, `reason` is `corruptObject`.
+- Steps: `check_live` answers `ok`. Then, one per row, SEAM-MEMGATE fails `read_tree`, the user root, the project root, the first entry, the last entry, with `unavailable { corruptObject }`, `unreadable`, `io`, `notCanonical` and `tooLarge`.
+- Expect: SM is `unavailable`, with no `commit`, both `shown` lists empty and `cut: false`, even when earlier entries had been read. No part of the slot is sent. `offered` is false in a chat with no earlier memory call and true in one that has one (TD1). `reason` is `corruptObject` for the first error and exactly `readFailed` for every other, with no path or payload.
 - Runs: [I], PR1 (`offered` true rows PR2).
 
 **T-M3-09 One commit for the whole task**
@@ -220,11 +222,17 @@ Every [I] case also checks:
 - Expect: each task opens `notReady` and runs. After the release the reader is the same process (a given-up read doesn't kill it, M1 I3), `status()` is `ok`, and the next task opens `ok`.
 - Runs: [I], PR1.
 
-**T-M3-14 A Stop during the wait** `[PENDING M3-Q1]`
-- Verifies: PN4 (the Stop bullet), P1.5 S, TQ6, M3-A7.
-- Steps: hold `check_live`; A sends a message, then `chat.cancel`. Then release the gate. Then A sends another message.
-- Expect: the user message is stored, START exists with `notReady`, and the records end `error userStopped`, `taskState stopped userStopped`. Tt got no request and no meter row exists. FC never reaches the bound. The next message continues the same task (CONT), with no check and no slot.
-- Runs: [I], PR1.
+**T-M3-14 A Stop, and a crash, during the wait** `[PENDING M3-Q1]`
+- Verifies: PN4 (the Stop bullet; what is stored and answered), P1.5 S1 as amended, TQ6, M3-A7.
+- Steps: hold `check_live`; A sends a message. Look at MSG, TASKS and A's pipe. Then, per row:
+  - (a) `chat.cancel`, then release the gate, then A sends another message;
+  - (b) release the gate at 4,999 ms;
+  - (c) [I-K] kill the daemon while the gate is held, and restart it.
+- Expect: while the gate is held, MSG and TASKS are unchanged and `chat.send` has no answer.
+  - (a) `chat.cancel` answers `{}`, not `notRunning`. Then the user message is stored, START exists with `notReady`, and `chat.send` is answered. The records end `error userStopped`, `taskState stopped userStopped`. Tt got no request and no meter row exists. FC never reaches the bound. The next message continues the same task (CONT), with no check and no slot.
+  - (b) `chat.send` is answered after the message and START are appended, not before.
+  - (c) nothing of the message is stored: MSG and TASKS are as before it, no task is open and nothing resumes. Sending it again opens one task.
+- Runs: [I] + [I-K], PR1.
 
 **T-M3-15 The start record's exact field**
 - Verifies: PN6, R14, A13, IF3.
@@ -288,7 +296,7 @@ Every [I] case also checks:
 
 - [U] PR1's form is the same with TXT-PARA1 (642 bytes), and names neither tool.
 - [U] MEM in CN: the user label and two lines, no project label (526 bytes). MEM-P in CA: the project label and two lines, no user label (570 bytes).
-- [I] SYS(1) is `system.md` (without its version line, trimmed), then `\n\n## Memory\n`, then the body. `Root profile` appears nowhere.
+- [I] SYS(1) is `system.md` (without its version line, trimmed), then `\n\n## Memory\n\n`, then the body. `Root profile` appears nowhere.
 - Runs: [U] + [I], PR1, regenerated in PR2.
 
 **T-M3-22 The slot's place**
@@ -334,15 +342,15 @@ Every [I] case also checks:
 
 **T-M3-28 The cut, step by step**
 - Verifies: RS8, A13, AG-M3-2, M3-A1, M3-A2.
-- [U] MEM in CA, PR2's form. Each row's budget is the EST of the row above it less 1 (the figures assume HB = 12):
+- [U] MEM in CA, PR2's form. Each row's budget is the EST of the row above it less 1 (HB = 13):
 
   | Budget | Lines sent | Body bytes | `shown.user` | `shown.project` | `cut` |
   | --- | --- | --- | --- | --- | --- |
   | 262 | all four | 773 | both | `0d4vh8tr`, `9c3t6fyz` | false |
   | 261 | without `9c3t6fyz`, then TXT-CUT | 690 | both | `0d4vh8tr` | true |
-  | 233 | no project label or entry, TXT-CUT | 556 | both | none | true |
+  | 234 | no project label or entry, TXT-CUT | 556 | both | none | true |
   | 189 | `7k2m9qxa`, TXT-CUT | 468 | `7k2m9qxa` | none | true |
-  | 159 | no slot | | none | none | true |
+  | 160 | no slot | | none | none | true |
 
 - Expect: TXT-CUT is the line before `</memory-root>` and appears only when an entry was dropped. Entries are whole. The record's lists equal the lines sent.
 - Runs: [U] + [I], PR1.
@@ -367,7 +375,7 @@ Every [I] case also checks:
 
 **T-M3-32 At the caps the default fits** `[PENDING M3-Q5]`
 - Verifies: RS9, R19, S-2, M3-A1, M3-A2, RS4, IF2.
-- [U] The fixed part (heading, TXT-PARA, both tags, both labels, with their line breaks) is counted from the constants and is at most 600 bytes. The pinned count is the spec's 372, or 371 as these texts and HB = 12 give (TQ1).
+- [U] The fixed part (heading, TXT-PARA, both tags, both labels, with their line breaks) is counted from the constants and is exactly 372 bytes: 13 for the heading, 294 for TXT-PARA, 27 for the tags, 34 for the labels and 4 for the line breaks between them. It is at most 600 whatever wording Paril picks. With TXT-PARA1 it is 241.
 - [I] MEM-CAP with the default budget: 30 entries, no cut, EST 1,924.
 - Runs: [U] + [I], PR1, again in PR2.
 
@@ -414,7 +422,7 @@ Every [I] case also checks:
 
 **T-M3-37 A chat that called a memory tool keeps them**
 - Verifies: TD1's second condition, M3-1, M3-A9, P-S25, RC4.
-- Setup: task 1 in CA on MEM makes one memory call. Rows for that call: mo `ok`; mo giving TXT-NONE; `memory_applied` with every id refused; a layer 1 failure (`ids: []`); `notRun` from a crash; a call in a task later discarded.
+- Setup: task 1 in CA on MEM makes one memory call. Rows for that call: mo `ok`; mo giving TXT-NONE; mo giving TXT-OUT; `memory_applied` with every id refused; a layer 1 failure (`ids: []`); `notRun` from a crash; a call in a task later discarded.
 - Steps: every node is deleted. Task 2. Then memory made `unavailable`; task 3. Then `notReady`; task 4.
 - Expect: `offered` is true in tasks 2 to 4 and TOOLS is byte-identical to task 1's; there is no slot. In a second chat of PA, `offered` is false.
 - Runs: [I] + [I-K], PR2.
@@ -449,7 +457,7 @@ Every [I] case also checks:
 - Runs: [I], PR2.
 
 **T-M3-43 A task opened by PR1's build, continued by PR2's**
-- Verifies: PN6 (`offered: false`), TD2, TD4, TQ11, RS4.
+- Verifies: PN6 (`offered: false`), TD2, TD4, RS4 (the tool sentences follow `offered`), TQ11.
 - [I] A seeded task with `shown` ids and `offered: false`, continued on PR2's build: no memory tool is declared, the slot lists the recorded entries, and the request doesn't hold `memory_open` or `memory_applied` (TXT-PARA1).
 - Runs: [I], PR2.
 
@@ -490,7 +498,7 @@ Every [I] case also checks:
 
 **T-M3-47 Other memory results in a later task**
 - Verifies: TD7, CB3, UH3.
-- [I] Earlier TXT-OUT and TXT-LARGE results are sent as they were. A `memory_applied` answer under 1,500 bytes is sent as it was. One with 50 refused ids of 64 characters (over 500 tokens) becomes CB4's stub with `memory_applied: 0 recorded, 50 not recorded`, which holds no memory text.
+- [I] An earlier `memory_open` that got TXT-OUT (`ok`, with no `opened`) or TXT-LARGE (`error`) is sent as it was. A `memory_applied` answer under 1,500 bytes is sent as it was. One with 50 refused ids of 64 characters (over 500 tokens) becomes CB4's stub with `memory_applied: 0 recorded, 50 not recorded`, which holds no memory text.
 - Runs: [I], PR2.
 
 ---
@@ -538,7 +546,7 @@ Every [I] case also checks:
 **T-M3-51 One fixed "no such memory"** `[PENDING M3-Q5]`
 - Verifies: MO2, MO5, R6, MN4, MN5, M3-A11, RC1.
 - Rows: an unknown valid id; `root`; `00000000` (bench); `zzzzzzzz` (tombstone); `b7b7b7b7` (PB); a PA node opened from CN; `0D4VH8TR`; ` 0d4vh8tr`; `0d4vh8t`; `0d4vh8trr`; `0d4vh8ti` (not in the alphabet); empty; `../root`; `..\..\user\nodes\7k2m9qxa`; `7k2m9qxa.md`; `nodes/7k2m9qxa`; a 100,000-character string; U+202E.
-- Expect: every row ends `error` with exactly TXT-NONE, the same bytes; TR-M is `{ listed: [], refused: "unknown", model }`. For rows that don't parse, SEAM-MEMGATE shows no node read with the id.
+- Expect: every row ends `error` with exactly TXT-NONE, the same bytes; TR-M is `{ listed: [], refused: "unknown", model }`. For rows that don't parse, SEAM-MEMGATE shows no node read with the id. For `root` it shows no read at all (MO2).
 - [I] In the same task, mo(`7k2m9qxa`) works from CA, CB and CN.
 - Runs: [U] + [I], PR2.
 
@@ -557,7 +565,7 @@ Every [I] case also checks:
 **T-M3-54 The view is built once, at the first successful open**
 - Verifies: MO4, IF2 item 1, S-3, AG-M3-8, PN9, UH3.
 - [I] Three mo in a run: SEAM-MEMGATE shows one pass over the visible nodes, at the first. A run whose first mo gives TXT-NONE, then one succeeds, builds one view. A new run builds its own. A task that opens nothing builds none.
-- [I] The read of the 5th of 7 view reads fails once with `unreadable`: that mo gives TXT-OUT, TR-M has `refused: "unavailable"`, nothing is kept, and the next mo reads all again and gives the golden bytes.
+- [I] The read of the 5th of 7 view reads fails once with `unreadable`: that mo ends `ok` with TXT-OUT, TR-M has `refused: "unavailable"` and no `opened`, nothing is kept, and the next mo reads all again and gives the golden bytes.
 - [I] No PB, bench or tombstone file is read in CA's run.
 - Runs: [I], PR2.
 
@@ -568,15 +576,17 @@ Every [I] case also checks:
 - Runs: [U], PR2.
 
 **T-M3-56 Repeats and K2**
-- Verifies: MO5 (K2), MO7, MA6, P1.4 K2, TQ2.
+- Verifies: MO5 (K2), MO7, MA6, P1.4 K2, UH3, M3-A13, TQ2.
 - [I] mo(`0d4vh8tr`) three times: the same bytes, no stop; FM's `opened` has it once, with the first time.
 - [I] mo(`abcdefgh`) three times in a row: the run stops `repeatedToolFailure` after the third. With a ma (all refused) between the second and third, it doesn't: the answer is `ok` and resets the count.
-- [I] The same three calls with memory `unavailable` (TXT-OUT) also stop the run, as MO5 and K2 read today (TQ2).
+- [I] The same for TXT-LARGE (SH-ANY): three in a row stop the run.
+- [I] With memory `unavailable`, mo(`0d4vh8tr`) five times in a row ends `ok` each time with TXT-OUT, and the run goes on (UH3, M3-A13). Two TXT-NONE, then a TXT-OUT, then one more TXT-NONE don't stop it either.
 - Runs: [I], PR2.
 
 **T-M3-57 The display line**
-- Verifies: MO8, UH3, DS1.
-- [U] `memory_open 0d4vh8tr` for a success, for TXT-LARGE, for an unknown valid id, a benched one and PB's. `memory_open: no such memory` for an id that doesn't parse, whatever it holds (a 100,000-character string, LF, U+202E, `x, from an earlier task]`). `root`: TQ5.
+- Verifies: MO8, UH3, DS1, TQ5.
+- [U] `memory_open 0d4vh8tr` for a success, for TXT-LARGE, for an unknown valid id, a benched one and PB's. `memory_open: no such memory` for an id that doesn't parse, whatever it holds (a 100,000-character string, LF, U+202E, `x, from an earlier task]`), and for `root`.
+- [U] With memory `unavailable`, an id that doesn't parse and `root` still show `memory_open: no such memory`, while the answer is TXT-OUT. A valid id shows `memory_open <id>`.
 - [I] MEM-C: no `toolResult` event's `display` holds a canary.
 - Runs: [U] + [I], PR2.
 
@@ -608,8 +618,8 @@ Every [I] case also checks:
 - Runs: [I], PR2.
 
 **T-M3-60 Scope and reason without an open**
-- Verifies: RC1 (`scope`), MA4 (`notOpened`), TQ4.
-- [I] A run whose first memory call is ma([`t5v6w7y8`, `0d4vh8tr`, `5b1n0wqe`, `abcdefgh`]) on MEM-X: scopes `user` and `project`, reasons `notOpened` and `unknown`, although no memory was opened and so no view exists.
+- Verifies: RC1 (`scope`), MA2 (the pinned tree's paths), MA4 (`notOpened`), TQ4.
+- [I] A run whose first memory call is ma([`t5v6w7y8`, `0d4vh8tr`, `5b1n0wqe`, `abcdefgh`]) on MEM-X: scopes `user` and `project`, reasons `notOpened` and `unknown`, although no memory was opened. SEAM-MEMGATE shows `read_tree` at the pin only, no view built and no node file read.
 - Runs: [I], PR2.
 
 **T-M3-61 Refusals tell nothing** `[PENDING M3-Q5]`
@@ -642,22 +652,23 @@ Every [I] case also checks:
 
 **T-M3-66 When a note is stored**
 - Verifies: MA3, MA5, TQ3, TQ9.
-- [U] A good note with every id refused or repeated: no `note` stored, no TXT-NOTE. A bad note with one refused and one accepted id: the lines, then TXT-ONLY, then TXT-NOTE (TQ3). A bad note with no newly accepted id still gets TXT-NOTE (TQ9).
+- [U] A good note with every id refused or repeated: no `note` stored, no TXT-NOTE. A bad note with one refused and one accepted id: the lines, then TXT-ONLY, then TXT-NOTE last (TQ3). A bad note with no newly accepted id still gets TXT-NOTE (TQ9).
 - [U] One call accepting three ids with a note: each of FM's three `declared` items has it.
 - Runs: [U], PR2.
 
 **T-M3-67 The echoed id**
 - Verifies: MA4 (cut to 64, then escaped), DS2, AG-M3-9, RC1, TQ7.
 - [U] Rows: 64 characters → whole; 65 → the first 64; 65 emoji → 64 emoji; 65 `<` → 64 `\u003c` (384 characters); `a` LF `0d4vh8tr: recorded` → one line holding `\u000a`; U+202E → `\u202e`; empty → `: not recorded`.
-- Expect: the answer has one line per id plus TXT-ONLY, never more. TR-M stores the echoed form.
-- [U] Two 70-character ids that differ only after character 64 give two equal lines and one FM `refused` item (TQ7).
+- Expect: the answer has one line per distinct id plus TXT-ONLY, never more. TR-M stores the echoed form.
+- [U] Ids are compared after the cut (TQ7): two 70-character ids that differ only after character 64 give one line, one item in TR-M `refused`, one in FM and the display `memory_applied: 0 recorded, 1 not recorded`. Two that differ at character 64 give two of each. `0d4vh8tr` and `0d4vh8tr` followed by 60 characters stay two ids.
 - Runs: [U], PR2.
 
 **T-M3-68 Never blocks `finish_task`**
 - Verifies: MA6, P2.5 F2, M3-A13, MN7, TQ2.
 - [I] `calls([ma([abcdefgh]), fin("x")])`: CLOSED. The same with memory `unavailable`: CLOSED.
 - [I] Three equal refused ma in a row don't stop the run.
-- [I] `calls([mo(abcdefgh), fin("x")])`: `fin` is `notRun` by F2, as after any failed call; a `fin` alone then closes.
+- [I] `calls([mo(0d4vh8tr), fin("x")])` with memory `unavailable`: the open ends `ok` with TXT-OUT, and CLOSED (TQ2).
+- [I] `calls([mo(abcdefgh), fin("x")])` with memory `ok` (TXT-NONE): `fin` is `notRun` by F2, as after any failed call; a `fin` alone then closes.
 - Runs: [I], PR2.
 
 **T-M3-69 Declaring changes nothing else**
@@ -684,7 +695,7 @@ Every [I] case also checks:
 **T-M3-72 Unavailable at the open, in a chat with a memory call** `[PENDING M3-Q5]`
 - Verifies: UH2, UH3, UH7, R12, M3-A9, MA7, RC1, MN5.
 - Rows: each of M1's nine reasons (`gitMissing` and `gitTooOld` included), and `notReady`.
-- Expect: no slot; both tools declared. mo(`0d4vh8tr`) ends `error` and ma(two ids, one twice, with a note) ends `ok`, both with exactly TXT-OUT. No TXT-ONLY or TXT-NOTE, and no note stored. Displays: `memory_open 0d4vh8tr` and `memory_applied: not available`. TR-M: `refused: "unavailable"` with `listed: []`; `applied: []` and one `{ id, reason: "unavailable" }` per distinct id. The answers are the same bytes in every row.
+- Expect: no slot; both tools declared. mo(`0d4vh8tr`) and ma(two ids, one twice, with a note) both end `ok` with exactly TXT-OUT. No TXT-ONLY or TXT-NOTE, and no note stored. Displays: `memory_open 0d4vh8tr` and `memory_applied: not available`. TR-M: `refused: "unavailable"` with `listed: []` and no `opened`; `applied: []` and one `{ id, reason: "unavailable" }` per distinct id. The answers are the same bytes in every row.
 - Runs: [I], PR2.
 
 **T-M3-73 Memory lost while a task runs**
@@ -722,10 +733,20 @@ Every [I] case also checks:
 - [I] mo with a view read held: at 4,999 ms, released, it gives the golden bytes; at 5,001 ms it gives TXT-OUT and the run goes on. The same for ma's reads. The next mo, not held, works. A Stop during a held mo ends it as P1.5 S2 says, with no FC movement.
 - Runs: [I], PR2.
 
+**T-M3-101 "Not available" ends `ok` but isn't an open**
+- Verifies: UH3, MA2, MO4, TD7, RC1, RC2, IF4, TQ2.
+- Steps: a task on MEM. Memory turns `unavailable`; mo(`5b1n0wqe`) ends `ok` with TXT-OUT. `recheck()` ends `ok`. ma([`5b1n0wqe`]). Stop, daemon restart, continue; ma([`5b1n0wqe`]) again. mo(`5b1n0wqe`), then ma([`5b1n0wqe`]). `fin`. A second task.
+- Expect:
+  - Both early ma calls answer `not recorded`, with reason `notOpened`, the one after the restart included: what is open is rebuilt from TR-M's `opened`, never from the outcome.
+  - SEAM-MEMGATE shows the view built at the last mo, not at the first.
+  - FM: `opened` has `5b1n0wqe` once, with the last mo's time; `listed` has nothing from the first; `declared` has it with `opened: true`.
+  - `[PENDING M3-Q2]` for this bullet: in the second task, the TXT-OUT result is sent as it was and the last mo's result as CB4's stub.
+- Runs: [I], PR2.
+
 **T-M3-79 No memory failure stops a task**
 - Verifies: PN5, MN7, RC3, MN3.
-- [P] Random scripts of EDIT, outside moves, plants, `recheck`, `start_fresh`, reader kills, held reads past the bound and restarts, interleaved with a task that opens, reads, declares and finishes. No script repeats a failing mo three times (TQ2).
-- Expect: every task opens, every run goes on, every `fin` in a turn of its own closes, and FIN is written. Every mo answer is the pin's golden bytes, TXT-NONE or TXT-OUT. No request holds text from any commit but the pin.
+- [P] Random scripts of EDIT, outside moves, plants, `recheck`, `start_fresh`, reader kills, held reads past the bound and restarts, interleaved with a task that opens, reads, declares and finishes. Scripts may repeat a mo that gets TXT-OUT any number of times and put `fin` after it in the same turn. They don't repeat one that gets TXT-NONE three times or put `fin` after it, since K2 and F2 apply there.
+- Expect: every task opens, every run goes on, every `fin` closes, and FIN is written. Every mo answer is the pin's golden bytes, TXT-NONE or TXT-OUT. No request holds text from any commit but the pin.
 - Runs: [P], PR2.
 
 ---
@@ -808,7 +829,7 @@ Every [I] case also checks:
 - Verifies: RC4, P1.5 R2, N1, IF4, M3-A12 (restart).
 - [I-K] `calls([mo(5b1n0wqe), mo(k3m9q2xa), ma([5b1n0wqe])])` killed while the second read is held. Resume; ma([`5b1n0wqe`, `k3m9q2xa`]).
 - Expect: the first result is stored; the others get `notRun` with no `memory` field; neither is run again. After the resume, `5b1n0wqe` is recorded (opened before the restart) and `k3m9q2xa` is refused. FM `opened` holds `5b1n0wqe` only.
-- [U] `RunMemory` built from stored results in `seq` order knows the opened and the accepted ids, and ignores results with no `memory` field and those of other tasks.
+- [U] `RunMemory` built from stored results in `seq` order knows the opened and the accepted ids, and ignores results with no `memory` field, those whose `memory` has no `opened`, and those of other tasks.
 - Runs: [I-K] + [U], PR2.
 
 **T-M3-91 The last 50 tasks**
@@ -817,7 +838,7 @@ Every [I] case also checks:
 - [U] Ties: 51 records, the two oldest with the same `at`: the one with the higher `taskId` is in.
 - [U] Records without a section, placed between them, are skipped and take no place: the 50th with a section still counts. Records with `unavailable` or `notReady` have a section and do take a place.
 - [U] Order is by `at`, not file order or `taskId`.
-- Runs: [U], PR2 (TQ10).
+- Runs: [U], PR2 (beside the record types, TQ10).
 
 **T-M3-92 Whose tasks, and what is counted**
 - Verifies: RC6, A13, R16.
@@ -868,7 +889,7 @@ Every [I] case also checks:
 **T-M3-98 The run's memory view**
 - Verifies: IF1, IF4, MO2, MN3, MN4.
 - [U] `RunMemory` over a temporary repo, for PA, PB and no project: it can name only the pinned commit, and with no project only the user scope is visible. Every M1 read it makes passes that commit and a deadline.
-- [U] Every `MemoryError` a read can give maps to TXT-OUT, `notNow` for a passed deadline included and `notFound` for an absent node excepted (TQ8). At a task open a passed deadline's `notNow` gives `notReady`, not `unavailable`.
+- [U] Every `MemoryError` a read can give maps to TXT-OUT, `notNow` for a passed deadline included and `notFound` for an absent node excepted (TQ8). The outcome is `ok`. At a task open, the same errors give `unavailable` with `reason: "readFailed"`, M1's own `unavailable` gives its reason's name, and a passed deadline's `notNow` gives `notReady` with no `reason`.
 - Runs: [U], PR2.
 
 **T-M3-99 Static limits**
@@ -887,7 +908,7 @@ Every [I] case also checks:
 
 ## Count
 
-100 cases: T-M3-01 to T-M3-100. Tagged `[PENDING M3-Q1]`: 12, 13, 14, 19, 78. `[PENDING M3-Q2]`: 46. `[PENDING M3-Q4]`: 95, 96, 97. `[PENDING M3-Q5]`: 21, 32, 35, 41, 48, 49, 51, 61, 72.
+101 cases: T-M3-01 to T-M3-101 (101 stands after 78). Tagged `[PENDING M3-Q1]`: 12, 13, 14, 19, 78. `[PENDING M3-Q2]`: 46, and one bullet of 101. `[PENDING M3-Q4]`: 95, 96, 97. `[PENDING M3-Q5]`: 21, 32, 35, 41, 48, 49, 51, 61, 72.
 
 ## Coverage map (spec rule to cases)
 
@@ -919,19 +940,19 @@ Every [I] case also checks:
 | TD4 | 42, 43 |
 | TD5 | 17 |
 | TD6 | 45, 84 |
-| TD7 | 46, 47 |
+| TD7 | 46, 47, 101 |
 | TD8 | 34, 36, 41, 44, C3+ |
 | Caching table | 26, 44 |
 | MO1 | 41, 52 |
 | MO2 | 51, 98 |
 | MO3 | 48, 49, 50, 82 |
-| MO4 | 48, 53, 54 |
+| MO4 | 48, 53, 54, 101 |
 | MO5 | 51, 56, 71 |
 | MO6 | 55 |
 | MO7 | 56 |
 | MO8 | 46, 57 |
 | MA1 | 41, 64 |
-| MA2 | 58, 59, 73, 74 |
+| MA2 | 58, 59, 60, 73, 74, 101 |
 | MA3 | 59, 62, 63, 66 |
 | MA4 | 58, 60, 61, 67, 71 |
 | MA5 | 65, 66 |
@@ -940,7 +961,7 @@ Every [I] case also checks:
 | MA8 | 69, RO |
 | UH1 | 06, 10, 70 |
 | UH2 | 06, 72 |
-| UH3 | 47, 54, 57, 71, 72, 73, 78 |
+| UH3 | 47, 54, 56, 57, 71, 72, 73, 78, 101 |
 | UH4 | 19, 73 |
 | UH5 | 08, 76 |
 | UH6 | 19, 75, 77 |
@@ -953,8 +974,8 @@ Every [I] case also checks:
 | DS5 | by design no M3 behaviour; M2's SE cases refuse the write |
 | DS6 | 45, 83 |
 | DS7 | 81, 84 |
-| RC1 | 51, 58, 60, 67, 72, 82, 85, SO |
-| RC2 | 62, 63, 86, 87 |
+| RC1 | 51, 58, 60, 67, 72, 82, 85, 101, SO |
+| RC2 | 62, 63, 86, 87, 101 |
 | RC3 | 79, 86, 88, 89 |
 | RC4 | 37, 90 |
 | RC5 | 16, 88 |
@@ -968,7 +989,7 @@ Every [I] case also checks:
 | IF1 | 08, 76, 77, 98 |
 | IF2 | 01, 24, 25, 32, 54, 55, 80 |
 | IF3 | 15, 86, 91 |
-| IF4 | 11, 90, 98 |
+| IF4 | 11, 90, 98, 101 |
 | MN1 | 45, 83 |
 | MN2 | 69, 99, RO |
 | MN3 | 09, 11, 79, 98 |
@@ -993,7 +1014,7 @@ Every [I] case also checks:
 | M3-A10 | 48, 49, 50, 53, 55, 82 |
 | M3-A11 | 51, 53 |
 | M3-A12 | 58, 59, 61 to 65, 73, 74, 90 |
-| M3-A13 | 68 |
+| M3-A13 | 56, 68 |
 | M3-A14 | 45, 83 |
 | M3-A15 | 75, 76, 77 |
 | M3-A16 | 85, 89 |
@@ -1018,20 +1039,20 @@ Every [I] case also checks:
 - DV2's title when no run is alive: the spec leaves its source to PR3. T-M3-96 gets its row then.
 - UH3's answer for a hang inside git itself is M1's timeout (G7); here reads are held at SEAM-MEMGATE.
 
-## Spec questions
+## Spec questions: rulings
 
-For the planner and Fable. The default is what the cases test; it is not a decision.
+Fable ruled on TQ1 to TQ11 on 19 Dec (`E:\svapna-scratch\v2-plans\fable-m2m3-testq.md`; Paril may veto), and the planner applied them to the spec in 0248260. No question is open.
 
-| Id | Question | Default tested | Cases |
+| Id | Ruling | Where | Cases |
 | --- | --- | --- | --- |
-| TQ1 | RS9 pins 372 bytes for the slot's fixed part. RS4's texts with `\n\n## Memory\n` (12 bytes) give 371. Is one line break missing from RS4's description of the heading, or is the count off by one? | HB is measured; at most 600 either way | 21, 28, 32 |
-| TQ2 | A failed `memory_open` is an `error`, so with memory unavailable three equal opens stop the run (K2), and a failed open blocks a `finish_task` in the same turn (F2). PN5 and MN7 say no memory failure stops a task from running or closing. Is that meant, or should TXT-OUT not count? | K2 and F2 apply as to any tool (MO5) | 56, 68, 79 |
-| TQ3 | When an id was refused and the note was dropped, which line comes last? MA4 calls TXT-ONLY "the last line"; MA5 says the answer "gains" TXT-NOTE. | TXT-ONLY, then TXT-NOTE | 66 |
-| TQ4 | RC1 takes `scope` "from the run's view", but the view exists only after a successful open (MO4), and a declaration of a shown id needs none. `shown.project` can hold a user memory, so the list doesn't give the scope. Where does it come from, and how are `notOpened` and `unknown` told apart then? | From the pinned tree's paths | 58, 60 |
-| TQ5 | RS5 says `read_node` reads only `nodes/`; M1 E4 says it reads `root.md` too, and M1's `NodeId` can hold `root`. So `memory_open root` must be refused by M3 itself. Does it show `memory_open root` or `memory_open: no such memory`? And what does an id that doesn't parse show while memory is unavailable? | The answer is fixed (TXT-NONE, TXT-OUT); the display of `root` is not asserted | 51, 57 |
-| TQ6 | When does `chat.send` answer while a task open waits: before or after the wait? P1.5 S1 refuses `chat.cancel` on a chat that isn't running, yet PN4 lets a Stop land in the wait. And what does a crash during the wait leave of the message? | Cancel is accepted; the rest is not asserted | 14 |
-| TQ7 | Are two ids "distinct" (MA4, RC2) by their full text or by the 64-character echo? | Full text in the answer, echo in the record | 67 |
-| TQ8 | IF1 maps `unreadable` and `unavailable` to UH3. What of `io`, `tooLarge`, `notCanonical`, `newerFormat` and `git(..)` from a read? And what is the start record's `reason` when the failed read isn't M1's `unavailable`? | All map to UH3 and to state `unavailable`; `reason` not asserted for them | 08, 98 |
-| TQ9 | Does a bad note still get TXT-NOTE when no id was newly accepted, so that no note would have been kept anyway? | Yes | 66 |
-| TQ10 | Who builds RC6's window function, M3 PR2 or M4 PR3? | Tested as a pure function wherever it lands | 91, 92 |
-| TQ11 | A task opened under PR1 has `offered: false` and entries shown. Continued under PR2, RS4's paragraph would name two tools that aren't declared, against TD4. Does the paragraph follow `offered`? | Yes: TXT-PARA1 when not offered | 43 |
+| TQ1 | Confirmed: 372 bytes. The heading is `\n\n## Memory\n\n`, 13 bytes; RS4's description was one line break short | RS4, RS9 | 21, 28, 32 |
+| TQ2 | Changed: TXT-OUT ends `ok` for both tools, so it never counts for K2 and never blocks `finish_task`. The record keeps `unavailable`, and it isn't a successful open. TXT-NONE and TXT-LARGE stay `error` | UH3, M3-A13 | 56, 68, 72, 79, 101 |
+| TQ3 | Confirmed: the id lines, then TXT-ONLY, then TXT-NOTE last | MA4, MA5 | 66 |
+| TQ4 | Confirmed: scope and visibility come from the pinned tree's paths, with no view | MA2, RC1 | 58, 60 |
+| TQ5 | Confirmed: `root` is refused before any read. It and an id that doesn't parse show `memory_open: no such memory`, whatever memory's state | RS5, MO2, MO8 | 51, 57 |
+| TQ6 | Confirmed and filled in: nothing is stored before the wait ends, `chat.cancel` is accepted during it, `chat.send` is answered after the append, and a crash leaves nothing of the message | PN4 | 14 |
+| TQ7 | Changed: ids are compared after the cut to 64, in the answer and the record | MA4 | 67 |
+| TQ8 | Confirmed: any failed read at the pin gets TXT-OUT. At a task open, `reason` is `readFailed` unless M1 itself is `unavailable` | PN6, IF1 | 08, 98 |
+| TQ9 | Confirmed: TXT-NOTE also shows when no id was newly accepted | MA5 | 66 |
+| TQ10 | M3 PR2 ships the count window as a pure function beside the record types; M4 PR3 calls it | IF3 | 91, 92 |
+| TQ11 | Confirmed: the two tool sentences are sent only when `offered` is true | RS4 | 43 |
