@@ -1459,6 +1459,7 @@ pub fn chat_info(meta: &ChatMeta, hub: &ChatHub) -> ChatInfo {
         chat_id: meta.chat_id.as_str().to_owned(),
         project_id: meta.project_id.as_str().to_owned(),
         folder: meta.folder.clone(),
+        kind: meta.kind,
         state: wire_state(meta.state),
         created_at: meta.created_at.clone(),
         last_seq: meta.last_seq,

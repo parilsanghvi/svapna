@@ -478,6 +478,7 @@ export function applyEvent(
       );
     case "messageStarted":
     case "cancelRequested":
+    case "onboardingProposal":
       return v;
   }
 }

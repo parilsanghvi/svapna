@@ -127,6 +127,38 @@ impl Default for ProjectConfig {
     }
 }
 
+/// One check an onboarding run proposes (O7 T2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProposedCheck {
+    /// Its name.
+    pub name: String,
+    /// Its command.
+    pub command: String,
+}
+
+/// The draft an onboarding run ends with, absent fields filled in as none (O7 T2, P4).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProjectConfigProposal {
+    /// The tests.
+    pub test: Vec<ProposedCheck>,
+    /// The constraints.
+    pub constraint: Vec<ProposedCheck>,
+    /// The gate surface's test files.
+    pub test_files: Vec<String>,
+    /// The gate surface's check config.
+    pub check_config: Vec<String>,
+    /// The critical paths.
+    pub critical_paths: Vec<String>,
+    /// The install command; `null` means none.
+    pub install: Option<String>,
+    /// Ignored files to copy into a clone.
+    pub copy_ignored: Vec<String>,
+}
+
 /// A project config's state (O1 H4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

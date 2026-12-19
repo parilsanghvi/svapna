@@ -73,6 +73,7 @@ pub fn stop_phrase(reason: StopReason) -> &'static str {
         StopReason::UserStopped => "the user stopped it",
         StopReason::InterruptedByRestart => "svapna was restarted",
         StopReason::CommitFailed => "the task's commit failed",
+        StopReason::OnboardingLimit => "the setup run reached its limit",
     }
 }
 
@@ -113,6 +114,14 @@ pub fn commit_failed(reason: &str) -> String {
 
 /// The copy for the context limit (C5, H10).
 pub const CONTEXT_LIMIT: &str = "This chat is too long to continue. Start a new chat.";
+
+/// The copy of a setup run that reached a limit with no proposal (O7 R9).
+pub const ONBOARDING_LIMIT: &str =
+    "The setup run ended without a proposal. You can run it again from the project's settings.";
+
+/// The copy of a setup run that could not start (O7 H10).
+pub const ONBOARDING_NOT_STARTED: &str =
+    "The setup run couldn't start. You can run it again from the project's settings.";
 
 /// The copy for layer 1 exhaustion, naming the last validation error (V3).
 #[must_use]

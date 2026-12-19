@@ -189,6 +189,10 @@ pub enum InvalidParamsReason {
     ConfigUnreadable,
     /// `projectConfig.set`: a value breaks a rule, named in `data.field`, or the file would be over 1 MiB (O1 W5).
     InvalidConfig,
+    /// The chat is an onboarding chat, which takes no message, mode or task action (O7 H3 to H5).
+    OnboardingChat,
+    /// `onboarding.start`: the project already has an active onboarding chat (O7 G2).
+    OnboardingRunning,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).

@@ -34,6 +34,7 @@ function info(
     chatId,
     projectId: `p-${folder}`,
     folder,
+    kind: "chat",
     state,
     createdAt,
     lastSeq: 0,
