@@ -464,8 +464,26 @@ impl Store {
     /// # Errors
     /// Fails if the chat folder or `meta.json` cannot be written.
     pub fn create_chat(&self, project: &ProjectId, folder: &str) -> Result<ChatMeta, StoreError> {
+        self.create_chat_as(&self.new_chat_id()?, project, folder)
+    }
+
+    /// An id for [`Store::create_chat_as`], for a caller that must know it before the chat's folder exists (O8 F1).
+    /// # Errors
+    /// Fails if no random bytes can be had.
+    pub fn new_chat_id(&self) -> Result<ChatId, StoreError> {
+        ChatId::generate(self.now()).map_err(|e| StoreError::io(self.root(), e))
+    }
+
+    /// As [`Store::create_chat`], under an id from [`Store::new_chat_id`].
+    /// # Errors
+    /// As for [`Store::create_chat`].
+    pub fn create_chat_as(
+        &self,
+        chat_id: &ChatId,
+        project: &ProjectId,
+        folder: &str,
+    ) -> Result<ChatMeta, StoreError> {
         let now = self.now();
-        let chat_id = ChatId::generate(now).map_err(|e| StoreError::io(self.root(), e))?;
         let meta = ChatMeta {
             chat_id: chat_id.clone(),
             project_id: project.clone(),
@@ -476,7 +494,7 @@ impl Store {
             title: None,
             last_activity_at: Some(rfc3339_utc(now)),
         };
-        let slot = self.chat_slot(&chat_id);
+        let slot = self.chat_slot(chat_id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
         self.write_meta(&meta)?;
         slot.meta = Some(meta.clone());
