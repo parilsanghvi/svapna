@@ -1,6 +1,6 @@
 # Spec M5: the Memory page in the app
 
-**Status:** planner draft, reviewed by Fable on 19 Dec 2026, with Antigravity's findings triaged by Fable. Every settled item is applied and is on Paril's veto list. Base: `289749c` (M4's planner draft); M4's reviewed text is applied in its own branch, and this spec uses its names. One question is with Paril (M5-P1, the copy). M4-P1 to M4-P3 are with him too; where they touch this page, M4's recommended option is written in and marked pending. Plain "Qn" means the deep dive's questions, and plain "Rn" and "An" its settled items. Ids from other specs carry their spec's name: "M4 RD3", "O9 S7", "P2.6 P2". "M5-n", "AG-M5-n", "M4-n" and "S-n" are review findings ("Settled by the reviewer").
+**Status:** planner draft, reviewed by Fable on 19 Dec 2026, with Antigravity's findings triaged by Fable. Fable also ruled on the test agent's questions (SQ1 to SQ25). Every settled item is applied and is on Paril's veto list. Base: `289749c` (M4's planner draft); M4's reviewed text is applied in its own branch, and this spec uses its names. One question is with Paril (M5-P1, the copy). M4-P1 to M4-P3 are with him too; where they touch this page, M4's recommended option is written in and marked pending. Plain "Qn" means the deep dive's questions, and plain "Rn" and "An" its settled items. Ids from other specs carry their spec's name: "M4 RD3", "O9 S7", "P2.6 P2". "M5-n", "AG-M5-n", "M4-n" and "S-n" are review findings ("Settled by the reviewer").
 
 **Package:** M5 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 8 to 10; Paril's Q1, Q5, Q6, Q20 (18 Dec), Q9 with its add-on, Q11, Q16, Q19, Q21, Q22, Q23, Q25, P2 with its exception, P3, M1-P4, M2-P1 (19 Dec). **Settled items built on:** R20, R21; A4, A5, A11, A15, A16, A19; P-S15, P-S18, P-S20, P-S21, P-S23 (on Paril's veto list). **Builds on:** [M4](m4-memory-daemon.md), M3 (`m3-memory-wake.md`, DV), M2 (`m2-memory-checker.md`, the problem codes), O9 (`o9-app.md`, the settings page, the sidebar group and the divider), P1.6 (the store, the live regions) and P2.6 (escaping, cards, copy).
 
@@ -35,7 +35,7 @@ No new Tauri command, file, local storage, timer or poll (O9 L2, L4). Existing p
   - **"Memory"** is one button at the foot of the sidebar, below the list of chats. It opens "Memory for all projects".
   - **Each project group's head** gains a Memory button beside O9 S1's settings button, styled the same and labelled PG-2 (VD1). It opens that project's page and never has a badge.
 - **PG2 The main view.** O9's `mainView` gains `{ kind: "memory", scope, page }`. The page takes the place of the chat, as O9 S1's does. Opening a chat or starting one leaves it. One view shows at a time.
-- **PG3 Pages.** Each scope has the list (TR), a memory (ND), an older version (ND7), the deleted list (DL), and in M5b the forms (FM, LN). Each has one heading and a Back button to the page it was opened from. With no such page, Back goes to the scope's list.
+- **PG3 Pages.** Each scope has the list (TR), a memory (ND), an older version (ND7), the deleted list (DL), and in M5b the forms (FM, LN). Each has one heading and a Back button to the page it was opened from. With no such page, Back goes to the scope's list. Back to a list returns it as it was left: opened branches, the filter, scroll.
 - **PG4 The user page** ("Memory for all projects") shows, in order: the held card (HC) or the reason memory isn't working (UN), the list, and PG6.
 - **PG5 A project page** shows the project's path under its heading, as O9 S2 does. While memory is held or unavailable, its first line is SN3's. The card itself is only on the user page, since the hold covers all memory.
 - **PG6 Projects with no chats** (pending Paril, M4-P3 (a)). The user page lists each project from `memory.scopes` (M4 RD2) that has memories or deleted memories and no group in the sidebar. Each shows its folder name and path and opens its page. One with no readable record shows PG-9 and its id, which is the link (ES9). `more` shows PG-10. With none, the section is absent.
@@ -82,15 +82,15 @@ No new Tauri command, file, local storage, timer or poll (O9 L2, L4). Existing p
 
   LD-6b, the link, shows only when the memory has an entry in the deleted list. Opening a deleted memory replaces that page in Back's history with the deleted list, so Back returns to where the user came from.
 
-- **LD8 Writes are off** (A5). While memory isn't `ok`, while disconnected, and while a write from this window is running, every button that writes is disabled. The reason is a visible line at the top of the page (SN3, or LD-10 for a running write), and each disabled button refers to that line (`aria-describedby`). HC's and UN's own buttons are exempt only from "while memory isn't `ok`". While disconnected, and while any write, accept, undo, fresh start or recheck from this window is in flight, they are off too. On a held user page a disabled button refers to HC-3. A dropped connection ends "in flight"; for these buttons the page is read again and FM-18 shows. Accept, Undo and Start fresh read HC-31 and UN-22 while in flight.
+- **LD8 Writes are off** (A5). While memory isn't `ok`, while disconnected, and while a write from this window is running, every button that writes is disabled. The reason is a visible line at the top of the page (SN3, or LD-10 for a running write), and each disabled button refers to that line (`aria-describedby`). HC's and UN's own buttons are exempt only from "while memory isn't `ok`". While disconnected, and while any write, accept, undo, fresh start or recheck from this window is in flight, they are off too. On a held user page a disabled button refers to HC-3. A dropped connection ends "in flight"; for these buttons the page is read again and FM-18 shows. Accept, Undo and Start fresh read HC-31 and UN-22 while in flight. A button that opens a form with no draft counts as a writing button and is off. Where a draft exists, the form opens in every state, with Save off, so the text can be read and copied.
 
 ## The badge and the chat notices (SN), M5a
 
 - **SN1 The badge** (Q20, P2, M4 ST4) sits on the "Memory" button: SN-1 while `held`, SN-2 while `unavailable`, git missing or too old included. `ok` and `starting` have none. It is text, not colour alone, and part of the button's accessible name.
 - **SN2 While held,** "Memory" opens with the card first (P2 (a)).
 - **SN3 On every other memory page,** one line says memory was changed outside svapna, or isn't working, with a button that opens the user page. It also says that nothing can be saved until then.
-- **SN4 In a chat with no task yet** (P2 (a)), a one-line notice above the composer follows M4 ST2: SN-5 while `held`, SN-6 while `unavailable`. It goes away when memory is `ok`.
-- **SN5 At the task that met it,** M5c. The app asks `memory.chatNotices` when it opens a chat, and when a new task starts in the open chat (M4 CN4). The app asks when a task's start row first has its task id from the daemon, never on the press of Send, and again for the open chat after a reconnect. Each notice shows as one quiet line under the message that started its task: SN-7 or SN-8. It is in the past tense and stays after the hold ends, since it says how that task ran. For this, `chat.ts` keeps the task id on the row it already marks as a task's start. A notice for a task with no row on screen is ignored. A failed read shows nothing.
+- **SN4 In a chat with no task yet** (P2 (a)), a one-line notice above the composer follows M4 ST2: SN-5 while `held`, SN-6 while `unavailable`. It goes away when memory is `ok`. It shows in the new-chat view before a chat exists, and in a plain chat with no task yet. An onboarding chat never shows it or SN5: it uses no memory (M3 PN7).
+- **SN5 At the task that met it,** M5c. The app asks `memory.chatNotices` when it opens a chat, and when a new task starts in the open chat (M4 CN4). The app asks when a task's start row first has its task id from the daemon, never on the press of Send, and again for the open chat after a reconnect. Each notice shows as one quiet line under the message that started its task: SN-7 or SN-8. It is in the past tense and stays after the hold ends, since it says how that task ran. For this, `chat.ts` keeps the task id on the row it already marks as a task's start. A notice for a task with no row on screen is ignored. A failed read shows nothing. `more` shows nothing.
 - **SN6 Git missing or too old:** no chat notice of either kind and no announcement (P2's exception). `starting` has none either.
 - **SN7 Both notices** have one button, "Open Memory". They can't be dismissed: SN4's ends with its cause, and SN5's is a record.
 
@@ -103,23 +103,26 @@ No new Tauri command, file, local storage, timer or poll (O9 L2, L4). Existing p
 - **TR5 Every memory can be reached:** M2 refuses one that isn't linked from the top (M2 LK5), so the tree needs no "other" section.
 - **TR6 Use** (Q16), M5c. With `memory.counts`, each row adds how many of the last finished tasks opened it and how many declared it, and one line above the list says how many tasks were counted (TR-11). A memory not in the answer shows zeros. For a user memory the numbers cover all projects. On a project's list, a user memory's row names its own count of tasks. No flag, colour or advice. While loading or after a failure the numbers are absent, and nothing else changes.
 - **TR7 Buttons above the list:** Deleted memories (DL), and from M5b Add a memory (FM), Arrange the top level (LN1) and Group under a new heading (LN4). Group and Arrange are off with an empty top level.
-- **TR8 The code check's line,** on a project's list only: TR-12 while it runs, nothing when it is done, TR-13 if it didn't finish, with Check again.
+- **TR8 The code check's line,** on a project's list only: TR-12 while it runs, nothing when it is done, or TR-13 with Check again. TR-13 shows when the check didn't finish, or answered with any reference `unchecked` for a cause other than `notCheckedYet`.
 
 ## A memory's page (ND), M5a
 
 - **ND1 Contents,** in order: title, marks as in TR3, summary, when to open it, text, links, code references, use, evidence, history, details. "Every header field" (deep dive 8) means each of M4's `MemoryNode` fields is on the page.
 - **ND2 Text.** The body is drawn as ES5 says, with a switch between "Formatted" and "As written". An empty one shows ND-5.
 - **ND3 Links.** "Leads to" lists `open` links, "May conflict with" lists `conflicts` links, both by title. "Linked from" lists `linkedFrom` with its relation, and each project's name when it is another scope (A16). A root shows as "Top level", which is no link (ES9). Each other entry opens that memory, in its own scope's page. A memory is marked "Shared" here when `linkedFrom` has more than one `open` entry. `linkedFromMore` shows ND-12.
-- **ND4 Code references.** Each shows its path, symbol, branch and the first 7 characters of its commit, with a copy button for the path (P2.6 W4; the window opens no file). Beneath is its state from the page's check, in ND-20 to ND-31's words:
-  - out of date (`stale`): the file or the name is gone at the branch it was checked on, which is named;
-  - the recorded commit isn't in this checkout (`commitGone`): its own line, with or without the first;
-  - not checked, with the cause;
-  - otherwise "Found", with the branch.
+- **ND4 Code references.** Each shows its path, symbol, branch and the first 7 characters of its commit, with a copy button for the path (P2.6 W4; the window opens no file). Beneath is its state from the page's check, in ND-20 to ND-31's words. Each reference shows one line for where it is now, and ND-24 as a second line whenever `commitGone` is true.
+  - `stale`: ND-22 or ND-23.
+  - Otherwise, `atTip` is `present`: ND-21 with the branch. So a file found at the tip whose commit is gone shows ND-21 and ND-24.
+  - No tip (no branch): `atCommit` `present` shows ND-21's second form; `pathMissing` shows ND-22's second form; `commitMissing` shows ND-24 alone.
+  - `unchecked`: the line for its cause. ND-31 is for `invalid` only.
+  - "Found" never shows for a reference whose only checked place is gone.
+
+  `<branch>` is `tips.ref` without `refs/heads/`; a ref under `refs/remotes/` shows as `origin/<name>`. No `refs/` is ever shown.
 
   While the check runs each says ND-20. Nothing here blocks or changes anything (A11, M4 CC3).
 - **ND5 Use,** M5c. The four counts of M4 CN1 as one line (ND-13), under TR6's rules.
-- **ND6 History** (Q23). One line per version, newest first: the time and what happened (ND7a). `present` versions open; `removed` and `unreadable` ones don't, and say so.
-- **ND7 An older version** shows ND1's fields from `memory.version`, under ND-17 with its time. It has no history, use, check or "Linked from". A link whose target is gone shows as ND-18 with no title. A version marked `outside` also says it was not written by svapna, and opens "As written". From M5b it has Restore (DR5).
+- **ND6 History** (Q23). One line per version, newest first: the time and what happened (ND7a). `present` versions open; `removed` and `unreadable` ones don't, and say so. A version with no time shows ND-52 alone. Times show in local time, as the chat's dividers show them.
+- **ND7 An older version** shows ND1's fields from `memory.version`, under ND-17 with its time. It has no history, use, check or "Linked from". A link whose target is gone shows as ND-18 with no title. A version marked `outside` also says it was not written by svapna, and opens "As written". The user can switch to Formatted when ES5 allows it. From M5b it has Restore (DR5).
 - **ND7a What happened.** The words come from `actor`, `action`, `outside`, `state` and `own` (M4 RD5). They must never say the user did something to this memory when the commit was about another one: a heading's file also changes when a memory is added, restored or deleted under it, and `own` tells the two apart.
 
   | Case, first match | Words |
@@ -136,7 +139,7 @@ No new Tauri command, file, local storage, timer or poll (O9 L2, L4). Existing p
   | `restore`, not `own` | ND-50 |
   | any other action by the user | ND-58 |
 
-- **ND8 Evidence** lists every `MemoryEvidence` field: date, source, project, hash and snippet. V2.4 writes none, so the section is absent unless there is some.
+- **ND8 Evidence** lists every `MemoryEvidence` field: date, source, project, hash and snippet, with ND-54's labels and ND-55's words for the source. V2.4 writes none, so the section is absent unless there is some.
 - **ND9 Details,** closed at first: id, scope, kind, author, model and dream logic when present, created, updated, protected. Protected has one line that says what it means (ND-16; A15); otherwise it reads ND-56.
 - **ND10 Buttons,** from M5b: Edit, Pin or Unpin, Move, Change links, Add a memory under this, Group under a new heading (when it has `open` links), Delete.
 
@@ -151,15 +154,15 @@ No new Tauri command, file, local storage, timer or poll (O9 L2, L4). Existing p
 
 - **HC1 The card** leads the user page while `held`. Its first lines say that memory was changed outside svapna, that the text below was not written by svapna (M4 DI6), that tasks use memory as it was before, and that nothing can be saved until the user decides. Buttons only, not accented (O9 H5).
 - **HC2 The list** is `memory.outsideChange` (M4 OC1), grouped by scope: added, removed or changed, what it is (a memory, the top level, a deleted entry, or a set-aside memory, with HC-7b), and its title, or its path when it has none. Below it, under its own label, are the `unexpected` files: path only.
-- **HC3 Nothing left out is hidden** (M4 DI6). `more` and `unexpectedMore` show how many are missing. With `more` above 0 the list ends with Show more, which reads the next part (M4 OC1 `after`). A cut diff ends with Show more of this change (M4 OC3 `skip`). A path that was cut says so. `capped` shows HC-12: the change is too large to show in full, and svapna can't accept it. The daemon's cap name isn't shown.
+- **HC3 Nothing left out is hidden** (M4 DI6). `more` and `unexpectedMore` show how many are missing. With `more` above 0 the list ends with Show more, which reads the next part (M4 OC1 `after`). A cut diff ends with Show more of this change (M4 OC3 `skip`). A path that was cut (`cut` or `pathCut`) says so, with HC-32. `capped` shows HC-12: the change is too large to show in full, and svapna can't accept it. The daemon's cap name isn't shown.
 - **HC4 One file's change** opens in place from `memory.outsideFile`, read when opened, with the `live` and `last` the card was drawn from (M4 OC3). Diffs load one at a time. On HC8 every opened diff is closed and dropped. It uses the diff rows of the script view: `+` and `-` in text, not colour alone, plain text, scrolling in its own box. `cut`, `binary` and `lineEndingsOnly` each show their line. `staleChange` follows HC8, and any other failure shows LD-3 in that row.
 - **HC5 The problems** (P-S18; M4 OC5). After the list is on screen, the card sends `memory.checkOutside` with the same `live` and `last`, only when HC6 could otherwise offer Accept, and says it is checking. Then:
   - none: HC-15;
   - problems: HC-16 and the list, in PB's words, each with the file it is about, with Check this change again;
-  - the check couldn't run: HC-17, with Check this change again. `outsideUnreadable` and `outsideNewer` show PB-86 and PB-87 instead.
-- **HC6 Accept** sends `memory.acknowledge` with the `live` and `last` the card was drawn from (A4). It is one press. It is disabled while the list is loading, while HC5's check runs, when `canAcknowledge` is false, when the list couldn't be read, is `capped` or has `unexpected` files, and while HC5 shows problems. In each case a line says why (VD2); HC-30 is the line for `canAcknowledge: false` with no other cause. Accept is also off when `memory.checkOutside` answered `outsideUnreadable` or `outsideNewer`. It stays on only when the check couldn't run (`notReady`, `busy`, `secretsUnavailable`, a lost connection): the daemon checks again anyway. `checkFailed` shows its problems as in HC5.
+  - the check couldn't run: HC-17, with Check this change again. `outsideUnreadable` and `outsideNewer` show PB-86 (or PB-86b) and PB-87 instead.
+- **HC6 Accept** sends `memory.acknowledge` with the `live` and `last` the card was drawn from (A4). It is one press. It is disabled while the list is loading, while HC5's check runs, when `canAcknowledge` is false, when the list couldn't be read, is `capped` or has `unexpected` files, and while HC5 shows problems. In each case a line says why (VD2); HC-30 is the line for `canAcknowledge: false` with no other cause. Accept is also off when `memory.checkOutside` answered `outsideUnreadable` or `outsideNewer`. Accept is on whenever the check couldn't run, whatever the cause, a failure inside svapna included. It is off only for problems, `outsideUnreadable` and `outsideNewer`. `more` above 0 doesn't turn Accept off. `checkFailed` shows its problems as in HC5.
 - **HC7 Undo** is offered whenever `canRevert` is true, whatever else failed to load. It opens a dialog (HC-27 to HC-29): Cancel comes first and has focus. The other button sends `memory.revert` with the `live` and `last` the card was drawn from. Accept stays one press: an accepted change can be edited, deleted or restored memory by memory. When the list couldn't be read, Undo sends `live` and `commit` from `memory.status`. HC-20, above the button, says what Undo does and that the page can't bring the undone version back.
-- **HC8 It moved again.** On `staleChange`, or a `memory.status` whose `live` or `commit` differs from what the card was drawn from, the card reads itself again and says so (HC-21). It never sends the press again by itself. If the hold ended, the page shows the list, and HC-22 is announced.
+- **HC8 It moved again.** On `staleChange`, or a `memory.status` whose `live` or `commit` differs from what the card was drawn from, the card reads itself again and says so (HC-21). A later part of the list whose `live` or `last` differs from the card's is treated the same way. Parts of two changes are never shown together. It never sends the press again by itself. If the hold ended, the page shows the list, and HC-22 is announced.
 - **HC9 Nothing to show.** With `live` `absent` or `foreign`, HC-13 or HC-14 takes the place of the list, and only Undo is offered. With no `last` neither button is offered, and the card shows Start memory fresh (HC10). If the list couldn't be read in time, HC-11 shows with Try again, and Undo stays when `canRevert` is true.
 - **HC10 Nothing accepted yet** (no `last`): HC-5 replaces the line about how tasks run. There is no Undo. Accept is offered by HC6's rules, and Start memory fresh by UN4's.
 
@@ -196,7 +199,7 @@ These build M4's DI rules (P-S15, P-S18).
 - **ES5 The body, formatted** (M4 DI2), is a component of its own beside `MarkdownText`:
   - **No way out:** links, autolinks and images draw as their text followed by their address, as plain text. There is no `a`, no `img`, no click handler and nothing fetched.
   - **Escaped after parsing.** The raw body is parsed. Every text leaf of the result (text, code, raw HTML, a link's text and address, an image's text and address) is drawn through `Escaped`. Nothing is replaced in the source first.
-  - **Nothing hidden.** The formatted view is offered only when the parsed body holds nothing but: paragraphs, text, emphasis, strong, inline code, code blocks with no info line, headings, lists, block quotes, line breaks, rules and tables. Anything else (a link, an image, HTML, a definition, a footnote, an info line, a character reference) opens the body "As written", and the switch says why (ND-4). When the body opens As written for this reason, Formatted is off, and ND-4 says why.
+  - **Nothing hidden.** The formatted view is offered only when the parsed body holds nothing but: paragraphs, text, emphasis, strong, inline code, code blocks with no info line, headings, lists, block quotes, line breaks, rules and tables. Anything else (a link, an image, HTML, a definition, a footnote, an info line, a character reference) opens the body "As written", and the switch says why (ND-4). A table counts only when every row has the header's number of cells. A body with a backslash escape, a U+0000, a leading U+FEFF or a CR opens As written. Strikethrough and task lists aren't on the list. When the body opens As written for this reason, Formatted is off, and ND-4 says why.
   - **Framed.** The formatted body sits in one bordered block under its label. Its headings are drawn smaller than the page's section labels and are not in the page's heading outline.
 - **ES6 As written** is the escaped body in a monospace block, line breaks kept.
 - **ES7 Inputs** hold the raw text. When a value has a character ES1 marks, the escaped value shows under the box (M4 DI4; O9 E3), and ES2 applies to one-line boxes.
@@ -212,7 +215,7 @@ These build M4's DI rules (P-S15, P-S18).
 - **KB2 Focus on a page.** Opening a page moves focus to its heading. Back returns it to the row or link that opened the page, or to the heading if that is gone. A re-read (LD4) never moves focus, unless the focused thing is gone; then it goes to the heading. `fallbackFocus` in `Cards.tsx` gains the open memory page's heading, for when there is no composer.
 - **KB3 Dialogs** are `Card`s: focus goes in and comes back, Escape closes, and the safe button comes first with focus. Enter presses only a focused button (P2.6 T4).
 - **KB4 Escape** on a page does nothing, except in the filter (TR4). It never throws away typed text. No chat shows here, so it stops no answer.
-- **KB5 Announced politely:** a page's result once loaded ("<n> memories"), the filter's count, "Saved", the end of a check, and a change to `held`, `unavailable` (but SN6) or back to `ok`. **Announced at once:** every error line the page shows, through the `errors` map of `Live.tsx`. A list of problems is announced as its count. Focus moves to the first problem only after the user's own press. A check that finishes by itself only announces its count.
+- **KB5 Announced politely:** a page's result once loaded ("<n> memories"), the filter's count, "Saved", the end of a check, and a change to `held`, `unavailable` (but SN6) or back to `ok`. On a list, `<n>` is the scope's own memories; user memories shown on a project's page aren't counted. Any other page announces its heading. **Announced at once:** every error line the page shows, through the `errors` map of `Live.tsx`. A list of problems is announced as its count. Focus moves to the first problem only after the user's own press. A check that finishes by itself only announces its count.
 - **KB6 Not by colour alone.** Every mark, badge and diff line has words or a sign. Each input has a visible label, its counter and error are tied to it (`aria-describedby`, `aria-invalid`), and choices are real radio buttons and checkboxes in a named group.
 - **KB7 No new shortcut.** Ctrl+N, Ctrl+Shift+N and Ctrl+J work as today and leave the page. Drafts are kept (FM6).
 - **KB8 Narrow windows.** At the smallest window the app allows, and at 200% text size, the page scrolls down only. Long words and paths wrap; a diff and an "as written" block scroll in their own box.
@@ -223,16 +226,16 @@ These build M4's DI rules (P-S15, P-S18).
 - **FM2 Adding** (Q1). The form also has:
   - **Where:** on a project's page, "This project" (chosen at first, Q6 (a)) or "All projects". On the user page it is always the latter, and says so.
   - **Under:** the parent, from a picker (LN6) over that scope, "Top level" at first, or the memory whose page the button was on. Changing Where resets it. Switching Where to All projects hides the code references, keeps them in the draft, doesn't send them, and says so (FM-23).
-  - **Kind:** one of M1 F4's four by its label, with a line on what each is for. At first "Preference" for all projects and "Convention" for a project (VD4). All four are offered in both: nothing decided ties a kind to a scope.
+  - **Kind:** one of M1 F4's four by its label, with a line on what each is for. At first "Preference" for all projects and "Convention" for a project (VD4). All four are offered in both: nothing decided ties a kind to a scope. Until the user picks a kind, it follows VD4's default for the chosen Where.
 
-  Save sends `memory.create` and opens the new memory's page.
+  Save sends `memory.create` and opens the new memory's page. If the user has left the form, the new page doesn't open; FM-13 is announced.
 - **FM3 Editing** shows kind and scope as text, since neither can change (M4 OP2). Save sends `memory.edit` and goes back to the memory's page, read again, so the user sees the stored text (M4 NT5).
 - **FM4 Code references.** Each has path, name in the file (optional), branch (optional) and commit. "Add a reference" asks `memory.head` and fills in the branch and commit (Q10, Q11); the user types the path and the name. `noHead` and `noCommits` show their line. On `noCommits` no reference can be added. Only `noHead` lets the user type the branch and commit. At most 10, then the button is off, with a line. Each has Remove.
 - **FM5 While typing.** Each text box shows its count against M2 SZ1's limit, in characters, the text in bytes. Over a limit the count says so, but Save stays on: the daemon decides, after cleaning the text (M4 NT; soft hyphens and tabs pending Paril, M4-P1). Save is off while the title, summary or hint is blank, while nothing has changed, under LD8, and over 64 KiB in all, which M4 WT4 would refuse without a reason (FM-21). "While nothing has changed" applies to Edit only. Restore is off while a deleted memory has no parent chosen. Characters are Unicode scalar values and bytes are UTF-8. FM-21's 64 KiB is the UTF-8 bytes of the form's text fields, as M4 WT4 counts them. The limits come from M4's generated constants.
-- **FM6 Drafts** (as O9 S7). A draft lives in memory with the commit and the stored values it started from, one per memory, one per scope for Add, until it is saved, discarded or the app closes. Leaving the page keeps it, and the memory's page and row show "Unsaved changes". "Discard changes" drops it at once. A draft's key is the form, the scope and the memory. Deleting a memory drops its drafts. Add a memory under this, with an Add draft already open, opens that draft and leaves its Under alone.
+- **FM6 Drafts** (as O9 S7). A draft lives in memory with the commit and the stored values it started from, until it is saved, discarded or the app closes. Leaving the page keeps it, and the memory's page and row show "Unsaved changes". "Discard changes" drops it at once. A draft's key is the form, the scope and the memory. An Add draft's scope is the page it was opened on, whatever Where says. Its mark shows beside "Add a memory" on that page; a restore's mark shows on its entry in the deleted list; both are in the "Unsaved drafts" list. Above the list, "Unsaved drafts" (TR-16) lists every draft whose memory has no row on the page (a new memory, a deleted one, a restore), each opening its form. It is absent with none. Deleting a memory drops its drafts. Add a memory under this, with an Add draft already open, opens that draft and leaves its Under alone.
 - **FM7 Memory moved while a draft is open** (R20, P-S20). On `staleBase`, or a `memory.status` with a new commit, the app reads the memory again and compares it with the values the draft started from:
   - **this memory didn't change:** the draft takes the new commit, quietly. After a `staleBase`, FM-14 says to press Save again;
-  - **it changed:** FM-15, with the stored value shown under each field that differs. "Reload" replaces the draft with the stored text. "Keep my text" keeps it and takes the new commit. Save is off until one is pressed;
+  - **it changed:** FM-15 shows the stored value under each field that was changed elsewhere: stored differs from what the draft started from. "Reload" replaces the draft with the stored text. "Keep my text" keeps it and takes the new commit. Save is off until one is pressed;
   - **it was deleted:** FM-16. The text stays to be copied, and Save is off;
   - **a new or restored memory whose parent is gone:** the parent goes back to "Top level", with FM-17.
 
@@ -240,7 +243,9 @@ These build M4's DI rules (P-S15, P-S18).
 
   Nothing is ever saved again by itself, and the user's text is never replaced without a press.
 - **FM8 While saving** the fields are locked and the button reads FM-12. A save can take over 30 seconds (M4 WR3). Leaving the page is fine: the answer goes to the draft, and FM-13 or the error is announced. While a write from this window is in flight, a `memory.status` is held until that write's answer is in. FM7 never runs against the window's own save. This covers every write, accept, undo, fresh start and recheck, so HC-22 never says "The change is gone" for the user's own press.
-- **FM9 A lost answer.** If the connection drops during a save, the draft stays. After the reconnect an edit is read again. If the stored values equal the ones the draft started from, it wasn't saved, and the draft stays. If they equal the draft, it counts as saved. Otherwise FM-18 shows with the stored value under each field that differs, and Reload and Keep my text as in FM7. For any other write the app can't tell, so FM-18 asks the user to look before doing it again.
+
+  After this window's own write, every other open draft goes through FM7 against the new commit. One whose memory the write didn't change takes the commit with no line; FM-14 is never shown for the window's own write. One whose memory it did change (a delete, a relink) gets FM7's line as usual.
+- **FM9 A lost answer.** If the connection drops during a save, the draft stays. After the reconnect an edit is read again. If the stored values equal the ones the draft started from, it wasn't saved, and the draft stays. If they equal the draft, it counts as saved. Otherwise FM-18 shows, with Reload and Keep my text as in FM7. FM-18 shows the stored value under each field where stored differs from the draft, by this comparison. For this comparison only, line ends are read as LF and line breaks at the end of the text are ignored. Nothing else is allowed for: a save in which the daemon changed a tab or a soft hyphen shows FM-18, which is true. For any other write the app can't tell, so FM-18 asks the user to look before doing it again.
 
 ## When memory refuses (PB), M5b, and M5a for HC and UN
 
@@ -274,19 +279,20 @@ These build M4's DI rules (P-S15, P-S18).
   | `tooLarge` | FM-21 |
   | `unknownProject` | LD-9 |
   | `checkFailed` | PB1; HC5 on the card |
-  | `outsideUnreadable`, `outsideNewer` | PB-86, PB-87 on the card, with the path |
+  | `outsideUnreadable`, `outsideNewer` | PB-86, PB-87 on the card, with the path; PB-86b when `outsideUnreadable` has no path |
   | `secretsUnavailable` | PB-88; on the card PB-88b |
   | `noHead`, `noCommits` | FM4 |
   | `cancelled` | nothing |
 
 ## Links, moving and grouping (LN), M5b
 
-- **LN1 Change links** edits one memory's own list, or the top level's ("Arrange the top level"). Each entry has Move up, Move down and Remove; "Add a link" opens the picker (LN6). A memory's list also has a second part, "May conflict with". The top level has no conflicts (M2 LK4). Save sends one `memory.relink` item with the whole list (M4 OP4).
+- **LN1 Change links** edits one memory's own list, or the top level's ("Arrange the top level"). Each entry has Move up, Move down and Remove; "Add a link" opens the picker (LN6). A memory's list also has a second part, "May conflict with". The top level has no conflicts (M2 LK4). Save sends one `memory.relink` item with the whole list (M4 OP4). "Add a link" is off at 20 entries in "Leads to" and at 10 in "May conflict with", with LN-7. In Move, Save is off while more than 50 parents would change, with PB-85.
 - **LN2 Move** changes where a memory is listed, in its own scope. The form lists its parents there, each with Remove, and "List it somewhere else" opens the picker. At least one must stay. Save sends one `memory.relink` with an item per parent that changed. A new parent lists it last (M4 WR9).
 - **LN3 A memory left with no way to it** isn't worked out in the window. The checker refuses, and PB1 names the memories (M2 LK5).
 - **LN4 Group under a new heading** (Q9 add-on). The form lists the `open` links of the top level or of one memory as checkboxes, 1 to 20 of them, with a title, a summary and a hint for the new heading. Save sends `memory.group`. On a project's list, a user memory linked there can be chosen too.
 - **LN5 Drafts and a moved base** follow FM6 to FM9. A link list is compared as one value. For Group, entries that are gone are unticked, with PB-83.
 - **LN6 The picker** is TR4's filter and flat list, with "Top level" first when a parent is asked for. It leaves out what can't be chosen: the memory itself, and links already there. For a project's links it offers the project's and the user's memories (`memory.graph` of both), and for a parent only the memory's own scope (M4 OP).
+- **LN7 Save** is off with nothing changed and under LD8. In Group it is also off with a blank title, summary or hint, and with no entry or more than 20 ticked.
 
 ## Pin, delete and restore (DR), M5b
 
@@ -307,6 +313,8 @@ These build M4's DI rules (P-S15, P-S18).
 
   For a memory that still exists, DR-11b says that its links go back to how they were in that version. Restore from an older version of a deleted memory sends that version's commit and asks for Under. On `staleBase` a restore reads `memory.restorePreview` again and takes its links and `droppedLinks`; the typed fields stay.
 
+  **The memory changed sides.** A Restore form follows the newest `memory.restorePreview`, never FM-16. If the memory now exists, "Under" goes, no `parent` is sent, and DR-15 shows. If it is now deleted, "Under" appears with nothing chosen, and DR-16 shows. The typed fields stay, and Save is off until the user has seen the line and, for DR-16, picked a place.
+
   Save reads "Restore" and sends `memory.restore`. Problems show as PB1 says, so a repeated title or a dead reference can be fixed here (A19).
 - **DR6 A moved base.** On `staleBase`, Pin shows FM-14 after a re-read. The delete dialog reads its preview again and says DR-10, and the choice goes back to "Keep them". The user presses again.
 
@@ -316,7 +324,7 @@ These build M4's DI rules (P-S15, P-S18).
 - **TL2 A title** is the one the event holds, so a later edit doesn't change it (M3 DV2). With none, TL-3 shows, and the memory's id beside it is the link (ES9).
 - **TL3 Opening.** The link opens that memory's page, in the user scope or the chat's project. Back returns to the chat, with focus on the link.
 - **TL4 A deleted memory** opens the deleted list at its entry (P-S23; LD7). One that memory no longer knows, after a fresh start, shows LD-6.
-- **TL5 While unavailable** the links are inert (P-S23): `aria-disabled`, still reachable by Tab, with the reason as their description and tooltip (TL-4). While `held` they work and show the last accepted memory. While held with nothing accepted, a link opens the page with SN3.
+- **TL5 While unavailable** the links are inert (P-S23): `aria-disabled`, still reachable by Tab, with the reason as their description and tooltip (TL-4). While `held` they work and show the last accepted memory. While held with nothing accepted, a link opens the page with SN3. While `starting` the link works and the page shows LD-2. While disconnected it works and the page follows LD6.
 
 ## Methods each PR sends
 
@@ -343,7 +351,7 @@ All are under `memory.`, and the app reads one notification, `memory.status`. A 
 - **MX1** No memory method that changes anything is sent without a press in this window, and none is repeated by itself.
 - **MX2** No text from memory is shown unescaped anywhere, in a name, a tooltip or an announcement included.
 - **MX3** Nothing in memory text can be clicked, fetched or run.
-- **MX4** No cut, dropped or unreadable part is hidden, and none is out of reach.
+- **MX4** No cut, dropped or unreadable part is hidden. Every file and every line of a change that can be accepted can be reached (HC3).
 - **MX5** No accept is sent for a change whose list is still loading, couldn't be read or was `capped`.
 - **MX6** No typed text is lost to a refusal, a moved base, a hold or a dropped connection.
 - **MX7** No raw code, reason or check name is shown (O9 E5), and no string says "sandbox", "guarantee" or "proved" (P2.6 A14).
@@ -445,7 +453,7 @@ The item stands alone. Until it is answered, the spec holds the proposed text.
   10. **The divider line.** It is the agent's claim, not svapna's.
       - TL-1: "The agent says these memories helped:"
 - *Part of svapna:* everything the user reads about memory in the app: the Memory page, its forms and dialogs, the badge, the lines in a chat, and the list on a finished task.
-- *Why it came up:* the app's copy is yours to approve. The appendix holds every string, with Fable's 17 corrections. Only the delete dialog's words are decided (Q22). Three choices matter most, because they repeat everywhere:
+- *Why it came up:* the app's copy is yours to approve. The appendix holds every string, with Fable's 17 corrections and the eight strings added by the rulings on the test questions (LN-7, DR-15, DR-16, ND-54, ND-55, HC-32, PB-86b, TR-16). Only the delete dialog's words are decided (Q22). Three choices matter most, because they repeat everywhere:
   - what a memory, a heading and the four kinds are called ("Heading", "Preference", "Convention", "Pointer");
   - how an outside change is named ("Memory was changed outside svapna", with "Accept the change" and "Undo the change");
   - how the divider credits memories ("The agent says these memories helped:"), which is the agent's claim, not svapna's.
@@ -507,6 +515,38 @@ Fable, 19 Dec 2026. On Paril's veto list.
 | AG-M5-20 Keyboard and keys | KB1, KB5, ES8 |
 
 AG-M5-13 was rejected. AG-M5-21 repeats the correction to FM-4.
+
+### Test questions (Fable, 19 Dec)
+
+From `m5-memory-view-tests.md`, SQ1 to SQ25, and `m1-memory-repo-tests.md`, Q42.
+
+| Question | Where |
+|---|---|
+| SQ1 Comparing after a lost answer | FM9 |
+| SQ2 Later parts of the outside list | HC8 |
+| SQ3 Limits in the link forms | LN1, LN-7 |
+| SQ4 A restore whose memory changed sides | DR5, DR-15, DR-16 |
+| SQ5 Other drafts after the window's own write | FM8 |
+| SQ6 What opens "As written" | ES5 |
+| SQ7 Missing strings | ND8, HC3, PB5, ND-54, ND-55, HC-32, PB-86b |
+| SQ8 Code-reference states | ND4, ND-31 |
+| SQ9 A check with unchecked references | TR8 |
+| SQ10 Every draft can be reached | LD8, FM6, TR-16 |
+| SQ11 Accept when the check couldn't run | HC6 |
+| SQ12 Which stored values show | FM7, FM9 |
+| SQ13 What "<n> memories" counts | KB5 |
+| SQ14 What must be reachable | MX4 |
+| SQ15 Which chats show SN4 | SN4 |
+| SQ16 `more` in task notices | SN5 |
+| SQ17 Back to a list | PG3 |
+| SQ18 Save on the link and Group forms | LN7 |
+| SQ19 Draft keys | FM6 |
+| SQ20, SQ21 The kind's default; leaving while adding | FM2 |
+| SQ22 Formatted on an older outside version | ND7 |
+| SQ23 Accept with `more` | HC6 |
+| SQ24 Divider links while starting or disconnected | TL5 |
+| SQ25 Local times | ND6 |
+| M1 Q42 A version with no time | ND6 |
 
 ### Carried from earlier reviews (on Paril's veto list)
 
@@ -589,6 +629,7 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | TR-13 | Code check failed | Some code references couldn't be checked. · Check again | |
 | TR-14 | Buttons | Add a memory · Arrange the top level · Group under a new heading · Deleted memories | Q9 |
 | TR-15 | Mark, a draft | Unsaved changes | O9 S-35 |
+| TR-16 | Above the list | Unsaved drafts | |
 
 ### A memory
 
@@ -622,7 +663,7 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | ND-28 | `partialClone` | Not checked: the file isn't downloaded in this checkout. | |
 | ND-29 | `noDefaultBranch` | Not checked: its branch is gone, and svapna found no main branch. | |
 | ND-30 | `timedOut`, `cancelled`, `gitFailed`, `notCheckedYet`, unknown | Not checked this time. · Check again | |
-| ND-31 | `invalid`, `commitMissing` | Can't be checked: the reference doesn't point to anything here. | |
+| ND-31 | `invalid` | Can't be checked: the reference doesn't point to anything here. | |
 | ND-40 | History | Changed outside svapna | |
 | ND-41 | History | Removed outside svapna | |
 | ND-42 | History | You added it | |
@@ -637,11 +678,13 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | ND-51 | History | Changed by svapna | |
 | ND-52 | Can't be opened | This version can't be read. | |
 | ND-53 | Buttons | Edit · Pin / Unpin · Move · Change links · Add a memory under this · Group under a new heading · Delete · Restore this version | |
-| ND-54 | Written by | You · svapna | |
-| ND-55 | Where | All projects · This project | Q6 |
+| ND-54 | Evidence labels | Date · Source · Project · Snippet · Fingerprint | |
+| ND-55 | `userTyped`, `userPasted`, `repo`, `toolOutput`, unknown | You typed it · You pasted it · From the project's files · From a tool's output · Other | |
 | ND-56 | Protected | Not protected | |
 | ND-57 | Relation in Linked from | leads here · may conflict | Q7 |
 | ND-58 | History, any other action by the user | You changed it | |
+| ND-59 | Written by | You · svapna | |
+| ND-60 | Where | All projects · This project | Q6 |
 
 ### Deleted memories
 
@@ -689,6 +732,7 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | HC-29 | Undo dialog buttons | Cancel · Undo the change | |
 | HC-30 | Accept is off, no other cause | svapna can't accept this change. | |
 | HC-31 | In flight | Accepting… · Undoing… | |
+| HC-32 | A path with `cut` or `pathCut` | This path is longer than svapna shows. | |
 
 ### Memory isn't working
 
@@ -786,6 +830,7 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | PB-84 | `badBody` | The text can't start with a line "+++". |
 | PB-85 | `tooManyChanges` | That is too many changes at once. Make fewer at a time. |
 | PB-86 | `outsideUnreadable` | svapna couldn't read this part of the change, so svapna can't accept it: <path> |
+| PB-86b | `outsideUnreadable`, no path | svapna couldn't read this change, so svapna can't accept it. |
 | PB-87 | `outsideNewer` | This part was written by a newer version of svapna: <path> |
 | PB-88 | `secretsUnavailable` | svapna couldn't check the text for your keys, so nothing was saved. Try again. |
 | PB-88b | `secretsUnavailable` on the card | svapna couldn't check the text for your keys, so the change wasn't accepted. Try again. |
@@ -800,6 +845,7 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | LN-4 | Last parent | It has to be listed somewhere. | |
 | LN-5 | Group, help | Pick 1 to 20 memories. They move under the new heading together. | Q9 |
 | LN-6 | Picker | Pick a memory | |
+| LN-7 | "Add a link" is off | A memory can lead to at most 20 others, and can conflict with at most 10. | |
 | DR-1 | Dialog heading | Delete this memory? | Q22, exact |
 | DR-2 | Dialog | svapna stops using it, but its text stays in the memory history on this PC, so you can restore it. If it holds a password or key, change that password or key too. | Q22, exact |
 | DR-3 | Links that go | These links to it go too: | deep dive 8 |
@@ -815,6 +861,8 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | DR-12 | Dropped links | These links are left out, because the memories aren't there any more: | A19 |
 | DR-13 | Dropped, no title | A memory svapna has no title for | |
 | DR-14 | A secret in the title | This memory's title holds the value of <name>, and a deleted memory keeps its title. Edit the title first, then delete it. · Edit the title | Q21 |
+| DR-15 | Restore form, the memory now exists | This memory was restored somewhere else. Restoring now puts this version's text in its place. | |
+| DR-16 | Restore form, the memory is now deleted | This memory was deleted somewhere else. Pick where to put it. | |
 | TL-1 | Divider | The agent says these memories helped: | Q25 |
 | TL-2 | Divider, cut | and <n> more | |
 | TL-3 | No title, with the id as the link | a memory | |
