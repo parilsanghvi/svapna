@@ -8,7 +8,10 @@ use svapna_store::ContextBudgets;
 /// Tokens kept free for the answer when the model's context size is known (C4).
 pub const ANSWER_RESERVE_TOKENS: u64 = 8_000;
 
-/// The three slots (C1). Empty in this package.
+/// The heading of the project config's slot (O0-P 8, O1 X7).
+pub const PROJECT_SETTINGS_LABEL: &str = "Project settings";
+
+/// The three slots (C1); only the project config's is filled so far (O1 X).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Slots {
     /// The root profile.
@@ -24,9 +27,14 @@ impl Slots {
         [
             ("Root profile", self.root_profile.as_str()),
             ("Pending list", self.pending_list.as_str()),
-            ("Project config", self.project_config.as_str()),
+            (PROJECT_SETTINGS_LABEL, self.project_config.as_str()),
         ]
     }
+}
+
+/// What comes before a slot's text: the separator and its heading.
+pub(crate) fn slot_heading(label: &str) -> String {
+    format!("\n\n## {label}\n\n")
 }
 
 /// The prompt text (trailing whitespace trimmed, H12), then each non-empty slot in C1's order.
@@ -35,9 +43,7 @@ pub fn system_instruction(prompt: &str, slots: &Slots) -> String {
     let mut out = prompt.trim_end().to_owned();
     for (label, text) in slots.labelled() {
         if !text.is_empty() {
-            out.push_str("\n\n## ");
-            out.push_str(label);
-            out.push_str("\n\n");
+            out.push_str(&slot_heading(label));
             out.push_str(text);
         }
     }
