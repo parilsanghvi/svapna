@@ -19,6 +19,15 @@ fn told(list: &[Value], hash: Option<&str>, state: ProjectConfigState) -> (bool,
     (e.in_app, e.agent_write, e.outside)
 }
 
+/// A name, the task's records, the config's hash and state now, and what the guard is told: in the app, by the agent, outside.
+type Row = (
+    &'static str,
+    Vec<Value>,
+    Option<&'static str>,
+    ProjectConfigState,
+    (bool, bool, bool),
+);
+
 /// T-O3-83 (W3, Z8, Z10, O4 E1 to E5; Fable, 19 Dec): which edits the guard is told of, over the records a task can hold.
 #[test]
 fn t83_the_facts() {
@@ -37,13 +46,6 @@ fn t83_the_facts() {
         (true, false, false),
         (false, true, false),
         (false, false, true),
-    );
-    type Row = (
-        &'static str,
-        Vec<Value>,
-        Option<&'static str>,
-        ProjectConfigState,
-        (bool, bool, bool),
     );
     let rows: Vec<Row> = vec![
         ("nothing", vec![start.clone()], Some("a"), Fine, no),

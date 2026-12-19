@@ -1,6 +1,10 @@
 //! O3 library tests (T-O3-NN), written by the test agent from o3-gate-runner-tests.md: a check's output cut, the gate's texts, its book, `TaskGate`, the mirror and the config-edit facts; the gate itself runs in the daemon's O3 tests.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
-#![expect(clippy::format_collect, reason = "test cases favour plain formatting")]
+#![expect(
+    clippy::format_push_string,
+    clippy::too_many_lines,
+    reason = "test cases favour plain formatting and one case per function"
+)]
 
 #[expect(dead_code, reason = "the fixture module is shared with the P1.4 tests")]
 #[path = "../p1_4/fixture.rs"]

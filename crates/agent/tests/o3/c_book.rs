@@ -188,7 +188,9 @@ fn t58_random_records() {
             assert_eq!(live.allowance(&name), knob, "case {case}");
             assert_eq!(live.next_run(&name) as usize, runs + 1, "case {case}");
             let mut rebuilt = GateBook::default();
-            records.iter().for_each(|r| rebuilt.apply(r));
+            for record in &records {
+                rebuilt.apply(record);
+            }
             assert_eq!(rebuilt, live, "case {case}");
         }
     }

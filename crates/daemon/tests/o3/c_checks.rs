@@ -480,7 +480,7 @@ async fn t16_o3_heavy_a_real_timeout() {
     assert_eq!(g.logged(&chat)[0]["timedOut"], true);
     assert_eq!(
         g.answers(&chat)[0].1,
-        "Task not finished: the check \"slow\" under Constraints was stopped at its time limit of 1 minutes. The task is still open. If the cause is in the code, fix it and call finish_task again; if not, tell the user.\nOutput:\npartial"
+        "Task not finished: the check \"slow\" under Constraints was stopped at its time limit of 1 minutes. The task is still open. If the cause is in the code, fix it and call finish_task again; if not, tell the user.\nOutput:\npartial\n"
     );
     assert!(!alive(marked_pid(&g.marked_text("sleeper")), "sleep.exe"));
     assert!(!chat.clone.join(".git").join("HEAD.lock").exists(), "R1");
