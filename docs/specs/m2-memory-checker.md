@@ -47,7 +47,7 @@ M2 has no caller in shipped code until M4 PR1 (the start check) and M4 PR2 (writ
   - **Id uniqueness** (LK1) always covers the whole repo. It needs only file names, so it reads no content.
 
   Everything skipped passed the same rules in the base and has the same inputs, so it can't newly fail.
-- **CK8 Cost.** The hook instance keeps, keyed by blob id, only what the blob alone decides: the parsed header, the body's length, the length of the node's own entry line, and the length of its open output without the two lists. SZ5 and SZ6 are always summed from those and the candidate's links. Entries are dropped only when their blob is in neither the last accepted tree nor the candidate. The start check fills it. Target once filled: 50 ms for a write to a 500-node project. Tests use a 2-second bound, best of three (timing rule, 9 Dec).
+- **CK8 Cost.** The hook instance keeps, keyed by blob id, only what the blob alone decides: the parsed header, the body's length, the length of the node's own entry line, and the length of its open output without the two lists. SZ5 and SZ6 are always summed from those and the candidate's links. Entries are dropped only when their blob is in neither the last accepted tree nor the candidate. The start check fills it. Target once filled: 50 ms for a write to a 500-node project. Tests use a 2-second bound, best of three (timing rule, 9 Dec). `MemoryChecker::header(blob_id) -> Option<Header>` reads a parsed header from this cache and nothing else. A miss returns none and fills nothing. M4 asks only for blob ids it read from the trusted tree (M4 RD8).
 - **CK9 A read failure** while the hook reads an unchanged file ends the check with the single problem `unreadable { path }`. What that does to memory's state is M1 E2's.
 - **CK10 Rules only loosen within `v = 1`.** The start check runs these rules on memory an earlier build accepted, and a failure there makes all memory unavailable (M1 K8). So once a release can write a node, no later build may add a rule or lower a cap that an accepted tree could fail, unless the format version rises and existing files are migrated. This includes TX1's character list and SE4's marker. This also covers:
   - **The rendered text.** Once a release can write a node, no change to `render_entries` or `render_open` may make any output longer, labels included.
@@ -322,6 +322,7 @@ All in `svapna-memory`, which never depends on `svapna-agent` (Q26, A17).
   - `new_refs(changes, base, values)` (CR6).
   - `Resolver::new(runner)`, with `check_at_commit(project, checkout, refs, deadline, cancel)` (GR6), `head` (GR8), `check_project` (ST4) and `check_node` (ST5).
   - `Checkout::{At, None, Mismatched}` (GR2), `RefResults`, `RefState`.
+  - `MemoryChecker::header(blob_id) -> Option<Header>` (CK8; M4 RD8).
   - M4's duties: decide GR2's value; build SE3's list at each write, and refuse the write if it can't; gather results before the lock, with one deadline for the whole write (GR6).
 - **I3 For M3.** The reviewer compared both drafts and settled these (S-1 to S-5):
 
