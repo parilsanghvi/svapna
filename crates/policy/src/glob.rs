@@ -153,6 +153,18 @@ fn component_matches(toks: &[Tok], key: &str) -> bool {
     toks[t..].iter().all(|tok| *tok == Tok::Star)
 }
 
+/// Whether `text` is a glob a project config may hold: one that compiles and stays below the clone root (O1 C4).
+pub(crate) fn validate_repo_glob(text: &str) -> bool {
+    let body = text.strip_prefix(is_sep).unwrap_or(text);
+    let body = body.strip_suffix(is_sep).unwrap_or(body);
+    text.trim() == text
+        && !text.contains(':')
+        && text.split(is_sep).next() != Some("~")
+        && body.split(is_sep).all(|comp| !comp.is_empty())
+        && body.split(is_sep).any(|comp| comp != ".")
+        && Glob::compile(text).is_ok()
+}
+
 impl Glob {
     /// Compiles a pattern; an empty one, a `!` negation, an unclosed `[` or a `..` component does not compile.
     pub(crate) fn compile(text: &str) -> Result<Self, GlobError> {
