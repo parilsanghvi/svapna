@@ -35,7 +35,7 @@
 
 ## Provider
 
-- **Default wake model:** `gemini-4-hydrogen`, configurable per role, pinned to an exact version at build time.
+- **Default wake model:** `gemini-helium` (Paril, 19 Dec; was `gemini-4-hydrogen`), configurable per role, pinned to an exact version at build time.
 - **The key** lives only in the OS keychain, crosses IPC once when set, and goes to Gemini in the `x-goog-api-key` header.
 - The normalised format keeps part order and gives each part an opaque provider field, so Gemini's thought signatures are echoed back unchanged. svapna makes its own tool call ids. A tool call fires only once its streamed arguments are complete.
 

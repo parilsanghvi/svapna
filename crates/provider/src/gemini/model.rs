@@ -3,10 +3,16 @@
 use crate::types::ModelCapabilities;
 
 /// The default wake model (G6); unpinned, so each response's `modelVersion` is recorded.
-pub const DEFAULT_WAKE_MODEL: &str = "gemini-4-hydrogen";
+pub const DEFAULT_WAKE_MODEL: &str = "gemini-helium";
 
-/// The Gemini Decisions API's model (A2 G2), sent bare.
-pub const DECISION_MODEL: &str = "gemini-decision-1";
+/// The default wake model before Helium; listed so a config naming it keeps its capabilities.
+pub const HYDROGEN_MODEL: &str = "gemini-4-hydrogen";
+
+/// The Gemini Decisions API's default model (A2 G2), sent bare.
+pub const DECISION_MODEL: &str = "gemini-decision-2";
+
+/// The first decision model; unlisted it would count as a chat model (A2 C4).
+pub const DECISION_1_MODEL: &str = "gemini-decision-1";
 
 /// An unlisted model (I6, A2 C4, TH2): unknown context and TPM (no checks), tools on, images off, chat only, no levels.
 pub const UNKNOWN_MODEL: ModelCapabilities = ModelCapabilities {
@@ -20,10 +26,35 @@ pub const UNKNOWN_MODEL: ModelCapabilities = ModelCapabilities {
     default_thinking_level: None,
 };
 
+/// A Decisions API model (A2 C4): answers questions, never chats.
+const DECIDE_ONLY: ModelCapabilities = ModelCapabilities {
+    context_tokens: None,
+    tools: false,
+    images: false,
+    input_tpm: None,
+    decide: true,
+    chat: false,
+    thinking_levels: &[],
+    default_thinking_level: None,
+};
+
 /// The capability table (I6); hydrogen's context and TPM stay unknown until read in AI Studio (`docs/versions.md`).
 const TABLE: &[(&str, ModelCapabilities)] = &[
     (
         DEFAULT_WAKE_MODEL,
+        ModelCapabilities {
+            context_tokens: Some(1_048_576),
+            tools: true,
+            images: false,
+            input_tpm: None,
+            decide: false,
+            chat: true,
+            thinking_levels: &["minimal", "low", "medium", "high", "xhigh"],
+            default_thinking_level: Some("high"),
+        },
+    ),
+    (
+        HYDROGEN_MODEL,
         ModelCapabilities {
             context_tokens: None,
             tools: true,
@@ -35,19 +66,8 @@ const TABLE: &[(&str, ModelCapabilities)] = &[
             default_thinking_level: Some("high"),
         },
     ),
-    (
-        DECISION_MODEL,
-        ModelCapabilities {
-            context_tokens: None,
-            tools: false,
-            images: false,
-            input_tpm: None,
-            decide: true,
-            chat: false,
-            thinking_levels: &[],
-            default_thinking_level: None,
-        },
-    ),
+    (DECISION_MODEL, DECIDE_ONLY),
+    (DECISION_1_MODEL, DECIDE_ONLY),
 ];
 
 /// The table entry for `model`, or [`UNKNOWN_MODEL`].
