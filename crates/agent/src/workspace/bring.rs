@@ -371,7 +371,7 @@ fn bring_back_inner(
     let lock = checkout_lock(&checkout);
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
     let tasks = store.read_tasks(chat)?;
-    let (from, waiting) = waiting(&tasks, ready.baseline_commit.as_deref());
+    let (from, waiting) = waiting(&tasks, ready.start_base());
     let (task_ids, consent): (Vec<String>, bool) = match trigger {
         Trigger::Closed(task_id) => {
             let Some(pos) = waiting.iter().position(|f| f.task_id == task_id) else {
