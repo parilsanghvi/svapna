@@ -851,9 +851,15 @@ struct Loop {
     services: Arc<RunServices>,
     /// The seq of the task's opening user message; entries before it are earlier tasks' (CB1).
     task_start: Option<u64>,
+    mode: RunMode,
 }
 
 impl Loop {
+    /// Whether stops use O7 R9's copy.
+    const fn onboarding(&self) -> bool {
+        matches!(self.mode, RunMode::Onboarding { .. })
+    }
+
     async fn flush(
         &mut self,
         message_id: &str,
@@ -1431,7 +1437,12 @@ impl Loop {
                 .not_run(call, copy::not_run_stopped(reason))
                 .await?;
         }
-        let message = copy::provider_copy(error, &self.settings.model);
+        let copy_of = if self.onboarding() {
+            copy::onboarding_provider_copy
+        } else {
+            copy::provider_copy
+        };
+        let message = copy_of(error, &self.settings.model);
         self.rec.stop(reason, message).await
     }
 
@@ -1474,12 +1485,14 @@ impl Loop {
     ) -> Result<Option<RunOutcome>, Fault> {
         let joined = errors.join("; ");
         if *reasks >= self.settings.layer1_retries {
+            let message = if self.onboarding() {
+                copy::onboarding_layer1_exhausted(&joined)
+            } else {
+                copy::layer1_exhausted(&joined)
+            };
             return self
                 .rec
-                .stop(
-                    StopReason::Layer1RetriesExhausted,
-                    copy::layer1_exhausted(&joined),
-                )
+                .stop(StopReason::Layer1RetriesExhausted, message)
                 .await
                 .map(Some);
         }
@@ -1518,9 +1531,12 @@ impl Loop {
                 .await?;
         }
         let shown = tools::text::one_line(args, 200);
-        self.rec
-            .stop(reason, copy::repeated_failure(&call.name, &shown))
-            .await
+        let message = if self.onboarding() {
+            copy::onboarding_repeated_failure(&call.name, &shown)
+        } else {
+            copy::repeated_failure(&call.name, &shown)
+        };
+        self.rec.stop(reason, message).await
     }
 
     #[expect(
@@ -1785,6 +1801,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         workspace,
         services,
         task_start,
+        mode,
     };
     let outcome = match mode {
         RunMode::Chat => agent.run().await,

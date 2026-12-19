@@ -18,7 +18,7 @@ use crate::project_config::new_file_problem;
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[schemars(
-    description = "Proposes the project's checks and settings, and ends this run. The user sees the proposal, edits it and decides what to keep; nothing is saved or run from it. Every field is optional: leave out what you found no evidence for. Each command is one line for the shell named in the first note, run from the root of the repository."
+    description = "Proposes how svapna should check work on this project, and ends this run. The user sees the proposal, edits it and decides what to keep; nothing is saved or run from it. Every field is optional: leave out what you found no evidence for. Each command is one line for the shell named in the first note, run from the root of the repository."
 )]
 pub struct ProposeArgs {
     /// Commands that test the project, such as its test suite.
@@ -49,7 +49,7 @@ pub struct ProposeArgs {
 #[serde(deny_unknown_fields)]
 #[schemars(inline)]
 pub struct CheckArgs {
-    /// A short name, used by no other check.
+    /// A short name on one line, used by no other check in either list.
     #[schemars(length(min = 1, max = MAX_CHECK_NAME_CHARS))]
     pub name: String,
     /// The command, on one line.

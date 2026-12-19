@@ -298,7 +298,7 @@ impl Loop {
             if estimate_text(&frame.system) > self.settings.budgets.system {
                 return self
                     .rec
-                    .stop(StopReason::ContextLimit, copy::CONTEXT_LIMIT.to_owned())
+                    .stop(StopReason::ContextLimit, copy::ONBOARDING_LIMIT.to_owned())
                     .await;
             }
             last |= tally.calls + 1 >= MAX_ONBOARDING_CALLS;
