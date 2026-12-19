@@ -1,6 +1,6 @@
 # Spec M5: the Memory page in the app
 
-**Status:** planner draft, reviewed by Fable on 19 Dec 2026, with Antigravity's findings triaged by Fable. Fable also ruled on the test agent's questions (SQ1 to SQ25). Every settled item is applied and is on Paril's veto list. Base: `289749c` (M4's planner draft); M4's reviewed text is applied in its own branch, and this spec uses its names. One question is with Paril (M5-P1, the copy). M4-P1 to M4-P3 are with him too; where they touch this page, M4's recommended option is written in and marked pending. Plain "Qn" means the deep dive's questions, and plain "Rn" and "An" its settled items. Ids from other specs carry their spec's name: "M4 RD3", "O9 S7", "P2.6 P2". "M5-n", "AG-M5-n", "M4-n" and "S-n" are review findings ("Settled by the reviewer").
+**Status:** planner draft, reviewed by Fable on 19 Dec 2026, with Antigravity's findings triaged by Fable. Fable also ruled on the test agent's questions (SQ1 to SQ27). Every settled item is applied and is on Paril's veto list. Base: `289749c` (M4's planner draft); M4's reviewed text is applied in its own branch, and this spec uses its names. One question is with Paril (M5-P1, the copy). M4-P1 to M4-P3 are with him too; where they touch this page, M4's recommended option is written in and marked pending. Plain "Qn" means the deep dive's questions, and plain "Rn" and "An" its settled items. Ids from other specs carry their spec's name: "M4 RD3", "O9 S7", "P2.6 P2". "M5-n", "AG-M5-n", "M4-n" and "S-n" are review findings ("Settled by the reviewer").
 
 **Package:** M5 of V2.4 (issue #140), in the [package plan](../plans/v2.4-packages.md). **Decided design:** [memory.md](../deep-dives/memory.md) sections 8 to 10; Paril's Q1, Q5, Q6, Q20 (18 Dec), Q9 with its add-on, Q11, Q16, Q19, Q21, Q22, Q23, Q25, P2 with its exception, P3, M1-P4, M2-P1 (19 Dec). **Settled items built on:** R20, R21; A4, A5, A11, A15, A16, A19; P-S15, P-S18, P-S20, P-S21, P-S23 (on Paril's veto list). **Builds on:** [M4](m4-memory-daemon.md), M3 (`m3-memory-wake.md`, DV), M2 (`m2-memory-checker.md`, the problem codes), O9 (`o9-app.md`, the settings page, the sidebar group and the divider), P1.6 (the store, the live regions) and P2.6 (escaping, cards, copy).
 
@@ -114,7 +114,7 @@ No new Tauri command, file, local storage, timer or poll (O9 L2, L4). Existing p
   - `stale`: ND-22 or ND-23.
   - Otherwise, `atTip` is `present`: ND-21 with the branch. So a file found at the tip whose commit is gone shows ND-21 and ND-24.
   - No tip (no branch): `atCommit` `present` shows ND-21's second form; `pathMissing` shows ND-22's second form; `commitMissing` shows ND-24 alone.
-  - `unchecked`: the line for its cause. ND-31 is for `invalid` only.
+  - `unchecked`, at the tip or for the symbol: the line for its cause. "Found" shows only when the file and, if the reference has one, the symbol were both found. ND-31 is for `invalid` only.
   - "Found" never shows for a reference whose only checked place is gone.
 
   `<branch>` is `tips.ref` without `refs/heads/`; a ref under `refs/remotes/` shows as `origin/<name>`. No `refs/` is ever shown.
@@ -232,7 +232,7 @@ These build M4's DI rules (P-S15, P-S18).
 - **FM3 Editing** shows kind and scope as text, since neither can change (M4 OP2). Save sends `memory.edit` and goes back to the memory's page, read again, so the user sees the stored text (M4 NT5).
 - **FM4 Code references.** Each has path, name in the file (optional), branch (optional) and commit. "Add a reference" asks `memory.head` and fills in the branch and commit (Q10, Q11); the user types the path and the name. `noHead` and `noCommits` show their line. On `noCommits` no reference can be added. Only `noHead` lets the user type the branch and commit. At most 10, then the button is off, with a line. Each has Remove.
 - **FM5 While typing.** Each text box shows its count against M2 SZ1's limit, in characters, the text in bytes. Over a limit the count says so, but Save stays on: the daemon decides, after cleaning the text (M4 NT; soft hyphens and tabs pending Paril, M4-P1). Save is off while the title, summary or hint is blank, while nothing has changed, under LD8, and over 64 KiB in all, which M4 WT4 would refuse without a reason (FM-21). "While nothing has changed" applies to Edit only. Restore is off while a deleted memory has no parent chosen. Characters are Unicode scalar values and bytes are UTF-8. FM-21's 64 KiB is the UTF-8 bytes of the form's text fields, as M4 WT4 counts them. The limits come from M4's generated constants.
-- **FM6 Drafts** (as O9 S7). A draft lives in memory with the commit and the stored values it started from, until it is saved, discarded or the app closes. Leaving the page keeps it, and the memory's page and row show "Unsaved changes". "Discard changes" drops it at once. A draft's key is the form, the scope and the memory. An Add draft's scope is the page it was opened on, whatever Where says. Its mark shows beside "Add a memory" on that page; a restore's mark shows on its entry in the deleted list; both are in the "Unsaved drafts" list. Above the list, "Unsaved drafts" (TR-16) lists every draft whose memory has no row on the page (a new memory, a deleted one, a restore), each opening its form. It is absent with none. Deleting a memory drops its drafts. Add a memory under this, with an Add draft already open, opens that draft and leaves its Under alone.
+- **FM6 Drafts** (as O9 S7). A draft lives in memory with the commit and the stored values it started from, until it is saved, discarded or the app closes. Leaving the page keeps it, and the memory's page and row show "Unsaved changes". "Discard changes" drops it at once. A draft's key is the form, the scope and the memory. An Add draft's scope is the page it was opened on, whatever Where says. Its mark shows beside "Add a memory" on that page; a restore's mark shows on its entry in the deleted list; both are in the "Unsaved drafts" list. Above the list, "Unsaved drafts" (TR-16) lists every draft whose memory has no row on the page (a new memory, a deleted one, a restore), each opening its form. It is absent with none. Deleting a memory drops its drafts. Add a memory under this, with an Add draft already open, opens that draft and leaves its Under alone. "Unsaved drafts" shows on a scope's list page in every state, also where no list is drawn (unavailable, or held with nothing accepted), below UN, HC or SN3. There it lists every draft of the scope. A draft with a blank title is named by TR-17.
 - **FM7 Memory moved while a draft is open** (R20, P-S20). On `staleBase`, or a `memory.status` with a new commit, the app reads the memory again and compares it with the values the draft started from:
   - **this memory didn't change:** the draft takes the new commit, quietly. After a `staleBase`, FM-14 says to press Save again;
   - **it changed:** FM-15 shows the stored value under each field that was changed elsewhere: stored differs from what the draft started from. "Reload" replaces the draft with the stored text. "Keep my text" keeps it and takes the new commit. Save is off until one is pressed;
@@ -453,7 +453,7 @@ The item stands alone. Until it is answered, the spec holds the proposed text.
   10. **The divider line.** It is the agent's claim, not svapna's.
       - TL-1: "The agent says these memories helped:"
 - *Part of svapna:* everything the user reads about memory in the app: the Memory page, its forms and dialogs, the badge, the lines in a chat, and the list on a finished task.
-- *Why it came up:* the app's copy is yours to approve. The appendix holds every string, with Fable's 17 corrections and the eight strings added by the rulings on the test questions (LN-7, DR-15, DR-16, ND-54, ND-55, HC-32, PB-86b, TR-16). Only the delete dialog's words are decided (Q22). Three choices matter most, because they repeat everywhere:
+- *Why it came up:* the app's copy is yours to approve. The appendix holds every string, with Fable's 17 corrections and the nine strings added by the rulings on the test questions (LN-7, DR-15, DR-16, ND-54, ND-55, HC-32, PB-86b, TR-16, TR-17). Only the delete dialog's words are decided (Q22). Three choices matter most, because they repeat everywhere:
   - what a memory, a heading and the four kinds are called ("Heading", "Preference", "Convention", "Pointer");
   - how an outside change is named ("Memory was changed outside svapna", with "Accept the change" and "Undo the change");
   - how the divider credits memories ("The agent says these memories helped:"), which is the agent's claim, not svapna's.
@@ -518,7 +518,7 @@ AG-M5-13 was rejected. AG-M5-21 repeats the correction to FM-4.
 
 ### Test questions (Fable, 19 Dec)
 
-From `m5-memory-view-tests.md`, SQ1 to SQ25, and `m1-memory-repo-tests.md`, Q42.
+From `m5-memory-view-tests.md`, SQ1 to SQ27, and `m1-memory-repo-tests.md`, Q42.
 
 | Question | Where |
 |---|---|
@@ -546,6 +546,8 @@ From `m5-memory-view-tests.md`, SQ1 to SQ25, and `m1-memory-repo-tests.md`, Q42.
 | SQ23 Accept with `more` | HC6 |
 | SQ24 Divider links while starting or disconnected | TL5 |
 | SQ25 Local times | ND6 |
+| SQ26 Unsaved drafts where there is no list | FM6, TR-17 |
+| SQ27 File found, symbol unchecked | ND4 |
 | M1 Q42 A version with no time | ND6 |
 
 ### Carried from earlier reviews (on Paril's veto list)
@@ -630,6 +632,7 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | TR-14 | Buttons | Add a memory · Arrange the top level · Group under a new heading · Deleted memories | Q9 |
 | TR-15 | Mark, a draft | Unsaved changes | O9 S-35 |
 | TR-16 | Above the list | Unsaved drafts | |
+| TR-17 | A draft with a blank title, muted (ES9) | A new memory with no title yet | |
 
 ### A memory
 

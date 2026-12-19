@@ -23,7 +23,7 @@ No M5 code exists. The only code file opened is the existing vitest harness, `ap
 
 DR-1 and DR-2 are not pending: they are Q22's words, decided on 19 Dec. All other strings sit in one copy table in the test files, so an edit by Paril changes that table and no case.
 
-**SQn** names a ruling in "Spec questions: rulings" at the end. SQ26 and SQ27 are still open; a case that cites one tests the default written there.
+**SQn** names a ruling in "Spec questions: rulings" at the end. Fable confirmed the defaults of SQ26 and SQ27 too (FM6, TR-17, ND4).
 
 ## Conventions used by every case
 
@@ -1631,5 +1631,5 @@ Two came up while applying the rulings. Neither is decided here.
 
 | | Question | Tested now |
 | --- | --- | --- |
-| SQ26 | **"Unsaved drafts" (FM6).** (a) LD7 shows the card, UN or SN3 alone while `unavailable`, or held with nothing accepted, so there is no list and no row. Does TR-16 show there with every draft, as LD8's "opens in every state" needs? (b) What is the entry called for an Add draft with no title yet? No string says | Every draft can be opened there, and the untitled entry has some text (T-M5-162) |
-| SQ27 | **ND4 when the file is at the tip but its name couldn't be checked** (`atTip: present`, `symbol` unchecked). "`atTip` is `present`: ND-21" and "`unchecked`: the line for its cause" both fit | The cause's line, never "Found" (T-M5-42) |
+| SQ26 | **"Unsaved drafts" (FM6).** (a) LD7 shows the card, UN or SN3 alone while `unavailable`, or held with nothing accepted, so there is no list and no row. Does TR-16 show there with every draft, as LD8's "opens in every state" needs? (b) What is the entry called for an Add draft with no title yet? No string says | Every draft can be opened there, and the untitled entry has some text (T-M5-162) Confirmed by Fable; TR-17 names an untitled draft |
+| SQ27 | **ND4 when the file is at the tip but its name couldn't be checked** (`atTip: present`, `symbol` unchecked). "`atTip` is `present`: ND-21" and "`unchecked`: the line for its cause" both fit | The cause's line, never "Found" (T-M5-42) Confirmed by Fable |
