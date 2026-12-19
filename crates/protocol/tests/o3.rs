@@ -1,10 +1,11 @@
-//! The gate on the wire (O3 P1 to P3, D2, D3): T-O3-88, 89 and 91, from o3-gate-runner-tests.md; the literal JSON is written from the spec.
+//! The gate on the wire (O3 P1 to P6, D2, D3, D5): T-O3-88, 89 and 91, from o3-gate-runner-tests.md; the literal JSON is written from the spec.
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use svapna_protocol::{
-    ChatEvent, GateCause, GateChange, GateCheck, GateLayer, GateNotRunReason, GateSurface, TaskGate,
+    ChatEvent, GateAnswerParams, GateAnswerResult, GateCause, GateChange, GateCheck, GateLayer,
+    GateNotRunReason, GateSurface, TaskGate,
 };
 
 /// Reads `golden` as a `T` and writes it back the same.
@@ -73,6 +74,47 @@ fn t89_events() {
             "type": "gateFinished", "taskId": "t1", "run": 2, "result": result, "layers": [],
         }));
     }
+}
+
+/// T-O3-89 (P4 to P6, E5): the card, its answer as an event, `gate.answer` both ways, and the two note kinds.
+#[test]
+fn t89_cards() {
+    let card = json!({
+        "type": "gateCard", "taskId": "t1", "cardId": "k1", "failedRuns": 3, "allowance": 2,
+    });
+    same::<ChatEvent>(&card);
+    for plan in ["shown", "unavailable"] {
+        let mut golden = card.clone();
+        golden["plan"] = json!(plan);
+        same::<ChatEvent>(&golden);
+    }
+    for answer in ["tryAgain", "markDone", "keepWorking"] {
+        same::<ChatEvent>(&json!({
+            "type": "gateCardAnswered", "cardId": "k1", "answer": answer,
+        }));
+        same::<GateAnswerParams>(&json!({
+            "chatId": "c1", "cardId": "k1", "answer": answer,
+        }));
+    }
+    for golden in [
+        json!({ "chatId": "c1", "cardId": "k1", "answer": "allowOnce" }),
+        json!({ "chatId": "c1", "answer": "tryAgain" }),
+    ] {
+        assert!(serde_json::from_value::<GateAnswerParams>(golden).is_err());
+    }
+    for golden in [
+        json!({}),
+        json!({ "taskId": "t1" }),
+        json!({ "taskId": "t1", "commit": "0123456789012345678901234567890123456789" }),
+    ] {
+        same::<GateAnswerResult>(&golden);
+    }
+    for kind in ["gateRetry", "planRequest"] {
+        same::<ChatEvent>(&json!({
+            "type": "harnessNote", "taskId": "t1", "kind": kind, "text": "x",
+        }));
+    }
+    assert_eq!(svapna_protocol::method::GATE_ANSWER, "gate.answer");
 }
 
 /// T-O3-88, 89 (P1, P2, T3; ruled 19 Dec): `taskFinished` with its gate, its changed paths with their status, and with none.

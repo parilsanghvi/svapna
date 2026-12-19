@@ -1,4 +1,4 @@
-//! The task's runs, and what a close says of them (E1, E2, P1, P2, D5, Z13, Z18): T-O3-58, 87 and 88.
+//! The task's runs, and what a close says of them (E1 to E3, E9, P1, P2, D5, Z13, Z18): T-O3-27, 58, 87 and 88.
 
 use serde_json::{Map, Value, json};
 use svapna_agent::gate::{GateBook, GatePass, mirror, task_gate};
@@ -174,7 +174,7 @@ fn t58_random_records() {
             if next(3) > 0 {
                 runs += 1;
                 let retries = i64::try_from(next(6)).expect("small");
-                knob = Some(retries);
+                knob = u32::try_from(retries).ok();
                 step.push(started(&name, runs, retries));
                 let result = RESULTS[usize::try_from(next(5)).expect("small")];
                 step.push(finished(&name, runs, result));
@@ -194,4 +194,129 @@ fn t58_random_records() {
             assert_eq!(rebuilt, live, "case {case}");
         }
     }
+}
+
+fn card(task: &str, id: &str) -> Map<String, Value> {
+    object(&json!({
+        "type": "gateCard", "taskId": task, "cardId": id, "failedRuns": 1, "allowance": 0,
+    }))
+}
+
+fn answered(id: &str, answer: &str) -> Map<String, Value> {
+    object(&json!({
+        "type": "gateCardAnswered", "cardId": id, "answer": answer, "at": "2026-12-19T00:01:00Z",
+    }))
+}
+
+/// T-O3-27 (E1 to E3, O3-Q1): the failed run that shows the card, for each `gateRetries` with and without tries, other ends between.
+#[test]
+fn t27_which_failure_escalates() {
+    for retries in 0..=10_i64 {
+        for tries in 0..=3_u32 {
+            let mut book = GateBook::default();
+            let allowed = u32::try_from(retries).expect("small") + tries;
+            let (mut run, mut failed) = (0, 0);
+            for n in 0..tries {
+                run += 1;
+                failed += 1;
+                book.apply(&started("t", run, retries));
+                book.apply(&finished("t", run, "failed"));
+                let id = format!("c{n}");
+                book.apply(&card("t", &id));
+                assert_eq!(book.pending_card(), Some(("t", id.as_str())));
+                book.apply(&answered(&id, "tryAgain"));
+                book.apply(&answered(&id, "tryAgain"));
+                assert_eq!(book.pending_card(), None);
+            }
+            while failed <= allowed {
+                for other in ["stopped", "cutOff", "cancelled", "passed"] {
+                    run += 1;
+                    book.apply(&started("t", run, retries));
+                    book.apply(&finished("t", run, other));
+                    assert!(!book.card_due("t"), "{retries}+{tries}: {other}");
+                }
+                run += 1;
+                failed += 1;
+                book.apply(&started("t", run, retries));
+                assert!(!book.card_due("t"), "an open run");
+                book.apply(&finished("t", run, "failed"));
+                let row = format!("{retries}+{tries}: failure {failed}");
+                assert_eq!(book.failed_runs("t"), failed, "{row}");
+                assert_eq!(book.allowance("t"), Some(allowed), "{row}");
+                assert_eq!(book.card_due("t"), failed > allowed, "{row}");
+            }
+            assert!(!book.card_due("other"));
+        }
+    }
+}
+
+/// T-O3-27, 58 (E1 to E3, E6, E8, E9, R5): over 2,000 random tasks with cards, answers, messages and changed knobs, the allowance, the pending card and the due card match a plain model, live and rebuilt.
+#[test]
+fn t27_random_cards() {
+    const RESULTS: [&str; 6] = [
+        "failed",
+        "failed",
+        "failed",
+        "stopped",
+        "cutOff",
+        "cancelled",
+    ];
+    const ANSWERS: [&str; 3] = ["tryAgain", "keepWorking", "markDone"];
+    let mut seed: u64 = 0x0301_2026_1219_0027;
+    let mut next = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        usize::try_from((seed >> 20) % n as u64).expect("small")
+    };
+    let mut cards_seen = 0;
+    for case in 0..2_000 {
+        let mut live = GateBook::default();
+        let mut records = Vec::new();
+        let (mut run, mut failed, mut tries, mut knob) = (0, 0, 0, 0);
+        let (mut due, mut pending) = (false, None::<String>);
+        for step in 0..next(40) {
+            let mut stored = Vec::new();
+            if due && next(4) > 0 {
+                let id = format!("c{step}");
+                stored.push(card("t", &id));
+                (due, pending) = (false, Some(id));
+                cards_seen += 1;
+            } else if let Some(id) = pending.take_if(|_| next(3) > 0) {
+                let answer = ANSWERS[next(3)];
+                stored.push(answered(&id, answer));
+                tries += u32::from(answer == "tryAgain");
+            } else if next(4) == 0 {
+                stored.push(object(&json!({ "type": "userMessage" })));
+                due = false;
+            } else {
+                run += 1;
+                knob = u32::try_from(next(4)).expect("small");
+                let result = RESULTS[next(6)];
+                stored.push(started("t", run, i64::from(knob)));
+                stored.push(finished("t", run, result));
+                failed += u32::from(result == "failed");
+                due = result == "failed" && failed > knob + tries;
+                pending = None;
+            }
+            for record in stored {
+                live.apply(&record);
+                records.push(record);
+            }
+            let mut rebuilt = GateBook::default();
+            for record in &records {
+                rebuilt.apply(record);
+            }
+            for book in [&live, &rebuilt] {
+                assert_eq!(book.failed_runs("t"), failed, "case {case}");
+                let allowance = (run > 0).then_some(knob + tries);
+                assert_eq!(book.allowance("t"), allowance, "case {case}");
+                assert_eq!(book.card_due("t"), due, "case {case}: {records:#?}");
+                let want = pending.as_deref().map(|id| ("t", id));
+                assert_eq!(book.pending_card(), want, "case {case}");
+            }
+            assert_eq!(rebuilt, live, "case {case}");
+        }
+    }
+    assert!(cards_seen > 1_000, "{cards_seen}");
 }
