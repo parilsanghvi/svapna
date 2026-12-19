@@ -28,7 +28,7 @@ type Row = (
     (bool, bool, bool),
 );
 
-/// T-O3-83 (W3, Z8, Z10, O4 E1 to E5; Fable, 19 Dec): which edits the guard is told of, over the records a task can hold.
+/// T-O3-83 (W3, Z8, Z10, O4 E1 to E5; ruled 19 Dec): which edits the guard is told of, over the records a task can hold.
 #[test]
 fn t83_the_facts() {
     let start = json!({ "requestSeq": 1, "configHash": "a", "configState": "ok" });

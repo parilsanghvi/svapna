@@ -1,4 +1,4 @@
-//! A failed run and what the agent gets (F): T-O3-22 to 26, and Fable's F7.
+//! A failed run and what the agent gets (F): T-O3-22 to 26, and F7 (O0-P).
 
 use serde_json::{Value, json};
 use svapna_protocol::ProjectConfig;
@@ -212,7 +212,7 @@ async fn t26_the_breaker() {
     g.audit(&edited, &ev);
 }
 
-/// F7 (O0-P 3b; Fable, 19 Dec): no reminder follows a gate failure; a later run of the same task still gets its one reminder.
+/// F7 (O0-P 3b; ruled 19 Dec): no reminder follows a gate failure; a later run of the same task still gets its one reminder.
 #[tokio::test]
 async fn f7_no_reminder_after_a_failure() {
     let g = G::new("f7");

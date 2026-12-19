@@ -390,7 +390,7 @@ fn forget_the_start(home: &Path, chat: &Chat) {
     std::fs::write(&path, text).expect("tasks");
 }
 
-/// T-O3-83 (W3; Fable, 19 Dec): the first `configBaseline` of a task with no start hash is its expected value; a second one, or one for a task with a start hash, is ignored.
+/// T-O3-83 (W3; ruled 19 Dec): the first `configBaseline` of a task with no start hash is its expected value; a second one, or one for a task with a start hash, is ignored.
 #[tokio::test]
 async fn t83_one_baseline_counts() {
     for (row, forget, baselines, want) in [

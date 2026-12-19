@@ -75,7 +75,7 @@ fn t89_events() {
     }
 }
 
-/// T-O3-88, 89 (P1, P2, T3; Fable, 19 Dec): `taskFinished` with its gate, its changed paths with their status, and with none.
+/// T-O3-88, 89 (P1, P2, T3; ruled 19 Dec): `taskFinished` with its gate, its changed paths with their status, and with none.
 #[test]
 fn t88_task_finished() {
     let finished = |extra: Value| {

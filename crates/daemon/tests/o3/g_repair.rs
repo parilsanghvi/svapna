@@ -391,7 +391,7 @@ async fn t56_cuts_in_a_passing_run() {
     }
 }
 
-/// T-O3-56 (R10; Fable, 19 Dec): a failed run cut before its result gets the result rebuilt with no output, whatever the fault; the run counts.
+/// T-O3-56 (R10; ruled 19 Dec): a failed run cut before its result gets the result rebuilt with no output, whatever the fault; the run counts.
 #[tokio::test]
 async fn t56_cuts_after_a_failed_run() {
     let rows: [(&str, Value, &str); 5] = [

@@ -123,7 +123,7 @@ fn end_of(check: &serde_json::Value) -> GateEnd {
     GateEnd::of(record.as_object().expect("record")).expect("an end")
 }
 
-/// T-O3-56 (R10; Fable, 19 Dec): the rebuilt failure keeps the exit code or the minutes, rounded and at least 1, and says the output isn't shown.
+/// T-O3-56 (R10; ruled 19 Dec): the rebuilt failure keeps the exit code or the minutes, rounded and at least 1, and says the output isn't shown.
 #[test]
 fn t56_the_rebuilt_failure() {
     for (check, outcome) in [
