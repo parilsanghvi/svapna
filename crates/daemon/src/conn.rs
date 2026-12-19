@@ -580,6 +580,7 @@ impl Connection {
                     ask_id: Some(ask.ask_id),
                     last_seq: None,
                     message: None,
+                    field: None,
                 };
                 let data = serde_json::to_value(data).unwrap_or(Value::Null);
                 self.reply(
@@ -662,6 +663,7 @@ impl Connection {
                     ask_id: None,
                     last_seq: Some(last),
                     message: None,
+                    field: None,
                 })
                 .unwrap_or(Value::Null);
                 self.reply(
@@ -677,6 +679,7 @@ impl Connection {
                     ask_id: None,
                     last_seq: None,
                     message: Some(message),
+                    field: None,
                 })
                 .unwrap_or(Value::Null);
                 self.reply(
@@ -917,6 +920,7 @@ impl Connection {
             ask_id: None,
             last_seq: None,
             message: None,
+            field: None,
         })
         .unwrap_or(Value::Null);
         self.reply(
