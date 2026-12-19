@@ -10,6 +10,7 @@ mod git_seams;
 mod ids;
 mod jsonl;
 mod locks;
+mod o1;
 mod perf_gold;
 mod perf_probe;
 mod perf_stream;

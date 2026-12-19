@@ -72,7 +72,7 @@ export const I2_ORDER = [
   "noticeChanged",
 ];
 
-// The N2 draft with <project> filled, as plain text (the test's own copy).
+// The N2 text (notice version 2, O8 V5 and V6) with <project> filled, as plain text (the test's own copy).
 export function noticeText(project: string): {
   heading: string;
   paragraphs: string[];
@@ -83,13 +83,14 @@ export function noticeText(project: string): {
     paragraphs: [
       "In Auto, the agent acts without asking you each time. Some stops are fixed in code and always hold: your deny and ask rules, svapna's own folder, changes outside this chat's private copy, commands svapna can't fully read, and new or changed scripts you haven't allowed. Reading and editing files in the private copy needs no check. A model, the judge, decides everything else.",
       "Before you turn it on, know that:",
-      "svapna measured the judge on test cases before turning Auto on. Measured is not proved: it can still let a harmful action through. Auto lowers risk; it is not a security boundary.",
+      "svapna hasn't measured the judge on a test set yet. Even a measured judge isn't proved: it can still let a harmful action through. Auto lowers risk; it is not a security boundary.",
     ],
     items: [
       "A model's judgement, not a rule, is the only guard against publishing your work, sending data out, gaining administrator rights, changing your machine's settings, changing shared systems such as cloud services and databases, and using logins other than git's credential manager.",
       "The judge checks the command, not what it runs. A test or build can run code the agent wrote, with your rights and network access, and the judge never sees it.",
       "Allowing a script allows that file, not the other files it loads.",
       "If the judge can't be reached, Auto works as Ask mode does.",
+      "If this project's settings have an install command or checks, svapna runs them without asking you and without the judge, in every mode: the install whenever it makes a chat's private copy, before Auto decides anything, and the checks each time the agent says a task is done. They run your repo's code and code the agent wrote, with your rights and network access, so nothing in Auto stops them from downloading or publishing.",
     ],
   };
 }
@@ -615,7 +616,7 @@ const OVERCLAIM = /sandbox|boundary|guarantee|proved|proven|Always allow/i;
 const ALLOWED_SENTENCES = [
   "This lowers risk; it is not a security boundary.",
   "Auto lowers risk; it is not a security boundary.",
-  "Measured is not proved: it can still let a harmful action through.",
+  "Even a measured judge isn't proved: it can still let a harmful action through.",
 ];
 
 export function overclaims(text: string): RegExpMatchArray | null {

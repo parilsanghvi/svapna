@@ -709,7 +709,13 @@ describe("Protocol and must-nots", () => {
     ];
     expect(
       [...ALLOWED_METHODS].filter((m) => !beforeA3.includes(m)).sort(),
-    ).toEqual(["autoNotice.acknowledge", "permission.scriptText"]);
+    ).toEqual([
+      "autoNotice.acknowledge",
+      "permission.scriptText",
+      "projectConfig.acknowledge",
+      "projectConfig.get",
+      "projectConfig.set",
+    ]); // O1 P7 added its three after A4
     expect(
       beforeA3.filter(
         (m) => !(ALLOWED_METHODS as readonly string[]).includes(m),

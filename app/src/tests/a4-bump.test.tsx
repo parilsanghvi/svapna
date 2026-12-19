@@ -14,7 +14,7 @@ import {
 } from "./a4-fixtures";
 
 vi.mock("../generated/AutoConstants", () => ({
-  AUTO_NOTICE_VERSION: 2,
+  AUTO_NOTICE_VERSION: 3,
   AUTO_RELEASED: false,
 }));
 
@@ -23,14 +23,14 @@ useA4Env();
 describe("M3: a bumped AUTO_NOTICE_VERSION", () => {
   test("T-A4-05 (bumped) a project that stored the old version sees the notice again; a chat in Auto stays in Auto", async () => {
     const s = await win({
-      chats: [a4Info("c4", { mode: "acceptEdits", autoNoticeVersion: 1 })],
+      chats: [a4Info("c4", { mode: "acceptEdits", autoNoticeVersion: 2 })],
     });
     await stab();
     expect(notice()).not.toBeNull();
     nothingSent(s.fr);
     clear();
 
-    const a = await win({ chats: [a4Info("c3", { autoNoticeVersion: 1 })] });
+    const a = await win({ chats: [a4Info("c3", { autoNoticeVersion: 2 })] });
     expect(indText()).toBe("Auto");
     nothingSent(a.fr);
     await stab();
