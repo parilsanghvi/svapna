@@ -586,7 +586,7 @@ These are for M2, M3 and M4. `svapna-memory` depends on `svapna-store`, `svapna-
 - **I2 Status.**
   - `status() -> MemoryStatus { state, reason?, live: LiveRef, last?: CommitId, can_start_fresh }` (Z23; B1).
   - `on_change(listener)` fires once per state change with the new status.
-- **I3 Reads.** Every read and `check_live()` takes a deadline and can be given up without harming the reader. A deadline of zero answers at once or returns `notNow`.
+- **I3 Reads.** Every read and `check_live()` takes a deadline and can be given up without harming the reader. If no answer is ready when the deadline passes, zero included, the call returns `notNow { reason: deadline }`, and the state doesn't change.
   - `trusted_commit() -> Option<CommitId>`: `live` when `ok`, `last` when `held`.
   - `read_tree(commit) -> Tree`.
   - `read_node(commit, scope, id) -> NodeFile`.
@@ -897,6 +897,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **MR4** Every read and `check_live()` takes a deadline (Antigravity finding AG-M3-3; I3, E3, K).
 - **MR5** What E5's 64 MiB budget applies to (shared note N1; E5).
 - **MR6** `unreadable { what }` is M1's error. M2's problem code of the same name carries a path (S-5).
+- **MR7** A read or `check_live()` whose deadline passes returns `notNow { reason: deadline }` (I3). This answers the test agent's Q39.
 
 ### Carried from earlier reviews (on Paril's veto list)
 
