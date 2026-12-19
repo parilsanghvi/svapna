@@ -40,7 +40,7 @@ pub use gate::{
     GateAnswerParams, GateAnswerResult, GateCardAnswer, GateCause, GateChange, GateCheck,
     GateCheckResult, GateConfigEdit, GateFailed, GateFlag, GateLayer, GateLayerKind,
     GateLayerState, GateNotRunReason, GatePathStatus, GatePlan, GateResult, GateSurface,
-    GateSurfaceClass, TaskGate,
+    GateSurfaceClass, PromptGateCheck, TaskGate,
 };
 pub use permission::{
     ChatMode, ChatSetModeParams, ChatSetModeResult, PermissionAnswer, PermissionAnswerParams,

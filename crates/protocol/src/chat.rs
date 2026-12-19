@@ -10,7 +10,8 @@ use crate::auto::{
     ScriptView, TaskUsage,
 };
 use crate::gate::{
-    GateCardAnswer, GateFailed, GateLayer, GateLayerKind, GatePlan, GateResult, TaskGate,
+    GateCardAnswer, GateFailed, GateLayer, GateLayerKind, GatePlan, GateResult, PromptGateCheck,
+    TaskGate,
 };
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::workspace::{TaskFlag, WorkspaceState};
@@ -699,6 +700,9 @@ pub enum ChatEvent {
         /// True when a git fetch or push allowed here can't log in (A3 G3).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         git_login_off: Option<bool>,
+        /// The project check it holds, whose command `summary` shows redacted (O3 P5).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gate_check: Option<PromptGateCheck>,
     },
     /// A prompt or init offer was answered (P2.4 A3, N2).
     PermissionAnswered {

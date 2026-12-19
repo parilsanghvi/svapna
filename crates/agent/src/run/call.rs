@@ -125,7 +125,7 @@ struct PromptSpec {
 }
 
 /// A script as its prompt showed it, for P5's checks.
-struct Shown {
+pub(super) struct Shown {
     path: String,
     unheld: Option<Unheld>,
     hash: Option<String>,
@@ -227,6 +227,20 @@ fn unpinned_paths(verdict: &Verdict) -> Vec<String> {
         }
     }
     out
+}
+
+/// The pins an allow stores: every shown file that was held (A3 S5).
+pub(super) fn pins_shown(shown: &[Shown], files: &[RunFile]) -> Vec<ScriptPin> {
+    shown
+        .iter()
+        .filter(|s| s.unheld.is_none())
+        .filter_map(|s| {
+            let file = files
+                .iter()
+                .find(|f| f.path.eq_ignore_ascii_case(&s.path))?;
+            scripts::pins_of(std::slice::from_ref(file)).pop()
+        })
+        .collect()
 }
 
 /// Resolves when the chat's mode is no longer `from` (A3 M9); never when nothing reports changes.
@@ -564,7 +578,7 @@ impl Loop {
     }
 
     /// The lasting causes that make Auto act like Ask, with `noClone` for a workspace this run can't write (A3 D1).
-    async fn degraded(&self) -> Vec<AutoDegraded> {
+    pub(super) async fn degraded(&self) -> Vec<AutoDegraded> {
         let sink = Arc::clone(&self.rec.sink);
         let chat = self.rec.chat_id.clone();
         let mut causes = blocking(move || sink.auto_degraded(&chat))
@@ -1105,7 +1119,7 @@ impl Loop {
     }
 
     /// Stores the record that ends a prompt, then lets the daemon drop it (A2, A3, A4).
-    async fn end_ask(&mut self, event: ChatEvent, ask_id: &str) -> Result<(), Fault> {
+    pub(super) async fn end_ask(&mut self, event: ChatEvent, ask_id: &str) -> Result<(), Fault> {
         let seq = self.rec.put(event, Map::new()).await?;
         self.rec.sink.close_ask(&self.rec.chat_id, ask_id);
         self.rec
@@ -1115,7 +1129,7 @@ impl Loop {
     }
 
     /// Opens a prompt and stores its record (A1, A2); `None` when nothing can answer. Empty `offers` takes every answer but Always allow.
-    async fn open(
+    pub(super) async fn open(
         &mut self,
         event: ChatEvent,
         ask_id: &str,
@@ -1181,10 +1195,13 @@ impl Loop {
         .unwrap_or_default()
     }
 
-    /// The prompt's script views (A3 S6) for the run files with `unpinnedRun`, their copies kept (S7); the files' handles close here (S2).
-    async fn script_views(&self, judged: Judged) -> (Vec<ScriptView>, Vec<Shown>) {
-        let paths = unpinned_paths(&judged.verdict);
-        let mut files = judged.files;
+    /// The prompt's script views (A3 S6) for the run files that aren't known, their copies kept (S7); the files' handles close here (S2).
+    pub(super) async fn script_views(
+        &self,
+        paths: Vec<String>,
+        mut files: Vec<RunFile>,
+        workspace: String,
+    ) -> (Vec<ScriptView>, Vec<Shown>) {
         if paths.is_empty() {
             return (Vec::new(), Vec::new());
         }
@@ -1193,10 +1210,7 @@ impl Loop {
             .filter(|p| !files.iter().any(|f| f.path.eq_ignore_ascii_case(p)))
             .cloned()
             .collect();
-        files.extend(
-            self.check_files(judged.context.workspace.clone(), missing)
-                .await,
-        );
+        files.extend(self.check_files(workspace, missing).await);
         let services = Arc::clone(&self.services);
         let store = Arc::clone(&self.rec.store);
         let chat = self.rec.chat_id.clone();
@@ -1237,34 +1251,25 @@ impl Loop {
     }
 
     /// P5's script checks at the answer: every shown file as shown, and no run file newly unknown; false when the target changed.
-    async fn recheck(&self, shown: &[Shown], again: &mut Judged) -> bool {
+    pub(super) async fn recheck(
+        &self,
+        shown: &[Shown],
+        unknown: &[String],
+        files: &mut Vec<RunFile>,
+        workspace: String,
+    ) -> bool {
         let shown_path = |p: &str| shown.iter().any(|s| s.path.eq_ignore_ascii_case(p));
-        if unpinned_paths(&again.verdict)
-            .iter()
-            .any(|p| !shown_path(p))
-        {
+        if unknown.iter().any(|p| !shown_path(p)) {
             return false;
         }
         let missing: Vec<String> = shown
             .iter()
-            .filter(|s| {
-                !again
-                    .files
-                    .iter()
-                    .any(|f| f.path.eq_ignore_ascii_case(&s.path))
-            })
+            .filter(|s| !files.iter().any(|f| f.path.eq_ignore_ascii_case(&s.path)))
             .map(|s| s.path.clone())
             .collect();
-        let found = self
-            .check_files(again.context.workspace.clone(), missing)
-            .await;
-        again.files.extend(found);
+        files.extend(self.check_files(workspace, missing).await);
         shown.iter().all(|s| {
-            let Some(now) = again
-                .files
-                .iter()
-                .find(|f| f.path.eq_ignore_ascii_case(&s.path))
-            else {
+            let Some(now) = files.iter().find(|f| f.path.eq_ignore_ascii_case(&s.path)) else {
                 return false;
             };
             match (s.unheld, now.unheld()) {
@@ -1299,7 +1304,9 @@ impl Loop {
             .and_then(Value::as_str)
             .map(str::to_owned);
         let (views, shown) = if spec.in_auto {
-            self.script_views(judged).await
+            let paths = unpinned_paths(&judged.verdict);
+            self.script_views(paths, judged.files, judged.context.workspace)
+                .await
         } else {
             drop(judged);
             (Vec::new(), Vec::new())
@@ -1316,6 +1323,7 @@ impl Loop {
             stop: spec.stop.clone(),
             scripts: (!views.is_empty()).then_some(views),
             git_login_off: spec.git.then_some(true),
+            gate_check: None,
         };
         let Some(rx) = self.open(event, &ask_id, spec.offers.clone()).await? else {
             return Ok(Asked::Fail(
@@ -1376,7 +1384,13 @@ impl Loop {
         let new_ask = permit::ask_kinds(&again.verdict)
             .iter()
             .any(|k| !shown_kinds.contains(k));
-        let scripts_changed = mode == Mode::Auto && !self.recheck(&shown, &mut again).await;
+        let scripts_changed = mode == Mode::Auto && {
+            let unknown = unpinned_paths(&again.verdict);
+            let workspace = again.context.workspace.clone();
+            !self
+                .recheck(&shown, &unknown, &mut again.files, workspace)
+                .await
+        };
         if moved || new_ask || scripts_changed {
             self.end_ask(answered(None, None), &ask_id).await?;
             let _ = request.reply.send(finish(not_saved));
@@ -1401,17 +1415,7 @@ impl Loop {
                 None => {}
             }
         }
-        let pins: Vec<ScriptPin> = shown
-            .iter()
-            .filter(|s| s.unheld.is_none())
-            .filter_map(|s| {
-                let file = again
-                    .files
-                    .iter()
-                    .find(|f| f.path.eq_ignore_ascii_case(&s.path))?;
-                scripts::pins_of(std::slice::from_ref(file)).pop()
-            })
-            .collect();
+        let pins = pins_shown(&shown, &again.files);
         let rule_saved = always.then_some(rule_id.is_some());
         self.end_ask(
             answered(rule_id, (!pins.is_empty()).then_some(pins)),

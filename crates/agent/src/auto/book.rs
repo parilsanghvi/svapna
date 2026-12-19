@@ -175,7 +175,10 @@ impl AutoBook {
         };
         let tool = text(record, "tool").unwrap_or_default().to_owned();
         let summary = text(record, "summary").unwrap_or_default().to_owned();
-        self.earlier(call, &tool, &summary);
+        // O3 U7: a project check is not a tool call.
+        if !record.contains_key("gateCheck") {
+            self.earlier(call, &tool, &summary);
+        }
         if let Some(PromptStop::ThirdBlock { class, .. }) = parsed(record, "stop") {
             self.current.blocks.push(BlockEntry {
                 call_id: call.to_owned(),
