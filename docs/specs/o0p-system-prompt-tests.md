@@ -166,6 +166,17 @@ Case ids are T-O0P-01 to T-O0P-22.
 | T-A3-75 [U] | `prompt.version` is 6 | D1 |
 | T-P1.4-122, 123, 149 | the heading is `## Project settings` (O1's PR2) | O1 X7 |
 
+## Where the cases run
+
+| Cases | Where |
+| --- | --- |
+| 01 to 06, 22 | `crates/agent/tests/o0p/prompt.rs` |
+| 08 to 10 | `crates/agent/tests/o0p/decl.rs` |
+| 11, 12 | `crates/agent/tests/o0p/args.rs` |
+| 07, 08 and 09 [D], 13 to 18 | `crates/daemon/tests/p2_5/x_o0p.rs` |
+| 21 | the existing tests it names |
+| 19, 20 | review only: they judge a commit's scope and whether texts mean the same |
+
 ## Not covered here
 
 3b's results, 3c's notes and 3d's tool lines land in O3's and O5's PRs, whose tests pin their bytes (OQ1). What a `review` does to the floor and the card is O6's.
