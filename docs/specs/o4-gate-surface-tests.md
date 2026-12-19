@@ -7,7 +7,9 @@ No Rust file was read for O4's behaviour, and no O4 code exists yet. To name rea
 Paril answered both open items on 18 Dec (spec d5433e2, "Decided by Paril (18 Dec)"), and no case carries a PENDING tag any more:
 
 - **AGY-O4-P1, decided (a).** `has_test_files` takes `testFiles` and `checkConfig` and counts a path only when it matches `testFiles` and no `checkConfig` glob, as C2 does (G8, O4-A14). T-O4-47 to T-O4-49 test the decided text.
-- **O4-T1, decided (b).** A hint line under the glob fields and in `onboarding.md`; no O4 behaviour changes. A bare folder name such as `tests` still matches only a file of that name (M1, M4), as T-O4-10 and T-O4-53 pin. The hint's copy and prompt text are O9's and O7's, not tested here.
+- **O4-T1, decided (b).** A hint line under the glob fields and in `onboarding.md`; no O4 behaviour changes. A bare folder name such as `tests` matches a file of that name and, by P2.1's matcher, everything below a folder of that name (M4; corrected in automation, 19 Dec: see T-O4-53 and Q2). The decision rested on the opposite, so the hint is on hold until Paril rules again. The hint's copy and prompt text are O9's and O7's, not tested here.
+
+**Automated 19 Dec** as the integration target `o4` in `crates/policy/tests/o4/`, against the public API. What automation changed here: the oracles below, the checks against main in T-O4-01 and T-O4-02, rows in T-O4-10 and T-O4-53, cause classes in T-O4-40, and two new cases, T-O4-54 and T-O4-55.
 
 ## Conventions used by every case
 
@@ -15,8 +17,8 @@ Paril answered both open items on 18 Dec (spec d5433e2, "Decided by Paril (18 De
 
 | Tag | Meaning |
 | --- | --- |
-| **[U]** | Table test against O4's public functions (or, where a case needs P2.1's crate-private matcher as an oracle, inside the crate under `#[cfg(test)]`, L1). No file system, no git, no process, no model call (plan, O4) |
-| **[P]** | Property test: fixed seed printed on failure, 2,000 cases per property in CI, more locally by an environment variable. It uses the crate's existing seeded generator style (`tests/p2_1/fuzz_gen.rs`'s `Rng`) with a fixed case count, never a time box, and adds no dev-dependency (taking `proptest` would be Paril's call) |
+| **[U]** | Table test against O4's public functions. No file system, no git, no process, no model call (plan, O4) |
+| **[P]** | Property test: fixed seed printed on failure, 2,000 cases per property in CI, more locally by `SVAPNA_O4_CASES` (and another seed by `SVAPNA_FUZZ_SEED`). It uses the crate's existing seeded generator style (`tests/p2_1/fuzz_gen.rs`'s `Rng`) with a fixed case count, never a time box, and adds no dev-dependency (taking `proptest` would be Paril's call) |
 | **[S]** | Static check over repo files: a test that reads source files, `Cargo.toml` or git history, or a `ci.ps1` step |
 | **[I]** | Runs another package's existing test target unchanged (A1's golden verdict files and corpus) |
 | **[R]** | Review item in the O4 PR |
@@ -32,7 +34,8 @@ Names are placeholders (L4: only `weakening`, `adding`, `none` and `has_test_fil
 - `GuardResult { flag, raises_floor, causes, sections }`: `flag` one of `Weakening`, `Adding`, `None`; `causes: Vec<Cause>` where `Cause` is `Path { path, status, class }` or `Edit(InApp | AgentWrite | Outside)`; `class` one of `CheckConfig`, `TestFile`, `Other`; `sections { tests_and_check_config: Vec<{ path, status, class }>, rest: Vec<{ path, status }> }`. `GuardResult` is comparable for equality and printable.
 - `has_test_files(&GateSurface, paths: &[String]) -> bool` (G8). It takes the compiled `testFiles` and `checkConfig` (Paril, 18 Dec, AGY-O4-P1).
 - `validate_repo_glob(&str) -> bool` (O1 C4, O1-Q13).
-- Oracles, crate-private, used only by [U] and [P] cases inside the crate: **MATCH(root, rel, glob)**, P2.1's matcher on `rel` joined to `root`, matched as a file (R2, M4); **PABS(s)**, P2.1's `parse_absolute`; **KEY(c)**, P2.1's case-folded component key with trailing dots and spaces stripped (A2).
+- The real names: `GateSurface` is `GateLists`, `SurfaceError` is `InvalidGateGlob { entry }`, `guard` is `test_change_guard`, `GuardInput` holds `lists`, and the two sections are `GuardResult`'s fields `tests_and_check_config` and `rest`. Class `Other` is an entry in `rest`.
+- Oracles, written in the test from the specs and never taken from the crate, so the matcher isn't checked against itself: **MATCH(root, rel, glob)**, a simple recursive matcher from R2 on `rel`'s keys, matched as a file (M4); **PABS(s)**, a reader of absolute Windows paths from A2; **KEY(c)**, the lower-cased component with trailing dots and spaces stripped (A2). T-O4-54 ties MATCH to the permission engine's own answers.
 
 ### Defaults and notation
 
@@ -62,14 +65,16 @@ Every [U] and [P] call of `guard` in this document also checks:
 - Verifies: L1, L2, L5, N4, P2.1 I1.
 - [S] The new module is a file in `crates/policy/src/` beside `glob.rs`. Its non-test code names none of `std::fs`, `std::process`, `std::net`, `std::env`, `std::time`, `SystemTime`, `Instant`, `thread_rng` or any random source.
 - [S] `crates/policy/Cargo.toml`'s `[dependencies]` are unchanged against main (`brush-parser`, `serde`, `uuid`), and no `[dev-dependencies]` entry is added for O4.
-- [S] P2.1's matcher type and key function keep their visibility against main (L1: neither becomes public for O4).
-- [S] O4's tests live in `crates/policy` (`src/` unit tests or `tests/`), nowhere else.
-- Runs: [S].
+- [S] P2.1's matcher type and key functions stay inside the crate (L1: neither becomes public for O4; `pub(crate)` is allowed): `lib.rs` keeps `glob` and `path` private and exports only `validate_repo_glob` from them.
+- [R] O4's tests live in `crates/policy/tests/o4/`, nowhere else. Later packages' tests may call the guard, so no test pins this.
+- The dependency check is automated in T-O4-02, as the commit that added the guard, since later packages may add dependencies.
+- Runs: [S] + [R].
 
 **T-O4-02 Verdict types and A1's golden files untouched**
 - Verifies: L3, N5, O4-A15, B1.
 - [S] `git diff main -- crates/policy/tests/fixtures/a1/` is empty: the golden verdict files and inputs are byte-identical.
-- [S] The PR's changes under `crates/policy/src/` are the new module, its `mod` and `pub use` lines in `lib.rs`, and `validate_repo_glob` if O4 merges before O1's PR1 (I2). No line of `Verdict`, `CommandReport`, `Rule`, the engine or `BUILTIN_RULES` changes.
+- [S] The PR's changes under `crates/policy/src/` are the new module, its `mod` and `pub use` lines in `lib.rs`, `validate_repo_glob` in `glob.rs` (O4 merges before O1's PR1, I2), the matcher change in `glob.rs` that avoids per-component allocation (O4-A16's implementation note), and the crate-only visibility of the key functions in `path.rs` (L1). No line of `Verdict`, `CommandReport`, `Rule`, the engine or `BUILTIN_RULES` changes. Automated on the commit that added the guard, which stays true after the merge; the whole PR's `git diff` is checked by hand in the PR.
+- The permission engine shares the changed matcher, so T-O4-54 checks its answers.
 - [I] The existing targets `a1`, `a1_golden` and `p2_1` pass with no edit to any of their files.
 - [R] The reviewer confirms O4 only adds public types and functions.
 - Runs: [S] + [I] + [R].
@@ -109,6 +114,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 | `"\\\\srv\\x"` (two leading backslashes), `"//srv/x"`, `"//"` | UNC prefix |
 | `"/"`, `"\\"`, `"/."` | bare root forms |
 | `" tests/**"`, `"tests/** "`, `"\ttests/**"` | leading or trailing whitespace (Z10) |
+| `a` and `b` around each of U+0000, U+0007, U+000A, U+001B, U+007F, U+0085 and U+009F | a control character other than tab (O1 C5) |
 
 - [U] Each refused entry placed first, in the middle and last of a list of three otherwise good entries (`tests/**`, `src/**`) also fails: one bad entry fails the whole constructor, so no surface exists with an entry dropped (N1).
 - [U] For every row, `validate_repo_glob` of that entry is false (the constructor and the validator agree).
@@ -116,7 +122,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 
 **T-O4-06 Entries the constructor accepts, and empty lists**
 - Verifies: I2, X1, W3 (O6 passes none while nothing is recorded).
-- [U] Each of `tests/**`, `**/*_test.go`, `jest.config.*`, `.github/workflows/**`, `/jest.config.js`, `fixtures/`, `src/auth/**`, `Tests/**`, `*`, `**`, `[ab].rs`, `test?.rs` constructs in either list, and `validate_repo_glob` of each is true.
+- [U] Each of `tests/**`, `**/*_test.go`, `jest.config.*`, `.github/workflows/**`, `/jest.config.js`, `fixtures/`, `src/auth/**`, `Tests/**`, `*`, `**`, `[ab].rs`, `test?.rs`, and `a` and `b` around a tab, U+202E or U+200B (not Cc, or allowed by O1 C5) constructs in either list, and `validate_repo_glob` of each is true.
 - [U] `GateSurface::new(&[], &[])` constructs, and `guard` on it answers (T-O4-43).
 - [U] DEF's two lists together construct.
 - Runs: [U].
@@ -143,6 +149,15 @@ Every [U] and [P] call of `guard` in this document also checks:
 
 ---
 
+**T-O4-55 `validate_repo_glob` by itself**
+- Verifies: O1 C4, O1 C5, O1 Z2, I2, Z6, Z10, O4-A12. It is in this PR because O4 merges before O1.
+- [U] True for `tests/**`, `**/*_test.go`, `.github/workflows/**`, `src\auth\**`, `[ab].txt`, `é/**`, `a`, `/jest.config.js`, `\jest.config.js`, `fixtures/`, `~name/x`, `a~b`, `a b/c`, `a!b`, `..a/b..c`, `.env`, and `a` and `b` around a tab, U+202E or U+200B.
+- [U] False for every entry of T-O4-05's table and for `src/[a`, `src/[]`, `../x`, `..\x`, `/../x`, `tests/..`, `tests\..`, `!src/**`, `c:`, `\\server\share`, `//server/share`, `a//b`, `a\\b` (two backslashes), `a/\b`, `a//`, a leading no-break space and a trailing line break.
+- [P] 20,000 seeded strings: one that is blank, has outer whitespace, holds `:` or a control character other than tab, starts with `!`, `~/`, `~\`, `//` or `\\`, is `~`, or has an empty or `..` component is never valid; and every valid one compiles as a permission path rule.
+- Runs: [U] + [P].
+
+---
+
 ## Matching (M)
 
 **T-O4-10 A pattern with no slash matches at any depth**
@@ -157,9 +172,10 @@ Every [U] and [P] call of `guard` in this document also checks:
 | `A:a/b/x_test.go` | `AD`, `[]`, `S1[a/b/x_test.go tf]` |
 | `M:x_test.go.bak` | `N`, `S2[x_test.go.bak]` |
 | `M:x_test.gox` | `N` |
-| `M:pkg/x_test.go/y` | `N`: matched as a file, no resolver (M1, M4) |
+| `M:pkg/x_test.go/y` | `W`: below a folder the pattern matches (R2; corrected in automation) |
 
-- [U] CC = `["jest.config.*"]`, TF = `[]`: `M:jest.config.ts`, `M:packages/a/jest.config.js` and `M:a/b/c/jest.config.mjs` are each `W` with class `cc`; `M:jest.config` (no dot after) is `N`; `M:packages/a/jest.config.d/x.js` is `N` (matched as a file, M4; O4-T1 decided (b)). If P2.1's matcher answers otherwise, the matcher wins and the row is the test agent's to fix.
+- [U] CC = `["jest.config.*"]`, TF = `[]`: `M:jest.config.ts`, `M:packages/a/jest.config.js` and `M:a/b/c/jest.config.mjs` are each `W` with class `cc`; `M:jest.config` (no dot after) is `N`; `M:packages/a/jest.config.d/x.js` is `W`, class `cc` (below a folder the pattern matches). This row and `M:pkg/x_test.go/y` said `N` until automation; P2.1's matcher, before and after O4, covers a matched folder's contents as gitignore does, and the matcher wins.
+- [U] TF = `["**/*_test.go"]`, CC = `[]`: `M:x_test.go` at the clone root is `W`, `A:x_test.go` is `AD`, `M:a/b/x_test.go` is `W` and `M:x_test.gox` is `N`. A leading `**/` matches no folder as well as any number (R2), and only components below the root are matched (Z7).
 - Runs: [U].
 
 **T-O4-11 A pattern with a leading or middle slash is anchored at the clone root**
@@ -194,10 +210,13 @@ Every [U] and [P] call of `guard` in this document also checks:
 | `M:fixturesx/y` | `N` |
 | `M:x/myfixtures/y` | `N` |
 
+- [U] A file of the folder's own name, `M:tests`: `W` under TF = `["tests/**"]`, since `**` matches no component too, and `N` under TF = `["tests/"]` (M4, Fable's ruling of 19 Dec).
 - Runs: [U].
 
 **T-O4-13 The clone root never takes part in matching**
 - Verifies: M2, Z7, O4-A6.
+- [U] A pattern made only of `**` matches every change, since the matcher counts its base as a matched folder (M2, Fable's ruling of 19 Dec): TF = `["**/"]`, `["/**/"]`, `["**/**/"]`, `["**"]` and `["/**"]` each give `W` for `M:a.rs` at the root and for `M:x/a.rs`.
+- [U] The root's own components:
 
 | Clone root | Lists | Change | Expected |
 | --- | --- | --- | --- |
@@ -253,6 +272,15 @@ Every [U] and [P] call of `guard` in this document also checks:
 - **GP**: paths of 1 to 8 components over `a b A B é É ß ı İ K 0 1 - _ . space`, mixed with list parts (`tests`, `Tests`, `x_test.go`, `jest.config.ts`, `.github`, `workflows`, `fixtures`, `scripts`, `test.sh`) in random case, joined by `/` or `\`. One in ten is made malformed by a C4 form (T-O4-27) for the cases that want malformed paths.
 - **GRT**: `C:/w/c1`, `C:\w\c1`, `c:/W/C1`, `C:/w/fixtures`, `D:/r`, `C:/tests`.
 - **GR**: 0 to 5 run files, each the root joined to a GP path in random case and slash style, a path under `C:/w/c10`, `D:/w/c1` or `C:/other`, or the root itself.
+- Runs: [P].
+
+---
+
+**T-O4-54 The rewritten matcher gives the permission engine's answers as before**
+- Verifies: L3, O4-A16 (its implementation note), P2.1 R2, W5, W24.
+- [P] 20,000 seeded cases through the public engine: a user path rule with a generated pattern (relative, `/`, `~/` or drive-anchored, with `*`, `**`, `?`, classes and a trailing `/`) and a write to a generated path, of which all, some or none exists. A deny rule and an ask rule are among the reasons exactly when MATCH says so, and an allow rule exactly when MATCH, with W24's rule for anchored literals, says so.
+- [P] 5,000 seeded cases on a secret file: an allow rule unblocks it exactly when the pattern is an anchored literal that names it (W5).
+- Each property also fails when under a tenth of its cases match, or under a tenth don't.
 - Runs: [P].
 
 ---
@@ -484,7 +512,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 **T-O4-40 The surface only grows the flag**
 - Verifies: N1, N2, G2, G3.
 - Rank: `N` below `AD` below `W`; `F-` below `F+`.
-- [P] For a generated input, each of these never lowers the flag's rank or `raisesFloor`, and never removes a cause: adding an entry to either list; adding a run file; turning an edit fact on; making the clone root one PABS refuses; appending a change. (Adding a `checkConfig` entry can turn `AD` into `W`; adding a `testFiles` entry can turn `N` into `AD` or `W`; neither ever goes down.)
+- [P] For a generated input, each of these never lowers the flag's rank or `raisesFloor`, and never removes a cause (compared by path and status, since a cause's class may go from `tf` to `cc`): adding an entry to either list; adding a run file; turning an edit fact on; making the clone root one PABS refuses; appending a change. (Adding a `checkConfig` entry can turn `AD` into `W`; adding a `testFiles` entry can turn `N` into `AD` or `W`; neither ever goes down.)
 - Runs: [P].
 
 ---
@@ -613,31 +641,31 @@ Every [U] and [P] call of `guard` in this document also checks:
 
 ## Bare folder names (O4-T1)
 
-**T-O4-53 A bare folder name matches only a file of that name**
+**T-O4-53 A bare folder name matches a file of that name and what is below such a folder**
 - Verifies: M1, M4, O4-T1 (Paril, 18 Dec: (b), a hint line only; the matcher is unchanged).
-- [U] TF = `["tests"]`, CC = `[]`: `M:tests` (a file) gives `W`, class `tf`; `M:a/tests` (a file) gives `W` (no slash: any depth); `M:tests/x.rs`, `M:a/tests/x.rs` and `A:tests/new.rs` give `N`, all in `S2`.
-- [U] CC = `["node_modules"]`, TF = `[]`: `M:node_modules/.bin/eslint` gives `N`.
+- [U] TF = `["tests"]`, CC = `[]`: `M:tests` (a file) gives `W`, class `tf`; `M:a/tests` (a file) gives `W` (no slash: any depth); `M:tests/x.rs` and `M:a/tests/x.rs` give `W` and `A:tests/new.rs` gives `AD` (below a folder of that name); `M:tests2/x.rs` gives `N`.
+- [U] CC = `["node_modules"]`, TF = `[]`: `M:node_modules/.bin/eslint` gives `W`, class `cc`.
 - [U] TF = `["tests/"]` and TF = `["tests/**"]`, for contrast: `M:tests/x.rs` gives `W` under both.
-- If P2.1's matcher answers otherwise for any row, the matcher wins (M1) and the row is the test agent's to fix.
+- The rows below a folder said `N` until automation. P2.1's matcher covers a matched folder's contents whatever the pattern's form, so by M1 the matcher wins and the rows were wrong. M4 now says so, and O4-T1's hint is on hold until Paril rules again (Fable, 19 Dec).
 - Runs: [U].
 
 ---
 
 ## Count
 
-53 cases, T-O4-01 to T-O4-53. [U]: 03 to 07, 09 to 16, 18 to 38, 41, 43 to 48, 50 to 53 (some with [S], [P] or [R] parts); [P]: 07, 17, 39, 40, 42, 44, 49; [S]: 01, 02, 03, 04, 08, 50; [I]: 02; [R]: 02, 04, 08, 52. No case carries a PENDING tag: AGY-O4-P1 and O4-T1 were decided on 18 Dec.
+55 cases, T-O4-01 to T-O4-55. [U]: 03 to 07, 09 to 16, 18 to 38, 41, 43 to 48, 50 to 53, 55 (some with [S], [P] or [R] parts); [P]: 07, 17, 39, 40, 42, 44, 49, 54, 55; [S]: 01, 02, 03, 04, 08, 50; [I]: 02; [R]: 01, 02, 04, 08, 52. No case carries a PENDING tag: AGY-O4-P1 and O4-T1 were decided on 18 Dec.
 
 ## Coverage map (spec clause to cases)
 
 | Clause | Cases |
 | --- | --- |
-| L1 | 01, 17 (oracles in the crate) |
+| L1 | 01 |
 | L2 | 01, 45, SH-DET |
-| L3 | 02 |
+| L3 | 02, 54 |
 | L4 | 03 |
 | L5 | 01 |
 | I1 | 33, 37, SH-VERB |
-| I2 | 05, 06, 07, 08, 09, 52 |
+| I2 | 05, 06, 07, 08, 09, 52, 55 |
 | I3 | 22, 24 |
 | I4 | 21, 23 |
 | I5 | 35 |
@@ -692,11 +720,11 @@ Every [U] and [P] call of `guard` in this document also checks:
 | O4-A9 | 43 |
 | O4-A10 | 31 |
 | O4-A11 | 27 |
-| O4-A12 | 05, 07, 08 (` tests/**` and `tests/** ` in 05) |
+| O4-A12 | 05, 07, 08, 55 (` tests/**` and `tests/** ` in 05) |
 | O4-A13 | 44, 45, SH-DET |
 | O4-A14 | 47, 48 |
 | O4-A15 | 02 |
-| O4-A16 | 51 (52 is a measured case outside A16) |
+| O4-A16 | 51 (52 is a measured case outside A16), 54 (the matcher change its note asks for) |
 | O4-Q1 | 18, 25, 27 |
 | O4-Q2, O4-Q3, O4-Q6 | 35 (the facts); their bookkeeping is O3's |
 | O4-Q4 | 18, 21 (run files as given); building them is O3's |
@@ -719,7 +747,7 @@ Not covered here, by design: how O3 builds the edit facts and the run files (E1 
 ## Spec questions (ruled by Fable, 18 Dec)
 
 - **Q1** Which side of AGY-O4-P1 is the default: FOLLOWS AGY-O4-P1, which Paril decided on 18 Dec as (a): a path counts only when it matches `testFiles` and no `checkConfig` glob (T-O4-47 to 49).
-- **Q2** Paths below a no-slash pattern: TEST-ONLY. M1 and M4 are clear (P2.1's matcher, matched as a file, no resolver); the answers are pinned (T-O4-10). The user-facing gap became O4-T1, which Paril decided on 18 Dec as (b), a hint line only (T-O4-53).
+- **Q2** Paths below a no-slash pattern: TEST-ONLY. M1 and M4 are clear (P2.1's matcher, matched as a file, no resolver); the answers are pinned (T-O4-10). Automation found the pinned answers wrong: the matcher does cover what is below a folder such a pattern names (T-O4-10, T-O4-53). The user-facing gap became O4-T1, which Paril decided on 18 Dec as (b), a hint line only; its premise was this wrong answer, so the hint is on hold until he rules again (Fable, 19 Dec; T-O4-53).
 - **Q3** Paths in causes and sections: SETTLED as Z8 (G7, D2): carried exactly as given, keys only compare (SH-VERB, T-O4-15).
 - **Q4** Duplicate change entries: SETTLED as Z9 (D2): both kept, each once, each classed on its own (T-O4-46).
 - **Q5** Leading or trailing whitespace in an entry: SETTLED as Z10 (I2, O4-A12): refused by `validate_repo_glob` and so by the constructor; the caps stay O1's file checks (T-O4-05, 07, 09).
