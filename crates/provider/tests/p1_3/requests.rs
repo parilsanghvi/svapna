@@ -39,6 +39,7 @@ async fn sent(messages: Vec<Message>, system: &str, tools: Vec<ToolDeclaration>)
             retry: svapna_provider::RetryPolicy::Standard,
             deadline: None,
             thinking_level: None,
+            no_tool_calls: false,
         })
         .await;
     body_json(&h.requests()[0])

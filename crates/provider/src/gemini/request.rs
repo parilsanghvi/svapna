@@ -24,7 +24,7 @@ pub fn count_tokens_path(model: &str) -> String {
 /// The Decisions API path (A2 G1), pinned to v1beta.
 pub const DECISIONS_PATH: &str = "/v1beta/decisions";
 
-/// The `generateContent` body; `systemInstruction` and `tools` only when not empty (V27), `generationConfig` only with a level (TH1).
+/// The `generateContent` body; `systemInstruction` and `tools` only when not empty (V27), `toolConfig` only for a call with no tool calls (O3 E5), `generationConfig` only with a level (TH1).
 #[must_use]
 pub fn request_body(request: &CallRequest) -> Value {
     let mut body = Map::new();
@@ -40,6 +40,12 @@ pub fn request_body(request: &CallRequest) -> Value {
     }
     if !request.tools.is_empty() {
         body.insert("tools".to_owned(), tools(&request.tools));
+    }
+    if request.no_tool_calls {
+        body.insert(
+            "toolConfig".to_owned(),
+            json!({ "functionCallingConfig": { "mode": "NONE" } }),
+        );
     }
     if let Some(level) = &request.thinking_level {
         body.insert(
