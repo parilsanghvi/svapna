@@ -32,6 +32,7 @@ pub struct ChatHistory {
     user_starts: Vec<(u64, usize)>,
     displays: HashMap<String, String>,
     auto: crate::auto::AutoBook,
+    gate: crate::gate::GateBook,
 }
 
 /// The harness note a resume stores after its `taskState running` (P1.5 R3, W4).
@@ -269,6 +270,12 @@ impl ChatHistory {
         &self.auto
     }
 
+    /// The task's gate runs from the same records (O3 R5).
+    #[must_use]
+    pub fn gate(&self) -> &crate::gate::GateBook {
+        &self.gate
+    }
+
     fn close_model(&mut self) {
         if let Some(parts) = self.open_model.take()
             && !parts.is_empty()
@@ -309,6 +316,7 @@ impl ChatHistory {
     pub fn apply(&mut self, record: &Map<String, Value>) {
         self.tail.apply(record);
         self.auto.apply(record);
+        self.gate.apply(record);
         let text = |key: &str| record.get(key).and_then(Value::as_str).map(str::to_owned);
         let provider = record.get(PROVIDER_FIELD).filter(|v| !v.is_null()).cloned();
         match record.get("type").and_then(Value::as_str) {
