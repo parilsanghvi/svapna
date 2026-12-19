@@ -1,6 +1,6 @@
 # M5 the Memory page in the app: test cases (written from the spec, before any code)
 
-Test agent, 19 Dec 2026. Source: `docs/specs/m5-memory-view.md`, first written at 5efa742, aligned at 2e7cf2a with Fable's rulings on this document's questions (`E:\svapna-scratch\v2-plans\fable-m4m5-testq.md`, section 2, and M1's Q42, which lets a history entry have no time), and at d268111 with Paril's answers of 19 Dec, on branch `claude/project-thread-axxeo8-m5spec`, worktree `E:\svapna-scratch\v2-m5`, read in full, with "Settled by the reviewer", "Decided by Paril (19 Dec)" and the appendix.
+Test agent, 19 Dec 2026. Source: `docs/specs/m5-memory-view.md`, first written at 5efa742, aligned at 2e7cf2a with Fable's rulings on this document's questions (`E:\svapna-scratch\v2-plans\fable-m4m5-testq.md`, section 2, and M1's Q42, which lets a history entry have no time), at d268111 with Paril's answers of 19 Dec, and at 22f43ad with SQ28, on branch `claude/project-thread-axxeo8-m5spec`, worktree `E:\svapna-scratch\v2-m5`, read in full, with "Settled by the reviewer", "Decided by Paril (19 Dec)" and the appendix.
 
 Also read:
 
@@ -25,7 +25,7 @@ All four are decided as recommended, so nothing here waits on him.
 
 TR-17, and any string added after he was asked, gets its look with each PR's screenshots (T-M5-161). He has not reviewed the spec's content or these cases. All strings sit in one copy table in the test files, so a later edit changes that table and no case. DR-1 and DR-2 are Q22's words.
 
-**SQn** names a ruling in "Spec questions: rulings" at the end. One small one, SQ28, is open.
+**SQn** names a ruling in "Spec questions: rulings" at the end. None is open.
 
 ## Conventions used by every case
 
@@ -1423,6 +1423,7 @@ Every [A] case also checks, at its end:
 - [A] Under HELD and while disconnected, TR-16's entries open their forms, with Save off. Under HELD, TR-16 stands below the card or SN-3 and above the list, with the same three.
 - [A] Under UNAV(`ioFailed`) and HELD0, where there is no list, TR-16 lists every draft of the scope, the Edit draft of A2 included, and each opens its form with its text and Save off. It stands below SN-4 and SN-3 on p1's page, and below UN and CARD on the user page, which lists the user scope's drafts. With no draft in the scope, TR-16 isn't there (SQ26).
 - [A] An Add draft whose title is empty, and one whose title is white space only: the entry reads exactly "A new memory with no title yet" (TR-17), in the muted style, and opens the form with its other text. A title typed there replaces TR-17 with the title, unmuted. A typed title with U+202E is shown escaped.
+- [A] An Edit draft of A1, deleted elsewhere, on p1's list, an Edit draft of A2 under UNAV(`ioFailed`), and a Restore draft in both. Each with its title box emptied, then white space only, then changed to other text: the entry always shows the stored title the draft started from, drawn as a title and not muted. TR-17 and the box's text are never in it. Opening it shows the box as it was left. A stored title with U+202E is shown escaped (SQ28).
 - Runs: [A]. M5b.
 
 **T-M5-163 Save on the link and Group forms**
@@ -1597,7 +1598,7 @@ Every [A] case also checks, at its end:
 
 ## Spec questions: rulings
 
-Fable, 19 Dec 2026 (`E:\svapna-scratch\v2-plans\fable-m4m5-testq.md`, section 2), applied in the spec at 2e7cf2a, and SQ26 and SQ27 at e1a4c1a. All are on Paril's veto list. "Changed" and "confirmed" are about the default this document tested first.
+Fable, 19 Dec 2026 (`E:\svapna-scratch\v2-plans\fable-m4m5-testq.md`, section 2), applied in the spec at 2e7cf2a, SQ26 and SQ27 at e1a4c1a, and SQ28 at 22f43ad. All are on Paril's veto list. "Changed" and "confirmed" are about the default this document tested first.
 
 | | Ruling | Cases |
 | --- | --- | --- |
@@ -1626,13 +1627,8 @@ Fable, 19 Dec 2026 (`E:\svapna-scratch\v2-plans\fable-m4m5-testq.md`, section 2)
 | SQ23 | **Confirmed.** `more` above 0 doesn't turn Accept off | 60 |
 | SQ24 | **Changed.** Divider links work while `starting` (LD-2) and while disconnected (LD6) | 158 |
 | SQ25 | **Confirmed.** Times are local, as the chat's dividers show them | 44 to 46, 49 |
-| SQ26 | **Confirmed.** "Unsaved drafts" shows in every state, also where no list is drawn, and there it lists every draft of the scope. A blank title is named by TR-17 | 162 |
+| SQ26 | **Confirmed.** "Unsaved drafts" shows in every state, also where no list is drawn, and there it lists every draft of the scope. An Add draft with a blank title is named by TR-17 | 162 |
 | SQ27 | **Confirmed.** "Found" needs the file and, if the reference has one, the symbol. An unchecked symbol gives the line for its cause | 42 |
+| SQ28 | **Ruled.** TR-17 names only an Add draft with a blank title. An Edit or Restore draft is named by the stored title it started from, whatever its title box holds, drawn as a title | 162 |
 
 From M1's questions, **Q42:** a history entry whose commit is too large has no time, and shows ND-52 alone (T-M5-44).
-
-### Open
-
-| | Question | Tested now |
-| --- | --- | --- |
-| SQ28 | **TR-17 on a draft that isn't new (FM6).** "A draft with a blank title is named by TR-17" also takes in an Edit draft whose title box was emptied, but "A new memory with no title yet" is untrue of it. Should it show the memory's stored title? | TR-17 on Add drafts only (T-M5-162) |
