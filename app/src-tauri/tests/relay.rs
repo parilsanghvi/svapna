@@ -1626,6 +1626,54 @@ async fn t_p26_49_61_l1_methods() {
     assert!(again.get("error").is_some() || again.get("result").is_some());
 }
 
+/// T-O1-69 (O1 P7, P2.6 L1): the relay passes the three project config methods, and the daemon answers them as it does over its own pipe.
+#[tokio::test]
+async fn t_o1_69_project_config_methods() {
+    let d = D::start("o1r69");
+    let f = F0::new("o1r69");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    let chat = create(&r, &f.repo).await;
+    let project = d.meta(&chat)["projectId"].clone();
+    let get = json!({ "projectId": project });
+    let got = r
+        .relay
+        .request("projectConfig.get", get.clone())
+        .await
+        .expect("get");
+    assert_eq!(got["status"]["exists"], false);
+    let set = json!({ "projectId": project, "baseHash": null, "config": got["config"] });
+    let written = r
+        .relay
+        .request("projectConfig.set", set)
+        .await
+        .expect("set");
+    let ack = json!({ "projectId": project, "hash": written["hash"] });
+    let ack = r
+        .relay
+        .request("projectConfig.acknowledge", ack)
+        .await
+        .expect("acknowledge");
+    assert_eq!(ack, json!({}));
+    let raw = d
+        .client()
+        .await
+        .call("projectConfig.get", get.clone())
+        .await;
+    let relayed = r
+        .relay
+        .request("projectConfig.get", get)
+        .await
+        .expect("get");
+    assert_eq!(relayed, raw["result"]);
+    assert_eq!(relayed["status"]["hash"], written["hash"]);
+    for m in ["daemon.shutdown", "provider.setKey", "projectConfig.status"] {
+        let e = r.relay.request(m, json!({})).await.expect_err(m);
+        assert_eq!(e.code, -32601, "{m}");
+    }
+}
+
 /// T-P2.6-50, 61 (P2.6 L1, N2): the window's allow-list and the relay's hold the same 21 methods.
 #[test]
 fn t_p26_50_lists_agree() {
@@ -1646,8 +1694,8 @@ fn t_p26_50_lists_agree() {
     assert_eq!(window, relay);
     assert_eq!(
         relay.len(),
-        24,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack and A3's autoNotice.acknowledge and permission.scriptText"
+        27,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, A3's autoNotice.acknowledge and permission.scriptText, and O1 P7's three"
     );
     for m in [
         "permission.answer",
@@ -1658,6 +1706,9 @@ fn t_p26_50_lists_agree() {
         "task.markDone",
         "task.close",
         "task.discard",
+        "projectConfig.get",
+        "projectConfig.set",
+        "projectConfig.acknowledge",
     ] {
         assert!(relay.contains(&m), "{m}");
     }
