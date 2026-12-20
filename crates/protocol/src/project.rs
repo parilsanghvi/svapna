@@ -173,6 +173,8 @@ pub enum InvalidParamsReason {
     ReadOnly,
     /// `task.bringBack`: the chat has no finished task waiting to be brought back (P2.8 H3).
     NoTaskToBringBack,
+    /// `gate.answer`: the card is not the chat's pending one (O3 P4).
+    UnknownCard,
     /// `autoNotice.acknowledge`: the version is not the current notice's (A3 M5).
     StaleNotice,
     /// `autoNotice.acknowledge`, `projectConfig.*`: no project has that id (A3 M5, O1 P5).
@@ -189,6 +191,10 @@ pub enum InvalidParamsReason {
     ConfigUnreadable,
     /// `projectConfig.set`: a value breaks a rule, named in `data.field`, or the file would be over 1 MiB (O1 W5).
     InvalidConfig,
+    /// The chat is an onboarding chat, which takes no message, mode or task action (O7 H3 to H5).
+    OnboardingChat,
+    /// `onboarding.start`: the project already has an active onboarding chat (O7 G2).
+    OnboardingRunning,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).

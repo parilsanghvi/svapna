@@ -819,7 +819,7 @@ export function reportCopy(
   return `${String(n)} changed ${n === 1 ? "file" : "files"} copied in, ${sizeCopy(bytes)}`;
 }
 
-export const SKIP_COPY: Record<CopySkipReason, string> = {
+export const SKIP_COPY: Partial<Record<CopySkipReason, string>> = {
   secret: "may hold secrets",
   link: "a link",
   hardLink: "a hard link",

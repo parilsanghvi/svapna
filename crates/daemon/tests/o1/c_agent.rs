@@ -125,7 +125,7 @@ async fn t84_allowed_write_is_held() {
     }
 }
 
-/// T-O1-04, 89, 91 (C1, N6, R1, R3): config files in the repo are never read, the repo and the clone stay as they were, no chat records anything, and only the two files per project are new under svapna home.
+/// T-O1-04, 89, 91 (C1, N6, R1, R3): config files in the repo are never read, the repo and the clone stay as they were, the chat gains only O3 W3's edit facts for its open task, and only the two files per project are new under svapna home.
 #[tokio::test]
 async fn t89_nothing_else_is_written() {
     let l = L::new("t89");
@@ -143,8 +143,10 @@ async fn t89_nothing_else_is_written() {
                 !rel.starts_with("daemon") && !rel.starts_with("logs")
             })
             .filter(|(path, _)| !path.to_string_lossy().contains(".config."))
+            .filter(|(path, _)| !path.ends_with("tasks.jsonl"))
             .collect()
     };
+    let tasks = l.d.tasks(&chat);
     let before = (snap(&l.w.repo), snap(&clone), home(&l));
     assert_eq!(get(&mut c, &p).await["config"]["gateRetries"], 2);
     let r = set(&mut c, &p, &Value::Null, &values(&small())).await;
@@ -162,6 +164,23 @@ async fn t89_nothing_else_is_written() {
     assert_eq!(after.0, before.0, "the repo");
     assert_eq!(after.1, before.1, "the clone");
     assert_eq!(after.2, before.2, "svapna home");
+    let facts = l.d.tasks(&chat);
+    assert_eq!(facts[..tasks.len()], tasks);
+    let mut facts: Vec<_> = facts[tasks.len()..]
+        .iter()
+        .map(|r| (r["type"].clone(), r["taskId"].clone(), r["edit"].clone()))
+        .collect();
+    // W3 may store each outside edit or only the first: both tell the guard the same.
+    facts.dedup();
+    let fact = |edit: &str| {
+        (
+            json!("configEdited"),
+            tasks[0]["taskId"].clone(),
+            json!(edit),
+        )
+    };
+    let want = ["inApp", "outside", "inApp"].map(fact);
+    assert_eq!(facts, want, "O3 W3");
     let mut configs: Vec<String> = std::fs::read_dir(l.projects())
         .expect("projects")
         .flatten()

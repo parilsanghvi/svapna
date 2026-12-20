@@ -64,6 +64,8 @@ pub struct Services {
     pub shell: Option<Arc<svapna_agent::shell::Shell>>,
     /// Test-only inputs for Auto (A3); empty in the product.
     pub auto: AutoSetup,
+    /// Test-only hooks for the gate (O3); empty in the product.
+    pub gate: svapna_agent::gate::GateSeams,
 }
 
 /// A gate queued resumes wait behind until it opens (P1.5 W6, test-only).
@@ -132,6 +134,7 @@ impl Services {
                 .join(svapna_agent::workspace::CLONES_FOLDER),
             shell: None,
             auto: AutoSetup::default(),
+            gate: svapna_agent::gate::GateSeams::default(),
         })
     }
 }
@@ -358,6 +361,10 @@ fn make_shared(
     let config_hub = Arc::clone(&chats);
     project_configs.set_status_listener(Arc::new(move |status| {
         project_config::broadcast_status(&config_hub, status);
+    }));
+    let facts_store = Arc::clone(&store);
+    project_configs.add_listener(Arc::new(move |event| {
+        project_config::store_task_facts(&facts_store, event);
     }));
     let shared = Arc::new(conn::Shared {
         token,

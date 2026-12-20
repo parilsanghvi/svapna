@@ -64,6 +64,7 @@ async fn t113_t121_create_and_list() {
             "chatId",
             "createdAt",
             "folder",
+            "kind",
             "lastActivityAt",
             "lastSeq",
             "mode",
@@ -74,7 +75,7 @@ async fn t113_t121_create_and_list() {
             "state",
             "workspaceState"
         ],
-        "P1.6 sidebar: no title before a user message"
+        "P1.6 sidebar: no title before a user message; O7 P2: every chat says its kind"
     );
     assert_eq!(chats[0]["projectPath"], f.repo.display().to_string());
     assert_eq!(chats[0]["lastActivityAt"], chats[0]["createdAt"]);

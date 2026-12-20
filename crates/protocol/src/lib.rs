@@ -4,6 +4,7 @@ mod auto;
 mod chat;
 mod envelope;
 mod error;
+mod gate;
 mod permission;
 mod project;
 mod project_config;
@@ -20,7 +21,7 @@ pub use auto::{
 };
 pub use chat::{
     BringBackHeldReason, ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult,
-    ChatEvent, ChatGetParams, ChatGetResult, ChatInfo, ChatListParams, ChatListResult,
+    ChatEvent, ChatGetParams, ChatGetResult, ChatInfo, ChatKind, ChatListParams, ChatListResult,
     ChatQueueChangedParams, ChatQueueParams, ChatQueueResult, ChatResumeParams, ChatResumeResult,
     ChatSendParams, ChatSendResult, ChatState, ChatStateChangedParams, ChatSubscribeParams,
     ChatSubscribeResult, ChatToolResultParams, ChatToolResultResult, ChatUnqueueParams,
@@ -35,6 +36,12 @@ pub use envelope::{
     SuccessResponse,
 };
 pub use error::ErrorCode;
+pub use gate::{
+    GateAnswerParams, GateAnswerResult, GateCardAnswer, GateCause, GateChange, GateCheck,
+    GateCheckResult, GateConfigEdit, GateFailed, GateFlag, GateLayer, GateLayerKind,
+    GateLayerState, GateNotRunReason, GatePathStatus, GatePlan, GateResult, GateSurface,
+    GateSurfaceClass, TaskGate,
+};
 pub use permission::{
     ChatMode, ChatSetModeParams, ChatSetModeResult, PermissionAnswer, PermissionAnswerParams,
     PermissionAnswerResult, PermissionReason, RuleChange, RuleChangeKind, RulesAcknowledgeParams,
@@ -52,14 +59,16 @@ pub use project_config::{
     MAX_COMMAND_CHARS, MAX_CRITERIA_CHARS, MAX_FOLDER_CHARS, MAX_GATE_RETRIES, MAX_GLOB_CHARS,
     MAX_GLOBS, MAX_INSTALL_CHARS, MAX_TIMEOUT_MINUTES, MIN_TIMEOUT_MINUTES, ProjectCheck,
     ProjectConfig, ProjectConfigAcknowledgeParams, ProjectConfigAcknowledgeResult,
-    ProjectConfigGetParams, ProjectConfigGetResult, ProjectConfigSetParams, ProjectConfigSetResult,
-    ProjectConfigState, ProjectConfigStatusParams, ReviewLevel,
+    ProjectConfigGetParams, ProjectConfigGetResult, ProjectConfigProposal, ProjectConfigSetParams,
+    ProjectConfigSetResult, ProjectConfigState, ProjectConfigStatusParams, ProposedCheck,
+    ReviewLevel,
 };
 pub use secret::Secret;
 pub use version::{BuildVersion, DaemonAge, daemon_age};
 pub use workspace::{
     ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatWorkspaceParams, CopyReport,
-    CopySkip, CopySkipReason, KeptReason, ReadOnlyReason, TaskFlag, WorkspaceKind, WorkspaceState,
+    CopySkip, CopySkipReason, IgnoredCopyReport, KeptReason, ReadOnlyReason, TaskFlag,
+    WorkspaceKind, WorkspaceState,
 };
 
 use serde::{Deserialize, Serialize};
@@ -147,6 +156,8 @@ pub mod method {
     pub const TASK_DISCARD: &str = "task.discard";
     /// Brings a chat's finished tasks not yet brought back into the user's checkout (P2.8 H3).
     pub const TASK_BRING_BACK: &str = "task.bringBack";
+    /// Answers a pending gate card (O3 P4).
+    pub const GATE_ANSWER: &str = "gate.answer";
     /// Acknowledges a project's Auto risk notice (A3 M5).
     pub const AUTO_NOTICE_ACKNOWLEDGE: &str = "autoNotice.acknowledge";
     /// The notification of a project's acknowledged notice version (A3 M5).

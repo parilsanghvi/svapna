@@ -392,6 +392,7 @@ async fn t16_budget_on_what_is_sent() {
         retry: svapna_provider::RetryPolicy::Standard,
         deadline: None,
         thinking_level: None,
+        no_tool_calls: false,
     });
     let f = est(&full["contents"]);
     assert!(f > s + 10_000, "S {s}, F {f}");
@@ -547,7 +548,7 @@ async fn t22_repair_adds_the_note_once() {
                 let text = std::fs::read_to_string(&p).expect("tasks");
                 std::fs::write(
                     &p,
-                    text.replace("\"systemPromptVersion\":5", "\"systemPromptVersion\":3"),
+                    text.replace("\"systemPromptVersion\":6", "\"systemPromptVersion\":3"),
                 )
                 .expect("version 3");
             }

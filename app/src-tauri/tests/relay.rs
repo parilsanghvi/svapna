@@ -1674,7 +1674,7 @@ async fn t_o1_69_project_config_methods() {
     }
 }
 
-/// T-P2.6-50, 61 (P2.6 L1, N2): the window's allow-list and the relay's hold the same 21 methods.
+/// T-P2.6-50, 61 (P2.6 L1, N2): the window's allow-list and the relay's hold the same methods.
 #[test]
 fn t_p26_50_lists_agree() {
     let ts = std::fs::read_to_string(
@@ -1694,8 +1694,8 @@ fn t_p26_50_lists_agree() {
     assert_eq!(window, relay);
     assert_eq!(
         relay.len(),
-        27,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, A3's autoNotice.acknowledge and permission.scriptText, and O1 P7's three"
+        28,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, and O3 P8's gate.answer"
     );
     for m in [
         "permission.answer",
@@ -1709,6 +1709,7 @@ fn t_p26_50_lists_agree() {
         "projectConfig.get",
         "projectConfig.set",
         "projectConfig.acknowledge",
+        "gate.answer",
     ] {
         assert!(relay.contains(&m), "{m}");
     }

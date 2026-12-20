@@ -12,7 +12,7 @@ use svapna_policy::ShellKind;
 use svapna_protocol::{
     AUTO_NOTICE_VERSION, AUTO_RELEASED, AutoAvailability, AutoDegraded,
     AutoNoticeAcknowledgeParams, AutoNoticeAcknowledgeResult, AutoNoticeStatusParams,
-    ChatAutoDegradedParams, ChatMode, InvalidParamsReason, PermissionScriptTextParams,
+    ChatAutoDegradedParams, ChatKind, ChatMode, InvalidParamsReason, PermissionScriptTextParams,
     PermissionScriptTextResult, ProjectConfigState, ScriptView, WorkspaceState, method,
 };
 use svapna_store::{ChatId, ProjectId, Store};
@@ -54,6 +54,15 @@ pub enum NewChatKind {
     Normal,
     /// An onboarding chat (O7).
     Onboarding,
+}
+
+impl From<NewChatKind> for ChatKind {
+    fn from(kind: NewChatKind) -> Self {
+        match kind {
+            NewChatKind::Normal => Self::Chat,
+            NewChatKind::Onboarding => Self::Onboarding,
+        }
+    }
 }
 
 /// Why a new chat didn't take its project's default mode (O8 R2).

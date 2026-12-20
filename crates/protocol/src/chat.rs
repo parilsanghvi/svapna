@@ -9,7 +9,11 @@ use crate::auto::{
     AutoAvailability, AutoClass, AutoDegraded, AutoOutcome, AutoStage, PromptStop, ScriptPin,
     ScriptView, TaskUsage,
 };
+use crate::gate::{
+    GateCardAnswer, GateFailed, GateLayer, GateLayerKind, GatePlan, GateResult, TaskGate,
+};
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
+use crate::project_config::ProjectConfigProposal;
 use crate::workspace::{TaskFlag, WorkspaceState};
 
 /// Params of `chat.create` (M1): the folder the chat works in.
@@ -75,6 +79,18 @@ pub enum ChatState {
     Interrupted,
 }
 
+/// What a chat is for, set when it is created (O7 H1, P2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ChatKind {
+    /// A chat with the user.
+    #[default]
+    Chat,
+    /// The one run that drafts a project's checks (O7).
+    Onboarding,
+}
+
 /// One chat's meta (M3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -86,6 +102,9 @@ pub struct ChatInfo {
     pub project_id: String,
     /// The folder it works in, as picked.
     pub folder: String,
+    /// What it is for (O7 P2); an older daemon's chats are all `chat`.
+    #[serde(default)]
+    pub kind: ChatKind,
     /// Its state.
     pub state: ChatState,
     /// When it was created, RFC 3339 in UTC.
@@ -215,7 +234,7 @@ pub enum RetryingReason {
 pub enum TaskRunState {
     /// The loop is running.
     Running,
-    /// The model ended its turn with no tool call.
+    /// The model ended its turn with no tool call, or the checks wait for the project's settings (O3 P7).
     Waiting,
     /// The run stopped; `reason` says why.
     Stopped,
@@ -247,13 +266,15 @@ pub enum TaskClosedAs {
     Abandoned,
 }
 
-/// Which end-of-task checks ran (P2.5 C1); none until the gate exists.
+/// Whether the task's checks ran (P2.5 C1, O3 P1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum TaskChecks {
     /// No checks ran.
     NoneRan,
+    /// A gate run of the task passed or failed; `gate` has the results.
+    Ran,
 }
 
 /// What a harness note is for (P2.5 R1, Q7); absent for P1.5's resume notes.
@@ -269,6 +290,14 @@ pub enum HarnessNoteKind {
     Discarded,
     /// `finish_task` closed the task: its changed files, for the next task (CH1).
     Handoff,
+    /// The user let the agent try again after the last failed checks (O3 E6); it starts a run.
+    GateRetry,
+    /// The agent is asked for a plan before the gate card (O3 E5).
+    PlanRequest,
+    /// The listing an onboarding run starts from (O7 X3).
+    OnboardingListing,
+    /// An onboarding run's next call is its last (O7 R7).
+    OnboardingLastCall,
 }
 
 /// Why a run stopped (L7, V3, C5, K2): `taskState stopped`'s `reason` and the `error` event's `kind`.
@@ -304,6 +333,8 @@ pub enum StopReason {
     InterruptedByRestart,
     /// `finish_task`'s commit failed; the task stays open (P2.5 C5).
     CommitFailed,
+    /// An onboarding run reached a limit with no proposal, or could not start (O7 R9, H10).
+    OnboardingLimit,
 }
 
 /// Params of `chat.cancel` (P1.5 S1).
@@ -747,6 +778,68 @@ pub enum ChatEvent {
         /// The new mode.
         mode: ChatMode,
     },
+    /// The project's checks start on the task; stored before anything of the run (O3 D2).
+    GateStarted {
+        /// The task.
+        task_id: String,
+        /// The task's gate run, from 1.
+        run: u32,
+        /// The `finish_task` call it belongs to.
+        call_id: String,
+    },
+    /// A check is about to start (O3 P3).
+    GateProgress {
+        /// The task.
+        task_id: String,
+        /// The gate run.
+        run: u32,
+        /// The check's layer.
+        layer: GateLayerKind,
+        /// The check's name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// Its place among the layer's checks, from 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<u32>,
+        /// How many checks the layer has.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        count: Option<u32>,
+    },
+    /// A gate run ended; exactly one per `gateStarted` (O3 D3).
+    GateFinished {
+        /// The task.
+        task_id: String,
+        /// The gate run.
+        run: u32,
+        /// How it ended.
+        result: GateResult,
+        /// The layers that started; empty for `cutOff`.
+        layers: Vec<GateLayer>,
+        /// What failed, for `failed`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failed: Option<GateFailed>,
+    },
+    /// The task's failed runs passed its allowance, so the user decides (O3 E4, P4).
+    GateCard {
+        /// The task.
+        task_id: String,
+        /// The card, answered with `gate.answer`.
+        card_id: String,
+        /// The task's failed runs.
+        failed_runs: u32,
+        /// How many of them could go back to the agent.
+        allowance: u32,
+        /// Whether a plan is above the card; absent unless the project asks for one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plan: Option<GatePlan>,
+    },
+    /// The user answered a gate card, or wrote a message instead (O3 E6 to E9).
+    GateCardAnswered {
+        /// The card.
+        card_id: String,
+        /// The answer.
+        answer: GateCardAnswer,
+    },
     /// A task was closed and its changes committed: the close's commit point (P2.5 C1).
     TaskFinished {
         /// The task.
@@ -760,8 +853,11 @@ pub enum ChatEvent {
         commit: Option<String>,
         /// How many paths the commit changed.
         files_changed: u32,
-        /// Which checks ran.
+        /// Whether checks ran.
         checks: TaskChecks,
+        /// The checks' results, exactly when `checks` is `ran` (O3 P1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gate: Option<TaskGate>,
         /// The commit's flags (P2.2 K6).
         flags: Vec<TaskFlag>,
         /// The task's model usage, agent and judge apart (A3 U2).
@@ -804,6 +900,15 @@ pub enum ChatEvent {
         /// The folder holding files svapna found changed while putting the checkout back, saved before the restore (Q2).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         saved_to: Option<String>,
+    },
+    /// An onboarding run drafted a project config; nothing is written from it (O7 P4, W1).
+    OnboardingProposal {
+        /// The onboarding task.
+        task_id: String,
+        /// The `propose_project_config` call that passed.
+        call_id: String,
+        /// The proposal, exactly as given.
+        proposal: ProjectConfigProposal,
     },
 }
 

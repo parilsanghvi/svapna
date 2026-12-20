@@ -13,7 +13,8 @@ async fn go(d: &D, c: &mut Client, chat: &str) -> Vec<(u64, Value)> {
 const PV2: &str = "- Put calls that don't depend on each other in the same turn: read the files you need together, create several new files in one turn, and run a check alongside other work. Calls in one turn run in the order you give them. Keep a turn to a size you can finish in one answer; split a very large batch over two turns.";
 const PV3: &str = "- Call `finish_task` once what the user asked for is done, including when you have answered their question. You can make it the last call of the same turn as your final check: it runs only if every earlier call in that turn succeeded, and otherwise it isn't run and you carry on.";
 const CP1: &str = "- After a task is finished, file contents and long results from earlier tasks are shortened. Read a file again before you edit it or rely on it.";
-const PT1: &str = "Ends the task once the user's request is done, including a question you have answered: svapna commits the task's changes as one commit. Don't call it to pause or to ask the user something; just reply instead. You can make it the last call of the same turn as your final check; it runs only if every earlier call in that turn succeeded.";
+/// PT1 as O0-P 3a replaced it.
+const PT1: &str = "Ends the task once the user's request is done, including a question you have answered. When the task changed files, svapna first runs the project's checks, if it has any; if one fails, you get the reason and the task stays open. Then svapna commits the task's changes as one commit. Don't call it to pause or to ask the user something; just reply instead. You can make it the last call of the same turn as your final check; it runs only if every earlier call in that turn succeeded.";
 
 /// The names of the `functionResponse` parts in a request's last content, in order.
 fn last_responses(req: &Req) -> Vec<String> {
@@ -220,7 +221,7 @@ async fn t11_no_call_cap() {
     assert!(rs.iter().all(|r| r.1 == "ok"), "{rs:?}");
 }
 
-/// T-PV-15 a, b (PR1, H3): a new task records version 4; a task opened under version 3 keeps its record when continued, is sent the new prompt, and the next new task records 4.
+/// T-PV-15 a, b (PR1, H3): a new task records the shipped version (6 since O0-P); a task opened under version 3 keeps its record when continued, is sent the new prompt, and the next new task records 6.
 #[tokio::test]
 async fn t15_versions_in_records() {
     let w = world("pv15");
@@ -232,7 +233,7 @@ async fn t15_versions_in_records() {
     let t = task_of(&go(&d, &mut c, &chat).await);
     let open = trecs(&d, &chat, "");
     assert_eq!(open.len(), 1);
-    assert_eq!(open[0]["systemPromptVersion"], 5, "a: 5 since A3 T2");
+    assert_eq!(open[0]["systemPromptVersion"], 6, "a: 6 since O0-P");
     drop(c);
     let id = chat.clone();
     let d = crash_at(&w, d, &opts, |home: &Path| {
@@ -240,7 +241,7 @@ async fn t15_versions_in_records() {
         let text = std::fs::read_to_string(&p).expect("tasks");
         std::fs::write(
             &p,
-            text.replace("\"systemPromptVersion\":5", "\"systemPromptVersion\":3"),
+            text.replace("\"systemPromptVersion\":6", "\"systemPromptVersion\":3"),
         )
         .expect("seed version 3");
     })
@@ -263,5 +264,5 @@ async fn t15_versions_in_records() {
     let _ = go(&d, &mut c, &chat).await;
     let open = trecs(&d, &chat, "");
     assert_eq!(open.len(), 2);
-    assert_eq!(open[1]["systemPromptVersion"], 5, "the next task");
+    assert_eq!(open[1]["systemPromptVersion"], 6, "the next task");
 }

@@ -126,6 +126,23 @@ impl TestDaemon {
         parts: TestParts,
         options: TestOptions,
     ) -> io::Result<Self> {
+        Self::start_with_gate(
+            home,
+            parts,
+            options,
+            svapna_agent::gate::GateSeams::default(),
+        )
+    }
+
+    /// As [`TestDaemon::start_with_options`], with the gate's test hooks (O3).
+    /// # Errors
+    /// As for [`TestDaemon::start`].
+    pub fn start_with_gate(
+        home: &Path,
+        parts: TestParts,
+        options: TestOptions,
+        gate: svapna_agent::gate::GateSeams,
+    ) -> io::Result<Self> {
         let TestOptions {
             global_excludes,
             clones_root,
@@ -165,6 +182,7 @@ impl TestDaemon {
                 elevated: Some(false),
                 ..crate::AutoSetup::default()
             }),
+            gate,
         };
         let (listener, shared) = make_shared(bound, services, shutdown);
         let task = tokio::spawn({

@@ -18,7 +18,13 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
     match record_type {
         "partEnd" => &[PROVIDER_FIELD, TEXT_FIELD],
         "toolCall" => &[PROVIDER_FIELD],
-        "toolResult" => &[MODEL_COPY_FIELD, crate::auto::book::ACTION_FIELD],
+        "toolResult" => &[
+            MODEL_COPY_FIELD,
+            crate::auto::book::ACTION_FIELD,
+            crate::gate::GATE_FIELD,
+        ],
+        "gateStarted" => &crate::gate::STARTED_FIELDS,
+        "gateCardAnswered" => &crate::gate::ANSWERED_FIELDS,
         "autoVerdict" => &[
             crate::auto::book::VERDICT_KEY_FIELD,
             crate::auto::book::VERDICT_SUMMARY_FIELD,

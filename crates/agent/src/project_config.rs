@@ -3,6 +3,7 @@
 mod changes;
 mod edit;
 mod file;
+mod summary;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,8 @@ use svapna_store::{
 
 use crate::rules::sha256_hex;
 use file::{BOM, MAX_FILE_BYTES, Parsed, wire_name};
+
+pub use summary::{CUT_MARKER, project_config_summary};
 
 /// The state file's format version (H2).
 const STATE_VERSION: u64 = 1;
@@ -284,6 +287,11 @@ fn state_bytes(hash: &str, text: &str) -> Vec<u8> {
     .unwrap_or_default();
     bytes.push(b'\n');
     bytes
+}
+
+/// The first rule `config` breaks as a new file, its size included, as `set` checks it (W5; O7 T4).
+pub(crate) fn new_file_problem(config: &ProjectConfig) -> Option<ConfigProblem> {
+    file::parse(file::new_file(config).as_bytes()).err()
 }
 
 /// The file's new text for `config`, checked to read back as it (W5, W6, Z5).

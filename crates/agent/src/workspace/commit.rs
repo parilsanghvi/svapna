@@ -56,6 +56,7 @@ pub(crate) struct InClone<'a> {
 }
 
 /// What [`InClone::stage`] made: the tree, what it left out, and the start's tree (perf Z2.5).
+#[derive(Debug, Clone)]
 pub(crate) struct Staged {
     pub(crate) tree: String,
     pub(crate) skipped: Vec<SkippedPath>,
@@ -408,6 +409,10 @@ impl<'a> InClone<'a> {
                 Err(_) => {}
             }
         }
+        let (adds, copied) = self.split_copied(adds)?;
+        if !copied.is_empty() {
+            self.flag(TaskFlag::CopiedPathLeftOut);
+        }
         let mut dirty_args = vec![
             "diff-files".to_owned(),
             "-z".to_owned(),
@@ -736,6 +741,48 @@ impl<'a> InClone<'a> {
         Ok(out)
     }
 
+    /// Splits off the paths that are a copied ignored item or inside one and not in the baseline commit's tree, letter case ignored; no tree svapna takes holds those (O2 I12).
+    pub(crate) fn split_copied(
+        &self,
+        paths: Vec<String>,
+    ) -> Result<(Vec<String>, Vec<String>), WorkspaceError> {
+        let items: std::collections::HashSet<String> = self
+            .record
+            .copied_items
+            .iter()
+            .flatten()
+            .map(|item| item.to_lowercase())
+            .collect();
+        let (copied, mut kept): (Vec<String>, Vec<String>) = paths
+            .into_iter()
+            .partition(|path| !items.is_empty() && is_or_is_below(&items, path));
+        if copied.is_empty() {
+            return Ok((kept, copied));
+        }
+        let in_baseline = match &self.record.baseline_commit {
+            Some(commit) => self
+                .must(
+                    self.at(),
+                    Call::new([
+                        "ls-tree",
+                        "-r",
+                        "-z",
+                        "--name-only",
+                        "--full-tree",
+                        commit.as_str(),
+                    ]),
+                    "the baseline tree could not be listed",
+                )?
+                .nul_list(),
+            None => Vec::new(),
+        };
+        let in_baseline = Tracked::new(&in_baseline);
+        let (tracked, copied): (Vec<String>, Vec<String>) =
+            copied.into_iter().partition(|p| in_baseline.is_file(p));
+        kept.extend(tracked);
+        Ok((kept, copied))
+    }
+
     /// Drops the paths git ignores, as git itself decides (M4).
     fn not_ignored(&self, paths: &[String]) -> Result<Vec<String>, WorkspaceError> {
         if paths.is_empty() {
@@ -850,6 +897,16 @@ impl<'a> InClone<'a> {
         )?))
     }
 
+    fn files_of(&self, commit: &str) -> Result<Vec<String>, WorkspaceError> {
+        Ok(self
+            .must(
+                self.at(),
+                Call::new(["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit]),
+                "the start tree could not be listed",
+            )?
+            .nul_list())
+    }
+
     /// A commit's patch id by K7: its diff against its first parent fed to `git patch-id --verbatim`.
     pub(crate) fn patch_id(
         &self,
@@ -908,6 +965,15 @@ fn set_index_time(index: &Path, time: std::time::SystemTime) -> Result<(), Works
         .open(index)
         .and_then(|f| f.set_modified(time))
         .map_err(|e| io_error(&e))
+}
+
+/// Whether a path or a folder above it is in `lowered`, letter case ignored.
+pub(crate) fn is_or_is_below(lowered: &std::collections::HashSet<String>, path: &str) -> bool {
+    let path = path.to_lowercase();
+    lowered.contains(&path)
+        || path
+            .match_indices('/')
+            .any(|(i, _)| lowered.contains(&path[..i]))
 }
 
 fn skip(path: &str, reason: SkipKind) -> SkippedPath {
@@ -983,11 +1049,189 @@ pub fn commit_task(
     super::timed(
         chat,
         "commit_task",
-        || commit_task_inner(env, store, chat, task_start, task_id, message, cancel),
+        || commit_task_inner(env, store, chat, task_start, task_id, message, None, cancel),
         |result| if result.is_ok() { "ok" } else { "error" },
     )
 }
 
+/// A tree of the clone's work tree, taken by K1's staging rule (O3 gate B3, T1).
+#[derive(Debug, Clone)]
+pub struct TakenTree {
+    staged: Staged,
+    /// The changes from the task's start commit, K4's list.
+    pub changes: Vec<ChangedPath>,
+    /// The flags taking it raised.
+    pub flags: Vec<TaskFlag>,
+}
+
+impl TakenTree {
+    /// The tree's id.
+    #[must_use]
+    pub fn tree(&self) -> &str {
+        &self.staged.tree
+    }
+
+    /// Whether it is the start commit's tree.
+    #[must_use]
+    pub fn is_start(&self) -> bool {
+        self.staged.tree == self.staged.start_tree
+    }
+}
+
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "WorkspaceError's variants are the failures"
+)]
+/// Takes the clone's work tree into svapna's kept index and answers its tree, the branch and the clone's own index untouched. Blocking.
+pub fn take_tree(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    task_start: Option<&str>,
+    cancel: Option<&CancelToken>,
+) -> Result<TakenTree, WorkspaceError> {
+    super::timed(
+        chat,
+        "take_tree",
+        || {
+            let mut op = InClone::open(env, store, chat)?;
+            op.cancel = cancel;
+            op.guard(&task_start.into_iter().collect::<Vec<_>>())?;
+            let staged = op.stage(task_start)?;
+            let changes = op.staged_changes(&staged)?;
+            Ok(TakenTree {
+                staged,
+                changes,
+                flags: op.flags,
+            })
+        },
+        |result| if result.is_ok() { "ok" } else { "error" },
+    )
+}
+
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "WorkspaceError's variants are the failures"
+)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "commit_task's arguments and the tree"
+)]
+/// K1 on a tree already taken, with no second staging (O3 gate T5). Blocking.
+pub fn commit_taken(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    task_start: Option<&str>,
+    task_id: &str,
+    message: &str,
+    taken: &TakenTree,
+    cancel: Option<&CancelToken>,
+) -> Result<CommitResult, WorkspaceError> {
+    super::timed(
+        chat,
+        "commit_taken",
+        || {
+            commit_task_inner(
+                env,
+                store,
+                chat,
+                task_start,
+                task_id,
+                message,
+                Some(taken),
+                cancel,
+            )
+        },
+        |result| if result.is_ok() { "ok" } else { "error" },
+    )
+}
+
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "WorkspaceError's variants are the failures"
+)]
+/// The paths whose entry differs between two taken trees, in path order, no renames (O3 gate T3). Blocking.
+pub fn changed_between(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    from: &TakenTree,
+    to: &TakenTree,
+) -> Result<Vec<ChangedPath>, WorkspaceError> {
+    if from.tree() == to.tree() {
+        return Ok(Vec::new());
+    }
+    InClone::open(env, store, chat)?.changes(from.tree(), to.tree())
+}
+
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "WorkspaceError's variants are the failures"
+)]
+/// Every file of a commit (O3 gate W4). Blocking.
+pub fn files_at(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    commit: &str,
+) -> Result<Vec<String>, WorkspaceError> {
+    InClone::open(env, store, chat)?.files_of(commit)
+}
+
+/// The lock files git leaves directly in `.git` (O3 gate R1).
+const STALE_LOCKS: [&str; 4] = ["index.lock", "HEAD.lock", "config.lock", "packed-refs.lock"];
+
+#[expect(
+    clippy::missing_errors_doc,
+    reason = "WorkspaceError's variants are the failures"
+)]
+/// Deletes the git locks a check left in the clone; only for when no process of its job is alive (O3 gate R1). Blocking.
+pub fn clear_stale_locks(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+) -> Result<usize, WorkspaceError> {
+    let op = InClone::open(env, store, chat)?;
+    check_git_dir(&op.root).map_err(WorkspaceError::Git)?;
+    let dot_git = op.root.join(".git");
+    let mut locks: Vec<PathBuf> = STALE_LOCKS.iter().map(|n| dot_git.join(n)).collect();
+    ref_locks(&dot_git.join("refs"), &mut locks).map_err(|e| io_error(&e))?;
+    let mut removed = 0;
+    for lock in locks {
+        let is_file =
+            fsinfo::entry_info(&lock).is_ok_and(|i| !i.is_directory() && !i.is_reparse_point());
+        if is_file {
+            super::fsops::remove_entry(&lock).map_err(|e| io_error(&e))?;
+            removed += 1;
+        }
+    }
+    if removed > 0 {
+        tracing::info!(chat = %chat, removed, "stale git locks a check left were deleted");
+    }
+    Ok(removed)
+}
+
+fn ref_locks(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        let info = fsinfo::entry_info(&path)?;
+        if info.is_reparse_point() {
+            continue;
+        }
+        if info.is_directory() {
+            ref_locks(&path, out)?;
+        } else if path.extension().is_some_and(|e| e == "lock") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "commit_task's arguments and the tree"
+)]
 fn commit_task_inner(
     env: &WorkspaceEnv,
     store: &Store,
@@ -995,6 +1239,7 @@ fn commit_task_inner(
     task_start: Option<&str>,
     task_id: &str,
     message: &str,
+    taken: Option<&TakenTree>,
     cancel: Option<&CancelToken>,
 ) -> Result<CommitResult, WorkspaceError> {
     let mut op = InClone::open(env, store, chat)?;
@@ -1002,7 +1247,20 @@ fn commit_task_inner(
     op.guard(&task_start.into_iter().collect::<Vec<_>>())?;
     let head = op.head()?;
     op.head_flags(task_start, &head)?;
-    let staged = op.stage(task_start)?;
+    let staged = match taken {
+        Some(taken) => {
+            for flag in &taken.flags {
+                op.flag(*flag);
+            }
+            op.must(
+                op.at(),
+                Call::new(["read-tree", "--reset", taken.tree()]),
+                "svapna's index could not be read",
+            )?;
+            taken.staged.clone()
+        }
+        None => op.stage(task_start)?,
+    };
     let tree = staged.tree.clone();
     if head.1.as_deref() != task_start {
         let own = match head.1.as_deref() {
@@ -1138,13 +1396,7 @@ pub fn discard_task(
     }
     end_operations(&op)?;
     let tracked = match task_start {
-        Some(s) => op
-            .must(
-                op.at(),
-                Call::new(["ls-tree", "-r", "-z", "--name-only", "--full-tree", s]),
-                "the start tree could not be listed",
-            )?
-            .nul_list(),
+        Some(s) => op.files_of(s)?,
         None => Vec::new(),
     };
     let tracked = Tracked::new(&tracked);
@@ -1165,10 +1417,19 @@ pub fn discard_task(
         .cloned()
         .collect();
     let untracked = op.not_ignored(&untracked)?;
-    for path in found.links.iter().chain(&found.nested).chain(&untracked) {
-        if remove_under(&op.root, path).map_err(|e| io_error(&e))? {
-            prune_empty_parents(&op.root, path);
-            removed.push(path.clone());
+    let (removable, _) = op.split_copied(
+        found
+            .links
+            .iter()
+            .chain(&found.nested)
+            .chain(&untracked)
+            .cloned()
+            .collect(),
+    )?;
+    for path in removable {
+        if remove_under(&op.root, &path).map_err(|e| io_error(&e))? {
+            prune_empty_parents(&op.root, &path);
+            removed.push(path);
         }
     }
     // A case-only rename the agent made is put back to the tracked spelling, children before their folders, since the reset sees the same file on a case-insensitive disk.
@@ -1269,5 +1530,6 @@ pub fn has_changes(
         Call::new(["ls-files", "-z", "--others", "--exclude-standard"]),
         "the new files could not be listed",
     )?;
-    Ok(untracked.nul_list().iter().any(|p| counts(p, true)))
+    let (new, _) = op.split_copied(untracked.nul_list())?;
+    Ok(new.iter().any(|p| counts(p, true)))
 }

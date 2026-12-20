@@ -25,6 +25,7 @@ export const ALLOWED_METHODS = [
   "task.close",
   "task.discard",
   "task.bringBack",
+  "gate.answer",
   "provider.hasKey",
   "autoNotice.acknowledge",
   "permission.scriptText",

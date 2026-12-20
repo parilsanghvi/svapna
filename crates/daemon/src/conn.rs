@@ -449,6 +449,7 @@ impl Connection {
                     self.drain_outbox().await;
                     self.reply_chat(id, method::TASK_BRING_BACK, outcome).await;
                 }
+                method::GATE_ANSWER => self.gate_answer(id, params).await,
                 _ => self.auto_method(id, &method, params).await,
             },
         }
@@ -501,6 +502,25 @@ impl Connection {
         let outcome = chats::task_action(&self.shared, params.as_ref(), action).await;
         self.drain_outbox().await;
         self.reply_chat(id, name, outcome).await;
+    }
+
+    /// `gate.answer` (O3 P4): the events it stored, its answer, then the run Let it try again starts.
+    async fn gate_answer(&mut self, id: RequestId, params: Option<Value>) {
+        let shared = Arc::clone(&self.shared);
+        let outcome = chats::gate_answer(&shared, self.conn, &self.outbox, params.as_ref()).await;
+        self.drain_outbox().await;
+        match outcome {
+            Ok(accepted) => {
+                self.reply(
+                    Some(id),
+                    Some(method::GATE_ANSWER),
+                    Ok(accepted.result.clone()),
+                )
+                .await;
+                accepted.launch(&self.shared);
+            }
+            Err(e) => self.reply_chat(id, method::GATE_ANSWER, Err(e)).await,
+        }
     }
 
     /// `chat.send` (P1.4 M2, G3): the answer, then the `userMessage` event, then the loop.

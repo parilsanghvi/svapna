@@ -9,7 +9,7 @@ use std::sync::PoisonError;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use svapna_protocol::{SpanOrigin, TaskRunState, UserMessageSpan};
+use svapna_protocol::{ChatKind, SpanOrigin, TaskRunState, UserMessageSpan};
 
 use crate::clock::{parse_rfc3339, rfc3339_utc};
 use crate::error::StoreError;
@@ -55,6 +55,8 @@ pub struct ChatMeta {
     pub title: Option<String>,
     /// When a record other than a start-up repair was last appended, RFC 3339 in UTC (sidebar T2).
     pub last_activity_at: Option<String>,
+    /// What the chat is for, set at creation (O7 H1).
+    pub kind: ChatKind,
 }
 
 /// The on-disk form of `meta.json`.
@@ -72,6 +74,17 @@ struct MetaFile {
     title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_activity_at: Option<String>,
+    /// Written only for an onboarding chat, so a plain chat's file keeps its bytes (O7 H1).
+    #[serde(default, skip_serializing_if = "is_plain")]
+    kind: ChatKind,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes the field by reference"
+)]
+fn is_plain(kind: &ChatKind) -> bool {
+    *kind == ChatKind::Chat
 }
 
 impl MetaFile {
@@ -86,6 +99,7 @@ impl MetaFile {
             last_seq: meta.last_seq,
             title: meta.title.clone(),
             last_activity_at: meta.last_activity_at.clone(),
+            kind: meta.kind,
         }
     }
 }
@@ -307,6 +321,7 @@ fn decode_meta(file: &Path, folder: &ChatId, bytes: &[u8]) -> Result<ChatMeta, S
         last_seq: raw.last_seq,
         title: raw.title,
         last_activity_at: raw.last_activity_at,
+        kind: raw.kind,
     })
 }
 
@@ -464,7 +479,19 @@ impl Store {
     /// # Errors
     /// Fails if the chat folder or `meta.json` cannot be written.
     pub fn create_chat(&self, project: &ProjectId, folder: &str) -> Result<ChatMeta, StoreError> {
-        self.create_chat_as(&self.new_chat_id()?, project, folder)
+        self.create_chat_of_kind(project, folder, ChatKind::Chat)
+    }
+
+    /// As [`Store::create_chat`], for a chat of `kind`, which never changes (O7 H1).
+    /// # Errors
+    /// As for [`Store::create_chat`].
+    pub fn create_chat_of_kind(
+        &self,
+        project: &ProjectId,
+        folder: &str,
+        kind: ChatKind,
+    ) -> Result<ChatMeta, StoreError> {
+        self.create_chat_as(&self.new_chat_id()?, project, folder, kind)
     }
 
     /// An id for [`Store::create_chat_as`], for a caller that must know it before the chat's folder exists (O8 F1).
@@ -474,7 +501,7 @@ impl Store {
         ChatId::generate(self.now()).map_err(|e| StoreError::io(self.root(), e))
     }
 
-    /// As [`Store::create_chat`], under an id from [`Store::new_chat_id`].
+    /// As [`Store::create_chat_of_kind`], under an id from [`Store::new_chat_id`].
     /// # Errors
     /// As for [`Store::create_chat`].
     pub fn create_chat_as(
@@ -482,6 +509,7 @@ impl Store {
         chat_id: &ChatId,
         project: &ProjectId,
         folder: &str,
+        kind: ChatKind,
     ) -> Result<ChatMeta, StoreError> {
         let now = self.now();
         let meta = ChatMeta {
@@ -493,6 +521,7 @@ impl Store {
             last_seq: 0,
             title: None,
             last_activity_at: Some(rfc3339_utc(now)),
+            kind,
         };
         let slot = self.chat_slot(chat_id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);

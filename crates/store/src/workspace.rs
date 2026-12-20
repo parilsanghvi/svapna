@@ -15,6 +15,9 @@ use crate::jsonl::SCHEMA_VERSION;
 use crate::layout::{chat_dir, pending_delete_path, workspace_path};
 use crate::store::Store;
 
+/// The newest `workspace.json` format, written only for a record with an O2 field (O2 D2).
+const WORKSPACE_VERSION: u64 = 2;
+
 /// The git identity read from the checkout's config; a field git had no value for is `None` (P2.2 K3).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,6 +103,9 @@ pub struct WorkspaceRecord {
     /// What svapna wrote into `.git/info/exclude` (W4, Y1, G5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exclude: Option<String>,
+    /// The ignored items copied into the clone, normalised and repo-relative (O2 I12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copied_items: Option<Vec<String>>,
 }
 
 impl WorkspaceRecord {
@@ -124,6 +130,17 @@ impl WorkspaceRecord {
             attempts: 0,
             clone_config: None,
             exclude: None,
+            copied_items: None,
+        }
+    }
+
+    /// The format version the record is written with (O2 D2).
+    fn version(&self) -> u64 {
+        let ignored = self.report.as_ref().is_some_and(|r| r.ignored.is_some());
+        if ignored || self.copied_items.is_some() {
+            WORKSPACE_VERSION
+        } else {
+            SCHEMA_VERSION
         }
     }
 }
@@ -142,9 +159,9 @@ struct PendingFile {
 }
 
 /// Checks a whole file's `v` (R1, S6).
-fn check_version(file: &Path, value: &Value) -> Result<(), StoreError> {
+fn check_version(file: &Path, value: &Value, newest: u64) -> Result<(), StoreError> {
     match value.get("v").and_then(Value::as_u64) {
-        Some(v) if v > SCHEMA_VERSION => Err(StoreError::NewerFormat {
+        Some(v) if v > newest => Err(StoreError::NewerFormat {
             file: file.to_path_buf(),
             version: v,
         }),
@@ -157,7 +174,7 @@ fn check_version(file: &Path, value: &Value) -> Result<(), StoreError> {
 pub(crate) fn decode_workspace(file: &Path, bytes: &[u8]) -> Result<WorkspaceRecord, StoreError> {
     let value: Value =
         serde_json::from_slice(bytes).map_err(|_| StoreError::damaged(file, "not valid JSON"))?;
-    check_version(file, &value)?;
+    check_version(file, &value, WORKSPACE_VERSION)?;
     let record: WorkspaceRecord = serde_json::from_value(value)
         .map_err(|_| StoreError::damaged(file, "a field is missing or has the wrong type"))?;
     let path_ok = record
@@ -192,7 +209,7 @@ impl Store {
             return Err(StoreError::ChatNotFound(id.clone()));
         }
         let line = RecordLine {
-            v: SCHEMA_VERSION,
+            v: record.version(),
             record,
         };
         fsx::write_whole_file(&workspace_path(self.root(), id), &whole_file_json(&line))
@@ -214,7 +231,7 @@ impl Store {
         };
         let value: Value = serde_json::from_slice(&bytes)
             .map_err(|_| StoreError::damaged(&file, "not valid JSON"))?;
-        check_version(&file, &value)?;
+        check_version(&file, &value, SCHEMA_VERSION)?;
         let raw: PendingFile = serde_json::from_value(value)
             .map_err(|_| StoreError::damaged(&file, "a field is missing or has the wrong type"))?;
         Ok(raw.paths)

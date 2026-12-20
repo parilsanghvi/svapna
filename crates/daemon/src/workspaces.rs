@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use svapna_agent::workspace::{self, MAX_ATTEMPTS, Prepared, WorkspaceEnv};
+use svapna_agent::workspace::{
+    self, MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, WorkspaceEnv,
+};
 use svapna_agent::{
     CancelToken, HeldKeysSource, InitFuture, InitGit, RunServices, RunWorkspace, Writable,
 };
@@ -166,15 +168,18 @@ pub fn start(shared: &Arc<Shared>, chat: &ChatId, folder: &str, attempts: u32) {
                     .set_path(&task_chat, record.path.clone());
                 broadcast(&task_shared, &params_of(&task_chat, record));
             };
-            workspace::prepare(
-                &env,
-                &store,
-                &task_chat,
-                &folder,
+            let project = store.chat_meta(&task_chat).map(|m| m.project_id).ok();
+            let read_config = project.map(|project| {
+                let configs = Arc::clone(&task_shared.project_configs);
+                move || configs.view(&project)
+            });
+            let request = PrepareRequest {
+                folder: &folder,
                 attempts,
-                &task_cancel,
-                &mut on_path,
-            )
+                cancel: &task_cancel,
+                config: read_config.as_ref().map(|read| read as ReadConfig<'_>),
+            };
+            workspace::prepare_clone(&env, &store, &task_chat, &request, &mut on_path)
         })
         .await;
         shared.workspaces.lock().remove(&chat);
@@ -335,6 +340,7 @@ pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
     });
     Arc::new(RunServices {
         rules: Arc::clone(&shared.rules),
+        project_configs: Arc::clone(&shared.project_configs),
         engine: svapna_policy::Engine::new(),
         shell: crate::conn::shell_of(shared),
         agent_job: Arc::clone(&shared.agent_job),
@@ -347,6 +353,7 @@ pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
         }),
         workspace_env: env(shared),
         auto: auto_services(shared),
+        gate: shared.services.gate.clone(),
     })
 }
 
