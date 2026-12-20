@@ -430,6 +430,18 @@ async fn t25_tool_calls_and_cut_stream() {
     assert_eq!(h.requests().len(), 2);
     assert_eq!(h.rows().len(), 2);
 
+    let tool = json!([{ "functionCall": { "name": "run_shell", "args": { "command": "ls" } } }]);
+    for exchange in [
+        sse(&[chunk(&tool, Some("STOP"))]),
+        sse(&[chunk(&json!([]), Some("MALFORMED_FUNCTION_CALL"))]),
+    ] {
+        let h = Ch::over_ft(vec![exchange, sse_text("DONE")]);
+        let o = h.ci1().await;
+        assert_eq!(o.verdict, cnr(CompletionCause::MalformedVerdict));
+        assert_eq!(h.ft().remaining(), 1, "no re-ask after a tool call");
+        assert_eq!(o.calls[0].result, CompletionCallResult::MalformedVerdict);
+    }
+
     let cut = sse(&[chunk(&json!([{ "text": "DONE" }]), None)]);
     let h = Ch::over_ft(vec![cut, sse_text("DONE")]);
     let o = h.ci1().await;
@@ -513,6 +525,33 @@ async fn t26_reask_built_exactly() {
     let model = &h.bodies()[1]["contents"][1];
     assert_eq!(model["role"], "model");
     assert_eq!(model["parts"], json!([{ "text": "" }]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn t26_reask_over_the_real_client() {
+    let thought_only = json!([{ "text": "DONE", "thought": true, "thoughtSignature": "c2lnQg==" }]);
+    let empty_text = json!([{ "text": "" }]);
+    let signed = json!([{ "text": "done", "thoughtSignature": "c2lnQQ==" }]);
+    let h = Ch::over_ft(vec![sse(&[chunk(&signed, Some("STOP"))]), sse_text("DONE")]);
+    assert_eq!(h.ci1().await.verdict, CompletionVerdict::Done);
+    let model = &h.bodies()[1]["contents"][1];
+    assert_eq!(model["parts"][0]["text"], "done");
+    assert_eq!(model["parts"][0]["thoughtSignature"], "c2lnQQ==");
+
+    for (answer, label) in [(thought_only, "thought only"), (empty_text, "empty text")] {
+        let h = Ch::over_ft(vec![sse(&[chunk(&answer, Some("STOP"))]), sse_text("DONE")]);
+        let o = h.ci1().await;
+        assert_eq!(o.verdict, CompletionVerdict::Done, "{label}");
+        assert_eq!(h.ft().remaining(), 0, "{label}: one re-ask");
+        let bodies = h.bodies();
+        assert_eq!(bodies.len(), 2, "{label}");
+        assert_eq!(bodies[1]["contents"][1]["role"], "model", "{label}");
+        assert_eq!(
+            bodies[1]["contents"][2]["parts"][0]["text"],
+            reask_note(),
+            "{label}"
+        );
+    }
 }
 
 #[tokio::test(start_paused = true)]
