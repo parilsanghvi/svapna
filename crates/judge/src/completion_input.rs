@@ -1,7 +1,7 @@
 //! The completion judge's input (O5 I): the criteria, the user's messages, the checks and the diff, capped, then rendered escaped.
 
 use serde::Serialize;
-use svapna_policy::{Change, ChangeStatus, is_secret_repo_path};
+use svapna_policy::{Change, ChangeStatus, is_secret_path};
 
 use crate::render::{cut, to_json};
 
@@ -224,7 +224,7 @@ fn cap_messages(messages: &[Vec<CompletionSpan>]) -> (Vec<Vec<CompletionSpan>>, 
 
 /// The patch and its line counts, or why there is none; a secret path has none whatever the caller gave (I9).
 fn vetted(file: &CompletionFile) -> Result<(&str, u64, u64), Why> {
-    if is_secret_repo_path(&file.path) {
+    if is_secret_path(&file.path) {
         return Err(Why::Secret);
     }
     match &file.content {

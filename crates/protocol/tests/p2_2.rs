@@ -27,10 +27,8 @@ fn t42_protocol_additions() {
             copied: 1,
             deleted: 2,
             bytes: 3,
-            skipped: vec![CopySkip {
-                path: ".env".into(),
-                reason: CopySkipReason::Secret,
-            }],
+            skipped: vec![CopySkip::new(".env".into(), CopySkipReason::Secret)],
+            ignored: None,
         }),
         reason: None,
         message: None,

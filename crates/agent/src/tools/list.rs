@@ -135,6 +135,7 @@ pub fn run(
     let mut body = Body::new();
     let mut count: u64 = 0;
     let mut more = false;
+    let mut refused: u64 = 0;
     // With a glob, folders wait here until a matching file shows them (H23).
     let mut pending: Vec<(usize, String, bool)> = Vec::new();
     let emit = |line: &str, body: &mut Body, count: &mut u64, more: &mut bool| -> bool {
@@ -148,6 +149,10 @@ pub fn run(
     };
     let unreadable = walk(sandbox, &root, &settings, stop, |entry| {
         let Some(glob) = &glob else {
+            if entry.refused {
+                refused += 1;
+                return ControlFlow::Continue(());
+            }
             let line = entry_line(&entry);
             return if emit(&line, &mut body, &mut count, &mut more) {
                 ControlFlow::Continue(())
@@ -157,10 +162,14 @@ pub fn run(
         };
         pending.truncate(entry.depth.saturating_sub(1));
         if entry.kind == EntryKind::Folder && !entry.secret {
-            pending.push((entry.depth, format!("{}/\n", entry.rel), false));
+            pending.push((entry.depth, format!("{}/\n", entry.rel), entry.refused));
             return ControlFlow::Continue(());
         }
         if !glob_matches(glob, &entry.path) {
+            return ControlFlow::Continue(());
+        }
+        if entry.refused {
+            refused += 1;
             return ControlFlow::Continue(());
         }
         for (_, line, shown) in &mut pending {
@@ -212,6 +221,13 @@ pub fn run(
                 out,
                 "({} could not be read.)",
                 plural(super::text::to_u64(unreadable), "entry", "entries")
+            );
+        }
+        if refused > 0 {
+            let _ = writeln!(
+                out,
+                "({} skipped: the user's permission rules don't allow reading them here.)",
+                plural(refused, "entry", "entries")
             );
         }
         out

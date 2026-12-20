@@ -73,6 +73,7 @@ pub fn stop_phrase(reason: StopReason) -> &'static str {
         StopReason::UserStopped => "the user stopped it",
         StopReason::InterruptedByRestart => "svapna was restarted",
         StopReason::CommitFailed => "the task's commit failed",
+        StopReason::OnboardingLimit => "the setup run reached its limit",
     }
 }
 
@@ -113,6 +114,49 @@ pub fn commit_failed(reason: &str) -> String {
 
 /// The copy for the context limit (C5, H10).
 pub const CONTEXT_LIMIT: &str = "This chat is too long to continue. Start a new chat.";
+
+/// The copy of a setup run that reached a limit with no proposal (O7 R9).
+pub const ONBOARDING_LIMIT: &str =
+    "The setup run ended without a proposal. You can run it again from the project's settings.";
+
+/// The copy of a setup run that could not start (O7 H10).
+pub const ONBOARDING_NOT_STARTED: &str =
+    "The setup run couldn't start. You can run it again from the project's settings.";
+
+/// As [`provider_copy`], for a setup run, whose chat takes no message (O7 R9).
+#[must_use]
+pub fn onboarding_provider_copy(error: &ProviderError, model: &str) -> String {
+    match error {
+        ProviderError::RateLimited { .. } => {
+            "Gemini is rate-limiting this key. Wait a minute, then run the setup again from the project's settings.".to_owned()
+        }
+        ProviderError::RequestTooLarge {
+            input_tokens, max, ..
+        } => format!(
+            "The setup run's request was too big for your account's per-minute token limit ({input_tokens} tokens over {max}). You can run it again from the project's settings."
+        ),
+        ProviderError::Transient | ProviderError::Timeout => {
+            "Gemini had a problem or the connection dropped, so the setup run stopped. You can run it again from the project's settings.".to_owned()
+        }
+        _ => provider_copy(error, model),
+    }
+}
+
+/// As [`layer1_exhausted`], for a setup run (O7 R9).
+#[must_use]
+pub fn onboarding_layer1_exhausted(error: &str) -> String {
+    format!(
+        "The model's tool calls kept failing validation, so the setup run stopped. The last error was: {error}. You can run it again from the project's settings."
+    )
+}
+
+/// As [`repeated_failure`], for a setup run (O7 R9).
+#[must_use]
+pub fn onboarding_repeated_failure(name: &str, args: &str) -> String {
+    format!(
+        "The same tool call failed three times in a row ({name} {args}), so the setup run stopped. You can run it again from the project's settings."
+    )
+}
 
 /// The copy for layer 1 exhaustion, naming the last validation error (V3).
 #[must_use]

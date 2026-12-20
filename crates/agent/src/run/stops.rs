@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use svapna_policy::{
     Action, KnownRun, Mode, ParseCause, ParseIssue, PathProblem, ReasonKind, RuleSet, Verdict,
+    names_interpreter,
 };
 use svapna_protocol::{
     AutoDegraded, ChatEvent, ChatMode, GateLayerKind, PermissionAnswer, PermissionAnswerResult,
@@ -13,7 +14,7 @@ use svapna_protocol::{
 
 use super::call::pins_shown;
 use super::{Fault, Loop, TurnCall, blocking};
-use crate::auto::scripts::{Hasher, Predicate, RunFile};
+use crate::auto::scripts::{self, Hasher, Predicate, RunFile};
 use crate::auto::{self, EngineCall};
 use crate::cancel::CancelToken;
 use crate::gate::{self, StartFault};
@@ -72,14 +73,17 @@ struct Look {
     failed: bool,
 }
 
-/// Every file the report says the command runs (A1 S2c); `runs_file` adds one only where an unparsed command leaves `run_files` empty.
-fn run_files(report: &Verdict) -> Vec<String> {
+/// Every file the report says the command runs (A1 S2c); `runs_file` adds one only where an unparsed command leaves `run_files` empty, and never an interpreter outside the workspace.
+fn run_files(report: &Verdict, workspace: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let Some(shell) = &report.shell else {
         return out;
     };
     for command in &shell.commands {
-        let direct = command.runs_file.iter().filter(|_| !shell.fully_parsed);
+        let direct = command.runs_file.iter().filter(|f| {
+            !shell.fully_parsed
+                && (scripts::relative(f, workspace).is_some() || !names_interpreter(f))
+        });
         for file in command.run_files.iter().chain(direct) {
             if !out.iter().any(|f| f.eq_ignore_ascii_case(file)) {
                 out.push(file.clone());
@@ -158,7 +162,7 @@ impl Loop {
                 fault,
             );
             let unknown = if hold {
-                let mut files = run_files(&report);
+                let mut files = run_files(&report, &context.workspace);
                 files.retain(|f| !predicate.known(f));
                 files
             } else {

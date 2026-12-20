@@ -153,6 +153,28 @@ fn component_matches(toks: &[Tok], key: &str) -> bool {
     toks[t..].iter().all(|tok| *tok == Tok::Star)
 }
 
+/// Fills `row` so that `row[k]` says whether all of `segs` match `rel[..k]`.
+fn fill_prefix_matches(segs: &[Seg], rel: &[String], row: &mut Vec<bool>) {
+    row.clear();
+    row.resize(rel.len() + 1, false);
+    row[0] = true;
+    for seg in segs {
+        match seg {
+            Seg::Any => {
+                for j in 1..row.len() {
+                    row[j] |= row[j - 1];
+                }
+            }
+            Seg::Pat(toks) => {
+                for j in (0..rel.len()).rev() {
+                    row[j + 1] = row[j] && component_matches(toks, &rel[j]);
+                }
+                row[0] = false;
+            }
+        }
+    }
+}
+
 /// Whether `text` is a glob a project config may hold: one that compiles and stays below the clone root (O1 C4, C5).
 #[must_use]
 pub fn validate_repo_glob(text: &str) -> bool {
@@ -244,32 +266,25 @@ impl Glob {
         }
     }
 
-    /// Fills `row` so that `row[k]` says whether the whole pattern matches `rel[..k]`.
-    fn fill_prefix_matches(&self, rel: &[String], row: &mut Vec<bool>) {
-        row.clear();
-        row.resize(rel.len() + 1, false);
-        row[0] = true;
-        for seg in &self.segs {
-            match seg {
-                Seg::Any => {
-                    for j in 1..row.len() {
-                        row[j] |= row[j - 1];
-                    }
-                }
-                Seg::Pat(toks) => {
-                    for j in (0..rel.len()).rev() {
-                        row[j + 1] = row[j] && component_matches(toks, &rel[j]);
-                    }
-                    row[0] = false;
-                }
-            }
+    /// Whether the pattern matches a folder or every file below it; a last component that is a lone `*` counts as `**` (O2 I2).
+    pub(crate) fn matches_folder(&self, rel: &[String], row: &mut Vec<bool>) -> bool {
+        if self.matches_below(rel, Some(true), row) {
+            return true;
         }
+        let [above @ .., Seg::Pat(last)] = self.segs.as_slice() else {
+            return false;
+        };
+        if self.dir_only || last.as_slice() != [Tok::Star] {
+            return false;
+        }
+        fill_prefix_matches(above, rel, row);
+        row[rel.len()]
     }
 
     /// For each prefix length `k` of `rel`, whether the whole pattern matches `rel[..k]`.
     fn prefix_matches(&self, rel: &[String]) -> Vec<bool> {
         let mut row = Vec::new();
-        self.fill_prefix_matches(rel, &mut row);
+        fill_prefix_matches(&self.segs, rel, &mut row);
         row
     }
 
@@ -291,7 +306,7 @@ impl Glob {
         is_folder: Option<bool>,
         row: &mut Vec<bool>,
     ) -> bool {
-        self.fill_prefix_matches(rel, row);
+        fill_prefix_matches(&self.segs, rel, row);
         let n = rel.len();
         row[..n].iter().any(|m| *m) || (row[n] && (!self.dir_only || is_folder != Some(false)))
     }

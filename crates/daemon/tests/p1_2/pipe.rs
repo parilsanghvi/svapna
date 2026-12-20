@@ -175,6 +175,8 @@ async fn t59_config_after_restart() {
     let cfg = home.join("config.toml");
     std::fs::write(&cfg, "[agent]\nlayer1_retries = 99\n").expect("config");
     let mut d = TestDaemon::start(&home.path);
+    // The pipe exists before the config is read, so only an answered handshake shows the start is over.
+    drop(hello_and_notes(&d, Duration::from_millis(100)).await);
     std::fs::write(&cfg, "[agent]\nlayer1_retries = 3\n").expect("fix");
     let (mut raw, notes) = hello_and_notes(&d, Duration::from_millis(500)).await;
     assert_eq!(
