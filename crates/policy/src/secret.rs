@@ -78,6 +78,12 @@ fn has_secret_component(text: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Whether any component of a repo-relative path matches any secret file or folder rule (O5 I9).
+#[must_use]
+pub fn is_secret_repo_path(path: &str) -> bool {
+    has_secret_component(path).is_some()
+}
+
 /// A5: the word, and each piece of it split at `=`, `@`, `,` and `:`, checked by component.
 pub(crate) fn secret_in_word(word: &str) -> Option<String> {
     if !may_hold_secret(&word.to_lowercase()) {

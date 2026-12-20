@@ -102,7 +102,7 @@ impl Formatter for Escaping {
     }
 }
 
-fn to_json<T: Serialize>(value: &T) -> String {
+pub(crate) fn to_json<T: Serialize>(value: &T) -> String {
     let mut out = Vec::new();
     let mut serializer = Serializer::with_formatter(&mut out, Escaping);
     // Serialising plain strings, bools and lists into a Vec can't fail.
@@ -111,7 +111,7 @@ fn to_json<T: Serialize>(value: &T) -> String {
 }
 
 /// The text cut to `cap` scalar values, then `[cut N]` with N the scalar values removed (I4).
-fn cut(text: &str, cap: usize) -> (String, usize) {
+pub(crate) fn cut(text: &str, cap: usize) -> (String, usize) {
     let count = text.chars().count();
     if count <= cap {
         return (text.to_owned(), count);

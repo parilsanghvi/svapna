@@ -10,7 +10,7 @@ use crate::outcome::JudgeRole;
 /// One meter row, as P1.2 U1 records it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MeterRow {
-    /// `judgeLight` or `judgeStrong`.
+    /// The role that made the call.
     pub role: JudgeRole,
     /// The model id.
     pub model: String,

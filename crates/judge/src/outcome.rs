@@ -186,6 +186,8 @@ pub enum JudgeRole {
     JudgeLight,
     /// `judgeStrong`.
     JudgeStrong,
+    /// `completionJudge`, never Auto's (O5 U1).
+    CompletionJudge,
 }
 
 impl JudgeRole {
@@ -195,6 +197,7 @@ impl JudgeRole {
         match self {
             Self::JudgeLight => "judgeLight",
             Self::JudgeStrong => "judgeStrong",
+            Self::CompletionJudge => "completionJudge",
         }
     }
 }
