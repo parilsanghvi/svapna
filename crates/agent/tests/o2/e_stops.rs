@@ -187,9 +187,12 @@ fn t21_staging_place() {
     assert!(checked.get() >= 3, "{} reads watched", checked.get());
     let temps = temps.borrow();
     assert_eq!(temps.len() as u64, done.ignored().copied);
-    let folder = w.lab.svwt.join(format!("{}.copy", chat.short()));
+    let name = format!("{}.copy", chat.short());
+    let real = |dir: &Path| dir.canonicalize().expect("a real path");
     for temp in temps.iter() {
-        assert!(temp.starts_with(&folder), "{}", temp.display());
+        let folder = temp.parent().expect("a staging folder");
+        assert!(folder.ends_with(&name), "{}", temp.display());
+        assert_eq!(real(folder.parent().expect("svwt")), real(&w.lab.svwt));
     }
     let tracked = w.lab.tree(&clone, "HEAD");
     assert_eq!(tracked.len(), 5, "{:?}", tracked.keys());
