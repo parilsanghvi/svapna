@@ -7,7 +7,7 @@ No Rust file was read for O4's behaviour, and no O4 code exists yet. To name rea
 Paril answered both open items on 18 Dec (spec d5433e2, "Decided by Paril (18 Dec)"), and no case carries a PENDING tag any more:
 
 - **AGY-O4-P1, decided (a).** `has_test_files` takes `testFiles` and `checkConfig` and counts a path only when it matches `testFiles` and no `checkConfig` glob, as C2 does (G8, O4-A14). T-O4-47 to T-O4-49 test the decided text.
-- **O4-T1, decided (b).** A hint line under the glob fields and in `onboarding.md`; no O4 behaviour changes. A bare folder name such as `tests` matches a file of that name and, by P2.1's matcher, everything below a folder of that name (M4; corrected in automation, 19 Dec: see T-O4-53 and Q2). The decision rested on the opposite, so the hint is on hold until Paril rules again. The hint's copy and prompt text are O9's and O7's, not tested here.
+- **O4-T1, decided (b).** A hint line under the glob fields and in `onboarding.md`; no O4 behaviour changes. A bare folder name such as `tests` matches a file of that name and, by P2.1's matcher, everything below a folder of that name (M4; corrected in automation, 19 Dec: see T-O4-53 and Q2). The decision rested on the opposite, so Paril withdrew the hint (19 Dec).
 
 **Automated 19 Dec** as the integration target `o4` in `crates/policy/tests/o4/`, against the public API. What automation changed here: the oracles below, the checks against main in T-O4-01 and T-O4-02, rows in T-O4-10 and T-O4-53, cause classes in T-O4-40, and two new cases, T-O4-54 and T-O4-55.
 
@@ -646,7 +646,7 @@ Every [U] and [P] call of `guard` in this document also checks:
 - [U] TF = `["tests"]`, CC = `[]`: `M:tests` (a file) gives `W`, class `tf`; `M:a/tests` (a file) gives `W` (no slash: any depth); `M:tests/x.rs` and `M:a/tests/x.rs` give `W` and `A:tests/new.rs` gives `AD` (below a folder of that name); `M:tests2/x.rs` gives `N`.
 - [U] CC = `["node_modules"]`, TF = `[]`: `M:node_modules/.bin/eslint` gives `W`, class `cc`.
 - [U] TF = `["tests/"]` and TF = `["tests/**"]`, for contrast: `M:tests/x.rs` gives `W` under both.
-- The rows below a folder said `N` until automation. P2.1's matcher covers a matched folder's contents whatever the pattern's form, so by M1 the matcher wins and the rows were wrong. M4 now says so, and O4-T1's hint is on hold until Paril rules again (Fable, 19 Dec).
+- The rows below a folder said `N` until automation. P2.1's matcher covers a matched folder's contents whatever the pattern's form, so by M1 the matcher wins and the rows were wrong. M4 now says so, and O4-T1's hint is withdrawn (Paril, 19 Dec).
 - Runs: [U].
 
 ---
@@ -740,14 +740,14 @@ Every [U] and [P] call of `guard` in this document also checks:
 | Z10 | 05, 07, 09 |
 | Z11 | 20 |
 | AGY-O4-P1 (decided (a)) | 47, 48, 49 |
-| O4-T1 (decided (b)) | 10 (two rows), 53; the hint copy is O9's and O7's |
+| O4-T1 (hint withdrawn, 19 Dec) | 10 (two rows), 53 |
 
 Not covered here, by design: how O3 builds the edit facts and the run files (E1 to E4's bookkeeping, I4's engine call, Z1's "as written" construction, Z2, Z3), O6's call on Mark done and Bring back now with acknowledged lists (W3, Z5), the floor's levels (G6's `approve` is O6's), O5's diff caps and order (D4), and the PowerShell limit, where the caller passes no run files (X9; O4 only sees an empty list). O4 has no crash or restart path of its own: it is pure and keeps no state, and the edit facts survive a restart in O3's `configEdited` records (O3 W3; the rejected "restart loses the edit facts" finding).
 
 ## Spec questions (ruled by Fable, 18 Dec)
 
 - **Q1** Which side of AGY-O4-P1 is the default: FOLLOWS AGY-O4-P1, which Paril decided on 18 Dec as (a): a path counts only when it matches `testFiles` and no `checkConfig` glob (T-O4-47 to 49).
-- **Q2** Paths below a no-slash pattern: TEST-ONLY. M1 and M4 are clear (P2.1's matcher, matched as a file, no resolver); the answers are pinned (T-O4-10). Automation found the pinned answers wrong: the matcher does cover what is below a folder such a pattern names (T-O4-10, T-O4-53). The user-facing gap became O4-T1, which Paril decided on 18 Dec as (b), a hint line only; its premise was this wrong answer, so the hint is on hold until he rules again (Fable, 19 Dec; T-O4-53).
+- **Q2** Paths below a no-slash pattern: TEST-ONLY. M1 and M4 are clear (P2.1's matcher, matched as a file, no resolver); the answers are pinned (T-O4-10). Automation found the pinned answers wrong: the matcher does cover what is below a folder such a pattern names (T-O4-10, T-O4-53). The user-facing gap became O4-T1, which Paril decided on 18 Dec as (b), a hint line only; its premise was this wrong answer, so he withdrew the hint (19 Dec; T-O4-53).
 - **Q3** Paths in causes and sections: SETTLED as Z8 (G7, D2): carried exactly as given, keys only compare (SH-VERB, T-O4-15).
 - **Q4** Duplicate change entries: SETTLED as Z9 (D2): both kept, each once, each classed on its own (T-O4-46).
 - **Q5** Leading or trailing whitespace in an entry: SETTLED as Z10 (I2, O4-A12): refused by `validate_repo_glob` and so by the constructor; the caps stay O1's file checks (T-O4-05, 07, 09).

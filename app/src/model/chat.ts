@@ -483,6 +483,7 @@ export function applyEvent(
     case "gateFinished":
     case "gateCard":
     case "gateCardAnswered":
+    case "onboardingProposal":
       return v;
   }
 }

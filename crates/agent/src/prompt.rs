@@ -5,6 +5,9 @@ use std::fmt::{self, Write as _};
 /// The prompt file as written, version line included.
 pub const SYSTEM_PROMPT_SOURCE: &str = include_str!("../prompts/system.md");
 
+/// The onboarding run's prompt file as written, version line included (O7 L2).
+pub const ONBOARDING_PROMPT_SOURCE: &str = include_str!("../prompts/onboarding.md");
+
 /// A parsed system prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SystemPrompt<'a> {
@@ -52,6 +55,13 @@ pub fn parse_system_prompt(source: &str) -> Result<SystemPrompt<'_>, PromptError
 /// As for [`parse_system_prompt`]; only a broken build fails here.
 pub fn system_prompt() -> Result<SystemPrompt<'static>, PromptError> {
     parse_system_prompt(SYSTEM_PROMPT_SOURCE)
+}
+
+/// The compiled-in prompt of an onboarding run (O7 R1).
+/// # Errors
+/// As for [`system_prompt`].
+pub fn onboarding_prompt() -> Result<SystemPrompt<'static>, PromptError> {
+    parse_system_prompt(ONBOARDING_PROMPT_SOURCE)
 }
 
 /// The judge's classes as the system prompt names them, one line each in table order (A3 T2).

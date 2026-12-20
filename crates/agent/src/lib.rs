@@ -32,13 +32,13 @@ pub use project_config::{
     ProjectConfigListener, ProjectConfigStatusListener, ProjectConfigView, config_from_wire,
     project_config_summary,
 };
-pub use prompt::{SystemPrompt, system_prompt};
+pub use prompt::{SystemPrompt, onboarding_prompt, system_prompt};
 pub use repair::{RepairSettings, repair_history, repair_tail, state_of};
 pub use rules::{RulesBook, RulesError, RulesView};
 pub use run::{
     AnswerRequest, EventSink, HeldKeysSource, InitFuture, InitGit, MarkDone, MarkDoneFault,
-    OpenAsk, RunEnd, RunOutcome, RunServices, RunSettings, RunWorkspace, TaskRun, Writable,
-    run_task,
+    OpenAsk, RunEnd, RunMode, RunOutcome, RunServices, RunSettings, RunWorkspace, TaskRun,
+    Writable, run_task,
 };
 pub use tail::{RunStart, Tail, is_provider_error_stop};
 

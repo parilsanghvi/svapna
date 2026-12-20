@@ -15,7 +15,7 @@ Paril answered every open item on 18 Dec by accepting the reviewer's recommendat
 - **O9-P3** (a): S6's quiet line and its "Read the notice" button (T-O9-30).
 - **O7-P1** (a) with Fable's addition: C5's "Review the draft" card in place of Set up (T-O9-71).
 - **O6-P1** (c): V4's hidden secret-named file with "Show this file" (T-O9-112).
-- **O4-T1** (b): a hint line on the glob fields (S4, F3). Its string is not yet in S4, F3 or the Appendix, so the case that needs it (T-O9-130) is tagged **[PENDING O4-T1 copy]** and asserts the line's presence only.
+- **O4-T1** withdrawn (Paril, 19 Dec): no hint under the glob fields. T-O9-130 is withdrawn with it.
 
 ## Conventions used by every case
 
@@ -176,7 +176,7 @@ Every [A] case also checks, at its end:
 - Runs: [A].
 
 **T-O9-13 Glob lists and the empty-surface line**
-- Verifies: S4, S-15 (the O4-T1 hint line: T-O9-130).
+- Verifies: S4, S-15.
 - [A] Test files, Check config, Critical paths and Ignored files to copy each show one entry per row with Add and Remove; Add then typing `src/**` and Save sends it as one array entry.
 - [A] S-15 shows when Test files and Check config are both empty (DEF), and not when either has one entry. Removing the last entry of both makes it appear before any Save.
 - Runs: [A].
@@ -983,18 +983,13 @@ Every [A] case also checks, at its end:
 - [A] G-3#2 at `failedRuns: 1` (T-O9-99) and A4 U1's `1 call` on the Agent and Judge lines are unchanged.
 - Runs: [A].
 
-**T-O9-130 The hint on glob fields [PENDING O4-T1 copy]**
-- Verifies: S4, F3, O4-T1 (Paril, 18 Dec, (b)).
-- [A] On PAGE, each of the four glob lists (Test files, Check config, Critical paths, Ignored files to copy) shows one hint line, a non-empty plain line, that is not S-14, S-15, S-17 or S-30. On FORM, each glob item list and the Add your own glob field show the same line.
-- [A] The line shows whatever the entries are (empty list, a bare `tests`, `tests/**`): it is a static hint, and no `projectConfig.set` or other method is sent by it.
-- [A] Once the string is in the Appendix: its exact text (O4's draft "To cover a folder, end it with / or /**" until then is not asserted).
-- Runs: [A].
+**T-O9-130** Withdrawn with O4-T1 (Paril, 19 Dec).
 
 ---
 
 ## Count
 
-130 cases: 4 fixture and hygiene, 28 settings page, 9 held card, 12 rules list, 10 rules wire, 8 onboarding card, 5 onboarding chat, 17 form, 14 gate, 12 review card, 4 install line, 7 escaping and copy (with the O4-T1 hint).
+129 cases (T-O9-130 is withdrawn): 4 fixture and hygiene, 28 settings page, 9 held card, 12 rules list, 10 rules wire, 8 onboarding card, 5 onboarding chat, 17 form, 14 gate, 12 review card, 4 install line, 6 escaping and copy.
 
 ## Coverage map (spec clause to cases)
 
@@ -1126,7 +1121,7 @@ Every [A] case also checks, at its end:
 | O9-P3 (Paril, 18 Dec, (a)) | 30 |
 | O7-P1 (Paril, 18 Dec, (a)) | 65 (last row), 71 |
 | O6-P1 (Paril, 18 Dec, (c)) | 112 |
-| O4-T1 (Paril, 18 Dec, (b)) | 130 [PENDING O4-T1 copy] |
+| O4-T1 (withdrawn, Paril, 19 Dec) | none |
 | Test-question rulings (Fable, 18 Dec): SQ1 to SQ18 | SQ1: 46, 47, 58; SQ2: 44; SQ3: 22, 102, 111, 115; SQ4: 76, 104, 121, 129; SQ5: 35; SQ6: 123; SQ7: 121; SQ8: 18; SQ9: 19; SQ10: 32; SQ11: 69; SQ12: 71, 92; SQ13: 104; SQ14: 76; SQ15: 34; SQ16: 04; SQ17: 42; SQ18: 118 |
 | Other packages' rulings touching O9 | O6 fix 1: 109; O7 fix 11: 32 |
 | O9-Q1 (RW) | 54 to 63 |
