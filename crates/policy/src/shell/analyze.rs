@@ -189,6 +189,12 @@ pub(crate) fn is_interpreter(name: &str) -> bool {
     INTERPRETERS.contains(&name) || versioned("python") || versioned("pypy") || name == "pythonw"
 }
 
+/// Whether a path's file has an interpreter's name (A1 S2c).
+#[must_use]
+pub fn names_interpreter(path: &str) -> bool {
+    is_interpreter(&command_key(path))
+}
+
 /// Whether a name is excluded from Always allow because P4 lists it unconditionally (L2, W18).
 pub(crate) fn is_unconditional_p4(name: &str) -> bool {
     BUILTINS.contains(&name)

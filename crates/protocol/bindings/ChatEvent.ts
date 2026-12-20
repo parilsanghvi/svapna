@@ -15,6 +15,7 @@ import type { MessageRole } from "./MessageRole";
 import type { PermissionAnswer } from "./PermissionAnswer";
 import type { PermissionReason } from "./PermissionReason";
 import type { ProjectConfigProposal } from "./ProjectConfigProposal";
+import type { PromptGateCheck } from "./PromptGateCheck";
 import type { PromptStop } from "./PromptStop";
 import type { ResumeCause } from "./ResumeCause";
 import type { RetryingReason } from "./RetryingReason";
@@ -223,7 +224,11 @@ scripts?: Array<ScriptView> | null,
 /**
  * True when a git fetch or push allowed here can't log in (A3 G3).
  */
-gitLoginOff?: boolean | null, } | { "type": "permissionAnswered", 
+gitLoginOff?: boolean | null, 
+/**
+ * The project check it holds, whose command `summary` shows redacted (O3 P5).
+ */
+gateCheck?: PromptGateCheck | null, } | { "type": "permissionAnswered", 
 /**
  * The prompt.
  */

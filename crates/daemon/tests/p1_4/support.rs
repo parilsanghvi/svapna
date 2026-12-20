@@ -893,6 +893,7 @@ const STORED_ONLY: &[(&str, &[&str])] = &[
         &["configHash", "gateRetries", "escalation", "startedAt"],
     ),
     ("gateCardAnswered", &["at"]),
+    ("autoVerdict", &["actionKey", "summary"]),
     ("userMessage", &["queueId"]),
     ("userMessage", &["author"]),
     ("taskFinished", &["taskRecord"]),

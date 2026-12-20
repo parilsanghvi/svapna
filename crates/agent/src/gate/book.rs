@@ -3,8 +3,8 @@
 use serde_json::{Map, Value, json};
 use svapna_policy::GuardResult;
 use svapna_protocol::{
-    ChatEvent, Escalation, GateCardAnswer, GateChange, GateFailed, GateLayer, GatePlan, GateResult,
-    TaskGate,
+    ChatEvent, Escalation, GateCardAnswer, GateChange, GateFailed, GateLayer, GateLayerKind,
+    GateNotRunReason, GatePlan, GateResult, TaskGate,
 };
 
 use super::surface::surface_wire;
@@ -348,6 +348,23 @@ pub struct GatePass {
     pub guard: Option<GuardResult>,
     /// Whether the start commit had test files (W4).
     pub test_files_at_start: Option<bool>,
+}
+
+/// The layers the closing run left out after a deny (U4, H3).
+#[must_use]
+pub fn denied_layers(
+    book: &GateBook,
+    task_id: &str,
+    pass: Option<&GatePass>,
+) -> Vec<GateLayerKind> {
+    book.runs(task_id)
+        .iter()
+        .filter(|r| pass.is_some_and(|p| p.run == r.run))
+        .filter_map(|r| r.end.as_ref())
+        .flat_map(|end| &end.layers)
+        .filter(|l| l.reason == Some(GateNotRunReason::Denied))
+        .map(|l| l.layer)
+        .collect()
 }
 
 /// P2: `taskFinished.gate`, for a close on `pass` or a task with a failed run; a passed run that didn't close the task is left out.

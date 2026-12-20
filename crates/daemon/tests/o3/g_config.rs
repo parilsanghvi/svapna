@@ -164,62 +164,6 @@ async fn t85_test_files_at_the_start() {
     assert_eq!(mirror["surface"], Value::Null);
 }
 
-/// T-O3-82 (PR4, U8, N13, O3-A19): until PR3, a chat in Auto closes with no check.
-#[tokio::test]
-async fn t82_no_check_in_auto() {
-    let g = G::new("t82");
-    let mut c = g.d.client().await;
-    let chat = g.chat(&mut c).await;
-    g.set(&mut c, &chat, &cfg(vec![g.mk("t")], vec![g.mk("c")]))
-        .await;
-    open_task(&g, &mut c, &chat).await;
-    g.mode(&mut c, &chat, "auto").await;
-    close_task(&g, &mut c, &chat).await;
-    assert!(!g.marked("order"));
-    assert_eq!(g.gates(&chat), Vec::<Value>::new());
-    closed(
-        &g.d,
-        &chat.id,
-        Some(&chat.clone),
-        &g.task_id(&chat),
-        "agent",
-        "done",
-        &[("src/a.txt", "modified")],
-    );
-}
-
-/// T-O3-82 (PR4, Z22): switched to Auto during a check, that check ends, the next never starts, and the run stops as Stop does.
-#[tokio::test]
-async fn t82_auto_during_a_check() {
-    let g = G::new("t82m");
-    let mut c = g.d.client().await;
-    let chat = g.chat(&mut c).await;
-    g.set(&mut c, &chat, &cfg(vec![g.wait("w"), g.mk("b")], vec![]))
-        .await;
-    g.begin(
-        &mut c,
-        &chat,
-        vec![calls(&[ed("src/a.txt", "a2", "A2")]), fin("x")],
-    )
-    .await;
-    let mut ev = g.started(&mut c, &chat, "w").await;
-    g.mode(&mut c, &chat, "auto").await;
-    g.release("w");
-    ev.extend(g.rest(&mut c, &chat).await);
-    assert!(!g.marked("b"));
-    let end = fixed(&g.finished(&chat)[0]);
-    assert_eq!(end["result"], "stopped");
-    assert_eq!(
-        end["layers"][0]["checks"][0],
-        check_end("w", "passed", Some(0))
-    );
-    assert_eq!(g.answers(&chat), [("error".to_owned(), STOPPED.to_owned())]);
-    assert_eq!(end_state(&ev)["reason"], "userStopped");
-    let book = g.seams.book().expect("book");
-    assert_eq!(book.failed_runs(&g.task_id(&chat)), 0);
-    g.audit(&chat, &ev);
-}
-
 /// T-O3-83 (W3, Z9, Z10, O4 E1): a task's start holds the config's hash and state, and an app write is told apart by what it changed.
 #[tokio::test]
 async fn t83_app_writes() {

@@ -28,4 +28,4 @@ pub use model::{
 };
 pub use rules::{BUILTIN_RULES, BuiltinRule, InvalidRule, RuleProblem, RuleSet, builtin};
 pub use secret::is_secret_path;
-pub use shell::analyze::effective_command;
+pub use shell::analyze::{effective_command, names_interpreter};

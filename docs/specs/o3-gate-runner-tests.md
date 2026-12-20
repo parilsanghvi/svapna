@@ -15,7 +15,9 @@ No Rust or TypeScript file was read. Under `crates/` only the folder names of `c
 
 Until SEAM-GIT and the named kill points reach a daemon in the test process, a git failure is made with a lock file (the kept index's for T0 and T1, the clone's branch's for the commit), and a kill point is a home cut back to the record it names.
 
-**Automated for PR2 (20 Dec).** Changed here: T-O3-29 (the request's flag is `no_tool_calls`), 37 (the rows run at the same time and share one 30 s watch), 48 and 97 (a staging is held by a large sparse file, not SEAM-GIT), and 91 (the protocol version). Still waiting for a seam or a later package: T-O3-35's `workspaceBusy` row, 48 a (PR3's prompts), b (O5's call) and c (a hold between `gateStarted` and the first check), and 52's `k1Start` row; 52's plan-call row covers M4.
+**Automated for PR2 (20 Dec).** Changed here: T-O3-29 (the request's flag is `no_tool_calls`), 37 (the rows run at the same time and share one 30 s watch), 48 and 97 (a staging is held by a large sparse file, not SEAM-GIT), and 91 (the protocol version). Still waiting for a seam or a later package: T-O3-35's `workspaceBusy` row, 48 b (O5's call) and c (a hold between `gateStarted` and the first check), and 52's `k1Start` row; 52's plan-call row covers M4.
+
+**Automated for PR3 (20 Dec).** T-O3-63 to 75, the PR3 rows of 14, 19, 20, 48 a, 53, 57 and 81, and two new cases for U2's later text: 98 (a path the engine refuses or can't follow) and 99 (the engine fails). Changed here: 63 gets rows for a command that isn't fully parsed and for an interpreter named by its full path (Paril, 20 Dec); 82 is retired, replaced by 20 and 63. The stored `stop` also carries the prompt's `reasons`, `alwaysAllow` is `null`, and a `ScriptView` names a file of the clone by its full path. Waiting for O6: 72's FF row, whose input is checked through H3's list of denied layers instead.
 
 ## Conventions used by every case
 
@@ -266,7 +268,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 **T-O3-20 The mode is read as each check starts**
 - Verifies: C9, A3 M9.
 - [I] git, GB, SPY-SHELL environment. CK, `CFG(test=[wait(w), envc])`. While `w` runs, `chat.setMode acceptEdits`. Expected: `w`'s environment is Ask's; `envc` runs with Accept edits' (the same set, read at its start: SEAM-ENGINE-LOG shows the mode read at `envc`'s start is `acceptEdits`).
-- Auto switches are T-O3-79 (after PR3) and T-O3-82 (before PR3).
+- [I] CK, two checks, the second one's script changed by the agent: `chat.setMode auto` while the first runs. The first ends as usual, and the second asks as T-O3-63 says (C9).
 - Runs: [I].
 
 **T-O3-21 One `gateCheck` log record per attempted check**
@@ -596,6 +598,8 @@ All [I] cases here use SEAM-PR `PR3`, FJ-0 and SEAM-ELEV false unless a row says
 - [I] git, GB. CA, `CFG(test=[{ name: "t", command: "./scripts/test.sh CANARY-1" }])`. The agent edits `scripts/test.sh`, then `fin("x")`. Expected: before the script runs, `permissionAsked { callId: <finish_task's id>, tool: "run_shell", summary: "./scripts/test.sh CANARY-1" after O4 redaction, reasons: [unpinnedRun], scripts: [ScriptView with a diff against BASE], stop: { kind: "structural" }, offers: [allowOnce, deny], gateCheck: { layer: "tests", name: "t" } }`; FJ got no call; no `autoVerdict`; `pendingAskId` set (A3 P10).
 - [I] Allow once: A3 P5's re-check passes, the script runs held (a write to it from a test thread during the run fails with a sharing violation), `permissionAnswered.pins` holds it, and the next gate run doesn't ask.
 - [I] The baseline `scripts/test.sh` unchanged: no prompt.
+- [I] A command that isn't fully parsed (`bash ./scripts/test.sh $X`, A1 V2), script changed by the agent: asks with the script, is pinned by Allow once, and the next gate run doesn't ask.
+- [I] In such a command, an interpreter outside the clone named by its full path (Paril, 20 Dec): with `-m checks` there is no prompt and the check runs. Still asking: an interpreter inside the clone that Auto doesn't know, and the agent's changed script given to the outside interpreter.
 - Runs: [I].
 
 **T-O3-64 U2 decides from the report, not the verdict (Z6)**
@@ -721,12 +725,11 @@ All [I] cases here use SEAM-PR `PR3`, FJ-0 and SEAM-ELEV false unless a row says
 - [I] A layer skipped after a deny (T-O3-72): its checks' run files are still in FG's input.
 - Runs: [I].
 
-**T-O3-82 Before PR3: no check in an Auto chat (O3-A19)**
+**T-O3-82 Retired: no check in an Auto chat before PR3 (O3-A19)**
 - Verifies: U8, PR4, C9, N13, Z22.
-- [I] git, GB, SEAM-PR `pre-PR3`. CA, `CFG(test=[mk(x)])`, TASK: no `MK\x`, no gate event, `checks: "noneRan"`, the close as P2.5 C1.
-- [I] CK, `CFG(test=[wait(w), mk(b)])`; while `w` runs, `chat.setMode auto`: `w` finishes; `mk(b)` never starts; `gateFinished stopped`; no retry counted; `finish_task` gets INT-U and the run stops `userStopped`, as R1 does (SQ12, ruled test-only).
+- Pinned PR4's rule while only PR1 and PR2 were on main. With PR3, checks run in Auto: T-O3-63 to 75 and 20 replace it.
 - [R] The PR3 that retires these cases merges after O8's bump-and-copy PR or in one stack with it.
-- Runs: [I] + [R].
+- Runs: [R].
 
 **T-O3-83 Config-edit facts (O3-A20)**
 - Verifies: W3, Z8, Z9, Z10, O4 E1 to E5, O1 I3.
@@ -859,15 +862,28 @@ Most must-nots are covered above; the coverage map names them. Three get their o
 - [I] Contrast: the same call once `gateStarted` is stored (SEAM-HOLD-G `afterGateStarted`) cancels the gate as M2 says (T-O3-48 c).
 - Runs: [I].
 
+**T-O3-98 A path the engine refuses or can't follow**
+- Verifies: U2, C6, Z21.
+- [I] git, GB. CA. Checks whose command names such a path (a link to another machine's share, as a folder or as the file; a link followed by `..`): each asks with `unpinnedRun` on every gate run. Allow once runs the check, `pins` is empty, and where the prompt shows the path its view says `unheld: "link"`.
+- [I] An option that holds a path (`--basetemp=/tmp/x`): no prompt.
+- [I] The path becomes one while the prompt waits, or stops being one; A answers Allow once: `couldNotStart` with `targetChanged`, and nothing is denied, pinned or lifted.
+- Runs: [I].
+
+**T-O3-99 The engine fails on a check's command**
+- Verifies: U2, U3, U4, C6.
+- [I] git, GB. CA, the engine fails on the check's command: the prompt has `stop: { kind: "structural" }`, no reasons and no `scripts`. Allow once runs the check and pins nothing, and the next gate run asks again. When the engine answers again at the answer, the check is `couldNotStart` with `targetChanged`.
+- [I] CK, the same failure: no prompt while the task holds no denial or block. After the user denies another command in the task, the check asks, and a deny leaves its layer out (U4).
+- Runs: [I].
+
 ---
 
 ## Count
 
-97 cases, T-O3-01 to T-O3-97. [U]: 01, 13, 17, 23, 25, 27, 29, 79, 88, 89, 96 (some with other parts). [P]: 23, 27, 58. [I] or [IS]: 03 to 36, 38, 39, 41 to 54, 56, 58, 60 to 78, 80 to 87, 90, 91, 93 to 97. [L]: 12, 37, 53. [L-OD]: 16, 37, 40. [K]: 50, 55 to 57, 59 to 62, 96. [S]: 01, 02, 79, 87, 91, 92. [R] parts: 02, 22, 29, 82, 91, 92.
+99 cases, T-O3-01 to T-O3-99, of which 82 is retired. [U]: 01, 13, 17, 23, 25, 27, 29, 79, 88, 89, 96 (some with other parts). [P]: 23, 27, 58. [I] or [IS]: 03 to 36, 38, 39, 41 to 54, 56, 58, 60 to 78, 80, 81, 83 to 87, 90, 91, 93 to 99. [L]: 12, 37, 53. [L-OD]: 16, 37, 40. [K]: 50, 55 to 57, 59 to 62, 96. [S]: 01, 02, 79, 87, 91, 92. [R] parts: 02, 22, 29, 82, 91, 92.
 
 ## Coverage map (spec clause to cases)
 
-L1: 02. L2: 02, 06, 38. L3: 31, 35, 47, 83. L4: 02, 08. L5: 02. B1: 03. B2: 04. B3: 05, 06, 07, 40. B4: 08, 60, 84. B5: 09, 76. B6: 10. C1: 11, 72. C2: 12, 13. C3: 14. C4: 15. C5: 16. C6: 13, 14, 15, 16, 17, 66. C7: 18, 84, NOPERM. C8: 03, 19, 65. C9: 20, 73, 82. C10: 21, 95, NC. F1: 22. F2: 23. F3: 24, 93. F4: 25. F5: 26, 27. F6: 26. E1: 27, 39, 77. E2: 10, 27, 94. E3: 27, 42, 77. E4: 28. E5: 29, 30, 60. E6: 31, 62, 94. E7: 32, 61. E8: 33. E9: 34, 52. T1: 36, 37, 39, 40, 44. T2: 38. T3: 36. T4: 44, 76. T5: 41. T6: 41, 42. T7: 43, 54, 93. T8: 45. M1: 32, 46. M2: 47, 48, 49, 50, 97. M3: 51. M4: 52. R1: 47, 48, 53, 54. R2: 55, 56. R3: 56. R4: 57. R5: 58. R6: 55, 59. R7: 08, 60. R8: 61. R9: 31, 62. R10: 50, 56, 96. U1: 63, 70, 74. U2: 63 to 68. U3: 69, 70, 71. U4: 72. U5: 73, 74. U6: 75. U7: 63, 69, 75. U8: 82, 92. H1: 09, 44, 76. H2: 77. H3: 45, 72, 78. H4: 79. W1: 38, 72, 80. W2: 81. W3: 58, 83, 84. W4: 85. W5: 02. D1: 86. D2: 10, 86. D3: 11, 39, 86, ONE. D4: 86. D5: 42, 87. D6: 87. D7: 87. P1: 05, 09, 42, 88. P2: 42, 43, 88, 89. P3: 19, 89. P4: 28, 35, 89. P5: 63, 89. P6: 31, 89. P7: 08, 28, 90. P8: 91, SCH. PR1 to PR5: 92; PR3 and PR4 also 82, 91.
+L1: 02. L2: 02, 06, 38. L3: 31, 35, 47, 83. L4: 02, 08. L5: 02. B1: 03. B2: 04. B3: 05, 06, 07, 40. B4: 08, 60, 84. B5: 09, 76. B6: 10. C1: 11, 72. C2: 12, 13. C3: 14. C4: 15. C5: 16. C6: 13, 14, 15, 16, 17, 66, 98, 99. C7: 18, 84, NOPERM. C8: 03, 19, 65. C9: 20, 73, 82. C10: 21, 95, NC. F1: 22. F2: 23. F3: 24, 93. F4: 25. F5: 26, 27. F6: 26. E1: 27, 39, 77. E2: 10, 27, 94. E3: 27, 42, 77. E4: 28. E5: 29, 30, 60. E6: 31, 62, 94. E7: 32, 61. E8: 33. E9: 34, 52. T1: 36, 37, 39, 40, 44. T2: 38. T3: 36. T4: 44, 76. T5: 41. T6: 41, 42. T7: 43, 54, 93. T8: 45. M1: 32, 46. M2: 47, 48, 49, 50, 97. M3: 51. M4: 52. R1: 47, 48, 53, 54. R2: 55, 56. R3: 56. R4: 57. R5: 58. R6: 55, 59. R7: 08, 60. R8: 61. R9: 31, 62. R10: 50, 56, 96. U1: 63, 70, 74. U2: 63 to 68, 98, 99. U3: 69, 70, 71, 99. U4: 72, 99. U5: 73, 74. U6: 75. U7: 63, 69, 75. U8: 82, 92. H1: 09, 44, 76. H2: 77. H3: 45, 72, 78. H4: 79. W1: 38, 72, 80. W2: 81. W3: 58, 83, 84. W4: 85. W5: 02. D1: 86. D2: 10, 86. D3: 11, 39, 86, ONE. D4: 86. D5: 42, 87. D6: 87. D7: 87. P1: 05, 09, 42, 88. P2: 42, 43, 88, 89. P3: 19, 89. P4: 28, 35, 89. P5: 63, 89. P6: 31, 89. P7: 08, 28, 90. P8: 91, SCH. PR1 to PR5: 92; PR3 and PR4 also 82, 91.
 
 Must nots: N1: 08, 84. N2: 18, 63, 75. N3: 63, 68. N4: 24, 93. N5: 27, 47, 53, 55. N6: 37, 38. N7: 23. N8: 46. N9: 31, 94. N10: 29, 30. N11: 55, 59. N12: 95, NC. N13: 82, 92.
 
