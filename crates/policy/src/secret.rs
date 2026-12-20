@@ -63,8 +63,14 @@ pub(crate) fn is_secret_name(name: &str) -> bool {
     may_hold_secret(&n) && is_secret_key(&n)
 }
 
+/// Whether any component of a repo-relative path, with either separator, is secret: every rule against every component (O5 I9, O7 D3, D6).
+#[must_use]
+pub fn is_secret_path(repo_relative: &str) -> bool {
+    repo_relative.split(is_sep).any(is_secret_name)
+}
+
 /// Whether any component of a normalised path is secret.
-pub(crate) fn is_secret_path(path: &NormPath) -> bool {
+pub(crate) fn is_secret_norm(path: &NormPath) -> bool {
     path.keys()
         .iter()
         .skip(1)

@@ -457,6 +457,7 @@ impl Judge {
                 retry: RetryPolicy::None,
                 deadline: Some(LIGHT_DEADLINE),
                 thinking_level: self.light_thinking_level.clone(),
+                no_tool_calls: false,
             };
             match self
                 .chat(request, JudgeRole::JudgeLight, meter, calls)
@@ -538,6 +539,7 @@ impl Judge {
                 retry: RetryPolicy::Judge,
                 deadline: Some(STRONG_DEADLINE),
                 thinking_level: self.strong_thinking_level.clone(),
+                no_tool_calls: false,
             };
             match self
                 .chat(request, JudgeRole::JudgeStrong, meter, calls)

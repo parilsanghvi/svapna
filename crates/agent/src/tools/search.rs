@@ -59,6 +59,10 @@ struct Skipped {
     online_only: u64,
     hard_linked: u64,
     unreadable: u64,
+    /// Counted only under an entry rule (O7 D6).
+    secret: u64,
+    /// Kept back by the entry rule (O7 D6).
+    refused: u64,
 }
 
 impl Skipped {
@@ -89,6 +93,20 @@ impl Skipped {
                 self.unreadable,
                 "unreadable file",
                 "unreadable files",
+            ));
+        }
+        if self.secret > 0 {
+            parts.push(plural(
+                self.secret,
+                "secret file or folder",
+                "secret files or folders",
+            ));
+        }
+        if self.refused > 0 {
+            parts.push(plural(
+                self.refused,
+                "file the user's permission rules don't allow reading here",
+                "files the user's permission rules don't allow reading here",
             ));
         }
         (!parts.is_empty()).then(|| format!("(Skipped: {}.)\n", parts.join(", ")))
@@ -274,10 +292,16 @@ pub fn run(
             global_excludes: settings_in.global_excludes.clone(),
         };
         unreadable = walk(sandbox, &root, &settings, stop, |entry| {
-            if entry.kind != EntryKind::File || entry.secret {
+            let wanted = glob.as_ref().is_none_or(|g| glob_matches(g, &entry.path));
+            if entry.secret && sandbox.counts_skips() && (wanted || entry.kind == EntryKind::Folder)
+            {
+                search.skipped.secret += 1;
+            }
+            if entry.kind != EntryKind::File || entry.secret || !wanted {
                 return ControlFlow::Continue(());
             }
-            if glob.as_ref().is_some_and(|g| !glob_matches(g, &entry.path)) {
+            if entry.refused {
+                search.skipped.refused += 1;
                 return ControlFlow::Continue(());
             }
             search.file(&entry.path)

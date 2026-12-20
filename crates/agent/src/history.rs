@@ -32,7 +32,6 @@ pub struct ChatHistory {
     user_starts: Vec<(u64, usize)>,
     displays: HashMap<String, String>,
     auto: crate::auto::AutoBook,
-    gate: crate::gate::GateBook,
 }
 
 /// The harness note a resume stores after its `taskState running` (P1.5 R3, W4).
@@ -49,6 +48,9 @@ pub const CLOSED_NOTE: &str = "[svapna harness note, not from the user] The user
 
 /// The note stored when the user discards a task's changes (P2.5 Q7).
 pub const DISCARDED_NOTE: &str = "[svapna harness note, not from the user] The user discarded the previous task's changes; the files are back as they were when that task started. Read before you edit.";
+
+/// The note before an onboarding run's last call (O7 R7).
+pub const ONBOARDING_LAST_CALL_NOTE: &str = "[svapna harness note, not from the user] This is your last turn in this run. Call propose_project_config now with what you know so far; nothing else runs in this turn.";
 
 /// How every harness note begins (H1).
 pub const HARNESS_NOTE_PREFIX: &str = "[svapna harness note, not from the user]";
@@ -273,7 +275,7 @@ impl ChatHistory {
     /// The task's gate runs from the same records (O3 R5).
     #[must_use]
     pub fn gate(&self) -> &crate::gate::GateBook {
-        &self.gate
+        self.tail.gate()
     }
 
     fn close_model(&mut self) {
@@ -316,7 +318,6 @@ impl ChatHistory {
     pub fn apply(&mut self, record: &Map<String, Value>) {
         self.tail.apply(record);
         self.auto.apply(record);
-        self.gate.apply(record);
         let text = |key: &str| record.get(key).and_then(Value::as_str).map(str::to_owned);
         let provider = record.get(PROVIDER_FIELD).filter(|v| !v.is_null()).cloned();
         match record.get("type").and_then(Value::as_str) {

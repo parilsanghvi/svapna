@@ -3230,7 +3230,7 @@ Test-Case 'T-P1.0-305..307 (unit)' '#[path] may leave the crate and selects pair
     $live = Get-LiveMap
     if (@($live.Unmappable).Count) { "305: the live tree has unmappable targets: $(@($live.Unmappable) -join '; ')" }
     $sel = Get-LiveSelection @(New-Rec 'crates/agent/tests/p2_2/h.rs')
-    $want = @('svapna-agent/i187', 'svapna-agent/o2', 'svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-agent/perf_probe', 'svapna-agent/perf_same', 'svapna-daemon/p2_2', 'svapna-daemon/perf_log', 'svapna-policy/a1') | Sort-Object
+    $want = @('svapna-agent/i187', 'svapna-agent/o2', 'svapna-agent/o3', 'svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-agent/perf_probe', 'svapna-agent/perf_same', 'svapna-daemon/p2_2', 'svapna-daemon/perf_log', 'svapna-policy/a1') | Sort-Object
     if ((@($sel.TestPairs) -join ',') -cne ($want -join ',') -or @($sel.TestCrates).Count) { "305: crates/agent/tests/p2_2/h.rs selects whole '$(@($sel.TestCrates) -join ', ')' and pairs '$(@($sel.TestPairs) -join ', ')', expected only '$($want -join ', ')'" }
     foreach ($m in @('include!("gen/a.rs")', 'include_str!("gen/b.rs")', 'include_bytes!("gen/c.rs")')) {
         $f = New-WFiles
@@ -3924,7 +3924,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         if ($t -match '"chat\.get"') { "${f}: names chat.get (A7)" }
         if ($t -match '"daemon\.shutdown"|"provider\.setKey"') { "${f}: names a method outside the allow-list" }
     }
-    # P1.6 A2's list plus P2.6 L1 (the card slice's two, then the rest of the package's six), then P2.8 A2, then A3 M5 and S8, then O1 P7; a later package adds its methods here.
+    # P1.6 A2's list plus P2.6 L1 (the card slice's two, then the rest of the package's six), then P2.8 A2, then A3 M5 and S8, then O1 P7, then O3 P8; a later package adds its methods here.
     $l1 = @(
         'chat.cancel', 'chat.create', 'chat.list', 'chat.queue', 'chat.resume', 'chat.send', 'chat.subscribe', 'chat.toolResult', 'chat.unqueue', 'chat.unsubscribe', 'project.answer', 'project.resolve', 'provider.hasKey'
         'permission.answer', 'rules.remove'
@@ -3932,6 +3932,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         'task.bringBack'
         'autoNotice.acknowledge', 'permission.scriptText'
         'projectConfig.acknowledge', 'projectConfig.get', 'projectConfig.set'
+        'gate.answer'
     )
     $want = @($l1 | Sort-Object)
     $types = Read-Text 'app/src/relay/types.ts'

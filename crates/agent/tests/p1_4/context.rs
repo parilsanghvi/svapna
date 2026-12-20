@@ -21,6 +21,7 @@ fn request(messages: Vec<Message>) -> CallRequest {
         retry: svapna_provider::RetryPolicy::Standard,
         deadline: None,
         thinking_level: None,
+        no_tool_calls: false,
     }
 }
 
@@ -55,7 +56,7 @@ fn t122_t149_system_prompt() {
     assert!(
         !sent.contains("## Root profile")
             && !sent.contains("## Pending list")
-            && !sent.contains("## Project config")
+            && !sent.contains("## Project settings")
     );
     assert!(parse_system_prompt("no version\ntext").is_err());
     assert_eq!(
@@ -73,7 +74,7 @@ fn t123_slot_order() {
         project_config: "C".to_owned(),
     };
     let s = system_instruction("P\n", &slots);
-    assert_eq!(s, "P\n\n## Root profile\n\nR\n\n## Project config\n\nC");
+    assert_eq!(s, "P\n\n## Root profile\n\nR\n\n## Project settings\n\nC");
 }
 
 /// T-P1.4-78 (H9): the history estimate is over the serialised `contents`; the boundary is exact.

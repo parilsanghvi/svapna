@@ -30,13 +30,15 @@ pub use history::{ChatHistory, PROVIDER_ERROR_NOTE, RESUME_NOTE, TaskMark};
 pub use project_config::{
     ProjectConfigBook, ProjectConfigCause, ProjectConfigError, ProjectConfigEvent,
     ProjectConfigListener, ProjectConfigStatusListener, ProjectConfigView, config_from_wire,
+    project_config_summary,
 };
-pub use prompt::{SystemPrompt, system_prompt};
+pub use prompt::{SystemPrompt, onboarding_prompt, system_prompt};
 pub use repair::{RepairSettings, repair_history, repair_tail, state_of};
 pub use rules::{RulesBook, RulesError, RulesView};
 pub use run::{
-    AnswerRequest, EventSink, HeldKeysSource, InitFuture, InitGit, OpenAsk, RunEnd, RunOutcome,
-    RunServices, RunSettings, RunWorkspace, TaskRun, Writable, run_task,
+    AnswerRequest, EventSink, HeldKeysSource, InitFuture, InitGit, MarkDone, MarkDoneFault,
+    OpenAsk, RunEnd, RunMode, RunOutcome, RunServices, RunSettings, RunWorkspace, TaskRun,
+    Writable, run_task,
 };
 pub use tail::{RunStart, Tail, is_provider_error_stop};
 

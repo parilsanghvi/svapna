@@ -822,17 +822,21 @@ Every [I] case also checks:
 - [I] SMALL acknowledged: SLOT holds SMALL's summary. Then an outside edit adds a test whose command is `CANARY-UNSEEN-3f9q`, and a run starts: SLOT still holds SMALL's summary, and the canary appears in no request Tt recorded.
 - [I] SMALL acknowledged, then the file is broken (`unreadable`): SLOT holds SMALL's summary.
 - [I] A first file with nothing recorded (`changedOutside`): no slot, so SYS equals the empty-config bytes.
+- [I] The held, the unreadable and a deleted but not acknowledged file give the same slot again after a daemon restart.
 - [I] A deleted file whose deletion was acknowledged: no slot.
+- [I] A state file whose text was changed while the daemon was stopped counts as nothing recorded (H2): no slot, and none of its text in any request.
 - [I] After `acknowledge` of the edited file, the next run's SLOT holds the edited summary with the canary.
 - Runs: [I].
 
 **T-O1-75 The cut**
 - Verifies: X3, Z9, P1.4 C4, H10, O1-A8.
-- [U] 20 tests with 280-character commands, 1,000-character criteria and 10 critical paths (a body over 6,000 bytes), with budget 2,000 and heading length h. The output is the full rendering's first lines, dropped from the end, with `[cut: more settings than fit]` as the last line. ceil((h + bytes(output)) / 3) ≤ 2,000, and adding back the next dropped line would break that. No section label is the last line before the marker.
+- [U] 20 tests with 280-character commands, 1,000-character criteria and 10 critical paths (a body over 6,000 bytes), with budget 2,000 and heading length h. The output is the full rendering's first lines, dropped from the end, with `[cut: more settings than fit]` as the last line. ceil((h + bytes(output)) / 3) ≤ 2,000, and adding back the next dropped entry, with its label if that was dropped too, would break that. No section label is the last line before the marker.
 - [U] A cut that ends just after `Critical paths:` (its first glob too long to fit) drops the label too.
 - [U] A body whose slot is exactly at the budget is not cut and has no marker. One more byte cuts it.
 - [I] A run with that config does not stop with `contextLimit`, and SLOT's estimate is at most `context.budget_tokens.project_config`.
 - [I] With `context.budget_tokens.project_config = 5000`, the same config is not cut (the cut follows the configured budget).
+- [I] A chat whose history is exactly at `context.budget_tokens.history` runs with this config's full slot as it does with none; one token less stops both with C5's `contextLimit`.
+- [U] The same on the budget check with the model's context size unknown or large. Where that size is the limit, the history's room is the size minus the prompt, the slot's own size and the 8,000 reserve (C4), so the stop is C5's, for the history, and never H10's, for the slot.
 - [P] For generated configs and budgets 0 to 3,000: the output is whole lines of the full rendering, in order, from its start, optionally followed by the marker. The marker appears only when lines were dropped, the estimate with the heading is within the budget, and no label line ends the kept lines.
 - Runs: [U] + [I] + [P].
 
@@ -949,7 +953,7 @@ Every [I] case also checks:
 
 **T-O1-91 The only new stored data**
 - Verifies: R3.
-- [I] After the lifecycle of T-O1-89 and a `set` on P2, SNAP(SH) compared with before differs only in `projects/<P>.config.toml`, `projects/<P>.config.state.json`, the same two for P2, and log files.
+- [I] After the lifecycle of T-O1-89 and a `set` on P2, SNAP(SH) compared with before differs only in `projects/<P>.config.toml`, `projects/<P>.config.state.json`, the same two for P2, log files, and the `configEdited` facts of O3 W3 in the `tasks.jsonl` of a chat with an open task.
 - Runs: [I].
 
 ---

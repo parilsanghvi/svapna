@@ -4,14 +4,17 @@ import type { AutoOutcome } from "./AutoOutcome";
 import type { AutoStage } from "./AutoStage";
 import type { BringBackHeldReason } from "./BringBackHeldReason";
 import type { ChatMode } from "./ChatMode";
+import type { GateCardAnswer } from "./GateCardAnswer";
 import type { GateFailed } from "./GateFailed";
 import type { GateLayer } from "./GateLayer";
 import type { GateLayerKind } from "./GateLayerKind";
+import type { GatePlan } from "./GatePlan";
 import type { GateResult } from "./GateResult";
 import type { HarnessNoteKind } from "./HarnessNoteKind";
 import type { MessageRole } from "./MessageRole";
 import type { PermissionAnswer } from "./PermissionAnswer";
 import type { PermissionReason } from "./PermissionReason";
+import type { ProjectConfigProposal } from "./ProjectConfigProposal";
 import type { PromptStop } from "./PromptStop";
 import type { ResumeCause } from "./ResumeCause";
 import type { RetryingReason } from "./RetryingReason";
@@ -344,7 +347,35 @@ layers: Array<GateLayer>,
 /**
  * What failed, for `failed`.
  */
-failed?: GateFailed | null, } | { "type": "taskFinished", 
+failed?: GateFailed | null, } | { "type": "gateCard", 
+/**
+ * The task.
+ */
+taskId: string, 
+/**
+ * The card, answered with `gate.answer`.
+ */
+cardId: string, 
+/**
+ * The task's failed runs.
+ */
+failedRuns: number, 
+/**
+ * How many of them could go back to the agent.
+ */
+allowance: number, 
+/**
+ * Whether a plan is above the card; absent unless the project asks for one.
+ */
+plan?: GatePlan | null, } | { "type": "gateCardAnswered", 
+/**
+ * The card.
+ */
+cardId: string, 
+/**
+ * The answer.
+ */
+answer: GateCardAnswer, } | { "type": "taskFinished", 
 /**
  * The task.
  */
@@ -428,4 +459,16 @@ detail?: string | null,
 /**
  * The folder holding files svapna found changed while putting the checkout back, saved before the restore (Q2).
  */
-savedTo?: string | null, };
+savedTo?: string | null, } | { "type": "onboardingProposal", 
+/**
+ * The onboarding task.
+ */
+taskId: string, 
+/**
+ * The `propose_project_config` call that passed.
+ */
+callId: string, 
+/**
+ * The proposal, exactly as given.
+ */
+proposal: ProjectConfigProposal, };

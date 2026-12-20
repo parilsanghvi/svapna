@@ -1,7 +1,9 @@
 //! Repairing a cut-off run from its records (P1.5 R1, R2, W1 to W3, W8); idempotent and blocking.
 
 use serde_json::{Map, Value};
-use svapna_protocol::{ChatEvent, GateResult, StopReason, TaskRunState, ToolResultOutcome};
+use svapna_protocol::{
+    ChatEvent, GateCardAnswer, GateResult, StopReason, TaskRunState, ToolResultOutcome,
+};
 use svapna_provider::ToolOutcome;
 use svapna_store::{ChatId, ChatState, ModelCall, Store, StoreError, rfc3339_utc};
 
@@ -9,7 +11,9 @@ use crate::copy;
 use crate::gate::{self, GateEnd};
 use crate::history::ChatHistory;
 use crate::records::{MODEL_COPY_FIELD, TEXT_FIELD, record_body};
-use crate::tail::{INTERRUPTED_BY_USER, INTERRUPTED_TEXT, PendingClose, RunStart, Tail};
+use crate::tail::{
+    INTERRUPTED_BY_USER, INTERRUPTED_TEXT, OpenMessage, PendingClose, RunStart, Tail,
+};
 use crate::tools::finish_task::NOT_RUN_FINISHING;
 
 /// The `finishReason` of a message cut off by a restart (R2).
@@ -180,13 +184,43 @@ impl Repairer<'_> {
     }
 }
 
-/// O3 R2, R3, R10: `finish_task`'s result for a gate run that was cut off before it was answered; true when the run had failed.
+/// The stored-only fields of M2's result for `finish_task`.
+pub(crate) fn cancelled_fields() -> Map<String, Value> {
+    let mut stored = Map::new();
+    stored.insert(
+        gate::GATE_FIELD.to_owned(),
+        Value::from(gate::MARK_CANCELLED),
+    );
+    stored.insert(
+        MODEL_COPY_FIELD.to_owned(),
+        serde_json::to_value(ToolOutcome::Ok {
+            output: Value::from(gate::CANCELLED),
+        })
+        .unwrap_or(Value::Null),
+    );
+    stored
+}
+
+/// O3 R2, R3, R10: `finish_task`'s result for a gate run that was cut off before it was answered; true when the calls after it never run.
 fn answer_gate(
     r: &mut Repairer<'_>,
     call_id: String,
     name: String,
     end: Option<&GateEnd>,
 ) -> Result<bool, StoreError> {
+    let result = end.map(|e| e.result);
+    if result == Some(GateResult::Cancelled) {
+        r.put(
+            ChatEvent::ToolResult {
+                call_id,
+                name,
+                outcome: ToolResultOutcome::Ok,
+                display: gate::CANCELLED_DISPLAY.to_owned(),
+            },
+            cancelled_fields(),
+        )?;
+        return Ok(true);
+    }
     let failure = end
         .filter(|e| e.result == GateResult::Failed)
         .and_then(gate::rebuilt_failure);
@@ -203,7 +237,7 @@ fn answer_gate(
         )?;
         return Ok(true);
     }
-    let text = if end.is_some_and(|e| e.result == GateResult::Stopped) {
+    let text = if result == Some(GateResult::Stopped) {
         INTERRUPTED_TEXT
     } else {
         gate::RESTARTED
@@ -285,7 +319,7 @@ fn started_calls(store: &Store, chat: &ChatId) -> Started {
 }
 
 /// The finish reasons P1.4 T2 maps to `waiting` when the turn had no tool call (W2).
-fn ends_waiting(reason: &str) -> bool {
+pub(crate) fn ends_waiting(reason: &str) -> bool {
     !matches!(
         reason,
         "error" | INTERRUPTED_BY_USER | INTERRUPTED_BY_RESTART
@@ -325,6 +359,18 @@ fn repair_close(
         target,
         stored: Vec::new(),
     };
+    // O3 R8: the card's answer comes right after the commit point.
+    if !pending.card_answered
+        && let Some((card_id, at)) = pending.mirror.as_ref().and_then(gate::mark_done_answer)
+    {
+        r.put(
+            ChatEvent::GateCardAnswered {
+                card_id,
+                answer: GateCardAnswer::MarkDone,
+            },
+            gate::answered_fields(&at),
+        )?;
+    }
     if pending.by_agent {
         let unanswered = r.target.tail().unanswered.clone();
         let mut answered = false;
@@ -409,16 +455,20 @@ fn repair(
         r.put(note, Map::new())?;
         return Ok(r.stored);
     }
-    if !target.tail().is_cut_off() {
-        return Ok(Vec::new());
-    }
-    let task_id = task_of_run(store, chat, target.tail(), settings)?;
     let mut r = Repairer {
         store,
         chat,
         target,
         stored: Vec::new(),
     };
+    // O3 R9: Let it try again, cut before the note that starts its run.
+    if let Some(task_id) = r.target.tail().retry_due.clone() {
+        r.put(gate::retry_note(&task_id), Map::new())?;
+    }
+    if !r.target.tail().is_cut_off() {
+        return Ok(r.stored);
+    }
+    let task_id = task_of_run(store, chat, r.target.tail(), settings)?;
     let user_stop = r.target.tail().user_stopped;
     let user_start = matches!(r.target.tail().run_start, Some(RunStart::User { .. }));
     if user_start && !r.target.tail().running_stored {
@@ -452,6 +502,7 @@ fn repair(
     }
     let tail = r.target.tail();
     let finished_turn = !user_stop
+        && !tail.gate().card_due(&task_id)
         && open.is_none()
         && tail.last_type.as_deref() == Some("messageEnded")
         && tail
@@ -524,9 +575,17 @@ fn repair(
                 None => r.not_run(call_id, name, text)?,
             }
         }
-        // O3 R7: a run held on the project's settings ends as it would have.
-        if r.target.tail().gate_held() && !user_stop && r.target.tail().pending_error.is_none() {
+        // O3 R7: a run held on the project's settings, or past its allowance, ends as it would have.
+        let tail = r.target.tail();
+        let card_due = tail.gate().card_due(&task_id);
+        let waits = tail.gate_held() || card_due || tail.gate().pending_card().is_some();
+        if waits && !user_stop && tail.pending_error.is_none() {
+            if card_due {
+                let card = tail.gate().new_card(&task_id);
+                r.put(card, Map::new())?;
+            }
             r.task_state(&task_id, TaskRunState::Waiting, None)?;
+            cut_call_row(store, chat, settings, open.as_ref(), &task_id);
             return Ok(r.stored);
         }
         let pending = r.target.tail().pending_error;
@@ -543,8 +602,19 @@ fn repair(
         };
         r.task_state(&task_id, TaskRunState::Stopped, Some(reason))?;
     }
-    // A model call cut off with no logged usage (R2, W8, P1.2 S40).
-    if let Some(open) = &open
+    cut_call_row(store, chat, settings, open.as_ref(), &task_id);
+    Ok(r.stored)
+}
+
+/// The meter row of a model call cut off with no logged usage (R2, W8, P1.2 S40).
+fn cut_call_row(
+    store: &Store,
+    chat: &ChatId,
+    settings: &RepairSettings,
+    open: Option<&OpenMessage>,
+    task_id: &str,
+) {
+    if let Some(open) = open
         && !usage_logged(store, chat, &open.message_id)
     {
         let row = ModelCall {
@@ -557,12 +627,11 @@ fn repair(
             cached_input_tokens: None,
             tokens_complete: false,
             role: "wake".to_owned(),
-            owner: task_id,
+            owner: task_id.to_owned(),
             chat_id: Some(chat.clone()),
         };
         if let Err(e) = store.record_model_call(&row) {
             tracing::warn!(chat = %chat, error = %e, "the repair meter row could not be written");
         }
     }
-    Ok(r.stored)
 }

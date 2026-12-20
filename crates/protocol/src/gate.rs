@@ -1,4 +1,4 @@
-//! The gate's records on the wire (O3 P1 to P3, D3, D5).
+//! The gate's records on the wire (O3 P1 to P4, D3, D5).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -229,4 +229,54 @@ pub struct TaskGate {
     pub changed_by_checks: Vec<GateChange>,
     /// The test-change guard's answer; `null` when it wasn't asked.
     pub surface: Option<GateSurface>,
+}
+
+/// What the gate card shows of the plan under `showPlan` (O3 E5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum GatePlan {
+    /// The plan is the model message above the card.
+    Shown,
+    /// The plan call failed, was cut off or gave no text.
+    Unavailable,
+}
+
+/// The user's answer to a gate card (O3 E6 to E8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum GateCardAnswer {
+    /// Let it try again: the allowance grows by one, and a run starts.
+    TryAgain,
+    /// Mark done anyway.
+    MarkDone,
+    /// Keep working: the user writes the next message.
+    KeepWorking,
+}
+
+/// Params of `gate.answer` (O3 P4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GateAnswerParams {
+    /// The chat.
+    pub chat_id: String,
+    /// The chat's pending card.
+    pub card_id: String,
+    /// The answer.
+    pub answer: GateCardAnswer,
+}
+
+/// Result of `gate.answer` (O3 P4): empty but for `markDone`, which answers as `task.markDone`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GateAnswerResult {
+    /// The task closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    /// The task commit; absent when none was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
 }

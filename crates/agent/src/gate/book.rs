@@ -1,8 +1,11 @@
-//! A task's gate runs, rebuilt from the chat's records and updated on each append (R5), and what a close records of them (D5, P2).
+//! A task's gate runs, cards and retry allowance, rebuilt from the chat's records and updated on each append (R5), and what a close records of them (D5, P2).
 
 use serde_json::{Map, Value, json};
 use svapna_policy::GuardResult;
-use svapna_protocol::{Escalation, GateChange, GateFailed, GateLayer, GateResult, TaskGate};
+use svapna_protocol::{
+    ChatEvent, Escalation, GateCardAnswer, GateChange, GateFailed, GateLayer, GatePlan, GateResult,
+    TaskGate,
+};
 
 use super::surface::surface_wire;
 
@@ -10,9 +13,21 @@ const CONFIG_HASH: &str = "configHash";
 const GATE_RETRIES: &str = "gateRetries";
 const ESCALATION: &str = "escalation";
 const STARTED_AT: &str = "startedAt";
+const ANSWERED_AT: &str = "at";
 
 /// The stored-only fields of a `gateStarted` record (D2, and D5's `startedAt`).
 pub(crate) const STARTED_FIELDS: [&str; 4] = [CONFIG_HASH, GATE_RETRIES, ESCALATION, STARTED_AT];
+
+/// The stored-only field of a `gateCardAnswered` record (D5's `at`).
+pub(crate) const ANSWERED_FIELDS: [&str; 1] = [ANSWERED_AT];
+
+/// What a `gateCardAnswered` record stores besides the event.
+#[must_use]
+pub fn answered_fields(at: &str) -> Map<String, Value> {
+    let mut out = Map::new();
+    out.insert(ANSWERED_AT.to_owned(), json!(at));
+    out
+}
 
 pub(crate) fn started_fields(
     config_hash: Option<&str>,
@@ -77,32 +92,60 @@ impl GateRun {
     }
 }
 
-/// The gate runs of the chat's latest task that had one (R5).
+/// One gate card (P4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GateCard {
+    /// Its id.
+    pub card_id: String,
+    /// The user's answer and when it came.
+    pub answer: Option<(GateCardAnswer, String)>,
+}
+
+/// Where the plan call after the last run stands (E5).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Plan {
+    #[default]
+    NotAsked,
+    Asked,
+    Shown,
+}
+
+/// The gate runs and cards of the chat's latest task that had one (R5).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GateBook {
     task: Option<String>,
     runs: Vec<GateRun>,
+    cards: Vec<GateCard>,
+    pending: Option<String>,
+    plan: Plan,
+    /// A card or a user message followed the last run, so it needs no card (E9).
+    settled: bool,
 }
 
 impl GateBook {
     /// Applies one stored record.
     pub fn apply(&mut self, record: &Map<String, Value>) {
         let text = |key: &str| record.get(key).and_then(Value::as_str);
-        let Some(run) = record
-            .get("run")
-            .and_then(Value::as_u64)
-            .and_then(|r| u32::try_from(r).ok())
-        else {
-            return;
+        let run = || {
+            record
+                .get("run")
+                .and_then(Value::as_u64)
+                .and_then(|r| u32::try_from(r).ok())
+                .unwrap_or(0)
         };
+        let of_task = self.task.is_some() && self.task.as_deref() == text("taskId");
         match text("type") {
             Some("gateStarted") => {
-                if self.task.as_deref() != text("taskId") {
+                if !of_task {
                     self.task = text("taskId").map(str::to_owned);
                     self.runs.clear();
+                    self.cards.clear();
                 }
+                self.pending = None;
+                self.plan = Plan::NotAsked;
+                self.settled = false;
                 self.runs.push(GateRun {
-                    run,
+                    run: run(),
                     started_at: text(STARTED_AT).map(str::to_owned),
                     config_hash: text(CONFIG_HASH).map(str::to_owned),
                     retries: record
@@ -117,12 +160,57 @@ impl GateBook {
                     end: None,
                 });
             }
-            Some("gateFinished") if self.task.as_deref() == text("taskId") => {
+            Some("gateFinished") if of_task => {
+                let run = run();
                 if let Some(open) = self.runs.iter_mut().rev().find(|r| r.run == run) {
                     open.end = GateEnd::of(record);
                 }
             }
+            Some("gateCard") if of_task => {
+                let card_id = text("cardId").unwrap_or_default().to_owned();
+                self.pending = Some(card_id.clone());
+                self.settled = true;
+                self.cards.push(GateCard {
+                    card_id,
+                    answer: None,
+                });
+            }
+            Some("gateCardAnswered") => {
+                let answer = record
+                    .get("answer")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok());
+                if let (Some(card_id), Some(answer)) = (text("cardId"), answer) {
+                    self.answer(card_id, answer, text(ANSWERED_AT).unwrap_or_default());
+                }
+            }
+            Some("userMessage") => self.settled = true,
+            Some("harnessNote") if of_task && text("kind") == Some("planRequest") => {
+                self.plan = Plan::Asked;
+            }
+            Some("messageEnded")
+                if self.plan == Plan::Asked
+                    && !self.settled
+                    && text("finishReason").is_some_and(crate::repair::ends_waiting) =>
+            {
+                self.plan = Plan::Shown;
+            }
+            Some("taskFinished" | "taskDiscarded") if of_task => self.pending = None,
             _ => {}
+        }
+    }
+
+    /// Records the user's answer to a card, which is then no longer pending (E6 to E9).
+    pub fn answer(&mut self, card_id: &str, answer: GateCardAnswer, at: &str) {
+        if let Some(card) = self
+            .cards
+            .iter_mut()
+            .find(|c| c.card_id == card_id && c.answer.is_none())
+        {
+            card.answer = Some((answer, at.to_owned()));
+        }
+        if self.pending.as_deref() == Some(card_id) {
+            self.pending = None;
         }
     }
 
@@ -158,11 +246,95 @@ impl GateBook {
         u32::try_from(failed).unwrap_or(u32::MAX)
     }
 
-    /// The failed runs the task may send back, from its latest run's knobs (E2).
+    /// The failed runs the task may send back: its latest run's `gateRetries`, and one for each Let it try again (E2).
     #[must_use]
-    pub fn allowance(&self, task_id: &str) -> Option<i64> {
-        self.runs(task_id).last().map(|r| r.retries)
+    pub fn allowance(&self, task_id: &str) -> Option<u32> {
+        let last = self.runs(task_id).last()?;
+        let tries = self
+            .cards
+            .iter()
+            .filter(|c| matches!(c.answer, Some((GateCardAnswer::TryAgain, _))))
+            .count();
+        let retries = u32::try_from(last.retries.max(0)).unwrap_or(u32::MAX);
+        Some(retries.saturating_add(u32::try_from(tries).unwrap_or(u32::MAX)))
     }
+
+    /// Whether the task's last run failed beyond the allowance and nothing has answered it: its card comes next (E3, R7).
+    #[must_use]
+    pub fn card_due(&self, task_id: &str) -> bool {
+        !self.settled
+            && self
+                .runs(task_id)
+                .last()
+                .is_some_and(|r| r.result() == Some(GateResult::Failed))
+            && self
+                .allowance(task_id)
+                .is_some_and(|allowance| self.failed_runs(task_id) > allowance)
+    }
+
+    /// The card waiting for the user, with its task (E9).
+    #[must_use]
+    pub fn pending_card(&self) -> Option<(&str, &str)> {
+        Some((self.task.as_deref()?, self.pending.as_deref()?))
+    }
+
+    /// Whether the last run's failure asks for a plan that was never asked for (E5).
+    #[must_use]
+    pub fn plan_wanted(&self) -> bool {
+        self.plan == Plan::NotAsked
+            && self
+                .runs
+                .last()
+                .is_some_and(|r| r.escalation == Escalation::ShowPlan)
+    }
+
+    /// The last run's card, as the records so far make it (E4, E5, R7).
+    #[must_use]
+    pub fn new_card(&self, task_id: &str) -> ChatEvent {
+        let plan = self
+            .runs(task_id)
+            .last()
+            .filter(|r| r.escalation == Escalation::ShowPlan)
+            .map(|_| {
+                if self.plan == Plan::Shown {
+                    GatePlan::Shown
+                } else {
+                    GatePlan::Unavailable
+                }
+            });
+        ChatEvent::GateCard {
+            task_id: task_id.to_owned(),
+            card_id: uuid::Uuid::now_v7().to_string(),
+            failed_runs: self.failed_runs(task_id),
+            allowance: self.allowance(task_id).unwrap_or(0),
+            plan,
+        }
+    }
+
+    /// The task's answered cards (D5).
+    fn card_answers(&self) -> Vec<Value> {
+        self.cards
+            .iter()
+            .filter_map(|c| {
+                let (answer, at) = c.answer.as_ref()?;
+                Some(json!({ "cardId": c.card_id, "answer": answer, ANSWERED_AT: at }))
+            })
+            .collect()
+    }
+}
+
+/// The Mark done anyway a `finished` mirror holds: its card and when it was answered (R8).
+#[must_use]
+pub fn mark_done_answer(mirror: &Map<String, Value>) -> Option<(String, String)> {
+    let last = mirror
+        .get("gate")?
+        .get("cardAnswers")?
+        .as_array()?
+        .iter()
+        .rev()
+        .find(|a| a.get("answer") == Some(&json!(GateCardAnswer::MarkDone)))?;
+    let text = |key: &str| last.get(key).and_then(Value::as_str).map(str::to_owned);
+    Some((text("cardId")?, text(ANSWERED_AT).unwrap_or_default()))
 }
 
 /// The passed run a close commits (T5).
@@ -240,6 +412,6 @@ pub fn mirror(book: &GateBook, task_id: &str, pass: Option<&GatePass>) -> Value 
         "changedByChecks": pass.map_or_default(|p| p.changed_by_checks.clone()),
         "surface": surface,
         "testFilesAtStart": pass.and_then(|p| p.test_files_at_start),
-        "cardAnswers": [],
+        "cardAnswers": book.card_answers(),
     })
 }

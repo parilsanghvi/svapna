@@ -9,12 +9,16 @@ use std::sync::{Arc, Mutex};
 
 use svapna_policy::GuardResult;
 use svapna_protocol::{
-    GateChange, GateCheck, GateCheckResult, GateLayer, GateLayerKind, GateLayerState,
+    ChatEvent, GateChange, GateCheck, GateCheckResult, GateLayer, GateLayerKind, GateLayerState,
+    HarnessNoteKind,
 };
 use svapna_winsys::fsinfo;
 
-pub use book::{GateBook, GateEnd, GatePass, GateRun, mirror, task_gate};
-pub(crate) use book::{STARTED_FIELDS, started_fields};
+pub(crate) use book::{ANSWERED_FIELDS, STARTED_FIELDS, started_fields};
+pub use book::{
+    GateBook, GateCard, GateEnd, GatePass, GateRun, answered_fields, mark_done_answer, mirror,
+    task_gate,
+};
 pub use config_edits::{
     CONFIG_BASELINE_TYPE, CONFIG_EDITED_TYPE, CONFIG_HASH_FIELD, CONFIG_STATE_FIELD,
     ConfigEditKind, ConfigFacts, Expected, agent_write_record, baseline_record, event_record,
@@ -25,12 +29,14 @@ pub use surface::{SurfaceInput, guard, surface_wire, test_files_at_start};
 
 use crate::shell::{StartRefusal, display_command, flat_line};
 
-/// The stored-only field of a `finish_task` result the gate gave (R7): [`MARK_HELD`] or [`MARK_FAILED`].
+/// The stored-only field of a `finish_task` result the gate gave (R7): [`MARK_HELD`], [`MARK_FAILED`] or [`MARK_CANCELLED`].
 pub const GATE_FIELD: &str = "gate";
 /// [`GATE_FIELD`] of B4's held-config result.
 pub const MARK_HELD: &str = "held";
 /// [`GATE_FIELD`] of a failed run's result.
 pub const MARK_FAILED: &str = "failed";
+/// [`GATE_FIELD`] of M2's result.
+pub const MARK_CANCELLED: &str = "cancelled";
 
 /// The result while the project's settings wait for the user (B4).
 pub const HELD: &str = "Task not finished: the project's settings need the user's attention in svapna, so its checks wait. The task is still open; call finish_task again once the user says it is sorted.";
@@ -38,6 +44,36 @@ pub const HELD: &str = "Task not finished: the project's settings need the user'
 pub const HELD_DISPLAY: &str = "checks waiting: project settings need attention";
 /// The result of a run a restart cut off (R2).
 pub const RESTARTED: &str = "interrupted by a restart while the checks ran; the task is still open";
+
+/// The `ok` result when Mark done cancelled the checks (M2).
+pub const CANCELLED: &str = "The user stopped the checks and marked the task done.";
+/// The tool line of [`CANCELLED`].
+pub const CANCELLED_DISPLAY: &str = "checks stopped: marked done";
+
+/// The note that starts a run after Let it try again (E6).
+pub const RETRY_NOTE: &str = "[svapna harness note, not from the user] The user chose to let you try again after the last failed finish_task. Fix the cause, then call finish_task again.";
+/// The note before the one call that asks for a plan (E5).
+pub const PLAN_NOTE: &str = "[svapna harness note, not from the user] finish_task has failed more times than this project allows, so svapna will ask the user what to do. Don't call any tool. Write a short plan for the user: what fails, what you think causes it, and what you would change next.";
+
+/// The `gateRetry` note (E6).
+#[must_use]
+pub fn retry_note(task_id: &str) -> ChatEvent {
+    ChatEvent::HarnessNote {
+        task_id: task_id.to_owned(),
+        text: RETRY_NOTE.to_owned(),
+        kind: Some(HarnessNoteKind::GateRetry),
+    }
+}
+
+/// The `planRequest` note (E5).
+#[must_use]
+pub fn plan_note(task_id: &str) -> ChatEvent {
+    ChatEvent::HarnessNote {
+        task_id: task_id.to_owned(),
+        text: PLAN_NOTE.to_owned(),
+        kind: Some(HarnessNoteKind::PlanRequest),
+    }
+}
 
 /// The end of a failure's result when repair rebuilt it (R10).
 pub const OUTPUT_NOT_SHOWN: &str =

@@ -163,12 +163,6 @@ pub fn agent_write_record(task_id: &str, at: &str) -> Map<String, Value> {
     edited(task_id, at, ConfigEditKind::AgentWrite)
 }
 
-/// Whether an app write changed the gate's fields; `None` until O1's event says so (O3-P1).
-fn gate_change(event: &ProjectConfigEvent) -> Option<bool> {
-    let _ = event;
-    None
-}
-
 /// What a config event stores on an open task (W3); `None` when it changes no fact.
 #[must_use]
 pub fn event_record(
@@ -185,9 +179,10 @@ pub fn event_record(
     };
     if event.cause == ProjectConfigCause::Set {
         let mut record = with_hash(ConfigEditKind::InApp);
-        if let Some(changed) = gate_change(event) {
-            record.insert("gateChange".to_owned(), Value::from(changed));
-        }
+        record.insert(
+            "gateChange".to_owned(),
+            Value::from(event.gate_config_changed),
+        );
         return Some(record);
     }
     let facts = ConfigFacts::of(tasks, task_id);
