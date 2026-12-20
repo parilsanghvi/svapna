@@ -13,6 +13,10 @@ pub const MODEL_MAX_BYTES: usize = 56_000;
 pub const MODEL_PART_CHARS: usize = 15_000;
 /// The most bytes in each of the model's head and tail (O2).
 pub const MODEL_PART_BYTES: usize = 28_000;
+/// Above this many characters the agent gets a head and a tail of a check's output (O3 gate F2).
+pub const CHECK_MAX_CHARS: usize = 8_000;
+/// The most characters in each of that head and tail (O3 gate F2).
+pub const CHECK_PART_CHARS: usize = 4_000;
 /// The log copy's bound (O3, P1.4 H32).
 pub const LOG_MAX_BYTES: usize = 1024 * 1024;
 /// The log copy's head and tail when the output is over its bound (O3).
@@ -369,6 +373,35 @@ impl ModelCopy {
         self.line_chars = 0;
     }
 
+    /// A check's copy: redacted once more before its own cut (O3 gate F2).
+    fn finish_check(self, list: &[Redaction]) -> String {
+        if self.total_bytes == 0 {
+            return NO_OUTPUT.to_owned();
+        }
+        let whole = self.prefix.len() == self.total_bytes;
+        let prefix = redact_all(list, &self.prefix);
+        let tail = if whole {
+            prefix.clone()
+        } else {
+            redact_all(list, &self.tail)
+        };
+        let total = if whole {
+            prefix.chars().count()
+        } else {
+            self.total_chars
+        };
+        if whole && total <= CHECK_MAX_CHARS {
+            return prefix;
+        }
+        let (head_end, head_chars) = cut_front(&prefix, CHECK_PART_CHARS, usize::MAX);
+        let (tail_start, tail_chars) = cut_back(&tail, CHECK_PART_CHARS, usize::MAX);
+        join_cut(
+            &prefix[..head_end],
+            total.saturating_sub(head_chars).saturating_sub(tail_chars),
+            &tail[tail_start..],
+        )
+    }
+
     fn finish(self) -> String {
         if self.total_bytes == 0 {
             return NO_OUTPUT.to_owned();
@@ -382,18 +415,20 @@ impl ModelCopy {
             .total_chars
             .saturating_sub(head_chars)
             .saturating_sub(tail_chars);
-        let head = &self.prefix[..head_end];
-        let tail = &self.tail[tail_start..];
-        let mut out = String::with_capacity(head.len() + tail.len() + 200);
-        out.push_str(head);
-        if !head.is_empty() && !head.ends_with('\n') {
-            out.push('\n');
-        }
-        out.push_str(&cut_marker(left_out));
-        out.push('\n');
-        out.push_str(tail);
-        out
+        join_cut(&self.prefix[..head_end], left_out, &self.tail[tail_start..])
     }
+}
+
+fn join_cut(head: &str, left_out: usize, tail: &str) -> String {
+    let mut out = String::with_capacity(head.len() + tail.len() + 200);
+    out.push_str(head);
+    if !head.is_empty() && !head.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(&cut_marker(left_out));
+    out.push('\n');
+    out.push_str(tail);
+    out
 }
 
 /// The line between the model copy's head and tail (O2).
@@ -538,6 +573,26 @@ impl OutputSink {
     }
 
     pub(crate) fn finish(mut self) -> Copies {
+        self.drain();
+        let model = redact_all(&self.list, &self.model.finish());
+        Copies {
+            model,
+            log: self.log.finish(),
+            lossy: self.decoder.lossy,
+        }
+    }
+
+    /// As [`OutputSink::finish`], with a check's shorter model copy (O3 gate F2).
+    pub(crate) fn finish_check(mut self) -> Copies {
+        self.drain();
+        Copies {
+            model: self.model.finish_check(&self.list),
+            log: self.log.finish(),
+            lossy: self.decoder.lossy,
+        }
+    }
+
+    fn drain(&mut self) {
         let mut text = String::new();
         self.decoder.finish(&mut text);
         let mut redacted = self.raw_redactor.push(&text);
@@ -545,11 +600,5 @@ impl OutputSink {
         self.flow(&redacted);
         let tail = self.clean_redactor.finish();
         self.model.push(&tail);
-        let model = redact_all(&self.list, &self.model.finish());
-        Copies {
-            model,
-            log: self.log.finish(),
-            lossy: self.decoder.lossy,
-        }
     }
 }

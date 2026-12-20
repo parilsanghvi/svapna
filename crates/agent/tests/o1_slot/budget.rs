@@ -176,6 +176,7 @@ fn request(len: usize) -> CallRequest {
         retry: RetryPolicy::Standard,
         deadline: None,
         thinking_level: None,
+        no_tool_calls: false,
     }
 }
 
