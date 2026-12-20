@@ -190,6 +190,7 @@ pub fn contents(messages: Vec<Message>) -> Vec<Value> {
         retry: svapna_provider::RetryPolicy::Standard,
         deadline: None,
         thinking_level: None,
+        no_tool_calls: false,
     };
     request_body(&request)["contents"]
         .as_array()

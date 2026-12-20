@@ -4,6 +4,7 @@ pub mod auto;
 pub mod cancel;
 pub mod context;
 pub mod copy;
+pub mod gate;
 pub mod history;
 pub mod permit;
 pub mod project_config;
@@ -35,8 +36,9 @@ pub use prompt::{SystemPrompt, onboarding_prompt, system_prompt};
 pub use repair::{RepairSettings, repair_history, repair_tail, state_of};
 pub use rules::{RulesBook, RulesError, RulesView};
 pub use run::{
-    AnswerRequest, EventSink, HeldKeysSource, InitFuture, InitGit, OpenAsk, RunEnd, RunMode,
-    RunOutcome, RunServices, RunSettings, RunWorkspace, TaskRun, Writable, run_task,
+    AnswerRequest, EventSink, HeldKeysSource, InitFuture, InitGit, MarkDone, MarkDoneFault,
+    OpenAsk, RunEnd, RunMode, RunOutcome, RunServices, RunSettings, RunWorkspace, TaskRun,
+    Writable, run_task,
 };
 pub use tail::{RunStart, Tail, is_provider_error_stop};
 

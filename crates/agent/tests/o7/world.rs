@@ -483,6 +483,7 @@ impl W {
                 clones_root: self.root.path.clone(),
                 global_excludes: None,
             },
+            gate: svapna_agent::gate::GateSeams::default(),
             auto: AutoServices {
                 judge: Arc::clone(&fj) as Arc<dyn AutoJudge>,
                 meter_provider: svapna_store::Provider::Fake,

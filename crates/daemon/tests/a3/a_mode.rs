@@ -113,7 +113,7 @@ async fn t05_notice_store() {
             Box::new(|p: &std::path::Path| {
                 std::fs::write(
                     p,
-                    r#"{"v":2,"noticeVersion":1,"acknowledgedAt":"2026-12-01T00:00:00Z"}"#,
+                    format!(r#"{{"v":2,"noticeVersion":{AUTO_NOTICE_VERSION},"acknowledgedAt":"2026-12-01T00:00:00Z"}}"#),
                 )
                 .expect("w");
             }),
@@ -123,7 +123,7 @@ async fn t05_notice_store() {
             Box::new(|p: &std::path::Path| {
                 std::fs::write(
                     p,
-                    r#"{"noticeVersion":1,"acknowledgedAt":"2026-12-01T00:00:00Z"}"#,
+                    format!(r#"{{"noticeVersion":{AUTO_NOTICE_VERSION},"acknowledgedAt":"2026-12-01T00:00:00Z"}}"#),
                 )
                 .expect("w");
             }),
@@ -133,7 +133,7 @@ async fn t05_notice_store() {
             Box::new(|p: &std::path::Path| {
                 std::fs::write(
                     p,
-                    r#"{"v":1,"noticeVersion":"1","acknowledgedAt":"2026-12-01T00:00:00Z"}"#,
+                    format!(r#"{{"v":1,"noticeVersion":"{AUTO_NOTICE_VERSION}","acknowledgedAt":"2026-12-01T00:00:00Z"}}"#),
                 )
                 .expect("w");
             }),
@@ -320,6 +320,78 @@ async fn t16_seeded_notice_files() {
             assert_eq!(reason(&r), Some("noticeNotAcknowledged"), "{r}");
         }
     }
+}
+
+/// T-O8-48 [I] seeded: version 1 stored under the shipped version 2 is stale; only an acknowledgement of 2 clears it.
+#[tokio::test]
+async fn o8_48_version_one_is_stale() {
+    let w = World::new("o8-48");
+    let a = A::start(&w, "o8-48", &Opts::default());
+    let mut c = a.ready().await;
+    let ca = chat_in(&a, &mut c, &w, "auto").await;
+    let (ck, _) = new_chat(&mut c, &w.repo).await;
+    let _ = clone_of(&a, &ck).await;
+    drop(c);
+    let file = notice_file(&a, &ca.project);
+    let one = r#"{"v":1,"noticeVersion":1,"acknowledgedAt":"2026-12-01T00:00:00Z"}"#;
+    std::fs::write(&file, one).expect("seed");
+    let a = a.restart(&w, &Opts::default()).await;
+    let mut c = a.ready().await;
+    let (i, _) = info(&mut c, &ca.id).await;
+    assert_eq!(i["autoNoticeVersion"], 1);
+    assert_eq!(i["mode"], "auto");
+    assert_eq!(i["autoDegraded"], json!(["noticeChanged"]));
+    let r = set_mode(&mut c, &ck, "auto").await;
+    assert_eq!(code(&r), Some(-32602), "{r}");
+    assert_eq!(reason(&r), Some("noticeNotAcknowledged"), "{r}");
+    assert!(mode_changes(&a, &ck).is_empty(), "no modeChanged");
+    let before = mode_changes(&a, &ca.id).len();
+    script(&a, vec![rs("echo stale-notice")]);
+    let p = to_prompt(&a, &mut c, &ca.id).await;
+    assert_eq!(
+        p["stop"],
+        json!({ "kind": "degraded", "causes": ["noticeChanged"] })
+    );
+    answered(&mut c, &ca.id, &p, "deny").await;
+    let _ = finish(&a, &mut c, &ca.id).await;
+    assert_eq!(a.fj.calls(), 0, "FJ-0");
+    let mut other = a.client().await;
+    let r = ack_at(&mut c, &ca.project, 1).await;
+    assert_eq!(code(&r), Some(-32602), "{r}");
+    assert_eq!(reason(&r), Some("staleNotice"), "{r}");
+    assert_eq!(std::fs::read_to_string(&file).expect("file"), one);
+    let r = ack_at(&mut c, &ca.project, 2).await;
+    assert_eq!(r["result"], json!({}), "{r}");
+    let v: Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).expect("file")).expect("json");
+    assert_eq!(v["noticeVersion"], 2);
+    for (name, client) in [("acknowledging", &mut c), ("other", &mut other)] {
+        let mut status = None;
+        let mut causes = None;
+        for _ in 0..50 {
+            if status.is_some() && causes.is_some() {
+                break;
+            }
+            let Some(n) = client.next_note(Duration::from_millis(200)).await else {
+                continue;
+            };
+            if n["method"] == "autoNotice.status" {
+                status = Some(n["params"].clone());
+            } else if n["method"] == "chat.autoDegraded" && n["params"]["chatId"] == ca.id.as_str()
+            {
+                causes = Some(n["params"]["causes"].clone());
+            }
+        }
+        assert_eq!(
+            status,
+            Some(json!({ "projectId": ca.project, "acknowledgedVersion": 2 })),
+            "{name}"
+        );
+        assert_eq!(causes, Some(json!([])), "{name}");
+    }
+    assert_eq!(mode_changes(&a, &ca.id).len(), before, "no modeChanged");
+    assert_eq!(set_mode(&mut c, &ck, "auto").await["result"], json!({}));
+    a.fj.done();
 }
 
 /// T-A3-07 [D]: `chat.list` reports availability `dev` in a debug build, and SEAM-AVAIL's values; `daemon.hello` has no `autoAvailability`.

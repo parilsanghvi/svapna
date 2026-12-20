@@ -1,7 +1,6 @@
 //! An onboarding chat's one run (O7 R, X3): four tools, at most 8 calls, a bounded history, and one proposal that closes the task.
 
 use std::sync::{Arc, PoisonError};
-use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use svapna_protocol::{
@@ -12,6 +11,7 @@ use svapna_provider::{ProviderError, ToolDeclaration, ToolOutcome};
 use svapna_store::{ChatState, StoreError};
 
 use super::call::{Done, model_copy};
+use super::gate::Begun;
 use super::{
     Ending, Fault, Loop, Recorder, RepeatGuard, RunOutcome, TurnCall, append_record, blocking,
     canonical_json, log_state_error,
@@ -21,6 +21,7 @@ use crate::context::{
     system_instruction,
 };
 use crate::copy;
+use crate::gate as gates;
 use crate::history::ONBOARDING_LAST_CALL_NOTE;
 use crate::records::record_body;
 use crate::task::{self, CloseKind};
@@ -80,12 +81,6 @@ enum TurnEnd {
     Open {
         limited: bool,
     },
-}
-
-/// When a call began, for its log record.
-struct Began {
-    at: String,
-    clock: Duration,
 }
 
 fn last_call_note(task_id: &str) -> ChatEvent {
@@ -381,7 +376,7 @@ impl Loop {
                 return self.user_stop(&calls[i..]).await.map(TurnEnd::Ended);
             }
             let rest = &calls[i + 1..];
-            let began = Began {
+            let began = Begun {
                 at: self.rec.now_rfc3339(),
                 clock: self.clock.now(),
             };
@@ -469,7 +464,7 @@ impl Loop {
         proposal: ProjectConfigProposal,
         rest: &[TurnCall],
         last: bool,
-        began: Began,
+        began: Begun,
     ) -> Result<RunOutcome, Fault> {
         let store = Arc::clone(&self.rec.store);
         let chat = self.rec.chat_id.clone();
@@ -490,7 +485,8 @@ impl Loop {
         };
         let task_id = self.rec.task_id.clone();
         let now = self.rec.now_rfc3339();
-        let mirror = task::finished_mirror(&task_id, &now, CLOSE, None, &nothing);
+        let gate = gates::mirror(self.rec.history.gate(), &task_id, None);
+        let mirror = task::finished_mirror(&task_id, &now, CLOSE, None, &nothing, &gate);
         let accepted = ToolOutcome::Ok {
             output: Value::String(propose::ACCEPTED.to_owned()),
         };
@@ -516,7 +512,7 @@ impl Loop {
         events.push((proposed, Map::new()));
         let mut stored = Map::new();
         stored.insert(task::MIRROR_FIELD.to_owned(), Value::Object(mirror.clone()));
-        let finished = task::finished_event(&task_id, CLOSE, &nothing, usage);
+        let finished = task::finished_event(&task_id, CLOSE, &nothing, None, usage);
         events.push((finished, stored));
         let state = ChatEvent::TaskState {
             task_id,
@@ -529,14 +525,8 @@ impl Loop {
             cut.extend_from_slice(rest);
             return self.user_stop(&cut).await;
         }
-        self.log_finish(
-            call,
-            ToolResultOutcome::Ok,
-            propose::ACCEPTED,
-            began.at,
-            began.clock,
-        )
-        .await;
+        self.log_finish(call, ToolResultOutcome::Ok, propose::ACCEPTED, &began)
+            .await;
         Ok(RunOutcome::Finished)
     }
 

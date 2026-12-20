@@ -272,6 +272,12 @@ impl ChatHistory {
         &self.auto
     }
 
+    /// The task's gate runs from the same records (O3 R5).
+    #[must_use]
+    pub fn gate(&self) -> &crate::gate::GateBook {
+        self.tail.gate()
+    }
+
     fn close_model(&mut self) {
         if let Some(parts) = self.open_model.take()
             && !parts.is_empty()
