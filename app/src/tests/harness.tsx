@@ -101,6 +101,7 @@ export function chatInfo(
     chatId,
     projectId: `p-${chatId}`,
     folder: `C:\\work\\${chatId}-folder`,
+    kind: "chat",
     state,
     createdAt,
     lastSeq,

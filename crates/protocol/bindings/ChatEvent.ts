@@ -14,6 +14,7 @@ import type { HarnessNoteKind } from "./HarnessNoteKind";
 import type { MessageRole } from "./MessageRole";
 import type { PermissionAnswer } from "./PermissionAnswer";
 import type { PermissionReason } from "./PermissionReason";
+import type { ProjectConfigProposal } from "./ProjectConfigProposal";
 import type { PromptStop } from "./PromptStop";
 import type { ResumeCause } from "./ResumeCause";
 import type { RetryingReason } from "./RetryingReason";
@@ -458,4 +459,16 @@ detail?: string | null,
 /**
  * The folder holding files svapna found changed while putting the checkout back, saved before the restore (Q2).
  */
-savedTo?: string | null, };
+savedTo?: string | null, } | { "type": "onboardingProposal", 
+/**
+ * The onboarding task.
+ */
+taskId: string, 
+/**
+ * The `propose_project_config` call that passed.
+ */
+callId: string, 
+/**
+ * The proposal, exactly as given.
+ */
+proposal: ProjectConfigProposal, };

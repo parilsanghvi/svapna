@@ -12,9 +12,9 @@ use svapna_agent::task::{self, CloseError, CloseKind};
 use svapna_agent::workspace::{BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back};
 use svapna_agent::{
     AnswerRequest, CancelToken, ChatHistory, EventSink, MarkDone, MarkDoneFault, OpenAsk,
-    RepairSettings, RulesError, RunOutcome, RunSettings, Tail, TaskMark, TaskRun, continued_record,
-    gate, new_message_id, new_task_id, records, repair_history, repair_tail, run_task, state_of,
-    system_prompt, task_record,
+    RepairSettings, RulesError, RunMode, RunOutcome, RunSettings, Tail, TaskMark, TaskRun,
+    continued_record, gate, new_message_id, new_task_id, records, repair_history, repair_tail,
+    run_task, state_of, system_prompt, task_record,
 };
 use svapna_protocol::{
     AutoDegraded, ChatCancelResult, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult,
@@ -1567,6 +1567,7 @@ pub fn chat_info(meta: &ChatMeta, hub: &ChatHub) -> ChatInfo {
         chat_id: meta.chat_id.as_str().to_owned(),
         project_id: meta.project_id.as_str().to_owned(),
         folder: meta.folder.clone(),
+        kind: meta.kind,
         state: wire_state(meta.state),
         created_at: meta.created_at.clone(),
         last_seq: meta.last_seq,
@@ -1777,6 +1778,7 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
             clock: Arc::clone(&shared.services.clock),
             chat_id: release.chat.clone(),
             task_id: plan.task_id,
+            mode: RunMode::Chat,
             folder: plan.folder,
             home: shared.home.clone(),
             global_excludes: shared.services.global_excludes.clone(),
