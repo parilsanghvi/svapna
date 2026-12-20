@@ -27,6 +27,13 @@ mod h24;
 #[path = "../p2_5/h.rs"]
 mod h25;
 #[expect(
+    clippy::type_complexity,
+    dead_code,
+    reason = "the A3 harness serves its own target; this one uses its fake judge"
+)]
+#[path = "../a3/h.rs"]
+mod h3;
+#[expect(
     dead_code,
     unused_imports,
     reason = "the P1.4 harness serves several targets; this one uses part of it"
@@ -48,3 +55,5 @@ mod i_cards;
 mod j_plan;
 mod k_mark_done;
 mod l_cards_repair;
+mod m_auto;
+mod n_sticky;

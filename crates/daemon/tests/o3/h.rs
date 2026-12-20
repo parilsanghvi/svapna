@@ -7,13 +7,16 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use svapna_agent::auto::{AutoSeams, EngineCall, IoCounts};
 use svapna_agent::gate::{CompletionInput, GateBook, GateSeams};
+use svapna_daemon_lib::AutoSetup;
 use svapna_daemon_lib::provider::{
     GeminiOptions, KeyEntry, KeyStore, KeyStoreError, MemoryKeyStore, TokioClock,
 };
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
 use svapna_protocol::{Escalation, ProjectCheck, ProjectConfig, Secret};
 
+pub use crate::h3::{Fj, FjSeam, allow_l, ask, block, writable};
 pub use crate::h25::*;
 
 /// What every fake check's command holds and no record, event or log line may (NC).
@@ -146,6 +149,70 @@ impl Seams {
     }
 }
 
+/// Auto's test inputs, kept across restarts: the fake judge, elevation, the notice version, the engine's calls and faults, and the files opened for scripts.
+#[derive(Clone)]
+pub struct Auto {
+    pub fj: Arc<Fj>,
+    pub elevated: bool,
+    pub notice: Option<u32>,
+    pub fault: Arc<Mutex<Option<String>>>,
+    pub io: Arc<IoCounts>,
+    engine: Arc<Mutex<Vec<EngineCall>>>,
+}
+
+impl Auto {
+    fn new() -> Self {
+        Self {
+            fj: Fj::new(),
+            elevated: false,
+            notice: None,
+            fault: Arc::default(),
+            io: Arc::default(),
+            engine: Arc::default(),
+        }
+    }
+
+    fn setup(&self) -> AutoSetup {
+        let (engine, fault) = (Arc::clone(&self.engine), Arc::clone(&self.fault));
+        AutoSetup {
+            elevated: Some(self.elevated),
+            elevation_reads: None,
+            notice_version: self.notice,
+            availability: None,
+            judge: Some(Arc::new(FjSeam(Arc::clone(&self.fj)))),
+            seams: AutoSeams {
+                engine_log: Some(Arc::new(move |e| lock(&engine).push(e))),
+                engine_fault: Some(Arc::new(move |action| {
+                    let svapna_policy::Action::Shell { command, .. } = action else {
+                        return false;
+                    };
+                    lock(&fault).as_ref() == Some(command)
+                })),
+                io: Some(Arc::clone(&self.io)),
+                ..AutoSeams::default()
+            },
+        }
+    }
+
+    /// Makes the engine fail on `command`, or on nothing.
+    pub fn fail_on(&self, command: Option<&str>) {
+        *lock(&self.fault) = command.map(str::to_owned);
+    }
+
+    pub fn opened(&self) -> u64 {
+        self.io.opens.load(Ordering::SeqCst)
+    }
+
+    /// The engine calls on shell commands since the last time, as (mode, with the scripts predicate).
+    pub fn take_shell_calls(&self) -> Vec<(svapna_policy::Mode, bool)> {
+        std::mem::take(&mut *lock(&self.engine))
+            .into_iter()
+            .filter(|e| e.verdict.shell.is_some())
+            .map(|e| (e.mode, e.known_run))
+            .collect()
+    }
+}
+
 /// SEAM-KEYS: the daemon's key store, whose next reads can be made to fail.
 #[derive(Clone)]
 pub struct Keys {
@@ -194,6 +261,7 @@ pub struct G {
     pub seams: Seams,
     pub keys: Keys,
     pub opts: Opts,
+    pub auto: Auto,
 }
 
 /// A chat on R with its clone.
@@ -203,7 +271,20 @@ pub struct Chat {
     pub clone: PathBuf,
 }
 
-fn boot(w: &World, home: Root, tt: Tt, keys: &Keys, key: String, opts: &Opts, seams: &Seams) -> D {
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a daemon's parts, kept apart across restarts"
+)]
+fn boot(
+    w: &World,
+    home: Root,
+    tt: Tt,
+    keys: &Keys,
+    key: String,
+    opts: &Opts,
+    seams: &Seams,
+    auto: &Auto,
+) -> D {
     if let Some(text) = &opts.config {
         std::fs::write(home.path.join("config.toml"), text).expect("config");
     }
@@ -227,7 +308,7 @@ fn boot(w: &World, home: Root, tt: Tt, keys: &Keys, key: String, opts: &Opts, se
             global_excludes: None,
             clones_root: Some(w.svwt.clone()),
             shell: opts.shell.clone(),
-            auto: None,
+            auto: Some(auto.setup()),
         },
         seams.gate(),
     )
@@ -251,9 +332,18 @@ impl G {
         let w = world(&format!("o3-{label}"));
         let marks = w.base.join("marks");
         std::fs::create_dir_all(&marks).expect("marks");
-        let (seams, keys) = (Seams::default(), Keys::new());
+        let (seams, keys, auto) = (Seams::default(), Keys::new(), Auto::new());
         let home = Root::new(&format!("o3-{label}-home"));
-        let d = boot(&w, home, Tt::default(), &keys, canary_key(), &opts, &seams);
+        let d = boot(
+            &w,
+            home,
+            Tt::default(),
+            &keys,
+            canary_key(),
+            &opts,
+            &seams,
+            &auto,
+        );
         Self {
             w,
             d,
@@ -261,6 +351,7 @@ impl G {
             seams,
             keys,
             opts,
+            auto,
         }
     }
 
@@ -273,6 +364,7 @@ impl G {
             seams,
             keys,
             opts,
+            auto,
         } = self;
         let D {
             daemon,
@@ -284,7 +376,7 @@ impl G {
         let _ = daemon.stop().await.expect("stop");
         cut(&home.path);
         seams.forget();
-        let d = boot(&w, home, tt, &keys, key, &opts, &seams);
+        let d = boot(&w, home, tt, &keys, key, &opts, &seams, &auto);
         let _ = d.client().await;
         Self {
             w,
@@ -293,6 +385,7 @@ impl G {
             seams,
             keys,
             opts,
+            auto,
         }
     }
 
@@ -306,6 +399,7 @@ impl G {
             seams,
             keys,
             opts,
+            auto,
         } = self;
         let D {
             daemon,
@@ -317,7 +411,7 @@ impl G {
         let _ = daemon.stop().await.expect("stop");
         drop(home);
         seams.forget();
-        let d = boot(&w, image, tt, &keys, key, &opts, &seams);
+        let d = boot(&w, image, tt, &keys, key, &opts, &seams, &auto);
         let _ = d.client().await;
         Self {
             w,
@@ -326,6 +420,7 @@ impl G {
             seams,
             keys,
             opts,
+            auto,
         }
     }
 
@@ -699,6 +794,21 @@ impl G {
     /// The assertions every case shares over a chat's records, and over the events one client got.
     #[track_caller]
     pub fn audit(&self, chat: &Chat, events: &[(u64, Value)]) {
+        self.sound(chat, events);
+        no_prompt(&self.d.messages(&chat.id), &self.d.log(&chat.id));
+        self.no_command(chat);
+    }
+
+    /// As [`G::audit`] for a chat whose checks may ask (U2, U3): each gate prompt has its form, and only its summary shows the command.
+    #[track_caller]
+    pub fn audit_asked(&self, chat: &Chat, events: &[(u64, Value)]) {
+        self.sound(chat, events);
+        gate_prompts(&self.d.messages(&chat.id), &self.d.log(&chat.id));
+        self.no_command(chat);
+    }
+
+    #[track_caller]
+    fn sound(&self, chat: &Chat, events: &[(u64, Value)]) {
         let records = self.d.messages(&chat.id);
         for (i, r) in records.iter().enumerate() {
             assert_eq!(
@@ -716,15 +826,13 @@ impl G {
             assert_eq!(&as_event(&records[at]), e, "record {seq} and its event");
         }
         one_end(&records);
-        no_prompt(&records, &self.d.log(&chat.id));
-        self.no_command(chat);
         for (i, r) in self.d.tt.model_requests().iter().enumerate() {
             pairing(&r.body).unwrap_or_else(|e| panic!("CALLS: request {i}: {e}\n{}", r.body));
         }
         sweep(self.d.home(), &self.d.key, &self.d.tt.requests());
     }
 
-    /// NC: no record or log line holds a check's command.
+    /// NC: no record or log line holds a check's command, but for a gate prompt's summary.
     #[track_caller]
     pub fn no_command(&self, chat: &Chat) {
         let mut files: Vec<PathBuf> = ["messages.jsonl", "tasks.jsonl", "log.jsonl"]
@@ -734,7 +842,15 @@ impl G {
         files.push(diagnostics().clone());
         for file in files {
             let text = std::fs::read_to_string(&file).unwrap_or_default();
-            let held = text.lines().find(|l| l.contains(CANARY));
+            let held = text.lines().find(|l| {
+                l.contains(CANARY)
+                    && serde_json::from_str::<Value>(l).map_or(true, |mut r| {
+                        if r["gateCheck"].is_object() {
+                            r["summary"].take();
+                        }
+                        r.to_string().contains(CANARY)
+                    })
+            });
             assert_eq!(held, None, "NC: {}", file.display());
         }
     }
@@ -761,19 +877,42 @@ fn one_end(records: &[Value]) {
     assert_eq!(open, None, "ONE: a run with no end: {records:#?}");
 }
 
-/// NOPERM: no check asked, got a permission verdict, a `started` marker or a judge's verdict.
-#[track_caller]
-fn no_prompt(records: &[Value], log: &[Value]) {
-    let finishes: Vec<&Value> = records
+fn finishes(records: &[Value]) -> Vec<&Value> {
+    records
         .iter()
         .filter(|r| r["type"] == "toolCall" && r["name"] == "finish_task")
         .map(|r| &r["callId"])
-        .collect();
+        .collect()
+}
+
+/// NOPERM: no check asked, got a permission verdict, a `started` marker or a judge's verdict.
+#[track_caller]
+fn no_prompt(records: &[Value], log: &[Value]) {
+    gate_prompts(records, log);
     for r in records {
         assert_ne!(r["type"], "autoVerdict", "NOPERM: {r}");
+        assert_eq!(r.get("gateCheck"), None, "NOPERM: {r}");
+    }
+}
+
+/// NOPERM with U2 and U3: every prompt of a `finish_task` call is a gate prompt with its form and its own ask id; no check got a permission verdict, a `started` marker or a judge's verdict.
+#[track_caller]
+fn gate_prompts(records: &[Value], log: &[Value]) {
+    let finishes = finishes(records);
+    let mut asks = Vec::new();
+    for r in records {
+        let ours = finishes.contains(&&r["callId"]);
         if r["type"] == "permissionAsked" {
-            assert!(!finishes.contains(&&r["callId"]), "NOPERM: {r}");
+            assert_eq!(ours, r["gateCheck"].is_object(), "NOPERM: {r}");
+            assert!(!asks.contains(&&r["askId"]), "U7: {r}");
+            asks.push(&r["askId"]);
+            if ours {
+                assert_eq!(r["tool"], "run_shell", "U2: {r}");
+                assert_eq!(r["offers"], json!(["allowOnce", "deny"]), "U2: {r}");
+                assert!(r["alwaysAllow"].is_null(), "U2: {r}");
+            }
         }
+        assert!(r["type"] != "autoVerdict" || !ours, "U6: {r}");
     }
     for r in log {
         if matches!(r["type"].as_str(), Some("permission" | "started")) {
