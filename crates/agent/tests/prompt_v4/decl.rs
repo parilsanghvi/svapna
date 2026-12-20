@@ -4,9 +4,10 @@ use serde_json::json;
 use svapna_agent::tools::declarations;
 use svapna_agent::tools::finish_task::{NOT_RUN_EARLIER_FAILED, NOT_RUN_FINISHING};
 
-const PT1: &str = "Ends the task once the user's request is done, including a question you have answered: svapna commits the task's changes as one commit. Don't call it to pause or to ask the user something; just reply instead. You can make it the last call of the same turn as your final check; it runs only if every earlier call in that turn succeeded.";
+/// PT1 as O0-P 3a replaced it.
+const PT1: &str = "Ends the task once the user's request is done, including a question you have answered. When the task changed files, svapna first runs the project's checks, if it has any; if one fails, you get the reason and the task stays open. Then svapna commits the task's changes as one commit. Don't call it to pause or to ask the user something; just reply instead. You can make it the last call of the same turn as your final check; it runs only if every earlier call in that turn succeeded.";
 
-/// T-PV-06 (PT1, H4, P2.5 F1): the description is PT1's text, given once, outside the parameters schema, which is as before.
+/// T-PV-06 (PT1, H4, P2.5 F1): the description is PT1's text, given once, outside the parameters schema, whose `summary` is as before (`review` is T-O0P-09's).
 #[test]
 fn t06_finish_task_declaration() {
     let decls = declarations();
