@@ -14,6 +14,7 @@ use crate::gate::{
     TaskGate,
 };
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
+use crate::project_config::ProjectConfigProposal;
 use crate::workspace::{TaskFlag, WorkspaceState};
 
 /// Params of `chat.create` (M1): the folder the chat works in.
@@ -79,6 +80,18 @@ pub enum ChatState {
     Interrupted,
 }
 
+/// What a chat is for, set when it is created (O7 H1, P2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ChatKind {
+    /// A chat with the user.
+    #[default]
+    Chat,
+    /// The one run that drafts a project's checks (O7).
+    Onboarding,
+}
+
 /// One chat's meta (M3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -90,6 +103,9 @@ pub struct ChatInfo {
     pub project_id: String,
     /// The folder it works in, as picked.
     pub folder: String,
+    /// What it is for (O7 P2); an older daemon's chats are all `chat`.
+    #[serde(default)]
+    pub kind: ChatKind,
     /// Its state.
     pub state: ChatState,
     /// When it was created, RFC 3339 in UTC.
@@ -279,6 +295,10 @@ pub enum HarnessNoteKind {
     GateRetry,
     /// The agent is asked for a plan before the gate card (O3 E5).
     PlanRequest,
+    /// The listing an onboarding run starts from (O7 X3).
+    OnboardingListing,
+    /// An onboarding run's next call is its last (O7 R7).
+    OnboardingLastCall,
 }
 
 /// Why a run stopped (L7, V3, C5, K2): `taskState stopped`'s `reason` and the `error` event's `kind`.
@@ -314,6 +334,8 @@ pub enum StopReason {
     InterruptedByRestart,
     /// `finish_task`'s commit failed; the task stays open (P2.5 C5).
     CommitFailed,
+    /// An onboarding run reached a limit with no proposal, or could not start (O7 R9, H10).
+    OnboardingLimit,
 }
 
 /// Params of `chat.cancel` (P1.5 S1).
@@ -882,6 +904,15 @@ pub enum ChatEvent {
         /// The folder holding files svapna found changed while putting the checkout back, saved before the restore (Q2).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         saved_to: Option<String>,
+    },
+    /// An onboarding run drafted a project config; nothing is written from it (O7 P4, W1).
+    OnboardingProposal {
+        /// The onboarding task.
+        task_id: String,
+        /// The `propose_project_config` call that passed.
+        call_id: String,
+        /// The proposal, exactly as given.
+        proposal: ProjectConfigProposal,
     },
 }
 

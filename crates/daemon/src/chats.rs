@@ -12,9 +12,9 @@ use svapna_agent::task::{self, CloseError, CloseKind};
 use svapna_agent::workspace::{BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back};
 use svapna_agent::{
     AnswerRequest, CancelToken, ChatHistory, EventSink, MarkDone, MarkDoneFault, OpenAsk,
-    RepairSettings, RulesError, RunOutcome, RunSettings, Tail, TaskMark, TaskRun, continued_record,
-    gate, new_message_id, new_task_id, records, repair_history, repair_tail, run_task, state_of,
-    system_prompt, task_record,
+    RepairSettings, RulesError, RunMode, RunOutcome, RunSettings, Tail, TaskMark, TaskRun,
+    continued_record, gate, new_message_id, new_task_id, records, repair_history, repair_tail,
+    run_task, state_of, system_prompt, task_record,
 };
 use svapna_protocol::{
     AutoDegraded, ChatCancelResult, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult,
@@ -34,6 +34,7 @@ use svapna_store::{
 };
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 
+use crate::auto::{self, DefaultNotTaken, FirstMode, NewChatKind};
 use crate::conn::Shared;
 use crate::outbox::{MAX_BYTES, MAX_EVENTS, Outbox, PushError};
 use crate::workspaces;
@@ -182,6 +183,29 @@ pub struct ChatHub {
     listeners: Mutex<HashMap<u64, Weak<Outbox>>>,
     /// Run when a chat's workspace record is sent (A3 D3).
     workspace_hook: std::sync::OnceLock<WorkspaceHook>,
+    /// Chats whose first mode isn't set yet; no connection sees them (O8 F1).
+    creating: Mutex<HashSet<ChatId>>,
+    /// Test-only: run once a new chat's folder exists, before its first mode is decided.
+    creating_hook: std::sync::OnceLock<WorkspaceHook>,
+}
+
+/// Hides a chat from every connection until dropped (O8 F1).
+struct Creating<'a> {
+    hub: &'a ChatHub,
+    chat: &'a ChatId,
+}
+
+impl<'a> Creating<'a> {
+    fn new(hub: &'a ChatHub, chat: &'a ChatId) -> Self {
+        hub.creating_set().insert(chat.clone());
+        Self { hub, chat }
+    }
+}
+
+impl Drop for Creating<'_> {
+    fn drop(&mut self) {
+        self.hub.creating_set().remove(self.chat);
+    }
 }
 
 /// What runs when a chat's workspace record is sent.
@@ -346,6 +370,29 @@ enum Cancelled {
 impl ChatHub {
     fn lock(&self) -> std::sync::MutexGuard<'_, HubState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn creating_set(&self) -> std::sync::MutexGuard<'_, HashSet<ChatId>> {
+        self.creating.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the chat is still being created (O8 F1).
+    pub fn is_creating(&self, chat: &ChatId) -> bool {
+        self.creating_set().contains(chat)
+    }
+
+    /// Fails with `unknownChat` for a chat still being created (O8 F1).
+    pub fn check_created(&self, chat: &ChatId) -> Result<(), ChatError> {
+        if self.is_creating(chat) {
+            return Err(ChatError::Reason(InvalidParamsReason::UnknownChat));
+        }
+        Ok(())
+    }
+
+    /// Sets what runs while a new chat is still hidden; only the first call counts.
+    #[cfg(feature = "test-support")]
+    pub fn set_creating_hook(&self, hook: WorkspaceHook) {
+        let _ = self.creating_hook.set(hook);
     }
 
     /// How many tasks are running or queued to resume (T1, R5).
@@ -1567,6 +1614,7 @@ pub fn chat_info(meta: &ChatMeta, hub: &ChatHub) -> ChatInfo {
         chat_id: meta.chat_id.as_str().to_owned(),
         project_id: meta.project_id.as_str().to_owned(),
         folder: meta.folder.clone(),
+        kind: meta.kind,
         state: wire_state(meta.state),
         created_at: meta.created_at.clone(),
         last_seq: meta.last_seq,
@@ -1634,6 +1682,9 @@ pub async fn list(shared: &Arc<Shared>) -> Result<Value, ChatError> {
         let mut out = Vec::new();
         let mut seen = std::collections::HashMap::new();
         for id in store.list_chats()? {
+            if chat_hub.is_creating(&id) {
+                continue;
+            }
             match store.chat_meta(&id) {
                 Ok(meta) => {
                     let mut info = chat_info(&meta, &chat_hub);
@@ -1662,6 +1713,7 @@ pub async fn list(shared: &Arc<Shared>) -> Result<Value, ChatError> {
 /// `chat.get` (M3): the meta plus every stored event, stored-only fields removed (M6, G1, H13).
 pub async fn get(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
+    shared.chats.check_created(&id)?;
     let store = Arc::clone(&shared.store);
     let hub = Arc::clone(&shared.workspaces);
     let chat_hub = Arc::clone(&shared.chats);
@@ -1777,6 +1829,7 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
             clock: Arc::clone(&shared.services.clock),
             chat_id: release.chat.clone(),
             task_id: plan.task_id,
+            mode: RunMode::Chat,
             folder: plan.folder,
             home: shared.home.clone(),
             global_excludes: shared.services.global_excludes.clone(),
@@ -1945,6 +1998,7 @@ async fn checked_message(
     field: &str,
 ) -> Result<(ChatId, Vec<UserMessageSpan>), ChatError> {
     let id = chat_id_param(params)?;
+    shared.chats.check_created(&id)?;
     let store = Arc::clone(&shared.store);
     let check_id = id.clone();
     blocking(move || store.chat_meta(&check_id)).await??;
@@ -2487,6 +2541,7 @@ async fn stop_running(
 
 /// Fails with `unknownChat` for a chat that does not exist (W10).
 async fn known(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
+    shared.chats.check_created(chat)?;
     let store = Arc::clone(&shared.store);
     let target = chat.clone();
     blocking(move || store.chat_meta(&target)).await??;
@@ -3672,6 +3727,73 @@ pub async fn permission_answer(
     serde_json::to_value(result).map_err(|_| ChatError::Internal)
 }
 
+/// Stores a chat's mode as a `modeChanged` record, sets it and publishes it, under the chat's write lock (P2.4 M2). Blocking.
+fn store_mode(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    mode: ChatMode,
+) -> Result<(), StoreError> {
+    let lock = hub.write_lock(chat);
+    let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let event = ChatEvent::ModeChanged { mode };
+    let seq = store.append_message_quiet(chat, &records::record_body(&event, Map::new()))?;
+    hub.set_mode(chat, mode);
+    hub.publish_event(chat, seq, &event);
+    Ok(())
+}
+
+/// The mode's wire name, for the diagnostics log.
+const fn mode_name(mode: ChatMode) -> &'static str {
+    match mode {
+        ChatMode::Ask => "ask",
+        ChatMode::AcceptEdits => "acceptEdits",
+        ChatMode::Auto => "auto",
+    }
+}
+
+/// `chat.create`'s blocking part (O8 F): the chat, then its first mode, with no connection seeing it in between.
+pub fn create(
+    shared: &Shared,
+    project: &ProjectId,
+    folder: &str,
+    kind: NewChatKind,
+) -> Result<ChatMeta, StoreError> {
+    let (store, hub) = (&shared.store, &shared.chats);
+    let chat = store.new_chat_id()?;
+    // Before the chat's folder exists, so a listing that finds the folder finds it hidden.
+    let _creating = Creating::new(hub, &chat);
+    let meta = store.create_chat_as(&chat, project, folder, kind.into())?;
+    if let Some(hook) = hub.creating_hook.get() {
+        hook(&chat);
+    }
+    let config = shared.project_configs.view(project);
+    let FirstMode {
+        mut mode,
+        mut not_taken,
+    } = auto::first_mode(kind, &config, shared.auto.check(project));
+    let mut error = None;
+    if mode != ChatMode::Ask
+        && let Err(e) = store_mode(store, hub, &chat, mode)
+    {
+        mode = ChatMode::Ask;
+        not_taken = Some(DefaultNotTaken::WriteFailed);
+        error = Some(e);
+    }
+    if let Some(reason) = not_taken {
+        tracing::info!(
+            chat = %chat,
+            project = %project,
+            default = config.acknowledged.map_or("unknown", |c| mode_name(c.default_mode)),
+            mode = mode_name(mode),
+            reason = reason.as_str(),
+            error = error.map(tracing::field::display),
+            "a new chat didn't take its project's default mode"
+        );
+    }
+    Ok(meta)
+}
+
 /// `chat.setMode` (P2.4 M2): a `modeChanged` record, then the next verdict uses it.
 pub async fn set_mode(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
     let p: ChatSetModeParams = params_as(params)?;
@@ -3684,16 +3806,7 @@ pub async fn set_mode(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Va
         if mode == ChatMode::Auto {
             crate::auto::check_auto(&task_shared, &id)?;
         }
-        let store = &task_shared.store;
-        let hub = &task_shared.chats;
-        {
-            let lock = hub.write_lock(&id);
-            let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
-            let event = ChatEvent::ModeChanged { mode };
-            let seq = store.append_message_quiet(&id, &records::record_body(&event, Map::new()))?;
-            hub.set_mode(&id, mode);
-            hub.publish_event(&id, seq, &event);
-        }
+        store_mode(&task_shared.store, &task_shared.chats, &id, mode)?;
         crate::auto::refresh(&task_shared, &id);
         Ok(())
     })

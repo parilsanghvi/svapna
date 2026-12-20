@@ -289,6 +289,11 @@ fn state_bytes(hash: &str, text: &str) -> Vec<u8> {
     bytes
 }
 
+/// The first rule `config` breaks as a new file, its size included, as `set` checks it (W5; O7 T4).
+pub(crate) fn new_file_problem(config: &ProjectConfig) -> Option<ConfigProblem> {
+    file::parse(file::new_file(config).as_bytes()).err()
+}
+
 /// The file's new text for `config`, checked to read back as it (W5, W6, Z5).
 fn new_text(
     bytes: Option<&[u8]>,

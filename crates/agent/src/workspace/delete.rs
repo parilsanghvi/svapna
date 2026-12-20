@@ -12,6 +12,8 @@ use svapna_winsys::fsinfo;
 use super::commit::{InClone, PATCH_DIFF};
 use super::fsops::{TempFile, is_link, path_key, remove_entry, same_path};
 use super::git::{At, Call};
+use super::ignored::is_staging_name;
+use super::prepare::discard_folder;
 use super::{
     SkipKind, TASK_COMMIT_FIELD, TASK_PATCH_ID_FIELD, TASK_START_COMMIT_FIELD, WorkspaceEnv,
 };
@@ -201,16 +203,25 @@ pub fn check_unbrought(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Unbr
         return Unbrought::Unknown(e.to_string());
     }
     let uncommitted = match op.stage(reference.as_deref()) {
-        // Y14 on Q14: a link or nested repository left out of the tree is work the clone holds too.
-        Ok(staged) => {
-            staged.tree != staged.start_tree
-                || staged.skipped.iter().any(|s| {
+        // Y14 on Q14: a link or nested repository left out of the tree is work the clone holds too, unless it is inside a copied item (O2 I12).
+        Ok(staged) if staged.tree == staged.start_tree => {
+            let left: Vec<String> = staged
+                .skipped
+                .into_iter()
+                .filter(|s| {
                     matches!(
                         s.reason,
                         SkipKind::NestedRepo | SkipKind::Link | SkipKind::HardLink
                     )
                 })
+                .map(|s| s.path)
+                .collect();
+            match op.split_copied(left) {
+                Ok((own, _)) => !own.is_empty(),
+                Err(e) => return Unbrought::Unknown(e.to_string()),
+            }
         }
+        Ok(_) => true,
         Err(e) => return Unbrought::Unknown(e.to_string()),
     };
     let mut ids = Vec::with_capacity(commits.len());
@@ -356,9 +367,22 @@ pub fn sweep_pending_deletes(env: &WorkspaceEnv, store: &Store) {
     }
 }
 
+/// Deletes the staging folders a crash left, whichever chat they were for: nothing is being copied yet (O2 L2).
+fn discard_staging(env: &WorkspaceEnv, store: &Store) {
+    let Ok(entries) = fs::read_dir(&env.clones_root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_str().is_some_and(is_staging_name) {
+            discard_folder(env, store, &entry.path());
+        }
+    }
+}
+
 /// At daemon start: a chat found `preparing` counts as a failed attempt; its partial folder is recorded for the sweep (W7, Y9). Blocking.
 pub fn recover_at_start(env: &WorkspaceEnv, store: &Store) -> usize {
     let _ = fs::remove_dir_all(env.tmp());
+    discard_staging(env, store);
     let Ok(chats) = store.list_chats() else {
         return 0;
     };
@@ -379,6 +403,7 @@ pub fn recover_at_start(env: &WorkspaceEnv, store: &Store) -> usize {
         }
         record.state = WorkspaceState::Failed;
         record.attempts += 1;
+        record.copied_items = None;
         record.message = Some(
             "svapna couldn't make this chat's copy of the repo: svapna was restarted while making it"
                 .to_owned(),
