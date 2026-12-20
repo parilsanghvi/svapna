@@ -113,6 +113,8 @@ pub struct CallRequest {
     pub deadline: Option<Duration>,
     /// `generationConfig.thinkingConfig.thinkingLevel`; `None` sends no `generationConfig` (TH1).
     pub thinking_level: Option<String>,
+    /// Asks for text only: `tools` is sent unchanged, and the model may call none (O3 E5).
+    pub no_tool_calls: bool,
 }
 
 /// How a call's failed attempts are retried (A2 C5).

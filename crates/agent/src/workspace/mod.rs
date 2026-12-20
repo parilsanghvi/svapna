@@ -27,11 +27,15 @@ pub use bring::{
 };
 pub use checks::{MIN_GIT_VERSION, read_only_message};
 pub(crate) use commit::is_svapna_trailer;
-pub use commit::{commit_task, discard_task, has_changes};
+pub use commit::{
+    TakenTree, changed_between, clear_stale_locks, commit_taken, commit_task, discard_task,
+    files_at, has_changes, take_tree,
+};
 pub use delete::{
     DeleteOutcome, Unbrought, check_unbrought, delete_clone_folder, recover_at_start,
     sweep_pending_deletes, validate_clone_folder,
 };
+pub(crate) use fsops::same_path;
 pub use prepare::{
     MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, init_repo, prepare, prepare_clone,
 };

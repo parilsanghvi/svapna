@@ -5,12 +5,14 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use svapna_agent::{ProjectConfigBook, ProjectConfigError, config_from_wire};
+use svapna_agent::{
+    ProjectConfigBook, ProjectConfigError, ProjectConfigEvent, config_from_wire, gate,
+};
 use svapna_protocol::{
     InvalidParamsReason, ProjectConfigAcknowledgeParams, ProjectConfigAcknowledgeResult,
     ProjectConfigGetParams, ProjectConfigSetResult, ProjectConfigStatusParams, method,
 };
-use svapna_store::ProjectId;
+use svapna_store::{ChatId, ProjectId, Store, StoreError, rfc3339_utc};
 
 use crate::chats::{ChatError, ChatHub, notification_line};
 use crate::conn::Shared;
@@ -26,6 +28,41 @@ pub fn broadcast_status(hub: &ChatHub, status: &ProjectConfigStatusParams) {
         method::PROJECT_CONFIG_STATUS,
         &line,
     );
+}
+
+/// O3 W3: a config event as a fact of every open task of the project, its chat loaded or not; called under the project's lock, so it never calls the book.
+pub fn store_task_facts(store: &Store, event: &ProjectConfigEvent) {
+    let chats = match store.list_chats() {
+        Ok(chats) => chats,
+        Err(e) => {
+            tracing::warn!(error = %e, "a config change could not be recorded on the open tasks");
+            return;
+        }
+    };
+    for chat in chats {
+        if let Err(e) = store_task_fact(store, &chat, event) {
+            tracing::warn!(chat = %chat, error = %e, "a config change could not be recorded on the chat's open task");
+        }
+    }
+}
+
+fn store_task_fact(
+    store: &Store,
+    chat: &ChatId,
+    event: &ProjectConfigEvent,
+) -> Result<(), StoreError> {
+    if store.chat_meta(chat)?.project_id != event.project_id {
+        return Ok(());
+    }
+    let tasks = store.read_tasks(chat)?;
+    let Some(task_id) = gate::open_task_of(&tasks) else {
+        return Ok(());
+    };
+    let at = rfc3339_utc(store.clock().now());
+    match gate::event_record(&tasks, &task_id, event, &at) {
+        Some(record) => store.append_task(chat, &record),
+        None => Ok(()),
+    }
 }
 
 fn params_as<T: DeserializeOwned>(params: Option<&Value>) -> Result<T, ChatError> {

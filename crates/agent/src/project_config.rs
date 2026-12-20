@@ -3,6 +3,7 @@
 mod changes;
 mod edit;
 mod file;
+mod summary;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,8 @@ use svapna_store::{
 
 use crate::rules::sha256_hex;
 use file::{BOM, MAX_FILE_BYTES, Parsed, wire_name};
+
+pub use summary::{CUT_MARKER, project_config_summary};
 
 /// The state file's format version (H2).
 const STATE_VERSION: u64 = 1;

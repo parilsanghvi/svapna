@@ -22,6 +22,7 @@ fn simple() -> CallRequest {
         retry: svapna_provider::RetryPolicy::Standard,
         deadline: None,
         thinking_level: None,
+        no_tool_calls: false,
     }
 }
 

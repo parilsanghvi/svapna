@@ -4,6 +4,12 @@ import type { AutoOutcome } from "./AutoOutcome";
 import type { AutoStage } from "./AutoStage";
 import type { BringBackHeldReason } from "./BringBackHeldReason";
 import type { ChatMode } from "./ChatMode";
+import type { GateCardAnswer } from "./GateCardAnswer";
+import type { GateFailed } from "./GateFailed";
+import type { GateLayer } from "./GateLayer";
+import type { GateLayerKind } from "./GateLayerKind";
+import type { GatePlan } from "./GatePlan";
+import type { GateResult } from "./GateResult";
 import type { HarnessNoteKind } from "./HarnessNoteKind";
 import type { MessageRole } from "./MessageRole";
 import type { PermissionAnswer } from "./PermissionAnswer";
@@ -18,6 +24,7 @@ import type { TaskChecks } from "./TaskChecks";
 import type { TaskClosedAs } from "./TaskClosedAs";
 import type { TaskClosedBy } from "./TaskClosedBy";
 import type { TaskFlag } from "./TaskFlag";
+import type { TaskGate } from "./TaskGate";
 import type { TaskRunState } from "./TaskRunState";
 import type { TaskUsage } from "./TaskUsage";
 import type { ToolResultOutcome } from "./ToolResultOutcome";
@@ -283,7 +290,91 @@ folder: string, } | { "type": "modeChanged",
 /**
  * The new mode.
  */
-mode: ChatMode, } | { "type": "taskFinished", 
+mode: ChatMode, } | { "type": "gateStarted", 
+/**
+ * The task.
+ */
+taskId: string, 
+/**
+ * The task's gate run, from 1.
+ */
+run: number, 
+/**
+ * The `finish_task` call it belongs to.
+ */
+callId: string, } | { "type": "gateProgress", 
+/**
+ * The task.
+ */
+taskId: string, 
+/**
+ * The gate run.
+ */
+run: number, 
+/**
+ * The check's layer.
+ */
+layer: GateLayerKind, 
+/**
+ * The check's name.
+ */
+name?: string | null, 
+/**
+ * Its place among the layer's checks, from 1.
+ */
+index?: number | null, 
+/**
+ * How many checks the layer has.
+ */
+count?: number | null, } | { "type": "gateFinished", 
+/**
+ * The task.
+ */
+taskId: string, 
+/**
+ * The gate run.
+ */
+run: number, 
+/**
+ * How it ended.
+ */
+result: GateResult, 
+/**
+ * The layers that started; empty for `cutOff`.
+ */
+layers: Array<GateLayer>, 
+/**
+ * What failed, for `failed`.
+ */
+failed?: GateFailed | null, } | { "type": "gateCard", 
+/**
+ * The task.
+ */
+taskId: string, 
+/**
+ * The card, answered with `gate.answer`.
+ */
+cardId: string, 
+/**
+ * The task's failed runs.
+ */
+failedRuns: number, 
+/**
+ * How many of them could go back to the agent.
+ */
+allowance: number, 
+/**
+ * Whether a plan is above the card; absent unless the project asks for one.
+ */
+plan?: GatePlan | null, } | { "type": "gateCardAnswered", 
+/**
+ * The card.
+ */
+cardId: string, 
+/**
+ * The answer.
+ */
+answer: GateCardAnswer, } | { "type": "taskFinished", 
 /**
  * The task.
  */
@@ -305,9 +396,13 @@ commit?: string | null,
  */
 filesChanged: number, 
 /**
- * Which checks ran.
+ * Whether checks ran.
  */
 checks: TaskChecks, 
+/**
+ * The checks' results, exactly when `checks` is `ran` (O3 P1).
+ */
+gate?: TaskGate | null, 
 /**
  * The commit's flags (P2.2 K6).
  */

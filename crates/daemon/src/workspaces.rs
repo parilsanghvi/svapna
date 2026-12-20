@@ -340,6 +340,7 @@ pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
     });
     Arc::new(RunServices {
         rules: Arc::clone(&shared.rules),
+        project_configs: Arc::clone(&shared.project_configs),
         engine: svapna_policy::Engine::new(),
         shell: crate::conn::shell_of(shared),
         agent_job: Arc::clone(&shared.agent_job),
@@ -352,6 +353,7 @@ pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
         }),
         workspace_env: env(shared),
         auto: auto_services(shared),
+        gate: shared.services.gate.clone(),
     })
 }
 
