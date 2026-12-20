@@ -6,6 +6,7 @@ pub mod context;
 pub mod copy;
 pub mod history;
 pub mod permit;
+pub mod project_config;
 pub mod prompt;
 pub mod records;
 pub mod repair;
@@ -25,6 +26,10 @@ use serde_json::{Map, Value, json};
 
 pub use cancel::CancelToken;
 pub use history::{ChatHistory, PROVIDER_ERROR_NOTE, RESUME_NOTE, TaskMark};
+pub use project_config::{
+    ProjectConfigBook, ProjectConfigCause, ProjectConfigError, ProjectConfigEvent,
+    ProjectConfigListener, ProjectConfigStatusListener, ProjectConfigView, config_from_wire,
+};
 pub use prompt::{SystemPrompt, system_prompt};
 pub use repair::{RepairSettings, repair_history, repair_tail, state_of};
 pub use rules::{RulesBook, RulesError, RulesView};

@@ -20,4 +20,8 @@ lastSeq?: number | null,
 /**
  * What failed, for `commitFailed` and `discardFailed` (P2.5 C5, X5).
  */
-message?: string | null, };
+message?: string | null, 
+/**
+ * The first failing field, for `invalidConfig` (O1 W5).
+ */
+field?: string | null, };

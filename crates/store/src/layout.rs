@@ -130,6 +130,18 @@ pub fn project_path(root: &Path, project: &ProjectId) -> PathBuf {
     projects_dir(root).join(format!("{}.json", project.as_str()))
 }
 
+/// `projects\<projectId>.config.toml`: the project's settings (O1 C1).
+#[must_use]
+pub fn project_config_path(root: &Path, project: &ProjectId) -> PathBuf {
+    projects_dir(root).join(format!("{}.config.toml", project.as_str()))
+}
+
+/// `projects\<projectId>.config.state.json`: the config as svapna last wrote it or the user acknowledged it (O1 H2).
+#[must_use]
+pub fn project_config_state_path(root: &Path, project: &ProjectId) -> PathBuf {
+    projects_dir(root).join(format!("{}{CONFIG_STATE_SUFFIX}", project.as_str()))
+}
+
 /// `projects\folders.json`, the remembered answers to asks (S25).
 #[must_use]
 pub fn folders_path(root: &Path) -> PathBuf {
@@ -182,6 +194,7 @@ pub(crate) const MESSAGES_FILE: &str = "messages.jsonl";
 pub(crate) const TASKS_FILE: &str = "tasks.jsonl";
 pub(crate) const LOG_FILE: &str = "log.jsonl";
 pub(crate) const META_FILE: &str = "meta.json";
+pub(crate) const CONFIG_STATE_SUFFIX: &str = ".config.state.json";
 pub(crate) const FOLDERS_FILE: &str = "folders.json";
 pub(crate) const DELETED_FILE: &str = "deleted.json";
 pub(crate) const QUEUE_FILE: &str = "queue.json";

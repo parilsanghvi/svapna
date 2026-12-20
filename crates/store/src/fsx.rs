@@ -170,6 +170,30 @@ pub fn read_whole_file(path: &Path) -> Result<Option<Vec<u8>>, StoreError> {
     read_file(path)
 }
 
+/// As [`read_whole_file`], reading at most one byte over `cap`, so a longer result means the file is over `cap` (O1 C8).
+/// # Errors
+/// As for [`read_whole_file`].
+pub fn read_whole_file_capped(path: &Path, cap: u64) -> Result<Option<Vec<u8>>, StoreError> {
+    match retry(Op::Open, || {
+        let mut buf = Vec::new();
+        File::open(path)?
+            .take(cap.saturating_add(1))
+            .read_to_end(&mut buf)?;
+        Ok(buf)
+    }) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.is_not_found() => Ok(None),
+        Err(e) => Err(e.into_store(path)),
+    }
+}
+
+/// Deletes a file, retrying locks and access denied; a missing file is fine (S8).
+/// # Errors
+/// [`StoreError::Locked`] when the file stays locked, or the I/O error.
+pub fn remove_whole_file(path: &Path) -> Result<(), StoreError> {
+    remove_file(path)
+}
+
 /// Writes a whole file through a flushed temporary file renamed over it (R5, R3-2).
 /// # Errors
 /// [`StoreError::Locked`] when the file stays locked, or the I/O error.

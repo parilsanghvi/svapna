@@ -5,6 +5,7 @@ mod chats;
 mod conn;
 pub mod log;
 mod outbox;
+mod project_config;
 mod token;
 mod usage;
 mod workspaces;
@@ -347,11 +348,16 @@ fn make_shared(
     let auto = Arc::new(auto::AutoHub::new(services.auto.clone(), &store, judge));
     let config_warning = config_warning_params(&config_warnings, &judge_warnings);
     let rules = Arc::new(svapna_agent::RulesBook::new(bound_home.clone()));
+    let project_configs = Arc::new(svapna_agent::ProjectConfigBook::new(bound_home.clone()));
     let fixed_shell = services.shell.clone();
     let chats = Arc::new(chats::ChatHub::default());
     let status_hub = Arc::clone(&chats);
     rules.set_listener(Arc::new(move |status| {
         chats::broadcast_rules_status(&status_hub, status);
+    }));
+    let config_hub = Arc::clone(&chats);
+    project_configs.set_status_listener(Arc::new(move |status| {
+        project_config::broadcast_status(&config_hub, status);
     }));
     let shared = Arc::new(conn::Shared {
         token,
@@ -369,6 +375,7 @@ fn make_shared(
         drop_all: watch::channel(0).0,
         agent_job,
         rules,
+        project_configs,
         shell: std::sync::Mutex::new(fixed_shell),
         auto,
     });

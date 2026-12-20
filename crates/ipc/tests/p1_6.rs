@@ -1,4 +1,4 @@
-//! P1.6 ipc cases (I1 `connect_existing`, I2 the bounded notification queue, I3 `quit_mismatched`), written by the test agent from p1.6-app-tests.md (T-P1.6-65 to 73), and P2.6's (T-P2.6-62, 63 from p2.6-rest-tests.md). A test-owned fake daemon serves each temp home's pipe; nothing touches the real home.
+//! P1.6 ipc cases (I1 `connect_existing`, I2 the bounded notification queue, I3 `quit_mismatched`), written by the test agent from p1.6-app-tests.md (T-P1.6-65 to 73), P2.6's (T-P2.6-62, 63 from p2.6-rest-tests.md) and O1's T-O1-66. A test-owned fake daemon serves each temp home's pipe; nothing touches the real home.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -596,6 +596,32 @@ async fn t73_quit_mismatched_other_states() {
     let home = Temp::new("t73c");
     let r = quit_mismatched(config(&home.0)).await;
     assert!(matches!(r, Err(ConnectError::NotRunning)), "{:?}", r.err());
+}
+
+/// T-O1-66 (O1 P4, P7, P1.6 I2): `projectConfig.status` is latest-only per project, the newest kept, and it drops no chat's events.
+#[test]
+fn t_o1_66_project_config_latest_only() {
+    let mut q = NotificationQueue::new(4);
+    for s in 1..=4 {
+        q.push(event("x", s));
+    }
+    for (project, hash) in [("p", 1), ("p2", 1), ("p", 2), ("p2", 2), ("p", 3)] {
+        q.push(note(
+            "projectConfig.status",
+            json!({ "projectId": project, "state": "ok", "hash": hash }),
+        ));
+    }
+    let out = drain(&mut q);
+    let last: Vec<(&Value, &Value)> = out
+        .iter()
+        .filter(|n| n.method == "projectConfig.status")
+        .filter_map(|n| n.params.as_ref())
+        .map(|p| (&p["projectId"], &p["hash"]))
+        .collect();
+    assert_eq!(last, [(&json!("p2"), &json!(2)), (&json!("p"), &json!(3))]);
+    let events = out.iter().filter(|n| n.method == "chat.event").count();
+    assert_eq!(events, 4);
+    assert_eq!(out.len(), 6);
 }
 
 /// T-P2.6-62 (P2.6 L2, P2.2 S2, P2.4 R7): `chat.workspace` per chat and `rules.status` per project are latest-only, the newest moved to the end, and never dropped at the bound.
