@@ -70,6 +70,8 @@ struct RunRt {
     task_id: Option<String>,
     /// A user's close or discard holds the lock: no run goes, so `chat.cancel` leaves it be and `chat.queue` waits for it (P2.5 Q10, Q11).
     close: bool,
+    /// A Stop has claimed the run, perhaps before its record is stored; Mark done is then refused (O3 M2).
+    stopping: bool,
     /// The gate run going, which Mark done may cancel (O3 M2).
     gate: Option<GateSlot>,
 }
@@ -381,6 +383,7 @@ impl ChatHub {
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
             close: false,
+            stopping: false,
             gate: None,
             claim,
             cancel: Arc::clone(&cancel),
@@ -413,6 +416,7 @@ impl ChatHub {
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
             close: false,
+            stopping: false,
             gate: None,
             claim,
             cancel: Arc::clone(&cancel),
@@ -533,6 +537,7 @@ impl ChatHub {
                 rt.next_turn = Some(std::mem::take(&mut rt.queue.pending));
                 rt.run = Some(RunRt {
                     close: false,
+                    stopping: false,
                     gate: None,
                     claim: next,
                     cancel: Arc::new(CancelToken::new()),
@@ -750,7 +755,7 @@ impl ChatHub {
         let Some(run) = state.chats.get_mut(chat).and_then(|rt| rt.run.as_mut()) else {
             return Ok(None);
         };
-        if run.cancel.is_cancelled() {
+        if run.stopping || run.cancel.is_cancelled() {
             return Ok(None);
         }
         let Some(slot) = run.gate.as_mut().filter(|s| s.mark.is_none()) else {
@@ -763,15 +768,22 @@ impl ChatHub {
         Ok(Some(answer))
     }
 
-    /// Whether the run became the user's close, which only Quit stops (P2.5 Q10, O3 M2).
-    fn closing(&self, chat: &ChatId, claim: u64) -> bool {
-        let state = self.lock();
-        !state.shutting_down
-            && state
-                .chats
-                .get(chat)
-                .and_then(|rt| rt.run.as_ref())
-                .is_some_and(|r| r.claim == claim && r.close)
+    /// Claims the run for a Stop; false when it is the user's close, which only Quit stops (P2.5 Q10, O3 M2).
+    fn claim_stop(&self, chat: &ChatId, claim: u64) -> bool {
+        let mut state = self.lock();
+        let quitting = state.shutting_down;
+        if let Some(run) = state
+            .chats
+            .get_mut(chat)
+            .and_then(|rt| rt.run.as_mut())
+            .filter(|r| r.claim == claim)
+        {
+            if run.close && !quitting {
+                return false;
+            }
+            run.stopping = true;
+        }
+        true
     }
 
     /// Records the task of a claimed run (W1).
@@ -825,6 +837,7 @@ impl ChatHub {
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
             close: false,
+            stopping: false,
             gate: None,
             claim,
             cancel: Arc::clone(&cancel),
@@ -855,6 +868,7 @@ impl ChatHub {
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
             close: true,
+            stopping: false,
             gate: None,
             claim,
             cancel: Arc::clone(&cancel),
@@ -876,6 +890,7 @@ impl ChatHub {
         }
         rt.run = Some(RunRt {
             close: true,
+            stopping: false,
             gate: None,
             claim,
             cancel: Arc::new(CancelToken::new()),
@@ -911,6 +926,7 @@ impl ChatHub {
         }
         rt.run = Some(RunRt {
             close: false,
+            stopping: false,
             gate: None,
             claim,
             cancel: Arc::new(CancelToken::new()),
@@ -967,6 +983,7 @@ impl ChatHub {
         if let Some(task_id) = rt.queued.take() {
             rt.run = Some(RunRt {
                 close: false,
+                stopping: false,
                 gate: None,
                 claim,
                 cancel: Arc::new(CancelToken::new()),
@@ -1002,6 +1019,7 @@ impl ChatHub {
             if let Some(rt) = state.chats.get_mut(&chat) {
                 rt.run = Some(RunRt {
                     close: false,
+                    stopping: false,
                     gate: None,
                     claim,
                     cancel: Arc::new(CancelToken::new()),
@@ -2435,7 +2453,7 @@ async fn stop_running(
         let Some(task_id) = hub.run_task(&target, claim) else {
             return Ok(false);
         };
-        if hub.closing(&target, claim) {
+        if !hub.claim_stop(&target, claim) {
             return Ok(false);
         }
         if signal.is_cancelled() {
