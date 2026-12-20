@@ -7,7 +7,9 @@ use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use svapna_protocol::{CopyReport, CopySkip, CopySkipReason, WorkspaceKind, WorkspaceState};
+use svapna_protocol::{
+    CopyReport, CopySkip, CopySkipReason, IgnoredCopyReport, WorkspaceKind, WorkspaceState,
+};
 use svapna_store::{ChatId, CloneConfig, Store, WorkspaceRecord, rfc3339_utc};
 use svapna_winsys::fsinfo;
 
@@ -18,8 +20,10 @@ use super::fsops::{
 };
 use super::git::{At, CLONE_TIMEOUT, Call, Git, GitFail, WRITE_TIMEOUT};
 use super::guard::config_text;
+use super::ignored::{IgnoredCopy, copy_ignored};
 use super::{WorkspaceEnv, branch_name, resolve_identity};
 use crate::cancel::CancelToken;
+use crate::project_config::ProjectConfigView;
 use crate::tools::paths::is_secret_name;
 
 /// The copy's limit (C4).
@@ -83,15 +87,15 @@ fn require(out: &super::git::Out, what: &str) -> Result<(), Fail> {
 }
 
 /// A clone being made.
-struct Making<'a> {
-    git: &'a Git,
-    env: &'a WorkspaceEnv,
-    root: PathBuf,
-    cancel: &'a CancelToken,
+pub(super) struct Making<'a> {
+    pub(super) git: &'a Git,
+    pub(super) env: &'a WorkspaceEnv,
+    pub(super) root: PathBuf,
+    pub(super) cancel: &'a CancelToken,
 }
 
 impl Making<'_> {
-    fn at(&self) -> At<'_> {
+    pub(super) fn at(&self) -> At<'_> {
         At::Clone {
             root: &self.root,
             index: None,
@@ -148,7 +152,7 @@ fn free_path(root: &Path, chat: &ChatId) -> PathBuf {
 }
 
 /// Makes and checks the clone folder: a new real folder directly under the clones folder (Y10).
-fn make_folder(root: &Path, path: &Path) -> Result<(), String> {
+pub(super) fn make_folder(root: &Path, path: &Path) -> Result<(), String> {
     fs::create_dir(path).map_err(|e| format!("{} can't be made: {e}", path.display()))?;
     let info = fsinfo::entry_info(path).map_err(|e| e.to_string())?;
     let final_path = fsinfo::final_path(path).map_err(|e| e.to_string())?;
@@ -386,7 +390,11 @@ fn names_in(folder: &Path) -> Option<HashSet<String>> {
 }
 
 /// The first folder above `rel` in the checkout holding a `.git` entry of any kind: a nested repository (C2, G6).
-fn nested_above(top: &Path, rel: &str, cache: &mut HashMap<String, bool>) -> Option<String> {
+pub(super) fn nested_above(
+    top: &Path,
+    rel: &str,
+    cache: &mut HashMap<String, bool>,
+) -> Option<String> {
     let parts: Vec<&str> = rel.split('/').collect();
     for depth in 1..parts.len() {
         let dir = parts[..depth].join("/");
@@ -425,20 +433,20 @@ struct CopyIn {
 }
 
 /// Why a source file can't be copied, if a skip rule applies (C2, C3, Y3, Y5).
-enum CopyOutcome {
+pub(super) enum CopyOutcome {
     Copied(u64),
     Skipped(CopySkipReason),
 }
 
 /// What stops a copy between reads: a cancel, or the copy's deadline passing (C4).
 #[derive(Clone, Copy)]
-struct Halt<'a> {
-    cancel: &'a CancelToken,
-    deadline: Instant,
+pub(super) struct Halt<'a> {
+    pub(super) cancel: &'a CancelToken,
+    pub(super) deadline: Instant,
 }
 
 impl Halt<'_> {
-    fn halted(self) -> bool {
+    pub(super) fn halted(self) -> bool {
         self.cancel.is_cancelled() || Instant::now() > self.deadline
     }
 
@@ -490,7 +498,7 @@ fn read_chunk(
     }
 }
 
-/// A streamed copy's temp file in the clone's `.git` folder, removed when dropped unless it was renamed over its destination (perf Z6.6).
+/// A copy's temp file outside the clone's work tree, removed when dropped unless it was renamed over its destination (perf Z6.6).
 struct CopyTemp {
     path: PathBuf,
     file: Option<fs::File>,
@@ -599,7 +607,7 @@ impl Drop for CopyTemp {
 }
 
 /// The clone folders one `copy_in` call has made, each made once (perf Z6.7).
-type MadeDirs = HashSet<PathBuf>;
+pub(super) type MadeDirs = HashSet<PathBuf>;
 
 /// Makes `dst`'s parent folder the first time this copy-in sees it, marking it only once made; a failure fails as before.
 fn make_parent(dst: &Path, made: &mut MadeDirs) -> io::Result<()> {
@@ -621,14 +629,16 @@ fn make_parent(dst: &Path, made: &mut MadeDirs) -> io::Result<()> {
     Ok(())
 }
 
-/// Copies one file byte for byte, checking the opened handle so a swap after the check can't escape; up to 8 MiB through memory, a larger file streamed through a temp file in `temp_dir`, so the destination is untouched on any skip or failure (C3, perf Z6.6).
-fn copy_file(
+/// Copies one file byte for byte, checking the opened handle so a swap after the check can't escape; up to 8 MiB through memory, a larger file streamed through a temp file in `temp_dir`, so the destination is untouched on any skip or failure (C3, perf Z6.6); with `limit`, always through the temp file, and a file over it is a `sizeCap` skip (O2 L2).
+pub(super) fn copy_file(
     src: &Path,
     dst: &Path,
     temp_dir: &Path,
     made: &mut MadeDirs,
+    limit: Option<u64>,
     halt: Halt<'_>,
 ) -> Result<CopyOutcome, Fail> {
+    let over = |bytes: u64| limit.is_some_and(|limit| bytes > limit);
     let info = match fsinfo::entry_info(src) {
         Ok(info) => info,
         Err(e) => return Err(Fail::Msg(format!("{}: {e}", src.display()))),
@@ -661,6 +671,9 @@ fn copy_file(
     if opened.info.is_online_only() {
         return Ok(CopyOutcome::Skipped(CopySkipReason::OnlineOnly));
     }
+    if over(opened.info.size) {
+        return Ok(CopyOutcome::Skipped(CopySkipReason::SizeCap));
+    }
     let head_max = IN_MEMORY_MAX + 1;
     let sized = usize::try_from(opened.info.size).unwrap_or(usize::MAX);
     let mut head = Vec::with_capacity(sized.min(IN_MEMORY_MAX) + 1);
@@ -679,6 +692,12 @@ fn copy_file(
             return Ok(CopyOutcome::Skipped(CopySkipReason::Locked));
         };
         head.truncate(filled + n);
+        if over(byte_count(head.len())) {
+            return Ok(CopyOutcome::Skipped(CopySkipReason::SizeCap));
+        }
+        if n == 0 && limit.is_some() {
+            break;
+        }
         if n == 0 {
             make_parent(dst, made)?;
             let mut out = fs::File::create(dst)?;
@@ -701,8 +720,11 @@ fn copy_file(
         if n == 0 {
             break;
         }
-        temp.write(&chunk[..n])?;
         copied += byte_count(n);
+        if over(copied) {
+            return Ok(CopyOutcome::Skipped(CopySkipReason::SizeCap));
+        }
+        temp.write(&chunk[..n])?;
     }
     drop(file);
     make_parent(dst, made)?;
@@ -775,13 +797,12 @@ fn copy_in(m: &Making<'_>, info: &CheckoutInfo, deadline: Instant) -> Result<Cop
     let mut to_copy = Vec::new();
     for entry in entries {
         match entry {
-            Entry::Skip(path, reason) => report.skipped.push(CopySkip { path, reason }),
+            Entry::Skip(path, reason) => report.skipped.push(CopySkip::new(path, reason)),
             Entry::Delete(path) => {
                 if checkout_link(&path)? {
-                    report.skipped.push(CopySkip {
-                        path,
-                        reason: CopySkipReason::Link,
-                    });
+                    report
+                        .skipped
+                        .push(CopySkip::new(path, CopySkipReason::Link));
                 } else if remove_under(&m.root, &path)? {
                     prune_empty_parents(&m.root, &path);
                     report.deleted += 1;
@@ -793,16 +814,12 @@ fn copy_in(m: &Making<'_>, info: &CheckoutInfo, deadline: Instant) -> Result<Cop
     }
     for path in to_copy {
         halt.check()?;
-        let skip = |reason| CopySkip {
-            path: path.clone(),
-            reason,
-        };
+        let skip = |reason| CopySkip::new(path.clone(), reason);
         if let Some(dir) = nested_above(top, &path, &mut nested) {
             if nested_listed.insert(dir.clone()) {
-                report.skipped.push(CopySkip {
-                    path: dir,
-                    reason: CopySkipReason::NestedRepo,
-                });
+                report
+                    .skipped
+                    .push(CopySkip::new(dir, CopySkipReason::NestedRepo));
             }
             continue;
         }
@@ -819,6 +836,7 @@ fn copy_in(m: &Making<'_>, info: &CheckoutInfo, deadline: Instant) -> Result<Cop
             &under(&m.root, &path),
             &temp_dir,
             &mut made,
+            None,
             halt,
         )? {
             CopyOutcome::Copied(bytes) => {
@@ -1015,6 +1033,7 @@ fn failed(mut record: WorkspaceRecord, message: &str) -> WorkspaceRecord {
     record.state = WorkspaceState::Failed;
     record.attempts += 1;
     record.path = None;
+    record.copied_items = None;
     record.message = Some(format!(
         "svapna couldn't make this chat's copy of the repo: {message}"
     ));
@@ -1037,7 +1056,40 @@ fn copy_timeout() -> Duration {
     COPY_TIMEOUT
 }
 
-/// Makes the chat's workspace: a read-only record, or a clone with the user's changes copied in; `on_path` sees the `preparing` record once the clone's path is chosen (W1, Y9). Blocking.
+/// One diagnostics line for the ignored copy, with no path (O2 D5).
+fn log_ignored(chat: &ChatId, report: &IgnoredCopyReport) {
+    let left_out = |reason| report.skipped.iter().any(|skip| skip.reason == reason);
+    tracing::info!(
+        chat = %chat,
+        files = report.copied,
+        bytes = report.bytes,
+        held = report.held,
+        cap_skipped = report.cap_skipped,
+        count_cap = left_out(CopySkipReason::CountCap),
+        size_cap = left_out(CopySkipReason::SizeCap),
+        timed_out = report.timed_out,
+        list_failed = report.list_failed,
+        "ignored files copied"
+    );
+}
+
+/// Reads the chat's project config when preparation needs it, never before (O2 L4, F1).
+pub type ReadConfig<'a> = &'a dyn Fn() -> ProjectConfigView;
+
+/// What one preparation is made from.
+#[derive(Clone, Copy)]
+pub struct PrepareRequest<'a> {
+    /// The folder the user picked.
+    pub folder: &'a Path,
+    /// The attempts that have failed so far (W7).
+    pub attempts: u32,
+    /// Stops it (X1).
+    pub cancel: &'a CancelToken,
+    /// The project config's reader; `None` for a clone that takes nothing from the config (O2 F4).
+    pub config: Option<ReadConfig<'a>>,
+}
+
+/// As [`prepare_clone`], taking nothing from the project config. Blocking.
 pub fn prepare(
     env: &WorkspaceEnv,
     store: &Store,
@@ -1047,10 +1099,27 @@ pub fn prepare(
     cancel: &CancelToken,
     on_path: &mut dyn FnMut(&WorkspaceRecord),
 ) -> Prepared {
+    let request = PrepareRequest {
+        folder,
+        attempts,
+        cancel,
+        config: None,
+    };
+    prepare_clone(env, store, chat, &request, on_path)
+}
+
+/// Makes the chat's workspace: a read-only record, or a clone with the user's changes and listed ignored files copied in; `on_path` sees the `preparing` record once the clone's path is chosen (W1, Y9; O2 F, I). Blocking.
+pub fn prepare_clone(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    request: &PrepareRequest<'_>,
+    on_path: &mut dyn FnMut(&WorkspaceRecord),
+) -> Prepared {
     super::timed(
         chat,
         "prepare",
-        || prepare_inner(env, store, chat, folder, attempts, cancel, on_path),
+        || prepare_inner(env, store, chat, request, on_path),
         |prepared| match prepared {
             Prepared::Cancelled => "cancelled",
             Prepared::Done(record) => match record.state {
@@ -1072,11 +1141,15 @@ fn prepare_inner(
     env: &WorkspaceEnv,
     store: &Store,
     chat: &ChatId,
-    folder: &Path,
-    attempts: u32,
-    cancel: &CancelToken,
+    request: &PrepareRequest<'_>,
     on_path: &mut dyn FnMut(&WorkspaceRecord),
 ) -> Prepared {
+    let PrepareRequest {
+        folder,
+        attempts,
+        cancel,
+        config,
+    } = *request;
     let now = rfc3339_utc(store.clock().now());
     let git = env.runner();
     let _ = fs::create_dir_all(svapna_store::layout::no_hooks_dir(&env.home));
@@ -1152,9 +1225,25 @@ fn prepare_inner(
     let made = make_clone(&making, &info, chat, &exclude)
         .and_then(|()| copy_in(&making, &info, deadline))
         .and_then(|copied| {
+            let ignored = match config {
+                Some(read) => {
+                    copy_ignored(&making, store, &info, &read(), &copied.copied, deadline)?
+                }
+                None => IgnoredCopy::default(),
+            };
+            if let Some(report) = &ignored.report {
+                log_ignored(chat, report);
+            }
+            if !ignored.items.is_empty() {
+                record.copied_items = Some(ignored.items);
+                store
+                    .write_workspace(chat, &record)
+                    .map_err(|e| Fail::Msg(e.to_string()))?;
+            }
             make_start_folder(&making, &info.start_folder)?;
             let baseline = baseline(&making, &info, chat, &copied, &own_index)?;
-            let report = copied.report;
+            let mut report = copied.report;
+            report.ignored = ignored.report;
             sync_indexes(&making, baseline.as_deref(), &own_index)?;
             Ok((report, baseline))
         });

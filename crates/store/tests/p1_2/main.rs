@@ -11,6 +11,7 @@ mod ids;
 mod jsonl;
 mod locks;
 mod o1;
+mod o2;
 mod o7;
 mod perf_gold;
 mod perf_probe;

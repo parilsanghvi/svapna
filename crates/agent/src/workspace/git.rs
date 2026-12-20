@@ -72,6 +72,13 @@ pub(crate) enum At<'a> {
         /// The index file, when not the clone's own.
         index: Option<&'a Path>,
     },
+    /// A clone's repo and excludes on a work tree of ignore files only, so a check sees rules not yet in the clone (O2 I6).
+    CloneRules {
+        /// The clone's `.git` folder.
+        git_dir: &'a Path,
+        /// The folder holding the ignore files.
+        work_tree: &'a Path,
+    },
     /// Outside any repo, neutral (the clone call, `--version`, `patch-id`).
     Nowhere,
 }
@@ -329,6 +336,13 @@ impl Git {
                 let mut tree = OsString::from("--work-tree=");
                 tree.push(work_tree);
                 cmd.arg("-C").arg(work_tree).arg(dir).arg(tree);
+            }
+            At::CloneRules { git_dir, work_tree } => {
+                let mut dir = OsString::from("--git-dir=");
+                dir.push(git_dir);
+                let mut tree = OsString::from("--work-tree=");
+                tree.push(work_tree);
+                cmd.arg(dir).arg(tree);
             }
             At::Clone { root, .. } => {
                 let mut git_dir = OsString::from("--git-dir=");

@@ -776,14 +776,14 @@ fn t35_assume_unchanged_and_sparse() {
     assert_eq!(rec.baseline_commit.as_deref(), Some(r.c3.as_str()));
 }
 
-/// T-P2.2-39: a damaged or newer `workspace.json` fails with a typed error and is never rewritten (B1, P1.2 S6).
+/// T-P2.2-39: a damaged or newer `workspace.json` fails with a typed error and is never rewritten; O2 D2 made `v` 2 readable, so 3 is the newer one (B1, P1.2 S6).
 #[test]
 fn t39_damaged_record() {
     let lab = Lab::new("t39");
     for (body, newer) in [
         ("not json", false),
         (
-            "{\"v\":2,\"kind\":\"clone\",\"state\":\"ready\",\"createdAt\":\"x\"}",
+            "{\"v\":3,\"kind\":\"clone\",\"state\":\"ready\",\"createdAt\":\"x\"}",
             true,
         ),
         (

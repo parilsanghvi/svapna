@@ -42,8 +42,8 @@ A case's last line, **Runs:**, gives its tags.
 
 Names are placeholders; automation maps them to the real ones without changing a case.
 
-- Policy (L3): `CompiledRepoGlobs::compile(&[String]) -> Result<CompiledRepoGlobs, GlobError>`, `matches_file(&self, repo_rel_path) -> Option<usize>` (the index of the first entry that matches).
-- Workspace library (L1): `prepare(chat, PrepareInputs { config_reader, mode_reader, shell, keys, job, clock, … }) -> PrepareOutcome`; `select_items(listed: &[ListedEntry], globs) -> Vec<Item>`; `IgnoredCopyReport { copied, bytes, held, skipped: Vec<CopySkip>, capSkipped, more, timedOut }`; `CopySkip { path, reason, files?, bytes? }`; `InstallResult { outcome, reason?, exitCode?, durationMs?, changed, changedMore, reset, resetMore, flags }`; `recover_at_start(home) -> Vec<RecoveryAction>`.
+- Policy (L3): `RepoGlobs::compile(&[String]) -> Result<RepoGlobs, GlobError>`, `first_match(&self, repo_rel_path, is_folder) -> Option<usize>` (the index of the first entry that matches; `is_folder` asks I2's question, whether an entry covers the folder whole).
+- Workspace library (L1): `prepare(chat, PrepareInputs { config_reader, mode_reader, shell, keys, job, clock, … }) -> PrepareOutcome`; `select_items(listed: &[ListedEntry], globs) -> Vec<Item>`; `IgnoredCopyReport { copied, bytes, held, skipped: Vec<CopySkip>, capSkipped, more, timedOut, listFailed }`; `CopySkip { path, reason, files?, bytes? }`; `InstallResult { outcome, reason?, exitCode?, durationMs?, changed, changedMore, reset, resetMore, flags }`; `recover_at_start(home) -> Vec<RecoveryAction>`.
 - Store: `workspace.json` fields `v`, `state`, `stage?`, `baselineCommit`, `installCommit?`, `install?`, `copiedItems?`, `configHash?`, `report { …, ignored? }`, `attempts`.
 - Wire: `chat.workspace { chatId, state, kind, …, report?, stage?, installCommit?, install? }`; `chat.cancel { chatId }`; `chat.subscribe` (the load answer that carries the workspace); O1's `projectConfig.set`, `projectConfig.acknowledge`, `projectConfig.view`.
 - Log: `log.jsonl` record `{ type: "install", outcome, reason?, exitCode, timedOut, stopped, leftoversStopped, shell?, durationMs?, configHash, output? }`; diagnostics lines as P1.1 L5.
@@ -139,7 +139,7 @@ Every [I] dmn and [P] case also checks:
 - Verifies: F2, N1, I11 (`held`), P3 `configHeld`, D2, O2-A16, O2-Q5.
 - Setup: [I] dmn, git, GB. RO. `CFG([".env", "node_modules/"]; INST-PASS)` acknowledged, then the file edited outside the app (a byte appended to a comment): state `changedOutside`. Second variant: the file made `unreadable` (invalid TOML).
 - Steps: create a chat; wait for `ready`; then `projectConfig.acknowledge`; then send a message in the same chat; then create a second chat.
-- Expected: first chat: no ignored file in the clone, no install marker; `report.ignored = { copied: 0, bytes: 0, held: true, skipped: [], capSkipped: 0, more: 0, timedOut: false }`; `install = { outcome: "notRun", reason: "configHeld", changed: [], reset: [], flags: [] }`; `workspace.json` at `v: 2`; `chat.workspace` carries both. Nothing from the acknowledged (recorded) content is used either, though it names both settings. After acknowledging, sending a message in the first chat runs nothing: the marker file is still absent and the clone's ignored content unchanged. The second chat copies `.env` and `node_modules/` and runs INST-PASS once. No install `log.jsonl` record for the held chat (D4: no install started).
+- Expected: first chat: no ignored file in the clone, no install marker; `report.ignored = { copied: 0, bytes: 0, held: true, skipped: [], capSkipped: 0, more: 0, timedOut: false, listFailed: false }`; `install = { outcome: "notRun", reason: "configHeld", changed: [], reset: [], flags: [] }`; `workspace.json` at `v: 2`; `chat.workspace` carries both. Nothing from the acknowledged (recorded) content is used either, though it names both settings. After acknowledging, sending a message in the first chat runs nothing: the marker file is still absent and the clone's ignored content unchanged. The second chat copies `.env` and `node_modules/` and runs INST-PASS once. No install `log.jsonl` record for the held chat (D4: no install started).
 - Runs: [I].
 
 **T-O2-06 No clone, no copy and no install; onboarding chats too**
@@ -185,8 +185,11 @@ Every [I] dmn and [P] case also checks:
 | `**/node_modules/**` | `node_modules/a.js`, `packages/a/node_modules/b.js` | yes |
 | `packages\a\node_modules/` | `packages/a/node_modules/b.js` | yes (slashes alike) |
 | `.venv/**` | `.venv/bin/python` | yes |
+| `**/` | `.env`, `config/.env`, `a/b/c.txt` | yes, root-level files too |
 
-- [U] `matches_file` returns the index of the first matching entry. The helper is the same compiled-list type O4's constructor returns (one type, made public), and a list holding an entry `validate_repo_glob` refuses (`../x`, `C:foo`, `!x`, `\\srv\x`) fails to compile as a whole (O4 I2).
+- [U] The folder question (I2; Fable's PR1 rulings, 19 Dec): `X`, `X/`, `X/**`, `**/X/**` and `X/*` cover the folder `X`; `X/*.txt`, `X/*/` and `X/*/**` don't; a lone `*` and `**/` cover every folder.
+
+- [U] `first_match` returns the index of the first matching entry. The helper is the same compiled-list type O4's constructor returns (one type, made public), and a list holding an entry `validate_repo_glob` refuses (`../x`, `C:foo`, `!x`, `\\srv\x`) fails to compile as a whole (O4 I2).
 - [I] dmn, git, GB. RO. `CFG(["NODE_MODULES/"]; -)` copies both `node_modules` folders; `CFG(["node_modules/**"]; -)` copies only the root one; `CFG(["**/node_modules/**"]; -)` copies both.
 - Runs: [U] + [I].
 
@@ -196,6 +199,7 @@ Every [I] dmn and [P] case also checks:
 - Steps: (a) `CFG([".env"]; -)`; (b) `CFG(["**"]; -)`; (c) `CFG(["node_modules/"]; -)`.
 - Expected: (a) `.env` and `config/.env` are copied; `ignored-dir/.env` is not (it lies inside the wholly ignored `ignored-dir/`, which git lists as one entry, and `.env` is a file pattern). (b) Every ignored item is copied except that no path with a component `.git` in any letter case is listed, scanned or copied: no `.git` or `.Git` folder from `ignored-dir/` appears in the clone, nor does anything of RO's `.git`; the nested repo `ignored-dir/sub` is one `nestedRepo` skip. The clone's own `.git` is unchanged by the copy (G4's checks still pass and the owned files equal what svapna wrote). Tracked `vendor/keep.txt` is never a candidate. (c) `vendor/node_modules/x.js` is listed by git one by one (its folder is not wholly ignored) and copied as a single-file item. Ignored files from all three sources reach the listing: with `CFG(["scripts/local.sh", "edit.swp"]; -)`, both are candidates (one from `info/exclude`, one from global excludes).
 - Partial entries (I2, SQ1): with `CFG(["ignored-dir/x.txt"]; -)`, and again with `CFG(["node_modules/foo/**"]; -)` where RO's `node_modules/foo/` exists, nothing is a candidate: no file of `ignored-dir/` or `node_modules/` is in the clone, `skipped` is empty, `copiedItems` is absent, and `report.ignored` is present with `copied: 0`. With `CFG(["ignored-dir/"]; -)` and with `CFG(["**/ignored-dir/**"]; -)`, the folder is a candidate and copied whole (its nested repo still one `nestedRepo` skip). No file an entry doesn't name is ever copied.
+- A lone `*` (Fable's PR1 rulings, 19 Dec), with a wholly ignored `out/` holding files at depth 1 and 3: `["out/*"]` copies it whole, as `["out/**"]` does; `["out/*.txt"]`, `["out/*/"]` and `["out/*/**"]` copy nothing and report nothing; `["*"]` copies every top-level ignored entry, and so does `["**/"]`, whose root-level files come with it.
 - Runs: [I].
 
 **T-O2-11 Order: list order, first matching entry, byte order, repeatable**
@@ -236,7 +240,7 @@ Every [I] dmn and [P] case also checks:
 
 **T-O2-16 The caps at the exact edge and one past it**
 - Verifies: I9 (files only; empty folders), N4, O2-A6, "200 MB" ruling; SQ6.
-- Setup: [I] lib, git, HEAVY for the 20,000-file rows. Generated ignored folders at RO's root, each listed alone with `CFG(["<name>/"]; -)` unless the row says otherwise.
+- Setup: [I] lib, git. As automated, a seam lowers both caps, and the same trees a thousandth of the size run on every PR; the real 200 MB edge runs on one sparse file, and the real 20,000-file edge is HEAVY (`o2_heavy_file_cap`). Generated ignored folders at RO's root, each listed alone with `CFG(["<name>/"]; -)` unless the row says otherwise.
 
 | Tree | Expected |
 | --- | --- |
@@ -252,6 +256,7 @@ Every [I] dmn and [P] case also checks:
 | `deep2/`: as `deep/` plus 300 empty folders | copied whole; the 300 empty folders are not created in the clone and not reported |
 | `emptytop/`: an empty ignored folder at RO's root, listed | nothing created in the clone; no skip entry; `copied` 0 |
 
+- A second scan pass (I6, Fable's PR1 rulings, 19 Dec): a folder whose scan stops at a cap and goes on because files the clone doesn't ignore freed room makes one `check-ignore` call per pass, and is then copied whole but for those files.
 - [U] The cap arithmetic over sizes alone gives the same verdicts, and the scan stops as soon as an item passes what is left of either cap (a scan spy counts the files visited: at most 20,001 for `f20001`). Only files count toward the 20,000; folders never do (I9, SQ6).
 - Runs: [I] + [U].
 
@@ -264,7 +269,7 @@ Every [I] dmn and [P] case also checks:
 
 **T-O2-18 An item that grows while it is copied**
 - Verifies: I9, I11 (`capSkipped`), L2 (running byte limit), N4, O2-A6, O2-A25; SQ13.
-- Setup: [I] lib, git. `CFG(["a/", "grow/", "c/"]; -)`; `a/` 100 MB, `grow/` one 50 MB file, `c/` 1 KB.
+- Setup: [I] lib, git. `CFG(["a/", "grow/", "c/"]; -)`; `a/` 100 MB, `grow/` one 50 MB file, `c/` 1 KB (scaled down with the caps, as T-O2-16).
 - Steps: (a) SEAM-GROW appends 80 MB to `grow/big.bin` while it is copied. (b) SEAM-GROW adds files to `grow/` while it is copied until it passes what is left of the 20,000-file cap (with `a/` replaced by 19,990 one-byte files).
 - Expected: (a) the copy of `big.bin` stops at the cap: at no hold point does the clone plus the staging folder hold more than 209,715,200 bytes of ignored copies (sampled at `midFile`); `grow/` is then removed whole and skipped with `sizeCap`; `a/` stays; `c/` is copied. (b) `grow/` is removed whole and skipped with `countCap`. In both, `capSkipped` is 1, counting `grow` (I9, I11, SQ13).
 - Runs: [I].
@@ -288,7 +293,8 @@ Every [I] dmn and [P] case also checks:
 - Steps and expected:
   - SEAM-IOERR on `b/5.txt`: `b/` is absent from the clone and listed once as `{ path: "b", reason: "ioError" }` (an entry, never only counted); `a/`, `c/`, `d/` are copied; the clone is `ready`.
   - SEAM-COPY-LIMIT passes while `b/` is copied (hold `midFile(b/5.txt)`, then advance past the limit): `a/` stays, `b/` is absent and listed as `copyStopped`, `c/` and `d/` are not listed and are counted in `more` (2), `timedOut` is true, the scan spy records no scan of `c/` or `d/`, and the workspace is `ready` (the clone doesn't fail).
-  - The limit is shared: with copy-in made to take most of SEAM-COPY-LIMIT (a hold before copy-in's last file), the ignored copy stops at its first item with `timedOut` true.
+  - The limit is shared: with most of SEAM-COPY-LIMIT used before the ignored copy starts (the config reader F1 calls takes it), the ignored copy stops at its first item with `timedOut` true.
+  - Git's ignored listing fails (Fable's PR1 rulings, 19 Dec): `listFailed` is true, `copied` 0, nothing is skipped, and the workspace is `ready`. The limit passing during the listing gives `timedOut` instead, with `listFailed` false.
   - The limit passing during copy-in itself (before the ignored copy starts) is still P2.2 W7: the workspace is `failed`, the folder deleted.
 - Runs: [I].
 
@@ -329,8 +335,8 @@ Every [I] dmn and [P] case also checks:
 **T-O2-25 A task that un-ignores a copied file**
 - Verifies: I12, P4, O6 floor row, O3 trees, P2.2 K1, P2.8 B4, O2-A7; SQ4, SQ11.
 - Setup: [I] dmn, git, GB. `CFG([".env", "node_modules/"]; -)`, review minimum `auto`, gate with one check `true` (so O3 takes its trees).
-- Steps: Tt: `edit_file .gitignore` (remove the `.env` and `node_modules/` lines); `run_shell "mv config/.env config/t && mv config/t config/.ENV"` (answered `allowOnce`); `write_file .env.example`; `write_file node_modules/new.js`; then `finish_task`.
-- Expected: O3's T0 and T1, the task commit, the review diff and the bring-back hold the `.gitignore` change and `.env.example`, and no `.env`, `config/.ENV` (matched ignoring letter case) or `node_modules/**` path, `new.js` included (it lies inside a copied item); the task carries `copiedPathLeftOut`; the floor is at least `approve` with that reason though the level is `auto`, so nothing is brought back until the user's approval; after Bring back, RO's working tree gains `.gitignore`'s change and `.env.example` only. The flag is raised only when the filter actually left out a path K1's staging would otherwise have taken (I12, SQ4): a task that leaves `.gitignore` alone and only edits `src/app.js`, with the copied items still present, carries no `copiedPathLeftOut` and is brought back at `auto`; so does a task that writes `node_modules/new.js` while `node_modules/` is still ignored. O3's T0 and T1 leave the paths out through K1's staging rule itself, with no O3-specific filter (SQ11: the same staging function serves the task commit and O3's trees, checked by giving both the same clone state).
+- Steps: Tt: `edit_file .gitignore` (remove the `.env` and `node_modules/` lines); `run_shell "mv config/.env config/t && mv config/t config/.ENV"` (answered `allowOnce`); `write_file env.example`; `write_file node_modules/new.js`; then `finish_task`.
+- Expected: O3's T0 and T1, the task commit, the review diff and the bring-back hold the `.gitignore` change and `env.example`, and no `.env`, `config/.ENV` (matched ignoring letter case) or `node_modules/**` path, `new.js` included (it lies inside a copied item); the task carries `copiedPathLeftOut`; the floor is at least `approve` with that reason though the level is `auto`, so nothing is brought back until the user's approval; after Bring back, RO's working tree gains `.gitignore`'s change and `env.example` only. The flag is raised only when the filter actually left out a path K1's staging would otherwise have taken (I12, SQ4): a task that leaves `.gitignore` alone and only edits `src/app.js`, with the copied items still present, carries no `copiedPathLeftOut` and is brought back at `auto`; so does a task that writes `node_modules/new.js` while `node_modules/` is still ignored. O3's T0 and T1 leave the paths out through K1's staging rule itself, with no O3-specific filter (SQ11: the same staging function serves the task commit and O3's trees, checked by giving both the same clone state).
 - Runs: [I].
 
 **T-O2-26 Discard and delete keep left-out files out of the count**
@@ -693,15 +699,26 @@ Every [I] dmn and [P] case also checks:
 
 **T-O2-71 The per-item ignore check: its limit and its failures**
 - Verifies: I6 (one call per item, the shared limit, `ioError`), I1, I10, SQ10.
-- Setup: [I] lib, git. `CFG(["a/", "b/", "c/"]; -)`, each 10 files. SEAM-TIMEOUTS scales P2.2 G1's 10-second read limit down to 1 s; SEAM-COPY-LIMIT at 20 s.
+- Setup: [I] lib, git. `CFG(["a/", "b/", "c/"]; -)`, each 10 files. SEAM-COPY-LIMIT scaled down.
 - Steps and expected:
-  - Spy git delays `b/`'s `check-ignore` call by 3 s (past the scaled G1 limit, inside the time left of the shared limit): the call is not killed, and all three items are copied. Each call ran under the time left of the shared limit, not G1's read limit.
+  - A `check-ignore` call slower than P2.2 G1's 10-second read limit but inside the shared limit is not killed. Not automated: G1's limit has no seam, so the row would take more than 10 seconds of every CI run.
   - Spy git `fail=check-ignore#2` (the second call exits 128): `b/` is skipped whole, one entry `{ path: "b", reason: "ioError" }`; no file of `b/` is in the clone; `a/` and `c/` are copied; `ready`.
   - Spy git makes `b/`'s call hang: once the shared limit passes, I10 applies: `b/` is listed as `copyStopped`, `c/` is counted in `more`, `timedOut` is true, no call is made for `c/`, and the workspace is `ready`.
   - With 25,000 files in one listed folder, one call carries every path of that item on standard input (the batch is per item, never per file).
 - Runs: [I].
 
 ---
+
+## Where the cases are automated
+
+PR1: the glob helper in `crates/policy/tests/o2.rs`; the wire types in `crates/protocol/tests/o2.rs`; the record in `crates/store/tests/p1_2/o2.rs`; the workspace library in `crates/agent/tests/o2/`; the daemon in `crates/daemon/tests/o2/`. Each test's name starts with its case number.
+
+Not automated in PR1:
+
+- T-O2-12's online-only row: the lab can't make a placeholder.
+- T-O2-25's floor row, its held bring-back and O3's trees: the floor goes with whichever of O2's PR1 and O6's PR2 merges second, and O3's trees aren't on this branch.
+- T-O2-71's slow `check-ignore` row (see the case).
+- T-O2-69 is the review's. T-O2-70 is on demand on the dev PC: `o2_heavy_times` times the copy step alone, from the config read to the copy's log line (scan and copy together, no separate scan bound), for its first three trees, on the lab's drive only.
 
 ## Count
 

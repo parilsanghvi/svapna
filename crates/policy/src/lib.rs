@@ -19,7 +19,8 @@ pub use engine::{Engine, EngineOptions, Input};
 pub use glob::validate_repo_glob;
 pub use guard::{
     Cause, Change, ChangeStatus, ConfigEdit, ConfigEdits, GateFlag, GateLists, GuardInput,
-    GuardResult, InvalidGateGlob, SurfaceChange, SurfaceClass, has_test_files, test_change_guard,
+    GuardResult, InvalidGateGlob, RepoGlobs, SurfaceChange, SurfaceClass, has_test_files,
+    test_change_guard,
 };
 pub use model::{
     Action, CommandReport, Decision, Mode, ParseCause, ParseIssue, PathProblem, Reason, ReasonKind,

@@ -70,7 +70,7 @@ pub enum Cause {
     Edit(ConfigEdit),
 }
 
-/// A gate-surface entry `validate_repo_glob` refuses (I2).
+/// A repo glob entry `validate_repo_glob` refuses (I2).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct InvalidGateGlob {
     pub entry: String,
@@ -78,10 +78,15 @@ pub struct InvalidGateGlob {
 
 /// A list of repo globs, matched against files below the clone root (M1 to M4).
 #[derive(Debug, Clone)]
-pub(crate) struct RepoGlobs(Vec<Glob>);
+pub struct RepoGlobs(Vec<Glob>);
 
 impl RepoGlobs {
-    pub(crate) fn new(entries: &[String]) -> Result<Self, InvalidGateGlob> {
+    /// Compiles the list, or names the first entry that is not a valid repo glob.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "the one-line doc names the error"
+    )]
+    pub fn new(entries: &[String]) -> Result<Self, InvalidGateGlob> {
         entries
             .iter()
             .map(|entry| {
@@ -94,6 +99,20 @@ impl RepoGlobs {
             })
             .collect::<Result<_, _>>()
             .map(Self)
+    }
+
+    /// The position of the first entry matching a repo-relative file, or, when `is_folder`, a folder itself or every file below it; a malformed path matches none (O2 I2, I3).
+    #[must_use]
+    pub fn first_match(&self, path: &str, is_folder: bool) -> Option<usize> {
+        let keys = repo_keys(path)?;
+        let mut row = Vec::new();
+        self.0.iter().position(|glob| {
+            if is_folder {
+                glob.matches_folder(&keys, &mut row)
+            } else {
+                glob.matches_below(&keys, Some(false), &mut row)
+            }
+        })
     }
 
     pub(crate) fn matches_file(&self, keys: &[String], row: &mut Vec<bool>) -> bool {

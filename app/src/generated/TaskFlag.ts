@@ -3,4 +3,4 @@
 /**
  * A flag on a task commit or discard, recorded and never fixed silently (P2.2 K6, D2, Y3, Y4).
  */
-export type TaskFlag = "agentCommitsFolded" | "branchSwitched" | "historyRewritten" | "configRestored" | "gitDirCheckFailed" | "nestedRepoSkipped" | "linkSkipped";
+export type TaskFlag = "agentCommitsFolded" | "branchSwitched" | "historyRewritten" | "configRestored" | "gitDirCheckFailed" | "nestedRepoSkipped" | "linkSkipped" | "copiedPathLeftOut";
