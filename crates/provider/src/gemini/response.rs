@@ -192,6 +192,7 @@ pub struct Assembler {
     usage: UsageFields,
     model_version: Option<String>,
     ending: Option<Ending>,
+    empty_text: bool,
 }
 
 impl Default for Assembler {
@@ -210,6 +211,7 @@ impl Assembler {
             usage: UsageFields::default(),
             model_version: None,
             ending: None,
+            empty_text: false,
         }
     }
 
@@ -284,6 +286,14 @@ impl Assembler {
         }
         if let Some(reason) = finish {
             self.close(out);
+            if self.empty_text && self.next_index == 0 {
+                // An answer of only empty text keeps one empty part, so it is not taken for no answer.
+                let index = self.take_index();
+                out.push(Event::PartEnd {
+                    part_index: index,
+                    provider: None,
+                });
+            }
             self.ending = Some(finish_ending(reason));
         }
         ChunkResult::Continue
@@ -330,7 +340,9 @@ impl Assembler {
         let mut fields = part.clone();
         fields.remove("text");
         if fields.is_empty() {
-            if !text.is_empty() {
+            if text.is_empty() {
+                self.empty_text |= part.contains_key("text");
+            } else {
                 let index = self.text_index();
                 out.push(Event::TextDelta {
                     part_index: index,
