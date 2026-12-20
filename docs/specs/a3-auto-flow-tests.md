@@ -138,7 +138,7 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 **T-A3-04 Notice and release constants**
 - Verifies: M2, M6, PR1, PR3, P-A5.
 - [S] `AUTO_NOTICE_VERSION` is a `u32` constant in `svapna-protocol`, at least 1, and appears in the generated TypeScript with the same value.
-- [S] `AUTO_RELEASED` is a `bool` in `svapna-protocol` and is `false`.
+- [S] `AUTO_RELEASED` is a `bool` in `svapna-protocol` and is `true` (Paril released Auto on 11 Dec, ahead of A5; O8 E6).
 - [S] `PROTOCOL_VERSION` is one more than on the merge base.
 - [R] The A3 PR says the notice text (A4 N2) is pinned to `AUTO_NOTICE_VERSION`, and any material change to it raises the constant.
 - Runs: [S] + [R].

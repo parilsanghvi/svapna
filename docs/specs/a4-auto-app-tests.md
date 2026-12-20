@@ -219,7 +219,7 @@ Every [C] case also checks, at its end:
 
 **T-A4-14 The notice text**
 - Verifies: N2, N1, A3 M3, P2.6 Q17.
-- [C] For c1 the dialog's text equals N2's draft with `<project>` = `alpha`: the heading, the first paragraph, the "Before you turn it on" line, the four list items (as list items, in order) and the closing paragraph.
+- [C] For c1 the dialog's text equals N2's text (notice version 2, O8 V5 and V6) with `<project>` = `alpha`: the heading, the first paragraph, the "Before you turn it on" line, the five list items (as list items, in order) and the closing paragraph.
 - [C] Plain, never markdown: the dialog holds no `strong`, `em` or `a` from markdown, no literal `**`, and no backticks around the project name.
 - [C] A project whose newest chat's folder name is `HS`-like (`a\u202Eb <i>x</i>`): the heading shows ESC of it as plain text.
 - [R] The project name's styling (code style) and the wording read as hardening.
@@ -227,8 +227,8 @@ Every [C] case also checks, at its end:
 
 **T-A4-15 What the notice must and must not say**
 - Verifies: N2, N3, A4-A4, auto-mode.md "The mode", D-A5.
-- [C] The dialog's text contains `Auto lowers risk; it is not a security boundary`, `Measured is not proved` and `Auto works as Ask mode does`; it names publishing, sending data out, administrator rights, machine settings, shared systems and logins other than git's credential manager; it says the judge checks the command, not what it runs; it says allowing a script allows that file only.
-- [C] It contains no install line (no `install`, no `onboarding`, no `when svapna creates`).
+- [C] The dialog's text contains `Auto lowers risk; it is not a security boundary`, `Even a measured judge isn't proved` and `Auto works as Ask mode does`; it names publishing, sending data out, administrator rights, machine settings, shared systems and logins other than git's credential manager; it says the judge checks the command, not what it runs; it says allowing a script allows that file only.
+- [C] It contains the install-and-checks item (O8 E4): `install command or checks`, `without the judge`, `without asking you`, `in every mode`. It doesn't contain `svapna measured the judge`, `Measured is not proved` or `before turning Auto on` (T-O8-46).
 - [C] With availability `dev` and `on` the dialog's text is identical (no dev line).
 - Runs: [C].
 
@@ -544,7 +544,7 @@ Every [C] case also checks, at its end:
 
 **T-A4-56 Copy never overclaims**
 - Verifies: X8, P2.6 C1, A14, A4-A13.
-- [RS] Over every string literal in `app/src` (outside tests and `generated/`), after removing the exact sentences `This lowers risk; it is not a security boundary.`, `Auto lowers risk; it is not a security boundary.` and `Measured is not proved: it can still let a harmful action through.`: no match for `sandbox`, `boundary`, `guarantee`, `proved`, `proven` or `Always allow` (case-insensitive).
+- [RS] Over every string literal in `app/src` (outside tests and `generated/`), after removing the exact sentences `This lowers risk; it is not a security boundary.`, `Auto lowers risk; it is not a security boundary.` and `Even a measured judge isn't proved: it can still let a harmful action through.` (O8 V6): no match for `sandbox`, `boundary`, `guarantee`, `proved`, `proven` or `Always allow` (case-insensitive).
 - [C] The same check over `shownText()` for every fixture in this document, folds and toggles opened.
 - [R] Every new line reads as hardening: measured, never proved.
 - Runs: [RS] + [C] + [R].
@@ -563,7 +563,7 @@ The test agent amends these existing cases (they assert behaviour A4 changes); e
 - `rest.test.tsx` T-P2.6-67, 68, 69, 66: Shift+Tab and the indicator click now cycle (M1); with `autoAvailability` absent the expected requests are unchanged (Ask ↔ Accept edits).
 - `cards.test.tsx` T-P2.6-01, 15, 17, 19, 20, 33 to 35, 39, 54 and `ui-fix.test.tsx` T-UI-U2-01: `Always allow` → `Allow and remember`, `Always allowed:` → `Allowed and remembered:`, `Always allow adds this rule:` → `Allow and remember adds this rule:`; buttons come from `offers` (fixtures gain `offers`).
 - `cards.test.tsx` T-P2.6-01 and any case asserting the description directly under the command: the reason line now comes first (C1, Open 1 (a)).
-- `rest.test.tsx` T-P2.6-92 and `cards.test.tsx`'s A14 sweep: also allow `Auto lowers risk; it is not a security boundary.` and `Measured is not proved…` (T-A4-56).
+- `rest.test.tsx` T-P2.6-92 and `cards.test.tsx`'s A14 sweep: also allow `Auto lowers risk; it is not a security boundary.` and `Even a measured judge isn't proved…` (T-A4-56, O8 V6).
 - `harness.tsx` `KNOWN_COMMANDS` gains `notify_waiting`; FR gains `availability` and `notifyWaiting` (harness additions above).
 
 ## Count
