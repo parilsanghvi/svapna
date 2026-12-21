@@ -9,6 +9,7 @@ import type { ProjectConfigStatusParams } from "../src/generated/ProjectConfigSt
 import type { RulesListResult } from "../src/generated/RulesListResult";
 import type { TaskGate } from "../src/generated/TaskGate";
 import type { HelloResult } from "../src/generated/HelloResult";
+import type { ReviewDiffResult } from "../src/generated/ReviewDiffResult";
 import { AppStore } from "../src/model/store";
 import type {
   AllowedMethod,
@@ -54,9 +55,16 @@ function info(
   };
 }
 
-const busy = ["chat", "shell", "running", "gate", "gate-judge"].includes(
-  scenario,
-);
+const busy = [
+  "chat",
+  "shell",
+  "running",
+  "gate",
+  "gate-judge",
+  "review-running",
+  "check-ask",
+].includes(scenario);
+const reviews = scenario.startsWith("review") && scenario !== "review-folded";
 
 const onboarding = ["setup", "onboarding", "draft", "form"].some((s) =>
   scenario.startsWith(s),
@@ -90,9 +98,15 @@ const chats: ChatInfo[] = onboarding
           "E:\\svapna",
           busy ? "running" : "idle",
           "2026-12-06T17:40:00Z",
-          { pendingAsk: scenario === "chat", openTask: true },
+          {
+            pendingAsk: scenario === "chat",
+            openTask: !scenario.startsWith("review"),
+            pendingReviewId: reviews ? "r1" : null,
+          },
         ),
-        info("c2", "E:\\svapna", "idle", "2026-12-06T11:02:00Z"),
+        info("c2", "E:\\svapna", "idle", "2026-12-06T11:02:00Z", {
+          pendingReviewId: scenario === "review" ? "r9" : null,
+        }),
         info(
           "c3",
           "C:\\Users\\paril\\code\\portfolio-site-nextjs-with-a-really-long-name",
@@ -371,7 +385,7 @@ function gateEvents(): ChatEvent[] {
       },
     },
   });
-  return [
+  const both: ChatEvent[] = [
     ...start,
     done("t1", FAILED_GATE),
     {
@@ -382,10 +396,154 @@ function gateEvents(): ChatEvent[] {
     { type: "taskState", taskId: "t2", state: "running" },
     done("t2", PASSED_GATE),
   ];
+  return scenario.startsWith("review") ? [...both, ...reviewEvents()] : both;
+}
+
+function reviewCard(cardId: string, taskIds: string[]): ChatEvent {
+  const inspect = scenario !== "review" && scenario !== "review-running";
+  const flagged = inspect && scenario !== "review-whole";
+  return {
+    type: "reviewCard",
+    cardId,
+    taskIds,
+    baseCommit: "e0b0976c1f",
+    headCommit: "9f3c2a1b7e",
+    mode: "ask",
+    level: inspect ? "inspect" : "approve",
+    reasons: [
+      ...(flagged
+        ? [
+            {
+              row: "criticalPath" as const,
+              level: "inspect" as const,
+              paths: [
+                "crates/daemon/src/model.rs",
+                "crates/daemon/src/\u202Esr.rs",
+              ],
+              omitted: 1,
+            },
+          ]
+        : []),
+      {
+        row: "testChange",
+        level: "approve",
+        paths: ["tests/retry.rs"],
+        omitted: 0,
+      },
+      { row: "copiedPathLeftOut", level: "approve" },
+      { row: "struggle", level: "approve", detail: "failedRuns" },
+      { row: "agent", level: "approve", detail: "approve" },
+    ],
+    tasks: [
+      {
+        taskId: "t1",
+        level: "approve",
+        summary: "The backoff now honours Retry-After.",
+        agentReview: null,
+      },
+      {
+        taskId: "t2",
+        level: "approve",
+        summary:
+          "Added a test for the backoff.\nIt covers a missing header and <b>a bad one</b>.",
+        agentReview: { level: "approve", reason: "The timing is a guess." },
+      },
+    ].filter((t) => taskIds.includes(t.taskId)) as Extract<
+      ChatEvent,
+      { type: "reviewCard" }
+    >["tasks"],
+    sections: [
+      ...(flagged
+        ? [
+            {
+              id: "criticalPaths",
+              kind: "criticalPaths" as const,
+              flagged: true,
+              paths: [
+                {
+                  path: "crates/daemon/src/model.rs",
+                  status: "modified" as const,
+                },
+                {
+                  path: "crates/daemon/src/\u202Esr.rs",
+                  status: "added" as const,
+                },
+              ],
+              omitted: 0,
+            },
+          ]
+        : []),
+      {
+        id: "testsAndCheckConfig",
+        kind: "testsAndCheckConfig",
+        flagged: false,
+        paths: [{ path: "tests/retry.rs", status: "modified" }],
+        omitted: 0,
+      },
+      {
+        id: "rest",
+        kind: "rest",
+        flagged: false,
+        paths: [
+          { path: ".env.example", status: "modified" },
+          { path: "assets/logo.png", status: "added" },
+          { path: "scripts/run.sh", status: "modified" },
+          { path: "docs/gone.md", status: "deleted" },
+        ],
+        omitted: 12,
+      },
+    ],
+  };
+}
+
+function reviewEvents(): ChatEvent[] {
+  return scenario === "review-folded"
+    ? [
+        reviewCard("r0", ["t1"]),
+        reviewCard("r1", ["t1", "t2"]),
+        { type: "reviewCardAnswered", cardId: "r1", answer: "keep" },
+      ]
+    : [reviewCard("r1", ["t1", "t2"])];
+}
+
+const PATCH = `diff --git a/crates/daemon/src/model.rs b/crates/daemon/src/model.rs
+index 3f1c2aa..9b0d1ce 100644
+--- a/crates/daemon/src/model.rs
++++ b/crates/daemon/src/model.rs
+@@ -118,7 +118,7 @@ impl Model {
+     fn backoff(attempt: u32, retry_after: Option<Duration>) -> Duration {
+-        Duration::from_millis(250 * 2u64.pow(attempt))
++        retry_after.unwrap_or_else(|| Duration::from_millis(250 * 2u64.pow(attempt)))\u200B
+     }
+`;
+
+function reviewDiff(p: { path: string; reveal?: boolean }): ReviewDiffResult {
+  const base = {
+    path: p.path,
+    status: "modified" as const,
+    binary: false,
+    secret: false,
+    cut: false,
+  };
+  if (p.path.startsWith(".env")) {
+    return p.reveal === true
+      ? { ...base, secret: true, text: PATCH }
+      : { ...base, secret: true };
+  }
+  if (p.path.endsWith(".png")) {
+    return { ...base, binary: true };
+  }
+  if (p.path.endsWith(".sh")) {
+    return {
+      ...base,
+      text: `diff --git a/${p.path} b/${p.path}\nold mode 100644\nnew mode 100755\n`,
+    };
+  }
+  return { ...base, text: PATCH, cut: p.path.startsWith("tests/") };
 }
 
 function events(): ChatEvent[] {
-  if (scenario.startsWith("gate")) {
+  if (/^(gate|review)/.test(scenario)) {
     return gateEvents();
   }
   const list: ChatEvent[] = [
@@ -548,6 +706,20 @@ function events(): ChatEvent[] {
       alwaysAllow: "edit crates/daemon/**",
       offers: ["allowOnce", "alwaysAllow", "deny"],
       description: null,
+    });
+  }
+  if (scenario === "check-ask") {
+    list.push({
+      type: "permissionAsked",
+      askId: "a3",
+      callId: "k4",
+      tool: "run_shell",
+      summary: "cargo test --workspace",
+      reasons: ["defaultAsk"],
+      alwaysAllow: null,
+      offers: ["allowOnce", "deny"],
+      description: null,
+      gateCheck: { layer: "tests", name: "unit" },
     });
   }
   if (scenario === "shell") {
@@ -808,6 +980,17 @@ class MockRelay implements Relay {
         return Promise.resolve(
           this.subscribe((params as { chatId: string }).chatId),
         );
+      case "review.diff": {
+        const p = params as { path: string; reveal?: boolean };
+        return scenario === "review-failed"
+          ? Promise.reject(
+              Object.assign(new Error("readOnly"), {
+                code: -32602,
+                data: { reason: "readOnly" },
+              }),
+            )
+          : Promise.resolve(reviewDiff(p));
+      }
       default:
         return Promise.resolve({});
     }
@@ -870,7 +1053,8 @@ class MockRelay implements Relay {
           chatId,
           state,
           lastSeq: list.length,
-          pendingAsk: scenario === "chat" || scenario === "shell",
+          pendingAsk: ["chat", "shell", "check-ask"].includes(scenario),
+          pendingReviewId: reviews ? "r1" : null,
         }),
         ...(scenario === "running"
           ? [
@@ -1003,6 +1187,19 @@ if (!["empty", "key", "died"].includes(scenario)) {
     const chat = /^(onboarding|draft|form)/.test(scenario) ? "ob" : "c1";
     store.openChat(query.get("chat") ?? chat);
   }, 60);
+}
+if (["review-open", "review-whole", "review-failed"].includes(scenario)) {
+  window.setTimeout(() => {
+    const part = scenario === "review-whole" ? "diff" : "criticalPaths";
+    const paths =
+      part === "diff"
+        ? [".env.example", "assets/logo.png", "scripts/run.sh"]
+        : ["crates/daemon/src/model.rs"];
+    store.toggleReviewSection("r1", part);
+    for (const path of paths) {
+      store.toggleReviewFile("c1", "r1", part, path);
+    }
+  }, 400);
 }
 if (scenario === "delete") {
   window.setTimeout(() => {

@@ -57,6 +57,15 @@ const SHOTS = [
     scheme: "dark",
   },
   { name: "37-gate-strip", s: "gate-strip", w: 1440, h: 900 },
+  { name: "38-review", s: "review", w: 1440, h: 900 },
+  { name: "39-review-inspect", s: "review-inspect", w: 1440, h: 900 },
+  { name: "40-review-open", s: "review-open", w: 1440, h: 900 },
+  { name: "41-review-whole", s: "review-whole", w: 1440, h: 900 },
+  { name: "42-review-failed", s: "review-failed", w: 1440, h: 900 },
+  { name: "43-review-running", s: "review-running", w: 1440, h: 900 },
+  { name: "44-review-folded", s: "review-folded", w: 1440, h: 900 },
+  { name: "45-check-ask", s: "check-ask", w: 1440, h: 900 },
+  { name: "46-review-narrow", s: "review-open", w: 900, h: 900 },
 ];
 
 const only = values.only.split(",").filter((x) => x !== "");
