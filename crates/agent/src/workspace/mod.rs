@@ -193,6 +193,8 @@ pub enum WorkspaceError {
         /// The record as now written.
         record: Box<WorkspaceRecord>,
     },
+    /// A check failed in a read that holds no claim on the chat; nothing was written.
+    Unclaimed(String),
     /// Cancelled before the branch moved; nothing changed (Y13).
     Cancelled,
     /// A git call hit its timeout; the branch is as it was (K1, D2).
@@ -213,6 +215,12 @@ impl std::fmt::Display for WorkspaceError {
         match self {
             Self::NoClone => f.write_str("the chat has no clone"),
             Self::Damaged { reason, .. } => write!(f, "the clone can't be trusted: {reason}"),
+            Self::Unclaimed(reason) => {
+                write!(
+                    f,
+                    "the clone failed a check, and the chat is not claimed: {reason}"
+                )
+            }
             Self::Cancelled => f.write_str("cancelled"),
             Self::Timeout { .. } => f.write_str("a git call timed out"),
             Self::Git(e) | Self::Io(e) => f.write_str(e),

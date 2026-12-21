@@ -395,7 +395,7 @@ pub(crate) fn changed_text(
     Ok(out)
 }
 
-/// `path`'s diff between a review card's two commits, never the work tree; `None` when the change doesn't list exactly that path (O6 K4). Blocking.
+/// `path`'s diff between a review card's two commits, never the work tree; `None` when the change doesn't list exactly that path (O6 K4); unless `claimed`, a failed check answers [`WorkspaceError::Unclaimed`]. Blocking.
 /// # Errors
 /// [`WorkspaceError`]'s variants are the failures.
 pub fn review_diff(
@@ -405,8 +405,13 @@ pub fn review_diff(
     (base, head): (Option<&str>, &str),
     path: &str,
     reveal: bool,
+    claimed: bool,
 ) -> Result<Option<ReviewDiffResult>, WorkspaceError> {
-    let mut op = InClone::open(env, store, chat)?;
+    let mut op = if claimed {
+        InClone::open(env, store, chat)?
+    } else {
+        InClone::look(env, store, chat)?
+    };
     let mut needed = vec![head];
     needed.extend(base);
     op.guard(&needed)?;
