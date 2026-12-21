@@ -24,7 +24,7 @@ use svapna_protocol::{
     GateAnswerParams, GateAnswerResult, GateCardAnswer, InvalidParamsReason, JsonRpcVersion,
     Notification, PermissionAnswerParams, QueueNotice, QueuedMessage, ResumeCause,
     RulesAcknowledgeParams, RulesAcknowledgeResult, RulesRemoveParams, RulesRemoveResult,
-    RulesStatusParams, StopReason, StoredChatEvent, SubscriptionEndedParams,
+    RulesStatusParams, ShellName, StopReason, StoredChatEvent, SubscriptionEndedParams,
     SubscriptionEndedReason, TaskActionResult, TaskBringBackResult, TaskClosedAs, TaskClosedBy,
     TaskRunState, UserMessageSpan, method,
 };
@@ -1733,7 +1733,7 @@ pub async fn list(shared: &Arc<Shared>) -> Result<Value, ChatError> {
     let hub = Arc::clone(&shared.workspaces);
     let chat_hub = Arc::clone(&shared.chats);
     let task_shared = Arc::clone(shared);
-    let chats = blocking(move || -> Result<Vec<ChatInfo>, StoreError> {
+    let (chats, shell) = blocking(move || -> Result<_, StoreError> {
         let mut out = Vec::new();
         let mut seen = std::collections::HashMap::new();
         for id in store.list_chats()? {
@@ -1754,15 +1754,25 @@ pub async fn list(shared: &Arc<Shared>) -> Result<Value, ChatError> {
                 }
             }
         }
-        Ok(out)
+        Ok((out, shell_name(&crate::conn::shell_of(&task_shared))))
     })
     .await?
     .map_err(ChatError::Store)?;
     serde_json::to_value(ChatListResult {
         chats,
         auto_availability: Some(shared.auto.availability()),
+        shell,
     })
     .map_err(|_| ChatError::Internal)
+}
+
+/// The shell as `chat.list` names it (O7 P2); `None` when neither Git Bash nor PowerShell was found.
+fn shell_name(shell: &svapna_agent::shell::Shell) -> Option<ShellName> {
+    if shell.git_bash.is_some() {
+        Some(ShellName::GitBash)
+    } else {
+        (!shell.path.as_os_str().is_empty()).then_some(ShellName::Powershell)
+    }
 }
 
 /// `chat.get` (M3): the meta plus every stored event, stored-only fields removed (M6, G1, H13).

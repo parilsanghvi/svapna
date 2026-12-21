@@ -136,14 +136,14 @@ O7 runs no command and writes no config itself. It adds a chat kind, a run mode 
 ## Protocol (P)
 
 - **P1 `onboarding.start { folder }`** returns `{ chatId, projectId }` (G1, G2).
-- **P2 `ChatKind`**: `chat` or `onboarding`. `ChatInfo` gains `kind` (`chat.list`, `chat.get`).
+- **P2 `ChatKind`**: `chat` or `onboarding`. `ChatInfo` gains `kind` (`chat.list`, `chat.get`). `chat.list`'s result gains `shell?`: `gitBash` or `powershell`, the shell P2.3 found for this daemon (P2.3 B2, B3), read live at each call as `autoAvailability` is, and left out when none was found. It is the shell X3's note names. O9's form reads it (O9 P2, F7); nothing is stored (O9's amendment, Antigravity finding, Fable 18 Dec; coder's question, Fable 21 Dec; Paril may veto).
 - **P3 Additions to existing enums.**
   - `HarnessNoteKind` gains `onboardingListing` (X3) and `onboardingLastCall` (R7).
   - `StopReason` gains `onboardingLimit` (R9). It is not named `modelCallCap`: P1.4's test T-P1.4-133 forbids that name, which P1.4 P3 dropped with its general cap.
   - `InvalidParamsReason` gains `onboardingChat` (H3 to H5) and `onboardingRunning` (G2). `readOnly`, `configHeld`, `configUnreadable`, `notResumable`, `projectAskPending` and `unknownChat` are reused.
 - **P4 `onboardingProposal { taskId, callId, proposal }`**, a stored chat event (P1.4 M5) after the passing call's result and the turn's `notRun` results (R9), with `proposal` a `ProjectConfigProposal`: `{ test: ProposedCheck[], constraint: ProposedCheck[], testFiles: string[], checkConfig: string[], criticalPaths: string[], install: string | null, copyIgnored: string[] }`, absent fields filled as empty lists or `null`, and `ProposedCheck { name, command }`. It reaches clients by `chat.event` and replay like any event.
 - **P5 Types** are exported with ts-rs to `app/src/generated/` (P1.1 P2). The tool's caps are O1 P6's constants, reused.
-- **P6 Bookkeeping.** `onboarding.start` joins the relay's allow-list (P2.6 L1). The new event is a stored chat event, so no latest-only key is added. `PROTOCOL_VERSION` goes up by one for the stack that carries these changes (plan, "Order and parallel work"): the next number at merge. The PR lists every new wire name and on-disk field (P2.4 PR1).
+- **P6 Bookkeeping.** `onboarding.start` joins the relay's allow-list (P2.6 L1). The new event is a stored chat event, so no latest-only key is added. `PROTOCOL_VERSION` goes up by one for the stack that carries these changes (plan, "Order and parallel work"): the next number at merge. The PR lists every new wire name and on-disk field (P2.4 PR1), `ChatListResult.shell` and its type `ShellName` (P2) among them.
 
 ## Records (E)
 

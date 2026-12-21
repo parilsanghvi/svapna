@@ -26,10 +26,10 @@ pub use chat::{
     ChatSendParams, ChatSendResult, ChatState, ChatStateChangedParams, ChatSubscribeParams,
     ChatSubscribeResult, ChatToolResultParams, ChatToolResultResult, ChatUnqueueParams,
     ChatUnqueueResult, ChatUnsubscribeParams, ChatUnsubscribeResult, HarnessNoteKind, MessageRole,
-    QueueNotice, QueuedMessage, ResumeCause, RetryingReason, StopReason, StoredChatEvent,
-    SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams, TaskActionResult,
-    TaskBringBackParams, TaskBringBackResult, TaskChecks, TaskClosedAs, TaskClosedBy, TaskRunState,
-    ToolResultOutcome,
+    QueueNotice, QueuedMessage, ResumeCause, RetryingReason, ShellName, StopReason,
+    StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams,
+    TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskChecks, TaskClosedAs,
+    TaskClosedBy, TaskRunState, ToolResultOutcome,
 };
 pub use envelope::{
     ErrorObject, ErrorResponse, JsonRpcVersion, Notification, Request, RequestId, Response,
