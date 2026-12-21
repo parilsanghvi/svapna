@@ -339,9 +339,16 @@ export function ChatRows({
   });
   const total = virtualizer.getTotalSize();
   const working = view !== undefined && isWorking(view, state === "running");
-  const waiting = useAppState(store, (s) => liveAsk(s.views[chatId]) !== null);
+  const waiting = liveAsk(view) !== null;
   const reveal = useAppState(store, (s) => s.reveal === chatId);
   const revealReview = useAppState(store, (s) => s.revealReview);
+  const review = pendingReview(view);
+  const waitingCard =
+    revealReview === null
+      ? (liveAsk(view) ?? review)
+      : review?.cardId === revealReview
+        ? review
+        : null;
   useAskKeys(store, chatId, parent);
   useLayoutEffect(() => {
     const el = parent.current;
@@ -351,28 +358,19 @@ export function ChatRows({
   }, [items, total, working, waiting]);
   // P2.6 P7, TR2, O9 V8: Ctrl+J, a notification or Bring back now brings the waiting card into view once it is shown, at its display row.
   useEffect(() => {
-    if (!reveal) {
+    if (!reveal || waitingCard === null) {
       return;
     }
-    const open = store.getSnapshot().views[chatId];
-    const review = pendingReview(open);
-    const card =
-      revealReview === null
-        ? (liveAsk(open) ?? review)
-        : review?.cardId === revealReview
-          ? review
-          : null;
-    const at =
-      card === null
-        ? -1
-        : items.findIndex((d) => d.kind === "row" && d.row === card);
+    const at = items.findIndex(
+      (d) => d.kind === "row" && d.row === waitingCard,
+    );
     if (at >= 0) {
       virtualizer.scrollToIndex(at, {
-        align: card?.kind === "reviewCard" ? "start" : "center",
+        align: waitingCard.kind === "reviewCard" ? "start" : "center",
       });
       store.revealed();
     }
-  }, [reveal, revealReview, items, store, chatId, virtualizer]);
+  }, [reveal, waitingCard, items, store, virtualizer]);
   const lastSeq = view?.lastSeq ?? 0;
   return (
     <div
