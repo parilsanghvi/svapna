@@ -484,6 +484,14 @@ impl W {
                 global_excludes: None,
             },
             gate: svapna_agent::gate::GateSeams::default(),
+            completion: Arc::new(
+                svapna_judge::CompletionJudge::from_config(
+                    None,
+                    Arc::new(provider.0.clone()),
+                    Arc::new(TokioClock::new()),
+                )
+                .0,
+            ),
             auto: AutoServices {
                 judge: Arc::clone(&fj) as Arc<dyn AutoJudge>,
                 meter_provider: svapna_store::Provider::Fake,

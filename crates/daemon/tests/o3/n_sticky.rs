@@ -244,8 +244,7 @@ async fn t72_a_deny_leaves_the_layer_out() {
         assert_eq!(layer["layer"], "tests", "{layer}");
         assert_eq!(layer["state"], "notRun", "{layer}");
         assert_eq!(layer["reason"], "denied", "{layer}");
-        let checks = layer["checks"].as_array().expect("checks");
-        assert!(checks.iter().all(|c| c["name"] != "t2"), "{layer}");
+        assert_eq!(layer["checks"], json!([]), "P2: {layer}");
     };
     left_out(&end["layers"][0]);
     assert_eq!(end["layers"][1]["state"], "passed", "{end}");
@@ -258,6 +257,7 @@ async fn t72_a_deny_leaves_the_layer_out() {
     let mut named: Vec<String> = causes.iter().map(|c| word(&c["path"])).collect();
     named.sort();
     assert_eq!(named, ["scripts/b.sh", "scripts/test.sh"], "W2");
+    assert!(g.outcomes(&chat).iter().all(|(n, _)| n == "c"), "C10");
     let task = g.task_id(&chat);
     let book = g.seams.book().expect("book");
     assert_eq!(book.failed_runs(&task), 1, "a deny is no failure");
@@ -294,6 +294,8 @@ async fn t72_a_deny_in_the_constraints() {
     assert_eq!(end["layers"][0]["state"], "passed");
     assert_eq!(end["layers"][1]["state"], "notRun");
     assert_eq!(end["layers"][1]["reason"], "denied");
+    assert_eq!(end["layers"][1]["checks"], json!([]), "P2");
+    assert_eq!(g.outcomes(&chat), [("p".to_owned(), "passed".to_owned())]);
     assert_eq!((runs(&g, "s"), g.marked("d")), (0, false));
     assert_eq!(commits_after(&chat.clone, &start).len(), 1);
     g.audit_asked(&chat, &ev);
