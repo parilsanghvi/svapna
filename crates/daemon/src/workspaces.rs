@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use svapna_agent::gate::ReviewServices;
 use svapna_agent::workspace::{
     self, InstallServices, MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, WorkspaceEnv,
 };
@@ -48,6 +49,17 @@ pub fn env(shared: &Shared) -> WorkspaceEnv {
         home: shared.home.clone(),
         clones_root: shared.services.clones_root.clone(),
         global_excludes: shared.services.global_excludes.clone(),
+    }
+}
+
+/// What a review reads (O6 L4). Blocking: the shell may be found first.
+pub fn review_services(shared: &Shared) -> ReviewServices {
+    ReviewServices {
+        env: env(shared),
+        project_configs: Arc::clone(&shared.project_configs),
+        engine: svapna_policy::Engine::new(),
+        shell: crate::conn::shell_of(shared),
+        profile: svapna_winsys::folders::profile_dir().unwrap_or_default(),
     }
 }
 

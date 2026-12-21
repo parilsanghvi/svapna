@@ -434,6 +434,7 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         // P2.8 W5: a write cut off by a crash is finished or put back before any client sees the chat.
         chats::repair_bring_backs(
             &workspaces::env(&repair_shared),
+            || workspaces::review_services(&repair_shared),
             &repair_shared.store,
             &repair_shared.chats,
         );

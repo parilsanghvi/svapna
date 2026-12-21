@@ -13,6 +13,7 @@ mod install;
 mod patches;
 mod place;
 mod prepare;
+pub mod review;
 pub mod scripts;
 mod walk;
 
@@ -260,6 +261,22 @@ fn resolve_identity(identity: &GitIdentity) -> ([String; 4], Vec<IdentityFallbac
         ),
     ];
     (out, fallbacks)
+}
+
+/// Of `changes`, the paths P2.8 G7 names, with the checkout's `core.hooksPath` as it is now (O6 I2). Blocking.
+pub(crate) fn risky_paths(
+    env: &WorkspaceEnv,
+    checkout: Option<&str>,
+    changes: &[ChangedPath],
+) -> Vec<String> {
+    if changes.is_empty() {
+        return Vec::new();
+    }
+    apply::risky_paths(
+        env.runner().as_ref(),
+        checkout.map(Path::new),
+        changes.iter().map(|c| c.path.as_str()),
+    )
 }
 
 /// The clone's root for a ready clone record.

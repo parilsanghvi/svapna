@@ -32,6 +32,7 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
         ],
         "userMessage" => &[AUTHOR_FIELD, svapna_store::QUEUE_ID_FIELD],
         "taskFinished" | "taskDiscarded" => &[crate::task::MIRROR_FIELD],
+        "reviewCard" => &[crate::workspace::review::RISKY_PATHS_FIELD],
         _ => &[],
     }
 }
