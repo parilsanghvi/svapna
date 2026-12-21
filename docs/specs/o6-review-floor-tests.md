@@ -20,6 +20,8 @@ The one item that was waiting on Paril is decided (spec at 2e98519, "Decided by 
 - 51 e follows from the cap of 500 in each section. 29 i needed a stub from before O5, which has merged. 83 is T-O0P-08 and 09. 02 is each run's own check that no scripted reply is left.
 - 82's version row waits for the merge, when P8 raises `PROTOCOL_VERSION`.
 
+**Automated for PR3 (21 Dec)** in the same daemon target: T-O6-53 to 57 in `j_diff.rs`, 75 and 76 in `k_pending.rs`, 73's fields in `b_repair.rs`, 82's lists; 81's `review.diff` and pending fields in the protocol target. 53 f and a card with no base commit are in the agent's `p2_8/e_diff.rs`, over its spy git. Changed here: 53 i to k and 56's unread row (items 36 to 38 and 47), and 55 d, whose emoji fits in 262,144 bytes. In 56 a script writes the files, since the file tools refuse a secret's name. 82's made-up method through the relay is `relay.rs`'s own check of unlisted methods.
+
 ## Conventions used by every case
 
 ### Where a case runs
@@ -625,9 +627,12 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
   - c. While a run holds the chat (T2 running), `review.diff` answers at once (no `chatBusy`).
   - d. Errors, each -32602 and writing nothing, in K4's order (`unknownChat`, `readOnly`, `unknownCard`, `unknownPath`): unknown chat id `unknownChat` (checked first, even with a bad card id); a random card id `unknownCard`; C after it is answered `unknownCard`; C after it is superseded `unknownCard`; C's id sent with another chat's id `unknownCard`.
   - e. `unknownPath` for each: `src/README.md` (not in the change), `SRC/app.rs`, `src\app.rs`, `./src/app.rs`, `src/app.rs ` (trailing space), `.`, `:(glob)*`, `:/`, `*`, `-p`, `--output=TR/x`, `src/auth` (a folder), `""`. An unknown path with an unknown card answers `unknownCard` (order).
-  - f. SEAM-GIT shows each `review.diff` git call has `--no-renames --no-ext-diff --no-textconv --text --literal-pathspecs`, no `--binary`, both commit ids from the card, and the path as the only argument after `--`; no call runs `status`, `add`, `checkout` or reads the work tree.
+  - f. SEAM-GIT shows each `review.diff` git call has `--no-renames --no-ext-diff --no-textconv --text --literal-pathspecs`, no `--binary`, the card's two commits (the base as its tree), and the path as the only argument after `--`; no call runs `status`, `add`, `checkout` or reads the work tree.
   - g. SNAPGIT of the clone and the checkout are unchanged by any number of `review.diff` calls.
   - h. CRO with any card id: `readOnly`. With C pending, SEAM-WS forces the workspace `failed`, then `damaged`: `review.diff { C, "src/app.rs" }` and `review.diff { "random", "x" }` both answer `readOnly` (before `unknownCard`), and SEAM-GIT shows no git call on the clone (Q7).
+  - i. (items 37 and 47; Fable, 21 Dec) `.git/config` changed, or `.git/shallow` present: with the chat idle, the first is put back and the diff answered, the state still `ready`; during a run both answer -32603, restore nothing and leave the state alone, and the same call after the run answers the diff. `.git/shallow` with the chat idle answers `readOnly`, `chat.workspace` says `damaged` on every connection, and the next call is `readOnly` without reading the clone. A missing blob answers -32603 and marks nothing.
+  - j. (item 38; Fable, 21 Dec) `text` starts at `diff --git` and is git's whole patch: a mode-only change is exactly its header with `old mode 100644` and `new mode 100755`; a deleted file's has `deleted file mode`.
+  - k. Listed paths that read as something else, `src/[ab].rs` beside `src/a.rs`, `-p`, and a file replaced by a folder of its name, each give their own diff alone.
 - Runs: [I].
 
 **T-O6-54 `review.diff`: attributes can't blank a diff; binary from the bytes**
@@ -639,13 +644,14 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 **T-O6-55 `review.diff`: the cut at the edge and one past**
 - Verifies: K4 (the cut), O6-A16, Antigravity 3.
 - Pre: [I] git, CK with CFG, `docs/big.txt` changed so its diff text is controlled by the test.
-- Rows: a. Diff text exactly 262,144 bytes: whole, `cut: false`. b. 262,145 bytes, ASCII: the first 262,144 bytes, `cut: true`. c. A 3-byte character starting at byte 262,143: the text ends before it (262,142 bytes), valid UTF-8, `cut: true`. d. A 4-byte emoji starting at byte 262,141: the text ends at 262,140 bytes. e. A diff of 5 MiB: 262,144 bytes or fewer, `cut: true`.
+- Rows: a. Diff text exactly 262,144 bytes: whole, `cut: false`. b. 262,145 bytes, ASCII: the first 262,144 bytes, `cut: true`. c. A 3-byte character starting at byte 262,143: the text ends before it (262,142 bytes), valid UTF-8, `cut: true`. d. A 4-byte emoji starting at byte 262,142: the text ends at 262,141 bytes; one starting at byte 262,141 just fits, 262,144 bytes. e. A diff of 5 MiB: 262,144 bytes or fewer, `cut: true`.
 - Runs: [I].
 
 **T-O6-56 `review.diff`: secret-named files**
 - Verifies: K4 (secret-named files), P2.1 R5, O6-P1, O6-A16.
 - Pre: [I] git, CK with CFG and literal allow rules for the paths below; T1 adds or edits `.env`, `.env.local`, `.env.example`, `config/x.pem`, `id_rsa_backup`, `.npmrc`, `.ssh/config`, `credentials-prod.json`, `.envrc`, and the non-secret `env.txt`.
 - Expected (O6-P1 (c), Paril, 18 Dec): for each secret-named path, without `reveal` the answer is `{ path, status, binary: false, secret: true, cut: false }` with no `text`; with `reveal: true` it carries `text` exactly as for any file and still `secret: true` (`secret` is the name class, K4 as extended by Q11). `env.txt` gives `text` and `secret: false` without `reveal`. `.envrc` is also risky, so it sits in `riskyPaths` too. A secret-named binary file gives name and status only, with `reveal` too.
+- Row unread (item 36; Fable, 21 Dec): a secret-named file holding a NUL answers `binary: false` without `reveal`, with its blob gone from the clone too, and `binary: true` with no `text` with it.
 - Runs: [I].
 
 **T-O6-57 Raw strings on the wire**
