@@ -149,11 +149,12 @@ impl Seams {
     }
 }
 
-/// Auto's test inputs, kept across restarts: the fake judge, elevation, the notice version, the engine's calls and faults, and the files opened for scripts.
+/// Auto's test inputs, kept across restarts: the fake judge, elevation, availability, the notice version, the engine's calls and faults, and the files opened for scripts.
 #[derive(Clone)]
 pub struct Auto {
     pub fj: Arc<Fj>,
     pub elevated: bool,
+    pub available: Option<svapna_protocol::AutoAvailability>,
     pub notice: Option<u32>,
     pub fault: Arc<Mutex<Option<String>>>,
     pub io: Arc<IoCounts>,
@@ -165,6 +166,7 @@ impl Auto {
         Self {
             fj: Fj::new(),
             elevated: false,
+            available: None,
             notice: None,
             fault: Arc::default(),
             io: Arc::default(),
@@ -178,7 +180,7 @@ impl Auto {
             elevated: Some(self.elevated),
             elevation_reads: None,
             notice_version: self.notice,
-            availability: None,
+            availability: self.available,
             judge: Some(Arc::new(FjSeam(Arc::clone(&self.fj)))),
             seams: AutoSeams {
                 engine_log: Some(Arc::new(move |e| lock(&engine).push(e))),
@@ -213,18 +215,22 @@ impl Auto {
     }
 }
 
-/// SEAM-KEYS: the daemon's key store, whose next reads can be made to fail.
+/// SEAM-KEYS: the daemon's key store, whose next reads can be made to fail, and whose next one can run an action first.
 #[derive(Clone)]
 pub struct Keys {
     inner: MemoryKeyStore,
     failing: Arc<AtomicUsize>,
+    pub before: Arc<Mutex<Option<OnRead>>>,
 }
+
+pub type OnRead = Box<dyn FnOnce() + Send>;
 
 impl Keys {
     fn new() -> Self {
         Self {
             inner: MemoryKeyStore::new(),
             failing: Arc::default(),
+            before: Arc::default(),
         }
     }
 
@@ -235,6 +241,10 @@ impl Keys {
 
 impl KeyStore for Keys {
     fn get(&self, entry: &KeyEntry) -> Result<Option<Secret>, KeyStoreError> {
+        let before = lock(&self.before).take();
+        if let Some(f) = before {
+            f();
+        }
         let failed = self
             .failing
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
