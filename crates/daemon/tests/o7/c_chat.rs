@@ -1,6 +1,6 @@
 //! The onboarding chat: T-O7-16 to 22, 41, 68 and 69.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -382,4 +382,50 @@ async fn t69_card_inputs() {
     let l = l.restart(&Opts::default()).await;
     assert!(replayed(&l, &limit).await.is_empty());
     assert_eq!(replayed(&l, &chat).await, [stored_form(&pv())]);
+}
+
+/// What `chat.list` says the shell is; absent when it says nothing.
+async fn shell(c: &mut Client) -> Option<Value> {
+    let r = c.call("chat.list", json!({})).await;
+    r["result"].get("shell").cloned()
+}
+
+/// T-O7-82 (P2, X3): `chat.list` names the shell this daemon found, the one the listing note names, on every call and after a restart with another; none when none was found.
+#[tokio::test]
+async fn t82_the_shell() {
+    let mut l = L::new("t82");
+    let powershell = crate::h24::powershell_shell();
+    let mut nothing = powershell.clone();
+    nothing.path = PathBuf::new();
+    let rows = [
+        (None, "gitBash", "Git Bash"),
+        (Some(powershell), "powershell", "PowerShell"),
+    ];
+    for (found, name, noted) in rows {
+        l = l
+            .restart(&Opts {
+                shell: found,
+                ..Opts::default()
+            })
+            .await;
+        let mut c = l.d.ready().await;
+        assert_eq!(shell(&mut c).await, Some(json!(name)));
+        l.d.tt.push(pr(&pv()));
+        let (chat, _) = ob(&mut c, &l.w.repo).await;
+        ended(&l.d, &chat).await;
+        let note = l.d.messages(&chat)[0]["text"].to_string();
+        assert!(
+            note.contains(&format!("run in {noted} on Windows")),
+            "{note}"
+        );
+        let mut other = l.d.client().await;
+        assert_eq!(shell(&mut other).await, Some(json!(name)));
+    }
+    let opts = Opts {
+        shell: Some(nothing),
+        ..Opts::default()
+    };
+    l = l.restart(&opts).await;
+    let mut c = l.d.ready().await;
+    assert_eq!(shell(&mut c).await, None);
 }
