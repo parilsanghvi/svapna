@@ -19,7 +19,7 @@ pub use context::{
 pub use engine::{Engine, EngineOptions, Input};
 pub use floor::{
     ConfigHeld, Floor, FloorDetail, FloorInput, FloorLayer, FloorReason, FloorRow, ReviewLevel,
-    review_floor,
+    critical_paths, review_floor,
 };
 pub use glob::validate_repo_glob;
 pub use guard::{

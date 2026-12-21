@@ -146,7 +146,7 @@ impl FloorReason {
 }
 
 /// The changed paths on the critical list, failing closed on a malformed path or clone root unless the list is empty (F5).
-fn critical_paths<'a>(input: &FloorInput<'a>) -> impl Iterator<Item = &'a String> {
+pub fn critical_paths<'a>(input: &FloorInput<'a>) -> impl Iterator<Item = &'a String> {
     let globs = input.critical_paths;
     let changes = if globs.is_empty() { &[] } else { input.changes };
     let root_refused = parse_absolute(input.clone_root).is_none();
