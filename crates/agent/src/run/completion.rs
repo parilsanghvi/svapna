@@ -3,11 +3,12 @@
 use std::sync::Arc;
 
 use serde_json::Map;
-use svapna_judge::MeterHandle;
+use svapna_judge::{CompletionCall, CompletionCalls, MeterHandle};
 use svapna_protocol::{ChatEvent, GateLayerKind, ProjectConfig};
+use svapna_provider::clock::BoxFuture;
 
 use super::gate::Running;
-use super::{Fault, Loop, blocking};
+use super::{Fault, Loop, Recorder, blocking};
 use crate::auto::StoreMeter;
 use crate::gate::{self, Facts, GatePass, NoInput};
 use crate::workspace::TakenTree;
@@ -20,6 +21,31 @@ pub(super) enum Asked {
     NotDone(String),
     /// Stop or Mark done came during it (K7).
     Stopped,
+}
+
+/// Writes each call's record as it returns, so a crash during the re-ask keeps the first (D3).
+struct Logged<'a> {
+    rec: &'a Recorder,
+    run: u32,
+    content: &'a str,
+    sha256: String,
+    calls: Vec<CompletionCall>,
+}
+
+impl CompletionCalls for Logged<'_> {
+    fn returned(&mut self, call: CompletionCall) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            let record = gate::call_record(
+                &call,
+                &self.rec.task_id,
+                self.run,
+                self.content,
+                &self.sha256,
+            );
+            self.rec.log(record).await;
+            self.calls.push(call);
+        })
+    }
 }
 
 impl Loop {
@@ -63,25 +89,20 @@ impl Loop {
                         provider: self.services.auto.meter_provider,
                     }),
                 };
-                let mut calls = Vec::new();
+                let mut calls = Logged {
+                    rec: &self.rec,
+                    run: going.run,
+                    content: &content,
+                    sha256: crate::rules::sha256_hex(content.as_bytes()),
+                    calls: Vec::new(),
+                };
                 let verdict = tokio::select! {
                     biased;
                     () = self.cancel.cancelled() => None,
                     () = going.cancel.cancelled() => None,
                     verdict = judge.judge_rendered(&content, &meter, &gate::NoUserQuota, &mut calls) => Some(verdict),
                 };
-                let sha256 = crate::rules::sha256_hex(content.as_bytes());
-                for call in &calls {
-                    self.rec
-                        .log(gate::call_record(
-                            call,
-                            &self.rec.task_id,
-                            going.run,
-                            &content,
-                            &sha256,
-                        ))
-                        .await;
-                }
+                let calls = calls.calls;
                 match verdict {
                     Some(verdict) if !self.gate_over(going) => judge.outcome(verdict, calls),
                     _ => return Ok(stopped(going)),
