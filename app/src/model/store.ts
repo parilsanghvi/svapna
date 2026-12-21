@@ -19,6 +19,7 @@ import type { ChatToolResultResult } from "../generated/ChatToolResultResult";
 import type { ChatUnqueueResult } from "../generated/ChatUnqueueResult";
 import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ConfigWarningParams } from "../generated/ConfigWarningParams";
+import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { HelloResult } from "../generated/HelloResult";
 import type { NewRule } from "../generated/NewRule";
 import type { OnboardingStartResult } from "../generated/OnboardingStartResult";
@@ -68,6 +69,7 @@ import {
   DELETE_COPY,
   RULES_LIST_COPY,
   bringBackErrorCopy,
+  gateErrorCopy,
   onboardingErrorCopy,
   requestErrorCopy,
   settingsErrorCopy,
@@ -92,6 +94,12 @@ export interface SidebarEntry {
 export interface AnswerState {
   choice: PermissionAnswer | null;
   accepted: boolean;
+  error: string | null;
+}
+
+// O9 G5: an answer to a gate card this window sent, kept until the event folds the card.
+export interface GateAnswerState {
+  choice: GateCardAnswer | null;
   error: string | null;
 }
 
@@ -217,6 +225,7 @@ export interface AppState {
   keySaved: boolean;
   toolResults: Record<string, string>;
   answers: Record<string, AnswerState>;
+  gateAnswers: Record<string, GateAnswerState>;
   undos: Record<string, UndoState>;
   workspacePaths: Record<string, string>;
   reveal: string | null;
@@ -278,6 +287,7 @@ const initial: AppState = {
   keySaved: false,
   toolResults: {},
   answers: {},
+  gateAnswers: {},
   undos: {},
   workspacePaths: {},
   reveal: null,
@@ -1625,6 +1635,32 @@ export class AppStore {
         error: requestErrorCopy(e),
       });
     }
+  }
+
+  // O9 G5, G8, N1: from a click; true once the daemon took it.
+  async answerGate(
+    chatId: string,
+    cardId: string,
+    answer: GateCardAnswer,
+  ): Promise<boolean> {
+    if (
+      this.state.connection !== "connected" ||
+      (this.state.gateAnswers[cardId]?.choice ?? null) !== null
+    ) {
+      return false;
+    }
+    this.setGateAnswer(cardId, { choice: answer, error: null });
+    try {
+      await this.req("gate.answer", { chatId, cardId, answer });
+      return true;
+    } catch (e) {
+      this.setGateAnswer(cardId, { choice: null, error: gateErrorCopy(e) });
+      return false;
+    }
+  }
+
+  private setGateAnswer(cardId: string, a: GateAnswerState): void {
+    this.set({ gateAnswers: { ...this.state.gateAnswers, [cardId]: a } });
   }
 
   private setAnswer(askId: string, a: AnswerState): void {

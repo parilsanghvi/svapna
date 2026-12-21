@@ -5,6 +5,8 @@ import type { ChatMode } from "../generated/ChatMode";
 import type { ConfigProblemKind } from "../generated/ConfigProblemKind";
 import type { CopySkipReason } from "../generated/CopySkipReason";
 import type { Escalation } from "../generated/Escalation";
+import type { GateCheck } from "../generated/GateCheck";
+import type { GateLayer } from "../generated/GateLayer";
 import type { InstallResult } from "../generated/InstallResult";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
@@ -542,6 +544,8 @@ export const USAGE_COPY = {
   agent: (u: Parameters<typeof figures>[0]) => `Agent: ${figures(u)}`,
   judge: (u: Parameters<typeof figures>[0] & { escalations: number }) =>
     `Judge: ${figures(u)} · ${String(u.escalations)} sent to the second check`,
+  completionJudge: (u: Parameters<typeof figures>[0]) =>
+    `Completion judge: ${figures(u)}`,
 };
 
 export const SCRIPT_COPY = {
@@ -623,6 +627,139 @@ export const TASK_COPY = {
   discarded: (n: number) =>
     `Changes discarded (${String(n)} ${n === 1 ? "file" : "files"})`,
 };
+
+// O9 G: the working line, the card, its folded lines and the divider's strip.
+export const GATE_COPY = {
+  running: "Running the checks",
+  judging: "The completion judge is checking the result",
+  title: (n: number) =>
+    `Checks still fail after ${n === 1 ? "1 try" : `${String(n)} tries`}`,
+  tryAgain: "Let it try again",
+  markDone: "Mark done anyway",
+  keepWorking: "Keep working",
+  noPlan: "svapna couldn't get a plan from the agent.",
+  retryNote: "You let the agent try the checks again",
+  planNote: "svapna asked the agent for a plan",
+  after: (n: number) =>
+    `after ${n === 1 ? "1 failed run" : `${String(n)} failed runs`}`,
+  unknown: "A check svapna can't describe ran",
+  changed: "Changed by the checks",
+  judgeSays: "The completion judge says:",
+  userEdit: "You changed this project's checks while this task was open.",
+};
+
+export interface GateProgress {
+  layer: string;
+  name: string | null;
+  index: number | null;
+  count: number | null;
+}
+
+const RUNNING_LAYER: Partial<Record<string, string>> = {
+  tests: "Running tests: ",
+  constraints: "Running constraints: ",
+};
+
+export function gateWorkingCopy(p: GateProgress | null): string {
+  if (p?.layer === "completion") {
+    return GATE_COPY.judging;
+  }
+  const running = p === null ? undefined : RUNNING_LAYER[p.layer];
+  if (p?.name == null || running === undefined) {
+    return GATE_COPY.running;
+  }
+  const at =
+    p.index === null || p.count === null
+      ? ""
+      : ` (${String(p.index)} of ${String(p.count)})`;
+  return `${running}${p.name}${at}`;
+}
+
+export function gateFoldCopy(answer: string): string {
+  switch (answer) {
+    case "tryAgain":
+      return "You let the agent try again";
+    case "markDone":
+      return "You marked the task done anyway";
+    case "keepWorking":
+      return "You kept working";
+    default:
+      return "No longer waiting";
+  }
+}
+
+export function gateErrorCopy(e: unknown): string {
+  switch (reasonOf(e)) {
+    case "unknownCard":
+      return "This card isn't waiting any more.";
+    case "chatBusy":
+      return "The agent is busy. Try again when it stops.";
+    default:
+      return taskErrorCopy(e);
+  }
+}
+
+const STRIP_LAYER: Partial<Record<string, string>> = {
+  tests: "Tests",
+  constraints: "Constraints",
+};
+
+const STRIP_VERDICT: Partial<Record<string, string>> = {
+  done: "Judge: done",
+  unsure: "Judge: not sure",
+  couldNotRun: "Judge couldn't run",
+};
+
+// O9 G10: completion reads by its verdict; a layer or state this window doesn't know gets the general line.
+export function gateLayerCopy(l: GateLayer): string {
+  if (l.layer === "completion") {
+    const result = l.verdict?.result;
+    if (result === undefined) {
+      return l.state === "stopped" ? "Judge stopped" : GATE_COPY.unknown;
+    }
+    if (result === "notDone" && l.state === "failed") {
+      return "Judge: not done";
+    }
+    if (result === "notDone" && l.state === "disputed") {
+      return "Judge: still not done";
+    }
+    return STRIP_VERDICT[result] ?? GATE_COPY.unknown;
+  }
+  const layer = STRIP_LAYER[l.layer];
+  if (layer === undefined) {
+    return GATE_COPY.unknown;
+  }
+  if (l.state === "passed") {
+    return `${layer} passed`;
+  }
+  const failed = l.checks.find((c) => c.result !== "passed");
+  if (l.state === "failed" && failed !== undefined) {
+    return `${layer} failed: ${failed.name}`;
+  }
+  return l.state === "notRun" && l.reason === "denied"
+    ? `${layer} not run: you declined a check`
+    : GATE_COPY.unknown;
+}
+
+const CHECK_RESULT: Partial<Record<string, string>> = {
+  passed: "passed",
+  timedOut: "timed out",
+  couldNotStart: "couldn't start",
+  stopped: "stopped",
+};
+
+export function gateCheckCopy(c: GateCheck): string {
+  const result =
+    c.result === "failed"
+      ? `failed (exit code ${c.exitCode == null ? "?" : String(c.exitCode)})`
+      : (CHECK_RESULT[c.result] ?? GATE_COPY.unknown);
+  const seconds = Math.floor(c.durationMs / 1000);
+  const took =
+    seconds < 60
+      ? `${String(seconds)} s`
+      : `${String(Math.floor(seconds / 60))} min ${String(seconds % 60)} s`;
+  return `${result} · ${took}`;
+}
 
 // P2.8 A1, H2: the divider's line for where a finished task's changes are.
 export const BRING_BACK_COPY = {

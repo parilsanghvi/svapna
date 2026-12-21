@@ -663,6 +663,44 @@ button:disabled {
   margin: var(--space-1) 0;
 }
 
+.row.gate-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3);
+  margin: var(--space-1) 0;
+}
+
+.gate-card p {
+  margin: var(--space-1) 0 0;
+}
+
+.gate-card .actions {
+  margin-top: var(--space-2);
+}
+
+.gate-strip {
+  display: inline;
+  padding: 0;
+  font-size: inherit;
+}
+
+.gate-detail {
+  padding: var(--space-1) 0 var(--space-1) var(--space-4);
+}
+
+.gate-detail ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gate-reasons {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.row.gate-card.pending,
 .row.ask-card.pending {
   opacity: 0.75;
 }

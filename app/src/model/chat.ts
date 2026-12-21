@@ -4,6 +4,8 @@ import type { AutoStage } from "../generated/AutoStage";
 import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatMode } from "../generated/ChatMode";
+import type { GateCardAnswer } from "../generated/GateCardAnswer";
+import type { GatePlan } from "../generated/GatePlan";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
 import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
@@ -12,14 +14,16 @@ import type { QueuedMessage } from "../generated/QueuedMessage";
 import type { RetryingReason } from "../generated/RetryingReason";
 import type { ScriptView } from "../generated/ScriptView";
 import type { StopReason } from "../generated/StopReason";
+import type { TaskChecks } from "../generated/TaskChecks";
 import type { TaskClosedAs } from "../generated/TaskClosedAs";
 import type { TaskClosedBy } from "../generated/TaskClosedBy";
 import type { TaskFlag } from "../generated/TaskFlag";
+import type { TaskGate } from "../generated/TaskGate";
 import type { TaskUsage } from "../generated/TaskUsage";
 import type { ToolResultOutcome } from "../generated/ToolResultOutcome";
 import type { UserMessageSpan } from "../generated/UserMessageSpan";
 import type { JsonValue } from "../generated/serde_json/JsonValue";
-import { ONBOARDING_COPY } from "./copy";
+import { GATE_COPY, type GateProgress, ONBOARDING_COPY } from "./copy";
 
 export type Row =
   | { kind: "user"; id: string; spans: UserMessageSpan[]; startsTask: boolean }
@@ -59,6 +63,15 @@ export type Row =
       proposal: ProjectConfigProposal;
     }
   | {
+      kind: "gateCard";
+      id: string;
+      cardId: string;
+      taskId: string;
+      failedRuns: number;
+      plan: GatePlan | null;
+      status: "waiting" | "over" | GateCardAnswer;
+    }
+  | {
       kind: "taskEnd";
       id: string;
       by: TaskClosedBy;
@@ -69,6 +82,8 @@ export type Row =
       taskId: string;
       bringBack: BringBackLine | null;
       usage: TaskUsage | null;
+      checks: TaskChecks;
+      gate: TaskGate | null;
     }
   | {
       kind: "taskDiscarded";
@@ -144,6 +159,7 @@ export interface ChatView {
   taskCommits: string[];
   deleted: boolean;
   modeChanges: { seq: number; mode: ChatMode }[];
+  gate: { run: number; progress: GateProgress | null } | null;
 }
 
 export function emptyView(chatId: string): ChatView {
@@ -164,6 +180,7 @@ export function emptyView(chatId: string): ChatView {
     taskCommits: [],
     deleted: false,
     modeChanges: [],
+    gate: null,
   };
 }
 
@@ -172,6 +189,8 @@ const NOTE_LINES: Record<string, string> = {
   reminder: "svapna reminded the agent to finish the task",
   closed: "svapna told the agent you closed the task",
   discarded: "svapna told the agent you discarded the task's changes",
+  gateRetry: GATE_COPY.retryNote,
+  planRequest: GATE_COPY.planNote,
   onboardingListing: ONBOARDING_COPY.listing,
   onboardingLastCall: ONBOARDING_COPY.lastCall,
 };
@@ -195,6 +214,24 @@ function update(view: ChatView, key: string, f: (row: Row) => Row): ChatView {
   return { ...view, rows };
 }
 
+// O9 G6: a card nobody answered stops waiting at its task's end, its task's next run or a user message.
+function endCards(view: ChatView, taskId: string | null): ChatView {
+  const over = (row: Row) =>
+    row.kind === "gateCard" &&
+    row.status === "waiting" &&
+    (taskId === null || row.taskId === taskId);
+  return view.rows.some(over)
+    ? {
+        ...view,
+        rows: view.rows.map((row) =>
+          row.kind === "gateCard" && over(row)
+            ? { ...row, status: "over" }
+            : row,
+        ),
+      }
+    : view;
+}
+
 // Applies one event already known to be the next seq (S4).
 export function applyEvent(
   view: ChatView,
@@ -206,7 +243,7 @@ export function applyEvent(
   const v = { ...view, lastSeq: seq };
   switch (event.type) {
     case "userMessage":
-      return push(v, id, {
+      return push({ ...endCards(v, null), gate: null }, id, {
         kind: "user",
         id,
         spans: event.spans,
@@ -332,7 +369,7 @@ export function applyEvent(
       });
     case "taskState": {
       if (event.state !== "running") {
-        return v;
+        return { ...v, gate: null };
       }
       const running = { ...v, lastStop: null, taskOpen: true };
       return v.taskIds[event.taskId] === true
@@ -346,7 +383,8 @@ export function applyEvent(
       const commit = event.commit ?? null;
       const pushed = push(
         {
-          ...v,
+          ...endCards(v, event.taskId),
+          gate: null,
           taskOpen: false,
           taskCommits:
             commit === null ? v.taskCommits : [...v.taskCommits, commit],
@@ -366,6 +404,8 @@ export function applyEvent(
               ? { state: "notBrought" }
               : null,
           usage: event.usage ?? null,
+          checks: event.checks,
+          gate: event.gate ?? null,
         },
       );
       return {
@@ -388,15 +428,19 @@ export function applyEvent(
         savedTo: event.savedTo ?? null,
       });
     case "taskDiscarded":
-      return push({ ...v, taskOpen: false }, id, {
-        kind: "taskDiscarded",
+      return push(
+        { ...endCards(v, event.taskId), gate: null, taskOpen: false },
         id,
-        files: event.filesDiscarded,
-        flags: event.flags,
-        usage: event.usage ?? null,
-      });
+        {
+          kind: "taskDiscarded",
+          id,
+          files: event.filesDiscarded,
+          flags: event.flags,
+          usage: event.usage ?? null,
+        },
+      );
     case "error":
-      return push({ ...v, lastStop: event.kind }, id, {
+      return push({ ...v, lastStop: event.kind, gate: null }, id, {
         kind: "stop",
         id,
         reason: event.kind,
@@ -495,12 +539,43 @@ export function applyEvent(
       );
     case "messageStarted":
     case "cancelRequested":
-    case "gateStarted":
-    case "gateProgress":
-    case "gateFinished":
-    case "gateCard":
-    case "gateCardAnswered":
       return v;
+    case "gateStarted":
+      return {
+        ...endCards(v, event.taskId),
+        gate: { run: event.run, progress: null },
+      };
+    case "gateProgress":
+      return v.gate?.run === event.run
+        ? {
+            ...v,
+            gate: {
+              run: event.run,
+              progress: {
+                layer: event.layer,
+                name: event.name ?? null,
+                index: event.index ?? null,
+                count: event.count ?? null,
+              },
+            },
+          }
+        : v;
+    case "gateFinished":
+      return { ...v, gate: null };
+    case "gateCard":
+      return push(v, `g:${event.cardId}`, {
+        kind: "gateCard",
+        id,
+        cardId: event.cardId,
+        taskId: event.taskId,
+        failedRuns: event.failedRuns,
+        plan: event.plan ?? null,
+        status: "waiting",
+      });
+    case "gateCardAnswered":
+      return update(v, `g:${event.cardId}`, (row) =>
+        row.kind === "gateCard" ? { ...row, status: event.answer } : row,
+      );
   }
 }
 
@@ -605,13 +680,17 @@ export function modeAt(
   return mode;
 }
 
+export function isReplayed(view: ChatView | undefined): view is ChatView {
+  return (
+    view !== undefined &&
+    view.replayTo !== null &&
+    view.lastSeq >= view.replayTo
+  );
+}
+
 // The newest prompt still waiting, once the chat's events are applied up to the subscribe answer's lastSeq (P2.6 P1).
 export function liveAsk(view: ChatView | undefined): AskRow | null {
-  if (
-    view === undefined ||
-    view.replayTo === null ||
-    view.lastSeq < view.replayTo
-  ) {
+  if (!isReplayed(view)) {
     return null;
   }
   for (let i = view.rows.length - 1; i >= 0; i -= 1) {

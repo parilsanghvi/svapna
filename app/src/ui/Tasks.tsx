@@ -4,6 +4,7 @@ import type { TaskUsage } from "../generated/TaskUsage";
 import type { BringBackLine, Row } from "../model/chat";
 import {
   BRING_BACK_COPY,
+  GATE_COPY,
   TASK_COPY,
   USAGE_COPY,
   filesCopy,
@@ -15,9 +16,10 @@ import {
 } from "../model/copy";
 import { Escaped } from "./AskCard";
 import { Confirm } from "./Confirm";
+import { GateStrip } from "./Gate";
 import { type AppStore, useAppState } from "../model/store";
 
-// A4 U1, Q20: a collapsed Usage toggle; the judge line only when the task made judge calls.
+// A4 U1, Q20, O9 G13: a collapsed Usage toggle; each judge's line only when it was called.
 function Usage({ usage }: { usage: TaskUsage | null }) {
   const [open, setOpen] = useState(false);
   if (usage === null) {
@@ -39,6 +41,9 @@ function Usage({ usage }: { usage: TaskUsage | null }) {
         <>
           <div>{USAGE_COPY.agent(usage.agent)}</div>
           {usage.judge.calls > 0 && <div>{USAGE_COPY.judge(usage.judge)}</div>}
+          {usage.completionJudge.calls > 0 && (
+            <div>{USAGE_COPY.completionJudge(usage.completionJudge)}</div>
+          )}
         </>
       )}
     </div>
@@ -71,8 +76,15 @@ export function TaskEnd({
           </>
         )}
         {" · "}
-        {TASK_COPY.noChecks}
+        {row.checks === "ran" ? (
+          <GateStrip gate={row.gate} />
+        ) : (
+          TASK_COPY.noChecks
+        )}
       </div>
+      {row.gate?.surface?.causes.some(
+        (cause) => "edit" in cause && cause.edit === "inApp",
+      ) === true && <div className="task-flags">{GATE_COPY.userEdit}</div>}
       {row.flags.length > 0 && (
         <div className="task-flags">{flagsCopy(row.flags)}</div>
       )}
@@ -199,6 +211,8 @@ export function TaskActions({
     (s) => s.views[chatId]?.taskOpen ?? null,
   );
   const deleted = useAppState(store, (s) => s.views[chatId]?.deleted ?? false);
+  // O9 G2: while the checks run, Mark done is the one action the daemon takes.
+  const checking = useAppState(store, (s) => s.views[chatId]?.gate != null);
   const connected = useAppState(store, (s) => s.connection === "connected");
   const busy = useAppState(store, (s) => s.taskBusy[chatId]);
   const error = useAppState(store, (s) => s.taskErrors[chatId]);
@@ -209,7 +223,8 @@ export function TaskActions({
     return null;
   }
   const open = fromEvents ?? info.openTask;
-  if (!open || info.state === "running" || info.state === "interrupted") {
+  const running = info.state === "running";
+  if (!open || (running && !checking) || info.state === "interrupted") {
     return null;
   }
   const disabled = !connected || busy !== undefined;
@@ -225,16 +240,18 @@ export function TaskActions({
         >
           {TASK_COPY.markDone}
         </button>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => {
-            void store.taskAction(chatId, "close");
-          }}
-        >
-          {TASK_COPY.close}
-        </button>
-        {!readOnly && (
+        {!running && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              void store.taskAction(chatId, "close");
+            }}
+          >
+            {TASK_COPY.close}
+          </button>
+        )}
+        {!running && !readOnly && (
           <button
             type="button"
             disabled={disabled || confirming}
@@ -246,7 +263,7 @@ export function TaskActions({
           </button>
         )}
       </div>
-      {confirming && !readOnly && (
+      {confirming && !running && !readOnly && (
         <Confirm
           label={TASK_COPY.discard}
           text={TASK_COPY.confirmDiscard}

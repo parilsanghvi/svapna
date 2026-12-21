@@ -30,6 +30,9 @@ function errors(s: AppState): Map<string, string> {
   for (const [ask, a] of Object.entries(s.answers)) {
     add(`answer:${ask}`, a.error);
   }
+  for (const [card, a] of Object.entries(s.gateAnswers)) {
+    add(`gate:${card}`, a.error);
+  }
   for (const [ask, u] of Object.entries(s.undos)) {
     add(`undo:${ask}`, u.error);
   }
