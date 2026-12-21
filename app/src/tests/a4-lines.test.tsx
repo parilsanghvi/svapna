@@ -682,7 +682,7 @@ describe("W: the waiting notification", () => {
 });
 
 describe("Protocol and must-nots", () => {
-  test("T-A4-54 the relay allow-list gains exactly two methods, the same in Rust; request bodies match their params types", async () => {
+  test("T-A4-54 the window's allow-list gains exactly two methods, each on the Rust list too (O9 L3); request bodies match their params types", async () => {
     const beforeA3 = [
       "project.resolve",
       "project.answer",
@@ -717,7 +717,9 @@ describe("Protocol and must-nots", () => {
       "projectConfig.acknowledge",
       "projectConfig.get",
       "projectConfig.set",
-    ]); // O1 P7 added its three after A4, O3 P8 gate.answer, O7 P6 onboarding.start
+      "rules.add",
+      "rules.list",
+    ]); // O1 P7 added its three after A4, O3 P8 gate.answer, O7 P6 onboarding.start, O9 L3 and RW4 the rules list's two
     expect(
       beforeA3.filter(
         (m) => !(ALLOWED_METHODS as readonly string[]).includes(m),
@@ -740,7 +742,7 @@ describe("Protocol and must-nots", () => {
           .toUpperCase(),
       )
       .sort();
-    expect(consts).toEqual(want);
+    expect(consts).toEqual(expect.arrayContaining(want));
 
     const s = await win({
       chats: [
