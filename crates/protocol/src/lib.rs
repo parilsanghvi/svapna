@@ -43,9 +43,11 @@ pub use gate::{
     GateSurfaceClass, PromptGateCheck, TaskGate,
 };
 pub use permission::{
-    ChatMode, ChatSetModeParams, ChatSetModeResult, PermissionAnswer, PermissionAnswerParams,
-    PermissionAnswerResult, PermissionReason, RuleChange, RuleChangeKind, RulesAcknowledgeParams,
-    RulesAcknowledgeResult, RulesRemoveParams, RulesRemoveResult, RulesState, RulesStatusParams,
+    ChatMode, ChatSetModeParams, ChatSetModeResult, NewRule, PermissionAnswer,
+    PermissionAnswerParams, PermissionAnswerResult, PermissionReason, RuleChange, RuleChangeKind,
+    RuleClass, RuleVerdict, RuleView, RulesAcknowledgeParams, RulesAcknowledgeResult,
+    RulesAddParams, RulesAddResult, RulesListParams, RulesListResult, RulesRemoveParams,
+    RulesRemoveResult, RulesState, RulesStatusParams,
 };
 pub use project::{
     ANSWER_NEW_PROJECT, ConfigWarningParams, FolderGitState, InvalidParamsData,
@@ -140,7 +142,11 @@ pub mod method {
     pub const CHAT_DELETED: &str = "chat.deleted";
     /// Answers a pending permission prompt or init offer (P2.4 A3, N2).
     pub const PERMISSION_ANSWER: &str = "permission.answer";
-    /// Removes one allow rule from a project's rules file (P2.4 AU3).
+    /// Lists a project's user rules (O9 RW1).
+    pub const RULES_LIST: &str = "rules.list";
+    /// Adds a deny or ask rule to a project's rules file (O9 RW2).
+    pub const RULES_ADD: &str = "rules.add";
+    /// Removes one rule from a project's rules file (P2.4 AU3, O9 RW3).
     pub const RULES_REMOVE: &str = "rules.remove";
     /// Acknowledges a rules file changed outside the app (P2.4 R7).
     pub const RULES_ACKNOWLEDGE: &str = "rules.acknowledge";

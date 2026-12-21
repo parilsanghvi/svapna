@@ -100,14 +100,131 @@ pub struct PermissionAnswerResult {
     pub rule_saved: Option<bool>,
 }
 
-/// Params of `rules.remove` (P2.4 AU3).
+/// A rule's verdict (P2.1 R1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RuleVerdict {
+    /// Runs without asking.
+    Allow,
+    /// Needs the user.
+    Ask,
+    /// Refused.
+    Deny,
+}
+
+/// A rule's tool class (P2.1 R1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RuleClass {
+    /// File reads.
+    Read,
+    /// File writes.
+    Write,
+    /// Shell commands.
+    Shell,
+}
+
+/// One user rule in the rules list (O9 RW1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RuleView {
+    /// The rule's id.
+    pub rule_id: String,
+    /// What it decides.
+    pub verdict: RuleVerdict,
+    /// The tool class it applies to.
+    pub class: RuleClass,
+    /// The rule in P2.1 R6's display form.
+    pub display: String,
+    /// For a shell rule: whether no further words may follow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact: Option<bool>,
+    /// When it was made, as the file says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    /// For a prefix shell allow rule on one of P2.1 P4's interpreters: its command word.
+    pub interpreter: Option<String>,
+}
+
+/// Params of `rules.list` (O9 RW1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RulesListParams {
+    /// The project.
+    pub project_id: String,
+}
+
+/// Result of `rules.list` (O9 RW1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RulesListResult {
+    /// The project's rules state.
+    pub state: RulesState,
+    /// The file's SHA-256 in lowercase hex; `null` when the file is missing.
+    pub hash: Option<String>,
+    /// The rules file's absolute path.
+    pub file: String,
+    /// The file's valid rules in file order; empty while `unreadable`.
+    pub rules: Vec<RuleView>,
+}
+
+/// The rule of a `rules.add` (O9 RW2): `command` and `exact` for `shell`, `glob` for `read` and `write`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NewRule {
+    /// `deny` or `ask`; `allow` is refused (Q5).
+    pub verdict: RuleVerdict,
+    /// The tool class.
+    pub class: RuleClass,
+    /// The command text as typed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// The path pattern.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glob: Option<String>,
+    /// Whether no further words may follow; false when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact: Option<bool>,
+}
+
+/// Params of `rules.add` (O9 RW2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RulesAddParams {
+    /// The project.
+    pub project_id: String,
+    /// The file's hash the change starts from; `null` for a missing file.
+    pub base_hash: Option<String>,
+    /// The rule to add.
+    pub rule: NewRule,
+}
+
+/// Result of `rules.add` (O9 RW2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RulesAddResult {
+    /// The new rule's id.
+    pub rule_id: String,
+    /// The file's hash after the write.
+    pub hash: String,
+}
+
+/// Params of `rules.remove`: from a prompt's Undo with `chatId` and `askId` (P2.4 AU3), else from the rules list (O9 RW3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct RulesRemoveParams {
     /// The project whose rules file holds the rule.
     pub project_id: String,
-    /// The allow rule to remove.
+    /// The rule to remove; from an Undo, an allow rule only.
     pub rule_id: String,
     /// With `askId`: the chat whose prompt's Undo this is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -117,10 +234,15 @@ pub struct RulesRemoveParams {
     pub ask_id: Option<String>,
 }
 
-/// Result of `rules.remove`: the empty object `{}`.
+/// Result of `rules.remove`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct RulesRemoveResult {}
+pub struct RulesRemoveResult {
+    /// The file's hash after a removal from the rules list (O9 RW3); absent for an Undo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+}
 
 /// Params of `rules.acknowledge` (P2.4 R7).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

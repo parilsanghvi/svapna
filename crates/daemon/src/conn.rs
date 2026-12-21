@@ -456,7 +456,7 @@ impl Connection {
         Flow::Continue
     }
 
-    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), then the project config's methods.
+    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), then the project's methods.
     async fn auto_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         match method {
             method::AUTO_NOTICE_ACKNOWLEDGE => {
@@ -469,12 +469,12 @@ impl Connection {
                 self.reply_chat(id, method::PERMISSION_SCRIPT_TEXT, outcome)
                     .await;
             }
-            _ => self.project_config_method(id, method, params).await,
+            _ => self.project_method(id, method, params).await,
         }
     }
 
-    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3); any other method is not found.
-    async fn project_config_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
+    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2); any other method is not found.
+    async fn project_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         let params = params.as_ref();
         let outcome = match method {
             method::PROJECT_CONFIG_GET => crate::project_config::get(&self.shared, params).await,
@@ -482,6 +482,8 @@ impl Connection {
             method::PROJECT_CONFIG_ACKNOWLEDGE => {
                 crate::project_config::acknowledge(&self.shared, params).await
             }
+            method::RULES_LIST => crate::rules::list(&self.shared, params).await,
+            method::RULES_ADD => crate::rules::add(&self.shared, params).await,
             _ => {
                 self.reply_error(Some(id), Some(method), ErrorCode::MethodNotFound)
                     .await;

@@ -1,4 +1,4 @@
-//! Each project's rules file, `rules/<projectId>.toml`, and its hash sidecar: read again when it changes, held until acknowledged when changed outside, and written only by Always allow and Undo (P2.4 R1 to R7, AU1 to AU3).
+//! Each project's rules file, `rules/<projectId>.toml`, and its hash sidecar: read again when it changes, held until acknowledged when changed outside, and written only by Always allow, Undo and the rules list (P2.4 R1 to R7, AU1 to AU3, O9 RW).
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -10,8 +10,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use svapna_policy::{
     Decision, Rule, RuleDraft, RulePattern, RuleProblem, RuleSet, RuleSource, ToolClass,
+    names_interpreter,
 };
-use svapna_protocol::{RuleChange, RuleChangeKind, RulesState, RulesStatusParams};
+use svapna_protocol::{
+    RuleChange, RuleChangeKind, RuleClass, RuleVerdict, RuleView, RulesListResult, RulesState,
+    RulesStatusParams,
+};
 use svapna_store::{
     ProjectId, StoreError, layout, read_whole_file, restore_line_endings, rfc3339_utc,
     write_file_whole,
@@ -51,9 +55,13 @@ impl RulesView {
 pub enum RulesError {
     /// The file can't be read, so it isn't written (R5, Q20).
     Unreadable,
-    /// The id is not exactly one allow rule in the file (AU3).
+    /// The file changed outside the app and waits for an acknowledge (O9 RW2, RW3).
+    Held,
+    /// An allow rule, or one that fails P2.1 R6's checks (O9 RW2).
+    Invalid,
+    /// The id is not exactly one rule in the file, or not an allow rule for an Undo (AU3, O9 RW3).
     UnknownRule,
-    /// The file's hash is not the one acknowledged (R7).
+    /// The file's hash is not the one given (R7, O9 RW2).
     HashMismatch,
     /// The store failed.
     Store(StoreError),
@@ -63,7 +71,9 @@ impl std::fmt::Display for RulesError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Unreadable => f.write_str("the rules file can't be read"),
-            Self::UnknownRule => f.write_str("no such allow rule"),
+            Self::Held => f.write_str("the rules file changed outside svapna"),
+            Self::Invalid => f.write_str("the rule can't be used"),
+            Self::UnknownRule => f.write_str("no such rule"),
             Self::HashMismatch => f.write_str("the rules file changed"),
             Self::Store(e) => e.fmt(f),
         }
@@ -91,6 +101,8 @@ enum Content {
         ignored: Vec<String>,
         /// Every rule in display form, for the changes list (R7).
         shown: Vec<(String, String)>,
+        /// The valid rules' `createdAt` by id, where given.
+        created: HashMap<String, String>,
     },
 }
 
@@ -296,6 +308,7 @@ fn parse(bytes: &[u8]) -> Content {
     let mut parsed = Vec::new();
     let mut malformed_ids = Vec::new();
     let mut shown = Vec::new();
+    let mut created = HashMap::new();
     for t in tables {
         let Ok((rule, malformed)) = rule_of(t) else {
             return Content::Unreadable;
@@ -307,6 +320,9 @@ fn parse(bytes: &[u8]) -> Content {
             }
             malformed_ids.push(rule.id.clone());
             continue;
+        }
+        if let Some(at) = t.get("createdAt").and_then(Item::as_str) {
+            created.insert(rule.id.clone(), at.to_owned());
         }
         parsed.push(rule);
     }
@@ -325,7 +341,40 @@ fn parse(bytes: &[u8]) -> Content {
         rules,
         ignored,
         shown,
+        created,
     }
+}
+
+/// A valid rule as the rules list shows it (O9 RW1); `None` for a verdict or class no valid rule has.
+fn view_of(rule: &Rule, created: &HashMap<String, String>) -> Option<RuleView> {
+    let verdict = match rule.verdict {
+        Decision::Allow => RuleVerdict::Allow,
+        Decision::Ask => RuleVerdict::Ask,
+        Decision::Deny => RuleVerdict::Deny,
+        Decision::Judge => return None,
+    };
+    let class = match rule.class {
+        ToolClass::Read => RuleClass::Read,
+        ToolClass::Write => RuleClass::Write,
+        ToolClass::Shell => RuleClass::Shell,
+        ToolClass::Unknown(_) => return None,
+    };
+    let (exact, interpreter) = match &rule.pattern {
+        RulePattern::Path { .. } => (None, None),
+        RulePattern::Shell { command, exact, .. } => {
+            let warns = verdict == RuleVerdict::Allow && !exact && names_interpreter(command);
+            (Some(*exact), warns.then(|| command.clone()))
+        }
+    };
+    Some(RuleView {
+        rule_id: rule.id.clone(),
+        verdict,
+        class,
+        display: rule.to_string(),
+        exact,
+        created_at: created.get(&rule.id).cloned(),
+        interpreter,
+    })
 }
 
 /// Reads the sidecar; a missing, damaged or newer one counts as no recorded hash (Q29).
@@ -434,13 +483,13 @@ fn rendered(original: Option<&str>, doc: &DocumentMut) -> String {
     }
 }
 
-/// The table one new allow rule becomes (R2).
-fn rule_table(id: &str, draft: &RuleDraft, created_at: &str) -> Table {
+/// The table one new rule becomes (R2).
+fn rule_table(rule: &Rule, created_at: &str) -> Table {
     let mut t = Table::new();
-    t.insert("id", toml_edit::value(id));
-    t.insert("class", toml_edit::value(draft.class.as_str()));
-    t.insert("verdict", toml_edit::value("allow"));
-    match &draft.pattern {
+    t.insert("id", toml_edit::value(rule.id.as_str()));
+    t.insert("class", toml_edit::value(rule.class.as_str()));
+    t.insert("verdict", toml_edit::value(rule.verdict.to_string()));
+    match &rule.pattern {
         RulePattern::Shell {
             command,
             args,
@@ -460,6 +509,92 @@ fn rule_table(id: &str, draft: &RuleDraft, created_at: &str) -> Table {
     }
     t.insert("createdAt", toml_edit::value(created_at));
     t
+}
+
+fn file_bytes(bom: bool, original: Option<&str>, doc: &DocumentMut) -> Vec<u8> {
+    let mut out = Vec::new();
+    if bom {
+        out.extend_from_slice(UTF8_BOM);
+    }
+    out.extend_from_slice(rendered(original, doc).as_bytes());
+    out
+}
+
+/// The file's bytes with one more rule at the end (R4).
+fn with_rule(bytes: Option<&[u8]>, rule: &Rule) -> Result<Vec<u8>, RulesError> {
+    let (bom, mut doc) = match bytes {
+        None => {
+            let mut doc = DocumentMut::new();
+            doc.insert("v", toml_edit::value(RULES_VERSION));
+            (false, doc)
+        }
+        Some(b) => {
+            let (bom, text) = text_of(b).ok_or(RulesError::Unreadable)?;
+            (
+                bom,
+                text.replace("\r\n", "\n")
+                    .parse::<DocumentMut>()
+                    .map_err(|_| RulesError::Unreadable)?,
+            )
+        }
+    };
+    let original = bytes.and_then(text_of).map(|(_, t)| t);
+    let table = rule_table(rule, &rfc3339_utc(SystemTime::now()));
+    match doc.get_mut("rule") {
+        None => {
+            let mut aot = ArrayOfTables::new();
+            aot.push(table);
+            doc.insert("rule", Item::ArrayOfTables(aot));
+        }
+        Some(Item::ArrayOfTables(aot)) => aot.push(table),
+        Some(Item::Value(Toml::Array(array))) => {
+            let inline: InlineTable = table.into_inline_table();
+            array.push(inline);
+        }
+        Some(_) => return Err(RulesError::Unreadable),
+    }
+    Ok(file_bytes(bom, original, &doc))
+}
+
+/// The file's bytes without the rule `rule_id`, and that rule's verdict (R4); `None` when not exactly one rule has the id, or `may_go` refuses its verdict.
+fn without_rule(
+    bytes: &[u8],
+    rule_id: &str,
+    may_go: impl Fn(Decision) -> bool,
+) -> Option<(Vec<u8>, Decision)> {
+    let (bom, text) = text_of(bytes)?;
+    let mut doc = text.replace("\r\n", "\n").parse::<DocumentMut>().ok()?;
+    if doc.get("v").and_then(Item::as_integer) != Some(RULES_VERSION) {
+        return None;
+    }
+    let tables: Vec<Option<&dyn TableLike>> = match doc.get("rule")? {
+        Item::ArrayOfTables(aot) => aot.iter().map(|t| Some(t as &dyn TableLike)).collect(),
+        Item::Value(Toml::Array(array)) => array
+            .iter()
+            .map(|v| v.as_inline_table().map(|t| t as &dyn TableLike))
+            .collect(),
+        _ => return None,
+    };
+    let mut found = tables.into_iter().enumerate().filter_map(|(i, t)| {
+        t.filter(|t| t.get("id").and_then(Item::as_str) == Some(rule_id))
+            .map(|t| (i, t.get("verdict").and_then(Item::as_str)))
+    });
+    let (index, verdict) = found.next()?;
+    if found.next().is_some() {
+        return None;
+    }
+    let verdict = verdict.and_then(verdict_of).filter(|v| may_go(*v))?;
+    drop(found);
+    match doc.get_mut("rule") {
+        Some(Item::ArrayOfTables(aot)) => {
+            aot.remove(index);
+        }
+        Some(Item::Value(Toml::Array(array))) => {
+            array.remove(index);
+        }
+        _ => return None,
+    }
+    Some((file_bytes(bom, Some(text), &doc), verdict))
 }
 
 impl RulesBook {
@@ -522,13 +657,16 @@ impl RulesBook {
             Some(last) if last.state != status.state => true,
             Some(last) => status.state != RulesState::Ok && *last != status,
         };
-        p.last_sent = Some(status.clone());
-        if !told {
-            return;
+        if told {
+            self.tell(&status);
         }
+        p.last_sent = Some(status);
+    }
+
+    fn tell(&self, status: &RulesStatusParams) {
         let listener = lock(&self.listener).clone();
         if let Some(listener) = listener {
-            listener(&status);
+            listener(status);
         }
     }
 
@@ -694,45 +832,10 @@ impl RulesBook {
         if state_of(&p) == RulesState::Unreadable {
             return Err(RulesError::Unreadable);
         }
-        let (bom, mut doc) = match &bytes {
-            None => {
-                let mut doc = DocumentMut::new();
-                doc.insert("v", toml_edit::value(RULES_VERSION));
-                (false, doc)
-            }
-            Some(b) => {
-                let (bom, text) = text_of(b).ok_or(RulesError::Unreadable)?;
-                (
-                    bom,
-                    text.replace("\r\n", "\n")
-                        .parse::<DocumentMut>()
-                        .map_err(|_| RulesError::Unreadable)?,
-                )
-            }
-        };
-        let original = bytes.as_deref().and_then(text_of).map(|(_, t)| t);
-        let id = uuid::Uuid::now_v7().to_string();
-        let table = rule_table(&id, draft, &rfc3339_utc(SystemTime::now()));
-        match doc.get_mut("rule") {
-            None => {
-                let mut aot = ArrayOfTables::new();
-                aot.push(table);
-                doc.insert("rule", Item::ArrayOfTables(aot));
-            }
-            Some(Item::ArrayOfTables(aot)) => aot.push(table),
-            Some(Item::Value(Toml::Array(array))) => {
-                let inline: InlineTable = table.into_inline_table();
-                array.push(inline);
-            }
-            Some(_) => return Err(RulesError::Unreadable),
-        }
-        let mut out = Vec::new();
-        if bom {
-            out.extend_from_slice(UTF8_BOM);
-        }
-        out.extend_from_slice(rendered(original, &doc).as_bytes());
+        let rule = draft.clone().into_rule(uuid::Uuid::now_v7().to_string());
+        let out = with_rule(bytes.as_deref(), &rule)?;
         self.commit(project, &mut p, &out, was_recorded)?;
-        Ok(id)
+        Ok(rule.id)
     }
 
     /// Undo (AU3, R4): removes exactly one allow rule by id; anything else is [`RulesError::UnknownRule`]. Blocking.
@@ -744,60 +847,114 @@ impl RulesBook {
         let mut p = lock(&slot.state);
         let (bytes, was_recorded) = self.reread(project, &mut p)?;
         let bytes = bytes.ok_or(RulesError::UnknownRule)?;
-        let (bom, text) = text_of(&bytes).ok_or(RulesError::UnknownRule)?;
-        let original = Some(text);
-        let mut doc = text
-            .replace("\r\n", "\n")
-            .parse::<DocumentMut>()
-            .map_err(|_| RulesError::UnknownRule)?;
-        if doc.get("v").and_then(Item::as_integer) != Some(RULES_VERSION) {
-            return Err(RulesError::UnknownRule);
-        }
-        let is_target = |t: &dyn TableLike| t.get("id").and_then(Item::as_str) == Some(rule_id);
-        let is_allow = |t: &dyn TableLike| t.get("verdict").and_then(Item::as_str) == Some("allow");
-        match doc.get_mut("rule") {
-            Some(Item::ArrayOfTables(aot)) => {
-                let found: Vec<usize> = aot
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, t)| is_target(*t))
-                    .map(|(i, _)| i)
-                    .collect();
-                let [index] = found.as_slice() else {
-                    return Err(RulesError::UnknownRule);
-                };
-                if !aot.get(*index).is_some_and(|t| is_allow(t)) {
-                    return Err(RulesError::UnknownRule);
-                }
-                aot.remove(*index);
-            }
-            Some(Item::Value(Toml::Array(array))) => {
-                let found: Vec<usize> = array
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, v)| v.as_inline_table().is_some_and(|t| is_target(t)))
-                    .map(|(i, _)| i)
-                    .collect();
-                let [index] = found.as_slice() else {
-                    return Err(RulesError::UnknownRule);
-                };
-                if !array
-                    .get(*index)
-                    .and_then(Toml::as_inline_table)
-                    .is_some_and(|t| is_allow(t))
-                {
-                    return Err(RulesError::UnknownRule);
-                }
-                array.remove(*index);
-            }
-            _ => return Err(RulesError::UnknownRule),
-        }
-        let mut out = Vec::new();
-        if bom {
-            out.extend_from_slice(UTF8_BOM);
-        }
-        out.extend_from_slice(rendered(original, &doc).as_bytes());
+        let (out, _) = without_rule(&bytes, rule_id, |v| v == Decision::Allow)
+            .ok_or(RulesError::UnknownRule)?;
         self.commit(project, &mut p, &out, was_recorded)
+    }
+
+    /// `rules.list` (O9 RW1): the file's valid rules as they stand, the file read again if it changed. Blocking.
+    pub fn list(&self, project: &ProjectId) -> RulesListResult {
+        let slot = self.slot(project);
+        let mut p = lock(&slot.state);
+        self.refresh(project, &mut p);
+        let status = self.status(project, &p);
+        let rules = match p.snapshot.as_ref().map(|s| &s.content) {
+            Some(Content::Rules { rules, created, .. }) => {
+                rules.iter().filter_map(|r| view_of(r, created)).collect()
+            }
+            _ => Vec::new(),
+        };
+        RulesListResult {
+            state: status.state,
+            hash: status.hash,
+            file: status.file,
+            rules,
+        }
+    }
+
+    /// Re-reads the file for a change from the rules list, refused unless its state is `ok` (O9 RW2, RW3).
+    fn reread_ok(
+        &self,
+        project: &ProjectId,
+        p: &mut Project,
+    ) -> Result<Option<Vec<u8>>, RulesError> {
+        let bytes = match self.reread(project, p) {
+            Ok((bytes, _)) => bytes,
+            Err(e) => {
+                tracing::warn!(project = %project, error = %e, "the rules file could not be read");
+                p.snapshot = Some(Snapshot {
+                    stamp: stamp_now(&self.file(project)),
+                    hash: None,
+                    content: Content::Unreadable,
+                });
+                self.notify(project, p);
+                return Err(RulesError::Unreadable);
+            }
+        };
+        match state_of(p) {
+            RulesState::Ok => Ok(bytes),
+            RulesState::ChangedOutside => Err(RulesError::Held),
+            RulesState::Unreadable => Err(RulesError::Unreadable),
+        }
+    }
+
+    /// Writes a change from the rules list, tells its status even though the state stays `ok`, and returns the new hash (O9 RW2, RW3).
+    fn commit_listed(
+        &self,
+        project: &ProjectId,
+        p: &mut Project,
+        bytes: &[u8],
+    ) -> Result<String, RulesError> {
+        self.commit(project, p, bytes, true)?;
+        self.tell(&self.status(project, p));
+        Ok(sha256_hex(bytes))
+    }
+
+    /// `rules.add` (O9 RW2): appends a deny or ask rule and returns its id and the file's hash. Blocking.
+    /// # Errors
+    /// In order: [`RulesError::Invalid`], [`RulesError::Unreadable`], [`RulesError::Held`], [`RulesError::HashMismatch`] when the file's hash isn't `base_hash`, or a store failure; nothing is written.
+    pub fn add(
+        &self,
+        project: &ProjectId,
+        base_hash: Option<&str>,
+        verdict: Decision,
+        draft: RuleDraft,
+    ) -> Result<(String, String), RulesError> {
+        let mut rule = draft.into_rule(uuid::Uuid::now_v7().to_string());
+        rule.verdict = verdict;
+        let valid = RuleSet::new(vec![rule.clone()]).invalid().is_empty();
+        if !valid || !matches!(verdict, Decision::Deny | Decision::Ask) {
+            return Err(RulesError::Invalid);
+        }
+        let slot = self.slot(project);
+        let _write = lock(&slot.write);
+        let mut p = lock(&slot.state);
+        let bytes = self.reread_ok(project, &mut p)?;
+        if bytes.as_deref().map(sha256_hex).as_deref() != base_hash {
+            return Err(RulesError::HashMismatch);
+        }
+        let out = with_rule(bytes.as_deref(), &rule)?;
+        let hash = self.commit_listed(project, &mut p, &out)?;
+        Ok((rule.id, hash))
+    }
+
+    /// `rules.remove` from the rules list (O9 RW3): removes exactly one rule of any verdict and returns that verdict and the file's hash. Blocking.
+    /// # Errors
+    /// In order: [`RulesError::Unreadable`], [`RulesError::Held`], [`RulesError::UnknownRule`], or a store failure; nothing is written.
+    pub fn remove(
+        &self,
+        project: &ProjectId,
+        rule_id: &str,
+    ) -> Result<(Decision, String), RulesError> {
+        let slot = self.slot(project);
+        let _write = lock(&slot.write);
+        let mut p = lock(&slot.state);
+        let (out, verdict) = self
+            .reread_ok(project, &mut p)?
+            .and_then(|bytes| without_rule(&bytes, rule_id, |_| true))
+            .ok_or(RulesError::UnknownRule)?;
+        let hash = self.commit_listed(project, &mut p, &out)?;
+        Ok((verdict, hash))
     }
 
     /// `rules.acknowledge` (R7): records the file's current hash, `None` for no file, only if it is `hash`. Blocking.

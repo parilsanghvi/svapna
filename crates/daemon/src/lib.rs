@@ -6,6 +6,7 @@ mod conn;
 pub mod log;
 mod outbox;
 mod project_config;
+mod rules;
 mod token;
 mod usage;
 mod workspaces;

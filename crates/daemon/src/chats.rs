@@ -12,9 +12,9 @@ use svapna_agent::task::{self, CloseError, CloseKind};
 use svapna_agent::workspace::{BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back};
 use svapna_agent::{
     AnswerRequest, CancelToken, ChatHistory, EventSink, MarkDone, MarkDoneFault, OpenAsk,
-    RepairSettings, RulesError, RunMode, RunOutcome, RunSettings, Tail, TaskMark, TaskRun,
-    continued_record, gate, new_message_id, new_task_id, records, repair_history, repair_tail,
-    run_task, state_of, system_prompt, task_record,
+    RepairSettings, RunMode, RunOutcome, RunSettings, Tail, TaskMark, TaskRun, continued_record,
+    gate, new_message_id, new_task_id, records, repair_history, repair_tail, run_task, state_of,
+    system_prompt, task_record,
 };
 use svapna_protocol::{
     AutoDegraded, ChatCancelResult, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult,
@@ -1579,7 +1579,7 @@ impl From<StoreError> for ChatError {
     }
 }
 
-async fn blocking<T: Send + 'static>(
+pub async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, ChatError> {
     tokio::task::spawn_blocking(f)
@@ -3695,7 +3695,7 @@ pub fn broadcast_rules_status(hub: &ChatHub, status: &RulesStatusParams) {
 }
 
 /// A method's params as `T`, or a plain -32602.
-fn params_as<T: serde::de::DeserializeOwned>(params: Option<&Value>) -> Result<T, ChatError> {
+pub fn params_as<T: serde::de::DeserializeOwned>(params: Option<&Value>) -> Result<T, ChatError> {
     params
         .filter(|p| p.is_object())
         .cloned()
@@ -3814,45 +3814,30 @@ pub async fn set_mode(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Va
     serde_json::to_value(ChatSetModeResult {}).map_err(|_| ChatError::Internal)
 }
 
-/// A rules change refused, as the method answers it.
-fn rules_error(e: RulesError) -> ChatError {
-    match e {
-        RulesError::UnknownRule | RulesError::Unreadable => {
-            ChatError::Reason(InvalidParamsReason::UnknownRule)
-        }
-        RulesError::HashMismatch => ChatError::Reason(InvalidParamsReason::HashMismatch),
-        RulesError::Store(e) => ChatError::Store(e),
-    }
-}
-
-/// `rules.remove` (P2.4 AU3): exactly one allow rule out; from a prompt's Undo, `permissionRuleUndone` in its chat.
+/// `rules.remove`: from a prompt's Undo, exactly one allow rule out and `permissionRuleUndone` in its chat (P2.4 AU3); else from the rules list (O9 RW3).
 pub async fn rules_remove(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
     let p: RulesRemoveParams = params_as(params)?;
     let project = ProjectId::parse(&p.project_id).map_err(|_| ChatError::InvalidParams)?;
-    let undo = match (&p.chat_id, &p.ask_id) {
-        (Some(chat), Some(ask)) => {
-            let chat = ChatId::parse(chat).map_err(|_| ChatError::InvalidParams)?;
-            known(shared, &chat).await?;
-            Some((chat, ask.clone()))
-        }
-        (None, None) => None,
+    let (chat, ask_id) = match (p.chat_id, p.ask_id) {
+        (Some(chat), Some(ask)) => (chat, ask),
+        (None, None) => return crate::rules::remove(shared, project, p.rule_id).await,
         _ => return Err(ChatError::InvalidParams),
     };
+    let chat = ChatId::parse(&chat).map_err(|_| ChatError::InvalidParams)?;
+    known(shared, &chat).await?;
     let rules = Arc::clone(&shared.rules);
     let rule_id = p.rule_id.clone();
     blocking(move || rules.remove_allow(&project, &rule_id))
         .await?
-        .map_err(rules_error)?;
-    if let Some((chat, ask_id)) = undo {
-        let store = Arc::clone(&shared.store);
-        let hub = Arc::clone(&shared.chats);
-        let event = ChatEvent::PermissionRuleUndone {
-            ask_id,
-            rule_id: p.rule_id,
-        };
-        blocking(move || append_and_publish(&store, &hub, &chat, vec![event])).await??;
-    }
-    serde_json::to_value(RulesRemoveResult {}).map_err(|_| ChatError::Internal)
+        .map_err(crate::rules::refused)?;
+    let store = Arc::clone(&shared.store);
+    let hub = Arc::clone(&shared.chats);
+    let event = ChatEvent::PermissionRuleUndone {
+        ask_id,
+        rule_id: p.rule_id,
+    };
+    blocking(move || append_and_publish(&store, &hub, &chat, vec![event])).await??;
+    serde_json::to_value(RulesRemoveResult::default()).map_err(|_| ChatError::Internal)
 }
 
 /// `rules.acknowledge` (P2.4 R7): records the hash the user saw, only if it is still the file's.
@@ -3865,6 +3850,6 @@ pub async fn rules_acknowledge(
     let rules = Arc::clone(&shared.rules);
     blocking(move || rules.acknowledge(&project, p.hash.as_deref()))
         .await?
-        .map_err(rules_error)?;
+        .map_err(crate::rules::refused)?;
     serde_json::to_value(RulesAcknowledgeResult {}).map_err(|_| ChatError::Internal)
 }
