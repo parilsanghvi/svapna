@@ -3959,14 +3959,15 @@ pub async fn review_answer(
     asked_result(&hub, &id, asked)
 }
 
-/// One path's diff over the pending card's change, in K4's order of checks (O6 K4). Blocking.
+/// One path's diff over the pending card's change, in K4's order of checks, or `None` when a failed check needs the chat's claim (O6 K4). Blocking.
 fn read_diff(
     env: &svapna_agent::workspace::WorkspaceEnv,
     store: &Store,
     hub: &ChatHub,
     chat: &ChatId,
     params: &ReviewDiffParams,
-) -> Result<ReviewDiffResult, ChatError> {
+    claimed: bool,
+) -> Result<Option<ReviewDiffResult>, ChatError> {
     use svapna_protocol::WorkspaceState;
     let read_only = store.read_workspace(chat)?.is_some_and(|r| {
         matches!(
@@ -3985,13 +3986,15 @@ fn read_diff(
         (card.base_commit.as_deref(), &card.head_commit),
         &params.path,
         params.reveal.unwrap_or(false),
+        claimed,
     ) {
-        Ok(Some(diff)) => Ok(diff),
+        Ok(Some(diff)) => Ok(Some(diff)),
         Ok(None) => Err(ChatError::Reason(InvalidParamsReason::UnknownPath)),
         Err(WorkspaceError::Damaged { record, .. }) => {
             broadcast_workspace(hub, chat, &record);
             Err(ChatError::Reason(InvalidParamsReason::ReadOnly))
         }
+        Err(WorkspaceError::Unclaimed(_)) => Ok(None),
         Err(e) => {
             tracing::warn!(chat = %chat, error = %e, "a review card's diff could not be read");
             Err(ChatError::Internal)
@@ -3999,22 +4002,34 @@ fn read_diff(
     }
 }
 
-/// `review.diff` (O6 K4, P4): read from the card's commits, so it takes no claim and runs beside the next task.
+/// `review.diff` (O6 K4, P4): read from the card's commits, so it runs beside the next task and claims the chat only to restore or mark a clone that fails its checks.
 pub async fn review_diff(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
     let p: ReviewDiffParams = params_as(params)?;
     let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
     known(shared, &id).await?;
-    let shared = Arc::clone(shared);
-    let diff = blocking(move || {
-        read_diff(
-            &workspaces::env(&shared),
-            &shared.store,
-            &shared.chats,
-            &id,
-            &p,
-        )
-    })
-    .await??;
+    let p = Arc::new(p);
+    let read = |claimed| {
+        let (shared, id, p) = (Arc::clone(shared), id.clone(), Arc::clone(&p));
+        blocking(move || {
+            let env = workspaces::env(&shared);
+            read_diff(&env, &shared.store, &shared.chats, &id, &p, claimed)
+        })
+    };
+    let mut diff = read(false).await??;
+    if diff.is_none() {
+        let hub = Arc::clone(&shared.chats);
+        let Ok(claim) = hub.claim_bring(&id) else {
+            tracing::warn!(chat = %id, "the clone failed a check while the chat was busy, so a review card's diff was not read");
+            return Err(ChatError::Internal);
+        };
+        let _release = Release {
+            hub,
+            chat: id.clone(),
+            claim,
+        };
+        diff = read(true).await??;
+    }
+    let diff = diff.ok_or(ChatError::Internal)?;
     serde_json::to_value(diff).map_err(|_| ChatError::Internal)
 }
 
