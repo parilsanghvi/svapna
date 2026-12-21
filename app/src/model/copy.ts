@@ -1054,8 +1054,6 @@ export const ONBOARDING_COPY = {
   noMessagesAfter: ". It doesn't take messages.",
   listing: "svapna gave the setup run a list of the project's files",
   lastCall: "svapna told the setup run to finish its draft",
-  limit:
-    "The setup run ended without a draft. You can run it again from this project's settings.",
   nothing:
     "svapna found nothing to suggest for this project. You can still set it up by hand.",
 };

@@ -95,7 +95,7 @@ O9 changes no daemon behaviour. The one exception it asks about is the rules lis
 
 - **B1 Name** (O7 H9). A chat of kind `onboarding` is named "Setting up checks" in the sidebar and its header.
 - **B2 No composer** (O7 H3, H4). Its composer and mode indicator are replaced by a line saying the chat drafts checks and doesn't take messages. Stop (Esc, `chat.cancel`) works while it runs (O7 H7). No task actions show: O7's Antigravity fix 9 has Mark done, Close task, Discard and bring-back answer `onboardingChat` there (Fable, 18 Dec; Paril may veto, O9-Q15, updated by that fix).
-- **B3 Notes.** `onboardingListing` and `onboardingLastCall` notes show as quiet lines, never their model text (O7 P3; as P2.6 T2 does for `reminder`). An `onboardingLimit` stop shows B-6 (Antigravity finding, Fable 18 Dec; Paril may veto).
+- **B3 Notes.** `onboardingListing` and `onboardingLastCall` notes show as quiet lines, never their model text (O7 P3; as P2.6 T2 does for `reminder`). An `onboardingLimit` stop shows the daemon's own message, which is B-6 for a run that ended without a draft (O7 R9) and B-6a for one that couldn't start (O7 H10); the window holds neither string (coder's question, Fable 21 Dec; Paril may veto) (Antigravity finding, Fable 18 Dec; Paril may veto).
 - **B4 The proposal.** An `onboardingProposal` event (O7 P4) shows as a row: one line counting what was drafted (B-4 with B-4a's item names, or B-4b when the proposal is empty) and a "Review the draft" button that opens the form (F) for that proposal. It can be opened any number of times (O7 W1). In B-4's count, zero counts are left out, and the items are joined by a comma and a space in B-4a's order, as O7 T7's display line does (test agent's question, Fable 18 Dec; Paril may veto).
 
 ### The form (F)
@@ -427,7 +427,8 @@ Every new user-facing string. `<…>` is filled in and escaped (E1). "Source" na
 | B-4a | Counts | <n> tests · <n> constraints · <n> test-file patterns · <n> check-config patterns · <n> critical paths · an install command · <n> ignored-file patterns | |
 | B-4b | Empty draft | svapna found nothing to suggest for this project. You can still set it up by hand. | |
 | B-5 | Button | Review the draft | |
-| B-6 | Stop, `onboardingLimit` | The setup run ended without a draft. You can run it again from this project's settings. | O7 R9 |
+| B-6 | Stop, `onboardingLimit`, sent by the daemon | The setup run ended without a draft. You can run it again from this project's settings. | O7 R9 |
+| B-6a | Stop, the run couldn't start, sent by the daemon | The setup run couldn't start. You can run it again from this project's settings. | O7 H10 |
 | F-1 | Form title | Settings drafted for <project> | |
 | F-2 | Item mark | suggested by svapna | deep dive 2 |
 | F-3 | Item buttons | Edit · Remove · Add your own | |
