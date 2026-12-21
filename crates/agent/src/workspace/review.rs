@@ -13,8 +13,8 @@ use svapna_protocol::{
 use svapna_store::{ChatId, Store, StoreError};
 
 use super::bring::{
-    BROUGHT_TYPE, BringError, Finished, HELD_TYPE, STARTED_TYPE, ids_of, now_text, strings_of,
-    to_map, type_of, waiting,
+    BROUGHT_TYPE, BringError, Finished, HELD_TYPE, STARTED_TYPE, brought_back_tasks, ids_of,
+    now_text, strings_of, to_map, type_of, waiting,
 };
 use super::commit::whole_change;
 use super::{ChangedPath, risky_paths};
@@ -687,6 +687,12 @@ pub fn answered(store: &Store, card: &StoredCard, answer: ReviewAnswer) -> Map<S
     }))
 }
 
+/// Whether the record is a Bring back answer (D3).
+pub(super) fn answers_bring_back(record: &Map<String, Value>) -> bool {
+    type_of(record) == Some(REVIEW_ANSWERED_TYPE)
+        && record.get("answer").and_then(Value::as_str) == Some(BROUGHT)
+}
+
 /// The event of a `reviewAnswered` record (D4, R2).
 #[must_use]
 pub fn answered_event(record: &Map<String, Value>) -> Option<ChatEvent> {
@@ -737,7 +743,7 @@ pub struct UnfinishedAnswer {
     pub risky_paths: Vec<String>,
 }
 
-/// R1: each Bring back answer that no bring-back record follows and no later answer replaces. Blocking.
+/// R1: each Bring back answer that no bring-back record follows, no later answer replaces, and whose tasks all still wait. Blocking.
 /// # Errors
 /// A store failure.
 pub fn unfinished_answers(
@@ -765,10 +771,13 @@ pub fn unfinished_answers(
             _ => {}
         }
     }
+    let brought = brought_back_tasks(&tasks);
     open.retain(|a| {
         a.task_ids.iter().all(|id| {
-            book.covered(id)
-                .is_some_and(|last| last.card_id == a.card_id)
+            !brought.contains(id)
+                && book
+                    .covered(id)
+                    .is_some_and(|last| last.card_id == a.card_id)
         })
     });
     Ok(open)
