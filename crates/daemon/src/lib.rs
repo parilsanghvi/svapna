@@ -402,6 +402,12 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
     let mut stopping = shared.shutdown.subscribe();
     let repair_shared = Arc::clone(&shared);
     let resumes = tokio::task::spawn_blocking(move || {
+        // O7 H10: before a cut-off clone is marked failed, so its onboarding chat still counts as never started.
+        let resumes = chats::repair_all(
+            &repair_shared.store,
+            &repair_shared.chats,
+            &repair_shared.config,
+        );
         // P2.2 Y9: a chat found preparing counts as a failed attempt, before any client sees it.
         let failed = svapna_agent::workspace::recover_at_start(
             &workspaces::env(&repair_shared),
@@ -410,11 +416,6 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         if failed > 0 {
             tracing::info!(chats = failed, "interrupted clones were marked failed");
         }
-        let resumes = chats::repair_all(
-            &repair_shared.store,
-            &repair_shared.chats,
-            &repair_shared.config,
-        );
         // P2.8 W5: a write cut off by a crash is finished or put back before any client sees the chat.
         chats::repair_bring_backs(
             &workspaces::env(&repair_shared),
