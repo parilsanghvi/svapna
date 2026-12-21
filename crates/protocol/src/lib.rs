@@ -15,9 +15,9 @@ mod workspace;
 pub use auto::{
     AUTO_NOTICE_VERSION, AUTO_RELEASED, AutoAvailability, AutoClass, AutoDegraded,
     AutoNoticeAcknowledgeParams, AutoNoticeAcknowledgeResult, AutoNoticeStatusParams, AutoOutcome,
-    AutoStage, BlockEntry, ChatAutoDegradedParams, DiffAgainst, DiffEntry, JudgeCause, JudgeUsage,
-    PermissionScriptTextParams, PermissionScriptTextResult, PromptStop, RoleUsage, ScriptPin,
-    ScriptView, TaskUsage, Unheld,
+    AutoStage, BlockEntry, ChatAutoDegradedParams, CompletionJudgeUsage, DiffAgainst, DiffEntry,
+    JudgeCause, JudgeUsage, PermissionScriptTextParams, PermissionScriptTextResult, PromptStop,
+    RoleUsage, ScriptPin, ScriptView, TaskUsage, Unheld,
 };
 pub use chat::{
     BringBackHeldReason, ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult,
@@ -37,10 +37,11 @@ pub use envelope::{
 };
 pub use error::ErrorCode;
 pub use gate::{
-    GateAnswerParams, GateAnswerResult, GateCardAnswer, GateCause, GateChange, GateCheck,
-    GateCheckResult, GateConfigEdit, GateFailed, GateFlag, GateLayer, GateLayerKind,
-    GateLayerState, GateNotRunReason, GatePathStatus, GatePlan, GateResult, GateSurface,
-    GateSurfaceClass, PromptGateCheck, TaskGate,
+    CompletionCause, CompletionResult, CompletionSource, CompletionVerdict, GateAnswerParams,
+    GateAnswerResult, GateCardAnswer, GateCause, GateChange, GateCheck, GateCheckResult,
+    GateConfigEdit, GateFailed, GateFlag, GateLayer, GateLayerKind, GateLayerState,
+    GateNotRunReason, GatePathStatus, GatePlan, GateResult, GateSurface, GateSurfaceClass,
+    PromptGateCheck, TaskGate,
 };
 pub use permission::{
     ChatMode, ChatSetModeParams, ChatSetModeResult, PermissionAnswer, PermissionAnswerParams,

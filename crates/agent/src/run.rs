@@ -1,6 +1,7 @@
 //! The agent loop (P1.4 L1 to L7, H1 to H8; P2.4 L1 to L10, A1 to A7, N1 to N4); every event is stored before it is sent (N3).
 
 mod call;
+mod completion;
 mod escalate;
 mod gate;
 mod onboarding;
@@ -264,6 +265,8 @@ pub struct RunServices {
     pub workspace_env: WorkspaceEnv,
     /// The judge and Auto's test inputs (A3).
     pub auto: crate::auto::AutoServices,
+    /// The gate's completion judge (O5 L5).
+    pub completion: Arc<svapna_judge::CompletionJudge>,
     /// The gate's test hooks (O3).
     pub gate: crate::gate::GateSeams,
 }
@@ -1070,8 +1073,12 @@ impl Loop {
                     provider,
                 } => {
                     self.flush(&id, &mut pending).await?;
-                    let text = open_text.remove(&part_index).unwrap_or_default();
-                    self.part_end(&id, part_index, text, provider).await?;
+                    let text = open_text.remove(&part_index);
+                    // An empty part with no provider value is not stored, so no empty turn is replayed (L3).
+                    if text.is_some() || provider.is_some() {
+                        let text = text.unwrap_or_default();
+                        self.part_end(&id, part_index, text, provider).await?;
+                    }
                 }
                 Event::ToolCall {
                     part_index,
@@ -1462,11 +1469,12 @@ impl Loop {
         let task_gate = gates::task_gate(book, &self.rec.task_id, pass);
         let gate_mirror = gates::mirror(book, &self.rec.task_id, pass);
         let denied_layers = gates::denied_layers(book, &self.rec.task_id, pass);
+        let completion_answers = book.completion_answers(&self.rec.task_id);
         gates::floor(&FloorInput {
             guard: pass.and_then(|p| p.guard.as_ref()),
             failed_runs: book.failed_runs(&self.rec.task_id),
             denied_layers: &denied_layers,
-            completion_answers: &[],
+            completion_answers: &completion_answers,
             changed_by_checks: pass.map_or(&[], |p| &p.changed_by_checks),
         });
         let at = self.rec.now_rfc3339();

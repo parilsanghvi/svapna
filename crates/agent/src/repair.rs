@@ -223,10 +223,8 @@ fn answer_gate(
     }
     let failure = end
         .filter(|e| e.result == GateResult::Failed)
-        .and_then(gate::rebuilt_failure);
-    if let Some((text, display)) = failure {
-        let mut stored = Map::new();
-        stored.insert(gate::GATE_FIELD.to_owned(), Value::from(gate::MARK_FAILED));
+        .and_then(|e| Some((gate::rebuilt_failure(e)?, gate::failure_fields(e))));
+    if let Some(((text, display), stored)) = failure {
         r.shown_result(
             call_id,
             name,

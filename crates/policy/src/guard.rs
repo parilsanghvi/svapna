@@ -8,7 +8,8 @@ use crate::glob::{Glob, validate_repo_glob};
 use crate::path::{is_sep, key_of, parse_absolute, trimmed};
 
 /// How a path differs from the task's start commit; a rename is a delete and an add (I1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ChangeStatus {
     Added,
     Modified,

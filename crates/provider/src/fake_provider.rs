@@ -307,17 +307,32 @@ impl Provider for FakeProvider {
                 Some(FakeStep::Chat(chat)) => {
                     let mut events = Vec::new();
                     for (index, part) in chat.parts.into_iter().enumerate() {
-                        if let Part::Text { text, provider } = part {
-                            if !text.is_empty() {
-                                events.push(Event::TextDelta {
+                        match part {
+                            Part::Text { text, provider } => {
+                                if !text.is_empty() {
+                                    events.push(Event::TextDelta {
+                                        part_index: index,
+                                        text,
+                                    });
+                                }
+                                events.push(Event::PartEnd {
                                     part_index: index,
-                                    text,
+                                    provider,
                                 });
                             }
-                            events.push(Event::PartEnd {
-                                part_index: index,
+                            Part::ToolCall {
+                                call_id,
+                                name,
+                                args,
                                 provider,
-                            });
+                            } => events.push(Event::ToolCall {
+                                part_index: index,
+                                call_id,
+                                name,
+                                args,
+                                provider,
+                            }),
+                            Part::ToolResult { .. } => {}
                         }
                     }
                     let mut final_usage = chat.usage;

@@ -36,9 +36,9 @@ pub enum ConfigWarning {
         /// The dotted key.
         key: String,
     },
-    /// `models.judgeStrong` names a model that can't chat (R3).
+    /// The role names a model that can't chat (R3, O5 R3).
     NotAChatModel {
-        /// The dotted key: `models.judgeStrong`.
+        /// The dotted key.
         key: String,
     },
 }
