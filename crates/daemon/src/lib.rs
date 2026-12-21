@@ -493,6 +493,8 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         }
     }
 
+    // O6 S1: the pipe is held until every review step ends; the process would wait for them anyway.
+    shared.chats.wait_reviews_done().await;
     // L3: stop accepting, close every connection, delete the token, exit 0.
     drop(listener);
     let _ = tokio::time::timeout(CLOSE_WAIT, async {

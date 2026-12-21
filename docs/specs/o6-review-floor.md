@@ -63,7 +63,7 @@ The pure function's input, type sketch: `{ changes: [{ path, status }], cloneRoo
 
 Q7 (a): layers 3 to 5, then the commit, then layer 6, then bring-back.
 
-- **S1 Replaces B1's call.** Where P2.8 B1 calls `bring_back` with `Closed` (after a run ends `Finished`, and after Mark done with a commit, `crates/daemon/src/chats.rs`), the daemon runs the review step instead, under the same conditions: a task closed as done with a commit, in a chat with a ready clone.
+- **S1 Replaces B1's call.** Where P2.8 B1 calls `bring_back` with `Closed` (after a run ends `Finished`, and after Mark done with a commit, `crates/daemon/src/chats.rs`), the daemon runs the review step instead, under the same conditions: a task closed as done with a commit, in a chat with a ready clone. The step runs after the run's lock is released, so on Quit or `replace` a stopping daemon holds its pipe until every such step ends, and the next daemon's repair (R) never runs beside one (found in CI, 21 Dec; Paril may veto).
 - **S2 Waiting tasks.** The waiting tasks are P2.8's: the finished tasks with a commit after the last brought-back one, not brought back, in order (B2, B4; `waiting` in `bring.rs`).
 - **S3 Alone at `auto`.** When the closing task is the only waiting task and its floor is `auto`, P2.8 B1 runs exactly as today: `bring_back` with `Closed`, and G7 still holds a risky path (U7).
 - **S4 Otherwise, the union.** The step computes the union floor over every waiting task (U2).
