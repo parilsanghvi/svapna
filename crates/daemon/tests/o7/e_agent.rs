@@ -9,7 +9,7 @@ use svapna_daemon_lib::provider::{GeminiOptions, MemoryKeyStore, TokioClock};
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
 
 use crate::h::*;
-use crate::h24::{Probe, hello_frame, run_with};
+use crate::h24::{Probe, hello_frame, posix, run_with};
 use crate::support::{NoJitter, canary_key};
 
 /// T-O7-13: a process in the agent's job that sends `onboarding.start` gets -32004 with a null id, and nothing is created (G1, P2.4 C1).
@@ -42,14 +42,16 @@ async fn t13_agent_process_cannot_start() {
     assert_eq!(l.requests(), 2, "the plain chat's two");
 }
 
-/// T-O7-15: an onboarding clone holds the uncommitted edit and the new file but none of the ignored files the config lists, which a plain chat's clone gets; the listing names the new file (G6).
+/// T-O7-15: an onboarding clone holds the uncommitted edit and the new file, but the project's install and copy list, which a plain chat's clone gets, are skipped; the listing names the new file (G6, O2 F4).
 #[tokio::test]
 async fn t15_clone_takes_no_config() {
     let l = L::new("t15");
     let mut c = l.d.ready().await;
     let (first, project) = new_chat(&mut c, &l.w.repo).await;
     settled(&l.d, &first).await;
-    let changes = json!({ "copyIgnored": [".env.local", "cache/**"], "install": "exit 7" });
+    let marker = l.w.base.join("installs.txt");
+    let install = format!("echo ran >> {}", posix(&marker));
+    let changes = json!({ "copyIgnored": [".env.local", "cache/**"], "install": install });
     let config = config_with(&mut c, &project, &changes).await;
     let _ = set_config(&mut c, &project, config).await;
     let (plain, _) = new_chat(&mut c, &l.w.repo).await;
@@ -65,7 +67,17 @@ async fn t15_clone_takes_no_config() {
         let edited = std::fs::read_to_string(clone.join("src/b.js")).expect("b.js");
         assert_eq!(edited, "// b, edited\n");
         assert!(clone.join("src/new.js").exists());
+        let log = l.d.log(id);
+        let installs = of(&log, "install");
+        assert_eq!(installs.len(), usize::from(copied), "{installs:?}");
+        let record = std::fs::read(l.d.chat_dir(id).join("workspace.json")).expect("workspace");
+        let record: Value = serde_json::from_slice(&record).expect("json");
+        for name in ["install", "copiedItems"] {
+            assert_eq!(record.get(name).is_some(), copied, "{name}: {record}");
+        }
     }
+    let ran = std::fs::read_to_string(&marker).expect("the plain chat's install");
+    assert_eq!(ran.lines().count(), 1, "{ran}");
     let listing = l.d.messages(&chat)[0].clone();
     assert_eq!(listing["kind"], "onboardingListing");
     assert!(listing.to_string().contains("new.js"), "{listing}");

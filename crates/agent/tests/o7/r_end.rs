@@ -343,6 +343,36 @@ async fn t40_repeated_failure_copy() {
     ran.stopped("repeatedToolFailure", "stopped", 3);
 }
 
+/// T-O7-38 (R9): a third identical refused proposal on the last call stops the run as `repeatedToolFailure`, not `onboardingLimit`; two of them, or a third that differs, end at the limit.
+#[tokio::test]
+async fn t38_a_third_refusal_on_the_last_call() {
+    let w = W::r("t38third");
+    let bad = |n| pr(pbad(n));
+    let tripped = [
+        [warm(5), vec![one(bad(1)), one(bad(1)), one(bad(1))]].concat(),
+        [warm(7), vec![calls([bad(1), bad(1), bad(1)])]].concat(),
+    ];
+    for script in tripped {
+        let ran = w.ob(script).await;
+        let (kind, message) = ran.error();
+        assert_eq!(kind, "repeatedToolFailure");
+        let args = pbad(1).to_string();
+        assert_eq!(
+            message,
+            onboarding_repeated_failure("propose_project_config", &args)
+        );
+        fits_the_chat(&message);
+        ran.stopped("repeatedToolFailure", "stopped", 8);
+    }
+    let limited = [
+        [warm(6), vec![one(bad(1)), one(bad(1))]].concat(),
+        [warm(5), vec![one(bad(1)), one(bad(1)), one(bad(2))]].concat(),
+    ];
+    for script in limited {
+        w.ob(script).await.limit(8);
+    }
+}
+
 /// T-O7-40, stop copy: no provider error's copy tells the user to write, and copy that never did is unchanged.
 #[test]
 fn t40_every_provider_copy() {
