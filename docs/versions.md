@@ -115,6 +115,7 @@ Still to check live (TODO). Each result goes into the table above, with its sour
 - Whether thought signatures arrive on streamed function calls and on text.
 - The documented finish and block reasons (E6), including the missing-thought-signature literal (V21; the table uses `MISSING_THOUGHT_SIGNATURE` until confirmed): compare with `FINISH_REASONS` in `crates/provider/src/gemini/response.rs`.
 - `gemini-4-hydrogen`'s context size and free-tier TPM (Paril reads the limits in AI Studio), and whether Gemini's model metadata gives the context size (D4). Until they are filled in, the capability table in `crates/provider/src/gemini/model.rs` has both unknown, so no pre-send TPM check runs for it unless `providers.gemini.input_tpm."gemini-4-hydrogen"` is set.
+- Whether Gemini accepts a model turn holding one empty text part, which a judge's re-ask sends back when the answer was only that (A2 S4, O5 K6). If it refuses, the re-ask ends `invalidRequest`. Checked at the next approved live run.
 - The docs page that labels `streamGenerateContent` "legacy", and the date it was read (G1).
 - Deferred with summarising: whether summarising old turns invalidates signatures.
 
