@@ -3,9 +3,15 @@ import { useEffect, useState } from "react";
 import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ReadOnlyReason } from "../generated/ReadOnlyReason";
 import type { WorkspaceState } from "../generated/WorkspaceState";
+import type { CopySkip } from "../generated/CopySkip";
+import type { IgnoredCopyReport } from "../generated/IgnoredCopyReport";
+import type { InstallResult } from "../generated/InstallResult";
 import {
+  INSTALL_COPY,
   SKIP_COPY,
   WORKSPACE_COPY,
+  flagsCopy,
+  installCopy,
   readOnlyCopy,
   reportCopy,
 } from "../model/copy";
@@ -77,6 +83,111 @@ function Command({ text }: { text: string }) {
   );
 }
 
+function Skips({ skipped }: { skipped: CopySkip[] }) {
+  if (skipped.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      {WORKSPACE_COPY.skipped}
+      <ul>
+        {skipped.map((k) => (
+          <li key={`${k.path}:${k.reason}`}>
+            <code>
+              <Escaped text={k.path} />
+            </code>{" "}
+            ({SKIP_COPY[k.reason]})
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+// O9 I3: what the install changed or what svapna put back, and the flags it raised.
+function InstallDetails({ r }: { r: InstallResult }) {
+  const lists = [
+    {
+      title: INSTALL_COPY.changed,
+      paths: r.changed,
+      more: r.changedMore,
+    },
+    { title: INSTALL_COPY.reset, paths: r.reset, more: r.resetMore },
+  ].filter((l) => l.paths.length + l.more > 0);
+  return (
+    <>
+      {lists.map((l) => (
+        <div key={l.title} className="ws-skipped">
+          {l.title}
+          <ul>
+            {l.paths.map((p) => (
+              <li key={p.path}>
+                <code>
+                  <Escaped text={p.path} />
+                </code>
+              </li>
+            ))}
+          </ul>
+          {l.more > 0 && <div>{INSTALL_COPY.more(l.more)}</div>}
+        </div>
+      ))}
+      {r.flags.length > 0 && <div>{flagsCopy(r.flags)}</div>}
+    </>
+  );
+}
+
+// O9 I4: the ignored files copied in, and what was left out.
+function IgnoredDetails({ r }: { r: IgnoredCopyReport }) {
+  if (r.held) {
+    return <div className="ws-skipped">{INSTALL_COPY.copyHeld}</div>;
+  }
+  return (
+    <div className="ws-skipped">
+      <div>{INSTALL_COPY.copied(r.copied, r.bytes)}</div>
+      {r.timedOut && <div>{INSTALL_COPY.copyTimedOut}</div>}
+      <Skips skipped={r.skipped} />
+      {r.capSkipped > 0 && <div>{INSTALL_COPY.capped(r.capSkipped)}</div>}
+      {r.more > 0 && <div>{INSTALL_COPY.more(r.more)}</div>}
+    </div>
+  );
+}
+
+// O9 I2: a quiet line for how the install ended; a failed workspace can only read, so there the agent can't run it.
+function InstallOutcome({
+  r,
+  readOnly,
+}: {
+  r: InstallResult;
+  readOnly: boolean;
+}) {
+  return (
+    <div className="ws-install">
+      {installCopy(r)}
+      {r.outcome !== "passed" && !readOnly && ` ${INSTALL_COPY.goesOn}`}
+    </div>
+  );
+}
+
+function Installing({ store, chatId }: { store: AppStore; chatId: string }) {
+  const connected = useAppState(store, (s) => s.connection === "connected");
+  const stopping = useAppState(store, (s) => s.installStops[chatId] === true);
+  return (
+    <div className="ws-line">
+      {INSTALL_COPY.installing}{" "}
+      <button
+        type="button"
+        className="ws-toggle"
+        disabled={!connected || stopping}
+        onClick={() => {
+          void store.stopInstall(chatId);
+        }}
+      >
+        {INSTALL_COPY.stop}
+      </button>
+    </div>
+  );
+}
+
 function Details({
   w,
   commits,
@@ -113,19 +224,11 @@ function Details({
       )}
       {skipped.length > 0 && (
         <div className="ws-skipped">
-          {WORKSPACE_COPY.skipped}
-          <ul>
-            {skipped.map((k) => (
-              <li key={`${k.path}:${k.reason}`}>
-                <code>
-                  <Escaped text={k.path} />
-                </code>{" "}
-                ({SKIP_COPY[k.reason]})
-              </li>
-            ))}
-          </ul>
+          <Skips skipped={skipped} />
         </div>
       )}
+      {w.report?.ignored != null && <IgnoredDetails r={w.report.ignored} />}
+      {w.install != null && <InstallDetails r={w.install} />}
       {fetch !== null && (
         <div className="ws-bring-back">
           <p>{WORKSPACE_COPY.bringBack}</p>
@@ -170,6 +273,9 @@ export function WorkspaceLine({
     (s) => s.views[chatId]?.taskCommits ?? EMPTY,
   );
   const state = w?.state ?? listed;
+  if (state === "preparing" && w?.stage === "installing") {
+    return <Installing store={store} chatId={chatId} />;
+  }
   if (state === "preparing") {
     return <div className="ws-line">{WORKSPACE_COPY.preparing}</div>;
   }
@@ -186,6 +292,7 @@ export function WorkspaceLine({
               <Escaped text={w.message} />
             </div>
           )}
+        {w?.install != null && <InstallOutcome r={w.install} readOnly />}
       </div>
     );
   }
@@ -230,6 +337,7 @@ export function WorkspaceLine({
       >
         {open ? WORKSPACE_COPY.hide : WORKSPACE_COPY.details}
       </button>
+      {w.install != null && <InstallOutcome r={w.install} readOnly={false} />}
       {open && <Details w={w} commits={commits} />}
     </div>
   );
