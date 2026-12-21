@@ -1,21 +1,30 @@
-//! A taken tree's changed files as text, for the completion judge (O5 I8, I9).
+//! Changed files as text, for the completion judge (O5 I8, I9) and the review card (O6 K4).
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 
 use svapna_judge::FileContent;
+use svapna_policy::is_secret_path;
+use svapna_protocol::ReviewDiffResult;
 use svapna_store::{ChatId, Store};
 
-use super::commit::{InClone, RawLine, TakenTree, io_error};
+use super::commit::{InClone, PATCH_DIFF, RawLine, TakenTree, changed_paths, io_error};
 use super::fsops::TempFile;
 use super::git::{At, Call};
 use super::{WorkspaceEnv, WorkspaceError};
 use crate::auto::scripts::{MAX_TEXT, is_binary};
 use crate::cancel::CancelToken;
+use crate::gate::change_wire;
 
 /// The most blob bytes one read holds in memory, a single larger blob aside.
 const READ_GROUP: usize = 64 * 1024 * 1024;
+
+/// How far into a file git itself looks for the NUL byte that makes it binary (O6 K4).
+const BINARY_LOOK: u64 = 8_000;
+
+/// The most diff text `review.diff` answers, in bytes (O6 K4).
+const MAX_DIFF_TEXT: usize = 262_144;
 
 /// One side of a changed file.
 struct Side {
@@ -185,6 +194,70 @@ impl InClone<'_> {
         Ok(tree.text())
     }
 
+    /// The first `limit` bytes a call prints.
+    fn first_bytes(
+        &self,
+        at: At<'_>,
+        call: Call<'_>,
+        limit: u64,
+        what: &str,
+    ) -> Result<Vec<u8>, WorkspaceError> {
+        let out = TempFile::new(&self.env.tmp(), b"").map_err(|e| io_error(&e))?;
+        self.must(at, call.stdout(out.path()), what)?;
+        let mut bytes = Vec::new();
+        File::open(out.path())
+            .and_then(|file| file.take(limit).read_to_end(&mut bytes))
+            .map_err(|e| io_error(&e))?;
+        Ok(bytes)
+    }
+
+    /// Whether either side has a NUL byte where git looks for one, whatever `.gitattributes` says (O6 K4); a submodule has no bytes.
+    fn has_nul(&self, file: &Changed) -> Result<bool, WorkspaceError> {
+        for side in file.sides().filter(|s| s.mode != "160000") {
+            let bytes = self.first_bytes(
+                self.at(),
+                Call::new(["cat-file", "blob", &side.blob]),
+                BINARY_LOOK,
+                "a changed file could not be read",
+            )?;
+            if bytes.contains(&0) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// One listed path's diff as git prints it, and whether it was cut (O6 K4).
+    fn path_diff(
+        &self,
+        from: &str,
+        to: &str,
+        (meta, path): &RawLine,
+    ) -> Result<(String, bool), WorkspaceError> {
+        let index = TempFile::new(&self.env.tmp(), b"").map_err(|e| io_error(&e))?;
+        // With no index, no later `.gitattributes` is read either.
+        std::fs::remove_file(index.path()).map_err(|e| io_error(&e))?;
+        let status = meta.rsplit(' ').next().and_then(|s| s.get(..1));
+        // A literal path also names everything under it, which only ever has the opposite status.
+        let only = format!("--diff-filter={}", status.unwrap_or("M"));
+        let mut args = vec!["--literal-pathspecs", "diff-tree", "-r", "--text", &only];
+        args.extend(PATCH_DIFF.iter().filter(|a| **a != "--binary"));
+        args.extend([from, to, "--", path]);
+        let bytes = self.first_bytes(
+            At::Clone {
+                root: &self.root,
+                index: Some(index.path()),
+            },
+            Call::new(args),
+            MAX_DIFF_TEXT as u64 + 4,
+            "the diff could not be made",
+        )?;
+        let mut text = String::from_utf8_lossy(&bytes).into_owned();
+        let cut = text.len() > MAX_DIFF_TEXT;
+        text.truncate(text.floor_char_boundary(MAX_DIFF_TEXT));
+        Ok((text, cut))
+    }
+
     /// The hunks and line counts of `files`, by path; trees of only these files are compared, so no path is ever a pathspec (I8).
     fn patches(&self, files: &[&Changed]) -> Result<HashMap<String, FileContent>, WorkspaceError> {
         if files.is_empty() {
@@ -320,4 +393,53 @@ pub(crate) fn changed_text(
     );
     out.extend(binary.iter().map(|c| (c.path.clone(), FileContent::Binary)));
     Ok(out)
+}
+
+/// `path`'s diff between a review card's two commits, never the work tree; `None` when the change doesn't list exactly that path (O6 K4). Blocking.
+/// # Errors
+/// [`WorkspaceError`]'s variants are the failures.
+pub fn review_diff(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    (base, head): (Option<&str>, &str),
+    path: &str,
+    reveal: bool,
+) -> Result<Option<ReviewDiffResult>, WorkspaceError> {
+    let mut op = InClone::open(env, store, chat)?;
+    let mut needed = vec![head];
+    needed.extend(base);
+    op.guard(&needed)?;
+    let from = op.tree_of(base)?;
+    let listed = op
+        .raw_diff(&from, head, "the changes could not be listed")?
+        .into_iter()
+        .find(|(_, p)| p == path);
+    let Some(line) = listed else {
+        return Ok(None);
+    };
+    let change = changed_paths(std::slice::from_ref(&line))
+        .first()
+        .map(change_wire)
+        .ok_or_else(|| unreadable("a change"))?;
+    let secret = is_secret_path(path);
+    let mut result = ReviewDiffResult {
+        path: change.path,
+        status: change.status,
+        text: None,
+        binary: false,
+        secret,
+        cut: false,
+    };
+    if secret && !reveal {
+        return Ok(Some(result));
+    }
+    let file = Changed::of(line.clone()).ok_or_else(|| unreadable("a change"))?;
+    result.binary = op.has_nul(&file)?;
+    if !result.binary {
+        let (text, cut) = op.path_diff(&from, head, &line)?;
+        result.text = Some(text);
+        result.cut = cut;
+    }
+    Ok(Some(result))
 }

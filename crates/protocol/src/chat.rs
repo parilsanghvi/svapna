@@ -14,7 +14,8 @@ use crate::gate::{
     TaskGate,
 };
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
-use crate::project_config::ProjectConfigProposal;
+use crate::project_config::{ProjectConfigProposal, ReviewLevel};
+use crate::review::{ReviewAnswer, ReviewCardTask, ReviewReason, ReviewSection, TaskReview};
 use crate::workspace::{TaskFlag, WorkspaceState};
 
 /// Params of `chat.create` (M1): the folder the chat works in.
@@ -146,6 +147,12 @@ pub struct ChatInfo {
     /// The chat's mode when the pending prompt was raised (A3 P10).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_ask_mode: Option<ChatMode>,
+    /// The pending review card's id, while one waits (O6 W1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_review_id: Option<String>,
+    /// The chat's mode when that card was stored (O6 W1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_review_mode: Option<ChatMode>,
 }
 
 /// The shell commands and checks run in (O7 P2, P2.3 B2).
@@ -547,6 +554,12 @@ pub struct ChatStateChangedParams {
     /// The chat's mode when the pending prompt was raised (A3 P10).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_ask_mode: Option<ChatMode>,
+    /// The pending review card's id, while one waits (O6 W1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_review_id: Option<String>,
+    /// The chat's mode when that card was stored (O6 W1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_review_mode: Option<ChatMode>,
 }
 
 /// Params of `chat.toolResult` (P1.6 I5).
@@ -881,6 +894,9 @@ pub enum ChatEvent {
         /// The task's model usage, agent and judge apart (A3 U2).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         usage: Option<TaskUsage>,
+        /// The task's review level and why; present exactly when it has a commit (O6 D1, P1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        review: Option<TaskReview>,
     },
     /// A task's changes were discarded: the discard's commit point (P2.5 X4).
     TaskDiscarded {
@@ -918,6 +934,35 @@ pub enum ChatEvent {
         /// The folder holding files svapna found changed while putting the checkout back, saved before the restore (Q2).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         saved_to: Option<String>,
+    },
+    /// Finished tasks wait for the user's review before they reach the user's folder; the chat's newest unanswered card is the pending one (O6 K1, U1).
+    ReviewCard {
+        /// The card, answered with `review.answer`.
+        card_id: String,
+        /// The tasks it covers, in order.
+        task_ids: Vec<String>,
+        /// Where its whole change starts; absent when the clone began empty.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_commit: Option<String>,
+        /// Where its whole change ends: its newest task's commit.
+        head_commit: String,
+        /// The chat's mode when the card was stored.
+        mode: ChatMode,
+        /// The review level of the tasks together.
+        level: ReviewLevel,
+        /// Every reason for it, in the table's order.
+        reasons: Vec<ReviewReason>,
+        /// The tasks, in order.
+        tasks: Vec<ReviewCardTask>,
+        /// The whole change's paths by section.
+        sections: Vec<ReviewSection>,
+    },
+    /// The user answered a review card (O6 D4).
+    ReviewCardAnswered {
+        /// The card.
+        card_id: String,
+        /// The answer.
+        answer: ReviewAnswer,
     },
     /// An onboarding run drafted a project config; nothing is written from it (O7 P4, W1).
     OnboardingProposal {
@@ -976,6 +1021,9 @@ pub struct TaskBringBackResult {
     /// Why they were held, when they were.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<BringBackHeldReason>,
+    /// The review card to answer first, when nothing was written because of one (O6 P5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_card_id: Option<String>,
 }
 
 /// Params of `task.markDone`, `task.close` and `task.discard` (P2.5 X2 to X4).

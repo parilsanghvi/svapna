@@ -3,6 +3,7 @@
 mod book;
 mod completion;
 mod config_edits;
+mod review;
 mod surface;
 
 use std::path::Path;
@@ -11,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Map, Value};
 use svapna_policy::GuardResult;
 use svapna_protocol::{
-    ChatEvent, GateChange, GateCheck, GateCheckResult, GateLayer, GateLayerKind, GateLayerState,
+    ChatEvent, GateCheck, GateCheckResult, GateLayer, GateLayerKind, GateLayerState,
     GateNotRunReason, HarnessNoteKind,
 };
 use svapna_winsys::fsinfo;
@@ -34,8 +35,13 @@ pub use config_edits::{
     ConfigEditKind, ConfigFacts, Expected, agent_write_record, baseline_record, event_record,
     open_task_of, start_fields, writes_config,
 };
+pub use review::{
+    CloseFacts, CloseInput, CloseReview, MAX_GUARD_PATHS, REVIEW_FIELD, ReviewServices,
+    asked_review, close_review, last_asked_review,
+};
+pub(crate) use review::{ConfigNow, WholeFloor, whole_floor};
 pub(crate) use surface::change_wire;
-pub use surface::{SurfaceInput, guard, surface_wire, test_files_at_start};
+pub use surface::{SurfaceInput, guard, guard_at_commit, surface_wire, test_files_at_start};
 
 use crate::shell::{StartRefusal, display_command, flat_line};
 
@@ -342,24 +348,4 @@ impl std::fmt::Debug for GateSeams {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GateSeams").finish_non_exhaustive()
     }
-}
-
-/// What the review floor gets at a close (H3).
-#[derive(Debug, Clone, Copy)]
-pub struct FloorInput<'a> {
-    /// The closing run's guard answer.
-    pub guard: Option<&'a GuardResult>,
-    /// The task's failed runs.
-    pub failed_runs: u32,
-    /// The layers the closing run left out after a deny.
-    pub denied_layers: &'a [GateLayerKind],
-    /// The task's layer 5 answers from all its runs.
-    pub completion_answers: &'a [CompletionAnswer],
-    /// T3's paths.
-    pub changed_by_checks: &'a [GateChange],
-}
-
-/// Takes the review floor's inputs (H3); unused until O6 lands.
-pub fn floor(input: &FloorInput<'_>) {
-    let _ = input;
 }

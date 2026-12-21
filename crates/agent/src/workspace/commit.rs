@@ -90,7 +90,7 @@ fn special_entries(raw: &[RawLine]) -> Vec<(String, String)> {
 }
 
 /// The changed paths of a comparison, by its status letters (K4).
-fn changed_paths(raw: &[RawLine]) -> Vec<ChangedPath> {
+pub(super) fn changed_paths(raw: &[RawLine]) -> Vec<ChangedPath> {
     raw.iter()
         .filter_map(|(meta, path)| {
             let status = match meta.rsplit(' ').next()?.chars().next()? {
@@ -1222,6 +1222,22 @@ pub fn changed_between(
         return Ok(Vec::new());
     }
     InClone::open(env, store, chat)?.changes(from.tree(), to.tree())
+}
+
+/// The changed paths between two recorded commits, in path order, no renames, and the second one's files (O6 U2). Blocking.
+pub(super) fn whole_change(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    base: Option<&str>,
+    head: &str,
+) -> Result<(Vec<ChangedPath>, Vec<String>), WorkspaceError> {
+    let mut op = InClone::open(env, store, chat)?;
+    let mut needed = vec![head];
+    needed.extend(base);
+    op.guard(&needed)?;
+    let from = op.tree_of(base)?;
+    Ok((op.changes(&from, head)?, op.files_of(head)?))
 }
 
 #[expect(

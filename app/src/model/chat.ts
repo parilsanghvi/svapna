@@ -539,6 +539,8 @@ export function applyEvent(
       );
     case "messageStarted":
     case "cancelRequested":
+    case "reviewCard":
+    case "reviewCardAnswered":
       return v;
     case "gateStarted":
       return {

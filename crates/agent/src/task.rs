@@ -3,8 +3,8 @@
 use serde_json::{Map, Value, json};
 use svapna_protocol::{
     ChatEvent, CompletionJudgeUsage, HarnessNoteKind, JudgeUsage, RoleUsage, TaskChecks,
-    TaskClosedAs, TaskClosedBy, TaskFlag, TaskGate, TaskRunState, TaskUsage, WorkspaceKind,
-    WorkspaceState,
+    TaskClosedAs, TaskClosedBy, TaskFlag, TaskGate, TaskReview, TaskRunState, TaskUsage,
+    WorkspaceKind, WorkspaceState,
 };
 use svapna_store::{ChatId, Store, StoreError, WorkspaceRecord};
 
@@ -556,7 +556,7 @@ pub fn task_usage(store: &Store, chat: &ChatId, task_id: &str) -> Option<TaskUsa
     Some(usage)
 }
 
-/// C1 step 2's event, with the checks' results when any ran (O3 P1).
+/// C1 step 2's event, with the checks' results when any ran (O3 P1) and the review when it has a commit (O6 D1).
 #[must_use]
 pub fn finished_event(
     task_id: &str,
@@ -564,6 +564,7 @@ pub fn finished_event(
     done: &Committed,
     gate: Option<TaskGate>,
     usage: Option<TaskUsage>,
+    review: Option<TaskReview>,
 ) -> ChatEvent {
     ChatEvent::TaskFinished {
         task_id: task_id.to_owned(),
@@ -579,6 +580,7 @@ pub fn finished_event(
         gate,
         flags: done.flags.clone(),
         usage,
+        review,
     }
 }
 

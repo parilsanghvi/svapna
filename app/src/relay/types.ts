@@ -28,6 +28,8 @@ export const ALLOWED_METHODS = [
   "task.discard",
   "task.bringBack",
   "gate.answer",
+  "review.answer",
+  "review.diff",
   "provider.hasKey",
   "autoNotice.acknowledge",
   "permission.scriptText",

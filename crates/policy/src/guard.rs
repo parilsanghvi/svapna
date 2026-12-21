@@ -78,7 +78,7 @@ pub struct InvalidGateGlob {
 }
 
 /// A list of repo globs, matched against files below the clone root (M1 to M4).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct RepoGlobs(Vec<Glob>);
 
 impl RepoGlobs {
@@ -114,6 +114,10 @@ impl RepoGlobs {
                 glob.matches_below(&keys, Some(false), &mut row)
             }
         })
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 
     pub(crate) fn matches_file(&self, keys: &[String], row: &mut Vec<bool>) -> bool {
@@ -166,7 +170,7 @@ pub struct GuardResult {
 }
 
 /// The component keys of a repo-relative path, or `None` when it is malformed (C4).
-fn repo_keys(path: &str) -> Option<Vec<String>> {
+pub(crate) fn repo_keys(path: &str) -> Option<Vec<String>> {
     if path.contains([':', '\0']) {
         return None;
     }
