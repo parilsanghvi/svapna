@@ -589,7 +589,6 @@ export class AppStore {
         resubscribeAgain: false,
       }));
       void this.subscribeChat(open);
-      this.reloadReviewDiffs(open);
     }
   }
 
@@ -1758,7 +1757,7 @@ export class AppStore {
     });
   }
 
-  // O9 V4, N1: one diff at a time per file; `reveal` only from "Show this file".
+  // O9 V4, N1: one diff at a time per file, a failed one again only when the user reopens it; `reveal` only from "Show this file".
   async loadReviewDiff(
     chatId: string,
     cardId: string,
@@ -1806,17 +1805,6 @@ export class AppStore {
         ]),
       },
     });
-  }
-
-  // O9 N1: a reconnect asks again for the pending card's diffs that didn't load, never for a hidden file's text.
-  private reloadReviewDiffs(chatId: string): void {
-    const cardId = this.state.views[chatId]?.review ?? null;
-    const diffs = cardId === null ? undefined : this.state.reviewDiffs[cardId];
-    for (const [path, diff] of diffs ?? []) {
-      if (cardId !== null && diff.state === "error") {
-        void this.loadReviewDiff(chatId, cardId, path, false);
-      }
-    }
   }
 
   private hideReviewSecrets(): void {
