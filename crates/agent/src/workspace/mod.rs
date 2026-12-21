@@ -37,7 +37,8 @@ pub use delete::{
 };
 pub(crate) use fsops::same_path;
 pub use prepare::{
-    MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, init_repo, prepare, prepare_clone,
+    MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, clone_check, init_repo, prepare,
+    prepare_clone,
 };
 
 /// The `tasks.jsonl` field holding a task's start commit (T6, B2), written by P2.5.

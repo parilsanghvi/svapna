@@ -7,7 +7,7 @@ use svapna_protocol::{ChatMode, GateResult, ResumeCause, StopReason, TaskRunStat
 
 use crate::gate::{GATE_FIELD, GateBook, GateEnd, MARK_FAILED, MARK_HELD};
 use crate::records::MODEL_COPY_FIELD;
-use crate::tools::FINISH_TASK;
+use crate::tools::{FINISH_TASK, PROPOSE_PROJECT_CONFIG};
 
 /// The provider-error stops `chat.resume` also accepts (P1.6 I8).
 #[must_use]
@@ -43,6 +43,11 @@ pub enum RunStart {
     Resume {
         /// Restart for P1.5's resumes, provider error for a widened `chat.resume`.
         cause: ResumeCause,
+    },
+    /// An onboarding run's listing note, at this seq (O7 X3, H6).
+    Onboarding {
+        /// The record's seq.
+        seq: u64,
     },
 }
 
@@ -138,6 +143,12 @@ pub struct Tail {
     pub gate_ended_turn: bool,
     /// The task let to try again whose note, which starts its run, is not stored yet (O3 R9).
     pub retry_due: Option<String>,
+    /// The run's `propose_project_config` call with a stored `ok` result (O7 H6).
+    pub proposal_ok: Option<String>,
+    /// Whether the run stored its `onboardingProposal` (O7 H6).
+    pub proposed: bool,
+    /// Whether the run stored its last-call note (O7 R7).
+    pub last_call_noted: bool,
     /// The task's gate runs and cards (O3 R5).
     gate: GateBook,
     /// The gate's mark on the run's last `finish_task` result (O3 R7).
@@ -219,6 +230,12 @@ impl Tail {
     #[must_use]
     pub fn init_yes(&self) -> &[String] {
         &self.init_yes
+    }
+
+    /// Whether the last run is an onboarding run (O7 H6).
+    #[must_use]
+    pub const fn is_onboarding(&self) -> bool {
+        matches!(self.run_start, Some(RunStart::Onboarding { .. }))
     }
 
     /// Whether the last run was cut off (R1).
@@ -351,6 +368,13 @@ impl Tail {
                     self.continued_task = text("taskId");
                     self.user_since_terminal = true;
                 }
+                match record.get("kind").and_then(Value::as_str) {
+                    Some("onboardingListing") => self.start_run(RunStart::Onboarding {
+                        seq: record.get("seq").and_then(Value::as_u64).unwrap_or(0),
+                    }),
+                    Some("onboardingLastCall") => self.last_call_noted = true,
+                    _ => {}
+                }
                 if record.get("kind").and_then(Value::as_str) == Some("reminder")
                     && let Some(task) = text("taskId")
                     && !self.reminded.contains(&task)
@@ -359,6 +383,7 @@ impl Tail {
                 }
             }
             "cancelRequested" => self.user_stopped = true,
+            "onboardingProposal" => self.proposed = true,
             "messageStarted" => {
                 self.open_message = Some(OpenMessage {
                     message_id: text("messageId").unwrap_or_default(),
@@ -440,6 +465,11 @@ impl Tail {
                     {
                         self.pending_gate = None;
                     }
+                }
+                if text("name").as_deref() == Some(PROPOSE_PROJECT_CONFIG)
+                    && text("outcome").as_deref() == Some("ok")
+                {
+                    self.proposal_ok = text("callId");
                 }
                 let mark = text(GATE_FIELD);
                 // A second `finish_task` of the turn that never ran says nothing of the gate.
@@ -545,5 +575,8 @@ impl Tail {
         self.gate_ended_turn = false;
         self.gate_mark = None;
         self.retry_due = None;
+        self.proposal_ok = None;
+        self.proposed = false;
+        self.last_call_noted = false;
     }
 }

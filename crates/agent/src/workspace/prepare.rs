@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use svapna_protocol::{
-    CopyReport, CopySkip, CopySkipReason, IgnoredCopyReport, WorkspaceKind, WorkspaceState,
+    CopyReport, CopySkip, CopySkipReason, IgnoredCopyReport, ReadOnlyReason, WorkspaceKind,
+    WorkspaceState,
 };
 use svapna_store::{ChatId, CloneConfig, Store, WorkspaceRecord, rfc3339_utc};
 use svapna_winsys::fsinfo;
@@ -1106,6 +1107,15 @@ pub fn prepare(
         config: None,
     };
     prepare_clone(env, store, chat, &request, on_path)
+}
+
+/// Whether the folder would get a clone by N1's checks, with nothing made or written (O7 G2). Blocking.
+/// # Errors
+/// The reason it would be read-only.
+pub fn clone_check(env: &WorkspaceEnv, folder: &Path) -> Result<(), ReadOnlyReason> {
+    check_folder(env, env.runner().as_ref(), folder, None)
+        .map(|_| ())
+        .map_err(|ro| ro.reason)
 }
 
 /// Makes the chat's workspace: a read-only record, or a clone with the user's changes and listed ignored files copied in; `on_path` sees the `preparing` record once the clone's path is chosen (W1, Y9; O2 F, I). Blocking.

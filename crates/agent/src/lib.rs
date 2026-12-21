@@ -33,7 +33,7 @@ pub use project_config::{
     project_config_summary,
 };
 pub use prompt::{SystemPrompt, onboarding_prompt, system_prompt};
-pub use repair::{RepairSettings, repair_history, repair_tail, state_of};
+pub use repair::{RepairSettings, repair_history, repair_onboarding, repair_tail, state_of};
 pub use rules::{RulesBook, RulesError, RulesView};
 pub use run::{
     AnswerRequest, EventSink, HeldKeysSource, InitFuture, InitGit, MarkDone, MarkDoneFault,
