@@ -215,6 +215,7 @@ struct Reviewed {
     agent: Option<AgentReview>,
     summary: Option<String>,
     guard_paths: Vec<String>,
+    guard_paths_omitted: u32,
     changed_by_checks: Vec<GateChange>,
 }
 
@@ -242,6 +243,9 @@ impl Reviewed {
                 .and_then(Value::as_str)
                 .map(str::to_owned),
             guard_paths: part(review, "guardPaths")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default(),
+            guard_paths_omitted: part(review, "guardPathsOmitted")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or_default(),
             changed_by_checks: part(gate, "changedByChecks")
@@ -308,21 +312,56 @@ fn merged_reasons(
         .collect()
 }
 
-/// K2's sections of the whole change, the empty ones left out.
+/// The paths in `in_change` that any source names, and the most any one source counts, never a sum (K2).
+fn united<'a>(
+    in_change: &HashSet<&String>,
+    sources: impl IntoIterator<Item = (Vec<&'a String>, u32)>,
+) -> (HashSet<&'a String>, u32) {
+    let mut paths = HashSet::new();
+    let mut total = 0;
+    for (named, omitted) in sources {
+        let within: HashSet<&String> = named
+            .into_iter()
+            .filter(|p| in_change.contains(p))
+            .collect();
+        total = total.max(count(within.len()).saturating_add(omitted));
+        paths.extend(within);
+    }
+    (paths, total)
+}
+
+/// K2's sections of the whole change, the empty ones left out; `carried` is the shown card's.
 fn sections(
     level: ReviewLevel,
     changes: &[ChangedPath],
     whole: &WholeFloor,
     tasks: &[Reviewed],
+    carried: &[ReviewSection],
 ) -> Vec<ReviewSection> {
     use ReviewSectionKind as Kind;
+    let in_change: HashSet<&String> = changes.iter().map(|c| &c.path).collect();
     let stored_critical = tasks
         .iter()
         .flat_map(|t| &t.review.reasons)
         .filter(|r| r.row == ReviewRow::CriticalPath)
-        .flat_map(|r| r.paths.iter().flatten());
-    let critical: HashSet<&String> = whole.critical.iter().chain(stored_critical).collect();
-    let weakened: HashSet<&String> = tasks.iter().flat_map(|t| &t.guard_paths).collect();
+        .map(|r| (r.paths.iter().flatten().collect(), r.omitted.unwrap_or(0)));
+    let carried_critical = carried
+        .iter()
+        .filter(|s| s.kind == Kind::CriticalPaths)
+        .map(|s| (s.paths.iter().map(|c| &c.path).collect(), s.omitted));
+    let (critical, critical_total) = united(
+        &in_change,
+        [(whole.critical.iter().collect(), 0)]
+            .into_iter()
+            .chain(stored_critical)
+            .chain(carried_critical),
+    );
+    let (weakened, weakened_total) = united(
+        &in_change,
+        tasks
+            .iter()
+            .map(|t| (t.guard_paths.iter().collect(), t.guard_paths_omitted)),
+    );
     let surface: HashSet<&String> = whole.surface.iter().collect();
     let risky: HashSet<&String> = whole.risky.iter().collect();
     let by_checks: HashSet<&String> = tasks
@@ -341,23 +380,44 @@ fn sections(
         .collect();
     let inspect = level == ReviewLevel::Inspect;
     [
-        ("criticalPaths", Kind::CriticalPaths, inspect, critical),
-        ("weakenedTests", Kind::WeakenedTests, inspect, weakened),
+        (
+            "criticalPaths",
+            Kind::CriticalPaths,
+            inspect,
+            critical,
+            critical_total,
+        ),
+        (
+            "weakenedTests",
+            Kind::WeakenedTests,
+            inspect,
+            weakened,
+            weakened_total,
+        ),
         (
             "testsAndCheckConfig",
             Kind::TestsAndCheckConfig,
             false,
             surface,
+            0,
         ),
-        ("riskyPaths", Kind::RiskyPaths, false, risky),
-        ("changedByChecks", Kind::ChangedByChecks, false, by_checks),
-        ("rest", Kind::Rest, false, rest),
+        ("riskyPaths", Kind::RiskyPaths, false, risky, 0),
+        (
+            "changedByChecks",
+            Kind::ChangedByChecks,
+            false,
+            by_checks,
+            0,
+        ),
+        ("rest", Kind::Rest, false, rest, 0),
     ]
     .into_iter()
-    .filter_map(|(id, kind, flagged, named)| {
-        let mut within = changes.iter().filter(|c| named.contains(&c.path));
+    .filter_map(|(id, kind, flagged, named, total)| {
+        let within: Vec<&ChangedPath> =
+            changes.iter().filter(|c| named.contains(&c.path)).collect();
+        let total = total.max(count(within.len()));
         let paths: Vec<GateChange> = within
-            .by_ref()
+            .into_iter()
             .take(MAX_SECTION_PATHS)
             .map(change_wire)
             .collect();
@@ -365,8 +425,8 @@ fn sections(
             id: id.to_owned(),
             kind,
             flagged,
+            omitted: total - count(paths.len()),
             paths,
-            omitted: count(within.count()),
         })
     })
     .collect()
@@ -505,7 +565,8 @@ impl<'a> Waiting<'a> {
             .chain(shown.map(|c| c.level))
             .max()
             .unwrap_or_default();
-        let sections = sections(level, &changes, &whole, &reviewed);
+        let carried = shown.map_or(&[][..], |c| &c.sections);
+        let sections = sections(level, &changes, &whole, &reviewed, carried);
         let tasks = covered
             .iter()
             .zip(reviewed)
