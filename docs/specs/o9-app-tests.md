@@ -449,8 +449,9 @@ Every [A] case also checks, at its end:
 
 **T-O9-54 `rules.list`'s shape in each state**
 - Verifies: RW1, O9-A5a.
-- [I] Seeded rules file with an allow exact `npm test`, an allow prefix `python`, a deny write glob and an ask read glob: `rules.list` returns `state: "ok"`, `hash` (the file's SHA-256), `file`, and four `RuleView`s with `ruleId`, `verdict`, `class`, `display` (P2.1 R6's form), `exact` set only on the shell rules, `createdAt` when stored, `interpreter`.
-- [I] No rules file: `hash: null`, `rules: []`, `state: "ok"`.
+- [I] Seeded rules file with an allow exact `npm test`, an allow prefix `python`, a deny write glob, an ask read glob and a deny `git push`: `rules.list` returns `state: "ok"`, `hash` (the file's SHA-256), `file`, and five `RuleView`s with `ruleId`, `verdict`, `class`, `display` (P2.1 R6's full form, such as `deny shell git push`), `exact` set only on the shell `allow` rules, `createdAt` when stored, `interpreter`.
+- [I] No rules file: `hash: null`, `rules: []`, `state: "ok"`. An unknown project: `unknownProject`.
+- [I] An `allow` rule that fails P2.1 R6 beside a valid one: only the valid one is listed, `rules.status` names the other in `ignoredRuleIds`, and `rules.remove` takes it out by id (Fable 21 Dec; Paril may veto).
 - [I] An outside edit adding a deny rule: `state: "changedOutside"`, and `rules` are the file's current rules, the new one included. A file that doesn't parse: `state: "unreadable"`, `rules: []`.
 - Runs: [I].
 
@@ -468,15 +469,15 @@ Every [A] case also checks, at its end:
 
 **T-O9-57 `rules.add`'s rule shapes**
 - Verifies: RW2, O9-A5a.
-- [I] `shell` with `command: "python \"my dir/x.py\""` is parsed by P2.1's parser into the words `python`, `my dir/x.py`; the stored rule matches that command exactly when `exact: true`.
-- [I] Each is `invalidRule` and writes nothing: `shell` with `glob`; `read` with `command`; `write` with `exact`; `shell` with `a && b`, `a | b` or `$(x)` (not one simple command); an empty command; a glob that fails P2.1 R6.
+- [I] `shell` with `command: "python \"my dir/x.py\""` is parsed by P2.1's parser into the words `python`, `my dir/x.py`, stored with `exact` false; the rule matches that command, also with more words after it (P2.1 R4), and not `python other.py`.
+- [I] Each is `invalidRule` and writes nothing: `shell` with `glob`; `read` with `command`; any rule with `exact`, `null` included (Fable 21 Dec; Paril may veto), or another unknown field; `shell` with `a && b`, `a | b` or `$(x)` (not one simple command); an empty command; a glob that fails P2.1 R6.
 - [I] A valid add stores a new UUIDv7 `ruleId` and a `createdAt`, and the next permission check in a chat of the project uses it (P2.4 AU2): a deny rule on `rm -rf build` denies that command at once.
 - Runs: [I].
 
 **T-O9-58 Error order: unreadable, held, then stale; a remove never stale**
 - Verifies: RW2, RW3, O9-A5a.
 - [I] `rules.add`: an unreadable file with a stale `baseHash` answers `rulesUnreadable`; a `changedOutside` file with a stale `baseHash` answers `rulesHeld`; an `ok` file with a stale `baseHash` answers `hashMismatch`; an unknown project id answers `unknownProject`. Nothing is written in any.
-- [I] List-side `rules.remove`: unreadable answers `rulesUnreadable` and `changedOutside` answers `rulesHeld`; an unknown project id answers `unknownProject`. It carries no `baseHash` and never answers `hashMismatch`: after another connection's `rules.add` changed the file (and its recorded hash), a remove of an existing rule id succeeds and returns the new `{ hash }` (test-question ruling, SQ1).
+- [I] List-side `rules.remove`: unreadable answers `rulesUnreadable` and `changedOutside` answers `rulesHeld`; a well-formed unknown project id answers `unknownRule` and makes no file, and a malformed one a plain -32602 (Fable 21 Dec; Paril may veto). It carries no `baseHash` and never answers `hashMismatch`: after another connection's `rules.add` changed the file (and its recorded hash), a remove of an existing rule id succeeds and returns the new `{ hash }` (test-question ruling, SQ1).
 - Runs: [I].
 
 **T-O9-59 Writes keep the file and report**
@@ -488,7 +489,7 @@ Every [A] case also checks, at its end:
 **T-O9-60 The amended `rules.remove`**
 - Verifies: RW3, O9-A5a.
 - [I] Without `chatId` and `askId`: a deny rule and an ask rule are each removed; while held, `rulesHeld` or `rulesUnreadable`. With only `chatId`, or only `askId`: -32602 and nothing removed.
-- [I] With both (the prompt's Undo): removing an allow rule works as P2.4 AU3 does; removing a deny rule that way is refused as today.
+- [I] With both (the prompt's Undo): removing an allow rule works as P2.4 AU3 does; removing a deny rule that way is refused as today. On a file that became unreadable, Undo answers `unknownRule` and Always allow answers `ruleSaved: false`, as before RW (Fable 21 Dec; Paril may veto).
 - [I] A list-side removal stores no `permissionRuleUndone` record in any chat.
 - Runs: [I].
 
