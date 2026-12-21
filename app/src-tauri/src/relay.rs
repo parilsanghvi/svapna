@@ -21,8 +21,8 @@ use tokio::sync::mpsc;
 /// A boxed future, so the injectable parts stay object-safe.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// The only methods `daemon_request` forwards (A2, P2.6 L1, P2.8 A2, O1 P7).
-pub const ALLOWED_METHODS: [&str; 28] = [
+/// The only methods `daemon_request` forwards (A2, P2.6 L1, P2.8 A2, O1 P7, O7 P6).
+pub const ALLOWED_METHODS: [&str; 29] = [
     method::PROJECT_RESOLVE,
     method::PROJECT_ANSWER,
     method::CHAT_CREATE,
@@ -51,6 +51,7 @@ pub const ALLOWED_METHODS: [&str; 28] = [
     method::PROJECT_CONFIG_GET,
     method::PROJECT_CONFIG_SET,
     method::PROJECT_CONFIG_ACKNOWLEDGE,
+    method::ONBOARDING_START,
 ];
 
 /// How long the pipe may stay absent after a drop before the daemon-died card (S10).

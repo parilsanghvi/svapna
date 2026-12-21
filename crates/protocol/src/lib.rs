@@ -57,11 +57,11 @@ pub use project_config::{
     ConfigChange, ConfigChangeKind, ConfigProblem, ConfigProblemKind, DEFAULT_FOLDER,
     DEFAULT_GATE_RETRIES, DEFAULT_TIMEOUT_MINUTES, Escalation, MAX_CHECK_NAME_CHARS, MAX_CHECKS,
     MAX_COMMAND_CHARS, MAX_CRITERIA_CHARS, MAX_FOLDER_CHARS, MAX_GATE_RETRIES, MAX_GLOB_CHARS,
-    MAX_GLOBS, MAX_INSTALL_CHARS, MAX_TIMEOUT_MINUTES, MIN_TIMEOUT_MINUTES, ProjectCheck,
-    ProjectConfig, ProjectConfigAcknowledgeParams, ProjectConfigAcknowledgeResult,
-    ProjectConfigGetParams, ProjectConfigGetResult, ProjectConfigProposal, ProjectConfigSetParams,
-    ProjectConfigSetResult, ProjectConfigState, ProjectConfigStatusParams, ProposedCheck,
-    ReviewLevel,
+    MAX_GLOBS, MAX_INSTALL_CHARS, MAX_TIMEOUT_MINUTES, MIN_TIMEOUT_MINUTES, OnboardingStartParams,
+    OnboardingStartResult, ProjectCheck, ProjectConfig, ProjectConfigAcknowledgeParams,
+    ProjectConfigAcknowledgeResult, ProjectConfigGetParams, ProjectConfigGetResult,
+    ProjectConfigProposal, ProjectConfigSetParams, ProjectConfigSetResult, ProjectConfigState,
+    ProjectConfigStatusParams, ProposedCheck, ReviewLevel,
 };
 pub use secret::Secret;
 pub use version::{BuildVersion, DaemonAge, daemon_age};
@@ -174,6 +174,8 @@ pub mod method {
     pub const PROJECT_CONFIG_ACKNOWLEDGE: &str = "projectConfig.acknowledge";
     /// The notification of a project config's status (O1 P4).
     pub const PROJECT_CONFIG_STATUS: &str = "projectConfig.status";
+    /// Starts an onboarding chat on a folder (O7 G1, P1).
+    pub const ONBOARDING_START: &str = "onboarding.start";
 }
 
 /// Params of `provider.hasKey` (P1.6 I6).
