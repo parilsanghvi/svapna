@@ -1,5 +1,7 @@
 //! The review card (K): T-O6-49 to 52 and 57.
 
+use std::path::Path;
+
 use serde_json::{Value, json};
 
 use crate::l::*;
@@ -138,6 +140,13 @@ fn many(dir: &str, n: usize, text: &str) -> Value {
     ))
 }
 
+fn tests_501(repo: &Path) {
+    std::fs::create_dir_all(repo.join("tests/p")).expect("mkdir");
+    for n in 0..501 {
+        std::fs::write(repo.join(format!("tests/p/f{n:03}")), "0\n").expect("write");
+    }
+}
+
 /// The named paths and the count left out of a card's section `kind`.
 fn cut(card: &Value, kind: &str) -> (usize, u64) {
     let all = card["sections"].as_array().expect("sections");
@@ -168,25 +177,32 @@ async fn t51_section_caps() {
 /// T-O6-51 d (D1, D2): a close records 500 guard paths and counts the rest, in the mirror as in `taskFinished`.
 #[tokio::test]
 async fn t51_guard_path_cap() {
-    let l = L::world(
-        "51d",
-        |repo| {
-            std::fs::create_dir_all(repo.join("tests/p")).expect("mkdir");
-            for n in 0..501 {
-                std::fs::write(repo.join(format!("tests/p/f{n:03}")), "0\n").expect("write");
-            }
-        },
-        |_| {},
-    )
-    .await;
+    let l = L::world("51d", tests_501, |_| {}).await;
     let t1 = l.done(&[many("tests/p", 501, "1")]).await;
     let review = l.gate_of(&t1)["review"].clone();
     assert_eq!(words(&review["guardPaths"]).len(), 500);
     assert_eq!(review["guardPathsOmitted"], 1);
     let stored = &l.finished(&t1)["taskRecord"]["gate"]["review"];
     assert_eq!(stored, &review);
-    assert_eq!(cut(&l.card(), "weakenedTests").0, 500);
+    assert_eq!(cut(&l.card(), "weakenedTests"), (500, 1), "item 50");
     assert_eq!(cut(&l.card(), "testsAndCheckConfig"), (500, 1));
+    let t2 = l.done(&[many("tests/p", 501, "2")]).await;
+    assert_eq!(l.gate_of(&t2)["review"]["guardPathsOmitted"], 1);
+    assert_eq!(l.card()["taskIds"], json!([t1, t2]));
+    assert_eq!(cut(&l.card(), "weakenedTests"), (500, 1), "never a sum");
+    l.audit().await;
+}
+
+/// Fable's item 50 (K2, F8): a stored reason cut at 100 still counts what it left out once its list entry is gone and no card had named the rest.
+#[tokio::test]
+async fn t51_a_cut_reason_still_counts() {
+    let l = L::new("51r").await;
+    l.abandoned(&[many("src/auth/p", 120, "1")]).await;
+    l.config(|c| c.critical_paths.clear()).await;
+    l.click().await;
+    assert_eq!(l.cards().len(), 1);
+    assert_eq!(cut(&l.card(), "criticalPaths"), (100, 20));
+    assert_eq!(cut(&l.card(), "rest"), (20, 0));
     l.audit().await;
 }
 
