@@ -8,7 +8,7 @@ Test agent, 18 Dec. Source: `docs/specs/o9-app.md` at 43b72dd, read from the wor
 
 **Aligned 21 Dec with the spec after 00ce439, O7 P2's `shell` and the coder's two questions (B3, F3), for O9b.** Changed cases: T-O9-02, 40, 64, 65, 68, 69, 71, 73, 75, 80, 83, 89, 90, 121, 123. O9b's cases are automated in `app/src/tests/o9-onboarding.test.tsx` (32, 34's onboarding chat, 64 to 76, and the setup card's rows of 41, 124 and 129) and `o9-form.test.tsx` (77 to 93, and the form's rows of 04 and 124 to 127); T-O9-02, 03, 07, 10 and 11 stay in `o9-settings.test.tsx`.
 
-**Aligned 21 Dec with G8, G11 and G-9a as ruled that day, for O9c PR1 (G without G3).** Changed cases: T-O9-98, 100, 102, 104, 105. The cases are automated in `app/src/tests/o9-gate.test.tsx` (94 to 96, 98 to 107, and the gate's rows of 03, 04, 41, 124, 126, 127 and 129). T-O9-97 (G3) and T-O9-108 to 119 (V) wait for O9c PR2.
+**Aligned 21 Dec with G8, G11, G-9a, E1 and E2 as ruled that day, for O9c PR1 (G without G3).** Changed cases: T-O9-98, 100, 102, 104, 105. The cases are automated in `app/src/tests/o9-gate.test.tsx` (94 to 96, 98 to 107, and the gate's rows of 03, 04, 41, 124, 126, 127 and 129). T-O9-97 (G3) and T-O9-108 to 119 (V) wait for O9c PR2.
 
 When the cases were written, no O9 code existed. The only code file read is the existing vitest harness `app/src/tests/harness.tsx` (its `FakeRelay`, builders and helpers), read only to name realistic fixtures; no file under `app/src/ui`, `app/src/model`, `app/src/relay` or `crates/` was opened, and nothing was built or run.
 
@@ -751,9 +751,10 @@ Every [A] case also checks, at its end:
 - [A] The card's buttons, offers, keys and folded lines equal the same `permissionAsked` without `gateCheck`, apart from that line.
 - Runs: [A].
 
-**T-O9-98 `finish_task`'s line and result are escaped**
-- Verifies: G4, E3a, O9-Q13.
-- [A] A `toolResult` for `finish_task` with `display` HS: the tool line shows ESC(HS). Expanded, its result HSL keeps its line breaks and shows CR and U+202E as escapes; no element is made from `<b>`.
+**T-O9-98 `finish_task`'s line and result, and every tool row's arguments, are escaped**
+- Verifies: G4, E1, E3a, O9-Q13.
+- [A] A `toolResult` for `finish_task` with `display` HS: the tool line shows ESC(HS). Expanded, its result HSL keeps its line breaks and shows CR and U+202E as escapes; no element is made from `<b>`. Its arguments, with a summary of HS, show ESC(HS).
+- [A] A `read_file` row whose `path` argument is HS: the arguments show ESC(HS). No case pins another tool's line or result (E1, O9-Q13).
 - [A] A run the completion judge failed: the tool line reads G-13, the result shows the judge's reasons (HS) escaped, and the gate card that follows holds none of them (G5).
 - Runs: [A].
 
@@ -811,7 +812,8 @@ Every [A] case also checks, at its end:
 - Verifies: G11, E2, E3a, O9-A12.
 - [A] Expanding G-MIX's strip shows each check with its name, result and duration in G-9a's words: `unit` passed `1 s`; `e2e` passed `1 min 5 s`; `types` failed (exit code 2) `3 s`. `timedOut`, `couldNotStart` and `stopped` checks show G-9a's words, an unknown result G-9b.
 - [A] A layer `notRun` with `denied` and one passed check: that one row, and the strip's "Tests not run: you declined a check". The declined check has no row (G11, G-9a).
-- [A] A completion layer's reasons HSL show under G-10#2, escaped, line breaks kept; the label is above the reasons and below svapna's own strip items, the check rows and G-10#1's list (E2, N8). A verdict without reasons shows no label.
+- [A] A completion layer's reasons HSL show under G-10#2, escaped, line breaks kept; the label is above the reasons. A verdict without reasons shows no label.
+- [A] The reason `Brought back to your folder`, with G-10#1's list, G-11, a flag, a bring-back line and usage (opened) all present: with the strip open, the label and the reason are the divider's last lines and each of those comes before them; with it folded, neither shows (E2, N8, G11).
 - [A] G-10#1 with `src/snap.ts` and a path holding HS, escaped.
 - Runs: [A].
 

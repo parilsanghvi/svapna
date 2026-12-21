@@ -5,7 +5,6 @@ import { describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatState } from "../generated/ChatState";
 import type { CompletionVerdict } from "../generated/CompletionVerdict";
-import type { GateChange } from "../generated/GateChange";
 import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { GateCause } from "../generated/GateCause";
 import type { GateCheck } from "../generated/GateCheck";
@@ -188,7 +187,7 @@ function finishedG(
   };
 }
 
-function finishTask(display: string): ChatEvent[] {
+function finishTask(display: string, summary = "Fixed."): ChatEvent[] {
   return [
     {
       type: "toolCall",
@@ -196,7 +195,7 @@ function finishTask(display: string): ChatEvent[] {
       partIndex: 0,
       callId: "f1",
       name: "finish_task",
-      args: { summary: "Fixed." },
+      args: { summary },
     },
     {
       type: "toolResult",
@@ -296,8 +295,8 @@ function exact(root: Element, s: string): Element {
   return must(all[all.length - 1]);
 }
 
-// Opens finish_task's row by its line; returns the row.
-async function openFinish(line: string): Promise<Element> {
+// Opens a tool's row by its line; returns the row.
+async function openTool(line: string): Promise<Element> {
   await openFolds();
   const b = must(
     Array.from(
@@ -431,19 +430,45 @@ describe("G2: Mark done during a gate", () => {
 });
 
 describe("G4: finish_task's line", () => {
-  test("T-O9-98, 124, 126 its line and its result show escaped, line breaks kept", async () => {
-    const s = await gate([...START, ...finishTask(HS)], "idle", {
+  test("T-O9-98, 124, 126 its line, its arguments and its result show escaped, line breaks kept", async () => {
+    const s = await gate([...START, ...finishTask(HS, HS)], "idle", {
       configure: (fr) => {
         fr.on("chat.toolResult", () => ({
           modelCopy: { message: `${HSL}\n${HS}` },
         }));
       },
     });
-    const row = await openFinish(HS_SHOWN);
+    const row = await openTool(HS_SHOWN);
     expect(sent(s, "chat.toolResult")).toEqual([{ chatId: "c3", seq: 4 }]);
     expect(result(row)).toBe(`${HSL_SHOWN}\n${HS_SHOWN}`);
+    expect(text(row.querySelector("pre"))).toBe(`{ "summary": "${HS_SHOWN}" }`);
     plainText(row);
     expect(s.fr.commands("open_url")).toEqual([]);
+  });
+
+  test("T-O9-98, 124 every other tool row's arguments show escaped", async () => {
+    await gate([
+      ...START,
+      {
+        type: "toolCall",
+        messageId: "m1",
+        partIndex: 0,
+        callId: "r1",
+        name: "read_file",
+        args: { path: HS },
+      },
+      {
+        type: "toolResult",
+        callId: "r1",
+        name: "read_file",
+        outcome: "ok",
+        display: "read a file",
+      },
+    ]);
+    const row = await openTool("read a file");
+    const args = must(row.querySelector("pre"));
+    expect(text(args)).toBe(`{ "path": "${HS_SHOWN}" }`);
+    plainText(args);
   });
 
   test("T-O9-98 a run the judge failed: its reasons show escaped in the result, and never on the gate card", async () => {
@@ -474,7 +499,7 @@ describe("G4: finish_task's line", () => {
     );
     expect(text(card())).toBe(COPY.G3("2") + COPY.G4.join(""));
     expect(shownText()).not.toContain("http://x");
-    const row = await openFinish(COPY.G13);
+    const row = await openTool(COPY.G13);
     expect(result(row)).toBe(said(HS_SHOWN));
     plainText(row);
     expect(text(card())).toBe(COPY.G3("2") + COPY.G4.join(""));
@@ -868,37 +893,68 @@ describe("G11, G12: the strip expanded", () => {
     expect(text(detail)).toBe(`unit · ${COPY.G9a.passed} · 1 s`);
   });
 
-  const judged = (reasons: string, changedByChecks: GateChange[] = []) =>
-    finishedG({
-      gate: gateOf({
-        layers: [LT_P, LJ("disputed", { result: "notDone", reasons })],
-        changedByChecks,
-      }),
-    });
-
   test("T-O9-105, 124, 126 the judge's reasons show under its label, escaped, line breaks kept", async () => {
-    const s = await gate([...START, judged(`${HSL}\n${HS}`)]);
+    const reasons = `${HSL}\n${HS}`;
+    const s = await gate([
+      ...START,
+      finishedG({
+        gate: gateOf({
+          layers: [LT_P, LJ("disputed", { result: "notDone", reasons })],
+        }),
+      }),
+    ]);
     expect(text(divider())).not.toContain("line1");
-    const detail = await expanded();
-    const label = exact(detail, COPY.G10[1]);
-    const words = exact(detail, `${HSL_SHOWN}\n${HS_SHOWN}`);
+    await expanded();
+    const label = exact(divider(), COPY.G10[1]);
+    const words = exact(divider(), `${HSL_SHOWN}\n${HS_SHOWN}`);
     expect(before(strip(), label)).toBe(true);
     expect(before(label, words)).toBe(true);
     for (const mark of words.querySelectorAll("*")) {
       expect(mark.textContent).toMatch(/^<U\+[0-9A-F]{4,6}>$/);
     }
-    plainText(detail);
+    plainText(divider());
     await click(words);
     expect(s.fr.commands("open_url")).toEqual([]);
   });
 
-  test("T-O9-105 the judge's reasons sit below svapna's own lines in the strip (E2, N8)", async () => {
-    await gate([...START, judged("Not yet.", G_MIX.changedByChecks)]);
+  test("T-O9-105 with the strip open the judge's reasons are the divider's last lines, below every line of svapna's (E2, N8)", async () => {
+    const posing = "Brought back to your folder";
+    await gate([
+      ...START,
+      finishedG({
+        flags: ["branchSwitched"],
+        usage: USG,
+        gate: gateOf({
+          layers: [
+            LT_P,
+            LJ("disputed", { result: "notDone", reasons: posing }),
+          ],
+          changedByChecks: G_MIX.changedByChecks,
+          surface: { flag: "weakening", causes: [{ edit: "inApp" }] },
+        }),
+      }),
+      { type: "taskBroughtBack", taskIds: ["t1"], paths: ["src/snap.ts"] },
+    ]);
+    expect(text(divider())).not.toContain(posing);
     const detail = await expanded();
-    const label = exact(detail, COPY.G10[1]);
-    expect(before(must(detail.querySelector("li")), label)).toBe(true);
-    expect(before(exact(detail, COPY.G10[0]), label)).toBe(true);
-    expect(before(exact(detail, "src/snap.ts"), label)).toBe(true);
+    const usage = must(divider().querySelector(".task-usage"));
+    await click(button(usage, "Usage"));
+    const label = exact(divider(), COPY.G10[1]);
+    for (const own of [
+      must(detail.querySelector("li")),
+      exact(detail, COPY.G10[0]),
+      exact(detail, "src/snap.ts"),
+      exact(divider(), COPY.G11),
+      must(divider().querySelectorAll(".task-flags")[1]),
+      must(divider().querySelector(".task-bring-back")),
+      must(usage.lastElementChild),
+    ]) {
+      expect(before(own, label), text(own)).toBe(true);
+    }
+    expect(text(divider().lastElementChild)).toBe(COPY.G10[1] + posing);
+    await click(strip());
+    expect(text(divider())).not.toContain(posing);
+    expect(text(divider())).not.toContain(COPY.G10[1]);
   });
 
   test("T-O9-105 a verdict without reasons shows no label", async () => {
@@ -908,7 +964,8 @@ describe("G11, G12: the strip expanded", () => {
         gate: gateOf({ layers: [LT_P, LJ("passed", { result: "done" })] }),
       }),
     ]);
-    expect(text(await expanded())).not.toContain(COPY.G10[1]);
+    await expanded();
+    expect(text(divider())).not.toContain(COPY.G10[1]);
   });
 
   test("T-O9-106 only the user's own edit in the app shows a line", async () => {
