@@ -674,9 +674,6 @@ export function SettingsPage({
             <p className="help">{SETTINGS_COPY.unsaved}</p>
           )}
           <FieldError text={form.loadError} />
-          {path !== null && (
-            <RunAgain store={store} projectId={projectId} folder={path} />
-          )}
           {config !== null && (
             <ConfigFields
               store={store}
@@ -686,6 +683,9 @@ export function SettingsPage({
             />
           )}
           <RulesSection store={store} projectId={projectId} />
+          {path !== null && (
+            <RunAgain store={store} projectId={projectId} folder={path} />
+          )}
           {status !== undefined && (
             <div className="settings-file help">
               <div>
