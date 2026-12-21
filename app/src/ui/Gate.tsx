@@ -111,14 +111,6 @@ export function GateStrip({ gate }: { gate: TaskGate | null }) {
               ))}
             </ul>
           )}
-          {reasons.map((text, i) => (
-            <div key={i}>
-              <div>{GATE_COPY.judgeSays}</div>
-              <div className="gate-reasons">
-                <Escaped text={text} />
-              </div>
-            </div>
-          ))}
           {gate.changedByChecks.length > 0 && (
             <>
               <div>{GATE_COPY.changed}</div>
@@ -133,6 +125,14 @@ export function GateStrip({ gate }: { gate: TaskGate | null }) {
               </ul>
             </>
           )}
+          {reasons.map((text, i) => (
+            <div key={i}>
+              <div>{GATE_COPY.judgeSays}</div>
+              <div className="gate-reasons">
+                <Escaped text={text} />
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </>
