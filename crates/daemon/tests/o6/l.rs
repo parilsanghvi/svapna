@@ -457,6 +457,13 @@ impl L {
         .await;
     }
 
+    /// `chat.list`'s `pendingReviewId` and `pendingReviewMode`, null when left out.
+    pub async fn pending(&self) -> (Value, Value) {
+        let mut c = self.g.d.client().await;
+        let i = info(&mut c, self.id()).await;
+        (i["pendingReviewId"].clone(), i["pendingReviewMode"].clone())
+    }
+
     pub fn cards(&self) -> Vec<Value> {
         self.recs("reviewCard")
     }

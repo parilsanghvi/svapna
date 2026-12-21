@@ -4,8 +4,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use svapna_protocol::{
-    ChatEvent, InvalidParamsReason, ProjectConfig, ReviewAnswer, ReviewAnswerParams, ReviewDetail,
-    ReviewLevel, ReviewRow, ReviewSectionKind, TaskBringBackResult, method,
+    ChatEvent, ChatStateChangedParams, InvalidParamsReason, ProjectConfig, ReviewAnswer,
+    ReviewAnswerParams, ReviewDetail, ReviewDiffParams, ReviewDiffResult, ReviewLevel, ReviewRow,
+    ReviewSectionKind, TaskBringBackResult, method,
 };
 
 /// Reads `golden` as a `T` and writes it back the same.
@@ -128,6 +129,51 @@ fn t81_the_method() {
     ] {
         same::<TaskBringBackResult>(&golden);
     }
+}
+
+/// T-O6-81 (P4, K4): `review.diff`'s params, and its result with a text, hidden and binary.
+#[test]
+fn t81_the_diff() {
+    assert_eq!(method::REVIEW_DIFF, "review.diff");
+    let mut params = json!({ "chatId": "c", "cardId": "k1", "path": "src/a.rs" });
+    assert_eq!(same::<ReviewDiffParams>(&params).reveal, None);
+    params["reveal"] = json!(true);
+    assert_eq!(same::<ReviewDiffParams>(&params).reveal, Some(true));
+    for golden in [
+        json!({
+            "path": "src/a.rs", "status": "modified", "text": "diff --git a/x b/x\n",
+            "binary": false, "secret": false, "cut": true,
+        }),
+        json!({
+            "path": ".env", "status": "added", "binary": false, "secret": true, "cut": false,
+        }),
+        json!({
+            "path": "a.png", "status": "deleted", "binary": true, "secret": false, "cut": false,
+        }),
+    ] {
+        same::<ReviewDiffResult>(&golden);
+    }
+}
+
+/// T-O6-81 (P6, W1): `chat.stateChanged` and `chat.list` with a pending card's two fields; without a card neither is sent.
+#[test]
+fn t81_the_pending_fields() {
+    let mut state = json!({
+        "chatId": "c", "state": "idle", "pendingAsk": false, "openTask": false, "lastSeq": 4,
+        "pendingReviewId": "k1", "pendingReviewMode": "auto",
+    });
+    let read: ChatStateChangedParams = serde_json::from_value(state.clone()).expect("a state");
+    assert_eq!(read.pending_review_id.as_deref(), Some("k1"));
+    let sent = serde_json::to_value(&read).expect("json");
+    assert_eq!(sent["pendingReviewId"], "k1");
+    assert_eq!(sent["pendingReviewMode"], "auto");
+    let o = state.as_object_mut().expect("an object");
+    o.remove("pendingReviewId");
+    o.remove("pendingReviewMode");
+    let read: ChatStateChangedParams = serde_json::from_value(state).expect("a state");
+    let sent = serde_json::to_value(&read).expect("json");
+    assert!(sent.get("pendingReviewId").is_none(), "{sent}");
+    assert!(sent.get("pendingReviewMode").is_none(), "{sent}");
 }
 
 /// T-O6-81 (P1, P2, P7, F2, F8): the closed sets of words, and the one `ReviewLevel`, which O1's config uses too.

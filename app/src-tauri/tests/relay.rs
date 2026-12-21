@@ -1694,8 +1694,8 @@ fn t_p26_50_lists_agree() {
     assert_eq!(window, relay);
     assert_eq!(
         relay.len(),
-        29,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, and O6 P8's review.answer"
+        30,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, and O6 P8's review.answer and review.diff"
     );
     for m in [
         "permission.answer",
@@ -1711,6 +1711,7 @@ fn t_p26_50_lists_agree() {
         "projectConfig.acknowledge",
         "gate.answer",
         "review.answer",
+        "review.diff",
     ] {
         assert!(relay.contains(&m), "{m}");
     }

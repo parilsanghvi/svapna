@@ -493,7 +493,9 @@ async fn t73_rebuilt_equals_live() {
     l.done(&[m(LOGIN)]).await;
     let c1 = l.card();
     assert_eq!(c1["mode"], "acceptEdits");
+    let live = l.pending().await;
     let l = l.restart().await;
+    assert_eq!(l.pending().await, live);
     assert_eq!(l.click().await["reviewCardId"], c1["cardId"]);
     l.mode("ask").await;
     assert_eq!(
@@ -504,19 +506,27 @@ async fn t73_rebuilt_equals_live() {
     l.done(&[m(APP)]).await;
     let c2 = l.card();
     assert_eq!(c2["mode"], "ask");
+    let live = l.pending().await;
     let l = l.restart().await;
+    assert_eq!(l.pending().await, live);
     let r = l.answer(&id(&c1), "keep", None).await;
     assert_eq!(reason(&r), Some("unknownCard"), "{r}");
     assert_eq!(l.click().await["reviewCardId"], c2["cardId"]);
+    assert_eq!(l.pending().await, (c2["cardId"].clone(), json!("ask")));
     l.keep().await;
+    assert_eq!(l.pending().await, (Value::Null, Value::Null));
+    let live = l.pending().await;
     let l = l.restart().await;
+    assert_eq!(l.pending().await, live);
     for card in [&c1, &c2] {
         let r = l.answer(&id(card), "bringBack", Some(&["diff"])).await;
         assert_eq!(reason(&r), Some("unknownCard"), "nothing is pending: {r}");
     }
     l.done(&[m("README.md")]).await;
     let c3 = l.card();
+    let live = l.pending().await;
     let l = l.restart().await;
+    assert_eq!(l.pending().await, live);
     assert_eq!(l.click().await["reviewCardId"], c3["cardId"]);
     assert_eq!(l.cards().len(), 3);
     l.audit().await;

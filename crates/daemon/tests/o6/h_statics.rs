@@ -52,12 +52,14 @@ fn t05_where_the_step_lives() {
     assert_eq!(clicks, 1, "U5: only the step's own answer");
 }
 
-/// T-O6-82 (P8): the window and the relay both list `review.answer`, and neither a made-up method.
+/// T-O6-82 (P8): the window and the relay both list `review.answer` and `review.diff`, and neither a made-up method.
 #[test]
 fn t82_allow_lists() {
     for (file, name) in [
         ("app/src-tauri/src/relay.rs", "method::REVIEW_ANSWER,"),
+        ("app/src-tauri/src/relay.rs", "method::REVIEW_DIFF,"),
         ("app/src/relay/types.ts", "\"review.answer\","),
+        ("app/src/relay/types.ts", "\"review.diff\","),
     ] {
         let text = read(file);
         assert!(text.contains(name), "{file}");

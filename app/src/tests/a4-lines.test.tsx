@@ -718,7 +718,8 @@ describe("Protocol and must-nots", () => {
       "projectConfig.get",
       "projectConfig.set",
       "review.answer",
-    ]); // O1 P7 added its three after A4, O3 P8 gate.answer, O6 P8 review.answer
+      "review.diff",
+    ]); // O1 P7 added its three after A4, O3 P8 gate.answer, O6 P8 review.answer and review.diff
     expect(
       beforeA3.filter(
         (m) => !(ALLOWED_METHODS as readonly string[]).includes(m),
