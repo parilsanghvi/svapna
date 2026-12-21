@@ -156,6 +156,21 @@ fn critical_paths<'a>(input: &FloorInput<'a>) -> impl Iterator<Item = &'a String
     })
 }
 
+/// The risky paths in change order, then those not among the changes as given (F8).
+fn risky_paths<'a>(input: &FloorInput<'a>) -> Vec<&'a String> {
+    let mut order: Vec<(&String, usize)> = input.changes.iter().map(|c| &c.path).zip(0..).collect();
+    order.sort_unstable();
+    let mut paths: Vec<&String> = input.risky_paths.iter().collect();
+    paths.sort_by_cached_key(|path| {
+        let at = order.partition_point(|(changed, _)| changed < path);
+        order
+            .get(at)
+            .filter(|(changed, _)| changed == path)
+            .map_or(usize::MAX, |(_, place)| *place)
+    });
+    paths
+}
+
 fn test_change(guard: &GuardResult) -> impl Iterator<Item = FloorReason> {
     let paths = guard.causes.iter().filter_map(|cause| match cause {
         Cause::Path(change) => Some(&change.path),
@@ -196,7 +211,7 @@ pub fn review_floor(input: &FloorInput<'_>) -> Floor {
     reasons.extend(FloorReason::with_paths(
         FloorRow::RiskyPath,
         ReviewLevel::Approve,
-        input.risky_paths.iter(),
+        risky_paths(input).into_iter(),
     ));
 
     let not_run = |layer| input.layers_not_run.contains(&layer);
