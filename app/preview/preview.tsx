@@ -7,6 +7,7 @@ import type { ProjectConfig } from "../src/generated/ProjectConfig";
 import type { ProjectConfigProposal } from "../src/generated/ProjectConfigProposal";
 import type { ProjectConfigStatusParams } from "../src/generated/ProjectConfigStatusParams";
 import type { RulesListResult } from "../src/generated/RulesListResult";
+import type { TaskGate } from "../src/generated/TaskGate";
 import type { HelloResult } from "../src/generated/HelloResult";
 import { AppStore } from "../src/model/store";
 import type {
@@ -53,7 +54,9 @@ function info(
   };
 }
 
-const busy = ["chat", "shell", "running"].includes(scenario);
+const busy = ["chat", "shell", "running", "gate", "gate-judge"].includes(
+  scenario,
+);
 
 const onboarding = ["setup", "onboarding", "draft", "form"].some((s) =>
   scenario.startsWith(s),
@@ -186,7 +189,205 @@ function onboardingEvents(): ChatEvent[] {
       ];
 }
 
+const FAILED_GATE: TaskGate = {
+  runs: 2,
+  failedRuns: 2,
+  last: "failed",
+  layers: [
+    {
+      layer: "tests",
+      state: "passed",
+      checks: [
+        { name: "unit", result: "passed", exitCode: 0, durationMs: 84_000 },
+        { name: "app", result: "passed", exitCode: 0, durationMs: 12_400 },
+      ],
+    },
+    {
+      layer: "constraints",
+      state: "failed",
+      checks: [
+        {
+          name: "lint\u202E",
+          result: "failed",
+          exitCode: 101,
+          durationMs: 9000,
+        },
+      ],
+    },
+  ],
+  changedByChecks: [],
+  surface: null,
+};
+
+const PASSED_GATE: TaskGate = {
+  runs: 2,
+  failedRuns: 1,
+  last: "passed",
+  layers: [
+    {
+      layer: "tests",
+      state: "notRun",
+      reason: "denied",
+      checks: [
+        { name: "unit", result: "passed", exitCode: 0, durationMs: 84_000 },
+      ],
+    },
+    {
+      layer: "constraints",
+      state: "passed",
+      checks: [
+        { name: "lint", result: "passed", exitCode: 0, durationMs: 9000 },
+      ],
+    },
+    {
+      layer: "completion",
+      state: "disputed",
+      checks: [],
+      verdict: {
+        result: "notDone",
+        reasons:
+          "The new test never sends a Retry-After header.\nSee [the docs](http://example.com) <b>now</b>.",
+        source: "completionJudge",
+        model: "judge",
+      },
+    },
+  ],
+  changedByChecks: [{ path: "crates/daemon/Cargo.lock", status: "modified" }],
+  surface: { flag: "weakening", causes: [{ edit: "inApp" }] },
+};
+
+function finishTask(run: number, failed: boolean): ChatEvent[] {
+  const callId = `f${String(run)}`;
+  return [
+    {
+      type: "toolCall",
+      messageId: `mf${String(run)}`,
+      partIndex: 0,
+      callId,
+      name: "finish_task",
+      args: { summary: "The backoff now honours Retry-After." },
+    },
+    { type: "gateStarted", taskId: "t1", run, callId },
+    ...(failed
+      ? [
+          {
+            type: "gateFinished" as const,
+            taskId: "t1",
+            run,
+            result: "failed" as const,
+            layers: FAILED_GATE.layers,
+          },
+          {
+            type: "toolResult" as const,
+            callId,
+            name: "finish_task",
+            outcome: "error" as const,
+            display: "checks failed: lint",
+          },
+        ]
+      : []),
+  ];
+}
+
+function gateEvents(): ChatEvent[] {
+  const start: ChatEvent[] = [
+    {
+      type: "userMessage",
+      messageId: "u1",
+      spans: [
+        { text: "Make the backoff honour Retry-After.", origin: "typed" },
+      ],
+    },
+    { type: "taskState", taskId: "t1", state: "running" },
+    ...finishTask(1, true),
+    {
+      type: "harnessNote",
+      taskId: "t1",
+      kind: "gateRetry",
+      text: "Try again.",
+    },
+  ];
+  if (scenario === "gate" || scenario === "gate-judge") {
+    return [
+      ...start,
+      ...finishTask(2, false),
+      scenario === "gate"
+        ? {
+            type: "gateProgress",
+            taskId: "t1",
+            run: 2,
+            layer: "tests",
+            name: "unit",
+            index: 2,
+            count: 3,
+          }
+        : { type: "gateProgress", taskId: "t1", run: 2, layer: "completion" },
+    ];
+  }
+  if (scenario === "gate-card") {
+    return [
+      ...start,
+      ...finishTask(2, true),
+      {
+        type: "gateCard",
+        taskId: "t1",
+        cardId: "card1",
+        failedRuns: 2,
+        allowance: 2,
+        plan: "unavailable",
+      },
+      { type: "taskState", taskId: "t1", state: "waiting" },
+    ];
+  }
+  const done = (taskId: string, gate: TaskGate): ChatEvent => ({
+    type: "taskFinished",
+    taskId,
+    by: gate.last === "failed" ? "user" : "agent",
+    closedAs: "done",
+    commit: "9f3c2a1b7e",
+    filesChanged: 2,
+    checks: "ran",
+    gate,
+    flags: [],
+    usage: {
+      agent: {
+        calls: 14,
+        inputTokens: 182_000,
+        cachedInputTokens: 96_000,
+        outputTokens: 4100,
+      },
+      judge: {
+        calls: 0,
+        escalations: 0,
+        inputTokens: 0,
+        cachedInputTokens: 0,
+        outputTokens: 0,
+      },
+      completionJudge: {
+        calls: 2,
+        inputTokens: 21_000,
+        cachedInputTokens: null,
+        outputTokens: 310,
+      },
+    },
+  });
+  return [
+    ...start,
+    done("t1", FAILED_GATE),
+    {
+      type: "userMessage",
+      messageId: "u2",
+      spans: [{ text: "Now add a test for it.", origin: "typed" }],
+    },
+    { type: "taskState", taskId: "t2", state: "running" },
+    done("t2", PASSED_GATE),
+  ];
+}
+
 function events(): ChatEvent[] {
+  if (scenario.startsWith("gate")) {
+    return gateEvents();
+  }
   const list: ChatEvent[] = [
     {
       type: "userMessage",

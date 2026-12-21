@@ -46,6 +46,17 @@ const SHOTS = [
   { name: "30-form-dark", s: "form", w: 1440, h: 900, scheme: "dark" },
   { name: "31-form-again", s: "form-again", w: 1440, h: 2300 },
   { name: "32-form-small", s: "form", w: 640, h: 900 },
+  { name: "33-gate", s: "gate", w: 1440, h: 900 },
+  { name: "34-gate-judge", s: "gate-judge", w: 1440, h: 900 },
+  { name: "35-gate-card", s: "gate-card", w: 1440, h: 900 },
+  {
+    name: "36-gate-card-dark",
+    s: "gate-card",
+    w: 1440,
+    h: 900,
+    scheme: "dark",
+  },
+  { name: "37-gate-strip", s: "gate-strip", w: 1440, h: 900 },
 ];
 
 const only = values.only.split(",").filter((x) => x !== "");
