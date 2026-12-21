@@ -595,9 +595,8 @@ async fn t48_a_shown_card_keeps_the_union_up() {
         })
         .await;
         if !kept {
-            assert_eq!(l.click().await, on_card(&[&t1], &l.card()));
-            assert_eq!(level(&l.card()), "inspect");
-            assert_eq!(reasons(&l.card()), reasons(&first));
+            assert_eq!(l.click().await, on_card(&[&t1], &first));
+            assert_eq!(l.cards().len(), 1);
         }
         let l = l.restart().await;
         let before = l.snap();
@@ -606,12 +605,22 @@ async fn t48_a_shown_card_keeps_the_union_up() {
         assert_eq!(card["taskIds"], json!([t1, t2]));
         assert_eq!(level(&card), "inspect");
         assert_eq!(reasons(&card), ["criticalPath:inspect[src/app.rs]"]);
+        assert_eq!(
+            sections(&card),
+            ["criticalPaths*[src/app.rs]", "rest[src/util.rs]"]
+        );
         assert_eq!(l.snap(), before);
         assert_eq!(l.bring().await, brought(&[&t1, &t2]));
         let cards = l.cards().len();
         let t3 = l.done(&[m("README.md")]).await;
         assert_eq!(l.brought().last(), Some(&vec![t3]));
         assert_eq!(l.cards().len(), cards, "nothing left to hold it");
+        l.done(&[ed(APP, "v2", "v3"), a(".husky/x")]).await;
+        assert_eq!(
+            sections(&l.card()),
+            ["riskyPaths[.husky/x]", "rest[src/app.rs]"],
+            "item 49: the old card's section went with it"
+        );
         l.audit().await;
     }
 }
