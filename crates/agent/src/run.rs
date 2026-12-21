@@ -1070,8 +1070,12 @@ impl Loop {
                     provider,
                 } => {
                     self.flush(&id, &mut pending).await?;
-                    let text = open_text.remove(&part_index).unwrap_or_default();
-                    self.part_end(&id, part_index, text, provider).await?;
+                    let text = open_text.remove(&part_index);
+                    // An empty part with no provider value is not stored, so no empty turn is replayed (L3).
+                    if text.is_some() || provider.is_some() {
+                        let text = text.unwrap_or_default();
+                        self.part_end(&id, part_index, text, provider).await?;
+                    }
                 }
                 Event::ToolCall {
                     part_index,
