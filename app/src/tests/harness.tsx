@@ -11,6 +11,7 @@ import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatState } from "../generated/ChatState";
 import type { HelloResult } from "../generated/HelloResult";
+import type { ProjectConfigGetResult } from "../generated/ProjectConfigGetResult";
 import type { QueuedMessage } from "../generated/QueuedMessage";
 import type { UserMessageSpan } from "../generated/UserMessageSpan";
 import { AppStore } from "../model/store";
@@ -113,6 +114,34 @@ export function chatInfo(
   };
 }
 
+// O1 P1: a project whose settings file is there and holds every default.
+function configAnswer(projectId: string): ProjectConfigGetResult {
+  return {
+    status: {
+      projectId,
+      state: "ok",
+      exists: true,
+      hash: "0".repeat(64),
+      file: `C:\\tmp\\home\\projects\\${projectId}.config.toml`,
+      unknownKeys: [],
+    },
+    config: {
+      test: [],
+      constraint: [],
+      criteria: "",
+      testFiles: [],
+      checkConfig: [],
+      criticalPaths: [],
+      copyIgnored: [],
+      install: "",
+      defaultMode: "ask",
+      gateRetries: 2,
+      escalation: "ask",
+      reviewMinimum: "auto",
+    },
+  };
+}
+
 // The fake relay (FR): records every command, answers from a script, pushes batches through the attached channel.
 export class FakeRelay implements Relay {
   readonly calls: Call[] = [];
@@ -123,6 +152,8 @@ export class FakeRelay implements Relay {
   folder: string | null = "C:\\work\\picked";
   // A4 M2: chat.list's autoAvailability; undefined leaves the key out.
   availability: string | undefined = undefined;
+  // O7 P2: chat.list's shell; undefined leaves the key out.
+  shell: string | undefined = undefined;
   private readonly answers = new Map<string, Answer>();
   private readonly holds = new Map<string, Deferred<unknown>[]>();
   private onBatch: ((b: EventBatch) => void) | null = null;
@@ -184,9 +215,13 @@ export class FakeRelay implements Relay {
   private defaultAnswer(method: string, p: Record<string, unknown>): unknown {
     switch (method) {
       case "chat.list":
-        return this.availability === undefined
-          ? { chats: this.chats }
-          : { chats: this.chats, autoAvailability: this.availability };
+        return {
+          chats: this.chats,
+          ...(this.availability === undefined
+            ? {}
+            : { autoAvailability: this.availability }),
+          ...(this.shell === undefined ? {} : { shell: this.shell }),
+        };
       case "provider.hasKey":
         return { hasKey: this.hasKey };
       case "chat.subscribe":
@@ -197,6 +232,8 @@ export class FakeRelay implements Relay {
         return { queueId: `q-${String(this.calls.length)}`, delivered: false };
       case "chat.resume":
         return { taskId: "t1" };
+      case "projectConfig.get":
+        return configAnswer(p.projectId as string);
       default:
         return {};
     }

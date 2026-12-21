@@ -849,6 +849,9 @@ export const SKIP_COPY: Partial<Record<CopySkipReason, string>> = {
   ioError: "couldn't be copied",
 };
 
+// I-6a: a skip reason this window doesn't know.
+export const SKIP_UNKNOWN = "a reason this version of svapna doesn't recognise";
+
 // O9 I: the install and the ignored copy in the workspace line.
 export const INSTALL_COPY = {
   installing: "Preparing the workspace: installing",
@@ -894,6 +897,8 @@ export function installCopy(r: InstallResult): string {
       return r.reason === "autoPending"
         ? "svapna didn't run the install, because Auto can't run it yet."
         : "svapna didn't run the install, because this project's settings wait for your acknowledgement.";
+    default:
+      return "The install ended in a way this version of svapna doesn't recognise.";
   }
 }
 
@@ -1186,7 +1191,7 @@ export function knobValueCopy(field: string, value: string): string | null {
 }
 
 // H-8; the first two follow the field's name.
-export const CONFIG_PROBLEM_COPY: Record<ConfigProblemKind, string> = {
+export const CONFIG_PROBLEM_COPY: Partial<Record<ConfigProblemKind, string>> = {
   wrongType: "has the wrong type",
   invalidValue: "has a value svapna doesn't accept",
   syntax: "it isn't valid TOML",
@@ -1197,6 +1202,10 @@ export const CONFIG_PROBLEM_COPY: Record<ConfigProblemKind, string> = {
   locked: "another program kept it locked",
   io: "svapna couldn't open it",
 };
+
+// H-8a: a problem kind this window doesn't know.
+export const CONFIG_PROBLEM_UNKNOWN =
+  "it has a problem this version of svapna doesn't recognise";
 
 // O9 R: the rules list on the settings page.
 export const RULES_LIST_COPY = {

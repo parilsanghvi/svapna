@@ -335,6 +335,25 @@ describe("TF1: what folds [CM]", () => {
           },
         ],
       ],
+      [
+        "proposal",
+        [
+          {
+            type: "onboardingProposal",
+            taskId: "t1",
+            callId: "k1",
+            proposal: {
+              test: [],
+              constraint: [],
+              testFiles: [],
+              checkConfig: [],
+              criticalPaths: [],
+              install: null,
+              copyIgnored: [],
+            },
+          },
+        ],
+      ],
     ];
     const kinds = new Set<string>();
     for (const [kind, x] of splitters) {
@@ -360,6 +379,7 @@ describe("TF1: what folds [CM]", () => {
       stop: true,
       taskEnd: true,
       taskDiscarded: true,
+      proposal: true,
       ask: true,
     };
     const rowKinds = Object.keys(every);

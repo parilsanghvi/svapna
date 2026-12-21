@@ -2116,7 +2116,7 @@ describe("L4, N1, N5", () => {
     }
   });
 
-  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods plus P2.8 A2's task.bringBack, A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer and O7 P6's onboarding.start", () => {
+  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods plus P2.8 A2's task.bringBack, A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer, O7 P6's onboarding.start and O9 L3's two", () => {
     expect([...ALLOWED_METHODS].sort()).toEqual(
       [
         "chat.cancel",
@@ -2148,6 +2148,8 @@ describe("L4, N1, N5", () => {
         "projectConfig.acknowledge",
         "gate.answer",
         "onboarding.start",
+        "rules.list",
+        "rules.add",
       ].sort(),
     );
   });

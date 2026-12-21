@@ -9,6 +9,7 @@ import type { InstallResult } from "../generated/InstallResult";
 import {
   INSTALL_COPY,
   SKIP_COPY,
+  SKIP_UNKNOWN,
   WORKSPACE_COPY,
   flagsCopy,
   installCopy,
@@ -96,7 +97,7 @@ function Skips({ skipped }: { skipped: CopySkip[] }) {
             <code>
               <Escaped text={k.path} />
             </code>{" "}
-            ({SKIP_COPY[k.reason]})
+            ({SKIP_COPY[k.reason] ?? SKIP_UNKNOWN})
           </li>
         ))}
       </ul>
