@@ -1764,6 +1764,8 @@ fn t_p26_50_lists_agree() {
         "projectConfig.acknowledge",
         "gate.answer",
         "onboarding.start",
+        "review.answer",
+        "review.diff",
     ] {
         assert!(relay.contains(&m), "{m}");
     }

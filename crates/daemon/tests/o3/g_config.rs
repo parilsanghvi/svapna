@@ -127,7 +127,7 @@ async fn t80_no_guard_on_a_failed_run() {
     g.audit(&chat, &ev);
 }
 
-/// T-O3-85 (W4, O4 G8): the start commit's files are asked, not the task's, and a close with no pass has no answer.
+/// T-O3-85 (W4, O4 G8, O6 I5): the start commit's files are asked, not the task's, and a close with no pass has O6's answer.
 #[tokio::test]
 async fn t85_test_files_at_the_start() {
     let g = G::new("t85");
@@ -160,8 +160,11 @@ async fn t85_test_files_at_the_start() {
     g.task(&mut c, &failed, [say("it failed")]).await;
     act_read(&mut c, "markDone", &failed.id).await;
     let mirror = g.mirror(&failed);
-    assert_eq!(mirror["testFilesAtStart"], Value::Null);
-    assert_eq!(mirror["surface"], Value::Null);
+    assert_eq!(mirror["testFilesAtStart"], false);
+    assert_eq!(
+        mirror["surface"],
+        json!({ "flag": "none", "raisesFloor": false, "causes": [] })
+    );
 }
 
 /// T-O3-83 (W3, Z9, Z10, O4 E1): a task's start holds the config's hash and state, and an app write is told apart by what it changed.
