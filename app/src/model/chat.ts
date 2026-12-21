@@ -400,10 +400,7 @@ export function applyEvent(
         kind: "stop",
         id,
         reason: event.kind,
-        message:
-          event.kind === "onboardingLimit"
-            ? ONBOARDING_COPY.limit
-            : event.message,
+        message: event.message,
       });
     case "onboardingProposal":
       return push(v, id, {

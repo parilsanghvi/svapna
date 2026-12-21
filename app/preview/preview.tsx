@@ -170,7 +170,8 @@ function onboardingEvents(): ChatEvent[] {
         {
           type: "error",
           kind: "onboardingLimit",
-          message: "The setup run ended without a proposal.",
+          message:
+            "The setup run ended without a draft. You can run it again from this project's settings.",
         },
       ]
     : [
