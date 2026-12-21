@@ -148,6 +148,17 @@ pub struct ChatInfo {
     pub pending_ask_mode: Option<ChatMode>,
 }
 
+/// The shell commands and checks run in (O7 P2, P2.3 B2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ShellName {
+    /// Git Bash.
+    GitBash,
+    /// Windows PowerShell.
+    Powershell,
+}
+
 /// Result of `chat.list` (M3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -158,6 +169,9 @@ pub struct ChatListResult {
     /// Whether this build offers Auto; absent means `off` (A3 M6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_availability: Option<AutoAvailability>,
+    /// The shell found for this daemon, live at each call; absent when none was (O7 P2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<ShellName>,
 }
 
 /// Params of `chat.get` (M3).
