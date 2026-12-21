@@ -264,10 +264,12 @@ fn non_empty(text: Option<&str>) -> Option<&str> {
     text.filter(|t| !t.is_empty())
 }
 
+/// R1.1; a Bring back answer since the last hold has no outcome yet, so its hold is no repeat (O6 A4).
 fn repeats_last(tasks: &[Map<String, Value>], held: &Held) -> bool {
-    let last = tasks
-        .iter()
-        .rfind(|r| matches!(type_of(r), Some(STARTED_TYPE | BROUGHT_TYPE | HELD_TYPE)));
+    let last = tasks.iter().rfind(|r| {
+        matches!(type_of(r), Some(STARTED_TYPE | BROUGHT_TYPE | HELD_TYPE))
+            || super::review::answers_bring_back(r)
+    });
     let Some(last) = last.filter(|r| type_of(r) == Some(HELD_TYPE)) else {
         return false;
     };
