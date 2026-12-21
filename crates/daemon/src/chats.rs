@@ -2752,12 +2752,20 @@ fn not_onboarding(meta: &ChatMeta) -> Result<(), ChatError> {
     Ok(())
 }
 
-/// As [`known`], refusing an onboarding chat (O7 H3 to H5).
-async fn known_plain(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
+/// As [`known`], giving the chat's kind.
+async fn chat_kind(shared: &Shared, chat: &ChatId) -> Result<ChatKind, ChatError> {
     shared.chats.check_created(chat)?;
     let store = Arc::clone(&shared.store);
     let target = chat.clone();
-    not_onboarding(&blocking(move || store.chat_meta(&target)).await??)
+    Ok(blocking(move || store.chat_meta(&target)).await??.kind)
+}
+
+/// As [`known`], refusing an onboarding chat (O7 H3 to H5).
+async fn known_plain(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
+    if chat_kind(shared, chat).await? == ChatKind::Onboarding {
+        return Err(ChatError::Reason(InvalidParamsReason::OnboardingChat));
+    }
+    Ok(())
 }
 
 /// `chat.cancel` (S1, W1, W10): the Stop is made durable, then answered; the loop stops by itself (S2).
@@ -3055,7 +3063,10 @@ async fn start_resume(
 /// `chat.resume` (R3, W9, P1.6 I8): after a restart stop (a second cut-off included) or a provider-error stop, when not running or queued.
 pub async fn resume(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
-    known(shared, &id).await?;
+    // O7 H6: refused before any claim, so a waiting onboarding run is never displaced.
+    if chat_kind(shared, &id).await? == ChatKind::Onboarding {
+        return Err(ChatError::Reason(InvalidParamsReason::NotResumable));
+    }
     let task_id = start_resume(shared, &id, false).await?;
     serde_json::to_value(ChatResumeResult { task_id }).map_err(|_| ChatError::Internal)
 }
