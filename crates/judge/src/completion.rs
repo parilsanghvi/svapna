@@ -31,6 +31,8 @@ pub const COMPLETION_PROMPT: &str = include_str!("../data/completion-prompt.txt"
 pub const COMPLETION_JUDGE_KEY: &str = "models.completionJudge";
 /// The thinking level (R6), sent whenever the model lists it.
 pub const COMPLETION_THINKING_LEVEL: &str = "medium";
+/// The provider whose quota the call counts against (K10).
+pub const COMPLETION_PROVIDER: &str = "gemini";
 /// The deadline per attempt (K2).
 pub const COMPLETION_DEADLINE: Duration = Duration::from_secs(60);
 /// The re-ask's note (K6).
@@ -55,8 +57,8 @@ pub enum QuotaState {
 
 /// The quota check the gate passes in, asked before every call (K10).
 pub trait CompletionQuota: Send + Sync {
-    /// The quota's state now.
-    fn check(&self) -> BoxFuture<'_, QuotaState>;
+    /// The quota's state now for `provider`'s calls.
+    fn check(&self, provider: &str) -> BoxFuture<'_, QuotaState>;
 }
 
 /// Why the judge couldn't run (V6).
@@ -412,7 +414,7 @@ impl CompletionJudge {
             if self.over_limit(bytes) {
                 return Err(CompletionCause::RequestTooLarge);
             }
-            match quota.check().await {
+            match quota.check(COMPLETION_PROVIDER).await {
                 QuotaState::Open => {}
                 QuotaState::UsedUp => return Err(CompletionCause::QuotaExhausted),
                 QuotaState::Unreadable => return Err(CompletionCause::Transient),
