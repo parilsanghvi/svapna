@@ -3913,7 +3913,7 @@ Test-Case 'T-P1.6-172' 'no raw HTML paths in the frontend; markdown with raw HTM
     foreach ($d in (Get-NpmDeps 'dependencies')) { if ($d.Name -in @('rehype-raw', 'rehype-react')) { "raw HTML renderer dependency: $($d.Name)" } }
 }
 
-Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1, and the Rust list two more from O9 (N2, A2, A7; P2.6 L1; O9 L3, RW4)' {
+Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1 and the two from O9 (N2, A2, A7; P2.6 L1; O9 L3, RW4)' {
     foreach ($f in (Get-AppSources)) {
         $t = Read-Text $f
         foreach ($m in [regex]::Matches($t, 'invoke(<[^>]*>)?\(\s*"([^"]+)"')) {
@@ -3940,7 +3940,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
     $allowed = @([regex]::Matches([regex]::Match($types, '(?s)ALLOWED_METHODS = \[(.*?)\]').Groups[1].Value, '"([a-zA-Z.]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
     if (($allowed -join ',') -ne ($want -join ',')) { "types.ts ALLOWED_METHODS is '$($allowed -join ', ')', not '$($want -join ', ')'" }
     # O9 L3: a daemon PR's methods are on the Rust list first; each moves up to $l1 when the app first sends it.
-    $wantRust = @($want) + @('rules.list', 'rules.add')
+    $wantRust = @($want)
     $rust = Read-Text 'app/src-tauri/src/relay.rs'
     $rustList = [regex]::Match($rust, '(?s)pub const ALLOWED_METHODS: \[&str; (\d+)\] = \[(.*?)\];')
     if (-not $rustList.Success) { 'relay.rs has no ALLOWED_METHODS list' }
