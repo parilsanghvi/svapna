@@ -20,11 +20,19 @@ import type { ChatUnqueueResult } from "../generated/ChatUnqueueResult";
 import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ConfigWarningParams } from "../generated/ConfigWarningParams";
 import type { HelloResult } from "../generated/HelloResult";
+import type { NewRule } from "../generated/NewRule";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionScriptTextResult } from "../generated/PermissionScriptTextResult";
 import type { ProjectAskParams } from "../generated/ProjectAskParams";
+import type { ProjectConfig } from "../generated/ProjectConfig";
+import type { ProjectConfigGetResult } from "../generated/ProjectConfigGetResult";
+import type { ProjectConfigSetResult } from "../generated/ProjectConfigSetResult";
+import type { ProjectConfigStatusParams } from "../generated/ProjectConfigStatusParams";
 import type { ProjectWarningParams } from "../generated/ProjectWarningParams";
 import type { ProviderHasKeyResult } from "../generated/ProviderHasKeyResult";
+import type { RulesAddResult } from "../generated/RulesAddResult";
+import type { RulesListResult } from "../generated/RulesListResult";
+import type { RulesRemoveResult } from "../generated/RulesRemoveResult";
 import type { RulesStatusParams } from "../generated/RulesStatusParams";
 import type { WorkspaceState } from "../generated/WorkspaceState";
 import type { SubscriptionEndedParams } from "../generated/SubscriptionEndedParams";
@@ -49,7 +57,14 @@ import {
   modeAt,
 } from "./chat";
 import {
+  type ConfigDraft,
+  configProblems,
+  sameConfig,
+  shownField,
+} from "./config";
+import {
   DELETE_COPY,
+  RULES_LIST_COPY,
   bringBackErrorCopy,
   requestErrorCopy,
   taskErrorCopy,
@@ -94,11 +109,54 @@ export interface RulesAck {
   error: string | null;
 }
 
-// A4 N, M5: the open notice; ackOnly when the chat is already in Auto with noticeChanged (I2, Z2).
+// O9 D: what the main pane shows.
+export type MainView =
+  { kind: "chat" } | { kind: "settings"; projectId: string };
+
+export interface ProjectConfigEntry {
+  status: ProjectConfigStatusParams;
+  config: ProjectConfig | null;
+}
+
+// O9 S7 to S9: a settings page's Save and what it last answered; `checked` once a Save press found missing values.
+export interface ConfigForm {
+  saving: boolean;
+  reloading: boolean;
+  saved: boolean;
+  checked: boolean;
+  moved: boolean;
+  error: { field: string | null; text: string } | null;
+  loadError: string | null;
+}
+
+const EMPTY_FORM: ConfigForm = {
+  saving: false,
+  reloading: false,
+  saved: false,
+  checked: false,
+  moved: false,
+  error: null,
+  loadError: null,
+};
+
+// O9 H3: `stale` holds the hash that failed, so a newer status frees Acknowledge at once.
+export interface ConfigAck {
+  busy: boolean;
+  stale: { hash: string | null } | null;
+  error: string | null;
+}
+
+export interface RulesForm {
+  busy: boolean;
+  error: { at: "load" | "list" | "add" | "pattern"; text: string } | null;
+}
+
+// A4 N, M5: the open notice; ackOnly when the chat is already in Auto with noticeChanged (I2, Z2); no chat from the settings page (O9 S5).
 export interface AutoNoticeState {
-  chatId: string;
+  chatId: string | null;
   projectId: string;
   ackOnly: boolean;
+  setsDefault: boolean;
   busy: boolean;
   error: string | null;
   token: number;
@@ -159,6 +217,14 @@ export interface AppState {
   autoNotice: AutoNoticeState | null;
   autoSkip: Record<string, true>;
   scriptTexts: Record<string, ScriptText>;
+  mainView: MainView;
+  projectConfigs: Record<string, ProjectConfigEntry>;
+  configDrafts: Record<string, ConfigDraft>;
+  configForms: Record<string, ConfigForm>;
+  configAcks: Record<string, ConfigAck>;
+  rulesLists: Record<string, RulesListResult>;
+  rulesForms: Record<string, RulesForm>;
+  installStops: Record<string, true>;
 }
 
 const initial: AppState = {
@@ -208,6 +274,14 @@ const initial: AppState = {
   autoNotice: null,
   autoSkip: {},
   scriptTexts: {},
+  mainView: { kind: "chat" },
+  projectConfigs: {},
+  configDrafts: {},
+  configForms: {},
+  configAcks: {},
+  rulesLists: {},
+  rulesForms: {},
+  installStops: {},
 };
 
 const READ_ONLY_STATES: (WorkspaceState | null | undefined)[] = [
@@ -243,6 +317,10 @@ export class AppStore {
   private readonly seenAskIds = new Set<string>();
   private listedSinceConnect = false;
   private noticeToken = 0;
+  private loadToken = 0;
+  private readonly configLoads = new Map<string, number>();
+  private readonly rulesLoads = new Map<string, number>();
+  private readonly configReplacing = new Set<string>();
 
   constructor(readonly relay: Relay) {}
 
@@ -379,9 +457,23 @@ export class AppStore {
   // S9, C21: a fresh list rebuilds the sidebar, the key is checked, and the open chat catches up from its last seq.
   private onConnected(): void {
     this.listedSinceConnect = false;
-    this.set({ rules: {}, rulesAck: {} });
+    const settings = this.settingsProject();
+    this.set({
+      rules: {},
+      rulesAck: {},
+      projectConfigs: Object.fromEntries(
+        Object.entries(this.state.projectConfigs).filter(
+          ([id]) => id === settings,
+        ),
+      ),
+      configAcks: {},
+    });
     void this.loadList(true);
     void this.checkKey();
+    if (settings !== null) {
+      void this.loadConfig(settings);
+      void this.loadRules(settings);
+    }
     const open = this.state.openChatId;
     if (open !== null) {
       this.setView(open, (v) => ({
@@ -524,6 +616,9 @@ export class AppStore {
       }
       case "rules.status":
         this.onRulesStatus(params as RulesStatusParams);
+        return;
+      case "projectConfig.status":
+        this.onConfigStatus(params as ProjectConfigStatusParams);
         return;
       case "autoNotice.status": {
         const p = params as AutoNoticeStatusParams;
@@ -777,6 +872,9 @@ export class AppStore {
 
   // S5, N5, C5: only the chat on screen is subscribed; a chat coming back keeps its rows and catches up.
   openChat(chatId: string): void {
+    if (this.state.mainView.kind !== "chat") {
+      this.set({ mainView: { kind: "chat" } });
+    }
     const previous = this.state.openChatId;
     if (previous === chatId) {
       return;
@@ -875,6 +973,27 @@ export class AppStore {
     } catch {
       // Already stopped.
     }
+  }
+
+  // O9 I1: the chat's install is running.
+  installing(chatId: string): boolean {
+    const w = this.state.workspaces[chatId];
+    return w?.state === "preparing" && w.stage === "installing";
+  }
+
+  // O9 I1: Stop and Esc stop the install, one call at a time.
+  async stopInstall(chatId: string): Promise<void> {
+    if (
+      this.state.connection !== "connected" ||
+      this.state.installStops[chatId] === true
+    ) {
+      return;
+    }
+    this.set({
+      installStops: { ...this.state.installStops, [chatId]: true },
+    });
+    await this.cancel(chatId);
+    this.set({ installStops: without(this.state.installStops, chatId) });
   }
 
   async resume(chatId: string): Promise<void> {
@@ -1167,6 +1286,29 @@ export class AppStore {
         chatId,
         projectId,
         ackOnly,
+        setsDefault: false,
+        busy: false,
+        error: null,
+        token: this.noticeToken,
+      },
+    });
+  }
+
+  // O9 S5, S6: the notice for a project, with no chat; accepting it sets the draft's default only when Auto was picked.
+  openProjectNotice(projectId: string, setsDefault: boolean): void {
+    if (
+      this.state.autoAvailability === "off" ||
+      this.state.autoNotice !== null
+    ) {
+      return;
+    }
+    this.noticeToken += 1;
+    this.set({
+      autoNotice: {
+        chatId: null,
+        projectId,
+        ackOnly: true,
+        setsDefault,
         busy: false,
         error: null,
         token: this.noticeToken,
@@ -1182,9 +1324,10 @@ export class AppStore {
     }
     this.set({
       autoNotice: null,
-      autoSkip: n.ackOnly
-        ? this.state.autoSkip
-        : { ...this.state.autoSkip, [n.chatId]: true },
+      autoSkip:
+        n.ackOnly || n.chatId === null
+          ? this.state.autoSkip
+          : { ...this.state.autoSkip, [n.chatId]: true },
     });
   }
 
@@ -1211,10 +1354,21 @@ export class AppStore {
       }
       return;
     }
+    if (n.chatId === null) {
+      this.set({
+        noticeAcks: {
+          ...this.state.noticeAcks,
+          [n.projectId]: AUTO_NOTICE_VERSION,
+        },
+      });
+    }
     if (current() === null) {
       return;
     }
-    if (!n.ackOnly) {
+    if (n.setsDefault) {
+      this.editConfig(n.projectId, (c) => ({ ...c, defaultMode: "auto" }));
+    }
+    if (!n.ackOnly && n.chatId !== null) {
       await this.setMode(n.chatId, "auto");
     }
     if (current() !== null) {
@@ -1457,6 +1611,9 @@ export class AppStore {
       }
     }
     this.set({ rules, rulesAck });
+    if (this.settingsProject() === p.projectId) {
+      void this.loadRules(p.projectId);
+    }
   }
 
   // R2, N1, L4: Acknowledge sends the hash shown; hashMismatch waits for the newer status (Q19).
@@ -1503,6 +1660,420 @@ export class AppStore {
 
   private setAck(projectId: string, a: RulesAck): void {
     this.set({ rulesAck: { ...this.state.rulesAck, [projectId]: a } });
+  }
+
+  settingsProject(): string | null {
+    const view = this.state.mainView;
+    return view.kind === "settings" ? view.projectId : null;
+  }
+
+  // O9 S1, S3: the page opens in place of the chat, which stays subscribed behind it.
+  openSettings(projectId: string): void {
+    if (this.settingsProject() === projectId) {
+      return;
+    }
+    this.set({
+      mainView: { kind: "settings", projectId },
+      configForms: {
+        ...this.state.configForms,
+        [projectId]: {
+          ...this.configForm(projectId),
+          saved: false,
+          checked: false,
+        },
+      },
+      rulesForms: {
+        ...this.state.rulesForms,
+        [projectId]: { ...this.rulesForm(projectId), error: null },
+      },
+    });
+    void this.loadConfig(projectId);
+    void this.loadRules(projectId);
+  }
+
+  configForm(projectId: string): ConfigForm {
+    return this.state.configForms[projectId] ?? EMPTY_FORM;
+  }
+
+  private patchForm(projectId: string, patch: Partial<ConfigForm>): void {
+    this.set({
+      configForms: {
+        ...this.state.configForms,
+        [projectId]: { ...this.configForm(projectId), ...patch },
+      },
+    });
+  }
+
+  private setConfigEntry(projectId: string, entry: ProjectConfigEntry): void {
+    this.set({
+      projectConfigs: { ...this.state.projectConfigs, [projectId]: entry },
+    });
+  }
+
+  // O9 S3, H1: only the newest answer counts, and none replaces a draft unless Reload asked for it.
+  private async loadConfig(projectId: string): Promise<void> {
+    if (this.state.connection !== "connected") {
+      return;
+    }
+    this.loadToken += 1;
+    const token = this.loadToken;
+    this.configLoads.set(projectId, token);
+    try {
+      const r = await this.req<ProjectConfigGetResult>("projectConfig.get", {
+        projectId,
+      });
+      if (this.configLoads.get(projectId) !== token) {
+        return;
+      }
+      this.setConfigEntry(projectId, { status: r.status, config: r.config });
+      if (this.configReplacing.delete(projectId)) {
+        this.dropDraft(projectId);
+      }
+      this.patchForm(projectId, { loadError: null, reloading: false });
+    } catch (e) {
+      if (this.configLoads.get(projectId) !== token) {
+        return;
+      }
+      this.configReplacing.delete(projectId);
+      this.patchForm(projectId, {
+        loadError: requestErrorCopy(e),
+        reloading: false,
+      });
+    }
+    this.configLoads.delete(projectId);
+  }
+
+  private onConfigStatus(p: ProjectConfigStatusParams): void {
+    const known = this.state.projectConfigs[p.projectId];
+    this.setConfigEntry(p.projectId, {
+      status: p,
+      config: p.state === "unreadable" ? null : (known?.config ?? null),
+    });
+    if (p.state === "ok") {
+      this.set({ configAcks: without(this.state.configAcks, p.projectId) });
+    }
+    if (
+      this.settingsProject() === p.projectId ||
+      this.configLoads.has(p.projectId)
+    ) {
+      void this.loadConfig(p.projectId);
+    }
+  }
+
+  private dropDraft(projectId: string): void {
+    this.set({ configDrafts: without(this.state.configDrafts, projectId) });
+    this.patchForm(projectId, { moved: false, checked: false, error: null });
+  }
+
+  // O9 S7: an edit starts a draft from the values shown, and one that undoes every change ends it.
+  editConfig(
+    projectId: string,
+    edit: (c: ProjectConfig) => ProjectConfig,
+  ): void {
+    const entry = this.state.projectConfigs[projectId];
+    let draft = this.state.configDrafts[projectId];
+    if (draft === undefined) {
+      if (entry?.config == null) {
+        return;
+      }
+      draft = {
+        baseHash: entry.status.hash,
+        base: entry.config,
+        config: entry.config,
+      };
+    }
+    const config = edit(draft.config);
+    if (sameConfig(config, draft.base)) {
+      this.dropDraft(projectId);
+      this.patchForm(projectId, { saved: false });
+      return;
+    }
+    this.set({
+      configDrafts: {
+        ...this.state.configDrafts,
+        [projectId]: { ...draft, config },
+      },
+    });
+    this.patchForm(projectId, { saved: false, error: null });
+  }
+
+  // O9 S5, N6: Auto needs availability and the current notice.
+  pickDefaultMode(projectId: string, mode: ChatMode): void {
+    if (mode === "auto") {
+      if (this.state.autoAvailability === "off") {
+        return;
+      }
+      if (this.state.noticeAcks[projectId] !== AUTO_NOTICE_VERSION) {
+        this.openProjectNotice(projectId, true);
+        return;
+      }
+    }
+    this.editConfig(projectId, (c) => ({ ...c, defaultMode: mode }));
+  }
+
+  discardConfig(projectId: string): void {
+    this.dropDraft(projectId);
+  }
+
+  // O9 S9: the draft goes only once the new values are here.
+  reloadConfig(projectId: string): void {
+    if (this.state.connection !== "connected") {
+      return;
+    }
+    this.configReplacing.add(projectId);
+    this.patchForm(projectId, { reloading: true });
+    void this.loadConfig(projectId);
+  }
+
+  // O9 S7 to S9: Save sends every field from a click; false when the page's own checks stopped it.
+  async saveConfig(projectId: string): Promise<boolean> {
+    const draft = this.state.configDrafts[projectId];
+    if (
+      this.state.connection !== "connected" ||
+      draft === undefined ||
+      this.state.projectConfigs[projectId]?.status.state !== "ok" ||
+      this.configForm(projectId).saving
+    ) {
+      return true;
+    }
+    if (configProblems(draft.config).size > 0) {
+      this.patchForm(projectId, { checked: true });
+      return false;
+    }
+    const { baseHash, config } = draft;
+    this.patchForm(projectId, { saving: true, saved: false, error: null });
+    try {
+      const { hash } = await this.req<ProjectConfigSetResult>(
+        "projectConfig.set",
+        { projectId, baseHash, config },
+      );
+      this.onSaved(projectId, draft, hash);
+    } catch (e) {
+      this.onSaveRefused(projectId, config, e);
+    }
+    return true;
+  }
+
+  private onSaved(projectId: string, sent: ConfigDraft, hash: string): void {
+    const now = this.state.projectConfigs[projectId];
+    if (now !== undefined) {
+      const status =
+        now.status.hash === sent.baseHash
+          ? { ...now.status, hash, exists: true }
+          : now.status;
+      this.setConfigEntry(projectId, {
+        status,
+        config: status.hash === hash ? sent.config : now.config,
+      });
+    }
+    const draft = this.state.configDrafts[projectId];
+    if (draft === undefined || sameConfig(draft.config, sent.config)) {
+      this.dropDraft(projectId);
+    } else {
+      this.set({
+        configDrafts: {
+          ...this.state.configDrafts,
+          [projectId]: {
+            baseHash: hash,
+            base: sent.config,
+            config: draft.config,
+          },
+        },
+      });
+    }
+    this.patchForm(projectId, { saving: false, saved: true, moved: false });
+    void this.loadConfig(projectId);
+  }
+
+  private onSaveRefused(
+    projectId: string,
+    config: ProjectConfig,
+    e: unknown,
+  ): void {
+    const reason = reasonOf(e);
+    if (reason === "hashMismatch") {
+      this.patchForm(projectId, { saving: false, moved: true });
+      return;
+    }
+    const field =
+      reason === "invalidConfig"
+        ? (e as { data?: { field?: unknown } }).data?.field
+        : null;
+    this.patchForm(projectId, {
+      saving: false,
+      error: { field: shownField(field, config), text: requestErrorCopy(e) },
+    });
+    if (reason === "configHeld" || reason === "configUnreadable") {
+      void this.loadConfig(projectId);
+    }
+  }
+
+  // O9 H3, N1: Acknowledge sends the hash shown, from a click.
+  async acknowledgeConfig(projectId: string): Promise<void> {
+    const status = this.state.projectConfigs[projectId]?.status;
+    const ack = this.state.configAcks[projectId];
+    if (
+      this.state.connection !== "connected" ||
+      status?.state !== "changedOutside" ||
+      ack?.busy === true ||
+      ack?.stale?.hash === status.hash
+    ) {
+      return;
+    }
+    const { hash } = status;
+    const setAck = (a: ConfigAck) => {
+      this.set({ configAcks: { ...this.state.configAcks, [projectId]: a } });
+    };
+    setAck({ busy: true, stale: null, error: null });
+    try {
+      await this.req("projectConfig.acknowledge", { projectId, hash });
+      const now = this.state.projectConfigs[projectId];
+      if (now?.status.state === "changedOutside" && now.status.hash === hash) {
+        this.setConfigEntry(projectId, {
+          ...now,
+          status: { ...now.status, state: "ok", changes: null },
+        });
+      }
+      this.set({ configAcks: without(this.state.configAcks, projectId) });
+      this.patchForm(projectId, { error: null });
+    } catch (e) {
+      const reason = reasonOf(e);
+      if (reason === "hashMismatch") {
+        setAck({ busy: false, stale: { hash }, error: null });
+      } else if (reason === "configUnreadable") {
+        setAck({ busy: false, stale: null, error: null });
+        void this.loadConfig(projectId);
+      } else {
+        setAck({ busy: false, stale: null, error: requestErrorCopy(e) });
+      }
+    }
+  }
+
+  rulesForm(projectId: string): RulesForm {
+    return this.state.rulesForms[projectId] ?? { busy: false, error: null };
+  }
+
+  private setRulesForm(projectId: string, f: RulesForm): void {
+    this.set({ rulesForms: { ...this.state.rulesForms, [projectId]: f } });
+  }
+
+  // O9 R1: the project's rules, only the newest answer counting.
+  private async loadRules(projectId: string): Promise<void> {
+    if (this.state.connection !== "connected") {
+      return;
+    }
+    this.loadToken += 1;
+    const token = this.loadToken;
+    this.rulesLoads.set(projectId, token);
+    try {
+      const r = await this.req<RulesListResult>("rules.list", { projectId });
+      if (this.rulesLoads.get(projectId) === token) {
+        this.set({
+          rulesLists: { ...this.state.rulesLists, [projectId]: r },
+        });
+        const form = this.rulesForm(projectId);
+        if (form.error?.at === "load") {
+          this.setRulesForm(projectId, { ...form, error: null });
+        }
+      }
+    } catch (e) {
+      if (this.rulesLoads.get(projectId) === token) {
+        this.setRulesForm(projectId, {
+          ...this.rulesForm(projectId),
+          error: { at: "load", text: requestErrorCopy(e) },
+        });
+      }
+    }
+  }
+
+  // O9 R6: no edits while the rules wait for an acknowledgement or a fix.
+  rulesHeld(projectId: string): boolean {
+    const list = this.state.rulesLists[projectId];
+    return (
+      this.state.rules[projectId] !== undefined ||
+      (list !== undefined && list.state !== "ok")
+    );
+  }
+
+  private canEditRules(projectId: string): boolean {
+    return (
+      this.state.connection === "connected" &&
+      !this.rulesForm(projectId).busy &&
+      !this.rulesHeld(projectId)
+    );
+  }
+
+  private noteRulesHash(projectId: string, hash: string): void {
+    const list = this.state.rulesLists[projectId];
+    if (list !== undefined) {
+      this.set({
+        rulesLists: {
+          ...this.state.rulesLists,
+          [projectId]: { ...list, hash },
+        },
+      });
+    }
+  }
+
+  // O9 R4, N1: from the confirmation's click only.
+  async removeRule(projectId: string, ruleId: string): Promise<void> {
+    if (!this.canEditRules(projectId)) {
+      return;
+    }
+    this.setRulesForm(projectId, { busy: true, error: null });
+    let error: RulesForm["error"] = null;
+    try {
+      const r = await this.req<RulesRemoveResult>("rules.remove", {
+        projectId,
+        ruleId,
+      });
+      if (typeof r.hash === "string") {
+        this.noteRulesHash(projectId, r.hash);
+      }
+    } catch (e) {
+      error = {
+        at: "list",
+        text:
+          reasonOf(e) === "unknownRule"
+            ? RULES_LIST_COPY.gone
+            : requestErrorCopy(e),
+      };
+    }
+    this.setRulesForm(projectId, { busy: false, error });
+    void this.loadRules(projectId);
+  }
+
+  // O9 R5, N5: a deny or ask rule from the form; true once it is written.
+  async addRule(projectId: string, rule: NewRule): Promise<boolean> {
+    const list = this.state.rulesLists[projectId];
+    if (list === undefined || !this.canEditRules(projectId)) {
+      return false;
+    }
+    this.setRulesForm(projectId, { busy: true, error: null });
+    let error: RulesForm["error"] = null;
+    try {
+      const r = await this.req<RulesAddResult>("rules.add", {
+        projectId,
+        baseHash: list.hash,
+        rule,
+      });
+      this.noteRulesHash(projectId, r.hash);
+    } catch (e) {
+      const reason = reasonOf(e);
+      error =
+        reason === "invalidRule"
+          ? { at: "pattern", text: RULES_LIST_COPY.invalid }
+          : {
+              at: "add",
+              text:
+                reason === "hashMismatch"
+                  ? RULES_LIST_COPY.moved
+                  : requestErrorCopy(e),
+            };
+    }
+    this.setRulesForm(projectId, { busy: false, error });
+    void this.loadRules(projectId);
+    return error === null;
   }
 
   async fetchToolResult(chatId: string, seq: number): Promise<void> {

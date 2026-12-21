@@ -36,6 +36,16 @@ function errors(s: AppState): Map<string, string> {
   for (const [project, a] of Object.entries(s.rulesAck)) {
     add(`rules:${project}`, a.error);
   }
+  for (const [project, a] of Object.entries(s.configAcks)) {
+    add(`config:${project}`, a.error);
+  }
+  for (const [project, f] of Object.entries(s.configForms)) {
+    add(`settings:${project}`, f.error?.text);
+    add(`settingsLoad:${project}`, f.loadError);
+  }
+  for (const [project, f] of Object.entries(s.rulesForms)) {
+    add(`rulesList:${project}`, f.error?.text);
+  }
   return all;
 }
 

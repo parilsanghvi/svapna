@@ -2,11 +2,15 @@
 import type { AutoDegraded } from "../generated/AutoDegraded";
 import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { ChatMode } from "../generated/ChatMode";
+import type { ConfigProblemKind } from "../generated/ConfigProblemKind";
 import type { CopySkipReason } from "../generated/CopySkipReason";
+import type { Escalation } from "../generated/Escalation";
+import type { InstallResult } from "../generated/InstallResult";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
 import type { ReadOnlyReason } from "../generated/ReadOnlyReason";
 import type { RetryingReason } from "../generated/RetryingReason";
+import type { ReviewLevel } from "../generated/ReviewLevel";
 import type { ScriptView } from "../generated/ScriptView";
 import type { TaskClosedAs } from "../generated/TaskClosedAs";
 import type { TaskClosedBy } from "../generated/TaskClosedBy";
@@ -117,6 +121,15 @@ export function requestErrorCopy(e: unknown): string {
       return "Auto needs the risk notice accepted first.";
     case "autoUnavailable":
       return "Auto isn't available yet.";
+    case "invalidConfig":
+      return SETTINGS_COPY.invalid;
+    case "configHeld":
+      return SETTINGS_COPY.held;
+    case "configUnreadable":
+      return SETTINGS_COPY.unreadable;
+    case "rulesHeld":
+    case "rulesUnreadable":
+      return RULES_LIST_COPY.held;
     default:
       return e.message;
   }
@@ -827,7 +840,57 @@ export const SKIP_COPY: Partial<Record<CopySkipReason, string>> = {
   submodule: "a submodule",
   locked: "locked by another program",
   onlineOnly: "an online-only file",
+  sizeCap: "over the 200 MB limit",
+  countCap: "over the 20,000-file limit",
+  notIgnored: "not ignored in the private copy",
+  copyStopped: "copying stopped",
+  ioError: "couldn't be copied",
 };
+
+// O9 I: the install and the ignored copy in the workspace line.
+export const INSTALL_COPY = {
+  installing: "Preparing the workspace: installing",
+  stop: "Stop install",
+  goesOn: "The chat goes on without it, and the agent can run it itself.",
+  changed: "Changed by the install",
+  reset: "Put back after the install",
+  copied: (n: number, bytes: number) =>
+    `${String(n)} ${n === 1 ? "ignored file" : "ignored files"} copied, ${sizeCopy(bytes)}`,
+  copyHeld:
+    "No ignored files were copied, because this project's settings wait for your acknowledgement.",
+  copyTimedOut: "Copying stopped at the time limit; the rest wasn't copied.",
+  capped: (n: number) => `and at least ${String(n)} more left out by the limit`,
+  more: (n: number) => `and ${String(n)} more not listed`,
+};
+
+export function installCopy(r: InstallResult): string {
+  switch (r.outcome) {
+    case "passed": {
+      const n = r.changed.length + r.changedMore;
+      return n === 0
+        ? "The install ran."
+        : n === 1
+          ? "The install ran and changed 1 file, kept in its own commit."
+          : `The install ran and changed ${String(n)} files, kept in their own commit.`;
+    }
+    case "failed":
+      return r.reason === "jobNotEmpty"
+        ? "The install failed: a process it started wouldn't stop."
+        : `The install failed (exit code ${String(r.exitCode ?? "?")}).`;
+    case "timedOut":
+      return "The install stopped after 10 minutes.";
+    case "couldNotStart":
+      return "The install couldn't start.";
+    case "stopped":
+      return "You stopped the install.";
+    case "cutOff":
+      return "A restart cut the install off.";
+    case "notRun":
+      return r.reason === "autoPending"
+        ? "svapna didn't run the install, because Auto can't run it yet."
+        : "svapna didn't run the install, because this project's settings wait for your acknowledgement.";
+  }
+}
 
 export const SIDEBAR_COPY = {
   newHere: "New chat in this folder",
@@ -874,4 +937,196 @@ export const RULES_COPY = {
     "svapna checks commands before they run and asks you when it isn't sure. This lowers risk; it is not a security boundary.",
   inactive: "(inactive until you acknowledge the rules change)",
   someProject: "this project",
+};
+
+export const REVIEW_LABEL: Record<ReviewLevel, string> = {
+  auto: "Bring back on its own",
+  approve: "Wait for my click",
+  inspect: "Wait until I open flagged files",
+};
+
+export const ESCALATION_LABEL: Record<Escalation, string> = {
+  ask: "Ask me",
+  showPlan: "Ask the agent for a plan, then ask me",
+};
+
+// O9 S8: the lines the page's own checks put at a field.
+export const FIELD_ERROR_COPY = {
+  noName: "Name this check.",
+  noCommand: "Give this check a command.",
+  oneLine: "Keep it on one line.",
+  tooLong: (n: number) =>
+    `Use at most ${n.toLocaleString("en-US")} characters.`,
+  tooManyChecks: "At most 20 checks in a list.",
+  tooManyGlobs: "At most 200 entries in a list.",
+  sameName: "Another check already has this name.",
+  minutes: "Use 1 to 60 minutes.",
+  retries: "Use 0 to 10.",
+};
+
+// O9 S: the project settings page.
+export const SETTINGS_COPY = {
+  title: "Settings for ",
+  checks: "Checks",
+  review: "Review",
+  newChats: "New chats",
+  tests: "Tests",
+  constraints: "Constraints",
+  name: "Name",
+  command: "Command",
+  folder: "Folder",
+  minutes: "Time limit (minutes)",
+  add: "Add",
+  remove: "Remove",
+  up: "Move up",
+  down: "Move down",
+  criteria: "Completion criteria",
+  criteriaHelp:
+    "svapna's completion judge checks each finished task against these. Leave it empty and no judge runs.",
+  criteriaCount: (n: number) =>
+    `${n.toLocaleString("en-US")} of 1,000 characters`,
+  testFiles: "Test files",
+  checkConfig: "Check config",
+  surfaceHelp:
+    "Changes to these files raise the task's review and are shown on their own.",
+  surfaceEmpty:
+    "With both lists empty, svapna guards only its own settings for this project and the files the checks run.",
+  criticalPaths: "Critical paths",
+  criticalHelp:
+    "A task that changes one of these waits until you've opened those files.",
+  reviewMinimum: "Review minimum",
+  reviewHelp: "This can only make review stricter, never looser.",
+  defaultMode: "Default mode for new chats",
+  gateRetries: "Gate retries",
+  retriesHelp:
+    "How many times failed checks go back to the agent before svapna asks you.",
+  escalation: "When checks keep failing",
+  install: "Install command",
+  installHelp:
+    "svapna runs this once in each new chat's private copy, without asking, for up to 10 minutes.",
+  copyIgnored: "Ignored files to copy",
+  copyIgnoredHelp:
+    "A file listed here, such as .env, is copied into each private copy, where any code the agent writes can read it.",
+  autoOff: "Auto isn't available in this build, so new chats start in Ask.",
+  autoNotice:
+    "New chats start in Ask until you accept the current Auto notice.",
+  readNotice: "Read the notice",
+  save: "Save",
+  discard: "Discard changes",
+  unsaved: "Unsaved changes",
+  saved: "Saved.",
+  moved:
+    "These settings changed somewhere else since you opened them. Reload to see them; your edits here will be lost.",
+  reload: "Reload",
+  invalid: "svapna can't save this value. Check it and try again.",
+  held: "Acknowledge the change to this project's settings first.",
+  unreadable: "svapna can't read this project's settings file. Fix it first.",
+  unknownKeys:
+    "svapna ignores these keys in the settings file and keeps them: ",
+  file: "Settings file: ",
+  hidden: "This value holds hidden characters: ",
+};
+
+// O9 H: the card for a config changed outside svapna or one svapna can't read.
+export const HELD_CONFIG_COPY = {
+  changedBefore: "The settings for ",
+  changedAfter:
+    " were changed outside svapna. Until you acknowledge, svapna runs none of their checks or install, holds every task for your review, and starts new chats in Ask.",
+  added: "Added ",
+  removed: "Removed ",
+  reordered: "The checks run in a new order.",
+  nothing: "Only comments or formatting changed.",
+  acknowledge: "Acknowledge",
+  again:
+    "The settings changed again. svapna shows the newer changes when they arrive.",
+  unreadableBefore: "svapna can't read the settings for ",
+  unreadableIn: " in ",
+  unreadableAfter:
+    ". Until it's fixed, svapna runs none of their checks or install, holds every task for your review, and starts new chats in Ask.",
+};
+
+export const CONFIG_FIELD_LABEL: Partial<Record<string, string>> = {
+  test: "Test",
+  constraint: "Constraint",
+  criteria: SETTINGS_COPY.criteria,
+  testFiles: SETTINGS_COPY.testFiles,
+  checkConfig: SETTINGS_COPY.checkConfig,
+  criticalPaths: SETTINGS_COPY.criticalPaths,
+  copyIgnored: SETTINGS_COPY.copyIgnored,
+  install: SETTINGS_COPY.install,
+  defaultMode: "Default mode",
+  gateRetries: SETTINGS_COPY.gateRetries,
+  escalation: SETTINGS_COPY.escalation,
+  reviewMinimum: SETTINGS_COPY.reviewMinimum,
+};
+
+export const CHECK_ATTRIBUTE_LABEL: Partial<Record<string, string>> = {
+  command: SETTINGS_COPY.command,
+  folder: SETTINGS_COPY.folder,
+  timeoutMinutes: SETTINGS_COPY.minutes,
+};
+
+const KNOB_LABEL: Partial<Record<string, Partial<Record<string, string>>>> = {
+  defaultMode: MODE_LABEL,
+  escalation: ESCALATION_LABEL,
+  reviewMinimum: REVIEW_LABEL,
+};
+
+// H3: a knob's value by its label; `null` for a field whose value is the user's own text.
+export function knobValueCopy(field: string, value: string): string | null {
+  return KNOB_LABEL[field]?.[value] ?? null;
+}
+
+// H-8; the first two follow the field's name.
+export const CONFIG_PROBLEM_COPY: Record<ConfigProblemKind, string> = {
+  wrongType: "has the wrong type",
+  invalidValue: "has a value svapna doesn't accept",
+  syntax: "it isn't valid TOML",
+  notUtf8: "it isn't UTF-8 text",
+  empty: "it's empty",
+  version: "its version isn't one svapna knows",
+  tooLarge: "it's over 1 MB",
+  locked: "another program kept it locked",
+  io: "svapna couldn't open it",
+};
+
+// O9 R: the rules list on the settings page.
+export const RULES_LIST_COPY = {
+  title: "Rules",
+  rule: "Rule",
+  match: "Match",
+  added: "Added",
+  exact: "Exact",
+  prefix: "Prefix",
+  interpreter: [
+    "This rule lets ",
+    " run any file, including one the agent wrote.",
+  ] as const,
+  remove: "Remove",
+  confirmAllow: "Remove this rule? svapna will ask again before this runs.",
+  confirmOther:
+    "Remove this rule? What it stops or asks about may then run without asking.",
+  cancel: "Cancel",
+  gone: "That rule was already removed.",
+  addTitle: "Add a rule",
+  deny: "Deny",
+  ask: "Ask",
+  class: "Class",
+  read: "Read",
+  write: "Write",
+  shell: "Shell",
+  command: "Command words",
+  glob: "Path pattern",
+  add: "Add",
+  addHelp: "Rules that allow come only from your answers to prompts.",
+  invalid: "svapna can't use this pattern.",
+  moved: "The rules changed while you were editing. Here they are now.",
+  held: "Fix or acknowledge the rules change above before editing rules.",
+  builtIn: "Built in",
+  builtInLines: [
+    "Secret files such as .env are denied unless you unblock one.",
+    "svapna's own folder and this project's settings always ask before a change.",
+    "Writes outside the chat's private copy always ask.",
+  ],
+  none: "No rules yet.",
 };

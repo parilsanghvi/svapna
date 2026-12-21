@@ -21,10 +21,16 @@ import {
 import { escapePieces } from "../model/escape";
 import { type AppStore, scriptKey, useAppState } from "../model/store";
 
-export function Escaped({ text }: { text: string }) {
+export function Escaped({
+  text,
+  oneLine = false,
+}: {
+  text: string;
+  oneLine?: boolean;
+}) {
   return (
     <>
-      {escapePieces(text).map((p, i) =>
+      {escapePieces(text, oneLine).map((p, i) =>
         "text" in p ? (
           p.text
         ) : (
