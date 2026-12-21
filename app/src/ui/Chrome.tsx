@@ -12,6 +12,7 @@ import {
   compact,
 } from "../model/copy";
 import { escapedText } from "../model/escape";
+import { isWaiting } from "../model/review";
 import { type AppStore, type SidebarEntry, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { fallbackFocus } from "./Cards";
@@ -362,7 +363,7 @@ export function Sidebar({ store }: { store: AppStore }) {
                                 </>
                               )}
                             </span>
-                            {info.pendingAsk ? (
+                            {isWaiting(info) ? (
                               <span className="state waiting">
                                 {CARD_COPY.badge}
                               </span>

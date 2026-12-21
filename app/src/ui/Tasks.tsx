@@ -5,6 +5,7 @@ import type { BringBackLine, Row } from "../model/chat";
 import {
   BRING_BACK_COPY,
   GATE_COPY,
+  REVIEW_COPY,
   TASK_COPY,
   USAGE_COPY,
   filesCopy,
@@ -17,6 +18,7 @@ import {
 import { Escaped } from "./AskCard";
 import { Confirm } from "./Confirm";
 import { GateStrip } from "./Gate";
+import { useCovered } from "./Review";
 import { type AppStore, useAppState } from "../model/store";
 
 // A4 U1, Q20, O9 G13: a collapsed Usage toggle; each judge's line only when it was called.
@@ -59,6 +61,7 @@ export function TaskEnd({
   store: AppStore;
   chatId: string;
 }) {
+  const covered = useCovered(store, chatId, row.taskId);
   return (
     <div className="row task-divider">
       <div className="task-title">
@@ -88,9 +91,13 @@ export function TaskEnd({
       {row.flags.length > 0 && (
         <div className="task-flags">{flagsCopy(row.flags)}</div>
       )}
-      {row.bringBack !== null && (
+      {covered && (
+        <div className="task-bring-back held">{REVIEW_COPY.covered}</div>
+      )}
+      {!covered && row.bringBack !== null && (
         <BringBack
           line={row.bringBack}
+          kept={row.kept}
           store={store}
           chatId={chatId}
           taskId={row.taskId}
@@ -101,14 +108,16 @@ export function TaskEnd({
   );
 }
 
-// P2.8 A1, H2: where the task's changes are, and "Bring back now" while they wait in the private copy.
+// P2.8 A1, H2, O9 V8: where the task's changes are, and "Bring back now" while they wait in the private copy.
 function BringBack({
-  line,
+  line: shown,
+  kept,
   store,
   chatId,
   taskId,
 }: {
   line: BringBackLine;
+  kept: boolean;
   store: AppStore;
   chatId: string;
   taskId: string;
@@ -121,6 +130,7 @@ function BringBack({
   const busy = useAppState(store, (s) => s.bringBackBusy[chatId] === true);
   const error = useAppState(store, (s) => s.bringBackErrors[chatId]);
   const refused = useAppState(store, (s) => s.bringBackRefused[chatId]);
+  const line: BringBackLine = kept ? { state: "notBrought" } : shown;
   if (line.state === "brought") {
     return (
       <div className="task-bring-back">
@@ -143,7 +153,9 @@ function BringBack({
               folder,
               heldReasonCopy(line.reason, line.detail),
             )
-          : BRING_BACK_COPY.notBrought}
+          : kept
+            ? REVIEW_COPY.kept
+            : BRING_BACK_COPY.notBrought}
       </p>
       {line.state === "held" && line.paths.length > 0 && (
         <ul>

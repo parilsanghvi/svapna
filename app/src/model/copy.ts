@@ -10,10 +10,12 @@ import type { GateLayer } from "../generated/GateLayer";
 import type { InstallResult } from "../generated/InstallResult";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
+import type { PromptGateCheck } from "../generated/PromptGateCheck";
 import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
 import type { ReadOnlyReason } from "../generated/ReadOnlyReason";
 import type { RetryingReason } from "../generated/RetryingReason";
 import type { ReviewLevel } from "../generated/ReviewLevel";
+import type { ReviewReason } from "../generated/ReviewReason";
 import type { ScriptView } from "../generated/ScriptView";
 import type { TaskClosedAs } from "../generated/TaskClosedAs";
 import type { TaskClosedBy } from "../generated/TaskClosedBy";
@@ -307,6 +309,7 @@ export function reasonLines(
 }
 
 export const LIVE_COPY = {
+  loading: "Loading…",
   working: "Working…",
   escToStop: "Esc to stop",
   seconds: (n: number) => `${String(n)} s`,
@@ -762,6 +765,141 @@ export function gateCheckCopy(c: GateCheck): string {
 }
 
 // P2.8 A1, H2: the divider's line for where a finished task's changes are.
+const PROMPT_LAYER: Partial<Record<string, string>> = {
+  tests: " (tests)",
+  constraints: " (constraints)",
+};
+
+export function gatePromptCopy(check: PromptGateCheck): string {
+  return `This is the project's check ${check.name}${PROMPT_LAYER[check.layer] ?? ""}.`;
+}
+
+export const REVIEW_COPY = {
+  approve: (tasks: number, folder: string) =>
+    tasks === 1
+      ? `This task waits for your review before it goes into ${folder}.`
+      : `These tasks wait for your review before they go into ${folder}.`,
+  inspect: "Open each flagged section, then bring this back.",
+  inspectWhole: "Open the change, then bring this back.",
+  held: "svapna holds this for review",
+  flagged: "Open this before bringing back.",
+  files: (n: number) => (n === 1 ? "1 file" : `${String(n)} files`),
+  atLeast: (n: number) => `and at least ${String(n)} more`,
+  binary: "Binary file",
+  secret: "Secret file, hidden",
+  show: "Show this file",
+  cut: "Cut here: the rest is too long to show.",
+  notInChange: "This file isn't in the change.",
+  loadFailed: "svapna couldn't load this diff.",
+  leftWhole: "Open the change to bring this back.",
+  left: (sections: string[]) =>
+    `Open ${sections.join(" and ")} to bring this back.`,
+  bringBack: "Bring back",
+  keep: "Keep in the private copy",
+  changes: "To ask for changes, write in the chat below.",
+  running: "You can answer this once the agent stops.",
+  notWaiting: "This review isn't waiting any more.",
+  covered: "Waiting for your review below",
+  kept: "Kept in the private copy",
+};
+
+const REVIEW_SECTION: Partial<Record<string, string>> = {
+  criticalPaths: "Critical paths",
+  weakenedTests: "Weakened tests",
+  testsAndCheckConfig: "Tests and check config",
+  riskyPaths: "Files tools may run",
+  changedByChecks: "Changed by the checks",
+  rest: "Everything else",
+  diff: "Show the whole change",
+};
+
+export function reviewSectionCopy(kind: string): string {
+  return REVIEW_SECTION[kind] ?? REVIEW_COPY.held;
+}
+
+const REVIEW_REASON: Partial<Record<string, string>> = {
+  criticalPath: "Touches a critical path",
+  testChange: "Changes tests or check config",
+  "testChange agentWrite":
+    "An agent action you allowed wrote this project's settings",
+  "testChange outside":
+    "This project's settings were changed outside svapna during the task",
+  riskyPath: "Touches files tools may run",
+  copiedPathLeftOut: "A copied ignored file was left out of the commit",
+  "judge disputed": "The completion judge doubted the task is done",
+  "judge couldNotRun": "The completion judge couldn't run",
+  "layerNotRun tests": "You declined a check, so tests didn't run",
+  "layerNotRun constraints": "You declined a check, so constraints didn't run",
+  "configHeld changedOutside":
+    "This project's settings wait for your acknowledgement",
+  "configHeld unreadable":
+    "This project's settings wait for your acknowledgement",
+  "struggle judgeNotDone": "The completion judge said it wasn't done",
+  "struggle judgeUnsure": "The completion judge wasn't sure",
+  "struggle thirdBlock": "The judge blocked 3 or more actions",
+  "agent approve": "The agent asked for this review",
+  "agent inspect": "The agent asked for this review",
+  "minimum approve": "This project's review minimum",
+  "minimum inspect": "This project's review minimum",
+};
+
+// O9 V2: one line by row and detail; a reason this window doesn't know gets the general line, never its raw name.
+export function reviewReasonCopy(r: ReviewReason, failedRuns: number): string {
+  const key = r.detail == null ? r.row : `${r.row} ${r.detail}`;
+  if (key === "struggle failedRuns" && failedRuns > 1) {
+    return `The checks failed ${String(failedRuns)} times`;
+  }
+  return REVIEW_REASON[key] ?? REVIEW_COPY.held;
+}
+
+const PATH_STATUS: Partial<Record<string, string>> = {
+  added: "added",
+  modified: "changed",
+  deleted: "deleted",
+  typeChanged: "type changed",
+};
+
+export function pathStatusCopy(status: string): string {
+  return PATH_STATUS[status] ?? "changed";
+}
+
+export function reviewFoldCopy(status: string): string {
+  switch (status) {
+    case "bringBack":
+      return "You chose to bring this back";
+    case "keep":
+      return REVIEW_COPY.kept;
+    default:
+      return "Replaced by the review below";
+  }
+}
+
+export function reviewErrorCopy(e: unknown, whole: boolean): string {
+  switch (reasonOf(e)) {
+    case "sectionsNotOpened":
+      return whole
+        ? "Open the change first."
+        : "Open every flagged section first.";
+    case "unknownCard":
+      return REVIEW_COPY.notWaiting;
+    case "chatBusy":
+      return "The agent is busy. Try again when it stops.";
+    default:
+      return bringBackErrorCopy(e);
+  }
+}
+
+export function reviewDiffErrorCopy(e: unknown): string {
+  switch (reasonOf(e)) {
+    case "unknownPath":
+      return REVIEW_COPY.notInChange;
+    case "unknownCard":
+      return REVIEW_COPY.notWaiting;
+    default:
+      return REVIEW_COPY.loadFailed;
+  }
+}
+
 export const BRING_BACK_COPY = {
   brought: (folder: string, branch: string | null) =>
     branch === null

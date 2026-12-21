@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { type Row, isWorking, liveAsk } from "../model/chat";
+import { type Row, isWorking, liveAsk, pendingReview } from "../model/chat";
 import { displayRows } from "../model/fold";
 import {
   AUTO_COPY,
@@ -25,6 +25,7 @@ import { type AppStore, useAppState } from "../model/store";
 import { AskView, Escaped, useAskKeys } from "./AskCard";
 import { GateCard } from "./Gate";
 import { ProposalRow } from "./Onboarding";
+import { ReviewCard } from "./Review";
 import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
 import { ToolGroupLine } from "./ToolGroup";
 import { readOnlyLine } from "./Workspace";
@@ -122,7 +123,7 @@ function ToolLine({
               {finish && result !== undefined ? (
                 <Escaped text={result} />
               ) : (
-                (result ?? "Loading…")
+                (result ?? LIVE_COPY.loading)
               )}
             </pre>
           )}
@@ -218,6 +219,8 @@ const RowView = memo(function RowView({
       return <ProposalRow row={row} store={store} chatId={chatId} />;
     case "gateCard":
       return <GateCard row={row} store={store} chatId={chatId} />;
+    case "reviewCard":
+      return <ReviewCard row={row} store={store} chatId={chatId} />;
     case "ask":
       return <AskView store={store} chatId={chatId} row={row} />;
     case "taskEnd":
@@ -336,6 +339,7 @@ export function ChatRows({
   const working = view !== undefined && isWorking(view, state === "running");
   const waiting = useAppState(store, (s) => liveAsk(s.views[chatId]) !== null);
   const reveal = useAppState(store, (s) => s.reveal === chatId);
+  const revealReview = useAppState(store, (s) => s.revealReview);
   useAskKeys(store, chatId, parent);
   useLayoutEffect(() => {
     const el = parent.current;
@@ -343,21 +347,30 @@ export function ChatRows({
       el.scrollTop = el.scrollHeight;
     }
   }, [items, total, working, waiting]);
-  // P2.6 P7, TR2: Ctrl+J brings the waiting card into view once it is shown, at its display row.
+  // P2.6 P7, TR2, O9 V8: Ctrl+J, a notification or Bring back now brings the waiting card into view once it is shown, at its display row.
   useEffect(() => {
     if (!reveal) {
       return;
     }
-    const ask = liveAsk(store.getSnapshot().views[chatId]);
+    const open = store.getSnapshot().views[chatId];
+    const review = pendingReview(open);
+    const card =
+      revealReview === null
+        ? (liveAsk(open) ?? review)
+        : review?.cardId === revealReview
+          ? review
+          : null;
     const at =
-      ask === null
+      card === null
         ? -1
-        : items.findIndex((d) => d.kind === "row" && d.row === ask);
+        : items.findIndex((d) => d.kind === "row" && d.row === card);
     if (at >= 0) {
-      virtualizer.scrollToIndex(at, { align: "center" });
+      virtualizer.scrollToIndex(at, {
+        align: card?.kind === "reviewCard" ? "start" : "center",
+      });
       store.revealed();
     }
-  }, [reveal, items, store, chatId, virtualizer]);
+  }, [reveal, revealReview, items, store, chatId, virtualizer]);
   const lastSeq = view?.lastSeq ?? 0;
   return (
     <div
@@ -367,6 +380,14 @@ export function ChatRows({
         const el = e.currentTarget;
         atBottom.current =
           el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+      }}
+      onClickCapture={(e) => {
+        if (
+          e.target instanceof Element &&
+          e.target.closest("[aria-expanded]") !== null
+        ) {
+          atBottom.current = false;
+        }
       }}
     >
       <div className="rows-inner" style={{ height: total }}>

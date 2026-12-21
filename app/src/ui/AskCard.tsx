@@ -13,6 +13,7 @@ import {
   capText,
   degradedFirstTitle,
   foldCopy,
+  gatePromptCopy,
   judgeFailedCopy,
   judgeUnavailableCopy,
   reasonLines,
@@ -453,6 +454,9 @@ function Body({
   const lines = stopLines(row, row.stop);
   if (row.gitLoginOff) {
     lines.push(AUTO_COPY.gitLoginOff);
+  }
+  if (row.gateCheck !== null) {
+    lines.push(gatePromptCopy(row.gateCheck));
   }
   return (
     <>

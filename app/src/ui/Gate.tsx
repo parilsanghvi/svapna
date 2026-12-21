@@ -73,7 +73,13 @@ export function GateCard({
 }
 
 // G10, G11: one item per layer, opening to each check, the judge's reasons and what the checks changed.
-export function GateStrip({ gate }: { gate: TaskGate | null }) {
+export function GateStrip({
+  gate,
+  reasons: showReasons = true,
+}: {
+  gate: TaskGate | null;
+  reasons?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   if (gate === null) {
     return <>{GATE_COPY.unknown}</>;
@@ -83,7 +89,9 @@ export function GateStrip({ gate }: { gate: TaskGate | null }) {
     items.push(GATE_COPY.after(gate.failedRuns));
   }
   const checks = gate.layers.flatMap((layer) => layer.checks);
-  const reasons = gate.layers.flatMap((layer) => layer.verdict?.reasons ?? []);
+  const reasons = showReasons
+    ? gate.layers.flatMap((layer) => layer.verdict?.reasons ?? [])
+    : [];
   return (
     <>
       <button

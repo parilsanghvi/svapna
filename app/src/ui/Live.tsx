@@ -1,6 +1,7 @@
 // U6: one polite region for the open chat's state changes and one assertive region for stops and every error the window shows.
 import { useEffect, useRef } from "react";
 import { CARD_COPY, LIVE_COPY } from "../model/copy";
+import { isWaiting } from "../model/review";
 import { type AppState, type AppStore, useAppState } from "../model/store";
 
 const STATE_SAYS: Record<string, string> = {
@@ -33,6 +34,9 @@ function errors(s: AppState): Map<string, string> {
   for (const [card, a] of Object.entries(s.gateAnswers)) {
     add(`gate:${card}`, a.error);
   }
+  for (const [card, a] of Object.entries(s.reviewAnswers)) {
+    add(`review:${card}`, a.error);
+  }
   for (const [ask, u] of Object.entries(s.undos)) {
     add(`undo:${ask}`, u.error);
   }
@@ -63,11 +67,11 @@ export function Announcer({ store }: { store: AppStore }) {
       ? null
       : (s.sidebar[s.openChatId]?.info.state ?? null),
   );
-  const waiting = useAppState(store, (s) =>
-    s.openChatId === null
-      ? false
-      : s.sidebar[s.openChatId]?.info.pendingAsk === true,
-  );
+  const waiting = useAppState(store, (s) => {
+    const info =
+      s.openChatId === null ? undefined : s.sidebar[s.openChatId]?.info;
+    return info !== undefined && isWaiting(info);
+  });
   const stop = useAppState(store, (s) => {
     const rows =
       s.openChatId === null ? [] : (s.views[s.openChatId]?.rows ?? []);

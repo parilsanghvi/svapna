@@ -32,6 +32,8 @@ import type { ProjectConfigSetResult } from "../generated/ProjectConfigSetResult
 import type { ProjectConfigStatusParams } from "../generated/ProjectConfigStatusParams";
 import type { ProjectWarningParams } from "../generated/ProjectWarningParams";
 import type { ProviderHasKeyResult } from "../generated/ProviderHasKeyResult";
+import type { ReviewAnswer } from "../generated/ReviewAnswer";
+import type { ReviewDiffResult } from "../generated/ReviewDiffResult";
 import type { RulesAddResult } from "../generated/RulesAddResult";
 import type { RulesListResult } from "../generated/RulesListResult";
 import type { RulesRemoveResult } from "../generated/RulesRemoveResult";
@@ -58,6 +60,7 @@ import {
   emptyView,
   liveAsk,
   modeAt,
+  pendingReview,
 } from "./chat";
 import {
   type ConfigDraft,
@@ -67,11 +70,14 @@ import {
 } from "./config";
 import {
   DELETE_COPY,
+  REVIEW_COPY,
   RULES_LIST_COPY,
   bringBackErrorCopy,
   gateErrorCopy,
   onboardingErrorCopy,
   requestErrorCopy,
+  reviewDiffErrorCopy,
+  reviewErrorCopy,
   settingsErrorCopy,
   taskErrorCopy,
 } from "./copy";
@@ -83,6 +89,17 @@ import {
   formConfig,
   proposedItems,
 } from "./onboarding";
+import {
+  type DiffState,
+  type DiffStates,
+  WHOLE_CHANGE,
+  diffStateOf,
+  hideSecrets,
+  inspects,
+  isWaiting,
+  leftToOpen,
+  reviewParts,
+} from "./review";
 
 export interface SidebarEntry {
   info: ChatInfo;
@@ -100,6 +117,12 @@ export interface AnswerState {
 // O9 G5: an answer to a gate card this window sent, kept until the event folds the card.
 export interface GateAnswerState {
   choice: GateCardAnswer | null;
+  error: string | null;
+}
+
+// O9 V6: an answer to a review card this window sent, kept until the event folds the card.
+export interface ReviewAnswerState {
+  choice: ReviewAnswer | null;
   error: string | null;
 }
 
@@ -226,9 +249,14 @@ export interface AppState {
   toolResults: Record<string, string>;
   answers: Record<string, AnswerState>;
   gateAnswers: Record<string, GateAnswerState>;
+  reviewAnswers: Record<string, ReviewAnswerState>;
+  reviewOpened: Record<string, ReadonlySet<string>>;
+  reviewUnfolded: Record<string, ReadonlySet<string>>;
+  reviewDiffs: Record<string, DiffStates>;
   undos: Record<string, UndoState>;
   workspacePaths: Record<string, string>;
   reveal: string | null;
+  revealReview: string | null;
   modes: Record<string, { mode: ChatMode; seq: number }>;
   modePending: Record<string, true>;
   workspaces: Record<string, ChatWorkspaceParams>;
@@ -288,9 +316,14 @@ const initial: AppState = {
   toolResults: {},
   answers: {},
   gateAnswers: {},
+  reviewAnswers: {},
+  reviewOpened: {},
+  reviewUnfolded: {},
+  reviewDiffs: {},
   undos: {},
   workspacePaths: {},
   reveal: null,
+  revealReview: null,
   modes: {},
   modePending: {},
   workspaces: {},
@@ -341,6 +374,20 @@ function without<T>(rec: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(rec).filter(([k]) => k !== key));
 }
 
+function toggled(set: ReadonlySet<string>, key: string): ReadonlySet<string> {
+  const next = new Set(set);
+  if (!next.delete(key)) {
+    next.add(key);
+  }
+  return next;
+}
+
+// O9 V4: a file's place on a card, which may list it in more than one section.
+export function reviewFileKey(sectionId: string, path: string): string {
+  return `${sectionId}\n${path}`;
+}
+
+const NONE: ReadonlySet<string> = new Set();
 const PROVIDER = "gemini";
 const NO_CAUSES: readonly string[] = [];
 const DROPPED = { code: -32000, message: "", data: { relay: "disconnected" } };
@@ -542,6 +589,7 @@ export class AppStore {
         resubscribeAgain: false,
       }));
       void this.subscribeChat(open);
+      this.reloadReviewDiffs(open);
     }
   }
 
@@ -571,8 +619,10 @@ export class AppStore {
       for (const info of list.chats) {
         noticeAcks[info.projectId] = info.autoNoticeVersion;
         degraded[info.chatId] = info.autoDegraded;
-        if (typeof info.pendingAskId === "string") {
-          this.seenAskIds.add(info.pendingAskId);
+        for (const id of [info.pendingAskId, info.pendingReviewId]) {
+          if (typeof id === "string") {
+            this.seenAskIds.add(id);
+          }
         }
       }
       this.listedSinceConnect = true;
@@ -613,7 +663,7 @@ export class AppStore {
         a.info.createdAt.localeCompare(b.info.createdAt),
       );
       for (const { info } of byAge) {
-        this.noteWaiting(info.chatId, info.pendingAsk);
+        this.noteWaiting(info.chatId, isWaiting(info));
       }
       const modes = { ...this.state.modes };
       let modePending = { ...this.state.modePending };
@@ -735,52 +785,51 @@ export class AppStore {
     if (known !== undefined && p.lastSeq < known.info.lastSeq) {
       return;
     }
-    this.noteAutoAsk(p);
+    if (p.pendingAsk) {
+      this.noteAutoWait(p.pendingAskId, p.pendingAskMode);
+    }
+    this.noteAutoWait(p.pendingReviewId, p.pendingReviewMode);
     if (known === undefined) {
       void this.loadList(false);
       return;
     }
-    this.noteWaiting(p.chatId, p.pendingAsk);
     // O7 H5, R9: a note carries no openTask, and an onboarding run ends idle only when its draft closed the task.
     const closedByDraft =
       known.info.kind === "onboarding" && p.state === "idle";
+    const info: ChatInfo = {
+      ...known.info,
+      state: p.state,
+      lastSeq: p.lastSeq,
+      pendingAsk: p.pendingAsk,
+      lastActivityAt: p.lastActivityAt ?? known.info.lastActivityAt ?? null,
+      title: p.title ?? known.info.title ?? null,
+      pendingAskId: p.pendingAskId ?? null,
+      pendingAskMode: p.pendingAskMode ?? null,
+      pendingReviewId: p.pendingReviewId ?? null,
+      pendingReviewMode: p.pendingReviewMode ?? null,
+      openTask: known.info.openTask && !closedByDraft,
+    };
+    this.noteWaiting(p.chatId, isWaiting(info));
     this.set({
       workingSince: this.workingSince(p, known.info.state),
       sidebar: {
         ...this.state.sidebar,
-        [p.chatId]: {
-          info: {
-            ...known.info,
-            state: p.state,
-            lastSeq: p.lastSeq,
-            pendingAsk: p.pendingAsk,
-            lastActivityAt:
-              p.lastActivityAt ?? known.info.lastActivityAt ?? null,
-            title: p.title ?? known.info.title ?? null,
-            pendingAskId: p.pendingAskId ?? null,
-            pendingAskMode: p.pendingAskMode ?? null,
-            openTask: known.info.openTask && !closedByDraft,
-          },
-          source: "note",
-        },
+        [p.chatId]: { info, source: "note" },
       },
     });
     this.checkSetupCard();
   }
 
-  // A4 W2, W3: a live Auto prompt asks Rust for one notification per id; ids seen at connect, or before chat.list's answer after one, never notify (Q22).
-  private noteAutoAsk(p: ChatStateChangedParams): void {
-    const id = p.pendingAskId;
-    if (
-      !p.pendingAsk ||
-      typeof id !== "string" ||
-      id === "" ||
-      this.seenAskIds.has(id)
-    ) {
+  // A4 W2, W3, O9 V10: a live Auto prompt or review asks Rust for one notification per id; ids seen at connect, or before chat.list's answer after one, never notify (Q22).
+  private noteAutoWait(
+    id: string | null | undefined,
+    mode: ChatMode | null | undefined,
+  ): void {
+    if (typeof id !== "string" || id === "" || this.seenAskIds.has(id)) {
       return;
     }
     this.seenAskIds.add(id);
-    if (this.listedSinceConnect && p.pendingAskMode === "auto") {
+    if (this.listedSinceConnect && mode === "auto") {
       void this.relay.notifyWaiting(id).catch(() => undefined);
     }
   }
@@ -823,6 +872,12 @@ export class AppStore {
     this.setView(p.chatId, (v) =>
       applyEvent(v, p.seq, p.event, performance.now()),
     );
+    if (
+      view.review !== null &&
+      view.review !== this.state.views[p.chatId]?.review
+    ) {
+      this.forgetReview(view.review);
+    }
     if (p.event.type === "modeChanged") {
       this.noteMode(p.chatId, p.event.mode, p.seq);
     }
@@ -953,6 +1008,7 @@ export class AppStore {
     if (previous === chatId) {
       return;
     }
+    this.hideReviewSecrets();
     this.cardConfigFor = null;
     this.clearCallError(this.state.sidebar[chatId]?.info.projectId);
     if (previous !== null) {
@@ -974,6 +1030,8 @@ export class AppStore {
       composerError: null,
       banner: null,
       reveal: this.state.reveal === chatId ? chatId : null,
+      revealReview:
+        this.state.reveal === chatId ? this.state.revealReview : null,
     });
     if (this.state.connection === "connected") {
       void this.subscribeChat(chatId);
@@ -1342,6 +1400,7 @@ export class AppStore {
     const same =
       known?.draft.chatId === draft.chatId && known.draft.seq === draft.seq;
     this.clearCallError(projectId);
+    this.hideReviewSecrets();
     this.set({
       mainView: { kind: "onboardingForm", projectId },
       onboardingForm: same
@@ -1663,6 +1722,194 @@ export class AppStore {
     this.set({ gateAnswers: { ...this.state.gateAnswers, [cardId]: a } });
   }
 
+  // O9 V5: a section unfolds and folds; once unfolded it counts as opened.
+  toggleReviewSection(cardId: string, sectionId: string): void {
+    this.set({
+      reviewOpened: {
+        ...this.state.reviewOpened,
+        [cardId]: new Set([
+          ...(this.state.reviewOpened[cardId] ?? NONE),
+          sectionId,
+        ]),
+      },
+    });
+    this.toggleReviewUnfolded(cardId, sectionId);
+  }
+
+  toggleReviewFile(
+    chatId: string,
+    cardId: string,
+    sectionId: string,
+    path: string,
+  ): void {
+    const key = reviewFileKey(sectionId, path);
+    this.toggleReviewUnfolded(cardId, key);
+    if (this.state.reviewUnfolded[cardId]?.has(key) === true) {
+      void this.loadReviewDiff(chatId, cardId, path, false);
+    }
+  }
+
+  private toggleReviewUnfolded(cardId: string, key: string): void {
+    this.set({
+      reviewUnfolded: {
+        ...this.state.reviewUnfolded,
+        [cardId]: toggled(this.state.reviewUnfolded[cardId] ?? NONE, key),
+      },
+    });
+  }
+
+  // O9 V4, N1: one diff at a time per file; `reveal` only from "Show this file".
+  async loadReviewDiff(
+    chatId: string,
+    cardId: string,
+    path: string,
+    reveal: boolean,
+  ): Promise<void> {
+    const known = this.state.reviewDiffs[cardId]?.get(path);
+    if (
+      reveal ? known?.state !== "hidden" : (known?.state ?? "error") !== "error"
+    ) {
+      return;
+    }
+    const failed = (text: string): DiffState =>
+      reveal ? { state: "hidden", error: text } : { state: "error", text };
+    if (this.state.connection !== "connected") {
+      this.setReviewDiff(cardId, path, failed(REVIEW_COPY.loadFailed));
+      return;
+    }
+    const loading: DiffState = { state: "loading", reveal };
+    this.setReviewDiff(cardId, path, loading);
+    let next: DiffState;
+    try {
+      const r = await this.req<ReviewDiffResult>("review.diff", {
+        chatId,
+        cardId,
+        path,
+        ...(reveal ? { reveal } : {}),
+      });
+      next = diffStateOf(r, reveal) ?? failed(REVIEW_COPY.loadFailed);
+    } catch (e) {
+      next = failed(reviewDiffErrorCopy(e));
+    }
+    if (this.state.reviewDiffs[cardId]?.get(path) === loading) {
+      this.setReviewDiff(cardId, path, next);
+    }
+  }
+
+  private setReviewDiff(cardId: string, path: string, diff: DiffState): void {
+    this.set({
+      reviewDiffs: {
+        ...this.state.reviewDiffs,
+        [cardId]: new Map([
+          ...(this.state.reviewDiffs[cardId] ?? []),
+          [path, diff],
+        ]),
+      },
+    });
+  }
+
+  // O9 N1: a reconnect asks again for the pending card's diffs that didn't load, never for a hidden file's text.
+  private reloadReviewDiffs(chatId: string): void {
+    const cardId = this.state.views[chatId]?.review ?? null;
+    const diffs = cardId === null ? undefined : this.state.reviewDiffs[cardId];
+    for (const [path, diff] of diffs ?? []) {
+      if (cardId !== null && diff.state === "error") {
+        void this.loadReviewDiff(chatId, cardId, path, false);
+      }
+    }
+  }
+
+  private hideReviewSecrets(): void {
+    this.set({
+      reviewDiffs: Object.fromEntries(
+        Object.entries(this.state.reviewDiffs).map(([cardId, diffs]) => [
+          cardId,
+          hideSecrets(diffs),
+        ]),
+      ),
+    });
+  }
+
+  private forgetReview(cardId: string): void {
+    this.set({
+      reviewOpened: without(this.state.reviewOpened, cardId),
+      reviewUnfolded: without(this.state.reviewUnfolded, cardId),
+      reviewDiffs: without(this.state.reviewDiffs, cardId),
+    });
+  }
+
+  // O9 V6, N1, N7: from a click, once every flagged section or the whole change is opened; true once the daemon took it.
+  async answerReview(
+    chatId: string,
+    cardId: string,
+    answer: ReviewAnswer,
+  ): Promise<boolean> {
+    const card = pendingReview(this.state.views[chatId]);
+    const state = this.chatState(chatId);
+    if (
+      this.state.connection !== "connected" ||
+      card?.cardId !== cardId ||
+      state === "running" ||
+      state === "interrupted" ||
+      (this.state.reviewAnswers[cardId]?.choice ?? null) !== null
+    ) {
+      return false;
+    }
+    const bringsBack = answer === "bringBack";
+    if (
+      bringsBack &&
+      leftToOpen(
+        card,
+        this.state.reviewOpened[cardId],
+        this.state.reviewDiffs[cardId],
+      ).length > 0
+    ) {
+      return false;
+    }
+    const opened = inspects(card)
+      ? reviewParts(card)
+          .filter((p) => p.flagged)
+          .map((p) => p.id)
+      : null;
+    const heldNow = this.heldTasks(chatId);
+    this.setReviewAnswer(cardId, { choice: answer, error: null });
+    if (bringsBack) {
+      this.set({
+        bringBackBusy: { ...this.state.bringBackBusy, [chatId]: true },
+        bringBackErrors: without({ ...this.state.bringBackErrors }, chatId),
+        bringBackRefused: without({ ...this.state.bringBackRefused }, chatId),
+      });
+    }
+    let taken = true;
+    try {
+      const r = await this.req<TaskBringBackResult>("review.answer", {
+        chatId,
+        cardId,
+        answer,
+        ...(bringsBack && opened !== null ? { opened } : {}),
+      });
+      if (bringsBack) {
+        this.noteBringBack(chatId, r, heldNow);
+      }
+    } catch (e) {
+      taken = false;
+      this.setReviewAnswer(cardId, {
+        choice: null,
+        error: reviewErrorCopy(e, opened?.includes(WHOLE_CHANGE) === true),
+      });
+    }
+    if (bringsBack) {
+      this.set({
+        bringBackBusy: without({ ...this.state.bringBackBusy }, chatId),
+      });
+    }
+    return taken;
+  }
+
+  private setReviewAnswer(cardId: string, a: ReviewAnswerState): void {
+    this.set({ reviewAnswers: { ...this.state.reviewAnswers, [cardId]: a } });
+  }
+
   private setAnswer(askId: string, a: AnswerState): void {
     this.set({ answers: { ...this.state.answers, [askId]: a } });
   }
@@ -1695,13 +1942,13 @@ export class AppStore {
     this.set({ undos: { ...this.state.undos, [askId]: u } });
   }
 
-  // P2.6 P7: Ctrl+J opens the chat waiting longest and brings its card into view; nothing when none waits.
+  // P2.6 P7, O9 V9: Ctrl+J opens the chat waiting longest and brings its card into view; nothing when none waits.
   openLongestWaiting(): void {
     let best: string | null = null;
     let bestAt = Infinity;
     for (const { info } of Object.values(this.state.sidebar)) {
       const at = this.waitingSince.get(info.chatId);
-      if (info.pendingAsk && at !== undefined && at < bestAt) {
+      if (isWaiting(info) && at !== undefined && at < bestAt) {
         best = info.chatId;
         bestAt = at;
       }
@@ -1718,16 +1965,24 @@ export class AppStore {
     );
     if (chat !== undefined) {
       this.reveal(chat.info.chatId);
+      return;
+    }
+    const review = Object.values(this.state.sidebar).find(
+      ({ info }) => info.pendingReviewId === pendingAskId,
+    );
+    if (review !== undefined) {
+      this.reveal(review.info.chatId, pendingAskId);
     }
   }
 
-  private reveal(chatId: string): void {
-    this.set({ reveal: chatId });
+  // O9 V8: with a review card's id, the view waits for that card to be drawn.
+  private reveal(chatId: string, reviewCardId: string | null = null): void {
+    this.set({ reveal: chatId, revealReview: reviewCardId });
     this.openChat(chatId);
   }
 
   revealed(): void {
-    this.set({ reveal: null });
+    this.set({ reveal: null, revealReview: null });
   }
 
   // TF2: a tool group's open state, per chat by its first row's id, for as long as the app runs.
@@ -2013,30 +2268,18 @@ export class AppStore {
     ) {
       return;
     }
-    const heldNow = new Set<string>();
-    for (const row of this.state.views[chatId]?.rows ?? []) {
-      if (row.kind === "taskEnd" && row.bringBack?.state === "held") {
-        heldNow.add(row.taskId);
-      }
-    }
+    const heldNow = this.heldTasks(chatId);
     this.set({
       bringBackBusy: { ...this.state.bringBackBusy, [chatId]: true },
       bringBackErrors: without({ ...this.state.bringBackErrors }, chatId),
       bringBackRefused: without({ ...this.state.bringBackRefused }, chatId),
     });
     let error: string | null = null;
-    let refused: BringBackRefused | null = null;
     try {
       const r = await this.req<TaskBringBackResult>("task.bringBack", {
         chatId,
       });
-      if (!r.broughtBack && r.reason !== undefined && r.reason !== null) {
-        refused = {
-          reason: r.reason,
-          taskIds: r.taskIds,
-          heldBefore: new Set(r.taskIds.filter((id) => heldNow.has(id))),
-        };
-      }
+      this.noteBringBack(chatId, r, heldNow);
     } catch (e) {
       error = bringBackErrorCopy(e);
     }
@@ -2046,11 +2289,43 @@ export class AppStore {
         error === null
           ? this.state.bringBackErrors
           : { ...this.state.bringBackErrors, [chatId]: error },
-      bringBackRefused:
-        refused === null
-          ? this.state.bringBackRefused
-          : { ...this.state.bringBackRefused, [chatId]: refused },
     });
+  }
+
+  private heldTasks(chatId: string): Set<string> {
+    const held = new Set<string>();
+    for (const row of this.state.views[chatId]?.rows ?? []) {
+      if (row.kind === "taskEnd" && row.bringBack?.state === "held") {
+        held.add(row.taskId);
+      }
+    }
+    return held;
+  }
+
+  // P2.8 R2.1, O9 V8: a refusal's reason for the divider, or the review card that has to be answered first.
+  private noteBringBack(
+    chatId: string,
+    r: TaskBringBackResult,
+    heldNow: ReadonlySet<string>,
+  ): void {
+    if (r.broughtBack) {
+      return;
+    }
+    if (r.reason != null) {
+      this.set({
+        bringBackRefused: {
+          ...this.state.bringBackRefused,
+          [chatId]: {
+            reason: r.reason,
+            taskIds: r.taskIds,
+            heldBefore: new Set(r.taskIds.filter((id) => heldNow.has(id))),
+          },
+        },
+      });
+    }
+    if (r.reviewCardId != null && this.state.openChatId === chatId) {
+      this.set({ reveal: chatId, revealReview: r.reviewCardId });
+    }
   }
 
   openDiscard(chatId: string): void {
@@ -2228,6 +2503,7 @@ export class AppStore {
       return;
     }
     this.clearCallError(projectId);
+    this.hideReviewSecrets();
     this.set({
       mainView: { kind: "settings", projectId },
       configForms: {

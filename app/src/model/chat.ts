@@ -8,10 +8,16 @@ import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { GatePlan } from "../generated/GatePlan";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
+import type { PromptGateCheck } from "../generated/PromptGateCheck";
 import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
 import type { PromptStop } from "../generated/PromptStop";
 import type { QueuedMessage } from "../generated/QueuedMessage";
 import type { RetryingReason } from "../generated/RetryingReason";
+import type { ReviewAnswer } from "../generated/ReviewAnswer";
+import type { ReviewCardTask } from "../generated/ReviewCardTask";
+import type { ReviewLevel } from "../generated/ReviewLevel";
+import type { ReviewReason } from "../generated/ReviewReason";
+import type { ReviewSection } from "../generated/ReviewSection";
 import type { ScriptView } from "../generated/ScriptView";
 import type { StopReason } from "../generated/StopReason";
 import type { TaskChecks } from "../generated/TaskChecks";
@@ -81,6 +87,7 @@ export type Row =
       flags: TaskFlag[];
       taskId: string;
       bringBack: BringBackLine | null;
+      kept: boolean;
       usage: TaskUsage | null;
       checks: TaskChecks;
       gate: TaskGate | null;
@@ -92,7 +99,21 @@ export type Row =
       flags: TaskFlag[];
       usage: TaskUsage | null;
     }
+  | ReviewCardRow
   | AskRow;
+
+// O9 V1: a review card, replaced by a newer one when nobody answered it.
+export interface ReviewCardRow {
+  kind: "reviewCard";
+  id: string;
+  cardId: string;
+  taskIds: string[];
+  level: ReviewLevel;
+  reasons: ReviewReason[];
+  tasks: ReviewCardTask[];
+  sections: ReviewSection[];
+  status: "waiting" | "replaced" | ReviewAnswer;
+}
 
 // A4 L1, L2: what the judge made of a call, from its autoVerdict event.
 export interface Verdict {
@@ -136,6 +157,7 @@ export interface AskRow {
   stop: PromptStop | null;
   scripts: ScriptView[];
   gitLoginOff: boolean;
+  gateCheck: PromptGateCheck | null;
   folder: string;
   call: Record<string, JsonValue | undefined> | null;
   status: AskStatus;
@@ -160,6 +182,7 @@ export interface ChatView {
   deleted: boolean;
   modeChanges: { seq: number; mode: ChatMode }[];
   gate: { run: number; progress: GateProgress | null } | null;
+  review: string | null;
 }
 
 export function emptyView(chatId: string): ChatView {
@@ -181,6 +204,7 @@ export function emptyView(chatId: string): ChatView {
     deleted: false,
     modeChanges: [],
     gate: null,
+    review: null,
   };
 }
 
@@ -403,6 +427,7 @@ export function applyEvent(
             event.closedAs === "abandoned" && commit !== null
               ? { state: "notBrought" }
               : null,
+          kept: false,
           usage: event.usage ?? null,
           checks: event.checks,
           gate: event.gate ?? null,
@@ -470,6 +495,7 @@ export function applyEvent(
         stop: event.stop ?? null,
         scripts: event.scripts ?? [],
         gitLoginOff: event.gitLoginOff === true,
+        gateCheck: event.gateCheck ?? null,
         folder: "",
         call: callArgs(v, event.callId),
         status: { state: "waiting" },
@@ -492,6 +518,7 @@ export function applyEvent(
         stop: null,
         scripts: [],
         gitLoginOff: false,
+        gateCheck: null,
         folder: event.folder,
         call: callArgs(v, event.callId),
         status: { state: "waiting" },
@@ -539,9 +566,28 @@ export function applyEvent(
       );
     case "messageStarted":
     case "cancelRequested":
-    case "reviewCard":
-    case "reviewCardAnswered":
       return v;
+    case "reviewCard":
+      return push(
+        {
+          ...setReviewStatus(v, v.review, "replaced"),
+          review: event.cardId,
+        },
+        `r:${event.cardId}`,
+        {
+          kind: "reviewCard",
+          id,
+          cardId: event.cardId,
+          taskIds: event.taskIds,
+          level: event.level,
+          reasons: event.reasons,
+          tasks: event.tasks,
+          sections: event.sections,
+          status: "waiting",
+        },
+      );
+    case "reviewCardAnswered":
+      return answerReviewCard(v, event.cardId, event.answer);
     case "gateStarted":
       return {
         ...endCards(v, event.taskId),
@@ -591,7 +637,46 @@ function setBringBack(
   let next = view;
   for (const taskId of taskIds) {
     next = update(next, `f:${taskId}`, (row) =>
-      row.kind === "taskEnd" ? { ...row, bringBack: line } : row,
+      row.kind === "taskEnd" ? { ...row, bringBack: line, kept: false } : row,
+    );
+  }
+  return next;
+}
+
+function setReviewStatus(
+  view: ChatView,
+  cardId: string | null,
+  status: ReviewCardRow["status"],
+): ChatView {
+  return cardId === null
+    ? view
+    : update(view, `r:${cardId}`, (row) =>
+        row.kind === "reviewCard" ? { ...row, status } : row,
+      );
+}
+
+// O9 V6, V8: an answer folds the card, and its tasks' dividers say they were kept, or not brought back until their own event does.
+function answerReviewCard(
+  view: ChatView,
+  cardId: string,
+  answer: ReviewAnswer,
+): ChatView {
+  const at = view.index[`r:${cardId}`];
+  const card = at === undefined ? undefined : view.rows[at];
+  let next = setReviewStatus(
+    { ...view, review: view.review === cardId ? null : view.review },
+    cardId,
+    answer,
+  );
+  for (const taskId of card?.kind === "reviewCard" ? card.taskIds : []) {
+    next = update(next, `f:${taskId}`, (row) =>
+      row.kind === "taskEnd"
+        ? {
+            ...row,
+            kept: answer === "keep",
+            bringBack: row.bringBack ?? { state: "notBrought" },
+          }
+        : row,
     );
   }
   return next;
@@ -688,6 +773,18 @@ export function isReplayed(view: ChatView | undefined): view is ChatView {
     view.replayTo !== null &&
     view.lastSeq >= view.replayTo
   );
+}
+
+// O9 V1: the chat's one pending review card, once its events are applied up to the subscribe answer's lastSeq.
+export function pendingReview(
+  view: ChatView | undefined,
+): ReviewCardRow | null {
+  if (!isReplayed(view) || view.review === null) {
+    return null;
+  }
+  const at = view.index[`r:${view.review}`];
+  const row = at === undefined ? undefined : view.rows[at];
+  return row?.kind === "reviewCard" ? row : null;
 }
 
 // The newest prompt still waiting, once the chat's events are applied up to the subscribe answer's lastSeq (P2.6 P1).
