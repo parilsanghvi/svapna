@@ -909,6 +909,7 @@ export const BRING_BACK_COPY = {
   held: (folder: string, reason: string) =>
     `Couldn't bring this task's changes into ${folder}: ${reason}. They're safe in the private copy.`,
   notBrought: "Not brought back",
+  notBroughtYet: "Not brought back yet",
   bringBackNow: "Bring back now",
   savedTo: (path: string) =>
     `Files svapna found changed were saved to ${path} before it put the folder back.`,

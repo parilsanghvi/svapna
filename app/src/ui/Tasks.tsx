@@ -157,7 +157,7 @@ function BringBack({
             )
           : kept
             ? REVIEW_COPY.kept
-            : BRING_BACK_COPY.notBrought}
+            : BRING_BACK_COPY[line.state]}
       </p>
       {line.state === "held" && line.paths.length > 0 && (
         <ul>

@@ -123,7 +123,7 @@ export interface Verdict {
   repeat: boolean;
 }
 
-// Where a finished task's changes are (P2.8 A1, H2): in the folder, held in the clone, or (an abandoned task) not brought back.
+// Where a finished task's changes are (P2.8 A1, H2): in the folder, held in the clone, (an abandoned task) not brought back, or answered Bring back with no outcome yet.
 export type BringBackLine =
   | { state: "brought"; branch: string | null; paths: string[] }
   | {
@@ -133,7 +133,8 @@ export type BringBackLine =
       detail: string | null;
       savedTo: string | null;
     }
-  | { state: "notBrought" };
+  | { state: "notBrought" }
+  | { state: "notBroughtYet" };
 
 export type AskStatus =
   | { state: "waiting" }
@@ -655,7 +656,7 @@ function setReviewStatus(
       );
 }
 
-// O9 V6, V8: an answer folds the card, and its tasks' dividers say they were kept, or not brought back until their own event does.
+// O9 V6, V8: an answer folds the card, and its tasks' dividers say they were kept, or not brought back yet until their own event arrives.
 function answerReviewCard(
   view: ChatView,
   cardId: string,
@@ -668,13 +669,18 @@ function answerReviewCard(
     cardId,
     answer,
   );
+  const state = answer === "keep" ? "notBrought" : "notBroughtYet";
   for (const taskId of card?.kind === "reviewCard" ? card.taskIds : []) {
     next = update(next, `f:${taskId}`, (row) =>
       row.kind === "taskEnd"
         ? {
             ...row,
             kept: answer === "keep",
-            bringBack: row.bringBack ?? { state: "notBrought" },
+            bringBack:
+              row.bringBack?.state === "held" ||
+              row.bringBack?.state === "brought"
+                ? row.bringBack
+                : { state },
           }
         : row,
     );
