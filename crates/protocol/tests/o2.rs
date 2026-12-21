@@ -2,8 +2,8 @@
 
 use serde_json::{Value, json};
 use svapna_protocol::{
-    ChatWorkspaceParams, CopyReport, CopySkip, CopySkipReason, IgnoredCopyReport, TaskFlag,
-    WorkspaceKind, WorkspaceState,
+    ChatWorkspaceParams, CopyReport, CopySkip, CopySkipReason, IgnoredCopyReport, InstallOutcome,
+    InstallReason, InstallResult, TaskFlag, WorkspaceKind, WorkspaceStage, WorkspaceState,
 };
 
 fn generated(name: &str) -> String {
@@ -135,4 +135,72 @@ fn t65_new_names() {
     ] {
         assert!(section.contains(name), "{name}");
     }
+}
+
+const OUTCOMES: [(InstallOutcome, &str); 7] = [
+    (InstallOutcome::Passed, "passed"),
+    (InstallOutcome::Failed, "failed"),
+    (InstallOutcome::TimedOut, "timedOut"),
+    (InstallOutcome::CouldNotStart, "couldNotStart"),
+    (InstallOutcome::Stopped, "stopped"),
+    (InstallOutcome::CutOff, "cutOff"),
+    (InstallOutcome::NotRun, "notRun"),
+];
+
+const REASONS: [(InstallReason, &str); 7] = [
+    (InstallReason::JobNotEmpty, "jobNotEmpty"),
+    (InstallReason::KeysUnreadable, "keysUnreadable"),
+    (InstallReason::CommandTooLong, "commandTooLong"),
+    (InstallReason::NoShell, "noShell"),
+    (InstallReason::LaunchFailed, "launchFailed"),
+    (InstallReason::ConfigHeld, "configHeld"),
+    (InstallReason::AutoPending, "autoPending"),
+];
+
+/// T-O2-64: `chat.workspace` with the install's fields as golden JSON, for every outcome and reason, and back (P1, P3).
+#[test]
+fn t64_install_fields() {
+    let (outcomes, reasons) = (
+        generated("InstallOutcome.ts"),
+        generated("InstallReason.ts"),
+    );
+    for ((outcome, o), (reason, r)) in OUTCOMES.into_iter().zip(REASONS) {
+        assert!(outcomes.contains(&format!("\"{o}\"")), "{o}");
+        assert!(reasons.contains(&format!("\"{r}\"")), "{r}");
+        let params = json!({
+            "chatId": "c", "state": "ready", "kind": "clone", "installCommit": "abc",
+            "install": {
+                "outcome": o, "reason": r, "exitCode": -1, "durationMs": 5,
+                "changed": [
+                    { "path": "gen.txt", "status": "added" },
+                    { "path": "package-lock.json", "status": "modified" },
+                ],
+                "changedMore": 1,
+                "reset": [
+                    { "path": "a", "status": "deleted" },
+                    { "path": "b", "status": "typeChanged" },
+                ],
+                "resetMore": 2, "flags": ["copiedPathLeftOut"],
+            },
+        });
+        let note: ChatWorkspaceParams = serde_json::from_value(params.clone()).expect("params");
+        assert_eq!(note.stage, None);
+        let install = note.install.as_ref().expect("install");
+        assert_eq!((install.outcome, install.reason), (outcome, Some(reason)));
+        assert_eq!(serde_json::to_value(note).expect("json"), params);
+    }
+    let params =
+        json!({ "chatId": "c", "state": "preparing", "kind": "clone", "stage": "installing" });
+    let note: ChatWorkspaceParams = serde_json::from_value(params.clone()).expect("params");
+    assert_eq!(note.stage, Some(WorkspaceStage::Installing));
+    assert_eq!(serde_json::to_value(note).expect("json"), params);
+    let file = generated("ChatWorkspaceParams.ts");
+    for name in ["stage", "installCommit", "install"] {
+        assert!(file.contains(name), "{name}");
+    }
+    let bare = json!({
+        "outcome": "notRun", "changed": [], "changedMore": 0, "reset": [], "resetMore": 0, "flags": [],
+    });
+    let result: InstallResult = serde_json::from_value(bare.clone()).expect("a result");
+    assert_eq!(serde_json::to_value(result).expect("json"), bare);
 }

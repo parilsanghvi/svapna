@@ -108,6 +108,9 @@ thread_local! {
     static MARKED_DIRS: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
     static COPY_TIMEOUT: Cell<Option<Duration>> = const { Cell::new(None) };
     static IGNORED_CAPS: Cell<Option<(u64, u64)>> = const { Cell::new(None) };
+    static INSTALL_LIMIT: Cell<Option<u32>> = const { Cell::new(None) };
+    static INSTALL_JOB_STUCK: Cell<bool> = const { Cell::new(false) };
+    static INSTALL_RESET_FAILS: Cell<bool> = const { Cell::new(false) };
     static COPY_HOOKS: RefCell<CopyHooks> = RefCell::new(CopyHooks::default());
 }
 
@@ -248,6 +251,33 @@ pub fn set_ignored_caps(caps: Option<(u64, u64)>) {
 
 pub(crate) fn ignored_caps() -> Option<(u64, u64)> {
     IGNORED_CAPS.with(Cell::get)
+}
+
+/// Sets the install's time limit in seconds for prepares on this thread, `None` for the real one (O2 J5).
+pub fn set_install_limit(seconds: Option<u32>) {
+    INSTALL_LIMIT.with(|l| l.set(seconds));
+}
+
+pub(crate) fn install_limit() -> Option<u32> {
+    INSTALL_LIMIT.with(Cell::get)
+}
+
+/// Makes installs on this thread end as if a process of theirs could not be stopped (O2 J8).
+pub fn set_install_job_stuck(stuck: bool) {
+    INSTALL_JOB_STUCK.with(|s| s.set(stuck));
+}
+
+pub(crate) fn install_job_stuck() -> bool {
+    INSTALL_JOB_STUCK.with(Cell::get)
+}
+
+/// Makes the reset after an install fail on this thread, at the next start's recovery too (O2 C5, R2).
+pub fn set_install_reset_fails(fails: bool) {
+    INSTALL_RESET_FAILS.with(|f| f.set(fails));
+}
+
+pub(crate) fn install_reset_fails() -> bool {
+    INSTALL_RESET_FAILS.with(Cell::get)
 }
 
 /// Sets the fault hook called before each file of the ignored copy (O2 I10).
