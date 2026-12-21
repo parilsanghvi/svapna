@@ -16,8 +16,16 @@ pub const OUTPUT: &str = "OUT-CANARY-91d2";
 /// Rewrites a tracked file, adds one, and fills an ignored folder.
 pub const PASS: &str = "mkdir -p node_modules/x\necho made > node_modules/x/index.js\necho LOCK2 > package-lock.json\necho gen > gen.txt";
 
-/// Says it started, then waits for `go`.
-pub const WAIT: &str = "touch \"$SIG/started\"\nwhile [ ! -f \"$SIG/go\" ]; do sleep 0.05; done";
+/// Says it started, then waits for `go`, but not for good, so a failed test ends.
+pub const WAIT: &str = "touch \"$SIG/started\"\nfor _ in $(seq 1000); do [ -f \"$SIG/go\" ] && break; sleep 0.05; done";
+
+/// Keeps the variables that turn git's login off, if any (A3 G1).
+pub const LOGIN: &str =
+    "env | grep -E '^GIT_CONFIG_(COUNT|KEY|VALUE)' | sort > \"$SIG/login\"\ntrue";
+
+/// What [`LOGIN`] keeps in Auto.
+pub const LOGIN_OFF: &str =
+    "GIT_CONFIG_COUNT=1\nGIT_CONFIG_KEY_0=credential.helper\nGIT_CONFIG_VALUE_0=\n";
 
 /// The folder of one test's install scripts.
 pub struct Scripts {
@@ -66,6 +74,10 @@ impl Scripts {
         pid.trim().parse().expect("a process id")
     }
 
+    pub fn login(&self) -> String {
+        std::fs::read_to_string(self.sig("login")).expect("login")
+    }
+
     pub fn go(&self) {
         std::fs::write(self.sig("go"), "").expect("go");
     }
@@ -82,6 +94,11 @@ impl Scripts {
 pub fn installing(globs: &[&str], command: &str) -> String {
     let (globs, command) = (json!(globs), json!(command));
     format!("v = 1\ncopyIgnored = {globs}\ninstall = {command}\n")
+}
+
+/// The same config with Auto as the first mode of new chats (O8).
+pub fn in_auto(config: &str) -> String {
+    config.replacen("v = 1\n", "v = 1\ndefaultMode = \"auto\"\n", 1)
 }
 
 /// Whether a process with this id runs.

@@ -1,4 +1,4 @@
-//! Checks on the O2 tests and constants themselves: T-O2-01, 02.
+//! Checks on the O2 tests and constants themselves, and on the Auto notice: T-O2-01, 02, 60.
 
 use std::path::{Path, PathBuf};
 
@@ -61,5 +61,24 @@ fn t02_constants() {
     let ignored = read("ignored.rs");
     for line in ["MAX_FILES: u64 = 20_000;", "MAX_LISTED: usize = 1_000;"] {
         assert!(ignored.contains(line), "{line}");
+    }
+}
+
+/// T-O2-60: installs run in Auto only under a notice that names them, version 2 or later (U4, N10, O8).
+#[test]
+fn t60_the_notice_names_the_install() {
+    const { assert!(svapna_protocol::AUTO_NOTICE_VERSION >= 2) };
+    let copy = crates().join("../app/src/model/copy.ts");
+    let copy = std::fs::read_to_string(copy).expect("copy.ts");
+    let notice = copy.split("export const AUTO_NOTICE = `").nth(1);
+    let notice = notice
+        .and_then(|n| n.split('`').next())
+        .expect("the notice");
+    for part in [
+        "install command",
+        "without the judge",
+        "before Auto decides anything",
+    ] {
+        assert!(notice.contains(part), "{part}");
     }
 }
