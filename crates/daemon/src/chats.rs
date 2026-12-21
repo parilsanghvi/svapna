@@ -4019,7 +4019,7 @@ pub async fn review_diff(shared: &Arc<Shared>, params: Option<&Value>) -> Result
     if diff.is_none() {
         let hub = Arc::clone(&shared.chats);
         let Ok(claim) = hub.claim_bring(&id) else {
-            tracing::warn!(chat = %id, "the clone failed a check while the chat was busy, so a review card's diff was not read");
+            tracing::warn!(chat = %id, "a review card's diff was not read: a check of the clone couldn't be repeated while the chat was busy");
             return Err(ChatError::Internal);
         };
         let _release = Release {
