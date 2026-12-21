@@ -8,6 +8,8 @@ import { AutoNoticeCard } from "./AutoNotice";
 import { CopyButton, WorkspaceLine } from "./Workspace";
 import { Sidebar, StatusLine } from "./Chrome";
 import { Composer } from "./Composer";
+import { HeldConfig } from "./HeldConfig";
+import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
 import { Announcer } from "./Live";
 
@@ -28,15 +30,21 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   );
   const connected = useAppState(store, (s) => s.connection === "connected");
   const deleted = useAppState(store, (s) => s.views[chatId]?.deleted ?? false);
+  const installing = useAppState(store, () => store.installing(chatId));
   const state = info?.state ?? null;
 
-  // S6: Esc anywhere in the chat stops a running answer; an open card handles Esc first.
+  // S6, O9 I1: Esc anywhere in the chat stops a running answer or install; an open card handles Esc first.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.isComposing) {
         return;
       }
-      if (!deleted && (state === "running" || state === "interrupted")) {
+      if (deleted) {
+        return;
+      }
+      if (installing) {
+        void store.stopInstall(chatId);
+      } else if (state === "running" || state === "interrupted") {
         void store.cancel(chatId);
       }
     };
@@ -44,7 +52,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [store, chatId, state, deleted]);
+  }, [store, chatId, state, deleted, installing]);
 
   if (deleted) {
     return (
@@ -96,6 +104,9 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
         </div>
       )}
       <ChatRows store={store} chatId={chatId} />
+      {info !== undefined && (
+        <HeldConfig store={store} projectId={info.projectId} />
+      )}
       <Composer key={chatId} store={store} chatId={chatId} />
     </section>
   );
@@ -103,6 +114,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
 
 export function App({ store }: { store: AppStore }) {
   const open = useAppState(store, (s) => s.openChatId);
+  const settings = useAppState(store, () => store.settingsProject());
   const connection = useAppState(store, (s) => s.connection);
   const banner = useAppState(store, (s) => s.banner);
   const deleteNotice = useAppState(store, (s) => s.deleteNotice);
@@ -190,7 +202,9 @@ export function App({ store }: { store: AppStore }) {
             </button>
           </div>
         )}
-        {open === null ? (
+        {settings !== null ? (
+          <SettingsPage key={settings} store={store} projectId={settings} />
+        ) : open === null ? (
           <div className="empty">
             <p>Pick a folder to start a chat about it.</p>
             <button
