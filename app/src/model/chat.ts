@@ -669,7 +669,6 @@ function answerReviewCard(
     cardId,
     answer,
   );
-  const state = answer === "keep" ? "notBrought" : "notBroughtYet";
   for (const taskId of card?.kind === "reviewCard" ? card.taskIds : []) {
     next = update(next, `f:${taskId}`, (row) =>
       row.kind === "taskEnd"
@@ -677,10 +676,9 @@ function answerReviewCard(
             ...row,
             kept: answer === "keep",
             bringBack:
-              row.bringBack?.state === "held" ||
-              row.bringBack?.state === "brought"
-                ? row.bringBack
-                : { state },
+              answer === "keep"
+                ? (row.bringBack ?? { state: "notBrought" })
+                : { state: "notBroughtYet" },
           }
         : row,
     );
