@@ -364,14 +364,28 @@ impl CompletionJudge {
         changes: &[Change],
     ) -> Option<CompletionOutcome> {
         self.over_limit(COMPLETION_PROMPT.len() + completion_input::least_bytes(task, changes))
-            .then(|| CompletionOutcome {
-                verdict: CompletionVerdict::CouldNotRun {
-                    cause: CompletionCause::RequestTooLarge,
-                },
-                model: self.model.clone(),
-                model_version: None,
-                calls: Vec::new(),
-            })
+            .then(|| self.could_not_run(CompletionCause::RequestTooLarge))
+    }
+
+    /// The outcome when no call was made (V5).
+    #[must_use]
+    pub fn could_not_run(&self, cause: CompletionCause) -> CompletionOutcome {
+        self.outcome(CompletionVerdict::CouldNotRun { cause }, Vec::new())
+    }
+
+    /// The outcome `verdict` and the calls behind it make (V5).
+    #[must_use]
+    pub fn outcome(
+        &self,
+        verdict: CompletionVerdict,
+        calls: Vec<CompletionCall>,
+    ) -> CompletionOutcome {
+        CompletionOutcome {
+            verdict,
+            model: self.model.clone(),
+            model_version: calls.iter().rev().find_map(|c| c.model_version.clone()),
+            calls,
+        }
     }
 
     /// Judges one change (K); dropping the future cancels it, and a call already sent is still metered (K7, U1).
@@ -385,15 +399,22 @@ impl CompletionJudge {
         let content = render_completion(task, diff);
         let mut calls = Vec::new();
         let verdict = self
-            .ask(&content, meter, quota, &mut calls)
+            .judge_rendered(&content, meter, quota, &mut calls)
+            .await;
+        self.outcome(verdict, calls)
+    }
+
+    /// [`Self::judge`] on [`render_completion`]'s content; `calls` keeps every call that returned, even when the future is dropped (D3).
+    pub async fn judge_rendered(
+        &self,
+        content: &str,
+        meter: &MeterHandle,
+        quota: &dyn CompletionQuota,
+        calls: &mut Vec<CompletionCall>,
+    ) -> CompletionVerdict {
+        self.ask(content, meter, quota, calls)
             .await
-            .unwrap_or_else(|cause| CompletionVerdict::CouldNotRun { cause });
-        CompletionOutcome {
-            verdict,
-            model: self.model.clone(),
-            model_version: calls.iter().rev().find_map(|c| c.model_version.clone()),
-            calls,
-        }
+            .unwrap_or_else(|cause| CompletionVerdict::CouldNotRun { cause })
     }
 
     fn over_limit(&self, bytes: usize) -> bool {
