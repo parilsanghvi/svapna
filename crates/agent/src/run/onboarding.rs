@@ -512,7 +512,7 @@ impl Loop {
         events.push((proposed, Map::new()));
         let mut stored = Map::new();
         stored.insert(task::MIRROR_FIELD.to_owned(), Value::Object(mirror.clone()));
-        let finished = task::finished_event(&task_id, CLOSE, &nothing, None, usage);
+        let finished = task::finished_event(&task_id, CLOSE, &nothing, None, usage, None);
         events.push((finished, stored));
         let state = ChatEvent::TaskState {
             task_id,

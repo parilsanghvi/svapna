@@ -683,7 +683,7 @@ impl Loop {
                 return outcome;
             }
         };
-        self.store_finished(kind, None, &done, None).await?;
+        self.store_finished(kind, None, &done, None, call).await?;
         let note = task::user_action_note(&self.rec.task_id, TaskRunState::Finished);
         self.rec.finished_with_note(note).await?;
         let _ = mark.reply.send(Ok(TaskActionResult {
