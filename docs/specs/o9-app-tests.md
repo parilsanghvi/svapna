@@ -8,6 +8,8 @@ Test agent, 18 Dec. Source: `docs/specs/o9-app.md` at 43b72dd, read from the wor
 
 **Aligned 21 Dec with the spec after 00ce439, O7 P2's `shell` and the coder's two questions (B3, F3), for O9b.** Changed cases: T-O9-02, 40, 64, 65, 68, 69, 71, 73, 75, 80, 83, 89, 90, 121, 123. O9b's cases are automated in `app/src/tests/o9-onboarding.test.tsx` (32, 34's onboarding chat, 64 to 76, and the setup card's rows of 41, 124 and 129) and `o9-form.test.tsx` (77 to 93, and the form's rows of 04 and 124 to 127); T-O9-02, 03, 07, 10 and 11 stay in `o9-settings.test.tsx`.
 
+**Aligned 21 Dec with G8, G11 and G-9a as ruled that day, for O9c PR1 (G without G3).** Changed cases: T-O9-98, 100, 102, 104, 105. The cases are automated in `app/src/tests/o9-gate.test.tsx` (94 to 96, 98 to 107, and the gate's rows of 03, 04, 41, 124, 126, 127 and 129). T-O9-97 (G3) and T-O9-108 to 119 (V) wait for O9c PR2.
+
 When the cases were written, no O9 code existed. The only code file read is the existing vitest harness `app/src/tests/harness.tsx` (its `FakeRelay`, builders and helpers), read only to name realistic fixtures; no file under `app/src/ui`, `app/src/model`, `app/src/relay` or `crates/` was opened, and nothing was built or run.
 
 Rules marked "(Fable, 18 Dec; Paril may veto)" or "(Antigravity finding, Fable 18 Dec; Paril may veto)" are tested as written; the coverage table maps each to its cases, so a veto names the cases to change.
@@ -752,6 +754,7 @@ Every [A] case also checks, at its end:
 **T-O9-98 `finish_task`'s line and result are escaped**
 - Verifies: G4, E3a, O9-Q13.
 - [A] A `toolResult` for `finish_task` with `display` HS: the tool line shows ESC(HS). Expanded, its result HSL keeps its line breaks and shows CR and U+202E as escapes; no element is made from `<b>`.
+- [A] A run the completion judge failed: the tool line reads G-13, the result shows the judge's reasons (HS) escaped, and the gate card that follows holds none of them (G5).
 - Runs: [A].
 
 **T-O9-99 The gate card**
@@ -764,7 +767,7 @@ Every [A] case also checks, at its end:
 **T-O9-100 Pending and folded**
 - Verifies: G6, O3 E9, O9-A11.
 - [A] `gAnswered("k1", a)` folds the card to G-6#1, b or c by `a`.
-- [A] With no answer: a `taskFinished` for t1, a new `gStarted` of t1, or a user message after the card each fold it to G-6#4.
+- [A] With no answer: a `taskFinished` or `taskDiscarded` for t1, a new `gStarted` of t1, or a user message after the card each fold it to G-6#4. Another task's run or end, and `taskState waiting`, don't.
 - [A] Replaying the chat gives the same folded lines; a replayed pending card with no later fold event shows pending.
 - Runs: [A].
 
@@ -775,7 +778,7 @@ Every [A] case also checks, at its end:
 
 **T-O9-102 The card's errors**
 - Verifies: G8, O3 P4, O9-A11.
-- [A] `unknownCard`: G-7#1. `chatBusy`: G-7#2. `workspaceBusy`, `commitFailed` and `shuttingDown`: each shows the same line the same reason shows for `task.markDone` (P2.6 T3), a non-empty plain line; no new string (test-question ruling, SQ3). No raw reason shows.
+- [A] `unknownCard`: G-7#1. `chatBusy`: G-7#2. `workspaceBusy`, `commitFailed` and `shuttingDown`: each shows the same line the same reason shows for `task.markDone` (P2.6 T3), a non-empty plain line; no new string (test-question ruling, SQ3; G8, confirmed 21 Dec: G-7 has no string for `commitFailed`). No raw reason shows.
 - Runs: [A].
 
 **T-O9-103 Gate notes**
@@ -798,15 +801,17 @@ Every [A] case also checks, at its end:
   | LJ(disputed, `{ result: "unsure" }`) | `Judge: not sure` |
   | LJ(couldNotRun, `{ result: "couldNotRun", cause }`) | `Judge couldn't run` |
   | LJ(stopped), no verdict | `Judge stopped` |
-  | a layer `"lint"` or a state `"weird"` | G-9b for that item |
+  | a layer `"lint"`, a state `"weird"` or a verdict result `"maybe"` | G-9b for that item |
+  | LC-F with its check named HS | `Constraints failed: ` and ESC(HS) |
 
 - [A] `checks: "noneRan"`: "No checks ran" (P2.6 T1). A `taskFinished` with neither (an old record): "No checks ran".
 - Runs: [A].
 
 **T-O9-105 The strip expanded**
 - Verifies: G11, E2, E3a, O9-A12.
-- [A] Expanding G-MIX's strip shows each check with its name, result and duration in G-9a's words: `unit` passed `1 s`; `e2e` passed `1 min 5 s`; `types` failed (exit code 2) `3 s`. `timedOut`, `couldNotStart` and `stopped` checks show G-9a's words; a check in a `notRun`/`denied` layer reads "you declined it".
-- [A] A completion layer's reasons HSL show under G-10#2, escaped, line breaks kept; the label is above the reasons and below svapna's own strip items.
+- [A] Expanding G-MIX's strip shows each check with its name, result and duration in G-9a's words: `unit` passed `1 s`; `e2e` passed `1 min 5 s`; `types` failed (exit code 2) `3 s`. `timedOut`, `couldNotStart` and `stopped` checks show G-9a's words, an unknown result G-9b.
+- [A] A layer `notRun` with `denied` and one passed check: that one row, and the strip's "Tests not run: you declined a check". The declined check has no row (G11, G-9a).
+- [A] A completion layer's reasons HSL show under G-10#2, escaped, line breaks kept; the label is above the reasons and below svapna's own strip items, the check rows and G-10#1's list (E2, N8). A verdict without reasons shows no label.
 - [A] G-10#1 with `src/snap.ts` and a path holding HS, escaped.
 - Runs: [A].
 

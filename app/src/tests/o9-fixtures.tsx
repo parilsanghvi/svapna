@@ -222,6 +222,63 @@ export const COPY = {
   I9: "Copying stopped at the time limit; the rest wasn't copied.",
   I10: "svapna couldn't list this project's ignored files, so none were copied.",
   I11: "svapna left a copied ignored file out of the commit",
+  G1: {
+    running: "Running the checks",
+    tests: (name: string, i: string, n: string) =>
+      `Running tests: ${name} (${i} of ${n})`,
+    constraints: (name: string, i: string, n: string) =>
+      `Running constraints: ${name} (${i} of ${n})`,
+    judge: "The completion judge is checking the result",
+  },
+  G3: (n: string) => `Checks still fail after ${n} tries`,
+  G3one: "Checks still fail after 1 try",
+  G4: ["Let it try again", "Mark done anyway", "Keep working"] as const,
+  G5: "svapna couldn't get a plan from the agent.",
+  G6: [
+    "You let the agent try again",
+    "You marked the task done anyway",
+    "You kept working",
+    "No longer waiting",
+  ] as const,
+  G7: [
+    "This card isn't waiting any more.",
+    "The agent is busy. Try again when it stops.",
+  ] as const,
+  G8: [
+    "You let the agent try the checks again",
+    "svapna asked the agent for a plan",
+  ] as const,
+  G9: {
+    testsPassed: "Tests passed",
+    testsFailed: (name: string) => `Tests failed: ${name}`,
+    testsNotRun: "Tests not run: you declined a check",
+    constraintsPassed: "Constraints passed",
+    constraintsFailed: (name: string) => `Constraints failed: ${name}`,
+    constraintsNotRun: "Constraints not run: you declined a check",
+    done: "Judge: done",
+    notDone: "Judge: not done",
+    stillNotDone: "Judge: still not done",
+    notSure: "Judge: not sure",
+    couldNotRun: "Judge couldn't run",
+    stopped: "Judge stopped",
+    after: (n: string) => `after ${n} failed runs`,
+    afterOne: "after 1 failed run",
+  },
+  G9a: {
+    passed: "passed",
+    failed: (code: string) => `failed (exit code ${code})`,
+    timedOut: "timed out",
+    couldNotStart: "couldn't start",
+    stopped: "stopped",
+  },
+  G9b: "A check svapna can't describe ran",
+  G10: ["Changed by the checks", "The completion judge says:"] as const,
+  G11: "You changed this project's checks while this task was open.",
+  G12: (calls: string, input: string, cached: string, out: string) =>
+    `Completion judge: ${calls} calls · ${input} in (${cached} cached) · ${out} out`,
+  G12one: (input: string, cached: string, out: string) =>
+    `Completion judge: 1 call · ${input} in (${cached} cached) · ${out} out`,
+  G13: "checks failed: completion judge",
 };
 
 export const HA = "a".repeat(64);
@@ -233,6 +290,8 @@ export const RF1 = "C:\\tmp\\home\\projects\\p1.rules.toml";
 
 export const HS = "a\u202Eb\u200Bc <b>x</b> [a](http://x)";
 export const HS_SHOWN = "a<U+202E>b<U+200B>c <b>x</b> [a](http://x)";
+export const HSL = "line1\r\nline2\u202E\nline3";
+export const HSL_SHOWN = "line1<U+000D>\nline2<U+202E>\nline3";
 // A Windows folder name can't hold HS's slashes or angle brackets.
 export const HS_NAME = "a\u202Eb\u200Bc **d** [a](x)";
 export const HS_NAME_SHOWN = "a<U+202E>b<U+200B>c **d** [a](x)";
@@ -742,7 +801,7 @@ export function install(o: Partial<InstallResult> = {}): InstallResult {
 }
 
 const RAW =
-  /changedOutside|unreadable|configHeld|configUnreadable|hashMismatch|invalidConfig|invalidRule|rulesHeld|rulesUnreadable|unknownProject|unknownRule|jobNotEmpty|autoPending|copiedPathLeftOut|onboardingLimit|onboardingRunning|projectAskPending|ioError|timedOut|listFailed|couldNotStart|cutOff|-3260\d|undefined|\[object/;
+  /changedOutside|unreadable|configHeld|configUnreadable|hashMismatch|invalidConfig|invalidRule|rulesHeld|rulesUnreadable|unknownProject|unknownRule|jobNotEmpty|autoPending|copiedPathLeftOut|onboardingLimit|onboardingRunning|projectAskPending|ioError|timedOut|listFailed|couldNotStart|couldNotRun|cutOff|notDone|noneRan|tryAgain|keepWorking|unknownCard|chatBusy|workspaceBusy|commitFailed|shuttingDown|-3260\d|undefined|\[object/;
 
 export function windowChecks9(): void {
   const shown = shownText();
