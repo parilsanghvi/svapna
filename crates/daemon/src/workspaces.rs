@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use svapna_agent::workspace::{
-    self, MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, WorkspaceEnv,
+    self, InstallServices, MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, WorkspaceEnv,
 };
 use svapna_agent::{
     CancelToken, HeldKeysSource, InitFuture, InitGit, RunServices, RunWorkspace, Writable,
@@ -24,6 +24,10 @@ struct Running {
     done: watch::Receiver<bool>,
     /// The clone's path once the `preparing` record names it.
     path: Option<String>,
+    /// Stops only the install (O2 R1).
+    install_stop: Arc<CancelToken>,
+    /// What `chat.workspace` says while the install runs (O2 P1).
+    installing: Option<ChatWorkspaceParams>,
 }
 
 /// The chats whose clone is being made.
@@ -62,6 +66,9 @@ pub fn params_of(chat: &ChatId, record: &WorkspaceRecord) -> ChatWorkspaceParams
         report: record.report.clone(),
         reason: record.reason,
         message: record.message.clone(),
+        stage: record.stage,
+        install_commit: record.install_commit.clone(),
+        install: record.install.clone(),
     }
 }
 
@@ -78,6 +85,9 @@ fn preparing_params(chat: &ChatId, path: Option<String>) -> ChatWorkspaceParams 
         report: None,
         reason: None,
         message: None,
+        stage: None,
+        install_commit: None,
+        install: None,
     }
 }
 
@@ -102,16 +112,33 @@ impl WorkspaceHub {
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn preparing(&self, chat: &ChatId) -> Option<(watch::Receiver<bool>, Option<String>)> {
-        self.lock()
-            .get(chat)
-            .map(|r| (r.done.clone(), r.path.clone()))
+    fn preparing(&self, chat: &ChatId) -> Option<watch::Receiver<bool>> {
+        self.lock().get(chat).map(|r| r.done.clone())
     }
 
-    fn set_path(&self, chat: &ChatId, path: Option<String>) {
+    fn preparing_params(&self, chat: &ChatId) -> Option<ChatWorkspaceParams> {
+        self.lock().get(chat).map(|r| {
+            r.installing
+                .clone()
+                .unwrap_or_else(|| preparing_params(chat, r.path.clone()))
+        })
+    }
+
+    fn set_record(&self, chat: &ChatId, params: &ChatWorkspaceParams) {
         if let Some(running) = self.lock().get_mut(chat) {
-            running.path = path;
+            running.path.clone_from(&params.path);
+            running.installing = params.stage.is_some().then(|| params.clone());
         }
+    }
+
+    /// Stops the chat's install, its clone kept; false when none is running (O2 R1).
+    pub fn stop_install(&self, chat: &ChatId) -> bool {
+        let running = self.lock();
+        let Some(running) = running.get(chat).filter(|r| r.installing.is_some()) else {
+            return false;
+        };
+        running.install_stop.cancel();
+        true
     }
 
     /// Cancels a preparation in flight and waits for it to end, its partial folder gone (X1).
@@ -136,6 +163,7 @@ impl WorkspaceHub {
 pub fn start(shared: &Arc<Shared>, chat: &ChatId, folder: &str, attempts: u32) {
     let hub = Arc::clone(&shared.workspaces);
     let cancel = Arc::new(CancelToken::new());
+    let install_stop = Arc::new(CancelToken::new());
     let (done_tx, done_rx) = watch::channel(false);
     {
         let mut running = hub.lock();
@@ -148,6 +176,8 @@ pub fn start(shared: &Arc<Shared>, chat: &ChatId, folder: &str, attempts: u32) {
                 cancel: Arc::clone(&cancel),
                 done: done_rx,
                 path: None,
+                install_stop: Arc::clone(&install_stop),
+                installing: None,
             },
         );
     }
@@ -163,21 +193,34 @@ pub fn start(shared: &Arc<Shared>, chat: &ChatId, folder: &str, attempts: u32) {
         let task_cancel = Arc::clone(&cancel);
         let outcome = tokio::task::spawn_blocking(move || {
             let mut on_path = |record: &WorkspaceRecord| {
-                task_shared
-                    .workspaces
-                    .set_path(&task_chat, record.path.clone());
-                broadcast(&task_shared, &params_of(&task_chat, record));
+                let params = params_of(&task_chat, record);
+                task_shared.workspaces.set_record(&task_chat, &params);
+                broadcast(&task_shared, &params);
             };
             let project = store.chat_meta(&task_chat).map(|m| m.project_id).ok();
             let read_config = project.map(|project| {
                 let configs = Arc::clone(&task_shared.project_configs);
                 move || configs.view(&project)
             });
+            let shell = || crate::conn::shell_of(&task_shared);
+            let held_keys = held_keys(&task_shared);
+            let mode = || task_shared.chats.mode(&task_chat);
+            let shutdown = task_shared.shutdown.subscribe();
+            let quitting = || *shutdown.borrow();
+            let install = InstallServices {
+                shell: &shell,
+                held_keys: &*held_keys,
+                agent_job: &task_shared.agent_job,
+                mode: &mode,
+                stop: &install_stop,
+                quitting: &quitting,
+            };
             let request = PrepareRequest {
                 folder: &folder,
                 attempts,
                 cancel: &task_cancel,
                 config: read_config.as_ref().map(|read| read as ReadConfig<'_>),
+                install: Some(install),
             };
             workspace::prepare_clone(&env, &store, &task_chat, &request, &mut on_path)
         })
@@ -240,7 +283,7 @@ pub async fn ensure_for_run(
             start(shared, chat, folder, attempts);
         }
     }
-    let Some((mut done, _)) = shared.workspaces.preparing(chat) else {
+    let Some(mut done) = shared.workspaces.preparing(chat) else {
         return;
     };
     tokio::select! {
@@ -251,8 +294,8 @@ pub async fn ensure_for_run(
 
 /// The chat's current `chat.workspace` line, for a new subscriber (S2); `None` for a chat with no workspace yet. Blocking.
 pub fn current_line(hub: &WorkspaceHub, store: &Store, chat: &ChatId) -> Option<String> {
-    if let Some((_, path)) = hub.preparing(chat) {
-        return Some(line(&preparing_params(chat, path)));
+    if let Some(params) = hub.preparing_params(chat) {
+        return Some(line(&params));
     }
     let record = store.read_workspace(chat).ok()??;
     Some(line(&params_of(chat, &record)))
@@ -328,23 +371,27 @@ pub fn run_workspace(
     ws
 }
 
-/// The tools' services for one run (P2.4 L1, T4). Blocking: the shell may be found now.
-pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
+/// The keys svapna holds, read from the keychain at each call (P2.3 E2).
+fn held_keys(shared: &Shared) -> HeldKeysSource {
     let provider = shared.services.provider.clone();
-    let held_keys: HeldKeysSource = Arc::new(move || {
+    Arc::new(move || {
         provider
             .key_store()
             .get(provider.key_entry())
             .ok()
             .map(|key| key.into_iter().collect())
-    });
+    })
+}
+
+/// The tools' services for one run (P2.4 L1, T4). Blocking: the shell may be found now.
+pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
     Arc::new(RunServices {
         rules: Arc::clone(&shared.rules),
         project_configs: Arc::clone(&shared.project_configs),
         engine: svapna_policy::Engine::new(),
         shell: crate::conn::shell_of(shared),
         agent_job: Arc::clone(&shared.agent_job),
-        held_keys,
+        held_keys: held_keys(shared),
         shell_timeout: shared.config.shell_timeout_seconds(),
         shell_max_timeout: shared.config.shell_max_timeout_seconds(),
         profile: svapna_winsys::folders::profile_dir().unwrap_or_default(),
@@ -385,7 +432,7 @@ impl InitGit for DaemonInit {
                 return Err(format!("git init failed, so this chat can only read: {e}"));
             }
             start(&shared, &chat, &folder.to_string_lossy(), 0);
-            if let Some((mut done, _)) = shared.workspaces.preparing(&chat) {
+            if let Some(mut done) = shared.workspaces.preparing(&chat) {
                 let _ = done.wait_for(|d| *d).await;
             }
             let store = Arc::clone(&shared.store);

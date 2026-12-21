@@ -20,4 +20,8 @@ mod d_caps;
 mod e_stops;
 mod f_never;
 mod g_crash;
+mod j_run;
+mod k_commit;
+mod l_recover;
+mod r;
 mod s_static;

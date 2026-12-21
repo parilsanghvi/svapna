@@ -98,6 +98,7 @@ fn o2_child() {
         attempts: 0,
         cancel: &CancelToken::new(),
         config: Some(&|| listing(&[".env", "node_modules/"])),
+        install: None,
     };
     let _ = prepare_clone(&env, &store, &chat, &request, &mut |_| {});
 }

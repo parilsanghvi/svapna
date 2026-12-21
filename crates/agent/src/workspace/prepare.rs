@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use svapna_protocol::{
-    CopyReport, CopySkip, CopySkipReason, IgnoredCopyReport, WorkspaceKind, WorkspaceState,
+    CopyReport, CopySkip, CopySkipReason, IgnoredCopyReport, InstallResult, WorkspaceKind,
+    WorkspaceState,
 };
 use svapna_store::{ChatId, CloneConfig, Store, WorkspaceRecord, rfc3339_utc};
 use svapna_winsys::fsinfo;
@@ -21,6 +22,7 @@ use super::fsops::{
 use super::git::{At, CLONE_TIMEOUT, Call, Git, GitFail, WRITE_TIMEOUT};
 use super::guard::config_text;
 use super::ignored::{IgnoredCopy, copy_ignored};
+use super::install::{InstallServices, Job, Settled, install};
 use super::{WorkspaceEnv, branch_name, resolve_identity};
 use crate::cancel::CancelToken;
 use crate::project_config::ProjectConfigView;
@@ -43,7 +45,7 @@ pub const MAX_ATTEMPTS: u32 = 2;
 pub enum Prepared {
     /// The record as written: `ready`, `readOnly` or `failed`.
     Done(Box<WorkspaceRecord>),
-    /// Cancelled by a delete (X1); the partial folder is gone or recorded for deletion.
+    /// Cancelled by a delete (X1), the partial folder gone or recorded for deletion; or cut off in its install by Quit, the clone left for the next start (O2 R2).
     Cancelled,
 }
 
@@ -1029,11 +1031,16 @@ pub(crate) fn discard_folder(env: &WorkspaceEnv, store: &Store, path: &Path) {
     }
 }
 
-fn failed(mut record: WorkspaceRecord, message: &str) -> WorkspaceRecord {
+pub(super) fn failed(mut record: WorkspaceRecord, message: &str) -> WorkspaceRecord {
     record.state = WorkspaceState::Failed;
     record.attempts += 1;
     record.path = None;
     record.copied_items = None;
+    record.report = None;
+    record.baseline_commit = None;
+    record.stage = None;
+    record.config_hash = None;
+    record.install_commit = None;
     record.message = Some(format!(
         "svapna couldn't make this chat's copy of the repo: {message}"
     ));
@@ -1041,7 +1048,7 @@ fn failed(mut record: WorkspaceRecord, message: &str) -> WorkspaceRecord {
 }
 
 /// Writes a record, logging a failure (the chat may have been deleted meanwhile).
-fn save(store: &Store, chat: &ChatId, record: &WorkspaceRecord) {
+pub(super) fn save(store: &Store, chat: &ChatId, record: &WorkspaceRecord) {
     if let Err(e) = store.write_workspace(chat, record) {
         tracing::warn!(chat = %chat, error = %e, "the workspace record could not be written");
     }
@@ -1056,11 +1063,22 @@ fn copy_timeout() -> Duration {
     COPY_TIMEOUT
 }
 
-/// One diagnostics line for the ignored copy, with no path (O2 D5).
-fn log_ignored(chat: &ChatId, report: &IgnoredCopyReport) {
+/// One diagnostics line for a preparation that used the project config, with no path and no command (O2 D5).
+fn log_config_use(
+    chat: &ChatId,
+    ignored: Option<&IgnoredCopyReport>,
+    install: Option<&InstallResult>,
+) {
+    if ignored.is_none() && install.is_none() {
+        return;
+    }
+    let none = IgnoredCopyReport::default();
+    let report = ignored.unwrap_or(&none);
     let left_out = |reason| report.skipped.iter().any(|skip| skip.reason == reason);
     tracing::info!(
         chat = %chat,
+        install = ?install.map(|i| i.outcome),
+        install_reason = ?install.and_then(|i| i.reason),
         files = report.copied,
         bytes = report.bytes,
         held = report.held,
@@ -1069,7 +1087,7 @@ fn log_ignored(chat: &ChatId, report: &IgnoredCopyReport) {
         size_cap = left_out(CopySkipReason::SizeCap),
         timed_out = report.timed_out,
         list_failed = report.list_failed,
-        "ignored files copied"
+        "the project config was used for a clone"
     );
 }
 
@@ -1087,6 +1105,8 @@ pub struct PrepareRequest<'a> {
     pub cancel: &'a CancelToken,
     /// The project config's reader; `None` for a clone that takes nothing from the config (O2 F4).
     pub config: Option<ReadConfig<'a>>,
+    /// What running the config's install takes; `None` runs none (O2 F4).
+    pub install: Option<InstallServices<'a>>,
 }
 
 /// As [`prepare_clone`], taking nothing from the project config. Blocking.
@@ -1104,11 +1124,12 @@ pub fn prepare(
         attempts,
         cancel,
         config: None,
+        install: None,
     };
     prepare_clone(env, store, chat, &request, on_path)
 }
 
-/// Makes the chat's workspace: a read-only record, or a clone with the user's changes and listed ignored files copied in; `on_path` sees the `preparing` record once the clone's path is chosen (W1, Y9; O2 F, I). Blocking.
+/// Makes the chat's workspace: a read-only record, or a clone with the user's changes and listed ignored files copied in and the project's install run; `on_path` sees the `preparing` record once the clone's path is chosen, and again when the install starts (W1, Y9; O2 F, I, J). Blocking.
 pub fn prepare_clone(
     env: &WorkspaceEnv,
     store: &Store,
@@ -1149,6 +1170,7 @@ fn prepare_inner(
         attempts,
         cancel,
         config,
+        install: services,
     } = *request;
     let now = rfc3339_utc(store.clock().now());
     let git = env.runner();
@@ -1222,18 +1244,16 @@ fn prepare_inner(
     };
     let own_index = svapna_store::layout::workspace_index_path(store.root(), chat);
     let deadline = Instant::now() + copy_timeout();
+    let mut ignored_report = None;
     let made = make_clone(&making, &info, chat, &exclude)
         .and_then(|()| copy_in(&making, &info, deadline))
         .and_then(|copied| {
-            let ignored = match config {
-                Some(read) => {
-                    copy_ignored(&making, store, &info, &read(), &copied.copied, deadline)?
-                }
+            let view = config.map(|read| read());
+            let ignored = match &view {
+                Some(view) => copy_ignored(&making, store, &info, view, &copied.copied, deadline)?,
                 None => IgnoredCopy::default(),
             };
-            if let Some(report) = &ignored.report {
-                log_ignored(chat, report);
-            }
+            ignored_report.clone_from(&ignored.report);
             if !ignored.items.is_empty() {
                 record.copied_items = Some(ignored.items);
                 store
@@ -1245,13 +1265,36 @@ fn prepare_inner(
             let mut report = copied.report;
             report.ignored = ignored.report;
             sync_indexes(&making, baseline.as_deref(), &own_index)?;
-            Ok((report, baseline))
+            Ok((report, baseline, view))
         });
-    match made {
-        Ok((report, baseline)) if !cancel.is_cancelled() => {
-            record.state = WorkspaceState::Ready;
+    let settled = match made {
+        Ok(_) if cancel.is_cancelled() => Settled::Cancelled,
+        Ok((report, baseline, view)) => {
             record.report = Some(report);
             record.baseline_commit = baseline;
+            let job = Job {
+                env,
+                store,
+                chat,
+                cancel: Some(cancel),
+            };
+            if let (Some(view), Some(services)) = (&view, &services) {
+                install(job, services, view, record, on_path)
+            } else {
+                record.state = WorkspaceState::Ready;
+                Settled::Kept(record)
+            }
+        }
+        Err(fail) => Settled::Failed(record, fail.message()),
+    };
+    let ran = match &settled {
+        Settled::Kept(record) | Settled::Failed(record, _) => record.install.as_ref(),
+        Settled::Cancelled | Settled::CutOff => None,
+    };
+    log_config_use(chat, ignored_report.as_ref(), ran);
+    match settled {
+        Settled::CutOff => Prepared::Cancelled,
+        Settled::Kept(record) if !cancel.is_cancelled() => {
             if let Err(e) = store.write_workspace(chat, &record) {
                 tracing::warn!(chat = %chat, error = %e, "the ready record could not be written");
                 discard_folder(env, store, &path);
@@ -1259,21 +1302,15 @@ fn prepare_inner(
             }
             Prepared::Done(Box::new(record))
         }
-        Ok(_) => {
+        Settled::Failed(record, why) if !cancel.is_cancelled() => {
+            let record = failed(record, &why);
+            save(store, chat, &record);
+            discard_folder(env, store, &path);
+            Prepared::Done(Box::new(record))
+        }
+        Settled::Kept(_) | Settled::Failed(..) | Settled::Cancelled => {
             discard_folder(env, store, &path);
             Prepared::Cancelled
-        }
-        Err(fail) => {
-            let record = failed(record, &fail.message());
-            if !cancel.is_cancelled() {
-                save(store, chat, &record);
-            }
-            discard_folder(env, store, &path);
-            if cancel.is_cancelled() {
-                Prepared::Cancelled
-            } else {
-                Prepared::Done(Box::new(record))
-            }
         }
     }
 }

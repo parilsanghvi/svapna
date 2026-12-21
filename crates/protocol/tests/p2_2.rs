@@ -32,6 +32,9 @@ fn t42_protocol_additions() {
         }),
         reason: None,
         message: None,
+        stage: None,
+        install_commit: None,
+        install: None,
     };
     assert_eq!(
         serde_json::to_value(&params).expect("json"),

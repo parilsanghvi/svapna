@@ -69,8 +69,8 @@ pub use secret::Secret;
 pub use version::{BuildVersion, DaemonAge, daemon_age};
 pub use workspace::{
     ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatWorkspaceParams, CopyReport,
-    CopySkip, CopySkipReason, IgnoredCopyReport, KeptReason, ReadOnlyReason, TaskFlag,
-    WorkspaceKind, WorkspaceState,
+    CopySkip, CopySkipReason, IgnoredCopyReport, InstallOutcome, InstallReason, InstallResult,
+    KeptReason, ReadOnlyReason, TaskFlag, WorkspaceKind, WorkspaceStage, WorkspaceState,
 };
 
 use serde::{Deserialize, Serialize};
