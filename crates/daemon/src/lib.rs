@@ -4,6 +4,7 @@ mod auto;
 mod chats;
 mod conn;
 pub mod log;
+mod onboarding;
 mod outbox;
 mod project_config;
 mod token;
@@ -385,6 +386,7 @@ fn make_shared(
         project_configs,
         shell: std::sync::Mutex::new(fixed_shell),
         auto,
+        onboarding: onboarding::OnboardingHub::default(),
     });
     let weak = Arc::downgrade(&shared);
     shared.chats.set_workspace_hook(Arc::new(move |chat| {
