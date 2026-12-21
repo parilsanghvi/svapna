@@ -1224,6 +1224,22 @@ pub fn changed_between(
     InClone::open(env, store, chat)?.changes(from.tree(), to.tree())
 }
 
+/// The changed paths between two recorded commits, in path order, no renames, and the second one's files (O6 U2). Blocking.
+pub(super) fn whole_change(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    base: Option<&str>,
+    head: &str,
+) -> Result<(Vec<ChangedPath>, Vec<String>), WorkspaceError> {
+    let mut op = InClone::open(env, store, chat)?;
+    let mut needed = vec![head];
+    needed.extend(base);
+    op.guard(&needed)?;
+    let from = op.tree_of(base)?;
+    Ok((op.changes(&from, head)?, op.files_of(head)?))
+}
+
 #[expect(
     clippy::missing_errors_doc,
     reason = "WorkspaceError's variants are the failures"
