@@ -3,7 +3,7 @@ import type { RuleClass } from "./RuleClass";
 import type { RuleVerdict } from "./RuleVerdict";
 
 /**
- * The rule of a `rules.add` (O9 RW2): `command` and `exact` for `shell`, `glob` for `read` and `write`.
+ * The rule of a `rules.add` (O9 RW2): `command` for `shell`, `glob` for `read` and `write`.
  */
 export type NewRule = { 
 /**
@@ -21,8 +21,4 @@ command?: string | null,
 /**
  * The path pattern.
  */
-glob?: string | null, 
-/**
- * Whether no further words may follow; false when absent.
- */
-exact?: boolean | null, };
+glob?: string | null, };
