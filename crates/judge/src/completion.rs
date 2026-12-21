@@ -61,6 +61,19 @@ pub trait CompletionQuota: Send + Sync {
     fn check(&self, provider: &str) -> BoxFuture<'_, QuotaState>;
 }
 
+/// Takes each provider call as it returns, before the next one starts (D3).
+pub trait CompletionCalls: Send {
+    /// `call` has returned.
+    fn returned(&mut self, call: CompletionCall) -> BoxFuture<'_, ()>;
+}
+
+impl CompletionCalls for Vec<CompletionCall> {
+    fn returned(&mut self, call: CompletionCall) -> BoxFuture<'_, ()> {
+        self.push(call);
+        Box::pin(std::future::ready(()))
+    }
+}
+
 /// Why the judge couldn't run (V6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CompletionCause {
@@ -404,13 +417,13 @@ impl CompletionJudge {
         self.outcome(verdict, calls)
     }
 
-    /// [`Self::judge`] on [`render_completion`]'s content; `calls` keeps every call that returned, even when the future is dropped (D3).
+    /// [`Self::judge`] on [`render_completion`]'s content; `calls` gets every call that returned, even when the future is dropped later (D3).
     pub async fn judge_rendered(
         &self,
         content: &str,
         meter: &MeterHandle,
         quota: &dyn CompletionQuota,
-        calls: &mut Vec<CompletionCall>,
+        calls: &mut dyn CompletionCalls,
     ) -> CompletionVerdict {
         self.ask(content, meter, quota, calls)
             .await
@@ -427,7 +440,7 @@ impl CompletionJudge {
         content: &str,
         meter: &MeterHandle,
         quota: &dyn CompletionQuota,
-        calls: &mut Vec<CompletionCall>,
+        calls: &mut dyn CompletionCalls,
     ) -> Result<CompletionVerdict, CompletionCause> {
         let mut messages = vec![user(content)];
         let mut bytes = COMPLETION_PROMPT.len() + content.len();
@@ -463,7 +476,7 @@ impl CompletionJudge {
         messages: Vec<Message>,
         re_ask: bool,
         meter: &MeterHandle,
-        calls: &mut Vec<CompletionCall>,
+        calls: &mut dyn CompletionCalls,
     ) -> Result<Answer, ProviderError> {
         let start = self.clock.now();
         let mut call = self.provider.call(CallRequest {
@@ -507,7 +520,7 @@ impl CompletionJudge {
         drop(metered);
         let answer = answer(parts, ending);
         if usage.attempts > 0 {
-            calls.push(CompletionCall {
+            let call = CompletionCall {
                 re_ask,
                 model: self.model.clone(),
                 model_version: usage.model_version.clone(),
@@ -515,7 +528,8 @@ impl CompletionJudge {
                 latency_ms: u64::try_from(latency.as_millis()).unwrap_or(u64::MAX),
                 usage,
                 result: logged(&answer),
-            });
+            };
+            calls.returned(call).await;
         }
         answer
     }
