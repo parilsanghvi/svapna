@@ -41,6 +41,7 @@ pub enum FloorRow {
     CriticalPath,
     TestChange,
     RiskyPath,
+    CopiedPathLeftOut,
     Judge,
     LayerNotRun,
     ConfigHeld,
@@ -105,6 +106,27 @@ pub struct FloorInput<'a> {
     /// The level the agent asked for (I3).
     pub agent: Option<ReviewLevel>,
     pub minimum: ReviewLevel,
+}
+
+impl Floor {
+    /// The floor of a task whose commit left out a copied file that stopped being ignored (O2 I12).
+    #[must_use]
+    pub fn with_copied_path_left_out(mut self) -> Self {
+        let row = FloorRow::CopiedPathLeftOut;
+        let place = self.reasons.partition_point(|r| r.row < row);
+        self.reasons.insert(
+            place,
+            FloorReason {
+                row,
+                level: ReviewLevel::Approve,
+                paths: None,
+                omitted: None,
+                detail: None,
+            },
+        );
+        self.level = self.level.max(ReviewLevel::Approve);
+        self
+    }
 }
 
 impl FloorReason {
