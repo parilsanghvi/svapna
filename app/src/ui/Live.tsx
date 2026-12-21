@@ -46,6 +46,10 @@ function errors(s: AppState): Map<string, string> {
   for (const [project, f] of Object.entries(s.rulesForms)) {
     add(`rulesList:${project}`, f.error?.text);
   }
+  for (const [project, c] of Object.entries(s.onboardingCalls)) {
+    add(`onboarding:${project}`, c.error);
+  }
+  add("draftForm", s.onboardingForm?.error?.text);
   return all;
 }
 

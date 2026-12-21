@@ -22,6 +22,7 @@ import {
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import { AskView, Escaped, useAskKeys } from "./AskCard";
+import { ProposalRow } from "./Onboarding";
 import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
 import { ToolGroupLine } from "./ToolGroup";
 import { readOnlyLine } from "./Workspace";
@@ -200,6 +201,8 @@ const RowView = memo(function RowView({
       return <div className="row quiet">{row.text}</div>;
     case "stop":
       return <div className="row stop">{row.message}</div>;
+    case "proposal":
+      return <ProposalRow row={row} store={store} chatId={chatId} />;
     case "ask":
       return <AskView store={store} chatId={chatId} row={row} />;
     case "taskEnd":

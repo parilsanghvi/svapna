@@ -5,6 +5,7 @@ import {
   AUTO_COPY,
   CARD_COPY,
   DELETE_COPY,
+  ONBOARDING_COPY,
   RULES_COPY,
   SETTINGS_COPY,
   SIDEBAR_COPY,
@@ -321,7 +322,10 @@ export function Sidebar({ store }: { store: AppStore }) {
                   {group.entries.map(({ info }) => {
                     const isOpen = info.chatId === open;
                     const folder = folderName(info.folder);
-                    const title = info.title ?? folder;
+                    const title =
+                      info.kind === "onboarding"
+                        ? ONBOARDING_COPY.chat
+                        : (info.title ?? folder);
                     const elsewhere = !sameFolder(info.folder, group.path);
                     return (
                       <li

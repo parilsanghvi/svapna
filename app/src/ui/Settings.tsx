@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { AUTO_NOTICE_VERSION } from "../generated/AutoConstants";
 import type { ChatMode } from "../generated/ChatMode";
+import type { Escalation } from "../generated/Escalation";
 import type { ProjectCheck } from "../generated/ProjectCheck";
 import type { ProjectConfig } from "../generated/ProjectConfig";
 import {
@@ -11,6 +12,7 @@ import {
   MAX_TIMEOUT_MINUTES,
   MIN_TIMEOUT_MINUTES,
 } from "../generated/ProjectConfigConstants";
+import type { ReviewLevel } from "../generated/ReviewLevel";
 import {
   type CheckList,
   type GlobList,
@@ -20,6 +22,7 @@ import {
 import {
   ESCALATION_LABEL,
   MODE_LABEL,
+  ONBOARDING_COPY,
   REVIEW_LABEL,
   SETTINGS_COPY,
 } from "../model/copy";
@@ -37,8 +40,24 @@ import { HeldConfig } from "./HeldConfig";
 import { RulesSection } from "./RulesList";
 import { CopyButton } from "./Workspace";
 
-type ErrorAt = (field: string) => string | null;
+export type ErrorAt = (field: string) => string | null;
 type Edit = (patch: Partial<ProjectConfig>) => void;
+
+// S8: a line at a field from the window's own checks, or the daemon's `invalidConfig`; missing values wait for a Save press.
+export function errorsAt(
+  config: ProjectConfig | null,
+  checked: boolean,
+  error: { field: string | null; text: string } | null,
+): ErrorAt {
+  const problems = config === null ? null : configProblems(config);
+  return (field) => {
+    const problem = problems?.get(field);
+    if (problem !== undefined && (!problem.missing || checked)) {
+      return problem.text;
+    }
+    return error?.field === field ? error.text : null;
+  };
+}
 
 function options<T extends string>(
   labels: Record<T, string>,
@@ -254,15 +273,17 @@ function Globs({
 }
 
 // S5, S6, N6: Auto shows when it can be picked, or while the file or the draft holds it.
-function DefaultMode({
+export function DefaultMode({
   store,
   projectId,
-  config,
+  value,
+  inFile,
   error,
 }: {
   store: AppStore;
   projectId: string;
-  config: ProjectConfig;
+  value: ChatMode;
+  inFile: boolean;
   error: string | null;
 }) {
   const off = useAppState(store, (s) => s.autoAvailability === "off");
@@ -270,13 +291,7 @@ function DefaultMode({
     store,
     (s) => s.noticeAcks[projectId] === AUTO_NOTICE_VERSION,
   );
-  const inFile = useAppState(
-    store,
-    (s) =>
-      (s.configDrafts[projectId]?.base ?? s.projectConfigs[projectId]?.config)
-        ?.defaultMode === "auto",
-  );
-  const auto = config.defaultMode === "auto";
+  const auto = value === "auto";
   const choices: { value: ChatMode; label: string; disabled?: boolean }[] = [
     { value: "ask", label: MODE_LABEL.ask },
     { value: "acceptEdits", label: MODE_LABEL.acceptEdits },
@@ -289,7 +304,7 @@ function DefaultMode({
       <Choice
         label={SETTINGS_COPY.defaultMode}
         options={choices}
-        value={config.defaultMode}
+        value={value}
         error={error}
         onPick={(mode) => {
           store.pickDefaultMode(projectId, mode);
@@ -313,6 +328,102 @@ function DefaultMode({
   );
 }
 
+export function RetriesField({
+  value,
+  error,
+  onChange,
+}: {
+  value: number;
+  error: string | null;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <>
+      <NumberField
+        label={SETTINGS_COPY.gateRetries}
+        value={value}
+        min={0}
+        max={MAX_GATE_RETRIES}
+        error={error}
+        onChange={onChange}
+      />
+      <p className="help">{SETTINGS_COPY.retriesHelp}</p>
+    </>
+  );
+}
+
+export function EscalationField({
+  value,
+  error,
+  onPick,
+}: {
+  value: Escalation;
+  error: string | null;
+  onPick: (value: Escalation) => void;
+}) {
+  return (
+    <Choice
+      label={SETTINGS_COPY.escalation}
+      options={options(ESCALATION_LABEL)}
+      value={value}
+      error={error}
+      onPick={onPick}
+    />
+  );
+}
+
+export function ReviewField({
+  value,
+  error,
+  onPick,
+}: {
+  value: ReviewLevel;
+  error: string | null;
+  onPick: (value: ReviewLevel) => void;
+}) {
+  return (
+    <>
+      <Choice
+        label={SETTINGS_COPY.reviewMinimum}
+        options={options(REVIEW_LABEL)}
+        value={value}
+        error={error}
+        onPick={onPick}
+      />
+      <p className="help">{SETTINGS_COPY.reviewHelp}</p>
+    </>
+  );
+}
+
+// S13: another run over the same project; its new chat opens.
+function RunAgain({
+  store,
+  projectId,
+  folder,
+}: {
+  store: AppStore;
+  projectId: string;
+  folder: string;
+}) {
+  const connected = useAppState(store, (s) => s.connection === "connected");
+  const call = useAppState(store, () => store.onboardingCall(projectId));
+  return (
+    <div className="field">
+      <button
+        type="button"
+        disabled={!connected || call.busy}
+        onClick={() => {
+          void store.startOnboarding(projectId, folder);
+        }}
+      >
+        {ONBOARDING_COPY.again}
+      </button>
+      <FieldError text={call.error} />
+      <p className="help">{ONBOARDING_COPY.againHelp}</p>
+    </div>
+  );
+}
+
 function ConfigFields({
   store,
   projectId,
@@ -327,6 +438,12 @@ function ConfigFields({
   const edit: Edit = (patch) => {
     store.editConfig(projectId, (c) => ({ ...c, ...patch }));
   };
+  const autoInFile = useAppState(
+    store,
+    (s) =>
+      (s.configDrafts[projectId]?.base ?? s.projectConfigs[projectId]?.config)
+        ?.defaultMode === "auto",
+  );
   return (
     <>
       <section>
@@ -345,20 +462,14 @@ function ConfigFields({
           errorAt={errorAt}
           edit={edit}
         />
-        <NumberField
-          label={SETTINGS_COPY.gateRetries}
+        <RetriesField
           value={config.gateRetries}
-          min={0}
-          max={MAX_GATE_RETRIES}
           error={errorAt("gateRetries")}
           onChange={(gateRetries) => {
             edit({ gateRetries });
           }}
         />
-        <p className="help">{SETTINGS_COPY.retriesHelp}</p>
-        <Choice
-          label={SETTINGS_COPY.escalation}
-          options={options(ESCALATION_LABEL)}
+        <EscalationField
           value={config.escalation}
           error={errorAt("escalation")}
           onPick={(escalation) => {
@@ -407,23 +518,21 @@ function ConfigFields({
           errorAt={errorAt}
           edit={edit}
         />
-        <Choice
-          label={SETTINGS_COPY.reviewMinimum}
-          options={options(REVIEW_LABEL)}
+        <ReviewField
           value={config.reviewMinimum}
           error={errorAt("reviewMinimum")}
           onPick={(reviewMinimum) => {
             edit({ reviewMinimum });
           }}
         />
-        <p className="help">{SETTINGS_COPY.reviewHelp}</p>
       </section>
       <section>
         <h2>{SETTINGS_COPY.newChats}</h2>
         <DefaultMode
           store={store}
           projectId={projectId}
-          config={config}
+          value={config.defaultMode}
+          inFile={autoInFile}
           error={errorAt("defaultMode")}
         />
         <TextField
@@ -541,17 +650,10 @@ export function SettingsPage({
   const status = entry?.status;
   const readable = status?.state !== "unreadable";
   const config = readable ? (draft?.config ?? entry?.config ?? null) : null;
-  const problems = useMemo(
-    () => (config === null ? null : configProblems(config)),
-    [config],
+  const errorAt = useMemo(
+    () => errorsAt(config, form.checked, form.error),
+    [config, form.checked, form.error],
   );
-  const errorAt: ErrorAt = (field) => {
-    const problem = problems?.get(field);
-    if (problem !== undefined && (!problem.missing || form.checked)) {
-      return problem.text;
-    }
-    return form.error?.field === field ? form.error.text : null;
-  };
   return (
     <section className="settings" ref={page}>
       <header className="settings-head">
@@ -572,6 +674,9 @@ export function SettingsPage({
             <p className="help">{SETTINGS_COPY.unsaved}</p>
           )}
           <FieldError text={form.loadError} />
+          {path !== null && (
+            <RunAgain store={store} projectId={projectId} folder={path} />
+          )}
           {config !== null && (
             <ConfigFields
               store={store}

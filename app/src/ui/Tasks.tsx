@@ -204,7 +204,8 @@ export function TaskActions({
   const error = useAppState(store, (s) => s.taskErrors[chatId]);
   const confirming = useAppState(store, (s) => s.discardConfirm === chatId);
   const readOnly = useAppState(store, () => store.isReadOnly(chatId));
-  if (info === undefined || deleted) {
+  // O9 B2: the daemon refuses every task action in an onboarding chat.
+  if (info === undefined || deleted || info.kind === "onboarding") {
     return null;
   }
   const open = fromEvents ?? info.openTask;

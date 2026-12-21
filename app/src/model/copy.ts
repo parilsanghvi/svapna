@@ -8,6 +8,7 @@ import type { Escalation } from "../generated/Escalation";
 import type { InstallResult } from "../generated/InstallResult";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
+import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
 import type { ReadOnlyReason } from "../generated/ReadOnlyReason";
 import type { RetryingReason } from "../generated/RetryingReason";
 import type { ReviewLevel } from "../generated/ReviewLevel";
@@ -1032,6 +1033,100 @@ export const SETTINGS_COPY = {
 };
 
 // O9 H: the card for a config changed outside svapna or one svapna can't read.
+// O9 C, B, S13: the setup card, its chat and what `onboarding.start` answers.
+export const ONBOARDING_COPY = {
+  again: "Run onboarding again",
+  againHelp:
+    "A short read-only run drafts checks from the repo, at most 8 model calls. You choose what to keep.",
+  title: "Set up checks for this project?",
+  line: "svapna reads a little of the repo, at most 8 model calls, and drafts checks for you to review. Nothing is saved until you accept.",
+  setUp: "Set up",
+  skip: "Skip",
+  drafted: "svapna already drafted settings for this project.",
+  review: "Review the draft",
+  chat: "Setting up checks",
+  noMessagesBefore: "This chat drafts checks for ",
+  noMessagesAfter: ". It doesn't take messages.",
+  listing: "svapna gave the setup run a list of the project's files",
+  lastCall: "svapna told the setup run to finish its draft",
+  limit:
+    "The setup run ended without a draft. You can run it again from this project's settings.",
+  nothing:
+    "svapna found nothing to suggest for this project. You can still set it up by hand.",
+};
+
+export function onboardingErrorCopy(e: unknown): string {
+  switch (reasonOf(e)) {
+    case "readOnly":
+      return "svapna can only read this folder, so it can't run onboarding here.";
+    case "onboardingRunning":
+      return "Onboarding is already running for this project.";
+    case "projectAskPending":
+      return "Answer the question about this folder's project first.";
+    default:
+      return settingsErrorCopy(e);
+  }
+}
+
+// O9 B4: zero counts are left out, the rest joined in this order.
+export function proposalCopy(p: ProjectConfigProposal): string {
+  const count = (n: number, one: string, many: string) =>
+    n === 0 ? [] : [`${String(n)} ${n === 1 ? one : many}`];
+  const parts = [
+    ...count(p.test.length, "test", "tests"),
+    ...count(p.constraint.length, "constraint", "constraints"),
+    ...count(p.testFiles.length, "test-file pattern", "test-file patterns"),
+    ...count(
+      p.checkConfig.length,
+      "check-config pattern",
+      "check-config patterns",
+    ),
+    ...count(p.criticalPaths.length, "critical path", "critical paths"),
+    ...(p.install === null ? [] : ["an install command"]),
+    ...count(
+      p.copyIgnored.length,
+      "ignored-file pattern",
+      "ignored-file patterns",
+    ),
+  ];
+  return parts.length === 0
+    ? ONBOARDING_COPY.nothing
+    : `svapna drafted settings for this project: ${parts.join(", ")}.`;
+}
+
+// O9 F: the form over a draft.
+export const FORM_COPY = {
+  title: "Settings drafted for ",
+  suggested: "suggested by svapna",
+  edit: "Edit",
+  remove: "Remove",
+  own: "Add your own",
+  asked: "The result does what I asked",
+  noCriteria: "With no criteria, no completion judge runs.",
+  more: "More settings",
+  shellUnknown: "svapna couldn't tell which shell runs these commands.",
+  runsCode:
+    "Checks run code the agent changed, without asking you, each time the agent says a task is done.",
+  accept: "Accept",
+  skip: "Skip",
+  close: "Close",
+  moved:
+    "This project's settings changed since the draft opened. Reload to start from them; your ticks stay.",
+};
+
+const SHELL_NAME: Partial<Record<string, string>> = {
+  gitBash: "Git Bash",
+  powershell: "PowerShell",
+};
+
+// O9 F7: the daemon's live shell; anything else gets the general line.
+export function shellCopy(shell: string | null): string {
+  const name = shell === null ? undefined : SHELL_NAME[shell];
+  return name === undefined
+    ? FORM_COPY.shellUnknown
+    : `These commands run in ${name} on this PC.`;
+}
+
 // O9 S9: these calls' own line for a project svapna doesn't know; the shared one speaks of Auto.
 export function settingsErrorCopy(e: unknown): string {
   return reasonOf(e) === "unknownProject"

@@ -6,6 +6,7 @@ import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatMode } from "../generated/ChatMode";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
+import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
 import type { PromptStop } from "../generated/PromptStop";
 import type { QueuedMessage } from "../generated/QueuedMessage";
 import type { RetryingReason } from "../generated/RetryingReason";
@@ -18,6 +19,7 @@ import type { TaskUsage } from "../generated/TaskUsage";
 import type { ToolResultOutcome } from "../generated/ToolResultOutcome";
 import type { UserMessageSpan } from "../generated/UserMessageSpan";
 import type { JsonValue } from "../generated/serde_json/JsonValue";
+import { ONBOARDING_COPY } from "./copy";
 
 export type Row =
   | { kind: "user"; id: string; spans: UserMessageSpan[]; startsTask: boolean }
@@ -50,6 +52,12 @@ export type Row =
     }
   | { kind: "note"; id: string; text: string }
   | { kind: "stop"; id: string; reason: StopReason; message: string }
+  | {
+      kind: "proposal";
+      id: string;
+      seq: number;
+      proposal: ProjectConfigProposal;
+    }
   | {
       kind: "taskEnd";
       id: string;
@@ -164,6 +172,8 @@ const NOTE_LINES: Record<string, string> = {
   reminder: "svapna reminded the agent to finish the task",
   closed: "svapna told the agent you closed the task",
   discarded: "svapna told the agent you discarded the task's changes",
+  onboardingListing: ONBOARDING_COPY.listing,
+  onboardingLastCall: ONBOARDING_COPY.lastCall,
 };
 
 function push(view: ChatView, key: string, row: Row): ChatView {
@@ -390,7 +400,17 @@ export function applyEvent(
         kind: "stop",
         id,
         reason: event.kind,
-        message: event.message,
+        message:
+          event.kind === "onboardingLimit"
+            ? ONBOARDING_COPY.limit
+            : event.message,
+      });
+    case "onboardingProposal":
+      return push(v, id, {
+        kind: "proposal",
+        id,
+        seq,
+        proposal: event.proposal,
       });
     case "permissionAsked":
       return push(v, `a:${event.askId}`, {
@@ -483,7 +503,6 @@ export function applyEvent(
     case "gateFinished":
     case "gateCard":
     case "gateCardAnswered":
-    case "onboardingProposal":
       return v;
   }
 }

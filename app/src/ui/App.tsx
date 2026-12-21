@@ -1,14 +1,16 @@
 // The window: sidebar, the open chat, the status line, and the cards (P1.6 S1).
 import { useEffect } from "react";
 import { type AppStore, useAppState } from "../model/store";
-import { DELETE_COPY } from "../model/copy";
+import { DELETE_COPY, ONBOARDING_COPY } from "../model/copy";
 import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
 import { Escaped } from "./AskCard";
 import { AutoNoticeCard } from "./AutoNotice";
 import { CopyButton, WorkspaceLine } from "./Workspace";
 import { Sidebar, StatusLine } from "./Chrome";
 import { Composer } from "./Composer";
+import { DraftForm } from "./DraftForm";
 import { HeldConfig } from "./HeldConfig";
+import { OnboardingBar, SetupCard } from "./Onboarding";
 import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
 import { Announcer } from "./Live";
@@ -32,6 +34,12 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   const deleted = useAppState(store, (s) => s.views[chatId]?.deleted ?? false);
   const installing = useAppState(store, () => store.installing(chatId));
   const state = info?.state ?? null;
+  const onboarding = info?.kind === "onboarding";
+  // O7 H7: an onboarding chat can be stopped while its clone is still being made.
+  const starting = useAppState(
+    store,
+    () => onboarding && store.isPreparing(chatId),
+  );
 
   // S6, O9 I1: Esc anywhere in the chat stops a running answer or install; an open card handles Esc first.
   useEffect(() => {
@@ -44,7 +52,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
       }
       if (installing) {
         void store.stopInstall(chatId);
-      } else if (state === "running" || state === "interrupted") {
+      } else if (state === "running" || state === "interrupted" || starting) {
         void store.cancel(chatId);
       }
     };
@@ -52,7 +60,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [store, chatId, state, deleted, installing]);
+  }, [store, chatId, state, deleted, installing, starting]);
 
   if (deleted) {
     return (
@@ -67,6 +75,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   return (
     <section className="chat">
       <header className="chat-header">
+        {onboarding && <strong>{ONBOARDING_COPY.chat}</strong>}
         <span className="mono">{info?.folder ?? ""}</span>
         {info !== undefined && (
           <button
@@ -107,7 +116,17 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
       {info !== undefined && (
         <HeldConfig store={store} projectId={info.projectId} />
       )}
-      <Composer key={chatId} store={store} chatId={chatId} />
+      <SetupCard store={store} chatId={chatId} />
+      {info !== undefined && onboarding ? (
+        <OnboardingBar
+          store={store}
+          chatId={chatId}
+          projectId={info.projectId}
+          active={state === "running" || starting}
+        />
+      ) : (
+        <Composer key={chatId} store={store} chatId={chatId} />
+      )}
     </section>
   );
 }
@@ -115,6 +134,9 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
 export function App({ store }: { store: AppStore }) {
   const open = useAppState(store, (s) => s.openChatId);
   const settings = useAppState(store, () => store.settingsProject());
+  const form = useAppState(store, (s) =>
+    s.mainView.kind === "onboardingForm" ? s.onboardingForm : null,
+  );
   const connection = useAppState(store, (s) => s.connection);
   const banner = useAppState(store, (s) => s.banner);
   const deleteNotice = useAppState(store, (s) => s.deleteNotice);
@@ -204,6 +226,12 @@ export function App({ store }: { store: AppStore }) {
         )}
         {settings !== null ? (
           <SettingsPage key={settings} store={store} projectId={settings} />
+        ) : form !== null ? (
+          <DraftForm
+            key={`${form.draft.chatId}:${String(form.draft.seq)}`}
+            store={store}
+            form={form}
+          />
         ) : open === null ? (
           <div className="empty">
             <p>Pick a folder to start a chat about it.</p>
