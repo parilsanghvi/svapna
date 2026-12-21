@@ -1,5 +1,5 @@
 // Task dividers and the open task's Mark done, Close task and Discard, with Discard's confirmation (P2.6 T1 to T5).
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { TaskUsage } from "../generated/TaskUsage";
 import type { BringBackLine, Row } from "../model/chat";
 import {
@@ -14,6 +14,7 @@ import {
   taskTitle,
 } from "../model/copy";
 import { Escaped } from "./AskCard";
+import { Confirm } from "./Confirm";
 import { type AppStore, useAppState } from "../model/store";
 
 // A4 U1, Q20: a collapsed Usage toggle; the judge line only when the task made judge calls.
@@ -184,67 +185,6 @@ export function TaskDiscarded({
   );
 }
 
-function DiscardConfirm({ store }: { store: AppStore }) {
-  const connected = useAppState(store, (s) => s.connection === "connected");
-  const cancel = useRef<HTMLButtonElement>(null);
-  // U3: focus moves into the confirmation and back to where it was once the opener is enabled again.
-  useLayoutEffect(() => {
-    const opener =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    cancel.current?.focus();
-    return () => {
-      queueMicrotask(() => {
-        if (opener?.isConnected === true) {
-          opener.focus();
-        }
-      });
-    };
-  }, []);
-  // T4: Esc closes the confirmation before anything else, so it never stops the answer.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.isComposing) {
-        return;
-      }
-      e.stopImmediatePropagation();
-      store.closeDiscard();
-    };
-    window.addEventListener("keydown", onKey, { capture: true });
-    return () => {
-      window.removeEventListener("keydown", onKey, { capture: true });
-    };
-  }, [store]);
-  return (
-    <div className="task-confirm" role="alertdialog" aria-label="Discard">
-      <p>{TASK_COPY.confirmDiscard}</p>
-      <div className="actions">
-        <button
-          type="button"
-          className="danger"
-          disabled={!connected}
-          onClick={() => {
-            void store.confirmDiscard();
-          }}
-        >
-          {TASK_COPY.discard}
-        </button>
-        <button
-          ref={cancel}
-          type="button"
-          className="ghost"
-          onClick={() => {
-            store.closeDiscard();
-          }}
-        >
-          {TASK_COPY.cancel}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 // T3, U7: a footer at the end of the chat, under the latest open task when no answer runs and the chat isn't resuming; Discard hidden in read-only chats (Q9).
 export function TaskActions({
   store,
@@ -305,7 +245,21 @@ export function TaskActions({
           </button>
         )}
       </div>
-      {confirming && !readOnly && <DiscardConfirm store={store} />}
+      {confirming && !readOnly && (
+        <Confirm
+          label={TASK_COPY.discard}
+          text={TASK_COPY.confirmDiscard}
+          confirm={TASK_COPY.discard}
+          cancel={TASK_COPY.cancel}
+          disabled={!connected}
+          onConfirm={() => {
+            void store.confirmDiscard();
+          }}
+          onClose={() => {
+            store.closeDiscard();
+          }}
+        />
+      )}
       {error !== undefined && <div className="task-error">{error}</div>}
     </div>
   );
