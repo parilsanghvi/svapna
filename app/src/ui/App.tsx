@@ -75,7 +75,9 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   return (
     <section className="chat">
       <header className="chat-header">
-        {onboarding && <strong>{ONBOARDING_COPY.chat}</strong>}
+        {onboarding && (
+          <strong className="chat-name">{ONBOARDING_COPY.chat}</strong>
+        )}
         <span className="mono">{info?.folder ?? ""}</span>
         {info !== undefined && (
           <button

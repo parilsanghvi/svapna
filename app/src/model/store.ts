@@ -35,6 +35,7 @@ import type { RulesAddResult } from "../generated/RulesAddResult";
 import type { RulesListResult } from "../generated/RulesListResult";
 import type { RulesRemoveResult } from "../generated/RulesRemoveResult";
 import type { RulesStatusParams } from "../generated/RulesStatusParams";
+import type { ShellName } from "../generated/ShellName";
 import type { WorkspaceState } from "../generated/WorkspaceState";
 import type { SubscriptionEndedParams } from "../generated/SubscriptionEndedParams";
 import type { TaskBringBackResult } from "../generated/TaskBringBackResult";
@@ -247,7 +248,7 @@ export interface AppState {
   rulesLists: Record<string, RulesListResult>;
   rulesForms: Record<string, RulesForm>;
   installStops: Record<string, true>;
-  shell: string | null;
+  shell: ShellName | null;
   onboardingCalls: Record<string, OnboardingCall>;
   onboardingDrafts: Record<string, OnboardingDraft | null>;
   onboardingForm: OnboardingForm | null;
@@ -625,7 +626,7 @@ export class AppStore {
         autoAvailability,
         noticeAcks,
         degraded,
-        shell: (list as { shell?: string | null }).shell ?? null,
+        shell: list.shell ?? null,
       });
       this.draftLookFailed = false;
     } catch {

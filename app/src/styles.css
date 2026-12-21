@@ -1174,6 +1174,10 @@ hr.task-start {
   color: var(--danger);
 }
 
+.chat-name {
+  white-space: nowrap;
+}
+
 .row.proposal p {
   margin: 0 0 var(--space-2);
 }
