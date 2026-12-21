@@ -14,7 +14,7 @@ import { escapedText } from "../model/escape";
 import { type AppStore, type SidebarEntry, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { fallbackFocus } from "./Cards";
-import { HeldConfig } from "./HeldConfig";
+import { HeldConfigLine } from "./HeldConfig";
 
 const STATE_LABEL: Record<string, string> = {
   idle: "idle",
@@ -554,7 +554,7 @@ export function StatusLine({ store }: { store: AppStore }) {
         <div className="rules-hardening">{RULES_COPY.hardening}</div>
       )}
       {Object.keys(configs).map((projectId) => (
-        <HeldConfig key={projectId} store={store} projectId={projectId} />
+        <HeldConfigLine key={projectId} store={store} projectId={projectId} />
       ))}
       {notice === "olderDaemonBusy" && (
         <div className="notice">

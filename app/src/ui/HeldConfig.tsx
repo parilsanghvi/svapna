@@ -122,6 +122,44 @@ function Problem({ problem }: { problem: ConfigProblem | null | undefined }) {
   );
 }
 
+// H2: under the status line, one line and the way to the card, never the changes or Acknowledge.
+export function HeldConfigLine({
+  store,
+  projectId,
+}: {
+  store: AppStore;
+  projectId: string;
+}) {
+  const state = useAppState(
+    store,
+    (s) => s.projectConfigs[projectId]?.status.state,
+  );
+  const project = useAppState(store, () => folderOf(store, projectId));
+  if (state === undefined || state === "ok") {
+    return null;
+  }
+  const unreadable = state === "unreadable";
+  return (
+    <div className="notice held-config">
+      {unreadable
+        ? HELD_CONFIG_COPY.unreadableBefore
+        : HELD_CONFIG_COPY.changedBefore}
+      <code>
+        <Escaped text={project} />
+      </code>
+      {unreadable ? "." : HELD_CONFIG_COPY.waits}{" "}
+      <button
+        type="button"
+        onClick={() => {
+          store.openSettings(projectId);
+        }}
+      >
+        {HELD_CONFIG_COPY.open}
+      </button>
+    </div>
+  );
+}
+
 export function HeldConfig({
   store,
   projectId,

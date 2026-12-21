@@ -598,6 +598,7 @@ const FLAG_COPY: Partial<Record<string, string>> = {
   gitDirCheckFailed: "svapna's check of the private copy's git folder failed",
   nestedRepoSkipped: "svapna left out a nested repository",
   linkSkipped: "svapna left out a link",
+  copiedPathLeftOut: "svapna left a copied ignored file out of the commit",
 };
 
 // Q6: each flag in plain words; an unknown flag gets a general phrase, never its raw name.
@@ -859,7 +860,10 @@ export const INSTALL_COPY = {
   copyHeld:
     "No ignored files were copied, because this project's settings wait for your acknowledgement.",
   copyTimedOut: "Copying stopped at the time limit; the rest wasn't copied.",
-  capped: (n: number) => `and at least ${String(n)} more left out by the limit`,
+  copyListFailed:
+    "svapna couldn't list this project's ignored files, so none were copied.",
+  capped: (n: number) =>
+    `${String(n)} ${n === 1 ? "item" : "items"} left out by the copy limits`,
   more: (n: number) => `and ${String(n)} more not listed`,
 };
 
@@ -1028,6 +1032,13 @@ export const SETTINGS_COPY = {
 };
 
 // O9 H: the card for a config changed outside svapna or one svapna can't read.
+// O9 S9: these calls' own line for a project svapna doesn't know; the shared one speaks of Auto.
+export function settingsErrorCopy(e: unknown): string {
+  return reasonOf(e) === "unknownProject"
+    ? "svapna couldn't find this project. Open its settings again from the sidebar."
+    : requestErrorCopy(e);
+}
+
 export const HELD_CONFIG_COPY = {
   changedBefore: "The settings for ",
   changedAfter:
@@ -1039,6 +1050,8 @@ export const HELD_CONFIG_COPY = {
   acknowledge: "Acknowledge",
   again:
     "The settings changed again. svapna shows the newer changes when they arrive.",
+  waits: " were changed outside svapna and wait for your acknowledgement.",
+  open: "Open settings",
   unreadableBefore: "svapna can't read the settings for ",
   unreadableIn: " in ",
   unreadableAfter:

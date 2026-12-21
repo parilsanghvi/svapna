@@ -67,6 +67,7 @@ import {
   RULES_LIST_COPY,
   bringBackErrorCopy,
   requestErrorCopy,
+  settingsErrorCopy,
   taskErrorCopy,
 } from "./copy";
 import { Draft } from "./draft";
@@ -1736,7 +1737,7 @@ export class AppStore {
       }
       this.configReplacing.delete(projectId);
       this.patchForm(projectId, {
-        loadError: requestErrorCopy(e),
+        loadError: settingsErrorCopy(e),
         reloading: false,
       });
     }
@@ -1901,7 +1902,7 @@ export class AppStore {
         : null;
     this.patchForm(projectId, {
       saving: false,
-      error: { field: shownField(field, config), text: requestErrorCopy(e) },
+      error: { field: shownField(field, config), text: settingsErrorCopy(e) },
     });
     if (reason === "configHeld" || reason === "configUnreadable") {
       void this.loadConfig(projectId);
@@ -1944,7 +1945,7 @@ export class AppStore {
         setAck({ busy: false, stale: null, error: null });
         void this.loadConfig(projectId);
       } else {
-        setAck({ busy: false, stale: null, error: requestErrorCopy(e) });
+        setAck({ busy: false, stale: null, error: settingsErrorCopy(e) });
       }
     }
   }
@@ -1980,7 +1981,7 @@ export class AppStore {
       if (this.rulesLoads.get(projectId) === token) {
         this.setRulesForm(projectId, {
           ...this.rulesForm(projectId),
-          error: { at: "load", text: requestErrorCopy(e) },
+          error: { at: "load", text: settingsErrorCopy(e) },
         });
       }
     }
@@ -2036,7 +2037,7 @@ export class AppStore {
         text:
           reasonOf(e) === "unknownRule"
             ? RULES_LIST_COPY.gone
-            : requestErrorCopy(e),
+            : settingsErrorCopy(e),
       };
     }
     this.setRulesForm(projectId, { busy: false, error });
@@ -2068,7 +2069,7 @@ export class AppStore {
               text:
                 reason === "hashMismatch"
                   ? RULES_LIST_COPY.moved
-                  : requestErrorCopy(e),
+                  : settingsErrorCopy(e),
             };
     }
     this.setRulesForm(projectId, { busy: false, error });

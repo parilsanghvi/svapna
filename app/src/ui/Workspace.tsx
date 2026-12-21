@@ -143,7 +143,11 @@ function IgnoredDetails({ r }: { r: IgnoredCopyReport }) {
   }
   return (
     <div className="ws-skipped">
-      <div>{INSTALL_COPY.copied(r.copied, r.bytes)}</div>
+      <div>
+        {r.listFailed
+          ? INSTALL_COPY.copyListFailed
+          : INSTALL_COPY.copied(r.copied, r.bytes)}
+      </div>
       {r.timedOut && <div>{INSTALL_COPY.copyTimedOut}</div>}
       <Skips skipped={r.skipped} />
       {r.capSkipped > 0 && <div>{INSTALL_COPY.capped(r.capSkipped)}</div>}
