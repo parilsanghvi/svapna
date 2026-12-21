@@ -275,7 +275,8 @@ struct IsCopyLine(bool);
 
 impl tracing::field::Visit for IsCopyLine {
     fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        self.0 |= field.name() == "message" && format!("{value:?}") == "ignored files copied";
+        self.0 |= field.name() == "message"
+            && format!("{value:?}") == "the project config was used for a clone";
     }
 }
 

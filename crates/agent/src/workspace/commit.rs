@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use svapna_protocol::WorkspaceState;
-use svapna_store::{ChatId, Store, WorkspaceRecord};
+use svapna_store::{ChatId, GitIdentity, Store, WorkspaceRecord};
 use svapna_winsys::fsinfo;
 
 use super::checks::read_identity;
@@ -129,6 +129,16 @@ impl<'a> InClone<'a> {
         chat: &'a ChatId,
     ) -> Result<Self, WorkspaceError> {
         let record = store.read_workspace(chat)?.ok_or(WorkspaceError::NoClone)?;
+        Self::of(env, store, chat, record)
+    }
+
+    /// As [`Self::open`], for a ready record the store may not hold yet (O2 C).
+    pub(crate) fn of(
+        env: &'a WorkspaceEnv,
+        store: &'a Store,
+        chat: &'a ChatId,
+        record: WorkspaceRecord,
+    ) -> Result<Self, WorkspaceError> {
         let git = env.runner().ok_or(WorkspaceError::NoClone)?;
         let root = clone_root(&record)
             .map(Path::to_path_buf)
@@ -259,7 +269,13 @@ impl<'a> InClone<'a> {
             }
         }
         let baseline = self.record.baseline_commit.clone();
-        let needed: Vec<&str> = commits.iter().copied().chain(baseline.as_deref()).collect();
+        let install = self.record.install_commit.clone();
+        let needed: Vec<&str> = commits
+            .iter()
+            .copied()
+            .chain(baseline.as_deref())
+            .chain(install.as_deref())
+            .collect();
         if needed.is_empty() {
             return Ok(());
         }
@@ -881,6 +897,39 @@ impl<'a> InClone<'a> {
         Ok(())
     }
 
+    /// The checkout's identity now, else the recorded one (K3).
+    fn identity(&self) -> GitIdentity {
+        let checkout = self.record.checkout.as_deref().map(Path::new);
+        checkout
+            .filter(|c| exists(c))
+            .and_then(|c| read_identity(&self.git, c))
+            .or_else(|| self.record.identity.clone())
+            .unwrap_or_default()
+    }
+
+    /// Writes a commit object of `tree` in the clone (K3); the branch doesn't move.
+    fn write_commit(
+        &self,
+        tree: &str,
+        parent: Option<&str>,
+        message: &str,
+        identity: &GitIdentity,
+    ) -> Result<String, WorkspaceError> {
+        commit_tree(
+            &self.git,
+            self.at(),
+            &self.env.tmp(),
+            tree,
+            parent,
+            message,
+            identity,
+        )
+        .map_err(|e| match e {
+            Fail::Git(e) => git_error(e, &self.flags),
+            Fail::Msg(m) => WorkspaceError::Git(m),
+        })
+    }
+
     /// Gives the clone's own index svapna's index, which holds the tree just committed or reset to, with its stat data (G9).
     fn adopt_own_index(&self) -> Result<(), WorkspaceError> {
         std::fs::copy(&self.own_index, self.root.join(".git").join("index"))
@@ -1194,22 +1243,64 @@ pub fn clear_stale_locks(
 ) -> Result<usize, WorkspaceError> {
     let op = InClone::open(env, store, chat)?;
     check_git_dir(&op.root).map_err(WorkspaceError::Git)?;
-    let dot_git = op.root.join(".git");
+    let removed = remove_locks(&op.root)?.len();
+    if removed > 0 {
+        tracing::info!(chat = %chat, removed, "stale git locks a check left were deleted");
+    }
+    Ok(removed)
+}
+
+/// Deletes the stale lock files in a `.git` that just passed G4's checks; answers their paths under `.git`.
+fn remove_locks(root: &Path) -> Result<Vec<String>, WorkspaceError> {
+    let dot_git = root.join(".git");
     let mut locks: Vec<PathBuf> = STALE_LOCKS.iter().map(|n| dot_git.join(n)).collect();
     ref_locks(&dot_git.join("refs"), &mut locks).map_err(|e| io_error(&e))?;
-    let mut removed = 0;
+    let mut removed = Vec::new();
     for lock in locks {
         let is_file =
             fsinfo::entry_info(&lock).is_ok_and(|i| !i.is_directory() && !i.is_reparse_point());
         if is_file {
             super::fsops::remove_entry(&lock).map_err(|e| io_error(&e))?;
-            removed += 1;
+            let shown = lock.strip_prefix(&dot_git).unwrap_or(&lock);
+            removed.push(shown.to_string_lossy().replace('\\', "/"));
         }
     }
-    if removed > 0 {
-        tracing::info!(chat = %chat, removed, "stale git locks a check left were deleted");
-    }
     Ok(removed)
+}
+
+/// Deletes the git locks an install left, after G4's checks; only for when no process of its job is alive (O2 C6).
+pub(super) fn clear_install_locks(op: &mut InClone<'_>) -> Result<(), WorkspaceError> {
+    if let Err(reason) = check_git_dir(&op.root) {
+        return Err(op.damage(reason));
+    }
+    for lock in remove_locks(&op.root)? {
+        tracing::info!(chat = %op.chat, lock, "a stale git lock the install left was deleted");
+    }
+    Ok(())
+}
+
+/// Commits what a passed install changed on the baseline, or none when it changed nothing; the branch, HEAD and the clone's own index end at the result either way (O2 C1, C2).
+pub(super) fn commit_install(
+    op: &mut InClone<'_>,
+) -> Result<(Option<String>, Vec<ChangedPath>), WorkspaceError> {
+    let baseline = op.record.baseline_commit.clone();
+    op.guard(&[])?;
+    let head = op.head()?;
+    op.head_flags(baseline.as_deref(), &head)?;
+    if head.1 != baseline {
+        op.flag(TaskFlag::AgentCommitsFolded);
+    }
+    let staged = op.stage(baseline.as_deref())?;
+    let commit = if staged.tree == staged.start_tree {
+        None
+    } else {
+        let message = format!("svapna install\n\nsvapna-chat: {}\n", op.chat.as_str());
+        Some(op.write_commit(&staged.tree, baseline.as_deref(), &message, &op.identity())?)
+    };
+    let changed = op.staged_changes(&staged)?;
+    op.point_branch(commit.as_deref().or(baseline.as_deref()))?;
+    op.adopt_own_index()?;
+    Ok((commit, changed))
 }
 
 fn ref_locks(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -1287,28 +1378,10 @@ fn commit_task_inner(
             identity_fallbacks: Vec::new(),
         });
     }
-    let checkout = op.record.checkout.clone().map(PathBuf::from);
-    let identity = checkout
-        .as_deref()
-        .filter(|c| exists(c))
-        .and_then(|c| read_identity(&op.git, c))
-        .or_else(|| op.record.identity.clone())
-        .unwrap_or_default();
+    let identity = op.identity();
     let (_, identity_fallbacks) = resolve_identity(&identity);
     let text = task_message(message, task_id, chat);
-    let commit = commit_tree(
-        &op.git,
-        op.at(),
-        &env.tmp(),
-        &tree,
-        task_start,
-        &text,
-        &identity,
-    )
-    .map_err(|e| match e {
-        Fail::Git(e) => git_error(e, &op.flags),
-        Fail::Msg(m) => WorkspaceError::Git(m),
-    })?;
+    let commit = op.write_commit(&tree, task_start, &text, &identity)?;
     // Y13: a cancel before the branch moves changes nothing; after, the commit completes.
     if cancel.is_some_and(CancelToken::is_cancelled) {
         return Err(WorkspaceError::Cancelled);
@@ -1384,7 +1457,15 @@ pub fn discard_task(
     task_start: Option<&str>,
     cancel: Option<&CancelToken>,
 ) -> Result<DiscardResult, WorkspaceError> {
-    let mut op = InClone::open(env, store, chat)?;
+    discard(&mut InClone::open(env, store, chat)?, task_start, cancel)
+}
+
+/// D1 in an opened clone; O2 C3 puts a clone back to its baseline with it.
+pub(super) fn discard(
+    op: &mut InClone<'_>,
+    task_start: Option<&str>,
+    cancel: Option<&CancelToken>,
+) -> Result<DiscardResult, WorkspaceError> {
     op.guard(&task_start.into_iter().collect::<Vec<_>>())?;
     let head = op.head()?;
     op.head_flags(task_start, &head)?;
@@ -1394,7 +1475,7 @@ pub fn discard_task(
     if cancel.is_some_and(CancelToken::is_cancelled) {
         return Err(WorkspaceError::Cancelled);
     }
-    end_operations(&op)?;
+    end_operations(op)?;
     let tracked = match task_start {
         Some(s) => op.files_of(s)?,
         None => Vec::new(),
@@ -1477,7 +1558,7 @@ pub fn discard_task(
     Ok(DiscardResult {
         removed,
         changed,
-        flags: op.flags,
+        flags: op.flags.clone(),
     })
 }
 

@@ -2582,7 +2582,7 @@ fn store_send_held(
         record.extend(sending.config_fields.clone());
         // O2: the open record holds the start commit when the clone is ready now.
         if let Some(ready) = &ready {
-            let start = task::next_start_commit(&tasks, ready.baseline_commit.as_deref());
+            let start = task::next_start_commit(&tasks, ready.start_base());
             record.insert(
                 svapna_agent::workspace::TASK_START_COMMIT_FIELD.to_owned(),
                 start.map_or(Value::Null, Value::String),
@@ -2768,17 +2768,16 @@ async fn known_plain(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
     Ok(())
 }
 
-/// `chat.cancel` (S1, W1, W10): the Stop is made durable, then answered; the loop stops by itself (S2).
+/// `chat.cancel` (S1, W1, W10): the Stop is made durable, then answered; the loop stops by itself (S2), and a running install is stopped, with or without a run (O2 R1).
 pub async fn cancel(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
     known(shared, &id).await?;
-    match shared.chats.cancel(&id) {
-        Cancelled::Running { claim, cancel } => {
-            if !stop_running(shared, &id, claim, &cancel).await {
-                return Err(ChatError::Reason(InvalidParamsReason::NotRunning));
-            }
+    let run_stopped = match shared.chats.cancel(&id) {
+        Cancelled::Running { claim, cancel } => stop_running(shared, &id, claim, &cancel).await,
+        Cancelled::Queued { claim, task_id } => {
+            stop_queued(shared, &id, claim, task_id).await;
+            true
         }
-        Cancelled::Queued { claim, task_id } => stop_queued(shared, &id, claim, task_id).await,
         Cancelled::Launch => {
             let store = Arc::clone(&shared.store);
             let hub = Arc::clone(&shared.chats);
@@ -2789,8 +2788,13 @@ pub async fn cancel(shared: &Shared, params: Option<&Value>) -> Result<Value, Ch
             .await;
             shared.onboarding.free(&id);
             stored??;
+            true
         }
-        Cancelled::NotRunning => return Err(ChatError::Reason(InvalidParamsReason::NotRunning)),
+        Cancelled::NotRunning => false,
+    };
+    let install_stopped = shared.workspaces.stop_install(&id);
+    if !run_stopped && !install_stopped {
+        return Err(ChatError::Reason(InvalidParamsReason::NotRunning));
     }
     serde_json::to_value(ChatCancelResult {}).map_err(|_| ChatError::Internal)
 }

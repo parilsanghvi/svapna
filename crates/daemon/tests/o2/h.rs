@@ -196,10 +196,10 @@ pub fn logged(word: &str) -> Vec<String> {
     lines.map(str::to_owned).collect()
 }
 
-/// The chat's lines about its ignored copy.
+/// The chat's lines about its use of the project config (D5).
 pub fn copy_lines(chat: &str) -> Vec<Value> {
     let lines = logged(chat).into_iter();
-    let lines = lines.filter(|l| l.contains("ignored files copied"));
+    let lines = lines.filter(|l| l.contains("the project config was used for a clone"));
     lines
         .map(|l| serde_json::from_str(&l).expect("a JSON line"))
         .collect()

@@ -261,6 +261,7 @@ fn t53_cancelled_inside() {
         attempts: 0,
         cancel: &cancel,
         config: Some(&|| listing(&LIST)),
+        install: None,
     };
     let store = &w.lab.store;
     let out = prepare_clone(&w.lab.env, store, &chat, &request, &mut |_| {});
