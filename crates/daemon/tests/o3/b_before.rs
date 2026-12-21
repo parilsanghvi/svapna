@@ -314,7 +314,12 @@ async fn t08_a_held_config() {
         assert!(!g.marked("old"), "{out:?}");
         assert_eq!(g.marked("new"), out != Out::Deleted, "{out:?}");
         if out == Out::Deleted {
-            assert_eq!(g.mirror(&chat), json!({ "ran": false }));
+            let mut gate = g.mirror(&chat);
+            for key in ["review", "surface", "testFilesAtStart"] {
+                let had = gate.as_object_mut().and_then(|m| m.remove(key));
+                assert!(had.is_some(), "O6 D2, I5: {key}");
+            }
+            assert_eq!(gate, json!({ "ran": false }));
         } else {
             assert_eq!(g.mirror(&chat)["failedRuns"], 0);
         }

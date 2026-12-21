@@ -34,7 +34,7 @@ pub fn gout(dir: &Path, args: &[&str]) -> String {
     gtry(dir, args).unwrap_or_else(|| panic!("git {args:?} in {}", dir.display()))
 }
 
-/// The P2.4 world R with `.gitignore` (`build/`, `*.log`) committed as `c2`; `core.hooksPath` is the checkout's top, so P2.8 holds every task as `riskyPath` and the checkout stays as these cases expect.
+/// The P2.4 world R with `.gitignore` (`build/`, `*.log`) committed as `c2`; `core.hooksPath` is the checkout's top, so O6 holds every task on a card as `riskyPath` and the checkout stays as these cases expect.
 pub fn world(label: &str) -> World {
     let w = World::new(&format!("p25-{label}"));
     std::fs::write(w.repo.join(".gitignore"), "build/\n*.log\n").expect("gitignore");
@@ -44,11 +44,11 @@ pub fn world(label: &str) -> World {
     w
 }
 
-/// P2.8's chat events, which follow a close in their own time and are left out of P2.5's order checks.
+/// P2.8's chat events and O6's card, which follow a close in their own time and are left out of P2.5's order checks.
 pub fn is_bring_back(r: &Value) -> bool {
     matches!(
         r["type"].as_str(),
-        Some("taskBroughtBack" | "taskBringBackHeld")
+        Some("taskBroughtBack" | "taskBringBackHeld" | "reviewCard")
     )
 }
 
@@ -358,7 +358,12 @@ pub fn closed(
     files: &[(&str, &str)],
 ) -> (Value, Option<String>) {
     let (rec, commit) = closed_on(d, chat, clone, task, by, closed_as, files);
-    assert_eq!(rec["gate"], json!({ "ran": false }), "O3 D5: no gate run");
+    let mut gate = rec["gate"].clone();
+    for key in ["review", "surface", "testFilesAtStart"] {
+        let had = gate.as_object_mut().and_then(|g| g.remove(key));
+        assert_eq!(had.is_some(), commit.is_some(), "O6 D2, I5: {key}: {rec}");
+    }
+    assert_eq!(gate, json!({ "ran": false }), "O3 D5: no gate run");
     let tf = recs(d, chat, "taskFinished")
         .into_iter()
         .find(|r| r["taskId"] == task)
