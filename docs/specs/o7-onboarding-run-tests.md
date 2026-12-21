@@ -24,7 +24,7 @@ PR1's cases are in `crates/agent/tests/o7` (the loop), `crates/protocol/tests/o7
 
 ## Automated so far (PR2, 21 Dec)
 
-PR2's cases are in `crates/daemon/tests/o7`, over the pipe with an in-process daemon, with T-O7-71 in `app/src-tauri/tests/relay.rs` and the window's three allow-list tests. How they differ from the text below:
+PR2's cases are in `crates/daemon/tests/o7`, over the pipe with an in-process daemon, with T-O7-71 in `app/src-tauri/tests/relay.rs`, the window's three allow-list tests and static.ps1's T-P1.6-173. How they differ from the text below:
 
 - SEAM-CLONE's hold is a set of new files in the checkout, locked against reads: the copy retries each for 2 seconds (P2.2 C3). Its `failed` end is a clone root that is a file.
 - SEAM-HOLD-O's `beforeCall#n` and `inCall#n` are a reply that sends no byte until the test lets it.

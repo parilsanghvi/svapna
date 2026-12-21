@@ -3932,7 +3932,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         'task.bringBack'
         'autoNotice.acknowledge', 'permission.scriptText'
         'projectConfig.acknowledge', 'projectConfig.get', 'projectConfig.set'
-        'gate.answer'
+        'gate.answer', 'onboarding.start'
     )
     $want = @($l1 | Sort-Object)
     $types = Read-Text 'app/src/relay/types.ts'
