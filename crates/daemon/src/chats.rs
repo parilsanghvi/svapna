@@ -167,6 +167,8 @@ struct HubState {
     next_id: u64,
     /// Set by an accepted `replace`, and by Quit (T2, T3).
     shutting_down: bool,
+    /// How many ended runs are still in their review step (O6 S1).
+    reviewing: usize,
 }
 
 impl HubState {
@@ -214,6 +216,23 @@ impl<'a> Creating<'a> {
 impl Drop for Creating<'_> {
     fn drop(&mut self) {
         self.hub.creating_set().remove(self.chat);
+    }
+}
+
+/// An ended run's review step, counted until dropped (O6 S1).
+struct Reviewing(Arc<ChatHub>);
+
+impl Reviewing {
+    fn new(hub: &Arc<ChatHub>) -> Self {
+        hub.lock().reviewing += 1;
+        Self(Arc::clone(hub))
+    }
+}
+
+impl Drop for Reviewing {
+    fn drop(&mut self) {
+        self.0.lock().reviewing -= 1;
+        self.0.runs_done.notify_waiters();
     }
 }
 
@@ -1193,6 +1212,19 @@ impl ChatHub {
         }
     }
 
+    /// Waits until no ended run is in its review step, so the next daemon's start-up repair never runs beside one (O6 S1, R).
+    pub async fn wait_reviews_done(&self) {
+        loop {
+            let notified = self.runs_done.notified();
+            let mut notified = std::pin::pin!(notified);
+            notified.as_mut().enable();
+            if self.lock().reviewing == 0 {
+                return;
+            }
+            notified.await;
+        }
+    }
+
     /// Waits until no loop runs, for at most `limit`.
     async fn wait_runs_done(&self, limit: Duration) {
         let _ = tokio::time::timeout(limit, async {
@@ -2128,12 +2160,15 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
         let end = run_task(run).await;
         tracing::info!(chat = %release.chat, outcome = ?end.outcome, "agent run ended");
         let chat = release.chat.clone();
+        let reviewing =
+            (end.outcome == RunOutcome::Finished).then(|| Reviewing::new(&shared.chats));
         drop(release);
-        if end.outcome == RunOutcome::Finished {
+        if let Some(reviewing) = reviewing {
             // P2.8 B1, O6 S1: a task `finish_task` closed is reviewed, then brought back or held, right after its commit point.
             let shared = Arc::clone(&shared);
             let target = chat.clone();
             let _ = blocking(move || {
+                let _reviewing = reviewing;
                 let services = workspaces::review_services(&shared);
                 review_closed(
                     &services,
