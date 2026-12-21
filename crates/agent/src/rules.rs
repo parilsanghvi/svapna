@@ -362,8 +362,9 @@ fn view_of(rule: &Rule, created: &HashMap<String, String>) -> Option<RuleView> {
     let (exact, interpreter) = match &rule.pattern {
         RulePattern::Path { .. } => (None, None),
         RulePattern::Shell { command, exact, .. } => {
-            let warns = verdict == RuleVerdict::Allow && !exact && names_interpreter(command);
-            (Some(*exact), warns.then(|| command.clone()))
+            let allow = verdict == RuleVerdict::Allow;
+            let warns = allow && !exact && names_interpreter(command);
+            (allow.then_some(*exact), warns.then(|| command.clone()))
         }
     };
     Some(RuleView {

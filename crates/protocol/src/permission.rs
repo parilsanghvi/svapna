@@ -139,7 +139,7 @@ pub struct RuleView {
     pub class: RuleClass,
     /// The rule in P2.1 R6's display form.
     pub display: String,
-    /// For a shell rule: whether no further words may follow.
+    /// For a shell allow rule: whether no further words may follow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exact: Option<bool>,
     /// When it was made, as the file says.
@@ -173,9 +173,9 @@ pub struct RulesListResult {
     pub rules: Vec<RuleView>,
 }
 
-/// The rule of a `rules.add` (O9 RW2): `command` and `exact` for `shell`, `glob` for `read` and `write`.
+/// The rule of a `rules.add` (O9 RW2): `command` for `shell`, `glob` for `read` and `write`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub struct NewRule {
     /// `deny` or `ask`; `allow` is refused (Q5).
@@ -188,9 +188,6 @@ pub struct NewRule {
     /// The path pattern.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glob: Option<String>,
-    /// Whether no further words may follow; false when absent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exact: Option<bool>,
 }
 
 /// Params of `rules.add` (O9 RW2).

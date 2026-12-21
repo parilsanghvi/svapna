@@ -64,17 +64,15 @@ struct AddParams {
 
 /// A sent rule's pattern (RW2); `None` for a wrong mix of fields or a command that isn't one simple command.
 fn draft_of(rule: NewRule, env: &EnvVars) -> Option<RuleDraft> {
-    let (class, pattern) = match (rule.class, rule.command, rule.glob, rule.exact) {
-        (RuleClass::Read, None, Some(glob), None) => (ToolClass::Read, RulePattern::Path { glob }),
-        (RuleClass::Write, None, Some(glob), None) => {
-            (ToolClass::Write, RulePattern::Path { glob })
-        }
-        (RuleClass::Shell, Some(command), None, exact) => {
+    let (class, pattern) = match (rule.class, rule.command, rule.glob) {
+        (RuleClass::Read, None, Some(glob)) => (ToolClass::Read, RulePattern::Path { glob }),
+        (RuleClass::Write, None, Some(glob)) => (ToolClass::Write, RulePattern::Path { glob }),
+        (RuleClass::Shell, Some(command), None) => {
             let mut words = rule_words(&command, env)?.into_iter();
             let pattern = RulePattern::Shell {
                 command: words.next()?,
                 args: words.collect(),
-                exact: exact.unwrap_or(false),
+                exact: false,
             };
             (ToolClass::Shell, pattern)
         }

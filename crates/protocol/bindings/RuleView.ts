@@ -23,7 +23,7 @@ class: RuleClass,
  */
 display: string, 
 /**
- * For a shell rule: whether no further words may follow.
+ * For a shell allow rule: whether no further words may follow.
  */
 exact?: boolean | null, 
 /**
