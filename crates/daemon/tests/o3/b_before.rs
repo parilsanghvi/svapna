@@ -347,20 +347,12 @@ async fn t08_mark_done_while_held() {
     assert!(!g.marked("order"));
 }
 
-/// T-O3-09 (B5, H1, O3-A4): no check and the shipped layer 5 means no gate run; a constraint alone runs alone.
+/// T-O3-09 (B5, H1, O3-A4, O5 G2): no check and no criteria means no gate run; criteria alone, or a constraint alone, run alone.
 #[tokio::test]
 async fn t09_nothing_to_run() {
     let g = G::new("t09");
     let mut c = g.d.client().await;
-    let criteria = ProjectConfig {
-        criteria: "does it".to_owned(),
-        ..ProjectConfig::default()
-    };
-    for (row, config) in [
-        ("no file", None),
-        ("no checks", Some(cfg(vec![], vec![]))),
-        ("criteria only", Some(criteria)),
-    ] {
+    for (row, config) in [("no file", None), ("no checks", Some(cfg(vec![], vec![])))] {
         let chat = g.chat(&mut c).await;
         if let Some(config) = &config {
             g.set(&mut c, &chat, config).await;
@@ -378,6 +370,19 @@ async fn t09_nothing_to_run() {
         );
         g.audit(&chat, &ev);
     }
+    let chat = g.chat(&mut c).await;
+    let criteria = ProjectConfig {
+        criteria: "does it".to_owned(),
+        ..ProjectConfig::default()
+    };
+    g.set(&mut c, &chat, &criteria).await;
+    let ev = g.task(&mut c, &chat, [say("DONE")]).await;
+    let layers = &g.finished(&chat)[0]["layers"];
+    assert_eq!(layers.as_array().map(Vec::len), Some(1), "{layers}");
+    assert_eq!(layers[0]["layer"], "completion", "{layers}");
+    assert_eq!(layers[0]["state"], "passed", "{layers}");
+    assert_eq!(g.task_finished(&chat)["checks"], "ran");
+    g.audit(&chat, &ev);
     let chat = g.chat(&mut c).await;
     g.set(&mut c, &chat, &cfg(vec![], vec![g.mk("c")])).await;
     let ev = g.task(&mut c, &chat, []).await;

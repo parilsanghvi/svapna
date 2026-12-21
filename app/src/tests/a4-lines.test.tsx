@@ -385,6 +385,7 @@ describe("U: usage details", () => {
         outputTokens: null,
         escalations: 0,
       },
+      completionJudge: USG.completionJudge,
     };
     await chatWith([...taskStart(), finishedU("t1", nulls)]);
     expect(await openUsage()).toEqual([
