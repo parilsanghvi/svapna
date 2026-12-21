@@ -6,6 +6,7 @@ import {
   CHECK_ATTRIBUTE_LABEL,
   CONFIG_FIELD_LABEL,
   CONFIG_PROBLEM_COPY,
+  CONFIG_PROBLEM_UNKNOWN,
   HELD_CONFIG_COPY,
   knobValueCopy,
 } from "../model/copy";
@@ -117,7 +118,7 @@ function Problem({ problem }: { problem: ConfigProblem | null | undefined }) {
             </code>{" "}
           </>
         )}
-      {CONFIG_PROBLEM_COPY[kind]}
+      {CONFIG_PROBLEM_COPY[kind] ?? CONFIG_PROBLEM_UNKNOWN}
     </>
   );
 }
