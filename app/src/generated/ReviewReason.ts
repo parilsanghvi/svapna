@@ -20,7 +20,7 @@ level: ReviewLevel,
  */
 paths?: Array<string> | null, 
 /**
- * How many paths were left out; present exactly when `paths` is.
+ * At least this many paths were left out, as a merged reason's sources may be cut already; present exactly when `paths` is.
  */
 omitted?: number | null, 
 /**

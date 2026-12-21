@@ -147,6 +147,12 @@ pub struct ChatInfo {
     /// The chat's mode when the pending prompt was raised (A3 P10).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_ask_mode: Option<ChatMode>,
+    /// The pending review card's id, while one waits (O6 W1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_review_id: Option<String>,
+    /// The chat's mode when that card was stored (O6 W1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_review_mode: Option<ChatMode>,
 }
 
 /// Result of `chat.list` (M3).
@@ -534,6 +540,12 @@ pub struct ChatStateChangedParams {
     /// The chat's mode when the pending prompt was raised (A3 P10).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_ask_mode: Option<ChatMode>,
+    /// The pending review card's id, while one waits (O6 W1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_review_id: Option<String>,
+    /// The chat's mode when that card was stored (O6 W1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_review_mode: Option<ChatMode>,
 }
 
 /// Params of `chat.toolResult` (P1.6 I5).

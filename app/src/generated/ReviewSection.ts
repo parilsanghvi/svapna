@@ -23,6 +23,6 @@ flagged: boolean,
  */
 paths: Array<GateChange>, 
 /**
- * How many paths were left out.
+ * At least this many paths were left out.
  */
 omitted: number, };
