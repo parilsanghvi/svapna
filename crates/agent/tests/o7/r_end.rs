@@ -248,12 +248,12 @@ async fn t40_provider_errors() {
         (
             "rateLimited",
             repeat(minute_limit),
-            "Gemini is rate-limiting this key. Wait a minute, then run the setup again from the project's settings.",
+            "Gemini is rate-limiting this key. Wait a minute, then run the setup again from this project's settings.",
         ),
         (
             "transient",
             repeat(unavailable),
-            "Gemini had a problem or the connection dropped, so the setup run stopped. You can run it again from the project's settings.",
+            "Gemini had a problem or the connection dropped, so the setup run stopped. You can run it again from this project's settings.",
         ),
         (
             "authFailed",
@@ -299,7 +299,7 @@ async fn t40_request_too_large() {
     assert_eq!(kind, "requestTooLarge");
     assert_eq!(
         message,
-        "The setup run's request was too big for your account's per-minute token limit (5000 tokens over 100). You can run it again from the project's settings."
+        "The setup run's request was too big for your account's per-minute token limit (5000 tokens over 100). You can run it again from this project's settings."
     );
     fits_the_chat(&message);
 }
@@ -316,7 +316,7 @@ async fn t40_layer1_copy() {
     assert_eq!(
         message,
         format!(
-            "The model's tool calls kept failing validation, so the setup run stopped. The last error was: {last}. You can run it again from the project's settings."
+            "The model's tool calls kept failing validation, so the setup run stopped. The last error was: {last}. You can run it again from this project's settings."
         )
     );
     assert_eq!(message, onboarding_layer1_exhausted(last));
@@ -333,7 +333,7 @@ async fn t40_repeated_failure_copy() {
     assert_eq!(kind, "repeatedToolFailure");
     assert_eq!(
         message,
-        "The same tool call failed three times in a row (read_file {\"path\":\"missing.txt\"}), so the setup run stopped. You can run it again from the project's settings."
+        "The same tool call failed three times in a row (read_file {\"path\":\"missing.txt\"}), so the setup run stopped. You can run it again from this project's settings."
     );
     assert_eq!(
         message,
@@ -380,7 +380,7 @@ fn t40_every_provider_copy() {
         let instructs = NEVER.iter().any(|n| plain.contains(n));
         assert_eq!(copy == plain, !instructs, "{e:?}: {copy}");
         if instructs {
-            assert!(copy.ends_with("from the project's settings."), "{copy}");
+            assert!(copy.ends_with("from this project's settings."), "{copy}");
         }
     }
 }

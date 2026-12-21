@@ -6,6 +6,8 @@ Test agent, 18 Dec. Source: `docs/specs/o9-app.md` at 43b72dd, read from the wor
 
 **Aligned 21 Dec with the spec at 41f5210, for O9a.** Changed cases: T-O9-02, 10, 11, 18, 22, 32, 34, 40, 41, 42, 47, 49, 50, 121, 122, 123, 124, 129. The rules wire's cases (T-O9-54 to 63) are aligned on its own branch. O9a's cases are automated in `app/src/tests/o9-settings.test.tsx` (01 to 31, 125), `o9-held.test.tsx` (33 to 41), `o9-rules.test.tsx` (42 to 53), `o9-install.test.tsx` (120 to 123, 129) and `o9-copy.test.tsx` (124, 126, 127), with their copy table, builders and shared assertions in `o9-fixtures.tsx`.
 
+**Aligned 21 Dec with the spec after 00ce439, O7 P2's `shell` and the coder's two questions (B3, F3), for O9b.** Changed cases: T-O9-02, 40, 64, 65, 68, 69, 71, 73, 75, 80, 83, 89, 90, 121, 123. O9b's cases are automated in `app/src/tests/o9-onboarding.test.tsx` (32, 34's onboarding chat, 64 to 76, and the setup card's rows of 41, 124 and 129) and `o9-form.test.tsx` (77 to 93, and the form's rows of 04 and 124 to 127); T-O9-02, 03, 07, 10 and 11 stay in `o9-settings.test.tsx`.
+
 When the cases were written, no O9 code existed. The only code file read is the existing vitest harness `app/src/tests/harness.tsx` (its `FakeRelay`, builders and helpers), read only to name realistic fixtures; no file under `app/src/ui`, `app/src/model`, `app/src/relay` or `crates/` was opened, and nothing was built or run.
 
 Rules marked "(Fable, 18 Dec; Paril may veto)" or "(Antigravity finding, Fable 18 Dec; Paril may veto)" are tested as written; the coverage table maps each to its cases, so a veto names the cases to change.
@@ -106,7 +108,7 @@ Every [A] case also checks, at its end:
 
 **T-O9-02 The allow-list grows only with what the app sends**
 - Verifies: L3, P1, N10, RW4, O9-A19.
-- [S] After O9a, `ALLOWED_METHODS` in `app/src/relay/types.ts` holds `projectConfig.get`, `projectConfig.set`, `projectConfig.acknowledge`, `rules.list`, `rules.add`, `rules.remove` and `autoNotice.acknowledge`, and not yet `onboarding.start` (O9b), `review.answer` or `review.diff` (O9c). `gate.answer` came with O3's PR. `task.markDone`, `task.bringBack` and `chat.cancel` were already there. `daemon.shutdown` and `provider.setKey` stay off.
+- [S] After O9a, `ALLOWED_METHODS` in `app/src/relay/types.ts` holds `projectConfig.get`, `projectConfig.set`, `projectConfig.acknowledge`, `rules.list`, `rules.add`, `rules.remove` and `autoNotice.acknowledge`; O9b adds `onboarding.start`. Not yet `review.answer` or `review.diff` (O9c). `gate.answer` came with O3's PR. `task.markDone`, `task.bringBack` and `chat.cancel` were already there. `daemon.shutdown` and `provider.setKey` stay off.
 - [S] Every entry of `ALLOWED_METHODS` is in the Rust list in `app/src-tauri/src/relay.rs` (subset, at every O9 PR); after O9c's last PR the two sets are equal.
 - [S] Each O9 PR adds to `ALLOWED_METHODS` only methods that the same PR's code sends (a grep of the PR's `daemonRequest` call sites against its additions).
 - [A] Every method sent across all O9 cases is in `ALLOWED_METHODS` (KC).
@@ -361,7 +363,7 @@ Every [A] case also checks, at its end:
 - Verifies: H4, E1, O1 P4, O9-A4.
 - [A] For each `problem.kind` in `syntax`, `notUtf8`, `empty`, `version`, `tooLarge`, `locked`, `io`: H-7 with the matching H-8 phrase and `F1`, a copy button, and no Acknowledge.
 - [A] `wrongType` with `field: "gateRetries"` and `invalidValue` with `field: "test[1].command"`: the H-8 phrase names the field; a `field` of HS shows escaped.
-- [A] An unknown `kind` (`"weird"`): a general line, never `weird` (E5).
+- [A] An unknown `kind` (`"weird"`): H-8a, never `weird` (E5).
 - Runs: [A].
 
 **T-O9-41 Cards are buttons only and not accented**
@@ -512,7 +514,7 @@ Every [A] case also checks, at its end:
 **T-O9-64 The card shows when every condition holds**
 - Verifies: C1, O7 C1, C2, O9-A6.
 - [A] Open c1 (kind `chat`, no records, workspace `ready`); `projectConfig.get` for p1 answers ST-NONE with DEF; no onboarding chat in the sidebar: the card shows above the composer. Opening c1 sent one `projectConfig.get`; a reconnect while c1 is open sends one more.
-- [A] Workspace `preparing` (not one of the three excluded states): the card shows.
+- [A] Workspace `preparing` (not one of the three excluded states): the card shows. The card sends no write by itself.
 - Runs: [A].
 
 **T-O9-65 Each condition alone hides it**
@@ -530,7 +532,7 @@ Every [A] case also checks, at its end:
   | o1 in the sidebar with state `running` |
   | o1 with its workspace `preparing` and no records |
 
-- [A] o1 finished, stopped or abandoned with no proposal: the card shows again (offering Set up).
+- [A] o1 finished, stopped or abandoned with no proposal: the card shows again (offering Set up). The same for a run that never started, whose only record is an error (C5's look reads it once).
 - Runs: [A].
 
 **T-O9-66 A first `modeChanged` record doesn't hide it**
@@ -547,6 +549,7 @@ Every [A] case also checks, at its end:
 - Verifies: C3, O7 G1, G2, N1, O9-A6.
 - [A] Set up sends `onboarding.start { folder: "C:\\work\\alpha" }` (c1's folder); on `{ chatId: "o2", projectId: "p1" }` chat o2 opens.
 - [A] Errors show their lines as T-O9-32's (`readOnly`, `configHeld`, `configUnreadable`, `onboardingRunning`, `projectAskPending`).
+- [A] `configHeld` with a re-get that answers `changedOutside`: HELD takes the card's place (C1, H2).
 - [A] Disabled while disconnected; while `onboarding.start` is held; and while Skip's `projectConfig.set` is held (either call in flight disables both).
 - Runs: [A].
 
@@ -554,7 +557,7 @@ Every [A] case also checks, at its end:
 - Verifies: C4, O7 W2, O1 W6, O9-A6.
 - [A] Skip sends `projectConfig.set { projectId: "p1", baseHash: null, config: DEF }`, every field present.
 - [A] On the `{ hash: HA }` answer, before any status, the card goes (test-question ruling, SQ11). Separately, with `fr.hold("projectConfig.set")`, a `cfgStatus("p1", "ok", { exists: true, hash: HA })` pushed before the answer makes the card go at once (whichever comes first). A new chat of p1 shows no card.
-- [A] Skip answered `hashMismatch` (a file appeared meanwhile): a line shows and the card stays until a status or re-get shows `exists: true`.
+- [A] Skip answered `hashMismatch` (a file appeared meanwhile): the config is fetched again, and the card stays until a status or that re-get shows `exists: true`. C4 names no line for it. Any other error shows a line on the card.
 - Runs: [A].
 
 **T-O9-70 A message ends the card in that chat only**
@@ -566,6 +569,11 @@ Every [A] case also checks, at its end:
 - Verifies: C5, C-5.
 - [A] o1 holds an `onboardingProposal` (PROP), p1 still `exists: false`, o1 finished: c1's card shows C-5's line and its "Review the draft" button, and no Set up. The button opens FORM for o1's proposal (`proposalChatId` o1, `returnChatId` c1, D); no `onboarding.start` is sent.
 - [A] After the form's Skip or Accept writes the config (`exists: true`), no card shows.
+- [A] The look (C5 after 00ce439): one `chat.subscribe { chatId: "o1", afterSeq: 0 }` and one `chat.unsubscribe` for o1; a second new chat of p1 reads nothing again; a reconnect looks once more.
+- [A] No look at an onboarding chat that is `stopped`, `running`, has `openTask` true or `lastSeq` 0, or is another project's; and none when C1 wouldn't show the card (c2 open, or `exists: true`).
+- [A] Three finished onboarding chats, the newest without a proposal: read newest first, stopping at the first with one; the oldest is never read, and the form shows that chat's draft.
+- [A] Until the replay reaches the `lastSeq` the subscribe answered, the card offers neither Set up nor "Review the draft". A failed subscribe: neither, until the next `chat.list` or reconnect looks again.
+- [A] A run that ends with a draft while c1 is open: the card shows, offering the draft.
 - Runs: [A].
 
 ## O9b: the onboarding chat (B)
@@ -578,7 +586,7 @@ Every [A] case also checks, at its end:
 **T-O9-73 No composer, no mode indicator, Stop works**
 - Verifies: B2, O7 H3, H4, H7, O9-Q15, O9-A7.
 - [A] Opening o1 shows B-2 for `alpha` in place of the composer; there is no textbox labelled "Message" and no mode indicator; Shift+Tab sends no `chat.setMode`.
-- [A] While o1 is `running`, Esc and the Stop control send `chat.cancel { chatId: "o1" }`.
+- [A] While o1 is `running`, or its private copy is still being made, Esc and the Stop control send `chat.cancel { chatId: "o1" }`. Once it has stopped, neither does.
 - Runs: [A].
 
 **T-O9-74 No task actions**
@@ -589,7 +597,7 @@ Every [A] case also checks, at its end:
 **T-O9-75 Notes and the limit stop**
 - Verifies: B3, O7 P3, R9, O9-A7.
 - [A] An `onboardingListing` note whose text holds canary `ZqListing-4d` and an `onboardingLastCall` note show as B-3's two quiet lines; `ZqListing-4d` is nowhere in `shownText()`.
-- [A] A run stop with reason `onboardingLimit` shows B-6, and no raw `onboardingLimit`.
+- [A] An `error` of kind `onboardingLimit` shows its own `message` as sent: B-6 in one row, B-6a in the other, and no raw `onboardingLimit`. The window's copy module holds neither string (B3).
 - Runs: [A].
 
 **T-O9-76 The proposal row**
@@ -622,7 +630,8 @@ Every [A] case also checks, at its end:
 **T-O9-80 Edit, remove and add your own**
 - Verifies: F3, F4, E3.
 - [A] Edit (F-3#1) on `lint` opens its fields; change the command to `pnpm lint --max-warnings 0`, folder `web`, limit 5; tick it; Accept sends the edited values.
-- [A] Add your own (F-3#3) adds a test `smoke` (`pnpm smoke`), already set by the user; Accept sends it. Remove on a proposed item drops it.
+- [A] Add your own (F-3#3) adds a test `smoke` (`pnpm smoke`), already set by the user; Accept sends it. The same for each glob list; Remove on an added item drops it. A proposed item is left out by not ticking it.
+- [A] The install command's "Add your own" shows only with no install row, saved or drafted (F3); used, it sends that one value and goes.
 - Runs: [A].
 
 **T-O9-81 A re-run starts from the saved config**
@@ -640,7 +649,9 @@ Every [A] case also checks, at its end:
 
 **T-O9-83 A held config at the form**
 - Verifies: F2, O9-A8.
-- [A] Opening the form while p2 is `changedOutside`: HELD at the top, no base items, Accept disabled. `unreadable`: the same with H4's card. After `cfgStatus(ok)` and the re-get, the base appears and Accept is enabled.
+- [A] Opening the form while p2 is `changedOutside`: HELD at the top, no base items, Accept disabled. `unreadable`: the same with H4's card. After `cfgStatus(ok)` and the re-get, the base appears and Accept is enabled, sending the new hash.
+- [A] Acknowledge on the form's HELD sends `projectConfig.acknowledge`, and the acknowledged config becomes the base.
+- [A] A config that becomes held while the form is open: HELD shows, Accept is disabled, and ticks and criteria are still there once it is `ok`.
 - Runs: [A].
 
 **T-O9-84 The criteria join**
@@ -678,7 +689,8 @@ Every [A] case also checks, at its end:
 **T-O9-89 Accept runs the window checks; errors at their place**
 - Verifies: F8, S8, O9-A8.
 - [A] An item edited to an 81-character name blocks Accept with S-39's line at that item; nothing sent.
-- [A] `invalidConfig { field: "testFiles[0]" }`: at that row. No `field`: S-40 above Accept. `configHeld`, `configUnreadable`: HELD at the top.
+- [A] `invalidConfig { field: "testFiles[0]" }`: at that row. No `field`: S-40 above Accept. `configHeld`, `configUnreadable`: HELD at the top, and the ticks stay. An unticked item is never checked, since it isn't sent.
+- [A] Accept is disabled while disconnected and while its call is in flight.
 - Runs: [A].
 
 **T-O9-90 Reload after `hashMismatch` keeps what the user did**
@@ -686,6 +698,8 @@ Every [A] case also checks, at its end:
 - [A] Re-run form on p2 at `HA`. Tick `lint`; edit `**/*.spec.ts` to `**/*.test.ts` and tick it; add `smoke`; remove the base check `e2e`; type criteria `x`; set Gate retries 4. Accept answers `hashMismatch`: F-10 with S-38.
 - [A] Reload sends `projectConfig.get`, answered with CFG-A plus a new base glob `docs/**` at `HB`: the new base shows `docs/**`; `lint`, the edited glob and `smoke` stay ticked; `e2e` stays removed; criteria `x` and retries 4 stay. Accept sends `baseHash: HB` with all of these.
 - [A] If the new base no longer has `e2e`, nothing about it is sent.
+- [A] A first run whose Accept answers `hashMismatch`: Reload takes the new file as the base, and the button is then Close, not Skip.
+- [A] A knob or criteria the user didn't touch takes the new base's value.
 - Runs: [A].
 
 **T-O9-91 Accept's success**
@@ -912,7 +926,7 @@ Every [A] case also checks, at its end:
   | `failed`, `reason: "jobNotEmpty"`, `exitCode` 0 | I-3#8, I-4 |
   | `notRun`, `configHeld` | I-3#9, I-4 |
   | `notRun`, `autoPending` | I-3#10, I-4 |
-  | an unknown outcome | a general line, I-4 |
+  | an unknown outcome | I-3a, I-4 |
 
 - [A] With the workspace `failed`, as after `jobNotEmpty` or a passed install whose commit couldn't be made, the outcome's line shows without I-4 and the workspace's own line and message stay (I2).
 - [A] No install output text is shown anywhere (an `install` carrying an unexpected `output` field with a canary: canary absent).
@@ -927,7 +941,7 @@ Every [A] case also checks, at its end:
 - Verifies: I4, O2 P2, I10, F2, O9-A18.
 - [A] `report.ignored { copied: 2, bytes: 3_400_000, held: false, skipped: [{ path: "big.bin", reason: "sizeCap" }, { path: "many/", reason: "countCap", files: 25000 }, { path: "x", reason: "notIgnored" }, { path: "y", reason: "copyStopped" }, { path: "z", reason: "link" }], capSkipped: 4, more: 6 }`: I-5#1 with `2` and the size; each skip with its reason (I-6's four, P2.6's copy for `link`), paths escaped; I-8 with `4`; I-5#3 with `6`.
 - [A] A skip `{ path: "locked.db", reason: "ioError" }` and `timedOut: true` (test-question ruling, SQ6; strings approved with O9-P1): the skip shows with I-6#5, and I-9 shows; no raw `ioError` or `timedOut`.
-- [A] A skip with an unknown reason shows a general reason, never its raw name (E5).
+- [A] A skip with an unknown reason shows I-6a, never its raw name (E5).
 - [A] `held: true`: I-5#2 and no skip list. `listFailed: true`: I-10 in place of the copied count (I4).
 - Runs: [A].
 

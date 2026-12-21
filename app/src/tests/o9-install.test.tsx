@@ -187,9 +187,7 @@ describe("I2: how it ended", () => {
         install: install({ outcome: "weird" as InstallOutcome }),
       }),
     ]);
-    expect(outcome()).not.toContain("weird");
-    expect(outcome().endsWith(COPY.I4)).toBe(true);
-    expect(outcome().replace(COPY.I4, "")).toMatch(/\w/);
+    expect(outcome()).toBe(`${COPY.I3a} ${COPY.I4}`);
   });
 
   test("T-O9-121 in a failed workspace I-4 is left out and the workspace's own line stays", async () => {
@@ -291,9 +289,7 @@ describe("I3, I4: the details", () => {
         skipped: [{ path: "z", reason: "weird" as CopySkip["reason"] }],
       }),
     );
-    const line = text(d.querySelector("li"));
-    expect(line).not.toContain("weird");
-    expect(line.replace(/^z/, "")).toMatch(/\w/);
+    expect(text(d.querySelector("li"))).toBe(`z (${COPY.I6a})`);
   });
 
   test("T-O9-123 held shows only its line, and a failed listing replaces the count", async () => {

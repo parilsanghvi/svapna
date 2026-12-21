@@ -40,6 +40,7 @@ import {
   button,
   buttons,
   cfgStatus,
+  chatRow,
   check,
   choice,
   choices,
@@ -56,6 +57,8 @@ import {
   lineAt,
   next,
   nothingWritten,
+  drafted,
+  o1Info,
   o9Info,
   open9,
   openPage,
@@ -67,6 +70,7 @@ import {
   retries,
   save,
   sent,
+  setupCard,
   status,
   text,
   useO9Env,
@@ -93,10 +97,6 @@ function headings(): string[] {
 
 function labelsOf(knob: string): string[] {
   return choices(knob).map((i) => text(i.closest("label")));
-}
-
-function chatRow(chatId: string): Element {
-  return must(document.querySelector(`[data-chat="${chatId}"] .chat-row`));
 }
 
 const APP = import.meta.glob<string>(
@@ -143,7 +143,7 @@ describe("Hygiene", () => {
     nothingWritten(s);
   });
 
-  test("T-O9-02 the window's list is inside the relay's, and holds each method O9a sends and none of O9b's or O9c's", async () => {
+  test("T-O9-02 the window's list is inside the relay's, and holds each method O9a and O9b send and none of O9c's", async () => {
     const list = ALLOWED_METHODS as readonly string[];
     for (const m of [
       "projectConfig.get",
@@ -153,6 +153,7 @@ describe("Hygiene", () => {
       "rules.add",
       "rules.remove",
       "autoNotice.acknowledge",
+      "onboarding.start",
     ]) {
       expect(list).toContain(m);
       expect(source("store.ts")).toContain(`"${m}"`);
@@ -160,7 +161,6 @@ describe("Hygiene", () => {
     for (const m of [
       "daemon.shutdown",
       "provider.setKey",
-      "onboarding.start",
       "review.answer",
       "review.diff",
     ]) {
@@ -181,10 +181,23 @@ describe("Hygiene", () => {
 
   test("T-O9-03 nothing is stored, timed or polled", async () => {
     vi.useFakeTimers();
-    const a = await open9();
+    await open9({ open: "c3" });
     const idle = await appTimerCount();
     const stored = [localStorage.length, sessionStorage.length];
-    expect(sent(a, "projectConfig.get")).toEqual([]);
+    next();
+    const f = await open9({
+      chats: [o9Info("c1"), o1Info()],
+      stored: { o1: drafted() },
+    });
+    await click(button(must(setupCard()), COPY.C5[1]));
+    expect(text(page().querySelector("h1"))).toBe(COPY.F1("alpha"));
+    expect(await appTimerCount()).toBe(idle);
+    const asked = () => [gets(f, "p1"), sent(f, "chat.subscribe").length];
+    const before9 = asked();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+    });
+    expect(asked()).toEqual(before9);
     next();
     const s = await open9();
     await openPage("beta");
@@ -288,7 +301,7 @@ describe("S1 to S4: the page", () => {
   });
 
   test("T-O9-07 when the page loads the config", async () => {
-    const s = await open9();
+    const s = await open9({ open: "c3" });
     expect(gets(s, "p1")).toBe(0);
     await openPage("alpha");
     expect(gets(s, "p1")).toBe(1);
@@ -299,7 +312,7 @@ describe("S1 to S4: the page", () => {
     expect(gets(s, "p1")).toBe(3);
     await push(s, [cfgStatus("p2", "ok", { hash: HB })]);
     expect(gets(s, "p1")).toBe(3);
-    await click(chatRow("c1"));
+    await click(chatRow("c3"));
     await push(s, [cfgStatus("p1", "ok", { hash: HA })]);
     expect(gets(s, "p1")).toBe(3);
   });
@@ -382,6 +395,7 @@ describe("S1 to S4: the page", () => {
     expect(before(must(held()), must(page().querySelector("h2")))).toBe(true);
     expect(headings()).toEqual([COPY.S6]);
     expect(buttons(page(), SAVE)).toEqual([]);
+    expect(button(page(), COPY.S43).disabled).toBe(false);
     expect(page().querySelectorAll("input[type=number]")).toHaveLength(0);
     const rules = must(page().querySelector("h2")?.closest("section"));
     for (const el of page().querySelectorAll("textarea, input")) {
@@ -393,7 +407,13 @@ describe("S1 to S4: the page", () => {
     await open9();
     await openPage("alpha");
     expect(headings()).toEqual([COPY.S3, COPY.S4, COPY.S5, COPY.S6]);
-    expect(text(page())).not.toContain(COPY.S43);
+    const again = button(page(), COPY.S43);
+    const rules = must(
+      Array.from(page().querySelectorAll("h2")).find(
+        (h) => text(h) === COPY.S6,
+      ),
+    );
+    expect(before(rules, again)).toBe(true);
     const parts = [
       [
         COPY.S3,

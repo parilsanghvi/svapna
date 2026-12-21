@@ -20,6 +20,7 @@ import {
   change,
   chatPane,
   click,
+  composerBox,
   held,
   heldLines,
   key,
@@ -59,10 +60,6 @@ function lines(root: ParentNode = page()): string[] {
   return Array.from(
     must(held(root)).querySelectorAll(".held-changes > li"),
   ).map((l) => text(l));
-}
-
-function composerBox(): Element {
-  return must(document.querySelector(".composer textarea"));
 }
 
 function wholeCheck(
@@ -111,7 +108,7 @@ describe("H1, H2: where it shows", () => {
         change({ field: "defaultMode", before: "ask", after: "acceptEdits" }),
       ],
     });
-    expect(before(must(held(chatPane())), composerBox())).toBe(true);
+    expect(before(must(held(chatPane())), must(composerBox()))).toBe(true);
     expect(lines(chatPane())).toEqual(["Default mode: Ask → Accept edits"]);
     const line = () => must(heldLines()[0]);
     expect(heldLines()).toHaveLength(1);
@@ -160,7 +157,7 @@ describe("H1, H2: where it shows", () => {
       }),
       ev("c3", 19, { type: "taskState", taskId: "t1", state: "waiting" }),
     ]);
-    expect(before(must(held(chatPane())), composerBox())).toBe(true);
+    expect(before(must(held(chatPane())), must(composerBox()))).toBe(true);
   });
 });
 
@@ -384,10 +381,7 @@ describe("H4, H5", () => {
     await hold(s, "unreadable", {
       problem: { kind: "weird" as ConfigProblemKind },
     });
-    expect(text(held())).not.toContain("weird");
-    expect(text(held())).toMatch(
-      /p2\.config\.toml: \w[^.]*\. Until it's fixed/,
-    );
+    expect(text(held())).toContain(COPY.H7("beta", F2, COPY.H8a));
   });
 
   test("T-O9-41 the card answers to its buttons only and carries no accent", async () => {

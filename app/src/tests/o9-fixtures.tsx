@@ -1,12 +1,14 @@
 // O9 fixtures, builders and shared checks (o9-app-tests.md "Conventions used by every case"); COPY holds the Appendix's strings by id, never read from copy.ts.
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect } from "vitest";
+import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ConfigChange } from "../generated/ConfigChange";
 import type { InstallResult } from "../generated/InstallResult";
 import type { ProjectCheck } from "../generated/ProjectCheck";
 import type { ProjectConfig } from "../generated/ProjectConfig";
+import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
 import type { ProjectConfigGetResult } from "../generated/ProjectConfigGetResult";
 import type { ProjectConfigState } from "../generated/ProjectConfigState";
 import type { ProjectConfigStatusParams } from "../generated/ProjectConfigStatusParams";
@@ -19,6 +21,7 @@ import {
   type FakeRelay,
   type Setup,
   chatInfo,
+  ev,
   note,
   openChat,
   push,
@@ -86,6 +89,10 @@ export const COPY = {
   S41: "svapna ignores these keys in the settings file and keeps them: ",
   S42: "Settings file: ",
   S43: "Run onboarding again",
+  S44: "A short read-only run drafts checks from the repo, at most 8 model calls. You choose what to keep.",
+  S45: "svapna can only read this folder, so it can't run onboarding here.",
+  S46: "Onboarding is already running for this project.",
+  S47: "Answer the question about this folder's project first.",
   S48: "This value holds hidden characters: ",
   S50: "svapna couldn't find this project. Open its settings again from the sidebar.",
   H1: (p: string) =>
@@ -107,6 +114,7 @@ export const COPY = {
     locked: "another program kept it locked",
     io: "svapna couldn't open it",
   },
+  H8a: "it has a problem this version of svapna doesn't recognise",
   H9: [
     (p: string) =>
       `The settings for ${p} were changed outside svapna and wait for your acknowledgement.`,
@@ -141,6 +149,39 @@ export const COPY = {
   ] as const,
   R15: "No rules yet.",
   R16: "The rules changed while you were editing. Here they are now.",
+  C1: "Set up checks for this project?",
+  C2: "svapna reads a little of the repo, at most 8 model calls, and drafts checks for you to review. Nothing is saved until you accept.",
+  C3: ["Set up", "Skip"] as const,
+  C4: "Acknowledge the change to this project's settings first.",
+  C5: [
+    "svapna already drafted settings for this project.",
+    "Review the draft",
+  ] as const,
+  C6: "svapna can't read this project's settings file. Fix it first.",
+  B1: "Setting up checks",
+  B2: (p: string) =>
+    `This chat drafts checks for ${p}. It doesn't take messages.`,
+  B3: [
+    "svapna gave the setup run a list of the project's files",
+    "svapna told the setup run to finish its draft",
+  ] as const,
+  B4: (counts: string) =>
+    `svapna drafted settings for this project: ${counts}.`,
+  B4b: "svapna found nothing to suggest for this project. You can still set it up by hand.",
+  B5: "Review the draft",
+  B6: "The setup run ended without a draft. You can run it again from this project's settings.",
+  B6a: "The setup run couldn't start. You can run it again from this project's settings.",
+  F1: (p: string) => `Settings drafted for ${p}`,
+  F2: "suggested by svapna",
+  F3: ["Edit", "Remove", "Add your own"] as const,
+  F4: "The result does what I asked",
+  F5: "With no criteria, no completion judge runs.",
+  F6: "More settings",
+  F7: (shell: string) => `These commands run in ${shell} on this PC.`,
+  F7a: "svapna couldn't tell which shell runs these commands.",
+  F8: "Checks run code the agent changed, without asking you, each time the agent says a task is done.",
+  F9: ["Accept", "Skip", "Close"] as const,
+  F10: "This project's settings changed since the draft opened. Reload to start from them; your ticks stay.",
   I1: "Preparing the workspace: installing",
   I2: "Stop install",
   I3: {
@@ -159,6 +200,7 @@ export const COPY = {
     autoPending:
       "svapna didn't run the install, because Auto can't run it yet.",
   },
+  I3a: "The install ended in a way this version of svapna doesn't recognise.",
   I4: "The chat goes on without it, and the agent can run it itself.",
   I5: {
     copied: (n: string, size: string) => `${n} ignored files copied, ${size}`,
@@ -173,6 +215,7 @@ export const COPY = {
     copyStopped: "copying stopped",
     ioError: "couldn't be copied",
   },
+  I6a: "a reason this version of svapna doesn't recognise",
   I7: ["Changed by the install", "Put back after the install"] as const,
   I8: (n: string) => `${n} items left out by the copy limits`,
   I8one: "1 item left out by the copy limits",
@@ -335,6 +378,70 @@ export function o9Info(
   };
 }
 
+export const PROP: ProjectConfigProposal = {
+  test: [
+    { name: "unit", command: "pnpm test" },
+    { name: "lint", command: "pnpm lint" },
+  ],
+  constraint: [{ name: "types", command: "pnpm tsc --noEmit" }],
+  testFiles: ["tests/**", "**/*.spec.ts"],
+  checkConfig: ["jest.config.*"],
+  criticalPaths: ["src/auth/**"],
+  install: "pnpm install",
+  copyIgnored: [".env"],
+};
+
+export const PROP0: ProjectConfigProposal = {
+  test: [],
+  constraint: [],
+  testFiles: [],
+  checkConfig: [],
+  criticalPaths: [],
+  install: null,
+  copyIgnored: [],
+};
+
+export function noteEv(
+  kind: "onboardingListing" | "onboardingLastCall",
+  words: string,
+): ChatEvent {
+  return { type: "harnessNote", taskId: "to", kind, text: words };
+}
+
+export function proposalEv(proposal: ProjectConfigProposal): ChatEvent {
+  return { type: "onboardingProposal", taskId: "to", callId: "ko", proposal };
+}
+
+// O7 R9's records of a run that proposed.
+export function drafted(proposal: ProjectConfigProposal = PROP): ChatEvent[] {
+  return [
+    noteEv("onboardingListing", "src/main.rs"),
+    { type: "taskState", taskId: "to", state: "running" },
+    noteEv("onboardingLastCall", "Finish now."),
+    proposalEv(proposal),
+    {
+      type: "taskFinished",
+      taskId: "to",
+      by: "agent",
+      closedAs: "done",
+      filesChanged: 0,
+      checks: "noneRan",
+      flags: [],
+    },
+  ];
+}
+
+export function o1Info(patch: Partial<ChatInfo> = {}): ChatInfo {
+  return {
+    ...o9Info("c1"),
+    chatId: "o1",
+    kind: "onboarding",
+    lastSeq: 5,
+    createdAt: "2026-11-29T09:00:00Z",
+    ...patch,
+  };
+}
+
 // The daemon's side: what `projectConfig.get` and `rules.list` answer now, edited by a case as it goes.
 export interface Server {
   configs: Record<string, ProjectConfigGetResult>;
@@ -347,6 +454,8 @@ export interface Opts {
   chats?: ChatInfo[];
   open?: string | null;
   availability?: string | undefined;
+  shell?: string | undefined;
+  stored?: Record<string, ChatEvent[]>;
   p1?: ProjectConfig;
   p2?: ProjectConfig;
   configure?: (fr: FakeRelay, srv: Server) => void;
@@ -391,9 +500,22 @@ export async function open9(o: Opts = {}): Promise<Setup9> {
   const s = await setup((fr) => {
     fr.chats = chats;
     fr.availability = "availability" in o ? o.availability : "on";
-    fr.on("chat.subscribe", (p) => ({
-      lastSeq: chats.find((c) => c.chatId === p.chatId)?.lastSeq ?? 0,
-    }));
+    fr.shell = "shell" in o ? o.shell : "gitBash";
+    fr.on("chat.subscribe", (p) => {
+      const id = p.chatId as string;
+      const events = o.stored?.[id];
+      if (events === undefined) {
+        return { lastSeq: chats.find((c) => c.chatId === id)?.lastSeq ?? 0 };
+      }
+      const from = p.afterSeq as number;
+      const items = events.map((e, i) => ev(id, i + 1, e)).slice(from);
+      queueMicrotask(() => {
+        if (items.length > 0) {
+          fr.push(items);
+        }
+      });
+      return { lastSeq: events.length };
+    });
     fr.on("projectConfig.get", (p) => srv.configs[p.projectId as string]);
     fr.on("rules.list", (p) => srv.rules[p.projectId as string]);
     fr.on("projectConfig.set", (p) => {
@@ -418,7 +540,7 @@ export async function open9(o: Opts = {}): Promise<Setup9> {
   const open = o.open === undefined ? "c1" : o.open;
   if (open !== null) {
     await openChat(s, open);
-    if (open !== "c1") {
+    if (open !== "c1" && o.stored?.[open] === undefined) {
       await push(s, raEvents(open));
     }
   }
@@ -490,6 +612,19 @@ export function pages(): HTMLElement[] {
 
 export function page(): HTMLElement {
   return must(pages()[0]);
+}
+
+// The setup card above the open chat's composer.
+export function setupCard(): HTMLElement | null {
+  return within(document.body).queryByRole("group", { name: COPY.C1 });
+}
+
+export function composerBox(): Element | null {
+  return document.querySelector(".composer textarea");
+}
+
+export function chatRow(chatId: string): Element {
+  return must(document.querySelector(`[data-chat="${chatId}"] .chat-row`));
 }
 
 export async function openPage(name: string): Promise<HTMLElement> {
@@ -607,7 +742,7 @@ export function install(o: Partial<InstallResult> = {}): InstallResult {
 }
 
 const RAW =
-  /changedOutside|unreadable|configHeld|configUnreadable|hashMismatch|invalidConfig|invalidRule|rulesHeld|rulesUnreadable|unknownProject|unknownRule|jobNotEmpty|autoPending|copiedPathLeftOut|ioError|timedOut|listFailed|couldNotStart|cutOff|-3260\d|undefined|\[object/;
+  /changedOutside|unreadable|configHeld|configUnreadable|hashMismatch|invalidConfig|invalidRule|rulesHeld|rulesUnreadable|unknownProject|unknownRule|jobNotEmpty|autoPending|copiedPathLeftOut|onboardingLimit|onboardingRunning|projectAskPending|ioError|timedOut|listFailed|couldNotStart|cutOff|-3260\d|undefined|\[object/;
 
 export function windowChecks9(): void {
   const shown = shownText();
