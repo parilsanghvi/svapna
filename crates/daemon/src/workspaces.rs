@@ -10,8 +10,8 @@ use svapna_agent::workspace::{
 use svapna_agent::{
     CancelToken, HeldKeysSource, InitFuture, InitGit, RunServices, RunWorkspace, Writable,
 };
-use svapna_protocol::{ChatWorkspaceParams, WorkspaceKind, WorkspaceState, method};
-use svapna_store::{ChatId, ProjectId, Store, WorkspaceRecord};
+use svapna_protocol::{ChatKind, ChatWorkspaceParams, WorkspaceKind, WorkspaceState, method};
+use svapna_store::{ChatId, ChatMeta, ProjectId, Store, WorkspaceRecord};
 use tokio::sync::watch;
 
 use crate::chats::notification_line;
@@ -197,7 +197,11 @@ pub fn start(shared: &Arc<Shared>, chat: &ChatId, folder: &str, attempts: u32) {
                 task_shared.workspaces.set_record(&task_chat, &params);
                 broadcast(&task_shared, &params);
             };
-            let project = store.chat_meta(&task_chat).map(|m| m.project_id).ok();
+            let project = store
+                .chat_meta(&task_chat)
+                .ok()
+                .filter(takes_config)
+                .map(|m| m.project_id);
             let read_config = project.map(|project| {
                 let configs = Arc::clone(&task_shared.project_configs);
                 move || configs.view(&project)
@@ -283,6 +287,11 @@ pub async fn ensure_for_run(
             start(shared, chat, folder, attempts);
         }
     }
+    wait_prepared(shared, chat, cancel).await;
+}
+
+/// Waits while the chat's clone is made; a Stop ends the wait.
+pub async fn wait_prepared(shared: &Shared, chat: &ChatId, cancel: &CancelToken) {
     let Some(mut done) = shared.workspaces.preparing(chat) else {
         return;
     };
@@ -290,6 +299,11 @@ pub async fn ensure_for_run(
         _ = done.wait_for(|d| *d) => {}
         () = cancel.cancelled() => {}
     }
+}
+
+/// Whether the chat's clone takes anything from the project config; an onboarding chat's runs no install and copies no listed ignored file (O7 G6).
+fn takes_config(meta: &ChatMeta) -> bool {
+    meta.kind != ChatKind::Onboarding
 }
 
 /// The chat's current `chat.workspace` line, for a new subscriber (S2); `None` for a chat with no workspace yet. Blocking.

@@ -251,6 +251,40 @@ pub enum Resolution {
     },
 }
 
+/// A pick's project with its file not yet written (O7 G2).
+#[derive(Debug, Clone)]
+pub struct Unwritten {
+    project_id: Option<ProjectId>,
+    key: Key,
+}
+
+impl Unwritten {
+    /// The matched project; `None` when settling creates one.
+    #[must_use]
+    pub const fn project_id(&self) -> Option<&ProjectId> {
+        self.project_id.as_ref()
+    }
+}
+
+/// What [`ProjectResolver::plan`] found.
+#[derive(Debug, Clone)]
+pub enum Planned {
+    /// The folder's project, written once settled.
+    Project {
+        /// The project.
+        project: Unwritten,
+        /// How git fared.
+        git: GitStatus,
+    },
+    /// The user must choose first, as for [`Resolution::Ask`].
+    Ask {
+        /// The ask.
+        ask: Ask,
+        /// How git fared.
+        git: GitStatus,
+    },
+}
+
 /// Why a pick failed (S18, S37).
 #[derive(Debug)]
 pub enum ResolveError {
@@ -403,6 +437,91 @@ impl ProjectResolver {
     /// # Errors
     /// [`ResolveError::FolderNotFound`] or [`ResolveError::NotAFolder`] before anything is created (S18); [`ResolveError::Store`] for a damaged or unwritable file.
     pub fn resolve(&self, folder: &str) -> Result<Resolution, ResolveError> {
+        let (key, git) = self.key_of(folder)?;
+        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        let projects = self.store.list_projects()?;
+        let decision = Self::decide(&key, &projects);
+        let id = match decision {
+            Decision::Use(id) => id,
+            Decision::Create => {
+                let roots = key.roots.clone().unwrap_or_default();
+                return Ok(Resolution::Project {
+                    project_id: self.store.create_project(&roots, &key.display)?.project_id,
+                    git,
+                });
+            }
+            Decision::Ask(candidates) => {
+                if let Some(id) = self.remembered(&key, &candidates, &projects) {
+                    id
+                } else {
+                    let ask = self.ask(&mut pending, folder, &key, &candidates, &projects)?;
+                    return Ok(Resolution::Ask { ask, git });
+                }
+            }
+        };
+        // A matched or remembered project: drop any stale ask for the folder.
+        if let Some(ask_id) = pending.by_folder.remove(&key.canonical) {
+            pending.by_id.remove(&ask_id);
+        }
+        drop(pending);
+        self.adopt(&id, &key)?;
+        Ok(Resolution::Project {
+            project_id: id,
+            git,
+        })
+    }
+
+    /// As [`ProjectResolver::resolve`], but a project file is neither created nor updated until [`ProjectResolver::settle`] (O7 G2).
+    /// # Errors
+    /// As for [`ProjectResolver::resolve`].
+    pub fn plan(&self, folder: &str) -> Result<Planned, ResolveError> {
+        let (key, git) = self.key_of(folder)?;
+        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        let projects = self.store.list_projects()?;
+        let project_id = match Self::decide(&key, &projects) {
+            Decision::Use(id) => Some(id),
+            Decision::Create => None,
+            Decision::Ask(candidates) => {
+                if let Some(id) = self.remembered(&key, &candidates, &projects) {
+                    Some(id)
+                } else {
+                    let ask = self.ask(&mut pending, folder, &key, &candidates, &projects)?;
+                    return Ok(Planned::Ask { ask, git });
+                }
+            }
+        };
+        Ok(Planned::Project {
+            project: Unwritten { project_id, key },
+            git,
+        })
+    }
+
+    /// Writes what a [`ProjectResolver::plan`] left unwritten and gives the project; a new one is matched again first, in case another pick made it since.
+    /// # Errors
+    /// [`StoreError`] for a damaged or unwritable file.
+    pub fn settle(&self, project: &Unwritten) -> Result<ProjectId, StoreError> {
+        let key = &project.key;
+        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        let id = match &project.project_id {
+            Some(id) => id.clone(),
+            None => match Self::decide(key, &self.store.list_projects()?) {
+                Decision::Use(id) => id,
+                Decision::Create | Decision::Ask(_) => {
+                    let roots = key.roots.clone().unwrap_or_default();
+                    return Ok(self.store.create_project(&roots, &key.display)?.project_id);
+                }
+            },
+        };
+        if let Some(ask_id) = pending.by_folder.remove(&key.canonical) {
+            pending.by_id.remove(&ask_id);
+        }
+        drop(pending);
+        self.adopt(&id, key)?;
+        Ok(id)
+    }
+
+    /// The pick's match key and how git fared, with nothing written (S18, S24 to S28, S31).
+    fn key_of(&self, folder: &str) -> Result<(Key, GitStatus), ResolveError> {
         let path = Path::new(folder);
         if !path.is_absolute() {
             return Err(ResolveError::FolderNotFound);
@@ -442,38 +561,7 @@ impl ProjectResolver {
                 GitStatus::Ok,
             ),
         };
-
-        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
-        let projects = self.store.list_projects()?;
-        let decision = Self::decide(&key, &projects);
-        let id = match decision {
-            Decision::Use(id) => id,
-            Decision::Create => {
-                let roots = key.roots.clone().unwrap_or_default();
-                return Ok(Resolution::Project {
-                    project_id: self.store.create_project(&roots, &key.display)?.project_id,
-                    git,
-                });
-            }
-            Decision::Ask(candidates) => {
-                if let Some(id) = self.remembered(&key, &candidates, &projects) {
-                    id
-                } else {
-                    let ask = self.ask(&mut pending, folder, &key, &candidates, &projects)?;
-                    return Ok(Resolution::Ask { ask, git });
-                }
-            }
-        };
-        // A matched or remembered project: drop any stale ask for the folder.
-        if let Some(ask_id) = pending.by_folder.remove(&key.canonical) {
-            pending.by_id.remove(&ask_id);
-        }
-        drop(pending);
-        self.adopt(&id, &key)?;
-        Ok(Resolution::Project {
-            project_id: id,
-            git,
-        })
+        Ok((key, git))
     }
 
     /// The P2 outcome, before remembered answers.

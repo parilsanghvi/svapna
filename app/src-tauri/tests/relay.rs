@@ -1674,6 +1674,55 @@ async fn t_o1_69_project_config_methods() {
     }
 }
 
+/// T-O7-71 (O7 P6, P2.6 L1): the relay passes `onboarding.start` to the daemon, which answers it as over its own pipe; a method off the list is still refused.
+#[tokio::test]
+async fn t_o7_71_onboarding_start() {
+    let d = D::start("o7r71");
+    let f = F0::new("o7r71");
+    for args in [
+        &["init", "-q"][..],
+        &["add", "-A"],
+        &["commit", "-q", "-m", "c1"],
+    ] {
+        fixture::git(&f.repo, args);
+    }
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    let missing = f.repo.join("missing").display().to_string();
+    let e = r
+        .relay
+        .request("onboarding.start", json!({ "folder": missing }))
+        .await
+        .expect_err("an unknown folder");
+    let raw = d
+        .client()
+        .await
+        .call("onboarding.start", json!({ "folder": missing }))
+        .await;
+    assert_eq!(e.code, -32602, "{e:?}");
+    assert_eq!(raw["error"]["code"], -32602, "{raw}");
+    assert_eq!(
+        e.data.as_ref().and_then(|v| v.get("reason")),
+        raw["error"]["data"].get("reason")
+    );
+    let started = r
+        .relay
+        .request(
+            "onboarding.start",
+            json!({ "folder": f.repo.display().to_string() }),
+        )
+        .await
+        .expect("onboarding.start");
+    let chat = started["chatId"].as_str().expect("chatId");
+    assert_eq!(d.meta(chat)["kind"], "onboarding");
+    assert_eq!(d.meta(chat)["projectId"], started["projectId"]);
+    for m in ["daemon.shutdown", "projectConfig.status"] {
+        let e = r.relay.request(m, json!({})).await.expect_err(m);
+        assert_eq!(e.code, -32601, "{m}");
+    }
+}
+
 /// T-P2.6-50, 61 (P2.6 L1, N2): the window's allow-list and the relay's hold the same methods.
 #[test]
 fn t_p26_50_lists_agree() {
@@ -1694,8 +1743,8 @@ fn t_p26_50_lists_agree() {
     assert_eq!(window, relay);
     assert_eq!(
         relay.len(),
-        28,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, and O3 P8's gate.answer"
+        29,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer and O7 P6's onboarding.start"
     );
     for m in [
         "permission.answer",
@@ -1710,6 +1759,7 @@ fn t_p26_50_lists_agree() {
         "projectConfig.set",
         "projectConfig.acknowledge",
         "gate.answer",
+        "onboarding.start",
     ] {
         assert!(relay.contains(&m), "{m}");
     }

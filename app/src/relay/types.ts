@@ -34,6 +34,7 @@ export const ALLOWED_METHODS = [
   "projectConfig.get",
   "projectConfig.set",
   "projectConfig.acknowledge",
+  "onboarding.start",
 ] as const;
 
 export type AllowedMethod = (typeof ALLOWED_METHODS)[number];

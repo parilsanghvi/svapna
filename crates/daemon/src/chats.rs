@@ -13,13 +13,13 @@ use svapna_agent::workspace::{BringError, BringOutcome, BringTrigger, WorkspaceE
 use svapna_agent::{
     AnswerRequest, CancelToken, ChatHistory, EventSink, MarkDone, MarkDoneFault, OpenAsk,
     RepairSettings, RulesError, RunMode, RunOutcome, RunSettings, Tail, TaskMark, TaskRun,
-    continued_record, gate, new_message_id, new_task_id, records, repair_history, repair_tail,
-    run_task, state_of, system_prompt, task_record,
+    continued_record, gate, new_message_id, new_task_id, onboarding_prompt, records,
+    repair_history, repair_onboarding, repair_tail, run_task, state_of, system_prompt, task_record,
 };
 use svapna_protocol::{
     AutoDegraded, ChatCancelResult, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult,
-    ChatInfo, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatResumeResult,
-    ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatStateChangedParams,
+    ChatInfo, ChatKind, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult,
+    ChatResumeResult, ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatStateChangedParams,
     ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult,
     GateAnswerParams, GateAnswerResult, GateCardAnswer, InvalidParamsReason, JsonRpcVersion,
     Notification, PermissionAnswerParams, QueueNotice, QueuedMessage, ResumeCause,
@@ -117,6 +117,8 @@ struct ChatRt {
     next_turn: Option<Vec<QueueEntry>>,
     /// Whether the chat has an open task, from its last `taskState`; `None` until read (P2.5 PR1).
     open_task: Option<bool>,
+    /// An onboarding run waiting for its clone; a Stop or delete drops it (O7 G4).
+    launch: Option<Arc<CancelToken>>,
 }
 
 #[derive(Debug, Default)]
@@ -363,6 +365,8 @@ enum Cancelled {
     },
     /// A cancelled queued resume; the claim holds the chat while the Stop's records are stored.
     Queued { claim: u64, task_id: String },
+    /// An onboarding run that was waiting for its clone, now dropped (O7 H7).
+    Launch,
     /// Nothing to stop.
     NotRunning,
 }
@@ -935,6 +939,10 @@ impl ChatHub {
         if rt.run.is_some() || rt.queued.is_some() {
             return Err(InvalidParamsReason::ChatBusy);
         }
+        // O7 H8: an onboarding run waiting for its clone is dropped.
+        if let Some(launch) = rt.launch.take() {
+            launch.cancel();
+        }
         rt.run = Some(RunRt {
             close: true,
             stopping: false,
@@ -1038,7 +1046,47 @@ impl ChatHub {
             });
             return Cancelled::Queued { claim, task_id };
         }
+        if let Some(launch) = rt.launch.take() {
+            launch.cancel();
+            return Cancelled::Launch;
+        }
         Cancelled::NotRunning
+    }
+
+    /// Holds an onboarding chat's run until its clone is ready (O7 G4); the token ends the wait.
+    pub(crate) fn set_launch(&self, chat: &ChatId) -> Arc<CancelToken> {
+        let token = Arc::new(CancelToken::new());
+        self.lock().chats.entry(chat.clone()).or_default().launch = Some(Arc::clone(&token));
+        token
+    }
+
+    /// Drops an onboarding chat's waiting run.
+    fn take_launch(&self, chat: &ChatId) {
+        if let Some(rt) = self.lock().chats.get_mut(chat) {
+            rt.launch = None;
+        }
+    }
+
+    /// Claims an onboarding chat for its run once its clone is ready (O7 G4); `None` when a Stop or delete dropped it, or Quit began.
+    fn claim_launch(&self, chat: &ChatId) -> Option<(u64, Arc<CancelToken>)> {
+        let mut state = self.lock();
+        let claim = state.next();
+        let shutting_down = state.shutting_down;
+        let rt = state.chats.get_mut(chat)?;
+        rt.launch.take()?;
+        if shutting_down || rt.run.is_some() {
+            return None;
+        }
+        let cancel = Arc::new(CancelToken::new());
+        rt.run = Some(RunRt {
+            close: false,
+            stopping: false,
+            gate: None,
+            claim,
+            cancel: Arc::clone(&cancel),
+            task_id: None,
+        });
+        Some((claim, cancel))
     }
 
     /// Quit (T3): stops every running loop and returns every queued resume, with a claim, for its Stop records.
@@ -1298,6 +1346,8 @@ struct RunSink {
     store: Arc<Store>,
     claim: u64,
     shared: Arc<Shared>,
+    /// The task an onboarding run opens once it is `running`, for `cancelRequested` (O7 H5, H7).
+    opens: Option<String>,
 }
 
 impl EventSink for RunSink {
@@ -1338,6 +1388,11 @@ impl EventSink for RunSink {
     }
 
     fn state_changed(&self, chat_id: &ChatId, state: ChatState, last_seq: u64) {
+        if state == ChatState::Running
+            && let Some(task_id) = &self.opens
+        {
+            self.hub.set_run_task(chat_id, self.claim, task_id);
+        }
         self.hub
             .broadcast_state(chat_id, state, last_seq, self.store.sidebar_fields(chat_id));
     }
@@ -1767,6 +1822,151 @@ struct RunPlan {
     resume: Option<ResumeCause>,
 }
 
+/// A run's settings from the config.
+fn run_settings(config: &svapna_store::Config) -> RunSettings {
+    RunSettings {
+        model: config.wake_model().to_owned(),
+        layer1_retries: config.layer1_retries(),
+        budgets: config.context_budgets(),
+        meter_provider: MeterProvider::Gemini,
+    }
+}
+
+/// O7 G4, G5: starts an onboarding chat's clone, then its one run once the clone is ready; the project's slot is freed when that ends or is dropped.
+pub(crate) fn launch_onboarding(shared: &Arc<Shared>, meta: &ChatMeta, wait: Arc<CancelToken>) {
+    workspaces::start(shared, &meta.chat_id, &meta.folder, 0);
+    let shared = Arc::clone(shared);
+    let chat = meta.chat_id.clone();
+    let project = meta.project_id.clone();
+    let folder = PathBuf::from(&meta.folder);
+    tokio::spawn(async move {
+        run_onboarding(&shared, &chat, &project, folder, &wait).await;
+        shared.onboarding.free(&chat);
+    });
+}
+
+/// O7 G4: a clone that isn't ready, or a Stop or delete while it is made, starts no run; a launch that fails after it stores H10's record.
+async fn run_onboarding(
+    shared: &Arc<Shared>,
+    chat: &ChatId,
+    project: &ProjectId,
+    folder: PathBuf,
+    wait: &CancelToken,
+) {
+    workspaces::wait_prepared(shared, chat, wait).await;
+    if wait.is_cancelled() {
+        return;
+    }
+    let store = Arc::clone(&shared.store);
+    let target = chat.clone();
+    let ready = blocking(move || {
+        task::ready_clone(store.read_workspace(&target).ok().flatten().as_ref()).is_some()
+    })
+    .await
+    .unwrap_or(false);
+    if !ready {
+        shared.chats.take_launch(chat);
+        return;
+    }
+    let Some((claim, cancel)) = shared.chats.claim_launch(chat) else {
+        return;
+    };
+    let release = Release {
+        hub: Arc::clone(&shared.chats),
+        chat: chat.clone(),
+        claim,
+    };
+    let inputs = {
+        let shared = Arc::clone(shared);
+        let chat = chat.clone();
+        let project = project.clone();
+        let folder = folder.clone();
+        blocking(move || {
+            Ok::<_, StoreError>((
+                workspaces::run_workspace(&shared.store, &chat, &project, &folder),
+                workspaces::run_services(&shared),
+                read_history(&shared.store, &chat)?,
+            ))
+        })
+        .await
+    };
+    let (Ok(prompt), Ok(Ok((workspace, services, history)))) = (onboarding_prompt(), inputs) else {
+        let store = Arc::clone(&shared.store);
+        let hub = Arc::clone(&shared.chats);
+        let target = chat.clone();
+        let stored = blocking(move || {
+            store_unstarted(
+                &store,
+                &hub,
+                &target,
+                StopReason::OnboardingLimit,
+                svapna_agent::copy::ONBOARDING_NOT_STARTED,
+            )
+        })
+        .await;
+        if let Ok(Err(e)) = stored {
+            tracing::warn!(chat = %chat, error = %e, "the onboarding run's not-started record could not be stored");
+        }
+        return;
+    };
+    let task_id = new_task_id();
+    let sink = Arc::new(RunSink {
+        hub: Arc::clone(&shared.chats),
+        store: Arc::clone(&shared.store),
+        claim,
+        shared: Arc::clone(shared),
+        opens: Some(task_id.clone()),
+    });
+    let run = TaskRun {
+        store: Arc::clone(&shared.store),
+        provider: Arc::new(shared.services.provider.clone()),
+        sink,
+        clock: Arc::clone(&shared.services.clock),
+        chat_id: chat.clone(),
+        task_id,
+        mode: RunMode::Onboarding {
+            prompt_version: prompt.version,
+        },
+        folder,
+        home: shared.home.clone(),
+        global_excludes: shared.services.global_excludes.clone(),
+        system_prompt: prompt.text.to_owned(),
+        settings: run_settings(&shared.config),
+        history,
+        cancel,
+        resume: None,
+        tool_hook: shared.services.tool_hook.clone(),
+        workspace,
+        services,
+    };
+    let end = run_task(run).await;
+    tracing::info!(chat = %chat, outcome = ?end.outcome, "onboarding run ended");
+    drop(release);
+}
+
+/// O7 H7, H10: an onboarding run that never started gets one `error` with no task, and the chat is `stopped`. Blocking.
+fn store_unstarted(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    kind: StopReason,
+    message: &str,
+) -> Result<(), StoreError> {
+    let event = ChatEvent::Error {
+        kind,
+        message: message.to_owned(),
+    };
+    append_and_publish(store, hub, chat, vec![event])?;
+    store.set_chat_state(chat, ChatState::Stopped)?;
+    hub.broadcast_state(
+        chat,
+        ChatState::Stopped,
+        store.last_seq(chat)?,
+        store.sidebar_fields(chat),
+    );
+    Ok(())
+}
+
 /// Starts the run in the background; the chat is released at its final event or when it ends without one, then [`after_run`] follows (P1.6 Q5).
 fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
     let hub = Arc::clone(&shared.chats);
@@ -1777,17 +1977,13 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
     };
     let wait_cancel = Arc::clone(&plan.cancel);
     let wait_folder = plan.folder.to_string_lossy().into_owned();
-    let settings = RunSettings {
-        model: config.wake_model().to_owned(),
-        layer1_retries: config.layer1_retries(),
-        budgets: config.context_budgets(),
-        meter_provider: MeterProvider::Gemini,
-    };
+    let settings = run_settings(config);
     let sink = Arc::new(RunSink {
         hub: Arc::clone(&hub),
         store: Arc::clone(&shared.store),
         claim: plan.claim,
         shared: Arc::clone(shared),
+        opens: None,
     });
     let release = Release {
         hub,
@@ -2001,7 +2197,7 @@ async fn checked_message(
     shared.chats.check_created(&id)?;
     let store = Arc::clone(&shared.store);
     let check_id = id.clone();
-    blocking(move || store.chat_meta(&check_id)).await??;
+    not_onboarding(&blocking(move || store.chat_meta(&check_id)).await??)?;
     let message = params
         .and_then(|p| p.get(field))
         .cloned()
@@ -2548,6 +2744,30 @@ async fn known(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
     Ok(())
 }
 
+/// O7 H3 to H5: an onboarding chat takes no message, mode change, task action or bring-back.
+fn not_onboarding(meta: &ChatMeta) -> Result<(), ChatError> {
+    if meta.kind == ChatKind::Onboarding {
+        return Err(ChatError::Reason(InvalidParamsReason::OnboardingChat));
+    }
+    Ok(())
+}
+
+/// As [`known`], giving the chat's kind.
+async fn chat_kind(shared: &Shared, chat: &ChatId) -> Result<ChatKind, ChatError> {
+    shared.chats.check_created(chat)?;
+    let store = Arc::clone(&shared.store);
+    let target = chat.clone();
+    Ok(blocking(move || store.chat_meta(&target)).await??.kind)
+}
+
+/// As [`known`], refusing an onboarding chat (O7 H3 to H5).
+async fn known_plain(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
+    if chat_kind(shared, chat).await? == ChatKind::Onboarding {
+        return Err(ChatError::Reason(InvalidParamsReason::OnboardingChat));
+    }
+    Ok(())
+}
+
 /// `chat.cancel` (S1, W1, W10): the Stop is made durable, then answered; the loop stops by itself (S2), and a running install is stopped, with or without a run (O2 R1).
 pub async fn cancel(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
@@ -2556,6 +2776,18 @@ pub async fn cancel(shared: &Shared, params: Option<&Value>) -> Result<Value, Ch
         Cancelled::Running { claim, cancel } => stop_running(shared, &id, claim, &cancel).await,
         Cancelled::Queued { claim, task_id } => {
             stop_queued(shared, &id, claim, task_id).await;
+            true
+        }
+        Cancelled::Launch => {
+            let store = Arc::clone(&shared.store);
+            let hub = Arc::clone(&shared.chats);
+            let target = id.clone();
+            let stored = blocking(move || {
+                store_unstarted(&store, &hub, &target, StopReason::UserStopped, USER_STOPPED)
+            })
+            .await;
+            shared.onboarding.free(&id);
+            stored??;
             true
         }
         Cancelled::NotRunning => false,
@@ -2778,6 +3010,10 @@ async fn start_resume(
     let loaded = blocking(
         move || -> Result<Option<(ChatHistory, PathBuf, ProjectId, ResumeCause)>, StoreError> {
             let meta = store.chat_meta(&target)?;
+            // O7 H6: an onboarding run is never resumed.
+            if meta.kind == ChatKind::Onboarding {
+                return Ok(None);
+            }
             let history = read_history(&store, &target)?;
             let Some(cause) = history.tail().resume_cause() else {
                 return Ok(None);
@@ -2831,7 +3067,10 @@ async fn start_resume(
 /// `chat.resume` (R3, W9, P1.6 I8): after a restart stop (a second cut-off included) or a provider-error stop, when not running or queued.
 pub async fn resume(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
-    known(shared, &id).await?;
+    // O7 H6: refused before any claim, so a waiting onboarding run is never displaced.
+    if chat_kind(shared, &id).await? == ChatKind::Onboarding {
+        return Err(ChatError::Reason(InvalidParamsReason::NotResumable));
+    }
     let task_id = start_resume(shared, &id, false).await?;
     serde_json::to_value(ChatResumeResult { task_id }).map_err(|_| ChatError::Internal)
 }
@@ -2866,13 +3105,18 @@ fn repair_at_start(
         tail.apply(&record);
         ControlFlow::Continue(())
     })?;
-    let repaired = repair_tail(store, chat, &mut tail, settings)?;
-    let state = state_of(&tail, queue_resume);
+    // O7 H6, H10: an onboarding chat is repaired by its own rule and never resumed.
+    let onboarding = meta.kind == ChatKind::Onboarding;
+    let (repaired, state) = if onboarding {
+        repair_onboarding(store, chat, &mut tail, settings)?
+    } else {
+        let repaired = repair_tail(store, chat, &mut tail, settings)?;
+        (repaired, state_of(&tail, queue_resume))
+    };
     if meta.state != state || !repaired.is_empty() {
         store.set_chat_state(chat, state)?;
     }
-    let resume = tail
-        .is_auto_resumable()
+    let resume = (tail.is_auto_resumable() && !onboarding)
         .then(|| tail.task_id.clone())
         .flatten();
     if let Some((q, _)) = queue.as_mut() {
@@ -3055,6 +3299,7 @@ pub async fn delete(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Valu
     known(shared, &id).await?;
     let hub = Arc::clone(&shared.chats);
     let claim = hub.claim_delete(&id).map_err(ChatError::Reason)?;
+    shared.onboarding.free(&id);
     let release = Release {
         hub: Arc::clone(&hub),
         chat: id.clone(),
@@ -3354,7 +3599,7 @@ pub async fn task_action(
     action: TaskAction,
 ) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
-    known(shared, &id).await?;
+    known_plain(shared, &id).await?;
     ensure_queue(shared, &id).await?;
     let cancelled = if action == TaskAction::MarkDone {
         shared.chats.cancel_gate(&id).map_err(ChatError::Reason)?
@@ -3645,7 +3890,7 @@ pub async fn task_bring_back(
     params: Option<&Value>,
 ) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
-    known(shared, &id).await?;
+    known_plain(shared, &id).await?;
     let hub = Arc::clone(&shared.chats);
     let claim = hub.claim_bring(&id).map_err(ChatError::Reason)?;
     let release = Release {
@@ -3801,7 +4046,7 @@ pub fn create(
 pub async fn set_mode(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
     let p: ChatSetModeParams = params_as(params)?;
     let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
-    known(shared, &id).await?;
+    known_plain(shared, &id).await?;
     let task_shared = Arc::clone(shared);
     let mode = p.mode;
     blocking(move || -> Result<(), ChatError> {

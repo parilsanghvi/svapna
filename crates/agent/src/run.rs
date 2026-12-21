@@ -3,7 +3,7 @@
 mod call;
 mod escalate;
 mod gate;
-mod onboarding;
+pub(crate) mod onboarding;
 mod stops;
 
 use std::collections::{BTreeMap, HashMap};
