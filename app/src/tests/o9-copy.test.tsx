@@ -30,6 +30,7 @@ import {
   openPage,
   page,
   plainText,
+  randomStrings,
   ruleView,
   status,
   text,
@@ -152,33 +153,6 @@ describe("E1: escaped everywhere", () => {
     );
     plainText(must(heldLines()[0]));
   });
-
-  // mulberry32, a fixed seed.
-  function randomStrings(count: number): string[] {
-    let seed = 0x09a;
-    const next = () => {
-      seed = (seed + 0x6d2b79f5) | 0;
-      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-    const alphabet = [
-      ...Array.from("abz09 <>[]()*_`&\"'/\r\n\t\u200B\u202E\u2066\u00A0\uFEFF"),
-      "😀",
-      "<b>",
-      "](http://x)",
-      "<img src=x>",
-    ];
-    return Array.from({ length: count }, (_, i) =>
-      [
-        `${String(i)}:`,
-        ...Array.from(
-          { length: 1 + Math.floor(next() * 12) },
-          () => alphabet[Math.floor(next() * alphabet.length)],
-        ),
-      ].join(""),
-    );
-  }
 
   test("T-O9-124 [P] 500 random commands on the held card and globs on the page show exactly as the escaper writes them", async () => {
     const all = randomStrings(500);

@@ -3,8 +3,12 @@ import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
+import type { ChatState } from "../generated/ChatState";
 import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
+import type { CompletionVerdict } from "../generated/CompletionVerdict";
 import type { ConfigChange } from "../generated/ConfigChange";
+import type { GateCheck } from "../generated/GateCheck";
+import type { GateLayer } from "../generated/GateLayer";
 import type { InstallResult } from "../generated/InstallResult";
 import type { ProjectCheck } from "../generated/ProjectCheck";
 import type { ProjectConfig } from "../generated/ProjectConfig";
@@ -14,13 +18,16 @@ import type { ProjectConfigState } from "../generated/ProjectConfigState";
 import type { ProjectConfigStatusParams } from "../generated/ProjectConfigStatusParams";
 import type { RuleView } from "../generated/RuleView";
 import type { RulesListResult } from "../generated/RulesListResult";
+import type { TaskGate } from "../generated/TaskGate";
 import { ALLOWED_METHODS } from "../relay/types";
 import type { BatchItem } from "../relay/types";
 import { V, must, neutral, overclaims } from "./a4-fixtures";
 import {
   type FakeRelay,
+  HELLO,
   type Setup,
   chatInfo,
+  conn,
   ev,
   note,
   openChat,
@@ -29,6 +36,7 @@ import {
   settle,
   setup,
   shownText,
+  stateChanged,
   useComponentEnv,
 } from "./harness";
 
@@ -279,6 +287,82 @@ export const COPY = {
   G12one: (input: string, cached: string, out: string) =>
     `Completion judge: 1 call · ${input} in (${cached} cached) · ${out} out`,
   G13: "checks failed: completion judge",
+  G2: (name: string, layer: string) =>
+    `This is the project's check ${name} (${layer}).`,
+  V1: [
+    (folder: string) =>
+      `This task waits for your review before it goes into ${folder}.`,
+    (folder: string) =>
+      `These tasks wait for your review before they go into ${folder}.`,
+  ] as const,
+  V2: "Open each flagged section, then bring this back.",
+  V2a: "Open the change, then bring this back.",
+  V3: {
+    criticalPath: "Touches a critical path",
+    testChange: "Changes tests or check config",
+    agentWrite: "An agent action you allowed wrote this project's settings",
+    outside:
+      "This project's settings were changed outside svapna during the task",
+    riskyPath: "Touches files tools may run",
+    copiedPathLeftOut: "A copied ignored file was left out of the commit",
+    disputed: "The completion judge doubted the task is done",
+    couldNotRun: "The completion judge couldn't run",
+    layerNotRun: (layer: string) =>
+      `You declined a check, so ${layer} didn't run`,
+    configHeld: "This project's settings wait for your acknowledgement",
+    failedRuns: (n: string) => `The checks failed ${n} times`,
+    judgeNotDone: "The completion judge said it wasn't done",
+    judgeUnsure: "The completion judge wasn't sure",
+    thirdBlock: "The judge blocked 3 or more actions",
+    agent: "The agent asked for this review",
+    minimum: "This project's review minimum",
+    other: "svapna holds this for review",
+  },
+  V4: "The agent says:",
+  V5: [
+    "Critical paths",
+    "Weakened tests",
+    "Tests and check config",
+    "Files tools may run",
+    "Changed by the checks",
+    "Everything else",
+    "Show the whole change",
+  ] as const,
+  V6: "Open this before bringing back.",
+  V7: (n: string) => `${n} files`,
+  V7one: "1 file",
+  V7a: (n: string) => `and at least ${n} more`,
+  V8: [
+    "Binary file",
+    "Secret file, hidden",
+    "Show this file",
+    "Cut here: the rest is too long to show.",
+    "This file isn't in the change.",
+    "svapna couldn't load this diff.",
+  ] as const,
+  V9a: "Open the change to bring this back.",
+  V10: ["Bring back", "Keep in the private copy"] as const,
+  V11: "To ask for changes, write in the chat below.",
+  V12: [
+    "You chose to bring this back",
+    "Kept in the private copy",
+    "Replaced by the review below",
+  ] as const,
+  V13: [
+    "Open every flagged section first.",
+    "This review isn't waiting any more.",
+    "The agent is busy. Try again when it stops.",
+  ] as const,
+  V13a: "Open the change first.",
+  V14: ["Waiting for your review below", "Kept in the private copy"] as const,
+  V14a: "Not brought back yet",
+  V15: "You can answer this once the agent stops.",
+  V16: {
+    added: "added",
+    modified: "changed",
+    deleted: "deleted",
+    typeChanged: "type changed",
+  },
 };
 
 export const HA = "a".repeat(64);
@@ -308,6 +392,33 @@ export function esc(s: string, oneLine = false): string {
         : ch;
     })
     .join("");
+}
+
+// mulberry32, a fixed seed.
+export function randomStrings(count: number): string[] {
+  let seed = 0x09a;
+  const roll = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const alphabet = [
+    ...Array.from("abz09 <>[]()*_`&\"'/\r\n\t\u200B\u202E\u2066\u00A0\uFEFF"),
+    "😀",
+    "<b>",
+    "](http://x)",
+    "<img src=x>",
+  ];
+  return Array.from({ length: count }, (_, i) =>
+    [
+      `${String(i)}:`,
+      ...Array.from(
+        { length: 1 + Math.floor(roll() * 12) },
+        () => alphabet[Math.floor(roll() * alphabet.length)],
+      ),
+    ].join(""),
+  );
 }
 
 export const DEF: ProjectConfig = {
@@ -587,7 +698,8 @@ export async function open9(o: Opts = {}): Promise<Setup9> {
     });
     const send = fr.daemonRequest.bind(fr);
     fr.daemonRequest = (method, params) => {
-      if (WRITES.includes(method) && !userActs) {
+      const reveals = (params as { reveal?: unknown }).reveal === true;
+      if ((WRITES.includes(method) || reveals) && !userActs) {
         unasked.push(method);
       }
       return send(method, params);
@@ -747,6 +859,129 @@ export async function retries(n: number): Promise<void> {
   await fill(field(COPY.S23), String(n));
 }
 
+export const UP = conn("connected", { daemon: HELLO, notice: null });
+
+export const ASKED: ChatEvent = {
+  type: "userMessage",
+  messageId: "u1",
+  spans: [{ text: "fix it", origin: "typed" }],
+};
+
+export const START: ChatEvent[] = [
+  ASKED,
+  { type: "taskState", taskId: "t1", state: "running" },
+];
+
+export function gStarted(run = 1, taskId = "t1"): ChatEvent {
+  return { type: "gateStarted", taskId, run, callId: "f1" };
+}
+
+export function checked(name: string, o: Partial<GateCheck> = {}): GateCheck {
+  return { name, result: "passed", durationMs: 1200, ...o };
+}
+
+export const LT_P: GateLayer = {
+  layer: "tests",
+  state: "passed",
+  checks: [checked("unit"), checked("e2e", { durationMs: 65_000 })],
+};
+
+export const LC_F: GateLayer = {
+  layer: "constraints",
+  state: "failed",
+  checks: [
+    checked("types", { result: "failed", exitCode: 2, durationMs: 3000 }),
+  ],
+};
+
+export function LJ(
+  state: GateLayer["state"],
+  verdict?: Partial<CompletionVerdict>,
+): GateLayer {
+  return {
+    layer: "completion",
+    state,
+    checks: [],
+    ...(verdict === undefined
+      ? {}
+      : { verdict: { result: "done", model: "zq-model", ...verdict } }),
+  };
+}
+
+export function gateOf(o: Partial<TaskGate> = {}): TaskGate {
+  return {
+    runs: 3,
+    failedRuns: 0,
+    last: "passed",
+    layers: [LT_P],
+    changedByChecks: [],
+    surface: null,
+    ...o,
+  };
+}
+
+export function finishedG(
+  o: Partial<Extract<ChatEvent, { type: "taskFinished" }>> = {},
+): ChatEvent {
+  return {
+    type: "taskFinished",
+    taskId: "t1",
+    by: "agent",
+    closedAs: "done",
+    filesChanged: 2,
+    checks: "ran",
+    flags: [],
+    ...o,
+  };
+}
+
+// c3 (Ask, project beta) with `events` stored, opened and replayed.
+export async function openC3(
+  events: ChatEvent[],
+  state: ChatState = "idle",
+  o: Opts = {},
+  info: Partial<ChatInfo> = {},
+): Promise<Setup9> {
+  return open9({
+    chats: [
+      o9Info("c1"),
+      o9Info("c3", {
+        state,
+        openTask: true,
+        lastSeq: events.length,
+        ...info,
+      }),
+    ],
+    stored: { c3: events },
+    open: "c3",
+    ...o,
+  });
+}
+
+export function lastSeq(s: Setup9): number {
+  return must(s.store.getSnapshot().views.c3).lastSeq;
+}
+
+export async function tell(s: Setup9, ...events: ChatEvent[]): Promise<void> {
+  const from = lastSeq(s) + 1;
+  await push(
+    s,
+    events.map((e, i) => ev("c3", from + i, e)),
+  );
+}
+
+export async function turns(s: Setup9, state: ChatState): Promise<void> {
+  await push(s, [stateChanged("c3", state, lastSeq(s))]);
+}
+
+// The innermost element whose text is exactly `s`.
+export function exact(root: Element, s: string): Element {
+  const all = Array.from(root.querySelectorAll("*")).filter(
+    (e) => e.textContent === s,
+  );
+  return must(all[all.length - 1]);
+}
+
 // The held card in the page or above the composer, never the status line's one line.
 export function held(root: ParentNode = page()): HTMLElement | null {
   return root.querySelector<HTMLElement>(".held-config");
@@ -801,7 +1036,7 @@ export function install(o: Partial<InstallResult> = {}): InstallResult {
 }
 
 const RAW =
-  /changedOutside|unreadable|configHeld|configUnreadable|hashMismatch|invalidConfig|invalidRule|rulesHeld|rulesUnreadable|unknownProject|unknownRule|jobNotEmpty|autoPending|copiedPathLeftOut|onboardingLimit|onboardingRunning|projectAskPending|ioError|timedOut|listFailed|couldNotStart|couldNotRun|cutOff|notDone|noneRan|tryAgain|keepWorking|unknownCard|chatBusy|workspaceBusy|commitFailed|shuttingDown|-3260\d|undefined|\[object/;
+  /changedOutside|unreadable|configHeld|configUnreadable|hashMismatch|invalidConfig|invalidRule|rulesHeld|rulesUnreadable|unknownProject|unknownRule|jobNotEmpty|autoPending|copiedPathLeftOut|onboardingLimit|onboardingRunning|projectAskPending|ioError|timedOut|listFailed|couldNotStart|couldNotRun|cutOff|notDone|noneRan|tryAgain|keepWorking|unknownCard|chatBusy|workspaceBusy|commitFailed|shuttingDown|sectionsNotOpened|unknownPath|readOnly|bringBack|criticalPath|testChange|riskyPath|layerNotRun|agentWrite|failedRuns|judgeNotDone|judgeUnsure|thirdBlock|weakenedTests|changedByChecks|typeChanged|-3260\d|undefined|\[object/;
 
 export function windowChecks9(): void {
   const shown = shownText();
@@ -816,8 +1051,8 @@ export function next(): void {
   cleanup();
 }
 
-// The component env plus KC, NW and NO for every window a case made.
-export function useO9Env(): void {
+// The component env plus KC, NW and NO for every window a case made; `commands` are the ones a file's cases also expect.
+export function useO9Env(commands: string[] = []): void {
   useComponentEnv();
   beforeEach(() => {
     setups.length = 0;
@@ -833,6 +1068,7 @@ export function useO9Env(): void {
           "daemon_status",
           "attach_events",
           "ack_events",
+          ...commands,
         ]).toContain(c.cmd);
         if (c.cmd === "daemon_request") {
           expect(ALLOWED_METHODS as readonly string[]).toContain(c.method);

@@ -3,80 +3,69 @@
 import { act } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
-import type { ChatState } from "../generated/ChatState";
-import type { CompletionVerdict } from "../generated/CompletionVerdict";
 import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { GateCause } from "../generated/GateCause";
-import type { GateCheck } from "../generated/GateCheck";
 import type { GateLayer } from "../generated/GateLayer";
 import type { TaskGate } from "../generated/TaskGate";
 import type { TaskUsage } from "../generated/TaskUsage";
 import { USG, askedA, before, must } from "./a4-fixtures";
 import {
-  HELLO,
   RelayFailure,
   appTimerCount,
   conn,
-  ev,
   openFolds,
   push,
   rowTexts,
   rpcError,
   settle,
   shownText,
-  stateChanged,
 } from "./harness";
 import {
+  ASKED,
   COPY,
   HS,
   HSL,
   HSL_SHOWN,
   HS_SHOWN,
-  type Opts,
-  type Setup9,
+  LC_F,
+  LJ,
+  LT_P,
+  START,
+  UP,
   button,
   chatPane,
+  checked,
   click,
   composerBox,
+  exact,
+  finishedG,
+  gStarted,
+  gateOf,
   key,
   next,
   nothingWritten,
-  o9Info,
-  open9,
+  openC3 as gate,
   plainText,
   sent,
+  tell as then,
   text,
+  turns,
   useO9Env,
 } from "./o9-fixtures";
 
 useO9Env();
 
-const UP = conn("connected", { daemon: HELLO, notice: null });
 const [TRY_AGAIN, MARK_ANYWAY, KEEP] = COPY.G4;
 const MARK_DONE = "Mark done";
 const ACTIONS = [MARK_DONE, "Close task", "Discard"];
 const PLAIN = "Working… · Esc to stop";
 const G9 = COPY.G9;
 
-const ASKED: ChatEvent = {
-  type: "userMessage",
-  messageId: "u1",
-  spans: [{ text: "fix it", origin: "typed" }],
-};
 const WAITING: ChatEvent = {
   type: "taskState",
   taskId: "t1",
   state: "waiting",
 };
-const START: ChatEvent[] = [
-  ASKED,
-  { type: "taskState", taskId: "t1", state: "running" },
-];
-
-function gStarted(run = 1, taskId = "t1"): ChatEvent {
-  return { type: "gateStarted", taskId, run, callId: "f1" };
-}
-
 function gProgress(
   layer: string,
   name?: string,
@@ -122,70 +111,12 @@ function gAnswered(answer: GateCardAnswer): ChatEvent {
   return { type: "gateCardAnswered", cardId: "k1", answer };
 }
 
-function checked(name: string, o: Partial<GateCheck> = {}): GateCheck {
-  return { name, result: "passed", durationMs: 1200, ...o };
-}
-
-const LT_P: GateLayer = {
-  layer: "tests",
-  state: "passed",
-  checks: [checked("unit"), checked("e2e", { durationMs: 65_000 })],
-};
-const LC_F: GateLayer = {
-  layer: "constraints",
-  state: "failed",
-  checks: [
-    checked("types", { result: "failed", exitCode: 2, durationMs: 3000 }),
-  ],
-};
-
-function LJ(
-  state: GateLayer["state"],
-  verdict?: Partial<CompletionVerdict>,
-): GateLayer {
-  return {
-    layer: "completion",
-    state,
-    checks: [],
-    ...(verdict === undefined
-      ? {}
-      : { verdict: { result: "done", model: "zq-model", ...verdict } }),
-  };
-}
-
-function gateOf(o: Partial<TaskGate> = {}): TaskGate {
-  return {
-    runs: 3,
-    failedRuns: 0,
-    last: "passed",
-    layers: [LT_P],
-    changedByChecks: [],
-    surface: null,
-    ...o,
-  };
-}
-
 const G_MIX = gateOf({
   failedRuns: 2,
   last: "failed",
   layers: [LT_P, LC_F],
   changedByChecks: [{ path: "src/snap.ts", status: "modified" }],
 });
-
-function finishedG(
-  o: Partial<Extract<ChatEvent, { type: "taskFinished" }>> = {},
-): ChatEvent {
-  return {
-    type: "taskFinished",
-    taskId: "t1",
-    by: "agent",
-    closedAs: "done",
-    filesChanged: 2,
-    checks: "ran",
-    flags: [],
-    ...o,
-  };
-}
 
 function finishTask(display: string, summary = "Fixed."): ChatEvent[] {
   return [
@@ -205,39 +136,6 @@ function finishTask(display: string, summary = "Fixed."): ChatEvent[] {
       display,
     },
   ];
-}
-
-// c3 (Ask, project beta) with `events` stored, opened and replayed.
-async function gate(
-  events: ChatEvent[],
-  state: ChatState = "idle",
-  o: Opts = {},
-): Promise<Setup9> {
-  return open9({
-    chats: [
-      o9Info("c1"),
-      o9Info("c3", { state, openTask: true, lastSeq: events.length }),
-    ],
-    stored: { c3: events },
-    open: "c3",
-    ...o,
-  });
-}
-
-function lastSeq(s: Setup9): number {
-  return must(s.store.getSnapshot().views.c3).lastSeq;
-}
-
-async function then(s: Setup9, ...events: ChatEvent[]): Promise<void> {
-  const from = lastSeq(s) + 1;
-  await push(
-    s,
-    events.map((e, i) => ev("c3", from + i, e)),
-  );
-}
-
-async function turns(s: Setup9, state: ChatState): Promise<void> {
-  await push(s, [stateChanged("c3", state, lastSeq(s))]);
 }
 
 function working(): string {
@@ -285,14 +183,6 @@ function checkRows(detail: HTMLElement): string[] {
   return Array.from(must(detail.querySelector("ul")).children).map((li) =>
     text(li),
   );
-}
-
-// The innermost element whose text is exactly `s`.
-function exact(root: Element, s: string): Element {
-  const all = Array.from(root.querySelectorAll("*")).filter(
-    (e) => e.textContent === s,
-  );
-  return must(all[all.length - 1]);
 }
 
 // Opens a tool's row by its line; returns the row.

@@ -143,7 +143,7 @@ describe("Hygiene", () => {
     nothingWritten(s);
   });
 
-  test("T-O9-02 the window's list is inside the relay's, and holds each method O9a and O9b send and none of O9c's", async () => {
+  test("T-O9-02 the window's list equals the relay's, and holds each method O9's code sends", async () => {
     const list = ALLOWED_METHODS as readonly string[];
     for (const m of [
       "projectConfig.get",
@@ -154,29 +154,31 @@ describe("Hygiene", () => {
       "rules.remove",
       "autoNotice.acknowledge",
       "onboarding.start",
+      "gate.answer",
+      "review.answer",
+      "review.diff",
     ]) {
       expect(list).toContain(m);
       expect(source("store.ts")).toContain(`"${m}"`);
     }
-    for (const m of [
-      "daemon.shutdown",
-      "provider.setKey",
-      "review.answer",
-      "review.diff",
-    ]) {
+    for (const m of ["daemon.shutdown", "provider.setKey"]) {
       expect(list).not.toContain(m);
     }
     const rust = await readRepo("app/src-tauri/src/relay.rs");
     const consts = must(
       /ALLOWED_METHODS: \[&str; \d+\] = \[([^\]]*)\]/.exec(rust)?.[1],
     );
-    for (const m of list) {
-      const name = m
+    const names = list.map((m) =>
+      m
         .replace(/([a-z])([A-Z])/g, "$1_$2")
         .replace(".", "_")
-        .toUpperCase();
-      expect(consts).toContain(`method::${name},`);
-    }
+        .toUpperCase(),
+    );
+    const rustNames = Array.from(
+      consts.matchAll(/method::(\w+),/g),
+      (m) => m[1],
+    );
+    expect(rustNames.sort()).toEqual(names.sort());
   });
 
   test("T-O9-03 nothing is stored, timed or polled", async () => {

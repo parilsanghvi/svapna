@@ -8,7 +8,9 @@ Test agent, 18 Dec. Source: `docs/specs/o9-app.md` at 43b72dd, read from the wor
 
 **Aligned 21 Dec with the spec after 00ce439, O7 P2's `shell` and the coder's two questions (B3, F3), for O9b.** Changed cases: T-O9-02, 40, 64, 65, 68, 69, 71, 73, 75, 80, 83, 89, 90, 121, 123. O9b's cases are automated in `app/src/tests/o9-onboarding.test.tsx` (32, 34's onboarding chat, 64 to 76, and the setup card's rows of 41, 124 and 129) and `o9-form.test.tsx` (77 to 93, and the form's rows of 04 and 124 to 127); T-O9-02, 03, 07, 10 and 11 stay in `o9-settings.test.tsx`.
 
-**Aligned 21 Dec with G8, G11, G-9a, E1 and E2 as ruled that day, for O9c PR1 (G without G3).** Changed cases: T-O9-98, 100, 102, 104, 105. The cases are automated in `app/src/tests/o9-gate.test.tsx` (94 to 96, 98 to 107, and the gate's rows of 03, 04, 41, 124, 126, 127 and 129). T-O9-97 (G3) and T-O9-108 to 119 (V) wait for O9c PR2.
+**Aligned 21 Dec with G8, G11, G-9a, E1 and E2 as ruled that day, for O9c PR1 (G without G3).** Changed cases: T-O9-98, 100, 102, 104, 105. The cases are automated in `app/src/tests/o9-gate.test.tsx` (94 to 96, 98 to 107, and the gate's rows of 03, 04, 41, 124, 126, 127 and 129). T-O9-97 (G3) and T-O9-108 to 119 (V) came with O9c PR2.
+
+**Aligned 21 Dec with V2, V4, V6, V8 and V-14a as ruled that day (items 31, 34, 36 to 38 and 43 to 48), for O9c PR2 (V and G3).** Changed cases: T-O9-02, 109 to 115, 117 to 119, 127, 129, and the SCROLL fixture. The cases are automated in `app/src/tests/o9-review.test.tsx` (97, 108 to 119, and the review's rows of 03, 04, 41, 124, 126, 127 and 129); T-O9-02 stays in `o9-settings.test.tsx`, with the relay's side in `app/src-tauri/tests/relay.rs`. **Held back:** what turns Bring back on at `inspect`, and what `omitted` above 0 does to it, wait for Paril (items 39 and 40). The cases open every section and every file before they expect it on, which holds under every option, and pin neither what expanding a list alone does nor what folding a read section again does.
 
 When the cases were written, no O9 code existed. The only code file read is the existing vitest harness `app/src/tests/harness.tsx` (its `FakeRelay`, builders and helpers), read only to name realistic fixtures; no file under `app/src/ui`, `app/src/model`, `app/src/relay` or `crates/` was opened, and nothing was built or run.
 
@@ -64,7 +66,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - **GEAR(name)** = `getByRole("button", { name: "Settings for " + name })` (S-1). **PAGE** = the settings page region. **FORM** = the onboarding form region. **HELD** = the held-config card (scoped by where it shows). **NOTICE**, **TURNON**, **NOTNOW** = A4's notice dialog and its two buttons.
 - **W2X**: a second window, a second `AppStore` on its own FR in its own container, getting the same pushes (as A4's cases).
 - **HS** = `"a\u202Eb\u200Bc <b>x</b> [a](http://x)"` (O9-A9's four hazards). **ESC(s)** = s with P2.6 P2's escaping: each escapable code point as `<U+XXXX>` in its marked element. "Shown escaped" means: the visible text is ESC(HS); no `b`, `a`, `strong`, `em` or `img` element is made from it; no `open_url` call follows a click on it. **HSL** = `"line1\r\nline2\u202E\nline3"` (multi-line: LF kept, CR and U+202E escaped).
-- **SCROLL**: a spy on `Element.prototype.scrollIntoView`, recording the element each call targets.
+- **SCROLL**: a spy on `Element.prototype.scrollTo`, recording each offset asked of the chat's rows, which are drawn by a virtual list; a card's own offset is its row's `translateY`.
 
 ### Fixtures
 
@@ -110,7 +112,7 @@ Every [A] case also checks, at its end:
 
 **T-O9-02 The allow-list grows only with what the app sends**
 - Verifies: L3, P1, N10, RW4, O9-A19.
-- [S] After O9a, `ALLOWED_METHODS` in `app/src/relay/types.ts` holds `projectConfig.get`, `projectConfig.set`, `projectConfig.acknowledge`, `rules.list`, `rules.add`, `rules.remove` and `autoNotice.acknowledge`; O9b adds `onboarding.start`. Not yet `review.answer` or `review.diff` (O9c). `gate.answer` came with O3's PR. `task.markDone`, `task.bringBack` and `chat.cancel` were already there. `daemon.shutdown` and `provider.setKey` stay off.
+- [S] After O9a, `ALLOWED_METHODS` in `app/src/relay/types.ts` holds `projectConfig.get`, `projectConfig.set`, `projectConfig.acknowledge`, `rules.list`, `rules.add`, `rules.remove` and `autoNotice.acknowledge`; O9b adds `onboarding.start`; O9c PR2 adds `review.answer` and `review.diff`. `gate.answer` came with O3's PR. `task.markDone`, `task.bringBack` and `chat.cancel` were already there. `daemon.shutdown` and `provider.setKey` stay off.
 - [S] Every entry of `ALLOWED_METHODS` is in the Rust list in `app/src-tauri/src/relay.rs` (subset, at every O9 PR); after O9c's last PR the two sets are equal.
 - [S] Each O9 PR adds to `ALLOWED_METHODS` only methods that the same PR's code sends (a grep of the PR's `daemonRequest` call sites against its additions).
 - [A] Every method sent across all O9 cases is in `ALLOWED_METHODS` (KC).
@@ -840,39 +842,44 @@ Every [A] case also checks, at its end:
 **T-O9-109 The header and reasons**
 - Verifies: V2, O6 F8, O9-A15.
 - [A] RC-AP with one task: V-1#1 with the folder `C:\work\beta` escaped; with two tasks: V-1#2. RC-IN: V-2. RC-IN0: V-2a.
-- [A] One line per reason by `row` in V-3's words: each of `criticalPath`, `testChange`, `riskyPath`, `judge` `disputed`, `judge` `couldNotRun`, `layerNotRun` `tests`, `configHeld`, `struggle` × four details, `agent`, `minimum`, `testChange` with `detail: "agentWrite"` and with `detail: "outside"` (V-3's two new lines, O6 fix 1), and an unknown row (`"zzz"`) reading the general V-3 line. A reason with 100 paths and `omitted: 7` shows the 100 paths escaped and V-7#2 with `7`.
+- [A] One line per reason by `row` in V-3's words: each of `criticalPath`, `testChange`, `riskyPath`, `judge` `disputed`, `judge` `couldNotRun`, `layerNotRun` `tests`, `configHeld`, `layerNotRun` `constraints`, `struggle` × four details, `agent`, `minimum`, `copiedPathLeftOut` (item 31), `testChange` with `detail: "agentWrite"` and with `detail: "outside"` (V-3's two new lines, O6 fix 1), and an unknown row (`"zzz"`) reading the general V-3 line. A reason with 100 paths and `omitted: 7` shows the 100 paths escaped and V-7a with `7`: a lower bound, so "at least" (item 34).
+- [A] `struggle` `failedRuns` counts the sum of `gate.failedRuns` over the card's tasks: 3 and 2 read 5, 2 and 1 read 3; a sum under 2, or no gate, reads the general line (item 45).
 - Runs: [A].
 
 **T-O9-110 Each task: strip, judge, then the agent**
 - Verifies: V3, E2, N8, O6 K1, O9-A15.
 - [A] RC-AP's task t1, whose `taskFinished.gate` has LT-P and LJ(failed, reasons `Missing test.`): in document order, the strip items, then G-10#2 and `Missing test.`, then V-4 with `Fixed the login bug.` and `Touches auth.`, escaped, line breaks kept (a summary of HSL).
 - [A] A task with no summary and no `agentReview`: no V-4. A task with no completion verdict: no G-10#2. A task with `checks: "noneRan"`: "No checks ran" as its strip.
-- [A] No model text (summary, reason, judge reasons) appears above the header or the V-3 lines.
+- [A] The whole card in document order (item 43): the header, the reasons, the sections, then each task's strip, judge words and agent words, then the left-to-open line, the buttons and V-11. No model text appears above the header, a reason or a section.
 - Runs: [A].
 
 **T-O9-111 Sections and diffs**
 - Verifies: V4, O6 K2, K4, P4, O9-A15.
-- [A] RC-IN shows its sections in O6's order, each folded with V-7#1's count and `omitted` (V-7#2 when above 0); flagged ones show V-6. Paths show escaped with their status.
-- [A] Clicking `src/b.ts` sends `review.diff { chatId: "c3", cardId, path: "src/b.ts" }` with no `reveal`; text `"+a\n-b\n c"` shows as escaped `+` and `-` lines; a line holding HS is escaped.
-- [A] `binary: true`: V-8#1. `cut: true`: the text, then V-8#4. `unknownPath`: V-8#5. `unknownCard`: V-13#2. `readOnly`: V-8#6. Another error: V-8#6 (test-question ruling, SQ3).
+- [A] RC-IN shows its sections in O6's order, each folded with V-7#1's count and `omitted` (V-7a when above 0, folded and expanded); flagged ones show V-6. Paths show escaped with their status in V-16's words, an unknown status as `changed` (item 44).
+- [A] Clicking `src/b.ts` sends `review.diff { chatId: "c3", cardId, path: "src/b.ts" }` with no `reveal`; git's patch shows line by line, escaped: every line before the first `@@` is plain, `+++ b/<path>` included, then `+` and `-` lines are added and removed (item 38). Inside a hunk `+++ x` is an added line; a second `diff --git` line starts a header again; a mode-only change is header lines only. A line holding HS is escaped.
+- [A] `binary: true`: V-8#1. `cut: true`: the text, then V-8#4. `unknownPath`: V-8#5. `unknownCard`: V-13#2. `readOnly`: V-8#6. Another error: V-8#6 (test-question ruling, SQ3). None draws an empty diff.
+- [A] A failed diff is not asked for again by a reconnect, a push or the section's fold, and is asked for again when the user opens the file again (item 47).
 - Runs: [A].
 
 **T-O9-112 A secret-named file needs one click (O6-P1, Paril 18 Dec)**
 - Verifies: V4, N1, D, O9-A15.
-- [A] `review.diff` answers `{ secret: true, text: undefined }` for `.env.local`: the name, V-8#2 and V-8#3. V-8#3 sends one `review.diff` with `reveal: true`; the text shows escaped. A second click, a reconnect and a replay send no further `reveal: true`.
-- [A] After `rcAnswered` folds the card, or after leaving the chat and coming back, the revealed text is not in the document or in `store.getSnapshot()` (searched for its canary), and the file shows V-8#2 again.
+- [A] `review.diff` answers `{ secret: true, text: undefined }` for `.env.local`: the name, V-8#2 and V-8#3, and nothing else, the same when the answer also says `binary: true`, `cut: true` or an empty `text` (item 36). V-8#3 sends one `review.diff` with `reveal: true`; the text shows escaped. A second click, a reconnect and a replay send no further `reveal: true`. Revealed and binary: V-8#1; revealed with no text, or a failed reveal: V-8#6, never an empty diff.
+- [A] After `rcAnswered` folds the card, or after leaving the chat and coming back, the revealed text is not in the document or in `store.getSnapshot()` (searched for its canary), and the file shows V-8#2 again. The same for an answer that arrives after either.
 - Runs: [A].
 
 **T-O9-113 `inspect`: Bring back waits for the flagged sections**
 - Verifies: V5, N7, O6 K3, A2, O9-Q16, O9-A15.
-- [A] RC-IN: Bring back is disabled with V-9 naming `Critical paths` and `Weakened tests`. Open Critical paths: still disabled, V-9 names only Weakened tests. Open Weakened tests: enabled. Closing a section again keeps it opened.
+- [A] RC-IN: Bring back is disabled with V-9 naming `Critical paths` and `Weakened tests`. With either one's section and file opened and the other still folded: still disabled, V-9 names only the folded one.
+- [A] With a diff of a flagged section loading, or failed: disabled, V-9 names that section and V-6 stays, whether the section or the file is folded again or not.
+- [A] With every section and file opened and each diff shown: enabled, no V-9. A newer card with the same sections starts disabled.
+- Held back (items 39 and 40): what counts as opening a section, and a flagged section with `omitted` above 0.
 - [A] Bring back sends `review.answer { chatId: "c3", cardId, answer: "bringBack", opened: ["criticalPaths", "weakenedTests"] }` (any order).
-- [A] Opening `rest` alone never enables it.
+- [A] Opening `rest` alone never enables it. Keep is enabled throughout and sends no `opened`.
 - Runs: [A].
 
 **T-O9-114 `inspect` with nothing flagged**
 - Verifies: V5, V2, O9-A15.
-- [A] RC-IN0: after the sections, a V-5#7 part; Bring back disabled with V-9a. Opening V-5#7 lists every changed path of the card (`jest.config.js`, `src/c.ts`), each opening its diff as T-O9-111; Bring back is then enabled and sends `opened: ["diff"]`.
+- [A] RC-IN0: after the sections, a V-5#7 part; Bring back disabled with V-9a. Opening V-5#7 lists every changed path of the card (`jest.config.js`, `src/c.ts`), once each, each opening its diff as T-O9-111; with every diff shown Bring back is enabled and sends `opened: ["diff"]`. Opening the other sections alone, or a listed diff that loads or failed, leaves it disabled.
 - [A] `sectionsNotOpened` at this card: V-13a. No line on this card says "flagged".
 - Runs: [A].
 
@@ -891,21 +898,22 @@ Every [A] case also checks, at its end:
 
 **T-O9-117 Divider lines and Bring back now**
 - Verifies: V8, P2.8 A1, O6 U5, P5, O9-A16.
-- [A] t1 covered by pending rv1: its divider shows V-14#1 and no Bring back now. t2 kept and not covered: V-14#2 with Bring back now. t3 kept and covered by a newer pending card: V-14#1 only.
-- [A] Bring back now on t2 answers `{ taskIds: ["t2"], broughtBack: false, reviewCardId: "rv3" }` before `rcEv("rv3")` arrives: no scroll yet; when `rcEv("rv3")` is drawn, SCROLL records one call on rv3's card.
+- [A] t1 covered by pending rv1: its divider shows V-14#1 and no Bring back now. t2 kept and not covered: V-14#2 with Bring back now. t3 kept and covered by a newer pending card: V-14#1 only. A held task covered by the pending card: V-14#1 only.
+- [A] After `rcAnswered(id, "bringBack")` and before an outcome (items 46 and 48), each of the card's tasks shows V-14a, a task held before included, never "Not brought back": Bring back now is disabled while this window's `review.answer` is in flight, and enabled in another window or on replay. `taskBroughtBack` replaces it with the folder line and no button; `taskBringBackHeld` with the held line. A `review.answer` that fails leaves V-14a, an enabled button and the card's error. An abandoned task with no card shows "Not brought back".
+- [A] Bring back now on t2 answers `{ taskIds: ["t2"], broughtBack: false, reviewCardId: "rv3" }` before `rcEv("rv3")` arrives: no scroll yet; when `rcEv("rv3")` is drawn, SCROLL records one call on rv3's card. The same for a `review.answer` that answers with a new card's id (O6 A3a).
 - Runs: [A].
 
 **T-O9-118 Waiting on you**
 - Verifies: V9, P2.6 P7, O9-Q10, O9-A17.
-- [A] `ChatInfo` of c3 with `pendingReviewId: "rv1"`, state `idle`: the sidebar shows P2.6's "waiting on you" pill; Ctrl+J opens c3 and SCROLL records rv1's card.
-- [A] `stateChangedR("c3", "running", …, { pendingReviewId: "rv1" })`: no pill, and Ctrl+J doesn't count c3. `waiting`: the pill shows and Ctrl+J counts it. Back to `idle`: the pill shows (test-question ruling, SQ18).
+- [A] `ChatInfo` of c3 with `pendingReviewId: "rv1"`, state `idle`: the sidebar shows P2.6's "waiting on you" pill; Ctrl+J opens c3 and SCROLL records rv1's card, whether the subscribe answer or the chat's events arrive first (P1.6 S5).
+- [A] `stateChangedR("c3", "running", …, { pendingReviewId: "rv1" })`: no pill, and Ctrl+J doesn't count c3. `stopped` and `idle`: the pill shows and Ctrl+J counts it (test-question ruling, SQ18; `ChatState` has no `waiting`).
 - [A] A pill set from `chat.stateChanged` with a higher `lastSeq` wins over the `ChatInfo` value (P1.6 S2).
 - Runs: [A].
 
 **T-O9-119 The notification for a held review**
 - Verifies: V10, O6 W2, A4 W2, W3, O9-A17.
-- [A] Window unfocused; after `chat.list`'s answer, a live `stateChangedR("c3", "waiting", …, { pendingReviewId: "rv1", pendingReviewMode: "auto" })`: `fr.commands("notify_waiting")` is `[{ params: { pendingAskId: "rv1" } }]`. The same push again: no second call.
-- [A] No call for: an id present in `ChatInfo` at connect; a `chat.stateChanged` applied before `chat.list`'s answer; a replayed id; `pendingReviewMode: "ask"`; the window focused (and that id later, once unfocused).
+- [A] After `chat.list`'s answer, a live `stateChangedR("c3", "idle", …, { pendingReviewId: "rv1", pendingReviewMode: "auto" })`: `fr.commands("notify_waiting")` is `[{ params: { pendingAskId: "rv1" } }]`. The same push again: no second call.
+- [A] No call for: an id present in `ChatInfo` at connect; a `chat.stateChanged` applied before `chat.list`'s answer; a replayed id; `pendingReviewMode: "ask"`. The focus rule is the relay's, by id for a prompt and a review alike (A4 W2), and A4's relay tests hold it.
 - [A] A `{ kind: "waitingClicked", pendingAskId: "rv1" }` item opens c3 and scrolls to rv1's card once it is drawn.
 - Runs: [A].
 
@@ -1007,7 +1015,7 @@ Every [A] case also checks, at its end:
 
 **T-O9-129 Singular forms at exactly 1 (A-1, O9-P1)**
 - Verifies: E5, A-1 (test-question ruling, SQ4: every counted string has a singular form, used at exactly 1).
-- [A] Each counted string at 1 shows A-1's form, and at 2 its plural: B-4a (T-O9-76); V-7 `1 file` and `and 1 more` (a section with one path; a reason with `omitted: 1`); G-12 `1 call` (`completionJudge.calls: 1`); G-9 `after 1 failed run`; I-3's passed line with one changed path; I-5 `1 ignored file copied, <size>` and `and 1 more not listed`; I-8 `1 item left out by the copy limits`.
+- [A] Each counted string at 1 shows A-1's form, and at 2 its plural: B-4a (T-O9-76); V-7 `1 file` (a section with one path) and V-7a `and at least 1 more` (a reason with `omitted: 1`); G-12 `1 call` (`completionJudge.calls: 1`); G-9 `after 1 failed run`; I-3's passed line with one changed path; I-5 `1 ignored file copied, <size>` and `and 1 more not listed`; I-8 `1 item left out by the copy limits`.
 - [A] G-3#2 at `failedRuns: 1` (T-O9-99) and A4 U1's `1 call` on the Agent and Judge lines are unchanged.
 - Runs: [A].
 
