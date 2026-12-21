@@ -29,7 +29,7 @@ pub const GATE_FAILURE_FIELD: &str = "gateFailure";
 /// The `log.jsonl` record of one returned provider call (O5 D3).
 pub const COMPLETION_CALL_TYPE: &str = "completionJudgeCall";
 /// The tool line of a run layer 5 failed (O0-P).
-pub const COMPLETION_DISPLAY: &str = "checks failed: completion review";
+pub const COMPLETION_DISPLAY: &str = "checks failed: completion judge";
 
 /// Layer 5's answer, as the review floor gets it (O5 H5).
 #[derive(Debug, Clone, PartialEq, Eq)]
