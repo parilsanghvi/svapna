@@ -8,6 +8,7 @@ mod gate;
 mod permission;
 mod project;
 mod project_config;
+mod review;
 mod secret;
 mod version;
 mod workspace;
@@ -63,6 +64,10 @@ pub use project_config::{
     ProjectConfigGetParams, ProjectConfigGetResult, ProjectConfigProposal, ProjectConfigSetParams,
     ProjectConfigSetResult, ProjectConfigState, ProjectConfigStatusParams, ProposedCheck,
     ReviewLevel,
+};
+pub use review::{
+    AgentReview, ReviewAnswer, ReviewAnswerParams, ReviewCardTask, ReviewDetail, ReviewReason,
+    ReviewRow, ReviewSection, ReviewSectionKind, TaskReview,
 };
 pub use secret::Secret;
 pub use version::{BuildVersion, DaemonAge, daemon_age};
@@ -159,6 +164,8 @@ pub mod method {
     pub const TASK_BRING_BACK: &str = "task.bringBack";
     /// Answers a pending gate card (O3 P4).
     pub const GATE_ANSWER: &str = "gate.answer";
+    /// Answers a pending review card (O6 P3).
+    pub const REVIEW_ANSWER: &str = "review.answer";
     /// Acknowledges a project's Auto risk notice (A3 M5).
     pub const AUTO_NOTICE_ACKNOWLEDGE: &str = "autoNotice.acknowledge";
     /// The notification of a project's acknowledged notice version (A3 M5).

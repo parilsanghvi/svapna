@@ -484,6 +484,8 @@ export function applyEvent(
     case "gateCard":
     case "gateCardAnswered":
     case "onboardingProposal":
+    case "reviewCard":
+    case "reviewCardAnswered":
       return v;
   }
 }

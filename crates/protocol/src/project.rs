@@ -173,7 +173,7 @@ pub enum InvalidParamsReason {
     ReadOnly,
     /// `task.bringBack`: the chat has no finished task waiting to be brought back (P2.8 H3).
     NoTaskToBringBack,
-    /// `gate.answer`: the card is not the chat's pending one (O3 P4).
+    /// `gate.answer`, `review.answer`: the card is not the chat's pending one (O3 P4, O6 A2).
     UnknownCard,
     /// `autoNotice.acknowledge`: the version is not the current notice's (A3 M5).
     StaleNotice,
@@ -195,6 +195,10 @@ pub enum InvalidParamsReason {
     OnboardingChat,
     /// `onboarding.start`: the project already has an active onboarding chat (O7 G2).
     OnboardingRunning,
+    /// `review.answer`: Bring back at `inspect` without every flagged section, or the diff, opened (O6 A2).
+    SectionsNotOpened,
+    /// `review.diff`: the path is not one the card's change lists (O6 P4).
+    UnknownPath,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).
