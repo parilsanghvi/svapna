@@ -49,8 +49,14 @@ enum Tasks {
     Closed,
 }
 
-/// Restarts twice on `image`: the records added once, with none by the second start, no request, no `onboardingEnded`, `chat.resume` refused, and a new start accepted.
-async fn after(l: &L, image: Root, chat: &str, kept: &[Value], row: &str) -> (Vec<Value>, bool) {
+/// Restarts twice on `image`: the records added once, with none by the second start, no request, no `onboardingEnded`, `chat.resume` refused, and a new start accepted; also whether a task is open, and the workspace's state.
+async fn after(
+    l: &L,
+    image: Root,
+    chat: &str,
+    kept: &[Value],
+    row: &str,
+) -> (Vec<Value>, bool, String) {
     let d = revive(l, image, Vec::new());
     drop(d.ready().await);
     let first = d.messages(chat);
@@ -69,7 +75,8 @@ async fn after(l: &L, image: Root, chat: &str, kept: &[Value], row: &str) -> (Ve
     let (again, _) = ob(&mut c, &l.w.repo).await;
     ended(&d, &again).await;
     assert_eq!(d.tt.model_requests().len(), 1, "{row}: the new run's call");
-    (first[kept.len()..].to_vec(), open)
+    let made = ws(&d, chat).expect("a workspace");
+    (first[kept.len()..].to_vec(), open, made)
 }
 
 /// The place just after the `n`th record (from 1) that `f` holds for.
@@ -110,7 +117,7 @@ async fn t77_kill_points_of_a_proposal() {
 
     for (row, keep) in [("afterCloneReady", 0), ("afterListingNote", 1)] {
         let image = cut(&l, &chat, keep, Tasks::None);
-        let (added, open) = after(&l, image, &chat, &all[..keep], row).await;
+        let (added, open, _) = after(&l, image, &chat, &all[..keep], row).await;
         assert_eq!(kinds(&added), ["error"], "{row}");
         assert_eq!(added[0]["kind"], RESTART, "{row}");
         assert!(added[0].get("taskId").is_none(), "{row}: {}", added[0]);
@@ -124,7 +131,7 @@ async fn t77_kill_points_of_a_proposal() {
     ];
     for (row, keep, not_run) in rows {
         let image = cut(&l, &chat, keep, Tasks::Open);
-        let (added, open) = after(&l, image, &chat, &all[..keep], row).await;
+        let (added, open, _) = after(&l, image, &chat, &all[..keep], row).await;
         interrupted(&added, not_run, row);
         assert!(open, "{row}: the task stays open");
     }
@@ -138,7 +145,7 @@ async fn t77_kill_points_of_a_proposal() {
     ];
     for (row, keep) in rows {
         let image = cut(&l, &chat, keep, Tasks::Open);
-        let (added, open) = after(&l, image, &chat, &all[..keep], row).await;
+        let (added, open, _) = after(&l, image, &chat, &all[..keep], row).await;
         assert_eq!(kinds(&added), kinds(&all[keep..]), "{row}: {added:#?}");
         for (a, b) in added.iter().zip(&all[keep..]) {
             let same = [
@@ -157,7 +164,7 @@ async fn t77_kill_points_of_a_proposal() {
     }
     let row = "afterTaskFinished";
     let image = cut(&l, &chat, all.len(), Tasks::Closed);
-    let (added, open) = after(&l, image, &chat, &all, row).await;
+    let (added, open, _) = after(&l, image, &chat, &all, row).await;
     assert!(added.is_empty() && !open, "{row}: {added:#?}");
 }
 
@@ -173,13 +180,13 @@ async fn t77_kill_points_of_the_limit() {
     let row = "afterLastCallNote";
     let keep = nth(&all, 1, |r| r["kind"] == "onboardingLastCall");
     let image = cut(&l, &chat, keep, Tasks::Open);
-    let (added, open) = after(&l, image, &chat, &all[..keep], row).await;
+    let (added, open, _) = after(&l, image, &chat, &all[..keep], row).await;
     interrupted(&added, 0, row);
     assert!(open, "{row}");
     let row = "afterLimitError";
     let keep = nth(&all, 1, |r| kind(r) == "error");
     let image = cut(&l, &chat, keep, Tasks::Open);
-    let (added, open) = after(&l, image, &chat, &all[..keep], row).await;
+    let (added, open, _) = after(&l, image, &chat, &all[..keep], row).await;
     assert_eq!(kinds(&added), ["taskState"], "{row}");
     assert_eq!(
         (&added[0]["state"], &added[0]["reason"]),
@@ -265,10 +272,44 @@ async fn killed_preparing(l: &L) -> (Root, String) {
 async fn t78_killed_while_preparing() {
     let l = L::new("t78");
     let (image, chat) = killed_preparing(&l).await;
-    let (added, open) = after(&l, image, &chat, &[], "afterCreated").await;
-    assert_eq!(kinds(&added), ["error"], "H10's record");
+    let (added, open, made) = after(&l, image, &chat, &[], "afterCreated").await;
+    never_started(&added, open);
+    assert_eq!(made, "failed", "P2.2 Y9");
+}
+
+#[track_caller]
+fn never_started(added: &[Value], open: bool) {
+    assert_eq!(kinds(added), ["error"], "H10's record");
     assert_eq!(added[0]["kind"], RESTART);
+    assert!(added[0].get("taskId").is_none(), "{}", added[0]);
     assert!(!open, "no task");
+}
+
+/// Changes the chat's `workspace.json` in a killed home.
+fn reseed(image: &Root, chat: &str, change: impl FnOnce(&mut Value)) {
+    let file = image.path.join("chats").join(chat).join("workspace.json");
+    let bytes = std::fs::read(&file).expect("workspace");
+    let mut record: Value = serde_json::from_slice(&bytes).expect("json");
+    change(&mut record);
+    std::fs::write(&file, record.to_string()).expect("the record");
+}
+
+/// T-O7-78 (seeded with O2's `installing` stage, the one clone a restart makes `ready`): the chat still gets one `interruptedByRestart` and never starts (H10, G4).
+#[tokio::test]
+async fn t78_ready_after_the_restart() {
+    let l = L::new("t78r");
+    let mut c = l.d.ready().await;
+    l.d.tt.push(pr(&pv()));
+    let (chat, _) = ob(&mut c, &l.w.repo).await;
+    ended(&l.d, &chat).await;
+    let image = cut(&l, &chat, 0, Tasks::None);
+    reseed(&image, &chat, |r| {
+        r["state"] = json!("preparing");
+        r["stage"] = json!("installing");
+    });
+    let (added, open, made) = after(&l, image, &chat, &[], "installing").await;
+    never_started(&added, open);
+    assert_eq!(made, "ready", "O2 R2");
 }
 
 /// T-O7-78 (seeded): a chat with no records whose clone had ended `failed` gets no error at a restart (H10).
@@ -276,11 +317,8 @@ async fn t78_killed_while_preparing() {
 async fn t78_failed_clone_needs_no_error() {
     let l = L::new("t78f");
     let (image, chat) = killed_preparing(&l).await;
-    let file = image.path.join("chats").join(&chat).join("workspace.json");
-    let bytes = std::fs::read(&file).expect("workspace");
-    let mut record: Value = serde_json::from_slice(&bytes).expect("json");
-    record["state"] = json!("failed");
-    std::fs::write(&file, record.to_string()).expect("failed");
-    let (added, _) = after(&l, image, &chat, &[], "failed").await;
+    reseed(&image, &chat, |r| r["state"] = json!("failed"));
+    let (added, _, made) = after(&l, image, &chat, &[], "failed").await;
     assert!(added.is_empty(), "{added:#?}");
+    assert_eq!(made, "failed");
 }

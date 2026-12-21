@@ -31,6 +31,8 @@ PR2's cases are in `crates/daemon/tests/o7`, over the pipe with an in-process da
 - A kill is a copy of the home taken at that moment. The kill points with no hold are cut from a finished run's own records.
 - T-O7-11 e's failed write is the chat's `messages.jsonl`, locked while its clone is held.
 - T-O7-22 b holds the Stop inside the turn's first call, through P1.5's tool hook, not before its second.
+- T-O7-78's clone that ends `ready` is seeded with O2's `installing` stage: a restart makes no other clone `ready`, and no onboarding clone has that stage.
+- T-O7-15's install writes a marker file, in place of SPY-SHELL, and each chat's `log.jsonl` and `workspace.json` show whether an install and a copy ran.
 - T-O7-03's merge-base checks were made once by git on 21 Dec: no O7 commit touches `system.md`, the workspace members or the known config keys, and in `svapna-policy` they only make the secret-path helper public.
 
 Not automated, because the daemon has no seam for them:
@@ -40,7 +42,6 @@ Not automated, because the daemon has no seam for them:
 - A clone that ends `damaged` or `readOnly` after G2 passed (T-O7-11 b, c).
 - `afterProposalResult` and `afterProposalEvent` held live (T-O7-81), and `beforeAttempt#2` (T-O7-41).
 - The settings page's fallback to the newest chat's folder when the project's path is gone (T-O7-14 b): the app picks that folder.
-- O2's install (T-O7-15), which isn't on this branch: that half goes with whichever of the two merges second.
 
 ## Conventions used by every case
 
@@ -271,7 +272,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 **T-O7-15 The onboarding clone: copy-in kept, no install, no ignored copy**
 - Verifies: G6, N8, O7-A13 (last sentence), O7-Q9, O2 F4 and O2-A17.
 - [I] git, SPY-SHELL. Project CFG(`install = "node mk.js install CANARY-I"`, `copyIgnored = [".env.local", "cache/**"]`) on R (a re-run). Start OB: SEAM-CLONE reports O2's install and copy steps were not entered; SPY-SHELL records no launch; MK holds no `install` marker; the clone has no `.env.local` and no `cache/`; it does hold the uncommitted `src/b.js` edit and the new `src/new.js` (P2.2 W), and the listing names `src/new.js`.
-- [I] SEAM-PR "O2 merged": a plain chat of the same project gets the install marker and both copied paths. SEAM-PR "before O2": that row skips with a printed reason.
+- [I] Control: a plain chat of the same project gets the install marker and both copied paths.
 - Runs: [I].
 
 ---
@@ -433,6 +434,9 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 | e | `rf(x)`, `PR(PBAD)` | NR-L, `error` | stop `onboardingLimit` |
 | f | `rf(x)`, `rf(y)` | NR-L, NR-L | stop |
 | g | `PR(PBAD)`, `PR(PBAD2)` | `error`, `error` | stop |
+| h | `PR(PBAD)`, after the same refused `PR(PBAD)` on calls 6 and 7 | `error` | stop `repeatedToolFailure` with R9's copy for other stops, `END(stopped, 8)` |
+| i | `PR(PBAD)` three times | `error` each | as row h |
+| j | `PR(PBAD)`, after the same on call 7 only; or `PR(PBAD2)`, after `PR(PBAD)` on calls 6 and 7 | `error` | stop `onboardingLimit` |
 
 - [I] Rows a and e again on a last call made by Waiting (call 3 `say`, call 4 the turn): the same results.
 - In every row no read runs (SEAM-SANDBOX), and no request follows turn 8.
@@ -723,8 +727,8 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 ## Protocol (P)
 
 **T-O7-70 Types, names and the generated TypeScript**
-- Verifies: P2 to P5, O7-A16 (last sentence), L4.
-- [S] `svapna-protocol` exports `ChatKind`, `ProjectConfigProposal`, `ProposedCheck` (exactly `name` and `command`), `onboarding.start`'s params and result, `onboardingProposal`, `HarnessNoteKind`'s `onboardingListing` and `onboardingLastCall`, `StopReason`'s `onboardingLimit` and `InvalidParamsReason`'s `onboardingChat` and `onboardingRunning`; the generated TypeScript in `app/src/generated/` is fresh (P1.0's check), with `install: string | null`. No name `modelCallCap` appears anywhere, and T-P1.4-133 still passes.
+- Verifies: P2 to P6, O7-A16 (last sentence), L4.
+- [S] `svapna-protocol` exports `ChatKind`, `ProjectConfigProposal`, `ProposedCheck` (exactly `name` and `command`), `onboarding.start`'s params and result, `onboardingProposal`, `HarnessNoteKind`'s `onboardingListing` and `onboardingLastCall`, `StopReason`'s `onboardingLimit` and `InvalidParamsReason`'s `onboardingChat` and `onboardingRunning`, and `ShellName`; the generated TypeScript in `app/src/generated/` is fresh (P1.0's check), with `install: string | null`. No name `modelCallCap` appears anywhere, and T-P1.4-133 still passes.
 - [U] Each new value serialises to the spelling above, and `ProjectConfigProposal` round-trips through JSON.
 - Runs: [S] + [U].
 
@@ -734,6 +738,11 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - [S] `PROTOCOL_VERSION` is 10: V2.3's stack raises it once, and O1 did (as O3's tests doc says); `crates/protocol/tests/protocol.rs` pins it. No latest-only notification key is added. No new notification method exists.
 - [R] The PR lists every new wire name and on-disk field (P2.4 PR1).
 - Runs: [I] + [S] + [R].
+
+**T-O7-82 `chat.list` names the shell**
+- Verifies: P2 (`shell`), X3, P2.3 B2 and B3.
+- [I] GB: `chat.list` answers `shell: "gitBash"`, to a second client too, and an OB's listing note names Git Bash. The daemon is restarted on the same home with SEAM-SHELL `powershell`: `"powershell"`, and a new OB's note names PowerShell, so nothing was stored. Restarted with no shell found: the result has no `shell`.
+- Runs: [I].
 
 ---
 
@@ -781,7 +790,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 | Kill point | After restart |
 | --- | --- |
-| `afterCreated` (clone `preparing`) | the clone is a failed attempt (P2.2 Y9); the run never starts; one `error` `interruptedByRestart`, no task |
+| `afterCreated` (clone `preparing`) | one `error` `interruptedByRestart`, no task, stored before the clone is marked a failed attempt (P2.2 Y9); the run never starts |
 | `afterCloneReady` | the same |
 | `afterListingNote` (no task record) | never started (H10): one `error` `interruptedByRestart` with no task; no task record is written; never resumed |
 | `afterTaskOpened` | `interruptedByRestart`, `taskState stopped`, task open |
@@ -799,6 +808,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 **T-O7-78 A chat that never started, across restarts**
 - Verifies: H10, H6, G5, O7-A13 ("after a restart that left a chat unstarted, a new start is accepted"), O7-A14 (third sentence).
 - [K] OB killed at `afterCreated`. Restart 1: one `error` `interruptedByRestart` with no task; the clone is a failed attempt (P2.2 Y9) and no request is made. Restart 2: still exactly one such `error`. A new start for R is accepted.
+- [IS] A seeded OB with no records whose clone the restart makes `ready` (O2 R2's cut-off install): the same one `error`, and it never starts (H10, G4).
 - [IS] A seeded OB whose clone ended `failed` and which has no records: after restart, no `error` is added (the chat shows its workspace state).
 - Runs: [K] + [IS].
 
@@ -815,7 +825,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O7-79 Where each case runs**
 - Verifies: PR1, PR2, PR3.
-- [R] PR1's cases (the run mode, D, T, X, H1 and the protocol types) run at the loop level on P1.3's fake provider in `crates/agent/tests/o7`, with O0-P's texts imported as constants and their bytes pinned. PR2's cases (G, H2 to H7, G6's skip, the relay and the protocol version) run in `crates/daemon/tests/o7`. T-O7-15's O2 row lives in whichever of O2 and O7 PR2 merges second. C and W's form behaviour are O9b's (PR3).
+- [R] PR1's cases (the run mode, D, T, X, H1 and the protocol types) run at the loop level on P1.3's fake provider in `crates/agent/tests/o7`, with O0-P's texts imported as constants and their bytes pinned. PR2's cases (G, H2 to H7, G6's skip, the relay and the protocol version) run in `crates/daemon/tests/o7`. T-O7-15's install row is in PR2, since O2 merged first. C and W's form behaviour are O9b's (PR3).
 - Runs: [R].
 
 ---
@@ -831,7 +841,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 ## Count
 
-81 cases, T-O7-01 to T-O7-81. [U]: 01, 02, 26, 32, 34, 35, 44, 56, 58, 59, 61, 70, 80 (some with other parts). [P]: 58, 62. [I] or [IS]: 03 to 41, 46 to 57, 59 to 78, 80, 81. [L]: 42 to 45, 47. [K]: 73, 76, 77, 78. [S]: 02, 03, 24, 54, 64, 69, 70, 71. [R] parts: 03, 06, 24, 54, 61, 69, 71, 79.
+82 cases, T-O7-01 to T-O7-82. [U]: 01, 02, 26, 32, 34, 35, 44, 56, 58, 59, 61, 70, 80 (some with other parts). [P]: 58, 62. [I] or [IS]: 03 to 41, 46 to 57, 59 to 78, 80 to 82. [L]: 42 to 45, 47. [K]: 73, 76, 77, 78. [S]: 02, 03, 24, 54, 64, 69, 70, 71. [R] parts: 03, 06, 24, 54, 61, 69, 71, 79.
 
 ## Coverage map (spec clause to cases)
 
@@ -845,7 +855,7 @@ H1: 04, 74. H2: 16. H3: 17. H4: 18. H5: 19, 20, 36. H6: 21, 76, 77, 78. H7: 12, 
 
 R1: 24, 65. R2: 25. R3: 26, 28. R4: 27. R5: 29, 30, 31. R6: 32, 33, 35. R7: 29, 31, 35. R8: 33, 34, 35. R9: 29, 31, 36, 37, 38, 39, 40, 63, 77, 81. R10: 41.
 
-X1: 42. X2: 42, 43, 44, 45. X3: 46, 65. X4: 46.
+X1: 42. X2: 42, 43, 44, 45. X3: 46, 65, 82. X4: 46.
 
 D1: 47, 48. D2: 48, 50. D3: 49, 50, 51. D4: 47, 49, 50, 52 (engine deny keeps P2.4's result: 50 a). D5: 47, 49, 50, 74. D6: 50, 51.
 
@@ -853,7 +863,7 @@ T1: 53. T2: 54, 60, 63. T3: 54, 55, 59. T4: 56, 57, 58, 59, 62. T5: 60, 66. T6: 
 
 W1: 64, 68. W2: 67. W3: 66, 68. W4: 68. W5: O9b (not here).
 
-P1: 05, 07. P2: 04, 69, 70. P3: 07, 29, 31, 46, 70. P4: 36, 60, 63. P5: 54, 70. P6: 71.
+P1: 05, 07. P2: 04, 69, 70, 82. P3: 07, 29, 31, 46, 70. P4: 36, 60, 63. P5: 54, 70. P6: 70, 71.
 
 E1: 36, 72, 77, 81. E2: 04. E3: 73. E4: 75.
 
