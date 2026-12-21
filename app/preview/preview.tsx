@@ -4,6 +4,7 @@ import type { ChatEvent } from "../src/generated/ChatEvent";
 import type { ChatInfo } from "../src/generated/ChatInfo";
 import type { ChatWorkspaceParams } from "../src/generated/ChatWorkspaceParams";
 import type { ProjectConfig } from "../src/generated/ProjectConfig";
+import type { ProjectConfigProposal } from "../src/generated/ProjectConfigProposal";
 import type { ProjectConfigStatusParams } from "../src/generated/ProjectConfigStatusParams";
 import type { RulesListResult } from "../src/generated/RulesListResult";
 import type { HelloResult } from "../src/generated/HelloResult";
@@ -54,8 +55,31 @@ function info(
 
 const busy = ["chat", "shell", "running"].includes(scenario);
 
-const chats: ChatInfo[] =
-  scenario === "empty" || scenario === "key"
+const onboarding = ["setup", "onboarding", "draft", "form"].some((s) =>
+  scenario.startsWith(s),
+);
+
+const chats: ChatInfo[] = onboarding
+  ? [
+      info("c1", "E:\\svapna", "idle", "2026-12-06T17:40:00Z"),
+      ...(scenario === "setup"
+        ? []
+        : [
+            info(
+              "ob",
+              "E:\\svapna",
+              scenario === "onboarding"
+                ? "running"
+                : scenario === "onboarding-limit"
+                  ? "stopped"
+                  : "idle",
+              "2026-12-06T17:30:00Z",
+              { kind: "onboarding" as const, lastSeq: 6, mode: "ask" },
+            ),
+          ]),
+      info("c2", "E:\\svapna", "idle", "2026-12-05T11:02:00Z"),
+    ]
+  : scenario === "empty" || scenario === "key"
     ? []
     : [
         info(
@@ -101,6 +125,65 @@ fn backoff(attempt: u32, retry_after: Option<Duration>) -> Duration {
 \`\`\`
 
 I'll make the edit now. See [the RFC](https://www.rfc-editor.org/rfc/rfc9110#field.retry-after).`;
+
+const PROPOSAL: ProjectConfigProposal = {
+  test: [
+    { name: "unit", command: "cargo test --workspace" },
+    { name: "app", command: "pnpm --dir app test" },
+  ],
+  constraint: [
+    {
+      name: "lint\u202E",
+      command: "cargo clippy --all-targets -- -D warnings",
+    },
+  ],
+  testFiles: ["**/tests/**", "app/src/tests/**"],
+  checkConfig: ["clippy.toml"],
+  criticalPaths: ["crates/policy/**"],
+  install: "pnpm --dir app install --frozen-lockfile",
+  copyIgnored: [".env"],
+};
+
+function onboardingEvents(): ChatEvent[] {
+  const start: ChatEvent[] = [
+    { type: "taskState", taskId: "t9", state: "running" },
+    {
+      type: "harnessNote",
+      taskId: "t9",
+      kind: "onboardingListing",
+      text: "src/main.rs",
+    },
+  ];
+  if (scenario === "onboarding") {
+    return start;
+  }
+  const lastCall: ChatEvent = {
+    type: "harnessNote",
+    taskId: "t9",
+    kind: "onboardingLastCall",
+    text: "Finish now.",
+  };
+  return scenario === "onboarding-limit"
+    ? [
+        ...start,
+        lastCall,
+        {
+          type: "error",
+          kind: "onboardingLimit",
+          message: "The setup run ended without a proposal.",
+        },
+      ]
+    : [
+        ...start,
+        lastCall,
+        {
+          type: "onboardingProposal",
+          taskId: "t9",
+          callId: "k9",
+          proposal: PROPOSAL,
+        },
+      ];
+}
 
 function events(): ChatEvent[] {
   const list: ChatEvent[] = [
@@ -340,6 +423,23 @@ const CONFIG: ProjectConfig = {
   reviewMinimum: "auto",
 };
 
+const NO_CONFIG: ProjectConfig = {
+  test: [],
+  constraint: [],
+  criteria: "",
+  testFiles: [],
+  checkConfig: [],
+  criticalPaths: [],
+  copyIgnored: [],
+  install: "",
+  defaultMode: "ask",
+  gateRetries: 2,
+  escalation: "ask",
+  reviewMinimum: "auto",
+};
+
+const firstRun = onboarding && scenario !== "form-again";
+
 const CONFIG_STATUS: ProjectConfigStatusParams = {
   projectId: PROJECT,
   state:
@@ -348,8 +448,8 @@ const CONFIG_STATUS: ProjectConfigStatusParams = {
       : scenario === "settings-held" || scenario === "held"
         ? "changedOutside"
         : "ok",
-  exists: true,
-  hash: "h1",
+  exists: !firstRun,
+  hash: firstRun ? null : "h1",
   file: "E:\\svapna-home-dev\\projects\\p1.config.toml",
   changes: [
     {
@@ -478,16 +578,28 @@ class MockRelay implements Relay {
   }
 
   daemonRequest(method: AllowedMethod, params: object): Promise<unknown> {
+    console.debug("relay", method, JSON.stringify(params));
     switch (method) {
       case "chat.list":
-        return Promise.resolve({ chats, autoAvailability: "on" });
+        return Promise.resolve({
+          chats,
+          autoAvailability: "on",
+          shell: "gitBash",
+        });
       case "provider.hasKey":
         return Promise.resolve({ hasKey: scenario !== "key" });
       case "projectConfig.get":
         return Promise.resolve({
           status: CONFIG_STATUS,
-          config: CONFIG_STATUS.state === "unreadable" ? null : CONFIG,
+          config:
+            CONFIG_STATUS.state === "unreadable"
+              ? null
+              : firstRun
+                ? NO_CONFIG
+                : CONFIG,
         });
+      case "projectConfig.set":
+        return Promise.resolve({ hash: "h2" });
       case "rules.list":
         return Promise.resolve(RULES);
       case "chat.subscribe":
@@ -500,12 +612,17 @@ class MockRelay implements Relay {
   }
 
   private subscribe(chatId: string): { lastSeq: number } {
-    if (chatId !== "c1") {
+    if (chatId !== (onboarding ? "ob" : "c1")) {
       return { lastSeq: 0 };
     }
-    const list = events();
-    const state =
-      scenario === "stopped" ? "stopped" : busy ? "running" : "idle";
+    const list = onboarding ? onboardingEvents() : events();
+    const state = onboarding
+      ? (chats.find((c) => c.chatId === "ob")?.state ?? "idle")
+      : scenario === "stopped"
+        ? "stopped"
+        : busy
+          ? "running"
+          : "idle";
     window.setTimeout(() => {
       this.push([
         note("chat.workspace", {
@@ -681,13 +798,19 @@ const store = new AppStore(new MockRelay());
 createRoot(root).render(<App store={store} />);
 if (!["empty", "key", "died"].includes(scenario)) {
   window.setTimeout(() => {
-    store.openChat(query.get("chat") ?? "c1");
+    const chat = /^(onboarding|draft|form)/.test(scenario) ? "ob" : "c1";
+    store.openChat(query.get("chat") ?? chat);
   }, 60);
 }
 if (scenario === "delete") {
   window.setTimeout(() => {
     store.askDelete("c2");
   }, 200);
+}
+if (scenario.startsWith("form")) {
+  window.setTimeout(() => {
+    store.openDraft("c1", { chatId: "ob", seq: 4, proposal: PROPOSAL });
+  }, 300);
 }
 if (scenario.startsWith("settings")) {
   window.setTimeout(() => {

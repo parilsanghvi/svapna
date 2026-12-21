@@ -59,7 +59,9 @@ function dropItem(edits: FormEdits, id: string): FormEdits {
 function CheckText({ check }: { check: ProjectCheck }) {
   return (
     <span className="draft-text">
-      <Escaped text={check.name} oneLine />
+      <span>
+        <Escaped text={check.name} oneLine />
+      </span>
       <code>
         <Escaped text={check.command} oneLine />
       </code>
@@ -131,6 +133,7 @@ function ItemRow({
         <button
           type="button"
           className="ghost"
+          data-focus="edit"
           aria-expanded={open}
           onClick={() => {
             setEditing(!open);
@@ -369,7 +372,7 @@ function DraftTexts({
           text={<PlainText text={text} />}
           error={list === "install" ? null : errorAt(`${list}[${String(i)}]`)}
           onRemove={() => {
-            focus("add");
+            focus("add", "edit");
             edit((edits) => removeBase(edits, list, text));
           }}
         />
@@ -409,7 +412,7 @@ function DraftTexts({
         );
       })}
       {list !== "install" && <FieldError text={errorAt(list)} />}
-      {(list !== "install" || items.length === 0) && (
+      {(list !== "install" || items.length + base.length === 0) && (
         <AddOwn list={list} edit={edit} focus={focus} />
       )}
     </div>
