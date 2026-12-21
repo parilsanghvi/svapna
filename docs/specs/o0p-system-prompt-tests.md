@@ -107,12 +107,12 @@ Case ids are T-O0P-01 to T-O0P-22.
 - Steps: three turns in a row of `finr("done", { level: "approve", reason: " " })`.
 - Expected: the run stops with `layer1RetriesExhausted` after 3 requests, and the task is still open with no commit.
 
-**T-O0P-15 A valid review is stored and does nothing yet**
+**T-O0P-15 A valid review is stored and counts only in the task's review**
 - Verifies: 3a (last line), O6 P9, O6-Q4.
 - Pre: [D] git, GB. AA.
 - Rows: a. `finr("done", OK-REV)`; b. `"review": null`; c. no `review`.
 - Steps: turn 1 `calls([wr(src/x.txt, "x\n"), <row>])`; then a new message and `say("ok")`.
-- Expected: every row closes the same way: CLOSED(T, agent, done, [src/x.txt added]), and the `taskFinished` record and the `finish_task` result are the same in all three, ids and times aside. The stored `finish_task` call holds its arguments exactly as sent, `review` included. The next message opens a new task.
+- Expected: every row closes the same way: CLOSED(T, agent, done, [src/x.txt added]), and the `taskFinished` record and the `finish_task` result are the same in all three, ids and times aside. Since O6 (I3, D1, D2; 21 Dec) row a's stored review differs from the others by the agent's argument, its `agent` reason and its level, and by nothing else. The stored `finish_task` call holds its arguments exactly as sent, `review` included. The next message opens a new task.
 
 ## Versions and records
 

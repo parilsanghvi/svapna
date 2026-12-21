@@ -12,6 +12,14 @@ The one item that was waiting on Paril is decided (spec at 2e98519, "Decided by 
 
 **Automated for PR1 (21 Dec)** as the integration target `o6` in `crates/policy/tests/o6/`, against the public API: T-O6-06 to 22, the [S] rows of 01, 03, 04, 14, 18, 20, 21 and 24, and the floor module's half of 85. Changed here: T-O6-15's row for a file of the folder's own name (it matches, as O4's M4 was settled on 19 Dec), T-O6-16's third refused clone root (`C:w`, since `parse_absolute` reads `C:` as the drive's root), T-O6-22's raise-only property (a raised `agent` or `minimum` keeps its row, but its detail is the new level), and the checks against main in T-O6-03 and T-O6-04 read the commit that added the floor. Left for PR2: 01's lab row, 02, 05, 23, 24's daemon rows, 25 to 52, 57 to 74, 77 to 84 and the rest of 85. Left for PR3: 53 to 56, 75 and 76, and every row above that reads `review.diff` or a `pendingReview` field (in 57, 73, 81 and 82 among others).
 
+**Automated for PR2 (21 Dec)** as the integration target `o6` in `crates/daemon/tests/o6/` (T-O6-01, 05, 23 to 27, 29 to 52, 57 to 65, 67 to 74, 77 to 80, 82, 84 and 85), with T-O6-81 in `crates/protocol/tests/o6.rs`; T-O6-14's agent `auto` and T-O6-07's `copiedPathLeftOut` rows are in the policy target. Changed here for the six build questions settled on 21 Dec: T-O6-25, 31 j, 43, 48 and 67. Corrected against the spec: 31 f, 50's `weakenedTests`, 62 c and 69 d, e. Open: 48 c and d's sections (see 48 c). Rows with no test, and why:
+
+- They need a pause inside a close or an answer, which an in-process daemon has no seam for: 24 a on Mark done, 34 a, 36's hold between the floor and P2.8's G7, 58's claim held by a Mark done, 59's look at `refs/svapna/rvBeforeBring` and 62 c. 61 b runs through a crash image instead (69 b).
+- 31 h needs a junction swapped between the commit and the guard. 25's `.envrc` row needs its own allow rule, and the path is in P2.8 G7's table and in the policy target already.
+- The [U] rows of 43 and 62 name private functions; the daemon's cases cover both.
+- 51 e follows from the cap of 500 in each section. 29 i needed a stub from before O5, which has merged. 83 is T-O0P-08 and 09. 02 is each run's own check that no scripted reply is left.
+- 82's version row waits for the merge, when P8 raises `PROTOCOL_VERSION`.
+
 ## Conventions used by every case
 
 ### Where a case runs
@@ -329,6 +337,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 - Rows, each T1 closing on a gate pass with one change: `.githooks/pre-push`, `.husky/pre-commit`, `.vscode/tasks.json`, `.vscode/launch.json`, `.envrc`: each gives `riskyPath:approve[<path>]` and a card (S4).
 - Row hp: the checkout's config has `core.hooksPath = tools/hooks`; T1 adds `tools/hooks/pre-push`: `riskyPath:approve[tools/hooks/pre-push]`. The same change with no `core.hooksPath`: `L(auto)`, brought back.
 - Row hpcase: `core.hooksPath = Tools/Hooks` and T1 adds `tools/hooks/x`: the floor's answer equals P2.8 G7's own `is_risky` answer for that path (one list, O6-Q7); whatever G7 answers, the floor agrees.
+- Row left out (item 31, F2, O2 I12; Fable, 21 Dec): a chat with `copyIgnored = ["secret.log"]`; T1 stops ignoring it and adds `.husky/pre-commit`: `riskyPath`, then `copiedPathLeftOut:approve` with no paths; the next task's card carries that reason once.
 - Row gone: before T1 closes, the test renames the checkout folder away; T1 adds `tools/hooks/x` and `.husky/x`: the close succeeds, the floor uses the fixed names only, so `riskyPath:approve[.husky/x]` and not `tools/hooks/x`; no error reaches the client.
 - Runs: [I].
 
@@ -404,10 +413,11 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
   - c. Same, Close task: the abandoned task's stored floor is `approve` and its mirror holds `surface` and `testFilesAtStart`.
   - d. T1 adds only `tests/new.rs`; Mark done: `surface.flag` `adding`, `L(auto)`, brought back.
   - e. T1 modifies `scripts/check.sh` (CHK's run file inside the clone, so check config by O4 C1); Mark done: `testChange:approve[scripts/check.sh]`.
-  - f. During T1 the agent writes the config file after the user allows it at the always-ask prompt (O3 W3 stores `configEdited` `agentWrite`); T1 edits `src/app.rs`; Mark done: `testChange:approve(agentWrite)`, no `paths` (Q1).
+  - f. During T1 the agent writes the config file after the user allows it at the always-ask prompt (O3 W3 stores `configEdited` `agentWrite`); T1 edits `src/app.rs`; the user acknowledges the file; Mark done: `testChange:approve(agentWrite)` then `testChange:approve(outside)`, no `paths` (Q1; O4 E3: the write changed the hash, so the acknowledgement sets `outside` too).
   - g. During T1 the user edits the config in the app (only `inApp`); Mark done: `L(auto)`, `surface.flag` `weakening` with only `inApp`, brought back.
   - h. Run files from the task's commit: before Mark done the test replaces the work tree's `scripts/` folder with a junction to `TR\elsewhere` (holding a `check.sh`), and T1's changes include `scripts/check.sh` as committed: the guard still classes `scripts/check.sh` as a run file (lexical view of the commit), so `testChange` holds; no file under `TR\elsewhere` is opened (SEAM-GIT and a handle count show none).
   - i. CRO (read-only): Mark done closes with no commit: no O4 call, no `review`, no `surface` written by O6.
+  - j. (item 30, O3 B5; Fable, 21 Dec) A project with `testFiles` and no checks or criteria: the agent's `finish_task` on `tests/a.rs`: as a, with `gate.ran` `false`.
 - Runs: [I].
 
 **T-O6-32 The config: current while ok, acknowledged while held**
@@ -463,6 +473,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 - Pre: [I] git, CK with CFG.
 - Rows: a. T1 edits `src/auth/login.rs`: `taskFinished.review.level` `inspect`; CARD([T1], inspect, [`criticalPath:inspect[src/auth/login.rs]`], [criticalPaths*]) with `criticalPaths` flagged; NOWRITE; `tasks.jsonl` holds no `bringBackStarted`, `broughtBack` or `bringBackHeld` for T1. b. T1 adds `.husky/pre-commit`: CARD([T1], approve, [`riskyPath:approve[.husky/pre-commit]`], [riskyPaths]) with nothing flagged; no `bringBackHeld` record; NOWRITE.
 - [I] In both rows the clone's branch still holds T1's commit (P2.2 log), and `ChatInfo.pendingReviewId` is the card's id.
+- [I] Row twice (item 35, S4; Fable, 21 Dec): the step run again for the same close (Bring back now, then a restart) stores no second card.
 - Runs: [I].
 
 **T-O6-39 Which tasks are waiting**
@@ -507,7 +518,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 - [U] or [I] (per the API note): stored floors F1 = `criticalPath:inspect[src/auth/token.rs]`, `minimum:approve(approve)`, `agent:approve(approve)`, `layerNotRun:approve(tests)`; F2 = `criticalPath:inspect[src/auth/login.rs]`, `minimum:approve(approve)`, `agent:inspect(inspect)`, `layerNotRun:approve(constraints)`; whole change `criticalPath:inspect[src/auth/login.rs, src/auth/token.rs]`, `minimum:approve(approve)`.
 - Expected union: `L(inspect)`, reasons in table order: `criticalPath:inspect[src/auth/login.rs, src/auth/token.rs]` (united, change order, no duplicate), `layerNotRun:approve(tests)`, `layerNotRun:approve(constraints)`, one `agent:inspect(inspect)` (the highest any task asked), one `minimum:approve(approve)`.
 - [U] Stored `struggle:approve(failedRuns)` in two tasks: one reason. `judge(disputed)` in one task and `judge(couldNotRun)` in another: two reasons, `disputed` first.
-- [U] 60 critical paths stored in F1, 60 others in F2, none in the whole change (list edited since): one `criticalPath` reason with 100 paths in change order and `omitted: 20`.
+- [U] 60 critical paths stored in F1, 60 others in F2, none in the whole change (list edited since): one `criticalPath` reason with 100 paths in change order and `omitted: 20`. The same 150 paths stored in both as 100 named and 50 omitted: 100 named and `omitted: 50`, never 100 (item 34; Fable, 21 Dec).
 - [U] A path stored in F1's `riskyPath` reason that the whole change no longer touches (T2 reverted it) stays in the union reason (U2: "a stored path that explains a held task's level stays").
 - Runs: [U] or [I].
 
@@ -556,7 +567,8 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 - Pre: [I] git, CK with CFG.
 - Steps: T1 edits `src/app.rs`; P2.8 holds it `changedSince` (floor `auto`). The user adds `src/app.rs` to `criticalPaths`; Bring back now stores card C at `inspect`. Rows: a. The user presses Keep on C, then removes `src/app.rs` from `criticalPaths`; T2 edits `src/util.rs` and closes done. b. C left pending, the user removes the critical path, then T2 closes done.
 - Expected in both rows: the union over [T1, T2] takes C's level and reasons (U2's third term), so it is `inspect` with `criticalPath:inspect[src/app.rs]` though today's list no longer matches; T2's close stores a card over [T1, T2] at `inspect` and writes nothing (NOWRITE); `pendingReviewId` is that card's.
-- Row c: as b, but instead of T2 the user presses Bring back now: the fresh computation equals C (tasks, level, reasons, sections, risky paths), so C is kept, the answer is `{ taskIds: [T1], broughtBack: false, reviewCardId: C }`, no new `reviewCard` is stored, NOWRITE. C stays until Bring back (the veto-list cost).
+- Row minimum: the card came from `reviewMinimum = "approve"` alone and the setting is lowered to `auto`; a restart and Bring back now keep the same card.
+- Row c: as b, but instead of T2 the user presses Bring back now: the fresh computation equals C (tasks, level, reasons, sections, risky paths), so C is kept, the answer is `{ taskIds: [T1], broughtBack: false, reviewCardId: C }`, no new `reviewCard` is stored, NOWRITE. C stays until Bring back (the veto-list cost). **Open (21 Dec):** K2 unites `criticalPaths` with the tasks' stored reasons only, not with C's, so the fresh sections differ from C's and U5 stores a new card with the reason and no flagged section; the test pins the level and reasons, not which card or its sections.
 - Row d: as a, then the user answers the new card with Bring back and `opened: ["criticalPaths"]`: BROUGHT([T1, T2], [src/app.rs, src/util.rs]); afterwards T3 on `README.md` closes `auto` and is brought back with no card (no waiting task is named by a card not brought back).
 - [U] `union_floor` with stored floors both `auto`, whole change `auto`, and an unbrought card floor `criticalPath:inspect[src/app.rs]`: `L(inspect)` with that reason. With no unbrought card: `L(auto)`.
 - Runs: [I].
@@ -570,6 +582,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 - Pre: [I] git, CA with CFG.
 - Steps: T1 `fin("first summary", { level: "inspect", reason: "touches auth" })` on `src/auth/login.rs`; T2 Close task on `src/app.rs`; T3 `fin("third")` on `README.md`.
 - Expected: one `reviewCard` with `cardId` unique in the chat, `taskIds = [T1, T2, T3]`, `baseCommit` `c1`, `headCommit` T3's commit, `mode: "auto"`, `level: "inspect"`, `reasons` per U2, `tasks` = `[{ T1, inspect, summary: "first summary", agentReview: { inspect, "touches auth" } }, { T2, auto }, { T3, auto, summary: "third" }]` (T2 has no summary and no `agentReview`), and `sections`; its own `seq` in `messages.jsonl`. The stored card also holds the uncut risky set (empty here), never on the wire (SO). The card carries no copy of the gate strip or judge reasons (they come from `taskFinished.gate`).
+- [I] Row empty (item 33, K1, U4; Fable, 21 Dec): in a clone that began with no commit the card has no `baseCommit`; after its bring-back the next card's is the brought-back commit.
 - Runs: [I].
 
 **T-O6-50 Sections: order, ids, content**
@@ -578,7 +591,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 - Steps: T1 modifies `tests/a.rs` and `src/auth/login.rs`, adds `.husky/pre-commit` and `jest.config.js`, and CHK writes `src/gen.rs` during its run; closes on a gate pass. T2 modifies `tests/b.rs` and then restores it byte for byte, and edits `src/app.rs`.
 - Expected: `sections` in the order `criticalPaths`, `weakenedTests`, `testsAndCheckConfig`, `riskyPaths`, `changedByChecks`, `rest`, each with `id` equal to `kind`:
   - `criticalPaths` `[src/auth/login.rs]`, flagged;
-  - `weakenedTests` `[tests/a.rs]` (T2's `tests/b.rs` is not in the whole change), flagged;
+  - `weakenedTests` `[jest.config.js, tests/a.rs]` (an added check config is a cause too, O4 C1; T2's `tests/b.rs` is not in the whole change), flagged;
   - `testsAndCheckConfig` `[jest.config.js, tests/a.rs]` with O4's classes, not flagged;
   - `riskyPaths` `[.husky/pre-commit]`;
   - `changedByChecks` `[src/gen.rs]`;
@@ -686,7 +699,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 **T-O6-62 The `Answered` trigger consents only to the listed paths**
 - Verifies: A3b, L3, N7, P2.8 G7 and H3.
 - Pre: [I] git, CK with CFG.
-- Rows: a. `Answered([T1], [])` over a change holding `.husky/x` (a seeded crash image where the stored answer's risky set is empty and `.husky/x` is in T1's commit): HELD([T1], riskyPath, [.husky/x]). b. `Answered([T1], [.husky/x])` over the same: brought back. c. P2.8 H3's own click (U5 `auto` branch, after a hold where the risky set came from a hooks path set after an `auto` close): still the yes-or-no consent: brought back (unchanged by O6).
+- Rows: a. `Answered([T1], [])` over a change holding `.husky/x` (a seeded crash image where the stored answer's risky set is empty and `.husky/x` is in T1's commit): HELD([T1], riskyPath, [.husky/x]). b. `Answered([T1], [.husky/x])` over the same: brought back. c. P2.8 H3's own click (U5 `auto` branch): T1 closes `auto` and is held `riskyPath` by a hooks path set after its close; the hooks path is removed again before Bring back now, so the union is `auto`: brought back with P2.8's yes-or-no consent and no card (with the hooks path still set the union has `riskyPath` and a card is stored, T-O6-36).
 - [U] If `apply.rs`'s G7 check is reachable as a function, its table: for `Answered`, a risky path in the consent set passes, one outside holds, and the consent set's letter case is compared as G7 compares paths.
 - Runs: [I] + [U].
 
@@ -722,8 +735,8 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 
 **T-O6-67 Repair order at start**
 - Verifies: R (order), R1.3 of P2.8, P2.5 C7, P2.8 W5, Antigravity 9.
-- Pre: [I] seeded image of one chat, in which: T1's `taskFinished` (floor `approve`) has no mirror; T0's `bringBackStarted` has no closing record (P2.8 W5 case); T2's `reviewAnswered` (`broughtBack`) has no `reviewCardAnswered` and no bring-back record; T3's last waiting `taskFinished` (`inspect`) has no card.
-- Expected after start, in `tasks.jsonl` and `messages.jsonl` order: T1's mirror first (C7), then T0's W5 closing record, then T2's `reviewCardAnswered` (R2), then T2's bring-back records (R1), then T3's card (R3), then P2.8 R1.3's missing events. Every appended event has a fresh increasing `seq`. A second restart appends nothing.
+- Pre: [I] seeded image of one chat, in which: T0's `bringBackStarted` has no closing record (P2.8 W5 case); the `reviewAnswered` (`broughtBack`) over T1 and T2 has no `reviewCardAnswered` and no bring-back record; T3's last `taskFinished` (`inspect`) has no mirror and no card (only a chat's last close can lack its mirror, so T3 has both gaps).
+- Expected after start, in `tasks.jsonl` and `messages.jsonl` order: T3's mirror first (C7), then T0's W5 closing record, then the answer's `reviewCardAnswered` (R2), then its bring-back records (R1), then T3's card (R3), then P2.8 R1.3's missing events. A second image, whose answered bring-back lacks only its closing record and both events, gets `reviewCardAnswered` before `taskBroughtBack`. Every appended event has a fresh increasing `seq`. A second restart appends nothing.
 - Runs: [I].
 
 **T-O6-68 A missing answer event**
@@ -737,6 +750,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 - Pre: [I] git, CK with CFG; T1 adds `.husky/pre-commit` and edits `src/app.rs`; card C; Bring back; killed at `afterReviewCardAnswered` (and again, separately, at `afterReviewAnswered`).
 - Expected: on restart, before any client asks, BROUGHT([T1], [.husky/pre-commit, src/app.rs]) with `.husky/pre-commit` consented from the stored `riskyPaths`; no `reviewCard`, no `pendingReviewId`, no `permissionAsked`.
 - Rows: b. Between the kill and the restart the test sets `core.hooksPath = src` in the checkout: repair holds HELD([T1], riskyPath, [src/app.rs]); no card is stored by repair; Bring back now then stores a card showing `src/app.rs` (U7). c. Killed at P2.8's `bbAfterChecks` after the answer (a `bringBackStarted` exists): R1 does nothing (a bring-back record names T1); P2.8 W5 finishes it.
+- Rows for item 32 (R1, A5, D3; Fable, 21 Dec): d. An answer whose bring-back failed on an I/O error; T2 closes done, its card over [T1, T2] is answered Keep; restart: no record, no event, NOWRITE, and both tasks still wait. e. The same with Bring back on the second card, failing again: the restart brings back [T1, T2] once, from the later answer's tasks and risky paths.
 - Runs: [I].
 
 **T-O6-70 An error in R1 doesn't stop the start**

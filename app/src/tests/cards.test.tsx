@@ -2147,6 +2147,7 @@ describe("L4, N1, N5", () => {
         "projectConfig.set",
         "projectConfig.acknowledge",
         "gate.answer",
+        "review.answer",
       ].sort(),
     );
   });
