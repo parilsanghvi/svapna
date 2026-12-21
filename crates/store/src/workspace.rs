@@ -5,7 +5,9 @@ use std::sync::PoisonError;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use svapna_protocol::{CopyReport, ReadOnlyReason, WorkspaceKind, WorkspaceState};
+use svapna_protocol::{
+    CopyReport, InstallResult, ReadOnlyReason, WorkspaceKind, WorkspaceStage, WorkspaceState,
+};
 
 use crate::chat::whole_file_json;
 use crate::error::StoreError;
@@ -106,6 +108,18 @@ pub struct WorkspaceRecord {
     /// The ignored items copied into the clone, normalised and repo-relative (O2 I12).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copied_items: Option<Vec<String>>,
+    /// `installing` while the project's install runs (O2 D1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<WorkspaceStage>,
+    /// The hash of the config the running install came from, for the record of one cut off (O2 D1, D4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_hash: Option<String>,
+    /// The commit of what the install changed; `None` when there is none (O2 C2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_commit: Option<String>,
+    /// How the install ended, or why it didn't run (O2 P3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install: Option<InstallResult>,
 }
 
 impl WorkspaceRecord {
@@ -131,13 +145,31 @@ impl WorkspaceRecord {
             clone_config: None,
             exclude: None,
             copied_items: None,
+            stage: None,
+            config_hash: None,
+            install_commit: None,
+            install: None,
         }
+    }
+
+    /// Where a chat's work starts with no earlier task commit: the install commit, else the baseline (O2 E1, E2).
+    #[must_use]
+    pub fn start_base(&self) -> Option<&str> {
+        self.install_commit
+            .as_deref()
+            .or(self.baseline_commit.as_deref())
     }
 
     /// The format version the record is written with (O2 D2).
     fn version(&self) -> u64 {
         let ignored = self.report.as_ref().is_some_and(|r| r.ignored.is_some());
-        if ignored || self.copied_items.is_some() {
+        if ignored
+            || self.copied_items.is_some()
+            || self.stage.is_some()
+            || self.config_hash.is_some()
+            || self.install_commit.is_some()
+            || self.install.is_some()
+        {
             WORKSPACE_VERSION
         } else {
             SCHEMA_VERSION

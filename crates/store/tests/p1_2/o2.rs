@@ -4,7 +4,8 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use svapna_protocol::{
-    CopyReport, CopySkip, CopySkipReason, IgnoredCopyReport, WorkspaceKind, WorkspaceState,
+    CopyReport, CopySkip, CopySkipReason, IgnoredCopyReport, InstallResult, WorkspaceKind,
+    WorkspaceStage, WorkspaceState,
 };
 use svapna_store::{ChatId, ProjectId, Store, StoreError, WorkspaceRecord};
 
@@ -157,4 +158,37 @@ fn t64_stored_report() {
     let back = lab.store.read_workspace(&lab.chat).expect("read");
     let ignored = back.and_then(|r| r.report).and_then(|r| r.ignored);
     assert!(!ignored.expect("ignored").list_failed);
+}
+
+/// T-O2-61: each of the install's fields alone makes the record `v` 2, and work starts at the install's commit when there is one (D1, D2, E1).
+#[test]
+fn t61_install_fields() {
+    let lab = Lab::new("o2-install");
+    let result = json!({
+        "outcome": "notRun", "reason": "autoPending",
+        "changed": [], "changedMore": 0, "reset": [], "resetMore": 0, "flags": [],
+    });
+    let install: InstallResult = serde_json::from_value(result.clone()).expect("a result");
+    for (name, value) in [
+        ("stage", json!("installing")),
+        ("configHash", json!("h")),
+        ("installCommit", json!("abc")),
+        ("install", result),
+    ] {
+        let mut r = record();
+        match name {
+            "stage" => r.stage = Some(WorkspaceStage::Installing),
+            "configHash" => r.config_hash = Some("h".to_owned()),
+            "installCommit" => r.install_commit = Some("abc".to_owned()),
+            _ => r.install = Some(install.clone()),
+        }
+        let file = lab.round_trip(&r);
+        assert_eq!((&file["v"], &file[name]), (&json!(2), &value));
+    }
+    let mut r = record();
+    assert_eq!(r.start_base(), None);
+    r.baseline_commit = Some("base".to_owned());
+    assert_eq!(r.start_base(), Some("base"));
+    r.install_commit = Some("abc".to_owned());
+    assert_eq!(r.start_base(), Some("abc"));
 }

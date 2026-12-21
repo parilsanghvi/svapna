@@ -156,7 +156,7 @@ pub enum GatePathStatus {
     TypeChanged,
 }
 
-/// A path the checks themselves changed (O3 T3).
+/// A path the checks or the install changed (O3 T3, O2 P3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

@@ -9,13 +9,13 @@ use serde_json::json;
 use crate::h::*;
 
 /// Opens a file so no one else can read it: the copy retries it for 2 seconds, then skips it (P2.2 C3).
-fn lock(path: &Path) -> std::fs::File {
+pub fn lock(path: &Path) -> std::fs::File {
     let mut options = std::fs::OpenOptions::new();
     options.read(true).share_mode(0).open(path).expect("lock")
 }
 
 /// Waits until the chat's staging folder holds a file or the clone its first copied file, so the copy has started.
-async fn copying_now(w: &World, chat: &str) {
+pub async fn copying_now(w: &World, chat: &str) {
     let first = w.svwt.join(short(chat)).join("t-a/1");
     let end = Instant::now() + Duration::from_secs(60);
     while !first.exists() {
