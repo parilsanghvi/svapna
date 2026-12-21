@@ -9,11 +9,9 @@ impl Dir {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        let p = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-            .join("svapna-lab")
-            .join("o5")
-            .join(format!("{tag}-{}-{nanos}", std::process::id()));
-        std::fs::create_dir_all(&p).expect("lab dir");
+        let p =
+            std::env::temp_dir().join(format!("svapna-o5-{tag}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&p).expect("temp dir");
         Self(p)
     }
 
