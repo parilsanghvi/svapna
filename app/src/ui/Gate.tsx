@@ -1,5 +1,4 @@
 // The checks in the chat: the card after failed runs, and what ran on a task's divider (O9 G).
-import { useState } from "react";
 import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { TaskGate } from "../generated/TaskGate";
 import { type Row, isReplayed } from "../model/chat";
@@ -72,9 +71,16 @@ export function GateCard({
   );
 }
 
-// G10, G11: one item per layer, opening to each check, the judge's reasons and what the checks changed.
-export function GateStrip({ gate }: { gate: TaskGate | null }) {
-  const [open, setOpen] = useState(false);
+// G10, G11: one item per layer, opening to each check and what the checks changed; the divider draws the judge's reasons last.
+export function GateStrip({
+  gate,
+  open,
+  setOpen,
+}: {
+  gate: TaskGate | null;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}) {
   if (gate === null) {
     return <>{GATE_COPY.unknown}</>;
   }
@@ -83,7 +89,6 @@ export function GateStrip({ gate }: { gate: TaskGate | null }) {
     items.push(GATE_COPY.after(gate.failedRuns));
   }
   const checks = gate.layers.flatMap((layer) => layer.checks);
-  const reasons = gate.layers.flatMap((layer) => layer.verdict?.reasons ?? []);
   return (
     <>
       <button
@@ -125,16 +130,26 @@ export function GateStrip({ gate }: { gate: TaskGate | null }) {
               </ul>
             </>
           )}
-          {reasons.map((text, i) => (
-            <div key={i}>
-              <div>{GATE_COPY.judgeSays}</div>
-              <div className="gate-reasons">
-                <Escaped text={text} />
-              </div>
-            </div>
-          ))}
         </div>
       )}
+    </>
+  );
+}
+
+// G11, E2: a judge's reasons, below every line svapna wrote.
+export function GateReasons({ gate }: { gate: TaskGate }) {
+  return (
+    <>
+      {gate.layers
+        .flatMap((layer) => layer.verdict?.reasons ?? [])
+        .map((text, i) => (
+          <div key={i} className="gate-detail">
+            <div>{GATE_COPY.judgeSays}</div>
+            <div className="gate-reasons">
+              <Escaped text={text} />
+            </div>
+          </div>
+        ))}
     </>
   );
 }
