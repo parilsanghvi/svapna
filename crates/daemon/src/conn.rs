@@ -76,6 +76,8 @@ pub struct Shared {
     pub shell: std::sync::Mutex<Option<Arc<svapna_agent::shell::Shell>>>,
     /// Auto's notices, degraded causes and judge (A3).
     pub auto: Arc<crate::auto::AutoHub>,
+    /// The gate's completion judge, built once at start (O5 L5).
+    pub completion: Arc<svapna_judge::CompletionJudge>,
 }
 
 /// The shell commands run in, found now if it was not yet (P2.3 B3). Blocking.

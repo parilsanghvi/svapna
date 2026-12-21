@@ -330,7 +330,38 @@ pub struct JudgeUsage {
     pub escalations: u64,
 }
 
-/// A task's usage, agent and judge apart (A3 U2).
+/// The completion judge's usage of a task (O5 U3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CompletionJudgeUsage {
+    /// Logical calls.
+    #[ts(type = "number")]
+    pub calls: u64,
+    /// Input tokens.
+    #[ts(type = "number | null")]
+    pub input_tokens: Option<u64>,
+    /// Cached input tokens.
+    #[ts(type = "number | null")]
+    pub cached_input_tokens: Option<u64>,
+    /// Output tokens.
+    #[ts(type = "number | null")]
+    pub output_tokens: Option<u64>,
+}
+
+impl Default for CompletionJudgeUsage {
+    /// No calls, so no tokens: what a record from before the completion judge reads as (O5 D5).
+    fn default() -> Self {
+        Self {
+            calls: 0,
+            input_tokens: Some(0),
+            cached_input_tokens: Some(0),
+            output_tokens: Some(0),
+        }
+    }
+}
+
+/// A task's usage, the agent and each judge apart (A3 U2, O5 U3).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -339,6 +370,9 @@ pub struct TaskUsage {
     pub agent: RoleUsage,
     /// The judge's calls.
     pub judge: JudgeUsage,
+    /// The completion judge's calls.
+    #[serde(default)]
+    pub completion_judge: CompletionJudgeUsage,
 }
 
 /// Params of `autoNotice.acknowledge` (A3 M5).

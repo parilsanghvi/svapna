@@ -106,6 +106,14 @@ fn lists(config: &ProjectConfig) -> Option<GateLists> {
         .ok()
 }
 
+/// A change as the guard and the completion judge take it.
+pub(super) fn policy_change(change: &ChangedPath) -> Change {
+    Change {
+        path: change.path.clone(),
+        status: policy_status(change.status),
+    }
+}
+
 fn policy_status(status: ChangeStatus) -> PolicyStatus {
     match status {
         ChangeStatus::Added => PolicyStatus::Added,
@@ -123,14 +131,7 @@ pub fn guard(input: &SurfaceInput<'_>) -> Option<GuardResult> {
     for check in input.config.test.iter().chain(&input.config.constraint) {
         run_files(input, check, &mut files);
     }
-    let changes: Vec<Change> = input
-        .changes
-        .iter()
-        .map(|c| Change {
-            path: c.path.clone(),
-            status: policy_status(c.status),
-        })
-        .collect();
+    let changes: Vec<Change> = input.changes.iter().map(policy_change).collect();
     let root = permit::context(input.root, "", input.home, input.profile, input.shell).workspace;
     Some(test_change_guard(&GuardInput {
         changes: &changes,

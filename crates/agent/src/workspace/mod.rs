@@ -9,6 +9,7 @@ mod fsops;
 mod git;
 mod guard;
 mod ignored;
+mod patches;
 mod place;
 mod prepare;
 pub mod scripts;
@@ -36,6 +37,7 @@ pub use delete::{
     sweep_pending_deletes, validate_clone_folder,
 };
 pub(crate) use fsops::same_path;
+pub(crate) use patches::changed_text;
 pub use prepare::{
     MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, init_repo, prepare, prepare_clone,
 };

@@ -791,7 +791,7 @@ pub enum ChatEvent {
         /// The `finish_task` call it belongs to.
         call_id: String,
     },
-    /// A check is about to start (O3 P3).
+    /// A check, or the completion judge, is about to start (O3 P3).
     GateProgress {
         /// The task.
         task_id: String,

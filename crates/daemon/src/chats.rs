@@ -3305,11 +3305,12 @@ fn run_task_action(
     if let Some(card) = card {
         book.answer(card, GateCardAnswer::MarkDone, &at);
     }
+    let completion_answers = book.completion_answers(task_id);
     gate::floor(&gate::FloorInput {
         guard: None,
         failed_runs: book.failed_runs(task_id),
         denied_layers: &[],
-        completion_answers: &[],
+        completion_answers: &completion_answers,
         changed_by_checks: &[],
     });
     store_close(

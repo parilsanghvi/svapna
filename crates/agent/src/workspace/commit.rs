@@ -66,7 +66,7 @@ pub(crate) struct Staged {
 }
 
 /// One `diff-tree -r -z --raw --no-renames` entry: its `:<old mode> <new mode> <old> <new> <status>` field and its path.
-type RawLine = (String, String);
+pub(super) type RawLine = (String, String);
 
 fn raw_lines(fields: &[String]) -> Vec<RawLine> {
     fields
@@ -117,7 +117,7 @@ fn git_error(e: GitFail, flags: &[TaskFlag]) -> WorkspaceError {
     }
 }
 
-fn io_error(e: &std::io::Error) -> WorkspaceError {
+pub(super) fn io_error(e: &std::io::Error) -> WorkspaceError {
     WorkspaceError::Io(e.to_string())
 }
 
@@ -808,7 +808,12 @@ impl<'a> InClone<'a> {
     }
 
     /// `diff-tree -r -z --raw --no-renames` between two trees.
-    fn raw_diff(&self, from: &str, to: &str, what: &str) -> Result<Vec<RawLine>, WorkspaceError> {
+    pub(super) fn raw_diff(
+        &self,
+        from: &str,
+        to: &str,
+        what: &str,
+    ) -> Result<Vec<RawLine>, WorkspaceError> {
         let out = self.must(
             self.at(),
             Call::new(["diff-tree", "-r", "-z", "--raw", "--no-renames", from, to]),
@@ -1069,6 +1074,11 @@ impl TakenTree {
     #[must_use]
     pub fn tree(&self) -> &str {
         &self.staged.tree
+    }
+
+    /// The start commit's tree, the empty tree for none.
+    pub(super) fn start_tree(&self) -> &str {
+        &self.staged.start_tree
     }
 
     /// Whether it is the start commit's tree.
