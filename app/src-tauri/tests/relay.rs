@@ -1723,7 +1723,7 @@ async fn t_o7_71_onboarding_start() {
     }
 }
 
-/// T-P2.6-50, 61 (P2.6 L1, N2): the window's allow-list and the relay's hold the same methods.
+/// T-P2.6-50, 61, T-O9-02 (P2.6 L1, N2, O9 L3): every method on the window's allow-list is on the relay's; a daemon PR's new methods join the window's when the app first sends them.
 #[test]
 fn t_p26_50_lists_agree() {
     let ts = std::fs::read_to_string(
@@ -1736,18 +1736,21 @@ fn t_p26_50_lists_agree() {
     .expect("types.ts");
     let start = ts.find("ALLOWED_METHODS = [").expect("window list");
     let end = start + ts[start..].find("] as const").expect("list end");
-    let mut window: Vec<&str> = ts[start..end].split('"').skip(1).step_by(2).collect();
-    let mut relay: Vec<&str> = svapna_app_lib::relay::ALLOWED_METHODS.to_vec();
-    window.sort_unstable();
-    relay.sort_unstable();
-    assert_eq!(window, relay);
+    let window: Vec<&str> = ts[start..end].split('"').skip(1).step_by(2).collect();
+    let relay = svapna_app_lib::relay::ALLOWED_METHODS;
+    assert_ne!(window, [""; 0]);
+    for m in window {
+        assert!(relay.contains(&m), "{m}");
+    }
     assert_eq!(
         relay.len(),
-        29,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer and O7 P6's onboarding.start"
+        31,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O7 P6's onboarding.start, and O9 RW4's rules.list and rules.add"
     );
     for m in [
         "permission.answer",
+        "rules.list",
+        "rules.add",
         "rules.remove",
         "chat.delete",
         "chat.setMode",
