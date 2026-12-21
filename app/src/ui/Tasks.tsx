@@ -17,7 +17,7 @@ import {
 } from "../model/copy";
 import { Escaped } from "./AskCard";
 import { Confirm } from "./Confirm";
-import { GateStrip } from "./Gate";
+import { GateReasons, GateStrip } from "./Gate";
 import { useCovered } from "./Review";
 import { type AppStore, useAppState } from "../model/store";
 
@@ -62,6 +62,7 @@ export function TaskEnd({
   chatId: string;
 }) {
   const covered = useCovered(store, chatId, row.taskId);
+  const [open, setOpen] = useState(false);
   return (
     <div className="row task-divider">
       <div className="task-title">
@@ -80,7 +81,7 @@ export function TaskEnd({
         )}
         {" · "}
         {row.checks === "ran" ? (
-          <GateStrip gate={row.gate} />
+          <GateStrip gate={row.gate} open={open} setOpen={setOpen} />
         ) : (
           TASK_COPY.noChecks
         )}
@@ -104,6 +105,7 @@ export function TaskEnd({
         />
       )}
       <Usage usage={row.usage} />
+      {open && row.gate !== null && <GateReasons gate={row.gate} />}
     </div>
   );
 }

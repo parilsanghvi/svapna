@@ -117,7 +117,9 @@ function ToolLine({
                 : AUTO_COPY.strongStage}
             </p>
           )}
-          <pre>{JSON.stringify(row.args, null, 2)}</pre>
+          <pre>
+            <Escaped text={JSON.stringify(row.args, null, 2)} />
+          </pre>
           {row.resultSeq !== null && (
             <pre>
               {finish && result !== undefined ? (

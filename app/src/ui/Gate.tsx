@@ -1,5 +1,4 @@
 // The checks in the chat: the card after failed runs, and what ran on a task's divider (O9 G).
-import { useState } from "react";
 import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { TaskGate } from "../generated/TaskGate";
 import { type Row, isReplayed } from "../model/chat";
@@ -72,15 +71,16 @@ export function GateCard({
   );
 }
 
-// G10, G11: one item per layer, opening to each check, the judge's reasons and what the checks changed.
+// G10, G11: one item per layer, opening to each check and what the checks changed; the divider and the review card draw the judge's reasons.
 export function GateStrip({
   gate,
-  reasons: showReasons = true,
+  open,
+  setOpen,
 }: {
   gate: TaskGate | null;
-  reasons?: boolean;
+  open: boolean;
+  setOpen: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
   if (gate === null) {
     return <>{GATE_COPY.unknown}</>;
   }
@@ -89,9 +89,6 @@ export function GateStrip({
     items.push(GATE_COPY.after(gate.failedRuns));
   }
   const checks = gate.layers.flatMap((layer) => layer.checks);
-  const reasons = showReasons
-    ? gate.layers.flatMap((layer) => layer.verdict?.reasons ?? [])
-    : [];
   return (
     <>
       <button
@@ -119,14 +116,6 @@ export function GateStrip({
               ))}
             </ul>
           )}
-          {reasons.map((text, i) => (
-            <div key={i}>
-              <div>{GATE_COPY.judgeSays}</div>
-              <div className="gate-reasons">
-                <Escaped text={text} />
-              </div>
-            </div>
-          ))}
           {gate.changedByChecks.length > 0 && (
             <>
               <div>{GATE_COPY.changed}</div>
@@ -143,6 +132,24 @@ export function GateStrip({
           )}
         </div>
       )}
+    </>
+  );
+}
+
+// G11, E2: a judge's reasons, below every line svapna wrote.
+export function GateReasons({ gate }: { gate: TaskGate }) {
+  return (
+    <>
+      {gate.layers
+        .flatMap((layer) => layer.verdict?.reasons ?? [])
+        .map((text, i) => (
+          <div key={i} className="gate-detail">
+            <div>{GATE_COPY.judgeSays}</div>
+            <div className="gate-reasons">
+              <Escaped text={text} />
+            </div>
+          </div>
+        ))}
     </>
   );
 }

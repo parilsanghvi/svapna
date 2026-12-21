@@ -1,5 +1,5 @@
 // The review card: why svapna holds the tasks, what changed with each file's diff, whose words are whose, and the answer (O9 V).
-import { memo } from "react";
+import { memo, useState } from "react";
 import type { GateChange } from "../generated/GateChange";
 import type { ReviewAnswer } from "../generated/ReviewAnswer";
 import type { ReviewCardTask } from "../generated/ReviewCardTask";
@@ -236,6 +236,7 @@ function Reason({
 
 // V3: svapna's strip, then the judge's reasons, then the agent's words.
 function Task({ task, end }: { task: ReviewCardTask; end: TaskEndRow | null }) {
+  const [open, setOpen] = useState(false);
   const reasons =
     end?.gate?.layers.flatMap((layer) => layer.verdict?.reasons ?? []) ?? [];
   const says = [task.summary, task.agentReview?.reason].filter(
@@ -245,7 +246,7 @@ function Task({ task, end }: { task: ReviewCardTask; end: TaskEndRow | null }) {
     <div className="review-task">
       {end !== null &&
         (end.checks === "ran" ? (
-          <GateStrip gate={end.gate} reasons={false} />
+          <GateStrip gate={end.gate} open={open} setOpen={setOpen} />
         ) : (
           TASK_COPY.noChecks
         ))}
