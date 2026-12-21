@@ -458,7 +458,7 @@ impl Connection {
         Flow::Continue
     }
 
-    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), `review.answer` (O6 P3), then the project config's methods.
+    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), `review.answer` and `review.diff` (O6 P3, P4), then the project config's methods.
     async fn auto_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         match method {
             method::AUTO_NOTICE_ACKNOWLEDGE => {
@@ -470,6 +470,10 @@ impl Connection {
                 let outcome = chats::review_answer(&self.shared, params.as_ref()).await;
                 self.drain_outbox().await;
                 self.reply_chat(id, method::REVIEW_ANSWER, outcome).await;
+            }
+            method::REVIEW_DIFF => {
+                let outcome = chats::review_diff(&self.shared, params.as_ref()).await;
+                self.reply_chat(id, method::REVIEW_DIFF, outcome).await;
             }
             method::PERMISSION_SCRIPT_TEXT => {
                 let outcome = crate::auto::script_text(&self.shared, params.as_ref()).await;

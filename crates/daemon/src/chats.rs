@@ -25,10 +25,10 @@ use svapna_protocol::{
     ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult,
     GateAnswerParams, GateAnswerResult, GateCardAnswer, InvalidParamsReason, JsonRpcVersion,
     Notification, PermissionAnswerParams, QueueNotice, QueuedMessage, ResumeCause, ReviewAnswer,
-    ReviewAnswerParams, RulesAcknowledgeParams, RulesAcknowledgeResult, RulesRemoveParams,
-    RulesRemoveResult, RulesStatusParams, StopReason, StoredChatEvent, SubscriptionEndedParams,
-    SubscriptionEndedReason, TaskActionResult, TaskBringBackResult, TaskClosedAs, TaskClosedBy,
-    TaskRunState, UserMessageSpan, method,
+    ReviewAnswerParams, ReviewDiffParams, ReviewDiffResult, RulesAcknowledgeParams,
+    RulesAcknowledgeResult, RulesRemoveParams, RulesRemoveResult, RulesStatusParams, StopReason,
+    StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskActionResult,
+    TaskBringBackResult, TaskClosedAs, TaskClosedBy, TaskRunState, UserMessageSpan, method,
 };
 use svapna_store::{
     ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Provider as MeterProvider, QUEUE_ID_FIELD,
@@ -115,6 +115,8 @@ struct ChatRt {
     write: Arc<Mutex<()>>,
     /// Held across each review step, from its reads to its card or bring-back, so two never act on the same tasks (O6 U1).
     review: Arc<Mutex<()>>,
+    /// The pending review card's id and the mode it was stored in (O6 R4, W1).
+    review_card: Option<(String, ChatMode)>,
     /// Messages queued mid-answer (P1.6 Q).
     queue: QueueState,
     /// Pending messages that become the next turn once an answer ends `waiting`; the run's claim already holds the chat (P1.6 Q5).
@@ -643,6 +645,7 @@ impl ChatHub {
         (last_activity_at, title): (Option<String>, Option<String>),
     ) {
         let pending = self.pending_ask_info(chat);
+        let (pending_review_id, pending_review_mode) = self.pending_review_info(chat).unzip();
         let params = ChatStateChangedParams {
             chat_id: chat.as_str().to_owned(),
             state: wire_state(state),
@@ -652,6 +655,8 @@ impl ChatHub {
             title,
             pending_ask_id: pending.as_ref().map(|(id, _)| id.clone()),
             pending_ask_mode: pending.map(|(_, mode)| mode),
+            pending_review_id,
+            pending_review_mode,
         };
         let line = notification_line(
             method::CHAT_STATE_CHANGED,
@@ -675,6 +680,39 @@ impl ChatHub {
             .get(chat)
             .and_then(|rt| rt.ask.as_ref())
             .map(|a| (a.ask_id.clone(), a.mode))
+    }
+
+    /// The pending review card's id and the mode it was stored in (O6 W1).
+    fn pending_review_info(&self, chat: &ChatId) -> Option<(String, ChatMode)> {
+        self.lock()
+            .chats
+            .get(chat)
+            .and_then(|rt| rt.review_card.clone())
+    }
+
+    fn set_pending_review(&self, chat: &ChatId, card: Option<(String, ChatMode)>) {
+        self.lock()
+            .chats
+            .entry(chat.clone())
+            .or_default()
+            .review_card = card;
+    }
+
+    /// Follows a stored event: a new review card is the pending one, its answer clears it (O6 U1, R4); whether anything changed.
+    fn follow_review(&self, chat: &ChatId, event: &ChatEvent) -> bool {
+        let card = match event {
+            ChatEvent::ReviewCard { card_id, mode, .. } => Some((card_id.clone(), *mode)),
+            ChatEvent::ReviewCardAnswered { card_id, .. }
+                if self
+                    .pending_review_info(chat)
+                    .is_some_and(|(id, _)| id == *card_id) =>
+            {
+                None
+            }
+            _ => return false,
+        };
+        self.set_pending_review(chat, card);
+        true
     }
 
     /// The chat's mode (P2.4 M1, M2).
@@ -1547,6 +1585,7 @@ fn append_records(
 ) -> Result<(), StoreError> {
     let lock = hub.write_lock(chat);
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut review_moved = None;
     for (event, stored_only) in events {
         let body = records::record_body(&event, stored_only);
         let seq = if activity {
@@ -1554,7 +1593,20 @@ fn append_records(
         } else {
             store.append_repair_quiet(chat, &body)?
         };
+        if hub.follow_review(chat, &event) {
+            review_moved = Some(seq);
+        }
         hub.publish_event(chat, seq, &event);
+    }
+    if let Some(seq) = review_moved {
+        match store.chat_meta(chat) {
+            Ok(meta) => {
+                hub.broadcast_state(chat, meta.state, seq, store.sidebar_fields(chat));
+            }
+            Err(e) => {
+                tracing::warn!(chat = %chat, error = %e, "the chat's state could not be sent for its review card");
+            }
+        }
     }
     Ok(())
 }
@@ -1631,6 +1683,7 @@ fn wire_state(state: ChatState) -> svapna_protocol::ChatState {
 #[must_use]
 pub fn chat_info(meta: &ChatMeta, hub: &ChatHub) -> ChatInfo {
     let pending = hub.pending_ask_info(&meta.chat_id);
+    let (pending_review_id, pending_review_mode) = hub.pending_review_info(&meta.chat_id).unzip();
     ChatInfo {
         chat_id: meta.chat_id.as_str().to_owned(),
         project_id: meta.project_id.as_str().to_owned(),
@@ -1650,6 +1703,8 @@ pub fn chat_info(meta: &ChatMeta, hub: &ChatHub) -> ChatInfo {
         auto_degraded: Vec::new(),
         pending_ask_id: pending.as_ref().map(|(id, _)| id.clone()),
         pending_ask_mode: pending.map(|(_, mode)| mode),
+        pending_review_id,
+        pending_review_mode,
     }
 }
 
@@ -2914,11 +2969,12 @@ pub async fn resume(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Valu
     serde_json::to_value(ChatResumeResult { task_id }).map_err(|_| ChatError::Internal)
 }
 
-/// One chat after its start-up repair: the task to resume by itself, its queue when read, and its mode (P2.4 M2).
+/// One chat after its start-up repair: the task to resume by itself, its queue when read, its mode (P2.4 M2), and its pending review card (O6 R4).
 struct Repaired {
     resume: Option<String>,
     queue: Option<(ChatQueue, bool)>,
     mode: ChatMode,
+    review_card: Option<(String, ChatMode)>,
 }
 
 /// Repairs one chat at start (R2, M3, W14; P1.6 Q2, Q3, Q8): records streamed once, the repair stored, `meta.json` written when needed, the queue reconciled, and pending entries returned unless the task resumes by itself.
@@ -2935,7 +2991,9 @@ fn repair_at_start(
         .map_or_else(HashSet::new, |(q, _)| queue_ids(q));
     let mut recorded = HashSet::new();
     let mut tail = Tail::new();
+    let mut reviews = ReviewBook::default();
     store.scan_messages(chat, |record| {
+        reviews.apply(&record);
         if !ids.is_empty()
             && let Some(id) = recorded_queue_id(&record, &ids)
         {
@@ -2964,10 +3022,16 @@ fn repair_at_start(
             tracing::warn!(chat = %chat, error = %e, "the chat's queue could not be written");
         }
     }
+    if reviews.pending().is_some() {
+        for record in store.read_tasks(chat)? {
+            reviews.apply(&record);
+        }
+    }
     Ok(Repaired {
         resume,
         queue,
         mode: tail.mode,
+        review_card: reviews.pending().map(|c| (c.card_id.clone(), c.mode)),
     })
 }
 
@@ -2994,6 +3058,7 @@ pub fn repair_all(store: &Store, hub: &ChatHub, config: &svapna_store::Config) -
         match repair_at_start(store, &chat, &settings, queue) {
             Ok(repaired) => {
                 hub.set_mode(&chat, repaired.mode);
+                hub.set_pending_review(&chat, repaired.review_card);
                 if let Some((q, unreadable)) = repaired.queue {
                     hub.install_queue(&chat, q, unreadable);
                 }
@@ -3892,6 +3957,65 @@ pub async fn review_answer(
     .await??;
     drop(release);
     asked_result(&hub, &id, asked)
+}
+
+/// One path's diff over the pending card's change, in K4's order of checks (O6 K4). Blocking.
+fn read_diff(
+    env: &svapna_agent::workspace::WorkspaceEnv,
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    params: &ReviewDiffParams,
+) -> Result<ReviewDiffResult, ChatError> {
+    use svapna_protocol::WorkspaceState;
+    let read_only = store.read_workspace(chat)?.is_some_and(|r| {
+        matches!(
+            r.state,
+            WorkspaceState::ReadOnly | WorkspaceState::Failed | WorkspaceState::Damaged
+        )
+    });
+    if read_only {
+        return Err(ChatError::Reason(InvalidParamsReason::ReadOnly));
+    }
+    let card = pending_review(store, chat, &params.card_id)?;
+    match svapna_agent::workspace::review_diff(
+        env,
+        store,
+        chat,
+        (card.base_commit.as_deref(), &card.head_commit),
+        &params.path,
+        params.reveal.unwrap_or(false),
+    ) {
+        Ok(Some(diff)) => Ok(diff),
+        Ok(None) => Err(ChatError::Reason(InvalidParamsReason::UnknownPath)),
+        Err(WorkspaceError::Damaged { record, .. }) => {
+            broadcast_workspace(hub, chat, &record);
+            Err(ChatError::Reason(InvalidParamsReason::ReadOnly))
+        }
+        Err(e) => {
+            tracing::warn!(chat = %chat, error = %e, "a review card's diff could not be read");
+            Err(ChatError::Internal)
+        }
+    }
+}
+
+/// `review.diff` (O6 K4, P4): read from the card's commits, so it takes no claim and runs beside the next task.
+pub async fn review_diff(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
+    let p: ReviewDiffParams = params_as(params)?;
+    let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
+    known(shared, &id).await?;
+    let shared = Arc::clone(shared);
+    let diff = blocking(move || {
+        read_diff(
+            &workspaces::env(&shared),
+            &shared.store,
+            &shared.chats,
+            &id,
+            &p,
+        )
+    })
+    .await??;
+    serde_json::to_value(diff).map_err(|_| ChatError::Internal)
 }
 
 /// `task.bringBack` (P2.8 H3, O6 U5): every finished task of the chat not yet brought back, in one change, under the run lock, unless a review card comes first; its event goes out before the answer, and a refusal that repeats the last one sends none (R1.2).
