@@ -38,10 +38,12 @@ fn t01_no_key_no_ignored_test_no_recording() {
     for entry in std::fs::read_dir(&dir).expect("o5 tests") {
         let path = entry.expect("entry").path();
         let text = read(&path);
-        for banned in ["GEMINI_API_KEY", "WindowsKeyStore", "#[ignore"] {
-            let hits = text.matches(banned).count();
-            let own = usize::from(path.ends_with("statics.rs"));
-            assert_eq!(hits, own, "{}: {banned}", path.display());
+        for banned in [
+            format!("{}_API_KEY", "GEMINI"),
+            format!("{}KeyStore", "Windows"),
+            format!("#[{}", "ignore"),
+        ] {
+            assert!(!text.contains(&banned), "{}: {banned}", path.display());
         }
     }
 }

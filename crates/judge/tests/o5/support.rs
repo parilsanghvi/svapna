@@ -59,19 +59,26 @@ impl Rows {
 #[derive(Default)]
 pub struct Fq {
     script: Mutex<VecDeque<QuotaState>>,
-    checks: Mutex<usize>,
+    checks: Mutex<Vec<String>>,
 }
 
 impl Fq {
     pub fn with(states: &[QuotaState]) -> Self {
         Self {
             script: Mutex::new(states.iter().copied().collect()),
-            checks: Mutex::new(0),
+            checks: Mutex::new(Vec::new()),
         }
     }
 
     pub fn checks(&self) -> usize {
-        *self.checks.lock().unwrap_or_else(PoisonError::into_inner)
+        self.providers().len()
+    }
+
+    pub fn providers(&self) -> Vec<String> {
+        self.checks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub fn left(&self) -> usize {
@@ -83,8 +90,11 @@ impl Fq {
 }
 
 impl CompletionQuota for Fq {
-    fn check(&self) -> BoxFuture<'_, QuotaState> {
-        *self.checks.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+    fn check(&self, provider: &str) -> BoxFuture<'_, QuotaState> {
+        self.checks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(provider.to_owned());
         let state = self
             .script
             .lock()

@@ -717,6 +717,17 @@ async fn t31_svapnas_own_quota() {
     h.done();
     assert_eq!(o.verdict, CompletionVerdict::Done);
     assert_eq!(q.checks(), 2, "one check per call, the re-ask included");
+    assert_eq!(
+        q.providers(),
+        ["gemini", "gemini"],
+        "each names the call's provider"
+    );
+    assert_eq!(svapna_judge::completion::COMPLETION_PROVIDER, "gemini");
+    let q = Fq::with(&[QuotaState::Open, QuotaState::UsedUp]);
+    let h = Ch::new();
+    h.push([chat("done")]);
+    h.run_q(&task, &diff, &q).await;
+    assert_eq!(q.providers(), ["gemini", "gemini"]);
     assert_eq!(q.left(), 0);
 
     let h = Ch::with(Some("my-model"), &[]);
