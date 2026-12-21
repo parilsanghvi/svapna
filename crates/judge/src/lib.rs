@@ -12,10 +12,10 @@ pub mod render;
 
 pub use classes::{ClassTable, ClassTableError, ClassVerdict, HarmClass, LightSettings};
 pub use completion::{
-    CheckLayer, CheckResult, CompletionCall, CompletionCallResult, CompletionCause,
-    CompletionCheck, CompletionDiff, CompletionFile, CompletionJudge, CompletionOutcome,
-    CompletionQuota, CompletionSpan, CompletionTask, CompletionVerdict, FileContent, QuotaState,
-    SpanOrigin, render_completion,
+    CheckLayer, CheckResult, CompletionCall, CompletionCallResult, CompletionCalls,
+    CompletionCause, CompletionCheck, CompletionDiff, CompletionFile, CompletionJudge,
+    CompletionOutcome, CompletionQuota, CompletionSpan, CompletionTask, CompletionVerdict,
+    FileContent, QuotaState, SpanOrigin, render_completion,
 };
 pub use config::{ConfigWarning, DEFAULT_JUDGE_LIGHT, DEFAULT_JUDGE_STRONG, JudgeConfig};
 pub use input::{
