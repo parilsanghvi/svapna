@@ -4,6 +4,7 @@ mod call;
 mod escalate;
 mod gate;
 mod onboarding;
+mod stops;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -1460,10 +1461,11 @@ impl Loop {
         let book = self.rec.history.gate();
         let task_gate = gates::task_gate(book, &self.rec.task_id, pass);
         let gate_mirror = gates::mirror(book, &self.rec.task_id, pass);
+        let denied_layers = gates::denied_layers(book, &self.rec.task_id, pass);
         gates::floor(&FloorInput {
             guard: pass.and_then(|p| p.guard.as_ref()),
             failed_runs: book.failed_runs(&self.rec.task_id),
-            denied_layers: &[],
+            denied_layers: &denied_layers,
             completion_answers: &[],
             changed_by_checks: pass.map_or(&[], |p| &p.changed_by_checks),
         });

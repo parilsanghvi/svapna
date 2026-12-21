@@ -89,6 +89,17 @@ pub struct GateCheck {
     pub duration_ms: u64,
 }
 
+/// The project check a permission prompt is for (O3 P5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PromptGateCheck {
+    /// Its layer.
+    pub layer: GateLayerKind,
+    /// Its name.
+    pub name: String,
+}
+
 /// One layer that started (O3 P2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

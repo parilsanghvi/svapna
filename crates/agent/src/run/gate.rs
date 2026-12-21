@@ -6,13 +6,15 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use svapna_policy::ShellKind;
 use svapna_protocol::{
-    ChatEvent, ChatMode, GateChange, GateCheck, GateCheckResult, GateFailed, GateLayer,
-    GateLayerKind, GateResult, ProjectCheck, ProjectConfig, ProjectConfigState, StopReason,
-    TaskActionResult, TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
+    ChatEvent, GateChange, GateCheck, GateCheckResult, GateFailed, GateLayer, GateLayerKind,
+    GateResult, ProjectCheck, ProjectConfig, ProjectConfigState, StopReason, TaskActionResult,
+    TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
 };
 use svapna_provider::ToolOutcome;
 
+use super::stops::Cleared;
 use super::{Fault, Loop, MarkDone, MarkDoneFault, RunOutcome, TurnCall, Writable, blocking};
+use crate::auto::scripts::RunFile;
 use crate::cancel::CancelToken;
 use crate::copy;
 use crate::gate::{
@@ -73,6 +75,8 @@ enum GateEnding {
 /// How a layer ended.
 enum LayerEnd {
     Passed,
+    /// The user denied one of its checks (U4).
+    Denied,
     Failed(Failure),
     Stopped,
 }
@@ -103,10 +107,8 @@ impl Loop {
         begun: &Begun,
     ) -> Result<Gated, Fault> {
         let close = |taken, pass| Ok(Gated::Close(Box::new(Closing { taken, pass })));
-        // B2, and PR4: no check runs in an Auto chat yet.
-        if self.workspace.writable != Writable::Yes
-            || self.rec.sink.mode(&self.rec.chat_id) == ChatMode::Auto
-        {
+        // B2
+        if self.workspace.writable != Writable::Yes {
             return close(None, None);
         }
         let before = match self.take_tree().await? {
@@ -142,7 +144,7 @@ impl Loop {
             settled: true,
             cancel,
         };
-        let ending = self.run_checks(&config, &before, &mut going).await?;
+        let ending = self.run_checks(call, &config, &before, &mut going).await?;
         // M2, M4: the last moment a Mark done can cancel the run.
         if let Some(mark) = self.rec.sink.close_gate(&self.rec.chat_id) {
             return self
@@ -210,6 +212,7 @@ impl Loop {
     /// C1, T1 to T4: layers 3 and 4, then the one tree and everything read from it.
     async fn run_checks(
         &mut self,
+        call: &TurnCall,
         config: &ProjectConfig,
         before: &Before,
         going: &mut Running,
@@ -219,8 +222,8 @@ impl Loop {
             (GateLayerKind::Constraints, &config.constraint),
         ];
         for (layer, checks) in layers {
-            match self.run_layer(going, layer, checks).await? {
-                LayerEnd::Passed => {}
+            match self.run_layer(call, going, layer, checks).await? {
+                LayerEnd::Passed | LayerEnd::Denied => {}
                 LayerEnd::Stopped => return Ok(GateEnding::Stopped),
                 LayerEnd::Failed(failure) => return Ok(GateEnding::Failed(failure)),
             }
@@ -257,17 +260,17 @@ impl Loop {
         Ok(GateEnding::Passed(Box::new((after.tree, pass))))
     }
 
-    /// C1: a layer's checks in config order, up to the first that fails.
+    /// C1: a layer's checks in config order, up to the first that fails or is denied.
     async fn run_layer(
         &mut self,
+        call: &TurnCall,
         going: &mut Running,
         layer: GateLayerKind,
         checks: &[ProjectCheck],
     ) -> Result<LayerEnd, Fault> {
         let mut done: Vec<GateCheck> = Vec::new();
         for (i, check) in checks.iter().enumerate() {
-            // C9, PR4: a switch to Auto stops the gate as R1 does.
-            if self.gate_over(going) || self.rec.sink.mode(&self.rec.chat_id) == ChatMode::Auto {
+            if self.gate_over(going) {
                 if !done.is_empty() {
                     going.layers.push(gate::layer_of(layer, done, true));
                 }
@@ -286,7 +289,21 @@ impl Loop {
                     Map::new(),
                 )
                 .await?;
-            let checked = self.run_one(going, layer, check).await?;
+            let cleared = self.clear_check(call, layer, check, &going.cancel).await?;
+            let ran = match cleared {
+                Cleared::Run { held, login_off } => {
+                    self.run_one(going, check, held, login_off).await?
+                }
+                Cleared::CouldNotStart(fault) => Err(fault),
+                Cleared::Stopped => Ok(CheckRun::never_started()),
+                Cleared::Denied => {
+                    going.layers.push(gate::denied_layer(layer, done));
+                    return Ok(LayerEnd::Denied);
+                }
+            };
+            self.log_check(going.run, layer, &check.name, ran.as_ref().ok())
+                .await;
+            let checked = checked(&check.name, time_limit(check), ran);
             going.settled &= checked.settled;
             if checked.killed && checked.settled {
                 self.clear_locks().await?;
@@ -313,32 +330,28 @@ impl Loop {
         Ok(LayerEnd::Passed)
     }
 
-    /// C2 to C6, C10: one check through P2.3's runner and its log record.
+    /// C2 to C6: one check through P2.3's runner, its run files held until it ends (U2).
     async fn run_one(
         &self,
         going: &Running,
-        layer: GateLayerKind,
         check: &ProjectCheck,
-    ) -> Result<Checked, Fault> {
+        held: Vec<RunFile>,
+        login_off: bool,
+    ) -> Result<Result<CheckRun, StartFault>, Fault> {
         let services = Arc::clone(&self.services);
         let root = self.workspace.root.clone();
         let user_stop = self.stop_check();
         let marked_done = Arc::clone(&going.cancel);
         let stop = move || user_stop() || marked_done.is_cancelled();
         let folder = gate::folder_rel(&check.folder);
-        let shown_folder = if folder.is_empty() {
-            ".".to_owned()
-        } else {
-            folder.clone()
-        };
         let command = check.command.clone();
-        let minutes = u64::try_from(check.timeout_minutes).unwrap_or(1).max(1);
-        let ran = blocking(move || {
+        let seconds = time_limit(check).saturating_mul(60);
+        blocking(move || {
+            let _held = held;
             if !gate::folder_usable(&root, &folder) {
-                return Err(StartFault::Folder(shown_folder));
+                return Err(gate::folder_fault(&folder));
             }
             let keys = (services.held_keys)();
-            let seconds = minutes.saturating_mul(60);
             let request = RunRequest {
                 command: &command,
                 shell: &services.shell,
@@ -354,18 +367,15 @@ impl Loop {
                     .map_or(HeldKeys::Unreadable, HeldKeys::Known),
                 agent_job: &services.agent_job,
                 stop: &stop,
-                git_login_off: false,
+                git_login_off: login_off,
             };
             shell::run_check(&request).map_err(|e| {
                 tracing::warn!(error = %e, "a project check could not start");
-                StartFault::of(&e, &shown_folder)
+                StartFault::of(&e, &folder)
             })
         })
         .await
-        .ok_or(Fault)?;
-        self.log_check(going.run, layer, &check.name, ran.as_ref().ok())
-            .await;
-        Ok(checked(&check.name, minutes, ran))
+        .ok_or(Fault)
     }
 
     /// C10; never the command (N12).
@@ -775,6 +785,11 @@ fn unsettled() -> CloseError {
     CloseError::Workspace(WorkspaceError::Git(
         "a check's processes could not be stopped".to_owned(),
     ))
+}
+
+/// C5, in minutes.
+fn time_limit(check: &ProjectCheck) -> u64 {
+    u64::try_from(check.timeout_minutes).unwrap_or(1).max(1)
 }
 
 fn duration_ms(ran: &CheckRun) -> u64 {

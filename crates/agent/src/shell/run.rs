@@ -9,13 +9,14 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 use svapna_policy::ShellKind;
+use svapna_protocol::Secret;
 use svapna_winsys::job::KillOnCloseJob;
 use svapna_winsys::launch::{Launch, launch, process_exe_names};
 
 use super::cmdline::{CommandRefusal, check_command, command_line};
 use super::env::{ChildEnv, HeldKeys, add_git_bash, child_env};
 use super::find::Shell;
-use super::output::{Copies, NO_OUTPUT, OutputSink};
+use super::output::{Copies, NO_OUTPUT, OutputSink, redact_all};
 use crate::tools::Stop;
 use crate::tools::text::thousands;
 
@@ -291,6 +292,27 @@ pub struct CheckRun {
     pub log_text: String,
     /// From the shell's start to its end.
     pub duration: Duration,
+}
+
+impl CheckRun {
+    /// A check stopped before its shell started.
+    pub(crate) const fn never_started() -> Self {
+        Self {
+            exit_code: None,
+            timed_out: false,
+            stopped: true,
+            leftovers_stopped: false,
+            job_empty: true,
+            output: String::new(),
+            log_text: String::new(),
+            duration: Duration::ZERO,
+        }
+    }
+}
+
+/// A command as a prompt shows it, with what O4 redacts from its output gone.
+pub(crate) fn redact_command(held: &[Secret], command: &str) -> String {
+    redact_all(&child_env(std::env::vars_os(), held).redactions, command)
 }
 
 /// Runs one project check through the same runner (O3 gate C2).

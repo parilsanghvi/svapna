@@ -185,7 +185,7 @@ async fn t13_no_shell_to_start() {
 
 /// The last run failed on `name`, which never started, and its log line says so (C6, C10, Z23).
 #[track_caller]
-fn could_not_start(g: &G, chat: &Chat, name: &str) {
+pub fn could_not_start(g: &G, chat: &Chat, name: &str) {
     let ends = g.finished(chat);
     let end = fixed(
         ends.last()
@@ -212,7 +212,7 @@ fn could_not_start(g: &G, chat: &Chat, name: &str) {
     }
 }
 
-fn junction(link: &Path, target: &Path) {
+pub fn junction(link: &Path, target: &Path) {
     let out = std::process::Command::new("cmd")
         .args(["/c", "mklink", "/J"])
         .arg(link)
