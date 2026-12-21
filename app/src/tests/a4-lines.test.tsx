@@ -712,11 +712,12 @@ describe("Protocol and must-nots", () => {
     ).toEqual([
       "autoNotice.acknowledge",
       "gate.answer",
+      "onboarding.start",
       "permission.scriptText",
       "projectConfig.acknowledge",
       "projectConfig.get",
       "projectConfig.set",
-    ]); // O1 P7 added its three after A4, O3 P8 gate.answer
+    ]); // O1 P7 added its three after A4, O3 P8 gate.answer, O7 P6 onboarding.start
     expect(
       beforeA3.filter(
         (m) => !(ALLOWED_METHODS as readonly string[]).includes(m),
