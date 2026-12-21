@@ -719,7 +719,7 @@ Not automated in PR1:
 - T-O2-12's online-only row: the lab can't make a placeholder.
 - T-O2-25's floor row, its held bring-back and O3's trees: the floor goes with whichever of O2's PR1 and O6's PR2 merges second, and O3's trees aren't on this branch.
 - T-O2-71's slow `check-ignore` row (see the case).
-- T-O2-69 is the review's. T-O2-70 is on demand on the dev PC: `o2_heavy_times` times the copy step alone, from the config read to the copy's log line (scan and copy together, no separate scan bound), for its first three trees, on the lab's drive only.
+- T-O2-69 is the review's. T-O2-70 is on demand on the dev PC: `o2_heavy_times` times the copy step alone, from the config read to D5's diagnostics line (scan and copy together, no separate scan bound; since PR2 that line comes once the clone is settled, so with no install it also holds the baseline commit), for its first three trees, on the lab's drive only.
 
 PR2: the library's install in `crates/agent/tests/o2/` (`j_run.rs`, `k_commit.rs`, `l_recover.rs`); the daemon's in `crates/daemon/tests/o2/` (`c_install.rs`, `d_commits.rs`, `e_killed.rs`); the wire and the record beside PR1's.
 
