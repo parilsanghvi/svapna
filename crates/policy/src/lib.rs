@@ -2,6 +2,7 @@
 
 mod context;
 mod engine;
+mod floor;
 mod glob;
 mod guard;
 mod judge;
@@ -16,6 +17,10 @@ pub use context::{
     Context, EntryKind, EnvVars, KnownRun, MountTable, PathFacts, ResolveError, Resolver,
 };
 pub use engine::{Engine, EngineOptions, Input};
+pub use floor::{
+    ConfigHeld, Floor, FloorDetail, FloorInput, FloorLayer, FloorReason, FloorRow, ReviewLevel,
+    review_floor,
+};
 pub use glob::validate_repo_glob;
 pub use guard::{
     Cause, Change, ChangeStatus, ConfigEdit, ConfigEdits, GateFlag, GateLists, GuardInput,

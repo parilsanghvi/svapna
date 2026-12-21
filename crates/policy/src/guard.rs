@@ -115,6 +115,10 @@ impl RepoGlobs {
         })
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub(crate) fn matches_file(&self, keys: &[String], row: &mut Vec<bool>) -> bool {
         self.0
             .iter()
@@ -165,7 +169,7 @@ pub struct GuardResult {
 }
 
 /// The component keys of a repo-relative path, or `None` when it is malformed (C4).
-fn repo_keys(path: &str) -> Option<Vec<String>> {
+pub(crate) fn repo_keys(path: &str) -> Option<Vec<String>> {
     if path.contains([':', '\0']) {
         return None;
     }
