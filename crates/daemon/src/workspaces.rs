@@ -414,6 +414,7 @@ pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
         }),
         workspace_env: env(shared),
         auto: auto_services(shared),
+        completion: Arc::clone(&shared.completion),
         gate: shared.services.gate.clone(),
     })
 }

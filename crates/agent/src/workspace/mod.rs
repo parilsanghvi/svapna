@@ -10,6 +10,7 @@ mod git;
 mod guard;
 mod ignored;
 mod install;
+mod patches;
 mod place;
 mod prepare;
 pub mod scripts;
@@ -38,6 +39,7 @@ pub use delete::{
 };
 pub(crate) use fsops::same_path;
 pub use install::InstallServices;
+pub(crate) use patches::changed_text;
 pub use prepare::{
     MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, clone_check, init_repo, prepare,
     prepare_clone,

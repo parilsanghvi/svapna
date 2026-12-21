@@ -332,6 +332,21 @@ fn judge_for(
     (Arc::new(judge), warnings)
 }
 
+/// The gate's completion judge, from `models.completionJudge`, with its config warnings (O5 R4).
+fn completion_judge_for(
+    services: &Services,
+    config: &Config,
+) -> (
+    svapna_judge::CompletionJudge,
+    Vec<svapna_judge::ConfigWarning>,
+) {
+    svapna_judge::CompletionJudge::from_config(
+        config.role_model("completionJudge"),
+        Arc::new(services.provider.clone()),
+        Arc::clone(&services.clock),
+    )
+}
+
 /// The state every connection shares, built from a bound pipe.
 fn make_shared(
     bound: Bound,
@@ -349,7 +364,9 @@ fn make_shared(
         config,
         agent_job,
     } = bound;
-    let (judge, judge_warnings) = judge_for(&services, &config);
+    let (judge, mut judge_warnings) = judge_for(&services, &config);
+    let (completion, completion_warnings) = completion_judge_for(&services, &config);
+    judge_warnings.extend(completion_warnings);
     let auto = Arc::new(auto::AutoHub::new(services.auto.clone(), &store, judge));
     let config_warning = config_warning_params(&config_warnings, &judge_warnings);
     let rules = Arc::new(svapna_agent::RulesBook::new(bound_home.clone()));
@@ -388,6 +405,7 @@ fn make_shared(
         shell: std::sync::Mutex::new(fixed_shell),
         auto,
         onboarding: onboarding::OnboardingHub::default(),
+        completion: Arc::new(completion),
     });
     let weak = Arc::downgrade(&shared);
     shared.chats.set_workspace_hook(Arc::new(move |chat| {

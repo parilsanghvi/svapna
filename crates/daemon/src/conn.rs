@@ -80,6 +80,8 @@ pub struct Shared {
     pub auto: Arc<crate::auto::AutoHub>,
     /// The active onboarding chat of each project (O7 G5).
     pub onboarding: crate::onboarding::OnboardingHub,
+    /// The gate's completion judge, built once at start (O5 L5).
+    pub completion: Arc<svapna_judge::CompletionJudge>,
 }
 
 /// The shell commands run in, found now if it was not yet (P2.3 B3). Blocking.

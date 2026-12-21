@@ -3,4 +3,4 @@
 /**
  * One of the gate's layers (O3 P2).
  */
-export type GateLayerKind = "tests" | "constraints";
+export type GateLayerKind = "tests" | "constraints" | "completion";

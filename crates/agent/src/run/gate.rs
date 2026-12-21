@@ -12,6 +12,7 @@ use svapna_protocol::{
 };
 use svapna_provider::ToolOutcome;
 
+use super::completion::Asked;
 use super::stops::Cleared;
 use super::{Fault, Loop, MarkDone, MarkDoneFault, RunOutcome, TurnCall, Writable, blocking};
 use crate::auto::scripts::RunFile;
@@ -54,19 +55,21 @@ struct Before {
 }
 
 /// One gate run while it goes.
-struct Running {
-    run: u32,
-    layers: Vec<GateLayer>,
+pub(super) struct Running {
+    pub(super) run: u32,
+    pub(super) layers: Vec<GateLayer>,
     /// Every process of every check so far is gone.
     settled: bool,
     /// Set by a Mark done (M2).
-    cancel: Arc<CancelToken>,
+    pub(super) cancel: Arc<CancelToken>,
 }
 
 /// How a gate run's checks ended.
 enum GateEnding {
     Passed(Box<(TakenTree, GatePass)>),
     Failed(Failure),
+    /// Layer 5's reasons (O5 H2).
+    NotDone(String),
     Stopped,
     /// T1: there is no tree to commit.
     NoTree(CloseError),
@@ -147,6 +150,7 @@ impl Loop {
         let ending = self.run_checks(call, &config, &before, &mut going).await?;
         // M2, M4: the last moment a Mark done can cancel the run.
         if let Some(mark) = self.rec.sink.close_gate(&self.rec.chat_id) {
+            gate::drop_verdict(&mut going.layers);
             return self
                 .gate_cancelled(call, rest, begun, going, mark)
                 .await
@@ -163,6 +167,10 @@ impl Loop {
                 self.gate_failed(call, rest, begun, going, failure).await?;
                 Ok(Gated::Failed)
             }
+            GateEnding::NotDone(reasons) => {
+                self.not_done(call, rest, begun, going, &reasons).await?;
+                Ok(Gated::Failed)
+            }
             GateEnding::Stopped => self
                 .gate_stopped(call, rest, begun, going)
                 .await
@@ -174,7 +182,7 @@ impl Loop {
         }
     }
 
-    fn gate_over(&self, going: &Running) -> bool {
+    pub(super) fn gate_over(&self, going: &Running) -> bool {
         self.cancel.is_cancelled() || going.cancel.is_cancelled()
     }
 
@@ -257,7 +265,16 @@ impl Loop {
         if self.gate_over(going) {
             return Ok(GateEnding::Stopped);
         }
-        Ok(GateEnding::Passed(Box::new((after.tree, pass))))
+        Ok(
+            match self
+                .ask_completion(config, &after.tree, &pass, going)
+                .await?
+            {
+                Asked::Passed => GateEnding::Passed(Box::new((after.tree, pass))),
+                Asked::NotDone(reasons) => GateEnding::NotDone(reasons),
+                Asked::Stopped => GateEnding::Stopped,
+            },
+        )
     }
 
     /// C1: a layer's checks in config order, up to the first that fails or is denied.
@@ -403,7 +420,7 @@ impl Loop {
             .await;
     }
 
-    /// T3, W1, W4, H1: everything read from T1.
+    /// T3, W1, W4: everything the close records of T1.
     async fn judge_tree(
         &self,
         config: &ProjectConfig,
@@ -456,7 +473,6 @@ impl Loop {
             if let Some(seam) = &services.gate.completion_input {
                 seam(&input);
             }
-            let _ = gate::completion(&input);
             Ok(GatePass {
                 run,
                 changed_by_checks,
@@ -513,8 +529,34 @@ impl Loop {
             failure.output.as_deref(),
         );
         let display = gate::failed_display(&failure.name);
-        self.refuse(call, rest, begun, text, display, gate::MARK_FAILED)
-            .await
+        let stored = gate::mark_field(gate::MARK_FAILED);
+        self.refuse(call, rest, begun, text, display, stored).await
+    }
+
+    /// O5 H2: layer 5's `notDone` fails the run like a check, its reasons in place of an output.
+    async fn not_done(
+        &mut self,
+        call: &TurnCall,
+        rest: &[TurnCall],
+        begun: &Begun,
+        going: Running,
+        reasons: &str,
+    ) -> Result<(), Fault> {
+        let failed = GateFailed {
+            layer: GateLayerKind::Completion,
+            name: None,
+        };
+        self.end_gate(going.run, GateResult::Failed, going.layers, Some(failed))
+            .await?;
+        self.refuse(
+            call,
+            rest,
+            begun,
+            gate::completion_failed_text(reasons),
+            gate::COMPLETION_DISPLAY.to_owned(),
+            gate::completion_failed_fields(reasons),
+        )
+        .await
     }
 
     /// B4: the run ends `waiting` on the project's settings.
@@ -530,7 +572,7 @@ impl Loop {
             begun,
             gate::HELD.to_owned(),
             gate::HELD_DISPLAY.to_owned(),
-            gate::MARK_HELD,
+            gate::mark_field(gate::MARK_HELD),
         )
         .await?;
         if !self.rec.task_state(TaskRunState::Waiting, None).await? {
@@ -539,7 +581,7 @@ impl Loop {
         Ok(RunOutcome::Waiting)
     }
 
-    /// A gate `error` for `finish_task`, its repair mark, and `notRun` for the calls after it (F3).
+    /// A gate `error` for `finish_task`, its stored-only fields, and `notRun` for the calls after it (F3).
     async fn refuse(
         &mut self,
         call: &TurnCall,
@@ -547,12 +589,10 @@ impl Loop {
         begun: &Begun,
         text: String,
         display: String,
-        mark: &str,
+        stored: Map<String, Value>,
     ) -> Result<(), Fault> {
         self.log_finish(call, ToolResultOutcome::Error, &text, begun)
             .await;
-        let mut stored = Map::new();
-        stored.insert(gate::GATE_FIELD.to_owned(), Value::from(mark));
         self.rec
             .result_with(
                 call,
