@@ -52,6 +52,8 @@ pub struct StoredCard {
     pub base_commit: Option<String>,
     /// Its whole change's head.
     pub head_commit: String,
+    /// The chat's mode when it was stored.
+    pub mode: ChatMode,
     /// Its level.
     pub level: ReviewLevel,
     /// Its reasons.
@@ -69,6 +71,7 @@ impl StoredCard {
             task_ids,
             base_commit,
             head_commit,
+            mode,
             level,
             reasons,
             sections,
@@ -82,6 +85,7 @@ impl StoredCard {
             task_ids,
             base_commit,
             head_commit,
+            mode,
             level,
             reasons,
             sections,

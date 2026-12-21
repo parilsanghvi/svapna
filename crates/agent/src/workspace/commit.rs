@@ -90,7 +90,7 @@ fn special_entries(raw: &[RawLine]) -> Vec<(String, String)> {
 }
 
 /// The changed paths of a comparison, by its status letters (K4).
-fn changed_paths(raw: &[RawLine]) -> Vec<ChangedPath> {
+pub(super) fn changed_paths(raw: &[RawLine]) -> Vec<ChangedPath> {
     raw.iter()
         .filter_map(|(meta, path)| {
             let status = match meta.rsplit(' ').next()?.chars().next()? {
