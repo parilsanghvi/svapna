@@ -4,6 +4,8 @@
     clippy::format_collect,
     clippy::format_push_string,
     clippy::many_single_char_names,
+    clippy::too_many_lines,
+    clippy::type_complexity,
     reason = "the shared harnesses favour plain formatting and short local names"
 )]
 
@@ -29,5 +31,22 @@ mod h24;
 #[path = "../p1_4/support.rs"]
 mod support;
 
+#[expect(
+    dead_code,
+    reason = "the P2.5 harness serves its own target; this one uses part of it"
+)]
+#[path = "../p2_5/h.rs"]
+mod h25;
+#[expect(
+    dead_code,
+    reason = "the A3 harness serves its own target; this one uses part of it"
+)]
+#[path = "../a3/h.rs"]
+mod ha3;
+mod i;
+
 mod a_copy;
 mod b_stop;
+mod c_install;
+mod d_commits;
+mod e_killed;

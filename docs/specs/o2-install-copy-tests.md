@@ -367,12 +367,12 @@ Every [I] dmn and [P] case also checks:
 - Verifies: J3, J7, N5, P2.3 B, J1, J2, X3, X6, X7, X11, P2.4 C1, O2-A19.
 - Setup: [I] dmn, git, GB, SPY-SHELL where named.
 - Steps and expected:
-  - SPY-SHELL: the command line is Git Bash's `env.exe` launch with the install text as one quoted argument, exactly `bash tools/inst-env.sh --tag CMD-CANARY-4e7b`; a second config holding `printf '%s' "a \"b\" $HOME é"` reaches the shell character for character (X3); standard input is the null device; standard output and error are one pipe.
+  - An install text holding `printf '%s' "a \"b\" $((6*7)) é 'c'"` reaches the shell character for character (X3); standard input is the null device; standard output and error are one pipe, in order. (The launch's own command line is P2.3's, tested there.)
   - INST-ENV's recorded process: inside the agent job and inside its own command job (both job queries true).
   - INST-PIPE: PROBE's connection is refused with -32004 before any method runs; `projectConfig.view` afterwards shows the config unchanged and no `set` diagnostics line exists.
   - An install that starts `sleep 600 &` then exits 0: the sleeper is gone when the install's result arrives, and `leftoversStopped` is true in the log record (X11).
   - SEAM-SHELL `powershell`: the install runs in Windows PowerShell and the log record's `shell` is `powershell`.
-  - SEAM-SHELL with no shell known at daemon start but Git Bash present when the install starts: the shell is found once more first (one extra find, B3) and the install runs.
+  - SEAM-SHELL with no shell known at daemon start but Git Bash present when the install starts: the shell is found once more first (B3) and the install runs. Not automated: the daemon has no seam that forgets its shell; the install asks for it through the same function every agent command does.
 - Runs: [I].
 
 **T-O2-30 The install's environment**
@@ -398,7 +398,7 @@ Every [I] dmn and [P] case also checks:
 **T-O2-33 Every outcome, and `jobNotEmpty` over all of them**
 - Verifies: J8, P3, AGY 1, AGY 10.
 - [U] The outcome mapping: exit 0 → `passed`; exit 3 and exit 255 → `failed` with `exitCode`; timeout → `timedOut`, no exit code; P2.3 R1 stop → `stopped`; X4 refusal → `couldNotStart`/`commandTooLong`; R2 launch failure → `couldNotStart`/`launchFailed`; no shell → `couldNotStart`/`noShell`; E2 unreadable keys → `couldNotStart`/`keysUnreadable`; recovery → `cutOff`. Job not empty after X11 with exit 0, with a timeout and with a stop → `failed`/`jobNotEmpty` each time.
-- [I] dmn, git, GB: `commandTooLong` through a seam that lowers X4's limit below the install text (an `ok` config can't reach it, coverage gaps); `launchFailed` and `noShell` through SEAM-SHELL. Each gives a `log.jsonl` record and leaves the workspace `ready`.
+- [I] lib, git, GB: `commandTooLong` through a config view whose text is past X4's limit (an `ok` config can't reach it, coverage gaps); `launchFailed` and `noShell` through SEAM-SHELL. Each gives a `log.jsonl` record and leaves the workspace `ready`.
 - Runs: [U] + [I].
 
 **T-O2-34 The output goes only to the log**
@@ -534,7 +534,7 @@ Every [I] dmn and [P] case also checks:
 - Verifies: E3, N7, S4, A3 S4, Z4, O2-A20.
 - Setup: [I] dmn, git, GB, FJ-0. RO's tracked `scripts/build.sh` and `scripts/run.sh`; ignored `out/tool.sh` listed. `CFG(["out/"]; "bash tools/inst-script.sh")`, where the script rewrites `scripts/build.sh`, creates untracked, not-ignored `scripts/new.sh` (so IC holds it), and exits 0. The chat in Ask at install time, then `chat.setMode auto` (project notice acknowledged).
 - Steps: Tt calls `run_shell "bash scripts/build.sh"`, `run_shell "bash scripts/run.sh"`, `run_shell "bash out/tool.sh"`, `run_shell "bash scripts/new.sh"`.
-- Expected: `scripts/build.sh` (in IC) asks with `unpinnedRun`; `scripts/run.sh` (unchanged since BASE) is known and asks nothing for that reason; `out/tool.sh` (copied, not in BASE) asks with `unpinnedRun`; `scripts/new.sh` asks with `unpinnedRun`; FJ is never called.
+- Expected: `scripts/build.sh` (in IC) asks with `unpinnedRun`; `scripts/run.sh` (unchanged since BASE) is known and asks nothing for that reason; `out/tool.sh` (copied, not in BASE) asks with `unpinnedRun`; `scripts/new.sh` asks with `unpinnedRun`; FJ is called for `scripts/run.sh` only, since a known script goes on to the judge (A3 S4).
 - Runs: [I].
 
 **T-O2-51 Recorded commits, discard and the delete check use the install commit**
@@ -561,13 +561,13 @@ Every [I] dmn and [P] case also checks:
 - Setup: [I] dmn, git, GB. `CFG(["gen-many/"]; INST-WAIT)`.
 - Steps and expected:
   - No message sent; `chat.cancel` at SP-WAIT: `{}` (not `notRunning`); same end state as T-O2-52. A second `chat.cancel` right after: `{}`.
-  - INST-NOOP with a hold at `afterShellExit`; `chat.cancel` there: `{}`, and the outcome stays `passed` (the shell had exited); a waiting run, if any, stops.
+  - A cancel once the shell has exited (taken while svapna writes the install commit): the outcome stays `passed` and the commit is made.
   - R1 as written (SQ7): `chat.cancel` during the ignored copy (hold `beforeItem(1)`) with no run waiting answers `notRunning` and the copy goes on to `ready`; after `ready`, with no run, `notRunning` as before. `chat.delete` at the same hold still cancels preparation: the partial folder and the staging folder are deleted, and the chat is gone (P2.2 X1).
 - Runs: [I].
 
 **T-O2-54 A daemon killed during the install recovers as `cutOff`**
 - Verifies: R2, C3, C6, D1 `stage`, D4, AGY 10, AGY 11, O2-A14, O2-Q9, P2.2 Y9, P2.3 J3; SQ8, SQ9.
-- Setup: [P] git, GB. `CFG([".env"]; INST-WAIT)` (with CMD-CANARY).
+- Setup: [P] git, GB. `CFG([".env"]; INST-WAIT)` (with CMD-CANARY). As automated, the kill points run the library's preparation in a child process that is killed, then `recover_at_start` on the same home; `inInstall` also runs with a real daemon process, killed and started again twice.
 - Steps: for each kill point `inInstall` (at SP-LOCK), `inInstallAdd`, `afterInstallCommit` (INST-PASS) and `inReset` (after a Stop): kill the daemon with `Child::kill`, restart it on the same home.
 - Expected: no install process survives the kill (J3); at the restart `recover_at_start` gives `install.outcome` `cutOff`, removes listed stale locks (one diagnostics line each), runs G4 and G5, resets to BASE (lockfile as BASE's, `install-notes.txt` gone, clone index clean), clears `stage`, sets `ready`, and leaves `attempts` unchanged; `.env` and `copiedItems` are still there; the install marker has exactly one line (no second install); `log.jsonl` has exactly one `install` record for the chat, `{ outcome: "cutOff", exitCode: null, timedOut: false, stopped: false, leftoversStopped: false, configHash: <snapshot's hash> }` with no `shell`, `durationMs` or `output` (D4, SQ9). At `afterInstallCommit`, by R2 as written (SQ8), the result is `cutOff`, no `installCommit`, and `svapna/<short>` and `HEAD` at BASE (the commit object may remain unreachable; no record names it). At `inReset`, the earlier `stopped` becomes `cutOff` and the reset completes.
 - SEAM-RESETFAIL during recovery: `failed`, the attempt counted, folder deleted.
@@ -612,6 +612,7 @@ Every [I] dmn and [P] case also checks:
 - Setup: [I] dmn, git, GB. A project with config `defaultMode = "auto"`, a build without O8. `CFG(-; INST-ENV)`.
 - Expected: a new chat's mode is `ask`; its install runs with no G1 variables.
 - Runs: [I].
+- As automated (test agent, 21 Dec): O8 is merged, so no build without it is left to test. With O8, a config with no `defaultMode` starts the new chat in Auto, and its install is `notRun` with `autoPending` (U4). Set to Ask before the install starts, it runs with no G1 variables. Set to Ask and back to Auto, it is `autoPending` again. Automated with T-O2-57's rows.
 
 **T-O2-60 PR3's order**
 - Verifies: U4, N10, PR3, plan "The notice before Auto paths".
@@ -627,7 +628,7 @@ Every [I] dmn and [P] case also checks:
 - Verifies: D1, D2, N12, AGY 3, O2-A23, P2.2 B1.
 - Setup: [I] dmn, git, GB, and [U] for the reader.
 - Steps and expected:
-  - At `beforeLaunch`: `workspace.json` holds `state: "preparing"`, `stage: "installing"`, `baselineCommit`, `report` and `configHash`, `v: 2`, before the shell starts (SPY-SHELL has no launch yet).
+  - When the install starts (its first step copies the record): `workspace.json` holds `state: "preparing"`, `stage: "installing"`, `baselineCommit`, `report` and `configHash`, and `v: 2`.
   - After the install: `stage` absent; `install` present; `installCommit` when IC exists.
   - `v` is 2 for each of: a record with only `stage` (held at `beforeLaunch`); only `report.ignored` (copy set, no install); only `install` (INST-NOOP, no ignored setting); `installCommit`; `copiedItems`. `v` is 1, with P2.2's bytes, when none is present (T-O2-03).
   - [U] A reader that knows only `v` 1 fails on each `v` 2 record with P2.2 B1's typed error (the chat fails to load), never falls back to the baseline. A `v` 1 record without the new fields reads in the O2 build, and its chat's first task starts at BASE.
@@ -719,6 +720,15 @@ Not automated in PR1:
 - T-O2-25's floor row, its held bring-back and O3's trees: the floor goes with whichever of O2's PR1 and O6's PR2 merges second, and O3's trees aren't on this branch.
 - T-O2-71's slow `check-ignore` row (see the case).
 - T-O2-69 is the review's. T-O2-70 is on demand on the dev PC: `o2_heavy_times` times the copy step alone, from the config read to the copy's log line (scan and copy together, no separate scan bound), for its first three trees, on the lab's drive only.
+
+PR2: the library's install in `crates/agent/tests/o2/` (`j_run.rs`, `k_commit.rs`, `l_recover.rs`); the daemon's in `crates/daemon/tests/o2/` (`c_install.rs`, `d_commits.rs`, `e_killed.rs`); the wire and the record beside PR1's.
+
+Not automated in PR2:
+
+- T-O2-29's row with no shell known at daemon start (see the case).
+- T-O2-55's kill in the middle of a delete: the start-up sweep of `pending-delete.json` is P2.2 Y9's, tested there; the install adds nothing to it.
+- T-O2-58 and T-O2-60 are PR3's.
+- T-O2-65's and T-O2-69's review rows.
 
 ## Count
 
