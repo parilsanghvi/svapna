@@ -10,6 +10,8 @@ The one item that was waiting on Paril is decided (spec at 2e98519, "Decided by 
 
 **Aligned with the settled spec (18 Dec).** Fable ruled on this document's thirteen spec questions (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, "O6 review floor"), and the planner applied the eleven settled fixes in 93994bb on the same branch. The cases now follow that spec text: F8's `testChange` edit-cause reasons and `omitted` always beside `paths` (T-O6-07, 17, 19, 31 f); I2's caller contract for risky paths (T-O6-18); I3's skip of a call whose arguments failed the check (T-O6-27 g); U2's third term, the latest card not brought back (T-O6-48); U5 and A5's "last `reviewAnswered` is `broughtBack`" (T-O6-47, 63); U5's `sections` in the staleness test (T-O6-47); K2's empty sections, `criticalPaths` union and `rest` (T-O6-50, 52); K4's `readOnly` check (T-O6-53); A2's P2.5 X5 order (T-O6-58). Q12 was test-only (A5 as written, T-O6-47). Q11 follows O6-P1 (T-O6-56). The copy for `testChange`'s two edit-cause lines follows O9-P1, which is app copy and changes no case here. Former **[Qn]** tags are gone; each ruling is in the table at the end.
 
+**Automated for PR1 (21 Dec)** as the integration target `o6` in `crates/policy/tests/o6/`, against the public API: T-O6-06 to 22, the [S] rows of 01, 03, 04, 14, 18, 20, 21 and 24, and the floor module's half of 85. Changed here: T-O6-15's row for a file of the folder's own name (it matches, as O4's M4 was settled on 19 Dec), T-O6-16's third refused clone root (`C:w`, since `parse_absolute` reads `C:` as the drive's root), T-O6-22's raise-only property (a raised `agent` or `minimum` keeps its row, but its detail is the new level), and the checks against main in T-O6-03 and T-O6-04 read the commit that added the floor. Left for PR2: 01's lab row, 02, 05, 23, 24's daemon rows, 25 to 52, 57 to 74, 77 to 84 and the rest of 85. Left for PR3: 53 to 56, 75 and 76, and every row above that reads `review.diff` or a `pendingReview` field (in 57, 73, 81 and 82 among others).
+
 ## Conventions used by every case
 
 ### Where a case runs
@@ -228,7 +230,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 | `T:src/auth/login.rs` | inspect |
 | `M:lib/src/auth/x.rs` | auto (anchored at the clone root) |
 | `M:src/authx/y.rs` | auto |
-| `M:src/auth` (a file named like the folder) | auto (as O4's matcher answers for `**` under a folder; matcher wins) |
+| `M:src/auth` (a file named like the folder) | inspect (`**` matches no component too, as in T-O4-12; matcher wins) |
 
 - [U] With `["*.pem"]` (no slash, any depth): `M:a/b/key.pem` and `M:KEY.PEM` give `inspect`.
 - [U] With `["secrets/"]` (trailing slash): `M:secrets/a.txt` and `M:x/secrets/a.txt` give `inspect`; `M:secrets` (a file) gives `auto` (O4 M4).
@@ -239,7 +241,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 **T-O6-16 Critical paths fail closed, but only with a non-empty list**
 - Verifies: F5, O4 C4, O4 I3, O6-Q14, O6-A3 (malformed path and refused clone root give `inspect`; with an empty list they match nothing), Antigravity 12.
 - [U] Non-empty list DEF, each change alone: `M:a//b`, `M:/abs`, `M:a/./b`, `M:a/../b`, `M:a/.../b`, `M:a:b`, `M:` (empty), `M:a/   /b`, `M:a\0b` (NUL): each gives `L(inspect)` with `criticalPath:inspect[<that path>]`.
-- [U] Non-empty list, `clone_root = "relative/root"` (refused by `parse_absolute`), changes `[M:src/app.rs, M:README.md]`: `L(inspect)`, `criticalPath:inspect[src/app.rs, README.md]`. The same with `clone_root = ""` and `clone_root = "C:"`.
+- [U] Non-empty list, `clone_root = "relative/root"` (refused by `parse_absolute`), changes `[M:src/app.rs, M:README.md]`: `L(inspect)`, `criticalPath:inspect[src/app.rs, README.md]`. The same with `clone_root = ""` and `clone_root = "C:w"`.
 - [U] `CriticalPaths::new([])` with each malformed change above: no `criticalPath` reason. With guard taken from O4 on that change (O4 classes it check config, so weakening with a path cause): `L(approve)`, `testChange:approve[<that path>]`.
 - [U] `CriticalPaths::new([])` with a refused clone root and `[M:src/app.rs]`, guard GN: `L(auto)`, `[]`.
 - [U] `CriticalPaths::new` refuses each entry O1 C4 refuses (`""`, `"!x"`, `"a/../b"`, `"C:/x"`, `"//srv/x"`, `"~/x"`, `"[a"`), so no floor can run with an entry dropped (O4 I2).
@@ -299,7 +301,7 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 **T-O6-22 Properties of the pure floor**
 - Verifies: F2, F4, F8, N2.
 - [P] Random `FloorInput` (paths from a pool of 40 including critical, risky, test, malformed and `..` forms; counts 0 to 5; random flags, layers, states, agent, minimum): SH-MAX, SH-ORD, SH-TOK, SH-DET hold, and no two reasons share `(row, detail)`.
-- [P] **Raise only.** For random input X and X' equal to X with one signal added (a change, a count raised, a flag set, a layer added, `config_held` set, `agent` or `minimum` raised), `level(X') >= level(X)` and every reason of X is in X' with the same row and detail.
+- [P] **Raise only.** For random input X and X' equal to X with one signal added (a change, a count raised, a flag set, a layer added, `config_held` set, `agent` or `minimum` raised), `level(X') >= level(X)` and every reason of X is in X' with the same row and detail (for a raised `agent` or `minimum`, the same row with the new level as its detail).
 - [P] **Order independence.** Permuting `changes`, `risky_paths` or `layers_not_run` changes no level, no reason set and no path list (paths follow change order, which the test applies to the permuted list consistently).
 - Runs: [P].
 
