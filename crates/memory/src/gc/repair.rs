@@ -20,7 +20,7 @@ const TESTS_TIMEOUT: Duration = Duration::from_secs(60);
 /// All the drops together; with one last look at a ref, the hold stays within 60 seconds.
 const DROPS_TIMEOUT: Duration = Duration::from_secs(50);
 /// How git ends when it gives up by itself; a git that something else ended has another code.
-const FATAL: i32 = 128;
+pub(super) const FATAL: i32 = 128;
 
 struct Rejected {
     number: u32,

@@ -34,7 +34,12 @@ fn refuse<T>(reason: NotNow) -> Result<T, MemoryError> {
 impl Core {
     fn gc(&self) -> Result<(), MemoryError> {
         match self.collect() {
-            Err(failed @ MemoryError::Git(GitError::Exit { .. })) => self.repair_gc(failed),
+            Err(
+                failed @ MemoryError::Git(GitError::Exit {
+                    code: Some(repair::FATAL),
+                    ..
+                }),
+            ) => self.repair_gc(failed),
             ran => ran,
         }
     }
