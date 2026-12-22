@@ -3,7 +3,8 @@
 use std::sync::LazyLock;
 
 use svapna_memory::{
-    CheckHook, Detail, MemoryChecker, MemoryPath, Problem, RedactionValues, TreeView,
+    CheckHook, Detail, MemoryChecker, MemoryPath, NodeFile, PathKind, Problem, RedactionValues,
+    RefResult, RefResults, Scope, TreeView,
 };
 
 use tracing::Dispatch;
@@ -26,15 +27,48 @@ pub fn log_lines<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
     crate::h::log_lines(f)
 }
 
-/// Everything the checker finds: twice the same, no secret or node text in it, and with a base the same as a check of the whole tree.
+/// What a caller finds out about a tree's refs: all are there but those to `src/gone.ts`, whose commit isn't.
+pub fn gathered(tree: &Files) -> RefResults {
+    let mut results = RefResults::default();
+    for (path, bytes) in &tree.0 {
+        let Scope::Project(project) = path.scope() else {
+            continue;
+        };
+        if path.kind() != PathKind::Node {
+            continue;
+        }
+        for code_ref in NodeFile::parse(path, bytes).map_or(Vec::new(), |node| node.code_refs) {
+            let result = if code_ref.path == "src/gone.ts" {
+                RefResult::CommitMissing
+            } else {
+                RefResult::Present
+            };
+            results.insert(project.clone(), code_ref, result);
+        }
+    }
+    results
+}
+
+/// [`check_with`] the results a caller gathers.
 pub fn check(next: &Files, base: Option<&Files>, known: Values<'_>) -> Vec<Problem> {
+    let refs = base.map(|_| gathered(next));
+    check_with(next, base, known, refs.as_ref())
+}
+
+/// Everything the checker finds: twice the same, no secret or node text in it, and with a base the same as a check of the whole tree.
+pub fn check_with(
+    next: &Files,
+    base: Option<&Files>,
+    known: Values<'_>,
+    refs: Option<&RefResults>,
+) -> Vec<Problem> {
     let checker = MemoryChecker::new();
     let (tree, before) = (next.view(), base.map(Files::view));
     let before = before.as_ref().map(|tree| tree as &dyn TreeView);
     let secrets = values(known);
-    let found = checker.check(&tree, before, &secrets, None);
-    assert_eq!(found, checker.check(&tree, before, &secrets, None), "twice");
-    let whole = MemoryChecker::new().check_whole(&tree, before, &secrets, None);
+    let found = checker.check(&tree, before, &secrets, refs);
+    assert_eq!(found, checker.check(&tree, before, &secrets, refs), "twice");
+    let whole = MemoryChecker::new().check_whole(&tree, before, &secrets, refs);
     assert_eq!(found, whole, "the whole tree");
     for problem in &found {
         assert_leaks_nothing(problem, known);
@@ -106,6 +140,8 @@ pub fn brief(problem: &Problem) -> String {
             list(paths.iter().map(String::as_str).collect())
         }
         Detail::More(count) => format!(" {count}"),
+        Detail::Ref(None) => " neverChecked".to_owned(),
+        Detail::Ref(Some(result)) => format!(" {result:?}"),
     };
     let (field, index) = (field.unwrap_or_default(), index.unwrap_or_default());
     format!(

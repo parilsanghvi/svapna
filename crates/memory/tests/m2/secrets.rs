@@ -19,7 +19,7 @@ const RV3: &str = "synthetic line one\r\nsynthetic line two";
 pub const RV4: &str = "\u{5408}\u{6210}\u{3055}\u{308C}\u{305F}\u{5024}\u{3067}\u{3059}\u{3001}\u{9375}\u{306A}\u{3057}";
 const RV5: &str = "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e";
 pub const RV6: &str = "0f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b";
-const RV7: &str = "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c";
+pub const RV7: &str = "7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c";
 
 pub fn all_values() -> [(&'static str, &'static str); 7] {
     [

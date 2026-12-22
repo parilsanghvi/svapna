@@ -25,7 +25,7 @@ The conventions of `m1-memory-repo-tests.md` hold here: the run tags, the $0 rul
 **Needs git** = Git for Windows 2.45.2 or later. A case's last line, **Runs:**, gives its tags. **PR1** or **PR2** after a section title says which M2 PR the cases ship with.
 
 - TR is `<CARGO_TARGET_TMPDIR>\svapna-lab\m2\<test name>-<n>`. No case touches the real svapna home, the real `%USERPROFILE%` or the user's git config.
-- Time limits are tested on FC. Only T-M2-11 and T-M2-99 read a wall clock, with the spec's generous bounds, best of three (the 9 Dec rule). Targets are reported, never asserted.
+- The resolver's time limits are tested in real time with FR, with room for a slow machine (T-M2-82, 98). Only T-M2-11 and T-M2-99 measure speed, with the spec's generous bounds, best of three (the 9 Dec rule). Targets are reported, never asserted.
 
 ### The API the cases assume
 
@@ -41,7 +41,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 ### Fakes and helpers new here
 
 - **TV, the spy tree.** An in-memory `TreeView` built from a map of path to bytes, parsed with M1's real parser. It logs every content read by path, can fail the read of a named path, and can mark a path as "failed to parse": it is then listed with no record (CK4).
-- **FR, the fake runner.** It stands in for M1's runner. It logs each call (mode, arguments, stdin bytes, timeout given, whether cancelled), answers from a script, can hang until released or until its timeout on FC, and can call back into the test while a call is open.
+- **FR, the fake runner.** It stands in for M1's runner, at the resolver's own seam: each read's `.git`, arguments, stdin and time limit. It logs each call and fails the case if one isn't exactly a form of GR4. It answers from a small repo in memory or from a script, can hang until released or until its limit, and can call back into the test while a call is open. The resolver reads the real clock, so its time cases run in real time and allow for a slow machine. **RG** is the same log around the real runner. Neither sees `grep`'s two `--no-` arguments, which the runner adds after them (T-M1-24 holds the whole command line).
 - **RR(...)**, a hand-built `RefResults`.
 - **ORC, the test's own renderer.** Written by the test from M3 RS5, MO3, MO4 and DS2, sharing no code with `render.rs`. Byte counts in SZ cases are worked out with ORC, never with the code under test.
 - **PV, the plain walk.** A naive whole-tree link walk written by the test, used as the oracle in property cases.
@@ -57,15 +57,15 @@ Names are placeholders; automation maps them to the real ones without changing a
 - **CO, the fixture checkouts** (M1's tests call this kind of repo CK; here CK is a rule group). HG builds them with `fast-import`, so names a Windows folder can't hold are still in the tree.
   - **CO-MAIN** (SHA-1): commit `c1` on `main` with `src/a.ts` (holding `runSnapshots`), the folder `src`, `Readme.md`, `app/[id]/route.ts`, `app/i/route.ts`, `(group)/page.ts`, a file named `*`, `-x.ts`, a symbolic-link entry `link.ts` to `src/a.ts`, a submodule entry `sub`, and a UTF-16 file `u16.txt` holding `runSnapshots`. Later commits change, move and delete files as a case says. Branches: `merged` (merge commit), `squashed` (squash merge), `open`; `refs/remotes/origin/main` and `origin/HEAD` written by HG.
   - **CO-256**, the same in a SHA-256 repo. **CO-TAG**, with an annotated tag of `c1`. **CO-PART** (`--filter=blob:none`) and **CO-TREE0** (`--filter=tree:0`), cloned from a local folder with no checkout. **CO-SHAL**, depth 1. **CO-WT**, a linked worktree, where `.git` is a file. **CO-EMPTY**, no commits yet. **CO-DET**, a detached HEAD. **CO-REB**, where `c1` was rebased away and `gc --prune=now` ran. **CO-NOGIT**, a plain folder.
-  - **CO-PLANT**, M1's `PLANTS4`, each plant in its own copy of CO-MAIN.
+  - **CO-PLANT**, M1's `PLANTS4`, each plant in its own small checkout. The three plants whose remote is an `ssh:` address name this computer, so no case holds a repo that points off it.
 
 ### Shared assertions
 
 - **PU** (CK2, NV2, NV7), every checker case: no process starts, no socket opens, SEAM-FS sees no file opened by the checker, and the injected clock is never read. Running the same check twice gives equal lists.
 - **NT** (Errors, D, NV5), every case: no `Problem` field, `Debug` text, `RefState`, error or diagnostics line holds a redaction value. `detail` and diagnostics hold no `NODE-TEXT` and no `REF-TEXT`. Diagnostics also hold no redaction value's name.
-- **GK**, M1's assertion for every Checkout-mode call, and **GV**: each resolver call's arguments after the mode's own are exactly one of GR4's forms V1 to V6, `global_config` is `Off`, `--git-dir` is `<folder>\.git`, no argument holds `--follow-symlinks`, and `--no-recurse-submodules` and `--no-textconv` are on every `grep`.
-- **RO** (GR1, NV7), every resolver case on a real checkout: SNAP of the whole checkout, `.git` included, is unchanged, no marker exists, and SEAM-FS sees svapna itself look only at `<folder>\.git` and the names in `<folder>\.git\objects\pack`.
-- **NL** (GR10), every case with M1's repo: no Checkout-mode call starts between a repo-lock acquire and its release, shared or exclusive (SEAM-GUARDLOG).
+- **GK**, M1's assertion for every Checkout-mode call, and **GV**: each resolver call's arguments after the mode's own are exactly one of GR4's forms V1 to V6, `global_config` is `Off`, `--git-dir` is `<folder>\.git`, no argument holds `--follow-symlinks`, and `--no-recurse-submodules` and `--no-textconv` are on every `grep` (T-M1-24). GK is T-M1-24's too: every real call here goes through that one runner.
+- **RO** (GR1, NV7), every resolver case on a real checkout: SNAP of the whole checkout, `.git` included, is unchanged, no marker exists, and the resolver itself looks only at `<folder>\.git` and the names in `<folder>\.git\objects\pack` ([S]: those are its only file calls).
+- **NL** (GR10), every case with M1's repo: no Checkout-mode call starts between a repo-lock acquire and its release, shared or exclusive. [S] The resolver names no lock and no repo, and M1's operations name no resolver; T-M2-67 shows it running.
 
 ---
 
@@ -108,7 +108,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Verifies: CK1, NV1, R3, ST1.
 - Steps: through M1's `write` with the real hook, one refused write per problem code that a write can reach. Then a write to a tree where a stored code ref is stale at its tip and its commit has gone.
 - Expect: each refused write gives `checkFailed { problems }`, OC is unchanged and no process that stores anything starts. The last write succeeds with no problem.
-- The last write needs the resolver, so it comes with PR2. `unreadable` is T-M2-12's.
+- `unreadable` is T-M2-12's.
 - Runs: [I] needs git.
 
 **T-M2-06 What M1 already refused isn't reported again**
@@ -129,7 +129,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Verifies: CK5, CK6, SE2, SE6, A11.
 - Setup: compared with a given base, the candidate has a bench file deleted with no tombstone, an empty project whose root was removed, a tombstone with another date, and a changed node with two new refs: one to `.env`, and one to `src/a.ts` at a commit that has gone. An unchanged node holds RV1 and a ref whose commit has gone. Without a base, nothing but RV1 is wrong.
 - Rows: (a) a write: base, `[RV1]`, refs; (b) an acknowledge with `last`: the same; (c) an acknowledge with no `last`: no base, `[RV1]`, no refs; (d) the start check and K7's probe: no base, no values, no refs.
-- Expect: (a) and (b) give equal lists: `idVanished`, `rootRemoved`, `tombstoneChanged`, `secretRefPath` and `codeRefNotFound` (from PR2), and nothing for the unchanged node. (c) only `secret`, on the unchanged node. (d) no problem. With a private-key marker added to a node, (d) gives `secret` (SE6).
+- Expect: (a) and (b) give equal lists: `idVanished`, `rootRemoved`, `tombstoneChanged`, `secretRefPath` and `codeRefNotFound { result: CommitMissing }`, and nothing for the unchanged node. (c) only `secret`, on the unchanged node. (d) no problem. With a private-key marker added to a node, (d) gives `secret` (SE6).
 - Runs: [U].
 
 **T-M2-09 Only what a change can affect, rule by rule**
@@ -574,21 +574,23 @@ Names are placeholders; automation maps them to the real ones without changing a
   | the node moved from `bench/` to `nodes/` with the same refs | none |
   | the node moved to `bench/` with a new ref | none |
   | the node restored from a tombstone | both refs |
+  | one new ref on two nodes of a project | it, once |
+  | the same new ref in PA and in PB | it, once for each |
 
-- Expect: as the table, with `[RV1]` as the values, each with its project's id. The checker, given no results, reports `codeRefNotFound` for the same refs and no others.
+- Expect: as the table, with `[RV1]` as the values, each with its project's id. The checker, given no results, reports `codeRefNotFound` for the same refs and no others, on each node that has one.
 - Runs: [U].
 
 **T-M2-62 What passes and what blocks**
 - Verifies: CR5, M2-P1 (a), Q11 (a), Q19 (a).
-- Steps: a new ref with each GR6 result through RR: `Present`, `CommitMissing`, `PathMissing`, `SymbolOnFolder`, `SymbolMissing`, and `Unchecked` with each of its ten causes. Then no entry for the ref; an entry under another project; an entry that differs in `branch` only; `refs` absent altogether.
+- Steps: a new ref with each GR6 result through RR: `Present`, `CommitMissing`, `PathMissing`, `SymbolOnFolder`, `SymbolMissing`, and `Unchecked` with each of its eleven causes (`notLocal` among them). Then no entry for the ref; an entry under another project; an entry that differs in `branch` only; `refs` absent altogether.
 - Expect: `Present` passes. Every other row is `codeRefNotFound { path, index, result }`, with `path` the node's file; a missing entry counts as not checked. The same results for an untouched ref give no problem in any row (NV6).
 - Runs: [U].
 
 **T-M2-63 A ref refused for its form or a secret has only that problem, and never reaches git**
 - Verifies: CR5 (what blocks), CR6, GR11, TQ6, TQ19, M2-A5 (no process for a secret).
-- Rows: a new ref with path `../x`; with a commit of 39; with branch `-x`; with a tab in its symbol; with a 301-character path; with an empty symbol; on a user node.
-- Expect: `new_refs` leaves out all seven. The checker gives `badRefPath`, `badRefCommit`, `badRefBranch`, `badCharacter`, `tooLong`, `empty` and `codeRefOnUserNode`, and no `codeRefNotFound` beside them (TQ6).
-- Rows for secrets, with `[RV1]` as the values (TQ19): a new ref with RV1 as its whole `symbol`, inside a longer `symbol`, in its `path`, and in its `branch`; a private-key marker in its `symbol` and in its `path`; each alone, and beside a good new ref. Each again through an acknowledge with a `last`.
+- Rows: a new ref with path `../x`; with a commit of 39; with branch `-x`; with a tab in its symbol; with a 301-character path; with an empty symbol; on a user node; to `.env`; the second of two equal new refs; each of 11 new refs on one node.
+- Expect: `new_refs` leaves out all of them (of the two equal refs it names one). The checker gives `badRefPath`, `badRefCommit`, `badRefBranch`, `badCharacter`, `tooLong`, `empty`, `codeRefOnUserNode`, `secretRefPath`, `duplicateRef` and one `tooMany`, and no `codeRefNotFound` beside them (TQ6).
+- Rows for secrets, with `[RV1]` as the values (TQ19): a new ref with RV1 as its whole `symbol`, inside a longer `symbol`, in its `path`, and in its `branch`; one with RV7 as its `commit`, with `[RV7]` as the values; a private-key marker in its `symbol` and in its `path`; each alone, and beside a good new ref. Each again through an acknowledge with a `last`.
 - Expect: `new_refs` leaves out each such ref and names the good one. With what it named passed to `check_at_commit` over FR, the ref alone starts no process, and beside the good one no argument and no stdin byte holds RV1 or the marker. The checker gives `secret` for it and no `codeRefNotFound`.
 - Runs: [U].
 
@@ -601,8 +603,8 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 **T-M2-65 A checkout svapna can't reach**
 - Verifies: CR5, CR7, M2-P1 (a), GR2, GR3, M2-A6 (fourth bullet).
-- Steps: a write adding one ref with the checkout `None`, `Mismatched`, CO-NOGIT, a folder that has gone, and one where git hangs past the bound. Then each again with the ref removed. Then a title edit in each, with a stored ref untouched.
-- Expect: refused with `codeRefNotFound`, whose `result` says why: `Unchecked { noCheckout }`, `{ mismatched }`, `{ notGit }`, `{ notGit }`, `{ timedOut }`; no process in the first four. Every later write passes.
+- Steps: a write adding one ref with the checkout `None`, `Mismatched`, CO-NOGIT, a folder that has gone, one whose git data isn't on this computer's disks, and one where git hangs past the bound. Then each again with the ref removed. Then a title edit in each, with a stored ref untouched.
+- Expect: refused with `codeRefNotFound`, whose `result` says why: `Unchecked { noCheckout }`, `{ mismatched }`, `{ notGit }`, `{ notGit }`, `{ notLocal }`, `{ timedOut }`; no process in the first five. Every later write passes.
 - Runs: [I] needs git.
 
 **T-M2-66 Acknowledging outside changes with code refs**
@@ -623,8 +625,8 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 **T-M2-68 The exact call forms**
 - Verifies: GR1, GR4, R4, P-S2, NV2, M2-A7 (forms).
-- Steps: with SG, `check_at_commit`, `head`, `check_project` and `check_node` over CO-MAIN with refs that use every field.
-- Expect: GK and GV for every call. Golden arguments: V1 `cat-file -Z --batch-check=%(objectname) %(objecttype)` (one argument after `-Z`); V2 `grep --no-recurse-submodules --no-textconv -F -w -q -e runSnapshots <c1> -- src/a.ts`; V3 `symbolic-ref -q refs/remotes/origin/HEAD`; V4 `for-each-ref --merged=<id> --format=%(refname) --stdin`; V5 `symbolic-ref -q HEAD`; V6 `rev-parse --verify -q --end-of-options HEAD^{commit}`. V1's names end in NUL and V4's lines in LF; the other calls have stdin closed. Each `<id>` is a full hex id. Every call's timeout is at most 10 seconds.
+- Steps: with RG, `check_at_commit`, `head`, `check_project` and `check_node` over CO-MAIN with refs that use every field.
+- Expect: GK and GV for every call. Golden arguments of the whole command: V1 `cat-file -Z --batch-check=%(objectname) %(objecttype)` (one argument after `-Z`); V2 `grep --no-recurse-submodules --no-textconv -F -w -q -e runSnapshots <c1> -- src/a.ts`; V3 `symbolic-ref -q refs/remotes/origin/HEAD`; V4 `for-each-ref --merged=<id> --format=%(refname) --stdin`; V5 `symbolic-ref -q HEAD`; V6 `rev-parse --verify -q --end-of-options HEAD^{commit}`. V1's names end in NUL and V4's lines in LF; the other calls have stdin closed. Each `<id>` is a full hex id. Every call's timeout is at most 10 seconds.
 - Runs: [I] needs git.
 
 **T-M2-69 Values that look like options or patterns do nothing**
@@ -643,15 +645,15 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 **T-M2-71 Nothing planted runs**
 - Verifies: M2-A7, GR4 (`-Z` and V4, which were not among the spike's forms), A1, P-S2.
-- Steps: for each plant in CO-PLANT: `check_at_commit`, `head`, `check_project` and `check_node`, with refs to a present file, a missing file, a missing commit, a branch at a missing commit, a path under the submodule and a symbol. Then each V form alone, through the runner. Then the plant's unguarded control, as M1's T-M1-01 runs it.
-- Expect: no marker in any guarded run; RO (the checkout and its `.git` byte-identical); GK and GV. Every control fires, except the alternates-only plant, which runs no code (K2.4).
+- Steps: for each plant in CO-PLANT: `check_at_commit`, `head`, `check_project` and `check_node`, with refs to a present file, a missing file, a missing commit, a branch at a missing commit, a path under the submodule and a symbol. Then the plant's unguarded control: T-I187-03 and 04 run it for every plant, and it is run again here for those that a read of an object or a `grep` sets off.
+- Expect: no marker in any guarded run; RO (the checkout and its `.git` byte-identical); GK and GV. Every control run fires; the alternates-only plant runs no code (K2.4).
 - Runs: [I] needs git.
 
 **T-M2-72 No call at all**
 - Verifies: GR2, GR3, P-S8.
-- Rows: `None`; `Mismatched`; CO-NOGIT; a folder that has gone; git missing; git 2.45.1 (SG `version=`). Each through `check_at_commit`, `head`, `check_project` and `check_node`, with three refs.
-- Expect: `Unchecked` with `noCheckout`, `mismatched`, `notGit`, `notGit`, `gitMissing`, `gitTooOld` on every ref, and the same causes as `head`'s error. No process starts, apart from M1 G9's one `--version`.
-- Runs: [U] needs git.
+- Rows: `None`; `Mismatched`; CO-NOGIT; a folder that has gone; git missing; git 2.45.1 (FR); a `.git` file that names a drive letter this computer doesn't have. Each through `check_at_commit`, `head`, `check_project` and `check_node`, with three refs.
+- Expect: `Unchecked` with `noCheckout`, `mismatched`, `notGit`, `notGit`, `gitMissing`, `gitTooOld`, `notLocal` on every ref, and the same causes as `head`'s error. No process starts, apart from M1 G9's one `--version`; the project check's line says 0.
+- Runs: [U] + [I] needs git.
 
 **T-M2-73 Every result from a real checkout**
 - Verifies: GR6, GR5, GR9, A11, M2-A6 (second bullet).
@@ -714,20 +716,21 @@ Names are placeholders; automation maps them to the real ones without changing a
   | CO-MAIN with an empty `x.promisor` in `objects\pack`, a missing path | `Unchecked { partialClone }` |
   | the same file in `objects\` only | `PathMissing` |
 
-- Expect: as the table. Nothing is downloaded (RO). SEAM-FS shows `objects\pack` listed only after a missing path and only when `.git` is a folder, no file there opened, and a `.git` file never read by svapna itself.
+- Expect: as the table. Nothing is downloaded (RO). The resolver opens no file there and never reads a `.git` file itself (RO's [S]).
 - Runs: [I] needs git.
 
 **T-M2-78 The current branch and commit**
 - Verifies: GR8, Q11, P-S6, AG-M2-13.
-- Rows: on `main`; on `feat/x`; CO-DET; CO-EMPTY; CO-WT. Through FR: V5 exit 1 with stderr text; V5 exit 128; V6 exit 1 with stderr text; V6 exit 128; V6 printing 39 characters, upper case, and two lines.
+- Rows: on `main`; on `feat/x`; CO-DET; CO-EMPTY; CO-WT. Through FR: V5 exit 1 with stderr text; V5 exit 128, as for a HEAD on a name git refuses; V6 exit 1 with stderr text; V6 exit 128; V6 printing 39 characters, upper case, and two lines.
 - Expect: the branch and full commit; the same; a commit and no branch; `noCommits`; the worktree's own branch. Every FR row is `gitFailed`. V6 printing 40 or 64 lowercase hex characters is accepted, whatever the repo (TQ18).
 - Runs: [I] + [U] needs git.
 
 **T-M2-79 Names git prints are checked before they are used again**
 - Verifies: GR4 ("What git prints is checked before use"), GR8, M2-2, TQ14, M2-A6 (the `origin/HEAD` line).
-- V3 rows, by HG where git can hold the name and by FR for the rest: `refs/heads/-x`; `refs/remotes/origin/-y`; `refs/remotes/origin/x@{u}`; `refs/remotes/origin/a b`; `refs/remotes/upstream/main`; `refs/remotes/origin/`; `refs/remotes/origin/a`, LF, `refs/heads/b`; a name holding NUL; `refs/remotes/origin/x`, U+202E, `y`; the same with U+00AD; exit 128.
+- V3 rows, by HG where git can hold the name and by FR for the rest: `refs/heads/-x`; `refs/remotes/origin/-y`; `refs/remotes/origin/x@{u}`; `refs/remotes/origin/a b`; `refs/remotes/upstream/main`; `refs/remotes/origin/`; `refs/remotes/origin/a`, LF, `refs/heads/b`; a name holding NUL; `refs/remotes/origin/x`, U+202E, `y`; the same with U+00AD; exit 128, as for a name git refuses.
 - V5 rows: `refs/heads/-x`; `refs/heads/x@{u}`; `refs/heads/a`, LF, `b`; `refs/tags/v1`; `refs/heads/x`, U+202E, `y`; `refs/heads/a`, U+3000, `b`; a 250-character and a 251-character branch name.
-- Expect: for V3, every row counts as no `origin/HEAD` and the search goes on to `main`. The printed text appears in no later argument or stdin (FR's log), so neither an LF nor a NUL can add a name to V1's list. For V5, no branch in every row except the 250-character name; V6 still runs and gives the commit, as on a detached HEAD. No `Head` and no `RefState.tip` holds any of these names (TQ14).
+- By HG: V3 on `refs/remotes/origin/x@{u}`, and V5 on `refs/heads/x@{u}` and on a name with U+202E, whatever git answers.
+- Expect: for V3, every row counts as no `origin/HEAD` and the search goes on to `main`. The printed text appears in no later argument or stdin (FR's log), so neither an LF nor a NUL can add a name to V1's list. For V5, no branch in every row except the 250-character name; V6 still runs and gives the commit, as on a detached HEAD. That holds for an answer git did print; when git refuses the name instead, `head` is `gitFailed` (GR8). No `Head` and no `RefState.tip` holds any of these names (TQ14).
 - Runs: [U] + [I] needs git.
 
 **T-M2-80 V4's extra lines**
@@ -754,8 +757,8 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 **T-M2-82 The time limits at a write**
 - Verifies: GR6 (30 seconds for the whole write, 10 a call), M2-A9 (hung git).
-- Steps, on FC with FR: (a) V1 hangs; (b) V1 takes 9 s and each of 10 symbol calls would take 4 s; (c) two projects in one write, given the same deadline, the first using 25 s; and again with the first using all 30 s; (d) one V2 hangs and the next answers.
-- Expect: (a) every ref `Unchecked { timedOut }` at 10 s. (b) five symbols are answered by 29 s, the sixth call is given 1 s, it and the rest are `Unchecked { timedOut }`, and no call starts after 30 s. (c) the second project's calls get at most 5 s in all; with nothing left, no process starts and its refs are `timedOut` (TQ12). (d) the hung ref is `timedOut` and the next has its answer. A killed call leaves no process.
+- Steps, with FR, in real time and with the times in (b) and (c) cut to a tenth: (a) V1 hangs; (b) V1 takes 9 s and each of 10 symbol calls would take 4 s; (c) two projects in one write, given the same deadline, the first using 25 s; and again with the first using all 30 s; (d) one V2 hangs and the next answers; (e) V1 hangs and ignores its limit.
+- Expect: (a) every ref `Unchecked { timedOut }` at 10 s. (b) five symbols are answered by 29 s, the sixth call is given 1 s, it and the rest are `Unchecked { timedOut }`, and no call starts after 30 s. (c) the second project's calls get at most 5 s in all; with nothing left, no process starts and its refs are `timedOut` (TQ12). (d) the hung ref is `timedOut` and the next has its answer. (e) the request still returns, at most 1 second after its deadline, with every ref `timedOut`. That a killed call leaves no process is M1 G10's (T-M1-28).
 - Runs: [U].
 
 **T-M2-83 Cancelling**
@@ -804,6 +807,8 @@ Names are placeholders; automation maps them to the real ones without changing a
   | local `main`, behind `origin/main` | `origin/main`'s tip |
   | local `main`, ahead of it | `refs/heads/main` |
   | one at a commit that isn't there | the default tip: it counts as deleted (TQ16) |
+  | deleted, with a name of `git describe`'s form for a commit that is there (`x-g<start of its id>`) | the default tip |
+  | the same name, but the branch exists | `refs/heads/<name>` |
 
 - Expect: as the table. Each `tip` carries the ref name and the commit id.
 - Runs: [I] needs git.
@@ -837,7 +842,7 @@ Names are placeholders; automation maps them to the real ones without changing a
   | a folder at the tip | `missing` | `missing`, no V2 | yes |
   | the path gone at the tip | `missing` | `missing`, no V2 | yes |
   | the tip `unchecked { noDefaultBranch }` | `unchecked { noDefaultBranch }` | the same, no V2 | no |
-  | the path at the tip `unchecked { partialClone }` | `unchecked { partialClone }` | the same, no V2 | no |
+  | the path at the tip `unchecked { partialClone }`, or the tip itself `unchecked` because V4 failed | `unchecked` with that cause | the same, no V2 | no |
   | the file changed, the symbol still there | `notCheckedYet` | `present` | no |
   | the file changed, the symbol gone | `notCheckedYet` | `missing` | yes |
   | the file changed, and V2 fails | `notCheckedYet` | `unchecked { gitFailed }` | no |
@@ -910,8 +915,8 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 **T-M2-98 The time limits of a check**
 - Verifies: ST8, M2-A9 (last bullet).
-- Steps, on FC: the project check with the first V1 hanging; with V3, V1 and V4 at 6 s each and the last V1 hanging; the node check with every V2 at 3 s and the other calls instant.
-- Expect: the second run's last call is given 2 s, and no project check passes 20 s. The node check answers three symbols, gives the fourth call 1 s and ends at 10 s. Refs without an answer are `unchecked { timedOut }`; answers already in hand are kept. The next request tries again.
+- Steps, with FR in real time: the project check with the first V1 hanging; with V3, V1 and V4 at 6 s each and the last V1 hanging; the node check with every V2 at 3 s and the other calls instant; a project check whose git ignores its limit; and a node check that waits behind it.
+- Expect: the second run's last call is given 2 s, and no project check passes 20 s. The node check answers three symbols, gives the fourth call 1 s and ends at 10 s. Refs without an answer are `unchecked { timedOut }`; answers already in hand are kept. The last two return at most 1 second past their own bounds, which count from the request, waiting included. The next request tries again.
 - Runs: [U].
 
 **T-M2-99 5,000 references** **heavy**
@@ -922,7 +927,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 **T-M2-100 When checks run**
 - Verifies: ST7 (first list), A11, NV4.
-- [S] Expect nothing in `svapna-memory` to call `check_project` or `check_node`, no timer to start one, and M1's start path (K) to make no Checkout-mode call.
+- [S] Expect nothing in `svapna-memory` to call `check_project` or `check_node`, no timer to start one, and M1's own operations, the start path (K) among them, to name neither the resolver nor Checkout mode.
 - [R] The M4 spec serves them only on the app's request, after the first paint.
 - Runs: [S] + [R].
 
@@ -1016,7 +1021,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Verifies: M2-A11, CK1, CK4, CK5, NV1, NV6, TQ2, TQ3.
 - [I] M1's write, acknowledge, probe and start cases run with M2's hook in place of the stub, over fixtures M2 accepts. Those that test what M1 alone allows keep the stub (TQ2): every case on `N-FULL` (a tab in its title), T-M1-53 (nodes M2 refuses), T-M1-30 (a tombstone with no node) and T-M1-56 (a tombstone removed with no node). `MR-5000` is 10 projects of 480 nodes and 200 user nodes, each node reachable from its root.
 - [I] A spy around the hook sees one call per start check and per pending probe, over the whole tree, with no base, no values and no refs (CK1, T-M1-123). At an acknowledge with a file that fails to parse, it sees one call whose `TreeView` lists that path with no record (CK4, T-M1-131).
-- [I] The whole life of one node with the real hook: create with the first root; edit; relink under a new `index` node; delete with inbound links in two scopes; restore; a cut write finished at the next start; an outside commit with an orphan, held, refused and reverted; a restart after a variable's value now matches a stored body.
+- [I] The whole life of one node with the real hook: create with the first root; edit; relink under a new `index` node; delete with inbound links in two scopes; restore; a cut write finished at the next start; an outside commit with an orphan, held, refused and reverted; an edit that adds a code ref, refused without results and stored with them; a restart after a variable's value now matches a stored body.
 - Expect: each ends as M1 and this spec say, and the last start is `ok`.
 - Runs: [I] needs git.
 
@@ -1024,7 +1029,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 ## Count
 
-111 cases, T-M2-01 to T-M2-111. With PR1: 01 to 60 and 101 to 111 (05's last write, 08's `codeRefNotFound`, 110's project check line and 111's code-ref parts come once PR2 is in; 111's rerun of M1's cases once M1 PR3's tests are). With PR2: 61 to 100. [P]: 10, and parts of 02, 18, 34, 39, 42, 48, 56, 75, 102, 103, 104. [S]: parts of 13, 45, 53, 60, 100, 101, 109. [R]: parts of 13, 100. Heavy: 99, 111. Pending: none.
+111 cases, T-M2-01 to T-M2-111. With PR1: 01 to 60 and 101 to 111 (111's rerun of M1's cases comes once M1 PR3's and PR4's tests are in). With PR2: 61 to 100, and the parts of 05, 08, 110 and 111 that need code-ref results. [P]: 10, and parts of 02, 18, 34, 39, 42, 48, 56, 75, 102, 103, 104. [S]: parts of 13, 45, 53, 60, 100, 101, 109. [R]: parts of 13, 100. Heavy: 99, 111. Pending: none.
 
 ## Coverage map (spec rule to cases)
 
