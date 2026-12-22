@@ -66,6 +66,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - **Identity.** Author and committer come from `GIT_AUTHOR_NAME=svapna`, `GIT_AUTHOR_EMAIL=svapna@localhost.invalid` and the same two for the committer (A18).
   - **Dates.** `GIT_AUTHOR_DATE` and `GIT_COMMITTER_DATE` are `@<unix seconds> +0000`, from the injected clock. A commit's id then doesn't depend on the machine's time zone, and golden ids hold in CI.
   - **Timeouts.** Reads 10 seconds, writes 120 seconds, `gc` 60 seconds.
+  - **H3's two calls.** `pack-objects --revs --stdout -q` takes ids on stdin, one per line. Its output is thrown away as it arrives, so G3's stdout cap doesn't apply to it. `update-ref --no-deref -d <ref> <old id>` deletes the ref only if it still holds that id.
 - **G5 Memory guards.** Checks 1, 4 and 5 run before every Memory-mode process. Check 3 runs once at the start of each operation that holds the repo lock exclusively (a write, an acknowledge, a revert, `gc`, start-up), and before each process started outside such an operation (`history`, a session start). The checks run in number order. A failure starts no process and puts memory in `unavailable { guardFailed { check } }` (S3), unless the check says otherwise.
   1. `memory.git` is a real folder: not a file (a `gitdir:` pointer would pass a reparse-point test) and not a reparse point. `memory-tmp\` and `memory.state.json` are not reparse points (A2).
   2. Deleted: the hooks path is `NUL` (G4), so there is no folder to check. The number is kept so references stay stable.
@@ -517,7 +518,7 @@ These steps run once at daemon start, in this order, and again on `recheck()`. T
      - A swap lost to another change gives `held { live, last }`, as an acknowledge's does (X3), and a swap that fails with `live` where it was gives git's error.
 
   No commit is written, and the state file doesn't change. The state returns to `ok`. Revert needs no `pending` record: a cut leaves either the old hold or `ok`.
-- **X5 Kept and rejected refs** (M1-P3 settled (a)). `<n>` is one more than the largest in use in its namespace. Only names that fit L3's `<n>` rule and are below 2^31 count toward "the largest in use"; other names under these namespaces are ignored and never deleted. In both namespaces, a ref that already points at the commit is reused (Z27). M1 never deletes either kind, so every commit a task record names (N9) stays reachable for Restore and V2.5. Whether a later "delete forever" covers them is Q22's question (For Paril).
+- **X5 Kept and rejected refs** (M1-P3 settled (a)). `<n>` is one more than the largest in use in its namespace. Only names that fit L3's `<n>` rule and are below 2^31 count toward "the largest in use"; other names under these namespaces are ignored and never deleted. In both namespaces, a ref that already points at the commit is reused (Z27). M1 never deletes a kept ref. It deletes a rejected ref only in H3, when the commit can't be read whole and `gc` has failed. So every commit a task record names (N9) stays reachable for Restore and V2.5, except a rejected commit H3 dropped. After a drop, its `<n>` may be used again. Whether a later "delete forever" covers them is Q22's question (For Paril).
 - **X6 Trust for V2.5** (A6).
   - The commits in the range `Svapna-Outside-From..Svapna-Acknowledged` of an acknowledge commit were not written by svapna. V2.5 ignores trailers inside that range, which may be forged.
   - An acknowledge commit with no `Svapna-Outside-From` marks its whole ancestry as outside.
@@ -571,7 +572,7 @@ Paril chose M1-P4 (a) on 19 Dec: a "Start memory fresh" button, plus "Check agai
   2. **Guards and check.** G5's check 3, then `check_live()`. Checks 1, 4 and 5 run again immediately before the `gc` process. That is what removes a planted `gc.recentObjectsHook` (MK6). Otherwise an outside force-move that svapna hasn't seen yet could leave no ref holding `last`, and `gc` could prune svapna's own history.
   3. **Refusals.** `gc` is refused with `notNow { reason }` unless the state is `ok` and the in-memory `pending` flag (S1) is clear.
   4. **Run.** The reader is stopped, then `git -c gc.writeCommitGraph=false gc --prune=2.weeks.ago` runs in Memory mode with its 60-second timeout. Reads that arrive meanwhile wait. The stop stays although `gc` succeeded with the session alive on 2.45.2 (M0-K K1.3): it costs a second a day and doesn't depend on one git version.
-  5. **After.** The reader restarts. If `gc` was killed, K6's cleanup runs first. If `gc` exits with an error, memory stays `ok`, the reader restarts, and one diagnostics line holds the exit code and G10's head of stderr. Nothing is retried before the next scheduled run (MR29).
+  5. **After.** The reader restarts. If `gc` was killed, K6's cleanup runs first. If `gc` exits with an error, memory stays `ok`, the reader restarts, and one diagnostics line holds the exit code and G10's head of stderr. Then H3's repair runs, if a rejected ref exists (MR29, MR35).
 
   M4 PR1 schedules it at most once a day while no task is open (P-S14). `live`, the kept refs and the rejected refs (X5) keep every trusted and every rejected commit reachable. Daily `gc` also keeps G5's walk cheap (9 files after it, 2,913 after 200 writes). No hook is needed to keep objects. Everything `gc` must keep is reachable from a ref, and objects reachable from refs under `refs/svapna/` that are not branches survive `gc --prune=now` (MK6). Commits are kept as follows:
   - Every trusted commit is an ancestor of `live`, because svapna's commits and acknowledge commits each take the current tip as parent, and `gc` runs only when `live` equals `last`.
@@ -579,8 +580,22 @@ Paril chose M1-P4 (a) on 19 Dec: a "Start memory fresh" button, plus "Check agai
   - A reverted commit is under `refs/svapna/rejected/<n>`.
   - A `pending` commit, which no ref names, can't exist while `gc` runs (step 3).
 
-  Known gap (M1-P5, with Paril): a damaged object below a rejected ref makes every `gc` fail, so nothing is packed or pruned from then on.
+  Known gap, narrowed by H3 (M1-P5 (b), Paril 22 Dec): a damaged object below a rejected ref no longer stops `gc` for good. After the drop, `gc` can go on failing until the damaged files are two weeks old, since git also reads recent objects that no ref holds. These still make every `gc` fail, with memory `ok` and one line logged each time: damage below a kept ref or in `live`'s older history, which H3 never touches; a rejected commit too large to test in H3's time; and a `gc` that times out.
 - **H2 Never while held or unavailable** (covered by H1's refusal).
+- **H3 Repair after a failed `gc`** (M1-P5 (b); MR35). It is part of the same `gc()` call.
+  1. **When.** Only when H1 step 4's process ended by itself with an error exit. A `gc` that timed out, was killed, was refused, or failed a guard starts no repair. With no ref under `refs/svapna/rejected/`, there is nothing to do.
+  2. **Lock.** `gc`'s exclusive lock is let go first. Steps 3 and 4 run under the lock shared, as `history` does, with G5's checks before each process. Step 5 takes it exclusive again.
+  3. **What is read.** Under the shared lock, once: `live`'s id (E8), and every kept and rejected ref with its id. Only names that fit L3's `<n>` rule count. If the state isn't `ok` here, the repair ends.
+  4. **The tests.** Each is one call, `git pack-objects --revs --stdout -q`, in Memory mode, with its output thrown away as it arrives and ids on stdin, one per line:
+     - **Control:** `live`'s id and each kept ref's id. If it doesn't exit 0, the repair ends and no ref is dropped. Damage in trusted history is E2's and K8's to find, not this rule's.
+     - **Each rejected ref,** in `<n>` order: its id, then `^<id>` for `live` and for each kept ref. So only what that ref alone holds is read. A ref whose commit is also below `live` or a kept ref gives an empty list and passes.
+     - A rejected ref is **damaged** only when its call ended by itself with an error exit and the control passed. A call that timed out, was killed or cancelled, failed a guard, or couldn't start never counts as damage. Its ref is left alone and logged as not tested.
+     - **Time.** 60 seconds for all the tests together, and each call has what is left. Refs not reached are left alone.
+  5. **The drops.** Under the exclusive lock, after G5's check 3. If the state is no longer `ok`, or `pending` is set, nothing is dropped. For each damaged ref, one call: `git update-ref --no-deref -d refs/svapna/rejected/<n> <id>`, with the id the test used. git removes the name whether it is loose or in `packed-refs`, and refuses if it now holds another id. A refused or failed drop is logged, the ref is read again and logged as it is, and nothing is retried. A killed `update-ref` is followed by K6's cleanup. Kept refs and `live` are never dropped.
+  6. **Once more.** If at least one ref was dropped, `gc` runs once more at once, from H1 step 1, with no second repair. Its result is what `gc()` returns. Otherwise `gc()` returns the first run's error. The second run can fail too: git also packs objects under two weeks old that no ref holds, and a cut one among them stops it. It then fails each day, with H1 step 5's line, until that file is two weeks old and git removes it. The prune age is never shortened for this, and svapna deletes no object file itself.
+  7. **Crashes.** No record is written. A stop before step 5 changed nothing. Each drop stands alone, so a stop between two leaves the rest for the next failed `gc`. A stop after the drops leaves the next scheduled `gc` to succeed. A lock file left by a cut `update-ref` is K6's.
+  8. **What is lost.** A dropped commit is no longer held. `gc` removes its objects once they are two weeks old, which for an older commit is the very next run. Until then the readable ones are still on disk. A task record that names it (N9) then reads as `unreadable`, as it already did for the damaged part.
+  9. **Diagnostics** (D2), with no content: one line when the repair starts; one if the control fails, with the exit code and G10's head of stderr; one **before** each drop with the ref's name and commit id, and one after with the outcome; one for each ref not tested, with why; one at the end with the counts dropped, passed and not tested, and the second `gc`'s result. When the second `gc` fails after a drop, that line says housekeeping will work again once the damaged files are two weeks old.
 
 ## Policy (Y), PR3
 
@@ -672,7 +687,7 @@ The mapping to protocol error codes is M4's.
 - **N4** No reader sees a commit svapna did not write or the user did not acknowledge, except through E5's capped reads. History starts from the trusted commit.
 - **N5** Nothing is ever checked out, and nothing is written into a user's repo or clone.
 - **N6** No commit message or diagnostics line holds node text.
-- **N7** No kept or rejected ref is deleted (M1-P3), and no set-aside memory (B7).
+- **N7** No kept ref is deleted, and no rejected ref except by H3's repair (M1-P3; M1-P5 (b)). No set-aside memory is deleted (B7).
 - **N8** A broken repo never crashes the daemon: every failure is a typed error, `held` or `unavailable`. A broken outside commit never takes away revert. Nor does it make memory unavailable, by a failed hash (MR23) or by killing the reader (MR28).
 
 ## Acceptance checks
@@ -773,7 +788,16 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - `gc` after a cut write leaves `fsck --strict` clean, with every kept and rejected ref reachable.
   - `gc` is refused with `notNow` while `pending`, held or unavailable, and after an unseen outside move (found by H1's `check_live()`).
   - A killed `gc`, a killed `pack-refs` and a killed `update-ref` leave no lock and no `packed-refs.new` behind, and the next `gc` succeeds.
-  - With a broken object below a rejected ref, `gc` returns an error, memory stays `ok`, reads and writes go on working, and one line is logged.
+  - With a missing blob or a missing tree below a rejected ref, each in turn: the first `gc` fails, that ref is dropped, the second `gc` succeeds and `gc()` returns `Ok`. A healthy rejected ref beside it, and every kept ref, are still there and readable. The log holds the dropped ref's name and commit id, written before the drop.
+  - With a cut blob, a cut tree or a cut commit, each in turn, written less than two weeks ago: the ref is dropped, the second `gc` fails, `gc()` returns its error and memory stays `ok`. The next `gc()` fails again, drops nothing more, and leaves the damaged file's modified time as it was. With that file's time set back 15 days, `gc()` succeeds, the file is gone, and no repair runs after it.
+  - The same cut objects written more than two weeks ago: the ref is dropped and the second `gc` succeeds.
+  - The same object also below `live`, or below a kept ref: nothing is dropped, `gc()` returns the error, and memory stays `ok`.
+  - A rejected ref whose commit was later accepted (it is below `live`): never dropped.
+  - A test that hangs, is killed or is cancelled, and a control that hangs: nothing is dropped. A `gc` that times out starts no repair.
+  - A rejected ref moved to another id between the test and the drop: not dropped. A dropped ref that was loose, and one that was only in `packed-refs`: both gone, and `read_live()` still returns `live`.
+  - A stop after each drop in turn (the fake runner's steps): the next `gc()` drops the rest and succeeds. No `pending` record is ever written by the repair.
+  - While the tests run, a read and a write complete. No exclusive hold lasts over 60 seconds.
+  - Neither new form runs a planted program or leaves a file: both against M0-K K2's planted-config fixture, no marker; `memory.git` holds no new pack after a test.
   - A `gc.recentObjectsHook` planted in `memory.git\config` is removed by G5's rewrite before `gc`, and no marker appears. No call passes `gc.recentObjectsHook`. After `gc --prune=now` in a test fixture, every commit under `refs/svapna/kept/` and `refs/svapna/rejected/` is still readable (MK6).
 - **M1-A14 Write time.** A 3-file write within 2 seconds in tests, best of five; the 400 ms (Dev Drive) and 600 ms (NTFS) targets are reported, not asserted (W6).
 - **M1-A13 Policy.** Y2's cases.
@@ -812,7 +836,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - *Decided: (a),* with Fable's terms (AG12, Z34): offered for every unavailable reason except missing or old git, and for held with no `last`; called only from the app; rename-only; the damaged memory is moved to a folder and never deleted.
 - *Two effects:* the set-aside folder keeps its text, the same exposure as Q22, and svapna home gains one new folder name.
 
-**Q22, decided (a)** (Paril, 19 Dec): a deleted memory's text stays in the history. A reverted outside commit also stays in the repo, under `refs/svapna/rejected/<n>`. Any later "delete forever" must cover the kept and rejected refs (Fable, M1-P3 ruling), and the `memory.broken-*` folders (B7).
+**Q22, decided (a)** (Paril, 19 Dec): a deleted memory's text stays in the history. A reverted outside commit also stays in the repo, under `refs/svapna/rejected/<n>`, unless it is damaged and H3 dropped it. Any later "delete forever" must cover the kept and rejected refs (Fable, M1-P3 ruling), and the `memory.broken-*` folders (B7).
 
 ## Settled by the reviewer
 
@@ -956,8 +980,9 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **MR26** At the start check, each entry outside L2 in the trusted commit is an `invalidPath` problem in `startCheckFailed` (K8, L2).
 - **MR27** Waiting writers go ahead of new readers, and the repo-access lock is taken once per call (W3).
 - **MR28** Only deaths on the trusted commit, on svapna's own read-backs and probes, or with no read in flight count toward `readerFailed` (E3, Z6, N8).
-- **MR29** A failed `gc` leaves memory `ok` and is logged. What to do about a rejected commit that makes it fail every time is M1-P5 (H1).
+- **MR29** A failed `gc` leaves memory `ok` and is logged. Nothing but H3's repair follows it before the next scheduled run (H1).
 - **MR30** K6 also removes `packed-refs.new` (K6).
+- **MR35** After a `gc` that exits with an error, each rejected ref is tested, and those whose commit can't be read whole are dropped; then `gc` runs once more. Kept refs and `live` are never dropped, and a slow or cancelled test drops nothing (H3; M1-P5 (b), Paril 22 Dec).
 
 ### Carried from earlier reviews (on Paril's veto list)
 
