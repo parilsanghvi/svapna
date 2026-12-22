@@ -38,9 +38,9 @@ pub(super) fn in_git_repo(folder: &Path) -> bool {
 }
 
 /// The rules in `file` for what is below `folder`, and whether any can't be parsed; a missing file has none.
-fn rules_in(folder: &Path, file: &Path, ignore_case: bool) -> (Gitignore, bool) {
+fn rules_in(folder: &Path, file: &Path) -> (Gitignore, bool) {
     let mut builder = GitignoreBuilder::new(folder);
-    let _ = builder.case_insensitive(ignore_case);
+    let _ = builder.case_insensitive(true);
     let bad = builder.add(file).is_some_and(|e| !e.is_io());
     match builder.build() {
         Ok(rules) => (rules, bad),
@@ -66,7 +66,7 @@ impl Level {
         let file = folder.join(".gitignore");
         // A linked one counts as absent, as it does for git.
         let (ignore, bad_ignore) = match info(&file) {
-            Some(entry) if !entry.is_name_surrogate() => rules_in(folder, &file, true),
+            Some(entry) if !entry.is_name_surrogate() => rules_in(folder, &file),
             _ => (Gitignore::empty(), false),
         };
         let is_top = in_repo
@@ -74,7 +74,7 @@ impl Level {
                 .iter()
                 .any(|name| info(&folder.join(name)).is_some());
         let (exclude, bad_exclude) = match exclude_file(folder).filter(|_| is_top) {
-            Some(file) => rules_in(folder, &file, true),
+            Some(file) => rules_in(folder, &file),
             None => (Gitignore::empty(), false),
         };
         let level = Self {
@@ -105,7 +105,7 @@ impl Rules {
         levels.reverse();
         let global = global_excludes
             .filter(|file| in_repo && file.is_file())
-            .map_or_else(Gitignore::empty, |file| rules_in(folder, file, false).0);
+            .map_or_else(Gitignore::empty, |file| rules_in(folder, file).0);
         Self {
             in_repo,
             global,
