@@ -28,7 +28,8 @@ use svapna_app_lib::relay::{
     BoxFuture, Clock, Connector, Dialogs, EventSink, Opener, QuitOutcome, Relay, RelayParts,
 };
 use svapna_daemon_lib::provider::{KeyStore as _, MemoryKeyStore, TokioClock};
-use svapna_daemon_lib::test_support::{TestDaemon, TestParts};
+use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
+use svapna_daemon_lib::{MemorySeams, MemoryStep};
 use svapna_ipc::{ClientConfig, ConnectError, Connection};
 use svapna_protocol::{BuildVersion, HelloResult, Secret};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
@@ -1806,4 +1807,218 @@ async fn t_p26_52_nothing_held_while_disconnected() {
         }),
         "nothing reached the daemon after the reconnect"
     );
+}
+
+/// T-M4-22 (M4 WT5, P2.6 L1): the relay passes memory's nine methods and answers as the daemon does; a method of a later part, the push itself and a misspelt one are refused.
+#[tokio::test]
+async fn t_m4_22_memory_methods() {
+    let d = D::start("m4r22");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    let mut raw = d.client().await;
+    let user = json!({ "scope": { "kind": "user" } });
+    let node = json!({ "scope": { "kind": "user" }, "id": "q1w2e3r4" });
+    let mut version = node.clone();
+    version["commit"] = json!("ab".repeat(32));
+    let live = json!({ "kind": "absent" });
+    for (m, p, answers) in [
+        ("getStatus", json!({}), true),
+        ("scopes", json!({}), true),
+        ("graph", user.clone(), true),
+        ("node", node.clone(), false),
+        ("history", node, false),
+        ("version", version, false),
+        ("deleted", user, true),
+        ("outsideChange", json!({}), false),
+        ("outsideFile", json!({ "live": live, "path": "x" }), false),
+    ] {
+        let m = format!("memory.{m}");
+        let via = r.relay.request(&m, p.clone()).await;
+        let direct = raw.call(&m, p).await;
+        assert_eq!(via.is_ok(), answers, "{m}: {direct}");
+        match via {
+            Ok(v) => assert_eq!(v, direct["result"], "{m}"),
+            Err(e) => {
+                assert_eq!(
+                    (e.code, e.message.as_str()),
+                    (-32011, "Memory refused"),
+                    "{m}"
+                );
+                assert_eq!(e.data, direct["error"].get("data").cloned(), "{m}");
+            }
+        }
+    }
+    for m in [
+        "checkOutside",
+        "create",
+        "edit",
+        "pin",
+        "relink",
+        "group",
+        "deletePreview",
+        "delete",
+        "restorePreview",
+        "restore",
+        "acknowledge",
+        "revert",
+        "startFresh",
+        "recheck",
+        "checkCodeRefs",
+        "cancelCheck",
+        "head",
+        "counts",
+        "chatNotices",
+        "status",
+        "gc",
+        "write",
+        "Graph",
+        "graph ",
+        "",
+    ] {
+        let m = format!("memory.{m}");
+        let e = r.relay.request(&m, json!({})).await.expect_err(&m);
+        assert_eq!(
+            (e.code, e.message.as_str()),
+            (-32601, "method not allowed"),
+            "{m:?}"
+        );
+    }
+    let listed = svapna_app_lib::relay::ALLOWED_METHODS;
+    let memory = listed.iter().filter(|m| m.starts_with("memory."));
+    assert_eq!(memory.count(), 9);
+}
+
+/// T-M4-23 (M4 SV2, M4-A6): while a memory method is held, the relay and the daemon answer everything else.
+#[tokio::test(flavor = "multi_thread")]
+async fn t_m4_23_a_held_method_holds_up_nothing() {
+    let home = Root::new("m4r23-home");
+    let free = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let hold = Arc::clone(&free);
+    let (called, on_call) = std::sync::mpsc::channel();
+    let seams = MemorySeams {
+        on_step: Some(Arc::new(move |step| {
+            if matches!(step, MemoryStep::Called("memory.graph")) {
+                let _ = called.send(());
+                let mut open = lock(&hold.0);
+                while !*open {
+                    open = hold.1.wait(open).unwrap_or_else(PoisonError::into_inner);
+                }
+            }
+        })),
+        ..MemorySeams::default()
+    };
+    let parts = TestParts {
+        keys: Arc::new(MemoryKeyStore::new()),
+        transport: Arc::new(support::Tt::default()),
+        clock: Arc::new(TokioClock::new()),
+        jitter: Arc::new(NoJitter),
+        options: svapna_daemon_lib::provider::GeminiOptions::default(),
+        resume_gate: None,
+        tool_hook: None,
+    };
+    let gates = svapna_agent::gate::GateSeams::default();
+    let daemon =
+        TestDaemon::start_with_memory(&home.path, parts, TestOptions::default(), gates, seams)
+            .expect("start");
+    let r = rig(&home.path);
+    run(&r);
+    connected(&r).await;
+    let relay = Arc::clone(&r.relay);
+    let user = json!({ "scope": { "kind": "user" } });
+    let graph = tokio::spawn(async move { relay.request("memory.graph", user).await });
+    tokio::task::spawn_blocking(move || on_call.recv_timeout(Duration::from_secs(15)))
+        .await
+        .expect("join")
+        .expect("the graph is held");
+    for (m, p) in [
+        ("chat.list", json!({})),
+        ("memory.scopes", json!({})),
+        ("memory.getStatus", json!({})),
+        ("provider.hasKey", json!({ "provider": "gemini" })),
+    ] {
+        let got = tokio::time::timeout(Duration::from_secs(15), r.relay.request(m, p)).await;
+        got.expect(m).expect(m);
+    }
+    assert!(!graph.is_finished(), "still held");
+    *lock(&free.0) = true;
+    free.1.notify_all();
+    let graph = graph.await.expect("join").expect("graph");
+    assert_eq!(graph["items"], json!([]));
+    drop(daemon);
+}
+
+/// T-M4-39 (M4 WT5, A3): a window that isn't reading has one `memory.status` waiting, the newest; a new window gets the latest at once, and none when there has been none.
+#[tokio::test]
+async fn t_m4_39_the_latest_memory_status() {
+    let d = D::start("m4r39");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    until("memory", || {
+        let told = r.sink.notes("memory.status");
+        told.last().is_some_and(|status| status["state"] == "ok")
+    })
+    .await;
+    let mut raw = d.client().await;
+    let ok = raw.call("memory.getStatus", json!({})).await["result"].clone();
+    assert_eq!(ok["state"], "ok");
+    until("ok", || r.sink.notes("memory.status").last() == Some(&ok)).await;
+    *lock(&r.sink.auto_ack) = false;
+    let _ = r.relay.request("memory.getStatus", json!({})).await;
+    let before = lock(&r.sink.batches).len();
+    let live = d
+        .home()
+        .join("memory.git")
+        .join("refs")
+        .join("heads")
+        .join("live");
+    let good = std::fs::read(&live).expect("live");
+    for _ in 0..25 {
+        std::fs::remove_file(&live).expect("remove");
+        let held = raw.call("memory.getStatus", json!({})).await;
+        assert_eq!(held["result"]["state"], "held", "{held}");
+        std::fs::write(&live, &good).expect("restore");
+        let back = raw.call("memory.getStatus", json!({})).await;
+        assert_eq!(back["result"], ok);
+    }
+    std::fs::remove_file(&live).expect("remove");
+    let held = raw.call("memory.getStatus", json!({})).await["result"].clone();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let sent = lock(&r.sink.batches).len();
+    assert!(
+        (before..=before + 1).contains(&sent),
+        "one batch waits for its answer"
+    );
+    let last = lock(&r.sink.batches)[sent - 1]["batchId"]
+        .as_u64()
+        .expect("id");
+    *lock(&r.sink.auto_ack) = true;
+    r.relay.ack(last);
+    until("the newest", || {
+        r.sink.notes("memory.status").last() == Some(&held)
+    })
+    .await;
+    let released: Vec<Value> = lock(&r.sink.batches)[sent..]
+        .iter()
+        .flat_map(|b| b["items"].as_array().cloned().unwrap_or_default())
+        .filter(|i| i["method"] == "memory.status")
+        .collect();
+    assert_eq!(released.len(), 1, "{released:#?}");
+    let second = Sink::new(true);
+    *lock(&second.relay) = Arc::downgrade(&r.relay);
+    r.relay.attach(second.clone());
+    until("a first batch", || !lock(&second.batches).is_empty()).await;
+    let first = lock(&second.batches)[0]["items"].clone();
+    let statuses: Vec<&Value> = first
+        .as_array()
+        .expect("items")
+        .iter()
+        .filter(|i| i["method"] == "memory.status")
+        .collect();
+    assert_eq!(statuses.len(), 1, "{first}");
+    assert_eq!(statuses[0]["params"], held);
+    let never = rig(d.home());
+    until("a first batch", || !lock(&never.sink.batches).is_empty()).await;
+    assert!(never.sink.notes("memory.status").is_empty());
 }
