@@ -12,6 +12,8 @@ Test agent, 18 Dec. Source: `docs/specs/o9-app.md` at 43b72dd, read from the wor
 
 **Aligned 21 Dec with V2, V4, V6, V8 and V-14a as ruled that day (items 31, 34, 36 to 38 and 43 to 48), for O9c PR2 (V and G3).** Changed cases: T-O9-02, 109 to 115, 117 to 119, 127, 129, and the SCROLL fixture. The cases are automated in `app/src/tests/o9-review.test.tsx` (97, 108 to 119, and the review's rows of 03, 04, 41, 124, 126, 127 and 129); T-O9-02 stays in `o9-settings.test.tsx`, with the relay's side in `app/src-tauri/tests/relay.rs`. **Held back:** what turns Bring back on at `inspect`, and what `omitted` above 0 does to it, wait for Paril (items 39 and 40). The cases open every section and every file before they expect it on, which holds under every option, and pin neither what expanding a list alone does nor what folding a read section again does.
 
+**Aligned 22 Dec with V4, V5, N7, O9-A15, O9-Q16 and V-7b as Paril decided that day (spec at 055d519), for O9e.** Items 39 and 40 are settled, so nothing in T-O9-113 is held back any more. Changed cases: T-O9-111, 113, 114, 129; added: T-O9-131 to 134, after T-O9-114. Written from the spec text before O9e's code was read, and automated in `app/src/tests/o9-review.test.tsx`.
+
 When the cases were written, no O9 code existed. The only code file read is the existing vitest harness `app/src/tests/harness.tsx` (its `FakeRelay`, builders and helpers), read only to name realistic fixtures; no file under `app/src/ui`, `app/src/model`, `app/src/relay` or `crates/` was opened, and nothing was built or run.
 
 Rules marked "(Fable, 18 Dec; Paril may veto)" or "(Antigravity finding, Fable 18 Dec; Paril may veto)" are tested as written; the coverage table maps each to its cases, so a veto names the cases to change.
@@ -83,7 +85,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - **PROP** (`ProjectConfigProposal`): test `[{ unit, pnpm test }, { lint, pnpm lint }]`; constraint `[{ types, pnpm tsc --noEmit }]`; testFiles `["tests/**", "**/*.spec.ts"]`; checkConfig `["jest.config.*"]`; criticalPaths `["src/auth/**"]`; install `pnpm install`; copyIgnored `[".env"]`. **PROP0** = every list empty, install `null`.
 - **Rules:** **RA1** `ruleView({ ruleId: "r1", verdict: "allow", class: "shell", display: "allow npm test", exact: true, createdAt: "2026-12-01T10:00:00Z", interpreter: null })`; **RA2** allow, shell, `allow python *`, prefix, `interpreter: "python"`; **RD1** deny, write, `deny write secrets/**`; **RK1** ask, read, `ask read docs/**`. List answer **RL** = `{ state: "ok", hash: HC, file: RF1, rules: [RA1, RA2, RD1, RK1] }`.
 - **Gate layers:** **LT-P** tests passed, checks `unit` passed 1,200 ms and `e2e` passed 65,000 ms; **LC-F** constraints failed, check `types` failed exit code 2, 3,000 ms; **LT-N** tests `notRun` with reason `denied`; **LJ(state, verdict?)** a completion layer, `checks: []`. **G-MIX** = `TaskGate { runs: 3, failedRuns: 2, last: "failed", layers: [LT-P, LC-F], changedByChecks: ["src/snap.ts"], surface: null }`.
-- **Review cards** (O6 K1): **RC-AP** level `approve`, one task `t1` with summary `Fixed the login bug.` and `agentReview { level: "approve", reason: "Touches auth." }`, reasons `[{ row: "criticalPath", level: "inspect", paths: ["src/auth/a.ts"], omitted: 0 }]`, sections `rest` with `src/a.ts` (modified), mode `auto`. **RC-IN** level `inspect`, sections `criticalPaths` (flagged, `src/auth/a.ts`), `weakenedTests` (flagged, `tests/a.test.ts`), `rest` (`src/b.ts`). **RC-IN0** level `inspect`, sections `testsAndCheckConfig` (not flagged, `jest.config.js`), `rest` (`src/c.ts`), none flagged.
+- **Review cards** (O6 K1): **RC-AP** level `approve`, one task `t1` with summary `Fixed the login bug.` and `agentReview { level: "approve", reason: "Touches auth." }`, reasons `[{ row: "criticalPath", level: "inspect", paths: ["src/auth/a.ts"], omitted: 0 }]`, sections `rest` with `src/a.ts` (modified), mode `auto`. **RC-IN** level `inspect`, sections `criticalPaths` (flagged, `src/auth/a.ts`), `weakenedTests` (flagged, `tests/a.test.ts`), `rest` (`src/b.ts`). **RC-IN0** level `inspect`, sections `testsAndCheckConfig` (not flagged, `jest.config.js`), `rest` (`src/c.ts`), none flagged. **RC-BIG** level `inspect`, sections `criticalPaths` (flagged, 100 paths) and `weakenedTests` (flagged, 100 paths, 10 of them also in `criticalPaths`).
 - **USG3** = A4's USG plus `completionJudge: { calls: 2, inputTokens: 9000, cachedInputTokens: null, outputTokens: 40 }`.
 
 ### Copy used in assertions (O9-P1, Paril 18 Dec)
@@ -854,11 +856,12 @@ Every [A] case also checks, at its end:
 - Runs: [A].
 
 **T-O9-111 Sections and diffs**
-- Verifies: V4, O6 K2, K4, P4, O9-A15.
-- [A] RC-IN shows its sections in O6's order, each folded with V-7#1's count and `omitted` (V-7a when above 0, folded and expanded); flagged ones show V-6. Paths show escaped with their status in V-16's words, an unknown status as `changed` (item 44).
-- [A] Clicking `src/b.ts` sends `review.diff { chatId: "c3", cardId, path: "src/b.ts" }` with no `reveal`; git's patch shows line by line, escaped: every line before the first `@@` is plain, `+++ b/<path>` included, then `+` and `-` lines are added and removed (item 38). Inside a hunk `+++ x` is an added line; a second `diff --git` line starts a header again; a mode-only change is header lines only. A line holding HS is escaped.
+- Verifies: V4, V5, O6 K2, K4, P4, O9-A15.
+- [A] RC-IN shows its sections in O6's order, each folded with V-7#1's count; flagged ones show V-6. An unflagged section with `omitted` above 0, and any section at `approve`, shows V-7a, folded and expanded; a flagged one at `inspect` shows V-7b instead (T-O9-133). Paths show escaped with their status in V-16's words, an unknown status as `changed` (item 44).
+- [A] Clicking `src/b.ts` in the unflagged `rest` sends `review.diff { chatId: "c3", cardId, path: "src/b.ts" }` with no `reveal`; unfolding `rest` alone sends nothing. Git's patch shows line by line, escaped: every line before the first `@@` is plain, `+++ b/<path>` included, then `+` and `-` lines are added and removed (item 38). Inside a hunk `+++ x` is an added line; a second `diff --git` line starts a header again; a mode-only change is header lines only. A line holding HS is escaped.
 - [A] `binary: true`: V-8#1. `cut: true`: the text, then V-8#4. `unknownPath`: V-8#5. `unknownCard`: V-13#2. `readOnly`: V-8#6. Another error: V-8#6 (test-question ruling, SQ3). None draws an empty diff.
-- [A] A failed diff is not asked for again by a reconnect, a push or the section's fold, and is asked for again when the user opens the file again (item 47).
+- [A] A failed diff is not asked for again by a reconnect, a push or folding the section. It is asked for again when the user opens the file again (item 47), or unfolds its flagged section again at `inspect` (Paril, 22 Dec). Unfolding an unflagged section again asks for nothing.
+- [A] At `approve`, unfolding any section, a flagged one included, sends no `review.diff`; a click on a file sends one, for that file.
 - Runs: [A].
 
 **T-O9-112 A secret-named file needs one click (O6-P1, Paril 18 Dec)**
@@ -869,18 +872,48 @@ Every [A] case also checks, at its end:
 
 **T-O9-113 `inspect`: Bring back waits for the flagged sections**
 - Verifies: V5, N7, O6 K3, A2, O9-Q16, O9-A15.
-- [A] RC-IN: Bring back is disabled with V-9 naming `Critical paths` and `Weakened tests`. With either one's section and file opened and the other still folded: still disabled, V-9 names only the folded one.
-- [A] With a diff of a flagged section loading, or failed: disabled, V-9 names that section and V-6 stays, whether the section or the file is folded again or not.
-- [A] With every section and file opened and each diff shown: enabled, no V-9. A newer card with the same sections starts disabled.
-- Held back (items 39 and 40): what counts as opening a section, and a flagged section with `omitted` above 0.
-- [A] Bring back sends `review.answer { chatId: "c3", cardId, answer: "bringBack", opened: ["criticalPaths", "weakenedTests"] }` (any order).
+- [A] RC-IN: Bring back is disabled with V-9 naming `Critical paths` and `Weakened tests`, and nothing is asked for. Unfolding `criticalPaths` unfolds its file and asks for its diff with no click on the file and no `reveal`. Once it has arrived and `weakenedTests` is still folded: still disabled, V-9 names only the folded one.
+- [A] With a diff of a flagged section loading, or failed (`readOnly`, `unknownPath`, another error): disabled, V-9 names that section and V-6 stays, whether the section or the file is folded again or not. One failed file among several that arrived is enough. Unfolding the section again, or opening the file again, asks for the failed one only; when it arrives, the section counts.
+- [A] With every flagged section unfolded and each diff arrived: enabled, no V-9, with `rest` never opened. Folding a file or a section that counts keeps it counted. A newer card with the same sections starts disabled.
+- [A] Each of these answers counts as arrived: text; `binary: true`; `cut: true` with text; `secret: true` with no `text`, which shows V-8#2 and V-8#3 unrevealed. No `reveal: true` is sent without a click on V-8#3. A failed reveal of a file that already counted keeps Bring back on, since the hidden line needed no reveal.
+- [A] Bring back sends `review.answer { chatId: "c3", cardId, answer: "bringBack", opened: ["criticalPaths", "weakenedTests"] }` (any order): section ids, never paths.
 - [A] Opening `rest` alone never enables it. Keep is enabled throughout and sends no `opened`.
 - Runs: [A].
 
 **T-O9-114 `inspect` with nothing flagged**
 - Verifies: V5, V2, O9-A15.
-- [A] RC-IN0: after the sections, a V-5#7 part; Bring back disabled with V-9a. Opening V-5#7 lists every changed path of the card (`jest.config.js`, `src/c.ts`), once each, each opening its diff as T-O9-111; with every diff shown Bring back is enabled and sends `opened: ["diff"]`. Opening the other sections alone, or a listed diff that loads or failed, leaves it disabled.
+- [A] RC-IN0: after the sections, a V-5#7 part; Bring back disabled with V-9a, and nothing is asked for. Opening V-5#7 lists every changed path of the card (`jest.config.js`, `src/c.ts`), once each, unfolded, and asks for each one's diff once with no further click; with every diff arrived Bring back is enabled and sends `opened: ["diff"]`. One that loads or failed leaves it disabled with V-9a; opening V-5#7 again asks for the failed one only.
+- [A] Opening the other sections alone sends nothing and leaves it disabled, also when every file in them was opened by a click. Opening V-5#7 after that asks only for the files that have not arrived.
 - [A] `sectionsNotOpened` at this card: V-13a. No line on this card says "flagged".
+- Runs: [A].
+
+**T-O9-131 The flagged diffs load a few at a time, each once**
+- Verifies: V5, O9-A15 (Paril, 22 Dec).
+- [A] RC-BIG with every `review.diff` held: unfolding both sections leaves a few requests in flight, at least 1 and at most 10 (the spec gives no number; 10 is this test's bound), over the whole card and not per section. Each answer lets the next go, and the bound holds until the last. In the end each of the 190 paths was asked for exactly once.
+- [A] A file two flagged sections list is asked for once, shows its diff in both, and counts in both: each section stays in V-9 until it arrives, and both leave V-9 when it does. The same when the second section is unfolded while the request is in flight, and after it arrived. A click on a file already in flight or arrived sends nothing.
+- [A] A failed file doesn't stop the rest: the others still load.
+- Runs: [A].
+
+**T-O9-132 Interrupted while the diffs load**
+- Verifies: V5, V1, N7, D (Paril, 22 Dec).
+- [A] Folding: with requests held, folding the section and answering them sends no new one. Unfolding it sends the rest, none of them twice, and Bring back turns on when all have arrived. With two sections loading, folding one still lets the other's files go on.
+- [A] Leaving the chat: with requests held, opening another chat and answering them sends no new one. Coming back to the chat goes on with the rest without a click on the section; Bring back turns on when all have arrived. An answer that arrives while the user is away draws nothing in the other chat.
+- [A] A disconnect: no `review.diff` goes out while disconnected and Bring back is disabled. Connected again, the files not asked for yet go on with no click. A file the daemon had failed is not asked for again.
+- [A] A newer card while the older one's requests are held: the older one sends no more; its answers, arriving late, neither show on the newer card nor count there, also for the same path. The newer one starts folded and disabled, and unfolding its section asks with its own `cardId`. The same when the card is answered while requests are held.
+- Runs: [A].
+
+**T-O9-133 Files left out of the list (V-7b)**
+- Verifies: V4, V5, V-7a, V-7b (Paril, 22 Dec).
+- [A] At `inspect`, a flagged section with `omitted: 3` shows V-7b#1 with 3 on its own line above its list, folded and unfolded, and no V-7a; with `omitted: 1`, V-7b#2. The same line shows beside Bring back. With `omitted: 0` neither shows.
+- [A] Two flagged sections with `omitted` 2 and 7: each shows its own count, and the line beside Bring back says 7, not 9. An unflagged section's `omitted: 20` on that card shows V-7a at the section and doesn't change the line beside Bring back.
+- [A] None flagged, sections with `omitted` 4 and 6: V-7b with 6 above the whole change's list and beside Bring back; the sections themselves show V-7a.
+- [A] V-7b doesn't hold Bring back: with every listed diff arrived it is enabled, and the line still shows.
+- [A] At `approve`, a flagged section with `omitted: 3` shows V-7a, and V-7b shows nowhere.
+- Runs: [A].
+
+**T-O9-134 A long diff can be read to its end**
+- Verifies: V4, V5.
+- [A] A flagged file whose diff has 5,000 lines, with the browser's on-screen observer stubbed: after unfolding the section and scrolling to the end, its last line is in the document, and no line is missing or doubled.
 - Runs: [A].
 
 **T-O9-115 Answers and folding**
@@ -1015,7 +1048,7 @@ Every [A] case also checks, at its end:
 
 **T-O9-129 Singular forms at exactly 1 (A-1, O9-P1)**
 - Verifies: E5, A-1 (test-question ruling, SQ4: every counted string has a singular form, used at exactly 1).
-- [A] Each counted string at 1 shows A-1's form, and at 2 its plural: B-4a (T-O9-76); V-7 `1 file` (a section with one path) and V-7a `and at least 1 more` (a reason with `omitted: 1`); G-12 `1 call` (`completionJudge.calls: 1`); G-9 `after 1 failed run`; I-3's passed line with one changed path; I-5 `1 ignored file copied, <size>` and `and 1 more not listed`; I-8 `1 item left out by the copy limits`.
+- [A] Each counted string at 1 shows A-1's form, and at 2 its plural: B-4a (T-O9-76); V-7 `1 file` (a section with one path) and V-7a `and at least 1 more` (a reason with `omitted: 1`); G-12 `1 call` (`completionJudge.calls: 1`); G-9 `after 1 failed run`; I-3's passed line with one changed path; I-5 `1 ignored file copied, <size>` and `and 1 more not listed`; I-8 `1 item left out by the copy limits`; V-7b `At least 1 more file isn't listed here. Bring back writes it too.` (a flagged section with `omitted: 1` at `inspect`).
 - [A] G-3#2 at `failedRuns: 1` (T-O9-99) and A4 U1's `1 call` on the Agent and Judge lines are unchanged.
 - Runs: [A].
 
@@ -1025,7 +1058,7 @@ Every [A] case also checks, at its end:
 
 ## Count
 
-129 cases (T-O9-130 is withdrawn): 4 fixture and hygiene, 28 settings page, 9 held card, 12 rules list, 10 rules wire, 8 onboarding card, 5 onboarding chat, 17 form, 14 gate, 12 review card, 4 install line, 6 escaping and copy.
+133 cases (T-O9-130 is withdrawn): 4 fixture and hygiene, 28 settings page, 9 held card, 12 rules list, 10 rules wire, 8 onboarding card, 5 onboarding chat, 17 form, 14 gate, 16 review card, 4 install line, 6 escaping and copy.
 
 ## Coverage map (spec clause to cases)
 
@@ -1106,8 +1139,8 @@ Every [A] case also checks, at its end:
 | V1 | 108 |
 | V2 | 109, 114 |
 | V3 | 110 |
-| V4 | 111, 112 |
-| V5 | 113, 114 |
+| V4 | 111, 112, 133, 134 |
+| V5 | 111, 113, 114, 131 to 134 |
 | V6 | 115 |
 | V7 | 116 |
 | V8 | 117 |
@@ -1127,7 +1160,7 @@ Every [A] case also checks, at its end:
 | N4 | 79 |
 | N5 | 49, 56 |
 | N6 | 26, 27, 30, 31 |
-| N7 | 113 |
+| N7 | 113, 132 |
 | N8 | 110 |
 | N9 | 01, 03 |
 | N10 | 02, KC |
@@ -1147,7 +1180,7 @@ Every [A] case also checks, at its end:
 | O9-A12 | 104, 105, 106 |
 | O9-A13 | 107 |
 | O9-A14 | 97 |
-| O9-A15 | 108 to 115 |
+| O9-A15 | 108 to 115, 131 |
 | O9-A16 | 117 |
 | O9-A17 | 118, 119 |
 | O9-A18 | 120, 121, 123 |
