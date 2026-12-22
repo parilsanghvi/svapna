@@ -461,6 +461,8 @@ async fn t63_an_interpreter_by_its_path() {
 #[tokio::test]
 async fn t63_an_argument_no_file_name_can_hold() {
     let g = G::new("t63n");
+    let files = [("ok.sh", "exit 0\n"), ("ok.py", "pass\n")];
+    commit(&g, &files.map(|(name, text)| (name, text.to_owned())));
     let mut c = g.d.client().await;
     let chat = auto_chat(&g, &mut c).await;
     let rows = [
@@ -470,6 +472,8 @@ async fn t63_an_argument_no_file_name_can_hold() {
         ("less", "grep -v '<b' src/a.txt"),
         ("greater", "grep -v 'b>' src/a.txt"),
         ("quote", "grep -v '\"b\"' src/a.txt"),
+        ("after a script", "bash ok.sh 'a*'"),
+        ("after a python script", "python ok.py 'a*' || true"),
     ];
     let mut tests: Vec<ProjectCheck> = rows.iter().map(|(n, command)| ck(n, command)).collect();
     tests.push(fail("f"));
@@ -500,6 +504,8 @@ async fn t63_a_run_word_or_a_remote_link_still_asks() {
     let rows = [
         ("bash", "bash 'x*.sh' || true"),
         ("python", "python 'x*.py' || true"),
+        ("bash option", "bash -x 'x*.sh' || true"),
+        ("python option", "python -u 'x*.py' || true"),
         ("command", "'./x*.sh' || true"),
         ("link", "grep a build/far || true"),
     ];
