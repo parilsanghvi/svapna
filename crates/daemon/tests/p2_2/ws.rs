@@ -291,7 +291,7 @@ async fn t119_not_local_on_the_wire() {
     assert_eq!(last["message"], NOT_LOCAL);
     assert!(last.get("path").is_none());
     let svwt = d.daemon.workspace_env().clones_root;
-    assert!(files_in(&svwt).is_empty());
+    assert_eq!(files_in(&svwt), [] as [String; 0]);
     let edit = json!({ "path": "src/a.txt", "oldString": "line 5", "newString": "x" });
     d.tt.push_all([
         tool("read_file", &json!({ "path": "src/a.txt" })),
@@ -310,7 +310,7 @@ async fn t119_not_local_on_the_wire() {
         std::fs::read(lab.repo.join("src/a.txt")).expect("a.txt"),
         before
     );
-    assert!(files_in(&svwt).is_empty());
+    assert_eq!(files_in(&svwt), [] as [String; 0]);
     std::fs::write(&config, good).expect("settings");
     d.tt.push(say("ok"));
     d.run(&mut a, &chat, "again").await;

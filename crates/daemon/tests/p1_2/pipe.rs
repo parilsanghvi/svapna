@@ -340,8 +340,8 @@ async fn t137_not_local_over_the_pipe() {
     let config = p.join(".git").join("config");
     let named = "a-name-only-the-settings-have";
     let form = s(&p).replace('\\', "/");
-    let mut text = std::fs::read_to_string(&config).expect("settings");
-    text.push_str(&format!("[include]\n\tpath = \"//?/{form}/{named}\"\n"));
+    let good = std::fs::read_to_string(&config).expect("settings");
+    let text = format!("{good}[include]\n\tpath = \"//?/{form}/{named}\"\n");
     std::fs::write(&config, text).expect("settings");
     let d = TestDaemon::start(&home.path);
     let mut c = d.ready().await;
