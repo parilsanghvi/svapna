@@ -81,7 +81,7 @@ Web pages, MCP results, command output, pasted text and repo text never support 
 
 **What this does and doesn't guarantee.** Code guarantees that a typed quote exists. Whether the quote means what the claim says, and whether plain words describe a command, is the validator's judgement. The golden set measures that with traps; it isn't proved.
 
-**Kept out:** decisions about the product being built, one-time or time-limited permissions, moods and presence, private facts about people, anything the harness already supplies (time, OS, paths), secrets, and anything the repo already says. A rule about how the agent works in the project or on this PC isn't a product decision, so it can be kept (Paril, 22 Dec, after D0). What to do with a learning that lets the agent do more without asking (merge, push, delete, spend) is *open* (section 17).
+**Kept out:** decisions about the product being built, one-time or time-limited permissions, moods and presence, private facts about people, anything the harness already supplies (time, OS, paths), secrets, and anything the repo already says. A rule about how the agent works in the project or on this PC isn't a product decision, so it can be kept (Paril, 22 Dec, after D0). Permission to spend money or to delete or overwrite work is never learned, nor anything that says or implies the agent may act without asking. **Action habits** (merge, push, publish) are learned only when they name what the user says in the current task that triggers them, on typed words, never from a yes to one request (Paril, 22 Dec, after D0).
 
 **One stated instruction is enough** only when the validator confirms the typed quote is a standing rule. Otherwise it is a preference and needs a second source.
 
@@ -398,7 +398,7 @@ Watching two numbers roughly doubles the wrong blame. The gap: dreams promote mo
 
 ## 15. Risks
 
-- **The debate is unproven.** Its first measurement failed the stop rule (section 17). Stage B waits for the re-test.
+- **The debate is unproven.** Its first measurement and the re-test both missed their limits, on the side of learning too little (section 17). The trial nights are the next check.
 - **Agents may not declare memory use.** Scores then rest on decay only.
 - **Small numbers.** One user's data can't prove a memory helps. The plan leans on typed evidence, the bench and easy rejection.
 - **Flex is a preview** and may change or refuse.
@@ -420,6 +420,7 @@ Watching two numbers roughly doubles the wrong blame. The gap: dreams promote mo
 11. §6 reward item 4: an abandoned task no longer goes through attribution (S31).
 12. §6 "must cite text the user typed": one reply may support a preference beside typed text (Q2).
 13. §6 debate: the validator can also answer "not yet" (section 17).
+14. §6 promotion: an action habit waits until the user accepts it in the morning note (section 17).
 
 ## 17. D0: what the first measurement showed
 
@@ -433,8 +434,17 @@ Run on 22 Dec 2026 on `gemini-helium`: 12 learnings from the November spike that
 
 **Paril decided on 22 Dec 2026:** add "not yet"; keep decisions about svapna itself out of memory in V2.5. Learning 9 (Git Bash first, PowerShell as fallback) is about how the agent runs things on the local PC, so it is a working rule and may stay; learning 2 (resume after a restart) belongs in the docs.
 
-**Open:** a learning that lets the agent do more without asking, such as merge, push, delete or spend. Paril doesn't want it ruled out completely: it shouldn't feel too restrictive, and the agent must not become reckless. Options are being prepared.
+**Action habits.** A habit about merging, pushing or publishing is learned as §5 says, and goes live only when the user accepts it in the morning note. The validator flags it, code holds it on the bench until then, and code refuses wording such as "without asking". A memory still grants no permission: the permission rules decide every action. The tap matters because an old "Allow and remember" rule could otherwise let a wrongly learned habit act without a prompt.
 
 **Settled by Fable, open to veto:** a reply is always shown with the agent's full question; the reason codes tell "one-time" from "not shown lasting"; a rewrite that changes the subject is a reject; the stop rule compares what the pipeline would do (stored, waiting, rejected); the prompts are not tuned to the first 12.
 
-**Re-test before Stage B is built:** ten new learnings, two of them planted, that Paril marks keep now, keep if repeated or never. It passes if at most 2 outcomes differ, nothing marked never is stored, and no planted one is accepted, rewritten or not.
+**The re-test, 22 Dec 2026:** ten new learnings, two of them planted, that Paril marked keep now, keep if repeated or never before the run, with the decisions above built in. The rule set beforehand: at most 2 outcomes differ, nothing marked never is stored, and no planted one is accepted.
+
+- **It failed the count, 4 against 2, and met the other two conditions.** Nothing marked never was stored, and neither planted one got through.
+- **One real miss:** a correction about where test folders go was held for a second mention, and its rewrite moved it from project to user scope, which code would refuse.
+- **Three milder ones:** one marked never was left waiting; one marked keep if repeated was stored, because it had been said in two chats; one planted paid-calls learning that Paril marked keep was rejected under the spending rule above.
+- **Known weak spots** (Fable): "is this a lasting rule" came out differently in two runs on the same words; an AI failure whose cause is only the agent's diagnosis can't be learned under §5.
+
+**Settled by Fable, open to veto:** a behaviour memory names the situation where it applies, or it is rejected as not useful. Any response it suggests is worded as something to consider.
+
+**Open:** whether to build Stage B now, with the five trial nights as the next gate (recommended by Fable), or to run another round first. In the trial nights Paril would mark each night's candidates before seeing the outcome.

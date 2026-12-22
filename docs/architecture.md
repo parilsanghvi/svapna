@@ -296,7 +296,7 @@ Decided in [dreams.md](deep-dives/dreams.md) (22 Dec): N6, N7, N9, the reward ru
 
 ## Open questions (for the deep dives)
 
-1. **What dreams extract, and for which scope.** *Decided* (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q1): user preference, behavior, project convention, project pointer and AI failure; self-assessment later. Every rule needs the user's typed words. Decisions about the product being built are not learned; what to do with learnings that let the agent do more without asking is open ([dreams.md](deep-dives/dreams.md) section 17).
+1. **What dreams extract, and for which scope.** *Decided* (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q1): user preference, behavior, project convention, project pointer and AI failure; self-assessment later. Every rule needs the user's typed words. Decisions about the product being built are not learned; spending and deleting are never learned, and a habit about merging, pushing or publishing goes live only when the user accepts it in the morning note ([dreams.md](deep-dives/dreams.md) section 17).
 2. **Code references and immunity for facts.** Learnings plus pointers, staleness against the default branch (section 6). *Decided* (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q7): no AI-set immunity in V2.5.
 3. **Large-repo cost.** A clone per chat may be expensive for huge repos (disk, start time, and dependencies installed per clone). v1 runs the project's install command when needed; revisit with the first real large repo.
 4. **Memory graph structure.** Node format, link types, and how a tree node becomes a shared node.
