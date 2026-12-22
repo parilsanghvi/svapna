@@ -5,6 +5,7 @@ mod content;
 mod found;
 mod graph;
 mod names;
+mod new_refs;
 mod refs;
 mod secrets;
 
@@ -25,6 +26,7 @@ use crate::text::BadCharacter;
 use crate::tombstone::Tombstone;
 
 pub use checker::MemoryChecker;
+pub use new_refs::new_refs;
 pub use refs::{RefResult, RefResults, Unchecked};
 
 /// One thing wrong with a tree.
@@ -90,6 +92,8 @@ pub enum Detail {
     Ids(Vec<NodeId>),
     /// The files that share an id.
     Paths(Vec<String>),
+    /// What the checkout said about a new code ref; `None` when it wasn't asked.
+    Ref(Option<RefResult>),
     /// How many problems `moreProblems` stands for.
     More(usize),
 }

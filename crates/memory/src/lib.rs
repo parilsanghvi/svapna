@@ -26,7 +26,7 @@ mod write;
 pub use check::StubHook;
 pub use check::{
     CheckHook, Detail, MemoryChecker, Problem, Record, RedactionValues, RefResult, RefResults,
-    TreeView, Unchecked, WriteInputs,
+    TreeView, Unchecked, WriteInputs, new_refs,
 };
 pub use error::{Limit, MemoryError, NotNow, Unreadable};
 pub use header::{Date, Timestamp};
