@@ -440,15 +440,15 @@ Test-Case 'T-P1.0-28' 'workflow: named Windows image, PS 5.1 ci.ps1, SHA pins, n
         }
         foreach ($j in (Get-WorkflowJobs $y).Values) { if ($j.Head -match '(?m)^\s+continue-on-error:') { "${wf}: job $($j.Name) continues on error (N2)" } }
         if ($y -match '(?m)^\s+shell:\s*pwsh') { "${wf}: uses pwsh, not Windows PowerShell 5.1" }
-        # Only the event name, the scheduled run's cron, the weekly gate's output, the full run's build report and outcome, and the run status; nothing a PR could set.
+        # Only the event name, the scheduled run's cron, the daily full run gate's output, the full run's build report and outcome, and the run status; nothing a PR could set.
         foreach ($m in [regex]::Matches($y, '(?m)^\s+if:\s*(.+?)\s*$')) {
             $cond = Get-IfExpr $m.Groups[1].Value
             $allowedIf = @(
                 "github.event_name == 'pull_request'",
-                "github.event_name == 'schedule' && github.event.schedule == '11 18 * * 1'",
+                "github.event_name == 'schedule' && github.event.schedule == '11 18 * * *'",
                 "steps.daily.outputs.skip != 'true'",
-                "(github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * 1')) && steps.daily.outputs.skip != 'true'",
-                "github.event_name == 'schedule' && (github.event.schedule != '11 18 * * 1' || steps.daily.outputs.skip == 'true')",
+                "(github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * *')) && steps.daily.outputs.skip != 'true'",
+                "github.event_name == 'schedule' && (github.event.schedule != '11 18 * * *' || steps.daily.outputs.skip == 'true')",
                 "!cancelled() && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true'",
                 "steps.full.outcome == 'success'",
                 "!cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success'"
@@ -530,9 +530,10 @@ function Invoke-GhExpr([string]$Expr, [hashtable]$Ctx) {
     return , $v
 }
 
-# C24.15: the scheduled runs, told apart by github.event.schedule (Q29 of the tests run once addendum).
-$weeklyCron = '11 18 * * 1'
+# C24.15, C24.24: the scheduled runs, told apart by github.event.schedule (Q29 of the tests run once addendum); the weekly cron only for negative samples.
+$dailyCron = '11 18 * * *'
 $advisoryCron = '41 2 * * *'
+$oldWeeklyCron = '11 18 * * 1'
 
 # Each event the ci job can meet, with the contexts ci.yml may read: no github.event.action or github.event.changes, so nothing can tell an edit apart (C24.16).
 function Get-WorkflowEvents {
@@ -542,7 +543,7 @@ function Get-WorkflowEvents {
         @{ Label = 'synchronize'; Kind = 'run'; Ctx = (& $pr 42) },
         @{ Label = 'reopened'; Kind = 'run'; Ctx = (& $pr 42) },
         @{ Label = 'synchronize on pull request 43'; Kind = 'other'; Ctx = (& $pr 43) },
-        @{ Label = 'schedule, weekly'; Kind = 'own'; Ctx = @{ 'github.event_name' = 'schedule'; 'github.event.schedule' = $weeklyCron; 'github.event.pull_request.number' = $null; 'github.event.pull_request.title' = $null; 'github.workflow' = 'CI'; 'github.run_id' = '9002' } },
+        @{ Label = 'schedule, daily full'; Kind = 'own'; Ctx = @{ 'github.event_name' = 'schedule'; 'github.event.schedule' = $dailyCron; 'github.event.pull_request.number' = $null; 'github.event.pull_request.title' = $null; 'github.workflow' = 'CI'; 'github.run_id' = '9002' } },
         @{ Label = 'schedule, advisory'; Kind = 'own'; Ctx = @{ 'github.event_name' = 'schedule'; 'github.event.schedule' = $advisoryCron; 'github.event.pull_request.number' = $null; 'github.event.pull_request.title' = $null; 'github.workflow' = 'CI'; 'github.run_id' = '9004' } },
         @{ Label = 'workflow_dispatch'; Kind = 'own'; Ctx = @{ 'github.event_name' = 'workflow_dispatch'; 'github.event.schedule' = $null; 'github.event.pull_request.number' = $null; 'github.event.pull_request.title' = $null; 'github.workflow' = 'CI'; 'github.run_id' = '9003' } }
     )
@@ -562,9 +563,9 @@ function Get-WorkflowRouting([string]$Yaml = $ciYml) {
 $fullStep = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' -and $_.Text -match '-Mode full\b' })
 $fullId = if ($fullStep.Count -eq 1) { $fullStep[0].Id } else { '' }
 $runRefs = @{ pull_request = @('refs/pull/7/merge'); schedule = @('refs/heads/main'); workflow_dispatch = @('refs/heads/main', 'refs/heads/feature', 'refs/heads/main-x', 'refs/heads/x/main', 'refs/tags/main') }
-# The cron of each run kind of an event: a scheduled run is the weekly or the advisory run (C24.15); other events have none.
-$runCrons = @{ pull_request = @(''); schedule = @($weeklyCron, $advisoryCron); workflow_dispatch = @('') }
-# Every state a ci-job step can meet: event, cron, ref, gate output (only the weekly run's gate runs), full run's report (never on the advisory run, which runs no full step), and how the steps before it ended.
+# The cron of each run kind of an event: a scheduled run is the daily full or the advisory run (C24.15, C24.24); other events have none.
+$runCrons = @{ pull_request = @(''); schedule = @($dailyCron, $advisoryCron); workflow_dispatch = @('') }
+# Every state a ci-job step can meet: event, cron, ref, gate output (only the daily full run's gate runs), full run's report (never on the advisory run, which runs no full step), and how the steps before it ended.
 function Get-StepStates {
     foreach ($ev in @('pull_request', 'schedule', 'workflow_dispatch')) {
         foreach ($cron in $runCrons[$ev]) {
@@ -573,7 +574,7 @@ function Get-StepStates {
                     foreach ($ok in $(if ($cron -eq $advisoryCron) { @('') } else { @('', 'true') })) {
                         if ($skip -eq 'true' -and $ok) { continue }
                         # The full step's outcome as GitHub reports it: skipped unless it ran (C24.1b, C24.15); a run that reported build_ok may still fail a later check (C24.4b).
-                        $fullRan = $ev -eq 'workflow_dispatch' -or ($ev -eq 'schedule' -and $cron -ceq $weeklyCron -and $skip -ne 'true')
+                        $fullRan = $ev -eq 'workflow_dispatch' -or ($ev -eq 'schedule' -and $cron -ceq $dailyCron -and $skip -ne 'true')
                         foreach ($out in $(if (-not $fullRan) { @('skipped') } elseif ($ok -eq 'true') { @('success', 'failure') } else { @('failure') })) {
                             foreach ($st in @('success', 'failure', 'cancelled')) {
                                 @{ Vars = @{ 'github.event_name' = $ev; 'github.event.schedule' = $cron; 'github.ref' = $ref; 'github.ref_name' = ($ref -replace '^refs/(heads|tags|pull)/', ''); 'steps.daily.outputs.skip' = $skip; "steps.$fullId.outputs.build_ok" = $ok; "steps.$fullId.outcome" = $out }; Status = @{ success = ($st -eq 'success'); failure = ($st -eq 'failure'); cancelled = ($st -eq 'cancelled') }; Label = "$ev$(if ($cron) { " '$cron'" }) on $ref, skip='$skip', build_ok='$ok', full $out, $st" }
@@ -613,31 +614,34 @@ Test-Case 'T-P1.0-80/250' 'workflow triggers: pull_request, schedules and a manu
     }
 }
 
-# C24.15: exactly the weekly cron and the daily advisory cron, each once.
+# C24.15, C24.24: exactly the daily full run's cron and the advisory cron, each once.
 function Test-Crons([string]$OnBlock) {
     $crons = @([regex]::Matches($OnBlock, "(?m)-\s*cron:\s*['""]?([^'""]+?)['""]?\s*$") | ForEach-Object { $_.Groups[1].Value })
-    if ((@($crons | Sort-Object) -join '|') -cne (@($weeklyCron, $advisoryCron | Sort-Object) -join '|')) { "the crons are '$($crons -join "', '")', expected exactly '$weeklyCron' (weekly full run) and '$advisoryCron' (advisory checks, every day) (C24.15)" }
+    if ((@($crons | Sort-Object) -join '|') -cne (@($dailyCron, $advisoryCron | Sort-Object) -join '|')) { "the crons are '$($crons -join "', '")', expected exactly '$dailyCron' (daily full run) and '$advisoryCron' (advisory checks, every day) (C24.15, C24.24)" }
 }
 
-Test-Case 'T-P1.0-278 (static)' 'two schedules: the weekly full run at 11 18 * * 1 and the advisory run every day at 41 2 * * * (C24.15)' {
+# T-P1.0-375 rewrites T-P1.0-278.
+Test-Case 'T-P1.0-278/375 (static)' 'two daily schedules: the full run at 11 18 * * * and the advisory run at 41 2 * * *, each once (C24.15, C24.24)' {
     $on = [regex]::Match($ciYml, '(?ms)^on:\s*\r?\n(.*?)(?=^\S)')
     if (-not $on.Success) { 'no on: block'; return }
     Test-Crons $on.Groups[1].Value
     if ($ciYml -match '0,2-6') { 'the workflow still names the 10 Dec advisory days 0,2-6' }
+    if ($ciYml.Contains($oldWeeklyCron)) { "375: the workflow still names the weekly cron $oldWeeklyCron" }
     $samples = @(
         @('one daily cron (before C24.15)', "  schedule:`n    - cron: '41 2 * * *'`n"),
-        @('the advisory run off on Mondays (the first C24.15 draft)', "  schedule:`n    - cron: '11 18 * * 1'`n    - cron: '41 2 * * 0,2-6'`n"),
-        @('the weekly run on another day', "  schedule:`n    - cron: '11 18 * * 0'`n    - cron: '41 2 * * *'`n"),
-        @('the weekly run at 02:41 on Mondays', "  schedule:`n    - cron: '41 2 * * 1'`n    - cron: '41 2 * * *'`n"),
-        @('no advisory run', "  schedule:`n    - cron: '11 18 * * 1'`n"),
-        @('the weekly cron twice', "  schedule:`n    - cron: '11 18 * * 1'`n    - cron: '11 18 * * 1'`n"),
-        @('a third cron', "  schedule:`n    - cron: '11 18 * * 1'`n    - cron: '41 2 * * *'`n    - cron: '0 12 * * *'`n")
+        @('375 the weekly cron (before C24.24)', "  schedule:`n    - cron: '11 18 * * 1'`n    - cron: '41 2 * * *'`n"),
+        @('375 every day spelled 0-6', "  schedule:`n    - cron: '11 18 * * 0-6'`n    - cron: '41 2 * * *'`n"),
+        @('the advisory run off on Mondays (the first C24.15 draft)', "  schedule:`n    - cron: '11 18 * * *'`n    - cron: '41 2 * * 0,2-6'`n"),
+        @('the full run at 02:41', "  schedule:`n    - cron: '41 2 * * 1'`n    - cron: '41 2 * * *'`n"),
+        @('375 no advisory run', "  schedule:`n    - cron: '11 18 * * *'`n"),
+        @('the daily cron twice', "  schedule:`n    - cron: '11 18 * * *'`n    - cron: '11 18 * * *'`n"),
+        @('375 a third cron', "  schedule:`n    - cron: '11 18 * * *'`n    - cron: '41 2 * * *'`n    - cron: '0 12 * * *'`n")
     )
     foreach ($k in $samples) { if (-not (Test-Crons $k[1])) { "self-test: the check misses $($k[0])" } }
-    if (Test-Crons "  schedule:`n    - cron: `"41 2 * * *`"`n    - cron: '11 18 * * 1'`n") { 'self-test: the check rejects the two crons in another order or quoting' }
+    if (Test-Crons "  schedule:`n    - cron: `"41 2 * * *`"`n    - cron: '11 18 * * *'`n") { 'self-test: the check rejects the two crons in another order or quoting' }
 }
 
-# C24.15: the run-name of each run kind; the gate and the notify job find the weekly run by it.
+# C24.15, C24.24: the run-name of each run kind; the gate and the notify job find the daily full run by it.
 function Test-RunName([string]$Expr) {
     if (-not $Expr) { return 'the workflow has no run-name' }
     foreach ($ev in (Get-WorkflowEvents)) {
@@ -645,37 +649,43 @@ function Test-RunName([string]$Expr) {
         $want = switch ($c['github.event_name']) {
             'pull_request' { $c['github.event.pull_request.title'] }
             'workflow_dispatch' { 'CI manual full run' }
-            'schedule' { if ($c['github.event.schedule'] -ceq $weeklyCron) { 'CI weekly full run' } else { 'CI daily advisory checks' } }
+            'schedule' { if ($c['github.event.schedule'] -ceq $dailyCron) { 'CI daily full run' } else { 'CI daily advisory checks' } }
         }
         try { $got = [string](Invoke-GhExpr $Expr $c) } catch { return "the run-name: $($_.Exception.Message)" }
         if ($got -cne $want) { return "the run-name on $($ev.Label) is '$got', expected '$want'" }
     }
 }
 
-Test-Case 'T-P1.0-280 (static)' 'run-name: CI weekly full run, CI daily advisory checks, CI manual full run, or the pull request title (C24.15)' {
+# T-P1.0-377 rewrites T-P1.0-280.
+Test-Case 'T-P1.0-280/377 (static)' 'run-name: CI daily full run, CI daily advisory checks, CI manual full run, or the pull request title (C24.15, C24.24)' {
     $m = [regex]::Match($ciYml, '(?m)^run-name:\s*\$\{\{\s*(.+?)\s*\}\}\s*$')
     if (-not $m.Success) { 'no top-level run-name: ${{ }} line'; return }
     Test-RunName $m.Groups[1].Value
+    $named = { param([string]$Name, [string]$Cron = $dailyCron) "github.event_name == 'schedule' && (github.event.schedule == '$Cron' && '$Name' || 'CI daily advisory checks') || github.event_name == 'workflow_dispatch' && 'CI manual full run' || github.event.pull_request.title" }
+    if (Test-RunName (& $named 'CI daily full run')) { 'self-test: the check rejects the right run-name' }
     $samples = @(
-        @('every scheduled run named the weekly run', "github.event_name == 'schedule' && 'CI weekly full run' || github.event_name == 'workflow_dispatch' && 'CI manual full run' || github.event.pull_request.title"),
-        @('the advisory run named the weekly run', "github.event_name == 'schedule' && (github.event.schedule == '41 2 * * *' && 'CI weekly full run' || 'CI daily advisory checks') || github.event_name == 'workflow_dispatch' && 'CI manual full run' || github.event.pull_request.title"),
-        @('a manual run named the weekly run', "(github.event_name == 'workflow_dispatch' || github.event.schedule == '$weeklyCron') && 'CI weekly full run' || github.event_name == 'schedule' && 'CI daily advisory checks' || github.event.pull_request.title"),
-        @('the 10 Dec daily name', "github.event_name == 'schedule' && (github.event.schedule == '$weeklyCron' && 'CI daily full run' || 'CI daily advisory checks') || github.event_name == 'workflow_dispatch' && 'CI manual full run' || github.event.pull_request.title")
+        @('377 CI weekly full run left in', (& $named 'CI weekly full run')),
+        @('377 CI Daily full run', (& $named 'CI Daily full run')),
+        @('377 a trailing space', (& $named 'CI daily full run ')),
+        @('the weekly cron, so the daily full run is named an advisory run', (& $named 'CI daily full run' $oldWeeklyCron)),
+        @('every scheduled run named the daily full run', "github.event_name == 'schedule' && 'CI daily full run' || github.event_name == 'workflow_dispatch' && 'CI manual full run' || github.event.pull_request.title"),
+        @('the advisory run named the daily full run', (& $named 'CI daily full run' $advisoryCron)),
+        @('a manual run named the daily full run', "(github.event_name == 'workflow_dispatch' || github.event.schedule == '$dailyCron') && 'CI daily full run' || github.event_name == 'schedule' && 'CI daily advisory checks' || github.event.pull_request.title")
     )
     foreach ($k in $samples) { if (-not (Test-RunName $k[1])) { "self-test: the check misses $($k[0])" } }
 }
 
-Test-Case 'T-P1.0-81/258/284' 'a newer push to the same PR cancels the older run; a weekly, advisory or manual run is never cancelled and never cancels another (C24.1, C24.1b, C24.15)' {
+Test-Case 'T-P1.0-81/258/284/382' 'a newer push to the same PR cancels the older run; a daily full, advisory or manual run is never cancelled and never cancels another, also on the same day (C24.1, C24.1b, C24.15, C24.24)' {
     $w = Get-WorkflowRouting
     if (-not $w.Group -or -not $w.Cancel) { 'no top-level concurrency group or cancel-in-progress'; return }
-    $ctx = { param($Ev, $Pr, $Run, $Cron = $weeklyCron) @{ 'github.event_name' = $Ev; 'github.event.schedule' = $(if ($Ev -eq 'schedule') { $Cron } else { $null }); 'github.event.pull_request.number' = $Pr; 'github.workflow' = 'CI'; 'github.run_id' = $Run } }
+    $ctx = { param($Ev, $Pr, $Run, $Cron = $dailyCron) @{ 'github.event_name' = $Ev; 'github.event.schedule' = $(if ($Ev -eq 'schedule') { $Cron } else { $null }); 'github.event.pull_request.number' = $Pr; 'github.workflow' = 'CI'; 'github.run_id' = $Run } }
     try {
         $group = { param($c) [string](Invoke-GhExpr $w.Group $c) }
         $p1 = & $group (& $ctx 'pull_request' 7 '1')
         $s1 = & $group (& $ctx 'schedule' $null '4')
         if ($p1 -cne (& $group (& $ctx 'pull_request' 7 '2'))) { 'two pushes to one pull request get different concurrency groups' }
         if ($p1 -ceq (& $group (& $ctx 'pull_request' 8 '3'))) { 'two pull requests share a concurrency group' }
-        if ($s1 -ceq (& $group (& $ctx 'schedule' $null '5')) -or $s1 -ceq $p1) { 'a scheduled run shares a concurrency group' }
+        if ($s1 -ceq (& $group (& $ctx 'schedule' $null '5')) -or $s1 -ceq $p1) { 'a scheduled run shares a concurrency group (382: two daily full runs on two days)' }
         if (-not (Test-GhTruthy (Invoke-GhExpr $w.Cancel (& $ctx 'pull_request' 7 '2')))) { 'a newer push does not cancel the older run' }
         if (Test-GhTruthy (Invoke-GhExpr $w.Cancel (& $ctx 'schedule' $null '4'))) { 'a scheduled run can be cancelled' }
         $d1 = & $group (& $ctx 'workflow_dispatch' $null '6')
@@ -691,7 +701,7 @@ Test-Case 'T-P1.0-81/258/284' 'a newer push to the same PR cancels the older run
 # A ci.ps1 mode on a command line or in an argument array ('-Mode', 'launcher'), as the launcher step builds one.
 function Get-ModeRx([string]$Mode) { "-Mode('\s*,\s*'|\s+)$Mode\b" }
 
-Test-Case 'T-P1.0-82' 'mode per run kind: PR changed against its base with a debug build; weekly and manual full release; advisories daily and when the weekly gate skips (C24.1, C24.6, C24.7, C24.15)' {
+Test-Case 'T-P1.0-82' 'mode per run kind: PR changed against its base with a debug build; daily full and manual full release; advisories daily and when the daily full run gate skips (C24.1, C24.6, C24.7, C24.15, C24.24)' {
     $run = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' })
     $pr = @($run | Where-Object { $_.If -eq "github.event_name == 'pull_request'" })
     $full = @($run | Where-Object { $_.Text -match '-Mode full\b' })
@@ -721,7 +731,7 @@ Test-Case 'T-P1.0-82' 'mode per run kind: PR changed against its base with a deb
     elseif ($lau[0].Text -match '-AppBuild') { 'the launcher step passes -AppBuild' }
     $gate = @($ciSteps | Where-Object { $_.Text -match '(?m)^\s+id:\s*daily\s*$' })
     if ($gate.Count -ne 1) { 'no gate step with id: daily' }
-    elseif ($gate[0].If -ne "github.event_name == 'schedule' && github.event.schedule == '$weeklyCron'") { "the gate runs on '$($gate[0].If)', expected the weekly run only (C24.15)" }
+    elseif ($gate[0].If -cne "github.event_name == 'schedule' && github.event.schedule == '$dailyCron'") { "the gate runs on '$($gate[0].If)', expected the daily full run only (C24.15, C24.24)" }
     $co = @($ciSteps | Where-Object { $_.Uses -like 'actions/checkout@*' })
     if ($co.Count -ne 1 -or $co[0].Text -notmatch 'fetch-depth:\s*0') { 'checkout does not fetch full history, so the PR base may be missing (C24.2)' }
     if ($co.Count -eq 1 -and $co[0].Text -notmatch 'persist-credentials:\s*false') { 'checkout keeps credentials' }
@@ -733,9 +743,9 @@ function Test-CiStepRouting($Steps) {
         if (-not $s.Status.success) { continue }
         $ev = $s.Vars['github.event_name']
         $skip = $s.Vars['steps.daily.outputs.skip']
-        $weekly = $ev -eq 'schedule' -and $s.Vars['github.event.schedule'] -ceq $weeklyCron
-        $fullRuns = $ev -eq 'workflow_dispatch' -or ($weekly -and $skip -ne 'true')
-        $want = [ordered]@{ changed = ($ev -eq 'pull_request'); full = $fullRuns; advisories = ($ev -eq 'schedule' -and (-not $weekly -or $skip -eq 'true')); launcher = ($fullRuns -and $s.Vars["steps.$fullId.outcome"] -eq 'success') }
+        $dailyFull = $ev -eq 'schedule' -and $s.Vars['github.event.schedule'] -ceq $dailyCron
+        $fullRuns = $ev -eq 'workflow_dispatch' -or ($dailyFull -and $skip -ne 'true')
+        $want = [ordered]@{ changed = ($ev -eq 'pull_request'); full = $fullRuns; advisories = ($ev -eq 'schedule' -and (-not $dailyFull -or $skip -eq 'true')); launcher = ($fullRuns -and $s.Vars["steps.$fullId.outcome"] -eq 'success') }
         try { $ran = @($Steps | Where-Object { Test-ActionsIf $_.If $s.Vars $s.Status }) } catch { return "the ci.ps1 steps' if: $($_.Exception.Message)" }
         foreach ($mode in $want.Keys) {
             $n = @($ran | Where-Object { $_.Text -match (Get-ModeRx $mode) }).Count
@@ -747,13 +757,13 @@ function Test-GateRouting([string]$If) {
     foreach ($ev in $runRefs.Keys) {
         foreach ($cron in $runCrons[$ev]) {
             $got = Test-ActionsIf $If @{ 'github.event_name' = $ev; 'github.event.schedule' = $cron; 'github.ref' = $runRefs[$ev][0] } @{ success = $true; failure = $false; cancelled = $false }
-            if ($got -ne ($ev -eq 'schedule' -and $cron -ceq $weeklyCron)) { return "the gate runs=$got on $ev '$cron', expected only on the weekly run" }
+            if ($got -ne ($ev -eq 'schedule' -and $cron -ceq $dailyCron)) { return "the gate runs=$got on $ev '$cron', expected only on the daily full run" }
         }
     }
 }
 function Copy-StepWithIf($Step, [string]$If) { [pscustomobject]@{ Name = $Step.Name; Text = $Step.Text; If = $If; IfExpr = Get-IfExpr $If } }
 
-Test-Case 'T-P1.0-251/252/259/279' 'a manual run runs the one full step whatever the gate; the gate runs only on the weekly run; the advisory run runs only the advisories, the weekly run only when its gate skips; never on a PR (C24.1b, C24.1, C24.7, C24.15)' {
+Test-Case 'T-P1.0-251/252/259/279/376' 'a manual run runs the one full step whatever the gate; the gate runs only on the daily full run; the advisory run runs only the advisories, the daily full run only when its gate skips; never on a PR (C24.1b, C24.1, C24.7, C24.15, C24.24)' {
     $run = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' })
     if ($run.Count -eq 0) { 'no ci.ps1 steps'; return }
     $e = Test-CiStepRouting $run
@@ -770,7 +780,9 @@ Test-Case 'T-P1.0-251/252/259/279' 'a manual run runs the one full step whatever
     $lau = @($run | Where-Object { $_.Text -match (Get-ModeRx 'launcher') })
     $withLau = { param($If) if ($lau.Count -eq 1) { @((Copy-StepWithIf $lau[0] $If)) + @($run | Where-Object { $_ -ne $lau[0] }) } else { $run } }
     $samples = @(
-        @('the full step on the weekly run only', (& $withFull "github.event_name == 'schedule' && github.event.schedule == '$weeklyCron' && steps.daily.outputs.skip != 'true'")),
+        @('the full step on the daily full run only', (& $withFull "github.event_name == 'schedule' && github.event.schedule == '$dailyCron' && steps.daily.outputs.skip != 'true'")),
+        @('376 the full step still on the weekly cron, so the daily full run runs nothing', (& $withFull "(github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '$oldWeeklyCron')) && steps.daily.outputs.skip != 'true'")),
+        @('376 the advisories step still on the weekly cron', (& $withAdv "github.event_name == 'schedule' && (github.event.schedule != '$oldWeeklyCron' || steps.daily.outputs.skip == 'true')")),
         @('the full step only when the gate says run', (& $withFull "github.event_name != 'pull_request' && steps.daily.outputs.skip == 'false'")),
         @('the full step on every event', (& $withFull "steps.daily.outputs.skip != 'true'")),
         @('the full step on any scheduled run (the 10 Dec C24.1b form)', (& $withFull "github.event_name != 'pull_request' && steps.daily.outputs.skip != 'true'")),
@@ -780,13 +792,15 @@ Test-Case 'T-P1.0-251/252/259/279' 'a manual run runs the one full step whatever
         @('a second, dispatch-only full step', ($run + @((Copy-StepWithIf $full[0] "github.event_name == 'workflow_dispatch'")))),
         @('the launcher step whenever the full run reported its builds (a dependency check may still have failed)', (& $withLau "steps.full.outputs.build_ok == 'true'")),
         @('the launcher step on any run but a pull request', (& $withLau "github.event_name != 'pull_request'")),
-        @('the launcher step on the weekly run only', (& $withLau "github.event_name == 'schedule' && steps.full.outcome == 'success'")),
+        @('the launcher step on the daily full run only', (& $withLau "github.event_name == 'schedule' && steps.full.outcome == 'success'")),
         @('the launcher step even after the full step failed', (& $withLau "!cancelled() && steps.full.outcome != 'skipped'")),
         @('a second launcher step on the advisory run', ($run + @((Copy-StepWithIf ([pscustomobject]@{ Name = 'launcher'; Text = 'run: scripts/ci.ps1 -Mode launcher' }) "github.event_name == 'schedule' && github.event.schedule == '$advisoryCron'"))))
     )
     foreach ($k in $samples) { if (-not (Test-CiStepRouting $k[1])) { "self-test: the routing check misses $($k[0])" } }
     if (-not (Test-GateRouting "github.event_name != 'pull_request'")) { 'self-test: the gate check misses a gate on workflow_dispatch' }
     if (-not (Test-GateRouting "github.event_name == 'schedule'")) { 'self-test: the gate check misses a gate on the advisory run' }
+    if (-not (Test-GateRouting "github.event_name == 'schedule' && github.event.schedule == '$oldWeeklyCron'")) { '376 self-test: the gate check misses a gate still on the weekly cron' }
+    foreach ($m in [regex]::Matches($ciYml, '(?m)^\s+if:\s*(.+?)\s*$')) { if ($m.Groups[1].Value.Contains($oldWeeklyCron)) { "376: an if still compares with the weekly cron: $($m.Groups[1].Value)" } }
 }
 
 Test-Case 'T-P1.0-254' 'a manual run restores no cache: every restore is pull-request-only in every state, and no setup action caches (C24.1b, C24.4)' {
@@ -866,23 +880,51 @@ Test-Case 'T-P1.0-84' 'cargo-deny from its pinned release binary, checked agains
     if ($t -match '\.cargo[\\/]bin') { 'cargo-deny is installed into ~/.cargo/bin' }
 }
 
-# T-P1.0-281: the gate keeps only runs whose title is exactly 'CI weekly full run', since the advisory run passes daily at the same HEAD.
+# C24.24: the titles a full-run title filter must keep (the first two) and drop.
+$fullRunTitles = @('CI daily full run', 'CI weekly full run', 'ci daily full run', 'CI Daily full run', 'CI daily full run ', 'CI daily full run (old)', 'CI daily full runs', 'ci weekly full run', 'CI weekly full run (old)', 'CI', 'CI daily advisory checks', 'CI manual full run')
+# T-P1.0-378 to 380: the one Where-Object filter on $Field in $Text keeps exactly the runs titled CI daily full run or CI weekly full run, case and spaces included.
+function Test-FullRunFilter([string]$Text, [string]$Field) {
+    $m = @([regex]::Matches($Text, "Where-Object\s*\{([^{}]*\`$_\.$Field\b[^{}]*)\}"))
+    if ($m.Count -ne 1) { return "expected one Where-Object filter on $Field, found $($m.Count)" }
+    try { $f = [scriptblock]::Create($m[0].Groups[1].Value) } catch { return "the filter does not parse: $($_.Exception.Message)" }
+    foreach ($t in $fullRunTitles) {
+        $keep = @([pscustomobject]@{ $Field = $t } | Where-Object $f).Count -eq 1
+        $want = @($fullRunTitles[0], $fullRunTitles[1]) -ccontains $t
+        if ($keep -ne $want) { "the filter keeps=$keep a run titled '$t', expected $want" }
+    }
+}
+# The negative filters of T-P1.0-378 to 380, as @(label, filter).
+function Get-FullRunFilterNegatives([string]$Field) {
+    $x = "`$_.$Field"
+    @(
+        @('the daily name alone', "Where-Object { $x -ceq 'CI daily full run' }"),
+        @('the weekly name alone', "Where-Object { $x -ceq 'CI weekly full run' }"),
+        @('a case-insensitive match', "Where-Object { $x -eq 'CI daily full run' -or $x -eq 'CI weekly full run' }"),
+        @('a prefix match', "Where-Object { $x -clike 'CI daily full run*' -or $x -clike 'CI weekly full run*' }"),
+        @('any run named CI*', "Where-Object { $x -like 'CI*' }")
+    )
+}
+
+# T-P1.0-281, T-P1.0-378: the gate keeps only runs titled exactly 'CI daily full run' or 'CI weekly full run', since the advisory run passes daily at the same HEAD.
 function Test-GateQuery([string]$Text) {
     foreach ($need in @('event=schedule', 'status=success', 'head_sha=$env:GITHUB_SHA', 'GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT')) {
         if ($Text.IndexOf($need) -lt 0) { "the gate does not use $need" }
     }
-    if ($Text -notmatch "\.display_title -ceq 'CI weekly full run'") { "the gate does not keep only runs titled exactly 'CI weekly full run' (C24.15, T-P1.0-281)" }
+    $e = Test-FullRunFilter $Text 'display_title'
+    if ($e) { "the gate's title filter: $e (C24.24, T-P1.0-378)" }
     if ($Text -notmatch "(?s)\`$skip = 'false'.*try\s*\{.*\`$skip = 'true'.*\}\s*catch") { 'the gate does not default to the full run when the API cannot be read' }
 }
 
-Test-Case 'T-P1.0-85/281 (static)' 'weekly gate: skips only after a successful run titled CI weekly full run at the same commit; fails closed (C24.1, C24.7, C24.15)' {
+Test-Case 'T-P1.0-85/281/378 (static)' 'daily full run gate: skips only after a successful run titled CI daily full run or CI weekly full run at the same commit; fails closed (C24.1, C24.7, C24.15, C24.24)' {
     $gate = @($ciSteps | Where-Object { $_.Text -match '(?m)^\s+id:\s*daily\s*$' })
     if ($gate.Count -ne 1) { 'no gate step'; return }
     Test-GateQuery $gate[0].Text
-    $old = [regex]::Replace($gate[0].Text, "\s*\|\s*Where-Object\s*\{\s*\`$_\.display_title -ceq 'CI weekly full run'\s*\}", '')
-    if ($old -ceq $gate[0].Text) { 'self-test: could not build the 10 Dec gate (any successful scheduled run counts) from the workflow' }
-    elseif (-not (Test-GateQuery $old)) { 'self-test: the check misses a gate that counts any successful scheduled run' }
-    if (-not (Test-GateQuery ($gate[0].Text -replace "-ceq 'CI weekly full run'", "-like 'CI*'"))) { 'self-test: the check misses a gate that counts any run named CI*' }
+    $filter = [regex]::Match($gate[0].Text, "\s*\|\s*(Where-Object\s*\{[^{}]*\`$_\.display_title\b[^{}]*\})")
+    if (-not $filter.Success) { 'self-test: could not find the gate''s title filter'; return }
+    if (-not (Test-GateQuery $gate[0].Text.Replace($filter.Value, ''))) { 'self-test: the check misses a gate that counts any successful scheduled run (the 10 Dec gate)' }
+    foreach ($n in (Get-FullRunFilterNegatives 'display_title')) {
+        if (-not (Test-GateQuery $gate[0].Text.Replace($filter.Groups[1].Value, $n[1]))) { "378 self-test: the check misses a gate with $($n[0])" }
+    }
 }
 
 Test-Case 'T-P1.0-87' 'permissions read-only; no secrets beyond the job token (C24.4)' {
@@ -1134,9 +1176,9 @@ Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C24.6)' 
         if ($pt -notmatch "\[ValidateSet\('debug',\s*'release'\)\]\[string\]\`$AppBuild\s*=\s*'release'") { 'ci.ps1 -AppBuild is not ValidateSet(debug, release) with default release' }
     }
     # The summary path changes where the summary goes, never which checks run.
-    # C24.12: this read is pinned to its one line; since C24.11 (7 Dec) ci.ps1 reads neither GITHUB_ACTIONS nor TEMP nor TMP, and since C24.13 (10 Dec) neither SVAPNA_HOOK_FULL nor CARGO_HOME nor USERPROFILE.
+    # C24.12, C24.22, C24.23: these reads are pinned to their lines; since C24.11 (7 Dec) ci.ps1 reads neither GITHUB_ACTIONS nor TEMP nor TMP, and since C24.13 (10 Dec) neither SVAPNA_HOOK_FULL nor CARGO_HOME nor USERPROFILE.
     $envLines = @{
-        SVAPNA_TESTS_FULL = @('if ($env:SVAPNA_TESTS_FULL -eq ''1'') { return @() }')
+        SVAPNA_TESTS_FULL = @('if ($env:SVAPNA_TESTS_FULL -eq ''1'') { return @() }', '$savedTestsFull = $env:SVAPNA_TESTS_FULL')
     }
     foreach ($l in @($ciPs1 -split "`r?`n")) {
         foreach ($v in [regex]::Matches($l, '\$env:([A-Za-z_]+)(\s*=(?!=))?')) {
@@ -1853,7 +1895,7 @@ Test-Case 'T-P1.0-153/155/248' 'the notify job: needs ci, Windows, issues: write
     if ($notify.Text -notmatch 'GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}') { 'the notify job does not use the job token' }
 }
 
-# C24.9, C24.1b, C24.15: the notify job runs after a failed weekly or advisory run, or a failed manual run on refs/heads/main exactly.
+# C24.9, C24.1b, C24.15, C24.24: the notify job runs after a failed daily full or advisory run, or a failed manual run on refs/heads/main exactly.
 function Test-NotifyIf([string]$If) {
     foreach ($ev in @('pull_request', 'schedule', 'workflow_dispatch')) {
         foreach ($cron in $runCrons[$ev]) {
@@ -1869,12 +1911,21 @@ function Test-NotifyIf([string]$If) {
     }
 }
 
-Test-Case 'T-P1.0-154/256/283' 'the notify job runs only after a failed weekly or advisory run or a failed manual run on main, never on a pull request, another branch, success or cancel (C24.9, C24.1b, C24.15)' {
+Test-Case 'T-P1.0-154/256/283/381 (static)' 'the notify job runs only after a failed daily full or advisory run or a failed manual run on main, never on a pull request, another branch, success or cancel; the issue keeps its title Daily CI run failed (C24.9, C24.1b, C24.15, C24.24)' {
     if ($null -eq $notify) { 'no notify job'; return }
     Test-NotifyIf $notify.IfExpr
+    $titles = @([regex]::Matches($notify.Text, "(?m)^\s*\`$title\s*=\s*'([^']*)'") | ForEach-Object { $_.Groups[1].Value })
+    if ((@($titles) -join '|') -cne 'Daily CI run failed') { "381: the issue title is '$($titles -join "', '")', expected exactly 'Daily CI run failed' once" }
+    foreach ($bad in @('Daily CI full run failed', 'Weekly CI run failed')) { if ($notify.Text.Contains($bad)) { "381: the notify job names the title '$bad'" } }
+    $nf = Test-FullRunFilter $notify.Text 'displayTitle'
+    if ($nf) { "379: the merged list's title filter: $nf" }
+    foreach ($n in (Get-FullRunFilterNegatives 'displayTitle')) {
+        $f = [regex]::Match($notify.Text, "Where-Object\s*\{[^{}]*\`$_\.displayTitle\b[^{}]*\}")
+        if ($f.Success -and -not (Test-FullRunFilter $notify.Text.Replace($f.Value, $n[1]) 'displayTitle')) { "379 self-test: the check misses a merged list with $($n[0])" }
+    }
     foreach ($k in @(
             @('schedule only', "!cancelled() && github.event_name == 'schedule' && needs.ci.result != 'success'"),
-            @('the weekly run only, so a failed advisory run reports nothing (283)', "!cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '$weeklyCron') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success'"),
+            @('the daily full run only, so a failed advisory run reports nothing (283)', "!cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '$dailyCron') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success'"),
             @('a manual run on any branch', "!cancelled() && github.event_name != 'pull_request' && needs.ci.result != 'success'"),
             @('github.ref_name, which a tag named main matches', "!cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'main')) && needs.ci.result != 'success'"),
             @('always()', "always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success'"))) {
@@ -1973,7 +2024,7 @@ Test-Case 'T-P1.0-286..289 (static)' 'pull requests run on opened, synchronize a
 
 $script:stepLog = New-Object System.Collections.Generic.List[object]
 $script:stepWhy = ''
-$stackNames = @('Invoke-NativeBytes', 'Remove-RustComments', 'Test-RustFormatOnly', 'Add-StepLog', 'Invoke-Step', 'Select-Step', 'Test-WeeklyTierNames', 'Get-TierOut', 'Get-TestableTargets', 'Get-TestRun')
+$stackNames = @('Invoke-NativeBytes', 'Remove-RustComments', 'Test-RustFormatOnly', 'Add-StepLog', 'Invoke-Step', 'Select-Step', 'Test-DailyTierNames', 'Get-TierOut', 'Get-DailySkips', 'Get-ListedTests', 'Get-TestableTargets', 'Get-TestRun')
 $stackLoadError = $null
 try {
     if ($selectionLoadError) { throw $selectionLoadError }
@@ -1982,7 +2033,7 @@ try {
         if ($f.Count -ne 1) { throw "ci.ps1 has $($f.Count) definitions of $n" }
         . ([scriptblock]::Create($f[0].Extent.Text))
     }
-    foreach ($v in @('rustCommentsCs', 'weeklyTier', 'helperTargets', 'scannerTargets')) {
+    foreach ($v in @('rustCommentsCs', 'dailyTier', 'dailyTests', 'helperTargets', 'scannerTargets')) {
         $a = @($ciAst.FindAll({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -eq "`$$v" }, $false))
         if ($a.Count -ne 1) { throw "ci.ps1 has $($a.Count) top-level assignments of `$$v" }
         . ([scriptblock]::Create($a[0].Extent.Text))
@@ -1990,7 +2041,8 @@ try {
     if (-not ('SvapnaRustComments' -as [type])) { Add-Type -TypeDefinition $rustCommentsCs -Language CSharp }
 }
 catch { $stackLoadError = $_.Exception.Message }
-$liveWeeklyTier = if (Test-Path variable:weeklyTier) { $weeklyTier } else { @{} }
+$liveDailyTier = if (Test-Path variable:dailyTier) { $dailyTier } else { @{} }
+$liveDailyTests = if (Test-Path variable:dailyTests) { $dailyTests } else { @{} }
 $liveHelpers = if (Test-Path variable:helperTargets) { $helperTargets } else { @{} }
 $liveScanners = if (Test-Path variable:scannerTargets) { $scannerTargets } else { @{} }
 
@@ -2309,18 +2361,18 @@ Test-Case 'T-P1.0-222 (static)' 'only the two shared lab roots use CARGO_TARGET_
     if ($labText -notmatch 'env!\(\s*"CARGO_TARGET_TMPDIR"\s*\)' -or $labText -notmatch '"svapna-lab"') { 'the shared lab roots do not put their folders under svapna-lab in CARGO_TARGET_TMPDIR' }
 }
 
-Test-Case 'T-P1.0-228 (static)' 'the weekly tier lists svapna-agent''s p2_2 and p2_8 and svapna-daemon''s p2_5 with their covered paths, each a real test target and a tracked path; ci.ps1 checks the names before any test (C24.12)' {
+Test-Case 'T-P1.0-228/383 (static)' 'the daily tier lists svapna-agent''s p2_2 and p2_8 and svapna-daemon''s p2_5 with their covered paths, each a real test target and a tracked path; ci.ps1 checks the names before any test (C24.12)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     $want = [ordered]@{
         'svapna-agent'  = @{ Targets = @('p2_2', 'p2_8'); Covered = @('crates/agent/src/workspace/', 'crates/agent/tests/p2_2/', 'crates/agent/tests/p2_8/', 'crates/agent/tests/p1_4/fixture.rs') }
         'svapna-daemon' = @{ Targets = @('p2_5'); Covered = @('crates/daemon/', 'crates/agent/tests/p1_4/fixture.rs') }
     }
-    $keys = @($liveWeeklyTier.Keys | Sort-Object)
-    if (($keys -join ',') -cne (@($want.Keys) -join ',')) { "the weekly tier lists crates '$($keys -join ', ')', expected '$(@($want.Keys) -join ', ')'"; return }
+    $keys = @($liveDailyTier.Keys | Sort-Object)
+    if (($keys -join ',') -cne (@($want.Keys) -join ',')) { "the daily tier lists crates '$($keys -join ', ')', expected '$(@($want.Keys) -join ', ')'"; return }
     $meta = Get-CargoMetadata
     foreach ($n in $want.Keys) {
-        $a = $liveWeeklyTier[$n]
-        if ((@($a.Targets | Sort-Object) -join ',') -cne (@($want[$n].Targets | Sort-Object) -join ',')) { "${n}'s weekly tier is '$(@($a.Targets) -join ', ')'" }
+        $a = $liveDailyTier[$n]
+        if ((@($a.Targets | Sort-Object) -join ',') -cne (@($want[$n].Targets | Sort-Object) -join ',')) { "${n}'s daily tier is '$(@($a.Targets) -join ', ')'" }
         if ((@($a.Covered | Sort-Object) -join ',') -cne (@($want[$n].Covered | Sort-Object) -join ',')) { "${n}'s covered paths are '$(@($a.Covered) -join ', ')'" }
         foreach ($p in @($a.Covered)) { if (-not @(& git ls-files -- $p).Count) { "${n}: the covered path $p matches no tracked file" } }
         $pkg = @($meta.packages | Where-Object { $_.name -ceq $n })
@@ -2328,9 +2380,9 @@ Test-Case 'T-P1.0-228 (static)' 'the weekly tier lists svapna-agent''s p2_2 and 
         $tests = @($pkg[0].targets | Where-Object { @($_.kind) -ccontains 'test' } | ForEach-Object { $_.name })
         foreach ($t in @($a.Targets)) { if ($tests -cnotcontains $t) { "$n has no test target $t" } }
     }
-    $call = $ciPs1.IndexOf('if ($null -ne $allCrates) { Test-WeeklyTierNames $allCrates }')
-    $first = @(@("Invoke-Step 'cargo test' { & cargo test --workspace --locked }", '$testRun = Get-TestRun ', 'Invoke-Step "cargo test --no-run (') | ForEach-Object { $ciPs1.IndexOf($_) })
-    if ($call -lt 0 -or @($first | Where-Object { $_ -lt 0 -or $_ -lt $call }).Count) { 'ci.ps1 does not check the weekly-tier names before every cargo test (T-P1.0-236)' }
+    $call = $ciPs1.IndexOf('if ($null -ne $allCrates) { Test-DailyTierNames $allCrates }')
+    $first = @(@("Invoke-Step 'cargo test' { & cargo test --workspace --locked --no-fail-fast }", "Invoke-Step 'cargo test' { & cargo test --workspace --locked }", '$testRun = Get-TestRun ', 'Invoke-Step "cargo test --no-run (') | ForEach-Object { $ciPs1.IndexOf($_) })
+    if ($call -lt 0 -or @($first | Where-Object { $_ -lt 0 -or $_ -lt $call }).Count) { 'ci.ps1 does not check the daily-tier names before every cargo test (T-P1.0-236)' }
 }
 
 # Metadata M of the tests doc, through ci.ps1's own parser.
@@ -2345,7 +2397,7 @@ function New-TierMetadata {
     [ordered]@{ packages = $pkgs; workspace_root = (Get-FakeWsPath ''); target_directory = (Get-FakeWsPath 'target') } | ConvertTo-Json -Depth 8
 }
 
-Test-Case 'T-P1.0-229/236 (unit)' 'a tiered run covers lib, bins and every other test target, built by one workspace build; an unknown weekly-tier name stops the run (C24.12, C24.20)' {
+Test-Case 'T-P1.0-229/236 (unit)' 'a tiered run covers lib, bins and every other test target, built by one workspace build; an unknown daily-tier name stops the run (C24.12, C24.20)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     $json = New-TierMetadata
     function Invoke-NativeUtf8 { @{ Code = 0; Out = $json } }
@@ -2354,7 +2406,7 @@ Test-Case 'T-P1.0-229/236 (unit)' 'a tiered run covers lib, bins and every other
     if ($null -eq $m) { 'Get-WorkspaceCrates rejected metadata M'; return }
     $savedMode = $script:Mode
     $savedFull = $env:SVAPNA_TESTS_FULL
-    $weeklyTier = $liveWeeklyTier
+    $dailyTier = $liveDailyTier
     try {
         $script:Mode = 'changed'
         $env:SVAPNA_TESTS_FULL = $null
@@ -2366,8 +2418,8 @@ Test-Case 'T-P1.0-229/236 (unit)' 'a tiered run covers lib, bins and every other
     if ((@($run.Run) -join ',') -cne ($want -join ',')) { "229: the tiered runs are '$(@($run.Run) -join ', ')', expected '$($want -join ', ')'" }
     if ((@($run.Out) -join ',') -cne 'svapna-agent/p2_2,svapna-agent/p2_8,svapna-daemon/p2_5') { "229: the run leaves out '$(@($run.Out) -join ', ')', expected agent's p2_2 and p2_8 and daemon's p2_5" }
     if ((@($run.Args) -join ' ') -cne 'test --no-run --workspace --locked --message-format=json-render-diagnostics') { "229/334: the build is 'cargo $(@($run.Args) -join ' ')' (C24.20)" }
-    $weeklyTier = $liveWeeklyTier
-    try { Test-WeeklyTierNames $m } catch { "236: the live list fails on metadata M: $($_.Exception.Message)" }
+    $dailyTier = $liveDailyTier
+    try { Test-DailyTierNames $m } catch { "236: the live list fails on metadata M: $($_.Exception.Message)" }
     $bad = @(
         @('a missing name', @{ 'svapna-agent' = @{ Targets = @('p2_2', 'p2_9'); Covered = @() } }, 'p2_9'),
         @('a bin', @{ 'svapna-agent' = @{ Targets = @('agentbin'); Covered = @() } }, 'agentbin'),
@@ -2377,16 +2429,16 @@ Test-Case 'T-P1.0-229/236 (unit)' 'a tiered run covers lib, bins and every other
         @('daemon''s p2_2 named under agent', @{ 'svapna-agent' = @{ Targets = @('p2_5'); Covered = @() } }, 'p2_5')
     )
     foreach ($k in $bad) {
-        $weeklyTier = $k[1]
+        $dailyTier = $k[1]
         $msg = ''
-        try { Test-WeeklyTierNames $m } catch { $msg = $_.Exception.Message }
+        try { Test-DailyTierNames $m } catch { $msg = $_.Exception.Message }
         if ($msg -notmatch '^STOP-CI: ' -or $msg -notmatch [regex]::Escape($k[2])) { "236 $($k[0]): '$msg', expected a stop naming $($k[2])" }
     }
 }
 
-Test-Case 'T-P1.0-232..234/238 (unit)' 'the live weekly tier (agent p2_2 and p2_8, daemon p2_5): in changed mode covered paths bring it back, any other change leaves it out, only SVAPNA_TESTS_FULL=1 runs it, full mode and unknown changes run it (C24.12)' {
+Test-Case 'T-P1.0-232..234/238 (unit)' 'the live daily tier (agent p2_2 and p2_8, daemon p2_5): in changed mode covered paths bring it back, any other change leaves it out, only SVAPNA_TESTS_FULL=1 runs it, full mode and unknown changes run it (C24.12)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
-    $weeklyTier = $liveWeeklyTier
+    $dailyTier = $liveDailyTier
     $savedFull = $env:SVAPNA_TESTS_FULL
     $savedMode = $script:Mode
     $both = 'p2_2,p2_8'
@@ -2434,21 +2486,60 @@ Test-Case 'T-P1.0-232..234/238 (unit)' 'the live weekly tier (agent p2_2 and p2_
         }
         foreach ($m in @('full', 'advisories')) {
             $script:Mode = $m
-            if (@(Get-TierOut 'svapna-agent' @('crates/agent/src/lib.rs')).Count) { "238/277: $m mode leaves the weekly tier out" }
+            if (@(Get-TierOut 'svapna-agent' @('crates/agent/src/lib.rs')).Count) { "238/277/383c: $m mode leaves the daily tier out" }
         }
     }
     finally { $env:SVAPNA_TESTS_FULL = $savedFull; $script:Mode = $savedMode }
     $tp = @($ciPs1 -split "`r?`n" | Where-Object { $_ -match '^\s*\$testPaths\s*=' })
-    if ($tp.Count -ne 1 -or $tp[0] -notmatch [regex]::Escape('if ($fullWhy) { $null }') -or $tp[0] -notmatch [regex]::Escape('Where-Object { -not $_.FormatOnly }')) { "232l/233: the changed paths for the weekly tier do not leave out formatting- and comment-only files, or are not unknown when failing closed: '$($tp -join ' | ')'" }
-    if ($fullStep.Count -ne 1 -or $fullStep[0].Text -notmatch '-Mode full' -or $fullStep[0].Text -match 'SVAPNA_|--test\b|--lib\b|--doc\b') { '238b: the weekly and manual full step does not run plain -Mode full' }
+    if ($tp.Count -ne 1 -or $tp[0] -notmatch [regex]::Escape('if ($fullWhy) { $null }') -or $tp[0] -notmatch [regex]::Escape('Where-Object { -not $_.FormatOnly }')) { "232l/233: the changed paths for the daily tier do not leave out formatting- and comment-only files, or are not unknown when failing closed: '$($tp -join ' | ')'" }
+    if ($fullStep.Count -ne 1 -or $fullStep[0].Text -notmatch '-Mode full' -or $fullStep[0].Text -match 'SVAPNA_|--test\b|--lib\b|--doc\b') { '238b: the daily and manual full step does not run plain -Mode full' }
 }
 
-Test-Case 'T-P1.0-235 (static)' 'CI never sets SVAPNA_TESTS_FULL; ci.ps1 only reads it (C24.12)' {
-    $setsIt = { param([string]$Text) [bool]([regex]::IsMatch($Text, 'SVAPNA_TESTS_FULL')) }
-    foreach ($wf in $workflowFiles) { if (& $setsIt (Read-Text $wf)) { "${wf}: names SVAPNA_TESTS_FULL" } }
-    foreach ($pair in @(@('.githooks/pre-push', $prePush), @('.githooks/lib.sh', $hookLib), @('.githooks/pre-commit', $preCommit))) { if (& $setsIt $pair[1]) { "$($pair[0]): names SVAPNA_TESTS_FULL" } }
-    if ($ciPs1 -match '(?i)\$env:SVAPNA_TESTS_FULL\s*=(?!=)|SetEnvironmentVariable\(\s*[''"]SVAPNA_TESTS_FULL') { 'ci.ps1 sets SVAPNA_TESTS_FULL' }
-    if (-not (& $setsIt "jobs:`n  ci:`n    env:`n      SVAPNA_TESTS_FULL: 1`n")) { 'self-test: the check misses SVAPNA_TESTS_FULL under env:' }
+# C24.23: the full-mode test step, the only place ci.ps1 sets the switch: saved, set to exactly 1 for the one cargo test, restored in a finally.
+$fullTestStep = @(
+    "if (`$Mode -eq 'full') {",
+    '# C24.23: full strength for this step only, then the earlier value back, unset included.',
+    '$savedTestsFull = $env:SVAPNA_TESTS_FULL',
+    "`$env:SVAPNA_TESTS_FULL = '1'",
+    "try { Invoke-Step 'cargo test' { & cargo test --workspace --locked --no-fail-fast } }",
+    'finally { $env:SVAPNA_TESTS_FULL = $savedTestsFull }',
+    '}'
+) -join "`n"
+# T-P1.0-374: where $CiText sets SVAPNA_TESTS_FULL outside that step, and every workflow or hook text in $Others that names it.
+function Get-SwitchSetters([string]$CiText, [hashtable]$Others) {
+    foreach ($n in @($Others.Keys | Sort-Object)) { if ([regex]::IsMatch([string]$Others[$n], 'SVAPNA_TESTS_FULL')) { "${n}: names SVAPNA_TESTS_FULL" } }
+    $lines = @($CiText -split "`r?`n" | ForEach-Object { $_.Trim() })
+    $setRx = '(?i)\$env:SVAPNA_TESTS_FULL\s*=(?!=)|SetEnvironmentVariable\(\s*[''"]SVAPNA_TESTS_FULL|(Set-Item|New-Item)\s+[^\r\n]*env:[\\/]?SVAPNA_TESTS_FULL'
+    $sets = @($lines | Where-Object { $_ -match $setRx })
+    $want = @("`$env:SVAPNA_TESTS_FULL = '1'", 'finally { $env:SVAPNA_TESTS_FULL = $savedTestsFull }')
+    if ((@($sets) -join '|') -cne ($want -join '|')) { "ci.ps1 sets SVAPNA_TESTS_FULL on these lines: '$($sets -join "' | '")', expected only the two lines of full mode's test step" }
+    $at = ($lines -join "`n").IndexOf($fullTestStep)
+    if ($at -lt 0) { "ci.ps1 lacks full mode's test step as T-P1.0-372 and 374 pin it: $($fullTestStep.Replace("`n", ' / '))" }
+    elseif (($lines -join "`n").IndexOf($fullTestStep, $at + 1) -ge 0) { 'ci.ps1 has full mode''s test step twice' }
+}
+
+# T-P1.0-374 replaces T-P1.0-235.
+Test-Case 'T-P1.0-374 (static)' 'the workflow and the pre-push hook never set SVAPNA_TESTS_FULL; ci.ps1 sets it only in full mode''s test step, to 1, then back (C24.23)' {
+    $others = @{ '.githooks/pre-push' = $prePush; '.githooks/lib.sh' = $hookLib; '.githooks/pre-commit' = $preCommit }
+    foreach ($wf in $workflowFiles) { $others[$wf] = Read-Text $wf }
+    # ci.ps1 dot-sources common.ps1 and runs these scripts; static.ps1 is left out, since its unit cases set the switch for ci.ps1's functions and restore it.
+    foreach ($p in @('scripts/common.ps1', 'scripts/check-lint-policy.ps1', 'scripts/check-fixtures.ps1', 'scripts/gen-types.ps1', 'scripts/check-class-table.ps1', 'scripts/build-installer.ps1', 'scripts/tests/launcher-la2.ps1')) { if (Test-Path -LiteralPath $p) { $others[$p] = Read-Text $p } }
+    Get-SwitchSetters $ciPs1 $others
+    $hooks = @{ '.githooks/pre-push' = $prePush }
+    $mode = $ciPs1.Replace("if (`$Mode -eq 'full') {`n        # C24.23", "if (`$Mode -eq 'changed') {`n        # C24.23")
+    $samples = @(
+        @('SVAPNA_TESTS_FULL: 1 under the job''s env:', @{ 'ci.yml' = "jobs:`n  ci:`n    env:`n      SVAPNA_TESTS_FULL: 1`n" }, $ciPs1),
+        @('SVAPNA_TESTS_FULL: 1 under one step''s env:', @{ 'ci.yml' = "      - name: x`n        env:`n          SVAPNA_TESTS_FULL: '1'`n" }, $ciPs1),
+        @('a run: script that sets it', @{ 'ci.yml' = "        run: |`n          `$env:SVAPNA_TESTS_FULL = '1'`n" }, $ciPs1),
+        @('vars. or secrets. that carry it', @{ 'ci.yml' = "        env:`n          X: `${{ vars.SVAPNA_TESTS_FULL }}`n" }, $ciPs1),
+        @('export in the hook', @{ '.githooks/pre-push' = "export SVAPNA_TESTS_FULL=1`n" }, $ciPs1),
+        @('ci.ps1 setting it in changed mode', $hooks, $mode),
+        @('ci.ps1 setting it once more elsewhere', $hooks, ($ciPs1 + "`n`$env:SVAPNA_TESTS_FULL = '1'`n")),
+        @('ci.ps1 through SetEnvironmentVariable', $hooks, ($ciPs1 + "`n[Environment]::SetEnvironmentVariable('SVAPNA_TESTS_FULL', '1')`n")),
+        @('ci.ps1 never restoring it', $hooks, $ciPs1.Replace('finally { $env:SVAPNA_TESTS_FULL = $savedTestsFull }', ''))
+    )
+    if ($mode -ceq $ciPs1) { 'self-test: could not build the changed-mode sample from ci.ps1' }
+    foreach ($k in $samples) { if (-not @(Get-SwitchSetters $k[2] $k[1]).Count) { "self-test: the check misses $($k[0])" } }
 }
 
 # A native gh first on PATH, so Windows PowerShell 5.1 builds its command line as for the real gh: it logs the argv it receives and rejects, as gh does, any argument it does not expect.
@@ -2526,7 +2617,7 @@ public static class SvapnaGhStub {
 }
 '@
 
-# Runs the notify step with the native gh stub: GH_STUB_LAST is the weekly full run's sha ('' none, 'null' a null sha), GH_STUB_ADV a later advisory run's, GH_STUB_EMPTY lists no scheduled run, GH_STUB_ANY a run of another event, GH_STUB_MSGS the commit messages since, GH_STUB_LIST the open issues.
+# Runs the notify step with the native gh stub: GH_STUB_LAST is the newest full run's sha ('' none, 'null' a null sha) and GH_STUB_LAST_TITLE its name (an older CI weekly full run follows it), GH_STUB_ADV a later advisory run's, GH_STUB_EMPTY lists no scheduled run, GH_STUB_ANY a run of another event, GH_STUB_MSGS the commit messages since, GH_STUB_LIST the open issues.
 function Invoke-NotifyStub([string]$Script, [string]$Dir, [hashtable]$Vars) {
     $bin = Join-Path $Dir 'bin'
     $exe = Join-Path $bin 'gh.exe'
@@ -2543,13 +2634,16 @@ function Invoke-NotifyStub([string]$Script, [string]$Dir, [hashtable]$Vars) {
     foreach ($k in $Vars.Keys) { $e[$k] = $Vars[$k] }
     if (-not $Vars.ContainsKey('RUN_KIND')) { $e.RUN_KIND = if ($e['GITHUB_EVENT_NAME'] -ceq 'workflow_dispatch') { 'manual full CI run' } else { 'scheduled CI run' } }
     $run = { param($sha, $title) [pscustomobject]@{ headSha = $sha; displayTitle = $title } }
-    $weekly = 'CI weekly full run'
+    $last = if ($e.ContainsKey('GH_STUB_LAST_TITLE')) { $e.GH_STUB_LAST_TITLE } else { 'CI daily full run' }
     $sched = @()
     if ($e.GH_STUB_ADV) { $sched += & $run $e.GH_STUB_ADV 'CI daily advisory checks' }
-    $sched += & $run 'ffff666' 'ci weekly full run'
-    $sched += & $run 'ffff777' 'CI weekly full run (old)'
-    if ($e.GH_STUB_LAST -ceq 'null') { $sched += & $run $null $weekly }
-    elseif ($e.GH_STUB_LAST) { $sched += & $run $e.GH_STUB_LAST $weekly; $sched += & $run 'abab999' $weekly }
+    $sched += & $run 'ffff666' 'ci daily full run'
+    $sched += & $run 'ffff777' 'CI daily full run (old)'
+    $sched += & $run 'ffff888' 'CI daily full runs'
+    $sched += & $run 'fefe666' 'ci weekly full run'
+    $sched += & $run 'fefe777' 'CI weekly full run (old)'
+    if ($e.GH_STUB_LAST -ceq 'null') { $sched += & $run $null $last }
+    elseif ($e.GH_STUB_LAST) { $sched += & $run $e.GH_STUB_LAST $last; $sched += & $run 'abab999' 'CI weekly full run' }
     $sched += & $run 'cdcd000' 'CI'
     if ($e.GH_STUB_EMPTY) { $sched = @() }
     [System.IO.File]::WriteAllText($e.GH_STUB_RUNS_SCHEDULE, $(if ($sched.Count) { ConvertTo-Json -InputObject @($sched) -Depth 3 } else { '[]' }))
@@ -2580,11 +2674,11 @@ function Get-NotifyArgvProblems($Run) {
         if ($i -lt 0 -or $i + 1 -ge $c.Count -or $c[$i + 1] -cne '.commits[].commit.message | @json' -or [array]::IndexOf($c, '--paginate') -lt 0) { "246/291: the compare does not print each message as one JSON line, every page, as one --jq argument: $(& $quoted $c)" }
     }
     foreach ($c in @(Get-NotifyPost $Run)) {
-        if ((Get-NotifyBody $c) -notmatch '^The [^\n]* on main ended with `\w+`: \S+\n\nPull requests merged since the last successful weekly full run: [^\n]+$') { "247/291: the body did not reach gh as one argument: $(& $quoted $c)" }
+        if ((Get-NotifyBody $c) -notmatch '^The [^\n]* on main ended with `\w+`: \S+\n\nPull requests merged since the last successful daily or weekly full run: [^\n]+$') { "247/291: the body did not reach gh as one argument: $(& $quoted $c)" }
     }
 }
 
-Test-Case 'T-P1.0-156/246/247/257/282/283/291..293 (unit)' 'the notify step comments on the first open Actions issue with the exact title, or opens one, listing by number the pull requests merged since the newest successful run titled exactly CI weekly full run (never an advisory run), or saying the list is unknown; every gh argument reaches a native gh as written; the body names the run kind; a failed manual or advisory run gets the same post (C24.9, C24.1b, C24.15, Q4)' {
+Test-Case 'T-P1.0-156/246/247/257/282/283/291..293/379/381 (unit)' 'the notify step comments on the first open Actions issue with the exact title, or opens one, listing by number the pull requests merged since the newest successful run titled exactly CI daily full run or CI weekly full run (never an advisory run), or saying the list is unknown; every gh argument reaches a native gh as written; the body names the run kind; a failed manual or advisory run gets the same post (C24.9, C24.1b, C24.15, C24.24, Q4, Q55)' {
     if ($notifySteps.Count -ne 1) { "expected one notify step, found $($notifySteps.Count)"; return }
     $script = Get-RunScript $notifySteps[0]
     if ($notifySteps[0].Text -notmatch [regex]::Escape("RUN_KIND: `${{ github.event_name == 'workflow_dispatch' && 'manual full CI run' || 'scheduled CI run' }}")) { "293a: the step's RUN_KIND is not the mapping the stub sets: workflow_dispatch to 'manual full CI run', any other event to 'scheduled CI run'" }
@@ -2593,7 +2687,7 @@ Test-Case 'T-P1.0-156/246/247/257/282/283/291..293 (unit)' 'the notify step comm
         $issue = { param($n, $title) [ordered]@{ number = $n; title = $title } }
         $setList = { param($items) [System.IO.File]::WriteAllText((Join-Path $d 'list.json'), (ConvertTo-Json -InputObject @($items) -Depth 4 -Compress)) }
         $setMsgs = { param([string[]]$messages) [System.IO.File]::WriteAllLines((Join-Path $d 'msgs.txt'), [string[]]@($messages | ForEach-Object { ConvertTo-Json -InputObject ([string]$_) -Compress })) }
-        $merged = 'Pull requests merged since the last successful weekly full run: '
+        $merged = 'Pull requests merged since the last successful daily or weekly full run: '
         $firstLine = { param([string]$kind) "The $kind on main ended with ``failure``: https://github.example/owner/repo/actions/runs/42`n`n" }
         $fromA = 'repos/owner/repo/compare/aaaa111...dddd444'
         & $setMsgs @("Merge pull request #11 from owner/branch`n`nMerge a branch (#98)", "Add a thing (#12)`n`n* an older line (#99)", 'Fix a thing (#13)', 'A plain commit', 'Another mention (#12)', "Body only`n`nmentions (#97)")
@@ -2624,7 +2718,12 @@ Test-Case 'T-P1.0-156/246/247/257/282/283/291..293 (unit)' 'the notify step comm
         & $setList @((& $issue 7 'Daily CI run failed'))
         $r = Invoke-NotifyStub $script $d @{}
         if (@($r.Calls | Where-Object { $_[0] -eq 'run' -and $_[1] -eq 'list' }).Count -ne 1) { "246e: gh run list called $(@($r.Calls | Where-Object { $_[0] -eq 'run' }).Count) times" }
-        if ((Get-NotifyCompare $r) -cne $fromA) { "246f/h/282/292a: the commits are not read from the newest successful weekly full run (past a later advisory run, near titles and an older weekly run) to this run's commit: $(Get-NotifyCompare $r)" }
+        if ((Get-NotifyCompare $r) -cne $fromA) { "246f/h/282/292a/379a: the commits are not read from the newest successful daily full run (past a later advisory run, near titles and an older weekly run) to this run's commit: $(Get-NotifyCompare $r)" }
+        foreach ($k in @(@('379b only weekly full runs', @{ GH_STUB_LAST_TITLE = 'CI weekly full run' }))) {
+            $rw = Invoke-NotifyStub $script $d $k[1]
+            foreach ($p in (Get-NotifyArgvProblems $rw)) { "$($k[0]): $p" }
+            if ((Get-NotifyCompare $rw) -cne $fromA) { "$($k[0]): the commits are not read from the newest successful weekly full run: $(Get-NotifyCompare $rw)" }
+        }
         $bugLine = '$last = gh run list --workflow $env:WORKFLOW --event schedule --status success --branch main --limit 100 --json headSha,displayTitle --jq ''[.[] | select(.displayTitle == "CI weekly full run")][0].headSha // ""'''
         $bugScript = [regex]::Replace($script, '(?m)^([ \t]*)\$runs = gh run list [^\r\n]*\r?\n[ \t]*\$last = [^\r\n]*', { param($m) $m.Groups[1].Value + $bugLine })
         if ($bugScript -ceq $script) { '291 self-test: could not build the 6e021f5 step from the workflow' }
@@ -2635,19 +2734,21 @@ Test-Case 'T-P1.0-156/246/247/257/282/283/291..293 (unit)' 'the notify step comm
             if (-not @(Get-NotifyArgvProblems $rb | Where-Object { $_ -match 'unknown command "weekly"' }).Count) { '291 self-test: the check does not catch the 6e021f5 split' }
             if ((Get-NotifyBody @(Get-NotifyPost $rb)[0]) -notmatch [regex]::Escape($merged) + 'unknown: .*could not be read') { "291 self-test: the 6e021f5 step's comment does not say the list could not be read: $($rb.Text)" }
         }
-        $filter = "Where-Object { `$_.displayTitle -ceq 'CI weekly full run' } | "
-        foreach ($n in @(@('no title filter', '', 'eeee555'), @('a case-insensitive match', "Where-Object { `$_.displayTitle -eq 'CI weekly full run' } | ", 'ffff666'), @('a prefix match', "Where-Object { `$_.displayTitle -clike 'CI weekly full run*' } | ", 'ffff777'))) {
+        $filter = "Where-Object { `$_.displayTitle -ceq 'CI daily full run' -or `$_.displayTitle -ceq 'CI weekly full run' } | "
+        foreach ($n in @(@('no title filter', '', 'eeee555', @{}), @('a case-insensitive match', "Where-Object { `$_.displayTitle -eq 'CI daily full run' -or `$_.displayTitle -eq 'CI weekly full run' } | ", 'ffff666', @{}), @('a prefix match', "Where-Object { `$_.displayTitle -clike 'CI daily full run*' -or `$_.displayTitle -clike 'CI weekly full run*' } | ", 'ffff777', @{}), @('379 the weekly name alone', "Where-Object { `$_.displayTitle -ceq 'CI weekly full run' } | ", 'abab999', @{}), @('379 the daily name alone', "Where-Object { `$_.displayTitle -ceq 'CI daily full run' } | ", '', @{ GH_STUB_LAST_TITLE = 'CI weekly full run' }))) {
             $neg = $script.Replace($filter, $n[1])
-            if ($neg -ceq $script) { "292 self-test: could not build the step with $($n[0]) from the workflow"; continue }
-            $rn = Invoke-NotifyStub $neg $d @{}
-            if ((Get-NotifyCompare $rn) -ceq $fromA -or (Get-NotifyCompare $rn) -notmatch "/compare/$($n[2])\.\.\.") { "292 self-test: the stub does not tell the weekly full run from the run $($n[0]) takes: $(Get-NotifyCompare $rn)" }
+            if ($neg -ceq $script) { "292/379 self-test: could not build the step with $($n[0]) from the workflow"; continue }
+            $rn = Invoke-NotifyStub $neg $d $n[3]
+            $nc = Get-NotifyCompare $rn
+            $caught = if ($n[2]) { $nc -cne $fromA -and $nc -match "/compare/$($n[2])\.\.\." } else { -not $nc }
+            if (-not $caught) { "292/379 self-test: the stub does not tell the newest full run from the run $($n[0]) takes: $nc" }
         }
         $schedBody = Get-NotifyBody @(Get-NotifyPost $r)[0]
         foreach ($k in @(@('257a open issue', @((& $issue 7 'Daily CI run failed'))), @('257b no open issue', @()))) {
             & $setList $k[1]
             $rs = Invoke-NotifyStub $script $d @{ GITHUB_EVENT_NAME = 'schedule'; GITHUB_REF = 'refs/heads/main' }
             $ra = Invoke-NotifyStub $script $d @{ GITHUB_EVENT_NAME = 'schedule'; GITHUB_REF = 'refs/heads/main'; GITHUB_EVENT_SCHEDULE = $advisoryCron }
-            if (((@(Get-NotifyPost $ra) | ForEach-Object { $_ -join ' ' }) -join '|') -cne ((@(Get-NotifyPost $rs) | ForEach-Object { $_ -join ' ' }) -join '|')) { "283 $($k[0]): a failed advisory run does not post as a weekly run does" }
+            if (((@(Get-NotifyPost $ra) | ForEach-Object { $_ -join ' ' }) -join '|') -cne ((@(Get-NotifyPost $rs) | ForEach-Object { $_ -join ' ' }) -join '|')) { "283 $($k[0]): a failed advisory run does not post as a daily full run does" }
             $rm = Invoke-NotifyStub $script $d @{ GITHUB_EVENT_NAME = 'workflow_dispatch'; GITHUB_REF = 'refs/heads/main'; GH_STUB_ANY = 'cccc333' }
             foreach ($p in @(Get-NotifyArgvProblems $rs) + @(Get-NotifyArgvProblems $ra) + @(Get-NotifyArgvProblems $rm)) { "$($k[0]): $p" }
             if ($rm.Code -ne 0) { "$($k[0]): the step failed for a manual run: $($rm.Text)"; continue }
@@ -2674,15 +2775,15 @@ Test-Case 'T-P1.0-156/246/247/257/282/283/291..293 (unit)' 'the notify step comm
         if ($b -notmatch [regex]::Escape("$merged#21, #22, #23, #24") + '\s*$') { "247: titles with code, quotes and mentions did not list as numbers only: $b" }
         if ($b -match '#9[789]') { "246: a number from a message body, not its first line, was listed: $b" }
         if ($b -match 'pwned|@|\*\*|\$\{\{|rm -rf' -or $r.Text -match 'pwned') { "247: title text reached the comment or ran: $b" }
-        $none = 'unknown: no successful weekly full run found'
-        $unread = 'unknown: the last successful weekly full run or the commits since it could not be read'
-        foreach ($k in @(@('246i/282d/292b no run titled CI weekly full run', @{ GH_STUB_LAST = '' }, $none), @('292c a null headSha', @{ GH_STUB_LAST = 'null' }, $none), @('292c an empty run list', @{ GH_STUB_EMPTY = '1' }, $none), @('246j the compare fails', @{ GH_STUB_API_CODE = '1' }, $unread), @('246j/292d the run list fails', @{ GH_STUB_RUN_CODE = '1' }, $unread))) {
+        $none = 'unknown: no successful daily or weekly full run found'
+        $unread = 'unknown: the last successful daily or weekly full run or the commits since it could not be read'
+        foreach ($k in @(@('246i/282d/292b/379d no run titled CI daily full run or CI weekly full run', @{ GH_STUB_LAST = '' }, $none), @('379e the run list fails', @{ GH_STUB_RUN_CODE = '1'; GH_STUB_LAST_TITLE = 'CI weekly full run' }, $unread), @('292c a null headSha', @{ GH_STUB_LAST = 'null' }, $none), @('292c an empty run list', @{ GH_STUB_EMPTY = '1' }, $none), @('246j the compare fails', @{ GH_STUB_API_CODE = '1' }, $unread), @('246j/292d the run list fails', @{ GH_STUB_RUN_CODE = '1' }, $unread))) {
             $r = Invoke-NotifyStub $script $d $k[1]
             if ($r.Code -ne 0) { "$($k[0]): the step failed: $($r.Text)"; continue }
             foreach ($p in (Get-NotifyArgvProblems $r)) { "$($k[0]): $p" }
             $posts = @(Get-NotifyPost $r)
             if ($posts.Count -ne 1 -or (Get-NotifyBody $posts[0]) -notmatch ([regex]::Escape("$merged$($k[2])") + '$') -or (Get-NotifyBody $posts[0]) -notmatch 'actions/runs/42') { "$($k[0]): the comment does not post with the run link and '$($k[2])': $(@($posts | ForEach-Object { $_ -join ' ' }) -join ' | ')" }
-            if ($k[2] -ceq $none -and (Get-NotifyCompare $r)) { "$($k[0]): with no weekly full run it still compares: $(Get-NotifyCompare $r)" }
+            if ($k[2] -ceq $none -and (Get-NotifyCompare $r)) { "$($k[0]): with no daily or weekly full run it still compares: $(Get-NotifyCompare $r)" }
         }
         $r = Invoke-NotifyStub $script $d @{ GH_STUB_CODE = '1' }
         if ($r.Code -eq 0) { '156f: the step passed although gh issue list failed' }
@@ -2716,10 +2817,15 @@ function Get-FakeTestBuildOut($Crates, [string[]]$Omit = @()) {
     $lines.Add('{"reason":"build-finished","success":true}')
     $lines -join "`n"
 }
-function Invoke-RustSteps($Plan, [string]$RunMode, $Records, $Crates, [string]$FullWhy = '', [string[]]$Omit = @(), [string[]]$FailPairs = @(), [int]$BuildCode = 0) {
+# $Lists maps a 'crate/target' pair to its --list --format terse names (default: its daily tests and other_test); $FailPairs may name 'cargo <args>' too; Lists record each --list call, Skips each binary's arguments, Envs the switch at each cargo call and test binary.
+function Invoke-RustSteps($Plan, [string]$RunMode, $Records, $Crates, [string]$FullWhy = '', [string[]]$Omit = @(), [string[]]$FailPairs = @(), [int]$BuildCode = 0, [hashtable]$Lists = @{}) {
     if (-not $rustStepsText) { throw "ci.ps1 has no '# 7. Rust' to '# 8. Generated types.' section" }
     $calls = New-Object System.Collections.Generic.List[string]
     $logs = New-Object System.Collections.Generic.List[string]
+    $listCalls = New-Object System.Collections.Generic.List[string]
+    $skips = New-Object System.Collections.Generic.List[string]
+    $envs = New-Object System.Collections.Generic.List[string]
+    $switchOf = { if ($null -eq $env:SVAPNA_TESTS_FULL) { '<unset>' } else { "'$env:SVAPNA_TESTS_FULL'" } }
     $savedMode = $script:Mode
     $savedEnv = @($env:CARGO_MANIFEST_DIR, $env:CARGO_PKG_NAME)
     $script:Mode = $RunMode
@@ -2737,6 +2843,8 @@ function Invoke-RustSteps($Plan, [string]$RunMode, $Records, $Crates, [string]$F
                 if ($N -cmatch '^test (\S+/\S+)$') {
                     $p = $Matches[1]
                     $calls.Add("run $p [$env:CARGO_PKG_NAME] [$env:CARGO_MANIFEST_DIR]")
+                    $skips.Add("$p :: $(@($skipArgs) -join ' ')")
+                    $envs.Add("run $p :: $(& $switchOf)")
                     if ($FailPairs -ccontains $p) { Stop-Ci "step failed (exit code 101): $N" }
                     return
                 }
@@ -2744,7 +2852,15 @@ function Invoke-RustSteps($Plan, [string]$RunMode, $Records, $Crates, [string]$F
                 & $B
                 if ($LASTEXITCODE -ne 0) { Stop-Ci "step failed (exit code $LASTEXITCODE): $N" }
             }
-            function cargo { $calls.Add((@($args | ForEach-Object { "$_" } | Where-Object { $_ -ne '--' }) -join ' ')) }
+            function cargo { $c = (@($args | ForEach-Object { "$_" } | Where-Object { $_ -ne '--' }) -join ' '); $calls.Add($c); $envs.Add("cargo $c :: $(& $switchOf)"); if ($FailPairs -ccontains "cargo $c") { $global:LASTEXITCODE = 101 } }
+            function Get-ListedTests([string]$Pair, [string]$Exe, [string]$Dir) {
+                $listCalls.Add($Pair)
+                $calls.Add("list $Pair")
+                $names = if ($Lists.ContainsKey($Pair)) { $Lists[$Pair] } elseif ($dailyTests.ContainsKey($Pair)) { @($dailyTests[$Pair] | ForEach-Object { $_.Name }) + @('other_test') } else { @('other_test') }
+                if ($names -is [int]) { Stop-Ci "the test list of $Pair failed (exit code $names), so its daily tests cannot be checked (C24.22)." }
+                if (@($names).Count -eq 0) { Stop-Ci "the test list of $Pair holds no test, so its daily tests cannot be checked (C24.22)." }
+                @($names)
+            }
             function Invoke-NativeUtf8([string]$File, [string[]]$ArgumentList) {
                 if (@($ArgumentList)[0] -ceq 'metadata') { return @{ Code = 1; Out = '' } }
                 $calls.Add((@($ArgumentList) -join ' '))
@@ -2756,7 +2872,7 @@ function Invoke-RustSteps($Plan, [string]$RunMode, $Records, $Crates, [string]$F
     }
     catch { if ($_.Exception.Message -notmatch '^STOP-CI: ') { throw } }
     finally { $script:Mode = $savedMode; $env:CARGO_MANIFEST_DIR = $savedEnv[0]; $env:CARGO_PKG_NAME = $savedEnv[1] }
-    [pscustomobject]@{ Calls = @($calls); Logs = @($logs) }
+    [pscustomobject]@{ Calls = @($calls); Logs = @($logs); Lists = @($listCalls); Skips = @($skips); Envs = @($envs) }
 }
 function Get-ClippyCalls($Run) { @($Run.Calls | Where-Object { $_ -cmatch '^clippy ' -and $_ -notmatch '--features devtools' }) }
 function Get-TestCalls($Run) { @($Run.Calls | Where-Object { $_ -cmatch '^test( |$)' }) }
@@ -2771,7 +2887,7 @@ Test-Case 'T-P1.0-261/263/268/269 (unit)' 'hook mode runs no cargo test and plan
     $g = Get-WorkspaceCrates
     $script:cargoTargetDir = $null
     if ($null -eq $g) { 'Get-WorkspaceCrates rejected the synthetic metadata'; return }
-    $weeklyTier = @{}
+    $dailyTier = @{}
     $savedFull = $env:SVAPNA_TESTS_FULL
     $savedHook = $env:SVAPNA_HOOK_FULL
     $savedMode = $script:Mode
@@ -2788,7 +2904,7 @@ Test-Case 'T-P1.0-261/263/268/269 (unit)' 'hook mode runs no cargo test and plan
             @('263d leaf, mid dev-depends on it', @(New-Rec 'crates/leaf/src/lib.rs'), 'leaf mid svapna-app', $false),
             @('263e app', @(New-Rec 'app/src-tauri/src/lib.rs'), 'svapna-app', $false),
             @('261b protocol', @(New-Rec 'crates/protocol/src/lib.rs'), 'svapna-agent svapna-app svapna-ipc svapna-protocol svapna-provider', $true),
-            @('261h a weekly-tier covered path', @(New-Rec 'crates/agent/src/workspace/a.rs'), 'svapna-agent', $false),
+            @('261h a daily-tier covered path', @(New-Rec 'crates/agent/src/workspace/a.rs'), 'svapna-agent', $false),
             @('261d/263f Cargo.lock', @(New-Rec 'Cargo.lock'), '*', $true),
             @('263g Rust file outside every crate', @(New-Rec 'crates/README.md'), '*', $false),
             @('263j formatting-only', @(New-Rec 'crates/agent/src/lib.rs' 'M' 'rustfmt'), '', $false),
@@ -2954,18 +3070,19 @@ Test-Case 'T-P1.0-272..274 (unit)' 'a ci change runs the static checks only, the
     }
 }
 
-# T-P1.0-276: each sign of the 10 Dec daily-tier wording that $Text holds.
-function Get-DailyTierWording([string]$Text) {
-    foreach ($p in @('daily tier', 'daily-tier', 'dailyTier', 'Test-DailyTierNames', 'runs in the daily full run')) { if ($Text -match "(?i)$([regex]::Escape($p))") { $p } }
+# T-P1.0-383: each sign of the weekly wording that $Text holds (the tier was the weekly tier from 10 Dec to 22 Dec).
+function Get-WeeklyWording([string]$Text) {
+    foreach ($p in @('weekly tier', 'weekly-tier', 'weeklyTier', 'Test-WeeklyTierNames', 'runs in the weekly full run', 'weekly')) { if ($Text -match "(?i)$([regex]::Escape($p))") { $p } }
 }
 
-Test-Case 'T-P1.0-276/277 (unit)' 'the tier is the weekly tier: a tiered changed-mode run names each left-out target with weekly tier: runs in the weekly full run; hook mode runs no tier at all; ci.ps1 never says daily tier (C24.12 amendment, C24.13, Q34)' {
+# T-P1.0-383 inverts T-P1.0-276/277: the tier is the daily tier again (C24.24).
+Test-Case 'T-P1.0-276/277/383 (unit)' 'the tier is the daily tier: a tiered changed-mode run names each left-out target with daily tier: runs in the daily full run; hook mode runs no tier at all; ci.ps1 never says weekly; full mode runs the tier (C24.12, C24.13, C24.24, Q56)' {
     if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
     $json = New-TierMetadata
     function Invoke-NativeUtf8 { @{ Code = 0; Out = $json } }
     try { $m = Get-WorkspaceCrates } finally { $script:cargoTargetDir = $null }
     if ($null -eq $m) { 'Get-WorkspaceCrates rejected metadata M'; return }
-    $weeklyTier = $liveWeeklyTier
+    $dailyTier = $liveDailyTier
     $savedFull = $env:SVAPNA_TESTS_FULL
     $savedMode = $script:Mode
     try {
@@ -2973,10 +3090,13 @@ Test-Case 'T-P1.0-276/277 (unit)' 'the tier is the weekly tier: a tiered changed
         $recs = @(New-Rec 'crates/agent/src/lib.rs')
         $script:Mode = 'changed'
         $r = Invoke-RustSteps (Get-Plan (Get-Selection $recs $m) '') 'changed' $recs $m
-        if (@($r.Logs | Where-Object { $_ -ceq 'cargo test (svapna-agent: p2_2, p2_8) | skipped | weekly tier: runs in the weekly full run (C24.12)' }).Count -ne 1) { "276a: the left-out targets are not logged as the weekly tier: $($r.Logs -join ' / ')" }
+        if (@($r.Logs | Where-Object { $_ -ceq 'cargo test (svapna-agent: p2_2, p2_8) | skipped | daily tier: runs in the daily full run (C24.12)' }).Count -ne 1) { "383a: the left-out agent targets are not logged as the daily tier: $($r.Logs -join ' / ')" }
+        $both = @{ fmt = @{ Run = $false; Why = 'unit' }; rust = @{ Run = $true; Why = 'unit' }; devtools = @{ Run = $false; Why = 'unit' }; testCrates = @('svapna-agent', 'svapna-daemon'); testPairs = @(); testWhy = 'unit' }
+        $r2 = Invoke-RustSteps $both 'changed' $recs $m
+        if (@($r2.Logs | Where-Object { $_ -ceq 'cargo test (svapna-daemon: p2_5) | skipped | daily tier: runs in the daily full run (C24.12)' }).Count -ne 1) { "383a: daemon's p2_5, selected as a dependent, is not logged as the daily tier: $($r2.Logs -join ' / ')" }
         $ranAgent = @(Get-RunPairs $r | Where-Object { $_.StartsWith('svapna-agent/') })
         if (@(Get-TestCalls $r).Count -ne 1 -or $ranAgent -ccontains 'svapna-agent/p2_2' -or $ranAgent -ccontains 'svapna-agent/p2_8' -or $ranAgent -cnotcontains 'svapna-agent/p1_4' -or $ranAgent -cnotcontains 'svapna-agent/svapna_agent') { "276a: a tiered changed-mode run builds '$((Get-TestCalls $r) -join ' | ')' and runs '$($ranAgent -join ', ')', expected one build and every agent binary but p2_2 and p2_8" }
-        foreach ($l in @($r.Logs)) { if (@(Get-DailyTierWording $l).Count) { "276a: a step log says daily: $l" } }
+        foreach ($l in @($r.Logs)) { if (@(Get-WeeklyWording $l).Count) { "383a: a step log says weekly: $l" } }
         $script:Mode = 'hook'
         foreach ($p in @('crates/agent/src/lib.rs', 'crates/agent/src/workspace/a.rs', 'crates/daemon/src/lib.rs')) {
             $hr = @(New-Rec $p)
@@ -2985,15 +3105,15 @@ Test-Case 'T-P1.0-276/277 (unit)' 'the tier is the weekly tier: a tiered changed
         }
         $script:Mode = 'full'
         $r = Invoke-RustSteps (Get-Plan $null 'full mode') 'full' $null $m 'full mode'
-        if ((@(Get-TestCalls $r) -join ' | ') -cne 'test --workspace --locked') { "277a: full mode runs '$((Get-TestCalls $r) -join ' | ')', expected one workspace cargo test" }
+        if ((@(Get-TestCalls $r) -join ' | ') -cne 'test --workspace --locked --no-fail-fast' -or @($r.Logs | Where-Object { $_ -match 'tier' }).Count) { "383c: full mode runs '$((Get-TestCalls $r) -join ' | ')' and logs '$($r.Logs -join ' / ')', expected one workspace cargo test with the tier in it" }
     }
     finally {
         $env:SVAPNA_TESTS_FULL = $savedFull
         $script:Mode = $savedMode
     }
-    foreach ($s in @(Get-DailyTierWording $ciPs1)) { "276b: ci.ps1 still says $s" }
-    foreach ($bad in @("Add-StepLog `$n 'skipped' `$null 'daily tier: runs in the daily full run (C24.12)'", '$dailyTier = [ordered]@{', 'Write-Host "(daily tier, C24.12)"')) {
-        if (@(Get-DailyTierWording $bad).Count -eq 0) { "276b self-test: the check misses '$bad'" }
+    foreach ($s in @(Get-WeeklyWording $ciPs1)) { "383b: ci.ps1 still says $s" }
+    foreach ($bad in @("Add-StepLog `$n 'skipped' `$null 'weekly tier: runs in the weekly full run (C24.12)'", '$weeklyTier = @{', 'Test-WeeklyTierNames $allCrates', '# the weekly full run')) {
+        if (@(Get-WeeklyWording $bad).Count -eq 0) { "383b self-test: the check misses '$bad'" }
     }
 }
 
@@ -3411,7 +3531,7 @@ Test-Case 'T-P1.0-316/318/319/345 (static)' 'the helper and scanner lists match 
     if ($ciPs1 -notmatch "Select-Step \`$plan 'lint' 'test-map rules \(C24\.18, C24\.21\)'") { '316/318/345: ci.ps1 does not run the test-map rules with the lint checks' }
 }
 
-Test-Case 'T-P1.0-320..322/324 (unit)' 'scanners run on a code or text change under their paths, but a formatting-only or comment-only change selects none (Q48); a selected provider pair runs devtools clippy; a mapped weekly-tier target runs only when a covered path changed (C24.18, C24.12, C24.3)' {
+Test-Case 'T-P1.0-320..322/324 (unit)' 'scanners run on a code or text change under their paths, but a formatting-only or comment-only change selects none (Q48); a selected provider pair runs devtools clippy; a mapped daily-tier target runs only when a covered path changed (C24.18, C24.12, C24.3)' {
     if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
     $liveP2_3 = Get-LiveP2_3File; if (-not $liveP2_3) { "no live test file under crates/agent/tests/p2_3/ (other than main.rs) is reached only by agent p2_3"; return }
     $rows = @(
@@ -3438,7 +3558,7 @@ Test-Case 'T-P1.0-320..322/324 (unit)' 'scanners run on a code or text change un
             $plan = Get-Plan (Get-LiveSelection @(New-Rec $r[1])) ''
             if ($plan['devtools'].Run -ne $r[2]) { "$($r[0]) $($r[1]): devtools clippy runs=$($plan['devtools'].Run), expected $($r[2])" }
         }
-        $weeklyTier = $liveWeeklyTier
+        $dailyTier = $liveDailyTier
         $crates = Get-LiveCrates
         $run = {
             param([string]$Path, [string]$FormatOnly = '')
@@ -3671,7 +3791,7 @@ function New-RunCrates {
 Test-Case 'T-P1.0-334..342 (unit)' 'changed mode: one cargo test --no-run --workspace build, then only the selected binaries from cargo''s JSON, in its order, each from its crate''s folder with CARGO_MANIFEST_DIR and CARGO_PKG_NAME; it stops at the first failure, a missing executable or a failed build; full and hook mode are unchanged (C24.20, C24.13, Q41, Q46)' {
     if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
     $liveP2_3 = Get-LiveP2_3File; if (-not $liveP2_3) { "no live test file under crates/agent/tests/p2_3/ (other than main.rs) is reached only by agent p2_3"; return }
-    $weeklyTier = @{ 'svapna-agent' = @{ Targets = @('p2_2'); Covered = @('crates/agent/tests/p2_2/') } }
+    $dailyTier = @{ 'svapna-agent' = @{ Targets = @('p2_2'); Covered = @('crates/agent/tests/p2_2/') } }
     $uc = New-RunCrates
     $savedMode = $script:Mode; $savedFull = $env:SVAPNA_TESTS_FULL
     $build = 'test --no-run --workspace --locked --message-format=json-render-diagnostics'
@@ -3707,7 +3827,8 @@ Test-Case 'T-P1.0-334..342 (unit)' 'changed mode: one cargo test --no-run --work
         if (@(Get-RunPairs $r).Count -or -not @($r.Logs | Where-Object { $_ -match '^stop \| step failed \(exit code 101\): cargo test --no-run' }).Count) { "340: a failed build ran '$(@(Get-RunPairs $r) -join ', ')' and logged '$($r.Logs -join ' / ')'" }
         $script:Mode = 'full'
         $r = Invoke-RustSteps (Get-Plan $null 'full mode') 'full' $null $uc 'full mode'
-        if ((@(Get-TestCalls $r) -join ' | ') -cne 'test --workspace --locked' -or @(Get-RunPairs $r).Count) { "341: full mode runs '$($r.Calls -join ' | ')', expected one cargo test --workspace --locked" }
+        if ((@(Get-TestCalls $r) -join ' | ') -cne 'test --workspace --locked --no-fail-fast' -or @(Get-RunPairs $r).Count) { "341/385a: full mode runs '$($r.Calls -join ' | ')', expected one cargo test --workspace --locked --no-fail-fast" }
+        if (@($r.Lists).Count -or @($r.Skips).Count) { "358a/385a: full mode lists or skips tests: $(@($r.Lists) -join ', ') / $(@($r.Skips) -join ' | ')" }
         $script:Mode = 'hook'
         $crates = Get-LiveCrates
         foreach ($h in @(@('342a a test file', @(New-Rec $liveP2_3), $null), @('342b Cargo.lock', @(New-Rec 'Cargo.lock'), @{ Lock = @{ All = ''; Crates = @('svapna-store') }; RootManifestMembersOnly = $false }), @('342c agent''s lib', @(New-Rec 'crates/agent/src/lib.rs'), $null))) {
@@ -3818,6 +3939,365 @@ Test-Case 'T-P1.0-346/347 (unit)' 'a test-only change skips the debug app build 
         if ($null -eq $sel.Types -or $null -eq $sel.Frontend) { '347 (Q43): a protocol test file does not select the types check and the frontend steps' }
     }
     finally { $script:Mode = $savedMode; $script:AppBuild = $savedApp }
+}
+
+# --- A daily test run (22 Dec 2026): T-P1.0-352 to 386 in docs/specs/p1.0-bootstrap-tests.md, on ci.ps1's own functions.
+
+# C24.22: the spec's daily list, by 'crate/target' (Paril, 22 Dec 2026).
+$specDailyTests = [ordered]@{
+    'svapna-agent/p1_4'          = @('perf_fsinfo::perf70_tag_query_only_for_reparse_points', 'perf_search::perf79_relative_path_only_on_match')
+    'svapna-agent/p2_2'          = @('j_perf::perf14_exec_path_timeout', 'j_perf::perf14_store_timeout', 'j_perf::perf14_workspace_timeout', 'j_perf::perf15_cancel_latency', 'j_perf::perf16_large_output_drains', 'j_perf::perf17_exec_path_runs_once',
+        'perf_copy::seams::perf94_endless_growth_hits_the_deadline', 'perf_copy::seams::perf97_cancel_mid_copy', 'perf_copy::seams::perf98_deadline_mid_copy',
+        'perf_dirs::perf111_a', 'perf_dirs::perf111_b_many_in_existing_folder', 'perf_dirs::seams::perf112_one_create_per_distinct_parent',
+        'perf_status::perf89_h', 'perf_status::seams::perf90_listings_and_metadata_counts', 'perf_status::seams::perf91_failed_listing_once', 'perf_status::seams::perf92_exact_parent_key',
+        'perf_walk::seams::perf84_matcher_before_entries_and_subfolders', 'perf_walk::seams::perf85_no_gitignore_no_probe', 'perf_walk::seams::perf85_probes_only_where_listed', 'perf_walk::seams::perf86_one_listing_alive_in_a_deep_tree')
+    'svapna-agent/p2_3'          = @('i_perf::perf17_exec_path_only_without_registry_install', 'i_perf::perf18_live_detection_skips_exec_path')
+    'svapna-agent/perf_same'     = @('rows::perf22_config_rows', 'rows::perf23_config_read_fails', 'rows::perf24_object_format_and_base', 'rows::perf25_shared_diff', 'rows::perf26_one_hash_object', 'rows::perf27_batched_commit_check', 'rows::perf28_version_once_per_operation', 'rows::perf29_calls_per_close')
+    'svapna-daemon/perf_log'     = @('a_workspace::perf01_prepare_line', 'a_workspace::perf02_close_lines', 'a_workspace::perf03_git_calls_edges', 'b_probe::perf04_probe_line', 'c_model::perf06_fields_and_times', 'c_model::perf07_retries_and_edges', 'c_model::perf08_one_line_per_call', 'd_session::perf09_session_lines')
+    'svapna-daemon/perf_z5_seams' = @('perf50_list_does_not_read_the_transcript')
+    'svapna-ipc/perf_buffer'     = @('perf64_buffer_stays_bounded', 'perf64_stalled_reader_does_not_grow_the_buffer')
+    'svapna-store/p1_2'          = @('perf_probe::perf33_spawns_per_probe', 'perf_stream::perf44_marked_file_is_not_reparsed')
+    'svapna-winsys/perf_spawn'   = @('perf11_in_job_from_the_start', 'perf13_returns_at_exit', 'perf13_cancel_and_deadline')
+}
+
+Test-Case 'T-P1.0-352 (static)' 'the daily list in ci.ps1 is the spec''s 48 tests in 10 targets, each with the file that defines it; every crate a member, every target a test target; perf05 and perf13_callers_use_the_helper stay on pull requests (C24.22)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $got = @($liveDailyTests.Keys | Sort-Object)
+    $want = @($specDailyTests.Keys | Sort-Object)
+    if (($got -join ',') -cne ($want -join ',')) { "the daily list names the targets '$($got -join ', ')', expected '$($want -join ', ')'" }
+    $total = 0
+    $meta = Get-CargoMetadata
+    foreach ($pair in $want) {
+        if (-not $liveDailyTests.ContainsKey($pair)) { continue }
+        $rows = @($liveDailyTests[$pair])
+        $total += $rows.Count
+        $names = @($rows | ForEach-Object { $_.Name })
+        if ((@($names | Sort-Object) -join ',') -cne (@($specDailyTests[$pair] | Sort-Object) -join ',')) { "${pair}: lists '$($names -join ', ')', expected '$($specDailyTests[$pair] -join ', ')'" }
+        if (@($names | Sort-Object -Unique).Count -ne $names.Count) { "${pair}: a name is listed twice" }
+        $crate, $target = $pair -split '/', 2
+        $pkg = @($meta.packages | Where-Object { $_.name -ceq $crate })
+        if ($pkg.Count -ne 1) { "$crate is not a workspace member"; continue }
+        $t = @($pkg[0].targets | Where-Object { $_.name -ceq $target -and @($_.kind) -ccontains 'test' })
+        if ($t.Count -ne 1) { "$crate has no test target $target"; continue }
+        $src = (Get-RelPath $t[0].src_path).Replace('\', '/')
+        foreach ($row in $rows) {
+            $parts = @($row.Name -split '::')
+            $file = if ($src.EndsWith('/main.rs') -and $parts.Count -gt 1) { $src.Substring(0, $src.Length - 7) + $parts[0] + '.rs' } else { $src }
+            if ($row.File -cne $file) { "${pair} $($row.Name): its file is '$($row.File)', expected $file" }
+            if ($parts.Count -eq 1 -and $src.EndsWith('/main.rs')) { "${pair} $($row.Name): a bare name in a target with a module tree" }
+            if (-not (Test-Path -LiteralPath (Join-Path $root $row.File) -PathType Leaf)) { continue }
+            $text = Read-Text $row.File
+            if ($text -notmatch "\b$([regex]::Escape($parts[-1]))\b") { "${pair} $($row.Name): $($row.File) does not name $($parts[-1])" }
+            if ($parts.Count -gt 2 -and $text -notmatch "(?m)^\s*mod\s+$([regex]::Escape($parts[1]))\b") { "${pair} $($row.Name): $($row.File) has no mod $($parts[1])" }
+        }
+    }
+    if ($total -ne 48) { "the daily list holds $total tests, expected 48" }
+    foreach ($keep in @(@('svapna-daemon/perf_log', 'perf05_no_path_or_text'), @('svapna-winsys/perf_spawn', 'perf13_callers_use_the_helper'))) {
+        if ($liveDailyTests.ContainsKey($keep[0]) -and @($liveDailyTests[$keep[0]] | Where-Object { $_.Name -match [regex]::Escape($keep[1]) }).Count) { "$($keep[0]) lists $($keep[1]), which stays on pull requests" }
+    }
+    foreach ($h in @($liveHelpers.Keys)) { foreach ($t in @($liveHelpers[$h])) { if ($liveDailyTests.ContainsKey("$h/$t")) { "the helper target $h/$t is listed" } } }
+}
+
+Test-Case 'T-P1.0-353 (static)' 'the test-map rules fail when a listed file does not exist, naming the target and the path; the live list passes; ci.ps1 passes its list to them (C24.22)' {
+    if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
+    $crates = Get-LiveCrates
+    $sources = @{}
+    foreach ($p in @(& git ls-files -- '*.rs')) { $full = Join-Path $root $p; if (Test-Path -LiteralPath $full -PathType Leaf) { $sources[$p] = [System.IO.File]::ReadAllText($full) } }
+    foreach ($p in @(Get-TestMapRuleProblems $crates $sources $liveHelpers $liveScanners $liveDailyTests)) { "live: $p" }
+    $with = { param([string]$Pair, [string]$Old, [string]$New) $d = @{}; foreach ($k in $liveDailyTests.Keys) { $d[$k] = @($liveDailyTests[$k] | ForEach-Object { if ($k -ceq $Pair -and $_.File -ceq $Old) { @{ Name = $_.Name; File = $New } } else { $_ } }) }; $d }
+    $without = { param([string]$Path) $s = @{}; foreach ($k in $sources.Keys) { if ($k -cne $Path) { $s[$k] = $sources[$k] } }; $s }
+    $samples = @(
+        @('(a) perf_spawn.rs renamed to perf_spawn2.rs', (& $without 'crates/winsys/tests/perf_spawn.rs'), $liveDailyTests, 'svapna-winsys/perf_spawn', 'crates/winsys/tests/perf_spawn.rs'),
+        @('(b) perf_log/d_session.rs deleted', (& $without 'crates/daemon/tests/perf_log/d_session.rs'), $liveDailyTests, 'svapna-daemon/perf_log', 'crates/daemon/tests/perf_log/d_session.rs'),
+        @('(c) a listed path with a typo', $sources, (& $with 'svapna-ipc/perf_buffer' 'crates/ipc/tests/perf_buffer.rs' 'crates/ipc/tests/perf_bufer.rs'), 'svapna-ipc/perf_buffer', 'crates/ipc/tests/perf_bufer.rs'),
+        @('(d) a listed file that is a folder', $sources, (& $with 'svapna-agent/p2_2' 'crates/agent/tests/p2_2/perf_dirs.rs' 'crates/agent/tests/p2_2'), 'svapna-agent/p2_2', 'crates/agent/tests/p2_2')
+    )
+    foreach ($k in $samples) {
+        $hits = @(Get-TestMapRuleProblems $crates $k[1] $liveHelpers $liveScanners $k[2] | Where-Object { $_.Contains($k[3]) -and $_.Contains($k[4]) -and $_ -match 'does not exist' })
+        if ($hits.Count -ne 1) { "$($k[0]): the rules do not fail once naming $($k[3]) and $($k[4])" }
+    }
+    if ($ciPs1.IndexOf('Get-TestMapRuleProblems $all $sources $helperTargets $scannerTargets $dailyTests') -lt 0) { 'ci.ps1 does not pass its daily list to the test-map rules' }
+}
+
+# C24.22: the arguments each test binary got in an Invoke-RustSteps run: pair -> @{ Exact; Names; Other; Count }.
+function Get-RunSkips($Run) {
+    $h = @{}
+    foreach ($l in @($Run.Skips)) {
+        $p, $a = $l -split ' :: ', 2
+        $parts = @("$a" -split ' ' | Where-Object { $_ })
+        $names = @(for ($i = 0; $i -lt $parts.Count; $i++) { if ($parts[$i] -ceq '--skip' -and $i + 1 -lt $parts.Count) { $parts[$i + 1]; $i++ } })
+        $other = @(for ($i = 0; $i -lt $parts.Count; $i++) { if ($parts[$i] -ceq '--skip') { $i++ } elseif ($parts[$i] -cne '--exact') { $parts[$i] } })
+        $h[$p] = @{ Exact = ($parts -ccontains '--exact'); Names = $names; Other = $other; Count = $parts.Count }
+    }
+    $h
+}
+# Problems with the skip arguments of $Pair in $Run: $Want the names it should skip ($null: it must not run).
+function Test-RunSkips($Run, [string]$Pair, $Want, [string]$Label) {
+    $all = Get-RunSkips $Run
+    if ($null -eq $Want) { if ($all.ContainsKey($Pair)) { "${Label}: $Pair ran" }; return }
+    if (-not $all.ContainsKey($Pair)) { "${Label}: $Pair did not run; ran '$(@($all.Keys | Sort-Object) -join ', ')' and logged '$($Run.Logs -join ' / ')'"; return }
+    $g = $all[$Pair]
+    $w = @($Want)
+    if ((@($g.Names | Sort-Object) -join ',') -cne (@($w | Sort-Object) -join ',')) { "${Label}: $Pair skips '$($g.Names -join ', ')', expected '$($w -join ', ')'" }
+    if (@($g.Names | Sort-Object -Unique).Count -ne @($g.Names).Count) { "${Label}: $Pair gets a --skip twice" }
+    if ($g.Exact -ne ($w.Count -gt 0)) { "${Label}: $Pair has --exact=$($g.Exact) with $($w.Count) skips" }
+    if (@($g.Other).Count) { "${Label}: $Pair gets other arguments: $($g.Other -join ' ')" }
+}
+function Get-DailyNames([string]$Pair, [string]$NotFile = '') { @($liveDailyTests[$Pair] | Where-Object { -not $NotFile -or $_.File -cne $NotFile } | ForEach-Object { $_.Name }) }
+# A changed-mode Invoke-RustSteps run of the live workspace for $Records, as ci.ps1 plans it.
+function Invoke-LiveChanged($Records, [hashtable]$Overlay = @{}, [hashtable]$Lists = @{}) {
+    $script:Mode = 'changed'
+    $plan = Get-Plan (Get-LiveSelection @($Records) $Overlay) ''
+    Invoke-RustSteps $plan 'changed' @($Records) (Get-LiveCrates) -Lists $Lists
+}
+
+Test-Case 'T-P1.0-354..359 (unit)' 'changed mode runs each listed binary with --exact and one --skip per daily test, bare names in a single-file target; a test whose own file changed runs, a format- or comment-only edit does not count; nothing is skipped with the switch at 1, on unknown paths or with an unclassified file; a daily-tier target chosen by its covered paths still skips (C24.22, C24.12, Q49, Q50)' {
+    if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
+    if ($liveDailyTests.Count -eq 0) { 'ci.ps1 has no daily list'; return }
+    $dailyTier = $liveDailyTier
+    $dailyTests = $liveDailyTests
+    $savedMode = $script:Mode; $savedFull = $env:SVAPNA_TESTS_FULL; $savedApp = $script:AppBuild
+    try {
+        $env:SVAPNA_TESTS_FULL = $null
+        $script:AppBuild = 'debug'
+        $r = Invoke-LiveChanged @(New-Rec 'crates/winsys/src/lib.rs')
+        Test-RunSkips $r 'svapna-winsys/perf_spawn' @('perf11_in_job_from_the_start', 'perf13_returns_at_exit', 'perf13_cancel_and_deadline') '354a'
+        Test-RunSkips $r 'svapna-winsys/p2_3_spy' @() '354a'
+        $r = Invoke-LiveChanged @(New-Rec 'crates/agent/src/lib.rs')
+        foreach ($p in @('svapna-agent/p1_4', 'svapna-agent/p2_3', 'svapna-agent/perf_same')) { Test-RunSkips $r $p (Get-DailyNames $p) '354b' }
+        Test-RunSkips $r 'svapna-agent/p2_2' $null '354b (daily tier)'
+        $r = Invoke-LiveChanged @(New-Rec 'crates/ipc/src/lib.rs')
+        Test-RunSkips $r 'svapna-ipc/perf_buffer' (Get-DailyNames 'svapna-ipc/perf_buffer') '354c'
+        foreach ($p in @((Get-RunSkips $r).Keys)) { if (-not $liveDailyTests.ContainsKey($p)) { Test-RunSkips $r $p @() '354c unlisted' } }
+        $p22 = 'svapna-agent/p2_2'
+        $rows = @(
+            @('356a perf_dirs.rs', @(New-Rec 'crates/agent/tests/p2_2/perf_dirs.rs'), @(@{ P = $p22; W = (Get-DailyNames $p22 'crates/agent/tests/p2_2/perf_dirs.rs') })),
+            @('356b perf_spawn.rs', @(New-Rec 'crates/winsys/tests/perf_spawn.rs'), @(@{ P = 'svapna-winsys/perf_spawn'; W = @() })),
+            @('356c perf_log/d_session.rs', @(New-Rec 'crates/daemon/tests/perf_log/d_session.rs'), @(@{ P = 'svapna-daemon/perf_log'; W = (Get-DailyNames 'svapna-daemon/perf_log' 'crates/daemon/tests/perf_log/d_session.rs') })),
+            @('356d perf_same/rows.rs', @(New-Rec 'crates/agent/tests/perf_same/rows.rs'), @(@{ P = 'svapna-agent/perf_same'; W = @() })),
+            @('356e p2_2/main.rs, not a listed file', @(New-Rec 'crates/agent/tests/p2_2/main.rs'), @(@{ P = $p22; W = (Get-DailyNames $p22) })),
+            @('356f p2_2/h.rs, a helper module of listed tests', @(New-Rec 'crates/agent/tests/p2_2/h.rs'), @(@{ P = $p22; W = (Get-DailyNames $p22) }, @{ P = 'svapna-agent/perf_same'; W = (Get-DailyNames 'svapna-agent/perf_same') })),
+            @('356g (a) and (b) together', @((New-Rec 'crates/agent/tests/p2_2/perf_dirs.rs'), (New-Rec 'crates/winsys/tests/perf_spawn.rs')), @(@{ P = $p22; W = (Get-DailyNames $p22 'crates/agent/tests/p2_2/perf_dirs.rs') }, @{ P = 'svapna-winsys/perf_spawn'; W = @() })),
+            @('357a rustfmt-only perf_spawn.rs and winsys code', @((New-Rec 'crates/winsys/tests/perf_spawn.rs' 'M' 'rustfmt'), (New-Rec 'crates/winsys/src/lib.rs')), @(@{ P = 'svapna-winsys/perf_spawn'; W = (Get-DailyNames 'svapna-winsys/perf_spawn') })),
+            @('357b a comment in perf_dirs.rs and workspace code', @((New-Rec 'crates/agent/tests/p2_2/perf_dirs.rs' 'M' 'comments'), (New-Rec 'crates/agent/src/workspace/mod.rs')), @(@{ P = $p22; W = (Get-DailyNames $p22) })),
+            @('357c a doc comment in perf_spawn.rs counts as code', @(New-Rec 'crates/winsys/tests/perf_spawn.rs'), @(@{ P = 'svapna-winsys/perf_spawn'; W = @() })),
+            @('358g a select-everything change (Q50)', @((New-Rec '.gitattributes'), (New-Rec 'crates/agent/src/lib.rs')), @(@{ P = 'svapna-agent/p1_4'; W = (Get-DailyNames 'svapna-agent/p1_4') })),
+            @('359a workspace/mod.rs', @(New-Rec 'crates/agent/src/workspace/mod.rs'), @(@{ P = $p22; W = (Get-DailyNames $p22) }, @{ P = 'svapna-agent/p2_8'; W = @() })),
+            @('359b the shared lab fixture', @(New-Rec 'crates/agent/tests/p1_4/fixture.rs'), @(@{ P = 'svapna-agent/p1_4'; W = (Get-DailyNames 'svapna-agent/p1_4') }, @{ P = $p22; W = (Get-DailyNames $p22) })),
+            @('359c daemon code', @(New-Rec 'crates/daemon/src/lib.rs'), @(@{ P = 'svapna-daemon/p2_5'; W = @() }, @{ P = 'svapna-daemon/perf_log'; W = (Get-DailyNames 'svapna-daemon/perf_log') }, @{ P = 'svapna-daemon/perf_z5_seams'; W = (Get-DailyNames 'svapna-daemon/perf_z5_seams') })),
+            @('359d perf_walk.rs', @(New-Rec 'crates/agent/tests/p2_2/perf_walk.rs'), @(@{ P = $p22; W = (Get-DailyNames $p22 'crates/agent/tests/p2_2/perf_walk.rs') }))
+        )
+        foreach ($k in $rows) {
+            $r = Invoke-LiveChanged $k[1]
+            foreach ($w in $k[2]) { Test-RunSkips $r $w.P $w.W $k[0] }
+        }
+        $r = Invoke-LiveChanged @(New-Rec 'crates/agent/tests/p2_2/perf_dirs.rs' 'M' 'comments')
+        if (@(Get-RunPairs $r).Count -or @($r.Lists).Count) { "357d: a comment-only change of a listed file runs '$(@(Get-RunPairs $r) -join ', ')'" }
+        $newName = 'perf_new::perf999_new_daily_test'
+        $dailyTests = @{}
+        foreach ($k in $liveDailyTests.Keys) { $dailyTests[$k] = @($liveDailyTests[$k]) }
+        $dailyTests[$p22] = @($liveDailyTests[$p22]) + @(@{ Name = $newName; File = 'crates/agent/tests/p2_2/perf_new.rs' })
+        $r = Invoke-LiveChanged @(New-Rec 'crates/agent/tests/p2_2/perf_new.rs' 'A') @{ 'crates/agent/tests/p2_2/perf_new.rs' = "#[test]`nfn perf999_new_daily_test() {}`n" } @{ $p22 = @(Get-DailyNames $p22) + @($newName) }
+        Test-RunSkips $r $p22 (Get-DailyNames $p22) '356h a new daily test in a new file'
+        $dailyTests = $liveDailyTests
+        $env:SVAPNA_TESTS_FULL = '1'
+        $r = Invoke-LiveChanged @(New-Rec 'crates/agent/src/lib.rs')
+        foreach ($p in @('svapna-agent/p1_4', 'svapna-agent/p2_3', 'svapna-agent/perf_same', $p22)) { Test-RunSkips $r $p @() '358b SVAPNA_TESTS_FULL=1' }
+        foreach ($v in @('0', 'true', 'TRUE', 'yes', ' 1', '1 ', '01')) {
+            $env:SVAPNA_TESTS_FULL = $v
+            $r = Invoke-LiveChanged @(New-Rec 'crates/agent/src/lib.rs')
+            Test-RunSkips $r 'svapna-agent/p1_4' (Get-DailyNames 'svapna-agent/p1_4') "358c SVAPNA_TESTS_FULL='$v'"
+        }
+        $env:SVAPNA_TESTS_FULL = $null
+        $script:Mode = 'changed'
+        $r = Invoke-RustSteps (Get-Plan $null 'fail closed: the diff could not be computed') 'changed' $null (Get-LiveCrates) 'fail closed: the diff could not be computed'
+        foreach ($p in @($liveDailyTests.Keys)) { Test-RunSkips $r $p @() '358d unknown paths' }
+        if (@($r.Logs | Where-Object { $_ -match '^daily tests \(' -and $_ -match 'the changed paths are unknown' }).Count -lt 1) { "358d: no daily-test line says the changed paths are unknown: $($r.Logs -join ' / ')" }
+        $r = Invoke-RustSteps (Get-Plan (Get-Selection @(New-Rec 'crates/agent/src/lib.rs') $null) '') 'changed' @(New-Rec 'crates/agent/src/lib.rs') $null
+        if (@($r.Skips | Where-Object { $_ -match '--skip' }).Count -or (@(Get-TestCalls $r) -join ' | ') -cne 'test --workspace --locked') { "358e (Q49): with cargo metadata failing the run is '$($r.Calls -join ' | ')'" }
+        $recs = @((New-Rec 'NOTES.txt'), (New-Rec 'crates/agent/src/lib.rs'))
+        if ($recs[0].Class -cne 'unclassified') { "358f: NOTES.txt is class '$($recs[0].Class)', not unclassified" }
+        $r = Invoke-LiveChanged $recs
+        foreach ($p in @((Get-RunSkips $r).Keys)) { Test-RunSkips $r $p @() '358f an unclassified file (Q50)' }
+        if (-not @((Get-RunSkips $r).Keys | Where-Object { $liveDailyTests.ContainsKey($_) }).Count) { '358f: no listed target ran' }
+    }
+    finally { $script:Mode = $savedMode; $env:SVAPNA_TESTS_FULL = $savedFull; $script:AppBuild = $savedApp }
+}
+
+Test-Case 'T-P1.0-360/361/364..366 (unit)' 'before a listed binary runs, ci.ps1 lists its tests, also with the switch on, and no other binary; a listed name missing from the list stops the run there; the log gives each listed target''s skipped count, 0 included, and says when a target runs none; full and hook mode list, skip and log none (C24.22, C24.5, C24.13, Q51, Q53, Q54)' {
+    if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
+    if ($liveDailyTests.Count -eq 0) { 'ci.ps1 has no daily list'; return }
+    $dailyTier = $liveDailyTier
+    $dailyTests = $liveDailyTests
+    $spawn = 'svapna-winsys/perf_spawn'
+    $savedMode = $script:Mode; $savedFull = $env:SVAPNA_TESTS_FULL; $savedApp = $script:AppBuild
+    $dailyLines = { param($Run) @($Run.Logs | Where-Object { $_ -match '^daily tests \(' }) }
+    try {
+        $env:SVAPNA_TESTS_FULL = $null
+        $script:AppBuild = 'debug'
+        foreach ($sw in @($null, '1')) {
+            $env:SVAPNA_TESTS_FULL = $sw
+            $r = Invoke-LiveChanged @(New-Rec 'crates/winsys/src/lib.rs')
+            $winsysLists = @($r.Lists | Where-Object { $_.StartsWith('svapna-winsys/') })
+            if (($winsysLists -join ',') -cne $spawn) { "360a/c switch '$sw': winsys lists '$($winsysLists -join ', ')', expected perf_spawn only" }
+            $li = [array]::IndexOf($r.Calls, "list $spawn")
+            $ri = @(for ($i = 0; $i -lt $r.Calls.Count; $i++) { if ($r.Calls[$i].StartsWith("run $spawn ")) { $i } })
+            if ($li -lt 0 -or $ri.Count -ne 1 -or $ri[0] -lt $li) { "360a/c switch '$sw': perf_spawn is not listed once before it runs once: $($r.Calls -join ' | ')" }
+            foreach ($p in @($r.Lists)) { if (-not $liveDailyTests.ContainsKey($p)) { "360: the unlisted $p was listed" } }
+            if (@($r.Lists | Sort-Object -Unique).Count -ne @($r.Lists).Count) { "360 switch '$sw': a target was listed twice" }
+        }
+        $env:SVAPNA_TESTS_FULL = $null
+        $r = Invoke-LiveChanged @(New-Rec 'crates/ipc/src/lib.rs')
+        if (@($r.Lists | Where-Object { $_.StartsWith('svapna-ipc/') }) -join ',' -cne 'svapna-ipc/perf_buffer') { "360b: ipc lists '$(@($r.Lists) -join ', ')', expected perf_buffer only" }
+        $others = @('other_test', 'perf13_callers_use_the_helper')
+        foreach ($k in @(
+                @('361a perf13_returns_at_exit missing', (@('perf11_in_job_from_the_start', 'perf13_cancel_and_deadline') + $others), $true),
+                @('361b perf13_returns_at_exit_v2 instead', (@('perf11_in_job_from_the_start', 'perf13_returns_at_exit_v2', 'perf13_cancel_and_deadline') + $others), $true),
+                @('361c the name is listed (an ignored test is listed too)', (@('perf11_in_job_from_the_start', 'perf13_returns_at_exit', 'perf13_cancel_and_deadline') + $others), $false),
+                @('361d an extra unlisted test', (@('perf11_in_job_from_the_start', 'perf13_returns_at_exit', 'perf13_cancel_and_deadline', 'perf13_new_one') + $others), $false))) {
+            $r = Invoke-LiveChanged @((New-Rec 'crates/winsys/src/lib.rs'), (New-Rec 'crates/ipc/src/lib.rs')) @{} @{ $spawn = $k[1] }
+            $stop = @($r.Logs | Where-Object { $_ -match '^stop \| ' })
+            if ($k[2]) {
+                if ($stop.Count -ne 1 -or $stop[0] -notmatch [regex]::Escape("$spawn does not list the daily tests perf13_returns_at_exit")) { "$($k[0]): the run does not stop naming $spawn and perf13_returns_at_exit: $($r.Logs -join ' / ')" }
+                if (@(Get-RunPairs $r) -ccontains $spawn) { "$($k[0]): perf_spawn ran" }
+                if ($r.Calls[-1] -cne "list $spawn") { "$($k[0]): calls went on after the stop: $($r.Calls[-1])" }
+            }
+            else {
+                if ($stop.Count) { "$($k[0]): the run stopped: $($stop -join ' / ')" }
+                Test-RunSkips $r $spawn (Get-DailyNames $spawn) $k[0]
+            }
+        }
+        $count = { param($Run, [string]$Pair) @($Run.Logs | Where-Object { $_.StartsWith("daily tests ($Pair) | ") }) }
+        $r = Invoke-LiveChanged @(New-Rec 'crates/agent/src/lib.rs') @{} @{ 'svapna-agent/perf_same' = @(Get-DailyNames 'svapna-agent/perf_same') }
+        foreach ($k in @(@('svapna-agent/p1_4', 2), @('svapna-agent/p2_3', 2))) {
+            $l = @(& $count $r $k[0])
+            if ($l.Count -ne 1 -or $l[0] -notmatch "^daily tests \($([regex]::Escape($k[0]))\) \| $($k[1]) skipped \| $($k[1]) of its $($k[1]) daily tests skipped; they run in the daily full run \(C24\.22\)$") { "364a: $($k[0]) logs '$($l -join ' / ')', expected one line with $($k[1]) skipped" }
+        }
+        $l = @(& $count $r 'svapna-agent/perf_same')
+        if ($l.Count -ne 1 -or $l[0] -cne 'daily tests (svapna-agent/perf_same) | 8 skipped | ran none: all its 8 tests are daily tests, which run in the daily full run (C24.22)') { "365a: perf_same logs '$($l -join ' / ')'" }
+        Test-RunSkips $r 'svapna-agent/perf_same' (Get-DailyNames 'svapna-agent/perf_same') '365a (Q54: the binary runs with eight --skip)'
+        $r = Invoke-LiveChanged @(New-Rec 'crates/agent/tests/perf_same/main.rs') @{} @{ 'svapna-agent/perf_same' = @(Get-DailyNames 'svapna-agent/perf_same') }
+        if (@(& $count $r 'svapna-agent/perf_same') -join '' -notmatch '\| 8 skipped \| ran none: all its 8 tests are daily tests') { "365b: perf_same/main.rs alone logs '$(@(& $count $r 'svapna-agent/perf_same') -join ' / ')'" }
+        $r = Invoke-LiveChanged @(New-Rec 'crates/agent/tests/perf_same/rows.rs') @{} @{ 'svapna-agent/perf_same' = @(Get-DailyNames 'svapna-agent/perf_same') }
+        $l = @(& $count $r 'svapna-agent/perf_same')
+        if ($l.Count -ne 1 -or $l[0] -match 'ran none' -or $l[0] -notmatch '\| 0 skipped \| 0 of its 8 daily tests skipped; .*; 8 run: the change touches their files$') { "365c: rows.rs logs '$($l -join ' / ')', expected 0 skipped and 8 run" }
+        $r = Invoke-LiveChanged @((New-Rec 'crates/agent/tests/p2_2/perf_dirs.rs'), (New-Rec 'crates/winsys/tests/perf_spawn.rs'))
+        $l = @(& $count $r 'svapna-agent/p2_2')
+        if ($l.Count -ne 1 -or $l[0] -notmatch '^daily tests \(svapna-agent/p2_2\) \| 17 skipped \| 17 of its 20 daily tests skipped; they run in the daily full run \(C24\.22\); 3 run: the change touches their files$') { "364b: p2_2 logs '$($l -join ' / ')'" }
+        $l = @(& $count $r $spawn)
+        if ($l.Count -ne 1 -or $l[0] -notmatch '\| 0 skipped \| 0 of its 3 daily tests skipped; .*; 3 run: the change touches their files$') { "364b (Q53): perf_spawn logs '$($l -join ' / ')', expected its count of 0" }
+        $env:SVAPNA_TESTS_FULL = '1'
+        $r = Invoke-LiveChanged @(New-Rec 'crates/agent/src/lib.rs')
+        foreach ($l in (& $dailyLines $r)) { if ($l -notmatch '\| 0 skipped \| .*SVAPNA_TESTS_FULL is 1$') { "364c: with the switch at 1 a target logs '$l'" } }
+        if (-not @(& $dailyLines $r).Count) { '364c (Q53): with the switch at 1 no listed target logs its count of 0' }
+        $env:SVAPNA_TESTS_FULL = $null
+        $script:Mode = 'full'
+        $r = Invoke-RustSteps (Get-Plan $null 'full mode') 'full' $null (Get-LiveCrates) 'full mode'
+        if (@(& $dailyLines $r).Count -or @($r.Lists).Count -or @($r.Skips).Count) { "364d: full mode lists, skips or logs daily tests: $(@($r.Lists) -join ', ') / $((& $dailyLines $r) -join ' / ')" }
+        $script:Mode = 'hook'
+        foreach ($p in @('crates/winsys/src/lib.rs', 'crates/agent/tests/p2_2/perf_dirs.rs')) {
+            $hr = @(New-Rec $p)
+            $r = Invoke-RustSteps (Get-Plan (Get-LiveSelection $hr) '') 'hook' $hr (Get-LiveCrates)
+            if (@(Get-TestCalls $r).Count -or @($r.Lists).Count -or @($r.Skips).Count -or @(& $dailyLines $r).Count) { "366 ${p}: hook mode tests, lists, skips or logs: $($r.Calls -join ' | ') / $($r.Logs -join ' / ')" }
+            if (-not @(Get-ClippyCalls $r).Count) { "366 ${p}: hook mode runs no clippy" }
+        }
+    }
+    finally { $script:Mode = $savedMode; $env:SVAPNA_TESTS_FULL = $savedFull; $script:AppBuild = $savedApp }
+}
+
+Test-Case 'T-P1.0-360/361 (unit, --list)' 'ci.ps1 runs a listed binary with exactly --list --format terse from its crate''s folder and keeps the names of its tests; a call that fails, is missing or lists no test stops the run naming the target (C24.22, Q51, Q52)' {
+    if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
+    $d = New-TempDir 'list'
+    $savedLoc = Get-Location
+    try {
+        $fake = Join-Path $d 'fake.ps1'
+        $log = Join-Path $d 'log.txt'
+        [System.IO.File]::WriteAllText($fake, "[IO.File]::WriteAllText('$($log.Replace("'", "''"))', ((@(`$args) -join ' ') + '|' + (Get-Location).Path))`nforeach (`$l in @(`$env:SVAPNA_FAKE_LIST -split '~' | Where-Object { `$_ })) { `$l }`nexit [int]`$env:SVAPNA_FAKE_CODE`n")
+        $crateDir = Join-Path $d 'crate'
+        [void](New-Item -ItemType Directory -Force -Path $crateDir)
+        function Stop-Ci([string]$Message) { throw "STOP-CI: $Message" }
+        $run = {
+            param([string]$List, [int]$Code, [string]$Exe = $fake)
+            $env:SVAPNA_FAKE_LIST = $List
+            $env:SVAPNA_FAKE_CODE = "$Code"
+            if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
+            $msg = ''
+            $names = @()
+            try { $names = @(Get-ListedTests 'svapna-x/t9' $Exe $crateDir) } catch { $msg = $_.Exception.Message }
+            @{ Names = $names; Stop = $msg; Log = $(if (Test-Path -LiteralPath $log) { [System.IO.File]::ReadAllText($log) } else { '' }) }
+        }
+        $r = & $run "a::x: test~b: test`r~bench_y: benchmark~" 0
+        if ($r.Stop -or ($r.Names -join ',') -cne 'a::x,b') { "the names of 'a::x: test', 'b: test' and a benchmark are '$($r.Names -join ',')' $($r.Stop)" }
+        $args0, $cwd = $r.Log -split '\|', 2
+        if ($args0 -cne '--list --format terse') { "360: the list call got '$args0', expected exactly --list --format terse" }
+        if ($cwd.TrimEnd('\', '/') -cne $crateDir.TrimEnd('\', '/')) { "360: the list call ran in '$cwd', expected the crate's folder $crateDir" }
+        if ((Get-Location).Path.TrimEnd('\', '/') -cne $root.TrimEnd('\', '/')) { "360: the list call left the folder at '$((Get-Location).Path)'" }
+        foreach ($k in @(@('361e/Q52 exit 101 with no output', '', 101, 'failed \(exit code 101\)'), @('Q52 exit 0 with no test', '', 0, 'holds no test'), @('Q52 only a benchmark', 'bench_y: benchmark', 0, 'holds no test'), @('Q52 a list, then exit 101', 'a: test', 101, 'failed \(exit code 101\)'))) {
+            $r = & $run $k[1] $k[2]
+            if ($r.Stop -notmatch '^STOP-CI: ' -or $r.Stop -notmatch 'svapna-x/t9' -or $r.Stop -notmatch $k[3]) { "$($k[0]): '$($r.Stop)', expected a stop naming svapna-x/t9" }
+        }
+        # In a runspace of its own, as in 339b: a surrounding try would turn the missing command into a terminating error, which ci.ps1's loop does not have.
+        $fn = @($fnAsts | Where-Object { $_.Name -eq 'Get-ListedTests' } | ForEach-Object { $_.Extent.Text }) -join "`n"
+        $body = 'Set-StrictMode -Version Latest; $ErrorActionPreference = ''Stop''; $root = $args[2]; function Stop-Ci([string]$Message) { throw "STOP-CI: $Message" }; $n = @(Get-ListedTests ''svapna-x/t9'' $args[0] $args[1]); "names: $($n -join '','')"'
+        $ps = [powershell]::Create()
+        try {
+            $out = @()
+            $errs = @()
+            try { $out = @($ps.AddScript($fn + "`n" + $body).AddArgument((Join-Path $d 'no-such-binary.exe')).AddArgument($crateDir).AddArgument($root).Invoke() | ForEach-Object { "$_" }) }
+            catch { $errs += "$($_.Exception.GetBaseException().Message)" }
+            $errs += @($ps.Streams.Error | ForEach-Object { "$_" })
+            if (-not @($errs | Where-Object { $_ -match '^STOP-CI: .*svapna-x/t9.*failed' }).Count) { "Q52 a missing binary: ci.ps1's Get-ListedTests gives '$($out -join ' / ')', errors '$($errs -join ' / ')', expected a stop naming svapna-x/t9" }
+        }
+        finally { $ps.Dispose() }
+    }
+    finally {
+        Set-Location -LiteralPath $savedLoc
+        $env:SVAPNA_FAKE_LIST = $null; $env:SVAPNA_FAKE_CODE = $null
+        Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Test-Case 'T-P1.0-372/373/385 (unit)' 'full mode runs cargo test --workspace --locked --no-fail-fast with SVAPNA_TESTS_FULL exactly 1 and every other call with the earlier value, which is back after the run, unset included, also after a failed test step; changed and hook mode never set it; changed mode keeps stopping at the first failure (C24.23, C24.24, C24.20, Q57)' {
+    if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
+    $dailyTier = @{ 'svapna-agent' = @{ Targets = @('p2_2'); Covered = @('crates/agent/tests/p2_2/') } }
+    $dailyTests = $liveDailyTests
+    $uc = New-RunCrates
+    $full = 'test --workspace --locked --no-fail-fast'
+    $savedMode = $script:Mode; $savedFull = $env:SVAPNA_TESTS_FULL; $savedApp = $script:AppBuild
+    $shown = { param($v) if ($null -eq $v) { '<unset>' } else { "'$v'" } }
+    try {
+        $script:AppBuild = 'debug'
+        foreach ($k in @(@('372a unset', $null, @()), @('372b 0', '0', @()), @('372c 1', '1', @()), @('372d true', 'true', @()), @('372e unset, the test step fails', $null, @("cargo $full")))) {
+            $env:SVAPNA_TESTS_FULL = $k[1]
+            $script:Mode = 'full'
+            $r = Invoke-RustSteps (Get-Plan $null 'full mode') 'full' $null $uc 'full mode' -FailPairs $k[2]
+            $after = [Environment]::GetEnvironmentVariable('SVAPNA_TESTS_FULL', 'Process')
+            if ((& $shown $after) -cne (& $shown $k[1])) { "$($k[0]): after the run the switch is $(& $shown $after), expected $(& $shown $k[1])" }
+            if ((@($r.Envs | Where-Object { $_.StartsWith("cargo $full :: ") }) -join '|') -cne "cargo $full :: '1'") { "$($k[0]): the test step saw '$(@($r.Envs | Where-Object { $_ -match 'cargo test' }) -join ' | ')', expected '1' once" }
+            $rest = @($r.Envs | Where-Object { -not $_.StartsWith("cargo $full :: ") })
+            if (-not $rest.Count) { "$($k[0]): no other cargo call ran, so nothing shows the switch is off outside the test step" }
+            foreach ($e in $rest) { if (-not $e.EndsWith(" :: $(& $shown $k[1])")) { "$($k[0]): '$e', expected the earlier value $(& $shown $k[1])" } }
+            if ($k[2].Count -and -not @($r.Logs | Where-Object { $_ -match '^stop \| step failed \(exit code 101\): cargo test' }).Count) { "$($k[0]): the failed test step did not stop the run: $($r.Logs -join ' / ')" }
+        }
+        foreach ($sw in @($null, '1')) {
+            $env:SVAPNA_TESTS_FULL = $sw
+            foreach ($m in @('changed', 'hook')) {
+                $script:Mode = $m
+                $recs = @(New-Rec 'crates/agent/src/lib.rs')
+                $r = Invoke-RustSteps (Get-Plan (Get-Selection $recs $uc) '') $m $recs $uc
+                foreach ($e in @($r.Envs)) { if (-not $e.EndsWith(" :: $(& $shown $sw)")) { "373 $m, switch $(& $shown $sw): '$e'" } }
+                if (-not @($r.Envs).Count) { "373 ${m}: no call ran" }
+                $after = [Environment]::GetEnvironmentVariable('SVAPNA_TESTS_FULL', 'Process')
+                if ((& $shown $after) -cne (& $shown $sw)) { "373 ${m}: after the run the switch is $(& $shown $after)" }
+                if (@($r.Calls | Where-Object { $_ -match '--no-fail-fast' }).Count) { "385c ${m}: a call has --no-fail-fast: $($r.Calls -join ' | ')" }
+            }
+        }
+        $env:SVAPNA_TESTS_FULL = $null
+        $script:Mode = 'changed'
+        $r = Invoke-RustSteps (New-TestPlan @() @('svapna-agent/p2_3', 'svapna-daemon/p2_2')) 'changed' @(New-Rec 'crates/agent/src/lib.rs') $uc -FailPairs @('svapna-agent/p2_3')
+        if ((@(Get-RunPairs $r) -join ',') -cne 'svapna-agent/p2_3') { "385c: after agent p2_3 failed, changed mode ran '$(@(Get-RunPairs $r) -join ', ')'" }
+    }
+    finally { $script:Mode = $savedMode; $env:SVAPNA_TESTS_FULL = $savedFull; $script:AppBuild = $savedApp }
 }
 
 # --- P1.2 static checks (docs/specs/p1.2-storage-tests.md) -----------------
@@ -4443,7 +4923,7 @@ Test-Case 'T-L-56' 'the NSIS downloads are recorded and match the pinned CLI (N3
     if ($utilsHash.Success -and -not $cli.ToUpperInvariant().Contains($utilsHash.Groups[1].Value.ToUpperInvariant())) { 'the nsis_tauri_utils hash in versions.md is not the pinned CLI''s' }
 }
 
-# --- Launcher #66 (10 Dec): the install tests in the weekly and manual full runs; T-L-19, T-L-20, T-L-59.
+# --- Launcher #66 (10 Dec): the install tests in the daily and manual full runs (C24.24); T-L-19, T-L-20, T-L-59.
 $launcherStep = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' -and $_.Text -match (Get-ModeRx 'launcher') })
 $launcherEnv = if ($launcherStep.Count -eq 1) { [regex]::Match($launcherStep[0].Text, '(?m)^\s+(\w+):\s*\$\{\{\s*steps\.([\w-]+)\.outputs\.sha\s*\}\}\s*$') } else { $null }
 $launcherBaseId = if ($launcherEnv -and $launcherEnv.Success) { $launcherEnv.Groups[2].Value } else { '' }
@@ -4522,7 +5002,7 @@ function powershell { [IO.File]::WriteAllText($Log, ($args -join "`n")); $global
     }
 }
 
-Test-Case 'T-L-19' 'the launcher install tests run only in the weekly and manual full runs, after the full run passed, against the last passing weekly full run; no NSIS cache (L13, LC2, LC3, LC4, C24.1b, C24.15)' {
+Test-Case 'T-L-19/380' 'the launcher install tests run only in the daily and manual full runs, after the full run passed, against the last passing daily or weekly full run; no NSIS cache (L13, LC2, LC3, LC4, C24.1b, C24.15, C24.24)' {
     $p10 = Read-Text 'docs/specs/p1.0-bootstrap.md'
     if ($p10 -notmatch '(?m)^- \*\*C6 \(launcher L13, LC3\):\*\*.*weekly and manual full runs.*only when launcher files changed') { 'P1.0 lacks the C6 addendum for the conditional bundling step in the weekly and manual full runs' }
     $yml = Read-Text '.github/workflows/ci.yml'
@@ -4568,17 +5048,19 @@ Test-Case 'T-L-19' 'the launcher install tests run only in the weekly and manual
         if ($want) { $kinds["$($st.Vars['github.event_name']) $($st.Vars['github.event.schedule']) skip=$($st.Vars['steps.daily.outputs.skip'])"] = $true }
     }
     $ran = @($kinds.Keys | Sort-Object)
-    foreach ($k in $ran) { if ($k -notmatch "^(workflow_dispatch  skip=|schedule $([regex]::Escape($weeklyCron)) skip=(|false))$") { "the launcher steps run in '$k', outside the weekly run that ran in full and the manual run" } }
+    foreach ($k in $ran) { if ($k -notmatch "^(workflow_dispatch  skip=|schedule $([regex]::Escape($dailyCron)) skip=(|false))$") { "the launcher steps run in '$k', outside the daily full run that ran in full and the manual run" } }
     if (-not ($ran -match '^workflow_dispatch')) { 'the launcher steps never run in a manual run' }
-    if (-not ($ran -match '^schedule')) { 'the launcher steps never run in the weekly run' }
+    if (-not ($ran -match '^schedule')) { 'the launcher steps never run in the daily full run' }
     if ($bs.Text -notmatch '(?m)^\s+shell:\s*powershell\s*$') { 'the baseline step does not run under Windows PowerShell 5.1' }
     if ($bs.Text -notmatch '(?m)^\s+GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}\s*$') { 'the baseline step does not read runs with the workflow''s own token' }
     $script = Get-StepScript $bs
     if (-not $script) { 'the baseline step has no run: | script'; return }
     $runs = { param($List) [pscustomobject]@{ workflow_runs = @($List | ForEach-Object { [pscustomobject]@{ display_title = $_[0]; head_sha = $_[1] } }) } }
     $cases = @(
-        @('the newest weekly full run', (& $runs @(@('CI daily advisory checks', 'a1'), @('CI weekly full run', 'b2'), @('CI weekly full run', 'c3'))), '', 'b2'),
-        @('a manual run and a weekly title in another case are not weekly full runs', (& $runs @(@('CI manual full run', 'd4'), @('ci weekly full run', 'e5'), @('CI weekly full run ', 'f6'))), '', ''),
+        @('380a a daily full run newer than a weekly one', (& $runs @(@('CI daily advisory checks', 'a1'), @('CI daily full run', 'c3'), @('CI weekly full run', 'b2'))), '', 'c3'),
+        @('380b only weekly full runs', (& $runs @(@('CI daily advisory checks', 'a1'), @('CI weekly full run', 'b2'), @('CI weekly full run', 'c3'))), '', 'b2'),
+        @('380c a daily full run, then newer advisory and manual runs', (& $runs @(@('CI daily advisory checks', 'a1'), @('CI manual full run', 'd4'), @('CI daily full run', 'b2'))), '', 'b2'),
+        @('380d near titles, advisory runs and CI only', (& $runs @(@('CI manual full run', 'd4'), @('ci weekly full run', 'e5'), @('CI weekly full run ', 'f6'), @('ci daily full run', 'e6'), @('CI daily full run (old)', 'e7'), @('CI daily full runs', 'e8'), @('CI daily advisory checks', 'a1'), @('CI', 'e9'))), '', ''),
         @('no runs', (& $runs @()), '', ''),
         @('the API fails', $null, 'HTTP 500', '')
     )
@@ -4591,6 +5073,16 @@ Test-Case 'T-L-19' 'the launcher install tests run only in the weekly and manual
             if ($u -notmatch '/repos/o/r/actions/workflows/ci\.yml/runs\?' -or $u -notmatch '[?&]event=schedule(&|$)' -or $u -notmatch '[?&]status=success(&|$)') { "baseline step asks '$u', not this workflow's successful scheduled runs" }
         }
         if ($r.Uris.Count -eq 0) { "baseline step, $($c[0]): it never read the runs" }
+    }
+    $bf = Test-FullRunFilter $script 'display_title'
+    if ($bf) { "380: the baseline's title filter: $bf" }
+    $bfm = [regex]::Match($script, "Where-Object\s*\{[^{}]*\`$_\.display_title\b[^{}]*\}")
+    foreach ($n in @(@('the daily name alone', 0), @('the weekly name alone', 1))) {
+        $neg = $script.Replace($bfm.Value, (Get-FullRunFilterNegatives 'display_title')[$n[1]][1])
+        if (-not $bfm.Success -or $neg -ceq $script) { "380 self-test: could not build the baseline step with $($n[0])"; continue }
+        $missed = $true
+        foreach ($c in @($cases | Select-Object -First 2)) { if (@((Invoke-BaselineStep $neg $c[1] $c[2]).Lines) -cnotcontains "sha=$($c[3])") { $missed = $false } }
+        if ($missed) { "380 self-test: cases 380a and 380b miss a baseline step with $($n[0])" }
     }
     $la2 = Read-Text 'scripts/tests/launcher-la2.ps1'
     if ($la2 -notmatch '\$env:GITHUB_ACTIONS\s+-ne\s+''true''' -or $la2 -notmatch '\$env:RUNNER_ENVIRONMENT\s+-ne\s+''github-hosted''') { 'launcher-la2.ps1 lacks its GitHub-hosted runner guard' }
@@ -4606,6 +5098,91 @@ try {
     . ([scriptblock]::Create($lc[0].Extent.Text))
 }
 catch { $launcherCheckLoadError = $_.Exception.Message }
+
+# Runs the gate step's script with Invoke-RestMethod answering as GitHub would: the runs of $Runs (T title, S sha, C conclusion, E event) that match the asked head_sha, status and event; returns the GITHUB_OUTPUT lines, the summary, the URIs and any error.
+function Invoke-GateStep([string]$Script, $Runs, [string]$Throw = '', [string]$Head = 'hhhh000') {
+    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('svapna-gate-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void](New-Item -ItemType Directory -Force -Path $tmp)
+    $out = Join-Path $tmp 'out.txt'
+    $sum = Join-Path $tmp 'summary.md'
+    $names = @('GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'GITHUB_SHA', 'GITHUB_WORKFLOW_REF', 'GITHUB_API_URL', 'GITHUB_REPOSITORY', 'GH_TOKEN')
+    $saved = @{}
+    foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
+    $uris = New-Object System.Collections.Generic.List[string]
+    try {
+        $env:GITHUB_OUTPUT = $out
+        $env:GITHUB_STEP_SUMMARY = $sum
+        $env:GITHUB_SHA = $Head
+        $env:GITHUB_WORKFLOW_REF = 'o/r/.github/workflows/ci.yml@refs/heads/main'
+        $env:GITHUB_API_URL = 'https://api.invalid'
+        $env:GITHUB_REPOSITORY = 'o/r'
+        $env:GH_TOKEN = 'not-a-token'
+        $sb = [scriptblock]::Create($Script)
+        $err = ''
+        try {
+            & {
+                function Invoke-RestMethod {
+                    param($Uri, $Headers, [switch]$UseBasicParsing)
+                    $uris.Add("$Uri")
+                    if ($Throw) { throw $Throw }
+                    $q = "$Uri"
+                    $sha = [regex]::Match($q, '[?&]head_sha=([^&]*)').Groups[1].Value
+                    $ok = $q -match '[?&]status=success(&|$)'
+                    $sched = $q -match '[?&]event=schedule(&|$)'
+                    $kept = @(@($Runs) | Where-Object { (-not $sha -or $_.S -ceq $sha) -and (-not $ok -or $_.C -ceq 'success') -and (-not $sched -or $_.E -ceq 'schedule') })
+                    [pscustomobject]@{ workflow_runs = @($kept | ForEach-Object { [pscustomobject]@{ display_title = $_.T; head_sha = $_.S; conclusion = $_.C; event = $_.E; html_url = "https://github.example/o/r/actions/runs/$($_.S)"; created_at = '2026-12-21T18:11:00Z' } }) }
+                }
+                & $sb
+            } 6>$null | Out-Null
+        }
+        catch { $err = $_.Exception.Message }
+        $lines = if (Test-Path -LiteralPath $out) { @([System.IO.File]::ReadAllLines($out)) } else { @() }
+        $text = if (Test-Path -LiteralPath $sum) { [System.IO.File]::ReadAllText($sum) } else { '' }
+        @{ Lines = $lines; Summary = $text; Uris = @($uris); Error = $err }
+    }
+    finally {
+        foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $saved[$n], 'Process') }
+        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# T-P1.0-378 (b) and T-P1.0-384: the gate's own script against runs as GitHub's API lists them.
+Test-Case 'T-P1.0-378/384 (unit)' 'the daily full run gate skips only after a successful scheduled run at main''s HEAD titled exactly CI daily full run or CI weekly full run, so the first daily run after the change skips at a HEAD that passed a weekly one; otherwise and on an API failure it runs in full (C24.1, C24.7, C24.24)' {
+    $gate = @($ciSteps | Where-Object { $_.Id -eq 'daily' })
+    if ($gate.Count -ne 1) { 'no gate step with id: daily'; return }
+    $script = Get-StepScript $gate[0]
+    if (-not $script) { 'the gate step has no run: | script'; return }
+    $run = { param([string]$T, [string]$S = 'hhhh000', [string]$C = 'success', [string]$E = 'schedule') [pscustomobject]@{ T = $T; S = $S; C = $C; E = $E } }
+    $adv = & $run 'CI daily advisory checks'
+    $cases = @(
+        @('378b1 a successful CI daily full run', @($adv, (& $run 'CI daily full run')), 'true'),
+        @('378b2/384 a successful CI weekly full run from before the change', @($adv, (& $run 'CI weekly full run')), 'true'),
+        @('378b3 a successful advisory run only', @($adv), 'false'),
+        @('378b4 a successful manual run only', @((& $run 'CI manual full run' 'hhhh000' 'success' 'workflow_dispatch')), 'false'),
+        @('378b5 a failed CI daily full run', @($adv, (& $run 'CI daily full run' 'hhhh000' 'failure')), 'false'),
+        @('378b6 a successful CI daily full run at another commit', @($adv, (& $run 'CI daily full run' 'gggg999')), 'false'),
+        @('378b7 near titles', @((& $run 'ci daily full run'), (& $run 'CI daily full run (old)'), (& $run 'CI daily full runs'), (& $run 'CI weekly full run ')), 'false'),
+        @('378b8 a pre-rename run titled CI', @((& $run 'CI')), 'false'),
+        @('no runs', @(), 'false')
+    )
+    foreach ($k in $cases) {
+        $r = Invoke-GateStep $script $k[1]
+        if ($r.Error) { "$($k[0]): the gate failed: $($r.Error)"; continue }
+        if ((@($r.Lines) -join '|') -cne "skip=$($k[2])") { "$($k[0]): the gate wrote '$(@($r.Lines) -join ' | ')', expected 'skip=$($k[2])'" }
+        if ($k[2] -eq 'true' -and ($r.Summary -notmatch 'skipped' -or $r.Summary -notmatch 'hhhh000' -or $r.Summary -notmatch [regex]::Escape('https://github.example/o/r/actions/runs/hhhh000'))) { "$($k[0]): the summary does not say why the full run was skipped: $($r.Summary)" }
+        if ($k[2] -eq 'false' -and $r.Summary) { "$($k[0]): the summary says '$($r.Summary)' although the full run goes ahead" }
+        foreach ($u in $r.Uris) { if ($u -notmatch '/repos/o/r/actions/workflows/ci\.yml/runs\?' -or $u -notmatch '[?&]head_sha=hhhh000(&|$)') { "$($k[0]): the gate asks '$u', not this workflow's runs at main's HEAD" } }
+    }
+    $r = Invoke-GateStep $script @((& $run 'CI daily full run')) 'HTTP 500'
+    if ($r.Error -or (@($r.Lines) -join '|') -cne 'skip=false') { "the gate does not fail closed on an API error: '$(@($r.Lines) -join ' | ')' $($r.Error)" }
+    $f = [regex]::Match($script, "Where-Object\s*\{[^{}]*\`$_\.display_title\b[^{}]*\}")
+    if (-not $f.Success) { 'self-test: could not find the gate''s title filter'; return }
+    foreach ($n in @(@(0, 1), @(1, 0))) {
+        $neg = (Get-FullRunFilterNegatives 'display_title')[$n[0]]
+        $r = Invoke-GateStep $script.Replace($f.Value, $neg[1]) $cases[$n[1]][1]
+        if ((@($r.Lines) -join '|') -ceq 'skip=true') { "378 self-test: case $($cases[$n[1]][0]) misses a gate with $($neg[0])" }
+    }
+}
 
 Test-Case 'T-L-20 (unit)' 'the launcher-change check: each launcher file counts, other files do not, no baseline counts (L13, LC3, C24.2)' {
     if ($launcherCheckLoadError) { "could not load Test-LauncherChange: $launcherCheckLoadError"; return }
@@ -4688,7 +5265,7 @@ Test-Case 'T-L-59 (unit)' 'ci.ps1 -Mode launcher: no, unreadable, unknown or pre
             elseif ($steps.Count -ne 2 -or $steps[0] -notmatch 'scripts[\\/]build-installer\.ps1' -or $steps[1] -notmatch 'scripts[\\/]tests[\\/]launcher-la2\.ps1') { "${Label}: ran '$($R.Lines -join ' | ')', expected build-installer.ps1 then launcher-la2.ps1" }
             elseif ($steps[0] -notmatch '\|why:\S' -or $steps[1] -notmatch '\|why:\S') { "${Label}: a step has no reason: $($steps -join ' | ')" }
         }
-        $closed = [ordered]@{ 'no baseline' = @('', 'no passing weekly full run'); 'a baseline git does not have' = @('deadbeefdeadbeefdeadbeefdeadbeefdeadbeef', 'not available'); 'a baseline that is not a commit' = @($tree, 'not available'); 'a baseline that is not a revision' = @('not a commit', 'not available'); 'a baseline with no scripts/ci.ps1' = @($noCi, 'predates the launcher install tests'); 'a baseline whose ci.ps1 has no Test-LauncherChange' = @($oldCi, 'predates the launcher install tests') }
+        $closed = [ordered]@{ 'no baseline' = @('', 'no passing scheduled full run'); 'a baseline git does not have' = @('deadbeefdeadbeefdeadbeefdeadbeefdeadbeef', 'not available'); 'a baseline that is not a commit' = @($tree, 'not available'); 'a baseline that is not a revision' = @('not a commit', 'not available'); 'a baseline with no scripts/ci.ps1' = @($noCi, 'predates the launcher install tests'); 'a baseline whose ci.ps1 has no Test-LauncherChange' = @($oldCi, 'predates the launcher install tests') }
         foreach ($label in $closed.Keys) {
             $r = Invoke-LauncherMode $repo $closed[$label][0]
             & $runsBoth $r $label
