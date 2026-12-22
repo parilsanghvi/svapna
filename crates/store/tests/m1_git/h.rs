@@ -519,12 +519,17 @@ pub fn feed(cmd: &mut Command, input: &[u8]) -> Output {
     child.wait_with_output().expect("output")
 }
 
+/// A path with `\` throughout, as a Windows caller gives it.
+pub fn windows(path: &Path) -> PathBuf {
+    PathBuf::from(path.display().to_string().replace('/', "\\"))
+}
+
 /// A folder junction, which needs no special right.
 pub fn junction(link: &Path, target: &Path) {
     let made = Command::new("cmd")
         .args(["/c", "mklink", "/J"])
-        .arg(link.display().to_string().replace('/', "\\"))
-        .arg(target)
+        .arg(windows(link))
+        .arg(windows(target))
         .output()
         .expect("mklink");
     assert!(made.status.success(), "{made:?}");
