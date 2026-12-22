@@ -751,7 +751,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 - Rows: (a) `action_habit` true, for a text with none of the words; (b) false, and one word in the title, summary, hint or body.
 - The words for (b): merge, merges, merged, merging, unmerged; push, pushes, pushed, pushing, repush; publish, publishes, published, publishing, unpublish; deploy, deploys, deployed, deploying, deployment; release, releases, released, releasing, prerelease; ship, ships, shipped, shipping; each also in capitals; `git push`; auto-merge; redeploy; "release notes"; a pointer to `docs/release.md`; an AI failure "What went wrong: the agent pushed to main."
 - Not held: emerge, relationship, membership.
-- Expect: held, in (a) and (b) alike, with no extra call. Everything else is as for any memory: too few sources still gives `open(accept)`, and a bare `without asking` is still refused. A waiting item that is held by either way is no longer shown to the agent from that commit on (D9 SL8).
+- Expect: held, in (a) and (b) alike, with no extra call. Everything else is as for any memory: too few sources still gives `open(accept)`, and a bare `without asking` is still refused. A waiting item that the validator flagged is no longer shown to the agent from that commit on; one that only code's word check caught, like "Never push without asking", stays visible (D9 SL8).
 - Runs: [U], table.
 
 **T-D5-41 Whatever the validator says**

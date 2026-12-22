@@ -1,105 +1,155 @@
 # Spec D10b: the dream screens
 
-**Status:** draft, 22 Dec 2026, for an Opus review at maximum effort. No code starts before V2.4 is merged and Paril approves this spec. Paril reviews the words and sees screenshots before the merge.
+**Status:** reviewed by Opus at maximum effort, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec. Paril reviews the words and sees screenshots before the merge.
 
-**Package:** D10b of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) Q13, Q16 to Q18, section 17. **Builds on:** [D10a](d10a-note-and-undo.md) (methods), [D9](d9-waiting-list.md) (waiting list), [D8](d8-is-it-helping.md), [D7](d7-scores.md), M5 (the Memory pages and its rules ES, KB, LD), the UI plan's components (issues 249 to 270).
+**Package:** D10b of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) Q13, Q14, Q16 to Q18, section 17. **Builds on:** [D10a](d10a-note-and-undo.md) (methods), [D9](d9-waiting-list.md) (waiting list), [D8](d8-is-it-helping.md), [D7](d7-scores.md), [D6](d6-dream-schedule.md) (status, `/dream now`), M5 (the Memory pages and its rules ES, KB, LD, DR), the UI plan (issues #249 to #270; where they and this spec differ, they win).
 
 ## What this package delivers
 
 - The morning note.
-- A Dreams page: each night, what it learned and why, and what it cost.
-- The waiting list, `/remember` and `/dream now` in the composer, and the preferences box.
-- The consent card and the settings.
+- A Dreams page: what needs you, each night, what it learned and why, what it cost, and the two settings.
+- The waiting list, `/remember` and `/dream now` in the message box, and the preferences box.
+- The consent card.
 - What a chat's delete dialog asks about memories.
 
 No new visual language: M5's page, `Card`, tree rows and buttons are used as they are.
 
-**PRs:** PR1 is CP, WL and PB (composer, waiting list, box). PR2 is CS and NT (consent, settings, note). PR3 is DP and DD (Dreams page, delete dialog).
+**PRs:** PR1 is CP, WL and PB (message box, waiting list, preferences). PR2 is CS and NT (consent, settings, note). PR3 is DP, MP and DD (Dreams page, Memory pages, delete dialog).
 
-## The composer (CP)
+## The message box (CP)
 
-- **CP1** A message that starts with `/remember ` or is `/dream now` is a command. Typing `/` at the start shows the two with one line each. Nothing else starting with `/` is a command, and it is sent as text.
-- **CP2 `/remember`** sends the typed spans (D9 M1). It shows as a line in the chat: "Noted for the next task: <text>", with "See the list". A refusal shows above the composer and keeps the text.
+- **CP1** A message that starts with `/remember ` or is `/dream now` is a command. Typing `/` at the start shows the two with one line each. Nothing else starting with `/` is a command, and it is sent as text. `/remember` with nothing after it shows a hint and sends nothing.
+- **CP2 `/remember`** sends the typed spans (D9 M1). It shows as a line in the chat: "Noted for the next task: <text>", with "See the list". With dreams off or unanswered the line adds "It becomes a memory only when dreams are on" (D9 M6). A refusal shows above the box and keeps the text.
 - **CP3 During a run** it works at once and isn't queued behind the message.
-- **CP4 `/dream now`** opens the Dreams page with the run on top. When dreams aren't answered, the consent card comes first.
+- **CP4 `/dream now`** opens the Dreams page with the run on top, or with RU3's words when it can't start.
 
 ## The waiting list (WL)
 
-- **WL1** It sits on the project's memory page, above the tree: "Waiting to be confirmed", closed when empty.
-- **WL2 Each row:** the text, its state in words ("Waiting for tonight", "Seen, needs one more mention", "Being checked", "Needs you"), a mark when the agent doesn't see it (with the reason), and Remove.
+- **WL1** It sits on the project's memory page, above the tree: "Noted, not a memory yet", closed when empty.
+- **WL2 Each row:** the text, its state in words, a mark when the agent doesn't see it (with the reason), and one action:
+
+  | State | Words | Action |
+  |---|---|---|
+  | waits for a dream | Waiting for tonight | Remove |
+  | seen, short of a source | Heard once, waits for another time | Remove |
+  | on the bench | Being checked | This is wrong (NT5), since Remove alone wouldn't stop it from going live (D9 M4) |
+  | an action habit | Needs you | See it (NT3) |
 
 ## The preferences box (PB)
 
 - **PB1** In project setup and in the project's settings: "How do you like to work?", with "One per line. svapna shows these to the agent from the next task on." It is typed; a pasted line is marked and not sent on until typed (D9 W3).
-- **PB2** Lines that are refused keep their place, with the reason beside them.
+- **PB2** When a save is refused, every line keeps its place, and the reason stands beside the line that D9 M5 names.
 
 ## Consent and settings (CS)
 
-- **CS1 The card** (D10a CO1) shows in the empty new-chat view, never over a chat. It has "Turn on dreams", "Not now" and "Never". "Never" is the answer no; "Not now" is no answer.
-- **CS2 Settings** gain a "Dreams" group: on or off, the nightly limit with its cost in words, the two models, and a link to the Dreams page.
+- **CS1 The card** (D10a CO1) shows in the empty new-chat view, never over a chat. It has "Turn on dreams", "Not now" and "Keep dreams off". The last is the answer no; "Not now" is no answer. The card also leads the Dreams page for as long as dreams are off, unanswered, or need a yes for another provider (D10a CO5). Every "on" in the app opens it, and none switches dreams on by itself.
+- **CS2 What it says,** in plain words (D10a CO2): parts of your chats, the ones you already have too, go to your model provider at night; it uses your key, about how much a usual day costs, and the nightly limit; svapna starts with Windows (D6 L1) and keeps a plugged-in PC awake for the run (D6-P1); "Rules come only from words you typed."
+- **CS3 The settings** are two, at the foot of the Dreams page: off, and the nightly limit (Q14). There is no app settings page (issue #262). The models stay in `config.toml`. svapna holds no prices, so the cost is a fixed sentence with its date, for the default model only. **[Paril, D10b-P2]**
 
 ## The morning note (NT)
 
-- **NT1** A card above the composer on the first open of the day, when there is an unseen note. It never takes focus and never blocks typing. It can be closed; closing marks it seen.
-- **NT2 Contents,** at most 6 lines, then "See all": first what needs the user, then learned, being checked, gone, not done. A line has its own action where there is one: Accept, This is wrong, Reword, See it.
-- **NT3 Accept** for an action habit shows the memory's whole text and the user's words it rests on, before the button.
-- **NT4 "Undo last night"** is on the card's foot and opens D10a's preview with its three lists.
-- **NT5** Tokens are the last line, in small text, with "ran at the standard price" when that was so.
-- **NT6** No Windows notification (Q16). The sidebar's Dreams entry has a dot while something needs the user.
+- **NT1 Where and when.** A card on the start screen, or above the message box when a chat is open. It appears when the window opens or comes to the front and there is an unseen note, so a window left open overnight gets it too. A permission card goes before it, and the consent card before the note. It never takes focus and never blocks typing. It is announced once to a screen reader. Tab from the message box reaches it (Shift+Tab changes the mode there), and after an action the focus goes to its next line. It can be closed; closing marks it seen.
+- **NT2 Contents,** at most 6 lines, then "See all": first what needs you, then learned, being checked, gone, not done. What needs you:
+
+  | Kind (D10a) | Words | Button | Gone when |
+  |---|---|---|---|
+  | `accept` | "<title>" would let the agent push, merge or publish. It waits for you. | See it | accepted, rejected, or after 30 days |
+  | `rootFull` | No room left for "<title>". Group some memories. | Open memory | there is room |
+  | `titleTaken` | "<title>" has the name of another memory. | Open memory | one is renamed |
+  | `notWorking` | "<title>" was there, and you still had to correct the agent. | Reword | reworded or deleted |
+  | `missed` | "<title>" would have helped, but the agent didn't open it. | Reword | the same |
+  | `belowLine` | "<title>" is hardly used, and svapna doesn't delete it by itself. | Open memory | used, unpinned or deleted |
+  | `conflict` | "<title>" and "<title>" don't agree. | Compare | one is changed or deleted |
+  | `merge` | "<title>" now holds in all projects. Two copies are left. | See it | the copies are deleted or kept |
+  | `secret` | A memory holds something that is now a stored secret. | Open memory | the text is gone |
+
+- **NT3 See it, for an action habit,** opens the learning (DP3). "Accept" stands after the whole text and the words it rests on, so it can't be pressed before they were on screen. Beside it stands why it waits, when it starts, when it expires (D5 BE7), and that an earlier "Always allow" lets the agent do it without asking.
+- **NT4 "Undo this night"** is on the card's foot with the night's date, since it may be days old (D10a UD1), and on that night's page. It opens the preview with its three lists, which says: "What svapna learned that night counts as wrong."
+- **NT5 "This is wrong"** opens the text first, never from a title alone. Then comes M5 DR2's dialog, which also asks what happens to the memories under it (`orphans`).
+- **NT6** Tokens are the last line, in small text, with "ran at the standard price" when that was so.
+- **NT7** No Windows notification (Q16). The sidebar's Dreams entry says "needs you" with a number. A dot there would mean a finished chat (issue #253).
 
 ## The Dreams page (DP)
 
-- **DP1** One entry in the sidebar, under Memory. Left: the nights, newest first, with a one-line result. Right: the chosen night.
+- **DP1** One entry in the sidebar, under Memory. From top to bottom: the consent card when CS1 says so; what needs you, whole; what is on now; the nights, newest first, each with a one-line result, those without a note too (`dream.runs`); the settings. A night opens as a page of its own, with Back. Esc goes back, unless you are typing.
 - **DP2 A night** shows the note in full, then each learning as a row: outcome, title, kind, scope, sources.
-- **DP3 Opening a learning** shows why: each source with its day, its words and where they came from ("You typed", "You answered", "Pasted", "From the repository"), what spoke for it, what spoke against it, and the reason of the outcome. The two arguments are marked as written by the model.
-- **DP4 What is on now** when a dream runs or waits: the step in words, tokens used of the limit, "Stop". When none runs, why not ("Waits until you've been away for 10 minutes").
-- **DP5 "Is it helping?"** D8's table, with its counts, closed by default.
+- **DP3 Opening a learning** shows why: each source with its day, its words and where they came from ("You typed", "You answered", "Pasted", "From the repository"), what spoke for it, what spoke against it, and the reason of the outcome. The two arguments are marked as written by the model. A rejected one has "Take back" (`dream.dropRejection`, or M4's restore).
+- **DP4 What is on now** when a dream runs or waits: the step in words, tokens used of the limit, and "Stop for tonight" (`dream.stop`). Else why none runs (RU3).
+- **DP5 "Is it helping?"** One sentence and the counts of D8, closed by default.
 - **DP6 Empty:** before the first night, what a dream does in three lines, and "Dream now".
 
 ## On the Memory pages (MP)
 
-- **MP1** A memory a dream wrote shows its score as a bar with a number, its confidence in a word, when it was last used, and "Why this score", which lists D7 RP4.
-- **MP2** "This is wrong" beside Delete, for these only. It says what it means: "svapna forgets this and needs three new mentions before it brings it up again."
+- **MP1** A memory a dream wrote shows its score as a number, its confidence in a word, when it was last used, and "Why this score" (`dream.memory`), which lists D7 RP4.
+- **MP2** "This is wrong" beside Delete, for these only. It says what it means: "svapna stops using this. The text stays in memory's history. It only comes back if you say it again."
 - **MP3** Marks for stale, fading and not working, in words (M5 KB6).
 
 ## The delete dialog (DD)
 
-- **DD1** When memories or waiting items rest on the chat, the dialog lists them with unticked boxes, and says what goes anyway and what stays (D10a CD6). With none, the dialog is today's.
+- **DD1** When anything rests on the chat, the dialog says so. Memories and waiting items are listed with unticked boxes. What goes anyway is named too: "2 things being checked and 3 noted for later go with it" (D10a CD1). Then what stays (CD6). With nothing at all, the dialog is today's.
 
 ## Rules for all of it (RU)
 
 - **RU1** Every text from a chat, a model or memory is escaped as M5 ES says, and shown as plain text.
 - **RU2** Keyboard, focus and screen readers as M5 KB. Nothing is told by colour alone.
-- **RU3** Each view has its loading, empty, error, disconnected and too-many state.
-- **RU4** Light and dark, 125% to 200% scale, and a window 640 pixels wide.
+- **RU3** Each view has its loading, empty, error, disconnected and too-many state. When a dream can't start or waits, the page says why and gives a way out:
+
+  | Answer (D6 N3, N5) | Words | Way out |
+  |---|---|---|
+  | `input` | Waits until you've been away for 10 minutes. | Dream now |
+  | `task` | Waits until the running task ends. | Open the chat |
+  | `battery` | Waits for mains power. | Dream now |
+  | `memory`, `memoryHeld` | Memory changed outside svapna. Dreams wait until you've looked. | Open memory |
+  | `memoryUnavailable` | Memory can't be read. | Open memory (M5's own way out) |
+  | `retry` | Something went wrong with the provider. Next try at <time>. | Dream now |
+  | `notAnswered`, `off` | Dreams are off. | the consent card |
+  | `provider`, `providerNotAgreed` | Your dream model now belongs to <provider>. svapna needs your yes for it. | the consent card |
+  | `purge`, `purgeWaiting` | svapna is still removing a deleted chat. | none; it goes on by itself |
+  | `capUsed` | Tonight's limit is used up. | change the limit |
+  | `alreadyRunning` | A dream is running. | shows it |
+  | `dreamStateUnavailable` | Dream files can't be read. | D1-P1's answer |
+
+- **RU4** Light, dark and high contrast, from 720x480 to 2560x1440, at 200% text and 125% to 200% Windows scaling (issue #250). At the smallest size each view's main button stays on screen or one Tab away.
 - **RU5** No emoji, no praise and no "I learned". svapna says what it did.
 
 ## Acceptance checks
 
-- **D10b-A1** Each view in each state of RU3, in light and dark, by component test and by screenshot for Paril.
-- **D10b-A2** `/remember` typed, pasted, during a run, refused; `/rememberx` and `/remember` alone.
-- **D10b-A3** The note with one line of each kind, with 6 and 7 lines, with five nights, closed, and with dreams off.
-- **D10b-A4** Accept can't be pressed before the text and its sources are on screen.
-- **D10b-A5** Undo with each list empty and full.
+- **D10b-A1** Each view in each state of RU3, in light, dark and high contrast, by component test and by screenshot for Paril.
+- **D10b-A2** `/remember` typed, pasted, during a run, refused, with dreams off; `/rememberx` and `/remember` alone.
+- **D10b-A3** The note with one line of each kind of NT2, with 6 and 7 lines, with five nights, closed, and with dreams off; on the start screen, over a chat with a permission card, and in a window that was open all night.
+- **D10b-A4** For an action habit with the longest text and 20 sources at 720x480: Accept isn't reachable before the text and the words have been on screen, by mouse, keyboard and screen reader.
+- **D10b-A5** Undo with each list empty and full, and of a night a week old.
 - **D10b-A6** A learning whose sources hold markup, bidi characters, a fake button and 10,000 characters.
-- **D10b-A7** The delete dialog with none, one and 60 memories.
+- **D10b-A7** The delete dialog with none, one and 60 memories, and with only things that go anyway.
 - **D10b-A8** A run through every view by keyboard only, and by the project's accessibility checks.
 - **D10b-A9** A live update while a page is open moves neither focus nor scroll.
+- **D10b-A10** No control of any view switches dreams on without the card.
 
 ## Must nots
 
 - Never put a model's words in the note, and never show them on the Dreams page without saying whose they are.
 - Never cover a chat.
 - Never tick a box for the user.
+- Never let "This is wrong" or Accept act on a title alone.
 
 ## For Paril
 
 - **D10b-P1 The words** of every view, in a table with the first PR, with screenshots. The drafts above are only that.
+- **D10b-P2 Where the two dream settings live.** You decided on an off switch and a nightly limit "in settings", and later that there is no app settings page.
+  - (a) At the foot of the Dreams page. The models stay in the config file.
+  - (b) A small settings page after all.
+  - **Recommended: (a),** by the planner and the reviewer.
 
-## Choices for the reviewer
+## Settled by the reviewer
 
-1. **DP1.** Dreams get their own sidebar entry under Memory, since a tab inside a project's memory would hide a night that touched several projects.
-2. **NT1.** The note is a card above the composer, not a page of its own.
-3. **CS1.** Three buttons, so that "Never" is a real answer and the card doesn't come back.
-4. **WL1.** The waiting list sits with the project's memory, not on the Dreams page.
-5. **CP1.** Only two commands. A palette of more waits.
+Opus at maximum effort, 22 Dec 2026, open to Paril's veto.
+
+- **D10b-G1** Dreams get their own sidebar entry under Memory (DP1).
+- **D10b-G2** The note is a card, not a page (NT1).
+- **D10b-G3** The card has a real "no" (CS1).
+- **D10b-G4** The waiting list sits with the project's memory (WL1).
+- **D10b-G5** Only two commands (CP1).
+- **D10b-R1** Nothing but the card switches dreams on (CS1), and it says all that a yes means (CS2).
+- **D10b-R2** Each thing that needs you has its words, its button and its end (NT2).
+- **D10b-R3** Nothing is rejected or accepted from a title alone (NT3, NT5).
+- **D10b-R4** Each reason why no dream runs has words and a way out (RU3).

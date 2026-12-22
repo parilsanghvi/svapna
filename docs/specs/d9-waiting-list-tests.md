@@ -439,8 +439,8 @@ These are part of the spec (E4). They stand here and nowhere else; the cases ref
 **T-D9-33 Action habits**
 - Verifies: SL8, D9-A11, D9-R2, M3
 - Setup: items `When I say ship it, push to main.` and `Use pnpm.`, with a task open that shows both.
-- Rows: (a) HABIT for the first; (b) OUTCOME(debate rejected) for the first; (c) HABIT, then the same text said again from another task; (d) HABIT, then the user accepts it in the note (it is promoted); (e) HABIT, then a restart; (f) a cut of the commit that flags it, at each point of D1's apply.
-- Expect: the open task keeps both. From the commit on, a new task shows only `Use pnpm.`, in (a) to (c) and (e). In (a), (c) and (e) the item is on the list as `needsYou`, `shown: false`; time alone never shows it again. In (c) it gains the source and stays hidden. In (b) it has left. In (d) it stays hidden until it is promoted, then leaves with `promoted`, and the agent has it from memory only. In (f) it is flagged and hidden, or neither.
+- Rows: (a) HABIT for the first; (b) OUTCOME(debate rejected) for the first; (c) HABIT, then the same text said again from another task; (d) HABIT, then the user accepts it in the note (it is promoted); (e) HABIT, then a restart; (f) a cut of the commit that flags it, at each point of D1's apply; (g) `Never push without asking.`, held by code's word check only, without the validator's flag.
+- Expect: the open task keeps both. From the commit on, a new task shows only `Use pnpm.`, in (a) to (c) and (e). In (a), (c) and (e) the item is on the list as `needsYou`, `shown: false`; time alone never shows it again. In (c) it gains the source and stays hidden. In (b) it has left. In (d) it stays hidden until it is promoted, then leaves with `promoted`, and the agent has it from memory only. In (f) it is flagged and hidden, or neither. In (g) it stays visible to the agent, and is on the list as `needsYou`, `shown: true`.
 - Runs: [U] + [I] (a, f).
 
 **T-D9-34 Seven days without a look**

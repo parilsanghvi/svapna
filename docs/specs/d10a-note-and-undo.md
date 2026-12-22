@@ -22,7 +22,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
 - **NO2 What it holds,** each part left out when empty:
   - **learned:** memories that went live, with kind and scope;
   - **being checked:** what is on the bench, and how many active days it still has to wait;
-  - **needs you:** action habits to accept; root full (D3 PL8); not working and missed (D7 RP1, RP2); pinned or own memories below the line; a conflict; the merge of a user memory (D5 US4); a memory that holds a value now known as a secret;
+  - **needs you:** action habits to accept; root full (D3 PL8); a title that is taken (D5 BE3); not working and missed (D7 RP1, RP2); pinned or own memories below the line; a conflict; the merge of a user memory (D5 US4); a memory that holds a value now known as a secret;
   - **gone:** deleted, hidden as stale, dropped because its file was changed (D3 OPS4), or left the waiting list, with the reason; and what came up again after the user rejected it (Q10);
   - **not done:** budget used up, chat parts skipped (D4 RD6), memory on hold, provider refused, skeptic on the same model (S26);
   - **cost:** tokens in and out, by model, and how many ran at the standard price.
@@ -34,7 +34,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
 ## Consent and settings (CO)
 
 - **CO1 The question** (Q13) is asked once, when both hold: `dreams.enabled` isn't set, and the user has 3 finished tasks (onboarding, discarded and abandoned ones don't count). `dream.consent { enabled, providers }` answers it. Closing the card (`dream.consentClosed`) isn't an answer; it comes back the next day, and is shown three times in all. Unanswered after that means off. **[Paril, D10a-P2]**
-- **CO2 What the card must say:** that svapna sends parts of your chats to your model provider at night, uses your key, what it costs on a usual day, the nightly limit, and that nothing is learned without your own typed words. Its words are Paril's. **[Paril, D10a-P1]**
+- **CO2 What the card must say:** that svapna sends parts of your chats to your model provider at night, uses your key, what it costs on a usual day, the nightly limit, that svapna then starts with Windows and keeps a plugged-in PC awake for the run (D6 L1, P4), and that rules come only from words you typed. Its words are Paril's. **[Paril, D10a-P1]**
 - **CO3 Settings:** on or off, the nightly token limit, the dream model and the skeptic's model. Starting with Windows follows dreams (D6 L1). `dream.settings` reads them, `dream.setSettings` writes them to `config.toml` as P1.2 C does.
 - **CO4 Nothing is sent without the card's yes.** Only `dream.consent` sets `enabled` to true; `dream.setSettings` can switch dreams off, never on. No call with the role `dream` or `dreamSkeptic` is made unless `enabled` is true at that moment and CO5 holds. `enabled = true` typed into the file without a stored yes counts as not answered.
 - **CO5 The yes names the providers** the card showed. It is stored with them, and they are checked at each request. A dream or skeptic model of another provider is refused until `dream.consent` is given again for it, since it sends chats to someone the user never agreed to.
@@ -46,7 +46,10 @@ Everything the user can see of a dream and do about it, as daemon methods.
   | Method | Does |
   |---|---|
   | `dream.notes { before?, limit }` | notes, newest first |
+  | `dream.runs { before?, limit }` | all runs, those without a note too, each with its end and tokens |
   | `dream.run { run }` | one run: its trace lines and what became of each |
+  | `dream.memory { id }` | a memory's score, last use and D7 RP4's history |
+  | `dream.stop` | ends the model steps of tonight's run as D6 B7 does; the night counts as finished |
   | `dream.items { projectId? }` | candidates, rejections and benched memories with their evidence |
   | `dream.reject { id, orphans? }`, `dream.dropRejection { id }` | RJ |
   | `dream.accept { id }` | releases an action habit (AC) |

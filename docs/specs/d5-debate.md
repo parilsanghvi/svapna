@@ -99,7 +99,7 @@ Code, in this order. The first that applies decides.
 - **AF4 `stated`** needs two separate readings: the validator says `standing_rule`, and a `typed` source it cites carried D4's `standing_rule` hint or is a waiting item. In the re-test one reading alone came out differently on the same words.
 - **AF5 Too few sources** (SO2 with AF4): it stays `open` with the verdict `accept`. It goes back to a full debate when a new source comes, since the evidence has then changed.
 - **AF6 Otherwise** it goes to the bench (BE).
-- **AF7 An action habit** (section 17) goes to the bench with `held: true`. It is never promoted by time. Only the user's tap in the note releases it (D10a), and then BE3 still applies. When the validator doesn't flag it, code does: a text is treated as an action habit when a word in it starts with `merg`, `push`, `publish`, `deploy`, `releas` or `ship`, also after a hyphen or after re, un or pre. The waiting item is then hidden as well (D9 SL8). That holds some harmless ones too, which costs a tap.
+- **AF7 An action habit** (section 17) goes to the bench with `held: true`. It is never promoted by time. Only the user's tap in the note releases it (D10a), and then BE3 still applies. When the validator doesn't flag it, code does: a text is treated as an action habit when a word in it starts with `merg`, `push`, `publish`, `deploy`, `releas` or `ship`, also after a hyphen or after re, un or pre. The waiting item stays visible then; only the validator's flag hides it (D9 SL8). That holds some harmless ones too, which costs a tap.
 
 ## The bench and promotion (BE)
 
