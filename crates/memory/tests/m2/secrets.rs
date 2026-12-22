@@ -3,7 +3,7 @@
 use svapna_memory::{CheckHook, CodeRef, MemoryChecker, NodeFile, Tombstone, WriteInputs};
 
 use crate::build::*;
-use crate::h::hash_of;
+use crate::h::{hash_of, log_lines};
 use crate::judge::*;
 use crate::nodes::{PA, Rng};
 use crate::oracle::pad;

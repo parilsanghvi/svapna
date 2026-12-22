@@ -11,8 +11,7 @@ use svapna_store::git::modes::GitError;
 use crate::build::*;
 use crate::co::{at, on_branch, with_symbol};
 use crate::fake::*;
-use crate::h::Lab;
-use crate::judge::log_lines;
+use crate::h::{Lab, log_lines};
 use crate::nodes::Rng;
 use crate::resolver::assert_all_unchecked;
 

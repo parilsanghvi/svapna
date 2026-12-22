@@ -38,6 +38,11 @@ pub fn assert_test_root(path: &Path) {
     );
 }
 
+/// Whether `SVAPNA_TESTS_FULL` is exactly `1`: full strength, which checks the upper time limits (C24.23).
+pub fn full() -> bool {
+    std::env::var("SVAPNA_TESTS_FULL").as_deref() == Ok("1")
+}
+
 /// A fresh, unique temp folder, deleted on drop (best effort).
 pub struct TempDir {
     pub path: PathBuf,

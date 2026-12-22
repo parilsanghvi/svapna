@@ -1,10 +1,10 @@
-//! What a drive letter stands for (M1 G8, T-M1-187, 188).
+//! What a drive letter stands for (M1 G8, T-M1-188, 193).
 #![expect(clippy::disallowed_methods, reason = "tests start `subst`")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use svapna_winsys::fsinfo::{Drive, drive};
+use svapna_winsys::fsinfo::{Drive, drive, final_path};
 
 /// The letters no drive uses, from Windows' own list, which asks no drive.
 fn free() -> Vec<char> {
@@ -45,7 +45,7 @@ impl Drop for Subst {
     }
 }
 
-/// T-M1-187, 188: a disk, a letter for a folder, and everything else are told apart, in either case.
+/// T-M1-188, 193: a disk, a letter for a folder, and everything else are told apart, in either case.
 #[test]
 fn each_kind_of_letter() {
     let system = std::env::var("SystemDrive").expect("SystemDrive");
@@ -60,8 +60,9 @@ fn each_kind_of_letter() {
         panic!("too few free letters: {free:?}")
     };
     assert_eq!(drive(a), Drive::Other);
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("m1 drive");
+    let folder = std::env::temp_dir().join(format!("svdrive {}", std::process::id()));
     std::fs::create_dir_all(folder.join("in")).expect("folder");
+    let folder = final_path(&folder).expect("its long name");
     let first = Subst::new(a, &folder);
     assert_eq!(drive(a), Drive::Folder(folder.clone()));
     assert_eq!(drive(a.to_ascii_lowercase()), Drive::Folder(folder.clone()));

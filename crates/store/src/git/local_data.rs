@@ -226,10 +226,11 @@ impl Look<'_> {
         }
         let mut out = Vec::new();
         for home in homes()? {
-            if !Path::new(&home).is_absolute() {
+            let base = PathBuf::from(&home);
+            if !base.is_absolute() {
                 return Err(Stop);
             }
-            out.extend(self.targets(&[], &format!("{home}{rest}"))?);
+            out.extend(self.targets(&[base], &format!("{home}{rest}"))?);
         }
         Ok(out)
     }

@@ -10,7 +10,7 @@ use svapna_memory::{
 use crate::build::*;
 use crate::co::*;
 use crate::fake::*;
-use crate::h::{far, within};
+use crate::h::{far, log_lines, within};
 use crate::judge::*;
 use crate::lab::*;
 use crate::secrets::RV1;

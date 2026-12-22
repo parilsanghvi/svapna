@@ -423,7 +423,7 @@ Temporary svapna homes and fixture repos. No model calls and no network.
   - Two requests at once for the same project and memory commit run one check. With another commit, the second waits its turn. One waiter cancelling doesn't stop the other's check.
   - ST8's and CK8's bounds hold, and a hung git gives `unchecked { timedOut }` within the total bound.
 - **M2-A10 Rendering.** The goldens are M3-A1's and M3-A10's files, shared. `render_entries` equals `render_entry` of each target, joined. A `</memory-node>` in a body can't close the block. Evidence never appears. A `conflicts` link from another project, or from a benched node, never appears.
-- **M2-A11 With M1.** M1's write, acknowledge, probe and start cases pass with M2's hook in place of the stub, on fixtures M2 accepts. The M1 cases that test what M1 alone allows keep the stub: those that need a tab in a title (`N-FULL`), nodes M2 refuses (T-M1-53), a tombstone with no node (T-M1-30) and a tombstone removed with no node (T-M1-56). The tests doc lists them (T-M2-111).
+- **M2-A11 With M1.** M1's write, acknowledge, probe and start cases pass with M2's hook in place of the stub, on fixtures M2 accepts. The M1 cases that test what M1 alone allows keep the stub: those that need a tab in a title (`N-FULL`), nodes M2 refuses (T-M1-53), a tombstone with no node (T-M1-30) a tombstone removed with no node (T-M1-56), nodes over M2's size limits (T-M1-176), a tree with no root (T-M1-178), a relink that leaves an orphan (T-M1-110) and a node removed with nothing in its place (T-M1-100). The tests doc lists them (T-M2-111).
 
 ## Contradictions and gaps in the sources
 

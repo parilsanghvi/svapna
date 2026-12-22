@@ -49,11 +49,11 @@ pub fn real_git() -> PathBuf {
 /// Git for Windows' own binary beside the launcher, or the launcher when it isn't there.
 pub fn real_inner() -> PathBuf {
     let located = real_git();
-    located
-        .ancestors()
-        .nth(2)
-        .map(|root| root.join("mingw64").join("bin").join("git.exe"))
-        .filter(|p| p.is_file())
+    let install = located.ancestors().nth(2).expect("an install folder");
+    ["ucrt64", "mingw64"]
+        .map(|system| install.join(system).join("bin").join("git.exe"))
+        .into_iter()
+        .find(|inner| inner.is_file())
         .unwrap_or(located)
 }
 
@@ -319,7 +319,7 @@ pub struct Spy {
 /// One logged git call.
 #[derive(Debug, Clone)]
 pub struct Logged {
-    /// `cmd` or `inner`.
+    /// `cmd`, `inner` or `ucrt64`.
     pub name: String,
     pub args: Vec<String>,
     pub sub: String,
@@ -331,11 +331,17 @@ pub struct Logged {
 
 impl Spy {
     fn dir(&self, name: &str) -> PathBuf {
-        if name == "cmd" {
-            self.root.join("cmd")
-        } else {
-            self.root.join("mingw64").join("bin")
+        match name {
+            "cmd" => self.root.join("cmd"),
+            "ucrt64" => self.root.join("ucrt64").join("bin"),
+            _ => self.root.join("mingw64").join("bin"),
         }
+    }
+
+    /// Adds the inner binary where Git for Windows has it since 2.56, logged as `ucrt64`.
+    pub fn add_ucrt64(&self) -> PathBuf {
+        self.install("ucrt64", &real_inner());
+        self.dir("ucrt64").join("git.exe")
     }
 
     fn install(&self, name: &str, git: &Path) {
@@ -719,7 +725,10 @@ pub fn assert_gk(lab: &Lab, call: &Logged, repo: &Path, global: GlobalConfig) {
     assert_eq!(pairs, want, "{call:?}");
     assert_eq!(
         global_args(call),
-        vec!["--no-pager".to_owned(), git_dir(repo)],
+        vec![
+            "--no-pager".to_owned(),
+            format!("--git-dir={}", slash(repo))
+        ],
         "{call:?}"
     );
     let mut env = common_env();
@@ -839,7 +848,7 @@ impl tracing::Subscriber for Lines {
 
 const ROLE_ENV: &str = "SVAPNA_M1_HELPER";
 
-/// One call a helper process makes, as `{ "mode", "args", "stdin"?, "root"? }`.
+/// One call a helper process makes, as `{ "mode", "args", "stdin"?, "root"?, "cwd"? }`.
 pub fn helper(lab: &Lab, located: &Path, ops: &Value, env: &[(&str, String)]) -> Child {
     let plan = json!({ "home": lab.home, "located": located, "ops": ops, "out": lab.dir.join("helper.json") });
     let _ = std::fs::remove_file(lab.dir.join("helper.json"));
@@ -903,6 +912,9 @@ fn helper_entry() {
         .into_iter()
         .flatten()
         .map(|op| {
+            if let Some(cwd) = op["cwd"].as_str() {
+                std::env::set_current_dir(cwd).expect("cwd");
+            }
             let args: Vec<&str> = op["args"]
                 .as_array()
                 .into_iter()

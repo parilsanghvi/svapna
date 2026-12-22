@@ -1,14 +1,9 @@
 //! Runs the checker the way every case must hold (PU, NT), and writes each problem in one short line.
 
-use std::sync::LazyLock;
-
 use svapna_memory::{
     CheckHook, Detail, MemoryChecker, MemoryPath, NodeFile, PathKind, Problem, RedactionValues,
     RefResult, RefResults, Scope, TreeView,
 };
-
-use tracing::Dispatch;
-use tracing::subscriber::NoSubscriber;
 
 use crate::build::{Files, short};
 
@@ -17,14 +12,6 @@ pub type Values<'a> = &'a [(&'a str, &'a str)];
 pub fn values(values: Values<'_>) -> RedactionValues {
     let own = |(name, value): &(&str, &str)| ((*name).to_owned(), (*value).to_owned());
     RedactionValues::new(values.iter().map(own).collect())
-}
-
-// With one dispatcher alive, another thread's first use of a log line would turn that line off for all.
-static SECOND: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(NoSubscriber::default()));
-
-pub fn log_lines<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
-    LazyLock::force(&SECOND);
-    crate::h::log_lines(f)
 }
 
 /// What a caller finds out about a tree's refs: all are there but those to `src/gone.ts`, whose commit isn't.

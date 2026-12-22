@@ -12,8 +12,7 @@ use crate::build::*;
 use crate::co::{Edit, *};
 use crate::fake::*;
 use crate::fx::{Built, Fx, MISSING, Plant, append, write};
-use crate::h::{Lab, files_below, put, real_git, slash, snap};
-use crate::judge::log_lines;
+use crate::h::{Lab, files_below, log_lines, put, real_git, slash, snap};
 
 const PRESENT: RefResult = RefResult::Present;
 const PARTIAL: RefResult = RefResult::Unchecked(Unchecked::PartialClone);

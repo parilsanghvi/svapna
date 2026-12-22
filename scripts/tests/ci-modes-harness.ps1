@@ -229,14 +229,14 @@ foreach ($k in $cases) {
         $crateOf = @{ 'T-P1.0-90a' = 'svapna-store'; 'T-P1.0-94' = 'svapna-policy'; 'T-P1.0-96' = 'svapna-app'; 'T-P1.0-98a' = 'svapna-protocol'; 'T-P1.0-99d' = 'svapna-store'; 'T-P1.0-102a' = 'svapna-store'; 'T-P1.0-102c' = 'svapna-policy' }
         if ($crateOf.ContainsKey($k[0])) { Assert-Scoped $r @($crateOf[$k[0]]) }
         if ($k[0] -eq 'T-P1.0-92') {
-            # C24.2 with C24.12, C24.20: every crate runs from one build, and changed mode leaves the weekly tier out as for any other change.
+            # C24.2 with C24.12, C24.20: every crate runs from one build, and changed mode leaves the daily tier out as for any other change.
             $meta = (Invoke-Cmd cargo @('metadata', '--format-version', '1', '--no-deps', '--locked') -WorkDir $c).Text | ConvertFrom-Json
             $want = (@($meta.packages | ForEach-Object { [string]$_.name } | Sort-Object) -join ', ')
             $pairs = Get-RunList $r
             $got = if ($null -ne $pairs) { (@($pairs | ForEach-Object { ($_ -split '/', 2)[0] } | Sort-Object -Unique) -join ', ') } else { '' }
             if ($got -cne $want) { "every crate did not run from one build: '$got', expected '$want'" }
-            foreach ($t in @('svapna-agent: p2_2, p2_8', 'svapna-daemon: p2_5')) { if ($r.Text -notmatch ('(?m)^--- skipped: cargo test \(' + [regex]::Escape($t) + '\) \(weekly tier, C24\.12\)')) { "the weekly tier ($t) was not left out as in any changed-mode run" } }
-            foreach ($t in @('svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-daemon/p2_5')) { if (@($pairs) -ccontains $t) { "the weekly-tier target $t ran" } }
+            foreach ($t in @('svapna-agent: p2_2, p2_8', 'svapna-daemon: p2_5')) { if ($r.Text -notmatch ('(?m)^--- skipped: cargo test \(' + [regex]::Escape($t) + '\) \(daily tier, C24\.12\)')) { "the daily tier ($t) was not left out as in any changed-mode run" } }
+            foreach ($t in @('svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-daemon/p2_5')) { if (@($pairs) -ccontains $t) { "the daily-tier target $t ran" } }
             foreach ($t in @('svapna-agent/p1_4', 'svapna-daemon/p2_2')) { if (@($pairs) -cnotcontains $t) { "agent and daemon did not run their other test targets ($t)" } }
         }
         if ($k[0] -eq 'T-P1.0-102c' -and $r.Text -match '\[Rust, formatting only\]') { 'the fixture change was treated as formatting only' }
@@ -458,7 +458,7 @@ if (Select-Case 'T-P1.0-184') {
     } -NoShimNeeded
 }
 
-# --- hook mode without tests and the weekly tier, end to end (C24.11, C24.12, C24.13), cargo shim T ----------
+# --- hook mode without tests and the daily tier, end to end (C24.11, C24.12, C24.13), cargo shim T ----------
 $agentName = 'svapna-agent'
 # A shim line's cargo arguments, without the TEMP and TMP tail.
 function Get-ShimArgs($T) { ($T.Line -replace '^cargo ', '' -replace ' \[TEMP=.*$', '') }
@@ -467,24 +467,24 @@ function Get-Distinct($Tests) { @($Tests | ForEach-Object { $_.Crate } | Select-
 function Test-AgentTiered($Runs, [string]$Label) {
     $a = @($Runs | Where-Object { $_.Crate -ceq $agentName } | ForEach-Object { $_.Target })
     foreach ($t in @('svapna_agent', 'p1_4', 'p2_3')) { if ($a -cnotcontains $t) { "${Label}: agent did not run $t; it ran '$($a -join ', ')'" } }
-    foreach ($t in @('p2_2', 'p2_8')) { if ($a -ccontains $t) { "${Label}: agent's weekly-tier $t ran" } }
+    foreach ($t in @('p2_2', 'p2_8')) { if ($a -ccontains $t) { "${Label}: agent's daily-tier $t ran" } }
 }
 function Test-AgentFull($Runs, [string]$Label) {
     $a = @($Runs | Where-Object { $_.Crate -ceq $agentName } | ForEach-Object { $_.Target })
     foreach ($t in @('svapna_agent', 'p1_4', 'p2_2', 'p2_8')) { if ($a -cnotcontains $t) { "${Label}: agent did not run $t; it ran '$($a -join ', ')'" } }
 }
-$tierLine = '(?m)^--- skipped: cargo test \(svapna-agent: p2_2, p2_8\) \(weekly tier, C24\.12\)'
-# C24.12 (Paril, 7 Dec; weekly since 10 Dec): daemon's p2_5 is in the tier too, back when crates/daemon/ or the shared lab fixture changes.
+$tierLine = '(?m)^--- skipped: cargo test \(svapna-agent: p2_2, p2_8\) \(daily tier, C24\.12\)'
+# C24.12 (Paril, 7 Dec; weekly from 10 Dec, daily again since C24.22): daemon's p2_5 is in the tier too, back when crates/daemon/ or the shared lab fixture changes.
 $daemonName = 'svapna-daemon'
 $tiers = @{ 'svapna-agent' = @('p2_2', 'p2_8'); 'svapna-daemon' = @('p2_5') }
-$daemonTierLine = '(?m)^--- skipped: cargo test \(svapna-daemon: p2_5\) \(weekly tier, C24\.12\)'
+$daemonTierLine = '(?m)^--- skipped: cargo test \(svapna-daemon: p2_5\) \(daily tier, C24\.12\)'
 $tierAny = '(?m)^--- skipped: cargo test \([^)]*\) \((daily|weekly) tier'
-$tierWhy = 'weekly tier: runs in the weekly full run'
+$tierWhy = 'daily tier: runs in the daily full run'
 $tierWhyAny = '(daily|weekly) tier: runs in the (daily|weekly) full run'
 function Test-DaemonTiered($Runs, [string]$Label) {
     $a = @($Runs | Where-Object { $_.Crate -ceq $daemonName } | ForEach-Object { $_.Target })
     if ($a -cnotcontains 'p2_2') { "${Label}: daemon did not run p2_2; it ran '$($a -join ', ')'" }
-    if ($a -ccontains 'p2_5') { "${Label}: daemon's weekly-tier p2_5 ran" }
+    if ($a -ccontains 'p2_5') { "${Label}: daemon's daily-tier p2_5 ran" }
 }
 
 if (Select-Case 'T-P1.0-261h') {
@@ -528,7 +528,7 @@ if (Select-Case 'T-P1.0-261h') {
         if ($gt.Count -ne 1 -or $gt[0].Rest -notmatch '--no-run' -or $gt[0].Rest -notmatch '--workspace' -or $gt[0].Rest -notmatch '--locked') { "269/C24.20: changed mode did not build once with cargo test --no-run --workspace --locked: $(@($gt | ForEach-Object { $_.Line }) -join ' | ')" }
         $ranCrates = @($gr | ForEach-Object { $_.Crate } | Sort-Object -Unique)
         if (($ranCrates -join ',') -cne ($names -join ',')) { "269: changed mode did not run every crate's binaries: '$($ranCrates -join ', ')', expected '$($names -join ', ')'" }
-        foreach ($t in @('svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-daemon/p2_5')) { if ($gp -ccontains $t) { "233a: the weekly-tier target $t ran in changed mode" } }
+        foreach ($t in @('svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-daemon/p2_5')) { if ($gp -ccontains $t) { "233a: the daily-tier target $t ran in changed mode" } }
         foreach ($t in @('svapna-agent/p1_4', 'svapna-agent/p2_3', 'svapna-daemon/p2_2')) { if ($gp -cnotcontains $t) { "269/233a: $t did not run" } }
         if ($g.Summary -notmatch 'svapna-agent: p2_2, p2_8' -or $g.Summary -notmatch 'svapna-daemon: p2_5' -or $g.Summary -notmatch [regex]::Escape($tierWhy)) { '276: the changed-mode summary does not name agent''s and daemon''s weekly tiers' }
         foreach ($t in @($gt) + @($gr)) { if ($t.Temp -ne $env:TEMP -or $t.Tmp -ne $env:TMP) { "216d: with GITHUB_ACTIONS=true '$($t.Line)' ran with TEMP=$($t.Temp) TMP=$($t.Tmp)"; break } }
@@ -580,7 +580,7 @@ if (Select-Case 'T-P1.0-216h') {
 }
 
 if (Select-Case 'T-P1.0-229h') {
-    Test-Case 'T-P1.0-229h' 'the weekly tier end to end in changed mode: agent tiered and named in the output and summary; covered paths, SVAPNA_TESTS_FULL; a comment-only covered change keeps it out; an unknown tier name stops the run before any test; hook mode runs no test and names no tier (C24.12, C24.13)' {
+    Test-Case 'T-P1.0-229h' 'the daily tier end to end in changed mode: agent tiered and named in the output and summary; covered paths, SVAPNA_TESTS_FULL; a comment-only covered change keeps it out; an unknown tier name stops the run before any test; hook mode runs no test and names no tier (C24.12, C24.13)' {
         if (-not $ShimBuilds) { 'needs -ShimBuilds: without cargo shim T every crate''s tests really run'; return }
         $agentRs = Join-Path $c $agentLib
         $wsMod = Join-Path $c 'crates/agent/src/workspace/mod.rs'
@@ -619,9 +619,9 @@ if (Select-Case 'T-P1.0-229h') {
             if ($m.R.Code -ne 0) { "${l}: ci.ps1 failed: $(Get-Tail $m.R.Text 8)"; continue }
             foreach ($x in (Test-AgentTiered $m.Tests $l)) { $x }
             foreach ($x in (Test-DaemonTiered $m.Tests $l)) { $x }
-            if ($m.R.Text -notmatch $tierLine) { "${l}: the output does not name agent's weekly tier" }
-            if ($m.Mode -eq 'changed' -and ($m.R.Summary -notmatch 'svapna-agent: p2_2, p2_8' -or $m.R.Summary -notmatch [regex]::Escape($tierWhy))) { "${l}: the summary does not name agent's weekly tier with '$tierWhy' (T-P1.0-276)" }
-            if ((Get-CiOwnText $m.R.Text) -match '(?i)daily tier' -or $m.R.Summary -match '(?i)daily tier|daily full run') { "${l}: the output or summary still says daily (T-P1.0-276)" }
+            if ($m.R.Text -notmatch $tierLine) { "${l}: the output does not name agent's daily tier" }
+            if ($m.Mode -eq 'changed' -and ($m.R.Summary -notmatch 'svapna-agent: p2_2, p2_8' -or $m.R.Summary -notmatch [regex]::Escape($tierWhy))) { "${l}: the summary does not name agent's daily tier with '$tierWhy' (T-P1.0-276)" }
+            if ((Get-CiOwnText $m.R.Text) -match '(?i)weekly tier' -or $m.R.Summary -match '(?i)weekly tier|weekly full run') { "${l}: the output or summary still says weekly (T-P1.0-383)" }
             if ($m.Builds.Count -ne 1 -or $m.Builds[0].Rest -notmatch '--no-run --workspace') { "${l}: changed mode did not build once with cargo test --no-run --workspace: $(@($m.Builds | ForEach-Object { $_.Line }) -join ' | ')" }
         }
         foreach ($sw in @(@('234a SVAPNA_TESTS_FULL=1', @{ SVAPNA_TESTS_FULL = '1' }), @('234c svapna_tests_full=1', @{ svapna_tests_full = '1' }), @('234e both switches', @{ SVAPNA_TESTS_FULL = '1'; SVAPNA_HOOK_FULL = '1' }))) {
@@ -644,7 +644,7 @@ if (Select-Case 'T-P1.0-229h') {
             foreach ($m in (& $runBoth $cv[0] $cv[1])) {
                 $l = "$($cv[0]) $($m.Mode)"
                 if ($m.R.Code -ne 0) { "${l}: ci.ps1 failed: $(Get-Tail $m.R.Text 8)"; continue }
-                if ($m.R.Text -match $tierLine -or $m.R.Summary -match 'svapna-agent: p2_2') { "${l}: agent's weekly tier was still left out" }
+                if ($m.R.Text -match $tierLine -or $m.R.Summary -match 'svapna-agent: p2_2') { "${l}: agent's daily tier was still left out" }
                 foreach ($x in (Test-AgentFull $m.Tests $l)) { $x }
                 foreach ($x in (Test-DaemonTiered $m.Tests "$l (daemon's own covered paths did not change)")) { $x }
             }
@@ -657,7 +657,7 @@ if (Select-Case 'T-P1.0-229h') {
             foreach ($m in (& $runBoth $cv[0] $cv[1])) {
                 $l = "$($cv[0]) $($m.Mode)"
                 if ($m.R.Code -ne 0) { "${l}: ci.ps1 failed: $(Get-Tail $m.R.Text 8)"; continue }
-                if ($m.R.Text -match $daemonTierLine -or $m.R.Summary -match 'svapna-daemon: p2_5') { "${l}: daemon's weekly tier was still left out" }
+                if ($m.R.Text -match $daemonTierLine -or $m.R.Summary -match 'svapna-daemon: p2_5') { "${l}: daemon's daily tier was still left out" }
                 if (-not @($m.Tests | Where-Object { $_.Pair -ceq "$daemonName/p2_5" }).Count) { "${l}: daemon's p2_5 did not run: $(@($m.Tests | ForEach-Object { $_.Pair }) -join ', ')" }
                 if ($cv[0] -match 'fixture' -and ($m.R.Text -match $tierLine)) { "${l}: the shared fixture did not bring agent's tier back" }
             }
@@ -668,12 +668,12 @@ if (Select-Case 'T-P1.0-229h') {
         }
         foreach ($m in (& $runBoth '237d an app-only change' { Add-Utf8 $appRs $realRs })) {
             if ($m.R.Code -ne 0) { "237d $($m.Mode): ci.ps1 failed: $(Get-Tail $m.R.Text 8)"; continue }
-            if ($m.R.Text -match $tierAny) { "237d $($m.Mode): a change that does not select agent names its weekly tier" }
+            if ($m.R.Text -match $tierAny) { "237d $($m.Mode): a change that does not select agent names its daily tier" }
         }
         $rename = { $mv = Invoke-Git $c @('mv', 'crates/agent/tests/p2_8', 'crates/agent/tests/p2_9'); if ($mv.Code -ne 0) { throw "git mv failed: $($mv.Text)" } }
         # static.ps1's T-P1.0-228 runs before the test step in every mode, so it is the stop seen end to end; ci.ps1's own stop is unit-tested (T-P1.0-229/236 (unit)).
-        $stopText = 'weekly tier in scripts/ci\.ps1 names test targets that svapna-agent does not have: p2_8'
-        $isStop = { param([string]$Text) ($Text -match '(?m)^FAIL T-P1\.0-228 ' -and $Text -match 'svapna-agent has no test target p2_8' -and $Text -match 'step failed \(exit code 1\): test agent static checks') -or $Text -match $stopText }
+        $stopText = 'daily tier in scripts/ci\.ps1 names test targets that svapna-agent does not have: p2_8'
+        $isStop = { param([string]$Text) ($Text -match '(?m)^FAIL T-P1\.0-228/383 ' -and $Text -match 'svapna-agent has no test target p2_8' -and $Text -match 'step failed \(exit code 1\): test agent static checks') -or $Text -match $stopText }
         foreach ($rn in @(@('236f agent lib', { & $libChange; & $rename }, $null), @('236g an app-only change on a base with p2_8 renamed', { Add-Utf8 $appRs $realRs }, $rename))) {
             foreach ($m in (& $runBoth $rn[0] $rn[1] @{} $rn[2])) {
                 $l = "$($rn[0]) $($m.Mode)"
@@ -787,9 +787,9 @@ if (Select-Case 'T-P1.0-323') {
         $pairs = Get-RunList $r
         $pairs = @($pairs)
         foreach ($t in @('svapna-agent/p1_4', 'svapna-agent/p2_3', 'svapna-agent/perf_probe')) { if ($pairs -cnotcontains $t) { "$t does not run" } }
-        foreach ($t in @('svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-daemon/p2_5')) { if ($pairs -ccontains $t) { "the weekly-tier target $t runs" } }
-        if ($r.Text -notmatch $tierLine -or $r.Text -notmatch $daemonTierLine) { 'the output does not name agent''s and daemon''s weekly tiers as left out' }
-        if ($r.Summary -notmatch 'svapna-agent: p2_2, p2_8' -or $r.Summary -notmatch 'svapna-daemon: p2_5' -or $r.Summary -notmatch [regex]::Escape($tierWhy)) { 'the summary does not name the left-out weekly tier' }
+        foreach ($t in @('svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-daemon/p2_5')) { if ($pairs -ccontains $t) { "the daily-tier target $t runs" } }
+        if ($r.Text -notmatch $tierLine -or $r.Text -notmatch $daemonTierLine) { 'the output does not name agent''s and daemon''s daily tiers as left out' }
+        if ($r.Summary -notmatch 'svapna-agent: p2_2, p2_8' -or $r.Summary -notmatch 'svapna-daemon: p2_5' -or $r.Summary -notmatch [regex]::Escape($tierWhy)) { 'the summary does not name the left-out daily tier' }
         if ($ShimBuilds) { foreach ($t in @(Get-ShimRuns $n)) { if (@('svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-daemon/p2_5') -ccontains $t.Pair) { "the stub of $($t.Pair) ran" } } }
     }
 }
@@ -867,6 +867,54 @@ foreach ($k in $threeCases) {
                 if ($runs.Count) { "binaries ran after the failed build: $(@($runs | ForEach-Object { $_.Pair }) -join ', ')" }
             }
         }
+    }
+}
+
+# --- daily tests under cargo shim T3 (C24.22) --------------------------------
+if (Select-Case 'T-P1.0-360h') {
+    Test-Case 'T-P1.0-360h' 'changed mode on an agent change: each listed agent binary is listed with --list --format terse from crates/agent, then runs with --exact and one --skip per daily test, and the log gives its count; with SVAPNA_TESTS_FULL=1 it is still listed and skips none; a daily name missing from the list stops the run there naming it (C24.22, Q51, Q53)' {
+        if (-not $ShimBuilds) { 'needs -ShimBuilds: cargo shim T3 gives the artifacts and stubs'; return }
+        Reset-Clone $c $base
+        Add-Utf8 (Join-Path $c $agentLib) $realRs
+        Save-Seed $c 'harness: agent lib'
+        $daily = Get-CloneDailyTests $c
+        $agentAll = @($daily.Keys | Where-Object { $_ -like "$agentName/*" } | Sort-Object)
+        $agentOut = @($agentAll | Where-Object { $_ -cne "$agentName/p2_2" })
+        if (-not $agentOut.Count) { 'precondition: ci.ps1 lists no daily test of svapna-agent outside its daily tier'; return }
+        $agentDir = [System.IO.Path]::GetFullPath((Join-Path $c 'crates/agent')).TrimEnd('\')
+        foreach ($sw in @($null, '1')) {
+            $l = if ($sw) { '360h/364h SVAPNA_TESTS_FULL=1' } else { '354h/360h/364h' }
+            Set-ShimBuild
+            $n = Get-ShimLineCount
+            $r = Invoke-Changed $c $base @{ SVAPNA_TESTS_FULL = $sw }
+            if ($r.Code -ne 0) { "${l}: ci.ps1 failed: $(Get-Tail $r.Text 8)"; continue }
+            $listed = if ($sw) { $agentAll } else { $agentOut }
+            $lists = @(Get-ShimLists $n | Where-Object { $_.Pair -like "$agentName/*" })
+            $runArgs = Get-ShimRunArgs $n
+            $got = @($lists | ForEach-Object { $_.Pair } | Sort-Object)
+            if (($got -join ',') -cne ($listed -join ',')) { "${l}: the listed binaries were '$($got -join ', ')', expected '$($listed -join ', ')'" }
+            foreach ($x in $lists) {
+                if ($x.Args -cne '--list --format terse') { "${l}: $($x.Pair) was listed with '$($x.Args)'" }
+                if ($x.Cwd.TrimEnd('\') -ne $agentDir) { "${l}: $($x.Pair) was listed from '$($x.Cwd)', expected $agentDir" }
+            }
+            foreach ($p in $listed) {
+                if (-not $runArgs.ContainsKey($p)) { "${l}: $p did not run"; continue }
+                $want = if ($sw) { '' } else { (@('--exact') + @($daily[$p] | ForEach-Object { '--skip'; $_ })) -join ' ' }
+                if ($runArgs[$p] -cne $want) { "${l}: $p ran with '$($runArgs[$p])', expected '$want'" }
+                $count = if ($sw) { 0 } else { @($daily[$p]).Count }
+                if ($r.Text -notmatch ('(?m)^--- daily tests \(' + [regex]::Escape($p) + '\): ' + $count + ' of its ' + @($daily[$p]).Count + ' daily tests skipped')) { "${l}: the log does not give $p's count of $count skipped" }
+            }
+            foreach ($p in @($runArgs.Keys)) { if (-not $daily.ContainsKey($p) -and $runArgs[$p]) { "${l}: the unlisted $p got '$($runArgs[$p])'" } }
+        }
+        $p = $agentOut[0]
+        $gone = @($daily[$p])[0]
+        Set-ShimBuild -Unlist @{ $p = @($gone) }
+        $n = Get-ShimLineCount
+        try { $r = Invoke-Changed $c $base @{ SVAPNA_TESTS_FULL = $null } }
+        finally { Set-ShimFailures }
+        if ($r.Code -eq 0) { "361h: the run passed although $p does not list $gone" }
+        if ($r.Text -notmatch ([regex]::Escape("$p does not list the daily tests $gone"))) { "361h: the failure does not name $p and ${gone}: $(Get-Tail $r.Text 6)" }
+        if (@(Get-ShimRuns $n | Where-Object { $_.Pair -ceq $p }).Count) { "361h: $p ran after its list lacked $gone" }
     }
 }
 
@@ -1157,14 +1205,17 @@ if (-not $Offline -and (Select-Case 'T-P1.0-84')) {
 }
 
 if (Select-Case 'T-P1.0-85') {
-    Test-Case 'T-P1.0-85/281' 'weekly gate: skips after a successful run titled CI weekly full run at the same commit, never after an advisory run alone; fails closed (C24.1, C24.7, C24.15)' {
-        $script = Get-StepScript 'Weekly run gate'
+    Test-Case 'T-P1.0-85/281/378' 'daily full run gate: skips after a successful run titled CI daily full run or CI weekly full run at the same commit, never after an advisory or manual run alone; fails closed (C24.1, C24.7, C24.15, C24.24)' {
+        $script = Get-StepScript 'Daily full run gate'
         $port = 18000 + (Get-Random -Maximum 2000)
         $run = { param($Title, $N) "{`"html_url`":`"https://example.invalid/run/$N`",`"created_at`":`"2026-12-14T18:11:00Z`",`"display_title`":`"$Title`"}" }
-        foreach ($k in @(@('one weekly success', "{`"total_count`":1,`"workflow_runs`":[$(& $run 'CI weekly full run' 1)]}", 'true'),
+        foreach ($k in @(@('378a one daily success', "{`"total_count`":1,`"workflow_runs`":[$(& $run 'CI daily full run' 1)]}", 'true'),
+                         @('378b one weekly success from before the switch', "{`"total_count`":1,`"workflow_runs`":[$(& $run 'CI weekly full run' 7)]}", 'true'),
+                         @('378c a manual full run only', "{`"total_count`":1,`"workflow_runs`":[$(& $run 'CI manual full run' 8)]}", 'false'),
+                         @('378d near names only', "{`"total_count`":2,`"workflow_runs`":[$(& $run 'CI daily full run (old)' 9),$(& $run 'CI Daily full run' 10)]}", 'false'),
                          @('281a an advisory success only', "{`"total_count`":1,`"workflow_runs`":[$(& $run 'CI daily advisory checks' 2)]}", 'false'),
-                         @('281b an advisory success newer than a weekly one', "{`"total_count`":2,`"workflow_runs`":[$(& $run 'CI daily advisory checks' 3),$(& $run 'CI weekly full run' 4)]}", 'true'),
-                         @('281c another case or a pre-rename title', "{`"total_count`":2,`"workflow_runs`":[$(& $run 'ci weekly full run' 5),$(& $run 'CI daily full run' 6)]}", 'false'),
+                         @('281b an advisory success newer than a daily one', "{`"total_count`":2,`"workflow_runs`":[$(& $run 'CI daily advisory checks' 3),$(& $run 'CI daily full run' 4)]}", 'true'),
+                         @('281c another case', "{`"total_count`":2,`"workflow_runs`":[$(& $run 'ci weekly full run' 5),$(& $run 'ci daily full run' 6)]}", 'false'),
                          @('no success', '{"total_count":0,"workflow_runs":[]}', 'false'),
                          @('API error', $null, 'false'))) {
             $job = $null

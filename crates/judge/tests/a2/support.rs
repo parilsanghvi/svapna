@@ -432,6 +432,11 @@ pub fn chat(text: &str) -> FakeStep {
     FakeStep::chat(text)
 }
 
+/// Whether `SVAPNA_TESTS_FULL` is exactly `1`: full strength, which runs every random case (C24.23).
+pub fn full() -> bool {
+    std::env::var("SVAPNA_TESTS_FULL").as_deref() == Ok("1")
+}
+
 pub fn secs(s: f64) -> Duration {
     Duration::from_secs_f64(s)
 }
