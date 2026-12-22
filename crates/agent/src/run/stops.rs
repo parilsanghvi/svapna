@@ -96,16 +96,26 @@ fn run_files(report: &Verdict, workspace: &str) -> Vec<String> {
 /// Characters no file name can hold, separators and the drive colon aside.
 const NOT_IN_A_NAME: [char; 6] = ['*', '?', '|', '<', '>', '"'];
 
-/// Whether `word` is the first after an interpreter and its options, or after the `run` of `deno` and `bun`: where a script goes.
+/// Whether `word` may be an interpreter's script: its first word, or one its options may leave to be; `deno` and `bun` take theirs after `run`.
 fn is_script_word(shell: &ShellReport, word: &str) -> bool {
     shell.commands.iter().any(|c| {
         c.words.iter().enumerate().any(|(i, w)| {
             (w == "run" || names_interpreter(w))
-                && c.words[i + 1..]
-                    .iter()
-                    .find(|w| !w.starts_with('-'))
-                    .is_some_and(|w| w == word)
+                && scripts_after(&c.words[i + 1..]).any(|w| w == word)
         })
+    })
+}
+
+/// The words before the arguments: a word after an option may be its value, so the next may be the script too, but none is after a module or inline code.
+fn scripts_after(words: &[String]) -> impl Iterator<Item = &String> {
+    let mut before = "";
+    let mut done = false;
+    words.iter().filter(move |w| {
+        let option = w.starts_with('-');
+        let taken = !done && !option;
+        done |= taken && (!before.starts_with('-') || matches!(before, "-m" | "-c"));
+        before = w.as_str();
+        taken
     })
 }
 
