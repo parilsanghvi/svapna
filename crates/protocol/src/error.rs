@@ -25,11 +25,13 @@ pub enum ErrorCode {
     ReplaceRefused,
     /// -32010: a store file is damaged, too new or locked; see `data.reason`, `data.file` (P1.2 S37).
     StoreDamaged,
+    /// -32011: a memory method was refused; see `data.reason` (M4 ER1).
+    MemoryRefused,
 }
 
 impl ErrorCode {
     /// Every code, in the order above.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::ParseError,
         Self::InvalidRequest,
         Self::MethodNotFound,
@@ -41,6 +43,7 @@ impl ErrorCode {
         Self::CallerRefused,
         Self::ReplaceRefused,
         Self::StoreDamaged,
+        Self::MemoryRefused,
     ];
 
     /// The numeric code on the wire.
@@ -58,6 +61,7 @@ impl ErrorCode {
             Self::CallerRefused => -32004,
             Self::ReplaceRefused => -32005,
             Self::StoreDamaged => -32010,
+            Self::MemoryRefused => -32011,
         }
     }
 
@@ -82,6 +86,7 @@ impl ErrorCode {
             Self::CallerRefused => "Caller refused",
             Self::ReplaceRefused => "Replace refused",
             Self::StoreDamaged => "Store damaged",
+            Self::MemoryRefused => "Memory refused",
         }
     }
 }
