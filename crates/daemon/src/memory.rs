@@ -1,0 +1,234 @@
+//! Project memory in the daemon (M4): the one repo, its status, its tidying, and the methods that read it.
+
+mod outside;
+mod problems;
+mod reads;
+mod serve;
+mod status;
+mod tidy;
+mod wire;
+
+use std::convert::Infallible;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use svapna_memory::{MemoryChecker, MemoryReader, MemoryRepo};
+use svapna_store::git::modes::GuardedGit;
+use svapna_store::{Store, SystemClock};
+use tokio::sync::oneshot;
+
+use crate::chats::ChatHub;
+use crate::outbox::Outbox;
+
+pub use serve::{MemoryCalls, start};
+#[cfg(feature = "test-support")]
+pub use tidy::Working;
+pub use tidy::tidy_loop;
+
+/// What memory just did or is about to do (test-only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemoryStep<'a> {
+    /// A method is about to run, on its own thread.
+    Called(&'static str),
+    /// A method ended, `ok` or with a refusal's name; its answer isn't queued yet.
+    Ended(&'static str, &'a str),
+    /// A status is about to be read and queued, on the publisher's thread.
+    Publishing,
+    /// The daemon looked whether to tidy, and did what this says.
+    Looked(TidyLook),
+}
+
+/// What came of a look whether to tidy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TidyLook {
+    /// It wasn't time, or memory isn't ok.
+    Skipped,
+    /// It ran.
+    Tidied,
+    /// Memory was in the way; the next look tries again.
+    NotNow,
+    /// It failed, and waits its 24 hours.
+    Failed,
+}
+
+/// Told of each step, on the thread that takes it.
+pub type StepHook = Arc<dyn Fn(MemoryStep<'_>) + Send + Sync>;
+
+/// Test-only hooks for memory (M4); every field is empty in the product.
+#[derive(Clone, Default)]
+pub struct MemorySeams {
+    /// Memory's git in place of the one found at start; `Some(None)` is a system without git.
+    pub git: Option<Option<PathBuf>>,
+    /// Called at each step, on the thread that takes it; a step waits until it returns.
+    pub on_step: Option<StepHook>,
+    /// The repo's own hooks.
+    #[cfg(feature = "test-support")]
+    pub repo: svapna_memory::Seams,
+}
+
+impl MemorySeams {
+    fn step(&self, step: MemoryStep<'_>) {
+        if let Some(on_step) = &self.on_step {
+            on_step(step);
+        }
+    }
+}
+
+/// An open memory. The hub's close waits until every clone is gone.
+#[derive(Clone)]
+struct Memory {
+    repo: Arc<MemoryRepo>,
+    reader: Arc<MemoryReader>,
+    publisher: status::Publisher,
+    _in_use: Sender<Infallible>,
+}
+
+/// The daemon's one handle on memory (UP1, UP2). Nothing here is given to an agent but [`MemoryReader`].
+pub struct MemoryHub {
+    memory: Mutex<Option<Memory>>,
+    all_gone: Mutex<Option<Receiver<Infallible>>>,
+    started: Arc<AtomicBool>,
+    checker: Arc<MemoryChecker>,
+    upkeep: Arc<tidy::Upkeep>,
+    closing: Mutex<Option<JoinHandle<()>>>,
+    seams: MemorySeams,
+}
+
+impl MemoryHub {
+    /// Opens the memory of the store's home with the git at `git`, and returns at once (UP1, UP5).
+    pub fn open(
+        store: &Arc<Store>,
+        git: Option<PathBuf>,
+        chats: &Arc<ChatHub>,
+        clock: Arc<dyn svapna_provider::Clock>,
+        seams: MemorySeams,
+    ) -> Self {
+        let git = seams.git.clone().unwrap_or(git);
+        let home = store.root().to_owned();
+        let times = Arc::new(SystemClock);
+        let runner = Arc::new(GuardedGit::new(git, home.clone(), times.clone()));
+        let checker = Arc::new(MemoryChecker::new());
+        let started = Arc::new(AtomicBool::new(false));
+        let (publisher, asks) = status::Publisher::new();
+        let first = Arc::clone(&started);
+        let tell = publisher.clone();
+        let listener = move |_| {
+            first.store(true, Ordering::SeqCst);
+            tell.everyone();
+        };
+        #[cfg(feature = "test-support")]
+        let repo = MemoryRepo::open_with(
+            home,
+            runner,
+            times,
+            checker.clone(),
+            listener,
+            seams.repo.clone(),
+        );
+        #[cfg(not(feature = "test-support"))]
+        let repo = MemoryRepo::open(home, runner, times, checker.clone(), listener);
+        let repo = Arc::new(repo);
+        let source = status::Source::new(&started, &repo, store);
+        status::start(asks, source, Arc::clone(chats), seams.clone());
+        let (in_use, all_gone) = channel();
+        let upkeep = Arc::new(tidy::Upkeep::new(clock));
+        let loops = Arc::clone(&upkeep);
+        chats.set_loop_hook(Arc::new(move || loops.loop_ended()));
+        Self {
+            memory: Mutex::new(Some(Memory {
+                reader: repo.reader(),
+                repo,
+                publisher,
+                _in_use: in_use,
+            })),
+            all_gone: Mutex::new(Some(all_gone)),
+            started,
+            checker,
+            upkeep,
+            closing: Mutex::new(None),
+            seams,
+        }
+    }
+
+    fn slot(&self) -> MutexGuard<'_, Option<Memory>> {
+        locked(&self.memory)
+    }
+
+    /// The open memory; `None` once the daemon is stopping (UP6).
+    fn memory(&self) -> Option<Memory> {
+        self.slot().clone()
+    }
+
+    fn has_started(&self) -> bool {
+        self.started.load(Ordering::SeqCst)
+    }
+
+    /// Queues the status on a connection that has just shaken hands (ST2).
+    pub fn greet(&self, outbox: &Arc<Outbox>) {
+        if let Some(memory) = self.slot().as_ref() {
+            memory.publisher.one(outbox);
+        }
+    }
+
+    /// Takes no more work, and waits at most `limit` for what is running and for git to be gone (UP6).
+    pub async fn close(&self, limit: Duration) {
+        let Some(memory) = self.slot().take() else {
+            return;
+        };
+        let all_gone = locked(&self.all_gone).take();
+        let (closed, gone) = oneshot::channel::<()>();
+        let closing = thread::spawn(move || {
+            let Memory {
+                repo,
+                reader,
+                publisher,
+                _in_use: in_use,
+            } = memory;
+            drop((publisher, in_use));
+            if let Some(all_gone) = all_gone {
+                let _ = all_gone.recv();
+            }
+            drop((reader, repo));
+            let _ = closed.send(());
+        });
+        *locked(&self.closing) = Some(closing);
+        let _ = tokio::time::timeout(limit, gone).await;
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl MemoryHub {
+    /// The repo itself, for a test that writes through it.
+    pub fn repo(&self) -> Option<Arc<MemoryRepo>> {
+        self.memory().map(|memory| memory.repo)
+    }
+
+    /// Counts a write made through [`MemoryHub::repo`] and tells every connection, as the daemon's own writes will.
+    pub fn wrote(&self) {
+        self.upkeep.wrote();
+        if let Some(memory) = self.slot().as_ref() {
+            memory.publisher.everyone();
+        }
+    }
+
+    /// Counts as a running method that writes or checks until dropped.
+    pub fn working(&self) -> Working {
+        self.upkeep.working()
+    }
+
+    /// Waits until a closed memory is gone for good, however long that takes.
+    pub fn wait_closed(&self) {
+        let closing = locked(&self.closing).take();
+        if let Some(closing) = closing {
+            let _ = closing.join();
+        }
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

@@ -1,8 +1,9 @@
-//! A connection's bounded outbound notification queue (P1.5 P5); control notifications go past the bound.
+//! A connection's bounded outbound queue (P1.5 P5); control notifications and memory's answers go past the bound.
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
 
+use svapna_protocol::RequestId;
 use tokio::sync::Notify;
 
 /// The most events a connection's queue holds (P5).
@@ -26,14 +27,27 @@ pub enum PushError {
 /// One queued line.
 #[derive(Debug)]
 pub struct Queued {
-    /// The notification's method, for the IPC log line (L5).
+    /// The method, for the IPC log line (L5).
     pub method: &'static str,
-    /// The serialised notification, without its `\n`.
+    /// For an answer, the request's id (M4 SV2).
+    pub id: Option<RequestId>,
+    /// The serialised message, without its `\n`.
     pub line: String,
     /// The subscription it belongs to (0 for none).
     sub: u64,
     /// For a latest-only notification, its key (P1.6 A3).
     key: Option<String>,
+}
+
+impl Queued {
+    /// What it counts toward the byte bounds; an answer is never dropped, so it takes no event's room.
+    fn weight(&self) -> usize {
+        if self.id.is_none() {
+            self.line.len()
+        } else {
+            0
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -48,7 +62,7 @@ struct State {
 
 impl State {
     fn push(&mut self, queued: Queued) {
-        self.bytes += queued.line.len();
+        self.bytes += queued.weight();
         self.queue.push_back(queued);
         self.high_events = self.high_events.max(self.queue.len());
         self.high_bytes = self.high_bytes.max(self.bytes);
@@ -92,6 +106,7 @@ impl Outbox {
         }
         state.push(Queued {
             method,
+            id: None,
             line,
             sub,
             key: None,
@@ -118,10 +133,11 @@ impl Outbox {
             .position(|q| q.key.as_deref() == Some(key.as_str()))
             && let Some(old) = state.queue.remove(pos)
         {
-            state.bytes -= old.line.len();
+            state.bytes -= old.weight();
         }
         state.push(Queued {
             method,
+            id: None,
             line,
             sub: 0,
             key: Some(key),
@@ -149,6 +165,32 @@ impl Outbox {
         }
         state.push(Queued {
             method,
+            id: None,
+            line,
+            sub: 0,
+            key: None,
+        });
+        drop(state);
+        self.ready.notify_one();
+        Ok(())
+    }
+
+    /// Queues the answer to request `id` past the bound (M4 SV3).
+    /// # Errors
+    /// [`PushError::Closed`] once the connection is gone.
+    pub fn push_answer(
+        &self,
+        id: RequestId,
+        method: &'static str,
+        line: String,
+    ) -> Result<(), PushError> {
+        let mut state = self.lock();
+        if state.closed {
+            return Err(PushError::Closed);
+        }
+        state.push(Queued {
+            method,
+            id: Some(id),
             line,
             sub: 0,
             key: None,
@@ -165,7 +207,7 @@ impl Outbox {
         state.queue.retain(|q| {
             let keep = q.sub != sub;
             if !keep {
-                bytes -= q.line.len();
+                bytes -= q.weight();
             }
             keep
         });

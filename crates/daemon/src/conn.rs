@@ -82,6 +82,8 @@ pub struct Shared {
     pub onboarding: crate::onboarding::OnboardingHub,
     /// The gate's completion judge, built once at start (O5 L5).
     pub completion: Arc<svapna_judge::CompletionJudge>,
+    /// Project memory (M4 UP2).
+    pub memory: crate::memory::MemoryHub,
 }
 
 /// The shell commands run in, found now if it was not yet (P2.3 B3). Blocking.
@@ -161,6 +163,7 @@ pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: O
         deadline: Some(Instant::now() + HANDSHAKE_TIMEOUT),
         write_failed: false,
         close_by: None,
+        memory_calls: crate::memory::MemoryCalls::default(),
     };
     let reason = if *shutdown.borrow_and_update() {
         "daemon shutting down"
@@ -221,6 +224,8 @@ struct Connection {
     write_failed: bool,
     /// When this connection, having asked for shutdown, must close.
     close_by: Option<Instant>,
+    /// The memory methods running for this connection (M4 SV3).
+    memory_calls: crate::memory::MemoryCalls,
 }
 
 impl Connection {
@@ -489,7 +494,7 @@ impl Connection {
         }
     }
 
-    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2); any other method is not found.
+    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2), then `memory.*`, answered later (M4 SV2); any other method is not found.
     async fn project_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         let params = params.as_ref();
         let outcome = match method {
@@ -500,6 +505,17 @@ impl Connection {
             }
             method::RULES_LIST => crate::rules::list(&self.shared, params).await,
             method::RULES_ADD => crate::rules::add(&self.shared, params).await,
+            _ if crate::memory::start(
+                &self.shared,
+                &self.memory_calls,
+                &self.outbox,
+                &id,
+                method,
+                params,
+            ) =>
+            {
+                return;
+            }
             _ => {
                 self.reply_error(Some(id), Some(method), ErrorCode::MethodNotFound)
                     .await;
@@ -674,13 +690,13 @@ impl Connection {
         }
     }
 
-    /// Writes every queued notification and logs each (method only, L5).
+    /// Writes every queued message and logs each (method and id only, L5).
     async fn drain_outbox(&mut self) {
         for queued in self.outbox.take_all() {
             if self.write_failed {
                 return;
             }
-            self.log(Direction::Out, Some(queued.method), None);
+            self.log(Direction::Out, Some(queued.method), queued.id.as_ref());
             let mut line = queued.line.into_bytes();
             line.push(b'\n');
             if self.writer.write_all(&line).await.is_err() {
@@ -836,6 +852,8 @@ impl Connection {
             )
             .await;
         }
+        // M4 ST2: memory's status, whatever the state.
+        self.shared.memory.greet(&self.outbox);
         Flow::Continue
     }
 
