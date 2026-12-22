@@ -34,6 +34,8 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **With M2's checker (22 Dec).** `m1_write` and `m1_outside` run with M2's checker behind SH, on MR-3M, MR-3 as M2 accepts it (T-M2-111 has both, and which cases keep the stub). The delete, restore and relink cases also change the root, as M2's rules need. T-M1-125 runs on MR-5000 as described below.
 
+**Update for H3, the repair after a failed `gc` (22 Dec), MR35** (M1-P5 (b), Paril). T-M1-194 to T-M1-205 are new. T-M1-187 (a) now damages older trusted history, since a rejected commit that can't be read whole no longer makes `gc` fail for good. T-M1-139 allows H3's drop, and T-M1-07 has a row for a call whose output is thrown away.
+
 ## Conventions used by every case
 
 ### Where a case runs
@@ -160,8 +162,8 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-07 Output caps at the edge and one past it**
 - Verifies: G3 (16 MiB stdout, 64 KiB stderr, `outputTooLarge`; Clone mode uncapped, MR21), M1-A1 (third bullet).
-- Steps: in Memory and Checkout mode, SG makes one one-shot call print (the session form has no total cap, T-M1-166): stdout of exactly 16,777,216 bytes; 16,777,217 bytes; stderr of exactly 65,536 bytes; 65,537 bytes. In Clone mode (MR21): stderr of 65,537 and of 200,000 bytes; stdout of 16,777,217 bytes.
-- Expect: in Memory and Checkout mode the exact sizes succeed with all bytes; one past either cap kills the process (gone by pid) and returns `outputTooLarge`, with no partial output. Every Clone-mode call succeeds with all its bytes.
+- Steps: in Memory and Checkout mode, SG makes one one-shot call print (the session form has no total cap, T-M1-166): stdout of exactly 16,777,216 bytes; 16,777,217 bytes; stderr of exactly 65,536 bytes; 65,537 bytes. In Clone mode (MR21): stderr of 65,537 and of 200,000 bytes; stdout of 16,777,217 bytes. In Memory mode, a call whose output is thrown away (H3): stdout of 16,777,217 bytes; stderr of 65,537 bytes.
+- Expect: in Memory and Checkout mode the exact sizes succeed with all bytes; one past either cap kills the process (gone by pid) and returns `outputTooLarge`, with no partial output. Every Clone-mode call succeeds with all its bytes. The call whose output is thrown away succeeds past the stdout cap and gives no output; past the stderr cap it returns `outputTooLarge`.
 - Runs: [U] needs git.
 
 **T-M1-08 Memory mode starts the inner binary, and G9 checks the binary used**
@@ -1159,8 +1161,8 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-139 Kept and rejected numbering, and never deleted**
 - Verifies: X5, N7, M1-P3, L3.
 - Steps: with `kept/1` and `kept/3` already present, a non-fast-forward acknowledge; a revert with `kept/1` present and no rejected ref; planted `refs/svapna/kept/007`, `refs/svapna/kept/x`, `refs/svapna/kept/2147483648` and `refs/svapna/rejected/99999999999`; a non-fast-forward acknowledge whose old `last` is already at `kept/3`; a revert of a commit already at `rejected/1`; then every remaining case and a `gc`.
-- Expect: the first acknowledge writes `kept/4`; the revert writes `rejected/1`; the planted names don't change the numbering (the next kept is `kept/5`, the next rejected `rejected/2`) and are never deleted (Z27). The acknowledge whose `last` is at `kept/3` reuses it, and the revert of the commit at `rejected/1` reuses it: no new ref in either namespace (Z27). No `refs/svapna/kept/*` or `rejected/*` ref is ever removed (teardown check).
-- [S] No Memory-mode argv deletes a ref (`update-ref -d`, `--delete`, or a `delete` line on stdin).
+- Expect: the first acknowledge writes `kept/4`; the revert writes `rejected/1`; the planted names don't change the numbering (the next kept is `kept/5`, the next rejected `rejected/2`) and are never deleted (Z27). The acknowledge whose `last` is at `kept/3` reuses it, and the revert of the commit at `rejected/1` reuses it: no new ref in either namespace (Z27). No `refs/svapna/kept/*` ref is ever removed, and no `rejected/*` ref but by H3's repair (teardown check; T-M1-194 to 205).
+- [S] No Memory-mode argv deletes a ref (`update-ref -d`, `--delete`, or a `delete` line on stdin), but for H3's one drop, which names a rejected ref and its id.
 - Runs: [U] + [S] needs git.
 
 **T-M1-140 M1 adds no diff call**
@@ -1243,10 +1245,86 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Runs: [U] needs git.
 
 **T-M1-187 A `gc` that fails or is ended**
-- Verifies: H1 step 5 (MR29), K6 (MR30), M1-A12.
-- Steps: (a) an object below a rejected ref is deleted; `gc()` twice, then a read and a write. (b) `gc()` in a process of its own, with SG `lock-then-hang=gc:refs/heads/live.lock` and `gc.pid`, `packed-refs.lock` and `packed-refs.new` beside it; the process is ended while git runs. (c) as (b) with real git and no plant, ended at 12 moments from 0 to 440 ms after the reader stopped. After (b) and (c): a restart, then `gc()`.
-- Expect: (a) `git(exit { .. })` each time, memory `ok`, the listener not called, one diagnostics line with the exit code and git's words, no node text, the rejected ref still there; the read and the write succeed. (b) and (c): `ok` after the restart, no lock and no `packed-refs.new`, every kept and rejected ref resolves with its tree, `HG fsck --strict` clean, and the next `gc` succeeds.
+- Verifies: H1 step 5 (MR29), H3 step 1 (no rejected ref), K6 (MR30), M1-A12.
+- Steps: (a) an object only an older trusted commit holds is deleted, with no rejected ref; `gc()` twice, then a read and a write. (b) `gc()` in a process of its own, with SG `lock-then-hang=gc:refs/heads/live.lock` and `gc.pid`, `packed-refs.lock` and `packed-refs.new` beside it; the process is ended while git runs. (c) as (b) with real git and no plant, ended at 12 moments from 0 to 440 ms after the reader stopped. After (b) and (c): a restart, then `gc()`.
+- Expect: (a) `git(exit { .. })` each time, memory `ok`, the listener not called, one diagnostics line with the exit code and git's words, no node text, no `pack-objects` call from svapna and no second `gc` in the same call; the read and the write succeed. (b) and (c): `ok` after the restart, no lock and no `packed-refs.new`, every kept and rejected ref resolves with its tree, `HG fsck --strict` clean, and the next `gc` succeeds.
 - Runs: [U] + [I] needs git.
+
+The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an old trusted tip at `kept/1` and outside commits at `rejected/1`, `rejected/2` and so on, made by HG as `revert` leaves them (T-M1-205 uses `revert()` itself), each with a blob, a tree and a commit that nothing else holds. **Missing** means the loose file is deleted; **cut** means it is cut to half its length. **Old** means its modified time, and that of the commit's other objects, is set back 15 days. A **test** is one `pack-objects` call, the **control** the first of them, a **drop** one `update-ref -d` call.
+
+**T-M1-194 A rejected commit with a missing object**
+- Verifies: H3 steps 1, 4, 5 and 6, X5, N7, MR35, M1-A12.
+- Rows: the missing object is a blob; a tree. It belongs to `rejected/2` of three.
+- Steps: `gc()`; then a read, a write, and `gc()` again.
+- Expect: the first `gc()` returns `Ok` and SG shows two `gc` processes. `rejected/2` is gone; `rejected/1`, `rejected/3` and `kept/1` hold the ids they held and read whole. Memory stays `ok` and the listener isn't called. The last `gc()` returns `Ok` with one `gc` process and no test.
+- Runs: [U] needs git.
+
+**T-M1-195 A rejected commit with a cut object under two weeks old**
+- Verifies: H3 step 6, H1 ("Known gap"), MR35, M1-A12.
+- Rows: the cut object is a blob; a tree; the commit.
+- Steps: `gc()`; `gc()` again; then the times of the dropped commit's own objects, the damaged one among them, are set back 15 days, as two weeks passing would do, and `gc()` runs a third time. (With the damaged file's time alone set back, git 2.45.2 still fails for a blob or a tree: the commit that names it is recent.)
+- Expect: the first call drops the ref, runs `gc` a second time and returns that run's `git(exit { .. })`. The second call returns the error with one `gc` process and drops nothing. After each, memory is `ok`, a read and a write succeed, and the damaged file is there with the modified time it had. The third returns `Ok` with one `gc` process and no test, and the damaged file is gone.
+- Runs: [U] needs git.
+
+**T-M1-196 A rejected commit with a cut object over two weeks old**
+- Verifies: H3 steps 6 and 8, MR35, M1-A12.
+- Rows: a blob; a tree; the commit; each old.
+- Expect: `gc()` drops the ref and returns `Ok` after two `gc` processes. The damaged file and the dropped commit's own objects are gone. The other rejected refs, `kept/1` and `live` read whole.
+- Runs: [U] needs git.
+
+**T-M1-197 Damage that trusted history shares**
+- Verifies: H3 step 4 (the control; a ref below `live`), N7, MR35, M1-A12.
+- Rows: (a) the damaged blob is also in an older commit of `live`. (b) It is also below `kept/1`. (c) The rejected commit was accepted later, so it is below `live`, and an object of it is damaged. (d) As (c) with that commit whole, and another rejected ref damaged.
+- Expect: (a) to (c): one `gc` process, the control alone, no drop, no second `gc`; `gc()` returns the error, memory is `ok`, every ref is unchanged. (d): the accepted commit's ref is tested, passes and stays; only the damaged one is dropped.
+- Runs: [U] needs git.
+
+**T-M1-198 When no repair starts, and a `gc` that fails for another reason**
+- Verifies: H3 steps 1 and 3, H1 steps 1 to 3, X5, M1-A12.
+- Rows, each on RJ with `rejected/1` damaged: (a) SG `hang=gc`, ended at the scaled timeout. (b) `gc()` refused: held; unavailable. (c) `gc` stopped by G5's check 3 (a planted `objects/info/alternates`). (d) No name under `refs/svapna/rejected/` fits L3's rule (`007`, `x`, `2147483648`), and the damaged commit is below one of them. (e) Memory becomes `held` after `gc` failed and before the control. Then, with nothing damaged: (f) `gc.pid` names a live process. Then, on RJ with `rejected/1` damaged: (g) `gc` is ended from outside. (h) `gc` exits 1; 127; 129; 255.
+- Expect: (a) to (e), (g) and (h): no test, no drop, no second `gc`, and the first error (`notNow` in (b), `unavailable` in (c)). In (a) no lock is left. In (d) the odd names keep their ids. (f): every test passes, nothing is dropped, no second `gc`, the first error is returned.
+- Runs: [U] needs git.
+
+**T-M1-199 A test that gives no answer drops nothing**
+- Verifies: H3 step 4 (what counts as damage; the time), MR35, M1-A12.
+- Rows, on RJ with `rejected/1` damaged and `rejected/2` whole: (a) the control hangs. (b) The control exits 128; 1. (c) The test of `rejected/1` hangs. (d) It is ended from outside. (e) It exits 1; 127; 129; 255. (f) A guard stops it. (g) The control uses up the time all tests share.
+- Expect: no drop, no second `gc`, `gc()` returns the first run's error, and every ref is unchanged. In (a) and (b) no rejected ref is tested. In (d) and (e) `rejected/2` is still tested. In (g) the refs not reached aren't tested. No hang lasts beyond the shared time, which is 60 seconds in the shipped constants. Memory is `ok`, except in (f), where the guard gives `unavailable`.
+- Runs: [U] needs git.
+
+**T-M1-200 The drops**
+- Verifies: H3 step 5, K6, X5, N3, N7, MR35, M1-A12.
+- Rows, on RJ: (a) the damaged ref is loose. (b) It is only in `packed-refs`. (c) HG moves it to another commit after its test. (d) HG deletes it after its test. (d2) The drop removes the ref, then its git hangs. (e) Memory becomes `held` after the tests. (f) A write that can't clear `pending` comes between the tests and the drops. (g) Two damaged refs, and the first drop exits 128. (h) The first drop hangs, with a lock file made beside the ref. (i) All three refs are damaged.
+- Expect: (a) and (b): the name is gone, loose and packed; `read_live()` still returns `live`; every other ref is unchanged. (c): the ref holds the new id. (d): one call, not repeated, memory `ok`, and the next `gc()` succeeds. (d2): it counts as dropped, and `gc` runs once more. (e) and (f): no drop. (g): one call for the first ref, not repeated, and the second is dropped. (h): ended at the scaled timeout, K6 removes the lock, and the ref is left. (i): one call for each, in `<n>` order. Every call is `update-ref --no-deref -d refs/svapna/rejected/<n> <id>`, with the id the test had. The drops share 50 seconds in the shipped constants.
+- Runs: [U] needs git.
+
+**T-M1-201 A repair that is cut**
+- Verifies: H3 step 7, K6, M1-A12.
+- Steps: RJ with three damaged refs, missing objects. The process is ended at each step: the repair started, the control done, each test done, the exclusive lock taken, each drop done. A last row ends it inside a drop, with the ref's lock file there. Then a restart and `gc()`.
+- Expect: before the restart, exactly the refs dropped so far are gone. No `pending` is ever in the state file, whose bytes don't change. After the restart the state is `ok` with no lock left, and `gc()` returns `Ok` with every damaged ref gone and the others there.
+- Runs: [I] needs git.
+
+**T-M1-202 Reads and writes during the repair**
+- Verifies: H3 step 2, W3 (MR27), M1-A12.
+- Steps: RJ with `rejected/1` damaged; SG holds one test open. (a) A read. (b) A write, which then waits; the test is let go. (c) As (b) while the control is held. (d) A read while a drop is held.
+- Expect: (a) the read completes while the test runs. (b) and (c): the write doesn't complete while the held call runs; it completes, and its `update-ref` comes after the held call and before the next test starts. The repair then goes on with the ids it read, and the write's commit is `live` afterwards. (d) The read waits for the drops.
+- Runs: [U] needs git.
+
+**T-M1-203 The form of the two calls**
+- Verifies: H3 steps 3 to 5, G3 (the cap), G4, G5, G6, N1, GM, HC, M1-A12.
+- Steps: (a) RJ with two damaged refs and `kept/1`, SG logging. (b) The control's output is over 16 MiB. (c) A config with `core.fsmonitor`, `core.hooksPath` and `gc.recentObjectsHook`, a `reference-transaction` hook, and `objects/info/alternates`, each planted before a test and before a drop.
+- Expect: (a) every test's arguments end in `pack-objects --revs --stdout -q`. The control's stdin is `live`'s id and each kept id, one per line; a test's is the ref's id, then `^<id>` for `live` and for each kept ref. The tests run in `<n>` order (with `rejected/10` after `rejected/9`). GM holds for every call. `memory.git` holds no new file after the tests. (b) No `outputTooLarge`: the control passes and the damaged ref is dropped. (c) No marker; a config is rewritten first and the repair goes on; a failed guard starts no process and gives `unavailable`.
+- Runs: [U] needs git; (b) heavy if over a minute.
+
+**T-M1-204 The repair's diagnostics lines**
+- Verifies: H3 step 9, D2, N6, DG, M1-A12.
+- Steps: the logs of T-M1-194, T-M1-195, T-M1-197 (a), T-M1-199 (c) and (e), and T-M1-200 (c) and (g).
+- Expect: one line when the repair starts; one when the control fails, with its exit code and git's words, and then none for a ref; one line with the ref's name and commit id before its drop starts (the drop is held open to see it), and one after it with the outcome; for a refused drop, what the ref holds now; one line for each ref not tested, with why; one line at the end with the three counts and the second `gc`'s result. After T-M1-195's first call that line says housekeeping works again once the damaged files are two weeks old. No line holds node text.
+- Runs: [U] needs git.
+
+**T-M1-205 A dropped ref's number, and its readers**
+- Verifies: X5, H3 step 8, N9 (as M1 gives it).
+- Steps: `rejected/1` whole and `rejected/2` damaged; `gc()` drops `rejected/2`. A read of the dropped commit's damaged file. A revert of another outside commit.
+- Expect: the read gives `unreadable`, and memory stays `ok`. The new commit is at `rejected/2`.
+- Runs: [U] needs git.
 
 ---
 
@@ -1385,7 +1463,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 ## Count
 
-193 cases, T-M1-01 to T-M1-193 (188 to 193 follow T-M1-26, 187 follows T-M1-150, 164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128, 173 to 175 follow T-M1-68, 176 follows T-M1-72, 177 follows T-M1-162, 178 and 179 follow T-M1-131, 180 follows T-M1-168, 181 follows T-M1-142, 182 follows T-M1-155, 183 follows T-M1-86, 184 follows T-M1-90, 185 and 186 follow T-M1-75). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171, 182; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, 176, 178, 185, 191, and parts of 03, 04, 84; heavy: 71, 72, 73, 125, 176; review: parts of 29, 142, 159, 161, 182, 184; pending: none.
+205 cases, T-M1-01 to T-M1-205 (188 to 193 follow T-M1-26, 187 and 194 to 205 follow T-M1-150, 164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128, 173 to 175 follow T-M1-68, 176 follows T-M1-72, 177 follows T-M1-162, 178 and 179 follow T-M1-131, 180 follows T-M1-168, 181 follows T-M1-142, 182 follows T-M1-155, 183 follows T-M1-86, 184 follows T-M1-90, 185 and 186 follow T-M1-75). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171, 182; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, 176, 178, 185, 191, 201, and parts of 03, 04, 84; heavy: 71, 72, 73, 125, 176; review: parts of 29, 142, 159, 161, 182, 184; pending: none.
 
 ## Coverage map (spec rule to cases)
 
@@ -1469,7 +1547,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | X3 | 128, 129, 130, 131, 132, 133, 134, 168, 72, 180 |
 | X3a | 178, 179, 180 |
 | X4 | 135, 136, 137, 138, 62, 73, 127, 168, 180 |
-| X5 | 139, 135, 133 |
+| X5 | 139, 135, 133, 194, 198, 200, 205 |
 | X6 | 75 |
 | B1, B2 | 161 |
 | B3, B4 | 162, 177 |
@@ -1479,8 +1557,9 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | C1 | 141, 91, 116, 143 |
 | C2 | 141, 142, 92, 93, 56, 129, 181 |
 | C3 | 141 |
-| H1 | 144, 145, 146, 147, 148, 149, 150, 187 |
+| H1 | 144, 145, 146, 147, 148, 149, 150, 187, 195 |
 | H2 | 145 |
+| H3 | 194 to 205, 07 (output thrown away) |
 | Y1 | 151, 153 |
 | Y2 | 151, 152, 153 |
 | I1 | 154, 183, 184, 124 (`open` returns at once; every other call waits) |
@@ -1496,7 +1575,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | N4 | 76, 87, 160 |
 | N5 | 35, OUT |
 | N6 | 143, DG |
-| N7 | 139, 171 |
+| N7 | 139, 171, 194, 197, 200 |
 | N8 | 154, 160, 62, 131, TE |
 | AG7 (parent check withdrawn) | 113 |
 | M1-A1 | 03, 04, 05, 07, 08, 09 |
@@ -1510,7 +1589,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | M1-A9 | 113, 114, 116, 118, 123, 90, 183, 184 |
 | M1-A10 | 126 to 135, 73, 76, 87, 168, 178, 179, 180, 185 |
 | M1-A11 | 61, 62, 64, 68, 23, 77 to 81, 83, 173, 174, 175 |
-| M1-A12 | 148, 149, 145, 119, 146, 147, 187 |
+| M1-A12 | 148, 149, 145, 119, 146, 147, 187, 194 to 204 |
 | M1-A13 | 151, 152, 153 |
 | M1-A14 | 111 |
 | M1-A15 | 161, 162, 163, 169, 170, 171, 172, 177 |
@@ -1525,7 +1604,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | M0-K facts | K1.1 104; K1.3 83; K1.5 64, 65; K1.6 58, 61; K1.8 104, 118; K1.9 118, 150; K1.10 81, 80, 58; K2.1 17, 20, 127; K2.1a 16, 100; K2.3 11; K2.4 25; K2.5 73, 71; K2.6 26; K2.7 12, 25; T2 111; T3 125; follow-up cases A, C, E to H 146, 147, 09; follow-up 2 (held config) 12, 22, 146, 164 |
 | Rulings Z1 to Z37 | Z1 133; Z2 89; Z3 83; Z4 80; Z5 79; Z6 65; Z7 68; Z8 72; Z9 07, 166; Z10 08; Z11 24, 28; Z12 21; Z13 20, 21; Z14 113; Z15 113; Z16 34; Z17 47; Z18 40; Z19 44, 49; Z20 49; Z21 94, 95; Z22 108; Z23 86, 87, 128, 168; Z24 137, 158; Z25 127, 168; Z26 131; Z27 133, 139; Z28 88, 145; Z29 145, 167; Z30 123; Z31 12, 22, 146, 164, 165; Z32 55; Z33 124; Z34 163, 169; Z35 74; Z36 85; Z37 165 |
 | Rulings MR1 to MR20 | MR1 177, 162; MR2 172; MR3 170; MR4 173, 174, 175; MR5 72, 176; MR6 156, 172; MR7 173, 174, 175; MR8 131; MR9 123, 129, 131; MR10 45; MR11 123; MR12 178, 179; MR13 180; MR14 181; MR15 182; MR16 183; MR17 184; MR18 75, 185, 186; MR19 181; MR20 75, 185 |
-| Rulings MR23, MR25, MR26, MR28 to MR30 | MR23 62, 172; MR25 114, 85, 170; MR26 123; MR28 65, 68; MR29 187, 150; MR30 118, 119, 187 |
+| Rulings MR23, MR25, MR26, MR28 to MR30, MR35 | MR23 62, 172; MR25 114, 85, 170; MR26 123; MR28 65, 68; MR29 187, 150; MR30 118, 119, 187; MR35 194 to 201 |
 
 Not covered here, by design: the checks themselves, the resolver and its staleness (M2); the root slot, the memory tools and task records (M3); the protocol, start-up wiring, `gc` scheduling, `protected` setting and the acknowledge card's diff (M4, M5); purge and whole-commit restore, which V2.4 doesn't have (Q22 (a), Q23 (a), Paril 19 Dec).
 
@@ -1647,6 +1726,23 @@ What stands in for the parts there is no seam for:
 | 65, 172 | `m1/faults.rs` | as MR28 and MR23 changed them |
 
 Not automated: 161's [R] (M4), and 171's "no open or listing" of the set-aside folder, which has no seam; the snapshots, SG's log and the source scan stand for it.
+
+H3, 22 Dec, on the repair as built. The cases are in a target of their own, `m1_repair`, which shares the helpers of `m1_outside`; SG and MSI are as in PR4, and MSI can now also stop the n-th time a step ends.
+
+| Cases | File | Covered |
+| --- | --- | --- |
+| 187 (a) | `m1_outside/gc.rs` | all |
+| 194 to 197, 205 | `damage.rs` | all |
+| 198, 199 | `stops.rs` | all but a cancelled test |
+| 200 | `drops.rs` | all |
+| 201 | `cuts.rs` | all, one process per step |
+| 202 to 204 | `beside.rs` | all |
+| 139, 199, 200 | `m1_outside/statics.rs` | the [S] parts and the shipped limits |
+| 07 | `m1_git/limits.rs` | the row on output that is thrown away |
+
+`rejects.rs` holds RJ. `Seams::write_timeout` shortens the time of all tests and of all drops to 5 seconds; the 60 and 50 seconds are read from the source.
+
+Not automated: a cancelled test (M1-A12), since `gc()` takes no cancel. T-M1-28 covers a cancelled call at the runner, and T-M1-199 every other call that gives no answer.
 
 ## Spec questions: rulings
 

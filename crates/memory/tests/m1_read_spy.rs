@@ -72,6 +72,9 @@ impl Spy {
         }
         let rule = |name: &str| rules[name][&sub].clone();
         if let Some(lock) = rule("lock").as_str() {
+            if let Some(folder) = Path::new(lock).parent() {
+                let _ = std::fs::create_dir_all(folder);
+            }
             let _ = std::fs::write(lock, "");
             std::thread::sleep(LONG);
         }
