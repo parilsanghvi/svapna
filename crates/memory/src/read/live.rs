@@ -65,11 +65,22 @@ impl MemoryReader {
         deadline: Instant,
         mut then: impl FnMut(LiveRef) -> T,
     ) -> Result<T, MemoryError> {
+        self.under_shared(deadline, |hold| {
+            Ok(self.live_under(hold, deadline)?.map(&mut then))
+        })
+    }
+
+    /// Runs `read` under a shared hold of its own, again each time it gives `None` because `config` has to be written first.
+    pub(crate) fn under_shared<T>(
+        &self,
+        deadline: Instant,
+        mut read: impl FnMut(&Hold) -> Result<Option<T>, MemoryError>,
+    ) -> Result<T, MemoryError> {
         for _ in 0..=MAX_REWRITES {
             let hold = self.lock.shared(deadline).ok_or(MemoryError::DEADLINE)?;
             let hold = Hold::Shared(hold);
-            if let Some(live) = self.live_under(&hold, deadline)? {
-                return Ok(then(live));
+            if let Some(found) = read(&hold)? {
+                return Ok(found);
             }
             drop(hold);
             self.rewrite_config(deadline)?;

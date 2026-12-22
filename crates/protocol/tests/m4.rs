@@ -336,6 +336,42 @@ fn t34_t159_closed_lists() {
     }
 }
 
+/// T-M4-34: M2 GR6's results and causes, with ST's two.
+#[test]
+fn t34_code_reference_lists() {
+    let results = [
+        "present",
+        "commitMissing",
+        "pathMissing",
+        "symbolOnFolder",
+        "symbolMissing",
+        "unchecked",
+    ];
+    assert_eq!(union("MemoryRefResult"), results);
+    for name in results {
+        golden::<svapna_protocol::MemoryRefResult>(&json!(name));
+    }
+    let causes = [
+        "noCheckout",
+        "mismatched",
+        "notGit",
+        "gitMissing",
+        "gitTooOld",
+        "timedOut",
+        "cancelled",
+        "partialClone",
+        "invalid",
+        "notLocal",
+        "gitFailed",
+        "noDefaultBranch",
+        "commitMissing",
+    ];
+    assert_eq!(union("MemoryUncheckedCause"), causes);
+    for name in causes {
+        golden::<svapna_protocol::MemoryUncheckedCause>(&json!(name));
+    }
+}
+
 /// T-M4-159 (ER1, ER2): what each refusal carries, and its code.
 #[test]
 fn t159_refusals() {

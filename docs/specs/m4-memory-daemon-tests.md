@@ -33,7 +33,7 @@ The conventions of `m1-memory-repo-tests.md` hold here: the $0 rule, the paused 
 There is no [A] tag: M4 has no UI. Every case over a real repo needs Git for Windows 2.45.2 or later. A case's last line, **Runs:**, gives its tags and the PR it ships with. Cases belong in `crates/daemon/tests/m4/`, `crates/protocol/tests/`, `crates/ipc/tests/` and `app/src-tauri/tests/`.
 
 - **FC** starts at `T0` = `2026-12-19T10:00:00Z`. The tidy timer and every `created`, `updated` and `deleted` read FC. A method's deadline (RD5, RD6, OC1) runs on the real clock, so T-M4-28, 58, 60 and 70 hold a read and wait it out. Only T-M4-62 asserts a speed, with the spec's bound, best of three. A 60-second hang guard is not a timing assertion.
-- **TR** is `<CARGO_TARGET_TMPDIR>\svapna-lab\m4\<test name>-<n>`. No case touches the real svapna home, the real `%USERPROFILE%`, the real key store or the user's git config.
+- **TR** is `<CARGO_TARGET_TMPDIR>\svapna-lab\m4\<test name>-<n>`. No case touches the real svapna home, the real `%USERPROFILE%`, the real key store or the user's git config. A chat's folder in it is an empty git repo of its own, so its private copy takes in no other lab.
 - New and touched targets run whole and CI-like before any push (`scripts/ci-like.ps1`).
 
 ### The API the cases assume
@@ -107,7 +107,7 @@ Every [I] case also checks:
 
 **T-M4-01 The fixtures are real memory**
 - Verifies: the contracts with M1 and M2.
-- Steps: build MV and MO with the real checker and restart. Build MX with the real checker, then under SH-ANY.
+- Steps: build MV and MO with the real checker and restart. The writes carry a `Present` result for each code reference they add (M2 CR5). Build MX with the real checker, then under SH-ANY.
 - Expect: MV and MO are accepted and `ok` after the restart. MX is refused by the real checker. PC has no project record, and PE no folder in the tree.
 - Runs: [I], PR1.
 
@@ -248,7 +248,7 @@ Every [I] case also checks:
 **T-M4-22 The relay's allow-list gains exactly this PR's methods**
 - Verifies: WT5, P-S13, M4-A2, P2.6 L1.
 - [RR] Each method in the spec's table for this PR and the ones before it passes the relay. Refused: each method of a later PR; `memory.status`, `memory.gc`, `memory.write`, `memory.Graph`, `memory.graph `, `memory.`. `daemon.shutdown` and `provider.setKey` stay refused.
-- [S] The difference between the relay's list and the merge base's is exactly the table's rows for this PR.
+- [S] The difference between the relay's list and the merge base's is exactly the table's rows for this PR. The window's list gains the same rows (`cards.test.tsx`, `a4-lines.test.tsx`, and the count in `bringback.test.tsx`).
 - Runs: [RR] + [S], PR1, PR2 and PR3.
 
 **T-M4-23 A slow memory method holds up nothing else**
@@ -328,7 +328,7 @@ Every [I] case also checks:
 **T-M4-34 Golden JSON, generated types and versions**
 - Verifies: WT2, WT5, "Every PR", MD5.
 - [U] A golden JSON file per new type and per method's params and answer, with every optional field present and absent: camelCase names, 64-character lowercase hex commits, `...Z` times, numbers for counts. Parsing each back gives the same value.
-- [S] The generated TypeScript is fresh. `PROTOCOL_VERSION` is one higher than at the merge base in each PR that merges on its own. A1's golden verdict files are byte-identical. The PR text lists its new wire names.
+- [S] The generated TypeScript is fresh. Each closed list holds exactly its spec's names; `MemoryUncheckedCause` holds M2 GR6's eleven causes with ST's `noDefaultBranch` and `commitMissing`. `PROTOCOL_VERSION` is one higher than at the merge base in each PR that merges on its own. A1's golden verdict files are byte-identical. The PR text lists its new wire names.
 - Runs: [U] + [S], PR1, PR2, PR3.
 
 **T-M4-35 What the shapes hold and leave out**
@@ -1180,6 +1180,13 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 - Expect: 200 with `more` 0; the first 200 with `more` 1, M1's parse errors first. The third gives 103 problems and `more` 7. 20 ids with no `count`; 21 give 20 and `count` 21. 20 paths at most. Past 1,024 bytes the path is cut on a character boundary with `pathCut`, and `scope` and `id` were read from the whole one. The same for `startCheckFailed` in the status.
 - Runs: [U] + [I], PR1 (status), PR2.
 
+**T-M4-168 Why a new code reference was refused**
+- Verifies: ER4 (`index`, `result`, `cause`), M2 CR5, M2 GR6, M2 ST, M2 Errors.
+- Steps: M1's `write`, on MV with the real checker, gives A4 four new code references. All are `Present` but the third, and the problems it is refused with go through the daemon's own mapping to JSON. PR1 has no method that sends such a problem, since a start check has no base and so no new reference; over the pipe it is T-M4-152.
+- Rows for the third: no `refs` at all; no entry for it; an entry under another project; `commitMissing`, `pathMissing`, `symbolOnFolder`, `symbolMissing`; `unchecked` with each of the thirteen causes. One more row has two refused references, with different results.
+- Expect: exactly `code: codeRefNotFound`, A4's `path`, `scope`, `id` and `title`, `index` 2 and the `result`, with the `cause` when it is `unchecked` and only then. With no result to tell, neither `result` nor `cause` is there. With no `refs` at all, all four are refused so. Two refused references give two problems, each with its own `index` and `result`. No problem holds a reference's path, symbol or branch.
+- Runs: [U] needs git, PR1.
+
 **T-M4-163 Messages say nothing**
 - Verifies: ER6, P1.1 W4, M2 Errors.
 - Steps: every refusal of this document, with `NODE-TEXT` in params and memory.
@@ -1217,7 +1224,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 ## Count
 
-167 cases, T-M4-01 to T-M4-167. Heavy: 04, 68, 114. [P]: 113, and parts of 46, 52, 73, 107, 125. Review only: 166, and parts of 36, 141, 167. Wall clock: 62 only.
+168 cases, T-M4-01 to T-M4-168 (168 follows T-M4-162). Heavy: 04, 68, 114. [P]: 113, and parts of 46, 52, 73, 107, 125. Review only: 166, and parts of 36, 141, 167. Wall clock: 62 only.
 
 ## Coverage map (spec rule to cases)
 
@@ -1314,7 +1321,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 | ER1 | 38, 159, AE |
 | ER2 | 159, AE; by reason: `held` 87, 88; `unavailable` 48, 88; `notReady` 18, 28, 88; `busy` 26, 148; `shuttingDown` 11; `staleBase` 84, 85; `staleView` 146; `staleChange` 78, 122; `notHeld` 64, 78; `noLast` 88, 121; `notAllowed` 123; `unknownMemory`, `deletedMemory` 56, 100; `unknownVersion` 60, 116; `unknownPath` 75; `badParent` 98, 112; `badEntries` 106; `badBody` 126; `wouldOrphan` 109; `tooManyChanges` 114; `tooLarge` 131; `checkFailed` 103, 120, 152; `outsideUnreadable` 69, 77, 80; `outsideNewer` 80; `secretsUnavailable` 135; `noHead`, `noCommits` 151; `cancelled` 147, 148 |
 | ER3 | 160, 159 |
-| ER4 | 161, 115, 128, 152 |
+| ER4 | 161, 168, 115, 128, 152 |
 | ER5 | 162, 76 |
 | ER6 | 163, AE, 38 |
 | LG1 | 155, 164 |

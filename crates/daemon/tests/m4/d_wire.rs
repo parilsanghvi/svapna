@@ -297,8 +297,7 @@ async fn t38_malformed_params() {
 #[tokio::test(flavor = "multi_thread")]
 async fn t39_latest_status_only() {
     let w = W::mv("latest").await;
-    let folder = w.lab().dir.join("plain");
-    std::fs::create_dir_all(&folder).expect("folder");
+    let folder = chat_folder(w.lab());
     let mut c = w.chat_client().await;
     let chat = w.d().create(&mut c, &folder).await;
     w.tt.push(say("done"));
