@@ -75,7 +75,7 @@ The part of a dream that decides. It takes what Stage A found, puts together wha
   - for `rejectedBefore`, what the user rejected and when.
 
   Every line of content starts with `| `, as in D4 IN2. The number of sources isn't said.
-- **DB4 Output limits,** thinking included: 6,000 tokens for the advocate and the skeptic, 8,000 for the validator, all at low thinking.
+- **DB4 Output limits,** thinking included: 8,000 tokens for each role, at medium thinking, as D0 measured ($0.04 a debate). The grouping calls use low thinking and at most 8,000.
 - **DB5 Order** (S13): waiting items; then BE4's checks; then candidates with the most sources; then the oldest. At most 20 debates a night.
 - **DB6 Resume.** Each answer is stored in the trace under `d:<candidate>:<hash of the case>:<role>:<logic>` once it is checked, and is never paid for twice.
 - **DB7 A bad answer** (not valid, cut, an unknown citation) is asked for once more. Then the candidate waits for the next night.
@@ -220,6 +220,6 @@ Each is written into the rules above with the default given here.
 2. **AF5.** An accepted claim that is short of a source gets a full new debate later, about $0.04.
 3. **GR8.** Evidence for a live memory is added without a debate.
 4. **US3 and US4.** A user memory from two projects rests on two finished memories, not on snippets, and replaces them.
-5. **DB4.** Low thinking for all three roles. D0 used what `run2.py` sets; the trial nights will show whether the validator needs more.
+5. **DB4.** Medium thinking for all three roles. It is what D0 measured; low would cost less and is untested.
 6. **BE4.** An unclear contradiction waits once, then the memory is dropped.
 7. **SO4 and SO5** keep most candidates out of the debate, at the price of a later first look.
