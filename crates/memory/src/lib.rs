@@ -15,6 +15,7 @@ mod outside;
 mod read;
 mod render;
 mod repo;
+mod resolve;
 mod start;
 mod state;
 mod text;
@@ -42,6 +43,10 @@ pub use read::{
 };
 pub use render::{Header, MemoryView, estimate_tokens, render_entries, render_entry, render_open};
 pub use repo::MemoryRepo;
+pub use resolve::{
+    AtCommit, AtTip, Checkout, CheckoutGit, CheckoutRead, Head, NoHead, RefState, Resolver,
+    SymbolState, Tip,
+};
 pub use state::{LiveRef, MemoryStatus, RepoState, StateCell, StateName, UnavailableReason};
 pub use text::{BadCharacter, TextKind, check_text, escape_line};
 pub use tombstone::{DeleteReason, Tombstone};
