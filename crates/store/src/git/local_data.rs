@@ -141,24 +141,11 @@ fn all_found(folder: &Path, worktrees: bool) -> Result<(), Stop> {
     Ok(())
 }
 
-/// Which of [`MARKS`] a folder holds, by its listing, or entry by entry when it can't be listed.
+/// Which of [`MARKS`] a folder holds.
 fn marks(folder: &Path) -> Result<[bool; MARKS.len()], Stop> {
     let mut found = [false; MARKS.len()];
-    match fs::read_dir(fsinfo::verbatim(folder)?) {
-        Ok(entries) => {
-            for entry in entries {
-                let name = entry?.file_name();
-                for (mark, found) in MARKS.iter().zip(&mut found) {
-                    *found |= name.eq_ignore_ascii_case(mark);
-                }
-            }
-        }
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-            for (mark, found) in MARKS.iter().zip(&mut found) {
-                *found = exists(&folder.join(mark))?;
-            }
-        }
-        Err(_) => return Err(Stop),
+    for (mark, found) in MARKS.iter().zip(&mut found) {
+        *found = exists(&folder.join(mark))?;
     }
     Ok(found)
 }
