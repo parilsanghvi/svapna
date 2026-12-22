@@ -224,7 +224,7 @@ pub fn ensure_start_commit(
     let Some(ready) = ready_clone(record.as_ref()) else {
         return Ok(None);
     };
-    let start = next_start_commit(&tasks, ready.baseline_commit.as_deref());
+    let start = next_start_commit(&tasks, ready.start_base());
     store.append_task(chat, &start_commit_record(task_id, start.as_deref()))?;
     Ok(Some(start))
 }

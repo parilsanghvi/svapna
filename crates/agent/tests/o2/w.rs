@@ -161,6 +161,7 @@ impl W {
             attempts,
             cancel: &CancelToken::new(),
             config: Some(read),
+            install: None,
         };
         let store = &self.lab.store;
         let Prepared::Done(rec) = prepare_clone(env, store, chat, &request, &mut |_| {}) else {
