@@ -206,7 +206,10 @@ All run in temporary svapna homes with real git and no model calls.
 
 ## For Paril
 
-- **D1-P1, with D10a.** Damaged or newer dream files stop dreams and nothing else. How the user hears about it and gets out of it, such as a "start dreams fresh" button, is a new thing in the app. It comes to Paril with D10a's spec. D1 only reports it through `status()`.
+- **D1-P1 A way out when dream files are damaged,** or were written by a newer svapna. Dreams then stop, and nothing else does. Memory itself isn't touched.
+  - (a) A button "Start dreams fresh" on the Dreams page. The damaged files are set aside, not deleted. Memories stay, and so does what you rejected from memory. What was only being checked or waiting is gone, scores start at 50, and the chats are read again within the nightly limit.
+  - (b) The page only says so and opens the folder.
+  - **Recommended: (a),** by the planner. "Start memory fresh" works the same way. It is a small addition to D1 and D10a, written once you have answered.
 
 ## Settled by the reviewer
 
