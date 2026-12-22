@@ -160,9 +160,9 @@ impl MemoryReader {
 
     /// The commit reads are served from (I3), once the start steps have ended.
     /// # Errors
-    /// [`MemoryError::Unavailable`].
-    pub fn trusted_commit(&self) -> Result<Option<CommitId>, MemoryError> {
-        self.state.wait(None);
+    /// [`MemoryError::Unavailable`], or `NotNow` when the deadline passes first.
+    pub fn trusted_commit(&self, deadline: Instant) -> Result<Option<CommitId>, MemoryError> {
+        self.ready(deadline)?;
         self.state.trusted()
     }
 
