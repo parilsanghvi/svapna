@@ -415,8 +415,11 @@ fn inner_binary(located: &Path) -> Option<PathBuf> {
     let cmd = located.parent()?;
     let launcher = located.file_name()?.eq_ignore_ascii_case("git.exe")
         && cmd.file_name()?.eq_ignore_ascii_case("cmd");
-    let inner = cmd.parent()?.join("mingw64").join("bin").join("git.exe");
-    (launcher && inner.is_file()).then_some(inner)
+    let install = cmd.parent().filter(|_| launcher)?;
+    ["ucrt64", "mingw64"]
+        .map(|system| install.join(system).join("bin").join("git.exe"))
+        .into_iter()
+        .find(|inner| inner.is_file())
 }
 
 fn new_enough(version: Version) -> Result<(), GitError> {
