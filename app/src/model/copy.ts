@@ -75,6 +75,13 @@ function relayErrorCopy(tag: string): string {
   }
 }
 
+export function relayTag(e: unknown): string | null {
+  const tag = isRelayError(e)
+    ? (e.data as { relay?: unknown } | undefined)?.relay
+    : undefined;
+  return typeof tag === "string" ? tag : null;
+}
+
 export function requestErrorCopy(e: unknown): string {
   if (!isRelayError(e)) {
     return "Something went wrong.";
@@ -82,8 +89,8 @@ export function requestErrorCopy(e: unknown): string {
   if (e.code === -32601) {
     return "The app isn't allowed to do that.";
   }
-  const tag = (e.data as { relay?: unknown } | undefined)?.relay;
-  if (typeof tag === "string") {
+  const tag = relayTag(e);
+  if (tag !== null) {
     return relayErrorCopy(tag);
   }
   if (e.code === -32010) {
@@ -785,6 +792,10 @@ export const REVIEW_COPY = {
   flagged: "Open this before bringing back.",
   files: (n: number) => (n === 1 ? "1 file" : `${String(n)} files`),
   atLeast: (n: number) => `and at least ${String(n)} more`,
+  notListed: (n: number) =>
+    n === 1
+      ? "At least 1 more file isn't listed here. Bring back writes it too."
+      : `At least ${String(n)} more files aren't listed here. Bring back writes them too.`,
   binary: "Binary file",
   secret: "Secret file, hidden",
   show: "Show this file",

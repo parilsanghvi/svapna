@@ -1099,6 +1099,7 @@ $helperTargets = @{
     'svapna-daemon' = @('stand_in', 'crash_stand_in')
     'svapna-agent' = @('git_spy', 'shell_spy')
     'svapna-winsys' = @('p2_3_spy')
+    'svapna-store' = @('m1_spy')
     'svapna-memory' = @('m1_read_spy')
 }
 

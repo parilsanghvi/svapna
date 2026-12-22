@@ -18,6 +18,10 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **Pending marks.** None is left. The numbers the spec calls "proposed" (G3's output caps, E5's per-object limits, F10's root texts that M2 pins) are tested as written; if they change, only the numbers in those cases change.
 
+**Update for the spec at the PR1 rulings (22 Dec), MR21 and MR22** (`E:\svapna-scratch\v2-plans\fable-m1a.md`). Clone mode has no output cap: T-M1-07's Clone rows now expect the output whole. A missing `config` fails check 5 and is never written again: new rows in T-M1-21. G8's settings are the shared guard set of issue #187, which holds `diff.submodule=short` as well (T-M1-24, GK).
+
+**PR1 automation (22 Dec).** The cases for PR1 run in `crates/store/tests/m1_git`; what each covers and what waits for PR2 to PR4 is under [Automation](#automation).
+
 **PR2 automation (22 Dec).** The cases for PR2 run in `crates/memory/tests/m1`; what each covers and what waits for PR3 or PR4 is under [Automation](#automation). Cases changed to fit the reads as settled: 39 (a NUL byte in the body is accepted), 40 (a row added), 58 (two sessions), 72 and 73 (how the fixtures are built), 77 and 83 (MR24) and 182 (the list).
 
 ## Conventions used by every case
@@ -128,7 +132,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Verifies: G2 (`Clone`), G3 (Clone unchanged), G4 ("Clone and Checkout modes ... unchanged"), M1-A1 (second bullet).
 - Setup: SG's log of a fixed P2.2 scenario (make a clone, copy in, commit, discard), recorded as GOLD on the merge base before the move, with temp paths normalised.
 - Steps: run the same scenario after the move. Repeat with the SG layout holding both `cmd\git.exe` and `mingw64\bin\git.exe`.
-- Expect: argv, environment, working folder and stdin are identical to GOLD. Clone mode starts the located `cmd\git.exe` even when the inner binary exists. Clone-mode calls carry no `LC_ALL=C` and keep the no-hooks folder P2.2 uses.
+- Expect: argv, environment, working folder and stdin are identical to GOLD. Clone mode starts the located `cmd\git.exe` even when the inner binary exists. Clone-mode calls keep the no-hooks folder P2.2 uses, and P2.2's own `LC_ALL=C`; they don't clear `LANGUAGE`.
 - Runs: [I] needs git.
 
 **T-M1-05 Common rules in every mode**
@@ -145,9 +149,9 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Runs: [I] needs git.
 
 **T-M1-07 Output caps at the edge and one past it**
-- Verifies: G3 (16 MiB stdout, 64 KiB stderr, `outputTooLarge`), M1-A1 (third bullet).
-- Steps: in each of the three modes, SG makes one one-shot call print (the session form has no total cap, T-M1-166): stdout of exactly 16,777,216 bytes; 16,777,217 bytes; stderr of exactly 65,536 bytes; 65,537 bytes.
-- Expect: the exact sizes succeed with all bytes; one past either cap kills the process (gone by pid) and returns `outputTooLarge`. No partial output is returned.
+- Verifies: G3 (16 MiB stdout, 64 KiB stderr, `outputTooLarge`; Clone mode uncapped, MR21), M1-A1 (third bullet).
+- Steps: in Memory and Checkout mode, SG makes one one-shot call print (the session form has no total cap, T-M1-166): stdout of exactly 16,777,216 bytes; 16,777,217 bytes; stderr of exactly 65,536 bytes; 65,537 bytes. In Clone mode (MR21): stderr of 65,537 and of 200,000 bytes; stdout of 16,777,217 bytes.
+- Expect: in Memory and Checkout mode the exact sizes succeed with all bytes; one past either cap kills the process (gone by pid) and returns `outputTooLarge`, with no partial output. Every Clone-mode call succeeds with all its bytes.
 - Runs: [U] needs git.
 
 **T-M1-08 Memory mode starts the inner binary, and G9 checks the binary used**
@@ -160,7 +164,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-09 Memory mode's environment and overrides, golden**
 - Verifies: G4 (config isolation, paths, overrides, identity, dates), R10, M1-A1 (fourth bullet).
 - Steps: one `write` on MR-3 at FC = T0.
-- Expect: each of the six processes passes GM. One recorded argv is compared with GOLD: `-c core.hooksPath=NUL -c core.attributesFile=NUL -c core.fsmonitor=false -c gc.auto=0 -c maintenance.auto=false -c core.symlinks=false -c core.commitGraph=false -c core.alternateRefsCommand= -c protocol.allow=never -c protocol.ext.allow=never -c protocol.file.allow=never -c protocol.ssh.allow=never -c protocol.git.allow=never -c protocol.http.allow=never -c protocol.https.allow=never -c core.fsync=committed,reference`, `--no-pager`, `--git-dir=<abs>`. `GIT_AUTHOR_NAME=svapna`, `GIT_AUTHOR_EMAIL=svapna@localhost.invalid`, the same for the committer, and both dates `@1797588000 +0000`. No call passes an empty `-c gc.recentObjectsHook=`.
+- Expect: each of the six processes passes GM. Its `-c` pairs are exactly these, each once, in any order: `-c core.hooksPath=NUL -c core.attributesFile=NUL -c core.fsmonitor=false -c gc.auto=0 -c maintenance.auto=false -c core.symlinks=false -c core.commitGraph=false -c core.alternateRefsCommand= -c protocol.allow=never -c protocol.ext.allow=never -c protocol.file.allow=never -c protocol.ssh.allow=never -c protocol.git.allow=never -c protocol.http.allow=never -c protocol.https.allow=never -c core.fsync=committed,reference`, `--no-pager`, `--git-dir=<abs>`. `GIT_AUTHOR_NAME=svapna`, `GIT_AUTHOR_EMAIL=svapna@localhost.invalid`, the same for the committer, and both dates `@1797588000 +0000`. No call passes an empty `-c gc.recentObjectsHook=`.
 - Runs: [U] needs git.
 
 **T-M1-10 The user's global config never shapes Memory mode**
@@ -243,16 +247,17 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Runs: [U] needs git.
 
 **T-M1-21 G5 check 5: what is never rewritten**
-- Verifies: G5 check 5 (`newerFormat` without rewrite for a version above 1; regular file with one link, Z12, Z13), M1-A2 ("another objectformat or an unknown extension").
+- Verifies: G5 check 5 (`newerFormat` without rewrite for a version above 1; a missing file or one that isn't a regular file with one link, Z12, Z13, MR22), M1-A2 ("another objectformat or an unknown extension").
 - Setup rows: `repositoryformatversion = 2`; `repositoryformatversion = 99`; `[extensions] worktreeConfig = true`; `[extensions] refStorage = reftable`; `objectformat = sha1`. Then: `config` hard-linked to `V\cfg`; `config` replaced by a junction to a folder in V. (A lower or unreadable version is rewritten, T-M1-20.)
 - Steps: a write in each. For the link rows, SEAM-GATE between two processes of the write plants the link, so check 3 (once per operation) has already passed and check 5 is the check that meets it.
 - Expect: the format rows give `unavailable { newerFormat }` naming the config, no process starts, and `config`'s bytes are unchanged. The link rows never write through the link (SNAP(V) unchanged), start no further process, and give `unavailable { guardFailed { check: 5 } }` (Z12).
+- Missing file (MR22): `config` is deleted from a good repo. No process starts, no file is made, and the check fails with 5 under shared and exclusive access; once the file with L4's bytes is back, it passes. In PR3, `recheck()` clears the state the same way.
 - Runs: [U] needs git.
 
 **T-M1-22 A config change during a call can't land; G6 still compares**
 - Verifies: G6, G5 check 5 (held handle, Z31), M1-A2 ("A config changed during a call gives guardFailed afterwards", now prevented by the handle), D2, follow-up 2.
 - Steps: (a) SG `touch-config=update-index:[core] fsmonitor = <marker>` during a write. (b) A session running past its first answer (handle released, HC); the test appends `[core] fsmonitor = <marker>` to `config`; then a write.
-- Expect: (a) SG logs the append refused (access denied); `config` is byte-identical to L4; SEAM-GUARDLOG shows G6's compare after `update-index` and after every other process, each finding no change; the write succeeds; no marker. (b) the append lands (the session read its config at start, so nothing in it changes); the write's first check 5 rewrites `config` with a diagnostics line before any process; no marker. The `configChangedDuringCall` outcome is no longer reachable by any planting a test can do; G6's compare is asserted to run, and T-M1-165 covers a handle svapna can't take (Z37).
+- Expect: (a) SG logs the append refused (access denied); `config` is byte-identical to L4; SEAM-GUARDLOG shows G6's compare after `update-index` and after every other process, each finding no change; the write succeeds; no marker. (b) the append lands (the session read its config at start, so nothing in it changes); the write's first check 5 rewrites `config` with a diagnostics line before any process; no marker. (c) A second hard link to `config`, made while the call runs, is a change: the call gives `guardFailed { check: configChangedDuringCall }` with a diagnostics line, and so does a session at its first answer or its close. T-M1-165 covers a handle svapna can't take (Z37).
 - Runs: [U] needs git.
 
 **T-M1-23 G7: the session form**
@@ -264,7 +269,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-24 G8: Checkout mode's form**
 - Verifies: G8 (environment, arguments, working folder, overrides, `grep` flags, allowed calls, `global_config`), P-S2, V10.
 - Steps: each allowed form against CK: `cat-file -e`, `cat-file --batch-check`, `grep -F -w -q -e <s> <commit> -- <path>`, `rev-parse --verify`, `symbolic-ref`, `for-each-ref`. Then `status`, `fetch`, `log`, `config --get` and `diff` in Checkout mode. Then `grep` with `TR\profile\.gitconfig` holding `grep.lineNumber = true`, once with `global_config: Off` and once `On`.
-- Expect: each allowed call passes GK; `grep` carries `--no-recurse-submodules` and `--no-textconv`; the working folder is an empty folder under H and never CK. Each disallowed subcommand is refused with `notAllowed` before any process (Z11). With `Off` the output has no line numbers; with `On` it has them. SNAP(CK) unchanged.
+- Expect: each allowed call passes GK, whose settings are the shared guard set of issue #187; `grep` carries `--no-recurse-submodules` and `--no-textconv`; the working folder is an empty folder under H and never CK. Each disallowed subcommand is refused with `notAllowed` before any process (Z11). With `Off` the output has no line numbers; with `On` it has them. SNAP(CK) unchanged.
 - Runs: [U] needs git.
 
 **T-M1-25 G8 against K2 case 4: nothing planted runs**
@@ -300,14 +305,15 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-165 svapna can't take the read-only handle**
 - Verifies: G5 check 5 (Z31, Z37: a sharing violation on the handle is tried again up to 3 times, 50 ms apart, then `guardFailed { check: 5 }` with no process).
-- Rows, each on a write, `history` and `gc`, on FC (paused clock, no wall-clock sleep): (a) SEAM-FS gives a sharing violation on the first open of `config`'s handle only, so the second try succeeds; (b) a sharing violation on the first 3 opens; (c) a real helper process holds `config` open with write access and read sharing for the whole call (every open fails); then the helper closes and `recheck()`.
-- Expect: (a) and (b) the call goes on and succeeds, with FC advanced by 50 ms per retry (50 ms for (a), 150 ms for (b)), and the state stays `ok`. (c) four opens, FC advanced by 150 ms, then `unavailable { guardFailed { check: 5 } }` with a diagnostics line; no process starts and nothing is written; after the helper closes, `recheck()` gives `ok` (Z37).
+- The 50 ms waits are real time, not FC's: the runner has no clock to wait on. PR1 runs (a) and (b) as one row, a real process that lets go after 60 ms, and asserts only lower bounds.
+- Rows, each on a write, `history` and `gc`: (a) SEAM-FS gives a sharing violation on the first open of `config`'s handle only, so the second try succeeds; (b) a sharing violation on the first 3 opens; (c) a real helper process holds `config` open with write access and read sharing for the whole call (every open fails); then the helper closes and `recheck()`.
+- Expect: (a) and (b) the call goes on and succeeds, after at least 50 ms per retry, and the state stays `ok`. (c) four opens over at least 150 ms, then `unavailable { guardFailed { check: 5 } }` with a diagnostics line; no process starts and nothing is written; after the helper closes, `recheck()` gives `ok` (Z37).
 - Runs: [U] needs git.
 
 **T-M1-166 The session form has no total output cap**
 - Verifies: G3 (caps on one-shot calls only), G7 (no total cap on a session's stream; stderr drained, last 64 KiB kept) (Z9), E5.
 - Steps: through one session, read 320 distinct node blobs of 60 KiB each (about 19 MiB of stdout in all). Then SG makes the session write 1 MiB to stderr, ending with a line `TAIL-MARK`, while it keeps serving; read another node; then SG makes the session die.
-- Expect: every read returns the right bytes and the session is never killed for its output (one session pid throughout). The 1 MiB of stderr doesn't stall or kill the session; svapna keeps at most the last 65,536 bytes (counting allocator: no buffer above 64 KiB for it), and those end with `TAIL-MARK`. DG holds for whatever of it reaches a diagnostics line.
+- Expect: every read returns the right bytes and the session is never killed for its output (one session pid throughout). The 1 MiB of stderr doesn't stall or kill the session; svapna keeps the last 65,536 bytes, and those end with `TAIL-MARK`. DG holds for whatever of it reaches a diagnostics line.
 - Runs: [U] needs git.
 
 ---
@@ -1467,6 +1473,22 @@ Not covered here, by design: the checks themselves, the resolver and its stalene
 
 ## Automation
 
+PR1, 22 Dec, on the runner as built. Two targets in `crates/store/tests`: `m1_git`, with one file per group, and `m1_spy`, the spy git (SG), which `m1_git` finds by name, so build it first when running one target alone. HG is in `m1_git/h.rs`. The Checkout-mode plants come from the i187 fixture builder. The labs are in an `m1` folder below the shared lab root (P1.0 C24.11): `svapna-lab` in cargo's target, or the system temp folder when the target is inside a git work tree, as on CI. `m1` is an empty repo of its own, so git finds no real repo above it.
+
+The runner has no lock, state or clock to wait on, so PR1's cases call it directly: a check's result stands for the `unavailable` state it will give, and `NeedsExclusive` stands for the change from the shared to the exclusive lock.
+
+| Cases | File | In PR1 | Left for |
+| --- | --- | --- | --- |
+| 01, 02 | `plants.rs` | the memory-repo plants PR1 uses, each shown to work with no guard; the source scan. The Checkout-mode plants' control is T-I187-03 and 04 | PR2: `OC-HOSTILE`. The socket guard: PR1 opens none, and the scan covers it |
+| 03, 04, 05 | `clone.rs` | all. GOLD is written from the merge base's source and P2.2; the P2.2 target covers the agent's `CancelToken` and call sites | "PR1 changes no file" is a review item [R]: only the source pins that named the old file changed |
+| 06, 07, 14, 28 | `limits.rs`, `clone.rs` | all | PR3: 28's denied temporary folder (PR1: a missing `memory-tmp`) |
+| 08, 27 | `binary.rs` | all | PR3: the `gitMissing` and `gitTooOld` states |
+| 09 to 13 | `memory.rs` | the six calls of W4, `rev-list` and `gc`, sent through the runner; one golden commit id | PR3: the same through `write` and first start; PR2: E2's retry in 12 |
+| 15 to 19 | `guards.rs` | every row, through `begin`, `check_memory`, a call and a session | PR3 and PR4: through write, acknowledge, revert, `gc`, `recheck` and `open`; the lock's order in 15 |
+| 20 to 22, 164, 165 | `config.rs` | all, 22 (c) and MR22 included | PR3: the lock and `recheck()` parts |
+| 23, 166 | `session.rs` | the form, ids only, the limit, a death mid-object, no total cap | PR2: E3's restart, count and re-hash |
+| 24 to 26 | `checkout.rs` | all | none |
+
 PR2, 22 Dec, on the reads as built. Two targets in `crates/memory/tests`: `m1`, with one file per group, and `m1_read_spy`, the spy git (SG), which `m1` finds by name, so build it first when running one target alone. HG, the lab and the reader's helpers are in `m1/h.rs`; the format fixtures are in `m1/nodes.rs`, with the GOLD files in `m1/gold`, written by hand from the spec. The labs are in cargo's target, under `svapna-lab/m1-read`, which is an empty repo of its own, so git finds no real repo above it.
 
 What stands in for the parts PR2 doesn't have:
@@ -1575,3 +1597,10 @@ The questions from the de65d96 update, ruled in 00f7e01:
 | --- | --- | --- |
 | Q41 | MR19: a `restore` that removes no tombstone puts exactly one file under `nodes/`, a `root.md` beside it not counting; anything else is `invalidChange`. The trailer stays as MR14 wrote it. | 181 |
 | Q42 | MR20: an entry has an id and a `state`; its time and trailers are there when its commit could be read, so one whose commit is over E5's cap has neither. | 185, 75 |
+
+The PR1 coder's questions, ruled on 22 Dec:
+
+| Q | Ruling | Cases |
+| --- | --- | --- |
+| Clone caps | MR21: Clone mode has no output cap; G3's caps are for Memory and Checkout modes. | 07 |
+| Missing config | MR22: a missing `config` is `guardFailed { check: 5 }` and is never written again. | 21 |
