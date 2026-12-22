@@ -41,7 +41,7 @@
 ## Task usage (US): #166
 
 - **US1 Cause.** A failed or cut-off model call has no token counts, and today one such call turns the whole task's sum into "?" (A3 U2). Confirmed from local meter files.
-- **US2 Sum what is known** (amends A3 U2; follows P1.2 S40's totals). `calls` counts every call. Input, cached and output each add up the counts that are known. `unknownCalls?`, left out when 0, is how many calls lack an input or an output count. An unknown count is still never written as 0: it is counted, not guessed. A sum with no known count at all stays `null`. A reader that treats a role's tokens as a cost reads `unknownCalls` with them.
+- **US2 Sum what is known** (amends A3 U2; follows P1.2 S40's totals). `calls` counts every call. Input, cached and output each add up the counts that are known. `unknownCalls?`, left out when 0, is how many calls lack any of the three counts. An unknown count is still never written as 0: it is counted, not guessed. A sum with no known count at all stays `null`. A reader that treats a role's tokens as a cost reads `unknownCalls` with them.
 - **US3 Shown** as "Agent: 11 calls · 138k in (57.5k cached) · 25.6k out · 1 call without counts". The last part shows whenever `unknownCalls` is there.
 - **US4** Tasks finished before this keep their "?": their sum is already stored.
 
@@ -115,9 +115,10 @@ One stack, daemon first, as O9's packages did. It takes the cargo slot when V2.4
 
 ## Calls for Paril
 
-- **TL-P1 Who names a running tool's target?** You asked for "Editing src/model.rs…" on 3 December, and on 6 December left it as a daemon label for V2. (a) The window builds it from the call's arguments, which it already gets: no Rust, no stored field. (b) The daemon sends a label: one place for the words, but it needs Rust and a new field on every call. Recommended: (a).
+- **TL-P1 Who names a running tool's target?** You asked for "Editing src/model.rs…" and, on 6 December, left it as a daemon label for V2. (a) The window builds it from the call's arguments, which it already gets: no Rust, no stored field. (b) The daemon sends a label: one place for the words, but it needs Rust and a new field on every call. Recommended: (a).
 - **TM-P1 Where do times show?** (a) On your messages and task dividers always, on answers and tool lines on hover, with a date line per day. (b) On hover everywhere. (c) On every message always. Recommended: (a).
-- **UC-P1 When does an unused chat go?** (a) When you leave it, and at app start. (b) At app start only. The cost of (a): glance at another chat, and the empty one is gone and has to be made again. Recommended: (a), since (b) lets them pile up within a day.
+- **UC-P1 When does an unused chat go?** (a) When you leave it, and at app start. (b) At app start only. Either way, a chat you typed in, or that another window has open, is never removed. The cost of (a): glance at another chat, and the empty one is gone and has to be made again. Recommended: (a), since (b) lets them pile up within a day.
+- **UI2-P1 The words.** The copy table above. Recommended: approve them, with any edits.
 
 ## Choices Fable settled, for Paril's veto
 

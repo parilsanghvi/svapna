@@ -34,7 +34,7 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
   - Tab from the top reaches each tab stop once, in document order, and wraps. A radio group, or a list moved through by arrows, is one stop. In a chat it covers the rows on screen.
   - The focused control is in view, and its ring is drawn and not cut off.
   - With a dialog or the slid-over sidebar open, only its controls are reached. Esc leaves it and gives focus back; a dialog that can't be dismissed (P2.6 U3) stays.
-  - No control has a positive `tabindex`.
+  - No control has a positive `tabindex`. Shift+Tab in the composer is the mode key (P2.6 M1), not a trap.
 - **AC4 No silent exceptions.** An exception names its state, rule and reason in one file. It starts empty, and an entry that no longer matches a fault fails.
 
 ## Speed (SP): #252
@@ -48,7 +48,7 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
 - **SP4 On Paril's PC** `scripts/tests/ui-speed.ps1` runs it on demand, in under a minute, and its result goes in each pull request that touches the chat's list, the composer or the store.
 - **SP5 Not in CI** (SP-P1, for Paril). #252 asks for limits on his PC, and SP4 holds them there.
 - **SP6 What the page can't show.** The mock relay leaves out the daemon and the window's own bridge. One on-demand run against P1.6 C26's test build (a fake model, temporary folders) says what they add. If the real app misses an SP2 limit that the page meets, that goes to SP7.
-- **SP7 Fixes.** If the baseline misses a limit, the fix gets its own short spec, and until it lands a pull request must not make that number worse than the baseline. This one doesn't guess at causes.
+- **SP7 Fixes.** If the baseline misses a limit, the fix gets its own short spec, and until it lands no pull request may make that number worse than the baseline by more than A3's margin. This one doesn't guess at causes.
 
 ## New development packages (DP-P1, for Paril)
 
