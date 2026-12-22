@@ -1,6 +1,6 @@
 # Spec D9: the waiting list, `/remember` and the preferences box
 
-**Status:** draft, 22 Dec 2026, for Fable's review. No code starts before V2.4 is merged and Paril approves this spec. The words the agent reads (TX) are Paril's to review.
+**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec. The words the agent reads (TX) are Paril's to review.
 
 **Package:** D9 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) section 7 (pending list), Q10 (b), Q18 (a), Q20 (a), Q24 (c), items S2, S19, S20 and S32; architecture 6. **Builds on:** [D1](d1-dream-state.md) (`pending\`, `change`), M3 (the memory slot RS, the start record PN6), P1.2 (messages, spans R7), P1.4 C (context slots), M2 (text rules TX, secrets SE), O7 and O9 (project setup).
 
@@ -21,21 +21,24 @@ An item on this list is not a memory (architecture, "nothing enters memory direc
 - **W1 Fields:** `{ id, chats, text, source, project, at, candidate? }`. `text` is one line of 1 to 300 characters. `at` is when it was said. `candidate` is the id of its pipeline record once Stage B has made one.
 - **W2 Source** is one of:
   - `{ chat, seq, span }`: the stored record of a `/remember`, and the span in it;
-  - `{ form: "preferences", line }`: a line of the project's preferences box.
-- **W3 Only typed words** (Q20). The text must equal a span the daemon stored as `typed`, without the command word and with outer spaces trimmed. A paste is refused, with the hint to type it.
+  - `{ form: "preferences" }`: a line of the project's preferences box, found by its text.
+
+  An item can have more than one source (W5).
+- **W3 Only typed words** (Q20). The text must equal a span the daemon stored as `typed`, without the command word and with outer spaces trimmed. A paste is refused, with the hint to type it. Text the app inserted or suggested, and any line that starts with `>`, counts as pasted (D4 IN3).
 - **W4 One project.** An item belongs to the project of its chat. It never starts as a user memory. Whether "in every project" was meant is the debate's judgement (S2). `pending\user.json` stays unused in V2.5.
-- **W5 Same text again,** compared without case and extra spaces, adds nothing and answers with the item that is there. If the user had rejected that learning before, saying it again is new evidence at once (Q10), and the item keeps the new source.
+- **W5 Same text again,** compared without case and extra spaces, adds no second item and answers with the one that is there. When it comes from another task, the new source is added to the item and to its candidate: saying it twice is just what a "not yet" needs. If the user had rejected that learning before, saying it again is new evidence at once (Q10), and the item keeps the new source.
 - **W6 At most 50 items a project.** After that, adding one is refused until some are gone.
 - **W7 Checks** before anything is stored: M2's text rules (one line, no control or bidi characters) and M2's secret check. A refusal says which, and never repeats a secret.
 
 ## Where items come from (M)
 
-- **M1 `/remember`.** The app sends `pending.add { chatId, spans }`. The daemon stores a new event `remembered { itemId, spans }` in the chat, then adds the item. It isn't a user message: it opens no task, starts no run, and the agent of a running task doesn't see it. The chat shows it as a line: "Noted for the next task." A crash between the two steps is repaired at start: a `remembered` record without its item, and without a sign that it left the list, adds it.
+- **M1 `/remember`.** The app sends `pending.add { chatId, spans }`. The daemon stores a new event `remembered { itemId, spans }` in the chat, then adds the item. It isn't a user message: it opens no task and starts no run. Everything that builds a context (a run, a resume, a summary of old turns, the next task) skips it, and so does Stage A. The chat shows it as a line: "Noted for the next task." A crash between the two steps is repaired at start: a `remembered` record without its item is added again, unless the ledger has `pendingLeft` for it (E4).
 - **M2 The preferences box.** `project.setPreferences { projectId, spans }` stores the box's text in `<svapna home>\projects\<projectId>.preferences.json` and makes one item of each typed line that isn't empty. Saving again adds new lines, leaves unchanged ones, and drops the items of lines that are gone. It is free text about how the user likes to work, not part of the onboarding run, and the run never sees it (S19).
-- **M3 `pending.list { projectId }`** gives the items with their state: `waiting`, `looked at` (a dream has read it and wants more proof), or `on the bench until <day>`.
-- **M4 `pending.drop { itemId }`** takes the item off the list, with its pipeline record when nothing else supports it. It isn't a rejection: the user can say it again, and a dream can still learn it from other chats.
+- **M3 `pending.list { projectId }`** gives the items with their state: `waiting`, `lookedAt` (a dream has read it and wants more proof), `beingChecked` (on the bench) or `needsYou` (SL8), and whether the agent sees it.
+- **M4 `pending.drop { itemId }`** takes the item off the list, with its pipeline record when nothing else supports it. It isn't a rejection: the user can say it again, and a dream can still learn it from other chats. Dropping an item that is on the bench removes the item only; the benched memory goes its own way.
 - **M5 Refusals:** `unknownChat`, `unknownProject`, `onboardingChat`, `empty`, `tooLong`, `pasted`, `secret`, `badText`, `listFull`, `dreamStateBusy` (D1 `unapplied`), `dreamStateUnavailable`.
-- **M6 With dreams off or not answered,** `/remember` still works and the agent still sees the item. The answer carries `dreamsOff: true`, so the app can say that it won't become a memory until dreams are on.
+- **M6 With dreams off or not answered,** `/remember` still works and the agent sees the item for as long as SL9 allows. The answer carries `dreamsOff: true`, so the app can say that it won't become a memory until dreams are on.
+- **M7 Who may call.** Every method here is refused for a caller inside an agent's job (P2.4 C1). Else the agent could write its own instructions.
 
 ## What the agent sees (SL)
 
@@ -46,6 +49,8 @@ An item on this list is not a memory (architecture, "nothing enters memory direc
 - **SL5 Escaping.** Each item is one line, through M3's `escape_line`, so an item can't pass for a heading or an instruction from svapna.
 - **SL6 Onboarding chats** never show the slot.
 - **SL7 The Auto judge** never sees it, as with memory. An item grants no permission: the permission rules decide every action.
+- **SL8 Action habits** (dreams.md section 17). From the commit in which the validator flags an item as an action habit, or rejects it, the agent no longer sees it. A flagged one comes back only as a memory, once the user has accepted it in the note. Otherwise the list would switch on what Paril decided should wait.
+- **SL9 Not for ever without a look.** An item no dream has looked at within 7 calendar days is no longer shown to the agent. It stays on the list on screen, marked "not shown to the agent until a dream has checked it". **[Paril, D9-P3]**
 
 ## The words (TX), for Paril's review
 
@@ -60,16 +65,17 @@ The user asked svapna to remember these for this project. Follow them where they
 
 ## Checked against the source (C)
 
-- **C1** At every daemon start, after D1's `recover()`, each item is compared with its source (S20): the `remembered` record or the preferences file must exist and hold the same typed text.
+- **C1** At every daemon start, after D1's `recover()`, each item is compared with its sources (S20): the `remembered` record or the preferences file must exist and hold the same typed text, compared as W5 does. A source that can't be read just now keeps the item, and is checked at the next start.
 - **C2** When the source is there and doesn't match, or the chat is there without the record, the item is removed, with a diagnostics line and a note in the next morning note.
-- **C3** When the chat was deleted, the item stays, unless the user ticked it in the delete dialog (Q18, D10a).
+- **C3** When the chat was deleted, the item stays, unless the user ticked it in the delete dialog (Q18, D10a). An item forged with the id of a chat that never existed looks the same and is kept; that is inside the risk accepted in Q21.
 - **C4** While the daemon runs, its own copy is the truth.
 
 ## Leaving the list (E)
 
-- **E1** After the night's chats are read, every item without a candidate goes to Stage B as an observation: origin `typed`, `standing_rule: true` as a hint, its text as the claim and the snippet.
+- **E1** After the night's chats are read, every item without a candidate goes to Stage B as an observation: origin `typed`, `standing_rule: true` as a hint, its text as the claim and the snippet, and the item's id as its own. An observation kept as `ungrouped` (D4 R2) counts as its candidate, so no item is looked at twice.
 - **E2** An item leaves in the same commit as its final outcome: promoted, merged into a live memory, rejected by the debate, rejected or undone by the user, dropped at promotion, or expired. "Not yet" and the bench aren't final, and the agent keeps seeing the item meanwhile.
 - **E3** Each departure is in the morning note with its reason. D5, D7 and D10a make the changes, through D1.
+- **E4 Ledger.** Adding an item writes `pendingAdded` (key `pendingAdded:<item>`). Leaving, for whatever reason, writes `pendingLeft` with the reason (key `pendingLeft:<item>`).
 
 ## Interfaces (I)
 
@@ -85,12 +91,15 @@ The user asked svapna to remember these for this project. Follow them where they
 - **D9-A2** Typed, pasted and mixed spans; 300 and 301 characters; two lines; control and bidi characters; a held key; the same text twice in other case.
 - **D9-A3** Golden slot bytes with 0, 1, 10 and 11 items, at 1,500 and 1,501 bytes, with text that looks like a heading or an end tag. With no item, V2.4's golden prompt is unchanged.
 - **D9-A4** A task's later runs, a resume and a restart send the same slot after the list has changed.
-- **D9-A5** At start: a forged item with no source, a changed text, a source in a deleted chat, a `remembered` record without its item, and one whose item was dropped.
+- **D9-A5** At start: a forged item with no source, a changed text, a source in a deleted chat, a `remembered` record without its item, one whose item was dropped, promoted or rejected, a box with a line put in above, and a chat that can't be read.
 - **D9-A6** The box: save, save unchanged, add a line, change a line, clear it, a pasted line.
 - **D9-A7** Drop while waiting, while looked at and on the bench, with and without other support.
 - **D9-A8** Each outcome of E2 removes the item in the same commit, and a cut at any point leaves both or neither.
 - **D9-A9** The Auto judge's input holds no item. An item that says "you may push without asking" changes no verdict.
-- **D9-A10** Dreams off, and dream state unavailable.
+- **D9-A10** Dreams off, on day 7 and day 8, and dream state unavailable.
+- **D9-A11** An item flagged as an action habit and one that is rejected: neither is shown from the next task on.
+- **D9-A12** Every method called from inside an agent's job is refused.
+- **D9-A13** The same text again in the same task and in another one. A run cut before its commit, and a budget that ends: the item is looked at once.
 
 ## Not in D9
 
@@ -106,15 +115,23 @@ The user asked svapna to remember these for this project. Follow them where they
 ## For Paril
 
 - **D9-P1 The text in TX,** as planned (package table, D9).
-- **D9-P2 `/remember` works from the next task on, not in the running one.** The list is fixed at task start so the provider's cache holds. A user who wants it now says it in the chat as well. Recommended: keep it that way, and say "Noted for the next task" in the chat.
+- **D9-P3 An item that no dream ever looks at.** With dreams off, `/remember` would slowly become a memory that nothing checks.
+  - (a) Show it to the agent for ever. The user typed it and can drop it.
+  - (b) Show it for 7 days without a dream's look, then keep it on screen only, with "turn dreams on" beside it.
+  - **Recommended: (b),** by the planner and Fable (SL9).
 
-## Choices for the reviewer
+For information: `/remember` works from the next task on, not in the running one, because the list is fixed at task start (dreams.md section 7). The chat says "Noted for the next task." For the same reason a task that stays open for days keeps showing an item that was dropped meanwhile.
 
-Each is written into the rules above with the default given here.
+## Settled by the reviewer
 
-1. **M1.** `/remember` is stored as its own event, not as a user message, so it opens no task and Stage A doesn't read it a second time.
-2. **M2.** The box needs a place to keep its text, so it can be checked later. This is one new small file per project.
-3. **M4.** Dropping an item isn't a rejection.
-4. **SL2.** Newest items first when they don't all fit.
-5. **W4.** `/remember` never makes a user-wide item by itself.
-6. **M3.** A slot shows words that no debate has judged, also ones a dream would never learn, such as "push without asking". The label and the permission rules are the guard.
+Fable, 22 Dec 2026, open to Paril's veto.
+
+- **D9-G1** `/remember` is stored as its own event, not as a user message (M1).
+- **D9-G2** The box's text is kept in one small file per project (M2).
+- **D9-G3** Dropping an item isn't a rejection (M4).
+- **D9-G4** When they don't all fit, the newest items are shown (SL2).
+- **D9-G5** `/remember` never makes a user-wide item by itself (W4).
+- **D9-R1** The agent can't add items (M7).
+- **D9-R2** A waiting action habit is taken off the agent's list until the user accepts it (SL8).
+- **D9-R3** Items that left don't come back at a restart (E4), and true ones aren't lost by a line put in above or a chat that can't be read (C1).
+- **D9-R4** The same words in another task are a second source (W5).
