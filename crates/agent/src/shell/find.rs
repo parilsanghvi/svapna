@@ -68,17 +68,20 @@ impl ShellLocatorInputs {
     }
 }
 
+/// Git for Windows' builds in the order svapna looks for their folders: x64 since 2.56, x64 before it, ARM64 (B1, E1).
+const MSYSTEMS: [&str; 3] = ["UCRT64", "MINGW64", "CLANGARM64"];
+
 /// A Git for Windows install, which svapna starts bash from directly through `usr\bin\env.exe` (X2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitBash {
     /// The install folder.
     pub install: PathBuf,
-    /// The `MSYSTEM` Git's own `bin\bash.exe` launcher sets: `MINGW64`, or `CLANGARM64` on ARM64 (E1).
+    /// The `MSYSTEM` Git's own `bin\bash.exe` launcher sets, one of `MSYSTEMS` (E1).
     pub msystem: String,
 }
 
 impl GitBash {
-    /// `<install>\<mingw64 or clangarm64>\bin`, first on the launcher's `PATH`.
+    /// `<install>\<MSYSTEM in lower case>\bin`, first on the launcher's `PATH`.
     #[must_use]
     pub fn native_bin(&self) -> PathBuf {
         self.install
@@ -122,8 +125,10 @@ impl Shell {
         if let Some(install) = git_bash_install(inputs) {
             let path = env_exe(&install);
             let mounts = read_mounts(&install);
-            let arm = !install.join("mingw64").is_dir() && install.join("clangarm64").is_dir();
-            let msystem = if arm { "CLANGARM64" } else { "MINGW64" };
+            let msystem = MSYSTEMS
+                .into_iter()
+                .find(|name| install.join(name.to_ascii_lowercase()).is_dir())
+                .unwrap_or("MINGW64");
             return Self {
                 kind: ShellKind::Bash,
                 path,
@@ -193,7 +198,7 @@ fn is_regular_file(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
 }
 
-/// The folder three levels above `<install>/mingw64/libexec/git-core` (or `clangarm64`).
+/// The folder three levels above `<install>/<one of MSYSTEMS>/libexec/git-core`.
 fn install_from_exec_path(printed: &OsStr) -> Option<PathBuf> {
     let text = printed.to_string_lossy();
     let path = PathBuf::from(text.trim().replace('/', "\\"));
@@ -206,8 +211,8 @@ fn install_from_exec_path(printed: &OsStr) -> Option<PathBuf> {
     let [core, libexec, arch] = names.as_slice() else {
         return None;
     };
-    let shaped =
-        core == "git-core" && libexec == "libexec" && (arch == "mingw64" || arch == "clangarm64");
+    let known = MSYSTEMS.iter().any(|name| name.eq_ignore_ascii_case(arch));
+    let shaped = core == "git-core" && libexec == "libexec" && known;
     if !shaped {
         return None;
     }
