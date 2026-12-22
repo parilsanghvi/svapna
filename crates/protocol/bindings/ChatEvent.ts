@@ -19,6 +19,11 @@ import type { PromptGateCheck } from "./PromptGateCheck";
 import type { PromptStop } from "./PromptStop";
 import type { ResumeCause } from "./ResumeCause";
 import type { RetryingReason } from "./RetryingReason";
+import type { ReviewAnswer } from "./ReviewAnswer";
+import type { ReviewCardTask } from "./ReviewCardTask";
+import type { ReviewLevel } from "./ReviewLevel";
+import type { ReviewReason } from "./ReviewReason";
+import type { ReviewSection } from "./ReviewSection";
 import type { ScriptPin } from "./ScriptPin";
 import type { ScriptView } from "./ScriptView";
 import type { StopReason } from "./StopReason";
@@ -27,6 +32,7 @@ import type { TaskClosedAs } from "./TaskClosedAs";
 import type { TaskClosedBy } from "./TaskClosedBy";
 import type { TaskFlag } from "./TaskFlag";
 import type { TaskGate } from "./TaskGate";
+import type { TaskReview } from "./TaskReview";
 import type { TaskRunState } from "./TaskRunState";
 import type { TaskUsage } from "./TaskUsage";
 import type { ToolResultOutcome } from "./ToolResultOutcome";
@@ -416,7 +422,11 @@ flags: Array<TaskFlag>,
 /**
  * The task's model usage, agent and judge apart (A3 U2).
  */
-usage?: TaskUsage | null, } | { "type": "taskDiscarded", 
+usage?: TaskUsage | null, 
+/**
+ * The task's review level and why; present exactly when it has a commit (O6 D1, P1).
+ */
+review?: TaskReview | null, } | { "type": "taskDiscarded", 
 /**
  * The task.
  */
@@ -464,7 +474,51 @@ detail?: string | null,
 /**
  * The folder holding files svapna found changed while putting the checkout back, saved before the restore (Q2).
  */
-savedTo?: string | null, } | { "type": "onboardingProposal", 
+savedTo?: string | null, } | { "type": "reviewCard", 
+/**
+ * The card, answered with `review.answer`.
+ */
+cardId: string, 
+/**
+ * The tasks it covers, in order.
+ */
+taskIds: Array<string>, 
+/**
+ * Where its whole change starts; absent when the clone began empty.
+ */
+baseCommit?: string | null, 
+/**
+ * Where its whole change ends: its newest task's commit.
+ */
+headCommit: string, 
+/**
+ * The chat's mode when the card was stored.
+ */
+mode: ChatMode, 
+/**
+ * The review level of the tasks together.
+ */
+level: ReviewLevel, 
+/**
+ * Every reason for it, in the table's order.
+ */
+reasons: Array<ReviewReason>, 
+/**
+ * The tasks, in order.
+ */
+tasks: Array<ReviewCardTask>, 
+/**
+ * The whole change's paths by section.
+ */
+sections: Array<ReviewSection>, } | { "type": "reviewCardAnswered", 
+/**
+ * The card.
+ */
+cardId: string, 
+/**
+ * The answer.
+ */
+answer: ReviewAnswer, } | { "type": "onboardingProposal", 
 /**
  * The onboarding task.
  */

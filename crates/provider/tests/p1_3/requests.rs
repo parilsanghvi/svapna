@@ -268,7 +268,7 @@ async fn t109_url_and_key() {
     assert_eq!(r.method, "POST");
     assert_eq!(
         r.path,
-        "/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse"
+        "/v1beta/models/gemini-helium:streamGenerateContent?alt=sse"
     );
     assert_eq!(r.api_key.expose(), h.key);
     assert!(super::support::leak(&r.path, &h.key).is_none());

@@ -17,7 +17,7 @@ use svapna_protocol::Secret;
 use crate::l::{self, Mark};
 use crate::support::{ManualClock, NoJitter};
 
-pub const MODEL: &str = "gemini-4-hydrogen";
+pub const MODEL: &str = "gemini-helium";
 const HEADERS: Duration = Duration::from_millis(300);
 const FIRST: Duration = Duration::from_millis(200);
 const GAP: Duration = Duration::from_millis(100);

@@ -8,6 +8,7 @@ mod gate;
 mod permission;
 mod project;
 mod project_config;
+mod review;
 mod secret;
 mod version;
 mod workspace;
@@ -15,9 +16,9 @@ mod workspace;
 pub use auto::{
     AUTO_NOTICE_VERSION, AUTO_RELEASED, AutoAvailability, AutoClass, AutoDegraded,
     AutoNoticeAcknowledgeParams, AutoNoticeAcknowledgeResult, AutoNoticeStatusParams, AutoOutcome,
-    AutoStage, BlockEntry, ChatAutoDegradedParams, DiffAgainst, DiffEntry, JudgeCause, JudgeUsage,
-    PermissionScriptTextParams, PermissionScriptTextResult, PromptStop, RoleUsage, ScriptPin,
-    ScriptView, TaskUsage, Unheld,
+    AutoStage, BlockEntry, ChatAutoDegradedParams, CompletionJudgeUsage, DiffAgainst, DiffEntry,
+    JudgeCause, JudgeUsage, PermissionScriptTextParams, PermissionScriptTextResult, PromptStop,
+    RoleUsage, ScriptPin, ScriptView, TaskUsage, Unheld,
 };
 pub use chat::{
     BringBackHeldReason, ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult,
@@ -26,10 +27,10 @@ pub use chat::{
     ChatSendParams, ChatSendResult, ChatState, ChatStateChangedParams, ChatSubscribeParams,
     ChatSubscribeResult, ChatToolResultParams, ChatToolResultResult, ChatUnqueueParams,
     ChatUnqueueResult, ChatUnsubscribeParams, ChatUnsubscribeResult, HarnessNoteKind, MessageRole,
-    QueueNotice, QueuedMessage, ResumeCause, RetryingReason, StopReason, StoredChatEvent,
-    SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams, TaskActionResult,
-    TaskBringBackParams, TaskBringBackResult, TaskChecks, TaskClosedAs, TaskClosedBy, TaskRunState,
-    ToolResultOutcome,
+    QueueNotice, QueuedMessage, ResumeCause, RetryingReason, ShellName, StopReason,
+    StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams,
+    TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskChecks, TaskClosedAs,
+    TaskClosedBy, TaskRunState, ToolResultOutcome,
 };
 pub use envelope::{
     ErrorObject, ErrorResponse, JsonRpcVersion, Notification, Request, RequestId, Response,
@@ -37,15 +38,18 @@ pub use envelope::{
 };
 pub use error::ErrorCode;
 pub use gate::{
-    GateAnswerParams, GateAnswerResult, GateCardAnswer, GateCause, GateChange, GateCheck,
-    GateCheckResult, GateConfigEdit, GateFailed, GateFlag, GateLayer, GateLayerKind,
-    GateLayerState, GateNotRunReason, GatePathStatus, GatePlan, GateResult, GateSurface,
-    GateSurfaceClass, PromptGateCheck, TaskGate,
+    CompletionCause, CompletionResult, CompletionSource, CompletionVerdict, GateAnswerParams,
+    GateAnswerResult, GateCardAnswer, GateCause, GateChange, GateCheck, GateCheckResult,
+    GateConfigEdit, GateFailed, GateFlag, GateLayer, GateLayerKind, GateLayerState,
+    GateNotRunReason, GatePathStatus, GatePlan, GateResult, GateSurface, GateSurfaceClass,
+    PromptGateCheck, TaskGate,
 };
 pub use permission::{
-    ChatMode, ChatSetModeParams, ChatSetModeResult, PermissionAnswer, PermissionAnswerParams,
-    PermissionAnswerResult, PermissionReason, RuleChange, RuleChangeKind, RulesAcknowledgeParams,
-    RulesAcknowledgeResult, RulesRemoveParams, RulesRemoveResult, RulesState, RulesStatusParams,
+    ChatMode, ChatSetModeParams, ChatSetModeResult, NewRule, PermissionAnswer,
+    PermissionAnswerParams, PermissionAnswerResult, PermissionReason, RuleChange, RuleChangeKind,
+    RuleClass, RuleVerdict, RuleView, RulesAcknowledgeParams, RulesAcknowledgeResult,
+    RulesAddParams, RulesAddResult, RulesListParams, RulesListResult, RulesRemoveParams,
+    RulesRemoveResult, RulesState, RulesStatusParams,
 };
 pub use project::{
     ANSWER_NEW_PROJECT, ConfigWarningParams, FolderGitState, InvalidParamsData,
@@ -57,11 +61,15 @@ pub use project_config::{
     ConfigChange, ConfigChangeKind, ConfigProblem, ConfigProblemKind, DEFAULT_FOLDER,
     DEFAULT_GATE_RETRIES, DEFAULT_TIMEOUT_MINUTES, Escalation, MAX_CHECK_NAME_CHARS, MAX_CHECKS,
     MAX_COMMAND_CHARS, MAX_CRITERIA_CHARS, MAX_FOLDER_CHARS, MAX_GATE_RETRIES, MAX_GLOB_CHARS,
-    MAX_GLOBS, MAX_INSTALL_CHARS, MAX_TIMEOUT_MINUTES, MIN_TIMEOUT_MINUTES, ProjectCheck,
-    ProjectConfig, ProjectConfigAcknowledgeParams, ProjectConfigAcknowledgeResult,
-    ProjectConfigGetParams, ProjectConfigGetResult, ProjectConfigProposal, ProjectConfigSetParams,
-    ProjectConfigSetResult, ProjectConfigState, ProjectConfigStatusParams, ProposedCheck,
-    ReviewLevel,
+    MAX_GLOBS, MAX_INSTALL_CHARS, MAX_TIMEOUT_MINUTES, MIN_TIMEOUT_MINUTES, OnboardingStartParams,
+    OnboardingStartResult, ProjectCheck, ProjectConfig, ProjectConfigAcknowledgeParams,
+    ProjectConfigAcknowledgeResult, ProjectConfigGetParams, ProjectConfigGetResult,
+    ProjectConfigProposal, ProjectConfigSetParams, ProjectConfigSetResult, ProjectConfigState,
+    ProjectConfigStatusParams, ProposedCheck, ReviewLevel,
+};
+pub use review::{
+    AgentReview, ReviewAnswer, ReviewAnswerParams, ReviewCardTask, ReviewDetail, ReviewDiffParams,
+    ReviewDiffResult, ReviewReason, ReviewRow, ReviewSection, ReviewSectionKind, TaskReview,
 };
 pub use secret::Secret;
 pub use version::{BuildVersion, DaemonAge, daemon_age};
@@ -140,7 +148,11 @@ pub mod method {
     pub const CHAT_DELETED: &str = "chat.deleted";
     /// Answers a pending permission prompt or init offer (P2.4 A3, N2).
     pub const PERMISSION_ANSWER: &str = "permission.answer";
-    /// Removes one allow rule from a project's rules file (P2.4 AU3).
+    /// Lists a project's user rules (O9 RW1).
+    pub const RULES_LIST: &str = "rules.list";
+    /// Adds a deny or ask rule to a project's rules file (O9 RW2).
+    pub const RULES_ADD: &str = "rules.add";
+    /// Removes one rule from a project's rules file (P2.4 AU3, O9 RW3).
     pub const RULES_REMOVE: &str = "rules.remove";
     /// Acknowledges a rules file changed outside the app (P2.4 R7).
     pub const RULES_ACKNOWLEDGE: &str = "rules.acknowledge";
@@ -158,6 +170,10 @@ pub mod method {
     pub const TASK_BRING_BACK: &str = "task.bringBack";
     /// Answers a pending gate card (O3 P4).
     pub const GATE_ANSWER: &str = "gate.answer";
+    /// Answers a pending review card (O6 P3).
+    pub const REVIEW_ANSWER: &str = "review.answer";
+    /// One path's diff over a pending review card's change (O6 P4).
+    pub const REVIEW_DIFF: &str = "review.diff";
     /// Acknowledges a project's Auto risk notice (A3 M5).
     pub const AUTO_NOTICE_ACKNOWLEDGE: &str = "autoNotice.acknowledge";
     /// The notification of a project's acknowledged notice version (A3 M5).
@@ -174,6 +190,8 @@ pub mod method {
     pub const PROJECT_CONFIG_ACKNOWLEDGE: &str = "projectConfig.acknowledge";
     /// The notification of a project config's status (O1 P4).
     pub const PROJECT_CONFIG_STATUS: &str = "projectConfig.status";
+    /// Starts an onboarding chat on a folder (O7 G1, P1).
+    pub const ONBOARDING_START: &str = "onboarding.start";
 }
 
 /// Params of `provider.hasKey` (P1.6 I6).

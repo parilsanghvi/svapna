@@ -4,7 +4,15 @@ Test agent, 18 Dec. Source: `docs/specs/o9-app.md` at 43b72dd, read from the wor
 
 **Aligned 18 Dec with the settled spec at d13eda0** (`docs/specs/o9-app.md`), after Fable's rulings on this document's spec questions (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, "O9 app": 13 settled, 3 test-only, 2 follows; plus O6's fix 1, O7's fix 11 and O4-T1, which touch O9). Changed cases: T-O9-13 (tag only), 22, 34, 35, 42, 44, 46, 47, 58, 69, 71, 76, 92, 102, 104, 109, 111, 115, 118, 121, 123; added: T-O9-129. Rulings are labelled "(test-question ruling)" in the cases they move.
 
-No O9 code exists. The only code file read is the existing vitest harness `app/src/tests/harness.tsx` (its `FakeRelay`, builders and helpers), read only to name realistic fixtures; no file under `app/src/ui`, `app/src/model`, `app/src/relay` or `crates/` was opened, and nothing was built or run.
+**Aligned 21 Dec with the spec at 41f5210, for O9a.** Changed cases: T-O9-02, 10, 11, 18, 22, 32, 34, 40, 41, 42, 47, 49, 50, 121, 122, 123, 124, 129. The rules wire's cases (T-O9-54 to 63) are aligned on its own branch. O9a's cases are automated in `app/src/tests/o9-settings.test.tsx` (01 to 31, 125), `o9-held.test.tsx` (33 to 41), `o9-rules.test.tsx` (42 to 53), `o9-install.test.tsx` (120 to 123, 129) and `o9-copy.test.tsx` (124, 126, 127), with their copy table, builders and shared assertions in `o9-fixtures.tsx`.
+
+**Aligned 21 Dec with the spec after 00ce439, O7 P2's `shell` and the coder's two questions (B3, F3), for O9b.** Changed cases: T-O9-02, 40, 64, 65, 68, 69, 71, 73, 75, 80, 83, 89, 90, 121, 123. O9b's cases are automated in `app/src/tests/o9-onboarding.test.tsx` (32, 34's onboarding chat, 64 to 76, and the setup card's rows of 41, 124 and 129) and `o9-form.test.tsx` (77 to 93, and the form's rows of 04 and 124 to 127); T-O9-02, 03, 07, 10 and 11 stay in `o9-settings.test.tsx`.
+
+**Aligned 21 Dec with G8, G11, G-9a, E1 and E2 as ruled that day, for O9c PR1 (G without G3).** Changed cases: T-O9-98, 100, 102, 104, 105. The cases are automated in `app/src/tests/o9-gate.test.tsx` (94 to 96, 98 to 107, and the gate's rows of 03, 04, 41, 124, 126, 127 and 129). T-O9-97 (G3) and T-O9-108 to 119 (V) came with O9c PR2.
+
+**Aligned 21 Dec with V2, V4, V6, V8 and V-14a as ruled that day (items 31, 34, 36 to 38 and 43 to 48), for O9c PR2 (V and G3).** Changed cases: T-O9-02, 109 to 115, 117 to 119, 127, 129, and the SCROLL fixture. The cases are automated in `app/src/tests/o9-review.test.tsx` (97, 108 to 119, and the review's rows of 03, 04, 41, 124, 126, 127 and 129); T-O9-02 stays in `o9-settings.test.tsx`, with the relay's side in `app/src-tauri/tests/relay.rs`. **Held back:** what turns Bring back on at `inspect`, and what `omitted` above 0 does to it, wait for Paril (items 39 and 40). The cases open every section and every file before they expect it on, which holds under every option, and pin neither what expanding a list alone does nor what folding a read section again does.
+
+When the cases were written, no O9 code existed. The only code file read is the existing vitest harness `app/src/tests/harness.tsx` (its `FakeRelay`, builders and helpers), read only to name realistic fixtures; no file under `app/src/ui`, `app/src/model`, `app/src/relay` or `crates/` was opened, and nothing was built or run.
 
 Rules marked "(Fable, 18 Dec; Paril may veto)" or "(Antigravity finding, Fable 18 Dec; Paril may veto)" are tested as written; the coverage table maps each to its cases, so a veto names the cases to change.
 
@@ -43,7 +51,7 @@ A case's last line, **Runs:**, gives its tags.
 
 Names are placeholders; automation maps them to the real ones without changing a case.
 
-- **Methods sent:** `projectConfig.get { projectId }` → `{ status, config }`; `projectConfig.set { projectId, baseHash, config }` → `{ hash }`; `projectConfig.acknowledge { projectId, hash }` → `{}`; `rules.list { projectId }` → `{ state, hash, file, rules }`; `rules.add { projectId, baseHash, rule: { verdict, class, command?, glob?, exact? } }` → `{ ruleId, hash }`; `rules.remove { projectId, ruleId }` → `{ hash }`; `autoNotice.acknowledge { projectId, version }`; `onboarding.start { folder }` → `{ chatId, projectId }`; `gate.answer { chatId, cardId, answer }`; `review.answer { chatId, cardId, answer, opened? }`; `review.diff { chatId, cardId, path, reveal? }` → `{ path, status, text?, binary, secret, cut }`; `task.markDone { chatId }`; `chat.cancel { chatId }`.
+- **Methods sent:** `projectConfig.get { projectId }` → `{ status, config }`; `projectConfig.set { projectId, baseHash, config }` → `{ hash }`; `projectConfig.acknowledge { projectId, hash }` → `{}`; `rules.list { projectId }` → `{ state, hash, file, rules }`; `rules.add { projectId, baseHash, rule: { verdict, class, command?, glob? } }` → `{ ruleId, hash }`; `rules.remove { projectId, ruleId }` → `{ hash }`; `autoNotice.acknowledge { projectId, version }`; `onboarding.start { folder }` → `{ chatId, projectId }`; `gate.answer { chatId, cardId, answer }`; `review.answer { chatId, cardId, answer, opened? }`; `review.diff { chatId, cardId, path, reveal? }` → `{ path, status, text?, binary, secret, cut }`; `task.markDone { chatId }`; `chat.cancel { chatId }`.
 - **Notifications read:** `projectConfig.status { projectId, state, exists, hash, file, changes?, problem?, unknownKeys }`; `rules.status` (P2.4 R7, P2.6 R1); `autoNotice.status`; `chat.stateChanged` with `pendingReviewId?`, `pendingReviewMode?`; `chat.workspace` with `stage?`, `install?`, `installCommit?`, `report.ignored?`.
 - **Chat events read:** `gateStarted { taskId, run, callId }`, `gateProgress { taskId, run, layer, name?, index?, count? }`, `gateFinished { taskId, run, result, layers, failed? }`, `gateCard { taskId, cardId, failedRuns, allowance, plan? }`, `gateCardAnswered { cardId, answer }`, `taskFinished { …, checks, gate?, review?, usage? }`, `permissionAsked { …, gateCheck? }`, `onboardingProposal { taskId, callId, proposal }`, harness notes of kind `onboardingListing`, `onboardingLastCall`, `gateRetry`, `planRequest`, a run stop with reason `onboardingLimit`, `reviewCard { cardId, taskIds, baseCommit, headCommit, mode, level, reasons, tasks, sections }`, `reviewCardAnswered { cardId, answer }`.
 - **`chat.list` result:** `{ chats, autoAvailability?, shell? }`; `ChatInfo` gains `kind`, `projectPath?`, `pendingReviewId?`, `pendingReviewMode?`.
@@ -58,7 +66,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - **GEAR(name)** = `getByRole("button", { name: "Settings for " + name })` (S-1). **PAGE** = the settings page region. **FORM** = the onboarding form region. **HELD** = the held-config card (scoped by where it shows). **NOTICE**, **TURNON**, **NOTNOW** = A4's notice dialog and its two buttons.
 - **W2X**: a second window, a second `AppStore` on its own FR in its own container, getting the same pushes (as A4's cases).
 - **HS** = `"a\u202Eb\u200Bc <b>x</b> [a](http://x)"` (O9-A9's four hazards). **ESC(s)** = s with P2.6 P2's escaping: each escapable code point as `<U+XXXX>` in its marked element. "Shown escaped" means: the visible text is ESC(HS); no `b`, `a`, `strong`, `em` or `img` element is made from it; no `open_url` call follows a click on it. **HSL** = `"line1\r\nline2\u202E\nline3"` (multi-line: LF kept, CR and U+202E escaped).
-- **SCROLL**: a spy on `Element.prototype.scrollIntoView`, recording the element each call targets.
+- **SCROLL**: a spy on `Element.prototype.scrollTo`, recording each offset asked of the chat's rows, which are drawn by a virtual list; a card's own offset is its row's `translateY`.
 
 ### Fixtures
 
@@ -80,7 +88,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 ### Copy used in assertions (O9-P1, Paril 18 Dec)
 
-The test files hold one copy table with each Appendix string verbatim, by id: S-1 to S-48, H-1 to H-8, R-1 to R-16, C-1 to C-6, B-1 to B-6, F-1 to F-10, G-1 to G-13, V-1 to V-15, I-1 to I-9, and A-1's singular forms. Where an id holds several strings separated by ` · `, a case names the one it uses ("G-1#2" = the second string of G-1; ids such as V-13a or G-9a are the Appendix's own). `<…>` slots are filled as the case says and escaped (E1). A4's strings (the notice, mode labels, `Agent:`/`Judge:` usage lines) come from A4's copy table, and P2.6's (R1's rules line, request errors, T4's key rules) from P2.6's. Where the spec reuses another method's line (G8's `workspaceBusy`, `commitFailed` and `shuttingDown` reuse `task.markDone`'s lines; V6's `shuttingDown` and S9's `unknownProject` reuse P2.6's lines) a case asserts a non-empty plain line with no raw reason, code or JSON, not a distinct one (test-question ruling, SQ3).
+The test files hold one copy table with each Appendix string verbatim, by id: S-1 to S-50, H-1 to H-10, R-1 to R-16, C-1 to C-6, B-1 to B-6, F-1 to F-10, G-1 to G-13, V-1 to V-15, I-1 to I-11, and A-1's singular forms. Where an id holds several strings separated by ` · `, a case names the one it uses ("G-1#2" = the second string of G-1; ids such as V-13a or G-9a are the Appendix's own). `<…>` slots are filled as the case says and escaped (E1). A4's strings (the notice, mode labels, `Agent:`/`Judge:` usage lines) come from A4's copy table, and P2.6's (R1's rules line, request errors, T4's key rules) from P2.6's. Where the spec reuses another method's line (G8's `workspaceBusy`, `commitFailed` and `shuttingDown` reuse `task.markDone`'s lines; V6's `shuttingDown` reuses P2.6's line) a case asserts a non-empty plain line with no raw reason, code or JSON, not a distinct one (test-question ruling, SQ3).
 
 ### Shared assertions
 
@@ -104,7 +112,7 @@ Every [A] case also checks, at its end:
 
 **T-O9-02 The allow-list grows only with what the app sends**
 - Verifies: L3, P1, N10, RW4, O9-A19.
-- [S] `ALLOWED_METHODS` in `app/src/relay/types.ts` gains exactly `projectConfig.get`, `projectConfig.set`, `projectConfig.acknowledge`, `rules.list`, `rules.add`, `autoNotice.acknowledge` (if not already there), `onboarding.start`, `gate.answer`, `review.answer`, `review.diff`; `rules.remove`, `task.markDone`, `task.bringBack` and `chat.cancel` were already there. `daemon.shutdown` and `provider.setKey` stay off.
+- [S] After O9a, `ALLOWED_METHODS` in `app/src/relay/types.ts` holds `projectConfig.get`, `projectConfig.set`, `projectConfig.acknowledge`, `rules.list`, `rules.add`, `rules.remove` and `autoNotice.acknowledge`; O9b adds `onboarding.start`; O9c PR2 adds `review.answer` and `review.diff`. `gate.answer` came with O3's PR. `task.markDone`, `task.bringBack` and `chat.cancel` were already there. `daemon.shutdown` and `provider.setKey` stay off.
 - [S] Every entry of `ALLOWED_METHODS` is in the Rust list in `app/src-tauri/src/relay.rs` (subset, at every O9 PR); after O9c's last PR the two sets are equal.
 - [S] Each O9 PR adds to `ALLOWED_METHODS` only methods that the same PR's code sends (a grep of the PR's `daemonRequest` call sites against its additions).
 - [A] Every method sent across all O9 cases is in `ALLOWED_METHODS` (KC).
@@ -161,12 +169,12 @@ Every [A] case also checks, at its end:
 
 **T-O9-10 An unreadable config shows nothing editable**
 - Verifies: S3, H4.
-- [A] `projectConfig.get` answers `config: null` and status `unreadable`, `problem: { kind: "syntax" }`: PAGE shows HELD first, and no check, glob, criteria, install or knob input; Save is absent or disabled; the Rules section and "Run onboarding again" still show.
+- [A] `projectConfig.get` answers `config: null` and status `unreadable`, `problem: { kind: "syntax" }`: PAGE shows HELD first, and no check, glob, criteria, install or knob input; Save is absent or disabled; the Rules section still shows. From O9b on, "Run onboarding again" shows too.
 - Runs: [A].
 
 **T-O9-11 Sections in deep dive 1's order**
 - Verifies: S4.
-- [A] PAGE's section headings read, in order: S-3, S-4, S-5, S-6, then the S-43 button. Under S-3, in order: S-7's two lists (Tests, Constraints), S-23, S-25, S-10 with S-11, S-13's two lists with S-14. Under S-4: S-16 with S-17, S-18 with S-20. Under S-5: S-21, S-27 with S-28, S-29 with S-30.
+- [A] PAGE's section headings read, in order: S-3, S-4, S-5, S-6. O9a has no S-43 button, not even a disabled one (S13); from O9b on it follows S-6. Under S-3, in order: S-7's two lists (Tests, Constraints), S-23, S-25, S-10 with S-11, S-13's two lists with S-14. Under S-4: S-16 with S-17, S-18 with S-20. Under S-5: S-21, S-27 with S-28, S-29 with S-30.
 - Runs: [A].
 
 **T-O9-12 Check lists: add, remove, reorder**
@@ -218,10 +226,10 @@ Every [A] case also checks, at its end:
   | gate retries | 0; 10 | -1; 11 ("Use 0 to 10.") |
   | tests list | 20 checks | 21 checks ("At most 20 checks in a list.") |
   | constraints list | 20 checks | 21 checks |
-  | names across lists | `unit` in tests, `types` in constraints | `unit` in tests and `unit` in constraints; two `unit` in tests ("Another check already has this name.") |
+  | names across lists | `unit` in tests, `types` in constraints; `unit` and `Unit` (O1 C3: compared case-sensitively) | `unit` in tests and `unit` in constraints; two `unit` in tests ("Another check already has this name.") |
   | a glob list | 200 entries; an entry of 300 characters | 201 entries ("At most 200 entries in a list."); an entry of 301 |
   | install | empty; 500 characters | 501; with LF |
-  | criteria | 1,000 characters, line breaks included | 1,001 characters ("Use at most 1000 characters." or as the copy table words it) |
+  | criteria | 1,000 characters, line breaks included | 1,001 characters ("Use at most 1,000 characters.") |
 
 - [A] The counter (S-12) shows `1,000 of 1,000 characters` at the edge and `1,001 of 1,000 characters` one past it; an astral character counts as one.
 - Runs: [A].
@@ -249,7 +257,8 @@ Every [A] case also checks, at its end:
 - [A] Success `{ hash: HB }`: the page sends one `projectConfig.get`; after its answer the draft is the saved values at `HB`, S-36 shows, S-35 goes, Save is disabled.
 - [A] `hashMismatch`: S-37 with S-38; the draft stays until Reload (T-O9-08).
 - [A] `configHeld` and `configUnreadable`: HELD shows on the page (H3, H4 from the status the page then gets).
-- [A] `rpcError(-32603)`, `disconnected()` and `rpcError(-32602, "unknownProject")`: P2.6's request error line, a non-empty plain line; no `-32603`, `internal`, `unknownProject` or JSON in the text (NO) (test-question ruling, SQ3).
+- [A] `rpcError(-32603)` and `disconnected()`: P2.6's request error line, a non-empty plain line; no `-32603`, `internal` or JSON in the text (NO) (test-question ruling, SQ3).
+- [A] `rpcError(-32602, "unknownProject")`, from Save or from the page's `get`: S-50.
 - Runs: [A].
 
 **T-O9-23 Unknown keys and the file path**
@@ -304,7 +313,7 @@ Every [A] case also checks, at its end:
 - Runs: [A].
 
 **T-O9-32 Run onboarding again**
-- Verifies: S13, O7 G1, G2.
+- Verifies: S13, O7 G1, G2. In O9b's PR: O9a has no such button (S13).
 - [A] p1's group with `projectPath` `C:\work\alpha`: S-43 (with S-44) sends `onboarding.start { folder: "C:\\work\\alpha" }`; on `{ chatId: "o2", projectId: "p1" }` the main pane shows chat o2.
 - [A] A group whose chats have no `projectPath`: the folder is the newest chat's folder (`groupsOf`).
 - [A] Errors: `readOnly` S-45; `configHeld` C-4; `configUnreadable` C-6; `onboardingRunning` S-46; `projectAskPending` S-47.
@@ -319,11 +328,12 @@ Every [A] case also checks, at its end:
 - [A] `cfgStatus("p2", "changedOutside", …)` shows HELD; so does a `projectConfig.get` answer whose status is `changedOutside` with no push. `cfgStatus("p2", "ok", …)` clears it in every place it showed.
 - Runs: [A].
 
-**T-O9-34 The card shows in three places**
+**T-O9-34 The card shows in two places, with one line under the status line**
 - Verifies: H2, O9-Q5, O3 B4, O9-A4.
-- [A] p2 `changedOutside`, p1 `ok`: one line for p2 under the status line, beside P2.6 R1's rules line when that shows; HELD at the top of p2's PAGE; HELD above c3's composer. c1's view (p1) shows no HELD. Two held projects give two lines under the status line.
+- [A] p2 `changedOutside`, p1 `ok`: HELD at the top of p2's PAGE and above c3's composer. c1's view (p1) shows no HELD.
+- [A] Under the status line, after P2.6 R1's rules line when that shows, p2 has one line, H-9#1 with its H-10 button, and no change list or Acknowledge. It shows with c3, c1 or p2's PAGE open. With p1 `unreadable` too there are two lines, p1's H-9#2. H-10 opens p2's PAGE, with HELD at the top, and sends no write.
 - [A] A gate that stopped on the card (a `finish_task` error result, then `taskState waiting`) leaves HELD above the composer of that chat.
-- [A] p1 `changedOutside` with o1 open (no composer): HELD sits above B-2's line, in document order (test-question ruling, SQ15).
+- [A] In O9b's PR: p1 `changedOutside` with o1 open (no composer): HELD sits above B-2's line, in document order (test-question ruling, SQ15).
 - Runs: [A].
 
 **T-O9-35 The change list**
@@ -357,12 +367,12 @@ Every [A] case also checks, at its end:
 - Verifies: H4, E1, O1 P4, O9-A4.
 - [A] For each `problem.kind` in `syntax`, `notUtf8`, `empty`, `version`, `tooLarge`, `locked`, `io`: H-7 with the matching H-8 phrase and `F1`, a copy button, and no Acknowledge.
 - [A] `wrongType` with `field: "gateRetries"` and `invalidValue` with `field: "test[1].command"`: the H-8 phrase names the field; a `field` of HS shows escaped.
-- [A] An unknown `kind` (`"weird"`): a general line, never `weird` (E5).
+- [A] An unknown `kind` (`"weird"`): H-8a, never `weird` (E5).
 - Runs: [A].
 
 **T-O9-41 Cards are buttons only and not accented**
 - Verifies: H5, O9-Q12 (also C2, G5 and V for their cards).
-- [A] With HELD, the onboarding card, a gate card and a review card each shown and focus outside the composer: `Y`, `A`, `N`, `T`, Enter (nothing focused) send nothing. Only a click (or Enter on a focused button) acts.
+- [A] Each PR checks its own card (O9a: HELD). With HELD, the onboarding card, a gate card and a review card each shown and focus outside the composer: `Y`, `A`, `N`, `T`, Enter (nothing focused) send nothing. Only a click (or Enter on a focused button) acts.
 - [A] None of the four cards carries the live ask card's accent class.
 - [R] Visual check: only the live ask card is accented.
 - Runs: [A] + [R].
@@ -371,8 +381,8 @@ Every [A] case also checks, at its end:
 
 **T-O9-42 The list's rows**
 - Verifies: R1, E1, O9-A5.
-- [A] Opening PAGE sends `rules.list { projectId: "p1" }`; with RL, the Rules section shows R-1's columns and four rows: verdict (R-2), class (R-2), `display` (escaped), Exact or Prefix (R-2; Exact for RA1, Prefix for RA2), and the date of `createdAt`.
-- [A] A rule with no `createdAt` shows an empty Added cell: no date text, never `undefined` or `Invalid Date` (test-question ruling, SQ17). A `display` holding HS shows escaped.
+- [A] Opening PAGE sends `rules.list { projectId: "p1" }`; with RL, the Rules section shows R-1's three columns and four rows: `display` (escaped), Exact or Prefix (Exact for RA1, Prefix for RA2, empty for RD1 and RK1, which carry no `exact`), and the date of `createdAt`. No row repeats the verdict or class beside `display` (R1).
+- [A] A rule with no `createdAt`, or one that isn't a date, shows an empty Added cell: no date text, never `undefined` or `Invalid Date` (test-question ruling, SQ17). A `display` holding HS shows escaped.
 - [A] `rules: []`: R-15.
 - Runs: [A].
 
@@ -401,7 +411,7 @@ Every [A] case also checks, at its end:
 
 **T-O9-47 Remove's errors**
 - Verifies: R4, O9-A5.
-- [A] `unknownRule`: R-9, then `rules.list` is sent. `rulesHeld` and `rulesUnreadable`: R-13. R-16 never shows for a Remove (a list-side remove never answers `hashMismatch`; R-16 is `rules.add`'s, T-O9-50) (test-question ruling, SQ1).
+- [A] `unknownRule`: R-9, then `rules.list` is sent. `rulesHeld` and `rulesUnreadable`: R-13. `unknownProject`: S-50. R-16 never shows for a Remove (a list-side remove never answers `hashMismatch`; R-16 is `rules.add`'s, T-O9-50) (test-question ruling, SQ1).
 - Runs: [A].
 
 **T-O9-48 Remove and Add disabled while disconnected or in flight**
@@ -412,16 +422,16 @@ Every [A] case also checks, at its end:
 
 **T-O9-49 Add: deny and ask only, text as typed**
 - Verifies: R5, RW2, N5, Q5, O9-A5.
-- [A] The Add form (R-10, R-11) offers verdict Deny or Ask, and no Allow in any control, option or hidden input.
-- [A] Deny, Shell, command `python  "my dir/x.py" --flag` (two spaces, quotes), Exact ticked: sends `rules.add { projectId: "p1", baseHash: HC, rule: { verdict: "deny", class: "shell", command: "python  \"my dir/x.py\" --flag", exact: true } }`, the command byte for byte.
+- [A] The Add form (R-10, R-11) offers verdict Deny or Ask, and no Allow in any control, option or hidden input. It has no "exact" tick (R5).
+- [A] Deny, Shell, command `python  "my dir/x.py" --flag` (two spaces, quotes): sends `rules.add { projectId: "p1", baseHash: HC, rule: { verdict: "deny", class: "shell", command: "python  \"my dir/x.py\" --flag" } }`, the command byte for byte.
 - [A] Ask, Read, glob `docs/**`: `rule: { verdict: "ask", class: "read", glob: "docs/**" }`, no `command` or `exact`. Write likewise.
 - [A] With `rules.list`'s `hash: null` (no rules file): `baseHash: null`.
-- [A] The Shell command field is one line (a pasted line break is refused or shown as S8's one-line check, and never split by the window).
+- [A] The Shell command field is one line (a pasted line break shows at the field as an escape (E3); the window never splits the text, and either its own one-line check or the daemon's `invalidRule` refuses it at the field).
 - Runs: [A].
 
 **T-O9-50 Add's errors**
 - Verifies: R5, O9-A5.
-- [A] `invalidRule`: R-12 at the pattern field; the form keeps its input. `hashMismatch`: R-16 and a refetch. `rulesHeld` and `rulesUnreadable`: R-13.
+- [A] `invalidRule`: R-12 at the pattern field; the form keeps its input. `hashMismatch`: R-16 and a refetch. `rulesHeld` and `rulesUnreadable`: R-13. `unknownProject`: S-50.
 - Runs: [A].
 
 **T-O9-51 While the rules are held**
@@ -445,8 +455,9 @@ Every [A] case also checks, at its end:
 
 **T-O9-54 `rules.list`'s shape in each state**
 - Verifies: RW1, O9-A5a.
-- [I] Seeded rules file with an allow exact `npm test`, an allow prefix `python`, a deny write glob and an ask read glob: `rules.list` returns `state: "ok"`, `hash` (the file's SHA-256), `file`, and four `RuleView`s with `ruleId`, `verdict`, `class`, `display` (P2.1 R6's form), `exact` set only on the shell rules, `createdAt` when stored, `interpreter`.
-- [I] No rules file: `hash: null`, `rules: []`, `state: "ok"`.
+- [I] Seeded rules file with an allow exact `npm test`, an allow prefix `python`, a deny write glob, an ask read glob and a deny `git push`: `rules.list` returns `state: "ok"`, `hash` (the file's SHA-256), `file`, and five `RuleView`s with `ruleId`, `verdict`, `class`, `display` (P2.1 R6's full form, such as `deny shell git push`), `exact` set only on the shell `allow` rules, `createdAt` when stored, `interpreter`.
+- [I] No rules file: `hash: null`, `rules: []`, `state: "ok"`. An unknown project: `unknownProject`.
+- [I] An `allow` rule that fails P2.1 R6 beside a valid one: only the valid one is listed, `rules.status` names the other in `ignoredRuleIds`, and `rules.remove` takes it out by id (Fable 21 Dec; Paril may veto).
 - [I] An outside edit adding a deny rule: `state: "changedOutside"`, and `rules` are the file's current rules, the new one included. A file that doesn't parse: `state: "unreadable"`, `rules: []`.
 - Runs: [I].
 
@@ -464,15 +475,15 @@ Every [A] case also checks, at its end:
 
 **T-O9-57 `rules.add`'s rule shapes**
 - Verifies: RW2, O9-A5a.
-- [I] `shell` with `command: "python \"my dir/x.py\""` is parsed by P2.1's parser into the words `python`, `my dir/x.py`; the stored rule matches that command exactly when `exact: true`.
-- [I] Each is `invalidRule` and writes nothing: `shell` with `glob`; `read` with `command`; `write` with `exact`; `shell` with `a && b`, `a | b` or `$(x)` (not one simple command); an empty command; a glob that fails P2.1 R6.
+- [I] `shell` with `command: "python \"my dir/x.py\""` is parsed by P2.1's parser into the words `python`, `my dir/x.py`, stored with `exact` false; the rule matches that command, also with more words after it (P2.1 R4), and not `python other.py`.
+- [I] Each is `invalidRule` and writes nothing: `shell` with `glob`; `read` with `command`; any rule with `exact`, `null` included (Fable 21 Dec; Paril may veto), or another unknown field; `shell` with `a && b`, `a | b` or `$(x)` (not one simple command); an empty command; a glob that fails P2.1 R6.
 - [I] A valid add stores a new UUIDv7 `ruleId` and a `createdAt`, and the next permission check in a chat of the project uses it (P2.4 AU2): a deny rule on `rm -rf build` denies that command at once.
 - Runs: [I].
 
 **T-O9-58 Error order: unreadable, held, then stale; a remove never stale**
 - Verifies: RW2, RW3, O9-A5a.
 - [I] `rules.add`: an unreadable file with a stale `baseHash` answers `rulesUnreadable`; a `changedOutside` file with a stale `baseHash` answers `rulesHeld`; an `ok` file with a stale `baseHash` answers `hashMismatch`; an unknown project id answers `unknownProject`. Nothing is written in any.
-- [I] List-side `rules.remove`: unreadable answers `rulesUnreadable` and `changedOutside` answers `rulesHeld`; an unknown project id answers `unknownProject`. It carries no `baseHash` and never answers `hashMismatch`: after another connection's `rules.add` changed the file (and its recorded hash), a remove of an existing rule id succeeds and returns the new `{ hash }` (test-question ruling, SQ1).
+- [I] List-side `rules.remove`: unreadable answers `rulesUnreadable` and `changedOutside` answers `rulesHeld`; a well-formed unknown project id answers `unknownRule` and makes no file, and a malformed one a plain -32602 (Fable 21 Dec; Paril may veto). It carries no `baseHash` and never answers `hashMismatch`: after another connection's `rules.add` changed the file (and its recorded hash), a remove of an existing rule id succeeds and returns the new `{ hash }` (test-question ruling, SQ1).
 - Runs: [I].
 
 **T-O9-59 Writes keep the file and report**
@@ -484,7 +495,7 @@ Every [A] case also checks, at its end:
 **T-O9-60 The amended `rules.remove`**
 - Verifies: RW3, O9-A5a.
 - [I] Without `chatId` and `askId`: a deny rule and an ask rule are each removed; while held, `rulesHeld` or `rulesUnreadable`. With only `chatId`, or only `askId`: -32602 and nothing removed.
-- [I] With both (the prompt's Undo): removing an allow rule works as P2.4 AU3 does; removing a deny rule that way is refused as today.
+- [I] With both (the prompt's Undo): removing an allow rule works as P2.4 AU3 does; removing a deny rule that way is refused as today. On a file that became unreadable, Undo answers `unknownRule` and Always allow answers `ruleSaved: false`, as before RW (Fable 21 Dec; Paril may veto).
 - [I] A list-side removal stores no `permissionRuleUndone` record in any chat.
 - Runs: [I].
 
@@ -508,7 +519,7 @@ Every [A] case also checks, at its end:
 **T-O9-64 The card shows when every condition holds**
 - Verifies: C1, O7 C1, C2, O9-A6.
 - [A] Open c1 (kind `chat`, no records, workspace `ready`); `projectConfig.get` for p1 answers ST-NONE with DEF; no onboarding chat in the sidebar: the card shows above the composer. Opening c1 sent one `projectConfig.get`; a reconnect while c1 is open sends one more.
-- [A] Workspace `preparing` (not one of the three excluded states): the card shows.
+- [A] Workspace `preparing` (not one of the three excluded states): the card shows. The card sends no write by itself.
 - Runs: [A].
 
 **T-O9-65 Each condition alone hides it**
@@ -526,7 +537,7 @@ Every [A] case also checks, at its end:
   | o1 in the sidebar with state `running` |
   | o1 with its workspace `preparing` and no records |
 
-- [A] o1 finished, stopped or abandoned with no proposal: the card shows again (offering Set up).
+- [A] o1 finished, stopped or abandoned with no proposal: the card shows again (offering Set up). The same for a run that never started, whose only record is an error (C5's look reads it once).
 - Runs: [A].
 
 **T-O9-66 A first `modeChanged` record doesn't hide it**
@@ -543,6 +554,7 @@ Every [A] case also checks, at its end:
 - Verifies: C3, O7 G1, G2, N1, O9-A6.
 - [A] Set up sends `onboarding.start { folder: "C:\\work\\alpha" }` (c1's folder); on `{ chatId: "o2", projectId: "p1" }` chat o2 opens.
 - [A] Errors show their lines as T-O9-32's (`readOnly`, `configHeld`, `configUnreadable`, `onboardingRunning`, `projectAskPending`).
+- [A] `configHeld` with a re-get that answers `changedOutside`: HELD takes the card's place (C1, H2).
 - [A] Disabled while disconnected; while `onboarding.start` is held; and while Skip's `projectConfig.set` is held (either call in flight disables both).
 - Runs: [A].
 
@@ -550,7 +562,7 @@ Every [A] case also checks, at its end:
 - Verifies: C4, O7 W2, O1 W6, O9-A6.
 - [A] Skip sends `projectConfig.set { projectId: "p1", baseHash: null, config: DEF }`, every field present.
 - [A] On the `{ hash: HA }` answer, before any status, the card goes (test-question ruling, SQ11). Separately, with `fr.hold("projectConfig.set")`, a `cfgStatus("p1", "ok", { exists: true, hash: HA })` pushed before the answer makes the card go at once (whichever comes first). A new chat of p1 shows no card.
-- [A] Skip answered `hashMismatch` (a file appeared meanwhile): a line shows and the card stays until a status or re-get shows `exists: true`.
+- [A] Skip answered `hashMismatch` (a file appeared meanwhile): the config is fetched again, and the card stays until a status or that re-get shows `exists: true`. C4 names no line for it. Any other error shows a line on the card.
 - Runs: [A].
 
 **T-O9-70 A message ends the card in that chat only**
@@ -562,6 +574,11 @@ Every [A] case also checks, at its end:
 - Verifies: C5, C-5.
 - [A] o1 holds an `onboardingProposal` (PROP), p1 still `exists: false`, o1 finished: c1's card shows C-5's line and its "Review the draft" button, and no Set up. The button opens FORM for o1's proposal (`proposalChatId` o1, `returnChatId` c1, D); no `onboarding.start` is sent.
 - [A] After the form's Skip or Accept writes the config (`exists: true`), no card shows.
+- [A] The look (C5 after 00ce439): one `chat.subscribe { chatId: "o1", afterSeq: 0 }` and one `chat.unsubscribe` for o1; a second new chat of p1 reads nothing again; a reconnect looks once more.
+- [A] No look at an onboarding chat that is `stopped`, `running`, has `openTask` true or `lastSeq` 0, or is another project's; and none when C1 wouldn't show the card (c2 open, or `exists: true`).
+- [A] Three finished onboarding chats, the newest without a proposal: read newest first, stopping at the first with one; the oldest is never read, and the form shows that chat's draft.
+- [A] Until the replay reaches the `lastSeq` the subscribe answered, the card offers neither Set up nor "Review the draft". A failed subscribe: neither, until the next `chat.list` or reconnect looks again.
+- [A] A run that ends with a draft while c1 is open: the card shows, offering the draft.
 - Runs: [A].
 
 ## O9b: the onboarding chat (B)
@@ -574,7 +591,7 @@ Every [A] case also checks, at its end:
 **T-O9-73 No composer, no mode indicator, Stop works**
 - Verifies: B2, O7 H3, H4, H7, O9-Q15, O9-A7.
 - [A] Opening o1 shows B-2 for `alpha` in place of the composer; there is no textbox labelled "Message" and no mode indicator; Shift+Tab sends no `chat.setMode`.
-- [A] While o1 is `running`, Esc and the Stop control send `chat.cancel { chatId: "o1" }`.
+- [A] While o1 is `running`, or its private copy is still being made, Esc and the Stop control send `chat.cancel { chatId: "o1" }`. Once it has stopped, neither does.
 - Runs: [A].
 
 **T-O9-74 No task actions**
@@ -585,7 +602,7 @@ Every [A] case also checks, at its end:
 **T-O9-75 Notes and the limit stop**
 - Verifies: B3, O7 P3, R9, O9-A7.
 - [A] An `onboardingListing` note whose text holds canary `ZqListing-4d` and an `onboardingLastCall` note show as B-3's two quiet lines; `ZqListing-4d` is nowhere in `shownText()`.
-- [A] A run stop with reason `onboardingLimit` shows B-6, and no raw `onboardingLimit`.
+- [A] An `error` of kind `onboardingLimit` shows its own `message` as sent: B-6 in one row, B-6a in the other, and no raw `onboardingLimit`. The window's copy module holds neither string (B3).
 - Runs: [A].
 
 **T-O9-76 The proposal row**
@@ -618,7 +635,8 @@ Every [A] case also checks, at its end:
 **T-O9-80 Edit, remove and add your own**
 - Verifies: F3, F4, E3.
 - [A] Edit (F-3#1) on `lint` opens its fields; change the command to `pnpm lint --max-warnings 0`, folder `web`, limit 5; tick it; Accept sends the edited values.
-- [A] Add your own (F-3#3) adds a test `smoke` (`pnpm smoke`), already set by the user; Accept sends it. Remove on a proposed item drops it.
+- [A] Add your own (F-3#3) adds a test `smoke` (`pnpm smoke`), already set by the user; Accept sends it. The same for each glob list; Remove on an added item drops it. A proposed item is left out by not ticking it.
+- [A] The install command's "Add your own" shows only with no install row, saved or drafted (F3); used, it sends that one value and goes.
 - Runs: [A].
 
 **T-O9-81 A re-run starts from the saved config**
@@ -636,7 +654,9 @@ Every [A] case also checks, at its end:
 
 **T-O9-83 A held config at the form**
 - Verifies: F2, O9-A8.
-- [A] Opening the form while p2 is `changedOutside`: HELD at the top, no base items, Accept disabled. `unreadable`: the same with H4's card. After `cfgStatus(ok)` and the re-get, the base appears and Accept is enabled.
+- [A] Opening the form while p2 is `changedOutside`: HELD at the top, no base items, Accept disabled. `unreadable`: the same with H4's card. After `cfgStatus(ok)` and the re-get, the base appears and Accept is enabled, sending the new hash.
+- [A] Acknowledge on the form's HELD sends `projectConfig.acknowledge`, and the acknowledged config becomes the base.
+- [A] A config that becomes held while the form is open: HELD shows, Accept is disabled, and ticks and criteria are still there once it is `ok`.
 - Runs: [A].
 
 **T-O9-84 The criteria join**
@@ -674,7 +694,8 @@ Every [A] case also checks, at its end:
 **T-O9-89 Accept runs the window checks; errors at their place**
 - Verifies: F8, S8, O9-A8.
 - [A] An item edited to an 81-character name blocks Accept with S-39's line at that item; nothing sent.
-- [A] `invalidConfig { field: "testFiles[0]" }`: at that row. No `field`: S-40 above Accept. `configHeld`, `configUnreadable`: HELD at the top.
+- [A] `invalidConfig { field: "testFiles[0]" }`: at that row. No `field`: S-40 above Accept. `configHeld`, `configUnreadable`: HELD at the top, and the ticks stay. An unticked item is never checked, since it isn't sent.
+- [A] Accept is disabled while disconnected and while its call is in flight.
 - Runs: [A].
 
 **T-O9-90 Reload after `hashMismatch` keeps what the user did**
@@ -682,6 +703,8 @@ Every [A] case also checks, at its end:
 - [A] Re-run form on p2 at `HA`. Tick `lint`; edit `**/*.spec.ts` to `**/*.test.ts` and tick it; add `smoke`; remove the base check `e2e`; type criteria `x`; set Gate retries 4. Accept answers `hashMismatch`: F-10 with S-38.
 - [A] Reload sends `projectConfig.get`, answered with CFG-A plus a new base glob `docs/**` at `HB`: the new base shows `docs/**`; `lint`, the edited glob and `smoke` stay ticked; `e2e` stays removed; criteria `x` and retries 4 stay. Accept sends `baseHash: HB` with all of these.
 - [A] If the new base no longer has `e2e`, nothing about it is sent.
+- [A] A first run whose Accept answers `hashMismatch`: Reload takes the new file as the base, and the button is then Close, not Skip.
+- [A] A knob or criteria the user didn't touch takes the new base's value.
 - Runs: [A].
 
 **T-O9-91 Accept's success**
@@ -730,9 +753,11 @@ Every [A] case also checks, at its end:
 - [A] The card's buttons, offers, keys and folded lines equal the same `permissionAsked` without `gateCheck`, apart from that line.
 - Runs: [A].
 
-**T-O9-98 `finish_task`'s line and result are escaped**
-- Verifies: G4, E3a, O9-Q13.
-- [A] A `toolResult` for `finish_task` with `display` HS: the tool line shows ESC(HS). Expanded, its result HSL keeps its line breaks and shows CR and U+202E as escapes; no element is made from `<b>`.
+**T-O9-98 `finish_task`'s line and result, and every tool row's arguments, are escaped**
+- Verifies: G4, E1, E3a, O9-Q13.
+- [A] A `toolResult` for `finish_task` with `display` HS: the tool line shows ESC(HS). Expanded, its result HSL keeps its line breaks and shows CR and U+202E as escapes; no element is made from `<b>`. Its arguments, with a summary of HS, show ESC(HS).
+- [A] A `read_file` row whose `path` argument is HS: the arguments show ESC(HS). No case pins another tool's line or result (E1, O9-Q13).
+- [A] A run the completion judge failed: the tool line reads G-13, the result shows the judge's reasons (HS) escaped, and the gate card that follows holds none of them (G5).
 - Runs: [A].
 
 **T-O9-99 The gate card**
@@ -745,7 +770,7 @@ Every [A] case also checks, at its end:
 **T-O9-100 Pending and folded**
 - Verifies: G6, O3 E9, O9-A11.
 - [A] `gAnswered("k1", a)` folds the card to G-6#1, b or c by `a`.
-- [A] With no answer: a `taskFinished` for t1, a new `gStarted` of t1, or a user message after the card each fold it to G-6#4.
+- [A] With no answer: a `taskFinished` or `taskDiscarded` for t1, a new `gStarted` of t1, or a user message after the card each fold it to G-6#4. Another task's run or end, and `taskState waiting`, don't.
 - [A] Replaying the chat gives the same folded lines; a replayed pending card with no later fold event shows pending.
 - Runs: [A].
 
@@ -756,7 +781,7 @@ Every [A] case also checks, at its end:
 
 **T-O9-102 The card's errors**
 - Verifies: G8, O3 P4, O9-A11.
-- [A] `unknownCard`: G-7#1. `chatBusy`: G-7#2. `workspaceBusy`, `commitFailed` and `shuttingDown`: each shows the same line the same reason shows for `task.markDone` (P2.6 T3), a non-empty plain line; no new string (test-question ruling, SQ3). No raw reason shows.
+- [A] `unknownCard`: G-7#1. `chatBusy`: G-7#2. `workspaceBusy`, `commitFailed` and `shuttingDown`: each shows the same line the same reason shows for `task.markDone` (P2.6 T3), a non-empty plain line; no new string (test-question ruling, SQ3; G8, confirmed 21 Dec: G-7 has no string for `commitFailed`). No raw reason shows.
 - Runs: [A].
 
 **T-O9-103 Gate notes**
@@ -779,15 +804,18 @@ Every [A] case also checks, at its end:
   | LJ(disputed, `{ result: "unsure" }`) | `Judge: not sure` |
   | LJ(couldNotRun, `{ result: "couldNotRun", cause }`) | `Judge couldn't run` |
   | LJ(stopped), no verdict | `Judge stopped` |
-  | a layer `"lint"` or a state `"weird"` | G-9b for that item |
+  | a layer `"lint"`, a state `"weird"` or a verdict result `"maybe"` | G-9b for that item |
+  | LC-F with its check named HS | `Constraints failed: ` and ESC(HS) |
 
 - [A] `checks: "noneRan"`: "No checks ran" (P2.6 T1). A `taskFinished` with neither (an old record): "No checks ran".
 - Runs: [A].
 
 **T-O9-105 The strip expanded**
 - Verifies: G11, E2, E3a, O9-A12.
-- [A] Expanding G-MIX's strip shows each check with its name, result and duration in G-9a's words: `unit` passed `1 s`; `e2e` passed `1 min 5 s`; `types` failed (exit code 2) `3 s`. `timedOut`, `couldNotStart` and `stopped` checks show G-9a's words; a check in a `notRun`/`denied` layer reads "you declined it".
-- [A] A completion layer's reasons HSL show under G-10#2, escaped, line breaks kept; the label is above the reasons and below svapna's own strip items.
+- [A] Expanding G-MIX's strip shows each check with its name, result and duration in G-9a's words: `unit` passed `1 s`; `e2e` passed `1 min 5 s`; `types` failed (exit code 2) `3 s`. `timedOut`, `couldNotStart` and `stopped` checks show G-9a's words, an unknown result G-9b.
+- [A] A layer `notRun` with `denied` and one passed check: that one row, and the strip's "Tests not run: you declined a check". The declined check has no row (G11, G-9a).
+- [A] A completion layer's reasons HSL show under G-10#2, escaped, line breaks kept; the label is above the reasons. A verdict without reasons shows no label.
+- [A] The reason `Brought back to your folder`, with G-10#1's list, G-11, a flag, a bring-back line and usage (opened) all present: with the strip open, the label and the reason are the divider's last lines and each of those comes before them; with it folded, neither shows (E2, N8, G11).
 - [A] G-10#1 with `src/snap.ts` and a path holding HS, escaped.
 - Runs: [A].
 
@@ -814,39 +842,44 @@ Every [A] case also checks, at its end:
 **T-O9-109 The header and reasons**
 - Verifies: V2, O6 F8, O9-A15.
 - [A] RC-AP with one task: V-1#1 with the folder `C:\work\beta` escaped; with two tasks: V-1#2. RC-IN: V-2. RC-IN0: V-2a.
-- [A] One line per reason by `row` in V-3's words: each of `criticalPath`, `testChange`, `riskyPath`, `judge` `disputed`, `judge` `couldNotRun`, `layerNotRun` `tests`, `configHeld`, `struggle` × four details, `agent`, `minimum`, `testChange` with `detail: "agentWrite"` and with `detail: "outside"` (V-3's two new lines, O6 fix 1), and an unknown row (`"zzz"`) reading the general V-3 line. A reason with 100 paths and `omitted: 7` shows the 100 paths escaped and V-7#2 with `7`.
+- [A] One line per reason by `row` in V-3's words: each of `criticalPath`, `testChange`, `riskyPath`, `judge` `disputed`, `judge` `couldNotRun`, `layerNotRun` `tests`, `configHeld`, `layerNotRun` `constraints`, `struggle` × four details, `agent`, `minimum`, `copiedPathLeftOut` (item 31), `testChange` with `detail: "agentWrite"` and with `detail: "outside"` (V-3's two new lines, O6 fix 1), and an unknown row (`"zzz"`) reading the general V-3 line. A reason with 100 paths and `omitted: 7` shows the 100 paths escaped and V-7a with `7`: a lower bound, so "at least" (item 34).
+- [A] `struggle` `failedRuns` counts the sum of `gate.failedRuns` over the card's tasks: 3 and 2 read 5, 2 and 1 read 3; a sum under 2, or no gate, reads the general line (item 45).
 - Runs: [A].
 
 **T-O9-110 Each task: strip, judge, then the agent**
 - Verifies: V3, E2, N8, O6 K1, O9-A15.
 - [A] RC-AP's task t1, whose `taskFinished.gate` has LT-P and LJ(failed, reasons `Missing test.`): in document order, the strip items, then G-10#2 and `Missing test.`, then V-4 with `Fixed the login bug.` and `Touches auth.`, escaped, line breaks kept (a summary of HSL).
 - [A] A task with no summary and no `agentReview`: no V-4. A task with no completion verdict: no G-10#2. A task with `checks: "noneRan"`: "No checks ran" as its strip.
-- [A] No model text (summary, reason, judge reasons) appears above the header or the V-3 lines.
+- [A] The whole card in document order (item 43): the header, the reasons, the sections, then each task's strip, judge words and agent words, then the left-to-open line, the buttons and V-11. No model text appears above the header, a reason or a section.
 - Runs: [A].
 
 **T-O9-111 Sections and diffs**
 - Verifies: V4, O6 K2, K4, P4, O9-A15.
-- [A] RC-IN shows its sections in O6's order, each folded with V-7#1's count and `omitted` (V-7#2 when above 0); flagged ones show V-6. Paths show escaped with their status.
-- [A] Clicking `src/b.ts` sends `review.diff { chatId: "c3", cardId, path: "src/b.ts" }` with no `reveal`; text `"+a\n-b\n c"` shows as escaped `+` and `-` lines; a line holding HS is escaped.
-- [A] `binary: true`: V-8#1. `cut: true`: the text, then V-8#4. `unknownPath`: V-8#5. `unknownCard`: V-13#2. `readOnly`: V-8#6. Another error: V-8#6 (test-question ruling, SQ3).
+- [A] RC-IN shows its sections in O6's order, each folded with V-7#1's count and `omitted` (V-7a when above 0, folded and expanded); flagged ones show V-6. Paths show escaped with their status in V-16's words, an unknown status as `changed` (item 44).
+- [A] Clicking `src/b.ts` sends `review.diff { chatId: "c3", cardId, path: "src/b.ts" }` with no `reveal`; git's patch shows line by line, escaped: every line before the first `@@` is plain, `+++ b/<path>` included, then `+` and `-` lines are added and removed (item 38). Inside a hunk `+++ x` is an added line; a second `diff --git` line starts a header again; a mode-only change is header lines only. A line holding HS is escaped.
+- [A] `binary: true`: V-8#1. `cut: true`: the text, then V-8#4. `unknownPath`: V-8#5. `unknownCard`: V-13#2. `readOnly`: V-8#6. Another error: V-8#6 (test-question ruling, SQ3). None draws an empty diff.
+- [A] A failed diff is not asked for again by a reconnect, a push or the section's fold, and is asked for again when the user opens the file again (item 47).
 - Runs: [A].
 
 **T-O9-112 A secret-named file needs one click (O6-P1, Paril 18 Dec)**
 - Verifies: V4, N1, D, O9-A15.
-- [A] `review.diff` answers `{ secret: true, text: undefined }` for `.env.local`: the name, V-8#2 and V-8#3. V-8#3 sends one `review.diff` with `reveal: true`; the text shows escaped. A second click, a reconnect and a replay send no further `reveal: true`.
-- [A] After `rcAnswered` folds the card, or after leaving the chat and coming back, the revealed text is not in the document or in `store.getSnapshot()` (searched for its canary), and the file shows V-8#2 again.
+- [A] `review.diff` answers `{ secret: true, text: undefined }` for `.env.local`: the name, V-8#2 and V-8#3, and nothing else, the same when the answer also says `binary: true`, `cut: true` or an empty `text` (item 36). V-8#3 sends one `review.diff` with `reveal: true`; the text shows escaped. A second click, a reconnect and a replay send no further `reveal: true`. Revealed and binary: V-8#1; revealed with no text, or a failed reveal: V-8#6, never an empty diff.
+- [A] After `rcAnswered` folds the card, or after leaving the chat and coming back, the revealed text is not in the document or in `store.getSnapshot()` (searched for its canary), and the file shows V-8#2 again. The same for an answer that arrives after either.
 - Runs: [A].
 
 **T-O9-113 `inspect`: Bring back waits for the flagged sections**
 - Verifies: V5, N7, O6 K3, A2, O9-Q16, O9-A15.
-- [A] RC-IN: Bring back is disabled with V-9 naming `Critical paths` and `Weakened tests`. Open Critical paths: still disabled, V-9 names only Weakened tests. Open Weakened tests: enabled. Closing a section again keeps it opened.
+- [A] RC-IN: Bring back is disabled with V-9 naming `Critical paths` and `Weakened tests`. With either one's section and file opened and the other still folded: still disabled, V-9 names only the folded one.
+- [A] With a diff of a flagged section loading, or failed: disabled, V-9 names that section and V-6 stays, whether the section or the file is folded again or not.
+- [A] With every section and file opened and each diff shown: enabled, no V-9. A newer card with the same sections starts disabled.
+- Held back (items 39 and 40): what counts as opening a section, and a flagged section with `omitted` above 0.
 - [A] Bring back sends `review.answer { chatId: "c3", cardId, answer: "bringBack", opened: ["criticalPaths", "weakenedTests"] }` (any order).
-- [A] Opening `rest` alone never enables it.
+- [A] Opening `rest` alone never enables it. Keep is enabled throughout and sends no `opened`.
 - Runs: [A].
 
 **T-O9-114 `inspect` with nothing flagged**
 - Verifies: V5, V2, O9-A15.
-- [A] RC-IN0: after the sections, a V-5#7 part; Bring back disabled with V-9a. Opening V-5#7 lists every changed path of the card (`jest.config.js`, `src/c.ts`), each opening its diff as T-O9-111; Bring back is then enabled and sends `opened: ["diff"]`.
+- [A] RC-IN0: after the sections, a V-5#7 part; Bring back disabled with V-9a. Opening V-5#7 lists every changed path of the card (`jest.config.js`, `src/c.ts`), once each, each opening its diff as T-O9-111; with every diff shown Bring back is enabled and sends `opened: ["diff"]`. Opening the other sections alone, or a listed diff that loads or failed, leaves it disabled.
 - [A] `sectionsNotOpened` at this card: V-13a. No line on this card says "flagged".
 - Runs: [A].
 
@@ -865,21 +898,22 @@ Every [A] case also checks, at its end:
 
 **T-O9-117 Divider lines and Bring back now**
 - Verifies: V8, P2.8 A1, O6 U5, P5, O9-A16.
-- [A] t1 covered by pending rv1: its divider shows V-14#1 and no Bring back now. t2 kept and not covered: V-14#2 with Bring back now. t3 kept and covered by a newer pending card: V-14#1 only.
-- [A] Bring back now on t2 answers `{ taskIds: ["t2"], broughtBack: false, reviewCardId: "rv3" }` before `rcEv("rv3")` arrives: no scroll yet; when `rcEv("rv3")` is drawn, SCROLL records one call on rv3's card.
+- [A] t1 covered by pending rv1: its divider shows V-14#1 and no Bring back now. t2 kept and not covered: V-14#2 with Bring back now. t3 kept and covered by a newer pending card: V-14#1 only. A held task covered by the pending card: V-14#1 only.
+- [A] After `rcAnswered(id, "bringBack")` and before an outcome (items 46 and 48), each of the card's tasks shows V-14a, a task held before included, never "Not brought back": Bring back now is disabled while this window's `review.answer` is in flight, and enabled in another window or on replay. `taskBroughtBack` replaces it with the folder line and no button; `taskBringBackHeld` with the held line. A `review.answer` that fails leaves V-14a, an enabled button and the card's error. An abandoned task with no card shows "Not brought back".
+- [A] Bring back now on t2 answers `{ taskIds: ["t2"], broughtBack: false, reviewCardId: "rv3" }` before `rcEv("rv3")` arrives: no scroll yet; when `rcEv("rv3")` is drawn, SCROLL records one call on rv3's card. The same for a `review.answer` that answers with a new card's id (O6 A3a).
 - Runs: [A].
 
 **T-O9-118 Waiting on you**
 - Verifies: V9, P2.6 P7, O9-Q10, O9-A17.
-- [A] `ChatInfo` of c3 with `pendingReviewId: "rv1"`, state `idle`: the sidebar shows P2.6's "waiting on you" pill; Ctrl+J opens c3 and SCROLL records rv1's card.
-- [A] `stateChangedR("c3", "running", …, { pendingReviewId: "rv1" })`: no pill, and Ctrl+J doesn't count c3. `waiting`: the pill shows and Ctrl+J counts it. Back to `idle`: the pill shows (test-question ruling, SQ18).
+- [A] `ChatInfo` of c3 with `pendingReviewId: "rv1"`, state `idle`: the sidebar shows P2.6's "waiting on you" pill; Ctrl+J opens c3 and SCROLL records rv1's card, whether the subscribe answer or the chat's events arrive first (P1.6 S5).
+- [A] `stateChangedR("c3", "running", …, { pendingReviewId: "rv1" })`: no pill, and Ctrl+J doesn't count c3. `stopped` and `idle`: the pill shows and Ctrl+J counts it (test-question ruling, SQ18; `ChatState` has no `waiting`).
 - [A] A pill set from `chat.stateChanged` with a higher `lastSeq` wins over the `ChatInfo` value (P1.6 S2).
 - Runs: [A].
 
 **T-O9-119 The notification for a held review**
 - Verifies: V10, O6 W2, A4 W2, W3, O9-A17.
-- [A] Window unfocused; after `chat.list`'s answer, a live `stateChangedR("c3", "waiting", …, { pendingReviewId: "rv1", pendingReviewMode: "auto" })`: `fr.commands("notify_waiting")` is `[{ params: { pendingAskId: "rv1" } }]`. The same push again: no second call.
-- [A] No call for: an id present in `ChatInfo` at connect; a `chat.stateChanged` applied before `chat.list`'s answer; a replayed id; `pendingReviewMode: "ask"`; the window focused (and that id later, once unfocused).
+- [A] After `chat.list`'s answer, a live `stateChangedR("c3", "idle", …, { pendingReviewId: "rv1", pendingReviewMode: "auto" })`: `fr.commands("notify_waiting")` is `[{ params: { pendingAskId: "rv1" } }]`. The same push again: no second call.
+- [A] No call for: an id present in `ChatInfo` at connect; a `chat.stateChanged` applied before `chat.list`'s answer; a replayed id; `pendingReviewMode: "ask"`. The focus rule is the relay's, by id for a prompt and a review alike (A4 W2), and A4's relay tests hold it.
 - [A] A `{ kind: "waitingClicked", pendingAskId: "rv1" }` item opens c3 and scrolls to rv1's card once it is drawn.
 - Runs: [A].
 
@@ -908,21 +942,23 @@ Every [A] case also checks, at its end:
   | `failed`, `reason: "jobNotEmpty"`, `exitCode` 0 | I-3#8, I-4 |
   | `notRun`, `configHeld` | I-3#9, I-4 |
   | `notRun`, `autoPending` | I-3#10, I-4 |
-  | an unknown outcome | a general line, I-4 |
+  | an unknown outcome | I-3a, I-4 |
 
+- [A] With the workspace `failed`, as after `jobNotEmpty` or a passed install whose commit couldn't be made, the outcome's line shows without I-4 and the workspace's own line and message stay (I2).
 - [A] No install output text is shown anywhere (an `install` carrying an unexpected `output` field with a canary: canary absent).
 - Runs: [A].
 
 **T-O9-122 The details view**
 - Verifies: I3, P2.6 W1, Q6.
-- [A] Expanded after `passed`: I-7#1 with each `changed` path and status, escaped, and `changedMore: 12` as a count line. After `failed`: I-7#2 with `reset` and `resetMore`. `flags` show in P2.6 Q6's words, `copiedPathLeftOut` included.
+- [A] Expanded after `passed`: I-7#1 with each `changed` path, escaped, and `changedMore: 12` as a count line. After `failed`: I-7#2 with `reset` and `resetMore`. `flags` show in P2.6 Q6's words, `copiedPathLeftOut` as I-11.
 - Runs: [A].
 
 **T-O9-123 The ignored files report**
 - Verifies: I4, O2 P2, I10, F2, O9-A18.
-- [A] `report.ignored { copied: 2, bytes: 3_400_000, held: false, skipped: [{ path: "big.bin", reason: "sizeCap" }, { path: "many/", reason: "countCap", files: 25000 }, { path: "x", reason: "notIgnored" }, { path: "y", reason: "copyStopped" }, { path: "z", reason: "missing" }], capSkipped: 4, more: 6 }`: I-5#1 with `2` and the size; each skip with its reason (I-6's four, P2.6's copy for `missing`), paths escaped; I-8 with `4`; I-5#3 with `6`.
+- [A] `report.ignored { copied: 2, bytes: 3_400_000, held: false, skipped: [{ path: "big.bin", reason: "sizeCap" }, { path: "many/", reason: "countCap", files: 25000 }, { path: "x", reason: "notIgnored" }, { path: "y", reason: "copyStopped" }, { path: "z", reason: "link" }], capSkipped: 4, more: 6 }`: I-5#1 with `2` and the size; each skip with its reason (I-6's four, P2.6's copy for `link`), paths escaped; I-8 with `4`; I-5#3 with `6`.
 - [A] A skip `{ path: "locked.db", reason: "ioError" }` and `timedOut: true` (test-question ruling, SQ6; strings approved with O9-P1): the skip shows with I-6#5, and I-9 shows; no raw `ioError` or `timedOut`.
-- [A] `held: true`: I-5#2 and no skip list.
+- [A] A skip with an unknown reason shows I-6a, never its raw name (E5).
+- [A] `held: true`: I-5#2 and no skip list. `listFailed: true`: I-10 in place of the copied count (I4).
 - Runs: [A].
 
 ## Escaping and copy (E)
@@ -948,9 +984,9 @@ Every [A] case also checks, at its end:
   | `review.diff` text | diff view |
   | `finish_task` line and result | tool row |
   | install and copy report paths | header details |
-  | project display name | GEAR, S-2, H-1, B-2, F-1, the notice |
+  | project display name | GEAR, S-2, H-1, H-9, B-2, F-1, the notice |
 
-- [P] For 500 seeded strings drawn from ASCII, `<`, `>`, `[`, `]`, `(`, `)`, `*`, `_`, `` ` ``, CR, LF, TAB, U+200B, U+202E, U+2066, U+00A0, U+FEFF and an astral letter, placed as a check command on PAGE and as a review summary: the visible text equals the escaper's output for that string, and no element other than the escape marks is created.
+- [P] For 500 seeded strings drawn from ASCII, `<`, `>`, `[`, `]`, `(`, `)`, `*`, `_`, `` ` ``, CR, LF, TAB, U+200B, U+202E, U+2066, U+00A0, U+FEFF and an astral letter, placed as an install command in HELD's change list, as globs on PAGE (the line under each input, E3) and, from O9c on, as a review summary: the visible text equals the escaper's output for that string, and no element other than the escape marks is created.
 - Runs: [A] + [P].
 
 **T-O9-125 Editable values with hidden characters**
@@ -979,7 +1015,7 @@ Every [A] case also checks, at its end:
 
 **T-O9-129 Singular forms at exactly 1 (A-1, O9-P1)**
 - Verifies: E5, A-1 (test-question ruling, SQ4: every counted string has a singular form, used at exactly 1).
-- [A] Each counted string at 1 shows A-1's form, and at 2 its plural: B-4a (T-O9-76); V-7 `1 file` and `and 1 more` (a section with one path; a reason with `omitted: 1`); G-12 `1 call` (`completionJudge.calls: 1`); G-9 `after 1 failed run`; I-3's passed line with one changed path; I-5 `1 ignored file copied, <size>` and `and 1 more not listed`; I-8 `and at least 1 more left out by the limit`.
+- [A] Each counted string at 1 shows A-1's form, and at 2 its plural: B-4a (T-O9-76); V-7 `1 file` (a section with one path) and V-7a `and at least 1 more` (a reason with `omitted: 1`); G-12 `1 call` (`completionJudge.calls: 1`); G-9 `after 1 failed run`; I-3's passed line with one changed path; I-5 `1 ignored file copied, <size>` and `and 1 more not listed`; I-8 `1 item left out by the copy limits`.
 - [A] G-3#2 at `failedRuns: 1` (T-O9-99) and A4 U1's `1 call` on the Agent and Judge lines are unchanged.
 - Runs: [A].
 
@@ -1017,7 +1053,7 @@ Every [A] case also checks, at its end:
 | S10 | 23 |
 | S11 | 23 |
 | S12 | 24 |
-| S13 | 32 |
+| S13 | 11, 32 |
 | H1 | 33 |
 | H2 | 09, 34 (onboarding chat: above B-2) |
 | H3 | 35, 36, 37, 38, 39 |

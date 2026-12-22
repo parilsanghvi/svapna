@@ -315,6 +315,11 @@ pub(crate) fn redact_command(held: &[Secret], command: &str) -> String {
     redact_all(&child_env(std::env::vars_os(), held).redactions, command)
 }
 
+/// A text with every key svapna holds gone, by O4's rule and no other value's (O5 I8a).
+pub(crate) fn redact_held(held: &[Secret], text: &str) -> String {
+    redact_all(&child_env([], held).redactions, text)
+}
+
 /// Runs one project check through the same runner (O3 gate C2).
 /// # Errors
 /// Why it never started.

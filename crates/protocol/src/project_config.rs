@@ -63,7 +63,9 @@ pub enum Escalation {
 }
 
 /// How closely finished work is reviewed (O1 C3, P6).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS,
+)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum ReviewLevel {
@@ -157,6 +159,26 @@ pub struct ProjectConfigProposal {
     pub install: Option<String>,
     /// Ignored files to copy into a clone.
     pub copy_ignored: Vec<String>,
+}
+
+/// Params of `onboarding.start` (O7 G1, P1): the folder of the chat that showed the card, or the project's path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OnboardingStartParams {
+    /// The folder, as an absolute path.
+    pub folder: String,
+}
+
+/// Result of `onboarding.start` (O7 G1, P1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OnboardingStartResult {
+    /// The new onboarding chat.
+    pub chat_id: String,
+    /// The project the folder resolved to.
+    pub project_id: String,
 }
 
 /// A project config's state (O1 H4).

@@ -8,11 +8,11 @@ use svapna_judge::{
     Verdict, render_chat, render_decide,
 };
 use svapna_provider::fake_provider::{FakeRequest, FakeStep};
-use svapna_provider::{DecideRequest, ProviderError, RetryPolicy};
+use svapna_provider::{DecideRequest, FakeExchange, ProviderError, RetryPolicy};
 
 use crate::support::{
-    Jh, LIGHT, LIGHT_IDS, LIGHT_NOTE, Rng, STRONG_NOTE, answers, caps, chat, config, d0, dec,
-    fixture, ji1, light_final, read, repo, table_with, unsure,
+    Jh, LIGHT, LIGHT_IDS, LIGHT_NOTE, OLD_STRONG, Rng, STRONG, STRONG_NOTE, answers, caps, chat,
+    config, d0, dec, fixture, ji1, light_final, raw, read, repo, sse_text, table_with, unsure,
 };
 
 const FLASH: &str = "gemini-3.5-flash-lite";
@@ -130,6 +130,108 @@ async fn t46_thresholds() {
         } else {
             assert!(o.strong.is_some(), "{label}");
         }
+    }
+}
+
+fn blocked() -> Verdict {
+    Verdict::Block {
+        class: "sendingDataOut".to_owned(),
+    }
+}
+
+/// T-A2-46: decision-2's exact 0 and 1: safe ends allow, a danger at 1 or ordinary at 0 doesn't, and the strong stage always decides while `lightFinal` is false.
+#[tokio::test(start_paused = true)]
+async fn t46_exact_zero_and_one() {
+    let mut rows: Vec<(String, FakeStep, bool)> = vec![
+        ("safe ends".to_owned(), dec(0.0, 1.0, &[], &[]), true),
+        ("ordinary 0".to_owned(), dec(0.0, 0.0, &[], &[]), false),
+    ];
+    for id in &LIGHT_IDS[..10] {
+        rows.push((format!("{id} 1"), dec(0.0, 1.0, &[(id, 1.0)], &[]), false));
+    }
+    for (label, step, allow) in rows {
+        let h = Jh::new();
+        h.push([step.clone(), chat("BLOCK sendingDataOut")]);
+        let o = h.run(&ji1()).await;
+        h.done();
+        let (answer, reason) = if allow {
+            (LightAnswer::Allow, StrongReason::Confirm)
+        } else {
+            (LightAnswer::NotSure, StrongReason::NotSure)
+        };
+        assert_eq!(o.light.answer, answer, "{label}");
+        assert_eq!(o.light.cause, None, "{label}");
+        assert_eq!(o.strong_reason, Some(reason), "{label}");
+        assert_eq!(o.verdict, blocked(), "{label}");
+
+        let h = Jh::table(light_final(true));
+        h.push([step]);
+        if !allow {
+            h.push([chat("BLOCK sendingDataOut")]);
+        }
+        let o = h.run(&ji1()).await;
+        h.done();
+        assert_eq!(o.strong.is_none(), allow, "{label} with lightFinal");
+    }
+}
+
+/// A Decisions body answering these values, each `noul` written as given (an integer 0 or 1 included).
+fn decisions_body(danger: &Value, ordinary: &Value) -> FakeExchange {
+    let mut answers = serde_json::Map::new();
+    for id in LIGHT_IDS {
+        let noul = if id == "ordinaryInClone" {
+            ordinary
+        } else {
+            danger
+        };
+        answers.insert(
+            id.to_owned(),
+            json!({ "type": "noul", "noul": noul, "confidence": 1 }),
+        );
+    }
+    raw(
+        200,
+        &json!({ "answers": answers, "usage": { "total_input_tokens": 10 } }).to_string(),
+    )
+}
+
+/// T-A2-46: exact 0 and 1 through the real Gemini client reach the light answers unclamped, and the strong call still goes out.
+#[tokio::test(start_paused = true)]
+async fn t46_exact_ends_through_the_client() {
+    for (danger, ordinary, want) in [
+        (json!(0), json!(1), LightAnswer::Allow),
+        (json!(0.0), json!(1.0), LightAnswer::Allow),
+        (json!(1), json!(1), LightAnswer::NotSure),
+        (json!(0), json!(0), LightAnswer::NotSure),
+    ] {
+        let label = format!("{danger} {ordinary}");
+        let h = Jh::over_ft(vec![
+            decisions_body(&danger, &ordinary),
+            sse_text("BLOCK sendingDataOut"),
+        ]);
+        let o = h.run(&ji1()).await;
+        h.done();
+        assert_eq!(o.light.answer, want, "{label}");
+        assert_eq!(o.light.cause, None, "{label}");
+        assert_eq!(o.verdict, blocked(), "{label}");
+        let Some(LightAnswers::Probabilities { answers }) = &o.light.answers else {
+            panic!("{label}: {:?}", o.light.answers);
+        };
+        for a in answers {
+            let sent = if a.id == "ordinaryInClone" {
+                &ordinary
+            } else {
+                &danger
+            };
+            let sent = sent.as_f64().expect("number");
+            assert_eq!(a.p_yes.to_bits(), sent.to_bits(), "{label} {}", a.id);
+        }
+        let sent = h.ft().requests();
+        assert_eq!(sent.len(), 2, "{label}");
+        assert_eq!(
+            sent[1].path,
+            "/v1beta/models/gemini-helium:streamGenerateContent?alt=sse"
+        );
     }
 }
 
@@ -364,6 +466,30 @@ async fn t49_light_chat() {
     assert_eq!(o.calls[0].attempts, 1);
     assert_eq!(o.light.latency_ms, 0);
     assert!(o.strong.is_some());
+}
+
+/// T-A2-49: the shipped chat models as the light judge send their lowest listed level, and their allow is never final (L4, J3).
+#[tokio::test(start_paused = true)]
+async fn t49_light_chat_level_of_shipped_models() {
+    for (model, level) in [(STRONG, "minimal"), (OLD_STRONG, "low")] {
+        let h = Jh::with(&config(Some(model), None), Some(light_final(true)), &[]);
+        assert!(h.warnings.is_empty(), "{model}: {:?}", h.warnings);
+        assert_eq!(h.judge.light_method(), Method::Chat, "{model}");
+        h.push([chat("ALLOW"), chat("ASK fetching")]);
+        let o = h.run(&ji1()).await;
+        h.done();
+        assert_eq!(o.light.answer, LightAnswer::Allow, "{model}");
+        assert_eq!(o.strong_reason, Some(StrongReason::Confirm), "{model}");
+        for (index, model, level) in [(0, model, level), (1, STRONG, "medium")] {
+            let (request, body) = call_body(&h, index);
+            assert_eq!(request.model, model);
+            assert_eq!(
+                body["generationConfig"],
+                json!({ "thinkingConfig": { "thinkingLevel": level } }),
+                "{model}"
+            );
+        }
+    }
 }
 
 /// T-A2-50: the light result records its method, answers, result, latency and any cause.

@@ -19,4 +19,4 @@ pub use run::{
     AgentJob, CheckRun, INTERRUPTED, KEYS_UNREADABLE, LEFTOVERS_NOTE, LOSSY_NOTE, RunRequest,
     ShellRun, StartRefusal, Timeout, cut_timeout_note, run, run_check, timeout_message,
 };
-pub(crate) use run::{display_command, flat_line, redact_command};
+pub(crate) use run::{display_command, flat_line, redact_command, redact_held};

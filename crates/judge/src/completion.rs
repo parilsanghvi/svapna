@@ -61,6 +61,19 @@ pub trait CompletionQuota: Send + Sync {
     fn check(&self, provider: &str) -> BoxFuture<'_, QuotaState>;
 }
 
+/// Takes each provider call as it returns, before the next one starts (D3).
+pub trait CompletionCalls: Send {
+    /// `call` has returned.
+    fn returned(&mut self, call: CompletionCall) -> BoxFuture<'_, ()>;
+}
+
+impl CompletionCalls for Vec<CompletionCall> {
+    fn returned(&mut self, call: CompletionCall) -> BoxFuture<'_, ()> {
+        self.push(call);
+        Box::pin(std::future::ready(()))
+    }
+}
+
 /// Why the judge couldn't run (V6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CompletionCause {
@@ -364,14 +377,28 @@ impl CompletionJudge {
         changes: &[Change],
     ) -> Option<CompletionOutcome> {
         self.over_limit(COMPLETION_PROMPT.len() + completion_input::least_bytes(task, changes))
-            .then(|| CompletionOutcome {
-                verdict: CompletionVerdict::CouldNotRun {
-                    cause: CompletionCause::RequestTooLarge,
-                },
-                model: self.model.clone(),
-                model_version: None,
-                calls: Vec::new(),
-            })
+            .then(|| self.could_not_run(CompletionCause::RequestTooLarge))
+    }
+
+    /// The outcome when no call was made (V5).
+    #[must_use]
+    pub fn could_not_run(&self, cause: CompletionCause) -> CompletionOutcome {
+        self.outcome(CompletionVerdict::CouldNotRun { cause }, Vec::new())
+    }
+
+    /// The outcome `verdict` and the calls behind it make (V5).
+    #[must_use]
+    pub fn outcome(
+        &self,
+        verdict: CompletionVerdict,
+        calls: Vec<CompletionCall>,
+    ) -> CompletionOutcome {
+        CompletionOutcome {
+            verdict,
+            model: self.model.clone(),
+            model_version: calls.iter().rev().find_map(|c| c.model_version.clone()),
+            calls,
+        }
     }
 
     /// Judges one change (K); dropping the future cancels it, and a call already sent is still metered (K7, U1).
@@ -385,15 +412,22 @@ impl CompletionJudge {
         let content = render_completion(task, diff);
         let mut calls = Vec::new();
         let verdict = self
-            .ask(&content, meter, quota, &mut calls)
+            .judge_rendered(&content, meter, quota, &mut calls)
+            .await;
+        self.outcome(verdict, calls)
+    }
+
+    /// [`Self::judge`] on [`render_completion`]'s content; `calls` gets every call that returned, even when the future is dropped later (D3).
+    pub async fn judge_rendered(
+        &self,
+        content: &str,
+        meter: &MeterHandle,
+        quota: &dyn CompletionQuota,
+        calls: &mut dyn CompletionCalls,
+    ) -> CompletionVerdict {
+        self.ask(content, meter, quota, calls)
             .await
-            .unwrap_or_else(|cause| CompletionVerdict::CouldNotRun { cause });
-        CompletionOutcome {
-            verdict,
-            model: self.model.clone(),
-            model_version: calls.iter().rev().find_map(|c| c.model_version.clone()),
-            calls,
-        }
+            .unwrap_or_else(|cause| CompletionVerdict::CouldNotRun { cause })
     }
 
     fn over_limit(&self, bytes: usize) -> bool {
@@ -406,7 +440,7 @@ impl CompletionJudge {
         content: &str,
         meter: &MeterHandle,
         quota: &dyn CompletionQuota,
-        calls: &mut Vec<CompletionCall>,
+        calls: &mut dyn CompletionCalls,
     ) -> Result<CompletionVerdict, CompletionCause> {
         let mut messages = vec![user(content)];
         let mut bytes = COMPLETION_PROMPT.len() + content.len();
@@ -442,7 +476,7 @@ impl CompletionJudge {
         messages: Vec<Message>,
         re_ask: bool,
         meter: &MeterHandle,
-        calls: &mut Vec<CompletionCall>,
+        calls: &mut dyn CompletionCalls,
     ) -> Result<Answer, ProviderError> {
         let start = self.clock.now();
         let mut call = self.provider.call(CallRequest {
@@ -486,7 +520,7 @@ impl CompletionJudge {
         drop(metered);
         let answer = answer(parts, ending);
         if usage.attempts > 0 {
-            calls.push(CompletionCall {
+            let call = CompletionCall {
                 re_ask,
                 model: self.model.clone(),
                 model_version: usage.model_version.clone(),
@@ -494,7 +528,8 @@ impl CompletionJudge {
                 latency_ms: u64::try_from(latency.as_millis()).unwrap_or(u64::MAX),
                 usage,
                 result: logged(&answer),
-            });
+            };
+            calls.returned(call).await;
         }
         answer
     }

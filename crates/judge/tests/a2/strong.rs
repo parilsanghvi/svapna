@@ -502,7 +502,7 @@ async fn t59_recorded_strong_through_the_judge() {
     let value: Value = serde_json::from_str(&body).expect("JSON");
     assert_eq!(o.verdict, allow_s("ordinaryDevelopment"));
     let light = &o.calls[0];
-    assert_eq!(light.model, "gemini-decision-1");
+    assert_eq!(light.model, "gemini-decision-2");
     assert_eq!(light.model_version, None);
     let strong = &o.calls[1];
     assert_eq!(strong.model_version.as_deref(), Some("gemini-4-hydrogen"));

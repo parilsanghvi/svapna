@@ -157,9 +157,9 @@ pub enum InvalidParamsReason {
     NotPending,
     /// `permission.answer`: `alwaysAllow` was not offered for that prompt (P2.4 A3, N2).
     NotOffered,
-    /// `rules.remove`: the id is not an allow rule in the project's rules file (P2.4 AU3).
+    /// `rules.remove`: no such rule in the project's rules file, or not an allow rule for a prompt's Undo (P2.4 AU3, O9 RW3).
     UnknownRule,
-    /// `rules.acknowledge`, `projectConfig.*`: the file's hash is not the one given (P2.4 R7, O1 W4, P3).
+    /// `rules.acknowledge`, `rules.add`, `projectConfig.*`: the file's hash is not the one given (P2.4 R7, O9 RW2, O1 W4, P3).
     HashMismatch,
     /// `task.*`: the chat has no open task (P2.5 X5).
     NoOpenTask,
@@ -173,11 +173,11 @@ pub enum InvalidParamsReason {
     ReadOnly,
     /// `task.bringBack`: the chat has no finished task waiting to be brought back (P2.8 H3).
     NoTaskToBringBack,
-    /// `gate.answer`: the card is not the chat's pending one (O3 P4).
+    /// `gate.answer`, `review.answer`: the card is not the chat's pending one (O3 P4, O6 A2).
     UnknownCard,
     /// `autoNotice.acknowledge`: the version is not the current notice's (A3 M5).
     StaleNotice,
-    /// `autoNotice.acknowledge`, `projectConfig.*`: no project has that id (A3 M5, O1 P5).
+    /// `autoNotice.acknowledge`, `projectConfig.*`, `rules.list`, `rules.add`: no project has that id (A3 M5, O1 P5, O9 RW2).
     UnknownProject,
     /// `chat.setMode` to `auto`: the project hasn't acknowledged the current notice (A3 M7).
     NoticeNotAcknowledged,
@@ -195,6 +195,16 @@ pub enum InvalidParamsReason {
     OnboardingChat,
     /// `onboarding.start`: the project already has an active onboarding chat (O7 G2).
     OnboardingRunning,
+    /// `rules.add`: an allow rule, a wrong mix of fields, or a pattern that can't be used (O9 RW2).
+    InvalidRule,
+    /// `rules.add`, `rules.remove` from the list: the rules changed outside the app and wait for an acknowledge (O9 RW2, RW3).
+    RulesHeld,
+    /// `rules.add`, `rules.remove` from the list: the rules file can't be read (O9 RW2, RW3).
+    RulesUnreadable,
+    /// `review.answer`: Bring back at `inspect` without every flagged section, or the diff, opened (O6 A2).
+    SectionsNotOpened,
+    /// `review.diff`: the path is not one the card's change lists (O6 P4).
+    UnknownPath,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).

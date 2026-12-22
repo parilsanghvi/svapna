@@ -749,7 +749,7 @@ All [I] cases here use SEAM-PR `PR3`, FJ-0 and SEAM-ELEV false unless a row says
 
 **T-O3-85 Test files at the start**
 - Verifies: W4, O4 G8, Z18.
-- [I] git, GB, FG real. A gate pass: `testFilesAtStart` is O4's answer over S's `ls-tree -r --name-only` (SEAM-GIT shows that call against S, not the work tree). FG absent: `null`. A Mark done close: `null` until O6 (FF stub).
+- [I] git, GB, FG real. A gate pass: `testFilesAtStart` is O4's answer over S's `ls-tree -r --name-only` (SEAM-GIT shows that call against S, not the work tree). FG absent: `null`. A Mark done close: O6 fills both `testFilesAtStart` and `surface` (O6 I5, D2; it was `null` until O6).
 - Runs: [I].
 
 ---

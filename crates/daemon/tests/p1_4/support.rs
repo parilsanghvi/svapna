@@ -887,7 +887,10 @@ pub fn code(r: &Value) -> Option<i64> {
 const STORED_ONLY: &[(&str, &[&str])] = &[
     ("partEnd", &["provider", "text"]),
     ("toolCall", &["provider"]),
-    ("toolResult", &["modelCopy", "action", "gate"]),
+    (
+        "toolResult",
+        &["modelCopy", "action", "gate", "gateFailure"],
+    ),
     (
         "gateStarted",
         &["configHash", "gateRetries", "escalation", "startedAt"],
@@ -898,6 +901,7 @@ const STORED_ONLY: &[(&str, &[&str])] = &[
     ("userMessage", &["author"]),
     ("taskFinished", &["taskRecord"]),
     ("taskDiscarded", &["taskRecord"]),
+    ("reviewCard", &["riskyPaths"]),
 ];
 
 /// A stored record as its event: `v`, `seq` and stored-only fields removed.

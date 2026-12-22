@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use svapna_protocol::{
     ChatEvent, ChatInfo, ChatKind, HarnessNoteKind, InvalidParamsReason, ProjectConfigProposal,
-    ProposedCheck, StopReason,
+    ProposedCheck, ShellName, StopReason,
 };
 
 fn wire<T: Serialize>(value: &T) -> Value {
@@ -38,6 +38,8 @@ fn t70_spellings() {
             wire(&InvalidParamsReason::OnboardingRunning),
             "onboardingRunning",
         ),
+        (wire(&ShellName::GitBash), "gitBash"),
+        (wire(&ShellName::Powershell), "powershell"),
     ];
     for (value, name) in names {
         assert_eq!(value, name);

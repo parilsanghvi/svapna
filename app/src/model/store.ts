@@ -19,13 +19,26 @@ import type { ChatToolResultResult } from "../generated/ChatToolResultResult";
 import type { ChatUnqueueResult } from "../generated/ChatUnqueueResult";
 import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ConfigWarningParams } from "../generated/ConfigWarningParams";
+import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { HelloResult } from "../generated/HelloResult";
+import type { NewRule } from "../generated/NewRule";
+import type { OnboardingStartResult } from "../generated/OnboardingStartResult";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionScriptTextResult } from "../generated/PermissionScriptTextResult";
 import type { ProjectAskParams } from "../generated/ProjectAskParams";
+import type { ProjectConfig } from "../generated/ProjectConfig";
+import type { ProjectConfigGetResult } from "../generated/ProjectConfigGetResult";
+import type { ProjectConfigSetResult } from "../generated/ProjectConfigSetResult";
+import type { ProjectConfigStatusParams } from "../generated/ProjectConfigStatusParams";
 import type { ProjectWarningParams } from "../generated/ProjectWarningParams";
 import type { ProviderHasKeyResult } from "../generated/ProviderHasKeyResult";
+import type { ReviewAnswer } from "../generated/ReviewAnswer";
+import type { ReviewDiffResult } from "../generated/ReviewDiffResult";
+import type { RulesAddResult } from "../generated/RulesAddResult";
+import type { RulesListResult } from "../generated/RulesListResult";
+import type { RulesRemoveResult } from "../generated/RulesRemoveResult";
 import type { RulesStatusParams } from "../generated/RulesStatusParams";
+import type { ShellName } from "../generated/ShellName";
 import type { WorkspaceState } from "../generated/WorkspaceState";
 import type { SubscriptionEndedParams } from "../generated/SubscriptionEndedParams";
 import type { TaskBringBackResult } from "../generated/TaskBringBackResult";
@@ -47,14 +60,46 @@ import {
   emptyView,
   liveAsk,
   modeAt,
+  pendingReview,
 } from "./chat";
 import {
+  type ConfigDraft,
+  configProblems,
+  sameConfig,
+  shownField,
+} from "./config";
+import {
   DELETE_COPY,
+  REVIEW_COPY,
+  RULES_LIST_COPY,
   bringBackErrorCopy,
+  gateErrorCopy,
+  onboardingErrorCopy,
   requestErrorCopy,
+  reviewDiffErrorCopy,
+  reviewErrorCopy,
+  settingsErrorCopy,
   taskErrorCopy,
 } from "./copy";
 import { Draft } from "./draft";
+import {
+  type FormEdits,
+  type OnboardingDraft,
+  type OnboardingForm,
+  formConfig,
+  proposedItems,
+} from "./onboarding";
+import {
+  type DiffState,
+  type DiffStates,
+  WHOLE_CHANGE,
+  diffStateOf,
+  hideSecrets,
+  inspects,
+  isWaiting,
+  leftToOpen,
+  reviewParts,
+} from "./review";
 
 export interface SidebarEntry {
   info: ChatInfo;
@@ -66,6 +111,18 @@ export interface SidebarEntry {
 export interface AnswerState {
   choice: PermissionAnswer | null;
   accepted: boolean;
+  error: string | null;
+}
+
+// O9 G5: an answer to a gate card this window sent, kept until the event folds the card.
+export interface GateAnswerState {
+  choice: GateCardAnswer | null;
+  error: string | null;
+}
+
+// O9 V6: an answer to a review card this window sent, kept until the event folds the card.
+export interface ReviewAnswerState {
+  choice: ReviewAnswer | null;
   error: string | null;
 }
 
@@ -94,11 +151,66 @@ export interface RulesAck {
   error: string | null;
 }
 
-// A4 N, M5: the open notice; ackOnly when the chat is already in Auto with noticeChanged (I2, Z2).
+// O9 D: what the main pane shows.
+export type MainView =
+  | { kind: "chat" }
+  | { kind: "settings"; projectId: string }
+  | { kind: "onboardingForm"; projectId: string };
+
+// O9 C1, C5: what the open chat's setup card offers; `looking` while it isn't known whether a draft waits.
+export type SetupCard = "looking" | "setUp" | "draft";
+
+export interface OnboardingCall {
+  busy: boolean;
+  error: string | null;
+}
+
+const IDLE_CALL: OnboardingCall = { busy: false, error: null };
+
+export interface ProjectConfigEntry {
+  status: ProjectConfigStatusParams;
+  config: ProjectConfig | null;
+}
+
+// O9 S7 to S9: a settings page's Save and what it last answered; `checked` once a Save press found missing values.
+export interface ConfigForm {
+  saving: boolean;
+  reloading: boolean;
+  saved: boolean;
+  checked: boolean;
+  moved: boolean;
+  error: { field: string | null; text: string } | null;
+  loadError: string | null;
+}
+
+const EMPTY_FORM: ConfigForm = {
+  saving: false,
+  reloading: false,
+  saved: false,
+  checked: false,
+  moved: false,
+  error: null,
+  loadError: null,
+};
+
+// O9 H3: `stale` holds the hash that failed, so a newer status frees Acknowledge at once.
+export interface ConfigAck {
+  busy: boolean;
+  stale: { hash: string | null } | null;
+  error: string | null;
+}
+
+export interface RulesForm {
+  busy: boolean;
+  error: { at: "load" | "list" | "add" | "pattern"; text: string } | null;
+}
+
+// A4 N, M5: the open notice; ackOnly when the chat is already in Auto with noticeChanged (I2, Z2); no chat from the settings page (O9 S5).
 export interface AutoNoticeState {
-  chatId: string;
+  chatId: string | null;
   projectId: string;
   ackOnly: boolean;
+  setsDefault: boolean;
   busy: boolean;
   error: string | null;
   token: number;
@@ -136,9 +248,15 @@ export interface AppState {
   keySaved: boolean;
   toolResults: Record<string, string>;
   answers: Record<string, AnswerState>;
+  gateAnswers: Record<string, GateAnswerState>;
+  reviewAnswers: Record<string, ReviewAnswerState>;
+  reviewOpened: Record<string, ReadonlySet<string>>;
+  reviewUnfolded: Record<string, ReadonlySet<string>>;
+  reviewDiffs: Record<string, DiffStates>;
   undos: Record<string, UndoState>;
   workspacePaths: Record<string, string>;
   reveal: string | null;
+  revealReview: string | null;
   modes: Record<string, { mode: ChatMode; seq: number }>;
   modePending: Record<string, true>;
   workspaces: Record<string, ChatWorkspaceParams>;
@@ -159,6 +277,18 @@ export interface AppState {
   autoNotice: AutoNoticeState | null;
   autoSkip: Record<string, true>;
   scriptTexts: Record<string, ScriptText>;
+  mainView: MainView;
+  projectConfigs: Record<string, ProjectConfigEntry>;
+  configDrafts: Record<string, ConfigDraft>;
+  configForms: Record<string, ConfigForm>;
+  configAcks: Record<string, ConfigAck>;
+  rulesLists: Record<string, RulesListResult>;
+  rulesForms: Record<string, RulesForm>;
+  installStops: Record<string, true>;
+  shell: ShellName | null;
+  onboardingCalls: Record<string, OnboardingCall>;
+  onboardingDrafts: Record<string, OnboardingDraft | null>;
+  onboardingForm: OnboardingForm | null;
 }
 
 const initial: AppState = {
@@ -185,9 +315,15 @@ const initial: AppState = {
   keySaved: false,
   toolResults: {},
   answers: {},
+  gateAnswers: {},
+  reviewAnswers: {},
+  reviewOpened: {},
+  reviewUnfolded: {},
+  reviewDiffs: {},
   undos: {},
   workspacePaths: {},
   reveal: null,
+  revealReview: null,
   modes: {},
   modePending: {},
   workspaces: {},
@@ -208,6 +344,18 @@ const initial: AppState = {
   autoNotice: null,
   autoSkip: {},
   scriptTexts: {},
+  mainView: { kind: "chat" },
+  projectConfigs: {},
+  configDrafts: {},
+  configForms: {},
+  configAcks: {},
+  rulesLists: {},
+  rulesForms: {},
+  installStops: {},
+  shell: null,
+  onboardingCalls: {},
+  onboardingDrafts: {},
+  onboardingForm: null,
 };
 
 const READ_ONLY_STATES: (WorkspaceState | null | undefined)[] = [
@@ -226,9 +374,32 @@ function without<T>(rec: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(rec).filter(([k]) => k !== key));
 }
 
+function toggled(set: ReadonlySet<string>, key: string): ReadonlySet<string> {
+  const next = new Set(set);
+  if (!next.delete(key)) {
+    next.add(key);
+  }
+  return next;
+}
+
+// O9 V4: a file's place on a card, which may list it in more than one section.
+export function reviewFileKey(sectionId: string, path: string): string {
+  return `${sectionId}\n${path}`;
+}
+
+const NONE: ReadonlySet<string> = new Set();
 const PROVIDER = "gemini";
 const NO_CAUSES: readonly string[] = [];
 const DROPPED = { code: -32000, message: "", data: { relay: "disconnected" } };
+
+// O9 C5: one replay of a finished onboarding chat, read for its proposal.
+interface DraftLook {
+  chatId: string;
+  until: number | null;
+  lastSeq: number;
+  draft: OnboardingDraft | null;
+  done: (ended: "read" | "failed" | "dropped") => void;
+}
 
 export class AppStore {
   private state: AppState = initial;
@@ -243,6 +414,13 @@ export class AppStore {
   private readonly seenAskIds = new Set<string>();
   private listedSinceConnect = false;
   private noticeToken = 0;
+  private loadToken = 0;
+  private readonly configLoads = new Map<string, number>();
+  private readonly rulesLoads = new Map<string, number>();
+  private readonly configReplacing = new Set<string>();
+  private cardConfigFor: string | null = null;
+  private draftLook: DraftLook | null = null;
+  private draftLookFailed = false;
 
   constructor(readonly relay: Relay) {}
 
@@ -379,9 +557,30 @@ export class AppStore {
   // S9, C21: a fresh list rebuilds the sidebar, the key is checked, and the open chat catches up from its last seq.
   private onConnected(): void {
     this.listedSinceConnect = false;
-    this.set({ rules: {}, rulesAck: {} });
+    this.cardConfigFor = null;
+    this.draftLookFailed = false;
+    this.draftLook?.done("dropped");
+    const settings = this.settingsProject();
+    const configs = this.configProject();
+    this.set({
+      rules: {},
+      rulesAck: {},
+      projectConfigs: Object.fromEntries(
+        Object.entries(this.state.projectConfigs).filter(
+          ([id]) => id === configs,
+        ),
+      ),
+      configAcks: {},
+      onboardingDrafts: {},
+    });
     void this.loadList(true);
     void this.checkKey();
+    if (configs !== null) {
+      void this.loadConfig(configs);
+    }
+    if (settings !== null) {
+      void this.loadRules(settings);
+    }
     const open = this.state.openChatId;
     if (open !== null) {
       this.setView(open, (v) => ({
@@ -419,8 +618,10 @@ export class AppStore {
       for (const info of list.chats) {
         noticeAcks[info.projectId] = info.autoNoticeVersion;
         degraded[info.chatId] = info.autoDegraded;
-        if (typeof info.pendingAskId === "string") {
-          this.seenAskIds.add(info.pendingAskId);
+        for (const id of [info.pendingAskId, info.pendingReviewId]) {
+          if (typeof id === "string") {
+            this.seenAskIds.add(id);
+          }
         }
       }
       this.listedSinceConnect = true;
@@ -461,7 +662,7 @@ export class AppStore {
         a.info.createdAt.localeCompare(b.info.createdAt),
       );
       for (const { info } of byAge) {
-        this.noteWaiting(info.chatId, info.pendingAsk);
+        this.noteWaiting(info.chatId, isWaiting(info));
       }
       const modes = { ...this.state.modes };
       let modePending = { ...this.state.modePending };
@@ -484,12 +685,15 @@ export class AppStore {
         autoAvailability,
         noticeAcks,
         degraded,
+        shell: list.shell ?? null,
       });
+      this.draftLookFailed = false;
     } catch {
       // The next connection or state change reloads it.
     } finally {
       this.listInFlight = false;
     }
+    this.checkSetupCard();
   }
 
   private onNotification(method: string, params: unknown): void {
@@ -524,6 +728,9 @@ export class AppStore {
       }
       case "rules.status":
         this.onRulesStatus(params as RulesStatusParams);
+        return;
+      case "projectConfig.status":
+        this.onConfigStatus(params as ProjectConfigStatusParams);
         return;
       case "autoNotice.status": {
         const p = params as AutoNoticeStatusParams;
@@ -577,47 +784,51 @@ export class AppStore {
     if (known !== undefined && p.lastSeq < known.info.lastSeq) {
       return;
     }
-    this.noteAutoAsk(p);
+    if (p.pendingAsk) {
+      this.noteAutoWait(p.pendingAskId, p.pendingAskMode);
+    }
+    this.noteAutoWait(p.pendingReviewId, p.pendingReviewMode);
     if (known === undefined) {
       void this.loadList(false);
       return;
     }
-    this.noteWaiting(p.chatId, p.pendingAsk);
+    // O7 H5, R9: a note carries no openTask, and an onboarding run ends idle only when its draft closed the task.
+    const closedByDraft =
+      known.info.kind === "onboarding" && p.state === "idle";
+    const info: ChatInfo = {
+      ...known.info,
+      state: p.state,
+      lastSeq: p.lastSeq,
+      pendingAsk: p.pendingAsk,
+      lastActivityAt: p.lastActivityAt ?? known.info.lastActivityAt ?? null,
+      title: p.title ?? known.info.title ?? null,
+      pendingAskId: p.pendingAskId ?? null,
+      pendingAskMode: p.pendingAskMode ?? null,
+      pendingReviewId: p.pendingReviewId ?? null,
+      pendingReviewMode: p.pendingReviewMode ?? null,
+      openTask: known.info.openTask && !closedByDraft,
+    };
+    this.noteWaiting(p.chatId, isWaiting(info));
     this.set({
       workingSince: this.workingSince(p, known.info.state),
       sidebar: {
         ...this.state.sidebar,
-        [p.chatId]: {
-          info: {
-            ...known.info,
-            state: p.state,
-            lastSeq: p.lastSeq,
-            pendingAsk: p.pendingAsk,
-            lastActivityAt:
-              p.lastActivityAt ?? known.info.lastActivityAt ?? null,
-            title: p.title ?? known.info.title ?? null,
-            pendingAskId: p.pendingAskId ?? null,
-            pendingAskMode: p.pendingAskMode ?? null,
-          },
-          source: "note",
-        },
+        [p.chatId]: { info, source: "note" },
       },
     });
+    this.checkSetupCard();
   }
 
-  // A4 W2, W3: a live Auto prompt asks Rust for one notification per id; ids seen at connect, or before chat.list's answer after one, never notify (Q22).
-  private noteAutoAsk(p: ChatStateChangedParams): void {
-    const id = p.pendingAskId;
-    if (
-      !p.pendingAsk ||
-      typeof id !== "string" ||
-      id === "" ||
-      this.seenAskIds.has(id)
-    ) {
+  // A4 W2, W3, O9 V10: a live Auto prompt or review asks Rust for one notification per id; ids seen at connect, or before chat.list's answer after one, never notify (Q22).
+  private noteAutoWait(
+    id: string | null | undefined,
+    mode: ChatMode | null | undefined,
+  ): void {
+    if (typeof id !== "string" || id === "" || this.seenAskIds.has(id)) {
       return;
     }
     this.seenAskIds.add(id);
-    if (this.listedSinceConnect && p.pendingAskMode === "auto") {
+    if (this.listedSinceConnect && mode === "auto") {
       void this.relay.notifyWaiting(id).catch(() => undefined);
     }
   }
@@ -642,6 +853,7 @@ export class AppStore {
 
   // S5, N5: only the chat on screen applies events; seq == last + 1 only, older ignored, a gap re-subscribes with one in flight.
   private onChatEvent(p: ChatEventParams): void {
+    this.readDraft(p);
     const view = this.state.views[p.chatId];
     if (
       view === undefined ||
@@ -659,9 +871,16 @@ export class AppStore {
     this.setView(p.chatId, (v) =>
       applyEvent(v, p.seq, p.event, performance.now()),
     );
+    if (
+      view.review !== null &&
+      view.review !== this.state.views[p.chatId]?.review
+    ) {
+      this.forgetReview(view.review);
+    }
     if (p.event.type === "modeChanged") {
       this.noteMode(p.chatId, p.event.mode, p.seq);
     }
+    this.checkSetupCard();
   }
 
   // M1: the indicator follows ChatInfo.mode and modeChanged, the highest seq winning (P1.6 S2).
@@ -680,6 +899,9 @@ export class AppStore {
   }
 
   private onSubscriptionEnded(p: SubscriptionEndedParams): void {
+    if (this.draftLook?.chatId === p.chatId) {
+      this.draftLook.done("dropped");
+    }
     const view = this.state.views[p.chatId];
     if (
       view === undefined ||
@@ -764,6 +986,7 @@ export class AppStore {
       if (again) {
         void this.subscribeChat(chatId);
       }
+      this.checkSetupCard();
     } catch (e) {
       this.setView(chatId, (v) => ({ ...v, resubscribing: false }));
       if (reasonOf(e) === "seqAhead") {
@@ -777,11 +1000,20 @@ export class AppStore {
 
   // S5, N5, C5: only the chat on screen is subscribed; a chat coming back keeps its rows and catches up.
   openChat(chatId: string): void {
+    if (this.state.mainView.kind !== "chat") {
+      this.set({ mainView: { kind: "chat" } });
+    }
     const previous = this.state.openChatId;
     if (previous === chatId) {
       return;
     }
+    this.hideReviewSecrets();
+    this.cardConfigFor = null;
+    this.clearCallError(this.state.sidebar[chatId]?.info.projectId);
     if (previous !== null) {
+      if (this.draftLook?.chatId === previous) {
+        this.draftLook.done("dropped");
+      }
       void this.req("chat.unsubscribe", { chatId: previous }).catch(
         () => undefined,
       );
@@ -797,6 +1029,8 @@ export class AppStore {
       composerError: null,
       banner: null,
       reveal: this.state.reveal === chatId ? chatId : null,
+      revealReview:
+        this.state.reveal === chatId ? this.state.revealReview : null,
     });
     if (this.state.connection === "connected") {
       void this.subscribeChat(chatId);
@@ -875,6 +1109,478 @@ export class AppStore {
     } catch {
       // Already stopped.
     }
+  }
+
+  // O9 C1: the open chat takes messages, holds none yet and can be written to, once its replay is in.
+  private isFreshChat(chatId: string): boolean {
+    const view = this.state.views[chatId];
+    return (
+      this.state.sidebar[chatId]?.info.kind === "chat" &&
+      view !== undefined &&
+      !view.deleted &&
+      !view.resubscribing &&
+      view.replayTo !== null &&
+      view.lastSeq >= view.replayTo &&
+      !view.rows.some((row) => row.kind === "user") &&
+      !this.isReadOnly(chatId)
+    );
+  }
+
+  private onboardingChats(projectId: string): ChatInfo[] {
+    return Object.values(this.state.sidebar)
+      .map((entry) => entry.info)
+      .filter(
+        (info) => info.kind === "onboarding" && info.projectId === projectId,
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  // O9 C5: the finished onboarding chats that may hold a draft, newest first; `chat.list` says which.
+  private draftChats(projectId: string): ChatInfo[] {
+    return this.onboardingChats(projectId).filter(
+      (info) => info.state === "idle" && !info.openTask && info.lastSeq > 0,
+    );
+  }
+
+  setupCard(chatId: string): SetupCard | null {
+    const projectId = this.state.sidebar[chatId]?.info.projectId;
+    if (projectId === undefined || !this.isFreshChat(chatId)) {
+      return null;
+    }
+    const entry = this.state.projectConfigs[projectId];
+    if (
+      entry === undefined ||
+      entry.config === null ||
+      entry.status.exists ||
+      entry.status.state !== "ok"
+    ) {
+      return null;
+    }
+    const active = this.onboardingChats(projectId).some(
+      (info) =>
+        info.state === "running" ||
+        (info.lastSeq === 0 && this.isPreparing(info.chatId)),
+    );
+    if (active) {
+      return null;
+    }
+    for (const info of this.draftChats(projectId)) {
+      const draft = this.state.onboardingDrafts[info.chatId];
+      if (draft === undefined) {
+        return "looking";
+      }
+      if (draft !== null) {
+        return "draft";
+      }
+    }
+    return "setUp";
+  }
+
+  waitingDraft(projectId: string): OnboardingDraft | null {
+    for (const info of this.draftChats(projectId)) {
+      const draft = this.state.onboardingDrafts[info.chatId];
+      if (draft != null) {
+        return draft;
+      }
+    }
+    return null;
+  }
+
+  // O9 C1, C5: an open fresh chat reads its project's config once, then looks for a draft that waits.
+  private checkSetupCard(): void {
+    const chatId = this.state.openChatId;
+    if (
+      chatId === null ||
+      this.state.connection !== "connected" ||
+      !this.isFreshChat(chatId)
+    ) {
+      return;
+    }
+    const projectId = this.state.sidebar[chatId]?.info.projectId;
+    if (projectId === undefined) {
+      return;
+    }
+    if (this.cardConfigFor !== chatId) {
+      this.cardConfigFor = chatId;
+      void this.loadConfig(projectId, true);
+      return;
+    }
+    if (
+      this.setupCard(chatId) === "looking" &&
+      this.draftLook === null &&
+      !this.draftLookFailed
+    ) {
+      const next = this.draftChats(projectId).find(
+        (info) => this.state.onboardingDrafts[info.chatId] === undefined,
+      );
+      if (next !== undefined) {
+        void this.lookForDraft(next.chatId);
+      }
+    }
+  }
+
+  // O9 C5, the one exception to P1.6 N5: a finished onboarding chat's records, read once and unsubscribed when the replay ends.
+  private async lookForDraft(chatId: string): Promise<void> {
+    const ended = new Promise<"read" | "failed" | "dropped">((done) => {
+      this.draftLook = { chatId, until: null, lastSeq: 0, draft: null, done };
+    });
+    const look = this.draftLook;
+    if (look === null) {
+      return;
+    }
+    this.req<ChatSubscribeResult>("chat.subscribe", { chatId, afterSeq: 0 })
+      .then((r) => {
+        look.until = r.lastSeq;
+        if (look.lastSeq >= r.lastSeq) {
+          look.done("read");
+        }
+      })
+      .catch(() => {
+        look.done("dropped");
+      });
+    const how = await ended;
+    this.draftLook = null;
+    if (how !== "dropped" && this.state.openChatId !== chatId) {
+      void this.req("chat.unsubscribe", { chatId }).catch(() => undefined);
+    }
+    if (how === "read") {
+      this.set({
+        onboardingDrafts: {
+          ...this.state.onboardingDrafts,
+          [chatId]: look.draft,
+        },
+      });
+    } else {
+      this.draftLookFailed = true;
+    }
+    this.checkSetupCard();
+  }
+
+  private readDraft(p: ChatEventParams): void {
+    if (
+      p.event.type === "onboardingProposal" &&
+      p.chatId === this.state.openChatId
+    ) {
+      const { chatId, seq, event } = p;
+      this.set({
+        onboardingDrafts: {
+          ...this.state.onboardingDrafts,
+          [chatId]: { chatId, seq, proposal: event.proposal },
+        },
+      });
+    }
+    const look = this.draftLook;
+    if (look?.chatId !== p.chatId || p.seq <= look.lastSeq) {
+      return;
+    }
+    if (p.seq !== look.lastSeq + 1) {
+      look.done("failed");
+      return;
+    }
+    look.lastSeq = p.seq;
+    if (p.event.type === "onboardingProposal") {
+      look.draft = {
+        chatId: p.chatId,
+        seq: p.seq,
+        proposal: p.event.proposal,
+      };
+    }
+    if (look.until !== null && look.lastSeq >= look.until) {
+      look.done("read");
+    }
+  }
+
+  onboardingCall(projectId: string): OnboardingCall {
+    return this.state.onboardingCalls[projectId] ?? IDLE_CALL;
+  }
+
+  private setCall(projectId: string, call: OnboardingCall): void {
+    this.set({
+      onboardingCalls: { ...this.state.onboardingCalls, [projectId]: call },
+    });
+  }
+
+  private clearCallError(projectId: string | undefined): void {
+    if (projectId !== undefined && this.onboardingCall(projectId).error) {
+      this.setCall(projectId, {
+        ...this.onboardingCall(projectId),
+        error: null,
+      });
+    }
+  }
+
+  // O9 C3, S13, N1: from a click; the new onboarding chat opens.
+  async startOnboarding(projectId: string, folder: string): Promise<void> {
+    if (
+      this.state.connection !== "connected" ||
+      this.onboardingCall(projectId).busy
+    ) {
+      return;
+    }
+    this.setCall(projectId, { busy: true, error: null });
+    try {
+      const r = await this.req<OnboardingStartResult>("onboarding.start", {
+        folder,
+      });
+      this.setCall(projectId, IDLE_CALL);
+      await this.loadList(false);
+      this.openChat(r.chatId);
+    } catch (e) {
+      this.setCall(projectId, { busy: false, error: onboardingErrorCopy(e) });
+      const reason = reasonOf(e);
+      if (reason === "configHeld" || reason === "configUnreadable") {
+        void this.loadConfig(projectId, true);
+      }
+    }
+  }
+
+  // O9 C4, F9: Skip writes every default, which `projectConfig.get` gave for a project with no file.
+  async skipOnboarding(projectId: string): Promise<boolean> {
+    const entry = this.state.projectConfigs[projectId];
+    if (
+      this.state.connection !== "connected" ||
+      this.onboardingCall(projectId).busy ||
+      entry === undefined ||
+      entry.config === null ||
+      entry.status.exists ||
+      entry.status.state !== "ok"
+    ) {
+      return false;
+    }
+    const { config } = entry;
+    this.setCall(projectId, { busy: true, error: null });
+    try {
+      const { hash } = await this.req<ProjectConfigSetResult>(
+        "projectConfig.set",
+        { projectId, baseHash: null, config },
+      );
+      this.setCall(projectId, IDLE_CALL);
+      this.noteWritten(projectId, null, hash, config);
+      return true;
+    } catch (e) {
+      const moved = reasonOf(e) === "hashMismatch";
+      this.setCall(projectId, {
+        busy: false,
+        error: moved ? null : settingsErrorCopy(e),
+      });
+      void this.loadConfig(projectId, true);
+      return false;
+    }
+  }
+
+  // This window's own write, shown at once unless a newer status already came.
+  private noteWritten(
+    projectId: string,
+    baseHash: string | null,
+    hash: string,
+    config: ProjectConfig,
+  ): void {
+    const now = this.state.projectConfigs[projectId];
+    if (now === undefined) {
+      return;
+    }
+    const status =
+      now.status.hash === baseHash
+        ? { ...now.status, hash, exists: true }
+        : now.status;
+    this.setConfigEntry(projectId, {
+      status,
+      config: status.hash === hash ? config : now.config,
+    });
+  }
+
+  // O9 F1, B4: the same draft opened again keeps what the user did on it, until Accept, Skip or Close.
+  openDraft(returnChatId: string, draft: OnboardingDraft): void {
+    const projectId = this.state.sidebar[draft.chatId]?.info.projectId;
+    if (projectId === undefined) {
+      return;
+    }
+    const known = this.state.onboardingForm;
+    const same =
+      known?.draft.chatId === draft.chatId && known.draft.seq === draft.seq;
+    this.clearCallError(projectId);
+    this.hideReviewSecrets();
+    this.set({
+      mainView: { kind: "onboardingForm", projectId },
+      onboardingForm: same
+        ? { ...known, returnChatId }
+        : {
+            projectId,
+            returnChatId,
+            draft,
+            base: null,
+            edits: {
+              items: proposedItems(draft.proposal),
+              removed: {},
+              criteria: null,
+              knobs: {},
+            },
+            added: 0,
+            checked: false,
+            busy: false,
+            reloading: false,
+            moved: false,
+            error: null,
+          },
+    });
+    void this.loadConfig(projectId);
+  }
+
+  private patchDraftForm(patch: Partial<OnboardingForm>): void {
+    const form = this.state.onboardingForm;
+    if (form !== null) {
+      this.set({ onboardingForm: { ...form, ...patch } });
+    }
+  }
+
+  editDraftForm(edit: (edits: FormEdits, next: number) => FormEdits): void {
+    const form = this.state.onboardingForm;
+    if (form !== null) {
+      this.patchDraftForm({
+        edits: edit(form.edits, form.added),
+        added: form.added + 1,
+        error: null,
+      });
+    }
+  }
+
+  // O9 F2, F8: the base comes from a `get` that isn't held, on opening and on Reload; the user's own edits stay.
+  private rebaseDraftForm(
+    projectId: string,
+    { status, config }: ProjectConfigEntry,
+  ): void {
+    const form = this.state.onboardingForm;
+    if (form?.projectId !== projectId) {
+      return;
+    }
+    if (status.state !== "ok" || config === null) {
+      this.patchDraftForm({ reloading: false });
+    } else if (form.base === null || form.reloading) {
+      this.patchDraftForm({
+        base: { hash: status.hash, config },
+        reloading: false,
+        moved: false,
+        error: null,
+      });
+    }
+  }
+
+  reloadDraftForm(): void {
+    const form = this.state.onboardingForm;
+    if (form !== null && this.state.connection === "connected") {
+      this.patchDraftForm({ reloading: true });
+      void this.loadConfig(form.projectId);
+    }
+  }
+
+  // O9 F8, N1, N4: Accept sends the values shown, never the proposal; false when the form's own checks stopped it.
+  async acceptDraft(): Promise<boolean> {
+    const form = this.state.onboardingForm;
+    if (
+      form?.base == null ||
+      form.busy ||
+      this.state.connection !== "connected" ||
+      this.state.projectConfigs[form.projectId]?.status.state !== "ok"
+    ) {
+      return true;
+    }
+    const { projectId, base } = form;
+    const { config } = formConfig(base.config, form.edits);
+    if (configProblems(config).size > 0) {
+      this.patchDraftForm({ checked: true });
+      return false;
+    }
+    this.patchDraftForm({ busy: true, error: null });
+    try {
+      const { hash } = await this.req<ProjectConfigSetResult>(
+        "projectConfig.set",
+        { projectId, baseHash: base.hash, config },
+      );
+      this.noteWritten(projectId, base.hash, hash, config);
+      this.dropDraft(projectId);
+      const shown = this.formProject() === projectId;
+      this.set({ onboardingForm: null });
+      if (shown) {
+        this.openSettings(projectId);
+      }
+    } catch (e) {
+      const reason = reasonOf(e);
+      if (reason === "hashMismatch") {
+        this.patchDraftForm({ busy: false, moved: true });
+        return true;
+      }
+      const field =
+        reason === "invalidConfig"
+          ? (e as { data?: { field?: unknown } }).data?.field
+          : null;
+      this.patchDraftForm({
+        busy: false,
+        error: {
+          field: shownField(field, config),
+          text: settingsErrorCopy(e),
+        },
+      });
+      if (reason === "configHeld" || reason === "configUnreadable") {
+        void this.loadConfig(projectId);
+      }
+    }
+    return true;
+  }
+
+  // O9 F9: with no settings file Skip writes the defaults first; either way the chat that opened the form comes back.
+  async leaveDraftForm(skip: boolean): Promise<void> {
+    const form = this.state.onboardingForm;
+    if (
+      form === null ||
+      (skip && !(await this.skipOnboarding(form.projectId)))
+    ) {
+      return;
+    }
+    const shown = this.formProject() === form.projectId;
+    this.set({ onboardingForm: null });
+    if (!shown) {
+      return;
+    }
+    if (this.state.sidebar[form.returnChatId] !== undefined) {
+      this.openChat(form.returnChatId);
+    } else {
+      this.set({ mainView: { kind: "chat" } });
+    }
+  }
+
+  private formProject(): string | null {
+    const view = this.state.mainView;
+    return view.kind === "onboardingForm" ? view.projectId : null;
+  }
+
+  // The project whose settings the main pane shows, on the page or on the form.
+  private configProject(): string | null {
+    return this.settingsProject() ?? this.formProject();
+  }
+
+  isPreparing(chatId: string): boolean {
+    return this.workspaceState(chatId) === "preparing";
+  }
+
+  // O9 I1: the chat's install is running.
+  installing(chatId: string): boolean {
+    const w = this.state.workspaces[chatId];
+    return w?.state === "preparing" && w.stage === "installing";
+  }
+
+  // O9 I1: Stop and Esc stop the install, one call at a time.
+  async stopInstall(chatId: string): Promise<void> {
+    if (
+      this.state.connection !== "connected" ||
+      this.state.installStops[chatId] === true
+    ) {
+      return;
+    }
+    this.set({
+      installStops: { ...this.state.installStops, [chatId]: true },
+    });
+    await this.cancel(chatId);
+    this.set({ installStops: without(this.state.installStops, chatId) });
   }
 
   async resume(chatId: string): Promise<void> {
@@ -989,6 +1695,209 @@ export class AppStore {
     }
   }
 
+  // O9 G5, G8, N1: from a click; true once the daemon took it.
+  async answerGate(
+    chatId: string,
+    cardId: string,
+    answer: GateCardAnswer,
+  ): Promise<boolean> {
+    if (
+      this.state.connection !== "connected" ||
+      (this.state.gateAnswers[cardId]?.choice ?? null) !== null
+    ) {
+      return false;
+    }
+    this.setGateAnswer(cardId, { choice: answer, error: null });
+    try {
+      await this.req("gate.answer", { chatId, cardId, answer });
+      return true;
+    } catch (e) {
+      this.setGateAnswer(cardId, { choice: null, error: gateErrorCopy(e) });
+      return false;
+    }
+  }
+
+  private setGateAnswer(cardId: string, a: GateAnswerState): void {
+    this.set({ gateAnswers: { ...this.state.gateAnswers, [cardId]: a } });
+  }
+
+  // O9 V5: a section unfolds and folds; once unfolded it counts as opened.
+  toggleReviewSection(cardId: string, sectionId: string): void {
+    this.set({
+      reviewOpened: {
+        ...this.state.reviewOpened,
+        [cardId]: new Set([
+          ...(this.state.reviewOpened[cardId] ?? NONE),
+          sectionId,
+        ]),
+      },
+    });
+    this.toggleReviewUnfolded(cardId, sectionId);
+  }
+
+  toggleReviewFile(
+    chatId: string,
+    cardId: string,
+    sectionId: string,
+    path: string,
+  ): void {
+    const key = reviewFileKey(sectionId, path);
+    this.toggleReviewUnfolded(cardId, key);
+    if (this.state.reviewUnfolded[cardId]?.has(key) === true) {
+      void this.loadReviewDiff(chatId, cardId, path, false);
+    }
+  }
+
+  private toggleReviewUnfolded(cardId: string, key: string): void {
+    this.set({
+      reviewUnfolded: {
+        ...this.state.reviewUnfolded,
+        [cardId]: toggled(this.state.reviewUnfolded[cardId] ?? NONE, key),
+      },
+    });
+  }
+
+  // O9 V4, N1: one diff at a time per file, a failed one again only when the user reopens it; `reveal` only from "Show this file".
+  async loadReviewDiff(
+    chatId: string,
+    cardId: string,
+    path: string,
+    reveal: boolean,
+  ): Promise<void> {
+    const known = this.state.reviewDiffs[cardId]?.get(path);
+    if (
+      reveal ? known?.state !== "hidden" : (known?.state ?? "error") !== "error"
+    ) {
+      return;
+    }
+    const failed = (text: string): DiffState =>
+      reveal ? { state: "hidden", error: text } : { state: "error", text };
+    if (this.state.connection !== "connected") {
+      this.setReviewDiff(cardId, path, failed(REVIEW_COPY.loadFailed));
+      return;
+    }
+    const loading: DiffState = { state: "loading", reveal };
+    this.setReviewDiff(cardId, path, loading);
+    let next: DiffState;
+    try {
+      const r = await this.req<ReviewDiffResult>("review.diff", {
+        chatId,
+        cardId,
+        path,
+        ...(reveal ? { reveal } : {}),
+      });
+      next = diffStateOf(r, reveal) ?? failed(REVIEW_COPY.loadFailed);
+    } catch (e) {
+      next = failed(reviewDiffErrorCopy(e));
+    }
+    if (this.state.reviewDiffs[cardId]?.get(path) === loading) {
+      this.setReviewDiff(cardId, path, next);
+    }
+  }
+
+  private setReviewDiff(cardId: string, path: string, diff: DiffState): void {
+    this.set({
+      reviewDiffs: {
+        ...this.state.reviewDiffs,
+        [cardId]: new Map([
+          ...(this.state.reviewDiffs[cardId] ?? []),
+          [path, diff],
+        ]),
+      },
+    });
+  }
+
+  private hideReviewSecrets(): void {
+    this.set({
+      reviewDiffs: Object.fromEntries(
+        Object.entries(this.state.reviewDiffs).map(([cardId, diffs]) => [
+          cardId,
+          hideSecrets(diffs),
+        ]),
+      ),
+    });
+  }
+
+  private forgetReview(cardId: string): void {
+    this.set({
+      reviewOpened: without(this.state.reviewOpened, cardId),
+      reviewUnfolded: without(this.state.reviewUnfolded, cardId),
+      reviewDiffs: without(this.state.reviewDiffs, cardId),
+    });
+  }
+
+  // O9 V6, N1, N7: from a click, once every flagged section or the whole change is opened; true once the daemon took it.
+  async answerReview(
+    chatId: string,
+    cardId: string,
+    answer: ReviewAnswer,
+  ): Promise<boolean> {
+    const card = pendingReview(this.state.views[chatId]);
+    const state = this.chatState(chatId);
+    if (
+      this.state.connection !== "connected" ||
+      card?.cardId !== cardId ||
+      state === "running" ||
+      state === "interrupted" ||
+      (this.state.reviewAnswers[cardId]?.choice ?? null) !== null
+    ) {
+      return false;
+    }
+    const bringsBack = answer === "bringBack";
+    if (
+      bringsBack &&
+      leftToOpen(
+        card,
+        this.state.reviewOpened[cardId],
+        this.state.reviewDiffs[cardId],
+      ).length > 0
+    ) {
+      return false;
+    }
+    const opened = inspects(card)
+      ? reviewParts(card)
+          .filter((p) => p.flagged)
+          .map((p) => p.id)
+      : null;
+    const heldNow = this.heldTasks(chatId);
+    this.setReviewAnswer(cardId, { choice: answer, error: null });
+    if (bringsBack) {
+      this.set({
+        bringBackBusy: { ...this.state.bringBackBusy, [chatId]: true },
+        bringBackErrors: without({ ...this.state.bringBackErrors }, chatId),
+        bringBackRefused: without({ ...this.state.bringBackRefused }, chatId),
+      });
+    }
+    let taken = true;
+    try {
+      const r = await this.req<TaskBringBackResult>("review.answer", {
+        chatId,
+        cardId,
+        answer,
+        ...(bringsBack && opened !== null ? { opened } : {}),
+      });
+      if (bringsBack) {
+        this.noteBringBack(chatId, r, heldNow);
+      }
+    } catch (e) {
+      taken = false;
+      this.setReviewAnswer(cardId, {
+        choice: null,
+        error: reviewErrorCopy(e, opened?.includes(WHOLE_CHANGE) === true),
+      });
+    }
+    if (bringsBack) {
+      this.set({
+        bringBackBusy: without({ ...this.state.bringBackBusy }, chatId),
+      });
+    }
+    return taken;
+  }
+
+  private setReviewAnswer(cardId: string, a: ReviewAnswerState): void {
+    this.set({ reviewAnswers: { ...this.state.reviewAnswers, [cardId]: a } });
+  }
+
   private setAnswer(askId: string, a: AnswerState): void {
     this.set({ answers: { ...this.state.answers, [askId]: a } });
   }
@@ -1021,13 +1930,13 @@ export class AppStore {
     this.set({ undos: { ...this.state.undos, [askId]: u } });
   }
 
-  // P2.6 P7: Ctrl+J opens the chat waiting longest and brings its card into view; nothing when none waits.
+  // P2.6 P7, O9 V9: Ctrl+J opens the chat waiting longest and brings its card into view; nothing when none waits.
   openLongestWaiting(): void {
     let best: string | null = null;
     let bestAt = Infinity;
     for (const { info } of Object.values(this.state.sidebar)) {
       const at = this.waitingSince.get(info.chatId);
-      if (info.pendingAsk && at !== undefined && at < bestAt) {
+      if (isWaiting(info) && at !== undefined && at < bestAt) {
         best = info.chatId;
         bestAt = at;
       }
@@ -1044,16 +1953,24 @@ export class AppStore {
     );
     if (chat !== undefined) {
       this.reveal(chat.info.chatId);
+      return;
+    }
+    const review = Object.values(this.state.sidebar).find(
+      ({ info }) => info.pendingReviewId === pendingAskId,
+    );
+    if (review !== undefined) {
+      this.reveal(review.info.chatId, pendingAskId);
     }
   }
 
-  private reveal(chatId: string): void {
-    this.set({ reveal: chatId });
+  // O9 V8: with a review card's id, the view waits for that card to be drawn.
+  private reveal(chatId: string, reviewCardId: string | null = null): void {
+    this.set({ reveal: chatId, revealReview: reviewCardId });
     this.openChat(chatId);
   }
 
   revealed(): void {
-    this.set({ reveal: null });
+    this.set({ reveal: null, revealReview: null });
   }
 
   // TF2: a tool group's open state, per chat by its first row's id, for as long as the app runs.
@@ -1167,6 +2084,29 @@ export class AppStore {
         chatId,
         projectId,
         ackOnly,
+        setsDefault: false,
+        busy: false,
+        error: null,
+        token: this.noticeToken,
+      },
+    });
+  }
+
+  // O9 S5, S6: the notice for a project, with no chat; accepting it sets the draft's default only when Auto was picked.
+  openProjectNotice(projectId: string, setsDefault: boolean): void {
+    if (
+      this.state.autoAvailability === "off" ||
+      this.state.autoNotice !== null
+    ) {
+      return;
+    }
+    this.noticeToken += 1;
+    this.set({
+      autoNotice: {
+        chatId: null,
+        projectId,
+        ackOnly: true,
+        setsDefault,
         busy: false,
         error: null,
         token: this.noticeToken,
@@ -1182,9 +2122,10 @@ export class AppStore {
     }
     this.set({
       autoNotice: null,
-      autoSkip: n.ackOnly
-        ? this.state.autoSkip
-        : { ...this.state.autoSkip, [n.chatId]: true },
+      autoSkip:
+        n.ackOnly || n.chatId === null
+          ? this.state.autoSkip
+          : { ...this.state.autoSkip, [n.chatId]: true },
     });
   }
 
@@ -1211,10 +2152,21 @@ export class AppStore {
       }
       return;
     }
+    if (n.chatId === null) {
+      this.set({
+        noticeAcks: {
+          ...this.state.noticeAcks,
+          [n.projectId]: AUTO_NOTICE_VERSION,
+        },
+      });
+    }
     if (current() === null) {
       return;
     }
-    if (!n.ackOnly) {
+    if (n.setsDefault) {
+      this.setDefaultMode(n.projectId, "auto");
+    }
+    if (!n.ackOnly && n.chatId !== null) {
       await this.setMode(n.chatId, "auto");
     }
     if (current() !== null) {
@@ -1304,30 +2256,18 @@ export class AppStore {
     ) {
       return;
     }
-    const heldNow = new Set<string>();
-    for (const row of this.state.views[chatId]?.rows ?? []) {
-      if (row.kind === "taskEnd" && row.bringBack?.state === "held") {
-        heldNow.add(row.taskId);
-      }
-    }
+    const heldNow = this.heldTasks(chatId);
     this.set({
       bringBackBusy: { ...this.state.bringBackBusy, [chatId]: true },
       bringBackErrors: without({ ...this.state.bringBackErrors }, chatId),
       bringBackRefused: without({ ...this.state.bringBackRefused }, chatId),
     });
     let error: string | null = null;
-    let refused: BringBackRefused | null = null;
     try {
       const r = await this.req<TaskBringBackResult>("task.bringBack", {
         chatId,
       });
-      if (!r.broughtBack && r.reason !== undefined && r.reason !== null) {
-        refused = {
-          reason: r.reason,
-          taskIds: r.taskIds,
-          heldBefore: new Set(r.taskIds.filter((id) => heldNow.has(id))),
-        };
-      }
+      this.noteBringBack(chatId, r, heldNow);
     } catch (e) {
       error = bringBackErrorCopy(e);
     }
@@ -1337,11 +2277,43 @@ export class AppStore {
         error === null
           ? this.state.bringBackErrors
           : { ...this.state.bringBackErrors, [chatId]: error },
-      bringBackRefused:
-        refused === null
-          ? this.state.bringBackRefused
-          : { ...this.state.bringBackRefused, [chatId]: refused },
     });
+  }
+
+  private heldTasks(chatId: string): Set<string> {
+    const held = new Set<string>();
+    for (const row of this.state.views[chatId]?.rows ?? []) {
+      if (row.kind === "taskEnd" && row.bringBack?.state === "held") {
+        held.add(row.taskId);
+      }
+    }
+    return held;
+  }
+
+  // P2.8 R2.1, O9 V8: a refusal's reason for the divider, or the review card that has to be answered first.
+  private noteBringBack(
+    chatId: string,
+    r: TaskBringBackResult,
+    heldNow: ReadonlySet<string>,
+  ): void {
+    if (r.broughtBack) {
+      return;
+    }
+    if (r.reason != null) {
+      this.set({
+        bringBackRefused: {
+          ...this.state.bringBackRefused,
+          [chatId]: {
+            reason: r.reason,
+            taskIds: r.taskIds,
+            heldBefore: new Set(r.taskIds.filter((id) => heldNow.has(id))),
+          },
+        },
+      });
+    }
+    if (r.reviewCardId != null && this.state.openChatId === chatId) {
+      this.set({ reveal: chatId, revealReview: r.reviewCardId });
+    }
   }
 
   openDiscard(chatId: string): void {
@@ -1457,6 +2429,9 @@ export class AppStore {
       }
     }
     this.set({ rules, rulesAck });
+    if (this.settingsProject() === p.projectId) {
+      void this.loadRules(p.projectId);
+    }
   }
 
   // R2, N1, L4: Acknowledge sends the hash shown; hashMismatch waits for the newer status (Q19).
@@ -1503,6 +2478,434 @@ export class AppStore {
 
   private setAck(projectId: string, a: RulesAck): void {
     this.set({ rulesAck: { ...this.state.rulesAck, [projectId]: a } });
+  }
+
+  settingsProject(): string | null {
+    const view = this.state.mainView;
+    return view.kind === "settings" ? view.projectId : null;
+  }
+
+  // O9 S1, S3: the page opens in place of the chat, which stays subscribed behind it.
+  openSettings(projectId: string): void {
+    if (this.settingsProject() === projectId) {
+      return;
+    }
+    this.clearCallError(projectId);
+    this.hideReviewSecrets();
+    this.set({
+      mainView: { kind: "settings", projectId },
+      configForms: {
+        ...this.state.configForms,
+        [projectId]: {
+          ...this.configForm(projectId),
+          saved: false,
+          checked: false,
+        },
+      },
+      rulesForms: {
+        ...this.state.rulesForms,
+        [projectId]: { ...this.rulesForm(projectId), error: null },
+      },
+    });
+    void this.loadConfig(projectId);
+    void this.loadRules(projectId);
+  }
+
+  configForm(projectId: string): ConfigForm {
+    return this.state.configForms[projectId] ?? EMPTY_FORM;
+  }
+
+  private patchForm(projectId: string, patch: Partial<ConfigForm>): void {
+    this.set({
+      configForms: {
+        ...this.state.configForms,
+        [projectId]: { ...this.configForm(projectId), ...patch },
+      },
+    });
+  }
+
+  private setConfigEntry(projectId: string, entry: ProjectConfigEntry): void {
+    this.set({
+      projectConfigs: { ...this.state.projectConfigs, [projectId]: entry },
+    });
+  }
+
+  // O9 S3, H1: only the newest answer counts, and none replaces a draft unless Reload asked for it.
+  private async loadConfig(projectId: string, quiet = false): Promise<void> {
+    if (this.state.connection !== "connected") {
+      return;
+    }
+    this.loadToken += 1;
+    const token = this.loadToken;
+    this.configLoads.set(projectId, token);
+    try {
+      const r = await this.req<ProjectConfigGetResult>("projectConfig.get", {
+        projectId,
+      });
+      if (this.configLoads.get(projectId) !== token) {
+        return;
+      }
+      this.setConfigEntry(projectId, { status: r.status, config: r.config });
+      this.rebaseDraftForm(projectId, r);
+      if (this.configReplacing.delete(projectId)) {
+        this.dropDraft(projectId);
+      }
+      this.patchForm(projectId, { loadError: null, reloading: false });
+    } catch (e) {
+      if (this.configLoads.get(projectId) !== token) {
+        return;
+      }
+      this.configReplacing.delete(projectId);
+      this.patchForm(projectId, {
+        loadError:
+          quiet && this.configProject() !== projectId
+            ? null
+            : settingsErrorCopy(e),
+        reloading: false,
+      });
+      if (this.state.onboardingForm?.projectId === projectId) {
+        this.patchDraftForm({ reloading: false });
+      }
+    }
+    this.configLoads.delete(projectId);
+    this.checkSetupCard();
+  }
+
+  private onConfigStatus(p: ProjectConfigStatusParams): void {
+    const known = this.state.projectConfigs[p.projectId];
+    this.setConfigEntry(p.projectId, {
+      status: p,
+      config: p.state === "unreadable" ? null : (known?.config ?? null),
+    });
+    if (p.state === "ok") {
+      this.set({ configAcks: without(this.state.configAcks, p.projectId) });
+    }
+    if (
+      this.configProject() === p.projectId ||
+      this.configLoads.has(p.projectId)
+    ) {
+      void this.loadConfig(p.projectId);
+    } else if (!p.exists) {
+      this.cardConfigFor = null;
+      this.checkSetupCard();
+    }
+  }
+
+  private dropDraft(projectId: string): void {
+    this.set({ configDrafts: without(this.state.configDrafts, projectId) });
+    this.patchForm(projectId, { moved: false, checked: false, error: null });
+  }
+
+  // O9 S7: an edit starts a draft from the values shown, and one that undoes every change ends it.
+  editConfig(
+    projectId: string,
+    edit: (c: ProjectConfig) => ProjectConfig,
+  ): void {
+    const entry = this.state.projectConfigs[projectId];
+    let draft = this.state.configDrafts[projectId];
+    if (draft === undefined) {
+      if (entry?.config == null) {
+        return;
+      }
+      draft = {
+        baseHash: entry.status.hash,
+        base: entry.config,
+        config: entry.config,
+      };
+    }
+    const config = edit(draft.config);
+    if (sameConfig(config, draft.base)) {
+      this.dropDraft(projectId);
+      this.patchForm(projectId, { saved: false });
+      return;
+    }
+    this.set({
+      configDrafts: {
+        ...this.state.configDrafts,
+        [projectId]: { ...draft, config },
+      },
+    });
+    this.patchForm(projectId, { saved: false, error: null });
+  }
+
+  // O9 S5, N6: Auto needs availability and the current notice.
+  pickDefaultMode(projectId: string, mode: ChatMode): void {
+    if (mode === "auto") {
+      if (this.state.autoAvailability === "off") {
+        return;
+      }
+      if (this.state.noticeAcks[projectId] !== AUTO_NOTICE_VERSION) {
+        this.openProjectNotice(projectId, true);
+        return;
+      }
+    }
+    this.setDefaultMode(projectId, mode);
+  }
+
+  private setDefaultMode(projectId: string, defaultMode: ChatMode): void {
+    if (this.formProject() === projectId) {
+      this.editDraftForm((edits) => ({
+        ...edits,
+        knobs: { ...edits.knobs, defaultMode },
+      }));
+    } else {
+      this.editConfig(projectId, (c) => ({ ...c, defaultMode }));
+    }
+  }
+
+  discardConfig(projectId: string): void {
+    this.dropDraft(projectId);
+  }
+
+  // O9 S9: the draft goes only once the new values are here.
+  reloadConfig(projectId: string): void {
+    if (this.state.connection !== "connected") {
+      return;
+    }
+    this.configReplacing.add(projectId);
+    this.patchForm(projectId, { reloading: true });
+    void this.loadConfig(projectId);
+  }
+
+  // O9 S7 to S9: Save sends every field from a click; false when the page's own checks stopped it.
+  async saveConfig(projectId: string): Promise<boolean> {
+    const draft = this.state.configDrafts[projectId];
+    if (
+      this.state.connection !== "connected" ||
+      draft === undefined ||
+      this.state.projectConfigs[projectId]?.status.state !== "ok" ||
+      this.configForm(projectId).saving
+    ) {
+      return true;
+    }
+    if (configProblems(draft.config).size > 0) {
+      this.patchForm(projectId, { checked: true });
+      return false;
+    }
+    const { baseHash, config } = draft;
+    this.patchForm(projectId, { saving: true, saved: false, error: null });
+    try {
+      const { hash } = await this.req<ProjectConfigSetResult>(
+        "projectConfig.set",
+        { projectId, baseHash, config },
+      );
+      this.onSaved(projectId, draft, hash);
+    } catch (e) {
+      this.onSaveRefused(projectId, config, e);
+    }
+    return true;
+  }
+
+  private onSaved(projectId: string, sent: ConfigDraft, hash: string): void {
+    this.noteWritten(projectId, sent.baseHash, hash, sent.config);
+    const draft = this.state.configDrafts[projectId];
+    if (draft === undefined || sameConfig(draft.config, sent.config)) {
+      this.dropDraft(projectId);
+    } else {
+      this.set({
+        configDrafts: {
+          ...this.state.configDrafts,
+          [projectId]: {
+            baseHash: hash,
+            base: sent.config,
+            config: draft.config,
+          },
+        },
+      });
+    }
+    this.patchForm(projectId, { saving: false, saved: true, moved: false });
+    void this.loadConfig(projectId);
+  }
+
+  private onSaveRefused(
+    projectId: string,
+    config: ProjectConfig,
+    e: unknown,
+  ): void {
+    const reason = reasonOf(e);
+    if (reason === "hashMismatch") {
+      this.patchForm(projectId, { saving: false, moved: true });
+      return;
+    }
+    const field =
+      reason === "invalidConfig"
+        ? (e as { data?: { field?: unknown } }).data?.field
+        : null;
+    this.patchForm(projectId, {
+      saving: false,
+      error: { field: shownField(field, config), text: settingsErrorCopy(e) },
+    });
+    if (reason === "configHeld" || reason === "configUnreadable") {
+      void this.loadConfig(projectId);
+    }
+  }
+
+  // O9 H3, N1: Acknowledge sends the hash shown, from a click.
+  async acknowledgeConfig(projectId: string): Promise<void> {
+    const status = this.state.projectConfigs[projectId]?.status;
+    const ack = this.state.configAcks[projectId];
+    if (
+      this.state.connection !== "connected" ||
+      status?.state !== "changedOutside" ||
+      ack?.busy === true ||
+      ack?.stale?.hash === status.hash
+    ) {
+      return;
+    }
+    const { hash } = status;
+    const setAck = (a: ConfigAck) => {
+      this.set({ configAcks: { ...this.state.configAcks, [projectId]: a } });
+    };
+    setAck({ busy: true, stale: null, error: null });
+    try {
+      await this.req("projectConfig.acknowledge", { projectId, hash });
+      const now = this.state.projectConfigs[projectId];
+      if (now?.status.state === "changedOutside" && now.status.hash === hash) {
+        this.setConfigEntry(projectId, {
+          ...now,
+          status: { ...now.status, state: "ok", changes: null },
+        });
+      }
+      this.set({ configAcks: without(this.state.configAcks, projectId) });
+      this.patchForm(projectId, { error: null });
+    } catch (e) {
+      const reason = reasonOf(e);
+      if (reason === "hashMismatch") {
+        setAck({ busy: false, stale: { hash }, error: null });
+      } else if (reason === "configUnreadable") {
+        setAck({ busy: false, stale: null, error: null });
+        void this.loadConfig(projectId);
+      } else {
+        setAck({ busy: false, stale: null, error: settingsErrorCopy(e) });
+      }
+    }
+  }
+
+  rulesForm(projectId: string): RulesForm {
+    return this.state.rulesForms[projectId] ?? { busy: false, error: null };
+  }
+
+  private setRulesForm(projectId: string, f: RulesForm): void {
+    this.set({ rulesForms: { ...this.state.rulesForms, [projectId]: f } });
+  }
+
+  // O9 R1: the project's rules, only the newest answer counting.
+  private async loadRules(projectId: string): Promise<void> {
+    if (this.state.connection !== "connected") {
+      return;
+    }
+    this.loadToken += 1;
+    const token = this.loadToken;
+    this.rulesLoads.set(projectId, token);
+    try {
+      const r = await this.req<RulesListResult>("rules.list", { projectId });
+      if (this.rulesLoads.get(projectId) === token) {
+        this.set({
+          rulesLists: { ...this.state.rulesLists, [projectId]: r },
+        });
+        const form = this.rulesForm(projectId);
+        if (form.error?.at === "load") {
+          this.setRulesForm(projectId, { ...form, error: null });
+        }
+      }
+    } catch (e) {
+      if (this.rulesLoads.get(projectId) === token) {
+        this.setRulesForm(projectId, {
+          ...this.rulesForm(projectId),
+          error: { at: "load", text: settingsErrorCopy(e) },
+        });
+      }
+    }
+  }
+
+  // O9 R6: no edits while the rules wait for an acknowledgement or a fix.
+  rulesHeld(projectId: string): boolean {
+    const list = this.state.rulesLists[projectId];
+    return (
+      this.state.rules[projectId] !== undefined ||
+      (list !== undefined && list.state !== "ok")
+    );
+  }
+
+  private canEditRules(projectId: string): boolean {
+    return (
+      this.state.connection === "connected" &&
+      !this.rulesForm(projectId).busy &&
+      !this.rulesHeld(projectId)
+    );
+  }
+
+  private noteRulesHash(projectId: string, hash: string): void {
+    const list = this.state.rulesLists[projectId];
+    if (list !== undefined) {
+      this.set({
+        rulesLists: {
+          ...this.state.rulesLists,
+          [projectId]: { ...list, hash },
+        },
+      });
+    }
+  }
+
+  // O9 R4, N1: from the confirmation's click only.
+  async removeRule(projectId: string, ruleId: string): Promise<void> {
+    if (!this.canEditRules(projectId)) {
+      return;
+    }
+    this.setRulesForm(projectId, { busy: true, error: null });
+    let error: RulesForm["error"] = null;
+    try {
+      const r = await this.req<RulesRemoveResult>("rules.remove", {
+        projectId,
+        ruleId,
+      });
+      if (typeof r.hash === "string") {
+        this.noteRulesHash(projectId, r.hash);
+      }
+    } catch (e) {
+      error = {
+        at: "list",
+        text:
+          reasonOf(e) === "unknownRule"
+            ? RULES_LIST_COPY.gone
+            : settingsErrorCopy(e),
+      };
+    }
+    this.setRulesForm(projectId, { busy: false, error });
+    void this.loadRules(projectId);
+  }
+
+  // O9 R5, N5: a deny or ask rule from the form; true once it is written.
+  async addRule(projectId: string, rule: NewRule): Promise<boolean> {
+    const list = this.state.rulesLists[projectId];
+    if (list === undefined || !this.canEditRules(projectId)) {
+      return false;
+    }
+    this.setRulesForm(projectId, { busy: true, error: null });
+    let error: RulesForm["error"] = null;
+    try {
+      const r = await this.req<RulesAddResult>("rules.add", {
+        projectId,
+        baseHash: list.hash,
+        rule,
+      });
+      this.noteRulesHash(projectId, r.hash);
+    } catch (e) {
+      const reason = reasonOf(e);
+      error =
+        reason === "invalidRule"
+          ? { at: "pattern", text: RULES_LIST_COPY.invalid }
+          : {
+              at: "add",
+              text:
+                reason === "hashMismatch"
+                  ? RULES_LIST_COPY.moved
+                  : settingsErrorCopy(e),
+            };
+    }
+    this.setRulesForm(projectId, { busy: false, error });
+    void this.loadRules(projectId);
+    return error === null;
   }
 
   async fetchToolResult(chatId: string, seq: number): Promise<void> {

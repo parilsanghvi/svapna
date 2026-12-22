@@ -48,7 +48,7 @@ async fn t27_counted_over_tpm() {
     assert!(h.stream_requests().is_empty());
     assert_eq!(
         h.count_requests()[0].path,
-        "/v1beta/models/gemini-4-hydrogen:countTokens"
+        "/v1beta/models/gemini-helium:countTokens"
     );
     assert_eq!(h.count_requests()[0].api_key.expose(), h.key);
     assert!(usage_event(&events).is_none(), "V6: {events:?}");
@@ -331,6 +331,7 @@ async fn t96_unsafe_model_names() {
 #[tokio::test(start_paused = true)]
 async fn t97_safe_model_names() {
     for name in [
+        "gemini-helium",
         "gemini-4-hydrogen",
         "gemini-2.5-flash",
         "a_b",
@@ -353,7 +354,7 @@ async fn t97_safe_model_names() {
 #[tokio::test(start_paused = true)]
 async fn t102_capabilities() {
     let h = H::new(vec![]);
-    assert_eq!(DEFAULT_WAKE_MODEL, "gemini-4-hydrogen");
+    assert_eq!(DEFAULT_WAKE_MODEL, "gemini-helium");
     let unknown = ModelCapabilities {
         context_tokens: None,
         tools: true,
@@ -364,9 +365,50 @@ async fn t102_capabilities() {
         thinking_levels: &[],
         default_thinking_level: None,
     };
-    assert_eq!(h.provider.capabilities("gemini-9-unlisted"), unknown);
-    let hydrogen = h.provider.capabilities(MODEL);
-    assert!(hydrogen.tools);
+    for name in ["gemini-9-unlisted", "gemini-4-helium", "gemini-decision-3"] {
+        assert_eq!(h.provider.capabilities(name), unknown, "{name}");
+    }
+    let helium = ModelCapabilities {
+        context_tokens: None,
+        tools: true,
+        images: false,
+        input_tpm: None,
+        decide: false,
+        chat: true,
+        thinking_levels: &["minimal", "low", "medium", "high", "xhigh"],
+        default_thinking_level: Some("high"),
+    };
+    assert_eq!(h.provider.capabilities("gemini-helium"), helium);
+    let hydrogen = ModelCapabilities {
+        thinking_levels: &["low", "medium", "high", "xhigh"],
+        ..helium
+    };
+    assert_eq!(h.provider.capabilities("gemini-4-hydrogen"), hydrogen);
+    let decider = ModelCapabilities {
+        tools: false,
+        decide: true,
+        chat: false,
+        thinking_levels: &[],
+        default_thinking_level: None,
+        ..helium
+    };
+    for name in ["gemini-decision-2", "gemini-decision-1"] {
+        assert_eq!(h.provider.capabilities(name), decider, "{name}");
+    }
+    let mut options = GeminiOptions::default();
+    options.input_tpm.insert("gemini-helium".to_owned(), 5000);
+    let overridden = H::build(vec![], options, true, 0.5);
+    assert_eq!(
+        overridden.provider.capabilities("gemini-helium"),
+        ModelCapabilities {
+            input_tpm: Some(5000),
+            ..helium
+        }
+    );
+    assert_eq!(
+        overridden.provider.capabilities("gemini-4-hydrogen"),
+        hydrogen
+    );
     // Tools go out on a tool-capable model; no-tools is untestable: no entry has `tools: false` yet.
     let h = H::new(vec![respond("synthetic-text-answer")]);
     let mut req = simple();
