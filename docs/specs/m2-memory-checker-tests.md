@@ -36,7 +36,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Text: `check_text(text, TextKind::{Line, Body}) -> Result<(), BadCharacter { codePoint, offset }>`, `escape_line(text) -> String`, `estimate_tokens(bytes) -> usize`.
 - Rendering: `MemoryView::build(tree, project?)`, `render_entry(node)`, `render_entries(view, ids)`, `render_open(view, node)`.
 - Code refs: `new_refs(changes, base, values) -> Vec<(ProjectId, CodeRef)>`; `Resolver::new(runner)` with `check_at_commit(project, checkout, refs, deadline, cancel) -> RefResults`, `head(checkout) -> Result<Head { branch?, commit }, ..>`, `check_project(project, checkout, commit, refs, cancel) -> Vec<RefState>`, `check_node(project, checkout, commit, node, cancel)`; `Checkout::{At(folder), None, Mismatched}`; `RefState { atCommit, atTip, tip?, symbol }`.
-- Policy: `svapna_policy::names_secret_file(path: &str) -> bool`.
+- Policy: `svapna_policy::is_secret_path(path: &str) -> bool`.
 
 ### Fakes and helpers new here
 
@@ -88,7 +88,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Rows for the order within one file and one rule (TQ7), each expecting exactly the list shown:
   - `openWhen`, `summary` and `title` all too long: `tooLong` for `title`, `summary`, `openWhen`, the header's key order.
   - a PA node with three evidence items, the first and third naming PB: `foreignEvidence` with `index` 0, then 2.
-  - RV1 in the title and in the summary: two `secret`, title first. RV1 twice in one summary: one. RV1 and RV4 in one summary: two, one for each name.
+  - RV1 in the title and in the summary: two `secret`, title first. RV1 twice in one summary: one. RV1 and RV4 in one summary: two, one for each name. RV1 in the snippets of evidence items 0 and 2, twice in item 2: two, with `index` 0 and 2.
 - [P] For random broken trees, building TV's map in a different insertion order gives the same list.
 - Runs: [U] + [P].
 
@@ -108,13 +108,14 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Verifies: CK1, NV1, R3, ST1.
 - Steps: through M1's `write` with the real hook, one refused write per problem code that a write can reach. Then a write to a tree where a stored code ref is stale at its tip and its commit has gone.
 - Expect: each refused write gives `checkFailed { problems }`, OC is unchanged and no process that stores anything starts. The last write succeeds with no problem.
+- The last write needs the resolver, so it comes with PR2. `unreadable` is T-M2-12's.
 - Runs: [I] needs git.
 
 **T-M2-06 What M1 already refused isn't reported again**
 - Verifies: CK3.
 - Steps: a `Put` with CRLF, an unknown header key and a title of 81 characters.
 - Expect: M1's `notCanonical` alone; the hook isn't called.
-- Runs: [U].
+- Runs: [I] needs git.
 
 **T-M2-07 Files that didn't parse, at an acknowledge**
 - Verifies: CK4, LK5, SZ5, SZ6, M2-A2 (last bullet), M1 Z26.
@@ -128,7 +129,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Verifies: CK5, CK6, SE2, SE6, A11.
 - Setup: compared with a given base, the candidate has a bench file deleted with no tombstone, an empty project whose root was removed, a tombstone with another date, and a changed node with two new refs: one to `.env`, and one to `src/a.ts` at a commit that has gone. An unchanged node holds RV1 and a ref whose commit has gone. Without a base, nothing but RV1 is wrong.
 - Rows: (a) a write: base, `[RV1]`, refs; (b) an acknowledge with `last`: the same; (c) an acknowledge with no `last`: no base, `[RV1]`, no refs; (d) the start check and K7's probe: no base, no values, no refs.
-- Expect: (a) and (b) give equal lists: `idVanished`, `rootRemoved`, `tombstoneChanged`, `secretRefPath` and `codeRefNotFound`, and nothing for the unchanged node. (c) only `secret`, on the unchanged node. (d) no problem. With a private-key marker added to a node, (d) gives `secret` (SE6).
+- Expect: (a) and (b) give equal lists: `idVanished`, `rootRemoved`, `tombstoneChanged`, `secretRefPath` and `codeRefNotFound` (from PR2), and nothing for the unchanged node. (c) only `secret`, on the unchanged node. (d) no problem. With a private-key marker added to a node, (d) gives `secret` (SE6).
 - Runs: [U].
 
 **T-M2-09 Only what a change can affect, rule by rule**
@@ -165,7 +166,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 **T-M2-13 Later builds accept what earlier ones accepted**
 - Verifies: CK10, DF6, M2-5, NV6.
-- [S] A folder of accepted trees in the memory crate's tests starts with VT and one tree at every cap. From the first release that can write a node, files there are only added: a CI step compares with the merge base and fails on a change or a removal.
+- [S] A folder of accepted trees in the memory crate's tests starts with VT and one tree at every cap. From the first release that can write a node, files there are only added: a CI step compares with the merge base and fails on a change or a removal. The step is added with that release.
 - [U] Every tree there passes the start check, and each node's `render_entry` and `render_open` length is at most its recorded length.
 - [U] The root caps in the code are the byte figures 1,800 and 3,600, not worked out from `estimate_tokens`.
 - [R] A PR that updates the Unicode tables behind LK6 says the update only adds characters. TX1's CJK ranges are literals.
@@ -544,12 +545,12 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Runs: [U].
 
 **T-M2-59 Refs to secret files, for new refs only**
-- Verifies: CR2 (`secretRefPath`), CK6, R8, M2-4, NV6, M2-A6 (the `names_secret_file` line).
+- Verifies: CR2 (`secretRefPath`), CK6, R8, M2-4, NV6, M2-A6 (the `is_secret_path` line).
 - Rows, with a base: a new ref to `.env`; to `config/.ENV.local`; to `deploy/id_rsa.bak`; to `.aws/config`; an untouched ref to `.env`; the same path with another commit (new); a restored node with such a ref; a new ref to `src/environment.ts`.
 - Expect: `secretRefPath` on the node's path for each new secret name, with no ref path in the problem; none for the untouched ref and the last. With no base, none at all, so a start check still passes after the policy learns a new name.
 - Runs: [U].
 
-**T-M2-60 `names_secret_file` in `svapna-policy`**
+**T-M2-60 `is_secret_path` in `svapna-policy`**
 - Verifies: I4, CR2, A17, P2.1 R5, P1.4 R4, H19, H20, M2-A6.
 - [U] True: every name in R5's list, at the top and under `a/b/`, in lower, upper and mixed case; `keys.pem/readme.md` (H19); `.env` with a trailing dot or space (H20); `x/.ssh/known_hosts`; `.gnupg/a/b`; `credentials-prod.json`. False: `env`; `my.env.ts`; `pem`; `a.pem.txt`; `ssh/config`; `credentials.ts`; `src/credentials/a.json`; `id_rs`.
 - [U] For each name, the answer equals the P2.1 engine's secret-name rule for a read of the same path inside a workspace. It touches no disk.
@@ -1023,7 +1024,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 ## Count
 
-111 cases, T-M2-01 to T-M2-111. With PR1: 01 to 60 and 101 to 111 (111 runs its code-ref parts once PR2 is in). With PR2: 61 to 100. [P]: 10, and parts of 02, 18, 34, 39, 42, 48, 56, 75, 102, 103, 104. [S]: parts of 13, 45, 53, 60, 100, 101, 109. [R]: parts of 13, 100. Heavy: 99, 111. Pending: none.
+111 cases, T-M2-01 to T-M2-111. With PR1: 01 to 60 and 101 to 111 (05's last write, 08's `codeRefNotFound`, 110's project check line and 111's code-ref parts come once PR2 is in; 111's rerun of M1's cases once M1 PR3's tests are). With PR2: 61 to 100. [P]: 10, and parts of 02, 18, 34, 39, 42, 48, 56, 75, 102, 103, 104. [S]: parts of 13, 45, 53, 60, 100, 101, 109. [R]: parts of 13, 100. Heavy: 99, 111. Pending: none.
 
 ## Coverage map (spec rule to cases)
 
