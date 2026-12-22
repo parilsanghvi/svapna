@@ -24,7 +24,7 @@ const PLANTS: [Plant; 11] = [
 ];
 
 /// Each allowed call, with whether it finds what it asks for in a clean checkout, and its stdin.
-fn forms(head: &str) -> Vec<(Vec<String>, Option<String>)> {
+pub fn forms(head: &str) -> Vec<(Vec<String>, Option<String>)> {
     let own = |args: &[&str]| args.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
     let grep = |word| {
         own(&[
@@ -52,7 +52,7 @@ fn forms(head: &str) -> Vec<(Vec<String>, Option<String>)> {
     ]
 }
 
-fn call((args, stdin): &(Vec<String>, Option<String>)) -> GuardedCall<'static> {
+pub fn call((args, stdin): &(Vec<String>, Option<String>)) -> GuardedCall<'static> {
     let call = GuardedCall::new(args);
     match stdin {
         Some(text) => call.stdin(text.as_bytes()),
@@ -60,7 +60,7 @@ fn call((args, stdin): &(Vec<String>, Option<String>)) -> GuardedCall<'static> {
     }
 }
 
-fn fixture(lab: &Lab) -> Fx {
+pub fn fixture(lab: &Lab) -> Fx {
     Fx::new(&lab.dir, "m1", &real_git())
 }
 

@@ -446,22 +446,21 @@ impl GuardedGit {
         else {
             return Err(GitError::NotAllowed);
         };
-        if !local_data::is_local(
-            git_dir,
-            &git_empty_dir(&self.home),
-            &local_data::CHECKOUT_KEYS,
-        ) {
+        let run_in = git_empty_dir(&self.home);
+        let given = local_data::for_git(git_dir)
+            .filter(|_| local_data::is_local(git_dir, &run_in, &local_data::CHECKOUT_KEYS));
+        let Some(given) = given else {
             tracing::warn!(
                 "no git call was made: the checkout's git data leads somewhere svapna doesn't follow"
             );
             return Err(GitError::Guard {
                 check: GuardCheck::Local,
             });
-        }
+        };
         let exe = self.binary(GitMode::Checkout { global_config })?;
         let mut cmd = clean_command(&exe);
         checkout_guard::apply(&mut cmd, false);
-        cmd.arg(git_dir_arg(git_dir)).arg(subcommand);
+        cmd.arg(git_dir_arg(&given)).arg(subcommand);
         if subcommand == "grep" {
             cmd.args(["--no-recurse-submodules", "--no-textconv"]);
         }
