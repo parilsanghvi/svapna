@@ -169,6 +169,7 @@ fn t08_t09_t15_t19_nothing_switches_or_steers_it() {
         "AutoAvailability",
         "std::env",
         "env!(",
+        "gemini-helium",
         "gemini-4-hydrogen",
         "enabled",
     ] {
