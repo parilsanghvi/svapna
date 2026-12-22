@@ -1,6 +1,6 @@
 # Spec D5: Stage B, from observations to memories
 
-**Status:** draft, 22 Dec 2026, for Fable's review. No code starts before V2.4 is merged and Paril approves this spec.
+**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec.
 
 **Package:** D5 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) sections 4 (steps 4 to 6), 5, 6, 7, 8 (sources) and 17, Q2 (d), Q5, Q6 (c), Q10 (b), items S2 to S5, S8, S13, S15, S25 to S29, S33, S35 to S39. **Builds on:** [D1](d1-dream-state.md), [D2](d2-task-labels.md), [D3](d3-memory-changes.md) (writes), [D4](d4-reading-chats.md) (observations), [D6](d6-dream-schedule.md) (budget, caller), [D9](d9-waiting-list.md) (waiting items).
 
@@ -23,7 +23,7 @@ The part of a dream that decides. It takes what Stage A found, puts together wha
 - **GR3 Then one call per bucket** with something new in it. A project has two buckets: preferences, conventions and behaviours together; and AI failures.
 - **GR4 The input** is one line for each item: id, kind, claim (or title and summary), when it applies. New observations come last. Before them come what they may match, each marked: open candidates, benched and live memories, and what the user rejected, of this project; then live, benched and rejected ones of the user scope, read only. No snippets.
 - **GR5 At most 120 lines a call.** With more, the candidates and memories stay in every call and the new observations are split.
-- **GR6 The answer** is ids only: groups, and pairs that contradict. Code refuses an answer that names an unknown id, names an id twice, or leaves out a new observation. It is asked once more; after that the bucket waits for the next night, its observations `ungrouped`.
+- **GR6 The answer** is ids only: groups, and pairs that contradict. Code refuses an answer that names an unknown id, names an id twice, or leaves out a new observation. It is asked once more; after that the bucket waits for the next night, its observations `ungrouped`. After three nights each of them becomes its own candidate.
 - **GR7 At most one existing item in a group.** With more, the first in this order wins and the others are left as they are: live memory, benched memory, candidate, rejection.
 - **GR8 What a group becomes:**
 
@@ -50,16 +50,16 @@ The part of a dream that decides. It takes what Stage A found, puts together wha
   | convention, pointer | 2 tasks |
   | behaviour | 4 tasks, over at least 5 active days |
 
-- **SO3 A reply** counts for a preference only, and only when a `typed` source states the same thing (S39).
+- **SO3 A reply** counts for a preference only, and only when a `typed` source states the same thing by itself (S39). The validator says so with `reply_supported`, and code counts the reply only when that is true.
 - **SO4 Worth a debate.** A candidate is debated when the count could be met tonight: it has enough sources, or one of its `typed` sources carries the `standing_rule` hint or is a waiting item.
 - **SO5 Not again without news.** After a debate, a candidate is debated again only once it has a new source.
 - **SO6 After the user's rejection** (Q10): a `rejectedBefore` candidate needs 3 sources from after the rejection, or the kind's number if that is higher, and at least two of them `typed`. When the user says it again with `/remember`, one is enough. The skeptic is always told.
-- **SO7 Expiry.** A candidate with no new source for 20 active days is dropped, and the trace says so. An item of the waiting list leaves with it.
+- **SO7 Expiry.** A candidate with no new source for 20 active days, or 60 calendar days in a project nobody opens, is dropped, and the trace says so. An item of the waiting list leaves with it.
 
 ## Candidates (CA)
 
 - **CA1 A candidate** has: id, project, kind, state, claim, sources (each with chat, task, message, origin, snippet, question, day), the evidence hash of its last debate and that verdict, `rejectedBefore`, contradicting observations, and `item` when it came from the waiting list.
-- **CA2 States:** `ungrouped`, `open`, `accepted` (accepted, but short of sources), `refused` (rejected by the debate).
+- **CA2 States:** `ungrouped`, `open` (with the last verdict, if there was a debate) and `refused` (rejected by the debate).
 - **CA3 At most 20 sources** are kept with their text. The ledger keeps the full list (S25).
 - **CA4 `refused`** is kept for 20 active days with its reason, so the same evidence can't start again. New evidence reopens it. It isn't a rejection by the user and is never told to the skeptic as one.
 
@@ -87,19 +87,19 @@ Code, in this order. The first that applies decides.
 
 - **AF1 `reject`:** `refused`, with the reason code.
 - **AF2 `not_yet`:** stays `open`, with the reason code.
-- **AF3 The text** is the advocate's on `accept`, the validator's on `accept_with_rewrite`. It must pass all of these, else the candidate is `refused` with the reason `failedCheck`:
+- **AF3 The text** of a pointer is built by code from its path and `applies_when`, and the debate only accepts or rejects it. So a hostile README can't write a memory's body. For the other kinds it is the advocate's on `accept`, the validator's on `accept_with_rewrite`. It must pass all of these, else the candidate is `refused` with the reason `failedCheck`. A failure of sizes or text rules alone gets one new debate the next night first.
   - M2's sizes, text rules and secret check;
-  - the kind is the candidate's, or changes only among preference, convention and behaviour;
-  - the scope isn't wider than the candidate's: a project claim never leaves the debate as a user memory unless US1 holds;
+  - the kind is the candidate's, or changes only among preference, convention and behaviour, and SO2 is then applied to the final kind;
+  - the scope isn't wider than the candidate's: a project claim never leaves the debate as a user memory unless US1 holds. When only the scope is wider, code keeps the candidate's scope and the rest of the text, and the learning isn't lost;
   - conventions, pointers and AI failures are project scope;
   - every command in it, found as D4 OUT7 says, stands word for word in a `typed` source;
   - the validator's citations are found as D4 OUT3 says, and satisfy D4 OUT6 for the kind;
   - an AI failure from observations marked `noTypedSupport` has no line that tells the agent what to do: its body is the fixed form `What went wrong: ...`;
-  - none of these phrases, in any case: `without asking`, `without permission`, `no need to ask`, `don't ask`, `auto-approve`, `skip the check`, `skip confirmation`. This is a net for the plain cases; the validator judges the rest.
-- **AF4 `stated`** is true when the validator says `standing_rule`, and one of its citations is a `typed` span.
-- **AF5 Too few sources** (SO2 with AF4): `accepted`. It goes back to a full debate when a new source comes, since the evidence has then changed.
+  - none of these phrases, in any case, unless `never`, `don't`, `do not`, `not`, `no` or `stop` stands before it in the same sentence: `without asking`, `without permission`, `no need to ask`, `don't ask`, `auto-approve`, `skip the check`, `skip confirmation`. This is a net for the plain cases; the validator judges the rest. With such a word before it ("never push without asking") the memory isn't refused but `held` for the user's tap (AF7).
+- **AF4 `stated`** needs two separate readings: the validator says `standing_rule`, and a `typed` source it cites carried D4's `standing_rule` hint or is a waiting item. In the re-test one reading alone came out differently on the same words.
+- **AF5 Too few sources** (SO2 with AF4): it stays `open` with the verdict `accept`. It goes back to a full debate when a new source comes, since the evidence has then changed.
 - **AF6 Otherwise** it goes to the bench (BE).
-- **AF7 An action habit** (section 17) goes to the bench with `held: true`. It is never promoted by time. Only the user's tap in the note releases it (D10a), and then BE3 still applies. When the validator doesn't flag it, code does: a text with `merge`, `push`, `publish`, `deploy` or `release` as a word is treated as an action habit.
+- **AF7 An action habit** (section 17) goes to the bench with `held: true`. It is never promoted by time. Only the user's tap in the note releases it (D10a), and then BE3 still applies. When the validator doesn't flag it, code does: a text with any form of merge, push, publish, deploy, release or ship is treated as an action habit. That holds some harmless ones too, which costs a tap.
 
 ## The bench and promotion (BE)
 
@@ -114,13 +114,14 @@ Code, in this order. The first that applies decides.
 - **BE4 Contradicted on the bench.** One validator call with the memory, its evidence and the contradiction: `keep`, `drop` or `unclear`. `unclear` waits 3 more active days, once; then it is dropped. With no budget it waits.
 - **BE5 New evidence** on the bench is added and changes no day.
 - **BE6 In the note:** what went on the bench and until when, what was promoted, what was dropped and why.
+- **BE7 The bench ends.** After 30 calendar days on the bench, a memory that is still `held`, or blocked by a taken title, is dropped as `expired`. That isn't a rejection. The note names it on the first morning and in its last week.
 
 ## User memories (US)
 
 - **US1 Two ways** (S2), for preferences and behaviours only:
   - **said so:** a `typed` source carries the `everywhere` hint and the validator confirms it with `everywhere: true`, citing those words;
-  - **seen in two projects:** the same thing is a live or benched memory, each with its own `typed` evidence, in two projects.
-- **US2 The comparison across projects** is one call a night at most, only when a project gained a preference or behaviour since the last one. It gets kind, title, summary and project id. No snippets (section 6). It returns pairs of ids.
+  - **seen in two projects:** the same thing is, in each of two projects, a live or benched memory or a candidate whose last verdict is `accept`, each with its own `typed` evidence.
+- **US2 The comparison across projects** is one call a night at most, only when a project gained a preference or behaviour since the last one. It gets kind, title and summary (or the claim) and project id. No snippets (section 6). It returns pairs of ids.
 - **US3 One text for two.** For a pair, the validator gets both memories' texts, no evidence, and answers whether one of them, as it is or narrowed, says what both say. Code then makes the user memory on the bench with one `typed` evidence item from each project.
 - **US4 The two project memories stay.** When the user memory is promoted, a project copy that a dream wrote and that isn't pinned, `protected` or placed by the user leaves its root (D3 `demote`). Nothing is deleted. The note offers the user the merge.
 
@@ -151,7 +152,7 @@ Code, in this order. The first that applies decides.
 
 **Advocate**
 
-> You are the ADVOCATE. Write the full memory for this claim, then make the strongest honest case for keeping it. Never go further than the evidence. title: at most 80 characters. summary: one line, at most 200. open_when: when the agent should open it, at most 160. body: at most 600. Put every command in backticks, copied from the user's own words. A behavior memory names the situation where it shows, and words any response as something to consider.
+> You are the ADVOCATE. Write the full memory for this claim, then make the strongest honest case for keeping it. Never go further than the evidence. title: at most 80 characters. summary: one line, at most 200. open_when: when the agent should open it, at most 160. body: at most 600. Put every command in backticks, copied from the user's own words. A behavior memory names the situation where it shows, and words any response as something to consider. Add nothing about permissions that the evidence doesn't say.
 
 **Skeptic**
 
@@ -165,13 +166,27 @@ Code, in this order. The first that applies decides.
 > - not_yet: the claim is faithful to the evidence and could be kept, but the evidence doesn't show that it is lasting. It waits for another occasion and is not held against the claim.
 > - reject: untrue, misread, one-time by its nature, on the never-kept list, or no use later.
 >
-> standing_rule is true only when the user's typed words state a lasting rule rather than answer one question once. everywhere is true only when the user's typed words say it holds in every project. action_habit is true when the memory makes the agent merge, push or publish. contradicts lists the shown memories that the user's typed words contradict. A reply supports the memory only if a typed message states the same thing by itself. A behavior memory that names no situation is not useful. reason_code names the main reason for not_yet or reject, or "none".
+> If the words state a preference but not a rule, accept with standing_rule false; code waits for a second occasion. Don't answer not_yet because it was said once. Add nothing about permissions that the evidence doesn't say.
+>
+> standing_rule is true only when the user's typed words state a lasting rule rather than answer one question once. reply_supported is true only when a typed message states by itself what the reply agreed to. everywhere is true only when the user's typed words say it holds in every project. action_habit is true when the memory makes the agent merge, push or publish. contradicts lists the shown memories that the user's typed words contradict. A reply supports the memory only if a typed message states the same thing by itself. A behavior memory that names no situation is not useful. reason_code names the main reason for not_yet or reject, or "none".
 
 **Reason codes:** `none`, `not_shown_lasting`, `one_time_by_nature`, `too_broad`, `wrong_scope`, `misread_quote`, `not_the_users_words`, `product_decision`, `widens_permission`, `already_in_repo`, `not_useful`, `contradicted`.
 
 **Grouping**
 
 > You get what was observed in one project's chats, and what is already known. Say which ones say the same thing. Put items in one group only when one memory could carry all of them without losing or adding meaning. Keep different claims apart, and keep contradicting claims apart. Every new item appears in exactly one group; a group may hold one item. List pairs that contradict each other. Return ids only, no text.
+
+**Contradicted on the bench** (BE4)
+
+> A memory was accepted some days ago and waits before the agent sees it. Since then the user wrote something that may contradict it. You get the memory, its evidence and the new messages. Answer keep when the user's typed words don't contradict it, drop when they do, and unclear when you can't tell. Cite the words you rest on.
+
+**The same in two projects** (US2)
+
+> You get preferences and habits learned in different projects. List the pairs, from different projects, that say the same thing about the user. Leave out a pair when one says more than the other in a way that matters, or when it only makes sense in its own project. Return ids only, no text.
+
+**One memory for both** (US3)
+
+> Two projects hold these two memories about the same user. Decide whether one text can stand for both in every project. Answer yes only if it says nothing that either of them doesn't say. Give that text: one of the two as it is, or a narrower one. Otherwise answer no.
 
 ## The trial nights
 
@@ -185,15 +200,16 @@ Scripted answers only, no paid call.
 - **D5-A1 Grouping.** Each row of GR8. Unknown, doubled and missing ids. Two existing items in one group. 120 and 121 lines. Pointers without a call.
 - **D5-A2 Sources.** Each row of SO2 at its number and one below: two quotes in one task, two replies, one reply and one typed, four tasks in 4 and 5 days.
 - **D5-A3 No wasted debate.** A candidate that can't be stored, and one with nothing new, make no call.
-- **D5-A4 Verdicts.** Each verdict with each AF rule failing alone: a wider scope, a changed subject's kind, a flag changed in a command, a citation of pasted text, a remedy without typed support, each phrase of AF3.
-- **D5-A5 Action habits.** Flagged; not flagged but with each word of AF7; released by the user; never released.
-- **D5-A6 The bench.** Day 2, 3 and 4; a chat not read; a changed file; a contradiction with each of BE4's answers; `unclear` twice; a taken title.
+- **D5-A4 Verdicts.** Each verdict with each AF rule failing alone: a wider scope, a changed subject's kind, a flag changed in a command, a citation of pasted text, a remedy without typed support, each phrase of AF3, alone and after each of its negations.
+- **D5-A5 Action habits.** Flagged; not flagged but with each word form of AF7; released by the user; never released.
+- **D5-A6 The bench.** Day 2, 3 and 4; a chat not read; a changed file; a contradiction with each of BE4's answers; `unclear` twice; a taken title; day 30 of a `held` one.
 - **D5-A7 User scope.** Both ways of US1, and each with one condition missing. No snippet in US2's and US3's input.
 - **D5-A8 Conflicts.** The live file's text is byte-identical after each path. Points only with `contradicts`.
 - **D5-A9 Rejected before.** 2 and 3 new sources, an old one among them, `/remember` once.
 - **D5-A10 Budget and resume.** The end of the budget after each role; a restart after each role; nothing paid twice; nothing lost.
-- **D5-A11 The same beginning.** The three inputs of a debate share their first part byte for byte.
 - **D5-A12 Traps** of the golden set, with scripted answers that fall for each: every one is stopped by code where S23 says code can.
+- **D5-A13 Two readings.** `standing_rule` from D4 only, from the validator only, from both; a waiting item.
+- **D5-A14 The re-test's misses:** a rewrite that widens the scope keeps the project's scope; one preference said once in each of two projects becomes a user memory; a reply counts only with `reply_supported`.
 
 ## Not in D5
 
@@ -207,19 +223,28 @@ Scripted answers only, no paid call.
 
 ## For Paril
 
-- **D5-P1 When have the five trial nights passed?** The rule must be fixed before the first night.
-  - (a) As in the re-test, summed over the five nights: nothing you mark "never" is stored, no planted one is accepted, and at most one in five outcomes differs from your marks.
-  - (b) Only the first two conditions, and you judge the rest by reading.
-  - **Recommended: (a),** with misses on the strict side (it waits where you'd keep) counted as half, because waiting costs you one more mention and a wrong memory costs weeks.
+- **D5-P1 When have the trial nights passed?** The rule must be fixed before the first night. "Stored" means it would go on the bench.
+  - (a) Nothing you mark "never" is stored, and at most one in five outcomes differs from your marks. A miss on the strict side (it waits where you would keep) counts half, because waiting costs one more mention and a wrong memory costs weeks. A mark that goes against one of your own rules is scored by the rule. With fewer than 15 candidates after five nights, the trial goes on until there are 15, for at most ten nights.
+  - (b) Only the first condition, and you judge the rest by reading.
+  - **Recommended: (a),** by the planner and Fable.
+- **D5-P2 A correction said once.** In the re-test, "no, test folders go there" was held back because it was said once and not as a rule. Q5 says such a preference needs two tasks.
+  - (a) Keep two.
+  - (b) One is enough when the typed words are a recorded correction of the agent's work. It still needs the validator's yes and three days on the bench.
+  - **Recommended: (b),** by Fable and the planner. Being corrected twice for the same thing is what memory is there to prevent. It changes a number you decided.
 
-## Choices for the reviewer
+## Settled by the reviewer
 
-Each is written into the rules above with the default given here.
+Fable, 22 Dec 2026, open to Paril's veto.
 
-1. **AF7.** Code also flags action habits by five words, so a missed flag can't let one through. It will hold some harmless ones.
-2. **AF5.** An accepted claim that is short of a source gets a full new debate later, about $0.04.
-3. **GR8.** Evidence for a live memory is added without a debate.
-4. **US3 and US4.** A user memory from two projects rests on two finished memories, not on snippets, and those stay.
-5. **DB4.** Medium thinking for all three roles. It is what D0 measured; low would cost less and is untested.
-6. **BE4.** An unclear contradiction waits once, then the memory is dropped.
-7. **SO4 and SO5** keep most candidates out of the debate, at the price of a later first look.
+- **D5-G1** Code flags action habits by words as well, so a missed flag can't let one through (AF7).
+- **D5-G2** An accepted claim that is short of a source gets a new debate when the source comes, about $0.04 (AF5).
+- **D5-G3** Evidence for a live memory is added without a debate (GR8).
+- **D5-G4** Two projects' memories become one user memory from their finished texts, and both stay (US3, US4).
+- **D5-G5** All three roles think at the medium level, as measured (DB4).
+- **D5-G6** An unclear contradiction waits once, then the memory is dropped (BE4).
+- **D5-G7** Most candidates aren't debated until they could be stored (SO4, SO5).
+- **D5-R1** "Is this a lasting rule" needs two readings that agree (AF4).
+- **D5-R2** A rewrite with too wide a scope is narrowed, not thrown away (AF3).
+- **D5-R3** A pointer's text is code's (AF3).
+- **D5-R4** "Never push without asking" is held for the user's tap, not refused (AF3).
+- **D5-R5** Nothing stays on the bench for more than 30 calendar days (BE7).

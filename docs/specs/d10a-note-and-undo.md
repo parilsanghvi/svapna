@@ -59,7 +59,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
 ## Accept (AC)
 
 - **AC1** `dream.accept` works on a benched memory that is `held`. It writes `accepted` (key `accepted:<node>`) and clears `held`. The next dream promotes it when D5 BE3 holds. So the tap never skips a check.
-- **AC2** Not answered: it stays on the bench. After 30 active days it is dropped, and the note says so.
+- **AC2** Not answered: it stays on the bench for at most 30 calendar days (D5 BE7).
 
 ## Reject (RJ)
 
@@ -136,5 +136,4 @@ Everything the user can see of a dream and do about it, as daemon methods.
 2. **NO3.** A night with nothing to say shows nothing, tokens included. They are on the dreams page.
 3. **CD3.** A trace line that rests on several chats goes as a whole.
 4. **CD4.** No dream starts while a purge waits.
-5. **AC2.** An action habit nobody answers is dropped after 30 active days.
-6. **CO1.** The question comes after 3 finished tasks, and at most three times.
+5. **CO1.** The question comes after 3 finished tasks, and at most three times.
