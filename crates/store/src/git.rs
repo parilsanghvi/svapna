@@ -13,6 +13,7 @@ use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
 use svapna_winsys::registry::{RegistryHive, read_string};
 
 pub mod checkout_guard;
+pub mod run;
 
 thread_local! {
     static STARTS: Cell<u64> = const { Cell::new(0) };
