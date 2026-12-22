@@ -719,7 +719,10 @@ pub fn assert_gk(lab: &Lab, call: &Logged, repo: &Path, global: GlobalConfig) {
     assert_eq!(pairs, want, "{call:?}");
     assert_eq!(
         global_args(call),
-        vec!["--no-pager".to_owned(), git_dir(repo)],
+        vec![
+            "--no-pager".to_owned(),
+            format!("--git-dir={}", slash(repo))
+        ],
         "{call:?}"
     );
     let mut env = common_env();
@@ -839,7 +842,7 @@ impl tracing::Subscriber for Lines {
 
 const ROLE_ENV: &str = "SVAPNA_M1_HELPER";
 
-/// One call a helper process makes, as `{ "mode", "args", "stdin"?, "root"? }`.
+/// One call a helper process makes, as `{ "mode", "args", "stdin"?, "root"?, "cwd"? }`.
 pub fn helper(lab: &Lab, located: &Path, ops: &Value, env: &[(&str, String)]) -> Child {
     let plan = json!({ "home": lab.home, "located": located, "ops": ops, "out": lab.dir.join("helper.json") });
     let _ = std::fs::remove_file(lab.dir.join("helper.json"));
@@ -903,6 +906,9 @@ fn helper_entry() {
         .into_iter()
         .flatten()
         .map(|op| {
+            if let Some(cwd) = op["cwd"].as_str() {
+                std::env::set_current_dir(cwd).expect("cwd");
+            }
             let args: Vec<&str> = op["args"]
                 .as_array()
                 .into_iter()

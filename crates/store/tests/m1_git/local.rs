@@ -506,6 +506,185 @@ fn t188_a_step_back_after_a_link() {
     );
 }
 
+/// What stands at one end of a path in [`t188_both_readings_are_judged`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum End {
+    Missing,
+    Local,
+    Elsewhere,
+}
+
+/// T-M1-188: a path that steps back after a link is judged by its text and by its steps, at each place (G8).
+#[test]
+fn t188_both_readings_are_judged() {
+    let lab = Lab::new("t188r");
+    let off = format!("{}:/x", nowhere());
+    let mut n = 0;
+    for spot in spots(&lab) {
+        if spot.setting && !spot.names_file {
+            continue;
+        }
+        n += 1;
+        let far = lab.dir.join(format!("far{n}"));
+        std::fs::create_dir_all(far.join("deep")).expect("far");
+        std::fs::create_dir_all(spot.base.join("in")).expect("in");
+        if !symlink_dir(&spot.base.join("in/l"), &far.join("deep")) {
+            skip("T-M1-188 both readings");
+            return;
+        }
+        spot.point("in/l/../x");
+        let make = |at: &Path, end| {
+            let _ = std::fs::remove_file(at);
+            let _ = std::fs::remove_dir_all(at);
+            let include = format!("[include]\n\tpath = {off}\n");
+            match (end, spot.names_file) {
+                (End::Missing, _) => {}
+                (End::Local, true) => put(at, CONFIG),
+                (End::Elsewhere, true) => put(at, include),
+                (End::Local, false) => drop(bones(at)),
+                (End::Elsewhere, false) => {
+                    put(&bones(at).join("config"), include);
+                    put(&at.join("info/alternates"), format!("{off}\n"));
+                }
+            }
+        };
+        let ends = [End::Missing, End::Local, End::Elsewhere];
+        for by_text in ends {
+            for by_steps in ends {
+                make(&spot.base.join("in/x"), by_text);
+                make(&far.join("x"), by_steps);
+                assert_eq!(
+                    local(&lab, &spot.git_dir),
+                    by_text != End::Elsewhere && by_steps != End::Elsewhere,
+                    "{}: {by_text:?} by its text, {by_steps:?} by its steps",
+                    spot.name
+                );
+            }
+        }
+    }
+    assert!(n >= 8, "{n} places");
+}
+
+/// T-M1-188: a link whose own target steps back after a name stops the call; one that only steps back first is followed (G8).
+#[test]
+fn t188_a_link_that_steps_back() {
+    let lab = Lab::new("t188t");
+    put(&lab.dir.join("near/file"), "");
+    std::fs::create_dir_all(lab.dir.join("near/folder")).expect("near");
+    for (n, (target, want)) in [
+        ("..\\..\\..\\near\\", true),
+        (".\\..\\..\\..\\near\\", true),
+        ("..\\..\\..\\near\\..\\near\\", false),
+        ("..\\..\\..\\gone\\..\\near\\", false),
+        ("in\\..\\..\\..\\..\\near\\", false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let git_dir = bones(&lab.dir.join(format!("f{n}/.git")));
+        let link = git_dir.join("refs/x");
+        if !symlink_file(&link, Path::new(&format!("{target}file"))) {
+            skip("T-M1-188 a link that steps back");
+            return;
+        }
+        assert_eq!(local(&lab, &git_dir), want, "a file link to {target}");
+        let git_dir = bones(&lab.dir.join(format!("d{n}/.git")));
+        let link = git_dir.join("objects/ab");
+        assert!(symlink_dir(&link, Path::new(&format!("{target}folder"))));
+        assert_eq!(local(&lab, &git_dir), want, "a folder link to {target}");
+    }
+}
+
+/// T-M1-188: git opens the folder the check judged, from wherever git runs (G8).
+#[test]
+fn t188_git_and_the_check_open_the_same_folder() {
+    let lab = Lab::new("t188g");
+    let ck = fixture(&lab).clean("ck");
+    let tree = lab.dir.join("work/tree");
+    let judged = lab.dir.join("work/real.git");
+    let beside_git = git_empty_dir(&lab.home).with_file_name("real.git");
+    for (to, branch) in [(&judged, "judged"), (&beside_git, "beside")] {
+        let made = copy_checkout(&ck, &lab.dir.join(branch));
+        put(
+            &made.join("refs/heads").join(branch),
+            format!("{}\n", ck.head),
+        );
+        std::fs::create_dir_all(to.parent().expect("parent")).expect("parent");
+        std::fs::rename(&made, to).expect("move");
+    }
+    let pointer = windows(&tree.join(".git"));
+    put(&pointer, "gitdir: ../real.git\n");
+    let git = lab.runner();
+    let refs = || {
+        git.checkout(
+            &pointer,
+            GlobalConfig::Off,
+            GuardedCall::new(["for-each-ref", "--format=%(refname:short)", "refs/heads"]),
+        )
+        .map(|out| out.text())
+    };
+    let got = refs().expect("refs");
+    assert!(got.contains("judged") && !got.contains("beside"), "{got}");
+    let config = std::fs::read_to_string(judged.join("config")).expect("config");
+    put(
+        &judged.join("config"),
+        format!("{config}[include]\n\tpath = {}:/x\n", nowhere()),
+    );
+    assert_guard("the judged folder", refs(), GuardCheck::Local);
+    std::fs::remove_dir_all(&judged).expect("remove");
+    let gone = refs();
+    assert!(matches!(gone, Err(GitError::Exit { .. })), "{gone:?}");
+}
+
+/// T-M1-187, 188: each way a caller can name the same folder gives git one form, and the same answer (G8).
+#[test]
+fn t187_each_way_to_name_the_checkout() {
+    let lab = Lab::new("t187c");
+    let ck = fixture(&lab).clean("ck");
+    let real = lab.dir.join("work/real.git");
+    let made = copy_checkout(&ck, &lab.dir.join("copy"));
+    std::fs::create_dir_all(lab.dir.join("work/tree")).expect("tree");
+    std::fs::rename(&made, &real).expect("move");
+    let pointer = windows(&lab.dir.join("work/tree/.git"));
+    put(&pointer, "gitdir: ../real.git\n");
+    let own = pointer.display().to_string();
+    let config = std::fs::read_to_string(real.join("config")).expect("config");
+    let ways = [
+        own.clone(),
+        slash(&pointer),
+        format!(r"\\?\{own}"),
+        own.replace("\\tree\\", "/tree\\"),
+        own.replace("\\tree\\", "\\tree\\.\\..\\tree\\"),
+        r"tree\.git".to_owned(),
+        "tree/.git".to_owned(),
+        r"..\work\tree\.git".to_owned(),
+    ];
+    let args = ["rev-parse", "--verify", "HEAD"];
+    let ops: Vec<_> = ways
+        .iter()
+        .map(|way| {
+            json!({ "mode": "checkoutOff", "args": args, "root": way, "cwd": lab.dir.join("work") })
+        })
+        .collect();
+    let spy = lab.spy(true);
+    let out = in_helper(&lab, &spy.located(), &json!(ops), &[]);
+    for (way, out) in ways.iter().zip(&out) {
+        assert_eq!(out.as_deref().map(str::trim), Ok(ck.head.as_str()), "{way}");
+    }
+    let calls = spy.calls();
+    assert_eq!(calls.len(), ways.len());
+    for call in &calls {
+        crate::h::assert_gk(&lab, call, &pointer, GlobalConfig::Off);
+    }
+    put(
+        &real.join("config"),
+        format!("{config}[include]\n\tpath = {}:/x\n", nowhere()),
+    );
+    let out = in_helper(&lab, &spy.located(), &json!(ops), &[]);
+    assert!(out.iter().all(Result::is_err), "{out:?}");
+    assert_eq!(spy.calls().len(), ways.len(), "a process started");
+}
+
 /// T-M1-188: local steps are followed to the end, and the last one decides (G8).
 #[test]
 fn t188_chains() {
@@ -871,6 +1050,25 @@ fn t187_local_checkouts_are_read() {
     assert!(at("shares/.git/objects/info/alternates").is_file());
     reads(&lab, "shared objects", &at("shares/.git"), &ck.head);
 
+    std::fs::create_dir(at("in")).expect("in");
+    fx.hg(&at("in"), &["clone", "-q", "-s", "../ck", "../steps"]);
+    let list = at("steps/.git/objects/info/alternates");
+    println!("git wrote {:?}", std::fs::read_to_string(&list));
+    reads(
+        &lab,
+        "shared by a relative path",
+        &at("steps/.git"),
+        &ck.head,
+    );
+    let stepped = format!("{}/in/../ck/.git/objects\n", slash(&fx.base));
+    put(&list, stepped);
+    reads(
+        &lab,
+        "shared, with a step back",
+        &at("steps/.git"),
+        &ck.head,
+    );
+
     fx.hg(&fx.base, &["clone", "-q", "--bare", "ck", "bare.git"]);
     reads(&lab, "a bare repo", &at("bare.git"), &ck.head);
 
@@ -983,8 +1181,14 @@ fn t188_the_users_folder_is_judged() {
     let ops = json!([{ "mode": "checkoutOff", "args": ["rev-parse", "HEAD"], "root": git_dir }]);
     let on = lab.dir.display().to_string();
     let spy = lab.spy(true);
+    let inner = lab.dir.join("inner");
+    put(
+        &inner.join("x"),
+        format!("[include]\n\tpath = {}:/x\n", nowhere()),
+    );
     for (home, want) in [
         (on, true),
+        (inner.display().to_string(), false),
         (format!("{}:\\u", nowhere()), false),
         ("u".into(), false),
     ] {
