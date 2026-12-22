@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime};
 use svapna_winsys::fsinfo;
 
 use super::checkout_guard;
+use super::local_data;
 use super::memory_guard::{self, GuardCheck, HeldConfig};
 use super::run::{
     Cancel, Caps, Limits, MIN_GIT_VERSION, Out, READ_TIMEOUT, Stopped, WRITE_TIMEOUT,
@@ -101,7 +102,7 @@ pub enum GitError {
         /// The first 2,000 bytes of stderr.
         stderr_head: String,
     },
-    /// A check on `memory.git` failed (G5, G6).
+    /// A check on `memory.git` or on a checkout failed (G5, G6, G8).
     Guard {
         /// The check.
         check: GuardCheck,
@@ -125,6 +126,9 @@ impl std::fmt::Display for GitError {
             Self::Cancelled => f.write_str("cancelled"),
             Self::OutputTooLarge => f.write_str("git wrote too much"),
             Self::Exit { code, .. } => write!(f, "git failed with exit code {code:?}"),
+            Self::Guard {
+                check: GuardCheck::Local,
+            } => f.write_str("the checkout's git data isn't all on this computer"),
             Self::Guard { check } => write!(f, "the memory repo failed check {check}"),
             Self::NewerFormat => f.write_str("the memory repo is from a newer svapna"),
             Self::NeedsExclusive => f.write_str("the memory repo's config needs a rewrite"),
@@ -442,6 +446,18 @@ impl GuardedGit {
         else {
             return Err(GitError::NotAllowed);
         };
+        if !local_data::is_local(
+            git_dir,
+            &git_empty_dir(&self.home),
+            &local_data::CHECKOUT_KEYS,
+        ) {
+            tracing::warn!(
+                "no git call was made: the checkout's git data isn't all on this computer"
+            );
+            return Err(GitError::Guard {
+                check: GuardCheck::Local,
+            });
+        }
         let exe = self.binary(GitMode::Checkout { global_config })?;
         let mut cmd = clean_command(&exe);
         checkout_guard::apply(&mut cmd, false);
