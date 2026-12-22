@@ -253,6 +253,8 @@ impl Reader {
         }
         let number = slot.number;
         let id = request.id.to_string();
+        // One that died with no read in flight was killed by no object, so that counts whatever is read now (MR28).
+        let was_dead = slot.session.as_mut().is_some_and(Session::has_exited);
         let answered = match &mut slot.session {
             Some(session) => session.request(&id, |answer| read(answer, &id, request.content)),
             None => return Reply::NeedsHold,
@@ -263,7 +265,7 @@ impl Reader {
             Err(e @ GitError::Guard { .. }) => self.failed(e),
             Err(_) => {
                 slot.session = None;
-                self.died(number, request.counts)
+                self.died(number, request.counts || was_dead)
             }
         }
     }

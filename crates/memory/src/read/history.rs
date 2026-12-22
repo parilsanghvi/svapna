@@ -215,7 +215,9 @@ impl Job<'_> {
                 _ => None,
             },
         };
-        locked(&self.reader().trusted_line).insert(id, before);
+        self.keep(&self.reader().trusted_line, |line| {
+            line.insert(id, before);
+        });
         Ok(before)
     }
 }

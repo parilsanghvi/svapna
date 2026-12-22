@@ -200,6 +200,14 @@ impl Session {
         self.process.is_some()
     }
 
+    /// Whether its process is gone though nothing ended the session; the next request then fails.
+    #[must_use]
+    pub fn has_exited(&mut self) -> bool {
+        self.process
+            .as_mut()
+            .is_some_and(|process| matches!(process.child.try_wait(), Ok(Some(_))))
+    }
+
     /// Its process id, while it is open.
     #[must_use]
     pub fn process_id(&self) -> Option<u32> {

@@ -16,6 +16,7 @@ use crate::ids::{CommitId, Hash};
 use crate::layout::{LIVE_REF, ZERO_ID};
 use crate::lock::Exclusive;
 use crate::operation::{Core, Held, Step, TempFolder, clear_locks, printed_id, random};
+use crate::read::Subject;
 use crate::state::{LiveRef, RepoState, UnavailableReason};
 use crate::trailers::{Action, Actor, Trailers};
 
@@ -175,7 +176,7 @@ impl Held<'_> {
     fn adopt(&self) -> Result<(LiveRef, Option<CommitId>), MemoryError> {
         let live = self.live()?;
         if let LiveRef::At(id) = live
-            && let Ok(commit) = self.untried(id).commit()
+            && let Ok(commit) = Subject::outside(&self.core.reader, id, &self.under()).commit()
             && commit.parents.is_empty()
             && commit.tree == Hash::of_object("tree", b"")
             && commit.message == first_message().as_bytes()

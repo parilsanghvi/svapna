@@ -8,6 +8,7 @@ mod session;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -166,6 +167,8 @@ pub struct MemoryReader {
     pub(crate) lock: RepoLock,
     pub(crate) state: Arc<StateCell>,
     worker: Worker,
+    /// How often everything read was forgotten.
+    era: AtomicU64,
     trees: Mutex<Kept<CommitId, Arc<Tree>>>,
     roots: Mutex<Kept<CommitId, Hash>>,
     folders: Mutex<Kept<Hash, Arc<[u8]>>>,
@@ -193,6 +196,7 @@ impl MemoryReader {
             git,
             lock,
             state,
+            era: AtomicU64::new(0),
             trees: Mutex::new(Kept::new(KEPT_TREES)),
             roots: Mutex::new(Kept::new(KEPT_ROOTS)),
             folders: Mutex::new(Kept::new(KEPT_FOLDERS)),
@@ -236,7 +240,7 @@ impl MemoryReader {
             return Ok(tree);
         }
         let tree = Arc::new(walk(&mut job, commit)?);
-        self.keep_tree(commit, &tree);
+        job.keep_tree(commit, &tree);
         Ok(tree)
     }
 
@@ -321,13 +325,6 @@ impl MemoryReader {
 
     fn kept_tree(&self, commit: CommitId) -> Option<Arc<Tree>> {
         locked(&self.trees).get(commit)
-    }
-
-    fn keep_tree(&self, commit: CommitId, tree: &Arc<Tree>) {
-        if tree.outline.is_some() {
-            return;
-        }
-        locked(&self.trees).keep(commit, Arc::clone(tree));
     }
 
     /// Waits for the start steps to end (K).

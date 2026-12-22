@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use svapna_store::git::modes::GitError;
@@ -95,14 +96,15 @@ impl MemoryReader {
         if let Some(tree) = self.kept_tree(commit) {
             return Ok(tree);
         }
-        let tree = Arc::new(Subject::trusted(self, commit, under).tree()?);
-        self.keep_tree(commit, &tree);
+        let subject = Subject::trusted(self, commit, under);
+        let tree = Arc::new(subject.tree()?);
+        subject.job.borrow().keep_tree(commit, &tree);
         Ok(tree)
     }
 
-    /// Keeps a tree the operation has just read, for the reads that follow it.
+    /// Keeps a whole tree the operation has just read, for the reads that follow it.
     pub(crate) fn keep(&self, commit: CommitId, tree: Tree) {
-        self.keep_tree(commit, &Arc::new(tree));
+        locked(&self.trees).keep(commit, Arc::new(tree));
     }
 
     /// What `live` holds, under the operation's hold (E8).
@@ -119,6 +121,7 @@ impl MemoryReader {
     /// Ends the git processes and forgets what was read.
     pub(crate) fn reset(&self) {
         self.stop();
+        self.era.fetch_add(1, Ordering::SeqCst);
         locked(&self.trees).clear();
         locked(&self.roots).clear();
         locked(&self.folders).clear();

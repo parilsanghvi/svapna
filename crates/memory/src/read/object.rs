@@ -1,13 +1,14 @@
 //! One read's objects: sizes first, every one hashed against its id, and E5's caps (M1 E2, E5).
 
-use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{RecvTimeoutError, sync_channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use svapna_store::git::modes::GitError;
 
 use super::session::{Object, ObjectKind, Reply, Request};
-use super::{MAX_KEPT_FOLDER, MAX_REWRITES, MemoryReader, locked};
+use super::{MAX_KEPT_FOLDER, MAX_REWRITES, MemoryReader, Tree, locked};
 use crate::error::{Limit, MemoryError, Unreadable};
 use crate::ids::{CommitId, Hash};
 use crate::lock::Hold;
@@ -53,6 +54,8 @@ pub(super) struct Job<'a> {
     at: CommitId,
     stance: Stance,
     deadline: Instant,
+    /// The reader's era when the job began.
+    era: u64,
     /// How much content may still be fetched, when that is bounded.
     left: Option<u64>,
     /// The caller's own hold on the repo lock, kept for the whole read.
@@ -71,6 +74,7 @@ impl<'a> Job<'a> {
             at,
             stance,
             deadline,
+            era: reader.era.load(Ordering::SeqCst),
             left: (stance == Stance::Outside).then_some(MAX_TOTAL),
             hold: None,
         }
@@ -132,7 +136,7 @@ impl<'a> Job<'a> {
             return Ok(root);
         }
         let root = self.commit(id)?.tree;
-        locked(&self.reader.roots).keep(id, root);
+        self.keep(&self.reader.roots, |roots| roots.keep(id, root));
         Ok(root)
     }
 
@@ -143,9 +147,27 @@ impl<'a> Job<'a> {
         }
         let bytes: Arc<[u8]> = self.object(id, ObjectKind::Tree)?.into();
         if bytes.len() <= MAX_KEPT_FOLDER {
-            locked(&self.reader.folders).keep(id, Arc::clone(&bytes));
+            let kept = Arc::clone(&bytes);
+            self.keep(&self.reader.folders, |folders| folders.keep(id, kept));
         }
         Ok(bytes)
+    }
+
+    /// Keeps a commit's tree, unless a cap cut it short (E5).
+    pub(super) fn keep_tree(&self, commit: CommitId, tree: &Arc<Tree>) {
+        if tree.outline.is_none() {
+            self.keep(&self.reader.trees, |trees| {
+                trees.keep(commit, Arc::clone(tree));
+            });
+        }
+    }
+
+    /// Keeps what was read, unless the reader was reset since the job began: it may be from memory that was set aside (B3).
+    pub(super) fn keep<T>(&self, kept: &Mutex<T>, keep: impl FnOnce(&mut T)) {
+        let mut kept = locked(kept);
+        if self.reader.era.load(Ordering::SeqCst) == self.era {
+            keep(&mut kept);
+        }
     }
 
     /// Asks the reader, starting its process when needed and asking once more after a death or a `missing` (E2, E3).
@@ -196,7 +218,7 @@ impl<'a> Job<'a> {
             content,
             newer_than,
             hold,
-            // A commit that isn't svapna's could be made to kill the reader, so it may not take memory down (N8, MR23).
+            // A commit that isn't svapna's could be made to kill the reader, so it may not take memory down (N8, MR28).
             counts: matches!(self.stance, Stance::Trusted | Stance::Untried),
             deadline: self.deadline,
             reply,
