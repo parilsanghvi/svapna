@@ -21,7 +21,7 @@ fn a2(t: &mut Files, change: impl FnOnce(&mut NodeFile)) {
     t.edit(A2_AT, change);
 }
 
-/// Every code of PR1 but `unreadable`, which no change can cause.
+/// Every code but `unreadable`, which no change can cause.
 pub const ROWS: &[(&str, Edit)] = &[
     ("duplicateId", |t| t.add("PB/bench/aaaaaaa2", n("Again"))),
     ("linkTargetMissing", |t| links_to(t, A2_AT, NOWHERE)),
@@ -112,6 +112,9 @@ pub const ROWS: &[(&str, Edit)] = &[
     }),
     ("duplicateRef", |t| {
         a2(t, |node| node.code_refs = vec![code_ref("src/a.ts"); 2]);
+    }),
+    ("codeRefNotFound", |t| {
+        a2(t, |node| node.code_refs = vec![code_ref("src/gone.ts")]);
     }),
     ("moreProblems", |t| {
         a2(t, |node| node.links = opens(vec![NOWHERE; 60]));

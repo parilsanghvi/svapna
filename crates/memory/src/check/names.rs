@@ -59,6 +59,12 @@ impl<'a> Names<'a> {
         names
     }
 
+    /// The files an id has in any `nodes/` or `bench/`.
+    pub(super) fn holding(&self, id: &NodeId) -> impl Iterator<Item = &'a MemoryPath> {
+        let paths = self.ids.get(id).into_iter().flatten().copied();
+        paths.filter(|path| path.kind() != PathKind::Tombstone)
+    }
+
     /// A scope's files, none when the tree doesn't have it.
     pub(super) fn folder(&self, scope: &Scope) -> &Folder<'a> {
         self.scopes.get(scope).unwrap_or(&self.none)

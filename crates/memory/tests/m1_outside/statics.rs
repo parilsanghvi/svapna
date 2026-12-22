@@ -68,9 +68,18 @@ fn t139_t140_no_call_deletes_a_ref_or_shows_a_diff() {
         "\"show\"",
         "\"--textconv\"",
         "\"reflog\"",
-        "\"symbolic-ref\"",
     ] {
         assert_eq!(holding(word), Vec::<String>::new(), "{word}");
+    }
+    // Only M2's resolver, which reads a user's checkout, asks what a symbolic ref names.
+    let names = |text: &str| text.matches("\"symbolic-ref\"").count();
+    for (path, text) in sources() {
+        let reads = if path.ends_with("resolve/git.rs") {
+            text.matches("&[\"symbolic-ref\", \"-q\", ").count()
+        } else {
+            0
+        };
+        assert_eq!(names(&text), reads, "{}", path.display());
     }
 }
 

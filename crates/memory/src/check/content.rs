@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use crate::check::found::{Finding, Found, Rule};
-use crate::check::refs::{branch_ok, commit_ok, path_ok};
+use crate::check::refs::{MAX_BRANCH, MAX_PATH, MAX_SYMBOL, branch_ok, commit_ok, path_ok};
 use crate::check::secrets::Secrets;
 use crate::check::{Detail, Record};
 use crate::layout::{MemoryPath, PathKind, Scope};
@@ -16,7 +16,7 @@ const MAX_BODY: usize = 3_000;
 const MAX_OPENS: usize = 20;
 const MAX_CONFLICTS: usize = 10;
 const MAX_EVIDENCE: usize = 5;
-const MAX_REFS: usize = 10;
+pub(super) const MAX_REFS: usize = 10;
 
 /// How a string is checked.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -65,9 +65,9 @@ fn of_node(node: &NodeFile) -> Vec<Piece<'_>> {
         let symbol = code_ref.symbol.as_ref();
         let branch = code_ref.branch.as_ref();
         let of_ref = [
-            Some(piece("path", Class::Named(300), &code_ref.path)),
-            symbol.map(|symbol| piece("symbol", Class::Said(100), symbol)),
-            branch.map(|branch| piece("branch", Class::Named(250), branch)),
+            Some(piece("path", Class::Named(MAX_PATH), &code_ref.path)),
+            symbol.map(|symbol| piece("symbol", Class::Said(MAX_SYMBOL), symbol)),
+            branch.map(|branch| piece("branch", Class::Named(MAX_BRANCH), branch)),
             Some(piece("commit", Class::Fixed, &code_ref.commit)),
         ];
         all.extend(at(n, of_ref.into_iter().flatten()));
@@ -109,7 +109,7 @@ fn at<'a>(
     })
 }
 
-/// Every rule here but SE; `secret_refs` are the new refs that name a secret file.
+/// Every rule here but SE; `secret_refs` are the new refs that name a secret file (CR2).
 pub(super) fn check<'a>(
     found: &mut Found<'a>,
     path: &'a MemoryPath,

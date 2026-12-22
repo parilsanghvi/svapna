@@ -6,9 +6,15 @@ use std::fmt;
 use svapna_store::ProjectId;
 
 use crate::node::CodeRef;
+use crate::text::{TextKind, check_text};
+
+/// The most characters of each field (SZ1).
+pub(super) const MAX_PATH: usize = 300;
+pub(super) const MAX_SYMBOL: usize = 100;
+pub(super) const MAX_BRANCH: usize = 250;
 
 words! {
-    /// Why a code ref couldn't be checked (GR6).
+    /// Why a code ref couldn't be checked (GR6, ST6).
     Unchecked {
         /// The project has no folder or no git repo.
         NoCheckout = "noCheckout",
@@ -28,8 +34,14 @@ words! {
         PartialClone = "partialClone",
         /// The ref itself breaks a rule (GR11).
         Invalid = "invalid",
+        /// The repo's git data leads somewhere svapna doesn't follow (GR3).
+        NotLocal = "notLocal",
         /// git failed.
         GitFailed = "gitFailed",
+        /// Its branch is gone and there is no default one to look at instead (ST3).
+        NoDefaultBranch = "noDefaultBranch",
+        /// Its commit isn't in this checkout, so there is no file to search (ST6).
+        CommitMissing = "commitMissing",
     }
 }
 
@@ -60,6 +72,13 @@ impl RefResults {
         self.0.entry(project).or_default().insert(code_ref, result);
     }
 
+    /// Adds the results of another project of the same write.
+    pub fn extend(&mut self, more: Self) {
+        for (project, results) in more.0 {
+            self.0.entry(project).or_default().extend(results);
+        }
+    }
+
     /// The result of a ref; `None` when it wasn't checked.
     #[must_use]
     pub fn get(&self, project: &ProjectId, code_ref: &CodeRef) -> Option<RefResult> {
@@ -74,6 +93,31 @@ impl fmt::Debug for RefResults {
     }
 }
 
+/// Whether a ref breaks no rule of its own, so git may be asked about it (GR11).
+pub(crate) fn is_sound(code_ref: &CodeRef) -> bool {
+    let CodeRef {
+        path,
+        symbol,
+        branch,
+        commit,
+    } = code_ref;
+    let symbol_ok = |symbol: &str| !symbol.trim().is_empty() && fits_line(symbol, MAX_SYMBOL);
+    path_ok(path)
+        && fits_line(path, MAX_PATH)
+        && commit_ok(commit)
+        && symbol.as_deref().is_none_or(symbol_ok)
+        && branch.as_deref().is_none_or(is_branch)
+}
+
+/// Whether a branch may be named so in a code ref (CR3, SZ1, TX).
+pub(crate) fn is_branch(name: &str) -> bool {
+    branch_ok(name) && fits_line(name, MAX_BRANCH)
+}
+
+fn fits_line(text: &str, limit: usize) -> bool {
+    text.chars().count() <= limit && check_text(text, TextKind::Line).is_ok()
+}
+
 /// CR2's form, which leaves no absolute, drive, UNC, device or stream path.
 pub(super) fn path_ok(path: &str) -> bool {
     !path.contains(['\\', ':'])
@@ -82,7 +126,7 @@ pub(super) fn path_ok(path: &str) -> bool {
             .all(|part| !matches!(part, "" | "." | "..") && !part.eq_ignore_ascii_case(".git"))
 }
 
-pub(super) fn commit_ok(commit: &str) -> bool {
+pub(crate) fn commit_ok(commit: &str) -> bool {
     matches!(commit.len(), 40 | 64)
         && commit
             .bytes()
