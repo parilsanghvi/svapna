@@ -282,12 +282,12 @@ fn described(changes: &[Change], mut trailers: Trailers) -> Result<Trailers, Mem
         let put: BTreeSet<_> = of_kind(PathKind::Node, true).collect();
         let lifted: BTreeSet<_> = of_kind(PathKind::Tombstone, false).collect();
         let single = of_kind(PathKind::Node, true).count() == 1;
+        if lifted.is_empty() && !single {
+            return invalid("a restore must remove a tombstone or put exactly one node");
+        }
         let mut restored: Vec<_> = put.intersection(&lifted).copied().cloned().collect();
         if restored.is_empty() && single {
             restored.extend(put.into_iter().cloned());
-        }
-        if restored.is_empty() {
-            return invalid("a restore must bring back a deleted node or put exactly one");
         }
         trailers.restored = restored;
     }
