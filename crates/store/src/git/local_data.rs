@@ -104,6 +104,41 @@ pub(super) fn is_nested_local(folder: &Path, top: &Path) -> bool {
         .is_ok()
 }
 
+/// The checks behind the junctions of one checkout, for one walk (P2.2 N1).
+pub(super) struct Behind<'a> {
+    top: &'a Path,
+    look: Look<'a>,
+}
+
+impl<'a> Behind<'a> {
+    /// `None` when `top` can't be told as an absolute path.
+    pub(super) fn new(top: &'a Path) -> Option<Self> {
+        let mut look = Look::new(&HARNESS_KEYS, false);
+        look.give(&absolute(top).ok()?);
+        Some(Self { top, look })
+    }
+
+    /// Whether the link leads somewhere local, and so does a repo directly behind it; only a junction is judged.
+    pub(super) fn is_local(&mut self, link: &Path) -> bool {
+        self.check(link).is_ok()
+    }
+
+    fn check(&mut self, link: &Path) -> Result<(), Stop> {
+        let link = absolute(link)?;
+        match fsinfo::entry_info(&link) {
+            Ok(info) if info.reparse_tag == Some(JUNCTION) => {}
+            Ok(_) => return Ok(()),
+            Err(e) if is_missing(&e) => return Ok(()),
+            Err(_) => return Err(Stop),
+        }
+        self.look.budget = BUDGET;
+        if self.look.land(&link)?.is_none() || !exists(&link.join(MARKS[0]))? {
+            return Ok(());
+        }
+        Look::new(&HARNESS_KEYS, false).all(&link.join(MARKS[0]), &[&link, self.top])
+    }
+}
+
 /// Whether [`is_local`] holds for every git folder a call run in `folder` may find, from the folder up to its drive's root; `worktrees` adds where the repo says its linked worktrees are (P2.2 G2).
 pub(super) fn is_found_local(folder: &Path, worktrees: bool) -> bool {
     all_found(folder, worktrees).is_ok()

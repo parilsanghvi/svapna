@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io;
+use std::os::windows::fs::FileTypeExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -9,7 +10,7 @@ use std::time::Instant;
 
 use svapna_winsys::fsinfo;
 
-use super::local_data;
+use super::local_data::{self, Behind};
 use super::run::{Cancel, GitFail};
 
 const THREADS: usize = 4;
@@ -29,7 +30,7 @@ struct Walk<'a> {
     changed: Condvar,
 }
 
-/// Checks the git data of every repo nested below `top`, never following a link; `top`'s own is each call's to check.
+/// Checks the git data of every repo nested below `top`, never following a link but looking one step behind each junction; `top`'s own is each call's to check.
 /// # Errors
 /// `NotLocal` when one leads elsewhere or that can't be told; `Cancelled`; `Timeout` at the deadline.
 pub fn check_nested(
@@ -71,8 +72,9 @@ impl Walk<'_> {
     }
 
     fn work(&self) {
+        let mut behind = Behind::new(self.top);
         while let Some(folder) = self.next() {
-            let below = self.visit(&folder);
+            let below = self.visit(&folder, behind.as_mut());
             let mut queue = self.lock();
             queue.busy -= 1;
             match below {
@@ -108,7 +110,11 @@ impl Walk<'_> {
     }
 
     /// The folders directly in `folder`, its own repo checked.
-    fn visit(&self, folder: &Path) -> Result<Vec<PathBuf>, GitFail> {
+    fn visit(
+        &self,
+        folder: &Path,
+        mut behind: Option<&mut Behind<'_>>,
+    ) -> Result<Vec<PathBuf>, GitFail> {
         if self.cancel.is_some_and(Cancel::is_cancelled) {
             return Err(GitFail::Cancelled);
         }
@@ -132,6 +138,11 @@ impl Walk<'_> {
                 self.check(folder)?;
             } else if kind.is_dir() {
                 below.push(folder.join(entry.file_name()));
+            } else if kind.is_symlink_dir() {
+                let link = folder.join(entry.file_name());
+                if !behind.as_mut().is_some_and(|b| b.is_local(&link)) {
+                    return Err(GitFail::NotLocal);
+                }
             }
         }
         Ok(below)
