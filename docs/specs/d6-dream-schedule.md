@@ -18,7 +18,7 @@ D6 builds the frame. The steps inside it (reading, debating, scoring, building) 
 
 ## Start-up (ST)
 
-- **ST1** The pipe, the chats and the resumes don't wait (M4 UP1). Once memory's own start steps have ended (M1 K), a worker calls D1's `recover()`. No dream, memory write or chat delete comes before its first answer. A failure stops dreams and nothing else.
+- **ST1** The pipe, the chats and the resumes don't wait (M4 UP1). Once memory's own start steps have ended (M1 K), a worker calls D1's `recover()`. No dream, memory write or cleaning after a chat delete comes before its first answer. The chat itself is deleted at once (D10a CD4). A failure stops dreams and nothing else.
 - **ST2** The worker calls it again after each later change of memory's state, and before each run. M1's listener itself never calls D1 (D1 C2).
 - **ST3** `trim(now)` is called once after each finished run.
 
@@ -137,7 +137,7 @@ Everything runs on the injected clock and with scripted facts and answers. No li
 - **D6-A6 Shares.** Reading stops at two thirds, and its leftover goes to the debates.
 - **D6-A7 Tier.** Two refusals then success, three refusals, refusals that aren't in a row, flex not offered, an answer from the standard tier although flex was asked for.
 - **D6-A8 No.** With `dreams.enabled` unset, `false` or damaged, no code path makes a call, `/dream now` included.
-- **D6-A9 Start order.** The pipe answers while `recover()` still runs; a dream, a memory write and a chat delete wait for its first answer.
+- **D6-A9 Start order.** The pipe answers while `recover()` still runs; a dream, a memory write and the cleaning after a chat delete wait for its first answer; the chat itself goes at once.
 - **D6-A10 Windows.** On a real PC: the power request shows in `powercfg /requests` while a run works and is gone in a pause. The Run value comes and goes with the setting, a disabled one stays disabled, and a login shows no window.
 - **D6-A11 Trial.** After three trial nights the real `memory.git` and `dreams\` are byte-identical, and a candidate from night one has gained a second source by night three.
 - **D6-A12 Quit.** Quit during a run, and during its commit, ends the daemon within 5 seconds, and the next daemon never overlaps it.

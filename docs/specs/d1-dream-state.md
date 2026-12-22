@@ -56,7 +56,7 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
   | nothing, or only a temporary file of `meta.json` | leftovers of a cut `begin`: the folder is removed |
   | anything else | `unavailable { damaged { path } }`, and it is left: it may hold paid answers |
 
-- **R4 Traces.** `observations.jsonl` and `debates.jsonl` are append-only JSONL (P1.2 R1 to R4). They hold each model answer once it is whole, so a resumed run doesn't pay for it again. Each line has a `key` chosen by the caller. `stored(key)` returns the first line with that key. Their other fields belong to D4 and D5.
+- **R4 Traces.** `observations.jsonl` and `debates.jsonl` are append-only JSONL (P1.2 R1 to R4). They hold each model answer once it is whole, so a resumed run doesn't pay for it again. Each line has a `key` chosen by the caller, and `chats`, the ids of the chats it rests on (D10a CD3). `stored(key)` returns the first line with that key. Their other fields belong to D4 and D5.
 - **R5 Trimming.** `trim(now)` works on runs that ended 90 or more calendar days ago. It deletes `observations.jsonl` and `debates.jsonl` with their `.torn` files, and keeps `meta.json`, `note.json` and `applied`. The time is `at` in `applied` or in `ended`. An open run is never trimmed. D6 calls it.
 
 ## The ledger (L)
@@ -119,7 +119,7 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
 
 ## Recovery (X)
 
-- **X1 When.** `recover()` runs at daemon start, after memory's own repair (M1 K) and before any dream, memory write or chat delete. The pipe, the chats and the tasks don't wait for it. D6 ST wires this. When memory later leaves `unavailable` or `held`, M1's listener only sets a flag, and `recover()` runs before D1's next change (X4). Memory writes don't wait for it: `find_run` still finds the commit after later writes.
+- **X1 When.** `recover()` runs at daemon start, after memory's own repair (M1 K) and before any dream, memory write or cleaning after a chat delete. The pipe, the chats and the tasks don't wait for it. D6 ST wires this. When memory later leaves `unavailable` or `held`, M1's listener only sets a flag, and `recover()` runs before D1's next change (X4). Memory writes don't wait for it: `find_run` still finds the commit after later writes.
 - **X2 Did it happen?** For the run in doubt:
   - `memory` is false: yes, also while memory is `unavailable`, since no fact about memory is needed. The rename of `result.json` was its commit point.
   - `memory` is true: yes, if `find_run` (MA3) finds a commit of this run between memory's trusted commit and `base`. A "no" counts only while memory is `ok` and M1 has no `pending` entry (MA5). While memory is `held`, the outside change may sit on top of the dream's commit, so only a "yes" counts.
