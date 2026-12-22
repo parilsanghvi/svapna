@@ -49,6 +49,9 @@ pub const CLOSED_NOTE: &str = "[svapna harness note, not from the user] The user
 /// The note stored when the user discards a task's changes (P2.5 Q7).
 pub const DISCARDED_NOTE: &str = "[svapna harness note, not from the user] The user discarded the previous task's changes; the files are back as they were when that task started. Read before you edit.";
 
+/// The note before an onboarding run's last call (O7 R7).
+pub const ONBOARDING_LAST_CALL_NOTE: &str = "[svapna harness note, not from the user] This is your last turn in this run. Call propose_project_config now with what you know so far; nothing else runs in this turn.";
+
 /// How every harness note begins (H1).
 pub const HARNESS_NOTE_PREFIX: &str = "[svapna harness note, not from the user]";
 
@@ -267,6 +270,12 @@ impl ChatHistory {
     #[must_use]
     pub fn auto(&self) -> &crate::auto::AutoBook {
         &self.auto
+    }
+
+    /// The task's gate runs from the same records (O3 R5).
+    #[must_use]
+    pub fn gate(&self) -> &crate::gate::GateBook {
+        self.tail.gate()
     }
 
     fn close_model(&mut self) {

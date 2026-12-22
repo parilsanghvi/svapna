@@ -16,7 +16,7 @@ pub(crate) struct NormPath {
 }
 
 /// The comparison form of one component: lower-cased, trailing dots and spaces already stripped (H20).
-fn key_of(comp: &str) -> String {
+pub(crate) fn key_of(comp: &str) -> String {
     comp.to_lowercase()
 }
 
@@ -26,7 +26,7 @@ pub(crate) const fn is_sep(c: char) -> bool {
 }
 
 /// A component as Windows stores it: trailing dots and spaces stripped.
-fn trimmed(comp: &str) -> &str {
+pub(crate) fn trimmed(comp: &str) -> &str {
     comp.trim_end_matches([' ', '.'])
 }
 

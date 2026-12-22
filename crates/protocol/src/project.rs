@@ -159,7 +159,7 @@ pub enum InvalidParamsReason {
     NotOffered,
     /// `rules.remove`: the id is not an allow rule in the project's rules file (P2.4 AU3).
     UnknownRule,
-    /// `rules.acknowledge`: the file's hash is no longer the one given (P2.4 R7).
+    /// `rules.acknowledge`, `projectConfig.*`: the file's hash is not the one given (P2.4 R7, O1 W4, P3).
     HashMismatch,
     /// `task.*`: the chat has no open task (P2.5 X5).
     NoOpenTask,
@@ -173,9 +173,11 @@ pub enum InvalidParamsReason {
     ReadOnly,
     /// `task.bringBack`: the chat has no finished task waiting to be brought back (P2.8 H3).
     NoTaskToBringBack,
+    /// `gate.answer`: the card is not the chat's pending one (O3 P4).
+    UnknownCard,
     /// `autoNotice.acknowledge`: the version is not the current notice's (A3 M5).
     StaleNotice,
-    /// `autoNotice.acknowledge`: no project has that id (A3 M5).
+    /// `autoNotice.acknowledge`, `projectConfig.*`: no project has that id (A3 M5, O1 P5).
     UnknownProject,
     /// `chat.setMode` to `auto`: the project hasn't acknowledged the current notice (A3 M7).
     NoticeNotAcknowledged,
@@ -183,6 +185,16 @@ pub enum InvalidParamsReason {
     AutoUnavailable,
     /// `permission.scriptText`: no kept script for that prompt and path (A3 S8).
     UnknownScript,
+    /// `projectConfig.set`: the config changed outside the app and waits for an acknowledge (O1 W3).
+    ConfigHeld,
+    /// `projectConfig.set`, `projectConfig.acknowledge`: the config file can't be used (O1 W3, P3).
+    ConfigUnreadable,
+    /// `projectConfig.set`: a value breaks a rule, named in `data.field`, or the file would be over 1 MiB (O1 W5).
+    InvalidConfig,
+    /// The chat is an onboarding chat, which takes no message, mode or task action (O7 H3 to H5).
+    OnboardingChat,
+    /// `onboarding.start`: the project already has an active onboarding chat (O7 G2).
+    OnboardingRunning,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).
@@ -202,6 +214,9 @@ pub struct InvalidParamsData {
     /// What failed, for `commitFailed` and `discardFailed` (P2.5 C5, X5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// The first failing field, for `invalidConfig` (O1 W5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
 }
 
 /// Why a store file could not be used, in a -32010 answer (S43).

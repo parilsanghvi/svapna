@@ -11,6 +11,14 @@ No Rust or TypeScript file was read. Under `crates/` only the folder names of `c
 - **O3-P1: (a).** O1 I3 gains `gateConfigChanged: bool`, which `set` computes (W3). This is what T-O3-83 already tested; its tag is dropped.
 - **AGY-O3-P1: (b).** When an elevated daemon is the only A3 D1 cause, U2's unknown-script stop still applies; with any other cause it doesn't (U1). T-O3-74 was written to the old text (a) and is rewritten to (b), and gets a row for elevated plus another cause.
 
+**Automated for PR1 (19 Dec), with Fable's rulings on the coder's choices** (`E:\svapna-scratch\v2-plans\fable-v23-code.md`). Changed here: T-O3-05 (a task with no gate run stores exactly `{ ran: false }`), 10 and 86 (`startedAt` is a fourth stored-only field of `gateStarted`), 16 and 22 (the runner's timer isn't on an injected clock, so the timeout rows run on the real one), 22 (a check that never started has no output part), 25 (U+200B is neither a control nor a bidi character), 54 (the diagnostics line counts the locks), 56 (the rebuilt failure's text), 83 (`configBaseline`), and 26 (F7's reminder). `changedByChecks` entries are `{ path, status }`.
+
+Until SEAM-GIT and the named kill points reach a daemon in the test process, a git failure is made with a lock file (the kept index's for T0 and T1, the clone's branch's for the commit), and a kill point is a home cut back to the record it names.
+
+**Automated for PR2 (20 Dec).** Changed here: T-O3-29 (the request's flag is `no_tool_calls`), 37 (the rows run at the same time and share one 30 s watch), 48 and 97 (a staging is held by a large sparse file, not SEAM-GIT), and 91 (the protocol version). Still waiting for a seam or a later package: T-O3-35's `workspaceBusy` row, 48 b (O5's call) and c (a hold between `gateStarted` and the first check), and 52's `k1Start` row; 52's plan-call row covers M4.
+
+**Automated for PR3 (20 Dec).** T-O3-63 to 75, the PR3 rows of 14, 19, 20, 48 a, 53, 57 and 81, and two new cases for U2's later text: 98 (a path the engine refuses or can't follow) and 99 (the engine fails). Changed here: 63 gets rows for a command that isn't fully parsed and for an interpreter named by its full path (Paril, 20 Dec); 82 is retired, replaced by 20 and 63. The stored `stop` also carries the prompt's `reasons`, `alwaysAllow` is `null`, and a `ScriptView` names a file of the clone by its full path. Waiting for O6: 72's FF row, whose input is checked through H3's list of denied layers instead.
+
 ## Conventions used by every case
 
 ### Where a case runs
@@ -42,7 +50,7 @@ A case's last line, **Runs:**, gives its tags.
 Names are placeholders; automation maps them to the real ones without changing a case.
 
 - Agent: `gate::run(ctx) -> GateOutcome` called from `Run::finish`; `gate::layer5(ctx) -> Layer5Answer` and `gate::layer5_will_run(snapshot) -> bool` (H1); `gate::floor_inputs(ctx) -> FloorInputs` handed to `gate::floor_hook` (H3); `gate::cut_output(model_copy) -> String` (F2); `gate::display(result) -> String` (F4); `gate::allowance(records, task) -> (failed_runs, allowance)` (E1, E2); `gate::task_gate(runs) -> Option<TaskGate>` (P2).
-- Records (D): `gateStarted { taskId, run, callId }` plus stored-only `configHash`, `gateRetries`, `escalation`; `gateProgress { taskId, run, layer, name?, index?, count? }`; `gateFinished { taskId, run, result, layers, failed? }`; `gateCard { taskId, cardId, failedRuns, allowance, plan? }`; `gateCardAnswered { cardId, answer }`; log `{ type: "gateCheck", taskId, run, layer, name, outcome, exitCode, timedOut, stopped, leftoversStopped, shell, durationMs, output }`; `tasks.jsonl` `configEdited { taskId, at, edit, hash?, gateChange? }`; the start record's `configHash`, `configState`; the `finished` record's `gate { ran, runs, failedRuns, allowance, changedByChecks, surface, testFilesAtStart, cardAnswers }`.
+- Records (D): `gateStarted { taskId, run, callId }` plus stored-only `configHash`, `gateRetries`, `escalation`, `startedAt`; `gateProgress { taskId, run, layer, name?, index?, count? }`; `gateFinished { taskId, run, result, layers, failed? }`; `gateCard { taskId, cardId, failedRuns, allowance, plan? }`; `gateCardAnswered { cardId, answer }`; log `{ type: "gateCheck", taskId, run, layer, name, outcome, exitCode, timedOut, stopped, leftoversStopped, shell, durationMs, output }`; `tasks.jsonl` `configEdited { taskId, at, edit, hash?, gateChange? }`; the start record's `configHash`, `configState`; the `finished` record's `gate { ran, runs, failedRuns, allowance, changedByChecks, surface, testFilesAtStart, cardAnswers }`.
 - Wire (P): `taskFinished { …, checks: "ran" | "noneRan", gate?: TaskGate }`; `TaskGate { runs, failedRuns, last, layers, changedByChecks, surface }`; `GateLayer { layer, state, reason?, checks }`; `GateCheck { name, result, exitCode?, durationMs }`; `gate.answer { chatId, cardId, answer }`; `permissionAsked.gateCheck?: { layer, name }`; `HarnessNoteKind::{gateRetry, planRequest}`.
 - Provider: `CallRequest.tool_calls: ToolCalls::{Allowed, None}` (the new no-tool-calls mode, E5); `FakeProvider` records it per request.
 - O0-P's texts as constants the tests import, never retyped: **TXT-HELD** (B4's result), **TXT-CANCEL** (M2's `ok` result), **TXT-CUTOFF** (R2's result), **TXT-PLANREQ** (the `planRequest` note), **TXT-RETRY** (the `gateRetry` note), **TXT-L5LINE** and **TXT-HELDLINE** (F4's own lines). P1.5's "interrupted by the user" and P2.5's `NOT_RUN_FINISHING` are imported the same way.
@@ -140,7 +148,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 **T-O3-05 No changes, no gate (O3-A1)**
 - Verifies: B3, P2.5 C4, O3-A1, Z18.
 - [I] git, GB. `CFG(test=[mk(x)], constraint=[mk(y)])`. Rows: a. TASK0. b. the agent edits `src/a.txt` then puts it back byte for byte before `fin`. c. the agent commits an edit and then reverts it with two `sh("git commit …")` calls, so `HEAD` moved but the tree equals S. d. the agent writes only `build/out.o` (ignored).
-- Expected each: no `MK\x`, no `MK\y`; no `gateStarted`, `gateProgress` or `gateFinished`; `finish_task` gets P2.5 F4's "nothing had changed" result; `taskFinished.checks` `noneRan`, no `gate`; the mirror's `gate.ran` false with `runs` empty; TIP = S.
+- Expected each: no `MK\x`, no `MK\y`; no `gateStarted`, `gateProgress` or `gateFinished`; `finish_task` gets P2.5 F4's "nothing had changed" result; `taskFinished.checks` `noneRan`, no `gate`; the mirror's `gate` is exactly `{ ran: false }` (D5, D7); TIP = S.
 - Runs: [I].
 
 **T-O3-06 T0 is staged in the kept index with K1's rule (Z4)**
@@ -175,7 +183,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 **T-O3-10 One snapshot per run; `gateStarted` first (Z12)**
 - Verifies: B6, D2, Z12, R5.
 - [I] git, GB. `CFG(test=[wait(w), mk(b)], gateRetries=2, escalation=ask)`. While `w` waits, the app sets `CFG(test=[mk(z)], gateRetries=0, escalation=showPlan)`. Expected: after `go`, `mk(b)` runs and `mk(z)` doesn't (this run's snapshot); the next run uses the new config.
-- [I] `gateStarted` is the first record of the run: no `gateProgress`, `gateCheck` log line or check process before it (SEAM-HOLD-G `afterGateStarted`: no marker exists yet). Its stored line holds `configHash` (O1 H1's hash of the bytes the run used), `gateRetries` and `escalation`; `chat.get` and the wire event carry only `{ taskId, run, callId }`.
+- [I] `gateStarted` is the first record of the run: no `gateProgress`, `gateCheck` log line or check process before it (SEAM-HOLD-G `afterGateStarted`: no marker exists yet). Its stored line holds `configHash` (O1 H1's hash of the bytes the run used), `gateRetries`, `escalation` and `startedAt`; `chat.get` and the wire event carry only `{ taskId, run, callId }`.
 - [I] Allowance from `gateStarted`, not the config: `CFG(test=[fail], gateRetries=1)`; run 1 fails and goes back; the app sets `gateRetries=5`; run 2 fails: its allowance is 5 (the failing run's), so it goes back. Then the app sets `gateRetries=0`; run 3 fails: allowance 0, card (E2 reads the failing run's knob).
 - [I] An outside edit during the run (OUT while `w` waits): the run finishes on its snapshot; the next `finish_task` meets the held config (T-O3-08).
 - Runs: [I].
@@ -232,10 +240,9 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O3-16 The time limit (O3-A8)**
 - Verifies: C5, C6, S10, P2.3 T1, T2.
-- [I] git, GB, FC driving the runner's timer. `timeoutMinutes = 1`, check `slp(300)`: when FC passes 60 s the job is killed; `GateCheck.result: "timedOut"` with no exit code; the log line has `timedOut: true`; the agent's result says it timed out after 1 minute (F1); at FC 59 s nothing has been killed.
-- [I] `shell.max_timeout_seconds = 2`, `timeoutMinutes = 1`, check `slp(5)` (real 5 s sleep, FC not driving): it passes. The limit is not cut to 2 s.
-- [I] `timeoutMinutes = 60` with `shell.max_timeout_seconds` at its default 600: the runner's limit is 3,600 s (FC at 3,599 s: still running; at 3,600 s: killed).
-- [L-OD] GB. The real timer, no FC: `timeoutMinutes = 1`, `slp(300)`: timed out, with a measured duration of at least 60 s and under 180 s **(timing)**; no `sleep` of the lab alive afterwards.
+- [L-OD] git, GB, the real timer (the runner has no injected clock). `timeoutMinutes = 1`, a check that leaves `.git/HEAD.lock` and a `sleep 300`, prints `partial` and waits: `GateCheck.result: "timedOut"` with no exit code and a duration of at least 60 s and under 180 s **(timing)**; the log line has `timedOut: true`; the agent's result says the check was stopped at its time limit of 1 minutes, then `partial` (F1); no `sleep` of the lab is alive and the lock is gone (R1).
+- [I] `shell.max_timeout_seconds = 2`, `timeoutMinutes = 1`, check `slp(5)`: it passes. The limit is not cut to 2 s.
+- [R] `timeoutMinutes = 60` with `shell.max_timeout_seconds` at its default 600: the runner's limit is 3,600 s. Only a review item: with no injected clock it would take the hour.
 - Runs: [I] + [L-OD].
 
 **T-O3-17 Pass and fail by exit code**
@@ -261,7 +268,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 **T-O3-20 The mode is read as each check starts**
 - Verifies: C9, A3 M9.
 - [I] git, GB, SPY-SHELL environment. CK, `CFG(test=[wait(w), envc])`. While `w` runs, `chat.setMode acceptEdits`. Expected: `w`'s environment is Ask's; `envc` runs with Accept edits' (the same set, read at its start: SEAM-ENGINE-LOG shows the mode read at `envc`'s start is `acceptEdits`).
-- Auto switches are T-O3-79 (after PR3) and T-O3-82 (before PR3).
+- [I] CK, two checks, the second one's script changed by the agent: `chat.setMode auto` while the first runs. The first ends as usual, and the second asks as T-O3-63 says (C9).
 - Runs: [I].
 
 **T-O3-21 One `gateCheck` log record per attempted check**
@@ -279,10 +286,10 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 **T-O3-22 What the agent gets (O3-A7)**
 - Verifies: F1, F3, O3-A7.
 - [I] git, GB. `CFG(test=[ex(3)])`: `finish_task`'s result is `error`, naming layer `tests`, the check's name and exit code 3, then the cut output; it doesn't hold the command (NC).
-- [I] `CFG(constraint=[slp(300)])` with `timeoutMinutes=1` on FC: names layer `constraints` and "timed out after 1 minute", no exit code.
-- [I] T-O3-14 c's folder: names why it couldn't start, no exit code, `(no output)`.
-- [R] The result's wording is O0-P's: the test pins the text by importing O0-P's template, filled with these fields.
-- Runs: [I] + [R].
+- [L-OD] A timed-out constraint (T-O3-16's heavy row): names layer `constraints` and "was stopped at its time limit of 1 minutes", no exit code. [U] The same text over each outcome.
+- [I] T-O3-14 c's folder: names why it couldn't start, with no exit code and no output part (O0-P: only a check that ran has one).
+- The result's wording is O0-P's: the tests pin it as literal text.
+- Runs: [I] + [U] + [L-OD].
 
 **T-O3-23 The output cut at its edges (O3-A7)**
 - Verifies: F2, S11, N7, P2.3 O2, O4.
@@ -301,7 +308,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O3-25 The tool line**
 - Verifies: F4, Z20, P2.3 R1.
-- [U] `display` for a failed check named `unit tests`: `checks failed: unit tests`. Names of 60 and 61 characters: whole, then cut to 60. A name with a TAB, U+202E and U+200B: each shown as a space.
+- [U] `display` for a failed check named `unit tests`: `checks failed: unit tests`. Names of 60 and 61 characters: whole, then cut to 60. A name with a TAB, U+202E and U+2066: each shown as a space (F4: control and bidi characters; U+200B is neither and stays).
 - [U] A layer 5 `notDone` failure shows TXT-L5LINE; B4's result shows TXT-HELDLINE; neither starts with `checks failed:`.
 - [I] The stored `toolResult`'s display equals `display`'s output.
 - Runs: [U] + [I].
@@ -312,6 +319,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - [I] `gateRetries=2`, identical summaries: the third failure escalates (a card, `waiting`), never `repeatedToolFailure`.
 - [I] `gateRetries=5`, summaries `s1`, `s2`, `s3`: no K2 stop; the loop goes on.
 - [I] `gateRetries=5`, identical summaries, but the agent makes an `ok` edit between failures (`fin`, `ed`, `fin`, `ed`, `fin`, `ed`, `fin`): K2's count resets on each `ok` result (P1.4 K2 counts in a row), so no K2 stop; the 4th and 5th failures still go back.
+- [I] F7 (O0-P 3b; Fable, 19 Dec): a failed run, then a turn that changes files and ends with no `finish_task`: no reminder, the run ends `waiting`. A later message's run of the same task with changes, no `finish_task` and no failure still gets its one reminder.
 - Runs: [I].
 
 ---
@@ -334,8 +342,8 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 **T-O3-29 Escalation `showPlan`: the request (O3-A13)**
 - Verifies: E5, N10, Z19, O3-Q11, O3-A13.
 - [I] git, GB, FP over FT. `CFG(test=[fail], gateRetries=0, escalation=showPlan)`, TASK; FP answers the plan call `text("plan: fix x")`.
-- Expected for the plan request against the previous agent request: the model and `systemInstruction` bytes equal; `tools` bytes equal; the body adds `toolConfig: { functionCallingConfig: { mode: "NONE" } }` and nothing else outside `contents`; FP recorded `ToolCalls::None`; `contents` is the previous request's plus the `finish_task` call, its failure result, the trailing calls' `notRun` results, then the `planRequest` note with TXT-PLANREQ, last. The note is stored before the call (MSG: `harnessNote { kind: "planRequest" }` precedes the request's send).
-- [U] `request_body` with `ToolCalls::None` and the same `tools`: byte-equal to the `ToolCalls::Allowed` body except the added `toolConfig`. The `countTokens` body for the same request carries the same `toolConfig` (or, if the live check below finds `countTokens` refuses it, omits only it).
+- Expected for the plan request against the previous agent request: the model and `systemInstruction` bytes equal; `tools` bytes equal; the body adds `toolConfig: { functionCallingConfig: { mode: "NONE" } }` and nothing else outside `contents`; the call's `CallRequest.no_tool_calls` is true; `contents` is the previous request's plus the `finish_task` call, its failure result, the trailing calls' `notRun` results, then the `planRequest` note with TXT-PLANREQ, last. The note is stored before the call (MSG: `harnessNote { kind: "planRequest" }` precedes the request's send).
+- [U] `request_body` with `no_tool_calls` and the same `tools`: byte-equal to the body without it except the added `toolConfig`. The `countTokens` body for the same request carries the same `toolConfig` (or, if the live check below finds `countTokens` refuses it, omits only it).
 - [R] Before PR2: a live check (outside the test suite, by hand) that Gemini's `countTokens` accepts `toolConfig`; the PR records the answer (Z19).
 - Runs: [I] + [U] + [R].
 
@@ -397,9 +405,9 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O3-37 Nothing in the check's job writes after T1 (K1's forms)**
 - Verifies: T1, Z3, S23, N6, P2.3 X11, O3-A11.
-- [L] GB, ND, PS, on the Dev Drive. For each K1 writer form (`bgBash`, `bgNode`, `bgPs`, `bgCmd`, `delay`, `all`) as the only check, repeated 5 times each: after the gate closes the task,
-  - the commit's tree holds `pre-<form>.txt`, `bg-<form>.log` and `tracked-<form>.txt` exactly as they were when the check's runner returned (S0, snapshotted at SEAM-HOLD-G `afterCheck#1`);
-  - a recursive watch on the clone (outside `.git`), started before the run, sees no event after `afterCheck#1` for 30 s, and a second snapshot S1 equals S0;
+- [L] GB, ND, PS, on the Dev Drive. For each K1 writer form (`bgBash`, `bgNode`, `bgPs`, `bgCmd`, `delay`, `all`) as the only check, repeated 5 times each, each form in its own chat and all at the same time; the check ends once its writers have written. After the gate closes the task,
+  - the commit's tree holds `pre-<form>.txt`, `bg-<form>.log` and `tracked-<form>.txt` exactly as they were when the check's runner returned (the commit's tree is a T1, and every file of the clone equals it once the task is closed);
+  - a recursive watch on the clone (outside `.git`), started before the run, sees no event after `afterCheck#1` for 30 s (the test takes two snapshots, 30 s apart, after the last run of every form, and they are equal);
   - no writer pid recorded by the form is alive at `afterCheck#1`; the `gateCheck` line has `leftoversStopped: true`; no line in `bg-<form>.log` is stamped after the runner returned; there is no `late.txt` (O3-A11).
 - [L-OD] The same 30 runs on an NTFS folder given by `O3_LAB_C` (K1 ran both drives).
 - Not a case: a writer started through WMI, Task Scheduler, a service or a COM broker is outside every job and can write on (K1 note 1); no case claims anything about it (Z3). T-O3-38 tests what S23 does promise there.
@@ -466,7 +474,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O3-48 Mark done during a gate prompt, layer 5 or between checks**
 - Verifies: M2, Z28, Z28a, R1, P2.4 A4.
-- [I] git, GB. Rows: a. CA, SEAM-PR `PR3`, a U2 prompt pending: the prompt is cancelled with `permissionCancelled`, then rows of T-O3-47. b. FL5 `hang`: FL5's future is dropped, `cancelled`, the close. c. SEAM-HOLD-G `afterGateStarted` (before any check): `cancelled` with `layers: []`. d. `afterT1`, before the guard: `cancelled`; K1 stages the work tree afresh (Mark done's staging, not T1). e. Mid-T1 staging (SEAM-GIT `hang=write-tree#2`, released after the request): the staging is finished or abandoned first, its tree is used nowhere (the commit's tree is K1's fresh staging, which includes a file the test wrote into the clone during the hang), then the M2 steps (Z28). T0's staging is outside M2: T-O3-97 (Z28a).
+- [I] git, GB. Rows: a. CA, SEAM-PR `PR3`, a U2 prompt pending: the prompt is cancelled with `permissionCancelled`, then rows of T-O3-47. b. FL5 `hang`: FL5's future is dropped, `cancelled`, the close. c. SEAM-HOLD-G `afterGateStarted` (before any check): `cancelled` with `layers: []`. d. `afterT1`, before the guard: `cancelled`; K1 stages the work tree afresh (Mark done's staging, not T1). e. Mid-T1 staging (the check leaves a 300 MB sparse file, so staging takes a second or more; the request comes once the check's log line is there): the staging is finished or abandoned first, its tree is used nowhere (the commit's tree is K1's fresh staging, which includes a file the test wrote into the clone during the hang), then the M2 steps (Z28). T0's staging is outside M2: T-O3-97 (Z28a).
 - Runs: [I].
 
 **T-O3-49 Mark done during a gate, then K1 fails**
@@ -503,10 +511,10 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 
 **T-O3-54 Stale git locks after a killed check, and before T1 (O3-A14)**
 - Verifies: R1, Z5, Z24, K2 (spike), P2.2 G4, N4.
-- [I] git, GB. For each lock `index.lock`, `HEAD.lock`, `config.lock`, `packed-refs.lock`, `refs/heads/svapna/x.lock`, `refs/tags/a/b.lock`, a check `lock(<p>)` killed three ways: Stop, a timeout (FC), Mark done. Expected each: the lock file is gone before any later tree or commit, after the job is empty (SEAM-HOLD-G shows the job's process count 0 when the delete happens); one diagnostics line names the lock; the next gate run (after Stop or timeout) passes and commits.
+- [I] git, GB. For each lock `index.lock`, `HEAD.lock`, `config.lock`, `packed-refs.lock`, `refs/heads/svapna/x.lock`, `refs/tags/a/b.lock`, a check `lock(<p>)` killed three ways: Stop, a timeout (FC), Mark done. Expected each: the lock file is gone before any later tree or commit, after the job is empty (SEAM-HOLD-G shows the job's process count 0 when the delete happens); one diagnostics line says how many were deleted; the next gate run (after Stop or timeout) passes and commits.
 - [I] (DM) `refs/heads/z.lock` made a symbolic link to `TR\outside\victim`: G4's check fails, nothing is deleted through the link, `victim` still exists, and the gate's next git step fails with G4's typed error (no silent success).
 - [I] Locks outside K2's closed list (`.git/shallow.lock`, `.git/logs/HEAD.lock`, `.git/objects/info/x.lock`) are left in place, and the commit still succeeds (SQ3, ruled test-only).
-- [I] Before T1 (Z24): a check that exits 0 after creating `.git/HEAD.lock`, and another that leaves a backgrounded `bash -c 'touch .git/refs/heads/y.lock; sleep 600' &` killed by P2.3 X11's wind-down: the cleanup runs once after the last check's job is empty and before T1 is staged (SEAM-HOLD-G `afterT1`: the locks are already gone), one diagnostics line names them, and the run passes and commits. With no lock present, the cleanup deletes nothing and writes no line.
+- [I] Before T1 (Z24): a check that exits 0 after creating `.git/HEAD.lock`, and another that leaves a backgrounded `bash -c 'touch .git/refs/heads/y.lock; sleep 600' &` killed by P2.3 X11's wind-down: the cleanup runs once after the last check's job is empty and before T1 is staged (SEAM-HOLD-G `afterT1`: the locks are already gone), one diagnostics line says how many, and the run passes and commits. With no lock present, the cleanup deletes nothing and writes no line.
 - [I] The cleanup before T1 runs only on a run whose layers finished without a failure (T1 is taken); after a failed run, locks a normally-exiting check left stay until the next kill or the next run's cleanup.
 - Runs: [I].
 
@@ -532,6 +540,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
   | `afterGateFinished` with `passed` | TXT-CUTOFF; the task stays open; a later `fin` commits once (R3) |
   | `afterTaskFinished`, `afterMirror` | P2.5 C7 completes the close |
 
+- The rebuilt failure (Fable, 19 Dec): the exit code, the time limit (from the duration, to the nearest minute, at least 1) or "could not start", then "svapna restarted before it could pass on the check's output, so it is not shown here.", with no output part; the run still counts as failed.
 - Expected throughout: ONE and CALLS hold; no check runs during repair (marker counts unchanged).
 - Runs: [K] + [IS].
 
@@ -589,6 +598,8 @@ All [I] cases here use SEAM-PR `PR3`, FJ-0 and SEAM-ELEV false unless a row says
 - [I] git, GB. CA, `CFG(test=[{ name: "t", command: "./scripts/test.sh CANARY-1" }])`. The agent edits `scripts/test.sh`, then `fin("x")`. Expected: before the script runs, `permissionAsked { callId: <finish_task's id>, tool: "run_shell", summary: "./scripts/test.sh CANARY-1" after O4 redaction, reasons: [unpinnedRun], scripts: [ScriptView with a diff against BASE], stop: { kind: "structural" }, offers: [allowOnce, deny], gateCheck: { layer: "tests", name: "t" } }`; FJ got no call; no `autoVerdict`; `pendingAskId` set (A3 P10).
 - [I] Allow once: A3 P5's re-check passes, the script runs held (a write to it from a test thread during the run fails with a sharing violation), `permissionAnswered.pins` holds it, and the next gate run doesn't ask.
 - [I] The baseline `scripts/test.sh` unchanged: no prompt.
+- [I] A command that isn't fully parsed (`bash ./scripts/test.sh $X`, A1 V2), script changed by the agent: asks with the script, is pinned by Allow once, and the next gate run doesn't ask.
+- [I] In such a command, an interpreter outside the clone named by its full path (Paril, 20 Dec): with `-m checks` there is no prompt and the check runs. Still asking: an interpreter inside the clone that Auto doesn't know, and the agent's changed script given to the outside interpreter.
 - Runs: [I].
 
 **T-O3-64 U2 decides from the report, not the verdict (Z6)**
@@ -714,12 +725,11 @@ All [I] cases here use SEAM-PR `PR3`, FJ-0 and SEAM-ELEV false unless a row says
 - [I] A layer skipped after a deny (T-O3-72): its checks' run files are still in FG's input.
 - Runs: [I].
 
-**T-O3-82 Before PR3: no check in an Auto chat (O3-A19)**
+**T-O3-82 Retired: no check in an Auto chat before PR3 (O3-A19)**
 - Verifies: U8, PR4, C9, N13, Z22.
-- [I] git, GB, SEAM-PR `pre-PR3`. CA, `CFG(test=[mk(x)])`, TASK: no `MK\x`, no gate event, `checks: "noneRan"`, the close as P2.5 C1.
-- [I] CK, `CFG(test=[wait(w), mk(b)])`; while `w` runs, `chat.setMode auto`: `w` finishes; `mk(b)` never starts; `gateFinished stopped`; no retry counted; `finish_task` gets INT-U and the run stops `userStopped`, as R1 does (SQ12, ruled test-only).
+- Pinned PR4's rule while only PR1 and PR2 were on main. With PR3, checks run in Auto: T-O3-63 to 75 and 20 replace it.
 - [R] The PR3 that retires these cases merges after O8's bump-and-copy PR or in one stack with it.
-- Runs: [I] + [R].
+- Runs: [R].
 
 **T-O3-83 Config-edit facts (O3-A20)**
 - Verifies: W3, Z8, Z9, Z10, O4 E1 to E5, O1 I3.
@@ -728,7 +738,7 @@ All [I] cases here use SEAM-PR `PR3`, FJ-0 and SEAM-ELEV false unless a row says
 - [I] `outside`: an outside edit, then ACK: `configEdited { edit: "outside" }`. A hold present when the task started, then ACK during the task: no `outside` record. An outside edit found by a read (`projectConfig.get`) during the task: `outside`.
 - [I] Every chat of the project with an open task gets the record, a chat not loaded included (its `tasks.jsonl` gains it while unloaded); a chat with no open task gets none.
 - [I] Backstop (Z8, O3-A20): the daemon stopped, the file edited outside, the daemon started, then ACK: FG gets `outside: true`. Again with a test hook that drops O1 I3 events for the project (a missed event): no `configEdited` record exists, and at the guard's call O3's direct compare still gives FG `outside: true`; a hold that was there at the task's start still doesn't flag.
-- [IS] A start record with no `configHash` (opened before V2.3): the first read in the task is the baseline; a later outside edit flags, the baseline itself doesn't.
+- [IS] A start record with no `configHash` (opened before V2.3): the first read in the task is the baseline, stored once as `configBaseline { taskId, at, configHash, configState }`; a later outside edit flags, the baseline itself doesn't. A second `configBaseline`, or one for a task whose start record has a hash, changes nothing.
 - [I] `agentWrite`: an agent `sh("echo x >> <config path>")` and a `write_file` to the state file, each allowed at the always-ask prompt: `configEdited { edit: "agentWrite" }` is stored before the action runs (SEAM-HOLD before the shell launch: the record exists). Denied: no record.
 - Runs: [I] + [IS].
 
@@ -799,7 +809,7 @@ All [I] cases here use SEAM-PR `PR3`, FJ-0 and SEAM-ELEV false unless a row says
 - Verifies: P8, PR3, Z22, O3-A21.
 - [S] `gate.answer` is on `app/src-tauri/src/relay.rs`'s allow-list; the relay refuses a method not on it.
 - [S] The generated TypeScript is fresh (the ts-rs check); every new type is exported.
-- [S] `PROTOCOL_VERSION` is one higher than on the merge base of the stack; PR3 raises it again only if it rides a separate stack.
+- [S] `PROTOCOL_VERSION` stays 10 in every O3 PR: V2.3 raises it once for the whole stack, and O1 did that.
 - [I] `gate.answer` for a card that isn't pending answers `unknownCard` (T-O3-35).
 - [R] The PR lists every new wire name and on-disk field (P2.4 PR1).
 - Runs: [S] + [I] + [R].
@@ -847,20 +857,33 @@ Most must-nots are covered above; the coverage map names them. Three get their o
 
 **T-O3-97 Mark done during T0's staging answers `chatBusy`**
 - Verifies: Z28a, M2 (its span starts at `gateStarted`), P2.5 X5, B3.
-- [I] git, GB. CK, `CFG(test=[mk(x)])`, TASK; SEAM-GIT `hang=write-tree#1` holds T0's staging (SEAM-HOLD-G `afterT0` not yet reached, no `gateStarted` stored). `task.markDone` answers -32602 `chatBusy`, and nothing is stored: no `gateStarted`, `gateFinished`, `taskFinished` or `finish_task` result, and MSG, TASKS and the clone's branch are unchanged by the call.
-- [I] Release the hang: the gate goes on as if the call never came (`gateStarted`, `MK\x`, the pass and the commit with `by: "agent"`); ONE and CALLS hold.
+- [I] git, GB. CK, `CFG(test=[mk(x)])`, TASK; a 300 MB sparse file the task made holds T0's staging for a second or more (no `gateStarted` is stored yet, checked after the answer). `task.markDone` answers -32602 `chatBusy`, and nothing is stored: no `gateStarted`, `gateFinished`, `taskFinished` or `finish_task` result, and MSG, TASKS and the clone's branch are unchanged by the call.
+- [I] The staging ends: the gate goes on as if the call never came (`gateStarted`, `MK\x`, the pass and the commit with `by: "agent"`); ONE and CALLS hold.
 - [I] Contrast: the same call once `gateStarted` is stored (SEAM-HOLD-G `afterGateStarted`) cancels the gate as M2 says (T-O3-48 c).
+- Runs: [I].
+
+**T-O3-98 A path the engine refuses or can't follow**
+- Verifies: U2, C6, Z21.
+- [I] git, GB. CA. Checks whose command names such a path (a link to another machine's share, as a folder or as the file; a link followed by `..`): each asks with `unpinnedRun` on every gate run. Allow once runs the check, `pins` is empty, and where the prompt shows the path its view says `unheld: "link"`.
+- [I] An option that holds a path (`--basetemp=/tmp/x`): no prompt.
+- [I] The path becomes one while the prompt waits, or stops being one; A answers Allow once: `couldNotStart` with `targetChanged`, and nothing is denied, pinned or lifted.
+- Runs: [I].
+
+**T-O3-99 The engine fails on a check's command**
+- Verifies: U2, U3, U4, C6.
+- [I] git, GB. CA, the engine fails on the check's command: the prompt has `stop: { kind: "structural" }`, no reasons and no `scripts`. Allow once runs the check and pins nothing, and the next gate run asks again. When the engine answers again at the answer, the check is `couldNotStart` with `targetChanged`.
+- [I] CK, the same failure: no prompt while the task holds no denial or block. After the user denies another command in the task, the check asks, and a deny leaves its layer out (U4).
 - Runs: [I].
 
 ---
 
 ## Count
 
-97 cases, T-O3-01 to T-O3-97. [U]: 01, 13, 17, 23, 25, 27, 29, 79, 88, 89, 96 (some with other parts). [P]: 23, 27, 58. [I] or [IS]: 03 to 36, 38, 39, 41 to 54, 56, 58, 60 to 78, 80 to 87, 90, 91, 93 to 97. [L]: 12, 37, 53. [L-OD]: 16, 37, 40. [K]: 50, 55 to 57, 59 to 62, 96. [S]: 01, 02, 79, 87, 91, 92. [R] parts: 02, 22, 29, 82, 91, 92.
+99 cases, T-O3-01 to T-O3-99, of which 82 is retired. [U]: 01, 13, 17, 23, 25, 27, 29, 79, 88, 89, 96 (some with other parts). [P]: 23, 27, 58. [I] or [IS]: 03 to 36, 38, 39, 41 to 54, 56, 58, 60 to 78, 80, 81, 83 to 87, 90, 91, 93 to 99. [L]: 12, 37, 53. [L-OD]: 16, 37, 40. [K]: 50, 55 to 57, 59 to 62, 96. [S]: 01, 02, 79, 87, 91, 92. [R] parts: 02, 22, 29, 82, 91, 92.
 
 ## Coverage map (spec clause to cases)
 
-L1: 02. L2: 02, 06, 38. L3: 31, 35, 47, 83. L4: 02, 08. L5: 02. B1: 03. B2: 04. B3: 05, 06, 07, 40. B4: 08, 60, 84. B5: 09, 76. B6: 10. C1: 11, 72. C2: 12, 13. C3: 14. C4: 15. C5: 16. C6: 13, 14, 15, 16, 17, 66. C7: 18, 84, NOPERM. C8: 03, 19, 65. C9: 20, 73, 82. C10: 21, 95, NC. F1: 22. F2: 23. F3: 24, 93. F4: 25. F5: 26, 27. F6: 26. E1: 27, 39, 77. E2: 10, 27, 94. E3: 27, 42, 77. E4: 28. E5: 29, 30, 60. E6: 31, 62, 94. E7: 32, 61. E8: 33. E9: 34, 52. T1: 36, 37, 39, 40, 44. T2: 38. T3: 36. T4: 44, 76. T5: 41. T6: 41, 42. T7: 43, 54, 93. T8: 45. M1: 32, 46. M2: 47, 48, 49, 50, 97. M3: 51. M4: 52. R1: 47, 48, 53, 54. R2: 55, 56. R3: 56. R4: 57. R5: 58. R6: 55, 59. R7: 08, 60. R8: 61. R9: 31, 62. R10: 50, 56, 96. U1: 63, 70, 74. U2: 63 to 68. U3: 69, 70, 71. U4: 72. U5: 73, 74. U6: 75. U7: 63, 69, 75. U8: 82, 92. H1: 09, 44, 76. H2: 77. H3: 45, 72, 78. H4: 79. W1: 38, 72, 80. W2: 81. W3: 58, 83, 84. W4: 85. W5: 02. D1: 86. D2: 10, 86. D3: 11, 39, 86, ONE. D4: 86. D5: 42, 87. D6: 87. D7: 87. P1: 05, 09, 42, 88. P2: 42, 43, 88, 89. P3: 19, 89. P4: 28, 35, 89. P5: 63, 89. P6: 31, 89. P7: 08, 28, 90. P8: 91, SCH. PR1 to PR5: 92; PR3 and PR4 also 82, 91.
+L1: 02. L2: 02, 06, 38. L3: 31, 35, 47, 83. L4: 02, 08. L5: 02. B1: 03. B2: 04. B3: 05, 06, 07, 40. B4: 08, 60, 84. B5: 09, 76. B6: 10. C1: 11, 72. C2: 12, 13. C3: 14. C4: 15. C5: 16. C6: 13, 14, 15, 16, 17, 66, 98, 99. C7: 18, 84, NOPERM. C8: 03, 19, 65. C9: 20, 73, 82. C10: 21, 95, NC. F1: 22. F2: 23. F3: 24, 93. F4: 25. F5: 26, 27. F6: 26. E1: 27, 39, 77. E2: 10, 27, 94. E3: 27, 42, 77. E4: 28. E5: 29, 30, 60. E6: 31, 62, 94. E7: 32, 61. E8: 33. E9: 34, 52. T1: 36, 37, 39, 40, 44. T2: 38. T3: 36. T4: 44, 76. T5: 41. T6: 41, 42. T7: 43, 54, 93. T8: 45. M1: 32, 46. M2: 47, 48, 49, 50, 97. M3: 51. M4: 52. R1: 47, 48, 53, 54. R2: 55, 56. R3: 56. R4: 57. R5: 58. R6: 55, 59. R7: 08, 60. R8: 61. R9: 31, 62. R10: 50, 56, 96. U1: 63, 70, 74. U2: 63 to 68, 98, 99. U3: 69, 70, 71, 99. U4: 72, 99. U5: 73, 74. U6: 75. U7: 63, 69, 75. U8: 82, 92. H1: 09, 44, 76. H2: 77. H3: 45, 72, 78. H4: 79. W1: 38, 72, 80. W2: 81. W3: 58, 83, 84. W4: 85. W5: 02. D1: 86. D2: 10, 86. D3: 11, 39, 86, ONE. D4: 86. D5: 42, 87. D6: 87. D7: 87. P1: 05, 09, 42, 88. P2: 42, 43, 88, 89. P3: 19, 89. P4: 28, 35, 89. P5: 63, 89. P6: 31, 89. P7: 08, 28, 90. P8: 91, SCH. PR1 to PR5: 92; PR3 and PR4 also 82, 91.
 
 Must nots: N1: 08, 84. N2: 18, 63, 75. N3: 63, 68. N4: 24, 93. N5: 27, 47, 53, 55. N6: 37, 38. N7: 23. N8: 46. N9: 31, 94. N10: 29, 30. N11: 55, 59. N12: 95, NC. N13: 82, 92.
 

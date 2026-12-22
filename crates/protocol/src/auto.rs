@@ -6,7 +6,7 @@ use ts_rs::TS;
 use crate::permission::PermissionReason;
 
 /// The risk notice's version; raised by one whenever its text changes materially (A3 M2, A4 N4).
-pub const AUTO_NOTICE_VERSION: u32 = 1;
+pub const AUTO_NOTICE_VERSION: u32 = 2;
 
 /// Whether a release build offers Auto (A3 M6); true since Paril released Auto on 11 Dec, ahead of A5.
 pub const AUTO_RELEASED: bool = true;

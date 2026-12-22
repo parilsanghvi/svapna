@@ -24,6 +24,7 @@ use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::sync::watch;
 
+use crate::auto::NewChatKind;
 use crate::chats::{self, ChatError, ChatHub, TaskAction};
 use crate::outbox::Outbox;
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
@@ -69,6 +70,8 @@ pub struct Shared {
     pub agent_job: Arc<svapna_agent::shell::AgentJob>,
     /// Every project's rules (P2.4 R).
     pub rules: Arc<svapna_agent::RulesBook>,
+    /// Every project's config (O1 I).
+    pub project_configs: Arc<svapna_agent::ProjectConfigBook>,
     /// The shell commands run in, found once at start and again when a workspace becomes ready (P2.3 B3).
     pub shell: std::sync::Mutex<Option<Arc<svapna_agent::shell::Shell>>>,
     /// Auto's notices, degraded causes and judge (A3).
@@ -446,13 +449,14 @@ impl Connection {
                     self.drain_outbox().await;
                     self.reply_chat(id, method::TASK_BRING_BACK, outcome).await;
                 }
+                method::GATE_ANSWER => self.gate_answer(id, params).await,
                 _ => self.auto_method(id, &method, params).await,
             },
         }
         Flow::Continue
     }
 
-    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8); any other method is not found.
+    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), then the project config's methods.
     async fn auto_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         match method {
             method::AUTO_NOTICE_ACKNOWLEDGE => {
@@ -465,11 +469,26 @@ impl Connection {
                 self.reply_chat(id, method::PERMISSION_SCRIPT_TEXT, outcome)
                     .await;
             }
+            _ => self.project_config_method(id, method, params).await,
+        }
+    }
+
+    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3); any other method is not found.
+    async fn project_config_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
+        let params = params.as_ref();
+        let outcome = match method {
+            method::PROJECT_CONFIG_GET => crate::project_config::get(&self.shared, params).await,
+            method::PROJECT_CONFIG_SET => crate::project_config::set(&self.shared, params).await,
+            method::PROJECT_CONFIG_ACKNOWLEDGE => {
+                crate::project_config::acknowledge(&self.shared, params).await
+            }
             _ => {
                 self.reply_error(Some(id), Some(method), ErrorCode::MethodNotFound)
                     .await;
+                return;
             }
-        }
+        };
+        self.reply_chat(id, method, outcome).await;
     }
 
     /// `task.markDone`, `task.close` and `task.discard` (P2.5 X5): the events the method stored go out before its answer (Q27).
@@ -483,6 +502,25 @@ impl Connection {
         let outcome = chats::task_action(&self.shared, params.as_ref(), action).await;
         self.drain_outbox().await;
         self.reply_chat(id, name, outcome).await;
+    }
+
+    /// `gate.answer` (O3 P4): the events it stored, its answer, then the run Let it try again starts.
+    async fn gate_answer(&mut self, id: RequestId, params: Option<Value>) {
+        let shared = Arc::clone(&self.shared);
+        let outcome = chats::gate_answer(&shared, self.conn, &self.outbox, params.as_ref()).await;
+        self.drain_outbox().await;
+        match outcome {
+            Ok(accepted) => {
+                self.reply(
+                    Some(id),
+                    Some(method::GATE_ANSWER),
+                    Ok(accepted.result.clone()),
+                )
+                .await;
+                accepted.launch(&self.shared);
+            }
+            Err(e) => self.reply_chat(id, method::GATE_ANSWER, Err(e)).await,
+        }
     }
 
     /// `chat.send` (P1.4 M2, G3): the answer, then the `userMessage` event, then the loop.
@@ -580,6 +618,7 @@ impl Connection {
                     ask_id: Some(ask.ask_id),
                     last_seq: None,
                     message: None,
+                    field: None,
                 };
                 let data = serde_json::to_value(data).unwrap_or(Value::Null);
                 self.reply(
@@ -591,10 +630,12 @@ impl Connection {
                 return;
             }
         };
-        let store = Arc::clone(&self.shared.store);
+        let shared = Arc::clone(&self.shared);
         let folder = params.folder.clone();
-        let created =
-            tokio::task::spawn_blocking(move || store.create_chat(&project_id, &folder)).await;
+        let created = tokio::task::spawn_blocking(move || {
+            chats::create(&shared, &project_id, &folder, NewChatKind::Normal)
+        })
+        .await;
         match created {
             Ok(Ok(meta)) => {
                 let result = ChatCreateResult {
@@ -662,6 +703,7 @@ impl Connection {
                     ask_id: None,
                     last_seq: Some(last),
                     message: None,
+                    field: None,
                 })
                 .unwrap_or(Value::Null);
                 self.reply(
@@ -677,6 +719,23 @@ impl Connection {
                     ask_id: None,
                     last_seq: None,
                     message: Some(message),
+                    field: None,
+                })
+                .unwrap_or(Value::Null);
+                self.reply(
+                    Some(id),
+                    m,
+                    Err(ErrorObject::with_data(ErrorCode::InvalidParams, data)),
+                )
+                .await;
+            }
+            Err(ChatError::InvalidConfig(field)) => {
+                let data = serde_json::to_value(InvalidParamsData {
+                    reason: InvalidParamsReason::InvalidConfig,
+                    ask_id: None,
+                    last_seq: None,
+                    message: None,
+                    field,
                 })
                 .unwrap_or(Value::Null);
                 self.reply(
@@ -758,6 +817,16 @@ impl Connection {
         for status in self.shared.rules.known_not_ok() {
             self.notify(
                 method::RULES_STATUS,
+                serde_json::to_value(status).unwrap_or(Value::Null),
+            )
+            .await;
+        }
+        // O1 P4: every project whose known config state isn't `ok`.
+        let configs = Arc::clone(&self.shared.project_configs);
+        let held = tokio::task::spawn_blocking(move || configs.known_not_ok()).await;
+        for status in held.unwrap_or_default() {
+            self.notify(
+                method::PROJECT_CONFIG_STATUS,
                 serde_json::to_value(status).unwrap_or(Value::Null),
             )
             .await;
@@ -917,6 +986,7 @@ impl Connection {
             ask_id: None,
             last_seq: None,
             message: None,
+            field: None,
         })
         .unwrap_or(Value::Null);
         self.reply(

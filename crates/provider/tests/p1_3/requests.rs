@@ -39,6 +39,7 @@ async fn sent(messages: Vec<Message>, system: &str, tools: Vec<ToolDeclaration>)
             retry: svapna_provider::RetryPolicy::Standard,
             deadline: None,
             thinking_level: None,
+            no_tool_calls: false,
         })
         .await;
     body_json(&h.requests()[0])
@@ -92,6 +93,40 @@ async fn t79_parallel_results() {
             { "functionResponse": { "name": "list", "id": "g2", "response": { "error": "boom" } } }
         ] })
     );
+}
+
+/// T-O3-29 (O3 E5, N10): a call with no tool calls sends the same bytes but for `toolConfig`, its tools still declared.
+#[tokio::test(start_paused = true)]
+async fn o3_t29_no_tool_calls() {
+    const OFF: &str = r#""toolConfig":{"functionCallingConfig":{"mode":"NONE"}}"#;
+    let mut bodies = Vec::new();
+    for no_tool_calls in [false, true] {
+        let h = H::new(vec![respond("synthetic-text-answer")]);
+        let _ = h
+            .run(CallRequest {
+                model: MODEL.to_owned(),
+                system: "be brief".to_owned(),
+                messages: vec![user("go")],
+                tools: vec![ToolDeclaration {
+                    name: "read".to_owned(),
+                    description: "Reads.".to_owned(),
+                    parameters: json!({ "type": "object", "properties": {} }),
+                }],
+                retry: svapna_provider::RetryPolicy::Standard,
+                deadline: None,
+                thinking_level: None,
+                no_tool_calls,
+            })
+            .await;
+        bodies.push(body_json(&h.requests()[0]).to_string());
+    }
+    assert!(!bodies[0].contains("toolConfig"), "{}", bodies[0]);
+    assert_eq!(bodies[1].matches(OFF).count(), 1, "{}", bodies[1]);
+    let without = bodies[1]
+        .replace(&format!("{OFF},"), "")
+        .replace(&format!(",{OFF}"), "");
+    assert_eq!(without, bodies[0]);
+    assert!(bodies[1].contains(r#""functionDeclarations""#));
 }
 
 /// T-P1.3-80: results as given, and consecutive tool messages merged (V19).

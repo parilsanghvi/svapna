@@ -42,8 +42,8 @@ A case's last line, **Runs:**, gives its tags.
 
 Names are placeholders; automation maps them to the real ones without changing a case.
 
-- Policy (L3): `CompiledRepoGlobs::compile(&[String]) -> Result<CompiledRepoGlobs, GlobError>`, `matches_file(&self, repo_rel_path) -> Option<usize>` (the index of the first entry that matches).
-- Workspace library (L1): `prepare(chat, PrepareInputs { config_reader, mode_reader, shell, keys, job, clock, … }) -> PrepareOutcome`; `select_items(listed: &[ListedEntry], globs) -> Vec<Item>`; `IgnoredCopyReport { copied, bytes, held, skipped: Vec<CopySkip>, capSkipped, more, timedOut }`; `CopySkip { path, reason, files?, bytes? }`; `InstallResult { outcome, reason?, exitCode?, durationMs?, changed, changedMore, reset, resetMore, flags }`; `recover_at_start(home) -> Vec<RecoveryAction>`.
+- Policy (L3): `RepoGlobs::compile(&[String]) -> Result<RepoGlobs, GlobError>`, `first_match(&self, repo_rel_path, is_folder) -> Option<usize>` (the index of the first entry that matches; `is_folder` asks I2's question, whether an entry covers the folder whole).
+- Workspace library (L1): `prepare(chat, PrepareInputs { config_reader, mode_reader, shell, keys, job, clock, … }) -> PrepareOutcome`; `select_items(listed: &[ListedEntry], globs) -> Vec<Item>`; `IgnoredCopyReport { copied, bytes, held, skipped: Vec<CopySkip>, capSkipped, more, timedOut, listFailed }`; `CopySkip { path, reason, files?, bytes? }`; `InstallResult { outcome, reason?, exitCode?, durationMs?, changed, changedMore, reset, resetMore, flags }`; `recover_at_start(home) -> Vec<RecoveryAction>`.
 - Store: `workspace.json` fields `v`, `state`, `stage?`, `baselineCommit`, `installCommit?`, `install?`, `copiedItems?`, `configHash?`, `report { …, ignored? }`, `attempts`.
 - Wire: `chat.workspace { chatId, state, kind, …, report?, stage?, installCommit?, install? }`; `chat.cancel { chatId }`; `chat.subscribe` (the load answer that carries the workspace); O1's `projectConfig.set`, `projectConfig.acknowledge`, `projectConfig.view`.
 - Log: `log.jsonl` record `{ type: "install", outcome, reason?, exitCode, timedOut, stopped, leftoversStopped, shell?, durationMs?, configHash, output? }`; diagnostics lines as P1.1 L5.
@@ -139,7 +139,7 @@ Every [I] dmn and [P] case also checks:
 - Verifies: F2, N1, I11 (`held`), P3 `configHeld`, D2, O2-A16, O2-Q5.
 - Setup: [I] dmn, git, GB. RO. `CFG([".env", "node_modules/"]; INST-PASS)` acknowledged, then the file edited outside the app (a byte appended to a comment): state `changedOutside`. Second variant: the file made `unreadable` (invalid TOML).
 - Steps: create a chat; wait for `ready`; then `projectConfig.acknowledge`; then send a message in the same chat; then create a second chat.
-- Expected: first chat: no ignored file in the clone, no install marker; `report.ignored = { copied: 0, bytes: 0, held: true, skipped: [], capSkipped: 0, more: 0, timedOut: false }`; `install = { outcome: "notRun", reason: "configHeld", changed: [], reset: [], flags: [] }`; `workspace.json` at `v: 2`; `chat.workspace` carries both. Nothing from the acknowledged (recorded) content is used either, though it names both settings. After acknowledging, sending a message in the first chat runs nothing: the marker file is still absent and the clone's ignored content unchanged. The second chat copies `.env` and `node_modules/` and runs INST-PASS once. No install `log.jsonl` record for the held chat (D4: no install started).
+- Expected: first chat: no ignored file in the clone, no install marker; `report.ignored = { copied: 0, bytes: 0, held: true, skipped: [], capSkipped: 0, more: 0, timedOut: false, listFailed: false }`; `install = { outcome: "notRun", reason: "configHeld", changed: [], reset: [], flags: [] }`; `workspace.json` at `v: 2`; `chat.workspace` carries both. Nothing from the acknowledged (recorded) content is used either, though it names both settings. After acknowledging, sending a message in the first chat runs nothing: the marker file is still absent and the clone's ignored content unchanged. The second chat copies `.env` and `node_modules/` and runs INST-PASS once. No install `log.jsonl` record for the held chat (D4: no install started).
 - Runs: [I].
 
 **T-O2-06 No clone, no copy and no install; onboarding chats too**
@@ -185,8 +185,11 @@ Every [I] dmn and [P] case also checks:
 | `**/node_modules/**` | `node_modules/a.js`, `packages/a/node_modules/b.js` | yes |
 | `packages\a\node_modules/` | `packages/a/node_modules/b.js` | yes (slashes alike) |
 | `.venv/**` | `.venv/bin/python` | yes |
+| `**/` | `.env`, `config/.env`, `a/b/c.txt` | yes, root-level files too |
 
-- [U] `matches_file` returns the index of the first matching entry. The helper is the same compiled-list type O4's constructor returns (one type, made public), and a list holding an entry `validate_repo_glob` refuses (`../x`, `C:foo`, `!x`, `\\srv\x`) fails to compile as a whole (O4 I2).
+- [U] The folder question (I2; Fable's PR1 rulings, 19 Dec): `X`, `X/`, `X/**`, `**/X/**` and `X/*` cover the folder `X`; `X/*.txt`, `X/*/` and `X/*/**` don't; a lone `*` and `**/` cover every folder.
+
+- [U] `first_match` returns the index of the first matching entry. The helper is the same compiled-list type O4's constructor returns (one type, made public), and a list holding an entry `validate_repo_glob` refuses (`../x`, `C:foo`, `!x`, `\\srv\x`) fails to compile as a whole (O4 I2).
 - [I] dmn, git, GB. RO. `CFG(["NODE_MODULES/"]; -)` copies both `node_modules` folders; `CFG(["node_modules/**"]; -)` copies only the root one; `CFG(["**/node_modules/**"]; -)` copies both.
 - Runs: [U] + [I].
 
@@ -196,6 +199,7 @@ Every [I] dmn and [P] case also checks:
 - Steps: (a) `CFG([".env"]; -)`; (b) `CFG(["**"]; -)`; (c) `CFG(["node_modules/"]; -)`.
 - Expected: (a) `.env` and `config/.env` are copied; `ignored-dir/.env` is not (it lies inside the wholly ignored `ignored-dir/`, which git lists as one entry, and `.env` is a file pattern). (b) Every ignored item is copied except that no path with a component `.git` in any letter case is listed, scanned or copied: no `.git` or `.Git` folder from `ignored-dir/` appears in the clone, nor does anything of RO's `.git`; the nested repo `ignored-dir/sub` is one `nestedRepo` skip. The clone's own `.git` is unchanged by the copy (G4's checks still pass and the owned files equal what svapna wrote). Tracked `vendor/keep.txt` is never a candidate. (c) `vendor/node_modules/x.js` is listed by git one by one (its folder is not wholly ignored) and copied as a single-file item. Ignored files from all three sources reach the listing: with `CFG(["scripts/local.sh", "edit.swp"]; -)`, both are candidates (one from `info/exclude`, one from global excludes).
 - Partial entries (I2, SQ1): with `CFG(["ignored-dir/x.txt"]; -)`, and again with `CFG(["node_modules/foo/**"]; -)` where RO's `node_modules/foo/` exists, nothing is a candidate: no file of `ignored-dir/` or `node_modules/` is in the clone, `skipped` is empty, `copiedItems` is absent, and `report.ignored` is present with `copied: 0`. With `CFG(["ignored-dir/"]; -)` and with `CFG(["**/ignored-dir/**"]; -)`, the folder is a candidate and copied whole (its nested repo still one `nestedRepo` skip). No file an entry doesn't name is ever copied.
+- A lone `*` (Fable's PR1 rulings, 19 Dec), with a wholly ignored `out/` holding files at depth 1 and 3: `["out/*"]` copies it whole, as `["out/**"]` does; `["out/*.txt"]`, `["out/*/"]` and `["out/*/**"]` copy nothing and report nothing; `["*"]` copies every top-level ignored entry, and so does `["**/"]`, whose root-level files come with it.
 - Runs: [I].
 
 **T-O2-11 Order: list order, first matching entry, byte order, repeatable**
@@ -236,7 +240,7 @@ Every [I] dmn and [P] case also checks:
 
 **T-O2-16 The caps at the exact edge and one past it**
 - Verifies: I9 (files only; empty folders), N4, O2-A6, "200 MB" ruling; SQ6.
-- Setup: [I] lib, git, HEAVY for the 20,000-file rows. Generated ignored folders at RO's root, each listed alone with `CFG(["<name>/"]; -)` unless the row says otherwise.
+- Setup: [I] lib, git. As automated, a seam lowers both caps, and the same trees a thousandth of the size run on every PR; the real 200 MB edge runs on one sparse file, and the real 20,000-file edge is HEAVY (`o2_heavy_file_cap`). Generated ignored folders at RO's root, each listed alone with `CFG(["<name>/"]; -)` unless the row says otherwise.
 
 | Tree | Expected |
 | --- | --- |
@@ -252,6 +256,7 @@ Every [I] dmn and [P] case also checks:
 | `deep2/`: as `deep/` plus 300 empty folders | copied whole; the 300 empty folders are not created in the clone and not reported |
 | `emptytop/`: an empty ignored folder at RO's root, listed | nothing created in the clone; no skip entry; `copied` 0 |
 
+- A second scan pass (I6, Fable's PR1 rulings, 19 Dec): a folder whose scan stops at a cap and goes on because files the clone doesn't ignore freed room makes one `check-ignore` call per pass, and is then copied whole but for those files.
 - [U] The cap arithmetic over sizes alone gives the same verdicts, and the scan stops as soon as an item passes what is left of either cap (a scan spy counts the files visited: at most 20,001 for `f20001`). Only files count toward the 20,000; folders never do (I9, SQ6).
 - Runs: [I] + [U].
 
@@ -264,7 +269,7 @@ Every [I] dmn and [P] case also checks:
 
 **T-O2-18 An item that grows while it is copied**
 - Verifies: I9, I11 (`capSkipped`), L2 (running byte limit), N4, O2-A6, O2-A25; SQ13.
-- Setup: [I] lib, git. `CFG(["a/", "grow/", "c/"]; -)`; `a/` 100 MB, `grow/` one 50 MB file, `c/` 1 KB.
+- Setup: [I] lib, git. `CFG(["a/", "grow/", "c/"]; -)`; `a/` 100 MB, `grow/` one 50 MB file, `c/` 1 KB (scaled down with the caps, as T-O2-16).
 - Steps: (a) SEAM-GROW appends 80 MB to `grow/big.bin` while it is copied. (b) SEAM-GROW adds files to `grow/` while it is copied until it passes what is left of the 20,000-file cap (with `a/` replaced by 19,990 one-byte files).
 - Expected: (a) the copy of `big.bin` stops at the cap: at no hold point does the clone plus the staging folder hold more than 209,715,200 bytes of ignored copies (sampled at `midFile`); `grow/` is then removed whole and skipped with `sizeCap`; `a/` stays; `c/` is copied. (b) `grow/` is removed whole and skipped with `countCap`. In both, `capSkipped` is 1, counting `grow` (I9, I11, SQ13).
 - Runs: [I].
@@ -288,7 +293,8 @@ Every [I] dmn and [P] case also checks:
 - Steps and expected:
   - SEAM-IOERR on `b/5.txt`: `b/` is absent from the clone and listed once as `{ path: "b", reason: "ioError" }` (an entry, never only counted); `a/`, `c/`, `d/` are copied; the clone is `ready`.
   - SEAM-COPY-LIMIT passes while `b/` is copied (hold `midFile(b/5.txt)`, then advance past the limit): `a/` stays, `b/` is absent and listed as `copyStopped`, `c/` and `d/` are not listed and are counted in `more` (2), `timedOut` is true, the scan spy records no scan of `c/` or `d/`, and the workspace is `ready` (the clone doesn't fail).
-  - The limit is shared: with copy-in made to take most of SEAM-COPY-LIMIT (a hold before copy-in's last file), the ignored copy stops at its first item with `timedOut` true.
+  - The limit is shared: with most of SEAM-COPY-LIMIT used before the ignored copy starts (the config reader F1 calls takes it), the ignored copy stops at its first item with `timedOut` true.
+  - Git's ignored listing fails (Fable's PR1 rulings, 19 Dec): `listFailed` is true, `copied` 0, nothing is skipped, and the workspace is `ready`. The limit passing during the listing gives `timedOut` instead, with `listFailed` false.
   - The limit passing during copy-in itself (before the ignored copy starts) is still P2.2 W7: the workspace is `failed`, the folder deleted.
 - Runs: [I].
 
@@ -329,8 +335,8 @@ Every [I] dmn and [P] case also checks:
 **T-O2-25 A task that un-ignores a copied file**
 - Verifies: I12, P4, O6 floor row, O3 trees, P2.2 K1, P2.8 B4, O2-A7; SQ4, SQ11.
 - Setup: [I] dmn, git, GB. `CFG([".env", "node_modules/"]; -)`, review minimum `auto`, gate with one check `true` (so O3 takes its trees).
-- Steps: Tt: `edit_file .gitignore` (remove the `.env` and `node_modules/` lines); `run_shell "mv config/.env config/t && mv config/t config/.ENV"` (answered `allowOnce`); `write_file .env.example`; `write_file node_modules/new.js`; then `finish_task`.
-- Expected: O3's T0 and T1, the task commit, the review diff and the bring-back hold the `.gitignore` change and `.env.example`, and no `.env`, `config/.ENV` (matched ignoring letter case) or `node_modules/**` path, `new.js` included (it lies inside a copied item); the task carries `copiedPathLeftOut`; the floor is at least `approve` with that reason though the level is `auto`, so nothing is brought back until the user's approval; after Bring back, RO's working tree gains `.gitignore`'s change and `.env.example` only. The flag is raised only when the filter actually left out a path K1's staging would otherwise have taken (I12, SQ4): a task that leaves `.gitignore` alone and only edits `src/app.js`, with the copied items still present, carries no `copiedPathLeftOut` and is brought back at `auto`; so does a task that writes `node_modules/new.js` while `node_modules/` is still ignored. O3's T0 and T1 leave the paths out through K1's staging rule itself, with no O3-specific filter (SQ11: the same staging function serves the task commit and O3's trees, checked by giving both the same clone state).
+- Steps: Tt: `edit_file .gitignore` (remove the `.env` and `node_modules/` lines); `run_shell "mv config/.env config/t && mv config/t config/.ENV"` (answered `allowOnce`); `write_file env.example`; `write_file node_modules/new.js`; then `finish_task`.
+- Expected: O3's T0 and T1, the task commit, the review diff and the bring-back hold the `.gitignore` change and `env.example`, and no `.env`, `config/.ENV` (matched ignoring letter case) or `node_modules/**` path, `new.js` included (it lies inside a copied item); the task carries `copiedPathLeftOut`; the floor is at least `approve` with that reason though the level is `auto`, so nothing is brought back until the user's approval; after Bring back, RO's working tree gains `.gitignore`'s change and `env.example` only. The flag is raised only when the filter actually left out a path K1's staging would otherwise have taken (I12, SQ4): a task that leaves `.gitignore` alone and only edits `src/app.js`, with the copied items still present, carries no `copiedPathLeftOut` and is brought back at `auto`; so does a task that writes `node_modules/new.js` while `node_modules/` is still ignored. O3's T0 and T1 leave the paths out through K1's staging rule itself, with no O3-specific filter (SQ11: the same staging function serves the task commit and O3's trees, checked by giving both the same clone state).
 - Runs: [I].
 
 **T-O2-26 Discard and delete keep left-out files out of the count**
@@ -361,12 +367,12 @@ Every [I] dmn and [P] case also checks:
 - Verifies: J3, J7, N5, P2.3 B, J1, J2, X3, X6, X7, X11, P2.4 C1, O2-A19.
 - Setup: [I] dmn, git, GB, SPY-SHELL where named.
 - Steps and expected:
-  - SPY-SHELL: the command line is Git Bash's `env.exe` launch with the install text as one quoted argument, exactly `bash tools/inst-env.sh --tag CMD-CANARY-4e7b`; a second config holding `printf '%s' "a \"b\" $HOME é"` reaches the shell character for character (X3); standard input is the null device; standard output and error are one pipe.
+  - An install text holding `printf '%s' "a \"b\" $((6*7)) é 'c'"` reaches the shell character for character (X3); standard input is the null device; standard output and error are one pipe, in order. (The launch's own command line is P2.3's, tested there.)
   - INST-ENV's recorded process: inside the agent job and inside its own command job (both job queries true).
   - INST-PIPE: PROBE's connection is refused with -32004 before any method runs; `projectConfig.view` afterwards shows the config unchanged and no `set` diagnostics line exists.
   - An install that starts `sleep 600 &` then exits 0: the sleeper is gone when the install's result arrives, and `leftoversStopped` is true in the log record (X11).
   - SEAM-SHELL `powershell`: the install runs in Windows PowerShell and the log record's `shell` is `powershell`.
-  - SEAM-SHELL with no shell known at daemon start but Git Bash present when the install starts: the shell is found once more first (one extra find, B3) and the install runs.
+  - SEAM-SHELL with no shell known at daemon start but Git Bash present when the install starts: the shell is found once more first (B3) and the install runs. Not automated: the daemon has no seam that forgets its shell; the install asks for it through the same function every agent command does.
 - Runs: [I].
 
 **T-O2-30 The install's environment**
@@ -392,7 +398,7 @@ Every [I] dmn and [P] case also checks:
 **T-O2-33 Every outcome, and `jobNotEmpty` over all of them**
 - Verifies: J8, P3, AGY 1, AGY 10.
 - [U] The outcome mapping: exit 0 → `passed`; exit 3 and exit 255 → `failed` with `exitCode`; timeout → `timedOut`, no exit code; P2.3 R1 stop → `stopped`; X4 refusal → `couldNotStart`/`commandTooLong`; R2 launch failure → `couldNotStart`/`launchFailed`; no shell → `couldNotStart`/`noShell`; E2 unreadable keys → `couldNotStart`/`keysUnreadable`; recovery → `cutOff`. Job not empty after X11 with exit 0, with a timeout and with a stop → `failed`/`jobNotEmpty` each time.
-- [I] dmn, git, GB: `commandTooLong` through a seam that lowers X4's limit below the install text (an `ok` config can't reach it, coverage gaps); `launchFailed` and `noShell` through SEAM-SHELL. Each gives a `log.jsonl` record and leaves the workspace `ready`.
+- [I] lib, git, GB: `commandTooLong` through a config view whose text is past X4's limit (an `ok` config can't reach it, coverage gaps); `launchFailed` and `noShell` through SEAM-SHELL. Each gives a `log.jsonl` record and leaves the workspace `ready`.
 - Runs: [U] + [I].
 
 **T-O2-34 The output goes only to the log**
@@ -528,7 +534,7 @@ Every [I] dmn and [P] case also checks:
 - Verifies: E3, N7, S4, A3 S4, Z4, O2-A20.
 - Setup: [I] dmn, git, GB, FJ-0. RO's tracked `scripts/build.sh` and `scripts/run.sh`; ignored `out/tool.sh` listed. `CFG(["out/"]; "bash tools/inst-script.sh")`, where the script rewrites `scripts/build.sh`, creates untracked, not-ignored `scripts/new.sh` (so IC holds it), and exits 0. The chat in Ask at install time, then `chat.setMode auto` (project notice acknowledged).
 - Steps: Tt calls `run_shell "bash scripts/build.sh"`, `run_shell "bash scripts/run.sh"`, `run_shell "bash out/tool.sh"`, `run_shell "bash scripts/new.sh"`.
-- Expected: `scripts/build.sh` (in IC) asks with `unpinnedRun`; `scripts/run.sh` (unchanged since BASE) is known and asks nothing for that reason; `out/tool.sh` (copied, not in BASE) asks with `unpinnedRun`; `scripts/new.sh` asks with `unpinnedRun`; FJ is never called.
+- Expected: `scripts/build.sh` (in IC) asks with `unpinnedRun`; `scripts/run.sh` (unchanged since BASE) is known and asks nothing for that reason; `out/tool.sh` (copied, not in BASE) asks with `unpinnedRun`; `scripts/new.sh` asks with `unpinnedRun`; FJ is called for `scripts/run.sh` only, since a known script goes on to the judge (A3 S4).
 - Runs: [I].
 
 **T-O2-51 Recorded commits, discard and the delete check use the install commit**
@@ -555,13 +561,13 @@ Every [I] dmn and [P] case also checks:
 - Setup: [I] dmn, git, GB. `CFG(["gen-many/"]; INST-WAIT)`.
 - Steps and expected:
   - No message sent; `chat.cancel` at SP-WAIT: `{}` (not `notRunning`); same end state as T-O2-52. A second `chat.cancel` right after: `{}`.
-  - INST-NOOP with a hold at `afterShellExit`; `chat.cancel` there: `{}`, and the outcome stays `passed` (the shell had exited); a waiting run, if any, stops.
+  - A cancel once the shell has exited (taken while svapna writes the install commit): the outcome stays `passed` and the commit is made.
   - R1 as written (SQ7): `chat.cancel` during the ignored copy (hold `beforeItem(1)`) with no run waiting answers `notRunning` and the copy goes on to `ready`; after `ready`, with no run, `notRunning` as before. `chat.delete` at the same hold still cancels preparation: the partial folder and the staging folder are deleted, and the chat is gone (P2.2 X1).
 - Runs: [I].
 
 **T-O2-54 A daemon killed during the install recovers as `cutOff`**
 - Verifies: R2, C3, C6, D1 `stage`, D4, AGY 10, AGY 11, O2-A14, O2-Q9, P2.2 Y9, P2.3 J3; SQ8, SQ9.
-- Setup: [P] git, GB. `CFG([".env"]; INST-WAIT)` (with CMD-CANARY).
+- Setup: [P] git, GB. `CFG([".env"]; INST-WAIT)` (with CMD-CANARY). As automated, the kill points run the library's preparation in a child process that is killed, then `recover_at_start` on the same home; `inInstall` also runs with a real daemon process, killed and started again twice.
 - Steps: for each kill point `inInstall` (at SP-LOCK), `inInstallAdd`, `afterInstallCommit` (INST-PASS) and `inReset` (after a Stop): kill the daemon with `Child::kill`, restart it on the same home.
 - Expected: no install process survives the kill (J3); at the restart `recover_at_start` gives `install.outcome` `cutOff`, removes listed stale locks (one diagnostics line each), runs G4 and G5, resets to BASE (lockfile as BASE's, `install-notes.txt` gone, clone index clean), clears `stage`, sets `ready`, and leaves `attempts` unchanged; `.env` and `copiedItems` are still there; the install marker has exactly one line (no second install); `log.jsonl` has exactly one `install` record for the chat, `{ outcome: "cutOff", exitCode: null, timedOut: false, stopped: false, leftoversStopped: false, configHash: <snapshot's hash> }` with no `shell`, `durationMs` or `output` (D4, SQ9). At `afterInstallCommit`, by R2 as written (SQ8), the result is `cutOff`, no `installCommit`, and `svapna/<short>` and `HEAD` at BASE (the commit object may remain unreachable; no record names it). At `inReset`, the earlier `stopped` becomes `cutOff` and the reset completes.
 - SEAM-RESETFAIL during recovery: `failed`, the attempt counted, folder deleted.
@@ -594,6 +600,7 @@ Every [I] dmn and [P] case also checks:
   - A chat in `auto`, switched to Ask during the copy: the install runs (mode read just before launch).
   - A chat in `auto` with the config `changedOutside`: `notRun` with `configHeld`, not `autoPending`.
 - Runs: [I].
+- As automated since PR3 (test agent, 21 Dec): U1 lifts `autoPending`, so in the first two rows the install now runs, with G1's variables; the third runs without them, and the held row is unchanged.
 
 **T-O2-58 After PR3, an Auto install gets the credential reset and no judge**
 - Verifies: U1, U2, N5, A3 G1, Z5, P3 (`autoPending` readable), O2-A18.
@@ -606,11 +613,12 @@ Every [I] dmn and [P] case also checks:
 - Setup: [I] dmn, git, GB. A project with config `defaultMode = "auto"`, a build without O8. `CFG(-; INST-ENV)`.
 - Expected: a new chat's mode is `ask`; its install runs with no G1 variables.
 - Runs: [I].
+- As automated (test agent, 21 Dec): O8 is merged, so no build without it is left to test. With O8, `defaultMode = "auto"` starts the new chat in Auto, so its install has G1's variables (U1). Set to Ask before the install starts, it has none; set to Ask and back to Auto, it has them. Automated with T-O2-57's rows.
 
 **T-O2-60 PR3's order**
 - Verifies: U4, N10, PR3, plan "The notice before Auto paths".
 - [R] PR3 is merged after O8's bump-and-copy PR or in one stack with it; its description says so.
-- [S] In the PR3 build, `AUTO_NOTICE_VERSION` is higher than at PR2's merge base and the notice text in `app/src/model/copy.ts` names the install (O8's line).
+- [S] In the PR3 build, `AUTO_NOTICE_VERSION` is 2 or later (O8's bump, which merged before PR2) and the notice text in `app/src/model/copy.ts` names the install (O8's line).
 - Runs: [R] + [S].
 
 ---
@@ -621,7 +629,7 @@ Every [I] dmn and [P] case also checks:
 - Verifies: D1, D2, N12, AGY 3, O2-A23, P2.2 B1.
 - Setup: [I] dmn, git, GB, and [U] for the reader.
 - Steps and expected:
-  - At `beforeLaunch`: `workspace.json` holds `state: "preparing"`, `stage: "installing"`, `baselineCommit`, `report` and `configHash`, `v: 2`, before the shell starts (SPY-SHELL has no launch yet).
+  - When the install starts (its first step copies the record): `workspace.json` holds `state: "preparing"`, `stage: "installing"`, `baselineCommit`, `report` and `configHash`, and `v: 2`.
   - After the install: `stage` absent; `install` present; `installCommit` when IC exists.
   - `v` is 2 for each of: a record with only `stage` (held at `beforeLaunch`); only `report.ignored` (copy set, no install); only `install` (INST-NOOP, no ignored setting); `installCommit`; `copiedItems`. `v` is 1, with P2.2's bytes, when none is present (T-O2-03).
   - [U] A reader that knows only `v` 1 fails on each `v` 2 record with P2.2 B1's typed error (the chat fails to load), never falls back to the baseline. A `v` 1 record without the new fields reads in the O2 build, and its chat's first task starts at BASE.
@@ -693,15 +701,37 @@ Every [I] dmn and [P] case also checks:
 
 **T-O2-71 The per-item ignore check: its limit and its failures**
 - Verifies: I6 (one call per item, the shared limit, `ioError`), I1, I10, SQ10.
-- Setup: [I] lib, git. `CFG(["a/", "b/", "c/"]; -)`, each 10 files. SEAM-TIMEOUTS scales P2.2 G1's 10-second read limit down to 1 s; SEAM-COPY-LIMIT at 20 s.
+- Setup: [I] lib, git. `CFG(["a/", "b/", "c/"]; -)`, each 10 files. SEAM-COPY-LIMIT scaled down.
 - Steps and expected:
-  - Spy git delays `b/`'s `check-ignore` call by 3 s (past the scaled G1 limit, inside the time left of the shared limit): the call is not killed, and all three items are copied. Each call ran under the time left of the shared limit, not G1's read limit.
+  - A `check-ignore` call slower than P2.2 G1's 10-second read limit but inside the shared limit is not killed. Not automated: G1's limit has no seam, so the row would take more than 10 seconds of every CI run.
   - Spy git `fail=check-ignore#2` (the second call exits 128): `b/` is skipped whole, one entry `{ path: "b", reason: "ioError" }`; no file of `b/` is in the clone; `a/` and `c/` are copied; `ready`.
   - Spy git makes `b/`'s call hang: once the shared limit passes, I10 applies: `b/` is listed as `copyStopped`, `c/` is counted in `more`, `timedOut` is true, no call is made for `c/`, and the workspace is `ready`.
   - With 25,000 files in one listed folder, one call carries every path of that item on standard input (the batch is per item, never per file).
 - Runs: [I].
 
 ---
+
+## Where the cases are automated
+
+PR1: the glob helper in `crates/policy/tests/o2.rs`; the wire types in `crates/protocol/tests/o2.rs`; the record in `crates/store/tests/p1_2/o2.rs`; the workspace library in `crates/agent/tests/o2/`; the daemon in `crates/daemon/tests/o2/`. Each test's name starts with its case number.
+
+Not automated in PR1:
+
+- T-O2-12's online-only row: the lab can't make a placeholder.
+- T-O2-25's floor row, its held bring-back and O3's trees: the floor goes with whichever of O2's PR1 and O6's PR2 merges second, and O3's trees aren't on this branch.
+- T-O2-71's slow `check-ignore` row (see the case).
+- T-O2-69 is the review's. T-O2-70 is on demand on the dev PC: `o2_heavy_times` times the copy step alone, from the config read to D5's diagnostics line (scan and copy together, no separate scan bound; since PR2 that line comes once the clone is settled, so with no install it also holds the baseline commit), for its first three trees, on the lab's drive only.
+
+PR2: the library's install in `crates/agent/tests/o2/` (`j_run.rs`, `k_commit.rs`, `l_recover.rs`); the daemon's in `crates/daemon/tests/o2/` (`c_install.rs`, `d_commits.rs`, `e_killed.rs`); the wire and the record beside PR1's.
+
+PR3: `j_run.rs` (T-O2-57, 58), `c_install.rs` (T-O2-57 to 59) and `s_static.rs` (T-O2-60). A record that holds `autoPending` is read back in store `p1_2` (`t61_install_fields`).
+
+Not automated in PR2 and PR3:
+
+- T-O2-29's row with no shell known at daemon start (see the case).
+- T-O2-55's kill in the middle of a delete: the start-up sweep of `pending-delete.json` is P2.2 Y9's, tested there; the install adds nothing to it.
+- T-O2-60's review row.
+- T-O2-65's and T-O2-69's review rows.
 
 ## Count
 

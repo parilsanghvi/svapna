@@ -4,6 +4,8 @@ Test agent, 18 Dec. Source: `docs/specs/o5-completion-judge.md` at 6cf02d3 on br
 
 **Aligned 18 Dec** with the spec at dd23667 ("test agent's questions settled"), after Fable's rulings on this document's spec questions (`E:\svapna-scratch\v2-plans\fable-test-questions.md`, O5): the spec diff from c82f1b1 to dd23667 was read in full, and every settled fix is now tested as spec text (see the last section). No Rust or TypeScript file was read. The only look under `crates/` was a directory listing of existing test folders (`crates/judge/tests/a2/`, `crates/store/tests/a2_roles.rs`, `crates/agent/tests/git_spy.rs`, `crates/daemon/tests/a3/`, `crates/agent/tests/p2_2/`), to name realistic fixtures and target folders. Nothing was built or run, and no model was called. The only measurement made was the length and SHA-256 of Appendix A's two text blocks, taken from the spec file itself (T-O5-04, T-O5-06).
 
+**Automated for PR1 (21 Dec)** in `crates/judge/tests/o5` (judge, builder, verdicts and statics on FP, and over the real Gemini client on the fake transport for the retry, timing, error and response-shape rows), `crates/policy/tests/o5` (T-O5-43) and `crates/store/tests/o5_roles.rs` (T-O5-18, and the store's half of 08, 16 and 17). PR1's parts of T-O5-01 to 07, 15, 16, 19 to 27, 29 to 32, 34 to 36, 38, 43, 45 to 52, 54 to 58, 60, 61 and 87. Changed here: ESC (the prompt itself names `<completion_input>`, so the opening tag is counted outside the system instruction), and T-O5-48 (a `cut` stops a section's filling only when it is cut for budget, below `min(length, 6,000)`). T-O5-20's and 50's golden files are hand-built in the test from the spec, not recorded. Waiting for PR2's hook, daemon, records or wire: T-O5-08 to 14, 17, 28, 33, 37, 39 to 42, 44, 53, 59, 62 to 86 and 88, and the [I] rows of 22, 23, 27, 29 to 31 and 36; T-O5-27's cancellation runs at the judge's own future. T-O5-31's "each naming the call's provider" is pinned since the coder's K10 change (the check takes the provider, `gemini`). Not automatable as written: the [S] rows that compare against the base (checked by hand against the merged main for this PR: no change under `crates/store/src/`, `crates/agent/src/run/call.rs`, A2's data files or A2's tests; `is_secret_path` was already public).
+
 Labels used by the cases:
 
 - **O5-P1 (Paril, 18 Dec)** Paril accepted Fable's recommendation on Appendix A: rule 4 as option (c), rule 7, the pasted-span sentence, the `[cut N]` line and the `checks` line's "in its layer" (SQ11). He has not yet read the text, so T-O5-04 and T-O5-06 pin Appendix A's bytes as the spec holds them at 5328d27, and change with it if his reading changes it. (Updated 18 Dec from the spec at 5328d27: the former `[PENDING P1]` tags are dropped, since the decision matches what those cases tested.)
@@ -75,7 +77,7 @@ Every [U] and [I] case that reaches the judge also checks:
 - **NN** the guard transport saw no socket attempt; no key was read.
 - **MR** (U1) one `completionJudge` meter row per provider call with at least one attempt, re-asks included, owner the task id, with the chat id; none for a zero-attempt call or a call K9 or K10 stopped.
 - **LG** (D3) one `completionJudgeCall` record per call that returned; none for a cancelled call or one K9 or K10 stopped; no record holds the rendered input's text.
-- **ESC** (I11, N3) every completion request's single user content starts with `<completion_input>` + LF and ends with LF + `</completion_input>`, each tag exactly once in the whole request (the system instruction included).
+- **ESC** (I11, N3) every completion request's single user content starts with `<completion_input>` + LF and ends with LF + `</completion_input>`; the closing tag is exactly once in the whole request (the system instruction included), and the opening tag exactly once outside the system instruction, which names it in Appendix A's field list and rule 2.
 - **SRC** (V4, N8) every serialised `reasons`, on the wire, in a record or in `gateFailure`, sits beside `source: "completionJudge"`, and no record stamps them `user`.
 
 ---
@@ -548,7 +550,7 @@ Every [U] and [I] case that reaches the judge also checks:
 
 **T-O5-48 The split budget's properties**
 - Verifies: I10.
-- [P] For random sections of 0 to 12 text entries each, lengths 0 to 9,000: the kept total is at most 24,000; no entry keeps more than 6,000; each section keeps at least `min(its demand, 12,000)`; when any entry is `cut` or `notShown` for budget, the kept total is exactly 24,000; an entry after a `notShown` or `cut` entry of its section keeps nothing unless it is empty; every entry is rendered.
+- [P] For random sections of 0 to 12 text entries each, lengths 0 to 9,000: the kept total is at most 24,000; no entry keeps more than 6,000; each section keeps at least `min(its demand, 12,000)`; when any entry is `notShown` for budget or `cut` for budget (kept less than `min(length, 6,000)`; a cut at the per-file cap alone doesn't count), the kept total is exactly 24,000; an entry after such an entry of its section keeps nothing unless it is empty; every entry is rendered.
 - Runs: [P].
 
 **T-O5-49 Empty patches and the `cuts` object**

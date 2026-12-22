@@ -6,13 +6,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::Value;
+use svapna_agent::ProjectConfigView;
 use svapna_agent::auto::{AutoJudge, AutoSeams};
 use svapna_policy::ShellKind;
 use svapna_protocol::{
     AUTO_NOTICE_VERSION, AUTO_RELEASED, AutoAvailability, AutoDegraded,
     AutoNoticeAcknowledgeParams, AutoNoticeAcknowledgeResult, AutoNoticeStatusParams,
-    ChatAutoDegradedParams, ChatMode, InvalidParamsReason, PermissionScriptTextParams,
-    PermissionScriptTextResult, ScriptView, WorkspaceState, method,
+    ChatAutoDegradedParams, ChatKind, ChatMode, InvalidParamsReason, PermissionScriptTextParams,
+    PermissionScriptTextResult, ProjectConfigState, ScriptView, WorkspaceState, method,
 };
 use svapna_store::{ChatId, ProjectId, Store};
 
@@ -43,6 +44,95 @@ impl std::fmt::Debug for AutoSetup {
             .field("notice_version", &self.notice_version)
             .field("availability", &self.availability)
             .finish_non_exhaustive()
+    }
+}
+
+/// What a new chat is for (O8 F2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewChatKind {
+    /// The user's chat.
+    Normal,
+    /// An onboarding chat (O7).
+    Onboarding,
+}
+
+impl From<NewChatKind> for ChatKind {
+    fn from(kind: NewChatKind) -> Self {
+        match kind {
+            NewChatKind::Normal => Self::Chat,
+            NewChatKind::Onboarding => Self::Onboarding,
+        }
+    }
+}
+
+/// Why a new chat didn't take its project's default mode (O8 R2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DefaultNotTaken {
+    /// The config changed outside svapna and waits for an acknowledge.
+    ConfigHeld,
+    /// The config can't be used.
+    ConfigUnreadable,
+    /// This build doesn't offer Auto.
+    AutoUnavailable,
+    /// The project hasn't acknowledged the current notice.
+    NoticeNotAcknowledged,
+    /// The mode's record couldn't be written.
+    WriteFailed,
+}
+
+impl DefaultNotTaken {
+    /// The reason as the diagnostics line names it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ConfigHeld => "configHeld",
+            Self::ConfigUnreadable => "configUnreadable",
+            Self::AutoUnavailable => "autoUnavailable",
+            Self::NoticeNotAcknowledged => "noticeNotAcknowledged",
+            Self::WriteFailed => "writeFailed",
+        }
+    }
+}
+
+/// A new chat's first mode, and why it isn't the project's default when R2 logs that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FirstMode {
+    /// The mode the chat starts in.
+    pub mode: ChatMode,
+    /// Set when the default wasn't taken.
+    pub not_taken: Option<DefaultNotTaken>,
+}
+
+/// O8 F3: a new chat's first mode from its kind, its project's config, and [`AutoHub::check`]'s answer for the project.
+#[must_use]
+pub fn first_mode(
+    kind: NewChatKind,
+    config: &ProjectConfigView,
+    auto: Result<(), InvalidParamsReason>,
+) -> FirstMode {
+    let ask = |not_taken| FirstMode {
+        mode: ChatMode::Ask,
+        not_taken,
+    };
+    if kind == NewChatKind::Onboarding {
+        return ask(None);
+    }
+    let config = match (config.state, &config.current) {
+        (ProjectConfigState::ChangedOutside, _) => return ask(Some(DefaultNotTaken::ConfigHeld)),
+        (ProjectConfigState::Unreadable, _) | (ProjectConfigState::Ok, None) => {
+            return ask(Some(DefaultNotTaken::ConfigUnreadable));
+        }
+        (ProjectConfigState::Ok, Some(config)) => config,
+    };
+    match (config.default_mode, auto) {
+        (ChatMode::Auto, Err(InvalidParamsReason::AutoUnavailable)) => {
+            ask(Some(DefaultNotTaken::AutoUnavailable))
+        }
+        (ChatMode::Auto, Err(_)) => ask(Some(DefaultNotTaken::NoticeNotAcknowledged)),
+        (mode, _) => FirstMode {
+            mode,
+            not_taken: None,
+        },
     }
 }
 
@@ -124,6 +214,19 @@ impl AutoHub {
         self.acknowledged(project) == Some(self.notice_version)
     }
 
+    /// M7: whether a chat of the project may be in Auto, for `chat.setMode` and a new chat (O8 F3).
+    /// # Errors
+    /// `autoUnavailable` first, then `noticeNotAcknowledged`.
+    pub fn check(&self, project: &ProjectId) -> Result<(), InvalidParamsReason> {
+        if self.availability == AutoAvailability::Off {
+            return Err(InvalidParamsReason::AutoUnavailable);
+        }
+        if !self.is_current(project) {
+            return Err(InvalidParamsReason::NoticeNotAcknowledged);
+        }
+        Ok(())
+    }
+
     /// D1's causes in order, whatever the mode; `noticeChanged` only for a chat in Auto.
     #[must_use]
     pub fn causes(
@@ -163,10 +266,28 @@ fn powershell_only(shared: &Shared) -> bool {
         .is_some_and(|s| s.kind == ShellKind::Powershell)
 }
 
-/// The chat's causes now (D1, D3). Blocking.
+/// The chat's causes now, for a run (D1). Blocking.
 #[must_use]
 pub fn causes_of(shared: &Shared, chat: &ChatId, project: &ProjectId) -> Vec<AutoDegraded> {
     let workspace = crate::workspaces::state_of(&shared.workspaces, &shared.store, chat);
+    causes_in(shared, chat, project, workspace)
+}
+
+/// The chat's causes as the app is told them: none while its workspace is being prepared (D1, O8 F4). Blocking.
+fn told_causes(shared: &Shared, chat: &ChatId, project: &ProjectId) -> Vec<AutoDegraded> {
+    let workspace = crate::workspaces::state_of(&shared.workspaces, &shared.store, chat);
+    if workspace == Some(WorkspaceState::Preparing) {
+        return Vec::new();
+    }
+    causes_in(shared, chat, project, workspace)
+}
+
+fn causes_in(
+    shared: &Shared,
+    chat: &ChatId,
+    project: &ProjectId,
+    workspace: Option<WorkspaceState>,
+) -> Vec<AutoDegraded> {
     shared.auto.causes(
         shared.chats.mode(chat),
         powershell_only(shared),
@@ -178,7 +299,7 @@ pub fn causes_of(shared: &Shared, chat: &ChatId, project: &ProjectId) -> Vec<Aut
 /// The chat's causes, remembered as shown so a later change is sent (D3). Blocking.
 #[must_use]
 pub fn shown_causes(shared: &Shared, chat: &ChatId, project: &ProjectId) -> Vec<AutoDegraded> {
-    let causes = causes_of(shared, chat, project);
+    let causes = told_causes(shared, chat, project);
     shared
         .auto
         .shown
@@ -197,7 +318,7 @@ pub fn refresh(shared: &Shared, chat: &ChatId) {
     let Ok(meta) = shared.store.chat_meta(chat) else {
         return;
     };
-    let causes = causes_of(shared, chat, &meta.project_id);
+    let causes = told_causes(shared, chat, &meta.project_id);
     let changed = {
         let mut shown = shared
             .auto
@@ -256,16 +377,11 @@ pub fn refresh_soon(shared: &Arc<Shared>, chat: &ChatId) {
 /// # Errors
 /// `autoUnavailable` or `noticeNotAcknowledged`, or the chat's meta can't be read.
 pub fn check_auto(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
-    if shared.auto.availability() == AutoAvailability::Off {
-        return Err(ChatError::Reason(InvalidParamsReason::AutoUnavailable));
-    }
     let meta = shared.store.chat_meta(chat)?;
-    if !shared.auto.is_current(&meta.project_id) {
-        return Err(ChatError::Reason(
-            InvalidParamsReason::NoticeNotAcknowledged,
-        ));
-    }
-    Ok(())
+    shared
+        .auto
+        .check(&meta.project_id)
+        .map_err(ChatError::Reason)
 }
 
 async fn blocking<T: Send + 'static>(
@@ -311,6 +427,7 @@ pub async fn acknowledge(shared: &Arc<Shared>, params: Option<&Value>) -> Result
         let chats = store
             .list_chats()?
             .into_iter()
+            .filter(|c| !task_shared.chats.is_creating(c))
             .filter(|c| store.chat_meta(c).is_ok_and(|m| m.project_id == project))
             .collect();
         Ok(chats)
@@ -345,6 +462,7 @@ pub async fn acknowledge(shared: &Arc<Shared>, params: Option<&Value>) -> Result
 pub async fn script_text(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
     let p: PermissionScriptTextParams = params_as(params)?;
     let chat = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
+    shared.chats.check_created(&chat)?;
     let store = Arc::clone(&shared.store);
     let content = blocking(move || -> Result<Option<String>, ChatError> {
         let mut view = None;

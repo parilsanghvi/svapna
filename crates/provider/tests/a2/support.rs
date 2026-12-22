@@ -304,6 +304,7 @@ pub fn chat_request(retry: RetryPolicy, deadline_seconds: Option<u64>) -> CallRe
         retry,
         deadline: deadline_seconds.map(Duration::from_secs),
         thinking_level: Some("medium".to_owned()),
+        no_tool_calls: false,
     }
 }
 

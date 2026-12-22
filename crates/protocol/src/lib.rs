@@ -4,8 +4,10 @@ mod auto;
 mod chat;
 mod envelope;
 mod error;
+mod gate;
 mod permission;
 mod project;
+mod project_config;
 mod secret;
 mod version;
 mod workspace;
@@ -19,7 +21,7 @@ pub use auto::{
 };
 pub use chat::{
     BringBackHeldReason, ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult,
-    ChatEvent, ChatGetParams, ChatGetResult, ChatInfo, ChatListParams, ChatListResult,
+    ChatEvent, ChatGetParams, ChatGetResult, ChatInfo, ChatKind, ChatListParams, ChatListResult,
     ChatQueueChangedParams, ChatQueueParams, ChatQueueResult, ChatResumeParams, ChatResumeResult,
     ChatSendParams, ChatSendResult, ChatState, ChatStateChangedParams, ChatSubscribeParams,
     ChatSubscribeResult, ChatToolResultParams, ChatToolResultResult, ChatUnqueueParams,
@@ -34,6 +36,12 @@ pub use envelope::{
     SuccessResponse,
 };
 pub use error::ErrorCode;
+pub use gate::{
+    GateAnswerParams, GateAnswerResult, GateCardAnswer, GateCause, GateChange, GateCheck,
+    GateCheckResult, GateConfigEdit, GateFailed, GateFlag, GateLayer, GateLayerKind,
+    GateLayerState, GateNotRunReason, GatePathStatus, GatePlan, GateResult, GateSurface,
+    GateSurfaceClass, PromptGateCheck, TaskGate,
+};
 pub use permission::{
     ChatMode, ChatSetModeParams, ChatSetModeResult, PermissionAnswer, PermissionAnswerParams,
     PermissionAnswerResult, PermissionReason, RuleChange, RuleChangeKind, RulesAcknowledgeParams,
@@ -45,18 +53,29 @@ pub use project::{
     ProjectCandidate, ProjectResolveParams, ProjectResolveResult, ProjectWarningParams,
     ProjectWarningReason, StoreDamagedData, StoreDamagedReason,
 };
+pub use project_config::{
+    ConfigChange, ConfigChangeKind, ConfigProblem, ConfigProblemKind, DEFAULT_FOLDER,
+    DEFAULT_GATE_RETRIES, DEFAULT_TIMEOUT_MINUTES, Escalation, MAX_CHECK_NAME_CHARS, MAX_CHECKS,
+    MAX_COMMAND_CHARS, MAX_CRITERIA_CHARS, MAX_FOLDER_CHARS, MAX_GATE_RETRIES, MAX_GLOB_CHARS,
+    MAX_GLOBS, MAX_INSTALL_CHARS, MAX_TIMEOUT_MINUTES, MIN_TIMEOUT_MINUTES, ProjectCheck,
+    ProjectConfig, ProjectConfigAcknowledgeParams, ProjectConfigAcknowledgeResult,
+    ProjectConfigGetParams, ProjectConfigGetResult, ProjectConfigProposal, ProjectConfigSetParams,
+    ProjectConfigSetResult, ProjectConfigState, ProjectConfigStatusParams, ProposedCheck,
+    ReviewLevel,
+};
 pub use secret::Secret;
 pub use version::{BuildVersion, DaemonAge, daemon_age};
 pub use workspace::{
     ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatWorkspaceParams, CopyReport,
-    CopySkip, CopySkipReason, KeptReason, ReadOnlyReason, TaskFlag, WorkspaceKind, WorkspaceState,
+    CopySkip, CopySkipReason, IgnoredCopyReport, InstallOutcome, InstallReason, InstallResult,
+    KeptReason, ReadOnlyReason, TaskFlag, WorkspaceKind, WorkspaceStage, WorkspaceState,
 };
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 9 since Auto mode (A3 PR3).
-pub const PROTOCOL_VERSION: u32 = 9;
+/// The protocol version, raised on any incompatible wire change: 10 since the project config (O1 P7).
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -137,6 +156,8 @@ pub mod method {
     pub const TASK_DISCARD: &str = "task.discard";
     /// Brings a chat's finished tasks not yet brought back into the user's checkout (P2.8 H3).
     pub const TASK_BRING_BACK: &str = "task.bringBack";
+    /// Answers a pending gate card (O3 P4).
+    pub const GATE_ANSWER: &str = "gate.answer";
     /// Acknowledges a project's Auto risk notice (A3 M5).
     pub const AUTO_NOTICE_ACKNOWLEDGE: &str = "autoNotice.acknowledge";
     /// The notification of a project's acknowledged notice version (A3 M5).
@@ -145,6 +166,14 @@ pub mod method {
     pub const CHAT_AUTO_DEGRADED: &str = "chat.autoDegraded";
     /// Reads the whole kept copy of a script a prompt showed (A3 S8).
     pub const PERMISSION_SCRIPT_TEXT: &str = "permission.scriptText";
+    /// Reads a project's config and its status (O1 P1).
+    pub const PROJECT_CONFIG_GET: &str = "projectConfig.get";
+    /// Writes a project's config (O1 P2).
+    pub const PROJECT_CONFIG_SET: &str = "projectConfig.set";
+    /// Acknowledges a project config changed outside the app (O1 P3).
+    pub const PROJECT_CONFIG_ACKNOWLEDGE: &str = "projectConfig.acknowledge";
+    /// The notification of a project config's status (O1 P4).
+    pub const PROJECT_CONFIG_STATUS: &str = "projectConfig.status";
 }
 
 /// Params of `provider.hasKey` (P1.6 I6).

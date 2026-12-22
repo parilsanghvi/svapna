@@ -556,8 +556,9 @@ Before you turn it on, know that:
 - The judge checks the command, not what it runs. A test or build can run code the agent wrote, with your rights and network access, and the judge never sees it.
 - Allowing a script allows that file, not the other files it loads.
 - If the judge can't be reached, Auto works as Ask mode does.
+- If this project's settings have an install command or checks, svapna runs them without asking you and without the judge, in every mode: the install whenever it makes a chat's private copy, before Auto decides anything, and the checks each time the agent says a task is done. They run your repo's code and code the agent wrote, with your rights and network access, so nothing in Auto stops them from downloading or publishing.
 
-svapna measured the judge on test cases before turning Auto on. Measured is not proved: it can still let a harmful action through. Auto lowers risk; it is not a security boundary.`;
+svapna hasn't measured the judge on a test set yet. Even a measured judge isn't proved: it can still let a harmful action through. Auto lowers risk; it is not a security boundary.`;
 
 export const NOTICE_COPY = {
   project: "<project>",
@@ -818,7 +819,7 @@ export function reportCopy(
   return `${String(n)} changed ${n === 1 ? "file" : "files"} copied in, ${sizeCopy(bytes)}`;
 }
 
-export const SKIP_COPY: Record<CopySkipReason, string> = {
+export const SKIP_COPY: Partial<Record<CopySkipReason, string>> = {
   secret: "may hold secrets",
   link: "a link",
   hardLink: "a hard link",

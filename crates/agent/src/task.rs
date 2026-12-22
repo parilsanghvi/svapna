@@ -3,15 +3,15 @@
 use serde_json::{Map, Value, json};
 use svapna_protocol::{
     ChatEvent, HarnessNoteKind, JudgeUsage, RoleUsage, TaskChecks, TaskClosedAs, TaskClosedBy,
-    TaskFlag, TaskRunState, TaskUsage, WorkspaceKind, WorkspaceState,
+    TaskFlag, TaskGate, TaskRunState, TaskUsage, WorkspaceKind, WorkspaceState,
 };
 use svapna_store::{ChatId, Store, StoreError, WorkspaceRecord};
 
 use crate::cancel::CancelToken;
 use crate::history::TaskMark;
 use crate::workspace::{
-    self, ChangedPath, SkippedPath, TASK_COMMIT_FIELD, TASK_START_COMMIT_FIELD, WorkspaceEnv,
-    WorkspaceError,
+    self, ChangedPath, SkippedPath, TASK_COMMIT_FIELD, TASK_START_COMMIT_FIELD, TakenTree,
+    WorkspaceEnv, WorkspaceError,
 };
 
 /// The stored-only field of a `taskFinished` or `taskDiscarded` record: its `tasks.jsonl` mirror without `seq` and `lastSeq`, for repair (C7).
@@ -224,7 +224,7 @@ pub fn ensure_start_commit(
     let Some(ready) = ready_clone(record.as_ref()) else {
         return Ok(None);
     };
-    let start = next_start_commit(&tasks, ready.baseline_commit.as_deref());
+    let start = next_start_commit(&tasks, ready.start_base());
     store.append_task(chat, &start_commit_record(task_id, start.as_deref()))?;
     Ok(Some(start))
 }
@@ -271,14 +271,17 @@ fn log_failed_flags(store: &Store, chat: &ChatId, task_id: &str, e: &WorkspaceEr
     let (WorkspaceError::Damaged { flags, .. } | WorkspaceError::Timeout { flags }) = e else {
         return;
     };
-    if flags.is_empty() {
-        return;
+    if !flags.is_empty() {
+        log_flags(store, chat, task_id, flags, &e.to_string());
     }
+}
+
+fn log_flags(store: &Store, chat: &ChatId, task_id: &str, flags: &[TaskFlag], why: &str) {
     let record = to_map(json!({
         "type": CLOSE_FAILED_TYPE,
         "taskId": task_id,
         "flags": flags,
-        "error": e.to_string(),
+        "error": why,
     }));
     if let Err(e) = store.append_log(chat, &record) {
         tracing::warn!(chat = %chat, error = %e, "a failed close's flags could not be logged");
@@ -348,13 +351,52 @@ impl std::fmt::Display for CloseError {
     }
 }
 
+impl From<WorkspaceError> for CloseError {
+    fn from(e: WorkspaceError) -> Self {
+        Self::Workspace(e)
+    }
+}
+
 impl From<StoreError> for CloseError {
     fn from(e: StoreError) -> Self {
         Self::Store(e)
     }
 }
 
-/// C1 step 1: P2.2 K1 on the task's start commit; no commit for a chat that is not a ready clone (F5, X5). Blocking.
+/// The tree of the task's work as it is now and the task's start commit; `None` for a chat that is not a ready clone (O3 gate B2, B3, T1). Blocking.
+/// # Errors
+/// [`CloseError::Workspace`] when the tree could not be taken or was cancelled.
+pub fn take_tree(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    task_id: &str,
+    cancel: Option<&CancelToken>,
+) -> Result<Option<(Option<String>, TakenTree)>, CloseError> {
+    if ready_clone(store.read_workspace(chat)?.as_ref()).is_none() {
+        return Ok(None);
+    }
+    let Some(start) = ensure_start_commit(store, chat, task_id)? else {
+        return Ok(None);
+    };
+    let taken = workspace::take_tree(env, store, chat, start.as_deref(), cancel).map_err(|e| {
+        log_failed_flags(store, chat, task_id, &e);
+        CloseError::Workspace(e)
+    })?;
+    // A restored config is seen once, by whichever staging restored it, so it is kept for the task's eventual record.
+    if taken.flags.contains(&TaskFlag::ConfigRestored) {
+        log_flags(
+            store,
+            chat,
+            task_id,
+            &[TaskFlag::ConfigRestored],
+            "svapna's git config was put back before the checks",
+        );
+    }
+    Ok(Some((start, taken)))
+}
+
+/// C1 step 1: P2.2 K1 on the task's start commit, on `taken` when the gate took the tree; no commit for a chat that is not a ready clone (F5, X5). Blocking.
 /// # Errors
 /// [`CloseError::Workspace`] when K1 failed or was cancelled before the branch moved (C5, C6).
 pub fn commit_close(
@@ -363,6 +405,7 @@ pub fn commit_close(
     chat: &ChatId,
     task_id: &str,
     message: &str,
+    taken: Option<&TakenTree>,
     cancel: Option<&CancelToken>,
 ) -> Result<Committed, CloseError> {
     let none = || Committed {
@@ -375,11 +418,24 @@ pub fn commit_close(
     let Some(start) = ensure_start_commit(store, chat, task_id)? else {
         return Ok(none());
     };
-    let done = workspace::commit_task(env, store, chat, start.as_deref(), task_id, message, cancel)
-        .map_err(|e| {
-            log_failed_flags(store, chat, task_id, &e);
-            CloseError::Workspace(e)
-        })?;
+    let start_commit = start.as_deref();
+    let done = match taken {
+        Some(taken) => workspace::commit_taken(
+            env,
+            store,
+            chat,
+            start_commit,
+            task_id,
+            message,
+            taken,
+            cancel,
+        ),
+        None => workspace::commit_task(env, store, chat, start_commit, task_id, message, cancel),
+    }
+    .map_err(|e| {
+        log_failed_flags(store, chat, task_id, &e);
+        CloseError::Workspace(e)
+    })?;
     Ok(Committed {
         start,
         commit: done.commit,
@@ -491,12 +547,13 @@ pub fn task_usage(store: &Store, chat: &ChatId, task_id: &str) -> Option<TaskUsa
     Some(usage)
 }
 
-/// C1 step 2's event.
+/// C1 step 2's event, with the checks' results when any ran (O3 P1).
 #[must_use]
 pub fn finished_event(
     task_id: &str,
     kind: CloseKind,
     done: &Committed,
+    gate: Option<TaskGate>,
     usage: Option<TaskUsage>,
 ) -> ChatEvent {
     ChatEvent::TaskFinished {
@@ -505,13 +562,18 @@ pub fn finished_event(
         closed_as: kind.closed_as,
         commit: done.commit.clone(),
         files_changed: count(done.files.len()),
-        checks: TaskChecks::NoneRan,
+        checks: if gate.is_some() {
+            TaskChecks::Ran
+        } else {
+            TaskChecks::NoneRan
+        },
+        gate,
         flags: done.flags.clone(),
         usage,
     }
 }
 
-/// C3's mirror record, without `seq` and `lastSeq`, which come from the stored `taskFinished`.
+/// C3's mirror record with O3 D5's `gate`, without `seq` and `lastSeq`, which come from the stored `taskFinished`.
 #[must_use]
 pub fn finished_mirror(
     task_id: &str,
@@ -519,6 +581,7 @@ pub fn finished_mirror(
     kind: CloseKind,
     summary: Option<&str>,
     done: &Committed,
+    gate: &Value,
 ) -> Map<String, Value> {
     let mut record = to_map(json!({
         "type": FINISHED_TYPE,
@@ -532,7 +595,7 @@ pub fn finished_mirror(
         "files": done.files,
         "skipped": done.skipped,
         "flags": done.flags,
-        "gate": { "ran": false },
+        "gate": gate,
     }));
     if let Some(summary) = summary {
         record.insert("summary".to_owned(), Value::from(summary));

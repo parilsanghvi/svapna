@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use svapna_judge::{
@@ -10,7 +11,7 @@ use svapna_judge::{
 };
 use svapna_policy::{
     Action, Context, Decision, EnvVars, KnownRun, Mode, MountTable, ReasonKind, RuleDraft,
-    RulePattern, Verdict,
+    RulePattern, ToolClass, Verdict,
 };
 use svapna_protocol::{
     AutoClass, AutoDegraded, AutoOutcome, AutoStage, BlockEntry, ChatEvent, ChatMode, JudgeCause,
@@ -20,15 +21,18 @@ use svapna_protocol::{
 use svapna_provider::ToolOutcome;
 use tokio::sync::{oneshot, watch};
 
-use super::{AnswerRequest, Fault, Loop, OpenAsk, RunWorkspace, TurnCall, Writable, blocking};
+use super::{
+    AnswerRequest, Fault, Loop, OpenAsk, RunServices, RunWorkspace, TurnCall, Writable, blocking,
+};
 use crate::auto::book::{VERDICT_KEY_FIELD, VERDICT_SUMMARY_FIELD};
 use crate::auto::scripts::{self, Hasher, Predicate, RunFile, ViewSources};
 use crate::auto::{self, EngineCall, Resolved, StoreMeter};
+use crate::gate;
 use crate::permit::{self, INIT_DECLINED, TARGET_CHANGED, USER_DENIED};
 use crate::rules::RulesView;
 use crate::shell::{self, HeldKeys, RunRequest, Timeout};
 use crate::tools::files::Target;
-use crate::tools::paths::{PathError, Sandbox, is_secret_path};
+use crate::tools::paths::{PathError, RefusedEntry, Sandbox, is_secret_path};
 use crate::tools::{
     self, EDIT_FILE, LIST, READ_FILE, RUN_SHELL, SEARCH, ToolContext, ToolRun, WRITE_FILE, edit,
     write,
@@ -39,13 +43,13 @@ use crate::workspace::scripts::ScriptGit;
 pub const INIT_STARTED: &str = "initStarted";
 
 /// A call's result and the fields its `toolCall` log record adds.
-struct Done {
-    run: ToolRun,
+pub(super) struct Done {
+    pub(super) run: ToolRun,
     log: Map<String, Value>,
 }
 
 impl Done {
-    fn of(run: ToolRun) -> Self {
+    pub(super) fn of(run: ToolRun) -> Self {
         Self {
             run,
             log: Map::new(),
@@ -124,7 +128,7 @@ struct PromptSpec {
 }
 
 /// A script as its prompt showed it, for P5's checks.
-struct Shown {
+pub(super) struct Shown {
     path: String,
     unheld: Option<Unheld>,
     hash: Option<String>,
@@ -228,6 +232,20 @@ fn unpinned_paths(verdict: &Verdict) -> Vec<String> {
     out
 }
 
+/// The pins an allow stores: every shown file that was held (A3 S5).
+pub(super) fn pins_shown(shown: &[Shown], files: &[RunFile]) -> Vec<ScriptPin> {
+    shown
+        .iter()
+        .filter(|s| s.unheld.is_none())
+        .filter_map(|s| {
+            let file = files
+                .iter()
+                .find(|f| f.path.eq_ignore_ascii_case(&s.path))?;
+            scripts::pins_of(std::slice::from_ref(file)).pop()
+        })
+        .collect()
+}
+
 /// Resolves when the chat's mode is no longer `from` (A3 M9); never when nothing reports changes.
 async fn mode_left(watch: Option<watch::Receiver<ChatMode>>, from: ChatMode) {
     let Some(mut rx) = watch else {
@@ -249,6 +267,18 @@ enum Init {
     Declined,
     Failed(String),
     Stopped,
+}
+
+/// A tool run as the model gets it (G1).
+pub(super) fn model_copy(run: &ToolRun) -> ToolOutcome {
+    let text = run.model_text.clone();
+    if run.ok {
+        ToolOutcome::Ok {
+            output: Value::String(text),
+        }
+    } else {
+        ToolOutcome::Error { message: text }
+    }
 }
 
 /// The tools a read-only chat never runs (N1).
@@ -343,7 +373,137 @@ fn read_sandbox(
     })
 }
 
+/// A read an onboarding run refuses by its own rule, not the engine's (O7 D1, D3).
+#[derive(Debug, Clone, Copy)]
+enum ReadDenial {
+    OutsideClone,
+    WouldAsk,
+    Secret,
+}
+
+impl ReadDenial {
+    /// The `onboarding` field of its `permission` record (O7 D5).
+    const fn name(self) -> &'static str {
+        match self {
+            Self::OutsideClone => "outsideClone",
+            Self::WouldAsk => "wouldAsk",
+            Self::Secret => "secret",
+        }
+    }
+
+    /// What the model is told (O7 D4).
+    const fn text(self) -> &'static str {
+        match self {
+            Self::OutsideClone => {
+                "denied: this run reads only inside the project's private copy, and this path is outside it."
+            }
+            Self::WouldAsk => {
+                "denied: reading this needs the user's permission, and this run can't ask for it."
+            }
+            Self::Secret => "denied: this is a secret file, and this run never reads secret files.",
+        }
+    }
+}
+
+/// Whether the project has a read rule that an entry of a walk must be judged by (O7 D6).
+fn has_read_limits(rules: &RulesView) -> bool {
+    rules.state == RulesState::Unreadable
+        || rules
+            .rules
+            .rules()
+            .iter()
+            .any(|r| r.class == ToolClass::Read && r.verdict != Decision::Allow)
+}
+
+/// O7 D6: each entry of a walk judged as a read of it would be, with nothing prompting; a hard link or a link out is the tool's own to mark or skip.
+fn refused_entry(services: Arc<RunServices>, judged: Judged) -> RefusedEntry {
+    let Judged { context, rules, .. } = judged;
+    let limited = has_read_limits(&rules);
+    Arc::new(move |path, link| {
+        if !limited {
+            return false;
+        }
+        let action = Action::Read {
+            path: path.to_string_lossy().into_owned(),
+        };
+        let verdict = permit::judge(&services.engine, &action, Mode::Ask, &rules, &context);
+        let has = |kind| verdict.reasons.iter().any(|r| r.kind == kind);
+        if has(ReasonKind::UserDeny) || has(ReasonKind::UserAsk) {
+            return true;
+        }
+        verdict.decision != Decision::Allow && !link && !has(ReasonKind::HardLink)
+    })
+}
+
 impl Loop {
+    /// One read of an onboarding run (O7 D): inside the clone or refused before the engine is asked, judged in `Mode::Ask`, and never a prompt.
+    pub(super) async fn onboarding_read(&self, call: &TurnCall) -> Done {
+        let name = call.name.as_str();
+        let action = permit::action_of(name, &call.args, self.services.shell.kind);
+        let Some(Action::Read { path }) = &action else {
+            return failure(name, "this run can only read", "invalid call");
+        };
+        let sandbox = Sandbox::with_base(&self.workspace.root, &self.workspace.root, &self.home);
+        let (checked, input) = (sandbox.clone(), path.clone());
+        match blocking(move || checked.contained(&input)).await {
+            Some(Ok(())) => {}
+            Some(Err(e)) if !e.is_refusal() => return failure(name, &e.to_string(), "failed"),
+            _ => {
+                return self
+                    .deny_read(call, ReadDenial::OutsideClone, &asks())
+                    .await;
+            }
+        }
+        let judged = self
+            .engine(&Action::Read { path: path.clone() }, Mode::Ask, false)
+            .await;
+        match judged.verdict.decision {
+            Decision::Allow => {}
+            Decision::Deny => {
+                self.log_decision(call, Decision::Deny, &judged.verdict, None)
+                    .await;
+                return denied(name, &judged.verdict);
+            }
+            Decision::Ask | Decision::Judge => {
+                return self
+                    .deny_read(call, ReadDenial::WouldAsk, &judged.verdict)
+                    .await;
+            }
+        }
+        let leads_to_secret = permit::judged_path(&judged.verdict)
+            .is_some_and(|p| svapna_policy::is_secret_path(&sandbox.relative(Path::new(&p))));
+        if leads_to_secret || sandbox.names_secret(path) {
+            return self
+                .deny_read(call, ReadDenial::Secret, &judged.verdict)
+                .await;
+        }
+        self.log_decision(call, Decision::Allow, &judged.verdict, None)
+            .await;
+        let ctx = ToolContext {
+            sandbox: sandbox.with_entry_rule(refused_entry(Arc::clone(&self.services), judged)),
+            global_excludes: self.global_excludes.clone(),
+        };
+        let stop = self.stop_check();
+        let (tool, args) = (call.name.clone(), call.args.clone());
+        blocking(move || Done::of(tools::run_with_stop(&ctx, &tool, &args, &stop)))
+            .await
+            .unwrap_or_else(|| failure(name, "the tool failed unexpectedly", "failed"))
+    }
+
+    /// Logs and answers a read the run refuses itself (O7 D4, D5).
+    async fn deny_read(&self, call: &TurnCall, denial: ReadDenial, verdict: &Verdict) -> Done {
+        let mut record = permit::log_record_as(
+            &self.rec.task_id,
+            &call.call_id,
+            Decision::Deny,
+            verdict,
+            None,
+        );
+        record["onboarding"] = Value::from(denial.name());
+        self.rec.log(record).await;
+        failure(&call.name, denial.text(), "denied")
+    }
+
     /// Runs one valid call and stores its result (L2, R5, H32); `None` when a Stop ended its prompt (A4).
     pub(super) async fn run_call(&mut self, call: &TurnCall) -> Result<Option<bool>, Fault> {
         let started_at = self.rec.now_rfc3339();
@@ -351,9 +511,27 @@ impl Loop {
         let Some(done) = self.act(call).await? else {
             return Ok(None);
         };
+        let ok = done.run.ok;
+        self.store_done(call, done, started_at, started, None)
+            .await?;
+        Ok(Some(ok))
+    }
+
+    /// The call's `toolCall` log record, then its result; `instead` is stored and shown in place of what the log keeps (O7 R8).
+    pub(super) async fn store_done(
+        &mut self,
+        call: &TurnCall,
+        done: Done,
+        started_at: String,
+        started: Duration,
+        instead: Option<ToolRun>,
+    ) -> Result<(), Fault> {
         let duration_ms =
             u64::try_from(self.clock.now().saturating_sub(started).as_millis()).unwrap_or(u64::MAX);
-        let outcome = if done.run.ok {
+        let mut run = done.run;
+        let full_text = std::mem::take(&mut run.full_text);
+        let run = instead.unwrap_or(run);
+        let outcome = if run.ok {
             ToolResultOutcome::Ok
         } else {
             ToolResultOutcome::Error
@@ -365,7 +543,7 @@ impl Loop {
             "name": call.name,
             "args": call.args,
             "outcome": outcome,
-            "fullResult": done.run.full_text,
+            "fullResult": full_text,
             "startedAt": started_at,
             "durationMs": duration_ms,
         }) {
@@ -374,19 +552,9 @@ impl Loop {
         };
         record.extend(done.log);
         self.rec.log(Value::Object(record)).await;
-        let model_copy = if done.run.ok {
-            ToolOutcome::Ok {
-                output: Value::String(done.run.model_text),
-            }
-        } else {
-            ToolOutcome::Error {
-                message: done.run.model_text,
-            }
-        };
         self.rec
-            .result(call, outcome, &model_copy, done.run.display)
-            .await?;
-        Ok(Some(done.run.ok))
+            .result(call, outcome, &model_copy(&run), run.display)
+            .await
     }
 
     /// Checks of the arguments alone, before any verdict: edit and write sizes and texts (T2, T3), and a command that could never run (L7).
@@ -563,7 +731,7 @@ impl Loop {
     }
 
     /// The lasting causes that make Auto act like Ask, with `noClone` for a workspace this run can't write (A3 D1).
-    async fn degraded(&self) -> Vec<AutoDegraded> {
+    pub(super) async fn degraded(&self) -> Vec<AutoDegraded> {
         let sink = Arc::clone(&self.rec.sink);
         let chat = self.rec.chat_id.clone();
         let mut causes = blocking(move || sink.auto_degraded(&chat))
@@ -1104,7 +1272,7 @@ impl Loop {
     }
 
     /// Stores the record that ends a prompt, then lets the daemon drop it (A2, A3, A4).
-    async fn end_ask(&mut self, event: ChatEvent, ask_id: &str) -> Result<(), Fault> {
+    pub(super) async fn end_ask(&mut self, event: ChatEvent, ask_id: &str) -> Result<(), Fault> {
         let seq = self.rec.put(event, Map::new()).await?;
         self.rec.sink.close_ask(&self.rec.chat_id, ask_id);
         self.rec
@@ -1114,7 +1282,7 @@ impl Loop {
     }
 
     /// Opens a prompt and stores its record (A1, A2); `None` when nothing can answer. Empty `offers` takes every answer but Always allow.
-    async fn open(
+    pub(super) async fn open(
         &mut self,
         event: ChatEvent,
         ask_id: &str,
@@ -1180,10 +1348,13 @@ impl Loop {
         .unwrap_or_default()
     }
 
-    /// The prompt's script views (A3 S6) for the run files with `unpinnedRun`, their copies kept (S7); the files' handles close here (S2).
-    async fn script_views(&self, judged: Judged) -> (Vec<ScriptView>, Vec<Shown>) {
-        let paths = unpinned_paths(&judged.verdict);
-        let mut files = judged.files;
+    /// The prompt's script views (A3 S6) for the run files that aren't known, their copies kept (S7); the files' handles close here (S2).
+    pub(super) async fn script_views(
+        &self,
+        paths: Vec<String>,
+        mut files: Vec<RunFile>,
+        workspace: String,
+    ) -> (Vec<ScriptView>, Vec<Shown>) {
         if paths.is_empty() {
             return (Vec::new(), Vec::new());
         }
@@ -1192,10 +1363,7 @@ impl Loop {
             .filter(|p| !files.iter().any(|f| f.path.eq_ignore_ascii_case(p)))
             .cloned()
             .collect();
-        files.extend(
-            self.check_files(judged.context.workspace.clone(), missing)
-                .await,
-        );
+        files.extend(self.check_files(workspace, missing).await);
         let services = Arc::clone(&self.services);
         let store = Arc::clone(&self.rec.store);
         let chat = self.rec.chat_id.clone();
@@ -1236,34 +1404,25 @@ impl Loop {
     }
 
     /// P5's script checks at the answer: every shown file as shown, and no run file newly unknown; false when the target changed.
-    async fn recheck(&self, shown: &[Shown], again: &mut Judged) -> bool {
+    pub(super) async fn recheck(
+        &self,
+        shown: &[Shown],
+        unknown: &[String],
+        files: &mut Vec<RunFile>,
+        workspace: String,
+    ) -> bool {
         let shown_path = |p: &str| shown.iter().any(|s| s.path.eq_ignore_ascii_case(p));
-        if unpinned_paths(&again.verdict)
-            .iter()
-            .any(|p| !shown_path(p))
-        {
+        if unknown.iter().any(|p| !shown_path(p)) {
             return false;
         }
         let missing: Vec<String> = shown
             .iter()
-            .filter(|s| {
-                !again
-                    .files
-                    .iter()
-                    .any(|f| f.path.eq_ignore_ascii_case(&s.path))
-            })
+            .filter(|s| !files.iter().any(|f| f.path.eq_ignore_ascii_case(&s.path)))
             .map(|s| s.path.clone())
             .collect();
-        let found = self
-            .check_files(again.context.workspace.clone(), missing)
-            .await;
-        again.files.extend(found);
+        files.extend(self.check_files(workspace, missing).await);
         shown.iter().all(|s| {
-            let Some(now) = again
-                .files
-                .iter()
-                .find(|f| f.path.eq_ignore_ascii_case(&s.path))
-            else {
+            let Some(now) = files.iter().find(|f| f.path.eq_ignore_ascii_case(&s.path)) else {
                 return false;
             };
             match (s.unheld, now.unheld()) {
@@ -1298,7 +1457,9 @@ impl Loop {
             .and_then(Value::as_str)
             .map(str::to_owned);
         let (views, shown) = if spec.in_auto {
-            self.script_views(judged).await
+            let paths = unpinned_paths(&judged.verdict);
+            self.script_views(paths, judged.files, judged.context.workspace)
+                .await
         } else {
             drop(judged);
             (Vec::new(), Vec::new())
@@ -1315,6 +1476,7 @@ impl Loop {
             stop: spec.stop.clone(),
             scripts: (!views.is_empty()).then_some(views),
             git_login_off: spec.git.then_some(true),
+            gate_check: None,
         };
         let Some(rx) = self.open(event, &ask_id, spec.offers.clone()).await? else {
             return Ok(Asked::Fail(
@@ -1375,7 +1537,13 @@ impl Loop {
         let new_ask = permit::ask_kinds(&again.verdict)
             .iter()
             .any(|k| !shown_kinds.contains(k));
-        let scripts_changed = mode == Mode::Auto && !self.recheck(&shown, &mut again).await;
+        let scripts_changed = mode == Mode::Auto && {
+            let unknown = unpinned_paths(&again.verdict);
+            let workspace = again.context.workspace.clone();
+            !self
+                .recheck(&shown, &unknown, &mut again.files, workspace)
+                .await
+        };
         if moved || new_ask || scripts_changed {
             self.end_ask(answered(None, None), &ask_id).await?;
             let _ = request.reply.send(finish(not_saved));
@@ -1400,17 +1568,7 @@ impl Loop {
                 None => {}
             }
         }
-        let pins: Vec<ScriptPin> = shown
-            .iter()
-            .filter(|s| s.unheld.is_none())
-            .filter_map(|s| {
-                let file = again
-                    .files
-                    .iter()
-                    .find(|f| f.path.eq_ignore_ascii_case(&s.path))?;
-                scripts::pins_of(std::slice::from_ref(file)).pop()
-            })
-            .collect();
+        let pins = pins_shown(&shown, &again.files);
         let rule_saved = always.then_some(rule_id.is_some());
         self.end_ask(
             answered(rule_id, (!pins.is_empty()).then_some(pins)),
@@ -1418,6 +1576,9 @@ impl Loop {
         )
         .await?;
         let _ = request.reply.send(finish(rule_saved));
+        if !matches!(action, Action::Read { .. }) {
+            self.note_config_write(&again.verdict).await?;
+        }
         if let Some(gate) = &self.services.auto.seams.before_run {
             gate();
         }
@@ -1425,6 +1586,30 @@ impl Loop {
         let auto_now = self.rec.sink.mode(&self.rec.chat_id) == ChatMode::Auto;
         let login_off = !g2 && (spec.in_auto || auto_now);
         Ok(Asked::Run(Box::new(Plan::of(again, login_off))))
+    }
+
+    /// O3 W3: an allowed write to the project's config is a task fact, stored before the action runs.
+    async fn note_config_write(&self, verdict: &Verdict) -> Result<(), Fault> {
+        let book = Arc::clone(&self.services.project_configs);
+        let project = self.workspace.project_id.clone();
+        let verdict = verdict.clone();
+        let store = Arc::clone(&self.rec.store);
+        let chat = self.rec.chat_id.clone();
+        let record = gate::agent_write_record(&self.rec.task_id, &self.rec.now_rfc3339());
+        let stored = blocking(move || {
+            let files = [book.file(&project), book.state_file(&project)];
+            if gate::writes_config(&verdict, &files) {
+                store.append_task(&chat, &record)
+            } else {
+                Ok(())
+            }
+        })
+        .await
+        .ok_or(Fault)?;
+        stored.map_err(|e| {
+            tracing::error!(chat = %self.rec.chat_id, error = %e, "an allowed config write could not be recorded, so it does not run");
+            Fault
+        })
     }
 
     /// Whether an init offer was already made in this chat (N2, Q33): declined, or answered yes with P2.2 N3 started, as its `initStarted` log record shows.
@@ -1519,7 +1704,7 @@ impl Loop {
     }
 
     /// The run's Stop check for a tool, with the test hook (P1.5 S2, W15).
-    fn stop_check(&self) -> impl Fn() -> bool + Send + Sync + 'static {
+    pub(super) fn stop_check(&self) -> impl Fn() -> bool + Send + Sync + 'static {
         let cancel = Arc::clone(&self.cancel);
         let hook = self.tool_hook.clone();
         move || {

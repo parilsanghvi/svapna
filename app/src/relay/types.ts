@@ -25,9 +25,13 @@ export const ALLOWED_METHODS = [
   "task.close",
   "task.discard",
   "task.bringBack",
+  "gate.answer",
   "provider.hasKey",
   "autoNotice.acknowledge",
   "permission.scriptText",
+  "projectConfig.get",
+  "projectConfig.set",
+  "projectConfig.acknowledge",
 ] as const;
 
 export type AllowedMethod = (typeof ALLOWED_METHODS)[number];

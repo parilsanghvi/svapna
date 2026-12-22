@@ -44,6 +44,8 @@ pub struct WalkEntry {
     pub depth: usize,
     /// Whether it is secret or svapna home (R4, F3, H18, H19).
     pub secret: bool,
+    /// Whether the run's entry rule keeps it from being shown (O7 D6).
+    pub refused: bool,
 }
 
 /// The sort order of names (H24): case-folded first, then as written.
@@ -68,6 +70,18 @@ pub fn walk(
     root: &Path,
     settings: &WalkSettings,
     stop: super::Stop<'_>,
+    visit: impl FnMut(WalkEntry) -> ControlFlow<()>,
+) -> usize {
+    walk_to(sandbox, root, settings, None, stop, visit)
+}
+
+/// As [`walk`], no deeper than `max_depth` (O7 X2).
+pub fn walk_to(
+    sandbox: &Sandbox,
+    root: &Path,
+    settings: &WalkSettings,
+    max_depth: Option<usize>,
+    stop: super::Stop<'_>,
     mut visit: impl FnMut(WalkEntry) -> ControlFlow<()>,
 ) -> usize {
     let Some(folder) = sandbox.folder() else {
@@ -81,6 +95,7 @@ pub fn walk(
         .hidden(false)
         .ignore(false)
         .follow_links(false)
+        .max_depth(max_depth)
         .git_global(false)
         .git_ignore(rules)
         .git_exclude(rules && in_repo)
@@ -110,7 +125,9 @@ pub fn walk(
             let name = parent.file_name().map(|n| n.to_string_lossy().into_owned());
             let parent_is_root = entry.depth() == 1;
             parent_is_root
-                || !(name.is_some_and(|n| is_secret_name(&n)) || filter_sandbox.in_home(parent))
+                || !(name.is_some_and(|n| is_secret_name(&n))
+                    || filter_sandbox.in_home(parent)
+                    || filter_sandbox.is_ruled_secret(parent))
         })
     });
     let mut unreadable = 0;
@@ -141,7 +158,8 @@ pub fn walk(
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        let secret = sandbox.readable(&path).is_err();
+        let secret = sandbox.readable(&path).is_err() || sandbox.is_ruled_secret(&path);
+        let refused = !secret && sandbox.refuses_entry(&path, kind == EntryKind::Link);
         let rel = sandbox.relative(&path);
         let walk_entry = WalkEntry {
             path,
@@ -150,6 +168,7 @@ pub fn walk(
             kind,
             depth,
             secret,
+            refused,
         };
         if visit(walk_entry).is_break() {
             break;

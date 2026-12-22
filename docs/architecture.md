@@ -252,7 +252,7 @@ All seven layers ship in v1.
 
 - A **root profile is always loaded**. Everything else is **retrieved on demand**.
 - Memory is a **graph of files**:
-  - The root profile holds only brief entries, for example the projects a user works on, each with a one-line summary.
+  - The root profile holds only brief entries, for example a user preference or a convention of the current project, each with a one-line summary. It covers the user and the current project only; other projects are never shown. (Paril, 19 Dec; [memory.md](deep-dives/memory.md) Q8.)
   - Each entry points to a deeper file, and so on down.
   - The agent opens deeper files only when the task needs them.
 - **Every entry says when to open it,** not just what it is. For example: "frontend.md: React conventions, open when touching UI."
@@ -264,11 +264,11 @@ All seven layers ship in v1.
 ## 8. Accepted risks and limits
 
 - **Free-tier privacy:** Google's unpaid Gemini terms allow use of submitted content. Accepted while building svapna on our own code. Users bring their own API and choose their own terms.
-- **Data-folder reach:** agent commands or other people on the machine can reach svapna's data folder. The user's decision.
+- **Data-folder reach:** agent commands or other people on the machine can reach svapna's data folder. The user's decision. Forged files there (an acknowledgement, a config with an Auto default and a matching state file) make new chats start in Auto: at once for a project whose config the daemon hasn't read since it started, else after a restart (Paril, 18 Dec, V2.3 O8).
 - **Single device:** memory lives on one machine and one memory repo serves all projects.
 - **Cold start:** nothing is learned in the first days, by design.
 - **Agent code runs before review (every mode):** code the agent writes can run with the user's rights before they review it, for example through the project's test or build command. Such code can also use the network without a stop. The project's gate commands and its clone-time install run without a prompt in every mode, an accepted risk (Paril, 11 Dec, V2.3 Q8); the Auto notice and onboarding say so. The [OS sandbox deep dive](deep-dives/os-sandbox.md) (Windows first) found no design that contains this code without admin rights or an always-running system service, which v1 rules out, so the sandbox is parked. Until a sandbox passes its spike, this risk stays open and nothing in Auto is relaxed because of a sandbox. Approving a script approves that file, not the files it loads.
-- **The judge is the only guard for some classes (Auto mode, decided 2026-12-10):** with no name lists, nothing in code catches publishing, sending data out, elevation, machine-state changes, shared systems, or logins other than git's credential manager (ssh-agent, cloud CLIs, and the git logins Auto's helper reset leaves open: `_netrc`, a password inside a URL or added by `url.<x>.insteadOf`, a URL-scoped `http.<url>.extraHeader`, and Windows sign-in, pending a loopback test). A model judge does, measured against a labelled set before ship and described as measured, never proved. The risk notice lists these classes.
+- **The judge is the only guard for some classes (Auto mode, decided 2026-12-10):** with no name lists, nothing in code catches publishing, sending data out, elevation, machine-state changes, shared systems, or logins other than git's credential manager (ssh-agent, cloud CLIs, and the git logins Auto's helper reset leaves open: `_netrc`, a password inside a URL or added by `url.<x>.insteadOf`, a URL-scoped `http.<url>.extraHeader`, and Windows sign-in, pending a loopback test). A model judge does, measured against a labelled set before ship and described as measured, never proved. Until A5 runs, the judge is unmeasured and the notice says so (Paril, 18 Dec). The risk notice lists these classes.
 - **Auto's fallback can be forced:** when the judge can't run, Auto behaves exactly as Ask, where prefix allow rules run. The agent could burn judge quota on purpose to reach that state.
 - **Hostile repo at clone time (with onboarding):** once onboarding runs the project's install when it creates a chat's clone, the repo's install scripts run without a prompt in every mode (and before Auto decides anything). The risk notice and onboarding form say so from then. V1 runs no install at clone time.
 

@@ -325,7 +325,7 @@ impl Judge<'_> {
             .paths
             .iter()
             .copied()
-            .filter(|p| secret::is_secret_path(p))
+            .filter(|p| secret::is_secret_norm(p))
             .collect();
         if secret.is_empty() {
             return None;
@@ -499,7 +499,7 @@ impl Judge<'_> {
         if kind != UseKind::Argument && r.exists && !r.is_folder && r.hard_links > 1 {
             add(ReasonKind::HardLink, builtin::HARD_LINK);
         }
-        if hits.is_empty() && seen.any(secret::is_secret_path) {
+        if hits.is_empty() && seen.any(secret::is_secret_norm) {
             hits.push(reason(
                 Decision::Deny,
                 ReasonKind::SecretFile,

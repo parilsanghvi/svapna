@@ -347,8 +347,29 @@ pub fn types_after(d: &D, chat: &str, seq: u64) -> Vec<String> {
         .collect()
 }
 
-/// CLOSED(t, by, closedAs, files) (the C1 bundle) for a chat with a clone; answers the `finished` record and the task commit, if any.
+/// CLOSED(t, by, closedAs, files) (the C1 bundle) for a chat with a clone and no gate run; answers the `finished` record and the task commit, if any.
 pub fn closed(
+    d: &D,
+    chat: &str,
+    clone: Option<&Path>,
+    task: &str,
+    by: &str,
+    closed_as: &str,
+    files: &[(&str, &str)],
+) -> (Value, Option<String>) {
+    let (rec, commit) = closed_on(d, chat, clone, task, by, closed_as, files);
+    assert_eq!(rec["gate"], json!({ "ran": false }), "O3 D5: no gate run");
+    let tf = recs(d, chat, "taskFinished")
+        .into_iter()
+        .find(|r| r["taskId"] == task)
+        .expect("taskFinished");
+    assert_eq!(tf["checks"], "noneRan");
+    assert!(tf.get("gate").is_none(), "O3 P1: {tf}");
+    (rec, commit)
+}
+
+/// [`closed`] without its checks on the gate's fields.
+pub fn closed_on(
     d: &D,
     chat: &str,
     clone: Option<&Path>,
@@ -380,13 +401,11 @@ pub fn closed(
     assert_eq!(rec["lastSeq"], json!(seq), "C3 lastSeq");
     assert_eq!(rec["by"], by);
     assert_eq!(rec["closedAs"], closed_as);
-    assert_eq!(rec["gate"], json!({ "ran": false }), "spike (d)");
     for k in ["outcome", "label", "review", "accepted"] {
         assert!(rec.get(k).is_none(), "spike (d): no {k}: {rec}");
     }
     assert_eq!(tf["by"], by);
     assert_eq!(tf["closedAs"], closed_as);
-    assert_eq!(tf["checks"], "noneRan");
     assert_eq!(tf["flags"], rec["flags"]);
     assert_eq!(
         tf["filesChanged"],
@@ -433,7 +452,12 @@ pub fn closed(
             handoffs.is_empty(),
             "CH2: no handoff note for a user close: {handoffs:?}"
         );
-        assert!(before_state.is_empty(), "C1, user close: {after:?}");
+        // O3 E7: Mark done anyway stores its answer right after taskFinished.
+        let answered = usize::from(after[0] == "gateCardAnswered");
+        assert!(
+            before_state[answered..].is_empty(),
+            "C1, user close: {after:?}"
+        );
         assert_eq!(
             after.get(state_at + 1).map(String::as_str),
             Some("harnessNote"),

@@ -478,6 +478,12 @@ export function applyEvent(
       );
     case "messageStarted":
     case "cancelRequested":
+    case "gateStarted":
+    case "gateProgress":
+    case "gateFinished":
+    case "gateCard":
+    case "gateCardAnswered":
+    case "onboardingProposal":
       return v;
   }
 }
@@ -563,7 +569,7 @@ export function choicesFor(ask: AskRow): PermissionAnswer[] {
   return offered;
 }
 
-// A4 Q5: the chat's mode at `seq`: the last modeChanged at or before it; with none in the chat, its current mode; before the first, ask (A3 M1).
+// A4 Q5: the chat's mode at `seq`: the last modeChanged at or before it; with none in the chat, its current mode; before the first, ask, since a chat that starts in another mode has its modeChanged at seq 1 (O8 F5).
 export function modeAt(
   view: ChatView | undefined,
   seq: number,

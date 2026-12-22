@@ -5,6 +5,7 @@ mod chats;
 mod conn;
 pub mod log;
 mod outbox;
+mod project_config;
 mod token;
 mod usage;
 mod workspaces;
@@ -33,7 +34,7 @@ use tokio::task::JoinSet;
 /// The provider crate, for callers of the test-only constructor.
 pub use svapna_provider as provider;
 
-pub use auto::AutoSetup;
+pub use auto::{AutoSetup, DefaultNotTaken, FirstMode, NewChatKind, first_mode};
 
 /// Exit code for a failed start-up before the pipe exists.
 pub const EXIT_STARTUP_FAILED: u8 = 1;
@@ -63,6 +64,8 @@ pub struct Services {
     pub shell: Option<Arc<svapna_agent::shell::Shell>>,
     /// Test-only inputs for Auto (A3); empty in the product.
     pub auto: AutoSetup,
+    /// Test-only hooks for the gate (O3); empty in the product.
+    pub gate: svapna_agent::gate::GateSeams,
 }
 
 /// A gate queued resumes wait behind until it opens (P1.5 W6, test-only).
@@ -131,6 +134,7 @@ impl Services {
                 .join(svapna_agent::workspace::CLONES_FOLDER),
             shell: None,
             auto: AutoSetup::default(),
+            gate: svapna_agent::gate::GateSeams::default(),
         })
     }
 }
@@ -347,11 +351,20 @@ fn make_shared(
     let auto = Arc::new(auto::AutoHub::new(services.auto.clone(), &store, judge));
     let config_warning = config_warning_params(&config_warnings, &judge_warnings);
     let rules = Arc::new(svapna_agent::RulesBook::new(bound_home.clone()));
+    let project_configs = Arc::new(svapna_agent::ProjectConfigBook::new(bound_home.clone()));
     let fixed_shell = services.shell.clone();
     let chats = Arc::new(chats::ChatHub::default());
     let status_hub = Arc::clone(&chats);
     rules.set_listener(Arc::new(move |status| {
         chats::broadcast_rules_status(&status_hub, status);
+    }));
+    let config_hub = Arc::clone(&chats);
+    project_configs.set_status_listener(Arc::new(move |status| {
+        project_config::broadcast_status(&config_hub, status);
+    }));
+    let facts_store = Arc::clone(&store);
+    project_configs.add_listener(Arc::new(move |event| {
+        project_config::store_task_facts(&facts_store, event);
     }));
     let shared = Arc::new(conn::Shared {
         token,
@@ -369,6 +382,7 @@ fn make_shared(
         drop_all: watch::channel(0).0,
         agent_job,
         rules,
+        project_configs,
         shell: std::sync::Mutex::new(fixed_shell),
         auto,
     });

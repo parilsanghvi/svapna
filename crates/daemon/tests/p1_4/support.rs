@@ -887,7 +887,14 @@ pub fn code(r: &Value) -> Option<i64> {
 const STORED_ONLY: &[(&str, &[&str])] = &[
     ("partEnd", &["provider", "text"]),
     ("toolCall", &["provider"]),
-    ("toolResult", &["modelCopy", "action"]),
+    ("toolResult", &["modelCopy", "action", "gate"]),
+    (
+        "gateStarted",
+        &["configHash", "gateRetries", "escalation", "startedAt"],
+    ),
+    ("gateCardAnswered", &["at"]),
+    ("autoVerdict", &["actionKey", "summary"]),
+    ("userMessage", &["queueId"]),
     ("userMessage", &["author"]),
     ("taskFinished", &["taskRecord"]),
     ("taskDiscarded", &["taskRecord"]),

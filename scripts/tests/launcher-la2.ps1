@@ -39,6 +39,22 @@ function Test-Case([string]$Id, [string]$Title, [scriptblock]$Body) {
 
 function Get-Sha([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
 
+# Reads a log another process may still hold, as a user's editor would: shared, retrying a sharing violation for up to 10 s.
+function Read-SharedText([string]$Path) {
+    $deadline = (Get-Date).AddSeconds(10)
+    while ($true) {
+        try {
+            $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+            try { $r = New-Object System.IO.StreamReader($fs, (New-Object System.Text.UTF8Encoding $false), $true); return $r.ReadToEnd() }
+            finally { $fs.Dispose() }
+        }
+        catch [System.IO.IOException] {
+            if ((Get-Date) -ge $deadline) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+}
+
 # Windows PowerShell 5.1 loses the exit code of a Start-Process -PassThru process unless its Handle was read at the start.
 function Get-ExitCode($Proc) {
     $code = $Proc.ExitCode
@@ -386,7 +402,7 @@ try {
             Start-Sleep -Seconds 5
             if (@(Get-ProcsAt $daemonExe).Count -ne 1 -or -not (Test-PipeServing $pipe)) { 'the daemon did not outlive the window' }
             $log = Join-Path $run.Home 'logs\app.log'
-            if ((Test-Path -LiteralPath $log) -and ([System.IO.File]::ReadAllText($log) -match 'close with the app')) { 'app.log says the daemon will close with the app' }
+            if ((Test-Path -LiteralPath $log) -and ((Read-SharedText $log) -match 'close with the app')) { 'app.log says the daemon will close with the app' }
             if (@(Get-ChildItem -LiteralPath $run.WebView -Force -ErrorAction SilentlyContinue).Count -eq 0) { 'nothing was written to the temp WebView2 folder' }
             if (Test-Path -LiteralPath (Join-Path $webviewCache 'EBWebView\Default')) { 'the app used the installed WebView2 folder' }
         }

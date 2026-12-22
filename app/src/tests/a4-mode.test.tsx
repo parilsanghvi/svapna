@@ -85,9 +85,24 @@ async function sha256(text: string): Promise<string> {
   return crypto.createHash("sha256").update(text, "utf8").digest("hex");
 }
 
+async function rustSources(dir: string): Promise<string[]> {
+  const fs = (await import(/* @vite-ignore */ "node:" + "fs")) as {
+    readdirSync: (path: URL, o: { recursive: true }) => string[];
+  };
+  const path = "../../../" + dir;
+  return fs
+    .readdirSync(new URL(path, import.meta.url), { recursive: true })
+    .filter((f) => f.endsWith(".rs"))
+    .map((f) => `${dir}/${f.replaceAll("\\", "/")}`);
+}
+
+const CLAIMS_MEASURED =
+  /\b(svapna|we|it|the judge)\s+(has\s+|was\s+)?measured\b/i;
+
 // N4: the recorded SHA-256 of AUTO_NOTICE for each notice version; a change to the text records a new hash here, and the PR says whether it is material (bump the version) or not.
 const NOTICE_SHA256: Record<number, string> = {
   1: "dc82ead6624baf68543a4a1ecbb9870c6f22a279b552a3c230b620aa4907a10a",
+  2: "66e7544fc15870d9bd505c85fd0f5ca0ee61e8fd83e8a460ec93065ea4545bfb",
 };
 
 describe("Fixture sanity", () => {
@@ -138,7 +153,7 @@ describe("Fixture sanity", () => {
     expect(noticeImporters).toEqual(["./a4-mode.test.tsx"]);
     const fixtures = files["./a4-fixtures.tsx"] ?? "";
     expect(fixtures).toContain(
-      "svapna measured the judge on test cases before turning Auto on.",
+      "svapna hasn't measured the judge on a test set yet.",
     );
     expect(fixtures).toContain(
       "svapna is running as administrator, so every command would run elevated without a Windows prompt.",
@@ -704,7 +719,7 @@ describe("N: the notice", () => {
     nothingSent(s.fr);
   });
 
-  test("T-A4-14 the notice text is N2's draft, plain, with the project's display name escaped", async () => {
+  test("T-A4-14, T-O8-44 the notice is N2's text exactly, in order, plain, with the project's display name escaped", async () => {
     await win({ chats: [a4Info("c1", { mode: "acceptEdits" })] });
     await stab();
     const d = must(notice());
@@ -716,7 +731,32 @@ describe("N: the notice", () => {
     expect(
       Array.from(d.querySelectorAll("li")).map((li) => li.textContent),
     ).toEqual(want.items);
-    expect(d.querySelectorAll("strong, em, a")).toHaveLength(0);
+    expect(want.items).toHaveLength(5);
+    const [opening, lead, closing] = want.paragraphs as [
+      string,
+      string,
+      string,
+    ];
+    expect(
+      Array.from(d.querySelectorAll("h2, p, li, button")).map((e) =>
+        e.textContent.trim(),
+      ),
+    ).toEqual([
+      want.heading,
+      opening,
+      lead,
+      ...want.items,
+      closing,
+      "Not now",
+      "Turn on Auto",
+    ]);
+    const own = noticeText("<project>");
+    expect(AUTO_NOTICE).toBe(
+      `${own.heading}\n\n${opening}\n\n${lead}\n${own.items.map((i) => `- ${i}`).join("\n")}\n\n${closing}`,
+    );
+    expect(d.querySelectorAll("strong, em, a, p code, li code")).toHaveLength(
+      0,
+    );
     expect(d.textContent).not.toContain("**");
     expect(d.textContent).not.toContain("`");
     clear();
@@ -735,9 +775,23 @@ describe("N: the notice", () => {
     expect(unescaped(h2)).toBe(`Turn on Auto for ${hostile}?`);
     expect(h2.querySelector(".esc")?.textContent).toBe("<U+202E>");
     expect(h2.querySelectorAll("i")).toHaveLength(0);
+    clear();
+
+    const marked = "a\u202Eb\u200Bc <img src=x onerror=1> **d**";
+    await win({
+      chats: [
+        a4Info("c1", { mode: "acceptEdits", folder: `C:\\work\\${marked}` }),
+      ],
+    });
+    await stab();
+    const m = must(notice());
+    expect(unescaped(must(m.querySelector("h2")))).toBe(
+      `Turn on Auto for ${marked}?`,
+    );
+    expect(m.querySelectorAll("img, strong, em, a")).toHaveLength(0);
   });
 
-  test("T-A4-15 what the notice must and must not say; the same in dev and on", async () => {
+  test("T-A4-15, T-O8-46, 47 what the notice must and must not say; the same in dev and on", async () => {
     const texts: string[] = [];
     for (const availability of ["dev", "on"]) {
       await win({
@@ -752,7 +806,14 @@ describe("N: the notice", () => {
     expect(dev).toBe(on);
     for (const must of [
       "Auto lowers risk; it is not a security boundary",
-      "Measured is not proved",
+      "Even a measured judge isn't proved",
+      "svapna hasn't measured the judge",
+      "install command or checks",
+      "without the judge",
+      "without asking you",
+      "in every mode",
+      "with your rights and network access",
+      "nothing in Auto stops them from downloading or publishing",
       "Auto works as Ask mode does",
       "publishing your work",
       "sending data out",
@@ -765,22 +826,120 @@ describe("N: the notice", () => {
     ]) {
       expect(on).toContain(must);
     }
-    expect(on).not.toMatch(/install|onboarding|when svapna creates/i);
+    expect(on).not.toMatch(
+      /svapna measured the judge|Measured is not proved|before turning Auto on/i,
+    );
+    expect(on).not.toMatch(CLAIMS_MEASURED);
+    expect(on.replace("isn't proved", "")).not.toMatch(/proved|proven/i);
+    expect(on.replace("not a security boundary", "")).not.toMatch(
+      /boundary|sandbox|guarantee|Always allow/i,
+    );
   });
 
-  test("T-A4-16 the notice text is pinned to its version, and the version matches the protocol crate", async () => {
+  test("T-O8-47 no other copy or daemon text says the judge was measured", async () => {
+    expect("svapna measured the judge on test cases").toMatch(CLAIMS_MEASURED);
+    expect("the judge was measured").toMatch(CLAIMS_MEASURED);
+    expect(await readRepo("app/src/model/copy.ts")).not.toMatch(
+      CLAIMS_MEASURED,
+    );
+    const daemon = await rustSources("crates/daemon/src");
+    expect(daemon.length).toBeGreaterThan(5);
+    for (const f of daemon) {
+      expect(await readRepo(f), f).not.toMatch(CLAIMS_MEASURED);
+    }
+  });
+
+  test("T-A4-16, T-O8-42, 45 the notice text is pinned to its version, and the version matches the protocol crate", async () => {
+    const versions = Object.keys(NOTICE_SHA256).map(Number);
+    expect(versions).toEqual(Array.from({ length: V }, (_, i) => i + 1));
+    expect(new Set(Object.values(NOTICE_SHA256)).size).toBe(V);
     const recorded = NOTICE_SHA256[V];
     expect(
       recorded,
       `no hash recorded for notice version ${String(V)}`,
     ).toBeDefined();
     expect(await sha256(AUTO_NOTICE)).toBe(recorded);
-    const changed = AUTO_NOTICE.replace("Measured", "measured");
+    const changed = AUTO_NOTICE.replace("Even a", "even a");
     expect(changed).not.toBe(AUTO_NOTICE);
     expect(await sha256(changed)).not.toBe(recorded);
     const rust = await readRepo("crates/protocol/src/auto.rs");
     const m = /pub const AUTO_NOTICE_VERSION: u32 = (\d+);/.exec(rust);
     expect(Number(must(m)[1])).toBe(V);
+  });
+});
+
+describe("O8 V: the bump to notice version 2", () => {
+  test("T-O8-49 version 1 stored: the press that would reach Auto opens the new notice, and a chat in Auto only acknowledges", async () => {
+    const s = await win({
+      chats: [a4Info("c1", { mode: "acceptEdits", autoNoticeVersion: 1 })],
+    });
+    await stab();
+    const items = must(notice()).querySelectorAll("li");
+    expect(items).toHaveLength(5);
+    expect(items[4]?.textContent).toBe(noticeText("alpha").items[4]);
+    nothingSent(s.fr);
+    await click(noticeButton("Turn on Auto"));
+    expect(
+      s.fr.calls
+        .filter((c) => c.cmd === "daemon_request")
+        .map((c) => c.method)
+        .filter((m) => m === "autoNotice.acknowledge" || m === "chat.setMode"),
+    ).toEqual(["autoNotice.acknowledge", "chat.setMode"]);
+    expect(sent(s.fr, "autoNotice.acknowledge")).toEqual([
+      { projectId: "p1", version: 2 },
+    ]);
+    expect(modes(s.fr)).toEqual(["auto"]);
+    clear();
+
+    const a = await win({
+      chats: [
+        a4Info("c3", { autoNoticeVersion: 1, autoDegraded: ["noticeChanged"] }),
+      ],
+    });
+    expect(ind().textContent).toBe(must(I2.noticeChanged).label);
+    nothingSent(a.fr);
+    await click(ind());
+    expect(notice()).not.toBeNull();
+    await click(noticeButton("Turn on Auto"));
+    expect(sent(a.fr, "autoNotice.acknowledge")).toEqual([
+      { projectId: "p2", version: 2 },
+    ]);
+    expect(modes(a.fr)).toEqual([]);
+  });
+
+  test("T-O8-51 the A3 and A4 specs carry the approved text and the amendments", async () => {
+    const a3 = await readRepo("docs/specs/a3-auto-flow.md");
+    const a4 = await readRepo("docs/specs/a4-auto-app.md");
+    const clause = (doc: string, start: string): string =>
+      must(doc.split("\n").find((l) => l.startsWith(`- **${start}`)));
+
+    const lines = a4.split("\n");
+    const n2 = lines.findIndex((l) => l.startsWith("- **N2 Text**"));
+    const from = lines.findIndex((l, i) => i > n2 && l.startsWith("  >"));
+    const to = lines.findIndex((l, i) => i > from && !l.startsWith("  >"));
+    const quoted = lines
+      .slice(from, to)
+      .map((l) => l.replace(/^ {2}> ?/, ""))
+      .join("\n")
+      .replace(/\*\*|`/g, "");
+    expect(quoted).toBe(AUTO_NOTICE);
+
+    const m3 = clause(a3, "M3 ");
+    expect(m3).toMatch(
+      /clone-time install and its checks run without asking and without the judge/,
+    );
+    expect(a3).not.toContain("V1 leaves out the clone-time install line");
+
+    const a4a4 = clause(a4, "A4-A4**");
+    expect(a4a4).toContain("the notice has the install-and-checks item");
+    expect(a4a4).toContain("Even a measured judge isn't proved");
+    expect(a4).not.toMatch(/has no install line|Measured is not proved/);
+
+    const released =
+      "Paril released Auto on 11 Dec, ahead of A5; the constant is true";
+    expect(clause(a3, "M6 ")).toContain(released);
+    expect(clause(a4, "M2 ")).toContain(released);
+    expect(clause(a4, "N3 ")).not.toContain("the measured line above");
   });
 });
 

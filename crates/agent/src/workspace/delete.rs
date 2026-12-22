@@ -5,13 +5,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use svapna_protocol::WorkspaceState;
+use svapna_protocol::{WorkspaceStage, WorkspaceState};
 use svapna_store::{ChatId, Store};
 use svapna_winsys::fsinfo;
 
 use super::commit::{InClone, PATCH_DIFF};
 use super::fsops::{TempFile, is_link, path_key, remove_entry, same_path};
 use super::git::{At, Call};
+use super::ignored::is_staging_name;
+use super::install::{Job, Settled, cut_off};
+use super::prepare::{discard_folder, failed, save};
 use super::{
     SkipKind, TASK_COMMIT_FIELD, TASK_PATCH_ID_FIELD, TASK_START_COMMIT_FIELD, WorkspaceEnv,
 };
@@ -194,23 +197,32 @@ pub fn check_unbrought(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Unbr
         Err(svapna_store::StoreError::ChatNotFound(_)) => Vec::new(),
         Err(e) => return Unbrought::Unknown(e.to_string()),
     };
-    let (commits, reference) = read_records(&tasks, op.record.baseline_commit.as_deref());
+    let (commits, reference) = read_records(&tasks, op.record.start_base());
     let mut needed: Vec<&str> = reference.as_deref().into_iter().collect();
     needed.extend(commits.iter().map(|c| c.commit.as_str()));
     if let Err(e) = op.guard(&needed) {
         return Unbrought::Unknown(e.to_string());
     }
     let uncommitted = match op.stage(reference.as_deref()) {
-        // Y14 on Q14: a link or nested repository left out of the tree is work the clone holds too.
-        Ok(staged) => {
-            staged.tree != staged.start_tree
-                || staged.skipped.iter().any(|s| {
+        // Y14 on Q14: a link or nested repository left out of the tree is work the clone holds too, unless it is inside a copied item (O2 I12).
+        Ok(staged) if staged.tree == staged.start_tree => {
+            let left: Vec<String> = staged
+                .skipped
+                .into_iter()
+                .filter(|s| {
                     matches!(
                         s.reason,
                         SkipKind::NestedRepo | SkipKind::Link | SkipKind::HardLink
                     )
                 })
+                .map(|s| s.path)
+                .collect();
+            match op.split_copied(left) {
+                Ok((own, _)) => !own.is_empty(),
+                Err(e) => return Unbrought::Unknown(e.to_string()),
+            }
         }
+        Ok(_) => true,
         Err(e) => return Unbrought::Unknown(e.to_string()),
     };
     let mut ids = Vec::with_capacity(commits.len());
@@ -356,9 +368,22 @@ pub fn sweep_pending_deletes(env: &WorkspaceEnv, store: &Store) {
     }
 }
 
-/// At daemon start: a chat found `preparing` counts as a failed attempt; its partial folder is recorded for the sweep (W7, Y9). Blocking.
+/// Deletes the staging folders a crash left, whichever chat they were for: nothing is being copied yet (O2 L2).
+fn discard_staging(env: &WorkspaceEnv, store: &Store) {
+    let Ok(entries) = fs::read_dir(&env.clones_root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_str().is_some_and(is_staging_name) {
+            discard_folder(env, store, &entry.path());
+        }
+    }
+}
+
+/// At daemon start: a chat found `preparing` counts as a failed attempt, its partial folder recorded for the sweep; one whose install was cut off is put back to its baseline instead (W7, Y9; O2 R2). Blocking.
 pub fn recover_at_start(env: &WorkspaceEnv, store: &Store) -> usize {
     let _ = fs::remove_dir_all(env.tmp());
+    discard_staging(env, store);
     let Ok(chats) = store.list_chats() else {
         return 0;
     };
@@ -370,6 +395,26 @@ pub fn recover_at_start(env: &WorkspaceEnv, store: &Store) -> usize {
         if record.state != WorkspaceState::Preparing {
             continue;
         }
+        let mut why = "svapna was restarted while making it".to_owned();
+        if record.stage == Some(WorkspaceStage::Installing) {
+            let job = Job {
+                env,
+                store,
+                chat: &chat,
+                cancel: None,
+            };
+            match cut_off(job, record) {
+                Settled::Failed(record_then, reason) => {
+                    record = record_then;
+                    why = reason;
+                }
+                Settled::Kept(kept) => {
+                    save(store, &chat, &kept);
+                    continue;
+                }
+                Settled::Cancelled | Settled::CutOff => continue,
+            }
+        }
         if let Some(path) = record.path.take()
             && let Err(e) = store.add_pending_delete(&path)
         {
@@ -377,13 +422,7 @@ pub fn recover_at_start(env: &WorkspaceEnv, store: &Store) -> usize {
             record.path = Some(path);
             continue;
         }
-        record.state = WorkspaceState::Failed;
-        record.attempts += 1;
-        record.message = Some(
-            "svapna couldn't make this chat's copy of the repo: svapna was restarted while making it"
-                .to_owned(),
-        );
-        match store.write_workspace(&chat, &record) {
+        match store.write_workspace(&chat, &failed(record, &why)) {
             Ok(()) => recovered += 1,
             Err(e) => {
                 tracing::warn!(chat = %chat, error = %e, "a preparing chat could not be marked failed");
