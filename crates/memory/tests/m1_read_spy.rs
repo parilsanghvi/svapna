@@ -78,6 +78,13 @@ impl Spy {
         if rules["hang"].as_str() == Some(sub.as_str()) {
             std::thread::sleep(LONG);
         }
+        let append = rule("append");
+        if let (Some(to), Some(text)) = (append["to"].as_str(), append["text"].as_str()) {
+            let open = OpenOptions::new().append(true).open(to);
+            let done = open.and_then(|mut file| file.write_all(text.as_bytes()));
+            let said = append["said"].as_str().unwrap_or("NUL");
+            let _ = std::fs::write(said, if done.is_ok() { "added" } else { "refused" });
+        }
         if let Some(code) = rule("fail").as_i64() {
             eprintln!("fatal: the spy was told to fail");
             return i32::try_from(code).unwrap_or(1);

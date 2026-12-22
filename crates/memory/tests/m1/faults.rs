@@ -184,8 +184,17 @@ fn t65_a_session_that_dies_inside_an_object() {
         let kept = read(&mem, live, NODE).expect("the trusted commit still reads");
         assert_eq!(kept, lab.mem.files[NODE].as_bytes());
         end_process(mem.reader.process_ids()[0]);
-        let got = read(&mem, live, NODE);
-        assert_unavailable_error("the third death", got, &UnavailableReason::ReaderFailed);
+        let kept = read(&mem, live, NODE).expect("only its own deaths count");
+        assert_eq!(kept, lab.mem.files[NODE].as_bytes());
+
+        for n in 0..5 {
+            let starts = mem.reader.starts();
+            assert_unreadable(what, read(&mem, out, at), at);
+            let more = mem.reader.starts() - starts;
+            assert!(more <= 2, "{what}, read {n}: {more} starts");
+            assert_eq!(mem.state.get(), lab.holding(out), "{what}");
+        }
+        read(&mem, live, NODE).expect("the trusted commit still reads");
     }
 }
 
@@ -313,12 +322,33 @@ fn t172_something_broken_below_such_a_commit() {
             "a tree as a file" => lab.put_in_place_of(file, nodes),
             _ => lab.put_in_place_of(other.0, live.0),
         }
+        let folder = || Unreadable::Path("user/nodes".to_owned());
+        let named = || Unreadable::Path(NODE.to_owned());
+        let (want, broken) = match what {
+            "no tree" => (folder(), nodes),
+            "another commit" => (Unreadable::Commit(other), other.0),
+            _ => (named(), file),
+        };
         let mem = lab.memory(live);
+        let state = mem.state.get();
+        let (got, lines) = log_lines(|| read(&mem, other, NODE));
+        match got {
+            Err(MemoryError::Unreadable { what: got }) => assert_eq!(got, want, "{what}"),
+            got => panic!("{what}: {got:?}"),
+        }
+        let names = |l: &&String| l.contains(&other.to_string()) && l.contains(&broken.to_string());
+        assert_eq!(lines.iter().filter(names).count(), 1, "{what}: {lines:?}");
+        assert!(!lines.concat().contains("NODE-TEXT"), "{what}");
+        let tree = mem.reader.read_tree(other, far());
+        let refused = matches!(tree, Err(MemoryError::Unreadable { .. }));
+        assert!(refused, "{what}: {tree:?}");
+        assert_eq!(mem.state.get(), state, "{what}");
+        read(&mem, live, NODE).expect("the trusted commit still reads");
+
+        // The same below the trusted commit takes memory away.
+        let mem = lab.memory(other);
         assert_unavailable_error(what, read(&mem, other, NODE), &CORRUPT);
         mem.assert_unavailable(what, &CORRUPT);
-        let mem = lab.memory(live);
-        let got = mem.reader.read_tree(other, far());
-        assert_unavailable_error(what, got, &CORRUPT);
     }
 }
 

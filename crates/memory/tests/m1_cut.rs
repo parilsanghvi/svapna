@@ -1,4 +1,4 @@
-//! The memory stand-in: alone it does nothing; told by a test, it opens the memory of a home, makes one write, and stops for good after the step it is told, so that the test can end it there.
+//! The memory stand-in: alone it does nothing; told by a test, it opens the memory of a home, does one thing with it, and stops for good after the step it is told, so that the test can end it there.
 
 use std::io::Write as _;
 use std::process::ExitCode;
@@ -33,8 +33,13 @@ fn main() -> ExitCode {
     let text = |key: &str| told[key].as_str().unwrap_or_default().to_owned();
     let home = std::path::PathBuf::from(text("home"));
     let stop = text("step");
+    let pass = text("passing");
     let after_step = move |step: Step| {
-        if format!("{step:?}") == stop {
+        let step = format!("{step:?}");
+        if step == pass {
+            say("passing");
+        }
+        if step == stop {
             say("stopped");
             std::thread::sleep(Duration::from_secs(120));
         }
@@ -60,13 +65,21 @@ fn main() -> ExitCode {
         .flatten()
         .map(change)
         .collect();
-    if changes.is_empty() {
-        return ExitCode::SUCCESS;
-    }
-    let base = status.last.expect("a trusted commit");
     let inputs = WriteInputs::default();
-    let made = repo.write(&changes, base, &inputs, Actor::User, Action::Edit);
-    say(&format!("{made:?}"));
+    let (live, last) = (status.live, status.last);
+    let done = match text("act").as_str() {
+        "acknowledge" => format!("{:?}", repo.acknowledge(live, last, &inputs)),
+        "revert" => format!("{:?}", repo.revert(live, last)),
+        "startFresh" => format!("{:?}", repo.start_fresh()),
+        "gc" => format!("{:?}", repo.gc()),
+        _ if changes.is_empty() => return ExitCode::SUCCESS,
+        _ => {
+            let base = last.expect("a trusted commit");
+            let made = repo.write(&changes, base, &inputs, Actor::User, Action::Edit);
+            format!("{made:?}")
+        }
+    };
+    say(&done);
     ExitCode::SUCCESS
 }
 

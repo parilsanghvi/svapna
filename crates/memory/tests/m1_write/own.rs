@@ -527,6 +527,11 @@ impl Cut {
             "step": step.map(|step| format!("{step:?}")),
             "changes": changes,
         });
+        Self::told(&told)
+    }
+
+    /// The same stand-in, told anything it can do.
+    pub fn told(told: &Value) -> Self {
         let mut child = Command::new(cut_exe())
             .arg("cut")
             .stdin(Stdio::piped())
@@ -695,7 +700,7 @@ fn assert_gm(lab: &Lab, call: &Called, at: SystemTime) {
 }
 
 /// G4's overrides, sorted.
-const OVERRIDES: [&str; 16] = [
+pub const OVERRIDES: [&str; 16] = [
     "core.alternateRefsCommand=",
     "core.attributesFile=NUL",
     "core.commitGraph=false",
@@ -715,7 +720,7 @@ const OVERRIDES: [&str; 16] = [
 ];
 
 /// G4's environment but for the dates.
-const ENV: [(&str, &str); 14] = [
+pub const ENV: [(&str, &str); 14] = [
     ("GIT_ALLOW_PROTOCOL", "none"),
     ("GIT_ATTR_NOSYSTEM", "1"),
     ("GIT_AUTHOR_EMAIL", "svapna@localhost.invalid"),
