@@ -24,7 +24,7 @@ const MAX_UNEXPECTED: usize = 100;
 
 /// Where `live` is now and the last accepted commit, when memory is held (OC6).
 fn held(call: &Call) -> Result<(LiveRef, Option<CommitId>), Refusal> {
-    let status = call.reader().check_live(call.deadline);
+    let status = call.reader()?.check_live(call.deadline);
     let status = status.map_err(|error| refused(call, error))?;
     if status.state == StateName::Held {
         Ok((status.live, status.last))
@@ -72,11 +72,11 @@ struct Trees {
 
 impl Trees {
     fn read(call: &Call, live: CommitId, last: Option<CommitId>) -> Result<Self, Refusal> {
-        let tree = call.reader().read_tree(live, call.deadline);
+        let tree = call.reader()?.read_tree(live, call.deadline);
         let live = (live, tree.map_err(|error| outside_refused(call, error))?);
         let mut trees = Self { last: None, live };
         if let Some(last) = last {
-            let tree = call.reader().read_tree(last, call.deadline);
+            let tree = call.reader()?.read_tree(last, call.deadline);
             let tree = tree.map_err(|error| refused(call, error))?;
             tree.whole().map_err(|error| refused(call, error))?;
             trees.last = Some((last, tree));
@@ -183,8 +183,7 @@ fn title(call: &Call, trees: &Trees, path: &MemoryPath) -> Result<Option<String>
         if let Some(header) = call.shared.memory.checker.header(file.id) {
             return Ok(Some(header.node.title.clone()));
         }
-        call.go_on()?;
-        let read = call.reader().read_blob(*commit, path, call.deadline);
+        let read = call.reader()?.read_blob(*commit, path, call.deadline);
         let title = read.and_then(|bytes| match path.kind() {
             PathKind::Tombstone => Tombstone::parse(path, &bytes).map(|entry| entry.title),
             _ => NodeFile::parse(path, &bytes).map(|node| node.title),
@@ -221,17 +220,20 @@ pub(super) fn file(
     let path = MemoryPath::parse(&params.path).map_err(|_| unknown())?;
     let trees = Trees::read(call, live, last)?;
     let change = trees.change(&path).ok_or_else(unknown)?;
-    let read = |commit| call.reader().read_blob(commit, &path, call.deadline);
+    let read = |commit| {
+        let reader = call.reader()?;
+        Ok::<_, Refusal>(reader.read_blob(commit, &path, call.deadline))
+    };
     let old = match &trees.last {
         Some((last, _)) if change != MemoryFileChange::Added => {
-            read(*last).map_err(|error| refused(call, error))?
+            read(*last)?.map_err(|error| refused(call, error))?
         }
         _ => Vec::new(),
     };
     let new = if change == MemoryFileChange::Removed {
         Vec::new()
     } else {
-        read(live).map_err(|error| outside_refused(call, error))?
+        read(live)?.map_err(|error| outside_refused(call, error))?
     };
     call.go_on()?;
     let (Some(old), Some(new)) = (text(&old), text(&new)) else {
