@@ -1,7 +1,9 @@
 //! Where everything lives under svapna home (D); paths are built only from validated ids (D4).
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
+use crate::clock::rfc3339_utc;
 use crate::ids::{ChatId, ProjectId, Provider};
 
 /// `chats\`.
@@ -116,6 +118,29 @@ pub fn memory_state_path(root: &Path) -> PathBuf {
 #[must_use]
 pub fn memory_tmp_dir(root: &Path) -> PathBuf {
     root.join("memory-tmp")
+}
+
+/// `memory.git.init-<random>\`: the memory repo while a first start builds it (M1 L1, K4).
+#[must_use]
+pub fn memory_init_dir(root: &Path, random: u64) -> PathBuf {
+    root.join(format!("memory.git.init-{random:016x}"))
+}
+
+/// `memory.broken-<YYYYMMDDTHHMMSSZ>\`: damaged memory the user set aside at `at`; a repeat adds `-2`, `-3` and so on (M1 L1, B3).
+#[must_use]
+pub fn memory_broken_dir(root: &Path, at: SystemTime, repeat: u32) -> PathBuf {
+    let time = rfc3339_utc(at);
+    let time = time
+        .split('.')
+        .next()
+        .unwrap_or(&time)
+        .replace(['-', ':'], "");
+    let suffix = if repeat < 2 {
+        String::new()
+    } else {
+        format!("-{repeat}")
+    };
+    root.join(format!("memory.broken-{time}Z{suffix}"))
 }
 
 /// `usage\`.

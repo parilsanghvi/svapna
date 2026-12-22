@@ -57,7 +57,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - Memory and Checkout modes also cap every one-shot call's stdout at 16 MiB and its stderr at 64 KiB (proposed defaults). Past a cap the process is killed and the call returns `outputTooLarge`. Clone mode has no cap: its output is read whole, as today (MR21).
   - Memory and Checkout modes also set `LC_ALL=C` and clear `LANGUAGE`, so no result depends on a translated message. Clone mode is unchanged.
 - **G4 Memory mode.**
-  - **The binary.** Memory mode starts `<install>\mingw64\bin\git.exe` when it exists beside the located `cmd\git.exe`, else the located path. `cmd\git.exe` is a launcher, and starting the inner binary halves process start (M0-K: 21 against 43 ms). G9's version check runs on the binary used. Clone and Checkout modes, and P1.2 S27, are unchanged. M1's whole Memory-mode test target, `gc` included, must pass on the inner binary, or the launcher stays.
+  - **The binary.** Memory mode starts the inner binary beside the located `cmd\git.exe`: `<install>\ucrt64\bin\git.exe`, where Git for Windows has kept it since 2.56, else `<install>\mingw64\bin\git.exe`. With neither, it starts the located path. `cmd\git.exe` is a launcher, and starting the inner binary halves process start (M0-K: 21 against 43 ms). G9's version check runs on the binary used. Clone and Checkout modes, and P1.2 S27, are unchanged. M1's whole Memory-mode test target, `gc` included, must pass on the inner binary, or the launcher stays.
   - **Config isolation.** No system or global config (`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` set to the NUL device). `GIT_ATTR_NOSYSTEM=1`, `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `GIT_ALLOW_PROTOCOL=none`, `--no-pager`. `GIT_ALLOW_PROTOCOL`, when set, replaces every `protocol.*` setting with its own list, so it also covers a scheme nobody listed.
   - **Paths.** `--git-dir` is `memory.git`'s absolute path, and there is no work tree. The working folder is `memory-tmp\`.
   - **The hooks path** is `NUL` (A2; M0-K K2.3: git accepts it, no hook runs and no file is made). No no-hooks folder is used in Memory or Checkout mode; Clone mode is unchanged.
@@ -310,7 +310,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
 - **E8 Reading `live`** (M0-K ruling 1). `read_live()` holds the repo lock shared (W3), so it never overlaps one of svapna's own ref updates, `pack-refs` or `gc`. It starts no git process and needs no G5 walk: it runs no code. If svapna's reading ever differed from git's, the write's compare-and-swap, which git does, fails safely.
   1. **Loose file.** It reads `memory.git\refs\heads\live`. If that is a regular file, not a reparse point, holding exactly 64 lowercase hex characters and LF, that is the value.
   2. **Packed.** If the loose file is absent, it reads `packed-refs` (at most 1 MiB) and takes the line `<64 hex> refs/heads/live`. A loose file always wins. A `packed-refs` over 1 MiB, or one that can't be parsed, gives `Foreign` (Z5).
-  3. **Commit.** It asks the session for that id and requires a commit. On `missing`, the session is restarted and asked once more. Still missing, or not a commit: if the id equals `last`, E2's trusted rule applies (`unavailable { corruptObject }`); otherwise the result is `Foreign` (Z3).
+  3. **Commit.** It asks the session for that id and requires a commit. For an id not yet verified this is two requests: the type and size (E5), then the content, which is re-hashed (E2). The last verified id is remembered until the start steps (K) run again; while it is, the check is one request, for the type. A commit over E5's cap is not fetched: the result is `At`, the id is not remembered, and reads of it give `tooLarge`. On `missing`, the session is restarted and asked once more. Still missing, not a commit, or failing the re-hash: if the id equals `last`, E2's trusted rule applies (`unavailable { corruptObject }`); otherwise the result is `Foreign` (Z3, MR24).
 
   Results:
   - `At(commit)`: the value.
@@ -319,7 +319,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
 
   A sharing violation, or `Absent`, is read again up to 3 times, 50 ms apart, before it is believed. If the last read still hits a sharing violation, `read_live()` returns `io` and the state does not change. Inside a write, an acknowledge, a revert or `gc`, the operation is refused with `io` (Z4). `Absent` and `Foreign` are outside changes (`held`), never `unavailable`, except for Z3's case.
 
-  W4 steps 3 and 12, X1, X3, X4, K3, K7 and K8 read `live` through E8. For M3's spec: the task-open check (R9) is `check_live()`, with zero git processes, two file reads and one session request.
+  W4 steps 3 and 12, X1, X3, X4, K3, K7 and K8 read `live` through E8. For M3's spec: the task-open check (R9) is `check_live()`, with zero git processes, at most two file reads, and two session requests the first time a commit is seen, one after that.
 
 ## State and repo states (S), PR3
 
@@ -673,7 +673,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - `Clone` mode's arguments and environment are byte-identical to today's.
   - In Memory and Checkout modes, output past a cap kills the call with `outputTooLarge`. A Clone-mode call that writes more than 64 KiB of stderr, or more than 16 MiB of stdout, returns as it does today.
   - Memory and Checkout calls run with `LC_ALL=C`.
-  - Memory mode starts the inner `mingw64\bin\git.exe` when present, and G9 checks that binary's version.
+  - Memory mode starts the inner binary (G4) when present, and G9 checks that binary's version.
 - **M1-A2 Guards.** Each G5 case is planted in turn and detected before any process starts, giving `unavailable { guardFailed }` with the check named:
   - `memory.git` as a file and as a junction;
   - `memory-tmp\` and `memory.state.json` each as a junction;
@@ -930,6 +930,10 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 
 - **MR21** Clone mode has no output cap. G3's caps apply to Memory and Checkout modes only, since G1 and G2 keep every existing call as it is (G3, G10, M1-A1).
 - **MR22** A missing `config` is `guardFailed { check: 5 }`; it is never written again (G5).
+
+### From the PR2 to PR4 coder's questions (Fable 22 Dec, `fable-m1cd.md`; Paril may veto)
+
+- **MR24** `read_live()` verifies a commit it hasn't seen (size, then content and re-hash): two session requests, then one (E8).
 
 ### Carried from earlier reviews (on Paril's veto list)
 

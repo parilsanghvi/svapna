@@ -22,6 +22,8 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **PR1 automation (22 Dec).** The cases for PR1 run in `crates/store/tests/m1_git`; what each covers and what waits for PR2 to PR4 is under [Automation](#automation).
 
+**PR2 automation (22 Dec).** The cases for PR2 run in `crates/memory/tests/m1`; what each covers and what waits for PR3 or PR4 is under [Automation](#automation). Cases changed to fit the reads as settled: 39 (a NUL byte in the body is accepted), 40 (a row added), 58 (two sessions), 72 and 73 (how the fixtures are built), 77 and 83 (MR24) and 182 (the list).
+
 ## Conventions used by every case
 
 ### Where a case runs
@@ -59,7 +61,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 ### Fakes, seams and helpers
 
 - **HG, the test's own git.** Builds fixtures, plays the outside writer, and inspects (`--git-dir=H\memory.git`), with `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` at an empty `TR\fixture.gitconfig`, and fixed identity and dates. HG never takes svapna's repo lock: it is the outside writer the spec defends against.
-- **SG, the spy git** (built on P2.2's spy pattern). Copied as `git.exe` beside a `spy.json`, it logs one JSON line per call (argv, working folder, whole environment block, stdin kind and bytes, pid, parent pid, which copy ran) to `TR\gitspy.jsonl`, then runs the real git. Modes for M1: `version=<text>`; `hang=<sub>[#n]` (sleeps after spawning a grandchild sleeper); `run-then-hang=<sub>` (runs the real call, then sleeps); `lock-then-hang=<sub>:<relpath>` (creates that lock file in `memory.git`, then sleeps, as a git killed mid-update leaves it); `fail=<sub>:<code>`; `print-id=<sub>:<hex>` (replaces the id git printed); `stdout-bytes=<sub>:<n>` and `stderr-bytes=<sub>:<n>`; `touch-config=<sub>:<text>` (appends text to `memory.git\config` while the call runs); `plant-config-before=<sub>:<text>` (tries to append just before exec, after svapna's check 5, and logs whether the append succeeded); `wait-file=<sub>:<path>` (runs the real call, then waits for the test to create that file before exiting, so the process svapna guards is still alive); `env+=K=V` and `env-=K` (edits the environment it passes on); and for the session: `missing-once=<id>`, `stall-after-header=<id>`, `die-mid-object=<id>`, `hold-answer=<id>:<path>` (sends the header and half the content, then the rest once the test creates that file). **SG layout**: `TR\Git\cmd\git.exe` and `TR\Git\mingw64\bin\git.exe`, each an SG copy with its own `spy.json`, so the log names the binary that ran.
+- **SG, the spy git** (built on P2.2's spy pattern). Copied as `git.exe` beside a `spy.json`, it logs one JSON line per call (argv, working folder, whole environment block, stdin kind and bytes, pid, parent pid, which copy ran) to `TR\gitspy.jsonl`, then runs the real git. Modes for M1: `version=<text>`; `hang=<sub>[#n]` (sleeps after spawning a grandchild sleeper); `run-then-hang=<sub>` (runs the real call, then sleeps); `lock-then-hang=<sub>:<relpath>` (creates that lock file in `memory.git`, then sleeps, as a git killed mid-update leaves it); `fail=<sub>:<code>`; `print-id=<sub>:<hex>` (replaces the id git printed); `stdout-bytes=<sub>:<n>` and `stderr-bytes=<sub>:<n>`; `touch-config=<sub>:<text>` (appends text to `memory.git\config` while the call runs); `plant-config-before=<sub>:<text>` (tries to append just before exec, after svapna's check 5, and logs whether the append succeeded); `wait-file=<sub>:<path>` (runs the real call, then waits for the test to create that file before exiting, so the process svapna guards is still alive); `env+=K=V` and `env-=K` (edits the environment it passes on); and for the session: `missing-once=<id>`, `stall-after-header=<id>`, `die-mid-object=<id>`, `hold-answer=<id>:<path>` (sends the header and half the content, then the rest once the test creates that file). **SG layout**: `TR\Git\cmd\git.exe` and an inner binary (`TR\Git\mingw64\bin\git.exe`, or `ucrt64\bin` where a case says so), each an SG copy with its own `spy.json`, so the log names the binary that ran.
 - **SH, the stub hook** (I6's `StubHook`). Scripted problems per call. Records each call: the candidate's paths, bytes and parsed records, whether `base` was given, the `values` and `refs` passed. An optional callback runs inside the call (to plant files or run HG at that moment).
 - **SEAM-FS.** Fault injection on svapna's own file operations under the home: deny the write or rename of `memory.state.json` at a named step; return a sharing violation for the first N opens of `refs\heads\live`; make the loose `live` file read as absent for the first N reads; deny creating a `memory.broken-*` folder; observe opens, listings, creates, renames and deletes.
 - **SEAM-GATE.** Pause points after each W4, X3, X4, B3 and K step, before the `gc` process, and inside K8, so a test can plant, move refs with HG or start a second call, then resume.
@@ -89,7 +91,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks these over SG's log and SEAM-GUARDLOG:
 
-- **GM** (G3, G4, N1), every Memory-mode call: the executable is `mingw64\bin\git.exe` when it exists beside the located `cmd\git.exe`, else the located path; no shell; the environment holds `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_REPLACE_OBJECTS=1`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=NUL`, `GIT_ATTR_NOSYSTEM=1`, `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `GIT_ALLOW_PROTOCOL=none`, `LC_ALL=C`, the four identity variables of G4, and no `LANGUAGE` and no other `GIT_*` from the test's environment; the arguments hold `--no-pager`, `--git-dir=<absolute H\memory.git>`, every `-c` override of G4's list, and no `--work-tree`; the working folder is `H\memory-tmp`; no argument anywhere holds `gc.recentObjectsHook`; every ref argument starts with `refs/`, and `live` alone never appears; stdin is closed, fixed bytes then closed, or the session's pipe; checks 1, 4 and 5 ran, in that order, after the previous process and before this one; check 3 ran once at the start of the operation (or before this process when no locked operation holds it).
+- **GM** (G3, G4, N1), every Memory-mode call: the executable is the inner binary beside the located `cmd\git.exe`, `ucrt64\bin\git.exe` first, then `mingw64\bin\git.exe`, else the located path; no shell; the environment holds `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_REPLACE_OBJECTS=1`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=NUL`, `GIT_ATTR_NOSYSTEM=1`, `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `GIT_ALLOW_PROTOCOL=none`, `LC_ALL=C`, the four identity variables of G4, and no `LANGUAGE` and no other `GIT_*` from the test's environment; the arguments hold `--no-pager`, `--git-dir=<absolute H\memory.git>`, every `-c` override of G4's list, and no `--work-tree`; the working folder is `H\memory-tmp`; no argument anywhere holds `gc.recentObjectsHook`; every ref argument starts with `refs/`, and `live` alone never appears; stdin is closed, fixed bytes then closed, or the session's pipe; checks 1, 4 and 5 ran, in that order, after the previous process and before this one; check 3 ran once at the start of the operation (or before this process when no locked operation holds it).
 - **GK** (G8), every Checkout-mode call: `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `GIT_ALLOW_PROTOCOL=none`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_REPLACE_OBJECTS=1`, `LC_ALL=C`, `--no-pager`, an explicit `--git-dir`, G8's `-c` list, a working folder that is an empty svapna-owned folder under H, and a subcommand from G8's allowed list.
 - **OUT** (L6, N5, A2): SNAP(V) and SNAP(CK) unchanged, no marker, and nothing outside H and TR's own scratch changed.
 - **DG** (D2, N6): no diagnostics line holds any `NODE-TEXT-<n>` marker, and no line holds more of git's stderr than G10's 2,000-byte head.
@@ -129,7 +131,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-04 Clone mode is byte-identical to today**
 - Verifies: G2 (`Clone`), G3 (Clone unchanged), G4 ("Clone and Checkout modes ... unchanged"), M1-A1 (second bullet).
 - Setup: SG's log of a fixed P2.2 scenario (make a clone, copy in, commit, discard), recorded as GOLD on the merge base before the move, with temp paths normalised.
-- Steps: run the same scenario after the move. Repeat with the SG layout holding both `cmd\git.exe` and `mingw64\bin\git.exe`.
+- Steps: run the same scenario after the move. Repeat with the SG layout holding both `cmd\git.exe` and the inner binary.
 - Expect: argv, environment, working folder and stdin are identical to GOLD. Clone mode starts the located `cmd\git.exe` even when the inner binary exists. Clone-mode calls keep the no-hooks folder P2.2 uses, and P2.2's own `LC_ALL=C`; they don't clear `LANGUAGE`.
 - Runs: [I] needs git.
 
@@ -154,9 +156,9 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-08 Memory mode starts the inner binary, and G9 checks the binary used**
 - Verifies: G4 (the binary), G9, M1-A1 (fifth bullet).
-- Setup: SG layout A (both binaries) and layout B (`cmd\git.exe` only).
+- Setup: SG layout A (`cmd\git.exe` and `mingw64\bin\git.exe`), layout B (`cmd\git.exe` only), layout C (`cmd\git.exe` and `ucrt64\bin\git.exe`, as Git for Windows has it since 2.56) and layout D (all three).
 - Steps: a Memory-mode call, a Checkout-mode call and a Clone-mode call in each layout. Then layout A with `cmd\git.exe` answering `version=git version 2.46.0.windows.1` and the inner binary `version=git version 2.45.1.windows.1`. Then layout A with the inner binary's `--version` failing (SG `fail=--version:1`) and `cmd\git.exe` at 2.46.0.
-- Expect: in layout A Memory mode runs `mingw64\bin\git.exe`; in layout B it runs `cmd\git.exe`. Checkout and Clone run the located `cmd\git.exe` in both. SG's log shows one `--version` per binary path per runner, never more (Z10). With the split versions, memory is `unavailable { gitTooOld }` from the inner binary, no Memory-mode call other than `--version` is made, and Checkout-mode calls still run, gated by `cmd\git.exe`'s 2.46.0. With the inner `--version` failing, Memory mode falls back to `cmd\git.exe` and works.
+- Expect: in layout A Memory mode runs `mingw64\bin\git.exe`; in layout B it runs `cmd\git.exe`; in layouts C and D it runs `ucrt64\bin\git.exe`. Checkout and Clone run the located `cmd\git.exe` in all four. SG's log shows one `--version` per binary path per runner, never more (Z10). With the split versions, memory is `unavailable { gitTooOld }` from the inner binary, no Memory-mode call other than `--version` is made, and Checkout-mode calls still run, gated by `cmd\git.exe`'s 2.46.0. With the inner `--version` failing, Memory mode falls back to `cmd\git.exe` and works.
 - Runs: [U] needs git.
 
 **T-M1-09 Memory mode's environment and overrides, golden**
@@ -384,13 +386,14 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-39 Encoding refusals**
 - Verifies: F1 (UTF-8, no BOM, LF only), F2, M1-A5 (encoding).
-- Rows: a BOM before `+++`; CRLF line endings; one CR inside the body; one CR inside a header string; a lone `0xFF` byte; an overlong encoding of `/`; an encoded surrogate; a literal U+0001, U+007F and U+0085 inside a header string; a NUL byte in the body.
-- Expect: each refused as `notCanonical { path }`, with `offset` at the first offending byte where the file can be serialised again, and absent where parsing fails first (invalid UTF-8).
+- Rows: a BOM before `+++`; CRLF line endings; one CR inside the body; one CR inside a header string; a lone `0xFF` byte; an overlong encoding of `/`; an encoded surrogate; a literal U+0001, U+0009, U+007F and U+0085 inside a header string.
+- Expect: each refused as `notCanonical { path }`, with `offset` at the first offending byte where the file can be serialised again to other bytes, and absent otherwise (invalid UTF-8, a BOM, CRLF, a CR in the body).
+- Accepted: a NUL byte and a tab in the body. F8 refuses only a CR there; which text a body may hold is M2's (F9).
 - Runs: [U].
 
 **T-M1-40 `v` is read first**
 - Verifies: F1 (`v` found by a header scan, `newerFormat` whatever else is wrong; in a `v = 1` file `v` is the first line, Z18), R12, M1-A5 (`v = 2`).
-- Rows: `v = 2` in a file that also has a BOM, a CR and an unknown key; `v = 2` on the third header line with keys out of order; `v = 3` in a tombstone; `v = 99999999999999999999`.
+- Rows: `v = 2` in a file that also has a BOM, a CR and an unknown key; `v = 2` on the third header line with keys out of order; `v = 3` in a tombstone; `v = 99999999999999999999`; `v = 2` beside `v = 1`; `v = 2` with no closing `+++`; `v = 2` in a file that starts with a blank line.
 - Expect: `newerFormat { path }` for each.
 - Rows: `v = 0`, `v = -1`, `v = "1"`, `v = 1.0`, `v = 01`, `v = +1`, no `v`; `v = 1` on the second header line after `id` (Z18); the same in a tombstone.
 - Expect: refused as `notCanonical`, never `newerFormat`.
@@ -516,7 +519,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-58 The reader asks by id only**
 - Verifies: E1 (by id only, never a ref name or `<commit>:<path>`), MK1, M0-K K1.6, K1.10.
 - Steps: a scenario of first start, five writes, 20 `read_node`, `read_tree`, an acknowledge and `history`, with SG logging every line written to the session's stdin.
-- Expect: every request line is a 64-hex object id, with only a batch verb allowed before it; no line holds `:`, `/`, `refs`, `^`, `@`, `~` or `HEAD`. One session per repo instance (one pid across the reads).
+- Expect: every request line is a 64-hex object id, with only a batch verb allowed before it; no line holds `:`, `/`, `refs`, `^`, `@`, `~` or `HEAD`. One session for sizes and one for contents per reader (two pids across all the reads).
 - Runs: [U] needs git.
 
 **T-M1-59 Trees are cached per commit id**
@@ -617,8 +620,8 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-72 Per-read limits**
 - Verifies: E5 (100,000 entries, four components, 64 MiB per `read_tree` of an outside commit or per acknowledge, counted as Z8 says), E4 (outline).
-- Rows, each an outside commit on `live`: a tree with exactly 100,000 entries and with 100,001; a tree nested 50 levels deep (K2 `depth.py`'s shape); a commit whose commit, tree and node blob objects total exactly 67,108,864 content bytes, and one more; the exact-budget commit plus 1,000 more listed node-path blobs of 60 KiB that `read_tree` lists but doesn't read; a 256 MiB `junk.bin` and a `user/nodes/x.txt`. Each row also through `acknowledge`.
-- Expect: 100,000 reads; 100,001 gives `tooLarge` with an outline. The reader never requests a subtree below depth 3, and the deeper entry is reported unexpected. The exact budget reads; one byte more gives `tooLarge` with an outline, and SG's session log shows no content request for the object that would pass the budget (its size came from `--batch-check` first, Z8). The listed-but-unread blobs don't count, so that row reads. Acknowledge counts the same way per operation. Blobs outside L2 are never requested.
+- Rows, each an outside commit on `live`: a tree with exactly 100,000 entries and with 100,001; a tree nested 50 levels deep (K2 `depth.py`'s shape); a commit whose commit and tree objects total exactly 67,108,864 content bytes, and one more (`read_tree` fetches no blob, so the trees are wide ones, just under their own cap); in both, 1,000 node-path blobs of 60 KiB that `read_tree` lists but doesn't read; a 256 MiB `junk.bin` and a `user/nodes/x.txt`. Each row also through `acknowledge`.
+- Expect: 100,000 reads; 100,001 gives `tooLarge` with an outline. The reader never requests a subtree below depth 3, and the deeper entry is reported unexpected. The exact budget reads; one byte more gives `tooLarge` with an outline, and SG's session log shows no content request for the object that would pass the budget (its size came from `--batch-check` first, Z8). The listed-but-unread blobs don't count. The same commit over the budget reads whole once it is the trusted one (MR5). Acknowledge counts the same way per operation. Blobs outside L2 are never requested.
 - Runs: [I] heavy, needs git.
 
 **T-M1-176 The 64 MiB budget is for outside commits only**
@@ -630,6 +633,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-73 The hostile outside commit**
 - Verifies: E5, X1, X3, X4, N8, M1-A10 (hostile commit), M0-K K2.5, P-S1.
+- Setup: a commit over the commit cap shows nothing of its tree, so OC-HOSTILE is two commits for the reads: one with the 1 MiB message, and one with the same tree and a short message.
 - Steps: `live` set to OC-HOSTILE; `check_live()`; `read_tree(live)`; `read_blob` of the 256 MiB path; `acknowledge(OC-HOSTILE)`; `revert(OC-HOSTILE)`.
 - Expect: held on detection; `read_tree` returns `tooLarge` or the outline within E5's caps, with both `..` names and the non-L2, symlink-mode and executable entries reported unexpected; acknowledge refuses with `tooLarge` and stays held; revert gives `ok` with `refs/svapna/rejected/1`. The counting allocator stays within T-M1-71's bound. OUT: no file named `outside.md` exists anywhere under TR, and no hostile name is on disk.
 - Runs: [I] heavy, needs git.
@@ -668,7 +672,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-77 `read_live`: loose, packed, absent, and no git process**
 - Verifies: E8 (loose file, packed, a loose file wins, results, zero git processes), MK1, P-K1, M1-A11 (fourth bullet).
 - Steps: `live` loose and `packed-refs` holding an older id for `refs/heads/live`; then the loose file deleted (packed only); then neither.
-- Expect: `At(loose)`, then `At(packed)`, then `Absent` after the retries (T-M1-80). Each `check_live()` adds no line to SG's log, sends exactly one session request (the commit check; none for `Absent`), and makes at most two file reads (SEAM-FS).
+- Expect: `At(loose)`, then `At(packed)`, then `Absent` after the retries (T-M1-80). Once the sessions run, a `check_live()` starts no process. It sends two session requests for a commit not seen before, the size and then the content, which is re-hashed, and one after, the size (none for `Absent`) (MR24). A commit over the 64 KiB cap is `At` with one request each time, its content is never asked for, and it isn't remembered: the commit verified before it still takes one request. It makes at most two file reads per try (SEAM-FS; not automated, there is no such seam).
 - Runs: [U] needs git.
 
 **T-M1-78 `read_live`: everything that is `Foreign`**
@@ -703,8 +707,8 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-83 A transient `missing` for `last` during an outside repack**
 - Verifies: E8 step 3 with E2 (Z3), M0-K K1.3, K1.10.
-- Steps: (a) `live` equals `last`; SG `missing-once=<last>` stands for an outside `git gc` replacing the pack under the session; `check_live()`. (b) `live` equals `last`, and `last`'s commit object is deleted from the store (a real `missing` on both asks). (c) HG moves `live` to a 64-hex id that is not `last` and names no object. (d) `live` equals `last`, and `last`'s loose object is replaced so it reads as a tree.
-- Expect: (a) the session is restarted (two session pids), the id asked once more, and the result is `At(last)`; the state stays `ok`, never `held` and never `unavailable`. (b) after the restart and second ask: `unavailable { corruptObject }` (Z3). (c) `Foreign`, state `held { live: Foreign }`, after one restart and second ask (Z3). (d) `unavailable { corruptObject }` (Z3).
+- Steps: (a) `live` equals `last`; SG `missing-once=<last>` stands for an outside `git gc` replacing the pack under the session; `check_live()`. (b) `live` equals `last`, and `last`'s commit object is deleted from the store (a real `missing` on both asks). (c) HG moves `live` to a 64-hex id that is not `last` and names no object. (d) `live` equals `last`, and `last`'s loose object is replaced so it reads as a tree. (e) The loose commit object at `live`, not seen before, is replaced with another well-formed commit's bytes, once with `live` equal to `last` and once not (MR24).
+- Expect: (a) the session is restarted (two session pids), the id asked once more, and the result is `At(last)`; the state stays `ok`, never `held` and never `unavailable`. (b) after the restart and second ask: `unavailable { corruptObject }` (Z3). (c) `Foreign`, state `held { live: Foreign }`, after one restart and second ask (Z3). (d) `unavailable { corruptObject }` (Z3). (e) `unavailable { corruptObject }` when it is `last`, else `Foreign` with the state unchanged by the read.
 - Runs: [U] needs git.
 
 ---
@@ -767,7 +771,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Setup: two SG layouts, `TR\GitA` (the one the runner was built with) and `TR\GitB`, each logging apart.
 - Rows: (a) no git at GitA, so `gitMissing`; `recheck(GitB's cmd\git.exe)`. (b) GitA at 2.45.1, so `gitTooOld`; the same. (c) `ok` on GitA; the same. (d) from (a), `recheck` with a path that has no git, then with one at 2.45.1, then with GitB.
 - Steps: after (a) to (c), a write, reads, `gc()`, a plain `recheck()`, then a Clone-mode and a Checkout-mode call through the runner the test built for the rest of svapna.
-- Expect: (a) to (c) end `ok` with no restart of svapna. Every Memory-mode process from then on, the session included, is in GitB's log, from its inner `mingw64\bin\git.exe` (G4), with G9's check made once on it; the plain `recheck()` keeps GitB. The Clone and Checkout calls still use GitA, and `runner.version()` there is unchanged. In (c) the old session exits before a GitB one starts. (d) `gitMissing`, `gitTooOld`, then `ok`.
+- Expect: (a) to (c) end `ok` with no restart of svapna. Every Memory-mode process from then on, the session included, is in GitB's log, from its inner binary (G4), with G9's check made once on it; the plain `recheck()` keeps GitB. The Clone and Checkout calls still use GitA, and `runner.version()` there is unchanged. In (c) the old session exits before a GitB one starts. (d) `gitMissing`, `gitTooOld`, then `ok`.
 - [R] M2's resolver takes the same git after a `recheck` with a path (its own tests are M2's).
 - Runs: [U] + [R] needs git.
 
@@ -1226,7 +1230,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-182 `MemoryReader` can only read**
 - Verifies: I8 (MR15), I3, B3, P-S14.
-- [S] The public methods of `MemoryReader` equal a list in this test: `check_live()` and I3's reads. It has no way to reach `write`, `acknowledge`, `check_outside`, `revert`, `gc`, `recheck` or `start_fresh`, and none that returns a `MemoryRepo`. No source in `svapna-agent` names `MemoryRepo`.
+- [S] The public methods of `MemoryReader` equal a list in this test: `check_live()`, I3's reads and `new_id`; `new`, `stop` and `starts`; and `process_ids`, which only test builds have. It has no way to reach `write`, `acknowledge`, `check_outside`, `revert`, `gc`, `recheck` or `start_fresh`, and none that returns a `MemoryRepo`. No source in `svapna-agent` names `MemoryRepo`.
 - [U] A `MemoryReader` made right after `open` waits for K as `MemoryRepo`'s reads do, gives the same results as they do in `ok`, `held` and `unavailable`, keeps their deadlines, and still works after `recheck()`, `gc()` and `start_fresh()`.
 - [R] Only the daemon's `MemoryHub` holds a `MemoryRepo` (M4).
 - Runs: [U] + [S] + [R] needs git.
@@ -1484,6 +1488,41 @@ The runner has no lock, state or clock to wait on, so PR1's cases call it direct
 | 20 to 22, 164, 165 | `config.rs` | all, 22 (c) and MR22 included | PR3: the lock and `recheck()` parts |
 | 23, 166 | `session.rs` | the form, ids only, the limit, a death mid-object, no total cap | PR2: E3's restart, count and re-hash |
 | 24 to 26 | `checkout.rs` | all | none |
+
+PR2, 22 Dec, on the reads as built. Two targets in `crates/memory/tests`: `m1`, with one file per group, and `m1_read_spy`, the spy git (SG), which `m1` finds by name, so build it first when running one target alone. HG, the lab and the reader's helpers are in `m1/h.rs`; the format fixtures are in `m1/nodes.rs`, with the GOLD files in `m1/gold`, written by hand from the spec. The labs are in cargo's target, under `svapna-lab/m1-read`, which is an empty repo of its own, so git finds no real repo above it.
+
+What stands in for the parts PR2 doesn't have:
+
+- **State.** The test sets the state itself (`StateCell::set`), so "held on detection" and the listener wait for PR3 and PR4. A write, K or `gc` in progress is the test holding `RepoLock::exclusive`.
+- **`check_live()`** is `read_live()`.
+- **Clock.** Deadlines, G7's 10 seconds and E8's 50 ms are real time; those cases assert lower bounds and results, and one attempt of several is enough where a slow machine could miss its moment. Only E3's death window runs on the paused clock.
+- **MR23** changes B7 in PR4: a broken object below a commit that isn't the trusted one will give `unreadable`, with one diagnostics line, and memory stays `ok`. PR2 is tested as built, so T-M1-172's contrasts for an older commit, which expect `corruptObject`, change with PR4's code (`t172_something_broken_below_such_a_commit`).
+- **Allocations.** The workspace allows no `unsafe`, so there is no counting allocator. The cases assert instead that no content request is sent for an object over its cap.
+
+| Cases | File | In PR2 | Waits for |
+| --- | --- | --- | --- |
+| 29, 32 | `layout.rs` | the paths; the refs' names and the zero id | PR3: 32's refs after every case, and the names passed to git |
+| 30, 31 | `layout.rs` | every row as an entry of a commit; the grammar on random paths | PR3: the rows as writes. PR4: acknowledge |
+| 33 | `layout.rs` | L4's bytes after a rewrite by `read_blob`, `read_live` and `history` | PR3: first start |
+| 34 | none | none | PR3: first start |
+| 35 | `layout.rs` | every read: the home and a folder beside it unchanged, and only `cat-file` and `rev-list` started | PR3 and PR4: the operations it names |
+| 36, 37, 46, 48, 53 | `format.rs` | all of 36, 37 and 46; 48 with the draws scripted in `NodeId::draw`, and `new_id` 10,000 times; 53's parse | PR3: 53's writes |
+| 38 to 45, 47, 49 to 52, 54 | `format.rs`, `format_refused.rs`, `statics.rs` | all; a refused node is refused when written to bytes too | PR3: 38's and 52's refusal before a git process |
+| 55, 57 | `tombstones.rs` | all, 57 on a fixture commit | PR3: 57 after 56's delete |
+| 56 | none | none | PR3: writes |
+| 58, 59, 67, 69, 70 | `reads.rs` | the reads | PR3: 58 with a first start and writes. PR4: 58 with an acknowledge |
+| 60, 63 | none | none | PR3: K and the pending probe |
+| 61, 62, 64 to 66, 68 | `faults.rs` | the reads; in 68 both processes count toward the three deaths | PR3: 65's pending row, 61 through the start check. PR4: 62's and 66's acknowledge and revert, 68's stop before `gc` |
+| 71 to 73, 176 | `caps.rs` | the reads; 176 as a trusted commit over the budget read whole | PR3: 176 (a) and (b). PR4: acknowledge and revert, 176 (c) |
+| 74 to 76, 185, 186 | `history.rs` | all, on ranges and svapna's messages made by HG | PR3: the same commits made by `write`. PR4: the same acknowledged by svapna |
+| 77 to 81, 83 | `live.rs` | all as `read_live()` | PR3: 80's write row. PR4: the `held` state, 80's other operations |
+| 82, 173 to 175 | `deadlines.rs` | behind the exclusive lock, behind a held answer, and unavailable | PR3: 82 with a write, 173 inside K8. PR4: 173 and 175 with `gc` |
+| 154 | none | none | PR3: `open` |
+| 155, 182 | `statics.rs` | `svapna-store` and never `svapna-agent`, no crate of its own; the reader's public methods | PR3: `svapna-policy`, 182 beside `MemoryRepo`. PR4: `check_live()` and 182 after its operations |
+| 156 | `layout.rs` | all types; each error PR2 can give comes from a case above | PR3 and PR4: the other errors |
+| 157 | `faults.rs`, `layout.rs` | one line for a change to `unavailable` and one for a config rewrite, with no node text | PR3 and PR4: the other lines |
+| 160 | `faults.rs` | 48 random changes to the repo, then every read | PR3: the state file, `open` and a write. PR4: acknowledge and revert |
+| 172 | `faults.rs` | all, with an id no object has in place of `<old>`; `last`'s own commit is in 83 | PR3: `<old>` after a fresh start, and the write |
 
 ## Spec questions: rulings
 

@@ -140,13 +140,13 @@ Write-Host '==> P1.0 static checks (scripts/tests/static.ps1)'
 
 Test-Case 'T-P1.0-03' 'workspace members, names, publish, targets' {
     $meta = Get-CargoMetadata
-    $expected = @('crates/protocol', 'crates/ipc', 'crates/provider', 'crates/store', 'crates/policy', 'crates/judge', 'crates/agent', 'crates/winsys', 'crates/daemon', 'app/src-tauri')
+    $expected = @('crates/protocol', 'crates/ipc', 'crates/provider', 'crates/store', 'crates/policy', 'crates/judge', 'crates/memory', 'crates/agent', 'crates/winsys', 'crates/daemon', 'app/src-tauri')
     $dirs = @($meta.packages | ForEach-Object { (Split-Path (Get-RelPath $_.manifest_path) -Parent).Replace('\', '/') })
     $missing = @($expected | Where-Object { $dirs -notcontains $_ })
     $extra = @($dirs | Where-Object { $expected -notcontains $_ })
     if ($missing.Count) { "missing members: $($missing -join ', ')" }
     if ($extra.Count) { "unexpected members: $($extra -join ', ')" }
-    if (@($meta.workspace_members).Count -ne 10) { "expected 10 workspace members, got $(@($meta.workspace_members).Count)" }
+    if (@($meta.workspace_members).Count -ne 11) { "expected 11 workspace members, got $(@($meta.workspace_members).Count)" }
     foreach ($p in $meta.packages) {
         $dir = (Split-Path (Get-RelPath $p.manifest_path) -Parent).Replace('\', '/')
         if ($p.name -notlike 'svapna-*') { "$($p.name): name lacks the svapna- prefix" }
@@ -2347,8 +2347,8 @@ Test-Case 'T-P1.0-216 (static)' 'the 6 Dec test-tmp code is gone and hook mode r
     if ($ciPs1 -match '\$script:testTemp') { 'ci.ps1 still keeps $script:testTemp' }
 }
 
-Test-Case 'T-P1.0-222 (static)' 'only the two shared lab roots use CARGO_TARGET_TMPDIR and svapna-lab; no Rust code sets or removes TEMP or TMP (C24.11)' {
-    $allowed = @('crates/agent/tests/p1_4/fixture.rs', 'crates/agent/tests/p1_4/lab.rs', 'crates/agent/tests/p2_3/h.rs')
+Test-Case 'T-P1.0-222 (static)' 'only the shared lab roots use CARGO_TARGET_TMPDIR and svapna-lab; no Rust code sets or removes TEMP or TMP (C24.11)' {
+    $allowed = @('crates/agent/tests/p1_4/fixture.rs', 'crates/agent/tests/p1_4/lab.rs', 'crates/agent/tests/p2_3/h.rs', 'crates/memory/tests/m1/h.rs')
     $seen = @()
     foreach ($f in (Get-RustFiles)) {
         $code = (@((Read-Text $f) -split "`r?`n" | Where-Object { $_ -notmatch '^\s*//' })) -join "`n"
@@ -3497,7 +3497,7 @@ function Test-ScannerList($Scanners) {
 
 Test-Case 'T-P1.0-316/318/319/345 (static)' 'the helper and scanner lists match the spec and the live targets; every by-name binary lookup in a test names a listed helper; no ts-rs export outside crates/protocol/src/ (C24.18, C24.21, Q40, Q47)' {
     if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
-    $want = @{ 'svapna-daemon' = 'crash_stand_in,stand_in'; 'svapna-agent' = 'git_spy,shell_spy'; 'svapna-winsys' = 'p2_3_spy'; 'svapna-store' = 'm1_spy' }
+    $want = @{ 'svapna-daemon' = 'crash_stand_in,stand_in'; 'svapna-agent' = 'git_spy,shell_spy'; 'svapna-winsys' = 'p2_3_spy'; 'svapna-store' = 'm1_spy'; 'svapna-memory' = 'm1_read_spy' }
     $got = @(foreach ($c in @($liveHelpers.Keys | Sort-Object)) { "${c}:$((@($liveHelpers[$c]) | Sort-Object) -join ',')" })
     $exp = @(foreach ($c in @($want.Keys | Sort-Object)) { "${c}:$($want[$c])" })
     if (($got -join ' ') -cne ($exp -join ' ')) { "316: the helper list is '$($got -join ' ')', expected '$($exp -join ' ')'" }

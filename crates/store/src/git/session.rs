@@ -200,6 +200,12 @@ impl Session {
         self.process.is_some()
     }
 
+    /// Its process id, while it is open.
+    #[must_use]
+    pub fn process_id(&self) -> Option<u32> {
+        self.process.as_ref().map(|process| process.child.id())
+    }
+
     /// The last 64 KiB git wrote to stderr (Z9).
     #[must_use]
     pub fn stderr_tail(&self) -> Vec<u8> {
