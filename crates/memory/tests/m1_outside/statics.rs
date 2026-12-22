@@ -19,6 +19,28 @@ fn sources() -> Vec<(PathBuf, String)> {
     found
 }
 
+/// H3's two limits, and what it may never pass (T-M1-14, 199, 200).
+#[test]
+fn t199_t200_the_shipped_limits() {
+    let sources = sources();
+    let of = |name: &str| {
+        let found = sources.iter().find(|(path, _)| path.ends_with(name));
+        &found.expect("a source").1
+    };
+    let repair = of("repair.rs");
+    for line in [
+        "TESTS_TIMEOUT: Duration = Duration::from_secs(60)",
+        "DROPS_TIMEOUT: Duration = Duration::from_secs(50)",
+    ] {
+        assert!(repair.contains(line), "{line}");
+    }
+    for word in ["remove_file", "set_pending", "record(", "prune"] {
+        assert!(!repair.contains(word), "{word}");
+    }
+    assert!(of("gc.rs").contains("--prune=2.weeks.ago"));
+    assert_eq!(holding("--prune"), ["gc.rs"]);
+}
+
 /// Where any source holds this text, by file name.
 fn holding(what: &str) -> Vec<String> {
     let mut names: Vec<String> = sources()
@@ -35,8 +57,8 @@ fn holding(what: &str) -> Vec<String> {
 
 #[test]
 fn t139_t140_no_call_deletes_a_ref_or_shows_a_diff() {
+    assert_eq!(holding("\"-d\""), ["repair.rs"], "H3's drop alone");
     for word in [
-        "\"-d\"",
         "\"--delete\"",
         "\"--stdin\", \"delete",
         "\"delete ",
@@ -65,7 +87,7 @@ fn t139_t140_no_call_deletes_a_ref_or_shows_a_diff() {
 fn t158_refs_are_never_written_as_files() {
     assert_eq!(
         holding("\"update-ref\""),
-        ["operation.rs", "outside.rs", "start.rs"]
+        ["operation.rs", "outside.rs", "repair.rs", "start.rs"]
     );
     let outside = sources();
     let (_, outside) = outside
