@@ -331,7 +331,7 @@ fn t46_at_most_256_drivers() {
 #[test]
 fn t46_the_cap_refusal_is_named_in_diagnostics() {
     let src = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workspace/git.rs"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../store/src/git/run.rs"),
     )
     .expect("runner source");
     let at = src.find("GitFail::TooManyDrivers);").expect("the refusal");

@@ -4206,7 +4206,9 @@ name = "svapna-memory"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.4.3",
+ "serde_json",
  "sha2",
+ "svapna-memory",
  "svapna-store",
  "svapna-winsys",
  "tracing",

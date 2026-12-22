@@ -120,6 +120,8 @@ impl MemoryReader {
     pub(crate) fn reset(&self) {
         self.stop();
         locked(&self.trees).clear();
+        locked(&self.roots).clear();
+        locked(&self.folders).clear();
         *locked(&self.live_read) = None;
         locked(&self.trusted_line).clear();
     }

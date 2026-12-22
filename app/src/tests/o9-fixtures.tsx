@@ -332,6 +332,9 @@ export const COPY = {
   V7: (n: string) => `${n} files`,
   V7one: "1 file",
   V7a: (n: string) => `and at least ${n} more`,
+  V7b: (n: string) =>
+    `At least ${n} more files aren't listed here. Bring back writes them too.`,
+  V7b1: "At least 1 more file isn't listed here. Bring back writes it too.",
   V8: [
     "Binary file",
     "Secret file, hidden",

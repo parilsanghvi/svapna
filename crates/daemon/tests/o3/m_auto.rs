@@ -457,6 +457,82 @@ async fn t63_an_interpreter_by_its_path() {
     }
 }
 
+/// T-O3-63 (U2, O3-A17, Paril 22 Dec): an argument no file name can hold asks nothing, on this run or the next.
+#[tokio::test]
+async fn t63_an_argument_no_file_name_can_hold() {
+    let g = G::new("t63n");
+    let files = [("ok.sh", "exit 0\n"), ("ok.py", "pass\n")];
+    commit(&g, &files.map(|(name, text)| (name, text.to_owned())));
+    let mut c = g.d.client().await;
+    let chat = auto_chat(&g, &mut c).await;
+    let rows = [
+        ("pipe", "grep -E 'a|b' src/a.txt"),
+        ("star", "grep 'a*' src/a.txt"),
+        ("question", "grep -E 'a?' src/a.txt"),
+        ("less", "grep -v '<b' src/a.txt"),
+        ("greater", "grep -v 'b>' src/a.txt"),
+        ("quote", "grep -v '\"b\"' src/a.txt"),
+        ("after a script", "bash ok.sh 'a*'"),
+        ("after a python script", "python ok.py 'a*' || true"),
+        ("after a module", "python -m this 'a*' || true"),
+    ];
+    let mut tests: Vec<ProjectCheck> = rows.iter().map(|(n, command)| ck(n, command)).collect();
+    tests.push(fail("f"));
+    let config = cfg(tests, vec![]);
+    g.set(&mut c, &chat, &config).await;
+    let mut ev = g.task(&mut c, &chat, [say("it failed")]).await;
+    ev.extend(g.retry(&mut c, &chat, &config, true).await);
+    assert_eq!(asks(&g, &chat), Vec::<Value>::new());
+    let one_run = rows
+        .iter()
+        .map(|(n, _)| ((*n).to_owned(), "passed".to_owned()));
+    let one_run: Vec<_> = one_run
+        .chain([("f".to_owned(), "failed".to_owned())])
+        .collect();
+    assert_eq!(g.outcomes(&chat), [one_run.clone(), one_run].concat());
+    g.audit(&chat, &ev);
+}
+
+/// T-O3-63 (U2, O3-A17, Paril 22 Dec): a script or command word with such a character, and an argument that is a link to a remote target, ask on every run and are never pinned.
+#[tokio::test]
+async fn t63_a_run_word_or_a_remote_link_still_asks() {
+    let mut g = G::new("t63w");
+    let mut c = g.d.client().await;
+    let chat = auto_chat(&g, &mut c).await;
+    let build = chat.clone.join("build");
+    std::fs::create_dir_all(&build).expect("build");
+    g.w.root.junction(&build.join("far").to_string_lossy(), FAR);
+    let rows = [
+        ("bash", "bash 'x*.sh' || true"),
+        ("python", "python 'x*.py' || true"),
+        ("bash option", "bash -x 'x*.sh' || true"),
+        ("python option", "python -u 'x*.py' || true"),
+        ("bash option value", "bash -o pipefail 'x*.sh' || true"),
+        ("python option value", "python -W ignore 'x*.py' || true"),
+        ("command", "'./x*.sh' || true"),
+        ("link", "grep a build/far || true"),
+    ];
+    let mut tests: Vec<ProjectCheck> = rows.iter().map(|(n, command)| ck(n, command)).collect();
+    tests.push(fail("f"));
+    let config = cfg(tests, vec![]);
+    g.set(&mut c, &chat, &config).await;
+    let mut ev = g.task(&mut c, &chat, [say("it failed")]).await;
+    ev.extend(g.retry(&mut c, &chat, &config, true).await);
+    let asked = asks(&g, &chat);
+    let names: Vec<String> = asked
+        .iter()
+        .map(|a| word(&a["gateCheck"]["name"]))
+        .collect();
+    let one_run = rows.map(|(n, _)| n);
+    assert_eq!(names, [one_run, one_run].concat());
+    for ask in &asked {
+        assert_eq!(ask["stop"]["kind"], "structural", "{ask}");
+        assert_eq!(ask["reasons"], json!(["unpinnedRun"]), "{ask}");
+        assert_eq!(pins(&answer_to(&g, &chat, ask)), Vec::<String>::new());
+    }
+    g.audit_asked(&chat, &ev);
+}
+
 /// A remote target that New-Item accepts; nothing in it is written or run.
 const FAR: &str = r"\\localhost\C$\Windows";
 

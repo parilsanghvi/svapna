@@ -1,12 +1,13 @@
 //! One read's objects: sizes first, every one hashed against its id, and E5's caps (M1 E2, E5).
 
+use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, sync_channel};
 use std::time::{Duration, Instant, SystemTime};
 
 use svapna_store::git::modes::GitError;
 
 use super::session::{Object, ObjectKind, Reply, Request};
-use super::{MAX_REWRITES, MemoryReader};
+use super::{MAX_KEPT_FOLDER, MAX_REWRITES, MemoryReader, locked};
 use crate::error::{Limit, MemoryError, Unreadable};
 use crate::ids::{CommitId, Hash};
 use crate::lock::Hold;
@@ -123,6 +124,28 @@ impl<'a> Job<'a> {
     pub(super) fn commit(&mut self, id: CommitId) -> Result<Commit, Fault> {
         let bytes = self.object(id.0, ObjectKind::Commit)?;
         Commit::parse(bytes).ok_or(Fault::Broken(id.0))
+    }
+
+    /// A commit's root folder, kept from an earlier read when there was one (E1).
+    pub(super) fn root(&mut self, id: CommitId) -> Result<Hash, Fault> {
+        if let Some(root) = locked(&self.reader.roots).get(id) {
+            return Ok(root);
+        }
+        let root = self.commit(id)?.tree;
+        locked(&self.reader.roots).keep(id, root);
+        Ok(root)
+    }
+
+    /// A folder's content, kept from an earlier read when there was one (E1).
+    pub(super) fn folder(&mut self, id: Hash) -> Result<Arc<[u8]>, Fault> {
+        if let Some(bytes) = locked(&self.reader.folders).get(id) {
+            return Ok(bytes);
+        }
+        let bytes: Arc<[u8]> = self.object(id, ObjectKind::Tree)?.into();
+        if bytes.len() <= MAX_KEPT_FOLDER {
+            locked(&self.reader.folders).keep(id, Arc::clone(&bytes));
+        }
+        Ok(bytes)
     }
 
     /// Asks the reader, starting its process when needed and asking once more after a death or a `missing` (E2, E3).
