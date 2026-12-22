@@ -16,7 +16,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d10b-dream-screens.md` as it stands
 
 The conventions of `m5-memory-view-tests.md` hold: the tags **[A]**, **[P]**, **[S]** and **[R]**, the $0 rule, the fake relay **FR** with `fr.on`, `fr.hold` and `refuse(reason, extra)`, the second window **W2X**, **SENT**, **STAT**, **INERT**, **POLITE**, **ASSERT**, the hostile values **HS**, **HL** and **HB**, **ESC**, **ESC1**, "shown escaped", its memory fixtures and its shared checks **KC**, **NW**, **NX**, **NR** and **N6**. Only the differences are listed.
 
-- The daemon is always FR. Answers have D10a's, D9's, D6's and D8's shapes, unchanged. What the views need beyond those is under "Shapes".
+- The daemon is always FR. Answers have D10a's, D9's and D6's shapes, unchanged. What the views need beyond those is under "Shapes".
 - FC is vitest's fake clock with a set date. The zone is `Asia/Kolkata`. Unless a case says otherwise it is 26 Dec 2026, 08:00, window A is in front, the chat c2 of project p1 (`alpha`) is open and idle, dreams are on with a yes for `gemini`, and memory is OK(C1).
 - Each case's last line, **Runs:**, gives its tags and the PR that must pass it.
 - **MN1** to **MN4** are the spec's "Must nots" in their order.
@@ -75,7 +75,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
   |---|---|
   | PR1 | `pending.add`, `pending.list`, `pending.drop`, `project.preferences`, `project.setPreferences`, `dream.settings` |
   | PR2 | `dream.consent`, `dream.consentClosed`, `dream.notes`, `dream.noteSeen`, `dream.accept`, `dream.reject`, `dream.dropRejection`, `dream.undoPreview`, `dream.undo`, `dream.items`, `dream.run` |
-  | PR3 | `dream.setSettings`, `dream.status`, `dream.now`, `dream.stop`, `dream.runs`, `dream.memory`, `dream.marks`, `dream.report`, `chat.deletePreview` |
+  | PR3 | `dream.setSettings`, `dream.status`, `dream.now`, `dream.stop`, `dream.runs`, `dream.memory`, `dream.marks`, `chat.deletePreview` |
 
 - [S] A button, link or row of the command list that leads to a later PR's view isn't drawn before that PR.
 - [S] In the app's source `enabled: true` is sent in one place, and that place is used by the consent card alone. `dream.setSettings` is never built with `enabled: true`.
@@ -106,7 +106,6 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
   | LRN | `RU3.loading` | n/a | `DP3.gone` | more than 20 sources can't come |
   | Undo's preview | the lists' place reads `RU3.loading`, Undo off | `none` | the line inside the dialog, Undo off | `left` or 200 rows, scrolling in the list |
   | "Why this score" | inside it | `MP1.noHistory` | inside it | `left: 30` |
-  | "Is it helping?" | inside it | `DP5.none` | inside it | all dreams, scrolling in the table |
   | CDEL | T-D10b-48 | today's dialog | T-D10b-48 | T-D10b-47 |
 
 - Expect also: Try again repeats only the read that failed. An answer that comes after the view was left draws nothing.
@@ -165,7 +164,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 **T-D10b-08 Small windows, large text, themes**
 - Verifies: RU4, RU2, D10b-A1
 - [R] Each view at 720x480, 1280x800 and 2560x1440, at 100% and 200% text, and at 125%, 150% and 200% Windows scaling, in light, dark and high contrast.
-- Expect: the page scrolls down only. Long words, titles and paths wrap. At 720x480 with 200% text each view's main button is on screen, or one Tab from where the focus lands: `CS1.on`, NOTE's first button, `DP6.now`, Accept once it is on (T-D10b-32), Undo, CDEL's Delete, BOX's Save.
+- Expect: the page scrolls down only. Long words, titles and paths wrap. At 720x480 with 200% text each view's main button is on screen, or one Tab from where the focus lands: `CS1.on`, NOTE's first button, `DP5.now`, Accept once it is on (T-D10b-32), Undo, CDEL's Delete, BOX's Save.
 - Expect in NOTE's case at that size: the message box and Stop stay on screen, and NOTE scrolls inside itself.
 - Expect in high contrast: every border, focus ring, tick and mark still shows, and no text sits on a colour the theme didn't choose.
 - [R] Cards use issue #249's three weights: a needs-you edge only where something waits for the user, and the accent on none of these views.
@@ -537,7 +536,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 
 **T-D10b-37 The page from top to bottom, and the nights**
 - Verifies: DP1, D10b-G1, CS1, D10b-R2
-- [A] From DREAMS, with SET-OTHER and a run paused. In order: CARD, what needs you, what is on now, the nights, "Is it helping?", the settings. With SET-ON and nothing waiting the first two are absent, and no empty heading is left.
+- [A] From DREAMS, with SET-OTHER and a run paused. In order: CARD, what needs you, what is on now, the nights, the settings. With SET-ON and nothing waiting the first two are absent, and no empty heading is left.
 - [A] "What needs you" is whole: eight entries, one of each kind but `merge`, with T-D10b-27's words and buttons, and not cut at six. It has those of old, seen nights.
 - [A] The nights are those of `dream.runs`, newest first, each with its date and one line:
 
@@ -639,15 +638,9 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 - [A] The page is left open from 21:00 to 09:00: it goes from `idle` through `waiting`, `running` and back to `idle`, and the new night is on top of the list. No timer asked for it.
 - Runs: [A]. PR3.
 
-**T-D10b-43 "Is it helping?"**
-- Verifies: DP5
-- [A] Closed at first, and `dream.report {}` is asked only when it is opened. Rows: no dream yet; two dreams with 12 tasks after them; full windows; a window cut short; a drop seen; a project with no gate.
-- Expect: one sentence, `DP5.<case>`, and the table of D8's counts. No rate without its count beside it. Under 20 tasks: `DP5.tooFew`, and no rate. No gate: `DP5.noTests` for the first rate. A drop is a line in the table: no colour alone, no advice, no button.
-- Runs: [A]. PR3.
-
 **T-D10b-44 Before the first night**
-- Verifies: DP6, RU3, D10b-A1
-- [A] `dream.runs` is empty, SET-ON: `DP6.what` in three lines and "Dream now" (`DP6.now`). A press sends `dream.now`, and T-D10b-42 holds for the answer. No heading for nights or for what needs you.
+- Verifies: DP5, RU3, D10b-A1
+- [A] `dream.runs` is empty, SET-ON: `DP5.what` in three lines and "Dream now" (`DP5.now`). A press sends `dream.now`, and T-D10b-42 holds for the answer. No heading for nights or for what needs you.
 - [A] The same with SET-ASK and SET-OFF: CARD leads, the three lines are below it, and "Dream now" isn't there: the way to a first dream is the card.
 - [A] The first run starts: the empty text goes and the run is on top. It ends `empty`: there is one night in the list, and the empty text doesn't come back.
 - Runs: [A]. PR3.
@@ -835,7 +828,6 @@ By `scripts/tests/ui-shots.ps1`, on stubbed data, each view and state once. All 
 | 36 | One learning, rejected, with "Take back" | | 2 |
 | 37 | One learning with hostile text | S | 2 |
 | 38 | "Compare": two memories | | 2 |
-| 39 | "Is it helping?": full, and too few | | 3 |
 | 40 | A memory's page with its score and "Why this score" open | L H | 3 |
 | 41 | The memory list: two marks on rows, the stale ones under their own heading | | 3 |
 | 42 | Delete dialog: memories, items, what goes, what stays | L H S | 3 |
@@ -846,7 +838,7 @@ By `scripts/tests/ui-shots.ps1`, on stubbed data, each view and state once. All 
 | 47 | One learning: the text changed before Accept | | 2 |
 | 48 | Note: the merge offer, and its page with the two copies | | 2 |
 
-**Not covered here, by design.** What the daemon does behind each method (D10a, D9, D6, D8 and M4 test that), the words themselves (Paril), and real layout in an automatic test: jsdom has none, so "on screen" is a stand-in in [A] and checked by hand in [R].
+**Not covered here, by design.** What the daemon does behind each method (D10a, D9, D6 and M4 test that), the words themselves (Paril), and real layout in an automatic test: jsdom has none, so "on screen" is a stand-in in [A] and checked by hand in [R].
 
 ## Coverage map (spec rule to cases)
 
@@ -877,8 +869,7 @@ By `scripts/tests/ui-shots.ps1`, on stubbed data, each view and state once. All 
 | DP2 | 38, 52 |
 | DP3 | 39, 40, 49 |
 | DP4 | 41, 42 |
-| DP5 | 43 |
-| DP6 | 44 |
+| DP5 | 44 |
 | MP1 | 45 |
 | MP2 | 46, 53 |
 | MP3 | 45, 51 |
@@ -950,3 +941,5 @@ The planner settled these on 22 Dec 2026. The cases follow the answers.
 - **Q30** As used: `dream.items` has the fields of `learnings` (D10a SM1).
 - **Q31** Accepted: "the next night" in both (RU3).
 - **Q32** Accepted: `gone: true` and no title (D10a NO4).
+
+T-D10b-43 and screenshot 39 are gone: the table "Is it helping?" isn't shown to users (D8-P1, recommended answer (a)). Under (b) they come back from commit ddd0fc7.

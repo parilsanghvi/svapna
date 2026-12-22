@@ -54,6 +54,7 @@ Needs **DM** after a tag: a file symbolic link needs Developer Mode or elevation
 - **MEM**: M1's MR-3 with SH passing. `B0` is its trusted commit.
 - **SEED**: made through `change`. Ledger: `scoreSet k3m9q2xa 50000`, `watermark CH1 10`. Candidates: PA has `c0000001` and `c0000002`, PB has only `c0000003`, `user` has `c0000004`. Pending: PA has `w0000001`, `user` has `w0000002`.
 - **NIGHT**, the change list used by most cases, with a memory set (**NIGHT-M**: put node `t5v6w7y8` and its parent in PA) or without (**NIGHT-0**): `watermark CH1 25`; `scoreSet t5v6w7y8 25000`; `score k3m9q2xa -125`; `bench t5v6w7y8 probation until 2026-12-29`; `strike p8d2r7wc TK1`; `source t5v6w7y8 CH1 TK1`; candidates: remove PA `c0000001`, put PA `c0000005`, remove PB `c0000003`, put user `c0000006`; pending: remove PA `w0000001`, put user `w0000003`; a note. Two traces are appended first: `observations` key `o1`, `debates` key `d1`.
+- Every `bench` line also carries `since` and `from`, both the day of the night unless a case says otherwise, and every `source` line `day` and `origin` (`typed`). A line without one of them is `damaged`.
 - **BEFORE** is the state after SEED: TREE of `B0` and SNAP(D) without the run folder. **AFTER** is NIGHT applied by hand by the test: the new TREE (NIGHT-M only), the exact ledger lines, candidate and pending files. PB's candidate file and PA's pending file are gone in AFTER. The snapshot is compared by the state it gives, never by bytes.
 
 **Checked at the end of every [U] and [I] case**

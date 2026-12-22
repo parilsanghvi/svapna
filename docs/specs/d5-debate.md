@@ -128,7 +128,7 @@ Code, in this order. The first that applies decides.
 ## Conflicts (CF)
 
 - **CF1** A new claim that contradicts a live memory is debated with that memory in the case. Only the new one may be narrowed (S28). The live one's text isn't touched and it isn't deleted (S29).
-- **CF2** The validator also answers `contradicts`: the ids among those shown that the user's typed words really contradict. Only then does D7 take the points (S27), once per task, whatever the verdict on the new claim.
+- **CF2** The validator also answers `contradicts`: the ids among those shown that the user's typed words really contradict. Only then does D7 take the points (S27, D7 PT4), once per memory and task, whatever the verdict on the new claim.
 - **CF3** When both stay, the new memory gets a `conflicts` link at promotion, and the note says so.
 - **CF4** A reply never contradicts anything, and neither does a bare no (S37, S38).
 - **CF5 Said once** (S10). A typed contradiction of a live memory that isn't worth a debate itself gets one call as in BE4. `drop` there means only that CF2's points are taken; the memory's text and place stay.

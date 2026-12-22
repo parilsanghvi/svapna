@@ -70,9 +70,9 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
   | `watermark` | `chat`, `seq` | the chat is read up to this message |
   | `scoreSet` | `node`, `value` | the score becomes this |
   | `score` | `node`, `delta` | the score changes by this |
-  | `bench` | `node`, `state`, `until` or null | the node's bench state: `none`, `probation`, `deletion`, `stale` or `regression`; `until` is a day |
+  | `bench` | `node`, `state`, `since`, `from`, `until` or null | the node's bench state: `none`, `probation`, `deletion`, `stale` or `regression`. All three are days: when it went on, from when its days count (D7 E1), and its end |
   | `strike` | `node`, `task` | a task blamed the node |
-  | `source` | `node`, `chat`, `task`, `message` | one source of the node (S25) |
+  | `source` | `node`, `chat`, `task`, `message`, `day`, `origin` | one source of the node (S25); `day` and `origin` are for D7 RP3 |
 
 - **L4 Numbers.** Scores and deltas are whole thousandths of a point, so 0.125 points is `125`. There is no floating point. A score is kept between 0 and 100,000 after every event.
 - **L5 The state** is the events applied in file order. A watermark only moves forward: a lower `seq` changes nothing. `score` on a node with no score yet is refused before it is written, with `invalidChange`; found in the file, it is ignored.

@@ -2,7 +2,7 @@
 
 **Status:** reviewed by Opus at maximum effort, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec. Paril reviews the words and sees screenshots before the merge.
 
-**Package:** D10b of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) Q13, Q14, Q16 to Q18, section 17. **Builds on:** [D10a](d10a-note-and-undo.md) (methods), [D9](d9-waiting-list.md) (waiting list), [D8](d8-is-it-helping.md), [D7](d7-scores.md), [D6](d6-dream-schedule.md) (status, `/dream now`), M5 (the Memory pages and its rules ES, KB, LD, DR), the UI plan (issues #249 to #270; where they and this spec differ, they win).
+**Package:** D10b of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) Q13, Q14, Q16 to Q18, section 17. **Builds on:** [D10a](d10a-note-and-undo.md) (methods), [D9](d9-waiting-list.md) (waiting list), [D7](d7-scores.md), [D6](d6-dream-schedule.md) (status, `/dream now`), M5 (the Memory pages and its rules ES, KB, LD, DR), the UI plan (issues #249 to #270; where they and this spec differ, they win).
 
 ## What this package delivers
 
@@ -77,8 +77,7 @@ No new visual language: M5's page, `Card`, tree rows and buttons are used as the
 - **DP2 A night** shows the note in full, then each learning as a row: outcome, title, kind, scope, sources.
 - **DP3 Opening a learning** shows why: each source with its day, its words and where they came from ("You typed", "You answered", "Pasted", "From the repository", "svapna saw it"), what spoke for it, what spoke against it, and the reason of the outcome. The two arguments are marked as written by the model; when they are gone or there was no debate, one line says so. One that the user rejected has "Take back" (`dream.dropRejection`, or M4's restore).
 - **DP4 What is on now** when a dream runs or waits: the step in words, tokens used of the limit, and "Stop for tonight" (`dream.stop`). Else why none runs (RU3).
-- **DP5 "Is it helping?"** One sentence and the counts of D8, closed by default.
-- **DP6 Empty:** before the first night, what a dream does in three lines, and "Dream now".
+- **DP5 Empty:** before the first night, what a dream does in three lines, and "Dream now".
 
 ## On the Memory pages (MP)
 
