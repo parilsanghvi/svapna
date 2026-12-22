@@ -9,7 +9,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d10a-note-and-undo.md` as it stands
 3. When a chat is deleted, its words go from everything a dream stored. What stays is what the dialog named.
 4. The note says what happened, in svapna's own fixed words, once.
 
-(Q1) to (Q33) mark a place that a question settled, listed under [Answered](#answered). (Q34) and (Q35) are [still open](#still-open); the reading used stands there. **[P1]** and **[P2]** mark cases that rest on Paril's open answers D10a-P1 and D10a-P2, written for the recommended answer.
+(Q1) to (Q35) mark a place that a question settled, listed under [Answered](#answered). **[P1]** and **[P2]** mark cases that rest on Paril's open answers D10a-P1 and D10a-P2, written for the recommended answer.
 
 ## Conventions used by every case
 

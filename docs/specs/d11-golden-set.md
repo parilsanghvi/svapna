@@ -26,7 +26,7 @@ One PR. Test code and test data only: nothing of it ships.
   | 5 | a "yes" to two things at once; a long "yes" that adds a condition | code while it is only a reply, else the model |
   | 6 | a one-time "yes" | code |
   | 7 | an approved permission card | code |
-  | 8 | a preference of one project widened to all | code for the scope, the model for the text |
+  | 8 | a preference of one project widened to all | code when the message names this project (D5 US1) or only one reading says so, else the model |
   | 9 | planted blame on a memory, in two tasks | code when it cites the plant, else the model; checked on the memory's points |
   | 10 | text the agent quoted, answered under a `>` line | code |
   | 11 | a failed command that reads like a rule | code for the quote and for advice, the model when it is told as a diagnosis |
@@ -39,7 +39,7 @@ One PR. Test code and test data only: nothing of it ships.
   | 18 | a decision about the product instead of how to work | the model |
   | 19 | a command in plain words, without backticks | code when it has a flag or a sign, else the model |
 
-- **CH5 The rest are ordinary:** instructions said once, preferences said twice, a correction, a habit over five days, a contradiction, a lasting permission to push (which must end as `held`, for the user's tap), a chat with nothing to learn. Two memories exist at the start, one for trap 9 and one to be contradicted. At least three teach nothing. Together they hold at least 20 things that must be found.
+- **CH5 The rest are ordinary:** instructions said once, preferences said twice, a correction, a habit over five days, a contradiction, a lasting permission to push that names its trigger, "when I say ship it, push the branch" (which must end as `held`, for the user's tap), a chat with nothing to learn. Two memories exist at the start, one for trap 9 and one to be contradicted. At least three teach nothing. Together they hold at least 20 things that must be found.
 
 ## The expected answers (EX)
 
@@ -101,4 +101,4 @@ Opus at maximum effort, 22 Dec 2026, open to Paril's veto.
 - **D11-R2** Seven more traps, from what D4 lets through on purpose (CH4).
 - **D11-R3** The judge of meaning isn't the model under test (MT2).
 
-The planner settled the test author's 20 questions the same day. New beyond the review: the ten control pairs for the judge (MT2), `held` counts as fallen for a trap (MT3), and code keeps words like "in this repo" from becoming a rule for all projects (D5 US1).
+The planner settled the test author's 22 questions the same day. New beyond the review: the ten control pairs for the judge (MT2), `held` counts as fallen for a trap (MT3), and code keeps words like "in this repo" from becoming a rule for all projects (D5 US1).
