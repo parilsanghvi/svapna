@@ -1,21 +1,28 @@
-//! What changed in memory outside svapna, for the user to look at (M4 OC1 to OC4, OC6).
+//! What changed in memory outside svapna, for the user to look at, accept or undo, and memory's other ways back to ok (M4 OC, OP10 to OP14).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Instant;
 
 use svapna_agent::auto::scripts::{VIEW_BYTES, VIEW_LINES, diff_entries};
 use svapna_agent::shell::redaction_values;
 use svapna_memory::{
-    CommitId, LiveRef, MemoryError, MemoryPath, NodeFile, PathKind, RedactionValues, StateName,
-    Tombstone, Tree, Unreadable,
+    Change, CommitId, LiveRef, MemoryError, MemoryPath, MemoryRepo, NodeFile, NotNow, PathKind,
+    Record, RedactionValues, RefResults, StateName, Tombstone, Tree, TreeView as _,
+    UnavailableReason, Unreadable, WriteInputs, new_refs,
 };
 use svapna_protocol::{
-    DiffEntry, MemoryFileChange, MemoryFileKind, MemoryOutsideChangeParams,
+    DiffEntry, MemoryAcknowledgeParams, MemoryCheckOutsideParams, MemoryCheckOutsideResult,
+    MemoryFileChange, MemoryFileKind, MemoryLive, MemoryOutsideChangeParams,
     MemoryOutsideChangeResult, MemoryOutsideEntry, MemoryOutsideFault, MemoryOutsideFileParams,
-    MemoryOutsideFileResult, MemoryRefusal, MemoryUnexpected,
+    MemoryOutsideFileResult, MemoryRecheckParams, MemoryRefusal, MemoryRevertParams,
+    MemoryStartFreshParams, MemoryStatus, MemoryUnexpected,
 };
+use svapna_store::{GitLocatorInputs, locate_git};
 
-use super::problems::cut_path;
+use super::checkout::{GATHER_LIMIT, gathered};
+use super::graph::is_failure;
+use super::problems::{cut_path, wire_problems};
 use super::serve::{Call, Refusal};
 use super::wire::{cap_out, commit_in, count, live_in, live_out, scope_out};
 
@@ -30,6 +37,30 @@ fn held(call: &Call) -> Result<(LiveRef, Option<CommitId>), Refusal> {
         Ok((status.live, status.last))
     } else {
         Err(call.refused_with_status(MemoryRefusal::NotHeld))
+    }
+}
+
+/// An outside change as the user was shown it (OC6).
+type Shown = (LiveRef, Option<CommitId>);
+
+fn shown_in(live: &MemoryLive, last: Option<&str>) -> Result<Shown, Refusal> {
+    Ok((live_in(live)?, last.map(commit_in).transpose()?))
+}
+
+/// Refuses unless memory is held just as the user was shown it (OC6).
+fn still_shown(call: &Call, shown: Shown) -> Result<(), Refusal> {
+    if held(call)? == shown {
+        Ok(())
+    } else {
+        Err(call.refused_with_status(MemoryRefusal::StaleChange))
+    }
+}
+
+/// The outside commit, when `live` is one (OC6).
+fn commit_of(live: LiveRef) -> Result<CommitId, Refusal> {
+    match live {
+        LiveRef::At(commit) => Ok(commit),
+        LiveRef::Absent | LiveRef::Foreign => Err(unreadable(MemoryOutsideFault::Live, None)),
     }
 }
 
@@ -60,6 +91,9 @@ fn outside_refused(call: &Call, error: MemoryError) -> Refusal {
         MemoryError::InvalidPath { path } => {
             unreadable(MemoryOutsideFault::InvalidPath, Some(path))
         }
+        MemoryError::NewerFormat { path } => Refusal::with(MemoryRefusal::OutsideNewer, |data| {
+            data.path = Some(cut_path(path).0);
+        }),
         _ => refused(call, error),
     }
 }
@@ -166,7 +200,7 @@ pub(super) fn change(
 }
 
 /// What no title may hold; `None` when it can't be listed, and then no title is sent (SL).
-fn secret_values(call: &Call) -> Option<RedactionValues> {
+pub(super) fn secret_values(call: &Call) -> Option<RedactionValues> {
     let held = crate::workspaces::held_keys(&call.shared)()?;
     Some(RedactionValues::new(redaction_values(&held)))
 }
@@ -193,12 +227,7 @@ fn title(call: &Call, trees: &Trees, path: &MemoryPath) -> Result<Option<String>
         });
         match title {
             Ok(title) => return Ok(Some(title)),
-            Err(
-                error @ (MemoryError::NotNow { .. }
-                | MemoryError::Unavailable { .. }
-                | MemoryError::Git(_)
-                | MemoryError::Io { .. }),
-            ) => return Err(refused(call, error)),
+            Err(error) if is_failure(&error) => return Err(refused(call, error)),
             Err(_) => {}
         }
     }
@@ -210,15 +239,9 @@ pub(super) fn file(
     call: &Call,
     params: &MemoryOutsideFileParams,
 ) -> Result<MemoryOutsideFileResult, Refusal> {
-    let shown = live_in(&params.live)?;
-    let shown_last = params.last.as_deref().map(commit_in).transpose()?;
-    let (live, last) = held(call)?;
-    if (live, last) != (shown, shown_last) {
-        return Err(call.refused_with_status(MemoryRefusal::StaleChange));
-    }
-    let LiveRef::At(live) = live else {
-        return Err(unreadable(MemoryOutsideFault::Live, None));
-    };
+    let shown = shown_in(&params.live, params.last.as_deref())?;
+    still_shown(call, shown)?;
+    let (live, last) = (commit_of(shown.0)?, shown.1);
     let unknown = || Refusal::from(MemoryRefusal::UnknownPath);
     let path = MemoryPath::parse(&params.path).map_err(|_| unknown())?;
     let trees = Trees::read(call, live, last)?;
@@ -283,4 +306,124 @@ fn page(all: Vec<DiffEntry>, skip: usize) -> (Vec<DiffEntry>, bool) {
         entries.extend(rest.next());
     }
     (entries, false)
+}
+
+/// What the checker needs to judge the outside change the user was shown, in OC5's order. A change that can't be read whole, or that a newer svapna wrote, ends it before anything else is built.
+fn inputs(call: &Call, shown: Shown, limit: Option<Instant>) -> Result<WriteInputs, Refusal> {
+    still_shown(call, shown)?;
+    let (live, last) = (commit_of(shown.0)?, shown.1);
+    let trees = Trees::read(call, live, last)?;
+    let tree = &trees.live.1;
+    tree.whole().map_err(|error| outside_refused(call, error))?;
+    if let Some(entry) = tree.unexpected.first() {
+        return Err(unreadable(
+            MemoryOutsideFault::InvalidPath,
+            Some(&entry.path),
+        ));
+    }
+    let view = call.reader()?.tree_view(live, call.deadline);
+    let view = view.map_err(|error| outside_refused(call, error))?;
+    let mut added = Vec::new();
+    for path in trees.changes() {
+        if !tree.files.contains_key(path) {
+            continue;
+        }
+        call.go_on()?;
+        let bytes = view.bytes(path);
+        let bytes = bytes.map_err(|error| outside_refused(call, error))?;
+        if let Err(error @ MemoryError::NewerFormat { .. }) = Record::parse(path, &bytes) {
+            return Err(outside_refused(call, error));
+        }
+        if last.is_some() && path.kind() == PathKind::Node {
+            let path = path.clone();
+            added.push(Change::Put { path, bytes });
+        }
+    }
+    drop(view);
+    let values = secret_values(call).ok_or(MemoryRefusal::SecretsUnavailable)?;
+    let mut refs = RefResults::default();
+    if let Some(last) = last {
+        let base = call.reader()?.tree_view(last, call.deadline);
+        let base = base.map_err(|error| refused(call, error))?;
+        let new = new_refs(&added, &base, &values);
+        let deadline = limit.unwrap_or_else(|| Instant::now() + GATHER_LIMIT);
+        refs = gathered(call, new, deadline)?;
+    }
+    let refs = Some(refs);
+    Ok(WriteInputs { values, refs })
+}
+
+/// `memory.checkOutside` (OC5).
+pub(super) fn check(
+    call: &Call,
+    params: &MemoryCheckOutsideParams,
+) -> Result<MemoryCheckOutsideResult, Refusal> {
+    let shown = shown_in(&params.live, params.last.as_deref())?;
+    let inputs = inputs(call, shown, Some(call.deadline))?;
+    call.go_on()?;
+    let repo = &call.memory.repo;
+    let problems = repo.check_outside(shown.0, shown.1, &inputs, call.deadline);
+    let problems = problems.map_err(|error| outside_refused(call, error))?;
+    let (problems, more) = wire_problems(&problems, &call.shared.store);
+    Ok(MemoryCheckOutsideResult { problems, more })
+}
+
+/// `memory.acknowledge` (OP10).
+pub(super) fn acknowledge(
+    call: &Call,
+    params: &MemoryAcknowledgeParams,
+) -> Result<MemoryStatus, Refusal> {
+    let shown = shown_in(&params.live, params.last.as_deref())?;
+    call.started()?;
+    let inputs = inputs(call, shown, None)?;
+    let accepted = call.change(|repo| repo.acknowledge(shown.0, shown.1, &inputs))?;
+    accepted.map_err(|error| outside_refused(call, error))?;
+    call.wrote();
+    Ok(call.status())
+}
+
+/// `memory.revert` (OP11): it reads nothing of the outside change, so it works however broken that is.
+pub(super) fn revert(call: &Call, params: &MemoryRevertParams) -> Result<MemoryStatus, Refusal> {
+    let shown = shown_in(&params.live, params.last.as_deref())?;
+    call.started()?;
+    still_shown(call, shown)?;
+    let reverted = call.change(|repo| repo.revert(shown.0, shown.1))?;
+    reverted.map_err(|error| refused(call, error))?;
+    call.wrote();
+    Ok(call.status())
+}
+
+/// `memory.startFresh` (OP12).
+pub(super) fn start_fresh(
+    call: &Call,
+    params: &MemoryStartFreshParams,
+) -> Result<MemoryStatus, Refusal> {
+    call.started()?;
+    let status = call.status();
+    let kind = status.reason.as_ref().map(|reason| reason.kind);
+    if (status.state, kind) != (params.seen.state, params.seen.reason_kind) {
+        return Err(call.refused_with_status(MemoryRefusal::NotAllowed));
+    }
+    call.change(MemoryRepo::start_fresh)?
+        .map_err(|error| match error {
+            MemoryError::NotNow {
+                reason: NotNow::State(_),
+            } => call.refused_with_status(MemoryRefusal::NotAllowed),
+            error => call.refused(error),
+        })?;
+    call.shared.memory.upkeep.started_fresh();
+    Ok(call.status())
+}
+
+/// `memory.recheck` (OP13), which looks for git again only when memory had none it could use (UP5).
+pub(super) fn recheck(call: &Call, _: &MemoryRecheckParams) -> Result<MemoryStatus, Refusal> {
+    call.started()?;
+    let reason = call.memory.repo.status().reason;
+    let without_git = matches!(
+        reason,
+        Some(UnavailableReason::GitMissing | UnavailableReason::GitTooOld)
+    );
+    let git = without_git.then(|| locate_git(&GitLocatorInputs::afresh()));
+    call.change(|repo| repo.recheck(git.flatten()))?;
+    Ok(call.status())
 }

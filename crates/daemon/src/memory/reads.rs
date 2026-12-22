@@ -1,12 +1,11 @@
 //! What the app reads of memory, always from the commit svapna trusts (M4 RD).
 
 use std::collections::{BTreeMap, HashMap};
-use std::ops::Deref;
 use std::sync::Arc;
 
 use svapna_memory::{
-    Action, CommitId, EntryState, FileEntry, Header, History, HistoryEntry, MAX_HISTORY,
-    MemoryPath, NodeFile, NodeId, PathKind, Scope, Timestamp, Tombstone, Tree,
+    Action, CommitId, EntryState, FileEntry, History, HistoryEntry, MAX_HISTORY, MemoryPath,
+    NodeFile, NodeId, PathKind, Scope, Timestamp, Tombstone, Tree,
 };
 use svapna_protocol::{
     MemoryDeletedItem, MemoryDeletedParams, MemoryDeletedResult, MemoryGraphParams,
@@ -16,6 +15,7 @@ use svapna_protocol::{
     MemoryVersionResult,
 };
 
+use super::graph::Known;
 use super::serve::{Call, Refusal};
 use super::wire::{
     action_out, actor_out, commit_in, count, id_in, item_out, links_out, node_out, rel_out,
@@ -27,23 +27,7 @@ const MAX_LINKED_FROM: usize = 200;
 const MAX_DELETED: usize = 1_000;
 
 /// A node without its body: the one the checker keeps, or one read now (RD8).
-enum Known {
-    Kept(Arc<Header>),
-    Read(Box<NodeFile>),
-}
-
-impl Deref for Known {
-    type Target = NodeFile;
-
-    fn deref(&self) -> &NodeFile {
-        match self {
-            Self::Kept(header) => &header.node,
-            Self::Read(node) => node,
-        }
-    }
-}
-
-fn header(
+pub(super) fn header(
     call: &Call,
     commit: CommitId,
     path: &MemoryPath,
@@ -66,7 +50,7 @@ fn whole_tree(call: &Call, commit: CommitId) -> Result<Arc<Tree>, Refusal> {
 }
 
 /// The trusted commit and its tree; `None` when nothing is accepted yet (RD1).
-fn trusted_tree(call: &Call) -> Result<Option<(CommitId, Arc<Tree>)>, Refusal> {
+pub(super) fn trusted_tree(call: &Call) -> Result<Option<(CommitId, Arc<Tree>)>, Refusal> {
     let commit = call.trusted()?;
     commit
         .map(|commit| Ok((commit, whole_tree(call, commit)?)))
@@ -74,7 +58,7 @@ fn trusted_tree(call: &Call) -> Result<Option<(CommitId, Arc<Tree>)>, Refusal> {
 }
 
 /// Refuses a project with neither a readable record nor a folder in the tree (WT1).
-fn check_known(call: &Call, scope: &Scope, tree: Option<&Tree>) -> Result<(), Refusal> {
+pub(super) fn check_known(call: &Call, scope: &Scope, tree: Option<&Tree>) -> Result<(), Refusal> {
     let Scope::Project(project) = scope else {
         return Ok(());
     };
@@ -194,7 +178,7 @@ pub(super) fn node(call: &Call, params: &MemoryNodeParams) -> Result<MemoryNodeR
             unknown()
         });
     }
-    let (linked_from, linked_from_more) = linked_from(call, commit, &tree, &id)?;
+    let (linked_from, linked_from_more) = linked_from(call, commit, &tree.files, &id)?;
     Ok(MemoryNodeResult {
         commit: commit.to_string(),
         node: read_node(call, commit, &scope, id)?,
@@ -217,14 +201,14 @@ fn read_node(
 }
 
 /// The links to `id` from every scope, and how many were left out (RD4).
-fn linked_from(
+pub(super) fn linked_from(
     call: &Call,
     commit: CommitId,
-    tree: &Tree,
+    files: &BTreeMap<MemoryPath, FileEntry>,
     id: &NodeId,
 ) -> Result<(Vec<MemoryLinkedFrom>, u32), Refusal> {
     let mut links = Vec::new();
-    for (path, file) in &tree.files {
+    for (path, file) in files {
         if !matches!(path.kind(), PathKind::Root | PathKind::Node) {
             continue;
         }

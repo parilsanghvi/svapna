@@ -1,12 +1,19 @@
-//! Project memory in the daemon (M4): the one repo, its status, its tidying, and the methods that read it.
+//! Project memory in the daemon (M4): the one repo, its status, its tidying, and the methods that read and change it.
 
+pub mod actions;
+mod checkout;
+mod draft;
+pub mod graph;
 mod outside;
 mod problems;
 mod reads;
+mod refs;
 mod serve;
 mod status;
 mod tidy;
+pub mod typed;
 mod wire;
+mod writes;
 
 use std::convert::Infallible;
 use std::path::PathBuf;
@@ -16,7 +23,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use svapna_memory::{MemoryChecker, MemoryReader, MemoryRepo};
+#[cfg(feature = "test-support")]
+use svapna_memory::CheckoutGit;
+use svapna_memory::{MemoryChecker, MemoryReader, MemoryRepo, Resolver};
 use svapna_store::git::modes::GuardedGit;
 use svapna_store::{Store, SystemClock};
 use tokio::sync::oneshot;
@@ -83,6 +92,7 @@ impl MemorySeams {
 struct Memory {
     repo: Arc<MemoryRepo>,
     reader: Arc<MemoryReader>,
+    resolver: Arc<Resolver>,
     publisher: status::Publisher,
     _in_use: Sender<Infallible>,
 }
@@ -111,6 +121,7 @@ impl MemoryHub {
         let home = store.root().to_owned();
         let times = Arc::new(SystemClock);
         let runner = Arc::new(GuardedGit::new(git, home.clone(), times.clone()));
+        let resolver = Resolver::new(runner.clone());
         let checker = Arc::new(MemoryChecker::new());
         let started = Arc::new(AtomicBool::new(false));
         let (publisher, asks) = status::Publisher::new();
@@ -142,6 +153,7 @@ impl MemoryHub {
             memory: Mutex::new(Some(Memory {
                 reader: repo.reader(),
                 repo,
+                resolver: Arc::new(resolver),
                 publisher,
                 _in_use: in_use,
             })),
@@ -185,6 +197,7 @@ impl MemoryHub {
             let Memory {
                 repo,
                 reader,
+                resolver,
                 publisher,
                 _in_use: in_use,
             } = memory;
@@ -192,7 +205,7 @@ impl MemoryHub {
             if let Some(all_gone) = all_gone {
                 let _ = all_gone.recv();
             }
-            drop((reader, repo));
+            drop((reader, resolver, repo));
             let _ = closed.send(());
         });
         *locked(&self.closing) = Some(closing);
@@ -207,7 +220,14 @@ impl MemoryHub {
         self.memory().map(|memory| memory.repo)
     }
 
-    /// Counts a write made through [`MemoryHub::repo`] and tells every connection, as the daemon's own writes will.
+    /// From now on looks code references up with `git` in place of memory's own.
+    pub fn look_up_with(&self, git: Arc<dyn CheckoutGit>) {
+        if let Some(memory) = self.slot().as_mut() {
+            memory.resolver = Arc::new(Resolver::new(git));
+        }
+    }
+
+    /// Counts a write made through [`MemoryHub::repo`] and tells every connection, as the daemon's own writes do.
     pub fn wrote(&self) {
         self.upkeep.wrote();
         if let Some(memory) = self.slot().as_ref() {
