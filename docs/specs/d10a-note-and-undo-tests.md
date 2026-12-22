@@ -9,7 +9,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d10a-note-and-undo.md` as it stands
 3. When a chat is deleted, its words go from everything a dream stored. What stays is what the dialog named.
 4. The note says what happened, in svapna's own fixed words, once.
 
-(Q1) to (Q33) mark a place that a question settled, listed under [Answered](#answered). **[P1]** and **[P2]** mark cases that rest on Paril's open answers D10a-P1 and D10a-P2, written for the recommended answer.
+(Q1) to (Q33) mark a place that a question settled, listed under [Answered](#answered). (Q34) and (Q35) are [still open](#still-open); the reading used stands there. **[P1]** and **[P2]** mark cases that rest on Paril's open answers D10a-P1 and D10a-P2, written for the recommended answer.
 
 ## Conventions used by every case
 
@@ -61,19 +61,24 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | `notDone` | `{"why"}` | `budget`, `partSkipped`, `memoryHeld`, `memoryUnavailable`, `memoryRefused` (D3 WR7), `failedCheck` (D5 DB7), `skepticFallback`, or the provider's refusal by its P1.5 name |
   | `cost` | `{"model","input","output","standard"}`; `standard` is the number of calls at the standard price | |
 
-- **`dream.notes`** answers `{ notes: [{ run, at, seen, ...the parts }], needsYou, left }`. Each entry with an `id` gains `title`, one with `ids` gains `titles`. A title is memory's own, or `a deleted memory`, or `a waiting note`, or null when it can't be sent. For `rejectedBefore` it is the tombstone's title.
+- **`dream.notes`** answers `{ notes: [{ run, at, seen, ...the parts }], needsYou, left }`. Each entry with an `id` gains `title`, one with `ids` gains `titles`. A title is memory's own, or null when it can't be sent. An id that is gone has `gone: true` and no title; the app words it as "a deleted memory" or "a waiting note", as every `a deleted memory` below means. The list `needsYou` never has `merge`. For `rejectedBefore` it is the tombstone's title.
 - **`dream.runs { before?, limit }`** answers `{ runs: [{ run, at, end, stopped, note, seen, counts: { learned, checking, needsYou, gone }, input, output }], left }`, newest first. `end` is `applied`, `empty` or `cancelled`; `note` is true or false and always there, and so are `input` and `output`, the tokens of all models together. `seen` and `counts` are there only with a note, `stopped: true` only after `dream.stop`.
 - **`dream.memory { id }`** answers `{ id, score, confidence, state, lastUsed, history: [{ why, points, task, day }], left }`. `score` is in points, or null when it has none; `confidence` is D7 RP3's word; `state` is the ledger's bench state; `lastUsed` is a day or null. `history` is newest first; `why` is `set`, `reward`, `blame`, `contradicted` or `decay`, and `points` the change, or for `set` the new score.
 - **`dream.stop {}`** answers `{}`, also when there is nothing to stop.
-- **`dream.run`** answers `{ run, at, note, lines, learnings: [{ id, now }], trimmed, left }`; `now` is `live`, `benched`, `deleted` or `rejected`.
-- **`dream.items`** answers `{ items: [{ id, state, kind, scope, claim or title, day, held, sources: [{ origin, day, chat, text, question }] }], left }`; `state` is one of D5 CA2's or `benched`.
-- **`dream.reject { id, orphans? }`** answers `{ commit, ids, madeFrom }`, without `commit` for a candidate.
+- **`dream.marks { projectId? }`** answers `{ stale: [{ id, scope, title }], fading: [{ id, scope }], notWorking: [{ id, scope }], left }`, the three lists always there.
+- **`dream.run { run }`** answers `{ run, at, commit, note, lines, learnings, trimmed, left }`. A learning is `{ id, now, outcome, reason, title, kind, scope, day, held, body?, sources: [{ origin, day, chat, text, question? }], for?, against? }`.
+  - `outcome` is what the night did: `live`, `benched`, `needsYou` (benched and `held`), `notYet`, `refused` (by the debate), `dropped`, `deleted` or `hidden`. `now` is `live`, `benched`, `open`, `refused`, `deleted` or `rejected`.
+  - `reason` is one of D5's codes, `failedCheck`, or the note's `why`. `day` is the day it went on the bench. `for` and `against` are the advocate's and the skeptic's arguments.
+  - `title` and `body` are memory's own, now. A candidate has its claim as `title` and no `body`, and a deleted memory its tombstone's title and no `body`.
+- **`dream.items`** answers `{ commit, items: [{ id, state, kind, scope, title, day, held, outcome, reason, body?, sources: [{ origin, day, chat, text, question? }], for?, against? }], left }`, the fields of a learning, so that one can be opened by its id alone; `state` is one of D5 CA2's or `benched`.
+- **`dream.reject { id, base, orphans? }`** answers `{ commit, ids, madeFrom }`, without `commit` for a candidate. **`dream.accept { id, base }`** answers `{}`. `base` is the `commit` of the answer the text was read in. A case that names no `base` sends the newest.
+- **`dream.changed {}`** is pushed to every window, with nothing in it.
 - **`dream.undoPreview`** answers `{ run, base, goes: [{ id, title }], back: [{ id, title }], stays: [{ id, title, why }] }` or `{ none: "<refusal>" }`; `why` is `touched`, `moved`, `hidden`, `gone`, `titleTaken`, `secret`, `codeRefGone` or `evidenceGone`. **`dream.undo { run, base }`** answers `{ commit }`.
 - **`chat.deletePreview`** answers `{ memories: [{ id, scope, title, stale }], items: [{ id, text }], goes: { candidates, benched, lines }, stays, left }`, every field always there. `stays` has the words of CD6 that apply: `notTicked`, `history`, `startRecords`, `otherChats`, `rejections`, `tombstones`, `taskRecords`. **`chat.delete { chatId, memories, items }`** carries the ticks. The choice is `"purge":{"memories":[],"items":[]}` in the chat's `deleted.json`, taken out when all of it is done.
 - **`dream.settings`** answers `{ enabled: true|false|null, ask, nightlyTokens, usualTokens, models: { dream, dreamSkeptic }, providers, agreed }`: `providers` are those of the two models now, `agreed` those of the stored yes. **`dream.setSettings`** takes `enabled: false`, `nightlyTokens` and `models`. **`dream.consent { enabled, providers }`** stores the yes as `dreams.agreed = ["gemini"]` beside `dreams.enabled`.
-- `dream.accept`, `dream.noteSeen`, `dream.dropRejection`, `dream.consent`, `dream.consentClosed` and `dream.setSettings` answer `{}`.
+- `dream.noteSeen`, `dream.dropRejection`, `dream.consent`, `dream.consentClosed` and `dream.setSettings` answer `{}`.
 - **A refusal** has `data.reason`: `unknownRun`, `unknownLearning`, `notFromDream`, `notWaiting`, `needsConsent`, `otherProvider`, `badSetting`, `notNewest`, `tooOld`, `nothingToUndo`, `alreadyUndone`, `dreamStateBusy`, `dreamStateUnavailable`. A refusal by memory is M4's, unchanged (`held`, `notReady`, `staleBase`, `wouldOrphan`, `unknownMemory`, `deletedMemory`).
-- **Ledger events:** `{"kind":"noteSeen","run"}` key `noteSeen:<run>`; `{"kind":"accepted","node"}` key `accepted:<node>`; `{"kind":"undone","run"}` key `undone:<run>`. Undo's own `scoreSet` and `bench` events have the keys `scoreSet:<node>:undo:<run>` and `bench:<node>:undo:<run>`. `pendingLeft` gains the words `undone` and `chatDeleted`.
+- **Ledger events:** `{"kind":"noteSeen","run"}` key `noteSeen:<run>`; `{"kind":"accepted","node"}` key `accepted:<node>`; `{"kind":"undone","run"}` key `undone:<run>`; `{"kind":"stopped","night"}` key `stopped:<night>`. Undo's own `scoreSet` and `bench` events have the keys `scoreSet:<node>:undo:<run>` and `bench:<node>:undo:<run>`. `pendingLeft` gains the words `undone` and `chatDeleted`.
 - **While a memory is on the bench** its record stays in `candidates\` under the same id, with the state `benched`, its sources and `held`.
 
 **Cut points**
@@ -112,7 +117,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | g | `notWorking` from two tasks; `missed` from two tasks | `notWorking`; `missed` |
   | h | a pinned memory, and OWN, fall below 20 | `belowLine`, one each |
   | i | promotes a memory with a `conflicts` link | `learned`, and `conflict` with both ids |
-  | j | promotes a user memory that stands for two project ones | `merge` with the three ids |
+  | j | promotes a user memory that stands for two project ones | `merge` with the three ids, in this note only |
   | k | TESTS holds a value that is a secret since today | `secret` with the id only |
   | l | deletes FADE; hides PTR; deletes one after 30 stale days; a waiting item expires | `gone`: `faded`, `hidden`, `stale`, `expired` |
   | l2 | a claim the user rejected comes up in one new task (T-D10a-25) | `gone`: `rejectedBefore`, with the id of what was rejected |
@@ -178,10 +183,9 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | `notWorking`, `missed` | the user edits the memory; it is deleted |
   | `belowLine` | a rescue brings it to 35; the user deletes it |
   | `conflict` | the link goes; one of the two goes |
-  | `merge` | at most one of the project copies is left |
   | `secret` | the user edits the value out; deletes the memory; the value is no longer a secret |
 
-- Expect: the change shows in the very next `dream.notes`, without a dream. The list is the same after a restart. Nothing is on it because of an old note alone: a `reworded` line, whose file is already dropped, is in that night's note only (Q3).
+- Expect: the change shows in the very next `dream.notes`, without a dream. The list is the same after a restart. Nothing is on it because of an old note alone: a `reworded` line, whose file is already dropped, is in that night's note only (Q3). `merge` is in the night's note and never on the list, not even while both copies are live: keeping them is fine.
 - Runs: [I], PR1.
 
 ## Consent and settings (CO)
@@ -263,10 +267,10 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 - Expect: PROBE gets -32004 with a null id and is closed before its hello, each time. SNAP(H), TREE, `config.toml` and `ask` are unchanged. The client outside is served. Nine calls at once on one connection give one `busy` (M4 SV3). A closed connection cancels its reads, and a reject whose write has begun runs to its end (SV5).
 - Runs: [I], PR1; the rows for reject, undo and chat delete PR2.
 
-**T-D10a-16 What `dream.items` and `dream.run` show**
+**T-D10a-16 What `dream.items` shows**
 - Verifies: SM2, NO4
 - Setup: candidates in each state, WAIT and HOLD benched, a rejection. Sources with each origin: typed, reply with its question, pasted, harness fact, repo. One text looks like a header, holds bidi characters and `<script>`.
-- Expect: each source has its origin, day, chat and text as stored, and a reply its question. The origin is the stored one, also when the text claims another. A rejection is listed with its claim, day and no sources; a benched memory with `held`. With 230 items: 200 and `left: 30`. `projectId` PB shows nothing of PA. `dream.run` gives each trace line and what became of each learning, now: live, on the bench, deleted, rejected. For a run trimmed after 90 days: the note's data, no lines, `trimmed: true`. An open run and an unknown id give `unknownRun`.
+- Expect: each source has its origin, day, chat and text as stored, and a reply its question. The origin is the stored one, also when the text claims another. A rejection is listed with its claim, day and no sources; a benched memory with `held`. With 230 items: 200 and `left: 30`. `projectId` PB shows nothing of PA. `commit` is memory's commit at the read.
 - Runs: [I], PR1.
 
 **T-D10a-17 Busy, damaged, on hold, running**
@@ -275,7 +279,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 
   | Method | A run in doubt | Dream state damaged | Memory `held` | A dream runs |
   |---|---|---|---|---|
-  | `notes`, `items`, `run`, `runs`, `memory`, `undoPreview` | the last whole state | `dreamStateUnavailable` | answered | answered |
+  | `notes`, `items`, `run`, `runs`, `memory`, `marks`, `undoPreview` | the last whole state | `dreamStateUnavailable` | answered | answered |
   | `noteSeen`, `accept`, `dropRejection`, `reject` of a candidate | `dreamStateBusy` | `dreamStateUnavailable` | works | works |
   | `reject` of a memory, `undo` | `dreamStateBusy` | `dreamStateUnavailable` | M4's `held` | works |
   | `consent`, `consentClosed`, `settings`, `setSettings` | works | works | works | works |
@@ -340,6 +344,58 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 - Then `/dream now` in the same night, after each row: `{ started: true }`, and it works with what is left of tonight's cap (Q31). With nothing left: `capUsed`. While the stopped run still works on its last steps: `alreadyRunning`, and no request follows. In c, before the paused run has ended, it carries that run on, model steps included. After g it is a second run.
 - Runs: [I], PR1.
 
+**T-D10a-56 What the user read is what they judge**
+- Verifies: SM2, RJ1, AC1
+- Setup: `base` is the `commit` of the answer in which A read the text. Then, before A's `dream.reject` of NEW or `dream.accept` of HOLD:
+
+  | Row | Since A read it | Answer |
+  |---|---|---|
+  | a | nothing | works |
+  | b | the user edited OWN, so memory has another commit | works, unlike M4 WR2 |
+  | c | B renamed it; B edited its body | `staleBase` with the new commit |
+  | d | an outside change to its text was accepted | `staleBase` |
+  | e | a dream added evidence, or moved it; another memory's link to it changed | works: the text is the same (Q34) |
+  | f | it was changed and changed back | works |
+  | g | B rejected it, or B tapped Accept | as if it had worked (T-D10a-20, T-D10a-24) |
+  | h | A read it as a candidate, and a night made it a benched memory under the same id | `staleBase`: its text is a new one |
+  | i | a candidate, still one; memory has moved | works |
+  | j | `base` is no commit of svapna's line, or went with "Delete forever" (D12) | `staleBase` |
+  | k | no `base` in the call | a plain -32602 |
+
+- Expect also: `staleBase` writes nothing and pushes nothing. After a new read, the same call works. `staleBase` comes before `wouldOrphan`; a child that B added since makes `wouldOrphan` count it, never go with the memory unasked.
+- Runs: [I], the rows for Accept PR1, for reject PR2.
+
+**T-D10a-57 What a night made of each learning**
+- Verifies: SM1, SM2, NO4
+- Setup: a FULLNIGHT that also debated four claims: one `not_yet`, one `reject` with `too_broad`, one that failed AF3, one accepted with too few sources (D5 AF5). It dropped a benched memory after BE4. NEW has a typed source, a reply with its question and a pasted one.
+- Expect of `dream.run`:
+
+  | Learning | `outcome`, `reason` | `now` |
+  |---|---|---|
+  | NEW | `live`, `none` | `live` |
+  | WAIT | `benched`, `none` | `benched` |
+  | HOLD | `needsYou`, `none`, `held: true` | `benched` |
+  | the four claims | `notYet` with D5's code; `refused`, `too_broad`; `refused`, `failedCheck`; `notYet`, `none` | `open`; `refused`; `refused`; `open` |
+  | the benched one | `dropped`, `contradicted` | `deleted` |
+  | FADE | `deleted`, `faded` | `deleted` |
+  | PTR | `hidden`, `hidden` | `benched` |
+
+  - Each has `title`, `kind`, `scope` and its sources with day, chat, origin and text as stored. The debated ones have `for` and `against` word for word from the trace; FADE and PTR have neither. NEW was debated on an earlier night: its arguments come from that run's trace, while it is there.
+- Then, in turn, and `dream.run` again: the user renames NEW (its new title and `body`); rejects NEW (`now` is `rejected`, `outcome` still `live`, the tombstone's title, no `body`); a later night promotes WAIT (`now` is `live`); CH1 is deleted (its sources and every argument that rested on it are gone, and nothing says what they said); a title becomes a secret (null).
+- An open run and an unknown id give `unknownRun`. A run trimmed after 90 days has the note's data, `trimmed: true`, no lines and no learnings. With 230 learnings: 200 and `left: 30`. No call changes a file.
+- Runs: [I], PR1; the rows for reject and chat delete PR2.
+
+**T-D10a-58 Marks, and how a window learns of a change**
+- Verifies: SM1, SM2
+- Marks. Setup: PTR stale in `bench/`, FADE below the line, a stale one of PB, a user memory below the line, OWN below the line, a pinned one below the line, TESTS with `notWorking` from two tasks, another from one task only.
+  - `dream.marks` gives `stale`: PTR and PB's, with titles. `fading`: FADE, the user memory and OWN, not the pinned one (D7 FA4). `notWorking`: TESTS only. WAIT and HOLD are in no list.
+  - With `projectId` PA: nothing of PB and nothing of the user scope. An edit of TESTS, a rescue of FADE and a return of PTR show in the next call. A stale title that is a secret now is null. With 230 marks: 200 and `left: 30`. With no mark: three empty lists.
+- The push. A and B are connected. Each of these gives both one `dream.changed {}`: a run is applied, with a note or without; a run settled by `recover()`; `noteSeen`, `accept`, `reject`, `dropRejection`, `undo`, `consent`, `consentClosed`, `setSettings`, and a `stop` that stops something; the cleaning after a chat delete (Q35).
+  - None comes for a read, a refused call, a second tap that changes nothing, a `stop` with nothing to stop, or a run that hasn't been applied.
+  - It comes after the change can be read: a read that B sends on it already shows the change. For a reject, the waiting item and the record are gone by then too.
+  - Its params are exactly `{}`. A window that was away gets none later and reads anew. A client that doesn't read holds up nobody.
+- Runs: [I], PR1; the rows for reject, undo and chat delete PR2.
+
 ## Accept (AC)
 
 **T-D10a-18 Accept, and when it takes effect**
@@ -375,7 +431,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 **T-D10a-21 "This is wrong" on a live memory**
 - Verifies: RJ1, RJ2, SM3, SM5, D10a-A4
 - Setup: NEW is live under IDX, OWN links to it with `conflicts`, and NEW opens two memories: C1, which TESTS opens too, and C2, which only NEW leads to.
-- Steps: `dream.reject { id: "pnpm0001" }`; then with `orphans: { kind: "keep", under: "cnvx0001" }`. A second home: the same with `{ kind: "delete", count: 1 }`, and with `count: 2`.
+- Steps: `dream.reject { id: "pnpm0001", base }`; then with `orphans: { kind: "keep", under: "cnvx0001" }`. A second home: the same with `{ kind: "delete", count: 1 }`, and with `count: 2`.
 - Expect:
   - Without a choice: `wouldOrphan { count: 1 }`, nothing written (Q9).
   - Then one commit with M4 OP7's message (`Svapna-Actor: user`, `Svapna-Action: delete`). The file and every link to it are gone. IDX opens C2 in NEW's place.
@@ -750,7 +806,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 
 **T-D10a-49 The protocol, the doors and the logs**
 - Verifies: I, SM1, SM3
-- [S] `PROTOCOL_VERSION` is the base's value plus one in each of the two PRs. The generated types hold every method of SM1's table and every refusal name of "Shapes used". The relay's allow-list has them. The PR lists the events `noteSeen`, `accepted` and `undone`, the action word `undo`, the trailer, and M2 LK9's exception.
+- [S] `PROTOCOL_VERSION` is the base's value plus one in each of the two PRs. The generated types hold every method of SM1's table and every refusal name of "Shapes used". The relay's allow-list has them. `dream.changed` is in the types as a push. The PR lists the events `noteSeen`, `accepted`, `undone` and `stopped`, the action word `undo`, the trailer, and M2 LK9's exception.
 - [S] No code of D10a calls M1's `write` but through M4's writer, nor `write_run` at all. Every change of the files below `dreams\` goes through D1.
 - [I] One run through every method and every refusal: each diagnostics line has ids and counts only. No title, claim, snippet, path or provider answer.
 - Runs: [S] + [I], PR1 and PR2.
@@ -764,7 +820,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 | NO1 | 01, 03, 04 |
 | NO2 | 01, 07, 47 |
 | NO3 | 02, 53 |
-| NO4 | 05, 16 |
+| NO4 | 05, 16, 57 |
 | NO5 | 06 |
 | NO6 | 07 |
 | CO1 | 08, 09 |
@@ -772,14 +828,14 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 | CO3 | 13 |
 | CO4 | 09, 10, 11, 50 |
 | CO5 | 10, 12 |
-| SM1 | 15, 49, 53, 54, 55 |
-| SM2 | 06, 16, 38, 53, 54 |
+| SM1 | 15, 49, 53, 54, 55, 57, 58 |
+| SM2 | 06, 16, 38, 53, 54, 56, 57, 58 |
 | SM3 | 17, 21, 33, 42, 49 |
 | SM4 | 17, 28, 35, 44, 50, 55 |
 | SM5 | 21, 27, 36, 41, 48, 50 |
-| AC1 | 18, 19, 20 |
+| AC1 | 18, 19, 20, 56 |
 | AC2 | 18 |
-| RJ1 | 21, 22, 23, 24 |
+| RJ1 | 21, 22, 23, 24, 56 |
 | RJ2 | 21, 22, 51 |
 | RJ3 | 23, 45 |
 | RJ4 | 25, 28, 36, 48, 51 |
@@ -860,3 +916,5 @@ The planner settled these on 22 Dec 2026. The cases follow the answers.
 - **Q31** As used: a stop has its own mark, not `spend:end`, and `/dream now` starts again with what is left (SM1): 55.
 - **Q32** As used: with a run due and none open, the night counts as finished, by a ledger line `stopped` (SM1, I): 55.
 - **Q33** As used: the newest task that declared it used (SM1): 54.
+- **Q34** As used: only the fields that D3 OPS4 compares count as a change (SM2): 56.
+- **Q35** As used: it is pushed after the cleaning of a deleted chat too (SM2): 58.

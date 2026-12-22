@@ -27,7 +27,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
   - **not done:** budget used up, chat parts skipped (D4 RD6), memory on hold, provider refused, skeptic on the same model (S26);
   - **cost:** tokens in and out, by model, and how many ran at the standard price.
 - **NO3 No note** when a night has nothing in "learned", "being checked", "needs you" or "gone", and nothing in "not done" that the last note didn't already say. "Needs you" and "being checked" count only for what is new since the last note, or in the last week of D5 BE7, so nobody gets the same note every morning. Tokens alone make no note. `build` then returns none, and D1 C4 decides whether the run is `empty`.
-- **NO4 Titles are read when shown,** from memory, so a note never keeps the text of something deleted. An id that is gone reads "a deleted memory" (but for "came up again after you rejected it" the tombstone's title is shown), and a waiting item that left "a waiting note". A title that holds a value of today's secret list isn't sent.
+- **NO4 Titles are read when shown,** from memory, so a note never keeps the text of something deleted. An id that is gone comes with `gone: true` and no title, and reads "a deleted memory" (but for "came up again after you rejected it" the tombstone's title is shown), and a waiting item that left "a waiting note". A title that holds a value of today's secret list isn't sent.
 - **NO5 Seen.** `dream.noteSeen { run }` marks that night and every older one, in the ledger. The app shows the newest unseen note on the first open of the day (Q16). Several unseen nights are shown as one card, newest first.
 - **NO6 Things that need the user** stay listed until they are done or no longer true. The daemon works that out each time from the state, not from old notes. The night's own note says each once; the list is in `dream.notes`. The offer to merge is only in the night's note, since keeping both copies is fine.
 
@@ -51,14 +51,14 @@ Everything the user can see of a dream and do about it, as daemon methods.
   | `dream.marks { projectId? }` | the ids that are stale, fading or not working, with the title of the stale ones, which aren't in the tree |
   | `dream.memory { id }` | a memory's score, last use (the newest task that declared it used) and D7 RP4's history |
   | `dream.stop` | ends the model steps of tonight's run as D6 B7 does; the night counts as finished, also when the run was only waiting. `/dream now` starts again after it, with what is left of the cap |
-  | `dream.items { projectId? }` | candidates, rejections and benched memories with their evidence |
+  | `dream.items { projectId? }` | candidates, rejections and benched memories, each with the fields a learning has in `dream.run` |
   | `dream.reject { id, base, orphans? }`, `dream.dropRejection { id }` | RJ |
   | `dream.accept { id, base }` | releases an action habit (AC) |
   | `dream.undoPreview`, `dream.undo { run, base }` | UD |
   | `chat.deletePreview { chatId }` | CD |
   | `dream.consent`, `dream.consentClosed`, `dream.settings`, `dream.setSettings`, `dream.noteSeen` | above |
 
-- **SM2** Reads show the text of evidence with its origin. They return at most 200 items and say how many are left. `dream.changed {}` goes to every window after a run is applied and after each change by one of these methods. `base` is the commit the user read the text at; when that memory has changed since, the answer is `staleBase`.
+- **SM2** Reads show the text of evidence with its origin. They return at most 200 items and say how many are left. `dream.changed {}` goes to every window after a run is applied and after each change by one of these methods, and after the cleaning of a deleted chat. `base` is the commit the user read the text at; `dream.run` and `dream.items` give it as `commit`. When the memory's text has changed since (the fields that D3 OPS4 compares; new evidence, a link or a move don't count), the answer is `staleBase`.
 - **SM3** Everything that changes memory goes through M4's writer as the user's commit, or through D3 in a dream's. D10a adds no third way.
 - **SM4 Busy.** While a run is in doubt (D1 X4), a change is refused with `dreamStateBusy`. While a dream runs, changes go through: the run takes them in at its commit (D3 WR6).
 - **SM5 One commit point.** For reject, undo and ticked memories of a deleted chat, the memory commit is the commit point. Everything else (the events, the candidate's state, the waiting item, scores) is worked out from that commit's trailers and tombstones. It is applied at once, and again at each start, before a task opens and before each run until it is done. What the commit removed is hidden from new tasks at once, so a rejected instruction is never shown again.
@@ -156,4 +156,4 @@ Fable, 22 Dec 2026, open to Paril's veto.
 - **D10a-R4** A benched memory that rests only on a deleted chat goes with it (CD1), and the dialog names all that stays (CD6).
 - **D10a-R5** No setting can switch dreams on without the card, and a new provider needs a new yes (CO4, CO5).
 
-The test author's 33 questions were settled by the planner the same day, inside these rules. The ones that matter most: a rejected thing is hidden at once (SM5), undo doesn't bring back words of a deleted chat (UD4), and the yes covers only the providers the card showed (CO5).
+The test author's 35 questions were settled by the planner the same day, inside these rules. The ones that matter most: a rejected thing is hidden at once (SM5), undo doesn't bring back words of a deleted chat (UD4), and the yes covers only the providers the card showed (CO5).

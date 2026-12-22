@@ -107,8 +107,8 @@ No new visual language: M5's page, `Card`, tree rows and buttons are used as the
   | `notAnswered`, `off` | Dreams are off. | the consent card |
   | `provider`, `providerNotAgreed` | Your dream model now belongs to <provider>. svapna needs your yes for it. | the consent card |
   | `purge`, `purgeWaiting` | svapna is still removing a deleted chat. | none; it goes on by itself |
-  | `capUsed` | Tonight's limit is used up. A new limit counts from tomorrow night. | change the limit |
-  | `idle` | The next dream runs tonight, once you've been away for 10 minutes. | Dream now |
+  | `capUsed` | This night's limit is used up. A new limit counts from the next night. | change the limit |
+  | `idle` | The next dream runs the next night, once you've been away for 10 minutes. | Dream now |
   | `alreadyRunning` | A dream is running. | shows it |
   | `dreamStateUnavailable` | Dream files can't be read. | the log button, and D1-P1's answer |
 
@@ -157,4 +157,4 @@ Opus at maximum effort, 22 Dec 2026, open to Paril's veto.
 - **D10b-R3** Nothing is rejected or accepted from a title alone (NT3, NT5).
 - **D10b-R4** Each reason why no dream runs has words and a way out (RU3).
 
-The test author's 28 questions were settled by the planner the same day, inside these rules. Esc goes back on these pages by Paril's decision in issue #254; M5 KB4 still has to follow it.
+The test author's 32 questions were settled by the planner the same day, inside these rules. Esc goes back on these pages by Paril's decision in issue #254; M5 KB4 still has to follow it.
