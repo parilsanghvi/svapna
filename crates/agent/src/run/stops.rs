@@ -93,6 +93,9 @@ fn run_files(report: &Verdict, workspace: &str) -> Vec<String> {
     out
 }
 
+/// Characters no file name can hold, separators and the drive colon aside.
+const NOT_IN_A_NAME: [char; 6] = ['*', '?', '|', '<', '>', '"'];
+
 fn untraced(report: &Verdict) -> Vec<Untraced> {
     let refused = report
         .reasons
@@ -103,6 +106,14 @@ fn untraced(report: &Verdict) -> Vec<Untraced> {
         return std::iter::once(Untraced::NoReport).chain(refused).collect();
     };
     let issues = shell.issues.iter().filter(|i| match i.path_problem {
+        Some(PathProblem::ResolverError)
+            if i.cause == ParseCause::UnresolvablePath
+                && i.detail
+                    .as_deref()
+                    .is_some_and(|d| d.contains(NOT_IN_A_NAME)) =>
+        {
+            false
+        }
         Some(
             PathProblem::RemoteLink | PathProblem::LinkBeforeDotDot | PathProblem::ResolverError,
         ) => true,
