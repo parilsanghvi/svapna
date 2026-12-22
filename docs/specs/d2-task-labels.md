@@ -33,7 +33,7 @@ D2 is a module of `svapna-dream`. It has no caller in shipped code: D6 calls it 
   2. the task's own chat, if it still exists, is read up to its last user message sent before the window closed;
   3. every other chat of the project is read that far too (S8), or 14 more calendar days have passed since the window closed. Onboarding chats don't count;
   4. the git look (GE) was made for this task after the window closed, whether or not it could see anything. For a task outside GE1 this holds at once.
-- **W5 Deleted chat.** When a task's chat was deleted before its label was final, and user messages inside its window were never read, the task is `noSignal`: an unread "that's wrong" must not turn into a reward.
+- **W5 Deleted chat.** When a task's chat was deleted before its label was final, and user messages inside its window were never read, the task is `noSignal`. So is a task with a message in a part that D4 skipped (D4 RD6): an unread "that's wrong" must not turn into a reward.
 - **W6** A final label never changes. Anything found later is ignored. Until then the label is worked out from the records each time it is asked for, and is called provisional.
 
 ## Labels (LA)
