@@ -1160,7 +1160,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Verifies: X5, N7, M1-P3, L3.
 - Steps: with `kept/1` and `kept/3` already present, a non-fast-forward acknowledge; a revert with `kept/1` present and no rejected ref; planted `refs/svapna/kept/007`, `refs/svapna/kept/x`, `refs/svapna/kept/2147483648` and `refs/svapna/rejected/99999999999`; a non-fast-forward acknowledge whose old `last` is already at `kept/3`; a revert of a commit already at `rejected/1`; then every remaining case and a `gc`.
 - Expect: the first acknowledge writes `kept/4`; the revert writes `rejected/1`; the planted names don't change the numbering (the next kept is `kept/5`, the next rejected `rejected/2`) and are never deleted (Z27). The acknowledge whose `last` is at `kept/3` reuses it, and the revert of the commit at `rejected/1` reuses it: no new ref in either namespace (Z27). No `refs/svapna/kept/*` or `rejected/*` ref is ever removed (teardown check).
-- [S] No Memory-mode argv deletes a ref (`update-ref -d`, `--delete`, or a `delete` line on stdin).
+- [S] No Memory-mode argv deletes a ref (`update-ref -d`, `--delete`, or a `delete` line on stdin), and none holds `symbolic-ref`. M2's resolver, in Checkout mode, only reads with it (`symbolic-ref -q <name>`, T-M2-68).
 - Runs: [U] + [S] needs git.
 
 **T-M1-140 M1 adds no diff call**
@@ -1193,7 +1193,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-143 No node text in messages or diagnostics**
 - Verifies: C1, N6, D2.
-- [P] Generated nodes whose title, summary, `openWhen`, body, evidence snippet and code-ref symbol each hold a unique marker, written through every action: no marker appears in any commit message (`HG cat-file commit` of every commit) or any diagnostics line.
+- [P] Generated nodes whose title, summary, `openWhen`, body, evidence snippet and code-ref symbol each hold a unique marker, written through every action, with a `Present` result for each code ref a write adds (M2 CR5): no marker appears in any commit message (`HG cat-file commit` of every commit) or any diagnostics line.
 - Runs: [P] needs git.
 
 ---

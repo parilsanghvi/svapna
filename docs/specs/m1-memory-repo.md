@@ -504,7 +504,7 @@ These steps run once at daemon start, in this order, and again on `recheck()`. T
   8. **Record `pending`.** Write `pending = { commit, base: <live> }`. A failure refuses with `io`.
   9. **Move the ref.** `update-ref --no-deref refs/heads/live <commit> <live>`. A failure is handled as in W4 step 12.
   10. **Record `last`.** Write `last = commit, pending = null`. A failure here follows S6.
-- **X3a Checking without accepting** (MR12). `check_outside(shown, shown_last, inputs, deadline) -> Vec<Problem>` runs X3's steps 2 to 5 and nothing after them. It takes the lock shared, as a read does, never exclusive. It writes no object, no ref and no state, and it can be given up at its deadline without harming the reader. It returns the errors those steps return. A state that moves while it runs makes it `staleAcknowledge`. A read the hook had to give up because the deadline passed makes it `notNow { reason: deadline }`, whatever the hook answered.
+- **X3a Checking without accepting** (MR12). `check_outside(shown, shown_last, inputs, deadline) -> Vec<Problem>` runs X3's steps 2 to 5 and nothing after them. It takes the lock shared, as a read does, never exclusive. It writes no object, no ref and no state, and it can be given up at its deadline without harming the reader. It returns the errors those steps return. A state that moves while it runs makes it `staleAcknowledge`. A read the hook had to give up, because the deadline passed or because G5's config rewrite stopped it, makes the call fail with that read's own error (`notNow { reason: deadline }` for the deadline), whatever the hook answered.
 - **X4 Revert** (Q20). `revert(shown, shown_last)` runs under the exclusive lock:
   1. **Guards.** G5's check 3, then `live` is read again (E8).
   2. **State.** Refused with `notHeld` unless the state is `held`, with `staleAcknowledge` unless `shown` equals `live` (as X3 step 2 compares them; a revert discards whatever is there, Z23), and with `noLast` when there is no `last`. `acknowledge`, `revert` and `check_outside` also take the `last` the user was shown, and are refused with `staleAcknowledge` unless it equals the recorded `last` (both absent counts as equal) (MR13).
@@ -958,6 +958,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **MR28** Only deaths on the trusted commit, on svapna's own read-backs and probes, or with no read in flight count toward `readerFailed` (E3, Z6, N8).
 - **MR29** A failed `gc` leaves memory `ok` and is logged. What to do about a rejected commit that makes it fail every time is M1-P5 (H1).
 - **MR30** K6 also removes `packed-refs.new` (K6).
+- **MR32** A check that was given up says so, with the read's own error (X3a).
 
 ### Carried from earlier reviews (on Paril's veto list)
 
