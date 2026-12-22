@@ -341,8 +341,12 @@ fn uses_filters(
         .iter()
         .chain(untracked.iter().filter(|p| is_attributes_file(p)))
         .filter_map(|p| read_named(top, p))
-        .chain(read_named(&info.common_dir, "info/attributes"))
-        .chain(global.and_then(|file| fs::read(file).ok()));
+        .chain(
+            [info.common_dir.join("info").join("attributes")]
+                .into_iter()
+                .chain(global)
+                .filter_map(|file| fs::read(file).ok()),
+        );
     for text in texts {
         if names_filter(&String::from_utf8_lossy(&text), &drivers) {
             return Ok(true);
@@ -635,14 +639,15 @@ pub(crate) fn exclude_text(
         .map(PathBuf::from),
     };
     let mut text = String::new();
-    for bytes in global
-        .and_then(|file| fs::read(file).ok())
+    for file in global
         .into_iter()
-        .chain(read_named(&info.common_dir, "info/exclude"))
+        .chain([info.common_dir.join("info").join("exclude")])
     {
-        text.push_str(&String::from_utf8_lossy(&bytes));
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push('\n');
+        if let Ok(bytes) = fs::read(&file) {
+            text.push_str(&String::from_utf8_lossy(&bytes));
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
         }
     }
     Ok(text)
