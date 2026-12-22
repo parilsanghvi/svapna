@@ -69,7 +69,7 @@ pub enum InstallReason {
     LaunchFailed,
     /// `notRun`: the project config could not be used.
     ConfigHeld,
-    /// `notRun`: the chat was in Auto.
+    /// `notRun`: the chat was in Auto; only older records hold it (O2 P3).
     AutoPending,
 }
 

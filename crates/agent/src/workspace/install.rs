@@ -37,7 +37,7 @@ pub struct InstallServices<'a> {
     pub held_keys: &'a dyn Fn() -> Option<Vec<Secret>>,
     /// The daemon's agent job (J7).
     pub agent_job: &'a AgentJob,
-    /// The chat's mode (U1, U4).
+    /// The chat's mode, for A3 G1's credential reset (U1).
     pub mode: &'a dyn Fn() -> ChatMode,
     /// Stops the install and keeps the clone (R1).
     pub stop: &'a CancelToken,
@@ -181,10 +181,6 @@ pub(super) fn install(
     }
     let shell = (services.shell)();
     let keys = (services.held_keys)();
-    // Read last, so a change to Auto while the clone was made counts (U1).
-    if (services.mode)() == ChatMode::Auto {
-        return not_run(record, InstallReason::AutoPending);
-    }
     let Some(root) = record.path.clone() else {
         return Settled::Failed(record, "the clone has no folder".to_owned());
     };
@@ -242,6 +238,8 @@ fn run(
     let stop =
         || stopped.is_cancelled() || quitting() || cancel.is_some_and(CancelToken::is_cancelled);
     let limit = limit_seconds();
+    // Read last, so a change to Auto while the clone was made counts (U1).
+    let git_login_off = (services.mode)() == ChatMode::Auto;
     let ran = run_check(&RunRequest {
         command,
         shell,
@@ -255,7 +253,7 @@ fn run(
         held_keys: keys.map_or(HeldKeys::Unreadable, HeldKeys::Known),
         agent_job: services.agent_job,
         stop: &stop,
-        git_login_off: false,
+        git_login_off,
     })?;
     #[cfg(feature = "test-support")]
     let ran = CheckRun {
