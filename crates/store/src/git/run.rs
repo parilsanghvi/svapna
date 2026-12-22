@@ -3,13 +3,15 @@
 use std::cell::Cell;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io;
+use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
+use svapna_winsys::job::{KillOnCloseJob, Waited, spawn_in_job, wait_for_exit};
 
 use super::checkout_guard;
 
@@ -25,6 +27,8 @@ pub const READ_TIMEOUT: Duration = Duration::from_secs(10);
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
 /// The clone itself (G1).
 pub const CLONE_TIMEOUT: Duration = Duration::from_secs(600);
+/// The minimum git version: 2.45.2, with 2.45.1's clone and ownership fixes and its regression fix (P2.2 G8, M1 G9).
+pub const MIN_GIT_VERSION: (u32, u32, u32) = (2, 45, 2);
 
 thread_local! {
     static STARTS: Cell<u64> = const { Cell::new(0) };
@@ -228,6 +232,8 @@ pub enum GitFail {
     Timeout,
     /// The caller cancelled it; it was killed with its tree.
     Cancelled,
+    /// It wrote past a cap and was killed with its tree (M1 G3).
+    OutputTooLarge,
     /// A stdin or stdout file could not be opened.
     Io(io::Error),
     /// A checkout content read stated no filter drivers, so it was not started (I187 H10).
@@ -242,6 +248,7 @@ impl std::fmt::Display for GitFail {
             Self::Missing => f.write_str("git could not be started"),
             Self::Timeout => f.write_str("git timed out"),
             Self::Cancelled => f.write_str("cancelled"),
+            Self::OutputTooLarge => f.write_str("git wrote too much"),
             Self::Io(e) => write!(f, "{e}"),
             Self::DriversUnstated => f.write_str("a checkout read stated no filter drivers"),
             Self::TooManyDrivers => f.write_str("the checkout defines too many filter drivers"),
@@ -258,11 +265,137 @@ pub struct Git {
     global_excludes: Option<PathBuf>,
 }
 
-fn read_all(mut r: impl io::Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
+/// The most a call may write before it is killed.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Caps {
+    pub(super) stdout: usize,
+    pub(super) stderr: usize,
+}
+
+/// What bounds one run.
+pub(super) struct Limits<'a> {
+    pub(super) timeout: Duration,
+    pub(super) cancel: Option<&'a dyn Cancel>,
+    pub(super) caps: Option<Caps>,
+}
+
+/// Why a run gave no result; whatever was started is gone.
+#[derive(Debug)]
+pub(super) enum Stopped {
+    NotStarted(io::Error),
+    TimedOut,
+    Cancelled,
+    TooLarge,
+}
+
+impl From<Stopped> for GitFail {
+    fn from(stopped: Stopped) -> Self {
+        match stopped {
+            Stopped::NotStarted(_) => Self::Missing,
+            Stopped::TimedOut => Self::Timeout,
+            Stopped::Cancelled => Self::Cancelled,
+            Stopped::TooLarge => Self::OutputTooLarge,
+        }
+    }
+}
+
+/// `exe` with every inherited `GIT_*` cleared.
+pub(super) fn clean_command(exe: &Path) -> Command {
+    let mut cmd = Command::new(exe);
+    for (name, _) in std::env::vars_os() {
+        if name
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("GIT_")
+        {
+            cmd.env_remove(name);
+        }
+    }
+    cmd
+}
+
+/// Starts a git process in its own kill-on-close job and counts it.
+pub(super) fn start(cmd: &mut Command) -> io::Result<(Child, KillOnCloseJob)> {
+    STARTS.with(|n| n.set(n.get() + 1));
+    spawn_in_job(cmd)
+}
+
+/// Reads to the end, or to one byte past `cap`, which sets `over`.
+fn read_all(
+    mut r: impl io::Read + Send + 'static,
+    cap: Option<usize>,
+    over: Arc<AtomicBool>,
+) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
         let mut buf = Vec::new();
-        let _ = r.read_to_end(&mut buf);
+        if let Some(cap) = cap {
+            let _ = r.take(cap as u64 + 1).read_to_end(&mut buf);
+            if buf.len() > cap {
+                over.store(true, Ordering::SeqCst);
+            }
+        } else {
+            let _ = r.read_to_end(&mut buf);
+        }
         buf
+    })
+}
+
+/// Runs a prepared command to its end or its first limit, killing its whole tree at a limit; stdin and stdout are the caller's unless `input` is given.
+pub(super) fn run_to_end(
+    cmd: &mut Command,
+    input: Option<Vec<u8>>,
+    limits: &Limits<'_>,
+) -> Result<Out, Stopped> {
+    if input.is_some() {
+        cmd.stdin(Stdio::piped());
+    }
+    cmd.stderr(Stdio::piped());
+    let (mut child, job) = start(cmd).map_err(Stopped::NotStarted)?;
+    let over = Arc::new(AtomicBool::new(false));
+    let caps = limits.caps;
+    let out = child
+        .stdout
+        .take()
+        .map(|r| read_all(r, caps.map(|c| c.stdout), Arc::clone(&over)));
+    let err = child
+        .stderr
+        .take()
+        .map(|r| read_all(r, caps.map(|c| c.stderr), Arc::clone(&over)));
+    let fed = input.zip(child.stdin.take()).map(|(bytes, mut stdin)| {
+        thread::spawn(move || {
+            let _ = stdin.write_all(&bytes);
+        })
+    });
+    let deadline = Instant::now() + limits.timeout;
+    let waited = wait_for_exit(&mut child, deadline, || {
+        over.load(Ordering::SeqCst) || limits.cancel.is_some_and(Cancel::is_cancelled)
+    });
+    let ended = match waited {
+        Ok(Waited::Exited(status)) => Ok(status),
+        Ok(Waited::Cancelled) => Err(Stopped::Cancelled),
+        Ok(Waited::TimedOut) | Err(_) => Err(Stopped::TimedOut),
+    };
+    if ended.is_err() {
+        let _ = job.terminate();
+        let _ = child.wait();
+    }
+    // Whatever git started dies with the job, so the pipes close.
+    drop(job);
+    let bytes =
+        |h: Option<thread::JoinHandle<Vec<u8>>>| h.and_then(|h| h.join().ok()).unwrap_or_default();
+    let (stdout, stderr) = (bytes(out), bytes(err));
+    if let Some(fed) = fed {
+        let _ = fed.join();
+    }
+    if over.load(Ordering::SeqCst) {
+        return Err(Stopped::TooLarge);
+    }
+    let status = ended?;
+    Ok(Out {
+        ok: status.success(),
+        code: status.code(),
+        stdout,
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
     })
 }
 
@@ -309,16 +442,7 @@ impl Git {
     }
 
     fn command(&self, at: At<'_>, call: &Call<'_>) -> Command {
-        let mut cmd = Command::new(&self.exe);
-        for (name, _) in std::env::vars_os() {
-            if name
-                .to_string_lossy()
-                .to_ascii_uppercase()
-                .starts_with("GIT_")
-            {
-                cmd.env_remove(name);
-            }
-        }
+        let mut cmd = clean_command(&self.exe);
         cmd.arg("--no-pager");
         for pair in OVERRIDES {
             cmd.arg("-c").arg(pair);
@@ -433,45 +557,12 @@ impl Git {
             Some(file) => cmd.stdout(Stdio::from(File::create(file).map_err(GitFail::Io)?)),
             None => cmd.stdout(Stdio::piped()),
         };
-        cmd.stderr(Stdio::piped());
-        STARTS.with(|n| n.set(n.get() + 1));
-        let (mut child, job) = spawn_in_job(&mut cmd).map_err(|_| GitFail::Missing)?;
-        let out = child.stdout.take().map(read_all);
-        let err = child.stderr.take().map(read_all);
-        let deadline = Instant::now() + call.timeout;
-        let mut failed = None;
-        let status = match wait_for_exit(&mut child, deadline, || {
-            call.cancel.is_some_and(Cancel::is_cancelled)
-        }) {
-            Ok(Waited::Exited(status)) => Some(status),
-            Ok(Waited::Cancelled) => {
-                failed = Some(GitFail::Cancelled);
-                None
-            }
-            Ok(Waited::TimedOut) | Err(_) => {
-                failed = Some(GitFail::Timeout);
-                None
-            }
+        let limits = Limits {
+            timeout: call.timeout,
+            cancel: call.cancel,
+            caps: None,
         };
-        let Some(status) = status else {
-            let _ = job.terminate();
-            let _ = child.wait();
-            drop(job);
-            for h in [out, err].into_iter().flatten() {
-                let _ = h.join();
-            }
-            return Err(failed.unwrap_or(GitFail::Timeout));
-        };
-        drop(job);
-        let bytes = |h: Option<thread::JoinHandle<Vec<u8>>>| {
-            h.and_then(|h| h.join().ok()).unwrap_or_default()
-        };
-        Ok(Out {
-            ok: status.success(),
-            code: status.code(),
-            stdout: bytes(out),
-            stderr: String::from_utf8_lossy(&bytes(err)).into_owned(),
-        })
+        Ok(run_to_end(&mut cmd, None, &limits)?)
     }
 
     /// A read with the default limit.

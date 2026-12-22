@@ -94,6 +94,30 @@ pub fn backups_dir(root: &Path) -> PathBuf {
     workspaces_dir(root).join("backups")
 }
 
+/// `workspaces\empty\`: the empty folder guarded git reads of a checkout run in (M1 G8).
+#[must_use]
+pub fn git_empty_dir(root: &Path) -> PathBuf {
+    workspaces_dir(root).join("empty")
+}
+
+/// `memory.git\`: the memory repo, bare (M1 L1).
+#[must_use]
+pub fn memory_git_dir(root: &Path) -> PathBuf {
+    root.join("memory.git")
+}
+
+/// `memory.state.json`: the memory commit svapna last wrote or the user acknowledged (M1 L1, S1).
+#[must_use]
+pub fn memory_state_path(root: &Path) -> PathBuf {
+    root.join("memory.state.json")
+}
+
+/// `memory-tmp\`: temporary folders for memory's git calls, and their working folder (M1 L1, G4).
+#[must_use]
+pub fn memory_tmp_dir(root: &Path) -> PathBuf {
+    root.join("memory-tmp")
+}
+
 /// `usage\`.
 #[must_use]
 pub fn usage_dir(root: &Path) -> PathBuf {
@@ -189,6 +213,12 @@ pub fn chat_scripts_dir(root: &Path, chat: &ChatId) -> PathBuf {
 pub fn config_path(root: &Path) -> PathBuf {
     root.join("config.toml")
 }
+
+/// `memory.git\config`, byte for byte (M1 L4).
+pub const MEMORY_CONFIG: &str = "[core]\n\trepositoryformatversion = 1\n\tbare = true\n\tfilemode = false\n\tsymlinks = false\n\tignorecase = false\n\tlogallrefupdates = false\n\tfsmonitor = false\n\thooksPath = NUL\n[extensions]\n\tobjectformat = sha256\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n";
+
+/// `memory.git\HEAD`, byte for byte (M1 G5 check 4).
+pub const MEMORY_HEAD: &str = "ref: refs/heads/live\n";
 
 pub(crate) const MESSAGES_FILE: &str = "messages.jsonl";
 pub(crate) const TASKS_FILE: &str = "tasks.jsonl";
