@@ -1469,7 +1469,7 @@ Not covered here, by design: the checks themselves, the resolver and its stalene
 
 ## Automation
 
-PR1, 22 Dec, on the runner as built. Two targets in `crates/store/tests`: `m1_git`, with one file per group, and `m1_spy`, the spy git (SG), which `m1_git` finds by name, so build it first when running one target alone. HG is in `m1_git/h.rs`. The Checkout-mode plants come from the i187 fixture builder. The labs are in cargo's target, under `svapna-lab/m1`, which is an empty repo of its own, so git finds no real repo above it.
+PR1, 22 Dec, on the runner as built. Two targets in `crates/store/tests`: `m1_git`, with one file per group, and `m1_spy`, the spy git (SG), which `m1_git` finds by name, so build it first when running one target alone. HG is in `m1_git/h.rs`. The Checkout-mode plants come from the i187 fixture builder. The labs are in an `m1` folder below the shared lab root (P1.0 C24.11): `svapna-lab` in cargo's target, or the system temp folder when the target is inside a git work tree, as on CI. `m1` is an empty repo of its own, so git finds no real repo above it.
 
 The runner has no lock, state or clock to wait on, so PR1's cases call it directly: a check's result stands for the `unavailable` state it will give, and `NeedsExclusive` stands for the change from the shared to the exclusive lock.
 

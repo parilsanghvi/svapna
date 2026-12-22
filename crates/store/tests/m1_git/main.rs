@@ -11,6 +11,8 @@
 )]
 #[path = "../i187/fx.rs"]
 mod fx;
+#[path = "../../../agent/tests/p1_4/lab.rs"]
+mod lab;
 
 mod h;
 

@@ -57,13 +57,11 @@ pub fn real_inner() -> PathBuf {
         .unwrap_or(located)
 }
 
-/// The labs' folder in cargo's target, an empty repo of its own so that no git call here can find a real one above it.
+/// The labs' folder below the shared lab root, an empty repo of its own so that no git call here can find a real one above it.
 pub fn base() -> &'static Path {
     static BASE: OnceLock<PathBuf> = OnceLock::new();
     BASE.get_or_init(|| {
-        let base = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join("svapna-lab")
-            .join("m1");
+        let base = crate::lab::base().join("m1");
         std::fs::create_dir_all(&base).expect("lab folder");
         let mut init = Command::new(real_git());
         fixture_env(&mut init);
