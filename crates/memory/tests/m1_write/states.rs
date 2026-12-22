@@ -174,7 +174,7 @@ fn t86_t87_states_moves_and_the_listener() {
         let status = check(what);
         assert_eq!(status, mem.repo.status(), "{what}");
         mem.assert_held(what, live, Some(last));
-        assert_eq!(mem.heard.take(), [status.clone()], "{what}");
+        assert_eq!(mem.heard.take(), std::slice::from_ref(&status), "{what}");
         assert_eq!(later.take(), [status], "{what}");
         check(what);
         assert_eq!(mem.heard.take(), [], "{what}, looked at again");
@@ -229,7 +229,7 @@ fn t87_held_with_nothing_trusted() {
 }
 
 /// Every call of the reader and a write, which must all say why memory can't be used.
-fn assert_nothing_works(what: &str, mem: &Repo, live: CommitId, reason: &UnavailableReason) {
+fn assert_nothing_works(what: &str, mem: &OpenRepo, live: CommitId, reason: &UnavailableReason) {
     let r = &mem.reader;
     let node = id("p8d2r7wc");
     assert_unavailable_error(what, r.trusted_commit(far()), reason);
@@ -505,8 +505,8 @@ fn mr27_a_waiting_write_goes_ahead_of_new_reads() {
 
 #[test]
 fn t183_the_listener_given_to_open() {
-    let live = |lab: &Lab| Some(lab.mem.commit);
     type Row = (&'static str, fn(&Lab), StateName);
+    let live = |lab: &Lab| Some(lab.mem.commit);
     let rows: [Row; 4] = [
         (
             "ok",
@@ -561,7 +561,7 @@ fn t183_the_listener_given_to_open() {
         }
         let changed = mem.repo.recheck(None);
         assert_ne!(changed.state, want, "{row}");
-        assert_eq!(mem.heard.take(), [changed.clone()], "{row}");
+        assert_eq!(mem.heard.take(), std::slice::from_ref(&changed), "{row}");
         assert_eq!(later.take(), [changed], "{row}");
         assert_eq!(live(&lab), Some(lab.mem.commit));
     }

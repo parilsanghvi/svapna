@@ -160,8 +160,8 @@ fn t94_t95_t97_t98_t181_refusals_before_any_git_process() {
         Err(MemoryError::NewerFormat { path }) => assert_eq!(path, ZERO),
         got => wrong("a newer file", &got),
     }
-    let room = 65_537 - node("00000000", "").len();
-    let big = node("00000000", &"x".repeat(room));
+    let filler = 65_537 - node("00000000", "").len();
+    let big = node("00000000", &"x".repeat(filler));
     assert_eq!(big.len(), 65_537);
     match refuse("a file over 64 KiB", &[set(ZERO, big)], Action::Edit) {
         Err(MemoryError::TooLarge { path, what }) => {
@@ -348,7 +348,7 @@ fn t100_filters_planted_after_the_checks() {
     let filter = format!("[filter \"x\"]\n\tclean = echo x >>{}\n", slash(&marker));
     let config = lab.repo().join("config");
     let good = std::fs::read_to_string(&config).expect("config");
-    let changed = format!("{good}{filter}");
+    let planted_config = format!("{good}{filter}");
 
     let hooked = lab.dir.join("check");
     std::fs::create_dir(&hooked).expect("a folder");
@@ -374,7 +374,7 @@ fn t100_filters_planted_after_the_checks() {
     let (planted, to) = (attributes.clone(), config.clone());
     mem.hook.during(move |_, _| {
         put(&planted, "* filter=x\n");
-        put(&to, &changed);
+        put(&to, &planted_config);
     });
     let changes = one("NODE-TEXT-74");
     let (commit, lines) = log_lines(|| mem.wrote(&changes, Action::Create));

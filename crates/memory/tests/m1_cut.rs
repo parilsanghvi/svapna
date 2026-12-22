@@ -17,7 +17,7 @@ struct Paused;
 
 impl Clock for Paused {
     fn now(&self) -> SystemTime {
-        SystemTime::UNIX_EPOCH + Duration::from_secs(1_797_588_000)
+        SystemTime::UNIX_EPOCH + Duration::from_hours(499_330)
     }
 
     fn local_offset_seconds(&self, _at: SystemTime) -> i32 {

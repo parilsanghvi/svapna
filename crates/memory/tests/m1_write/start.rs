@@ -567,7 +567,7 @@ fn t61_t123_the_start_check() {
         values: Vec::new(),
         refs: None,
     };
-    assert_eq!(hook.take(), [whole.clone()]);
+    assert_eq!(hook.take(), std::slice::from_ref(&whole));
     assert_eq!(*unparsed.lock().expect("seen"), [] as [String; 0]);
 
     let flagged = problem("caps", ONE);
