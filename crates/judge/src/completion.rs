@@ -37,7 +37,7 @@ pub const COMPLETION_PROVIDER: &str = "gemini";
 pub const COMPLETION_DEADLINE: Duration = Duration::from_secs(60);
 /// The re-ask's note (K6).
 pub const COMPLETION_REASK_NOTE: &str = "[svapna harness note] Answer with exactly one line: DONE, or NOT_DONE followed by one space and your reasons, or UNSURE.";
-/// The estimated input tokens allowed when the model's own limit is unknown (K9).
+/// The most estimated input tokens one request may have, whatever the model takes (K9).
 pub const COMPLETION_INPUT_CEILING: u64 = 100_000;
 /// The longest reasons kept, in Unicode scalar values (V3).
 pub const REASONS_CAP: usize = 1_000;
@@ -355,7 +355,9 @@ impl CompletionJudge {
                 .then(|| COMPLETION_THINKING_LEVEL.to_owned()),
             input_limit: capabilities
                 .context_tokens
-                .unwrap_or(COMPLETION_INPUT_CEILING),
+                .map_or(COMPLETION_INPUT_CEILING, |t| {
+                    t.min(COMPLETION_INPUT_CEILING)
+                }),
             provider,
             clock,
             model,

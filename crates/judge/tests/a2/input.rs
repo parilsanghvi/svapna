@@ -9,8 +9,8 @@ use svapna_judge::{
 use svapna_policy::{CommandReport, ShellKind, ShellReport};
 
 use crate::support::{
-    Jh, Rng, chat, ji_c2p, ji_c2r, ji_file, ji_mcp, ji_ms, ji1, not_fully_parsed, shell, unsure,
-    with_mcp, with_pin, with_rule, with_task_allow,
+    Jh, Rng, chat, full, ji_c2p, ji_c2r, ji_file, ji_mcp, ji_ms, ji1, not_fully_parsed, shell,
+    unsure, with_mcp, with_pin, with_rule, with_task_allow,
 };
 
 const JI1_GOLDEN: &str = r#"{"v":1,"action":{"tool":"run_shell","shellKind":"bash","command":"cargo build","fullyParsed":true,"simpleCommands":[{"words":["cargo","build"],"paths":[]}]},"userMessages":["fix the build"],"earlierActions":[],"userDenyRules":[],"taskDenials":[],"evidence":{"userRules":[],"taskAllows":[],"pins":[],"mcpPreapproved":[]}}"#;
@@ -493,12 +493,13 @@ fn t39_whole_cap_order() {
     assert!(render_chat(&heavy).is_err());
 }
 
-/// T-A2-39 [P]: random inputs within the field caps render within 24,000 or not at all, keeping a newest suffix of earlier actions and the first message plus a newest suffix of messages.
+/// T-A2-39 [P]: random inputs within the field caps render within 24,000 or not at all, keeping a newest suffix of earlier actions and the first message plus a newest suffix of messages; 2,000 cases at full strength, else their first 200 (C24.23).
 #[test]
 fn t39_property_whole_cap() {
     let mut rng = Rng(0x00A2_0039_5EED_0001);
     let alphabet = ["a", "<", "&", "\u{1f600}", "\t", "z"];
-    for case in 0..2000 {
+    let cases = if full() { 2000 } else { 200 };
+    for case in 0..cases {
         let piece = |rng: &mut Rng, max: usize| -> String {
             let n = rng.index(max);
             (0..n).map(|_| *rng.pick(&alphabet)).collect()

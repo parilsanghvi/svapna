@@ -1,0 +1,296 @@
+//! The checks on `memory.git` before every Memory-mode process, and svapna's hold on its `config` while one runs (M1 G5, G6).
+
+use std::fs::{self, File};
+use std::io::{self, Read as _};
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
+
+use svapna_winsys::fsinfo::{self, EntryInfo};
+
+use super::modes::GitError;
+use crate::fsx::write_whole_file;
+use crate::layout::{
+    MEMORY_CONFIG, MEMORY_HEAD, memory_git_dir, memory_state_path, memory_tmp_dir,
+};
+
+/// `ERROR_SHARING_VIOLATION`.
+const ERROR_SHARING_VIOLATION: i32 = 32;
+/// How often a sharing violation is tried again, and how far apart (Z37).
+const SHARING_RETRIES: u32 = 3;
+const SHARING_DELAY: Duration = Duration::from_millis(50);
+/// The most of `config` that is read; svapna's own is far smaller.
+const CONFIG_READ_CAP: u64 = 1024 * 1024;
+
+/// Entries that would point git at other objects, refs, settings or work trees (G5 check 3).
+const REFUSED: [&str; 9] = [
+    "commondir",
+    r"objects\info\alternates",
+    r"objects\info\http-alternates",
+    r"info\grafts",
+    r"info\attributes",
+    "shallow",
+    "config.worktree",
+    "worktrees",
+    "modules",
+];
+
+/// Folders that are absent or empty (G5 check 3).
+const EMPTY: [&str; 2] = ["hooks", r"refs\replace"];
+
+/// The check that failed (G5, G6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuardCheck {
+    /// Check 1: `memory.git` is a real folder, and nothing beside it is a link.
+    Folders,
+    /// Check 3: no link, redirect, hook or replacement inside `memory.git`.
+    Contents,
+    /// Check 4: `HEAD` names `refs/heads/live`.
+    Head,
+    /// Check 5: `config` is svapna's own.
+    Config,
+    /// `config` changed while git ran.
+    ConfigChangedDuringCall,
+    /// The template folder for a new repo is a real, empty folder (L5).
+    Template,
+    /// A checkout's git data leads nowhere but its own location and this computer's own disks (G8).
+    Local,
+}
+
+impl std::fmt::Display for GuardCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Folders => "1",
+            Self::Contents => "3",
+            Self::Head => "4",
+            Self::Config => "5",
+            Self::ConfigChangedDuringCall => "configChangedDuringCall",
+            Self::Template => "template",
+            Self::Local => "local",
+        })
+    }
+}
+
+fn fail(check: GuardCheck) -> GitError {
+    GitError::Guard { check }
+}
+
+/// The entry's facts, a link not followed; `None` when nothing is there.
+fn entry(path: &Path) -> io::Result<Option<EntryInfo>> {
+    match fsinfo::entry_info(path) {
+        Ok(info) => Ok(Some(info)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Check 1.
+pub(super) fn check_folders(home: &Path) -> Result<(), GitError> {
+    if check_folders_or_no_repo(home)? {
+        Ok(())
+    } else {
+        Err(fail(GuardCheck::Folders))
+    }
+}
+
+/// Check 1 where a missing `memory.git` is no failure; says whether it is there (K2).
+pub(super) fn check_folders_or_no_repo(home: &Path) -> Result<bool, GitError> {
+    let repo = entry(&memory_git_dir(home)).map_err(|_| fail(GuardCheck::Folders))?;
+    let real = repo.is_none_or(|i| i.is_directory() && !i.is_reparse_point());
+    let unlinked = |path: PathBuf| match entry(&path) {
+        Ok(info) => info.is_none_or(|i| !i.is_reparse_point()),
+        Err(_) => false,
+    };
+    if real && unlinked(memory_tmp_dir(home)) && unlinked(memory_state_path(home)) {
+        Ok(repo.is_some())
+    } else {
+        Err(fail(GuardCheck::Folders))
+    }
+}
+
+/// The folder a new repo is made from: real and empty, so `git init` copies no hook (L5).
+pub(super) fn check_template(dir: &Path) -> Result<(), GitError> {
+    match is_empty_folder(dir) {
+        Ok(true) => Ok(()),
+        Ok(false) | Err(_) => Err(fail(GuardCheck::Template)),
+    }
+}
+
+fn is_empty_folder(dir: &Path) -> io::Result<bool> {
+    let info = fsinfo::entry_info(dir)?;
+    Ok(info.is_directory() && !info.is_reparse_point() && fs::read_dir(dir)?.next().is_none())
+}
+
+/// Check 3.
+pub(super) fn check_contents(home: &Path) -> Result<(), GitError> {
+    match contents_ok(&memory_git_dir(home)) {
+        Ok(true) => Ok(()),
+        Ok(false) | Err(_) => Err(fail(GuardCheck::Contents)),
+    }
+}
+
+fn contents_ok(repo: &Path) -> io::Result<bool> {
+    let repo = fsinfo::verbatim(repo)?;
+    for name in REFUSED {
+        if entry(&repo.join(name))?.is_some() {
+            return Ok(false);
+        }
+    }
+    for name in EMPTY {
+        let dir = repo.join(name);
+        if entry(&dir)?.is_some() && !is_empty_folder(&dir)? {
+            return Ok(false);
+        }
+    }
+    let mut folders = vec![repo];
+    while let Some(dir) = folders.pop() {
+        for item in fs::read_dir(&dir)? {
+            let path = item?.path();
+            // An entry that went away since the listing can redirect nothing.
+            let Some(info) = entry(&path)? else {
+                continue;
+            };
+            if info.is_reparse_point() || info.is_hard_linked() {
+                return Ok(false);
+            }
+            if info.is_directory() {
+                folders.push(path);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// A file opened with read sharing only, and what it holds up to a cap.
+struct Held {
+    file: File,
+    bytes: Vec<u8>,
+}
+
+/// Opens a regular file with one link so that nothing can change it, trying a sharing violation again (Z31, Z37).
+fn hold(path: &Path, cap: u64) -> io::Result<Held> {
+    let mut tries = 0;
+    let opened = loop {
+        match fsinfo::hold(path) {
+            Ok(opened) => break opened,
+            Err(e)
+                if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) && tries < SHARING_RETRIES =>
+            {
+                tries += 1;
+                thread::sleep(SHARING_DELAY);
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    let info = opened.info;
+    if info.is_directory() || info.is_reparse_point() || info.links != 1 {
+        return Err(io::Error::other("not a regular file with one link"));
+    }
+    let mut bytes = Vec::new();
+    (&opened.file).take(cap).read_to_end(&mut bytes)?;
+    Ok(Held {
+        file: opened.file,
+        bytes,
+    })
+}
+
+/// Check 4 on the repo at `repo`.
+pub(super) fn check_head(repo: &Path) -> Result<(), GitError> {
+    let cap = MEMORY_HEAD.len() as u64 + 1;
+    match hold(&repo.join("HEAD"), cap) {
+        Ok(head) if head.bytes == MEMORY_HEAD.as_bytes() => Ok(()),
+        _ => Err(fail(GuardCheck::Head)),
+    }
+}
+
+/// svapna's hold on a `config` that has its own bytes; while it lives, nothing can write, rename or delete the file (Z31).
+#[derive(Debug)]
+pub(super) struct HeldConfig {
+    path: PathBuf,
+    _file: File,
+}
+
+impl HeldConfig {
+    /// G6: compares `config` again, then lets go; called once the guarded process has exited, or at a session's first answer.
+    pub(super) fn release(self) -> Result<(), GitError> {
+        if hold(&self.path, CONFIG_READ_CAP).is_ok_and(|c| c.bytes == MEMORY_CONFIG.as_bytes()) {
+            return Ok(());
+        }
+        tracing::warn!("the memory repo's config changed during a git call");
+        Err(fail(GuardCheck::ConfigChangedDuringCall))
+    }
+}
+
+/// svapna's own `config` and `HEAD` for a repo `git init` just made (L5).
+pub(super) fn write_own_files(repo: &Path) -> Result<(), GitError> {
+    for (name, bytes) in [("config", MEMORY_CONFIG), ("HEAD", MEMORY_HEAD)] {
+        write_whole_file(&repo.join(name), bytes.as_bytes())
+            .map_err(|e| GitError::Io(io::Error::other(e)))?;
+    }
+    Ok(())
+}
+
+/// Check 5 on the repo at `repo`: holds `config` once it has svapna's bytes, writing them first when `rewrite` (A8, W3).
+pub(super) fn hold_config(repo: &Path, rewrite: bool) -> Result<HeldConfig, GitError> {
+    let path = repo.join("config");
+    let open = || hold(&path, CONFIG_READ_CAP).map_err(|_| fail(GuardCheck::Config));
+    let mut config = open()?;
+    if config.bytes != MEMORY_CONFIG.as_bytes() {
+        if is_newer(&config.bytes) {
+            return Err(GitError::NewerFormat);
+        }
+        if !rewrite {
+            return Err(GitError::NeedsExclusive);
+        }
+        // svapna's own hold would block the rename.
+        drop(config);
+        write_whole_file(&path, MEMORY_CONFIG.as_bytes())
+            .map_err(|e| GitError::Io(io::Error::other(e)))?;
+        tracing::warn!("the memory repo's config was not svapna's and was written again");
+        config = open()?;
+        if config.bytes != MEMORY_CONFIG.as_bytes() {
+            return Err(fail(GuardCheck::Config));
+        }
+    }
+    Ok(HeldConfig {
+        path,
+        _file: config.file,
+    })
+}
+
+/// Whether a newer svapna wrote this config: a format version above 1, an extension L4 doesn't have, or another object format (Z13).
+fn is_newer(config: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(config);
+    let mut section = String::new();
+    for line in text.lines() {
+        let mut line = line.trim();
+        if let Some(rest) = line.strip_prefix('[') {
+            let Some((name, after)) = rest.split_once(']') else {
+                continue;
+            };
+            section = name.trim().to_ascii_lowercase();
+            line = after.trim();
+        }
+        let line = line.split(['#', ';']).next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (key, value) = line.split_once('=').unwrap_or((line, ""));
+        let key = key.trim().to_ascii_lowercase();
+        let value = value.trim().trim_matches('"');
+        let newer = match section.as_str() {
+            "core" if key == "repositoryformatversion" => above_one(value),
+            "extensions" => key != "objectformat" || value != "sha256",
+            _ => false,
+        };
+        if newer {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a decimal of any length is above 1.
+fn above_one(value: &str) -> bool {
+    value.bytes().all(|b| b.is_ascii_digit()) && !matches!(value.trim_start_matches('0'), "" | "1")
+}

@@ -4202,6 +4202,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "svapna-memory"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "serde_json",
+ "sha2",
+ "svapna-memory",
+ "svapna-policy",
+ "svapna-store",
+ "svapna-winsys",
+ "tracing",
+]
+
+[[package]]
 name = "svapna-policy"
 version = "0.1.0"
 dependencies = [

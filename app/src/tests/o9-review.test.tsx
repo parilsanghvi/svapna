@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// O9c PR2: the review card and the gate prompt's line (o9-app-tests.md T-O9-97, 108 to 119, and the review's rows of 03, 04, 41, 124, 126, 127 and 129).
-import { act } from "@testing-library/react";
+// O9c PR2: the review card and the gate prompt's line (o9-app-tests.md T-O9-97, 108 to 119, 131 to 134, and the review's rows of 03, 04, 41, 124, 126, 127 and 129).
+import { act, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
@@ -29,6 +29,7 @@ import {
   RelayFailure,
   appTimerCount,
   conn,
+  disconnected,
   ev,
   note,
   push,
@@ -78,6 +79,30 @@ import {
 
 type Rv = Extract<ChatEvent, { type: "reviewCard" }>;
 type Diff = Partial<ReviewDiffResult>;
+
+const screen9 = vi.hoisted(() => {
+  const state = { near: true, tell: new Set<(near: boolean) => void>() };
+  class Observer {
+    private report: ((near: boolean) => void) | null = null;
+    constructor(private readonly done: (e: object[]) => void) {}
+    observe(el: Element) {
+      this.report = (isIntersecting) => {
+        this.done([
+          { isIntersecting, boundingClientRect: el.getBoundingClientRect() },
+        ]);
+      };
+      state.tell.add(this.report);
+      this.report(state.near);
+    }
+    disconnect() {
+      if (this.report !== null) {
+        state.tell.delete(this.report);
+      }
+    }
+  }
+  Object.defineProperty(window, "IntersectionObserver", { value: Observer });
+  return state;
+});
 
 useO9Env(["notify_waiting"]);
 
@@ -231,6 +256,74 @@ function diffs(
   };
 }
 
+interface Asked {
+  path: string;
+  cardId: string;
+  answer: Deferred<unknown>;
+}
+
+// `review.diff` held until the test answers; `inFlight` is what waits now.
+class HeldDiffs {
+  inFlight: Asked[] = [];
+  readonly configure = (fr: FakeRelay): void => {
+    fr.on("review.diff", (p) => {
+      const answer = new Deferred<unknown>();
+      this.inFlight.push({
+        path: p.path as string,
+        cardId: p.cardId as string,
+        answer,
+      });
+      return answer.promise;
+    });
+  };
+
+  paths(): string[] {
+    return this.inFlight.map((a) => a.path);
+  }
+
+  private take(path?: string): Asked[] {
+    const now = this.inFlight.filter(
+      (a) => path === undefined || a.path === path,
+    );
+    expect(now.length).toBeGreaterThan(0);
+    this.inFlight = this.inFlight.filter((a) => !now.includes(a));
+    return now;
+  }
+
+  // Answers what is in flight now, or one path of it.
+  async arrive(path?: string, o: Diff = {}): Promise<void> {
+    for (const a of this.take(path)) {
+      a.answer.resolve(diffOf({ path: a.path, ...o }));
+    }
+    await settle();
+  }
+
+  async fail(path?: string, e: Error = new RelayFailure(-32603, "x")) {
+    for (const a of this.take(path)) {
+      a.answer.reject(e);
+    }
+    await settle();
+  }
+
+  async arriveAll(): Promise<void> {
+    while (this.inFlight.length > 0) {
+      await this.arrive();
+    }
+  }
+}
+
+function asked(s: Setup9): string[] {
+  return sent(s, "review.diff").map((p) => p.path as string);
+}
+
+function once(s: Setup9, paths: string[]): void {
+  expect(asked(s).slice().sort()).toEqual(paths.slice().sort());
+}
+
+function names(prefix: string, n: number): string[] {
+  return Array.from({ length: n }, (_, i) => `${prefix}/f${String(i)}.ts`);
+}
+
 async function review(
   rc: Rv = RC_AP,
   o: Opts = {},
@@ -307,7 +400,7 @@ function under(row: Element): string {
     .trim();
 }
 
-// Opens every section and every file, whatever counts as opened (item 39).
+// Opens every section and every file.
 async function readAll(): Promise<void> {
   for (let i = 0; i < 200; i += 1) {
     const closed = card().querySelector(
@@ -326,6 +419,14 @@ function left(): string | null {
     .filter((t) => /^Open .* to bring this back\.$/.test(t));
   expect(line.length).toBeLessThanOrEqual(1);
   return line[0] ?? null;
+}
+
+// Every V-7b line, in document order: a section's own, then the one beside Bring back.
+function leftOut(root: Element = card()): string[] {
+  return Array.from(root.querySelectorAll("*"))
+    .filter((e) => e.children.length === 0)
+    .map((e) => text(e))
+    .filter((t) => t.includes("listed here"));
 }
 
 function off(name: string): boolean {
@@ -746,7 +847,7 @@ describe("V4: sections and diffs", () => {
       }),
     );
     const want = [
-      `${CRITICAL} · ${COPY.V7("2")} · ${COPY.V7a("3")}`,
+      `${CRITICAL} · ${COPY.V7("2")}`,
       `${WEAKENED} · ${COPY.V7one}`,
       `${TESTS} · ${COPY.V7one} · ${COPY.V7a("1")}`,
       `${RISKY} · ${COPY.V7one}`,
@@ -947,6 +1048,49 @@ describe("V4: sections and diffs", () => {
     await click(head(must(files(REST)[0])));
     expect(sent(s, "review.diff")).toHaveLength(2);
     expect(patch(must(files(REST)[0]))).toHaveLength(8);
+  });
+});
+
+describe("V4: what asks for a diff", () => {
+  test("T-O9-111 at approve no section loads anything, a flagged one included; a click on a file loads that one", async () => {
+    const s = await review(
+      rcEv({
+        sections: [
+          sec("criticalPaths", ["a.ts", "b.ts"], { flagged: true }),
+          sec("rest", ["c.ts"]),
+        ],
+      }),
+    );
+    await openPart(CRITICAL);
+    await openPart(REST);
+    await click(head(part(CRITICAL)));
+    await click(head(part(CRITICAL)));
+    expect(asked(s)).toEqual([]);
+    expect(files(CRITICAL).map((li) => isOpen(head(li)))).toEqual([
+      false,
+      false,
+    ]);
+    expect(off(BRING)).toBe(false);
+    await openFile(CRITICAL, "b.ts");
+    expect(sent(s, "review.diff")).toEqual([
+      { chatId: "c3", cardId: "rv1", path: "b.ts" },
+    ]);
+  });
+
+  test("T-O9-111 at inspect an unflagged section loads nothing, and unfolding it again retries nothing", async () => {
+    const s = await review(RC_IN, {
+      configure: diffs({
+        "src/b.ts": () => {
+          throw new RelayFailure(-32603, "x");
+        },
+      }),
+    });
+    await openPart(REST);
+    expect(asked(s)).toEqual([]);
+    expect(under(await openFile(REST, "src/b.ts"))).toBe(FAILED);
+    await click(head(part(REST)));
+    await click(head(part(REST)));
+    expect(asked(s)).toEqual(["src/b.ts"]);
   });
 });
 
@@ -1228,17 +1372,118 @@ describe("V5: inspect", () => {
     ]);
   });
 
-  test("T-O9-113 paths left out of a flagged section show their count, folded and expanded", async () => {
-    await review(
+  test("T-O9-113 unfolding a flagged section shows and loads its files with no other click", async () => {
+    const s = await review(RC_IN);
+    expect(asked(s)).toEqual([]);
+    await click(head(part(CRITICAL)));
+    expect(sent(s, "review.diff")).toEqual([
+      { chatId: "c3", cardId: "rv1", path: "src/auth/a.ts" },
+    ]);
+    expect(isOpen(head(must(files(CRITICAL)[0])))).toBe(true);
+    expect(text(files(CRITICAL)[0] ?? null)).toContain("+new");
+    expect(left()).toContain(WEAKENED);
+    expect(left()).not.toContain(CRITICAL);
+    expect(off(BRING)).toBe(true);
+    await click(head(part(WEAKENED)));
+    expect(left()).toBeNull();
+    expect(off(BRING)).toBe(false);
+    once(s, ["src/auth/a.ts", "tests/a.test.ts"]);
+    await click(head(must(files(CRITICAL)[0])));
+    await click(head(part(CRITICAL)));
+    await click(head(part(WEAKENED)));
+    expect(left()).toBeNull();
+    expect(off(BRING)).toBe(false);
+  });
+
+  test("T-O9-113 one failed diff among several holds the section, and only it is asked for again", async () => {
+    const paths = ["a.ts", "bad.ts", "c.ts"];
+    const rc = rcEv({
+      level: "inspect",
+      sections: [sec("criticalPaths", paths, { flagged: true })],
+    });
+    const again = [
+      async () => {
+        await click(head(part(CRITICAL)));
+        await click(head(part(CRITICAL)));
+      },
+      async () => {
+        const bad = () => head(must(files(CRITICAL)[1]));
+        await click(bad());
+        await click(bad());
+      },
+    ];
+    for (const e of [
+      rpcError(-32602, "readOnly"),
+      rpcError(-32602, "unknownPath"),
+      new RelayFailure(-32603, "git said no"),
+    ]) {
+      for (const retry of again) {
+        let ok = false;
+        const s = await review(rc, {
+          configure: diffs({
+            "bad.ts": () => {
+              if (!ok) {
+                throw e;
+              }
+              return diffOf();
+            },
+          }),
+        });
+        await openPart(CRITICAL);
+        once(s, paths);
+        expect(off(BRING)).toBe(true);
+        expect(left()).toContain(CRITICAL);
+        expect(text(part(CRITICAL))).toContain(COPY.V6);
+        await retry();
+        once(s, [...paths, "bad.ts"]);
+        expect(off(BRING)).toBe(true);
+        ok = true;
+        await retry();
+        once(s, [...paths, "bad.ts", "bad.ts"]);
+        expect(left()).toBeNull();
+        expect(off(BRING)).toBe(false);
+        next();
+      }
+    }
+  });
+
+  test("T-O9-113 a binary file, a cut one and a hidden secret count as arrived, with no reveal", async () => {
+    let revealed = 0;
+    const s = await review(
       rcEv({
         level: "inspect",
-        sections: [{ ...SEC_CRITICAL, omitted: 3 }],
+        sections: [
+          sec("criticalPaths", ["bin", "cut", ".env"], { flagged: true }),
+        ],
       }),
+      {
+        configure: diffs({
+          bin: () => diffOf({ binary: true, text: null }),
+          cut: () => diffOf({ cut: true }),
+          ".env": (reveal) => {
+            if (reveal) {
+              revealed += 1;
+              throw new RelayFailure(-32603, "x");
+            }
+            return { path: ".env", status: "added", secret: true };
+          },
+        }),
+      },
     );
-    const want = `${CRITICAL} · ${COPY.V7one} · ${COPY.V7a("3")}`;
-    expect(heads()).toEqual([want]);
     await openPart(CRITICAL);
-    expect(heads()).toEqual([want]);
+    const [bin, cut, env] = files(CRITICAL).map((li) => under(li));
+    expect(bin).toBe(BINARY);
+    expect(cut).toContain(CUT);
+    expect(env).toBe(`${HIDDEN} ${SHOW}`);
+    expect(left()).toBeNull();
+    expect(off(BRING)).toBe(false);
+    expect(revealed).toBe(0);
+    await click(button(card(), SHOW));
+    expect(revealed).toBe(1);
+    expect(text(card())).toContain(FAILED);
+    expect(off(BRING)).toBe(false);
+    await click(button(card(), BRING));
+    expect(must(answers(s)[0]).opened).toEqual(["criticalPaths"]);
   });
 
   test("T-O9-114 with nothing flagged, the whole change is a last part listing every path once", async () => {
@@ -1304,12 +1549,412 @@ describe("V5: inspect", () => {
     expect(left()).toBe(COPY.V9a);
   });
 
+  test("T-O9-114 opening the whole change loads each file once, and again only the one that failed", async () => {
+    let ok = false;
+    const s = await review(RC_IN0, {
+      configure: diffs({
+        "src/c.ts": () => {
+          if (!ok) {
+            throw new RelayFailure(-32603, "x");
+          }
+          return diffOf();
+        },
+      }),
+    });
+    await openPart(TESTS);
+    await openPart(REST);
+    expect(asked(s)).toEqual([]);
+    await openPart(WHOLE);
+    once(s, ["jest.config.js", "src/c.ts"]);
+    expect(files(WHOLE).map((li) => isOpen(head(li)))).toEqual([true, true]);
+    expect(left()).toBe(COPY.V9a);
+    ok = true;
+    await click(head(part(WHOLE)));
+    await click(head(part(WHOLE)));
+    once(s, ["jest.config.js", "src/c.ts", "src/c.ts"]);
+    expect(left()).toBeNull();
+    expect(off(BRING)).toBe(false);
+  });
+
+  test("T-O9-114 files read in the other sections don't count until the whole change is opened, and aren't loaded twice", async () => {
+    const s = await review(RC_IN0);
+    await openFile(TESTS, "jest.config.js");
+    expect(asked(s)).toEqual(["jest.config.js"]);
+    await openFile(REST, "src/c.ts");
+    expect(off(BRING)).toBe(true);
+    await openPart(WHOLE);
+    once(s, ["jest.config.js", "src/c.ts"]);
+    expect(off(BRING)).toBe(false);
+  });
+
   test("T-O9-114 a card with a flagged section, or at approve, has no whole-change part", async () => {
     await review(RC_IN);
     expect(heads().join()).not.toContain(WHOLE);
     next();
     await review();
     expect(heads().join()).not.toContain(WHOLE);
+  });
+});
+
+describe("V5: how the flagged diffs load", () => {
+  const AT_MOST = 10;
+  const FIRST = names("one", 100);
+  const SECOND = [...FIRST.slice(0, 10), ...names("two", 90)];
+  const flagged = (first: string[], second: string[] = []) =>
+    rcEv({
+      level: "inspect",
+      sections: [
+        sec("criticalPaths", first, { flagged: true }),
+        ...(second.length > 0
+          ? [sec("weakenedTests", second, { flagged: true })]
+          : []),
+        sec("rest", ["src/b.ts"]),
+      ],
+    });
+  const FEW = names("one", 12);
+
+  test("T-O9-131 a few requests at a time over the whole card, each file once", async () => {
+    const held = new HeldDiffs();
+    const s = await review(flagged(FIRST, SECOND), {
+      configure: held.configure,
+    });
+    await openPart(CRITICAL);
+    await openPart(WEAKENED);
+    const all = [...new Set([...FIRST, ...SECOND])];
+    while (asked(s).length < all.length || held.inFlight.length > 0) {
+      expect(held.inFlight.length).toBeGreaterThan(0);
+      expect(held.inFlight.length).toBeLessThanOrEqual(AT_MOST);
+      expect(off(BRING)).toBe(true);
+      await held.arrive(held.paths()[0]);
+    }
+    expect(held.inFlight).toEqual([]);
+    once(s, all);
+    expect(left()).toBeNull();
+    expect(off(BRING)).toBe(false);
+  });
+
+  test("T-O9-131 a file two sections list is asked for once and counts in both", async () => {
+    const rc = flagged(["both.ts"], ["both.ts"]);
+    for (const early of [true, false]) {
+      const held = new HeldDiffs();
+      const s = await review(rc, { configure: held.configure });
+      await openPart(CRITICAL);
+      if (early) {
+        await openPart(WEAKENED);
+        expect(left()).toContain(CRITICAL);
+        expect(left()).toContain(WEAKENED);
+        const row = () => head(must(files(WEAKENED)[0]));
+        await click(row());
+        await click(row());
+      }
+      await held.arrive();
+      await openPart(WEAKENED);
+      for (const name of [CRITICAL, WEAKENED]) {
+        expect(text(part(name))).toContain("+new");
+        const row = () => head(must(files(name)[0]));
+        await click(row());
+        await click(row());
+      }
+      expect(asked(s)).toEqual(["both.ts"]);
+      expect(left()).toBeNull();
+      expect(off(BRING)).toBe(false);
+      next();
+    }
+  });
+
+  test("T-O9-131 failed files don't stop the rest", async () => {
+    const held = new HeldDiffs();
+    const s = await review(flagged(FEW), { configure: held.configure });
+    await openPart(CRITICAL);
+    await held.fail();
+    await held.arriveAll();
+    once(s, FEW);
+    expect(off(BRING)).toBe(true);
+    expect(left()).toContain(CRITICAL);
+  });
+
+  test("T-O9-132 a folded section asks for nothing more, and goes on once unfolded", async () => {
+    const held = new HeldDiffs();
+    const s = await review(flagged(FEW, ["two.ts"]), {
+      configure: held.configure,
+    });
+    await openPart(CRITICAL);
+    const first = asked(s);
+    expect(first.length).toBeLessThan(FEW.length);
+    await click(head(part(CRITICAL)));
+    await held.arrive(first[0]);
+    expect(asked(s)).toEqual(first);
+    await openPart(WEAKENED);
+    expect(asked(s)).toEqual([...first, "two.ts"]);
+    await held.arriveAll();
+    expect(asked(s)).toEqual([...first, "two.ts"]);
+    expect(left()).toContain(CRITICAL);
+    expect(left()).not.toContain(WEAKENED);
+    await openPart(CRITICAL);
+    await held.arriveAll();
+    once(s, [...FEW, "two.ts"]);
+    expect(off(BRING)).toBe(false);
+  });
+
+  test("T-O9-132 a chat that was left asks for nothing more, and goes on by itself on return", async () => {
+    for (const back of ["answered", "in flight"]) {
+      const held = new HeldDiffs();
+      const s = await review(flagged(FEW), { configure: held.configure });
+      await openPart(CRITICAL);
+      const first = asked(s);
+      await click(chatRow("c1"));
+      if (back === "answered") {
+        await held.arrive();
+        expect(shownText()).not.toContain("+new");
+      }
+      expect(asked(s)).toEqual(first);
+      await click(chatRow("c3"));
+      expect(isOpen(head(part(CRITICAL)))).toBe(true);
+      expect(off(BRING)).toBe(true);
+      await held.arriveAll();
+      once(s, FEW);
+      expect(left()).toBeNull();
+      expect(off(BRING)).toBe(false);
+      next();
+    }
+  });
+
+  test("T-O9-132 a disconnect asks for nothing; the rest go on by themselves, a failed or cut-off one only by the user", async () => {
+    for (const eventFirst of [true, false]) {
+      const held = new HeldDiffs();
+      const s = await review(flagged(FEW), { configure: held.configure });
+      await openPart(CRITICAL);
+      await held.fail(FEW[0]);
+      const cut = held.paths();
+      const before9 = asked(s);
+      if (eventFirst) {
+        await push(s, [conn("reconnecting")]);
+        await held.fail(undefined, disconnected());
+      } else {
+        await held.fail(undefined, disconnected());
+        await push(s, [conn("reconnecting")]);
+      }
+      expect(asked(s)).toEqual(before9);
+      expect(off(BRING)).toBe(true);
+      await push(s, [UP]);
+      await held.arriveAll();
+      once(s, FEW);
+      expect(off(BRING)).toBe(true);
+      expect(left()).toContain(CRITICAL);
+      expect(
+        files(CRITICAL)
+          .filter((li) => under(li) === FAILED)
+          .map((li) => lineOf(head(li)).split(" ")[0]),
+      ).toEqual([FEW[0], ...cut]);
+      await click(head(part(CRITICAL)));
+      await click(head(part(CRITICAL)));
+      await held.arriveAll();
+      once(s, [...FEW, must(FEW[0]), ...cut]);
+      expect(off(BRING)).toBe(false);
+      next();
+    }
+  });
+
+  test("T-O9-132 a section unfolded while disconnected loads once connected", async () => {
+    const s = await review(flagged(FEW));
+    await push(s, [conn("reconnecting")]);
+    await openPart(CRITICAL);
+    expect(asked(s)).toEqual([]);
+    expect(off(BRING)).toBe(true);
+    await push(s, [UP]);
+    once(s, FEW);
+    expect(off(BRING)).toBe(false);
+  });
+
+  test("T-O9-132 a newer card takes nothing from the older one's answers", async () => {
+    const held = new HeldDiffs();
+    const s = await review(flagged(FEW), { configure: held.configure });
+    await openPart(CRITICAL);
+    const old = held.inFlight;
+    held.inFlight = [];
+    await tell(s, rcEv({ ...flagged(FEW), cardId: "rv2" }));
+    expect(asked(s)).toHaveLength(old.length);
+    expect(isOpen(head(part(CRITICAL)))).toBe(false);
+    await openPart(CRITICAL);
+    const now = sent(s, "review.diff").slice(old.length);
+    expect(now.length).toBeGreaterThan(0);
+    expect(now.map((p) => p.cardId)).toEqual(now.map(() => "rv2"));
+    for (const a of old) {
+      a.answer.resolve(diffOf({ text: CANARY }));
+    }
+    await settle();
+    gone(s, CANARY);
+    expect(asked(s)).toHaveLength(old.length + now.length);
+    expect(off(BRING)).toBe(true);
+    await held.arriveAll();
+    const mine = sent(s, "review.diff").filter((p) => p.cardId === "rv2");
+    expect(mine.map((p) => p.path).sort()).toEqual(FEW.slice().sort());
+    expect(off(BRING)).toBe(false);
+  });
+
+  test("T-O9-132 an answered card asks for nothing more", async () => {
+    const held = new HeldDiffs();
+    const s = await review(flagged(FEW), { configure: held.configure });
+    await openPart(CRITICAL);
+    const first = asked(s);
+    await tell(s, rcAnswered("keep"));
+    await held.arrive(undefined, { text: CANARY });
+    expect(asked(s)).toEqual(first);
+    gone(s, CANARY);
+  });
+});
+
+describe("V4, V5: files left out of the list", () => {
+  const card133 = (
+    counts: [ReviewSectionKind, boolean, number][],
+    level: "approve" | "inspect" = "inspect",
+  ) =>
+    rcEv({
+      level,
+      sections: counts.map(([kind, flagged, omitted], i) =>
+        sec(kind, [`f${String(i)}.ts`], { flagged, omitted }),
+      ),
+    });
+
+  test("T-O9-133, 129 a flagged section says so above its list and beside Bring back, folded or not, and it holds nothing", async () => {
+    for (const [n, line] of [
+      [1, COPY.V7b1],
+      [2, COPY.V7b("2")],
+      [3, COPY.V7b("3")],
+    ] as const) {
+      await review(card133([["criticalPaths", true, n]]));
+      for (const open of [false, true]) {
+        if (open) {
+          await openPart(CRITICAL);
+          const own = exact(part(CRITICAL), line);
+          expect(before(own, must(files(CRITICAL)[0]))).toBe(true);
+        }
+        expect(heads()).toEqual([`${CRITICAL} · ${COPY.V7one}`]);
+        expect(leftOut(part(CRITICAL))).toEqual([line]);
+        expect(leftOut()).toEqual([line, line]);
+        expect(off(BRING)).toBe(!open);
+      }
+      const beside = must(
+        Array.from(card().querySelectorAll("*"))
+          .filter((e) => e.children.length === 0 && text(e) === line)
+          .at(-1),
+      );
+      expect(before(part(CRITICAL), beside)).toBe(true);
+      expect(before(beside, button(card(), BRING))).toBe(true);
+      next();
+    }
+    await review(card133([["criticalPaths", true, 0]]));
+    expect(leftOut()).toEqual([]);
+  });
+
+  test("T-O9-133 beside Bring back the largest count of the flagged sections stands", async () => {
+    await review(
+      card133([
+        ["criticalPaths", true, 2],
+        ["weakenedTests", true, 7],
+        ["rest", false, 20],
+      ]),
+    );
+    expect(heads()).toEqual([
+      `${CRITICAL} · ${COPY.V7one}`,
+      `${WEAKENED} · ${COPY.V7one}`,
+      `${REST} · ${COPY.V7one} · ${COPY.V7a("20")}`,
+    ]);
+    expect(leftOut()).toEqual([COPY.V7b("2"), COPY.V7b("7"), COPY.V7b("7")]);
+    await openPart(CRITICAL);
+    await openPart(WEAKENED);
+    expect(leftOut()).toHaveLength(3);
+    expect(off(BRING)).toBe(false);
+  });
+
+  test("T-O9-133 with nothing flagged, the whole change says how many it leaves out", async () => {
+    await review(
+      card133([
+        ["testsAndCheckConfig", false, 4],
+        ["rest", false, 6],
+      ]),
+    );
+    expect(heads()).toEqual([
+      `${TESTS} · ${COPY.V7one} · ${COPY.V7a("4")}`,
+      `${REST} · ${COPY.V7one} · ${COPY.V7a("6")}`,
+      `${WHOLE} · ${COPY.V7("2")}`,
+    ]);
+    expect(leftOut(part(WHOLE))).toEqual([COPY.V7b("5")]);
+    expect(leftOut()).toEqual([COPY.V7b("5"), COPY.V7b("5")]);
+    await openPart(WHOLE);
+    expect(off(BRING)).toBe(false);
+    expect(leftOut()).toHaveLength(2);
+  });
+
+  test("T-O9-133 at approve a flagged section keeps its count on its own line", async () => {
+    await review(card133([["criticalPaths", true, 3]], "approve"));
+    const want = [`${CRITICAL} · ${COPY.V7one} · ${COPY.V7a("3")}`];
+    expect(heads()).toEqual(want);
+    await openPart(CRITICAL);
+    expect(heads()).toEqual(want);
+    expect(leftOut()).toEqual([]);
+  });
+});
+
+describe("V4, V5: a long diff on screen", () => {
+  const COUNT = 5_000;
+  const LINE_PX = 20;
+  const PAGE = 15;
+  const LONG = ["@@ -0,0 +1 @@"]
+    .concat(Array.from({ length: COUNT - 1 }, (_, i) => `+n${String(i + 1)};`))
+    .join("\n");
+  const RC = rcEv({ level: "inspect", sections: [SEC_CRITICAL] });
+  const long = {
+    configure: diffs({ "src/auth/a.ts": () => diffOf({ text: LONG }) }),
+  };
+  const numbers = (pre: Element) =>
+    Array.from(pre.textContent.matchAll(/n(\d+);/g)).map((m) => Number(m[1]));
+  const box = () => must(part(CRITICAL).querySelector<HTMLElement>("pre"));
+
+  afterEach(() => {
+    screen9.near = true;
+  });
+
+  test("T-O9-134 every line shows as it is scrolled to, the last one included", async () => {
+    await review(RC, long);
+    await openPart(CRITICAL);
+    box().style.lineHeight = `${String(LINE_PX)}px`;
+    for (let top = 0; top <= COUNT - PAGE; top += PAGE) {
+      const at = Math.min(top, COUNT - PAGE);
+      box().scrollTop = at * LINE_PX;
+      fireEvent.scroll(box());
+      const drawn = numbers(box());
+      const from = must(drawn[0]);
+      expect(drawn).toEqual(drawn.map((_, i) => from + i));
+      expect(from).toBeLessThanOrEqual(Math.max(1, at));
+      expect(drawn.at(-1)).toBeGreaterThanOrEqual(
+        Math.min(COUNT - 1, at + PAGE - 1),
+      );
+    }
+    box().scrollTop = (COUNT - PAGE) * LINE_PX;
+    fireEvent.scroll(box());
+    expect(numbers(box()).at(-1)).toBe(COUNT - 1);
+  });
+
+  test("T-O9-134 a diff off the screen counts, and is drawn once it comes near", async () => {
+    screen9.near = false;
+    await review(RC, long);
+    await openPart(CRITICAL);
+    expect(numbers(box())).toEqual([]);
+    expect(off(BRING)).toBe(false);
+    const move = (near: boolean) => {
+      act(() => {
+        for (const tellNear of [...screen9.tell]) {
+          tellNear(near);
+        }
+      });
+    };
+    move(true);
+    expect(numbers(box())[0]).toBe(1);
+    move(false);
+    expect(numbers(box())).toEqual([]);
+    move(true);
+    expect(numbers(box())[0]).toBe(1);
   });
 });
 

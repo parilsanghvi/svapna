@@ -25,9 +25,9 @@ M2 has no caller in shipped code until M4 PR1 (the start check) and M4 PR2 (writ
 
 - **CK1 The hook.** M2 implements M1 W5's `CheckHook::check(candidate, base, values, refs) -> Vec<Problem>`. One call checks one whole tree. An empty list means the tree is accepted. Every problem returned blocks. Warnings never come from the hook; they come from ST.
 - **CK2 Pure.** No model, network, git call on a checkout, or clock. The same inputs give the same list in the same order: by path in byte order, then by rule in this document's order. At most 100 problems are returned, then one `moreProblems { count }` with the number left out. A problem over several files carries the first path in byte order.
-  - Within one file and one rule, problems follow the header's key order (M1 F4), then the item's index, counted from 0. A `secret` is reported once per field and name. A problem about a file that is missing carries the path it had or should have. A scope's count carries the scope's folder. `moreProblems` carries an empty path.
+  - Within one file and one rule, problems follow the header's key order (M1 F4), then the item's index, counted from 0. A `secret` is reported once per name for each item: a key's index 0 and index 1 each give one, and two hits of one name in the same item give one. A problem about a file that is missing carries the path it had or should have. A scope's count carries the scope's folder. `moreProblems` carries an empty path.
 - **CK3 What M1 has already done.** Encoding, TOML, required and refused keys, closed values, canonical form, file size, the id against the file name, and root values (M1 F9, F10). M2 does not repeat them.
-- **CK4 Files that didn't parse.** At an acknowledge, M1 runs the hook over the whole tree, files that failed to parse included (M1 X3, Z26). The candidate `TreeView` lists a file that failed to parse with its path and no record. That is how the hook knows the name. A file on an L2 path that failed to parse counts as present under its file name's id, so one bad file doesn't also cause a string of link errors. Rules that need its content skip it. In a scope where a file failed to parse, LK5, SZ5 and SZ6 don't run. The acknowledge fails on the parse error anyway.
+- **CK4 Files that didn't parse.** At an acknowledge, M1 runs the hook over the whole tree, files that failed to parse included (M1 X3, Z26). The candidate `TreeView` lists a file that failed to parse with its path and no record. That is how the hook knows the name. A file on an L2 path that failed to parse counts as present under its file name's id, so one bad file doesn't also cause a string of link errors. Rules that need its content skip it. LK9 compares a tombstone's bytes, not what they say, so one that was in the base and no longer parses is still `tombstoneChanged`. In a scope where a file failed to parse, LK5, SZ5 and SZ6 don't run. The acknowledge fails on the parse error anyway.
 - **CK5 The callers,** told apart only by the inputs:
 
   | Caller | `base` | `values` | `refs` |
@@ -41,12 +41,12 @@ M2 has no caller in shipped code until M4 PR1 (the start check) and M4 PR2 (writ
   - LK7 to LK9, CR5 and `secretRefPath` don't run. Memory with no recorded commit can't be reverted (M1 `noLast`), so a code ref whose commit has gone must not block it (A11).
   - SE2 scans every file.
 - **CK7 What is checked.** With no base, the whole tree. With a base, only what the change can affect:
-  - **Each changed scope:** every rule, over the whole scope.
+  - **Each changed scope:** rules that one file decides alone (SZ1 to SZ3, TX, SC, SE, CR1 to CR4, LK3, LK4) run on added and changed files only; a file at a new path counts as added. Every rule about how files fit together runs over the whole scope.
   - **If the user scope changed,** also every project: its links into the user scope, the open output of each node that links to a changed user node, each user node's output in that project's view (SZ5), and the project root's size (A16).
   - **If a project changed,** also the user nodes its nodes link to with `conflicts`, in this project's view (SZ5).
   - **Id uniqueness** (LK1) always covers the whole repo. It needs only file names, so it reads no content.
 
-  Everything skipped passed the same rules in the base and has the same inputs, so it can't newly fail.
+  Everything skipped passed the same rules in the base and has the same inputs, so it can't newly fail. An unchanged file is not searched again for values added since it was written (SE2).
 - **CK8 Cost.** The hook instance keeps, keyed by blob id, only what the blob alone decides: the parsed header, the body's length, the length of the node's own entry line, and the length of its open output without the two lists. SZ5 and SZ6 are always summed from those and the candidate's links. Entries are dropped only when their blob is in neither the last accepted tree nor the candidate. The start check fills it. Target once filled: 50 ms for a write to a 500-node project. Tests use a 2-second bound, best of three (timing rule, 9 Dec). `MemoryChecker::header(blob_id) -> Option<Header>` reads a parsed header from this cache and nothing else. A miss returns none and fills nothing. M4 asks only for blob ids it read from the trusted tree (M4 RD8).
 - **CK9 A read failure** while the hook reads an unchanged file ends the check with the single problem `unreadable { path }`. What that does to memory's state is M1 E2's.
 - **CK10 Rules only loosen within `v = 1`.** The start check runs these rules on memory an earlier build accepted, and a failure there makes all memory unavailable (M1 K8). So once a release can write a node, no later build may add a rule or lower a cap that an accepted tree could fail, unless the format version rises and existing files are migrated. This includes TX1's character list and SE4's marker. This also covers:
@@ -171,7 +171,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
 - **CR2 `path`** (R4, R8).
   - It is relative to the repo's top folder, with `/` between parts.
   - Refused as `badRefPath`: an empty part (so also a leading, trailing or double `/`), a `.` or `..` part, a `.git` part in any letter case, and any `\` or `:`. These cover absolute, drive, UNC, device and stream paths, and git's `./` form.
-  - A **new** ref (CR5's meaning) whose path names a secret file by P2.1 R5 is `secretRefPath`. With no base the rule doesn't run, like CR5 (CK6). An untouched ref never fails it, so a later change to the policy table can't make memory unavailable (NV6). The test is `svapna_policy::names_secret_file(path)`, a new pure public function beside `secret.rs` (A17). `names_secret_file` applies P2.1 R5's rule as that rule reads a repo-relative path, names of more than one part included. If V2.3's O5 has added it, M2 uses that one. A1's golden verdict files stay byte-identical.
+  - A **new** ref (CR5's meaning) whose path names a secret file by P2.1 R5 is `secretRefPath`. With no base the rule doesn't run, like CR5 (CK6). An untouched ref never fails it, so a later change to the policy table can't make memory unavailable (NV6). The test is `svapna_policy::is_secret_path(path)`, the pure public function V2.3's O5 added (A17). It applies P2.1 R5's rule as that rule reads a repo-relative path, names of more than one part included. A1's golden verdict files stay byte-identical.
 - **CR3 `commit` and `branch`** (R4).
   - `commit` is exactly 40 or 64 lowercase hex characters. `badRefCommit`. GR5 checks that the length fits the repo.
   - `branch`, when present, is a name git accepts after `refs/heads/`: no part that is empty, starts with `.` or ends with `.lock`; no `..`, `@{`, white space (Unicode white space), control character or any of `~^:?*[\`; no trailing `.`; not `@`; no leading `-`. `badRefBranch`.
@@ -192,6 +192,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
   - `--git-dir` is `<folder>\.git`. It may be a folder, or a file that points to one; git follows both.
   - If `.git` is absent, the result is `Unchecked { notGit }` and no process starts.
   - Git missing or too old (M1 G9) gives `Unchecked { gitMissing }` or `{ gitTooOld }`, and no process starts (P-S8).
+  - `guard { check: "local" }` from M1 gives `Unchecked { notLocal }`, and no process starts.
 - **GR4 The calls.** These are the only forms, as M1 G8 asks. `<id>` is a full hex id that passed CR3 or that git printed.
 
   | # | Arguments after the mode's own | stdin | Used by |
@@ -222,7 +223,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
   - `PathMissing`
   - `SymbolOnFolder`: a symbol on a folder path (A11)
   - `SymbolMissing`: V2 exits 1 and prints nothing to stderr
-  - `Unchecked { cause }`: `noCheckout`, `mismatched`, `notGit`, `gitMissing`, `gitTooOld`, `timedOut`, `cancelled`, `partialClone`, `invalid` (GR11) or `gitFailed`
+  - `Unchecked { cause }`: `noCheckout`, `mismatched`, `notGit`, `gitMissing`, `gitTooOld`, `timedOut`, `cancelled`, `partialClone`, `notLocal`, `invalid` (GR11) or `gitFailed`. The View's text for `notLocal`: "This project's git data leads somewhere svapna doesn't follow."
 
   Gathering has 30 seconds in all for the whole write, and each call has the smaller of 10 seconds and what is left. Refs not reached by then are `Unchecked { timedOut }`. A save of one node has at most 10 refs, which takes about 0.7 seconds (M0-K: 58 ms per symbol).
 - **GR7 Missing, or just not downloaded.** In a partial clone, git answers `missing` for a file whose content was never downloaded, and the mode never fetches it.
@@ -335,7 +336,7 @@ All in `svapna-memory`, which never depends on `svapna-agent` (Q26, A17).
   | I3e | `check_text(text, TextKind::{Line, Body}) -> Result<(), BadCharacter>` (TX6) and `escape_line(text) -> String`, DS2 for one line | M3 uses the first for the note (MA5) and the divider title, and the second for an echoed id (MA4) |
   | I3f | In a trusted commit every link target exists, in an allowed scope (LK2) | M3 needs no text for a missing target |
 
-- **I4 For `svapna-policy`:** `names_secret_file(path: &str) -> bool` (CR2).
+- **I4 From `svapna-policy`:** `is_secret_path(path: &str) -> bool` (CR2), which O5 added.
 
 ## Errors
 
@@ -405,7 +406,7 @@ Temporary svapna homes and fixture repos. No model calls and no network.
   - An acknowledge with no `last` accepts refs whose commit has gone (CK6).
   - A 40-character id in a SHA-256 repo, and a tag's id, are `CommitMissing`.
   - In a partial clone with the content missing, the result is `Unchecked`, not missing, for a path and for a symbol.
-  - `names_secret_file` agrees with P2.1 R5's table, and A1's golden files are byte-identical. A new ref to a secret-named file is refused. An untouched one passes a write and the start check.
+  - `is_secret_path` agrees with P2.1 R5's table, and A1's golden files are byte-identical. A new ref to a secret-named file is refused. An untouched one passes a write and the start check.
   - An `origin/HEAD` that points to `refs/remotes/origin/x@{u}`, to `refs/heads/-x`, to a name with a line break and to a name with a bidi character is ignored. A HEAD on such a branch gives no branch. A deleted branch `a` with a merged branch `a/b` beside it is not reported merged.
   - Paths `app/[id]/route.ts`, `(group)/page.ts` and a file named `*` each resolve to that file only, for the path and for a symbol.
   - A ref with a bad path, a U+0000 in its symbol or an over-long branch, given straight to each resolver function, is `Unchecked { invalid }` and starts no process (GR11).
@@ -422,7 +423,7 @@ Temporary svapna homes and fixture repos. No model calls and no network.
   - Two requests at once for the same project and memory commit run one check. With another commit, the second waits its turn. One waiter cancelling doesn't stop the other's check.
   - ST8's and CK8's bounds hold, and a hung git gives `unchecked { timedOut }` within the total bound.
 - **M2-A10 Rendering.** The goldens are M3-A1's and M3-A10's files, shared. `render_entries` equals `render_entry` of each target, joined. A `</memory-node>` in a body can't close the block. Evidence never appears. A `conflicts` link from another project, or from a benched node, never appears.
-- **M2-A11 With M1.** M1's write, acknowledge, probe and start cases pass with M2's hook in place of the stub, on fixtures M2 accepts. The M1 cases that test what M1 alone allows keep the stub: those that need a tab in a title (`N-FULL`), nodes M2 refuses (T-M1-53), a tombstone with no node (T-M1-30) and a tombstone removed with no node (T-M1-56). The tests doc lists them (T-M2-111).
+- **M2-A11 With M1.** M1's write, acknowledge, probe and start cases pass with M2's hook in place of the stub, on fixtures M2 accepts. The M1 cases that test what M1 alone allows keep the stub: those that need a tab in a title (`N-FULL`), nodes M2 refuses (T-M1-53), a tombstone with no node (T-M1-30) a tombstone removed with no node (T-M1-56), nodes over M2's size limits (T-M1-176), a tree with no root (T-M1-178), a relink that leaves an orphan (T-M1-110) and a node removed with nothing in its place (T-M1-100). The tests doc lists them (T-M2-111).
 
 ## Contradictions and gaps in the sources
 
@@ -480,6 +481,8 @@ One effect of an answer already given: a secret refusal names the variable and h
 | DF10 | The partial-clone rule through `*.promisor` files | Confirmed with its limits (GR7) |
 | DF11 | `immune = true`, and dream nodes in user scope, refused until V2.5 | Confirmed (SC3, SC5) |
 | DF12 | `origin/HEAD`'s tip as the default; a squash-merged branch followed until deleted | Confirmed (ST2, ST3) |
+| DF13 | A `secret` in two items of one field | One problem per item (CK2, 22 Dec) |
+| DF14 | Which rules read unchanged files | Only rules about how files fit together (CK7, 22 Dec) |
 
 ### Fable's findings (Fable 19 Dec; Paril may veto)
 

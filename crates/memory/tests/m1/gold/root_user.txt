@@ -1,0 +1,17 @@
++++
+v = 1
+id = "root"
+title = "User memory"
+kind = "index"
+scope = "user"
+summary = "What svapna remembers about you."
+openWhen = "Always in context."
+links = []
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+author = "user"
+created = "2026-12-18T10:00:00Z"
+updated = "2026-12-18T10:00:00Z"
++++

@@ -1,0 +1,39 @@
+[package]
+name = "svapna-memory"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+# Test-only, never in a shipped build: the reader's process ids (M1 E3), a call at each write and first-start step (M1-A8), the stub hook (I6), and a check of every file whatever changed (M2-A1).
+test-support = []
+
+[dependencies]
+getrandom = "0.4.3"
+sha2 = "0.11.3"
+svapna-policy = { path = "../policy" }
+svapna-store = { path = "../store" }
+svapna-winsys = { path = "../winsys" }
+tracing = "0.1.44"
+
+[dev-dependencies]
+# M1 tests: the spy git's log and rules.
+serde_json = "1.0.157"
+# The reader's process ids, so a test can end one.
+svapna-memory = { path = ".", features = ["test-support"] }
+
+# M1 tests: a copy of this binary named git.exe logs each object the reader asks for, then runs the real git (test-only).
+[[test]]
+name = "m1_read_spy"
+harness = false
+
+# M1 tests: a process that opens a memory and stops at one step of a write or a first start, so that a test can end it there (test-only).
+[[test]]
+name = "m1_cut"
+harness = false
+
+[lints]
+workspace = true

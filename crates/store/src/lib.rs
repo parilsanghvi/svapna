@@ -10,6 +10,7 @@ pub mod git;
 mod ids;
 mod jsonl;
 pub mod layout;
+pub mod memory_state;
 mod project;
 mod queue;
 mod store;
@@ -30,7 +31,8 @@ pub use config::{
 };
 pub use error::StoreError;
 pub use fsx::{
-    RETRY_WINDOW, read_whole_file, read_whole_file_capped, remove_whole_file, write_file_whole,
+    RETRY_WINDOW, read_whole_file, read_whole_file_capped, remove_entry, remove_whole_file,
+    rename_entry, write_file_whole,
 };
 pub use git::{GitLocatorInputs, git_candidates, locate_git};
 pub use ids::{ChatId, IdKind, InvalidId, ProjectId, Provider, is_lowercase_uuid};

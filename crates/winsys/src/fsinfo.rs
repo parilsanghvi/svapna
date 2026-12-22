@@ -14,7 +14,8 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
     FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
     FILE_SHARE_WRITE, FileAttributeTagInfo, GetDriveTypeW, GetFileInformationByHandle,
-    GetFileInformationByHandleEx, GetFinalPathNameByHandleW, OPEN_EXISTING, VOLUME_NAME_DOS,
+    GetFileInformationByHandleEx, GetFinalPathNameByHandleW, OPEN_EXISTING, QueryDosDeviceW,
+    VOLUME_NAME_DOS,
 };
 
 use crate::wide;
@@ -128,6 +129,66 @@ pub fn is_on_remote_drive(path: &Path) -> bool {
     // SAFETY: `root` is a NUL-terminated drive root that outlives the call.
     let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
     kind == DRIVE_REMOTE
+}
+
+/// `GetDriveTypeW`'s values for a disk: removable, fixed and RAM.
+const DISK_TYPES: [u32; 3] = [2, 3, 6];
+/// Room for what a drive letter stands for; a longer answer counts as [`Drive::Other`].
+const DRIVE_NAME_UNITS: u32 = 4096;
+
+/// What a drive letter stands for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Drive {
+    /// A fixed, removable or RAM disk.
+    Disk,
+    /// A folder on another drive letter (`subst`).
+    Folder(PathBuf),
+    /// Anything else, or nothing.
+    Other,
+}
+
+/// What a drive letter stands for, from its definition; its type is asked only when that names a device.
+#[must_use]
+pub fn drive(letter: char) -> Drive {
+    if !letter.is_ascii_alphabetic() {
+        return Drive::Other;
+    }
+    let name = wide(std::ffi::OsStr::new(&format!("{letter}:")));
+    let mut buf = vec![0; DRIVE_NAME_UNITS as usize];
+    // SAFETY: `name` is NUL-terminated and outlives the call; `buf` is writable for the length passed.
+    let len = unsafe { QueryDosDeviceW(name.as_ptr(), buf.as_mut_ptr(), DRIVE_NAME_UNITS) };
+    if len == 0 {
+        return Drive::Other;
+    }
+    let first = buf.split(|unit| *unit == 0).next().unwrap_or_default();
+    let Ok(target) = String::from_utf16(first) else {
+        return Drive::Other;
+    };
+    if let Some(folder) = target.strip_prefix(r"\??\") {
+        return match folder.as_bytes() {
+            [on, b':'] if on.is_ascii_alphabetic() => {
+                Drive::Folder(PathBuf::from(format!(r"{folder}\")))
+            }
+            [on, b':', b'\\', ..] if on.is_ascii_alphabetic() => {
+                Drive::Folder(PathBuf::from(folder))
+            }
+            _ => Drive::Other,
+        };
+    }
+    let is_device = target
+        .strip_prefix(r"\Device\")
+        .is_some_and(|device| !device.contains('\\'));
+    if !is_device {
+        return Drive::Other;
+    }
+    let root = wide(std::ffi::OsStr::new(&format!(r"{letter}:\")));
+    // SAFETY: `root` is a NUL-terminated drive root that outlives the call.
+    let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+    if DISK_TYPES.contains(&kind) {
+        Drive::Disk
+    } else {
+        Drive::Other
+    }
 }
 
 /// `follow: false` opens a reparse point itself rather than its target.

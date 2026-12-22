@@ -58,7 +58,14 @@ export function reviewParts(row: ReviewCardRow): ReviewPart[] {
   ];
 }
 
-// O9 V5: opened, and no diff opened in it is still loading or failed.
+// O9 V5: what a file shows counts as looked at, a hidden secret's line included; a loading or failed diff doesn't.
+function hasArrived(diff: DiffState | undefined): boolean {
+  return (
+    diff !== undefined && diff.state !== "loading" && diff.state !== "error"
+  );
+}
+
+// O9 V5: opened, and the diff of every file it lists has arrived.
 export function isRead(
   part: ReviewPart,
   opened: ReadonlySet<string> | undefined,
@@ -66,15 +73,31 @@ export function isRead(
 ): boolean {
   return (
     opened?.has(part.id) === true &&
-    !part.paths.some(({ path }) => {
-      const diff = diffs?.get(path);
-      return (
-        diff?.state === "loading" ||
-        diff?.state === "error" ||
-        (diff?.state === "hidden" && diff.error !== null)
-      );
-    })
+    part.paths.every(({ path }) => hasArrived(diffs?.get(path)))
   );
+}
+
+// O9 V5: the parts of an `inspect` card that load their files' diffs once unfolded; none at `approve`.
+export function partsToOpen(row: ReviewCardRow): ReviewPart[] {
+  return inspects(row) ? reviewParts(row).filter((p) => p.flagged) : [];
+}
+
+// O9 V5: the next diffs to ask for, each file once however many sections list it, with at most `atOnce` in flight.
+export function diffsToLoad(
+  row: ReviewCardRow,
+  unfolded: ReadonlySet<string>,
+  diffs: DiffStates,
+  atOnce: number,
+): string[] {
+  const paths = new Set(
+    partsToOpen(row)
+      .filter((p) => unfolded.has(p.id))
+      .flatMap((p) => p.paths.map(({ path }) => path)),
+  );
+  const loading = [...diffs.values()].filter((d) => d.state === "loading");
+  return [...paths]
+    .filter((path) => !diffs.has(path))
+    .slice(0, Math.max(0, atOnce - loading.length));
 }
 
 // O9 V5, N7: what Bring back still waits for; empty at `approve`.
@@ -83,9 +106,12 @@ export function leftToOpen(
   opened: ReadonlySet<string> | undefined,
   diffs: DiffStates | undefined,
 ): ReviewPart[] {
-  return inspects(row)
-    ? reviewParts(row).filter((p) => p.flagged && !isRead(p, opened, diffs))
-    : [];
+  return partsToOpen(row).filter((p) => !isRead(p, opened, diffs));
+}
+
+// O9 V5: at least this many files Bring back writes are in no list the user had to open; sections overlap, so the largest count stands.
+export function notListed(row: ReviewCardRow): number {
+  return Math.max(0, ...partsToOpen(row).map((p) => p.omitted));
 }
 
 // O6 K4: `secret` is read first, since a hidden file's `binary` and `cut` say nothing; null for an answer with nothing to show.
