@@ -301,7 +301,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
 - **ST8 Time bounds.**
   - The project check has 20 seconds in all, and the node check has 10. Each call has the smaller of 10 seconds and what is left.
   - Past a bound, the refs without an answer are `unchecked { timedOut }`. The next view open tries again.
-  - Target for 5,000 refs on one branch, in a release build: 1.5 seconds (M0-K: 0.5 seconds for 5,000 names; this asks for up to twice that, plus the other calls). Tests use a 10-second bound, best of three (timing rule, 9 Dec).
+  - Target for 5,000 refs on one branch, in a release build: 1.5 seconds when the commits read are packed, and 3 seconds when the newest aren't yet (git reads a loose commit's folders again for each name; M0-K's 0.5 seconds for 5,000 names was a packed repo; Paril, 22 Dec). Tests use a 10-second bound, best of three (timing rule, 9 Dec).
 - **ST9 The cache** (P-K3). In memory, for the daemon's life.
   - **Key:** the project, the file's blob id and the symbol. **Value:** found or not found.
   - Nothing else is kept. Every check asks V1 afresh for commits, paths and tips.
