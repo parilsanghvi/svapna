@@ -1,5 +1,5 @@
 // The review card: why svapna holds the tasks, what changed with each file's diff, whose words are whose, and the answer (O9 V).
-import { memo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { GateChange } from "../generated/GateChange";
 import type { ReviewAnswer } from "../generated/ReviewAnswer";
 import type { ReviewCardTask } from "../generated/ReviewCardTask";
@@ -29,6 +29,7 @@ import {
   inspects,
   isRead,
   leftToOpen,
+  notListed,
   reviewParts,
 } from "../model/review";
 import { type AppStore, reviewFileKey, useAppState } from "../model/store";
@@ -39,18 +40,80 @@ import { GateStrip } from "./Gate";
 
 type TaskEndRow = Extract<Row, { kind: "taskEnd" }>;
 
+const QUEUED: DiffState = { state: "loading", reveal: false };
+const CAN_OBSERVE = "IntersectionObserver" in window;
+const PLACEHOLDER_LINES = 30;
+const LINE_STEP = 100;
+const LINES_DRAWN = 3 * LINE_STEP;
+
 const Patch = memo(function Patch({ text }: { text: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(!CAN_OBSERVE);
+  const [height, setHeight] = useState(0);
+  // O9 V5: a card can hold 500 diffs, so only those within a screen of the view are drawn; the rest keep their height.
+  useEffect(() => {
+    const el = box.current;
+    if (el === null || !CAN_OBSERVE) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        if (entry !== undefined) {
+          setNear(entry.isIntersecting);
+          setHeight(entry.boundingClientRect.height);
+        }
+      },
+      { root: el.closest(".rows"), rootMargin: "100% 0px" },
+    );
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
   return (
-    <pre className="ask-block ask-diff review-patch">
-      {diffLines(text).map(({ text: line, op }, i) => (
-        <span key={i} className={op ?? undefined}>
+    <div ref={box} style={near ? undefined : { minHeight: height }}>
+      {near ? (
+        <PatchLines text={text} />
+      ) : (
+        <pre className="ask-block" style={{ overflow: "clip" }}>
+          {"\n".repeat(text.split("\n", PLACEHOLDER_LINES).length)}
+        </pre>
+      )}
+    </div>
+  );
+});
+
+// A 256 KiB diff can hold 100,000 lines, so only those around the scroll position are drawn, in the space of all.
+const PatchLines = memo(function PatchLines({ text }: { text: string }) {
+  const lines = useMemo(() => diffLines(text), [text]);
+  const [from, setFrom] = useState(0);
+  const below = lines.length - from - LINES_DRAWN;
+  return (
+    <pre
+      className="ask-block ask-diff review-patch"
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        const top = el.scrollTop / parseFloat(getComputedStyle(el).lineHeight);
+        const step = Math.floor(top / LINE_STEP) - 1;
+        setFrom(Math.max(0, step * LINE_STEP));
+      }}
+    >
+      {from > 0 && <Gap lines={from} />}
+      {lines.slice(from, from + LINES_DRAWN).map(({ text: line, op }, i) => (
+        <span key={from + i} className={op ?? undefined}>
           <Escaped text={line} />
           {"\n"}
         </span>
       ))}
+      {below > 0 && <Gap lines={below} />}
     </pre>
   );
 });
+
+function Gap({ lines }: { lines: number }) {
+  return <span style={{ display: "block", height: `${String(lines)}lh` }} />;
+}
 
 function Diff({
   diff,
@@ -95,7 +158,7 @@ function Diff({
   }
 }
 
-function File({
+const File = memo(function File({
   store,
   chatId,
   cardId,
@@ -133,10 +196,10 @@ function File({
         {" · "}
         {pathStatusCopy(status)}
       </button>
-      {open && diff !== undefined && (
+      {open && (
         <div className="review-diff">
           <Diff
-            diff={diff}
+            diff={diff ?? QUEUED}
             connected={connected}
             onShow={() => {
               void store.loadReviewDiff(chatId, cardId, path, true);
@@ -146,18 +209,20 @@ function File({
       )}
     </li>
   );
-}
+});
 
-function Section({
+const Section = memo(function Section({
   store,
   chatId,
   cardId,
   part,
+  toOpen,
 }: {
   store: AppStore;
   chatId: string;
   cardId: string;
   part: ReviewPart;
+  toOpen: boolean;
 }) {
   const open = useAppState(
     store,
@@ -170,7 +235,7 @@ function Section({
     reviewSectionCopy(part.kind),
     REVIEW_COPY.files(part.paths.length),
   ];
-  if (part.omitted > 0) {
+  if (part.omitted > 0 && !toOpen) {
     items.push(REVIEW_COPY.atLeast(part.omitted));
   }
   return (
@@ -180,13 +245,18 @@ function Section({
         className="tool-line"
         aria-expanded={open}
         onClick={() => {
-          store.toggleReviewSection(cardId, part.id);
+          store.toggleReviewSection(chatId, cardId, part.id);
         }}
       >
         <span className="caret">{open ? "▾" : "▸"}</span> {items.join(" · ")}
       </button>
       {part.flagged && part.id !== WHOLE_CHANGE && !read && (
         <div className="review-flagged">{REVIEW_COPY.flagged}</div>
+      )}
+      {part.omitted > 0 && toOpen && (
+        <div className="review-flagged">
+          {REVIEW_COPY.notListed(part.omitted)}
+        </div>
       )}
       {open && (
         <ul>
@@ -204,7 +274,7 @@ function Section({
       )}
     </div>
   );
-}
+});
 
 function Reason({
   reason,
@@ -325,9 +395,10 @@ function Pending({
     (n, taskId) => n + (endOf(taskId)?.gate?.failedRuns ?? 0),
     0,
   );
-  const parts = reviewParts(row);
+  const parts = useMemo(() => reviewParts(row), [row]);
   const whole = parts.some((p) => p.id === WHOLE_CHANGE);
   const left = leftToOpen(row, opened, diffs);
+  const unlisted = notListed(row);
   const title = !inspects(row)
     ? REVIEW_COPY.approve(row.taskIds.length, folder)
     : whole
@@ -369,6 +440,7 @@ function Pending({
           chatId={chatId}
           cardId={row.cardId}
           part={part}
+          toOpen={part.flagged && inspects(row)}
         />
       ))}
       {row.tasks.map((task) => (
@@ -381,6 +453,7 @@ function Pending({
             : REVIEW_COPY.left(left.map((p) => reviewSectionCopy(p.kind)))}
         </p>
       )}
+      {unlisted > 0 && <p>{REVIEW_COPY.notListed(unlisted)}</p>}
       {working && <p>{REVIEW_COPY.running}</p>}
       <div className="actions">
         <button

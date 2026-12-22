@@ -75,6 +75,7 @@ import {
   bringBackErrorCopy,
   gateErrorCopy,
   onboardingErrorCopy,
+  relayTag,
   requestErrorCopy,
   reviewDiffErrorCopy,
   reviewErrorCopy,
@@ -94,10 +95,12 @@ import {
   type DiffStates,
   WHOLE_CHANGE,
   diffStateOf,
+  diffsToLoad,
   hideSecrets,
   inspects,
   isWaiting,
   leftToOpen,
+  partsToOpen,
   reviewParts,
 } from "./review";
 
@@ -388,6 +391,8 @@ export function reviewFileKey(sectionId: string, path: string): string {
 }
 
 const NONE: ReadonlySet<string> = new Set();
+const NO_DIFFS: DiffStates = new Map();
+const DIFFS_AT_ONCE = 4;
 const PROVIDER = "gemini";
 const NO_CAUSES: readonly string[] = [];
 const DROPPED = { code: -32000, message: "", data: { relay: "disconnected" } };
@@ -877,6 +882,7 @@ export class AppStore {
     ) {
       this.forgetReview(view.review);
     }
+    this.loadReviewParts();
     if (p.event.type === "modeChanged") {
       this.noteMode(p.chatId, p.event.mode, p.seq);
     }
@@ -986,6 +992,7 @@ export class AppStore {
       if (again) {
         void this.subscribeChat(chatId);
       }
+      this.loadReviewParts();
       this.checkSetupCard();
     } catch (e) {
       this.setView(chatId, (v) => ({ ...v, resubscribing: false }));
@@ -1721,8 +1728,8 @@ export class AppStore {
     this.set({ gateAnswers: { ...this.state.gateAnswers, [cardId]: a } });
   }
 
-  // O9 V5: a section unfolds and folds; once unfolded it counts as opened.
-  toggleReviewSection(cardId: string, sectionId: string): void {
+  // O9 V5: a section unfolds and folds; at `inspect` a flagged one unfolds with its files, whose diffs load, failed ones again.
+  toggleReviewSection(chatId: string, cardId: string, sectionId: string): void {
     this.set({
       reviewOpened: {
         ...this.state.reviewOpened,
@@ -1733,6 +1740,57 @@ export class AppStore {
       },
     });
     this.toggleReviewUnfolded(cardId, sectionId);
+    const unfolded = this.state.reviewUnfolded[cardId] ?? NONE;
+    const card = pendingReview(this.state.views[chatId]);
+    const part =
+      card?.cardId === cardId && unfolded.has(sectionId)
+        ? partsToOpen(card).find((p) => p.id === sectionId)
+        : undefined;
+    if (part === undefined) {
+      return;
+    }
+    const paths = part.paths.map(({ path }) => path);
+    const diffs = new Map(this.state.reviewDiffs[cardId]);
+    for (const path of paths) {
+      if (diffs.get(path)?.state === "error") {
+        diffs.delete(path);
+      }
+    }
+    this.set({
+      reviewUnfolded: {
+        ...this.state.reviewUnfolded,
+        [cardId]: new Set([
+          ...unfolded,
+          ...paths.map((path) => reviewFileKey(sectionId, path)),
+        ]),
+      },
+      reviewDiffs: { ...this.state.reviewDiffs, [cardId]: diffs },
+    });
+    this.loadReviewParts();
+  }
+
+  // O9 V5, N1: the unfolded flagged sections of the card on screen, a few diffs at a time; what is left follows from the state, so nothing outlives the card.
+  private loadReviewParts(): void {
+    const chatId = this.state.openChatId;
+    const view = chatId === null ? undefined : this.state.views[chatId];
+    const card = pendingReview(view);
+    if (
+      chatId === null ||
+      card === null ||
+      view?.deleted === true ||
+      view?.resubscribing === true ||
+      this.state.connection !== "connected"
+    ) {
+      return;
+    }
+    const unfolded = this.state.reviewUnfolded[card.cardId];
+    if (unfolded === undefined) {
+      return;
+    }
+    const diffs = this.state.reviewDiffs[card.cardId] ?? NO_DIFFS;
+    for (const path of diffsToLoad(card, unfolded, diffs, DIFFS_AT_ONCE)) {
+      void this.loadReviewDiff(chatId, card.cardId, path, false);
+    }
   }
 
   toggleReviewFile(
@@ -1779,6 +1837,7 @@ export class AppStore {
     const loading: DiffState = { state: "loading", reveal };
     this.setReviewDiff(cardId, path, loading);
     let next: DiffState;
+    let dropped = false;
     try {
       const r = await this.req<ReviewDiffResult>("review.diff", {
         chatId,
@@ -1789,9 +1848,14 @@ export class AppStore {
       next = diffStateOf(r, reveal) ?? failed(REVIEW_COPY.loadFailed);
     } catch (e) {
       next = failed(reviewDiffErrorCopy(e));
+      dropped = relayTag(e) === "disconnected";
     }
     if (this.state.reviewDiffs[cardId]?.get(path) === loading) {
       this.setReviewDiff(cardId, path, next);
+    }
+    // A dropped connection can answer before its event arrives; the subscribe after a reconnect goes on with the rest.
+    if (!dropped) {
+      this.loadReviewParts();
     }
   }
 
