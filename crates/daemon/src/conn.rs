@@ -25,9 +25,10 @@ use tokio::io::AsyncWriteExt;
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::sync::watch;
+use tokio::task::{JoinError, JoinSet};
 
 use crate::auto::NewChatKind;
-use crate::chats::{self, ChatError, ChatHub, TaskAction};
+use crate::chats::{self, Accepted, ChatError, ChatHub, Sent, TaskAction, Turn};
 use crate::outbox::Outbox;
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 
@@ -164,6 +165,7 @@ pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: O
         write_failed: false,
         close_by: None,
         memory_calls: crate::memory::MemoryCalls::default(),
+        opening: JoinSet::new(),
     };
     let reason = if *shutdown.borrow_and_update() {
         "daemon shutting down"
@@ -179,6 +181,15 @@ pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: O
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(&conn);
     tracing::info!(conn, pid, reason, "connection closed");
+    let mut opening = std::mem::take(&mut connection.opening);
+    drop(connection);
+    // M3 PN4: a message still waiting for memory is kept, and only its answer has nowhere to go.
+    while let Some(waited) = opening.join_next().await {
+        let Ok((_, _, turn)) = waited else { continue };
+        if let Ok(accepted) = turn.store(&shared).await {
+            accepted.launch(&shared);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,7 +237,12 @@ struct Connection {
     close_by: Option<Instant>,
     /// The memory methods running for this connection (M4 SV3).
     memory_calls: crate::memory::MemoryCalls,
+    /// The sends whose new task waits for memory (M3 PN4).
+    opening: JoinSet<Opening>,
 }
+
+/// A send that waited: its request's id, its method and its turn.
+type Opening = (RequestId, &'static str, Box<Turn>);
 
 impl Connection {
     async fn run(
@@ -245,6 +261,13 @@ impl Connection {
                     continue;
                 }
                 line = self.reader.next_line() => line,
+                Some(waited) = self.opening.join_next() => {
+                    self.opened(waited).await;
+                    if self.write_failed {
+                        return "pipe error";
+                    }
+                    continue;
+                }
                 () = wait_until(deadline) => {
                     return if self.state == State::Mismatch { "protocol mismatch timeout" } else { "handshake timeout" };
                 }
@@ -543,53 +566,59 @@ impl Connection {
         let shared = Arc::clone(&self.shared);
         let outcome = chats::gate_answer(&shared, self.conn, &self.outbox, params.as_ref()).await;
         self.drain_outbox().await;
-        match outcome {
-            Ok(accepted) => {
-                self.reply(
-                    Some(id),
-                    Some(method::GATE_ANSWER),
-                    Ok(accepted.result.clone()),
-                )
-                .await;
-                accepted.launch(&self.shared);
-            }
-            Err(e) => self.reply_chat(id, method::GATE_ANSWER, Err(e)).await,
-        }
+        self.accepted(id, method::GATE_ANSWER, outcome).await;
     }
 
     /// `chat.send` (P1.4 M2, G3): the answer, then the `userMessage` event, then the loop.
     async fn chat_send(&mut self, id: RequestId, params: Option<Value>) {
         let shared = Arc::clone(&self.shared);
-        let outcome = chats::send(&shared, self.conn, &self.outbox, params.as_ref()).await;
+        let sent = chats::send(&shared, self.conn, &self.outbox, params.as_ref()).await;
+        self.sent(id, method::CHAT_SEND, sent).await;
+    }
+
+    /// Answers a send, or lets its new task wait for memory while the connection goes on, so a Stop is heard (M3 PN4).
+    async fn sent(&mut self, id: RequestId, name: &'static str, sent: Result<Sent, ChatError>) {
+        match sent {
+            Ok(Sent::Opens(turn)) => {
+                let shared = Arc::clone(&self.shared);
+                self.opening
+                    .spawn(async move { (id, name, turn.read_memory(&shared).await) });
+            }
+            Ok(Sent::Accepted(accepted)) => self.accepted(id, name, Ok(*accepted)).await,
+            Err(e) => self.accepted(id, name, Err(e)).await,
+        }
+    }
+
+    /// Stores and answers a send whose wait is over (M3 PN4).
+    async fn opened(&mut self, waited: Result<Opening, JoinError>) {
+        if let Ok((id, name, turn)) = waited {
+            let outcome = turn.store(&self.shared).await;
+            self.accepted(id, name, outcome).await;
+        }
+    }
+
+    /// The answer first, then the run (G3).
+    async fn accepted(
+        &mut self,
+        id: RequestId,
+        name: &'static str,
+        outcome: Result<Accepted, ChatError>,
+    ) {
         match outcome {
             Ok(accepted) => {
-                self.reply(
-                    Some(id),
-                    Some(method::CHAT_SEND),
-                    Ok(accepted.result.clone()),
-                )
-                .await;
+                self.reply(Some(id), Some(name), Ok(accepted.result.clone()))
+                    .await;
                 accepted.launch(&self.shared);
             }
-            Err(e) => self.reply_chat(id, method::CHAT_SEND, Err(e)).await,
+            Err(e) => self.reply_chat(id, name, Err(e)).await,
         }
     }
 
     /// `chat.queue` (P1.6 Q1): the answer first, then any at-once run starts, as for `chat.send`.
     async fn chat_queue(&mut self, id: RequestId, params: Option<Value>) {
         let shared = Arc::clone(&self.shared);
-        match chats::queue(&shared, self.conn, &self.outbox, params.as_ref()).await {
-            Ok(accepted) => {
-                self.reply(
-                    Some(id),
-                    Some(method::CHAT_QUEUE),
-                    Ok(accepted.result.clone()),
-                )
-                .await;
-                accepted.launch(&self.shared);
-            }
-            Err(e) => self.reply_chat(id, method::CHAT_QUEUE, Err(e)).await,
-        }
+        let sent = chats::queue(&shared, self.conn, &self.outbox, params.as_ref()).await;
+        self.sent(id, method::CHAT_QUEUE, sent).await;
     }
 
     /// `provider.hasKey` (P1.6 I6): whether the home-scoped entry holds a key, nothing else.
@@ -1182,7 +1211,13 @@ impl Connection {
         tracing::info!(conn = self.conn, reason, "shutdown requested");
         if params.reason == ShutdownReason::UserQuit {
             // T3, W17: every answer stopped, its records stored, first.
-            chats::stop_all_for_quit(&self.shared).await;
+            let shared = Arc::clone(&self.shared);
+            let waiting = async {
+                while let Some(waited) = self.opening.join_next().await {
+                    self.opened(waited).await;
+                }
+            };
+            tokio::join!(chats::stop_all_for_quit(&shared), waiting);
             // Subscribed Stop events go first, within the drain budget shared with the answer.
             let close_by = Instant::now() + SHUTDOWN_DRAIN;
             self.close_by = Some(close_by);

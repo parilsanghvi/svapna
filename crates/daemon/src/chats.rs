@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use svapna_agent::gate::ReviewServices;
+use svapna_agent::memory::{self, OpenedMemory, RunMemory, StartMemory};
 use svapna_agent::task::{self, CloseError, CloseKind};
 use svapna_agent::workspace::review::{self, Clicked, Closed, NewCard, ReviewBook};
 use svapna_agent::workspace::{BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back};
@@ -1964,6 +1965,8 @@ struct RunPlan {
     folder: PathBuf,
     project_id: ProjectId,
     resume: Option<ResumeCause>,
+    /// The Memory section of a task that opened just now (M3 PN8).
+    memory: Option<String>,
 }
 
 /// A run's settings from the config.
@@ -2082,6 +2085,7 @@ async fn run_onboarding(
         tool_hook: shared.services.tool_hook.clone(),
         workspace,
         services,
+        memory: RunMemory::default(),
     };
     let end = run_task(run).await;
     tracing::info!(chat = %chat, outcome = ?end.outcome, "onboarding run ended");
@@ -2162,6 +2166,7 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
             tracing::error!(chat = %release.chat, "the run's workspace could not be read");
             return;
         };
+        let lender = Arc::clone(&shared);
         let run = TaskRun {
             store: Arc::clone(&shared.store),
             provider: Arc::new(shared.services.provider.clone()),
@@ -2181,6 +2186,10 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
             tool_hook: shared.services.tool_hook.clone(),
             workspace,
             services,
+            memory: RunMemory {
+                source: Some(Arc::new(move || lender.memory.lend())),
+                opened: plan.memory,
+            },
         };
         let end = run_task(run).await;
         tracing::info!(chat = %release.chat, outcome = ?end.outcome, "agent run ended");
@@ -2371,6 +2380,8 @@ struct Stored {
     history: ChatHistory,
     folder: PathBuf,
     project_id: ProjectId,
+    /// The Memory section of the task it opened, `None` when it continued one (M3 PN8).
+    memory: Option<String>,
 }
 
 fn repair_settings(shared: &Shared, prompt_version: u32) -> RepairSettings {
@@ -2419,6 +2430,7 @@ async fn store_turn(
     cancel: Arc<CancelToken>,
     messages: Vec<Outgoing>,
     taken: Vec<QueueEntry>,
+    memory: Option<OpenedMemory>,
 ) -> Result<(Stored, RunPlan), ChatError> {
     let hub = Arc::clone(&shared.chats);
     let took_pending = !taken.is_empty();
@@ -2447,6 +2459,7 @@ async fn store_turn(
             messages: &messages,
             took_pending,
             config_fields: gate::start_fields(config.hash.as_deref(), config.state),
+            memory,
         };
         store_send(&store, &send_hub, &target, claim, &sending, &settings)
     })
@@ -2464,8 +2477,95 @@ async fn store_turn(
         folder: stored.folder.clone(),
         project_id: stored.project_id.clone(),
         resume: None,
+        memory: stored.memory.clone(),
     };
     Ok((stored, plan))
+}
+
+/// What `chat.send` and `chat.queue` came to.
+pub enum Sent {
+    /// Its answer.
+    Accepted(Box<Accepted>),
+    /// It opens a task, which waits for memory before anything is stored (M3 PN4).
+    Opens(Box<Turn>),
+}
+
+/// A claimed send-like turn with nothing stored yet.
+pub struct Turn {
+    chat: ChatId,
+    claim: u64,
+    cancel: Arc<CancelToken>,
+    messages: Vec<Outgoing>,
+    taken: Vec<QueueEntry>,
+    /// The entry a `chat.queue` answers with; `None` for a `chat.send`.
+    queue_id: Option<String>,
+    /// The project of the task it opens.
+    opens_in: Option<ProjectId>,
+    memory: Option<OpenedMemory>,
+}
+
+impl Turn {
+    /// Stores the turn at once when it continues a task (M3 PN1).
+    async fn begin(mut self, shared: &Arc<Shared>) -> Result<Sent, ChatError> {
+        let store = Arc::clone(&shared.store);
+        let hub = Arc::clone(&shared.chats);
+        let chat = self.chat.clone();
+        let opens_in = blocking(move || {
+            let opens = !open_task_flag(&store, &hub, &chat);
+            opens.then(|| store.chat_meta(&chat).ok()).flatten()
+        });
+        self.opens_in = opens_in.await.ok().flatten().map(|meta| meta.project_id);
+        if self.opens_in.is_some() {
+            Ok(Sent::Opens(Box::new(self)))
+        } else {
+            let accepted = self.store(shared).await?;
+            Ok(Sent::Accepted(Box::new(accepted)))
+        }
+    }
+
+    /// Reads what the task it opens starts with; a Stop or the time limit ends the wait (M3 PN4).
+    pub async fn read_memory(mut self: Box<Self>, shared: &Shared) -> Box<Self> {
+        if let Some(project) = self.opens_in.take() {
+            let budget = shared.config.context_budgets().root_profile;
+            let lent = shared.memory.lend();
+            self.memory = Some(memory::open_task(lent, project, budget, &self.cancel).await);
+        }
+        self
+    }
+
+    /// Stores the turn; its run starts with [`Accepted::launch`].
+    pub async fn store(self, shared: &Arc<Shared>) -> Result<Accepted, ChatError> {
+        let Self {
+            chat,
+            claim,
+            cancel,
+            messages,
+            taken,
+            queue_id,
+            memory,
+            ..
+        } = self;
+        let (stored, plan) =
+            store_turn(shared, &chat, claim, cancel, messages, taken, memory).await?;
+        let result = match queue_id {
+            Some(queue_id) => serde_json::to_value(ChatQueueResult {
+                queue_id,
+                delivered: true,
+            }),
+            None => serde_json::to_value(ChatSendResult {
+                seq: stored.seq,
+                task_id: stored.task_id,
+            }),
+        };
+        let Ok(result) = result else {
+            shared.chats.release(&chat, claim);
+            return Err(ChatError::Internal);
+        };
+        Ok(Accepted {
+            result,
+            run: Some((chat, plan)),
+        })
+    }
 }
 
 /// Stores a send-like turn and starts its run (a queued next turn, P1.6 Q5).
@@ -2483,8 +2583,21 @@ async fn start_send(
             spans: e.spans.clone(),
         })
         .collect();
-    let (_, plan) = store_turn(shared, &chat, claim, cancel, messages, entries).await?;
-    launch(shared, chat, plan);
+    let turn = Turn {
+        chat,
+        claim,
+        cancel,
+        messages,
+        taken: entries,
+        queue_id: None,
+        opens_in: None,
+        memory: None,
+    };
+    let accepted = match turn.begin(shared).await? {
+        Sent::Accepted(accepted) => *accepted,
+        Sent::Opens(turn) => turn.read_memory(shared).await.store(shared).await?,
+    };
+    accepted.launch(shared);
     Ok(())
 }
 
@@ -2507,7 +2620,7 @@ pub async fn send(
     conn: u64,
     outbox: &Arc<Outbox>,
     params: Option<&Value>,
-) -> Result<Accepted, ChatError> {
+) -> Result<Sent, ChatError> {
     let (id, spans) = checked_message(shared, params, "message").await?;
     ensure_queue(shared, &id).await?;
     let hub = Arc::clone(&shared.chats);
@@ -2521,18 +2634,17 @@ pub async fn send(
             spans,
         },
     );
-    let (stored, plan) = store_turn(shared, &id, claim, cancel, messages, taken).await?;
-    let Ok(result) = serde_json::to_value(ChatSendResult {
-        seq: stored.seq,
-        task_id: stored.task_id,
-    }) else {
-        hub.release(&id, claim);
-        return Err(ChatError::Internal);
+    let turn = Turn {
+        chat: id,
+        claim,
+        cancel,
+        messages,
+        taken,
+        queue_id: None,
+        opens_in: None,
+        memory: None,
     };
-    Ok(Accepted {
-        result,
-        run: Some((id, plan)),
-    })
+    turn.begin(shared).await
 }
 
 /// `chat.queue` (P1.6 Q1): queued while a run is going, otherwise delivered at once as `chat.send` would.
@@ -2541,7 +2653,7 @@ pub async fn queue(
     conn: u64,
     outbox: &Arc<Outbox>,
     params: Option<&Value>,
-) -> Result<Accepted, ChatError> {
+) -> Result<Sent, ChatError> {
     let (id, spans) = checked_message(shared, params, "spans").await?;
     ensure_queue(shared, &id).await?;
     let queue_id = new_message_id();
@@ -2549,13 +2661,6 @@ pub async fn queue(
     let entry = QueueEntry {
         queue_id: queue_id.clone(),
         spans,
-    };
-    let answer = |delivered: bool| {
-        serde_json::to_value(ChatQueueResult {
-            queue_id: queue_id.clone(),
-            delivered,
-        })
-        .map_err(|_| ChatError::Internal)
     };
     let mut outcome = hub
         .queue_or_claim(&id, entry.clone())
@@ -2573,10 +2678,12 @@ pub async fn queue(
             let persist_hub = Arc::clone(&hub);
             let target = id.clone();
             blocking(move || persist_queue(&store, &persist_hub, &target)).await?;
-            Ok(Accepted {
-                result: answer(false)?,
-                run: None,
+            let result = serde_json::to_value(ChatQueueResult {
+                queue_id,
+                delivered: false,
             })
+            .map_err(|_| ChatError::Internal)?;
+            Ok(Sent::Accepted(Box::new(Accepted { result, run: None })))
         }
         QueueOrClaim::Claimed {
             claim,
@@ -2592,11 +2699,17 @@ pub async fn queue(
                     spans: entry.spans,
                 },
             );
-            let (_, plan) = store_turn(shared, &id, claim, cancel, messages, taken).await?;
-            Ok(Accepted {
-                result: answer(true)?,
-                run: Some((id, plan)),
-            })
+            let turn = Turn {
+                chat: id,
+                claim,
+                cancel,
+                messages,
+                taken,
+                queue_id: Some(queue_id),
+                opens_in: None,
+                memory: None,
+            };
+            turn.begin(shared).await
         }
     }
 }
@@ -2666,6 +2779,8 @@ struct Sending<'a> {
     took_pending: bool,
     /// The config as a task it opens starts with it (O3 W3).
     config_fields: Map<String, Value>,
+    /// What a task it opens starts with of memory; `None` when no answer was asked for (M3 PN1).
+    memory: Option<OpenedMemory>,
 }
 
 /// The blocking part of a send-like turn, under the chat's write lock; a failure puts the chat's state back.
@@ -2773,8 +2888,9 @@ fn store_send_held(
     if sending.took_pending {
         persist_queue_held(store, hub, chat);
     }
-    if continued.is_some() {
+    let memory = if continued.is_some() {
         store.append_task(chat, &continued_record(&task_id, request_seq, &now))?;
+        None
     } else {
         let mut record = task_record(
             &task_id,
@@ -2792,15 +2908,32 @@ fn store_send_held(
                 start.map_or(Value::Null, Value::String),
             );
         }
-        store.append_task(chat, &record)?;
-    }
+        Some(append_opened(store, chat, &task_id, record, sending)?)
+    };
     Ok(Stored {
         seq,
         task_id,
         history,
         folder: PathBuf::from(&meta.folder),
         project_id: meta.project_id.clone(),
+        memory,
     })
+}
+
+/// Stores a new task's open record with its memory, and gives its Memory section (M3 PN1, PN6).
+fn append_opened(
+    store: &Store,
+    chat: &ChatId,
+    task_id: &str,
+    mut record: Map<String, Value>,
+    sending: &Sending<'_>,
+) -> Result<String, StoreError> {
+    let opened = sending.memory.clone();
+    let opened = opened.unwrap_or_else(|| StartMemory::not_ready().into());
+    opened.start.record_in(&mut record);
+    store.append_task(chat, &record)?;
+    opened.start.log(chat, task_id);
+    Ok(opened.section)
 }
 
 /// Stores and sends one event with its stored-only fields, and applies it to the history; the caller holds the write lock.
@@ -3263,6 +3396,7 @@ async fn start_resume(
             folder,
             project_id,
             resume: Some(cause),
+            memory: None,
         },
     );
     Ok(task_id)
@@ -3942,6 +4076,7 @@ async fn try_again(
         folder: stored.folder,
         project_id: stored.project_id,
         resume: None,
+        memory: None,
     };
     Ok(Accepted {
         result: empty_answer()?,
@@ -4003,6 +4138,7 @@ fn store_retry(
         history,
         folder: PathBuf::from(&meta.folder),
         project_id: meta.project_id.clone(),
+        memory: None,
     }))
 }
 

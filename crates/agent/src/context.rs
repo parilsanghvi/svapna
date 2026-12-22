@@ -22,10 +22,13 @@ pub const ANSWER_RESERVE_TOKENS: u64 = 8_000;
 /// The heading of the project config's slot (O0-P 8, O1 X7).
 pub const PROJECT_SETTINGS_LABEL: &str = "Project settings";
 
-/// The three slots (C1); only the project config's is filled so far (O1 X).
+/// The heading of the root profile's slot (M3 RS3).
+pub const MEMORY_LABEL: &str = "Memory";
+
+/// The three slots (C1); the pending list is never filled yet.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Slots {
-    /// The root profile.
+    /// The root profile: the user's and the project's root memories (M3 RS).
     pub root_profile: String,
     /// The pending list.
     pub pending_list: String,
@@ -36,7 +39,7 @@ pub struct Slots {
 impl Slots {
     fn labelled(&self) -> [(&'static str, &str); 3] {
         [
-            ("Root profile", self.root_profile.as_str()),
+            (MEMORY_LABEL, self.root_profile.as_str()),
             ("Pending list", self.pending_list.as_str()),
             (PROJECT_SETTINGS_LABEL, self.project_config.as_str()),
         ]

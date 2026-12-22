@@ -4122,6 +4122,7 @@ dependencies = [
  "sha2",
  "svapna-agent",
  "svapna-judge",
+ "svapna-memory",
  "svapna-policy",
  "svapna-protocol",
  "svapna-provider",
