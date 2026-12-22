@@ -4,7 +4,7 @@ use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use svapna_winsys::fsinfo;
@@ -12,8 +12,8 @@ use svapna_winsys::fsinfo;
 use super::checkout_guard;
 use super::memory_guard::{self, GuardCheck, HeldConfig};
 use super::run::{
-    Cancel, Caps, Limits, MIN_GIT_VERSION, Out, READ_TIMEOUT, Stopped, clean_command,
-    parse_version, run_to_end,
+    Cancel, Caps, Limits, MIN_GIT_VERSION, Out, READ_TIMEOUT, Stopped, WRITE_TIMEOUT,
+    clean_command, parse_version, run_to_end,
 };
 use super::session::{Session, SessionKind};
 use crate::clock::Clock;
@@ -218,13 +218,20 @@ impl<'a> GuardedCall<'a> {
 
 type Version = (u32, u32, u32);
 
+/// The git in use, and each binary's version once it was read.
+#[derive(Default)]
+struct Located {
+    path: Option<PathBuf>,
+    version: Option<Version>,
+    /// `None` inside when the inner binary doesn't run.
+    inner_version: OnceLock<Option<Version>>,
+}
+
 /// The runner for the guarded modes; one instance holds its git's version (G9).
 pub struct GuardedGit {
-    located: Option<PathBuf>,
+    located: Mutex<Located>,
     home: PathBuf,
     clock: Arc<dyn Clock>,
-    located_version: Mutex<Option<Version>>,
-    inner_version: OnceLock<Option<Version>>,
 }
 
 impl GuardedGit {
@@ -232,37 +239,52 @@ impl GuardedGit {
     #[must_use]
     pub fn new(located: Option<PathBuf>, home: PathBuf, clock: Arc<dyn Clock>) -> Self {
         Self {
-            located,
+            located: Mutex::new(Located {
+                path: located,
+                ..Located::default()
+            }),
             home,
             clock,
-            located_version: Mutex::default(),
-            inner_version: OnceLock::new(),
         }
+    }
+
+    fn located(&self) -> MutexGuard<'_, Located> {
+        self.located.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Reads git's version again at the next call, from the git at `path` when one is given (MR17).
+    pub fn look_again(&self, path: Option<PathBuf>) {
+        let mut located = self.located();
+        *located = Located {
+            path: path.or_else(|| located.path.take()),
+            ..Located::default()
+        };
     }
 
     /// The binary a mode starts, once its version has passed (G4, G9); Clone mode's own check stays with its callers.
     /// # Errors
     /// [`GitError::NotFound`] or [`GitError::TooOld`].
     pub fn binary(&self, mode: GitMode) -> Result<PathBuf, GitError> {
-        let located = self.located.as_ref().ok_or(GitError::NotFound)?;
+        let mut located = self.located();
+        let path = located.path.clone().ok_or(GitError::NotFound)?;
         if mode == GitMode::Clone {
-            return Ok(located.clone());
+            return Ok(path);
         }
         if mode == GitMode::Memory
-            && let Some(inner) = inner_binary(located)
-            && let Some(version) = *self.inner_version.get_or_init(|| self.version_of(&inner))
+            && let Some(inner) = inner_binary(&path)
+            && let Some(version) = *located
+                .inner_version
+                .get_or_init(|| self.version_of(&inner))
         {
             return new_enough(version).map(|()| inner);
         }
-        let mut known = self
-            .located_version
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let version = match *known {
+        let version = match located.version {
             Some(version) => version,
-            None => *known.insert(self.version_of(located).ok_or(GitError::NotFound)?),
+            None => *located
+                .version
+                .insert(self.version_of(&path).ok_or(GitError::NotFound)?),
         };
-        new_enough(version).map(|()| located.clone())
+        new_enough(version).map(|()| path)
     }
 
     fn version_of(&self, exe: &Path) -> Option<Version> {
@@ -296,8 +318,43 @@ impl GuardedGit {
         if matches!(access, Access::Shared) {
             memory_guard::check_contents(&self.home)?;
         }
-        memory_guard::check_head(&self.home)?;
-        memory_guard::hold_config(&self.home, matches!(access, Access::Exclusive(_)))
+        let repo = memory_git_dir(&self.home);
+        memory_guard::check_head(&repo)?;
+        memory_guard::hold_config(&repo, matches!(access, Access::Exclusive(_)))
+    }
+
+    /// Check 1 at start, when there may be no repo yet; says whether there is (K2).
+    /// # Errors
+    /// [`GitError::Guard`].
+    pub fn check_start(&self) -> Result<bool, GitError> {
+        memory_guard::check_folders_or_no_repo(&self.home)
+    }
+
+    /// Makes a memory repo in the empty folder `repo`, from the empty folder `template` (L5).
+    /// # Errors
+    /// A [`GitError`]; a template that isn't an empty folder starts nothing.
+    pub fn init_memory(&self, repo: &Path, template: &Path) -> Result<(), GitError> {
+        let exe = self.binary(GitMode::Memory)?;
+        self.check_start()?;
+        memory_guard::check_template(template)?;
+        let mut cmd = self.memory_command(&exe, repo)?;
+        let mut from = OsString::from("--template=");
+        from.push(template);
+        cmd.args(["init", "--quiet", "--bare", "--object-format=sha256"])
+            .arg(from);
+        finished(run_capped(&mut cmd, None, WRITE_TIMEOUT, None))?;
+        memory_guard::write_own_files(repo)
+    }
+
+    /// As [`GuardedGit::memory`], on a repo from [`GuardedGit::init_memory`] that isn't in its place yet (K4).
+    /// # Errors
+    /// As for [`GuardedGit::memory`].
+    pub fn new_memory(&self, repo: &Path, call: GuardedCall<'_>) -> Result<Out, GitError> {
+        let exe = self.binary(GitMode::Memory)?;
+        self.check_start()?;
+        memory_guard::check_head(repo)?;
+        let config = memory_guard::hold_config(repo, true)?;
+        self.run_memory(&exe, repo, config, call)
     }
 
     /// Runs one call on `memory.git` (G4 to G6).
@@ -306,7 +363,17 @@ impl GuardedGit {
     pub fn memory(&self, access: Access<'_>, call: GuardedCall<'_>) -> Result<Out, GitError> {
         let exe = self.binary(GitMode::Memory)?;
         let config = self.guard(access)?;
-        let mut cmd = self.memory_command(&exe)?;
+        self.run_memory(&exe, &memory_git_dir(&self.home), config, call)
+    }
+
+    fn run_memory(
+        &self,
+        exe: &Path,
+        repo: &Path,
+        config: HeldConfig,
+        call: GuardedCall<'_>,
+    ) -> Result<Out, GitError> {
+        let mut cmd = self.memory_command(exe, repo)?;
         cmd.args(&call.args);
         if let Some(index) = call.index {
             cmd.env("GIT_INDEX_FILE", index);
@@ -322,12 +389,12 @@ impl GuardedGit {
     pub fn session(&self, access: Access<'_>, kind: SessionKind) -> Result<Session, GitError> {
         let exe = self.binary(GitMode::Memory)?;
         let config = self.guard(access)?;
-        let mut cmd = self.memory_command(&exe)?;
+        let mut cmd = self.memory_command(&exe, &memory_git_dir(&self.home))?;
         cmd.args(["cat-file", kind.argument()]);
         Session::start(&mut cmd, config)
     }
 
-    fn memory_command(&self, exe: &Path) -> Result<Command, GitError> {
+    fn memory_command(&self, exe: &Path, repo: &Path) -> Result<Command, GitError> {
         let work_dir = memory_tmp_dir(&self.home);
         if !work_dir.is_dir() {
             return Err(GitError::Io(io::Error::other(
@@ -342,7 +409,7 @@ impl GuardedGit {
         for pair in shared.chain(MEMORY_OVERRIDES) {
             cmd.arg("-c").arg(pair);
         }
-        cmd.arg(git_dir_arg(&memory_git_dir(&self.home)))
+        cmd.arg(git_dir_arg(repo))
             .current_dir(work_dir)
             .envs(checkout_guard::ENV)
             .envs(IDENTITY);

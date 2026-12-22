@@ -51,6 +51,8 @@ pub enum GuardCheck {
     Config,
     /// `config` changed while git ran.
     ConfigChangedDuringCall,
+    /// The template folder for a new repo is a real, empty folder (L5).
+    Template,
 }
 
 impl std::fmt::Display for GuardCheck {
@@ -61,6 +63,7 @@ impl std::fmt::Display for GuardCheck {
             Self::Head => "4",
             Self::Config => "5",
             Self::ConfigChangedDuringCall => "configChangedDuringCall",
+            Self::Template => "template",
         })
     }
 }
@@ -80,19 +83,39 @@ fn entry(path: &Path) -> io::Result<Option<EntryInfo>> {
 
 /// Check 1.
 pub(super) fn check_folders(home: &Path) -> Result<(), GitError> {
-    let real = matches!(
-        entry(&memory_git_dir(home)),
-        Ok(Some(i)) if i.is_directory() && !i.is_reparse_point()
-    );
+    if check_folders_or_no_repo(home)? {
+        Ok(())
+    } else {
+        Err(fail(GuardCheck::Folders))
+    }
+}
+
+/// Check 1 where a missing `memory.git` is no failure; says whether it is there (K2).
+pub(super) fn check_folders_or_no_repo(home: &Path) -> Result<bool, GitError> {
+    let repo = entry(&memory_git_dir(home)).map_err(|_| fail(GuardCheck::Folders))?;
+    let real = repo.is_none_or(|i| i.is_directory() && !i.is_reparse_point());
     let unlinked = |path: PathBuf| match entry(&path) {
         Ok(info) => info.is_none_or(|i| !i.is_reparse_point()),
         Err(_) => false,
     };
     if real && unlinked(memory_tmp_dir(home)) && unlinked(memory_state_path(home)) {
-        Ok(())
+        Ok(repo.is_some())
     } else {
         Err(fail(GuardCheck::Folders))
     }
+}
+
+/// The folder a new repo is made from: real and empty, so `git init` copies no hook (L5).
+pub(super) fn check_template(dir: &Path) -> Result<(), GitError> {
+    match is_empty_folder(dir) {
+        Ok(true) => Ok(()),
+        Ok(false) | Err(_) => Err(fail(GuardCheck::Template)),
+    }
+}
+
+fn is_empty_folder(dir: &Path) -> io::Result<bool> {
+    let info = fsinfo::entry_info(dir)?;
+    Ok(info.is_directory() && !info.is_reparse_point() && fs::read_dir(dir)?.next().is_none())
 }
 
 /// Check 3.
@@ -112,13 +135,8 @@ fn contents_ok(repo: &Path) -> io::Result<bool> {
     }
     for name in EMPTY {
         let dir = repo.join(name);
-        if let Some(info) = entry(&dir)? {
-            let empty = info.is_directory()
-                && !info.is_reparse_point()
-                && fs::read_dir(&dir)?.next().is_none();
-            if !empty {
-                return Ok(false);
-            }
+        if entry(&dir)?.is_some() && !is_empty_folder(&dir)? {
+            return Ok(false);
         }
     }
     let mut folders = vec![repo];
@@ -173,10 +191,10 @@ fn hold(path: &Path, cap: u64) -> io::Result<Held> {
     })
 }
 
-/// Check 4.
-pub(super) fn check_head(home: &Path) -> Result<(), GitError> {
+/// Check 4 on the repo at `repo`.
+pub(super) fn check_head(repo: &Path) -> Result<(), GitError> {
     let cap = MEMORY_HEAD.len() as u64 + 1;
-    match hold(&memory_git_dir(home).join("HEAD"), cap) {
+    match hold(&repo.join("HEAD"), cap) {
         Ok(head) if head.bytes == MEMORY_HEAD.as_bytes() => Ok(()),
         _ => Err(fail(GuardCheck::Head)),
     }
@@ -200,9 +218,18 @@ impl HeldConfig {
     }
 }
 
-/// Check 5: holds `config` once it has svapna's bytes, writing them first when `rewrite` (A8, W3).
-pub(super) fn hold_config(home: &Path, rewrite: bool) -> Result<HeldConfig, GitError> {
-    let path = memory_git_dir(home).join("config");
+/// svapna's own `config` and `HEAD` for a repo `git init` just made (L5).
+pub(super) fn write_own_files(repo: &Path) -> Result<(), GitError> {
+    for (name, bytes) in [("config", MEMORY_CONFIG), ("HEAD", MEMORY_HEAD)] {
+        write_whole_file(&repo.join(name), bytes.as_bytes())
+            .map_err(|e| GitError::Io(io::Error::other(e)))?;
+    }
+    Ok(())
+}
+
+/// Check 5 on the repo at `repo`: holds `config` once it has svapna's bytes, writing them first when `rewrite` (A8, W3).
+pub(super) fn hold_config(repo: &Path, rewrite: bool) -> Result<HeldConfig, GitError> {
+    let path = repo.join("config");
     let open = || hold(&path, CONFIG_READ_CAP).map_err(|_| fail(GuardCheck::Config));
     let mut config = open()?;
     if config.bytes != MEMORY_CONFIG.as_bytes() {
