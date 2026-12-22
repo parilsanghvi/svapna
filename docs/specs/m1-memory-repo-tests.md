@@ -20,6 +20,8 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **Update for the spec at the PR1 rulings (22 Dec), MR21 and MR22** (`E:\svapna-scratch\v2-plans\fable-m1a.md`). Clone mode has no output cap: T-M1-07's Clone rows now expect the output whole. A missing `config` fails check 5 and is never written again: new rows in T-M1-21. G8's settings are the shared guard set of issue #187, which holds `diff.submodule=short` as well (T-M1-24, GK).
 
+**Update for G8's "Local only" rule (22 Dec).** T-M1-188 to T-M1-193 are new.
+
 **PR1 automation (22 Dec).** The cases for PR1 run in `crates/store/tests/m1_git`; what each covers and what waits for PR2 to PR4 is under [Automation](#automation).
 
 **PR2 automation (22 Dec).** The cases for PR2 run in `crates/memory/tests/m1`; what each covers and what waits for PR3 or PR4 is under [Automation](#automation). Cases changed to fit the reads as settled: 39 (a NUL byte in the body is accepted), 40 (a row added), 58 (two sessions), 72 and 73 (how the fixtures are built), 77 and 83 (MR24) and 182 (the list).
@@ -102,7 +104,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks these over SG's log and SEAM-GUARDLOG:
 
 - **GM** (G3, G4, N1), every Memory-mode call: the executable is the inner binary beside the located `cmd\git.exe`, `ucrt64\bin\git.exe` first, then `mingw64\bin\git.exe`, else the located path; no shell; the environment holds `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_REPLACE_OBJECTS=1`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=NUL`, `GIT_ATTR_NOSYSTEM=1`, `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `GIT_ALLOW_PROTOCOL=none`, `LC_ALL=C`, the four identity variables of G4, and no `LANGUAGE` and no other `GIT_*` from the test's environment; the arguments hold `--no-pager`, `--git-dir=<absolute H\memory.git>`, every `-c` override of G4's list, and no `--work-tree`; the working folder is `H\memory-tmp`; no argument anywhere holds `gc.recentObjectsHook`; every ref argument starts with `refs/`, and `live` alone never appears; stdin is closed, fixed bytes then closed, or the session's pipe; checks 1, 4 and 5 ran, in that order, after the previous process and before this one; check 3 ran once at the start of the operation (or before this process when no locked operation holds it).
-- **GK** (G8), every Checkout-mode call: `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `GIT_ALLOW_PROTOCOL=none`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_REPLACE_OBJECTS=1`, `LC_ALL=C`, `--no-pager`, an explicit `--git-dir`, G8's `-c` list, a working folder that is an empty svapna-owned folder under H, and a subcommand from G8's allowed list.
+- **GK** (G8), every Checkout-mode call: `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `GIT_ALLOW_PROTOCOL=none`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_REPLACE_OBJECTS=1`, `LC_ALL=C`, `--no-pager`, an explicit `--git-dir` (absolute, with `/`), G8's `-c` list, a working folder that is an empty svapna-owned folder under H, and a subcommand from G8's allowed list.
 - **OUT** (L6, N5, A2): SNAP(V) and SNAP(CK) unchanged, no marker, and nothing outside H and TR's own scratch changed.
 - **DG** (D2, N6): no diagnostics line holds any `NODE-TEXT-<n>` marker, and no line holds more of git's stderr than G10's 2,000-byte head.
 - **TE** (N8): no panic; every failure is a typed `MemoryError` or `GitError`; `status()` is always `ok`, `held` or `unavailable`.
@@ -293,6 +295,43 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Verifies: G8 ("No owner check"), MK4, K2.6.
 - Steps: a Checkout-mode `rev-parse` and `grep` on CK with SG `env+=GIT_TEST_ASSUME_DIFFERENT_OWNER=1`.
 - Expect: both run and succeed (exit 0): git skips its ownership check with `--git-dir`, and M1 adds none. No M1 type or error carries a `refused` or ownership value.
+- Runs: [U] needs git.
+
+**T-M1-193 G8, Local only: local targets pass**
+- Verifies: G8 ("Local only").
+- Steps: a Checkout-mode `rev-parse`, `cat-file -e` and `for-each-ref` on: a plain checkout, a linked worktree and its main checkout, a submodule, a checkout that shares objects with another on this computer, a bare repo, a packed repo with a pack index, a checkout reached through a folder link or a drive letter that stands for a local folder, and a checkout whose git folder is a local link. The same checkout named by its caller with `\`, with `/`, with `\\?\` before the drive letter, and by a relative path. Then settings included from this computer: relative, by drive letter, and from the user's folder.
+- Expect: every read gives the right answer, git gets one form of the path however the caller names it, and each included setting applies.
+- Runs: [U] needs git.
+
+**T-M1-188 G8, Local only: a target that isn't local stops the call**
+- Verifies: G8 ("Local only").
+- Setup: git data made by hand. No target off this computer is ever opened: names are `example.invalid` or a drive letter with no drive, and only the check runs on them.
+- Rows: each place in git data that can name another path, by each way to write a path. A relative path and a path on a local drive letter pass; every other form stops. Also: each way to write a setting; links, judged by where they lead; chains of local steps, judged by the last one; a path that steps back after a link, judged both by its text and step by step; a link whose own target steps back after a name, which stops; a pointer git could read from two folders, where git must open the one the check judged; the user's folder; names that must be plain file names.
+- Expect: the check's answer matches the row.
+- Runs: [U] needs git for some rows. The file-link rows need Developer Mode or elevation, and are skipped with a reason without it.
+
+**T-M1-189 G8, Local only: loops, depths and sizes**
+- Verifies: G8 ("Local only").
+- Steps: settings that include settings, and objects borrowed from folders that borrow, at every depth up to past git's own limit; loops of each and of links; long chains of links; large and wide settings files.
+- Expect: the check passes to the depth real git goes to and stops one step later. A loop ends. A file or tree past the limits stops within a bounded time, and ordinary sizes pass.
+- Runs: [U] needs git.
+
+**T-M1-190 G8, Local only: what can't be confirmed starts nothing**
+- Verifies: G8 ("Local only"), G10.
+- Rows: git data that can't be read (held by another program, a folder in a file's place), can't be parsed, or can't be judged (not UTF-8, a zero byte, a path with no value).
+- Expect: `guard { check: "local" }` for each, with no process started, `--version` included, and no path in the log.
+- Runs: [U] needs git.
+
+**T-M1-191 G8, Local only: settings and pack names are read as git reads them**
+- Verifies: G8 ("Local only").
+- Steps: 600 settings files from a fixed, printed seed, each read by the check's reader and by `git config --file <path> --no-includes --list -z`. A pack index from real git, whole, cut at every length before its checksum, and altered.
+- Expect: the same keys and values in the same order, and a refusal exactly where git refuses. The pack names are git's own; a cut or altered index gives an error.
+- Runs: [I] needs git.
+
+**T-M1-192 G8, Local only: before every call**
+- Verifies: G8 ("Local only"), G10.
+- Steps: each allowed form, with `global_config` off and on, on a checkout that is local, then isn't, then is again. Then the check's time, best of 10, on a normal checkout, on one with 50 worktrees, and on one of those worktrees.
+- Expect: `guard { check: "local" }` and no process whenever it isn't, and the read's answer whenever it is. Each time is under 250 ms.
 - Runs: [U] needs git.
 
 **T-M1-27 G9: the version gate**
@@ -1124,7 +1163,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Verifies: X5, N7, M1-P3, L3.
 - Steps: with `kept/1` and `kept/3` already present, a non-fast-forward acknowledge; a revert with `kept/1` present and no rejected ref; planted `refs/svapna/kept/007`, `refs/svapna/kept/x`, `refs/svapna/kept/2147483648` and `refs/svapna/rejected/99999999999`; a non-fast-forward acknowledge whose old `last` is already at `kept/3`; a revert of a commit already at `rejected/1`; then every remaining case and a `gc`.
 - Expect: the first acknowledge writes `kept/4`; the revert writes `rejected/1`; the planted names don't change the numbering (the next kept is `kept/5`, the next rejected `rejected/2`) and are never deleted (Z27). The acknowledge whose `last` is at `kept/3` reuses it, and the revert of the commit at `rejected/1` reuses it: no new ref in either namespace (Z27). No `refs/svapna/kept/*` or `rejected/*` ref is ever removed (teardown check).
-- [S] No Memory-mode argv deletes a ref (`update-ref -d`, `--delete`, or a `delete` line on stdin).
+- [S] No Memory-mode argv deletes a ref (`update-ref -d`, `--delete`, or a `delete` line on stdin), and none holds `symbolic-ref`. M2's resolver, in Checkout mode, only reads with it (`symbolic-ref -q <name>`, T-M2-68).
 - Runs: [U] + [S] needs git.
 
 **T-M1-140 M1 adds no diff call**
@@ -1157,7 +1196,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-143 No node text in messages or diagnostics**
 - Verifies: C1, N6, D2.
-- [P] Generated nodes whose title, summary, `openWhen`, body, evidence snippet and code-ref symbol each hold a unique marker, written through every action: no marker appears in any commit message (`HG cat-file commit` of every commit) or any diagnostics line.
+- [P] Generated nodes whose title, summary, `openWhen`, body, evidence snippet and code-ref symbol each hold a unique marker, written through every action, with a `Present` result for each code ref a write adds (M2 CR5): no marker appears in any commit message (`HG cat-file commit` of every commit) or any diagnostics line.
 - Runs: [P] needs git.
 
 ---
@@ -1349,7 +1388,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 ## Count
 
-187 cases, T-M1-01 to T-M1-187 (187 follows T-M1-150, 164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128, 173 to 175 follow T-M1-68, 176 follows T-M1-72, 177 follows T-M1-162, 178 and 179 follow T-M1-131, 180 follows T-M1-168, 181 follows T-M1-142, 182 follows T-M1-155, 183 follows T-M1-86, 184 follows T-M1-90, 185 and 186 follow T-M1-75). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171, 182; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, 176, 178, 185, and parts of 03, 04, 84; heavy: 71, 72, 73, 125, 176; review: parts of 29, 142, 159, 161, 182, 184; pending: none.
+193 cases, T-M1-01 to T-M1-193 (188 to 193 follow T-M1-26, 187 follows T-M1-150, 164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128, 173 to 175 follow T-M1-68, 176 follows T-M1-72, 177 follows T-M1-162, 178 and 179 follow T-M1-131, 180 follows T-M1-168, 181 follows T-M1-142, 182 follows T-M1-155, 183 follows T-M1-86, 184 follows T-M1-90, 185 and 186 follow T-M1-75). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171, 182; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, 176, 178, 185, 191, and parts of 03, 04, 84; heavy: 71, 72, 73, 125, 176; review: parts of 29, 142, 159, 161, 182, 184; pending: none.
 
 ## Coverage map (spec rule to cases)
 
@@ -1367,7 +1406,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | G5 order, frequency, no re-locking | 15, 34, GM |
 | G6 | 12, 22, 146 |
 | G7 | 23, 14, 166 |
-| G8 | 24, 25, 26, 14, 28, GK |
+| G8 | 24, 25, 26, 14, 28, 188 to 193, GK |
 | G9 | 08, 27, 112 |
 | G10 | 28 |
 | L1 | 29 |
@@ -1510,6 +1549,8 @@ The runner has no lock, state or clock to wait on, so PR1's cases call it direct
 | 20 to 22, 164, 165 | `config.rs` | all, 22 (c) and MR22 included | PR3: the lock and `recheck()` parts |
 | 23, 166 | `session.rs` | the form, ids only, the limit, a death mid-object, no total cap | PR2: E3's restart, count and re-hash |
 | 24 to 26 | `checkout.rs` | all | none |
+| 188 to 190, 192, 193 | `local.rs`, `drives.rs` | all; what a drive letter stands for is in `crates/winsys/tests/m1_drive.rs` | none |
+| 191, 188's names | `local_text.rs` | all | none |
 
 PR2, 22 Dec, on the reads as built. Two targets in `crates/memory/tests`: `m1`, with one file per group, and `m1_read_spy`, the spy git (SG), which `m1` finds by name, so build it first when running one target alone. HG, the lab and the reader's helpers are in `m1/h.rs`; the format fixtures are in `m1/nodes.rs`, with the GOLD files in `m1/gold`, written by hand from the spec. The labs are in cargo's target, under `svapna-lab/m1-read`, which is an empty repo of its own, so git finds no real repo above it.
 

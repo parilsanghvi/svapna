@@ -238,13 +238,17 @@ fn t49_daemon_death_kills_agent_processes() {
         }
         let _ = child.0.wait();
         let gone = Instant::now();
+        // C24.23: the 1 s limit holds at full strength only; a pull request run waits up to the 30 s hang guard.
+        let window = Duration::from_secs(if h::full() { 1 } else { 30 });
         assert!(
-            h::wait_for(Duration::from_secs(1), || running(&pids)
+            h::wait_for(window, || running(&pids)
                 .iter()
                 .all(|now| !before.contains(now))),
             "{mode}: agent processes outlived the daemon: {pids:?}"
         );
-        assert!(gone.elapsed() <= Duration::from_millis(1100));
+        if h::full() {
+            assert!(gone.elapsed() <= Duration::from_millis(1100));
+        }
     }
 }
 
@@ -364,10 +368,10 @@ fn t53_effective_timeout() {
     };
     let r = h::run_opts(b, &lab.ws, "sleep 10", &o);
     let took = started.elapsed();
-    assert!(
-        r.timed_out && took < Duration::from_millis(3500),
-        "{took:?}"
-    );
+    assert!(r.timed_out, "{took:?}");
+    if h::full() {
+        assert!(took < Duration::from_millis(3500), "{took:?}");
+    }
     assert!(
         r.model_text.contains(&timeout_message(2)),
         "{}",
@@ -414,10 +418,10 @@ fn t54_timeout_kills_and_reports() {
             },
         );
         let took = started.elapsed();
-        assert!(
-            took >= Duration::from_secs(2) && took < Duration::from_millis(3500),
-            "{cmd}: {took:?}"
-        );
+        assert!(took >= Duration::from_secs(2), "{cmd}: {took:?}");
+        if h::full() {
+            assert!(took < Duration::from_millis(3500), "{cmd}: {took:?}");
+        }
         assert!(
             !r.ok && r.timed_out && !r.stopped && r.exit_code.is_none(),
             "{cmd}"

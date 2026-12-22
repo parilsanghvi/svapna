@@ -13,6 +13,10 @@ use svapna_protocol::{BuildVersion, JsonRpcVersion, Notification, PROTOCOL_VERSI
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::windows::named_pipe::ServerOptions;
 
+fn full() -> bool {
+    std::env::var("SVAPNA_TESTS_FULL").as_deref() == Ok("1")
+}
+
 struct Temp(PathBuf);
 
 impl Temp {
@@ -571,7 +575,9 @@ async fn t72_quit_mismatched() {
         ("daemon.hello", "daemon.shutdown userQuit")
     );
     assert_eq!(log[0].0, log[1].0, "the same connection");
-    assert!(log[1].2.duration_since(log[0].2) < Duration::from_secs(1));
+    if full() {
+        assert!(log[1].2.duration_since(log[0].2) < Duration::from_secs(1));
+    }
     assert!(!pipe_exists(&home.0), "returned after the pipe went");
 }
 

@@ -24,11 +24,33 @@ fn fake_install(root: &Path, name: &str, with_bash: bool) -> PathBuf {
     install
 }
 
-fn usr_bin(install: &Path, exe: &str) -> PathBuf {
+/// Which of the builds' folders an install has, and the `MSYSTEM` it gets (E1).
+pub const LAYOUTS: [(&[&str], &str); 8] = [
+    (&["ucrt64"], "UCRT64"),
+    (&["ucrt64", "mingw64"], "UCRT64"),
+    (&["ucrt64", "clangarm64"], "UCRT64"),
+    (&["ucrt64", "mingw64", "clangarm64"], "UCRT64"),
+    (&["mingw64"], "MINGW64"),
+    (&["mingw64", "clangarm64"], "MINGW64"),
+    (&["clangarm64"], "CLANGARM64"),
+    (&[], "MINGW64"),
+];
+
+/// A fake install that has only these of the builds' folders.
+pub fn install_of(root: &Path, name: &str, folders: &[&str]) -> PathBuf {
+    let install = fake_install(root, name, true);
+    std::fs::remove_dir_all(install.join("mingw64")).expect("no mingw64");
+    for folder in folders {
+        std::fs::create_dir_all(install.join(folder).join("bin")).expect("a build's folder");
+    }
+    install
+}
+
+pub fn usr_bin(install: &Path, exe: &str) -> PathBuf {
     install.join("usr").join("bin").join(exe)
 }
 
-fn inputs(hklm: Option<&Path>, hkcu: Option<&Path>, exec: Option<&str>) -> ShellLocatorInputs {
+pub fn inputs(hklm: Option<&Path>, hkcu: Option<&Path>, exec: Option<&str>) -> ShellLocatorInputs {
     ShellLocatorInputs {
         machine_install_path: hklm.map(|p| p.as_os_str().to_owned()),
         user_install_path: hkcu.map(|p| p.as_os_str().to_owned()),
@@ -107,14 +129,30 @@ fn t01_locator_order() {
         git_bash_install(&inputs(Some(&old), None, None)).is_none(),
         "the launcher alone is not enough"
     );
-    let arm = fake_install(&lab.root, "gArm", true);
-    std::fs::remove_dir_all(arm.join("mingw64")).expect("no mingw64");
-    std::fs::create_dir_all(arm.join("clangarm64").join("bin")).expect("clangarm64");
-    let shell = Shell::locate(&inputs(Some(&arm), None, None));
-    assert_eq!(shell.git_bash.expect("git_bash").msystem, "CLANGARM64");
 }
 
-/// T-P2.3-02: reading `git --exec-path` (B1). The coder's reading: only `mingw64` and `clangarm64` layouts count.
+/// T-P2.3-01: an install's `MSYSTEM` is the first of `ucrt64`, `mingw64` and `clangarm64` it has a folder for, else `MINGW64` (E1).
+#[test]
+fn t01_the_msystem_of_each_layout() {
+    let lab = Lab::new("t01m");
+    for (n, (folders, want)) in LAYOUTS.into_iter().enumerate() {
+        let install = install_of(&lab.root, &format!("g{n}"), folders);
+        let shell = Shell::locate(&inputs(Some(&install), None, None));
+        assert_eq!(shell.path, usr_bin(&install, "env.exe"), "{folders:?}");
+        let git_bash = shell.git_bash.expect("git_bash");
+        assert_eq!(git_bash.install, install, "{folders:?}");
+        assert_eq!(git_bash.msystem, want, "{folders:?}");
+        let bin = install.join(want.to_ascii_lowercase()).join("bin");
+        assert_eq!(git_bash.native_bin(), bin, "{folders:?}");
+    }
+    let file = install_of(&lab.root, "gFile", &["mingw64"]);
+    std::fs::write(file.join("ucrt64"), "x").expect("a file");
+    let shell = Shell::locate(&inputs(Some(&file), None, None));
+    let msystem = shell.git_bash.expect("git_bash").msystem;
+    assert_eq!(msystem, "MINGW64", "a file named ucrt64 is no folder");
+}
+
+/// T-P2.3-02: reading `git --exec-path` (B1). The coder's reading: only `ucrt64`, `mingw64` and `clangarm64` layouts count.
 #[test]
 fn t02_exec_path_forms() {
     let lab = Lab::new("t02");
@@ -126,6 +164,13 @@ fn t02_exec_path_forms() {
     let mingit = fake_install(&lab.root, "MinGit", false);
     let gs = g.to_string_lossy().replace('\\', "/");
     let rows: Vec<(String, Option<&Path>)> = vec![
+        (format!("{gs}/ucrt64/libexec/git-core\n"), Some(&g)),
+        (format!("{gs}/ucrt64/libexec/git-core\r\n"), Some(&g)),
+        (format!("{gs}/ucrt64/libexec/git-core"), Some(&g)),
+        (format!("{gs}/UCRT64/LIBEXEC/GIT-CORE"), Some(&g)),
+        (exec_of(&odd, "ucrt64"), Some(&odd)),
+        (exec_of(&mingit, "ucrt64"), None),
+        ("ucrt64/libexec/git-core".to_owned(), None),
         (format!("{gs}/mingw64/libexec/git-core\n"), Some(&g)),
         (format!("{gs}/mingw64/libexec/git-core\r\n"), Some(&g)),
         (format!("{gs}/mingw64/libexec/git-core"), Some(&g)),
@@ -167,8 +212,10 @@ fn t02_exec_path_through_junction() {
     )
     .is_ok_and(|o| o.status.success());
     assert!(ok, "junction");
-    let got = git_bash_install(&inputs(None, None, Some(&exec_of(&link, "mingw64"))));
-    assert_eq!(got.as_deref(), Some(link.as_path()));
+    for arch in ["ucrt64", "mingw64"] {
+        let got = git_bash_install(&inputs(None, None, Some(&exec_of(&link, arch))));
+        assert_eq!(got.as_deref(), Some(link.as_path()), "{arch}");
+    }
     std::fs::remove_dir(&link).expect("remove junction");
 }
 

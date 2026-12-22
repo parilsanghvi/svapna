@@ -5,26 +5,26 @@
 # docs/versions.md.
 #
 # Modes (C24.1, C24.15, C24.17): a pull request runs ci.ps1 in changed mode
-# against the base GitHub merged it with, with a debug app build; the weekly
-# scheduled run is a full run with the release app build, restoring no cache;
-# the other days run only the advisory checks; a manual run (workflow_dispatch, C24.1b) is the
-# weekly run without its gate. CI does not run on pushes to main (Paril, 29 Nov). There are no path filters: the single "ci" job always
+# against the base GitHub merged it with, with a debug app build; the daily
+# full run is a full run with the release app build, restoring no cache; the
+# daily advisory run runs only the advisory checks (C24.24); a manual run (workflow_dispatch, C24.1b) is the
+# daily full run without its gate. CI does not run on pushes to main (Paril, 29 Nov). There are no path filters: the single "ci" job always
 # reports, and the selection happens inside ci.ps1. Never use
 # pull_request_target here.
 name: CI
 # C24.15: the gate and the failure report tell the run kinds apart by these names.
-run-name: ${{ github.event_name == 'schedule' && (github.event.schedule == '11 18 * * 1' && 'CI weekly full run' || 'CI daily advisory checks') || github.event_name == 'workflow_dispatch' && 'CI manual full run' || github.event.pull_request.title }}
+run-name: ${{ github.event_name == 'schedule' && (github.event.schedule == '11 18 * * *' && 'CI daily full run' || 'CI daily advisory checks') || github.event_name == 'workflow_dispatch' && 'CI manual full run' || github.event.pull_request.title }}
 
 on:
   pull_request:
     # C24.1a is retired: a run started by an edit replaced the required "ci" result (Paril, 10 Dec).
     types: [opened, synchronize, reopened]
-  # C24.1b: a full run on demand, the weekly run without its gate (Paril, 10 Dec).
+  # C24.1b: a full run on demand, the daily full run without its gate (Paril, 10 Dec).
   workflow_dispatch:
   # C24.15: both off the top of the hour, when GitHub's scheduler is busiest.
   schedule:
-    # Weekly full run, Monday night in India (23:41 IST).
-    - cron: '11 18 * * 1'
+    # Daily full run, every night in India (23:41 IST, C24.24).
+    - cron: '11 18 * * *'
     # Advisory checks only, every day at 02:41 UTC.
     - cron: '41 2 * * *'
 
@@ -35,7 +35,7 @@ concurrency:
   group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-{1}-{2}', github.workflow, github.event_name, github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# actions: read lets the weekly run read this workflow's earlier runs.
+# actions: read lets the daily full run read this workflow's earlier runs.
 permissions:
   contents: read
   actions: read
@@ -44,15 +44,15 @@ jobs:
   ci:
     runs-on: windows-2025-vs2026
     steps:
-      # Weekly run only: if main's HEAD already passed a weekly full run, skip
-      # the full run and run only the advisory checks (pnpm audit and cargo
-      # deny advisories); the job summary says what was skipped and why. It
-      # only skips when an earlier weekly run passed on the same commit, so
-      # the first passing run for a commit is always a full one. If the API
-      # cannot be read, the full run goes ahead (fail closed).
-      - name: Weekly run gate
+      # Daily full run only: if main's HEAD already passed a daily or weekly
+      # full run (C24.24), skip the full run and run only the advisory checks
+      # (pnpm audit and cargo deny advisories); the job summary says what was
+      # skipped and why. It only skips when an earlier full run passed on the
+      # same commit, so the first passing run for a commit is always a full
+      # one. If the API cannot be read, the full run goes ahead (fail closed).
+      - name: Daily full run gate
         id: daily
-        if: github.event_name == 'schedule' && github.event.schedule == '11 18 * * 1'
+        if: github.event_name == 'schedule' && github.event.schedule == '11 18 * * *'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
@@ -64,10 +64,10 @@ jobs:
             $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=schedule&status=success&head_sha=$env:GITHUB_SHA&per_page=100"
             $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
             $runs = Invoke-RestMethod -UseBasicParsing -Uri $uri -Headers $headers
-            $full = @($runs.workflow_runs | Where-Object { $_.display_title -ceq 'CI weekly full run' })
+            $full = @($runs.workflow_runs | Where-Object { $_.display_title -ceq 'CI daily full run' -or $_.display_title -ceq 'CI weekly full run' })
             if ($full.Count -gt 0) {
               $prev = $full[0]
-              $text = "## svapna CI`n`n- **Weekly full run:** skipped; only the advisory checks run (below)`n- **Why:** main's HEAD ``$env:GITHUB_SHA`` already passed a weekly full run: $($prev.html_url) ($($prev.created_at)).`n"
+              $text = "## svapna CI`n`n- **Daily full run:** skipped; only the advisory checks run (below)`n- **Why:** main's HEAD ``$env:GITHUB_SHA`` already passed a daily or weekly full run: $($prev.html_url) ($($prev.created_at)).`n"
               [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $text)
               Write-Host "Skipping the full run: $env:GITHUB_SHA already passed scheduled run $($prev.html_url). The advisory checks still run."
               $skip = 'true'
@@ -126,7 +126,7 @@ jobs:
           & $exe[0].FullName --version
           if ($LASTEXITCODE -ne 0) { throw "cargo-deny --version failed (exit code $LASTEXITCODE)." }
 
-      # Caches (C24.4): pull requests only restore them; a weekly or manual
+      # Caches (C24.4): pull requests only restore them; a daily or manual
       # full run restores none, builds from scratch and, once its builds and tests pass, saves fresh
       # ones. Keys: runner image, toolchain, lockfile hashes and the cargo
       # config that could carry rustflags (this workflow sets none), then the
@@ -187,13 +187,13 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode changed -Base %CI_BASE% -Head %CI_HEAD% -AppBuild debug
 
       # C24.4b: ci.ps1 writes build_ok=true once the builds and tests passed, before the dependency checks.
-      - name: Run CI checks (weekly or manual, full, release app build, no cache restored)
+      - name: Run CI checks (daily or manual, full, release app build, no cache restored)
         id: full
-        if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * 1')) && steps.daily.outputs.skip != 'true'
+        if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * *')) && steps.daily.outputs.skip != 'true'
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode full -AppBuild release
 
-      # Launcher L13, LC3: the baseline is the last passing weekly full run's commit; when it can't be read it stays empty and the tests run (fail closed).
+      # Launcher L13, LC3: the baseline is the last passing daily or weekly full run's commit (C24.24); when it can't be read it stays empty and the tests run (fail closed).
       - name: Find the launcher baseline
         id: launcher-base
         if: steps.full.outcome == 'success'
@@ -208,7 +208,7 @@ jobs:
             $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=schedule&status=success&branch=main&per_page=100"
             $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
             $runs = Invoke-RestMethod -UseBasicParsing -Uri $uri -Headers $headers
-            $full = @($runs.workflow_runs | Where-Object { $_.display_title -ceq 'CI weekly full run' })
+            $full = @($runs.workflow_runs | Where-Object { $_.display_title -ceq 'CI daily full run' -or $_.display_title -ceq 'CI weekly full run' })
             if ($full.Count -gt 0) { $base = "$($full[0].head_sha)" }
           }
           catch { Write-Host "Could not read earlier runs, so the launcher tests run: $($_.Exception.Message)" }
@@ -216,7 +216,7 @@ jobs:
           [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "sha=$base`n")
 
       # Launcher L13, LA2 to LA5: installs, updates and uninstalls svapna for real, only after the full run passed and only when launcher files changed.
-      - name: Run the launcher install tests (weekly or manual, when launcher files changed)
+      - name: Run the launcher install tests (daily or manual, when launcher files changed)
         if: steps.full.outcome == 'success'
         shell: powershell
         env:
@@ -228,8 +228,8 @@ jobs:
           & powershell @ciArgs
           exit $LASTEXITCODE
 
-      - name: Run CI checks (daily advisories, or weekly with the full run skipped)
-        if: github.event_name == 'schedule' && (github.event.schedule != '11 18 * * 1' || steps.daily.outputs.skip == 'true')
+      - name: Run CI checks (daily advisories, or the daily full run skipped)
+        if: github.event_name == 'schedule' && (github.event.schedule != '11 18 * * *' || steps.daily.outputs.skip == 'true')
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode advisories
 
@@ -284,7 +284,7 @@ jobs:
     needs: ci
     if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success' }}
     runs-on: windows-2025-vs2026
-    # Read access finds the last successful weekly full run and the pull requests merged since (C24.9, C24.15).
+    # Read access finds the last successful daily or weekly full run and the pull requests merged since (C24.9, C24.24).
     permissions:
       issues: write
       actions: read
@@ -304,12 +304,12 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $title = 'Daily CI run failed'
           $body = "The $env:RUN_KIND on main ended with ``$env:RESULT``: $env:RUN_URL"
-          $merged = 'unknown: the last successful weekly full run or the commits since it could not be read'
+          $merged = 'unknown: the last successful daily or weekly full run or the commits since it could not be read'
           try {
             # Filtered here, not in --jq: Windows PowerShell 5.1 splits a native argument at its inner double quotes.
             $runs = gh run list --workflow $env:WORKFLOW --event schedule --status success --branch main --limit 100 --json headSha,displayTitle
-            $last = if ($LASTEXITCODE -eq 0) { "$(@(($runs | Out-String | ConvertFrom-Json) | Where-Object { $_.displayTitle -ceq 'CI weekly full run' } | ForEach-Object { $_.headSha }) | Select-Object -First 1)" } else { '' }
-            if ($LASTEXITCODE -eq 0 -and -not "$last".Trim()) { $merged = 'unknown: no successful weekly full run found' }
+            $last = if ($LASTEXITCODE -eq 0) { "$(@(($runs | Out-String | ConvertFrom-Json) | Where-Object { $_.displayTitle -ceq 'CI daily full run' -or $_.displayTitle -ceq 'CI weekly full run' } | ForEach-Object { $_.headSha }) | Select-Object -First 1)" } else { '' }
+            if ($LASTEXITCODE -eq 0 -and -not "$last".Trim()) { $merged = 'unknown: no successful daily or weekly full run found' }
             elseif ($LASTEXITCODE -eq 0) {
               $msgs = gh api "repos/$env:GH_REPO/compare/$("$last".Trim())...$env:HEAD_SHA" --paginate --jq '.commits[].commit.message | @json'
               if ($LASTEXITCODE -eq 0) {
@@ -319,7 +319,7 @@ jobs:
             }
           }
           catch { Write-Host "could not list the merged pull requests: $($_.Exception.Message)" }
-          $body += "`n`nPull requests merged since the last successful weekly full run: $merged"
+          $body += "`n`nPull requests merged since the last successful daily or weekly full run: $merged"
           $json = gh issue list --state open --author 'github-actions[bot]' --json number,title --limit 100
           if ($LASTEXITCODE -ne 0) { throw "gh issue list failed (exit code $LASTEXITCODE)." }
           $open = @(($json | Out-String | ConvertFrom-Json) | Where-Object { $_.title -ceq $title })
