@@ -110,13 +110,14 @@ impl Timestamp {
 
 /// Whether a header line `v = <digits>` names a version above 1, whatever else is wrong with the file (F1, R12).
 pub(crate) fn is_newer(file: &[u8]) -> bool {
-    for (n, line) in file.split(|b| *b == b'\n').enumerate() {
+    let mut opened = false;
+    for line in file.split(|b| *b == b'\n') {
         let line = line.trim_ascii_end();
         if line == b"+++" {
-            if n == 0 {
-                continue;
+            if opened {
+                return false;
             }
-            return false;
+            opened = true;
         }
         if let Some(version) = line.strip_prefix(b"v = ")
             && version.iter().all(u8::is_ascii_digit)

@@ -32,6 +32,10 @@ const MAX_ENTRIES: usize = 100_000;
 const MAX_ODD_NAME: usize = 1024;
 /// How many commits' trees are kept.
 const KEPT_TREES: usize = 8;
+/// How many commits' roots and how many folders are kept from reads of single files, and the largest folder kept.
+const KEPT_ROOTS: usize = 64;
+const KEPT_FOLDERS: usize = 32;
+const MAX_KEPT_FOLDER: usize = 1024 * 1024;
 /// How often one read has `config` written again before it gives up (G5 check 5).
 const MAX_REWRITES: usize = 3;
 
@@ -118,6 +122,36 @@ fn no_file(path: &MemoryPath, odd: bool) -> MemoryError {
     }
 }
 
+/// The last few things read, each already checked against its id.
+struct Kept<K, V> {
+    most: usize,
+    items: VecDeque<(K, V)>,
+}
+
+impl<K: Copy + PartialEq, V: Clone> Kept<K, V> {
+    fn new(most: usize) -> Self {
+        Self {
+            most,
+            items: VecDeque::new(),
+        }
+    }
+
+    fn get(&self, key: K) -> Option<V> {
+        let found = self.items.iter().find(|(k, _)| *k == key);
+        found.map(|(_, value)| value.clone())
+    }
+
+    fn keep(&mut self, key: K, value: V) {
+        if self.get(key).is_some() {
+            return;
+        }
+        if self.items.len() == self.most {
+            self.items.pop_front();
+        }
+        self.items.push_back((key, value));
+    }
+}
+
 /// Reads memory, and nothing else (I8). Every read takes a deadline and leaves the reader working when it is given up (I3).
 pub struct MemoryReader {
     home: PathBuf,
@@ -125,7 +159,9 @@ pub struct MemoryReader {
     lock: RepoLock,
     state: Arc<StateCell>,
     worker: Worker,
-    trees: Mutex<VecDeque<(CommitId, Arc<Tree>)>>,
+    trees: Mutex<Kept<CommitId, Arc<Tree>>>,
+    roots: Mutex<Kept<CommitId, Hash>>,
+    folders: Mutex<Kept<Hash, Arc<[u8]>>>,
     live_read: Mutex<Option<CommitId>>,
     trusted_line: Mutex<HashMap<CommitId, Option<CommitId>>>,
 }
@@ -150,7 +186,9 @@ impl MemoryReader {
             git,
             lock,
             state,
-            trees: Mutex::default(),
+            trees: Mutex::new(Kept::new(KEPT_TREES)),
+            roots: Mutex::new(Kept::new(KEPT_ROOTS)),
+            folders: Mutex::new(Kept::new(KEPT_FOLDERS)),
             live_read: Mutex::default(),
             trusted_line: Mutex::default(),
         }
@@ -191,11 +229,7 @@ impl MemoryReader {
         }
         let tree = Arc::new(walk(&mut job, commit)?);
         if tree.outline.is_none() {
-            let mut trees = locked(&self.trees);
-            if trees.len() == KEPT_TREES {
-                trees.pop_front();
-            }
-            trees.push_back((commit, Arc::clone(&tree)));
+            locked(&self.trees).keep(commit, Arc::clone(&tree));
         }
         Ok(tree)
     }
@@ -261,9 +295,9 @@ impl MemoryReader {
         let blob = if let Some(tree) = self.kept_tree(commit) {
             tree.find(path)?
         } else {
-            let found = job.commit(commit);
-            let found = found.map_err(|fault| job.commit_error(commit, fault))?;
-            find_file(&mut job, found.tree, path)?
+            let root = job.root(commit);
+            let root = root.map_err(|fault| job.commit_error(commit, fault))?;
+            find_file(&mut job, root, path)?
         };
         job.object(blob, ObjectKind::Blob)
             .map_err(|fault| job.path_error(path.as_str(), fault))
@@ -280,10 +314,7 @@ impl MemoryReader {
     }
 
     fn kept_tree(&self, commit: CommitId) -> Option<Arc<Tree>> {
-        locked(&self.trees)
-            .iter()
-            .find(|(id, _)| *id == commit)
-            .map(|(_, tree)| Arc::clone(tree))
+        locked(&self.trees).get(commit)
     }
 
     /// A read of `commit`, with E2's and E5's rules for what that commit is.
@@ -409,7 +440,7 @@ fn find_file(job: &mut Job<'_>, root: Hash, path: &MemoryPath) -> Result<Hash, M
     while let Some(name) = names.next() {
         let last = names.peek().is_none();
         let bytes = job
-            .object(id, ObjectKind::Tree)
+            .folder(id)
             .map_err(|fault| job.path_error(folder, fault))?;
         let mut found = None;
         let mut odd = false;
