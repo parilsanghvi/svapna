@@ -600,6 +600,7 @@ Every [I] dmn and [P] case also checks:
   - A chat in `auto`, switched to Ask during the copy: the install runs (mode read just before launch).
   - A chat in `auto` with the config `changedOutside`: `notRun` with `configHeld`, not `autoPending`.
 - Runs: [I].
+- As automated since PR3 (test agent, 21 Dec): U1 lifts `autoPending`, so in the first two rows the install now runs, with G1's variables; the third runs without them, and the held row is unchanged.
 
 **T-O2-58 After PR3, an Auto install gets the credential reset and no judge**
 - Verifies: U1, U2, N5, A3 G1, Z5, P3 (`autoPending` readable), O2-A18.
@@ -612,12 +613,12 @@ Every [I] dmn and [P] case also checks:
 - Setup: [I] dmn, git, GB. A project with config `defaultMode = "auto"`, a build without O8. `CFG(-; INST-ENV)`.
 - Expected: a new chat's mode is `ask`; its install runs with no G1 variables.
 - Runs: [I].
-- As automated (test agent, 21 Dec): O8 is merged, so no build without it is left to test. With O8, a config with no `defaultMode` starts the new chat in Auto, and its install is `notRun` with `autoPending` (U4). Set to Ask before the install starts, it runs with no G1 variables. Set to Ask and back to Auto, it is `autoPending` again. Automated with T-O2-57's rows.
+- As automated (test agent, 21 Dec): O8 is merged, so no build without it is left to test. With O8, `defaultMode = "auto"` starts the new chat in Auto, so its install has G1's variables (U1). Set to Ask before the install starts, it has none; set to Ask and back to Auto, it has them. Automated with T-O2-57's rows.
 
 **T-O2-60 PR3's order**
 - Verifies: U4, N10, PR3, plan "The notice before Auto paths".
 - [R] PR3 is merged after O8's bump-and-copy PR or in one stack with it; its description says so.
-- [S] In the PR3 build, `AUTO_NOTICE_VERSION` is higher than at PR2's merge base and the notice text in `app/src/model/copy.ts` names the install (O8's line).
+- [S] In the PR3 build, `AUTO_NOTICE_VERSION` is 2 or later (O8's bump, which merged before PR2) and the notice text in `app/src/model/copy.ts` names the install (O8's line).
 - Runs: [R] + [S].
 
 ---
@@ -723,11 +724,13 @@ Not automated in PR1:
 
 PR2: the library's install in `crates/agent/tests/o2/` (`j_run.rs`, `k_commit.rs`, `l_recover.rs`); the daemon's in `crates/daemon/tests/o2/` (`c_install.rs`, `d_commits.rs`, `e_killed.rs`); the wire and the record beside PR1's.
 
-Not automated in PR2:
+PR3: `j_run.rs` (T-O2-57, 58), `c_install.rs` (T-O2-57 to 59) and `s_static.rs` (T-O2-60). A record that holds `autoPending` is read back in store `p1_2` (`t61_install_fields`).
+
+Not automated in PR2 and PR3:
 
 - T-O2-29's row with no shell known at daemon start (see the case).
 - T-O2-55's kill in the middle of a delete: the start-up sweep of `pending-delete.json` is P2.2 Y9's, tested there; the install adds nothing to it.
-- T-O2-58 and T-O2-60 are PR3's.
+- T-O2-60's review row.
 - T-O2-65's and T-O2-69's review rows.
 
 ## Count

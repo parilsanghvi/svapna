@@ -1,4 +1,4 @@
-//! Running the install: when, where, with what, its outcomes and what is recorded: T-O2-27 to 34, 57, 61, 62, library half (J, D4, U4).
+//! Running the install: when, where, with what, its outcomes and what is recorded: T-O2-27 to 34, 57, 58, 61, 62, library half (J, D4, U1).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -295,9 +295,9 @@ fn t33_could_not_start() {
     w.no_command_stored();
 }
 
-/// T-O2-05, 57: nothing runs and nothing is logged while the config is unaccepted, or the chat is in Auto; an unaccepted config is the reason that counts (F2, U4).
+/// T-O2-05, 57: nothing runs and nothing is logged while the config is unaccepted, in Auto as in Ask (F2, U4).
 #[test]
-fn t57_not_run() {
+fn t57_held_config() {
     let w = W::new("t57");
     let command = w.script("never", "");
     let ok = installing(&[], &command);
@@ -310,17 +310,17 @@ fn t57_not_run() {
         current: None,
         ..ok.clone()
     };
-    for (view, mode, reason) in [
-        (&ok, ChatMode::Auto, InstallReason::AutoPending),
-        (&changed, ChatMode::Ask, InstallReason::ConfigHeld),
-        (&changed, ChatMode::Auto, InstallReason::ConfigHeld),
-        (&unreadable, ChatMode::Ask, InstallReason::ConfigHeld),
+    for (view, mode) in [
+        (&changed, ChatMode::Ask),
+        (&changed, ChatMode::Auto),
+        (&unreadable, ChatMode::Ask),
+        (&unreadable, ChatMode::Auto),
     ] {
         let rig = Rig::new();
         rig.mode.set(mode);
         let done = rig.run(&w, view);
         let result = done.ended(READY, InstallOutcome::NotRun);
-        assert_eq!(result.reason, Some(reason));
+        assert_eq!(result.reason, Some(InstallReason::ConfigHeld));
         assert_eq!(w.install_log(&done.chat).len(), 0);
         assert_eq!(w.file(&done.chat)["v"], 2);
         assert_eq!(rig.seen.borrow().len(), 1, "no installing stage");
@@ -328,14 +328,18 @@ fn t57_not_run() {
     assert_eq!(w.starts().len(), 0);
 }
 
-/// T-O2-57: the mode that counts is the one just before the launch, whatever it was when the clone was started (U1, U4).
+/// T-O2-57, 58: in Auto the install gets G1's three variables and in Ask none; the mode that counts is the one just before the launch, whatever it was when the clone was started (U1).
 #[test]
-fn t57_mode_read_last() {
-    let w = W::new("t57m");
-    let command = w.script("ran", "");
-    for (before, after, ran) in [
-        (ChatMode::Ask, ChatMode::Auto, false),
-        (ChatMode::Auto, ChatMode::Ask, true),
+fn t58_mode_read_last() {
+    let w = W::new("t58m");
+    let command = w.script(
+        "ran",
+        "env | grep -E '^GIT_CONFIG_(COUNT|KEY|VALUE)' | sort > \"$SIG/login\"\ntrue",
+    );
+    let off = "GIT_CONFIG_COUNT=1\nGIT_CONFIG_KEY_0=credential.helper\nGIT_CONFIG_VALUE_0=\n";
+    for (before, after, login) in [
+        (ChatMode::Ask, ChatMode::Auto, off),
+        (ChatMode::Auto, ChatMode::Ask, ""),
     ] {
         let rig = std::rc::Rc::new(Rig::new());
         rig.mode.set(before);
@@ -346,9 +350,14 @@ fn t57_mode_read_last() {
         })));
         let done = rig.run(&w, &installing(&[".env"], &command));
         seams::set_ignored_copy_fault(None);
-        assert_eq!(done.install().outcome == InstallOutcome::Passed, ran);
+        done.ended(READY, InstallOutcome::Passed);
+        let seen = read(&w.sig().join("login"));
+        assert_eq!(String::from_utf8_lossy(&seen), login, "{after:?}");
+        let asked = rig.asked.borrow();
+        assert_eq!(asked.iter().filter(|a| **a == "mode").count(), 1);
+        assert_eq!(asked.last(), Some(&"mode"));
     }
-    assert_eq!(w.starts(), ["ran"]);
+    assert_eq!(w.starts(), ["ran", "ran"]);
 }
 
 /// T-O2-52: a Stop ends the install's processes within a second; best of three (R1, P2.3 K1).
@@ -479,4 +488,82 @@ fn o2_env_child() {
     }
     w.no_command_stored();
     println!("O2-ENV-CHILD-RAN");
+}
+
+const LOGIN_CHILD: &str = "SVAPNA_O2_LOGIN_CHILD";
+
+/// A local server that answers every request 401 with a Basic challenge.
+fn asks_for_login() -> u16 {
+    use std::io::{BufRead as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+    let port = listener.local_addr().expect("address").port();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let head = std::io::BufReader::new(stream.try_clone().expect("stream"));
+            let _ = head
+                .lines()
+                .find(|l| l.as_ref().map_or(true, String::is_empty));
+            let _ = stream.write_all(b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"o2\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
+    });
+    port
+}
+
+/// T-O2-58: git asks the user's credential helper for an install in Ask and never for one in Auto; run in a process whose git config names a stand-in helper (U1, A3 G1).
+#[test]
+fn t58_git_login() {
+    let root = crate::fixture::Root::new("o2-t58-git");
+    let calls = root.path.join("helper.log");
+    let helper = format!("\"!f() {{ echo called >> '{}'; }}; f\"", posix(&calls));
+    let config = |name: &str, helper: &str| {
+        let text = format!("[credential]\n\thelper = {helper}\n");
+        put(&root.path, name, text)
+    };
+    let exe = std::env::current_exe().expect("exe");
+    let out = std::process::Command::new(exe)
+        .args([
+            "--exact",
+            "j_run::o2_login_child",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env(LOGIN_CHILD, &calls)
+        .env("GIT_CONFIG_SYSTEM", config("system.gitconfig", ""))
+        .env("GIT_CONFIG_GLOBAL", config("global.gitconfig", &helper))
+        .env("NO_PROXY", "127.0.0.1")
+        .env("no_proxy", "127.0.0.1")
+        .output()
+        .expect("the child");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{text}\n{err}");
+    assert!(text.contains("O2-LOGIN-CHILD-RAN"), "{text}");
+}
+
+/// The process [`t58_git_login`] starts.
+#[test]
+#[ignore = "started by t58_git_login"]
+fn o2_login_child() {
+    let Some(calls) = std::env::var_os(LOGIN_CHILD) else {
+        return;
+    };
+    let w = W::new("t58");
+    let url = format!("http://127.0.0.1:{}/r", asks_for_login());
+    let command = w.script(
+        "login",
+        &format!("echo half > half.txt\ngit ls-remote {url}"),
+    );
+    for (mode, asked) in [(ChatMode::Auto, 0), (ChatMode::Ask, 1)] {
+        let rig = Rig::new();
+        rig.mode.set(mode);
+        let done = rig.run(&w, &installing(&[], &command));
+        let result = done.ended(READY, InstallOutcome::Failed);
+        assert_eq!(Done::listed(&result.reset), ["half.txt added"]);
+        let log = w.install_log(&done.chat);
+        let output = log[0]["output"].as_str().expect("output");
+        assert!(output.contains("could not read Username"), "{output}");
+        let text = std::fs::read_to_string(&calls).unwrap_or_default();
+        assert_eq!(text.lines().count(), asked, "{mode:?}");
+    }
+    println!("O2-LOGIN-CHILD-RAN");
 }

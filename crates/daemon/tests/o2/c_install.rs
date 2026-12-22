@@ -1,4 +1,4 @@
-//! The install through the daemon: T-O2-27, 29, 31, 32, 34 to 36, 52, 53, 55 to 57, 59, 66, 67, daemon half (J, P1, P5, R, U).
+//! The install through the daemon: T-O2-27, 29, 31, 32, 34 to 36, 52, 53, 55 to 59, 66, 67, daemon half (J, P1, P5, R, U).
 
 use std::time::{Duration, Instant};
 
@@ -289,7 +289,7 @@ async fn t55_delete_and_quit() {
     nothing_leaked(d.home());
 }
 
-/// T-O2-05, 57, 59: an unaccepted config runs nothing, then or once accepted; a chat in Auto when the install would start doesn't run it, one back in Ask by then does, and a new chat starts in Ask whatever the config's default (F2, U1, U3, U4).
+/// T-O2-05, 57 to 59: an unaccepted config runs nothing, then or once accepted, in a chat that starts in Auto too; an accepted one runs in either mode, with git's login off only when the chat is in Auto as the install starts (F2, U1, U3).
 #[tokio::test]
 async fn t57_held_and_auto() {
     let w = world("t57");
@@ -302,10 +302,8 @@ async fn t57_held_and_auto() {
     let p = first.project.clone();
     let r = crate::ha3::ack(&mut c, &p).await;
     assert_eq!(r["result"], json!({}), "{r}");
-    let command = s.script("env", "env > \"$SIG/env\"");
-    let text =
-        installing(&["t-a/"], &command).replacen("v = 1\n", "v = 1\ndefaultMode = \"auto\"\n", 1);
-    edit(&d, &p, &text);
+    let command = s.script("env", LOGIN);
+    edit(&d, &p, &in_auto(&installing(&["t-a/"], &command)));
     let held = Chat::new(&mut c, &w.repo).await;
     assert_eq!(outcome(&held.note), ("notRun", Some("configHeld")));
     acknowledge(&d, &mut c, &p).await;
@@ -314,10 +312,10 @@ async fn t57_held_and_auto() {
     assert_eq!(s.starts().len(), 0);
     assert_eq!(install_log(&d.log(&held.id)).len(), 0);
 
-    for (modes, want) in [
-        (&[][..], ("notRun", Some("autoPending"))),
-        (&["ask"], ("passed", None)),
-        (&["ask", "auto"], ("notRun", Some("autoPending"))),
+    for (modes, login) in [
+        (&[][..], LOGIN_OFF),
+        (&["ask"], ""),
+        (&["ask", "auto"], LOGIN_OFF),
     ] {
         let lock = crate::b_stop::lock(&w.repo.join("t-a/2"));
         let (id, _) = new_chat(&mut c, &w.repo).await;
@@ -331,11 +329,69 @@ async fn t57_held_and_auto() {
         drop(lock);
         let note = notes(&mut c, &id).await.pop().expect("a note");
         assert_eq!(note["state"], "ready");
-        assert_eq!(outcome(&note), want, "{modes:?}");
-        let logged = usize::from(want.0 == "passed");
-        assert_eq!(install_log(&d.log(&id)).len(), logged);
+        assert_eq!(outcome(&note), ("passed", None), "{modes:?}");
+        assert_eq!(install_log(&d.log(&id)).len(), 1);
+        assert_eq!(s.login(), login, "{modes:?}");
     }
-    assert_eq!(s.starts(), ["env"]);
-    let env = std::fs::read_to_string(s.sig("env")).expect("env");
-    assert!(!env.contains("GIT_CONFIG_COUNT"), "{env}");
+    assert_eq!(s.starts(), ["env"; 3]);
+}
+
+/// T-O2-58: in Auto, degraded or not, the install runs with git's login off, a switch to Ask while it runs changes nothing, and neither the engine nor the judge is asked; so too for a clone made at an Auto chat's next message (U1 to U3, N5).
+#[tokio::test]
+async fn t58_auto_without_the_judge() {
+    use crate::ha3::{A, World, ack, info, set_mode};
+    for elevated in [false, true] {
+        let label = if elevated { "o2t58e" } else { "o2t58" };
+        let w = World::new(label);
+        let s = Scripts::new(&w.root.path);
+        let opts = crate::ha3::Opts {
+            elevated: Some(elevated),
+            ..crate::ha3::Opts::default()
+        };
+        let a = A::start(&w, label, &opts);
+        let mut c = a.ready().await;
+        let old = Chat::new(&mut c, &w.repo).await;
+        ack(&mut c, &old.project).await;
+        let command = s.script("env", &format!("{WAIT}\n{LOGIN}"));
+        let config = in_auto(&installing(&[], &command));
+        accept(&a, &mut c, &old.project, &config).await;
+
+        let (id, _) = new_chat(&mut c, &w.repo).await;
+        s.reached("started").await;
+        let (chat, _) = info(&mut c, &id).await;
+        assert_eq!(chat["mode"], "auto");
+        let r = set_mode(&mut c, &id, "ask").await;
+        assert_eq!(r["result"], json!({}), "{r}");
+        s.go();
+        let note = notes(&mut c, &id).await.pop().expect("a note");
+        assert_eq!(outcome(&note), ("passed", None));
+        assert_eq!(s.login(), LOGIN_OFF);
+
+        std::fs::remove_dir_all(old.clone()).expect("remove the clone");
+        std::fs::remove_file(a.chat_dir(&old.id).join("workspace.json")).expect("the record");
+        std::fs::remove_file(s.sig("login")).expect("the last one");
+        let r = set_mode(&mut c, &old.id, "auto").await;
+        assert_eq!(r["result"], json!({}), "{r}");
+        a.tt.push(say("ok"));
+        a.run(&mut c, &old.id, "hi").await;
+        assert_eq!(old.record(&a)["install"]["outcome"], "passed");
+        let (chat, _) = info(&mut c, &old.id).await;
+        let causes = if elevated {
+            json!(["elevated"])
+        } else {
+            json!([])
+        };
+        assert_eq!(
+            (&chat["mode"], &chat["autoDegraded"]),
+            (&json!("auto"), &causes)
+        );
+        assert_eq!(s.login(), LOGIN_OFF);
+
+        assert_eq!((a.fj.calls(), a.engine_calls().len()), (0, 0));
+        for chat in [&id, &old.id] {
+            let kept = [a.log(chat), a.messages(chat)].concat();
+            assert!(kept.iter().all(|r| r["type"] != "autoVerdict"), "{kept:?}");
+        }
+        assert_eq!(s.starts(), ["env", "env"]);
+    }
 }
