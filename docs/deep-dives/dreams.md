@@ -81,7 +81,7 @@ Web pages, MCP results, command output, pasted text and repo text never support 
 
 **What this does and doesn't guarantee.** Code guarantees that a typed quote exists. Whether the quote means what the claim says, and whether plain words describe a command, is the validator's judgement. The golden set measures that with traps; it isn't proved.
 
-**Kept out:** decisions about the product being built, one-time or time-limited permissions, moods and presence, private facts about people, anything the harness already supplies (time, OS, paths), secrets, and anything the repo already says. Also kept out: anything that would let the agent do more without asking, such as merge, push, delete or spend (Paril, 22 Dec, after D0). A rule about how the agent works in the project isn't a product decision.
+**Kept out:** decisions about the product being built, one-time or time-limited permissions, moods and presence, private facts about people, anything the harness already supplies (time, OS, paths), secrets, and anything the repo already says. A rule about how the agent works in the project or on this PC isn't a product decision, so it can be kept (Paril, 22 Dec, after D0). What to do with a learning that lets the agent do more without asking (merge, push, delete, spend) is *open* (section 17).
 
 **One stated instruction is enough** only when the validator confirms the typed quote is a standing rule. Otherwise it is a preference and needs a second source.
 
@@ -431,7 +431,9 @@ Run on 22 Dec 2026 on `gemini-helium`: 12 learnings from the November spike that
 - **The short chat input is enough.** On two chats it gave every learning the full transcript gave, plus one more each time, for $0.03 instead of $0.14 and $0.28. It missed one agent mistake that only the tool log showed.
 - **Costs:** $0.04 a debate, $0.04 to group 56 observations. The provider's cache saved nothing on any call.
 
-**Paril decided on 22 Dec 2026:** add "not yet"; keep decisions about svapna itself out of memory in V2.5; never learn anything that widens what the agent may do without asking.
+**Paril decided on 22 Dec 2026:** add "not yet"; keep decisions about svapna itself out of memory in V2.5. Learning 9 (Git Bash first, PowerShell as fallback) is about how the agent runs things on the local PC, so it is a working rule and may stay; learning 2 (resume after a restart) belongs in the docs.
+
+**Open:** a learning that lets the agent do more without asking, such as merge, push, delete or spend. Paril doesn't want it ruled out completely: it shouldn't feel too restrictive, and the agent must not become reckless. Options are being prepared.
 
 **Settled by Fable, open to veto:** a reply is always shown with the agent's full question; the reason codes tell "one-time" from "not shown lasting"; a rewrite that changes the subject is a reject; the stop rule compares what the pipeline would do (stored, waiting, rejected); the prompts are not tuned to the first 12.
 
