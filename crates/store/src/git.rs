@@ -13,8 +13,11 @@ use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
 use svapna_winsys::registry::{RegistryHive, read_string};
 
 pub mod checkout_guard;
+mod config_text;
+pub mod local_data;
 mod memory_guard;
 pub mod modes;
+mod pack_names;
 pub mod run;
 pub mod session;
 
