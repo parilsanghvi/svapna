@@ -1,6 +1,6 @@
 # Deep dive: V2.5 dreams
 
-**Status:** approved plan except Q2, 22 Dec 2026, issue #141. Reviewed by Fable, then by Antigravity (Gemini Neon), whose findings Fable triaged. Antigravity then read the final version once more, after Paril's answers; those fixes are marked "final read" in section 13. Fixes are applied and listed in section 13. Paril read the decisions on 22 Dec 2026 and accepted the recommendations in section 12, except Q2, which they marked for change and which is open. No veto on section 13. No code yet: each package still gets its spec.
+**Status:** approved plan, 22 Dec 2026, issue #141. Reviewed by Fable, then by Antigravity (Gemini Neon), whose findings Fable triaged. Antigravity then read the final version once more, after Paril's answers; those fixes are marked "final read" in section 13. Fixes are applied and listed in section 13. Paril read the decisions on 22 Dec 2026 and accepted the recommendations in section 12, except Q2, where they chose option (d). No veto on section 13. No code yet: each package still gets its spec.
 
 **Scope:** the overnight job that reads svapna's chats and writes memory: what it reads and extracts, provenance, merging and debate, the probation bench and promotion, the atomic write, scores and decay, regression response, the pending list, the morning note, traces and the golden set. It answers architecture open questions 1, 2 (rest), 5, 11, 13 to 18 and 20 (19 waits with Q12), and N6, N7, N9, N10 (reward), N11, N13 to N16, plus what V2.4 left for V2.5. It is a plan: no code, no spec.
 
@@ -58,6 +58,7 @@ The zero-token steps run even with no budget left. If the budget runs out in 2, 
 
 - Every user message past the watermark, typed and pasted spans marked.
 - The agent's visible reply before each user message, and its closing message per task, capped.
+- Answers to choice cards, with the question and the option picked. Permission, review and consent cards are left out.
 - One facts line per task: outcome so far, gate runs and failures, tool calls that failed twice or more, loop-guard stops, whether the user discarded, sent back or changed the result, which memories were shown, opened and declared, and which earlier task's lines this one overlapped while that task's window was open.
 - Title, summary and hint of only the memories that chat's tasks were shown, opened or declared. Everything else is matched in Stage B.
 - No tool log, unless D0 shows that leaving it out loses something.
@@ -71,6 +72,7 @@ Onboarding runs are not dream input. The onboarding preferences box is.
 | A claim that... | needs |
 |---|---|
 | is a preference, behaviour, instruction or project convention | a quote of text the user typed |
+| is supported by a reply or card answer (preferences only, project scope) | the user's reply and the agent's question just before it, or the card's id and chosen option; plus one typed source of the same preference (Q2) |
 | is an AI failure | a fact the harness recorded, or a typed correction. It says what went wrong; a remedy that reads as a rule needs typed text |
 | is a project pointer | a file on the project's default branch. It gives the place and a hint, never a rule |
 | holds a command, whatever its kind | the same command, word for word, in typed text |
@@ -114,7 +116,7 @@ Web pages, MCP results, command output, pasted text and repo text never support 
 |---|---|---|
 | Label window | 3 days, at most 14 calendar days | a deleted chat's task records go after 30 calendar days |
 | Sources: explicit instruction | 1 | decided |
-| Sources: preference not stated as a rule, AI failure | 2, in different tasks | "only repeats" is what worked by hand |
+| Sources: preference not stated as a rule, AI failure | 2, in different tasks | "only repeats" is what worked by hand. For a preference, one of them may be a reply (Q2) |
 | Sources: convention, pointer | 2 tasks where it mattered | "mattered" is the model's word, checked only by its citation |
 | Sources: behaviour | 4, over at least 5 days | "confirmed over time" |
 | Candidate expiry | 20 days | |
@@ -164,11 +166,12 @@ Web pages, MCP results, command output, pasted text and repo text never support 
 - Dream prompts hold text from repos and tools. The model has no tools and returns bounded JSON, and code checks every id, quote and scope. What remains is a planted text that persuades both the advocate and the validator that an unrelated typed quote supports it (§5).
 - Attribution can be steered the same way, so penalties need the memory to have been in front of the agent, and two tasks.
 - Stage A and debates run per project. Secrets are checked before anything is stored, traces included. When the user adds a secret pattern later, live memories that hold it are flagged in the note.
+- A "yes" answers words the agent wrote, and repo text can steer those words. So a reply counts once at most, never without a typed source of the same preference, and the agent's question never reaches a later prompt outside the dream.
 - Git arguments from model-written fields follow V2.4's R4. Reading the user's checkout is read only, with the hardened git rules (#187). Code references name commits in the user's checkout, not the chat's clone.
 
 ## 12. Decisions
 
-**Decided:** Paril accepted the recommendations below on 22 Dec 2026, except Q2, which is open.
+**Decided:** Paril accepted the recommendations below on 22 Dec 2026, except Q2, where they chose option (d).
 
 The planner and Fable recommend the same on every question. Where a reviewer pushed a different way, it says so.
 
@@ -184,8 +187,9 @@ The planner and Fable recommend the same on every question. Where a reviewer pus
 - (a) Never evidence in V2.5. The trace counts them, so the trial shows what is lost.
 - (b) Evidence for a preference, stored with the question and marked as a reply. Never an instruction, a command or a user memory. Changes §6 ("must cite text the user typed").
 - (c) The same as if the user had typed the whole sentence.
-- **Recommendation: (a).** The first draft said (b), because short replies carried real signal in the hand-run dreams. Both reviewers preferred (a): under (b) an agent steered by repo text can get a rule in with two "yes" answers, and (a) can be widened later.
-- **Open.** Paril marked this for change: a "yes" is the user agreeing, so it should count. Proposed middle option (d): a reply or card answer counts as one supporting source for a preference, stored with its question; at least one other source must be text the user typed; it never creates an instruction, a command or a user memory. If (d) is chosen, S21 regains a reply source and §6 of the architecture changes.
+- (d) A reply or card answer counts as one supporting source for a preference, stored with its question. At least one other source must be text the user typed. It never creates an instruction, a command or a user memory.
+- **Recommended: (a).** The first draft said (b), because short replies carried real signal in the hand-run dreams. Both reviewers preferred (a): under (b) an agent steered by repo text can get a rule in with two "yes" answers, and (a) can be widened later.
+- **Decided: (d), Paril, 22 Dec 2026.** A "yes" is the user agreeing, so it counts. Antigravity checked (d) once and found it buildable and acceptably safe with the limits in S35 to S39. Fable has not reviewed those limits.
 
 **Q3. What counts as a correction.** Decided for v1: the next task touching the same file, or a later user edit seen in git. Any follow-up in the same file then marks good work as corrected, and this number drives the regression numbers.
 - (a) Keep the file rule.
@@ -326,7 +330,7 @@ Watching two numbers roughly doubles the wrong blame. The gap: dreams promote mo
 - (c) Not in V2.5. `/remember` and the onboarding box feed the list, and Stage A finds other typed rules that night.
 - **Recommendation: (c),** or (b) if same-day capture without `/remember` matters.
 
-## 13. Settled by the reviewer (Paril accepted S1 to S26 on 22 Dec; S27 to S34 are new and open to veto)
+## 13. Settled by the reviewer (Paril accepted S1 to S26 on 22 Dec; S27 to S39 are new and open to veto; S35 to S39 come from Antigravity, not Fable)
 
 | # | Settled |
 |---|---|
@@ -350,9 +354,9 @@ Watching two numbers roughly doubles the wrong blame. The gap: dreams promote mo
 | S18 | A discard, an abandoned task and an unchecked task give no signal |
 | S19 | Onboarding feeds dreams through the preferences box only, not its transcript. §3 also allows seeds inferred in the session; those are dropped |
 | S20 | The pending list is checked against its source (message or onboarding form) when added and at every start, while the source exists |
-| S21 | Memory format 2: kinds `behavior` and `aiFailure`, an evidence source for harness facts, rejections that keep the summary, a mark on memories the user stated outright; V2.4's checks SC3 and SC5 change to match |
+| S21 | Memory format 2: kinds `behavior` and `aiFailure`, evidence sources for harness facts and for replies (Q2), rejections that keep the summary, a mark on memories the user stated outright; V2.4's checks SC3 and SC5 change to match |
 | S22 | One look per regression window, never nightly peeking |
-| S23 | Golden set: about 20 chats by the separate test author, a third with traps (pasted rules, a hostile README, one-night permissions, a "yes" turned into an instruction, planted blame, a one-project preference widened to every project). Kind, scope and cited message are matched by code, meaning by a model. Learning any trap fails the run |
+| S23 | Golden set: about 20 chats by the separate test author, a third with traps (pasted rules, a hostile README, one-night permissions, a "yes" turned into an instruction, planted blame, a "yes" to two things at once, a one-time "yes", an approved permission card, a one-project preference widened to every project). Kind, scope and cited message are matched by code, meaning by a model. Learning any trap fails the run |
 | S24 | When child chats exist, Stage A reads the parent chat only |
 | S25 | A memory keeps 5 snippets, the ledger the full source list |
 | S26 | If the skeptic's provider has no budget, the skeptic runs on the dream model and the note says so. Only "flex isn't offered for this key" is remembered; three refusals under load mean standard price for that run only |
@@ -364,6 +368,11 @@ Watching two numbers roughly doubles the wrong blame. The gap: dreams promote mo
 | S32 | Final read: a waiting instruction leaves the list on any final outcome |
 | S33 | Final read: at most one source per task |
 | S34 | Final read: the +2 applies only where no gate is configured, never to a skipped one |
+| S35 | Q2 limit: at most one reply per memory, so three sources after a rejection (Q10) means at least two typed ones |
+| S36 | Q2 limit: only an answer about a lasting preference counts, judged by the debate. "Yes, squash this one" doesn't, and permission, review and consent cards never do |
+| S37 | Q2 limit: a bare "no" is not evidence of a preference, a contradiction or a correction |
+| S38 | Q2 limit: on a live memory a reply is kept as a record only. It earns no points, resets no decay and rescues nothing |
+| S39 | Q2 checks: the validator must find that the typed source states the same preference by itself; a reply and typed words in one task are one source; the question is checked for secrets and shown only in the Memory View and the trace |
 
 ## 14. Packages
 
@@ -409,3 +418,4 @@ Watching two numbers roughly doubles the wrong blame. The gap: dreams promote mo
 9. UI call Q-B, the agent's flag (Q24).
 10. §6 conflict steps 1 to 3: the live memory is never reworded, deleted or split; only the incoming one is narrowed (S28, S29).
 11. §6 reward item 4: an abandoned task no longer goes through attribution (S31).
+12. §6 "must cite text the user typed": one reply may support a preference beside typed text (Q2).
