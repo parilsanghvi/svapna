@@ -143,6 +143,7 @@ fn not_ready(reason: ReadOnlyReason) -> &'static str {
     match reason {
         ReadOnlyReason::NotGit => "it isn't a git repo any more",
         ReadOnlyReason::GitMissing => "git wasn't found",
+        ReadOnlyReason::NotLocal => "this project's git data leads somewhere svapna doesn't follow",
         ReadOnlyReason::GitRefused => "git refused it",
         ReadOnlyReason::GitTooOld => "git is older than 2.45.2",
         ReadOnlyReason::MidOperation => {
@@ -509,7 +510,7 @@ pub(crate) fn check(
     }
     if consent != Consent::All {
         let Ok(hooks) = hooks_prefix(&op.git, top, info.paths.as_ref()) else {
-            return Ok(Err(hold_not_ready(not_ready(ReadOnlyReason::GitRefused))));
+            return Ok(Err(hold_not_ready(not_ready(ReadOnlyReason::NotLocal))));
         };
         let risky: Vec<String> = changes
             .iter()
@@ -641,7 +642,7 @@ pub(crate) fn back_up(
             continue;
         };
         let Ok(id) = hash(&op.git, &plan.top, &plan.drivers, &c.path, &copy) else {
-            return Ok(Err(hold_not_ready(not_ready(ReadOnlyReason::GitRefused))));
+            return Ok(Err(hold_not_ready(not_ready(ReadOnlyReason::NotLocal))));
         };
         if id != c.before {
             changed.push(c.path.clone());

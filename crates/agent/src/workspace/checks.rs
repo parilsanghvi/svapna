@@ -149,6 +149,9 @@ pub fn read_only_message(reason: ReadOnlyReason) -> &'static str {
         ReadOnlyReason::GitRefused => {
             "git refused this repo, so svapna can read this folder but not change it."
         }
+        ReadOnlyReason::NotLocal => {
+            "This project's git data leads somewhere svapna doesn't follow, so this chat can only read."
+        }
         ReadOnlyReason::GitTooOld => {
             "svapna needs git 2.45.2 or later to copy this repo; update git, then start a new chat."
         }
@@ -439,6 +442,7 @@ fn start_folder(picked: &Path, top: &Path) -> String {
 fn refused(e: &GitFail, version: &str) -> ReadOnly {
     match e {
         GitFail::Missing => read_only(ReadOnlyReason::GitMissing, Some(version)),
+        GitFail::NotLocal => read_only(ReadOnlyReason::NotLocal, Some(version)),
         _ => read_only(ReadOnlyReason::GitRefused, Some(version)),
     }
 }
@@ -619,7 +623,7 @@ pub(crate) fn check_folder(
     match uses_filters(git, &info, &attribute_paths, cancel, deadline) {
         Ok(false) => Ok(info),
         Ok(true) => Err(read_only(ReadOnlyReason::Filters, Some(&version))),
-        Err(_) => Err(read_only(ReadOnlyReason::GitRefused, Some(&version))),
+        Err(e) => Err(refused(&e, &version)),
     }
 }
 

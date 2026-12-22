@@ -26,7 +26,9 @@ export function readOnlyLine(
 ): string | null {
   switch (state) {
     case "readOnly":
-      return `${WORKSPACE_COPY.readOnly} ${readOnlyCopy(reason)}`;
+      return reason === "notLocal"
+        ? readOnlyCopy(reason)
+        : `${WORKSPACE_COPY.readOnly} ${readOnlyCopy(reason)}`;
     case "failed":
       return WORKSPACE_COPY.failed;
     case "damaged":
