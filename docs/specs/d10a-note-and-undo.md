@@ -21,7 +21,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
 - **NO1 One a run,** written by the run as `note.json` before its commit (D1 C4) and shown only once the run is applied. It holds ids, numbers, fixed words and names, never sentences from a model.
 - **NO2 What it holds,** each part left out when empty:
   - **learned:** memories that went live, with kind and scope;
-  - **being checked:** what is on the bench, and until which day;
+  - **being checked:** what is on the bench, and how many active days it still has to wait;
   - **needs you:** action habits to accept; root full (D3 PL8); reworded files (D3 OPS4); not working and missed (D7 RP1, RP2); pinned or own memories below the line; a conflict; the merge of a user memory (D5 US4); a memory that holds a value now known as a secret;
   - **gone:** deleted, hidden as stale, or left the waiting list, with the reason;
   - **not done:** budget used up, chat parts skipped (D4 RD6), memory on hold, provider refused, skeptic on the same model (S26);

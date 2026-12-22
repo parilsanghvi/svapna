@@ -49,7 +49,7 @@ An item on this list is not a memory (architecture, "nothing enters memory direc
 - **SL5 Escaping.** Each item is one line, through M3's `escape_line`, so an item can't pass for a heading or an instruction from svapna.
 - **SL6 Onboarding chats** never show the slot.
 - **SL7 The Auto judge and the completion judge** never see it, as with memory. An item grants no permission: the permission rules decide every action.
-- **SL8 Action habits** (dreams.md section 17). From the commit in which the validator flags an item as an action habit, or rejects it, the agent no longer sees it. A flagged one comes back only as a memory, once the user has accepted it in the note. Otherwise the list would switch on what Paril decided should wait.
+- **SL8 Action habits** (dreams.md section 17). From the commit in which an item is flagged as an action habit, by the validator or by code (D5 AF7), or is rejected, the agent no longer sees it. A flagged one comes back only as a memory, once the user has accepted it in the note. Otherwise the list would switch on what Paril decided should wait.
 - **SL9 Not for ever without a look.** An item no dream has looked at is shown through day 7, counted in calendar days from `at`, and from day 8 no longer shown to the agent. It stays on the list on screen, marked "not shown to the agent until a dream has checked it". **[Paril, D9-P3]**
 
 ## The words (TX), for Paril's review
