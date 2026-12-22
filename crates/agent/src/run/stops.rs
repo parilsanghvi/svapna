@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use svapna_policy::{
-    Action, KnownRun, Mode, ParseCause, ParseIssue, PathProblem, ReasonKind, RuleSet, Verdict,
-    names_interpreter,
+    Action, KnownRun, Mode, ParseCause, ParseIssue, PathProblem, ReasonKind, RuleSet, ShellReport,
+    Verdict, names_interpreter,
 };
 use svapna_protocol::{
     AutoDegraded, ChatEvent, ChatMode, GateLayerKind, PermissionAnswer, PermissionAnswerResult,
@@ -96,6 +96,19 @@ fn run_files(report: &Verdict, workspace: &str) -> Vec<String> {
 /// Characters no file name can hold, separators and the drive colon aside.
 const NOT_IN_A_NAME: [char; 6] = ['*', '?', '|', '<', '>', '"'];
 
+/// Whether `word` is the first after an interpreter and its options, or after the `run` of `deno` and `bun`: where a script goes.
+fn is_script_word(shell: &ShellReport, word: &str) -> bool {
+    shell.commands.iter().any(|c| {
+        c.words.iter().enumerate().any(|(i, w)| {
+            (w == "run" || names_interpreter(w))
+                && c.words[i + 1..]
+                    .iter()
+                    .find(|w| !w.starts_with('-'))
+                    .is_some_and(|w| w == word)
+        })
+    })
+}
+
 fn untraced(report: &Verdict) -> Vec<Untraced> {
     let refused = report
         .reasons
@@ -110,7 +123,7 @@ fn untraced(report: &Verdict) -> Vec<Untraced> {
             if i.cause == ParseCause::UnresolvablePath
                 && i.detail
                     .as_deref()
-                    .is_some_and(|d| d.contains(NOT_IN_A_NAME)) =>
+                    .is_some_and(|d| d.contains(NOT_IN_A_NAME) && !is_script_word(shell, d)) =>
         {
             false
         }
