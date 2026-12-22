@@ -57,7 +57,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - Memory and Checkout modes also cap every one-shot call's stdout at 16 MiB and its stderr at 64 KiB (proposed defaults). Past a cap the process is killed and the call returns `outputTooLarge`. Clone mode has no cap: its output is read whole, as today (MR21).
   - Memory and Checkout modes also set `LC_ALL=C` and clear `LANGUAGE`, so no result depends on a translated message. Clone mode is unchanged.
 - **G4 Memory mode.**
-  - **The binary.** Memory mode starts `<install>\mingw64\bin\git.exe` when it exists beside the located `cmd\git.exe`, else the located path. `cmd\git.exe` is a launcher, and starting the inner binary halves process start (M0-K: 21 against 43 ms). G9's version check runs on the binary used. Clone and Checkout modes, and P1.2 S27, are unchanged. M1's whole Memory-mode test target, `gc` included, must pass on the inner binary, or the launcher stays.
+  - **The binary.** Memory mode starts the inner binary beside the located `cmd\git.exe`: `<install>\ucrt64\bin\git.exe`, where Git for Windows has kept it since 2.56, else `<install>\mingw64\bin\git.exe`. With neither, it starts the located path. `cmd\git.exe` is a launcher, and starting the inner binary halves process start (M0-K: 21 against 43 ms). G9's version check runs on the binary used. Clone and Checkout modes, and P1.2 S27, are unchanged. M1's whole Memory-mode test target, `gc` included, must pass on the inner binary, or the launcher stays.
   - **Config isolation.** No system or global config (`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` set to the NUL device). `GIT_ATTR_NOSYSTEM=1`, `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `GIT_ALLOW_PROTOCOL=none`, `--no-pager`. `GIT_ALLOW_PROTOCOL`, when set, replaces every `protocol.*` setting with its own list, so it also covers a scheme nobody listed.
   - **Paths.** `--git-dir` is `memory.git`'s absolute path, and there is no work tree. The working folder is `memory-tmp\`.
   - **The hooks path** is `NUL` (A2; M0-K K2.3: git accepts it, no hook runs and no file is made). No no-hooks folder is used in Memory or Checkout mode; Clone mode is unchanged.
@@ -673,7 +673,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - `Clone` mode's arguments and environment are byte-identical to today's.
   - In Memory and Checkout modes, output past a cap kills the call with `outputTooLarge`. A Clone-mode call that writes more than 64 KiB of stderr, or more than 16 MiB of stdout, returns as it does today.
   - Memory and Checkout calls run with `LC_ALL=C`.
-  - Memory mode starts the inner `mingw64\bin\git.exe` when present, and G9 checks that binary's version.
+  - Memory mode starts the inner binary (G4) when present, and G9 checks that binary's version.
 - **M1-A2 Guards.** Each G5 case is planted in turn and detected before any process starts, giving `unavailable { guardFailed }` with the check named:
   - `memory.git` as a file and as a junction;
   - `memory-tmp\` and `memory.state.json` each as a junction;

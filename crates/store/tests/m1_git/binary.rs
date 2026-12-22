@@ -73,6 +73,23 @@ fn t08_the_binary_each_mode_starts() {
     assert_eq!(versions_asked(&spy), ["cmd"], "one path, asked once");
 }
 
+/// T-M1-08: the inner binary is looked for in `ucrt64` first, then in `mingw64` (G4).
+#[test]
+fn t08_the_folders_of_the_inner_binary() {
+    let lab = Lab::new("t08u");
+    for both in [false, true] {
+        let spy = lab.spy(both);
+        let inner = spy.add_ucrt64();
+        let git = lab.runner_at(Some(spy.located()));
+        memory(&lab, &git).expect("memory");
+        checkout(&lab, &git).expect("checkout");
+        assert_eq!(ran(&spy), ["ucrt64", "cmd"], "mingw64 too: {both}");
+        assert_eq!(versions_asked(&spy), ["cmd", "ucrt64"]);
+        assert_eq!(git.binary(GitMode::Memory).expect("inner"), inner);
+        assert_eq!(git.binary(CHECKOUT).expect("located"), spy.located());
+    }
+}
+
 /// T-M1-08: this machine's own Git for Windows gives Memory mode its inner binary (G4).
 #[test]
 fn t08_the_real_install() {
