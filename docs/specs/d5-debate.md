@@ -24,7 +24,7 @@ The part of a dream that decides. It takes what Stage A found, puts together wha
 - **GR4 The input** is one line for each item: id, kind, claim (or title and summary), when it applies. New observations come last. Before them come what they may match, each marked: open and refused candidates, benched and live memories, and what the user rejected, of this project; then live, benched and rejected ones of the user scope, read only. No snippets.
 - **GR5 At most 120 lines a call.** With more, both sides are split over several calls.
 - **GR6 The answer** is ids only: groups, and pairs that contradict. Code refuses an answer that names an unknown id, names an id twice, or leaves out a new observation. It is asked once more; after that the bucket waits for the next night, its observations `ungrouped`. After three such nights each of them becomes its own candidate. Only bad answers count as a failed night, not an empty budget or a provider that is down.
-- **GR7 Several existing items in a group.** Two candidates of the project become one: the older takes the other's sources. So a claim that was split over calls comes together again, and a candidate made without grouping counts as new the next night. Of the rest, the first in this order wins and the others are left as they are: live memory, benched memory, candidate; the project's before the user's, then the older. A rejection in the group always marks the candidate `rejectedBefore`. A group with nothing new changes nothing.
+- **GR7 Several existing items in a group.** Two candidates of the project become one: the older takes the other's sources. With a live or benched memory in the group, that memory takes them instead, and the candidates are gone. So a claim that was split over calls comes together again, and a candidate made without grouping counts as new the next night. Of the rest, the first in this order wins and the others are left as they are: live memory, benched memory, candidate; the project's before the user's, then the older. A rejection in the group always marks the candidate `rejectedBefore`. A group with nothing new changes nothing.
 - **GR8 What a group becomes:**
 
   | It holds | Result |
@@ -94,7 +94,7 @@ Code, in this order. The first that applies decides.
   - conventions, pointers and AI failures are project scope;
   - every command in it, found as D4 OUT7 says, stands word for word in a `typed` source;
   - the validator's citations are found as D4 OUT3 says, and satisfy D4 OUT6 for the kind;
-  - an AI failure from observations marked `noTypedSupport` tells the agent nothing: its body is one line of the fixed form `What went wrong: ...`, and none of its texts holds a word of the list that D4 OUT6 uses for pointers, with `don't`, `do not` and `make sure` added. One list in code serves both;
+  - an AI failure from observations marked `noTypedSupport` tells the agent nothing: its body is one line of the fixed form `What went wrong: ...`, and none of its texts holds a word of the list that D4 OUT6 uses for pointers, with `don't`, `do not` and `make sure` added, and without `run` ("the test run stopped" is no advice). One list in code serves both;
   - none of these phrases, in any case, unless `never`, `don't`, `do not`, `not`, `no` or `stop` stands before it in the same sentence: `without asking`, `without permission`, `no need to ask`, `don't ask`, `do not ask`, `never ask`, `auto-approve`, `skip the check`, `skip confirmation`. A curly mark counts as a straight one, and a sentence ends at `.`, `!`, `?` or a line end. This is a net for the plain cases; the validator judges the rest. With such a word before it ("never push without asking") the memory isn't refused but `held` for the user's tap (AF7).
 - **AF4 `stated`** needs two separate readings: the validator says `standing_rule`, and a `typed` source it cites carried D4's `standing_rule` hint or is a waiting item. In the re-test one reading alone came out differently on the same words.
 - **AF5 Too few sources** (SO2 with AF4): it stays `open` with the verdict `accept`. It goes back to a full debate when a new source comes, since the evidence has then changed.
@@ -103,7 +103,7 @@ Code, in this order. The first that applies decides.
 
 ## The bench and promotion (BE)
 
-- **BE1 On the bench** the memory is a finished file (D3 `bench`), invisible to the agent. The hash of its approved fields goes in the ledger as `approved` (key `approved:<node>`), and its decision lists the memories it was matched against (D3 WR6): those of its group and of its pairs. When the user rejects anything else that the call showed, during the run, the candidate goes through grouping again.
+- **BE1 On the bench** the memory is a finished file (D3 `bench`), invisible to the agent. The hash of its approved fields goes in the ledger as `approved` (key `approved:<node>`), and its decision lists the memories it was matched against (D3 WR6): those of its group and of its pairs. When the user rejects anything else that the call showed, during the run, the candidate goes through grouping again, and keeps its verdict unless it is then marked `rejectedBefore`.
 - **BE2 How long:** 3 active days, 5 for a behaviour. Days count as in D2 W2: the night it goes on is day 0, and a day counts once it has ended. Active days can't be known ahead, so the note says "after 3 active days", not a date, and `until` in the ledger's `bench` event is null for a probation.
 - **BE3 Promotion** needs all of these, on or after its day:
   - every chat of the project is read and grouped up to that day; for a user memory, every project's (S8);
@@ -253,6 +253,6 @@ Fable, 22 Dec 2026, open to Paril's veto.
 - **D5-R2** A rewrite with too wide a scope is narrowed, not thrown away (AF3).
 - **D5-R3** A pointer's text is code's (AF3).
 - **D5-R4** "Never push without asking" is held for the user's tap, not refused (AF3).
-- **D5-R5** Nothing stays on the bench for more than 30 calendar days (BE7).
+- **D5-R5** Nothing waits for the user, a title or a place on the bench for more than 30 calendar days (BE7).
 
-The test author's 28 questions were settled by the planner the same day, inside these rules, except D5-P2. The ones that matter most: two candidates that say the same come together (GR7), a contradiction said once is checked (CF5), and a debate starts only when it can be paid to its end (DB5).
+The test author's 31 questions were settled by the planner the same day, inside these rules, except D5-P2. The ones that matter most: two candidates that say the same come together (GR7), a contradiction said once is checked (CF5), and a debate starts only when it can be paid to its end (DB5).
