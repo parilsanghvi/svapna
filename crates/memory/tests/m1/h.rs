@@ -102,7 +102,7 @@ fn base() -> &'static Path {
 }
 
 /// No inherited `GIT_*`, no system or user config, a fixed identity.
-fn fixture_env(cmd: &mut Command) {
+pub fn fixture_env(cmd: &mut Command) {
     for (k, _) in std::env::vars_os() {
         if k.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") {
             cmd.env_remove(k);

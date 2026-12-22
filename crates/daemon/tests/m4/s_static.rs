@@ -113,7 +113,7 @@ async fn t07_the_reader_changes_nothing() {
     ] {
         assert_eq!(answer, Missing);
     }
-    let _ = repo;
+    drop((reader, repo));
     w.stop().await;
 }
 

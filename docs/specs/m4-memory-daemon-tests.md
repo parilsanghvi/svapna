@@ -33,7 +33,7 @@ The conventions of `m1-memory-repo-tests.md` hold here: the $0 rule, the paused 
 There is no [A] tag: M4 has no UI. Every case over a real repo needs Git for Windows 2.45.2 or later. A case's last line, **Runs:**, gives its tags and the PR it ships with. Cases belong in `crates/daemon/tests/m4/`, `crates/protocol/tests/`, `crates/ipc/tests/` and `app/src-tauri/tests/`.
 
 - **FC** starts at `T0` = `2026-12-19T10:00:00Z`. The tidy timer and every `created`, `updated` and `deleted` read FC. A method's deadline (RD5, RD6, OC1) runs on the real clock, so T-M4-28, 58, 60 and 70 hold a read and wait it out. Only T-M4-62 asserts a speed, with the spec's bound, best of three. A 60-second hang guard is not a timing assertion.
-- **TR** is `<CARGO_TARGET_TMPDIR>\svapna-lab\m4\<test name>-<n>`. No case touches the real svapna home, the real `%USERPROFILE%`, the real key store or the user's git config.
+- **TR** is `<CARGO_TARGET_TMPDIR>\svapna-lab\m4\<test name>-<n>`. No case touches the real svapna home, the real `%USERPROFILE%`, the real key store or the user's git config. A chat's folder in it is an empty git repo of its own, so its private copy takes in no other lab.
 - New and touched targets run whole and CI-like before any push (`scripts/ci-like.ps1`).
 
 ### The API the cases assume

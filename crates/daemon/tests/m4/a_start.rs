@@ -97,8 +97,7 @@ async fn t04_a_large_memory_holds_up_no_chat() {
         tree.grow(&project, letter, 480);
     }
     let lab = trusted("large", &tree);
-    let folder = lab.dir.join("plain");
-    std::fs::create_dir_all(&folder).expect("folder");
+    let folder = chat_folder(&lab);
     let spy = lab.spy();
     let held = spy.hold(lab.id_at(
         lab.mem.commit,
@@ -133,8 +132,7 @@ async fn t04_a_large_memory_holds_up_no_chat() {
 async fn t05_no_git_or_an_old_one() {
     for (label, reason) in [("none", "gitMissing"), ("old", "gitTooOld")] {
         let lab = trusted(label, &mv());
-        let folder = lab.dir.join("plain");
-        std::fs::create_dir_all(&folder).expect("folder");
+        let folder = chat_folder(&lab);
         let spy = lab.spy();
         spy.rule("version", json!("git version 2.45.1.windows.1"));
         let opts = Opts {
@@ -189,8 +187,7 @@ async fn t08_one_repo() {
     let mut a = w.client().await;
     let mut b = w.client().await;
     assert_eq!(a.status_no(1).await["state"], "ok", "not starting");
-    let folder = w.lab().dir.join("plain");
-    std::fs::create_dir_all(&folder).expect("folder");
+    let folder = chat_folder(w.lab());
     let mut c = w.chat_client().await;
     for _ in 0..2 {
         let chat = w.d().create(&mut c, &folder).await;
@@ -244,7 +241,7 @@ async fn t11_stopping() {
         ..Opts::default()
     };
     let lab = trusted("stopping", &mv());
-    let folder = lab.dir.join("plain");
+    let folder = chat_folder(&lab);
     crate::h::put(&folder.join("a.txt"), "words\n");
     let mut w = W::on(lab, &opts).await;
     let new = mv().with(|t| t.join(&format!("PA/nodes/{A4}"), opens([A3])));

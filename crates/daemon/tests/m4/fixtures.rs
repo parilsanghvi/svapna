@@ -1,12 +1,16 @@
 //! The memories, project records and secrets the cases start from.
 
+use std::path::PathBuf;
+use std::process::Command;
 use std::sync::OnceLock;
 
 use serde_json::{Value, json};
 use svapna_memory::{CommitId, Kind, MemoryPath, NodeFile};
 
 use crate::build::{Files, PC, code_ref, conflicts, n, named_ref, opens};
-use crate::h::{Change, From, Lab, NewCommit, Template, Texts, put, put_file};
+use crate::h::{
+    Change, From, Lab, NewCommit, Template, Texts, fixture_env, put, put_file, real_git,
+};
 use crate::nodes::{PA, PB, ROOT_USER};
 
 /// A project with a record and no folder in any tree.
@@ -116,6 +120,22 @@ pub fn fresh(label: &str) -> Lab {
     std::fs::remove_dir(lab.home.join("memory-tmp")).expect("memory-tmp");
     record_projects(&lab);
     lab
+}
+
+/// An empty folder for a chat, in a repo of its own: the one above it holds every lab.
+pub fn chat_folder(lab: &Lab) -> PathBuf {
+    let folder = lab.dir.join("plain");
+    std::fs::create_dir_all(&folder).expect("folder");
+    let mut init = Command::new(real_git());
+    fixture_env(&mut init);
+    let made = init
+        .args(["init", "-q", "--template="])
+        .arg(&folder)
+        .output()
+        .expect("git init");
+    assert!(made.status.success(), "{made:?}");
+    assert!(folder.join(".git").is_dir());
+    folder
 }
 
 pub fn user() -> Value {
