@@ -84,7 +84,7 @@ const PLANTS: [(&str, Plant, GuardCheck); 17] = [
     ),
     (
         "replace",
-        |l| in_repo(l, &format!("refs/replace/{}", H1.repeat(1))),
+        |l| in_repo(l, &format!("refs/replace/{H1}")),
         GuardCheck::Contents,
     ),
     (
@@ -154,7 +154,7 @@ fn t15_to_t19_every_planted_item_stops_every_operation() {
             for part in 0..3 {
                 s.spawn(move || {
                     for (planted, plant, check) in PLANTS.iter().skip(part).step_by(3) {
-                        stopped(&format!("{name}, {planted}"), held, act, plant, *check);
+                        stopped(&format!("{name}, {planted}"), held, act, *plant, *check);
                     }
                 });
             }
@@ -166,7 +166,7 @@ fn stopped(
     what: &str,
     held: bool,
     act: fn(&Repo, Shown) -> Result<(), MemoryError>,
-    plant: &Plant,
+    plant: Plant,
     check: GuardCheck,
 ) {
     let lab = Lab::trusted("planted");
@@ -509,7 +509,7 @@ fn t157_one_line_for_each() {
         std::slice::from_ref(&live),
     );
     mem.hook.find(vec![]);
-    let (_, lines) = log_lines(|| mem.put_back().expect("a revert"));
+    let ((), lines) = log_lines(|| mem.put_back().expect("a revert"));
     let names = [live.clone(), last.to_string()];
     one_line("a revert", lines, "was put back", &names);
     lab.set_live(outside);
@@ -521,7 +521,7 @@ fn t157_one_line_for_each() {
         "was accepted",
         &[live, made.to_string()],
     );
-    let (_, lines) = log_lines(|| mem.repo.gc().expect("gc"));
+    let ((), lines) = log_lines(|| mem.repo.gc().expect("gc"));
     one_line("gc", lines, "housekeeping ran", &[]);
     assert!(!all.concat().contains("NODE-TEXT"), "{all:?}");
 }

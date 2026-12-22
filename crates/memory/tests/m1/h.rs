@@ -71,11 +71,11 @@ pub fn real_git() -> PathBuf {
 /// Git for Windows' own binary beside the launcher, or the launcher when it isn't there.
 pub fn real_inner() -> PathBuf {
     let located = real_git();
-    located
-        .ancestors()
-        .nth(2)
-        .map(|root| root.join("mingw64").join("bin").join("git.exe"))
-        .filter(|p| p.is_file())
+    let install = located.ancestors().nth(2).expect("an install folder");
+    ["ucrt64", "mingw64"]
+        .map(|system| install.join(system).join("bin").join("git.exe"))
+        .into_iter()
+        .find(|inner| inner.is_file())
         .unwrap_or(located)
 }
 
@@ -565,6 +565,8 @@ pub struct Called {
     pub cwd: PathBuf,
     /// Empty for a session.
     pub stdin: String,
+    /// The files of the `look` rule that were there when it began.
+    pub there: Vec<String>,
 }
 
 /// One object asked of a session.
@@ -670,6 +672,12 @@ impl Spy {
                     .collect(),
                 cwd: PathBuf::from(text(&v["cwd"])),
                 stdin: text(&v["stdin"]),
+                there: v["there"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(text)
+                    .collect(),
             })
             .collect()
     }
@@ -909,10 +917,10 @@ pub fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-/// Ends one of the reader's own processes and waits until it is gone.
+/// Ends one of the reader's own processes, with the git a launcher started, and waits until it is gone.
 pub fn end_process(pid: u32) {
     let done = Command::new("taskkill")
-        .args(["/F", "/PID", &pid.to_string()])
+        .args(["/F", "/T", "/PID", &pid.to_string()])
         .output()
         .expect("taskkill");
     assert!(done.status.success(), "{done:?}");

@@ -33,13 +33,13 @@ fn main() -> ExitCode {
     let text = |key: &str| told[key].as_str().unwrap_or_default().to_owned();
     let home = std::path::PathBuf::from(text("home"));
     let stop = text("step");
-    let pass = text("passing");
+    let tell = text("passing");
     let after_step = move |step: Step| {
-        let step = format!("{step:?}");
-        if step == pass {
+        let done = format!("{step:?}");
+        if done == tell {
             say("passing");
         }
-        if step == stop {
+        if done == stop {
             say("stopped");
             std::thread::sleep(Duration::from_secs(120));
         }

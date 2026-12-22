@@ -158,6 +158,10 @@ impl Heard {
         move |status| heard.lock().expect("heard").push(status)
     }
 
+    pub fn peek(&self) -> Vec<MemoryStatus> {
+        self.0.lock().expect("heard").clone()
+    }
+
     /// Everything heard since the last time this was asked.
     pub fn take(&self) -> Vec<MemoryStatus> {
         std::mem::take(&mut *self.0.lock().expect("heard"))
@@ -240,6 +244,12 @@ pub struct Repo {
 }
 
 impl Repo {
+    /// Waits until the listener has the first status, and forgets it.
+    pub fn told(&self) {
+        wait_until("the first status is told", || !self.heard.peek().is_empty());
+        self.heard.take();
+    }
+
     /// The trusted commit.
     pub fn at(&self) -> CommitId {
         self.trusted().expect("a trusted commit")
@@ -437,6 +447,12 @@ impl Lab {
             put_file("user/nodes/44444444.md", node("44444444", text)),
         ];
         self.import(&[NewCommit::new(From::At(self.live()), text, changes)])[0]
+    }
+
+    /// A commit with no parent and one node.
+    pub fn outside_from_nothing(&self) -> CommitId {
+        let change = put_file("user/nodes/44444444.md", node("44444444", "alone"));
+        self.import(&[NewCommit::new(From::Nothing, "alone", vec![change])])[0]
     }
 
     /// A file check 3 refuses.

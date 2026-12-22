@@ -243,7 +243,7 @@ fn t162_a_failed_start_check_and_a_link() {
     break_it(&lab, &mem);
     set_aside(&lab, &mem, "the same second", &broken(&lab, 2));
     assert_new(&lab, &mem, "the same second");
-    assert!(snap(&broken(&lab, 1)) == first);
+    assert!(snap(&broken(&lab, 1)) == first, "left alone");
     assert_eq!(set_asides(&lab), [broken(&lab, 1), broken(&lab, 2)]);
 }
 
@@ -267,7 +267,7 @@ fn t162_the_order_and_what_runs() {
     mem.assert_held("held", LiveRef::At(lab.mem.commit), None);
     let live = lab.mem.commit;
     mem.reader.read_tree(live, far()).expect("a session");
-    assert!(!mem.reader.process_ids().is_empty());
+    assert_ne!(mem.reader.process_ids().len(), 0);
     spy.forget();
     steps.take();
     thread::scope(|s| {
@@ -329,7 +329,8 @@ fn t162_what_is_there_to_move() {
     let link = broken(&lab, 1).join("memory.git");
     let target = std::fs::read_link(&link).expect("still a link");
     assert!(target.ends_with("repo.git"), "{}", target.display());
-    assert!(snap(&lab.victim()) == victim);
+    assert_eq!(snap(&lab.victim()).len(), victim.len());
+    assert!(snap(&lab.victim()) == victim, "a file changed");
     std::fs::remove_dir(&link).expect("the link");
 
     let lab = Lab::trusted("aside-no-repo");
@@ -356,7 +357,7 @@ fn t162_what_is_there_to_move() {
     let mem = lab.begin();
     set_aside(&lab, &mem, "names taken", &broken(&lab, 3));
     assert_new(&lab, &mem, "names taken");
-    assert!(taken.each_ref().map(|f| snap(f)) == before);
+    assert_eq!(taken.each_ref().map(|f| snap(f)), before);
 }
 
 #[test]
@@ -642,11 +643,8 @@ fn t171_what_was_set_aside_stays() {
     drop(mem);
     let step = Some(Step::PendingRecorded);
     Cut::start(&lab, &real_git(), step, &one("NODE-TEXT-66")).end_there();
-    let mem = lab
-        .opening()
-        .git(spy.located())
-        .at(Duration::from_hours(24))
-        .begin();
+    let mem = lab.opening().git(spy.located()).begin();
+    mem.clock.at(Duration::from_hours(24));
     let done = mem.at();
     assert_eq!(lab.header(done)[1], format!("parent {last}"), "done again");
     same("a cut write");

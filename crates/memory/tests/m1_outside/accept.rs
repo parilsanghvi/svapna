@@ -26,9 +26,11 @@ fn assert_live_unreadable<T: std::fmt::Debug>(what: &str, got: Result<T, MemoryE
     }
 }
 
+type Look = (&'static str, fn(&Repo));
+
 #[test]
 fn t126_an_outside_move_is_found_at_every_look() {
-    let looks: [(&str, fn(&Repo)); 3] = [
+    let looks: [Look; 3] = [
         ("a write", |mem| {
             let base = mem.at();
             let got = mem.write(&one("NODE-TEXT-80"), Action::Create);
@@ -391,6 +393,8 @@ fn t130_the_old_tip_is_kept_when_the_ancestry_test_gives_no_answer() {
     });
 }
 
+type Row = (&'static str, fn(&Lab) -> CommitId, &'static [&'static str]);
+
 #[test]
 fn t132_with_nothing_trusted_before() {
     let empty = |lab: &Lab| {
@@ -398,7 +402,7 @@ fn t132_with_nothing_trusted_before() {
         lab.raw_commit(tree, &[], b"an empty tree")
     };
     let whole = |lab: &Lab| lab.mem.commit;
-    let rows: [(&str, fn(&Lab) -> CommitId, &[&str]); 2] = [
+    let rows: [Row; 2] = [
         ("MR-3", whole, &[PA, "user"]),
         ("an empty tree", empty, &[]),
     ];

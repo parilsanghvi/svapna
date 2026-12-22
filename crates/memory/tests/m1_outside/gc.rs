@@ -277,7 +277,7 @@ fn t148_reads_beside_it() {
     let (wait, ready) = (lab.dir.join("go"), lab.dir.join("go.ready"));
     spy.on("wait", "gc", &json!(wait));
     thread::scope(|s| {
-        let reads = s.spawn(|| {
+        let reading = s.spawn(|| {
             for n in 0..200 {
                 let read = mem
                     .reader
@@ -301,7 +301,7 @@ fn t148_reads_beside_it() {
         assert!(done.load(Ordering::SeqCst) <= before + 1, "reads wait");
         put(&wait, "go");
         run.join().expect("join").expect("gc");
-        reads.join().expect("every read");
+        reading.join().expect("every read");
     });
     assert_eq!(done.load(Ordering::SeqCst), 200);
     assert!(mem.reader.starts() > starts);
@@ -393,6 +393,23 @@ fn t119_a_gc_that_does_not_end() {
     let next = mem.wrote(&one("NODE-TEXT-99"), Action::Create);
     mem.repo.gc().expect("the next gc");
     mem.assert_ok("the next gc", next);
+}
+
+#[test]
+fn t184_with_the_git_a_recheck_was_given() {
+    let lab = Lab::trusted("gc-other-git");
+    let (first, second) = (lab.spies("GitA"), lab.spies("GitB"));
+    let mem = lab.opening().git(first.0.located()).begin();
+    let status = mem.repo.recheck(Some(second.0.located()));
+    assert_eq!(status.state, StateName::Ok);
+    for spy in [&first.0, &first.1, &second.0, &second.1] {
+        spy.forget();
+    }
+    mem.repo.gc().expect("gc");
+    assert_eq!(second.1.subs(), ["gc"], "its inner binary");
+    for spy in [&first.0, &first.1, &second.0] {
+        assert_eq!(spy.started().len(), 0);
+    }
 }
 
 #[test]

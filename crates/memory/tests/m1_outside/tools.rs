@@ -1,7 +1,7 @@
 //! What the PR4 cases share: outside commits, a repo's answers to them, and what must not have changed.
 
 use std::collections::BTreeMap;
-use std::fmt::Debug;
+use std::fmt::{Debug, Write as _};
 use std::fs::{File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
@@ -61,11 +61,11 @@ pub fn accepted(scopes: &[&str], live: CommitId, last: Option<CommitId>) -> Stri
         "svapna memory: acknowledge\n\nSvapna-Actor: user\nSvapna-Action: acknowledge\n",
     );
     for scope in scopes {
-        text.push_str(&format!("Svapna-Project: {scope}\n"));
+        let _ = writeln!(text, "Svapna-Project: {scope}");
     }
-    text.push_str(&format!("Svapna-Acknowledged: {live}\n"));
+    let _ = writeln!(text, "Svapna-Acknowledged: {live}");
     if let Some(last) = last {
-        text.push_str(&format!("Svapna-Outside-From: {last}\n"));
+        let _ = writeln!(text, "Svapna-Outside-From: {last}");
     }
     text
 }
@@ -82,6 +82,7 @@ impl Opening<'_> {
     pub fn begin(self) -> Repo {
         let mem = self.open();
         let _ = mem.reader.trusted_commit(far());
+        wait_until("the first status is told", || !mem.heard.peek().is_empty());
         mem
     }
 }
@@ -222,8 +223,8 @@ pub fn plant_ref(lab: &Lab, name: &str, commit: CommitId) {
 /// Takes away the refs the fixtures were imported under, which would keep every object.
 pub fn drop_fixture_refs(lab: &Lab) {
     let names = lab.hg(&["for-each-ref", "--format=%(refname)", "refs/fixture"]);
-    let gone: String = names.lines().map(|n| format!("delete {n}\n")).collect();
-    lab.hg_in(&["update-ref", "--stdin"], gone.as_bytes());
+    let gone: Vec<String> = names.lines().map(|n| format!("delete {n}\n")).collect();
+    lab.hg_in(&["update-ref", "--stdin"], gone.concat().as_bytes());
 }
 
 /// The loose `live` file's exact text.

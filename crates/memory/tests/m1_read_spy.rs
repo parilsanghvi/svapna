@@ -91,6 +91,9 @@ impl Spy {
         }
         let mut cmd = Command::new(&self.git);
         cmd.args(&self.args);
+        for (name, value) in rules["env"].as_object().into_iter().flatten() {
+            cmd.env(name, value.as_str().unwrap_or_default());
+        }
         let more = rule("add_args");
         cmd.args(
             more.as_array()
@@ -122,9 +125,13 @@ impl Spy {
             .collect();
         let cwd =
             std::env::current_dir().map_or_else(|_| String::new(), |d| d.display().to_string());
+        let look = read(&self.config)["look"].clone();
+        let there = look.as_array().into_iter().flatten();
+        let there = there.filter(|path| Path::new(path.as_str().unwrap_or_default()).exists());
         self.write_line(&json!({
             "kind": "call",
             "sub": sub,
+            "there": there.collect::<Vec<_>>(),
             "args": self.args,
             "pid": std::process::id(),
             "env": env,

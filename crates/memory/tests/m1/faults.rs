@@ -330,19 +330,24 @@ fn t172_something_broken_below_such_a_commit() {
             _ => (named(), file),
         };
         let mem = lab.memory(live);
-        let state = mem.state.get();
+        let before = mem.state.get();
         let (got, lines) = log_lines(|| read(&mem, other, NODE));
         match got {
             Err(MemoryError::Unreadable { what: got }) => assert_eq!(got, want, "{what}"),
             got => panic!("{what}: {got:?}"),
         }
-        let names = |l: &&String| l.contains(&other.to_string()) && l.contains(&broken.to_string());
-        assert_eq!(lines.iter().filter(names).count(), 1, "{what}: {lines:?}");
+        let mentions =
+            |l: &&String| l.contains(&other.to_string()) && l.contains(&broken.to_string());
+        assert_eq!(
+            lines.iter().filter(mentions).count(),
+            1,
+            "{what}: {lines:?}"
+        );
         assert!(!lines.concat().contains("NODE-TEXT"), "{what}");
         let tree = mem.reader.read_tree(other, far());
         let refused = matches!(tree, Err(MemoryError::Unreadable { .. }));
         assert!(refused, "{what}: {tree:?}");
-        assert_eq!(mem.state.get(), state, "{what}");
+        assert_eq!(mem.state.get(), before, "{what}");
         read(&mem, live, NODE).expect("the trusted commit still reads");
 
         // The same below the trusted commit takes memory away.

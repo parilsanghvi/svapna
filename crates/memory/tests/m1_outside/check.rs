@@ -135,7 +135,7 @@ fn t131_t178_a_check_gives_the_acknowledge_s_answer() {
                 |lab| rewritten(lab, "new"),
                 vec![],
                 &Want::Accepted,
-            )
+            );
         });
         s.spawn(|| {
             let empty = |lab: &Lab| {
@@ -402,6 +402,9 @@ fn t30_t31_t73_entries_memory_does_not_have() {
     }
 }
 
+/// A file the hook was given: its path, its bytes, and whether it had a record.
+type Seen = (String, Vec<u8>, bool);
+
 #[test]
 fn t131_the_hook_sees_every_file_and_no_record_of_a_bad_one() {
     let lab = Lab::trusted("hook-sees");
@@ -415,7 +418,7 @@ fn t131_the_hook_sees_every_file_and_no_record_of_a_bad_one() {
     lab.set_live(outside);
     let mem = lab.begin();
     mem.hook.take();
-    let seen: Arc<Mutex<Vec<(String, Vec<u8>, bool)>>> = Arc::default();
+    let seen: Arc<Mutex<Vec<Seen>>> = Arc::default();
     let files = Arc::clone(&seen);
     let base_files = Arc::new(Mutex::new(0));
     let counted = Arc::clone(&base_files);
