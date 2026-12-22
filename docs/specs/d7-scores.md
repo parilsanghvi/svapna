@@ -54,10 +54,10 @@ What happens to a memory after it went live. Each has a score from 0 to 100. Bei
 
 ## Points (PT)
 
-- **PT1 When.** Points come from a task only when its label is final, in the same commit as the `label` event. PT4 is the one exception. A task that ended on or before the day the memory's score was first set gives it nothing, as old days cost it nothing (DY2).
+- **PT1 When.** Points come from a task only when its label is final, in the same commit as the `label` event. PT4 is the one exception. A task that ended on or before the day the memory's score was first set gives it nothing and writes no strike, as old days cost it nothing (DY2).
 - **PT2 Reward.** Each memory the task declared (M3 RC2) gets the points of its label. Nothing when D2 says `weakened`, or for any other label. A memory that stood in the root slot at that task's start gets the root's points.
 - **PT3 Blame** (S10). D4 names the cause when it reads the chat, days before the label is final. So it is kept as a `cause` event, and used on the first night that has both. When the final label is `passedAfterRetry`, `corrected` or `failed`, and the cause is a memory that was in the root slot, opened or declared, that writes a `strike`. The first strike of a memory takes no points. The second takes 10 for each of the two, as two events, one under each task's key. Every later one takes 10. A strike whose task also contradicted the memory takes nothing, since PT4 has already charged it.
-- **PT4 Contradiction** (S27). When D5's validator confirms that the user's typed words contradict a live memory, that task's total for the memory becomes exactly -25, whatever its label. What the task gave since the memory's last `scoreSet` is taken back, as the ledger's events say, and it gives nothing later. Once per memory and task. Words that belong to no task (a `/remember` in a new chat) count under the waiting item's id.
+- **PT4 Contradiction** (S27). When D5's validator confirms that the user's typed words contradict a live memory, that task's total for the memory becomes exactly -25, whatever its label. What the task gave since the memory's last `scoreSet` is taken back, as the ledger's events say, and it gives nothing later. Once per memory and task. Words that belong to no task (a `/remember` in a new chat) count under the waiting item's id. Words typed before the memory was made count nothing.
 - **PT5 Replies** earn and cost nothing (S38).
 
 ## Decay (DY)
@@ -69,10 +69,10 @@ What happens to a memory after it went live. Each has a score from 0 to 100. Bei
 
 ## The order of days (OD)
 
-- **OD1** Days are worked through one by one, oldest first, so that a week of missed nights ends as a week of nights would. For each ended day: what the user did that day; the points of tasks whose window closed that day, by the time they ended, then by id; decay; FA1; FA2. What the user did and typed today is taken tonight too, in that order, after the last ended day and before OD3; it carries today's date, and FA1 and FA2 look at it when the day has ended. Operations are checked against tonight's tree, so a dream never moves what the user pinned, edited or placed since.
+- **OD1** Days are worked through one by one, oldest first, so that a week of missed nights ends as a week of nights would. For each ended day: what the user did and typed that day, in the order of time; the points of tasks whose window closed that day, by the time they ended, then by id; decay; FA1; FA2. What the user did and typed today is taken tonight too, after the last ended day and before OD3; it carries today's date, and FA1 and FA2 look at it when the day has ended. Operations are checked against tonight's tree, so a dream never moves what the user pinned, edited or placed since.
 - **OD2** A contradiction and a typed source count on the day their words were typed, before that day's other points. When a dream has already worked through their day, they count on the last ended day. So does a label that became final late.
 - **OD3** FA3 and ST5 come once, at the end. Their 30 days start with the night that wrote the bench, never earlier, so nobody loses a memory without having had 30 days to notice.
-- **OD4 What missed nights can change.** Only labels that became final late, words that a dream found late, and looks at code. Then too, nothing is deleted before 30 active days have ended since the night that wrote its bench.
+- **OD4 What missed nights can change.** Only labels that became final late, causes and words that a dream found late, and looks at code. Then too, nothing is deleted before 30 active days have ended since the night that wrote its bench.
 
 ## Fading (FA)
 
@@ -93,7 +93,7 @@ What happens to a memory after it went live. Each has a score from 0 to 100. Bei
 - **ST3 Some references stale:** the memory stays. The Memory View marks the reference (M2 ST1).
 - **ST4 Back again.** When any of its references is found again, D3 `unbench` puts it back with the score it had. **[Paril, D7-P2]**
 - **ST5 Deletion** after 30 active days as stale, reason `stale`, and only if tonight's look still says so. While a memory is stale, FA1 and FA2 leave it alone: `stale` takes the place of `deletion`, with 30 days of its own. Points still move its score.
-- **ST6 Said again.** A new `typed` source on a stale memory starts the 30 days again, and the note says that its code is gone (`codeGone`).
+- **ST6 Said again.** A new `typed` source on a stale memory starts the 30 days again from the day it was typed, but never from before the last ended day, and the note says that its code is gone (`codeGone`).
 
 ## What a dream reports (RP)
 
