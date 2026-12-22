@@ -624,6 +624,35 @@ fn t_o1_66_project_config_latest_only() {
     assert_eq!(out.len(), 6);
 }
 
+/// T-M4-39 (M4 WT5, P1.6 I2): `memory.status` is latest-only: fifty of them keep one, the newest, and no other note is dropped or moved.
+#[test]
+fn t_m4_39_memory_status_latest_only() {
+    let mut q = NotificationQueue::new(60);
+    for s in 1..=50 {
+        q.push(note(
+            "memory.status",
+            json!({ "state": "held", "commit": format!("{s:064}") }),
+        ));
+        q.push(event("x", s));
+        assert_eq!(q.len(), usize::try_from(s).expect("small") + 1);
+    }
+    q.push(note("memory.status", json!({ "state": "ok" })));
+    q.push(event("y", 1));
+    let out = drain(&mut q);
+    let methods: Vec<&str> = out.iter().map(|n| n.method.as_str()).collect();
+    assert_eq!(out.len(), 52);
+    assert_eq!(methods[50], "memory.status");
+    assert_eq!(out[50].params, Some(json!({ "state": "ok" })));
+    let seqs: Vec<&Value> = out
+        .iter()
+        .filter(|n| n.method == "chat.event")
+        .filter_map(|n| n.params.as_ref())
+        .filter(|p| p["chatId"] == "x")
+        .collect();
+    let want: Vec<Value> = (1..=50).filter_map(|s| event("x", s).params).collect();
+    assert_eq!(seqs, want.iter().collect::<Vec<_>>());
+}
+
 /// T-P2.6-62 (P2.6 L2, P2.2 S2, P2.4 R7): `chat.workspace` per chat and `rules.status` per project are latest-only, the newest moved to the end, and never dropped at the bound.
 #[test]
 fn t_p26_62_workspace_and_rules_latest_only() {

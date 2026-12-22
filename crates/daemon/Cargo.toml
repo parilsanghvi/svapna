@@ -42,8 +42,12 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "registry", "std"] }
 
 [dev-dependencies]
+# M4 tests: the memory crate's fixtures hash bytes with it.
+sha2 = "0.11.3"
 # The daemon's own tests use the test-only constructor.
 svapna-daemon = { path = ".", features = ["test-support"] }
+# M4 tests wait on held git calls while the client reads.
+tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
 
 [lints]
 workspace = true
