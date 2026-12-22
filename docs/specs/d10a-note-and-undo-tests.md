@@ -775,7 +775,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | d | `restore` | to `nodes/`, from a version that was in `bench/` | passes |
   | e | `undo` | to `nodes/`, `protected` as before | passes |
 
-- Expect also: `memory.restorePreview` and `memory.restore` take a version from `bench/` for WAIT and give its text as it was. The undo sets no `protected`, though every other user action that writes a text does (M4 WR7). D7 reads an undo as an undo: a memory back on the bench stays there, and only a restore ends a bench (D7 RS1).
+- Expect also: `memory.restorePreview` and `memory.restore` take a version from `bench/` for WAIT and give its text as it was. The undo sets no `protected`, though every other user action that writes a text does (M4 WR7). D7 reads an undo as an undo: a memory back on the bench stays there, and only a restore ends a bench (D7 US2).
 - Runs: [U] + [I], PR2.
 
 **T-D10a-46 Automatic retention takes only the chat**
