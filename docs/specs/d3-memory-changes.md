@@ -1,0 +1,165 @@
+# Spec D3: what a dream may write to memory
+
+**Status:** draft, 22 Dec 2026, for Fable's review. No code starts before V2.4 is merged and Paril approves this spec. The words the agent reads (WK) are Paril's to review.
+
+**Package:** D3 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) sections 6, 7 and 9, Q6 (c), Q7 (c), Q8 (a), Q9 (a), items S2 to S4, S7, S9, S11, S21, S25, S28 to S30; [memory.md](../deep-dives/memory.md) Q9, Q11, Q17, Q18. **Builds on:** [D1](d1-dream-state.md) (runs, ledger, MA1 to MA5), M1 (formats, writes), M2 (the checker), M3 (the wake), M4 (secret list, checkout).
+
+## What this package delivers
+
+The only code through which a dream changes memory, and the file format it needs.
+
+- Two new kinds of memory, and evidence that says where it came from.
+- One function that turns a night's decisions into one commit, or into nothing.
+- A user's edit always wins over a dream, also when it lands while the dream runs.
+- The small changes the agent sees.
+
+D3 decides nothing about what is true or useful. D5 and D7 decide; D3 writes.
+
+**PRs:** PR1 is FM and CK (format and checker). PR2 is PL, OPS and WR (the writer). PR3 is WK (the wake).
+
+## Memory format 2 (FM)
+
+- **FM1 The lowest version that fits.** A file has `v = 2` exactly when it uses something from FM2 to FM5, else `v = 1`. So no file is migrated, a memory the user writes stays as V2.4 wrote it, and there is one canonical form for each content. An older svapna meets a `v = 2` file as `newerFormat` and stops using memory without changing it.
+- **FM2 Kinds** gain `behavior` (how the user works) and `aiFailure` (something the agent got wrong).
+- **FM3 Evidence** gains two sources and one key:
+  - `userReply`: a short answer, with the key `question` after `snippet`: the agent's question, at most 300 characters. `question` is refused on any other source.
+  - `harnessFact`: something svapna recorded.
+  - `hash` is the SHA-256 of `<chat id>:<seq>:<span index>:` and the span's full text. For a harness fact it is that of the facts line. The same words said again in another message are a new source.
+- **FM4 Header keys,** after `immune`:
+  - `stated = true`: the user said this outright as a standing rule. Left out when it isn't so.
+  - `holds = "<kind>"`: only on an `index` a dream made. It says which kind of memory it collects.
+- **FM5 An index made by a dream** has `author = "dream"`, `dreamLogic` and no `model`, because its text is fixed (PL2) and no model wrote it. It has no evidence.
+- **FM6 Tombstones** of `v = 2`:
+  - `reason` gains `userRejected`, `faded` (it stayed below the line for 30 days), `stale` and `undone`;
+  - with `userRejected` or `undone` they also have `summary` and `kind`, after `title`, so the skeptic can be told what the user rejected (Q10).
+
+## Checks (CK)
+
+M2's rules stay. These are new or changed, and apply to files a dream wrote.
+
+- **CK1 User scope** (replaces M2 SC3; S2). A dream's memory in the user scope is a `userPreference`, a `behavior` or an `index`. The first two have at least one `userTyped` evidence. Otherwise `userScopeNeedsUser`.
+- **CK2 Evidence for each kind** (extends SC4; S3). `evidenceKind` when it is missing:
+
+  | Kind | At least one evidence item from |
+  |---|---|
+  | `userPreference`, `behavior`, `projectConvention` | `userTyped` |
+  | `aiFailure` | `harnessFact` or `userTyped` |
+  | `projectPointer` | `repo`, and at least one code reference |
+  | `index` with `holds` | none |
+
+- **CK3 `stated = true`** needs a `userTyped` evidence. `holds` is allowed only on an `index`.
+- **CK4 `immune`** stays refused (M2 SC5). S21 says that check changes; Q7 then decided that a dream sets no immunity, so there is nothing to allow.
+- **CK5 A dream never changes a live text.** `dreamChangedText { id }` when a commit with the action `dream` holds a file that is in the base's `nodes/` and in the candidate's `nodes/` with another title, summary, hint, body, kind, code reference, `pinned`, `protected`, `stated`, `author`, `model`, `dreamLogic` or `created`. Links, evidence and `updated` may differ. The writer knows this rule too; the checker makes sure. For this the hook is told the action.
+- **CK6 The bench** (M2 LK10) also gets CK1 to CK3.
+
+## Where a new memory goes (PL)
+
+- **PL1** By code, never by a model (Q8 (a)).
+- **PL2 One index per kind,** in the scope of the memory, made when first needed, linked at the end of that scope's root. Fixed text:
+
+  | `holds` | Title | Summary | Open when |
+  |---|---|---|---|
+  | `userPreference` | Preferences | How the user wants things done. | choosing how to do something the user may have a view on |
+  | `behavior` | How the user works | Habits seen over time, each with its situation. | planning a longer task |
+  | `projectConvention` | Project conventions | Rules and habits of this project. | adding or changing code here |
+  | `projectPointer` | Where things are | Places in this project and when to look there. | looking for something in this project |
+  | `aiFailure` | Past mistakes | Things that went wrong here before. | starting work like something done before |
+
+- **PL3 Finding it.** The kind's index is the first `index` with that `holds`, walking from the scope's root by `open` links in file order. A user may rename it, move it or add to it. If the user deleted it, a new one is made when next needed.
+- **PL4 Full.** An index is full when one more link, plus the entry line of PL5, would break M2's 20 links or 6,000 bytes.
+- **PL5 The next one.** A full index gets one last link, to a new index of the same `holds` with "More" in front of its title ("More preferences"). New memories go there. So the root doesn't change when an index fills up. If a title is taken, a number follows it.
+- **PL6 The root** (always in the agent's context) takes a new memory directly only when it is a `userPreference` or `stated`, and only while there is room. Room means M2's 20 links and SZ6's bytes, less what PL2's entries that aren't there yet would take.
+- **PL7 When the root is full,** the new memory goes under its index. A dream swaps it in only for an entry that a dream wrote, that isn't pinned or `protected`, and whose score is lower. The swapped entry moves under its own index.
+- **PL8 No room at all.** When not even the index fits in the root, the promotion waits on the bench, and the note asks the user to group some entries (S30).
+
+## What a dream can do (OPS)
+
+Each is one operation the caller hands to D3. Nothing else exists.
+
+| Operation | What changes in memory |
+|---|---|
+| `bench(new memory)` | its file goes to `bench/`, with no links in and no `open` links out |
+| `promote(id)` | the file moves from `bench/` to `nodes/` with the same approved text; PL gives it a parent; `conflicts` links are added to the new memory's file only |
+| `addEvidence(id, items)` | evidence only, on a live or benched memory |
+| `benchStale(id)` | a live memory moves to `bench/`; its children move up (OPS3) |
+| `unbench(id)` | a stale one goes back to `nodes/` when its code is found again |
+| `demote(id)` | a root entry moves under its index (it fell below the line, S9) |
+| `raise(id)` | the reverse, when it was rescued and PL6 has room |
+| `delete(id, reason)` | the file, every link to it, and a tombstone; its children move up |
+
+- **OPS1 Never by a dream:** a change to a text, to `pinned` or to `protected`; the removal of a tombstone; `delete`, `benchStale` or `demote` of a pinned memory (Q9); `delete` of a memory whose `author` is `user`. The note tells the user instead.
+- **OPS2 Evidence** (S25). At most 5 items stay in the file. When a sixth comes, the oldest goes, except that the last `userTyped` one is always kept. A memory has at most one `userReply` (S35).
+- **OPS3 Children** (S11). When a memory leaves `nodes/`, each child that would lose its last parent is linked from the memory's own parents, in its place. If a parent is the root, or is full, the child goes under its kind's index (PL). The user's own `index` memories are treated the same way.
+- **OPS4 Layer 7** (S15). `promote` compares title, summary, hint, body, kind, scope, `stated` and code references with the hash D5 stored when it benched the memory. A difference means someone changed the file, and it isn't promoted.
+
+## The writer (WR)
+
+- **WR1 One commit a run,** through D1's `Run::commit` and MA1. Its action is `dream`, and its trailers name the run, the projects and the memories.
+- **WR2 `build(state, tree, decisions) -> { changes, events, waiting }`** is a pure function: no model, no clock but the one passed in, no git. The same input gives the same bytes. Ids of new memories are made before it, once, and stored in the run.
+- **WR3 Before the lock.** The caller builds once on the current base, collects the new code references as M4 WR3 does, and gets their results. Then it calls `commit`, whose `build` runs again on the state it finds. A reference with no result keeps its memory out for tonight.
+- **WR4 Order inside a commit:** deletions, moves to the bench, evidence, promotions (highest score first, then id), swaps in the root, new bench files. So room freed tonight can be used tonight.
+- **WR5 At most 50 memories** change in one commit, evidence aside, and at most 1,000 files (M1 W1). The rest wait for the next night.
+- **WR6 The user edited meanwhile** (`staleBase`). `build` runs again on the new base with the stored decisions, at most 5 times. Every memory whose file differs from the one the decision was made on is left out, with its events. A memory whose links alone changed isn't left out. If memory still moves after 5 tries, the run waits an hour.
+- **WR7 The checker refuses** (`checkFailed`). Each problem names a file. The operations that touched it are taken out with their events, put back among the candidates with the problem's name, and `build` runs again. After 5 rounds, or when a problem names no operation, the run commits its other results without any memory change, and the note says so. The same operation refused on three nights is dropped.
+- **WR8 On hold or unavailable:** the run stops, keeps its folder and goes on after the user has answered (S7).
+- **WR9 Secrets.** The list is M4 SL's. If it can't be built, nothing is written tonight.
+- **WR10 Events.** Every operation carries its ledger events: `scoreSet` 50 at promotion, `bench` with its day, `source` lines. They are in the same `result.json`, so memory and ledger never disagree for longer than a restart.
+- **WR11 The bench without its ledger line.** A file in `bench/` with no bench state in the ledger starts its probation again that day.
+
+## What the user does (UE)
+
+- **UE1** M4's actions work as they are on what a dream wrote. An edit sets `protected`, and from then on OPS changes only its evidence, its place and, when it isn't pinned, whether it is on the stale bench. `delete` of a `protected` memory is refused; the note asks.
+- **UE2** M4's `delete` on a live or benched memory writes `userDeleted`, or `userRejected` when the user picked "This is wrong" (D10a).
+- **UE3** A `restore` of a rejected or faded memory gives it a fresh score of 50 and clears its strikes. D7 does this when it next runs, from the commit's trailers.
+
+## What the agent sees (WK), for Paril's review
+
+- **WK1 Kinds.** `memory_open` shows the new kinds as stored: `behavior` and `aiFailure`. Nothing else is shown: no score, evidence, `stated`, `holds` or bench state (S9).
+- **WK2 Behaviour.** For a `behavior` memory, one fixed line comes before `Body:`: `This is a habit svapna noticed. Suggest it when it fits; don't act on it by yourself.`
+- **WK3 Conflicts.** When a user memory and a project memory name each other, the heading reads `May conflict with (for this project, the project memory is the more specific one):`. In other cases it stays `May conflict with:`.
+- **WK4 Same bytes otherwise.** With no new kind and no such conflict, every byte the agent gets is V2.4's.
+- **WK5 Sizes.** Both texts count toward M2 SZ5.
+
+## Interfaces (I)
+
+- In `svapna-memory`: format 2, CK1 to CK6, `CheckHook::check` with one more input (the action).
+- In `svapna-dream`: `Op`, `Decisions`, `build`, `commit_night(run, decisions)`.
+- **Diagnostics:** counts per operation, rounds, and the names of refusals. Never a title or a text.
+
+## Acceptance checks
+
+- **D3-A1 Format.** Golden bytes for each new kind, source, key and tombstone. A `v = 2` file with nothing new in it, and a `v = 1` file with something new, are refused. Every V2.4 golden file is byte-identical.
+- **D3-A2 An older svapna** on a repo with one `v = 2` file: memory is unavailable with `newerFormat`, and nothing is written.
+- **D3-A3 Each check** of CK, with one input that passes and one that fails for each row.
+- **D3-A4 Text is safe.** For random trees and random operations, no text of a live memory differs after the commit, no pinned memory leaves the root or `nodes/`, and no user memory is deleted. The same holds when the writer is replaced by one that tries.
+- **D3-A5 Places.** The first memory of each kind; index 19, 20 and 21; an index full by bytes; a renamed, moved and deleted index; a taken title; a root with room for one; a full root with a lower, equal and higher score; a root the user filled.
+- **D3-A6 Children** with one parent, two parents, a full parent, the root as parent.
+- **D3-A7 The user edits meanwhile:** the same memory, its parent, another memory, another project, five times in a row, and a delete.
+- **D3-A8 Refusals.** One bad operation among ten; two that fail only together; a problem that names none; the same one on three nights.
+- **D3-A9 One commit.** Cuts at every point of D1's list leave memory and ledger together after a restart.
+- **D3-A10 Layer 7.** A bench file changed in each approved field, and in none.
+- **D3-A11 The wake.** Golden outputs for WK1 to WK3. The V2.4 goldens don't change.
+- **D3-A12 Size.** A night with 200 decisions on a 500-memory project builds in under 2 seconds (best of three).
+
+## Not in D3
+
+- What is promoted, when, and with which text (D5). Scores, decay and staleness checks (D7). Undo, reject and chat delete (D10a). Screens (D10b).
+
+## Must nots
+
+- Never write to memory outside `Run::commit`.
+- Never let a model choose an id, a place, a scope or a file.
+- Never overwrite a user's edit, whenever it came.
+
+## Choices for the reviewer
+
+Each is written into the rules above with the default given here.
+
+1. **FM1.** The version per file is the lowest that fits, so nothing is migrated.
+2. **PL5.** A full index grows a chain and leaves the root alone. Each step costs the agent one more open.
+3. **PL7.** A new preference replaces a lower-scored dream entry in the root, and never one the user touched.
+4. **CK5.** The checker, not only the writer, refuses a dream that changes a text.
+5. **UE1.** A memory the user edited is never deleted by a dream, only offered for deletion in the note.
+6. **WR7.** When the checker refuses, the rest of the night is kept.
+7. **WK2.** The line for behaviour memories follows Fable's default that such a memory only suggests a response.
+8. **OPS, `raise`.** A rescued entry goes back to the root only when there is room.
