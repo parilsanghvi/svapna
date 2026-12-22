@@ -22,7 +22,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
 - **NO2 What it holds,** each part left out when empty:
   - **learned:** memories that went live, with kind and scope;
   - **being checked:** what is on the bench, and how many active days it still has to wait;
-  - **needs you:** action habits to accept; root full (D3 PL8); a title that is taken (D5 BE3); not working and missed (D7 RP1, RP2); pinned or own memories below the line; a conflict; the merge of a user memory (D5 US4); a memory that holds a value now known as a secret;
+  - **needs you:** action habits to accept; root full (D3 PL8); a title that is taken (D5 BE3); not working and missed (D7 RP1, RP2); pinned or own memories below the line; those whose code is gone (D7 ST2, ST6); a conflict; the merge of a user memory (D5 US4); a memory that holds a value now known as a secret;
   - **gone:** deleted, hidden as stale, dropped because its file was changed (D3 OPS4), or left the waiting list, with the reason; and what came up again after the user rejected it (Q10);
   - **not done:** budget used up, chat parts skipped (D4 RD6), memory on hold, provider refused, skeptic on the same model (S26);
   - **cost:** tokens in and out, by model, and how many ran at the standard price.

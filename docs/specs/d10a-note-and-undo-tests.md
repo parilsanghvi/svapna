@@ -56,7 +56,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   |---|---|---|
   | `learned` | `{"id","scope","kind"}` | |
   | `checking` | `{"id","scope","kind","left"}`; `left` is the active days still to wait | |
-  | `needsYou` | `{"what","ids"}` | `accept`, `rootFull`, `titleTaken` (the waiting memory, then the one that has the title), `notWorking`, `missed`, `belowLine`, `conflict`, `merge`, `secret` |
+  | `needsYou` | `{"what","ids"}` | `accept`, `rootFull`, `titleTaken` (the waiting memory, then the one that has the title), `notWorking`, `missed`, `belowLine`, `codeGone`, `conflict`, `merge`, `secret` |
   | `gone` | `{"id","why"}` | a memory: `faded`, `stale` (deleted), `hidden` (stale, on the bench), `reworded`, `contradicted`, `expired`, `refused`; a rejection that came up again: `rejectedBefore`; a waiting item: its `pendingLeft` word |
   | `notDone` | `{"why"}` | `budget`, `partSkipped`, `memoryHeld`, `memoryUnavailable`, `memoryRefused` (D3 WR7), `failedCheck` (D5 DB7), `skepticFallback`, or the provider's refusal by its P1.5 name |
   | `cost` | `{"model","input","output","standard"}`; `standard` is the number of calls at the standard price | |
@@ -115,7 +115,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | e2 | WAIT is due, and a live memory of the user has its title (D5 BE3) | `titleTaken` with both ids |
   | f | a bench file was changed outside, so it is dropped (D3 OPS4) | `gone`: `reworded` (Q3) |
   | g | `notWorking` from two tasks; `missed` from two tasks | `notWorking`; `missed` |
-  | h | a pinned memory, and OWN, fall below 20 | `belowLine`, one each |
+  | h | a pinned memory falls below 20; OWN has been there for 30 active days (D7 FA4, FA5) | `belowLine`, one each |
   | i | promotes a memory with a `conflicts` link | `learned`, and `conflict` with both ids |
   | j | promotes a user memory that stands for two project ones | `merge` with the three ids, in this note only |
   | k | TESTS holds a value that is a secret since today | `secret` with the id only |

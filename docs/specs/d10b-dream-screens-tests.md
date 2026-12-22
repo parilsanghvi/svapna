@@ -406,7 +406,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 - Expect: nothing is sent by stepping aside. `y`, `a` and `n` never act on NOTE.
 - Runs: [A]. PR2.
 
-**T-D10b-27 The nine kinds: words, button, end**
+**T-D10b-27 The ten kinds: words, button, end**
 - Verifies: NT2, D10b-R2, D10b-R3, D10b-A3
 - [A] One night for each row, with one `needsYou` entry in its note, and the same in the list but for `merge` (Q15, Q16):
 
@@ -418,6 +418,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
   | `notWorking` | TESTS | `NT2.notWorking` | M5's edit form of TESTS | saved with another text; deleted |
   | `missed` | TESTS | `NT2.missed` | the same, focus on the hint's field | the same |
   | `belowLine` | OWN, and a pinned one | `NT2.belowLine` | that memory's page | used; unpinned; deleted |
+  | `codeGone` | OWN | `NT2.codeGone` | the same | its file is found again; reworded; deleted |
   | `conflict` | NEW, TESTS | `NT2.conflict` with both titles | both texts whole, one after the other, each with a link to its page | one is changed or deleted |
   | `merge` | the user memory, then the two copies | `NT2.merge` | LRN of the user memory, with the two copies listed below, each with Delete (M5 DR2) | it is never on the list: T-D10b-52 |
   | `secret` | L1; and WAIT, on the bench | `NT2.secret`, without a title | L1's page; LRN of WAIT | the text is gone |
@@ -805,7 +806,7 @@ By `scripts/tests/ui-shots.ps1`, on stubbed data, each view and state once. All 
 | 13 | The two settings, with the cost sentence | L S | 3 |
 | 14 | Note above the message box: N3 | L H S | 2 |
 | 15 | Note on the start screen | | 2 |
-| 16 | Note: all nine kinds, two shots since six fit | | 2 |
+| 16 | Note: all ten kinds, two shots since six fit | | 2 |
 | 17 | Note: five nights | | 2 |
 | 18 | A chat with a permission card while a note waits | | 2 |
 | 19 | Action habit: Accept still off | L H S | 2 |

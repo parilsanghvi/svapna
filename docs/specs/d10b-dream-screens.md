@@ -61,6 +61,7 @@ No new visual language: M5's page, `Card`, tree rows and buttons are used as the
   | `notWorking` | "<title>" was there, and you still had to correct the agent. | Reword | reworded or deleted |
   | `missed` | "<title>" would have helped, but the agent didn't open it. | Reword | the same |
   | `belowLine` | "<title>" is hardly used, and svapna doesn't delete it by itself. | Open memory | used, unpinned or deleted |
+  | `codeGone` | The code that "<title>" is about is gone. | Open memory | found again, reworded or deleted |
   | `conflict` | "<title>" and "<title>" don't agree. | Compare | one is changed or deleted |
   | `merge` | "<title>" now holds in all projects. Two copies are left. | See it | the night's note is seen |
   | `secret` | A memory holds something that is now a stored secret. | Open memory | the text is gone |

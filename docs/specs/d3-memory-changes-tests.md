@@ -66,7 +66,7 @@ The ids made beforehand for new indexes are `nx000001` to `nx000010` in PA, and 
 
 - **SAME**: for each id in `nodes/` before and after a dream's commit, every field CK5 names is equal, read with the test's own parser.
 - **REACH**: PV reaches every file in `nodes/` from its own scope's root, and MC finds nothing wrong with the whole tree, with no base and no action, as at a start.
-- **MINE**: nothing pinned left the root or `nodes/`; nothing with `author = "user"` or `protected` left `nodes/` or was deleted; nothing with `placedByUser` went to `bench/`; every older tombstone is byte-identical.
+- **MINE**: nothing pinned left the root or `nodes/`; nothing with `author = "user"` or `protected` left `nodes/` or was deleted; nothing with `placedByUser` went to `bench/` or was deleted; every older tombstone is byte-identical.
 - **ONCE**: a run made at most one commit, and each event of an applied operation is on exactly one ledger line. An operation that wasn't applied has none of its **own events**: its `bench`, its `scoreSet` at promotion, its `source` lines. D7's points, strikes, causes and decay are there all the same (D7 E2).
 - D1's **WHOLE**, **ONEWAY** and **QUIET**.
 
@@ -662,7 +662,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 
 **T-D3-25 What a dream may never do**
 - Verifies: OPS1, OPS7, UE1, D3-G5, D3-A4.
-- Rows, each operation handed to `build` on MEM-D: `delete`, `benchStale` and `demote` of `pk000001` (pinned); `delete` and `benchStale` of `pc000001` (by the user), of `pe000001` (`protected`), and of `pxc00001` after the user renamed it; `benchStale` of `pc000007` with `placedByUser` in the ledger; `delete` with the reason `userDeleted`, `userRejected` or `undone`; `promote` of a tombstone's id; `delete` of `root`; any operation naming an id of another scope.
+- Rows, each operation handed to `build` on MEM-D: `delete`, `benchStale` and `demote` of `pk000001` (pinned); `delete` and `benchStale` of `pc000001` (by the user), of `pe000001` (`protected`), and of `pxc00001` after the user renamed it; `delete` and `benchStale` of `pc000007` with `placedByUser` in the ledger; `delete` with the reason `userDeleted`, `userRejected` or `undone`; `promote` of a tombstone's id; `delete` of `root`; any operation naming an id of another scope.
 - Expect: not one changes a file or has a ledger line. Each forbidden one gives the note a line that names the memory; the caller's own errors (the last four) give a diagnostics line instead. The rest of the night is applied. `demote` of a pinned memory that isn't in the root changes nothing either.
 - Controls that work: `benchStale` of `ph000001`, a dream's own that nobody edited or placed; `addEvidence` on `pk000001`, `pc000001`, `pe000001` and the placed `pc000007`.
 - [S] `Op` has exactly the seven forms, none carries a title, a summary, a body or a flag for a live memory, and no other public call of `svapna-dream` changes memory.
@@ -950,7 +950,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 - Expect after each night, with the test's own parser and walks:
   1. no field of CK5 changes for any id in `nodes/` before and after; a file moved between `bench/` and `nodes/` keeps them too;
   2. a pinned memory is in `nodes/`, and in the root if it was; its parents change only where a parent left;
-  3. a memory with `placedByUser` has the same parents, except where OPS3 moved it, and never goes to `bench/`;
+  3. a memory with `placedByUser` has the same parents, except where OPS3 moved it, and never goes to `bench/` and is never deleted;
   4. nothing by the user or `protected` is deleted or leaves `nodes/`;
   5. every file in `nodes/` is reached from its own root, so there is no orphan;
   6. every id that left has a tombstone; no tombstone changed or went;
