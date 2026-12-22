@@ -84,7 +84,7 @@ fn beside_repo(lab: &Lab, name: &str) {
 const CONTENTS: [(&str, Plant); 15] = [
     ("commondir", |lab| beside_repo(lab, "commondir")),
     ("alternates", |lab| {
-        beside_repo(lab, "objects/info/alternates")
+        beside_repo(lab, "objects/info/alternates");
     }),
     ("http-alternates", |lab| {
         beside_repo(lab, "objects/info/http-alternates");
@@ -177,7 +177,7 @@ const NO_CONFIG: [(&str, Plant); 1] = [("no config", |lab| {
 })];
 
 /// Ends the reader's processes, which hold the folder they work in.
-fn end_sessions(mem: &Repo) {
+fn end_sessions(mem: &OpenRepo) {
     mem.reader.process_ids().into_iter().for_each(end_process);
 }
 
@@ -472,11 +472,11 @@ fn t165_a_config_another_program_holds() {
     let spy = lab.spy();
     let mem = lab.open_on(&spy, Seams::default());
     let at = lab.repo().join("config");
-    let hold = || -> File {
+    let lock_config = || -> File {
         let mut options = OpenOptions::new();
         options.write(true).share_mode(1).open(&at).expect("config")
     };
-    let held = hold();
+    let held = lock_config();
     let began = Instant::now();
     let got = mem.write(&one("NODE-TEXT-A8"), Action::Create);
     assert!(began.elapsed() >= Duration::from_millis(150));
@@ -486,7 +486,7 @@ fn t165_a_config_another_program_holds() {
     drop(held);
     assert_eq!(mem.repo.recheck(None).state, StateName::Ok);
 
-    let held = hold();
+    let held = lock_config();
     let began = Instant::now();
     thread::scope(|s| {
         s.spawn(move || {

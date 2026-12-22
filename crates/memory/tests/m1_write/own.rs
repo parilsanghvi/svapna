@@ -168,7 +168,7 @@ impl Heard {
     }
 }
 
-/// How the next [`Repo`] is opened.
+/// How the next [`OpenRepo`] is opened.
 pub struct Opening<'a> {
     lab: &'a Lab,
     located: Option<PathBuf>,
@@ -198,13 +198,7 @@ impl Opening<'_> {
         self
     }
 
-    /// Moves the clock on before anything is made.
-    pub fn at(self, after: Duration) -> Self {
-        self.clock.at(after);
-        self
-    }
-
-    pub fn open(self) -> Repo {
+    pub fn open(self) -> OpenRepo {
         let Self {
             lab,
             located,
@@ -224,7 +218,7 @@ impl Opening<'_> {
             heard.listener(),
             seams,
         );
-        Repo {
+        OpenRepo {
             reader: repo.reader(),
             repo,
             hook,
@@ -235,7 +229,7 @@ impl Opening<'_> {
 }
 
 /// An open repo and what the test gave it; dropping it is a restart's first half.
-pub struct Repo {
+pub struct OpenRepo {
     pub repo: MemoryRepo,
     pub reader: Arc<MemoryReader>,
     pub hook: Arc<Hook>,
@@ -243,7 +237,7 @@ pub struct Repo {
     pub heard: Heard,
 }
 
-impl Repo {
+impl OpenRepo {
     /// Waits until the listener has the first status, and forgets it.
     pub fn told(&self) {
         wait_until("the first status is told", || !self.heard.peek().is_empty());
@@ -417,12 +411,12 @@ impl Lab {
         }
     }
 
-    pub fn open(&self) -> Repo {
+    pub fn open(&self) -> OpenRepo {
         self.opening().open()
     }
 
     /// Opens it with this git, which must end `ok`, then empties the spy's log.
-    pub fn open_on(&self, spy: &Spy, seams: Seams) -> Repo {
+    pub fn open_on(&self, spy: &Spy, seams: Seams) -> OpenRepo {
         let mem = self.opening().git(spy.located()).seams(seams).open();
         mem.assert_ok("the start", self.live());
         spy.forget();

@@ -4,7 +4,6 @@ use svapna_memory::{CommitId, Seams};
 
 use crate::h::*;
 use crate::nodes::*;
-use crate::own::*;
 use crate::tools::*;
 
 /// Names under svapna's namespaces that svapna doesn't write.

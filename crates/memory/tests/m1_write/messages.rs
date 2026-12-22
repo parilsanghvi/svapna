@@ -205,12 +205,14 @@ fn t181_the_restore_trailer() {
     let restored = |ids: &[&str]| -> String {
         ids.iter()
             .map(|id| format!("Svapna-Restore: {id}\n"))
-            .collect()
+            .collect::<Vec<_>>()
+            .concat()
     };
     let nodes = |ids: &[&str]| -> String {
         ids.iter()
             .map(|id| format!("Svapna-Node: {id}\n"))
-            .collect()
+            .collect::<Vec<_>>()
+            .concat()
     };
     let one_back = [
         zero("back"),

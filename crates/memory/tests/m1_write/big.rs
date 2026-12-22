@@ -5,8 +5,6 @@ use std::time::Instant;
 use svapna_memory::StateName;
 
 use crate::h::*;
-use crate::nodes::*;
-use crate::own::*;
 
 #[test]
 fn t125_how_long_the_start_check_takes() {

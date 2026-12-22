@@ -54,7 +54,7 @@ fn message(action: &str, lines: &[&str]) -> String {
 /// A write whose commit must have exactly this parent, tree, message and id.
 fn exactly(
     lab: &Lab,
-    mem: &Repo,
+    mem: &OpenRepo,
     files: &mut Files,
     changes: &[Edit],
     action: Action,

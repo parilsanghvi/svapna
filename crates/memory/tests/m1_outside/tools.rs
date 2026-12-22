@@ -17,6 +17,7 @@ use svapna_store::git::GuardCheck;
 
 use crate::h::*;
 use crate::nodes::*;
+pub use crate::own::OpenRepo as Repo;
 use crate::own::*;
 
 /// The user node an outside commit adds.
