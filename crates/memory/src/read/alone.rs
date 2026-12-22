@@ -21,18 +21,17 @@ use crate::state::LiveRef;
 /// An operation that holds the lock alone ends by its calls' own limits, 10 seconds for each object, not by this.
 const OPERATION: Duration = Duration::from_hours(1);
 
-/// The hold and the deadline an operation reads under.
+/// The hold and the deadline a read of several objects goes under.
 #[derive(Clone)]
 pub(crate) struct Under {
-    /// `None` takes the lock shared whenever a git process has to start.
-    pub(crate) hold: Option<Hold>,
+    pub(crate) hold: Hold,
     pub(crate) deadline: Instant,
 }
 
 impl Under {
     pub(crate) fn alone(hold: Hold) -> Self {
         Self {
-            hold: Some(hold),
+            hold,
             deadline: Instant::now() + OPERATION,
         }
     }
@@ -49,7 +48,7 @@ impl<'a> Subject<'a> {
         let job = Job::new(reader, commit, stance, under.deadline);
         Self {
             commit,
-            job: RefCell::new(job.holding(under.hold.clone())),
+            job: RefCell::new(job.holding(Some(under.hold.clone()))),
         }
     }
 

@@ -41,7 +41,7 @@ const KEPT_ROOTS: usize = 64;
 const KEPT_FOLDERS: usize = 32;
 const MAX_KEPT_FOLDER: usize = 1024 * 1024;
 /// How often one read has `config` written again before it gives up (G5 check 5).
-const MAX_REWRITES: usize = 3;
+pub(crate) const MAX_REWRITES: usize = 3;
 
 /// A file at a commit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -328,7 +328,7 @@ impl MemoryReader {
     }
 
     /// Waits for the start steps to end (K).
-    fn ready(&self, deadline: Instant) -> Result<(), MemoryError> {
+    pub(crate) fn ready(&self, deadline: Instant) -> Result<(), MemoryError> {
         if self.state.wait(Some(deadline)) {
             Ok(())
         } else {
@@ -350,7 +350,7 @@ impl MemoryReader {
     }
 
     /// Writes `config` again under the exclusive lock (G5 check 5, W3).
-    fn rewrite_config(&self, deadline: Instant) -> Result<(), MemoryError> {
+    pub(crate) fn rewrite_config(&self, deadline: Instant) -> Result<(), MemoryError> {
         let _held = self.lock.exclusive(deadline).ok_or(MemoryError::DEADLINE)?;
         self.git
             .begin()
