@@ -10,7 +10,7 @@ use super::session::{Object, ObjectKind, Reply, Request};
 use super::{MAX_KEPT_FOLDER, MAX_REWRITES, MemoryReader, locked};
 use crate::error::{Limit, MemoryError, Unreadable};
 use crate::ids::{CommitId, Hash};
-use crate::lock::Shared;
+use crate::lock::Hold;
 use crate::node::MAX_FILE;
 use crate::state::UnavailableReason;
 
@@ -26,6 +26,8 @@ pub(super) enum Stance {
     Trusted,
     /// A commit nobody accepted.
     Outside,
+    /// svapna's own, but not trusted yet: broken, it is given up with no harm to memory (K7, W4).
+    Untried,
     /// Any other, such as an older one a task holds.
     Other,
 }
@@ -69,7 +71,7 @@ pub(super) struct Job<'a> {
     /// How much content may still be fetched, when that is bounded.
     left: Option<u64>,
     /// The caller's own hold on the repo lock, kept for the whole read.
-    hold: Option<Shared>,
+    hold: Option<Hold>,
 }
 
 impl<'a> Job<'a> {
@@ -83,7 +85,7 @@ impl<'a> Job<'a> {
         }
     }
 
-    pub(super) fn holding(mut self, hold: Shared) -> Self {
+    pub(super) fn holding(mut self, hold: Hold) -> Self {
         self.hold = Some(hold);
         self
     }
@@ -172,7 +174,7 @@ impl<'a> Job<'a> {
                 Reply::Died(_) => return Err(Broken::Died.into()),
                 Reply::NeedsHold => {
                     let shared = self.reader.lock.shared(self.deadline);
-                    hold = Some(shared.ok_or(MemoryError::DEADLINE)?);
+                    hold = Some(Hold::Shared(shared.ok_or(MemoryError::DEADLINE)?));
                 }
                 Reply::NeedsExclusive if self.hold.is_some() => return Err(Fault::Rewrite),
                 Reply::NeedsExclusive if rewrites < MAX_REWRITES => {
@@ -192,7 +194,7 @@ impl<'a> Job<'a> {
         id: Hash,
         content: Option<u64>,
         newer_than: Option<u64>,
-        hold: Option<Shared>,
+        hold: Option<Hold>,
     ) -> Result<Reply, MemoryError> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -221,7 +223,7 @@ impl<'a> Job<'a> {
         let gone = matches!(fault, Fault::Broken(Broken::Missing | Broken::WrongType));
         let unreadable = match self.stance {
             Stance::Trusted => false,
-            Stance::Outside => true,
+            Stance::Outside | Stance::Untried => true,
             Stance::Other => gone,
         };
         self.error(fault, unreadable, &id.to_string(), Unreadable::Commit(id))
@@ -229,7 +231,7 @@ impl<'a> Job<'a> {
 
     /// What a failure below a commit that exists means (E2, B7).
     pub(super) fn path_error(&self, path: &str, fault: Fault) -> MemoryError {
-        let unreadable = self.stance == Stance::Outside;
+        let unreadable = matches!(self.stance, Stance::Outside | Stance::Untried);
         self.error(fault, unreadable, path, Unreadable::Path(path.to_owned()))
     }
 
@@ -248,12 +250,12 @@ impl<'a> Job<'a> {
 }
 
 /// A commit's fields that memory uses.
-pub(super) struct Commit {
-    pub(super) tree: Hash,
-    pub(super) parents: Vec<CommitId>,
+pub(crate) struct Commit {
+    pub(crate) tree: Hash,
+    pub(crate) parents: Vec<CommitId>,
     /// The committer's time, when it is one.
-    pub(super) time: Option<SystemTime>,
-    pub(super) message: Vec<u8>,
+    pub(crate) time: Option<SystemTime>,
+    pub(crate) message: Vec<u8>,
 }
 
 impl Commit {

@@ -1,4 +1,4 @@
-//! The spy git for M1's reads: alone it does nothing; copied as `git.exe` beside a `spy.json`, it logs each call and each object asked for, follows that file's rules and runs the real git.
+//! The spy git for M1's memory: alone it does nothing; copied as `git.exe` beside a `spy.json`, it logs each call and each object asked for, follows that file's rules and runs the real git.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 
 use std::fs::{File, OpenOptions};
@@ -57,19 +57,80 @@ struct Spy {
 impl Spy {
     fn run(&mut self) -> i32 {
         let sub = subcommand(&self.args);
-        let pid = std::process::id();
-        let line = json!({ "kind": "call", "sub": sub, "args": self.args, "pid": pid });
-        self.write_line(&line);
-        if read(&self.config)["hang"].as_str() == Some(sub.as_str()) {
+        let session = sub == "cat-file";
+        let mut stdin = Vec::new();
+        if !session {
+            let _ = std::io::stdin().read_to_end(&mut stdin);
+        }
+        self.log_call(&sub, &stdin);
+        let rules = read(&self.config);
+        if sub == "--version"
+            && let Some(version) = rules["version"].as_str()
+        {
+            println!("{version}");
+            return 0;
+        }
+        let rule = |name: &str| rules[name][&sub].clone();
+        if let Some(lock) = rule("lock").as_str() {
+            let _ = std::fs::write(lock, "");
             std::thread::sleep(LONG);
+        }
+        if rules["hang"].as_str() == Some(sub.as_str()) {
+            std::thread::sleep(LONG);
+        }
+        if let Some(code) = rule("fail").as_i64() {
+            eprintln!("fatal: the spy was told to fail");
+            return i32::try_from(code).unwrap_or(1);
         }
         let mut cmd = Command::new(&self.git);
         cmd.args(&self.args);
-        if sub == "cat-file" {
-            self.session(cmd)
-        } else {
-            cmd.status().ok().and_then(|s| s.code()).unwrap_or(1)
+        for (name, value) in rules["env"].as_object().into_iter().flatten() {
+            cmd.env(name, value.as_str().unwrap_or_default());
         }
+        let more = rule("add_args");
+        cmd.args(
+            more.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str),
+        );
+        if session {
+            return self.session(cmd);
+        }
+        let code = one_shot(&mut cmd, &stdin, rule("print").as_str());
+        if let Some(until) = rule("wait").as_str() {
+            wait_for(until);
+        }
+        if rules["hang_after"].as_str() == Some(sub.as_str()) {
+            std::thread::sleep(LONG);
+        }
+        code
+    }
+
+    /// Only git's own variables and the message language are logged, never the rest of the environment.
+    fn log_call(&mut self, sub: &str, stdin: &[u8]) {
+        let env: serde_json::Map<String, Value> = std::env::vars_os()
+            .filter_map(|(name, value)| {
+                let name = name.to_string_lossy().to_ascii_uppercase();
+                let keep = name.starts_with("GIT_") || name == "LC_ALL" || name == "LANGUAGE";
+                keep.then(|| (name, json!(value.to_string_lossy())))
+            })
+            .collect();
+        let cwd =
+            std::env::current_dir().map_or_else(|_| String::new(), |d| d.display().to_string());
+        let look = read(&self.config)["look"].clone();
+        let there = look.as_array().into_iter().flatten();
+        let there = there.filter(|path| Path::new(path.as_str().unwrap_or_default()).exists());
+        self.write_line(&json!({
+            "kind": "call",
+            "sub": sub,
+            "there": there.collect::<Vec<_>>(),
+            "args": self.args,
+            "pid": std::process::id(),
+            "env": env,
+            "cwd": cwd,
+            "stdin": String::from_utf8_lossy(stdin),
+        }));
     }
 
     /// Passes a session's requests to the real git one at a time, with the faults the rules name.
@@ -135,6 +196,26 @@ impl Spy {
     fn write_line(&mut self, line: &Value) {
         let _ = self.log.write_all(format!("{line}\n").as_bytes());
     }
+}
+
+/// Runs the real git with these bytes on stdin; `print` goes out in place of what it says.
+fn one_shot(cmd: &mut Command, stdin: &[u8], print: Option<&str>) -> i32 {
+    cmd.stdin(Stdio::piped());
+    if print.is_some() {
+        cmd.stdout(Stdio::null());
+    }
+    let Ok(mut child) = cmd.spawn() else {
+        return 2;
+    };
+    if let Some(mut to) = child.stdin.take() {
+        let _ = to.write_all(stdin);
+    }
+    let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(1);
+    if let Some(print) = print {
+        print!("{print}");
+        let _ = std::io::stdout().flush();
+    }
+    code
 }
 
 /// Says that it waits, then waits until the test makes the file.

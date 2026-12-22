@@ -103,7 +103,7 @@ fn t62_a_replaced_object_in_an_outside_commit() {
         other => panic!("a replaced commit: {other:?}"),
     }
     assert_eq!(mem.state.get(), lab.holding(out));
-    assert_eq!(mem.reader.trusted_commit().expect("held"), Some(live));
+    assert_eq!(mem.reader.trusted_commit(far()).expect("held"), Some(live));
 }
 
 #[test]

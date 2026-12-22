@@ -178,7 +178,7 @@ fn t175_a_deadline_of_zero() {
         assert_unavailable_error(what, read(&mem, live, Instant::now()), &reason);
         assert_unavailable_error(what, read(&mem, live, far()), &reason);
     }
-    assert_unavailable_error("trusted", mem.reader.trusted_commit(), &reason);
+    assert_unavailable_error("trusted", mem.reader.trusted_commit(far()), &reason);
 }
 
 #[test]

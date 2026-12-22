@@ -5,6 +5,8 @@ use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use svapna_winsys::fsinfo;
+
 use crate::error::StoreError;
 
 /// How long a sharing or lock violation is retried (R6).
@@ -199,6 +201,32 @@ pub fn remove_whole_file(path: &Path) -> Result<(), StoreError> {
 /// [`StoreError::Locked`] when the file stays locked, or the I/O error.
 pub fn write_file_whole(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     write_whole_file(path, bytes)
+}
+
+/// Renames a file or folder on one drive, retrying locks and access denied (S8).
+/// # Errors
+/// [`StoreError::Locked`] when it stays locked, or the I/O error.
+pub fn rename_entry(from: &Path, to: &Path) -> Result<(), StoreError> {
+    retry(Op::RenameOrDelete, || fs::rename(from, to)).map_err(|e| e.into_store(from))
+}
+
+/// Deletes a file, a folder with all it holds, or a link itself, never what a link names; a missing entry is fine (M1 K2).
+/// # Errors
+/// [`StoreError::Locked`] when something in it stays locked, or the I/O error.
+pub fn remove_entry(path: &Path) -> Result<(), StoreError> {
+    let removed = retry(Op::RenameOrDelete, || {
+        let info = fsinfo::entry_info(path)?;
+        match (info.is_directory(), info.is_reparse_point()) {
+            (true, true) => fs::remove_dir(path),
+            (true, false) => fs::remove_dir_all(path),
+            (false, _) => fs::remove_file(path),
+        }
+    });
+    match removed {
+        Ok(()) => Ok(()),
+        Err(e) if e.is_not_found() => Ok(()),
+        Err(e) => Err(e.into_store(path)),
+    }
 }
 
 /// Deletes temp files under `root` older than `max_age`, not following links; returns how many (S21, S38).

@@ -1,4 +1,6 @@
-//! What svapna's commit messages say (M1 C); the reading half, for history.
+//! What svapna's commit messages say, written and read (M1 C).
+
+use std::fmt::Write as _;
 
 use svapna_store::ProjectId;
 
@@ -59,6 +61,48 @@ pub struct Trailers {
 }
 
 impl Trailers {
+    /// The trailers of a commit that touches nothing yet.
+    pub(crate) fn new(actor: Actor, action: Action) -> Self {
+        Self {
+            actor,
+            action,
+            scopes: Vec::new(),
+            nodes: Vec::new(),
+            restored: Vec::new(),
+            acknowledged: None,
+            outside_from: None,
+        }
+    }
+
+    /// The whole commit message (C1).
+    #[must_use]
+    pub fn message(&self) -> String {
+        let action = self.action.as_str();
+        let mut out = format!(
+            "svapna memory: {action}\n\nSvapna-Actor: {}\nSvapna-Action: {action}\n",
+            self.actor.as_str()
+        );
+        let mut line = |key: &str, value: &dyn std::fmt::Display| {
+            let _ = writeln!(out, "Svapna-{key}: {value}");
+        };
+        for scope in &self.scopes {
+            line("Project", &scope_word(scope));
+        }
+        for id in &self.nodes {
+            line("Node", id);
+        }
+        for id in &self.restored {
+            line("Restore", id);
+        }
+        if let Some(id) = &self.acknowledged {
+            line("Acknowledged", id);
+        }
+        if let Some(id) = &self.outside_from {
+            line("Outside-From", id);
+        }
+        out
+    }
+
     /// The trailers of a message in C1's form; `None` for any other.
     #[must_use]
     pub fn parse(message: &[u8]) -> Option<Self> {
@@ -70,15 +114,7 @@ impl Trailers {
         if lines.next()?.strip_prefix("Svapna-Action: ")? != action.as_str() {
             return None;
         }
-        let mut found = Self {
-            actor,
-            action,
-            scopes: Vec::new(),
-            nodes: Vec::new(),
-            restored: Vec::new(),
-            acknowledged: None,
-            outside_from: None,
-        };
+        let mut found = Self::new(actor, action);
         for line in lines {
             let (key, value) = line.split_once(": ")?;
             match key {
@@ -98,5 +134,13 @@ impl Trailers {
             }
         }
         Some(found)
+    }
+}
+
+/// How a scope is named in a trailer, which is also how scopes are ordered (C2).
+pub(crate) fn scope_word(scope: &Scope) -> &str {
+    match scope {
+        Scope::User => "user",
+        Scope::Project(id) => id.as_str(),
     }
 }

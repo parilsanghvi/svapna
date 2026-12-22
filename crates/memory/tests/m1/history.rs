@@ -288,7 +288,7 @@ fn t76_history_while_held() {
     let mut lab = lab;
     lab.mem.commit = own[1];
     let mem = lab.held(out);
-    let trusted = mem.reader.trusted_commit().expect("held");
+    let trusted = mem.reader.trusted_commit(far()).expect("held");
     assert_eq!(trusted, Some(own[1]));
     let read = history(&mem, own[1], 200);
     assert_eq!(commits(&read)[..2], [own[1], own[0]]);

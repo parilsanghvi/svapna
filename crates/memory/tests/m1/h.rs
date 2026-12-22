@@ -29,6 +29,11 @@ const WHO: &str = "Fixture <fixture@example.test>";
 pub struct TestClock(Mutex<SystemTime>);
 
 impl TestClock {
+    /// Stopped at `T0`.
+    pub fn new() -> Self {
+        Self(Mutex::new(t0()))
+    }
+
     /// Sets it to this long after `T0`.
     pub fn at(&self, after: Duration) {
         *self.0.lock().expect("clock") = t0() + after;
@@ -235,7 +240,7 @@ impl Lab {
         lab
     }
 
-    fn empty(label: &str) -> Self {
+    pub fn empty(label: &str) -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
         let dir = base().join(format!("{label}-{}-{n}", std::process::id()));
@@ -310,6 +315,16 @@ impl Lab {
         cmd.arg(format!("--git-dir={}", self.repo().display()))
             .args(args);
         text(args, &feed(&mut cmd, input))
+    }
+
+    /// What the fixture git printed, every byte of it.
+    pub fn hg_bytes(&self, args: &[&str]) -> Vec<u8> {
+        let mut cmd = self.hg_cmd();
+        cmd.arg(format!("--git-dir={}", self.repo().display()))
+            .args(args);
+        let out = feed(&mut cmd, b"");
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+        out.stdout
     }
 
     pub fn set_live(&self, commit: CommitId) {
@@ -450,7 +465,7 @@ impl Lab {
     }
 
     pub fn memory_on(&self, state: RepoState, located: PathBuf) -> Memory {
-        let clock = Arc::new(TestClock(Mutex::new(t0())));
+        let clock = Arc::new(TestClock::new());
         let state = Arc::new(StateCell::new(state));
         let lock = RepoLock::default();
         let git = GuardedGit::new(Some(located), self.home.clone(), clock.clone());
@@ -472,9 +487,18 @@ impl Lab {
     /// The spy git, not laid out as Git for Windows, so that every guarded call starts it.
     pub fn spy(&self) -> Spy {
         static N: AtomicU32 = AtomicU32::new(0);
-        let dir = self
-            .dir
-            .join(format!("Spy{}", N.fetch_add(1, Ordering::Relaxed)));
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        Self::spy_in(self.dir.join(format!("Spy{n}")))
+    }
+
+    /// Two spies laid out as Git for Windows: the launcher, and its own binary beside it.
+    pub fn spies(&self, name: &str) -> (Spy, Spy) {
+        let root = self.dir.join(name);
+        let inner = root.join("mingw64").join("bin");
+        (Self::spy_in(root.join("cmd")), Self::spy_in(inner))
+    }
+
+    fn spy_in(dir: PathBuf) -> Spy {
         std::fs::create_dir_all(&dir).expect("spy folder");
         std::fs::copy(spy_exe(), dir.join("git.exe")).expect("copy the spy");
         let log = dir.join("log.jsonl");
@@ -531,6 +555,20 @@ pub struct Spy {
     log: PathBuf,
 }
 
+/// One git call as the spy saw it.
+#[derive(Debug, Clone)]
+pub struct Called {
+    pub sub: String,
+    pub args: Vec<String>,
+    /// Git's own variables and the message language.
+    pub env: BTreeMap<String, String>,
+    pub cwd: PathBuf,
+    /// Empty for a session.
+    pub stdin: String,
+    /// The files of the `look` rule that were there when it began.
+    pub there: Vec<String>,
+}
+
 /// One object asked of a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
@@ -554,6 +592,16 @@ impl Spy {
         let next = self.dir.join("spy.next");
         put(&next, config.to_string());
         std::fs::rename(next, path).expect("the rules");
+    }
+
+    /// Sets one rule for one subcommand.
+    pub fn on(&self, key: &str, sub: &str, value: &Value) {
+        self.rule(key, json!({ (sub): value }));
+    }
+
+    /// Empties the log.
+    pub fn forget(&self) {
+        put(&self.log, "");
     }
 
     /// Holds back half of this object's content until [`Hold::release`].
@@ -596,17 +644,57 @@ impl Spy {
             .any(|a| a.form == "--batch" && a.id == id)
     }
 
-    /// Every call but `--version`: its subcommand and all its arguments.
-    pub fn calls(&self) -> Vec<(String, Vec<String>)> {
+    /// Every call but `--version`.
+    pub fn called(&self) -> Vec<Called> {
+        let mut all = self.started();
+        all.retain(|call| call.sub != "--version");
+        all
+    }
+
+    /// Every call, in order.
+    pub fn started(&self) -> Vec<Called> {
         let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
         self.lines("call")
             .iter()
-            .map(|v| {
-                let args = v["args"].as_array().into_iter().flatten().map(text);
-                (text(&v["sub"]), args.collect())
+            .map(|v| Called {
+                sub: text(&v["sub"]),
+                args: v["args"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(text)
+                    .collect(),
+                env: v["env"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .map(|(name, value)| (name.clone(), text(value)))
+                    .collect(),
+                cwd: PathBuf::from(text(&v["cwd"])),
+                stdin: text(&v["stdin"]),
+                there: v["there"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(text)
+                    .collect(),
             })
-            .filter(|(sub, _)| sub != "--version")
             .collect()
+    }
+
+    /// Every call but `--version`: its subcommand and all its arguments.
+    pub fn calls(&self) -> Vec<(String, Vec<String>)> {
+        self.called()
+            .into_iter()
+            .map(|call| (call.sub, call.args))
+            .collect()
+    }
+
+    /// Every call's subcommand but `--version` and the reader's.
+    pub fn subs(&self) -> Vec<String> {
+        let mut subs: Vec<String> = self.called().into_iter().map(|call| call.sub).collect();
+        subs.retain(|sub| sub != "cat-file");
+        subs
     }
 }
 
@@ -631,22 +719,31 @@ impl Hold {
 /// The newest `m1_read_spy` test binary near this one, wherever cargo's layout puts it.
 fn spy_exe() -> PathBuf {
     static SPY: OnceLock<PathBuf> = OnceLock::new();
-    SPY.get_or_init(|| {
-        let exe = std::env::current_exe().expect("current exe");
-        exe.ancestors()
-            .skip(1)
-            .take(4)
-            .find_map(|root| {
-                let mut found = Vec::new();
-                find_spy(root, 3, &mut found);
-                found.into_iter().max().map(|(_, path)| path)
-            })
-            .expect("the spy git isn't built; run `cargo test -p svapna-memory --test m1_read_spy` first")
-    })
-    .clone()
+    SPY.get_or_init(|| newest(|name| name.starts_with("m1_read_spy-")))
+        .clone()
 }
 
-fn find_spy(dir: &Path, depth: u32, found: &mut Vec<(SystemTime, PathBuf)>) {
+/// The newest `m1_cut` test binary near this one.
+pub fn cut_exe() -> PathBuf {
+    static CUT: OnceLock<PathBuf> = OnceLock::new();
+    CUT.get_or_init(|| newest(|name| name.starts_with("m1_cut-")))
+        .clone()
+}
+
+fn newest(is_it: fn(&str) -> bool) -> PathBuf {
+    let exe = std::env::current_exe().expect("current exe");
+    exe.ancestors()
+        .skip(1)
+        .take(4)
+        .find_map(|root| {
+            let mut found = Vec::new();
+            find(root, 3, is_it, &mut found);
+            found.into_iter().max().map(|(_, path)| path)
+        })
+        .expect("a helper isn't built; run `cargo test -p svapna-memory --test m1_read_spy --test m1_cut` first")
+}
+
+fn find(dir: &Path, depth: u32, is_it: fn(&str) -> bool, found: &mut Vec<(SystemTime, PathBuf)>) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = e.path();
         let name = e.file_name().to_string_lossy().into_owned();
@@ -655,9 +752,9 @@ fn find_spy(dir: &Path, depth: u32, found: &mut Vec<(SystemTime, PathBuf)>) {
             .is_some_and(|x| x.eq_ignore_ascii_case("exe"));
         if path.is_dir() {
             if depth > 0 {
-                find_spy(&path, depth - 1, found);
+                find(&path, depth - 1, is_it, found);
             }
-        } else if name.starts_with("m1_read_spy-")
+        } else if is_it(&name)
             && is_exe
             && let Ok(at) = e.metadata().and_then(|m| m.modified())
         {

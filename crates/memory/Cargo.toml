@@ -8,7 +8,7 @@ publish.workspace = true
 doctest = false
 
 [features]
-# Test-only, never in a shipped build: the reader's process ids, so a test can kill one (M1 E3).
+# Test-only, never in a shipped build: the reader's process ids (M1 E3), a call at each write and first-start step (M1-A8), and the stub hook (I6).
 test-support = []
 
 [dependencies]
@@ -27,6 +27,11 @@ svapna-memory = { path = ".", features = ["test-support"] }
 # M1 tests: a copy of this binary named git.exe logs each object the reader asks for, then runs the real git (test-only).
 [[test]]
 name = "m1_read_spy"
+harness = false
+
+# M1 tests: a process that opens a memory and stops at one step of a write or a first start, so that a test can end it there (test-only).
+[[test]]
+name = "m1_cut"
 harness = false
 
 [lints]
