@@ -172,6 +172,7 @@ pub struct GuardedCall<'a> {
     timeout: Duration,
     stdin: Option<Vec<u8>>,
     index: Option<&'a Path>,
+    discards_stdout: bool,
     cancel: Option<&'a dyn Cancel>,
 }
 
@@ -187,6 +188,7 @@ impl<'a> GuardedCall<'a> {
             timeout: READ_TIMEOUT,
             stdin: None,
             index: None,
+            discards_stdout: false,
             cancel: None,
         }
     }
@@ -205,6 +207,13 @@ impl<'a> GuardedCall<'a> {
         self
     }
 
+    /// What it writes to stdout goes nowhere, however much that is, so the stdout cap doesn't apply (M1 H3).
+    #[must_use]
+    pub fn discard_stdout(mut self) -> Self {
+        self.discards_stdout = true;
+        self
+    }
+
     /// The index file a Memory-mode call uses.
     #[must_use]
     pub fn index(mut self, index: &'a Path) -> Self {
@@ -217,6 +226,14 @@ impl<'a> GuardedCall<'a> {
     pub fn cancel<C: Cancel>(mut self, cancel: Option<&'a C>) -> Self {
         self.cancel = cancel.map(|c| c as &dyn Cancel);
         self
+    }
+
+    fn stdout(&self) -> Stdio {
+        if self.discards_stdout {
+            Stdio::null()
+        } else {
+            Stdio::piped()
+        }
     }
 }
 
@@ -297,7 +314,7 @@ impl GuardedGit {
             .current_dir(&self.home);
         common_env(&mut cmd);
         no_outside_config(&mut cmd);
-        let out = run_capped(&mut cmd, None, READ_TIMEOUT, None).ok()?;
+        let out = run_capped(&mut cmd, None, Stdio::piped(), READ_TIMEOUT, None).ok()?;
         out.ok.then(|| parse_version(&out.text())).flatten()
     }
 
@@ -346,7 +363,13 @@ impl GuardedGit {
         from.push(template);
         cmd.args(["init", "--quiet", "--bare", "--object-format=sha256"])
             .arg(from);
-        finished(run_capped(&mut cmd, None, WRITE_TIMEOUT, None))?;
+        finished(run_capped(
+            &mut cmd,
+            None,
+            Stdio::piped(),
+            WRITE_TIMEOUT,
+            None,
+        ))?;
         memory_guard::write_own_files(repo)
     }
 
@@ -382,7 +405,8 @@ impl GuardedGit {
         if let Some(index) = call.index {
             cmd.env("GIT_INDEX_FILE", index);
         }
-        let ran = run_capped(&mut cmd, call.stdin, call.timeout, call.cancel);
+        let stdout = call.stdout();
+        let ran = run_capped(&mut cmd, call.stdin, stdout, call.timeout, call.cancel);
         config.release()?;
         finished(ran)
     }
@@ -471,7 +495,8 @@ impl GuardedGit {
             no_outside_config(&mut cmd);
         }
         let limit = call.timeout.min(READ_TIMEOUT);
-        finished(run_capped(&mut cmd, call.stdin, limit, call.cancel))
+        let stdout = call.stdout();
+        finished(run_capped(&mut cmd, call.stdin, stdout, limit, call.cancel))
     }
 
     /// The empty folder checkout reads run in, made when missing (G8).
@@ -539,10 +564,11 @@ fn no_outside_config(cmd: &mut Command) {
 fn run_capped(
     cmd: &mut Command,
     stdin: Option<Vec<u8>>,
+    stdout: Stdio,
     timeout: Duration,
     cancel: Option<&dyn Cancel>,
 ) -> Result<Out, Stopped> {
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped());
+    cmd.stdin(Stdio::null()).stdout(stdout);
     let caps = Some(Caps {
         stdout: STDOUT_CAP,
         stderr: STDERR_CAP,
