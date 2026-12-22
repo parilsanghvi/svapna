@@ -24,23 +24,23 @@ D6 builds the frame. The steps inside it (reading, debating, scoring, building) 
 
 ## When a run starts (S)
 
-- **S1 The night.** A night starts at 22:00 local time and lasts until the next 22:00. It has had its automatic run once one ended in it, applied or `empty`. A call counts for the night it is sent in.
-- **S2 Due.** A run is due when dreams are on (O1) and the night hasn't had its automatic run. So a night missed because the PC was off is made up at the first idle time of the next day. A yes makes the current night due.
+- **S1 The night.** A night starts at 22:00 local time and lasts until the next 22:00. It has had its automatic run once one ended in it, applied or `empty`. A call counts for the night it is sent in, by the clock and zone of that moment. A run begun with `/dream now` is never the night's automatic one, whoever finishes it.
+- **S2 Due.** A run is due when dreams are on (O1) and the night hasn't had its automatic run. So a night missed because the PC was off is made up at the first idle time of the next day. A yes makes the current night due, if it hasn't had its run.
 - **S3 Start.** A due run starts once all of this has held for 10 minutes: no keyboard or mouse input in the user's Windows session; no task running or queued; and mains power. A PC with no battery counts as mains. A task that waits for the user's answer doesn't count as running.
 
-  Time asleep doesn't count: on waking, the 10 minutes start again. While a run is due and only the idle time is missing, P4's power request is already held. Else a laptop that sleeps after 5 minutes would never dream. **[Paril, D6-P1]**
+  Time asleep doesn't count: on waking, the 10 minutes start again, and so they do when the daemon starts. When Windows can't tell mains from battery, a PC with a battery counts as on battery. While a run is due and only the idle time is missing, P4's power request is already held. Else a laptop that sleeps after 5 minutes would never dream. **[Paril, D6-P1]**
 - **S4 Memory first** (S7). With memory on hold or unavailable the run doesn't start. The reason is kept for the note.
-- **S5 A run already open** (D1 R1) is resumed instead of a new one, under the same rules. One that began more than 7 days ago is dropped and a new one begins, so a run that can't be built doesn't stop dreams for good.
-- **S6 No polling.** The daemon keeps one timer for dreams. While no run is due it is set for the next 22:00. While one is due, it is set for the earliest time S3 could hold, worked out from the last input. It never waits more than an hour, so a changed clock is noticed, and none is set while memory isn't `ok`. It is worked out again when the PC wakes, when the power changes, when a task ends, when memory's state changes, and when dreams are switched on or off.
-- **S7 Failed nights.** A run that stops because of an error (not a pause) is tried again after 1 hour, then after 3 hours, then the next night.
+- **S5 A run already open** (D1 R1) is resumed instead of a new one, under the same rules. One that began more than 7 days ago is dropped (`cancelled`) and a new one begins, so a run that can't be built doesn't stop dreams for good.
+- **S6 No polling.** The daemon keeps one timer for dreams. While no run is due it is set for the next 22:00. While one is due, it is set for the earliest time S3 could hold, worked out from the last input. It never waits more than an hour, so a changed clock is noticed, and none is set while memory isn't `ok` or dreams are off or not answered. It is worked out again when the PC wakes, when the power changes, when a task ends, when memory's state changes, and when dreams are switched on or off.
+- **S7 Failed nights.** A run that stops because of an error (not a pause) is tried again after 1 hour, then after 3 hours, then the next night. The count is kept in memory only, so a restart begins it anew.
 
 ## While it runs (P)
 
 - **P1 Pause.** Before each request to the model and between steps the run looks at four things: input in the last minute, a task running or queued (S3's rule), battery power, and memory not `ok` (S7 of dreams.md). If any is true it pauses. A call already sent is allowed to finish, and its answer is stored (D1 R4).
 - **P2 Carry on.** A paused run goes on once S3 holds again.
 - **P3 The commit isn't interrupted.** Steps 7 to 9 (build, commit, note) don't pause. They make no model call.
-- **P4 Awake.** While the run is working on mains power, the daemon holds a Windows power request that stops the PC from going to sleep by itself. It is dropped on a pause and at the end. It never turns the screen on, never wakes a sleeping PC, and doesn't stop the user from putting it to sleep. When they do, the request ends; a working run takes it again on waking.
-- **P5 Quit, update, crash.** A dream isn't a running task, so it never blocks Quit or an update (P1.1 L3). The daemon drops the call it is waiting for, and the run is resumed later. The dropped call counts against the cap in full (B4). The pipe is held until the dream's thread has ended (as in O6 S1), for at most 5 seconds; then the process ends as in a crash. So two daemons never write memory at once.
+- **P4 Awake.** While the run is working on mains power, the daemon holds a Windows power request that stops the PC from going to sleep by itself. It is dropped at once on battery, for a task, on hold and at the end. In a pause that waits only for the idle time it is held, as in S3; else a laptop would fall asleep after a short visit of the user and the run would never end. It never turns the screen on, never wakes a sleeping PC, and doesn't stop the user from putting it to sleep. When they do, the request ends; a working run takes it again on waking.
+- **P5 Quit, update, crash.** A dream isn't a running task, so it never blocks Quit or an update (P1.1 L3). The daemon drops the call it is waiting for, and the run is resumed later. The dropped call counts against the cap in full (B4). The pipe is held until the dream's thread has ended (as in O6 S1), and the whole exit takes at most 5 seconds; then the process ends as in a crash. So two daemons never write memory at once.
 - **P6 Light.** Zero-token work runs on a thread of its own at below-normal priority. The commit runs at normal priority, since tasks wait for memory's lock.
 
 ## Consent and settings (O)
@@ -53,22 +53,22 @@ D6 builds the frame. The steps inside it (reading, debating, scoring, building) 
   | `dreams.nightly_tokens` | 0 to 5,000,000 | 150,000 |
   | `models.dream`, `models.dreamSkeptic` | a model name | C1 |
 
-- **O2** A value that isn't valid counts as unset, with the usual warning, and a damaged `nightly_tokens` as 0. So a broken file can switch dreams off or make them cheaper, never the other way.
+- **O2** A value that isn't valid counts as unset, with the usual warning, and a damaged `nightly_tokens` as 0. So a broken file can switch dreams off, never on, and never raise the cap. A model name that isn't valid counts as C1's default.
 - **O3** `nightly_tokens = 0` keeps the zero-token steps and makes no model call.
 - **O4** Turning dreams off during a run stops it at the next point where it could pause. The run is kept for S5's 7 days.
-- **O5 At once.** The daemon reads `config.toml` only at start, so one D6 call writes `dreams.enabled` and switches the scheduler, an open run and the Run value in the same moment. D10a's `dream.consent` and settings use it. The card, its words and the page belong to D10a and D10b.
+- **O5 At once.** The daemon reads `config.toml` only at start, so one D6 call writes `dreams.enabled` and switches the scheduler, an open run and the Run value in the same moment. If the file can't be written, a no still holds until the next start and a yes doesn't count; both answer with the error. D10a's `dream.consent` and settings use it. The card, its words and the page belong to D10a and D10b.
 
 ## Budget (B)
 
 - **B1 What counts.** All tokens of all dream calls that night: input, cached input included, and output, thinking included. A `/dream now` run shares the night's cap.
-- **B2 Before a request.** The run reserves the input, counted by the provider (`countTokens`, P1.3 E3), plus the output limit. A request whose reservation doesn't fit isn't sent.
+- **B2 Before a request.** The run reserves the input, counted by the provider (`countTokens`, P1.3 E3), plus the output limit. If counting fails, P1.3's estimate is used. Counting sends the text too, so consent, pause and a cap of 0 hold for it as for any request. A request whose reservation doesn't fit isn't sent.
 - **B3 Every call has an output limit,** sent to the provider and covering thinking. The packages that own the prompts set it.
-- **B4 After a request** the reservation is replaced by what the provider reported. An error status, or a connection that was never made, costs nothing. A timeout, a cut stream or a crash counts in full. Anything reported above the reservation counts too, and ends the model steps for the night: that is the only way the cap can be passed, by one count that was off.
-- **B5 Kept across restarts.** Before each request a line `spend:<n>` with the night and the reservation goes into the run's trace, flushed to disk. `spend:<n>:done` holds the real cost. The night's spending is the sum over all runs, dropped ones too (D1 `spent(night)`). A line without its `done` counts in full. If a line can't be written, the model steps end for that night.
+- **B4 After a request** the reservation is replaced by what the provider reported. An error status, or a connection that was never made, costs nothing. A timeout, a cut stream, a crash or an answer that names no usage counts in full. A blocked, cut or badly formed answer costs what was reported. Anything reported above the reservation counts too, and ends the model steps for the night: that is the only way the cap can be passed, by one count that was off.
+- **B5 Kept across restarts.** Before each request a line `spend:<n>` with the night, the phase (`read` or `debate`) and the reservation goes into the run's trace, flushed to disk. `spend:<n>:done` holds the real cost. The night's spending is the sum over all runs, dropped ones too (D1 `spent(night)`). A line without its `done` counts in full. If a line can't be written, the model steps end for that night.
 - **B6 Shares** (S13). Reading and grouping may use up to two thirds of the cap. The rest, and whatever reading left over, goes to debates and promotion checks, in the order of dreams.md section 4.
-- **B7 Out of budget** ends the model steps. The zero-token steps still run, the night counts as finished, and what wasn't read is read the next night.
+- **B7 Out of budget** ends the model steps, with a line `spend:end` in the trace. The zero-token steps still run, the night counts as finished, and what wasn't read is read the next night.
 - **B8 The user's quota** (S12). svapna has no quota setting, so nothing is built for it here. S12's limit comes with that setting.
-- **B9 The provider says no.** On `quotaExhausted`, `authFailed` or `modelNotFound` from the dream model, the model steps end for the night as in B7, and the note gives the reason. From the skeptic's, C8 applies.
+- **B9 The provider says no.** On `quotaExhausted`, `authFailed` or `modelNotFound` from the dream model, the model steps of that run end as in B7, and the note gives the reason. `/dream now` may try again the same night, since the user may have fixed the key. From the skeptic's, C8 applies.
 
 ## Calls (C)
 
@@ -76,19 +76,19 @@ D6 builds the frame. The steps inside it (reading, debating, scoring, building) 
 - **C2 One call at a time.**
 - **C3 Flex.** Every dream call asks for the flex tier, at half price. Flex may take up to 15 minutes, so a flex call waits 15 minutes for its first byte.
 - **C4 Refused under load.** Flex answers 503 or 429 when it is full. The run waits 30 seconds, then 2 minutes. After three refused requests in a row the rest of the run uses the standard tier. The next run starts with flex again.
-- **C5 Not offered.** Any 400 to a flex request is sent once more at the standard tier. If that works, flex isn't offered for this key and model. This is remembered until the key or model changes or the daemon restarts.
-- **C6 What was really used** is read from the provider's answer. When the answer doesn't say, it counts as standard.
-- **C7 Other errors.** A dream call is one HTTP request, without P1.3's own retries. The run does the waiting, with P1.3 E's waits, and repeats P1 and B2 before each new request. After three other errors in a row, S7 applies.
-- **C8 The skeptic's model unavailable** (S26): the skeptic runs on the dream model, and the note says so.
+- **C5 Not offered.** Any 400 to a flex request, except `authFailed`, is sent once more at the standard tier. If that works, flex isn't offered for this key and model. This is remembered until the key or model changes or the daemon restarts.
+- **C6 What was really used** is read from the provider's answer. When the answer doesn't say, it counts as standard. The meter's `tier` is then `standard` too; it is null only for calls that aren't a dream's. A failed request has a row with null tokens.
+- **C7 Other errors.** A dream call is one HTTP request, without P1.3's own retries. The run does the waiting, with P1.3 E's waits, and repeats P1 and B2 before each new request. After three other errors in a row, S7 applies. Only an answer ends this row and C4's, so refusals and errors that take turns can't go on for ever. A wait of more than 300 seconds asked by the provider is S7 at once. `invalidRequest` and `requestTooLarge` are about one call: the step takes it as a failed part (D4 RD6, D5 DB7), and S7 applies only when two different calls in a row fail so.
+- **C8 The skeptic's model unavailable** (S26): the skeptic runs on the dream model for the rest of the run, and the note says so. That holds for B9's three errors and for a provider the yes doesn't name (D10a CO5).
 - **C9 The meter.** Each call is a meter row with the role `dream` or `dreamSkeptic`, the run id as its owner, no chat, and the new field `tier`.
 
 ## `/dream now` (N)
 
 - **N1** `dream.now {}` starts a run at once. It skips the hour, the idle time and the battery rule. It keeps consent, memory's state and the cap.
-- **N2** A run working for `/dream now` pauses only for a task or for memory, and goes on as soon as that ends.
-- **N3** It carries on a paused run if there is one. It answers `{ started: true }`, or one of: `notAnswered` (the app then shows the consent card), `off`, `alreadyRunning` (only when one is working), `memoryHeld`, `memoryUnavailable`, `capUsed`, `dreamStateUnavailable`.
+- **N2** A run working for `/dream now` pauses only for a task or for memory, and goes on as soon as that ends. The wish doesn't survive a restart: the open run then follows S2 and S3.
+- **N3** It carries on a paused run if there is one. It answers `{ started: true }`, or one of: `notAnswered` (the app then shows the consent card), `off`, `alreadyRunning` (only when one is working; it then goes on as a `/dream now` run and doesn't pause for the user's input), `providerNotAgreed` (D10a CO5), `purgeWaiting` (D10a CD4), `memoryHeld`, `memoryUnavailable`, `capUsed`, `dreamStateUnavailable`. The first that fits counts. `capUsed` is given once tonight's model steps ended for the budget, when nothing is left, and always with a cap of 0. While a task runs it answers `started`, and waits.
 - **N4** It doesn't use up the night's automatic run.
-- **N5** `dream.status {}` answers `idle`, `waiting { why }`, `running { step }` or `paused { why }`, with the tokens used tonight and the cap. Changes are sent to every window. The screens are D10b's.
+- **N5** `dream.status {}` answers `idle`, `waiting { why }`, `running { step }` or `paused { why }` (`input`, `task`, `battery`, `memory`, `retry`, `off`), with the tokens used tonight and the cap. Changes are sent to every window. The screens are D10b's.
 
 ## Start at login (L)
 
@@ -101,7 +101,7 @@ D6 builds the frame. The steps inside it (reading, debating, scoring, building) 
 ## Trial nights (T)
 
 - **T1 The switch** is the environment variable `SVAPNA_DREAM_TRIAL=1`, read at daemon start. It is in no setting and no screen. Until the PR that switches dreams on, a constant in the code stops a daemon without this variable from starting any run and from writing the Run value. Else a restart during the trial would dream on the real memory.
-- **T2 A copy, not a dry run.** With the switch on, a run works on `<svapna home>\dream-trial\`, which holds its own memory and its own `dreams\`. On the first trial night `memory.git` and `memory.state.json` are copied together, under M1's lock while the real memory is `ok`, into a temporary folder that is then renamed. ST1 and S4 look at the copy. Everything runs for real there: watermarks move, candidates gather a second source, memories get promoted. Real memory, real dream state and the agent never see any of it. A chat deleted meanwhile isn't removed from the copy. **[Paril, D6-P2]**
+- **T2 A copy, not a dry run.** With the switch on, a run works on `<svapna home>\dream-trial\`, which holds its own memory and its own `dreams\`. On the first trial night `memory.git` and `memory.state.json` are copied together, under M1's lock while the real memory is `ok`, into a temporary folder that is then renamed. ST1 and S4 look at the copy; while there is none yet and the real memory isn't `ok`, no run starts. Everything runs for real there: watermarks move, candidates gather a second source, memories get promoted. Real memory, real dream state and the agent never see any of it. A chat deleted meanwhile isn't removed from the copy. **[Paril, D6-P2]**
 - **T3 Why.** A run that writes nothing at all would forget each night. Nothing that needs two sources or three days on the bench could then ever show up in five nights. Five nights still can't show behaviours, which take about ten days, or rewards and blame, since the agent never sees the copy.
 - **T4** Chats and task records are read from the real home, and nothing is written there but meter rows.
 - **T5** Each night leaves `report.md` in its run folder, holding the note, each debate and what it cost. The candidates are also listed in `mark-first.md`, without their outcomes, so Paril can mark them before looking.
@@ -194,3 +194,5 @@ Opus at maximum effort, 22 Dec 2026, open to Paril's veto.
 - **D6-R4** Start-up doesn't wait for dreams (ST1).
 - **D6-R5** Two daemons never write memory at once (P5).
 - **D6-R6** Until the switch-on, only the trial can dream (T1).
+
+The test author's 27 questions were settled by the planner the same day, inside these rules. The ones that matter most: one bad piece of a chat no longer ends every night (C7), a short visit doesn't let the laptop fall asleep in the middle of a run (P4), and errors that take turns end (C7).
