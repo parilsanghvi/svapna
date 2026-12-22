@@ -29,7 +29,7 @@ D6 builds the frame. The steps inside it (reading, debating, scoring, building) 
 - **S3 Start.** A due run starts once all of this has held for 10 minutes: no keyboard or mouse input in the user's Windows session; no task running or queued; and mains power. A PC with no battery counts as mains. A task that waits for the user's answer doesn't count as running.
 
   Time asleep doesn't count: on waking, the 10 minutes start again, and so they do when the daemon starts. When Windows can't tell mains from battery, a PC with a battery counts as on battery. While a run is due and only the idle time is missing, P4's power request is already held. Else a laptop that sleeps after 5 minutes would never dream. **[Paril, D6-P1]**
-- **S4 Memory first** (S7). With memory on hold or unavailable the run doesn't start. The reason is kept for the note.
+- **S4 Memory first** (S7). With memory on hold or unavailable the run doesn't start. Nor does it while a purge waits (D10a CD4) or a model's provider isn't in the user's yes (D10a CO5). The reason is kept for the note.
 - **S5 A run already open** (D1 R1) is resumed instead of a new one, under the same rules. One that began more than 7 days ago is dropped (`cancelled`) and a new one begins, so a run that can't be built doesn't stop dreams for good.
 - **S6 No polling.** The daemon keeps one timer for dreams. While no run is due it is set for the next 22:00. While one is due, it is set for the earliest time S3 could hold, worked out from the last input. It never waits more than an hour, so a changed clock is noticed, and none is set while memory isn't `ok` or dreams are off or not answered. It is worked out again when the PC wakes, when the power changes, when a task ends, when memory's state changes, and when dreams are switched on or off.
 - **S7 Failed nights.** A run that stops because of an error (not a pause) is tried again after 1 hour, then after 3 hours, then the next night. The count is kept in memory only, so a restart begins it anew.
@@ -66,7 +66,7 @@ D6 builds the frame. The steps inside it (reading, debating, scoring, building) 
 - **B4 After a request** the reservation is replaced by what the provider reported. An error status, or a connection that was never made, costs nothing. A timeout, a cut stream, a crash or an answer that names no usage counts in full. A blocked, cut or badly formed answer costs what was reported. Anything reported above the reservation counts too, and ends the model steps for the night: that is the only way the cap can be passed, by one count that was off.
 - **B5 Kept across restarts.** Before each request a line `spend:<n>` with the night, the phase (`read` or `debate`) and the reservation goes into the run's trace, flushed to disk. `spend:<n>:done` holds the real cost. The night's spending is the sum over all runs, dropped ones too (D1 `spent(night)`). A line without its `done` counts in full. If a line can't be written, the model steps end for that night.
 - **B6 Shares** (S13). Reading and grouping may use up to two thirds of the cap. The rest, and whatever reading left over, goes to debates and promotion checks, in the order of dreams.md section 4.
-- **B7 Out of budget** ends the model steps, with a line `spend:end` in the trace. The zero-token steps still run, the night counts as finished, and what wasn't read is read the next night.
+- **B7 Out of budget** ends the model steps, with a line `spend:end:<night>` in the trace. A run that goes on the next night reads on with that night's budget. The zero-token steps still run, the night counts as finished, and what wasn't read is read the next night.
 - **B8 The user's quota** (S12). svapna has no quota setting, so nothing is built for it here. S12's limit comes with that setting.
 - **B9 The provider says no.** On `quotaExhausted`, `authFailed` or `modelNotFound` from the dream model, the model steps of that run end as in B7, and the note gives the reason. `/dream now` may try again the same night, since the user may have fixed the key. From the skeptic's, C8 applies.
 
@@ -88,7 +88,7 @@ D6 builds the frame. The steps inside it (reading, debating, scoring, building) 
 - **N2** A run working for `/dream now` pauses only for a task or for memory, and goes on as soon as that ends. The wish doesn't survive a restart: the open run then follows S2 and S3.
 - **N3** It carries on a paused run if there is one. It answers `{ started: true }`, or one of: `notAnswered` (the app then shows the consent card), `off`, `alreadyRunning` (only when one is working; it then goes on as a `/dream now` run and doesn't pause for the user's input), `providerNotAgreed` (D10a CO5), `purgeWaiting` (D10a CD4), `memoryHeld`, `memoryUnavailable`, `capUsed`, `dreamStateUnavailable`. The first that fits counts. `capUsed` is given once tonight's model steps ended for the budget, when nothing is left, and always with a cap of 0. While a task runs it answers `started`, and waits.
 - **N4** It doesn't use up the night's automatic run.
-- **N5** `dream.status {}` answers `idle`, `waiting { why }`, `running { step }` or `paused { why }` (`input`, `task`, `battery`, `memory`, `retry`, `off`), with the tokens used tonight and the cap. Changes are sent to every window. The screens are D10b's.
+- **N5** `dream.status {}` answers `idle`, `waiting { why }`, `running { step }` or `paused { why }` (`input`, `task`, `battery`, `memory`, `retry`, `off`, `provider`, `purge`), with the tokens used tonight and the cap. Changes are sent to every window. The screens are D10b's.
 
 ## Start at login (L)
 
@@ -195,4 +195,4 @@ Opus at maximum effort, 22 Dec 2026, open to Paril's veto.
 - **D6-R5** Two daemons never write memory at once (P5).
 - **D6-R6** Until the switch-on, only the trial can dream (T1).
 
-The test author's 27 questions were settled by the planner the same day, inside these rules. The ones that matter most: one bad piece of a chat no longer ends every night (C7), a short visit doesn't let the laptop fall asleep in the middle of a run (P4), and errors that take turns end (C7).
+The test author's 29 questions were settled by the planner the same day, inside these rules. The ones that matter most: one bad piece of a chat no longer ends every night (C7), a short visit doesn't let the laptop fall asleep in the middle of a run (P4), and errors that take turns end (C7).
