@@ -1,7 +1,7 @@
 //! The fixtures, and memory's start and stop (UP): T-M4-01, 03 to 06, 08, 11.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -226,12 +226,14 @@ async fn t08_one_repo() {
 /// T-M4-11: a daemon that is stopping refuses new memory work, starts no tidy, and isn't held up by what runs.
 #[tokio::test(flavor = "multi_thread")]
 async fn t11_stopping() {
-    let blocked = Arc::new((AtomicBool::new(false), Mutex::new(())));
+    let blocked = Arc::new((AtomicBool::new(false), AtomicBool::new(false)));
     let gate = Arc::clone(&blocked);
-    let shut = blocked.1.lock().expect("gate");
     let hook = move || {
         gate.0.store(true, Ordering::SeqCst);
-        drop(gate.1.lock());
+        let until = Instant::now() + Duration::from_secs(60);
+        while !gate.1.load(Ordering::SeqCst) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
     };
     let tt = Tt::default();
     let clock = crate::w::Moved::default();
@@ -271,7 +273,7 @@ async fn t11_stopping() {
         assert_eq!(refusal(&r), json!({ "reason": "shuttingDown" }), "{method}");
     }
     clock.on(&steps, Duration::from_mins(10)).await;
-    drop(shut);
+    blocked.1.store(true, Ordering::SeqCst);
     let closed = |c: &C| c.is_closed();
     until("the pipe closes", || closed(&a)).await;
     let took = begun.elapsed();

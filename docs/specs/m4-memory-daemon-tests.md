@@ -532,7 +532,7 @@ Every [I] case also checks:
 
 **T-M4-64 Needs a hold, looked at afresh**
 - Verifies: OC (first line), XN6, ER2 (`notHeld`), OC6, OP14, SV4.
-- Rows for `outsideChange` and `outsideFile`: `ok`; held, then HG puts `live` back with no `getStatus`; held on X, then HG moves `live` to Y; `unavailable`; `starting`, released into a hold, released into `ok`, and not released. PR2: the same for `checkOutside`.
+- Rows for `outsideChange` and `outsideFile`: `ok`; held, then HG puts `live` back with no `getStatus`; held on X, then HG moves `live` to Y; `unavailable`; `outsideFile` that meets a damaged file of `last` and so makes memory `unavailable`; `starting`, released into a hold, released into `ok`, and not released. PR2: the same for `checkOutside`.
 - Expect: `ok` and the put-back row are ERR(`notHeld`, `status`), and the second also sends `ok` to every connection. On the moved row `outsideChange` answers for Y, never X, and every connection gets the new hold. `unavailable`: ERR(`notHeld`, `status`), not `unavailable`. `starting`: the call waits; then it answers the hold, or ERR(`notHeld`, `status`); not released, it is ERR(`notReady`) at the method's own deadline.
 - Runs: [I], PR1; `checkOutside` PR2.
 
@@ -1166,7 +1166,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 - Verifies: ER3, AG-M4-15, LG2, ST2.
 - Rows: `git` (each kind, one with stderr holding `NODE-TEXT`), `io`; `emptyChange`, `invalidChange`, `invalidPath`, `notCanonical` from a write; `git` from a write that also made memory `unavailable`.
 - Expect: -32603, with no `reason`. One diagnostics line, with no stderr, path, title or value. In the last row every connection also gets the new status. The connection and the daemon go on.
-- Runs: [I], PR2; the read rows PR1.
+- Runs: [I], PR2. PR1 has the read row `git` (exit), a `history` whose `rev-list` fails; a read meets no `io` and no other kind that can be caused from outside.
 
 **T-M4-161 A problem on the wire**
 - Verifies: ER4, AG-M4-13, M4-15, M2 Errors.

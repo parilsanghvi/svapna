@@ -74,12 +74,6 @@ impl Steps {
         self.0.0.lock().expect("steps").open.push(name.to_owned());
     }
 
-    /// Ends the hold and lets all of them go on.
-    pub fn release(&self, name: &str) {
-        self.0.0.lock().expect("steps").held.retain(|h| h != name);
-        self.0.1.notify_all();
-    }
-
     pub fn release_all(&self) {
         self.0.0.lock().expect("steps").held.clear();
         self.0.1.notify_all();
@@ -182,11 +176,6 @@ impl Clock for Moved {
 }
 
 impl Moved {
-    /// Moves the time on at once.
-    pub fn advance(&self, by: Duration) {
-        self.clock.advance(by);
-    }
-
     /// Moves the time on once the tidy waits for its next look.
     pub async fn on(&self, steps: &Steps, by: Duration) {
         let looks = looks(steps).len();
@@ -248,7 +237,6 @@ impl Default for Opts {
 pub struct W {
     d: Option<D>,
     pub steps: Steps,
-    pub keys: Keys,
     pub tt: Tt,
     pub lab: Option<Lab>,
 }
@@ -305,7 +293,6 @@ impl W {
                 key: canary_key(),
             }),
             steps: opts.steps.clone(),
-            keys: opts.keys.clone(),
             tt: opts.tt.clone(),
             lab: Some(lab),
         }
@@ -443,11 +430,11 @@ pub fn alone(test: &str, env: &[(&str, &str)]) -> bool {
         .envs(env.iter().copied())
         .output()
         .expect("run the test alone");
-    let text = String::from_utf8_lossy(&out.stdout);
+    let printed = String::from_utf8_lossy(&out.stdout);
     let errors = String::from_utf8_lossy(&out.stderr);
     assert!(
-        out.status.success() && text.contains("1 passed"),
-        "{test} alone:\n{text}\n{errors}"
+        out.status.success() && printed.contains("1 passed"),
+        "{test} alone:\n{printed}\n{errors}"
     );
     false
 }

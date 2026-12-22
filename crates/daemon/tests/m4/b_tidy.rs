@@ -82,7 +82,7 @@ async fn t13_each_condition_stops_it() {
     t.clock.on(&t.steps, MIN).await;
     t.write();
     assert_eq!(
-        t.look(23 * 60 * MIN - MIN).await,
+        t.look((23 * 60 - 1) * MIN).await,
         "Skipped",
         "23 hours after a tidy"
     );
@@ -204,7 +204,10 @@ async fn t14_edges() {
         );
         t.w.stop().await;
     }
-    for (label, wait, look) in [("day-1", DAY - SEC, "Skipped"), ("day-0", DAY, "Tidied")] {
+    for (label, wait, look) in [
+        ("day-1", (24 * 3_600 - 1) * SEC, "Skipped"),
+        ("day-0", DAY, "Tidied"),
+    ] {
         let mut t = T::new(label).await;
         t.write();
         assert_eq!(t.look(LOOK).await, "Tidied", "{label}");
@@ -386,7 +389,11 @@ async fn t17_failures() {
         spy.rule("hang", json!(null));
         spy.rule("fail", json!({}));
         assert_eq!(t.look(LOOK).await, "Skipped", "{label}");
-        assert_eq!(t.look(DAY - LOOK - SEC).await, "Skipped", "{label}");
+        assert_eq!(
+            t.look(((24 * 6 - 1) * 600 - 1) * SEC).await,
+            "Skipped",
+            "{label}"
+        );
         assert_eq!(log.lines("housekeeping").len(), lines + 1, "{label}");
         assert_eq!(t.look(LOOK).await, "Tidied", "{label}: no new write needed");
         assert_eq!(log.lines("housekeeping").len(), lines + 2, "{label}");
@@ -474,7 +481,7 @@ async fn t18_t28_reads_that_meet_a_tidy() {
         let took = got.at - begun;
         let limit = Duration::from_secs(*limit);
         assert!(
-            took >= limit - Duration::from_millis(20),
+            took + Duration::from_millis(20) >= limit,
             "{name}: {took:?}"
         );
         assert!(took < limit + Duration::from_secs(5), "{name}: {took:?}");

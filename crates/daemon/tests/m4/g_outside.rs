@@ -15,6 +15,10 @@ use crate::h::{Lab, Spy, put};
 use crate::nodes::{PA, PB, Rng};
 use crate::w::{Keys, Opts, W, alone};
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "it takes a commit or its text"
+)]
 fn at(commit: impl ToString) -> Value {
     json!({ "kind": "at", "commit": commit.to_string() })
 }
@@ -53,7 +57,7 @@ async fn t63_what_changed() {
         );
         t.gone(&format!("PA/nodes/{A4}"));
         t.edit(&format!("PA/nodes/{A2}"), |n| {
-            "other\n".clone_into(&mut n.body)
+            "other\n".clone_into(&mut n.body);
         });
         t.root("PA", [A2, A1, U1]);
         t.old_tomb("PB/tombstones/y1y2y3y4");
@@ -212,6 +216,24 @@ fn with_new(count: usize) -> Files {
             );
         }
     })
+}
+
+/// T-M4-64: memory that is lost while a file is read has no change to show any more.
+#[tokio::test(flavor = "multi_thread")]
+async fn t64_lost_while_read() {
+    let w = W::mv("lost").await;
+    let new = mv().with(|t| t.edit(&format!("PA/nodes/{A4}"), |n| n.pinned = true));
+    w.outside(&mv(), &new);
+    let mut a = w.client().await;
+    a.ok("getStatus", json!({})).await;
+    let blob = w.lab().id_at(w.head(), &a4());
+    let params = shown(&w, &a4());
+    w.lab().damage(blob, |bytes| bytes.truncate(4));
+    let got = a.no("outsideFile", params).await;
+    assert_eq!(got["reason"], "notHeld", "{got}");
+    assert_eq!(got["status"]["state"], "unavailable", "{got}");
+    assert_eq!(a.state("unavailable").await, got["status"]);
+    w.stop().await;
 }
 
 /// T-M4-65, 75: a thousand files a call, the rest with `after`, and a file past the first thousand still opens.
@@ -586,8 +608,8 @@ async fn t71_no_git_diff() {
     let (w, spy) = spied(trusted("no-diff", &mv())).await;
     let new = mv().with(|t| {
         t.edit(&format!("PA/nodes/{A4}"), |n| {
-            "NODE-TEXT new\n".clone_into(&mut n.body)
-        })
+            "NODE-TEXT new\n".clone_into(&mut n.body);
+        });
     });
     let mut changes = between(&mv(), &new);
     changes.push(put_raw(
@@ -989,16 +1011,16 @@ async fn t77_a_replaced_file() {
 async fn unreadable(label: &str) {
     let new = mv().with(|t| {
         t.edit(&format!("PA/nodes/{A2}"), |n| {
-            "fine\n".clone_into(&mut n.body)
+            "fine\n".clone_into(&mut n.body);
         });
         t.edit(&format!("PA/nodes/{A4}"), |n| {
-            "TO-BREAK\n".clone_into(&mut n.body)
+            "TO-BREAK\n".clone_into(&mut n.body);
         });
     });
     let w = W::mv(label).await;
     let mut changes = between(&mv(), &new);
     if label == "too-large" {
-        changes.push(put_raw(&a4(), &[b'x'; 65_537]));
+        changes.push(put_raw(&a4(), &vec![b'x'; 65_537]));
     }
     let live = outside_with(w.lab(), w.head(), changes);
     let blob = w.lab().id_at(live, &a4());
@@ -1075,8 +1097,8 @@ async fn t78_the_change_shown() {
     let w = W::on(lab, &opts).await;
     let one = mv().with(|t| {
         t.edit(&format!("PA/nodes/{A4}"), |n| {
-            "one\n".clone_into(&mut n.body)
-        })
+            "one\n".clone_into(&mut n.body);
+        });
     });
     let last = w.write(&mv(), &one, Action::Edit);
     let new = one.with(|t| t.edit(&format!("PA/nodes/{A4}"), |n| n.pinned = true));

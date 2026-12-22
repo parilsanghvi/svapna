@@ -101,8 +101,8 @@ impl C {
     }
 
     /// Goes on with such a connection, reading all of it from now on.
-    pub fn reading(pipe: NamedPipeClient, hello: Vec<u8>) -> Self {
-        let hello: Value = serde_json::from_slice(&hello).expect("json");
+    pub fn reading(pipe: NamedPipeClient, hello: &[u8]) -> Self {
+        let hello: Value = serde_json::from_slice(hello).expect("json");
         assert!(hello.get("result").is_some(), "{hello}");
         let (from, to) = tokio::io::split(pipe);
         let got = Arc::new(Mutex::new(Vec::new()));

@@ -2020,5 +2020,5 @@ async fn t_m4_39_the_latest_memory_status() {
     assert_eq!(statuses[0]["params"], held);
     let never = rig(d.home());
     until("a first batch", || !lock(&never.sink.batches).is_empty()).await;
-    assert!(never.sink.notes("memory.status").is_empty());
+    assert_eq!(never.sink.notes("memory.status"), Vec::<Value>::new());
 }

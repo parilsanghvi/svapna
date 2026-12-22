@@ -310,6 +310,21 @@ fn t34_t159_closed_lists() {
     for name in reasons {
         golden::<MemoryRefusal>(&json!(name));
     }
+    for name in union("MemoryState") {
+        golden::<svapna_protocol::MemoryState>(&json!(name));
+    }
+    for name in union("MemoryOutsideFault") {
+        golden::<svapna_protocol::MemoryOutsideFault>(&json!(name));
+    }
+    for name in union("MemoryFileKind") {
+        golden::<svapna_protocol::MemoryFileKind>(&json!(name));
+    }
+    for name in union("MemoryFileChange") {
+        golden::<svapna_protocol::MemoryFileChange>(&json!(name));
+    }
+    for name in union("MemoryVersionState") {
+        golden::<svapna_protocol::MemoryVersionState>(&json!(name));
+    }
     for name in union("MemoryCap") {
         golden::<MemoryCap>(&json!(name));
     }

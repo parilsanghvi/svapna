@@ -336,7 +336,7 @@ async fn t39_latest_status_only() {
     }
     w.steps.seen("publishing", 50).await;
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    let mut b = C::reading(pipe, rest);
+    let mut b = C::reading(pipe, &rest);
     b.answer(last).await;
     let end = b.ok("getStatus", json!({})).await;
     assert_eq!(end["state"], "ok");

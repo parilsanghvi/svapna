@@ -54,10 +54,10 @@ async fn t48_which_commit() {
     let last = w.live();
     let new = mv().with(|t| {
         t.edit(&format!("PA/nodes/{A4}"), |n| {
-            "OUTSIDE text\n".clone_into(&mut n.body)
+            "OUTSIDE text\n".clone_into(&mut n.body);
         });
         t.edit(&format!("PA/nodes/{A4}"), |n| {
-            "OUTSIDE title".clone_into(&mut n.title)
+            "OUTSIDE title".clone_into(&mut n.title);
         });
         t.add(
             "PA/nodes/x1x2x3x4",
@@ -586,7 +586,7 @@ async fn t56_not_opened() {
         t.add(
             "PA/bench/w1w2w3w4",
             m("Benched", Kind::ProjectConvention, Vec::new()),
-        )
+        );
     });
     let w = W::holding("not-opened", &tree).await;
     let mut a = w.client().await;
@@ -647,7 +647,7 @@ async fn t57_history() {
         t.join(&at(parent), opens([one]));
     });
     act(Action::Edit, &|t| {
-        t.edit(&at(one), |n| "NODE-TEXT edited\n".clone_into(&mut n.body))
+        t.edit(&at(one), |n| "NODE-TEXT edited\n".clone_into(&mut n.body));
     });
     act(Action::Pin, &|t| t.edit(&at(one), |n| n.pinned = true));
     act(Action::Relink, &|t| t.join(&at(one), opens([A4])));
@@ -904,9 +904,9 @@ async fn t59_outside_versions() {
     let accepted = repo.acknowledge(LiveRef::At(commits[1]), Some(last), &WriteInputs::default());
     accepted.expect("accept");
     let after = a.ok("history", a4.clone()).await;
-    let list = after["versions"].as_array().expect("versions");
-    assert_eq!(list.len(), 3, "{after}");
-    for (version, commit) in list.iter().zip([commits[1], commits[0]]) {
+    let all = after["versions"].as_array().expect("versions");
+    assert_eq!(all.len(), 3, "{after}");
+    for (version, commit) in all.iter().zip([commits[1], commits[0]]) {
         assert_eq!(version["commit"], json!(commit.to_string()));
         assert_eq!(version["outside"], true);
         assert_eq!(version["state"], "present");

@@ -184,7 +184,7 @@ async fn t161_problems_on_the_wire() {
             edit(&|n| {
                 n.code_refs = (0..11)
                     .map(|k| crate::build::code_ref(&format!("f{k}")))
-                    .collect()
+                    .collect();
             }),
             &a4,
             json!({ "code": "tooMany", "what": "codeRefs", "limit": 10, "actual": 11 }),
@@ -201,7 +201,7 @@ async fn t161_problems_on_the_wire() {
                 n.code_refs = vec![
                     crate::build::code_ref("ok.rs"),
                     crate::build::code_ref("../x"),
-                ]
+                ];
             }),
             &a4,
             json!({ "code": "badRefPath", "field": "path", "index": 1 }),
@@ -400,8 +400,8 @@ async fn t43_t47_every_change_reaches_everyone() {
 
     let new = tree.with(|t| {
         t.edit(&format!("PA/nodes/{A1}"), |n| {
-            "NODE-TEXT other\n".clone_into(&mut n.body)
-        })
+            "NODE-TEXT other\n".clone_into(&mut n.body);
+        });
     });
     let commit = w.write(&tree, &new, Action::Edit);
     let after = both(&a, &b, "ok").await;

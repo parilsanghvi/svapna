@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use svapna_memory::{Action, Kind};
+use svapna_memory::Kind;
 
 use crate::build::{Files, conflicts, nth, opens};
 use crate::client::refusal;
