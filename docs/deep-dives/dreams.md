@@ -1,6 +1,6 @@
 # Deep dive: V2.5 dreams
 
-**Status:** approved plan, 22 Dec 2026, issue #141. Reviewed by Fable, then by Antigravity (Gemini Neon), whose findings Fable triaged. Antigravity then read the final version once more, after Paril's answers; those fixes are marked "final read" in section 13. Fixes are applied and listed in section 13. Paril read the decisions on 22 Dec 2026 and accepted every recommendation in section 12, with no veto on section 13. No code yet: each package still gets its spec.
+**Status:** approved plan except Q2, 22 Dec 2026, issue #141. Reviewed by Fable, then by Antigravity (Gemini Neon), whose findings Fable triaged. Antigravity then read the final version once more, after Paril's answers; those fixes are marked "final read" in section 13. Fixes are applied and listed in section 13. Paril read the decisions on 22 Dec 2026 and accepted the recommendations in section 12, except Q2, which they marked for change and which is open. No veto on section 13. No code yet: each package still gets its spec.
 
 **Scope:** the overnight job that reads svapna's chats and writes memory: what it reads and extracts, provenance, merging and debate, the probation bench and promotion, the atomic write, scores and decay, regression response, the pending list, the morning note, traces and the golden set. It answers architecture open questions 1, 2 (rest), 5, 11, 13 to 18 and 20 (19 waits with Q12), and N6, N7, N9, N10 (reward), N11, N13 to N16, plus what V2.4 left for V2.5. It is a plan: no code, no spec.
 
@@ -168,7 +168,7 @@ Web pages, MCP results, command output, pasted text and repo text never support 
 
 ## 12. Decisions
 
-**Decided:** Paril accepted every recommendation below on 22 Dec 2026.
+**Decided:** Paril accepted the recommendations below on 22 Dec 2026, except Q2, which is open.
 
 The planner and Fable recommend the same on every question. Where a reviewer pushed a different way, it says so.
 
@@ -185,6 +185,7 @@ The planner and Fable recommend the same on every question. Where a reviewer pus
 - (b) Evidence for a preference, stored with the question and marked as a reply. Never an instruction, a command or a user memory. Changes §6 ("must cite text the user typed").
 - (c) The same as if the user had typed the whole sentence.
 - **Recommendation: (a).** The first draft said (b), because short replies carried real signal in the hand-run dreams. Both reviewers preferred (a): under (b) an agent steered by repo text can get a rule in with two "yes" answers, and (a) can be widened later.
+- **Open.** Paril marked this for change: a "yes" is the user agreeing, so it should count. Proposed middle option (d): a reply or card answer counts as one supporting source for a preference, stored with its question; at least one other source must be text the user typed; it never creates an instruction, a command or a user memory. If (d) is chosen, S21 regains a reply source and §6 of the architecture changes.
 
 **Q3. What counts as a correction.** Decided for v1: the next task touching the same file, or a later user edit seen in git. Any follow-up in the same file then marks good work as corrected, and this number drives the regression numbers.
 - (a) Keep the file rule.
