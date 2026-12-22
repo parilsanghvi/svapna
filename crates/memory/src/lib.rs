@@ -1,11 +1,11 @@
 //! svapna's project memory: a graph of Markdown files in a local git repo only svapna writes (M1).
 
-mod check;
 mod error;
 mod fresh;
 mod gc;
 #[macro_use]
 mod header;
+mod check;
 mod ids;
 pub mod layout;
 mod lock;
@@ -25,7 +25,8 @@ mod write;
 #[cfg(feature = "test-support")]
 pub use check::StubHook;
 pub use check::{
-    CheckHook, Detail, Problem, Record, RedactionValues, RefResults, TreeView, WriteInputs,
+    CheckHook, Detail, MemoryChecker, Problem, Record, RedactionValues, RefResult, RefResults,
+    TreeView, Unchecked, WriteInputs,
 };
 pub use error::{Limit, MemoryError, NotNow, Unreadable};
 pub use header::{Date, Timestamp};

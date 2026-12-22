@@ -1,31 +1,53 @@
 //! The check every tree passes before memory uses it: the hook, what it is given, and what it finds (M1 W5).
 
+mod checker;
+mod content;
+mod found;
+mod graph;
+mod names;
+mod refs;
+mod secrets;
+
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 #[cfg(feature = "test-support")]
 use std::sync::{Mutex, PoisonError};
 
+use svapna_store::ProjectId;
+
 use crate::error::{Limit, MemoryError};
-use crate::ids::Hash;
+use crate::ids::{Hash, NodeId};
 use crate::layout::{MemoryPath, PathKind};
 use crate::node::NodeFile;
 use crate::read::{FileEntry, Subject, Tree};
+use crate::text::BadCharacter;
 use crate::tombstone::Tombstone;
 
+pub use checker::MemoryChecker;
+pub use refs::{RefResult, RefResults, Unchecked};
+
 /// One thing wrong with a tree.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Problem {
     /// Its name, such as `notCanonical`.
     pub code: &'static str,
-    /// The file it is about.
+    /// The file it is about; for a scope's count, the scope's folder.
     pub path: String,
+    /// The node the file is, or was.
+    pub id: Option<NodeId>,
+    /// The node's title, only when it may be shown.
+    pub title: Option<String>,
+    /// The header key at fault, or `body`.
+    pub field: Option<&'static str>,
+    /// Which link, code ref or evidence item, from 0.
+    pub index: Option<usize>,
     /// What else is known; never a node's text.
     pub detail: Detail,
 }
 
 /// What a [`Problem`] adds to its code.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Detail {
     /// Nothing.
     None,
@@ -33,9 +55,74 @@ pub enum Detail {
     Offset(usize),
     /// The cap it is over.
     Cap(Limit),
+    /// A `tooLong` field or a `rootTooLarge` root.
+    Size {
+        /// The most allowed.
+        limit: usize,
+        /// What it has.
+        actual: usize,
+    },
+    /// A `tooMany` list.
+    TooMany {
+        /// `open`, `conflicts`, `codeRefs`, `evidence` or `nodes`.
+        what: &'static str,
+        /// The most allowed.
+        limit: usize,
+        /// What it has.
+        actual: usize,
+    },
+    /// An `openOutputTooLarge` node.
+    OpenOutput {
+        /// The project it is opened in; `None` for a view of the user's nodes alone.
+        project: Option<ProjectId>,
+        /// The most bytes allowed.
+        limit: usize,
+        /// Its bytes.
+        actual: usize,
+    },
+    /// The first refused character of a field.
+    Character(BadCharacter),
+    /// The name of what a `secret` field holds.
+    Secret(String),
+    /// The node a refused link points at.
+    Target(NodeId),
+    /// The nodes that share a title.
+    Ids(Vec<NodeId>),
+    /// The files that share an id.
+    Paths(Vec<String>),
+    /// How many problems `moreProblems` stands for.
+    More(usize),
+}
+
+impl fmt::Debug for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Problem")
+            .field("code", &self.code)
+            .field("path", &self.path)
+            .field("id", &self.id)
+            .field("field", &self.field)
+            .field("index", &self.index)
+            .field("detail", &self.detail)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Problem {
+    /// A problem with a file, nothing more said about it.
+    #[must_use]
+    pub fn new(code: &'static str, path: impl Into<String>) -> Self {
+        let path = path.into();
+        Self {
+            code,
+            id: MemoryPath::find(&path).map(|path| path.id().clone()),
+            path,
+            title: None,
+            field: None,
+            index: None,
+            detail: Detail::None,
+        }
+    }
+
     /// The problem a file's own error is, or the error back when it isn't about the file.
     pub(crate) fn of(error: MemoryError) -> Result<Self, MemoryError> {
         let (code, path, detail) = match error {
@@ -48,7 +135,10 @@ impl Problem {
             MemoryError::TooLarge { path, what } => ("tooLarge", path, Detail::Cap(what)),
             other => return Err(other),
         };
-        Ok(Self { code, path, detail })
+        Ok(Self {
+            detail,
+            ..Self::new(code, path)
+        })
     }
 }
 
@@ -76,10 +166,6 @@ impl fmt::Debug for RedactionValues {
             .finish()
     }
 }
-
-/// What the caller found out about a change's code refs before it took the lock (P-S16).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RefResults {}
 
 /// What the caller of a write or an acknowledge gathered for the check (I5).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -128,7 +214,7 @@ pub trait TreeView {
     fn record(&self, path: &MemoryPath) -> Result<Option<Record>, MemoryError>;
 }
 
-/// Decides whether memory may hold a tree; M2 has the real one.
+/// Decides whether memory may hold a tree; [`MemoryChecker`] is the real one.
 pub trait CheckHook: Send + Sync {
     /// Everything wrong with `candidate`; an empty list accepts it.
     fn check(
@@ -276,18 +362,13 @@ pub(crate) fn check_commit(
     };
     if let Some(outline) = outline {
         return Ok(Verdict::Problems(vec![Problem {
-            code: "tooLarge",
-            path: outline.path,
             detail: Detail::Cap(outline.what),
+            ..Problem::new("tooLarge", outline.path)
         }]));
     }
     let mut problems: Vec<_> = unexpected
         .into_iter()
-        .map(|entry| Problem {
-            code: "invalidPath",
-            path: entry.path,
-            detail: Detail::None,
-        })
+        .map(|entry| Problem::new("invalidPath", entry.path))
         .collect();
     let paths: Vec<_> = files.keys().cloned().collect();
     let mut view = View::new(files, subject);
