@@ -2116,7 +2116,7 @@ describe("L4, N1, N5", () => {
     }
   });
 
-  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods plus P2.8 A2's task.bringBack, A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer, O6 P8's two, O7 P6's onboarding.start and O9 L3's two", () => {
+  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods plus P2.8 A2's task.bringBack, A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer, O6 P8's two, O7 P6's onboarding.start, O9 L3's two and M4 WT5's nine", () => {
     expect([...ALLOWED_METHODS].sort()).toEqual(
       [
         "chat.cancel",
@@ -2147,6 +2147,15 @@ describe("L4, N1, N5", () => {
         "projectConfig.set",
         "projectConfig.acknowledge",
         "gate.answer",
+        "memory.deleted",
+        "memory.getStatus",
+        "memory.graph",
+        "memory.history",
+        "memory.node",
+        "memory.outsideChange",
+        "memory.outsideFile",
+        "memory.scopes",
+        "memory.version",
         "review.answer",
         "review.diff",
         "onboarding.start",

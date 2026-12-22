@@ -253,6 +253,71 @@ async fn t62_not_git_on_the_wire() {
     );
 }
 
+const NOT_LOCAL: &str =
+    "This project's git data leads somewhere svapna doesn't follow, so this chat can only read.";
+
+fn tool(name: &str, args: &Value) -> Reply {
+    turn(&[call(name, args)], "STOP")
+}
+
+fn tool_results(d: &D, chat: &str) -> Vec<(String, String)> {
+    d.messages(chat)
+        .iter()
+        .filter(|r| r["type"] == "toolResult")
+        .map(|r| {
+            let outcome = r["outcome"].as_str().unwrap_or_default().to_owned();
+            (outcome, r["modelCopy"].to_string())
+        })
+        .collect()
+}
+
+/// T-P2.2-119: a checkout that isn't local gives a read-only chat with the reason; reads work, edits are refused, and once it is local the next run start makes the clone (N1, N2).
+#[tokio::test]
+async fn t119_not_local_on_the_wire() {
+    let lab = r1_with_u("d119");
+    let config = lab.repo.join(".git").join("config");
+    let good = std::fs::read_to_string(&config).expect("settings");
+    let form = config.display().to_string().replace('\\', "/");
+    let include = format!("[include]\n\tpath = \"//?/{form}-more\"\n");
+    std::fs::write(&config, format!("{good}{include}")).expect("settings");
+    let d = D::start("p22t119");
+    let mut a = d.ready().await;
+    let chat = d.create(&mut a, &lab.repo).await;
+    let notes = workspace_notes(&mut a, &chat, LONG).await;
+    let last = notes.last().expect("a final note");
+    assert_eq!(last["state"], "readOnly", "{last}");
+    assert_eq!(last["kind"], "readOnly");
+    assert_eq!(last["reason"], "notLocal");
+    assert_eq!(last["message"], NOT_LOCAL);
+    assert!(last.get("path").is_none());
+    let svwt = d.daemon.workspace_env().clones_root;
+    assert!(files_in(&svwt).is_empty());
+    let edit = json!({ "path": "src/a.txt", "oldString": "line 5", "newString": "x" });
+    d.tt.push_all([
+        tool("read_file", &json!({ "path": "src/a.txt" })),
+        tool("list", &json!({})),
+        tool("edit_file", &edit),
+        say("ok"),
+    ]);
+    let before = std::fs::read(lab.repo.join("src/a.txt")).expect("a.txt");
+    d.run(&mut a, &chat, "look").await;
+    let results = tool_results(&d, &chat);
+    let outcomes: Vec<&str> = results.iter().map(|r| r.0.as_str()).collect();
+    assert_eq!(outcomes, ["ok", "ok", "error"], "{results:?}");
+    assert!(results[1].1.contains("untracked.txt"), "{}", results[1].1);
+    assert!(results[2].1.contains(NOT_LOCAL), "{}", results[2].1);
+    assert_eq!(
+        std::fs::read(lab.repo.join("src/a.txt")).expect("a.txt"),
+        before
+    );
+    assert!(files_in(&svwt).is_empty());
+    std::fs::write(&config, good).expect("settings");
+    d.tt.push(say("ok"));
+    d.run(&mut a, &chat, "again").await;
+    let rec = wait_prepared(&d, &chat).await;
+    assert_eq!(rec.state, WorkspaceState::Ready, "{rec:?}");
+}
+
 /// Commits one task on the chat's clone and records it, as P2.5 would; returns the commit.
 fn task(d: &D, chat: &str, task_id: &str, start: Option<&str>, file: &str, text: &str) -> String {
     let id = ChatId::parse(chat).expect("chat id");
