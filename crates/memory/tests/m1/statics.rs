@@ -125,6 +125,7 @@ fn t182_what_the_reader_offers() {
         "history",
         "new_id",
         "read_live",
+        "check_live",
     ];
     // `process_ids` is built for tests only.
     let rest = ["new", "stop", "starts", "process_ids"];

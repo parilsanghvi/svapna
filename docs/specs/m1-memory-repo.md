@@ -57,7 +57,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - Memory and Checkout modes also cap every one-shot call's stdout at 16 MiB and its stderr at 64 KiB (proposed defaults). Past a cap the process is killed and the call returns `outputTooLarge`. Clone mode has no cap: its output is read whole, as today (MR21).
   - Memory and Checkout modes also set `LC_ALL=C` and clear `LANGUAGE`, so no result depends on a translated message. Clone mode is unchanged.
 - **G4 Memory mode.**
-  - **The binary.** Memory mode starts `<install>\mingw64\bin\git.exe` when it exists beside the located `cmd\git.exe`, else the located path. `cmd\git.exe` is a launcher, and starting the inner binary halves process start (M0-K: 21 against 43 ms). G9's version check runs on the binary used. Clone and Checkout modes, and P1.2 S27, are unchanged. M1's whole Memory-mode test target, `gc` included, must pass on the inner binary, or the launcher stays.
+  - **The binary.** Memory mode starts the inner binary beside the located `cmd\git.exe`: `<install>\ucrt64\bin\git.exe`, where Git for Windows has kept it since 2.56, else `<install>\mingw64\bin\git.exe`. With neither, it starts the located path. `cmd\git.exe` is a launcher, and starting the inner binary halves process start (M0-K: 21 against 43 ms). G9's version check runs on the binary used. Clone and Checkout modes, and P1.2 S27, are unchanged. M1's whole Memory-mode test target, `gc` included, must pass on the inner binary, or the launcher stays.
   - **Config isolation.** No system or global config (`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` set to the NUL device). `GIT_ATTR_NOSYSTEM=1`, `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `GIT_ALLOW_PROTOCOL=none`, `--no-pager`. `GIT_ALLOW_PROTOCOL`, when set, replaces every `protocol.*` setting with its own list, so it also covers a scheme nobody listed.
   - **Paths.** `--git-dir` is `memory.git`'s absolute path, and there is no work tree. The working folder is `memory-tmp\`.
   - **The hooks path** is `NUL` (A2; M0-K K2.3: git accepts it, no hook runs and no file is made). No no-hooks folder is used in Memory or Checkout mode; Clone mode is unchanged.
@@ -424,7 +424,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
 
   `CheckHook::check(candidate: &dyn TreeView, base: Option<&dyn TreeView>, values: &RedactionValues, refs: Option<&RefResults>) -> Vec<Problem>`
 
-  - **`TreeView`.** It yields paths, bytes and parsed records. Changed files come from in-memory bytes, which are not in the repo yet (R3). The rest are read through E1. At an acknowledge or the start check, a file that failed to parse is listed with its path and no record (M2 CK4).
+  - **`TreeView`.** It yields paths, bytes and parsed records. Changed files come from in-memory bytes, which are not in the repo yet (R3). The rest are read through E1. At an acknowledge or the start check, a file that failed to parse is listed with its path and no record (M2 CK4). A hook that can't read a file never passes the tree (M2 CK9).
   - **`base`.** Absent at K8, at K7's probe, and at an acknowledge with no `last`.
   - **`values`.** Built by the caller at each write from current values, never once at start (P-S24).
   - **`refs`.** Results the caller gathered before taking the lock, never a live resolver. M1 makes no Checkout-mode call.
@@ -503,7 +503,7 @@ These steps run once at daemon start, in this order, and again on `recheck()`. T
   8. **Record `pending`.** Write `pending = { commit, base: <live> }`. A failure refuses with `io`.
   9. **Move the ref.** `update-ref --no-deref refs/heads/live <commit> <live>`. A failure is handled as in W4 step 12.
   10. **Record `last`.** Write `last = commit, pending = null`. A failure here follows S6.
-- **X3a Checking without accepting** (MR12). `check_outside(shown, shown_last, inputs, deadline) -> Vec<Problem>` runs X3's steps 2 to 5 and nothing after them. It takes the lock shared, as a read does, never exclusive. It writes no object, no ref and no state, and it can be given up at its deadline without harming the reader. It returns the errors those steps return. A state that moves while it runs makes it `staleAcknowledge`.
+- **X3a Checking without accepting** (MR12). `check_outside(shown, shown_last, inputs, deadline) -> Vec<Problem>` runs X3's steps 2 to 5 and nothing after them. It takes the lock shared, as a read does, never exclusive. It writes no object, no ref and no state, and it can be given up at its deadline without harming the reader. It returns the errors those steps return. A state that moves while it runs makes it `staleAcknowledge`. A read the hook had to give up because the deadline passed makes it `notNow { reason: deadline }`, whatever the hook answered.
 - **X4 Revert** (Q20). `revert(shown, shown_last)` runs under the exclusive lock:
   1. **Guards.** G5's check 3, then `live` is read again (E8).
   2. **State.** Refused with `notHeld` unless the state is `held`, with `staleAcknowledge` unless `shown` equals `live` (as X3 step 2 compares them; a revert discards whatever is there, Z23), and with `noLast` when there is no `last`. `acknowledge`, `revert` and `check_outside` also take the `last` the user was shown, and are refused with `staleAcknowledge` unless it equals the recorded `last` (both absent counts as equal) (MR13).
@@ -513,6 +513,7 @@ These steps run once at daemon start, in this order, and again on `recheck()`. T
      - `Absent`: the same with the zero id as the old value.
      - `Foreign` whose loose file holds a well-formed id (an unreadable object or a non-commit): the same with that id as the old value.
      - `Foreign` otherwise (a symbolic ref or other content): svapna deletes the loose file, as a file and never through a link, reads `live` again (E8), and goes on from that result. If it is now `At(last)`, nothing more is needed. If it is `At(c)` with another commit, `c` is kept as a rejected ref first.
+     - A swap lost to another change gives `held { live, last }`, as an acknowledge's does (X3), and a swap that fails with `live` where it was gives git's error.
 
   No commit is written, and the state file doesn't change. The state returns to `ok`. Revert needs no `pending` record: a cut leaves either the old hold or `ok`.
 - **X5 Kept and rejected refs** (M1-P3 settled (a)). `<n>` is one more than the largest in use in its namespace. Only names that fit L3's `<n>` rule and are below 2^31 count toward "the largest in use"; other names under these namespaces are ignored and never deleted. In both namespaces, a ref that already points at the commit is reused (Z27). M1 never deletes either kind, so every commit a task record names (N9) stays reachable for Restore and V2.5. Whether a later "delete forever" covers them is Q22's question (For Paril).
@@ -645,7 +646,7 @@ The mapping to protocol error codes is M4's.
 - **D1** M1 writes no chat or task record. The pinned commit and exposure records are M3's.
 - **D2 Diagnostics** (P1.1 L5). One line each for:
   - every write, acknowledge, revert and state change;
-  - every fresh start: the old state and reason, the new folder's name, and what was moved;
+  - every fresh start: the old state and reason, the new folder's name, and what was moved, or why no folder could be made;
   - every config rewrite (G5) or config change during a call (G6);
   - every `unreadable` from a broken object below a commit that isn't trusted: the commit id and the object id, no content (MR23);
   - every `gc`, lock cleanup and repair outcome.
@@ -682,7 +683,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - `Clone` mode's arguments and environment are byte-identical to today's.
   - In Memory and Checkout modes, output past a cap kills the call with `outputTooLarge`. A Clone-mode call that writes more than 64 KiB of stderr, or more than 16 MiB of stdout, returns as it does today.
   - Memory and Checkout calls run with `LC_ALL=C`.
-  - Memory mode starts the inner `mingw64\bin\git.exe` when present, and G9 checks that binary's version.
+  - Memory mode starts the inner binary (G4) when present, and G9 checks that binary's version.
 - **M1-A2 Guards.** Each G5 case is planted in turn and detected before any process starts, giving `unavailable { guardFailed }` with the check named:
   - `memory.git` as a file and as a junction;
   - `memory-tmp\` and `memory.state.json` each as a junction;

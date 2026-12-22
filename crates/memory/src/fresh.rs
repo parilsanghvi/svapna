@@ -68,7 +68,10 @@ impl Core {
             match fs::create_dir(&folder) {
                 Ok(()) => return Ok(folder),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => repeat += 1,
-                Err(_) => return Err(MemoryError::Io { path: folder }),
+                Err(error) => {
+                    tracing::warn!(%error, folder = %folder.display(), "no folder to set memory aside in");
+                    return Err(MemoryError::Io { path: folder });
+                }
             }
         }
     }
