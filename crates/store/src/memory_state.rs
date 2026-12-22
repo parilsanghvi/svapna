@@ -59,9 +59,9 @@ pub fn read_memory_state<Id>(root: &Path, id: impl Fn(&str) -> Option<Id>) -> Me
     let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
         return unusable;
     };
-    let version = value.get("v");
-    if version.and_then(Value::as_u64) != Some(1) {
-        let newer = version.and_then(Value::as_f64).is_some_and(|v| v > 1.0);
+    let version = value.get("v").and_then(Value::as_u64);
+    if version != Some(1) {
+        let newer = version.is_some_and(|v| v > 1);
         return MemoryStateFile::Unusable { newer };
     }
     usable(&value, id).map_or(unusable, MemoryStateFile::Usable)
