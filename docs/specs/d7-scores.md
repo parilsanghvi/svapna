@@ -58,10 +58,10 @@ What happens to a memory after it went live. Each has a score from 0 to 100. Bei
 ## Fading (FA)
 
 - **FA1 Below the line.** A memory whose score is under 20 goes on the deletion bench: ledger state `deletion`, from that day. It stays in `nodes/` and can be found and opened (S9). If it is a root entry, D3 `demote` moves it under its index. The agent sees no mark.
-- **FA2 Rescue.** When a task with a final `passedFirst` or `reviewedClean` label declared it, and that task ended after the day it went on the bench, its score becomes 35 and it leaves the bench. It goes back to the root only as D3 `raise` allows.
+- **FA2 Rescue.** When a task with a final `passedFirst` or `reviewedClean` label declared it, and that task ended after the day it went on the bench, its score becomes 35 and it leaves the bench. It doesn't go back to the root by itself (D3-G7).
 - **FA3 Deletion** after 30 active days on that bench, with D3 `delete`, reason `faded`. Not while a task that declared it has no final label yet.
 - **FA4 Pinned** (Q9). The score moves as for any other, and nothing in FA1 to FA3 or ST2 happens. Under the line, the note says so once, and the Memory View shows a badge.
-- **FA5 Written or edited by the user** (`author = "user"` or `protected`). FA1 applies, but it is never deleted and never moved out of the root. After 30 days the note asks once whether to delete it. It asks again only after a rescue.
+- **FA5 Written or edited by the user** (`author = "user"` or `protected`). FA1 applies, but it is never deleted and never moved out of the root. One the user only placed (D3 OPS5) isn't moved either. After 30 days the note asks once whether to delete it. It asks again only after a rescue.
 
 ## Stale code (ST)
 
@@ -95,7 +95,7 @@ What happens to a memory after it went live. Each has a score from 0 to 100. Bei
 
 - Pure: `points(label, record, cause, state) -> [Event]`, `decay(days, tree, state) -> [Event]`, `fade(state, tree, today) -> [Op]`, `stale(looks, state) -> [Op]`, `confidence(sources, contradictions, today) -> Level`.
 - D7 gives D3 its operations and D1 its events, in the run's one commit.
-- New ledger events: `look` (`look:<project>:<day>`, the stale references seen), `notWorking`, `missed` (each `<kind>:<node>:<task>`).
+- New ledger events: `placedByUser` (`placedByUser:<node>:<commit>`, from the user's relink commits, D3 OPS5), `look` (`look:<project>:<day>`, the stale references seen), `notWorking`, `missed` (each `<kind>:<node>:<task>`).
 - **Diagnostics:** counts only.
 
 ## Acceptance checks

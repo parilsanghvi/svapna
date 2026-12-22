@@ -103,7 +103,7 @@ Code, in this order. The first that applies decides.
 
 ## The bench and promotion (BE)
 
-- **BE1 On the bench** the memory is a finished file (D3 `bench`), invisible to the agent, with the hash of its approved fields.
+- **BE1 On the bench** the memory is a finished file (D3 `bench`), invisible to the agent. The hash of its approved fields goes in the ledger as `approved` (key `approved:<node>`), and its decision lists the memories it was matched against (D3 WR6).
 - **BE2 How long:** 3 active days, 5 for a behaviour.
 - **BE3 Promotion** needs all of these, on or after its day:
   - every chat of the project is read and grouped up to that day; for a user memory, every project's (S8);
@@ -122,7 +122,7 @@ Code, in this order. The first that applies decides.
   - **seen in two projects:** the same thing is a live or benched memory, each with its own `typed` evidence, in two projects.
 - **US2 The comparison across projects** is one call a night at most, only when a project gained a preference or behaviour since the last one. It gets kind, title, summary and project id. No snippets (section 6). It returns pairs of ids.
 - **US3 One text for two.** For a pair, the validator gets both memories' texts, no evidence, and answers whether one of them, as it is or narrowed, says what both say. Code then makes the user memory on the bench with one `typed` evidence item from each project.
-- **US4 The two project memories stay** until the user memory is promoted. In that commit those a dream wrote, not pinned and not `protected`, are deleted with the reason `merged`. The others stay.
+- **US4 The two project memories stay.** When the user memory is promoted, a project copy that a dream wrote and that isn't pinned, `protected` or placed by the user leaves its root (D3 `demote`). Nothing is deleted. The note offers the user the merge.
 
 ## Conflicts (CF)
 
@@ -219,7 +219,7 @@ Each is written into the rules above with the default given here.
 1. **AF7.** Code also flags action habits by five words, so a missed flag can't let one through. It will hold some harmless ones.
 2. **AF5.** An accepted claim that is short of a source gets a full new debate later, about $0.04.
 3. **GR8.** Evidence for a live memory is added without a debate.
-4. **US3 and US4.** A user memory from two projects rests on two finished memories, not on snippets, and replaces them.
+4. **US3 and US4.** A user memory from two projects rests on two finished memories, not on snippets, and those stay.
 5. **DB4.** Medium thinking for all three roles. It is what D0 measured; low would cost less and is untested.
 6. **BE4.** An unclear contradiction waits once, then the memory is dropped.
 7. **SO4 and SO5** keep most candidates out of the debate, at the price of a later first look.
