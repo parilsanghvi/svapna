@@ -348,6 +348,9 @@ impl Look<'_> {
             return Ok(());
         };
         self.links_in(&info)?;
+        if let Some(graphs) = self.enter(&info, "commit-graphs")? {
+            self.links_in(&graphs)?;
+        }
         let Some(file) = self.enter(&info, "alternates")? else {
             return Ok(());
         };
