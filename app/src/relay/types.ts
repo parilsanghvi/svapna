@@ -46,6 +46,23 @@ export const ALLOWED_METHODS = [
   "memory.deleted",
   "memory.outsideChange",
   "memory.outsideFile",
+  "memory.checkOutside",
+  "memory.create",
+  "memory.edit",
+  "memory.pin",
+  "memory.relink",
+  "memory.group",
+  "memory.deletePreview",
+  "memory.delete",
+  "memory.restorePreview",
+  "memory.restore",
+  "memory.acknowledge",
+  "memory.revert",
+  "memory.startFresh",
+  "memory.recheck",
+  "memory.checkCodeRefs",
+  "memory.cancelCheck",
+  "memory.head",
 ] as const;
 
 export type AllowedMethod = (typeof ALLOWED_METHODS)[number];
