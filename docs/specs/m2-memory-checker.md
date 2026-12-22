@@ -223,7 +223,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
   - `PathMissing`
   - `SymbolOnFolder`: a symbol on a folder path (A11)
   - `SymbolMissing`: V2 exits 1 and prints nothing to stderr
-  - `Unchecked { cause }`: `noCheckout`, `mismatched`, `notGit`, `gitMissing`, `gitTooOld`, `timedOut`, `cancelled`, `partialClone`, `notLocal`, `invalid` (GR11) or `gitFailed`. The View's text for `notLocal`: "This project's git data isn't all on this computer."
+  - `Unchecked { cause }`: `noCheckout`, `mismatched`, `notGit`, `gitMissing`, `gitTooOld`, `timedOut`, `cancelled`, `partialClone`, `notLocal`, `invalid` (GR11) or `gitFailed`. The View's text for `notLocal`: "This project's git data leads somewhere svapna doesn't follow."
 
   Gathering has 30 seconds in all for the whole write, and each call has the smaller of 10 seconds and what is left. Refs not reached by then are `Unchecked { timedOut }`. A save of one node has at most 10 refs, which takes about 0.7 seconds (M0-K: 58 ms per symbol).
 - **GR7 Missing, or just not downloaded.** In a partial clone, git answers `missing` for a file whose content was never downloaded, and the mode never fetches it.

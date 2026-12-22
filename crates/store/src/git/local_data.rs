@@ -1,4 +1,4 @@
-//! Whether a checkout's git data is on this computer's own disks (M1 G8).
+//! Whether a checkout's git data leads nowhere but its own location and this computer's own disks (M1 G8).
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use svapna_winsys::fsinfo::{self, Drive};
 
 use super::config_text::entries;
+use super::pack_names;
 
 /// The path settings Checkout mode's reads use, beside the work tree.
 pub const CHECKOUT_KEYS: [&str; 3] = [
@@ -25,13 +26,17 @@ const ALTERNATE_DEPTH: usize = 5;
 const LINKS: usize = 32;
 /// The most letters a drive may go through.
 const LETTERS: usize = 26;
-/// The most of one file that is read.
+/// The most of one file that is read; of a pack index, only its names count.
 const FILE_CAP: u64 = 4 * 1024 * 1024;
 /// What one check may cost in all: bytes read, and a fixed cost for each path and each file.
 const BUDGET: u64 = 16 * 1024 * 1024;
 const STEP: u64 = 4096;
+/// `ERROR_FILE_NOT_FOUND` and `ERROR_PATH_NOT_FOUND`.
+const MISSING: [i32; 2] = [2, 3];
+/// `IO_REPARSE_TAG_MOUNT_POINT`.
+const JUNCTION: u32 = 0xA000_0003;
 
-/// It isn't local, or that can't be confirmed.
+/// It leads elsewhere, or that can't be told.
 struct Stop;
 
 impl From<io::Error> for Stop {
@@ -67,7 +72,7 @@ fn is_separator(c: char) -> bool {
     matches!(c, '/' | '\\')
 }
 
-/// Whether everything `git_dir` leads to is local; `git_dir` is `<folder>\.git` or a bare repo, git runs in `run_in`, and `path_keys` are more path settings to check, in lower case.
+/// Whether everything `git_dir` leads to is in its own location or on this computer's own disks; `git_dir` is `<folder>\.git` or a bare repo, git runs in `run_in`, and `path_keys` are more path settings to check, in lower case.
 #[must_use]
 pub fn is_local(git_dir: &Path, run_in: &Path, path_keys: &[&str]) -> bool {
     let look = Look {
@@ -117,9 +122,16 @@ impl Look<'_> {
         let mut settings = Vec::new();
         for dir in &dirs {
             self.links_in(dir)?;
-            for name in ["info", "refs", "reftable"] {
+            for name in ["info", "refs"] {
                 if let Some(folder) = self.enter(dir, name)? {
                     self.links_in(&folder)?;
+                }
+            }
+            if let Some(tables) = self.enter(dir, "reftable")? {
+                self.links_in(&tables)?;
+                if let Some(list) = self.enter(&tables, "tables.list")? {
+                    let text = self.read(&list.real)?;
+                    plain_names(text.split(|b| *b == b'\n').filter(|n| !n.is_empty()))?;
                 }
             }
             for name in ["config", "config.worktree"] {
@@ -234,7 +246,9 @@ impl Look<'_> {
                 }
                 let info = match fsinfo::entry_info(&next) {
                     Ok(info) => info,
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+                    Err(e) if e.raw_os_error().is_some_and(|c| MISSING.contains(&c)) => {
+                        return Ok(None);
+                    }
                     Err(_) => return Err(Stop),
                 };
                 if !info.is_name_surrogate() {
@@ -246,7 +260,10 @@ impl Look<'_> {
                 } else {
                     let target = fsinfo::link_target(&next)?;
                     let target = target.to_str().ok_or(Stop)?;
-                    path = resolve(&done, target.strip_prefix(r"\\?\").unwrap_or(target))?;
+                    if info.reparse_tag == Some(JUNCTION) && !Path::new(target).is_absolute() {
+                        return Err(Stop);
+                    }
+                    path = resolve(&done, plain(target))?;
                     path.extend(parts);
                     continue 'path;
                 }
@@ -320,6 +337,12 @@ impl Look<'_> {
         self.links_in(folder)?;
         if let Some(pack) = self.enter(folder, "pack")? {
             self.links_in(&pack)?;
+            if let Some(index) = self.enter(&pack, "multi-pack-index")? {
+                self.pack_index(&index)?;
+            }
+            if let Some(layers) = self.enter(&pack, "multi-pack-index.d")? {
+                self.pack_index_layers(&layers)?;
+            }
         }
         let Some(info) = self.enter(folder, "info")? else {
             return Ok(());
@@ -339,6 +362,30 @@ impl Look<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Checks each layer of an incremental pack index.
+    fn pack_index_layers(&mut self, folder: &Place) -> Result<(), Stop> {
+        self.links_in(folder)?;
+        for entry in fs::read_dir(fsinfo::verbatim(&folder.real)?)? {
+            let name = entry?.file_name();
+            if Path::new(&name)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("midx"))
+                && let Some(layer) = self.enter(folder, &name)?
+            {
+                self.pack_index(&layer)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks the names in a pack index.
+    fn pack_index(&mut self, index: &Place) -> Result<(), Stop> {
+        let mut file = File::open(fsinfo::verbatim(&index.real)?)?;
+        let names = pack_names::read(&mut file, FILE_CAP)?;
+        self.spend(STEP + names.iter().map(|n| n.len() as u64).sum::<u64>())?;
+        plain_names(names.iter().map(Vec::as_slice))
     }
 
     /// Checks the path settings: work trees from the git folders, the rest from where git runs or a work tree.
@@ -373,11 +420,15 @@ fn lower(path: &Path) -> String {
 /// A caller's path in its plain absolute form.
 fn absolute(path: &Path) -> Result<PathBuf, Stop> {
     let path = path.to_str().ok_or(Stop)?;
-    let plain = match path.strip_prefix(r"\\?\") {
+    Ok(std::path::absolute(plain(path))?)
+}
+
+/// A path without its `\\?\` when a drive letter follows; any other keeps it, and so is never taken for a relative one.
+fn plain(path: &str) -> &str {
+    match path.strip_prefix(r"\\?\") {
         Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest,
         _ => path,
-    };
-    Ok(std::path::absolute(plain)?)
+    }
 }
 
 /// A path's root and the names below it.
@@ -445,6 +496,20 @@ fn resolve(base: &Path, target: &str) -> Result<PathBuf, Stop> {
         }
     }
     Ok(path)
+}
+
+/// Stops unless each name is a file name and nothing more.
+fn plain_names<'a>(names: impl IntoIterator<Item = &'a [u8]>) -> Result<(), Stop> {
+    for name in names {
+        let name = std::str::from_utf8(name).map_err(|_| Stop)?;
+        let is_plain = !name.is_empty()
+            && !name.ends_with(['.', ' '])
+            && !name.contains(|c: char| c.is_control() || c == ':' || is_separator(c));
+        if !is_plain {
+            return Err(Stop);
+        }
+    }
+    Ok(())
 }
 
 /// A one-line pointer file's text.

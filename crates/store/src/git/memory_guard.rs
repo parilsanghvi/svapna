@@ -53,7 +53,7 @@ pub enum GuardCheck {
     ConfigChangedDuringCall,
     /// The template folder for a new repo is a real, empty folder (L5).
     Template,
-    /// A checkout's git data is on this computer's own disks (G8).
+    /// A checkout's git data leads nowhere but its own location and this computer's own disks (G8).
     Local,
 }
 

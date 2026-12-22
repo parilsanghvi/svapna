@@ -17,6 +17,7 @@ mod config_text;
 pub mod local_data;
 mod memory_guard;
 pub mod modes;
+mod pack_names;
 pub mod run;
 pub mod session;
 

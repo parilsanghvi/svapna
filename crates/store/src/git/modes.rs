@@ -128,7 +128,7 @@ impl std::fmt::Display for GitError {
             Self::Exit { code, .. } => write!(f, "git failed with exit code {code:?}"),
             Self::Guard {
                 check: GuardCheck::Local,
-            } => f.write_str("the checkout's git data isn't all on this computer"),
+            } => f.write_str("the checkout's git data leads somewhere svapna doesn't follow"),
             Self::Guard { check } => write!(f, "the memory repo failed check {check}"),
             Self::NewerFormat => f.write_str("the memory repo is from a newer svapna"),
             Self::NeedsExclusive => f.write_str("the memory repo's config needs a rewrite"),
@@ -452,7 +452,7 @@ impl GuardedGit {
             &local_data::CHECKOUT_KEYS,
         ) {
             tracing::warn!(
-                "no git call was made: the checkout's git data isn't all on this computer"
+                "no git call was made: the checkout's git data leads somewhere svapna doesn't follow"
             );
             return Err(GitError::Guard {
                 check: GuardCheck::Local,

@@ -99,7 +99,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - **`git grep`** also takes `--no-recurse-submodules` and `--no-textconv`.
   - **Allowed calls.** Reads only: `cat-file`, `grep`, `rev-parse`, `symbolic-ref`, `for-each-ref`. Each is listed in the M2 spec with its exact arguments. Any other subcommand is refused with `notAllowed` before a process starts (Z11).
   - **Limits.** 10 seconds per call.
-  - **Local only.** Before a Checkout-mode call, svapna checks that the checkout's git data is on this computer's own disks. If it can't confirm that, no process starts and the call returns `guard { check: "local" }`.
+  - **Local only.** Before a Checkout-mode call, svapna checks that the checkout's git data leads nowhere except the checkout's own location and this computer's own disks. If it can't confirm that, no process starts and the call returns `guard { check: "local" }`. A name in it that isn't a plain file name stops the call.
   - **No owner check.** With `--git-dir`, git never refuses for ownership (M0-K K2.6), and svapna adds no owner check of its own. Git's check exists to stop a foreign repo's config from running code. G8 stops that for every repo, whoever owns it, and K2.4 showed it (11 plants, 15 forms, no marker). M2's "unchecked" keeps its other causes: no checkout, not a git folder, a timeout.
 - **G9 Version** (P-S8; P2.2 G8). Memory and Checkout modes need git 2.45.2 or later, read from `git --version` as P2.2 G8 reads it.
   - The result is held on the runner instance, not process-wide, and gates both new modes.
