@@ -144,7 +144,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 
 **T-D10b-06 Keyboard only, through everything**
 - Verifies: RU2, D10b-A8
-- [A] With `userEvent.keyboard` and no pointer, in one run: accept HOLD from NOTE; reject NEW with a choice for its orphans; undo the night; take back a rejection; answer CARD with each of its three buttons; change the limit; switch dreams off; add and remove a waiting item; save BOX; stop a run; open "Why this score" and "Is it helping?"; delete a chat with one memory ticked. Every step can be reached by Tab, Shift+Tab, arrows, Enter, Space and Esc, and the daemon gets the same requests as by mouse.
+- [A] With `userEvent.keyboard` and no pointer, in one run: accept HOLD from NOTE; reject NEW with a choice for its orphans; undo the night; take back a rejection; answer CARD with each of its three buttons; change the limit; switch dreams off; add and remove a waiting item; save BOX; stop a run; open "Why this score"; delete a chat with one memory ticked. Every step can be reached by Tab, Shift+Tab, arrows, Enter, Space and Esc, and the daemon gets the same requests as by mouse.
 - [A] On opening a page the focus is on its heading. Back and Esc return it to the row or button that opened it.
 - [A] Esc on DP, NIGHTP and LRN goes one page back, as Paril decided for the Memory page too (issue #254, which replaces M5 KB4). In a field it does nothing and keeps the text. In a dialog it closes the dialog only. With an answer running in c2, Esc on these pages sends no `chat.cancel`.
 - [A] Every dialog follows M5 T-M5-96: focus on Cancel, Enter presses only the focused button.

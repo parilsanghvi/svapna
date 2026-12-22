@@ -1,6 +1,6 @@
 # D3 what a dream may write to memory: test cases (written from the spec, before any code)
 
-Test agent, 22 Dec 2026. Source: `docs/specs/d3-memory-changes.md` as updated on 22 Dec with the answers to this document's first 24 questions, with [d1-dream-state.md](d1-dream-state.md) (R, C, X, MA), the merged specs M1 (F, T, W, C), M2 (CK, LK, SZ, TX, SC, SE, CR, OUT) and M3 (RS, MO), and the parts of M4, D5 and D7 that D3 names. No Rust or TypeScript code was read, and nothing was built or run.
+Test agent, 22 Dec 2026. Source: `docs/specs/d3-memory-changes.md` as updated on 22 Dec with the answers to this document's 26 questions and the changes from the D7 review, with [d1-dream-state.md](d1-dream-state.md) (R, C, X, MA), the merged specs M1 (F, T, W, C), M2 (CK, LK, SZ, TX, SC, SE, CR, OUT) and M3 (RS, MO), and the parts of M4, D5 and D7 ([d7-scores.md](d7-scores.md)) that D3 names. No Rust or TypeScript code was read, and nothing was built or run.
 
 **What must hold for the user.** A dream may add, move, hide and delete memories, at night, alone. So it never changes a memory's text, never undoes or overwrites what the user did, never leaves memory and its ledger out of step, and never makes memory unreadable for the svapna before it. Every case serves one of these four.
 
@@ -66,8 +66,8 @@ The ids made beforehand for new indexes are `nx000001` to `nx000010` in PA, and 
 
 - **SAME**: for each id in `nodes/` before and after a dream's commit, every field CK5 names is equal, read with the test's own parser.
 - **REACH**: PV reaches every file in `nodes/` from its own scope's root, and MC finds nothing wrong with the whole tree, with no base and no action, as at a start.
-- **MINE**: nothing pinned left the root or `nodes/`; nothing with `author = "user"` or `protected` was deleted; every older tombstone is byte-identical.
-- **ONCE**: a run made at most one commit, and each event of an applied operation is on exactly one ledger line. An operation that wasn't applied has no line.
+- **MINE**: nothing pinned left the root or `nodes/`; nothing with `author = "user"` or `protected` left `nodes/` or was deleted; nothing with `placedByUser` went to `bench/`; every older tombstone is byte-identical.
+- **ONCE**: a run made at most one commit, and each event of an applied operation is on exactly one ledger line. An operation that wasn't applied has none of its **own events**: its `bench`, its `scoreSet` at promotion, its `source` lines. D7's points, strikes, causes and decay are there all the same (D7 E2).
 - D1's **WHOLE**, **ONEWAY** and **QUIET**.
 
 ---
@@ -443,14 +443,14 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 - Rows, one field of `pc000002` changed: title, summary, `openWhen`, body, `kind`; a code reference added, removed, reordered, and with one of its four fields changed; `pinned`; `protected`; `stated`; `author`; `model`; `dreamLogic`; `created`; and `holds` on `pxc00001`.
 - Expect: with the action `dream`, `dreamChangedText { id }` once a file, also with three fields changed. With the action `edit`, or with none, not that problem. The same row on a `v = 1` file by the user gives it too.
 - Rows that pass with `dream`: `links`, evidence and `updated` changed, `v` from 1 to 2 through evidence; a file removed with its tombstone; a file new in `nodes/`.
-- Rows for a text changed on the way: `ph000001` moved to `bench/` with another body; `pc000004` moved to `nodes/` with another title; `pe000001` (`protected`) moved to `bench/` with another body (Q25). All give `dreamChangedText`. `pc000004` made `protected` by the user and moved with its own bytes passes.
+- Rows for a text changed on the way: `ph000001` moved to `bench/` with another body; `pc000004` moved to `nodes/` with another title; `pe000001` (`protected`) moved to `bench/` with another body. All give `dreamChangedText`, and the last one `dreamTouchedKept` too. `pc000004` made `protected` by the user and moved with its own bytes passes.
 - Runs: [U], no git.
 
 **T-D3-12 When the hook has no action**
 - Verifies: CK5, CK6, CK7, CK8, I.
 - Setup: MEM-D, and an outside commit that changes the title of `pc000002` by hand in canonical form.
 - Steps: `check_outside` and `acknowledge`; a restart; a restart with a `pending` entry whose commit is a dream's (cut `W4.11`); then a user's `edit` and a night. Log each hook call's action.
-- Expect: no action at the acknowledge, the start check and the probe, and CK5, CK7 and CK8 are silent there: the outside change can be accepted. The same with an outside change that deletes `pk000001`, unlinks it from the root, or moves a bench file with a gone commit to `nodes/`. `edit` and `dream` reach the hook from the two writes, equal to the commit's trailer. The probe of a dream's commit passes.
+- Expect: no action at the acknowledge, the start check and the probe, and CK5, CK7 and CK8 are silent there: the outside change can be accepted. The same with an outside change that deletes `pk000001`, unlinks it from the root, moves `pc000001` to `bench/`, or moves a bench file with a gone commit to `nodes/`. `edit` and `dream` reach the hook from the two writes, equal to the commit's trailer. The probe of a dream's commit passes.
 - Runs: [I].
 
 **T-D3-13 The bench**
@@ -476,11 +476,13 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   | c | a pinned memory of the user scope loses its link from PA's root, and keeps the one from the user root | none |
   | d | `pc000001` (by the user) deleted; `pe000001` (`protected`) deleted | `dreamTouchedKept`, one each |
   | e | a `protected` file and one by the user deleted from `bench/` | `dreamTouchedKept`, one each |
-  | f | `pc000001` moved to `bench/` | none: it isn't gone |
+  | f | `pc000001` moved to `bench/`; `pe000001` moved to `bench/`, both with their own bytes | `dreamTouchedKept`, one each: they left `nodes/` |
   | g | an unpinned memory by dream deleted, benched, unlinked from the root | none |
   | h | a memory pinned in the base and unpinned and deleted in the candidate | `dreamTouchedKept`: the base decides |
+  | i | a `protected` file moved from `bench/` to `nodes/` | none |
+  | j | (g) for a memory with `placedByUser` in the ledger | none: the checker doesn't read the ledger, so the writer stops this one (T-D3-25) |
 
-- Expect also: rows a, d, e and h with the action `delete` or `relink`, and with none, give no such problem.
+- Expect also: rows a, d, e, f and h with the action `delete` or `relink`, and with none, give no such problem.
 - Runs: [U], no git.
 
 **T-D3-63 References that leave the bench**
@@ -492,8 +494,8 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 
 **T-D3-15 A writer that tries**
 - Verifies: OPS1, UE1, CK5, CK7, D3-A4, D3-G4, D3-G5.
-- Setup: MC stays, and `build` is replaced by one that hands in, one a row, a change set the real one would never make: a new title on a live memory; `pc000001` (by the user) deleted; `pe000001` (`protected`) deleted; `pk000001` (pinned) deleted, benched, and unlinked from the root but kept under an index; a tombstone removed with no restore; a second link to a file in `bench/`; a user memory's body emptied.
-- Expect: every row is refused with `checkFailed` before an object is stored, and memory stays at `C0`. The problems are `dreamChangedText`, `dreamTouchedKept` for the deletes and for the pinned memory, `tombstoneChanged` and `linkToBench`.
+- Setup: MC stays, and `build` is replaced by one that hands in, one a row, a change set the real one would never make: a new title on a live memory; `pc000001` (by the user) deleted, and benched; `pe000001` (`protected`) deleted, and benched; `pk000001` (pinned) deleted, benched, and unlinked from the root but kept under an index; a tombstone removed with no restore; a second link to a file in `bench/`; a user memory's body emptied.
+- Expect: every row is refused with `checkFailed` before an object is stored, and memory stays at `C0`. The problems are `dreamChangedText`, `dreamTouchedKept` for the user's, the `protected` and the pinned memory, deleted or benched, `tombstoneChanged` and `linkToBench`.
 - Runs: [U].
 
 ---
@@ -655,13 +657,14 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   ```
 
 - The ledger gains `scoreSet` 50000 for `pc000004` and `vb000002`; `bench` `none` for both and for `ph000003`; `bench` `stale` for `ph000001`; `bench` `probation` with its day for `pc000005`; and the `source` lines of `pc000002`'s new item and of `pc000005`'s evidence. Nothing else.
+- Each `bench` line has `since`, `from` and `until`. For the ones that start tonight, `since` and `from` are tonight's day, and `until` is what the decision gave, a day or null. Each `source` line has `chat`, `task`, `message`, `day` and `origin`, as the decision gave them.
 - Runs: [U].
 
 **T-D3-25 What a dream may never do**
 - Verifies: OPS1, OPS7, UE1, D3-G5, D3-A4.
-- Rows, each operation handed to `build` on MEM-D: `delete`, `benchStale` and `demote` of `pk000001` (pinned); `delete` of `pc000001` (by the user), of `pe000001` (`protected`), and of `pxc00001` after the user renamed it; `delete` with the reason `userDeleted`, `userRejected` or `undone`; `promote` of a tombstone's id; `delete` of `root`; any operation naming an id of another scope.
+- Rows, each operation handed to `build` on MEM-D: `delete`, `benchStale` and `demote` of `pk000001` (pinned); `delete` and `benchStale` of `pc000001` (by the user), of `pe000001` (`protected`), and of `pxc00001` after the user renamed it; `benchStale` of `pc000007` with `placedByUser` in the ledger; `delete` with the reason `userDeleted`, `userRejected` or `undone`; `promote` of a tombstone's id; `delete` of `root`; any operation naming an id of another scope.
 - Expect: not one changes a file or has a ledger line. Each forbidden one gives the note a line that names the memory; the caller's own errors (the last four) give a diagnostics line instead. The rest of the night is applied. `demote` of a pinned memory that isn't in the root changes nothing either.
-- Controls that work: `benchStale` of `pe000001` and of a user's own unpinned pointer; `addEvidence` on `pk000001` and `pc000001`.
+- Controls that work: `benchStale` of `ph000001`, a dream's own that nobody edited or placed; `addEvidence` on `pk000001`, `pc000001`, `pe000001` and the placed `pc000007`.
 - [S] `Op` has exactly the seven forms, none carries a title, a summary, a body or a flag for a live memory, and no other public call of `svapna-dream` changes memory.
 - Runs: [U] + [S].
 
@@ -688,7 +691,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 
 **T-D3-27 The children of a memory that leaves**
 - Verifies: OPS3, PL3, WR4, D3-A6.
-- Setup: `D` leaves by `delete`, then again by `benchStale`. `X` is its child.
+- Setup: `D` is a dream's own memory, neither pinned, edited nor placed. It leaves by `delete`, then again by `benchStale`. `X` is its child.
 
   | Row | Setup | After |
   |---|---|---|
@@ -723,7 +726,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 - Setup: `ph000001`, with a child, a `conflicts` link out to `pc000001` and one in from `pc000002`.
 - Steps: night 1 `benchStale`; `memory_open` of the id in a new task; night 2 `unbench` with its reference `Present`; again with `CommitMissing`; again after `pc000001` was deleted meanwhile.
 - Expect: night 1: the file is in `bench/` without `open` links, all other bytes but `updated` equal, the child is under the old parent, the link from `pc000002` is gone, the ledger says `stale`, the score is as it was, and the open answers `No such memory.` Night 2: back in `nodes/` under `Where things are`, never in the root, with `conflicts` only to memories that are live; the children stay where they went. `CommitMissing`: it stays benched and the operation waits. So it does when its index and "More" are full.
-- A `benchStale` of a memory by the user that isn't pinned goes the same way and its text is untouched. No reference is ever edited.
+- The same `benchStale` when the user wrote `ph000001`, edited it or placed it, one each: refused. The file, its links and its child stay, there is no `bench` line, the note names it, and the open still answers with it. No reference is ever edited.
 - Runs: [U].
 
 **T-D3-30 Out of the root**
@@ -742,7 +745,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   | h | moved by the user from the root to an own memory | not moved |
   | i | (h), and the user later deleted that memory and kept this one in the root | not moved |
 
-- Expect also: the file of the entry never changes. In (f) to (i) `addEvidence` still works.
+- Expect also: the file of the entry never changes. In (f) to (i) `addEvidence` still works, and `benchStale` is refused. The place is found by comparing the trees around the user's commit (D7 US1): its trailer names only the parent, and the case checks that.
 - Runs: [U].
 
 **T-D3-64 A bench file that is dropped**
@@ -810,17 +813,17 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 
 **T-D3-36 The user against the dream: before the commit**
 - Verifies: WR6, UE1, OPS5, D3-A7, D3-R3, must not 3.
-- Points, on FC: **P0** before `begin`, after the decisions were made; **P1** after the first build, before `commit`; **P2** at the gate after `build` inside `commit`; **P3** at the gate after `result.json`. Each act below at each point, on MEM-D with NIGHT-D: 4 points for each row.
+- Points, on FC: **P0** before `begin`, after the decisions were made; **P1** after the first build, before `commit`; **P2** at the gate after `build` inside `commit`; **P3** at the gate after `result.json`. Each act below at each point, on MEM-D with NIGHT-D: 4 points for each row. The night's result also holds D7's events: a `score` for `pc000002`, a `strike` for `ph000001`, a `cause` for its task, and the `decay` of the day.
 
   | Row | The user | What the night still does | What it leaves out |
   |---|---|---|---|
-  | a | edits `pc000002` (gets evidence tonight) | all else | the evidence and its `source` lines |
+  | a | edits `pc000002` (gets evidence tonight) | all else, the `score` of `pc000002` too | the evidence and its `source` lines |
   | b | edits `pc000003` (to be deleted) | all else; `pc000003` stays, now `protected`, with its child | the delete |
-  | c | edits `ph000001` (to be hidden) | all else | the move |
+  | c | edits `ph000001` (to be hidden) | all else, its `strike` too; it stays in `nodes/`, now `protected` | the move and its `bench` line |
   | d | edits `pp000001` (to leave the root) | all else | the move |
   | e | pins `pc000003`; pins `pp000001` | all else | the delete; the move |
   | f | relinks `pc000002` to the root's top | all, evidence too; the user's place is kept | nothing: links alone changed |
-  | g | relinks `pp000001` to the root's top | all else; it stays at the top | the move: the user's new commits are read before the second build |
+  | g | relinks `pp000001` to the root's top | all else; it stays at the top | the move: the trees around the user's new commits are compared before the next build (D7 US1) |
   | h | renames `pxc00001`, where `pc000004` goes | all: `pc000004` is linked from the renamed index | nothing |
   | i | deletes `pxc00001`, keeping its children in the root | all; `pc000004` goes under a new index | nothing |
   | j | deletes `pc000002` | all else; what the user's dialog kept stays where it put it, and `pc000006` takes the place of `pc000003` there | the evidence |
@@ -829,9 +832,10 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   | m | deletes `pc000001`, which `pc000004` was matched against | all else | the promotion |
   | n | edits `bc000001` in PB, which nothing tonight touches | all | nothing |
   | o | creates a memory titled `Preferences` in PA | all; the new index is `Preferences 2` | nothing |
+  | p | relinks `ph000001` to the root's top | all else, its `strike` too; it stays at the top, in `nodes/` | the move and its `bench` line: the user placed it (OPS1, OPS5) |
 
-- Expect, every row and point: the user's commit is an ancestor of the dream's, and every file the user wrote has the user's bytes, except for links the night adds or takes. P0 gives no `staleBase`; P1 to P3 give one, and `build` runs once more with the same decisions and no model call. No event of a left-out operation is in the ledger. The run ends `applied`.
-- Runs: [I]; rows a to o at P0 and P2 in CI, all of them **heavy**.
+- Expect, every row and point: the user's commit is an ancestor of the dream's, and every file the user wrote has the user's bytes, except for links the night adds or takes. P0 gives no `staleBase`; P1 to P3 give one, and `build` runs once more with the same decisions and no model call. No own event of a left-out operation is in the ledger. D7's four events are there in every row, except the `score` in row j, whose memory isn't there any more (WR13). The run ends `applied`.
+- Runs: [I]; rows a to p at P0 and P2 in CI, all of them **heavy**.
 
 **T-D3-37 The user against the dream: after the commit**
 - Verifies: UE1, UE2, WR10, WR13, D3-A9, must not 3.
@@ -843,13 +847,13 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 **T-D3-38 Five edits in a row**
 - Verifies: WR6, D3-A7.
 - Steps: at P2 of each attempt to commit, USR edits another memory: 1, 5 and 6 times in a row; and 5 times the same one that gets evidence.
-- Expect: after 1 edit the second attempt commits, after 5 the sixth, with each of the user's edits kept. After 6: no commit, the run stays open with its decisions and answers, `commit_night` says to try again in an hour, no new model call. An hour later on FC it commits. No lookup of a code reference runs under the lock. The user's commits since the old base are read before each attempt.
+- Expect: after 1 edit the second attempt commits, after 5 the sixth, with each of the user's edits kept. After 6: no commit, the run stays open with its decisions and answers, `commit_night` says to try again in an hour, no new model call. An hour later on FC it commits. No lookup of a code reference runs under the lock. Before each attempt the trees around the user's commits since the old base are compared, so a relink among them counts too.
 - Runs: [U].
 
 **T-D3-39 What counts as touched**
 - Verifies: WR6, WR12, D3-A7, D3-R3.
 - Rows, what changed in a file the decision was made on: links; `updated` with links; a pin; `protected`; evidence by an acknowledged outside commit; the body. And in a matched memory: links; body; a tombstone; moved to `bench/`; restored.
-- Expect: left out, except when only `links` and `updated` differ. With a matched memory that changed, the decision doesn't run tonight either. Its candidate is back in the same `result.json`, open and without its verdict, so the next night doesn't apply it from store.
+- Expect: left out with its own events only, except when only `links` and `updated` differ: then it is applied, unless the user placed the memory and the operation is a `demote` or a `benchStale`. A `score`, a `strike` and a `cause` that name the same memory are applied in every row (D7 E2). With a matched memory that changed, the decision doesn't run tonight either. Its candidate is back in the same `result.json`, open and without its verdict, so the next night doesn't apply it from store.
 - Runs: [U], no git.
 
 **T-D3-40 The checker refuses something**
@@ -857,7 +861,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 
   | Row | Refused | Result |
   |---|---|---|
-  | a | ten operations, the new bench text of one holds a redaction value | nine commit; the tenth waits with `secret`; its events are absent; two attempts |
+  | a | ten operations, the new bench text of one holds a redaction value | nine commit; the tenth waits with `secret`; its own events are absent; two attempts |
   | b | two promotions with one title | `duplicateTitle` names the first path; that one waits, the other commits |
   | c | SH: a problem on `nodes/pc000004.md` only, though it goes under `pxc00001` with two others | only `promote(pc000004)` waits |
   | d | SH: a problem on `pxc00001.md` | every operation that touched that file waits; the rest commits |
@@ -867,13 +871,13 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   | h | `moreProblems` with 100 others | every operation named waits, in one round |
   | i | a refused delete whose child was moved | the child is back under it; no half of an operation is ever committed |
 
-- Expect also: in (a) to (d) MC accepts the end. No object of a refused round is in the repo. The problem's name is in the item and in the diagnostics, the text and the value are not. `staleBase` in the middle of the rounds starts neither count again.
+- Expect also: D7's events of the night, a `score` and a `strike` of a memory whose operation waits included, are in the ledger in every row, (e) too. In (a) to (d) MC accepts the end. No object of a refused round is in the repo. The problem's name is in the item and in the diagnostics, the text and the value are not. `staleBase` in the middle of the rounds starts neither count again.
 - Runs: [U].
 
 **T-D3-41 Refused three nights**
 - Verifies: WR7, WR12, D3-A8.
 - Steps: the same operation refused on nights 1, 2 and 3; refused on 1 and 2, left out by a user's edit on 3, refused on 4; refused on 1 and 2, applied on 3; two operations of the same memory, each refused twice.
-- Expect: dropped after the third refusal, with one line in the note, and never tried again. A night when it was left out doesn't count and doesn't reset. The third is applied. The last ones aren't dropped. When the dropped operation is a `promote`, its bench file is deleted with `dropped` by the next night, so it doesn't stay on the bench for ever (Q26). The count survives a restart. No model call in any night.
+- Expect: dropped after the third refusal, with one line in the note, and never tried again. A night when it was left out doesn't count and doesn't reset. The third is applied. The last ones aren't dropped. When the dropped operation is a `promote`, its bench file goes with it: it is deleted with `dropped`, by the next night at the latest, and its tombstone is there. The points and strikes of those nights stay. The count survives a restart. No model call in any night.
 - Runs: [U].
 
 **T-D3-42 Memory on hold or unavailable**
@@ -891,13 +895,13 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 **T-D3-44 Memory and ledger say the same**
 - Verifies: WR10, D3-A9, D1 C3.
 - [P] 200 nights from GEN, each followed by a compare of the ledger with the tree.
-- Expect: `result.json` holds the events of exactly the applied operations, and the candidates' changes in the same list. Each promoted memory has one `scoreSet` 50000 and `bench` `none`; each file in `bench/` that a dream put there has `probation` with a day, or `stale`; no live memory has either; no event names an id that is in no folder, and nothing in `bench/` has the state `none`. Keys start with their kind, and building the same night twice gives the same keys.
+- Expect: `result.json` holds the own events of exactly the applied operations, all of D7's points, strikes, causes and decay, and the candidates' changes, in the same list. Every `bench` line has `since` and `from`, with `from` never before `since`, and every `source` line has `day` and `origin`. Each promoted memory has one `scoreSet` 50000 and `bench` `none`; each file in `bench/` that a dream put there has `probation` with a day, or `stale`; no live memory has either; no event names an id that was in no folder before the night and is in none after it, and nothing in `bench/` has the state `none`. Keys start with their kind, and building the same night twice gives the same keys.
 - Runs: [P].
 
 **T-D3-45 A bench file without its ledger line**
 - Verifies: WR11, D3-A10, D3-R3.
 - Rows: a file in `bench/`, valid for MC, and in the ledger (a) the approval hash, no bench state; (b) neither; (c) both, but the hash of another text; (d) neither, and the user made it `protected`; (e) the state `stale` and no approval hash.
-- Expect: (a) one `bench` event `probation` with tonight as its first day; it isn't promoted tonight; the next night writes no second one. (b) named in the note once, never promoted in 30 nights, byte-identical. (c) deleted with `dropped` on its day, as T-D3-31 b. (d) as (b): only what a debate approved is promoted. (e) isn't from outside: a dream hid a live memory, one the user wrote perhaps. It isn't named, and `unbench` can bring it back.
+- Expect: (a) one `bench` event `probation` with tonight as its first day; it isn't promoted tonight; the next night writes no second one. (b) named in the note once, never promoted in 30 nights, byte-identical. (c) deleted with `dropped` on its day, as T-D3-31 b. (d) as (b): only what a debate approved is promoted. (e) isn't from outside: a dream hid a live memory of a dream that had no approval hash, such as one an accepted outside change brought. A memory the user wrote can't be here by a dream (OPS1). It isn't named, and `unbench` can bring it back.
 - Runs: [U].
 
 **T-D3-46 Nothing paid for is lost**
@@ -927,12 +931,12 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 **T-D3-49 After the user edited it**
 - Verifies: UE1, OPS1, OPS5, D3-G5.
 - Setup: USR edits, in turn, a dream's memory in `nodes/`, one in `bench/`, and an index a dream made. Then 40 nights in which D7's operations name it whenever its score or its file would ask for it.
-- Expect: `protected = true` from the edit on. In 40 nights only its evidence, its links (as a parent, or for a child that moved up), its place when the user hasn't placed it, and the move to or from the stale bench change. It is never deleted: the note asks, and nothing happens without an answer. Text, `created`, author and flags stay the user's to the byte.
+- Expect: `protected = true` from the edit on. In 40 nights only its evidence, its links (as a parent, or for a child that moved up) and its place when the user hasn't placed it, change. A live one is never hidden: `benchStale` is refused and the note names it. The benched one may still go to `nodes/`, with the user's text. None is ever deleted: the note asks, and nothing happens without an answer. Text, `created`, author and flags stay the user's to the byte.
 - Runs: [U].
 
 **T-D3-50 Rejected, faded, restored**
 - Verifies: UE2, UE3, FM6, WR6.
-- Steps: USR deletes `pc000002` with the plain choice, `vb000001` with "This is wrong", and the benched `pc000004` with "This is wrong". Later USR restores `vb000001`, and `pc000003`, which a dream deleted as `faded`. D7's events are scripted.
+- Steps: USR deletes `pc000002` with the plain choice, `vb000001` with "This is wrong", and the benched `pc000004` with "This is wrong". Later USR restores `vb000001`, and `pc000003`, which a dream deleted as `faded`. D7's events are scripted as D7 US2 gives them.
 - Expect: tombstones with `userDeleted` (`v = 1`, no summary), then `userRejected` (`v = 2`, with `summary` and `kind`) twice, each accepted by MC under the action `delete`. A restore removes the tombstone, and MC accepts that too. In the first night after it D3 applies D7's `scoreSet` 50000 and writes none of its own; the restored memories stay in `nodes/`, with `protected`. A stored decision to delete or promote either isn't applied. D3 never removes or changes a tombstone in any step.
 - Runs: [U].
 
@@ -946,12 +950,12 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 - Expect after each night, with the test's own parser and walks:
   1. no field of CK5 changes for any id in `nodes/` before and after; a file moved between `bench/` and `nodes/` keeps them too;
   2. a pinned memory is in `nodes/`, and in the root if it was; its parents change only where a parent left;
-  3. a memory with `placedByUser` has the same parents, except where OPS3 moved it;
-  4. nothing by the user or `protected` is deleted;
+  3. a memory with `placedByUser` has the same parents, except where OPS3 moved it, and never goes to `bench/`;
+  4. nothing by the user or `protected` is deleted or leaves `nodes/`;
   5. every file in `nodes/` is reached from its own root, so there is no orphan;
   6. every id that left has a tombstone; no tombstone changed or went;
   7. MC accepts the whole tree;
-  8. each operation is applied, waiting or refused, exactly one of them, and has ledger lines only when applied;
+  8. each operation is applied, waiting or refused, exactly one of them, and has its own ledger lines only when applied; D7's points, strikes, causes and decay are there either way;
   9. at most 50 memories and 1,000 files changed; at most one "More" index for each kind and scope is made by the dream; no root or index is over its limits;
   10. a user's `v = 1` file is unchanged, or differs only in links, evidence, `updated` and `v`.
 - A failing case is made smaller and printed as a tree and a list.
@@ -965,7 +969,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 
 **T-D3-53 Random writers that break the rules**
 - Verifies: CK5, CK7, D3-A4, D3-G4.
-- [P] 500 cases: a valid night's change set with one to three random changes put in by hand (a field of a live memory, a pinned memory moved or removed, a user's memory removed, a tombstone removed, a text changed on the way to or from `bench/`), sent through `write_run` with MC.
+- [P] 500 cases: a valid night's change set with one to three random changes put in by hand (a field of a live memory, a pinned memory moved or removed, a user's or a `protected` memory removed or moved to `bench/`, a tombstone removed, a text changed on the way to or from `bench/`), sent through `write_run` with MC.
 - Expect: each is refused with `checkFailed`, naming the file; memory stays where it was, and the object count too. Without the changes the same set is accepted.
 - Runs: [P].
 
