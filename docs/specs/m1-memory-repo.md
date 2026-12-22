@@ -54,7 +54,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - P2.2 G1's process rules: git's absolute path, fixed arguments, no shell, inherited `GIT_*` cleared, the whole tree killed at its timeout.
   - The variables `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0` and `GIT_NO_REPLACE_OBJECTS=1`.
   - Each process runs in a winsys kill-on-close job, so nothing outlives the daemon, and one daemon owns a home (P1.1).
-  - Every one-shot call caps stdout at 16 MiB and stderr at 64 KiB (proposed defaults). Past a cap the process is killed and the call returns `outputTooLarge`.
+  - Memory and Checkout modes also cap every one-shot call's stdout at 16 MiB and its stderr at 64 KiB (proposed defaults). Past a cap the process is killed and the call returns `outputTooLarge`. Clone mode has no cap: its output is read whole, as today (MR21).
   - Memory and Checkout modes also set `LC_ALL=C` and clear `LANGUAGE`, so no result depends on a translated message. Clone mode is unchanged.
 - **G4 Memory mode.**
   - **The binary.** Memory mode starts `<install>\mingw64\bin\git.exe` when it exists beside the located `cmd\git.exe`, else the located path. `cmd\git.exe` is a launcher, and starting the inner binary halves process start (M0-K: 21 against 43 ms). G9's version check runs on the binary used. Clone and Checkout modes, and P1.2 S27, are unchanged. M1's whole Memory-mode test target, `gc` included, must pass on the inner binary, or the launcher stays.
@@ -77,7 +77,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   5. `config` equals L4's bytes (A8: compare first, rewrite only on a mismatch).
      - The compare is made through a handle on `config` opened with read sharing only (no write, no delete sharing). svapna keeps that handle open until the process it guards has exited; for a session, until its first answer. Nothing can then change `config` between the compare and git's read. svapna closes the handle before its own rewrite (Z31; confirmed by M0-K follow-up 2). If the handle can't be opened for a sharing violation, svapna tries again up to 3 times, 50 ms apart. If it still fails: `unavailable { guardFailed { check: 5 } }`, and no process starts (Z37).
      - If it shows a `repositoryformatversion` above 1, any `[extensions]` key L4 doesn't have, or another `objectformat`, svapna does not rewrite it. Memory is `unavailable { newerFormat }`, so a downgrade never overwrites a newer svapna's repo settings. A lower or unreadable `repositoryformatversion` is an ordinary mismatch and is rewritten (Z13).
-     - If `config` is not a regular file with one link, nothing is written and memory is `unavailable { guardFailed { check: 5 } }` (Z12).
+     - If `config` is missing, or is not a regular file with one link, nothing is written and memory is `unavailable { guardFailed { check: 5 } }` (Z12, MR22). svapna only ever replaces `config` by a rename, so a missing file is an outside change.
      - Otherwise svapna writes L4's bytes to a new temporary file, and renames it over `config`, under the exclusive lock (W3). A mismatch found under the shared lock is rewritten after taking the lock exclusive, then checked again.
      - The rewrite gets a diagnostics line (D2).
 
@@ -95,7 +95,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - **Global config.** `global_config: Off` reads no system or global config, as G4 does; that is for M2's resolver, built and tested in M1. `On` keeps the user's global config (`safe.directory`, global ignore rules), as P2.2 G2's reads do; that is for issue #187's reads, which #187 builds and tests. The untrusted part is the checkout's own config.
   - **Environment and arguments.** `GIT_NO_LAZY_FETCH=1`, `GIT_LITERAL_PATHSPECS=1`, `GIT_ALLOW_PROTOCOL=none`, `--no-pager`, `--git-dir` given explicitly.
   - **Working folder.** An empty folder svapna owns in svapna home, never the checkout.
-  - **Overrides on every call:** `-c core.fsmonitor=false -c core.pager=cat -c core.hooksPath=NUL -c protocol.allow=never -c protocol.ext.allow=never -c protocol.file.allow=never -c protocol.ssh.allow=never -c protocol.git.allow=never -c protocol.http.allow=never -c protocol.https.allow=never -c submodule.recurse=false -c core.alternateRefsCommand=`.
+  - **Overrides on every call:** the shared guard set of issue #187 (`crates/store/src/git/checkout_guard.rs`), which is `-c core.fsmonitor=false -c core.pager=cat -c core.hooksPath=NUL -c submodule.recurse=false -c diff.submodule=short -c core.alternateRefsCommand= -c protocol.allow=never -c protocol.ext.allow=never -c protocol.file.allow=never -c protocol.ssh.allow=never -c protocol.git.allow=never -c protocol.http.allow=never -c protocol.https.allow=never`. Checkout mode adds no setting of its own.
   - **`git grep`** also takes `--no-recurse-submodules` and `--no-textconv`.
   - **Allowed calls.** Reads only: `cat-file`, `grep`, `rev-parse`, `symbolic-ref`, `for-each-ref`. Each is listed in the M2 spec with its exact arguments. Any other subcommand is refused with `notAllowed` before a process starts (Z11).
   - **Limits.** 10 seconds per call.
@@ -106,7 +106,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - Git missing gives memory `unavailable { gitMissing }`; an older git gives `gitTooOld`. Either way, no Memory-mode or Checkout-mode call is made.
 - **G10 Errors.** Each call returns a typed `GitError`:
   - `notFound` (git missing), `tooOld`
-  - `timedOut`, `cancelled`, `outputTooLarge`
+  - `timedOut`, `cancelled`, `outputTooLarge` (Memory and Checkout modes only)
   - `exit { code, stderrHead }`: stderr cut to its first 2,000 bytes, never logged with object contents
   - `guard { check }`, `notAllowed` (Z11), `io`
 
@@ -671,7 +671,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **M1-A1 Runner move.**
   - Every existing test of the agent's git calls passes unmodified through the re-export.
   - `Clone` mode's arguments and environment are byte-identical to today's.
-  - Output caps kill a call with `outputTooLarge`.
+  - In Memory and Checkout modes, output past a cap kills the call with `outputTooLarge`. A Clone-mode call that writes more than 64 KiB of stderr, or more than 16 MiB of stdout, returns as it does today.
   - Memory and Checkout calls run with `LC_ALL=C`.
   - Memory mode starts the inner `mingw64\bin\git.exe` when present, and G9 checks that binary's version.
 - **M1-A2 Guards.** Each G5 case is planted in turn and detected before any process starts, giving `unavailable { guardFailed }` with the check named:
@@ -867,10 +867,10 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **Z6** A retried read that dies again fails by its kind; both deaths count (E3).
 - **Z7** E3's window is strictly less than 60 seconds from the first death (E3).
 - **Z8** What E5's 64 MiB budget counts (E5).
-- **Z9** The stdout cap is for one-shot calls; a session's stderr keeps its last 64 KiB (G3, G7).
+- **Z9** The caps are for one-shot calls in Memory and Checkout modes; a session's stderr keeps its last 64 KiB (G3, G7, MR21).
 - **Z10** The version is checked per binary path; Memory mode falls back to the located path (G9).
 - **Z11** `notAllowed` for any other Checkout subcommand (G8, G10).
-- **Z12** A `config` that isn't a regular single-link file gives `guardFailed { check: 5 }`, with nothing written (G5).
+- **Z12** A `config` that is missing or isn't a regular single-link file gives `guardFailed { check: 5 }`, with nothing written (G5).
 - **Z13** A lower or unreadable `repositoryformatversion` is rewritten; only a higher one is `newerFormat` (G5).
 - **Z14** svapna home may be a link. This withdraws the parent check accepted from Antigravity (AG7) (K2).
 - **Z15** Leftover init folders are removed without following links (K2).
@@ -925,6 +925,11 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 
 - **MR19** A `restore` that removes no tombstone puts exactly one node, or it is `invalidChange`. C2's line stands as MR14 wrote it (M1 tests Q41; W2).
 - **MR20** An entry whose commit can't be read has an id and a `state`, and no time or trailers (M1 tests Q42; E6).
+
+### From the PR1 coder's questions (Fable 22 Dec, `fable-m1a.md`; Paril may veto)
+
+- **MR21** Clone mode has no output cap. G3's caps apply to Memory and Checkout modes only, since G1 and G2 keep every existing call as it is (G3, G10, M1-A1).
+- **MR22** A missing `config` is `guardFailed { check: 5 }`; it is never written again (G5).
 
 ### Carried from earlier reviews (on Paril's veto list)
 

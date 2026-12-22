@@ -13,8 +13,7 @@ use super::WorkspaceEnv;
 use super::fsops::{is_within, same_path};
 use super::git::{At, Git, GitFail, parse_version};
 
-/// The minimum git version: 2.45.2, with 2.45.1's clone and ownership fixes and its regression fix (G8).
-pub const MIN_GIT_VERSION: (u32, u32, u32) = (2, 45, 2);
+pub use svapna_store::git::run::MIN_GIT_VERSION;
 
 /// Every plain checkout key the checks and G1 read, as one `--get-regexp` (perf Z2.2).
 const CHECKOUT_CONFIG: &str = r"^(extensions\.partialclone|remote\..*\.promisor|remote\..*\.partialclonefilter|(author|committer|user)\.(name|email)|core\.(autocrlf|eol))$|^(filter|diff)\.";

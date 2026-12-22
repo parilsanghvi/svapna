@@ -1,0 +1,490 @@
+//! The runner's two guarded modes: svapna's own `memory.git`, and reads of a user's checkout (M1 G2 to G10).
+
+use std::ffi::{OsStr, OsString};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, SystemTime};
+
+use svapna_winsys::fsinfo;
+
+use super::checkout_guard;
+use super::memory_guard::{self, GuardCheck, HeldConfig};
+use super::run::{
+    Cancel, Caps, Limits, MIN_GIT_VERSION, Out, READ_TIMEOUT, Stopped, clean_command,
+    parse_version, run_to_end,
+};
+use super::session::{Session, SessionKind};
+use crate::clock::Clock;
+use crate::layout::{git_empty_dir, memory_git_dir, memory_tmp_dir};
+
+/// `gc` in `memory.git` (G4).
+pub const GC_TIMEOUT: Duration = Duration::from_secs(60);
+/// The most a guarded one-shot call may write to stdout (G3).
+pub const STDOUT_CAP: usize = 16 * 1024 * 1024;
+/// The most a guarded one-shot call may write to stderr, and what a session keeps of it (G3, G7).
+pub const STDERR_CAP: usize = 64 * 1024;
+/// How much of stderr an error carries (G10).
+const STDERR_HEAD: usize = 2000;
+
+/// What Memory mode sets beyond the settings it shares with the checkout guard (G4).
+const MEMORY_OVERRIDES: [&str; 6] = [
+    "core.attributesFile=NUL",
+    "gc.auto=0",
+    "maintenance.auto=false",
+    "core.symlinks=false",
+    "core.commitGraph=false",
+    "core.fsync=committed,reference",
+];
+
+/// The checkout guard's settings that G4 doesn't list: they concern pagers, submodules and diffs.
+const NOT_IN_MEMORY: [&str; 3] = ["core.pager", "submodule.", "diff."];
+
+/// Who svapna's commits are by (G4, A18).
+const IDENTITY: [(&str, &str); 4] = [
+    ("GIT_AUTHOR_NAME", "svapna"),
+    ("GIT_AUTHOR_EMAIL", "svapna@localhost.invalid"),
+    ("GIT_COMMITTER_NAME", "svapna"),
+    ("GIT_COMMITTER_EMAIL", "svapna@localhost.invalid"),
+];
+
+/// The only subcommands Checkout mode starts (G8).
+const CHECKOUT_READS: [&str; 5] = [
+    "cat-file",
+    "grep",
+    "rev-parse",
+    "symbolic-ref",
+    "for-each-ref",
+];
+
+/// Whether a checkout read sees the user's system and global config (G8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GlobalConfig {
+    /// Neither is read.
+    Off,
+    /// Both are read.
+    On,
+}
+
+/// Whose repo a call is for, which decides its binary, guards and limits (G2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitMode {
+    /// The harness's calls through [`super::run::Git`], unchanged.
+    Clone,
+    /// svapna's `memory.git`.
+    Memory,
+    /// Reads of a user's checkout.
+    Checkout {
+        /// Whether the user's system and global config apply.
+        global_config: GlobalConfig,
+    },
+}
+
+/// Why a guarded call gave no result (G10).
+#[derive(Debug)]
+pub enum GitError {
+    /// git is missing or doesn't run.
+    NotFound,
+    /// git is older than [`MIN_GIT_VERSION`].
+    TooOld,
+    /// It hit its limit and was killed with its tree.
+    TimedOut,
+    /// The caller gave up; it was killed with its tree.
+    Cancelled,
+    /// It wrote past a cap and was killed with its tree.
+    OutputTooLarge,
+    /// git refused or failed.
+    Exit {
+        /// The exit code, when there is one.
+        code: Option<i32>,
+        /// The first 2,000 bytes of stderr.
+        stderr_head: String,
+    },
+    /// A check on `memory.git` failed (G5, G6).
+    Guard {
+        /// The check.
+        check: GuardCheck,
+    },
+    /// `memory.git`'s config is from a newer svapna and was left alone (G5 check 5).
+    NewerFormat,
+    /// `config` has to be rewritten, which needs the repo lock held exclusively: call [`GuardedGit::check_memory`] under it, then run again (G5 check 5).
+    NeedsExclusive,
+    /// Not a call this mode makes; nothing was started (Z11).
+    NotAllowed,
+    /// Any other I/O failure.
+    Io(io::Error),
+}
+
+impl std::fmt::Display for GitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotFound => f.write_str("git could not be started"),
+            Self::TooOld => f.write_str("git is too old"),
+            Self::TimedOut => f.write_str("git timed out"),
+            Self::Cancelled => f.write_str("cancelled"),
+            Self::OutputTooLarge => f.write_str("git wrote too much"),
+            Self::Exit { code, .. } => write!(f, "git failed with exit code {code:?}"),
+            Self::Guard { check } => write!(f, "the memory repo failed check {check}"),
+            Self::NewerFormat => f.write_str("the memory repo is from a newer svapna"),
+            Self::NeedsExclusive => f.write_str("the memory repo's config needs a rewrite"),
+            Self::NotAllowed => f.write_str("this git call is not allowed"),
+            Self::Io(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for GitError {}
+
+impl From<Stopped> for GitError {
+    fn from(stopped: Stopped) -> Self {
+        match stopped {
+            Stopped::NotStarted(e) if e.kind() == io::ErrorKind::NotFound => Self::NotFound,
+            Stopped::NotStarted(e) => Self::Io(e),
+            Stopped::TimedOut => Self::TimedOut,
+            Stopped::Cancelled => Self::Cancelled,
+            Stopped::TooLarge => Self::OutputTooLarge,
+        }
+    }
+}
+
+/// Proof that checks 1 and 3 passed at the start of an operation that holds the repo lock exclusively (G5).
+#[derive(Debug)]
+pub struct Operation(());
+
+/// How the caller holds the repo lock (G5, W3).
+#[derive(Debug, Clone, Copy)]
+pub enum Access<'a> {
+    /// Shared: every check runs, and a wrong `config` is reported, not rewritten.
+    Shared,
+    /// Exclusively, inside an operation begun with [`GuardedGit::begin`]: checks 1, 4 and 5 run.
+    Exclusive(&'a Operation),
+}
+
+/// One guarded one-shot call.
+#[derive(Debug)]
+pub struct GuardedCall<'a> {
+    args: Vec<OsString>,
+    timeout: Duration,
+    stdin: Option<Vec<u8>>,
+    index: Option<&'a Path>,
+    cancel: Option<&'a dyn Cancel>,
+}
+
+impl<'a> GuardedCall<'a> {
+    /// A call with the 10-second read limit and stdin closed.
+    pub fn new<I, S>(args: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        Self {
+            args: args.into_iter().map(|a| a.as_ref().to_owned()).collect(),
+            timeout: READ_TIMEOUT,
+            stdin: None,
+            index: None,
+            cancel: None,
+        }
+    }
+
+    /// Its time limit; Checkout mode never allows more than 10 seconds.
+    #[must_use]
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// Fixed bytes for stdin, which is then closed.
+    #[must_use]
+    pub fn stdin(mut self, bytes: impl Into<Vec<u8>>) -> Self {
+        self.stdin = Some(bytes.into());
+        self
+    }
+
+    /// The index file a Memory-mode call uses.
+    #[must_use]
+    pub fn index(mut self, index: &'a Path) -> Self {
+        self.index = Some(index);
+        self
+    }
+
+    /// Killed with its tree once `cancel` says so.
+    #[must_use]
+    pub fn cancel<C: Cancel>(mut self, cancel: Option<&'a C>) -> Self {
+        self.cancel = cancel.map(|c| c as &dyn Cancel);
+        self
+    }
+}
+
+type Version = (u32, u32, u32);
+
+/// The runner for the guarded modes; one instance holds its git's version (G9).
+pub struct GuardedGit {
+    located: Option<PathBuf>,
+    home: PathBuf,
+    clock: Arc<dyn Clock>,
+    located_version: Mutex<Option<Version>>,
+    inner_version: OnceLock<Option<Version>>,
+}
+
+impl GuardedGit {
+    /// `located` is git's path as [`crate::locate_git`] found it; `home` is svapna home's absolute path.
+    #[must_use]
+    pub fn new(located: Option<PathBuf>, home: PathBuf, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            located,
+            home,
+            clock,
+            located_version: Mutex::default(),
+            inner_version: OnceLock::new(),
+        }
+    }
+
+    /// The binary a mode starts, once its version has passed (G4, G9); Clone mode's own check stays with its callers.
+    /// # Errors
+    /// [`GitError::NotFound`] or [`GitError::TooOld`].
+    pub fn binary(&self, mode: GitMode) -> Result<PathBuf, GitError> {
+        let located = self.located.as_ref().ok_or(GitError::NotFound)?;
+        if mode == GitMode::Clone {
+            return Ok(located.clone());
+        }
+        if mode == GitMode::Memory
+            && let Some(inner) = inner_binary(located)
+            && let Some(version) = *self.inner_version.get_or_init(|| self.version_of(&inner))
+        {
+            return new_enough(version).map(|()| inner);
+        }
+        let mut known = self
+            .located_version
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let version = match *known {
+            Some(version) => version,
+            None => *known.insert(self.version_of(located).ok_or(GitError::NotFound)?),
+        };
+        new_enough(version).map(|()| located.clone())
+    }
+
+    fn version_of(&self, exe: &Path) -> Option<Version> {
+        let mut cmd = clean_command(exe);
+        cmd.args(["--no-pager", "--version"])
+            .current_dir(&self.home);
+        common_env(&mut cmd);
+        no_outside_config(&mut cmd);
+        let out = run_capped(&mut cmd, None, READ_TIMEOUT, None).ok()?;
+        out.ok.then(|| parse_version(&out.text())).flatten()
+    }
+
+    /// Checks 1 and 3, at the start of an operation that holds the repo lock exclusively (G5).
+    /// # Errors
+    /// [`GitError::Guard`] with the check that failed.
+    pub fn begin(&self) -> Result<Operation, GitError> {
+        memory_guard::check_folders(&self.home)?;
+        memory_guard::check_contents(&self.home)?;
+        Ok(Operation(()))
+    }
+
+    /// G5's checks with no process started; with exclusive access, a wrong `config` is rewritten.
+    /// # Errors
+    /// [`GitError::Guard`], [`GitError::NewerFormat`], [`GitError::NeedsExclusive`], or the rewrite's I/O error.
+    pub fn check_memory(&self, access: Access<'_>) -> Result<(), GitError> {
+        self.guard(access).map(drop)
+    }
+
+    fn guard(&self, access: Access<'_>) -> Result<HeldConfig, GitError> {
+        memory_guard::check_folders(&self.home)?;
+        if matches!(access, Access::Shared) {
+            memory_guard::check_contents(&self.home)?;
+        }
+        memory_guard::check_head(&self.home)?;
+        memory_guard::hold_config(&self.home, matches!(access, Access::Exclusive(_)))
+    }
+
+    /// Runs one call on `memory.git` (G4 to G6).
+    /// # Errors
+    /// A [`GitError`]; a non-zero exit is one too.
+    pub fn memory(&self, access: Access<'_>, call: GuardedCall<'_>) -> Result<Out, GitError> {
+        let exe = self.binary(GitMode::Memory)?;
+        let config = self.guard(access)?;
+        let mut cmd = self.memory_command(&exe)?;
+        cmd.args(&call.args);
+        if let Some(index) = call.index {
+            cmd.env("GIT_INDEX_FILE", index);
+        }
+        let ran = run_capped(&mut cmd, call.stdin, call.timeout, call.cancel);
+        config.release()?;
+        finished(ran)
+    }
+
+    /// Starts a long-lived reader of `memory.git`'s objects (G7).
+    /// # Errors
+    /// A [`GitError`] when a check fails or git can't be started.
+    pub fn session(&self, access: Access<'_>, kind: SessionKind) -> Result<Session, GitError> {
+        let exe = self.binary(GitMode::Memory)?;
+        let config = self.guard(access)?;
+        let mut cmd = self.memory_command(&exe)?;
+        cmd.args(["cat-file", kind.argument()]);
+        Session::start(&mut cmd, config)
+    }
+
+    fn memory_command(&self, exe: &Path) -> Result<Command, GitError> {
+        let work_dir = memory_tmp_dir(&self.home);
+        if !work_dir.is_dir() {
+            return Err(GitError::Io(io::Error::other(
+                "the memory repo's temporary folder is missing",
+            )));
+        }
+        let mut cmd = clean_command(exe);
+        cmd.arg("--no-pager");
+        let shared = checkout_guard::OVERRIDES
+            .into_iter()
+            .filter(|pair| !NOT_IN_MEMORY.iter().any(|key| pair.starts_with(key)));
+        for pair in shared.chain(MEMORY_OVERRIDES) {
+            cmd.arg("-c").arg(pair);
+        }
+        cmd.arg(git_dir_arg(&memory_git_dir(&self.home)))
+            .current_dir(work_dir)
+            .envs(checkout_guard::ENV)
+            .envs(IDENTITY);
+        common_env(&mut cmd);
+        no_outside_config(&mut cmd);
+        let seconds = self
+            .clock
+            .now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let date = format!("@{seconds} +0000");
+        cmd.env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date);
+        Ok(cmd)
+    }
+
+    /// Runs one read of the repo at `git_dir`, a user's checkout (G8).
+    /// # Errors
+    /// A [`GitError`]; a non-zero exit is one too, and any call but G8's reads is [`GitError::NotAllowed`].
+    pub fn checkout(
+        &self,
+        git_dir: &Path,
+        global_config: GlobalConfig,
+        call: GuardedCall<'_>,
+    ) -> Result<Out, GitError> {
+        let Some((subcommand, rest)) = call
+            .args
+            .split_first()
+            .filter(|(s, _)| CHECKOUT_READS.iter().any(|read| s.as_os_str() == *read))
+        else {
+            return Err(GitError::NotAllowed);
+        };
+        let exe = self.binary(GitMode::Checkout { global_config })?;
+        let mut cmd = clean_command(&exe);
+        checkout_guard::apply(&mut cmd, false);
+        cmd.arg(git_dir_arg(git_dir)).arg(subcommand);
+        if subcommand == "grep" {
+            cmd.args(["--no-recurse-submodules", "--no-textconv"]);
+        }
+        cmd.args(rest)
+            .current_dir(self.empty_folder().map_err(GitError::Io)?);
+        common_env(&mut cmd);
+        if global_config == GlobalConfig::Off {
+            no_outside_config(&mut cmd);
+        }
+        let limit = call.timeout.min(READ_TIMEOUT);
+        finished(run_capped(&mut cmd, call.stdin, limit, call.cancel))
+    }
+
+    /// The empty folder checkout reads run in, made when missing (G8).
+    fn empty_folder(&self) -> io::Result<PathBuf> {
+        let dir = git_empty_dir(&self.home);
+        std::fs::create_dir_all(&dir)?;
+        let info = fsinfo::entry_info(&dir)?;
+        let empty = info.is_directory()
+            && !info.is_reparse_point()
+            && std::fs::read_dir(&dir)?.next().is_none();
+        if empty {
+            Ok(dir)
+        } else {
+            Err(io::Error::other(
+                "svapna's empty folder for git is not empty",
+            ))
+        }
+    }
+}
+
+/// Git for Windows' own binary beside the `cmd\git.exe` launcher, which starts in half the time (G4).
+fn inner_binary(located: &Path) -> Option<PathBuf> {
+    let cmd = located.parent()?;
+    let launcher = located.file_name()?.eq_ignore_ascii_case("git.exe")
+        && cmd.file_name()?.eq_ignore_ascii_case("cmd");
+    let inner = cmd.parent()?.join("mingw64").join("bin").join("git.exe");
+    (launcher && inner.is_file()).then_some(inner)
+}
+
+fn new_enough(version: Version) -> Result<(), GitError> {
+    if version >= MIN_GIT_VERSION {
+        Ok(())
+    } else {
+        Err(GitError::TooOld)
+    }
+}
+
+fn git_dir_arg(git_dir: &Path) -> OsString {
+    let mut arg = OsString::from("--git-dir=");
+    arg.push(git_dir);
+    arg
+}
+
+/// G3's variables for both guarded modes, with git's messages in English.
+fn common_env(cmd: &mut Command) {
+    cmd.env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .env("LC_ALL", "C")
+        .env_remove("LANGUAGE");
+}
+
+/// No system or global config or attributes (G4).
+fn no_outside_config(cmd: &mut Command) {
+    cmd.env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "NUL")
+        .env("GIT_ATTR_NOSYSTEM", "1");
+}
+
+/// Runs a guarded command within G3's caps, with stdin closed unless there are bytes for it.
+fn run_capped(
+    cmd: &mut Command,
+    stdin: Option<Vec<u8>>,
+    timeout: Duration,
+    cancel: Option<&dyn Cancel>,
+) -> Result<Out, Stopped> {
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped());
+    let caps = Some(Caps {
+        stdout: STDOUT_CAP,
+        stderr: STDERR_CAP,
+    });
+    run_to_end(
+        cmd,
+        stdin,
+        &Limits {
+            timeout,
+            cancel,
+            caps,
+        },
+    )
+}
+
+fn finished(ran: Result<Out, Stopped>) -> Result<Out, GitError> {
+    let mut out = ran?;
+    if out.ok {
+        return Ok(out);
+    }
+    let mut end = out.stderr.len().min(STDERR_HEAD);
+    while !out.stderr.is_char_boundary(end) {
+        end -= 1;
+    }
+    out.stderr.truncate(end);
+    Err(GitError::Exit {
+        code: out.code,
+        stderr_head: out.stderr,
+    })
+}

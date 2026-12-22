@@ -68,9 +68,13 @@ fn t12_the_guard_is_defined_once() {
             assert!(!text.contains(s), "{rel} holds a copy of the guard: {s}");
         }
     }
+    let runner =
+        std::fs::read_to_string(root.join("crates/store/src/git/run.rs")).expect("the runner");
+    assert!(runner.contains("use super::checkout_guard;"));
+    assert!(runner.contains("checkout_guard::apply("));
     let agent = std::fs::read_to_string(root.join("crates/agent/src/workspace/git.rs"))
         .expect("agent git.rs");
-    assert!(agent.contains("svapna_store::git::checkout_guard"));
+    assert!(agent.contains("svapna_store::git::run"));
     let cargo =
         std::fs::read_to_string(root.join("crates/agent/Cargo.toml")).expect("agent Cargo.toml");
     assert!(cargo.contains("svapna-store"));
@@ -112,8 +116,8 @@ fn launchers(files: &[(String, String)]) -> Vec<String> {
 fn t58_no_new_process_launcher() {
     let allow = [
         "crates/agent/src/shell/find.rs",
-        "crates/agent/src/workspace/git.rs",
         "crates/store/src/git.rs",
+        "crates/store/src/git/run.rs",
         "crates/winsys/src/job.rs",
         "crates/winsys/src/launch.rs",
         "crates/winsys/src/process.rs",
