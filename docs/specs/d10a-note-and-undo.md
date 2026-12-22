@@ -27,7 +27,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
   - **not done:** budget used up, chat parts skipped (D4 RD6), memory on hold, provider refused, skeptic on the same model (S26);
   - **cost:** tokens in and out, by model, and how many ran at the standard price.
 - **NO3 No note** when a night has nothing in "learned", "being checked", "needs you" or "gone", and nothing in "not done" that the last note didn't already say. "Needs you" and "being checked" count only for what is new since the last note, or in the last week of D5 BE7, so nobody gets the same note every morning. Tokens alone make no note. `build` then returns none, and D1 C4 decides whether the run is `empty`.
-- **NO4 Titles are read when shown,** from memory, so a note never keeps the text of something deleted. An id that is gone reads "a deleted memory", and a waiting item that left "a waiting note". A title that holds a value of today's secret list isn't sent.
+- **NO4 Titles are read when shown,** from memory, so a note never keeps the text of something deleted. An id that is gone reads "a deleted memory" (but for "came up again after you rejected it" the tombstone's title is shown), and a waiting item that left "a waiting note". A title that holds a value of today's secret list isn't sent.
 - **NO5 Seen.** `dream.noteSeen { run }` marks that night and every older one, in the ledger. The app shows the newest unseen note on the first open of the day (Q16). Several unseen nights are shown as one card, newest first.
 - **NO6 Things that need the user** stay listed until they are done or no longer true. The daemon works that out each time from the state, not from old notes. The night's own note says each once; the list is in `dream.notes`.
 
@@ -82,7 +82,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
   |---|---|
   | promoted a memory | deleted, reason `undone`; counts as rejected (Q17) |
   | put a new one on the bench | the same |
-  | made an index that is now empty | deleted, and isn't a rejection |
+  | made an index that is now empty | deleted with the reason `faded` (D7 NU3), and isn't a rejection |
   | deleted a live one | comes back as it was, with a score of 50 |
   | deleted one from the bench | goes back to the bench, and its days start again |
   | moved one, or hid one as stale | stays, and is listed |
@@ -100,7 +100,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
 - **CD3 What goes from dream state:** the chat's sources and contradictions in every candidate and rejection, and evidence that waits under a memory's id; the verdict and text kept with a candidate that rested on it; a candidate left with no source; `.torn` files; its lines in the traces of every run, an open one included; ticked waiting items. Every trace line carries `chats`, the ids it rests on, and one that rests on more than one chat goes too. The trial's copy (D6 T2) isn't cleaned.
 - **CD4 If dream state is busy** (a run in doubt, or damaged), the chat is deleted at once, and the cleaning waits. The choice is kept in the chat's `deleted.json` (P1.2 S41) until all of it is done, and the 30-day job leaves that file until then. Ticked memories wait with it. It is tried again at each start, before each run, and right after any `recover()` that settles a run. It is never dropped. No run starts while a purge waits.
 - **CD5 A run in progress** learns of it at its next step and leaves out everything from that chat (D4 R6). An answer to a request that held its text isn't stored. The cleaning and the run never write a trace at the same time.
-- **CD6 What stays,** and the dialog says so: memories and waiting items not ticked stay, with their snippets; ticked ones stay in memory's history until "Delete forever" (D12); a waiting item's words stay in the start records of tasks in other chats that were shown it; a rejection keeps its one-line claim, and the tombstone of a deleted memory its title, and of a rejected or undone one its summary; a benched text stays in memory's history; the chat's task records, with the agent's summaries, stay for 30 days (P1.2 S41).
+- **CD6 What stays,** and the dialog says so: memories and waiting items not ticked stay, with their snippets; ticked ones stay in memory's history until "Delete forever" (D12); a waiting item's words stay in the start records of tasks in other chats that were shown it; tasks that had a ticked memory in their root slot, and chats in which the agent opened it, still hold its text; a rejection keeps its one-line claim, and the tombstone of a deleted memory its title, and of a rejected or undone one its summary; a benched text stays in memory's history; the chat's task records, with the agent's summaries, stay for 30 days (P1.2 S41).
 - **CD7 Automatic retention** (S16) removes only the chat. Nothing in this section runs.
 
 ## Secrets known later (SK)
@@ -152,4 +152,4 @@ Fable, 22 Dec 2026, open to Paril's veto.
 - **D10a-R4** A benched memory that rests only on a deleted chat goes with it (CD1), and the dialog names all that stays (CD6).
 - **D10a-R5** No setting can switch dreams on without the card, and a new provider needs a new yes (CO4, CO5).
 
-The test author's 27 questions were settled by the planner the same day, inside these rules. The ones that matter most: a rejected thing is hidden at once (SM5), undo doesn't bring back words of a deleted chat (UD4), and the yes covers only the providers the card showed (CO5).
+The test author's 30 questions were settled by the planner the same day, inside these rules. The ones that matter most: a rejected thing is hidden at once (SM5), undo doesn't bring back words of a deleted chat (UD4), and the yes covers only the providers the card showed (CO5).

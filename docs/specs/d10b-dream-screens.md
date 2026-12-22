@@ -36,7 +36,7 @@ No new visual language: M5's page, `Card`, tree rows and buttons are used as the
 ## Consent and settings (CS)
 
 - **CS1 The card** (D10a CO1) shows in the empty new-chat view, never over a chat. It has "Turn on dreams", "Not now" and "Never". "Never" is the answer no; "Not now" is no answer.
-- **CS2 Settings** gain a "Dreams" group: on or off, the nightly limit with its cost in words, the two models, start with Windows, and a link to the Dreams page.
+- **CS2 Settings** gain a "Dreams" group: on or off, the nightly limit with its cost in words, the two models, and a link to the Dreams page.
 
 ## The morning note (NT)
 

@@ -59,7 +59,7 @@ The part of a dream that decides. It takes what Stage A found, puts together wha
 ## Candidates (CA)
 
 - **CA1 A candidate** has: id, project, kind, state, claim, sources (each with chat, task, message, origin, snippet, question, day), the evidence hash of its last debate and that verdict, the accepted text, `rejectedBefore`, contradicting observations, and `item` when it came from the waiting list.
-- **CA2 States:** `ungrouped`, `open` (with the last verdict, if there was a debate) `refused` (rejected by the debate) and `rejectedByUser` (D10a).
+- **CA2 States:** `ungrouped`, `open` (with the last verdict, if there was a debate), `benched` (its record stays while the memory is on the bench), `refused` (rejected by the debate) and `rejectedByUser` (D10a).
 - **CA3 At most 20 sources** are kept with their text. The ledger keeps the full list (S25).
 - **CA4 `refused`** is kept for 20 active days with its reason, so the same evidence can't start again. New evidence reopens it. It isn't a rejection by the user and is never told to the skeptic as one.
 

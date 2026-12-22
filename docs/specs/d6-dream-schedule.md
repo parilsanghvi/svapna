@@ -45,7 +45,7 @@ D6 builds the frame. The steps inside it (reading, debating, scoring, building) 
 
 ## Consent and settings (O)
 
-- **O1** Three keys join `config.toml` (P1.2 C):
+- **O1** These keys join `config.toml` (P1.2 C):
 
   | Key | Values | Unset |
   |---|---|---|
@@ -53,7 +53,7 @@ D6 builds the frame. The steps inside it (reading, debating, scoring, building) 
   | `dreams.nightly_tokens` | 0 to 5,000,000 | 150,000 |
   | `models.dream`, `models.dreamSkeptic` | a model name | C1 |
 
-- **O2** A value that isn't valid counts as unset, with the usual warning, and a damaged `nightly_tokens` as 0. So a broken file can switch dreams off, never on, and never raise the cap. A model name that isn't valid counts as C1's default.
+- **O2** A fourth key, `dreams.agreed`, holds the providers of the user's yes. Only `dream.consent` writes it (D10a CO5). A value that isn't valid counts as unset, with the usual warning, and a damaged `nightly_tokens` as 0. So a broken file can switch dreams off, never on, and never raise the cap. A model name that isn't valid counts as C1's default.
 - **O3** `nightly_tokens = 0` keeps the zero-token steps and makes no model call.
 - **O4** Turning dreams off during a run stops it at the next point where it could pause. The run is kept for S5's 7 days.
 - **O5 At once.** The daemon reads `config.toml` only at start, so one D6 call writes `dreams.enabled` and switches the scheduler, an open run and the Run value in the same moment. If the file can't be written, a no still holds until the next start and a yes doesn't count; both answer with the error. D10a's `dream.consent` and settings use it. The card, its words and the page belong to D10a and D10b.
