@@ -118,10 +118,10 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Runs: [I] needs git.
 
 **T-M2-07 Files that didn't parse, at an acknowledge**
-- Verifies: CK4, LK5, SZ5, SZ6, M2-A2 (last bullet), M1 Z26.
+- Verifies: CK4, LK5, LK9, SZ5, SZ6, M2-A2 (last bullet), M1 Z26.
 - Setup: TV marks `projects/PA/nodes/N1.md` as failed to parse. N2 links to N1. In the same scope N3 is an orphan, N4's open output is 6,001 bytes and the PA root's entries are 3,601 bytes. N5 has a tab in its title.
-- Rows: (a) as above; (b) the same with PA's `root.md` as the failed file, present in the base; (c) a failed user node that PA's root links to, with a PA orphan; (d) a failed tombstone present in the base; (e) a failed file whose id also exists in `bench/`.
-- Expect: (a) `badCharacter` for N5 only: no `linkTargetMissing` for N1, and no `orphan`, `openOutputTooLarge` or `rootTooLarge` in PA. (b) no `rootMissing` and no `rootRemoved`. (c) PA's `orphan` is reported, since PA's own files parsed, and nothing for the link to the failed node. (d) neither `idVanished` nor `tombstoneChanged` for it. (e) `duplicateId`. No panic in any row.
+- Rows: (a) as above; (b) the same with PA's `root.md` as the failed file, present in the base; (c) a failed user node that PA's root links to, with a PA orphan; (d) a failed tombstone present in the base, checked with the base and with none; (e) a failed file whose id also exists in `bench/`.
+- Expect: (a) `badCharacter` for N5 only: no `linkTargetMissing` for N1, and no `orphan`, `openOutputTooLarge` or `rootTooLarge` in PA. (b) no `rootMissing` and no `rootRemoved`. (c) PA's `orphan` is reported, since PA's own files parsed, and nothing for the link to the failed node. (d) with the base, `tombstoneChanged` alone, since LK9 compares bytes; with none, nothing. (e) `duplicateId`. No panic in any row.
 - The hook learns the failed names from the candidate `TreeView`, which lists each path with no record (TQ3).
 - Runs: [U].
 
@@ -1048,7 +1048,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 | LK6 | 20, 04, 27 |
 | LK7 | 21 |
 | LK8 | 22, 23, 27 |
-| LK9 | 24, 25, 26, 27 |
+| LK9 | 07, 24, 25, 26, 27 |
 | LK10 | 28, 46 |
 | SZ1 | 29, 30 |
 | SZ2 | 31 |

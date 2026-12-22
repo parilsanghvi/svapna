@@ -71,7 +71,8 @@ fn t07_a_broken_tombstone() {
     let base = base();
     let t = base.with(|t| t.raw("PA/tombstones/ggggggg1", BROKEN));
     assert_eq!(found(&t), NONE);
-    assert_eq!(against(&base, &t), NONE);
+    let want = ["PA/tombstones/ggggggg1 tombstoneChanged"];
+    assert_eq!(against(&base, &t), want);
 }
 
 #[test]
