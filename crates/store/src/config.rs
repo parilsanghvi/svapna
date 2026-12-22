@@ -12,7 +12,7 @@ use crate::layout::config_path;
 use crate::store::Store;
 
 /// The default wake model (C2; P1.3 pins the exact version name).
-pub const DEFAULT_WAKE_MODEL: &str = "gemini-4-hydrogen";
+pub const DEFAULT_WAKE_MODEL: &str = "gemini-helium";
 /// The default of `agent.layer1_retries` (C2).
 pub const DEFAULT_LAYER1_RETRIES: u32 = 2;
 /// The default of `tasks.resume_after_restart` (C2).

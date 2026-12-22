@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 use svapna_provider::{Event, FakeExchange, ProviderError, RetryPolicy};
 
 use crate::support::{
-    Dh, STRONG, after, chat_request, close, error_of, fixture, one_event, rate_day, rate_minute,
-    raw, repo, respond, sse_text, text_of,
+    Dh, OLD_STRONG, after, chat_request, close, error_of, fixture, one_event, rate_day,
+    rate_minute, raw, repo, respond, sse_text, text_of,
 };
 
 const STRONG_FIXTURE: &str = "strong-recorded-a0";
@@ -40,7 +40,7 @@ async fn t59_strong_fixture_replayed() {
         + meta["thoughtsTokenCount"].as_u64().unwrap_or(0);
     assert_eq!(usage.output_tokens, Some(output));
     assert_eq!(usage.total_tokens, meta["totalTokenCount"].as_u64());
-    assert_eq!(usage.model_version.as_deref(), Some(STRONG));
+    assert_eq!(usage.model_version.as_deref(), Some(OLD_STRONG));
     assert!(usage.complete);
 
     let mut cached = value.clone();

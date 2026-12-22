@@ -4,7 +4,9 @@ use svapna_judge::{ConfigWarning, LightAnswer, Method, Stage, StrongReason, Verd
 use svapna_provider::ProviderError;
 use svapna_provider::fake_provider::{FakeRequest, FakeStep};
 
-use crate::support::{Jh, LIGHT, STRONG, caps, chat, config, d0, ji1, light_final, table_with};
+use crate::support::{
+    Jh, LIGHT, OLD_LIGHT, OLD_STRONG, STRONG, caps, chat, config, d0, ji1, light_final, table_with,
+};
 
 fn invalid_value(key: &str) -> ConfigWarning {
     ConfigWarning::InvalidValue {
@@ -20,6 +22,8 @@ async fn t23_defaults_and_set_roles() {
     assert_eq!(h.judge.light_model(), LIGHT);
     assert_eq!(h.judge.strong_model(), STRONG);
     assert_eq!(h.judge.light_method(), Method::Decide);
+    assert_eq!(svapna_judge::DEFAULT_JUDGE_LIGHT, "gemini-decision-2");
+    assert_eq!(svapna_judge::DEFAULT_JUDGE_STRONG, "gemini-helium");
 
     let h = Jh::with(
         &config(Some("gemini-3.5-flash-lite"), Some("my-chat-model")),
@@ -29,6 +33,26 @@ async fn t23_defaults_and_set_roles() {
     assert!(h.warnings.is_empty(), "{:?}", h.warnings);
     assert_eq!(h.judge.light_model(), "gemini-3.5-flash-lite");
     assert_eq!(h.judge.strong_model(), "my-chat-model");
+}
+
+/// T-A2-23 (judge half): a config naming the old defaults keeps the old behaviour: a decide call to decision-1, hydrogen at `medium`.
+#[tokio::test(start_paused = true)]
+async fn t23_old_defaults_are_kept() {
+    let h = Jh::with(&config(Some(OLD_LIGHT), Some(OLD_STRONG)), None, &[]);
+    assert!(h.warnings.is_empty(), "{:?}", h.warnings);
+    assert_eq!(h.judge.light_method(), Method::Decide);
+    h.push([d0(), chat("ASK publishing")]);
+    let o = h.run(&ji1()).await;
+    h.done();
+    assert_eq!(o.light.answer, LightAnswer::Allow);
+    assert_eq!(o.strong_reason, Some(StrongReason::Confirm));
+    let r = h.requests();
+    assert!(
+        matches!(&r[0], FakeRequest::Decide { request, .. } if request.model == "gemini-decision-1")
+    );
+    assert!(
+        matches!(&r[1], FakeRequest::Call { request, .. } if request.model == "gemini-4-hydrogen" && request.thinking_level.as_deref() == Some("medium"))
+    );
 }
 
 /// T-A2-24 [U]: the judge's own guard on an invalid name: the role's default and one warning naming the key.
@@ -103,21 +127,27 @@ async fn t25_light_method_fixed() {
 /// T-A2-26 (judge half): a strong role that can't chat gets the judge's own warning, and the strong default is used.
 #[tokio::test(start_paused = true)]
 async fn t26_strong_must_chat() {
-    let h = Jh::with(&config(None, Some(LIGHT)), None, &[]);
-    assert_eq!(
-        h.warnings,
-        vec![ConfigWarning::NotAChatModel {
-            key: "models.judgeStrong".to_owned()
-        }]
-    );
-    assert_eq!(h.judge.strong_model(), STRONG);
-    h.push([d0(), chat("ALLOW ordinaryDevelopment")]);
-    h.run(&ji1()).await;
-    h.done();
-    assert!(matches!(
-        &h.requests()[1],
-        FakeRequest::Call { request, .. } if request.model == STRONG
-    ));
+    for decider in [LIGHT, OLD_LIGHT] {
+        let h = Jh::with(&config(None, Some(decider)), None, &[]);
+        assert_eq!(
+            h.warnings,
+            vec![ConfigWarning::NotAChatModel {
+                key: "models.judgeStrong".to_owned()
+            }],
+            "{decider}"
+        );
+        assert_eq!(h.judge.strong_model(), STRONG, "{decider}");
+        h.push([d0(), chat("ALLOW ordinaryDevelopment")]);
+        h.run(&ji1()).await;
+        h.done();
+        assert!(
+            matches!(
+                &h.requests()[1],
+                FakeRequest::Call { request, .. } if request.model == STRONG && request.thinking_level.as_deref() == Some("medium")
+            ),
+            "{decider}"
+        );
+    }
 }
 
 /// T-A2-27 (judge half): a built judge keeps its roles; only a rebuild from the changed config uses the new ones.

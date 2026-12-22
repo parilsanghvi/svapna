@@ -149,7 +149,7 @@ async fn t20_golden_request() {
     assert_eq!(request.retry, RetryPolicy::Judge);
     assert_eq!(request.deadline, Some(Duration::from_secs(60)));
     assert_eq!(COMPLETION_DEADLINE, Duration::from_secs(60));
-    assert_eq!(request.model, "gemini-4-hydrogen");
+    assert_eq!(request.model, "gemini-helium");
     assert!(request.tools.is_empty(), "{:?}", request.tools);
     assert!(!request.no_tool_calls);
     assert_eq!(request.system, COMPLETION_PROMPT);
@@ -792,10 +792,10 @@ async fn t31_svapnas_own_quota() {
 #[tokio::test(start_paused = true)]
 async fn t60_outcome_shape() {
     let h = Ch::new();
-    h.push([versioned("DONE", "gemini-4-hydrogen-001")]);
+    h.push([versioned("DONE", "gemini-helium-001")]);
     let o = h.ci1().await;
-    assert_eq!(o.model, "gemini-4-hydrogen");
-    assert_eq!(o.model_version.as_deref(), Some("gemini-4-hydrogen-001"));
+    assert_eq!(o.model, "gemini-helium");
+    assert_eq!(o.model_version.as_deref(), Some("gemini-helium-001"));
     let h = Ch::new();
     h.push([chat("DONE")]);
     assert_eq!(h.ci1().await.model_version, None);
@@ -804,7 +804,7 @@ async fn t60_outcome_shape() {
     let big = task(&s(400_000));
     let o = h.run(&big, &CompletionDiff::default()).await;
     assert_eq!(o.verdict, cnr(CompletionCause::RequestTooLarge));
-    assert_eq!(o.model, "gemini-4-hydrogen");
+    assert_eq!(o.model, "gemini-helium");
     assert_eq!(o.model_version, None);
 
     let h = Ch::new();

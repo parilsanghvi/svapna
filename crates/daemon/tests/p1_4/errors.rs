@@ -80,7 +80,7 @@ fn rows() -> Vec<Row> {
             "404",
             vec![Reply::fixture("synthetic-404")],
             "modelNotFound",
-            "Gemini doesn't know the model gemini-4-hydrogen. Check models.wake in your config.",
+            "Gemini doesn't know the model gemini-helium. Check models.wake in your config.",
         ),
         row(
             "SAFETY",
@@ -225,7 +225,7 @@ async fn t71_zero_attempt_rows() {
     assert!(d.tt.requests().is_empty());
     let d = D::with_config(
         "t71t",
-        "[providers.gemini.input_tpm]\n\"gemini-4-hydrogen\" = 10\n",
+        "[providers.gemini.input_tpm]\n\"gemini-helium\" = 10\n",
     );
     d.tt.push(Reply::fixture("synthetic-count-tokens-ok"));
     let mut c = d.ready().await;
