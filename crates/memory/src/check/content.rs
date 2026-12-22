@@ -108,7 +108,7 @@ fn at<'a>(
     })
 }
 
-/// Every rule here but SE; `secret_refs` are the new refs that name a secret file.
+/// Every rule here but SE; `secret_refs` are the new refs that name a secret file (CR2).
 pub(super) fn check<'a>(
     found: &mut Found<'a>,
     path: &'a MemoryPath,

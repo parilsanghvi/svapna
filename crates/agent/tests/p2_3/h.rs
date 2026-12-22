@@ -296,6 +296,11 @@ pub fn is_child() -> bool {
     std::env::var_os(CHILD).is_some()
 }
 
+/// Whether `SVAPNA_TESTS_FULL` is exactly `1`: full strength, which checks the upper time limits (C24.23).
+pub fn full() -> bool {
+    std::env::var("SVAPNA_TESTS_FULL").as_deref() == Ok("1")
+}
+
 /// Runs the test `name` (its full path) again in a child copy of this binary, with `set` added to and `remove` taken from its environment; panics unless it passed.
 pub fn in_child(name: &str, set: &[(OsString, OsString)], remove: &[&str]) {
     let exe = std::env::current_exe().expect("current exe");

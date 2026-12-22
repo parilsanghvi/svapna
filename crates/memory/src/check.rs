@@ -5,6 +5,7 @@ mod content;
 mod found;
 mod graph;
 mod names;
+mod new_refs;
 mod refs;
 mod secrets;
 
@@ -30,7 +31,9 @@ use crate::tombstone::Tombstone;
 use secrets::Secrets;
 
 pub use checker::MemoryChecker;
+pub use new_refs::new_refs;
 pub use refs::{RefResult, RefResults, Unchecked};
+pub(crate) use refs::{commit_ok, is_branch, is_sound};
 
 /// One thing wrong with a tree.
 #[derive(Clone, PartialEq, Eq)]
@@ -95,6 +98,8 @@ pub enum Detail {
     Ids(Vec<NodeId>),
     /// The files that share an id.
     Paths(Vec<String>),
+    /// What the checkout said about a new code ref; `None` when it wasn't asked.
+    Ref(Option<RefResult>),
     /// How many problems `moreProblems` stands for.
     More(usize),
 }

@@ -2,7 +2,7 @@
 
 > svapna (Sanskrit: "dream") is an agentic AI coding harness that dreams at night to improve itself alongside its human.
 
-**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md), [task orchestrator](deep-dives/orchestrator.md), [first build slice](deep-dives/first-slice.md), [Auto mode](deep-dives/auto-mode.md), [onboarding and end-of-task gate](deep-dives/onboarding-and-gates.md), [OS sandbox (parked)](deep-dives/os-sandbox.md). Open questions are listed at the end.
+**Status:** high-level flow agreed in the architecture session of 2026-11-27/28, then revised after two rounds of independent review (decisions per finding in the review docs). Every decision here was made by Paril, the architect. Component internals are decided in per-component deep dives during implementation, each recorded under [deep-dives/](deep-dives/). Done so far: [wake loop and provider](deep-dives/wake-loop.md), [task orchestrator](deep-dives/orchestrator.md), [first build slice](deep-dives/first-slice.md), [Auto mode](deep-dives/auto-mode.md), [dreams](deep-dives/dreams.md), [onboarding and end-of-task gate](deep-dives/onboarding-and-gates.md), [OS sandbox (parked)](deep-dives/os-sandbox.md). Open questions are listed at the end.
 
 This document covers the **harness (the product)**. How we build it is a separate document: [development-process.md](development-process.md).
 
@@ -81,7 +81,7 @@ Each project starts with an **onboarding session** with the user. It writes a pr
 - **Gate config:** the project's test command(s), its architectural constraint rules, and its task-completion criteria (validations 3–5). Any of these can be empty; svapna doesn't force them.
 - **Policy knobs:** retries, escalation, review minimum, plan review, permissions, isolation (own clone or in place), and an **optional separate test writer** (off by default). These are **independent knobs, not a single "mode"**. They act as project defaults that a single task can override. (V2.3 builds the four knobs in open question 7; isolation, plan review beyond `showPlan`, and the separate test writer are deferred.)
 - **Critical paths:** files and areas the user marks as sensitive. They feed the human review floor (section 4).
-- **Memory seeds:** only what the user states or what is inferred in the session. Seeds still go to the probation bench like any other candidate. A slow cold start is accepted.
+- **Memory seeds:** only what the user states in the preferences box; nothing is inferred from the session (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) S19). Seeds still go to the probation bench like any other candidate. A slow cold start is accepted.
 
 Example of a policy the knobs can express (token-restricted use): after one failed retry, stop and show the user the agent's plan so they can comment.
 
@@ -115,7 +115,7 @@ All seven layers ship in v1.
   1. A user request opens a task. A passing run of gate layers 3 to 5—or a layer 5 second `NOT_DONE`, `UNSURE`, or couldn't-run—closes the current task and commits it in the chat's clone; a failed layer 3 or 4 run or a first `NOT_DONE` leaves it open (P2.5; Paril, 11 Dec). Mark done and Mark done anyway close and commit without running the gate; a task with no changes closes without a gate or commit.
   2. The next request opens a new task in the same chat. The chat itself never has to close.
   3. A task's outcome label stays **provisional** for some active days.
-  4. In v1, if the next task touches a file the last task changed while that label is provisional, it counts as a **correction** and downgrades the label. Otherwise it is a new task. Stage A's reading of the messages only breaks ties. (Line-level overlap can replace file-level later without changing anything else.)
+  4. While that label is provisional, a **correction** downgrades it: the work is reverted or the old lines are put back, it is sent back at review with typed words, or the user's own words say it was wrong. A later task touching the same lines only raises the question for Stage A. A Discard is neutral. (Paril, 22 Dec; replaces v1's same-file rule; [dreams.md](deep-dives/dreams.md) Q3.)
   5. The chat shows a divider at each task boundary. Merging and splitting tasks come later if real chats show they're needed.
   6. Dreams score only tasks whose labels are final.
   7. A task the orchestrator splits across child chats is still one task with one record, owned by the parent chat. The children's retries, checks and declared memories roll up into it.
@@ -149,12 +149,12 @@ All seven layers ship in v1.
 ### Two stages
 
 - **Stage A, per chat:** extract *observations* into the **candidate pool**. Each observation cites the messages it came from and carries a **provenance tag** for every span:
-  - A **preference or instruction** must cite text the user typed.
-  - Text from the repo or tool output can only support **project facts**, never user preferences.
+  - A **preference or instruction** must cite text the user typed. For a preference in one project, one short reply ("yes") or card answer may be a second, supporting source, stored with its question, never the only one (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q2).
+  - Text from the repo can only support a **project pointer** (where something is and when to open it), and facts the harness recorded only an **AI failure**. Neither supports a preference or a rule ([dreams.md](deep-dives/dreams.md) S3).
 - **Stage B, consolidation:** runs over the candidate pool plus existing memory.
   - Similar observations merge into one candidate learning with an evidence list.
-  - **Recurrence counts distinct sources** (deduplicated by hash), so one text repeated in many chats counts once.
-  - **Debate:** an **advocate** and a **skeptic** each present their best evidence for and against the candidate. The **validator** picks the winner or settles on a middle ground. The validator checks both arguments against the cited messages, and the two sides run on different models when more than one is available.
+  - **Recurrence counts distinct sources**, at most one per task and deduplicated by the cited text, so one text repeated in many chats counts once.
+  - **Debate:** an **advocate** and a **skeptic** each present their best evidence for and against the candidate. The **validator** picks the winner or settles on a middle ground. The validator checks both arguments against the cited messages, and the two sides run on different models when more than one is available. It can also answer "not yet": the candidate waits for another source and isn't counted as rejected (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) section 17).
 - **Probation bench:** a learning that wins sits on the bench before promotion. This applies to everything, including what the user stated.
   - The bench is a **quarantine**: benched learnings are invisible to the wake agent.
   - Bench time counts **active days in the same project**, so a weekend promotes nothing.
@@ -168,7 +168,7 @@ All seven layers ship in v1.
 - **Loop protection:**
   - Signals a learning caused itself (for example, extra interventions because the self-assessment node said "ask earlier") can't confirm that learning.
   - When the user rejects or deletes a learning, a **tombstone** stops the next dream re-learning it from the same evidence.
-  - **Silence is neutral.** A task the user accepted without comment is not approval. If git later shows the user edited the result, that counts as a correction.
+  - **Silence is neutral.** A task the user accepted without comment is not approval. If git later shows the user reverted it or put the old lines back, that counts as a correction; other later edits don't ([dreams.md](deep-dives/dreams.md) Q3).
   - Contradictions that were kept side by side are resolved later by outcomes.
 
 ### Atomic dream writes
@@ -195,7 +195,7 @@ All seven layers ship in v1.
 - **Metacognition:**
   - **Confidence per memory**, from its evidence count, recency and outcome-weighted score.
   - **Failure attribution:** each struggle is attributed to the model, the harness, the memory or the human. **Hard evidence beats LLM attribution:** git reverts or rewrites of the agent's change and explicit user corrections outrank a model's judgement.
-  - **Self-assessment node:** "task types I struggle with". The wake agent reads it to ask earlier or slow down in its weak areas.
+  - **Self-assessment node:** "task types I struggle with". The wake agent reads it to ask earlier or slow down in its weak areas. Not in V2.5 (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q12).
 
 ### Memory lifecycle
 
@@ -203,9 +203,9 @@ All seven layers ship in v1.
 - **What counts as used:** only memories the agent **declares it applied** in a task score. Opening a file is not use. The always-loaded root profile is scored separately.
 - **Outcome-weighted reward:**
   1. At task end, the task record gets an outcome label from the gate results and the human review.
-  2. **Only "passed first time" is a clear positive**, and only when the gates actually checked something. **Empty gates give no signal.**
-  3. **A task that edited tests or gate config earns no reward**, whatever the outcome.
-  4. Any other label (passed after retries, corrected, failed, abandoned) goes through attribution, with hard evidence first.
+  2. **"Passed first time" is the clear positive**, and only when the gates actually checked something. Where no gate is configured, a task reviewed at `approve` or `inspect`, brought back and not corrected gives a smaller reward (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q4).
+  3. **A task that weakened tests or gate config earns no reward**, whatever the outcome. Adding tests is fine when the gate ran ([dreams.md](deep-dives/dreams.md) Q4).
+  4. Any other label (passed after retries, corrected, failed) goes through attribution, with hard evidence first. An abandoned task gives no signal (*open to Paril's veto;* [dreams.md](deep-dives/dreams.md) S31; before 22 Dec it went through attribution).
   5. **"Abandoned" is not automatically a failure.** The task may be done, requirements may have changed, or a proposed follow-up simply wasn't picked up.
   6. A memory is penalized only when attribution points at it, or when the user's correction contradicts it.
 - **Decay counts active days only**, never days the user didn't use svapna. A holiday decays nothing.
@@ -213,20 +213,21 @@ All seven layers ship in v1.
 - **Deletion bench.** A memory whose score falls out doesn't vanish: it waits on a deletion bench first and can be rescued by use or by the user. Learnings sent there for stale code or regression stay invisible to the wake agent and can only be rescued by the user.
 - **Immune memories** are exempt from time decay, but **bad outcomes still lower their score**.
   - When the user says "don't forget this", the memory has no timer. **Pinned memories are never deleted by penalties.**
-  - The AI can mark a behavior immune only after repeated occurrence. *(Provisional, see open questions:)* the AI can mark a fact immune only if the code verifies it or the user stated it.
+  - In V2.5 only the user's pin does this; the AI marks nothing immune (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q7).
 - **Versioning.** Memory lives in a **local git repository** inside svapna's data folder. It is never pushed. Each dream is one commit.
 - **Code references.** *(Provisional.)* Learnings point at code by stable names (modules, symbols, directories), never line numbers. Each learning records the **branch and commit** where it was confirmed. Staleness is checked against that branch while it exists, and against the default branch once it is merged or deleted, so a branch switch or a long-lived feature branch doesn't look like deleted code. A stale learning goes to the deletion bench.
 - **Conflicts resolve without the user:**
-  1. Try to accommodate both, since most learnings don't truly conflict.
-  2. If the older one was going to decay out anyway, delete it.
-  3. If both are recent, split them by scope (for example, project A and project B).
+  1. Try to accommodate both, since most learnings don't truly conflict. Only the incoming one is worded more narrowly; a dream never changes a live memory's text (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q6, S28).
+  2. The older one is never deleted by this step; if it was fading, it keeps fading (*open to Paril's veto;* [dreams.md](deep-dives/dreams.md) S29; before 22 Dec a fading one was deleted).
+  3. If they differ by scope, the incoming one is kept to its project.
   4. Otherwise keep both, with a note telling the agent they may contradict and to use its judgement. Outcomes resolve them over time.
 
 ### Is dreaming helping?
 
+- **Built in two steps** (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q11): V2.5 records these metrics for every dream and changes nothing by itself. The regression response below is built once the records show it would work.
 - Three local metrics, tracked per project across memory versions: **first-pass rate**, **corrections per task**, and **model calls per task**.
 - **Regression response**, when first-pass rate or corrections per task gets worse after a dream (compared against a baseline with at least the same minimum sample):
-  - Nothing triggers before a **minimum sample** of **finalized** tasks in that project since the dream, for example 10 tasks (waiting for provisional task labels to settle so late corrections are included).
+  - Nothing triggers before a **minimum sample** of **finalized** tasks in that project since the dream, for example 30 before and 20 after (waiting for provisional task labels to settle so late corrections are included). 10 tasks blamed a harmless dream about a quarter of the time in a simulation ([dreams.md](deep-dives/dreams.md) Q11).
   - Metrics are never compared across a model change, a dream-logic change, or a direct user edit to that project's memory.
   - The first response temporarily rolls back that dream's **per-project delta** on a staging branch (passing the integrity checker and stashing any later links to removed nodes): promoted learnings that were exposed in the regressed window (declared applied, opened, always-loaded, or changing navigation hints) go back to the probation bench flagged "regression suspect", and edited or deleted nodes revert to their pre-dream state for the check. Unexposed promoted learnings that were never opened or applied stay active. Protected user edits and learnings already on the deletion bench are left untouched.
   - A suspect's evidence is kept, and its score is frozen for that project while benched: no decay, and no penalty from the dream-level drop alone. While benched, Stage B matches new observations against it rather than creating a duplicate candidate.
@@ -291,28 +292,30 @@ These findings are settled in direction but decided in their component deep dive
 | N15 | Wake safety | The two absolute claims (only the user loosens permissions; nothing enters memory directly) against the accepted data-folder risk | **Partly decided (wake loop):** writes to the data folder, permission settings and gate settings always ask the user, even in Auto. Still open: the integrity checks. The original suggestion: built-in file tools deny the data folder; shell commands that name it default to "ask"; check memory and config integrity at wake start and before each dream, warn on mismatch (detection only) |
 | N16 | Dream | Is a user rejection a block on old evidence, or standing counter-evidence? | Store a rejection as a user-typed statement against the claim; the skeptic always receives it; re-learning needs clearly more new evidence, and the morning note says "you rejected this before" |
 
+Decided in [dreams.md](deep-dives/dreams.md) (22 Dec): N6, N7, N9, the reward rule in N10, N11, N13, the dream's order of work in N14, and N16.
+
 ## Open questions (for the deep dives)
 
-1. **What dreams extract, and for which scope.** Parked by Paril. Taxonomy v0 for the memory deep dive (provisional): user preference, behavior, project convention, project pointer, AI failure, self-assessment; scopes user and project.
-2. **Code references and immunity for facts.** Not final; Paril is unsure. The current lean is in section 6 (learnings plus pointers, staleness against the default branch, AI-immune facts only if code-verified or user-stated).
+1. **What dreams extract, and for which scope.** *Decided* (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q1): user preference, behavior, project convention, project pointer and AI failure; self-assessment later. Every rule needs the user's typed words. Decisions about the product being built are not learned; spending and deleting are never learned, and a habit about merging, pushing or publishing goes live only when the user accepts it in the morning note ([dreams.md](deep-dives/dreams.md) section 17).
+2. **Code references and immunity for facts.** Learnings plus pointers, staleness against the default branch (section 6). *Decided* (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q7): no AI-set immunity in V2.5.
 3. **Large-repo cost.** A clone per chat may be expensive for huge repos (disk, start time, and dependencies installed per clone). v1 runs the project's install command when needed; revisit with the first real large repo.
 4. **Memory graph structure.** Node format, link types, and how a tree node becomes a shared node.
-5. **Scoring details.** The outcome-label taxonomy, reward, penalty and decay rates per tier, bench durations, the drop threshold, the recurrence threshold, and the regression window for auto-revert.
+5. **Scoring details.** The outcome-label taxonomy, reward, penalty and decay rates per tier, bench durations, the drop threshold, the recurrence threshold, and the regression window for auto-revert. *Decided* as starting numbers (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) section 8).
 6. **Storage technology** for the stores in section 5. *Decided:* files and folders in svapna's home folder (first build slice).
 7. **Policy knobs.** The exact knob set, their defaults, and how the onboarding session collects them. *Decided* (Paril, 11 Dec; [onboarding-and-gates.md](deep-dives/onboarding-and-gates.md)): default mode, gate retries (default 2), escalation (`ask` or `showPlan`) and a raise-only review minimum, collected by a capped onboarding run and a form.
 8. **Human review levels.** What the levels are, and how blast radius is computed. *Decided* (Paril, 11 Dec; [onboarding-and-gates.md](deep-dives/onboarding-and-gates.md)): `auto`, `approve` and `inspect`; blast radius by paths only, from the user's lists and P2.8's risky list.
 9. **Desktop UI stack** and how it talks to the agent loop. *Decided:* Tauri 2 with strict TypeScript over local IPC; React (first build slice).
 10. **Provider interface contract.** *Decided* in the wake loop deep dive.
-11. **Deletion bench visibility.** "Rescued by use" needs a score-decayed memory to stay visible; learnings benched for stale code or regression stay invisible and can only be rescued by the user.
+11. **Deletion bench visibility.** "Rescued by use" needs a score-decayed memory to stay visible; learnings benched for stale code or regression stay invisible and can only be rescued by the user. *Decided* ([dreams.md](deep-dives/dreams.md) S9).
 12. **Process model.** *Decided:* a Rust daemon plus the Tauri app.
-13. **Retrieval misses.** How to measure them, and how to repair a bad "when to open" hint.
-14. **Golden set.** A meaning-level matcher, a fake clock for bench and decay, re-runs on model changes too; it depends on the parked taxonomy.
-15. **CI and model calls.** Recorded model output for CI; live golden runs locally.
-16. **Confidence against importance.** Two numbers per memory: which drives what.
-17. **Pinned memory with a low score.** What the score does.
-18. **Root profile.** How an entry leaves the always-loaded set.
-19. **Self-assessment exit.** Define "self-caused" for reward as well as for evidence.
-20. **Scope rule.** Evidence from one project gives project scope unless the user said otherwise.
+13. **Retrieval misses.** How to measure them, and how to repair a bad "when to open" hint. *Decided* (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q6): the note tells the user; no automatic rewrite.
+14. **Golden set.** A meaning-level matcher, a fake clock for bench and decay, re-runs on model changes too; it depends on the parked taxonomy. *Decided* ([dreams.md](deep-dives/dreams.md) S23).
+15. **CI and model calls.** Recorded model output for CI; live golden runs locally. *Decided* ([dreams.md](deep-dives/dreams.md) Q23).
+16. **Confidence against importance.** Two numbers per memory: which drives what. *Decided* ([dreams.md](deep-dives/dreams.md)): code computes confidence and shows it in the Memory View; the score alone drives decay and benching.
+17. **Pinned memory with a low score.** What the score does. *Decided* (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q9): shown, never acted on.
+18. **Root profile.** How an entry leaves the always-loaded set. *Decided* ([dreams.md](deep-dives/dreams.md) Q8, S9).
+19. **Self-assessment exit.** Define "self-caused" for reward as well as for evidence. Waits with the self-assessment node ([dreams.md](deep-dives/dreams.md) Q12).
+20. **Scope rule.** Evidence from one project gives project scope unless the user said otherwise. *Decided* ([dreams.md](deep-dives/dreams.md) S2): two projects, or the user's typed words saying so.
 21. **Project identity.** Not by path, since clones and moved repos differ. *Decided:* a svapna id kept in its home folder, matched by the repo's root commit, with the last-known path as fallback; it asks when they disagree (first build slice). First-class projects are decided in [onboarding-and-gates.md](deep-dives/onboarding-and-gates.md) (V2.3).
 22. **Parallel chats on one project.** *Decided:* allowed with no cap and no scheduler. Quota goes to whichever chat asks first, and overlapping files show up at bring-back. When one task needs parallel work, the agent can propose splitting it across child chats, and nothing splits until the user accepts ([task orchestrator](deep-dives/orchestrator.md)).
 23. **Deep-dive order.** Suggested start: the wake loop and records, which don't depend on the parked taxonomy.

@@ -3,4 +3,4 @@
 /**
  * Why a code reference couldn't be checked (M2 GR6).
  */
-export type MemoryUncheckedCause = "noCheckout" | "mismatched" | "notGit" | "gitMissing" | "gitTooOld" | "timedOut" | "cancelled" | "partialClone" | "invalid" | "gitFailed";
+export type MemoryUncheckedCause = "noCheckout" | "mismatched" | "notGit" | "gitMissing" | "gitTooOld" | "timedOut" | "cancelled" | "partialClone" | "invalid" | "notLocal" | "gitFailed" | "noDefaultBranch" | "commitMissing";

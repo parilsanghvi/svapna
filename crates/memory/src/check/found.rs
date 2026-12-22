@@ -39,6 +39,7 @@ pub(super) enum Rule {
     RefPath,
     RefCommit,
     SameRef,
+    RefFound,
 }
 
 /// A problem before its node's title is put in.

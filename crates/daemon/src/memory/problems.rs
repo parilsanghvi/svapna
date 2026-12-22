@@ -1,7 +1,7 @@
 //! The checker's problems as the app is sent them, within the wire's caps (M4 ER4, ER5).
 
-use svapna_memory::{Detail, MemoryPath, Problem};
-use svapna_protocol::{MemoryProblem, MemoryProblemCode};
+use svapna_memory::{Detail, MemoryPath, Problem, RefResult};
+use svapna_protocol::{MemoryProblem, MemoryProblemCode, MemoryRefResult, MemoryUncheckedCause};
 use svapna_store::Store;
 
 use super::wire::{count, project_path, scope_out, word};
@@ -121,7 +121,24 @@ fn wire_problem(code: MemoryProblemCode, problem: &Problem, store: &Store) -> Me
             path_cut |= cuts.contains(&true);
             sent.paths = Some(first);
         }
+        Detail::Ref(result) => {
+            if let Some((result, cause)) = result.map(ref_result) {
+                sent.result = Some(result);
+                sent.cause = cause;
+            }
+        }
     }
     sent.path_cut = path_cut.then_some(true);
     sent
+}
+
+fn ref_result(result: RefResult) -> (MemoryRefResult, Option<MemoryUncheckedCause>) {
+    match result {
+        RefResult::Present => (MemoryRefResult::Present, None),
+        RefResult::CommitMissing => (MemoryRefResult::CommitMissing, None),
+        RefResult::PathMissing => (MemoryRefResult::PathMissing, None),
+        RefResult::SymbolOnFolder => (MemoryRefResult::SymbolOnFolder, None),
+        RefResult::SymbolMissing => (MemoryRefResult::SymbolMissing, None),
+        RefResult::Unchecked(cause) => (MemoryRefResult::Unchecked, word(cause.as_str())),
+    }
 }

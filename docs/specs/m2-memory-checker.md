@@ -181,7 +181,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
   - **What passes.** Only `Present` (GR6): the path, and the symbol when given, exist at the recorded commit.
   - **What blocks.** Any other result is `codeRefNotFound { path, index, result }`. `Unchecked` blocks too, and a new ref with no result at all counts as not checked (M2-P1 (a), Paril 19 Dec). A new ref that fails CR1 to CR4, TX or SZ gets only that problem, never `codeRefNotFound` as well.
   - **An untouched ref never blocks,** whatever its state (A11). ST reports it.
-- **CR6 Gathering** (P-S16). `new_refs(changes, base, values) -> Vec<(ProjectId, CodeRef)>` names the refs a write must check. It leaves out a new ref whose `path`, `symbol` or `branch` holds a redaction value or SE4's marker. Such a ref gets no result, and the checker reports it as `secret` only (CR5's rule). It also returns only refs that pass GR11's rules; the checker reports the others under their own codes. The caller passes them to GR6 before calling `write` or `acknowledge`, while holding no memory lock. If the base moved meanwhile, M1 refuses the write (`staleBase`, `staleAcknowledge`), so results never apply to the wrong tree.
+- **CR6 Gathering** (P-S16). `new_refs(changes, base, values) -> Vec<(ProjectId, CodeRef)>` names the refs a write must check. It leaves out a new ref whose `path`, `symbol` or `branch` holds a redaction value or SE4's marker. Such a ref gets no result, and the checker reports it as `secret` only (CR5's rule). It also returns only refs that pass GR11's rules, that name no secret file (CR2) and that sit in a node with at most SZ1's number of refs; the checker reports the others under their own codes. The caller passes them to GR6 before calling `write` or `acknowledge`, while holding no memory lock. If the base moved meanwhile, M1 refuses the write (`staleBase`, `staleAcknowledge`), so results never apply to the wrong tree.
 - **CR7 When the user is stuck.** A restore or an edit can fail CR5 because the commit has gone or the folder is missing. Removing that ref always clears it. What the app offers is M4's and M5's.
 
 ## The resolver (GR), PR2
@@ -192,6 +192,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
   - `--git-dir` is `<folder>\.git`. It may be a folder, or a file that points to one; git follows both.
   - If `.git` is absent, the result is `Unchecked { notGit }` and no process starts.
   - Git missing or too old (M1 G9) gives `Unchecked { gitMissing }` or `{ gitTooOld }`, and no process starts (P-S8).
+  - `guard { check: "local" }` from M1 gives `Unchecked { notLocal }`, and no process starts.
 - **GR4 The calls.** These are the only forms, as M1 G8 asks. `<id>` is a full hex id that passed CR3 or that git printed.
 
   | # | Arguments after the mode's own | stdin | Used by |
@@ -202,15 +203,16 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
   | V4 | `for-each-ref --merged=<id> --format=%(refname) --stdin` | `refs/heads/<branch>` lines | ST3 |
   | V5 | `symbolic-ref -q HEAD` | none | GR8 |
   | V6 | `rev-parse --verify -q --end-of-options HEAD^{commit}` | none | GR8 |
+  | V7 | `for-each-ref --format=%(refname) --stdin` | `refs/heads/<branch>` and `refs/remotes/origin/<name>` lines | ST2, ST3 |
 
   **What git prints is checked before use.**
-  - V3's answer is used only if it is one line of the form `refs/remotes/origin/<name>`, where `<name>` passes CR3's branch rule and passes `check_text(name, Line)`. Anything else counts as no `origin/HEAD`, and ST2 goes on to `main`.
+  - V3's answer is used only if it is one line of the form `refs/remotes/origin/<name>`, where `<name>` passes CR3's branch rule and passes `check_text(name, Line)`. Anything else, and a V3 that fails because git refuses the name, counts as no `origin/HEAD`, and ST2 goes on to `main`.
   - V5's answer gives a branch only if it is one line `refs/heads/<name>` and `<name>` passes CR3's branch rule and SZ1's limit, and passes `check_text(name, Line)`. Anything else is treated as a detached HEAD: no branch. `RefState.tip` therefore never carries a name that fails the text rule.
   - V6's answer must be 40 or 64 lowercase hex characters. An id in V1's answers must equal the id asked for (GR5). An answer line in V1 whose id isn't 40 or 64 lowercase hex characters makes the refs that line answers `Unchecked { gitFailed }` (TQ21).
-  - V4's answer lines count only when they equal a name that was asked. `for-each-ref` also lists refs below a name (`refs/heads/a` matches `refs/heads/a/b`); those lines are ignored.
+  - V4's and V7's answer lines count only when they equal a name that was asked. `for-each-ref` also lists refs below a name (`refs/heads/a` matches `refs/heads/a/b`); those lines are ignored.
   - V1 is never run with `--follow-symlinks`.
 
-  V1's `-Z` and V4 are not among M0-K K2's tested forms, so PR2 runs them against its case (4) fixture before anything uses them (M2-A7).
+  V1's `-Z`, V4 and V7 are not among M0-K K2's tested forms, so PR2 runs them against its case (4) fixture before anything uses them (M2-A7).
 - **GR5 Reading V1's answers.**
   - Answers come back in the order asked, one per name. A different count is `Unchecked { gitFailed }`.
   - A commit counts only if the type is `commit` and the id printed equals the id asked for. This rejects a tag's id, and a 40-character id in a SHA-256 repo, which git would otherwise take as an abbreviation.
@@ -222,9 +224,11 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
   - `PathMissing`
   - `SymbolOnFolder`: a symbol on a folder path (A11)
   - `SymbolMissing`: V2 exits 1 and prints nothing to stderr
-  - `Unchecked { cause }`: `noCheckout`, `mismatched`, `notGit`, `gitMissing`, `gitTooOld`, `timedOut`, `cancelled`, `partialClone`, `invalid` (GR11) or `gitFailed`
+  - `Unchecked { cause }`: `noCheckout`, `mismatched`, `notGit`, `gitMissing`, `gitTooOld`, `timedOut`, `cancelled`, `partialClone`, `notLocal`, `invalid` (GR11) or `gitFailed`. The View's text for `notLocal`: "This project's git data leads somewhere svapna doesn't follow."
 
   Gathering has 30 seconds in all for the whole write, and each call has the smaller of 10 seconds and what is left. Refs not reached by then are `Unchecked { timedOut }`. A save of one node has at most 10 refs, which takes about 0.7 seconds (M0-K: 58 ms per symbol).
+
+  **Cancelled.** Once `cancel` is set, the call returns at once with every ref `Unchecked { cancelled }`, those already answered included, and starts no further process. The running git call is cancelled as M1 G10 says; the resolver doesn't wait for it to end. Symbol answers that finished before the cancel stay in ST9. The call that was cut adds nothing to it.
 - **GR7 Missing, or just not downloaded.** In a partial clone, git answers `missing` for a file whose content was never downloaded, and the mode never fetches it.
   - When V1 gives a missing path, svapna looks for a `*.promisor` file in the repo's `objects\pack`. If there is one, that answer is `Unchecked { partialClone }`, not missing.
   - V2 exits 1 both for "no match" and for "couldn't read the file", but only the second prints to stderr. Exit 1 with stderr output, and any exit above 1, are `Unchecked { gitFailed }`.
@@ -235,7 +239,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
 - **GR8 The current position.** `head(checkout) -> Head { branch?, commit }` fills in a new code ref (deep dive section 8; P-S6).
   - V5 gives the branch. Exit 1 means a detached HEAD, so there is no branch (Q11).
   - V6 gives the commit. Exit 1 means there are no commits yet, so no code ref can be made: `noCommits`.
-  - For V5 and V6, exit 1 with nothing on stderr means what this rule says. Any other failure is `gitFailed`.
+  - For V5 and V6, exit 1 with nothing on stderr means what this rule says. Any other failure is `gitFailed`. That includes V5 when HEAD names a branch git itself refuses.
 - **GR9 Symbols are text** (Q10 (a)). A match is the exact text as a whole word, as `git grep -F -w` defines it.
   - A symbol that ends in punctuation may not match: `foo(` isn't found in `foo(1)`, but `foo` is.
   - Nothing matches in a UTF-16 file or through a symbolic link.
@@ -251,7 +255,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
   2. `refs/heads/main`;
   3. `refs/heads/master`.
 
-  One V3 call, then one V1 call that also asks for the tip of every distinct `branch` in the project's refs. So each tip is turned into an id once (P-K3).
+  One V3 call, then one V1 call that also asks for the tip of every distinct `branch` in the project's refs. So each tip is turned into an id once (P-K3). An `origin/HEAD` target whose name has ST3's `git describe` form counts as found only if V7 lists it.
 - **ST3 Which tip a ref is checked at.**
 
   | The ref | Checked at |
@@ -264,8 +268,9 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
   - One V4 call, against the default tip's id, lists the merged branches. "Merged" means the branch's tip is an ancestor of the default tip.
   - A squash merge doesn't look merged to git. Such a ref is checked at its own branch until that branch is deleted.
   - A branch whose tip isn't a commit in this checkout counts as deleted.
+  - **A name git can read as `git describe` output.** When a ref doesn't exist, git may read a name that ends in `-g<hex digits>` as the commit whose id starts with those digits. Older versions do so for any such name, newer ones only with a count before it, as in `x-1-g<hex digits>`. svapna treats both as such names. So when a name asked in V1 ends that way, and V1 answers with a commit whose id starts with those digits (letter case ignored), the answer doesn't show that the ref exists. One V7 call, with every such name of the project on stdin, says which exist. A name V7 lists exists, at the tip V1 gave. A name it doesn't list is a deleted branch, or for ST2 a target that isn't found. V7 runs only when there is such a name, after V1 and before V4, inside ST8's bound. If V7 fails, the refs on those branches get `atTip: unchecked { gitFailed }`, and such an `origin/HEAD` target counts as not found.
   - A local `main` that is behind `origin/main` counts as merged, so the newer tip is used.
-- **ST4 The whole project's check** (P-K3). `check_project(project, checkout, commit, refs, cancel) -> Vec<RefState>`, where `commit` is the memory commit the refs came from. One V1 call asks for every recorded commit, every path at its recorded commit, and every path at its tip. With ST2 and ST3, a whole project takes at most 4 git processes and no symbol search.
+- **ST4 The whole project's check** (P-K3). `check_project(project, checkout, commit, refs, cancel) -> Vec<RefState>`, where `commit` is the memory commit the refs came from. One V1 call asks for every recorded commit, every path at its recorded commit, and every path at its tip. With ST2 and ST3, a whole project takes at most 4 git processes, or 5 when ST3's V7 call is needed, and no symbol search.
 - **ST5 Symbols** (P-K3).
   - A symbol is searched only for the node whose page is open (`check_node(project, checkout, commit, node, cancel)`, at most 10 refs) and at a write (GR6). It is never searched for the whole project.
   - If the file at the tip has the same blob id as the file at the recorded commit, its content is unchanged, so the symbol is as present as when it was recorded. No search runs, and the project check can show it at no cost. This rests on CR5: a stored ref was checked once (M2-P1).
@@ -296,7 +301,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
 - **ST8 Time bounds.**
   - The project check has 20 seconds in all, and the node check has 10. Each call has the smaller of 10 seconds and what is left.
   - Past a bound, the refs without an answer are `unchecked { timedOut }`. The next view open tries again.
-  - Target for 5,000 refs on one branch: 1.5 seconds (M0-K: 0.5 seconds for 5,000 names; this asks for up to twice that, plus the other calls). Tests use a 5-second bound, best of three.
+  - Target for 5,000 refs on one branch, in a release build: 1.5 seconds when the commits read are packed, and 3 seconds when the newest aren't yet (git reads a loose commit's folders again for each name; M0-K's 0.5 seconds for 5,000 names was a packed repo; Paril, 22 Dec). Tests use a 10-second bound, best of three (timing rule, 9 Dec).
 - **ST9 The cache** (P-K3). In memory, for the daemon's life.
   - **Key:** the project, the file's blob id and the symbol. **Value:** found or not found.
   - Nothing else is kept. Every check asks V1 afresh for commits, paths and tips.
@@ -417,7 +422,7 @@ Temporary svapna homes and fixture repos. No model calls and no network.
   - Each ST6 `symbol` case. With V4 failing, only refs whose branch exists are unchecked at the tip.
   - A stale ref changes no byte of `render_open` (NV4).
 - **M2-A9 Processes and time.** A fake runner records the calls.
-  - A project check with 5,000 refs starts at most 4 processes and never `grep`. A node check starts at most 10 `grep`s.
+  - A project check with 5,000 refs starts at most 4 processes and never `grep`. With a branch name of `git describe`'s form whose commit is there, it starts 5, the extra one V7. A node check starts at most 10 `grep`s.
   - A second node check starts no `grep`, and neither does one after the tip moves without changing the file. A changed file is searched again (ST9).
   - Two requests at once for the same project and memory commit run one check. With another commit, the second waits its turn. One waiter cancelling doesn't stop the other's check.
   - ST8's and CK8's bounds hold, and a hung git gives `unchecked { timedOut }` within the total bound.
@@ -427,7 +432,7 @@ Temporary svapna homes and fixture repos. No model calls and no network.
 ## Contradictions and gaps in the sources
 
 - **`cat-file -e` against one batch.** Q10 and R4 name `cat-file -e` for paths, and P-K3 asks for one `cat-file --batch-check`. GR4 uses the batch form everywhere: it gives the same answer plus the type, which the symbol-on-a-folder rule needs. Confirmed by the reviewer.
-- **"One process"** (P-K3) covers the paths and commits. The default branch, the tips and the merged list need up to three more calls. P-K3's point is no process per reference, so four for a whole project meets it. Confirmed by the reviewer.
+- **"One process"** (P-K3) covers the paths and commits. The default branch, the tips and the merged list need up to three more calls. P-K3's point is no process per reference, so four for a whole project, or five in ST3's `git describe` case, meets it. Confirmed by the reviewer.
 - **The warning for an unreachable node.** Deep dive section 7 lists "a node no longer reachable after an outside change" as a warning. But an acknowledge runs the checker (Q20), where an orphan blocks, and while memory is held reads use the last accepted commit. So the warning can never appear, and M2 has none. The orphan shows as a problem on the acknowledge card. Confirmed by the reviewer; M0-D removes that warning from section 7.
 - **Parse and "header complete"** are in section 7's blocking table, and M1 F9 does them. M2 keeps only the dream evidence rule (SC4).
 - **Merged branches** need `for-each-ref --merged`, which no earlier text names. It is inside M1 G8's list of subcommands.
@@ -482,6 +487,9 @@ One effect of an answer already given: a secret refusal names the variable and h
 | DF12 | `origin/HEAD`'s tip as the default; a squash-merged branch followed until deleted | Confirmed (ST2, ST3) |
 | DF13 | A `secret` in two items of one field | One problem per item (CK2, 22 Dec) |
 | DF14 | Which rules read unchanged files | Only rules about how files fit together (CK7, 22 Dec) |
+| DF15 | A branch named like `git describe` output | One more read-only call says whether it exists (ST2, ST3, 22 Dec) |
+| DF16 | A cancelled check's answers so far | None are returned (GR6, 22 Dec) |
+| DF17 | The 5,000-ref test's bound | 10 seconds; the target is for a release build (ST8, 22 Dec) |
 
 ### Fable's findings (Fable 19 Dec; Paril may veto)
 

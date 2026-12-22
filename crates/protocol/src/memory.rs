@@ -517,8 +517,14 @@ pub enum MemoryUncheckedCause {
     PartialClone,
     /// The reference itself breaks a rule.
     Invalid,
+    /// The project's git data leads somewhere svapna doesn't follow.
+    NotLocal,
     /// git failed.
     GitFailed,
+    /// Its branch is gone and there is no default one to look at instead.
+    NoDefaultBranch,
+    /// Its commit isn't in this checkout.
+    CommitMissing,
 }
 
 /// One thing wrong with memory (M4 ER4).
