@@ -11,10 +11,12 @@ use svapna_protocol::{BringBackHeldReason, ReadOnlyReason};
 use svapna_winsys::fsinfo;
 
 use super::WorkspaceError;
-use super::checks::{CheckoutInfo, ConfigEntries, DRIVERS, check_folder, driver_names, path_value};
+use super::checks::{
+    CheckoutInfo, ConfigEntries, DRIVERS, check_folder, driver_names, path_value, unless_stopped,
+};
 use super::commit::{InClone, PATCH_DIFF};
 use super::fsops::{TempFile, is_within, same_path, under};
-use super::git::{At, Call, Git, WRITE_TIMEOUT};
+use super::git::{At, Call, Git, GitFail, WRITE_TIMEOUT};
 
 /// How a path changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,11 +129,21 @@ fn hold(reason: BringBackHeldReason, paths: Vec<String>) -> Hold {
     }
 }
 
+/// G1's hold, with why the checkout can't take the change.
+fn hold_not_ready(detail: &str) -> Hold {
+    Hold {
+        reason: BringBackHeldReason::CheckoutNotReady,
+        paths: Vec::new(),
+        detail: Some(detail.to_owned()),
+    }
+}
+
 /// G1's reasons as the held line's plain copy.
 fn not_ready(reason: ReadOnlyReason) -> &'static str {
     match reason {
         ReadOnlyReason::NotGit => "it isn't a git repo any more",
         ReadOnlyReason::GitMissing => "git wasn't found",
+        ReadOnlyReason::NotLocal => "this project's git data leads somewhere svapna doesn't follow",
         ReadOnlyReason::GitRefused => "git refused it",
         ReadOnlyReason::GitTooOld => "git is older than 2.45.2",
         ReadOnlyReason::MidOperation => {
@@ -148,7 +160,15 @@ fn not_ready(reason: ReadOnlyReason) -> &'static str {
 
 /// G1: P2.2 N1's checks again with the operation's git version, plus a bisect in progress and a `.git` that is a file or a link; the checkout's facts when none fails.
 fn checkout_problem(op: &InClone<'_>, top: &Path) -> Result<CheckoutInfo, &'static str> {
-    let info = match check_folder(op.env, Some(&op.git), top, Some(&op.version)) {
+    let checked = check_folder(
+        op.env,
+        Some(&op.git),
+        top,
+        Some(&op.version),
+        op.cancel,
+        op.deadline,
+    );
+    let info = match checked {
         Ok(info) => info,
         Err(ro) => return Err(not_ready(ro.reason)),
     };
@@ -256,7 +276,7 @@ pub(super) fn risky_paths<'p>(
 ) -> Vec<String> {
     let hooks = git
         .zip(checkout)
-        .and_then(|(git, top)| hooks_prefix(git, top, None));
+        .and_then(|(git, top)| hooks_prefix(git, top, None).ok().flatten());
     paths
         .into_iter()
         .filter(|path| is_risky(path, hooks.as_deref()))
@@ -265,8 +285,16 @@ pub(super) fn risky_paths<'p>(
 }
 
 /// The checkout's `core.hooksPath` as a lower-cased `/`-separated path inside it, if it names one.
-fn hooks_prefix(git: &Git, top: &Path, config: Option<&ConfigEntries>) -> Option<String> {
-    let text = path_value(git, top, config, "core.hooksPath")?;
+fn hooks_prefix(
+    git: &Git,
+    top: &Path,
+    config: Option<&ConfigEntries>,
+) -> Result<Option<String>, GitFail> {
+    let named = path_value(git, top, config, "core.hooksPath")?;
+    Ok(named.and_then(|text| prefix_in(&text, top)))
+}
+
+fn prefix_in(text: &str, top: &Path) -> Option<String> {
     let named = PathBuf::from(text.replace('/', "\\"));
     let abs = if named.is_absolute() {
         named
@@ -407,11 +435,7 @@ pub(crate) fn check(
     let info = match checkout_problem(op, top) {
         Ok(info) => info,
         Err(detail) => {
-            return Ok(Err(Hold {
-                reason: BringBackHeldReason::CheckoutNotReady,
-                paths: Vec::new(),
-                detail: Some(detail.to_owned()),
-            }));
+            return Ok(Err(hold_not_ready(detail)));
         }
     };
     let from = match from {
@@ -485,7 +509,9 @@ pub(crate) fn check(
         return Ok(Err(hold(BringBackHeldReason::RiskyPath, dot_git)));
     }
     if consent != Consent::All {
-        let hooks = hooks_prefix(&op.git, top, info.paths.as_ref());
+        let Ok(hooks) = hooks_prefix(&op.git, top, info.paths.as_ref()) else {
+            return Ok(Err(hold_not_ready(not_ready(ReadOnlyReason::NotLocal))));
+        };
         let risky: Vec<String> = changes
             .iter()
             .filter(|c| is_risky(&c.path, hooks.as_deref()) && !consent.covers(&c.path))
@@ -571,7 +597,7 @@ pub(crate) fn hash(
     drivers: &[String],
     rel: &str,
     file: &Path,
-) -> Option<String> {
+) -> Result<Option<String>, GitFail> {
     hash_at(git, At::Checkout(top), drivers, rel, file)
 }
 
@@ -582,11 +608,11 @@ pub(crate) fn hash_at(
     drivers: &[String],
     rel: &str,
     file: &Path,
-) -> Option<String> {
+) -> Result<Option<String>, GitFail> {
     let mut path = std::ffi::OsString::from("--path=");
     path.push(rel);
-    let out = git
-        .run(
+    let out = unless_stopped(
+        git.run(
             at,
             Call::new([
                 std::ffi::OsString::from("hash-object"),
@@ -596,18 +622,17 @@ pub(crate) fn hash_at(
             ])
             .filter_drivers(drivers)
             .timeout(WRITE_TIMEOUT),
-        )
-        .ok()
-        .filter(|o| o.ok)?;
-    Some(out.text())
+        ),
+    )?;
+    Ok(out.filter(|o| o.ok).map(|o| o.text()))
 }
 
-/// G2: each modified or deleted file copied to the backup and its copy hashed against the preimage; the paths that differ, if any.
+/// G2: each modified or deleted file copied to the backup and its copy hashed against the preimage; a hold on the paths that differ, if any.
 pub(crate) fn back_up(
     op: &InClone<'_>,
     mut plan: Plan,
     backup: &Path,
-) -> Result<Result<Plan, Vec<String>>, WorkspaceError> {
+) -> Result<Result<Plan, Hold>, WorkspaceError> {
     fs::create_dir_all(backup.join("files")).map_err(|e| WorkspaceError::Io(e.to_string()))?;
     let mut changed = Vec::new();
     for c in plan.changes.iter_mut().filter(|c| c.kind != Kind::Added) {
@@ -616,14 +641,17 @@ pub(crate) fn back_up(
             changed.push(c.path.clone());
             continue;
         };
-        if hash(&op.git, &plan.top, &plan.drivers, &c.path, &copy) != c.before {
+        let Ok(id) = hash(&op.git, &plan.top, &plan.drivers, &c.path, &copy) else {
+            return Ok(Err(hold_not_ready(not_ready(ReadOnlyReason::NotLocal))));
+        };
+        if id != c.before {
             changed.push(c.path.clone());
             continue;
         }
         c.stat = Some(stat);
     }
     if !changed.is_empty() {
-        return Ok(Err(changed));
+        return Ok(Err(hold(BringBackHeldReason::ChangedSince, changed)));
     }
     Ok(Ok(plan))
 }

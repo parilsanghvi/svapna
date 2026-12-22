@@ -218,6 +218,7 @@ fn make_clone(
             info.top_path.as_os_str().to_owned(),
             refspec,
         ];
+        m.git.check_local(&info.top_path)?;
         let out = m.git.run(
             m.at(),
             Call::new(fetch)
@@ -1133,7 +1134,8 @@ pub fn prepare(
 /// # Errors
 /// The reason it would be read-only.
 pub fn clone_check(env: &WorkspaceEnv, folder: &Path) -> Result<(), ReadOnlyReason> {
-    check_folder(env, env.runner().as_ref(), folder, None)
+    let deadline = Instant::now() + WRITE_TIMEOUT;
+    check_folder(env, env.runner().as_ref(), folder, None, None, deadline)
         .map(|_| ())
         .map_err(|ro| ro.reason)
 }
@@ -1184,8 +1186,10 @@ fn prepare_inner(
     let now = rfc3339_utc(store.clock().now());
     let git = env.runner();
     let _ = fs::create_dir_all(svapna_store::layout::no_hooks_dir(&env.home));
-    let info = match check_folder(env, git.as_ref(), folder, None) {
+    let checks_end = Instant::now() + WRITE_TIMEOUT;
+    let info = match check_folder(env, git.as_ref(), folder, None, Some(cancel), checks_end) {
         Ok(info) => info,
+        Err(_) if cancel.is_cancelled() => return Prepared::Cancelled,
         Err(ro) => {
             let mut record =
                 WorkspaceRecord::new(WorkspaceKind::ReadOnly, WorkspaceState::ReadOnly, now);
@@ -1217,7 +1221,14 @@ fn prepare_inner(
         eol: info.eol.clone(),
         object_format: info.object_format.clone(),
     });
-    let exclude = checks::exclude_text(env, &git, &info);
+    let exclude = match checks::exclude_text(env, &git, &info) {
+        Ok(exclude) => exclude,
+        Err(e) => {
+            let record = failed(record, &e.to_string());
+            save(store, chat, &record);
+            return Prepared::Done(Box::new(record));
+        }
+    };
     record.exclude = Some(exclude.clone());
     let root = match clones_root(env) {
         Ok(root) => root,

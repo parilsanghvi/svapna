@@ -19,6 +19,8 @@ const GIT_WARNING: Record<string, string> = {
   gitMissing:
     "git isn't installed, so svapna treats this folder as a plain folder.",
   gitRefused: "git refused this folder, so svapna treats it as a plain folder.",
+  notLocal:
+    "This project's git data leads somewhere svapna doesn't follow, so svapna treats it as a plain folder.",
 };
 
 function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
