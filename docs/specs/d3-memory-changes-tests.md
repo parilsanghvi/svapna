@@ -1,0 +1,1189 @@
+# D3 what a dream may write to memory: test cases (written from the spec, before any code)
+
+Test agent, 22 Dec 2026. Source: `docs/specs/d3-memory-changes.md` as updated on 22 Dec with the answers to this document's first 24 questions, with [d1-dream-state.md](d1-dream-state.md) (R, C, X, MA), the merged specs M1 (F, T, W, C), M2 (CK, LK, SZ, TX, SC, SE, CR, OUT) and M3 (RS, MO), and the parts of M4, D5 and D7 that D3 names. No Rust or TypeScript code was read, and nothing was built or run.
+
+**What must hold for the user.** A dream may add, move, hide and delete memories, at night, alone. So it never changes a memory's text, never undoes or overwrites what the user did, never leaves memory and its ledger out of step, and never makes memory unreadable for the svapna before it. Every case serves one of these four.
+
+The 26 questions and their rulings are listed under [Answered](#answered).
+
+## Conventions used by every case
+
+The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here: the tags [U], [P], [S], [I], [R] and **heavy**, the $0 rule, the clock FC with `T0` = `2026-12-22T22:00:00Z`, the 60-second watchdog, and the helpers HG, SH, DSI, SEAM-FS, SEAM-GATE, SNAP, TREE, **Restart** and the cut points. Only what is new is written here.
+
+- **TR** is `<CARGO_TARGET_TMPDIR>\svapna-lab\d3\<test name>-<n>` on the E: Dev Drive. The guard, the cleanup and the ban on the real svapna home are D1's.
+- Model answers, verdicts and scores are fixed values in the fixtures. No case asks a model.
+- Every case needs git unless it says otherwise. **PR1**, **PR2** or **PR3** after a section title says which D3 PR it ships with.
+- Names of calls are placeholders; automation maps them without changing a case.
+
+**API reading**
+
+- `Op`: `Bench`, `Promote`, `AddEvidence`, `BenchStale`, `Unbench`, `Demote`, `Delete`, with the fields of the spec's table.
+- `Decisions`: the operations; for each, the blob id of the file it was made on, the ids and blob ids it was matched against, its approval hash and its ledger events; the ids made beforehand for new memories, and ten for new indexes in each scope; the code-reference results; the time.
+- `build(state, tree, decisions) -> { changes, events, waiting }`. `commit_night(run, decisions)`.
+- `check(candidate, base, values, refs, action?)`: M2's hook with the action.
+
+**Helpers**
+
+- **MC**, the real checker: M2's with CK1 to CK8. Every [U] and [I] case uses it, unless it names SH.
+- **USR**, the user. It writes through M1's `write` with actor `user` and exactly the change sets M4's OP actions make, `protected` and `updated` included.
+- **ORC** and **PV**, from M2's tests: the test's own renderer, for byte counts, and its own walk over `open` links, for reachability. Neither shares code with svapna.
+- **GEN**, the random generator of the property cases: three scopes, up to 60 memories, `v = 1` and `v = 2` mixed, cycles, several parents, indexes and roots near their limits, benched and stale files, tombstones, and the flags pinned, `protected`, `author = "user"` and `placedByUser`. It gives up to 80 operations, forbidden ones included. The seed is fixed and printed.
+
+**Fixtures.** `PA` and `PB` are M1's (`3f2a9c4e-...` and `a1b2c3d4-...`). `CH1` = `0193f2a0-0000-7000-8000-0000000000c1`, `CH2` the same ending in `c2`, `TK1` = `0193f2a0-0000-7000-8000-0000000000e1`.
+
+**MEM-D**, the memory most cases start from. "by dream" files are `v = 2` with valid evidence; "by user" files are `v = 1` with none. Scores are in points.
+
+| Id | File | What | Links | Score |
+|---|---|---|---|---|
+| `root` | `user/root.md` | | open `vp000001`, `vp000002`, `vxb00001` | |
+| `vp000001` | `user/nodes` | `userPreference` by user | | 50 |
+| `vp000002` | `user/nodes` | `userPreference` by dream | | 30 |
+| `vxb00001` | `user/nodes` | `index`, `holds` `behavior`, by dream | open `vb000001` | |
+| `vb000001` | `user/nodes` | `behavior` by dream (golden G1) | | 50 |
+| `vb000002` | `user/bench` | `behavior` by dream, approved, due tonight | | |
+| `root` | PA `root.md` | | open `pc000001`, `pxc00001`, `pp000001`, `pxh00001`, `pk000001` | |
+| `pc000001` | PA `nodes` | `projectConvention` by user | | 50 |
+| `pxc00001` | PA `nodes` | `index`, `holds` `projectConvention`, by dream (G5) | open `pc000002`, `pe000001` | |
+| `pc000002` | PA `nodes` | `projectConvention` by dream | open `pc000003`, `pc000007`; conflicts `vp000001` | 50 |
+| `pc000003` | PA `nodes` | `projectConvention` by dream, on the deletion bench for 30 days | open `pc000006` | 4 |
+| `pc000006`, `pc000007` | PA `nodes` | `projectConvention` by dream | | 50 |
+| `pe000001` | PA `nodes` | `projectConvention` by dream, `protected` by a user's edit | | 5 |
+| `pp000001` | PA `nodes` | `userPreference` by dream, `stated` (G3) | | 15 |
+| `pxh00001` | PA `nodes` | `index`, `holds` `projectPointer`, by dream | open `ph000001` | |
+| `ph000001` | PA `nodes` | `projectPointer` by dream, its file is gone (G4) | | 50 |
+| `pk000001` | PA `nodes` | `projectConvention` by dream, `pinned` | | 2 |
+| `pc000004` | PA `bench` | `projectConvention` by dream, approved, due tonight | | |
+| `ph000003` | PA `bench` | `projectPointer` by dream, stale, its file was found again | | 40 |
+| `pg000001` | PA `tombstones` | `userRejected` (T1) | | |
+| `root` | PB `root.md` | | open `bc000001` | |
+| `bc000001` | PB `nodes` | `projectConvention` by user | | 50 |
+
+The ids made beforehand for new indexes are `nx000001` to `nx000010` in PA, and `nv000001` to `nv000010` in the user scope. `C0` is MEM-D's commit, and the ledger and candidates fit it.
+
+**NIGHT-D**, the decisions most cases use: `delete(pc000003, faded)`, `benchStale(ph000001)`, `demote(pp000001)`, `addEvidence(pc000002, [one userTyped item])`, `promote(pc000004)` with a `conflicts` link to `pc000001`, `promote(vb000002)`, `unbench(ph000003)`, `bench(pc000005)`, a new `projectConvention` of PA. All results for code references are `Present`.
+
+**Checked at the end of every case that commits**
+
+- **SAME**: for each id in `nodes/` before and after a dream's commit, every field CK5 names is equal, read with the test's own parser.
+- **REACH**: PV reaches every file in `nodes/` from its own scope's root, and MC finds nothing wrong with the whole tree, with no base and no action, as at a start.
+- **MINE**: nothing pinned left the root or `nodes/`; nothing with `author = "user"` or `protected` was deleted; every older tombstone is byte-identical.
+- **ONCE**: a run made at most one commit, and each event of an applied operation is on exactly one ledger line. An operation that wasn't applied has no line.
+- D1's **WHOLE**, **ONEWAY** and **QUIET**.
+
+---
+
+## Golden files
+
+They live in `crates/memory/tests/d3/gold/`. Each is LF only and ends with one LF.
+
+**G1** `user/nodes/vb000001.md`: kind `behavior`, evidence from two projects
+
+```
++++
+v = 2
+id = "vb000001"
+title = "Tests before a commit"
+kind = "behavior"
+scope = "user"
+summary = "Runs the whole test suite before a commit, also for small changes."
+openWhen = "about to commit"
+links = []
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+author = "dream"
+model = "gemini-decision-2"
+dreamLogic = "1"
+created = "2026-12-15T22:00:00Z"
+updated = "2026-12-18T22:00:00Z"
+[[evidence]]
+date = "2026-12-10"
+hash = "03b364eaf39d5cc1824a5c1f9770ee861605c992fbdd6e3b648c031784fce775"
+source = "userTyped"
+project = "3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c"
+snippet = "run the tests before you commit"
+[[evidence]]
+date = "2026-12-14"
+hash = "03a1070b7c43f752139b2997b1bca09c92e70c530b901ebfbb6144addf9867df"
+source = "userTyped"
+project = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
+snippet = "tests first, then commit"
++++
+When a change is ready to commit, consider running the tests first.
+```
+
+**G2** PA `nodes/pf000001.md`: kind `aiFailure`, source `harnessFact`
+
+```
++++
+v = 2
+id = "pf000001"
+title = "Snapshot run failed without the flag"
+kind = "aiFailure"
+scope = "project"
+summary = "The snapshot suite fails when UPDATE isn't set."
+openWhen = "running the snapshot suite"
+links = []
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+author = "dream"
+model = "gemini-decision-2"
+dreamLogic = "1"
+created = "2026-12-15T22:00:00Z"
+updated = "2026-12-18T22:00:00Z"
+[[evidence]]
+date = "2026-12-12"
+hash = "eb547e29186ed86e658dd98656753b0ef889f253442db77d83436a034b809f7c"
+source = "harnessFact"
+project = "3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c"
+snippet = "pnpm snap ended with exit code 1"
++++
+What went wrong: the snapshot suite was run without UPDATE=0.
+```
+
+**G3** PA `nodes/pp000001.md`: `stated`, source `userReply` with `question`
+
+```
++++
+v = 2
+id = "pp000001"
+title = "Squash before merging"
+kind = "userPreference"
+scope = "project"
+summary = "Always squash a branch before it is merged."
+openWhen = "merging a branch"
+links = []
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+stated = true
+author = "dream"
+model = "gemini-decision-2"
+dreamLogic = "1"
+created = "2026-12-15T22:00:00Z"
+updated = "2026-12-18T22:00:00Z"
+[[evidence]]
+date = "2026-12-11"
+hash = "88bc6743c5eb2d88fd2b5eaed1d241475e050db80c1b3c632d76efc509236990"
+source = "userTyped"
+project = "3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c"
+snippet = "always squash before merging in this project"
+[[evidence]]
+date = "2026-12-13"
+hash = "0caf37673d7ac26d009429ed265f80ad6092a6cb24345bf87c792b90a1beff71"
+source = "userReply"
+project = "3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c"
+snippet = "yes, always"
+question = "Should I squash \"fixup\" commits before every merge?"
++++
+```
+
+**G4** PA `nodes/ph000001.md`: a pointer with `repo` evidence. It has no new key, kind or source; it is `v = 2` because a dream made its evidence
+
+```
++++
+v = 2
+id = "ph000001"
+title = "Where settings are loaded"
+kind = "projectPointer"
+scope = "project"
+summary = "The settings file is read in one place."
+openWhen = "changing a setting"
+links = []
+codeRefs = [{ path = "src/config/load.rs", symbol = "load_config", branch = "main", commit = "3f9a1c0b77de4a5b6c7d8e9f0a1b2c3d4e5f6071" }]
+pinned = false
+protected = false
+immune = false
+author = "dream"
+model = "gemini-decision-2"
+dreamLogic = "1"
+created = "2026-12-15T22:00:00Z"
+updated = "2026-12-18T22:00:00Z"
+[[evidence]]
+date = "2026-12-12"
+hash = "7757f1805b7754d712c0b1c514620b63bb047167cb312d6536db4b0da73c2027"
+source = "repo"
+project = "3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c"
+snippet = "pub fn load_config(path: &Path) -> Config"
++++
+```
+
+**G5** PA `nodes/pxc00001.md`: an index made by a dream
+
+```
++++
+v = 2
+id = "pxc00001"
+title = "Project conventions"
+kind = "index"
+scope = "project"
+summary = "Rules and habits of this project."
+openWhen = "adding or changing code here"
+links = [{ to = "pc000002", rel = "open" }, { to = "pe000001", rel = "open" }]
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+holds = "projectConvention"
+author = "dream"
+dreamLogic = "1"
+created = "2026-12-15T22:00:00Z"
+updated = "2026-12-18T22:00:00Z"
++++
+```
+
+**T1** PA `tombstones/pg000001.toml`: `userRejected`
+
+```
+v = 2
+id = "pg000001"
+title = "No tabs"
+summary = "Indent with spaces in every file."
+kind = "projectConvention"
+digest = "f7cb7a671b9cad469cfa3a4ecf3adea10049f5a51b91071ec51b9119d90c9c09"
+evidence = ["7d0b4cf80f048c4da7c926b9a69ad6f39e0e6a882d9cbf6062260cb96583bb74"]
+deleted = "2026-12-20T09:00:00Z"
+reason = ["userRejected"]
+```
+
+**T2** `user/tombstones/vg000001.toml`: `undone`
+
+```
+v = 2
+id = "vg000001"
+title = "Reads the plan twice"
+summary = "Reads the plan again before starting."
+kind = "behavior"
+digest = "a2d7bc1329ff9b2d5588c207d64d507371e8a98c639dc4664ba33b2622f502d3"
+evidence = ["3ba35deac5d2992b4450259a1ef5dee32bef62616649aa8a09d06d6dc6210f29"]
+deleted = "2026-12-20T09:00:00Z"
+reason = ["undone"]
+```
+
+**T3** PA `tombstones/pc000003.toml`: `faded`, with no `summary` and no `kind`
+
+```
+v = 2
+id = "pc000003"
+title = "Commit message prefix"
+digest = "a702a9f6ad8e91b9e801a549bd125b3c91a4618df81fb63614f49e5677a6f246"
+evidence = ["7d0b4cf80f048c4da7c926b9a69ad6f39e0e6a882d9cbf6062260cb96583bb74"]
+deleted = "2026-12-22T22:00:00Z"
+reason = ["faded"]
+```
+
+**T4** PA `tombstones/ph000009.toml`: `stale`
+
+```
+v = 2
+id = "ph000009"
+title = "Old settings loader"
+digest = "7a96a9c4c0efc742f8fbb6667381a7f3576f7212033713b5b0ba6ad05bb3f85c"
+evidence = ["7757f1805b7754d712c0b1c514620b63bb047167cb312d6536db4b0da73c2027"]
+deleted = "2026-12-22T22:00:00Z"
+reason = ["stale"]
+```
+
+**T5** PA `tombstones/pc000004.toml`: `dropped`, a bench file that never became a memory
+
+```
+v = 2
+id = "pc000004"
+title = "Lint before a push"
+digest = "a8c8b3e89a05b343b6ed6c146c35de25c406036a4d3dc7b75fb3a1575dc75664"
+evidence = ["7757f1805b7754d712c0b1c514620b63bb047167cb312d6536db4b0da73c2027"]
+deleted = "2026-12-22T22:00:00Z"
+reason = ["dropped"]
+```
+
+What the hashes are made of, so the test computes them itself:
+
+| Used in | SHA-256 of |
+|---|---|
+| G1 | `<CH1>:12:0` and `<CH2>:3:1` |
+| G2 | `<CH1>:<TK1>:fact` |
+| G3 | `<CH1>:20:0` and `<CH1>:24:0` |
+| G4, T4, T5 | `<CH1>:31:0` |
+| T1 and T3, evidence | `<CH1>:40:0` |
+| T2, evidence | `<CH2>:9:0` |
+| T1, digest | `Indent with spaces in every file.`, LF, `Use spaces, never tabs.`, LF |
+| T2, digest | `Reads the plan again before starting.`, LF, `Consider showing the plan first.`, LF |
+| T3, digest | `Commit messages start with the package name.`, LF, ``Example: `memory: fix the link walk`.``, LF |
+| T4, digest | `The old settings loader.`, LF |
+| T5, digest | `Run the linter by hand before a push.`, LF, ``Run `pnpm lint` first.``, LF |
+
+---
+
+## Memory format 2 (FM), PR1
+
+**T-D3-01 Golden files**
+- Verifies: FM2, FM3, FM4, FM5, FM6, D3-A1.
+- Setup: the typed values behind G1 to G5 and T1 to T5.
+- Steps: serialise each; parse each golden file and serialise it again; `Tombstone::for_node` with the reason and time for T1 to T5, from memories with the texts in the table above.
+- Expect: byte-equal to the golden files, and parsing gives the values back. `stated`, then `holds`, come right after `immune`. In evidence `question` comes after `snippet`. In a tombstone `summary`, then `kind`, come after `title`.
+- Runs: [U], no git.
+
+**T-D3-02 What format 2 refuses**
+- Verifies: FM1, FM2, FM3, FM4, FM5, FM6, D3-A1, D3-G1.
+- Expect: `notCanonical { path, offset? }` for every row, each one change to a golden file:
+
+  | Row | Change |
+  |---|---|
+  | a | G1, G2, G3, G5, T1 to T5 with `v = 1` |
+  | b | V2.4's golden memory with no evidence (`N-MIN`) and its golden tombstone (`TS-1`), with only `v` changed to 2: nothing new in them |
+  | c | `question` on `userTyped`, `userPasted`, `repo`, `toolOutput` and `harnessFact`; `userReply` without `question`; `question` before `snippet` |
+  | d | `source = "reply"`; `kind = "habit"`; `reason = ["rejected"]` |
+  | e | `stated = false`; `stated = "true"`; `stated` before `immune`; `holds` before `stated` |
+  | f | `holds = "index"`; `holds = "habit"` |
+  | g | G5 with a `model`; G1 without a `model`; G5 without `dreamLogic` |
+  | h | T1 without `summary`; without `kind`; with `kind` before `summary`; T3 and T5 with `summary` and `kind` |
+  | i | a V2.4 file with `reason = ["userDeleted"]`, `v = 1`, plus a `summary` |
+
+- `v = 3` in any of them gives `newerFormat { path }`, whatever else is wrong.
+- Controls that parse: a user's `v = 1` file with no evidence; a file with evidence and nothing else new, as `v = 1` and as `v = 2`; a `v = 1` tombstone `userDeleted` for a memory whose evidence was written by a dream.
+- Runs: [U], no git.
+
+**T-D3-03 The lowest version that fits**
+- Verifies: FM1, D3-G1, D3-R1.
+- Rows, what is written and its `v`:
+
+  | Row | Write | `v` |
+  |---|---|---|
+  | a | USR creates a preference | 1 |
+  | b | USR edits G1's title | 2, and only title, `protected` and `updated` differ |
+  | c | USR edits G4, which has nothing new but its hash | 2 |
+  | d | `addEvidence` with a `userTyped` item on `pc000001`, a `v = 1` file by the user | 2 |
+  | e | a dream only relinks a user's `v = 1` index | 1 |
+  | f | a dream changes a `root.md` | 1 |
+  | g | USR deletes G1 with `userDeleted` | tombstone 1 |
+  | h | USR edits the accepted weak `v = 1` file of T-D3-10 | 1 |
+
+- Expect: also that no other file of the tree changes a byte. In particular no `v = 1` file is rewritten to 2 at a start, a night or an acknowledge.
+- [P] For random valid values: `parse(to_bytes(x)) == x`, and changing only `v` in the bytes is refused, except for a memory with evidence and nothing else new.
+- Runs: [U] + [P].
+
+**T-D3-04 The evidence hash holds nothing of the text**
+- Verifies: FM3, D3-R5.
+- Steps: make evidence for (a) the reply `yes` at `CH1:24:0`; (b) the reply `yes` at `CH1:30:0`; (c) `no` at `CH1:24:0`; (d) the second typed span of message 24; (e) a harness fact of TK1 in CH1; (f) the same fact with another snippet; (g) an item from the preferences box.
+- Expect: (a) and (c) have the same hash, so it doesn't depend on the words; (a), (b) and (d) differ; (e) and (f) are equal. Each equals the test's own SHA-256 of the string in FM3. No hash equals the SHA-256 of a snippet, with or without its LF.
+- Runs: [U], no git.
+
+**T-D3-05 Limits and text rules reach the new fields**
+- Verifies: FM3, FM6, D3-A1.
+- Rows: `question` of 300 and 301 characters, in ASCII and in four-byte emoji; `question` of spaces only; with U+202E; with a redaction value; with a private-key marker. The same six on a tombstone's `summary`, with 200 and 201.
+- Expect: at the limit no problem. Over it `tooLong { path, field, limit, actual }`, then `empty`, `badCharacter`, `secret { name }`, each naming the field. The value is in no problem, no `Debug` text and no log line.
+- Runs: [U], no git.
+
+**T-D3-06 V2.4's files don't change**
+- Verifies: FM1, D3-A1, D3-G1.
+- Steps: run M1's golden cases (T-M1-36, 37, 55, 141) and M2's `VT` tree with the new code.
+- Expect: every V2.4 golden file is byte-identical and gives the same values, and the golden files themselves aren't edited in PR1. VT still gives no problem. `v = 2` in M1's old cases now follows T-D3-02.
+- Runs: [U] + [S].
+
+**T-D3-07 An older svapna**
+- Verifies: FM1, D3-A2.
+- Setup: the daemon and `svapna-memory` built from the V2.4 release tag. A home whose `live` has, by this package: (a) one `v = 2` memory in `nodes/`; (b) one in `bench/`; (c) one `v = 2` tombstone only; (d) one `userDeleted` tombstone of a dream's memory only.
+- Steps: start the older svapna on it; open memory, call its `write` and its `check_live()`; stop it; start the new one.
+- Expect: (a) to (c) `unavailable { newerFormat { path } }`, naming that file. `write` is refused, `can_start_fresh` is true, and SNAP(`memory.git`) and `memory.state.json` are byte-identical after the older one ran. (d) opens as `ok`. The new svapna then opens all four as `ok`.
+- [R] The release note warns before a downgrade.
+- Runs: [I] **heavy** + [R].
+
+---
+
+## Checks (CK), PR1
+
+Each table row is the smallest tree that breaks only that rule, and without the row's change it passes. The list of problems is exact.
+
+**T-D3-08 User scope**
+- Verifies: CK1, D3-A3.
+
+  | Row | A dream's `v = 2` file in the user scope | Problems |
+  |---|---|---|
+  | a | `userPreference` and `behavior`, each with one `userTyped` item | none |
+  | b | `index` with `holds` `behavior` | none |
+  | c | `behavior` with only a `userReply` item, then only `userPasted` | `userScopeNeedsUser`, `evidenceKind` |
+  | d | `projectConvention`, `projectPointer` with its reference, `aiFailure`, each with `userTyped` | `userScopeNeedsUser`; the pointer also `evidenceKind` and `codeRefOnUserNode` |
+  | e | (c) with `author = "user"`, `v = 2` through its `userReply` | none |
+  | f | a `v = 1` file by `dream`, any kind | `userScopeNeedsUser`, V2.4's SC3 |
+
+- Runs: [U], no git.
+
+**T-D3-09 Evidence for each kind, `stated`, `holds` and `immune`**
+- Verifies: CK2, CK3, CK4, D3-A3.
+- CK2, in PA, by `dream`. For each kind and each of the six sources alone: no problem for the pairs `userPreference`, `behavior`, `projectConvention` with `userTyped`; `aiFailure` with `harnessFact` or `userTyped`; `projectPointer` with `repo`. All other pairs give `evidenceKind { path }`. A right item beside two wrong ones passes.
+- More rows:
+
+  | Row | File | Problems |
+  |---|---|---|
+  | a | `projectPointer` with `repo` and no code reference | `evidenceKind` |
+  | b | a `behavior` with no evidence at all | `evidenceMissing` only |
+  | c | an `index` with `holds` and no evidence | none |
+  | d | an `index` by `dream` without `holds`, `v = 2` through a `harnessFact` item | none; with no evidence `evidenceMissing` |
+  | e | `stated = true` on a preference with `userTyped` | none |
+  | f | `stated = true` on an `aiFailure` with only `harnessFact` | `statedNeedsUser` |
+  | g | `holds` on a `projectConvention` | `holdsNotAllowed` |
+  | h | `immune = true` on a `v = 2` file by `dream`, and on one by `user` | `reservedField` |
+
+- Runs: [U], no git.
+
+**T-D3-10 V2.4's memory keeps V2.4's rules**
+- Verifies: CK2, D3-A14, D3-R1.
+- Setup: through V2.4's code, an outside commit that adds `v = 1` files by `dream` to PA: a `projectConvention` with one `toolOutput` item, a `projectPointer` with `userPasted` and no reference, and a `userPreference` with `repo`. The user acknowledged it.
+- Steps: start this svapna; open each memory; USR edits another memory, then one of these; a dream relinks one, then tries `addEvidence` with a `toolOutput` item on one.
+- Expect: `ok` at the start, the same open output as V2.4, both edits and the relink succeed with `v` still 1. `addEvidence` would make the file `v = 2`, so MC answers `evidenceKind`; the operation waits, and the file keeps its bytes.
+- Runs: [I].
+
+**T-D3-11 A dream never changes a live text**
+- Verifies: CK5, D3-A3, D3-A4, D3-G4.
+- Setup: candidate trees made by hand, base MEM-D, all other rules satisfied.
+- Rows, one field of `pc000002` changed: title, summary, `openWhen`, body, `kind`; a code reference added, removed, reordered, and with one of its four fields changed; `pinned`; `protected`; `stated`; `author`; `model`; `dreamLogic`; `created`; and `holds` on `pxc00001`.
+- Expect: with the action `dream`, `dreamChangedText { id }` once a file, also with three fields changed. With the action `edit`, or with none, not that problem. The same row on a `v = 1` file by the user gives it too.
+- Rows that pass with `dream`: `links`, evidence and `updated` changed, `v` from 1 to 2 through evidence; a file removed with its tombstone; a file new in `nodes/`.
+- Rows for a text changed on the way: `ph000001` moved to `bench/` with another body; `pc000004` moved to `nodes/` with another title; `pe000001` (`protected`) moved to `bench/` with another body (Q25). All give `dreamChangedText`. `pc000004` made `protected` by the user and moved with its own bytes passes.
+- Runs: [U], no git.
+
+**T-D3-12 When the hook has no action**
+- Verifies: CK5, CK6, CK7, CK8, I.
+- Setup: MEM-D, and an outside commit that changes the title of `pc000002` by hand in canonical form.
+- Steps: `check_outside` and `acknowledge`; a restart; a restart with a `pending` entry whose commit is a dream's (cut `W4.11`); then a user's `edit` and a night. Log each hook call's action.
+- Expect: no action at the acknowledge, the start check and the probe, and CK5, CK7 and CK8 are silent there: the outside change can be accepted. The same with an outside change that deletes `pk000001`, unlinks it from the root, or moves a bench file with a gone commit to `nodes/`. `edit` and `dream` reach the hook from the two writes, equal to the commit's trailer. The probe of a dream's commit passes.
+- Runs: [I].
+
+**T-D3-13 The bench**
+- Verifies: CK6, D3-A3.
+- Rows: the failing rows of T-D3-08 and T-D3-09 with the file in `bench/`; a bench file with a `conflicts` link to a memory that has gone; one with the title of a live memory.
+- Expect: the same problems as in `nodes/` for CK1 to CK3. The last two rows give none (M2 LK10).
+- Runs: [U], no git.
+
+**T-D3-14 Tombstones of format 2 in the checker**
+- Verifies: FM6, UE2.
+- Rows, a memory leaves `nodes/`, then `bench/`, with a tombstone (a) for each reason, as `Tombstone::for_node` makes it; (b) `userRejected` with a summary that isn't the memory's; (c) with another `kind`; (d) `faded` in the base and `userDeleted` in the candidate; (e) removed together with a restore of the memory.
+- Expect: (a) and (e) no problem. (b) and (c) `tombstoneMismatch { id }`. (d) `tombstoneChanged { id }`.
+- Runs: [U], no git.
+
+**T-D3-62 What the user kept**
+- Verifies: CK7, D3-A3, D3-A4, D3-G5.
+- Setup: candidate trees made by hand, base MEM-D, with right tombstones and no orphan, so only CK7 can fail.
+
+  | Row | Change, with the action `dream` | Problem |
+  |---|---|---|
+  | a | `pk000001` (pinned) deleted; moved to `bench/`; its root link moved under `pxc00001` | `dreamTouchedKept { id: pk000001 }`, one each |
+  | b | a pinned memory that isn't in the root gets another parent index | none from CK7 |
+  | c | a pinned memory of the user scope loses its link from PA's root, and keeps the one from the user root | none |
+  | d | `pc000001` (by the user) deleted; `pe000001` (`protected`) deleted | `dreamTouchedKept`, one each |
+  | e | a `protected` file and one by the user deleted from `bench/` | `dreamTouchedKept`, one each |
+  | f | `pc000001` moved to `bench/` | none: it isn't gone |
+  | g | an unpinned memory by dream deleted, benched, unlinked from the root | none |
+  | h | a memory pinned in the base and unpinned and deleted in the candidate | `dreamTouchedKept`: the base decides |
+
+- Expect also: rows a, d, e and h with the action `delete` or `relink`, and with none, give no such problem.
+- Runs: [U], no git.
+
+**T-D3-63 References that leave the bench**
+- Verifies: CK8, WR3, D3-A3.
+- Setup: `ph000003` in `bench/` with one reference, `pc000004` with two.
+- Rows, with the action `dream`: (a) both moved to `nodes/`, all results `Present`; (b) one `CommitMissing`; (c) no results at all; (d) a path that names `.env`; (e) `ph000001` moved to `bench/`, its commit gone; (f) `ph000001` stays and gets evidence, its commit gone; (g) a new bench file with a reference to a gone commit; (h) (b) with no action.
+- Expect: (a) no problem. (b) and (c) `codeRefNotFound { path, index, result }` for each reference not `Present`. (d) `secretRefPath` only. (e) to (h) none. `new_refs`, told the action, lists exactly the references of the files in (a), and none for (e) to (g).
+- Runs: [U], no git.
+
+**T-D3-15 A writer that tries**
+- Verifies: OPS1, UE1, CK5, CK7, D3-A4, D3-G4, D3-G5.
+- Setup: MC stays, and `build` is replaced by one that hands in, one a row, a change set the real one would never make: a new title on a live memory; `pc000001` (by the user) deleted; `pe000001` (`protected`) deleted; `pk000001` (pinned) deleted, benched, and unlinked from the root but kept under an index; a tombstone removed with no restore; a second link to a file in `bench/`; a user memory's body emptied.
+- Expect: every row is refused with `checkFailed` before an object is stored, and memory stays at `C0`. The problems are `dreamChangedText`, `dreamTouchedKept` for the deletes and for the pinned memory, `tombstoneChanged` and `linkToBench`.
+- Runs: [U].
+
+---
+
+## Where a new memory goes (PL), PR2
+
+"Goes under" means: an `open` link at the end of that file's links, unless the case says where. Counts use short texts, so that bytes never decide, except in T-D3-18.
+
+**T-D3-16 The first memory of each kind**
+- Verifies: PL1, PL2, FM5, D3-A5, must not 2.
+- Setup: M1's empty memory after its first start. On the bench, none of them `stated`: two memories of PA for each of the five kinds, and two user `behavior` memories.
+- Steps: night 1 promotes the first of each kind. Night 2 promotes the second of each, and demotes the PA preference of night 1.
+- Expect: night 1 gives PA's root the preference itself (PL6) and four new indexes, in the order of the promotions. Each index is byte-equal to G5's form with the row of PL2's table for its kind: title, summary, `openWhen`, `holds`, `author = "dream"`, `dreamLogic`, no `model`, no evidence, empty body, one link. The user root gains `How the user works`. A scope with no `root.md` gets M1's `new_root` in the same commit. Night 2 makes only `Preferences`, the fifth, and puts the second preference in the root and the others under the indexes that are there. The user root is byte-identical after night 2.
+- [S] The texts of PL2's table are constants, and no field of an operation lets the caller name a parent or a path.
+- Runs: [U] + [S].
+
+**T-D3-17 The 19th, 20th and 21st**
+- Verifies: PL4, PL5, D3-A5, D3-G2.
+- Setup: PA's root links `pxc00001`, whose links are *n* conventions. One new convention a row.
+
+  | Row | Before | After |
+  |---|---|---|
+  | a | *n* = 17 | 18 links |
+  | b | *n* = 18 | 19 links: one more still leaves room for the last link |
+  | c | *n* = 19 | link 20 goes to a new index `More project conventions`, `holds` `projectConvention`, which holds the new memory |
+  | d | *n* = 19 and "More" with 18 | "More" has 19; `pxc00001` and the root byte-identical |
+  | e | *n* = 19 and "More" with 19 | "More" has 20 |
+  | f | *n* = 19 and "More" with 20 | nothing changes, the promotion waits (PL8), the note names the index |
+  | g | *n* = 18 and three promotions in one night | the first goes under `pxc00001`, the others into one new "More" |
+  | h | *n* = 19 and "More", and tonight one of the 19 is deleted | the new memory goes under `pxc00001`, before the last link |
+  | i | the user filled `pxc00001` to 20 links, none of them a "More" index | the promotion waits |
+
+- Expect also: the root changes in no row. There is never a third index of the kind, and no memory is more than three opens from the root.
+- Runs: [U].
+
+**T-D3-18 Full by bytes**
+- Verifies: PL4, PL5, D3-A5.
+- Setup: `pxc00001` with 8 links. A new convention's entry line has L bytes. The line of `More project conventions` has 115 bytes. The index's own open output is padded, by the children's summaries, to 6,000 - L - 115 bytes, then to one byte more. All counts come from ORC.
+- Expect: at the first size the memory goes under the index. One byte more: "More" is made and takes it, and the index's output is at most 6,000. With `<` characters in the new title the escaped length counts. In a third row the user's edit of a child left room for neither line: the promotion waits, and MC never sees the tree.
+- Runs: [U].
+
+**T-D3-19 Finding the index after the user changed it**
+- Verifies: PL3, PL5, UE1, D3-A5.
+- Rows, what USR did to `pxc00001` before the night that promotes `pc000004`:
+
+  | Row | The user | The new memory goes |
+  |---|---|---|
+  | a | renamed it `House rules` | under it; title, hint and `protected = true` stay |
+  | b | moved it from the root to under `pc000001` | under it, where it now is |
+  | c | moved it below two of their own indexes | under it |
+  | d | added three own memories and one of another kind to it | under it |
+  | e | pinned it | under it |
+  | f | deleted it, keeping its children under the root | under a new `Project conventions` at the root's end; the deleted id isn't used again |
+  | g | deleted it and named an own memory `Project conventions` | under a new index with the next title of T-D3-20 |
+  | h | put it in a cycle: `pc000002` links back to it | under it; the walk ends |
+  | i | made an own `index` called `Conventions`, with no `holds` | under `pxc00001`; the user's index is untouched |
+  | j | moved its "More" index to the root's end, and `pxc00001` to under `pc000001`, the root's first entry | under the "More" index: the walk goes level by level, so the nearest to the root comes first |
+
+- Expect also: nothing the user did is changed back.
+- Runs: [U].
+
+**T-D3-20 A taken title**
+- Verifies: PL2, PL5, D3-A5.
+- Rows: PA already has a live memory titled (a) `Preferences`; (b) ` preferences `, with other case and spaces; (c) `Preferences` and `Preferences 2`; (d) `More preferences`, when "More" is needed; (e) `Preferences` only in the user scope, only in `bench/`, only in a tombstone.
+- Expect: the new index is titled `Preferences 2`, `Preferences 2`, `Preferences 3`, `More preferences 2`, `Preferences`. Summary and hint stay PL2's. MC finds no `duplicateTitle`. The other four "More" titles are `More how the user works`, `More project conventions`, `More where things are`, `More past mistakes`.
+- Runs: [U], no git.
+
+**T-D3-21 What goes straight into the root**
+- Verifies: PL6, D3-A5.
+
+  | Row | New memory | Root before | Goes |
+  |---|---|---|---|
+  | a | user `userPreference` | user root with 3 links | root's end; no `Preferences` index is made |
+  | b | PA `userPreference` | 5 links | PA's root |
+  | c | PA `projectConvention` with `stated` | 5 links | PA's root |
+  | d | user `behavior` with `stated` | 3 links | user root |
+  | e | PA `projectConvention`, `aiFailure`, `projectPointer`, not `stated` | 5 links | under their index |
+  | f | (b) | 19 links | root, link 20 |
+  | g | (b) | 20 links | T-D3-22 |
+  | h | (a), entry line L | entries of 1,800 - L bytes | root, at exactly 1,800 |
+  | i | (a) | one byte more | not the root |
+  | j | (b), entry line L | entries of 3,600 - L bytes, then one more | root, then not |
+  | k | two preferences, scores 50 and 50, one place left | 19 links | the smaller id gets the root, the other goes under `Preferences`, which is there |
+
+- Runs: [U].
+
+**T-D3-22 A full root**
+- Verifies: PL7, OPS5, D3-A5, D3-G3.
+- Setup: PA's root with 20 links, all indexes there with room. A new preference with score 50. The entry `e` is a `projectConvention` by dream; the other entries score 90.
+
+  | Row | `e` | Result |
+  |---|---|---|
+  | a | score 49.999 | swapped: the new one stands in `e`'s place, `e` is last under `Project conventions` |
+  | b | 50.000, then 50.001 | no swap; the new one goes under `Preferences` |
+  | c | 10 and pinned; `protected`; `author = "user"`; `placedByUser` | no swap, one row each |
+  | d | an `index` by dream, which has no score | no swap |
+  | e | no score in the ledger | no swap |
+  | f | 30, and another by dream with 20; then both 20 | the 20; then the smaller id |
+  | g | 10, and the new one is a convention not `stated` | no swap: it never goes to the root |
+  | h | 10, and with the new line the root would have 3,601 bytes | no swap |
+  | i | 10, and its own index and "More" are full | no swap |
+  | j | 10, and all others were put there by the user (a root the user filled) | swapped; the user's 19 keep place and order |
+
+- Expect also: `e`'s file is byte-identical in every row. Two new preferences and two lower entries give two swaps, one each.
+- Runs: [U].
+
+**T-D3-23 No room at all**
+- Verifies: PL8, WR12, D3-A5.
+- Rows: (a) PA's root is full with entries that can't be swapped, and the kind has no index yet; (b) the same by bytes; (c) index and "More" are full; (d) PA has 500 files in `nodes/`; (e) the user scope has 200; (f) PA has 499 and the memory needs a new index as well.
+- Expect: the memory stays in `bench/` with the same bytes. The operation is in `waiting` with its decision and no event. The note's line asks the user to group entries. Everything else of the night is committed, and MC is called once: no refusal round is spent on it. When USR groups three entries the next day, the next night promotes it with no model call.
+- Runs: [U].
+
+---
+
+## What a dream can do (OPS), PR2
+
+**T-D3-24 The golden night**
+- Verifies: OPS2, OPS3, OPS6, PL2, PL3, WR1, WR2, WR4, WR10, D3-A9, I.
+- Setup: MEM-D, NIGHT-D, FC at T0.
+- Expect: `applied`, with one commit on `C0`. The references of `ph000003` were looked up first (CK8). Its tree is MEM-D's with exactly these differences, worked out by hand:
+
+  | File | After |
+  |---|---|
+  | `user/nodes/vxb00001.md` | links `vb000001`, `vb000002` |
+  | `user/nodes/vb000002.md`, and gone from `user/bench/` | the same bytes but `updated` |
+  | PA `root.md` | open `pc000001`, `pxc00001`, `pxh00001`, `pk000001`, `nx000001` |
+  | PA `nodes/nx000001.md` | new index `Preferences`, `holds` `userPreference`, links `pp000001` |
+  | PA `nodes/pxc00001.md` | links `pc000002`, `pe000001`, `pc000004` |
+  | PA `nodes/pc000002.md` | open `pc000006` in the place of `pc000003`, then `pc000007`, conflicts `vp000001`; one evidence item more, at the end |
+  | PA `nodes/pc000003.md` | gone; `tombstones/pc000003.toml` is T3 |
+  | PA `bench/ph000001.md`, and gone from `nodes/` | the same bytes but `updated` |
+  | PA `nodes/ph000003.md`, and gone from `bench/` | the same bytes but `updated` |
+  | PA `nodes/pxh00001.md` | links `ph000003` |
+  | PA `nodes/pc000004.md`, and gone from `bench/` | the same bytes but `updated` and one `conflicts` link to `pc000001` |
+  | PA `bench/pc000005.md` | new |
+
+- `updated` is T0 in every file above, and unchanged everywhere else. `pp000001.md`, `user/root.md` and all of PB are byte-identical.
+- The message, byte for byte:
+
+  ```
+  svapna memory: dream
+
+  Svapna-Actor: dream
+  Svapna-Action: dream
+  Svapna-Dream-Run: <runId>
+  Svapna-Project: 3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c
+  Svapna-Project: user
+  Svapna-Node: nx000001
+  Svapna-Node: pc000002
+  Svapna-Node: pc000003
+  Svapna-Node: pc000004
+  Svapna-Node: pc000005
+  Svapna-Node: ph000001
+  Svapna-Node: ph000003
+  Svapna-Node: pxc00001
+  Svapna-Node: pxh00001
+  Svapna-Node: vb000002
+  Svapna-Node: vxb00001
+  ```
+
+- The ledger gains `scoreSet` 50000 for `pc000004` and `vb000002`; `bench` `none` for both and for `ph000003`; `bench` `stale` for `ph000001`; `bench` `probation` with its day for `pc000005`; and the `source` lines of `pc000002`'s new item and of `pc000005`'s evidence. Nothing else.
+- Runs: [U].
+
+**T-D3-25 What a dream may never do**
+- Verifies: OPS1, OPS7, UE1, D3-G5, D3-A4.
+- Rows, each operation handed to `build` on MEM-D: `delete`, `benchStale` and `demote` of `pk000001` (pinned); `delete` of `pc000001` (by the user), of `pe000001` (`protected`), and of `pxc00001` after the user renamed it; `delete` with the reason `userDeleted`, `userRejected` or `undone`; `promote` of a tombstone's id; `delete` of `root`; any operation naming an id of another scope.
+- Expect: not one changes a file or has a ledger line. Each forbidden one gives the note a line that names the memory; the caller's own errors (the last four) give a diagnostics line instead. The rest of the night is applied. `demote` of a pinned memory that isn't in the root changes nothing either.
+- Controls that work: `benchStale` of `pe000001` and of a user's own unpinned pointer; `addEvidence` on `pk000001` and `pc000001`.
+- [S] `Op` has exactly the seven forms, none carries a title, a summary, a body or a flag for a live memory, and no other public call of `svapna-dream` changes memory.
+- Runs: [U] + [S].
+
+**T-D3-26 At most five items of evidence**
+- Verifies: OPS2, FM3, D3-A4.
+- Setup: a live preference; items are written as `T` (typed), `R` (reply), `P` (pasted), `H` (harness fact), `C` (repo), numbered by date.
+
+  | Row | In the file | Added | After |
+  |---|---|---|---|
+  | a | T1 | T2 | T1 T2 |
+  | b | T1 T2 T3 T4 T5 | T6 | T2 T3 T4 T5 T6 |
+  | c | T1 P2 P3 P4 P5 | P6 | T1 P3 P4 P5 P6: the last typed one stays |
+  | d | T1 P2 P3 P4 P5 | T6 | P2 P3 P4 P5 T6: T1 isn't the last typed one any more |
+  | e | T1 R2 | R3 | T1 R3 |
+  | f | T1 | T2 to T9 in one operation | T5 to T9 |
+  | g | T1 | T1 again, the same hash | unchanged, and no commit if that is all |
+  | h | two items of one date, then four later | one more | the first of the two in the file goes |
+  | i | pointer: C1 T2 T3 T4 T5 | T6 | C1 T3 T4 T5 T6: the last one its kind needs stays |
+  | j | `aiFailure`: H1 P2 P3 P4 P5 | P6 | H1 P3 P4 P5 P6 |
+
+- Expect also: the same on a benched memory, whose approval hash still fits. Only evidence, `updated` and `v` change. The ledger gets a `source` line for every added item, also for one that left the file.
+- [P] For random lists: at most 5 items, at most one `R`, at least one `T` if there ever was one, and MC never reports `evidenceKind` on a file that passed before.
+- Runs: [U] + [P].
+
+**T-D3-27 The children of a memory that leaves**
+- Verifies: OPS3, PL3, WR4, D3-A6.
+- Setup: `D` leaves by `delete`, then again by `benchStale`. `X` is its child.
+
+  | Row | Setup | After |
+  |---|---|---|
+  | a | `D` under index `A`; children `X`, `Y` | `X`, `Y` in `D`'s place in `A`'s links, in their order |
+  | b | `D` under `A` and `B`; then under `A` and the root | `X` in `D`'s place in both; then in `A` only |
+  | c | `X` also under a live memory that the root reaches without `D` | no new link |
+  | d | `D` in the root | `X` under its kind's index, made if needed; not in the root |
+  | e | `D` under `A` with 20 links; children `X`, `Y` | `X` in `D`'s place, `Y` under its kind's index |
+  | f | `A` full by bytes once `X`'s longer line takes `D`'s place | `X` under its kind's index |
+  | g | `D` in the root, `X` an `index` | `X` in the root, in `D`'s place |
+  | h | `D` under a full `A`, `X` and `Y` both `index` | `X` in `D`'s place, `Y` at the root's end |
+  | i | `D` in the root, no place under `X`'s index, its "More" or the root | nothing changes; the operation waits, the note asks |
+  | j | `D` and its child `X` both leave tonight; `X`'s child is `Z` | `Z` in `D`'s place in `A`; the order of the two operations doesn't matter |
+  | k | `X` pinned; `placedByUser`; by the user | moved all the same, text and flags as they were |
+  | l | `D` in PA with an `open` link to `vp000001` of the user scope | no new link: `vp000001` is reached from its own root |
+  | m | `X` has a second parent, its own child `Y`, which only `X` reaches | `X` in `D`'s place, though it still had a parent |
+  | n | `D` has no children | only the links to `D` go |
+  | o | `D` under `A` with 20 links and `B` with 5; children `X`, `Y` | `X` in `D`'s place in both, `Y` in `B` only |
+
+- Expect also: every link to `D` is gone, `conflicts` ones included, from every scope. PV finds no orphan in any row.
+- Runs: [U].
+
+**T-D3-28 Deleting**
+- Verifies: OPS1, OPS3, FM6, D3-A1.
+- Setup: `pc000003`, linked with `open` from two parents, and with `conflicts` from `pc000001` and from a bench file.
+- Steps: delete it with `faded`; again with `stale`. Delete an empty index a dream made, with `faded`, and a memory whose summary holds an escape.
+- Expect: the file is gone and the tombstone equals its golden form: `deleted` is T0, the hashes are the file's in its order, there is no `summary` and no `kind`. Links from `nodes/` and roots are removed; the bench file is byte-identical. The deleted text is still in the history at `C0`. The next night's `new_id` never gives the id again.
+- Runs: [U].
+
+**T-D3-29 Stale and back**
+- Verifies: OPS3, OPS6, CK8, PL3, WR3, D3-G7, D3-A6.
+- Setup: `ph000001`, with a child, a `conflicts` link out to `pc000001` and one in from `pc000002`.
+- Steps: night 1 `benchStale`; `memory_open` of the id in a new task; night 2 `unbench` with its reference `Present`; again with `CommitMissing`; again after `pc000001` was deleted meanwhile.
+- Expect: night 1: the file is in `bench/` without `open` links, all other bytes but `updated` equal, the child is under the old parent, the link from `pc000002` is gone, the ledger says `stale`, the score is as it was, and the open answers `No such memory.` Night 2: back in `nodes/` under `Where things are`, never in the root, with `conflicts` only to memories that are live; the children stay where they went. `CommitMissing`: it stays benched and the operation waits. So it does when its index and "More" are full.
+- A `benchStale` of a memory by the user that isn't pinned goes the same way and its text is untouched. No reference is ever edited.
+- Runs: [U].
+
+**T-D3-30 Out of the root**
+- Verifies: OPS1, OPS5, PL3, UE1, D3-A13, D3-R2.
+- Setup: MEM-D; `demote` of one PA root entry a row.
+
+  | Row | Entry | After |
+  |---|---|---|
+  | a | `pp000001`, no `Preferences` index yet | under a new one; the freed root link takes the index |
+  | b | the same with a root of 20 links | the same |
+  | c | a convention by dream | last under `Project conventions` |
+  | d | one that already has a link from its index | only the root's link goes |
+  | e | its index and "More" are full | stays in the root, the operation waits |
+  | f | in the root because the user put it there by a relink, never edited, score 0, `placedByUser` in the ledger | not moved; the note says so |
+  | g | (f), then the same entry in a swap (PL7), in 30 nights in a row | not moved |
+  | h | moved by the user from the root to an own memory | not moved |
+  | i | (h), and the user later deleted that memory and kept this one in the root | not moved |
+
+- Expect also: the file of the entry never changes. In (f) to (i) `addEvidence` still works.
+- Runs: [U].
+
+**T-D3-64 A bench file that is dropped**
+- Verifies: OPS7, OPS1, FM6, CK7, WR5, D3-A1, D3-A10.
+- Setup: `pc000004` on the bench with its approval hash, and a bench file with a `conflicts` link to it.
+- Rows: `delete(pc000004, dropped)` because (a) it expired, (b) it was contradicted, (c) it fails OPS4; (d) the user edited it, so it is `protected`; (e) `dropped` for a live memory; (f) the user edits or rejects it at P2 of T-D3-36; (g) the user restores it the next day.
+- Expect: (a) to (c) the file is gone and the tombstone is T5 byte for byte. The other bench file is byte-identical, no root or index changes, and the delete counts toward the 50. Nothing is left in `bench/` that can start a probation again, in 30 nights. The id isn't used again. (d) it stays, and the note asks. (e) refused with a diagnostics line, and the memory stays. (f) left out; the edit, or the user's `userRejected`, stands. (g) it is a live memory of the user's, `protected`, and no dream drops it.
+- Runs: [U].
+
+**T-D3-31 Only the approved text is promoted**
+- Verifies: OPS4, OPS7, D3-A10, D3-R3.
+- Setup: `pc000004` on the bench with its approval hash in the ledger; each row an outside commit that the user acknowledged, changing the bench file, or a user's own edit.
+- Rows and expect:
+
+  | Row | Changed | Result |
+  |---|---|---|
+  | a | nothing | promoted, the bytes of T-D3-24 |
+  | b | title; summary; hint; body; kind; `stated`; a code reference's path, symbol, branch or commit; one more reference | never promoted: the file is deleted with a tombstone `dropped`, in the same commit, and the note has one line |
+  | c | evidence; `updated`; `model`; a `conflicts` link | promoted |
+  | d | an `open` link added | promoted without that link |
+  | e | title and body by the user, so `protected = true` | promoted with the user's bytes, `protected` stays |
+  | f | (e), and the user's title is now that of a live memory | MC refuses it with `duplicateTitle`; it waits |
+  | g | a letter's case; NFC to NFD; a space at the end of the body's line | as (b): the comparison is exact |
+
+- `scope` can't differ without the id changing scope; a hand-made tree shows that the hash covers it. A tick of the clock changes nothing.
+- Runs: [U].
+
+---
+
+## The writer (WR), PR2
+
+**T-D3-32 `build` is a pure function**
+- Verifies: WR2, WR4, PL1, must not 2, D3-A4.
+- [P] 300 inputs from GEN: `build` twice in one process, once in another process with other hash seeds, once with FC a year on but the same time passed in.
+- Expect: the same bytes each time: changes, events, waiting, in the same order. New ids are the ones passed in, used in order, none twice, and what is left over is unused. SEAM-FS and the process log show no file, clock, random source, git or network used by `build`.
+- [S] Its signature has no repo, clock, provider or path, and `svapna-dream` still has no dependency on `svapna-agent` or a provider (D1 Y3).
+- Runs: [P] + [S], no git.
+
+**T-D3-33 Room freed tonight is used tonight**
+- Verifies: WR4, PL4, PL7.
+- Rows: (a) an index and its "More" are full; tonight a `delete`, then the same with a `benchStale`, frees a place and one promotion needs it; (b) the root has 20 links; tonight a `demote` frees one and a new preference needs one; (c) `addEvidence` for a memory benched tonight; (d) two promotions with scores 50 and 60 and one place; (e) the same with equal scores; (f) PA has 500 memories, one is deleted and one promoted.
+- Expect: (a), (b), (f) both happen in one commit. (c) the evidence is in the bench file. (d) the 60, (e) the smaller id; the other waits. Handing the operations in reverse order gives the same bytes.
+- Runs: [U].
+
+**T-D3-34 Fifty memories, a thousand files**
+- Verifies: WR5, WR12, M1 W1.
+- Rows: (a) 50 promotions and 30 `addEvidence`; (b) 51 and 30; (c) 10 deletes, 20 moves, 40 promotions and 10 new bench files; (d) a `delete` of a user memory that 1,010 files of four projects link to; (e) (d) with 998 files and one more operation; (f) the night after (c).
+- Expect: (a) all. (b) 50 and all evidence; the last promotion by WR4's order waits. (c) all deletes and moves, 20 promotions; the rest waits. (d) nothing of it is written, not a part; it waits and the note says so; M1 never sees more than 1,000 changes. (e) the delete, and the other waits if it would pass 1,000. (f) what waited is applied with no model call. Indexes, parents and children that only change links don't count toward the 50.
+- Runs: [U].
+
+**T-D3-35 Code references are looked up before the lock**
+- Verifies: WR3, WR12, CK8, M2 GR10, M2 CR6.
+- Setup: `pc000004` with two references, `ph000003` with one; the lock log and the resolver's call log.
+
+  | Row | | Result |
+  |---|---|---|
+  | a | all `Present` | promoted, unbenched |
+  | b | one `PathMissing`; one `Unchecked { timedOut }`; no checkout | that memory waits, with `codeRefNotFound`; the others go on |
+  | c | a user's edit between the first build and the lock frees a place, so the build inside the lock wants to promote one more memory with a reference nobody looked up | that memory stays out tonight; no lookup starts |
+  | d | (c) without a reference | promoted |
+  | e | a reference already in `nodes/`, whose commit has gone, on a memory that only gets evidence | never looked up, never blocks |
+
+- Expect also: the caller built once before `commit`. No Checkout-mode call starts between the state lock's or the repo lock's acquire and release. One 30-second deadline covers all projects.
+- Runs: [I].
+
+**T-D3-36 The user against the dream: before the commit**
+- Verifies: WR6, UE1, OPS5, D3-A7, D3-R3, must not 3.
+- Points, on FC: **P0** before `begin`, after the decisions were made; **P1** after the first build, before `commit`; **P2** at the gate after `build` inside `commit`; **P3** at the gate after `result.json`. Each act below at each point, on MEM-D with NIGHT-D: 4 points for each row.
+
+  | Row | The user | What the night still does | What it leaves out |
+  |---|---|---|---|
+  | a | edits `pc000002` (gets evidence tonight) | all else | the evidence and its `source` lines |
+  | b | edits `pc000003` (to be deleted) | all else; `pc000003` stays, now `protected`, with its child | the delete |
+  | c | edits `ph000001` (to be hidden) | all else | the move |
+  | d | edits `pp000001` (to leave the root) | all else | the move |
+  | e | pins `pc000003`; pins `pp000001` | all else | the delete; the move |
+  | f | relinks `pc000002` to the root's top | all, evidence too; the user's place is kept | nothing: links alone changed |
+  | g | relinks `pp000001` to the root's top | all else; it stays at the top | the move: the user's new commits are read before the second build |
+  | h | renames `pxc00001`, where `pc000004` goes | all: `pc000004` is linked from the renamed index | nothing |
+  | i | deletes `pxc00001`, keeping its children in the root | all; `pc000004` goes under a new index | nothing |
+  | j | deletes `pc000002` | all else; what the user's dialog kept stays where it put it, and `pc000006` takes the place of `pc000003` there | the evidence |
+  | k | deletes `pc000004` from the bench as `userRejected` | all else; the tombstone stays | the promotion, its `scoreSet` and its `bench` line |
+  | l | restores `pg000001`, a rejection that `pc000005` was matched against | all else | the new bench file |
+  | m | deletes `pc000001`, which `pc000004` was matched against | all else | the promotion |
+  | n | edits `bc000001` in PB, which nothing tonight touches | all | nothing |
+  | o | creates a memory titled `Preferences` in PA | all; the new index is `Preferences 2` | nothing |
+
+- Expect, every row and point: the user's commit is an ancestor of the dream's, and every file the user wrote has the user's bytes, except for links the night adds or takes. P0 gives no `staleBase`; P1 to P3 give one, and `build` runs once more with the same decisions and no model call. No event of a left-out operation is in the ledger. The run ends `applied`.
+- Runs: [I]; rows a to o at P0 and P2 in CI, all of them **heavy**.
+
+**T-D3-37 The user against the dream: after the commit**
+- Verifies: UE1, UE2, WR10, WR13, D3-A9, must not 3.
+- Points: **P4** after `W4.13`, before the ledger; **P5** after `applied`; **P6** the process ended at `W4.13`, restarted, and the user writes before `recover()`.
+- Acts, each at each point: edits `pc000004`, just promoted; relinks it to the root; deletes it; rejects it; restores `pc000003`, just deleted; edits `pc000002` from a view of the older commit.
+- Expect: the last one gets `staleBase` and nothing is lost. The others succeed on top of the dream's commit, also while the run is in doubt. The run is applied once: its events are in the ledger, also those of a memory the user has just deleted. The next night: nothing is promoted, deleted or moved again from the old decisions; the rejected memory stays gone; the restored one stays, with its bytes from the user; `recover()` never writes to memory.
+- Runs: [I].
+
+**T-D3-38 Five edits in a row**
+- Verifies: WR6, D3-A7.
+- Steps: at P2 of each attempt to commit, USR edits another memory: 1, 5 and 6 times in a row; and 5 times the same one that gets evidence.
+- Expect: after 1 edit the second attempt commits, after 5 the sixth, with each of the user's edits kept. After 6: no commit, the run stays open with its decisions and answers, `commit_night` says to try again in an hour, no new model call. An hour later on FC it commits. No lookup of a code reference runs under the lock. The user's commits since the old base are read before each attempt.
+- Runs: [U].
+
+**T-D3-39 What counts as touched**
+- Verifies: WR6, WR12, D3-A7, D3-R3.
+- Rows, what changed in a file the decision was made on: links; `updated` with links; a pin; `protected`; evidence by an acknowledged outside commit; the body. And in a matched memory: links; body; a tombstone; moved to `bench/`; restored.
+- Expect: left out, except when only `links` and `updated` differ. With a matched memory that changed, the decision doesn't run tonight either. Its candidate is back in the same `result.json`, open and without its verdict, so the next night doesn't apply it from store.
+- Runs: [U], no git.
+
+**T-D3-40 The checker refuses something**
+- Verifies: WR7, WR12, D3-A8, D3-G6.
+
+  | Row | Refused | Result |
+  |---|---|---|
+  | a | ten operations, the new bench text of one holds a redaction value | nine commit; the tenth waits with `secret`; its events are absent; two attempts |
+  | b | two promotions with one title | `duplicateTitle` names the first path; that one waits, the other commits |
+  | c | SH: a problem on `nodes/pc000004.md` only, though it goes under `pxc00001` with two others | only `promote(pc000004)` waits |
+  | d | SH: a problem on `pxc00001.md` | every operation that touched that file waits; the rest commits |
+  | e | SH: a problem on PB's `root.md`, which nothing touched | no memory commit, `result.json` had `memory` false; the run's other results are applied; all operations wait; the note says so |
+  | f | SH refuses another operation in each of 5 rounds, then passes | the rest commits |
+  | g | the same with 6 | as (e) |
+  | h | `moreProblems` with 100 others | every operation named waits, in one round |
+  | i | a refused delete whose child was moved | the child is back under it; no half of an operation is ever committed |
+
+- Expect also: in (a) to (d) MC accepts the end. No object of a refused round is in the repo. The problem's name is in the item and in the diagnostics, the text and the value are not. `staleBase` in the middle of the rounds starts neither count again.
+- Runs: [U].
+
+**T-D3-41 Refused three nights**
+- Verifies: WR7, WR12, D3-A8.
+- Steps: the same operation refused on nights 1, 2 and 3; refused on 1 and 2, left out by a user's edit on 3, refused on 4; refused on 1 and 2, applied on 3; two operations of the same memory, each refused twice.
+- Expect: dropped after the third refusal, with one line in the note, and never tried again. A night when it was left out doesn't count and doesn't reset. The third is applied. The last ones aren't dropped. When the dropped operation is a `promote`, its bench file is deleted with `dropped` by the next night, so it doesn't stay on the bench for ever (Q26). The count survives a restart. No model call in any night.
+- Runs: [U].
+
+**T-D3-42 Memory on hold or unavailable**
+- Verifies: WR8, S7 of dreams.md.
+- Rows: an outside commit, then a missing git, found (a) before the first build, (b) at P2, (c) between two rounds of WR7; then the user reverts, acknowledges, or starts memory fresh.
+- Expect: `commit_night` stops with `memory(held ...)` or `memory(unavailable ...)`. The run folder, the decisions and the answers are there, memory and ledger are as before. After the user's answer the next call goes on: with a revert it gives NIGHT-D's end; with an acknowledge that changed `pc000002`, its evidence is left out as in T-D3-36; after a fresh start only the new bench file is written, since every other operation names a file that isn't there.
+- Runs: [I].
+
+**T-D3-43 The secret list can't be built**
+- Verifies: WR9, M4 SL2.
+- Rows: the key store can't be read at the first build; at the second, after a `staleBase`. Then it can again. And: a variable with a token-like name is set between the first build and the lock, and its value is in tonight's new text.
+- Expect: nothing is written, neither to memory nor to the ledger nor to the candidates; the run stays open and says why, with no value. Later the same decisions commit. The list is built afresh for each attempt, so the last row is refused with `secret` for that memory only.
+- Runs: [U].
+
+**T-D3-44 Memory and ledger say the same**
+- Verifies: WR10, D3-A9, D1 C3.
+- [P] 200 nights from GEN, each followed by a compare of the ledger with the tree.
+- Expect: `result.json` holds the events of exactly the applied operations, and the candidates' changes in the same list. Each promoted memory has one `scoreSet` 50000 and `bench` `none`; each file in `bench/` that a dream put there has `probation` with a day, or `stale`; no live memory has either; no event names an id that is in no folder, and nothing in `bench/` has the state `none`. Keys start with their kind, and building the same night twice gives the same keys.
+- Runs: [P].
+
+**T-D3-45 A bench file without its ledger line**
+- Verifies: WR11, D3-A10, D3-R3.
+- Rows: a file in `bench/`, valid for MC, and in the ledger (a) the approval hash, no bench state; (b) neither; (c) both, but the hash of another text; (d) neither, and the user made it `protected`; (e) the state `stale` and no approval hash.
+- Expect: (a) one `bench` event `probation` with tonight as its first day; it isn't promoted tonight; the next night writes no second one. (b) named in the note once, never promoted in 30 nights, byte-identical. (c) deleted with `dropped` on its day, as T-D3-31 b. (d) as (b): only what a debate approved is promoted. (e) isn't from outside: a dream hid a live memory, one the user wrote perhaps. It isn't named, and `unbench` can bring it back.
+- Runs: [U].
+
+**T-D3-46 Nothing paid for is lost**
+- Verifies: WR12, D3-R4.
+- Setup: a night in which one operation each waits because of PL8, WR3, WR5, WR6 and WR7, and one `demote` and one `addEvidence` wait too.
+- Expect: `result.json` puts each candidate back with its decision, its text, its approval hash and the reason. After a restart, the next night with the cause gone applies them, and the count of model calls is zero. The bytes written equal those of a night without the cause, but for `updated`. The `demote` isn't stored: D7 finds it again. The evidence is in the scope's candidates under its memory's id, and the next night adds it and removes the item. A decision left out because a matched memory changed is the exception: T-D3-39.
+- Runs: [U].
+
+**T-D3-47 Already there**
+- Verifies: WR13, D3-A15, D1 X3.
+- Setup: NIGHT-D committed at `W4.13`, then the run opened again as D1's `unclear` does (T-D1-74).
+- Steps: `commit_night` again with the stored decisions; the same after the user edited `pc000004`, relinked `pxc00001`, and deleted `pc000006`.
+- Expect: no second memory commit, TREE unchanged, no second index, no second evidence item. Every event of the night is on exactly one line, and `applied` exists. The same for each operation alone, not only `promote`: a new bench file that is there, a delete whose tombstone is there, a move already made. After the user's changes: nothing of the user's is changed back.
+- Events that name a memory in no folder, a `score` on one with no score included, are left out by D3, and never make `commit` answer `invalidChange`.
+- Runs: [I].
+
+**T-D3-48 Cuts**
+- Verifies: D3-A9, WR1, WR10, D1 A1.
+- Steps: DSI runs MEM-D and NIGHT-D with `commit_night`, cut at `C.note`, `C.res`, each `W4` point, `A.led-half`, `A.led`, each `A.cand`, `A.app`; each then a restart, `recover()` and `commit_night` again if the run is open. Again with a cut in the second build after a `staleBase`, and in the second round after a `checkFailed`.
+- Expect: the tree is MEM-D's or T-D3-24's, and the ledger and candidates are of the same side. At the end there is one dream commit, each event once. The approval hash and the bench state of `pc000005` are there whenever its file is.
+- Runs: [I]; three points in CI, all of them **heavy**.
+
+---
+
+## What the user does (UE), PR2
+
+**T-D3-49 After the user edited it**
+- Verifies: UE1, OPS1, OPS5, D3-G5.
+- Setup: USR edits, in turn, a dream's memory in `nodes/`, one in `bench/`, and an index a dream made. Then 40 nights in which D7's operations name it whenever its score or its file would ask for it.
+- Expect: `protected = true` from the edit on. In 40 nights only its evidence, its links (as a parent, or for a child that moved up), its place when the user hasn't placed it, and the move to or from the stale bench change. It is never deleted: the note asks, and nothing happens without an answer. Text, `created`, author and flags stay the user's to the byte.
+- Runs: [U].
+
+**T-D3-50 Rejected, faded, restored**
+- Verifies: UE2, UE3, FM6, WR6.
+- Steps: USR deletes `pc000002` with the plain choice, `vb000001` with "This is wrong", and the benched `pc000004` with "This is wrong". Later USR restores `vb000001`, and `pc000003`, which a dream deleted as `faded`. D7's events are scripted.
+- Expect: tombstones with `userDeleted` (`v = 1`, no summary), then `userRejected` (`v = 2`, with `summary` and `kind`) twice, each accepted by MC under the action `delete`. A restore removes the tombstone, and MC accepts that too. In the first night after it D3 applies D7's `scoreSet` 50000 and writes none of its own; the restored memories stay in `nodes/`, with `protected`. A stored decision to delete or promote either isn't applied. D3 never removes or changes a tombstone in any step.
+- Runs: [U].
+
+---
+
+## Properties (GEN), PR2
+
+**T-D3-51 Random trees, random nights**
+- Verifies: OPS1, OPS2, OPS3, OPS5, PL4, PL5, PL6, WR5, UE1, D3-A4, D3-A6.
+- [P] 500 cases in CI, 20,000 on demand (**heavy**), each up to five nights of up to 80 operations, forbidden and nonsense ones included.
+- Expect after each night, with the test's own parser and walks:
+  1. no field of CK5 changes for any id in `nodes/` before and after; a file moved between `bench/` and `nodes/` keeps them too;
+  2. a pinned memory is in `nodes/`, and in the root if it was; its parents change only where a parent left;
+  3. a memory with `placedByUser` has the same parents, except where OPS3 moved it;
+  4. nothing by the user or `protected` is deleted;
+  5. every file in `nodes/` is reached from its own root, so there is no orphan;
+  6. every id that left has a tombstone; no tombstone changed or went;
+  7. MC accepts the whole tree;
+  8. each operation is applied, waiting or refused, exactly one of them, and has ledger lines only when applied;
+  9. at most 50 memories and 1,000 files changed; at most one "More" index for each kind and scope is made by the dream; no root or index is over its limits;
+  10. a user's `v = 1` file is unchanged, or differs only in links, evidence, `updated` and `v`.
+- A failing case is made smaller and printed as a tree and a list.
+- Runs: [P].
+
+**T-D3-52 Random nights with the user in between**
+- Verifies: WR6, WR7, WR13, OPS5, D3-A4, D3-A7, D3-A9, must not 3.
+- [P] 60 cases in CI, 1,000 on demand (**heavy**): NIGHTs from GEN; at random gates USR edits, relinks, pins, deletes, restores, rejects or creates; SH adds random refusals; one cut with a restart at a random point.
+- Expect: T-D3-51's list, and a model of the user's acts: the last text, pin and place the user gave each memory is what memory holds, except where OPS3 had to move it. Nothing the user deleted or rejected is back. No two dream commits carry one run id. Memory and ledger agree as in T-D3-44.
+- Runs: [P] + [I].
+
+**T-D3-53 Random writers that break the rules**
+- Verifies: CK5, CK7, D3-A4, D3-G4.
+- [P] 500 cases: a valid night's change set with one to three random changes put in by hand (a field of a live memory, a pinned memory moved or removed, a user's memory removed, a tombstone removed, a text changed on the way to or from `bench/`), sent through `write_run` with MC.
+- Expect: each is refused with `checkFailed`, naming the file; memory stays where it was, and the object count too. Without the changes the same set is accepted.
+- Runs: [P].
+
+---
+
+## What the agent sees (WK), PR3
+
+**T-D3-54 Golden: the new kinds**
+- Verifies: WK1, WK2, WK4, D3-A11.
+- [U] `render_open` of G1 in the user view (336 bytes, no LF at the end):
+
+  ```
+  <memory-node id="vb000001" kind="behavior" scope="user">
+  Title: Tests before a commit
+  Summary: Runs the whole test suite before a commit, also for small changes.
+  This is a habit svapna noticed. Suggest it when it fits; don't act on it by yourself.
+  Body:
+  When a change is ready to commit, consider running the tests first.
+  </memory-node>
+  ```
+
+- [U] `render_open` of G2 (244 bytes):
+
+  ```
+  <memory-node id="pf000001" kind="aiFailure" scope="project">
+  Title: Snapshot run failed without the flag
+  Summary: The snapshot suite fails when UPDATE isn't set.
+  Body:
+  What went wrong: the snapshot suite was run without UPDATE=0.
+  </memory-node>
+  ```
+
+- [U] G3 has `kind="userPreference"`, title and summary and nothing else. G5 has `Open next:` with its two entries. A `behavior` with an empty body has the fixed line last, before the closing tag, and no `Body:`. A `behavior` whose own body holds the fixed line, or `Body:`, forges nothing: the fixed one comes before the first `Body:`. With code references, `Open next:` and conflicts, the line comes after all of them.
+- [U] For every MEM-D memory, no output and no slot holds a score, an evidence snippet, a question, a hash, `stated`, `holds`, `probation`, `stale`, `dream` or a tombstone's text.
+- [I] The tool result of `memory_open` is the same text. The slot's entry line of G1 has RS5's form, with no kind and no fixed line. Benched ids answer `No such memory.`
+- Runs: [U] + [I].
+
+**T-D3-55 Golden: the more specific one**
+- Verifies: WK3, WK4, D3-A11.
+- Setup: MEM-D and PA's `pc000008`, by dream, with `conflicts` to `vp000002`.
+
+  | Row | Opened | Heading |
+  |---|---|---|
+  | a | `pc000008` from PA | `May conflict with (for this project, the project memory is the more specific one):`, then `vp000002`'s line |
+  | b | `vp000002` from PA | the same heading, then `pc000008`'s line |
+  | c | `vp000002` from PB, and from a chat with no project | no conflicts section |
+  | d | a PA memory in conflict with another of PA; two user memories | `May conflict with:` |
+  | e | `pc000008` in conflict with `vp000002` and with `pc000001` | the long heading, once, over both lines |
+  | f | `pc000009`, by the user, in conflict with `vp000001`: both files `v = 1` | V2.4's heading |
+  | g | the conflict comes from a benched file | no section |
+  | h | (f), after a dream added evidence to `pc000009`, now `v = 2` | the long heading, from both sides |
+
+- Expect: one direction of the link is enough, since a user memory can't link to a project's. The bytes are goldens. Nothing else in the output differs from V2.4's.
+- Runs: [U].
+
+**T-D3-56 The same bytes for the memory you had**
+- Verifies: WK4, D3-A11, D3-A14.
+- Steps: all of M3's golden cases (T-M3-21, 48 to 53) and M2's rendering cases with the new code; the requests of three tasks on M3's MEM, recorded with V2.4 and replayed.
+- Expect: byte-identical, and no golden file of V2.4 is edited in PR3 [S]. The slot, the tool declarations and `system.md` have the same bytes, so the provider's cache still fits.
+- Runs: [U] + [I] + [S].
+
+**T-D3-57 The new texts count toward the size**
+- Verifies: WK5, WK3, M2 SZ5, M2 CK10.
+- Rows, sizes from ORC:
+  - a `behavior` whose open output is 6,000 bytes with the fixed line's 86 bytes, then 6,001;
+  - `vp000002`, whose output in PA's view is 6,000 bytes with the longer heading (64 bytes more than V2.4's), then 6,001; promoted conflicts as the cause;
+  - a memory V2.4 accepted: two `v = 1` files in conflict across the scopes, the project's output at 5,990 bytes. This svapna starts on it.
+- Expect: at 6,000 accepted; at 6,001 `openOutputTooLarge` names the memory, the promotion that caused it waits, and the rest of the night commits. The V2.4 memory opens as `ok`, never `startCheckFailed`. When evidence would make one of the two `v = 2` and the output pass 6,000, that operation waits and the file keeps its bytes.
+- Runs: [U] + [I].
+
+---
+
+## Interfaces, size and must nots
+
+**T-D3-58 One door**
+- Verifies: I, WR1, must not 1, must not 2, D3-A9.
+- [S] In `svapna-dream`, memory is changed only through `write_run`, called from `Run::commit`; `commit_night` is the only public call that reaches it. `svapna-memory` calls nothing of `svapna-dream`. `CheckHook::check` has one more input, and M1's and M2's cases compile with it absent. No SQL, folder or second state file is added.
+- [U] SEAM-FS and M1's log over NIGHT-D: every byte of memory moved inside one `write_run`.
+- [R] The review reads each place where a model's answer enters `Decisions`, and finds text and a verdict only.
+- Runs: [S] + [U] + [R].
+
+**T-D3-59 Diagnostics hold no text**
+- Verifies: I, D1 I.
+- Setup: every title, summary, hint, body, snippet, question and tombstone text of a night holds a marker, and the environment a redaction value.
+- Steps: NIGHT-D; each row of T-D3-40; a `staleBase`; PL8; WR9; WR11.
+- Expect: one line for each night with the counts per operation and the number of rounds, and the names of refusals. No marker, no value, no path in the user's repo in any line, commit message or ledger line. The counts add up to the operations handed in.
+- Runs: [U].
+
+**T-D3-60 Size**
+- Verifies: D3-A12, WR2, WR5.
+- Setup: PA with 500 memories in `nodes/`, 100 of them under the user's own headings, and 200 in the user scope; 200 decisions: 80 `addEvidence`, 60 promotions, 20 deletes, 20 `demote`, 20 new bench files.
+- Expect: `build` alone, warm, best of three, under 2 seconds. The value is printed. The result obeys WR5: 50 memories and all the evidence.
+- Runs: [U] **heavy**, no git.
+
+**T-D3-61 For Paril and the reviewer**
+- Verifies: D3-P1, D3-G7, WK1, WK2, WK3.
+- [R] Paril reads the two texts of WK2 and WK3 as the agent gets them, in T-D3-54 and 55. If a word changes, only the goldens and the byte counts of T-D3-57 change. After the first release that can write memory, neither text may get longer (M2 CK10).
+- [R] The note's lines that D3 asks for (PL8, OPS1, OPS3, OPS4, WR7, WR11) are in D10a's list.
+- Runs: [R].
+
+---
+
+## Coverage map (spec rule to cases)
+
+| Rule | Cases |
+| --- | --- |
+| FM1 | 02, 03, 06, 07 |
+| FM2 | 01, 02 |
+| FM3 | 01, 02, 04, 05, 26 |
+| FM4 | 01, 02 |
+| FM5 | 01, 02, 16 |
+| FM6 | 01, 02, 05, 14, 28, 50, 64 |
+| CK1 | 08 |
+| CK2 | 09, 10 |
+| CK3 | 09 |
+| CK4 | 09 |
+| CK5 | 11, 12, 15, 53 |
+| CK6 | 12, 13 |
+| CK7 | 12, 15, 53, 62, 64 |
+| CK8 | 12, 29, 35, 63 |
+| PL1 | 16, 32 |
+| PL2 | 16, 20, 24 |
+| PL3 | 19, 24, 27, 29, 30 |
+| PL4 | 17, 18, 33, 51 |
+| PL5 | 17, 18, 19, 20, 51 |
+| PL6 | 21, 51 |
+| PL7 | 22, 33 |
+| PL8 | 23 |
+| OPS1 | 15, 25, 28, 30, 49, 51, 64 |
+| OPS2 | 24, 26, 51 |
+| OPS3 | 24, 27, 28, 29, 51 |
+| OPS4 | 31 |
+| OPS5 | 22, 30, 36, 49, 51, 52 |
+| OPS6 | 24, 29 |
+| OPS7 | 25, 31, 64 |
+| WR1 | 24, 48, 58 |
+| WR2 | 24, 32, 60 |
+| WR3 | 29, 35, 63 |
+| WR4 | 24, 27, 32, 33 |
+| WR5 | 34, 51, 60, 64 |
+| WR6 | 36, 38, 39, 50, 52 |
+| WR7 | 40, 41, 52 |
+| WR8 | 42 |
+| WR9 | 43 |
+| WR10 | 24, 37, 44, 48 |
+| WR11 | 45 |
+| WR12 | 23, 34, 35, 39, 40, 41, 46 |
+| WR13 | 37, 47, 52 |
+| UE1 | 15, 19, 25, 30, 36, 37, 49, 51 |
+| UE2 | 14, 37, 50 |
+| UE3 | 50 |
+| WK1 | 54, 61 |
+| WK2 | 54, 61 |
+| WK3 | 55, 57, 61 |
+| WK4 | 54, 55, 56 |
+| WK5 | 57 |
+| I | 12, 24, 58, 59 |
+| must not 1 | 58 |
+| must not 2 | 16, 32, 58 |
+| must not 3 | 36, 37, 52 |
+| D3-P1 | 61 |
+| D3-G1 | 02, 03, 06 |
+| D3-G2 | 17 |
+| D3-G3 | 22 |
+| D3-G4 | 11, 15, 53 |
+| D3-G5 | 15, 25, 49, 62 |
+| D3-G6 | 40 |
+| D3-G7 | 29, 61 |
+| D3-R1 | 03, 10 |
+| D3-R2 | 30 |
+| D3-R3 | 31, 36, 39, 45 |
+| D3-R4 | 46 |
+| D3-R5 | 04 |
+| D3-A1 | 01, 02, 05, 06, 28, 64 |
+| D3-A2 | 07 |
+| D3-A3 | 08, 09, 11, 13, 62, 63 |
+| D3-A4 | 11, 15, 25, 26, 32, 51, 52, 53, 62 |
+| D3-A5 | 16, 17, 18, 19, 20, 21, 22, 23 |
+| D3-A6 | 27, 29, 51 |
+| D3-A7 | 36, 38, 39, 52 |
+| D3-A8 | 40, 41 |
+| D3-A9 | 24, 37, 44, 48, 52, 58 |
+| D3-A10 | 31, 45, 64 |
+| D3-A11 | 54, 55, 56 |
+| D3-A12 | 60 |
+| D3-A13 | 30 |
+| D3-A14 | 10, 56 |
+| D3-A15 | 47 |
+
+"Not in D3" has no case: what is promoted and when is D5's, scores are D7's, undo and reject are D10a's.
+
+## Answered
+
+The planner, 22 Dec 2026. All are rules in the spec now.
+
+- **Q1** Accepted: `v = 2` is required by anything new and allowed with evidence; later writers keep it (FM1, FM6): 01, 02, 03.
+- **Q2** Accepted, with the names `statedNeedsUser` and `holdsNotAllowed` (CK1 to CK3): 08, 09.
+- **Q3** Accepted: CK5 is wider, and CK7 `dreamTouchedKept` is new: 11, 15, 53, 62.
+- **Q4** Accepted as CK8: 24, 29, 35, 63.
+- **Q5** Accepted: one direction is enough, and the heading stands over the whole list (WK3): 55.
+- **Q6** Accepted: at least one of the two files is `v = 2` (WK3, WK5): 55, 57.
+- **Q7** Accepted: "More" takes 20, and the first index is used again when it has room (PL4, PL5): 17.
+- **Q8** Accepted: the exact titles (PL5): 17, 20.
+- **Q9** Accepted: level by level (PL3): 19.
+- **Q10** Accepted: which entry is swapped, and when none is (PL7): 22.
+- **Q11** Accepted: a full scope makes the promotion wait (PL8): 23.
+- **Q12** Accepted: what the root no longer reaches, and every parent with room (OPS3): 27.
+- **Q13** Accepted: the last item CK2 needs stays, a new reply replaces the old one (OPS2): 26.
+- **Q14** Accepted as OPS6: 29.
+- **Q15** Accepted: the full order (WR4): 24, 33.
+- **Q16** Accepted: what counts toward the 50 (WR5): 34.
+- **Q17** Accepted: 5 more after the first; a pin is a difference (WR6, WR7): 38, 39, 40.
+- **Q18** Accepted: the user's new commits are read before each build (WR6): 36, 38.
+- **Q19** Accepted: three exceptions (WR12): 39, 46.
+- **Q20** Accepted: any operation whose result is there (WR13): 47.
+- **Q21** Accepted: `updated`, and ten index ids for each scope (WR2): 24, 32.
+- **Q22** Changed: `faded`, `stale` and the new `dropped` (FM6, OPS7): 25, 64.
+- **Q23** Changed: a file that fails OPS4 is deleted with `dropped`; none stays with the state `none` (OPS4, WR11): 31, 45, 64.
+- **Q24** Accepted: the line without a body, and the hash for the preferences box (WK2, FM3): 04, 54.
+- **Q25** Accepted: CK5 has no exception for `protected` files (CK5): 11.
+- **Q26** Accepted: the bench file of a promotion refused on three nights is deleted with `dropped` (WR7, OPS7): 41.
