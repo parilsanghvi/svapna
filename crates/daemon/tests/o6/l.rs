@@ -28,6 +28,11 @@ const FILES: [&str; 11] = [
 /// Everything of a checkout a bring-back could change: HEAD, git's status and every file's bytes.
 pub type Snap = (String, String, BTreeMap<String, Vec<u8>>);
 
+/// Whether `SVAPNA_TESTS_FULL` is exactly `1`: full strength, which runs every random scenario (C24.23).
+pub fn full() -> bool {
+    std::env::var("SVAPNA_TESTS_FULL").as_deref() == Ok("1")
+}
+
 /// A daemon, its chats on one project, and the project's config as last set.
 pub struct L {
     pub g: G,
