@@ -29,5 +29,10 @@ svapna-memory = { path = ".", features = ["test-support"] }
 name = "m1_read_spy"
 harness = false
 
+# M1 tests: a process that opens a memory and stops at one step of a write or a first start, so that a test can end it there (test-only).
+[[test]]
+name = "m1_cut"
+harness = false
+
 [lints]
 workspace = true

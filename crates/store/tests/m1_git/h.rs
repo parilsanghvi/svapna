@@ -49,11 +49,11 @@ pub fn real_git() -> PathBuf {
 /// Git for Windows' own binary beside the launcher, or the launcher when it isn't there.
 pub fn real_inner() -> PathBuf {
     let located = real_git();
-    located
-        .ancestors()
-        .nth(2)
-        .map(|root| root.join("mingw64").join("bin").join("git.exe"))
-        .filter(|p| p.is_file())
+    let install = located.ancestors().nth(2).expect("an install folder");
+    ["ucrt64", "mingw64"]
+        .map(|system| install.join(system).join("bin").join("git.exe"))
+        .into_iter()
+        .find(|inner| inner.is_file())
         .unwrap_or(located)
 }
 
@@ -319,7 +319,7 @@ pub struct Spy {
 /// One logged git call.
 #[derive(Debug, Clone)]
 pub struct Logged {
-    /// `cmd` or `inner`.
+    /// `cmd`, `inner` or `ucrt64`.
     pub name: String,
     pub args: Vec<String>,
     pub sub: String,
@@ -331,11 +331,17 @@ pub struct Logged {
 
 impl Spy {
     fn dir(&self, name: &str) -> PathBuf {
-        if name == "cmd" {
-            self.root.join("cmd")
-        } else {
-            self.root.join("mingw64").join("bin")
+        match name {
+            "cmd" => self.root.join("cmd"),
+            "ucrt64" => self.root.join("ucrt64").join("bin"),
+            _ => self.root.join("mingw64").join("bin"),
         }
+    }
+
+    /// Adds the inner binary where Git for Windows has it since 2.56, logged as `ucrt64`.
+    pub fn add_ucrt64(&self) -> PathBuf {
+        self.install("ucrt64", &real_inner());
+        self.dir("ucrt64").join("git.exe")
     }
 
     fn install(&self, name: &str, git: &Path) {

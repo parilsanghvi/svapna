@@ -1,4 +1,4 @@
-//! Checkout mode reads only local git data (T-M1-187 to 190, 192).
+//! Checkout mode reads only local git data (T-M1-188 to 190, 192, 193).
 
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
@@ -174,7 +174,7 @@ fn spots(lab: &Lab) -> Vec<Spot> {
     out
 }
 
-/// T-M1-187, 188: at each place, every way to write a path on this computer passes, and every other one stops (G8).
+/// T-M1-188, 193: at each place, every way to write a path on this computer passes, and every other one stops (G8).
 #[test]
 fn t188_each_place_and_each_form() {
     let lab = Lab::new("t188");
@@ -369,7 +369,7 @@ const FOLDERS: [&str; 12] = [
     "reftable",
 ];
 
-/// T-M1-187, 188: a folder link inside git data is judged by where it leads, before it is followed (G8).
+/// T-M1-188, 193: a folder link inside git data is judged by where it leads, before it is followed (G8).
 #[test]
 fn t188_folder_links() {
     let lab = Lab::new("t188f");
@@ -422,7 +422,7 @@ fn t188_folder_links() {
     assert!(!local(&lab, &ck.join(".git")), "the git folder leads off");
 }
 
-/// T-M1-187, 188: a file link is judged the same way (G8).
+/// T-M1-188, 193: a file link is judged the same way (G8).
 #[test]
 fn t188_file_links() {
     let lab = Lab::new("t188l");
@@ -636,10 +636,10 @@ fn t188_git_and_the_check_open_the_same_folder() {
     assert!(matches!(gone, Err(GitError::Exit { .. })), "{gone:?}");
 }
 
-/// T-M1-187, 188: each way a caller can name the same folder gives git one form, and the same answer (G8).
+/// T-M1-188, 193: each way a caller can name the same folder gives git one form, and the same answer (G8).
 #[test]
-fn t187_each_way_to_name_the_checkout() {
-    let lab = Lab::new("t187c");
+fn t193_each_way_to_name_the_checkout() {
+    let lab = Lab::new("t193c");
     let ck = fixture(&lab).clean("ck");
     let real = lab.dir.join("work/real.git");
     let made = copy_checkout(&ck, &lab.dir.join("copy"));
@@ -1028,10 +1028,10 @@ fn reads(lab: &Lab, what: &str, git_dir: &Path, head: &str) {
     }
 }
 
-/// T-M1-187: each ordinary shape of a local checkout is read (G8).
+/// T-M1-193: each ordinary shape of a local checkout is read (G8).
 #[test]
-fn t187_local_checkouts_are_read() {
-    let lab = Lab::new("t187");
+fn t193_local_checkouts_are_read() {
+    let lab = Lab::new("t193");
     let fx = fixture(&lab);
     let ck = fx.clean("ck");
     let at = |name: &str| fx.base.join(name);
@@ -1110,10 +1110,10 @@ fn t187_local_checkouts_are_read() {
     reads(&lab, "a linked git folder", &at("linked/.git"), &ck.head);
 }
 
-/// T-M1-187: a submodule is read, whose pointer git writes as a relative path (G8).
+/// T-M1-193: a submodule is read, whose pointer git writes as a relative path (G8).
 #[test]
-fn t187_a_submodule_is_read() {
-    let lab = Lab::new("t187s");
+fn t193_a_submodule_is_read() {
+    let lab = Lab::new("t193s");
     let fx = fixture(&lab);
     let ck = fx.clean("ck");
     let module = fx.clean("module");
@@ -1134,10 +1134,10 @@ fn t187_a_submodule_is_read() {
     reads(&lab, "a submodule", &pointer, &module.head);
 }
 
-/// T-M1-187: settings included from this computer apply: relative, by drive letter, and from the user's folder (G8).
+/// T-M1-193: settings included from this computer apply: relative, by drive letter, and from the user's folder (G8).
 #[test]
-fn t187_local_includes_apply() {
-    let lab = Lab::new("t187i");
+fn t193_local_includes_apply() {
+    let lab = Lab::new("t193i");
     let ck = fixture(&lab).clean("ck");
     let git_dir = ck.path.join(".git");
     let profile = lab.dir.join("profile");

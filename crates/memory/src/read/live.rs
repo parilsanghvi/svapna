@@ -78,7 +78,7 @@ impl MemoryReader {
     }
 
     /// `live` under the caller's hold; `None` when that is shared and `config` has to be written first.
-    pub(super) fn live_under(
+    pub(crate) fn live_under(
         &self,
         hold: &Hold,
         deadline: Instant,

@@ -1,4 +1,4 @@
-//! What a drive letter stands for (M1 G8, T-M1-187, 188).
+//! What a drive letter stands for (M1 G8, T-M1-188, 193).
 #![expect(clippy::disallowed_methods, reason = "tests start `subst`")]
 
 use std::path::{Path, PathBuf};
@@ -45,7 +45,7 @@ impl Drop for Subst {
     }
 }
 
-/// T-M1-187, 188: a disk, a letter for a folder, and everything else are told apart, in either case.
+/// T-M1-188, 193: a disk, a letter for a folder, and everything else are told apart, in either case.
 #[test]
 fn each_kind_of_letter() {
     let system = std::env::var("SystemDrive").expect("SystemDrive");

@@ -258,6 +258,10 @@ impl<'a> Job<'a> {
                 path: path.to_owned(),
                 what,
             },
+            // Whoever holds the lock shared lets it go, has the config written and asks again.
+            Fault::Rewrite if matches!(self.hold, Some(Hold::Shared(_))) => {
+                MemoryError::Git(GitError::NeedsExclusive)
+            }
             Fault::Rewrite => self.reader.git_failed(GitError::NeedsExclusive),
             Fault::Stopped(error) => error,
         }

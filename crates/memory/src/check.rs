@@ -1,10 +1,13 @@
 //! The check every tree passes before memory uses it: the hook, what it is given, and what it finds (M1 W5).
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 #[cfg(feature = "test-support")]
 use std::sync::{Mutex, PoisonError};
+
+use svapna_store::git::modes::GitError;
 
 use crate::error::{Limit, MemoryError};
 use crate::ids::Hash;
@@ -181,6 +184,8 @@ pub(crate) struct View<'a> {
     at_hand: HashMap<MemoryPath, Cow<'a, [u8]>>,
     /// What was parsed already; `None` for a file that doesn't parse.
     records: HashMap<MemoryPath, Option<Record>>,
+    /// Why a read was given up with nothing wrong with the file; the hook can only name the file.
+    given_up: Cell<Option<MemoryError>>,
 }
 
 impl<'a> View<'a> {
@@ -190,6 +195,7 @@ impl<'a> View<'a> {
             subject,
             at_hand: HashMap::new(),
             records: HashMap::new(),
+            given_up: Cell::new(None),
         }
     }
 
@@ -200,6 +206,11 @@ impl<'a> View<'a> {
         };
         self.files.insert(path.clone(), entry);
         self.at_hand.insert(path.clone(), Cow::Borrowed(bytes));
+    }
+
+    /// Fails when a read was given up, so the hook's answer isn't one (X3a).
+    pub(crate) fn finished(&self) -> Result<(), MemoryError> {
+        self.given_up.take().map_or(Ok(()), Err)
     }
 
     /// Reads a file and keeps its bytes, so the hook's reads of it cost no budget (E5).
@@ -234,7 +245,14 @@ impl TreeView for View<'_> {
         let file = self.files.get(path).ok_or_else(|| MemoryError::NotFound {
             path: path.to_string(),
         })?;
-        self.subject.blob(path, file.id)
+        self.subject.blob(path, file.id).inspect_err(|e| match e {
+            MemoryError::NotNow { .. } => self.given_up.set(Some(MemoryError::DEADLINE)),
+            MemoryError::Git(GitError::NeedsExclusive) => {
+                let again = MemoryError::Git(GitError::NeedsExclusive);
+                self.given_up.set(Some(again));
+            }
+            _ => {}
+        })
     }
 
     fn record(&self, path: &MemoryPath) -> Result<Option<Record>, MemoryError> {
