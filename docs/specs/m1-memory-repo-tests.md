@@ -1193,7 +1193,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-143 No node text in messages or diagnostics**
 - Verifies: C1, N6, D2.
-- [P] Generated nodes whose title, summary, `openWhen`, body, evidence snippet and code-ref symbol each hold a unique marker, written through every action: no marker appears in any commit message (`HG cat-file commit` of every commit) or any diagnostics line.
+- [P] Generated nodes whose title, summary, `openWhen`, body, evidence snippet and code-ref symbol each hold a unique marker, written through every action, with a `Present` result for each code ref a write adds (M2 CR5): no marker appears in any commit message (`HG cat-file commit` of every commit) or any diagnostics line.
 - Runs: [P] needs git.
 
 ---
