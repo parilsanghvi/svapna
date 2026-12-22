@@ -1,9 +1,9 @@
-//! What a start does, step by step, and what it makes of each home (T-M1-33, 60, 61, 63, 65, 112 to 116, 118 to 120, 123 to 125, 173, 175).
+//! What a start does, step by step, and what it makes of each home (T-M1-33, 60, 61, 63, 65, 112 to 116, 118 to 120, 123, 124, 173, 175).
 
 use std::os::windows::fs::symlink_file;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 use svapna_memory::{Action, CommitId, LiveRef, Record, Scope, StateName, Step, UnavailableReason};
@@ -707,25 +707,4 @@ fn t124_t173_t175_calls_made_before_the_start_ends() {
         let commit = write.join().expect("join").expect("the write");
         mem.assert_ok("after the start", commit);
     });
-}
-
-#[test]
-fn t125_how_long_the_start_check_takes() {
-    let lab = Lab::trusted("many");
-    let changes = (0..5_000)
-        .map(|n| {
-            let id = format!("{n:08}");
-            put_file(&format!("user/nodes/{id}.md"), node(&id, "NODE-TEXT-94"))
-        })
-        .collect();
-    let commit = lab.import(&[NewCommit::new(From::At(lab.mem.commit), "many", changes)])[0];
-    lab.set_live(commit);
-    lab.record(Some(commit), None);
-    let times = [(); 3].map(|()| {
-        let began = Instant::now();
-        let mem = lab.open();
-        mem.assert_ok("5,000 nodes", commit);
-        began.elapsed()
-    });
-    println!("starts on 5,000 nodes: {times:?}");
 }

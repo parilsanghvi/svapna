@@ -4,12 +4,15 @@
 #[path = "../m1/h.rs"]
 #[expect(dead_code, reason = "the m1 target uses the rest")]
 mod h;
+mod messages;
 #[path = "../m1/nodes.rs"]
 #[expect(dead_code, reason = "the m1 target uses the rest")]
 mod nodes;
 mod own;
 
+mod big;
 mod cuts;
+mod guarded;
 mod refused;
 mod start;
 mod states;

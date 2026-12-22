@@ -24,6 +24,8 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **PR2 automation (22 Dec).** The cases for PR2 run in `crates/memory/tests/m1`; what each covers and what waits for PR3 or PR4 is under [Automation](#automation). Cases changed to fit the reads as settled: 39 (a NUL byte in the body is accepted), 40 (a row added), 58 (two sessions), 72 and 73 (how the fixtures are built), 77 and 83 (MR24) and 182 (the list).
 
+**PR3 automation (22 Dec).** The cases for PR3 run in `crates/memory/tests/m1_write` and `crates/policy/tests/a1/m1.rs`; what each covers and what waits for PR4 is under [Automation](#automation). Cases changed to fit the writes as settled: 88 (`check_live()` returns a status, I3), 99 (the read-back asks for sizes only) and MR27's row in 82.
+
 ## Conventions used by every case
 
 ### Where a case runs
@@ -703,6 +705,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Verifies: E8 (shared lock, never overlaps svapna's ref updates), W3.
 - Steps: a write held by SEAM-GATE after step 12 (ref moved, `last` not yet written); `check_live()` on another thread; release the gate.
 - Expect: `check_live()` blocks until the write releases the lock, then returns `ok` with the new commit. The state never shows `held` in between (listener log).
+- Waiting (MR27): while a long read holds the lock shared and a write waits for it, a new call that takes the lock with a short deadline gives `notNow { reason: deadline }`, and one with a long deadline is answered after the write, from the new commit. The long read ends first, undisturbed.
 - Runs: [U] needs git.
 
 **T-M1-83 A transient `missing` for `last` during an outside repack**
@@ -751,7 +754,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-88 While unavailable**
 - Verifies: S5.
 - Steps: a check 3 plant puts memory `unavailable`; then `read_tree`, `read_node`, `history`, `write`, `acknowledge`, `revert`, `gc` and `check_live()`.
-- Expect: each read, write, acknowledge, revert and `check_live()` returns `unavailable { reason }`; `gc` returns `notNow { reason }` at once, and SEAM-GUARDLOG shows no guard check for it (Z28); SG's log has no new line; only `recheck()` starts a Memory-mode call.
+- Expect: each read, write, acknowledge and revert returns `unavailable { reason }`; `check_live()` returns a status whose state is `unavailable` with that reason (I3); `gc` returns `notNow { reason }` at once, and SEAM-GUARDLOG shows no guard check for it (Z28); SG's log has no new line; only `recheck()` starts a Memory-mode call.
 - Runs: [U] needs git.
 
 **T-M1-89 A failed `last` write after a moved ref**
@@ -830,7 +833,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-99 What the hook sees**
 - Verifies: W5 (`TreeView`, base, values, refs), P-S16, P-S24.
 - Steps: a write of two Puts and one Remove, with SH's callback reading every path, and running `HG cat-file -e <svapna's id of a Put blob>`. Then two writes with different `RedactionValues`.
-- Expect: changed paths yield the Put bytes and parsed records; the removed path is absent; unchanged files are read through the session (requests appear only when SH asks); `base` is the base tree; `refs` is what the caller passed. `cat-file -e` reports the Put blob missing (not stored yet). Each write's SH call sees that write's values.
+- Expect: changed paths yield the Put bytes and parsed records; the removed path is absent; unchanged files are read through the session (requests appear only when SH asks); `base` is the base tree; `refs` is what the caller passed. The write's own read-back asks the session for sizes, not contents, so only content requests are counted. `cat-file -e` reports the Put blob missing (not stored yet). Each write's SH call sees that write's values.
 - Runs: [U] needs git.
 
 **T-M1-100 Storing the blobs**
@@ -1523,6 +1526,48 @@ What stands in for the parts PR2 doesn't have:
 | 157 | `faults.rs`, `layout.rs` | one line for a change to `unavailable` and one for a config rewrite, with no node text | PR3 and PR4: the other lines |
 | 160 | `faults.rs` | 48 random changes to the repo, then every read | PR3: the state file, `open` and a write. PR4: acknowledge and revert |
 | 172 | `faults.rs` | all, with an id no object has in place of `<old>`; `last`'s own commit is in 83 | PR3: `<old>` after a fresh start, and the write |
+
+PR3, 22 Dec, on writes, start-up and repair as built. Two new targets in `crates/memory/tests`: `m1_write`, with one file per group, and `m1_cut`, the stand-in (MSI) that a test stops at a step and ends. `m1_write` shares HG, the lab and the spy git with `m1` (`m1/h.rs`), and finds `m1_read_spy` and `m1_cut` by name, so build both first when running it alone. `m1_write/own.rs` opens a real `MemoryRepo` on a lab. The policy rows are in `crates/policy/tests/a1/m1.rs`.
+
+How the seams the cases name are stood in for:
+
+- **SEAM-GATE** is `Seams::after_step`, called after each of the 11 steps of a write or a first start, or the check hook, which runs inside W4 step 7 and K8. The spy's `wait` rule holds one git call open.
+- **SEAM-FS** denials are a file the test holds open. There is no seam between a file's temporary write and its rename.
+- **SEAM-GUARDLOG and SEAM-TIMEOUTS.** The order comes from the spy's log, which can note which files were there when a call began (`look`). `Seams::write_timeout` scales a write's timeout to 5 seconds.
+- **Log lines** are captured on the calling thread, so K's come from `recheck()`; `open` runs K on its own thread.
+
+| Cases | File | In PR3 | Waits for PR4 |
+| --- | --- | --- | --- |
+| 84 to 90, 183, 184 | `states.rs`, `start.rs` | all but the parts named here; 85's `"v":2` row is PR4's (MR25) | 84's, 88's and 89's acknowledge, 86's and 88's revert, 88's and 184's `gc` |
+| 91 to 94, 99 to 101, 105, 107 to 111 | `writes.rs` | all; 110's ids are also counted by the test itself | 110's outside commit and acknowledge |
+| 94 to 98, 100 (b) and (d), 102 to 104, 106, 119, 167 | `refused.rs` | all | 119's and 167's `gc` |
+| 112 to 116, 118, 120, 123 to 125, 176 | `start.rs`, `big.rs` | all; 118 shows each lock blocking git first, but for `gc.pid` | 118's `gc`; 176 (c); 120's and 123's entries L2 doesn't allow (MR26) |
+| 117, 121, 122 | `cuts.rs` | all, one process per step | none |
+| 141 to 143, 181 | `messages.rs` | all | 141's `acknowledge` |
+| 151 to 153 | `a1/m1.rs` | all in every mode; no engine source and no golden file differs from the base (checked once with `git diff`) | none |
+| 82 | `states.rs` | with a write, and MR27 | none |
+| 08, 27 | `start.rs`, `guarded.rs` | `gitMissing`, `gitTooOld`, and the versions that start | none |
+| 09 to 13 | `guarded.rs`, `writes.rs` | GM over every call of a write and a first start; the user's config and three time zones; a hook that appears during a write. 12 stays at the runner and in `m1/faults.rs` | none |
+| 14, 28 | `refused.rs` | a write's timeout before the ref; a denied folder | 14's `gc` |
+| 15 to 22, 164, 165 | `guarded.rs` | each plant against a write, `recheck()`, `open` and `history`; the config changed, linked or held during a write; `recheck()` after each kind | acknowledge, revert and `gc` |
+| 30 to 35, 38, 52, 53, 56, 57 | `messages.rs`, `refused.rs`, `start.rs`, `guarded.rs` | as writes, and 33 and 34 at a first start | 30's, 35's acknowledge and revert |
+| 58, 60, 61, 63, 65 | `start.rs`, `guarded.rs` | the first start's sessions, stale locks before the first session, the start check, the pending probe | 58 with an acknowledge |
+| 80 | `guarded.rs` | the write row | 80's other operations |
+| 154, 160 | `guarded.rs` | every plant and 24 random changes to the home through `open`, reads, a write and `recheck()` | acknowledge and revert |
+| 156 | `refused.rs` | the errors a write gives | the errors of PR4's calls |
+| 157, 172, 185 | `messages.rs` | one line each for a write, a refusal, a state change, a config rewrite, a lock cleanup and a repair; 172's write; 185's own commits made by `write` | the other lines; 172 after a fresh start |
+| 158, 159 | `own.rs` (`assert_guarded`) | after the cases that run a spy: `live` moves only by a compare-and-swap, with no checkout call | acknowledge, revert |
+| 173, 175 | `start.rs`, `states.rs` | inside K8 and behind a write | with `gc` |
+| 182 | `statics.rs`, `states.rs` | the list with `check_live()`; a reader made during K, while `held` and `unavailable`, and after `recheck()` | after PR4's operations |
+
+Not automated in PR3, with the reason:
+
+- **34, a template folder changed before its check.** There is no seam between making the folder and checking it. PR1 covers the three rows at the runner.
+- **84, a cut between the state file's temporary write and its rename.** No seam; 103 covers a refused rename, and P1.2's own tests the file function.
+- **100 (c), a folder name chosen by the test.** The name's random source has no seam.
+- **125's bound.** The case asks for none; the test prints three times.
+- **155's `svapna-policy`.** `svapna-memory` doesn't use the crate; the spec's Interfaces line names it. An open question.
+- **183, `gitMissing` held at K1.** Nothing can be held there, so the row checks the one call and its status.
 
 ## Spec questions: rulings
 

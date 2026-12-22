@@ -1,4 +1,4 @@
-//! Writes that fail, and what each leaves behind (T-M1-14, 28, 31, 38, 52, 94 to 98, 100, 102 to 104, 106, 119, 167, 181).
+//! Writes that fail, and what each leaves behind (T-M1-14, 28, 31, 38, 52, 53, 94 to 98, 100, 102 to 104, 106, 119, 167, 181).
 
 use std::fmt::Debug;
 use std::process::Command;
@@ -6,8 +6,8 @@ use std::thread;
 
 use serde_json::json;
 use svapna_memory::{
-    Action, Change as Edit, CommitId, Limit, LiveRef, MemoryError, MemoryPath, Seams, StateName,
-    Step, UnavailableReason,
+    Action, Change as Edit, CommitId, Limit, Link, LiveRef, MemoryError, MemoryPath, NodeFile, Rel,
+    Seams, StateName, Step, UnavailableReason,
 };
 use svapna_store::git::GuardCheck;
 use svapna_store::git::modes::GitError;
@@ -59,7 +59,7 @@ fn t94_t95_t97_t98_t181_refusals_before_any_git_process() {
     let mem = lab.open_on(&spy, Seams::default());
     let base = mem.at();
     let before = Before::of(&lab);
-    mem.heard.take();
+    mem.told();
     let refuse = |what: &str, changes: &[Edit], action: Action| {
         let got = mem.write(changes, action);
         assert_eq!(spy.called().len(), 0, "{what}: git ran");
@@ -215,7 +215,7 @@ fn t96_state_live_and_base_come_first() {
     let spy = lab.spy();
     let mem = lab.open_on(&spy, Seams::default());
     let base = mem.at();
-    mem.heard.take();
+    mem.told();
     let changes = one("NODE-TEXT-71");
     let other = commit_id(H1);
     for bad in [
@@ -425,7 +425,7 @@ fn t104_an_outside_move_wins_the_swap() {
         .seams(gate.after(Step::PendingRecorded))
         .open();
     let base = mem.at();
-    mem.heard.take();
+    mem.told();
     let outside = lab.outside();
     thread::scope(|s| {
         let write = s.spawn(|| mem.write_on(base, &one("NODE-TEXT-76"), Action::Create));
@@ -471,7 +471,7 @@ fn t104_t119_a_ref_update_that_does_not_end() {
                 let spy = lab.spy();
                 let mem = lab.open_on(&spy, cut_off());
                 let base = mem.at();
-                mem.heard.take();
+                mem.told();
                 let lock = lab.repo().join("refs").join("heads").join("live.lock");
                 if locks {
                     spy.on("lock", "update-ref", &json!(lock));
@@ -552,4 +552,60 @@ fn t167_a_stale_pending_is_made_again_after_a_restart() {
     let want = ["--no-deref", "refs/heads/live"].map(str::to_owned);
     let want = [&want[..], &[commit.to_string(), base.to_string()]].concat();
     assert!(moved[0].args.ends_with(&want), "{:?}", moved[0].args);
+}
+
+#[test]
+fn t53_what_only_the_check_refuses_can_be_written_without_it() {
+    let lab = Lab::trusted("only-the-check");
+    let mem = lab.open();
+    mem.assert_ok("the start", lab.mem.commit);
+    let at = "user/nodes/p8d2r7wc.md";
+    let link = |to: &str| Link {
+        to: id(to),
+        rel: Rel::Open,
+    };
+    let key = ["-----BEGIN ", "PRIVATE KEY-----\n"].concat();
+    let rows = [
+        NodeFile {
+            title: "t".repeat(81),
+            ..n_min()
+        },
+        NodeFile {
+            body: format!("{}\n", "b".repeat(3_000)),
+            ..n_min()
+        },
+        NodeFile {
+            links: vec![link("99999999"), link("p8d2r7wc")],
+            ..n_min()
+        },
+        NodeFile {
+            title: "NODE-TEXT 00000000".to_owned(),
+            ..n_min()
+        },
+        NodeFile {
+            title: "\u{202e}title".to_owned(),
+            ..n_min()
+        },
+        NodeFile {
+            code_refs: vec![n_full().code_refs[0].clone(); 11],
+            ..n_min()
+        },
+        NodeFile {
+            body: key,
+            ..n_min()
+        },
+    ];
+    let found = vec![problem("caps", at)];
+    for (n, file) in rows.iter().enumerate() {
+        let bytes = file.to_bytes(&path(at)).expect("written");
+        let changes = [set(at, &bytes)];
+        mem.hook.find(found.clone());
+        match mem.write(&changes, Action::Edit) {
+            Err(MemoryError::CheckFailed { problems }) => assert_eq!(problems, found, "{n}"),
+            got => wrong(&n.to_string(), &got),
+        }
+        mem.hook.find(Vec::new());
+        let commit = mem.wrote(&changes, Action::Edit);
+        assert_eq!(lab.at(commit, at), bytes, "{n}");
+    }
 }

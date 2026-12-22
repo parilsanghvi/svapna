@@ -147,6 +147,7 @@ fn t86_t87_states_moves_and_the_listener() {
     let lab = Lab::trusted("moves");
     let mem = lab.open();
     let last = mem.at();
+    wait_until("the first status is told", || !mem.heard.peek().is_empty());
     assert_eq!(mem.heard.take(), [mem.repo.status()]);
     let later = Heard::default();
     mem.repo.on_change(later.listener());
@@ -257,6 +258,7 @@ fn t88_while_unavailable() {
     let spy = lab.spy();
     let mem = lab.open_on(&spy, Seams::default());
     let live = mem.at();
+    mem.told();
     put(&lab.planted(), "x");
     let got = mem.write(&one("NODE-TEXT-83"), Action::Create);
     assert_unavailable_error("the plant", got, &PLANTED);
@@ -309,7 +311,7 @@ fn t90_recheck() {
     let held = Gate::default();
     let mem = lab.open_on(&spy, held.after(Step::ReadBack));
     let live = mem.at();
-    mem.heard.take();
+    mem.told();
     assert_eq!(mem.repo.recheck(None).state, StateName::Ok);
     assert_eq!(mem.heard.take(), [], "ok stays ok");
 
@@ -446,7 +448,7 @@ fn t82_a_check_waits_for_a_writes_own_move() {
     let gate = Gate::default();
     let mem = lab.opening().seams(gate.after(Step::RefMoved)).open();
     let base = mem.at();
-    mem.heard.take();
+    mem.told();
     thread::scope(|s| {
         let write = s.spawn(|| mem.write_on(base, &one("NODE-TEXT-87"), Action::Create));
         gate.wait();

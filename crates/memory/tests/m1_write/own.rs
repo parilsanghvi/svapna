@@ -244,6 +244,12 @@ pub struct Repo {
 }
 
 impl Repo {
+    /// Waits until the listener has the first status, and forgets it.
+    pub fn told(&self) {
+        wait_until("the first status is told", || !self.heard.peek().is_empty());
+        self.heard.take();
+    }
+
     /// The trusted commit.
     pub fn at(&self) -> CommitId {
         self.trusted().expect("a trusted commit")

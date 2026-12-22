@@ -44,6 +44,7 @@ mod golden;
 mod hard_stops;
 mod inside;
 mod judge;
+mod m1;
 mod o1;
 mod offers;
 mod other;
