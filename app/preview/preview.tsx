@@ -469,7 +469,7 @@ function reviewCard(cardId: string, taskIds: string[]): ChatEvent {
                   status: "added" as const,
                 },
               ],
-              omitted: 0,
+              omitted: scenario === "review-left-out" ? 7 : 0,
             },
           ]
         : []),
@@ -982,7 +982,11 @@ class MockRelay implements Relay {
         );
       case "review.diff": {
         const p = params as { path: string; reveal?: boolean };
-        return scenario === "review-failed"
+        const last = p.path.endsWith("sr.rs");
+        if (last && scenario === "review-loading") {
+          return new Promise(() => undefined);
+        }
+        return last && scenario === "review-failed"
           ? Promise.reject(
               Object.assign(new Error("readOnly"), {
                 code: -32602,
@@ -1188,17 +1192,21 @@ if (!["empty", "key", "died"].includes(scenario)) {
     store.openChat(query.get("chat") ?? chat);
   }, 60);
 }
-if (["review-open", "review-whole", "review-failed"].includes(scenario)) {
+if (
+  [
+    "review-open",
+    "review-whole",
+    "review-loading",
+    "review-failed",
+    "review-left-out",
+  ].includes(scenario)
+) {
   window.setTimeout(() => {
-    const part = scenario === "review-whole" ? "diff" : "criticalPaths";
-    const paths =
-      part === "diff"
-        ? [".env.example", "assets/logo.png", "scripts/run.sh"]
-        : ["crates/daemon/src/model.rs"];
-    store.toggleReviewSection("r1", part);
-    for (const path of paths) {
-      store.toggleReviewFile("c1", "r1", part, path);
-    }
+    store.toggleReviewSection(
+      "c1",
+      "r1",
+      scenario === "review-whole" ? "diff" : "criticalPaths",
+    );
   }, 400);
 }
 if (scenario === "delete") {

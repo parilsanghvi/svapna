@@ -198,7 +198,7 @@ fn packed_live(file: &[u8]) -> Option<Named> {
         }
         let (id, name) = line.split_at_checked(64)?;
         let (id, name) = (Hash::from_hex(id)?, name.strip_prefix(b" ")?);
-        if name.is_empty() {
+        if name.is_empty() || name.iter().any(u8::is_ascii_control) {
             return None;
         }
         if name == LIVE_REF.as_bytes() {

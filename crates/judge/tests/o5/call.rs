@@ -636,6 +636,58 @@ async fn t29_cant_fit_before_the_call() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn t29_the_smaller_of_the_cap_and_the_models_limit() {
+    for (own, limit) in [
+        (1_000_000, 100_000),
+        (100_001, 100_000),
+        (100_000, 100_000),
+        (99_999, 99_999),
+    ] {
+        let model = [("test-model", caps(Some(own), &["medium"]))];
+        let n = criteria_for_total(limit * 3);
+        let h = Ch::with(Some("test-model"), &model);
+        h.push([chat("DONE")]);
+        let o = h.run(&padded(n), &CompletionDiff::default()).await;
+        h.done();
+        assert_eq!(o.verdict, CompletionVerdict::Done, "{own}");
+
+        let h = Ch::with(Some("test-model"), &model);
+        let o = h.run(&padded(n + 1), &CompletionDiff::default()).await;
+        assert_eq!(o.verdict, cnr(CompletionCause::RequestTooLarge), "{own}");
+        assert_eq!(h.requests().len(), 0, "{own}");
+        assert_eq!(h.rows().len(), 0, "{own}");
+        assert!(o.calls.is_empty(), "{own}: {:?}", o.calls);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn t30_the_cap_holds_early_and_on_the_reask() {
+    let large = [("test-model", caps(Some(1_000_000), &["medium"]))];
+    let h = Ch::with(Some("test-model"), &large);
+    let changes: Vec<Change> = (0..10_000)
+        .map(|i| Change {
+            path: format!("src/generated/module_{i:05}/file_0000.rs"),
+            status: ChangeStatus::Added,
+        })
+        .collect();
+    let (task, _) = ci1();
+    let early = h
+        .judge
+        .too_large_early(&task, &changes)
+        .expect("stops early");
+    assert_eq!(early.verdict, cnr(CompletionCause::RequestTooLarge));
+    assert!(h.judge.too_large_early(&task, &changes[..2]).is_none());
+
+    let h = Ch::with(Some("test-model"), &large);
+    h.push([chat(&format!("done {}", s(300_000)))]);
+    let o = h.ci1().await;
+    h.done();
+    assert_eq!(o.verdict, cnr(CompletionCause::RequestTooLarge));
+    assert_eq!(h.requests().len(), 1, "no re-ask");
+    assert_eq!(h.rows().len(), 1, "the first call's row stays");
+}
+
+#[tokio::test(start_paused = true)]
 async fn t30_cant_fit_early_and_on_the_reask() {
     let small = [("test-model", caps(Some(2_000), &["medium"]))];
     let h = Ch::with(Some("test-model"), &small);

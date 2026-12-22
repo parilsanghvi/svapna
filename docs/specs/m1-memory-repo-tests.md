@@ -18,6 +18,12 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **Pending marks.** None is left. The numbers the spec calls "proposed" (G3's output caps, E5's per-object limits, F10's root texts that M2 pins) are tested as written; if they change, only the numbers in those cases change.
 
+**Update for the spec at the PR1 rulings (22 Dec), MR21 and MR22** (`E:\svapna-scratch\v2-plans\fable-m1a.md`). Clone mode has no output cap: T-M1-07's Clone rows now expect the output whole. A missing `config` fails check 5 and is never written again: new rows in T-M1-21. G8's settings are the shared guard set of issue #187, which holds `diff.submodule=short` as well (T-M1-24, GK).
+
+**PR1 automation (22 Dec).** The cases for PR1 run in `crates/store/tests/m1_git`; what each covers and what waits for PR2 to PR4 is under [Automation](#automation).
+
+**PR2 automation (22 Dec).** The cases for PR2 run in `crates/memory/tests/m1`; what each covers and what waits for PR3 or PR4 is under [Automation](#automation). Cases changed to fit the reads as settled: 39 (a NUL byte in the body is accepted), 40 (a row added), 58 (two sessions), 72 and 73 (how the fixtures are built), 77 and 83 (MR24) and 182 (the list).
+
 ## Conventions used by every case
 
 ### Where a case runs
@@ -126,7 +132,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Verifies: G2 (`Clone`), G3 (Clone unchanged), G4 ("Clone and Checkout modes ... unchanged"), M1-A1 (second bullet).
 - Setup: SG's log of a fixed P2.2 scenario (make a clone, copy in, commit, discard), recorded as GOLD on the merge base before the move, with temp paths normalised.
 - Steps: run the same scenario after the move. Repeat with the SG layout holding both `cmd\git.exe` and `mingw64\bin\git.exe`.
-- Expect: argv, environment, working folder and stdin are identical to GOLD. Clone mode starts the located `cmd\git.exe` even when the inner binary exists. Clone-mode calls carry no `LC_ALL=C` and keep the no-hooks folder P2.2 uses.
+- Expect: argv, environment, working folder and stdin are identical to GOLD. Clone mode starts the located `cmd\git.exe` even when the inner binary exists. Clone-mode calls keep the no-hooks folder P2.2 uses, and P2.2's own `LC_ALL=C`; they don't clear `LANGUAGE`.
 - Runs: [I] needs git.
 
 **T-M1-05 Common rules in every mode**
@@ -143,9 +149,9 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Runs: [I] needs git.
 
 **T-M1-07 Output caps at the edge and one past it**
-- Verifies: G3 (16 MiB stdout, 64 KiB stderr, `outputTooLarge`), M1-A1 (third bullet).
-- Steps: in each of the three modes, SG makes one one-shot call print (the session form has no total cap, T-M1-166): stdout of exactly 16,777,216 bytes; 16,777,217 bytes; stderr of exactly 65,536 bytes; 65,537 bytes.
-- Expect: the exact sizes succeed with all bytes; one past either cap kills the process (gone by pid) and returns `outputTooLarge`. No partial output is returned.
+- Verifies: G3 (16 MiB stdout, 64 KiB stderr, `outputTooLarge`; Clone mode uncapped, MR21), M1-A1 (third bullet).
+- Steps: in Memory and Checkout mode, SG makes one one-shot call print (the session form has no total cap, T-M1-166): stdout of exactly 16,777,216 bytes; 16,777,217 bytes; stderr of exactly 65,536 bytes; 65,537 bytes. In Clone mode (MR21): stderr of 65,537 and of 200,000 bytes; stdout of 16,777,217 bytes.
+- Expect: in Memory and Checkout mode the exact sizes succeed with all bytes; one past either cap kills the process (gone by pid) and returns `outputTooLarge`, with no partial output. Every Clone-mode call succeeds with all its bytes.
 - Runs: [U] needs git.
 
 **T-M1-08 Memory mode starts the inner binary, and G9 checks the binary used**
@@ -158,7 +164,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-09 Memory mode's environment and overrides, golden**
 - Verifies: G4 (config isolation, paths, overrides, identity, dates), R10, M1-A1 (fourth bullet).
 - Steps: one `write` on MR-3 at FC = T0.
-- Expect: each of the six processes passes GM. One recorded argv is compared with GOLD: `-c core.hooksPath=NUL -c core.attributesFile=NUL -c core.fsmonitor=false -c gc.auto=0 -c maintenance.auto=false -c core.symlinks=false -c core.commitGraph=false -c core.alternateRefsCommand= -c protocol.allow=never -c protocol.ext.allow=never -c protocol.file.allow=never -c protocol.ssh.allow=never -c protocol.git.allow=never -c protocol.http.allow=never -c protocol.https.allow=never -c core.fsync=committed,reference`, `--no-pager`, `--git-dir=<abs>`. `GIT_AUTHOR_NAME=svapna`, `GIT_AUTHOR_EMAIL=svapna@localhost.invalid`, the same for the committer, and both dates `@1797588000 +0000`. No call passes an empty `-c gc.recentObjectsHook=`.
+- Expect: each of the six processes passes GM. Its `-c` pairs are exactly these, each once, in any order: `-c core.hooksPath=NUL -c core.attributesFile=NUL -c core.fsmonitor=false -c gc.auto=0 -c maintenance.auto=false -c core.symlinks=false -c core.commitGraph=false -c core.alternateRefsCommand= -c protocol.allow=never -c protocol.ext.allow=never -c protocol.file.allow=never -c protocol.ssh.allow=never -c protocol.git.allow=never -c protocol.http.allow=never -c protocol.https.allow=never -c core.fsync=committed,reference`, `--no-pager`, `--git-dir=<abs>`. `GIT_AUTHOR_NAME=svapna`, `GIT_AUTHOR_EMAIL=svapna@localhost.invalid`, the same for the committer, and both dates `@1797588000 +0000`. No call passes an empty `-c gc.recentObjectsHook=`.
 - Runs: [U] needs git.
 
 **T-M1-10 The user's global config never shapes Memory mode**
@@ -241,16 +247,17 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Runs: [U] needs git.
 
 **T-M1-21 G5 check 5: what is never rewritten**
-- Verifies: G5 check 5 (`newerFormat` without rewrite for a version above 1; regular file with one link, Z12, Z13), M1-A2 ("another objectformat or an unknown extension").
+- Verifies: G5 check 5 (`newerFormat` without rewrite for a version above 1; a missing file or one that isn't a regular file with one link, Z12, Z13, MR22), M1-A2 ("another objectformat or an unknown extension").
 - Setup rows: `repositoryformatversion = 2`; `repositoryformatversion = 99`; `[extensions] worktreeConfig = true`; `[extensions] refStorage = reftable`; `objectformat = sha1`. Then: `config` hard-linked to `V\cfg`; `config` replaced by a junction to a folder in V. (A lower or unreadable version is rewritten, T-M1-20.)
 - Steps: a write in each. For the link rows, SEAM-GATE between two processes of the write plants the link, so check 3 (once per operation) has already passed and check 5 is the check that meets it.
 - Expect: the format rows give `unavailable { newerFormat }` naming the config, no process starts, and `config`'s bytes are unchanged. The link rows never write through the link (SNAP(V) unchanged), start no further process, and give `unavailable { guardFailed { check: 5 } }` (Z12).
+- Missing file (MR22): `config` is deleted from a good repo. No process starts, no file is made, and the check fails with 5 under shared and exclusive access; once the file with L4's bytes is back, it passes. In PR3, `recheck()` clears the state the same way.
 - Runs: [U] needs git.
 
 **T-M1-22 A config change during a call can't land; G6 still compares**
 - Verifies: G6, G5 check 5 (held handle, Z31), M1-A2 ("A config changed during a call gives guardFailed afterwards", now prevented by the handle), D2, follow-up 2.
 - Steps: (a) SG `touch-config=update-index:[core] fsmonitor = <marker>` during a write. (b) A session running past its first answer (handle released, HC); the test appends `[core] fsmonitor = <marker>` to `config`; then a write.
-- Expect: (a) SG logs the append refused (access denied); `config` is byte-identical to L4; SEAM-GUARDLOG shows G6's compare after `update-index` and after every other process, each finding no change; the write succeeds; no marker. (b) the append lands (the session read its config at start, so nothing in it changes); the write's first check 5 rewrites `config` with a diagnostics line before any process; no marker. The `configChangedDuringCall` outcome is no longer reachable by any planting a test can do; G6's compare is asserted to run, and T-M1-165 covers a handle svapna can't take (Z37).
+- Expect: (a) SG logs the append refused (access denied); `config` is byte-identical to L4; SEAM-GUARDLOG shows G6's compare after `update-index` and after every other process, each finding no change; the write succeeds; no marker. (b) the append lands (the session read its config at start, so nothing in it changes); the write's first check 5 rewrites `config` with a diagnostics line before any process; no marker. (c) A second hard link to `config`, made while the call runs, is a change: the call gives `guardFailed { check: configChangedDuringCall }` with a diagnostics line, and so does a session at its first answer or its close. T-M1-165 covers a handle svapna can't take (Z37).
 - Runs: [U] needs git.
 
 **T-M1-23 G7: the session form**
@@ -262,7 +269,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-24 G8: Checkout mode's form**
 - Verifies: G8 (environment, arguments, working folder, overrides, `grep` flags, allowed calls, `global_config`), P-S2, V10.
 - Steps: each allowed form against CK: `cat-file -e`, `cat-file --batch-check`, `grep -F -w -q -e <s> <commit> -- <path>`, `rev-parse --verify`, `symbolic-ref`, `for-each-ref`. Then `status`, `fetch`, `log`, `config --get` and `diff` in Checkout mode. Then `grep` with `TR\profile\.gitconfig` holding `grep.lineNumber = true`, once with `global_config: Off` and once `On`.
-- Expect: each allowed call passes GK; `grep` carries `--no-recurse-submodules` and `--no-textconv`; the working folder is an empty folder under H and never CK. Each disallowed subcommand is refused with `notAllowed` before any process (Z11). With `Off` the output has no line numbers; with `On` it has them. SNAP(CK) unchanged.
+- Expect: each allowed call passes GK, whose settings are the shared guard set of issue #187; `grep` carries `--no-recurse-submodules` and `--no-textconv`; the working folder is an empty folder under H and never CK. Each disallowed subcommand is refused with `notAllowed` before any process (Z11). With `Off` the output has no line numbers; with `On` it has them. SNAP(CK) unchanged.
 - Runs: [U] needs git.
 
 **T-M1-25 G8 against K2 case 4: nothing planted runs**
@@ -298,14 +305,15 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-165 svapna can't take the read-only handle**
 - Verifies: G5 check 5 (Z31, Z37: a sharing violation on the handle is tried again up to 3 times, 50 ms apart, then `guardFailed { check: 5 }` with no process).
-- Rows, each on a write, `history` and `gc`, on FC (paused clock, no wall-clock sleep): (a) SEAM-FS gives a sharing violation on the first open of `config`'s handle only, so the second try succeeds; (b) a sharing violation on the first 3 opens; (c) a real helper process holds `config` open with write access and read sharing for the whole call (every open fails); then the helper closes and `recheck()`.
-- Expect: (a) and (b) the call goes on and succeeds, with FC advanced by 50 ms per retry (50 ms for (a), 150 ms for (b)), and the state stays `ok`. (c) four opens, FC advanced by 150 ms, then `unavailable { guardFailed { check: 5 } }` with a diagnostics line; no process starts and nothing is written; after the helper closes, `recheck()` gives `ok` (Z37).
+- The 50 ms waits are real time, not FC's: the runner has no clock to wait on. PR1 runs (a) and (b) as one row, a real process that lets go after 60 ms, and asserts only lower bounds.
+- Rows, each on a write, `history` and `gc`: (a) SEAM-FS gives a sharing violation on the first open of `config`'s handle only, so the second try succeeds; (b) a sharing violation on the first 3 opens; (c) a real helper process holds `config` open with write access and read sharing for the whole call (every open fails); then the helper closes and `recheck()`.
+- Expect: (a) and (b) the call goes on and succeeds, after at least 50 ms per retry, and the state stays `ok`. (c) four opens over at least 150 ms, then `unavailable { guardFailed { check: 5 } }` with a diagnostics line; no process starts and nothing is written; after the helper closes, `recheck()` gives `ok` (Z37).
 - Runs: [U] needs git.
 
 **T-M1-166 The session form has no total output cap**
 - Verifies: G3 (caps on one-shot calls only), G7 (no total cap on a session's stream; stderr drained, last 64 KiB kept) (Z9), E5.
 - Steps: through one session, read 320 distinct node blobs of 60 KiB each (about 19 MiB of stdout in all). Then SG makes the session write 1 MiB to stderr, ending with a line `TAIL-MARK`, while it keeps serving; read another node; then SG makes the session die.
-- Expect: every read returns the right bytes and the session is never killed for its output (one session pid throughout). The 1 MiB of stderr doesn't stall or kill the session; svapna keeps at most the last 65,536 bytes (counting allocator: no buffer above 64 KiB for it), and those end with `TAIL-MARK`. DG holds for whatever of it reaches a diagnostics line.
+- Expect: every read returns the right bytes and the session is never killed for its output (one session pid throughout). The 1 MiB of stderr doesn't stall or kill the session; svapna keeps the last 65,536 bytes, and those end with `TAIL-MARK`. DG holds for whatever of it reaches a diagnostics line.
 - Runs: [U] needs git.
 
 ---
@@ -378,13 +386,14 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-39 Encoding refusals**
 - Verifies: F1 (UTF-8, no BOM, LF only), F2, M1-A5 (encoding).
-- Rows: a BOM before `+++`; CRLF line endings; one CR inside the body; one CR inside a header string; a lone `0xFF` byte; an overlong encoding of `/`; an encoded surrogate; a literal U+0001, U+007F and U+0085 inside a header string; a NUL byte in the body.
-- Expect: each refused as `notCanonical { path }`, with `offset` at the first offending byte where the file can be serialised again, and absent where parsing fails first (invalid UTF-8).
+- Rows: a BOM before `+++`; CRLF line endings; one CR inside the body; one CR inside a header string; a lone `0xFF` byte; an overlong encoding of `/`; an encoded surrogate; a literal U+0001, U+0009, U+007F and U+0085 inside a header string.
+- Expect: each refused as `notCanonical { path }`, with `offset` at the first offending byte where the file can be serialised again to other bytes, and absent otherwise (invalid UTF-8, a BOM, CRLF, a CR in the body).
+- Accepted: a NUL byte and a tab in the body. F8 refuses only a CR there; which text a body may hold is M2's (F9).
 - Runs: [U].
 
 **T-M1-40 `v` is read first**
 - Verifies: F1 (`v` found by a header scan, `newerFormat` whatever else is wrong; in a `v = 1` file `v` is the first line, Z18), R12, M1-A5 (`v = 2`).
-- Rows: `v = 2` in a file that also has a BOM, a CR and an unknown key; `v = 2` on the third header line with keys out of order; `v = 3` in a tombstone; `v = 99999999999999999999`.
+- Rows: `v = 2` in a file that also has a BOM, a CR and an unknown key; `v = 2` on the third header line with keys out of order; `v = 3` in a tombstone; `v = 99999999999999999999`; `v = 2` beside `v = 1`; `v = 2` with no closing `+++`; `v = 2` in a file that starts with a blank line.
 - Expect: `newerFormat { path }` for each.
 - Rows: `v = 0`, `v = -1`, `v = "1"`, `v = 1.0`, `v = 01`, `v = +1`, no `v`; `v = 1` on the second header line after `id` (Z18); the same in a tombstone.
 - Expect: refused as `notCanonical`, never `newerFormat`.
@@ -510,7 +519,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-58 The reader asks by id only**
 - Verifies: E1 (by id only, never a ref name or `<commit>:<path>`), MK1, M0-K K1.6, K1.10.
 - Steps: a scenario of first start, five writes, 20 `read_node`, `read_tree`, an acknowledge and `history`, with SG logging every line written to the session's stdin.
-- Expect: every request line is a 64-hex object id, with only a batch verb allowed before it; no line holds `:`, `/`, `refs`, `^`, `@`, `~` or `HEAD`. One session per repo instance (one pid across the reads).
+- Expect: every request line is a 64-hex object id, with only a batch verb allowed before it; no line holds `:`, `/`, `refs`, `^`, `@`, `~` or `HEAD`. One session for sizes and one for contents per reader (two pids across all the reads).
 - Runs: [U] needs git.
 
 **T-M1-59 Trees are cached per commit id**
@@ -611,8 +620,8 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-72 Per-read limits**
 - Verifies: E5 (100,000 entries, four components, 64 MiB per `read_tree` of an outside commit or per acknowledge, counted as Z8 says), E4 (outline).
-- Rows, each an outside commit on `live`: a tree with exactly 100,000 entries and with 100,001; a tree nested 50 levels deep (K2 `depth.py`'s shape); a commit whose commit, tree and node blob objects total exactly 67,108,864 content bytes, and one more; the exact-budget commit plus 1,000 more listed node-path blobs of 60 KiB that `read_tree` lists but doesn't read; a 256 MiB `junk.bin` and a `user/nodes/x.txt`. Each row also through `acknowledge`.
-- Expect: 100,000 reads; 100,001 gives `tooLarge` with an outline. The reader never requests a subtree below depth 3, and the deeper entry is reported unexpected. The exact budget reads; one byte more gives `tooLarge` with an outline, and SG's session log shows no content request for the object that would pass the budget (its size came from `--batch-check` first, Z8). The listed-but-unread blobs don't count, so that row reads. Acknowledge counts the same way per operation. Blobs outside L2 are never requested.
+- Rows, each an outside commit on `live`: a tree with exactly 100,000 entries and with 100,001; a tree nested 50 levels deep (K2 `depth.py`'s shape); a commit whose commit and tree objects total exactly 67,108,864 content bytes, and one more (`read_tree` fetches no blob, so the trees are wide ones, just under their own cap); in both, 1,000 node-path blobs of 60 KiB that `read_tree` lists but doesn't read; a 256 MiB `junk.bin` and a `user/nodes/x.txt`. Each row also through `acknowledge`.
+- Expect: 100,000 reads; 100,001 gives `tooLarge` with an outline. The reader never requests a subtree below depth 3, and the deeper entry is reported unexpected. The exact budget reads; one byte more gives `tooLarge` with an outline, and SG's session log shows no content request for the object that would pass the budget (its size came from `--batch-check` first, Z8). The listed-but-unread blobs don't count. The same commit over the budget reads whole once it is the trusted one (MR5). Acknowledge counts the same way per operation. Blobs outside L2 are never requested.
 - Runs: [I] heavy, needs git.
 
 **T-M1-176 The 64 MiB budget is for outside commits only**
@@ -624,6 +633,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-73 The hostile outside commit**
 - Verifies: E5, X1, X3, X4, N8, M1-A10 (hostile commit), M0-K K2.5, P-S1.
+- Setup: a commit over the commit cap shows nothing of its tree, so OC-HOSTILE is two commits for the reads: one with the 1 MiB message, and one with the same tree and a short message.
 - Steps: `live` set to OC-HOSTILE; `check_live()`; `read_tree(live)`; `read_blob` of the 256 MiB path; `acknowledge(OC-HOSTILE)`; `revert(OC-HOSTILE)`.
 - Expect: held on detection; `read_tree` returns `tooLarge` or the outline within E5's caps, with both `..` names and the non-L2, symlink-mode and executable entries reported unexpected; acknowledge refuses with `tooLarge` and stays held; revert gives `ok` with `refs/svapna/rejected/1`. The counting allocator stays within T-M1-71's bound. OUT: no file named `outside.md` exists anywhere under TR, and no hostile name is on disk.
 - Runs: [I] heavy, needs git.
@@ -662,7 +672,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-77 `read_live`: loose, packed, absent, and no git process**
 - Verifies: E8 (loose file, packed, a loose file wins, results, zero git processes), MK1, P-K1, M1-A11 (fourth bullet).
 - Steps: `live` loose and `packed-refs` holding an older id for `refs/heads/live`; then the loose file deleted (packed only); then neither.
-- Expect: `At(loose)`, then `At(packed)`, then `Absent` after the retries (T-M1-80). Each `check_live()` adds no line to SG's log, sends exactly one session request (the commit check; none for `Absent`), and makes at most two file reads (SEAM-FS).
+- Expect: `At(loose)`, then `At(packed)`, then `Absent` after the retries (T-M1-80). Once the sessions run, a `check_live()` starts no process. It sends two session requests for a commit not seen before, the size and then the content, which is re-hashed, and one after, the size (none for `Absent`) (MR24). A commit over the 64 KiB cap is `At` with one request each time, its content is never asked for, and it isn't remembered: the commit verified before it still takes one request. It makes at most two file reads per try (SEAM-FS; not automated, there is no such seam).
 - Runs: [U] needs git.
 
 **T-M1-78 `read_live`: everything that is `Foreign`**
@@ -697,8 +707,8 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-83 A transient `missing` for `last` during an outside repack**
 - Verifies: E8 step 3 with E2 (Z3), M0-K K1.3, K1.10.
-- Steps: (a) `live` equals `last`; SG `missing-once=<last>` stands for an outside `git gc` replacing the pack under the session; `check_live()`. (b) `live` equals `last`, and `last`'s commit object is deleted from the store (a real `missing` on both asks). (c) HG moves `live` to a 64-hex id that is not `last` and names no object. (d) `live` equals `last`, and `last`'s loose object is replaced so it reads as a tree.
-- Expect: (a) the session is restarted (two session pids), the id asked once more, and the result is `At(last)`; the state stays `ok`, never `held` and never `unavailable`. (b) after the restart and second ask: `unavailable { corruptObject }` (Z3). (c) `Foreign`, state `held { live: Foreign }`, after one restart and second ask (Z3). (d) `unavailable { corruptObject }` (Z3).
+- Steps: (a) `live` equals `last`; SG `missing-once=<last>` stands for an outside `git gc` replacing the pack under the session; `check_live()`. (b) `live` equals `last`, and `last`'s commit object is deleted from the store (a real `missing` on both asks). (c) HG moves `live` to a 64-hex id that is not `last` and names no object. (d) `live` equals `last`, and `last`'s loose object is replaced so it reads as a tree. (e) The loose commit object at `live`, not seen before, is replaced with another well-formed commit's bytes, once with `live` equal to `last` and once not (MR24).
+- Expect: (a) the session is restarted (two session pids), the id asked once more, and the result is `At(last)`; the state stays `ok`, never `held` and never `unavailable`. (b) after the restart and second ask: `unavailable { corruptObject }` (Z3). (c) `Foreign`, state `held { live: Foreign }`, after one restart and second ask (Z3). (d) `unavailable { corruptObject }` (Z3). (e) `unavailable { corruptObject }` when it is `last`, else `Foreign` with the state unchanged by the read.
 - Runs: [U] needs git.
 
 ---
@@ -1220,7 +1230,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-182 `MemoryReader` can only read**
 - Verifies: I8 (MR15), I3, B3, P-S14.
-- [S] The public methods of `MemoryReader` equal a list in this test: `check_live()` and I3's reads. It has no way to reach `write`, `acknowledge`, `check_outside`, `revert`, `gc`, `recheck` or `start_fresh`, and none that returns a `MemoryRepo`. No source in `svapna-agent` names `MemoryRepo`.
+- [S] The public methods of `MemoryReader` equal a list in this test: `check_live()`, I3's reads and `new_id`; `new`, `stop` and `starts`; and `process_ids`, which only test builds have. It has no way to reach `write`, `acknowledge`, `check_outside`, `revert`, `gc`, `recheck` or `start_fresh`, and none that returns a `MemoryRepo`. No source in `svapna-agent` names `MemoryRepo`.
 - [U] A `MemoryReader` made right after `open` waits for K as `MemoryRepo`'s reads do, gives the same results as they do in `ok`, `held` and `unavailable`, keeps their deadlines, and still works after `recheck()`, `gc()` and `start_fresh()`.
 - [R] Only the daemon's `MemoryHub` holds a `MemoryRepo` (M4).
 - Runs: [U] + [S] + [R] needs git.
@@ -1461,6 +1471,59 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 Not covered here, by design: the checks themselves, the resolver and its staleness (M2); the root slot, the memory tools and task records (M3); the protocol, start-up wiring, `gc` scheduling, `protected` setting and the acknowledge card's diff (M4, M5); purge and whole-commit restore, which V2.4 doesn't have (Q22 (a), Q23 (a), Paril 19 Dec).
 
+## Automation
+
+PR1, 22 Dec, on the runner as built. Two targets in `crates/store/tests`: `m1_git`, with one file per group, and `m1_spy`, the spy git (SG), which `m1_git` finds by name, so build it first when running one target alone. HG is in `m1_git/h.rs`. The Checkout-mode plants come from the i187 fixture builder. The labs are in an `m1` folder below the shared lab root (P1.0 C24.11): `svapna-lab` in cargo's target, or the system temp folder when the target is inside a git work tree, as on CI. `m1` is an empty repo of its own, so git finds no real repo above it.
+
+The runner has no lock, state or clock to wait on, so PR1's cases call it directly: a check's result stands for the `unavailable` state it will give, and `NeedsExclusive` stands for the change from the shared to the exclusive lock.
+
+| Cases | File | In PR1 | Left for |
+| --- | --- | --- | --- |
+| 01, 02 | `plants.rs` | the memory-repo plants PR1 uses, each shown to work with no guard; the source scan. The Checkout-mode plants' control is T-I187-03 and 04 | PR2: `OC-HOSTILE`. The socket guard: PR1 opens none, and the scan covers it |
+| 03, 04, 05 | `clone.rs` | all. GOLD is written from the merge base's source and P2.2; the P2.2 target covers the agent's `CancelToken` and call sites | "PR1 changes no file" is a review item [R]: only the source pins that named the old file changed |
+| 06, 07, 14, 28 | `limits.rs`, `clone.rs` | all | PR3: 28's denied temporary folder (PR1: a missing `memory-tmp`) |
+| 08, 27 | `binary.rs` | all | PR3: the `gitMissing` and `gitTooOld` states |
+| 09 to 13 | `memory.rs` | the six calls of W4, `rev-list` and `gc`, sent through the runner; one golden commit id | PR3: the same through `write` and first start; PR2: E2's retry in 12 |
+| 15 to 19 | `guards.rs` | every row, through `begin`, `check_memory`, a call and a session | PR3 and PR4: through write, acknowledge, revert, `gc`, `recheck` and `open`; the lock's order in 15 |
+| 20 to 22, 164, 165 | `config.rs` | all, 22 (c) and MR22 included | PR3: the lock and `recheck()` parts |
+| 23, 166 | `session.rs` | the form, ids only, the limit, a death mid-object, no total cap | PR2: E3's restart, count and re-hash |
+| 24 to 26 | `checkout.rs` | all | none |
+
+PR2, 22 Dec, on the reads as built. Two targets in `crates/memory/tests`: `m1`, with one file per group, and `m1_read_spy`, the spy git (SG), which `m1` finds by name, so build it first when running one target alone. HG, the lab and the reader's helpers are in `m1/h.rs`; the format fixtures are in `m1/nodes.rs`, with the GOLD files in `m1/gold`, written by hand from the spec. The labs are in cargo's target, under `svapna-lab/m1-read`, which is an empty repo of its own, so git finds no real repo above it.
+
+What stands in for the parts PR2 doesn't have:
+
+- **State.** The test sets the state itself (`StateCell::set`), so "held on detection" and the listener wait for PR3 and PR4. A write, K or `gc` in progress is the test holding `RepoLock::exclusive`.
+- **`check_live()`** is `read_live()`.
+- **Clock.** Deadlines, G7's 10 seconds and E8's 50 ms are real time; those cases assert lower bounds and results, and one attempt of several is enough where a slow machine could miss its moment. Only E3's death window runs on the paused clock.
+- **MR23** changes B7 in PR4: a broken object below a commit that isn't the trusted one will give `unreadable`, with one diagnostics line, and memory stays `ok`. PR2 is tested as built, so T-M1-172's contrasts for an older commit, which expect `corruptObject`, change with PR4's code (`t172_something_broken_below_such_a_commit`).
+- **Allocations.** The workspace allows no `unsafe`, so there is no counting allocator. The cases assert instead that no content request is sent for an object over its cap.
+
+| Cases | File | In PR2 | Waits for |
+| --- | --- | --- | --- |
+| 29, 32 | `layout.rs` | the paths; the refs' names and the zero id | PR3: 32's refs after every case, and the names passed to git |
+| 30, 31 | `layout.rs` | every row as an entry of a commit; the grammar on random paths | PR3: the rows as writes. PR4: acknowledge |
+| 33 | `layout.rs` | L4's bytes after a rewrite by `read_blob`, `read_live` and `history` | PR3: first start |
+| 34 | none | none | PR3: first start |
+| 35 | `layout.rs` | every read: the home and a folder beside it unchanged, and only `cat-file` and `rev-list` started | PR3 and PR4: the operations it names |
+| 36, 37, 46, 48, 53 | `format.rs` | all of 36, 37 and 46; 48 with the draws scripted in `NodeId::draw`, and `new_id` 10,000 times; 53's parse | PR3: 53's writes |
+| 38 to 45, 47, 49 to 52, 54 | `format.rs`, `format_refused.rs`, `statics.rs` | all; a refused node is refused when written to bytes too | PR3: 38's and 52's refusal before a git process |
+| 55, 57 | `tombstones.rs` | all, 57 on a fixture commit | PR3: 57 after 56's delete |
+| 56 | none | none | PR3: writes |
+| 58, 59, 67, 69, 70 | `reads.rs` | the reads | PR3: 58 with a first start and writes. PR4: 58 with an acknowledge |
+| 60, 63 | none | none | PR3: K and the pending probe |
+| 61, 62, 64 to 66, 68 | `faults.rs` | the reads; in 68 both processes count toward the three deaths | PR3: 65's pending row, 61 through the start check. PR4: 62's and 66's acknowledge and revert, 68's stop before `gc` |
+| 71 to 73, 176 | `caps.rs` | the reads; 176 as a trusted commit over the budget read whole | PR3: 176 (a) and (b). PR4: acknowledge and revert, 176 (c) |
+| 74 to 76, 185, 186 | `history.rs` | all, on ranges and svapna's messages made by HG | PR3: the same commits made by `write`. PR4: the same acknowledged by svapna |
+| 77 to 81, 83 | `live.rs` | all as `read_live()` | PR3: 80's write row. PR4: the `held` state, 80's other operations |
+| 82, 173 to 175 | `deadlines.rs` | behind the exclusive lock, behind a held answer, and unavailable | PR3: 82 with a write, 173 inside K8. PR4: 173 and 175 with `gc` |
+| 154 | none | none | PR3: `open` |
+| 155, 182 | `statics.rs` | `svapna-store` and never `svapna-agent`, no crate of its own; the reader's public methods | PR3: `svapna-policy`, 182 beside `MemoryRepo`. PR4: `check_live()` and 182 after its operations |
+| 156 | `layout.rs` | all types; each error PR2 can give comes from a case above | PR3 and PR4: the other errors |
+| 157 | `faults.rs`, `layout.rs` | one line for a change to `unavailable` and one for a config rewrite, with no node text | PR3 and PR4: the other lines |
+| 160 | `faults.rs` | 48 random changes to the repo, then every read | PR3: the state file, `open` and a write. PR4: acknowledge and revert |
+| 172 | `faults.rs` | all, with an id no object has in place of `<old>`; `last`'s own commit is in 83 | PR3: `<old>` after a fresh start, and the write |
+
 ## Spec questions: rulings
 
 Fable ruled on Q1 to Q36 (`E:\svapna-scratch\v2-plans\fable-m1-testq.md`); the planner applied them to the spec in 2dbb6fe as Z1 to Z36. Each Qn here is ruled by Zn. (These Qn are this document's questions. Q9, Q10 and Q11 in T-M1-50, T-M1-51 and T-M1-93 are the deep dive's, decided by Paril on 19 Dec.)
@@ -1534,3 +1597,10 @@ The questions from the de65d96 update, ruled in 00f7e01:
 | --- | --- | --- |
 | Q41 | MR19: a `restore` that removes no tombstone puts exactly one file under `nodes/`, a `root.md` beside it not counting; anything else is `invalidChange`. The trailer stays as MR14 wrote it. | 181 |
 | Q42 | MR20: an entry has an id and a `state`; its time and trailers are there when its commit could be read, so one whose commit is over E5's cap has neither. | 185, 75 |
+
+The PR1 coder's questions, ruled on 22 Dec:
+
+| Q | Ruling | Cases |
+| --- | --- | --- |
+| Clone caps | MR21: Clone mode has no output cap; G3's caps are for Memory and Checkout modes. | 07 |
+| Missing config | MR22: a missing `config` is `guardFailed { check: 5 }` and is never written again. | 21 |
