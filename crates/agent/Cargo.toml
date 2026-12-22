@@ -15,7 +15,7 @@ test-support = ["svapna-winsys/test-support"]
 # One-pass redaction: every occurrence of every value, overlaps included (P2.3 O4).
 aho-corasick = "1.1.5"
 # Temporary file names for edits and writes (P2.4 L8).
-getrandom = "0.4.3"
+getrandom = "0.4.4"
 # Walking folders with git's ignore rules, and gitignore-style globs (P1.4
 # R1, R2, G7, G8).
 ignore = "0.4.35"
