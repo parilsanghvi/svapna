@@ -155,7 +155,7 @@ impl Resolver {
         cancel: &dyn Cancel,
     ) -> Vec<RefState> {
         self.until(Instant::now() + PROJECT_CHECK, cancel)
-            .check_project(project, checkout, commit, refs)
+            .check(project, checkout, commit, refs, false)
     }
 
     /// As [`Resolver::check_project`] for one node's refs, with their symbols searched for (ST5).
@@ -168,11 +168,12 @@ impl Resolver {
         node: &NodeFile,
         cancel: &dyn Cancel,
     ) -> Vec<RefState> {
-        self.until(Instant::now() + NODE_CHECK, cancel).check_node(
+        self.until(Instant::now() + NODE_CHECK, cancel).check(
             project,
             checkout,
             commit,
             &node.code_refs,
+            true,
         )
     }
 }
