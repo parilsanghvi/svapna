@@ -601,8 +601,8 @@ function Get-RealBase([string]$BaseSha, [string]$HeadSha, [string[]]$Parents) {
     return @{ Sha = $p[0]; Why = "HEAD^1: HEAD is GitHub's merge of the pull request head $(& $short $HeadSha) into $(& $short $p[0]), the base it was merged with (C24.17)" }
 }
 
-# C24.18, C24.21: problems with the helper and scanner lists and the ts-rs exports, from $Sources (repo-relative .rs path -> text).
-function Get-TestMapRuleProblems($Crates, $Sources, $Helpers, $Scanners) {
+# C24.18, C24.21, C24.22: problems with the helper and scanner lists, the ts-rs exports and the daily tests' files, from $Sources (repo-relative .rs path -> text).
+function Get-TestMapRuleProblems($Crates, $Sources, $Helpers, $Scanners, $Daily = @{}) {
     $problems = New-Object System.Collections.Generic.List[string]
     $testsOf = @{}
     foreach ($c in @($Crates)) { $testsOf[$c.Name] = @($c.Targets | Where-Object { $_.Kinds -ccontains 'test' } | ForEach-Object { $_.Name }) }
@@ -611,6 +611,9 @@ function Get-TestMapRuleProblems($Crates, $Sources, $Helpers, $Scanners) {
     }
     foreach ($crate in @($Scanners.Keys | Sort-Object)) {
         foreach ($t in @($Scanners[$crate].Keys | Sort-Object)) { if (-not $testsOf.ContainsKey($crate) -or $testsOf[$crate] -cnotcontains $t) { $problems.Add("the scanner list names $crate/$t, which is no test target") } }
+    }
+    foreach ($pair in @($Daily.Keys | Sort-Object)) {
+        foreach ($file in @($Daily[$pair] | ForEach-Object { $_.File } | Sort-Object -Unique)) { if (-not $Sources.ContainsKey($file)) { $problems.Add("the daily tests of $pair name the file $file, which does not exist (C24.22)") } }
     }
     foreach ($path in @($Sources.Keys | Sort-Object)) {
         $text = [string]$Sources[$path]
@@ -642,10 +645,10 @@ function Test-TestMapRules {
         $full = Join-Path $root $p
         if (Test-Path -LiteralPath $full -PathType Leaf) { $sources[$p] = [System.IO.File]::ReadAllText($full) }
     }
-    $problems = @(Get-TestMapRuleProblems $all $sources $helperTargets $scannerTargets)
+    $problems = @(Get-TestMapRuleProblems $all $sources $helperTargets $scannerTargets $dailyTests)
     if ($problems.Count -gt 0) {
         $problems | ForEach-Object { Write-Host "  $_" }
-        Stop-Ci 'the test-map rules failed (C24.18, C24.21).'
+        Stop-Ci 'the test-map rules failed (C24.18, C24.21, C24.22).'
     }
     Write-Host "test-map rules: OK ($($sources.Count) Rust files)."
 }
@@ -919,7 +922,7 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null) {
         # C24.3a: the lint policy and static checks read source as text.
         if ($r.FormatOnly -eq 'comments') { & $want 'Fmt' "comment-only change: $p"; & $want 'Lint' "comment-only change: $p"; continue }
         if ($r.FormatOnly -eq 'prettier') { & $want 'Prettier' "formatting-only change: $p"; continue }
-        # C24.18 (Paril, 11 Dec): formatting-only and comment-only changes select no scanner; the weekly run covers them.
+        # C24.18 (Paril, 11 Dec): formatting-only and comment-only changes select no scanner; the daily full run covers them.
         $scan = @(Get-ScannerPairs $p $scanners)
         if ($scan.Count -gt 0) { $pairs += $scan; & $want 'Rust' "file a scanner test reads: $p" }
         switch ($r.Class) {
@@ -1088,10 +1091,80 @@ function Select-Step($Plan, [string]$Key, [string]$Label) {
 
 # ------------------------------------------------------- test runs (C24.12)
 
-# C24.12: test targets that run weekly, by crate, and the paths whose change brings them back in changed mode.
-$weeklyTier = @{
+# C24.12: test targets that run daily, by crate, and the paths whose change brings them back in changed mode.
+$dailyTier = @{
     'svapna-agent' = @{ Targets = @('p2_2', 'p2_8'); Covered = @('crates/agent/src/workspace/', 'crates/agent/tests/p2_2/', 'crates/agent/tests/p2_8/', 'crates/agent/tests/p1_4/fixture.rs') }
     'svapna-daemon' = @{ Targets = @('p2_5'); Covered = @('crates/daemon/', 'crates/agent/tests/p1_4/fixture.rs') }
+}
+
+# C24.22: single tests that run only in full mode, by 'crate/target', each with the file that defines it.
+$dailyTests = @{
+    'svapna-agent/p1_4' = @(
+        @{ Name = 'perf_fsinfo::perf70_tag_query_only_for_reparse_points'; File = 'crates/agent/tests/p1_4/perf_fsinfo.rs' }
+        @{ Name = 'perf_search::perf79_relative_path_only_on_match'; File = 'crates/agent/tests/p1_4/perf_search.rs' }
+    )
+    'svapna-agent/p2_2' = @(
+        @{ Name = 'j_perf::perf14_exec_path_timeout'; File = 'crates/agent/tests/p2_2/j_perf.rs' }
+        @{ Name = 'j_perf::perf14_store_timeout'; File = 'crates/agent/tests/p2_2/j_perf.rs' }
+        @{ Name = 'j_perf::perf14_workspace_timeout'; File = 'crates/agent/tests/p2_2/j_perf.rs' }
+        @{ Name = 'j_perf::perf15_cancel_latency'; File = 'crates/agent/tests/p2_2/j_perf.rs' }
+        @{ Name = 'j_perf::perf16_large_output_drains'; File = 'crates/agent/tests/p2_2/j_perf.rs' }
+        @{ Name = 'j_perf::perf17_exec_path_runs_once'; File = 'crates/agent/tests/p2_2/j_perf.rs' }
+        @{ Name = 'perf_copy::seams::perf94_endless_growth_hits_the_deadline'; File = 'crates/agent/tests/p2_2/perf_copy.rs' }
+        @{ Name = 'perf_copy::seams::perf97_cancel_mid_copy'; File = 'crates/agent/tests/p2_2/perf_copy.rs' }
+        @{ Name = 'perf_copy::seams::perf98_deadline_mid_copy'; File = 'crates/agent/tests/p2_2/perf_copy.rs' }
+        @{ Name = 'perf_dirs::perf111_a'; File = 'crates/agent/tests/p2_2/perf_dirs.rs' }
+        @{ Name = 'perf_dirs::perf111_b_many_in_existing_folder'; File = 'crates/agent/tests/p2_2/perf_dirs.rs' }
+        @{ Name = 'perf_dirs::seams::perf112_one_create_per_distinct_parent'; File = 'crates/agent/tests/p2_2/perf_dirs.rs' }
+        @{ Name = 'perf_status::perf89_h'; File = 'crates/agent/tests/p2_2/perf_status.rs' }
+        @{ Name = 'perf_status::seams::perf90_listings_and_metadata_counts'; File = 'crates/agent/tests/p2_2/perf_status.rs' }
+        @{ Name = 'perf_status::seams::perf91_failed_listing_once'; File = 'crates/agent/tests/p2_2/perf_status.rs' }
+        @{ Name = 'perf_status::seams::perf92_exact_parent_key'; File = 'crates/agent/tests/p2_2/perf_status.rs' }
+        @{ Name = 'perf_walk::seams::perf84_matcher_before_entries_and_subfolders'; File = 'crates/agent/tests/p2_2/perf_walk.rs' }
+        @{ Name = 'perf_walk::seams::perf85_no_gitignore_no_probe'; File = 'crates/agent/tests/p2_2/perf_walk.rs' }
+        @{ Name = 'perf_walk::seams::perf85_probes_only_where_listed'; File = 'crates/agent/tests/p2_2/perf_walk.rs' }
+        @{ Name = 'perf_walk::seams::perf86_one_listing_alive_in_a_deep_tree'; File = 'crates/agent/tests/p2_2/perf_walk.rs' }
+    )
+    'svapna-agent/p2_3' = @(
+        @{ Name = 'i_perf::perf17_exec_path_only_without_registry_install'; File = 'crates/agent/tests/p2_3/i_perf.rs' }
+        @{ Name = 'i_perf::perf18_live_detection_skips_exec_path'; File = 'crates/agent/tests/p2_3/i_perf.rs' }
+    )
+    'svapna-agent/perf_same' = @(
+        @{ Name = 'rows::perf22_config_rows'; File = 'crates/agent/tests/perf_same/rows.rs' }
+        @{ Name = 'rows::perf23_config_read_fails'; File = 'crates/agent/tests/perf_same/rows.rs' }
+        @{ Name = 'rows::perf24_object_format_and_base'; File = 'crates/agent/tests/perf_same/rows.rs' }
+        @{ Name = 'rows::perf25_shared_diff'; File = 'crates/agent/tests/perf_same/rows.rs' }
+        @{ Name = 'rows::perf26_one_hash_object'; File = 'crates/agent/tests/perf_same/rows.rs' }
+        @{ Name = 'rows::perf27_batched_commit_check'; File = 'crates/agent/tests/perf_same/rows.rs' }
+        @{ Name = 'rows::perf28_version_once_per_operation'; File = 'crates/agent/tests/perf_same/rows.rs' }
+        @{ Name = 'rows::perf29_calls_per_close'; File = 'crates/agent/tests/perf_same/rows.rs' }
+    )
+    'svapna-daemon/perf_log' = @(
+        @{ Name = 'a_workspace::perf01_prepare_line'; File = 'crates/daemon/tests/perf_log/a_workspace.rs' }
+        @{ Name = 'a_workspace::perf02_close_lines'; File = 'crates/daemon/tests/perf_log/a_workspace.rs' }
+        @{ Name = 'a_workspace::perf03_git_calls_edges'; File = 'crates/daemon/tests/perf_log/a_workspace.rs' }
+        @{ Name = 'b_probe::perf04_probe_line'; File = 'crates/daemon/tests/perf_log/b_probe.rs' }
+        @{ Name = 'c_model::perf06_fields_and_times'; File = 'crates/daemon/tests/perf_log/c_model.rs' }
+        @{ Name = 'c_model::perf07_retries_and_edges'; File = 'crates/daemon/tests/perf_log/c_model.rs' }
+        @{ Name = 'c_model::perf08_one_line_per_call'; File = 'crates/daemon/tests/perf_log/c_model.rs' }
+        @{ Name = 'd_session::perf09_session_lines'; File = 'crates/daemon/tests/perf_log/d_session.rs' }
+    )
+    'svapna-daemon/perf_z5_seams' = @(
+        @{ Name = 'perf50_list_does_not_read_the_transcript'; File = 'crates/daemon/tests/perf_z5_seams.rs' }
+    )
+    'svapna-ipc/perf_buffer' = @(
+        @{ Name = 'perf64_buffer_stays_bounded'; File = 'crates/ipc/tests/perf_buffer.rs' }
+        @{ Name = 'perf64_stalled_reader_does_not_grow_the_buffer'; File = 'crates/ipc/tests/perf_buffer.rs' }
+    )
+    'svapna-store/p1_2' = @(
+        @{ Name = 'perf_probe::perf33_spawns_per_probe'; File = 'crates/store/tests/p1_2/perf_probe.rs' }
+        @{ Name = 'perf_stream::perf44_marked_file_is_not_reparsed'; File = 'crates/store/tests/p1_2/perf_stream.rs' }
+    )
+    'svapna-winsys/perf_spawn' = @(
+        @{ Name = 'perf11_in_job_from_the_start'; File = 'crates/winsys/tests/perf_spawn.rs' }
+        @{ Name = 'perf13_returns_at_exit'; File = 'crates/winsys/tests/perf_spawn.rs' }
+        @{ Name = 'perf13_cancel_and_deadline'; File = 'crates/winsys/tests/perf_spawn.rs' }
+    )
 }
 
 # C24.18: test targets that other tests find by name at run time; a change in their tree counts as a change to their crate.
@@ -1113,26 +1186,51 @@ $scannerTargets = @{
     }
 }
 
-# C24.12: stops the run when a weekly-tier name matches no test target of its crate.
-function Test-WeeklyTierNames($Crates) {
-    foreach ($name in @($weeklyTier.Keys | Sort-Object)) {
+# C24.12: stops the run when a daily-tier name matches no test target of its crate.
+function Test-DailyTierNames($Crates) {
+    foreach ($name in @($dailyTier.Keys | Sort-Object)) {
         $c = @($Crates | Where-Object { $_.Name -ceq $name }) | Select-Object -First 1
         $tests = @()
         if ($null -ne $c -and $c.ContainsKey('Targets')) { $tests = @($c.Targets | Where-Object { $_.Kinds -ccontains 'test' } | ForEach-Object { $_.Name }) }
-        $bad = @($weeklyTier[$name].Targets | Where-Object { $tests -cnotcontains $_ })
-        if ($null -eq $c -or $bad.Count -gt 0) { Stop-Ci "the weekly tier in scripts/ci.ps1 names test targets that $name does not have: $($bad -join ', ') (C24.12)." }
+        $bad = @($dailyTier[$name].Targets | Where-Object { $tests -cnotcontains $_ })
+        if ($null -eq $c -or $bad.Count -gt 0) { Stop-Ci "the daily tier in scripts/ci.ps1 names test targets that $name does not have: $($bad -join ', ') (C24.12)." }
     }
 }
 
-# C24.12: the weekly-tier targets $Name leaves out; none in full mode, with SVAPNA_TESTS_FULL=1, when the changed paths are unknown, or when a covered path changed.
+# C24.12: the daily-tier targets $Name leaves out; none in full mode, with SVAPNA_TESTS_FULL=1, when the changed paths are unknown, or when a covered path changed.
 function Get-TierOut([string]$Name, $Paths) {
     if ($Mode -ne 'changed') { return @() }
     if ($env:SVAPNA_TESTS_FULL -eq '1') { return @() }
-    if ($null -eq $Paths -or -not $weeklyTier.ContainsKey($Name)) { return @() }
+    if ($null -eq $Paths -or -not $dailyTier.ContainsKey($Name)) { return @() }
     foreach ($p in @($Paths)) {
-        foreach ($d in @($weeklyTier[$Name].Covered)) { if ([string]$p -and ([string]$p).StartsWith($d, [System.StringComparison]::OrdinalIgnoreCase)) { return @() } }
+        foreach ($d in @($dailyTier[$Name].Covered)) { if ([string]$p -and ([string]$p).StartsWith($d, [System.StringComparison]::OrdinalIgnoreCase)) { return @() } }
     }
-    return @($weeklyTier[$Name].Targets | Sort-Object)
+    return @($dailyTier[$Name].Targets | Sort-Object)
+}
+
+# C24.22: the daily tests $Pair skips; none in full mode, with SVAPNA_TESTS_FULL=1, when the changed paths are unknown, or for a test whose file changed.
+function Get-DailySkips([string]$Pair, $Paths) {
+    if ($Mode -ne 'changed') { return @() }
+    if ($env:SVAPNA_TESTS_FULL -eq '1') { return @() }
+    if ($null -eq $Paths -or -not $dailyTests.ContainsKey($Pair)) { return @() }
+    return @($dailyTests[$Pair] | Where-Object { @($Paths) -notcontains $_.File } | ForEach-Object { $_.Name })
+}
+
+# C24.22: the tests the binary of $Pair lists, run from its crate's folder; stops the run when the call fails or lists none.
+function Get-ListedTests([string]$Pair, [string]$Exe, [string]$Dir) {
+    $global:LASTEXITCODE = 0
+    $ErrorActionPreference = 'Continue'
+    $errorsBefore = $global:Error.Count
+    Set-Location -LiteralPath $Dir
+    $out = @(& $Exe --list --format terse)
+    $code = $LASTEXITCODE
+    Set-Location -LiteralPath $root
+    if ($code -eq 0 -and @($global:Error | Select-Object -First ([Math]::Max(0, $global:Error.Count - $errorsBefore)) | Where-Object { $_.Exception -is [System.Management.Automation.CommandNotFoundException] }).Count -gt 0) { $code = 1 }
+    $ErrorActionPreference = 'Stop'
+    if ($code -ne 0) { Stop-Ci "the test list of $Pair failed (exit code $code), so its daily tests cannot be checked (C24.22)." }
+    $names = @($out | ForEach-Object { ([string]$_).TrimEnd() } | Where-Object { $_.EndsWith(': test', [System.StringComparison]::Ordinal) } | ForEach-Object { $_.Substring(0, $_.Length - 6) })
+    if ($names.Count -eq 0) { Stop-Ci "the test list of $Pair holds no test, so its daily tests cannot be checked (C24.22)." }
+    return $names
 }
 
 # C24.20: the targets cargo test runs for a crate: library, binaries and integration tests with test = true and no required features.
@@ -1148,14 +1246,14 @@ function Get-TestableTargets($Crate) {
         })
 }
 
-# C24.20: @{ Run = 'crate/target' pairs to run; Out = pairs the weekly tier leaves out; Args = the one cargo test --no-run; Error }.
-function Get-TestRun($Crates, [string[]]$Whole, [string[]]$Pairs, $Paths) {
+# C24.20, C24.22: @{ Run = 'crate/target' pairs to run; Out = pairs the daily tier leaves out; Skip = pair -> the daily tests it skips; Args = the one cargo test --no-run; Error }.
+function Get-TestRun($Crates, [string[]]$Whole, [string[]]$Pairs, $Paths, $DailyPaths) {
     $libKinds = @('lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro')
     $byName = @{}
     foreach ($c in @($Crates)) { $byName[$c.Name] = $c }
     $want = New-Object System.Collections.Generic.List[object]
     foreach ($n in @($Whole | Where-Object { $_ } | Sort-Object -Unique)) {
-        if (-not $byName.ContainsKey($n)) { return @{ Run = @(); Out = @(); Args = @(); Error = "the selected crate $n is not a workspace member" } }
+        if (-not $byName.ContainsKey($n)) { return @{ Run = @(); Out = @(); Skip = @{}; Args = @(); Error = "the selected crate $n is not a workspace member" } }
         foreach ($t in @(Get-TestableTargets $byName[$n])) { $want.Add(@{ Crate = $n; Target = $t.Name; Kinds = @($t.Kinds); Whole = $true }) }
     }
     foreach ($pair in @($Pairs | Where-Object { $_ } | Sort-Object -Unique)) {
@@ -1163,7 +1261,7 @@ function Get-TestRun($Crates, [string[]]$Whole, [string[]]$Pairs, $Paths) {
         if (@($Whole) -ccontains $crate) { continue }
         $t = $null
         if ($byName.ContainsKey($crate)) { $t = @(Get-TestableTargets $byName[$crate] | Where-Object { $_.Name -ceq $target -and $_.Kinds -ccontains 'test' }) | Select-Object -First 1 }
-        if ($null -eq $t) { return @{ Run = @(); Out = @(); Args = @(); Error = "the selected pair $pair is no integration test target that cargo test runs" } }
+        if ($null -eq $t) { return @{ Run = @(); Out = @(); Skip = @{}; Args = @(); Error = "the selected pair $pair is no integration test target that cargo test runs" } }
         $want.Add(@{ Crate = $crate; Target = $target; Kinds = @($t.Kinds); Whole = $false })
     }
     $run = @()
@@ -1173,9 +1271,11 @@ function Get-TestRun($Crates, [string[]]$Whole, [string[]]$Pairs, $Paths) {
         if ($w.Kinds -ccontains 'test' -and @(Get-TierOut $w.Crate $Paths) -ccontains $w.Target) { $out += $key; continue }
         $run += $key
     }
-    # C24.20 (Paril, 11 Dec): the whole workspace, so dependency features match the weekly cache and every helper binary is current.
+    $skip = @{}
+    foreach ($key in @($run | Sort-Object -Unique)) { if ($dailyTests.ContainsKey($key)) { $skip[$key] = @(Get-DailySkips $key $DailyPaths) } }
+    # C24.20 (Paril, 11 Dec): the whole workspace, so dependency features match the cache of the full run and every helper binary is current.
     $cargoArgs = @('test', '--no-run', '--workspace', '--locked', '--message-format=json-render-diagnostics')
-    return @{ Run = @($run | Sort-Object -Unique); Out = @($out | Sort-Object -Unique); Args = $cargoArgs; Error = '' }
+    return @{ Run = @($run | Sort-Object -Unique); Out = @($out | Sort-Object -Unique); Skip = $skip; Args = $cargoArgs; Error = '' }
 }
 
 # C24.20: the test executables in cargo's JSON messages, in cargo's order: @{ Crate; Target; Exe } for each workspace crate's test-profile artifact.
@@ -1415,11 +1515,11 @@ Set-Location -LiteralPath $root
 # C13: ordinary test runs never write ts-rs output into the tree.
 $env:TS_RS_EXPORT_DIR = Join-Path $root 'target/ts-rs-scratch'
 
-# Launcher L13, LC3: run after a passing full run; the installer is built and installed for real only when launcher files changed since -Base, the last passing weekly full run's commit.
+# Launcher L13, LC3: run after a passing full run; the installer is built and installed for real only when launcher files changed since -Base, the last passing scheduled full run's commit.
 if ($Mode -eq 'launcher') {
     $paths = $null
     $why = ''
-    if (-not $Base) { $why = 'fail closed: no passing weekly full run to compare with' }
+    if (-not $Base) { $why = 'fail closed: no passing scheduled full run to compare with' }
     else {
         $rev = Invoke-NativeUtf8 'git' @('rev-parse', '--verify', '--quiet', "$Base^{commit}")
         if ($rev.Code -ne 0) { $why = "fail closed: the baseline commit '$Base' is not available" }
@@ -1679,25 +1779,34 @@ elseif (Select-Step $plan 'rust' 'cargo test') {
     $testPaths = if ($fullWhy) { $null } else { @($records | Where-Object { -not $_.FormatOnly } | ForEach-Object { $_.Path }) }
     $allCrates = $crates
     if ($null -eq $allCrates) { $allCrates = Get-WorkspaceCrates }
-    if ($null -ne $allCrates) { Test-WeeklyTierNames $allCrates }
+    if ($null -ne $allCrates) { Test-DailyTierNames $allCrates }
+    # C24.22, Q49, Q50: the daily tests skip nothing when the changed paths are unknown, cargo metadata failed or a file is unclassified.
+    $dailyPaths = if ($null -eq $testPaths -or $null -eq $crates -or @($records | Where-Object { $_.Class -eq 'unclassified' }).Count -gt 0) { $null } else { $testPaths }
     $script:stepWhy = $plan['testWhy']
-    if ($Mode -ne 'changed' -or $null -eq $allCrates) { Invoke-Step 'cargo test' { & cargo test --workspace --locked } }
+    if ($Mode -eq 'full') {
+        # C24.23: full strength for this step only, then the earlier value back, unset included.
+        $savedTestsFull = $env:SVAPNA_TESTS_FULL
+        $env:SVAPNA_TESTS_FULL = '1'
+        try { Invoke-Step 'cargo test' { & cargo test --workspace --locked --no-fail-fast } }
+        finally { $env:SVAPNA_TESTS_FULL = $savedTestsFull }
+    }
+    elseif ($Mode -ne 'changed' -or $null -eq $allCrates) { Invoke-Step 'cargo test' { & cargo test --workspace --locked } }
     else {
         # C24.20: one build, then only the selected test binaries, each from its crate's folder as cargo test runs it.
         $whole = $testCrates
         if ($whole.Count -eq 0 -and $testPairs.Count -eq 0) { $whole = @($allCrates | ForEach-Object { $_.Name }) }
-        $testRun = Get-TestRun $allCrates $whole $testPairs $testPaths
+        $testRun = Get-TestRun $allCrates $whole $testPairs $testPaths $dailyPaths
         if ($testRun.Error) { Stop-Ci "$($testRun.Error) (C24.20)." }
         foreach ($group in @($testRun.Out | Group-Object { ($_ -split '/', 2)[0] })) {
             $left = @($group.Group | ForEach-Object { ($_ -split '/', 2)[1] }) -join ', '
             Write-Host ''
-            Write-Host "--- skipped: cargo test ($($group.Name): $left) (weekly tier, C24.12)"
-            Add-StepLog "cargo test ($($group.Name): $left)" 'skipped' $null 'weekly tier: runs in the weekly full run (C24.12)'
+            Write-Host "--- skipped: cargo test ($($group.Name): $left) (daily tier, C24.12)"
+            Add-StepLog "cargo test ($($group.Name): $left)" 'skipped' $null 'daily tier: runs in the daily full run (C24.12)'
         }
         if (@($testRun.Run).Count -eq 0) {
             Write-Host ''
-            Write-Host '--- skipped: cargo test (every selected test target is in the weekly tier)'
-            Add-StepLog 'cargo test' 'skipped' $null 'every selected test target is in the weekly tier (C24.12)'
+            Write-Host '--- skipped: cargo test (every selected test target is in the daily tier)'
+            Add-StepLog 'cargo test' 'skipped' $null 'every selected test target is in the daily tier (C24.12)'
         }
         else {
             $buildArgs = @($testRun.Args)
@@ -1723,10 +1832,29 @@ elseif (Select-Step $plan 'rust' 'cargo test') {
                 $exePath = $exe.Exe
                 $env:CARGO_MANIFEST_DIR = $crateDir
                 $env:CARGO_PKG_NAME = $exe.Crate
+                $skipArgs = @()
+                if ($testRun.Skip.ContainsKey($pair)) {
+                    $listed = @(Get-ListedTests $pair $exePath $crateDir)
+                    $daily = @($dailyTests[$pair] | ForEach-Object { $_.Name })
+                    $absent = @($daily | Where-Object { $listed -cnotcontains $_ })
+                    if ($absent.Count -gt 0) { Stop-Ci "$pair does not list the daily tests $($absent -join ', ') that scripts/ci.ps1 names (C24.22)." }
+                    $skipNames = @($testRun.Skip[$pair])
+                    if ($skipNames.Count -gt 0) { $skipArgs = @('--exact') + @($skipNames | ForEach-Object { '--skip'; $_ }) }
+                    $kept = $daily.Count - $skipNames.Count
+                    $why = "$($skipNames.Count) of its $($daily.Count) daily tests skipped; they run in the daily full run (C24.22)"
+                    if ($kept -gt 0) {
+                        $keptWhy = if ($null -eq $dailyPaths) { 'the changed paths are unknown' } elseif (@($dailyTests[$pair] | Where-Object { @($dailyPaths) -contains $_.File }).Count -eq $kept) { 'the change touches their files' } else { 'SVAPNA_TESTS_FULL is 1' }
+                        $why = "$why; $kept run: $keptWhy"
+                    }
+                    if (@($listed | Where-Object { $skipNames -cnotcontains $_ }).Count -eq 0) { $why = "ran none: all its $($listed.Count) tests are daily tests, which run in the daily full run (C24.22)" }
+                    Write-Host ''
+                    Write-Host "--- daily tests ($pair): $why"
+                    Add-StepLog "daily tests ($pair)" "$($skipNames.Count) skipped" $null $why
+                }
                 $script:stepWhy = "selected test target (C24.20)"
                 Invoke-Step "test $pair" {
                     Set-Location -LiteralPath $crateDir
-                    & $exePath
+                    & $exePath @skipArgs
                 }
                 Set-Location -LiteralPath $root
             }
@@ -1752,7 +1880,7 @@ elseif (Select-Step $plan 'app' 'tauri build --debug --no-bundle') {
     Invoke-Step 'tauri build --debug --no-bundle' { & pnpm --dir app exec tauri build --debug --no-bundle '--' --locked }
 }
 
-# C24.4b: a full run reports that the builds and tests passed before the dependency checks, so the weekly or manual run can still save its caches.
+# C24.4b: a full run reports that the builds and tests passed before the dependency checks, so the daily or manual run can still save its caches.
 if ($Mode -eq 'full' -and $env:GITHUB_OUTPUT) { [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "build_ok=true`n") }
 
 # 10. Dependency checks, after the builds (C24.4b); cargo deny with devtools on so the dev-only tools' dependencies are checked too.

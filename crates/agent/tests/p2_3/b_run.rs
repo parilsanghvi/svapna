@@ -894,10 +894,10 @@ fn t22_console_reader_times_out() {
         );
         let took = started.elapsed();
         assert!(r.timed_out, "{cmd}: {}", r.model_text);
-        assert!(
-            took >= Duration::from_millis(1900) && took < Duration::from_secs(4),
-            "{took:?}"
-        );
+        assert!(took >= Duration::from_millis(1900), "{took:?}");
+        if h::full() {
+            assert!(took < Duration::from_secs(4), "{took:?}");
+        }
         assert!(
             r.model_text
                 .contains("If it was waiting for input, it can't get any here.")
@@ -1135,7 +1135,9 @@ fn t30_concurrent_runs() {
             let took = started.elapsed();
             stop.store(true, std::sync::atomic::Ordering::SeqCst);
             assert_eq!(r.log_text, "a\n", "iteration {i}");
-            assert!(took < Duration::from_secs(4), "iteration {i}: {took:?}");
+            if h::full() {
+                assert!(took < Duration::from_secs(4), "iteration {i}: {took:?}");
+            }
             assert!(slow.join().expect("slow").stopped);
         });
     }
