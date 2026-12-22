@@ -1,0 +1,4 @@
+<memory-node id="5b1n0wqe" kind="projectPointer" scope="project">
+Title: Snapshot helpers
+Summary: Where the snapshot helpers live.
+</memory-node>

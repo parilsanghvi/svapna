@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::time::Instant;
 
-use svapna_store::git::modes::GuardedCall;
+use svapna_store::git::modes::{GitError, GuardedCall};
 use svapna_store::layout::memory_git_dir;
 use svapna_store::memory_state::Pending;
 use svapna_store::remove_whole_file;
@@ -14,8 +14,9 @@ use crate::check::{Problem, TreeView, View, WriteInputs, check_outside};
 use crate::error::{MemoryError, Unreadable};
 use crate::ids::{CommitId, Hash};
 use crate::layout::{KEPT_REFS, LIVE_REF, MemoryPath, REJECTED_REFS, ZERO_ID};
+use crate::lock::Hold;
 use crate::operation::{Core, Held, Step, odd, printed_id};
-use crate::read::{Named, Subject, Tree, Under, loose_live};
+use crate::read::{MAX_REWRITES, Named, Subject, Tree, Under, loose_live};
 use crate::repo::MemoryRepo;
 use crate::state::{LiveRef, RepoState};
 use crate::trailers::{Action, Actor, Trailers, in_order};
@@ -133,8 +134,9 @@ impl Core {
             let subject = Subject::trusted(reader, last, under);
             View::new(base.files.clone(), subject)
         });
-        let old = old.as_ref().map(|view| view as &dyn TreeView);
-        let problems = check_outside(&tree, subject, old, inputs, &*self.hook)?;
+        let seen = old.as_ref().map(|view| view as &dyn TreeView);
+        let problems = check_outside(&tree, subject, seen, inputs, &*self.hook)?;
+        old.as_ref().map_or(Ok(()), View::finished)?;
         reader.state.trusted()?;
         Ok(Judged {
             root,
@@ -152,21 +154,47 @@ impl Core {
         deadline: Instant,
     ) -> Result<Vec<Problem>, MemoryError> {
         let reader = &self.reader;
-        let live = reader.read_live(deadline)?;
+        reader.ready(deadline)?;
+        for _ in 0..=MAX_REWRITES {
+            reader.state.trusted()?;
+            let hold = reader.lock.shared(deadline).ok_or(MemoryError::DEADLINE)?;
+            let hold = Hold::Shared(hold);
+            if let Some(live) = reader.live_under(&hold, deadline)? {
+                match self.check_shown(live, (shown, shown_last), inputs, hold, deadline) {
+                    Err(MemoryError::Git(GitError::NeedsExclusive)) => {}
+                    checked => return checked,
+                }
+            } else {
+                drop(hold);
+            }
+            reader.rewrite_config(deadline)?;
+        }
+        Err(reader.git_failed(GitError::NeedsExclusive))
+    }
+
+    /// Checks what `live` holds under one shared hold, so nothing moves it meanwhile but the world outside (X3a, W3).
+    fn check_shown(
+        &self,
+        live: LiveRef,
+        (shown, shown_last): (LiveRef, Option<CommitId>),
+        inputs: &WriteInputs,
+        hold: Hold,
+        deadline: Instant,
+    ) -> Result<Vec<Problem>, MemoryError> {
+        let reader = &self.reader;
         let before = reader.state.get();
         let RepoState::Held { last, .. } = before else {
             reader.state.trusted()?;
             return Err(MemoryError::NotHeld);
         };
         as_shown((live, last), shown, shown_last)?;
-        let under = Under {
-            hold: None,
-            deadline,
-        };
+        let under = Under { hold, deadline };
         let judged = commit_at(live).and_then(|live| self.judge(live, last, inputs, &under));
         if matches!(
             judged,
-            Err(MemoryError::NotNow { .. } | MemoryError::Unavailable { .. })
+            Err(MemoryError::NotNow { .. }
+                | MemoryError::Unavailable { .. }
+                | MemoryError::Git(GitError::NeedsExclusive))
         ) {
             return judged.map(|judged| judged.problems);
         }
@@ -307,8 +335,19 @@ impl Held<'_> {
                     state.saw(live);
                 }
                 let error = self.core.reader.git_failed(error);
+                let unmoved = |live| match live {
+                    LiveRef::At(id) => id.to_string() == old,
+                    LiveRef::Absent => old == ZERO_ID,
+                    LiveRef::Foreign => true,
+                };
                 return match live {
                     Ok(LiveRef::At(id)) if id == last => Ok(()),
+                    Ok(live) if !unmoved(live) && state.trusted().is_ok() => {
+                        Err(MemoryError::Held {
+                            live,
+                            last: Some(last),
+                        })
+                    }
                     _ => Err(error),
                 };
             }

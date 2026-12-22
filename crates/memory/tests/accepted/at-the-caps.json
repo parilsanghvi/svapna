@@ -1,0 +1,249 @@
+{
+  "files": {
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/a0000000.md": "+++\nv = 1\nid = \"a0000000\"\ntitle = \"a0000000tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\"\nopenWhen = \"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"\nlinks = [{ to = \"n000000h\", rel = \"open\" }, { to = \"n000000g\", rel = \"open\" }]\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/a0000001.md": "+++\nv = 1\nid = \"a0000001\"\ntitle = \"a0000001tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\"\nopenWhen = \"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"\nlinks = []\ncodeRefs = [{ path = \"src/0.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/1.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/2.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/3.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/4.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/5.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/6.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/7.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/8.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp\", symbol = \"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\", branch = \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", commit = \"0123456789abcdef0123456789abcdef01234567\" }]\npinned = false\nprotected = false\nimmune = false\nauthor = \"dream\"\nmodel = \"mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\"\ndreamLogic = \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n[[evidence]]\ndate = \"2026-12-17\"\nhash = \"1111111111111111111111111111111111111111111111111111111111111111\"\nsource = \"userTyped\"\nproject = \"3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c\"\nsnippet = \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"\n[[evidence]]\ndate = \"2026-12-17\"\nhash = \"1111111111111111111111111111111111111111111111111111111111111111\"\nsource = \"userTyped\"\nproject = \"3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c\"\nsnippet = \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"\n[[evidence]]\ndate = \"2026-12-17\"\nhash = \"1111111111111111111111111111111111111111111111111111111111111111\"\nsource = \"userTyped\"\nproject = \"3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c\"\nsnippet = \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"\n[[evidence]]\ndate = \"2026-12-17\"\nhash = \"1111111111111111111111111111111111111111111111111111111111111111\"\nsource = \"userTyped\"\nproject = \"3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c\"\nsnippet = \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"\n[[evidence]]\ndate = \"2026-12-17\"\nhash = \"1111111111111111111111111111111111111111111111111111111111111111\"\nsource = \"userTyped\"\nproject = \"3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c\"\nsnippet = \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"\n+++\nooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/a0000002.md": "+++\nv = 1\nid = \"a0000002\"\ntitle = \"a0000002tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\"\nopenWhen = \"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/a0000003.md": "+++\nv = 1\nid = \"a0000003\"\ntitle = \"a0000003tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\"\nopenWhen = \"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/a0000004.md": "+++\nv = 1\nid = \"a0000004\"\ntitle = \"a0000004tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\"\nopenWhen = \"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/a0000005.md": "+++\nv = 1\nid = \"a0000005\"\ntitle = \"a0000005tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\"\nopenWhen = \"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/a0000006.md": "+++\nv = 1\nid = \"a0000006\"\ntitle = \"a0000006tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\"\nopenWhen = \"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/a0000007.md": "+++\nv = 1\nid = \"a0000007\"\ntitle = \"tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\"\nopenWhen = \"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000000.md": "+++\nv = 1\nid = \"n0000000\"\ntitle = \"n0000000\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000001.md": "+++\nv = 1\nid = \"n0000001\"\ntitle = \"n0000001\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000002.md": "+++\nv = 1\nid = \"n0000002\"\ntitle = \"n0000002\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000003.md": "+++\nv = 1\nid = \"n0000003\"\ntitle = \"n0000003\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000004.md": "+++\nv = 1\nid = \"n0000004\"\ntitle = \"n0000004\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000005.md": "+++\nv = 1\nid = \"n0000005\"\ntitle = \"n0000005\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000006.md": "+++\nv = 1\nid = \"n0000006\"\ntitle = \"n0000006\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000007.md": "+++\nv = 1\nid = \"n0000007\"\ntitle = \"n0000007\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000008.md": "+++\nv = 1\nid = \"n0000008\"\ntitle = \"n0000008\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000009.md": "+++\nv = 1\nid = \"n0000009\"\ntitle = \"n0000009\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n000000g.md": "+++\nv = 1\nid = \"n000000g\"\ntitle = \"rest\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = [{ to = \"n0000020\", rel = \"open\" }, { to = \"n0000021\", rel = \"open\" }, { to = \"n0000022\", rel = \"open\" }, { to = \"n0000023\", rel = \"open\" }, { to = \"n0000024\", rel = \"open\" }, { to = \"n0000025\", rel = \"open\" }, { to = \"n0000026\", rel = \"open\" }, { to = \"n0000027\", rel = \"open\" }, { to = \"n0000028\", rel = \"open\" }, { to = \"n0000029\", rel = \"open\" }]\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n000000h.md": "+++\nv = 1\nid = \"n000000h\"\ntitle = \"hub\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = [{ to = \"n0000000\", rel = \"open\" }, { to = \"n0000001\", rel = \"open\" }, { to = \"n0000002\", rel = \"open\" }, { to = \"n0000003\", rel = \"open\" }, { to = \"n0000004\", rel = \"open\" }, { to = \"n0000005\", rel = \"open\" }, { to = \"n0000006\", rel = \"open\" }, { to = \"n0000007\", rel = \"open\" }, { to = \"n0000008\", rel = \"open\" }, { to = \"n0000009\", rel = \"open\" }, { to = \"n0000010\", rel = \"open\" }, { to = \"n0000011\", rel = \"open\" }, { to = \"n0000012\", rel = \"open\" }, { to = \"n0000013\", rel = \"open\" }, { to = \"n0000014\", rel = \"open\" }, { to = \"n0000015\", rel = \"open\" }, { to = \"n0000016\", rel = \"open\" }, { to = \"n0000017\", rel = \"open\" }, { to = \"n0000018\", rel = \"open\" }, { to = \"n0000019\", rel = \"open\" }, { to = \"n0000020\", rel = \"conflicts\" }, { to = \"n0000021\", rel = \"conflicts\" }, { to = \"n0000022\", rel = \"conflicts\" }, { to = \"n0000023\", rel = \"conflicts\" }, { to = \"n0000024\", rel = \"conflicts\" }, { to = \"n0000025\", rel = \"conflicts\" }, { to = \"n0000026\", rel = \"conflicts\" }, { to = \"n0000027\", rel = \"conflicts\" }, { to = \"n0000028\", rel = \"conflicts\" }, { to = \"n0000029\", rel = \"conflicts\" }]\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\na<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<b\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000010.md": "+++\nv = 1\nid = \"n0000010\"\ntitle = \"n0000010\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000011.md": "+++\nv = 1\nid = \"n0000011\"\ntitle = \"n0000011\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000012.md": "+++\nv = 1\nid = \"n0000012\"\ntitle = \"n0000012\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000013.md": "+++\nv = 1\nid = \"n0000013\"\ntitle = \"n0000013\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000014.md": "+++\nv = 1\nid = \"n0000014\"\ntitle = \"n0000014\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000015.md": "+++\nv = 1\nid = \"n0000015\"\ntitle = \"n0000015\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000016.md": "+++\nv = 1\nid = \"n0000016\"\ntitle = \"n0000016\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000017.md": "+++\nv = 1\nid = \"n0000017\"\ntitle = \"n0000017\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000018.md": "+++\nv = 1\nid = \"n0000018\"\ntitle = \"n0000018\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000019.md": "+++\nv = 1\nid = \"n0000019\"\ntitle = \"n0000019\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000020.md": "+++\nv = 1\nid = \"n0000020\"\ntitle = \"n0000020\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000021.md": "+++\nv = 1\nid = \"n0000021\"\ntitle = \"n0000021\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000022.md": "+++\nv = 1\nid = \"n0000022\"\ntitle = \"n0000022\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000023.md": "+++\nv = 1\nid = \"n0000023\"\ntitle = \"n0000023\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000024.md": "+++\nv = 1\nid = \"n0000024\"\ntitle = \"n0000024\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000025.md": "+++\nv = 1\nid = \"n0000025\"\ntitle = \"n0000025\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000026.md": "+++\nv = 1\nid = \"n0000026\"\ntitle = \"n0000026\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000027.md": "+++\nv = 1\nid = \"n0000027\"\ntitle = \"n0000027\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000028.md": "+++\nv = 1\nid = \"n0000028\"\ntitle = \"n0000028\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/n0000029.md": "+++\nv = 1\nid = \"n0000029\"\ntitle = \"n0000029\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"s\"\nopenWhen = \"w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/root.md": "+++\nv = 1\nid = \"root\"\ntitle = \"Project memory\"\nkind = \"index\"\nscope = \"project\"\nsummary = \"What svapna remembers about this project.\"\nopenWhen = \"Always in context.\"\nlinks = [{ to = \"a0000000\", rel = \"open\" }, { to = \"a0000001\", rel = \"open\" }, { to = \"a0000002\", rel = \"open\" }, { to = \"a0000003\", rel = \"open\" }, { to = \"a0000004\", rel = \"open\" }, { to = \"a0000005\", rel = \"open\" }, { to = \"a0000006\", rel = \"open\" }, { to = \"a0000007\", rel = \"open\" }]\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/tombstones/ggggggg1.toml": "v = 1\nid = \"ggggggg1\"\ntitle = \"tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\ndigest = \"e99efabea3bfa8478556c55e0ab616b68b1a445117e4b615a3e87af39dba2b96\"\nevidence = [\"1111111111111111111111111111111111111111111111111111111111111111\", \"1111111111111111111111111111111111111111111111111111111111111111\", \"1111111111111111111111111111111111111111111111111111111111111111\", \"1111111111111111111111111111111111111111111111111111111111111111\", \"1111111111111111111111111111111111111111111111111111111111111111\"]\ndeleted = \"2026-12-18T10:00:00Z\"\nreason = [\"userDeleted\"]\n",
+    "user/nodes/v0000000.md": "+++\nv = 1\nid = \"v0000000\"\ntitle = \"v0000000tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\nkind = \"projectConvention\"\nscope = \"user\"\nsummary = \"ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\"\nopenWhen = \"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"\nlinks = [{ to = \"v0000001\", rel = \"conflicts\" }]\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "user/nodes/v0000001.md": "+++\nv = 1\nid = \"v0000001\"\ntitle = \"v0000001tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\nkind = \"projectConvention\"\nscope = \"user\"\nsummary = \"ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\"\nopenWhen = \"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\na<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<b\n",
+    "user/nodes/v0000002.md": "+++\nv = 1\nid = \"v0000002\"\ntitle = \"v0000002tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\nkind = \"projectConvention\"\nscope = \"user\"\nsummary = \"ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\"\nopenWhen = \"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "user/nodes/v0000003.md": "+++\nv = 1\nid = \"v0000003\"\ntitle = \"v0000003tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\nkind = \"projectConvention\"\nscope = \"user\"\nsummary = \"ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\"\nopenWhen = \"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "user/root.md": "+++\nv = 1\nid = \"root\"\ntitle = \"User memory\"\nkind = \"index\"\nscope = \"user\"\nsummary = \"What svapna remembers about you.\"\nopenWhen = \"Always in context.\"\nlinks = [{ to = \"v0000000\", rel = \"open\" }, { to = \"v0000001\", rel = \"open\" }, { to = \"v0000002\", rel = \"open\" }, { to = \"v0000003\", rel = \"open\" }]\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n"
+  },
+  "lengths": {
+    "PA": {
+      "PA/nodes/a0000000": [
+        470,
+        463
+      ],
+      "PA/nodes/a0000001": [
+        470,
+        4408
+      ],
+      "PA/nodes/a0000002": [
+        470,
+        381
+      ],
+      "PA/nodes/a0000003": [
+        470,
+        381
+      ],
+      "PA/nodes/a0000004": [
+        470,
+        381
+      ],
+      "PA/nodes/a0000005": [
+        470,
+        381
+      ],
+      "PA/nodes/a0000006": [
+        470,
+        381
+      ],
+      "PA/nodes/a0000007": [
+        310,
+        281
+      ],
+      "PA/nodes/n0000000": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000001": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000002": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000003": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000004": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000005": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000006": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000007": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000008": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000009": [
+        40,
+        110
+      ],
+      "PA/nodes/n000000g": [
+        36,
+        517
+      ],
+      "PA/nodes/n000000h": [
+        35,
+        6000
+      ],
+      "PA/nodes/n0000010": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000011": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000012": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000013": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000014": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000015": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000016": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000017": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000018": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000019": [
+        40,
+        110
+      ],
+      "PA/nodes/n0000020": [
+        40,
+        164
+      ],
+      "PA/nodes/n0000021": [
+        40,
+        164
+      ],
+      "PA/nodes/n0000022": [
+        40,
+        164
+      ],
+      "PA/nodes/n0000023": [
+        40,
+        164
+      ],
+      "PA/nodes/n0000024": [
+        40,
+        164
+      ],
+      "PA/nodes/n0000025": [
+        40,
+        164
+      ],
+      "PA/nodes/n0000026": [
+        40,
+        164
+      ],
+      "PA/nodes/n0000027": [
+        40,
+        164
+      ],
+      "PA/nodes/n0000028": [
+        40,
+        164
+      ],
+      "PA/nodes/n0000029": [
+        40,
+        164
+      ],
+      "user/nodes/v0000000": [
+        470,
+        867
+      ],
+      "user/nodes/v0000001": [
+        470,
+        6000
+      ],
+      "user/nodes/v0000002": [
+        470,
+        378
+      ],
+      "user/nodes/v0000003": [
+        390,
+        378
+      ]
+    },
+    "user": {
+      "user/nodes/v0000000": [
+        470,
+        867
+      ],
+      "user/nodes/v0000001": [
+        470,
+        6000
+      ],
+      "user/nodes/v0000002": [
+        470,
+        378
+      ],
+      "user/nodes/v0000003": [
+        390,
+        378
+      ]
+    }
+  }
+}
