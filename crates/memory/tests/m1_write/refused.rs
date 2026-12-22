@@ -555,9 +555,25 @@ fn t167_a_stale_pending_is_made_again_after_a_restart() {
 }
 
 #[test]
+fn t53_the_real_checker_is_behind_the_hook() {
+    let lab = Lab::trusted("real-checker");
+    let mem = lab.open();
+    let at = "user/nodes/33333333.md";
+    let orphan = [set(at, node("33333333", "NODE-TEXT-75"))];
+    match mem.write(&orphan, Action::Create) {
+        Err(MemoryError::CheckFailed { problems }) => {
+            assert_eq!(problems, [problem("orphan", at)]);
+        }
+        got => wrong("an orphan", &got),
+    }
+    mem.hook.stub();
+    mem.wrote(&orphan, Action::Create);
+}
+
+#[test]
 fn t53_what_only_the_check_refuses_can_be_written_without_it() {
     let lab = Lab::trusted("only-the-check");
-    let mem = lab.open();
+    let mem = lab.opening().stub().open();
     mem.assert_ok("the start", lab.mem.commit);
     let at = "user/nodes/p8d2r7wc.md";
     let link = |to: &str| Link {

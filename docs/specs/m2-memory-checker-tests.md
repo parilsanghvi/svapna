@@ -1015,6 +1015,8 @@ Names are placeholders; automation maps them to the real ones without changing a
 **T-M2-111 Through M1, end to end** **heavy**
 - Verifies: M2-A11, CK1, CK4, CK5, NV1, NV6, TQ2, TQ3.
 - [I] M1's write, acknowledge, probe and start cases run with M2's hook in place of the stub, over fixtures M2 accepts. Those that test what M1 alone allows keep the stub (TQ2): every case on `N-FULL` (a tab in its title), T-M1-53 (nodes M2 refuses), T-M1-30 (a tombstone with no node) and T-M1-56 (a tombstone removed with no node). `MR-5000` is 10 projects of 480 nodes and 200 user nodes, each node reachable from its root.
+  - **How it runs.** `m1_write` and `m1_outside` have M2's checker behind M1's own spy hook (`m1_write/own.rs`), and so does the stand-in `m1_cut`; the cases run once. `Hook::stub()` leaves the checker out. Their fixture is MR-3M, which is MR-3 as M2 accepts it: the roots open every node, `N-FULL` has no tab, no link to a tombstone and no other project's evidence, and `TS-1` has no tab. Nodes a case only needs to add go on the bench, where no root has to open them.
+  - **What else keeps the stub:** T-M1-176 (nodes of 65,000 bytes), T-M1-178's empty tree (every root gone), T-M1-110 (its relink leaves an orphan, and its golden ids stay as they are) and T-M1-100's write of one Remove alone (the id vanishes).
 - [I] A spy around the hook sees one call per start check and per pending probe, over the whole tree, with no base, no values and no refs (CK1, T-M1-123). At an acknowledge with a file that fails to parse, it sees one call whose `TreeView` lists that path with no record (CK4, T-M1-131).
 - [I] The whole life of one node with the real hook: create with the first root; edit; relink under a new `index` node; delete with inbound links in two scopes; restore; a cut write finished at the next start; an outside commit with an orphan, held, refused and reverted; a restart after a variable's value now matches a stored body.
 - Expect: each ends as M1 and this spec say, and the last start is `ok`.
@@ -1024,7 +1026,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 ## Count
 
-111 cases, T-M2-01 to T-M2-111. With PR1: 01 to 60 and 101 to 111 (05's last write, 08's `codeRefNotFound`, 110's project check line and 111's code-ref parts come once PR2 is in; 111's rerun of M1's cases once M1 PR3's tests are). With PR2: 61 to 100. [P]: 10, and parts of 02, 18, 34, 39, 42, 48, 56, 75, 102, 103, 104. [S]: parts of 13, 45, 53, 60, 100, 101, 109. [R]: parts of 13, 100. Heavy: 99, 111. Pending: none.
+111 cases, T-M2-01 to T-M2-111. With PR1: 01 to 60 and 101 to 111 (05's last write, 08's `codeRefNotFound`, 110's project check line and 111's code-ref parts come once PR2 is in). With PR2: 61 to 100. [P]: 10, and parts of 02, 18, 34, 39, 42, 48, 56, 75, 102, 103, 104. [S]: parts of 13, 45, 53, 60, 100, 101, 109. [R]: parts of 13, 100. Heavy: 99, 111. Pending: none.
 
 ## Coverage map (spec rule to cases)
 

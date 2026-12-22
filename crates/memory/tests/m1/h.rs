@@ -173,7 +173,13 @@ pub fn node(id: &str, text: &str) -> String {
     )
 }
 
-fn mr_3() -> BTreeMap<String, String> {
+/// Files by their paths.
+pub type Texts = BTreeMap<String, String>;
+
+/// A lab's repo once it is built, for the next labs to copy.
+pub type Template = OnceLock<(Files, Mem)>;
+
+fn mr_3() -> Texts {
     let mut files: BTreeMap<String, String> = [
         ("user/root.md", ROOT_USER.to_owned()),
         ("user/nodes/p8d2r7wc.md", N_MIN.to_owned()),
@@ -225,9 +231,15 @@ impl Drop for Lab {
 impl Lab {
     /// A home holding MR-3, with `live` a loose ref at its commit.
     pub fn new(label: &str) -> Self {
-        static TEMPLATE: OnceLock<(Files, Mem)> = OnceLock::new();
-        let (files, mem) = TEMPLATE.get_or_init(|| {
+        static TEMPLATE: Template = OnceLock::new();
+        Self::copy(label, &TEMPLATE, mr_3)
+    }
+
+    /// A home holding this memory, which is built once for each template.
+    pub fn copy(label: &str, template: &Template, memory: fn() -> Texts) -> Self {
+        let (files, mem) = template.get_or_init(|| {
             let mut lab = Self::empty("template");
+            lab.mem.files = memory();
             lab.build();
             (files_below(&lab.repo()), lab.mem.clone())
         });
@@ -830,7 +842,7 @@ pub fn overwrite(path: &Path, bytes: &[u8]) {
 }
 
 /// Files and their bytes, by relative path.
-type Files = Vec<(PathBuf, Vec<u8>)>;
+pub type Files = Vec<(PathBuf, Vec<u8>)>;
 
 /// Every file below `dir`.
 pub fn files_below(dir: &Path) -> Files {

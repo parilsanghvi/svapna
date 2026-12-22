@@ -5,7 +5,7 @@ use std::time::Duration;
 use svapna_memory::{Change, Hash, MemoryError, NodeId, Problem, StateName, UnavailableReason};
 
 use crate::build::*;
-use crate::h::{files_below, snap};
+use crate::h::{files_below, log_lines, snap};
 use crate::judge::*;
 use crate::lab::*;
 use crate::nodes::ROOT_USER;

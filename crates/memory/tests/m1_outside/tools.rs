@@ -20,8 +20,6 @@ use crate::nodes::*;
 pub use crate::own::OpenRepo as Repo;
 use crate::own::*;
 
-/// The user node an outside commit adds.
-pub const OUTSIDE: &str = "user/nodes/44444444.md";
 pub const ZERO: &str = "user/nodes/00000000.md";
 
 pub type Snap = BTreeMap<String, (String, Vec<u8>)>;
@@ -35,7 +33,7 @@ pub fn pa_node() -> String {
 pub fn good_on(lab: &Lab, parent: CommitId, text: &str) -> CommitId {
     let title = format!("title = \"NODE-TEXT {text}\"\n");
     let changes = vec![
-        put_file(&pa_node(), with_line(N_FULL, "title", &title)),
+        put_file(&pa_node(), with_line(&full(), "title", &title)),
         put_file(OUTSIDE, node("44444444", text)),
     ];
     lab.import(&[NewCommit::new(From::At(parent), "outside", changes)])[0]

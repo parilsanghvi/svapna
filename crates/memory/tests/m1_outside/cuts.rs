@@ -62,7 +62,7 @@ fn t133_inside_an_acknowledge() {
 
 #[test]
 fn t133_inside_an_acknowledge_with_no_last() {
-    let lab = Lab::new("cut-ack-first");
+    let lab = Lab::valid("cut-ack-first");
     let live = lab.mem.commit;
     cut(&lab, "acknowledge", Step::PendingRecorded);
     let mem = lab.begin();
@@ -130,7 +130,7 @@ fn busy(label: &str) -> (Lab, CommitId) {
     plant_ref(&lab, "refs/svapna/rejected/1", good(&lab));
     let changes = (0..60).map(|n| {
         let id = format!("{n:08}").replace('0', "a");
-        put_file(&format!("user/nodes/{id}.md"), node(&id, "NODE-TEXT-71"))
+        put_file(&format!("user/bench/{id}.md"), node(&id, "NODE-TEXT-71"))
     });
     let next = with(&lab, changes.collect());
     lab.set_live(next);
@@ -290,7 +290,7 @@ fn assert_reopens_empty(lab: &Lab, what: &str, mem: Repo) {
 
 #[test]
 fn t170_with_a_state_file_from_a_newer_svapna() {
-    let lab = Lab::new("cut-newer");
+    let lab = Lab::valid("cut-newer");
     let state = "{\"v\":2,\"last\":null}\n";
     put(&lab.state_file(), state);
     cut(&lab, "startFresh", Step::RepoSetAside);

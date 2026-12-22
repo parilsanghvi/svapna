@@ -148,7 +148,7 @@ fn t114_which_start() {
         lab.assert_recorded(what, Some(first), None);
     }
 
-    let lab = Lab::new("content");
+    let lab = Lab::valid("content");
     let mem = lab.open();
     mem.assert_held("content", LiveRef::At(lab.mem.commit), None);
     assert!(!lab.state_file().exists());
@@ -156,7 +156,7 @@ fn t114_which_start() {
 
 #[test]
 fn t115_only_an_empty_first_commit_is_adopted() {
-    let lab = Lab::new("strict");
+    let lab = Lab::valid("strict");
     let empty = lab.object("tree", b"");
     let files = hash_of(&lab.hg(&["rev-parse", "refs/heads/live^{tree}"]));
     let raw =
@@ -407,7 +407,7 @@ const BROKEN: [(&str, Damage); 12] = [
 /// The same with every object of the commit a loose file.
 fn loose_next(lab: &Lab) -> CommitId {
     let mut files = lab.mem.files.clone();
-    files.insert(ZERO.to_owned(), node("00000000", &"long text ".repeat(400)));
+    files.insert(ZERO.to_owned(), node("00000000", &"long text ".repeat(290)));
     let blob = lab.object("blob", files[ZERO].as_bytes());
     let index = lab.dir.join("index");
     let run = |args: &[&str]| {
@@ -514,7 +514,7 @@ fn t63_t65_t120_a_probe_that_fails() {
 
 #[test]
 fn t120_an_outside_state_only_clears_pending() {
-    let lab = Lab::new("not-a-write");
+    let lab = Lab::valid("not-a-write");
     let live = lab.mem.commit;
     let spy = lab.spy();
     let commit = next(&lab);

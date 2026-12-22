@@ -1,13 +1,8 @@
 //! Runs the checker the way every case must hold (PU, NT), and writes each problem in one short line.
 
-use std::sync::LazyLock;
-
 use svapna_memory::{
     CheckHook, Detail, MemoryChecker, MemoryPath, Problem, RedactionValues, TreeView,
 };
-
-use tracing::Dispatch;
-use tracing::subscriber::NoSubscriber;
 
 use crate::build::{Files, short};
 
@@ -16,14 +11,6 @@ pub type Values<'a> = &'a [(&'a str, &'a str)];
 pub fn values(values: Values<'_>) -> RedactionValues {
     let own = |(name, value): &(&str, &str)| ((*name).to_owned(), (*value).to_owned());
     RedactionValues::new(values.iter().map(own).collect())
-}
-
-// With one dispatcher alive, another thread's first use of a log line would turn that line off for all.
-static SECOND: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(NoSubscriber::default()));
-
-pub fn log_lines<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
-    LazyLock::force(&SECOND);
-    crate::h::log_lines(f)
 }
 
 /// Everything the checker finds: twice the same, no secret or node text in it, and with a base the same as a check of the whole tree.

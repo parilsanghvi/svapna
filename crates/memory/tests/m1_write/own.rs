@@ -6,14 +6,15 @@ use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use svapna_memory::{
-    Action, Actor, Change as Edit, CheckHook, CommitId, Hash, LiveRef, MemoryError, MemoryReader,
-    MemoryRepo, MemoryStatus, Problem, RedactionValues, RefResults, Seams, StateName, Step,
-    TreeView, UnavailableReason, WriteInputs,
+    Action, Actor, Change as Edit, CheckHook, CommitId, Hash, LiveRef, MemoryChecker, MemoryError,
+    MemoryReader, MemoryRepo, MemoryStatus, Problem, RedactionValues, RefResults, Seams, StateName,
+    Step, TreeView, UnavailableReason, WriteInputs,
 };
 use svapna_store::Clock;
 use svapna_store::git::modes::GuardedGit;
@@ -35,15 +36,23 @@ pub struct Checked {
 
 type During = Arc<dyn Fn(&dyn TreeView, Option<&dyn TreeView>) + Send + Sync>;
 
-/// The stub hook (SH): finds what it is told to, records each call, and runs a test's own code inside it.
+/// The spy hook (SH): records each call, runs a test's own code inside it, and finds what M2's checker does and what it is told to.
 #[derive(Default)]
 pub struct Hook {
+    checker: MemoryChecker,
+    /// No checker: for the cases on what M1 alone allows (T-M2-111).
+    stub: AtomicBool,
     problems: Mutex<Vec<Problem>>,
     calls: Mutex<Vec<Checked>>,
     during: Mutex<Option<During>>,
 }
 
 impl Hook {
+    /// Leaves M2's checker out from here on.
+    pub fn stub(&self) {
+        self.stub.store(true, Ordering::SeqCst);
+    }
+
     pub fn find(&self, problems: Vec<Problem>) {
         *self.problems.lock().expect("hook") = problems;
     }
@@ -84,7 +93,13 @@ impl CheckHook for Hook {
         if let Some(during) = during {
             during(candidate, base);
         }
-        self.problems.lock().expect("hook").clone()
+        let mut found = if self.stub.load(Ordering::SeqCst) {
+            Vec::new()
+        } else {
+            self.checker.check(candidate, base, values, refs)
+        };
+        found.extend(self.problems.lock().expect("hook").clone());
+        found
     }
 }
 
@@ -190,6 +205,12 @@ impl Opening<'_> {
 
     pub fn hook(mut self, hook: &Arc<Hook>) -> Self {
         self.hook = Arc::clone(hook);
+        self
+    }
+
+    /// With M1's stub hook alone.
+    pub fn stub(self) -> Self {
+        self.hook.stub();
         self
     }
 
@@ -311,8 +332,69 @@ pub fn gone(path_: &str) -> Edit {
     Edit::Remove { path: path(path_) }
 }
 
-/// The user node every plain write adds.
-pub const ADDED: &str = "user/nodes/33333333.md";
+/// The user node every plain write adds, on the bench, where no root has to name it.
+pub const ADDED: &str = "user/bench/33333333.md";
+
+/// The user node an outside commit adds, on the bench too.
+pub const OUTSIDE: &str = "user/bench/44444444.md";
+
+/// `gold` with `open` links to these nodes.
+pub fn links(gold: &str, to: &[&str]) -> String {
+    let links: Vec<String> = to
+        .iter()
+        .map(|id| format!("{{ to = \"{id}\", rel = \"open\" }}"))
+        .collect();
+    with_line(gold, "links", &format!("links = [{}]\n", links.join(", ")))
+}
+
+/// MR-3M's user root.
+pub fn user_root() -> String {
+    links(ROOT_USER, &["p8d2r7wc", "00000000", "11111111"])
+}
+
+/// MR-3M's project root.
+pub fn project_root() -> String {
+    links(ROOT_PROJECT, &["k3m9q2xa", "zzzzzzzz"])
+}
+
+/// `N-FULL` as M2 accepts it: no tab, no link to a tombstone, no other project's evidence.
+pub fn full() -> String {
+    N_FULL
+        .replace("\\u0009tab", " tab")
+        .replace("t5v6w7y8", "zzzzzzzz")
+        .replace(PB, PA)
+}
+
+/// `TS-1` with no tab.
+pub fn old_stone() -> String {
+    TS_1.replace("\\u0009now", " now")
+}
+
+/// MR-3 as M2 accepts it (MR-3M).
+fn mr_3m() -> Texts {
+    let benched = N_DREAM.replace("zzzzzzzz", "22222222");
+    [
+        ("user/root.md".to_owned(), user_root()),
+        ("user/nodes/p8d2r7wc.md".to_owned(), N_MIN.to_owned()),
+        (
+            "user/nodes/00000000.md".to_owned(),
+            node("00000000", "NODE-TEXT-30 zero"),
+        ),
+        (
+            "user/nodes/11111111.md".to_owned(),
+            node("11111111", "NODE-TEXT-31 one"),
+        ),
+        ("user/tombstones/t5v6w7y8.toml".to_owned(), old_stone()),
+        (format!("projects/{PA}/root.md"), project_root()),
+        (format!("projects/{PA}/nodes/k3m9q2xa.md"), full()),
+        (
+            format!("projects/{PA}/nodes/zzzzzzzz.md"),
+            N_DREAM.to_owned(),
+        ),
+        (format!("projects/{PA}/bench/22222222.md"), benched),
+    ]
+    .into()
+}
 
 /// One new user node with this text.
 pub fn one(text: &str) -> Vec<Edit> {
@@ -326,7 +408,11 @@ pub fn three(text: &str) -> Vec<Edit> {
         set("user/nodes/00000000.md", node("00000000", text)),
         set(
             "user/root.md",
-            with_line(ROOT_USER, "updated", &format!("updated = \"{T0_TEXT}\"\n")),
+            with_line(
+                &user_root(),
+                "updated",
+                "updated = \"2026-12-18T10:00:01Z\"\n",
+            ),
         ),
     ]
 }
@@ -336,11 +422,7 @@ pub const T0_TEXT: &str = "2026-12-18T10:00:00Z";
 
 /// A problem the hook finds.
 pub fn problem(code: &'static str, path: &str) -> Problem {
-    Problem {
-        code,
-        path: path.to_owned(),
-        detail: svapna_memory::Detail::None,
-    }
+    Problem::new(code, path)
 }
 
 /// The state file's exact bytes (S1).
@@ -364,9 +446,15 @@ impl Lab {
         lab
     }
 
-    /// MR-3 with its commit recorded as trusted.
+    /// A home holding MR-3M, with `live` a loose ref at its commit.
+    pub fn valid(label: &str) -> Self {
+        static TEMPLATE: Template = OnceLock::new();
+        Self::copy(label, &TEMPLATE, mr_3m)
+    }
+
+    /// MR-3M with its commit recorded as trusted.
     pub fn trusted(label: &str) -> Self {
-        let lab = Self::new(label);
+        let lab = Self::valid(label);
         lab.record(Some(lab.mem.commit), None);
         lab
     }
@@ -438,14 +526,14 @@ impl Lab {
     pub fn outside_with(&self, text: &str) -> CommitId {
         let changes = vec![
             put_file("user/nodes/00000000.md", node("00000000", text)),
-            put_file("user/nodes/44444444.md", node("44444444", text)),
+            put_file(OUTSIDE, node("44444444", text)),
         ];
         self.import(&[NewCommit::new(From::At(self.live()), text, changes)])[0]
     }
 
     /// A commit with no parent and one node.
     pub fn outside_from_nothing(&self) -> CommitId {
-        let change = put_file("user/nodes/44444444.md", node("44444444", "alone"));
+        let change = put_file(OUTSIDE, node("44444444", "alone"));
         self.import(&[NewCommit::new(From::Nothing, "alone", vec![change])])[0]
     }
 

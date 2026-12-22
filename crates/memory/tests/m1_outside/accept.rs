@@ -15,7 +15,7 @@ use crate::own::*;
 use crate::tools::*;
 
 /// What T-M1-129's acknowledge is called, also counted by the test from the spec's bytes.
-const GOLD: &str = "857d975c45ddbd38ba9c6521c1c5a39c453f0e466841d5e80556004064fab5bd";
+const GOLD: &str = "4e0fc0e36a1f8fd6f52abcd7257cf8ba5f66fe2ada1ca4c31892e1de98a301ed";
 
 fn assert_live_unreadable<T: std::fmt::Debug>(what: &str, got: Result<T, MemoryError>) {
     match got {
@@ -183,7 +183,7 @@ fn t180_the_last_the_user_was_shown() {
     let old = mem.shown();
     assert_eq!(old, (LiveRef::At(outside), Some(first)));
     mem.put_back().expect("a revert");
-    let second = mem.wrote(&one("NODE-TEXT-81"), Action::Create);
+    let second = mem.wrote(&[set(ZERO, node("00000000", "NODE-TEXT-81"))], Action::Edit);
     lab.set_live(outside);
     mem.sees("the same commit again", outside, second);
     let live = LiveRef::At(outside);
@@ -219,7 +219,7 @@ fn t180_the_last_the_user_was_shown() {
         these(&[("kept/1", second), ("rejected/1", outside)])
     );
 
-    let lab = Lab::new("shown-no-last");
+    let lab = Lab::valid("shown-no-last");
     let live = LiveRef::At(lab.mem.commit);
     let mem = lab.begin();
     mem.assert_held("no last", live, None);
@@ -408,7 +408,7 @@ fn t132_with_nothing_trusted_before() {
         ("an empty tree", empty, &[]),
     ];
     for (what, make, scopes) in rows {
-        let lab = Lab::new("no-last");
+        let lab = Lab::valid("no-last");
         let live = make(&lab);
         lab.set_live(live);
         let recorded: Arc<Mutex<String>> = Arc::default();

@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 use svapna_memory::{
-    Action, Actor, Change, MemoryPath, MemoryRepo, Seams, Step, StubHook, WriteInputs,
+    Action, Actor, Change, MemoryChecker, MemoryPath, MemoryRepo, Seams, Step, WriteInputs,
 };
 use svapna_store::Clock;
 use svapna_store::git::modes::GuardedGit;
@@ -50,7 +50,7 @@ fn main() -> ExitCode {
         home,
         Arc::new(git),
         clock,
-        Arc::new(StubHook::default()),
+        Arc::new(MemoryChecker::new()),
         |_| {},
         Seams {
             after_step: Some(Arc::new(after_step)),
