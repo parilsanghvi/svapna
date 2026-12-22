@@ -1,5 +1,6 @@
 //! Checking an outside change, and what makes one unacceptable (T-M1-131, 178, 179, 176 (c), and the acknowledge parts of 30, 31, 62, 66, 71 to 73).
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -535,6 +536,108 @@ fn t179_a_check_given_up_leaves_the_reader_working() {
     );
     assert_eq!(mem.reader.starts(), 2, "nothing died");
     mem.assert_held("given up", shown.0, Some(last));
+    assert_eq!(mem.check_as(shown).expect("a whole check"), []);
+}
+
+/// Adds a line to the repo's config, as another program would.
+fn change_config(at: &Path) {
+    let mut bytes = std::fs::read(at).expect("config");
+    bytes.extend(b"[user]\n\tname = other\n");
+    std::fs::write(at, bytes).expect("config");
+}
+
+fn assert_written_again_once(lines: &[String]) {
+    let again = lines.iter().filter(|l| l.contains("was written again"));
+    assert_eq!(again.count(), 1, "{lines:?}");
+}
+
+#[test]
+fn t179_the_config_changes_while_the_hook_runs() {
+    let lab = Lab::trusted("config-in-hook");
+    let last = lab.mem.commit;
+    let outside = good(&lab);
+    lab.set_live(outside);
+    let mem = lab.begin();
+    let shown = mem.shown();
+    let found = vec![problem("caps", OUTSIDE)];
+    mem.hook.find(found.clone());
+    let refused: Arc<Mutex<Vec<usize>>> = Arc::default();
+    let (runs, reader) = (Arc::clone(&refused), Arc::clone(&mem.reader));
+    let config = lab.repo().join("config");
+    mem.hook.during(move |_, base| {
+        let mut runs = runs.lock().expect("runs");
+        if runs.is_empty() {
+            change_config(&config);
+            reader.process_ids().into_iter().for_each(end_process);
+        }
+        let base = base.expect("a base");
+        let failed = base.files().keys().filter(|at| base.bytes(at).is_err());
+        runs.push(failed.count());
+    });
+    mem.heard.take();
+    let before = Before::of(&lab);
+    let (got, lines) = log_lines(|| mem.check_as(shown));
+    assert_eq!(got.expect("its answer"), found);
+    let refused = refused.lock().expect("runs").clone();
+    assert_eq!(refused.len(), 2, "the hook runs again: {refused:?}");
+    assert_ne!(refused[0], 0, "the plant took effect");
+    assert_eq!(refused[1], 0, "the answer is from a hook that read all");
+    assert_written_again_once(&lines);
+    before.assert_same(&lab, "the config is svapna's again");
+    mem.assert_held("still held", LiveRef::At(outside), Some(last));
+    assert_eq!(mem.heard.take(), []);
+}
+
+#[test]
+fn t179_the_config_changes_between_two_reads() {
+    let lab = Lab::trusted("config-between");
+    let last = lab.mem.commit;
+    let outside = good(&lab);
+    lab.set_live(outside);
+    let spy = lab.spy();
+    let mem = lab.begin_on(&spy, Seams::default());
+    let shown = mem.shown();
+    let sessions = mem.reader.process_ids();
+    assert_eq!(sessions.len(), 2);
+    mem.hook.take();
+    mem.heard.take();
+    let before = Before::of(&lab);
+    let hold = spy.hold(lab.id_at(outside, OUTSIDE));
+    thread::scope(|s| {
+        let check = s.spawn(|| log_lines(|| mem.check_as(shown)));
+        hold.wait();
+        change_config(&lab.repo().join("config"));
+        sessions.into_iter().for_each(end_process);
+        hold.release();
+        let (got, lines) = check.join().expect("join");
+        assert_eq!(got.expect("its answer"), []);
+        assert_written_again_once(&lines);
+    });
+    assert_eq!(mem.hook.take().len(), 1, "it hadn't come to the hook");
+    before.assert_same(&lab, "the config is svapna's again");
+    mem.assert_held("still held", LiveRef::At(outside), Some(last));
+    assert_eq!(mem.heard.take(), []);
+}
+
+#[test]
+fn t179_the_deadline_passes_while_the_hook_runs() {
+    let lab = Lab::trusted("late-hook");
+    let last = lab.mem.commit;
+    let outside = good(&lab);
+    lab.set_live(outside);
+    let mem = lab.begin();
+    let shown = mem.shown();
+    let deadline = within(2000);
+    mem.hook.during(move |_, base| {
+        thread::sleep(deadline.saturating_duration_since(Instant::now()) + SOON);
+        let read = base.expect("a base").bytes(&path(ZERO));
+        assert_not_now("a read in the hook", &read);
+    });
+    let none = svapna_memory::WriteInputs::default();
+    let got = mem.repo.check_outside(shown.0, shown.1, &none, deadline);
+    assert_refused_now("no answer in time", &got, NotNow::Deadline);
+    mem.assert_held("still held", LiveRef::At(outside), Some(last));
+    mem.hook.during(|_, _| {});
     assert_eq!(mem.check_as(shown).expect("a whole check"), []);
 }
 

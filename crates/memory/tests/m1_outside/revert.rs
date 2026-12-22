@@ -222,27 +222,52 @@ fn t137_a_link_at_live() {
 
 #[test]
 fn t134_a_revert_that_loses_its_swap() {
-    let lab = Lab::trusted("revert-swap");
-    let last = lab.mem.commit;
-    let first = good(&lab);
-    let second = good_on(&lab, first, "meanwhile");
-    lab.set_live(first);
-    let gate = Gate::default();
-    let mem = lab.opening().seams(gate.after(Step::RejectedKept)).begin();
-    std::thread::scope(|s| {
-        let back = s.spawn(|| mem.put_back());
-        gate.wait();
-        lab.set_live(second);
-        gate.open();
-        back.join().expect("join").expect_err("a lost swap");
-    });
-    assert_eq!(lab.live(), second, "not written over");
-    mem.sees("a lost swap", second, last);
-    lab.assert_recorded("a lost swap", Some(last), None);
-    mem.put_back().expect("a revert");
-    mem.assert_ok("put back", last);
-    let kept = these(&[("rejected/1", first), ("rejected/2", second)]);
-    assert_eq!(numbered(&lab), kept);
+    for what in ["another commit", "deleted", "back at last"] {
+        let lab = Lab::trusted("revert-swap");
+        let last = lab.mem.commit;
+        let first = good(&lab);
+        let second = good_on(&lab, first, "meanwhile");
+        lab.set_live(first);
+        let gate = Gate::default();
+        let mem = lab.opening().seams(gate.after(Step::RejectedKept)).begin();
+        mem.heard.take();
+        let got = std::thread::scope(|s| {
+            let back = s.spawn(|| mem.put_back());
+            gate.wait();
+            match what {
+                "another commit" => lab.set_live(second),
+                "deleted" => std::fs::remove_file(lab.live_file()).expect("delete"),
+                _ => lab.set_live(last),
+            }
+            gate.open();
+            back.join().expect("join")
+        });
+        lab.assert_recorded(what, Some(last), None);
+        let mut kept = vec![("rejected/1", first)];
+        if what == "back at last" {
+            got.expect("it is where a revert puts it");
+        } else {
+            let now = if what == "deleted" {
+                assert!(!lab.live_file().exists(), "not written over");
+                LiveRef::Absent
+            } else {
+                assert_eq!(lab.live(), second, "not written over");
+                kept.push(("rejected/2", second));
+                LiveRef::At(second)
+            };
+            match got {
+                Err(MemoryError::Held { live, last: known }) => {
+                    assert_eq!((live, known), (now, Some(last)), "{what}");
+                }
+                other => panic!("{what}: {other:?}"),
+            }
+            mem.assert_held(what, now, Some(last));
+            assert_eq!(mem.heard.take(), [mem.repo.status()], "{what}");
+            mem.put_back().expect("a revert");
+        }
+        mem.assert_ok(what, last);
+        assert_eq!(numbered(&lab), these(&kept), "{what}");
+    }
 }
 
 #[test]

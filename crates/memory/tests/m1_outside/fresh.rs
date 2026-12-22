@@ -600,12 +600,12 @@ fn refused_first(held: bool, no_folder: bool) {
             lab.mem.files.len()
         );
     }
-    let told = |l: &&String| l.contains("set aside") && l.contains("memory.broken-");
-    assert_eq!(
-        lines.iter().filter(told).count(),
-        usize::from(!no_folder),
-        "{what}: {lines:?}"
-    );
+    let told = |l: &&String| l.contains("aside") && l.contains("memory.broken-");
+    let told: Vec<_> = lines.iter().filter(told).collect();
+    assert_eq!(told.len(), 1, "{what}: {lines:?}");
+    if no_folder {
+        assert!(told[0].contains("error="), "{what}: why: {lines:?}");
+    }
     mem.repo
         .start_fresh()
         .unwrap_or_else(|e| panic!("{what}: {e:?}"));
