@@ -193,7 +193,7 @@ Every [I] case also checks:
 - Verifies: H8, CLAUDE.md (single-line comments).
 - [S] `crates/store/src/git/checkout_guard.rs` exists and `crates/store/src/git.rs` declares `pub mod checkout_guard;`. No `crates/store/src/git/mod.rs`.
 - [S] Outside that file, no non-test source file under `crates/` holds the strings `GIT_ALLOW_PROTOCOL`, `protocol.ext.allow`, `core.alternateRefsCommand`, `core.hooksPath=NUL`, `submodule.recurse=false`, `diff.submodule=short` or `GIT_CONFIG_COUNT`.
-- [S] `svapna-agent`'s runner reaches the guard through `svapna_store::git::checkout_guard` (it names the path), and `svapna-agent`'s `Cargo.toml` already lists `svapna-store`.
+- [S] The harness runner, in `crates/store/src/git/run.rs` since M1 G1, names `checkout_guard` and applies it; `svapna-agent` reaches the runner through `svapna_store::git::run`, and its `Cargo.toml` lists `svapna-store`.
 - [S] No item in the module carries a doc comment of more than one line, and the file holds no `/*`.
 - Runs: [S].
 
@@ -498,7 +498,7 @@ Every [I] case also checks:
 
 **T-I187-58 No third runner**
 - Verifies: A12, H1, V1.
-- [S] A scan of non-test `.rs` files under `crates/` for `Command::new`, `process::Command`, `tokio::process`, `CreateProcess` and `ShellExecute` lists exactly the files in the test's allowlist (`crates/store/src/git.rs`, `crates/agent/src/workspace/git.rs`, `crates/agent/src/shell/find.rs`, and the non-git launchers already on main), and fails naming any new file. Build scripts (`build.rs`, `crates/protocol/build_id.rs`) are outside it.
+- [S] A scan of non-test `.rs` files under `crates/` for `Command::new`, `process::Command`, `tokio::process`, `CreateProcess` and `ShellExecute` lists exactly the files in the test's allowlist (`crates/store/src/git.rs`, `crates/store/src/git/run.rs` (moved there by M1 G1), `crates/agent/src/shell/find.rs`, and the non-git launchers already on main), and fails naming any new file. Build scripts (`build.rs`, `crates/protocol/build_id.rs`) are outside it.
 - [U] The scan run on a synthetic tree with one extra file that starts a process reports that file.
 - Runs: [S] + [U].
 

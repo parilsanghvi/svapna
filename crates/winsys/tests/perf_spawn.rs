@@ -235,7 +235,7 @@ fn perf13_cancel_and_deadline() {
 fn perf13_callers_use_the_helper() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     for rel in [
-        "agent/src/workspace/git.rs",
+        "store/src/git/run.rs",
         "store/src/git.rs",
         "agent/src/shell/find.rs",
     ] {
