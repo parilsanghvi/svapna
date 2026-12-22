@@ -37,6 +37,15 @@ export const ALLOWED_METHODS = [
   "projectConfig.set",
   "projectConfig.acknowledge",
   "onboarding.start",
+  "memory.getStatus",
+  "memory.scopes",
+  "memory.graph",
+  "memory.node",
+  "memory.history",
+  "memory.version",
+  "memory.deleted",
+  "memory.outsideChange",
+  "memory.outsideFile",
 ] as const;
 
 export type AllowedMethod = (typeof ALLOWED_METHODS)[number];
