@@ -16,6 +16,10 @@ use crate::tail::{
 };
 use crate::tools::finish_task::NOT_RUN_FINISHING;
 
+mod onboarding;
+
+pub use onboarding::repair_onboarding;
+
 /// The `finishReason` of a message cut off by a restart (R2).
 pub const INTERRUPTED_BY_RESTART: &str = "interruptedByRestart";
 
@@ -223,10 +227,8 @@ fn answer_gate(
     }
     let failure = end
         .filter(|e| e.result == GateResult::Failed)
-        .and_then(gate::rebuilt_failure);
-    if let Some((text, display)) = failure {
-        let mut stored = Map::new();
-        stored.insert(gate::GATE_FIELD.to_owned(), Value::from(gate::MARK_FAILED));
+        .and_then(|e| Some((gate::rebuilt_failure(e)?, gate::failure_fields(e))));
+    if let Some(((text, display), stored)) = failure {
         r.shown_result(
             call_id,
             name,
@@ -412,6 +414,7 @@ fn repair_close(
     // CH3: a crash between `taskFinished` and the handoff note; the note is added once.
     if pending.by_agent
         && !pending.note_stored
+        && !r.target.tail().is_onboarding()
         && let Some(note) = handoff_of(&tasks, pending)
     {
         r.put(note, Map::new())?;
@@ -444,6 +447,7 @@ fn repair(
         return Ok(r.stored);
     }
     if let Some(pending) = target.tail().handoff_due.clone()
+        && !target.tail().is_onboarding()
         && let Some(note) = handoff_of(&store.read_tasks(chat)?, &pending)
     {
         let mut r = Repairer {
@@ -470,7 +474,10 @@ fn repair(
     }
     let task_id = task_of_run(store, chat, r.target.tail(), settings)?;
     let user_stop = r.target.tail().user_stopped;
-    let user_start = matches!(r.target.tail().run_start, Some(RunStart::User { .. }));
+    let user_start = matches!(
+        r.target.tail().run_start,
+        Some(RunStart::User { .. } | RunStart::Onboarding { .. })
+    );
     if user_start && !r.target.tail().running_stored {
         r.task_state(&task_id, TaskRunState::Running, None)?;
     }
@@ -502,6 +509,7 @@ fn repair(
     }
     let tail = r.target.tail();
     let finished_turn = !user_stop
+        && !tail.is_onboarding()
         && !tail.gate().card_due(&task_id)
         && open.is_none()
         && tail.last_type.as_deref() == Some("messageEnded")

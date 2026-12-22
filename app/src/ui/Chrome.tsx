@@ -5,13 +5,18 @@ import {
   AUTO_COPY,
   CARD_COPY,
   DELETE_COPY,
+  ONBOARDING_COPY,
   RULES_COPY,
+  SETTINGS_COPY,
   SIDEBAR_COPY,
   compact,
 } from "../model/copy";
+import { escapedText } from "../model/escape";
+import { isWaiting } from "../model/review";
 import { type AppStore, type SidebarEntry, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { fallbackFocus } from "./Cards";
+import { HeldConfigLine } from "./HeldConfig";
 
 const STATE_LABEL: Record<string, string> = {
   idle: "idle",
@@ -203,7 +208,10 @@ function groupsOf(sidebar: Record<string, SidebarEntry>): Group[] {
 
 export function Sidebar({ store }: { store: AppStore }) {
   const sidebar = useAppState(store, (s) => s.sidebar);
-  const open = useAppState(store, (s) => s.openChatId);
+  const open = useAppState(store, (s) =>
+    s.mainView.kind === "chat" ? s.openChatId : null,
+  );
+  const settings = useAppState(store, () => store.settingsProject());
   const connected = useAppState(store, (s) => s.connection === "connected");
   const [menu, setMenu] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -285,6 +293,20 @@ export function Sidebar({ store }: { store: AppStore }) {
                 </button>
                 <button
                   type="button"
+                  className="group-settings ghost"
+                  aria-label={`${SETTINGS_COPY.title}${escapedText(name)}`}
+                  title={`${SETTINGS_COPY.title}${escapedText(name)}`}
+                  aria-current={
+                    settings === group.projectId ? "page" : undefined
+                  }
+                  onClick={() => {
+                    store.openSettings(group.projectId);
+                  }}
+                >
+                  ⚙
+                </button>
+                <button
+                  type="button"
                   className="new-here ghost"
                   aria-label={`New chat in ${name}`}
                   title={`New chat in ${folderName(newestFolder)}`}
@@ -301,7 +323,10 @@ export function Sidebar({ store }: { store: AppStore }) {
                   {group.entries.map(({ info }) => {
                     const isOpen = info.chatId === open;
                     const folder = folderName(info.folder);
-                    const title = info.title ?? folder;
+                    const title =
+                      info.kind === "onboarding"
+                        ? ONBOARDING_COPY.chat
+                        : (info.title ?? folder);
                     const elsewhere = !sameFolder(info.folder, group.path);
                     return (
                       <li
@@ -338,7 +363,7 @@ export function Sidebar({ store }: { store: AppStore }) {
                                 </>
                               )}
                             </span>
-                            {info.pendingAsk ? (
+                            {isWaiting(info) ? (
                               <span className="state waiting">
                                 {CARD_COPY.badge}
                               </span>
@@ -390,10 +415,18 @@ export function Sidebar({ store }: { store: AppStore }) {
 
 // P2.6 Q17: a project's display name, its newest chat's folder name.
 export function folderOf(store: AppStore, projectId: string): string {
-  const group = groupsOf(store.getSnapshot().sidebar).find(
-    (g) => g.projectId === projectId,
+  const path = projectPathOf(store, projectId);
+  return path === null ? RULES_COPY.someProject : folderName(path);
+}
+
+export function projectPathOf(
+  store: AppStore,
+  projectId: string,
+): string | null {
+  return (
+    groupsOf(store.getSnapshot().sidebar).find((g) => g.projectId === projectId)
+      ?.path ?? null
   );
-  return group === undefined ? RULES_COPY.someProject : folderName(group.path);
 }
 
 // A4 B4: P2.1 R6's display form starts with the rule's verdict.
@@ -402,7 +435,7 @@ function isAllowRule(rule: string): boolean {
 }
 
 // R1, R2, Q17 to Q20, A4 B4: one line per project whose rules aren't ok, with the changes and Acknowledge, and C1's sentence.
-function RulesLine({
+export function RulesLine({
   store,
   status,
 }: {
@@ -495,6 +528,7 @@ export function StatusLine({ store }: { store: AppStore }) {
     s.configWarningDismissed ? null : s.configWarning,
   );
   const rules = useAppState(store, (s) => s.rules);
+  const configs = useAppState(store, (s) => s.projectConfigs);
   const gemini = usage?.providers.find((p) => p.provider === "gemini");
   const version =
     daemon === null
@@ -524,6 +558,9 @@ export function StatusLine({ store }: { store: AppStore }) {
       {Object.keys(rules).length > 0 && (
         <div className="rules-hardening">{RULES_COPY.hardening}</div>
       )}
+      {Object.keys(configs).map((projectId) => (
+        <HeldConfigLine key={projectId} store={store} projectId={projectId} />
+      ))}
       {notice === "olderDaemonBusy" && (
         <div className="notice">
           An older svapna daemon is busy, so the app uses it as is until its

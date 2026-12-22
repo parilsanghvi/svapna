@@ -9,7 +9,8 @@ The composer shows the chat's thinking level beside its mode. One click opens th
 ## Gemini facts (live docs, read 7 Dec 2026)
 
 - `generationConfig.thinkingConfig.thinkingLevel` is the field. The thinking page says it is "required for Gemini 4 and recommended for Gemini 3 models"; `thinkingBudget` is deprecated on Gemini 4, and "sending `thinkingBudget` and `thinkingLevel` together returns a `400` error". Source: https://aistudio.google.com/docs/thinking?generate-content=true
-- `gemini-4-hydrogen`: levels `low`, `medium`, `high`, `xhigh`; default `high`. "You cannot disable thinking for ... Gemini 4 Hydrogen." `minimal` is not supported on Gemini 4.
+- `gemini-4-hydrogen`: levels `low`, `medium`, `high`, `xhigh`; default `high`. "You cannot disable thinking for ... Gemini 4 Hydrogen." `minimal` is not supported on Gemini 4 Hydrogen.
+- `gemini-helium`, the default since 19 Dec 2026: levels `minimal`, `low`, `medium`, `high`, `xhigh`; default `high`. The composer's list comes from the capability table (TH2), so it shows five levels on Helium.
 - Caching page: "Changing `thinking_level` invalidates 100% of the prefix because it serializes first." Gemini 4's implicit-cache floor is 4,096 input tokens; svapna's requests were 2.3k to 2.9k in Paril's run, so today a change costs nothing extra; the cost grows with chat length. Source: https://aistudio.google.com/docs/caching
 - svapna sends no `generationConfig` today (crates/provider/src/gemini/request.rs), so Hydrogen runs at its default `high`.
 

@@ -10,18 +10,22 @@ import {
   useRef,
   useState,
 } from "react";
-import { type Row, isWorking, liveAsk } from "../model/chat";
+import { type Row, isWorking, liveAsk, pendingReview } from "../model/chat";
 import { displayRows } from "../model/fold";
 import {
   AUTO_COPY,
   CARD_COPY,
   LIVE_COPY,
+  gateWorkingCopy,
   pendingToolLabel,
   retryCopy,
   retryDoneCopy,
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import { AskView, Escaped, useAskKeys } from "./AskCard";
+import { GateCard } from "./Gate";
+import { ProposalRow } from "./Onboarding";
+import { ReviewCard } from "./Review";
 import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
 import { ToolGroupLine } from "./ToolGroup";
 import { readOnlyLine } from "./Workspace";
@@ -85,6 +89,8 @@ function ToolLine({
     }
   };
   const label = refused ?? row.display ?? pendingToolLabel(row.name);
+  // O9 G4: its line and result carry check output and the completion judge's reasons.
+  const finish = row.name === "finish_task";
   return (
     <div className={`row tool ${row.outcome ?? "pending"}`}>
       <button
@@ -93,7 +99,8 @@ function ToolLine({
         onClick={toggle}
         aria-expanded={open}
       >
-        <span className="caret">{open ? "▾" : "▸"}</span> {label}
+        <span className="caret">{open ? "▾" : "▸"}</span>{" "}
+        {finish ? <Escaped text={label} oneLine /> : label}
         {verdict !== null && (
           <>
             {" · "}
@@ -110,8 +117,18 @@ function ToolLine({
                 : AUTO_COPY.strongStage}
             </p>
           )}
-          <pre>{JSON.stringify(row.args, null, 2)}</pre>
-          {row.resultSeq !== null && <pre>{result ?? "Loading…"}</pre>}
+          <pre>
+            <Escaped text={JSON.stringify(row.args, null, 2)} />
+          </pre>
+          {row.resultSeq !== null && (
+            <pre>
+              {finish && result !== undefined ? (
+                <Escaped text={result} />
+              ) : (
+                (result ?? LIVE_COPY.loading)
+              )}
+            </pre>
+          )}
         </div>
       )}
     </div>
@@ -200,6 +217,12 @@ const RowView = memo(function RowView({
       return <div className="row quiet">{row.text}</div>;
     case "stop":
       return <div className="row stop">{row.message}</div>;
+    case "proposal":
+      return <ProposalRow row={row} store={store} chatId={chatId} />;
+    case "gateCard":
+      return <GateCard row={row} store={store} chatId={chatId} />;
+    case "reviewCard":
+      return <ReviewCard row={row} store={store} chatId={chatId} />;
     case "ask":
       return <AskView store={store} chatId={chatId} row={row} />;
     case "taskEnd":
@@ -231,6 +254,7 @@ function WorkingLine({ store, chatId }: { store: AppStore; chatId: string }) {
   const since = useAppState(store, (s) =>
     s.workingSince?.chatId === chatId ? s.workingSince.at : null,
   );
+  const gate = useAppState(store, (s) => s.views[chatId]?.gate ?? null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (since === null) {
@@ -258,7 +282,11 @@ function WorkingLine({ store, chatId }: { store: AppStore; chatId: string }) {
     <div className="row quiet working">
       <span className="working-dot" aria-hidden="true" />
       <span>
-        {LIVE_COPY.working}
+        {gate === null ? (
+          LIVE_COPY.working
+        ) : (
+          <Escaped text={gateWorkingCopy(gate.progress)} oneLine />
+        )}
         {since !== null && (
           <span className="elapsed">
             {" "}
@@ -311,8 +339,16 @@ export function ChatRows({
   });
   const total = virtualizer.getTotalSize();
   const working = view !== undefined && isWorking(view, state === "running");
-  const waiting = useAppState(store, (s) => liveAsk(s.views[chatId]) !== null);
+  const waiting = liveAsk(view) !== null;
   const reveal = useAppState(store, (s) => s.reveal === chatId);
+  const revealReview = useAppState(store, (s) => s.revealReview);
+  const review = pendingReview(view);
+  const waitingCard =
+    revealReview === null
+      ? (liveAsk(view) ?? review)
+      : review?.cardId === revealReview
+        ? review
+        : null;
   useAskKeys(store, chatId, parent);
   useLayoutEffect(() => {
     const el = parent.current;
@@ -320,21 +356,21 @@ export function ChatRows({
       el.scrollTop = el.scrollHeight;
     }
   }, [items, total, working, waiting]);
-  // P2.6 P7, TR2: Ctrl+J brings the waiting card into view once it is shown, at its display row.
+  // P2.6 P7, TR2, O9 V8: Ctrl+J, a notification or Bring back now brings the waiting card into view once it is shown, at its display row.
   useEffect(() => {
-    if (!reveal) {
+    if (!reveal || waitingCard === null) {
       return;
     }
-    const ask = liveAsk(store.getSnapshot().views[chatId]);
-    const at =
-      ask === null
-        ? -1
-        : items.findIndex((d) => d.kind === "row" && d.row === ask);
+    const at = items.findIndex(
+      (d) => d.kind === "row" && d.row === waitingCard,
+    );
     if (at >= 0) {
-      virtualizer.scrollToIndex(at, { align: "center" });
+      virtualizer.scrollToIndex(at, {
+        align: waitingCard.kind === "reviewCard" ? "start" : "center",
+      });
       store.revealed();
     }
-  }, [reveal, items, store, chatId, virtualizer]);
+  }, [reveal, waitingCard, items, store, virtualizer]);
   const lastSeq = view?.lastSeq ?? 0;
   return (
     <div
@@ -344,6 +380,14 @@ export function ChatRows({
         const el = e.currentTarget;
         atBottom.current =
           el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+      }}
+      onClickCapture={(e) => {
+        if (
+          e.target instanceof Element &&
+          e.target.closest("[aria-expanded]") !== null
+        ) {
+          atBottom.current = false;
+        }
       }}
     >
       <div className="rows-inner" style={{ height: total }}>

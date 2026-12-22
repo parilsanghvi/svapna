@@ -85,4 +85,12 @@ pendingAskId?: string | null,
 /**
  * The chat's mode when the pending prompt was raised (A3 P10).
  */
-pendingAskMode?: ChatMode | null, };
+pendingAskMode?: ChatMode | null, 
+/**
+ * The pending review card's id, while one waits (O6 W1).
+ */
+pendingReviewId?: string | null, 
+/**
+ * The chat's mode when that card was stored (O6 W1).
+ */
+pendingReviewMode?: ChatMode | null, };

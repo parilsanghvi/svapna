@@ -12,6 +12,8 @@ pub enum GateLayerKind {
     Tests,
     /// Layer 4: the project's constraints.
     Constraints,
+    /// Layer 5: the completion judge.
+    Completion,
 }
 
 /// How a gate run ended (O3 D3).
@@ -44,6 +46,84 @@ pub enum GateLayerState {
     NotRun,
     /// The run was stopped or cancelled during it.
     Stopped,
+    /// `completion` only: a later "not done", or "unsure", which holds nothing back (O5 H3).
+    Disputed,
+    /// `completion` only: the judge gave no answer (O5 H4).
+    CouldNotRun,
+}
+
+/// What the completion judge answered (O5 P1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CompletionResult {
+    /// The change does what the user asked.
+    Done,
+    /// It doesn't.
+    NotDone,
+    /// The judge couldn't tell.
+    Unsure,
+    /// There is no answer.
+    CouldNotRun,
+}
+
+/// Whose words the reasons are (O5 V4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CompletionSource {
+    /// The completion judge's, never the user's.
+    CompletionJudge,
+}
+
+/// Why the completion judge gave no answer (O5 V6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CompletionCause {
+    /// A rate limit the retry didn't clear.
+    RateLimited,
+    /// The provider's daily quota, or the user's own.
+    QuotaExhausted,
+    /// No response in time.
+    Timeout,
+    /// A temporary failure.
+    Transient,
+    /// The key is missing or rejected.
+    AuthFailed,
+    /// The model doesn't exist.
+    ModelNotFound,
+    /// The provider refused the request.
+    InvalidRequest,
+    /// The request is over the input limit.
+    RequestTooLarge,
+    /// A safety block.
+    Blocked,
+    /// No answer in the asked form.
+    MalformedVerdict,
+}
+
+/// The completion judge's verdict (O5 P1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CompletionVerdict {
+    /// The answer.
+    pub result: CompletionResult,
+    /// Why it isn't done, for `notDone`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasons: Option<String>,
+    /// Whose words `reasons` are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<CompletionSource>,
+    /// The model asked, or the configured one when no call was made.
+    pub model: String,
+    /// The provider's version of it, when it gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_version: Option<String>,
+    /// Why there is no answer, for `couldNotRun`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<CompletionCause>,
 }
 
 /// Why a layer is `notRun` (O3 U4).
@@ -112,8 +192,11 @@ pub struct GateLayer {
     /// Why it is `notRun`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<GateNotRunReason>,
-    /// The checks attempted, in order.
+    /// The checks attempted, in order; none for `completion`.
     pub checks: Vec<GateCheck>,
+    /// The judge's verdict, when `completion` finished (O5 P1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<CompletionVerdict>,
 }
 
 /// What failed a gate run (O3 D3).

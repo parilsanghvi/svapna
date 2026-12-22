@@ -9,15 +9,17 @@ use svapna_ipc::framing::{FrameError, LineReader, write_message};
 use svapna_protocol::{
     BuildVersion, ChatCreateParams, ChatCreateResult, ConfigWarningParams, DaemonAge, ErrorCode,
     ErrorObject, FolderGitState, HelloParams, HelloResult, InvalidParamsData, InvalidParamsReason,
-    JsonRpcVersion, Notification, PROTOCOL_VERSION, ProjectAnswerParams, ProjectAnswerResult,
-    ProjectAskParams, ProjectCandidate, ProjectResolveParams, ProjectResolveResult,
-    ProjectWarningParams, ProjectWarningReason, ProviderHasKeyParams, ProviderHasKeyResult,
-    ProviderSetKeyParams, ProviderSetKeyResult, RequestId, Response, Secret, ShutdownParams,
-    ShutdownReason, ShutdownResult, StoreDamagedData, StoreDamagedReason, daemon_age, method,
+    JsonRpcVersion, Notification, OnboardingStartParams, OnboardingStartResult, PROTOCOL_VERSION,
+    ProjectAnswerParams, ProjectAnswerResult, ProjectAskParams, ProjectCandidate,
+    ProjectResolveParams, ProjectResolveResult, ProjectWarningParams, ProjectWarningReason,
+    ProviderHasKeyParams, ProviderHasKeyResult, ProviderSetKeyParams, ProviderSetKeyResult,
+    RequestId, Response, Secret, ShutdownParams, ShutdownReason, ShutdownResult, StoreDamagedData,
+    StoreDamagedReason, daemon_age, method,
 };
 use svapna_provider::keychain::validate_key;
 use svapna_store::{
-    AnswerError, Config, GitStatus, ProjectResolver, Resolution, ResolveError, Store, StoreError,
+    AnswerError, Ask, Config, GitStatus, Planned, ProjectResolver, Resolution, ResolveError, Store,
+    StoreError,
 };
 use tokio::io::AsyncWriteExt;
 use tokio::io::{ReadHalf, WriteHalf};
@@ -76,6 +78,10 @@ pub struct Shared {
     pub shell: std::sync::Mutex<Option<Arc<svapna_agent::shell::Shell>>>,
     /// Auto's notices, degraded causes and judge (A3).
     pub auto: Arc<crate::auto::AutoHub>,
+    /// The active onboarding chat of each project (O7 G5).
+    pub onboarding: crate::onboarding::OnboardingHub,
+    /// The gate's completion judge, built once at start (O5 L5).
+    pub completion: Arc<svapna_judge::CompletionJudge>,
 }
 
 /// The shell commands run in, found now if it was not yet (P2.3 B3). Blocking.
@@ -377,6 +383,7 @@ impl Connection {
                 method::PROJECT_ANSWER => self.project_answer(id, params).await,
                 method::PROVIDER_SET_KEY => self.set_key(id, params).await,
                 method::CHAT_CREATE => self.chat_create(id, params).await,
+                method::ONBOARDING_START => self.onboarding_start(id, params).await,
                 method::CHAT_SEND => self.chat_send(id, params).await,
                 method::CHAT_LIST => {
                     let outcome = chats::list(&self.shared).await;
@@ -456,7 +463,7 @@ impl Connection {
         Flow::Continue
     }
 
-    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), then the project config's methods.
+    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), `review.answer` and `review.diff` (O6 P3, P4), then the project's methods.
     async fn auto_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         match method {
             method::AUTO_NOTICE_ACKNOWLEDGE => {
@@ -464,17 +471,26 @@ impl Connection {
                 self.reply_chat(id, method::AUTO_NOTICE_ACKNOWLEDGE, outcome)
                     .await;
             }
+            method::REVIEW_ANSWER => {
+                let outcome = chats::review_answer(&self.shared, params.as_ref()).await;
+                self.drain_outbox().await;
+                self.reply_chat(id, method::REVIEW_ANSWER, outcome).await;
+            }
+            method::REVIEW_DIFF => {
+                let outcome = chats::review_diff(&self.shared, params.as_ref()).await;
+                self.reply_chat(id, method::REVIEW_DIFF, outcome).await;
+            }
             method::PERMISSION_SCRIPT_TEXT => {
                 let outcome = crate::auto::script_text(&self.shared, params.as_ref()).await;
                 self.reply_chat(id, method::PERMISSION_SCRIPT_TEXT, outcome)
                     .await;
             }
-            _ => self.project_config_method(id, method, params).await,
+            _ => self.project_method(id, method, params).await,
         }
     }
 
-    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3); any other method is not found.
-    async fn project_config_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
+    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2); any other method is not found.
+    async fn project_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         let params = params.as_ref();
         let outcome = match method {
             method::PROJECT_CONFIG_GET => crate::project_config::get(&self.shared, params).await,
@@ -482,6 +498,8 @@ impl Connection {
             method::PROJECT_CONFIG_ACKNOWLEDGE => {
                 crate::project_config::acknowledge(&self.shared, params).await
             }
+            method::RULES_LIST => crate::rules::list(&self.shared, params).await,
+            method::RULES_ADD => crate::rules::add(&self.shared, params).await,
             _ => {
                 self.reply_error(Some(id), Some(method), ErrorCode::MethodNotFound)
                     .await;
@@ -613,20 +631,7 @@ impl Connection {
         let project_id = match resolution {
             Resolution::Project { project_id, .. } => project_id,
             Resolution::Ask { ask, .. } => {
-                let data = InvalidParamsData {
-                    reason: InvalidParamsReason::ProjectAskPending,
-                    ask_id: Some(ask.ask_id),
-                    last_seq: None,
-                    message: None,
-                    field: None,
-                };
-                let data = serde_json::to_value(data).unwrap_or(Value::Null);
-                self.reply(
-                    Some(id),
-                    m,
-                    Err(ErrorObject::with_data(ErrorCode::InvalidParams, data)),
-                )
-                .await;
+                self.reply_ask_pending(id, m, &ask).await;
                 return;
             }
         };
@@ -874,51 +879,67 @@ impl Connection {
         let resolver = Arc::clone(&self.shared.resolver);
         let picked = folder.to_owned();
         let outcome = tokio::task::spawn_blocking(move || resolver.resolve(&picked)).await;
-        let resolution = match outcome {
-            Ok(Ok(resolution)) => resolution,
+        let resolution = self.resolved(id, m, outcome).await?;
+        let (ask, git) = match &resolution {
+            Resolution::Project { git, .. } => (None, *git),
+            Resolution::Ask { ask, git } => (Some(ask), *git),
+        };
+        self.announce(folder, ask, git).await;
+        Some(resolution)
+    }
+
+    /// A resolution, or its error answered (S18, S37).
+    async fn resolved<T>(
+        &mut self,
+        id: &RequestId,
+        m: Option<&str>,
+        outcome: Result<Result<T, ResolveError>, tokio::task::JoinError>,
+    ) -> Option<T> {
+        match outcome {
+            Ok(Ok(resolution)) => Some(resolution),
             Ok(Err(ResolveError::FolderNotFound)) => {
                 self.reply_invalid(id.clone(), m, InvalidParamsReason::FolderNotFound)
                     .await;
-                return None;
+                None
             }
             Ok(Err(ResolveError::NotAFolder)) => {
                 self.reply_invalid(id.clone(), m, InvalidParamsReason::NotAFolder)
                     .await;
-                return None;
+                None
             }
             Ok(Err(ResolveError::Store(e))) => {
                 self.reply_store_error(id.clone(), m, &e).await;
-                return None;
+                None
             }
             Err(_) => {
                 self.reply_error(Some(id.clone()), m, ErrorCode::InternalError)
                     .await;
-                return None;
+                None
             }
-        };
-        let git = match &resolution {
-            Resolution::Project { git, .. } => *git,
-            Resolution::Ask { ask, git } => {
-                let notice = ProjectAskParams {
-                    ask_id: ask.ask_id.clone(),
-                    folder: ask.folder.clone(),
-                    candidates: ask
-                        .candidates
-                        .iter()
-                        .map(|c| ProjectCandidate {
-                            project_id: c.project_id.as_str().to_owned(),
-                            last_known_path: c.last_known_path.clone(),
-                        })
-                        .collect(),
-                };
-                self.notify(
-                    method::PROJECT_ASK,
-                    serde_json::to_value(notice).unwrap_or(Value::Null),
-                )
-                .await;
-                *git
-            }
-        };
+        }
+    }
+
+    /// A resolution's notices: the pending ask, and git's state for the folder (P3, S28).
+    async fn announce(&mut self, folder: &str, ask: Option<&Ask>, git: GitStatus) {
+        if let Some(ask) = ask {
+            let notice = ProjectAskParams {
+                ask_id: ask.ask_id.clone(),
+                folder: ask.folder.clone(),
+                candidates: ask
+                    .candidates
+                    .iter()
+                    .map(|c| ProjectCandidate {
+                        project_id: c.project_id.as_str().to_owned(),
+                        last_known_path: c.last_known_path.clone(),
+                    })
+                    .collect(),
+            };
+            self.notify(
+                method::PROJECT_ASK,
+                serde_json::to_value(notice).unwrap_or(Value::Null),
+            )
+            .await;
+        }
         if let Some(state) = git_state(git) {
             let warning = ProjectWarningParams {
                 folder: folder.to_owned(),
@@ -932,7 +953,77 @@ impl Connection {
             )
             .await;
         }
-        Some(resolution)
+    }
+
+    /// Answers -32602 `projectAskPending` with the ask's id (P1.4 M1).
+    async fn reply_ask_pending(&mut self, id: RequestId, m: Option<&str>, ask: &Ask) {
+        let data = InvalidParamsData {
+            reason: InvalidParamsReason::ProjectAskPending,
+            ask_id: Some(ask.ask_id.clone()),
+            last_seq: None,
+            message: None,
+            field: None,
+        };
+        let data = serde_json::to_value(data).unwrap_or(Value::Null);
+        self.reply(
+            Some(id),
+            m,
+            Err(ErrorObject::with_data(ErrorCode::InvalidParams, data)),
+        )
+        .await;
+    }
+
+    /// `onboarding.start` (O7 G1 to G3): resolved as `chat.create` resolves, with no project file written until every check passes; the answer, then the clone and the run's launch.
+    async fn onboarding_start(&mut self, id: RequestId, params: Option<Value>) {
+        let m = Some(method::ONBOARDING_START);
+        let Some(params) = params
+            .filter(Value::is_object)
+            .and_then(|p| serde_json::from_value::<OnboardingStartParams>(p).ok())
+        else {
+            self.reply_error(Some(id), m, ErrorCode::InvalidParams)
+                .await;
+            return;
+        };
+        let resolver = Arc::clone(&self.shared.resolver);
+        let picked = params.folder.clone();
+        let outcome = tokio::task::spawn_blocking(move || resolver.plan(&picked)).await;
+        let Some(planned) = self.resolved(&id, m, outcome).await else {
+            return;
+        };
+        let project = match planned {
+            Planned::Project { project, git } => {
+                self.announce(&params.folder, None, git).await;
+                project
+            }
+            Planned::Ask { ask, git } => {
+                self.announce(&params.folder, Some(&ask), git).await;
+                self.reply_ask_pending(id, m, &ask).await;
+                return;
+            }
+        };
+        let shared = Arc::clone(&self.shared);
+        let folder = params.folder;
+        let created = tokio::task::spawn_blocking(move || {
+            crate::onboarding::create(&shared, &project, &folder)
+        })
+        .await;
+        match created {
+            Ok(Ok((meta, wait))) => {
+                let result = OnboardingStartResult {
+                    chat_id: meta.chat_id.as_str().to_owned(),
+                    project_id: meta.project_id.as_str().to_owned(),
+                };
+                let value = serde_json::to_value(result).unwrap_or(Value::Null);
+                self.reply(Some(id), m, Ok(value)).await;
+                // P2.2 W1: the answer first, then the clone in the background.
+                chats::launch_onboarding(&self.shared, &meta, wait);
+            }
+            Ok(Err(e)) => self.reply_chat(id, method::ONBOARDING_START, Err(e)).await,
+            Err(_) => {
+                self.reply_error(Some(id), m, ErrorCode::InternalError)
+                    .await;
+            }
+        }
     }
 
     /// `project.answer` (S1, S37).

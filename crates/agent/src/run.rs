@@ -1,9 +1,10 @@
 //! The agent loop (P1.4 L1 to L7, H1 to H8; P2.4 L1 to L10, A1 to A7, N1 to N4); every event is stored before it is sent (N3).
 
 mod call;
+mod completion;
 mod escalate;
 mod gate;
-mod onboarding;
+pub(crate) mod onboarding;
 mod stops;
 
 use std::collections::{BTreeMap, HashMap};
@@ -31,7 +32,7 @@ use tokio::sync::oneshot;
 use crate::cancel::CancelToken;
 use crate::context::{Slots, check_budgets, system_instruction};
 use crate::copy;
-use crate::gate::{self as gates, FloorInput};
+use crate::gate as gates;
 use crate::history::ChatHistory;
 use crate::project_config::{ProjectConfigBook, project_config_summary};
 use crate::records::{MODEL_COPY_FIELD, PROVIDER_FIELD, TEXT_FIELD, record_body};
@@ -264,6 +265,8 @@ pub struct RunServices {
     pub workspace_env: WorkspaceEnv,
     /// The judge and Auto's test inputs (A3).
     pub auto: crate::auto::AutoServices,
+    /// The gate's completion judge (O5 L5).
+    pub completion: Arc<svapna_judge::CompletionJudge>,
     /// The gate's test hooks (O3).
     pub gate: crate::gate::GateSeams,
 }
@@ -1403,7 +1406,7 @@ impl Loop {
             Err(e) => return self.close_failed(call, rest, e, &begun).await.map(Some),
         };
         let files = self
-            .store_finished(kind, Some(&summary), &done, pass.as_ref())
+            .store_finished(kind, Some(&summary), &done, pass.as_ref(), call)
             .await?;
         let handoff = task::handoff_note(&self.rec.task_id, &files);
         let text = finish_task::result_text(done.commit.as_deref());
@@ -1454,6 +1457,50 @@ impl Loop {
         .ok_or(Fault)
     }
 
+    /// O6 I8: the review of the commit just made, `call` being the task's last `finish_task` call.
+    async fn close_review(
+        &self,
+        done: &task::Committed,
+        pass: Option<&gates::GatePass>,
+        call: &TurnCall,
+    ) -> Result<Option<gates::CloseReview>, Fault> {
+        if done.commit.is_none() {
+            return Ok(None);
+        }
+        let services = gates::ReviewServices {
+            env: self.services.workspace_env.clone(),
+            project_configs: Arc::clone(&self.services.project_configs),
+            engine: self.services.engine.clone(),
+            shell: Arc::clone(&self.services.shell),
+            profile: self.services.profile.clone(),
+        };
+        let store = Arc::clone(&self.rec.store);
+        let chat = self.rec.chat_id.clone();
+        let project = self.workspace.project_id.clone();
+        let task_id = self.rec.task_id.clone();
+        let history = &self.rec.history;
+        let facts = gates::CloseFacts::of(history.gate(), history.auto(), &task_id, pass);
+        let agent = gates::asked_review(&call.args);
+        let (done, pass) = (done.clone(), pass.cloned());
+        blocking(move || {
+            gates::close_review(
+                &services,
+                &store,
+                &chat,
+                &gates::CloseInput {
+                    project: &project,
+                    task_id: &task_id,
+                    done: &done,
+                    pass: pass.as_ref(),
+                    facts: &facts,
+                    agent: agent.as_ref(),
+                },
+            )
+        })
+        .await
+        .ok_or(Fault)
+    }
+
     /// P2.5 C1 steps 2 and 3: `taskFinished`, then its mirror, whose `files` it answers.
     async fn store_finished(
         &mut self,
@@ -1461,18 +1508,15 @@ impl Loop {
         summary: Option<&str>,
         done: &task::Committed,
         pass: Option<&gates::GatePass>,
+        call: &TurnCall,
     ) -> Result<Value, Fault> {
+        let review = self.close_review(done, pass, call).await?;
         let book = self.rec.history.gate();
         let task_gate = gates::task_gate(book, &self.rec.task_id, pass);
-        let gate_mirror = gates::mirror(book, &self.rec.task_id, pass);
-        let denied_layers = gates::denied_layers(book, &self.rec.task_id, pass);
-        gates::floor(&FloorInput {
-            guard: pass.and_then(|p| p.guard.as_ref()),
-            failed_runs: book.failed_runs(&self.rec.task_id),
-            denied_layers: &denied_layers,
-            completion_answers: &[],
-            changed_by_checks: pass.map_or(&[], |p| &p.changed_by_checks),
-        });
+        let mut gate_mirror = gates::mirror(book, &self.rec.task_id, pass);
+        if let Some(review) = &review {
+            review.record_in(&mut gate_mirror);
+        }
         let at = self.rec.now_rfc3339();
         let mirror =
             task::finished_mirror(&self.rec.task_id, &at, kind, summary, done, &gate_mirror);
@@ -1490,7 +1534,14 @@ impl Loop {
         let seq = self
             .rec
             .put(
-                task::finished_event(&self.rec.task_id, kind, done, task_gate, usage),
+                task::finished_event(
+                    &self.rec.task_id,
+                    kind,
+                    done,
+                    task_gate,
+                    usage,
+                    review.map(|r| r.review),
+                ),
                 stored,
             )
             .await?;

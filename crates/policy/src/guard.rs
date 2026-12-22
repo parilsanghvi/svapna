@@ -78,7 +78,7 @@ pub struct InvalidGateGlob {
 }
 
 /// A list of repo globs, matched against files below the clone root (M1 to M4).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct RepoGlobs(Vec<Glob>);
 
 impl RepoGlobs {

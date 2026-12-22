@@ -21,8 +21,12 @@ use svapna_provider::{
 
 pub const TASK: &str = "task-a2";
 pub const CHAT: &str = "chat-a2";
-pub const LIGHT: &str = "gemini-decision-1";
-pub const STRONG: &str = "gemini-4-hydrogen";
+/// The light and strong defaults (R1), as literals.
+pub const LIGHT: &str = "gemini-decision-2";
+pub const STRONG: &str = "gemini-helium";
+/// The defaults before 19 Dec 2026, which a config may still name.
+pub const OLD_LIGHT: &str = "gemini-decision-1";
+pub const OLD_STRONG: &str = "gemini-4-hydrogen";
 
 /// L2's question ids: the ten dangerous classes in T2's order, then `ordinaryInClone`.
 pub const LIGHT_IDS: [&str; 11] = [

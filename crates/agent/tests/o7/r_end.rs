@@ -248,12 +248,12 @@ async fn t40_provider_errors() {
         (
             "rateLimited",
             repeat(minute_limit),
-            "Gemini is rate-limiting this key. Wait a minute, then run the setup again from the project's settings.",
+            "Gemini is rate-limiting this key. Wait a minute, then run the setup again from this project's settings.",
         ),
         (
             "transient",
             repeat(unavailable),
-            "Gemini had a problem or the connection dropped, so the setup run stopped. You can run it again from the project's settings.",
+            "Gemini had a problem or the connection dropped, so the setup run stopped. You can run it again from this project's settings.",
         ),
         (
             "authFailed",
@@ -299,7 +299,7 @@ async fn t40_request_too_large() {
     assert_eq!(kind, "requestTooLarge");
     assert_eq!(
         message,
-        "The setup run's request was too big for your account's per-minute token limit (5000 tokens over 100). You can run it again from the project's settings."
+        "The setup run's request was too big for your account's per-minute token limit (5000 tokens over 100). You can run it again from this project's settings."
     );
     fits_the_chat(&message);
 }
@@ -316,7 +316,7 @@ async fn t40_layer1_copy() {
     assert_eq!(
         message,
         format!(
-            "The model's tool calls kept failing validation, so the setup run stopped. The last error was: {last}. You can run it again from the project's settings."
+            "The model's tool calls kept failing validation, so the setup run stopped. The last error was: {last}. You can run it again from this project's settings."
         )
     );
     assert_eq!(message, onboarding_layer1_exhausted(last));
@@ -333,7 +333,7 @@ async fn t40_repeated_failure_copy() {
     assert_eq!(kind, "repeatedToolFailure");
     assert_eq!(
         message,
-        "The same tool call failed three times in a row (read_file {\"path\":\"missing.txt\"}), so the setup run stopped. You can run it again from the project's settings."
+        "The same tool call failed three times in a row (read_file {\"path\":\"missing.txt\"}), so the setup run stopped. You can run it again from this project's settings."
     );
     assert_eq!(
         message,
@@ -341,6 +341,36 @@ async fn t40_repeated_failure_copy() {
     );
     fits_the_chat(&message);
     ran.stopped("repeatedToolFailure", "stopped", 3);
+}
+
+/// T-O7-38 (R9): a third identical refused proposal on the last call stops the run as `repeatedToolFailure`, not `onboardingLimit`; two of them, or a third that differs, end at the limit.
+#[tokio::test]
+async fn t38_a_third_refusal_on_the_last_call() {
+    let w = W::r("t38third");
+    let bad = |n| pr(pbad(n));
+    let tripped = [
+        [warm(5), vec![one(bad(1)), one(bad(1)), one(bad(1))]].concat(),
+        [warm(7), vec![calls([bad(1), bad(1), bad(1)])]].concat(),
+    ];
+    for script in tripped {
+        let ran = w.ob(script).await;
+        let (kind, message) = ran.error();
+        assert_eq!(kind, "repeatedToolFailure");
+        let args = pbad(1).to_string();
+        assert_eq!(
+            message,
+            onboarding_repeated_failure("propose_project_config", &args)
+        );
+        fits_the_chat(&message);
+        ran.stopped("repeatedToolFailure", "stopped", 8);
+    }
+    let limited = [
+        [warm(6), vec![one(bad(1)), one(bad(1))]].concat(),
+        [warm(5), vec![one(bad(1)), one(bad(1)), one(bad(2))]].concat(),
+    ];
+    for script in limited {
+        w.ob(script).await.limit(8);
+    }
 }
 
 /// T-O7-40, stop copy: no provider error's copy tells the user to write, and copy that never did is unchanged.
@@ -380,7 +410,7 @@ fn t40_every_provider_copy() {
         let instructs = NEVER.iter().any(|n| plain.contains(n));
         assert_eq!(copy == plain, !instructs, "{e:?}: {copy}");
         if instructs {
-            assert!(copy.ends_with("from the project's settings."), "{copy}");
+            assert!(copy.ends_with("from this project's settings."), "{copy}");
         }
     }
 }

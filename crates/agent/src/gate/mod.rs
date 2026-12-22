@@ -1,15 +1,18 @@
 //! The gate at `finish_task` (O3): its texts, its records' state, the facts O4's guard needs, and the hooks later packages fill.
 
 mod book;
+mod completion;
 mod config_edits;
+mod review;
 mod surface;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use serde_json::{Map, Value};
 use svapna_policy::GuardResult;
 use svapna_protocol::{
-    ChatEvent, GateChange, GateCheck, GateCheckResult, GateLayer, GateLayerKind, GateLayerState,
+    ChatEvent, GateCheck, GateCheckResult, GateLayer, GateLayerKind, GateLayerState,
     GateNotRunReason, HarnessNoteKind,
 };
 use svapna_winsys::fsinfo;
@@ -19,13 +22,26 @@ pub use book::{
     GateBook, GateCard, GateEnd, GatePass, GateRun, answered_fields, denied_layers,
     mark_done_answer, mirror, task_gate,
 };
+pub use completion::{
+    COMPLETION_CALL_TYPE, COMPLETION_DISPLAY, CompletionAnswer, GATE_FAILURE_FIELD,
+    completion_failed_text, completion_will_run,
+};
+pub(crate) use completion::{
+    Facts, NoInput, NoUserQuota, call_record, completion_failed_fields, completion_layer,
+    completion_stopped, drop_verdict, failed_reasons,
+};
 pub use config_edits::{
     CONFIG_BASELINE_TYPE, CONFIG_EDITED_TYPE, CONFIG_HASH_FIELD, CONFIG_STATE_FIELD,
     ConfigEditKind, ConfigFacts, Expected, agent_write_record, baseline_record, event_record,
     open_task_of, start_fields, writes_config,
 };
+pub use review::{
+    CloseFacts, CloseInput, CloseReview, MAX_GUARD_PATHS, REVIEW_FIELD, ReviewServices,
+    asked_review, close_review, last_asked_review,
+};
+pub(crate) use review::{ConfigNow, WholeFloor, whole_floor};
 pub(crate) use surface::change_wire;
-pub use surface::{SurfaceInput, guard, surface_wire, test_files_at_start};
+pub use surface::{SurfaceInput, guard, guard_at_commit, surface_wire, test_files_at_start};
 
 use crate::shell::{StartRefusal, display_command, flat_line};
 
@@ -167,6 +183,7 @@ fn layer_title(layer: GateLayerKind) -> &'static str {
     match layer {
         GateLayerKind::Tests => "Tests",
         GateLayerKind::Constraints => "Constraints",
+        GateLayerKind::Completion => "Completion",
     }
 }
 
@@ -197,9 +214,27 @@ pub fn failed_display(name: &str) -> String {
     format!("checks failed: {}", display_command(name))
 }
 
-/// `finish_task`'s result and tool line from a stored failed run, whose output only the log kept (R10).
+/// The stored-only field of a `finish_task` result the gate gave (R7).
+pub(crate) fn mark_field(mark: &str) -> Map<String, Value> {
+    let mut out = Map::new();
+    out.insert(GATE_FIELD.to_owned(), Value::from(mark));
+    out
+}
+
+/// The stored-only fields of a failed run's result, from its stored end (R7, O5 H2a).
+pub(crate) fn failure_fields(end: &GateEnd) -> Map<String, Value> {
+    failed_reasons(end).map_or_else(|| mark_field(MARK_FAILED), completion_failed_fields)
+}
+
+/// `finish_task`'s result and tool line from a stored failed run, whose check output only the log kept (R10).
 #[must_use]
 pub fn rebuilt_failure(end: &GateEnd) -> Option<(String, String)> {
+    if let Some(reasons) = failed_reasons(end) {
+        return Some((
+            completion_failed_text(reasons),
+            COMPLETION_DISPLAY.to_owned(),
+        ));
+    }
     let failed = end.failed.as_ref()?;
     let name = failed.name.as_deref()?;
     let check = end
@@ -270,6 +305,7 @@ pub fn layer_of(layer: GateLayerKind, checks: Vec<GateCheck>, stopped: bool) -> 
         state,
         reason: None,
         checks,
+        verdict: None,
     }
 }
 
@@ -281,10 +317,11 @@ pub fn denied_layer(layer: GateLayerKind, checks: Vec<GateCheck>) -> GateLayer {
         state: GateLayerState::NotRun,
         reason: Some(GateNotRunReason::Denied),
         checks,
+        verdict: None,
     }
 }
 
-/// What layer 5 gets, all of it from T1 (H1).
+/// What layer 5 is given, all of it from T1 (H1), as the test hook is told.
 #[derive(Debug, Clone, Copy)]
 pub struct CompletionInput<'a> {
     /// T1.
@@ -311,59 +348,4 @@ impl std::fmt::Debug for GateSeams {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GateSeams").finish_non_exhaustive()
     }
-}
-
-/// Layer 5's answer (H1).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CompletionAnswer {
-    /// It didn't run.
-    Skipped,
-    /// The task is done.
-    Done,
-    /// The task isn't done.
-    NotDone {
-        /// Why.
-        reasons: Vec<String>,
-    },
-    /// It couldn't tell.
-    Unsure,
-    /// It failed.
-    CouldNotRun {
-        /// Why.
-        cause: String,
-    },
-}
-
-/// Whether layer 5 will run for these criteria (H1, B5); never until O5 lands.
-#[must_use]
-pub fn completion_will_run(criteria: &str) -> bool {
-    let _ = criteria;
-    false
-}
-
-/// Layer 5 (H1); skipped until O5 lands.
-#[must_use]
-pub fn completion(input: &CompletionInput<'_>) -> CompletionAnswer {
-    let _ = input;
-    CompletionAnswer::Skipped
-}
-
-/// What the review floor gets at a close (H3).
-#[derive(Debug, Clone, Copy)]
-pub struct FloorInput<'a> {
-    /// The closing run's guard answer.
-    pub guard: Option<&'a GuardResult>,
-    /// The task's failed runs.
-    pub failed_runs: u32,
-    /// The layers the closing run left out after a deny.
-    pub denied_layers: &'a [GateLayerKind],
-    /// The task's layer 5 answers from all its runs.
-    pub completion_answers: &'a [CompletionAnswer],
-    /// T3's paths.
-    pub changed_by_checks: &'a [GateChange],
-}
-
-/// Takes the review floor's inputs (H3); unused until O6 lands.
-pub fn floor(input: &FloorInput<'_>) {
-    let _ = input;
 }

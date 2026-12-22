@@ -8,7 +8,7 @@ use svapna_protocol::{
     TaskRunState, ToolResultOutcome,
 };
 use svapna_provider::{ProviderError, ToolDeclaration, ToolOutcome};
-use svapna_store::{ChatState, StoreError};
+use svapna_store::{ChatId, ChatState, Store, StoreError};
 
 use super::call::{Done, model_copy};
 use super::gate::Begun;
@@ -58,7 +58,7 @@ const CLOSE: CloseKind = CloseKind {
 };
 
 /// An event with its stored-only fields.
-type Record = (ChatEvent, Map<String, Value>);
+pub(crate) type Record = (ChatEvent, Map<String, Value>);
 
 /// What E3 counts.
 #[derive(Debug, Default)]
@@ -89,6 +89,36 @@ fn last_call_note(task_id: &str) -> ChatEvent {
         text: ONBOARDING_LAST_CALL_NOTE.to_owned(),
         kind: Some(HarnessNoteKind::OnboardingLastCall),
     }
+}
+
+/// R9's records after the proposal's event, closing the task with nothing committed, and the `tasks.jsonl` mirror stored after `taskFinished`. Blocking.
+pub(crate) fn close_records(
+    store: &Store,
+    chat: &ChatId,
+    task_id: &str,
+    now: &str,
+    gate: &Value,
+) -> (Vec<Record>, Map<String, Value>) {
+    let start = store
+        .read_tasks(chat)
+        .ok()
+        .and_then(|tasks| task::start_commit_of(&tasks, task_id))
+        .flatten();
+    let nothing = task::Committed {
+        start,
+        ..task::Committed::default()
+    };
+    let mirror = task::finished_mirror(task_id, now, CLOSE, None, &nothing, gate);
+    let mut stored = Map::new();
+    stored.insert(task::MIRROR_FIELD.to_owned(), Value::Object(mirror.clone()));
+    let usage = task::task_usage(store, chat, task_id);
+    let finished = task::finished_event(task_id, CLOSE, &nothing, None, usage, None);
+    let state = ChatEvent::TaskState {
+        task_id: task_id.to_owned(),
+        state: TaskRunState::Finished,
+        reason: None,
+    };
+    (vec![(finished, stored), (state, Map::new())], mirror)
 }
 
 impl Recorder {
@@ -469,24 +499,12 @@ impl Loop {
         let store = Arc::clone(&self.rec.store);
         let chat = self.rec.chat_id.clone();
         let task_id = self.rec.task_id.clone();
-        let (start, usage) = blocking(move || {
-            let start = store
-                .read_tasks(&chat)
-                .ok()
-                .and_then(|tasks| task::start_commit_of(&tasks, &task_id))
-                .flatten();
-            (start, task::task_usage(&store, &chat, &task_id))
-        })
-        .await
-        .ok_or(Fault)?;
-        let nothing = task::Committed {
-            start,
-            ..task::Committed::default()
-        };
-        let task_id = self.rec.task_id.clone();
         let now = self.rec.now_rfc3339();
         let gate = gates::mirror(self.rec.history.gate(), &task_id, None);
-        let mirror = task::finished_mirror(&task_id, &now, CLOSE, None, &nothing, &gate);
+        let (close, mirror) = blocking(move || close_records(&store, &chat, &task_id, &now, &gate))
+            .await
+            .ok_or(Fault)?;
+        let task_id = self.rec.task_id.clone();
         let accepted = ToolOutcome::Ok {
             output: Value::String(propose::ACCEPTED.to_owned()),
         };
@@ -505,21 +523,12 @@ impl Loop {
             Recorder::not_run_event(later, text.to_owned())
         }));
         let proposed = ChatEvent::OnboardingProposal {
-            task_id: task_id.clone(),
+            task_id,
             call_id: call.call_id.clone(),
             proposal,
         };
         events.push((proposed, Map::new()));
-        let mut stored = Map::new();
-        stored.insert(task::MIRROR_FIELD.to_owned(), Value::Object(mirror.clone()));
-        let finished = task::finished_event(&task_id, CLOSE, &nothing, None, usage);
-        events.push((finished, stored));
-        let state = ChatEvent::TaskState {
-            task_id,
-            state: TaskRunState::Finished,
-            reason: None,
-        };
-        events.push((state, Map::new()));
+        events.extend(close);
         if !self.rec.put_close(events, mirror).await? {
             let mut cut = vec![call.clone()];
             cut.extend_from_slice(rest);

@@ -4,14 +4,15 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use svapna_agent::gate::ReviewServices;
 use svapna_agent::workspace::{
     self, InstallServices, MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, WorkspaceEnv,
 };
 use svapna_agent::{
     CancelToken, HeldKeysSource, InitFuture, InitGit, RunServices, RunWorkspace, Writable,
 };
-use svapna_protocol::{ChatWorkspaceParams, WorkspaceKind, WorkspaceState, method};
-use svapna_store::{ChatId, ProjectId, Store, WorkspaceRecord};
+use svapna_protocol::{ChatKind, ChatWorkspaceParams, WorkspaceKind, WorkspaceState, method};
+use svapna_store::{ChatId, ChatMeta, ProjectId, Store, WorkspaceRecord};
 use tokio::sync::watch;
 
 use crate::chats::notification_line;
@@ -48,6 +49,17 @@ pub fn env(shared: &Shared) -> WorkspaceEnv {
         home: shared.home.clone(),
         clones_root: shared.services.clones_root.clone(),
         global_excludes: shared.services.global_excludes.clone(),
+    }
+}
+
+/// What a review reads (O6 L4). Blocking: the shell may be found first.
+pub fn review_services(shared: &Shared) -> ReviewServices {
+    ReviewServices {
+        env: env(shared),
+        project_configs: Arc::clone(&shared.project_configs),
+        engine: svapna_policy::Engine::new(),
+        shell: crate::conn::shell_of(shared),
+        profile: svapna_winsys::folders::profile_dir().unwrap_or_default(),
     }
 }
 
@@ -197,7 +209,11 @@ pub fn start(shared: &Arc<Shared>, chat: &ChatId, folder: &str, attempts: u32) {
                 task_shared.workspaces.set_record(&task_chat, &params);
                 broadcast(&task_shared, &params);
             };
-            let project = store.chat_meta(&task_chat).map(|m| m.project_id).ok();
+            let project = store
+                .chat_meta(&task_chat)
+                .ok()
+                .filter(takes_config)
+                .map(|m| m.project_id);
             let read_config = project.map(|project| {
                 let configs = Arc::clone(&task_shared.project_configs);
                 move || configs.view(&project)
@@ -283,6 +299,11 @@ pub async fn ensure_for_run(
             start(shared, chat, folder, attempts);
         }
     }
+    wait_prepared(shared, chat, cancel).await;
+}
+
+/// Waits while the chat's clone is made; a Stop ends the wait.
+pub async fn wait_prepared(shared: &Shared, chat: &ChatId, cancel: &CancelToken) {
     let Some(mut done) = shared.workspaces.preparing(chat) else {
         return;
     };
@@ -290,6 +311,11 @@ pub async fn ensure_for_run(
         _ = done.wait_for(|d| *d) => {}
         () = cancel.cancelled() => {}
     }
+}
+
+/// Whether the chat's clone takes anything from the project config; an onboarding chat's runs no install and copies no listed ignored file (O7 G6).
+fn takes_config(meta: &ChatMeta) -> bool {
+    meta.kind != ChatKind::Onboarding
 }
 
 /// The chat's current `chat.workspace` line, for a new subscriber (S2); `None` for a chat with no workspace yet. Blocking.
@@ -400,6 +426,7 @@ pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
         }),
         workspace_env: env(shared),
         auto: auto_services(shared),
+        completion: Arc::clone(&shared.completion),
         gate: shared.services.gate.clone(),
     })
 }

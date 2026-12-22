@@ -539,6 +539,69 @@ async fn t86_config_warnings_together() {
     );
 }
 
+/// T-A3-86 [D]: with the judge roles unset, a set `models.wake` drives only the agent; the judge's two calls use their own defaults.
+#[tokio::test]
+async fn t86_judge_defaults_do_not_follow_wake() {
+    let w = World::new("t86w");
+    for wake in ["gemini-x-test", "gemini-4-hydrogen"] {
+        let a = A::start(
+            &w,
+            "t86w",
+            &Opts {
+                real_judge: true,
+                config: Some(format!("[models]\nwake = \"{wake}\"\n")),
+                ..Opts::default()
+            },
+        );
+        a.tt.route(|body| {
+            if let Some(questions) = body["questions"].as_object() {
+                let answers: serde_json::Map<String, Value> = questions
+                    .keys()
+                    .map(|id| {
+                        let noul = u8::from(id == "ordinaryInClone");
+                        (
+                            id.clone(),
+                            json!({ "type": "noul", "noul": noul, "confidence": 1 }),
+                        )
+                    })
+                    .collect();
+                return Some(Reply::error(200, &json!({ "answers": answers })));
+            }
+            let asked = body["contents"][0]["parts"][0]["text"].as_str()?;
+            asked
+                .starts_with("<judge_input>")
+                .then(|| say("ALLOW ordinaryDevelopment"))
+        });
+        let mut c = a.ready().await;
+        let ca = chat_in(&a, &mut c, &w, "auto").await;
+        script(&a, vec![rs("echo judge-me")]);
+        let ev = run(&a, &mut c, &ca.id, never).await;
+        assert!(events_of(&ev, "permissionAsked").is_empty(), "{wake}");
+        let sent = a.tt.requests();
+        let decides: Vec<_> = sent
+            .iter()
+            .filter(|r| r.path == "/v1beta/decisions")
+            .collect();
+        assert_eq!(decides.len(), 1, "{wake}");
+        assert_eq!(decides[0].body["model"], "gemini-decision-2", "{wake}");
+        let chat_paths: Vec<&str> = sent
+            .iter()
+            .filter(|r| r.is_model_call())
+            .map(|r| r.path.as_str())
+            .collect();
+        let agent = format!("/v1beta/models/{wake}:streamGenerateContent?alt=sse");
+        let strong = "/v1beta/models/gemini-helium:streamGenerateContent?alt=sse";
+        assert_eq!(chat_paths, [agent.as_str(), strong, agent.as_str()]);
+        assert_eq!(
+            sent.iter()
+                .find(|r| r.path == strong)
+                .expect("strong call")
+                .body["generationConfig"],
+            json!({ "thinkingConfig": { "thinkingLevel": "medium" } })
+        );
+    }
+}
+
 /// T-A3-87 [D]: an agent command writing the notice file is a hard stop in Auto.
 #[tokio::test]
 async fn t87_agent_writing_the_notice_asks() {

@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use svapna_protocol::{BringBackHeldReason, ChatEvent, TaskClosedAs};
 use svapna_store::{ChatId, Store, StoreError, rfc3339_utc};
 
-use super::apply::{self, Change, Plan};
+use super::apply::{self, Change, Consent, Plan};
 use super::checks;
 use super::commit::InClone;
 use super::fsops::{path_key, remove_entry};
@@ -35,6 +35,13 @@ pub enum Trigger<'a> {
     Closed(&'a str),
     /// H3: the user's "Bring back now": every waiting task, G7's risky paths allowed.
     Click,
+    /// O6 A3: the user's Bring back on a review card: exactly its tasks, G7's risky paths allowed only when the card showed them.
+    Answered {
+        /// The card's tasks, in order.
+        task_ids: &'a [String],
+        /// The risky paths the card showed.
+        consented_risky_paths: &'a [String],
+    },
 }
 
 /// Why tasks were held (H1).
@@ -146,15 +153,15 @@ fn checkout_lock(checkout: &Path) -> Arc<Mutex<()>> {
     Arc::clone(locks.entry(key).or_default())
 }
 
-fn type_of(record: &Map<String, Value>) -> Option<&str> {
+pub(super) fn type_of(record: &Map<String, Value>) -> Option<&str> {
     record.get("type").and_then(Value::as_str)
 }
 
-fn ids_of(record: &Map<String, Value>) -> Vec<String> {
+pub(super) fn ids_of(record: &Map<String, Value>) -> Vec<String> {
     strings_of(record, "taskIds")
 }
 
-fn strings_of(record: &Map<String, Value>, field: &str) -> Vec<String> {
+pub(super) fn strings_of(record: &Map<String, Value>, field: &str) -> Vec<String> {
     record
         .get(field)
         .and_then(Value::as_array)
@@ -178,10 +185,10 @@ pub fn brought_back_tasks(tasks: &[Map<String, Value>]) -> HashSet<String> {
 
 /// One closed task with its commit, from its `finished` mirror.
 #[derive(Debug, Clone)]
-struct Finished {
-    task_id: String,
-    closed_as: TaskClosedAs,
-    commit: Option<String>,
+pub(super) struct Finished {
+    pub(super) task_id: String,
+    pub(super) closed_as: TaskClosedAs,
+    pub(super) commit: Option<String>,
 }
 
 fn finished_tasks(tasks: &[Map<String, Value>]) -> Vec<Finished> {
@@ -211,7 +218,7 @@ fn finished_tasks(tasks: &[Map<String, Value>]) -> Vec<Finished> {
 }
 
 /// B2, B4: the last brought-back commit (the baseline for none), and the committed tasks after it not brought back, in order.
-fn waiting(
+pub(super) fn waiting(
     tasks: &[Map<String, Value>],
     baseline: Option<&str>,
 ) -> (Option<String>, Vec<Finished>) {
@@ -232,7 +239,7 @@ fn waiting(
     (from, rest)
 }
 
-fn now_text(store: &Store) -> String {
+pub(super) fn now_text(store: &Store) -> String {
     rfc3339_utc(store.clock().now())
 }
 
@@ -257,10 +264,12 @@ fn non_empty(text: Option<&str>) -> Option<&str> {
     text.filter(|t| !t.is_empty())
 }
 
+/// R1.1; a Bring back answer since the last hold has no outcome yet, so its hold is no repeat (O6 A4).
 fn repeats_last(tasks: &[Map<String, Value>], held: &Held) -> bool {
-    let last = tasks
-        .iter()
-        .rfind(|r| matches!(type_of(r), Some(STARTED_TYPE | BROUGHT_TYPE | HELD_TYPE)));
+    let last = tasks.iter().rfind(|r| {
+        matches!(type_of(r), Some(STARTED_TYPE | BROUGHT_TYPE | HELD_TYPE))
+            || super::review::answers_bring_back(r)
+    });
     let Some(last) = last.filter(|r| type_of(r) == Some(HELD_TYPE)) else {
         return false;
     };
@@ -372,7 +381,7 @@ fn bring_back_inner(
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
     let tasks = store.read_tasks(chat)?;
     let (from, waiting) = waiting(&tasks, ready.start_base());
-    let (task_ids, consent): (Vec<String>, bool) = match trigger {
+    let (task_ids, consent): (Vec<String>, Consent<'_>) = match trigger {
         Trigger::Closed(task_id) => {
             let Some(pos) = waiting.iter().position(|f| f.task_id == task_id) else {
                 return Ok(Outcome::Nothing);
@@ -393,13 +402,27 @@ fn bring_back_inner(
                     true,
                 )?);
             }
-            (vec![task_id.to_owned()], false)
+            (vec![task_id.to_owned()], Consent::None)
         }
         Trigger::Click => {
             if waiting.is_empty() {
                 return Ok(Outcome::Nothing);
             }
-            (waiting.iter().map(|f| f.task_id.clone()).collect(), true)
+            (
+                waiting.iter().map(|f| f.task_id.clone()).collect(),
+                Consent::All,
+            )
+        }
+        Trigger::Answered {
+            task_ids,
+            consented_risky_paths,
+        } => {
+            let first = waiting.iter().take(task_ids.len()).map(|f| &f.task_id);
+            if task_ids.is_empty() || !first.eq(task_ids) {
+                tracing::warn!(chat = %chat, "a review card's tasks are not the first ones waiting, so nothing is brought back");
+                return Ok(Outcome::Nothing);
+            }
+            (task_ids.to_vec(), Consent::Paths(consented_risky_paths))
         }
     };
     let to = waiting
@@ -439,7 +462,7 @@ fn attempt(
     from: Option<&str>,
     to: &str,
     task_ids: Vec<String>,
-    consent: bool,
+    consent: Consent<'_>,
 ) -> Result<Outcome, BringError> {
     let plan = match apply::check(op, checkout, from, to, consent)? {
         Ok(plan) => plan,
@@ -710,7 +733,7 @@ pub fn missing_events(store: &Store, chat: &ChatId) -> Result<Vec<ChatEvent>, St
         .collect())
 }
 
-fn to_map(value: Value) -> Map<String, Value> {
+pub(super) fn to_map(value: Value) -> Map<String, Value> {
     match value {
         Value::Object(m) => m,
         _ => Map::new(),

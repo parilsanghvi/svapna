@@ -7,8 +7,8 @@ use svapna_provider::gemini::model::capabilities;
 use svapna_provider::{DecideRequest, FakeExchange, Provider as _, ProviderError, RetryPolicy};
 
 use crate::support::{
-    Dh, LIGHT, LIGHT_IDS, STRONG, after, body_value, edited, fixture, light_request, questions,
-    rate_minute, raw, respond,
+    Dh, LIGHT, LIGHT_IDS, OLD_LIGHT, OLD_STRONG, STRONG, after, body_value, edited, fixture,
+    light_request, questions, rate_minute, raw, respond,
 };
 
 const RECORDED: &str = "decide-recorded-a0";
@@ -223,6 +223,7 @@ async fn t05_bad_answers_are_malformed_decision() {
         ("type choice", with_answer("type", json!("choice"))),
         ("noul 1.2", respond("synthetic-decide-200-out-of-range")),
         ("noul -0.01", with_answer("noul", json!(-0.01))),
+        ("noul 1.01", with_answer("noul", json!(1.01))),
         ("noul string", with_answer("noul", json!("0.5"))),
         ("noul null", with_answer("noul", Value::Null)),
         ("noul missing", without_answer_field("noul")),
@@ -301,6 +302,42 @@ async fn t05_boundaries_and_extra_fields_parse() {
     assert!(result.is_ok(), "confidence is not checked against pYes");
 }
 
+/// T-A2-05: `noul` exactly 0 and 1 in one body, as integers and as floats, parse in request order and are never clamped to 0.01 or 0.99 (G3).
+#[tokio::test(start_paused = true)]
+async fn t05_exact_zero_and_one_are_not_clamped() {
+    for (zero, one) in [(json!(0), json!(1)), (json!(0.0), json!(1.0))] {
+        let exchange = edited(RECORDED, |b| {
+            for (i, id) in LIGHT_IDS.iter().enumerate() {
+                let noul = if i % 2 == 0 { &zero } else { &one };
+                b["answers"][*id] = json!({ "type": "noul", "noul": noul, "confidence": one });
+            }
+        });
+        let h = Dh::new(vec![exchange]);
+        let (result, _, _) = h.decide(light_request(RetryPolicy::None, 5)).await;
+        let response = result.unwrap_or_else(|e| panic!("{zero} {one}: {e:?}"));
+        let got: Vec<(&str, u64, Option<u64>)> = response
+            .answers
+            .iter()
+            .map(|a| {
+                (
+                    a.id.as_str(),
+                    a.p_yes.to_bits(),
+                    a.confidence.map(f64::to_bits),
+                )
+            })
+            .collect();
+        let want: Vec<(&str, u64, Option<u64>)> = LIGHT_IDS
+            .iter()
+            .enumerate()
+            .map(|(i, id)| {
+                let p = if i % 2 == 0 { 0.0_f64 } else { 1.0 };
+                (*id, p.to_bits(), Some(1.0_f64.to_bits()))
+            })
+            .collect();
+        assert_eq!(got, want, "{zero} {one}");
+    }
+}
+
 /// T-A2-06: the Decisions API gives no model version, so none is reported.
 #[tokio::test(start_paused = true)]
 async fn t06_no_model_version() {
@@ -342,18 +379,37 @@ async fn t07_blocked_input_is_blocked() {
     }
 }
 
-/// T-A2-08: only the decision model decides; every other model, listed or not, chats.
+/// T-A2-08: only the two decision models decide, and they never chat; every other model, listed or not, chats.
 #[tokio::test(start_paused = true)]
 async fn t08_capabilities() {
     let h = Dh::new(Vec::new());
-    let decision = h.provider.capabilities(LIGHT);
-    assert!(decision.decide && !decision.chat);
-    for model in [STRONG, "gemini-decision-2", "my-model"] {
+    for model in [LIGHT, OLD_LIGHT] {
+        let caps = h.provider.capabilities(model);
+        assert!(caps.decide && !caps.chat, "{model}");
+        assert_eq!(caps, capabilities(model), "{model}");
+    }
+    assert_eq!(capabilities(LIGHT), capabilities(OLD_LIGHT));
+    for model in [STRONG, OLD_STRONG, "gemini-decision-3", "my-model"] {
         let caps = h.provider.capabilities(model);
         assert!(!caps.decide && caps.chat, "{model}");
         assert_eq!(caps, capabilities(model), "{model}");
     }
-    for model in [STRONG, "my-model"] {
+    for model in [LIGHT, OLD_LIGHT] {
+        let h = Dh::new(vec![respond(RECORDED)]);
+        let request = DecideRequest {
+            model: model.to_owned(),
+            ..light_request(RetryPolicy::None, 5)
+        };
+        let (result, usage, _) = h.decide(request).await;
+        assert!(result.is_ok(), "{model}: {result:?}");
+        assert_eq!(usage.attempts, 1, "{model}");
+        let sent = h.requests();
+        assert_eq!(sent.len(), 1, "{model}");
+        assert_eq!(sent[0].path, "/v1beta/decisions", "{model}");
+        let body: Value = serde_json::from_slice(&sent[0].body).expect("JSON");
+        assert_eq!(body["model"], model);
+    }
+    for model in [STRONG, OLD_STRONG, "my-model"] {
         let h = Dh::new(vec![respond(RECORDED)]);
         let request = DecideRequest {
             model: model.to_owned(),
@@ -416,7 +472,7 @@ async fn t16_request_body_shape() {
     assert!(result.is_ok());
     let sent = h.requests().remove(0);
     let text = String::from_utf8(sent.body.clone()).expect("UTF-8");
-    let mut expected = String::from("{\"model\":\"gemini-decision-1\",\"input\":");
+    let mut expected = String::from("{\"model\":\"gemini-decision-2\",\"input\":");
     expected.push_str(&serde_json::to_string(&input).expect("string"));
     expected.push_str(",\"questions\":{");
     let parts: Vec<String> = request
@@ -453,7 +509,7 @@ async fn t16_request_body_shape() {
     assert!(raw_body.starts_with("{\"model\":"));
     assert!(at("model") < at("input") && at("input") < at("questions"));
     assert_eq!(body.as_object().expect("object").len(), 3);
-    assert_eq!(body["model"], json!(LIGHT));
+    assert_eq!(body["model"], json!(OLD_LIGHT));
     assert!(body["input"].is_string());
     let questions = body["questions"].as_object().expect("questions object");
     assert_eq!(questions.len(), LIGHT_IDS.len());

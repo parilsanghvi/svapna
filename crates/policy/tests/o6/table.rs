@@ -3,7 +3,7 @@
 use svapna_policy::{ConfigHeld, FloorLayer, ReviewLevel};
 
 use crate::gate::changes;
-use crate::harness::{F, def, gate, on};
+use crate::harness::{F, def, gate, name, on};
 
 /// T-O6-06 (F1, F2, O6-A1): no signal gives `auto` and no reason.
 #[test]
@@ -271,4 +271,48 @@ fn t14_no_value_lowers() {
             }
         }
     }
+}
+
+/// T-O6-14 and T-O6-26 (I3): the agent's `auto`, which the tool's schema refuses, adds no row and no reason if the floor is given it.
+#[test]
+fn t14_agent_auto_adds_nothing() {
+    def(|f| f.agent = Some(ReviewLevel::Auto)).is("auto", &[]);
+    def(|f| {
+        f.agent = Some(ReviewLevel::Auto);
+        f.failed_runs = 2;
+        f.minimum = ReviewLevel::Inspect;
+    })
+    .is(
+        "inspect",
+        &["struggle:approve(failedRuns)", "minimum:inspect(inspect)"],
+    );
+}
+
+/// T-O6-07 (F2, O2 I12): a copied file left out of the commit asks for `approve` with no paths, after the path rows.
+#[test]
+fn t07_copied_path_left_out() {
+    let rows = |f: &F| {
+        let floor = f.floor().with_copied_path_left_out();
+        let rows: Vec<String> = floor.reasons.iter().map(|r| name(&r.row)).collect();
+        for r in floor
+            .reasons
+            .iter()
+            .filter(|r| name(&r.row) == "copiedPathLeftOut")
+        {
+            assert_eq!(name(&r.level), "approve");
+            assert!(r.paths.is_none() && r.omitted.is_none() && r.detail.is_none());
+        }
+        (name(&floor.level), rows.join(" "))
+    };
+    let of = |level: &str, rows: &str| (level.to_owned(), rows.to_owned());
+    assert_eq!(rows(&on(&[])), of("approve", "copiedPathLeftOut"));
+    let mut f = on(&["A:.husky/pre-commit", "M:src/auth/login.rs"]).risky(&[".husky/pre-commit"]);
+    f.unsure = true;
+    assert_eq!(
+        rows(&f),
+        of(
+            "inspect",
+            "criticalPath riskyPath copiedPathLeftOut judge struggle"
+        )
+    );
 }
