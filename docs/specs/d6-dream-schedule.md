@@ -88,7 +88,7 @@ D6 builds the frame. The steps inside it (reading, debating, scoring, building) 
 - **N2** A run working for `/dream now` pauses only for a task or for memory, and goes on as soon as that ends. The wish doesn't survive a restart: the open run then follows S2 and S3.
 - **N3** It carries on a paused run if there is one. It answers `{ started: true }`, or one of: `notAnswered` (the app then shows the consent card), `off`, `alreadyRunning` (only when one is working; it then goes on as a `/dream now` run and doesn't pause for the user's input), `providerNotAgreed` (D10a CO5), `purgeWaiting` (D10a CD4), `memoryHeld`, `memoryUnavailable`, `capUsed`, `dreamStateUnavailable`. The first that fits counts. `capUsed` is given once tonight's model steps ended for the budget, when nothing is left, and always with a cap of 0. While a task runs it answers `started`, and waits.
 - **N4** It doesn't use up the night's automatic run.
-- **N5** `dream.status {}` answers `idle`, `waiting { why }`, `running { step }` or `paused { why }` (`input`, `task`, `battery`, `memory`, `retry`, `off`, `provider`, `purge`), with the tokens used tonight and the cap. Changes are sent to every window. The screens are D10b's.
+- **N5** `dream.status {}` answers `idle`, `waiting { why }`, `running { step }` or `paused { why }` (`input`, `task`, `battery`, `memory`, `retry`, `off`, `provider`, `purge`; with `retry` also `next`, the time of the next try), with the tokens used tonight and the cap. Changes are sent to every window. The screens are D10b's.
 
 ## Start at login (L)
 

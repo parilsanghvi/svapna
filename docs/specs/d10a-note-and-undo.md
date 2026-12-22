@@ -29,7 +29,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
 - **NO3 No note** when a night has nothing in "learned", "being checked", "needs you" or "gone", and nothing in "not done" that the last note didn't already say. "Needs you" and "being checked" count only for what is new since the last note, or in the last week of D5 BE7, so nobody gets the same note every morning. Tokens alone make no note. `build` then returns none, and D1 C4 decides whether the run is `empty`.
 - **NO4 Titles are read when shown,** from memory, so a note never keeps the text of something deleted. An id that is gone reads "a deleted memory" (but for "came up again after you rejected it" the tombstone's title is shown), and a waiting item that left "a waiting note". A title that holds a value of today's secret list isn't sent.
 - **NO5 Seen.** `dream.noteSeen { run }` marks that night and every older one, in the ledger. The app shows the newest unseen note on the first open of the day (Q16). Several unseen nights are shown as one card, newest first.
-- **NO6 Things that need the user** stay listed until they are done or no longer true. The daemon works that out each time from the state, not from old notes. The night's own note says each once; the list is in `dream.notes`.
+- **NO6 Things that need the user** stay listed until they are done or no longer true. The daemon works that out each time from the state, not from old notes. The night's own note says each once; the list is in `dream.notes`. The offer to merge is only in the night's note, since keeping both copies is fine.
 
 ## Consent and settings (CO)
 
@@ -47,17 +47,18 @@ Everything the user can see of a dream and do about it, as daemon methods.
   |---|---|
   | `dream.notes { before?, limit }` | notes, newest first |
   | `dream.runs { before?, limit }` | all runs, those without a note too, each with its end and tokens |
-  | `dream.run { run }` | one run: its trace lines and what became of each |
+  | `dream.run { run }` | one run: its trace lines, and for each learning its outcome, reason, title, kind, scope, evidence and the two arguments |
+  | `dream.marks { projectId? }` | the ids that are stale, fading or not working, with the title of the stale ones, which aren't in the tree |
   | `dream.memory { id }` | a memory's score, last use (the newest task that declared it used) and D7 RP4's history |
   | `dream.stop` | ends the model steps of tonight's run as D6 B7 does; the night counts as finished, also when the run was only waiting. `/dream now` starts again after it, with what is left of the cap |
   | `dream.items { projectId? }` | candidates, rejections and benched memories with their evidence |
-  | `dream.reject { id, orphans? }`, `dream.dropRejection { id }` | RJ |
-  | `dream.accept { id }` | releases an action habit (AC) |
+  | `dream.reject { id, base, orphans? }`, `dream.dropRejection { id }` | RJ |
+  | `dream.accept { id, base }` | releases an action habit (AC) |
   | `dream.undoPreview`, `dream.undo { run, base }` | UD |
   | `chat.deletePreview { chatId }` | CD |
   | `dream.consent`, `dream.consentClosed`, `dream.settings`, `dream.setSettings`, `dream.noteSeen` | above |
 
-- **SM2** Reads show the text of evidence with its origin. They return at most 200 items and say how many are left.
+- **SM2** Reads show the text of evidence with its origin. They return at most 200 items and say how many are left. `dream.changed {}` goes to every window after a run is applied and after each change by one of these methods. `base` is the commit the user read the text at; when that memory has changed since, the answer is `staleBase`.
 - **SM3** Everything that changes memory goes through M4's writer as the user's commit, or through D3 in a dream's. D10a adds no third way.
 - **SM4 Busy.** While a run is in doubt (D1 X4), a change is refused with `dreamStateBusy`. While a dream runs, changes go through: the run takes them in at its commit (D3 WR6).
 - **SM5 One commit point.** For reject, undo and ticked memories of a deleted chat, the memory commit is the commit point. Everything else (the events, the candidate's state, the waiting item, scores) is worked out from that commit's trailers and tombstones. It is applied at once, and again at each start, before a task opens and before each run until it is done. What the commit removed is hidden from new tasks at once, so a rejected instruction is never shown again.
