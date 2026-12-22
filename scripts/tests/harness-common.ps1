@@ -3,7 +3,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:repoRoot = "$(& git -C $PSScriptRoot rev-parse --show-toplevel)".Trim()
+$script:repoRoot = [System.IO.Path]::GetFullPath("$(& git -C $PSScriptRoot rev-parse --show-toplevel)".Trim())
 $script:results = New-Object System.Collections.Generic.List[object]
 $script:shimLog = $null
 $script:shimDir = $null

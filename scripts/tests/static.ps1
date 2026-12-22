@@ -2719,7 +2719,7 @@ Test-Case 'T-P1.0-156/246/247/257/282/283/291..293/379/381 (unit)' 'the notify s
         $r = Invoke-NotifyStub $script $d @{}
         if (@($r.Calls | Where-Object { $_[0] -eq 'run' -and $_[1] -eq 'list' }).Count -ne 1) { "246e: gh run list called $(@($r.Calls | Where-Object { $_[0] -eq 'run' }).Count) times" }
         if ((Get-NotifyCompare $r) -cne $fromA) { "246f/h/282/292a/379a: the commits are not read from the newest successful daily full run (past a later advisory run, near titles and an older weekly run) to this run's commit: $(Get-NotifyCompare $r)" }
-        foreach ($k in @(@('379b only weekly full runs', @{ GH_STUB_LAST_TITLE = 'CI weekly full run' }))) {
+        foreach ($k in @(, @('379b only weekly full runs', @{ GH_STUB_LAST_TITLE = 'CI weekly full run' }))) {
             $rw = Invoke-NotifyStub $script $d $k[1]
             foreach ($p in (Get-NotifyArgvProblems $rw)) { "$($k[0]): $p" }
             if ((Get-NotifyCompare $rw) -cne $fromA) { "$($k[0]): the commits are not read from the newest successful weekly full run: $(Get-NotifyCompare $rw)" }
@@ -4231,7 +4231,7 @@ Test-Case 'T-P1.0-360/361 (unit, --list)' 'ci.ps1 runs a listed binary with exac
         $args0, $cwd = $r.Log -split '\|', 2
         if ($args0 -cne '--list --format terse') { "360: the list call got '$args0', expected exactly --list --format terse" }
         if ($cwd.TrimEnd('\', '/') -cne $crateDir.TrimEnd('\', '/')) { "360: the list call ran in '$cwd', expected the crate's folder $crateDir" }
-        if ((Get-Location).Path.TrimEnd('\', '/') -cne $root.TrimEnd('\', '/')) { "360: the list call left the folder at '$((Get-Location).Path)'" }
+        if ((Get-Location).Path.TrimEnd('\', '/') -cne [System.IO.Path]::GetFullPath($root).TrimEnd('\', '/')) { "360: the list call left the folder at '$((Get-Location).Path)'" }
         foreach ($k in @(@('361e/Q52 exit 101 with no output', '', 101, 'failed \(exit code 101\)'), @('Q52 exit 0 with no test', '', 0, 'holds no test'), @('Q52 only a benchmark', 'bench_y: benchmark', 0, 'holds no test'), @('Q52 a list, then exit 101', 'a: test', 101, 'failed \(exit code 101\)'))) {
             $r = & $run $k[1] $k[2]
             if ($r.Stop -notmatch '^STOP-CI: ' -or $r.Stop -notmatch 'svapna-x/t9' -or $r.Stop -notmatch $k[3]) { "$($k[0]): '$($r.Stop)', expected a stop naming svapna-x/t9" }
