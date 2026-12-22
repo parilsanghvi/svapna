@@ -88,6 +88,8 @@ impl MemoryReader {
         job.commit(commit)
             .map_err(|fault| job.commit_error(commit, fault))?;
         let last = (job.stance() != Stance::Outside).then_some(commit);
+        // Every commit before it is one that isn't trusted any more.
+        let mut job = Job::new(self, commit, Stance::Other, deadline);
         let mut line = TrustedLine {
             seen: last.into_iter().collect(),
             last,
@@ -122,7 +124,7 @@ impl MemoryReader {
         let mut job = if trusted {
             self.job(commit, deadline)?
         } else {
-            Job::new(self, Stance::Outside, deadline)
+            Job::new(self, commit, Stance::Outside, deadline)
         };
         let mut entry = HistoryEntry {
             commit,

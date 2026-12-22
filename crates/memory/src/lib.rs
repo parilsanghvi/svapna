@@ -2,6 +2,8 @@
 
 mod check;
 mod error;
+mod fresh;
+mod gc;
 #[macro_use]
 mod header;
 mod ids;
@@ -9,6 +11,7 @@ pub mod layout;
 mod lock;
 mod node;
 mod operation;
+mod outside;
 mod read;
 mod repo;
 mod start;

@@ -18,7 +18,7 @@ const MAX_TREE: u64 = 8 * 1024 * 1024;
 /// The most content one read of an outside commit fetches (E5).
 const MAX_TOTAL: u64 = 64 * 1024 * 1024;
 
-/// What a commit is to memory, which decides what a broken object in it means (E2, B7).
+/// What a commit is to memory when a read of it starts, which decides what a broken object in it means (E2, MR23).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Stance {
     /// The commit reads are served from.
@@ -31,29 +31,13 @@ pub(super) enum Stance {
     Other,
 }
 
-/// Why an object can't be used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Broken {
-    Missing,
-    WrongType,
-    /// Its bytes aren't what its id says, or aren't what its type says.
-    Corrupt,
-    /// git died on it twice.
-    Died,
-}
-
 pub(super) enum Fault {
-    Broken(Broken),
+    /// This object is missing, of another type, not what its id or type says, or git died on it twice.
+    Broken(Hash),
     Capped(Limit),
     /// `config` has to be written, which this read's own hold on the lock prevents.
     Rewrite,
     Stopped(MemoryError),
-}
-
-impl From<Broken> for Fault {
-    fn from(broken: Broken) -> Self {
-        Self::Broken(broken)
-    }
 }
 
 impl From<MemoryError> for Fault {
@@ -62,9 +46,10 @@ impl From<MemoryError> for Fault {
     }
 }
 
-/// One read, up to its deadline.
+/// One read of a commit, up to its deadline.
 pub(super) struct Job<'a> {
     reader: &'a MemoryReader,
+    at: CommitId,
     stance: Stance,
     deadline: Instant,
     /// How much content may still be fetched, when that is bounded.
@@ -74,9 +59,15 @@ pub(super) struct Job<'a> {
 }
 
 impl<'a> Job<'a> {
-    pub(super) fn new(reader: &'a MemoryReader, stance: Stance, deadline: Instant) -> Self {
+    pub(super) fn new(
+        reader: &'a MemoryReader,
+        at: CommitId,
+        stance: Stance,
+        deadline: Instant,
+    ) -> Self {
         Self {
             reader,
+            at,
             stance,
             deadline,
             left: (stance == Stance::Outside).then_some(MAX_TOTAL),
@@ -84,8 +75,8 @@ impl<'a> Job<'a> {
         }
     }
 
-    pub(super) fn holding(mut self, hold: Hold) -> Self {
-        self.hold = Some(hold);
+    pub(super) fn holding(mut self, hold: Option<Hold>) -> Self {
+        self.hold = hold;
         self
     }
 
@@ -103,7 +94,7 @@ impl<'a> Job<'a> {
         if object.kind == kind {
             Ok(object.size)
         } else {
-            Err(Broken::WrongType.into())
+            Err(Fault::Broken(id))
         }
     }
 
@@ -125,13 +116,13 @@ impl<'a> Job<'a> {
         if object.kind == kind && Hash::of_object(kind.as_str(), &object.bytes) == id {
             Ok(object.bytes)
         } else {
-            Err(Broken::Corrupt.into())
+            Err(Fault::Broken(id))
         }
     }
 
     pub(super) fn commit(&mut self, id: CommitId) -> Result<Commit, Fault> {
         let bytes = self.object(id.0, ObjectKind::Commit)?;
-        Commit::parse(bytes).ok_or(Fault::Broken(Broken::Corrupt))
+        Commit::parse(bytes).ok_or(Fault::Broken(id.0))
     }
 
     /// Asks the reader, starting its process when needed and asking once more after a death or a `missing` (E2, E3).
@@ -147,8 +138,7 @@ impl<'a> Job<'a> {
                 Reply::Missing(number) | Reply::Died(number) if newer_than.is_none() => {
                     newer_than = Some(number);
                 }
-                Reply::Missing(_) => return Err(Broken::Missing.into()),
-                Reply::Died(_) => return Err(Broken::Died.into()),
+                Reply::Missing(_) | Reply::Died(_) => return Err(Fault::Broken(id)),
                 Reply::NeedsHold => {
                     let shared = self.reader.lock.shared(self.deadline);
                     hold = Some(Hold::Shared(shared.ok_or(MemoryError::DEADLINE)?));
@@ -183,6 +173,8 @@ impl<'a> Job<'a> {
             content,
             newer_than,
             hold,
+            // A commit that isn't svapna's could be made to kill the reader, so it may not take memory down (N8, MR23).
+            counts: matches!(self.stance, Stance::Trusted | Stance::Untried),
             deadline: self.deadline,
             reply,
         });
@@ -195,27 +187,28 @@ impl<'a> Job<'a> {
         }
     }
 
-    /// What a failure to read the commit itself means (E2, B7).
+    /// What a failure to read the commit `id` itself means.
     pub(super) fn commit_error(&self, id: CommitId, fault: Fault) -> MemoryError {
-        let gone = matches!(fault, Fault::Broken(Broken::Missing | Broken::WrongType));
-        let unreadable = match self.stance {
-            Stance::Trusted => false,
-            Stance::Outside | Stance::Untried => true,
-            Stance::Other => gone,
-        };
-        self.error(fault, unreadable, &id.to_string(), Unreadable::Commit(id))
+        self.error(id, fault, &id.to_string(), Unreadable::Commit(id))
     }
 
-    /// What a failure below a commit that exists means (E2, B7).
+    /// What a failure below the commit means.
     pub(super) fn path_error(&self, path: &str, fault: Fault) -> MemoryError {
-        let unreadable = matches!(self.stance, Stance::Outside | Stance::Untried);
-        self.error(fault, unreadable, path, Unreadable::Path(path.to_owned()))
+        self.error(self.at, fault, path, Unreadable::Path(path.to_owned()))
     }
 
-    fn error(&self, fault: Fault, unreadable: bool, path: &str, what: Unreadable) -> MemoryError {
+    /// A broken object makes memory unavailable only in a read of the trusted commit (E2, MR23).
+    fn error(&self, commit: CommitId, fault: Fault, path: &str, what: Unreadable) -> MemoryError {
         match fault {
-            Fault::Broken(_) if unreadable => MemoryError::Unreadable { what },
-            Fault::Broken(_) => self.reader.corrupt(),
+            Fault::Broken(object) => {
+                if self.stance == Stance::Trusted
+                    && let Some(error) = self.reader.corrupt(commit)
+                {
+                    return error;
+                }
+                tracing::warn!(%commit, %object, "an object of a memory commit can't be read");
+                MemoryError::Unreadable { what }
+            }
             Fault::Capped(what) => MemoryError::TooLarge {
                 path: path.to_owned(),
                 what,
@@ -290,7 +283,10 @@ impl Entry<'_> {
     }
 }
 
-/// A tree object's entries, read in place; one that isn't in git's strict order, and so could name a file twice, is corrupt.
+/// A tree object that isn't one.
+pub(super) struct Garbled;
+
+/// A tree object's entries, read in place; one that isn't in git's strict order, and so could name a file twice, is garbled.
 pub(super) struct Entries<'a> {
     rest: &'a [u8],
     last: Option<Entry<'a>>,
@@ -325,13 +321,13 @@ impl<'a> Entries<'a> {
 }
 
 impl<'a> Iterator for Entries<'a> {
-    type Item = Result<Entry<'a>, Broken>;
+    type Item = Result<Entry<'a>, Garbled>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.rest.is_empty() {
             return None;
         }
-        let entry = self.entry().ok_or(Broken::Corrupt);
+        let entry = self.entry().ok_or(Garbled);
         if entry.is_err() {
             self.rest = &[];
         }

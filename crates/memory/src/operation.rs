@@ -20,10 +20,10 @@ use crate::header::Timestamp;
 use crate::ids::{CommitId, Hash};
 use crate::layout::LIVE_REF;
 use crate::lock::{Exclusive, Hold};
-use crate::read::{MemoryReader, Subject};
-use crate::state::LiveRef;
+use crate::read::{MemoryReader, Subject, Under};
+use crate::state::{LiveRef, RepoState};
 
-/// A step of a write (W4) or a first start (K4) that has just ended.
+/// A step of an operation that has just ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Step {
     /// W4 step 8.
@@ -48,6 +48,24 @@ pub enum Step {
     RepoInPlace,
     /// K4 step 5.
     FirstRecorded,
+    /// X3 step 6, when there was an old tip to keep.
+    OldTipKept,
+    /// X4 step 3.
+    RejectedKept,
+    /// X4 step 4, when `live` was no commit id.
+    ForeignRemoved,
+    /// B3 step 3.
+    FolderMade,
+    /// B3 step 4, `memory.git\`.
+    RepoSetAside,
+    /// B3 step 4, `memory.state.json`.
+    StateFileSetAside,
+    /// B3 step 4, `memory-tmp\`.
+    TempSetAside,
+    /// H1 step 4, before `gc` starts.
+    ReaderStopped,
+    /// H1 step 4, once `gc` has ended.
+    Collected,
 }
 
 /// What a test may change about a repo (test-only).
@@ -56,7 +74,7 @@ pub enum Step {
 pub struct Seams {
     /// Called after each step, on the thread that did it.
     pub after_step: Option<Arc<dyn Fn(Step) + Send + Sync>>,
-    /// In place of the 120 seconds a git call of a write or a first start may take.
+    /// In place of the 120 seconds a git call that changes the repo may take, and of the 60 seconds of `gc`.
     pub write_timeout: Option<Duration>,
 }
 
@@ -87,12 +105,16 @@ impl Core {
         not(feature = "test-support"),
         expect(clippy::unused_self, reason = "only a test build changes it")
     )]
-    pub(crate) fn write_timeout(&self) -> Duration {
+    pub(crate) fn limit(&self, usual: Duration) -> Duration {
         #[cfg(feature = "test-support")]
         if let Some(timeout) = self.seams.write_timeout {
             return timeout;
         }
-        WRITE_TIMEOUT
+        usual
+    }
+
+    pub(crate) fn write_timeout(&self) -> Duration {
+        self.limit(WRITE_TIMEOUT)
     }
 
     /// Holds the repo alone for one operation, once the start steps have ended and the folder checks have passed (W3, W4 step 1).
@@ -154,10 +176,14 @@ pub(crate) struct Held<'a> {
 }
 
 impl<'a> Held<'a> {
-    /// Runs one git call; whatever a call that failed left locked is freed (K6).
+    /// Runs one git call that may change the repo.
     pub(crate) fn git(&self, call: GuardedCall<'_>) -> Result<Out, GitError> {
+        self.within(call.timeout(self.core.write_timeout()))
+    }
+
+    /// Runs one git call within its own limit; whatever a call that failed left locked is freed (K6).
+    pub(crate) fn within(&self, call: GuardedCall<'_>) -> Result<Out, GitError> {
         let reader = &self.core.reader;
-        let call = call.timeout(self.core.write_timeout());
         let ran = reader.git.memory(self.hold.access(), call);
         if let Err(error) = &ran {
             let stderr = match error {
@@ -172,19 +198,39 @@ impl<'a> Held<'a> {
         ran
     }
 
+    /// As [`Held::git`], with a failure as memory's own error.
+    pub(crate) fn run(&self, call: GuardedCall<'_>) -> Result<Out, MemoryError> {
+        self.git(call).map_err(|e| self.core.reader.git_failed(e))
+    }
+
+    /// What this operation reads under.
+    pub(crate) fn under(&self) -> Under {
+        Under::alone(self.hold.clone())
+    }
+
     /// Reads of the trusted commit.
-    pub(crate) fn trusted(&self) -> Subject<'a> {
-        Subject::trusted(&self.core.reader, self.hold.clone())
+    pub(crate) fn trusted(&self, commit: CommitId) -> Subject<'a> {
+        Subject::trusted(&self.core.reader, commit, &self.under())
     }
 
     /// Reads of a commit this operation judges itself.
-    pub(crate) fn untried(&self) -> Subject<'a> {
-        Subject::untried(&self.core.reader, self.hold.clone())
+    pub(crate) fn untried(&self, commit: CommitId) -> Subject<'a> {
+        Subject::untried(&self.core.reader, commit, &self.under())
     }
 
     /// What `live` holds now (E8).
     pub(crate) fn live(&self) -> Result<LiveRef, MemoryError> {
         self.core.reader.live_alone(&self.hold)
+    }
+
+    /// Looks at `live` and at the commit trusted now, and leaves the state they make (X1).
+    pub(crate) fn look(&self) -> Result<(LiveRef, Option<CommitId>), MemoryError> {
+        let state = &self.core.reader.state;
+        let last = state.trusted()?;
+        let live = self.live()?;
+        let last = self.settle(live, last);
+        state.set(RepoState::of(live, last));
+        Ok((live, last))
     }
 
     /// Ends a move of `live` whose outcome wasn't known when it was made, and gives the commit trusted now.
@@ -261,7 +307,9 @@ fn may_have_run(error: &GitError) -> bool {
 /// Deletes the locks a killed git left; no other git can hold one while the repo is held alone (K6).
 pub(crate) fn clear_locks(home: &Path) {
     let repo = memory_git_dir(home);
-    let mut locks = vec![repo.join("packed-refs.lock"), repo.join("gc.pid")];
+    let mut locks: Vec<_> = ["packed-refs.lock", "packed-refs.new", "gc.pid"]
+        .map(|name| repo.join(name))
+        .into();
     if let Err(error) = ref_locks(&repo.join("refs"), &mut locks) {
         tracing::warn!(%error, "the memory repo's refs can't be listed");
     }

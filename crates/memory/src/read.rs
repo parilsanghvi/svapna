@@ -19,14 +19,15 @@ use crate::ids::{CommitId, Hash, NodeId};
 use crate::layout::{MemoryPath, PathKind, Scope, is_folder};
 use crate::lock::RepoLock;
 use crate::node::NodeFile;
-use crate::state::{LiveRef, RepoState, StateCell, UnavailableReason};
+use crate::state::{LiveRef, RepoState, StateCell};
 use crate::tombstone::Tombstone;
 
-use object::{Broken, Entries, Fault, Job, Stance};
+use object::{Entries, Fault, Garbled, Job, Stance};
 use session::{ObjectKind, Worker};
 
-pub(crate) use alone::Subject;
+pub(crate) use alone::{Subject, Under};
 pub use history::{EntryState, History, HistoryEntry, MAX_HISTORY};
+pub(crate) use live::{Named, loose_live};
 
 /// The most entries one read of a tree lists (E5).
 const MAX_ENTRIES: usize = 100_000;
@@ -306,13 +307,14 @@ impl MemoryReader {
     /// A read of `commit`, with E2's and E5's rules for what that commit is.
     fn job(&self, commit: CommitId, deadline: Instant) -> Result<Job<'_>, MemoryError> {
         self.ready(deadline)?;
-        let trusted = self.state.trusted()?;
         let stance = match self.state.get() {
-            _ if trusted == Some(commit) => Stance::Trusted,
+            RepoState::Ok { live } if live == commit => Stance::Trusted,
+            RepoState::Held { last, .. } if last == Some(commit) => Stance::Trusted,
             RepoState::Held { live, .. } if live == LiveRef::At(commit) => Stance::Outside,
-            _ => Stance::Other,
+            RepoState::Ok { .. } | RepoState::Held { .. } => Stance::Other,
+            RepoState::Unavailable { reason } => return Err(MemoryError::Unavailable { reason }),
         };
-        Ok(Job::new(self, stance, deadline))
+        Ok(Job::new(self, commit, stance, deadline))
     }
 
     /// Writes `config` again under the exclusive lock (G5 check 5, W3).
@@ -330,10 +332,11 @@ impl MemoryReader {
         error
     }
 
-    pub(crate) fn corrupt(&self) -> MemoryError {
-        let error = self.state.fail(UnavailableReason::CorruptObject);
+    /// Takes a broken object below `commit`; `None` when that isn't the trusted commit any more.
+    fn corrupt(&self, commit: CommitId) -> Option<MemoryError> {
+        let error = self.state.corrupt(commit)?;
         self.stop_if_unavailable(&error);
-        error
+        Some(error)
     }
 
     /// The reader stops when memory becomes unavailable (E3).
@@ -376,7 +379,7 @@ fn walk(job: &mut Job<'_>, commit: CommitId) -> Result<Tree, MemoryError> {
             continue;
         }
         for entry in Entries::new(&bytes) {
-            let entry = entry.map_err(|broken| job.path_error(&folder, broken.into()))?;
+            let entry = entry.map_err(|Garbled| job.path_error(&folder, Fault::Broken(id)))?;
             if entries == MAX_ENTRIES {
                 return Ok(capped(tree, folder, Limit::Entries, entries));
             }
@@ -432,7 +435,7 @@ fn find_file(job: &mut Job<'_>, root: Hash, path: &MemoryPath) -> Result<Hash, M
         let mut found = None;
         let mut odd = false;
         for entry in Entries::new(&bytes) {
-            let entry = entry.map_err(|broken: Broken| job.path_error(folder, broken.into()))?;
+            let entry = entry.map_err(|Garbled| job.path_error(folder, Fault::Broken(id)))?;
             if entry.name == name.as_bytes() {
                 let fits = if last {
                     entry.is_file()

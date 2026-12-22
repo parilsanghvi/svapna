@@ -1,12 +1,13 @@
 //! The check every tree passes before memory uses it: the hook, what it is given, and what it finds (M1 W5).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 #[cfg(feature = "test-support")]
 use std::sync::{Mutex, PoisonError};
 
 use crate::error::{Limit, MemoryError};
-use crate::ids::{CommitId, Hash};
+use crate::ids::Hash;
 use crate::layout::{MemoryPath, PathKind};
 use crate::node::NodeFile;
 use crate::read::{FileEntry, Subject, Tree};
@@ -173,11 +174,11 @@ impl CheckHook for StubHook {
     }
 }
 
-/// A commit's tree, with any changed files on top.
+/// A commit's tree, with any files whose bytes are at hand on top.
 pub(crate) struct View<'a> {
     pub(crate) files: BTreeMap<MemoryPath, FileEntry>,
     subject: Subject<'a>,
-    changed: HashMap<MemoryPath, &'a [u8]>,
+    at_hand: HashMap<MemoryPath, Cow<'a, [u8]>>,
     /// What was parsed already; `None` for a file that doesn't parse.
     records: HashMap<MemoryPath, Option<Record>>,
 }
@@ -187,7 +188,7 @@ impl<'a> View<'a> {
         Self {
             files,
             subject,
-            changed: HashMap::new(),
+            at_hand: HashMap::new(),
             records: HashMap::new(),
         }
     }
@@ -198,7 +199,14 @@ impl<'a> View<'a> {
             size: bytes.len() as u64,
         };
         self.files.insert(path.clone(), entry);
-        self.changed.insert(path.clone(), bytes);
+        self.at_hand.insert(path.clone(), Cow::Borrowed(bytes));
+    }
+
+    /// Reads a file and keeps its bytes, so the hook's reads of it cost no budget (E5).
+    fn fetch(&mut self, path: &MemoryPath) -> Result<(), MemoryError> {
+        let bytes = self.bytes(path)?;
+        self.at_hand.insert(path.clone(), Cow::Owned(bytes));
+        Ok(())
     }
 
     /// Parses a file and keeps the outcome for the hook.
@@ -220,7 +228,7 @@ impl TreeView for View<'_> {
     }
 
     fn bytes(&self, path: &MemoryPath) -> Result<Vec<u8>, MemoryError> {
-        if let Some(bytes) = self.changed.get(path) {
+        if let Some(bytes) = self.at_hand.get(path) {
             return Ok(bytes.to_vec());
         }
         let file = self.files.get(path).ok_or_else(|| MemoryError::NotFound {
@@ -240,7 +248,7 @@ impl TreeView for View<'_> {
     }
 }
 
-/// What a check of one whole commit found.
+/// What the start check of one whole commit found.
 pub(crate) enum Verdict {
     /// Nothing wrong.
     Passed,
@@ -248,21 +256,20 @@ pub(crate) enum Verdict {
     Newer(String),
     /// Something in the commit can't be read.
     Unreadable,
-    /// Files that don't parse, entries L2 doesn't allow, and what the hook found.
+    /// Entries L2 doesn't allow and files that don't parse, by path, then what the hook found (MR26).
     Problems(Vec<Problem>),
 }
 
-/// Parses every file of `commit` and runs the hook once over the whole tree (K7, K8).
+/// Parses every file of a commit of svapna's own and runs the hook once over the whole tree (K7, K8).
 pub(crate) fn check_commit(
     subject: Subject<'_>,
-    commit: CommitId,
     hook: &dyn CheckHook,
 ) -> Result<Verdict, MemoryError> {
     let Tree {
         files,
         unexpected,
         outline,
-    } = match subject.tree(commit) {
+    } = match subject.tree() {
         Ok(tree) => tree,
         Err(MemoryError::Unreadable { .. }) => return Ok(Verdict::Unreadable),
         Err(e) => return Err(e),
@@ -296,10 +303,39 @@ pub(crate) fn check_commit(
     if unreadable {
         return Ok(Verdict::Unreadable);
     }
+    problems.sort_by(|a, b| a.path.cmp(&b.path));
     problems.extend(hook.check(&view, None, &RedactionValues::default(), None));
     Ok(if problems.is_empty() {
         Verdict::Passed
     } else {
         Verdict::Problems(problems)
     })
+}
+
+/// Everything wrong with an outside commit's tree; one that can't be read whole, or that a newer svapna wrote, is an error (X3 steps 3 to 5).
+pub(crate) fn check_outside(
+    tree: &Tree,
+    subject: Subject<'_>,
+    base: Option<&dyn TreeView>,
+    inputs: &WriteInputs,
+    hook: &dyn CheckHook,
+) -> Result<Vec<Problem>, MemoryError> {
+    let files = &tree.whole()?.files;
+    if let Some(entry) = tree.unexpected.first() {
+        return Err(MemoryError::InvalidPath {
+            path: entry.path.clone(),
+        });
+    }
+    let mut view = View::new(files.clone(), subject);
+    let mut problems = Vec::new();
+    for path in files.keys() {
+        view.fetch(path)?;
+        match view.parse(path) {
+            Ok(()) => {}
+            Err(e @ MemoryError::NewerFormat { .. }) => return Err(e),
+            Err(e) => problems.push(Problem::of(e)?),
+        }
+    }
+    problems.extend(hook.check(&view, base, &inputs.values, inputs.refs.as_ref()));
+    Ok(problems)
 }

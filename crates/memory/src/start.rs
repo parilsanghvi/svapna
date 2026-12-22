@@ -62,16 +62,16 @@ impl Core {
         let has_repo = reader.git.check_start().map_err(failed)?;
         clean_up(home, &tmp);
         let recorded = read_memory_state(home, CommitId::parse);
+        if recorded == (MemoryStateFile::Unusable { newer: true }) {
+            let path = memory_state_path(home);
+            let path = path.file_name().unwrap_or_default().to_string_lossy();
+            return Err(reader.state.fail(UnavailableReason::NewerFormat {
+                path: path.into_owned(),
+            }));
+        }
         if !has_repo {
             return match recorded {
                 MemoryStateFile::Missing => self.first_start(),
-                MemoryStateFile::Unusable { newer: true } => {
-                    let path = memory_state_path(home);
-                    let path = path.file_name().unwrap_or_default().to_string_lossy();
-                    Err(reader.state.fail(UnavailableReason::NewerFormat {
-                        path: path.into_owned(),
-                    }))
-                }
                 _ => Err(reader.state.fail(UnavailableReason::RepoMissing)),
             };
         }
@@ -159,12 +159,12 @@ impl Held<'_> {
 
     /// Whether the commit of a cut write is whole, sits on its base and passes the check; only a failure that isn't the commit's is an error (K7).
     fn probe(&self, pending: Pending<CommitId>) -> Result<bool, MemoryError> {
-        let sound = self.untried().commit(pending.commit).and_then(|commit| {
+        let sound = self.untried(pending.commit).commit().and_then(|commit| {
             if commit.parents != [pending.base] {
                 return Ok(false);
             }
             let hook = &*self.core.hook;
-            let verdict = check_commit(self.untried(), pending.commit, hook)?;
+            let verdict = check_commit(self.untried(pending.commit), hook)?;
             Ok(matches!(verdict, Verdict::Passed))
         });
         self.core.reader.state.trusted()?;
@@ -175,7 +175,7 @@ impl Held<'_> {
     fn adopt(&self) -> Result<(LiveRef, Option<CommitId>), MemoryError> {
         let live = self.live()?;
         if let LiveRef::At(id) = live
-            && let Ok(commit) = self.untried().commit(id)
+            && let Ok(commit) = self.untried(id).commit()
             && commit.parents.is_empty()
             && commit.tree == Hash::of_object("tree", b"")
             && commit.message == first_message().as_bytes()
@@ -190,11 +190,11 @@ impl Held<'_> {
     /// Parses and checks everything in the trusted commit (K8).
     fn check_trusted(&self, commit: CommitId) -> Result<(), MemoryError> {
         let reader = &self.core.reader;
-        let verdict = check_commit(self.untried(), commit, &*self.core.hook)?;
+        let verdict = check_commit(self.untried(commit), &*self.core.hook)?;
         reader.state.trusted()?;
         let reason = match verdict {
             Verdict::Passed => return Ok(()),
-            Verdict::Unreadable => return Err(reader.corrupt()),
+            Verdict::Unreadable => UnavailableReason::CorruptObject,
             Verdict::Newer(path) => UnavailableReason::NewerFormat { path },
             Verdict::Problems(problems) => UnavailableReason::StartCheckFailed { problems },
         };
@@ -207,7 +207,7 @@ fn first_message() -> String {
     Trailers::new(Actor::Svapna, Action::Init).message()
 }
 
-fn exists(path: &Path) -> bool {
+pub(crate) fn exists(path: &Path) -> bool {
     !matches!(fsinfo::entry_info(path), Err(e) if e.kind() == io::ErrorKind::NotFound)
 }
 

@@ -7,13 +7,17 @@ use svapna_store::git::modes::GitError;
 
 use crate::check::Problem;
 use crate::ids::CommitId;
-use crate::state::{LiveRef, UnavailableReason};
+use crate::state::{LiveRef, StateName, UnavailableReason};
 
 /// Why a call gave no answer yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotNow {
     /// Its deadline passed first (I3).
     Deadline,
+    /// Memory is in this state (B1, H1).
+    State(StateName),
+    /// A change to `live` isn't recorded as finished yet (H1, S1).
+    Pending,
 }
 
 /// Which cap stopped a read (E5).
@@ -34,6 +38,8 @@ pub enum Limit {
 /// What could not be read, with memory's state unchanged (E2, B7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unreadable {
+    /// What `live` holds, which is no commit (X3).
+    Live,
     /// The commit itself.
     Commit(CommitId),
     /// A file or folder of an outside commit; the root folder is empty text.
@@ -54,6 +60,15 @@ pub enum MemoryError {
         live: LiveRef,
         /// The last trusted commit, when there is one.
         last: Option<CommitId>,
+    },
+    /// Memory isn't held, so there is no outside change to accept or put back.
+    NotHeld,
+    /// Nothing was trusted before the outside change, so there is nothing to put back.
+    NoLast,
+    /// What the user was shown is no longer so (X3, X4).
+    StaleAcknowledge {
+        /// Where `live` is now.
+        live: LiveRef,
     },
     /// The change was made from a commit that is no longer `live` (R20).
     StaleBase {
@@ -135,6 +150,11 @@ impl fmt::Display for MemoryError {
             Self::Held { live, .. } => {
                 write!(f, "memory was changed outside svapna; live is {live}")
             }
+            Self::NotHeld => f.write_str("memory has no outside change"),
+            Self::NoLast => f.write_str("memory has no earlier commit to go back to"),
+            Self::StaleAcknowledge { live } => {
+                write!(f, "memory's outside change moved on; live is {live}")
+            }
             Self::StaleBase { live } => write!(f, "memory has moved on to {live}"),
             Self::EmptyChange => f.write_str("nothing to change"),
             Self::NoChange => f.write_str("the change leaves memory as it was"),
@@ -142,7 +162,11 @@ impl fmt::Display for MemoryError {
             Self::CheckFailed { problems } => {
                 write!(f, "the check found {} problems", problems.len())
             }
-            Self::NotNow { .. } => f.write_str("memory did not answer in time"),
+            Self::NotNow { reason } => match reason {
+                NotNow::Deadline => f.write_str("memory did not answer in time"),
+                NotNow::State(state) => write!(f, "not while memory is {}", state.as_str()),
+                NotNow::Pending => f.write_str("not while a memory change is unfinished"),
+            },
             Self::InvalidPath { path } => write!(f, "not a memory path: {path:?}"),
             Self::NotFound { path } => write!(f, "no such memory file: {path}"),
             Self::NotCanonical { path, offset } => match offset {
@@ -152,6 +176,7 @@ impl fmt::Display for MemoryError {
             Self::NewerFormat { path } => write!(f, "{path} is from a newer svapna"),
             Self::TooLarge { path, what } => write!(f, "{path} is over a cap: {what:?}"),
             Self::Unreadable { what } => match what {
+                Unreadable::Live => f.write_str("live can't be read"),
                 Unreadable::Commit(id) => write!(f, "commit {id} can't be read"),
                 Unreadable::Path(path) => write!(f, "{path:?} can't be read"),
             },

@@ -76,6 +76,8 @@ pub(super) struct Request {
     /// Answer only from a process started after this one.
     pub(super) newer_than: Option<u64>,
     pub(super) hold: Option<Hold>,
+    /// Whether a death on this object counts toward the three that make the reader fail (E3).
+    pub(super) counts: bool,
     pub(super) deadline: Instant,
     pub(super) reply: SyncSender<Reply>,
 }
@@ -261,7 +263,7 @@ impl Reader {
             Err(e @ GitError::Guard { .. }) => self.failed(e),
             Err(_) => {
                 slot.session = None;
-                self.died(number)
+                self.died(number, request.counts)
             }
         }
     }
@@ -274,9 +276,12 @@ impl Reader {
         Reply::Failed(error)
     }
 
-    fn died(&mut self, number: u64) -> Reply {
-        let now = self.clock.now();
+    fn died(&mut self, number: u64, counts: bool) -> Reply {
         tracing::warn!("the memory reader died");
+        if !counts {
+            return Reply::Died(number);
+        }
+        let now = self.clock.now();
         self.deaths.push_back(now);
         if self.deaths.len() < DEATHS {
             return Reply::Died(number);
