@@ -106,6 +106,73 @@ fn t62_a_replaced_object_in_an_outside_commit() {
     assert_eq!(mem.reader.trusted_commit(far()).expect("held"), Some(live));
 }
 
+/// The files of a commit whose size couldn't be had.
+fn unsized_files(mem: &Memory, commit: CommitId) -> Vec<String> {
+    let tree = mem.reader.read_tree(commit, far()).expect("the tree");
+    let files = tree.files.iter().filter(|(_, entry)| entry.size.is_none());
+    files.map(|(path, _)| path.to_string()).collect()
+}
+
+/// T-M1-62 (MR36): what an outside commit's tree says of files that can't be read.
+#[test]
+fn t62_files_missing_from_an_outside_commit() {
+    let lab = Lab::new("missing-outside");
+    let live = lab.mem.commit;
+    let at = |n: u32| format!("user/nodes/{}.md", n.to_string().repeat(8));
+    let changes = (4..8)
+        .map(|n| put_file(&at(n), node(&n.to_string().repeat(8), "outside")))
+        .collect();
+    let out = lab.import(&[NewCommit::new(From::At(live), "outside", changes)])[0];
+    let ids = [4, 5, 6, 7].map(|n| lab.id_at(out, &at(n)));
+    for id in &ids[..2] {
+        std::fs::remove_file(lab.loose(*id)).expect("delete");
+    }
+    lab.damage(ids[2], |bytes| bytes[..2].fill(0));
+    let spy = lab.spy();
+    let mem = lab.memory_on(lab.holding(out), spy.located());
+    let gone = [at(4), at(5), at(6)];
+    let (listed, lines) = log_lines(|| unsized_files(&mem, out));
+    assert_eq!(listed, gone);
+    assert!(!lines.concat().contains("NODE-TEXT"), "{lines:?}");
+    let mut pids = Vec::new();
+    for id in ids {
+        pids.extend(asked_by(&spy, id));
+    }
+    pids.sort_unstable();
+    pids.dedup();
+    assert_eq!(pids.len(), 2, "one restart serves them all");
+    let tree = mem.reader.read_tree(out, far()).expect("again");
+    let missing: Vec<Hash> = gone.iter().map(|at| tree.files[&path(at)].id).collect();
+    assert_eq!(missing, ids[..3]);
+    for at in &gone {
+        assert_unreadable("a listed file", read(&mem, out, at), at);
+    }
+    let there = read(&mem, out, &at(7)).expect("the other one reads");
+    assert_eq!(there, node("77777777", "outside").as_bytes());
+    assert_eq!(mem.state.get(), lab.holding(out));
+    assert_eq!(unsized_files(&mem, live), Vec::<String>::new());
+
+    mem.state.set(RepoState::Ok { live: out });
+    let got = mem.reader.read_tree(out, far());
+    assert_unavailable_error("the same commit, trusted now", got, &CORRUPT);
+    mem.assert_unavailable("the same commit, trusted now", &CORRUPT);
+}
+
+/// T-M1-62 (MR36): a file that is only missing once has its size.
+#[test]
+fn t62_a_file_missing_once_from_an_outside_commit() {
+    let lab = Lab::new("missing-once-outside");
+    let out = oc_good(&lab);
+    let blob = lab.id_at(out, NODE);
+    let spy = lab.spy();
+    spy.rule("missing_once", blob.to_string().into());
+    let mem = lab.memory_on(lab.holding(out), spy.located());
+    assert_eq!(unsized_files(&mem, out), Vec::<String>::new());
+    let pids = asked_by(&spy, blob);
+    assert_ne!(pids[0], pids[1], "a new session answered");
+    assert_eq!(mem.state.get(), lab.holding(out));
+}
+
 #[test]
 fn t64_missing_for_a_trusted_object() {
     for what in ["deleted", "a damaged zlib header"] {
@@ -124,6 +191,9 @@ fn t64_missing_for_a_trusted_object() {
         let pids: Vec<u64> = asked_by(&spy, blob);
         assert_eq!(pids.len(), 2, "{what}: asked twice");
         assert_ne!(pids[0], pids[1], "{what}: the second time a new session");
+        let mem = lab.memory(live);
+        assert_unavailable_error(what, mem.reader.read_tree(live, far()), &CORRUPT);
+        mem.assert_unavailable(what, &CORRUPT);
     }
     let lab = Lab::new("missing-once");
     let live = lab.mem.commit;
@@ -218,7 +288,11 @@ fn t66_an_object_of_another_type() {
         let mem = lab.memory(bad);
         assert_unavailable_error("trusted", get(&mem), &CORRUPT);
         let mem = lab.held(bad);
-        assert_unreadable("outside", get(&mem), NODE);
+        if whole {
+            assert_eq!(unsized_files(&mem, bad), [NODE]);
+        } else {
+            assert_unreadable("outside", get(&mem), NODE);
+        }
         assert_eq!(mem.state.get(), lab.holding(bad));
     }
     let blob = lab.id_at(live, NODE);
@@ -344,9 +418,14 @@ fn t172_something_broken_below_such_a_commit() {
             "{what}: {lines:?}"
         );
         assert!(!lines.concat().contains("NODE-TEXT"), "{what}");
-        let tree = mem.reader.read_tree(other, far());
-        let refused = matches!(tree, Err(MemoryError::Unreadable { .. }));
-        assert!(refused, "{what}: {tree:?}");
+        if want == named() {
+            assert_eq!(unsized_files(&mem, other), [NODE], "{what}");
+        } else {
+            match mem.reader.read_tree(other, far()) {
+                Err(MemoryError::Unreadable { what: got }) => assert_eq!(got, want, "{what}"),
+                got => panic!("{what}: {got:?}"),
+            }
+        }
         assert_eq!(mem.state.get(), before, "{what}");
         read(&mem, live, NODE).expect("the trusted commit still reads");
 

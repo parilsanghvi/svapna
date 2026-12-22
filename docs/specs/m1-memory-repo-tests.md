@@ -28,6 +28,8 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **Update for the spec at the PR2 to PR4 rulings (22 Dec), MR23 and MR25 to MR30** (`E:\svapna-scratch\v2-plans\fable-m1cd.md` and `fable-m1d.md`). Changed or given rows: 62 and 172 (MR23), 85 and 114 (MR25), 123 (MR26), 65 and 68 (MR28), 118 and 119 (MR30). T-M1-187 is new, for MR29 and a `gc` that is ended. MR27's cases come with PR3.
 
+**Update for MR36 (22 Dec).** `read_tree` of a commit that isn't trusted lists a file it can't size, with no size: changed rows in 62, 64, 66 and 172.
+
 **PR4 automation (22 Dec).** The cases for PR4 run in `crates/memory/tests/m1_outside`; what each covers is under [Automation](#automation). Cases changed so that they can run as the spec has it: 137 (g), where G5 check 3 comes before the removal and refuses a link, with a folder as a new row (i); 134, with rows for revert; 162, with a read that ends meanwhile; and 170, where a cut at B3.1 or B3.2 leaves on disk what there was before the call.
 
 **With M2's checker (22 Dec).** `m1_write` and `m1_outside` run with M2's checker behind SH, on MR-3M, MR-3 as M2 accepts it (T-M2-111 has both, and which cases keep the stub). The delete, restore and relink cases also change the root, as M2's rules need. T-M1-125 runs on MR-5000 as described below.
@@ -552,6 +554,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Verifies: E2 (outside commit), X1 (unreadable outside commit), N8, M1-A11.
 - Steps: OC-GOOD on `live`, then replace a blob reachable only from OC-GOOD; `check_live()`, `acknowledge(OC-GOOD)`, then `revert(OC-GOOD)`.
 - Expect: held throughout, never `unavailable`; acknowledge refuses with `unreadable`; revert returns `ok`, with OC-GOOD under `refs/svapna/rejected/1`. A read of that blob at OC-GOOD after the revert gives `unreadable`, the state stays `ok`, the listener isn't called, and one diagnostics line names the commit and the object (MR23).
+- Files that are missing (MR36): an outside commit adds four files; two blobs are deleted and a third has a damaged zlib header. `read_tree` lists all four, those three with no size, after one restart for all of them. Reading each of the three is `unreadable`, the fourth reads, and memory stays held. When the same reader then has that commit as its trusted one, `read_tree` gives `unavailable { corruptObject }`: the list was not kept. SG `missing-once=<blob>`: the file is listed with its size.
 - Runs: [U] needs git.
 
 **T-M1-63 A failed pending probe only clears pending**
@@ -563,7 +566,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-64 `missing` for a trusted object, real and transient**
 - Verifies: E2 (`missing` retried once on a restarted session, then `corruptObject`), M1-A11 (fifth bullet), M0-K K1.5 (zlib header), K1.10.
 - Rows: a trusted loose blob deleted; a trusted loose blob whose zlib header is damaged (batch answers `missing`, logs `inflate`, keeps serving); SG `missing-once=<id>` for a present blob.
-- Expect: the first two restart the session once (two session pids in SG's log) and give `unavailable { corruptObject }`. The transient row returns the right bytes from the restarted session and the state stays `ok`.
+- Expect: the first two restart the session once (two session pids in SG's log) and give `unavailable { corruptObject }`, and so does `read_tree` (MR36). The transient row returns the right bytes from the restarted session and the state stays `ok`.
 - Runs: [U] needs git.
 
 **T-M1-65 A session that dies mid-object**
@@ -575,7 +578,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-66 Wrong object type**
 - Verifies: E2 (wrong type), E8 (non-commit).
 - Steps: a trusted tree whose `100644` entry names a tree object (made with HG `mktree --missing` or `hash-object -t tree --literally`); the same in an outside commit; `live` set to `OC-BLOB`.
-- Expect: trusted gives `corruptObject`; outside gives held with acknowledge `unreadable`; `live` naming a blob is `Foreign`.
+- Expect: trusted gives `corruptObject`; outside gives held with acknowledge `unreadable`, and `read_tree` lists the entry with no size (MR36); `live` naming a blob is `Foreign`.
 - Runs: [U] needs git.
 
 **T-M1-67 The re-hash function and no new crate**
@@ -1338,7 +1341,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Setup: MR-3's `last` is kept as `<old>`; memory is made `unavailable` and started fresh.
 - Steps: `read_tree(<old>)`, `read_node(<old>, user, k3m9q2xa)`, `read_bench`, `read_tombstones`, `read_blob` and `history(<old>, path, 10)`; `read_tree(<old>)` five more times at the same FC time; `read_tree` at the id of a blob, of a tree and of a tag in the new repo; the reads at `<old>` once more while `held` (OC-GOOD on `live`); then, back at `ok`, a write and a read at the new `last`.
 - Expect: every read at `<old>`, or at an id that isn't a commit, gives `unreadable { what }`, which carries no path (MR6). The state doesn't change (`ok` stays `ok`, `held` stays `held`) and the listener isn't called, however often it is asked: a `missing` answer is not a reader death (E3). SG `missing-once=<older commit>` for an older commit that is present returns its tree (E2's one retry). The write and the new read succeed.
-- Broken below a commit that isn't trusted (MR23), each on its own MR-3 with an older or outside commit: its commit object replaced with another well-formed commit; one of its trees, then one of its blobs, deleted; the blob's id naming a tree. Each read gives `unreadable`, naming the path, or the commit when its own object is wrong; the state is unchanged, and one diagnostics line names the commit and the object.
+- Broken below a commit that isn't trusted (MR23), each on its own MR-3 with an older or outside commit: its commit object replaced with another well-formed commit; one of its trees, then one of its blobs, deleted; the blob's id naming a tree. Each read gives `unreadable`, naming the path, or the commit when its own object is wrong, but `read_tree` lists the file whose blob is deleted or is a tree, with no size (MR36); the state is unchanged, and one diagnostics line names the commit and the object.
 - Contrast: the same below the trusted commit, and `last`'s own commit object deleted, give `unavailable { corruptObject }`.
 - Runs: [U] needs git.
 
@@ -1486,7 +1489,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 | M0-K facts | K1.1 104; K1.3 83; K1.5 64, 65; K1.6 58, 61; K1.8 104, 118; K1.9 118, 150; K1.10 81, 80, 58; K2.1 17, 20, 127; K2.1a 16, 100; K2.3 11; K2.4 25; K2.5 73, 71; K2.6 26; K2.7 12, 25; T2 111; T3 125; follow-up cases A, C, E to H 146, 147, 09; follow-up 2 (held config) 12, 22, 146, 164 |
 | Rulings Z1 to Z37 | Z1 133; Z2 89; Z3 83; Z4 80; Z5 79; Z6 65; Z7 68; Z8 72; Z9 07, 166; Z10 08; Z11 24, 28; Z12 21; Z13 20, 21; Z14 113; Z15 113; Z16 34; Z17 47; Z18 40; Z19 44, 49; Z20 49; Z21 94, 95; Z22 108; Z23 86, 87, 128, 168; Z24 137, 158; Z25 127, 168; Z26 131; Z27 133, 139; Z28 88, 145; Z29 145, 167; Z30 123; Z31 12, 22, 146, 164, 165; Z32 55; Z33 124; Z34 163, 169; Z35 74; Z36 85; Z37 165 |
 | Rulings MR1 to MR20 | MR1 177, 162; MR2 172; MR3 170; MR4 173, 174, 175; MR5 72, 176; MR6 156, 172; MR7 173, 174, 175; MR8 131; MR9 123, 129, 131; MR10 45; MR11 123; MR12 178, 179; MR13 180; MR14 181; MR15 182; MR16 183; MR17 184; MR18 75, 185, 186; MR19 181; MR20 75, 185 |
-| Rulings MR23, MR25, MR26, MR28 to MR30 | MR23 62, 172; MR25 114, 85, 170; MR26 123; MR28 65, 68; MR29 187, 150; MR30 118, 119, 187 |
+| Rulings MR23, MR25, MR26, MR28 to MR30, MR36 | MR36 62, 64, 66, 172; MR23 62, 172; MR25 114, 85, 170; MR26 123; MR28 65, 68; MR29 187, 150; MR30 118, 119, 187 |
 
 Not covered here, by design: the checks themselves, the resolver and its staleness (M2); the root slot, the memory tools and task records (M3); the protocol, start-up wiring, `gc` scheduling, `protected` setting and the acknowledge card's diff (M4, M5); purge and whole-commit restore, which V2.4 doesn't have (Q22 (a), Q23 (a), Paril 19 Dec).
 

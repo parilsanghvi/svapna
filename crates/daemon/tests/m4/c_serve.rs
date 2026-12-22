@@ -438,26 +438,28 @@ async fn t30_a_closed_connection() {
     assert_eq!(all["items"].as_array().map(Vec::len), Some(21));
 
     let mut ends = Vec::new();
-    for (method, params) in [
-        ("memory.graph", project(PA)),
-        ("memory.node", with_id(project(PA), A4)),
-        ("memory.scopes", json!({})),
-    ] {
+    let methods = all_methods(&w.head().to_string());
+    for (method, params) in methods.clone() {
         let mut a = w.client().await;
-        let step = format!("called {method}");
+        let step = format!("called memory.{method}");
         w.steps.hold(&step);
-        a.send(method, params).await;
+        a.send(&format!("memory.{method}"), params).await;
         w.steps.held(&step, 1).await;
         drop(a);
         tokio::time::sleep(Duration::from_millis(500)).await;
         w.steps.release_all();
-        let of_it = format!("ended {method} ");
-        let end = || w.steps.log().into_iter().find(|s| s.starts_with(&of_it));
-        until("its end", || end().is_some()).await;
-        ends.push(end().expect("an end"));
+        let of_it = format!("ended memory.{method} ");
+        let all = || {
+            let log = w.steps.log().into_iter();
+            log.filter(|s| s.starts_with(&of_it)).collect::<Vec<_>>()
+        };
+        let before = usize::from(method == "deleted") * 2;
+        until("its end", || all().len() > before).await;
+        ends.extend(all().pop());
     }
-    let cancelled = ["graph", "node", "scopes"].map(|m| format!("ended memory.{m} cancelled"));
-    assert_eq!(ends, cancelled);
+    let cancelled = methods.iter();
+    let cancelled = cancelled.map(|(m, _)| format!("ended memory.{m} cancelled"));
+    assert_eq!(ends, cancelled.collect::<Vec<_>>());
     w.stop().await;
 }
 

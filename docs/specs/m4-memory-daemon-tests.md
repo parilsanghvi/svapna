@@ -297,8 +297,8 @@ Every [I] case also checks:
 
 **T-M4-30 A closed connection**
 - Verifies: SV5, M4-A6, AG-M4-18.
-- Rows, closing A at each point: a `graph` held; a `checkCodeRefs` running that nobody else waits for; a `checkOutside` running; a `create` while its code references are gathered; a `create`, an `acknowledge`, a `revert` and a `startFresh` just after M1's call began.
-- Expect: the read is given up before its next read of M1, whether that is the commit, a folder or a memory (the reader answers B's next read). The checks' git processes are gone. The `create` in the gathering writes nothing: no M1 `write`, OBJ(H) unchanged. The last four run to their end, and B gets the new status.
+- Rows, closing A at each point: each of PR1's nine methods before its first read; a `deleted` between two files; a `history` with some versions read, until its deadline; a `checkCodeRefs` running that nobody else waits for; a `checkOutside` running; a `create` while its code references are gathered; a `create`, an `acknowledge`, a `revert` and a `startFresh` just after M1's call began.
+- Expect: every read ends as `cancelled`, the `history` too. The read is given up before its next read of M1, whether that is the commit, a folder or a memory (the reader answers B's next read). The checks' git processes are gone. The `create` in the gathering writes nothing: no M1 `write`, OBJ(H) unchanged. The last four run to their end, and B gets the new status.
 - Runs: [I], PR1 (the read); the rest PR2.
 
 **T-M4-31 Lists that were cut say so, as numbers**
@@ -492,8 +492,8 @@ Every [I] case also checks:
 
 **T-M4-58 History's caps, deadline and unreadable versions**
 - Verifies: RD5 (200, deadline, unreadable, `at`), M4-11, M1 MR18, M1 MR20, M4-A4.
-- Rows: 199, 200 and 201 versions; a read held after the 5th version until its 10 seconds are over; a history whose accepted outside range holds one version of 64 KiB and one byte, one with a commit message over M1's cap, and one that doesn't parse.
-- Expect: 199 and 200 whole with `more` false; 201 gives the newest 200 and `more` true. At the deadline, the 5 versions read and `more` true, not an error. The bad versions have `state: unreadable`; every other version is as usual. The one whose commit is over the cap has its `commit` id and no `at`, `actor`, `action` or `own`; it keeps its place in the order. The other two, whose commits were read, have `at`. Every `present` and `removed` version has `at`.
+- Rows: 199, 200 and 201 versions; a read held after the 5th version until its 10 seconds are over; one held before the first version; a history whose accepted outside range holds one version of 64 KiB and one byte, one with a commit message over M1's cap, and one that doesn't parse.
+- Expect: 199 and 200 whole with `more` false; 201 gives the newest 200 and `more` true. At the deadline, the 5 versions read and `more` true, not an error; with none read, ERR(`notReady`). The bad versions have `state: unreadable`; every other version is as usual. The one whose commit is over the cap has its `commit` id and no `at`, `actor`, `action` or `own`; it keeps its place in the order. The other two, whose commits were read, have `at`. Every `present` and `removed` version has `at`.
 - Runs: [I], PR1.
 
 **T-M4-59 Versions svapna didn't write**

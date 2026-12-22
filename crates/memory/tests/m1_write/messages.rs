@@ -194,7 +194,7 @@ fn t30_t142_what_the_trailers_name() {
     assert_eq!(tree.unexpected.len(), 0);
     for (at, file) in &tree.files {
         let bytes = lab.at(commit, at.as_str());
-        assert_eq!(file.size, bytes.len() as u64, "{at}");
+        assert_eq!(file.size, Some(bytes.len() as u64), "{at}");
         assert_eq!(file.id, Hash::of_object("blob", &bytes), "{at}");
     }
     let made = [

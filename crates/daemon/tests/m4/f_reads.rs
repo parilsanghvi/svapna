@@ -791,6 +791,36 @@ async fn t58_caps_and_deadline() {
     }
 }
 
+/// T-M4-58, 30: a history with nothing read in time is `notReady`, and one whose connection is gone is `cancelled` even with some read.
+#[tokio::test(flavor = "multi_thread")]
+async fn t58_t30_nothing_read_in_time_or_nobody_there() {
+    let mut lab = trusted("history-late", &mv());
+    let commits = edited(&mut lab, 12);
+    let (w, spy) = spied(lab).await;
+    let mut a = w.client().await;
+    let mut gone = w.client().await;
+    let held = spy.hold(object(w.head()));
+    let late = a.send("memory.history", with_id(project(PA), A4)).await;
+    held.wait();
+    let got = a.answer(late).await.line;
+    assert_eq!(
+        crate::client::refusal(&got),
+        json!({ "reason": "notReady" })
+    );
+    held.release();
+    w.steps.seen("ended memory.history notReady", 1).await;
+
+    let held = spy.hold(object(commits[6]));
+    gone.send("memory.history", with_id(project(PA), A4)).await;
+    held.wait();
+    drop(gone);
+    w.steps.seen("ended memory.history cancelled", 1).await;
+    held.release();
+    let whole = a.ok("history", with_id(project(PA), A4)).await;
+    assert_eq!(versions(&whole).len(), 13);
+    w.stop().await;
+}
+
 /// T-M4-60: a version that wasn't worked out in time is `notReady`, not unknown.
 #[tokio::test(flavor = "multi_thread")]
 async fn t60_a_version_past_the_deadline() {
