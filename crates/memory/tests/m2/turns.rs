@@ -652,6 +652,6 @@ fn t99_5000_references() {
         assert_eq!(later.count(), 500);
         assert_eq!(desk.git.take().len(), 4);
     }
-    println!("a project check of 5,000 refs took {best:?}; the target is 1.5 s");
+    println!("a project check of 5,000 refs took {best:?}; the target is 3 s");
     assert!(best <= 10 * SECOND, "{best:?}");
 }

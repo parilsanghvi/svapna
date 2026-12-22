@@ -102,7 +102,7 @@ fn t68_the_exact_call_forms() {
             assert!(tips.contains(&format!("{name}^{{commit}}")), "{tips:?}");
         }
 
-        let described = format!("x-g{}", &c1[..7]);
+        let described = format!("x-1-g{}", &c1[..7]);
         states(&desk, &checkout, &[on_branch(whole.clone(), &described)]);
         let calls = desk.git.take();
         assert_eq!(forms(&calls), [Form::V3, Form::V1, Form::V7, Form::V1]);
@@ -236,7 +236,7 @@ fn plant_near(fx: &Fx, plant: Plant, name: &str) -> Built {
 fn ask_all(desk: &Desk, built: &Built, ghost: &str) {
     let checkout = Checkout::At(built.path.clone());
     let head = &*built.head;
-    let described = format!("x-g{}", &head[..7]);
+    let described = format!("x-1-g{}", &head[..7]);
     let refs = [
         on_branch(with_symbol(at(head, "src/lib.rs"), "alpha"), "main"),
         with_symbol(at(head, "src/lib.rs"), "alpha"),

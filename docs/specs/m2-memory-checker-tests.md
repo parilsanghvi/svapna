@@ -626,7 +626,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 **T-M2-68 The exact call forms**
 - Verifies: GR1, GR4, R4, P-S2, NV2, M2-A7 (forms).
 - Steps: with RG, `check_at_commit`, `head`, `check_project` and `check_node` over CO-MAIN with refs that use every field.
-- Expect: GK and GV for every call. Golden arguments of the whole command: V1 `cat-file -Z --batch-check=%(objectname) %(objecttype)` (one argument after `-Z`); V2 `grep --no-recurse-submodules --no-textconv -F -w -q -e runSnapshots <c1> -- src/a.ts`; V3 `symbolic-ref -q refs/remotes/origin/HEAD`; V4 `for-each-ref --merged=<id> --format=%(refname) --stdin`; V5 `symbolic-ref -q HEAD`; V6 `rev-parse --verify -q --end-of-options HEAD^{commit}`; V7 `for-each-ref --format=%(refname) --stdin`, for a deleted branch named `x-g<start of c1>`. V1's names end in NUL and V4's and V7's lines in LF; the other calls have stdin closed. Each `<id>` is a full hex id. Every call's timeout is at most 10 seconds.
+- Expect: GK and GV for every call. Golden arguments of the whole command: V1 `cat-file -Z --batch-check=%(objectname) %(objecttype)` (one argument after `-Z`); V2 `grep --no-recurse-submodules --no-textconv -F -w -q -e runSnapshots <c1> -- src/a.ts`; V3 `symbolic-ref -q refs/remotes/origin/HEAD`; V4 `for-each-ref --merged=<id> --format=%(refname) --stdin`; V5 `symbolic-ref -q HEAD`; V6 `rev-parse --verify -q --end-of-options HEAD^{commit}`; V7 `for-each-ref --format=%(refname) --stdin`, for a deleted branch named `x-1-g<start of c1>`. V1's names end in NUL and V4's and V7's lines in LF; the other calls have stdin closed. Each `<id>` is a full hex id. Every call's timeout is at most 10 seconds.
 - Runs: [I] needs git.
 
 **T-M2-69 Values that look like options or patterns do nothing**
@@ -645,7 +645,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 **T-M2-71 Nothing planted runs**
 - Verifies: M2-A7, GR4 (`-Z`, V4 and V7, which were not among the spike's forms), A1, P-S2.
-- Steps: for each plant in CO-PLANT: `check_at_commit`, `head`, `check_project` and `check_node`, with refs to a present file, a missing file, a missing commit, a branch at a missing commit, a deleted branch named `x-g<start of the head's id>` (so that V7 runs), a path under the submodule and a symbol. Then the plant's unguarded control: T-I187-03 and 04 run it for every plant, and it is run again here for those that a read of an object or a `grep` sets off.
+- Steps: for each plant in CO-PLANT: `check_at_commit`, `head`, `check_project` and `check_node`, with refs to a present file, a missing file, a missing commit, a branch at a missing commit, a deleted branch named `x-1-g<start of the head's id>` (so that V7 runs), a path under the submodule and a symbol. Then the plant's unguarded control: T-I187-03 and 04 run it for every plant, and it is run again here for those that a read of an object or a `grep` sets off.
 - Expect: no marker in any guarded run; RO (the checkout and its `.git` byte-identical); GK and GV. Every control run fires; the alternates-only plant runs no code (K2.4).
 - Runs: [I] needs git.
 
@@ -786,14 +786,14 @@ Names are placeholders; automation maps them to the real ones without changing a
   | `origin/HEAD` to `origin/main`, and a local `main` elsewhere | `origin/main` |
   | `origin/HEAD` to `origin/trunk`, and no `main` | `origin/trunk` |
   | `origin/HEAD` to a branch that doesn't exist, and `main` | `main` |
-  | `origin/HEAD` to `origin/x-g<start of an id that is there>`, that branch gone, and `main` | `main` |
-  | the same, and that branch exists | `origin/x-g<start of the id>` |
+  | `origin/HEAD` to `origin/x-1-g<start of an id that is there>`, that branch gone, and `main` | `main` |
+  | the same, and that branch exists | `origin/x-1-g<start of the id>` |
   | no `origin/HEAD`, with `main` and `master` | `main` |
   | `main` at a commit that isn't there, and `master` | `master` |
   | only `master` | `master` |
   | only `refs/remotes/origin/main`, with no `origin/HEAD`; nothing at all | none |
 
-- Expect: as the table. One V3 and one V1 call find it and every branch tip together, with one V7 for the two `x-g` rows only.
+- Expect: as the table. One V3 and one V1 call find it and every branch tip together, with one V7 for the two `x-1-g` rows only.
 - Runs: [I] needs git.
 
 **T-M2-86 Which tip a ref is checked at**
@@ -810,9 +810,9 @@ Names are placeholders; automation maps them to the real ones without changing a
   | local `main`, behind `origin/main` | `origin/main`'s tip |
   | local `main`, ahead of it | `refs/heads/main` |
   | one at a commit that isn't there | the default tip: it counts as deleted (TQ16) |
-  | deleted, with a name of `git describe`'s form for a commit that is there (`x-g<start of its id>`) | the default tip |
+  | deleted, with a name of `git describe`'s form for a commit that is there (`x-1-g<start of its id>`; `x-g<start of its id>`, which only older versions of git read so) | the default tip |
   | the same with the id in upper case; the same with only `<name>/b` there | the default tip |
-  | the same name, but the branch exists | `refs/heads/<name>` |
+  | either name, but the branch exists | `refs/heads/<name>` |
 
 - Expect: as the table. Each `tip` carries the ref name and the commit id.
 - Runs: [I] needs git.
@@ -927,7 +927,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 **T-M2-99 5,000 references** **heavy**
 - Verifies: ST8 (target and bound), M2-A9, T5.
 - Steps: a real repo with 5,000 files and 5,000 refs on one branch; `check_project` three times.
-- Expect: the best is within 10 seconds. The 1.5-second target is reported.
+- Expect: the best is within 10 seconds. The time is reported against the 3-second target, since the fixture's newest commit isn't packed.
 - Runs: [I] needs git.
 
 **T-M2-100 When checks run**

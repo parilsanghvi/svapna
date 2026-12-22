@@ -67,7 +67,7 @@ fn t85_the_default_branch() {
     };
     let lost = "01".repeat(20);
     let trunk = "refs/remotes/origin/trunk";
-    let described = &*format!("x-g{}", &c1[..7]);
+    let described = &*format!("x-1-g{}", &c1[..7]);
     let remote = &*format!("refs/remotes/origin/{described}");
     let rows: [(Branches<'_>, Option<(&str, &str)>); 10] = [
         (
@@ -149,9 +149,10 @@ fn t86_which_tip_a_ref_is_checked_at() {
     let (open, merged, squashed) = (lone("open"), lone("merged"), lone("squashed"));
     let m = co.commit(MAIN, &[c1, &merged], &[put_text("merged.txt", "x\n")]);
     let tip_of_main = co.commit(MAIN, &[&m], &[put_text("squashed.txt", "x\n")]);
-    let described = format!("x-g{}", &c1[..7]);
-    let upper = format!("x-g{}", c1[..7].to_uppercase());
-    let above = format!("above-g{}", &c1[..7]);
+    let described = format!("x-1-g{}", &c1[..7]);
+    let uncounted = format!("x-g{}", &c1[..7]);
+    let upper = format!("x-1-g{}", c1[..7].to_uppercase());
+    let above = format!("above-1-g{}", &c1[..7]);
     co.set(&format!("refs/heads/{above}/b"), &open);
     co.raw_ref("refs/heads/lost", &"01".repeat(20));
     let desk = co.desk();
@@ -169,6 +170,7 @@ fn t86_which_tip_a_ref_is_checked_at() {
         ("never", default),
         ("lost", default),
         (&*described, default),
+        (&*uncounted, default),
         (&*upper, default),
         (&*above, default),
     ];
@@ -193,17 +195,21 @@ fn t86_a_branch_named_like_a_description_of_itself() {
     let main = Main::new("m2-described");
     let (co, c1) = (&main.co, &*main.c1);
     let c2 = &*co.commit("refs/fixture/2", &[c1], &[put_text("b", "b\n")]);
-    let branch = format!("fix-g{}", &c2[..7]);
-    let name = format!("refs/heads/{branch}");
-    co.set(&name, c2);
+    let branches = ["fix-1-g", "fix-g"].map(|start| format!("{start}{}", &c2[..7]));
+    let names = branches.each_ref().map(|b| format!("refs/heads/{b}"));
+    for name in &names {
+        co.set(name, c2);
+    }
     let desk = co.desk();
     let ask = Ask {
         resolver: &desk.resolver,
         checkout: co.checkout(),
     };
-    let refs = [on_branch(at(c1, "src/a.ts"), &branch)];
+    let refs = branches.map(|b| on_branch(at(c1, "src/a.ts"), &b));
     let states = ask.project(&refs);
-    assert_eq!(tip(&states[0]), Some((&*name, c2)));
+    for (state, name) in states.iter().zip(&names) {
+        assert_eq!(tip(state), Some((&**name, c2)));
+    }
 }
 
 #[test]
