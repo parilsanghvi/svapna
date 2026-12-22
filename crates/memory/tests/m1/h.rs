@@ -565,6 +565,8 @@ pub struct Called {
     pub cwd: PathBuf,
     /// Empty for a session.
     pub stdin: String,
+    /// The files of the `look` rule that were there when it began.
+    pub there: Vec<String>,
 }
 
 /// One object asked of a session.
@@ -670,6 +672,12 @@ impl Spy {
                     .collect(),
                 cwd: PathBuf::from(text(&v["cwd"])),
                 stdin: text(&v["stdin"]),
+                there: v["there"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(text)
+                    .collect(),
             })
             .collect()
     }
