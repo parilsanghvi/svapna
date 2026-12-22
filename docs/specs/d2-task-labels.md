@@ -113,7 +113,7 @@ These join D1 L3. Keys follow D1 L2. All values are ids, dates, numbers and fixe
 
 | `kind` | Key | Fields |
 |---|---|---|
-| `seen` | `seen:<task>` | `project`, `task`, `ended` (local day) |
+| `seen` | `seen:<task>` | `project`, `task`, `started` (time, for D8), `ended` (local day) |
 | `day` | `day:<project>:<YYYY-MM-DD>` | `project`, `day` |
 | `correction` | `correction:<task>:<by>` | `project`, `chat`, `task`, `by` (`undone`, `oldLines`, `words`), `message` or null. For `words`, `chat` is the message's chat, and one is enough for a task |
 | `label` | `label:<task>` | `project`, `chat`, `task`, `label`, `ended` (local day), `failedRuns`, `weakened`, `failedCommands` or null |

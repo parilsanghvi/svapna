@@ -87,9 +87,9 @@ Everything the user can see of a dream and do about it, as daemon methods.
   | promoted a memory | deleted, reason `undone`; counts as rejected (Q17) |
   | put a new one on the bench | the same |
   | made an index that is now empty | deleted with the reason `faded` (D7 NU3), and isn't a rejection |
-  | deleted a live one | comes back as it was, with a score of 50 |
+  | deleted a live one | comes back as it was, with a score of 50 (an index has none) |
   | deleted one from the bench | goes back to the bench, and its days start again |
-  | moved one, or hid one as stale | stays, and is listed |
+  | moved one, hid one as stale, or brought one back | stays, and is listed |
   | added evidence, changed scores | stays |
 
 - **UD3 Touched since.** A memory the user changed after that commit, pinned or moved included, is left as it is, and listed. "Changed" means a user's commit, or an accepted outside change, to its file or to an `open` link to it. A chat's cleaning (CD) doesn't count.

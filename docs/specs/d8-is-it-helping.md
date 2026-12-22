@@ -14,9 +14,11 @@ One small PR. No model call.
 
 All of it is ids, dates, numbers and fixed words (D1 F7).
 
-- **RE1 `taskMemory`** (key `taskMemory:<task>`), in the same commit as each `label`. The task's own records go 30 days after its chat is deleted, and the decision below needs them for 8 weeks and more. Fields: `project`, `task`, `started` (time), `gate` (a check ran, D2 LA2 and LA4), `unread` (D2 W5 made the label `noSignal`), `dream` (the newest dream run in the memory the task started on, or null), `shown`, `opened` and `declared` (memory ids), `modelCalls` or null, and `model` (8 hex characters of the hash of its id).
+- **RE1 `taskMemory`** (key `taskMemory:<task>`), in the same commit as each `label`. The task's own records go 30 days after its chat is deleted, and the decision below needs them for 8 weeks and more. Fields: `project`, `task`, `started` (time), `gate` (a layer 3 or 4 check ran in a run that passed or failed; the completion judge alone isn't one), `unread` (D2 W5's condition holds, and the label is none of `corrected`, `abandoned` and `discarded`), `dream` (the newest dream run in the memory the task started on; null when there was none yet; `unknown` when the task had no memory, its commit can't be read, or memory was started fresh after a dream), `shown`, `opened` and `declared` (memory ids), `modelCalls` (meter rows of the role `wake`; null when a meter file can't be read), and what else moves the rates: `model` and `prompt` (8 hex characters of the hash of the model's id and of the system prompt), and `thinking` (the level).
 - **RE2 `dreamed`** (key `dreamed:<run>`), one for each run that changed memory: `at`, `model` (as above, of the validator), `logic` (the version number of the dream rules and prompts), and for each scope the ids `promoted`, `benched`, `hidden` (stale), `returned`, `moved`, `indexed` (new indexes) and `deleted`. D10a's undo works from it. It holds no commit id: the commit is found by its trailer (D1 MA3).
 - **RE3 A task belongs after a dream** when it started on that dream's memory commit or a later one (`dream` above), not by the clock. A user memory counts for every project.
+- **RE4 `userChanged`** (key `userChanged:<commit>`), written by the next run for each commit of the user since the last dream, an undo and an accepted outside change included, and a chat's cleaning left out. Fields: `time` and `scopes`. A change in the user scope counts for every project.
+- **RE5 `seen`** (D2 E) gains `started`, so that a task which has ended and has no final label yet can be placed.
 
 ## What is worked out (WO)
 
@@ -27,15 +29,16 @@ Only when asked, never stored.
   - not corrected: tasks without the label `corrected`, among all but `abandoned`, `discarded` and those with `unread`. `noSignal` counts as not corrected. Without that, a project with no tests would always read 0%, since only its corrected tasks would count.
 
   So both fall when things get worse.
-- **WO2 Windows** for each `dreamed` event that promoted something, and each project it touched: the last 30 tasks before it and the first 20 after it, in the order they started, among the tasks that count for the rate. A window is full only when every task that started up to the 20th has its final label. One that isn't full says how many it has and gives no rate.
-- **WO3 Cut short.** For each window after: whether it was cut before it was full, and by what: another dream that promoted something in the same project, another model, a new `logic`, or a user's change to one of the project's memories (D7 US). This is the question Q11 left open.
-- **WO4 Would it have fired?** A drop of 25 points in either rate, looked at once when the window is full (S22). Chance alone gives about one such drop in 8 weeks. So the same check is made at each active day without a promotion, and both shares are shown side by side: only a clear difference means something.
+- **WO2 Windows** for each `dreamed` event that promoted something, and each project it touched: the last 30 tasks before it and the first 20 after it, in the order they started, among the tasks that count for the rate. A window is full only when every ended task that started up to the 20th has its final label. One that is still open then is left out for good, and one that has waited 30 days for a label no longer counts. A task whose `dream` is `unknown` is in no window. A window that was full or cut once is never worked out again (S22). One that isn't full says how many it has and gives no rate.
+- **WO3 Cut short.** For each window after: whether it was cut before it was full, and by what: another dream that promoted something in the same project, another model, system prompt or thinking level than the last task before the dream, a new `logic`, or a user's change (RE4). A cut window gives no rate. This is the question Q11 left open.
+- **WO4 Would it have fired?** A drop of 25 points in either rate, looked at once when the window is full (S22). Chance alone gives about one such drop in 8 weeks. So the same check is made at days when nothing was promoted, and both shares are shown side by side: only a clear difference means something. Such a day counts only when neither of its windows holds a promotion, else a dream's own harm would look like chance. The next one is looked for after the 20th task of the last, so that one bad stretch isn't counted twice.
 - **WO5 Model calls per task,** the third number the architecture names: the median before and after, for the same windows. It is shown and never fires.
+- **WO6 Were they there?** For each full window: in how many of its tasks that went wrong, and in how many of the others, a memory that the dream promoted had been shown, opened or declared.
 
 ## Who sees it (SH)
 
-- **SH1** A program for us: `cargo run -p svapna-dream --example report -- <svapna home>` reads the ledger and prints WO1 to WO5, for each dream and in all. It writes nothing. svapna's users don't see these numbers. **[Paril, D8-P1]**
-- **SH2** Each rate carries its count. With under 20 tasks it says "too few to tell", and for a project with no gate "no tests to compare".
+- **SH1** A program for us: `cargo run -p svapna-dream --example report -- <svapna home>` reads the ledger and prints WO1 to WO6, for each dream and in all. It has its own read-only pass over the file, since opening dream state may repair things. It writes nothing. The exact form is in the test cases (T-D8), under "Shapes used", as are the fields of the events; both are part of this spec. svapna's users don't see these numbers. **[Paril, D8-P1]**
+- **SH2** Each rate carries its count. For a project's rates over all its tasks it says "too few to tell" under 20 tasks, and for a project with no gate "no tests to compare".
 
 ## The decision this feeds
 
@@ -78,3 +81,5 @@ Opus at maximum effort, 22 Dec 2026, open to Paril's veto.
 - **D8-R1** Each task keeps, as ids, what memory it saw (RE1).
 - **D8-R2** Tasks without a verdict count as not corrected (WO1).
 - **D8-R3** The drop is compared with days on which nothing was promoted (WO4).
+
+The test author's 15 questions were settled by the planner the same day. The ones that matter most: changes by the user are recorded with their time and project (RE4), a task with no known memory is in no window, and the system prompt and the thinking level are recorded too (RE1).

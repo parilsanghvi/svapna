@@ -277,7 +277,7 @@ export function discount(total: number, code: string): number {
 **T-D2-10 The time zone changes between two nights**
 - Verifies: R4, W1, W3, E, D2-A3, D2-R3.
 - Setup: TK1 and TK2 both end `2026-12-20T20:00:00Z`. TK2's chat is locked on the first night. Night 1 at `2026-12-20T22:00:00Z` in Asia/Kolkata. Then the zone is America/Los_Angeles. Night 2 at `2026-12-22T10:00:00Z`.
-- Expect: `seen:TK1` has `ended` `2026-12-21`, and stays so on night 2 and in its label. `seen:TK2`, first seen on night 2, has `2026-12-20`. PA has the active days 20 and 21 Dec. No `seen` or `day` line is written twice or changed.
+- Expect: every `seen` holds the task's `startedAt` as `started`. `seen:TK1` has `ended` `2026-12-21`, and stays so on night 2 and in its label. `seen:TK2`, first seen on night 2, has `2026-12-20`. PA has the active days 20 and 21 Dec. No `seen` or `day` line is written twice or changed.
 - Row (Q8): TL. A run at `2026-12-17T08:00:00Z` in Kolkata has seen TK1 and all filler tasks. Then the PC moves, and the run at NOW and the one a night later are made in Los Angeles. The close day stays 17 Dec, and ends there at `2026-12-18T08:00:00Z`. So at NOW the window is still open. A `git revert` at `2026-12-18T01:00:00Z` is evidence the night after.
 - Runs: [U].
 
