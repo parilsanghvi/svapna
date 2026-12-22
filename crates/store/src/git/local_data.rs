@@ -85,6 +85,12 @@ pub fn is_local(git_dir: &Path, run_in: &Path, path_keys: &[&str]) -> bool {
     look.all(git_dir, run_in).is_ok()
 }
 
+/// A checkout's git folder as git is given it: absolute, and with `/`, or git takes a relative pointer in it from its own folder.
+pub(super) fn for_git(git_dir: &Path) -> Option<PathBuf> {
+    let git_dir = absolute(git_dir).ok()?;
+    Some(git_dir.to_str()?.replace('\\', "/").into())
+}
+
 struct Look<'a> {
     path_keys: &'a [&'a str],
     /// The caller's folders and those above them, in lower case.
@@ -178,8 +184,33 @@ impl Look<'_> {
         let mut names = Vec::new();
         for base in bases {
             add(&mut names, resolve(base, text)?);
+            if steps_back(text)
+                && let Some(walked) = self.walk(base, text)?
+            {
+                add(&mut names, walked);
+            }
         }
         self.places(names)
+    }
+
+    /// The same path taken name by name, as git may take it: a `..` after a link steps back from where the link leads.
+    fn walk(&mut self, base: &Path, text: &str) -> Result<Option<PathBuf>, Stop> {
+        let (mut path, rest) = start(base, text)?;
+        let mut parts = rest.split(is_separator).peekable();
+        while let Some(part) = parts.next() {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    path.pop();
+                }
+                _ => match self.land(&path.join(part))? {
+                    Some(real) => path = real,
+                    None if parts.peek().is_none() => path.push(part),
+                    None => return Ok(None),
+                },
+            }
+        }
+        Ok(Some(path))
     }
 
     /// As [`Look::targets`], for a setting that git expands first.
@@ -193,17 +224,14 @@ impl Look<'_> {
         if !(rest.is_empty() || rest.starts_with('/')) {
             return Err(Stop);
         }
-        let mut names = Vec::new();
+        let mut out = Vec::new();
         for home in homes()? {
             if !Path::new(&home).is_absolute() {
                 return Err(Stop);
             }
-            add(
-                &mut names,
-                resolve(Path::new(&home), &format!("{home}{rest}"))?,
-            );
+            out.extend(self.targets(&[], &format!("{home}{rest}"))?);
         }
-        self.places(names)
+        Ok(out)
     }
 
     /// The entry `name` in a folder.
@@ -260,7 +288,8 @@ impl Look<'_> {
                 } else {
                     let target = fsinfo::link_target(&next)?;
                     let target = target.to_str().ok_or(Stop)?;
-                    if info.reparse_tag == Some(JUNCTION) && !Path::new(target).is_absolute() {
+                    let is_junction = info.reparse_tag == Some(JUNCTION);
+                    if is_junction && !Path::new(target).is_absolute() || steps_back(target) {
                         return Err(Stop);
                     }
                     path = resolve(&done, plain(target))?;
@@ -471,9 +500,16 @@ fn is_on_disk(letter: char) -> bool {
     false
 }
 
-/// A target's absolute path by its text alone: a relative path, or one on a disk of this computer.
-fn resolve(base: &Path, target: &str) -> Result<PathBuf, Stop> {
-    let (mut path, rest) = match target.as_bytes() {
+/// Whether a `..` comes after a name.
+fn steps_back(target: &str) -> bool {
+    let parts = target.split(is_separator);
+    let mut parts = parts.skip_while(|p| matches!(*p, "" | "." | ".."));
+    parts.any(|p| p == "..")
+}
+
+/// Where a target starts and the rest of its text: a relative path, or one on a disk of this computer.
+fn start<'a>(base: &Path, target: &'a str) -> Result<(PathBuf, &'a str), Stop> {
+    let (path, rest) = match target.as_bytes() {
         [on, b':', b'/' | b'\\', ..] if on.is_ascii_alphabetic() => {
             let on = char::from(*on);
             if !is_on_disk(on) {
@@ -487,6 +523,12 @@ fn resolve(base: &Path, target: &str) -> Result<PathBuf, Stop> {
     if rest.contains(|c: char| c.is_control() || c == ':') {
         return Err(Stop);
     }
+    Ok((path, rest))
+}
+
+/// A target's absolute path by its text alone.
+fn resolve(base: &Path, target: &str) -> Result<PathBuf, Stop> {
+    let (mut path, rest) = start(base, target)?;
     for part in rest.split(is_separator) {
         match part {
             "" | "." => {}
