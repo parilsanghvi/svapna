@@ -176,7 +176,7 @@ fn add_files(rng: &mut Rng, at: &str, depth: usize, tree: &mut Tree) {
     if depth == 4 {
         return;
     }
-    for _ in 0..1 + rng.below(3) {
+    for _ in 0..=rng.below(3) {
         let name = rng.pick(&FOLDERS);
         if taken.insert(name.to_lowercase()) {
             add_files(rng, &format!("{at}{name}/"), depth + 1, tree);
@@ -485,7 +485,7 @@ fn t162_a_linked_gitignore() {
         assert!(!run.model_text.contains("could not"), "{}", run.model_text);
         listed(&run)
             .into_iter()
-            .filter(|l| l.ends_with(".log"))
+            .filter(|l| Path::new(l).extension().is_some_and(|e| e == "log"))
             .collect::<Vec<_>>()
     };
     let every = ["a.log", "sub/b.log"];
