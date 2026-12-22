@@ -98,7 +98,7 @@ impl MemoryReader {
             entries: Vec::new(),
             cut: false,
         };
-        for id in self.touching(commit, path, max.min(MAX_HISTORY), deadline)? {
+        for id in self.touching(commit, path, 0, max.min(MAX_HISTORY), deadline)? {
             let entry = line
                 .has(&mut job, id)
                 .and_then(|trusted| self.entry(id, path, trusted, deadline));
@@ -112,6 +112,20 @@ impl MemoryReader {
             }
         }
         Ok(history)
+    }
+
+    /// Whether more commits touched `path` than one history has (M4 RD5).
+    /// # Errors
+    /// [`MemoryError`].
+    pub fn history_goes_on(
+        &self,
+        commit: CommitId,
+        path: &MemoryPath,
+        deadline: Instant,
+    ) -> Result<bool, MemoryError> {
+        self.job(commit, deadline)?;
+        let older = self.touching(commit, path, MAX_HISTORY, 1, deadline)?;
+        Ok(!older.is_empty())
     }
 
     fn entry(
@@ -152,31 +166,28 @@ impl MemoryReader {
         Ok(entry)
     }
 
-    /// git's own list of the commits that touched `path`.
+    /// git's own list of the commits that touched `path`, after the first `skip`.
     fn touching(
         &self,
         commit: CommitId,
         path: &MemoryPath,
+        skip: usize,
         max: usize,
         deadline: Instant,
     ) -> Result<Vec<CommitId>, MemoryError> {
         let max = format!("--max-count={max}");
+        let skip = (skip > 0).then(|| format!("--skip={skip}"));
         let commit = commit.to_string();
-        let args = [
-            "rev-list",
-            &max,
-            "--end-of-options",
-            &commit,
-            "--",
-            path.as_str(),
-        ];
+        let mut args = vec!["rev-list", &max];
+        args.extend(skip.as_deref());
+        args.extend(["--end-of-options", &commit, "--", path.as_str()]);
         for _ in 0..=MAX_REWRITES {
             let hold = self.lock.shared(deadline).ok_or(MemoryError::DEADLINE)?;
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Err(MemoryError::DEADLINE);
             }
-            let call = GuardedCall::new(args).timeout(left.min(READ_TIMEOUT));
+            let call = GuardedCall::new(&args).timeout(left.min(READ_TIMEOUT));
             match self.git.memory(Access::Shared, call) {
                 Ok(out) => {
                     return out

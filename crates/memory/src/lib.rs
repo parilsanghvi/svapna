@@ -8,6 +8,7 @@ mod header;
 mod check;
 mod ids;
 pub mod layout;
+pub mod limits;
 mod lock;
 mod node;
 mod operation;

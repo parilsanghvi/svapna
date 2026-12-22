@@ -19,10 +19,13 @@ use svapna_store::ProjectId;
 use crate::error::{Limit, MemoryError};
 use crate::ids::{Hash, NodeId};
 use crate::layout::{MemoryPath, PathKind};
+use crate::limits;
 use crate::node::NodeFile;
 use crate::read::{FileEntry, Subject, Tree};
-use crate::text::BadCharacter;
+use crate::text::{BadCharacter, TextKind, check_text};
 use crate::tombstone::Tombstone;
+
+use secrets::Secrets;
 
 pub use checker::MemoryChecker;
 pub use refs::{RefResult, RefResults, Unchecked};
@@ -156,6 +159,14 @@ impl RedactionValues {
     /// Each name with its value.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.0.iter().map(|(name, value)| (&**name, &**value))
+    }
+
+    /// Whether `title` may be shown outside its own memory: one clean line within its limit that holds none of these values (M4 OC1).
+    #[must_use]
+    pub fn allow_title(&self, title: &str) -> bool {
+        title.chars().count() <= limits::TITLE
+            && check_text(title, TextKind::Line).is_ok()
+            && Secrets::new(self).names_in(title).is_empty()
     }
 }
 
