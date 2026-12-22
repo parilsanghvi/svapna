@@ -45,7 +45,7 @@ impl Scope {
         }
     }
 
-    fn folder(&self) -> String {
+    pub(crate) fn folder(&self) -> String {
         match self {
             Self::User => "user".to_owned(),
             Self::Project(id) => format!("projects/{id}"),

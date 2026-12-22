@@ -4209,6 +4209,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "svapna-memory",
+ "svapna-policy",
  "svapna-store",
  "svapna-winsys",
  "tracing",

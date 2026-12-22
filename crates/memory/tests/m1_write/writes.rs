@@ -71,12 +71,21 @@ fn exactly(
     commit
 }
 
-fn links(text: &str, to: &[&str]) -> String {
-    let links: Vec<String> = to
-        .iter()
-        .map(|id| format!("{{ to = \"{id}\", rel = \"open\" }}"))
-        .collect();
-    with_line(text, "links", &format!("links = [{}]\n", links.join(", ")))
+fn put_id(change: &Edit) -> svapna_memory::Hash {
+    match change {
+        Edit::Put { bytes, .. } => object_id("blob", bytes),
+        Edit::Remove { path } => panic!("{path} is removed"),
+    }
+}
+
+/// The changes that delete the node `11111111`.
+fn without_one(lab: &Lab) -> [Edit; 3] {
+    let (at, tomb) = ("user/nodes/11111111.md", "user/tombstones/11111111.toml");
+    let node = NodeFile::parse(&path(at), lab.mem.files[at].as_bytes()).expect("the node");
+    let stone = Tombstone::for_node(&node, stamp(T0_TEXT));
+    let stone = stone.to_bytes(&path(tomb)).expect("a tombstone");
+    let root = links(ROOT_USER, &["p8d2r7wc", "00000000"]);
+    [gone(at), set(tomb, stone), set("user/root.md", root)]
 }
 
 #[test]
@@ -111,7 +120,10 @@ fn t92_t93_delete_restore_relink_and_group() {
 
     let linked = [
         set(PARENT, links(N_MIN, &["00000000"])),
-        set(&pa_root, links(ROOT_PROJECT, &["00000000"])),
+        set(
+            &pa_root,
+            links(ROOT_PROJECT, &["k3m9q2xa", "zzzzzzzz", "00000000"]),
+        ),
     ];
     let pa = format!("Project: {PA}");
     let want = message("relink", &[&pa, "Project: user", "Node: p8d2r7wc"]);
@@ -123,7 +135,8 @@ fn t92_t93_delete_restore_relink_and_group() {
     let delete = [
         gone(ZERO),
         set(PARENT, N_MIN),
-        set(&pa_root, ROOT_PROJECT),
+        set(&pa_root, project_root()),
+        set("user/root.md", links(ROOT_USER, &["p8d2r7wc", "11111111"])),
         set(tomb, stone.to_bytes(&path(tomb)).expect("a tombstone")),
     ];
     let lines = [&*pa, "Project: user", "Node: 00000000", "Node: p8d2r7wc"];
@@ -132,7 +145,8 @@ fn t92_t93_delete_restore_relink_and_group() {
     let kept = mem
         .reader
         .read_tombstones(deleted, &svapna_memory::Scope::User, far());
-    assert_eq!(kept.expect("tombstones"), [stone, ts_1()]);
+    let older = Tombstone::parse(&ts_1_path(), old_stone().as_bytes()).expect("a tombstone");
+    assert_eq!(kept.expect("tombstones"), [stone, older]);
 
     let restore = [
         set(ZERO, &zero),
@@ -148,7 +162,11 @@ fn t92_t93_delete_restore_relink_and_group() {
     let want = message("restore", &lines);
     exactly(&lab, &mem, &mut files, &restore, Action::Restore, &want);
 
-    let relink = [set(ZERO, links(&zero, &["11111111"])), set(PARENT, N_MIN)];
+    let relink = [
+        set(ZERO, links(&zero, &["11111111"])),
+        set(PARENT, N_MIN),
+        set("user/root.md", user_root()),
+    ];
     let want = message(
         "relink",
         &["Project: user", "Node: 00000000", "Node: p8d2r7wc"],
@@ -156,7 +174,7 @@ fn t92_t93_delete_restore_relink_and_group() {
     exactly(&lab, &mem, &mut files, &relink, Action::Relink, &want);
 
     let before = [
-        set("user/root.md", links(ROOT_USER, &["00000000"])),
+        set("user/root.md", links(ROOT_USER, &["p8d2r7wc", "00000000"])),
         set(PARENT, links(N_MIN, &["11111111"])),
     ];
     let want = message("relink", &["Project: user", "Node: p8d2r7wc"]);
@@ -172,7 +190,7 @@ fn t92_t93_delete_restore_relink_and_group() {
             "user/nodes/55555555.md",
             links(&heading, &["00000000", "11111111"]),
         ),
-        set("user/root.md", links(ROOT_USER, &["55555555"])),
+        set("user/root.md", links(ROOT_USER, &["p8d2r7wc", "55555555"])),
         set(PARENT, N_MIN),
     ];
     let want = message(
@@ -202,7 +220,7 @@ fn t94_a_thousand_changes_are_one_commit() {
     let mut changes = BTreeMap::new();
     while changes.len() < 1001 {
         let id: String = (0..8).map(|_| *rng.pick(&alphabet)).collect();
-        let put = set(&format!("user/nodes/{id}.md"), node(&id, "NODE-TEXT-43"));
+        let put = set(&format!("user/bench/{id}.md"), node(&id, "NODE-TEXT-43"));
         changes.insert(id, put);
     }
     let changes: Vec<Edit> = changes.into_values().collect();
@@ -230,7 +248,8 @@ fn t99_what_the_hook_sees() {
     let zero = node("00000000", "NODE-TEXT-44 changed");
     let new = node("33333333", "NODE-TEXT-44 new");
     let removed = "user/nodes/11111111.md";
-    let changes = [set(ZERO, &zero), set(ADDED, &new), gone(removed)];
+    let [away, stone, root] = without_one(&lab);
+    let changes = [set(ZERO, &zero), set(ADDED, &new), away, stone, root];
     let unchanged = lab.id_at(base, PARENT);
     let new_id = object_id("blob", new.as_bytes()).to_string();
 
@@ -337,7 +356,9 @@ fn t100_t101_t108_the_six_calls_of_a_write() {
     let zero = node("00000000", "NODE-TEXT-45 changed");
     let new = node("33333333", "NODE-TEXT-45 new");
     let removed = "user/nodes/11111111.md";
-    let changes = [set(ZERO, &zero), gone(removed), set(ADDED, &new)];
+    let [away, stone, root] = without_one(&lab);
+    let (stone_id, root_id) = (put_id(&stone), put_id(&root));
+    let changes = [set(ZERO, &zero), away, set(ADDED, &new), stone, root];
     let commit = mem.wrote(&changes, Action::Edit);
     let calls = spy.called();
     let subs: Vec<&str> = calls.iter().map(|c| c.sub.as_str()).collect();
@@ -363,7 +384,7 @@ fn t100_t101_t108_the_six_calls_of_a_write() {
 
     assert_eq!(rest(0), ["-w", "--no-filters", "--stdin-paths"]);
     let listed: Vec<&str> = calls[0].stdin.lines().collect();
-    assert_eq!(listed.len(), 2, "one file for each put");
+    assert_eq!(listed.len(), 4, "one file for each put");
     let folder = listed[0].split_once('/').expect("a folder").0;
     assert!(listed.iter().all(|l| l.starts_with(folder)), "{listed:?}");
     assert!(
@@ -380,8 +401,13 @@ fn t100_t101_t108_the_six_calls_of_a_write() {
     );
     assert_eq!(rest(2), ["--index-info"]);
     let zeros = "0".repeat(64);
-    let info =
-        format!("100644 {zero_id}\t{ZERO}\n0 {zeros}\t{removed}\n100644 {new_id}\t{ADDED}\n");
+    let info = [
+        format!("100644 {zero_id}\t{ZERO}\n0 {zeros}\t{removed}\n"),
+        format!("100644 {new_id}\t{ADDED}\n"),
+        format!("100644 {stone_id}\tuser/tombstones/11111111.toml\n"),
+        format!("100644 {root_id}\tuser/root.md\n"),
+    ]
+    .concat();
     assert_eq!(calls[2].stdin, info);
     assert_eq!(rest(3), Vec::<String>::new());
     for call in &calls[1..4] {
@@ -410,6 +436,7 @@ fn t100_t101_t108_the_six_calls_of_a_write() {
     assert_eq!(stored[ADDED], format!("100644 blob {new_id}"));
 
     spy.forget();
+    mem.hook.stub();
     let only = [gone(ADDED)];
     let commit = mem.wrote(&only, Action::Delete);
     assert_eq!(spy.subs(), want[1..]);
@@ -521,7 +548,7 @@ const GOLD: [&str; 7] = [
 #[test]
 fn t110_golden_commit_ids() {
     let lab = Lab::fresh("golden");
-    let mem = lab.open();
+    let mem = lab.opening().stub().open();
     let root = links(ROOT_USER, &["00000000"]);
     let first = node("00000000", "NODE-TEXT-49 first");
     let tomb = "user/tombstones/00000000.toml";
@@ -580,7 +607,7 @@ fn t111_how_long_a_write_takes() {
     let mut rng = Rng::new(111);
     let nodes = (0..500).map(|n| {
         let id = format!("{n:03}{}", ["aaaaa", "bbbbb"][rng.below(2)]);
-        put_file(&format!("user/nodes/{id}.md"), node(&id, "NODE-TEXT-50"))
+        put_file(&format!("user/bench/{id}.md"), node(&id, "NODE-TEXT-50"))
     });
     let commit = NewCommit::new(From::At(lab.mem.commit), "500 nodes", nodes.collect());
     let commit = lab.import(&[commit])[0];

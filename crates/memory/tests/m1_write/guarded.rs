@@ -647,6 +647,7 @@ fn t35_t158_t159_nothing_is_checked_out() {
     let before = snap(&checkout);
     let spy = lab.spy();
     let mem = lab.open_on(&spy, Seams::default());
+    mem.hook.stub();
     let own = N_FULL.replace("k3m9q2xa", "55555555");
     let changes = [set(&format!("projects/{PA}/nodes/55555555.md"), own)];
     mem.wrote(&changes, Action::Create);

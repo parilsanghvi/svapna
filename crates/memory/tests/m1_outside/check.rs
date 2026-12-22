@@ -18,6 +18,8 @@ use crate::tools::*;
 /// What becomes of a check and of the acknowledge after it.
 enum Want {
     Accepted,
+    /// By M1 alone: M2 keeps every root and id.
+    AcceptedByTheStub,
     /// These problems, each by its code and path.
     Problems(Vec<(&'static str, String)>),
     Error(MemoryError),
@@ -33,6 +35,9 @@ fn judge(what: &str, make: impl FnOnce(&Lab) -> CommitId, found: Vec<Problem>, w
     let mem = lab.opening().git(spy.located()).begin();
     let live = LiveRef::At(outside);
     mem.assert_held(what, live, Some(last));
+    if matches!(want, Want::AcceptedByTheStub) {
+        mem.hook.stub();
+    }
     mem.hook.find(found);
     mem.hook.take();
     mem.heard.take();
@@ -58,7 +63,7 @@ fn judge(what: &str, make: impl FnOnce(&Lab) -> CommitId, found: Vec<Problem>, w
         "{what}: the hook was asked the same"
     );
     match want {
-        Want::Accepted => {
+        Want::Accepted | Want::AcceptedByTheStub => {
             assert_eq!(checked.expect("a check"), [], "{what}");
             mem.assert_ok(what, got.expect("an acknowledge"));
             return;
@@ -143,7 +148,7 @@ fn t131_t178_a_check_gives_the_acknowledge_s_answer() {
                 let tree = lab.object("tree", b"");
                 lab.raw_commit(tree, &[lab.mem.commit], b"an empty tree")
             };
-            judge("an empty tree", empty, vec![], &Want::Accepted);
+            judge("an empty tree", empty, vec![], &Want::AcceptedByTheStub);
         });
         s.spawn(|| {
             let found = vec![problem("links", OUTSIDE), problem("caps", ZERO)];
@@ -228,11 +233,11 @@ fn t31_t62_t66_t71_an_outside_commit_that_cannot_be_read_whole() {
         s.spawn(|| {
             let make = |lab: &Lab| {
                 let outside = good(lab);
-                let nodes = lab.id_at(outside, "user/nodes");
+                let nodes = lab.id_at(outside, "user/bench");
                 std::fs::remove_file(lab.loose(nodes)).expect("delete");
                 outside
             };
-            let want = Want::Error(unreadable("user/nodes"));
+            let want = Want::Error(unreadable("user/bench"));
             judge("a missing folder", make, vec![], &want);
         });
         s.spawn(|| {

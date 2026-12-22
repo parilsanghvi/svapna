@@ -8,12 +8,13 @@ publish.workspace = true
 doctest = false
 
 [features]
-# Test-only, never in a shipped build: the reader's process ids (M1 E3), a call at each write and first-start step (M1-A8), and the stub hook (I6).
+# Test-only, never in a shipped build: the reader's process ids (M1 E3), a call at each write and first-start step (M1-A8), the stub hook (I6), and a check of every file whatever changed (M2-A1).
 test-support = []
 
 [dependencies]
 getrandom = "0.4.3"
 sha2 = "0.11.3"
+svapna-policy = { path = "../policy" }
 svapna-store = { path = "../store" }
 svapna-winsys = { path = "../winsys" }
 tracing = "0.1.44"

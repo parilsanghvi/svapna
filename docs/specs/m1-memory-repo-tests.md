@@ -32,6 +32,8 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **PR4 automation (22 Dec).** The cases for PR4 run in `crates/memory/tests/m1_outside`; what each covers is under [Automation](#automation). Cases changed so that they can run as the spec has it: 137 (g), where G5 check 3 comes before the removal and refuses a link, with a folder as a new row (i); 134, with rows for revert; 162, with a read that ends meanwhile; and 170, where a cut at B3.1 or B3.2 leaves on disk what there was before the call.
 
+**With M2's checker (22 Dec).** `m1_write` and `m1_outside` run with M2's checker behind SH, on MR-3M, MR-3 as M2 accepts it (T-M2-111 has both, and which cases keep the stub). The delete, restore and relink cases also change the root, as M2's rules need. T-M1-125 runs on MR-5000 as described below.
+
 ## Conventions used by every case
 
 ### Where a case runs

@@ -64,7 +64,7 @@ fn with_state(lab: &Lab, text: impl AsRef<[u8]>) -> MemoryStatus {
 
 #[test]
 fn t85_what_a_usable_state_file_is() {
-    let lab = Lab::new("usable");
+    let lab = Lab::valid("usable");
     let live = lab.mem.commit;
     let good = state_bytes(Some(live), None, T0_TEXT);
     let padded = format!("{}{}", good.trim_end(), " ".repeat(65_536 - good.len() + 1));
@@ -215,7 +215,7 @@ fn t86_t87_states_moves_and_the_listener() {
 
 #[test]
 fn t87_held_with_nothing_trusted() {
-    let lab = Lab::new("no-last");
+    let lab = Lab::valid("no-last");
     let mem = lab.open();
     mem.assert_held("no last", LiveRef::At(lab.mem.commit), None);
     assert!(mem.repo.status().can_start_fresh);
@@ -533,7 +533,7 @@ fn t183_the_listener_given_to_open() {
         ),
     ];
     for (row, make, want) in rows {
-        let lab = Lab::new("listener");
+        let lab = Lab::valid("listener");
         make(&lab);
         let hook = Arc::new(Hook::default());
         if want == StateName::Unavailable {

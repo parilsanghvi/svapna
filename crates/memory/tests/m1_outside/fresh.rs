@@ -119,7 +119,7 @@ fn t161_when_it_is_offered() {
             });
         }
         s.spawn(|| {
-            let lab = Lab::new("offered-held");
+            let lab = Lab::valid("offered-held");
             let mem = lab.begin();
             mem.assert_held("held", LiveRef::At(lab.mem.commit), None);
             assert!(mem.repo.status().can_start_fresh);
@@ -249,7 +249,7 @@ fn t162_a_failed_start_check_and_a_link() {
 
 #[test]
 fn t162_the_order_and_what_runs() {
-    let lab = Lab::new("aside-order");
+    let lab = Lab::valid("aside-order");
     let spy = lab.spy();
     let gate = Gate::default();
     let steps = Steps::default();
@@ -469,7 +469,7 @@ fn t177_an_unfinished_write_is_forgotten() {
 /// A home where a fresh start is offered: a planted file, or no usable record.
 fn offered(label: &str, held: bool) -> (Lab, Repo) {
     if held {
-        let lab = Lab::new(label);
+        let lab = Lab::valid(label);
         put(&lab.state_file(), "not json");
         let mem = lab.begin();
         mem.assert_held(label, LiveRef::At(lab.mem.commit), None);
@@ -661,7 +661,7 @@ fn t171_what_was_set_aside_stays() {
 
 #[test]
 fn a_read_that_ends_while_memory_is_started_fresh() {
-    let lab = Lab::new("read-ends");
+    let lab = Lab::valid("read-ends");
     let live = lab.mem.commit;
     let spy = lab.spy();
     let mem = lab.begin_on(&spy, Seams::default());
@@ -682,7 +682,7 @@ fn a_read_that_ends_while_memory_is_started_fresh() {
     assert_new(&lab, &mem, "a read that ended");
 
     // The same, with a read its caller has given up.
-    let lab = Lab::new("read-given-up");
+    let lab = Lab::valid("read-given-up");
     let live = lab.mem.commit;
     let spy = lab.spy();
     let mem = lab.begin_on(&spy, Seams::default());
