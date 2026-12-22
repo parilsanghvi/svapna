@@ -433,8 +433,8 @@ impl W {
         self.stop().await.on(opts).await
     }
 
-    /// A daemon on a copy of the home as it is now, as after a crash at this moment; what still runs here can't reach it.
-    pub async fn crashed(&self, opts: &Opts) -> Self {
+    /// A copy of the home as it is now, as after a crash at this moment; what still runs here can't reach it.
+    pub fn cut_off(&self) -> Stopped {
         let image = crate::h24::crash_image(self.d(), "m3");
         let mut lab = Lab::empty("image");
         lab.mem = self.lab().mem.clone();
@@ -445,13 +445,17 @@ impl W {
             put(&folders.path.join(name).join("a.txt"), "one\n");
         }
         std::fs::create_dir_all(folders.path.join("svwt")).expect("the clones' folder");
-        let stopped = Stopped {
+        Stopped {
             lab,
             folders,
             tt: Tt::default(),
             keys: self.keys.clone(),
-        };
-        stopped.on(opts).await
+        }
+    }
+
+    /// The same, with a daemon started on it.
+    pub async fn crashed(&self, opts: &Opts) -> Self {
+        self.cut_off().on(opts).await
     }
 }
 

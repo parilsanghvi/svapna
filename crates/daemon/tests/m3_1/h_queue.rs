@@ -9,7 +9,7 @@ use crate::fix::{mem, mem_in_pa};
 use crate::support::{Step, gate, say};
 use crate::w::*;
 
-fn said(w: &W, chat: &str) -> Vec<String> {
+pub fn said(w: &W, chat: &str) -> Vec<String> {
     let records = w.d().messages(chat);
     let users = records.iter().filter(|r| r["type"] == "userMessage");
     users
@@ -27,7 +27,7 @@ fn kept(w: &W, chat: &str) -> Vec<String> {
     texts(&queue)
 }
 
-fn texts(queue: &Value) -> Vec<String> {
+pub fn texts(queue: &Value) -> Vec<String> {
     ["pending", "returned"]
         .iter()
         .flat_map(|list| queue[*list].as_array().cloned().unwrap_or_default())
@@ -40,7 +40,7 @@ fn set(texts: impl IntoIterator<Item = String>) -> BTreeSet<String> {
 }
 
 /// Queued messages behind a task that has finished, whose next turn waits at memory's check.
-async fn next_turn_waits(label: &str) -> (W, C, String) {
+pub async fn next_turn(label: &str, queued: &[&str]) -> (W, C, String) {
     let w = W::holding(label, &mem(), &Opts::default()).await;
     let mut a = w.client().await;
     let chat = w.chat(&mut a, "pa").await;
@@ -50,9 +50,11 @@ async fn next_turn_waits(label: &str) -> (W, C, String) {
     let sent = c.say(&chat, "first").await;
     c.answer(sent).await;
     until("the first call", || w.tt.model_requests().len() == 1).await;
-    let queued = c.line_up(&chat, "next").await;
-    let answer = c.answer(queued).await;
-    assert_eq!(answer["result"]["delivered"], json!(false), "{answer}");
+    for text in queued {
+        let queued = c.line_up(&chat, text).await;
+        let answer = c.answer(queued).await;
+        assert_eq!(answer["result"]["delivered"], json!(false), "{answer}");
+    }
     w.steps.hold("check");
     open.add_permits(1);
     w.steps.held("check").await;
@@ -122,7 +124,7 @@ async fn a_queue_that_opens_a_task() {
 /// Q5, PN1: a queued next turn that opens a task has its memory, and its message is still in the queue file while it waits.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_queued_next_turn_opens_a_task() {
-    let (w, _c, chat) = next_turn_waits("next").await;
+    let (w, _c, chat) = next_turn("next", &["next"]).await;
     let after = w.crashed(&Opts::default()).await;
     assert_eq!(kept(&after, &chat), ["next"], "cut off here");
     after.stop().await;
@@ -140,7 +142,7 @@ async fn a_queued_next_turn_opens_a_task() {
 /// Q2, PN4: another message queued while a queued next turn waits doesn't take the first out of the queue, on the wire or on disk, before it is stored.
 #[tokio::test(flavor = "multi_thread")]
 async fn queued_while_a_queued_turn_waits() {
-    let (w, mut c, chat) = next_turn_waits("next-queue").await;
+    let (w, mut c, chat) = next_turn("next-queue", &["next"]).await;
     let queued = c.line_up(&chat, "later").await;
     let answer = c.answer(queued).await;
     assert_eq!(answer["result"]["delivered"], json!(false), "{answer}");
@@ -162,17 +164,17 @@ async fn queued_while_a_queued_turn_waits() {
     assert_eq!(texts(&told["params"]), ["next", "later"], "{told}");
 }
 
-/// Q7, PN4: a Stop while a queued next turn waits calls no model and loses no message.
+/// Q7, PN4: a Stop while a queued next turn waits calls no model, stores nothing and keeps the message in the queue.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_while_a_queued_turn_waits() {
-    let (w, mut c, chat) = next_turn_waits("next-stop").await;
+    let (w, mut c, chat) = next_turn("next-stop", &["next"]).await;
     let stopped = c.on("chat.cancel", &chat).await;
     assert_eq!(stopped["result"], json!({}), "{stopped}");
     w.quiet().await;
     w.steps.release();
     assert_eq!(w.tt.model_requests().len(), 1, "no model call");
-    let all: Vec<String> = said(&w, &chat).into_iter().chain(kept(&w, &chat)).collect();
-    assert_eq!(all, ["first", "next"], "each message once");
-    println!("sent as messages: {:?}", said(&w, &chat));
+    assert_eq!(said(&w, &chat), ["first"]);
+    until("the returned message", || kept(&w, &chat) == ["next"]).await;
+    assert_eq!(w.starts(&chat).len(), 1);
     w.stop().await;
 }

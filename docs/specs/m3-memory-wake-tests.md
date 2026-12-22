@@ -255,9 +255,45 @@ Every [I] case also checks:
 **T-M3-102 The queue, Quit and a closed connection during the wait** (added at PR1)
 - Verifies: PN4 with P1.6 Q1, Q2, Q5 and Q7, P1.1 L3, M3-A7.
 - Rows, each while the check is held: (a) a second chat's first message; (b) `chat.queue` after a waiting `chat.send`; (c) `chat.queue` in an idle chat; (d) a queued next turn that opens a task; (e) another `chat.queue` while (d) waits; (f) a Stop while (d) waits; (g) the sender's connection closes; (h) Quit from the sender, from another connection, and after the sender has gone.
-- Expect: (a) both are answered and both run. (b) the queued message is `delivered: false`, stays in `queue.json` and follows the first into its task. (c) it is answered `delivered: true` after it is stored. (d) the turn has its section, and until it is stored its message is still in `queue.json`. (e) neither message leaves `queue.json` or `chat.queueChanged` before it is stored, so a crash loses none. (f) no model call, and each message is kept once, as a user message or in the queue. (g) the message is stored and its task runs. (h) the message is stored, the task is `notReady` and stopped by the user, no model is called and nothing resumes.
+- Expect: (a) both are answered and both run. (b) the queued message is `delivered: false`, stays in `queue.json` and follows the first into its task. (c) it is answered `delivered: true` after it is stored. (d) the turn has its section, and until it is stored its message is still in `queue.json`. (e) neither message leaves `queue.json` or `chat.queueChanged` before it is stored, so a crash loses none. (f) no model call, nothing is stored, and the queued message is in `returned` (T-M3-105). (g) the message is stored and its task runs. (h) the message is stored, the task is `notReady` and stopped by the user, no model is called and nothing resumes.
 - Runs: [I], PR1.
-- Automated: `g_wait.rs`, `two_chats_wait_at_once`, `the_connection_closes_during_the_wait` and `quit_during_the_wait`; `h_queue.rs`. (e) fails at PR1: the queued turn's own message leaves `queue.json` and `chat.queueChanged` when the later one is queued (`queued_while_a_queued_turn_waits`).
+- Automated: `g_wait.rs`, `two_chats_wait_at_once`, `the_connection_closes_during_the_wait` and `quit_during_the_wait`; `h_queue.rs`.
+
+**T-M3-103 A queued message taken back during the wait** (added at PR1)
+- Verifies: PN4's queue bullet, P1.6 Q1, Q2, Q4.
+- Setup: a task finishes with messages queued, so they are the next turn, and its check is held.
+- Rows: (a) `one` and `two` wait and `one` is taken back; the same with `two`; (b) `one` waits alone and is taken back; (c) `one` waits, `newer` is queued, and `one` is taken back; (d) a `chat.send` waits, `later` is queued behind it and taken back; (e) `one` and `two` wait and both are taken back, one after the other.
+- Expect: each `chat.unqueue` returns the entry's spans, and a second one for the same entry is `notQueued`. `queue.json` and `chat.queueChanged` then hold exactly the others, in order. (a) the turn is the entry that is left, in one new task. (b), (e) nothing is stored, no task opens, no model is called, the chat's state is what it was before the wait, and a new message opens a task with its section. (c) `newer` is the turn, in one new task with its section. (d) only the sent message is stored.
+- Runs: [I], PR1.
+- Automated: `i_pending.rs`, the `t103_` tests.
+
+**T-M3-104 Messages queued during the wait come after the turn** (added at PR1)
+- Verifies: PN4's queue bullet, P1.6 Q1, Q3, Q5.
+- Setup: each kind of turn waits at the check: a `chat.send`, a `chat.queue` in an idle chat, and a queued next turn. `later` and `last` are queued behind it. The run's first reply calls a tool.
+- Expect: while it waits nothing is stored and both are pending in `queue.json`, behind the turn's own entry if it is a queued one. A run's start is a boundary, so the first model call ends with the turn's own message, `later` and `last`, each its own user content, in that order. The new task's `requestSeq` is the turn's own message. Each is stored once and sent once, in one run of one new task, and memory was checked once for it.
+- Runs: [I], PR1.
+- Automated: `i_pending.rs`, `t104_after_the_turn`.
+
+**T-M3-105 A Stop or Quit with messages queued during the wait** (added at PR1)
+- Verifies: PN4's Stop bullet and queue bullet, P1.6 Q7.
+- Rows: the three kinds of turn of T-M3-104 with `later` queued behind each, times Stop and Quit; and a Quit with the daemon started again.
+- Expect: a sent message, by `chat.send` or an at-once `chat.queue`, is stored and answered, its task is `notReady` and stopped by the user, and `returned` is `[later]`. A queued next turn stores nothing and opens no task, and `returned` is `[next, later]`. `pending` is empty, no model is called, also after the restart, and each returned entry can be taken back with its spans.
+- Runs: [I], PR1.
+- Automated: `i_pending.rs`, `t105_a_stop` and `t105_a_quit`.
+
+**T-M3-106 Storing a queued turn fails partway** (added at PR1)
+- Verifies: PN4's queue bullet, last sentence; P1.6 Q3.
+- Setup: `one`, `two` and `three` are pending and their turn is held at the check. Rows: (a) `two` can't be stored: the chat's task from before clones was cut off, a `chat.send` takes over its queued resume and opens a new task, and `two` has no spans, which `queue.json` allows and a record doesn't; (b) `messages.jsonl` can't be written; (c) `tasks.jsonl` can't be written, after all three are recorded.
+- Expect: `returned` holds exactly the entries that aren't recorded, in order, and `pending` is empty. No model is called with an entry that isn't recorded. After a restart nothing more is delivered by itself, and every text is in the chat's messages or in `returned`, never both.
+- Runs: [I], PR1.
+- Automated: `i_pending.rs`, `t106_storing_fails_partway` and `t106_storing_fails_at_an_end`.
+
+**T-M3-107 A chat from before clones, run again without one** (added at PR1)
+- Verifies: PN1, PN2, UH4.
+- Setup: a chat whose open task was recorded before clones and memory existed, in a folder that can't get a clone. The task is cut off and resumed, then two messages are sent.
+- Expect: the resumed run checks nothing. The first message opens a new task: memory is checked once and the record is `ok` with a commit, never `notReady`. The second goes on with that task and checks nothing.
+- Runs: [I], PR1.
+- Automated: `i_pending.rs`, `t107_an_older_task_run_again`.
 
 **T-M3-15 The start record's exact field**
 - Verifies: PN6, R14, A13, IF3.
