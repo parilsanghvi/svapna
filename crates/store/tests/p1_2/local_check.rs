@@ -283,7 +283,7 @@ fn t135_only_another_worktree() {
             folder.display()
         );
     }
-    assert!(r.pending_asks().is_empty());
+    assert_eq!(r.pending_asks(), vec![]);
     assert_eq!(load(&home, &id).root_commits, kept.root_commits);
     assert_eq!(load(&home, &id).last_known_path, kept.last_known_path);
     assert_eq!(listed_worktrees(&after), 0, "{:?}", after.calls());
