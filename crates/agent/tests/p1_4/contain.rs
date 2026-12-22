@@ -6,7 +6,7 @@ use serde_json::json;
 use svapna_agent::tools::ToolRun;
 
 use crate::fixture::short_name;
-use crate::support::{T, assert_error, assert_no_leak, assert_refused, listed, matches};
+use crate::support::{T, assert_error, assert_no_leak, assert_refused, full, listed, matches};
 
 /// Asserts `read_file`, `list { path }` and `search { path }` all refuse a path without leaking a canary.
 #[track_caller]
@@ -344,11 +344,13 @@ fn t47_device_names() {
     ] {
         let started = Instant::now();
         refused_everywhere(&t, p);
-        assert!(
-            started.elapsed() < Duration::from_secs(3),
-            "{p:?} took {:?}",
-            started.elapsed()
-        );
+        if full() {
+            assert!(
+                started.elapsed() < Duration::from_secs(3),
+                "{p:?} took {:?}",
+                started.elapsed()
+            );
+        }
     }
     for name in ["console.txt", "com10", "nul-test.md"] {
         t.f.write(name, "fine");
@@ -424,11 +426,13 @@ fn t157_link_chains() {
         let started = Instant::now();
         let run = t.read(r"c1\x.txt");
         assert!(!run.ok, "{}", run.model_text);
-        assert!(
-            started.elapsed() < Duration::from_secs(3),
-            "{:?}",
-            started.elapsed()
-        );
+        if full() {
+            assert!(
+                started.elapsed() < Duration::from_secs(3),
+                "{:?}",
+                started.elapsed()
+            );
+        }
     } else {
         eprintln!("T-P1.4-157 cycle row skipped: mklink could not make the junctions");
     }

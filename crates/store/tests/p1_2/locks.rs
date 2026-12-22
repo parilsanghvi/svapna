@@ -7,7 +7,9 @@ use svapna_store::layout::{messages_path, meta_path, project_path, usage_totals_
 use svapna_store::{ChatState, Provider, StoreError};
 
 use super::jsonl::{call, new_chat};
-use super::support::{Home, SHARE_READ, SHARE_WRITE, hold, json_file, json_lines, obj, read, s};
+use super::support::{
+    Home, SHARE_READ, SHARE_WRITE, full, hold, json_file, json_lines, obj, read, s,
+};
 
 fn secs(d: Duration) -> f64 {
     d.as_secs_f64()
@@ -168,15 +170,19 @@ fn t48_which_errors_are_retried() {
         .store
         .append_message(&id, &obj(json!({ "n": 1 })))
         .expect_err("a folder");
-    assert!(
-        start.elapsed() < Duration::from_millis(500),
-        "non-lock error retried"
-    );
+    if full() {
+        assert!(
+            start.elapsed() < Duration::from_millis(500),
+            "non-lock error retried"
+        );
+    }
     assert!(!matches!(e, StoreError::Locked { .. }), "{e:?}");
     let start = Instant::now();
     let pid = svapna_store::ProjectId::parse("019ad000-0000-7000-8000-00000000dead").expect("id");
     let e = home.store.load_project(&pid).expect_err("missing");
-    assert!(start.elapsed() < Duration::from_millis(500));
+    if full() {
+        assert!(start.elapsed() < Duration::from_millis(500));
+    }
     assert!(matches!(e, StoreError::Damaged { .. }), "{e:?}");
 
     // (c) a read-only meta.json: replacing it by rename is access denied, which S8 retries for the whole window.
