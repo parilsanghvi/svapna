@@ -119,7 +119,7 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
 
 ## Recovery (X)
 
-- **X1 When.** `recover()` runs at daemon start, after memory's own repair (M1 K) and before any task, memory write or chat delete. D6 wires this. When memory later leaves `unavailable` or `held`, M1's listener only sets a flag, and `recover()` runs before D1's next change (X4). Memory writes don't wait for it: `find_run` still finds the commit after later writes.
+- **X1 When.** `recover()` runs at daemon start, after memory's own repair (M1 K) and before any dream, memory write or chat delete. The pipe, the chats and the tasks don't wait for it. D6 ST wires this. When memory later leaves `unavailable` or `held`, M1's listener only sets a flag, and `recover()` runs before D1's next change (X4). Memory writes don't wait for it: `find_run` still finds the commit after later writes.
 - **X2 Did it happen?** For the run in doubt:
   - `memory` is false: yes, also while memory is `unavailable`, since no fact about memory is needed. The rename of `result.json` was its commit point.
   - `memory` is true: yes, if `find_run` (MA3) finds a commit of this run between memory's trusted commit and `base`. A "no" counts only while memory is `ok` and M1 has no `pending` entry (MA5). While memory is `held`, the outside change may sit on top of the dream's commit, so only a "yes" counts.
@@ -167,7 +167,7 @@ These change M1's spec, so its tests and golden messages change with them (M1 C3
 - `begin(trigger) -> Run`. Refused with `busy` while another caller has the run lock, and with `memory(...)` unless memory is `ok` (S7).
 - `Run`: `id()`, `resumed()`, `append(trace, key, line)`, `stored(trace, key)`, `commit(base, build)`, `drop_run(why)`.
 - `change(by, f)`, `read() -> State`: watermarks, scores, bench states, strikes, sources, candidates, waiting instructions.
-- `runs() -> Vec<RunSummary>` and `note(run)`, for applied runs. `trim(now)`.
+- `runs() -> Vec<RunSummary>` and `note(run)`, for applied runs; `runs()` lists the ones that ended `empty` too. `spent(night)` adds up the `spend` lines of every run's trace, dropped runs included (D6 B5). `trim(now)`.
 - **Errors:** `unavailable { reason }`, `unapplied { run }`, `ended`, `busy`, `invalidChange { detail }`, `tooLarge { path }`, `memory(MemoryError)`, `io { path }`.
 - **Time** comes only from the injected clock. The test clock can be set forward and back. A clock that went back never moves a watermark back, and never makes a run id already in use.
 - **Diagnostics.** One line each for a run's begin, commit, apply, drop and recovery, a snapshot rebuild, a trim and every refusal. A line holds ids, counts and reasons, never the content of a file.
