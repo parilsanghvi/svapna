@@ -161,7 +161,7 @@ fn read_all(mut r: impl io::Read + Send + 'static) -> thread::JoinHandle<Vec<u8>
 impl Git {
     /// `git --no-pager -c core.fsmonitor=false -C <folder> <checkout guard> <args>` (I187 H9).
     pub(crate) fn run(&self, folder: &Path, args: &[&str]) -> Result<GitOutput, GitError> {
-        if !local_data::is_found_local(folder, args.first() == Some(&"worktree")) {
+        if !local_data::is_found_local(folder, false) {
             local_data::log_stop();
             return Err(GitError::NotLocal);
         }
@@ -306,14 +306,21 @@ impl Git {
         let mut key_path = backslashes(&top.stdout);
         let linked_worktree = same_dir(git_dir, common_dir) == Some(false);
         if linked_worktree {
-            let list = self.run(folder, &["worktree", "list", "--porcelain"])?;
-            if let Some(main) = list
-                .stdout
-                .lines()
-                .find_map(|l| l.strip_prefix("worktree "))
-                .filter(|_| list.success)
-            {
-                key_path = backslashes(main);
+            // The list looks at every worktree's place, so without it this one's own top stays the key.
+            if local_data::is_found_local(folder, true) {
+                let list = self.run(folder, &["worktree", "list", "--porcelain"])?;
+                if let Some(main) = list
+                    .stdout
+                    .lines()
+                    .find_map(|l| l.strip_prefix("worktree "))
+                    .filter(|_| list.success)
+                {
+                    key_path = backslashes(main);
+                }
+            } else if local_data::is_found_local(folder, false) {
+                local_data::log_stop();
+            } else {
+                return Ok(Probe::NotLocal);
             }
         }
         let roots = if shallow == "true" {
