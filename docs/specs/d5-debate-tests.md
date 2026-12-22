@@ -616,8 +616,9 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | f | yes | true, citing those words | behaviour | `user` |
   | g | yes | true, citing those words | convention | `PA` |
   | h | yes, on a pasted source beside the typed one | true, citing the paste | preference | `refused(failedCheck)`: the citation |
+  | i | yes, on a typed "In this repo, always use pnpm." (and with `this project`, `this codebase`) | true, citing those words | preference | `PA` |
 
-- Rows a to g with `accept` and with a rewrite. Expect: benched in each, and title, summary, hint and body are byte-identical to the answer's. Two facts of BUILD, or two sources of GUIDE, with scope `user` stay in `PA`.
+- Rows a to g and i with `accept` and with a rewrite. Expect: benched in each, and title, summary, hint and body are byte-identical to the answer's. Two facts of BUILD, or two sources of GUIDE, with scope `user` stay in `PA`.
 - Runs: [U], table.
 
 **T-D5-34 A command nobody typed**
