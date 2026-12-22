@@ -1,4 +1,4 @@
-//! The six git calls the resolver makes, and what it takes from their answers (M2 GR3 to GR8).
+//! The seven git calls the resolver makes, and what it takes from their answers (M2 GR3 to GR8).
 
 use std::cell::{Cell, OnceCell};
 use std::collections::{BTreeSet, HashMap};
@@ -125,7 +125,7 @@ fn named_under(folder: &str, out: &[u8]) -> Option<String> {
     is_branch(name).then(|| name.to_owned())
 }
 
-/// Whether git may have taken a missing ref's name for `git describe`'s form, which ends in the commit's own id.
+/// Whether git may have read this name, of a missing ref, as `git describe`'s output, which ends in the commit's own id (ST3).
 fn is_described(name: &str, id: &str) -> bool {
     let abbreviated = name.rsplit_once("-g").map(|(_, hex)| hex);
     abbreviated.is_some_and(|hex| hex.len() >= 4 && id.starts_with(&hex.to_ascii_lowercase()))
@@ -134,9 +134,7 @@ fn is_described(name: &str, id: &str) -> bool {
 /// The commit a ref names; `None` when there is no such ref.
 pub(super) fn tip(answers: &Answers, name: &str) -> Result<Option<String>, Unchecked> {
     match answers.get(&commit_name(name)) {
-        Some(Answer::Object { id, kind }) if kind == "commit" && !is_described(name, id) => {
-            Ok(Some(id.clone()))
-        }
+        Some(Answer::Object { id, kind }) if kind == "commit" => Ok(Some(id.clone())),
         Some(Answer::Odd) | None => Err(Unchecked::GitFailed),
         Some(_) => Ok(None),
     }
@@ -295,10 +293,37 @@ impl<'a> Look<'a> {
         Ok(name.map(|name| format!("{ORIGIN}{name}")))
     }
 
+    /// Corrects V1's answers for refs that may not exist, whose names git can read as `git describe`'s output (ST3).
+    pub(super) fn confirm(&self, answers: &mut Answers, names: &BTreeSet<&str>) {
+        let unsure = |name: &&str| {
+            let answer = answers.get(&commit_name(name));
+            matches!(answer, Some(Answer::Object { id, .. }) if is_described(name, id))
+        };
+        let unsure: BTreeSet<&str> = names.iter().copied().filter(unsure).collect();
+        let there = self.list(None, &unsure);
+        for name in unsure {
+            let answer = match &there {
+                Ok(there) if there.contains(name) => continue,
+                Err(_) if name.starts_with(HEADS) => Answer::Odd,
+                _ => Answer::Missing,
+            };
+            answers.insert(commit_name(name), answer);
+        }
+    }
+
     /// V4: which of these branch refs are merged into `commit`.
     pub(super) fn merged<'n>(
         &self,
         commit: &str,
+        names: &BTreeSet<&'n str>,
+    ) -> Result<BTreeSet<&'n str>, Unchecked> {
+        self.list(Some(&format!("--merged={commit}")), names)
+    }
+
+    /// V4 with `only`, V7 without: which of these refs git lists.
+    fn list<'n>(
+        &self,
+        only: Option<&str>,
         names: &BTreeSet<&'n str>,
     ) -> Result<BTreeSet<&'n str>, Unchecked> {
         // With nothing on stdin git would list every ref.
@@ -306,8 +331,9 @@ impl<'a> Look<'a> {
             return Ok(BTreeSet::new());
         }
         let stdin: String = names.iter().flat_map(|name| [name, "\n"]).collect();
-        let merged = format!("--merged={commit}");
-        let args = ["for-each-ref", &merged, "--format=%(refname)", "--stdin"];
+        let mut args = vec!["for-each-ref"];
+        args.extend(only);
+        args.extend(["--format=%(refname)", "--stdin"]);
         let out = self.run(&args, Some(stdin.as_bytes()))?;
         let out = out.ok_or(Unchecked::GitFailed)?;
         let lines: BTreeSet<&[u8]> = out.split(|b| *b == b'\n').collect();

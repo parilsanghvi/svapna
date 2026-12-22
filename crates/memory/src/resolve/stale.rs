@@ -194,14 +194,20 @@ impl Look<'_> {
         let remote = origin.as_ref().ok().and_then(Option::as_deref);
         let defaults: Vec<&str> = remote.into_iter().chain(DEFAULT_BRANCHES).collect();
         let own: BTreeMap<&str, String> = branches.iter().map(|b| (*b, branch_ref(b))).collect();
+        let refs: BTreeSet<&str> = defaults
+            .iter()
+            .copied()
+            .chain(own.values().map(|n| &**n))
+            .collect();
         let mut names = BTreeSet::new();
-        for name in defaults.iter().copied().chain(own.values().map(|n| &**n)) {
+        for name in &refs {
             add_ref(&mut names, name);
         }
-        let answers = match self.look_up(names) {
+        let mut answers = match self.look_up(names) {
             Ok(answers) => answers,
             Err(cause) => return branches.into_iter().map(|b| (b, Err(cause))).collect(),
         };
+        self.confirm(&mut answers, &refs);
         let default = origin.as_ref().map_err(|cause| *cause);
         let default = default.and_then(|_| first_tip(&answers, &defaults));
         let found: BTreeMap<&str, _> = own
