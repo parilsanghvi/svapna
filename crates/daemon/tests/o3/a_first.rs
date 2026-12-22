@@ -74,7 +74,15 @@ async fn t41_one_passing_check_closes_the_task() {
             "failedRuns": 0, "allowance": 2, "changedByChecks": [],
             "surface": { "flag": "none", "raisesFloor": false, "causes": [] },
             "testFilesAtStart": rec["gate"]["testFilesAtStart"], "cardAnswers": [],
-        })
+            "review": {
+                "level": "approve",
+                "reasons": [
+                    { "row": "riskyPath", "level": "approve", "paths": ["src/a.txt"], "omitted": 0 },
+                ],
+                "minimum": "auto", "configState": "ok", "guardPaths": [], "guardPathsOmitted": 0,
+            },
+        }),
+        "O6 D2: every path of this checkout is risky"
     );
     let log: Vec<_> = g.logged(&chat).iter().map(fixed).collect();
     assert_eq!(log.len(), 1, "{log:#?}");

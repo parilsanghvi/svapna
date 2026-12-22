@@ -6,6 +6,8 @@ Test agent, 18 Dec. Source: `docs/specs/o5-completion-judge.md` at 6cf02d3 on br
 
 **Automated for PR1 (21 Dec)** in `crates/judge/tests/o5` (judge, builder, verdicts and statics on FP, and over the real Gemini client on the fake transport for the retry, timing, error and response-shape rows), `crates/policy/tests/o5` (T-O5-43) and `crates/store/tests/o5_roles.rs` (T-O5-18, and the store's half of 08, 16 and 17). PR1's parts of T-O5-01 to 07, 15, 16, 19 to 27, 29 to 32, 34 to 36, 38, 43, 45 to 52, 54 to 58, 60, 61 and 87. Changed here: ESC (the prompt itself names `<completion_input>`, so the opening tag is counted outside the system instruction), and T-O5-48 (a `cut` stops a section's filling only when it is cut for budget, below `min(length, 6,000)`). T-O5-20's and 50's golden files are hand-built in the test from the spec, not recorded. Waiting for PR2's hook, daemon, records or wire: T-O5-08 to 14, 17, 28, 33, 37, 39 to 42, 44, 53, 59, 62 to 86 and 88, and the [I] rows of 22, 23, 27, 29 to 31 and 36; T-O5-27's cancellation runs at the judge's own future. T-O5-31's "each naming the call's provider" is pinned since the coder's K10 change (the check takes the provider, `gemini`). Not automatable as written: the [S] rows that compare against the base (checked by hand against the merged main for this PR: no change under `crates/store/src/`, `crates/agent/src/run/call.rs`, A2's data files or A2's tests; `is_secret_path` was already public).
 
+**Automated for PR2 (21 Dec)** in `crates/daemon/tests/o5` (the judge in the gate, over the scripted transport and real clones: `a_when.rs` G and R4, `b_call.rs` K7 to K9, V6, U and D3, `c_input.rs` I1 to I7, I11 and I12, `d_files.rs` I8, I8a, I9 and unreadable input, `e_answer.rs` H and P2, `f_repair.rs` restarts, rebuilt state and older records, `statics.rs`) and `crates/protocol/tests/o5.rs` (T-O5-71, 83 and 84's shapes). They cover T-O5-08 to 14, 17, 27 to 30, 33, 36 to 42, 44, 53, 59, 62 to 86 and 88 to 93, and the [I] rows of 22, 23 and 67's causes. Changed here: T-O5-39, 41 and 44 (the diff compares two trees of the vetted files, so there is no path argument to spy on), T-O5-63 (the tool line, O9 G-13), T-O5-80 (the open task's state; the book keeps one task's runs), and T-O5-89 to 93 added. SPY-FLOOR is the gate's live book, which is what O6 reads. Not automated: GIT-SPY's process arguments (the daemon finds its own git; checked by effect and by the read counter); T-O5-31's [I] rows (K10's user quota isn't built, its handle is always open); T-O5-19's thinking-level [I] row (no such method yet); T-O5-37's fail-closed guard row (no seam; O4's tests own the guard's answer); T-O5-42's added links, a text file replaced by a link and submodules (P2.2 K1 leaves them out of T1, so they reach no section; a removed link stands for `notAFile`); T-O5-72's random sequences (its [I] rows cover each ending).
+
 Labels used by the cases:
 
 - **O5-P1 (Paril, 18 Dec)** Paril accepted Fable's recommendation on Appendix A: rule 4 as option (c), rule 7, the pasted-span sentence, the `[cut N]` line and the `checks` line's "in its layer" (SQ11). He has not yet read the text, so T-O5-04 and T-O5-06 pin Appendix A's bytes as the spec holds them at 5328d27, and change with it if his reading changes it. (Updated 18 Dec from the spec at 5328d27: the former `[PENDING P1]` tags are dropped, since the decision matches what those cases tested.)
@@ -444,7 +446,7 @@ Every [U] and [I] case that reaches the judge also checks:
 
 **T-O5-38 Every changed file is listed**
 - Verifies: I7, O5-A12, O5-Q4.
-- [I] 500 changed source files of 100 lines each: 500 entries in `otherChanges`, in O4's order, each with `path`, `status`, `added`, `removed` and `content`; four are `shown`, entry 5 onward are `notShown` with `why: "budget"` and keep `added` and `removed`.
+- [I] 500 added source files of 100 lines each, their patches exactly 6,000 scalar values long: 500 entries in `otherChanges`, in O4's order, each with `path`, `status`, `added`, `removed` and `content`; four are `shown`, entry 5 onward are `notShown` with `why: "budget"` and keep `added` and `removed`.
 - [U] No count of entries is capped: a builder given 20,000 facts renders 20,000 entries (K9 decides whether it is sent).
 - Runs: [I] Needs git + [U].
 
@@ -453,19 +455,19 @@ Every [U] and [I] case that reaches the judge also checks:
 - [I] `src/parser.rs` with two edits 40 lines apart: its patch is two hunks of three context lines each; it begins with `@@ ` and holds no `diff --git`, `index`, `---`, `+++`, `old mode`, `new mode`, `new file mode` or `deleted file mode` line; `added` and `removed` equal the `+` and `-` line counts in the hunks.
 - [I] A mode-only change of `scripts/lint.sh` (100644 to 100755) and an added empty file: `content: "shown"`, `patch: ""`, `added: 0`, `removed: 0` (I7; SQ7).
 - [I] A blob committed with CRLF line endings, edited: the patch keeps the CR bytes as stored (rendered as escapes), with no conversion, also with `* text=auto eol=crlf` in `.gitattributes`.
-- [I] GIT-SPY: the one diff process compares the start tree with T1, tree to tree, with `--text`, `-U3`, `--no-color`, `--no-renames`, `--no-ext-diff`, `--no-textconv`, `--literal-pathspecs`, `--pathspec-from-file=-` and `--pathspec-file-nul`, and its standard input is the NUL-separated list of I9's survivors only.
+- [I] One diff process runs for one judgement, whatever the number of files (the blob-read counter's `diffs`). Its flags are I8's, checked by effect: the clone's own diff settings (`diff.noprefix`, `diff.context`) change nothing (T-O5-40), and the two trees it compares by T-O5-91.
 - Runs: [I] Needs git.
 
 **T-O5-40 Clone attributes and drivers decide nothing**
 - Verifies: I8, O5-A14.
-- [I] The task adds `.gitattributes` with `src/** -diff`, `src/b.rs binary` and `src/c.rs diff=x`, and the clone's `.git/config` sets `diff.x.textconv = bash write-marker.sh` and `diff.external = bash write-marker.sh`: `src/a.rs`, `src/b.rs` and `src/c.rs` each have their real patch; the marker file never appears; GIT-SPY shows no child process other than git.
+- [I] The task adds `.gitattributes` with `src/** -diff`, `src/b.rs binary` and `src/c.rs diff=x`, and the clone's `.git/config` sets `diff.x.textconv = bash write-marker.sh` and `diff.external = bash write-marker.sh`: `src/a.rs`, `src/b.rs` and `src/c.rs` each have their real patch; the marker file never appears. `diff.noprefix` and `diff.context = 0` in the same file change no patch.
 - Runs: [I] Needs git.
 
-**T-O5-41 Paths are literal, and passed on standard input**
+**T-O5-41 Paths are literal**
 - Verifies: I8, O5-A14.
-- [I] Changed files named `:(glob)*`, `-rf.txt` and `a[b]* c.txt` (all text): each has its own patch, and no other file's patch is attached to them.
-- [I] 500 changed text files: the diff process's command line is the same length as with 2 (paths only on standard input).
-- [I] A change with only secret and binary files: GIT-SPY shows no diff process.
+- [I] Changed files named `:(glob)*`, `-rf.txt` and `a[b]* c.txt` (all text), and one whose name holds a tab and a line break: each has its own patch, and no other file's patch is attached to them. Windows allows no `:`, `*`, tab or line break in a file name, and git there refuses such a path in an index, so there the names are `-rf.txt`, `a[b] c.txt` beside `ab c.txt`, `a[b]`, `@{1}`, a quote and `$`, and letters outside ASCII.
+- [I] 1,900 changed files with 100-character paths, far over what one Windows command line holds: the diff runs, and the outcome is K9's stop, never an error (T-O5-29's late row).
+- [I] A change with only secret and binary files: no diff process runs.
 - Runs: [I] Needs git.
 
 **T-O5-42 Names only: secret, then not a file, then binary**
@@ -506,7 +508,7 @@ Every [U] and [I] case that reaches the judge also checks:
 **T-O5-44 Blob reads: never a secret, never over 10 MiB**
 - Verifies: I9, N4, O5-A14.
 - [I] With CR: `.env.local` (modified) has zero size reads and zero content reads. The 10 MiB + 1 byte file has one size read and zero content reads. The exactly 10 MiB text file has one size read and one content read per side. A 1 KB text file has its sides read once each.
-- [I] The hook's text test reads a small blob's bytes, but no blob byte reaches the diff process's standard input or arguments (GIT-SPY: paths only).
+- [I] One diff process runs, over the vetted files only (T-O5-91).
 - Runs: [I] Needs git.
 
 **T-O5-45 The builder's own secret check**
@@ -660,6 +662,39 @@ Every [U] and [I] case that reaches the judge also checks:
 
 ---
 
+## Added for PR2 (Fable's rulings, 21 Dec)
+
+**T-O5-89 A held key in a patch**
+- Verifies: I8a, I10, N4, P2.3 O4.
+- [I] A changed line holds a key svapna holds: the value is absent from the request's bytes, P2.3 O4's marker stands in its place, the lines around it are whole, and `added` and `removed` are unchanged. The commit keeps the file as the task left it.
+- [I] A key lying across the 6,000 cut of a long patch: absent whole and in either part, and the cut's `N` counts the redacted text.
+- Runs: [I] Needs git.
+
+**T-O5-90 The held keys can't be read**
+- Verifies: I8a, V6, H4.
+- [I] No request, meter row or `completionJudgeCall` record, no blob read, one diagnostics line, `couldNotRun` with cause `transient` handed to the floor, and the task commits.
+- Runs: [I] Needs git.
+
+**T-O5-91 The diff holds only the vetted files**
+- Verifies: I8, N4.
+- [I] A vetted file `a` beside a folder `a.d/` of files not vetted, and a vetted file next to a changed secret `.env`: each vetted file has its own patch, the others none, and nothing of them is in the request.
+- [I] A file replaced by a folder of the same name, and a folder replaced by a file: a `deleted` and an `added` entry each, with their own patches.
+- [I] An added file only, in new folders: one entry, its patch.
+- [I] After the close the clone's status is clean: the throwaway trees and index leave nothing behind.
+- Runs: [I] Needs git.
+
+**T-O5-92 An object can't be read**
+- Verifies: V6, I8, I9, H4.
+- [I] The object of a changed file's old side can't be found while the input is gathered, and is back for the commit, whose own diff needs it: T-O5-90's outcome, but for the blob reads.
+- Runs: [I] Needs git.
+
+**T-O5-93 The task's records can't be read**
+- Verifies: V6, I2, H4.
+- [I] `messages.jsonl` holds a line that is no record when the input is gathered: T-O5-90's outcome.
+- Runs: [I] Needs git.
+
+---
+
 ## Its answer in the gate (H)
 
 **T-O5-62 `done` and `skipped` pass and commit T1**
@@ -672,7 +707,7 @@ Every [U] and [I] case that reaches the judge also checks:
 **T-O5-63 A first `notDone` fails the run like a check**
 - Verifies: H2, O5-A17, O3 E1, E3, F3, D3.
 - [I] `"NOT_DONE add a test for empty input"`: `finish_task` gets an `error` result with layer `completion` and the reasons [O0-P]; `gateFinished` `failed` with `failed: { layer: "completion" }` and no name; the completion layer `failed` with `verdict { result: "notDone", reasons, source: "completionJudge", model }`; nothing committed; the task stays open; `failedRuns` 1; the next model call follows (within the allowance).
-- [I] The tool line is O0-P's and O9c's text for a layer 5 failure, not `checks failed: …` [O0-P].
+- [I] The tool line is `checks failed: completion judge` (O9 G-13), live and in `chat.get`.
 - Runs: [I] Needs git.
 
 **T-O5-64 The failure result's stored fields**
@@ -796,7 +831,7 @@ Every [U] and [I] case that reaches the judge also checks:
 
 **T-O5-80 Stored verdicts are rebuilt from `gateFinished`**
 - Verifies: D2, O3 R5.
-- [I] A chat with three tasks, each with a mix of runs, is closed and reopened: the load pass rebuilds each task's stored `notDone` count from `gateFinished` verdicts alone (a test strips every other record type to show nothing else is read), and it equals the count kept live.
+- [I] Chats whose earlier task was judged `notDone` and closed, and whose open task has a failed run, a failed then a stopped one, a failed then a disputed one that couldn't commit, or a failed one with its card: after a restart, with the call log and the progress records stripped, the open task's `notDone`, answers, failed runs and allowance equal the live ones. The earlier task's verdicts count for nothing (H7 counts per task).
 - Runs: [I] Needs git.
 
 **T-O5-81 The call log**
@@ -860,11 +895,11 @@ Every [U] and [I] case that reaches the judge also checks:
 
 ## Count
 
-88 cases, T-O5-01 to T-O5-88. [U]: 03, 04, 06, 07, 15, 16, 18 to 26, 29 to 32, 34, 35, 38, 43, 45 to 47, 49 to 52, 55 to 58, 60, 72, 84 (some with other parts). [P]: 43, 48, 52, 61, and part of 84. [S]: 02, 54, 82, and parts of 01, 03 to 05, 07 to 09, 15, 19, 20, 43, 84, 86, 87. [I]: 08 to 14, 17, 22, 23, 27 to 31, 33, 36 to 42, 44, 53, 59, 62 to 81, 83, 85, 88. [R]: 05 (and parts of 01, 02, 04, 54, 86, 87). Pinning Paril's O5-P1 decision: 04, 05, 06.
+93 cases, T-O5-01 to T-O5-93. [U]: 03, 04, 06, 07, 15, 16, 18 to 26, 29 to 32, 34, 35, 38, 43, 45 to 47, 49 to 52, 55 to 58, 60, 72, 84 (some with other parts). [P]: 43, 48, 52, 61, and part of 84. [S]: 02, 54, 82, and parts of 01, 03 to 05, 07 to 09, 15, 19, 20, 43, 84, 86, 87. [I]: 08 to 14, 17, 22, 23, 27 to 31, 33, 36 to 42, 44, 53, 59, 62 to 81, 83, 85, 88 to 93. [R]: 05 (and parts of 01, 02, 04, 54, 86, 87). Pinning Paril's O5-P1 decision: 04, 05, 06.
 
 ## Coverage map (spec clause to cases)
 
-L1: 02. L2: 03. L3: 04, 05, 06. L4: 54. L5: 07. L6: 02, 08. G1: 09. G2: 10, 11. G3: 12. G4: 13. G5: 72, 70. G6: 14, 27, 70, 72. R1: 15. R2: 15. R3: 16, 08. R4: 17. R5: 18, 07. R6: 19. K1: 20, NT. K2: 22. K3: 21, 04. K4: 24. K5: 25. K6: 26, 56. K7: 27. K8: 28, 53. K9: 29, 30, 23. K10: 31 (the quota check's own failure included). I1: 32. I2: 33. I3: 34. I4: 35. I5: 36. I6: 37, 13. I6a: 13 (in-job writes; nothing is claimed about writers outside the job, O3 Z3). I7: 38, 42. I8: 39, 40, 41. I9: 42, 43, 44, 45. I10: 46, 47, 48, 49, 35. I11: 50, 51, 52, 32, 88, ESC. I12: 53, 54, 36, 59. V1: 55. V2: 56. V3: 57, 58. V4: 59, SRC. V5: 60, 55. V6: 22, 23, 25, 29, 31, 67. V7: 61, NX7. H1: 62. H2: 63, 65. H2a: 64, 74. H3: 66, 72. H4: 67, 22. H5: 62, 68. H6: 69. H7: 70, 75. H8: 71, 27. U1: 76, 07, MR. U2: 77, 31. U3: 78. U4: 77. D1: 79. D2: 80, 75. D3: 81, 25, 58, LG. D4: 82. D5: 83. P1: 84, 79. P2: 85, 66. P3: 84, 78, 83. P4: 86. P5: 84, 86. E1: 87. E2: 87. E3: 01. N1: 10, 12, 14. N2: 53, NT. N3: 51, 52, ESC. N4: 42, 44, 45, 30. N5: 61, 62, NX7. N6: 69. N7: 72, 66. N8: 57, 59, SRC. N9: 87. N10: 09. N11: 01, NN. O5-A1: 10. O5-A2: 12. O5-A3: 09. O5-A4: 20, 21, 19. O5-A5: 15, 16, 17, 18. O5-A6: 55. O5-A7: 56, 26, 25. O5-A8: 57, 58, 59, 64. O5-A9: 22, 23, 31, 67. O5-A10: 51. O5-A11: 34, 35, 33. O5-A12: 46, 49, 38. O5-A13: 37, 47. O5-A14: 39 to 45. O5-A15: 53. O5-A16: 36. O5-A17: 63, 65, 66, 70, 27, 62. O5-A18: 76, 77, 78. O5-A19: 79, 81, 83, 84. O5-A20: 87, 03, 19. O5-A21: 88, 52. O5-A22: 72. O5-A23: 29, 30, 58. Fable's rulings on this document's questions (18 Dec): SQ1 74; SQ2 34, 46, 47, 58; SQ3 55, 56, 57; SQ4 29; SQ5 43; SQ6 81; SQ7 39; SQ8 31; SQ9 77; SQ10 60; SQ11 05; SQ12 23. Settled items: O5-Q1 15; O5-Q2 22; O5-Q3 26, 56, 58; O5-Q4 38, 29; O5-Q5 47, 48; O5-Q6 79, 84; O5-Q7 43; O5-Q8 35, 49; O5-Q9 04. Decided by Paril (18 Dec): O5-P1 04, 05, 06. Crash and restart paths: 27, 70, 72, 73, 74, 75, 80, 83. Security boundaries: escaping 50 to 52; injection 51, 59; path checks and pathspec 41, 42, 43; secrets 42 to 45; caps at the edge and one past it: messages 34, 35; patches 46, 47; reasons 58; log result 58; request size 29; blob size 42, 44.
+L1: 02. L2: 03. L3: 04, 05, 06. L4: 54. L5: 07. L6: 02, 08. G1: 09. G2: 10, 11. G3: 12. G4: 13. G5: 72, 70. G6: 14, 27, 70, 72. R1: 15. R2: 15. R3: 16, 08. R4: 17. R5: 18, 07. R6: 19. K1: 20, NT. K2: 22. K3: 21, 04. K4: 24. K5: 25. K6: 26, 56. K7: 27. K8: 28, 53. K9: 29, 30, 23. K10: 31 (the quota check's own failure included). I1: 32. I2: 33. I3: 34. I4: 35. I5: 36. I6: 37, 13. I6a: 13 (in-job writes; nothing is claimed about writers outside the job, O3 Z3). I7: 38, 42. I8: 39, 40, 41, 91, 92. I8a: 89, 90. I9: 42, 43, 44, 45. I10: 46, 47, 48, 49, 35. I11: 50, 51, 52, 32, 88, ESC. I12: 53, 54, 36, 59. V1: 55. V2: 56. V3: 57, 58. V4: 59, SRC. V5: 60, 55. V6: 22, 23, 25, 29, 31, 67, 90, 92, 93. V7: 61, NX7. H1: 62. H2: 63, 65. H2a: 64, 74. H3: 66, 72. H4: 67, 22. H5: 62, 68. H6: 69. H7: 70, 75. H8: 71, 27. U1: 76, 07, MR. U2: 77, 31. U3: 78. U4: 77. D1: 79. D2: 80, 75. D3: 81, 25, 58, LG. D4: 82. D5: 83. P1: 84, 79. P2: 85, 66. P3: 84, 78, 83. P4: 86. P5: 84, 86. E1: 87. E2: 87. E3: 01. N1: 10, 12, 14. N2: 53, NT. N3: 51, 52, ESC. N4: 42, 44, 45, 30. N5: 61, 62, NX7. N6: 69. N7: 72, 66. N8: 57, 59, SRC. N9: 87. N10: 09. N11: 01, NN. O5-A1: 10. O5-A2: 12. O5-A3: 09. O5-A4: 20, 21, 19. O5-A5: 15, 16, 17, 18. O5-A6: 55. O5-A7: 56, 26, 25. O5-A8: 57, 58, 59, 64. O5-A9: 22, 23, 31, 67. O5-A10: 51. O5-A11: 34, 35, 33. O5-A12: 46, 49, 38. O5-A13: 37, 47. O5-A14: 39 to 45. O5-A15: 53. O5-A16: 36. O5-A17: 63, 65, 66, 70, 27, 62. O5-A18: 76, 77, 78. O5-A19: 79, 81, 83, 84. O5-A20: 87, 03, 19. O5-A21: 88, 52. O5-A22: 72. O5-A23: 29, 30, 58. Fable's rulings on this document's questions (18 Dec): SQ1 74; SQ2 34, 46, 47, 58; SQ3 55, 56, 57; SQ4 29; SQ5 43; SQ6 81; SQ7 39; SQ8 31; SQ9 77; SQ10 60; SQ11 05; SQ12 23. Settled items: O5-Q1 15; O5-Q2 22; O5-Q3 26, 56, 58; O5-Q4 38, 29; O5-Q5 47, 48; O5-Q6 79, 84; O5-Q7 43; O5-Q8 35, 49; O5-Q9 04. Decided by Paril (18 Dec): O5-P1 04, 05, 06. Crash and restart paths: 27, 70, 72, 73, 74, 75, 80, 83. Security boundaries: escaping 50 to 52; injection 51, 59; path checks and pathspec 41, 42, 43; secrets 42 to 45; caps at the edge and one past it: messages 34, 35; patches 46, 47; reasons 58; log result 58; request size 29; blob size 42, 44.
 
 Not covered here, by design: what O6 does with the answers (O6's tests), the screens that draw the verdict, reasons and third usage line (O9c), the wording of `finish_task`'s result around the reasons (O0-P), and any live measurement of the judge (E3).
 

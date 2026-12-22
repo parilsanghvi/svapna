@@ -270,7 +270,11 @@ async fn t54_undo() {
             json!({ "projectId": project, "ruleId": again }),
         )
         .await;
-    assert_eq!(r["result"], json!({}));
+    assert_eq!(
+        r["result"],
+        json!({ "hash": rules_hash(d.home(), &project) }),
+        "O9 RW3"
+    );
     assert_eq!(rules_text(&d, &project), original);
     let after = d
         .messages(&chat)
@@ -280,7 +284,7 @@ async fn t54_undo() {
     assert_eq!(after, before, "no record without chatId and askId");
 }
 
-/// T-P2.4-55: `rules.remove` refuses deny and ask rules, unknown and built-in ids, and bad params, changing nothing; the coder's readings: an unknown project gets `unknownRule` (Q27's default was `unknownProject`) and a mismatched chat and ask still store `permissionRuleUndone` (Q28's default stored none) (AU3, N3).
+/// T-P2.4-55: `rules.remove` refuses a prompt's Undo of a deny or ask rule (the rules list may remove them, O9 RW3), unknown and built-in ids, and bad params, changing nothing; the coder's readings: an unknown project gets `unknownRule` (Q27's default was `unknownProject`) and a mismatched chat and ask still store `permissionRuleUndone` (Q28's default stored none) (AU3, N3).
 #[tokio::test]
 async fn t55_remove_refusals() {
     let w = World::new("t55");
@@ -295,13 +299,14 @@ async fn t55_remove_refusals() {
     );
     seed_rules(d.home(), &project, &text);
     let side = std::fs::read(rules_side(&d, &project)).expect("side");
+    let ask = "0193a1b2-c3d4-7e5f-8a9b-0123456789aa";
     let rows: Vec<(Value, Option<&str>)> = vec![
         (
-            json!({ "projectId": project, "ruleId": rid(2) }),
+            json!({ "projectId": project, "ruleId": rid(2), "chatId": chat, "askId": ask }),
             Some("unknownRule"),
         ),
         (
-            json!({ "projectId": project, "ruleId": rid(3) }),
+            json!({ "projectId": project, "ruleId": rid(3), "chatId": chat, "askId": ask }),
             Some("unknownRule"),
         ),
         (
@@ -339,7 +344,10 @@ async fn t55_remove_refusals() {
             .any(|m| m["type"] == "permissionRuleUndone")
     );
     let r = c
-        .call("rules.remove", json!({ "projectId": project, "ruleId": rid(1), "chatId": chat, "askId": "0193a1b2-c3d4-7e5f-8a9b-0123456789aa" }))
+        .call(
+            "rules.remove",
+            json!({ "projectId": project, "ruleId": rid(1), "chatId": chat, "askId": ask }),
+        )
         .await;
     assert_eq!(
         r["result"],
@@ -362,7 +370,7 @@ async fn t55_remove_refusals() {
     assert_eq!(reason(&r), Some("unknownRule"), "removed already");
 }
 
-/// T-P2.4-56: only Always allow and Undo write the rules file; deny and ask rules are never removed; no method adds a rule (N3, AU3).
+/// T-P2.4-56: a session's answers and mode changes never write the rules file; `rules.add` refuses an allow rule (O9 RW2) and no other method adds one (N3, AU3).
 #[tokio::test]
 async fn t56_no_other_rule_writes() {
     let w = World::new("t56");
@@ -398,12 +406,18 @@ async fn t56_no_other_rule_writes() {
         .await;
     assert!(r.get("result").is_some());
     assert_eq!(rules_text(&d, &project), text);
-    for method in ["rules.add", "rules.write", "rules.set", "rules.update"] {
-        let r = c
-            .call(method, json!({ "projectId": project, "rule": { "class": "shell", "verdict": "allow", "words": ["rm"] } }))
-            .await;
+    let params = json!({
+        "projectId": project,
+        "baseHash": rules_hash(d.home(), &project),
+        "rule": { "class": "shell", "verdict": "allow", "command": "rm" },
+    });
+    for method in ["rules.write", "rules.set", "rules.update"] {
+        let r = c.call(method, params.clone()).await;
         assert_eq!(code(&r), Some(-32601), "{method}: {r}");
     }
+    let r = c.call("rules.add", params).await;
+    assert_eq!(code(&r), Some(-32602), "{r}");
+    assert_eq!(reason(&r), Some("invalidRule"), "{r}");
     assert_eq!(rules_text(&d, &project), text, "unchanged");
 }
 

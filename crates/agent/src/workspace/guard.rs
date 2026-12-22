@@ -101,6 +101,18 @@ fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     io::Write::write_all(&mut file, bytes)
 }
 
+/// Whether [`restore_owned`] would find nothing to put back.
+pub(crate) fn owned_intact(root: &Path, config: &CloneConfig, exclude: &str) -> bool {
+    let info = root.join(".git").join("info");
+    holds(&root.join(".git").join("config"), &config_text(config))
+        && holds(&info.join("exclude"), exclude)
+        && fs::symlink_metadata(info.join("attributes")).is_err()
+}
+
+fn holds(path: &Path, want: &str) -> bool {
+    fs::read(path).is_ok_and(|have| have == want.as_bytes())
+}
+
 /// Puts back `.git/config` and `.git/info/exclude` and deletes `.git/info/attributes`; true when anything was changed (G5, Y15).
 pub(crate) fn restore_owned(root: &Path, config: &CloneConfig, exclude: &str) -> io::Result<bool> {
     let dot_git = root.join(".git");
@@ -109,8 +121,7 @@ pub(crate) fn restore_owned(root: &Path, config: &CloneConfig, exclude: &str) ->
         (dot_git.join("config"), config_text(config)),
         (dot_git.join("info").join("exclude"), exclude.to_owned()),
     ] {
-        let same = fs::read(&path).is_ok_and(|have| have == want.as_bytes());
-        if !same {
+        if !holds(&path, &want) {
             replace(&path, want.as_bytes())?;
             restored = true;
         }

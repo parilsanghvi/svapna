@@ -187,15 +187,23 @@ fn t33_outcomes() {
     );
     assert!(rig.gone(w.pid()));
     std::fs::remove_file(w.sig().join("started")).expect("signal");
-    let done = std::thread::scope(|s| {
-        s.spawn(|| {
+    let (job, stop) = (&rig.job, &rig.stop);
+    let (done, live) = std::thread::scope(|s| {
+        let live = s.spawn(|| {
             wait_for(&w.sig().join("started"));
-            rig.stop.cancel();
+            let live = job.contains_live(w.pid());
+            stop.cancel();
+            live
         });
         let chat = w.lab.chat();
         let made = rig_stop(&w, &rig, &chat, &view);
-        Done { chat, rec: made }
+        (Done { chat, rec: made }, live.join().expect("the watcher"))
     });
+    assert!(matches!(live, Ok(true)), "before the Stop: {live:?}");
+    assert!(
+        rig.gone(std::process::id()),
+        "a live process outside the job"
+    );
     let result = done.ended(READY, InstallOutcome::Stopped);
     assert_eq!(result.exit_code, None);
     let log = &w.install_log(&done.chat)[0];

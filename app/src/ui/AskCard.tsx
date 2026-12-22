@@ -13,6 +13,7 @@ import {
   capText,
   degradedFirstTitle,
   foldCopy,
+  gatePromptCopy,
   judgeFailedCopy,
   judgeUnavailableCopy,
   reasonLines,
@@ -21,10 +22,16 @@ import {
 import { escapePieces } from "../model/escape";
 import { type AppStore, scriptKey, useAppState } from "../model/store";
 
-export function Escaped({ text }: { text: string }) {
+export function Escaped({
+  text,
+  oneLine = false,
+}: {
+  text: string;
+  oneLine?: boolean;
+}) {
   return (
     <>
-      {escapePieces(text).map((p, i) =>
+      {escapePieces(text, oneLine).map((p, i) =>
         "text" in p ? (
           p.text
         ) : (
@@ -447,6 +454,9 @@ function Body({
   const lines = stopLines(row, row.stop);
   if (row.gitLoginOff) {
     lines.push(AUTO_COPY.gitLoginOff);
+  }
+  if (row.gateCheck !== null) {
+    lines.push(gatePromptCopy(row.gateCheck));
   }
   return (
     <>

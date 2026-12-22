@@ -11,7 +11,7 @@ use svapna_protocol::{BringBackHeldReason, ReadOnlyReason};
 use svapna_winsys::fsinfo;
 
 use super::WorkspaceError;
-use super::checks::{CheckoutInfo, DRIVERS, check_folder, driver_names, path_value};
+use super::checks::{CheckoutInfo, ConfigEntries, DRIVERS, check_folder, driver_names, path_value};
 use super::commit::{InClone, PATCH_DIFF};
 use super::fsops::{TempFile, is_within, same_path, under};
 use super::git::{At, Call, Git, WRITE_TIMEOUT};
@@ -248,9 +248,25 @@ fn is_risky(path: &str, hooks: Option<&str>) -> bool {
     false
 }
 
+/// Of `paths`, those G7 names, with the checkout's `core.hooksPath` as it is now; the fixed names alone when it can't be read (O6 I2).
+pub(super) fn risky_paths<'p>(
+    git: Option<&Git>,
+    checkout: Option<&Path>,
+    paths: impl IntoIterator<Item = &'p str>,
+) -> Vec<String> {
+    let hooks = git
+        .zip(checkout)
+        .and_then(|(git, top)| hooks_prefix(git, top, None));
+    paths
+        .into_iter()
+        .filter(|path| is_risky(path, hooks.as_deref()))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// The checkout's `core.hooksPath` as a lower-cased `/`-separated path inside it, if it names one.
-fn hooks_prefix(git: &Git, top: &Path, info: &CheckoutInfo) -> Option<String> {
-    let text = path_value(git, top, info.paths.as_ref(), "core.hooksPath")?;
+fn hooks_prefix(git: &Git, top: &Path, config: Option<&ConfigEntries>) -> Option<String> {
+    let text = path_value(git, top, config, "core.hooksPath")?;
     let named = PathBuf::from(text.replace('/', "\\"));
     let abs = if named.is_absolute() {
         named
@@ -355,7 +371,28 @@ fn added_exists(top: &Path, rel: &str) -> bool {
     })
 }
 
-/// G1 to G7 on the change from `from` to `to`; `consent` is the user's click, which lets G7's risky paths through but never `.git`.
+/// What the user agreed to of G7's risky paths; never `.git`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Consent<'a> {
+    /// Nothing.
+    None,
+    /// Any of them: "Bring back now".
+    All,
+    /// Those a review card showed (O6 A3b).
+    Paths(&'a [String]),
+}
+
+impl Consent<'_> {
+    fn covers(&self, path: &str) -> bool {
+        match self {
+            Self::None => false,
+            Self::All => true,
+            Self::Paths(paths) => paths.iter().any(|p| p == path),
+        }
+    }
+}
+
+/// G1 to G7 on the change from `from` to `to`; `consent` lets G7's risky paths through but never `.git`.
 #[expect(
     clippy::too_many_lines,
     reason = "the checks in their order, each a few lines"
@@ -365,7 +402,7 @@ pub(crate) fn check(
     top: &Path,
     from: Option<&str>,
     to: &str,
-    consent: bool,
+    consent: Consent<'_>,
 ) -> Result<Result<Plan, Hold>, WorkspaceError> {
     let info = match checkout_problem(op, top) {
         Ok(info) => info,
@@ -447,11 +484,11 @@ pub(crate) fn check(
     if !dot_git.is_empty() {
         return Ok(Err(hold(BringBackHeldReason::RiskyPath, dot_git)));
     }
-    if !consent {
-        let hooks = hooks_prefix(&op.git, top, &info);
+    if consent != Consent::All {
+        let hooks = hooks_prefix(&op.git, top, info.paths.as_ref());
         let risky: Vec<String> = changes
             .iter()
-            .filter(|c| is_risky(&c.path, hooks.as_deref()))
+            .filter(|c| is_risky(&c.path, hooks.as_deref()) && !consent.covers(&c.path))
             .map(|c| c.path.clone())
             .collect();
         if !risky.is_empty() {

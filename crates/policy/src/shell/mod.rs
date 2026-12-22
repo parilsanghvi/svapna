@@ -8,6 +8,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use brush_parser::{ParserOptions, Token};
 
+use crate::context::EnvVars;
 use crate::model::{ParseCause, ParseIssue};
 
 /// Commands over this many characters are not parsed (P4).
@@ -267,4 +268,41 @@ pub(crate) fn parse(text: &str) -> Parsed {
             issues,
         }
     }
+}
+
+/// The words of a shell rule typed as command text (R3): `None` unless it is one plain simple command with every word known (P3).
+#[must_use]
+pub fn rule_words(text: &str, env: &EnvVars) -> Option<Vec<String>> {
+    let parsed = parse(text);
+    let script = parsed.script.filter(|_| parsed.issues.is_empty())?;
+    let [item] = script.items.as_slice() else {
+        return None;
+    };
+    let pipeline = &item.list.first;
+    let [tree::Command::Simple(simple)] = pipeline.commands.as_slice() else {
+        return None;
+    };
+    let plain = !item.background
+        && item.list.rest.is_empty()
+        && !pipeline.bang
+        && pipeline.timed == tree::Timed::No
+        && simple.assignments.is_empty()
+        && simple.redirects.is_empty()
+        && simple.substitutions.is_empty();
+    if !plain {
+        return None;
+    }
+    let env = word::WordEnv {
+        home: env.home.clone(),
+        user_profile: env.user_profile.clone(),
+        tilde: env.home.clone().or_else(|| env.user_profile.clone()),
+    };
+    simple
+        .words
+        .iter()
+        .map(|raw| {
+            let word = word::evaluate(raw, &env);
+            word.known.then_some(word.text)
+        })
+        .collect()
 }

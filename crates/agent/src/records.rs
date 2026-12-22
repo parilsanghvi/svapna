@@ -22,6 +22,7 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
             MODEL_COPY_FIELD,
             crate::auto::book::ACTION_FIELD,
             crate::gate::GATE_FIELD,
+            crate::gate::GATE_FAILURE_FIELD,
         ],
         "gateStarted" => &crate::gate::STARTED_FIELDS,
         "gateCardAnswered" => &crate::gate::ANSWERED_FIELDS,
@@ -31,6 +32,7 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
         ],
         "userMessage" => &[AUTHOR_FIELD, svapna_store::QUEUE_ID_FIELD],
         "taskFinished" | "taskDiscarded" => &[crate::task::MIRROR_FIELD],
+        "reviewCard" => &[crate::workspace::review::RISKY_PATHS_FIELD],
         _ => &[],
     }
 }

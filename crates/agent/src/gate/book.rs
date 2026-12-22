@@ -3,10 +3,11 @@
 use serde_json::{Map, Value, json};
 use svapna_policy::GuardResult;
 use svapna_protocol::{
-    ChatEvent, Escalation, GateCardAnswer, GateChange, GateFailed, GateLayer, GateLayerKind,
-    GateNotRunReason, GatePlan, GateResult, TaskGate,
+    ChatEvent, CompletionResult, CompletionVerdict, Escalation, GateCardAnswer, GateChange,
+    GateFailed, GateLayer, GateLayerKind, GateNotRunReason, GatePlan, GateResult, TaskGate,
 };
 
+use super::completion::CompletionAnswer;
 use super::surface::surface_wire;
 
 const CONFIG_HASH: &str = "configHash";
@@ -244,6 +245,28 @@ impl GateBook {
             .filter(|r| r.result() == Some(GateResult::Failed))
             .count();
         u32::try_from(failed).unwrap_or(u32::MAX)
+    }
+
+    /// The verdicts the completion judge gave the task, oldest first (O5 D2).
+    fn verdicts(&self, task_id: &str) -> impl Iterator<Item = &CompletionVerdict> {
+        self.runs(task_id)
+            .iter()
+            .filter_map(|r| r.end.as_ref())
+            .flat_map(|end| &end.layers)
+            .filter_map(|l| l.verdict.as_ref())
+    }
+
+    /// Whether the judge already found the task not done (O5 H2, H7).
+    #[must_use]
+    pub fn not_done(&self, task_id: &str) -> bool {
+        self.verdicts(task_id)
+            .any(|v| v.result == CompletionResult::NotDone)
+    }
+
+    /// The task's layer 5 answers from all its runs, oldest first (O5 H5).
+    #[must_use]
+    pub fn completion_answers(&self, task_id: &str) -> Vec<CompletionAnswer> {
+        self.verdicts(task_id).map(CompletionAnswer::of).collect()
     }
 
     /// The failed runs the task may send back: its latest run's `gateRetries`, and one for each Let it try again (E2).

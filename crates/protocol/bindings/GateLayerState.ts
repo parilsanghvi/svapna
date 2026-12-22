@@ -3,4 +3,4 @@
 /**
  * How a layer of a gate run ended (O3 P2).
  */
-export type GateLayerState = "passed" | "failed" | "notRun" | "stopped";
+export type GateLayerState = "passed" | "failed" | "notRun" | "stopped" | "disputed" | "couldNotRun";

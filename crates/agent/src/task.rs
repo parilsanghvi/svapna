@@ -2,8 +2,9 @@
 
 use serde_json::{Map, Value, json};
 use svapna_protocol::{
-    ChatEvent, HarnessNoteKind, JudgeUsage, RoleUsage, TaskChecks, TaskClosedAs, TaskClosedBy,
-    TaskFlag, TaskGate, TaskRunState, TaskUsage, WorkspaceKind, WorkspaceState,
+    ChatEvent, CompletionJudgeUsage, HarnessNoteKind, JudgeUsage, RoleUsage, TaskChecks,
+    TaskClosedAs, TaskClosedBy, TaskFlag, TaskGate, TaskReview, TaskRunState, TaskUsage,
+    WorkspaceKind, WorkspaceState,
 };
 use svapna_store::{ChatId, Store, StoreError, WorkspaceRecord};
 
@@ -512,10 +513,12 @@ pub fn task_usage(store: &Store, chat: &ChatId, task_id: &str) -> Option<TaskUsa
             output_tokens: Some(0),
             ..JudgeUsage::default()
         },
+        completion_judge: CompletionJudgeUsage::default(),
     };
     for row in rows.iter().filter(|r| r.owner == task_id) {
         let judge = &mut usage.judge;
         let agent = &mut usage.agent;
+        let completion = &mut usage.completion_judge;
         let (calls, input, cached, output) = match row.role.as_str() {
             AGENT_ROLE => (
                 &mut agent.calls,
@@ -528,6 +531,12 @@ pub fn task_usage(store: &Store, chat: &ChatId, task_id: &str) -> Option<TaskUsa
                 &mut judge.input_tokens,
                 &mut judge.cached_input_tokens,
                 &mut judge.output_tokens,
+            ),
+            "completionJudge" => (
+                &mut completion.calls,
+                &mut completion.input_tokens,
+                &mut completion.cached_input_tokens,
+                &mut completion.output_tokens,
             ),
             _ => continue,
         };
@@ -547,7 +556,7 @@ pub fn task_usage(store: &Store, chat: &ChatId, task_id: &str) -> Option<TaskUsa
     Some(usage)
 }
 
-/// C1 step 2's event, with the checks' results when any ran (O3 P1).
+/// C1 step 2's event, with the checks' results when any ran (O3 P1) and the review when it has a commit (O6 D1).
 #[must_use]
 pub fn finished_event(
     task_id: &str,
@@ -555,6 +564,7 @@ pub fn finished_event(
     done: &Committed,
     gate: Option<TaskGate>,
     usage: Option<TaskUsage>,
+    review: Option<TaskReview>,
 ) -> ChatEvent {
     ChatEvent::TaskFinished {
         task_id: task_id.to_owned(),
@@ -570,6 +580,7 @@ pub fn finished_event(
         gate,
         flags: done.flags.clone(),
         usage,
+        review,
     }
 }
 

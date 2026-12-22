@@ -86,7 +86,7 @@ fn next_start(w: &W, chat: &ChatId) -> Done {
     let rig = Rig::new();
     let pid = w.pid();
     let limit = Instant::now() + Duration::from_secs(10);
-    while !rig.gone(pid) {
+    while !rig.exited(pid) {
         assert!(Instant::now() < limit, "the install outlived its process");
         std::thread::sleep(Duration::from_millis(20));
     }

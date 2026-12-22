@@ -208,7 +208,7 @@ Both start with `HARNESS_NOTE_PREFIX` (`crates/agent/src/history.rs`).
 ### 3d. Tool lines (the user sees them; O9c may restyle)
 
 - Failed check: O3 F4's `checks failed: <name>`, unchanged.
-- First `notDone` (O5 H2, from F4's pattern): `checks failed: completion review`.
+- First `notDone` (O5 H2, from F4's pattern): `checks failed: completion judge` (O9 G-13).
 - Settings held (O3 B4; O3 F4 as amended by its Z20 gives it its own line): `checks waiting: project settings need attention` (Paril, 18 Dec, O0P-P1).
 
 ## 4. Token delta (characters divided by 4)
