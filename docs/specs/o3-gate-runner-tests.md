@@ -600,6 +600,8 @@ All [I] cases here use SEAM-PR `PR3`, FJ-0 and SEAM-ELEV false unless a row says
 - [I] The baseline `scripts/test.sh` unchanged: no prompt.
 - [I] A command that isn't fully parsed (`bash ./scripts/test.sh $X`, A1 V2), script changed by the agent: asks with the script, is pinned by Allow once, and the next gate run doesn't ask.
 - [I] In such a command, an interpreter outside the clone named by its full path (Paril, 20 Dec): with `-m checks` there is no prompt and the check runs. Still asking: an interpreter inside the clone that Auto doesn't know, and the agent's changed script given to the outside interpreter.
+- [I] An argument that no file name can hold (Paril, 22 Dec), on two gate runs in a row: `grep -E 'a|b' src/a.txt`, `grep 'a*' src/a.txt`, and the same with each of `?`, `<`, `>` and `"`: no prompt, and each check runs.
+- [I] Still asking, on two gate runs in a row, with `unpinnedRun` and no pin after Allow once: a script word (`bash 'x*.sh'`, `python 'x*.py'`), a command word (`'./x*.sh'`), and an argument that is a link to a remote target.
 - Runs: [I].
 
 **T-O3-64 U2 decides from the report, not the verdict (Z6)**
