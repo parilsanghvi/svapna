@@ -356,7 +356,8 @@ Every [U] and [I] case that reaches the judge also checks:
 - [U] An input whose bytes with the system instruction total exactly 30,000: estimate 10,000, the request is sent.
 - [U] One more byte (30,001): estimate 10,001, no request (FP-0), rows[0], logs[0], `CNR(requestTooLarge)`.
 - [U] The 30,000-byte case's whole request body (with its JSON framing and `generationConfig`) is well over 30,000 bytes, and it is still sent: framing is not counted.
-- [U] With the default model (no input limit in its entry), the 100,000-token ceiling: 300,000 bytes sent; 300,001 bytes not, `CNR(requestTooLarge)`.
+- [U] With the default model (no input limit in its entry), the 100,000-token cap: 300,000 bytes sent; 300,001 bytes not, `CNR(requestTooLarge)`.
+- [U] `test-model` with its own limit (Paril, 22 Dec): with 1,000,000, 100,001 or 100,000 tokens the cap of 100,000 holds; with 99,999 the model's limit does. At the limit the request is sent; one byte more gives FP-0, rows[0], logs[0], `CNR(requestTooLarge)`.
 - [I] The 30,001 case through a gate run: the task commits T1, the layer is `couldNotRun` with `requestTooLarge`, SPY-FLOOR receives it.
 - Runs: [U] + [I] Needs git.
 
@@ -365,6 +366,7 @@ Every [U] and [I] case that reaches the judge also checks:
 - [I] Needs git. `test-model` with L = 2,000. The task adds 5,000 small files with paths of 40 characters each (the bare list alone passes L): `CNR(requestTooLarge)`, CR saw no size read and no content read, GIT-SPY saw no `diff` process, FP-0.
 - [U] L = 10,000; the first answer is `"done "` followed by 30,000 characters (malformed), so the re-ask's estimate (system, first content, the whole first answer with its thought parts, the note) passes L: no second request, rows[1] and logs[1] (the first call's), `CNR(requestTooLarge)`.
 - [U] The same with the long text in a thought part and a short malformed text part: still no re-ask (thought parts count).
+- [U] `test-model` with L = 1,000,000: a bare list of 10,000 files stops early, and a first answer of 300,000 characters gets no re-ask, both at the 100,000 cap.
 - Runs: [I] + [U].
 
 **T-O5-31 svapna's own quota**
