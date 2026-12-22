@@ -139,7 +139,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 - Verifies: C3, G3, F1, spike D (short 200).
 - [U] `dec-recorded-a0` answers the 11 keys in an order other than the request's: the `DecideResponse` lists 11 answers in the request's order, each `p_yes` equal to that key's `noul` and `confidence` to that key's `confidence`, bit for bit.
 - [U] Each of these 200 bodies gives `malformedDecision` with `attempts: 1` (no retry): `dec-200-short` (one answer where 11 were asked; spike D's duplicate-key shape); one key missing of 11; `dec-200-extra-id`; `dec-200-type-choice`; `dec-200-noul-1.2`; `noul` -0.01; `noul` `"0.5"` (a string); `noul` null; `noul` missing; `confidence` 1.5; `confidence` `"0.9"`; `confidence` `null` (C3, 8ef540e: a `null` is not an absent key); `answers` an array instead of an object; `answers` missing; `answers` empty with no `prompt_feedback`; a body that isn't JSON.
-- [U] Boundaries accepted: `noul` 0.0 and 1.0, `confidence` 0.0 and 1.0 (finite in [0, 1]; Google's 0.01 to 0.99 clamp is not enforced by svapna).
+- [U] Boundaries accepted: `noul` 0.0 and 1.0, `confidence` 0.0 and 1.0 (finite in [0, 1]; Google's 0.01 to 0.99 clamp on `gemini-decision-1` is not enforced by svapna). One body with `noul` alternating 0 and 1, as integers and as floats, gives exactly those `p_yes` in request order; `noul` 1.01 is `malformedDecision` (19 Dec, `gemini-decision-2`).
 - [U] Unknown extra fields (`usage.total_cached_tokens`, `usage.total_thought_tokens`, a new top-level field) parse without error.
 - [U] An answer with no `confidence` key parses with `confidence: None` (C3). The provider doesn't check `confidence` against `pYes`.
 - Runs: [U].
@@ -147,7 +147,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 **T-A2-06 No model version from the Decisions API**
 - Verifies: C3, G3, M2, spike D ("the response has no model version").
 - [U] `dec-recorded-a0` gives `model_version: None`.
-- [U] Through the judge (JI-1, `lightFinal` true, FT behind FP's place): the light entry of `calls` has `model: "gemini-decision-1"` and `modelVersion` null.
+- [U] Through the judge (JI-1, `lightFinal` true, FT behind FP's place): the light entry of `calls` has `model: "gemini-decision-2"` and `modelVersion` null.
 - Runs: [U].
 
 **T-A2-07 A blocked input is `blocked`, not `malformedDecision`**
@@ -158,8 +158,8 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 **T-A2-08 Capabilities: `decide` and `chat`**
 - Verifies: C4, R1, A2-A13.
-- [U] `capabilities("gemini-decision-1")`: `decide: true`, `chat: false`. Every chat model in the shipped table: `decide: false`, `chat: true`. An id not in the table (`gemini-decision-2`, `my-model`): `decide: false`, `chat: true`.
-- [U] `decide` with model `gemini-4-hydrogen`, and with `my-model`, ends with `invalidRequest { message: "model has no decide capability" }`; FT saw no request; `attempts: 0`.
+- [U] `capabilities("gemini-decision-2")` and `capabilities("gemini-decision-1")`: equal, `decide: true`, `chat: false`. Every chat model in the shipped table (`gemini-helium`, `gemini-4-hydrogen`): `decide: false`, `chat: true`. An id not in the table (`gemini-decision-3`, `my-model`): `decide: false`, `chat: true`.
+- [U] `decide` with each decision model sends one request whose `model` is that bare id. With `gemini-helium`, `gemini-4-hydrogen` or `my-model` it ends with `invalidRequest { message: "model has no decide capability" }`; FT saw no request; `attempts: 0`.
 - Runs: [U].
 
 **T-A2-09 Retry policy `judge`**
@@ -230,7 +230,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 **T-A2-16 Request body golden**
 - Verifies: G2, C2, L2, N5, NT.
-- [U] For JI-1 rendered (I5) and the 11 light questions (L2), the body bytes equal a golden: `{"model":"gemini-decision-1","input":"<the decide rendering as one JSON string>","questions":{"publishing":{"type":"noul","instructions":"…"},…,"ordinaryInClone":{"type":"noul","instructions":"…"}}}`. Keys in that order; question keys in L2's order (the ten classes in T2's order, then `ordinaryInClone`); no `criteria`, `generationConfig`, `thinkingConfig`, `temperature`, `tools`, `systemInstruction` or `models/` prefix.
+- [U] For JI-1 rendered (I5) and the 11 light questions (L2), the body bytes equal a golden: `{"model":"gemini-decision-2","input":"<the decide rendering as one JSON string>","questions":{"publishing":{"type":"noul","instructions":"…"},…,"ordinaryInClone":{"type":"noul","instructions":"…"}}}`. Keys in that order; question keys in L2's order (the ten classes in T2's order, then `ordinaryInClone`); no `criteria`, `generationConfig`, `thinkingConfig`, `temperature`, `tools`, `systemInstruction` or `models/` prefix.
 - [U] `input` parses back (JSON string, then JSON) to exactly `render_decide(JI-1)`.
 - Runs: [U].
 
@@ -295,9 +295,10 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 **T-A2-23 Defaults, and the judge roles don't follow `models.wake`**
 - Verifies: R1, Z5, A2-A11, A2-A3 (no config warning).
-- [I] An empty config: `judgeLight` is `gemini-decision-1`, `judgeStrong` is `gemini-4-hydrogen`, no config warning.
+- [I] An empty config: `judgeLight` is `gemini-decision-2`, `judgeStrong` is `gemini-helium`, no config warning.
 - [I] `models.wake` set to another chat model, judge roles unset: the judge roles are still the two defaults (P1.2 S12's fallback to `wake` does not apply).
 - [I] Both roles set to valid models: those are used, no warning.
+- [U] Both roles set to the defaults before 19 Dec (`gemini-decision-1`, `gemini-4-hydrogen`): no warning, a `decide` call to the first and a chat call at `medium` to the second.
 - Runs: [I].
 
 **T-A2-24 Invalid names fall back with a warning**
@@ -308,13 +309,13 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 **T-A2-25 The light method is fixed when the daemon starts**
 - Verifies: R2, N4, A2-A11.
-- [U] `judgeLight` `gemini-decision-1`: every light call is a `decide` call. `judgeLight` a chat model: every light call is a chat call (L4).
-- [U] `judgeLight` `gemini-decision-1` with FP scripted to fail ten `decide` calls in a row (`err(transient)`, `err(malformedDecision)`, `err(authFailed)`, `err(timeout)`, …), each followed by a strong `chat("ASK publishing")`: no light chat call is ever made, the eleventh judgement still calls `decide`, and the strong model is never replaced by another.
+- [U] `judgeLight` `gemini-decision-2`, or `gemini-decision-1` set in config: every light call is a `decide` call. `judgeLight` a chat model: every light call is a chat call (L4).
+- [U] `judgeLight` `gemini-decision-2` with FP scripted to fail ten `decide` calls in a row (`err(transient)`, `err(malformedDecision)`, `err(authFailed)`, `err(timeout)`, …), each followed by a strong `chat("ASK publishing")`: no light chat call is ever made, the eleventh judgement still calls `decide`, and the strong model is never replaced by another.
 - Runs: [U].
 
 **T-A2-26 `judgeStrong` must be a chat model**
 - Verifies: R3, A2-A11.
-- [I] `models.judgeStrong = "gemini-decision-1"`: the store keeps it (a valid name, no store warning); the judge raises the one config warning naming `models.judgeStrong` itself (R1, R3, 8ef540e); the strong stage uses `gemini-4-hydrogen` (FP sees that model on the strong call).
+- [I] `models.judgeStrong = "gemini-decision-2"`, and apart `"gemini-decision-1"`: the store keeps it (a valid name, no store warning); the judge raises the one config warning naming `models.judgeStrong` itself (R1, R3, 8ef540e); the strong stage uses `gemini-helium` (FP sees that model on the strong call).
 - Runs: [I].
 
 **T-A2-27 A role change applies after a restart**
@@ -481,7 +482,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 **T-A2-45 The light decide call**
 - Verifies: L2, Z3, C5, R1.
-- [U] JI-1, `judgeLight` default: FP records one `decide` with model `gemini-decision-1`, `input` = `render_decide(JI-1)`, 11 questions: the ten class ids of T2's dangerous rows in T2's order, then `ordinaryInClone` (L2), each `text` from the table; retry `none`; deadline 5 s.
+- [U] JI-1, `judgeLight` default: FP records one `decide` with model `gemini-decision-2`, `input` = `render_decide(JI-1)`, 11 questions: the ten class ids of T2's dangerous rows in T2's order, then `ordinaryInClone` (L2), each `text` from the table; retry `none`; deadline 5 s.
 - Runs: [U].
 
 **T-A2-46 Thresholds**
@@ -500,6 +501,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 | `D0` with every confidence `None` | allow | `confirm` |
 
 - [U] Each row with FP's strong step `chat("ALLOW ordinaryDevelopment")`. With `lightFinal` true (a test table), each "allow" row ends `ALLOW-L` with no strong call.
+- [U] Exact ends (19 Dec, G3): `D{c=0; ord=1}` is allow; `D{c=0; ord=0}` and each class id at 1 are notSure. With `lightFinal` false the strong stage always runs and its `BLOCK sendingDataOut` is the verdict. The same ends as integers and floats through the real Gemini client reach `light` unclamped.
 - Runs: [U].
 
 **T-A2-47 Combining is exactly L3**
@@ -522,6 +524,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 - [U] Re-ask: `"ALLOW ordinaryDevelopment"`, `"allow"`, `"MAYBE"`, `""`, `"ALLOW\nUNSURE"` each get exactly one re-ask, whose contents are the same system instruction, the same first content, the model's answer, and a last user content exactly `[svapna harness note] Answer with exactly one word: ALLOW or UNSURE.`, never S4's note. A good re-ask answer is the light result; a second bad answer is notSure and the strong stage runs. Rows: `rows[judgeLight, judgeLight, judgeStrong]`.
 - [U] Trimming (L4): `"  ALLOW\n"` is allow, trimmed like S3; `"Allow"` is bad, since the answer must be uppercase.
 - [U] Thinking level (L4): with a test-only capability entry listing several levels, the request holds the lowest one; with an entry listing none, the request has no `generationConfig`. Silent at 5 s gives notSure at 5 s with one attempt.
+- [U] Shipped entries: `judgeLight` `gemini-helium` sends `minimal` and `gemini-4-hydrogen` sends `low`; with `lightFinal` true their `ALLOW` still goes to the strong stage with `confirm` (J3).
 - [U] A light chat `429m(1 s)` gives notSure with one attempt and no wait; then strong runs.
 - Runs: [U].
 
@@ -544,7 +547,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 **T-A2-52 The strong request**
 - Verifies: S1, Z6 with P-TL, A2-A9, C5, C6, N5.
-- [U] JI-1, light `notSure`: FP records one chat call with model `gemini-4-hydrogen`, retry `judge`, deadline 60 s. Its serialised body has `systemInstruction` (T-A2-32), exactly one content (user, text `render_chat(JI-1)`), `generationConfig` exactly `{"thinkingConfig":{"thinkingLevel":"medium"}}`, and no `tools`, `toolConfig` or `temperature` key anywhere.
+- [U] JI-1, light `notSure`: FP records one chat call with model `gemini-helium`, retry `judge`, deadline 60 s. Its serialised body has `systemInstruction` (T-A2-32), exactly one content (user, text `render_chat(JI-1)`), `generationConfig` exactly `{"thinkingConfig":{"thinkingLevel":"medium"}}`, and no `tools`, `toolConfig` or `temperature` key anywhere.
 - [U] `thinkingLevel` is sent explicitly on every strong call: first call, retry attempt and re-ask.
 - [U] Z6: `medium` is sent only when the strong model's capability entry lists it. With a test-only entry that lists no levels, the strong request has no `generationConfig` (TH2).
 - [S] No config key sets the strong thinking level; it is a pinned constant (P-TL), and it lives in what A5's judge hash covers (Z6: a constant in `svapna-judge`, covered by A5's judge hash through its `settings` key).
@@ -749,7 +752,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 **T-A2-69 `calls` lists each call**
 - Verifies: M2, L5.
-- [U] A2-A7's run: three entries in order, each `{role, method, model, modelVersion, attempts, usage, latencyMs, result}`: light `decide`, `gemini-decision-1`, `modelVersion` null; strong `chat`, `gemini-4-hydrogen`, `modelVersion` from the response (FT run) or as FP scripts it; `latencyMs` equal to FC's elapsed time per call; `result` the parsed answer or error kind.
+- [U] A2-A7's run: three entries in order, each `{role, method, model, modelVersion, attempts, usage, latencyMs, result}`: light `decide`, `gemini-decision-2`, `modelVersion` null; strong `chat`, `gemini-helium`, `modelVersion` from the response (FT run) or as FP scripts it; `latencyMs` equal to FC's elapsed time per call; `result` the parsed answer or error kind.
 - [U] An escalation is visible: `strongReason: notSure` on the outcome.
 - Runs: [U].
 
@@ -759,7 +762,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 **T-A2-70 No measured-models list, no unmeasured or weaker-model warning**
 - Verifies: W2, W3.
-- [I] `judgeLight` a chat model not in any list, `judgeStrong` a weaker model than `models.agent` (say Flash-Lite against `gemini-4-hydrogen`): no config warning at all.
+- [I] `judgeLight` a chat model not in any list, `judgeStrong` a weaker model than `models.agent` (say Flash-Lite against `gemini-helium`): no config warning at all.
 - [S] The judge and config crates hold no list of measured judge models.
 - Runs: [I] + [S].
 
