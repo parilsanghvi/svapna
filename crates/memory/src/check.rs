@@ -298,7 +298,7 @@ impl<'a> View<'a> {
     pub(crate) fn put(&mut self, path: &MemoryPath, bytes: &'a [u8]) {
         let entry = FileEntry {
             id: Hash::of_object("blob", bytes),
-            size: bytes.len() as u64,
+            size: Some(bytes.len() as u64),
         };
         self.files.insert(path.clone(), entry);
         self.at_hand.insert(path.clone(), Cow::Borrowed(bytes));

@@ -274,7 +274,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - **`live`** is read by E8, not through the session.
 - **E2 Re-hash** (P-S3). Each object read is hashed by svapna, as `<type> <size>`, NUL, then the content, with the repo's hash function, and compared with the id asked for.
   - **Trusted commit.** A mismatch, a missing object or a wrong type while reading the trusted commit puts memory in `unavailable { corruptObject }`. "Trusted" is judged when the read starts, under the lock (W3): `live` when `ok`, `last` when `held`.
-  - **Any other commit.** The same failure while reading any commit that is not the trusted one returns `unreadable { what }`, and the state doesn't change (MR23). That covers an outside commit at `live` (memory stays `held`, acknowledge is refused, revert stays, X1), a reverted commit, an older commit a task still pins, and a commit from before a fresh start (B7). A trusted object that is really broken is caught at the next read of the trusted commit, or at the next start (K8).
+  - **Any other commit.** The same failure while reading any commit that is not the trusted one returns `unreadable { what }`, and the state doesn't change (MR23). That covers an outside commit at `live` (memory stays `held`, acknowledge is refused, revert stays, X1), a reverted commit, an older commit a task still pins, and a commit from before a fresh start (B7). A trusted object that is really broken is caught at the next read of the trusted commit, or at the next start (K8). One exception: `read_tree` lists a blob it can't size, with no size (E4). A missing or damaged commit or tree is still `unreadable`.
   - **Pending commit.** While probing a `pending` commit (K7), a failure only clears `pending`.
   - **`missing`.** When the session answers `missing` for an object that a trusted commit or tree names, the read is retried once on a restarted session, and then it is `corruptObject`.
   - **Partial objects.** Bytes after a header line are used only when the whole object and its LF have arrived and the re-hash passes. A session that dies mid-object (broken zlib, M0-K K1.5) is handled by E3.
@@ -286,7 +286,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - A third counted death less than 60 seconds after the first of the three, on the injected clock, gives `unavailable { readerFailed }`. At exactly 60.000 seconds it is outside the window (Z7).
   - A read that arrives while `gc` runs waits for it, up to its deadline (I3).
 - **E4 Trees and files.** `read_tree(commit)` walks the tree through the reader. The result carries:
-  - the files on L2 paths, as path to blob id and size;
+  - the files on L2 paths, as path to blob id and size. In a commit that isn't trusted, a file whose size can't be had is still listed, with no size. Reading it gives `unreadable` (MR36);
   - the entries outside L2 (a wrong path or a wrong mode), reported and not followed;
   - an outline when a cap was hit (E5).
 
@@ -957,6 +957,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **MR28** Only deaths on the trusted commit, on svapna's own read-backs and probes, or with no read in flight count toward `readerFailed` (E3, Z6, N8).
 - **MR29** A failed `gc` leaves memory `ok` and is logged. What to do about a rejected commit that makes it fail every time is M1-P5 (H1).
 - **MR30** K6 also removes `packed-refs.new` (K6).
+- **MR36** `read_tree` of a commit that isn't trusted lists an unreadable file with no size; the trusted commit is unchanged (E2, E4; M4 OC1).
 
 ### Carried from earlier reviews (on Paril's veto list)
 

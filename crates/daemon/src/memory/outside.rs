@@ -180,6 +180,9 @@ fn title(call: &Call, trees: &Trees, path: &MemoryPath) -> Result<Option<String>
         let Some(file) = tree.files.get(path) else {
             continue;
         };
+        if file.size.is_none() {
+            continue;
+        }
         if let Some(header) = call.shared.memory.checker.header(file.id) {
             return Ok(Some(header.node.title.clone()));
         }

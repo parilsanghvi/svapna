@@ -1,5 +1,6 @@
 //! One read's objects: sizes first, every one hashed against its id, and E5's caps (M1 E2, E5).
 
+use std::cell::Cell;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{RecvTimeoutError, sync_channel};
 use std::sync::{Arc, Mutex};
@@ -60,6 +61,8 @@ pub(super) struct Job<'a> {
     left: Option<u64>,
     /// The caller's own hold on the repo lock, kept for the whole read.
     hold: Option<Hold>,
+    /// The process that gave this job's last size retry a second `missing`; what else it says is missing isn't asked for again.
+    sure: Cell<Option<u64>>,
 }
 
 impl<'a> Job<'a> {
@@ -77,6 +80,7 @@ impl<'a> Job<'a> {
             era: reader.era.load(Ordering::SeqCst),
             left: (stance == Stance::Outside).then_some(MAX_TOTAL),
             hold: None,
+            sure: Cell::new(None),
         }
     }
 
@@ -153,9 +157,10 @@ impl<'a> Job<'a> {
         Ok(bytes)
     }
 
-    /// Keeps a commit's tree, unless a cap cut it short (E5).
+    /// Keeps a commit's tree, unless a cap cut it short (E5) or a file has no size, which would hide a broken trusted commit (MR36).
     pub(super) fn keep_tree(&self, commit: CommitId, tree: &Arc<Tree>) {
-        if tree.outline.is_none() {
+        let sized = tree.files.values().all(|file| file.size.is_some());
+        if tree.outline.is_none() && sized {
             self.keep(&self.reader.trees, |trees| {
                 trees.keep(commit, Arc::clone(tree));
             });
@@ -180,6 +185,13 @@ impl<'a> Job<'a> {
             let given = self.hold.clone().or(hold.take());
             match self.send(id, content, newer_than, given)? {
                 Reply::Object(object) => return Ok(object),
+                Reply::Missing(number)
+                    if content.is_none()
+                        && (newer_than.is_some() || self.sure.get() == Some(number)) =>
+                {
+                    self.sure.set(Some(number));
+                    return Err(Fault::Broken(id));
+                }
                 Reply::Missing(number) | Reply::Died(number) if newer_than.is_none() => {
                     newer_than = Some(number);
                 }
