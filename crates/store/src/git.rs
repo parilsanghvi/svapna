@@ -130,6 +130,8 @@ pub(crate) enum GitError {
     Missing,
     /// The call hit its timeout and was killed with its tree (S33).
     Timeout,
+    /// The folder's git data isn't all local, or that can't be told, so git was not started (S28).
+    NotLocal,
 }
 
 /// A finished git call.
@@ -158,6 +160,10 @@ fn read_all(mut r: impl io::Read + Send + 'static) -> thread::JoinHandle<Vec<u8>
 impl Git {
     /// `git --no-pager -c core.fsmonitor=false -C <folder> <checkout guard> <args>` (I187 H9).
     pub(crate) fn run(&self, folder: &Path, args: &[&str]) -> Result<GitOutput, GitError> {
+        if !local_data::is_found_local(folder, args.first() == Some(&"worktree")) {
+            local_data::log_stop();
+            return Err(GitError::NotLocal);
+        }
         let mut cmd = Command::new(&self.exe);
         for (name, _) in std::env::vars_os() {
             if name
@@ -231,6 +237,8 @@ pub(crate) enum Probe {
     },
     /// git could not be started (S28).
     Missing,
+    /// The folder's git data isn't all local, so git was not asked (S28).
+    NotLocal,
     /// A work tree.
     Repo {
         /// Git's top-level folder, or a linked worktree's main one, with backslashes (S26, S31).
@@ -250,6 +258,7 @@ fn refused(e: &GitError) -> Probe {
     match e {
         GitError::Missing => Probe::Missing,
         GitError::Timeout => Probe::Refused { timeout: true },
+        GitError::NotLocal => Probe::NotLocal,
     }
 }
 

@@ -10,9 +10,10 @@ use svapna_winsys::fsinfo::{self, Opened};
 use svapna_winsys::fswrite::{self, HeldFolder};
 
 use super::apply::{Change, Kind, Plan, Stat, backup_file, hash, hash_at};
+use super::checks::unless_stopped;
 use super::commit::InClone;
 use super::fsops::{TempFile, remove_entry, same_path, under};
-use super::git::{At, Call, Git, WRITE_TIMEOUT};
+use super::git::{At, Call, Git, GitFail, WRITE_TIMEOUT};
 
 /// Why a path in the checkout could not be reached or written.
 #[derive(Debug)]
@@ -281,19 +282,20 @@ fn stage_and_place(
     if !out.ok {
         return Err(out.first_error());
     }
-    let ids = staged_ids(git, at, backup, staging, plan);
+    let ids = staged_ids(git, at, backup, staging, plan).map_err(|e| e.to_string())?;
     for c in &plan.changes {
         let staged = under(staging, &c.path);
         let holds = match &c.after {
             None => fs::symlink_metadata(&staged).is_err(),
             Some(after) => {
-                fs::symlink_metadata(&staged).is_ok_and(|m| m.is_file())
-                    && ids
-                        .get(&c.path)
-                        .cloned()
-                        .or_else(|| hash_at(git, at, &plan.drivers, &c.path, &staged))
-                        .as_deref()
-                        == Some(after.as_str())
+                let is_file = fs::symlink_metadata(&staged).is_ok_and(|m| m.is_file());
+                let id = match ids.get(&c.path) {
+                    Some(id) => Some(id.clone()),
+                    None if is_file => hash_at(git, at, &plan.drivers, &c.path, &staged)
+                        .map_err(|e| e.to_string())?,
+                    None => None,
+                };
+                is_file && id.as_ref() == Some(after)
             }
         };
         if !holds {
@@ -327,7 +329,7 @@ fn staged_ids(
     backup: &Path,
     staging: &Path,
     plan: &Plan,
-) -> HashMap<String, String> {
+) -> Result<HashMap<String, String>, GitFail> {
     let paths: Vec<&str> = plan
         .changes
         .iter()
@@ -337,12 +339,12 @@ fn staged_ids(
         .filter(|p| fs::symlink_metadata(under(staging, p)).is_ok_and(|m| m.is_file()))
         .collect();
     if paths.is_empty() {
-        return HashMap::new();
+        return Ok(HashMap::new());
     }
     let mut text = paths.join("\n");
     text.push('\n');
     let Ok(list) = TempFile::new(backup, text.as_bytes()) else {
-        return HashMap::new();
+        return Ok(HashMap::new());
     };
     let out = git.run(
         at,
@@ -351,14 +353,14 @@ fn staged_ids(
             .stdin(list.path())
             .timeout(WRITE_TIMEOUT),
     );
-    let Some(out) = out.ok().filter(|o| o.ok) else {
-        return HashMap::new();
+    let Some(out) = unless_stopped(out)?.filter(|o| o.ok) else {
+        return Ok(HashMap::new());
     };
     let ids: Vec<String> = out.text().lines().map(|l| l.trim().to_owned()).collect();
     if ids.len() != paths.len() {
-        return HashMap::new();
+        return Ok(HashMap::new());
     }
-    paths.into_iter().map(str::to_owned).zip(ids).collect()
+    Ok(paths.into_iter().map(str::to_owned).zip(ids).collect())
 }
 
 /// The blob id of the checkout file at `rel`, read through held folders into `scratch`; `Ok(None)` when absent.
@@ -384,7 +386,8 @@ fn checkout_blob(
     fs::write(&copy, bytes)?;
     let id = hash(git, top, drivers, rel, &copy);
     let _ = fs::remove_file(&copy);
-    id.map(Some)
+    id.map_err(|e| Blocked::Io(io::Error::other(e.to_string())))?
+        .map(Some)
         .ok_or_else(|| Blocked::Io(io::Error::other("the file could not be hashed")))
 }
 
@@ -453,7 +456,9 @@ fn restore_one(
             fs::create_dir_all(parent)?;
         }
         fs::write(&keep, &bytes)?;
-        if c.after.is_some() && hash(git, &plan.top, &plan.drivers, &c.path, &keep) == c.after {
+        if c.after.is_some()
+            && hash(git, &plan.top, &plan.drivers, &c.path, &keep).is_ok_and(|id| id == c.after)
+        {
             let _ = fs::remove_file(&keep);
         } else {
             saved = true;

@@ -218,6 +218,7 @@ fn make_clone(
             info.top_path.as_os_str().to_owned(),
             refspec,
         ];
+        m.git.check_local(&info.top_path)?;
         let out = m.git.run(
             m.at(),
             Call::new(fetch)
@@ -1217,7 +1218,14 @@ fn prepare_inner(
         eol: info.eol.clone(),
         object_format: info.object_format.clone(),
     });
-    let exclude = checks::exclude_text(env, &git, &info);
+    let exclude = match checks::exclude_text(env, &git, &info) {
+        Ok(exclude) => exclude,
+        Err(e) => {
+            let record = failed(record, &e.to_string());
+            save(store, chat, &record);
+            return Prepared::Done(Box::new(record));
+        }
+    };
     record.exclude = Some(exclude.clone());
     let root = match clones_root(env) {
         Ok(root) => root,

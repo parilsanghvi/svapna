@@ -1279,7 +1279,7 @@ fn git_state(git: GitStatus) -> Option<FolderGitState> {
     match git {
         GitStatus::Ok => None,
         GitStatus::Missing => Some(FolderGitState::GitMissing),
-        GitStatus::Refused { .. } => Some(FolderGitState::GitRefused),
+        GitStatus::Refused { .. } | GitStatus::NotLocal => Some(FolderGitState::GitRefused),
     }
 }
 
