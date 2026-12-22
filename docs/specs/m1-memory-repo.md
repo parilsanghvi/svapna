@@ -760,7 +760,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **M1-A11 Reads.**
   - A replaced loose object (well formed, other bytes) is caught by E2: `corruptObject` in the trusted commit, `unreadable` in an outside one.
   - A reader killed once is restarted and the read retried; killed three times in 60 seconds, it gives `readerFailed`.
-  - A cut-short object below an outside commit at `live`, and below a reverted one: five reads in a row each give `unreadable`, memory stays `held` (or `ok`), revert still works, and each read starts at most one new session. The same object below the trusted commit gives `corruptObject`. Two deaths on an untrusted commit followed by one on the trusted commit, inside 60 seconds, don't give `readerFailed`.
+  - A cut-short object below an outside commit at `live`, and below a reverted one: five reads in a row each give `unreadable`, memory stays `held` (or `ok`), revert still works, and each read starts at most two sessions (its own, and one for the retry). The same object below the trusted commit gives `corruptObject`. Two deaths on an untrusted commit followed by one on the trusted commit, inside 60 seconds, don't give `readerFailed`.
   - A request over 10 seconds restarts the reader.
   - A read and a `check_live()` given up at their deadline, during K and during `gc`, leave the reader working for the next read. With a deadline of zero, each answers at once or returns `notNow`.
   - `read_live()`: a loose ref wins over `packed-refs`; after a move followed by `pack-refs` it returns the new tip in every one of 100 runs; a sharing violation and a transient `Absent` are read again; a symbolic ref, other content and a tag give `Foreign`. A task open starts no git process.
