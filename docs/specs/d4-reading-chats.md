@@ -18,12 +18,12 @@ D4 stores no memory and changes none.
 
 ## What is read (RD)
 
-- **RD1 Chats.** Every chat that isn't an onboarding chat (S19) or a child chat (S24) and has a closed task after its watermark. Oldest unread message first.
+- **RD1 Chats.** Every chat that isn't an onboarding chat (S19) or a child chat (S24) and has a closed task after its watermark, or a tail that is due (RD3). Oldest unread message first.
 - **RD2 How far.** From the message after the watermark to the last message of the last closed task (P2.5 C3's `lastSeq`). An open task waits for its end.
-- **RD3 The tail.** Messages after that, and a task that stays open, are read once the chat has had no user message for 5 active days. Unread messages older than 14 calendar days are read in any case, whether or not their task has closed.
-- **RD4 Parts.** A chat is read in parts of at most 20,000 input tokens. A part ends between two tasks where that is possible, else between two user messages. When a task is split, its facts line, and the question about its cause, belong to its last part.
+- **RD3 The tail.** Messages after that, and a task that stays open, are read once the chat has had no user message for 5 active days. Unread messages older than 14 calendar days are read in any case, whether or not their task has closed, and only those. Days are counted as in D2 W2: whole days that have ended.
+- **RD4 Parts.** A chat is read in parts of at most 20,000 input tokens, instructions included. A single message that needs more is a part of its own. A part ends between two tasks where that is possible, else between two user messages. When a task is split, its facts line, and the question about its cause, belong to its last part.
 - **RD5 Watermark.** The run's commit moves the watermark to the end of the last part of that chat that was read, in order. A part that failed stops the chat there for tonight.
-- **RD6 A part that can't be read.** A part the provider blocks is tried once more the same night with only its typed spans and facts lines, so a planted paste can't take the user's correction with it. Each night a part fails, the run writes the event `partFailed` (key `partFailed:<chat>:<from>:<day>`). After the third night the part is skipped: the watermark moves past it, the note says so, and every task with a message in it is `noSignal` (D2 W5). Running out of budget, a provider that is down and a wrong key aren't failures of the part. **[Paril, D4-P1]**
+- **RD6 A part that can't be read.** A part the provider blocks is tried once more the same night with only its typed spans and facts lines without their commands, so a planted paste can't take the user's correction with it. Each night a part fails, the run writes the event `partFailed` (key `partFailed:<chat>:<from>:<day>`, the day the night began). With CA2's repeat, a part gets at most three calls a night. In the commit of the third failed night the part is skipped, with the event `partSkipped` (key `partSkipped:<chat>:<from>`, field `to`): the watermark moves past it, the note says so, and every task with a message in it is `noSignal` (D2 W5). Running out of budget, a provider that is down and a wrong key aren't failures of the part. **[Paril, D4-P1]**
 
 ## The text the model gets (IN)
 
@@ -38,7 +38,7 @@ Built by code from stored records. Nothing is summarised by a model.
   ```
 
   - Ids are short, numbered from `m1` in each part, and code keeps the list of what they stand for.
-  - Every line of text starts with `| `. CR, U+0085, U+2028 and U+2029 become LF first. Only svapna writes lines without it, so a pasted `[m13 | typed by the user]` can't pass for a header.
+  - Every line of text starts with `| `. CR LF, CR, U+000B, U+000C, U+0085, U+2028 and U+2029 become one LF first. Only svapna writes lines without it, so a pasted `[m13 | typed by the user]` can't pass for a header.
   - A user message made of typed and pasted spans gives one header per span, `m12a`, `m12b`, with its own origin.
 - **IN3 Origins:** `typed by the user`, `pasted by the user`, `the agent`, `facts from svapna`. There is no other. Text the app put into the message (a quoted reply, a button, a template) counts as `pasted`, and so does a span with no stored origin.
 - **IN4 What goes in:**
@@ -53,16 +53,17 @@ Built by code from stored records. Nothing is summarised by a model.
 
   - A longer typed span keeps its start and end, with `[... 2,310 characters left out ...]` between them. A quote can't cross that mark.
   - An agent text is sent once, even when two rules ask for it. Hidden reasoning, tool calls, tool results, notes from svapna to the agent, and permission, review and gate cards are left out.
-- **IN5 The facts line** has an id like `f3`. It is made of fixed words and numbers: the task's label so far (D2), gate runs and failed ones, commands that failed twice or more, stops by the loop guard, whether the user discarded it, kept it back or undid it, how many files changed, and the ids of memories shown, opened and declared. D2's questions for this part follow it, each with an id like `q1`. The only free text is a failed command, escaped and cut to 200 characters. The agent chose those words, so no quote may lie in them (OUT3).
+- **IN5 The facts line** has an id like `f3`. It is made of fixed words and numbers: the task's label so far (D2), gate runs and failed ones, commands that failed twice or more, stops by the loop guard, whether the user discarded it, kept it back or undid it, how many files changed, and the ids of memories shown, opened and declared. D2's questions for this part follow it, each with an id like `q1` and the first 200 characters of what the user typed to start the earlier task, in `| ` lines. That text can't be cited. The only free text is a failed command, escaped and cut to 200 characters. The agent chose those words, so no quote may lie in them (OUT3).
 - **IN6 Memories.** For each memory that a task of this part was shown, opened or declared: id, title, summary and hint, read from the memory the run started on (S14). One that is gone is left out. No body and no evidence.
 - **IN7 One project per call** (section 11).
-- **IN8 Secrets.** The text goes through the same redaction as an agent call before it is sent.
+- **IN8 Secrets.** The text goes through the same redaction as an agent call before anything is cut, so no half of a key gets through. If the list of values can't be built, no call is made.
+- **IN9 Exact bytes.** The layout of facts lines, memories and questions is fixed by the golden files of the test cases (T-D4). They are part of this spec.
 
 ## The call (CA)
 
 - **CA1** One call per part with the role `dream`, low thinking, at most 16,000 output tokens, and an answer that must follow OUT1's schema. It goes through D6's caller.
 - **CA2** An answer that isn't valid, or was cut at its limit, is asked for once more. After that the part has failed for tonight (RD6).
-- **CA3 Stored once it is checked.** The trace keeps, under the key `a:<chat>:<from>:<to>:<logic>`, the observations, causes and answers that passed, and the number dropped for each reason. The raw answer is never written to disk: it could hold a secret or a deleted chat's text without a source. A resumed run uses the stored line and doesn't pay again. `<logic>` is the version of the prompt and the rules below.
+- **CA3 Stored once it is checked.** The trace keeps, under the key `a:<chat>:<from>:<logic>` with its end `to` as a field, the observations, causes and answers that passed, and the number dropped for each reason. The raw answer is never written to disk: it could hold a secret or a deleted chat's text without a source. A resumed run uses the stored line and doesn't pay again, also when the chat has grown since. A failed part and a blame call (R5) have lines of their own. When a line would pass D1's 256 KiB, observations are left out from the end. `<logic>` is the version of the prompt and the rules below.
 
 ## The answer (OUT)
 
@@ -79,14 +80,16 @@ Built by code from stored records. Nothing is summarised by a model.
   - `relation`: `supports`, `contradicts`, or `missed` (it was offered, wasn't opened, and the user then corrected that very point).
   - `cause`: `model`, `harness`, `memory`, `human`, `unclear`.
   - `standing_rule` and `everywhere` are true only when the user's typed words say so. They are hints for the debate, never proof.
-- **OUT2 Limits.** At most 20 observations, 3 citations each, a claim of 300 characters, `applies_when` of 200, a quote of 3 to 40 words. It may be shorter when it is the whole span. What goes over is dropped, not cut.
-- **OUT3 The quote is found** in the original text of the cited span, and inside the part of it that was sent. White space is compared as one space, everything else exactly. It must lie inside one span, and may not include a line that starts with `>` or any of a facts line's command. A quote that isn't there drops its citation, and an observation with no citation left is dropped.
+- **OUT2 Limits.** At most 20 observations, 3 citations each, a claim of 300 characters, `applies_when` of 200, a quote of 3 to 40 words. It may be shorter when it is the whole span. What goes over is dropped, not cut: a quote or a fourth citation drops the citation, a claim or `applies_when` drops the observation, and the first 20 observations are taken before any check.
+- **OUT3 The quote is found** in the original text of the cited span, and inside the part of it that was sent. White space is compared as one space, everything else exactly. It must lie inside one span, start and end at the edge of a word, and may not include a line that starts with `>` or any of a facts line's command. A quote that isn't there drops its citation, and an observation with no citation left is dropped.
 - **OUT4 The origin** comes from the span the daemon stored when the message arrived (P1.2 R7). The model is never asked.
 - **OUT5 A reply** is a typed message that follows an agent's text, in either case:
   - it has at most 8 words, and that text has a question mark anywhere;
   - it has at most 25 words and starts with a word of assent or the label of an option (yes, yeah, yep, ok, okay, sure, fine, agreed, go ahead, do it, a number, a single letter).
 
-  It is stored with its question: that text's last paragraph with a question mark, else its last paragraph. Any other typed text is `typed`. A reply that was really a full instruction loses little: it still counts as one source.
+  Lines that start with `>` are left out before the words are counted. A letter or number is a label only when it stands alone or `.`, `)`, `:` or `,` follows. "The agent's text" is its last visible one before the message, also in an earlier part or with another user message between.
+
+  It is stored with its question: that text's last paragraph with a question mark, else its last paragraph, at most 1,000 characters. Any other typed text is `typed`. When it has at most 25 words it keeps that question too, as context for the debate, so "sounds good, always do that" can be understood. A reply that was really a full instruction loses little: it still counts as one source.
 - **OUT6 What each kind needs,** after OUT3 to OUT5:
 
   | Kind | Needs |
@@ -96,12 +99,14 @@ Built by code from stored records. Nothing is summarised by a model.
   | aiFailure | a quote of a facts line, or a `typed` quote |
   | pointer | `path`, which appears in a cited message, and is a file or folder that exists on the project's default branch (M2 GR, ST2) |
 
-  Pasted text and the agent's words may be cited beside these. They never satisfy the table. A pointer keeps only `path` and `applies_when`, and its claim is dropped, so a hostile README can't turn a place into a rule. An observation without a typed citation is marked `noTypedSupport`, and D5 writes no remedy for it that reads as a rule.
-- **OUT7 Commands.** The prompt asks for every command in backticks. Each text in backticks must appear word for word in a cited `typed` quote's span, or be the pointer's own path. A claim or `applies_when` that holds `&&`, `||`, `;`, `$(`, a pipe, a redirect or a word starting with `-` outside backticks is dropped. D5 runs the same check on the text the advocate writes, since that is what is stored.
-- **OUT8 A bare no** isn't evidence (S37): a cited reply made only of no, nope, nah, stop, wrong, or the like, in any case and punctuation, drops the citation.
+  Pasted text and the agent's words may be cited beside these. They never satisfy the table. A path is compared whole, with `\` as `/` and no `..`. A pointer keeps only `path` and `applies_when`, and its claim is dropped. An `applies_when` with always, never, must, should, don't or run in it is replaced by `looking for <path>`, so a hostile README can't turn a place into a rule. An observation without a typed citation is marked `noTypedSupport`, and D5 writes no remedy for it that reads as a rule.
+- **OUT7 Commands.** The prompt asks for every command in backticks. Each text in backticks must appear word for word, between word edges or spaces, in a cited `typed` quote's span outside its `>` lines, or be the pointer's own path. A claim or `applies_when` that holds `&&`, `||`, `;`, `$(`, a pipe, a redirect or a word starting with `-` outside backticks is dropped. D5 runs the same check on the text the advocate writes, since that is what is stored.
+- **OUT8 A bare no** isn't evidence (S37): a cited message, typed or reply, made only of the words no, nope, nah, stop and wrong, in any case and punctuation, drops the citation.
 - **OUT9 Memory ids** must be among those sent (IN6). `missed` counts only for a memory that was shown and not opened.
-- **OUT10 Secrets.** M2's secret check runs on the claim, `applies_when`, the path, each snippet and each question. A hit drops the observation, and only the count is kept.
+- **OUT10 Secrets.** M2's secret check runs on the claim, `applies_when`, the path, each snippet and each question. It runs on the whole span before the snippet is cut. A hit drops the observation, and only the count is kept.
 - **OUT11 The snippet** is the whole typed span around the quote, at most 1,000 characters, cut around the quote. The span's first 200 characters are always kept, so a "never" at its start is seen. The debate reads it. A memory file later keeps 300 characters of it (M2 SZ1).
+- **OUT12 A wrong shape.** A wrong type or an unknown fixed word makes the answer invalid (CA2). An unknown field is ignored, an unknown message or task id drops its entry, and of two equal entries the first counts. An unknown memory id drops the relation and keeps the observation; in `bad_tasks` it drops the cause.
+- **OUT13 One line.** A claim, `applies_when` and a path must pass M2's text rule for one line, else the observation is dropped. So no claim can fake a header in Stage B's prompt.
 
 ## What comes out (R)
 
@@ -202,3 +207,5 @@ Fable, 22 Dec 2026, open to Paril's veto.
 - **D4-R4** A chat that never goes quiet is still read after 14 days (RD3).
 - **D4-R5** A blocked paste can't hide the user's correction (RD6).
 - **D4-R6** Only the user's words about a task's work correct that task (R3), and a memory is blamed only with a citation that counts (R4). That a cause is right stays the model's judgement, softened by S10; D11 gets a trap for it.
+
+The test author's 24 questions were settled by the planner the same day, inside these rules. None changes a decision. The ones that show: a question now tells the model what the earlier task was (IN5), and a skipped part is recorded (RD6).
