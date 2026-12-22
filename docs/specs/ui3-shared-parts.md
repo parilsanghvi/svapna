@@ -111,7 +111,6 @@ Resizing the sidebar, remembering any window state, themes, density settings, se
 | Id | Text |
 |---|---|
 | FD-1 | finished (read by screen readers only) |
-| WL-1 | UI-1's HC-2 becomes "Show the changes" (and "Show the problem"), since "See" isn't in the list |
 
 The first pull request lists every other shipped string that differs from the word list, for Paril, before it changes any.
 

@@ -96,7 +96,7 @@
 - **DF2 One tick each** for checks and the install command (Paril), and for Ignored files to copy: a listed `.env` comes within reach of any code the agent writes.
 - **DF3 Skip asks first** when anything on the form is ticked, edited or added, or otherwise differs from how it opened (an entry removed, the criteria, a value under More settings), with P2.6 T4's confirmation (DF-3 to DF-6; the safe button has focus). With nothing to lose it doesn't ask. Close asks the same way: it drops the same edits. Leaving by the sidebar keeps them, so it doesn't ask. DF-5 is disabled while disconnected or while a save is in flight; DF-4 never is.
 - **DF4 A form left open** (HC1, DF3, SP1). The window keeps one form's edits in memory. They come back whenever the same draft is opened again, from any chat. They go on Accept, on a confirmed Skip or Close, and when the draft's chat is deleted. Opening another draft while this one has edits asks first, as DF3 does (DF-3, DF-4, DF-6).
-- **DF5 Settings changed meanwhile** (amends O9 F8: no Reload press). When the project's settings become readable or change while the form is away or open, such as after Acknowledge, the form takes the new settings as its base and keeps the user's ticks and edits, by O9 F8's Reload rules. If they are held or unreadable, the base is kept and Accept is disabled (O9 F2). So Accept works after "See the changes", Acknowledge and Back.
+- **DF5 Settings changed meanwhile** (amends O9 F8: no Reload press). When the project's settings become readable or change while the form is away or open, such as after Acknowledge, the form takes the new settings as its base and keeps the user's ticks and edits, by O9 F8's Reload rules. If they are held or unreadable, the base is kept and Accept is disabled (O9 F2). So Accept works after HC-2, Acknowledge and Back.
 
 ## A waiting card out of view (PL): #229
 
@@ -185,7 +185,7 @@ A separate agent writes the cases from this spec (development-process.md). Layou
 |---|---|
 | RV-1 | Task 1 of 2 |
 | HC-1 | The settings for `<project>` were changed outside svapna. Until you acknowledge, its checks don't run and every task waits for your review. |
-| HC-2 | See the changes (for `unreadable`: See the problem) |
+| HC-2 | Open settings (O9 H-10, unchanged) |
 | HC-3 | svapna can't read the settings for `<project>`. Until it's fixed, its checks don't run and every task waits for your review. |
 | HC-4 | can loosen a guard |
 | HC-5 | runs without asking |
