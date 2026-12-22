@@ -898,7 +898,7 @@ Every [A] case also checks, at its end:
 - Verifies: V5, V1, N7, D (Paril, 22 Dec).
 - [A] Folding: with requests held, folding the section and answering them sends no new one. Unfolding it sends the rest, none of them twice, and Bring back turns on when all have arrived. With two sections loading, folding one still lets the other's files go on.
 - [A] Leaving the chat: with requests held, opening another chat and answering them sends no new one. Coming back to the chat goes on with the rest without a click on the section; Bring back turns on when all have arrived. An answer that arrives while the user is away draws nothing in the other chat.
-- [A] A disconnect: no `review.diff` goes out while disconnected and Bring back is disabled. Connected again, the files not asked for yet go on with no click. A file the daemon had failed is not asked for again.
+- [A] A disconnect: no `review.diff` goes out while disconnected and Bring back is disabled. Connected again, the files not asked for yet go on with no click. A file the daemon had failed, or whose request the disconnect cut off (V-8#6, V4's "any other failure"), is asked for again only as V4 says. The same whether the cut-off answers or the disconnect arrive first. A section unfolded while disconnected loads once connected.
 - [A] A newer card while the older one's requests are held: the older one sends no more; its answers, arriving late, neither show on the newer card nor count there, also for the same path. The newer one starts folded and disabled, and unfolding its section asks with its own `cardId`. The same when the card is answered while requests are held.
 - Runs: [A].
 
@@ -906,14 +906,14 @@ Every [A] case also checks, at its end:
 - Verifies: V4, V5, V-7a, V-7b (Paril, 22 Dec).
 - [A] At `inspect`, a flagged section with `omitted: 3` shows V-7b#1 with 3 on its own line above its list, folded and unfolded, and no V-7a; with `omitted: 1`, V-7b#2. The same line shows beside Bring back. With `omitted: 0` neither shows.
 - [A] Two flagged sections with `omitted` 2 and 7: each shows its own count, and the line beside Bring back says 7, not 9. An unflagged section's `omitted: 20` on that card shows V-7a at the section and doesn't change the line beside Bring back.
-- [A] None flagged, sections with `omitted` 4 and 6: V-7b with 6 above the whole change's list and beside Bring back; the sections themselves show V-7a.
+- [A] None flagged, sections of one path each with `omitted` 4 and 6: V-7b with 5 above the whole change's list and beside Bring back, since the larger section holds at least 7 files and the list shows 2 (corrected 22 Dec: a file one section leaves out can be listed by the other, so 6 could be too many); the sections themselves show V-7a.
 - [A] V-7b doesn't hold Bring back: with every listed diff arrived it is enabled, and the line still shows.
 - [A] At `approve`, a flagged section with `omitted: 3` shows V-7a, and V-7b shows nowhere.
 - Runs: [A].
 
 **T-O9-134 A long diff can be read to its end**
 - Verifies: V4, V5.
-- [A] A flagged file whose diff has 5,000 lines, with the browser's on-screen observer stubbed: after unfolding the section and scrolling to the end, its last line is in the document, and no line is missing or doubled.
+- [A] A flagged file whose diff has 5,000 lines, with the browser's on-screen observer stubbed: after unfolding the section and scrolling to the end, its last line is in the document, and at each place scrolled to, the lines in view are there, none missing or doubled. A diff that is off the screen counts as arrived, and is drawn when it comes near.
 - Runs: [A].
 
 **T-O9-115 Answers and folding**
