@@ -271,7 +271,7 @@ fn t99_what_the_hook_sees() {
             check("the put bytes", bytes == want.as_bytes());
             let entry = candidate.files()[&at];
             check("the put id", entry.id == object_id("blob", want.as_bytes()));
-            check("the put size", entry.size == want.len() as u64);
+            check("the put size", entry.size == Some(want.len() as u64));
             let parsed = NodeFile::parse(&at, want.as_bytes()).expect("a node");
             let record = candidate.record(&at).expect("a record");
             check(

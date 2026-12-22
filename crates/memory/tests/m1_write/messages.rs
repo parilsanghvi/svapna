@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use svapna_memory::{
-    Action, Change as Edit, CommitId, EntryState, Hash, LiveRef, MemoryError, NodeFile, Scope,
-    StateName, Tombstone, Unreadable,
+    Action, Actor, Change as Edit, CommitId, EntryState, Hash, LiveRef, MemoryError, NodeFile,
+    RefResult, RefResults, Scope, StateName, Tombstone, Unreadable, WriteInputs,
 };
 
 use crate::h::*;
@@ -194,7 +194,7 @@ fn t30_t142_what_the_trailers_name() {
     assert_eq!(tree.unexpected.len(), 0);
     for (at, file) in &tree.files {
         let bytes = lab.at(commit, at.as_str());
-        assert_eq!(file.size, bytes.len() as u64, "{at}");
+        assert_eq!(file.size, Some(bytes.len() as u64), "{at}");
         assert_eq!(file.id, Hash::of_object("blob", &bytes), "{at}");
     }
     let made = [
@@ -373,14 +373,31 @@ fn t143_no_node_text_in_a_message_or_the_log() {
         let stone = stone.to_bytes(&path(&tomb)).expect("a tombstone");
         let root = format!("projects/{PA}/root.md");
         let unlinked = links(ROOT_PROJECT, &["zzzzzzzz"]);
+        let Scope::Project(owner) = project(PA) else {
+            unreachable!("PA is a project");
+        };
+        let mut refs = RefResults::default();
+        for code_ref in &parsed.code_refs {
+            refs.insert(owner.clone(), code_ref.clone(), RefResult::Present);
+        }
+        let inputs = WriteInputs {
+            refs: Some(refs),
+            ..WriteInputs::default()
+        };
+        let adds_refs = |changes: &[Edit], action| {
+            let wrote = mem
+                .repo
+                .write(changes, mem.at(), &inputs, Actor::User, action);
+            wrote.expect("the write")
+        };
         let (commits, lines) = log_lines(|| {
             let commits = vec![
-                mem.wrote(&[set(&at, &text)], Action::Edit),
+                adds_refs(&[set(&at, &text)], Action::Edit),
                 mem.wrote(
                     &[gone(&at), set(&tomb, &stone), set(&root, &unlinked)],
                     Action::Delete,
                 ),
-                mem.wrote(
+                adds_refs(
                     &[set(&at, &text), gone(&tomb), set(&root, project_root())],
                     Action::Restore,
                 ),

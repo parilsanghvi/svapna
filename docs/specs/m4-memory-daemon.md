@@ -177,7 +177,7 @@ One notification: `memory.status` (ST2).
 - **RD5 `memory.history { scope, id }`** returns `{ commit, versions: [{ commit, at?, actor?, action?, own?, outside, state }], more }`, newest first, at most 200 (M1 E6). It works for a deleted memory too. `id: root` is `unknownMemory`.
   - Each version also carries `own?`: true when the commit's action was about this memory, worked out by the daemon. `create`: the file isn't in the commit's parent. `restore`: `Svapna-Restore` names this id. `delete`: `state` is `removed`. `edit`, `pin`, `relink`: always true. Absent when `outside`.
   - `state` is `present`, `removed` or `unreadable`. Only `present` can be opened or restored.
-  - A version whose commit, tree or file can't be read within M1 E5's limits has `state: unreadable`; the call doesn't fail for it. If the 10 seconds end first, the answer holds the versions read so far and `more` is true.
+  - A version whose commit, tree or file can't be read within M1 E5's limits has `state: unreadable`; the call doesn't fail for it. If the 10 seconds end first, the answer holds the versions read so far and `more` is true. With none read, it is `notReady` (M1 E6).
   - `at` is absent on an entry whose commit couldn't be read (M1 E6, MR20). Such an entry has no `actor`, `action` or `own` either.
   - `actor` and `action` come from svapna's own trailers, and are absent when `outside` is true (M1 X6).
   - `more` is true when there are more than 200.

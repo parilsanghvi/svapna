@@ -52,15 +52,14 @@ fn header(
     if let Some(header) = call.shared.memory.checker.header(file.id) {
         return Ok(Known::Kept(header));
     }
-    call.go_on()?;
-    let read = call.reader().read_blob(commit, path, call.deadline);
+    let read = call.reader()?.read_blob(commit, path, call.deadline);
     let node = read.and_then(|bytes| NodeFile::parse(path, &bytes));
     node.map(|node| Known::Read(Box::new(node)))
         .map_err(|error| call.refused(error))
 }
 
 fn whole_tree(call: &Call, commit: CommitId) -> Result<Arc<Tree>, Refusal> {
-    let tree = call.reader().read_tree(commit, call.deadline);
+    let tree = call.reader()?.read_tree(commit, call.deadline);
     let tree = tree.map_err(|error| call.refused(error))?;
     tree.whole().map_err(|error| call.refused(error))?;
     Ok(tree)
@@ -211,7 +210,7 @@ fn read_node(
     id: NodeId,
 ) -> Result<svapna_protocol::MemoryNode, Refusal> {
     let read = call
-        .reader()
+        .reader()?
         .read_node(commit, scope.clone(), id, call.deadline);
     read.map(|node| node_out(scope, node))
         .map_err(|error| call.refused(error))
@@ -273,9 +272,12 @@ fn past(
     let (commit, _) = trusted.filter(|_| !id.is_root()).ok_or_else(unknown)?;
     let path = MemoryPath::node(scope, id);
     let history = call
-        .reader()
+        .reader()?
         .history(commit, &path, MAX_HISTORY, call.deadline);
     let history = history.map_err(|error| call.refused(error))?;
+    if history.cut {
+        call.connected()?;
+    }
     if history.entries.is_empty() {
         return Err(unknown());
     }
@@ -289,8 +291,11 @@ pub(super) fn history(
 ) -> Result<MemoryHistoryResult, Refusal> {
     let (commit, path, History { entries, cut }) = past(call, &params.scope, &params.id)?;
     let goes_on = || {
-        let more = call.reader().history_goes_on(commit, &path, call.deadline);
-        more.or_else(|error| match call.refused(error) {
+        let more = call.reader().and_then(|reader| {
+            let more = reader.history_goes_on(commit, &path, call.deadline);
+            more.map_err(|error| call.refused(error))
+        });
+        more.or_else(|refusal| match refusal {
             Refusal::Because(data) if data.reason == MemoryRefusal::NotReady => Ok(true),
             refusal => Err(refusal),
         })
@@ -373,8 +378,7 @@ pub(super) fn deleted(
                 && only.as_ref().is_none_or(|id| path.id() == id)
         });
         for path in wanted {
-            call.go_on()?;
-            let read = call.reader().read_blob(*commit, path, call.deadline);
+            let read = call.reader()?.read_blob(*commit, path, call.deadline);
             let entry = read.and_then(|bytes| Tombstone::parse(path, &bytes));
             found.push(entry.map_err(|error| call.refused(error))?);
         }

@@ -126,17 +126,17 @@ fn t69_what_read_tree_gives() {
     let spy = lab.spy();
     let mem = lab.memory_on(lab.holding(out), spy.located());
     let names: Vec<&str> = lab.mem.files.keys().map(String::as_str).collect();
-    let want: BTreeMap<String, (Hash, u64)> = names
+    let want: BTreeMap<String, (Hash, Option<u64>)> = names
         .iter()
         .zip(lab.ids(live, &names))
         .map(|(name, id)| {
             let size = u64::try_from(lab.mem.files[*name].len()).expect("small");
-            ((*name).to_owned(), (id, size))
+            ((*name).to_owned(), (id, Some(size)))
         })
         .collect();
     for commit in [live, out] {
         let tree = mem.reader.read_tree(commit, far()).expect("tree");
-        let files: BTreeMap<String, (Hash, u64)> = tree
+        let files: BTreeMap<String, (Hash, Option<u64>)> = tree
             .files
             .iter()
             .map(|(path, entry)| (path.to_string(), (entry.id, entry.size)))

@@ -6,6 +6,7 @@ use svapna_protocol::ReviewLevel;
 use crate::l::*;
 
 const SCENARIOS: u64 = 50;
+const PR_SCENARIOS: u64 = 10;
 const PATHS: [&str; 6] = [
     "src/app.rs",
     "src/util.rs",
@@ -90,10 +91,11 @@ async fn answer(l: &L, rng: &mut Rng) -> String {
     format!("bring {r}")
 }
 
-/// T-O6-84: closes, edits, clicks, answers and restarts in random order; after each step nothing above `auto` has reached the folder without a press.
+/// T-O6-84: closes, edits, clicks, answers and restarts in random order; after each step nothing above `auto` has reached the folder without a press. Runs the first 10 of 50 seeds, all 50 at full strength.
 #[tokio::test]
 async fn t84_random_scenarios() {
-    for seed in 0..SCENARIOS {
+    let seeds = if full() { SCENARIOS } else { PR_SCENARIOS };
+    for seed in 0..seeds {
         let mut rng = Rng(seed);
         let mut l = L::new(&format!("84{seed}")).await;
         let mut said = format!("seed {seed}");

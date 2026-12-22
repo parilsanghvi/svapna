@@ -118,15 +118,23 @@ pub(super) struct Call {
 }
 
 impl Call {
-    pub(super) fn reader(&self) -> &MemoryReader {
-        &self.memory.reader
+    /// Memory's reader for one read, which this refuses once the time is up or the connection is gone (SV4, SV5).
+    pub(super) fn reader(&self) -> Result<&MemoryReader, Refusal> {
+        self.go_on()?;
+        Ok(&self.memory.reader)
+    }
+
+    /// Refuses once the connection is gone (SV5).
+    pub(super) fn connected(&self) -> Result<(), Refusal> {
+        if self.outbox.is_closed() {
+            return Err(MemoryRefusal::Cancelled.into());
+        }
+        Ok(())
     }
 
     /// Ends a read whose time is up or whose connection is gone (SV4, SV5).
     pub(super) fn go_on(&self) -> Result<(), Refusal> {
-        if self.outbox.is_closed() {
-            return Err(MemoryRefusal::Cancelled.into());
-        }
+        self.connected()?;
         if Instant::now() >= self.deadline {
             return Err(MemoryRefusal::NotReady.into());
         }
@@ -135,7 +143,7 @@ impl Call {
 
     /// The commit reads use now (RD1).
     pub(super) fn trusted(&self) -> Result<Option<CommitId>, Refusal> {
-        let trusted = self.reader().trusted_commit(self.deadline);
+        let trusted = self.reader()?.trusted_commit(self.deadline);
         trusted.map_err(|error| self.refused(error))
     }
 
@@ -161,7 +169,10 @@ impl Call {
             MemoryError::StaleBase { live } => Refusal::with(MemoryRefusal::StaleBase, |data| {
                 data.commit = Some(live.to_string());
             }),
-            MemoryError::NotNow { .. } => MemoryRefusal::NotReady.into(),
+            MemoryError::NotNow { .. } => self
+                .connected()
+                .err()
+                .unwrap_or_else(|| MemoryRefusal::NotReady.into()),
             MemoryError::NotFound { .. } => MemoryRefusal::UnknownMemory.into(),
             MemoryError::CheckFailed { problems } => {
                 let (problems, more) = wire_problems(&problems, &self.shared.store);
@@ -251,7 +262,7 @@ fn get_status(
     if !call.shared.memory.has_started() {
         return Ok(starting());
     }
-    let status = call.reader().check_live(call.deadline);
+    let status = call.reader()?.check_live(call.deadline);
     let status = status.map_err(|error| call.refused(error))?;
     Ok(wire_status(&status, &call.shared.store))
 }
