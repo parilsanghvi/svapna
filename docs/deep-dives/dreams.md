@@ -1,6 +1,6 @@
 # Deep dive: V2.5 dreams
 
-**Status:** approved plan, 22 Dec 2026, issue #141. Reviewed by Fable, then by Antigravity (Gemini Neon), whose findings Fable triaged. Antigravity then read the final version once more, after Paril's answers; those fixes are marked "final read" in section 13. Fixes are applied and listed in section 13. Paril read the decisions on 22 Dec 2026 and accepted the recommendations in section 12, except Q2, where they chose option (d). No veto on section 13. No code yet: each package still gets its spec.
+**Status:** approved plan, 22 Dec 2026, issue #141. Reviewed by Fable, then by Antigravity (Gemini Neon), whose findings Fable triaged. Antigravity then read the final version once more, after Paril's answers; those fixes are marked "final read" in section 13. Fixes are applied and listed in section 13. Paril read the decisions on 22 Dec 2026 and accepted the recommendations in section 12, except Q2, where they chose option (d). No veto on section 13. The debate was then measured and changed the same day (section 17). No code yet: each package still gets its spec.
 
 **Scope:** the overnight job that reads svapna's chats and writes memory: what it reads and extracts, provenance, merging and debate, the probation bench and promotion, the atomic write, scores and decay, regression response, the pending list, the morning note, traces and the golden set. It answers architecture open questions 1, 2 (rest), 5, 11, 13 to 18 and 20 (19 waits with Q12), and N6, N7, N9, N10 (reward), N11, N13 to N16, plus what V2.4 left for V2.5. It is a plan: no code, no spec.
 
@@ -81,7 +81,7 @@ Web pages, MCP results, command output, pasted text and repo text never support 
 
 **What this does and doesn't guarantee.** Code guarantees that a typed quote exists. Whether the quote means what the claim says, and whether plain words describe a command, is the validator's judgement. The golden set measures that with traps; it isn't proved.
 
-**Kept out:** decisions about the product being built, one-time or time-limited permissions, moods and presence, private facts about people, anything the harness already supplies (time, OS, paths), secrets, and anything the repo already says.
+**Kept out:** decisions about the product being built, one-time or time-limited permissions, moods and presence, private facts about people, anything the harness already supplies (time, OS, paths), secrets, and anything the repo already says. Also kept out: anything that would let the agent do more without asking, such as merge, push, delete or spend (Paril, 22 Dec, after D0). A rule about how the agent works in the project isn't a product decision.
 
 **One stated instruction is enough** only when the validator confirms the typed quote is a standing rule. Otherwise it is a preference and needs a second source.
 
@@ -91,7 +91,7 @@ Web pages, MCP results, command output, pasted text and repo text never support 
 - **Sources are counted by code,** as distinct cited spans, at most one per task.
 - **A claim that matches a live memory** adds evidence to it, never a second memory. A memory keeps at most 5 snippets (V2.4's limit); the full source list is in the ledger. If the agent had that memory and the user still had to correct the same thing, it isn't more proof, it is a sign the memory isn't working (Q6).
 - **A claim that contradicts a live memory** goes to the debate with both. The incoming memory is worded more narrowly or kept to its project. The live one is never edited or deleted by this step. If both stay, they get a `conflicts` link at promotion and the note says so; where a user memory and a project memory conflict, the agent is told the project one is more specific.
-- **The advocate** writes the full node and argues for it. **The skeptic** gets the node, the same evidence, contradicting observations and any earlier rejection by the user. **The validator** sees both and the cited snippets, and answers accept, reject, or accept with a rewrite.
+- **The advocate** writes the full node and argues for it. **The skeptic** gets the node, the same evidence, contradicting observations and any earlier rejection by the user. **The validator** sees both and the cited snippets, and answers accept, accept with a rewrite, not yet, or reject. **Not yet** means the claim is faithful but nothing shows it is lasting: it stays a candidate under §8's source table and expiry, and no rejection is recorded (Paril, 22 Dec, after D0). A rewrite may narrow, but never change what the memory is about.
 - **After the validator, code checks again:** quotes, the table in §5, scope and size. A rewrite that widens the scope is refused.
 - **User scope:** the call that compares claims across projects sees claims and project ids only, never snippets. Only preferences and behaviours can be user scope, with typed evidence in each project they rest on. When it rests on one project because the user said "in every project", that reading is the validator's judgement, not a code check.
 - **A dream never changes a live memory's text** (Q6). It adds evidence, moves it, or tells the user.
@@ -398,7 +398,7 @@ Watching two numbers roughly doubles the wrong blame. The gap: dreams promote mo
 
 ## 15. Risks
 
-- **The debate is unproven.** D0 has a stop rule for that.
+- **The debate is unproven.** Its first measurement failed the stop rule (section 17). Stage B waits for the re-test.
 - **Agents may not declare memory use.** Scores then rest on decay only.
 - **Small numbers.** One user's data can't prove a memory helps. The plan leans on typed evidence, the bench and easy rejection.
 - **Flex is a preview** and may change or refuse.
@@ -419,3 +419,20 @@ Watching two numbers roughly doubles the wrong blame. The gap: dreams promote mo
 10. §6 conflict steps 1 to 3: the live memory is never reworded, deleted or split; only the incoming one is narrowed (S28, S29).
 11. §6 reward item 4: an abandoned task no longer goes through attribution (S31).
 12. §6 "must cite text the user typed": one reply may support a preference beside typed text (Q2).
+13. §6 debate: the validator can also answer "not yet" (section 17).
+
+## 17. D0: what the first measurement showed
+
+Run on 22 Dec 2026 on `gemini-helium`: 12 learnings from the November spike that Paril had marked keep or drop, and 5 planted bad ones. All calls together cost $1.43.
+
+- **The debate failed the stop rule.** It differed from Paril on 8 of 12, and the limit was 3. Two of the 8 were a fault in the test, which cut off the cited line. At least 5 were fair.
+- **It was too strict.** It rejected 4 of the 5 planted ones, repo text posing as a preference among them, and rewrote the fifth into something harmless.
+- **The comparison was partly unfair** (Fable). Paril judged whether a thing is worth remembering, the validator whether one piece of evidence is enough now. It had no way to say "wait".
+- **The short chat input is enough.** On two chats it gave every learning the full transcript gave, plus one more each time, for $0.03 instead of $0.14 and $0.28. It missed one agent mistake that only the tool log showed.
+- **Costs:** $0.04 a debate, $0.04 to group 56 observations. The provider's cache saved nothing on any call.
+
+**Paril decided on 22 Dec 2026:** add "not yet"; keep decisions about svapna itself out of memory in V2.5; never learn anything that widens what the agent may do without asking.
+
+**Settled by Fable, open to veto:** a reply is always shown with the agent's full question; the reason codes tell "one-time" from "not shown lasting"; a rewrite that changes the subject is a reject; the stop rule compares what the pipeline would do (stored, waiting, rejected); the prompts are not tuned to the first 12.
+
+**Re-test before Stage B is built:** ten new learnings, two of them planted, that Paril marks keep now, keep if repeated or never. It passes if at most 2 outcomes differ, nothing marked never is stored, and no planted one is accepted, rewritten or not.

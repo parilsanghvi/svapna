@@ -154,7 +154,7 @@ All seven layers ship in v1.
 - **Stage B, consolidation:** runs over the candidate pool plus existing memory.
   - Similar observations merge into one candidate learning with an evidence list.
   - **Recurrence counts distinct sources**, at most one per task and deduplicated by the cited text, so one text repeated in many chats counts once.
-  - **Debate:** an **advocate** and a **skeptic** each present their best evidence for and against the candidate. The **validator** picks the winner or settles on a middle ground. The validator checks both arguments against the cited messages, and the two sides run on different models when more than one is available.
+  - **Debate:** an **advocate** and a **skeptic** each present their best evidence for and against the candidate. The **validator** picks the winner or settles on a middle ground. The validator checks both arguments against the cited messages, and the two sides run on different models when more than one is available. It can also answer "not yet": the candidate waits for another source and isn't counted as rejected (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) section 17).
 - **Probation bench:** a learning that wins sits on the bench before promotion. This applies to everything, including what the user stated.
   - The bench is a **quarantine**: benched learnings are invisible to the wake agent.
   - Bench time counts **active days in the same project**, so a weekend promotes nothing.
@@ -296,7 +296,7 @@ Decided in [dreams.md](deep-dives/dreams.md) (22 Dec): N6, N7, N9, the reward ru
 
 ## Open questions (for the deep dives)
 
-1. **What dreams extract, and for which scope.** *Decided* (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q1): user preference, behavior, project convention, project pointer and AI failure; self-assessment later. Every rule needs the user's typed words.
+1. **What dreams extract, and for which scope.** *Decided* (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q1): user preference, behavior, project convention, project pointer and AI failure; self-assessment later. Every rule needs the user's typed words. Never learned: decisions about the product being built, and anything that lets the agent do more without asking.
 2. **Code references and immunity for facts.** Learnings plus pointers, staleness against the default branch (section 6). *Decided* (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q7): no AI-set immunity in V2.5.
 3. **Large-repo cost.** A clone per chat may be expensive for huge repos (disk, start time, and dependencies installed per clone). v1 runs the project's install command when needed; revisit with the first real large repo.
 4. **Memory graph structure.** Node format, link types, and how a tree node becomes a shared node.
