@@ -34,9 +34,9 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
 
   - `<runId>` is a lowercase UUIDv7 (P1.2 D4), from the injected clock, so run folders sort by time.
   - `user.json` holds what is meant for user memory, which belongs to no project.
-- **F2 Whole files.** `meta.json`, `note.json`, `result.json`, `applied`, the candidate and pending files and the snapshot are written whole: a flushed temporary file renamed over the old one (P1.2 R5). Each starts with `"v":1`.
-- **F3 Version.** A `v` above 1 in any file D1 reads makes dream state `unavailable { newerFormat { path } }`. Nothing is written over it. No dream state exists on a user's machine before dreams are switched on, so until then a package may change these formats without raising `v`.
-- **F4 Read caps.** Every read is bounded: `meta.json` and `applied` 64 KiB, `note.json` 1 MiB, `result.json` and each candidate and pending file 8 MiB, one JSONL line 256 KiB. A write that would pass a cap is refused with `tooLarge { path }` before anything is written.
+- **F2 Whole files.** `meta.json`, `note.json`, `result.json`, `applied`, the candidate and pending files and the snapshot are written whole: a flushed temporary file renamed over the old one (P1.2 R5). Each starts with `"v":1`. `recover()` deletes D1's own temporary files left by a cut, known by their name pattern. Any other name D1 doesn't know is ignored and left.
+- **F3 Version.** A `v` above 1 in any file D1 reads, the snapshot included, makes dream state `unavailable { newerFormat { path } }`. Nothing is written over it. No dream state exists on a user's machine before dreams are switched on, so until then a package may change these formats without raising `v`. After that, a new event kind raises the line's `v`, so an older svapna reports `newerFormat` and not `damaged`.
+- **F4 Read caps.** Every read is bounded: `meta.json` and `applied` 64 KiB, `note.json` 1 MiB, `result.json` and each candidate and pending file 8 MiB, one JSONL line 256 KiB without its line end, the snapshot 64 MiB. The ledger is read line by line and has no total cap. A file over its cap is `unavailable { damaged { path } }`; a snapshot over its cap isn't used (L6). A write that would pass a cap is refused with `tooLarge { path }` before anything is written.
 - **F5 Links.** Before D1 opens a file or lists a folder, it checks through an open handle that `dreams\`, each folder below it on the way and the file itself are not reparse points, and that the file has one link. svapna home itself may be a link (M1 Z14). A failure is `unavailable { guardFailed { path } }`, and nothing is read or written. Deleting never follows a link (M1 K2's `remove_entry`).
 - **F6 Missing files.** `dreams\` and its folders are made when first needed. A missing candidate, pending or ledger file is an empty one. A missing or unusable snapshot is rebuilt (L6).
 - **F7 No text in the ledger.** Ledger lines hold ids, dates, numbers and fixed words, never anything a user, an agent or a model wrote.
@@ -53,7 +53,8 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
   | `meta.json` with `ended` set | dropped |
   | `result.json` | in doubt until X2 decides |
   | a usable `meta.json` | open, nothing changed yet |
-  | none of these | leftovers of a cut `begin`: the folder is removed |
+  | nothing, or only a temporary file of `meta.json` | leftovers of a cut `begin`: the folder is removed |
+  | anything else | `unavailable { damaged { path } }`, and it is left: it may hold paid answers |
 
 - **R4 Traces.** `observations.jsonl` and `debates.jsonl` are append-only JSONL (P1.2 R1 to R4). They hold each model answer once it is whole, so a resumed run doesn't pay for it again. Each line has a `key` chosen by the caller. `stored(key)` returns the first line with that key. Their other fields belong to D4 and D5.
 - **R5 Trimming.** `trim(now)` works on runs that ended 90 or more calendar days ago. It deletes `observations.jsonl` and `debates.jsonl` with their `.torn` files, and keeps `meta.json`, `note.json` and `applied`. The time is `at` in `applied` or in `ended`. An open run is never trimmed. D6 calls it.
@@ -61,8 +62,8 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
 ## The ledger (L)
 
 - **L1 A line:** `{"v":1,"key":"<key>","at":"<RFC 3339 UTC>","by":"<runId>|user|svapna","event":{...}}`.
-- **L2 Keys.** A key says what the event is about: its kind, then the ids and dates that make it unique, joined by `:`. It is 1 to 200 bytes of `a-z`, `A-Z`, `0-9`, `-`, `_`, `.` and `:`. Applying an event whose key is already in the ledger does nothing, whatever its other fields say.
-- **L3 Events.** Later packages add kinds; each is listed in its PR.
+- **L2 Keys.** A key says what the event is about: its kind, then the ids and dates that make it unique, joined by `:`. It is 1 to 200 bytes of `a-z`, `A-Z`, `0-9`, `-`, `_`, `.` and `:`. Applying an event whose key is already in the ledger does nothing, whatever its other fields say. In one list, the first of two equal keys wins. A key starts with its event's `kind` and `:`, else the change is refused.
+- **L3 Events.** Later packages add kinds; each is listed in its PR. An unknown kind in the file is `damaged`, never skipped. `chat` and `task` are lowercase UUIDs, and `message` is the message's `seq`.
 
   | `kind` | Fields | Meaning |
   |---|---|---|
@@ -75,15 +76,15 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
 
 - **L4 Numbers.** Scores and deltas are whole thousandths of a point, so 0.125 points is `125`. There is no floating point. A score is kept between 0 and 100,000 after every event.
 - **L5 The state** is the events applied in file order. A watermark only moves forward: a lower `seq` changes nothing. `score` on a node with no score yet is refused before it is written, with `invalidChange`; found in the file, it is ignored.
-- **L6 Snapshot.** `ledger.snapshot.json` holds the state after the first `len` bytes of the ledger, with `len` and the key of the line that ends there. It is used only if the ledger is at least that long and its line ending at `len` has that key; the lines after it are then applied. Otherwise the state is rebuilt from the whole ledger. It is written after each apply, and a failure to write it is only logged.
-- **L7 Appending.** All lines of one apply are written in one call and flushed to disk before D1 goes on. A torn last line is skipped on read, and cut to `ledger.jsonl.torn` before the next append (P1.2 S4). Any other bad line makes dream state `unavailable { damaged { path, line } }`.
+- **L6 Snapshot.** `ledger.snapshot.json` holds the state after the first `len` bytes of the ledger, with `len` and the key of the line that ends there. It is used only if the ledger is at least that long and its line ending at `len` has that key; the lines after it are then applied. Otherwise the state is rebuilt from the whole ledger. The same key on two lines can only come from outside svapna, and a snapshot reader can't notice it; that is accepted under Q21. It is written after each apply, and a failure to write it is only logged.
+- **L7 Appending.** A run's lines carry `result.json`'s `at`, so applying again days later writes the same bytes. All lines of one apply are written in one call and flushed to disk before D1 goes on. A torn last line is skipped on read, and cut to `ledger.jsonl.torn` before the next append (P1.2 S4). Any other bad line makes dream state `unavailable { damaged { path, line } }`.
 - **L8 Knowing the keys.** The first change after a daemon start reads the whole ledger once and keeps a 16-byte hash of each key. Reading the state alone uses the snapshot.
 
 ## Candidates and waiting instructions (N)
 
 - **N1 File:** `{"v":1,"items":{"<id>":{...}}}`, ids in byte order. An id has the form of a memory id (M1 F3).
 - **N2 Item.** D1 knows two fields: `id`, equal to its key, and `chats`, the ids of the chats its evidence comes from (empty for the onboarding form). Everything else is kept as it is and belongs to D5 and D9. An item without these two fields is damaged.
-- **N3 Changes** are `put { scope, id, item }` and `remove { scope, id }`. A put replaces the whole item. Removing one that isn't there does nothing. So applying a change twice gives the same file.
+- **N3 Changes** are `put { store, scope, id, item }` and `remove { store, scope, id }`, where `store` is `candidates` or `pending`. A put replaces the whole item. Removing one that isn't there does nothing. So applying a change twice gives the same file.
 - **N4** A file whose last item is removed is deleted.
 
 ## The one commit point (C)
@@ -96,17 +97,21 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
 - **C4 Commit.** `Run::commit(base, build)`, all under the state lock:
   1. Refuse with `unapplied { run }` if an earlier result still waits (X4). Refuse with `memory(...)` unless memory is `ok`.
   2. Call `build` with the current state. It returns the state changes, the memory change set if any, and the note. It sees what the user did during a pause, and leaves out what no longer stands. It makes no model call.
-  3. Check the changes against L2 to L5, N1 to N3 and F4. A bad one refuses with `invalidChange { detail }`. If there is nothing at all, the run ends as `empty`.
+  3. Check the changes against L2 to L5, N1 to N3 and F4. A bad one refuses with `invalidChange { detail }`. With no change and no note, the run ends as `empty`. A note alone is applied as a run with `memory` false and no changes.
   4. Write `note.json`.
   5. **With memory changes:** write `result.json`, then call `write_run` (MA1). **Without:** write `result.json` inside `at_live(base)` (MA2), so memory is still at `base` when the file appears.
   6. Apply (C5).
+
+  It returns `applied` or `empty`. When the commit was made and the apply failed, it returns `unapplied { run }`, so the caller never builds again (C7).
 - **C5 Apply,** in this order: the ledger lines whose keys are new (L7), each candidate file, each pending file, then `applied` (`{"v":1,"at":"<time>"}`). Then `result.json` is deleted, since it can hold quotes from chats and is no longer needed, and the snapshot is written. A failure of either of these two is only logged, and the next `recover()` or `trim` deletes a leftover `result.json`.
-- **C6 When memory refuses.** If step 5 fails, memory didn't move and M1 has no `pending` entry left (MA5), `result.json` and then `note.json` are removed, the run stays open, and the caller gets M1's error:
+- **C6 When memory refuses.** If step 5 fails, memory didn't move (MA1's `moved: no`) and M1 has no `pending` entry left (MA5), `result.json` and then `note.json` are removed, the run stays open, and the caller gets M1's error:
   - `staleBase`: the user edited memory. D3 builds again on the new base, from the stored answers.
   - `checkFailed`: D3 puts the failing items back among the candidates and builds the rest again.
   - `held` or `unavailable`: the run waits, and is resumed after the user has answered (S7).
 
-  If M1 can't say whether `live` moved, or still has a `pending` entry, the run is in doubt: X2 decides at once, or X4 holds. With a `pending` entry left, M1's own repair would finish the commit at the next start (M1 K7), so removing `result.json` would leave memory with the dream and the other files without it.
+  If writing `result.json` inside `at_live` reports an error, D1 looks at the folder: a whole `result.json` means the commit point was passed, and C5 goes on.
+
+  If M1 can't say whether `live` moved (`moved: unknown`), or still has a `pending` entry, the run is in doubt: X2 decides at once, or X4 holds. With a `pending` entry left, M1's own repair would finish the commit at the next start (M1 K7), so removing `result.json` would leave memory with the dream and the other files without it.
 - **C7 An apply that fails** part-way (a full disk, a locked file) leaves the run in doubt with its commit made. C5 starts again from its first step at the next call (X4). Every step is safe to repeat.
 - **C8 A handle can be out of date.** Another call may finish or reopen a run in doubt (X4) while the dream still holds its `Run`. So every method of `Run` first looks at the folder again (R3) under the state lock, and returns `unapplied` or `ended` when that is what it finds.
 - **C9 Shown only when done.** Nothing outside D1 sees a run's note before `applied` exists.
@@ -116,7 +121,7 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
 
 - **X1 When.** `recover()` runs at daemon start, after memory's own repair (M1 K) and before any task, memory write or chat delete. D6 wires this. When memory later leaves `unavailable` or `held`, M1's listener only sets a flag, and `recover()` runs before D1's next change (X4). Memory writes don't wait for it: `find_run` still finds the commit after later writes.
 - **X2 Did it happen?** For the run in doubt:
-  - `memory` is false: yes. The rename of `result.json` was its commit point.
+  - `memory` is false: yes, also while memory is `unavailable`, since no fact about memory is needed. The rename of `result.json` was its commit point.
   - `memory` is true: yes, if `find_run` (MA3) finds a commit of this run between memory's trusted commit and `base`. A "no" counts only while memory is `ok` and M1 has no `pending` entry (MA5). While memory is `held`, the outside change may sit on top of the dream's commit, so only a "yes" counts.
 - **X3 Then.**
 
@@ -124,10 +129,12 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
   |---|---|
   | It happened | C5, from its first step |
   | It didn't | remove `result.json`, then `note.json`. The run is open again with its answers, also when memory was started fresh: the answers are about chats, and `commit` takes a new `base` |
-  | It can't be told yet: memory is `unavailable`; or `held` with no "yes"; or a `pending` entry is left; or `find_run` is `unclear` | nothing yet. `recover()` returns `waiting` |
+  | It can't be told yet, for a run with memory changes: memory is `unavailable`; or `held` with no "yes"; or a `pending` entry is left; or `find_run` is `unclear` for lack of a trusted commit | nothing yet. `recover()` returns `waiting` |
+
+  `unclear` for any other reason, with memory `ok` and no `pending` entry, counts as "it didn't": the run is reopened, with one diagnostics line. Building again is safe, because it reads live memory, a candidate already in memory counts as promoted (D3), and every event is keyed.
 
   Recovery never writes to memory and never calls a model.
-- **X4 While a run is in doubt,** `begin`, `commit` and `change` first try X2 and X3 once. If that doesn't settle it, they refuse with `unapplied { run }`. Reads give the state as it is on disk. Memory itself keeps working.
+- **X4 While a run is in doubt,** `begin`, `commit` and `change` first try X2 and X3 once. If that doesn't settle it, they refuse with `unapplied { run }`. Reads give the last whole state; after a restart, the state on disk. Memory itself keeps working.
 - **X5 An applied run is never applied again,** even if its `result.json` is still there. So a deleted chat's candidates can't come back.
 - **X6 Several runs** without `applied` or `ended` can only come from outside svapna. Those that happened are applied, oldest first. The newest of the rest stays open, and the older ones are left as they are until it ends.
 
@@ -135,12 +142,12 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
 
 These change M1's spec, so its tests and golden messages change with them (M1 C3). They come after V2.4 is merged.
 
-- **MA1 `write_run(changes, base, inputs, run) -> CommitId`.** As `write` (W2 to W4), with actor `dream` and the new action word `dream`. The message has one more trailer, right after `Svapna-Action`: `Svapna-Dream-Run: <runId>`. `write` refuses the action `dream` with `invalidChange`. A message with that trailer and another actor or action doesn't parse, and neither does one with the action `dream` and no trailer. Messages inside an outside range are still not parsed at all (M1 E6).
+- **MA1 `write_run(changes, base, inputs, run) -> CommitId`.** As `write` (W2 to W4), with actor `dream` and the new action word `dream`. The message has one more trailer, right after `Svapna-Action`: `Svapna-Dream-Run: <runId>`. `write` refuses the action `dream` with `invalidChange`. A message with that trailer and another actor or action doesn't parse, and neither does one with the action `dream` and no trailer. Messages inside an outside range are still not parsed at all (M1 E6). Its errors carry `moved: no | unknown`. It is `no` whenever M1 read `live` again and found `base`, also at or after W4 step 12, and `unknown` only when that read failed.
 - **MA2 `at_live(base, f)`.** Runs `f` while holding the repo lock exclusively, only if memory is `ok` and `live` is `base` (W4 steps 1 to 4), and returns the same errors otherwise. `f` gets no access to the repo and must not call it (C2).
 - **MA3 `find_run(run, base) -> found | notFound | unclear`.** Walks svapna's own line, starting at the trusted commit (`live` when `ok`, `last` when `held`), and stops at `base` or at the first commit.
   - It goes from a commit to its only parent. At an acknowledge commit it goes to `Svapna-Outside-From` instead, so trailers written outside svapna are never believed (M1 X6). An acknowledge without that trailer ends the walk.
   - `found`: a commit on the way has this run's trailer, and its only parent is `base`.
-  - `unclear`: there is no trusted commit, or a commit on the line has a message that doesn't parse or can't be read.
+  - `unclear`, with the reason: there is no trusted commit, or a commit on the line has two parents or a message that doesn't parse or can't be read.
   - `notFound`: anything else.
   - It reads through M1's reader, so every commit is re-hashed (E2). It takes the lock shared.
 - **MA4 The store** gives `svapna-dream` what is private today: a JSONL append of several lines with a flush, the bounded JSONL read, and the local day of a time. P1.2's behaviour doesn't change.
@@ -154,9 +161,9 @@ These change M1's spec, so its tests and golden messages change with them (M1 C3
 
 ## Interfaces (I)
 
-- `DreamState::open(home, clock, memory) -> DreamState`. It reads nothing and never fails.
+- `DreamState::open(home, clock, memory) -> DreamState`. It reads nothing and never fails. The first call of any kind loads the state.
 - `status() -> ready | inDoubt { run } | unavailable { reason }`.
-- `recover() -> Recovery`: `nothing`, `applied { run }`, `reopened { run }` or `waiting { run, why }`.
+- `recover() -> Recovery`: `nothing`, `applied { run }`, `reopened { run }` or `waiting { run, why }`. With several runs (X6), `waiting` if any waits, else `reopened` if one was, else the newest applied. An open run with no `result.json` gives `nothing`. It checks afresh each time, so it can end `unavailable` without a restart.
 - `begin(trigger) -> Run`. Refused with `busy` while another caller has the run lock, and with `memory(...)` unless memory is `ok` (S7).
 - `Run`: `id()`, `resumed()`, `append(trace, key, line)`, `stored(trace, key)`, `commit(base, build)`, `drop_run(why)`.
 - `change(by, f)`, `read() -> State`: watermarks, scores, bench states, strikes, sources, candidates, waiting instructions.
@@ -227,3 +234,13 @@ Fable, 22 Dec 2026, open to Paril's veto.
 - **D1-R9** `result.json` is deleted once the run is applied, so a deleted chat's words don't stay in it (C5).
 - **D1-R10** Reads never wait for a commit (C1).
 - **D1-R11** Extra open runs are left alone, not dropped (X6).
+
+### From the test cases
+
+Fable answered the test author's 17 questions the same day. Beyond wording:
+
+- **D1-T1** A run without memory changes is applied even while memory is unavailable (X2). dreams.md §9 says recovery waits then; waiting would block chat delete and reject for no reason.
+- **D1-T2** A folder that may hold paid answers is never removed (R3).
+- **D1-T3** A commit message that doesn't parse can't block dream state for ever (X3).
+- **D1-T4** A night whose only outcome is a note keeps the note (C4).
+- **D1-T5** Temporary files left by a cut are deleted at start, since they can hold quotes from chats (F2).
