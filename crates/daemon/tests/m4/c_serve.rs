@@ -122,8 +122,7 @@ async fn t20_agent_processes_reach_no_method() {
 async fn t21_no_such_tool() {
     let w = W::mv("tools").await;
     let live = w.live();
-    let folder = w.lab().dir.join("plain");
-    std::fs::create_dir_all(&folder).expect("folder");
+    let folder = chat_folder(w.lab());
     let mut c = w.chat_client().await;
     let chat = w.d().create(&mut c, &folder).await;
     let names = [
@@ -161,8 +160,7 @@ async fn t21_no_such_tool() {
 #[tokio::test(flavor = "multi_thread")]
 async fn t23_a_slow_method_holds_up_nothing() {
     let w = W::mv("slow").await;
-    let folder = w.lab().dir.join("plain");
-    std::fs::create_dir_all(&folder).expect("folder");
+    let folder = chat_folder(w.lab());
     let mut c = w.chat_client().await;
     let chat = w.d().create(&mut c, &folder).await;
     let mut a = w.client().await;

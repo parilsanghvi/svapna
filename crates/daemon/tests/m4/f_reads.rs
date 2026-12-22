@@ -947,6 +947,7 @@ async fn t59_outside_versions() {
         a.ok("version", with_commit(a4.clone(), &commit.to_string()))
             .await;
     }
+    drop(repo);
     w.stop().await;
 }
 
