@@ -65,7 +65,7 @@ pub struct Link {
 }
 
 /// A place in the project's code; only its types are checked here (F6).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CodeRef {
     /// Relative to the project's root, `/` separated.
     pub path: String,
@@ -166,8 +166,14 @@ impl NodeFile {
         write_canonical(path, self.fits(path), self.render())
     }
 
+    /// The nodes it links this way, in order.
+    pub(crate) fn targets(&self, rel: Rel) -> impl Iterator<Item = &NodeId> {
+        let links = self.links.iter().filter(move |link| link.rel == rel);
+        links.map(|link| &link.to)
+    }
+
     /// F3's and F10's rules on the id and a root's values, and F8's on the body.
-    fn fits(&self, path: &MemoryPath) -> bool {
+    pub(crate) fn fits(&self, path: &MemoryPath) -> bool {
         let root_ok = path.kind() != PathKind::Root || *self == self.as_root(path.scope().kind());
         self.id == *path.id() && body_ok(&self.body) && root_ok
     }

@@ -13,9 +13,11 @@ mod node;
 mod operation;
 mod outside;
 mod read;
+mod render;
 mod repo;
 mod start;
 mod state;
+mod text;
 mod tombstone;
 mod trailers;
 mod write;
@@ -37,8 +39,10 @@ pub use read::{
     EntryState, FileEntry, History, HistoryEntry, MAX_HISTORY, MemoryReader, Oddity, Outline, Tree,
     Unexpected,
 };
+pub use render::{Header, MemoryView, estimate_tokens, render_entries, render_entry, render_open};
 pub use repo::MemoryRepo;
 pub use state::{LiveRef, MemoryStatus, RepoState, StateCell, StateName, UnavailableReason};
+pub use text::{BadCharacter, TextKind, check_text, escape_line};
 pub use tombstone::{DeleteReason, Tombstone};
 pub use trailers::{Action, Actor, Trailers};
 pub use write::{Change, ChangeSet, MAX_CHANGES};
