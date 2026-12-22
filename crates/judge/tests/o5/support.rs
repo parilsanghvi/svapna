@@ -23,7 +23,7 @@ use svapna_provider::{
 
 pub const TASK: &str = "task-o5";
 pub const CHAT: &str = "chat-o5";
-pub const DEFAULT_MODEL: &str = "gemini-4-hydrogen";
+pub const DEFAULT_MODEL: &str = "gemini-helium";
 pub const OPEN: &str = "<completion_input>";
 pub const CLOSE: &str = "</completion_input>";
 

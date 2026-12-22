@@ -280,6 +280,8 @@ fn t117_t132_recorded() {
         "eventsource-stream",
         "legacy",
         "gemini-4-hydrogen",
+        "gemini-helium",
+        "gemini-decision-2",
         "x-goog-api-key",
         "countTokens",
         "parametersJsonSchema",

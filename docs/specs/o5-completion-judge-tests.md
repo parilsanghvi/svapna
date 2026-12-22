@@ -209,11 +209,11 @@ Every [U] and [I] case that reaches the judge also checks:
 
 **T-O5-15 Default model, one source**
 - Verifies: R1, R2, O5-A5, O5-Q1, P1.2 S12 (amended).
-- [U] `models.completionJudge` unset: the request's model is `gemini-4-hydrogen`, and equals A2's `DEFAULT_JUDGE_STRONG`.
+- [U] `models.completionJudge` unset: the request's model is `gemini-helium`, and equals A2's `DEFAULT_JUDGE_STRONG`.
 - [U] Unset, with `models.judgeStrong = "gemini-4-flash"` (any other chat model): still `DEFAULT_JUDGE_STRONG` (O5-Q1 (a)). Unset, with `models.wake` set to another chat model: still the default; `models.wake` is never used.
 - [U] `models.completionJudge = "gemini-4-flash"`: that model.
 - [U] A test that swaps `DEFAULT_JUDGE_STRONG` through a test-only build (or reads the constant) shows the completion default follows it.
-- [S] The completion module and the daemon's build of it hold no string literal `gemini-4-hydrogen`.
+- [S] The completion module and the daemon's build of it hold no string literal `gemini-helium`.
 - Runs: [U] + [S].
 
 **T-O5-16 Bad values fall back with a warning**
@@ -224,7 +224,7 @@ Every [U] and [I] case that reaches the judge also checks:
 | `"../bad"` | `invalidValue` naming `models.completionJudge` | default |
 | `""` | `invalidValue` naming it | default |
 | `5` (wrong type) | `invalidValue` naming it | default |
-| `"gemini-decision-1"` | `notAChatModel` naming it | default |
+| `"gemini-decision-2"`, `"gemini-decision-1"` | `notAChatModel` naming it | default |
 | `"my-model"` (not in the table: chat true, A2 C4) | none | `my-model` |
 
 - [U] Each row: the warning names `models.completionJudge`, never `models.judgeStrong`; only one warning per bad value.
@@ -257,7 +257,7 @@ Every [U] and [I] case that reaches the judge also checks:
 **T-O5-20 Golden request**
 - Verifies: K1, I11, R2, R6, O5-A4, A2 C7.
 - [U] CI-1 with the default model: FP's recorded request body equals `golden/completion-request-ci1.json` byte for byte: `systemInstruction` the prompt file's bytes (T-O5-04), one `contents` entry with role `user` and one text part holding `render_completion(CI-1)` exactly, `generationConfig` with only `thinkingConfig.thinkingLevel: "medium"`, no `tools`, `toolConfig` or `temperature`.
-- [U] FP recorded `retry: RetryPolicy::Judge`, `deadline: 60 s` and the model `gemini-4-hydrogen`.
+- [U] FP recorded `retry: RetryPolicy::Judge`, `deadline: 60 s` and the model `gemini-helium`.
 - [S] The golden file holds no CR, and its system instruction part equals the prompt file.
 - Runs: [U] + [S].
 
@@ -651,8 +651,8 @@ Every [U] and [I] case that reaches the judge also checks:
 
 **T-O5-60 The outcome's shape**
 - Verifies: V5, P1.
-- [U] `"DONE"` with `modelVersion: "gemini-4-hydrogen-001"`: outcome `model` `gemini-4-hydrogen`, `model_version` `gemini-4-hydrogen-001`. With no `modelVersion`: `model_version` absent.
-- [U] `CNR` reached with no call made (K9, K10, no key): `model` is the configured model id as R2 and R3 resolve it, and `model_version` is absent (V5, P1; SQ10). With `models.completionJudge = "gemini-decision-1"` (R3 falls back) and a K9 stop: `model` is `gemini-4-hydrogen`; with `models.completionJudge = "my-model"` and FQ `exhausted`: `my-model`.
+- [U] `"DONE"` with `modelVersion: "gemini-helium-001"`: outcome `model` `gemini-helium`, `model_version` `gemini-helium-001`. With no `modelVersion`: `model_version` absent.
+- [U] `CNR` reached with no call made (K9, K10, no key): `model` is the configured model id as R2 and R3 resolve it, and `model_version` is absent (V5, P1; SQ10). With `models.completionJudge = "gemini-decision-1"` (R3 falls back) and a K9 stop: `model` is `gemini-helium`; with `models.completionJudge = "my-model"` and FQ `exhausted`: `my-model`.
 - Runs: [U].
 
 **T-O5-61 No failure ever gives `done`**
