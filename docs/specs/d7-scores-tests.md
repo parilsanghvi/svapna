@@ -8,7 +8,7 @@ Test agent, 23 Dec 2026. Source: `docs/specs/d7-scores.md` at 9397f7b, as update
 2. What does harm goes down, by the user's own words at once and by blame from the second task on.
 3. A night that runs twice or is cut changes nothing. Missed nights change nothing but what OD4 names.
 
-A mark (Q*n*) points to [Answered](#answered), and (O*n*) to [Still open](#still-open), with the reading used. **[P1]** and **[P2]** mark cases that rest on Paril's open answers D7-P1 and D7-P2, written for the recommended answer (a).
+A mark (Q*n*) points to [Answered](#answered), as does (O*n*). **[P1]** and **[P2]** mark cases that rest on Paril's open answers D7-P1 and D7-P2, written for the recommended answer (a).
 
 ## Conventions used by every case
 
@@ -944,16 +944,6 @@ In T-D7-43 to T-D7-49 PTR has 40.0 at the end of DAY(0) and isn't declared. "Gon
 | D7-P1 | 34, 41, 42 |
 | D7-P2 | 46 |
 
-## Still open
-
-Found when the model followed the updated spec. The cases use the reading named here.
-
-- **O1 The order within one day.** OD1 takes the user's commits first and the typed words after. When the user contradicts a memory in the morning and restores it after that night's run, a night on time gives 50.0 and a missed one 25.0 (T-D7-23 c). *Used and proposed for OD1:* "What the user did and typed on one day is taken in the order of its time."
-- **O2 Words older than the memory.** The user contradicts something on DAY(3) and makes the memory on DAY(5). On time there is no memory to contradict; after missed nights PT4 takes 25 (T-D7-12 k, T-D7-23 d). *Used and proposed for PT4:* "Words typed before the memory was made count nothing."
-- **O3 Strikes of old tasks.** PT1 says that an old task gives a memory "nothing". *Used:* no strike either (T-D7-13 d).
-- **O4 `from` after ST6.** *Used:* the day the words were typed, but never before the last ended day, so DAY(20) for words of today (T-D7-48 c).
-- **O5 A cause found late** (D4 R5's call waits for budget) moves blame to a later day too, as a late label does (T-D7-09 d). *Proposed for OD4:* name it with the other three.
-
 ## Answered
 
 The planner settled all 28 questions on 22 Dec 2026. The rules are in the spec; one line each here.
@@ -986,3 +976,8 @@ The planner settled all 28 questions on 22 Dec 2026. The rules are in the spec; 
 - **Q26** An accepted outside rewording also writes `placedByUser` (US2).
 - **Q27** After a restore at 50 or more the day costs decay as usual (US2).
 - **Q28** An empty index that tonight's operations use stays (NU3).
+- **O1** What the user did and typed on one day is taken in the order of time (OD1).
+- **O2** Words typed before the memory was made count nothing (PT4).
+- **O3** Tasks from before the memory's first day write no strike (PT1).
+- **O4** After ST6 `from` is the day the words were typed, never before the last ended day (ST6).
+- **O5** OD4 names causes found late too.
