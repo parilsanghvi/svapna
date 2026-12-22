@@ -181,7 +181,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
   - **What passes.** Only `Present` (GR6): the path, and the symbol when given, exist at the recorded commit.
   - **What blocks.** Any other result is `codeRefNotFound { path, index, result }`. `Unchecked` blocks too, and a new ref with no result at all counts as not checked (M2-P1 (a), Paril 19 Dec). A new ref that fails CR1 to CR4, TX or SZ gets only that problem, never `codeRefNotFound` as well.
   - **An untouched ref never blocks,** whatever its state (A11). ST reports it.
-- **CR6 Gathering** (P-S16). `new_refs(changes, base, values) -> Vec<(ProjectId, CodeRef)>` names the refs a write must check. It leaves out a new ref whose `path`, `symbol` or `branch` holds a redaction value or SE4's marker. Such a ref gets no result, and the checker reports it as `secret` only (CR5's rule). It also returns only refs that pass GR11's rules; the checker reports the others under their own codes. The caller passes them to GR6 before calling `write` or `acknowledge`, while holding no memory lock. If the base moved meanwhile, M1 refuses the write (`staleBase`, `staleAcknowledge`), so results never apply to the wrong tree.
+- **CR6 Gathering** (P-S16). `new_refs(changes, base, values) -> Vec<(ProjectId, CodeRef)>` names the refs a write must check. It leaves out a new ref whose `path`, `symbol` or `branch` holds a redaction value or SE4's marker. Such a ref gets no result, and the checker reports it as `secret` only (CR5's rule). It also returns only refs that pass GR11's rules, that name no secret file (CR2) and that sit in a node with at most SZ1's number of refs; the checker reports the others under their own codes. The caller passes them to GR6 before calling `write` or `acknowledge`, while holding no memory lock. If the base moved meanwhile, M1 refuses the write (`staleBase`, `staleAcknowledge`), so results never apply to the wrong tree.
 - **CR7 When the user is stuck.** A restore or an edit can fail CR5 because the commit has gone or the folder is missing. Removing that ref always clears it. What the app offers is M4's and M5's.
 
 ## The resolver (GR), PR2
@@ -205,7 +205,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
   | V6 | `rev-parse --verify -q --end-of-options HEAD^{commit}` | none | GR8 |
 
   **What git prints is checked before use.**
-  - V3's answer is used only if it is one line of the form `refs/remotes/origin/<name>`, where `<name>` passes CR3's branch rule and passes `check_text(name, Line)`. Anything else counts as no `origin/HEAD`, and ST2 goes on to `main`.
+  - V3's answer is used only if it is one line of the form `refs/remotes/origin/<name>`, where `<name>` passes CR3's branch rule and passes `check_text(name, Line)`. Anything else, and a V3 that fails because git refuses the name, counts as no `origin/HEAD`, and ST2 goes on to `main`.
   - V5's answer gives a branch only if it is one line `refs/heads/<name>` and `<name>` passes CR3's branch rule and SZ1's limit, and passes `check_text(name, Line)`. Anything else is treated as a detached HEAD: no branch. `RefState.tip` therefore never carries a name that fails the text rule.
   - V6's answer must be 40 or 64 lowercase hex characters. An id in V1's answers must equal the id asked for (GR5). An answer line in V1 whose id isn't 40 or 64 lowercase hex characters makes the refs that line answers `Unchecked { gitFailed }` (TQ21).
   - V4's answer lines count only when they equal a name that was asked. `for-each-ref` also lists refs below a name (`refs/heads/a` matches `refs/heads/a/b`); those lines are ignored.
@@ -236,7 +236,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
 - **GR8 The current position.** `head(checkout) -> Head { branch?, commit }` fills in a new code ref (deep dive section 8; P-S6).
   - V5 gives the branch. Exit 1 means a detached HEAD, so there is no branch (Q11).
   - V6 gives the commit. Exit 1 means there are no commits yet, so no code ref can be made: `noCommits`.
-  - For V5 and V6, exit 1 with nothing on stderr means what this rule says. Any other failure is `gitFailed`.
+  - For V5 and V6, exit 1 with nothing on stderr means what this rule says. Any other failure is `gitFailed`. That includes V5 when HEAD names a branch git itself refuses.
 - **GR9 Symbols are text** (Q10 (a)). A match is the exact text as a whole word, as `git grep -F -w` defines it.
   - A symbol that ends in punctuation may not match: `foo(` isn't found in `foo(1)`, but `foo` is.
   - Nothing matches in a UTF-16 file or through a symbolic link.
@@ -264,7 +264,7 @@ CR1 to CR4 are pure and in PR1. CR5 to CR7 are in PR2.
 
   - One V4 call, against the default tip's id, lists the merged branches. "Merged" means the branch's tip is an ancestor of the default tip.
   - A squash merge doesn't look merged to git. Such a ref is checked at its own branch until that branch is deleted.
-  - A branch whose tip isn't a commit in this checkout counts as deleted.
+  - A branch whose tip isn't a commit in this checkout counts as deleted. So does one whose name git could only read as `git describe` output (`<text>-g<start of the commit's id>`).
   - A local `main` that is behind `origin/main` counts as merged, so the newer tip is used.
 - **ST4 The whole project's check** (P-K3). `check_project(project, checkout, commit, refs, cancel) -> Vec<RefState>`, where `commit` is the memory commit the refs came from. One V1 call asks for every recorded commit, every path at its recorded commit, and every path at its tip. With ST2 and ST3, a whole project takes at most 4 git processes and no symbol search.
 - **ST5 Symbols** (P-K3).
