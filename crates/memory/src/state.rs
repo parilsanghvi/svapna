@@ -298,6 +298,17 @@ impl StateCell {
         inner.enter(RepoState::of(LiveRef::Absent, None));
     }
 
+    /// Forgets the memory that was only partly set aside (B5).
+    pub(crate) fn lost(&self) {
+        self.change(|inner| {
+            inner.pending = None;
+            inner.known = (LiveRef::Absent, None);
+            inner.enter(RepoState::Unavailable {
+                reason: UnavailableReason::IoFailed,
+            });
+        });
+    }
+
     /// Ends the start steps with the state they left.
     pub(crate) fn started(&self) {
         self.change(|inner| inner.starting = false);
@@ -401,6 +412,27 @@ impl StateCell {
             }
         });
         MemoryError::Unavailable { reason: kept }
+    }
+
+    /// Makes memory unavailable for a broken object below `commit`; `None`, with no change, when that isn't the trusted commit now (MR23).
+    pub(crate) fn corrupt(&self, commit: CommitId) -> Option<MemoryError> {
+        let mut found = None;
+        self.change(|inner| {
+            let trusted = match &inner.state {
+                RepoState::Ok { live } => Some(*live),
+                RepoState::Held { last, .. } => *last,
+                RepoState::Unavailable { reason } => {
+                    found = Some(reason.clone());
+                    return;
+                }
+            };
+            if trusted == Some(commit) {
+                let reason = UnavailableReason::CorruptObject;
+                found = Some(reason.clone());
+                inner.enter(RepoState::Unavailable { reason });
+            }
+        });
+        found.map(|reason| MemoryError::Unavailable { reason })
     }
 
     /// Takes a failed Memory-mode call: a missing or old git or a failed guard makes memory unavailable (G5, G9).

@@ -137,8 +137,16 @@ impl Trailers {
     }
 }
 
+/// Each scope once, in the order its trailers have (C2).
+pub(crate) fn in_order<'a>(scopes: impl Iterator<Item = &'a Scope>) -> Vec<Scope> {
+    let mut scopes: Vec<_> = scopes.collect();
+    scopes.sort_by_key(|scope| scope_word(scope));
+    scopes.dedup();
+    scopes.into_iter().cloned().collect()
+}
+
 /// How a scope is named in a trailer, which is also how scopes are ordered (C2).
-pub(crate) fn scope_word(scope: &Scope) -> &str {
+fn scope_word(scope: &Scope) -> &str {
     match scope {
         Scope::User => "user",
         Scope::Project(id) => id.as_str(),

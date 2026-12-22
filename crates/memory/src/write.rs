@@ -12,12 +12,12 @@ use svapna_store::memory_state::Pending;
 use crate::check::{View, WriteInputs};
 use crate::error::MemoryError;
 use crate::ids::{CommitId, Hash};
-use crate::layout::{MemoryPath, PathKind, Scope, ZERO_ID};
+use crate::layout::{MemoryPath, PathKind, ZERO_ID};
 use crate::operation::{Held, Step, TempFolder, odd, printed_id};
 use crate::read::Tree;
 use crate::repo::MemoryRepo;
 use crate::state::{LiveRef, RepoState};
-use crate::trailers::{Action, Actor, Trailers, scope_word};
+use crate::trailers::{Action, Actor, Trailers, in_order};
 
 /// The most changes one write may have (W1).
 pub const MAX_CHANGES: usize = 1000;
@@ -94,10 +94,10 @@ impl Held<'_> {
     ) -> Result<CommitId, MemoryError> {
         let reader = &self.core.reader;
         self.at_live(base)?;
-        let before = reader.trusted_tree(base, &self.hold)?;
+        let before = reader.trusted_tree(base, &self.under())?;
         let before = &before.whole()?.files;
         let trailers = described(changes, trailers)?;
-        let mut after = View::new(before.clone(), self.trusted());
+        let mut after = View::new(before.clone(), self.trusted(base));
         for change in changes {
             match change {
                 Change::Put { path, bytes } => after.put(path, bytes),
@@ -117,7 +117,7 @@ impl Held<'_> {
         for (path, _) in changes.iter().filter_map(Change::put) {
             after.parse(path)?;
         }
-        let old = View::new(before.clone(), self.trusted());
+        let old = View::new(before.clone(), self.trusted(base));
         let problems =
             self.core
                 .hook
@@ -142,15 +142,10 @@ impl Held<'_> {
 
     /// Refuses unless memory is ok, `live` is where svapna left it, and `base` is that commit (W4 steps 2 to 4).
     fn at_live(&self, base: CommitId) -> Result<(), MemoryError> {
-        let state = &self.core.reader.state;
-        let last = match state.get() {
-            RepoState::Ok { live } => live,
-            RepoState::Held { live, last } => return Err(MemoryError::Held { live, last }),
-            RepoState::Unavailable { reason } => return Err(MemoryError::Unavailable { reason }),
-        };
-        let live = self.live()?;
-        let last = self.settle(live, Some(last));
-        state.set(RepoState::of(live, last));
+        if let RepoState::Held { live, last } = self.core.reader.state.get() {
+            return Err(MemoryError::Held { live, last });
+        }
+        let (live, last) = self.look()?;
         match live {
             LiveRef::At(live) if last == Some(live) => {
                 if base == live {
@@ -227,9 +222,9 @@ impl Held<'_> {
 
     /// Reads the commit from the repo and compares it with what was checked (W4 step 10).
     fn read_back(&self, id: CommitId, base: CommitId, after: &View<'_>) -> Result<(), MemoryError> {
-        let subject = self.untried();
-        let commit = subject.commit(id)?;
-        let tree = subject.tree(id)?;
+        let subject = self.untried(id);
+        let commit = subject.commit()?;
+        let tree = subject.tree()?;
         let whole = Tree {
             files: after.files.clone(),
             ..Tree::default()
@@ -239,10 +234,6 @@ impl Held<'_> {
         }
         self.core.reader.keep(id, tree);
         Ok(())
-    }
-
-    fn run(&self, call: GuardedCall<'_>) -> Result<svapna_store::git::run::Out, MemoryError> {
-        self.git(call).map_err(|e| self.core.reader.git_failed(e))
     }
 }
 
@@ -262,10 +253,7 @@ fn described(changes: &[Change], mut trailers: Trailers) -> Result<Trailers, Mem
     if paths.len() < changes.len() {
         return invalid("a path is changed twice");
     }
-    let scopes: BTreeSet<_> = paths.iter().map(|path| path.scope()).collect();
-    let mut scopes: Vec<Scope> = scopes.into_iter().cloned().collect();
-    scopes.sort_by(|a, b| scope_word(a).cmp(scope_word(b)));
-    trailers.scopes = scopes;
+    trailers.scopes = in_order(paths.iter().map(|path| path.scope()));
     let nodes: BTreeSet<_> = paths
         .iter()
         .filter(|path| matches!(path.kind(), PathKind::Node | PathKind::Bench))

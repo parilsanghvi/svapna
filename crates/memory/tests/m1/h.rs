@@ -5,7 +5,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
@@ -18,6 +18,8 @@ use svapna_store::layout::{MEMORY_CONFIG, MEMORY_HEAD};
 use svapna_store::{Clock, GitLocatorInputs, locate_git};
 use svapna_winsys::fsinfo::entry_info;
 use svapna_winsys::launch::process_exe_names;
+use tracing::Dispatch;
+use tracing::subscriber::NoSubscriber;
 
 use crate::nodes::*;
 
@@ -932,8 +934,12 @@ pub fn end_process(pid: u32) {
     });
 }
 
+// With one dispatcher alive, another thread's first use of a log line would turn that line off for all.
+static SECOND: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(NoSubscriber::default()));
+
 /// The lines `f` logs on this thread.
 pub fn log_lines<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
+    LazyLock::force(&SECOND);
     let lines = Lines::default();
     let out = tracing::subscriber::with_default(lines.clone(), f);
     let got = lines.0.lock().expect("lines").clone();

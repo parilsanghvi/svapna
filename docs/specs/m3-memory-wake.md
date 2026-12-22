@@ -203,10 +203,10 @@ With no memory stored, an agent call is byte-identical to one without this packa
 - **UH2 Unavailable at task open** (R12). The slot is left out. The tools are declared only by TD1's second condition. `notReady` behaves the same.
 - **UH3 One fixed answer.** While the task has no readable memory, both tools answer `svapna's memory is not available right now. Carry on without it.` and nothing else, whatever M1's reason. Both tools end `ok` with this answer: the fault isn't the model's. So it never counts for K2 and never blocks a `finish_task`. The record keeps `refused: "unavailable"`. It isn't a successful open for MA2, MO4 or TD7: RC1's `opened` is absent. No note line is added and no note is kept. The display lines are `memory_open <id>` and `memory_applied: not available`. `memory_applied` keeps that reason for each id. A read that passes PN4's bound gets this answer too. A task whose state is `held` with no commit has empty memory instead: MO5 and MA4 apply.
 - **UH4 Lost mid-task.** If M1 turns `unavailable` while a task runs, the next memory call gets UH3's answer. The slot already in the run's instructions stays until that run ends. A later run that can't read the pin leaves the slot out, and `offered` still decides the declarations. `memory_applied` refuses too, even for ids already shown (R12). The open is still on record.
-- **UH5 A pinned object fails its re-hash** (M1 E2). Its bytes are never used: not shown, not logged, not kept. M1 goes `unavailable { corruptObject }`. At task open, the task opens as `unavailable`; mid-task, UH4 applies. This holds below any commit a task record pins, even one that is no longer `live` or `last` (IF1).
-- **UH6 Recovery.** When M1 is readable again after `recheck()`, a running task's tools work again at the same pin. A task that opened with no pin stays without memory to its end. This doesn't apply after UH8: that pin never comes back.
+- **UH5 A pinned object fails its re-hash** (M1 E2). Its bytes are never used: not shown, not logged, not kept. If the pin is M1's trusted commit, M1 goes `unavailable { corruptObject }`: at task open, the task opens as `unavailable`; mid-task, UH4 applies. If the pin is an older commit, the read returns `unreadable`, and UH8 applies (M1 MR23).
+- **UH6 Recovery.** When M1 is readable again after `recheck()`, a running task's tools work again at the same pin. A task that opened with no pin stays without memory to its end. After UH8 the pin is read again at each call; a pin from before a fresh start never comes back.
 - **UH7 Git missing or too old** (P-S8) is `unavailable` with that reason. The agent's side is the same as for any other.
-- **UH8 A pin that can't be read** (M1 B7). When a read at the pinned commit returns `unreadable`, the task has no readable memory: UH3's answer, and a later run leaves the slot out (UH4). M1's state doesn't change, and the record's reason is `unavailable`. The next task pins the new memory. This is what an open task meets after the user starts memory fresh.
+- **UH8 A pin that can't be read** (M1 B7). When a read at the pinned commit returns `unreadable`, the task has no readable memory: UH3's answer, and a later run leaves the slot out (UH4). M1's state doesn't change, and the record's reason is `unavailable`. The next task pins the new memory. This is what an open task meets after the user starts memory fresh, or when an object below an older pin is broken.
 
 ## Data safety (DS), PR1 and PR2
 
@@ -260,7 +260,7 @@ With no memory stored, an agent call is byte-identical to one without this packa
 ## Interfaces (IF)
 
 - **IF1 From M1:** `check_live()`, `read_tree(commit)`, `read_node(commit, scope, id)`, `NodeId`, `NodeFile`, the states `ok`, `held` and `unavailable`, and the read error `unreadable`. Two things M3 relies on:
-  - a commit pinned by a task record follows M1 E2's trusted rule for everything below it; if the commit itself is missing, M1 B7 applies (UH8);
+  - a read at the pinned commit follows M1 E2: `corruptObject` when the pin is the trusted commit, `unreadable` when it is any other, a missing one included (UH5, UH8);
   - a requirement on M1, for its I3: "Every read and `check_live()` takes a deadline and can be given up without harming the reader. A deadline of zero answers at once or returns `notNow`."
 
   Any failed read at the pin maps to UH3, whatever M1's error.

@@ -29,7 +29,7 @@ const MAX_PACKED: usize = 1024 * 1024;
 
 /// What the ref files say, before the commit is looked at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Named {
+pub(crate) enum Named {
     Id(Hash),
     Absent,
     Foreign,
@@ -78,7 +78,7 @@ impl MemoryReader {
     }
 
     /// `live` under the caller's hold; `None` when that is shared and `config` has to be written first.
-    pub(super) fn live_under(
+    pub(crate) fn live_under(
         &self,
         hold: &Hold,
         deadline: Instant,
@@ -94,7 +94,7 @@ impl MemoryReader {
         } else {
             Stance::Outside
         };
-        let mut job = Job::new(self, stance, deadline).holding(hold.clone());
+        let mut job = Job::new(self, id, stance, deadline).holding(Some(hold.clone()));
         // A commit already read whole costs one request, to see that it is still there.
         let known = *locked(&self.live_read) == Some(id);
         let read = if known {
@@ -115,8 +115,13 @@ impl MemoryReader {
     }
 }
 
+/// Where git keeps `live` when it isn't packed.
+pub(crate) fn loose_live(repo: &Path) -> PathBuf {
+    LIVE_REF.split('/').fold(repo.to_owned(), |p, n| p.join(n))
+}
+
 /// Reads the ref files, again after a sharing violation or an absent ref.
-fn named(repo: &Path, deadline: Instant) -> Result<Named, MemoryError> {
+pub(super) fn named(repo: &Path, deadline: Instant) -> Result<Named, MemoryError> {
     let mut tries = 0;
     loop {
         let found = ref_files(repo);
@@ -137,7 +142,7 @@ fn named(repo: &Path, deadline: Instant) -> Result<Named, MemoryError> {
 
 /// The loose file, or the packed one when that is absent.
 fn ref_files(repo: &Path) -> Result<Named, (PathBuf, io::Error)> {
-    let loose = LIVE_REF.split('/').fold(repo.to_owned(), |p, n| p.join(n));
+    let loose = loose_live(repo);
     match read_file(&loose, LOOSE_LEN) {
         Ok(Contents::Absent) => {}
         Ok(Contents::NotAFile) => return Ok(Named::Foreign),
