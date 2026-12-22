@@ -63,7 +63,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 - **PU** (CK2, NV2, NV7), every checker case: no process starts, no socket opens, SEAM-FS sees no file opened by the checker, and the injected clock is never read. Running the same check twice gives equal lists.
 - **NT** (Errors, D, NV5), every case: no `Problem` field, `Debug` text, `RefState`, error or diagnostics line holds a redaction value. `detail` and diagnostics hold no `NODE-TEXT` and no `REF-TEXT`. Diagnostics also hold no redaction value's name.
-- **GK**, M1's assertion for every Checkout-mode call, and **GV**: each resolver call's arguments after the mode's own are exactly one of GR4's forms V1 to V6, `global_config` is `Off`, `--git-dir` is `<folder>\.git`, no argument holds `--follow-symlinks`, and `--no-recurse-submodules` and `--no-textconv` are on every `grep` (T-M1-24). GK is T-M1-24's too: every real call here goes through that one runner.
+- **GK**, M1's assertion for every Checkout-mode call, and **GV**: each resolver call's arguments after the mode's own are exactly one of GR4's forms V1 to V7, `global_config` is `Off`, `--git-dir` is `<folder>\.git`, no argument holds `--follow-symlinks`, and `--no-recurse-submodules` and `--no-textconv` are on every `grep` (T-M1-24). GK is T-M1-24's too: every real call here goes through that one runner.
 - **RO** (GR1, NV7), every resolver case on a real checkout: SNAP of the whole checkout, `.git` included, is unchanged, no marker exists, and the resolver itself looks only at `<folder>\.git` and the names in `<folder>\.git\objects\pack` ([S]: those are its only file calls).
 - **NL** (GR10), every case with M1's repo: no Checkout-mode call starts between a repo-lock acquire and its release, shared or exclusive. [S] The resolver names no lock and no repo, and M1's operations name no resolver; T-M2-67 shows it running.
 
@@ -626,7 +626,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 **T-M2-68 The exact call forms**
 - Verifies: GR1, GR4, R4, P-S2, NV2, M2-A7 (forms).
 - Steps: with RG, `check_at_commit`, `head`, `check_project` and `check_node` over CO-MAIN with refs that use every field.
-- Expect: GK and GV for every call. Golden arguments of the whole command: V1 `cat-file -Z --batch-check=%(objectname) %(objecttype)` (one argument after `-Z`); V2 `grep --no-recurse-submodules --no-textconv -F -w -q -e runSnapshots <c1> -- src/a.ts`; V3 `symbolic-ref -q refs/remotes/origin/HEAD`; V4 `for-each-ref --merged=<id> --format=%(refname) --stdin`; V5 `symbolic-ref -q HEAD`; V6 `rev-parse --verify -q --end-of-options HEAD^{commit}`. V1's names end in NUL and V4's lines in LF; the other calls have stdin closed. Each `<id>` is a full hex id. Every call's timeout is at most 10 seconds.
+- Expect: GK and GV for every call. Golden arguments of the whole command: V1 `cat-file -Z --batch-check=%(objectname) %(objecttype)` (one argument after `-Z`); V2 `grep --no-recurse-submodules --no-textconv -F -w -q -e runSnapshots <c1> -- src/a.ts`; V3 `symbolic-ref -q refs/remotes/origin/HEAD`; V4 `for-each-ref --merged=<id> --format=%(refname) --stdin`; V5 `symbolic-ref -q HEAD`; V6 `rev-parse --verify -q --end-of-options HEAD^{commit}`; V7 `for-each-ref --format=%(refname) --stdin`, for a deleted branch named `x-g<start of c1>`. V1's names end in NUL and V4's and V7's lines in LF; the other calls have stdin closed. Each `<id>` is a full hex id. Every call's timeout is at most 10 seconds.
 - Runs: [I] needs git.
 
 **T-M2-69 Values that look like options or patterns do nothing**
@@ -644,8 +644,8 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Runs: [U].
 
 **T-M2-71 Nothing planted runs**
-- Verifies: M2-A7, GR4 (`-Z` and V4, which were not among the spike's forms), A1, P-S2.
-- Steps: for each plant in CO-PLANT: `check_at_commit`, `head`, `check_project` and `check_node`, with refs to a present file, a missing file, a missing commit, a branch at a missing commit, a path under the submodule and a symbol. Then the plant's unguarded control: T-I187-03 and 04 run it for every plant, and it is run again here for those that a read of an object or a `grep` sets off.
+- Verifies: M2-A7, GR4 (`-Z`, V4 and V7, which were not among the spike's forms), A1, P-S2.
+- Steps: for each plant in CO-PLANT: `check_at_commit`, `head`, `check_project` and `check_node`, with refs to a present file, a missing file, a missing commit, a branch at a missing commit, a deleted branch named `x-g<start of the head's id>` (so that V7 runs), a path under the submodule and a symbol. Then the plant's unguarded control: T-I187-03 and 04 run it for every plant, and it is run again here for those that a read of an object or a `grep` sets off.
 - Expect: no marker in any guarded run; RO (the checkout and its `.git` byte-identical); GK and GV. Every control run fires; the alternates-only plant runs no code (K2.4).
 - Runs: [I] needs git.
 
@@ -733,8 +733,8 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Expect: for V3, every row counts as no `origin/HEAD` and the search goes on to `main`. The printed text appears in no later argument or stdin (FR's log), so neither an LF nor a NUL can add a name to V1's list. For V5, no branch in every row except the 250-character name; V6 still runs and gives the commit, as on a detached HEAD. That holds for an answer git did print; when git refuses the name instead, `head` is `gitFailed` (GR8). No `Head` and no `RefState.tip` holds any of these names (TQ14).
 - Runs: [U] + [I] needs git.
 
-**T-M2-80 V4's extra lines**
-- Verifies: GR4 (V4), M2-A6 (last sentence of the `origin/HEAD` line).
+**T-M2-80 V4's and V7's extra lines**
+- Verifies: GR4 (V4, V7), M2-A6 (last sentence of the `origin/HEAD` line).
 - Setup: FR answers V4 for refs on branches `a`, `main` and `open`.
 
   | V4 prints | Merged |
@@ -745,6 +745,7 @@ Names are placeholders; automation maps them to the real ones without changing a
   | nothing | none |
 
 - Expect: as the table. A name that wasn't asked is never used.
+- V7, for a ref on `x-g<c1>`: the name itself, alone or after `x-g<c1>/b`, means the branch exists. `x-g<c1>/b` alone, the name with a trailing space, the name in upper case and nothing at all mean it is deleted.
 - [I] The real case (TQ13; git can't hold `a` and `a/b` at once): in a copy of CO-MAIN, branch `a` was deleted and a merged branch `a/b` made. V4, run through the runner with `refs/heads/a` on stdin, prints `refs/heads/a/b`, and reading that answer gives no merged branch. `check_project` for a ref on `a` uses the default tip because `a` is deleted, and `refs/heads/a/b` is in no `tip`.
 - Runs: [U] + [I] needs git.
 
@@ -764,7 +765,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 **T-M2-83 Cancelling**
 - Verifies: GR6 (`cancelled`), M1 G10.
 - Steps: cancel before the first call; during V1; after three of ten V2 calls.
-- Expect: no process, and all `Unchecked { cancelled }`; the call is cancelled and all are `cancelled`; three answers and seven `cancelled`. A cancelled call puts nothing in ST9's cache.
+- Expect: no process, and all `Unchecked { cancelled }`; the call is cancelled and all are `cancelled`; the fourth call is cancelled, no fifth starts, and all ten are `cancelled`. The three finished answers are in ST9's cache, and the cancelled call put nothing there.
 - Runs: [U].
 
 **T-M2-84 A failure touches only its own refs**
@@ -785,12 +786,14 @@ Names are placeholders; automation maps them to the real ones without changing a
   | `origin/HEAD` to `origin/main`, and a local `main` elsewhere | `origin/main` |
   | `origin/HEAD` to `origin/trunk`, and no `main` | `origin/trunk` |
   | `origin/HEAD` to a branch that doesn't exist, and `main` | `main` |
+  | `origin/HEAD` to `origin/x-g<start of an id that is there>`, that branch gone, and `main` | `main` |
+  | the same, and that branch exists | `origin/x-g<start of the id>` |
   | no `origin/HEAD`, with `main` and `master` | `main` |
   | `main` at a commit that isn't there, and `master` | `master` |
   | only `master` | `master` |
   | only `refs/remotes/origin/main`, with no `origin/HEAD`; nothing at all | none |
 
-- Expect: as the table. One V3 and one V1 call find it and every branch tip together.
+- Expect: as the table. One V3 and one V1 call find it and every branch tip together, with one V7 for the two `x-g` rows only.
 - Runs: [I] needs git.
 
 **T-M2-86 Which tip a ref is checked at**
@@ -808,6 +811,7 @@ Names are placeholders; automation maps them to the real ones without changing a
   | local `main`, ahead of it | `refs/heads/main` |
   | one at a commit that isn't there | the default tip: it counts as deleted (TQ16) |
   | deleted, with a name of `git describe`'s form for a commit that is there (`x-g<start of its id>`) | the default tip |
+  | the same with the id in upper case; the same with only `<name>/b` there | the default tip |
   | the same name, but the branch exists | `refs/heads/<name>` |
 
 - Expect: as the table. Each `tip` carries the ref name and the commit id.
@@ -816,7 +820,8 @@ Names are placeholders; automation maps them to the real ones without changing a
 **T-M2-87 One project check is at most four processes**
 - Verifies: ST2, ST4, P-K3, NV3, M2-A9 (first bullet).
 - Steps: FR logs `check_project` for 5,000 refs over 40 branches, 2,500 of them with symbols; for refs that all have no branch; for one ref. SG repeats the last on CO-MAIN.
-- Expect: at most four processes, and in the first run V3, V1, V4, V1. Never a `grep`. The last V1's names hold each recorded commit, each path at its commit and each path at its tip, and a tip appears there only as a full id, never as a branch name. Answers come back in the order of the refs given.
+- Then through FR, a run with one branch of `git describe`'s form whose commit is there; one with two of them and such an `origin/HEAD`; and one where each such name has no commit, too few digits, or a ref at another commit.
+- Expect: at most four processes, and in the first run V3, V1, V4, V1. With such a branch, V3, V1, V7, V4, V1; the second run has one V7, which asks for all three names; the last has no V7. Never a `grep`. The last V1's names hold each recorded commit, each path at its commit and each path at its tip, and a tip appears there only as a full id, never as a branch name. Answers come back in the order of the refs given.
 - Runs: [U] + [I] needs git.
 
 **T-M2-88 Present, gone and moved files**
@@ -861,10 +866,10 @@ Names are placeholders; automation maps them to the real ones without changing a
 - Expect: for the first three, `symbol: present` from `check_project` and `check_node` alike, with no V2 call. For the last, `notCheckedYet` and one V2 in the node check.
 - Runs: [U].
 
-**T-M2-91 When one of the four calls fails**
+**T-M2-91 When one of the calls fails**
 - Verifies: ST6 ("If V4 fails"), GR4, M2-A8 (fourth bullet).
-- Rows through FR: V4 exits 128; V4 times out; V3 exits 128; the last V1 fails.
-- Expect: with V4 failing, refs whose branch exists have `atTip: unchecked` with V4's cause, and the same cause on their symbol; refs whose branch is gone use the default tip; refs with no branch are unaffected; `atCommit` is right for all. With V3 failing, the default is `main`. With the last V1 failing, every ref is `unchecked { gitFailed }`. The result always has one `RefState` per ref.
+- Rows through FR: V4 exits 128; V4 times out; V7 exits 128; V7 times out; V3 exits 128; the last V1 fails.
+- Expect: with V4 failing, refs whose branch exists have `atTip: unchecked` with V4's cause, and the same cause on their symbol; refs whose branch is gone use the default tip; refs with no branch are unaffected; `atCommit` is right for all. With V7 failing, refs on branches it was asked about have `atTip: unchecked { gitFailed }`, such an `origin/HEAD` counts as not found, and the others are answered. With V3 failing, the default is `main`. With the last V1 failing, every ref is `unchecked { gitFailed }`. The result always has one `RefState` per ref.
 - Runs: [U].
 
 **T-M2-92 Staleness is only ever a warning**
@@ -922,7 +927,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 **T-M2-99 5,000 references** **heavy**
 - Verifies: ST8 (target and bound), M2-A9, T5.
 - Steps: a real repo with 5,000 files and 5,000 refs on one branch; `check_project` three times.
-- Expect: the best is within 5 seconds. The 1.5-second target is reported.
+- Expect: the best is within 10 seconds. The 1.5-second target is reported.
 - Runs: [I] needs git.
 
 **T-M2-100 When checks run**

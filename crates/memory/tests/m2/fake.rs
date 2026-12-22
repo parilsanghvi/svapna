@@ -19,7 +19,7 @@ use crate::h::{far, wait_until};
 pub const ORIGIN_HEAD: &str = "refs/remotes/origin/HEAD";
 pub const MAIN: &str = "refs/heads/main";
 
-/// GR4's six calls.
+/// GR4's seven calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Form {
     V1,
@@ -28,6 +28,7 @@ pub enum Form {
     V4,
     V5,
     V6,
+    V7,
 }
 
 /// Whether this is a full id as git prints it.
@@ -65,6 +66,11 @@ fn form(args: &[&str], stdin: Option<&[u8]>) -> Option<Form> {
             ],
             None,
         ) => Some(Form::V6),
+        (["for-each-ref", "--format=%(refname)", "--stdin"], Some(names))
+            if names.ends_with(b"\n") =>
+        {
+            Some(Form::V7)
+        }
         _ => None,
     }
 }
@@ -83,7 +89,7 @@ pub struct Call {
 }
 
 impl Call {
-    /// The names V1 or the lines V4 were asked for.
+    /// The names V1 or the lines V4 or V7 were asked for.
     pub fn names(&self) -> Vec<String> {
         let text = String::from_utf8(self.stdin.clone()).expect("text");
         let end = if self.form == Form::V1 { '\0' } else { '\n' };
@@ -213,7 +219,8 @@ impl World {
 
     fn look_up(&self, name: &str) -> Option<String> {
         if let Some(name) = name.strip_suffix("^{commit}") {
-            let id = self.refs.get(name).map_or(name, String::as_str);
+            let id = self.refs.get(name).map(String::as_str);
+            let id = id.or_else(|| self.described(name)).unwrap_or(name);
             return self
                 .commits
                 .contains_key(id)
@@ -224,6 +231,15 @@ impl World {
             Thing::File(words) => format!("{} blob", blob_id(words)),
             Thing::Folder => format!("{} tree", c(0xf01d)),
         })
+    }
+
+    /// The one commit git takes a missing ref of `git describe`'s form for.
+    fn described(&self, name: &str) -> Option<&str> {
+        let (_, hex) = name.rsplit_once("-g")?;
+        let hex = hex.to_ascii_lowercase();
+        let mut ids = self.commits.keys().filter(|id| id.starts_with(&hex));
+        let id = ids.next().filter(|_| hex.len() >= 4)?;
+        ids.next().is_none().then_some(id)
     }
 
     /// V1's whole answer.
@@ -257,6 +273,20 @@ impl World {
             Form::V6 => {
                 let head = self.head.as_ref().and_then(|name| self.refs.get(name));
                 line_or_1(head.map(String::as_str))
+            }
+            Form::V7 => {
+                let asked = call.names();
+                let below = |name: &String, asked: &String| {
+                    let rest = name.strip_prefix(asked.as_str());
+                    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                };
+                let mut text = String::new();
+                for name in self.refs.keys() {
+                    if asked.iter().any(|asked| below(name, asked)) {
+                        let _ = writeln!(text, "{name}");
+                    }
+                }
+                said(text)
             }
         }
     }

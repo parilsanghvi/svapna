@@ -67,7 +67,9 @@ fn t85_the_default_branch() {
     };
     let lost = "01".repeat(20);
     let trunk = "refs/remotes/origin/trunk";
-    let rows: [(Branches<'_>, Option<(&str, &str)>); 8] = [
+    let described = &*format!("x-g{}", &c1[..7]);
+    let remote = &*format!("refs/remotes/origin/{described}");
+    let rows: [(Branches<'_>, Option<(&str, &str)>); 10] = [
         (
             ("both", &[(ORIGIN_MAIN, c2), (MAIN, c1)], Some("main")),
             Some((ORIGIN_MAIN, c2)),
@@ -76,6 +78,18 @@ fn t85_the_default_branch() {
         (
             ("a missing branch", &[(MAIN, c1)], Some("none")),
             Some((MAIN, c1)),
+        ),
+        (
+            ("one git takes for c1", &[(MAIN, c2)], Some(described)),
+            Some((MAIN, c2)),
+        ),
+        (
+            (
+                "that one, there",
+                &[(remote, c1), (MAIN, c2)],
+                Some(described),
+            ),
+            Some((remote, c1)),
         ),
         (
             ("no origin/HEAD", &[(MAIN, c1), (MASTER, c2)], None),
@@ -115,9 +129,11 @@ fn t85_the_default_branch() {
         };
         assert_eq!(states[0].at_tip, now, "{what}");
         let calls = forms(&desk.git.take());
-        let tips = [Form::V3, Form::V1];
-        assert_eq!(calls[..2], tips, "{what}");
-        assert_eq!(calls[2..], [Form::V1], "{what}: no branch to be merged");
+        let mut form = vec![Form::V3, Form::V1, Form::V1];
+        if head == Some(described) {
+            form.insert(2, Form::V7);
+        }
+        assert_eq!(calls, form, "{what}: no branch to be merged");
     }
 }
 
@@ -134,6 +150,9 @@ fn t86_which_tip_a_ref_is_checked_at() {
     let m = co.commit(MAIN, &[c1, &merged], &[put_text("merged.txt", "x\n")]);
     let tip_of_main = co.commit(MAIN, &[&m], &[put_text("squashed.txt", "x\n")]);
     let described = format!("x-g{}", &c1[..7]);
+    let upper = format!("x-g{}", c1[..7].to_uppercase());
+    let above = format!("above-g{}", &c1[..7]);
+    co.set(&format!("refs/heads/{above}/b"), &open);
     co.raw_ref("refs/heads/lost", &"01".repeat(20));
     let desk = co.desk();
     let ask = Ask {
@@ -150,6 +169,8 @@ fn t86_which_tip_a_ref_is_checked_at() {
         ("never", default),
         ("lost", default),
         (&*described, default),
+        (&*upper, default),
+        (&*above, default),
     ];
     let refs = rows.map(|(branch, _)| on(branch));
     let states = co.read_only(|| ask.project(&refs));
@@ -280,6 +301,85 @@ fn t87_a_project_check_is_at_most_four_processes() {
     ask.project(&refs[..1]);
     let calls = fake.take();
     assert!(calls.len() <= 4 && forms(&calls).iter().all(|form| *form != Form::V2));
+}
+
+#[test]
+fn t87_one_more_process_for_a_name_git_can_misread() {
+    let mut world = symbols_world();
+    let there = format!("there-g{}", c(1));
+    let gone = format!("gone-g{}", c(1));
+    let trunk = format!("refs/remotes/origin/trunk-g{}", c(1));
+    let other = format!("other-g{}", c(2));
+    world.set(&format!("refs/heads/{there}"), &c(1));
+    world.set(&format!("refs/heads/{other}"), &c(1));
+    let fake = Fake::new(world);
+    let (_lab, checkout) = folder("m2-five");
+    let resolver = Resolver::new(fake.clone());
+    let ask = Ask {
+        resolver: &resolver,
+        checkout,
+    };
+    let on = |branch: &str| on_branch(at(&c(1), "same.ts"), branch);
+    let five = [Form::V3, Form::V1, Form::V7, Form::V4, Form::V1];
+    let own = format!("refs/heads/{there}");
+    let states = ask.project(&[on(&there), on("main")]);
+    assert_eq!(tip(&states[0]), Some((&*own, &*c(1))));
+    let calls = fake.take();
+    assert_eq!(forms(&calls), five);
+    assert_eq!(calls[2].names(), [&*own]);
+
+    fake.change(|world| world.origin_head = Some(trunk.clone()));
+    let states = ask.project(&[on(&there), on(&gone), on(&other)]);
+    let of_other = format!("refs/heads/{other}");
+    let default = Some((MAIN, &*c(2)));
+    assert_eq!(tip(&states[0]), Some((&*own, &*c(1))));
+    assert_eq!(tip(&states[1]), default);
+    assert_eq!(tip(&states[2]), Some((&*of_other, &*c(1))));
+    let calls = fake.take();
+    assert_eq!(forms(&calls), five);
+    let asked: BTreeSet<_> = calls[2].names().into_iter().collect();
+    let of_gone = format!("refs/heads/{gone}");
+    assert_eq!(asked, [own, of_gone, trunk].into());
+
+    // Names of the form whose commit isn't there, or whose ref is somewhere else.
+    fake.change(|world| world.origin_head = None);
+    let nowhere = format!("nowhere-g{}", c(9));
+    ask.project(&[on(&other), on(&nowhere), on("x-g1"), on("x-gone")]);
+    let calls = forms(&fake.take());
+    assert_eq!(calls, [Form::V3, Form::V1, Form::V4, Form::V1]);
+}
+
+#[test]
+fn t80_only_names_v7_was_asked_count() {
+    let branch = format!("x-g{}", c(1));
+    let name = format!("refs/heads/{branch}");
+    let mut world = symbols_world();
+    world.set(&name, &c(1));
+    let fake = Fake::new(world);
+    let (_lab, checkout) = folder("m2-v7-lines");
+    let resolver = Resolver::new(fake.clone());
+    let ask = Ask {
+        resolver: &resolver,
+        checkout,
+    };
+    let refs = [on_branch(at(&c(1), "same.ts"), &branch)];
+    let default = (MAIN, &*c(2));
+    let rows = [
+        (format!("{name}\n"), (&*name, &*c(1))),
+        (format!("{name}/b\n{name}\n"), (&*name, &*c(1))),
+        (format!("{name}/b\n"), default),
+        (format!("{name} \n refs/heads/main\n"), default),
+        (format!("{}\n", name.to_uppercase()), default),
+        (String::new(), default),
+    ];
+    for (printed, want) in rows {
+        let text = printed.clone();
+        fake.script(move |call, _| (call.form == Form::V7).then(|| said(&*text)));
+        let states = ask.project(&refs);
+        assert_eq!(tip(&states[0]), Some(want), "{printed:?}");
+        assert_eq!(fake.count(Form::V7), 1);
+        fake.take();
+    }
 }
 
 #[test]
@@ -622,6 +722,46 @@ fn t91_when_v4_fails() {
         assert_eq!(tip(&states[1]), Some((MAIN, &*c(2))));
         assert_eq!((states[2].at_tip, tip(&states[2])), (AtTip::None, None));
         assert_eq!(states[2].symbol, SymbolState::NotCheckedYet);
+    }
+}
+
+#[test]
+fn t91_when_v7_fails() {
+    for timed_out in [false, true] {
+        let there = format!("there-g{}", c(1));
+        let trunk = format!("refs/remotes/origin/trunk-g{}", c(1));
+        let mut world = open_world();
+        world.set(&format!("refs/heads/{there}"), &c(1));
+        world.set(&trunk, &c(1));
+        world.origin_head = Some(trunk);
+        let fake = Fake::new(world);
+        fake.script(move |call, _| {
+            (call.form == Form::V7).then(|| {
+                if timed_out {
+                    Err(GitError::TimedOut)
+                } else {
+                    exit(128, "fatal")
+                }
+            })
+        });
+        let (_lab, checkout) = folder("m2-v7");
+        let resolver = Resolver::new(fake.clone());
+        let ask = Ask {
+            resolver: &resolver,
+            checkout,
+        };
+        let unsure = on_branch(with_symbol(at(&c(1), "changed.ts"), "run"), &there);
+        let [open, gone, plain] = three_refs();
+        let states = ask.project(&[open, unsure, gone, plain]);
+        assert!(states.iter().all(|s| s.at_commit == AtCommit::Present));
+        assert_eq!(tip(&states[0]), Some(("refs/heads/open", &*c(1))));
+        assert_eq!(states[0].at_tip, AtTip::Present);
+        assert_eq!(states[1].at_tip, AtTip::Unchecked(GIT_FAILED));
+        assert_eq!(states[1].symbol, SymbolState::Unchecked(GIT_FAILED));
+        assert_eq!(tip(&states[1]), None);
+        assert_eq!(tip(&states[2]), Some((MAIN, &*c(2))), "not origin's");
+        assert_eq!(states[3].at_tip, AtTip::None);
+        assert_eq!(fake.count(Form::V7), 1);
     }
 }
 

@@ -102,6 +102,14 @@ fn t68_the_exact_call_forms() {
             assert!(tips.contains(&format!("{name}^{{commit}}")), "{tips:?}");
         }
 
+        let described = format!("x-g{}", &c1[..7]);
+        states(&desk, &checkout, &[on_branch(whole.clone(), &described)]);
+        let calls = desk.git.take();
+        assert_eq!(forms(&calls), [Form::V3, Form::V1, Form::V7, Form::V1]);
+        let v7 = ["for-each-ref", "--format=%(refname)", "--stdin"];
+        assert_eq!(calls[2].args, v7);
+        assert_eq!(calls[2].names(), [format!("refs/heads/{described}")]);
+
         node_states(&desk, &checkout, &refs);
         let calls = desk.git.take();
         let want = [Form::V3, Form::V1, Form::V4, Form::V1, Form::V2];
@@ -228,6 +236,7 @@ fn plant_near(fx: &Fx, plant: Plant, name: &str) -> Built {
 fn ask_all(desk: &Desk, built: &Built, ghost: &str) {
     let checkout = Checkout::At(built.path.clone());
     let head = &*built.head;
+    let described = format!("x-g{}", &head[..7]);
     let refs = [
         on_branch(with_symbol(at(head, "src/lib.rs"), "alpha"), "main"),
         with_symbol(at(head, "src/lib.rs"), "alpha"),
@@ -235,6 +244,7 @@ fn ask_all(desk: &Desk, built: &Built, ghost: &str) {
         at(MISSING, "src/lib.rs"),
         on_branch(with_symbol(at(head, "src/lib.rs"), "beta"), ghost),
         at(head, "sub/s.rs"),
+        on_branch(at(head, "src/lib.rs"), &described),
     ];
     let got = at_commit(&desk.resolver, &checkout, &refs);
     assert_eq!(got[..2], [PRESENT; 2]);
@@ -251,7 +261,15 @@ fn ask_all(desk: &Desk, built: &Built, ghost: &str) {
     let mut seen = forms(&desk.git.take());
     seen.sort();
     seen.dedup();
-    let all = [Form::V1, Form::V2, Form::V3, Form::V4, Form::V5, Form::V6];
+    let all = [
+        Form::V1,
+        Form::V2,
+        Form::V3,
+        Form::V4,
+        Form::V5,
+        Form::V6,
+        Form::V7,
+    ];
     assert_eq!(seen, all);
 }
 
