@@ -1099,6 +1099,7 @@ $helperTargets = @{
     'svapna-daemon' = @('stand_in', 'crash_stand_in')
     'svapna-agent' = @('git_spy', 'shell_spy')
     'svapna-winsys' = @('p2_3_spy')
+    'svapna-memory' = @('m1_read_spy')
 }
 
 # C24.18: test targets that read other test files as text, with the folders and files they read; they run when a changed file lies there.

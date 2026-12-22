@@ -1,0 +1,17 @@
++++
+v = 1
+id = "p8d2r7wc"
+title = "NODE-TEXT-10"
+kind = "userPreference"
+scope = "user"
+summary = "NODE-TEXT-11"
+openWhen = "NODE-TEXT-12"
+links = []
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+author = "user"
+created = "2026-12-18T10:00:00Z"
+updated = "2026-12-18T10:00:00Z"
++++

@@ -18,5 +18,16 @@ svapna-store = { path = "../store" }
 svapna-winsys = { path = "../winsys" }
 tracing = "0.1.44"
 
+[dev-dependencies]
+# M1 tests: the spy git's log and rules.
+serde_json = "1.0.157"
+# The reader's process ids, so a test can end one.
+svapna-memory = { path = ".", features = ["test-support"] }
+
+# M1 tests: a copy of this binary named git.exe logs each object the reader asks for, then runs the real git (test-only).
+[[test]]
+name = "m1_read_spy"
+harness = false
+
 [lints]
 workspace = true

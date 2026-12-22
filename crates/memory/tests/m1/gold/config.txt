@@ -1,0 +1,15 @@
+[core]
+	repositoryformatversion = 1
+	bare = true
+	filemode = false
+	symlinks = false
+	ignorecase = false
+	logallrefupdates = false
+	fsmonitor = false
+	hooksPath = NUL
+[extensions]
+	objectformat = sha256
+[gc]
+	auto = 0
+[maintenance]
+	auto = false

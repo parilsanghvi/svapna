@@ -310,7 +310,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
 - **E8 Reading `live`** (M0-K ruling 1). `read_live()` holds the repo lock shared (W3), so it never overlaps one of svapna's own ref updates, `pack-refs` or `gc`. It starts no git process and needs no G5 walk: it runs no code. If svapna's reading ever differed from git's, the write's compare-and-swap, which git does, fails safely.
   1. **Loose file.** It reads `memory.git\refs\heads\live`. If that is a regular file, not a reparse point, holding exactly 64 lowercase hex characters and LF, that is the value.
   2. **Packed.** If the loose file is absent, it reads `packed-refs` (at most 1 MiB) and takes the line `<64 hex> refs/heads/live`. A loose file always wins. A `packed-refs` over 1 MiB, or one that can't be parsed, gives `Foreign` (Z5).
-  3. **Commit.** It asks the session for that id and requires a commit. On `missing`, the session is restarted and asked once more. Still missing, or not a commit: if the id equals `last`, E2's trusted rule applies (`unavailable { corruptObject }`); otherwise the result is `Foreign` (Z3).
+  3. **Commit.** It asks the session for that id and requires a commit. For an id not yet verified this is two requests: the type and size (E5), then the content, which is re-hashed (E2). The last verified id is remembered until the start steps (K) run again; while it is, the check is one request, for the type. A commit over E5's cap is not fetched: the result is `At`, the id is not remembered, and reads of it give `tooLarge`. On `missing`, the session is restarted and asked once more. Still missing, not a commit, or failing the re-hash: if the id equals `last`, E2's trusted rule applies (`unavailable { corruptObject }`); otherwise the result is `Foreign` (Z3, MR24).
 
   Results:
   - `At(commit)`: the value.
@@ -319,7 +319,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
 
   A sharing violation, or `Absent`, is read again up to 3 times, 50 ms apart, before it is believed. If the last read still hits a sharing violation, `read_live()` returns `io` and the state does not change. Inside a write, an acknowledge, a revert or `gc`, the operation is refused with `io` (Z4). `Absent` and `Foreign` are outside changes (`held`), never `unavailable`, except for Z3's case.
 
-  W4 steps 3 and 12, X1, X3, X4, K3, K7 and K8 read `live` through E8. For M3's spec: the task-open check (R9) is `check_live()`, with zero git processes, two file reads and one session request.
+  W4 steps 3 and 12, X1, X3, X4, K3, K7 and K8 read `live` through E8. For M3's spec: the task-open check (R9) is `check_live()`, with zero git processes, at most two file reads, and two session requests the first time a commit is seen, one after that.
 
 ## State and repo states (S), PR3
 
@@ -925,6 +925,10 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 
 - **MR19** A `restore` that removes no tombstone puts exactly one node, or it is `invalidChange`. C2's line stands as MR14 wrote it (M1 tests Q41; W2).
 - **MR20** An entry whose commit can't be read has an id and a `state`, and no time or trailers (M1 tests Q42; E6).
+
+### From the PR2 to PR4 coder's questions (Fable 22 Dec, `fable-m1cd.md`; Paril may veto)
+
+- **MR24** `read_live()` verifies a commit it hasn't seen (size, then content and re-hash): two session requests, then one (E8).
 
 ### Carried from earlier reviews (on Paril's veto list)
 
