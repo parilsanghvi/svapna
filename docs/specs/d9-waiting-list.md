@@ -36,7 +36,7 @@ An item on this list is not a memory (architecture, "nothing enters memory direc
 - **M2 The preferences box.** `project.setPreferences { projectId, spans }` stores the box's text in `<svapna home>\projects\<projectId>.preferences.json` and makes one item of each typed line that isn't empty. The file is written first and keeps each line with its item's id, so a restart can tell a new line from one that was dropped or settled. A pasted line is kept in the box and makes no item; a line that is too long, has a bad character or holds a secret refuses the whole save. `project.preferences { projectId }` gives the box back, spans and origins included. Saving again adds new lines, leaves unchanged ones, and drops the items of lines that are gone. It is free text about how the user likes to work, not part of the onboarding run, and the run never sees it (S19).
 - **M3 `pending.list { projectId }`** gives the items with their state: `waiting`, `lookedAt` (a dream has read it and wants more proof), `beingChecked` (on the bench) or `needsYou` (SL8), and whether the agent sees it.
 - **M4 `pending.drop { itemId }`** takes the item off the list, with its pipeline record when nothing else supports it. It isn't a rejection: the user can say it again, and a dream can still learn it from other chats. Dropping an item that is on the bench removes the item only; the benched memory goes its own way.
-- **M5 Refusals:** `unknownChat`, `unknownProject`, `onboardingChat`, `empty`, `tooLong`, `pasted`, `secret`, `badText`, `listFull`, `secretsUnavailable`, `dreamStateBusy` (D1 `unapplied`), `dreamStateUnavailable`. Dropping an item that is already gone answers as if it had worked.
+- **M5 Refusals:** `unknownChat`, `unknownProject`, `onboardingChat`, `empty`, `tooLong`, `pasted`, `secret`, `badText`, `listFull`, `secretsUnavailable`, `dreamStateBusy` (D1 `unapplied`), `dreamStateUnavailable`. Dropping an item that is already gone answers as if it had worked. A box whose file is damaged or from a newer svapna can't be loaded or saved (`dreamStateUnavailable`), and the file is left as it is.
 - **M6 With dreams off or not answered,** `/remember` still works and the agent sees the item for as long as SL9 allows. The answer carries `dreamsOff: true`, so the app can say that it won't become a memory until dreams are on.
 - **M7 Who may call.** Every method here is refused for a caller inside an agent's job (P2.4 C1). Else the agent could write its own instructions.
 
@@ -65,8 +65,8 @@ The user asked svapna to remember these for this project. Follow them where they
 
 ## Checked against the source (C)
 
-- **C1** At every daemon start, after D1's `recover()`, each item is compared with its sources (S20): the `remembered` record or the preferences file must exist and hold the same typed text, compared as W5 does. A source that can't be read just now keeps the item, and is checked at the next start.
-- **C2** When the source is there and the text differs, the item gets the source's text. When the chat is there without the record, or the preferences file is missing or lacks the line, that source is removed. The next note says how many items went this way, without their text. A damaged or newer preferences file keeps its items. No task opens before this check has run.
+- **C1** At every daemon start each item is compared with its sources (S20): the `remembered` record or the preferences file must exist, name this item's id and hold the same typed text, compared as W5 does. The comparison only reads, so it doesn't wait for D1's `recover()`. No task opens before it is done. An item that doesn't match is hidden at once, and C2 is carried out after `recover()`. A source that can't be read just now keeps the item, and is checked at the next start.
+- **C2** When the source is there and the text differs, the item gets the source's text. When the chat is there without the record, or the preferences file is missing or lacks the line, that source is removed. The next note says how many items went this way, without their text. A damaged or newer preferences file keeps its items.
 - **C3** When the chat was deleted, the item stays, unless the user ticked it in the delete dialog (Q18, D10a). An item forged with the id of a chat that never existed looks the same and is kept; that is inside the risk accepted in Q21.
 - **C4** While the daemon runs, its own copy is the truth.
 
@@ -136,4 +136,4 @@ Fable, 22 Dec 2026, open to Paril's veto.
 - **D9-R3** Items that left don't come back at a restart (E4), and true ones aren't lost by a line put in above or a chat that can't be read (C1).
 - **D9-R4** The same words in another task are a second source (W5).
 
-The test author's 24 questions were settled by the planner the same day, inside these rules. None changes a decision.
+The test author's 26 questions were settled by the planner the same day, inside these rules. None changes a decision.
