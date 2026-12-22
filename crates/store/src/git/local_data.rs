@@ -19,12 +19,11 @@ pub const CHECKOUT_KEYS: [&str; 3] = [
 ];
 
 /// The path settings the harness's own checkout calls use, beside the work tree.
-const HARNESS_KEYS: [&str; 8] = [
+const HARNESS_KEYS: [&str; 7] = [
     "core.attributesfile",
     "extensions.objectstorage",
     "extensions.refstorage",
     "core.excludesfile",
-    "core.hookspath",
     "mailmap.file",
     "diff.orderfile",
     "blame.ignorerevsfile",
