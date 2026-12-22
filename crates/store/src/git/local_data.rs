@@ -98,6 +98,13 @@ pub(super) fn is_named_local(git_dir: &Path, work_tree: &Path) -> bool {
     is_local(git_dir, work_tree, &HARNESS_KEYS)
 }
 
+/// As [`is_local`], for the repo directly in `folder`, somewhere in the checkout `top` (P2.2 N1).
+pub(super) fn is_nested_local(folder: &Path, top: &Path) -> bool {
+    Look::new(&HARNESS_KEYS, false)
+        .all(&folder.join(MARKS[0]), &[folder, top])
+        .is_ok()
+}
+
 /// Whether [`is_local`] holds for every git folder a call run in `folder` may find, from the folder up to its drive's root; `worktrees` adds where the repo says its linked worktrees are (P2.2 G2).
 pub(super) fn is_found_local(folder: &Path, worktrees: bool) -> bool {
     all_found(folder, worktrees).is_ok()
@@ -165,7 +172,7 @@ fn exists(path: &Path) -> Result<bool, Stop> {
     }
 }
 
-fn is_missing(e: &io::Error) -> bool {
+pub(super) fn is_missing(e: &io::Error) -> bool {
     e.raw_os_error().is_some_and(|code| MISSING.contains(&code))
 }
 

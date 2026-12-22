@@ -159,7 +159,15 @@ fn not_ready(reason: ReadOnlyReason) -> &'static str {
 
 /// G1: P2.2 N1's checks again with the operation's git version, plus a bisect in progress and a `.git` that is a file or a link; the checkout's facts when none fails.
 fn checkout_problem(op: &InClone<'_>, top: &Path) -> Result<CheckoutInfo, &'static str> {
-    let info = match check_folder(op.env, Some(&op.git), top, Some(&op.version)) {
+    let checked = check_folder(
+        op.env,
+        Some(&op.git),
+        top,
+        Some(&op.version),
+        op.cancel,
+        op.deadline,
+    );
+    let info = match checked {
         Ok(info) => info,
         Err(ro) => return Err(not_ready(ro.reason)),
     };

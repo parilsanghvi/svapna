@@ -1134,7 +1134,8 @@ pub fn prepare(
 /// # Errors
 /// The reason it would be read-only.
 pub fn clone_check(env: &WorkspaceEnv, folder: &Path) -> Result<(), ReadOnlyReason> {
-    check_folder(env, env.runner().as_ref(), folder, None)
+    let deadline = Instant::now() + WRITE_TIMEOUT;
+    check_folder(env, env.runner().as_ref(), folder, None, None, deadline)
         .map(|_| ())
         .map_err(|ro| ro.reason)
 }
@@ -1185,8 +1186,10 @@ fn prepare_inner(
     let now = rfc3339_utc(store.clock().now());
     let git = env.runner();
     let _ = fs::create_dir_all(svapna_store::layout::no_hooks_dir(&env.home));
-    let info = match check_folder(env, git.as_ref(), folder, None) {
+    let checks_end = Instant::now() + WRITE_TIMEOUT;
+    let info = match check_folder(env, git.as_ref(), folder, None, Some(cancel), checks_end) {
         Ok(info) => info,
+        Err(_) if cancel.is_cancelled() => return Prepared::Cancelled,
         Err(ro) => {
             let mut record =
                 WorkspaceRecord::new(WorkspaceKind::ReadOnly, WorkspaceState::ReadOnly, now);

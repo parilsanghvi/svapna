@@ -3,15 +3,19 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use regex::Regex;
 use svapna_protocol::ReadOnlyReason;
 use svapna_store::GitIdentity;
+use svapna_store::git::nested::check_nested;
+use svapna_store::git::run::Cancel;
 use svapna_winsys::fsinfo;
 
 use super::WorkspaceEnv;
 use super::fsops::{is_within, same_path};
 use super::git::{At, Git, GitFail, parse_version};
+use crate::cancel::CancelToken;
 
 pub use svapna_store::git::run::MIN_GIT_VERSION;
 
@@ -302,11 +306,13 @@ fn names_filter(text: &str, drivers: &HashSet<String>) -> bool {
     })
 }
 
-/// The `filters` check over the base commit's and the working tree's attributes files (N1).
+/// The `filters` check over the base commit's and the working tree's attributes files (N1), the nested repos checked before the first call that lists the working tree.
 fn uses_filters(
     git: &Git,
     info: &CheckoutInfo,
     attribute_paths: &[String],
+    cancel: Option<&CancelToken>,
+    deadline: Instant,
 ) -> Result<bool, GitFail> {
     let top = &info.top_path;
     let drivers = filter_drivers(&info.config);
@@ -321,6 +327,7 @@ fn uses_filters(
             }
         }
     }
+    check_nested(top, cancel.map(|c| c as &(dyn Cancel + Sync)), deadline)?;
     let untracked = git.read(
         At::Checkout(top),
         &["ls-files", "-z", "--others", "--exclude-standard"],
@@ -436,7 +443,7 @@ fn refused(e: &GitFail, version: &str) -> ReadOnly {
     }
 }
 
-/// Checks a picked folder in N1's order; every check only reads the checkout. `version` is the operation's own `git --version` text when it already read one (perf Z2.1).
+/// Checks a picked folder in N1's order; every check only reads the checkout. `version` is the operation's own `git --version` text when it already read one (perf Z2.1); `cancel` and `deadline` end its walk.
 #[expect(
     clippy::too_many_lines,
     reason = "N1's checks in their order, each one short"
@@ -446,6 +453,8 @@ pub(crate) fn check_folder(
     git: Option<&Git>,
     folder: &Path,
     version: Option<&str>,
+    cancel: Option<&CancelToken>,
+    deadline: Instant,
 ) -> Result<CheckoutInfo, ReadOnly> {
     if let (Ok(picked), Ok(root)) = (
         fsinfo::final_path(folder),
@@ -607,7 +616,7 @@ pub(crate) fn check_folder(
         config,
         paths,
     };
-    match uses_filters(git, &info, &attribute_paths) {
+    match uses_filters(git, &info, &attribute_paths, cancel, deadline) {
         Ok(false) => Ok(info),
         Ok(true) => Err(read_only(ReadOnlyReason::Filters, Some(&version))),
         Err(_) => Err(read_only(ReadOnlyReason::GitRefused, Some(&version))),
