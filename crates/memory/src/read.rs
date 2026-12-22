@@ -1,5 +1,6 @@
 //! Reads of memory at a commit, by object id, through one long-lived git reader (M1 E).
 
+mod alone;
 mod history;
 mod live;
 mod object;
@@ -24,6 +25,7 @@ use crate::tombstone::Tombstone;
 use object::{Broken, Entries, Fault, Job, Stance};
 use session::{ObjectKind, Worker};
 
+pub(crate) use alone::Subject;
 pub use history::{EntryState, History, HistoryEntry, MAX_HISTORY};
 
 /// The most entries one read of a tree lists (E5).
@@ -120,10 +122,10 @@ fn no_file(path: &MemoryPath, odd: bool) -> MemoryError {
 
 /// Reads memory, and nothing else (I8). Every read takes a deadline and leaves the reader working when it is given up (I3).
 pub struct MemoryReader {
-    home: PathBuf,
-    git: Arc<GuardedGit>,
-    lock: RepoLock,
-    state: Arc<StateCell>,
+    pub(crate) home: PathBuf,
+    pub(crate) git: Arc<GuardedGit>,
+    pub(crate) lock: RepoLock,
+    pub(crate) state: Arc<StateCell>,
     worker: Worker,
     trees: Mutex<VecDeque<(CommitId, Arc<Tree>)>>,
     live_read: Mutex<Option<CommitId>>,
@@ -156,10 +158,11 @@ impl MemoryReader {
         }
     }
 
-    /// The commit reads are served from (I3).
+    /// The commit reads are served from (I3), once the start steps have ended.
     /// # Errors
     /// [`MemoryError::Unavailable`].
     pub fn trusted_commit(&self) -> Result<Option<CommitId>, MemoryError> {
+        self.state.wait(None);
         self.state.trusted()
     }
 
@@ -190,13 +193,7 @@ impl MemoryReader {
             return Ok(tree);
         }
         let tree = Arc::new(walk(&mut job, commit)?);
-        if tree.outline.is_none() {
-            let mut trees = locked(&self.trees);
-            if trees.len() == KEPT_TREES {
-                trees.pop_front();
-            }
-            trees.push_back((commit, Arc::clone(&tree)));
-        }
+        self.keep_tree(commit, &tree);
         Ok(tree)
     }
 
@@ -286,8 +283,29 @@ impl MemoryReader {
             .map(|(_, tree)| Arc::clone(tree))
     }
 
+    fn keep_tree(&self, commit: CommitId, tree: &Arc<Tree>) {
+        if tree.outline.is_some() {
+            return;
+        }
+        let mut trees = locked(&self.trees);
+        if trees.len() == KEPT_TREES {
+            trees.pop_front();
+        }
+        trees.push_back((commit, Arc::clone(tree)));
+    }
+
+    /// Waits for the start steps to end (K).
+    fn ready(&self, deadline: Instant) -> Result<(), MemoryError> {
+        if self.state.wait(Some(deadline)) {
+            Ok(())
+        } else {
+            Err(MemoryError::DEADLINE)
+        }
+    }
+
     /// A read of `commit`, with E2's and E5's rules for what that commit is.
     fn job(&self, commit: CommitId, deadline: Instant) -> Result<Job<'_>, MemoryError> {
+        self.ready(deadline)?;
         let trusted = self.state.trusted()?;
         let stance = match self.state.get() {
             _ if trusted == Some(commit) => Stance::Trusted,
@@ -306,13 +324,13 @@ impl MemoryReader {
             .map_err(|e| self.git_failed(e))
     }
 
-    fn git_failed(&self, error: GitError) -> MemoryError {
+    pub(crate) fn git_failed(&self, error: GitError) -> MemoryError {
         let error = self.state.git_failed(error);
         self.stop_if_unavailable(&error);
         error
     }
 
-    fn corrupt(&self) -> MemoryError {
+    pub(crate) fn corrupt(&self) -> MemoryError {
         let error = self.state.fail(UnavailableReason::CorruptObject);
         self.stop_if_unavailable(&error);
         error

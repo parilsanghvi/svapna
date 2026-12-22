@@ -15,8 +15,8 @@ use super::{MAX_REWRITES, MemoryReader, locked};
 use crate::error::MemoryError;
 use crate::ids::{CommitId, Hash};
 use crate::layout::LIVE_REF;
-use crate::lock::Shared;
-use crate::state::LiveRef;
+use crate::lock::Hold;
+use crate::state::{LiveRef, MemoryStatus};
 
 /// `ERROR_SHARING_VIOLATION`.
 const ERROR_SHARING_VIOLATION: i32 = 32;
@@ -40,11 +40,36 @@ impl MemoryReader {
     /// # Errors
     /// [`MemoryError`], `Io` when a ref file stays shared or can't be read.
     pub fn read_live(&self, deadline: Instant) -> Result<LiveRef, MemoryError> {
+        self.ready(deadline)?;
         self.state.trusted()?;
+        self.with_live(deadline, |live| live)
+    }
+
+    /// Looks at `live` now, holds memory when it moved without svapna, and gives the state that leaves (X1).
+    /// # Errors
+    /// [`MemoryError`], as for [`MemoryReader::read_live`]; an unavailable state is not one.
+    pub fn check_live(&self, deadline: Instant) -> Result<MemoryStatus, MemoryError> {
+        self.ready(deadline)?;
+        if self.state.trusted().is_ok() {
+            match self.with_live(deadline, |live| self.state.saw(live)) {
+                Ok(()) | Err(MemoryError::Unavailable { .. }) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(self.state.status())
+    }
+
+    /// Reads `live` and uses it before anything can move it.
+    fn with_live<T>(
+        &self,
+        deadline: Instant,
+        mut then: impl FnMut(LiveRef) -> T,
+    ) -> Result<T, MemoryError> {
         for _ in 0..=MAX_REWRITES {
             let hold = self.lock.shared(deadline).ok_or(MemoryError::DEADLINE)?;
+            let hold = Hold::Shared(hold);
             if let Some(live) = self.live_under(&hold, deadline)? {
-                return Ok(live);
+                return Ok(then(live));
             }
             drop(hold);
             self.rewrite_config(deadline)?;
@@ -52,8 +77,12 @@ impl MemoryReader {
         Err(self.git_failed(GitError::NeedsExclusive))
     }
 
-    /// The same under the caller's hold; `None` when `config` has to be written first.
-    fn live_under(&self, hold: &Shared, deadline: Instant) -> Result<Option<LiveRef>, MemoryError> {
+    /// `live` under the caller's hold; `None` when that is shared and `config` has to be written first.
+    pub(super) fn live_under(
+        &self,
+        hold: &Hold,
+        deadline: Instant,
+    ) -> Result<Option<LiveRef>, MemoryError> {
         let id = match named(&memory_git_dir(&self.home), deadline)? {
             Named::Id(id) => CommitId(id),
             Named::Absent => return Ok(Some(LiveRef::Absent)),

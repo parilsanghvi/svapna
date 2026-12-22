@@ -9,12 +9,12 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
 use svapna_store::Clock;
-use svapna_store::git::modes::{Access, GitError, GuardedGit};
+use svapna_store::git::modes::{GitError, GuardedGit};
 use svapna_store::git::session::{Session, SessionKind};
 
 use crate::error::MemoryError;
 use crate::ids::Hash;
-use crate::lock::Shared;
+use crate::lock::Hold;
 use crate::state::{StateCell, UnavailableReason};
 
 /// The third death this soon after the first makes the reader fail (E3).
@@ -62,7 +62,7 @@ pub(super) enum Reply {
     Object(Object),
     Missing(u64),
     Died(u64),
-    /// A process has to be started, which needs the repo lock shared.
+    /// A process has to be started, which needs a hold on the repo lock.
     NeedsHold,
     /// `config` has to be written first, which needs the repo lock exclusively.
     NeedsExclusive,
@@ -75,7 +75,7 @@ pub(super) struct Request {
     pub(super) content: Option<u64>,
     /// Answer only from a process started after this one.
     pub(super) newer_than: Option<u64>,
-    pub(super) hold: Option<Shared>,
+    pub(super) hold: Option<Hold>,
     pub(super) deadline: Instant,
     pub(super) reply: SyncSender<Reply>,
 }
@@ -232,14 +232,14 @@ impl Reader {
         };
         let stale = request.newer_than.is_some_and(|n| slot.number <= n);
         if slot.session.is_none() || stale {
-            if request.hold.is_none() {
+            let Some(hold) = &request.hold else {
                 return Reply::NeedsHold;
-            }
+            };
             if let Err(e) = self.state.trusted() {
                 return Reply::Failed(e);
             }
             slot.session = None;
-            match self.git.session(Access::Shared, slot.kind) {
+            match self.git.session(hold.access(), slot.kind) {
                 Ok(session) => {
                     slot.session = Some(session);
                     slot.number += 1;

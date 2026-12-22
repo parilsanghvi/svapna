@@ -5,8 +5,9 @@ use std::path::PathBuf;
 
 use svapna_store::git::modes::GitError;
 
+use crate::check::Problem;
 use crate::ids::CommitId;
-use crate::state::UnavailableReason;
+use crate::state::{LiveRef, UnavailableReason};
 
 /// Why a call gave no answer yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +47,32 @@ pub enum MemoryError {
     Unavailable {
         /// Why.
         reason: UnavailableReason,
+    },
+    /// `live` moved without svapna, so nothing may be written (S4).
+    Held {
+        /// Where it is now.
+        live: LiveRef,
+        /// The last trusted commit, when there is one.
+        last: Option<CommitId>,
+    },
+    /// The change was made from a commit that is no longer `live` (R20).
+    StaleBase {
+        /// Where `live` is now.
+        live: CommitId,
+    },
+    /// A change set with nothing in it.
+    EmptyChange,
+    /// A change set that leaves every file as it was.
+    NoChange,
+    /// A change set that isn't one svapna makes (W1, W2).
+    InvalidChange {
+        /// Why.
+        detail: &'static str,
+    },
+    /// The check refused the tree; nothing was stored (R3).
+    CheckFailed {
+        /// Everything wrong with it.
+        problems: Vec<Problem>,
     },
     /// Not answered in time; nothing changed (I3).
     NotNow {
@@ -88,7 +115,7 @@ pub enum MemoryError {
     },
     /// git failed (G10).
     Git(GitError),
-    /// A file of svapna's could not be read.
+    /// A file of svapna's could not be read or written.
     Io {
         /// The file.
         path: PathBuf,
@@ -105,6 +132,16 @@ impl fmt::Display for MemoryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unavailable { reason } => write!(f, "memory is unavailable: {reason}"),
+            Self::Held { live, .. } => {
+                write!(f, "memory was changed outside svapna; live is {live}")
+            }
+            Self::StaleBase { live } => write!(f, "memory has moved on to {live}"),
+            Self::EmptyChange => f.write_str("nothing to change"),
+            Self::NoChange => f.write_str("the change leaves memory as it was"),
+            Self::InvalidChange { detail } => write!(f, "not a change svapna makes: {detail}"),
+            Self::CheckFailed { problems } => {
+                write!(f, "the check found {} problems", problems.len())
+            }
             Self::NotNow { .. } => f.write_str("memory did not answer in time"),
             Self::InvalidPath { path } => write!(f, "not a memory path: {path:?}"),
             Self::NotFound { path } => write!(f, "no such memory file: {path}"),
@@ -119,7 +156,7 @@ impl fmt::Display for MemoryError {
                 Unreadable::Path(path) => write!(f, "{path:?} can't be read"),
             },
             Self::Git(e) => write!(f, "{e}"),
-            Self::Io { path } => write!(f, "{} can't be read", path.display()),
+            Self::Io { path } => write!(f, "{} can't be read or written", path.display()),
         }
     }
 }

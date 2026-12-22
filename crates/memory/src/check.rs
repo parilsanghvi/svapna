@@ -1,0 +1,305 @@
+//! The check every tree passes before memory uses it: the hook, what it is given, and what it finds (M1 W5).
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+#[cfg(feature = "test-support")]
+use std::sync::{Mutex, PoisonError};
+
+use crate::error::{Limit, MemoryError};
+use crate::ids::{CommitId, Hash};
+use crate::layout::{MemoryPath, PathKind};
+use crate::node::NodeFile;
+use crate::read::{FileEntry, Subject, Tree};
+use crate::tombstone::Tombstone;
+
+/// One thing wrong with a tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    /// Its name, such as `notCanonical`.
+    pub code: &'static str,
+    /// The file it is about.
+    pub path: String,
+    /// What else is known; never a node's text.
+    pub detail: Detail,
+}
+
+/// What a [`Problem`] adds to its code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Detail {
+    /// Nothing.
+    None,
+    /// The first byte that isn't in svapna's form.
+    Offset(usize),
+    /// The cap it is over.
+    Cap(Limit),
+}
+
+impl Problem {
+    /// The problem a file's own error is, or the error back when it isn't about the file.
+    pub(crate) fn of(error: MemoryError) -> Result<Self, MemoryError> {
+        let (code, path, detail) = match error {
+            MemoryError::NotCanonical { path, offset } => {
+                let detail = offset.map_or(Detail::None, Detail::Offset);
+                ("notCanonical", path, detail)
+            }
+            MemoryError::NewerFormat { path } => ("newerFormat", path, Detail::None),
+            MemoryError::InvalidPath { path } => ("invalidPath", path, Detail::None),
+            MemoryError::TooLarge { path, what } => ("tooLarge", path, Detail::Cap(what)),
+            other => return Err(other),
+        };
+        Ok(Self { code, path, detail })
+    }
+}
+
+/// The values no memory may hold, each with its name, as they are now (P-S24).
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct RedactionValues(Vec<(String, String)>);
+
+impl RedactionValues {
+    /// These names and their values.
+    #[must_use]
+    pub fn new(values: Vec<(String, String)>) -> Self {
+        Self(values)
+    }
+
+    /// Each name with its value.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.0.iter().map(|(name, value)| (&**name, &**value))
+    }
+}
+
+impl fmt::Debug for RedactionValues {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list()
+            .entries(self.0.iter().map(|(name, _)| name))
+            .finish()
+    }
+}
+
+/// What the caller found out about a change's code refs before it took the lock (P-S16).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RefResults {}
+
+/// What the caller of a write or an acknowledge gathered for the check (I5).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WriteInputs {
+    /// The values to refuse.
+    pub values: RedactionValues,
+    /// The code refs' results.
+    pub refs: Option<RefResults>,
+}
+
+/// A parsed file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Record {
+    /// A root, a node or a benched node.
+    Node(NodeFile),
+    /// A tombstone.
+    Tombstone(Tombstone),
+}
+
+impl Record {
+    /// Parses the file at `path` as what the path says it is (F9).
+    /// # Errors
+    /// As for [`NodeFile::parse`] and [`Tombstone::parse`].
+    pub fn parse(path: &MemoryPath, bytes: &[u8]) -> Result<Self, MemoryError> {
+        if path.kind() == PathKind::Tombstone {
+            Tombstone::parse(path, bytes).map(Self::Tombstone)
+        } else {
+            NodeFile::parse(path, bytes).map(Self::Node)
+        }
+    }
+}
+
+/// One tree as the hook sees it; a changed file is not in the repo yet.
+pub trait TreeView {
+    /// Every file, with its blob's id and size.
+    fn files(&self) -> &BTreeMap<MemoryPath, FileEntry>;
+
+    /// A file's bytes.
+    /// # Errors
+    /// [`MemoryError`], `NotFound` for a path that isn't in the tree.
+    fn bytes(&self, path: &MemoryPath) -> Result<Vec<u8>, MemoryError>;
+
+    /// A file parsed; `None` when it doesn't parse.
+    /// # Errors
+    /// As for [`TreeView::bytes`].
+    fn record(&self, path: &MemoryPath) -> Result<Option<Record>, MemoryError>;
+}
+
+/// Decides whether memory may hold a tree; M2 has the real one.
+pub trait CheckHook: Send + Sync {
+    /// Everything wrong with `candidate`; an empty list accepts it.
+    fn check(
+        &self,
+        candidate: &dyn TreeView,
+        base: Option<&dyn TreeView>,
+        values: &RedactionValues,
+        refs: Option<&RefResults>,
+    ) -> Vec<Problem>;
+}
+
+/// A hook that finds what it is told to and counts its calls (test-only).
+#[cfg(feature = "test-support")]
+#[derive(Debug, Default)]
+pub struct StubHook(Mutex<(Vec<Problem>, usize)>);
+
+#[cfg(feature = "test-support")]
+impl StubHook {
+    /// What every later check finds.
+    pub fn find(&self, problems: Vec<Problem>) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).0 = problems;
+    }
+
+    /// How often it was called.
+    #[must_use]
+    pub fn calls(&self) -> usize {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).1
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl CheckHook for StubHook {
+    fn check(
+        &self,
+        _: &dyn TreeView,
+        _: Option<&dyn TreeView>,
+        _: &RedactionValues,
+        _: Option<&RefResults>,
+    ) -> Vec<Problem> {
+        let mut stub = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        stub.1 += 1;
+        stub.0.clone()
+    }
+}
+
+/// A commit's tree, with any changed files on top.
+pub(crate) struct View<'a> {
+    pub(crate) files: BTreeMap<MemoryPath, FileEntry>,
+    subject: Subject<'a>,
+    changed: HashMap<MemoryPath, &'a [u8]>,
+    /// What was parsed already; `None` for a file that doesn't parse.
+    records: HashMap<MemoryPath, Option<Record>>,
+}
+
+impl<'a> View<'a> {
+    pub(crate) fn new(files: BTreeMap<MemoryPath, FileEntry>, subject: Subject<'a>) -> Self {
+        Self {
+            files,
+            subject,
+            changed: HashMap::new(),
+            records: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn put(&mut self, path: &MemoryPath, bytes: &'a [u8]) {
+        let entry = FileEntry {
+            id: Hash::of_object("blob", bytes),
+            size: bytes.len() as u64,
+        };
+        self.files.insert(path.clone(), entry);
+        self.changed.insert(path.clone(), bytes);
+    }
+
+    /// Parses a file and keeps the outcome for the hook.
+    pub(crate) fn parse(&mut self, path: &MemoryPath) -> Result<(), MemoryError> {
+        let bytes = self.bytes(path)?;
+        let parsed = Record::parse(path, &bytes);
+        let (record, outcome) = match parsed {
+            Ok(record) => (Some(record), Ok(())),
+            Err(e) => (None, Err(e)),
+        };
+        self.records.insert(path.clone(), record);
+        outcome
+    }
+}
+
+impl TreeView for View<'_> {
+    fn files(&self) -> &BTreeMap<MemoryPath, FileEntry> {
+        &self.files
+    }
+
+    fn bytes(&self, path: &MemoryPath) -> Result<Vec<u8>, MemoryError> {
+        if let Some(bytes) = self.changed.get(path) {
+            return Ok(bytes.to_vec());
+        }
+        let file = self.files.get(path).ok_or_else(|| MemoryError::NotFound {
+            path: path.to_string(),
+        })?;
+        self.subject.blob(path, file.id)
+    }
+
+    fn record(&self, path: &MemoryPath) -> Result<Option<Record>, MemoryError> {
+        if let Some(known) = self.records.get(path) {
+            return Ok(known.clone());
+        }
+        match Record::parse(path, &self.bytes(path)?) {
+            Ok(record) => Ok(Some(record)),
+            Err(e) => Problem::of(e).map(|_| None),
+        }
+    }
+}
+
+/// What a check of one whole commit found.
+pub(crate) enum Verdict {
+    /// Nothing wrong.
+    Passed,
+    /// A file from a newer svapna, whatever else is wrong (Z30).
+    Newer(String),
+    /// Something in the commit can't be read.
+    Unreadable,
+    /// Files that don't parse, entries L2 doesn't allow, and what the hook found.
+    Problems(Vec<Problem>),
+}
+
+/// Parses every file of `commit` and runs the hook once over the whole tree (K7, K8).
+pub(crate) fn check_commit(
+    subject: Subject<'_>,
+    commit: CommitId,
+    hook: &dyn CheckHook,
+) -> Result<Verdict, MemoryError> {
+    let Tree {
+        files,
+        unexpected,
+        outline,
+    } = match subject.tree(commit) {
+        Ok(tree) => tree,
+        Err(MemoryError::Unreadable { .. }) => return Ok(Verdict::Unreadable),
+        Err(e) => return Err(e),
+    };
+    if let Some(outline) = outline {
+        return Ok(Verdict::Problems(vec![Problem {
+            code: "tooLarge",
+            path: outline.path,
+            detail: Detail::Cap(outline.what),
+        }]));
+    }
+    let mut problems: Vec<_> = unexpected
+        .into_iter()
+        .map(|entry| Problem {
+            code: "invalidPath",
+            path: entry.path,
+            detail: Detail::None,
+        })
+        .collect();
+    let paths: Vec<_> = files.keys().cloned().collect();
+    let mut view = View::new(files, subject);
+    let mut unreadable = false;
+    for path in &paths {
+        match view.parse(path) {
+            Ok(()) => {}
+            Err(MemoryError::NewerFormat { path }) => return Ok(Verdict::Newer(path)),
+            Err(MemoryError::Unreadable { .. }) => unreadable = true,
+            Err(e) => problems.push(Problem::of(e)?),
+        }
+    }
+    if unreadable {
+        return Ok(Verdict::Unreadable);
+    }
+    problems.extend(hook.check(&view, None, &RedactionValues::default(), None));
+    Ok(if problems.is_empty() {
+        Verdict::Passed
+    } else {
+        Verdict::Problems(problems)
+    })
+}
