@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use svapna_store::git::local_data::is_local;
 use svapna_winsys::fsinfo::{self, EntryInfo};
 
 /// One folder's own rules.
@@ -48,29 +47,29 @@ fn rules_in(folder: &Path, file: &Path, ignore_case: bool) -> (Gitignore, bool) 
     }
 }
 
-/// The exclude file of a repo whose `.git` is a real folder; one reached through a link counts only when that leads somewhere local.
-fn exclude_file(folder: &Path) -> Option<PathBuf> {
-    let git_dir = folder.join(".git");
-    let is_link = |path: &Path| info(path).is_some_and(EntryInfo::is_name_surrogate);
-    if is_link(&git_dir) || !info(&git_dir)?.is_directory() {
-        return None;
+/// The rules in a file svapna picks by name at `parts` below `folder`; one that is a link, or behind one, counts as absent.
+fn named_rules(folder: &Path, parts: &[&str]) -> (Gitignore, bool) {
+    let mut file = folder.to_owned();
+    for part in parts {
+        file.push(part);
+        if info(&file).is_none_or(EntryInfo::is_name_surrogate) {
+            return (Gitignore::empty(), false);
+        }
     }
-    let parent = git_dir.join("info");
-    let file = parent.join("exclude");
-    let linked = is_link(&parent) || is_link(&file);
-    (!linked || is_local(&git_dir, folder, &[])).then_some(file)
+    rules_in(folder, &file, true)
 }
 
 impl Level {
     fn read(folder: &Path, in_repo: bool) -> (Self, bool) {
-        let (ignore, bad_ignore) = rules_in(folder, &folder.join(".gitignore"), true);
+        let (ignore, bad_ignore) = named_rules(folder, &[".gitignore"]);
         let is_top = in_repo
             && [".git", ".jj"]
                 .iter()
                 .any(|name| info(&folder.join(name)).is_some());
-        let (exclude, bad_exclude) = match exclude_file(folder).filter(|_| is_top) {
-            Some(file) => rules_in(folder, &file, true),
-            None => (Gitignore::empty(), false),
+        let (exclude, bad_exclude) = if is_top {
+            named_rules(folder, &[".git", "info", "exclude"])
+        } else {
+            (Gitignore::empty(), false)
         };
         let level = Self {
             folder: folder.to_owned(),
