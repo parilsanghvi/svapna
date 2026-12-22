@@ -301,6 +301,7 @@ fn t129_t141_a_fast_forward() {
 
     mem.assert_ok("accepted", made);
     assert_eq!(mem.heard.take(), [mem.repo.status()]);
+    assert_eq!(lab.state_text(), state_bytes(Some(made), None, T0_TEXT));
     assert_eq!(numbered(&lab), these(&[]));
     assert_eq!(live_text(&lab), format!("{made}\n"));
     lab.assert_tmp_empty("accepted");
