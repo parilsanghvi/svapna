@@ -48,8 +48,8 @@ Everything the user can see of a dream and do about it, as daemon methods.
   | `dream.notes { before?, limit }` | notes, newest first |
   | `dream.runs { before?, limit }` | all runs, those without a note too, each with its end and tokens |
   | `dream.run { run }` | one run: its trace lines and what became of each |
-  | `dream.memory { id }` | a memory's score, last use and D7 RP4's history |
-  | `dream.stop` | ends the model steps of tonight's run as D6 B7 does; the night counts as finished |
+  | `dream.memory { id }` | a memory's score, last use (the newest task that declared it used) and D7 RP4's history |
+  | `dream.stop` | ends the model steps of tonight's run as D6 B7 does; the night counts as finished, also when the run was only waiting. `/dream now` starts again after it, with what is left of the cap |
   | `dream.items { projectId? }` | candidates, rejections and benched memories with their evidence |
   | `dream.reject { id, orphans? }`, `dream.dropRejection { id }` | RJ |
   | `dream.accept { id }` | releases an action habit (AC) |
@@ -112,7 +112,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
 
 ## Interfaces (I)
 
-- `PROTOCOL_VERSION` goes up by one for each PR. New ledger events: `noteSeen`, `accepted`, `undone`. The fields of notes, answers, events and refusals under "Shapes used" in the test cases (T-D10a) are part of this spec.
+- `PROTOCOL_VERSION` goes up by one for each PR. New ledger events: `noteSeen`, `accepted`, `undone`, and `stopped` (key `stopped:<night>`). The fields of notes, answers, events and refusals under "Shapes used" in the test cases (T-D10a) are part of this spec.
 - **Diagnostics:** ids and counts only.
 
 ## Acceptance checks
@@ -155,4 +155,4 @@ Fable, 22 Dec 2026, open to Paril's veto.
 - **D10a-R4** A benched memory that rests only on a deleted chat goes with it (CD1), and the dialog names all that stays (CD6).
 - **D10a-R5** No setting can switch dreams on without the card, and a new provider needs a new yes (CO4, CO5).
 
-The test author's 30 questions were settled by the planner the same day, inside these rules. The ones that matter most: a rejected thing is hidden at once (SM5), undo doesn't bring back words of a deleted chat (UD4), and the yes covers only the providers the card showed (CO5).
+The test author's 33 questions were settled by the planner the same day, inside these rules. The ones that matter most: a rejected thing is hidden at once (SM5), undo doesn't bring back words of a deleted chat (UD4), and the yes covers only the providers the card showed (CO5).
