@@ -1,9 +1,10 @@
 //! What O4's guard is given and how its answer is recorded (W1, W2, W4).
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use svapna_policy::{
-    Action, Cause, Change, ChangeStatus as PolicyStatus, ConfigEdit, ConfigEdits, Engine,
+    Action, Cause, Change, ChangeStatus as PolicyStatus, ConfigEdit, ConfigEdits, Context, Engine,
     EntryKind, GateFlag as PolicyFlag, GateLists, GuardInput, GuardResult, Input, Mode, PathFacts,
     ResolveError, Resolver, RuleSet, SurfaceClass, has_test_files, test_change_guard,
 };
@@ -65,22 +66,97 @@ impl Resolver for AsWritten {
     }
 }
 
-/// W2: every file the check would run, as resolved and as the command names it; nothing is held or hashed.
-fn run_files(input: &SurfaceInput<'_>, check: &ProjectCheck, out: &mut Vec<String>) {
+/// A commit's files as the engine sees them, never the live disk (O6 I5); with no listing, every path below the root is a file, so whatever a check names counts.
+#[derive(Debug)]
+struct CommitView {
+    root: String,
+    listed: Option<(HashSet<String>, HashSet<String>)>,
+}
+
+fn view_key(path: &str) -> String {
+    path.replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+impl CommitView {
+    fn of(root: &str, files: Option<&[String]>) -> Self {
+        Self {
+            root: view_key(root),
+            listed: files.map(|files| {
+                let keys: HashSet<String> = files.iter().map(|f| view_key(f)).collect();
+                let folders = keys
+                    .iter()
+                    .flat_map(|f| f.match_indices('\\').map(|(at, _)| f[..at].to_owned()))
+                    .collect();
+                (keys, folders)
+            }),
+        }
+    }
+
+    fn kind(&self, path: &str) -> EntryKind {
+        let path = view_key(path);
+        if self.root == path || self.root.starts_with(&format!("{path}\\")) {
+            return EntryKind::Folder;
+        }
+        let Some(rel) = path
+            .strip_prefix(&self.root)
+            .and_then(|p| p.strip_prefix('\\'))
+        else {
+            return EntryKind::Missing;
+        };
+        match &self.listed {
+            Some((_, folders)) if folders.contains(rel) => EntryKind::Folder,
+            Some((files, _)) if !files.contains(rel) => EntryKind::Missing,
+            _ => EntryKind::File,
+        }
+    }
+}
+
+impl Resolver for CommitView {
+    fn facts(&self, path: &str) -> Result<PathFacts, ResolveError> {
+        Ok(match self.kind(path) {
+            EntryKind::Missing => PathFacts::missing(),
+            kind => PathFacts {
+                kind,
+                is_link: false,
+                final_path: None,
+                remote_link: false,
+                hard_links: 1,
+            },
+        })
+    }
+}
+
+/// W2: every file the check would run, as resolved and as the command names it, or as `commit` holds it; nothing is held or hashed.
+fn run_files(
+    input: &SurfaceInput<'_>,
+    commit: Option<&CommitView>,
+    check: &ProjectCheck,
+    out: &mut Vec<String>,
+) {
     let folder = super::folder_rel(&check.folder);
-    let resolved = permit::context(input.root, &folder, input.home, input.profile, input.shell);
-    let mut as_written = resolved.clone();
-    as_written.start_folder = Some(
-        permit::start_folder(Path::new(&resolved.workspace), &folder)
-            .to_string_lossy()
-            .into_owned(),
-    );
+    let at_root = permit::context(input.root, "", input.home, input.profile, input.shell);
+    let as_written = Context {
+        start_folder: Some(
+            permit::start_folder(Path::new(&at_root.workspace), &folder)
+                .to_string_lossy()
+                .into_owned(),
+        ),
+        ..at_root
+    };
     let action = Action::Shell {
         command: check.command.clone(),
         shell_kind: input.shell.kind,
     };
     let rules = RuleSet::new(Vec::new());
-    let passes: [(&dyn Resolver, _); 2] = [(&FsResolver, &resolved), (&AsWritten, &as_written)];
+    let resolved;
+    let passes: Vec<(&dyn Resolver, &Context)> = if let Some(view) = commit {
+        vec![(view, &as_written)]
+    } else {
+        resolved = permit::context(input.root, &folder, input.home, input.profile, input.shell);
+        vec![(&FsResolver, &resolved), (&AsWritten, &as_written)]
+    };
     for (resolver, context) in passes {
         let verdict = input.engine.evaluate(&Input {
             action: &action,
@@ -106,6 +182,14 @@ fn lists(config: &ProjectConfig) -> Option<GateLists> {
         .ok()
 }
 
+/// A change as the guard and the completion judge take it.
+pub(super) fn policy_change(change: &ChangedPath) -> Change {
+    Change {
+        path: change.path.clone(),
+        status: policy_status(change.status),
+    }
+}
+
 fn policy_status(status: ChangeStatus) -> PolicyStatus {
     match status {
         ChangeStatus::Added => PolicyStatus::Added,
@@ -118,20 +202,27 @@ fn policy_status(status: ChangeStatus) -> PolicyStatus {
 /// W1: O4's guard on T1's changes; `None` when it could not be asked.
 #[must_use]
 pub fn guard(input: &SurfaceInput<'_>) -> Option<GuardResult> {
+    ask(input, |_| None)
+}
+
+/// O6 I5: the guard where no gate ran, on a commit whose files are `files`, `None` when they could not be listed.
+#[must_use]
+pub fn guard_at_commit(input: &SurfaceInput<'_>, files: Option<&[String]>) -> Option<GuardResult> {
+    ask(input, |root| Some(CommitView::of(root, files)))
+}
+
+fn ask(
+    input: &SurfaceInput<'_>,
+    view: impl FnOnce(&str) -> Option<CommitView>,
+) -> Option<GuardResult> {
     let lists = lists(input.config)?;
+    let root = permit::context(input.root, "", input.home, input.profile, input.shell).workspace;
+    let view = view(&root);
     let mut files = Vec::new();
     for check in input.config.test.iter().chain(&input.config.constraint) {
-        run_files(input, check, &mut files);
+        run_files(input, view.as_ref(), check, &mut files);
     }
-    let changes: Vec<Change> = input
-        .changes
-        .iter()
-        .map(|c| Change {
-            path: c.path.clone(),
-            status: policy_status(c.status),
-        })
-        .collect();
-    let root = permit::context(input.root, "", input.home, input.profile, input.shell).workspace;
+    let changes: Vec<Change> = input.changes.iter().map(policy_change).collect();
     Some(test_change_guard(&GuardInput {
         changes: &changes,
         lists: &lists,

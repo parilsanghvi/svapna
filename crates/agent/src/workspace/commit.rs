@@ -10,7 +10,7 @@ use svapna_winsys::fsinfo;
 use super::checks::read_identity;
 use super::fsops::{TempFile, exists, is_link, prune_empty_parents, remove_under, under};
 use super::git::{At, Call, Git, GitFail, Out, WRITE_TIMEOUT};
-use super::guard::{check_git_dir, restore_owned};
+use super::guard::{check_git_dir, owned_intact, restore_owned};
 use super::prepare::{Fail, commit_tree};
 use super::walk::{Tracked, Walk, walk};
 use super::{
@@ -53,6 +53,8 @@ pub(crate) struct InClone<'a> {
     pub(crate) version: String,
     /// Kills a call in flight; cleared once the branch is about to move (P2.5 C6, Y13).
     pub(crate) cancel: Option<&'a CancelToken>,
+    /// Whether the caller holds the chat's claim; without it nothing is restored or marked `damaged`.
+    claimed: bool,
 }
 
 /// What [`InClone::stage`] made: the tree, what it left out, and the start's tree (perf Z2.5).
@@ -66,7 +68,7 @@ pub(crate) struct Staged {
 }
 
 /// One `diff-tree -r -z --raw --no-renames` entry: its `:<old mode> <new mode> <old> <new> <status>` field and its path.
-type RawLine = (String, String);
+pub(super) type RawLine = (String, String);
 
 fn raw_lines(fields: &[String]) -> Vec<RawLine> {
     fields
@@ -90,7 +92,7 @@ fn special_entries(raw: &[RawLine]) -> Vec<(String, String)> {
 }
 
 /// The changed paths of a comparison, by its status letters (K4).
-fn changed_paths(raw: &[RawLine]) -> Vec<ChangedPath> {
+pub(super) fn changed_paths(raw: &[RawLine]) -> Vec<ChangedPath> {
     raw.iter()
         .filter_map(|(meta, path)| {
             let status = match meta.rsplit(' ').next()?.chars().next()? {
@@ -117,7 +119,7 @@ fn git_error(e: GitFail, flags: &[TaskFlag]) -> WorkspaceError {
     }
 }
 
-fn io_error(e: &std::io::Error) -> WorkspaceError {
+pub(super) fn io_error(e: &std::io::Error) -> WorkspaceError {
     WorkspaceError::Io(e.to_string())
 }
 
@@ -132,12 +134,32 @@ impl<'a> InClone<'a> {
         Self::of(env, store, chat, record)
     }
 
+    /// As [`Self::open`], for a read that holds no claim on the chat (O6 K4).
+    pub(super) fn look(
+        env: &'a WorkspaceEnv,
+        store: &'a Store,
+        chat: &'a ChatId,
+    ) -> Result<Self, WorkspaceError> {
+        let record = store.read_workspace(chat)?.ok_or(WorkspaceError::NoClone)?;
+        Self::with(env, store, chat, record, false)
+    }
+
     /// As [`Self::open`], for a ready record the store may not hold yet (O2 C).
     pub(crate) fn of(
         env: &'a WorkspaceEnv,
         store: &'a Store,
         chat: &'a ChatId,
         record: WorkspaceRecord,
+    ) -> Result<Self, WorkspaceError> {
+        Self::with(env, store, chat, record, true)
+    }
+
+    fn with(
+        env: &'a WorkspaceEnv,
+        store: &'a Store,
+        chat: &'a ChatId,
+        record: WorkspaceRecord,
+        claimed: bool,
     ) -> Result<Self, WorkspaceError> {
         let git = env.runner().ok_or(WorkspaceError::NoClone)?;
         let root = clone_root(&record)
@@ -175,6 +197,7 @@ impl<'a> InClone<'a> {
             flags: Vec::new(),
             version,
             cancel: None,
+            claimed,
         };
         // Y10: the recorded path must be a real folder directly under a real svwt before anything reads or writes there.
         if let Err(why) = super::delete::validate_clone_folder(env, &op.root) {
@@ -232,8 +255,11 @@ impl<'a> InClone<'a> {
         }
     }
 
-    /// Marks the workspace `damaged` and fails the operation (G4, S1).
+    /// Marks the workspace `damaged` and fails the operation (G4, S1); without the chat's claim it only fails.
     fn damage(&mut self, reason: String) -> WorkspaceError {
+        if !self.claimed {
+            return WorkspaceError::Unclaimed(reason);
+        }
         self.flags.push(TaskFlag::GitDirCheckFailed);
         let mut record = self.record.clone();
         record.state = WorkspaceState::Damaged;
@@ -261,6 +287,9 @@ impl<'a> InClone<'a> {
             .clone()
             .ok_or(WorkspaceError::NoClone)?;
         let exclude = self.record.exclude.clone().unwrap_or_default();
+        if !self.claimed && !owned_intact(&self.root, &config, &exclude) {
+            return Err(self.damage("svapna's files in .git were changed".to_owned()));
+        }
         match restore_owned(&self.root, &config, &exclude) {
             Ok(true) => self.flags.push(TaskFlag::ConfigRestored),
             Ok(false) => {}
@@ -824,7 +853,12 @@ impl<'a> InClone<'a> {
     }
 
     /// `diff-tree -r -z --raw --no-renames` between two trees.
-    fn raw_diff(&self, from: &str, to: &str, what: &str) -> Result<Vec<RawLine>, WorkspaceError> {
+    pub(super) fn raw_diff(
+        &self,
+        from: &str,
+        to: &str,
+        what: &str,
+    ) -> Result<Vec<RawLine>, WorkspaceError> {
         let out = self.must(
             self.at(),
             Call::new(["diff-tree", "-r", "-z", "--raw", "--no-renames", from, to]),
@@ -1120,6 +1154,11 @@ impl TakenTree {
         &self.staged.tree
     }
 
+    /// The start commit's tree, the empty tree for none.
+    pub(super) fn start_tree(&self) -> &str {
+        &self.staged.start_tree
+    }
+
     /// Whether it is the start commit's tree.
     #[must_use]
     pub fn is_start(&self) -> bool {
@@ -1212,6 +1251,22 @@ pub fn changed_between(
         return Ok(Vec::new());
     }
     InClone::open(env, store, chat)?.changes(from.tree(), to.tree())
+}
+
+/// The changed paths between two recorded commits, in path order, no renames, and the second one's files (O6 U2). Blocking.
+pub(super) fn whole_change(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    base: Option<&str>,
+    head: &str,
+) -> Result<(Vec<ChangedPath>, Vec<String>), WorkspaceError> {
+    let mut op = InClone::open(env, store, chat)?;
+    let mut needed = vec![head];
+    needed.extend(base);
+    op.guard(&needed)?;
+    let from = op.tree_of(base)?;
+    Ok((op.changes(&from, head)?, op.files_of(head)?))
 }
 
 #[expect(

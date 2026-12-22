@@ -10,8 +10,10 @@ mod git;
 mod guard;
 mod ignored;
 mod install;
+mod patches;
 mod place;
 mod prepare;
+pub mod review;
 pub mod scripts;
 mod walk;
 
@@ -38,8 +40,11 @@ pub use delete::{
 };
 pub(crate) use fsops::same_path;
 pub use install::InstallServices;
+pub(crate) use patches::changed_text;
+pub use patches::review_diff;
 pub use prepare::{
-    MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, init_repo, prepare, prepare_clone,
+    MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, clone_check, init_repo, prepare,
+    prepare_clone,
 };
 
 /// The `tasks.jsonl` field holding a task's start commit (T6, B2), written by P2.5.
@@ -188,6 +193,8 @@ pub enum WorkspaceError {
         /// The record as now written.
         record: Box<WorkspaceRecord>,
     },
+    /// A check failed in a read that holds no claim on the chat; nothing was written.
+    Unclaimed(String),
     /// Cancelled before the branch moved; nothing changed (Y13).
     Cancelled,
     /// A git call hit its timeout; the branch is as it was (K1, D2).
@@ -208,6 +215,12 @@ impl std::fmt::Display for WorkspaceError {
         match self {
             Self::NoClone => f.write_str("the chat has no clone"),
             Self::Damaged { reason, .. } => write!(f, "the clone can't be trusted: {reason}"),
+            Self::Unclaimed(reason) => {
+                write!(
+                    f,
+                    "the clone failed a check, and the chat is not claimed: {reason}"
+                )
+            }
             Self::Cancelled => f.write_str("cancelled"),
             Self::Timeout { .. } => f.write_str("a git call timed out"),
             Self::Git(e) | Self::Io(e) => f.write_str(e),
@@ -258,6 +271,22 @@ fn resolve_identity(identity: &GitIdentity) -> ([String; 4], Vec<IdentityFallbac
         ),
     ];
     (out, fallbacks)
+}
+
+/// Of `changes`, the paths P2.8 G7 names, with the checkout's `core.hooksPath` as it is now (O6 I2). Blocking.
+pub(crate) fn risky_paths(
+    env: &WorkspaceEnv,
+    checkout: Option<&str>,
+    changes: &[ChangedPath],
+) -> Vec<String> {
+    if changes.is_empty() {
+        return Vec::new();
+    }
+    apply::risky_paths(
+        env.runner().as_ref(),
+        checkout.map(Path::new),
+        changes.iter().map(|c| c.path.as_str()),
+    )
 }
 
 /// The clone's root for a ready clone record.

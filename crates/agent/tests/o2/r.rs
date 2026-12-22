@@ -177,8 +177,13 @@ impl Rig {
         prepare_clone(env, &w.lab.store, chat, &request, &mut on_path)
     }
 
-    /// Whether the process is gone; only a live one can be asked about.
+    /// Whether no live process with this id is in this rig's job; Windows may have given the id to a process outside it.
     pub fn gone(&self, pid: u32) -> bool {
+        !matches!(self.job.contains_live(pid), Ok(true))
+    }
+
+    /// Whether no live process has this id at all, for one started in another rig's job.
+    pub fn exited(&self, pid: u32) -> bool {
         self.job.contains_live(pid).is_err()
     }
 }

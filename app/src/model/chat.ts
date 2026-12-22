@@ -4,20 +4,32 @@ import type { AutoStage } from "../generated/AutoStage";
 import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatMode } from "../generated/ChatMode";
+import type { GateCardAnswer } from "../generated/GateCardAnswer";
+import type { GatePlan } from "../generated/GatePlan";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
+import type { PromptGateCheck } from "../generated/PromptGateCheck";
+import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
 import type { PromptStop } from "../generated/PromptStop";
 import type { QueuedMessage } from "../generated/QueuedMessage";
 import type { RetryingReason } from "../generated/RetryingReason";
+import type { ReviewAnswer } from "../generated/ReviewAnswer";
+import type { ReviewCardTask } from "../generated/ReviewCardTask";
+import type { ReviewLevel } from "../generated/ReviewLevel";
+import type { ReviewReason } from "../generated/ReviewReason";
+import type { ReviewSection } from "../generated/ReviewSection";
 import type { ScriptView } from "../generated/ScriptView";
 import type { StopReason } from "../generated/StopReason";
+import type { TaskChecks } from "../generated/TaskChecks";
 import type { TaskClosedAs } from "../generated/TaskClosedAs";
 import type { TaskClosedBy } from "../generated/TaskClosedBy";
 import type { TaskFlag } from "../generated/TaskFlag";
+import type { TaskGate } from "../generated/TaskGate";
 import type { TaskUsage } from "../generated/TaskUsage";
 import type { ToolResultOutcome } from "../generated/ToolResultOutcome";
 import type { UserMessageSpan } from "../generated/UserMessageSpan";
 import type { JsonValue } from "../generated/serde_json/JsonValue";
+import { GATE_COPY, type GateProgress, ONBOARDING_COPY } from "./copy";
 
 export type Row =
   | { kind: "user"; id: string; spans: UserMessageSpan[]; startsTask: boolean }
@@ -51,6 +63,21 @@ export type Row =
   | { kind: "note"; id: string; text: string }
   | { kind: "stop"; id: string; reason: StopReason; message: string }
   | {
+      kind: "proposal";
+      id: string;
+      seq: number;
+      proposal: ProjectConfigProposal;
+    }
+  | {
+      kind: "gateCard";
+      id: string;
+      cardId: string;
+      taskId: string;
+      failedRuns: number;
+      plan: GatePlan | null;
+      status: "waiting" | "over" | GateCardAnswer;
+    }
+  | {
       kind: "taskEnd";
       id: string;
       by: TaskClosedBy;
@@ -60,7 +87,10 @@ export type Row =
       flags: TaskFlag[];
       taskId: string;
       bringBack: BringBackLine | null;
+      kept: boolean;
       usage: TaskUsage | null;
+      checks: TaskChecks;
+      gate: TaskGate | null;
     }
   | {
       kind: "taskDiscarded";
@@ -69,7 +99,21 @@ export type Row =
       flags: TaskFlag[];
       usage: TaskUsage | null;
     }
+  | ReviewCardRow
   | AskRow;
+
+// O9 V1: a review card, replaced by a newer one when nobody answered it.
+export interface ReviewCardRow {
+  kind: "reviewCard";
+  id: string;
+  cardId: string;
+  taskIds: string[];
+  level: ReviewLevel;
+  reasons: ReviewReason[];
+  tasks: ReviewCardTask[];
+  sections: ReviewSection[];
+  status: "waiting" | "replaced" | ReviewAnswer;
+}
 
 // A4 L1, L2: what the judge made of a call, from its autoVerdict event.
 export interface Verdict {
@@ -79,7 +123,7 @@ export interface Verdict {
   repeat: boolean;
 }
 
-// Where a finished task's changes are (P2.8 A1, H2): in the folder, held in the clone, or (an abandoned task) not brought back.
+// Where a finished task's changes are (P2.8 A1, H2): in the folder, held in the clone, (an abandoned task) not brought back, or answered Bring back with no outcome yet.
 export type BringBackLine =
   | { state: "brought"; branch: string | null; paths: string[] }
   | {
@@ -89,7 +133,8 @@ export type BringBackLine =
       detail: string | null;
       savedTo: string | null;
     }
-  | { state: "notBrought" };
+  | { state: "notBrought" }
+  | { state: "notBroughtYet" };
 
 export type AskStatus =
   | { state: "waiting" }
@@ -113,6 +158,7 @@ export interface AskRow {
   stop: PromptStop | null;
   scripts: ScriptView[];
   gitLoginOff: boolean;
+  gateCheck: PromptGateCheck | null;
   folder: string;
   call: Record<string, JsonValue | undefined> | null;
   status: AskStatus;
@@ -136,6 +182,8 @@ export interface ChatView {
   taskCommits: string[];
   deleted: boolean;
   modeChanges: { seq: number; mode: ChatMode }[];
+  gate: { run: number; progress: GateProgress | null } | null;
+  review: string | null;
 }
 
 export function emptyView(chatId: string): ChatView {
@@ -156,6 +204,8 @@ export function emptyView(chatId: string): ChatView {
     taskCommits: [],
     deleted: false,
     modeChanges: [],
+    gate: null,
+    review: null,
   };
 }
 
@@ -164,6 +214,10 @@ const NOTE_LINES: Record<string, string> = {
   reminder: "svapna reminded the agent to finish the task",
   closed: "svapna told the agent you closed the task",
   discarded: "svapna told the agent you discarded the task's changes",
+  gateRetry: GATE_COPY.retryNote,
+  planRequest: GATE_COPY.planNote,
+  onboardingListing: ONBOARDING_COPY.listing,
+  onboardingLastCall: ONBOARDING_COPY.lastCall,
 };
 
 function push(view: ChatView, key: string, row: Row): ChatView {
@@ -185,6 +239,24 @@ function update(view: ChatView, key: string, f: (row: Row) => Row): ChatView {
   return { ...view, rows };
 }
 
+// O9 G6: a card nobody answered stops waiting at its task's end, its task's next run or a user message.
+function endCards(view: ChatView, taskId: string | null): ChatView {
+  const over = (row: Row) =>
+    row.kind === "gateCard" &&
+    row.status === "waiting" &&
+    (taskId === null || row.taskId === taskId);
+  return view.rows.some(over)
+    ? {
+        ...view,
+        rows: view.rows.map((row) =>
+          row.kind === "gateCard" && over(row)
+            ? { ...row, status: "over" }
+            : row,
+        ),
+      }
+    : view;
+}
+
 // Applies one event already known to be the next seq (S4).
 export function applyEvent(
   view: ChatView,
@@ -196,7 +268,7 @@ export function applyEvent(
   const v = { ...view, lastSeq: seq };
   switch (event.type) {
     case "userMessage":
-      return push(v, id, {
+      return push({ ...endCards(v, null), gate: null }, id, {
         kind: "user",
         id,
         spans: event.spans,
@@ -322,7 +394,7 @@ export function applyEvent(
       });
     case "taskState": {
       if (event.state !== "running") {
-        return v;
+        return { ...v, gate: null };
       }
       const running = { ...v, lastStop: null, taskOpen: true };
       return v.taskIds[event.taskId] === true
@@ -336,7 +408,8 @@ export function applyEvent(
       const commit = event.commit ?? null;
       const pushed = push(
         {
-          ...v,
+          ...endCards(v, event.taskId),
+          gate: null,
           taskOpen: false,
           taskCommits:
             commit === null ? v.taskCommits : [...v.taskCommits, commit],
@@ -355,7 +428,10 @@ export function applyEvent(
             event.closedAs === "abandoned" && commit !== null
               ? { state: "notBrought" }
               : null,
+          kept: false,
           usage: event.usage ?? null,
+          checks: event.checks,
+          gate: event.gate ?? null,
         },
       );
       return {
@@ -378,19 +454,30 @@ export function applyEvent(
         savedTo: event.savedTo ?? null,
       });
     case "taskDiscarded":
-      return push({ ...v, taskOpen: false }, id, {
-        kind: "taskDiscarded",
+      return push(
+        { ...endCards(v, event.taskId), gate: null, taskOpen: false },
         id,
-        files: event.filesDiscarded,
-        flags: event.flags,
-        usage: event.usage ?? null,
-      });
+        {
+          kind: "taskDiscarded",
+          id,
+          files: event.filesDiscarded,
+          flags: event.flags,
+          usage: event.usage ?? null,
+        },
+      );
     case "error":
-      return push({ ...v, lastStop: event.kind }, id, {
+      return push({ ...v, lastStop: event.kind, gate: null }, id, {
         kind: "stop",
         id,
         reason: event.kind,
         message: event.message,
+      });
+    case "onboardingProposal":
+      return push(v, id, {
+        kind: "proposal",
+        id,
+        seq,
+        proposal: event.proposal,
       });
     case "permissionAsked":
       return push(v, `a:${event.askId}`, {
@@ -409,6 +496,7 @@ export function applyEvent(
         stop: event.stop ?? null,
         scripts: event.scripts ?? [],
         gitLoginOff: event.gitLoginOff === true,
+        gateCheck: event.gateCheck ?? null,
         folder: "",
         call: callArgs(v, event.callId),
         status: { state: "waiting" },
@@ -431,6 +519,7 @@ export function applyEvent(
         stop: null,
         scripts: [],
         gitLoginOff: false,
+        gateCheck: null,
         folder: event.folder,
         call: callArgs(v, event.callId),
         status: { state: "waiting" },
@@ -478,13 +567,64 @@ export function applyEvent(
       );
     case "messageStarted":
     case "cancelRequested":
-    case "gateStarted":
-    case "gateProgress":
-    case "gateFinished":
-    case "gateCard":
-    case "gateCardAnswered":
-    case "onboardingProposal":
       return v;
+    case "reviewCard":
+      return push(
+        {
+          ...setReviewStatus(v, v.review, "replaced"),
+          review: event.cardId,
+        },
+        `r:${event.cardId}`,
+        {
+          kind: "reviewCard",
+          id,
+          cardId: event.cardId,
+          taskIds: event.taskIds,
+          level: event.level,
+          reasons: event.reasons,
+          tasks: event.tasks,
+          sections: event.sections,
+          status: "waiting",
+        },
+      );
+    case "reviewCardAnswered":
+      return answerReviewCard(v, event.cardId, event.answer);
+    case "gateStarted":
+      return {
+        ...endCards(v, event.taskId),
+        gate: { run: event.run, progress: null },
+      };
+    case "gateProgress":
+      return v.gate?.run === event.run
+        ? {
+            ...v,
+            gate: {
+              run: event.run,
+              progress: {
+                layer: event.layer,
+                name: event.name ?? null,
+                index: event.index ?? null,
+                count: event.count ?? null,
+              },
+            },
+          }
+        : v;
+    case "gateFinished":
+      return { ...v, gate: null };
+    case "gateCard":
+      return push(v, `g:${event.cardId}`, {
+        kind: "gateCard",
+        id,
+        cardId: event.cardId,
+        taskId: event.taskId,
+        failedRuns: event.failedRuns,
+        plan: event.plan ?? null,
+        status: "waiting",
+      });
+    case "gateCardAnswered":
+      return update(v, `g:${event.cardId}`, (row) =>
+        row.kind === "gateCard" ? { ...row, status: event.answer } : row,
+      );
   }
 }
 
@@ -498,7 +638,49 @@ function setBringBack(
   let next = view;
   for (const taskId of taskIds) {
     next = update(next, `f:${taskId}`, (row) =>
-      row.kind === "taskEnd" ? { ...row, bringBack: line } : row,
+      row.kind === "taskEnd" ? { ...row, bringBack: line, kept: false } : row,
+    );
+  }
+  return next;
+}
+
+function setReviewStatus(
+  view: ChatView,
+  cardId: string | null,
+  status: ReviewCardRow["status"],
+): ChatView {
+  return cardId === null
+    ? view
+    : update(view, `r:${cardId}`, (row) =>
+        row.kind === "reviewCard" ? { ...row, status } : row,
+      );
+}
+
+// O9 V6, V8: an answer folds the card, and its tasks' dividers say they were kept, or not brought back yet until their own event arrives.
+function answerReviewCard(
+  view: ChatView,
+  cardId: string,
+  answer: ReviewAnswer,
+): ChatView {
+  const at = view.index[`r:${cardId}`];
+  const card = at === undefined ? undefined : view.rows[at];
+  let next = setReviewStatus(
+    { ...view, review: view.review === cardId ? null : view.review },
+    cardId,
+    answer,
+  );
+  for (const taskId of card?.kind === "reviewCard" ? card.taskIds : []) {
+    next = update(next, `f:${taskId}`, (row) =>
+      row.kind === "taskEnd"
+        ? {
+            ...row,
+            kept: answer === "keep",
+            bringBack:
+              answer === "keep"
+                ? (row.bringBack ?? { state: "notBrought" })
+                : { state: "notBroughtYet" },
+          }
+        : row,
     );
   }
   return next;
@@ -589,13 +771,29 @@ export function modeAt(
   return mode;
 }
 
+export function isReplayed(view: ChatView | undefined): view is ChatView {
+  return (
+    view !== undefined &&
+    view.replayTo !== null &&
+    view.lastSeq >= view.replayTo
+  );
+}
+
+// O9 V1: the chat's one pending review card, once its events are applied up to the subscribe answer's lastSeq.
+export function pendingReview(
+  view: ChatView | undefined,
+): ReviewCardRow | null {
+  if (!isReplayed(view) || view.review === null) {
+    return null;
+  }
+  const at = view.index[`r:${view.review}`];
+  const row = at === undefined ? undefined : view.rows[at];
+  return row?.kind === "reviewCard" ? row : null;
+}
+
 // The newest prompt still waiting, once the chat's events are applied up to the subscribe answer's lastSeq (P2.6 P1).
 export function liveAsk(view: ChatView | undefined): AskRow | null {
-  if (
-    view === undefined ||
-    view.replayTo === null ||
-    view.lastSeq < view.replayTo
-  ) {
+  if (!isReplayed(view)) {
     return null;
   }
   for (let i = view.rows.length - 1; i >= 0; i -= 1) {

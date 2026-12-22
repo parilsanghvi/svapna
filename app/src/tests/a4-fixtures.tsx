@@ -222,6 +222,12 @@ export const USG: TaskUsage = {
     outputTokens: 120,
     escalations: 2,
   },
+  completionJudge: {
+    calls: 0,
+    inputTokens: 0,
+    cachedInputTokens: 0,
+    outputTokens: 0,
+  },
 };
 
 export interface AskA {

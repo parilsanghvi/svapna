@@ -19,6 +19,8 @@ export const ALLOWED_METHODS = [
   "chat.delete",
   "chat.setMode",
   "permission.answer",
+  "rules.list",
+  "rules.add",
   "rules.remove",
   "rules.acknowledge",
   "task.markDone",
@@ -26,12 +28,15 @@ export const ALLOWED_METHODS = [
   "task.discard",
   "task.bringBack",
   "gate.answer",
+  "review.answer",
+  "review.diff",
   "provider.hasKey",
   "autoNotice.acknowledge",
   "permission.scriptText",
   "projectConfig.get",
   "projectConfig.set",
   "projectConfig.acknowledge",
+  "onboarding.start",
 ] as const;
 
 export type AllowedMethod = (typeof ALLOWED_METHODS)[number];

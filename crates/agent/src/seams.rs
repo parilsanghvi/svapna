@@ -1,8 +1,10 @@
-//! Test-only counters and hooks for perf PR 2C (Q15, Q29), built only with the `test-support` feature; each thread has its own.
+//! Test-only counters and hooks for perf PR 2C (Q15, Q29), built only with the `test-support` feature; each thread has its own but [`ObjectReads`].
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 /// What the clone walk did on this thread (Z6.4).
@@ -48,6 +50,17 @@ pub struct StatusCounts {
     pub failed_listings: u64,
     /// `symlink_metadata` calls on status paths.
     pub symlink_metadata: u64,
+}
+
+/// What the completion judge's hook read from one clone's git, on any thread (O5 I9, K9).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ObjectReads {
+    /// Blobs whose size was asked for, by id.
+    pub sized: Vec<String>,
+    /// Blobs whose bytes were read, by id.
+    pub read: Vec<String>,
+    /// Diffs run.
+    pub diffs: u64,
 }
 
 /// What copy-in did on this thread (Z6.7).
@@ -209,6 +222,21 @@ pub(crate) fn status_count(f: impl FnOnce(&mut StatusCounts)) {
         f(&mut counts);
         c.set(counts);
     });
+}
+
+fn object_reads() -> MutexGuard<'static, BTreeMap<PathBuf, ObjectReads>> {
+    static READS: Mutex<BTreeMap<PathBuf, ObjectReads>> = Mutex::new(BTreeMap::new());
+    READS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The hook's reads in the clone at `root` since the last call, then reset (O5 I9, K9).
+#[must_use]
+pub fn take_object_reads(root: &Path) -> ObjectReads {
+    object_reads().remove(root).unwrap_or_default()
+}
+
+pub(crate) fn object_read(root: &Path, f: impl FnOnce(&mut ObjectReads)) {
+    f(object_reads().entry(root.to_path_buf()).or_default());
 }
 
 /// Copy-in's counts since the last call, then reset (Z6.7).

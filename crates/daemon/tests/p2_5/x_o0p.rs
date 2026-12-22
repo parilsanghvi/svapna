@@ -165,9 +165,9 @@ async fn t14_out_of_reasks() {
     assert_eq!(tip(&clone), base);
 }
 
-/// T-O0P-15 (3a, O6 P9): a valid review, a null one and none close alike; the call is stored as sent and the next message opens a new task.
+/// T-O0P-15 (3a, O6 P9, I3, D2): a valid review, a null one and none close alike but for the task's review, where only the valid one counts; the call is stored as sent and the next message opens a new task.
 #[tokio::test]
-async fn t15_stored_and_no_effect() {
+async fn t15_stored_and_counted() {
     let w = world("o0p15");
     let d = start(&w, "p25-o0p15", &Opts::default());
     let mut c = d.client().await;
@@ -197,7 +197,27 @@ async fn t15_stored_and_no_effect() {
         let next = task_of(&go(&d, &mut c, &chat).await);
         assert_ne!(next, t);
     }
-    assert_eq!(seen[1], seen[0], "a review");
+    let mut asked = seen[1].clone();
+    let good = good();
+    let level = good["level"].clone();
+    for (record, places) in asked.iter_mut().zip([
+        &["/gate/review"][..],
+        &["/review", "/taskRecord/gate/review"],
+    ]) {
+        for place in places {
+            let review = record.pointer_mut(place).expect("a review");
+            let review = review.as_object_mut().expect("an object");
+            assert_eq!(review["level"], level);
+            review.insert("level".to_owned(), json!("approve"));
+            let agent = review["reasons"].as_array_mut().and_then(Vec::pop);
+            let want = json!({ "row": "agent", "level": level, "detail": level });
+            assert_eq!(agent, Some(want), "O6 F2");
+            if place.ends_with("gate/review") {
+                assert_eq!(review.remove("agent"), Some(good.clone()), "O6 D2");
+            }
+        }
+    }
+    assert_eq!(asked, seen[0], "a review");
     assert_eq!(seen[2], seen[0], "null");
 }
 

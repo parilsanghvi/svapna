@@ -265,42 +265,42 @@ async fn t33_delete_after_bring_back() {
     assert!(kept_clone.exists());
 }
 
-/// T-P2.8-36: a held task stays held through a later task's close and a restart; only the click brings it (N3, B2).
+/// T-P2.8-36: a task held for its risky path stays held through a later task's close and a restart; the click asks for its card, and only the answer brings both (N3, B2; O6 S4, S5, U5).
 #[tokio::test]
-async fn t36_only_the_click() {
+async fn t36_only_the_answer() {
     let w = world8("p28-d36");
     let opts = Opts::default();
     let d = start(&w, "p28-d36", &opts);
     let mut a = d.client().await;
     let (chat, _, _) = clone_chat(&d, &mut a, &w).await;
-    d.tt.push(calls(&[wr(".husky/pre-commit", "x"), finish("hook")]));
-    let ev = go(&d, &mut a, &chat).await;
-    let t1 = task_of(&ev);
-    eventually("the hold", || {
-        !recs(&d, &chat, "taskBringBackHeld").is_empty()
-    })
-    .await;
-    assert_eq!(
-        recs(&d, &chat, "taskBringBackHeld")[0]["reason"],
-        json!("riskyPath")
-    );
-    d.tt.push(calls(&[wr("two.txt", "2"), finish("two")]));
-    let ev = go(&d, &mut a, &chat).await;
-    let t2 = task_of(&ev);
-    eventually("the second hold", || {
-        recs(&d, &chat, "taskBringBackHeld").len() == 2
-    })
-    .await;
-    assert_eq!(
-        recs(&d, &chat, "taskBringBackHeld")[1]["reason"],
-        json!("earlierNotBroughtBack")
-    );
+    let mut tasks = Vec::new();
+    for (path, text) in [(".husky/pre-commit", "x"), ("two.txt", "2")] {
+        d.tt.push(calls(&[wr(path, text), finish("did it")]));
+        let ev = go(&d, &mut a, &chat).await;
+        tasks.push(task_of(&ev));
+        eventually("the card", || {
+            recs(&d, &chat, "reviewCard").len() == tasks.len()
+        })
+        .await;
+    }
+    assert!(recs(&d, &chat, "taskBringBackHeld").is_empty(), "O6 S5");
+    let card = recs(&d, &chat, "reviewCard")[1].clone();
+    assert_eq!(card["taskIds"], json!(tasks));
     drop(a);
     let d = restart(&w, d, &opts).await;
-    assert!(file(&w, ".husky/pre-commit").is_none() && file(&w, "two.txt").is_none());
     let mut b = d.client().await;
     let r = act(&mut b, "bringBack", &chat).await;
-    assert_eq!(r["result"]["taskIds"], json!([t1, t2]), "{r}");
+    assert_eq!(
+        r["result"],
+        json!({ "taskIds": tasks, "broughtBack": false, "reviewCardId": card["cardId"] })
+    );
+    assert!(file(&w, ".husky/pre-commit").is_none() && file(&w, "two.txt").is_none());
+    let answer = json!({ "chatId": chat, "cardId": card["cardId"], "answer": "bringBack" });
+    let r = b.call("review.answer", answer).await;
+    assert_eq!(
+        r["result"],
+        json!({ "taskIds": tasks, "broughtBack": true })
+    );
     assert_eq!(file(&w, ".husky/pre-commit").as_deref(), Some("x"));
     assert_eq!(file(&w, "two.txt").as_deref(), Some("2"));
 }

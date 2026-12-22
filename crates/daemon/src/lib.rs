@@ -4,8 +4,10 @@ mod auto;
 mod chats;
 mod conn;
 pub mod log;
+mod onboarding;
 mod outbox;
 mod project_config;
+mod rules;
 mod token;
 mod usage;
 mod workspaces;
@@ -330,6 +332,21 @@ fn judge_for(
     (Arc::new(judge), warnings)
 }
 
+/// The gate's completion judge, from `models.completionJudge`, with its config warnings (O5 R4).
+fn completion_judge_for(
+    services: &Services,
+    config: &Config,
+) -> (
+    svapna_judge::CompletionJudge,
+    Vec<svapna_judge::ConfigWarning>,
+) {
+    svapna_judge::CompletionJudge::from_config(
+        config.role_model("completionJudge"),
+        Arc::new(services.provider.clone()),
+        Arc::clone(&services.clock),
+    )
+}
+
 /// The state every connection shares, built from a bound pipe.
 fn make_shared(
     bound: Bound,
@@ -347,7 +364,9 @@ fn make_shared(
         config,
         agent_job,
     } = bound;
-    let (judge, judge_warnings) = judge_for(&services, &config);
+    let (judge, mut judge_warnings) = judge_for(&services, &config);
+    let (completion, completion_warnings) = completion_judge_for(&services, &config);
+    judge_warnings.extend(completion_warnings);
     let auto = Arc::new(auto::AutoHub::new(services.auto.clone(), &store, judge));
     let config_warning = config_warning_params(&config_warnings, &judge_warnings);
     let rules = Arc::new(svapna_agent::RulesBook::new(bound_home.clone()));
@@ -385,6 +404,8 @@ fn make_shared(
         project_configs,
         shell: std::sync::Mutex::new(fixed_shell),
         auto,
+        onboarding: onboarding::OnboardingHub::default(),
+        completion: Arc::new(completion),
     });
     let weak = Arc::downgrade(&shared);
     shared.chats.set_workspace_hook(Arc::new(move |chat| {
@@ -400,6 +421,12 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
     let mut stopping = shared.shutdown.subscribe();
     let repair_shared = Arc::clone(&shared);
     let resumes = tokio::task::spawn_blocking(move || {
+        // O7 H10: before a cut-off clone is marked failed, so its onboarding chat still counts as never started.
+        let resumes = chats::repair_all(
+            &repair_shared.store,
+            &repair_shared.chats,
+            &repair_shared.config,
+        );
         // P2.2 Y9: a chat found preparing counts as a failed attempt, before any client sees it.
         let failed = svapna_agent::workspace::recover_at_start(
             &workspaces::env(&repair_shared),
@@ -408,14 +435,10 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         if failed > 0 {
             tracing::info!(chats = failed, "interrupted clones were marked failed");
         }
-        let resumes = chats::repair_all(
-            &repair_shared.store,
-            &repair_shared.chats,
-            &repair_shared.config,
-        );
         // P2.8 W5: a write cut off by a crash is finished or put back before any client sees the chat.
         chats::repair_bring_backs(
             &workspaces::env(&repair_shared),
+            || workspaces::review_services(&repair_shared),
             &repair_shared.store,
             &repair_shared.chats,
         );
@@ -474,6 +497,8 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         }
     }
 
+    // O6 S1: the pipe is held until every review step ends; the process would wait for them anyway.
+    shared.chats.wait_reviews_done().await;
     // L3: stop accepting, close every connection, delete the token, exit 0.
     drop(listener);
     let _ = tokio::time::timeout(CLOSE_WAIT, async {

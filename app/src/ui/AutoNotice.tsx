@@ -1,17 +1,11 @@
 // A4 N1 to N3: the Auto risk notice, a native modal; Not now first and focused, so Enter never accepts blindly.
 import { useRef } from "react";
 import { AUTO_NOTICE, NOTICE_COPY } from "../model/copy";
-import { escapePieces } from "../model/escape";
+import { escapedText } from "../model/escape";
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { Card } from "./Cards";
 import { folderOf } from "./Chrome";
-
-function plain(text: string): string {
-  return escapePieces(text)
-    .map((p) => ("text" in p ? p.text : p.escape))
-    .join("");
-}
 
 // N2: AUTO_NOTICE's own layout: a heading, then paragraphs, a list's items starting "- ".
 function Block({ block }: { block: string }) {
@@ -46,7 +40,7 @@ export function AutoNoticeCard({ store }: { store: AppStore }) {
   const [before = "", after = ""] = heading.split(NOTICE_COPY.project);
   return (
     <Card
-      title={`${before}${plain(project)}${after}`}
+      title={`${before}${escapedText(project)}${after}`}
       heading={
         <>
           {before}

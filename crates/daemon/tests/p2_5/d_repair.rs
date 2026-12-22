@@ -149,7 +149,8 @@ async fn t22cg_kill_after_commit_point() {
             ("notRun", NOT_RUN_FINISHING),
             "{row}"
         );
-        let msgs = d.messages(&chat);
+        let mut msgs = d.messages(&chat);
+        msgs.retain(|r| !is_bring_back(r));
         let last = &msgs[msgs.len() - 2];
         assert_eq!(last["type"], "taskState", "{row}");
         assert_eq!(last["state"], "finished", "{row}");
