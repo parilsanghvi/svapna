@@ -248,7 +248,7 @@ Every [I] case also checks:
 **T-M4-22 The relay's allow-list gains exactly this PR's methods**
 - Verifies: WT5, P-S13, M4-A2, P2.6 L1.
 - [RR] Each method in the spec's table for this PR and the ones before it passes the relay. Refused: each method of a later PR; `memory.status`, `memory.gc`, `memory.write`, `memory.Graph`, `memory.graph `, `memory.`. `daemon.shutdown` and `provider.setKey` stay refused.
-- [S] The difference between the relay's list and the merge base's is exactly the table's rows for this PR.
+- [S] The difference between the relay's list and the merge base's is exactly the table's rows for this PR. The window's list gains the same rows (`cards.test.tsx`, `a4-lines.test.tsx`, and the count in `bringback.test.tsx`).
 - Runs: [RR] + [S], PR1, PR2 and PR3.
 
 **T-M4-23 A slow memory method holds up nothing else**
