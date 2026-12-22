@@ -88,7 +88,7 @@ fn t43_secrets_redact() {
     );
 }
 
-/// T-P1.1-73: error code constants (W4, P1), plus -32010 from P1.2 S37.
+/// T-P1.1-73: error code constants (W4, P1), plus -32010 from P1.2 S37 and -32011 from M4 ER1.
 #[test]
 fn t73_error_codes() {
     let want = [
@@ -103,6 +103,7 @@ fn t73_error_codes() {
         (ErrorCode::CallerRefused, -32004),
         (ErrorCode::ReplaceRefused, -32005),
         (ErrorCode::StoreDamaged, -32010),
+        (ErrorCode::MemoryRefused, -32011),
     ];
     for (c, n) in want {
         assert_eq!(c.code(), n, "{c:?}");
@@ -301,8 +302,8 @@ fn t76_golden_fixtures() {
 fn t_p15_62_protocol_version_and_methods() {
     // P1.6 I9 raised it to 3, P2.2 PR1 to 4, P2.4 PR1 to 5, P2.5 PR1 to 6.
     assert_eq!(
-        PROTOCOL_VERSION, 10,
-        "P2.8 raised it to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10"
+        PROTOCOL_VERSION, 11,
+        "P2.8 raised it to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11"
     );
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
